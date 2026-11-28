@@ -86,6 +86,8 @@ function onCreate(): void {
 }
 
 onMounted(() => {
-  void store.loadAll();
+  // Live-first with a fail-open mock: a reachable /experts backend replaces
+  // the seed; a packaged client without the backend keeps the mock library.
+  void store.loadAll().then(() => store.useBackend());
 });
 </script>

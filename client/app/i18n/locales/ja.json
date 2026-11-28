@@ -874,7 +874,8 @@
     "files": "ファイル",
     "experts": "専門家",
     "tasks": "タスク",
-    "meetings": "会議"
+    "meetings": "会議",
+    "teams": "専門家チーム"
   },
   "experts": {
     "create": "専門家を追加",
@@ -933,6 +934,26 @@
     "askUser": "確認が必要です",
     "summaryDraft": "ホストの結論",
     "conclusion": "結論"
+  },
+  "teams": {
+    "create": "新しいチーム",
+    "edit": "チームを編集",
+    "empty": "チームはまだありません",
+    "name": "名前",
+    "nameHint": "ファイル名に安全な名前（英数字、. _ -）",
+    "description": "説明",
+    "host": "ホスト人格",
+    "hostHint": "既定ホストは 'coordinator'、または人格プロンプトを直接入力",
+    "members": "専門家メンバー",
+    "membersHint": "このチームが割り当てる登録済み専門家",
+    "reusable": "再利用可能なワークフロー",
+    "membersSuffix": "名",
+    "bindTitle": "チームセッションを開く",
+    "bindHint": "セッションをこのチームにバインドすると、次のターンからホスト調整人格が適用されます。",
+    "sessionPlaceholder": "セッション ID",
+    "bind": "バインド",
+    "bindSuccess": "セッションをこのチームにバインドしました",
+    "bindFail": "バインド不可（バックエンドに接続できません）"
   },
   "superagent": {
     "title": "スーパーエージェント",

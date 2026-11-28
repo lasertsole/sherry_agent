@@ -72,6 +72,13 @@ function builtinItems(): NavItem[] {
       component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/MeetingListPanel.vue'))),
       scope: 'global',
       badge: () => useMeetingStore().activeCount
+    },
+    {
+      id: 'teams',
+      icon: 'pi-sitemap',
+      labelKey: 'nav.teams',
+      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/TeamListPanel.vue'))),
+      scope: 'global'
     }
   ];
 }

@@ -874,7 +874,8 @@
     "files": "파일",
     "experts": "전문가",
     "tasks": "작업",
-    "meetings": "회의"
+    "meetings": "회의",
+    "teams": "전문가 팀"
   },
   "experts": {
     "create": "전문가 추가",
@@ -933,6 +934,26 @@
     "askUser": "확인이 필요합니다",
     "summaryDraft": "호스트 결론",
     "conclusion": "결론"
+  },
+  "teams": {
+    "create": "새 팀",
+    "edit": "팀 편집",
+    "empty": "아직 팀이 없습니다",
+    "name": "이름",
+    "nameHint": "파일명에 안전한 이름(영숫자, . _ -)",
+    "description": "설명",
+    "host": "호스트 페르소나",
+    "hostHint": "기본 호스트는 'coordinator', 또는 페르소나 프롬프트 직접 입력",
+    "members": "전문가 멤버",
+    "membersHint": "이 팀이 작업을 할당할 등록된 전문가",
+    "reusable": "재사용 가능한 워크플로",
+    "membersSuffix": "명",
+    "bindTitle": "팀 세션 열기",
+    "bindHint": "세션을 이 팀에 바인딩하면 다음 턴부터 호스트 조정 페르소나가 적용됩니다.",
+    "sessionPlaceholder": "세션 ID",
+    "bind": "바인딩",
+    "bindSuccess": "세션이 이 팀에 바인딩되었습니다",
+    "bindFail": "바인딩 불가(백엔드 연결 안 됨)"
   },
   "superagent": {
     "title": "슈퍼 에이전트",

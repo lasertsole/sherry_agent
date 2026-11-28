@@ -401,6 +401,7 @@ const PANELS: Record<RightSidebarPanelKind, Component> = {
   whiteboard: defineAsyncComponent(() => import('./WhiteboardPanel.vue')),
   sideChat: defineAsyncComponent(() => import('./SideChatPanel.vue')),
   expertEdit: defineAsyncComponent(() => import('./ExpertEditPanel.vue')),
+  teamEdit: defineAsyncComponent(() => import('./TeamEditPanel.vue')),
   highRiskGuard: defineAsyncComponent(() => import('./HighRiskGuardPanel.vue'))
 };
 

@@ -874,7 +874,8 @@
     "files": "Files",
     "experts": "Experts",
     "tasks": "Tasks",
-    "meetings": "Meetings"
+    "meetings": "Meetings",
+    "teams": "Teams"
   },
   "experts": {
     "create": "New expert",
@@ -933,6 +934,26 @@
     "askUser": "Question for you",
     "summaryDraft": "Host conclusion",
     "conclusion": "Conclusion"
+  },
+  "teams": {
+    "create": "New team",
+    "edit": "Edit team",
+    "empty": "No teams yet",
+    "name": "Name",
+    "nameHint": "File-safe name (letters, digits, . _ -)",
+    "description": "Description",
+    "host": "Host persona",
+    "hostHint": "'coordinator' for the default host, or an inline persona prompt",
+    "members": "Expert members",
+    "membersHint": "Registered experts this team dispatches to",
+    "reusable": "Reusable workflow",
+    "membersSuffix": "members",
+    "bindTitle": "Open a team session",
+    "bindHint": "Bind a session to this team: the host coordination persona is applied on the next turn.",
+    "sessionPlaceholder": "Session ID (e.g. a chat session)",
+    "bind": "Bind",
+    "bindSuccess": "Session bound to this team",
+    "bindFail": "Binding unavailable (backend not reachable)"
   },
   "superagent": {
     "title": "Super Agent",

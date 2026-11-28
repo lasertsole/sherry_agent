@@ -16,9 +16,9 @@ describe('stores/nav — left sidebar registry', () => {
     setActivePinia(createTestingPinia({ stubActions: false }));
   });
 
-  it('registers the two built-in items and defaults to chat', () => {
+  it('registers the built-in items and defaults to chat', () => {
     const store = useNavStore();
-    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'experts', 'tasks', 'meetings']);
+    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'experts', 'tasks', 'meetings', 'teams']);
     expect(store.activeId).toBe('chat');
     expect(store.activeItem?.id).toBe('chat');
   });

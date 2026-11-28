@@ -874,7 +874,8 @@
     "files": "文件",
     "experts": "专家库",
     "tasks": "任务",
-    "meetings": "会议"
+    "meetings": "会议",
+    "teams": "专家团"
   },
   "experts": {
     "create": "新建专家",
@@ -933,6 +934,26 @@
     "askUser": "需要你确认",
     "summaryDraft": "主持人结论",
     "conclusion": "结论"
+  },
+  "teams": {
+    "create": "新建专家团",
+    "edit": "编辑专家团",
+    "empty": "暂无专家团",
+    "name": "名称",
+    "nameHint": "文件名安全的名称（字母、数字、. _ -）",
+    "description": "描述",
+    "host": "主持人人格",
+    "hostHint": "填 'coordinator' 使用默认主持人，或填写自定义人格提示词",
+    "members": "专家成员",
+    "membersHint": "本团派工使用的已注册专家",
+    "reusable": "可复用工作流",
+    "membersSuffix": "名成员",
+    "bindTitle": "开启专家团会话",
+    "bindHint": "把某个会话绑定到本团：下一轮起应用主持人协调人格。",
+    "sessionPlaceholder": "会话 ID（如某个聊天会话）",
+    "bind": "绑定",
+    "bindSuccess": "会话已绑定到本团",
+    "bindFail": "绑定不可用（后端不可达）"
   },
   "superagent": {
     "title": "超级智能体",

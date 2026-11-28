@@ -48,7 +48,9 @@ export type RightSidebarPanelKind =
   /** A helper session opened from a quoted chat selection (an ordinary session). */
   | 'sideChat'
   /** Expert registry editor (UI upgrade S2). */
-  | 'expertEdit';
+  | 'expertEdit'
+  /** Expert-team roster editor (expert-team mode). */
+  | 'teamEdit';
 
 /** Functional panel groups for the tab strip (UI upgrade S6). */
 export type PanelGroup = 'session' | 'tools' | 'config';
@@ -92,7 +94,8 @@ export const PANEL_GROUPS: Record<PanelGroup, { labelKey: string; icon: string; 
       'stats',
       'account',
       'notification',
-      'expertEdit'
+      'expertEdit',
+      'teamEdit'
     ]
   }
 };
@@ -168,7 +171,8 @@ const SCOPE_BY_KIND: Record<RightSidebarPanelKind, RightSidebarScope> = {
   // The side session was created from this session's transcript.
   sideChat: 'session',
   // Expert editing is a process-wide registry concern, not per-session.
-  expertEdit: 'global'
+  expertEdit: 'global',
+  teamEdit: 'global'
 };
 
 /**
@@ -269,6 +273,8 @@ export interface RightSidebarTabPayload {
   runId?: string;
   /** Expert name the editor opens (null = create a new expert, S2). */
   expertName?: string | null;
+  /** Team name the editor opens (null = create a new team). */
+  teamName?: string | null;
 }
 
 /** One open tab of the right sidebar. */
@@ -471,6 +477,7 @@ export const useRightSidebarStore = defineStore(
       const sessionId = payload?.sessionId ?? null;
       const runId = payload?.runId ?? null;
       const expertName = payload?.expertName ?? null;
+      const teamName = payload?.teamName ?? null;
       const scope = SCOPE_BY_KIND[kind];
       // Opening (or re-activating) a tab reveals its functional group (S6).
       activeGroup.value = groupOfKind(kind);
@@ -489,7 +496,8 @@ export const useRightSidebarStore = defineStore(
           (tab.payload?.boardId ?? null) === boardId &&
           (tab.payload?.sessionId ?? null) === sessionId &&
           (tab.payload?.runId ?? null) === runId &&
-          (tab.payload?.expertName ?? null) === expertName
+          (tab.payload?.expertName ?? null) === expertName &&
+          (tab.payload?.teamName ?? null) === teamName
       );
       if (existing) {
         activeTabId.value = existing.id;
