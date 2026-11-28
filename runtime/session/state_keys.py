@@ -249,6 +249,14 @@ class StateKey(StrEnum):
     #: todo and run the acceptance checks itself (a degraded but closable plan).
     VERIFY_BUDGET_EXHAUSTED = "verify_budget_exhausted"
 
+    # Expert-team mode (opt-in): a session bound to a team carries its host's
+    # coordination persona here so build_system_prompt can append a stable
+    # "## Expert Team Host" block. Absent = Mode 1 (no block, zero behaviour
+    # change). TEAM_ID holds the team name for introspection; both are
+    # dual-written mem + DB and survive restarts.
+    TEAM_ID = "team_id"
+    TEAM_HOST_PROMPT = "team_host_prompt"
+
 
 def hitl_tool_approved_key(tool_name: str) -> str:
     """Return the HITL per-tool approval key for *tool_name*."""

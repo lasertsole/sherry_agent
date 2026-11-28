@@ -671,5 +671,33 @@ def build_system_prompt(
     # exactly what ``system_prompt_injection`` does.
     parts = [*file_paths, skill_paths, SKILL_REFERENCE_BLOCK, FILE_REFERENCE_BLOCK]
 
+    # --- Expert-team host block (opt-in) --------------------------------
+    # A session bound to an expert team carries its coordination persona in
+    # TEAM_HOST_PROMPT. It rides in the CACHED half of the prompt (stable for
+    # the session), appended AFTER the persona files so it reads as a role
+    # overlay. Mode 1 sessions have no such key -> this is a no-op, byte for
+    # byte. Fail-open: a register failure never breaks the prompt.
+    team_block = _build_team_host_block(session_id)
+    if team_block:
+        parts.append(team_block)
+
     # Join with blank-line separators, skipping any empty parts.
     return "\n\n".join(p for p in parts if p)
+
+
+def _build_team_host_block(session_id: str | None) -> str:
+    """Render the opt-in expert-team host persona for *session_id* (or "")."""
+    if not session_id:
+        return ""
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        prompt = state_register_mem.get_state(session_id, StateKey.TEAM_HOST_PROMPT, None)
+        if not isinstance(prompt, str) or not prompt.strip():
+            prompt = state_register_db.get_state(session_id, StateKey.TEAM_HOST_PROMPT, None)
+        if not isinstance(prompt, str) or not prompt.strip():
+            return ""
+        return f"## Expert Team Host\n\n{prompt.strip()}"
+    except Exception as error:  # noqa: BLE001 - advisory, never load-bearing
+        logger.debug("prompt builder: team host block failed ({}); omitting it", error)
+        return ""
