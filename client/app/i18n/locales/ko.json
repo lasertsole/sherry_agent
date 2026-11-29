@@ -45,6 +45,9 @@
     "delete": "삭제",
     "cancel": "취소",
     "save": "저장",
+    "clear": "Clear filter",
+    "close": "Close",
+    "retry": "Retry",
     "notImplemented": "아직 구현되지 않았습니다",
     "comingSoon": "출시 예정"
   },
@@ -897,7 +900,9 @@
     "empty": "전문가가 없습니다",
     "noMatch": "일치하는 전문가가 없습니다",
     "teamsSuffix": "팀",
-    "skillsSuffix": "스킬"
+    "skillsSuffix": "스킬",
+    "viewSession": "View session",
+    "deleteConfirm": "전문가 \"{name}\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다."
   },
   "taskBoard": {
     "all": "전체",
@@ -925,9 +930,19 @@
     },
     "back": "뒤로",
     "confirmEnd": "종료 확인",
+    "confirmEndHint": "Ending this meeting stops all further turns. Continue?",
+    "modeDemo": "Demo data",
+    "modeReal": "Live backend",
     "execute": "지금 실행",
     "speaking": "발언 중",
     "roleSummary": "요약",
+    "roleInquiry": "Interjection",
+    "roleHost": "Host",
+    "executionPlan": "Execution phases",
+    "emptyParticipants": "No participants yet",
+    "filteredBy": "Only expert",
+    "expertTranscriptSource": "Every turn this expert made in the meeting, in sequence order.",
+    "emptyExpertTranscript": "This expert has not spoken yet.",
     "emptyStream": "발언을 기다리는 중…",
     "interrupt": "끼어들기",
     "interruptPlaceholder": "끼어들 내용 입력…",
@@ -953,7 +968,23 @@
     "sessionPlaceholder": "세션 ID",
     "bind": "바인딩",
     "bindSuccess": "세션이 이 팀에 바인딩되었습니다",
-    "bindFail": "바인딩 불가(백엔드 연결 안 됨)"
+    "bindFail": "바인딩 불가(백엔드 연결 안 됨)",
+    "boundTo": "Current session is bound to",
+    "unbound": "Current session has no team binding",
+    "unbind": "Unbind",
+    "bindDemo": "Demo mode never writes to the backend; connect a backend before binding.",
+    "deleteConfirm": "팀 \"{name}\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다."
+  },
+  "expertSession": {
+    "title": "Expert session",
+    "sourceHint": "Meeting turns and child-session chat are shown separately; the event ledger is not a chat transcript.",
+    "meetingTranscript": "Meeting turns",
+    "workSessions": "Linked work sessions",
+    "noMeetingTranscript": "This expert has no meeting turns.",
+    "noWorkSession": "This expert has no independent work session in this meeting.",
+    "loadingChat": "Loading child-session chat…",
+    "emptyChat": "The child session has no messages yet.",
+    "chatError": "Could not load child-session history"
   },
   "superagent": {
     "title": "슈퍼 에이전트",
@@ -965,6 +996,21 @@
     "trigger": "트리거",
     "eval": "평가",
     "execution": "실행",
-    "settings": "설정"
+    "settings": "설정",
+    "runConsole": {
+      "history": "Run history",
+      "search": "Search runs…",
+      "empty": "No runs yet",
+      "loadMore": "Load more",
+      "chat": "Chat",
+      "trajectory": "Event ledger",
+      "summary": "Summary",
+      "steer": "Steer",
+      "steerPlaceholder": "Type new instructions…",
+      "steerDisabled": "This run has ended; steering is disabled",
+      "selectRun": "Select a run from the history rail",
+      "loadingChat": "Loading child-session chat…",
+      "emptyChat": "The child session has no messages yet."
+    }
   }
 }

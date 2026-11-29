@@ -45,6 +45,9 @@
     "delete": "削除",
     "cancel": "キャンセル",
     "save": "保存",
+    "clear": "Clear filter",
+    "close": "Close",
+    "retry": "Retry",
     "notImplemented": "未実装です",
     "comingSoon": "近日公開"
   },
@@ -897,7 +900,9 @@
     "empty": "専門家はいません",
     "noMatch": "一致する専門家はいません",
     "teamsSuffix": "チーム",
-    "skillsSuffix": "スキル"
+    "skillsSuffix": "スキル",
+    "viewSession": "View session",
+    "deleteConfirm": "エキスパート「{name}」を削除しますか？この操作は取り消せません。"
   },
   "taskBoard": {
     "all": "すべて",
@@ -925,9 +930,19 @@
     },
     "back": "戻る",
     "confirmEnd": "終了を確認",
+    "confirmEndHint": "Ending this meeting stops all further turns. Continue?",
+    "modeDemo": "Demo data",
+    "modeReal": "Live backend",
     "execute": "今すぐ実行",
     "speaking": "発言中",
     "roleSummary": "要約",
+    "roleInquiry": "Interjection",
+    "roleHost": "Host",
+    "executionPlan": "Execution phases",
+    "emptyParticipants": "No participants yet",
+    "filteredBy": "Only expert",
+    "expertTranscriptSource": "Every turn this expert made in the meeting, in sequence order.",
+    "emptyExpertTranscript": "This expert has not spoken yet.",
     "emptyStream": "発言を待っています…",
     "interrupt": "割り込み",
     "interruptPlaceholder": "割り込み内容を入力…",
@@ -953,7 +968,23 @@
     "sessionPlaceholder": "セッション ID",
     "bind": "バインド",
     "bindSuccess": "セッションをこのチームにバインドしました",
-    "bindFail": "バインド不可（バックエンドに接続できません）"
+    "bindFail": "バインド不可（バックエンドに接続できません）",
+    "boundTo": "Current session is bound to",
+    "unbound": "Current session has no team binding",
+    "unbind": "Unbind",
+    "bindDemo": "Demo mode never writes to the backend; connect a backend before binding.",
+    "deleteConfirm": "チーム「{name}」を削除しますか？この操作は取り消せません。"
+  },
+  "expertSession": {
+    "title": "Expert session",
+    "sourceHint": "Meeting turns and child-session chat are shown separately; the event ledger is not a chat transcript.",
+    "meetingTranscript": "Meeting turns",
+    "workSessions": "Linked work sessions",
+    "noMeetingTranscript": "This expert has no meeting turns.",
+    "noWorkSession": "This expert has no independent work session in this meeting.",
+    "loadingChat": "Loading child-session chat…",
+    "emptyChat": "The child session has no messages yet.",
+    "chatError": "Could not load child-session history"
   },
   "superagent": {
     "title": "スーパーエージェント",
@@ -965,6 +996,21 @@
     "trigger": "トリガー",
     "eval": "評価",
     "execution": "実行",
-    "settings": "設定"
+    "settings": "設定",
+    "runConsole": {
+      "history": "Run history",
+      "search": "Search runs…",
+      "empty": "No runs yet",
+      "loadMore": "Load more",
+      "chat": "Chat",
+      "trajectory": "Event ledger",
+      "summary": "Summary",
+      "steer": "Steer",
+      "steerPlaceholder": "Type new instructions…",
+      "steerDisabled": "This run has ended; steering is disabled",
+      "selectRun": "Select a run from the history rail",
+      "loadingChat": "Loading child-session chat…",
+      "emptyChat": "The child session has no messages yet."
+    }
   }
 }

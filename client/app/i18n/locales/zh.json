@@ -45,6 +45,9 @@
     "delete": "删除",
     "cancel": "取消",
     "save": "保存",
+    "clear": "清除筛选",
+    "close": "关闭",
+    "retry": "重试",
     "notImplemented": "暂未实现",
     "comingSoon": "敬请期待"
   },
@@ -897,7 +900,9 @@
     "empty": "暂无专家",
     "noMatch": "没有匹配的专家",
     "teamsSuffix": "团",
-    "skillsSuffix": "技能"
+    "skillsSuffix": "技能",
+    "viewSession": "查看会话",
+    "deleteConfirm": "确定删除专家「{name}」吗？此操作不可恢复。"
   },
   "taskBoard": {
     "all": "全部",
@@ -925,9 +930,19 @@
     },
     "back": "返回",
     "confirmEnd": "确认结束",
+    "confirmEndHint": "确认结束后本场会议将不再接受发言，确定继续吗？",
+    "modeDemo": "演示数据",
+    "modeReal": "真实后端",
     "execute": "立即执行",
     "speaking": "当前发言",
     "roleSummary": "总结",
+    "roleInquiry": "插话",
+    "roleHost": "主持人",
+    "executionPlan": "执行阶段",
+    "emptyParticipants": "暂无参会专家",
+    "filteredBy": "仅看专家",
+    "expertTranscriptSource": "以下是这位专家在会议中的完整发言（按发言序号）。",
+    "emptyExpertTranscript": "这位专家还没有发言。",
     "emptyStream": "等待发言人开始…",
     "interrupt": "插话",
     "interruptPlaceholder": "输入插话内容…",
@@ -953,7 +968,23 @@
     "sessionPlaceholder": "会话 ID（如某个聊天会话）",
     "bind": "绑定",
     "bindSuccess": "会话已绑定到本团",
-    "bindFail": "绑定不可用（后端不可达）"
+    "bindFail": "绑定不可用（后端不可达）",
+    "boundTo": "当前会话已绑定到",
+    "unbound": "当前会话未绑定团队",
+    "unbind": "解绑",
+    "bindDemo": "演示模式不会写入后端，请连接后端后再绑定团队",
+    "deleteConfirm": "确定删除专家团「{name}」吗？此操作不可恢复。"
+  },
+  "expertSession": {
+    "title": "专家会话",
+    "sourceHint": "会议发言与子会话聊天分开显示，事件轨迹不是聊天记录。",
+    "meetingTranscript": "会议发言",
+    "workSessions": "关联工作会话",
+    "noMeetingTranscript": "该专家没有会议发言。",
+    "noWorkSession": "该专家本次会议没有独立工作会话。",
+    "loadingChat": "正在读取子会话聊天…",
+    "emptyChat": "子会话还没有消息。",
+    "chatError": "无法读取子会话历史"
   },
   "superagent": {
     "title": "超级智能体",
@@ -965,6 +996,21 @@
     "trigger": "触发器",
     "eval": "评估",
     "execution": "执行",
-    "settings": "设置"
+    "settings": "设置",
+    "runConsole": {
+      "history": "运行历史",
+      "search": "搜索运行…",
+      "empty": "暂无运行记录",
+      "loadMore": "加载更多",
+      "chat": "聊天",
+      "trajectory": "事件轨迹",
+      "summary": "汇总",
+      "steer": "追加指令",
+      "steerPlaceholder": "输入新的指令…",
+      "steerDisabled": "运行已结束，不能追加指令",
+      "selectRun": "从左侧选择一条运行记录",
+      "loadingChat": "正在读取子会话聊天…",
+      "emptyChat": "该子会话还没有消息。"
+    }
   }
 }

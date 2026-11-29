@@ -45,6 +45,9 @@
     "delete": "Delete",
     "cancel": "Cancel",
     "save": "Save",
+    "clear": "Clear filter",
+    "close": "Close",
+    "retry": "Retry",
     "notImplemented": "Not yet implemented",
     "comingSoon": "Coming soon"
   },
@@ -897,7 +900,9 @@
     "empty": "No experts yet",
     "noMatch": "No matching experts",
     "teamsSuffix": " teams",
-    "skillsSuffix": "skills"
+    "skillsSuffix": "skills",
+    "viewSession": "View session",
+    "deleteConfirm": "Delete expert \"{name}\"? This cannot be undone."
   },
   "taskBoard": {
     "all": "All",
@@ -925,9 +930,19 @@
     },
     "back": "Back",
     "confirmEnd": "Confirm end",
+    "confirmEndHint": "Ending this meeting stops all further turns. Continue?",
+    "modeDemo": "Demo data",
+    "modeReal": "Live backend",
     "execute": "Execute now",
     "speaking": "Speaking",
     "roleSummary": "Summary",
+    "roleInquiry": "Interjection",
+    "roleHost": "Host",
+    "executionPlan": "Execution phases",
+    "emptyParticipants": "No participants yet",
+    "filteredBy": "Only expert",
+    "expertTranscriptSource": "Every turn this expert made in the meeting, in sequence order.",
+    "emptyExpertTranscript": "This expert has not spoken yet.",
     "emptyStream": "Waiting for speakers…",
     "interrupt": "Interject",
     "interruptPlaceholder": "Type your interjection…",
@@ -953,7 +968,23 @@
     "sessionPlaceholder": "Session ID (e.g. a chat session)",
     "bind": "Bind",
     "bindSuccess": "Session bound to this team",
-    "bindFail": "Binding unavailable (backend not reachable)"
+    "bindFail": "Binding unavailable (backend not reachable)",
+    "boundTo": "Current session is bound to",
+    "unbound": "Current session has no team binding",
+    "unbind": "Unbind",
+    "bindDemo": "Demo mode never writes to the backend; connect a backend before binding.",
+    "deleteConfirm": "Delete team \"{name}\"? This cannot be undone."
+  },
+  "expertSession": {
+    "title": "Expert session",
+    "sourceHint": "Meeting turns and child-session chat are shown separately; the event ledger is not a chat transcript.",
+    "meetingTranscript": "Meeting turns",
+    "workSessions": "Linked work sessions",
+    "noMeetingTranscript": "This expert has no meeting turns.",
+    "noWorkSession": "This expert has no independent work session in this meeting.",
+    "loadingChat": "Loading child-session chat…",
+    "emptyChat": "The child session has no messages yet.",
+    "chatError": "Could not load child-session history"
   },
   "superagent": {
     "title": "Super Agent",
@@ -965,6 +996,21 @@
     "trigger": "Trigger",
     "eval": "Eval",
     "execution": "Execution",
-    "settings": "Settings"
+    "settings": "Settings",
+    "runConsole": {
+      "history": "Run history",
+      "search": "Search runs…",
+      "empty": "No runs yet",
+      "loadMore": "Load more",
+      "chat": "Chat",
+      "trajectory": "Event ledger",
+      "summary": "Summary",
+      "steer": "Steer",
+      "steerPlaceholder": "Type new instructions…",
+      "steerDisabled": "This run has ended; steering is disabled",
+      "selectRun": "Select a run from the history rail",
+      "loadingChat": "Loading child-session chat…",
+      "emptyChat": "The child session has no messages yet."
+    }
   }
 }

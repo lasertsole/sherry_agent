@@ -119,7 +119,10 @@ export const useExpertRegistryStore = defineStore('expert-registry', () => {
       experts.value = (res?.experts ?? []).map(normalize);
     } catch (err) {
       error.value = String(err);
-      // Fail-open: a backend that disappears must not break the UI.
+      // Fail-open: a backend that disappears must not break the UI. Flip the
+      // mode back too — otherwise later CRUD calls still hit the dead backend
+      // while the screen shows the fallback library.
+      useMock.value = true;
       experts.value = MOCK_SEED.map(item => ({ ...item, skills: [...item.skills] }));
     } finally {
       loading.value = false;
@@ -138,24 +141,45 @@ export const useExpertRegistryStore = defineStore('expert-registry', () => {
       useMock.value = false;
       await loadAll();
       return true;
-    } catch {
+    } catch (err) {
+      error.value = String(err);
       return false;
+    }
+  }
+
+  /**
+   * Surface write failures to the store so the editor can render them.
+   * @param action The CRUD transport call.
+   */
+  async function write(action: () => Promise<void>): Promise<void> {
+    error.value = null;
+    try {
+      await action();
+    } catch (err) {
+      error.value = String(err);
+      throw err;
     }
   }
 
   async function create(config: ExpertConfig): Promise<void> {
     if (!useMock.value) {
-      await fetchApiPayload({ url: '/experts', method: 'post', opts: { ...config } });
-      await loadAll();
-    } else if (!byName.value.has(config.name)) {
+      await write(async () => {
+        await fetchApiPayload({ url: '/experts', method: 'post', opts: { ...config } });
+        await loadAll();
+      });
+    } else if (byName.value.has(config.name)) {
+      error.value = `专家 ${config.name} 已存在`;
+    } else {
       experts.value = [...experts.value, normalize({ ...config, team_count: 0 })];
     }
   }
 
   async function update(name: string, patch: Partial<ExpertConfig>): Promise<void> {
     if (!useMock.value) {
-      await fetchApiPayload({ url: `/experts/${encodeURIComponent(name)}`, method: 'put', opts: patch });
-      await loadAll();
+      await write(async () => {
+        await fetchApiPayload({ url: `/experts/${encodeURIComponent(name)}`, method: 'put', opts: patch });
+        await loadAll();
+      });
     } else {
       experts.value = experts.value.map(item => (item.name === name ? { ...item, ...patch } : item));
     }
@@ -163,8 +187,10 @@ export const useExpertRegistryStore = defineStore('expert-registry', () => {
 
   async function remove(name: string): Promise<void> {
     if (!useMock.value) {
-      await fetchApiPayload({ url: `/experts/${encodeURIComponent(name)}`, method: 'delete' });
-      await loadAll();
+      await write(async () => {
+        await fetchApiPayload({ url: `/experts/${encodeURIComponent(name)}`, method: 'delete' });
+        await loadAll();
+      });
     } else {
       experts.value = experts.value.filter(item => item.name !== name);
     }

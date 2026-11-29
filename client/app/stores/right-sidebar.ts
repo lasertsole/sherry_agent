@@ -50,7 +50,9 @@ export type RightSidebarPanelKind =
   /** Expert registry editor (UI upgrade S2). */
   | 'expertEdit'
   /** Expert-team roster editor (expert-team mode). */
-  | 'teamEdit';
+  | 'teamEdit'
+  /** One expert's transcripts: meeting turns + child-session chat + trajectory. */
+  | 'expertSession';
 
 /** Functional panel groups for the tab strip (UI upgrade S6). */
 export type PanelGroup = 'session' | 'tools' | 'config';
@@ -95,7 +97,8 @@ export const PANEL_GROUPS: Record<PanelGroup, { labelKey: string; icon: string; 
       'account',
       'notification',
       'expertEdit',
-      'teamEdit'
+      'teamEdit',
+      'expertSession'
     ]
   }
 };
@@ -172,7 +175,9 @@ const SCOPE_BY_KIND: Record<RightSidebarPanelKind, RightSidebarScope> = {
   sideChat: 'session',
   // Expert editing is a process-wide registry concern, not per-session.
   expertEdit: 'global',
-  teamEdit: 'global'
+  teamEdit: 'global',
+  // An expert session is the work this expert did in the CURRENT session.
+  expertSession: 'session'
 };
 
 /**

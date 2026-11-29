@@ -103,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTeamRegistryStore, type TeamConfig } from '@/stores/team-registry';
 import { useExpertRegistryStore } from '@/stores/expert-registry';
@@ -149,12 +149,28 @@ async function onSave(): Promise<void> {
   }
 }
 
-async function onDelete(): Promise<void> {
+const confirm = useConfirm();
+
+/** Deletion is destructive: ask first, and only then hand off to the store. */
+function onDelete(): void {
   if (isNew.value) return;
+  const name = teamName.value!;
+  confirm.require({
+    header: t('common.confirmDelete'),
+    message: t('teams.deleteConfirm', { name }),
+    acceptProps: { label: t('common.delete'), severity: 'danger', icon: 'pi pi-trash' },
+    rejectProps: { label: t('common.cancel'), severity: 'secondary' },
+    accept: () => void doDelete(name)
+  });
+}
+
+async function doDelete(name: string): Promise<void> {
   saving.value = true;
   try {
-    await store.remove(teamName.value!);
+    await store.remove(name);
     emit('saved');
+  } catch {
+    // store.error renders the backend's reason in the panel; keep the tab open.
   } finally {
     saving.value = false;
   }
@@ -166,6 +182,13 @@ async function onBind(): Promise<void> {
   binding.value = true;
   bindResult.value = '';
   try {
+    // Demo mode never writes a binding; show the explicit demo hint instead of
+    // the misleading "backend unreachable" failure text.
+    if (store.useMock) {
+      bindOk.value = false;
+      bindResult.value = t('teams.bindDemo');
+      return;
+    }
     const ok = await store.bindSession(sessionId, teamName.value);
     bindOk.value = ok;
     bindResult.value = ok ? t('teams.bindSuccess') : t('teams.bindFail');
@@ -177,4 +200,10 @@ async function onBind(): Promise<void> {
 function onCancel(): void {
   emit('saved');
 }
+
+// Load the expert roster independently of ExpertListPanel: the team editor can
+// be opened from a deep link without the experts nav ever being mounted.
+onMounted(() => {
+  if (experts.experts.length === 0) void experts.loadAll();
+});
 </script>

@@ -65,6 +65,9 @@ import f64 from './f64-expert-edit.mjs';
 import f65 from './f65-session-activity-board.mjs';
 import f66 from './f66-high-risk-guard.mjs';
 import f67 from './f67-meeting-create-dialog.mjs';
+import f68 from './f68-subagent-history.mjs';
+import f69 from './f69-meeting-expert-session.mjs';
+import f70 from './f70-expert-session.mjs';
 
 export const FEATURES = [
   f01,
@@ -133,5 +136,8 @@ export const FEATURES = [
   f64,
   f65,
   f66,
-  f67
+  f67,
+  f68,
+  f69,
+  f70
 ];

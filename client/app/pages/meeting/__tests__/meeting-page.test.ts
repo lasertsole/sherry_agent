@@ -55,7 +55,12 @@ async function mountPage() {
 beforeEach(() => {
   setActivePinia(createTestingPinia({ stubActions: false, createSpy: vi.fn }));
   push.mockReset();
-  vi.stubGlobal('useRouter', () => ({ push }));
+  vi.stubGlobal('useRouter', () => ({ push, replace: vi.fn() }));
+  // The confirm dialog is a PrimeVue service; auto-accept so the existing
+  // end-meeting assertion still exercises the store action behind it.
+  vi.stubGlobal('useConfirm', () => ({
+    require: (options: { accept?: () => void }) => options.accept?.()
+  }));
 });
 
 describe('meeting page (S4)', () => {
@@ -68,12 +73,15 @@ describe('meeting page (S4)', () => {
     expect(wrapper.text()).toContain('4/40');
   });
 
-  it('renders the execution plan phases as the participant column', async () => {
+  it('renders the real participant roster and keeps phases in a separate section', async () => {
     const wrapper = await mountPage();
 
     const participants = wrapper.get('[data-test="meeting-participants"]');
-    expect(participants.text()).toContain('discussion');
-    expect(participants.text()).toContain('conclusion');
+    expect(participants.text()).toContain('主持人');
+    expect(participants.text()).toContain('架构专家');
+    const phases = wrapper.get('[data-test="meeting-phases"]');
+    expect(phases.text()).toContain('discussion');
+    expect(phases.text()).toContain('conclusion');
   });
 
   it('renders one bubble per message, with speaker labels', async () => {
