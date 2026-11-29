@@ -11,7 +11,7 @@ import asyncio
 from typing import Any
 
 import pytest
-from langchain_core.messages import AIMessageChunk
+from langchain_core.messages import AIMessageChunk, ToolMessage
 
 from runtime import state_register_mem
 from server.service import messages as m
@@ -25,6 +25,22 @@ _META = {"langgraph_node": "model"}
 
 def _mc(chunk: AIMessageChunk) -> tuple[str, Any]:
     return ("messages", (chunk, dict(_META)))
+
+
+def _updates(payload: dict[str, Any]) -> tuple[str, Any]:
+    return ("updates", payload)
+
+
+def _tool_call_chunk(call_id: str, name: str = "read_file") -> AIMessageChunk:
+    return AIMessageChunk(
+        content="",
+        tool_calls=[{"name": name, "args": {"path": "demo.ts"}, "id": call_id}],
+        response_metadata={"finish_reason": "tool_calls"},
+    )
+
+
+def _tool_result_chunk(call_id: str) -> tuple[str, Any]:
+    return _updates({"tools": {"messages": [ToolMessage(content="ok", tool_call_id=call_id)]}})
 
 
 def _source(chunks):
@@ -167,6 +183,27 @@ class TestReasoningOnlyContinuationFlow:
         sent = agent.inputs[1]["messages"][0].content
         assert sent == m._CONTINUATION_PROMPT
 
+    def test_tool_result_then_text_truncation_uses_standard_prompt(self):
+        """A tool call earlier in the stream must not poison a later text cutoff."""
+        first = [
+            _mc(_tool_call_chunk("call-1")),
+            _tool_result_chunk("call-1"),
+            _mc(AIMessageChunk(content="half plan")),
+            _mc(AIMessageChunk(content="", response_metadata={"finish_reason": "length"})),
+        ]
+        second = [
+            _mc(AIMessageChunk(content=" continued")),
+            _mc(AIMessageChunk(content="", response_metadata={"finish_reason": "stop"})),
+        ]
+        turn, agent = _turn([first, second])
+        frames = asyncio.run(_collect(turn.run()))
+
+        assert agent.calls == 2
+        sent = agent.inputs[1]["messages"][0].content
+        assert sent == m._CONTINUATION_PROMPT
+        texts = "".join(f["content"] for f in frames if f.get("type") == "text")
+        assert "continued" in texts
+
 
 # ---------------------------------------------------------------------------
 # HITL-resume turns must continue a truncated plan too.
@@ -218,6 +255,29 @@ class TestResumeTurnContinuation:
         assert agent.calls == 2
         # First call still resumes the HITL interrupt; second uses a continuation prompt.
         assert isinstance(agent.inputs[0], object) and agent.inputs[0] is not None
+        second = agent.inputs[1]
+        assert second["session_id"] == self.SID
+        assert second["messages"][0].content == m._CONTINUATION_PROMPT
+        assert second["messages"][0].metadata["provenance"] == "continuation"
+        texts = "".join(f["content"] for f in frames if f.get("type") == "text")
+        assert "done" in texts
+
+    def test_tool_then_text_truncation_still_continues_after_resume(self):
+        """Regression: HITL resume reads files, then truncates a text-only plan."""
+        truncated = [
+            _mc(_tool_call_chunk("call-resume")),
+            _tool_result_chunk("call-resume"),
+            _mc(AIMessageChunk(content="I will implement the repeat signs...")),
+            _mc(AIMessageChunk(content="", response_metadata={"finish_reason": "length"})),
+        ]
+        finished = [
+            _mc(AIMessageChunk(content=" done")),
+            _mc(AIMessageChunk(content="", response_metadata={"finish_reason": "stop"})),
+        ]
+        turn, agent = self._resume_turn([truncated, finished])
+        frames = asyncio.run(_collect(turn.run()))
+
+        assert agent.calls == 2
         second = agent.inputs[1]
         assert second["session_id"] == self.SID
         assert second["messages"][0].content == m._CONTINUATION_PROMPT
