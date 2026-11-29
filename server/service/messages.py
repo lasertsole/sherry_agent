@@ -417,7 +417,69 @@ class _TurnLogMixin:
         logger.exception(exc)
 
 
-class _GenerateTurn(_TurnLogMixin, StreamTurn):
+class _TextContinuationMixin:
+    """Max-tokens text continuation shared by generate and HITL-resume turns.
+
+    Both turn kinds can end a model call with ``finish_reason=length`` and no
+    tool calls (a long plan / answer that exhausts the output budget). The
+    outer ``StreamTurn.run`` loop needs the same decision + state reset on
+    BOTH, otherwise a resumed turn silently drops the truncated output and
+    the agent never executes the work it just planned.
+    """
+
+    #: Provided by StreamTurn (declared for type checkers).
+    session_id: str
+
+    def _init_continuation_state(self) -> None:
+        self._continuation_retries = 0
+        self._is_continuation = False
+        self._reasoning_only_retries = 0
+        self._is_reasoning_only = False
+
+    def _should_text_continue(self) -> tuple[bool, bool]:
+        decision = _CONTINUATION_CHAIN.decide(
+            _ContinuationContext(
+                finish_reason=self.meta_finish_reason,
+                has_tool_calls=self._has_tool_calls,
+                has_reasoning=self._has_reasoning,
+                has_visible_text=self._has_visible_text,
+                reasoning_only_retries=self._reasoning_only_retries,
+                continuation_retries=self._continuation_retries,
+            )
+        )
+        if decision.content_filter_blocked:
+            state_register_mem.set_state(self.session_id, StateKey.LLM_CONTENT_FILTER_BLOCKED, True)
+        return decision.should_continue, decision.reasoning_only
+
+    def _prepare_continuation(self, is_reasoning_only: bool = False) -> None:
+        self._is_continuation = True
+        self._is_reasoning_only = is_reasoning_only
+        if is_reasoning_only:
+            self._reasoning_only_retries += 1
+        else:
+            self._continuation_retries += 1
+        self.meta_finish_reason = None
+        self._has_tool_calls = False
+        self._has_reasoning = False
+        self._has_visible_text = False
+
+    def _continuation_prompt(self) -> str:
+        return _REASONING_ONLY_PROMPT if self._is_reasoning_only else _CONTINUATION_PROMPT
+
+    def _continuation_input(self) -> dict[str, Any]:
+        """Graph input that resumes a truncated answer through the checkpointer."""
+        return {
+            "session_id": self.session_id,
+            "messages": [
+                HumanMessage(
+                    content=self._continuation_prompt(),
+                    metadata={"internal": True, "provenance": "continuation"},
+                )
+            ],
+        }
+
+
+class _GenerateTurn(_TextContinuationMixin, _TurnLogMixin, StreamTurn):
     """A normal user turn (stream or non-stream) through the context-assembled agent.
 
     Any NEW turn invalidates a pending resumable breakpoint: the transcript grows
@@ -450,10 +512,7 @@ class _GenerateTurn(_TurnLogMixin, StreamTurn):
         # can re-stream through the SAME checkpointer-backed graph (the new
         # HumanMessage appends to the truncated AIMessage in state).
         self._agent: Any = None
-        self._continuation_retries: int = 0
-        self._is_continuation: bool = False
-        self._reasoning_only_retries: int = 0
-        self._is_reasoning_only: bool = False
+        self._init_continuation_state()
 
     async def _prepare(self) -> None:
         # reset curator reset_idle_for_seconds
@@ -481,19 +540,7 @@ class _GenerateTurn(_TurnLogMixin, StreamTurn):
             # bare continuation HumanMessage makes the model resume mid-answer.
             # Reasoning-only truncation gets the dedicated answer-now prompt:
             # "continue where you left off" would just re-trigger the thinking.
-            prompt = _REASONING_ONLY_PROMPT if self._is_reasoning_only else _CONTINUATION_PROMPT
-            input_dict: dict[str, Any] = {
-                "session_id": self.session_id,
-                "messages": [
-                    # Internal carrier: MessagePersistence keeps it in the
-                    # checkpoint (the model must see it) but never writes it as a
-                    # visible user row.
-                    HumanMessage(
-                        content=prompt,
-                        metadata={"internal": True, "provenance": "continuation"},
-                    )
-                ],
-            }
+            input_dict = self._continuation_input()
         else:
             # ONE graph turn fed with the whole FIFO batch: each queued input
             # becomes its own HumanMessage so the model sees them as distinct
@@ -597,45 +644,6 @@ class _GenerateTurn(_TurnLogMixin, StreamTurn):
                 "finish_reason": self.meta_finish_reason or "",
             }
         ]
-
-    def _should_text_continue(self) -> tuple[bool, bool]:
-        """Continuation decision: ``(should_continue, is_reasoning_only)``.
-
-        Truncation-scenario matrix: tool-call truncation goes to the
-        MaxTokensBoost middleware (no continuation), reasoning-only output
-        gets the dedicated prompt (max 2), everything else that hit the
-        length cap gets the standard text continuation (max 4).
-        """
-        decision = _CONTINUATION_CHAIN.decide(
-            _ContinuationContext(
-                finish_reason=self.meta_finish_reason,
-                has_tool_calls=self._has_tool_calls,
-                has_reasoning=self._has_reasoning,
-                has_visible_text=self._has_visible_text,
-                reasoning_only_retries=self._reasoning_only_retries,
-                continuation_retries=self._continuation_retries,
-            )
-        )
-        if decision.content_filter_blocked:
-            # Flag the middleware layer so the next model call can fall back
-            # or terminate instead of re-prompting a filtered response.
-            state_register_mem.set_state(self.session_id, StateKey.LLM_CONTENT_FILTER_BLOCKED, True)
-        return decision.should_continue, decision.reasoning_only
-
-    def _prepare_continuation(self, is_reasoning_only: bool = False) -> None:
-        self._is_continuation = True
-        self._is_reasoning_only = is_reasoning_only
-        if is_reasoning_only:
-            self._reasoning_only_retries += 1
-        else:
-            self._continuation_retries += 1
-        # The next model call's finish_reason overwrites these; clearing here
-        # prevents a stale truncation value from re-triggering the loop if the
-        # continuation stream carries no metadata.
-        self.meta_finish_reason = None
-        self._has_tool_calls = False
-        self._has_reasoning = False
-        self._has_visible_text = False
 
     async def _on_cancelled(self) -> None:
         write = await _write_interrupt_marker(self.session_id, self.ai_text, "cancelled")
@@ -756,7 +764,7 @@ class _ContinueTurn(_GenerateTurn):
         logger.info(f"Agent continuation started: session_id={self.session_id}")
 
 
-class _ResumeTurn(_TurnLogMixin, StreamTurn):
+class _ResumeTurn(_TextContinuationMixin, _TurnLogMixin, StreamTurn):
     """A HITL resume turn: continues the agent after a human decision."""
 
     _log_label = "Agent resume"
@@ -780,6 +788,7 @@ class _ResumeTurn(_TurnLogMixin, StreamTurn):
         self._agent: Any = None
         self._config: Any = None
         self._resume_value: dict[str, Any] = {}
+        self._init_continuation_state()
 
     def _log_started(self) -> None:
         logger.info(f"Agent resume started: session_id={self.session_id}, decision={self.decision}")
@@ -805,6 +814,19 @@ class _ResumeTurn(_TurnLogMixin, StreamTurn):
             self._resume_value["decisions"][0]["edited_action"] = {"args": self.edited_args}
 
     async def _create_source(self) -> tuple[Literal["stream", "invoke"], Any]:
+        if self._is_continuation:
+            # A resumed model call can itself hit the output limit (e.g. a long
+            # plan with no tool calls). Resume the truncated answer through the
+            # checkpointer with the standard continuation prompt instead of
+            # re-injecting the HITL decision, which was already consumed.
+            return (
+                "stream",
+                self._agent.astream(
+                    input=self._continuation_input(),
+                    config=self._config,
+                    stream_mode=["messages", "updates"],
+                ),
+            )
         return (
             "stream",
             self._agent.astream(
