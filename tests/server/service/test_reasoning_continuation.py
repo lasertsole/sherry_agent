@@ -284,3 +284,13 @@ class TestResumeTurnContinuation:
         assert second["messages"][0].metadata["provenance"] == "continuation"
         texts = "".join(f["content"] for f in frames if f.get("type") == "text")
         assert "done" in texts
+
+    def test_hitl_denial_clears_tool_call_flag(self):
+        """A rejected tool call must also close the tool-call model segment."""
+        turn, _ = self._resume_turn([])
+        turn._has_tool_calls = True
+        denial = ToolMessage(content="denied", tool_call_id="call-denied", status="error")
+        frames = turn._messages_frames(denial, {"langgraph_node": "HumanInTheLoop.after_model"})
+
+        assert any(f.get("type") == "tool_result" for f in frames)
+        assert turn._has_tool_calls is False

@@ -861,6 +861,11 @@ class _ResumeTurn(_TextContinuationMixin, _TurnLogMixin, StreamTurn):
         # deliberately excludes. The stale start entry is released here so it
         # cannot linger for the life of the process.
         _consume_tool_duration(self.session_id, msg_chunk.tool_call_id)
+        # Same invariant as the tools-node ToolMessage path: this denial closes
+        # the tool-call model segment. Without clearing it, a later text-only
+        # truncation in the same resume turn would be mistaken for tool-call
+        # truncation and skip text continuation.
+        self._has_tool_calls = False
         return [
             {
                 "type": "tool_result",
