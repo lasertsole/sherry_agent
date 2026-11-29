@@ -8,10 +8,15 @@ adapter, a future authenticated gateway) can set an explicit operator with
 :func:`operator_scope`.
 
 A turn whose triggering message is a *system injection* (cron / heartbeat /
-task-intent / subagent-completion carrier — ``metadata.internal`` truthy or
+subagent-completion carrier — ``metadata.internal`` truthy or
 ``metadata.origin == "cron"``) has **no operator**: nobody is present to answer
 an approval prompt, so approval-requiring gates are auto-denied instead of
 suspending the graph indefinitely.
+
+Steering injections are different: ``task_intent`` / ``task_intent_router``
+append a human-role reminder AFTER the real user message. They do not trigger
+a turn of their own, so a trailing reminder must not make an interactive turn
+look headless and auto-deny the tool calls the user is present to approve.
 """
 
 from __future__ import annotations
@@ -31,6 +36,19 @@ _UNSET: object = object()
 _operator_var: ContextVar[object] = ContextVar("hitl_tool_approval_operator", default=_UNSET)
 
 NO_OPERATOR_MESSAGE = "No human operator is present to approve this action, so it was auto-denied."
+
+# Steering carriers appended after a real user message (task_intent first-arm /
+# re-arm reminders, task_intent_router notices). They share the human role but
+# never TRIGGER a turn, so they must be transparent to operator resolution.
+_STEERING_ORIGINS = frozenset({"task_intent", "task_intent_router"})
+
+
+def _is_steering_injection(message: Any) -> bool:
+    """True for a post-user steering reminder, not a user-authored turn."""
+    meta = getattr(message, "metadata", None) or {}
+    if not isinstance(meta, dict):
+        return False
+    return str(meta.get("origin") or "").strip() in _STEERING_ORIGINS
 
 
 def set_operator(operator: str | None) -> Token[object]:
@@ -84,17 +102,17 @@ def _is_headless_turn(state: dict[str, Any]) -> bool:
     Only the **last** human message decides: a later real user message makes
     the turn human-driven again even if an internal injection preceded it.
 
-    Workspace notices are skipped: a working-directory / git-change notice is a
-    human message by role (the injected carriers share that role) but it does not
-    TRIGGER anything — when it lands at the very end of a transcript it must not
-    turn the turn headless and auto-deny approvals that a real user message
-    (further back) would have prompted for.
+    Non-triggering injections are skipped: workspace notices, catalog reminders
+    and task-intent steering are human messages by role (the injected carriers
+    share that role) but none of them TRIGGER anything — when one lands at the
+    very end of a transcript it must not turn the turn headless and auto-deny
+    approvals that a real user message (further back) would have prompted for.
     """
     messages = state.get("messages") or []
     for msg in reversed(messages):
         if getattr(msg, "type", "") != "human":
             continue
-        if is_workspace_notice(msg) or is_system_reminder(msg):
+        if is_workspace_notice(msg) or is_system_reminder(msg) or _is_steering_injection(msg):
             continue
         meta = getattr(msg, "metadata", None) or {}
         if str(meta.get("origin") or "").strip() == "cron":

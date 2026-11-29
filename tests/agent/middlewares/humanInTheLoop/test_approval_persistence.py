@@ -17,8 +17,14 @@ from runtime.session.state_register import state_register_mem
 
 from agent.middlewares.humanInTheLoop import HITLConfig, HumanInTheLoop
 from agent.middlewares.humanInTheLoop.approval import ApprovalPipeline
-from agent.middlewares.humanInTheLoop.approval_scope import NO_OPERATOR_MESSAGE, operator_scope
+from agent.middlewares.humanInTheLoop.approval_scope import (
+    NO_OPERATOR_MESSAGE,
+    _is_headless_turn,
+    operator_scope,
+    resolve_turn_operator,
+)
 from agent.middlewares.humanInTheLoop.approval_store import ToolApprovalStore
+from pub.func.message.workspace_notice import PROJECT_DIR_NOTICE_ORIGIN, workspace_notice_metadata
 from agent.middlewares.humanInTheLoop.types import (
     ApprovalDecision,
     BLOCKED_MESSAGE,
@@ -30,6 +36,10 @@ _STRATEGIES_MOD = "agent.middlewares.humanInTheLoop.strategies"
 _CORE_MOD = "agent.middlewares.humanInTheLoop.core"
 
 _CRON_META = {"origin": "cron", "internal": True}
+_USER_META = {"origin": "user"}
+# Steering carriers injected AFTER the real user message — they never trigger a turn.
+_TASK_INTENT_META = {"origin": "task_intent", "internal": True}
+_ROUTER_META = {"origin": "task_intent_router", "internal": True}
 
 
 def _call(name: str, args: dict, call_id: str) -> dict:
@@ -37,9 +47,14 @@ def _call(name: str, args: dict, call_id: str) -> dict:
 
 
 def _state(sid: str, tool_call: dict, human_meta: dict | None = None) -> dict:
-    messages: list = []
-    if human_meta is not None:
-        messages.append(HumanMessage(content="trigger", metadata=human_meta))
+    return _state_with_metas(sid, tool_call, [human_meta] if human_meta is not None else [])
+
+
+def _state_with_metas(sid: str, tool_call: dict, human_metas: list[dict]) -> dict:
+    messages: list = [
+        HumanMessage(content=f"human-{index}", metadata=meta)
+        for index, meta in enumerate(human_metas)
+    ]
     messages.append(AIMessage(content="", tool_calls=[tool_call]))
     return {"session_id": sid, "messages": messages}
 
@@ -224,3 +239,88 @@ def test_human_turn_still_reaches_the_interrupt(tmp_path, monkeypatch):
 
     assert mw.after_model(state, None) is None
     assert len(calls) == 1, "a human-driven turn must still raise the approval interrupt"
+
+
+# ────────────────────────────────────────────────────────────────────────────
+# steering injections after a real user message must not look headless
+# (regression: task_intent first-arm steering auto-denied every tool call)
+# ────────────────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("steering_meta", [_TASK_INTENT_META, _ROUTER_META])
+def test_steering_tail_keeps_turn_human_driven(steering_meta):
+    state = {
+        "messages": [
+            HumanMessage(content="real user task", metadata=_USER_META),
+            HumanMessage(
+                content="[SYSTEM DIRECTIVE: TASK INTENT DETECTED]", metadata=steering_meta
+            ),
+        ]
+    }
+
+    assert _is_headless_turn(state) is False
+    assert resolve_turn_operator(state, "sess-steering") == "sess-steering"
+
+
+def test_workspace_notice_and_reminder_tail_keep_turn_human_driven():
+    notice_meta = workspace_notice_metadata(PROJECT_DIR_NOTICE_ORIGIN)
+    reminder_meta = {
+        "origin": "todo_continuation",
+        "internal": True,
+        "provenance": "reminder_catalog",
+    }
+    for tail_meta in (notice_meta, reminder_meta):
+        state = {
+            "messages": [
+                HumanMessage(content="real user task", metadata=_USER_META),
+                HumanMessage(content="[injected notice]", metadata=tail_meta),
+            ]
+        }
+        assert _is_headless_turn(state) is False
+        assert resolve_turn_operator(state, "sess-notice") == "sess-notice"
+
+
+def test_cron_tail_still_makes_turn_headless():
+    state = {
+        "messages": [
+            HumanMessage(content="older user task", metadata=_USER_META),
+            HumanMessage(content="scheduled run", metadata=_CRON_META),
+        ]
+    }
+
+    assert _is_headless_turn(state) is True
+    assert resolve_turn_operator(state) is None
+
+
+def test_cron_turn_with_steering_stays_headless():
+    """Skipping steering must fall through to the real cron trigger, not to an old user message."""
+    state = {
+        "messages": [
+            HumanMessage(content="older user task", metadata=_USER_META),
+            HumanMessage(content="scheduled run", metadata=_CRON_META),
+            HumanMessage(content="[SYSTEM DIRECTIVE]", metadata=_TASK_INTENT_META),
+        ]
+    }
+
+    assert _is_headless_turn(state) is True
+    assert resolve_turn_operator(state) is None
+
+
+@pytest.mark.parametrize("steering_meta", [_TASK_INTENT_META, _ROUTER_META])
+def test_task_intent_turn_still_reaches_the_interrupt(tmp_path, monkeypatch, steering_meta):
+    sid = f"sess-steering-{steering_meta['origin']}"
+    calls: list = []
+    monkeypatch.setattr(
+        f"{_STRATEGIES_MOD}.interrupt",
+        lambda value: calls.append(value) or {"decisions": [{"type": "approve"}]},
+    )
+    mw = _middleware(tmp_path / "approvals.json")
+    state = _state_with_metas(
+        sid,
+        _call("terminal", {"command": "git reset --hard"}, "c1"),
+        [_USER_META, steering_meta],
+    )
+
+    assert mw.after_model(state, None) is None
+    assert len(calls) == 1, "a task-intent-steered human turn must still raise the approval card"
+    assert state["messages"][-1].tool_calls, "approved call must stay executable"
