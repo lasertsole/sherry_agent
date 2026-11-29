@@ -305,15 +305,19 @@ onBeforeUnmount(() => {
   color: #ffffff;
 }
 
-:global(.dark) .titlebar-btn {
+// Keep the whole descendant chain inside :global(): a leading `:global(.dark)`
+// followed by a scoped descendant is compiled by Vue/Sass into a selector list
+// (`.titlebar-btn--close[data-v]:hover, .dark`), which leaks the close-button
+// red onto <html class="dark">.
+:global(.dark .titlebar .titlebar-btn) {
   color: #9ca3af;
-
-  &:hover {
-    background-color: rgba(255, 255, 255, 0.08);
-  }
 }
 
-:global(.dark) .titlebar-btn--close:hover {
+:global(.dark .titlebar .titlebar-btn:hover) {
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
+:global(.dark .titlebar .titlebar-btn--close:hover) {
   background-color: #e81123;
   color: #ffffff;
 }
