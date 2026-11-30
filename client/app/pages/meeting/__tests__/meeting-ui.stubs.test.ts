@@ -1,10 +1,9 @@
 /**
  * Interface test stubs: meeting expert history rail + per-expert drill-down.
  *
- * `MT-Uxx` ids map to
- * TODO/计划_生产级界面_会议模式专家会话与历史栏_20261129.md.
- * The executable cases pin the frame reducer and derived expert views; the
- * `it.todo` entries name drawer / e2e contracts that still need UI work.
+ * `MT-Uxx` ids are the retired 2026-11-29 plan's acceptance matrix. The cases
+ * pin the frame reducer, derived expert views, the drill-down drawer, the
+ * confirm-end guard and the demo/live mode badge.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';

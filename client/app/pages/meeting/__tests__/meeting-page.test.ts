@@ -161,6 +161,24 @@ describe('meeting page (S4)', () => {
     expect(store.currentMeeting?.status).toBe('ended');
   });
 
+  it('shows an error state with retry when opening fails', async () => {
+    const wrapper = await mountPage();
+    const store = useMeetingStore();
+
+    store.currentMeeting = null;
+    store.error = 'meeting not found';
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="meeting-error"]').text()).toContain('meeting not found');
+
+    await wrapper.get('[data-test="meeting-retry"]').trigger('click');
+    await flushPromises();
+
+    expect(store.error).toBeNull();
+    expect(store.currentMeeting?.id).toBe(MEETING_ID);
+    expect(wrapper.find('[data-test="meeting-error"]').exists()).toBe(false);
+  });
+
   it('releases the store state when the page unmounts', async () => {
     const wrapper = await mountPage();
     const store = useMeetingStore();

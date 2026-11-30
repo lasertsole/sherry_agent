@@ -1,8 +1,8 @@
 /**
  * Interface test stubs: expert/team registry + per-expert session drill-down.
  *
- * `ET-Uxx` ids map to
- * TODO/计划_生产级界面_专家团注册表与专家会话下钻_20261129.md.
+ * `ET-Uxx` ids are the retired 2026-11-29 plan's acceptance matrix; the
+ * contracts are pinned here.
  * Store contracts and panel wiring are executable; the packaged e2e contract
  * is pinned as a file-existence assertion (the runner drives built resources).
  */

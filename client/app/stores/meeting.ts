@@ -256,6 +256,7 @@ export const useMeetingStore = defineStore('meeting', () => {
   }
 
   async function openMeeting(id: string): Promise<void> {
+    error.value = null;
     if (useMock.value) {
       currentMeeting.value = meetings.value.find(m => m.id === id) ?? { ...MOCK_MEETINGS[0]!, id };
       messages.value = MOCK_MESSAGES.filter(m => m.meeting_id === 'meeting-demo' || m.meeting_id === id).map(m => ({
@@ -272,15 +273,27 @@ export const useMeetingStore = defineStore('meeting', () => {
       };
       return;
     }
-    const [detail, history] = await Promise.all([
-      fetchApiPayload<{ meeting: MeetingSummary }>({ url: '/meetings/one', opts: { id } }),
-      fetchApiPayload<{ messages: MeetingMessage[] }>({ url: '/meetings/messages', opts: { id } })
-    ]);
-    currentMeeting.value = detail!.meeting;
-    messages.value = history!.messages;
-    participants.value = detail!.meeting.participants ?? [];
-    if (detail!.meeting.execution_plan) {
-      executionPlan.value = { phases: detail!.meeting.execution_plan.phases ?? [] };
+    // A failed open (404 / backend down) must NOT keep the previous meeting on
+    // screen under the new id: clear first, then load, then surface the error so
+    // the page can render an error state with a retry.
+    currentMeeting.value = null;
+    messages.value = [];
+    participants.value = [];
+    executionPlan.value = null;
+    try {
+      const [detail, history] = await Promise.all([
+        fetchApiPayload<{ meeting: MeetingSummary }>({ url: '/meetings/one', opts: { id } }),
+        fetchApiPayload<{ messages: MeetingMessage[] }>({ url: '/meetings/messages', opts: { id } })
+      ]);
+      if (!detail?.meeting) throw new Error(`meeting ${id} not found`);
+      currentMeeting.value = detail.meeting;
+      messages.value = history?.messages ?? [];
+      participants.value = detail.meeting.participants ?? [];
+      executionPlan.value = detail.meeting.execution_plan
+        ? { phases: detail.meeting.execution_plan.phases ?? [] }
+        : null;
+    } catch (err) {
+      error.value = String(err instanceof Error ? err.message : err);
     }
   }
 

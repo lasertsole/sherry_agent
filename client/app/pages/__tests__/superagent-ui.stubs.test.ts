@@ -1,8 +1,8 @@
 /**
  * Interface test stubs: Super-Agent run history + per-run chat drill-down.
  *
- * `SA-Uxx` ids map to
- * TODO/计划_生产级界面_SuperAgent运行历史与会话下钻_20261129.md.
+ * `SA-Uxx` ids are the retired 2026-11-29 plan's acceptance matrix; the
+ * contracts are pinned here.
  */
 import { existsSync } from 'node:fs';
 import path from 'node:path';

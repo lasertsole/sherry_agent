@@ -38,6 +38,25 @@
       </div>
     </header>
 
+    <div
+      v-if="store.error"
+      class="flex items-center gap-2 px-4 py-2 text-sm text-red-500 border-b border-solid border-gray-light dark:border-gray-dark"
+      data-test="meeting-error">
+      <span class="min-w-0 truncate">{{ store.error }}</span>
+      <Button
+        :label="t('common.retry')"
+        size="small"
+        text
+        data-test="meeting-retry"
+        @click="loadMeeting(meetingId)" />
+      <Button
+        :label="t('meetings.back')"
+        size="small"
+        text
+        data-test="meeting-error-back"
+        @click="goBack" />
+    </div>
+
     <div class="flex flex-1 min-h-0">
       <!-- Expert history rail + execution plan -->
       <aside class="w-56 shrink-0 border-r border-solid border-gray-light dark:border-gray-dark p-3 overflow-y-auto">

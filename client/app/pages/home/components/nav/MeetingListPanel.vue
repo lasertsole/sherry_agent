@@ -13,7 +13,20 @@
     </div>
     <div class="flex-1 overflow-y-auto px-3">
       <div
-        v-if="store.meetings.length === 0"
+        v-if="store.error"
+        class="flex items-center gap-2 py-2 text-xs text-red-500"
+        data-test="meeting-load-error">
+        <span class="min-w-0 truncate">{{ store.error }}</span>
+        <button
+          type="button"
+          class="ml-auto shrink-0 text-theme-main"
+          data-test="meeting-load-retry"
+          @click="load">
+          {{ t('common.retry') }}
+        </button>
+      </div>
+      <div
+        v-else-if="store.meetings.length === 0"
         class="text-center py-4 text-gray-400"
         data-test="meeting-empty">
         {{ t('meetings.empty') }}
@@ -75,5 +88,15 @@ function onCreated(id: string): void {
   enterMeeting(id);
 }
 
-onMounted(() => void store.loadMeetings());
+/**
+ * Load the list, then probe the live API. The shipped default is mock so the
+ * panel renders without a backend; a successful probe is the ONLY path that
+ * turns it off (mirroring the expert/team panels), which is what lets WS and the
+ * real CRUD surface engage and the page's demo/live badge tell the truth.
+ */
+function load(): void {
+  void store.loadMeetings().then(() => store.useBackend());
+}
+
+onMounted(load);
 </script>
