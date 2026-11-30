@@ -48,7 +48,17 @@
             { icon: 'pi pi-bolt', value: `${expert.skills.length} ${t('experts.skillsSuffix')}` }
           ]"
           data-test="expert-card"
-          @click="onEdit(expert)" />
+          @click="onEdit(expert)">
+          <template #extra>
+            <button
+              type="button"
+              class="mt-2 text-xs text-theme-main"
+              data-test="expert-view-session"
+              @click.stop="onViewSession(expert)">
+              {{ t('experts.viewSession') }}
+            </button>
+          </template>
+        </ListItemCard>
       </div>
     </div>
   </div>
@@ -81,11 +91,16 @@ const filteredExperts = computed(() => {
 function onEdit(expert: ExpertWithUsage): void {
   rightSidebar.openTab('expertEdit', { expertName: expert.name });
 }
+function onViewSession(expert: ExpertWithUsage): void {
+  rightSidebar.openTab('expertSession', { expertName: expert.name });
+}
 function onCreate(): void {
   rightSidebar.openTab('expertEdit', { expertName: null });
 }
 
 onMounted(() => {
-  void store.loadAll();
+  // Live-first with a fail-open mock: a reachable /experts backend replaces
+  // the seed; a packaged client without the backend keeps the mock library.
+  void store.loadAll().then(() => store.useBackend());
 });
 </script>

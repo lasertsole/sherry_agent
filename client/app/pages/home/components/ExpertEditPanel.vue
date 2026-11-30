@@ -189,12 +189,28 @@ async function onSave(): Promise<void> {
   }
 }
 
-async function onDelete(): Promise<void> {
+const confirm = useConfirm();
+
+/** Deletion is destructive: ask first, and only then hand off to the store. */
+function onDelete(): void {
   if (isNew.value) return;
+  const name = expertName.value!;
+  confirm.require({
+    header: t('common.confirmDelete'),
+    message: t('experts.deleteConfirm', { name }),
+    acceptProps: { label: t('common.delete'), severity: 'danger', icon: 'pi pi-trash' },
+    rejectProps: { label: t('common.cancel'), severity: 'secondary' },
+    accept: () => void doDelete(name)
+  });
+}
+
+async function doDelete(name: string): Promise<void> {
   saving.value = true;
   try {
-    await store.remove(expertName.value!);
+    await store.remove(name);
     emit('saved');
+  } catch {
+    // store.error renders the backend's reason in the panel; keep the tab open.
   } finally {
     saving.value = false;
   }

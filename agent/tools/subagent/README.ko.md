@@ -657,7 +657,7 @@ followup/core.py — sweeper_interval_seconds × 2(기본 120초) 주기 루프
 | `reason` | str\|None | None | yield 사유 |
 | `timeout_seconds` | float | 300.0 | 자식 완료 대기 최대 블로킹 초 |
 
-**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다.
+**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다. 대기 중에는 15초마다 `subagent_wait` 프레임(`pending` 수 + `waited_s`)을 세션 소켓으로 보냅니다——긴 대기가 멈춘 것처럼 보이지 않게 하기 위함입니다(실측 2026-11-30: reviewer를 323초 기다리는 동안 외부 드라이버의 유휴 타임아웃이 구동을 중단했습니다).
 
 #### sessions_send — 양방향 통신
 

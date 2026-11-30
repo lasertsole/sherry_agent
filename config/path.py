@@ -219,6 +219,10 @@ PLUGIN_SKILLS_DIR = USER_SKILLS_DIR / "plugins"
 #: (``APP_HOME/experts/<name>.json``) — one JSON file per expert, shared by
 #: every team and meeting that references it by name.
 EXPERTS_DIR = APP_HOME / "experts"
+#: Persisted expert-team definitions (Mode 2): one JSON per team under
+#: ``APP_HOME/teams/<name>.json``. A team names a host persona and references
+#: registered experts (by name) as members, so one expert can serve many teams.
+TEAMS_DIR = APP_HOME / "teams"
 #: Reusable TaskFlow PLAN structures (WorkMode stage 4): one JSON per template
 #: (``APP_HOME/taskflow_templates/<name>.json``). Holds the step decomposition
 #: (ids/tasks/deps/roles/criteria) WITHOUT runtime results or session keys —

@@ -339,3 +339,65 @@ class TestResendNoteContent:
         # ... and the missing-key shape is named explicitly.
         assert '"key": value' in text
         assert "step-2" in text
+
+
+#: The two REAL ``terminal`` argument strings from the Anon P1 run
+#: (trajectory ledger 2026-11-30, session ``e1eab6a8-…``): the command was
+#: written unquoted AND a ``timeout`` member followed it.
+ANON_SAMPLE_1 = (
+    '{"commands": cd /home/honor/Desktop/project/Anon && cat package.json | '
+    "sed -n '14,32p'; echo \"=== try 15.5.73 ===\"; env -u PYTHONPATH "
+    "CODEBUDDY_SAFE_DELETE_ENABLED=0 timeout 200 /usr/bin/pnpm add tone@^15.5.73 "
+    '2>&1 | tail -15, "timeout": 240}'
+)
+ANON_SAMPLE_2 = (
+    '{"commands": cd /home/honor/Desktop/project/Anon && grep -n "tone" package.json; '
+    "node -e \"const p=require('./node_modules/tone/package.json');"
+    'console.log(p.version, p.module, p.main)"; timeout 120 /usr/bin/pnpm view '
+    'tone versions --json 2>&1 | tail -5, "timeout": 150}'
+)
+
+
+class TestCommandsTimeoutTail:
+    """The Anon measured shape: unquoted ``commands`` followed by ``timeout``.
+
+    A generic JSON repairer is NOT safe here: it truncates the command at its
+    first inner quote and drops the timeout (verified on both samples). The
+    targeted rule must preserve the command bytes exactly.
+    """
+
+    def test_repairs_the_first_measured_shape_byte_exactly(self):
+        repaired = repair_tool_args(ANON_SAMPLE_1)
+
+        assert repaired is not None
+        assert repaired == {
+            "commands": (
+                "cd /home/honor/Desktop/project/Anon && cat package.json | "
+                "sed -n '14,32p'; echo \"=== try 15.5.73 ===\"; env -u PYTHONPATH "
+                "CODEBUDDY_SAFE_DELETE_ENABLED=0 timeout 200 /usr/bin/pnpm add "
+                "tone@^15.5.73 2>&1 | tail -15"
+            ),
+            "timeout": 240,
+        }
+
+    def test_repairs_the_second_measured_shape_byte_exactly(self):
+        repaired = repair_tool_args(ANON_SAMPLE_2)
+
+        assert repaired is not None
+        assert repaired["timeout"] == 150
+        assert repaired["commands"] == (
+            'cd /home/honor/Desktop/project/Anon && grep -n "tone" package.json; '
+            "node -e \"const p=require('./node_modules/tone/package.json');"
+            'console.log(p.version, p.module, p.main)"; timeout 120 /usr/bin/pnpm view '
+            "tone versions --json 2>&1 | tail -5"
+        )
+
+    def test_a_member_like_token_inside_the_command_is_refused(self):
+        # A second ``"k":`` inside the swallowed text makes the boundary
+        # ambiguous; refuse rather than guess.
+        assert repair_tool_args('{"commands": echo "a": b, "timeout": 5}') is None
+
+    def test_valid_json_with_a_commands_string_is_untouched(self):
+        raw = '{"commands": "ls -la", "timeout": 5}'
+
+        assert repair_tool_args(raw) == {"commands": "ls -la", "timeout": 5}

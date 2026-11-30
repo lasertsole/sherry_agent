@@ -1,12 +1,17 @@
 """Tool for yielding the current turn, pausing until all child sub-agents complete."""
 
 import asyncio
+import time
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
 from loguru import logger
 
 from config.features import SUBAGENT_INFRA
 from ..registry import register_yield_event, remove_yield_event
+from .yield_progress import (
+    YIELD_PROGRESS_INTERVAL_S as _YIELD_PROGRESS_INTERVAL_S,
+)
+from .yield_progress import publish_yield_progress as _publish_yield_progress
 from ..registry.queries import list_runs_for_requester
 from ..spawn.privilege import resolve_caller_session_key
 from ..types.registry import ExecutionStatus
@@ -61,16 +66,30 @@ class SessionsYieldTool(BaseTool):
         # Register a yield event; the parent will be woken by announce/core.py wake_yield
         event = register_yield_event(session_key)
 
+        started = time.monotonic()
+        waiter = asyncio.ensure_future(event.wait())
         try:
-            # Wait for the event to be set (triggered by announce/core.py wake_yield)
-            await asyncio.wait_for(event.wait(), timeout=timeout_seconds)
-            return "All subagents have completed. Their results have been delivered to you."
-        except TimeoutError:
+            # Wait for the event to be set (triggered by announce/core.py
+            # wake_yield). The wait is chunked so a long wait keeps reporting
+            # progress instead of leaving the socket silent.
+            while True:
+                remaining = timeout_seconds - (time.monotonic() - started)
+                if remaining <= 0:
+                    break
+                done, _ = await asyncio.wait(
+                    {waiter}, timeout=min(_YIELD_PROGRESS_INTERVAL_S, remaining)
+                )
+                if waiter in done:
+                    return "All subagents have completed. Their results have been delivered to you."
+                await _publish_yield_progress(
+                    self.session_id, len(active), time.monotonic() - started
+                )
             logger.warning(
                 "sessions_yield timed out after {}s for session {}", timeout_seconds, session_key
             )
             return f"Yield timed out after {timeout_seconds}s. Some subagents may still be running. Use subagents_list to check."
         finally:
+            waiter.cancel()
             remove_yield_event(session_key)
 
 

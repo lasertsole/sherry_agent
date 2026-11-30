@@ -159,3 +159,68 @@ async def test_judge_response_shape_is_named_tuple(monkeypatch: pytest.MonkeyPat
     result = await judge_completion("do X", "done")
 
     assert isinstance(result, CompletionJudgeResult)
+
+
+def _structured_verdict(items: int = 10, evidence_chars: int = 900) -> str:
+    """A verdict JSON shaped like the reviewer's (10 items, long evidence)."""
+    import json
+
+    return json.dumps(
+        {
+            "verified": True,
+            "intent_match": True,
+            "intent_deviations": [],
+            "results": [
+                {
+                    "todo_id": f"T{index}",
+                    "passed": True,
+                    "evidence": "E" * evidence_chars,
+                }
+                for index in range(1, items + 1)
+            ],
+            "summary": "S" * 500,
+        }
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_large_structured_verdict_reaches_the_judge_as_valid_json(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Regression (measured 2026-11-30): a 10 kB verdict was prefix-sliced to
+    8 k, the judge saw half a JSON, asked for a full re-emit, and the re-emit
+    flipped four item verdicts. A structured answer must reach the judge as a
+    COMPLETE object with every item id."""
+    import json
+
+    verdict = _structured_verdict()
+    assert len(verdict) > completion_judge._MAX_RESPONSE_CHARS
+    recorder: list = []
+    _install_llm(monkeypatch, '{"verdict": "done", "reason": "complete"}', recorder)
+
+    await judge_completion("verify T1-T10", verdict, max_chars=8000)
+
+    prompt = recorder[0].calls[0][1]["content"]
+    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Evidence", 1)[0]
+    parsed = json.loads(body)  # VALID, not a half-object
+    assert [item["todo_id"] for item in parsed["results"]] == [
+        f"T{index}" for index in range(1, 11)
+    ]
+    assert parsed["verified"] is True
+    assert len(body) <= 8000
+
+
+@pytest.mark.asyncio
+async def test_prose_is_still_prefix_sliced(monkeypatch: pytest.MonkeyPatch):
+    recorder: list = []
+    _install_llm(
+        monkeypatch,
+        '{"verdict": "continue", "reason": "more", "continuation_prompt": "go"}',
+        recorder,
+    )
+
+    await judge_completion("do X", "Y" * 20000, max_chars=8000)
+
+    prompt = recorder[0].calls[0][1]["content"]
+    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Evidence", 1)[0]
+    assert body == "Y" * 8000

@@ -35,6 +35,8 @@ import server.trigger.http.lane  # noqa: F401  (side-effect route registration)
 import server.trigger.http.session_settings  # noqa: F401  (side-effect route registration)
 import server.trigger.http.side_chat  # noqa: F401  (side-effect route registration)
 import server.trigger.http.meetings  # noqa: F401  (side-effect route registration)
+import server.trigger.http.experts  # noqa: F401  (side-effect route registration)
+import server.trigger.http.teams  # noqa: F401  (side-effect route registration)
 import server.trigger.http.system_notice  # noqa: F401  (side-effect route registration)
 import server.trigger.http.session_project  # noqa: F401  (side-effect route registration)
 import server.trigger.http.agent_config  # noqa: F401  (side-effect route registration)
@@ -48,6 +50,7 @@ import server.trigger.http.health  # noqa: F401  (side-effect route registration
 import server.trigger.http.mcp  # noqa: F401  (side-effect route registration)
 import server.trigger.http.lsp_config  # noqa: F401  (side-effect route registration)
 import server.trigger.http.session_report  # noqa: F401  (side-effect route registration)
+import server.trigger.http.superagent  # noqa: F401  (side-effect route registration)
 
 # The per-turn trajectory ledger is reached by agent-side producers through the
 # process-level hook registry (agent/** must not import server/**).

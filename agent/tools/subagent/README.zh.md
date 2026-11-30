@@ -653,7 +653,7 @@ followup/core.py — 以 sweeper_interval_seconds × 2（默认 120 秒）为周
 | `reason` | str\|None | None | yield 原因 |
 | `timeout_seconds` | float | 300.0 | 等待子 Agent 的最大阻塞秒数 |
 
-**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。
+**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。等待期间每 15 秒向会话的 socket 推送一帧 `subagent_wait`（`pending` 数量 + `waited_s`），长等待不会被误读为卡死（实测 2026-11-30：等 reviewer 323 秒时外部驱动的空闲超时误停了驱动）。
 
 #### sessions_send — 双向通信
 

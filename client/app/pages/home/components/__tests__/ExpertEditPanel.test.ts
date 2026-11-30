@@ -71,6 +71,9 @@ async function mountPanel(payload?: { expertName?: string | null }) {
 
 beforeEach(() => {
   setActivePinia(createTestingPinia({ stubActions: false, createSpy: vi.fn }));
+  // Deletion now goes through PrimeVue's confirm dialog; auto-accept so the
+  // existing store hand-off contract keeps being exercised.
+  vi.stubGlobal('useConfirm', () => ({ require: (opts: { accept?: () => void }) => opts.accept?.() }));
 });
 
 describe('ExpertEditPanel.vue (S2)', () => {

@@ -55,7 +55,12 @@ async function mountPage() {
 beforeEach(() => {
   setActivePinia(createTestingPinia({ stubActions: false, createSpy: vi.fn }));
   push.mockReset();
-  vi.stubGlobal('useRouter', () => ({ push }));
+  vi.stubGlobal('useRouter', () => ({ push, replace: vi.fn() }));
+  // The confirm dialog is a PrimeVue service; auto-accept so the existing
+  // end-meeting assertion still exercises the store action behind it.
+  vi.stubGlobal('useConfirm', () => ({
+    require: (options: { accept?: () => void }) => options.accept?.()
+  }));
 });
 
 describe('meeting page (S4)', () => {
@@ -68,12 +73,15 @@ describe('meeting page (S4)', () => {
     expect(wrapper.text()).toContain('4/40');
   });
 
-  it('renders the execution plan phases as the participant column', async () => {
+  it('renders the real participant roster and keeps phases in a separate section', async () => {
     const wrapper = await mountPage();
 
     const participants = wrapper.get('[data-test="meeting-participants"]');
-    expect(participants.text()).toContain('discussion');
-    expect(participants.text()).toContain('conclusion');
+    expect(participants.text()).toContain('主持人');
+    expect(participants.text()).toContain('架构专家');
+    const phases = wrapper.get('[data-test="meeting-phases"]');
+    expect(phases.text()).toContain('discussion');
+    expect(phases.text()).toContain('conclusion');
   });
 
   it('renders one bubble per message, with speaker labels', async () => {
@@ -94,6 +102,18 @@ describe('meeting page (S4)', () => {
 
     expect(wrapper.find('[data-test="meeting-message"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="meeting-empty-stream"]').exists()).toBe(true);
+  });
+
+  it('renders the pending ask-user banner and the conclusion panel', async () => {
+    const wrapper = await mountPage();
+    const store = useMeetingStore();
+
+    store.handleFrame({ event: 'meeting_ask_user', question: 'Use microservices?' });
+    store.handleFrame({ event: 'meeting_summary_draft', summary: 'Final decision' });
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="meeting-ask-user"]').text()).toContain('Use microservices?');
+    expect(wrapper.get('[data-test="meeting-summary-draft"]').text()).toContain('Final decision');
   });
 
   it('sends an interrupt and clears the input', async () => {
@@ -139,6 +159,24 @@ describe('meeting page (S4)', () => {
     await flushPromises();
 
     expect(store.currentMeeting?.status).toBe('ended');
+  });
+
+  it('shows an error state with retry when opening fails', async () => {
+    const wrapper = await mountPage();
+    const store = useMeetingStore();
+
+    store.currentMeeting = null;
+    store.error = 'meeting not found';
+    await flushPromises();
+
+    expect(wrapper.get('[data-test="meeting-error"]').text()).toContain('meeting not found');
+
+    await wrapper.get('[data-test="meeting-retry"]').trigger('click');
+    await flushPromises();
+
+    expect(store.error).toBeNull();
+    expect(store.currentMeeting?.id).toBe(MEETING_ID);
+    expect(wrapper.find('[data-test="meeting-error"]').exists()).toBe(false);
   });
 
   it('releases the store state when the page unmounts', async () => {

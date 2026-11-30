@@ -22,7 +22,14 @@ from loguru import logger
 
 from config import EXPERTS_DIR
 
-__all__ = ["ExpertConfig", "ExpertRegistryError", "load_expert", "list_experts", "save_expert"]
+__all__ = [
+    "ExpertConfig",
+    "ExpertRegistryError",
+    "delete_expert",
+    "load_expert",
+    "list_experts",
+    "save_expert",
+]
 
 _NAME_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
 
@@ -43,6 +50,8 @@ class ExpertConfig:
     functional_role: str | None = None
     depth: str | None = None
     skills: list[str] = field(default_factory=list)
+    #: Per-expert MCP server names (阶段 2 loads them into the child tools).
+    mcp_servers: list[str] = field(default_factory=list)
     tools_allow: list[str] = field(default_factory=list)
     step_timeout_seconds: float | None = None
     goal_max_turns: int | None = None
@@ -114,6 +123,7 @@ def save_expert(config: ExpertConfig) -> Path:
             "functional_role",
             "depth",
             "skills",
+            "mcp_servers",
             "tools_allow",
             "step_timeout_seconds",
             "goal_max_turns",
@@ -121,4 +131,13 @@ def save_expert(config: ExpertConfig) -> Path:
     }
     path = EXPERTS_DIR / f"{name}.json"
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
+def delete_expert(name: str) -> Path:
+    """Remove one expert definition; raise when it is not registered."""
+    path = _expert_path(name)
+    if not path.is_file():
+        raise ExpertRegistryError(f"expert {name!r} is not registered (no {path})")
+    path.unlink()
     return path

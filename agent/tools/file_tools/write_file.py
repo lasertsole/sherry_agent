@@ -22,9 +22,9 @@ import json
 import os
 import stat
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from loguru import logger
 
@@ -73,6 +73,25 @@ class FormattedWriteFileInput(BaseModel):
 
     #: Runtime-injected; excluded from the model-facing schema.
     session_id: SessionId = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_content_alias(cls, values: Any) -> Any:
+        """Accept ``content`` as an alias for ``text``.
+
+        Models routinely send ``content`` (the name other file-API surfaces use)
+        instead of ``text``; four measured writes failed with a bare
+        ``text: Field required`` (2026-11-30). The model-facing JSON schema is
+        frozen by ``tests/agent/tools/test_tool_schema_goldens.py`` (it
+        reproduces ``langchain_community``'s ``WriteFileInput`` verbatim), so the
+        alias is a BEFORE validator rather than a new field: the schema stays
+        byte-identical while the call still lands. ``text`` wins when both are
+        present.
+        """
+        if isinstance(values, dict) and values.get("content") is not None:
+            if not str(values.get("text") or "").strip():
+                values = {**values, "text": values["content"]}
+        return values
 
 
 def _format_py_code(text: str) -> str:

@@ -312,9 +312,11 @@ class StreamTurn:
         # when the id has not arrived yet) — entries are removed when the real
         # ToolMessage lands, so whatever remains died mid-call.
         self._partial_tool_calls: dict[str, str] = {}
-        # Whether any model call in this turn produced tool calls. A truncated
+        # Whether the current/last model call produced tool calls. A truncated
         # response WITH tool calls goes through the max-tokens boost
-        # (middleware re-call) instead of the text continuation.
+        # (middleware re-call) instead of the text continuation. It is cleared
+        # when the ToolMessage lands so a later text-only model call in the
+        # same stream can still use text continuation.
         self._has_tool_calls: bool = False
         # Per-turn stream diagnostics (chunk/byte counters + first-chunk timing)
         # consumed by the failure path in run().
@@ -429,6 +431,12 @@ class StreamTurn:
         name = state_register_mem.get_state(self.session_id, StateKey.CURRENT_TOOL_NAME, "")
         args = _pop_pending_args(self.session_id, tool_id)
         self._partial_tool_calls.pop(tool_id, None)
+        # The ToolMessage closes the previous model call. If this flag is left
+        # set for the whole turn, a later text-only response that hits
+        # finish_reason=length is misclassified as a tool-call truncation and
+        # never enters the text continuation loop — observed on HITL resume
+        # turns that read files first and then planned in one long answer.
+        self._has_tool_calls = False
         logger.info(
             "stream: tool result name={} tool_id={} status={}",
             name or "unknown",

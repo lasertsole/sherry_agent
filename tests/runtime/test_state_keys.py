@@ -117,6 +117,9 @@ EXPECTED_VALUES: dict[str, str] = {
     "STEP_ID": "step_id",
     "TODO_REFERENCE_WARNING": "todo_reference_warning",
     "VERIFY_BUDGET_EXHAUSTED": "verify_budget_exhausted",
+    # Expert-team mode (opt-in session binding).
+    "TEAM_ID": "team_id",
+    "TEAM_HOST_PROMPT": "team_host_prompt",
     "PLAN_STATUS": "plan_status",
     "PLAN_REVISION": "plan_revision",
     "PLAN_MUTATION_COUNT": "plan_mutation_count",

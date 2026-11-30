@@ -21,7 +21,7 @@ from __future__ import annotations
 import json
 import re
 from enum import StrEnum
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import json_repair
 from loguru import logger
@@ -63,6 +63,8 @@ Decide one of three verdicts:
 DONE — the task is fully satisfied:
 - The deliverable was produced and matches the task description
 - OR the response explains the task is unachievable with clear reasoning
+- If the response is already a complete JSON object that answers every requested
+  item, return DONE — never ask for a re-emit of a complete answer
 
 CONTINUE — not done, and there is a concrete next step:
 - The subagent produced partial work that needs more turns
@@ -85,6 +87,57 @@ _VERDICT_PATTERN = re.compile(r'"(?:verdict)"\s*:\s*"(done|continue|drifted)"', 
 
 # Truncate the child's answer so a pathologically long one cannot blow the judge's context window.
 _MAX_RESPONSE_CHARS = MAX_INLINE_TEXT_CHARS
+
+#: Longest string value kept inside a STRUCTURED judge view. Evidence prose is
+#: what makes a verdict JSON 10-11 kB; the verdict-bearing keys/ids are short.
+_JSON_EVIDENCE_CHARS = 400
+
+
+def _shrink_json_strings(value: Any, per_string: int) -> Any:
+    """Return ``value`` with every string capped, keeping keys and short ids.
+
+    Structured verdicts (``{"results": [{"todo_id": "T7", "passed": true,
+    "evidence": "…"}]}``) are readable to the judge without their full evidence
+    prose. Capping VALUES preserves the object shape, so the judge can still see
+    every item — a prefix slice cannot (measured 2026-11-30: an 8000-char slice
+    of a 10 kB verdict read as half a JSON, so the judge asked for a full
+    re-emit and the re-emit flipped four verdicts).
+    """
+    if isinstance(value, str):
+        return value if len(value) <= per_string else value[:per_string] + "…"
+    if isinstance(value, list):
+        return [_shrink_json_strings(item, per_string) for item in value]
+    if isinstance(value, dict):
+        return {key: _shrink_json_strings(item, per_string) for key, item in value.items()}
+    return value
+
+
+def _clip_response_for_judge(text: str, limit: int) -> str:
+    """Clip the child's answer WITHOUT breaking a structured verdict.
+
+    A plain prefix slice is correct for prose (the tail of a narrative is
+    expendable). For JSON it is not: it can cut the object in half. When the
+    text parses as JSON the values are shrunk progressively and the object is
+    re-serialized, so the judge always receives a VALID, smaller object with
+    every key and item id intact. Non-JSON text keeps the legacy prefix slice.
+    """
+    if limit <= 0 or len(text) <= limit:
+        return text
+    try:
+        parsed = json.loads(text)
+    except (TypeError, ValueError):
+        return text[:limit]
+    for per_string in (_JSON_EVIDENCE_CHARS, 200, 120, 60, 30):
+        rendered = json.dumps(
+            _shrink_json_strings(parsed, per_string),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        if len(rendered) <= limit:
+            return rendered
+    # A verdict JSON this wide is pathological; fall back to the bounded slice
+    # rather than exceeding the judge's window.
+    return text[:limit]
 
 
 def _build_completion_prompt(
@@ -179,7 +232,7 @@ async def judge_completion(
     """
     prompt = _build_completion_prompt(
         task_text,
-        (last_response or "")[: (max_chars or _MAX_RESPONSE_CHARS)],
+        _clip_response_for_judge(last_response or "", max_chars or _MAX_RESPONSE_CHARS),
         evidence_summary,
         acceptance,
     )

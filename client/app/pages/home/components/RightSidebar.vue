@@ -401,6 +401,8 @@ const PANELS: Record<RightSidebarPanelKind, Component> = {
   whiteboard: defineAsyncComponent(() => import('./WhiteboardPanel.vue')),
   sideChat: defineAsyncComponent(() => import('./SideChatPanel.vue')),
   expertEdit: defineAsyncComponent(() => import('./ExpertEditPanel.vue')),
+  teamEdit: defineAsyncComponent(() => import('./TeamEditPanel.vue')),
+  expertSession: defineAsyncComponent(() => import('./ExpertSessionPanel.vue')),
   highRiskGuard: defineAsyncComponent(() => import('./HighRiskGuardPanel.vue'))
 };
 
@@ -450,6 +452,9 @@ const activeTabPayload = computed<
       quote?: string;
       source?: string;
       prefillQuote?: boolean;
+      runId?: string;
+      expertName?: string | null;
+      teamName?: string | null;
     }
   | undefined
 >(() => activeTab.value?.payload);
