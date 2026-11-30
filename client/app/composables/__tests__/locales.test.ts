@@ -54,10 +54,13 @@ describe('i18n locale parity', () => {
   });
 
   it('所有语言与 zh.json 的插值占位符保持一致', () => {
+    // Compute the zh map ONCE: rebuilding it per key made this O(keys²) and it
+    // timed out at the 5 s default on a loaded CI runner (2026-12-01).
+    const zhPlaceholders = placeholdersOf(zh as Dict);
     for (const other of others) {
       const otherPlaceholders = placeholdersOf(other as Dict);
       for (const key of Object.keys(otherPlaceholders)) {
-        expect([...otherPlaceholders[key]!].sort()).toEqual([...placeholdersOf(zh as Dict)[key]!].sort());
+        expect([...otherPlaceholders[key]!].sort()).toEqual([...zhPlaceholders[key]!].sort());
       }
     }
   });
