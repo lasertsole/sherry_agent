@@ -92,3 +92,37 @@ class TestSessionsYieldProgress:
         assert payload["event"] == "subagent_wait"
         assert payload["pending"] >= 1
         assert payload["waited_s"] >= 0
+
+
+class TestRuntimeYieldProgress:
+    """The REGISTERED tool (runtime_tools) must publish the same progress frames.
+
+    ``build_subagent_runtime_tools`` is what the main agent registers; the
+    build-time ``SessionsYieldTool`` is not. Both now share
+    ``yield_progress.publish_yield_progress`` so a builder swap cannot drop the
+    frames again.
+    """
+
+    @pytest.mark.asyncio
+    async def test_runtime_yield_publishes_progress_while_waiting(self, monkeypatch):
+        from agent.tools.subagent.tools import runtime_tools
+
+        _register_pending_child()
+        frames: list[tuple[str, int, float]] = []
+
+        async def _publish(session_id: str, pending: int, waited_s: float) -> None:
+            frames.append((session_id, pending, waited_s))
+
+        monkeypatch.setattr(runtime_tools, "publish_yield_progress", _publish)
+        monkeypatch.setattr(runtime_tools, "YIELD_PROGRESS_INTERVAL_S", 0.01)
+
+        result = await runtime_tools.sessions_yield_runtime_tool.coroutine(
+            session_id=SESSION_ID, timeout_seconds=0.12
+        )
+
+        assert "timed out" in result.lower()
+        assert frames, "the registered tool published no progress frame"
+        session_id, pending, waited_s = frames[0]
+        assert session_id == SESSION_ID
+        assert pending >= 1
+        assert waited_s >= 0

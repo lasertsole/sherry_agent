@@ -676,7 +676,7 @@ Returns: `Subagent spawned: status={status}, run_id={id}, session_key={key}, tas
 | `reason` | str\|None | None | Why the agent is yielding |
 | `timeout_seconds` | float | 300.0 | Max seconds to block awaiting children |
 
-**Blocks the current tool call** on an `asyncio.Event` until all children have settled (`wake_yield_if_all_children_settled()`) or the timeout expires. The parent is woken by the announce/cleanup flow when the last child completes.
+**Blocks the current tool call** on an `asyncio.Event` until all children have settled (`wake_yield_if_all_children_settled()`) or the timeout expires. The parent is woken by the announce/cleanup flow when the last child completes. While it waits, a `subagent_wait` frame (`pending` count + `waited_s`) is pushed to the session's sockets every 15 s, so a long park never looks like a hung turn — an external driver's idle timeout must not end the drive (measured 2026-11-30: a 323 s reviewer wait).
 
 #### sessions_send — Bidirectional Communication
 

@@ -21,12 +21,15 @@ Design notes
   programmatic/bind-time use.
 """
 
+import time
 from typing import Annotated, Literal
 
 from langchain_core.tools import BaseTool, tool
 from pydantic import Field
 
 from agent.tools.pub_base import SessionId
+
+from .yield_progress import YIELD_PROGRESS_INTERVAL_S, publish_yield_progress
 
 
 def _session_key(session_id: str) -> str:
@@ -228,15 +231,28 @@ async def sessions_yield_runtime_tool(
         return "No active subagents found. You can continue without waiting."
 
     event = register_yield_event(session_key)
+    started = time.monotonic()
+    waiter = asyncio.ensure_future(event.wait())
     try:
-        await asyncio.wait_for(event.wait(), timeout=timeout_seconds)
-        return "All subagents have completed. Their results have been delivered to you."
-    except TimeoutError:
+        # The wait is chunked so a long park keeps reporting progress: children
+        # run detached and an external driver's idle timeout must not read the
+        # silence as a hung turn (measured 2026-11-30: a 323 s reviewer wait).
+        while True:
+            remaining = timeout_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                break
+            done, _ = await asyncio.wait(
+                {waiter}, timeout=min(YIELD_PROGRESS_INTERVAL_S, remaining)
+            )
+            if waiter in done:
+                return "All subagents have completed. Their results have been delivered to you."
+            await publish_yield_progress(session_id, len(active), time.monotonic() - started)
         return (
             f"Yield timed out after {timeout_seconds}s. Some subagents may still be "
             "running. Use subagents_list to check."
         )
     finally:
+        waiter.cancel()
         remove_yield_event(session_key)
 
 

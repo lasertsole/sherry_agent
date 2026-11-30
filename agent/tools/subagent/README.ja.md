@@ -662,7 +662,7 @@ followup/core.py — sweeper_interval_seconds × 2（既定 120 秒）周期の�
 | `reason` | str\|None | None | yield の理由 |
 | `timeout_seconds` | float | 300.0 | 子の完了を待機する最大ブロック秒数 |
 
-**現在のツール呼び出しをブロック**し、全子が settle（`wake_yield_if_all_children_settled()`）するかタイムアウトまで `asyncio.Event` で待機します。最後の子が完了すると announce/cleanup フローによって親が起こされます。
+**現在のツール呼び出しをブロック**し、全子が settle（`wake_yield_if_all_children_settled()`）するかタイムアウトまで `asyncio.Event` で待機します。最後の子が完了すると announce/cleanup フローによって親が起こされます。待機中は 15 秒ごとに `subagent_wait` フレーム（`pending` 件数 + `waited_s`）をセッションのソケットへ送ります——長時間の待機がハングに見えないようにするためです（実測 2026-11-30：reviewer を 323 秒待つ間に外部ドライバのアイドルタイムアウトが駆動を止めました）。
 
 #### sessions_send — 双方向通信
 
