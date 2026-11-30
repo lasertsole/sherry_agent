@@ -125,6 +125,44 @@ def _quote_unquoted_tail(raw: str) -> dict[str, Any] | None:
     return parsed
 
 
+#: ``{"commands": <raw shell text>, "timeout": <digits>}`` — the model wrote a
+#: shell command UNQUOTED and the next member followed it (measured twice on
+#: 2026-11-30, the same shape as the 20261017 eval that motivated this module).
+#: The generic tail rule refuses it by design ("a value followed by another
+#: member is ambiguous"), but THIS boundary is deterministic: the command is
+#: everything between ``"commands":`` and the FINAL ``, "timeout": <digits>}``.
+#: The value is re-quoted with ``json.dumps`` — the command bytes are preserved
+#: exactly (only JSON escaping is added), so no semantic drift is possible.
+#: A generic JSON repairer MUST NOT be used here: it truncates the command at
+#: its first inner quote and drops the trailing members.
+_COMMANDS_TIMEOUT_TAIL = re.compile(
+    r'^\s*\{\s*"commands"\s*:\s*(?P<value>.+),\s*"timeout"\s*:\s*(?P<timeout>\d+)\s*\}\s*$',
+    re.DOTALL,
+)
+
+
+def _quote_commands_with_timeout(raw: str) -> dict[str, Any] | None:
+    """Quote the unquoted ``commands`` value that precedes a ``timeout`` member."""
+    match = _COMMANDS_TIMEOUT_TAIL.match(raw)
+    if match is None:
+        return None
+    value = match.group("value")
+    if not value.strip():
+        return None
+    # A second ``"commands":`` (or any ``"k":``) inside the swallowed text means
+    # the boundary is not the one this rule owns.
+    if _KEY_LIKE.search(value):
+        return None
+    rebuilt = json.dumps(
+        {"commands": value, "timeout": int(match.group("timeout"))},
+        ensure_ascii=False,
+    )
+    parsed = _try_mapping(rebuilt)
+    if parsed is None or parsed.get("commands") != value:
+        return None
+    return parsed
+
+
 def repair_tool_args(raw: str | None) -> dict[str, Any] | None:
     """Repair a tool call's raw arguments string into a mapping, or refuse.
 
@@ -150,5 +188,9 @@ def repair_tool_args(raw: str | None) -> dict[str, Any] | None:
         parsed = _try_mapping(stripped)
         if parsed is not None:
             return parsed
+
+    repaired = _quote_commands_with_timeout(raw)
+    if repaired is not None:
+        return repaired
 
     return _quote_unquoted_tail(raw)

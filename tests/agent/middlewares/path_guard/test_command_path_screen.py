@@ -83,3 +83,23 @@ class TestPathGuardRoutesBothArgumentKinds:
 
     def test_a_harmless_command_passes(self):
         assert self._reject("terminal", {"commands": "ls -la"}) is None
+
+
+class TestInlineCodeIsNotAPath:
+    """Inline ``-c`` code must not be reinterpreted as a relative path.
+
+    Measured 2026-11-30: the quote-stripped inline Python became
+    ``json;d=json.load(open(/tmp/x))``, resolved against ROOT_DIR (the packaged
+    app's own tree) and rejected as "sherry's own source".
+    """
+
+    def test_inline_python_is_not_mistaken_for_a_path(self) -> None:
+        command = (
+            "cd /tmp && python3 -c \"import json;d=json.load(open('/tmp/webkit-probe.json'));"
+            "print(json.dumps({'ua':d['ua']},indent=1))\""
+        )
+
+        assert _screen_command_paths(command) is None
+
+    def test_inline_python_still_catches_a_credential_path(self) -> None:
+        assert _screen_command_paths("python3 -c \"print(open('/etc/shadow').read())\"") is not None

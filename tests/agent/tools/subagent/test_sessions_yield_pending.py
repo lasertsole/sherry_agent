@@ -60,3 +60,35 @@ class TestSessionsYieldPending:
 
         assert await wake_yield_if_all_children_settled(SESSION_KEY) is True
         assert event.is_set()
+
+
+class TestSessionsYieldProgress:
+    """A parked turn must not leave the socket silent (measured 323 s wait)."""
+
+    @pytest.mark.asyncio
+    async def test_a_progress_frame_is_published_while_waiting(self, monkeypatch):
+        import agent.tools.subagent.tools.sessions_yield as yield_module
+        import runtime.hooks as hooks
+
+        _register_pending_child()
+        frames: list[tuple[str, dict]] = []
+
+        async def _broadcast(session_id: str, payload: dict) -> int:
+            frames.append((session_id, payload))
+            return 1
+
+        monkeypatch.setattr(
+            hooks, "resolve", lambda name: _broadcast if name == hooks.WS_PUSH else None
+        )
+        monkeypatch.setattr(yield_module, "_YIELD_PROGRESS_INTERVAL_S", 0.01)
+
+        tool = SessionsYieldTool(session_id=SESSION_ID)
+        result = await tool._arun(timeout_seconds=0.12)
+
+        assert "timed out" in result.lower()
+        assert frames, "no progress frame was published while waiting"
+        session_id, payload = frames[0]
+        assert session_id == SESSION_ID
+        assert payload["event"] == "subagent_wait"
+        assert payload["pending"] >= 1
+        assert payload["waited_s"] >= 0

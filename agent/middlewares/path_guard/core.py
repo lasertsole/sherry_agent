@@ -214,17 +214,26 @@ def _write_targets(text: str) -> list[str]:
     return targets
 
 
+#: Shell separators inside ONE command string. Splitting on them keeps inline
+#: program text (``python -c "import json;d=json.load(...)"``) from being glued
+#: into a single "path" token — measured 2026-11-30: the quote-stripped inline
+#: Python once became ``json;d=json.load(open(/tmp/x))`` and was then classified
+#: as one of Sherry's own source files.
+_SHELL_SEPARATORS = re.compile(r"[;()&|\s]+")
+
+
 def _bare_path_tokens(text: str) -> list[str]:
-    """Whitespace tokens that look like a relative path (contain ``/`` or a dot).
+    """Tokens that look like a relative path (contain ``/`` or a dot).
 
     Flags, URLs and shell punctuation are dropped. Deliberately crude: a token
     that is NOT a path simply resolves somewhere harmless and is allowed, while
     the ones this exists for (``.models``, ``src/data/auth.db``) resolve inside
-    sherry's tree and meet the read policy.
+    sherry's tree and meet the read policy. Tokens are split on SHELL
+    separators, not just whitespace, so inline code is never glued onto a path.
     """
     tokens: list[str] = []
-    for raw in text.split():
-        token = raw.strip("\"'`()[]{}<>,;|&")
+    for raw in _SHELL_SEPARATORS.split(text):
+        token = raw.strip("\"'`[]{}<>,")
         if not token or token.startswith("-") or "://" in token or "=" in token:
             continue
         if "/" not in token and "." not in token:
@@ -273,12 +282,18 @@ def _screen_command_paths(
                 return reason
         # 2. Bare path tokens (``.models``, ``src/data/auth.db``) that carry no
         #    leading slash / dot-slash and therefore miss the regex below.
+        #    A relative token needs a real project root: without one the old
+        #    fallback resolved it against ROOT_DIR (the packaged app's own
+        #    install tree), which turned harmless inline code into "Sherry's own
+        #    source" (2026-11-30). Without a root only the hard floor applies.
         for token in _bare_path_tokens(text):
-            target = _external_target(token, root)
+            target = _external_target(token, root if root is not None else ROOT_DIR)
             if target is None:
                 continue
             if _is_hard_denied(target):
                 return "command names a path on the hard deny list (credentials / system files)"
+            if root is None:
+                continue
             reason = classify_self_path(target, session_id, "read")
             if reason is not None:
                 return reason
