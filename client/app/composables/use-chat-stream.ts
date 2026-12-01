@@ -1015,7 +1015,10 @@ export function useChatStream(deps: ChatStreamDeps) {
    */
   let snapshotSyncInFlight = false;
 
-  async function syncHistory(sid: string = mySid): Promise<void> {
+  async function syncHistory(
+    sid: string = mySid,
+    options: NonNullable<Parameters<LoadSessionHistory>[1]> = {}
+  ): Promise<void> {
     if (snapshotSyncInFlight) return;
     snapshotSyncInFlight = true;
     socket.holdFrames();
@@ -1031,7 +1034,11 @@ export function useChatStream(deps: ChatStreamDeps) {
     try {
       try {
         active = await Promise.race([
-          loadSessionHistory(sid, { includeActiveTurn: true, shouldApply: () => apply }),
+          loadSessionHistory(sid, {
+            ...options,
+            includeActiveTurn: true,
+            shouldApply: () => apply && (options.shouldApply?.() ?? true)
+          }),
           new Promise<null>(resolve => {
             timer = setTimeout(() => {
               apply = false;

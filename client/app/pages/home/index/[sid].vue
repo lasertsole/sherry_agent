@@ -66,6 +66,7 @@
           :user-name="characterInfo.userName"
           :ai-name="characterInfo.aiName"
           :loading-older="loadingOlder"
+          :protected-message-ids="getSessionStartMessageIds"
           :selection-enabled="!hitlRequest"
           :can-edit="!isSending"
           :can-fork="!isSending && !isForkChild"
@@ -456,6 +457,21 @@ const onReleaseHead = (messageIds: number[]) => {
   resetExhausted();
 };
 
+/**
+ * The session's first turn is the user's original request. The memory cap may
+ * still release old out-of-view rows, but it must never drop the conversation
+ * start — otherwise scrolling back to the top shows an answer with no prompt.
+ */
+const getSessionStartMessageIds = (): number[] => {
+  const positive = chatMessages.value.filter(message => message.turn_num > 0);
+  if (!positive.length) return [];
+  let firstTurn = Number.POSITIVE_INFINITY;
+  for (const message of positive) {
+    if (message.turn_num < firstTurn) firstTurn = message.turn_num;
+  }
+  return positive.filter(message => message.turn_num === firstTurn).map(message => message.id);
+};
+
 // Toolbar-derived state: context ring usage, running-command mirror, shield
 // refresh at turn boundaries and the terminal entry's "reveal this row".
 const { lastPromptTokens, onTasksFocus } = useSessionToolbarState({
@@ -605,7 +621,7 @@ const { isHistoryLoading, handleAbortStreamOnDelete } = useSessionActivation({
   clearMediaSelection,
   ensureSessionCharacter,
   refreshBranchLink,
-  syncHistory: sid => stream.syncHistory(sid),
+  syncHistory: (sid, options) => stream.syncHistory(sid, options),
   restorePendingHitl,
   initStores: sid => {
     // Pull the session plan snapshot and the TaskFlow board that feeds the

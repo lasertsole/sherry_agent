@@ -108,6 +108,55 @@ function normalizeActiveTurn(value: unknown): ActiveTurnSnapshot | null {
 }
 
 /**
+ * Fetch one history page directly from the server, WITHOUT the local-cache
+ * min-turn override. Needed by full-history loading, where every page must
+ * use the same absolute lower bound or the backward page windows break.
+ * @param session_id
+ * @param min_turn_num
+ * @param turn_page_size
+ * @param turn_page_num
+ * @param includeActiveTurn
+ */
+async function fetchHistoryPageRaw(
+  session_id: string,
+  min_turn_num: number,
+  turn_page_size: number,
+  turn_page_num: number,
+  includeActiveTurn: boolean
+): Promise<HistoryPageResult> {
+  const safeMin = Math.max(min_turn_num, 1);
+  const size = Math.min(Math.max(turn_page_size, 1), MAX_TURN_PAGE_SIZE);
+  try {
+    const res = await fetchApi<
+      | CachedMessage[]
+      | { messages?: CachedMessage[]; active_turn?: unknown; data?: CachedMessage[] }
+      | Response<CachedMessage[]>
+    >({
+      url: '/get_history_by_turn_page',
+      opts: {
+        session_id,
+        min_turn_num: safeMin,
+        turn_page_size: size,
+        turn_page_num,
+        ...(includeActiveTurn ? { include_active_turn: 1 } : {})
+      },
+      method: 'get'
+    });
+    if (res === null) return { messages: [], activeTurn: null };
+
+    // The default response is a plain row array. With include_active_turn it is
+    // {messages, active_turn}; the legacy {data} envelope is tolerated too.
+    if (Array.isArray(res)) return { messages: res, activeTurn: null };
+    if ('messages' in res || 'active_turn' in res) {
+      return { messages: res.messages ?? [], activeTurn: normalizeActiveTurn(res.active_turn) };
+    }
+    return { messages: res.data || [], activeTurn: null };
+  } catch {
+    return { messages: [], activeTurn: null };
+  }
+}
+
+/**
  * Fetch one history page (cache + server increment), optionally with the
  * running turn's text snapshot in the SAME round trip.
  * @param session_id
@@ -133,47 +182,17 @@ async function fetchHistoryPage(
   // caller-provided value, but still clamp it to >= 1 (0 would be rejected by the server's
   // Pydantic validation).
   const effectiveMinTurn = cachedMinTurn > min_turn_num ? cachedMinTurn : Math.max(min_turn_num, 1);
+  const fetched = await fetchHistoryPageRaw(
+    session_id,
+    effectiveMinTurn,
+    turn_page_size,
+    turn_page_num,
+    includeActiveTurn
+  );
 
-  try {
-    const res = await fetchApi<
-      | CachedMessage[]
-      | { messages?: CachedMessage[]; active_turn?: unknown; data?: CachedMessage[] }
-      | Response<CachedMessage[]>
-    >({
-      url: '/get_history_by_turn_page',
-      opts: {
-        session_id,
-        min_turn_num: effectiveMinTurn,
-        turn_page_size: Math.min(Math.max(turn_page_size, 1), MAX_TURN_PAGE_SIZE),
-        turn_page_num,
-        ...(includeActiveTurn ? { include_active_turn: 1 } : {})
-      },
-      method: 'get'
-    });
-    // null = request failed: fall back to the local cache, same as the catch below.
-    if (res === null) return { messages: cached, activeTurn: null };
-
-    // The default response is a plain row array. With include_active_turn it is
-    // {messages, active_turn}; the legacy {data} envelope is tolerated too.
-    let fetched: CachedMessage[] = [];
-    let activeTurn: ActiveTurnSnapshot | null = null;
-    if (Array.isArray(res)) {
-      fetched = res;
-    } else if ('messages' in res || 'active_turn' in res) {
-      fetched = res.messages ?? [];
-      activeTurn = normalizeActiveTurn(res.active_turn);
-    } else {
-      fetched = res.data || [];
-    }
-
-    // Write to the cache (bulkPut deduplicates by the id primary key)
-    await cacheMessages(fetched);
-
-    return { messages: mergeDedup(cached, fetched), activeTurn };
-  } catch {
-    // When the server request fails, fall back to returning the local cache to guarantee offline availability
-    return { messages: cached, activeTurn: null };
-  }
+  // Write to the cache (bulkPut deduplicates by the id primary key)
+  if (fetched.messages.length) await cacheMessages(fetched.messages);
+  return { messages: mergeDedup(cached, fetched.messages), activeTurn: fetched.activeTurn };
 }
 
 /**
@@ -206,6 +225,56 @@ export async function get_history_page_with_active_turn(
   turn_page_num: number
 ): Promise<HistoryPageResult> {
   return fetchHistoryPage(session_id, min_turn_num, turn_page_size, turn_page_num, true);
+}
+
+/**
+ * Load a session's complete persisted history on open.
+ *
+ * The newest-window-only page kept the last 10 turns in view, but the very
+ * first user prompt (turn 1) could never be reached reliably through scroll-up
+ * pagination. Opening a session now walks backward through server pages with
+ * an ABSOLUTE lower bound (no Dexie max-turn override), so the conversation
+ * start is present in the message list from the beginning.
+ *
+ * `maxTurns` is a safety valve for pathological sessions; current sessions are
+ * far below it. The active-turn snapshot is still taken from page 1 so a
+ * reconnect keeps its one-round-trip guarantee.
+ *
+ * @param session_id Session ID
+ * @param maxTurns Maximum number of turns to load (clamped by the server page cap)
+ * @param turnPageSize Turns per server request (tests use a small window)
+ */
+export async function get_full_history(
+  session_id: string,
+  maxTurns: number = 2000,
+  turnPageSize: number = MAX_TURN_PAGE_SIZE
+): Promise<HistoryPageResult> {
+  const size = Math.min(MAX_TURN_PAGE_SIZE, Math.max(1, turnPageSize));
+  const pageCount = Math.ceil(maxTurns / size);
+  const byId = new Map<number, CachedMessage>();
+  let activeTurn: ActiveTurnSnapshot | null = null;
+  let previousMinTurn = Number.POSITIVE_INFINITY;
+
+  for (let page = 1; page <= pageCount; page += 1) {
+    const fetched = await fetchHistoryPageRaw(session_id, 1, size, page, page === 1);
+    if (page === 1) activeTurn = fetched.activeTurn;
+    if (!fetched.messages.length) break;
+
+    let pageMin = Number.POSITIVE_INFINITY;
+    for (const row of fetched.messages) {
+      byId.set(row.id, row);
+      if (row.turn_num < pageMin) pageMin = row.turn_num;
+    }
+    // Reached turn 1, or a page added no older turn (defensive against an
+    // empty/sparse turn window): stop instead of looping forever.
+    if (pageMin <= 1 || pageMin >= previousMinTurn) break;
+    previousMinTurn = pageMin;
+  }
+
+  const cached = await readCachedMessages(session_id);
+  const messages = mergeDedup(cached, [...byId.values()]);
+  if (messages.length) await cacheMessages(messages);
+  return { messages, activeTurn };
 }
 
 /**

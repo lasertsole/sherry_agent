@@ -28,6 +28,7 @@ vi.mock('../requestApi', () => ({
 }));
 
 import {
+  get_full_history,
   get_history_by_turn_page,
   get_history_page_with_active_turn,
   clearSession,
@@ -241,6 +242,40 @@ describe('get_history_by_turn_page', () => {
     stubFetchApi(Promise.reject(new Error('boom')));
     await expect(get_history_by_turn_page('s1', 0, 10, 1)).resolves.toEqual([rows[0]]);
     expect(mockDb.cacheMessages).not.toHaveBeenCalled();
+  });
+
+  it('get_full_history walks every page with an absolute lower bound and keeps turn 1', async () => {
+    // A stale Dexie max must NOT clamp the backward page windows.
+    mockDb.cachedMaxTurnNum.mockResolvedValue(999);
+    const row = (id: number, turnNum: number): CachedMessage => ({ ...rows[0], id, turn_num: turnNum });
+    fetchApiMock.mockReset();
+    fetchApiMock
+      .mockResolvedValueOnce({
+        messages: [row(20, 20), row(11, 11)],
+        active_turn: { text: 'partial', has_reasoning: false, seq: 1, turn_id: 't', turn_num: 21 }
+      })
+      .mockResolvedValueOnce([row(10, 10), row(1, 1)]);
+
+    const result = await get_full_history('s1', 20, 10);
+
+    expect(result.messages.map(m => m.turn_num)).toEqual([1, 10, 11, 20]);
+    expect(result.activeTurn?.turn_num).toBe(21);
+    expect(fetchApiMock).toHaveBeenNthCalledWith(1, {
+      url: '/get_history_by_turn_page',
+      opts: {
+        session_id: 's1',
+        min_turn_num: 1,
+        turn_page_size: 10,
+        turn_page_num: 1,
+        include_active_turn: 1
+      },
+      method: 'get'
+    });
+    expect(fetchApiMock).toHaveBeenNthCalledWith(2, {
+      url: '/get_history_by_turn_page',
+      opts: { session_id: 's1', min_turn_num: 1, turn_page_size: 10, turn_page_num: 2 },
+      method: 'get'
+    });
   });
 });
 

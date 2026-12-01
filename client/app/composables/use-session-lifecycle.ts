@@ -8,11 +8,15 @@ import type { MessageItem } from '../pages/home/type';
 import type { CachedCharacter } from './db';
 import { logUtil } from '~/utils/log';
 import type { ActiveTurnSnapshot } from './messages';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { get_full_history, get_history_by_turn_page, get_history_page_with_active_turn } from './messages';
 
 /** Options for a history load. */
 export interface LoadHistoryOptions {
   /** Ask the server for the running turn's snapshot in the same round trip. */
   includeActiveTurn?: boolean;
+  /** Load the complete persisted history so turn 1 (the first user prompt) is present. */
+  fullHistory?: boolean;
   /** Gate the merge into `chatMessages` (a timed-out snapshot request must not land late). */
   shouldApply?: () => boolean;
 }
@@ -117,7 +121,13 @@ export function useSessionLifecycle(chatMessages: Ref<MessageItem[]>) {
   const loadSessionHistory: LoadSessionHistory = async (sessionId, options = {}) => {
     let rows;
     let activeTurn: ActiveTurnSnapshot | null = null;
-    if (options.includeActiveTurn) {
+    if (options.fullHistory) {
+      // Opening a session must show its beginning. Incremental stream syncs
+      // keep using the recent-10 page; only the initial load pays this cost.
+      const page = await get_full_history(sessionId);
+      rows = page.messages;
+      activeTurn = page.activeTurn;
+    } else if (options.includeActiveTurn) {
       const page = await get_history_page_with_active_turn(sessionId, 0, 10, 1);
       rows = page.messages;
       activeTurn = page.activeTurn;

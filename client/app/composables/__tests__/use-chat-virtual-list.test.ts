@@ -232,6 +232,47 @@ describe('useChatVirtualList', () => {
     expect(released).toEqual([[1, 2]]);
   });
 
+  it('never releases protected session-start rows', async () => {
+    const released: number[][] = [];
+    const groups = [
+      [msg({ id: 1 })],
+      [msg({ id: 2, role: CHAT_ROLE.AI })],
+      [msg({ id: 3 })],
+      [msg({ id: 4, role: CHAT_ROLE.AI })]
+    ];
+    const scoped = mount(
+      defineComponent({
+        props: { groups: { type: Array as () => MessageItem[][], default: () => [] } },
+        setup(props2) {
+          return {
+            ...useChatVirtualList(
+              () => props2.groups,
+              () => props2.groups.flat(),
+              {
+                maxLoadedRows: 2,
+                protectedMessageIds: () => new Set([1, 2]),
+                onReleaseHead: ids => released.push(ids)
+              }
+            )
+          };
+        },
+        template: `<div ref="scrollContainerRef" @scroll="onScroll"></div>`
+      }),
+      { props: { groups } }
+    );
+    const vm = scoped.vm as unknown as {
+      scrollContainerRef: HTMLElement;
+      virtualizer: { isAtEnd: () => boolean };
+    };
+    vm.virtualizer.isAtEnd = () => false;
+    setGeometry(vm.scrollContainerRef, 4000, 500, 900);
+    await scoped.trigger('scroll');
+
+    // The first two rows carry the user's original prompt; they must survive
+    // even though the cap would otherwise evict them.
+    expect(released).toEqual([[3, 4]]);
+  });
+
   it('never releases rows while the reader is pinned to the newest messages', async () => {
     const released: number[][] = [];
     const scoped = mount(

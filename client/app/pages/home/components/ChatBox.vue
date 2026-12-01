@@ -413,6 +413,8 @@ interface Props {
   loadOlderHistory?: () => Promise<void>;
   /** Allow paging again after the head was released (the page's pagination latch). */
   resetExhausted?: () => void;
+  /** Message ids that the memory cap must never release (the session's first turn). */
+  protectedMessageIds?: () => number[];
 }
 const props = withDefaults(defineProps<Props>(), {
   messages: () => [] as MessageItem[],
@@ -426,7 +428,8 @@ const props = withDefaults(defineProps<Props>(), {
   canEdit: true,
   canFork: true,
   loadOlderHistory: undefined,
-  resetExhausted: undefined
+  resetExhausted: undefined,
+  protectedMessageIds: undefined
 });
 
 const rightSidebar = useRightSidebarStore();
@@ -612,8 +615,10 @@ const {
   () => props.messages,
   {
     onReachTop: () => emit('reach-top'),
+    protectedMessageIds: () => new Set(props.protectedMessageIds?.() ?? []),
     // Memory cap: the oldest out-of-view rows are handed to the page, which drops
     // them from the in-memory history (paging refills them if the reader returns).
+    // The session's first-turn rows are protected so the original prompt survives.
     onReleaseHead: messageIds => emit('release-head', messageIds)
   }
 );
