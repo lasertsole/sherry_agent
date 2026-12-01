@@ -87,13 +87,15 @@ jobs:
           - os: windows-latest
             platform: windows
             arch: x86_64
-          # macOS arm64 hosted runners can stay unassigned for the whole job
-          # (observed on the 0.1.14 build: "job was not acquired by Runner of
-          # type hosted"). Use a currently supported Intel runner label so the
-          # macOS leg cannot block the release; the installer is x86_64 there.
-          - os: macos-15-intel
+          # Use the supported arm64 macOS runner explicitly. The original
+          # `macos-latest` job for 0.1.14 sat unassigned ("job was not acquired
+          # by Runner of type hosted"), and `macos-13` is retired. Intel
+          # runners cannot install the locked wheel set (onnxruntime>=1.31 and
+          # torch==2.14 dropped Intel macOS), so the only correct target is
+          # the current arm64 image where the frozen backend is built.
+          - os: macos-15
             platform: macos
-            arch: x86_64
+            arch: arm64
     steps:
       - uses: actions/checkout@v4
 
