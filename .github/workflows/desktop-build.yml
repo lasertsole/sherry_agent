@@ -89,9 +89,9 @@ jobs:
             arch: x86_64
           # macOS arm64 hosted runners can stay unassigned for the whole job
           # (observed on the 0.1.14 build: "job was not acquired by Runner of
-          # type hosted"). Use the widely available Intel runner so the macOS
-          # leg cannot block the release; the installer is x86_64 there.
-          - os: macos-13
+          # type hosted"). Use a currently supported Intel runner label so the
+          # macOS leg cannot block the release; the installer is x86_64 there.
+          - os: macos-15-intel
             platform: macos
             arch: x86_64
     steps:
