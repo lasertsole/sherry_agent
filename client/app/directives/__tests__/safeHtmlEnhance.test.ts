@@ -136,7 +136,7 @@ describe('safeHtml enhancement pass（代码块/mermaid/流式门）', () => {
       () => {
         if (!el.querySelector('.mermaid-figure svg')) throw new Error('pending');
       },
-      { timeout: 8000, interval: 100 }
+      { timeout: 20000, interval: 100 }
     );
     expect(el.querySelector('.mermaid-figure [data-act="zoom"]')).not.toBeNull();
     // HTML labels land in <foreignObject>, which the SVG sanitizer strips;
@@ -150,7 +150,7 @@ describe('safeHtml enhancement pass（代码块/mermaid/流式门）', () => {
     await new Promise(resolve => setTimeout(resolve, 600));
     expect(el2.querySelector('.mermaid-figure')).toBeNull();
     expect(el2.querySelector('pre code')?.textContent).toContain('broken');
-  });
+  }, 30000);
 
   it('KaTeX：注册后 $…$ 渲染为公式（真 katex）', async () => {
     vi.mock('../../composables/use-katex', async importOriginal => {

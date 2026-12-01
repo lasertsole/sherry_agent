@@ -21,18 +21,29 @@ file, per revision. This module is that memory:
 must be refused). A license that went stale is refused by the same check that
 catches a concurrent writer.
 
-The registry is process-local and deliberately not persisted: a restart forgets
-the licenses, and the next overwrite of an existing file answers "read it
-first" — one extra read, never a lost edit. It is capped LRU-style; eviction
-drops protection, never grants it.
+The live registry is an LRU-capped ``OrderedDict`` (4096 entries). Licenses are
+also persisted in the shared ``registry.db`` ``read_licenses`` table and
+hydrated lazily on the first ``licensed()`` call for a session, so a process
+restart no longer forgets CAS protection. Every database operation is
+fail-open: an unreadable table degrades to the old in-memory behaviour (a
+re-read is required), never to a blocked tool call. Eviction drops protection,
+never grants it.
 """
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+import time
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+
+from loguru import logger
+
+from config.path import resolve_registry_db_path
 
 __all__ = [
     "FileLicense",
@@ -43,6 +54,8 @@ __all__ = [
     "note_edit",
     "note_overwrite",
     "note_read",
+    "purge_read_licenses",
+    "purge_stale_read_licenses",
 ]
 
 
@@ -75,6 +88,105 @@ _MAX_LICENSES = 4096
 _LICENSES: OrderedDict[tuple[str, str], FileLicense] = OrderedDict()
 _LOCK = threading.Lock()
 
+#: Persisted licenses older than this are swept at boot. A 30-day-old
+#: ``mtime:size`` token is expired by definition, so deleting it only forces a
+#: safe re-read; it cannot revoke a still-meaningful CAS check.
+_LICENSE_TTL_DAYS = 30
+
+#: Shared registry DB (same file as EvidenceLedger, different table). Tests
+#: monkeypatch this module-level value to redirect into ``tmp_path``.
+_LICENSE_DB_PATH: str = str(resolve_registry_db_path())
+
+_LICENSE_SCHEMA = """CREATE TABLE IF NOT EXISTS read_licenses (
+    session_id TEXT NOT NULL,
+    path       TEXT NOT NULL,
+    revision   TEXT NOT NULL,
+    encoding   TEXT NOT NULL DEFAULT 'utf-8',
+    source     TEXT NOT NULL DEFAULT 'read',
+    updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now') * 1000),
+    PRIMARY KEY (session_id, path)
+) WITHOUT ROWID;"""
+
+_init_lock = threading.Lock()
+_initialized_paths: set[str] = set()
+
+#: Sessions already hydrated from SQLite in this process. A forget/purge drops
+#: the marker so a re-created session starts from the DB's current state.
+_HYDRATED_SESSIONS: set[str] = set()
+_HYDRATION_LOCK = threading.Lock()
+
+
+@contextmanager
+def _db() -> Iterator[sqlite3.Connection]:
+    """Short-lived connection to the shared registry DB (fail-open at callers).
+
+    WAL + busy_timeout + once-per-path schema init mirror EvidenceLedger. The
+    path is read from ``_LICENSE_DB_PATH`` on every call so tests can redirect
+    it, and a deleted DB file re-arms schema init for the new file.
+    """
+    db = Path(_LICENSE_DB_PATH)
+    db.parent.mkdir(parents=True, exist_ok=True)
+    key = str(db.resolve())
+    if not db.exists():
+        _initialized_paths.discard(key)
+
+    conn = sqlite3.connect(str(db), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA busy_timeout=5000")
+        if key not in _initialized_paths:
+            with _init_lock:
+                if key not in _initialized_paths:
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    conn.executescript(_LICENSE_SCHEMA)
+                    _initialized_paths.add(key)
+        yield conn
+    finally:
+        conn.close()
+
+
+def _persist_upsert(
+    session_id: str, path_str: str, revision: str, encoding: str, source: str
+) -> None:
+    """Upsert one license into the shared SQLite table (fail-open)."""
+    try:
+        with _db() as conn:
+            conn.execute(
+                "INSERT INTO read_licenses "
+                "(session_id, path, revision, encoding, source, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (session_id, path) DO UPDATE SET "
+                "revision=excluded.revision, encoding=excluded.encoding, "
+                "source=excluded.source, updated_at=excluded.updated_at",
+                (session_id, path_str, revision, encoding, source, int(time.time() * 1000)),
+            )
+            conn.commit()
+    except Exception:  # noqa: BLE001 - persistence must never block a tool call
+        logger.debug("read_state: license persist failed for {} {}", session_id, path_str)
+
+
+def _persist_delete(session_id: str, path_str: str) -> None:
+    """Delete one persisted license (fail-open)."""
+    try:
+        with _db() as conn:
+            conn.execute(
+                "DELETE FROM read_licenses WHERE session_id=? AND path=?",
+                (session_id, path_str),
+            )
+            conn.commit()
+    except Exception:  # noqa: BLE001
+        logger.debug("read_state: license delete failed for {} {}", session_id, path_str)
+
+
+def _persist_delete_session(session_id: str) -> None:
+    """Delete every persisted license for a session (fail-open)."""
+    try:
+        with _db() as conn:
+            conn.execute("DELETE FROM read_licenses WHERE session_id=?", (session_id,))
+            conn.commit()
+    except Exception:  # noqa: BLE001
+        logger.debug("read_state: session license delete failed for {}", session_id)
+
 
 def _key(session_id: str, path: Path) -> tuple[str, str]:
     return (session_id, str(path))
@@ -82,11 +194,19 @@ def _key(session_id: str, path: Path) -> tuple[str, str]:
 
 def _store(session_id: str, path: Path, revision: str, encoding: str, source: str) -> None:
     key = _key(session_id, path)
+    evicted: list[tuple[str, str]] = []
     with _LOCK:
         _LICENSES[key] = FileLicense(revision=revision, encoding=encoding, source=source)
         _LICENSES.move_to_end(key)
         while len(_LICENSES) > _MAX_LICENSES:
-            _LICENSES.popitem(last=False)
+            evicted.append(_LICENSES.popitem(last=False)[0])
+    # SQLite owns its own concurrency control; never hold _LOCK during I/O.
+    _persist_upsert(session_id, str(path), revision, encoding, source)
+    # An evicted license must stay evicted. Without deleting its row, the next
+    # licensed() call would hydrate it straight back and quietly defeat the
+    # LRU cap (and keep protecting a file whose read context was dropped).
+    for evicted_session, evicted_path in evicted:
+        _persist_delete(evicted_session, evicted_path)
 
 
 def note_read(session_id: str, path: Path, revision: str, encoding: str = "utf-8") -> None:
@@ -108,18 +228,52 @@ def note_edit(session_id: str, path: Path, revision: str) -> None:
     a file's codec.
     """
     key = _key(session_id, path)
+    encoding: str | None = None
+    source: str | None = None
     with _LOCK:
-        if key in _LICENSES:
+        existing = _LICENSES.get(key)
+        if existing is not None:
             _LICENSES[key] = FileLicense(
                 revision=revision,
-                encoding=_LICENSES[key].encoding,
-                source=_LICENSES[key].source,
+                encoding=existing.encoding,
+                source=existing.source,
             )
             _LICENSES.move_to_end(key)
+            encoding, source = existing.encoding, existing.source
+    if encoding is not None and source is not None:
+        _persist_upsert(session_id, str(path), revision, encoding, source)
+
+
+def _ensure_hydrated(session_id: str) -> None:
+    """Lazy-load a session's persisted licenses into ``_LICENSES`` (once)."""
+    with _HYDRATION_LOCK:
+        if session_id in _HYDRATED_SESSIONS:
+            return
+        _HYDRATED_SESSIONS.add(session_id)
+        try:
+            with _db() as conn:
+                rows = conn.execute(
+                    "SELECT path, revision, encoding, source FROM read_licenses WHERE session_id=?",
+                    (session_id,),
+                ).fetchall()
+            with _LOCK:
+                for row in rows:
+                    key = (session_id, row["path"])
+                    # Do not overwrite a fresher in-memory entry written by
+                    # note_read between SELECT and this fill.
+                    if key not in _LICENSES:
+                        _LICENSES[key] = FileLicense(
+                            revision=row["revision"],
+                            encoding=row["encoding"],
+                            source=row["source"],
+                        )
+        except Exception:  # noqa: BLE001 - fail open to the in-memory registry
+            logger.debug("read_state: license hydrate failed for {}", session_id)
 
 
 def licensed(session_id: str, path: Path) -> FileLicense | None:
     """The license *session_id* holds for *path*, or ``None``."""
+    _ensure_hydrated(session_id)
     key = _key(session_id, path)
     with _LOCK:
         entry = _LICENSES.get(key)
@@ -133,6 +287,9 @@ def forget_session(session_id: str) -> None:
     with _LOCK:
         for key in [k for k in _LICENSES if k[0] == session_id]:
             del _LICENSES[key]
+    with _HYDRATION_LOCK:
+        _HYDRATED_SESSIONS.discard(session_id)
+    _persist_delete_session(session_id)
 
 
 def forget_license(session_id: str, path: Path) -> None:
@@ -147,9 +304,58 @@ def forget_license(session_id: str, path: Path) -> None:
     key = _key(session_id, path)
     with _LOCK:
         _LICENSES.pop(key, None)
+    _persist_delete(session_id, str(path))
 
 
 def forget_all() -> None:
-    """Drop every license (tests; a restart has the same effect)."""
+    """Drop every in-memory license (tests; ``_LICENSES`` restart simulation).
+
+    The persisted table is intentionally kept: a real process restart does not
+    delete ``registry.db``, and tests redirect ``_LICENSE_DB_PATH`` to a
+    per-test file. Clearing ``_HYDRATED_SESSIONS`` lets the next ``licensed()``
+    call re-read the table, which is the behaviour being pinned.
+    """
     with _LOCK:
         _LICENSES.clear()
+    with _HYDRATION_LOCK:
+        _HYDRATED_SESSIONS.clear()
+
+
+def purge_read_licenses(session_id: str) -> int:
+    """Delete all persisted read licenses for one session (best-effort).
+
+    Called from ``purge_session_data`` alongside ``EvidenceLedger.purge_session``.
+    Returns the number of deleted rows, or 0 on failure. The in-memory side is
+    cleared too, even when the DB DELETE fails.
+    """
+    removed = 0
+    try:
+        with _db() as conn:
+            cursor = conn.execute("DELETE FROM read_licenses WHERE session_id=?", (session_id,))
+            conn.commit()
+            removed = cursor.rowcount
+    except Exception:  # noqa: BLE001
+        logger.debug("read_state: purge_read_licenses failed for {}", session_id)
+    with _LOCK:
+        for key in [k for k in _LICENSES if k[0] == session_id]:
+            del _LICENSES[key]
+    with _HYDRATION_LOCK:
+        _HYDRATED_SESSIONS.discard(session_id)
+    return removed
+
+
+def purge_stale_read_licenses(ttl_days: int = _LICENSE_TTL_DAYS) -> int:
+    """Boot sweep: delete licenses not touched in ``ttl_days`` days.
+
+    A stale license's ``mtime:size`` token is expired anyway, so keeping the
+    row serves no CAS purpose. Fail-open: a locked DB never blocks startup.
+    """
+    cutoff_ms = int((time.time() - max(ttl_days, 0) * 86400) * 1000)
+    try:
+        with _db() as conn:
+            cursor = conn.execute("DELETE FROM read_licenses WHERE updated_at < ?", (cutoff_ms,))
+            conn.commit()
+            return cursor.rowcount
+    except Exception:  # noqa: BLE001
+        logger.debug("read_state: stale license purge failed")
+        return 0

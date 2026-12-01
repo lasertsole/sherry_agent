@@ -227,6 +227,11 @@ export class Ui {
     return this.driver.executeScript(script, ...args);
   }
 
+  /** Async script variant for IndexedDB fixture writes. */
+  async executeAsync(script, ...args) {
+    return this.driver.executeAsyncScript(script, ...args);
+  }
+
   async screenshot(name) {
     fs.mkdirSync(this.reportDir, { recursive: true });
     const target = path.join(this.reportDir, `${name}.png`);

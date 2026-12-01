@@ -177,7 +177,9 @@ async function main() {
         failed += 1;
         let screenshot = null;
         try {
-          screenshot = await ui.screenshot(feature.id.toLowerCase());
+          // A frozen WebView can make takeScreenshot hang forever; keep the
+          // failure report bounded so the suite can continue or exit.
+          screenshot = await withTimeout(ui.screenshot(feature.id.toLowerCase()), 15_000, 'failure screenshot');
         } catch {
           // The session may be gone; the report still records the failure.
         }
@@ -197,7 +199,11 @@ async function main() {
     console.error(`FATAL: ${error.stack || error}`);
     if (cleanup.driver) {
       try {
-        await new Ui(cleanup.driver, reportDir).screenshot('setup-failure');
+        await withTimeout(
+          new Ui(cleanup.driver, reportDir).screenshot('setup-failure'),
+          15_000,
+          'setup failure screenshot'
+        );
       } catch {
         // Best effort.
       }

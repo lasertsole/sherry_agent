@@ -9,9 +9,12 @@
       :title="trajectoryLabel"
       :aria-label="trajectoryLabel"
       @click.stop="$emit('open-trajectory')"></button>
+    <!-- The trajectory jump is absolutely positioned at the top-right; reserve
+         its width here so the expand chevron cannot sit underneath it. -->
     <button
       type="button"
-      class="flex items-center gap-2 w-full text-left cursor-pointer select-none"
+      data-test="tool-card-toggle"
+      class="flex items-center gap-2 w-full pr-7 text-left cursor-pointer select-none"
       @click="$emit('toggle')">
       <span class="pi pi-hammer text-xs"></span>
       <span class="font-medium">{{ message.toolName }}</span>

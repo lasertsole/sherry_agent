@@ -82,9 +82,32 @@ async function warmAgentSocket() {
   await sleep(6500);
 }
 
+/** Return the locale prefix of the current route, if any. */
+async function localePrefix(ui) {
+  const match = String(await ui.pathname()).match(/^\/([a-z]{2})(?:\/|$)/i);
+  return match && match[1] !== 'home' ? `/${match[1]}` : '';
+}
+
+/**
+ * Navigate back to a chat session after a feature temporarily left the shell
+ * on a full-page route such as /superagent or /meeting/:id.
+ */
+export async function openHome(ui, sid) {
+  const target = `${await localePrefix(ui)}/home/${encodeURIComponent(sid)}`;
+  await ui.execute('window.location.href = arguments[0]', target);
+  await ui.find('#__nuxt', 60_000);
+  await ui.find('[data-test="nav-chat"]', 30_000);
+  await ui.find(COMPOSER, 30_000);
+  await warmAgentSocket();
+}
+
 /** Ensure a session exists and return its id. */
 export async function ensureSession(ui) {
   await ensureEnglish(ui);
+  // A chat route can still be showing Files/Experts/Tasks in the left rail.
+  // Restore the session list first so the guard button and session switcher
+  // are present regardless of the previous feature's last click.
+  await ensureSessionList(ui);
   const pathname = await ui.pathname();
   const match = String(pathname).match(/\/home\/([^/?#]+)/);
   if (match) {
@@ -147,10 +170,20 @@ export async function deleteSession(ui, sid) {
   await ui.clickText('Delete');
   const started = Date.now();
   while (Date.now() - started < 15_000) {
-    if (!(await ui.exists(sessionRowSelector(sid)))) return;
+    if (!(await ui.exists(sessionRowSelector(sid)))) break;
     await sleep(250);
   }
-  throw new Error(`session row survived deletion: ${sid}`);
+  if (await ui.exists(sessionRowSelector(sid))) {
+    throw new Error(`session row survived deletion: ${sid}`);
+  }
+  // The row can disappear before the router leaves the deleted session. Wait
+  // for both observations so F10 does not race the route transition.
+  const routeStarted = Date.now();
+  while (Date.now() - routeStarted < 15_000) {
+    if (!(await ui.pathname()).endsWith(`/home/${sid}`)) return;
+    await sleep(200);
+  }
+  throw new Error(`URL stayed on deleted session: ${sid}`);
 }
 
 /** Set the session's access mode by its visible label. */

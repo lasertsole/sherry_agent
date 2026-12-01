@@ -98,7 +98,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 ## 📖 읽기 우선 라이선스
 
-`write_file`은 눈감고 덮어쓰는 도구입니다: 대상을 읽지 않으므로 CAS에 실어 갈 revision이 없고, 이 세션이 한 번도 본 적 없는 내용을 파괴할 수 있었습니다. `read_state.py`가 빠져 있던 전제 조건을 공급합니다——프로세스 내의 `(세션, 해석된 경로) → revision` 매핑이며, 먹이는 두 사건뿐입니다:
+`write_file`은 눈감고 덮어쓰는 도구입니다: 대상을 읽지 않으므로 CAS에 실어 갈 revision이 없고, 이 세션이 한 번도 본 적 없는 내용을 파괴할 수 있었습니다. `read_state.py`가 빠져 있던 전제 조건을 공급합니다——프로세스 내 LRU `(세션, 해석된 경로) → revision` 매핑이며, 공유 `registry.db`의 `read_licenses` 테이블에 저장되고 재시작 후 첫 `licensed()` 호출에서 지연 복원됩니다. 먹이는 두 사건뿐입니다:
 
 - **완전한** `read_file`(첫 페이지, 잘리지 않음. 부분 읽기는 아무것도 허가하지 않습니다). revision은 연 디스크립터의 `fstat`에서 오므로, 읽는 중 바뀐 경로가 세션이 보지 못한 바이트를 허가할 수 없습니다.
 - 세션 자신의 파일 전체 `write_file`. 그 내용은 세션이 쓴 것이기 때문입니다.
@@ -110,7 +110,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 - 아직 없는 경로는 `absent`로 허가되어, 다른 쓰는 자가 먼저 만든 경우 덮어쓰지 않고 거부됩니다;
 - 디렉터리나 심볼릭 링크 대상은 게이트를 건너뜁니다——그 자신의 오류가 옳은 답이며, "먼저 읽으세요"는 무의미합니다.
 
-레지스트리에는 상한이 있고(4096개, LRU) **영속화되지 않습니다**: 재시작하면 라이선스는 잊히고, 기존 파일에 대한 다음 덮어쓰기는 "먼저 읽으세요"를 돌려줍니다——대가는 다시 읽기 한 번이고, 잃는 편집은 결코 없습니다. 축출은 보호를 떨어뜨릴 뿐, 부여하지 않습니다.
+활성 레지스트리에는 상한이 있고(4096개, LRU) **영속화됩니다**: 라이선스는 `registry.db`에 upsert되고 재시작 후 지연 복원되므로, 변하지 않은 파일은 바로 덮어쓸 수 있지만 프로세스가 꺼져 있는 동안 바뀐 파일은 여전히 CAS로 거부됩니다. 모든 DB 작업은 fail-open입니다——테이블을 읽을 수 없으면 예전의 "먼저 읽으세요" 답으로 퇴화하며, 편집을 잃지는 않습니다. 축출은 테이블 행도 삭제해 보호가 되살아나지 않게 하고, 30일 동안 갱신되지 않은 행은 부팅 때 정리됩니다. 세션 삭제는 메모리 항목과 행을 함께 지웁니다.
 
 **압축도 라이선스를 끝냅니다.** 요약 미들웨어가 `read_file` 결과를 버릴 때——내용이 경로만 언급하는 요약으로 바뀝니다——그 읽기가 부여한 라이선스도 함께 삭제되어, 이후 `write_file`은 낡은 기억으로 덮어쓰는 대신 "먼저 읽으세요"라고 답합니다. 잃는 것은 **최신** 읽기가 버려진 파일뿐입니다: 보존 꼬리에 있는 더 새로운 읽기는 라이선스를 유지합니다. 이 스캔은 fail-open이라 경로 인자를 해석할 수 없거나, 읽기 후 세션이 프로젝트 디렉터리를 바꾼 경우에는 예전 동작(라이선스 잔존)으로 퇴화합니다.
 
@@ -233,7 +233,7 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 patch 모드: `test_patch_parser.py`(헤더, hunk, 경로/상한 거부)와 `test_patch_file_patch_mode.py`(add/update/delete/move, 다중 hunk, 거부 시 무변경, 부분 커밋 중단, UTF-16, 훅).
 
-`tests/agent/tools/file_tools/`가 쓰기 경로를 고정합니다: `test_atomic_write.py`(원자성, 심볼릭 링크 거부, 두 CAS 계층, 잔여 청소), `test_file_write_concurrency.py`(병렬 패치, 찢어진 읽기 부재), `test_file_lock_cross_process.py`(실제 프로세스 둘, `kill -9` 해제), `test_read_before_write.py`(라이선스 매트릭스), `tests/agent/middlewares/test_license_invalidation.py`(압축이 버린 읽기의 라이선스를 삭제함). `tests/agent/tools/subagent/test_workspace_isolation.py`는 더러운 베이스라인, auto-init 거부 목록, 물질화(링크·복사·미추적 파일), 외부 경로 면제, 병합 CAS, 충돌, 심볼릭 링크 건너뛰기, 인터페이스 변경 보고, 부모 루트 단위 직렬화를 고정합니다; `tests/agent/tools/code_intel/test_symbol_diff.py`는 심볼 비교기(이름 변경 짝짓기, 그룹 규칙, 생성/삭제, 오류 경로)를 고정합니다.
+`tests/agent/tools/file_tools/`가 쓰기 경로를 고정합니다: `test_atomic_write.py`(원자성, 심볼릭 링크 거부, 두 CAS 계층, 잔여 청소), `test_file_write_concurrency.py`(병렬 패치, 찢어진 읽기 부재), `test_file_lock_cross_process.py`(실제 프로세스 둘, `kill -9` 해제), `test_read_before_write.py`(라이선스 매트릭스, 재시작 영속성 포함), `tests/agent/tools/pub_base/test_read_state.py`(SQLite upsert, 지연 하이드레이션, 축출, 정리, 오래된 행 스캔), `tests/agent/middlewares/test_license_invalidation.py`(압축이 버린 읽기의 라이선스를 삭제함). `tests/agent/tools/subagent/test_workspace_isolation.py`는 더러운 베이스라인, auto-init 거부 목록, 물질화(링크·복사·미추적 파일), 외부 경로 면제, 병합 CAS, 충돌, 심볼릭 링크 건너뛰기, 인터페이스 변경 보고, 부모 루트 단위 직렬화를 고정합니다; `tests/agent/tools/code_intel/test_symbol_diff.py`는 심볼 비교기(이름 변경 짝짓기, 그룹 규칙, 생성/삭제, 오류 경로)를 고정합니다.
 
 ## 🗺️ 파일 지도
 
@@ -245,7 +245,7 @@ patch 모드: `test_patch_parser.py`(헤더, hunk, 경로/상한 거부)와 `tes
 | `agent/tools/file_tools/patch_apply.py` | 프리플라이트 시뮬레이션 + 작업별 커밋(CAS, 잠금, 훅) |
 | `agent/tools/pub_base/path_lock.py` | 프로세스 내 경로별 잠금 레지스트리 |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar, `file_write_lock`, `FileBusyError` |
-| `agent/tools/pub_base/read_state.py` | 읽기 우선 라이선스 레지스트리 |
+| `agent/tools/pub_base/read_state.py` | 읽기 우선 라이선스 레지스트리, `registry.db`에 영속화 |
 | `agent/tools/pub_base/shadow_git.py` | 공유 shadow store + 프로젝트별 ref, 자동 스냅샷, 복원, 이력 읽기 |
 | `agent/tools/subagent/isolation/worktree.py` | 더러운 베이스라인, auto-init과 거부 목록, worktree 수명주기 |
 | `agent/tools/subagent/isolation/materialize.py` | 무시·미추적 경로 물질화 |

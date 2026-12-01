@@ -1,10 +1,13 @@
-import { ensureSession, ensureSessionList } from '../lib/app.mjs';
+import { ensureSession, ensureSessionList, openHome } from '../lib/app.mjs';
 
 export default {
   id: 'F69',
   name: 'Meeting expert rail and drill-down drawer',
   status: 'implemented',
-  async run({ ui }) {
+  async run({ ui, sid }) {
+    // F68 leaves the app on the full-page Super-Agent console. Return to the
+    // chat shell first so the shared left-nav is present.
+    await openHome(ui, sid);
     await ui.click('[data-test="nav-meetings"]');
     await ui.find('[data-test="meeting-list-panel"]', 15_000);
     await ui.find('[data-test="meeting-card"]', 20_000);

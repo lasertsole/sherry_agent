@@ -98,7 +98,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 ## 📖 先读后写许可证
 
-`write_file` 是盲覆盖：它从不读取目标，因此没有可带入 CAS 的 revision，可能摧毁本会话从未见过内容。`read_state.py` 补上缺失的前置条件——一张进程内的 `(会话, 解析后路径) → revision` 映射，只由两种事件喂给：
+`write_file` 是盲覆盖：它从不读取目标，因此没有可带入 CAS 的 revision，可能摧毁本会话从未见过内容。`read_state.py` 补上缺失的前置条件——一张进程内 LRU 的 `(会话, 解析后路径) → revision` 映射；它由共享 `registry.db` 的 `read_licenses` 表兜底，重启后首次 `licensed()` 时惰性恢复。只由两种事件喂给：
 
 - 一次**完整**的 `read_file`（第一页、未被截断；分页读不发放任何许可），其 revision 取自打开描述符的 `fstat`，因此读到一半被换掉的路径无法给会话没见过的字节发证；
 - 本会话自己整文件的 `write_file`，因为内容出自该会话之手。
@@ -110,7 +110,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 - 尚不存在的路径按 `absent` 发证，因此被别的写者抢先创建时会被拒绝而不是覆盖；
 - 目录或符号链接目标跳过门禁——它们自己的报错才是对的答案，"先读"在此毫无意义。
 
-注册表有上限（4096 条，LRU），且**不持久化**：重启即遗忘所有许可证，下一次覆盖已存在文件会得到"先读"——代价是一次重读，绝不是丢失编辑。淘汰只会丢掉保护，绝不会发放保护。
+活跃注册表有上限（4096 条，LRU），并且**持久化**：许可证 upsert 到 `registry.db`，重启后惰性恢复，因此未变化的文件可直接覆盖，而进程停机期间被外部改过的文件仍会被 CAS 拒绝。所有数据库操作都是 fail-open——表不可读时退化为旧的"先读"回答，绝不会丢失编辑。淘汰会同时删除表行，保护保持丢失；30 天未更新的遗留行在启动时清理。删除会话会同时清除内存条目与表行。
 
 **压缩也会终止许可证。** 摘要中间件丢弃一条 `read_file` 结果时——内容被替换成一个只提到路径、别的什么都没有的摘要——该次读取授予的许可证也一并清除，之后的 `write_file` 会答"先读"，而不是基于过期记忆盲目覆写。只有**最近一次**读取被丢弃的文件才会失去许可证：保留尾部里更新的那次读取会保住它。这次扫描是 fail-open 的——路径参数不可解析，或读取之后会话切换了项目目录，都会退化为旧行为（许可证残留）。
 
@@ -226,7 +226,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 patch 模式：`test_patch_parser.py`（头部、hunk、路径/上限拒绝）与 `test_patch_file_patch_mode.py`（add/update/delete/move、多 hunk、拒绝时零改动、部分提交停止、UTF-16、hooks）。
 
-`tests/agent/tools/file_tools/` 钉住写路径：`test_atomic_write.py`（原子性、软链拒绝、两层 CAS、残留清扫）、`test_file_write_concurrency.py`（并发补丁、无撕裂读）、`test_file_lock_cross_process.py`（两个真实进程、`kill -9` 释放）、`test_read_before_write.py`（许可证矩阵）、`tests/agent/middlewares/test_license_invalidation.py`（压缩会清掉它丢弃的那些读取的许可证）。`tests/agent/tools/subagent/test_workspace_isolation.py` 钉住脏基线、auto-init 的拒入清单、物化（软链、复制、未跟踪文件）、外部路径豁免、合并 CAS、冲突、软链跳过、接口变更报告与按父根串行化；`tests/agent/tools/code_intel/test_symbol_diff.py` 钉住符号比较器（改名配对、分组规则、创建/删除、错误路径）。
+`tests/agent/tools/file_tools/` 钉住写路径：`test_atomic_write.py`（原子性、软链拒绝、两层 CAS、残留清扫）、`test_file_write_concurrency.py`（并发补丁、无撕裂读）、`test_file_lock_cross_process.py`（两个真实进程、`kill -9` 释放）、`test_read_before_write.py`（许可证矩阵，含重启持久化）、`tests/agent/tools/pub_base/test_read_state.py`（SQLite upsert、惰性 hydrate、淘汰、清理与过期扫描）、`tests/agent/middlewares/test_license_invalidation.py`（压缩会清掉它丢弃的那些读取的许可证）。`tests/agent/tools/subagent/test_workspace_isolation.py` 钉住脏基线、auto-init 的拒入清单、物化（软链、复制、未跟踪文件）、外部路径豁免、合并 CAS、冲突、软链跳过、接口变更报告与按父根串行化；`tests/agent/tools/code_intel/test_symbol_diff.py` 钉住符号比较器（改名配对、分组规则、创建/删除、错误路径）。
 
 ## 🗺️ 文件地图
 
@@ -238,7 +238,7 @@ patch 模式：`test_patch_parser.py`（头部、hunk、路径/上限拒绝）�
 | `agent/tools/file_tools/patch_apply.py` | 预检模拟 + 逐操作提交（CAS、锁、hooks） |
 | `agent/tools/pub_base/path_lock.py` | 进程内按路径锁注册表 |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
-| `agent/tools/pub_base/read_state.py` | 先读后写许可证注册表 |
+| `agent/tools/pub_base/read_state.py` | 先读后写许可证注册表，持久化到 `registry.db` |
 | `agent/tools/pub_base/shadow_git.py` | 共享 shadow store + 每项目 ref、自动快照、恢复与快照历史读取 |
 | `agent/tools/subagent/isolation/worktree.py` | 脏基线、auto-init 与拒入清单、worktree 生命周期 |
 | `agent/tools/subagent/isolation/materialize.py` | 忽略/未跟踪路径物化 |
