@@ -171,7 +171,11 @@ async function main() {
       }
       const started = Date.now();
       try {
-        await withTimeout(feature.run(ctx), options.timeoutMs, feature.id);
+        const returnedSid = await withTimeout(feature.run(ctx), options.timeoutMs, feature.id);
+        if (returnedSid && returnedSid !== ctx.sid) {
+          console.log(`[${feature.id}] active session changed: ${ctx.sid} -> ${returnedSid}`);
+          ctx.sid = returnedSid;
+        }
         report.record(feature, { status: 'PASS', durationMs: Date.now() - started });
       } catch (error) {
         failed += 1;

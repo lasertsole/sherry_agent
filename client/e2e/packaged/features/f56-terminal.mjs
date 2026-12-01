@@ -1,4 +1,3 @@
-import { Key } from '../lib/driver.mjs';
 import { openToolbox, closeRightTab } from '../lib/app.mjs';
 
 export default {
@@ -8,15 +7,14 @@ export default {
   async run({ ui }) {
     await openToolbox(ui, 'terminal');
     await ui.find('[data-test="terminal-panel"]', 15_000);
-    const input = await ui.find('[data-test="terminal-input"]', 15_000).catch(() => null);
-    if (input) {
-      await input.sendKeys('echo E2E_TERMINAL_OK');
-      await input.sendKeys(Key.ENTER);
+    // WebKitWebDriver's sendKeys returns before every keystroke reaches Vue;
+    // a single input event is the same operator action without truncation.
+    if (await ui.exists('[data-test="terminal-input"]')) {
+      await ui.type('[data-test="terminal-input"]', 'echo E2E_TERMINAL_OK');
     } else {
-      const box = await ui.find('[data-test="terminal-panel"] [contenteditable="true"]', 15_000);
-      await box.sendKeys('echo E2E_TERMINAL_OK');
-      await box.sendKeys(Key.ENTER);
+      await ui.type('[data-test="terminal-panel"] [contenteditable="true"]', 'echo E2E_TERMINAL_OK');
     }
+    await ui.click('[data-test="terminal-run"]');
     await ui.waitText('E2E_TERMINAL_OK', 30_000);
     await closeRightTab(ui);
   }

@@ -7,7 +7,7 @@ export default {
   async run({ ui, sid }) {
     // Always start from the chat shell; the previous feature may have left a
     // full-page route where the left-nav buttons do not exist.
-    await openHome(ui, sid);
+    sid = await openHome(ui, sid);
     await ui.click('[data-test="nav-experts"]');
     await ui.find('[data-test="expert-list-panel"]', 15_000);
     await ui.find('[data-test="expert-view-session"]', 20_000);
@@ -17,5 +17,6 @@ export default {
     await ui.find('[data-test="expert-session-work"]', 10_000);
     await closeRightTab(ui);
     await ensureSessionList(ui);
+    return sid;
   }
 };

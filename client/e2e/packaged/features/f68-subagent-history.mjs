@@ -17,7 +17,8 @@ export default {
   name: 'Super-Agent run history and chat drill-down',
   status: 'implemented',
   async run({ ui, sid }) {
-    await ensureSession(ui);
+    await openHome(ui, sid);
+    sid = await ensureSession(ui);
     // Seed the global run cache while still on the chat route; the console
     // reads this cache on mount and a fresh session has no API-returned runs.
     await seedBrowserFixtures(ui, sid);
@@ -49,6 +50,7 @@ export default {
 
     // This feature navigates away from the chat shell; restore it explicitly
     // so F69/F70 can use the normal left-nav again.
-    await openHome(ui, sid);
+    sid = await openHome(ui, sid);
+    return sid;
   }
 };

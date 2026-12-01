@@ -23,7 +23,8 @@ export default {
 
     await ui.click('[data-test="meeting-back"]');
     await ui.find('[data-test="session-sidebar"]', 15_000);
-    await ensureSession(ui);
+    sid = await ensureSession(ui);
     await ensureSessionList(ui);
+    return sid;
   }
 };

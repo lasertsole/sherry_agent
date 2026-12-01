@@ -6,6 +6,7 @@
  * No store or HTTP call is used.
  */
 import { By, Key, sleep } from './driver.mjs';
+import { isStaleElement } from './ui.mjs';
 
 export const COMPOSER = '[contenteditable="true"][role="textbox"]';
 export const SEND = 'button.send';
@@ -16,10 +17,23 @@ export const PRESET_SHERRY = '[data-test="new-session-preset-option-sherry"]';
 export const PRESET_CONFIRM = '[data-test="new-session-confirm"]';
 export const ONBOARDING_SKIP = '[data-test="onboarding-skip"]';
 
-async function reload(ui) {
-  await ui.execute('window.location.reload()');
+/**
+ * WebKitWebDriver can report a stale execution context when a script itself
+ * navigates. The navigation still happened, so only the command result is
+ * unreliable; wait for the rebuilt shell instead of failing setup.
+ */
+async function executeNavigation(ui, script, shellTimeout = 90_000) {
+  try {
+    await ui.execute(script);
+  } catch (error) {
+    if (!isStaleElement(error)) throw error;
+  }
   await sleep(1500);
-  await ui.find('#__nuxt', 60_000);
+  await ui.find('#__nuxt', shellTimeout);
+}
+
+async function reload(ui) {
+  await executeNavigation(ui, 'window.location.reload()', 60_000);
 }
 
 /** Force the English UI and wait until the bundled backend answers. */
@@ -28,13 +42,14 @@ export async function prepareApp(ui) {
   // The onboarding flag lives in Dexie with a localStorage mirror read first.
   // Writing the mirror before the first shell render keeps the tour out of the
   // way; the same call pins the English locale. Reload so both take effect.
-  await ui.execute(`
+  await executeNavigation(
+    ui,
+    `
     window.localStorage.setItem('appFlag:onboarding_completed', 'true');
     document.cookie = 'i18n_redirected=en; path=/; SameSite=Lax';
     window.location.reload();
-  `);
-  await sleep(1500);
-  await ui.find('#__nuxt', 90_000);
+  `
+  );
   await ui.waitText('New Chat', 90_000);
   // A fresh app boots the bundled backend behind the webview; its first
   // requests may show a transient banner before the health probe succeeds.
@@ -97,8 +112,17 @@ export async function openHome(ui, sid) {
   await ui.execute('window.location.href = arguments[0]', target);
   await ui.find('#__nuxt', 60_000);
   await ui.find('[data-test="nav-chat"]', 30_000);
-  await ui.find(COMPOSER, 30_000);
-  await warmAgentSocket();
+  try {
+    await ui.find(COMPOSER, 8_000);
+    await warmAgentSocket();
+    return sid;
+  } catch {
+    // The setup sid may have been deleted by an earlier session-management
+    // feature. A direct URL to a deleted session has no composer, so start a
+    // fresh one and hand the new sid back to the caller.
+    const activeSid = await newSession(ui);
+    return activeSid;
+  }
 }
 
 /** Ensure a session exists and return its id. */
