@@ -1,15 +1,17 @@
-"""Behavior tests for the taskflow tool family, its skill file, and wiring.
+"""Behavior tests for the taskflow tool family and wiring.
 
-Covers the six acceptance checks:
+Covers the five acceptance checks:
 1. build_main_tools() exposes the three merged taskflow surfaces
 2. create -> run_task -> resume -> finish full chain, readable back across a
    simulated restart (fresh connections / new event loop)
 3. concurrent double-write on one flow: exactly one expectedRevision conflict
    and the error carries the latest revision
-4. skills/builtin/core/taskflow/SKILL.md discovered via scan_skills(use_cache=False) with
-   scope=main_only (main visible, subagent not)
-5. resume injects a child result idempotently (same result never injected twice)
-6. the tool family loads with no P0-1 guard layer wired
+4. resume injects a child result idempotently (same result never injected twice)
+5. the tool family loads with no P0-1 guard layer wired
+
+The taskflow SKILL.md the old check 4 asserted was retired on 2026-12-02; the
+tool schemas carry its operational contract now, so there is no skill file to
+discover.
 
 The run_task dispatcher is the shared module-level seam
 (taskflow.tools._dispatch.dispatch_child) and is monkeypatched in every test
@@ -126,18 +128,22 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         assert tool.metadata == expected, name
 
 
-def test_every_registered_tool_is_documented_in_skill():
-    skill_path = (
-        Path(__file__).resolve().parents[4]
-        / "skills"
-        / "builtin"
-        / "core"
-        / "taskflow"
-        / "SKILL.md"
-    )
-    skill_text = skill_path.read_text(encoding="utf-8")
+def test_every_registered_tool_documents_its_actions():
+    """The tool schemas are the operative contract (the SKILL.md was retired).
+
+    Every registered taskflow tool carries a non-empty description, and a tool
+    that dispatches on ``action`` names EVERY enum value in its schema
+    description — the model reads the schema, not the source, so an action the
+    schema does not name is an action the model cannot discover.
+    """
     for tool in build_taskflow_tools():
-        assert tool.name in skill_text, f"{tool.name} missing from SKILL.md"
+        description = (tool.description or "").strip()
+        assert description, f"{tool.name} has no description"
+        schema = tool.args_schema.model_json_schema() if tool.args_schema else {}
+        action_field = schema.get("properties", {}).get("action") or {}
+        for value in action_field.get("enum") or []:
+            documented = value in action_field.get("description", "") or value in description
+            assert documented, f"{tool.name}: action {value!r} is undocumented"
 
 
 def test_build_main_tools_contains_taskflow_family(build_main_tools_real):
@@ -268,27 +274,7 @@ async def test_concurrent_conflict_exactly_one_wins_with_latest_revision(isolate
 
 
 # ---------------------------------------------------------------------------
-# Acceptance 4: skill file discovery and scope visibility
-# ---------------------------------------------------------------------------
-
-
-def test_taskflow_skill_discovered_and_scoped(scan_skills_real, skill_visible_to_real):
-    skills = scan_skills_real()
-    entry = next((s for s in skills if s["name"] == "taskflow"), None)
-    assert entry is not None, (
-        "skills/builtin/core/taskflow/SKILL.md must be discovered by scan_skills"
-    )
-    assert entry["scope"] == "main_only"
-    assert entry["active"] is True
-    assert entry["description"].strip(), "description must be a non-empty one-liner"
-
-    # Visibility contract (skills/loader.py:63-79 semantics):
-    assert skill_visible_to_real(entry, "main") is True
-    assert skill_visible_to_real(entry, "subagent") is False
-
-
-# ---------------------------------------------------------------------------
-# Acceptance 5: resume is idempotent
+# Acceptance 4: resume is idempotent
 # ---------------------------------------------------------------------------
 
 
@@ -347,7 +333,7 @@ async def test_resume_idempotent_no_double_injection(
 
 
 # ---------------------------------------------------------------------------
-# Acceptance 6: the family loads with no P0-1 guard layer wired
+# Acceptance 5: the family loads with no P0-1 guard layer wired
 # ---------------------------------------------------------------------------
 
 

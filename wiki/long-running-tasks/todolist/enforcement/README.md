@@ -194,7 +194,7 @@ LLM creates todo (with category + delegation fields)
   → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category routing table** (from `ulw-execute/SKILL.md:134-148`):
+**Category routing table** (formerly taught by the retired `ulw-execute` skill; the same routing rides on `todowrite`'s `_FANOUT_REMINDER` and the `delegation` field description):
 
 | Category            | Routes to                        | Description                           |
 | ------------------- | -------------------------------- | ------------------------------------- |

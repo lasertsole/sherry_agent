@@ -92,11 +92,16 @@ Each Checkbox → decomposed into atomic sub-tasks → delegated to subagent wor
 
 The "Wave" here is a **narrative unit in the plan file**, not a todolist scheduling data structure. "When can the next step be dispatched" is determined by TaskFlow's `depends_on` + `blocked/ready` status.
 
-**Core principle** (`ulw-execute/SKILL.md:6-8`):
+**Historical doctrine** (the `ulw-execute` skill, retired 2026-12-02 together with the `todolist` / `taskflow` skills):
 
 > YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 > YOU DO NOT WRITE CODE. YOU DO NOT EDIT PRODUCT FILES.
 > EVERY unit of implementation MUST be delegated to a spawned subagent.
+
+Current steering does NOT enforce this: the main agent may implement a small,
+well-scoped change directly and delegates when that is faster or safer
+(`agent/middlewares/task_intent/core.py`). The operational contract lives in the
+tool schemas and the `todowrite` fan-out reminder.
 
 Does not rely on model self-discipline. A 7-layer enforcement forms a closed loop:
 
@@ -134,7 +139,7 @@ Layer 8  │ Frontend State    │ useTodoList.ts (module singleton) + grouped b
 Layer 7  │ Realtime Comm     │ WS: todo_updated push + todo_refresh reconnect
 Layer 6  │ Compression Guard │ DynamicReminderMiddleware injects current todos + boulder as per-turn reminders
 Layer 5  │ DAG Execution     │ Provided by TaskFlow: depends_on + blocked/ready/dispatched/done
-Layer 4  │ Orchestration     │ ulw-execute: plan→checkbox→sub-task→worker→verify, calls TaskFlow
+Layer 4  │ Orchestration     │ plan → todos → taskflow dispatch / sessions_spawn → verify   
 Layer 3  │ Tools             │ todowrite + todoread (DAG executed by taskflow_* tool family)
 Layer 2  │ Service           │ TodoService (EvidenceLedger moved to `pub_base/`, shared; DAG queries delegated to TaskFlow)
 Layer 1  │ Data Storage      │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md

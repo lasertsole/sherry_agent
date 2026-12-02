@@ -88,7 +88,7 @@ Plan (workspace/sessions/<session_id>/plans/*.md)
 
 여기서 "웨이브"는 **계획 파일 내의 서술 단위**이며, todolist의 스케줄링 데이터 구조가 아닙니다. "다음 단계를 언제 디스패치할 수 있는가"는 TaskFlow의 `depends_on` + `blocked/ready` 상태로 결정됩니다.
 
-**핵심 원칙**: YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 코드를 작성하지 않고, 프로덕트 파일을 편집하지 않으며, 모든 구현 단위를 서브에이전트에 위임합니다.
+**역사적 원칙**(`ulw-execute` 스킬, 2026-12-02에 `todolist` / `taskflow` 스킬과 함께 은퇴): YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 코드를 작성하지 않고, 프로덕트 파일을 편집하지 않으며, 모든 구현 단위를 서브에이전트에 위임합니다. 현재 스티어링은 이를 강제하지 않습니다: 작고 명확한 변경은 메인 에이전트가 직접 구현할 수 있고, 더 빠르거나 안전할 때 위임합니다(`agent/middlewares/task_intent/core.py`). 운영 계약은 도구 schema와 `todowrite`의 fan-out 리마인더가 담당합니다.
 
 모델의 자각에 의존하지 않고, 7층 강제로 폐루프를 형성합니다:
 
@@ -124,7 +124,7 @@ Layer 8  │ 프론트엔드 상태  │ useTodoList.ts (모듈 레벨 싱글톤
 Layer 7  │ 실시간 통신      │ WS: todo_updated 푸시 + todo_refresh 재연결 시 재전송
 Layer 6  │ 압축 보호 ★     │ build_system_prompt가 현재 todos + boulder 상태 주입
 Layer 5  │ DAG 실행 ★      │ TaskFlow 제공: depends_on + blocked/ready/dispatched/done (본 레이어 미구현)
-Layer 4  │ 오케스트레이션 ★ │ ulw-execute: plan→checkbox→sub-task→worker→verify, TaskFlow 호출
+Layer 4  │ 오케스트레이션 ★ │ plan → todos → taskflow 디스패치 / sessions_spawn → verify     
 Layer 3  │ 도구            │ todowrite + todoread (DAG는 taskflow_* 도구 패밀리가 실행)
 Layer 2  │ 서비스           │ TodoService(EvidenceLedger는 `pub_base/`로 이동해 공유, DAG 상태 쿼리는 TaskFlow에 위임)
 Layer 1  │ 데이터 저장      │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md

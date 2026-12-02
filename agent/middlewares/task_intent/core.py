@@ -27,7 +27,7 @@ the conservative direction (missing steering only).
   append the plan-active reminder instead and skip arming entirely
   (plan-active steering has priority).
 
-Anti-loop guarantees (design intent; see this module + skills/builtin/core/ulw-execute/SKILL.md):
+Anti-loop guarantees (design intent; see this module):
 
 - **Per-turn dedup**: injection happens only on the first model call of a turn,
   i.e. when the last non-directive ``HumanMessage`` is the FINAL message in
@@ -37,9 +37,10 @@ Anti-loop guarantees (design intent; see this module + skills/builtin/core/ulw-e
   contract (``metadata.internal`` + ``provenance == "subagent_completion"``,
   see the ``subagent_completion_drain`` middleware) never triggers steering — the drained
   carrier drives that turn.
-- **System-directive filtering**: ``[SYSTEM DIRECTIVE`` / ``<sherry-ulw-execute>``
-  / ``metadata.internal`` messages are never mistaken for user input, so
-  injected directives cannot re-trigger steering.
+- **System-directive filtering**: ``[SYSTEM DIRECTIVE`` / ``<sherry-plan-active>``
+  (plus the legacy ``<sherry-ulw-execute>`` tag from sessions persisted before
+  the doctrine skill was retired) / ``metadata.internal`` messages are never
+  mistaken for user input, so injected directives cannot re-trigger steering.
 - **Fail-open**: any internal exception is logged and swallowed (return ``None``)
   — steering must never break a turn.
 """
@@ -216,12 +217,11 @@ This message appears to be a work request. Before responding, assess the scope:
    written. It is optional — a clear, well-scoped task can go straight to
    implementation.
 
-2. For a large, delegation-heavy plan, the ulw-execute skill is an optional
-   orchestration mode; ordinary multi-step work does not need it. Use the
-   skill_view tool to read a skill by name when you need its full instructions.
-   Use todowrite to register tasks; for dependencies, register TaskFlow steps
+2. Use todowrite to register tasks; for dependencies, register TaskFlow steps
    with depends_on and let TaskFlow block/unlock/parallel-dispatch — do NOT
-   build a second DAG.
+   build a second DAG. The tools teach their own surface (actions, fields,
+   delegation routing); reach for a skill only when the work has a reusable,
+   written procedure.
 
 3. You may implement directly. The main agent is not forbidden from editing:
    - A single-file change of about 10 lines or fewer, a bug fix you can verify
@@ -264,17 +264,20 @@ _TASK_STEERING_REMINDER = (
     "be implemented directly."
 )
 
-# Plan-active reminder (appended when a boulder work is active).
+# Plan-active reminder (appended when a boulder work is active). The tag named
+# the retired ``ulw-execute`` doctrine skill until 2026-12-02; it now names only
+# the STATE (an active plan), not a skill, so the model cannot mistake it for an
+# instruction to ``skill_view`` a file that no longer exists.
 _PLAN_ACTIVE_REMINDER = (
-    "\n\n<sherry-ulw-execute>\n"
-    "An active ulw-execute plan is present in this working directory.\n"
+    "\n\n<sherry-plan-active>\n"
+    "An active plan is present in this working directory.\n"
     "Before continuing, read the boulder state (`src/data/boulder.json`) and the\n"
     "plan file its active_plan points to (session-scoped\n"
     "`workspace/sessions/<session_id>/plans/`), then determine what remains; use\n"
     "the plan and the evidence ledger as the source of truth.\n"
     "Continue the current work with evidence-bound execution; do not start "
     "unrelated work until every top-level checkbox is `- [x]`.\n"
-    "</sherry-ulw-execute>"
+    "</sherry-plan-active>"
 )
 
 
@@ -324,7 +327,13 @@ def _is_system_directive(msg: Any) -> bool:
     mistaken for a fresh user request (anti-loop).
     """
     text = _message_text(getattr(msg, "content", None))
-    if text.startswith("[SYSTEM DIRECTIVE") or text.startswith("<sherry-ulw-execute>"):
+    if (
+        text.startswith("[SYSTEM DIRECTIVE")
+        or text.startswith("<sherry-plan-active>")
+        # Legacy tag: sessions persisted before the ulw-execute skill retired
+        # still carry this directive text.
+        or text.startswith("<sherry-ulw-execute>")
+    ):
         return True
     meta = getattr(msg, "metadata", None) or {}
     return bool(meta.get("internal"))

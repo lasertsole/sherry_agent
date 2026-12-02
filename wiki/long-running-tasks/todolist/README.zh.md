@@ -88,7 +88,7 @@ Plan (workspace/sessions/<session_id>/plans/*.md)
 
 "Wave"是**计划文件里的叙述单位**，不是 todolist 的调度数据结构。真正"什么时候能派发下一个"由 TaskFlow 的 `depends_on` + `blocked/ready` 决定。
 
-**核心原则**：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 你不写代码，不编辑产品文件，每个实现单元必须委派给派生的子代理。
+**历史准则**（`ulw-execute` 技能，2026-12-02 与 `todolist` / `taskflow` 技能一同退役）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 你不写代码，不编辑产品文件，每个实现单元必须委派给派生的子代理。当前引导**并不**强制此准则：小范围、界定清晰的改动主代理可直接实现，仅在更快或更安全时委派（`agent/middlewares/task_intent/core.py`）；操作约定由工具 schema 与 `todowrite` 的 fan-out 提醒承载。
 
 不依赖模型自觉，通过 7 层强制形成闭环：
 
@@ -126,7 +126,7 @@ Layer 8  │ 前端状态层         │ useTodoList.ts (模块级单例) + 按 
 Layer 7  │ 实时通信层         │ WS: todo_updated 推送 + todo_refresh 重连重发
 Layer 6  │ 压缩保护层 ★      │ DynamicReminderMiddleware 每轮以 system-reminder 注入当前 todos + boulder
 Layer 5  │ DAG 执行层 ★      │ 由 TaskFlow 提供: depends_on + blocked/ready/dispatched/done（本层不实现）
-Layer 4  │ 编排执行层 ★      │ ulw-execute: plan→checkbox→sub-task→worker→verify，调用 TaskFlow
+Layer 4  │ 编排执行层 ★      │ plan → todos → taskflow 派发 / sessions_spawn → verify      
 Layer 3  │ 工具层            │ todowrite + todoread（DAG 由 taskflow_* 工具家族执行）
 Layer 2  │ 服务层            │ TodoService（EvidenceLedger 已移到 `pub_base/` 并共享；DAG 状态查询委派 TaskFlow）
 Layer 1  │ 数据存储层         │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md

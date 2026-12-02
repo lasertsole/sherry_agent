@@ -10,7 +10,7 @@
 
 
 
-Source of truth: `agent/tools/taskflow/tools/*.py`, `agent/tools/taskflow/registry/store_sqlite.py`, `agent/tools/taskflow/config.py`. Skill reference: `skills/builtin/core/taskflow/SKILL.md`.
+Source of truth: `agent/tools/taskflow/tools/*.py`, `agent/tools/taskflow/registry/store_sqlite.py`, `agent/tools/taskflow/config.py`. The tool schemas are the operative reference; the `taskflow` skill was retired on 2026-12-02.
 
 
 

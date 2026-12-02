@@ -88,7 +88,7 @@ Plan (workspace/sessions/<session_id>/plans/*.md)
 
 ここでの「ウェーブ」は**計画ファイル内の記述単位**であり、todolist のスケジューリングデータ構造ではありません。「次に何をディスパッチできるか」は TaskFlow の `depends_on` + `blocked/ready` ステータスで決定されます。
 
-**コア原則**：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. コードを書かない、プロダクトファイルを編集しない、すべての実装単位をサブエージェントに委譲する。
+**歴史的ドクトリン**（`ulw-execute` スキル。2026-12-02 に `todolist` / `taskflow` スキルとともに廃止）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. コードを書かない、プロダクトファイルを編集しない、すべての実装単位をサブエージェントに委譲する。現在のステアリングはこれを強制しません：小規模で明確な変更はメインエージェントが直接実装でき、より速い/安全な場合に委譲します（`agent/middlewares/task_intent/core.py`）。操作契約はツール schema と `todowrite` の fan-out リマインダーが担います。
 
 モデルの自覚に依存せず、7層の強制でクローズドループを形成します：
 
@@ -124,7 +124,7 @@ Layer 8  │ フロントエンド状態  │ useTodoList.ts（モジュール�
 Layer 7  │ リアルタイム通信    │ WS: todo_updated プッシュ + todo_refresh 再接続時再送
 Layer 6  │ 圧縮保護 ★        │ DynamicReminderMiddleware が毎ターンの system-reminder として todos + boulder を注入
 Layer 5  │ DAG 実行 ★        │ TaskFlow が提供: depends_on + blocked/ready/dispatched/done（本層は不実装）
-Layer 4  │ オーケストレーション ★ │ ulw-execute: plan→checkbox→sub-task→worker→verify、TaskFlow を呼び出し
+Layer 4  │ オーケストレーション ★ │ plan → todos → taskflow ディスパッチ / sessions_spawn → verify   
 Layer 3  │ ツール            │ todowrite + todoread（DAG は taskflow_* ツールファミリーが実行）
 Layer 2  │ サービス           │ TodoService（EvidenceLedger は `pub_base/` に移動して共有、DAG 状態クエリは TaskFlow に委譲）
 Layer 1  │ データストレージ   │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md

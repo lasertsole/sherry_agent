@@ -370,7 +370,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 - **アーミング：** アクティブな計画が無い状態で仕事の依頼らしい最初のユーザーターンに、オーケストレーター向けの完全なステアリングプロンプトを注入し、以降の該当ターンには短いリマインダーを注入します。アーミング台帳（`_armed_sessions`）はプロセス単位で、圧縮成功後に `rearm_after_compact(session_id)` がエントリを消去します（`Summarization` が呼び出し）。そのため compact 後は完全なプロンプトが再注入されます。候補判定はキーワード / 疑問 / 雑談パターン（`_TASK_KEYWORDS`、`_QUESTION_PATTERNS`、`_CHAT_PATTERNS`）を使います。
 - **計画アクティブ時のステアリング：** boulder ファイル（`config.path.resolve_boulder_path`）にアクティブ/一時停止中の作業があり、その計画ファイルが存在してチェックボックスを含む場合、代わりに計画アクティブ・リマインダーを追記し、アーミングを省略します — 計画アクティブのステアリングが優先です。
 
-注入はターンの最初のモデル呼び出しでのみ発生します（最後の非ディレクティブ `HumanMessage` が末尾メッセージであること）。ドレイン済みの完了キャリア（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-ulw-execute>` 指令、`metadata.internal` メッセージはステアリングを発火させないため、注入された指令が再アーミングを起こすことはありません。fail-open：内部例外はログに記録され、フックは `None` を返します。
+注入はターンの最初のモデル呼び出しでのみ発生します（最後の非ディレクティブ `HumanMessage` が末尾メッセージであること）。ドレイン済みの完了キャリア（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-plan-active>` 指令（旧 `<sherry-ulw-execute>` タグも引き続きフィルタされます）、`metadata.internal` メッセージはステアリングを発火させないため、注入された指令が再アーミングを起こすことはありません。fail-open：内部例外はログに記録され、フックは `None` を返します。
 
 ### PlanContinuationEnforcer
 

@@ -160,7 +160,7 @@ LLM creates todo (with category + delegation fields)
   → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category ルーティング表**：
+**Category ルーティング表**（旧 `ulw-execute` スキルが教えていたもの。同じルーティングは現在 `todowrite` の `_FANOUT_REMINDER` と `delegation` フィールドの説明が担います）：
 
 | Category     | ルート先                         | 説明                                   |
 | ------------ | -------------------------------- | -------------------------------------- |

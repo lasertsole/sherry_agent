@@ -18,8 +18,9 @@ was recorded to contradict the completion).
 (The old Gate D — ``SisyphusVerifier`` via caller-supplied ``todo`` +
 ``plan_path`` — was removed: no prompt required
 the linkage and nothing passed it, so a 248-line module served a call path that
-did not happen. The Sisyphus contract lives on as orchestrator doctrine in
-``skills/builtin/core/ulw-execute/SKILL.md``.)
+did not happen. Its orchestrator doctrine lived in the ``ulw-execute`` skill,
+retired 2026-12-02 together with the ``todolist`` / ``taskflow`` skills: the
+tool schemas now carry the operational contract.)
 """
 
 from typing import NamedTuple

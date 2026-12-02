@@ -172,7 +172,7 @@ LLM creates todo (with category + delegation fields)
   → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category 路由表**：
+**Category 路由表**（原由已退役的 `ulw-execute` 技能教授；同一路由现由 `todowrite` 的 `_FANOUT_REMINDER` 与 `delegation` 字段描述承载）：
 
 | Category     | 路由到                           | 说明               |
 | ------------ | -------------------------------- | ------------------ |

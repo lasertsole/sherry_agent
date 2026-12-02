@@ -368,7 +368,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - **武装（Arming）：** 在没有活跃计划时，第一条看起来像工作请求的用户回合注入完整编排器引导提示；之后的合格回合只注入简短提醒。武装账本（`_armed_sessions`）是进程级的；`rearm_after_compact(session_id)` 在成功压缩后清除条目（由 `Summarization` 调用），因此 compact 后会再次注入完整提示。候选识别使用关键词 / 疑问 / 闲聊模式（`_TASK_KEYWORDS`、`_QUESTION_PATTERNS`、`_CHAT_PATTERNS`）。
 - **计划活跃引导：** 当 boulder 文件（`config.path.resolve_boulder_path`）中存在活跃/暂停的工作、其计划文件存在且包含复选框时，改为追加计划活跃提醒并跳过武装——计划活跃引导优先。
 
-注入只发生在一个回合的第一次模型调用（最后一条非指令 `HumanMessage` 必须是末条消息）。被消化的完成载体（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-ulw-execute>` 指令以及 `metadata.internal` 消息都不会触发引导，因此注入的指令不会重新武装该中间件。Fail-open：任何内部异常都会记录日志并返回 `None`。
+注入只发生在一个回合的第一次模型调用（最后一条非指令 `HumanMessage` 必须是末条消息）。被消化的完成载体（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-plan-active>` 指令（旧版 `<sherry-ulw-execute>` 标签仍会被过滤）以及 `metadata.internal` 消息都不会触发引导，因此注入的指令不会重新武装该中间件。Fail-open：任何内部异常都会记录日志并返回 `None`。
 
 ### PlanContinuationEnforcer
 

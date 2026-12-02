@@ -137,7 +137,7 @@ class TestPlanActiveBoulder:
 
         assert out is not None
         content = out["messages"][0].content
-        assert "<sherry-ulw-execute>" in content
+        assert "<sherry-plan-active>" in content
         assert ti._TASK_STEERING_PROMPT not in content
         assert out["messages"][0].metadata == {"origin": "task_intent", "internal": True}
         assert "s-e7" not in ti._armed_sessions
@@ -163,7 +163,7 @@ class TestPlanActiveBoulder:
         out = await ti.TaskIntentMiddleware().abefore_model(_state(HumanMessage(content=_TASK)))
         assert out is not None
         # Falls through to arming (full prompt), not the plan-active reminder.
-        assert "<sherry-ulw-execute>" not in out["messages"][0].content
+        assert "<sherry-plan-active>" not in out["messages"][0].content
 
 
 def _point_roots_at(monkeypatch, tmp_path) -> None:
@@ -257,6 +257,8 @@ class TestSystemDirectiveFiltering:
         [
             ti._TASK_STEERING_PROMPT,
             ti._TASK_STEERING_REMINDER,
+            "<sherry-plan-active>\ncontinue\n</sherry-plan-active>",
+            # Legacy text: sessions persisted before the doctrine skill retired.
             "<sherry-ulw-execute>\ncontinue\n</sherry-ulw-execute>",
         ],
     )

@@ -10,7 +10,7 @@
 
 
 
-信頼できる情報源：`agent/tools/taskflow/tools/*.py`、`agent/tools/taskflow/registry/store_sqlite.py`、`agent/tools/taskflow/config.py`。スキルリファレンス：`skills/builtin/core/taskflow/SKILL.md`。
+信頼できる情報源：`agent/tools/taskflow/tools/*.py`、`agent/tools/taskflow/registry/store_sqlite.py`、`agent/tools/taskflow/config.py`。ツール schema が実務上のリファレンスです。`taskflow` スキルは 2026-12-02 に廃止されました。
 
 
 

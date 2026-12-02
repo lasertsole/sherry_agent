@@ -160,7 +160,7 @@ LLM creates todo (with category + delegation fields)
   → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category 라우팅 테이블**:
+**Category 라우팅 테이블**(은퇴한 `ulw-execute` 스킬이 가르치던 것; 같은 라우팅은 이제 `todowrite`의 `_FANOUT_REMINDER`와 `delegation` 필드 설명이 담당합니다):
 
 | Category     | 라우팅 대상                      | 설명                              |
 | ------------ | -------------------------------- | --------------------------------- |

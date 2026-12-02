@@ -272,7 +272,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 - Every judge is fail-open by design: an unreachable or unparseable judge finalizes `done` / `pass`. Availability wins over strictness — a wedged judge must never trap a run.
 - `goal_max_turns` of `1` makes the child single-turn; the completion judge is not called for that spawn.
 - The call-time privilege guard backs `sessions_spawn`; `sessions_yield` relies on assembly-time stripping alone.
-- The old Gate D (`SisyphusVerifier` via caller-supplied `todo` + `plan_path`) was removed by the over-engineering audit: no prompt required the linkage and nothing passed it. The Sisyphus contract lives on as orchestrator doctrine in `skills/builtin/core/ulw-execute/SKILL.md`.
+- The old Gate D (`SisyphusVerifier` via caller-supplied `todo` + `plan_path`) was removed by the over-engineering audit: no prompt required the linkage and nothing passed it. The Sisyphus doctrine it referenced was retired with the `ulw-execute` skill on 2026-12-02.
 - The parent-turn gate reasons over a text evidence summary and its `FAIL` / `[stale]` markers, not over a structured ledger.
 - `aggregate_deps` concatenates raw dependency results — it does not summarize, so very large results grow the dispatched task text.
 - Child context isolation is fixed by design: there is no mode that inherits the parent transcript.

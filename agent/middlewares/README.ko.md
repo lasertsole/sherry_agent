@@ -370,7 +370,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 - **무장(Arming):** 활성 계획이 없을 때 작업 요청처럼 보이는 첫 사용자 턴에 전체 오케스트레이터 스티어링 프롬프트를 주입하고, 이후 해당 턴에는 짧은 리마인더를 주입합니다. 무장 원장(`_armed_sessions`)은 프로세스 수준이며, 압축 성공 후 `rearm_after_compact(session_id)`가 항목을 지웁니다(`Summarization`이 호출). 따라서 compact 이후에는 전체 프롬프트가 다시 주입됩니다. 후보 판별은 키워드 / 질문 / 잡담 패턴(`_TASK_KEYWORDS`, `_QUESTION_PATTERNS`, `_CHAT_PATTERNS`)을 사용합니다.
 - **계획 활성 스티어링:** boulder 파일(`config.path.resolve_boulder_path`)에 활성/일시정지된 작업이 있고 그 계획 파일이 존재하며 체크박스를 포함하면, 대신 계획 활성 리마인더를 덧붙이고 무장을 건너뜁니다 — 계획 활성 스티어링이 우선입니다.
 
-주입은 턴의 첫 모델 호출에서만 발생합니다(마지막 비지시 `HumanMessage`가 마지막 메시지여야 함). 드레인된 완료 캐리어(`metadata.internal` + `provenance == "subagent_completion"`), `[SYSTEM DIRECTIVE` / `<sherry-ulw-execute>` 지시, `metadata.internal` 메시지는 스티어링을 트리거하지 않으므로 주입된 지시가 미들웨어를 재무장시킬 수 없습니다. fail-open: 내부 예외는 로그로 남기고 후크는 `None`을 반환합니다.
+주입은 턴의 첫 모델 호출에서만 발생합니다(마지막 비지시 `HumanMessage`가 마지막 메시지여야 함). 드레인된 완료 캐리어(`metadata.internal` + `provenance == "subagent_completion"`), `[SYSTEM DIRECTIVE` / `<sherry-plan-active>` 지시(레거시 `<sherry-ulw-execute>` 태그도 계속 필터링됨), `metadata.internal` 메시지는 스티어링을 트리거하지 않으므로 주입된 지시가 미들웨어를 재무장시킬 수 없습니다. fail-open: 내부 예외는 로그로 남기고 후크는 `None`을 반환합니다.
 
 ### PlanContinuationEnforcer
 

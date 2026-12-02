@@ -508,13 +508,7 @@ def _coding_preset_payload() -> dict[str, Any]:
     from skills.loader import REQUIRED_SKILLS, skills_catalog
 
     available = {entry["name"] for entry in skills_catalog()}
-    wanted = set(REQUIRED_SKILLS) | {
-        "bugfix-contract",
-        "code-wiki",
-        "taskflow",
-        "ulw-execute",
-        "todolist",
-    }
+    wanted = set(REQUIRED_SKILLS) | {"bugfix-contract", "code-wiki"}
     return {"skills": sorted(wanted & available)}
 
 

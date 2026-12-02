@@ -266,7 +266,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 - 每个判官都按设计失败开放：不可达或无法解析的判官以 `done` / `pass` 终结。可用性优先于严格性——卡死的判官绝不能困住一次运行。
 - `goal_max_turns` 为 `1` 时子代理单轮运行，该次 spawn 不调用完成判别器。
 - 调用期权限守卫为 `sessions_spawn` 兜底；`sessions_yield` 仅靠组装期剥离。
-- 旧门禁 D（经调用方传入 `todo` + `plan_path` 触发 `SisyphusVerifier`）已由过度工程审计移除：没有任何提示要求该关联，也没人传过。Sisyphus 契约作为编排准则保留在 `skills/builtin/core/ulw-execute/SKILL.md`。
+- 旧门禁 D（经调用方传入 `todo` + `plan_path` 触发 `SisyphusVerifier`）已由过度工程审计移除：没有任何提示要求该关联，也没人传过。它引用的 Sisyphus 准则已随 `ulw-execute` 技能于 2026-12-02 一并退役。
 - 父回合门禁依据文本证据摘要及其 `FAIL` / `[stale]` 标记推理，而非结构化账本。
 - `aggregate_deps` 拼接原始依赖结果——不做摘要，因此超大结果会撑大派发任务文本。
 - 子上下文独立是设计上的固定行为：不存在继承父会话记录的模式。
