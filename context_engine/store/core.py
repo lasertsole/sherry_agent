@@ -1066,17 +1066,23 @@ def get_session_ids() -> list[dict]:
     Returns one row per session, ordered by most recent activity first:
 
         [{
-            "session_id": str,
-            "last_time":   str,   # newest message timestamp (YYYYMMDDHHmmss)
-            "title":       str,   # derived from the latest human message; "" when no usable text
+            "session_id":   str,
+            "created_time": str,   # oldest message timestamp = true session creation (YYYYMMDDHHmmss)
+            "last_time":    str,   # newest message timestamp = last activity (YYYYMMDDHHmmss)
+            "title":        str,   # derived from the latest human message; "" when no usable text
         }, ...]
 
     Subagent sessions (keyed with an ``agent:<agent_id>:subagent:`` prefix
     hierarchy) are excluded in SQL, so only user-facing conversations are
     listed. The title subquery and the aggregation run as one statement.
 
-    ``last_time`` is the newest message's ``timestamp`` text (the same
-    ``YYYYMMDDHHmmss`` format used across the store).
+    There is no separate sessions table: a session's lifetime is derived from
+    its message rows. ``created_time`` is therefore ``MIN(timestamp)`` (the
+    first message of the session) and ``last_time`` is ``MAX(timestamp)``
+    (the latest activity). Both use the same ``YYYYMMDDHHmmss`` format. The
+    client renders ``created_time`` as the "创建时间" label and keeps
+    ``last_time`` for activity sorting/display, so renaming a session long
+    after it started no longer rewrites its creation time.
     """
     with _shared_db():
         rows = (
@@ -1084,6 +1090,7 @@ def get_session_ids() -> list[dict]:
             .execute("""
             SELECT
                 agg.session_id,
+                agg.created_time,
                 agg.last_time,
                 (
                     SELECT m2.content
@@ -1095,7 +1102,10 @@ def get_session_ids() -> list[dict]:
                     LIMIT 1
                 ) AS title_content
             FROM (
-                SELECT session_id, MAX(timestamp) AS last_time, MAX(ts_ms) AS last_sort
+                SELECT session_id,
+                       MIN(timestamp) AS created_time,
+                       MAX(timestamp) AS last_time,
+                       MAX(ts_ms) AS last_sort
                 FROM messages
                 WHERE instr(session_id, ':subagent:') = 0
                 GROUP BY session_id
@@ -1119,6 +1129,7 @@ def get_session_ids() -> list[dict]:
         result.append(
             {
                 "session_id": str(row["session_id"]),
+                "created_time": str(row["created_time"]),
                 "last_time": str(row["last_time"]),
                 "title": _decode_title_content(row["title_content"]),
             }

@@ -2,8 +2,11 @@
 export interface SessionRecord {
   /** Title */
   title: string;
-  /** Creation time */
+  /** True creation time (first message of the session) */
   createTime: string;
+  /** Last activity time (newest message); kept separate from createTime so
+   *  subsequent turns never rewrite the displayed creation time. */
+  lastTime?: string;
   /** id */
   id: string;
   /** Messages */

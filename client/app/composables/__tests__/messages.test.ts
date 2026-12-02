@@ -32,6 +32,7 @@ import {
   get_history_page_with_active_turn,
   clearSession,
   getPendingInterrupt,
+  getSessionList,
   postAgentStream
 } from '../messages';
 import { closeAllAgentSockets } from '../bridge/agent-socket';
@@ -55,6 +56,30 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('getSessionList', () => {
+  it('maps created_time to createTime and keeps last_time separate', async () => {
+    stubFetchApi([
+      {
+        session_id: 's1',
+        created_time: '20260101090000',
+        last_time: '20260105120500',
+        title: '长期会话'
+      }
+    ]);
+    const rows = await getSessionList();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].createTime).toBe('20260101090000');
+    expect(rows[0].lastTime).toBe('20260105120500');
+  });
+
+  it('falls back to last_time when an older backend omits created_time', async () => {
+    stubFetchApi([{ session_id: 's1', last_time: '20260105120500', title: '旧后端' }]);
+    const rows = await getSessionList();
+    expect(rows[0].createTime).toBe('20260105120500');
+    expect(rows[0].lastTime).toBe('20260105120500');
+  });
 });
 
 describe('get_history_by_turn_page', () => {

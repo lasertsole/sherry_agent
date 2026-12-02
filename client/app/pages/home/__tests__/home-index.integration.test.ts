@@ -96,17 +96,23 @@ const primevueStub = {
 // SessionSidebar loads sessions asynchronously through getSessionList() ->
 // fetchApi('/sessions'); the server answers with a bare array (see messages.ts
 // getSessionList). Seed one row so HistoryItem children actually render.
-// last_time must stay in the 14-digit compact format that
-// formatCompactTimeString parses. `fetchApi` is consumed through auto-imported
-// module bindings (unimport injection, see vitest.config.ts), so the transport
-// is mocked at the `@/composables/requestApi` module, not as a globalThis stub.
+// created_time (true creation) and last_time (activity) must stay in the
+// 14-digit compact format that formatCompactTimeString parses. `fetchApi` is
+// consumed through auto-imported module bindings (unimport injection, see
+// vitest.config.ts), so the transport is mocked at the `@/composables/requestApi`
+// module, not as a globalThis stub.
 const seededFetchApi = vi.hoisted(() =>
   vi.fn(async (opts?: { url?: string }) =>
     opts?.url === '/sessions'
       ? [
-          { session_id: 's1', last_time: '20260617104200', title: '第一次对话' },
-          { session_id: 's2', last_time: '20260618104200', title: '第二次对话' },
-          { session_id: 's3', last_time: '20260619104200', title: '第三次对话' }
+          {
+            session_id: 's1',
+            created_time: '20260617104200',
+            last_time: '20260620120500',
+            title: '第一次对话'
+          },
+          { session_id: 's2', created_time: '20260618104200', last_time: '20260618104200', title: '第二次对话' },
+          { session_id: 's3', created_time: '20260619104200', last_time: '20260619104200', title: '第三次对话' }
         ]
       : { code: 200, data: null }
   )

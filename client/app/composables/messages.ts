@@ -15,6 +15,9 @@ import { logUtil } from '~/utils/log';
 /** One row of the `GET /sessions` list (server/trigger/http/messages.py). */
 interface SessionListRow {
   session_id: string;
+  /** True creation time = first message (YYYYMMDDHHmmss). */
+  created_time?: string;
+  /** Last activity = newest message (YYYYMMDDHHmmss). */
   last_time: string;
   title: string;
 }
@@ -313,7 +316,12 @@ export async function getSessionList(): Promise<SessionRecord[]> {
     return rows.map(row => ({
       id: row.session_id,
       title: row.title ?? row.session_id,
-      createTime: row.last_time
+      // Render the TRUE creation time (first message), not the last activity.
+      // `created_time` is optional for backward compatibility with an older
+      // backend that only sent `last_time`; in that case fall back to it so
+      // the list never regresses to a blank label.
+      createTime: row.created_time || row.last_time,
+      lastTime: row.last_time
     }));
   } catch {
     // Return an empty list when the request fails, to avoid blocking the session list from loading
