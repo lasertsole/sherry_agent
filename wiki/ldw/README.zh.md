@@ -37,6 +37,12 @@ LDW 核心整体 vendored 在 `vendor/ldw/`，导入时安装最小的 `deepagen
 
 `variant_input` 是当前任务的具体输入。它会进入每个 step 的 prompt，因此也进入 journal key；同一计划换变体不会命中旧缓存。step 后缀也属于 `agent_type`，因为 PTC 脚本是按 step 隔离的。
 
+### 积木模型：flow 与 standalone todolist
+
+`resolve_plan_knowledge(session_id)` 返回 0～2 个**互相独立**的 item。TaskFlow DAG 与 standalone todolist 永不合并：各自拥有目标感知的 `plan_key`、LDW 脚本、journal 和重放计数。standalone todo 会变成一个 `executor` step（`step_id=todo-<todo_id>`、`depends_on=[]`），目标文本取前 3 条 todo 内容（最多 200 字符）。带 `flow_id` 的 todo 会被排除，因此已关联的步骤只由 flow 表示。
+
+三个 `workflow_replay` action 都会遍历这些 item。返回的 JSON 保留首个 item 的原有顶层字段，并新增 `items: [{plan_key, source, ...}]`；`source` 为 `flow` 或 `todolist`。显式传入 `plan_key` 时只处理匹配的 item。若新任务同时匹配两块，它们各自独立重放，结果在重放时拼接——编译阶段永远不会把它们焊在一起。
+
 ## 🧱 编译与产物
 
 `compile_plan_to_workflow(plan_knowledge)` 返回可 JSON 持久化的元数据：
@@ -110,9 +116,9 @@ LDW 运行失败且 `LDW["auto_degrade_enabled"]` 打开时，适配器会从**�
 | Vendored 核心导入 + DAG + journal + 失败传播 | `tests/agent/tools/subagent/test_ldw_shim.py` |
 | 元数据 / 依赖 / 变体 / schema prompt | `tests/agent/tools/ldw/test_compiler.py` |
 | 脚本字面量 / 往返 / 不安全 key | `tests/agent/tools/ldw/test_scripts.py` |
-| 阈值 / SQLite journal / 自动降级结果 | `tests/agent/tools/ldw/test_replay.py` |
+| 阈值 / SQLite journal / 自动降级 / standalone todo 积木 | `tests/agent/tools/ldw/test_replay.py` |
 | Leaf 工具面 / schema / PTC 成功与回退 | `tests/agent/tools/ldw/test_leaf.py` |
 | 降级预置 / resume / journal 写回 | `tests/agent/tools/ldw/test_taskflow_adapter.py` |
 | Repair 合并 / 持久化 / 重编译 | `tests/agent/tools/ldw/test_repair.py` |
-| Main-only 工具面与 degraded 状态 | `tests/agent/tools/ldw/test_tool.py` |
+| Main-only 工具面、degraded 状态与 `items` 列表 | `tests/agent/tools/ldw/test_tool.py` |
 | 真实 TaskFlow + 真实模型重放 / 二次运行 / 降级 / repair / 真实 agent | `tests/full/test_ldw_real_plan_e2e.py` |

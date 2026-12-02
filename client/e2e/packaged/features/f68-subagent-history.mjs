@@ -36,10 +36,23 @@ export default {
       for (const tab of ['chat', 'trajectory', 'summary', 'steer']) {
         await ui.find(`[data-test="superagent-detail-tab-${tab}"]`, 10_000);
       }
-      await ui.find('[data-test="superagent-detail-chat"]', 10_000);
-      const hasContent = await ui.exists('[data-test="superagent-detail-chat-message"]');
-      const hasEmpty = await ui.exists('[data-test="superagent-detail-chat-empty"]');
-      const hasError = await ui.exists('[data-test="superagent-detail-chat-error"]');
+      // WebKit sometimes reports the chat pane as not visible even though it
+      // is rendered with a real box (the raw payload panel competes for the
+      // same flex height). Verify the pane exists and wait for one of its
+      // explicit content states instead of relying on that visibility hint.
+      const chatPanes = await ui.findAll('[data-test="superagent-detail-chat"]');
+      if (!chatPanes.length) throw new Error('run detail chat pane was not rendered');
+      const started = Date.now();
+      let hasContent = false;
+      let hasEmpty = false;
+      let hasError = false;
+      while (Date.now() - started < 10_000) {
+        hasContent = await ui.exists('[data-test="superagent-detail-chat-message"]');
+        hasEmpty = await ui.exists('[data-test="superagent-detail-chat-empty"]');
+        hasError = await ui.exists('[data-test="superagent-detail-chat-error"]');
+        if (hasContent || hasEmpty || hasError) break;
+        await sleep(250);
+      }
       if (!hasContent && !hasEmpty && !hasError) {
         throw new Error('run detail shows neither chat messages nor an explicit state');
       }

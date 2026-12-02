@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
 from pydantic import BaseModel, Field
@@ -12,7 +12,7 @@ from agent.tools.pub_base import SessionId, resolve_tool_session_id
 from agent.tools.todolist.knowledge.identity import resolve_session_plan_identity
 
 from .compiler import compile_plan_to_workflow
-from .replay import plan_knowledge_from_flow, replay_count, replay_plan
+from .replay import replay_count, replay_plan, resolve_plan_knowledge
 
 from config.features import LDW
 from .scripts import find_ldw_script, write_ldw_script
@@ -81,34 +81,68 @@ class WorkflowReplayTool(BaseTool):
         identity = resolve_session_plan_identity(sid)
         requested_key = plan_key
 
-        def _effective_key(knowledge: dict | None) -> str:
-            # A goal-aware key from the current flow wins over the path-based
-            # identity; an explicit caller key wins over both.
-            return (
-                requested_key
-                or str((knowledge or {}).get("plan_key") or "")
-                or (identity.key if identity else "")
-            )
+        def _source(knowledge: dict) -> str:
+            return "flow" if str(knowledge.get("flow_id") or "").strip() else "todolist"
+
+        def _select(
+            items: list[dict],
+        ) -> list[tuple[dict, str]]:
+            """Filter independent building blocks by an explicit plan_key."""
+            selected: list[tuple[dict, str]] = []
+            for knowledge in items:
+                own_key = str(knowledge.get("plan_key") or "").strip()
+                effective_key = requested_key or own_key or (identity.key if identity else "")
+                if requested_key and own_key and own_key != requested_key:
+                    continue
+                if not effective_key:
+                    continue
+                selected.append((knowledge, effective_key))
+            return selected
 
         if action == "status":
             from runtime.session.extraction import flow_extraction_enabled
 
-            knowledge = plan_knowledge_from_flow(sid, flow_id=flow_id)
-            effective_key = _effective_key(knowledge)
-            if not effective_key:
+            items = resolve_plan_knowledge(sid, flow_id=flow_id)
+            if not items:
                 return json.dumps({"ok": False, "error": "no plan identity"}, ensure_ascii=False)
-            script = find_ldw_script(effective_key)
+            selected = _select(items)
+            if not selected:
+                return json.dumps(
+                    {"ok": False, "error": "no plan item matches plan_key"}, ensure_ascii=False
+                )
+            scripts: list[dict[str, Any]] = []
+            for knowledge, effective_key in selected:
+                script = find_ldw_script(effective_key)
+                scripts.append(
+                    {
+                        "plan_key": effective_key,
+                        "source": _source(knowledge),
+                        "replay_count": replay_count(effective_key),
+                        "script": str(script) if script else None,
+                    }
+                )
+            first = scripts[0]
             return json.dumps(
                 {
                     "ok": True,
                     "enabled": bool(LDW["enabled"]),
                     "flow_extraction_enabled": flow_extraction_enabled(sid),
-                    "plan_key": effective_key,
-                    "replay_count": replay_count(effective_key),
+                    "plan_key": first["plan_key"],
+                    "replay_count": first["replay_count"],
                     "min_replays": int(LDW["min_replays"]),
-                    "script": str(script) if script else None,
-                    "has_flow": knowledge is not None,
-                    "flow_id": (knowledge or {}).get("flow_id") or flow_id or None,
+                    "script": first["script"],
+                    "has_flow": any(
+                        str(knowledge.get("flow_id") or "").strip() for knowledge, _ in selected
+                    ),
+                    "flow_id": next(
+                        (
+                            str(knowledge.get("flow_id") or "").strip()
+                            for knowledge, _ in selected
+                            if str(knowledge.get("flow_id") or "").strip()
+                        ),
+                        flow_id or None,
+                    ),
+                    "items": scripts,
                 },
                 ensure_ascii=False,
             )
@@ -128,39 +162,73 @@ class WorkflowReplayTool(BaseTool):
                     },
                     ensure_ascii=False,
                 )
-            knowledge = plan_knowledge_from_flow(sid, flow_id=flow_id)
-            if knowledge is None:
+            items = resolve_plan_knowledge(sid, flow_id=flow_id)
+            if not items:
                 return json.dumps(
-                    {"ok": False, "error": "no TaskFlow DAG for this plan"}, ensure_ascii=False
+                    {
+                        "ok": False,
+                        "error": "no TaskFlow DAG or standalone todolist for this plan",
+                    },
+                    ensure_ascii=False,
                 )
-            effective_key = _effective_key(knowledge)
-            if not effective_key:
-                return json.dumps({"ok": False, "error": "no plan identity"}, ensure_ascii=False)
-            meta = compile_plan_to_workflow(knowledge)
-            path = write_ldw_script(effective_key, meta)
+            selected = _select(items)
+            if not selected:
+                return json.dumps(
+                    {"ok": False, "error": "no plan item matches plan_key"}, ensure_ascii=False
+                )
+            results: list[dict[str, Any]] = []
+            for knowledge, effective_key in selected:
+                meta = compile_plan_to_workflow(knowledge)
+                path = write_ldw_script(effective_key, meta)
+                results.append(
+                    {
+                        "plan_key": effective_key,
+                        "source": _source(knowledge),
+                        "script": str(path) if path else None,
+                    }
+                )
+            first = results[0]
             return json.dumps(
                 {
-                    "ok": path is not None,
-                    "plan_key": effective_key,
-                    "script": str(path) if path else None,
+                    "ok": all(result["script"] for result in results),
+                    "plan_key": first["plan_key"],
+                    "script": first["script"],
+                    "items": results,
                 },
                 ensure_ascii=False,
             )
-        knowledge = plan_knowledge_from_flow(sid, flow_id=flow_id)
-        effective_key = _effective_key(knowledge)
-        if not effective_key:
+        items = resolve_plan_knowledge(sid, flow_id=flow_id)
+        if not items:
             return json.dumps({"ok": False, "error": "no plan identity"}, ensure_ascii=False)
-        outcome = await replay_plan(
-            sid,
-            plan_key=effective_key,
-            variant_input=variant_input,
-            flow_id=flow_id,
-            force=force,
-        )
+        selected = _select(items)
+        if not selected:
+            return json.dumps(
+                {"ok": False, "error": "no plan item matches plan_key"}, ensure_ascii=False
+            )
+        outcomes: list[dict[str, Any]] = []
+        for knowledge, effective_key in selected:
+            outcome = await replay_plan(
+                sid,
+                plan_key=effective_key,
+                variant_input=variant_input,
+                flow_id=knowledge.get("flow_id") or flow_id,
+                force=force,
+            )
+            outcomes.append(
+                {
+                    "plan_key": effective_key,
+                    "source": _source(knowledge),
+                    **outcome,
+                }
+            )
+        first = outcomes[0]
         return json.dumps(
             {
-                "ok": outcome.get("status") in ("ok", "taskflow", "degraded"),
-                **outcome,
+                "ok": all(
+                    outcome.get("status") in ("ok", "taskflow", "degraded") for outcome in outcomes
+                ),
+                **first,
+                "items": outcomes,
             },
             ensure_ascii=False,
         )

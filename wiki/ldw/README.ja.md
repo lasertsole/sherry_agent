@@ -37,6 +37,12 @@ main agent には main-only の `workflow_replay` ツールがあります:
 
 `variant_input` は現在のタスクの具体入力です。各 step の prompt に入るため journal key にも入り、同じ計画でも変体が違えば古いキャッシュに当たりません。step 接尾辞も `agent_type` の一部です。PTC スクリプトが step 単位だからです。
 
+### ブロックモデル: flow と standalone todolist
+
+`resolve_plan_knowledge(session_id)` は 0〜2 個の**独立した** item を返します。TaskFlow DAG と standalone todolist は決してマージされません。それぞれが目標を考慮した `plan_key`、LDW スクリプト、journal、リプレイ回数を持ちます。standalone todo は `executor` step（`step_id=todo-<todo_id>`、`depends_on=[]`）になり、目標テキストは先頭 3 件の todo 内容（最大 200 文字）です。`flow_id` 付き todo は除外され、関連済み step は flow 側だけで表されます。
+
+3 つの `workflow_replay` action はすべてこの item 群を走査します。返る JSON は最初の item の既存トップレベルフィールドを保ちつつ `items: [{plan_key, source, ...}]` を追加します。`source` は `flow` または `todolist` です。`plan_key` を明示すると一致する item だけを処理します。両方が新しいタスクに一致した場合、それぞれ独立にリプレイされ、結果はリプレイ時に連結されます。コンパイル時に結合されることはありません。
+
 ## 🧱 コンパイルと成果物
 
 `compile_plan_to_workflow(plan_knowledge)` は JSON 永続化可能なメタデータを返します:
@@ -110,9 +116,9 @@ step 失敗時は `repair_extraction` が replay flow の child handoff を読�
 | Vendored コア import + DAG + journal + 失敗伝播 | `tests/agent/tools/subagent/test_ldw_shim.py` |
 | メタデータ / 依存 / 変体 / schema prompt | `tests/agent/tools/ldw/test_compiler.py` |
 | スクリプトリテラル / 往復 / 不安全 key | `tests/agent/tools/ldw/test_scripts.py` |
-| しきい値 / SQLite journal / 自動降格結果 | `tests/agent/tools/ldw/test_replay.py` |
+| しきい値 / SQLite journal / 自動降格 / standalone todo ブロック | `tests/agent/tools/ldw/test_replay.py` |
 | Leaf ツール面 / schema / PTC 成功とフォールバック | `tests/agent/tools/ldw/test_leaf.py` |
 | 降格の予置 / resume / journal 書き戻し | `tests/agent/tools/ldw/test_taskflow_adapter.py` |
 | Repair マージ / 永続化 / 再コンパイル | `tests/agent/tools/ldw/test_repair.py` |
-| Main-only ツール面と degraded 状態 | `tests/agent/tools/ldw/test_tool.py` |
+| Main-only ツール面、degraded 状態、`items` リスト | `tests/agent/tools/ldw/test_tool.py` |
 | 実 TaskFlow + 実モデルリプレイ / 2 回目 / 降格 / repair / 実 agent | `tests/full/test_ldw_real_plan_e2e.py` |

@@ -37,6 +37,12 @@ main agent에는 main-only `workflow_replay` 도구가 있습니다:
 
 `variant_input`은 현재 작업의 구체 입력입니다. 각 step prompt에 들어가므로 journal key에도 들어가고, 같은 계획이라도 변형이 다르면 예전 캐시에 맞지 않습니다. step 접미사도 `agent_type`의 일부입니다. PTC 스크립트가 step 단위이기 때문입니다.
 
+### 블록 모델: flow와 standalone todolist
+
+`resolve_plan_knowledge(session_id)`는 0~2개의 **독립적인** item을 반환합니다. TaskFlow DAG와 standalone todolist는 절대 병합되지 않습니다. 각각 목표를 반영하는 `plan_key`, LDW 스크립트, journal, 리플레이 횟수를 따로 갖습니다. standalone todo는 `executor` step(`step_id=todo-<todo_id>`, `depends_on=[]`)이 되며 목표 텍스트는 처음 3개 todo 내용(최대 200자)입니다. `flow_id`가 있는 todo는 제외되므로 연결된 step은 flow에서만 표현됩니다.
+
+세 가지 `workflow_replay` action은 모두 이 item들을 순회합니다. 반환 JSON은 첫 item의 기존 최상위 필드를 유지하면서 `items: [{plan_key, source, ...}]`를 추가하며, `source`는 `flow` 또는 `todolist`입니다. `plan_key`를 명시하면 일치하는 item만 처리합니다. 두 블록이 새 작업에 모두 맞으면 각각 독립적으로 리플레이되고 결과는 리플레이 시점에 연결됩니다. 컴파일 단계에서는 병합되지 않습니다.
+
 ## 🧱 컴파일과 산출물
 
 `compile_plan_to_workflow(plan_knowledge)`는 JSON으로 영속화 가능한 메타데이터를 반환합니다:
@@ -110,9 +116,9 @@ step이 실패하면 `repair_extraction`이 replay flow의 child handoff를 읽�
 | Vendored 코어 import + DAG + journal + 실패 전파 | `tests/agent/tools/subagent/test_ldw_shim.py` |
 | 메타데이터 / 의존성 / 변형 / schema prompt | `tests/agent/tools/ldw/test_compiler.py` |
 | 스크립트 리터럴 / 왕복 / 안전하지 않은 key | `tests/agent/tools/ldw/test_scripts.py` |
-| 임계값 / SQLite journal / 자동 강등 결과 | `tests/agent/tools/ldw/test_replay.py` |
+| 임계값 / SQLite journal / 자동 강등 / standalone todo 블록 | `tests/agent/tools/ldw/test_replay.py` |
 | Leaf 도구 면 / schema / PTC 성공과 폴백 | `tests/agent/tools/ldw/test_leaf.py` |
 | 강등 프리시드 / resume / journal 기록 | `tests/agent/tools/ldw/test_taskflow_adapter.py` |
 | Repair 병합 / 영속화 / 재컴파일 | `tests/agent/tools/ldw/test_repair.py` |
-| Main-only 도구 면과 degraded 상태 | `tests/agent/tools/ldw/test_tool.py` |
+| Main-only 도구 면, degraded 상태, `items` 목록 | `tests/agent/tools/ldw/test_tool.py` |
 | 실제 TaskFlow + 실제 모델 리플레이 / 두 번째 실행 / 강등 / repair / 실제 agent | `tests/full/test_ldw_real_plan_e2e.py` |

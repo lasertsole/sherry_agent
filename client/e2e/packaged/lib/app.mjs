@@ -158,10 +158,15 @@ export async function ensureSession(ui) {
  */
 export async function ensureSessionList(ui) {
   const navChat = '[data-test="nav-chat"]';
-  if (await ui.exists(navChat)) {
-    await ui.click(navChat);
-    await sleep(300);
-  }
+  const buttons = await ui.findAll(navChat);
+  if (!buttons.length) return;
+  // A prior wide panel can leave the sidebar body horizontally scrolled, so
+  // the first nav icon is off-screen. Scroll the operator's target into view
+  // before clicking it, then confirm the session list actually came back.
+  const button = buttons[0];
+  await ui.driver.executeScript('arguments[0].scrollIntoView({block: "nearest", inline: "nearest"})', button);
+  await ui.driver.executeScript('arguments[0].click()', button);
+  await sleep(300);
 }
 
 export function sessionRowSelector(sid) {

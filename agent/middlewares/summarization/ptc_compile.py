@@ -177,8 +177,30 @@ async def _compile_ptc_scripts(
         if step_id and str(step.get("tool") or "").strip():
             groups.setdefault(step_id, []).append(step)
     if not groups:
-        logger.debug("PTC compile: no step-attributed success_steps, skipping")
-        return
+        # No subagent handoffs — a standalone todolist leaves the normal PTC
+        # path empty. Synthesize the main agent's own trajectory, segmenting
+        # work tools by todo in_progress -> done transitions. TaskFlow plans
+        # with real handoffs never reach this fallback.
+        from .ptc_todo_synthesis import synthesize_todo_success_steps
+
+        try:
+            synthesized = await synthesize_todo_success_steps(session_id)
+        except Exception:
+            logger.debug(
+                "PTC compile: trajectory synthesis failed for {}",
+                session_id or "<no-session>",
+                exc_info=True,
+            )
+            synthesized = []
+        for step in synthesized or []:
+            if not isinstance(step, dict):
+                continue
+            step_id = str(step.get("step_id") or "").strip()
+            if step_id and str(step.get("tool") or "").strip():
+                groups.setdefault(step_id, []).append(step)
+        if not groups:
+            logger.debug("PTC compile: no success_steps (handoff or trajectory), skipping")
+            return
 
     plan_name = str(context.get("plan_name") or "")
     hard_constraints = [

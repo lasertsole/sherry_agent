@@ -4,7 +4,7 @@
 
 > The design-level companion to the [Subagent Design page](../subagent/README.md) — the two-axis role model that makes `execute_code` executor-only — to the [Subagent System README](../../agent/tools/subagent/README.md) — the runtime and API reference whose role table lists the tool — and to the [Tool Sandbox page](../sandbox/README.md) — the confinement stack that `terminal`, `python_repl`, and PTC's `execute_code` resolve. This page documents what PTC is, why a script executes in a separate process, how it reaches real tools, what the containment actually guarantees, and where it is honestly weaker than an OS sandbox.
 
-Source of truth: `agent/tools/ptc/**`, `config/features/agent_side/ptc.py`, `config/features/agent_side/tools_timeouts.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, and `tests/agent/tools/ptc/**`. Every statement below was verified against that code.
+Source of truth: `agent/tools/ptc/**`, `agent/middlewares/summarization/ptc_todo_synthesis.py`, `config/features/agent_side/ptc.py`, `config/features/agent_side/tools_timeouts.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `tests/agent/tools/ptc/**`, and `tests/agent/middlewares/test_ptc_todo_synthesis.py`. Every statement below was verified against that code.
 
 ## Table of Contents
 
@@ -64,7 +64,7 @@ executor child agent
 
 ## 🔌 Protocol and Artifacts
 
-Seven modules, one responsibility each:
+Eight modules, one responsibility each:
 
 | Artifact | Responsibility |
 |----------|----------------|
@@ -75,6 +75,7 @@ Seven modules, one responsibility each:
 | `builtins.py` | Owns the child's reduced builtin namespace and the import allowlist, and renders both into the wrapper script |
 | `scripts.py` | Resolves `ptc__<plan_key>__<step_id>.py` under a skill's top-level `scripts/`; fail-open on ambiguity, escape, or size |
 | `compiler.py` | Turns one step's verified evidence into replay source; static import/syntax validation only, never executes the script |
+| `ptc_todo_synthesis.py` | Builds `success_steps` from the main agent trajectory when a standalone todolist has no subagent handoff; diffs `todowrite` results and segments work tools by todo window |
 
 The wire protocol is one JSON object per line, in both directions:
 
@@ -119,6 +120,12 @@ TaskFlow step spawn
 **Script ownership and lookup.** The compiler returns source only; the caller validates it statically and writes it through `skill_manage(action="write_file")` into the changed skill's top-level `scripts/`. Lookup is a filesystem scan under `AUTO_SKILLS_DIR/**/scripts/` for the exact basename: zero hits, multiple hits, path escape, a symlink, an unsafe `step_id`, or an oversized file all mean React, never a guess. `compiler.py` owns the prompt/static validation; `scripts.py` owns lookup/read.
 
 **Known limits.** Replay is executor-only, so PTC's role boundary is not widened. The MVP does not journal across a step retry: a re-spawned step may repeat script side effects. A script can be stale after the plan or code changes; the observation switch exists to measure that before enabling the path. PTC handles tool-call-level prefill; LDW owns step-level journal replay.
+
+### Standalone todolist synthesis
+
+When a plan used only `todowrite` and no subagent handoff exists, `_compile_ptc_scripts` falls back to `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`. It reads the main agent trajectory, diffs consecutive `todowrite` results (the read-back todo list carries stable `todo_id` values and survives the trailing fan-out reminder), and segments non-`todowrite` tools between each todo's `in_progress` and `done` / `completed` window. Each tool becomes one `success_step` with `step_id=todo-<id>`, `step` = the todo content and `flow_id=""`, then flows into the unchanged `compile_step_script`.
+
+This is compile-only: standalone todolists do not spawn children, so no PTC prefill runs immediately. The script is written under the PTC namespace (`ptc__<plan_key>__todo-<id>.py`) and is picked up if that step later becomes a TaskFlow step with a matching `step_id`. TaskFlow-linked todos are ignored. Parsing is fail-open — an unreadable trajectory or non-standard payload means no script is written.
 
 ## 🔒 Security Model
 
@@ -191,7 +198,8 @@ The object lives in `config/features/agent_side/ptc.py`; the shared per-tool reg
 | Replay calls_log: success, raised tool error, error-returning tool, budget failure, JSON-safe previews | `tests/agent/tools/ptc/test_calls_log.py` |
 | Replay lookup: unique/none/ambiguous/nested/symlink/unsafe/size | `tests/agent/tools/ptc/test_replay_scripts.py` |
 | Replay compiler: JSON contract, static validation, retry | `tests/agent/tools/ptc/test_compiler.py` |
-| Skill-review compile handoff: owning skill, skip, disabled flag | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| Skill-review compile handoff: owning skill, skip, disabled flag, trajectory fallback | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| PTC todo synthesis: trajectory windows, LIFO attribution, malformed / read-error fail-open | `tests/agent/middlewares/test_ptc_todo_synthesis.py` |
 | Spawn prefill: executor gate, success skip, schema miss, React progress | `tests/agent/tools/subagent/test_ptc_prefill.py` |
 | Hermetic replay end to end: a skill-owned script runs through the real PTC child + prefill | `tests/full/test_ptc_replay_e2e.py` |
 | Real-LLM end to end: an executor child chooses `execute_code` and reads a file over RPC | `tests/agent/tools/subagent/test_ptc_executor_e2e.py` |

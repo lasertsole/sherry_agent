@@ -14,7 +14,14 @@ export default {
     } else {
       await ui.type('[data-test="terminal-panel"] [contenteditable="true"]', 'echo E2E_TERMINAL_OK');
     }
-    await ui.click('[data-test="terminal-run"]');
+    // A previously opened wide editor panel can leave the right sidebar body
+    // horizontally scrolled, which makes WebKit report the run control as not
+    // visible. Scroll it into the operator's view before clicking.
+    const runButtons = await ui.findAll('[data-test="terminal-run"]');
+    if (!runButtons.length) throw new Error('terminal run button not found');
+    const run = runButtons[runButtons.length - 1];
+    await ui.driver.executeScript('arguments[0].scrollIntoView({block: "nearest", inline: "nearest"})', run);
+    await ui.driver.executeScript('arguments[0].click()', run);
     await ui.waitText('E2E_TERMINAL_OK', 30_000);
     await closeRightTab(ui);
   }
