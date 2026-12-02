@@ -24,6 +24,25 @@ describe('formatCompactTimeString', () => {
     // NOTE: out-of-range fields are NOT rejected — dayjs rolls them over
     // (month 13 → next January), so '20261301201404' → '2027-01-01 20:14'.
   });
+
+  it('renders a locally cached placeholder time (YYYY-MM-DD HH:mm) instead of blank', () => {
+    // Regression guard: brand-new empty sessions / side-chat children are cached
+    // locally as `YYYY-MM-DD HH:mm` before the backend has a message row. The
+    // display formatter used to accept only 14-digit compact strings, so these
+    // sessions rendered as "创建时间：" with a blank tail.
+    expect(formatCompactTimeString('2026-11-29 23:22')).toBe('2026-11-29 23:22');
+  });
+
+  it('reformats a local placeholder time into the locale format', () => {
+    expect(formatCompactTimeString('2026-11-29 23:22', 'YYYY/MM/DD HH:mm')).toBe('2026/11/29 23:22');
+    expect(formatCompactTimeString('2026-11-29 23:22', 'MM/DD/YYYY HH:mm')).toBe('11/29/2026 23:22');
+  });
+
+  it('rejects malformed local placeholder strings in strict mode', () => {
+    expect(formatCompactTimeString('2026-13-99 99:99')).toBe('');
+    expect(formatCompactTimeString('2026-11-29')).toBe('');
+    expect(formatCompactTimeString('not a date')).toBe('');
+  });
 });
 
 describe('formatToolDuration (ZCode formatDuration rules)', () => {
