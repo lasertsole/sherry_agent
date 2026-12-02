@@ -68,6 +68,12 @@ Hook contracts (registration sites must provide these signatures; the
     call it instead of importing the server module. Missing hook -> the event
     is dropped (no ledger in this process, e.g. a bare unit test).
 
+``READ_TRAJECTORY`` (``"read_trajectory"``)
+    ``async (session_id: str, *, limit: int) -> list[dict]``: read the
+    per-session trajectory ledger. Registered by the server assembly so
+    agent-side PTC synthesis can consume tool/todo evidence without importing
+    ``server/**``. Missing hook -> synthesis returns no steps (fail-open).
+
 ``TRAJECTORY_EVENT_PUSH`` (``"trajectory_event_push"``)
     ``(session_id: str, event: dict) -> None``: deliver one just-persisted
     trajectory event to that session's live WS subscribers
@@ -111,6 +117,7 @@ __all__ = [
     "GET_CURRENT_TURN_ID",
     "MEETING_EVENT_PUSH",
     "MAYBE_TRIGGER_AUTO_TURN",
+    "READ_TRAJECTORY",
     "RECORD_TRAJECTORY_EVENT",
     "SCAN_SKILL",
     "TRAJECTORY_EVENT_PUSH",
@@ -123,6 +130,7 @@ __all__ = [
 ]
 
 RECORD_TRAJECTORY_EVENT = "record_trajectory_event"
+READ_TRAJECTORY = "read_trajectory"
 GET_CURRENT_TURN_ID = "get_current_turn_id"
 MEETING_EVENT_PUSH = "meeting_event_push"
 MAYBE_TRIGGER_AUTO_TURN = "maybe_trigger_auto_turn"

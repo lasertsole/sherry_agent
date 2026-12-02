@@ -159,9 +159,14 @@ async def synthesize_todo_success_steps(session_id: str) -> list[dict[str, Any]]
     if not session_id:
         return []
     try:
-        from server.service.trajectory_store import get_trajectory_store
+        # agent/** must not import server/**; the server assembly registers the
+        # reader as a runtime hook. No hook means no ledger in this process.
+        from runtime import hooks
 
-        trajectory = await get_trajectory_store().read(session_id, limit=10000)
+        reader = hooks.resolve(hooks.READ_TRAJECTORY)
+        if reader is None:
+            return []
+        trajectory = await reader(session_id, limit=10000)
     except Exception:
         logger.debug("PTC synthesis: trajectory read failed for {}", session_id, exc_info=True)
         return []

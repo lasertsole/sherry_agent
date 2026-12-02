@@ -26,9 +26,19 @@ class _Store:
 
 
 def _patch_store(monkeypatch, events: list[dict[str, Any]] | None = None, error=None) -> None:
+    from runtime import hooks
+
+    store = _Store(events, error)
+
+    async def _read(session_id: str, *, limit: int = 50) -> list[dict]:
+        return await store.read(session_id, limit=limit)
+
+    # Replace the hook registry for this test so a server-assembled process
+    # cannot leak its real reader into the unit suite (and vice versa).
     monkeypatch.setattr(
-        "server.service.trajectory_store.get_trajectory_store",
-        lambda: _Store(events, error),
+        hooks,
+        "_registry",
+        {**hooks._registry, hooks.READ_TRAJECTORY: _read},
     )
 
 
@@ -221,3 +231,12 @@ async def test_legacy_args_only_todowrite_still_works(monkeypatch) -> None:
     assert steps[0]["tool"] == "terminal"
     assert steps[0]["step"] == "legacy step"
     assert steps[0]["step_id"].startswith("todo-legacy-step")
+
+
+@pytest.mark.asyncio
+async def test_missing_trajectory_hook_fails_open(monkeypatch) -> None:
+    from runtime import hooks
+
+    monkeypatch.setattr(hooks, "_registry", {})
+
+    assert await synthesize_todo_success_steps("sess") == []

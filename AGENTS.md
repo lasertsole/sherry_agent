@@ -2762,6 +2762,9 @@ completion records `turn_end` (total ms + TTFB), and agent-side producers
 (`server/trigger/http/trajectory.py`) reads a turn back (`turn_id`, `limit` ≤ 500,
 `offset`); writes are per-session pruned to `TRAJECTORY["max_turns_per_session"]`.
 Everything in the ledger is fail-open: a metrics write never breaks a turn.
+PTC's standalone-todolist synthesis reads the same ledger through
+`runtime.hooks.READ_TRAJECTORY` (also registered at server assembly), so
+`agent/**` stays free of `server/**` imports on the read path too.
 
 The message store now carries the same identity: `messages.turn_id` (additive
 `TEXT` column + a partial `(session_id, turn_id)` index) is stamped by
