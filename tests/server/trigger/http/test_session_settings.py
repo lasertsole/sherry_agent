@@ -725,6 +725,59 @@ def test_custom_mapping_roundtrip_and_clear(registers, monkeypatch):
     )
 
 
+def test_custom_mapping_accepts_extra_body_thinking_with_budgets(registers, monkeypatch):
+    """The budget-carrying format: no wire_field needed, budgets round-trip."""
+    _wire_custom_http(monkeypatch)
+    mapping = {
+        "wire_format": "extra-body-thinking",
+        "level_map": {"off": "disabled", "minimal": "enabled", "high": "enabled"},
+        "thinking_budgets": {"minimal": 2000, "high": 8000},
+    }
+    put = asyncio.run(
+        session_settings_http.put_thinking_custom_handler(
+            _FakeRequest(body={"session_id": "sx", "mapping": mapping})
+        )
+    )
+    assert put.status_code == 200
+
+    got = asyncio.run(
+        session_settings_http.get_thinking_custom_handler(
+            _FakeRequest(query_params={"session_id": "sx"})
+        )
+    )
+    assert got.status_code == 200
+    assert "extra-body-thinking" in got.description
+    assert '"high": 8000' in got.description
+
+
+def test_supported_levels_follow_a_custom_mapping(registers, monkeypatch):
+    """The picker offers the mapping's own levels, not the built-in glm-5 subset."""
+    from models.LLMs import main_llm as main_llm_module
+
+    monkeypatch.setattr(main_llm_module, "model_provider", "openai", raising=False)
+    monkeypatch.setattr(main_llm_module, "api_name", "glm-5.1", raising=False)
+    mapping = {
+        "wire_format": "extra-body-thinking",
+        "level_map": {
+            "off": "disabled",
+            "minimal": "enabled",
+            "low": "enabled",
+            "medium": "enabled",
+            "high": "enabled",
+            "xhigh": "enabled",
+            "max": "enabled",
+        },
+    }
+    service.set_custom_thinking_mapping("sl", mapping)
+    levels = service.get_thinking_state("sl")["levels"]
+    assert "minimal" in levels and "medium" in levels
+
+    service.clear_custom_thinking_mapping("sl")
+    builtin = service.get_thinking_state("sl")["levels"]
+    # The built-in glm-5 family explicitly does NOT have minimal/medium.
+    assert "minimal" not in builtin and "medium" not in builtin
+
+
 @pytest.mark.parametrize(
     "mapping",
     [

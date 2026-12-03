@@ -64,6 +64,13 @@
             :placeholder="t('thinkingCustom.valuePlaceholder')"
             :data-test="`thinking-custom-level-${level}`"
             @update:model-value="value => setLevelValue(level, String(value ?? ''))" />
+          <InputText
+            v-if="level !== 'off'"
+            :model-value="draft.thinking_budgets?.[level] ?? ''"
+            class="w-24 shrink-0"
+            :placeholder="t('thinkingCustom.budgetPlaceholder')"
+            :data-test="`thinking-custom-budget-${level}`"
+            @update:model-value="value => setLevelBudget(level, String(value ?? ''))" />
           <label class="flex shrink-0 items-center gap-1 text-gray-400">
             <input
               type="checkbox"
@@ -140,7 +147,8 @@ const FORMAT_OPTIONS = [
   { value: 'openrouter', label: 'openrouter' },
   { value: 'chat-template', label: 'chat-template' },
   { value: 'string-thinking', label: 'string-thinking' },
-  { value: 'ant-ling', label: 'ant-ling' }
+  { value: 'ant-ling', label: 'ant-ling' },
+  { value: 'extra-body-thinking', label: 'extra-body-thinking' }
 ];
 
 const open = ref(false);
@@ -151,7 +159,7 @@ const justSaved = ref(false);
 const saved = ref(false);
 
 function blankDraft(): CustomThinkingMapping {
-  return { wire_field: '', wire_format: 'custom', level_map: {} };
+  return { wire_field: '', wire_format: 'custom', level_map: {}, thinking_budgets: {} };
 }
 
 const draft = ref<CustomThinkingMapping>(blankDraft());
@@ -170,7 +178,8 @@ async function hydrate(sessionId: string): Promise<void> {
       ? {
           wire_field: mapping.wire_field ?? '',
           wire_format: mapping.wire_format ?? 'custom',
-          level_map: { ...(mapping.level_map ?? {}) }
+          level_map: { ...(mapping.level_map ?? {}) },
+          thinking_budgets: { ...(mapping.thinking_budgets ?? {}) }
         }
       : blankDraft();
     if (mapping) open.value = true;
@@ -212,6 +221,20 @@ function setLevelValue(level: ThinkingLevel, value: string): void {
 }
 
 /**
+ * Set one level's thinking budget (the optional tokens sibling some gateways
+ * require next to the level value). A non-positive / empty entry clears the row.
+ * @param level
+ * @param value
+ */
+function setLevelBudget(level: ThinkingLevel, value: string): void {
+  const budgets = { ...(draft.value.thinking_budgets ?? {}) };
+  const tokens = Number(value);
+  if (value.trim() && Number.isInteger(tokens) && tokens > 0) budgets[level] = tokens;
+  else delete budgets[level];
+  draft.value = { ...draft.value, thinking_budgets: budgets };
+}
+
+/**
  * The "not supported" checkbox: checking records null (the model has no such
  * level), unchecking clears the value — which the server reads the same way
  * until the user types one.
@@ -228,7 +251,13 @@ async function save(): Promise<void> {
   error.value = '';
   justSaved.value = false;
   try {
-    await setCustomThinkingMapping(props.sessionId, draft.value);
+    const payload: CustomThinkingMapping = { ...draft.value };
+    // An all-empty budget table is "no budgets": keep the payload byte-identical
+    // to a mapping authored before the field existed.
+    if (!payload.thinking_budgets || Object.keys(payload.thinking_budgets).length === 0) {
+      delete payload.thinking_budgets;
+    }
+    await setCustomThinkingMapping(props.sessionId, payload);
     saved.value = true;
     justSaved.value = true;
     setTimeout(() => (justSaved.value = false), 1500);
@@ -261,13 +290,14 @@ async function reset(): Promise<void> {
     "thinkingCustom": {
       "title": "思考等级高级配置",
       "active": "自定义生效中",
-      "hint": "为内置格式未覆盖的 provider 手写 wire 字段与各等级取值；保存后下一轮生效。该配置只对当前选中的模型生效（切换模型后自动失效，切回则恢复）。",
+      "hint": "为内置格式未覆盖的 provider 手写 wire 字段与各等级取值；保存后下一轮生效。该配置只对当前选中的模型生效（切换模型后自动失效，切回则恢复）。extra-body-thinking 会把等级写成 extra_body.thinking.type，并用预算列补 budget_tokens。",
       "wireField": "wire 字段路径",
       "wireFieldPlaceholder": "如 extra_body.thinking.type",
       "wireFormat": "wire 格式",
       "levels": "等级映射",
       "unsupported": "不支持",
       "valuePlaceholder": "取值",
+      "budgetPlaceholder": "预算",
       "save": "保存",
       "reset": "恢复默认",
       "saved": "已保存",
@@ -278,13 +308,14 @@ async function reset(): Promise<void> {
     "thinkingCustom": {
       "title": "Advanced thinking config",
       "active": "Custom mapping active",
-      "hint": "Hand-write the wire field and per-level values for a provider the built-in formats do not cover; saves apply from the next turn and only to the model selected now (a model switch ignores it; switching back restores it).",
+      "hint": "Hand-write the wire field and per-level values for a provider the built-in formats do not cover; saves apply from the next turn and only to the model selected now (a model switch ignores it; switching back restores it). extra-body-thinking writes extra_body.thinking.type and adds budget_tokens from the budget column.",
       "wireField": "Wire field path",
       "wireFieldPlaceholder": "e.g. extra_body.thinking.type",
       "wireFormat": "Wire format",
       "levels": "Level mapping",
       "unsupported": "N/A",
       "valuePlaceholder": "value",
+      "budgetPlaceholder": "budget",
       "save": "Save",
       "reset": "Reset to default",
       "saved": "Saved",
@@ -295,13 +326,14 @@ async function reset(): Promise<void> {
     "thinkingCustom": {
       "title": "思考レベルの詳細設定",
       "active": "カスタム適用中",
-      "hint": "組み込みフォーマットが対応しないプロバイダ向けに wire フィールドと各レベルの値を直接指定します（次ターンから有効）。この設定は現在選択中のモデルにのみ適用されます（モデルを切り替えると無効、戻すと復元）。",
+      "hint": "組み込みフォーマットが対応しないプロバイダ向けに wire フィールドと各レベルの値を直接指定します（次ターンから有効）。この設定は現在選択中のモデルにのみ適用されます（モデルを切り替えると無効、戻すと復元）。extra-body-thinking はレベルを extra_body.thinking.type として書き、予算列から budget_tokens を補います。",
       "wireField": "wire フィールドパス",
       "wireFieldPlaceholder": "例: extra_body.thinking.type",
       "wireFormat": "wire フォーマット",
       "levels": "レベルマッピング",
       "unsupported": "非対応",
       "valuePlaceholder": "値",
+      "budgetPlaceholder": "予算",
       "save": "保存",
       "reset": "既定に戻す",
       "saved": "保存しました",
@@ -312,13 +344,14 @@ async function reset(): Promise<void> {
     "thinkingCustom": {
       "title": "사고 레벨 고급 설정",
       "active": "사용자 지정 적용 중",
-      "hint": "내장 형식이 지원하지 않는 제공자용으로 wire 필드와 레벨별 값을 직접 지정합니다(다음 턴부터 적용). 이 설정은 현재 선택된 모델에만 적용됩니다(모델을 바꾸면 무시되고, 되돌리면 복원됩니다).",
+      "hint": "내장 형식이 지원하지 않는 제공자용으로 wire 필드와 레벨별 값을 직접 지정합니다(다음 턴부터 적용). 이 설정은 현재 선택된 모델에만 적용됩니다(모델을 바꾸면 무시되고, 되돌리면 복원됩니다). extra-body-thinking은 레벨을 extra_body.thinking.type으로 쓰고 예산 열에서 budget_tokens를 채웁니다.",
       "wireField": "wire 필드 경로",
       "wireFieldPlaceholder": "예: extra_body.thinking.type",
       "wireFormat": "wire 형식",
       "levels": "레벨 매핑",
       "unsupported": "미지원",
       "valuePlaceholder": "값",
+      "budgetPlaceholder": "예산",
       "save": "저장",
       "reset": "기본값 복원",
       "saved": "저장됨",

@@ -77,6 +77,7 @@ def apply_thinking_budget(
     *,
     level: str | None = None,
     base_output_tokens: int | None = None,
+    custom_mapping: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Inflate ``max_tokens`` by the provider's thinking budget when thinking is on.
 
@@ -84,9 +85,12 @@ def apply_thinking_budget(
     to :func:`get_thinking_budget`'s value. When thinking is off (or the model
     accepts no reasoning payload) the key stays ABSENT so providers keep
     applying their own default output cap. ``base_output_tokens`` lets a
-    per-role profile keep its own cap instead of the MAIN env value.
+    per-role profile keep its own cap instead of the MAIN env value. A custom
+    mapping's own per-level headroom wins over the global table.
     """
-    budget = get_thinking_budget(provider, model_name, enabled, level=level)
+    budget = get_thinking_budget(
+        provider, model_name, enabled, level=level, custom_mapping=custom_mapping
+    )
     if budget > 0:
         base = (
             base_output_tokens
@@ -236,7 +240,14 @@ def _variant_client_config(
         custom_mapping=custom_mapping,
     )
     cfg.update(reasoning)
-    apply_thinking_budget(cfg, model_provider, api_name, budget_enabled, level=level_used)
+    apply_thinking_budget(
+        cfg,
+        model_provider,
+        api_name,
+        budget_enabled,
+        level=level_used,
+        custom_mapping=custom_mapping,
+    )
     return clean_client_kwargs(cfg)
 
 
@@ -393,6 +404,7 @@ def _profile_client_config(
         budget_enabled,
         level=level_used,
         base_output_tokens=output_tokens,
+        custom_mapping=custom_mapping,
     )
     return config
 
