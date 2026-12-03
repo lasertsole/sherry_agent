@@ -25,6 +25,7 @@ from server.service import system_folders_service as svc
 from server.trigger.http import project_files as api
 
 pytestmark = [pytest.mark.unit]
+_HAS_GETEUID = hasattr(os, "geteuid")
 
 
 class _FakeRequest:
@@ -160,7 +161,10 @@ def test_a_file_is_not_a_directory(tmp_path: Path):
     assert "not a directory" in excinfo.value.reason
 
 
-@pytest.mark.skipif(os.geteuid() == 0, reason="root bypasses directory permissions")
+@pytest.mark.skipif(
+    not _HAS_GETEUID or os.geteuid() == 0,
+    reason="directory permission checks need a non-root POSIX user",
+)
 def test_an_unreadable_directory_is_refused_not_empty(tmp_path: Path):
     locked = tmp_path / "locked"
     locked.mkdir()

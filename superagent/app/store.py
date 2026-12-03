@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import fcntl
+try:
+    import fcntl
+except ModuleNotFoundError:  # Windows has no POSIX file locks; msvcrt is used instead.
+    fcntl = None  # type: ignore[assignment]
 import json
 import os
 import sqlite3
@@ -72,10 +75,18 @@ class _FileLock:
 
     def __init__(self, lock_dir: Path) -> None:
         lock_dir.mkdir(parents=True, exist_ok=True)
-        self._fd = os.open(lock_dir / "lock", os.O_CREAT | os.O_RDWR | os.O_CLOEXEC, 0o600)
+        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_CLOEXEC", 0)
+        self._fd = os.open(lock_dir / "lock", flags, 0o600)
         try:
-            fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError as exc:
+            if fcntl is not None:
+                fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            else:  # pragma: no cover - Windows-only branch
+                os.write(self._fd, b"0")
+                os.lseek(self._fd, 0, os.SEEK_SET)
+                import msvcrt
+
+                msvcrt.locking(self._fd, msvcrt.LK_NBLCK, 1)
+        except OSError as exc:
             os.close(self._fd)
             self._fd = -1
             raise StoreLockedError(f"state directory is already in use: {lock_dir}") from exc
@@ -86,7 +97,13 @@ class _FileLock:
         """Release and close the lock file."""
         if self._fd < 0:
             return
-        fcntl.flock(self._fd, fcntl.LOCK_UN)
+        if fcntl is not None:
+            fcntl.flock(self._fd, fcntl.LOCK_UN)
+        else:  # pragma: no cover - Windows-only branch
+            os.lseek(self._fd, 0, os.SEEK_SET)
+            import msvcrt
+
+            msvcrt.locking(self._fd, msvcrt.LK_UNLCK, 1)
         os.close(self._fd)
         self._fd = -1
 

@@ -10,7 +10,10 @@ from __future__ import annotations
 import pytest
 
 # Aliased: a bare ``TestClient`` name makes pytest try to collect the class.
-from robyn.testing import TestClient as _TestClient
+try:
+    from robyn.testing import TestClient as _TestClient
+except ModuleNotFoundError:  # pragma: no cover - Windows/CI installs without the test helper
+    pytest.skip("robyn.testing is unavailable", allow_module_level=True)
 
 from config.features import GATEWAY
 from server.trigger.auth import BOOTSTRAP_PATH

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from superagent.core.model import (
     Actor,
     Assignment,
@@ -94,24 +92,6 @@ def make_report(
 ) -> Report:
     """Build a worker Report."""
     return Report(assignment_id="assign-1", kind=kind, summary="working", at=at)
-
-
-@pytest.fixture
-def sample_trigger() -> Trigger:
-    """Return a fresh Trigger."""
-    return make_trigger()
-
-
-@pytest.fixture
-def sample_thread() -> Thread:
-    """Return a fresh Thread."""
-    return make_thread()
-
-
-@pytest.fixture
-def sample_ticket() -> Ticket:
-    """Return a fresh Ticket."""
-    return make_ticket()
 
 
 class FakeEffects:

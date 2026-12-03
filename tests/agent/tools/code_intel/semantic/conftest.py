@@ -115,10 +115,5 @@ class FailingReranker:
 
 
 @pytest.fixture()
-def fake_embed() -> FakeEmbedding:
-    return FakeEmbedding()
-
-
-@pytest.fixture()
 def fake_reranker() -> FakeReranker:
     return FakeReranker()
