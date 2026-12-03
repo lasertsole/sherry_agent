@@ -66,7 +66,7 @@
             @update:model-value="value => setLevelValue(level, String(value ?? ''))" />
           <InputText
             v-if="level !== 'off'"
-            :model-value="draft.thinking_budgets?.[level] ?? ''"
+            :model-value="draft.thinking_budgets?.[level]?.toString() ?? ''"
             class="w-24 shrink-0"
             :placeholder="t('thinkingCustom.budgetPlaceholder')"
             :data-test="`thinking-custom-budget-${level}`"
