@@ -51,6 +51,12 @@ verifier 빌드, GOLD 자체 점검)를 검증합니다. 채점 실행에는 `MA
 자체의 localhost 테스트가 실패합니다), verifier는 `--network none`으로 빌드합니다
 (WSL2에는 nftables가 없어 빌드 시점의 bridge를 만들 수 없습니다).
 
+`SHERRY_EVAL_SLIM_PROMPT=true`는 세션 바인딩 시점에(`StateKey.WORKSPACE_SKIP_SKILLS` 경유)
+캐시된 시스템 프롬프트에서 스킬 색인과 `## Skill References` 블록을 제거합니다. 벤치마크
+작업이 쓰지 않는 스킬 설명 비용을 없애며, 페르소나와 파일 참조 블록은 유지됩니다. 바인딩 때
+한 번만 읽고, 읽기 실패 시에는 스킬 색인을 유지합니다(fail-open). 제품 동작에는 영향이
+없습니다.
+
 각 실행은 `evals/results/deepswe/<run_id>/`에 `eval_report.json`과 작업별 diff를
 씁니다. 디렉터리는 gitignore되며, 이 wiki에는 안정된 결론만 남깁니다.
 

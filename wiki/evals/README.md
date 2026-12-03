@@ -62,6 +62,13 @@ the host proxy into every container, and a dead proxy makes the benchmark's own
 localhost tests fail) and verifiers are built with `--network none` (WSL2 has no
 nftables, so a build-time bridge cannot be set up).
 
+`SHERRY_EVAL_SLIM_PROMPT=true` drops the skills index and the `## Skill
+References` block from the cached system prompt at session binding (via
+`StateKey.WORKSPACE_SKIP_SKILLS`), so a benchmark run does not pay for skill
+descriptions its tasks never use; the persona and the file-reference block
+stay. It is read once at binding and fails open (a broken read keeps the
+skills); the product surface is unaffected.
+
 Each run writes `evals/results/deepswe/<run_id>/` with `eval_report.json` and the
 per-task diffs. The directory is gitignored; this wiki records the stable
 conclusions.

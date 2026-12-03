@@ -1128,6 +1128,10 @@ async def bind_external_session(
     config was removed (every main tool always runs), so there is no ``tools``
     key to filter. Reading it here raised ``KeyError: 'tools'`` before any model
     call, which made every DeepSWE task a harness error.
+
+    ``SHERRY_EVAL_SLIM_PROMPT=true`` additionally marks the session so
+    ``build_system_prompt`` drops the skills index (see
+    ``StateKey.WORKSPACE_SKIP_SKILLS``); it is read once here, at binding.
     """
     from evals.coding_capability import suite as harness
 
@@ -1140,6 +1144,13 @@ async def bind_external_session(
     payload = harness._coding_preset_payload()
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)
     _delete_value(session_id, StateKey.AGENT_CONFIG_PENDING)
+    # Eval-only slim prompt: the skill index is dead weight for a benchmark run
+    # (the tools' own schemas describe the work), so drop it from the cached
+    # prompt when the harness asks for it. Written BEFORE the invalidation so
+    # the first build already sees it.
+    from evals.shared.eval_session import set_session_slim_prompt
+
+    set_session_slim_prompt(session_id)
     invalidate_session_prompt(session_id)
     # Grant HITL approvals on this path too. ``_bind_session`` already does it,
     # but making the contract explicit here keeps container suites safe even if

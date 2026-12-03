@@ -1769,6 +1769,25 @@ embedder publishes the same event with `kind: "code_embedder"` and keeps its own
   Google Generative AI / Vertex; an unknown gateway gets no field (M4). When
   thinking is enabled the budget headroom is based on the configured cap, not
   the legacy `MAIN_LLM_OUTPUT_MAX_TOKEN`.
+- **Proxy transport switches** — some OpenAI-compatible gateways (e.g.
+  InferHub) only accept `stream=true` and/or require an identifying header.
+  Two OPT-IN env switches cover that without code changes:
+  `MAIN_LLM_STREAMING=true|1|yes` sets `streaming=True`, and
+  `MAIN_LLM_DEFAULT_HEADERS` takes a JSON object of string values (e.g.
+  `{"x-zcode-agent":"glm"}`; malformed/non-object input is ignored with a
+  warning, never a crash). Both land on the PRISTINE client config in
+  `models/LLMs/main_llm.py`, so every per-session thinking variant inherits
+  them; a model override / per-role profile that names a DIFFERENT provider or
+  base URL keeps its own defaults (the extras never leak onto another
+  provider). A forced `stream=true` would otherwise crash every non-streaming
+  call (`generate()`/`ainvoke` receives the raw SSE object), so
+  `ReasoningChatOpenAI` / `ReasoningDeepSeekChat` aggregate their own
+  `_stream`/`_astream` back into one `ChatResult` when the flag is on
+  (`_AggregateForcedStreaming`); `streaming=False` delegates untouched.
+  With the switch ON every `openai`-family model is built through
+  `ReasoningChatOpenAI` (its reasoning overrides are no-ops for a non-GLM
+  model), so forced streaming works for any OpenAI-compatible gateway; with it
+  OFF a non-GLM model keeps `init_chat_model` exactly as before.
 - **Sampling-time repetition penalties** — every chat family carries a
   `*_FREQUENCY_PENALTY` / `*_PRESENCE_PENALTY` pair in `.models` (main,
   auxiliary, TaskFlow, compression). Empty uses the global
@@ -3220,6 +3239,12 @@ agent (`server.service.messages.async_generate`) over a self-designed task set,
 judges every task with that repository's own `python -m pytest`, fails a task
 whose diff touched the tests, pins the thinking switch, and reports provider
 failures as invalid runs (excluded from the pass rate) instead of capability.
+External-bench binding also honours `SHERRY_EVAL_SLIM_PROMPT=true`
+(`evals/external_bench.py::bind_external_session`): the session is marked with
+`StateKey.WORKSPACE_SKIP_SKILLS` and `workspace/prompt_builder.py` drops the
+skills index AND the `## Skill References` block from the cached prompt (the
+tools' own schemas describe the benchmark work). Opt-in, read only at binding,
+fail-open; the persona and the file-reference block stay.
 The suites that repoint `config.path.WORKSPACE_DIR` through
 `SHERRY_WORKSPACE_DIR` (coding_capability, deepswe, terminal_bench,
 agentbench, toolbench) re-exec in their own process; `baseline.json` next to

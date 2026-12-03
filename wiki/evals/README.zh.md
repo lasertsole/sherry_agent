@@ -44,6 +44,11 @@ SHERRY_EVAL_CONTAINER_BIN=podman uv run --no-sync python evals/deepswe/suite.py 
 `--http-proxy=false` 创建（podman 会把宿主代理注入每个容器，死代理会让基准自身的 localhost
 测试失败），verifier 用 `--network none` 构建（WSL2 没有 nftables，构建期的 bridge 建不起来）。
 
+`SHERRY_EVAL_SLIM_PROMPT=true` 会在会话绑定时（经 `StateKey.WORKSPACE_SKIP_SKILLS`）从缓存
+系统提示词中去掉技能索引与 `## Skill References` 块，基准运行因此不必为任务用不到的技能描述
+付费；人格与文件引用块保留。该开关只在绑定阶段读取一次，读取失败时保留技能索引（fail-open），
+不影响产品面。
+
 每次运行写入 `evals/results/deepswe/<run_id>/`，包含 `eval_report.json` 和各任务 diff。该目录
 被 gitignore；本 wiki 记录稳定的结论。
 

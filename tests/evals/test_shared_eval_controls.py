@@ -408,3 +408,22 @@ def test_delegation_pressure_product_default_unchanged(monkeypatch):
     assert core._active("user-session") is True
     monkeypatch.setitem(core.DELEGATION_PRESSURE, "enabled", False)
     assert core._active("user-session") is False
+
+
+def test_set_session_slim_prompt_is_env_gated(monkeypatch):
+    from evals.shared.eval_session import set_session_slim_prompt
+    from runtime.session.state_keys import StateKey
+
+    writes: list[tuple[str, object, object]] = []
+    monkeypatch.setattr(
+        "server.service.session_settings_service._write_value",
+        lambda sid, key, value: writes.append((sid, key, value)),
+    )
+
+    monkeypatch.setenv("SHERRY_EVAL_SLIM_PROMPT", "false")
+    assert set_session_slim_prompt("evals-slim-1") is False
+    monkeypatch.setenv("SHERRY_EVAL_SLIM_PROMPT", "true")
+    assert set_session_slim_prompt("evals-slim-1") is True
+    assert set_session_slim_prompt("") is False
+
+    assert writes == [("evals-slim-1", StateKey.WORKSPACE_SKIP_SKILLS, True)]

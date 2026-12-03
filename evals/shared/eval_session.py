@@ -12,6 +12,7 @@ the server -- the shared-package contract.
 from __future__ import annotations
 
 import logging
+import os
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +24,29 @@ def set_session_yolo(session_id: str) -> None:
     from agent.middlewares.humanInTheLoop.approval import set_session_yolo as _grant
 
     _grant(str(session_id))
+
+
+def set_session_slim_prompt(session_id: str) -> bool:
+    """Apply ``SHERRY_EVAL_SLIM_PROMPT`` to one session (fail-open).
+
+    The opt-in env switch drops the skills index from the cached system prompt
+    (``StateKey.WORKSPACE_SKIP_SKILLS``); returns whether it was written. A
+    write failure is swallowed: benchmark binding must not fail on a prompt
+    nicety.
+    """
+    if not session_id:
+        return False
+    if os.getenv("SHERRY_EVAL_SLIM_PROMPT", "").strip().lower() not in ("true", "1", "yes"):
+        return False
+    try:
+        from runtime.session.state_keys import StateKey
+        from server.service.session_settings_service import _write_value
+
+        _write_value(str(session_id), StateKey.WORKSPACE_SKIP_SKILLS, True)
+    except Exception:  # noqa: BLE001 - an optional prompt switch must not break a run
+        logger.exception("slim-prompt switch failed for %s", session_id)
+        return False
+    return True
 
 
 def set_session_experience_extraction(session_id: str, *, enabled: bool = True) -> None:

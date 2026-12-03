@@ -53,6 +53,12 @@ SHERRY_EVAL_CONTAINER_BIN=podman uv run --no-sync python evals/deepswe/suite.py 
 死んだプロキシがあると benchmark 自身の localhost テストが落ちます）、verifier は
 `--network none` でビルドします（WSL2 には nftables がなく、ビルド時の bridge を作れません）。
 
+`SHERRY_EVAL_SLIM_PROMPT=true` はセッションのバインド時に（`StateKey.WORKSPACE_SKIP_SKILLS`
+経由で）キャッシュ済みシステムプロンプトからスキル索引と `## Skill References` ブロックを
+外します。ベンチマークのタスクが使わないスキル説明の分を払わずに済み、ペルソナとファイル
+参照ブロックは残ります。読み取りはバインド時の一度だけで、読み取り失敗時はスキル索引を
+残します（fail-open）。製品側の挙動には影響しません。
+
 各実行は `evals/results/deepswe/<run_id>/` に `eval_report.json` とタスクごとの diff を
 書き出します。ディレクトリは gitignore され、この wiki には安定した結論だけを残します。
 
