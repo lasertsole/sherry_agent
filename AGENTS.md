@@ -190,7 +190,13 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     >=1 level, budgets positive and under the context window) and it
   │     overrides the declarative map outright — it rides into the variant AND
   │     into the memory review's cache-warm rebuild (the published descriptor
-  │     carries it). Anthropic has an adaptive branch, Bedrock splits Claude
+  │     carries it). Its `extra-body-thinking` wire format is the one shape a
+  │     dotted field cannot express (a string and an integer sibling): it emits
+  │     an Anthropic-shaped `extra_body.thinking` block whose per-level
+  │     `thinking_budgets[n]` lands as `budget_tokens` — and that budget is also
+  │     the `max_tokens` headroom — so a non-Anthropic gateway speaking that
+  │     block is served per session without an env switch. Anthropic has an
+  │     adaptive branch, Bedrock splits Claude
   │     from GPT, and the headroom scales per level via
   │     REASONING_BUDGET["thinking_budgets"]. The middleware also refreshes the
   │     frozen memory snapshot when the request configuration changes: a
@@ -3257,6 +3263,7 @@ each suite is the version-controlled reference (threshold + model id).
   `tests/scripts/test_check_doc_language.py` pins prose findings, the per-language
   rules, the non-prose exemptions, the allowlist and the file selection.
 - **Docs parity** (`scripts/check_docs_parity.py`): gates every four-language README group on structure plus semantic metrics — link-target sets with per-target language variants (a translation that links a foreign README the EN reference does not link fails, while the language switcher and own-language links pass), per-section body-length ratio plus a non-empty check for even the smallest EN sections, a language-independent heading-marker sequence (inline code spans + link targets, order-canonicalized) that fails a heading reordered under an unchanged level sequence, and a per-section invariant-token multiset (code spans + file paths + ENV names + numbers, matched by substring so dropped backticks are not drift) that fails a long but stale translation which lost ≥2 code-span/path tokens or all of them. Section pairing matches headings by marker fingerprint first, then occurrence index (the index-fallback count and the marker-less-reorder residual limitation are printed in the summary). The ratio band is a calibration snapshot: `--calibrate` prints the per-language distribution and its margin, and `tests/scripts/test_check_docs_parity.py` pins the smallest legitimate ratio at ≥1.15× the band so a denser legitimate section turns the test red before the band silently narrows — re-run `--calibrate` and update the constants' comment before changing any band. Exempting a group via `ALLOWLIST` is a last resort: the reason must contain an explicit "Fixing the document(s) is wrong because …" clause followed by a substantive rationale, be ≥40 chars, and may not open with placeholder text; stale entries fail the gate, and tests pin the mapping empty so every addition requires an explicit test edit
+- **Client i18n alignment (pre-commit)**: `i18n-align` hook (`scripts/hooks/i18n-align.sh` → `client/scripts/check-i18n-align.mjs`, also `pnpm run check:i18n`) gates every commit touching `client/app/i18n/locales/**` or an SFC. Default mode checks (1) the four central locale files share the exact flattened key set and (2) every `<i18n lang="json">` block declares all four languages with identical key structure — the regex/scope mirrors `i18nBlocks.test.ts` (lookbehind rejects `emit('send')`-style false positives; only static quoted keys count). Static `t()`/`tm()`/`safeT()`/`$t()` key resolution runs only with `I18N_STRICT=1` (hook passes `--strict`), kept opt-in until legacy key drift is cleared; the vitest gate already enforces resolution on every unit run. Test evidence lives in `client/scripts/check-i18n-align.test-report.md`.
 - **Commits**: angular conventional (commitlint enforced), pathspec-only (`git commit -- <files>`)
 - **File naming**: snake_case enforced by pre-commit hook
 - **Line length**: 100 chars (ruff)

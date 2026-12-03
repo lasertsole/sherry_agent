@@ -129,6 +129,17 @@ repos:
         files: ^client/
         types_or: [ts, tsx, vue, javascript, jsx]
         stages: [pre-commit]
+      # Phase 3: i18n alignment — locale key parity + SFC <i18n> language
+      # coverage always run; static t()/tm() key resolution runs under
+      # I18N_STRICT=1 (opt-in until the legacy missing-key backlog is cleared).
+      - id: i18n-align
+        name: i18n alignment (locales + SFC blocks)
+        entry: bash scripts/hooks/i18n-align.sh
+        language: system
+        pass_filenames: false
+        require_serial: true
+        files: ^client/(app/i18n/locales/.*\.json|app/.*\.vue)$
+        stages: [pre-commit]
 
   # ---- commit message: commitlint (Angular convention) --------------------
   - repo: local

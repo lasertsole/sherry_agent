@@ -8,6 +8,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "typecheck": "vue-tsc --noEmit -p .nuxt/tsconfig.app.json",
+    "check:i18n": "node scripts/check-i18n-align.mjs",
     "postinstall": "nuxt prepare",
     "test": "vitest run",
     "test:unit": "vitest run --exclude '**/*.integration.test.ts'",

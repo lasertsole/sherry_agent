@@ -263,8 +263,8 @@ export default defineConfig([
     }
   },
   {
-    // Packaged E2E runner scripts are CLI tools: stdout is the report.
-    files: ['e2e/**/*.mjs'],
+    // Packaged E2E + guard scripts are CLI tools: stdout is the report.
+    files: ['e2e/**/*.mjs', 'scripts/**/*.mjs'],
     rules: {
       'no-console': 'off'
     }
