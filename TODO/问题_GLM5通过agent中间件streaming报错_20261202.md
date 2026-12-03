@@ -50,3 +50,5 @@ extra_body: {'thinking': {'type': 'low'}}
 1. 配置层面：在 `.models` 里设一个标志禁用 thinking floor
 2. 代码层面：在 `reasoning_payload.py` 的 thinkingLevelMap 里对 GLM-5.1 通过InferHub 代理时不加 floor
 3. 最简单：在 model_config 里清空 `frequency_penalty`/`presence_penalty` 并不传 thinking extra_body
+
+> 2026-12-03 定案：以上都不是最终方案。落地的是**按 session 的自定义思考映射**（`wire_format: "extra-body-thinking"`：等级写 `extra_body.thinking.type`，按级别补 `budget_tokens`），不经任何环境变量、也不按 provider 字符串嗅探。

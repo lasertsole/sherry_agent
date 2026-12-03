@@ -61,6 +61,6 @@ solution patch 是已知正确的答案（Linux 上 GOLD PASS）。在 Windows �
 但 ZCode 在 Windows 上测试环境不完整（deps 安装失败），需要在 Linux 上才能验证完整 GOLD PASS。
 
 **Sherry 要达到 ZCode 的效果需要修**：
-1. ~~ThinkingControl thinking floor 兼容性~~（已定位，需正式修）
+1. ~~ThinkingControl thinking floor 兼容性~~（已修：按 session 的自定义思考映射，`wire_format: "extra-body-thinking"`）
 2. InferHub 代理长上下文性能问题（无法修，换 provider）
 3. 或直接在 Linux 主机上用真 DeepSeek API
