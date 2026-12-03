@@ -96,26 +96,11 @@ def test_small_savings_are_discarded():
     assert updated is messages
 
 
-def test_idle_trigger_ignores_token_pressure():
+def test_trigger_requires_token_pressure():
     messages = _conversation(count=2)
-    assert (
-        resolve_microcompact_trigger(
-            messages,
-            auto_compact_threshold=10**9,
-            last_assistant_completed_at_ms=0,
-            now_ms=61 * 60_000,
-        )
-        == "time_based"
-    )
-    assert (
-        resolve_microcompact_trigger(
-            messages,
-            auto_compact_threshold=10**9,
-            last_assistant_completed_at_ms=0,
-            now_ms=59 * 60_000,
-        )
-        is None
-    )
+    assert resolve_microcompact_trigger(messages, auto_compact_threshold=10**9) is None
+    assert resolve_microcompact_trigger(messages, auto_compact_threshold=1_000) == "token_pressure"
+    assert resolve_microcompact_trigger(messages, auto_compact_threshold=0) is None
 
 
 def test_disabled_config_is_a_no_op(monkeypatch: pytest.MonkeyPatch):

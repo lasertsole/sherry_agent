@@ -8,7 +8,6 @@ T3 post-response re-check and the T4/T5 forced-recovery ring.
 # share the route tables and token estimators; splitting the triggers from the
 # dispatch they drive would scatter one cohesive routing unit across modules.
 
-import time
 from collections.abc import Awaitable, Callable
 from typing import Any, NamedTuple, cast
 
@@ -792,7 +791,6 @@ class OverflowMixin:
         while True:
             try:
                 response = handler(request)
-                self._mark_assistant_completed(session_id)
                 return response
             except Exception as exc:  # noqa: BLE001 - classify, then re-raise
                 # NOT BaseException: CancelledError must propagate untouched
@@ -836,7 +834,6 @@ class OverflowMixin:
         while True:
             try:
                 response = await handler(request)
-                self._mark_assistant_completed(session_id)
                 return response
             except Exception as exc:  # noqa: BLE001 - classify, then re-raise
                 # NOT BaseException: CancelledError must propagate untouched
@@ -868,15 +865,6 @@ class OverflowMixin:
                         compression_exc,
                     )
                     raise exc from compression_exc
-
-    def _mark_assistant_completed(self, session_id: str) -> None:
-        """Record the wall clock of the last successful model response.
-
-        Microcompact's idle trigger compares against this process-local stamp;
-        a fresh process starts empty, so the time trigger simply stays off until
-        the first completed call.
-        """
-        self._last_assistant_completed_ms[session_id] = time.monotonic() * 1000
 
     def _t1_state_update(self, request: ModelRequest[ContextT]) -> dict[str, Any]:
         """Translate a T1-dispatched request into a before_agent state update.

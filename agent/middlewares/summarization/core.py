@@ -290,8 +290,6 @@ class Summarization(
         self._need_update_system_prompt = need_update_system_prompt
         self._compress_last_turn: bool = False
         self._compaction_just_happened: bool = False
-        # Process-local completion clock for microcompact's idle trigger.
-        self._last_assistant_completed_ms: dict[str, float] = {}
 
         self._effectiveness_tracker = CompressionEffectivenessTracker(self._estimate_tokens)
         self._truncator = MessageTruncator()

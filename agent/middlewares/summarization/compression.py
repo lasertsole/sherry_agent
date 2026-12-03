@@ -11,7 +11,6 @@ behaviour. The multi-strategy pipeline belongs beside them.
 
 import asyncio
 import re
-import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -519,8 +518,6 @@ class CompressionMixin:
         current, reduced = maybe_local_microcompact(
             current,
             auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2,
-            last_assistant_completed_at_ms=self._last_assistant_completed_ms.get(session_id),
-            now_ms=time.monotonic() * 1000,
         )
         total_reduced += reduced
         if reduced > 0:
