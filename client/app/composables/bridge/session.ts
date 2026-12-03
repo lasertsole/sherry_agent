@@ -2,8 +2,9 @@
  * Session-scoped bridge calls: history, session clear and subagent run
  * management (background tasks).
  *
- * Native (Tauri) mode mirrors the REST endpoints through IPC commands; browser
- * mode hits the Python REST API directly.
+ * Session history/clear still use registered Tauri IPC commands with a REST
+ * fallback. Subagent run management always hits the Python REST API directly —
+ * there are no matching native commands registered in src-tauri.
  *
  * @module bridge/session
  */
@@ -217,8 +218,8 @@ export async function deleteSideChat(sessionId: string, parentSessionId?: string
 /**
  * Fetch the list of sub-agent runs spawned under a session (background tasks).
  *
- * In Tauri mode this calls the matching IPC command; in browser mode it hits
- * the Python `GET /subagents/runs` endpoint directly.
+ * Uses the Python `GET /subagents/runs` endpoint directly in both browser and
+ * Tauri webview mode (no native command is registered for this route).
  *
  * @param sessionId Session whose descendant sub-agent runs should be returned.
  * @param scope "descendants" (default) returns the full spawned tree;
@@ -228,10 +229,6 @@ export async function fetchSubagentRuns(
   sessionId: string,
   scope: 'descendants' | 'controller' = 'descendants'
 ): Promise<SubagentRun[]> {
-  const native = await invokeNative<{ runs: SubagentRun[] }>('subagent_runs', {
-    request: { session_id: sessionId, scope }
-  });
-  if (native !== null) return native.value.runs ?? [];
   const res = await fetchApiPayload<{ runs?: SubagentRun[] }>({
     url: '/subagents/runs',
     opts: { session_id: sessionId, scope },
@@ -247,16 +244,12 @@ export async function fetchSubagentRuns(
  * Used to perform a scoped refresh of only the currently focused task tree box,
  * instead of re-fetching the whole session.
  *
- * In Tauri mode this calls the matching IPC command; in browser mode it hits
- * the Python `GET /subagents/runs?run_id=...` endpoint directly.
+ * Uses the Python `GET /subagents/runs?run_id=...` endpoint directly in both
+ * browser and Tauri webview mode.
  *
  * @param runId The root run whose subtree (including itself) should be returned.
  */
 export async function fetchSubagentRunSubtree(runId: string): Promise<SubagentRun[]> {
-  const native = await invokeNative<{ runs: SubagentRun[] }>('subagent_runs', {
-    request: { run_id: runId }
-  });
-  if (native !== null) return native.value.runs ?? [];
   const res = await fetchApiPayload<{ runs?: SubagentRun[] }>({
     url: '/subagents/runs',
     opts: { run_id: runId },
@@ -272,17 +265,13 @@ export async function fetchSubagentRunSubtree(runId: string): Promise<SubagentRu
  * Permanently removes the root run plus all of its descendants from the
  * backend registry (in-memory + SQLite) and clears its attachments dir.
  *
- * In Tauri mode this calls the matching IPC command; in browser mode it hits
- * the Python `DELETE /subagents/runs` endpoint directly.
+ * Uses the Python `DELETE /subagents/runs` endpoint directly in both browser
+ * and Tauri webview mode.
  *
  * @param runId The root run id whose subtree should be removed.
  * @returns The number of runs removed from the backend.
  */
 export async function deleteSubagentRunSubtree(runId: string): Promise<number> {
-  const native = await invokeNative<{ success: boolean; removed: number }>('subagent_run_delete', {
-    request: { run_id: runId }
-  });
-  if (native !== null) return native.value?.removed ?? 0;
   const res = await fetchApi<{ success?: boolean; removed?: number }>({
     url: '/subagents/runs',
     opts: { run_id: runId },
