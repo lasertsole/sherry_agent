@@ -53,6 +53,27 @@ class TestBuildFallbackChain:
 
         assert all(isinstance(c.model, NormalizingChatModel) for c in chain)
 
+    def test_candidates_use_the_shared_inner_model_decorator_chain(self, monkeypatch):
+        _set(
+            monkeypatch,
+            {"FALLBACK_LLM_1_NAME": "claude-sonnet", "FALLBACK_LLM_1_PROVIDER": "anthropic"},
+        )
+        from langchain_core.language_models.fake_chat_models import FakeListChatModel
+
+        calls: list[tuple[dict, str | None, str | None]] = []
+        sentinel = FakeListChatModel(responses=["ok"])
+
+        def fake_inner(config, *, provider=None, model_name=None):
+            calls.append((config, provider, model_name))
+            return sentinel
+
+        monkeypatch.setattr("models.LLMs.main_llm._build_inner_chat_model_from", fake_inner)
+        chain = build_fallback_chain()
+
+        assert len(chain) == 1
+        assert calls[0][1:] == ("anthropic", "claude-sonnet")
+        assert chain[0].model.inner is sentinel
+
     def test_unusable_candidate_skipped_without_raising(self, monkeypatch):
         _set(
             monkeypatch,

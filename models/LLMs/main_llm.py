@@ -479,7 +479,11 @@ def build_fallback_chain():
         }
         candidate_config = clean_client_kwargs(candidate_config)
         try:
-            inner = init_chat_model(**candidate_config)
+            # Same decorator chain as the primary path: GLM/DeepSeek keep
+            # reasoning_content round-trips and Anthropic keeps cache_control.
+            inner = _build_inner_chat_model_from(
+                candidate_config, provider=provider, model_name=name
+            )
         except Exception as exc:
             logger.warning("Skipping unusable fallback LLM {} ({}): {}", index, name, exc)
             index += 1

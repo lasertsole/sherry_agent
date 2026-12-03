@@ -81,7 +81,7 @@ class _FakeRegister:
 @pytest.fixture
 def registers(monkeypatch):
     """Swap both registers and keep the session idle unless a test says otherwise."""
-    import server.service.session_settings_service as settings_service
+    import server.service.session_settings_kv as settings_kv
 
     mem, db = _FakeRegister(), _FakeRegister()
     # Both tiers: the service's system-prompt invalidation walks them (a real-db
@@ -89,9 +89,9 @@ def registers(monkeypatch):
     # to prevent).
     monkeypatch.setattr(service, "state_register_mem", mem, raising=False)
     monkeypatch.setattr(service, "state_register_db", db, raising=False)
-    monkeypatch.setattr(settings_service, "state_register_mem", mem)
-    monkeypatch.setattr(settings_service, "state_register_db", db)
-    monkeypatch.setattr(settings_service, "is_session_busy", lambda sid: False)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: False)
     return mem, db
 
 
@@ -266,9 +266,10 @@ async def test_an_idle_session_writes_live_and_clears_the_parked_key(registers):
 
 @pytest.mark.asyncio
 async def test_a_busy_session_parks_the_choice_until_promotion(registers, monkeypatch):
+    import server.service.session_settings_kv as settings_kv
     import server.service.session_settings_service as settings_service
 
-    monkeypatch.setattr(settings_service, "_session_turn_active", lambda _sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
     payload = {"subagent_models": {"researcher": {"model": "deepseek-chat"}}}
 
     _cleaned, pending = await service.apply_agent_config_choice("sess-b", payload)
@@ -329,10 +330,11 @@ async def test_a_live_write_clears_the_cached_system_prompt(registers):
 @pytest.mark.asyncio
 async def test_a_parked_write_clears_it_at_promotion(registers, monkeypatch):
     """Mid-turn the cache must survive (the live key is still the old value)."""
+    import server.service.session_settings_kv as settings_kv
     import server.service.session_settings_service as settings_service
 
     mem, db = registers
-    monkeypatch.setattr(settings_service, "_session_turn_active", lambda _sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
     mem.set_state("sess-q", str(StateKey.SYSTEM_PROMPT), "CACHED-PROMPT")
 
     _cleaned, pending = await service.apply_agent_config_choice(

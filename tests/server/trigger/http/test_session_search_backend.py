@@ -12,6 +12,7 @@ import json
 
 import pytest
 
+from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
 from server.trigger.http import session_settings as session_settings_http
 
@@ -49,9 +50,9 @@ class _FakeRegister:
 @pytest.fixture
 def registers(monkeypatch):
     mem, db = _FakeRegister(), _FakeRegister()
-    monkeypatch.setattr(service, "state_register_mem", mem)
-    monkeypatch.setattr(service, "state_register_db", db)
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: False)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: False)
     # The tool resolves the preferred backend through `from runtime import
     # state_register_mem`, which reads the PACKAGE attribute — patch that too so
     # the read path under test sees the same register the service writes to.
@@ -239,8 +240,8 @@ def test_get_rejects_a_traversal_session(registers, monkeypatch):
 
 def test_put_then_get_roundtrip(registers, monkeypatch):
     _wire_http(monkeypatch)
-    monkeypatch.setattr(service, "_session_turn_active", lambda sid: False)
-    monkeypatch.setattr(service, "_apply_session_choice", _idle_apply)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda sid: False)
+    monkeypatch.setattr(settings_kv, "apply_session_choice", _idle_apply)
 
     put = asyncio.run(
         session_settings_http.put_search_backend_handler(
@@ -265,7 +266,7 @@ def test_put_null_clears_the_choice(registers, monkeypatch):
     from runtime.session.state_keys import StateKey
 
     _wire_http(monkeypatch)
-    monkeypatch.setattr(service, "_apply_session_choice", _idle_apply)
+    monkeypatch.setattr(settings_kv, "apply_session_choice", _idle_apply)
     mem, _db = registers
     mem.set_state("s6", StateKey.SEARCH_BACKEND, "searxng")
 
@@ -321,7 +322,7 @@ def test_put_rejects_a_traversal_session(registers):
 
 async def _idle_apply(session_id, *, live_key, pending_key, value, write_live):
     """The real applier with the busy check removed (idle path)."""
-    if not session_id or not service.is_safe_session_id(session_id):
+    if not session_id or not settings_kv.is_safe_session_id(session_id):
         raise ValueError("invalid session_id")
     if value is None:
         service._delete_value(session_id, live_key)
@@ -339,7 +340,7 @@ async def _parked_apply(session_id, *, live_key, pending_key, value, write_live)
 
 def test_a_mid_turn_choice_is_parked_and_reported(registers, monkeypatch):
     _wire_http(monkeypatch)
-    monkeypatch.setattr(service, "_apply_session_choice", _parked_apply)
+    monkeypatch.setattr(settings_kv, "apply_session_choice", _parked_apply)
 
     resp = asyncio.run(
         session_settings_http.put_search_backend_handler(
@@ -355,7 +356,7 @@ def test_a_mid_turn_choice_is_parked_and_reported(registers, monkeypatch):
     assert mem.data[("s9", "search_backend_pending")] == {"value": "searxng"}
 
     # While the turn runs the panel already shows the picked value as pending.
-    monkeypatch.setattr(service, "_session_turn_active", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda sid: True)
     state = service.get_search_backend_state("s9")
     assert state["backend"] == "searxng"
     assert state["pending"] is True

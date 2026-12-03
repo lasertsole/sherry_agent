@@ -1,12 +1,16 @@
 """Core event bus for the subagent subsystem internal messaging.
 
 Replaces the project-wide MessageBus dependency with a dedicated async queue
-owned entirely by the subagent system.
+owned entirely by the subagent system. Publishers may run on any thread or
+event loop: a wake-up is scheduled on the consumer's own loop instead of
+binding the bus itself to one loop.
 """
 
 from __future__ import annotations
 
 import asyncio
+import collections
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -38,18 +42,21 @@ class InboundMessage:
 
 
 class EventBus:
-    """Async event queue for subagent-internal message delivery.
+    """Thread-safe async event queue for subagent-internal message delivery.
 
-    Uses a thread-safe collections.deque as the backing store so that
-    publish and consume can happen on different event loops / threads
-    without "bound to a different event loop" errors.
+    ``publish_internal`` appends under a mutex and wakes exactly one blocked
+    consumer by scheduling ``Future.set_result`` on that consumer's loop with
+    ``call_soon_threadsafe``. No loop is bound at construction, so publishing
+    from a worker thread or a different loop stays safe and an idle bus costs
+    no CPU.
     """
 
     def __init__(self) -> None:
-        import collections
-
         self._buffer: collections.deque[InboundMessage] = collections.deque()
-        self._lock = asyncio.Lock()
+        self._mutex = threading.Lock()
+        self._waiters: collections.deque[tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]] = (
+            collections.deque()
+        )
 
     # ------------------------------------------------------------------
     # Public API
@@ -57,7 +64,11 @@ class EventBus:
 
     async def publish_internal(self, msg: InboundMessage) -> None:
         """Publish an internal inbound message to the sub-agent event bus."""
-        self._buffer.append(msg)
+        with self._mutex:
+            self._buffer.append(msg)
+            waiter = self._waiters.popleft() if self._waiters else None
+        if waiter is not None:
+            self._wake(waiter)
         logger.debug(
             "EventBus.publish_internal: channel={}, session_id={}, content_length={}",
             msg.channel,
@@ -66,27 +77,57 @@ class EventBus:
         )
 
     async def consume(self) -> InboundMessage:
-        """Consume the next message (blocks until available).
-
-        Polls the buffer with short sleeps when empty. This avoids
-        asyncio.Event / asyncio.Queue cross-loop binding issues.
-        """
+        """Consume the next message, blocking without polling until one arrives."""
         while True:
-            if self._buffer:
-                msg = self._buffer.popleft()
+            loop = asyncio.get_running_loop()
+            waiter: asyncio.Future[None] | None = None
+            with self._mutex:
+                if self._buffer:
+                    msg = self._buffer.popleft()
+                else:
+                    msg = None
+                    waiter = loop.create_future()
+                    self._waiters.append((loop, waiter))
+            if msg is not None:
                 logger.debug(
                     "EventBus.consume: channel={}, session_id={}, remaining={}",
                     msg.channel,
                     msg.session_id,
-                    len(self._buffer),
+                    self.size,
                 )
                 return msg
-            await asyncio.sleep(0.05)
+            try:
+                assert waiter is not None
+                await waiter
+            except asyncio.CancelledError:
+                # A published message stays in the buffer for the next consumer;
+                # only this consumer's registration is withdrawn.
+                with self._mutex:
+                    try:
+                        self._waiters.remove((loop, waiter))
+                    except ValueError:
+                        pass
+                raise
 
     @property
     def size(self) -> int:
         """Number of pending messages in the buffer."""
-        return len(self._buffer)
+        with self._mutex:
+            return len(self._buffer)
+
+    @staticmethod
+    def _wake(waiter: tuple[asyncio.AbstractEventLoop, asyncio.Future[None]]) -> None:
+        """Schedule a wake-up on the waiter's loop, tolerating a closed loop."""
+        loop, future = waiter
+
+        def resolve() -> None:
+            if not future.done():
+                future.set_result(None)
+
+        try:
+            loop.call_soon_threadsafe(resolve)
+        except RuntimeError:  # pragma: no cover - consumer loop already closed
+            logger.debug("EventBus: dropping wake-up for a closed consumer loop")
 
 
 # ------------------------------------------------------------------

@@ -8,7 +8,9 @@ from typing import Any
 import pytest
 
 from runtime import StateKey
+from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
+from server.service import token_budget_service as budget_service
 
 pytestmark = [pytest.mark.unit]
 
@@ -44,9 +46,9 @@ async def _null_lock(_session_id: str):
 @pytest.fixture()
 def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegister]:
     mem, db = _FakeRegister(), _FakeRegister()
-    monkeypatch.setattr(service, "state_register_mem", mem)
-    monkeypatch.setattr(service, "state_register_db", db)
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: False)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
         "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
     )
@@ -74,7 +76,7 @@ async def test_apply_busy_parks_then_promotes(registers, monkeypatch: pytest.Mon
     def _busy(_sid: str) -> bool:
         return True
 
-    monkeypatch.setattr(service, "_session_turn_active", _busy)
+    monkeypatch.setattr(settings_kv, "turn_active", _busy)
     pending = await service.apply_token_budget_choice(SESSION, 9000)
 
     assert pending is True
@@ -95,7 +97,7 @@ async def test_a_promoted_cap_clears_the_exhausted_latch(registers, monkeypatch)
     await service.apply_token_budget_choice(SESSION, 1000)
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USED, 1000)
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_LIMITED, True)
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
 
     await service.apply_token_budget_choice(SESSION, 5000)
     service.promote_pending_settings_sync(SESSION)
@@ -157,7 +159,7 @@ async def test_state_reports_inheritance_and_the_app_default(
     registers, monkeypatch: pytest.MonkeyPatch
 ):
     # The service holds its own reference to the helper (module-scope import).
-    monkeypatch.setattr(service, "default_token_cap", lambda: 9000)
+    monkeypatch.setattr(budget_service, "default_token_cap", lambda: 9000)
 
     state = service.get_token_budget_state(SESSION)
     assert state["inherited"] is True
@@ -188,7 +190,7 @@ async def test_apply_turn_cap_inherits_and_reports_its_own_state(
     registers, monkeypatch: pytest.MonkeyPatch
 ):
     mem, _db = registers
-    monkeypatch.setattr(service, "default_turn_cap", lambda: 5000)
+    monkeypatch.setattr(budget_service, "default_turn_cap", lambda: 5000)
 
     pending = await service.apply_turn_token_budget_choice(SESSION, 2000)
     assert pending is False
