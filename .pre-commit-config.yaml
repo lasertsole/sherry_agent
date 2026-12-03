@@ -129,11 +129,11 @@ repos:
         files: ^client/
         types_or: [ts, tsx, vue, javascript, jsx]
         stages: [pre-commit]
-      # Phase 3: i18n alignment — locale key parity + SFC <i18n> language
-      # coverage always run; static t()/tm() key resolution runs under
-      # I18N_STRICT=1 (opt-in until the legacy missing-key backlog is cleared).
+      # Phase 3: i18n alignment — one shared core checks locale parity,
+      # value language, SFC <i18n> blocks and static key resolution. The vitest
+      # gate imports the same core, so the two gates cannot drift.
       - id: i18n-align
-        name: i18n alignment (locales + SFC blocks)
+        name: i18n alignment (unified gate)
         entry: bash scripts/hooks/i18n-align.sh
         language: system
         pass_filenames: false

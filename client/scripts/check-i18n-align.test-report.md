@@ -1,45 +1,44 @@
-# i18n 对齐守卫 — 测试报告
+# i18n 对齐统一检查 — 测试报告
 
 日期：2026-12-03
 
-## 背景与目标
+## 目标与结果
 
-执行 `TODO/计划_前端i18n对齐pre-commit守卫_20261203.md`，并用
-`TODO/计划_前端QC检查问题修复_20261203.md` 的 i18n 问题作为测试输入。
+把原来分散在 `locales.test.ts`、`i18nBlocks.test.ts` 和 pre-commit 脚本中的规则**取并集**，合并为一个实现：`client/scripts/i18n-align-core.mjs`。vitest 与 pre-commit CLI 都调用它，删除了旧的两份测试和 `locale-language.ts`，不再有 `--strict` / `I18N_STRICT` 双模式。
 
-## 实现（偏离计划之处及原因）
+## 统一后的规则（并集）
 
-| 计划要求 | 实际实现 | 原因 |
+1. 四个中央 locale 的扁平 key 集合、插值占位符、根命名空间与 zh 基准一致。
+2. 中央值语言正确：`en` 不含 CJK，`ja`/`ko` 不含简体专用字。
+3. 每个 SFC `<i18n lang="json">` 块声明四语、块内 key 结构一致、值语言正确。
+4. SFC 内静态 `t()` / `tm()` / `safeT()` / `$t()` key 必须能在中央 locale 或本文件内联块中解析。静态引用正则保留原 lookbehind（不误报 `emit('send')` 之类方法调用），动态 key 不在范围内。
+
+## 隔离 fixture 验证
+
+在临时目录中构造最小 `client/` + 共享 `scripts/data/simplified_chinese_only.txt`，逐项注入违规并确认被拦截：
+
+| # | 注入违规 | 拦截结果 |
 |---|---|---|
-| `client/scripts/check-i18n-align.mjs` | ✅ 实现 | 修正了示例代码的 `Set.addAll`（不存在）bug：改为递归 `out.add()`；正则复用现有 `i18nBlocks.test.ts` 的 lookbehind 版本，避免 `emit('send')` 类误报；`<i18n>` 块额外检查四语键结构一致 |
-| `client/package.json` 加 `check:i18n` | ✅ 实现 | `pnpm run check:i18n`，支持 `--strict` 通过脚本透传 |
-| `client/.husky/pre-commit` + husky devDep | ❌ 改为 `.pre-commit-config.yaml` + `scripts/hooks/i18n-align.sh` | 项目实际使用根级 pre-commit 框架（ruff/eslint/commitlint 都在其中），无 husky；照搬 husky 不会生效 |
-| 检查3默认关闭，`--strict` 开启 | ✅ 实现 | hook 默认只跑检查1+2；`I18N_STRICT=1` 时 hook 加 `--strict` |
+| 1 | `en.json` 多出 key | `extra keys` ✅ |
+| 2 | `ja.json` 值缺少 `{name}` 占位符 | `placeholder mismatch at greeting.hello` ✅ |
+| 3 | `ko.json` 根命名空间改写 | `root namespaces differ` ✅ |
+| 4 | `en.json` 值含中文 | `CJK in English value` ✅ |
+| 5 | `ja.json` 值含简体专用字 | `Simplified-only characters` ✅ |
+| 6 | SFC `<i18n>` 块只写 en/zh | `missing locales ja, ko` ✅ |
+| 7 | SFC 块 ja 少一个 key | `key parity mismatch` ✅ |
+| 8 | SFC 块 en 值含中文 | `CJK in English value` ✅ |
+| 9 | `t('missing.key')` | `unresolved static key missing.key` ✅ |
+| 10 | `safeT('missing.safe')` + `$t('missing.dollar')` | 两个 key 均被拦截 ✅ |
 
-## QC 报告的 534 缺失 key：核验结论
+基线 fixture 无违规时 `issues` 为空。
 
-QC 报告称组件中 534 个 `t()` key 在四个 locale 中缺失。独立扫描当前代码：
+## 真实仓库验证
 
-- locale 键数：en/zh/ja/ko 各 **846**，键集完全一致。
-- 组件静态 `t()` 引用：**1443 个，0 个缺失**（与现有 `i18nBlocks.test.ts` 的静态键解析测试一致，该测试 4 项全过）。
-- QC 点名的 `auth.account.save`、`budget.title`、`lspConfig.save` 确实不在 locale 中，**但当前没有任何组件引用它们**。
+- `node client/scripts/check-i18n-align.mjs` → `✓ i18n alignment passed (4 locales, 846 keys, 119 SFCs, 1443 static refs)`
+- `vitest run app/composables/__tests__/i18n-align.test.ts` → 1 file / 1 test passed
+- `pre-commit run i18n-align --all-files` → Passed
+- ESLint on `i18n-align-core.mjs` / `check-i18n-align.mjs` / `i18n-align.test.ts` → clean
 
-结论：QC 的 534 是**过期/误报数据**（疑似扫描了旧版本或把非翻译调用计入）。守卫仍以这些 key 作为 strict 模式的测试输入，确认能被拦截。
+## QC 报告的 534 缺失 key
 
-## 测试结果
-
-使用隔离 fixture（`/tmp/i18n-guard-fixture`，最小 locale + 含问题和修复的 `.vue`）：
-
-| # | 验收条件 | 输入 | 结果 |
-|---|---|---|---|
-| 1 | en 加 key、zh 不加 | fixture en 注入 `auth.newKey` | ✅ 报错 `zh.json missing (1): auth.newKey`（ja/ko 同样） |
-| 2 | `<i18n>` 块只写 en/zh | fixture 块缺 ja/ko | ✅ 报错 `block #1: ja, ko` |
-| 3 | strict 模式用缺失 key | `t('auth.account.save')`、`t('budget.title')`（QC 点名） | ✅ 报错两项 missing translation keys |
-| 4 | 全部对齐 | 补齐四语 + 移除缺失引用 | ✅ 默认与 strict 均通过 |
-
-真实仓库验证：
-
-- `uv run --no-sync pre-commit run i18n-align --all-files` → **Passed**。
-- 临时在 `en.json` 注入哨兵 key 后再次运行 → **Failed**，输出 `zh/ja/ko.json missing: __i18n_guard_probe__.probe`；恢复后重新 Passed，locale 文件 git diff 为空。
-
-当前真实代码：默认模式 `✓ i18n alignment passed (4 locales, 846 keys, 119 SFCs)`；strict 模式同样通过。
+前端 QC 报告中的 `auth.account.save` / `budget.title` 等 534 个 key 属于过期或误报数据：当前代码四语各 846 个 key、1443 个静态引用、0 个缺失；这些 key 当前没有任何组件引用。统一检查以这些 key 作为 fixture 输入时可稳定拦截。
