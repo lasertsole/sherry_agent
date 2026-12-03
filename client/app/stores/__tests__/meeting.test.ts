@@ -107,4 +107,34 @@ describe('stores/meeting — mock mode (S4)', () => {
     expect(store.executionPlan).toBeNull();
     expect(store.currentSpeakerId).toBeNull();
   });
+
+  it('guards terminal transitions: no re-end, no execute after end', async () => {
+    const store = useMeetingStore();
+    await store.openMeeting('meeting-demo');
+    await store.confirmEnd();
+    expect(store.currentMeeting?.status).toBe('ended');
+
+    await store.confirmEnd();
+    await store.execute();
+    expect(store.currentMeeting?.status).toBe('ended');
+    expect(store.error).toContain('Cannot transition');
+  });
+
+  it('cancelMeeting produces the cancelled state from an active meeting', async () => {
+    const store = useMeetingStore();
+    await store.loadMeetings();
+    await store.openMeeting('meeting-demo');
+    await store.cancelMeeting();
+    expect(store.currentMeeting?.status).toBe('cancelled');
+    expect(store.meetings[0]?.status).toBe('cancelled');
+    expect(store.error).toBeNull();
+  });
+
+  it('interrupt explicitly resumes waiting_user to in_progress', async () => {
+    const store = useMeetingStore();
+    await store.openMeeting('meeting-demo');
+    store.currentMeeting!.status = 'waiting_user';
+    await store.interrupt('resume');
+    expect(store.currentMeeting?.status).toBe('in_progress');
+  });
 });
