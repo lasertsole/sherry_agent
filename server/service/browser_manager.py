@@ -40,7 +40,8 @@ from loguru import logger
 
 from pub.func.message.text_limits import MAX_INLINE_TEXT_CHARS
 from config.features import BROWSER_AGENT, BrowserAgentConfig
-from config.path import TEMP_DIR
+from config.path import SESSIONS_DIR, TEMP_DIR
+from runtime.session.project_dir import current_project_dir
 from server.service.browser_cdp import (
     CdpConnection,
     CdpError,
@@ -1051,6 +1052,513 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         )
         page.last_used = time.monotonic()
         return {"page": page.page_id, "scrolled": [float(delta_x), float(delta_y)]}
+
+    # ── element verbs (hover / select / check / drag / upload / wait / get) ──
+
+    def _ref_xpath(self, page: BrowserPage, ref: str) -> str:
+        """The xpath a snapshot stored for *ref*, or a readable refusal."""
+        xpath = page.refs.get(str(ref))
+        if not xpath:
+            raise ValueError(
+                f"unknown ref {ref!r} — take a fresh snapshot (refs die on navigation)"
+            )
+        return xpath
+
+    async def _eval_element(self, page: BrowserPage, ref: str, body: str) -> dict[str, Any]:
+        """Run *body* with ``el`` bound to the ref's element; JSON reply.
+
+        Every element verb is one JS round trip over the snapshot's xpath (the
+        same resolution ``click`` uses). A missing element answers
+        ``{ok:false, reason:"missing"}`` — the caller turns that into the
+        re-snapshot message instead of guessing at a coordinate.
+        """
+        script = (
+            "(() => { const el = document.evaluate(__XPATH__, document, null, "
+            "XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+            " if (!el) return JSON.stringify({ok:false, reason:'missing'});"
+            f"{body}"
+            " })()"
+        ).replace("__XPATH__", json.dumps(self._ref_xpath(page, ref)))
+        raw = await self._eval_raw(page, script, timeout=float(self.config["op_timeout_s"]))
+        try:
+            return json.loads(raw) if isinstance(raw, str) else {}
+        except (TypeError, ValueError):
+            return {}
+
+    def _require_element(self, outcome: dict[str, Any], ref: str) -> dict[str, Any]:
+        if not outcome.get("ok"):
+            reason = str(outcome.get("reason") or "unresolved")
+            if reason == "missing":
+                raise ValueError(f"ref {ref!r} no longer resolves — take a fresh snapshot")
+            raise ValueError(f"ref {ref!r}: {reason}")
+        return outcome
+
+    async def hover(
+        self,
+        session_id: str,
+        *,
+        ref: str | None = None,
+        x: float | None = None,
+        y: float | None = None,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Move the mouse over an element (ref) or a viewport point."""
+        page = self.page_for(session_id, page_id)
+        if ref:
+            outcome = self._require_element(
+                await self._eval_element(
+                    page,
+                    str(ref),
+                    " el.scrollIntoView({block:'center', inline:'center'});"
+                    " const r = el.getBoundingClientRect();"
+                    " return JSON.stringify({ok:true,"
+                    " x: r.left + r.width / 2, y: r.top + r.height / 2,"
+                    " tag: String(el.tagName).toLowerCase()});",
+                ),
+                str(ref),
+            )
+            x, y = float(outcome["x"]), float(outcome["y"])
+            label = str(ref)
+        elif x is None or y is None:
+            raise ValueError("browser(action='hover') needs a ref, or an x/y pair")
+        else:
+            label = f"{x},{y}"
+        await self._require_transport().call(
+            "Input.dispatchMouseEvent",
+            session=page.cdp_session,
+            type="mouseMoved",
+            x=float(x),
+            y=float(y),
+            timeout=float(self.config["op_timeout_s"]),
+        )
+        page.last_used = time.monotonic()
+        return {"page": page.page_id, "hovered": label}
+
+    async def select_option(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        value: str | None = None,
+        label: str | None = None,
+        option_index: int | None = None,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Choose an option of a native ``<select>`` (by value, label or index)."""
+        if value is None and label is None and option_index is None:
+            raise ValueError("browser(action='select') needs value, label, or option_index")
+        page = self.page_for(session_id, page_id)
+        body = (
+            " if (String(el.tagName).toLowerCase() !== 'select')"
+            "   return JSON.stringify({ok:false, reason:'not a <select> element'});"
+            " el.scrollIntoView({block:'center', inline:'center'});"
+            f" const wanted = {json.dumps(value)};"
+            f" const wantedLabel = {json.dumps(label)};"
+            f" const wantedIndex = {json.dumps(option_index)};"
+            " const options = Array.from(el.options || []);"
+            " let hit = null;"
+            " if (wantedIndex !== null) hit = options[wantedIndex] || null;"
+            " else if (wanted !== null) hit = options.find(o => o.value === wanted) || null;"
+            " else if (wantedLabel !== null)"
+            "   hit = options.find(o => String(o.label || o.text || '').trim() === wantedLabel)"
+            "      || null;"
+            " if (!hit) return JSON.stringify({ok:false, reason:'no matching option',"
+            " count: options.length});"
+            " if (!el.multiple) for (const o of options) o.selected = false;"
+            " hit.selected = true;"
+            " el.dispatchEvent(new Event('input', {bubbles:true}));"
+            " el.dispatchEvent(new Event('change', {bubbles:true}));"
+            " return JSON.stringify({ok:true, value: hit.value,"
+            " label: String(hit.label || hit.text || '').trim()});"
+        )
+        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
+        page.last_used = time.monotonic()
+        return {
+            "page": page.page_id,
+            "selected": outcome.get("value"),
+            "label": outcome.get("label") or "",
+        }
+
+    async def set_checked(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        checked: bool = True,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Check or uncheck a checkbox/radio (a click, so events fire)."""
+        page = self.page_for(session_id, page_id)
+        body = (
+            " const tag = String(el.tagName).toLowerCase();"
+            " const type = String(el.type || '').toLowerCase();"
+            " if (tag !== 'input' || (type !== 'checkbox' && type !== 'radio'))"
+            "   return JSON.stringify({ok:false, reason:'not a checkbox or radio'});"
+            f" const want = {'true' if checked else 'false'};"
+            " if (el.checked === want) return JSON.stringify({ok:true, checked: el.checked,"
+            " changed: false});"
+            " if (type === 'radio' && !want)"
+            "   return JSON.stringify({ok:false, reason:'a radio cannot be unchecked directly'});"
+            " el.scrollIntoView({block:'center', inline:'center'});"
+            " el.click();"
+            " return JSON.stringify({ok:true, checked: el.checked, changed: true});"
+        )
+        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
+        page.last_used = time.monotonic()
+        return {
+            "page": page.page_id,
+            "checked": bool(outcome.get("checked")),
+            "changed": bool(outcome.get("changed")),
+        }
+
+    async def drag(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        target_ref: str,
+        steps: int = 6,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Drag the element named by *ref* onto *target_ref* (mouse events)."""
+        page = self.page_for(session_id, page_id)
+        body = (
+            " const tgt = document.evaluate(__TARGET_XPATH__, document, null,"
+            " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+            " if (!tgt) return JSON.stringify({ok:false, reason:'target missing'});"
+            " tgt.scrollIntoView({block:'center', inline:'center'});"
+            " const a = el.getBoundingClientRect();"
+            " const b = tgt.getBoundingClientRect();"
+            " const visible = a.bottom > 0 && a.top < innerHeight"
+            "              && a.right > 0 && a.left < innerWidth;"
+            " if (!visible) return JSON.stringify({ok:false,"
+            "   reason:'the drag source is outside the viewport'});"
+            " return JSON.stringify({ok:true,"
+            " sx: a.left + a.width / 2, sy: a.top + a.height / 2,"
+            " tx: b.left + b.width / 2, ty: b.top + b.height / 2});"
+        )
+        # The target lookup needs its own xpath; resolve it before the JS call.
+        target_xpath = self._ref_xpath(page, str(target_ref))
+        body = body.replace("__TARGET_XPATH__", json.dumps(target_xpath))
+        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
+        transport = self._require_transport()
+        session = page.cdp_session
+        timeout = float(self.config["op_timeout_s"])
+        sx, sy = float(outcome["sx"]), float(outcome["sy"])
+        tx, ty = float(outcome["tx"]), float(outcome["ty"])
+        await transport.call(
+            "Input.dispatchMouseEvent",
+            session=session,
+            type="mouseMoved",
+            x=sx,
+            y=sy,
+            timeout=timeout,
+        )
+        await transport.call(
+            "Input.dispatchMouseEvent",
+            session=session,
+            type="mousePressed",
+            x=sx,
+            y=sy,
+            button="left",
+            buttons=1,
+            clickCount=1,
+            timeout=timeout,
+        )
+        for step in range(1, max(int(steps), 1) + 1):
+            ratio = step / (max(int(steps), 1) + 1)
+            await transport.call(
+                "Input.dispatchMouseEvent",
+                session=session,
+                type="mouseMoved",
+                x=sx + (tx - sx) * ratio,
+                y=sy + (ty - sy) * ratio,
+                button="left",
+                buttons=1,
+                timeout=timeout,
+            )
+        await transport.call(
+            "Input.dispatchMouseEvent",
+            session=session,
+            type="mouseReleased",
+            x=tx,
+            y=ty,
+            button="left",
+            buttons=0,
+            clickCount=1,
+            timeout=timeout,
+        )
+        page.last_used = time.monotonic()
+        return {"page": page.page_id, "dragged": [str(ref), str(target_ref)]}
+
+    def _upload_roots(self, session_id: str) -> list[Path]:
+        """The resolved roots an upload may read from (fail closed).
+
+        ``TEMP_DIR`` is included because the browser's own scratch files (and a
+        freshly decoded upload) live there; the session directory holds the
+        session's private runtime files. Anything else — home, credentials,
+        another session — is not an upload source.
+        """
+        try:
+            project = Path(current_project_dir(session_id or None))
+        except Exception as exc:  # noqa: BLE001 - a refusal beats a guess
+            raise ValueError(
+                f"upload refused: the session's project directory cannot be resolved ({exc})"
+            ) from exc
+        roots = [project.resolve(), Path(TEMP_DIR).resolve()]
+        if session_id:
+            roots.append((Path(SESSIONS_DIR) / session_id).resolve())
+        return roots
+
+    async def upload_file(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        files: list[str],
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Attach local files to a file input (``DOM.setFileInputFiles``).
+
+        The file surface is the session's OWN: its project directory, its
+        session directory and ``TEMP_DIR``. An upload sends file CONTENT to a
+        web page, so an arbitrary path would be an exfiltration channel the
+        path gates never see — anything outside those roots is refused rather
+        than silently attached.
+        """
+        paths = [str(item).strip() for item in files if str(item).strip()]
+        if not paths:
+            raise ValueError("browser(action='upload') needs at least one file path")
+        if len(paths) > 20:
+            raise ValueError("at most 20 files may be uploaded at once")
+        roots = self._upload_roots(session_id)
+        missing = [path for path in paths if not Path(path).is_file()]
+        if missing:
+            raise ValueError(f"file not found: {', '.join(missing)}")
+        outside = [
+            path
+            for path in paths
+            if not any(Path(path).resolve().is_relative_to(root) for root in roots)
+        ]
+        if outside:
+            raise ValueError(
+                "upload refused: these files are outside the session's project and session "
+                f"directories: {', '.join(outside)}"
+            )
+        page = self.page_for(session_id, page_id)
+        transport = self._require_transport()
+        timeout = float(self.config["op_timeout_s"])
+        xpath = self._ref_xpath(page, str(ref))
+        located = await transport.call(
+            "Runtime.evaluate",
+            session=page.cdp_session,
+            expression=(
+                "document.evaluate(__XPATH__, document, null,"
+                " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue"
+            ).replace("__XPATH__", json.dumps(xpath)),
+            returnByValue=False,
+            timeout=timeout,
+        )
+        object_id = (located.get("result") or {}).get("objectId")
+        if not object_id:
+            raise ValueError(f"ref {ref!r} no longer resolves — take a fresh snapshot")
+        await transport.call("DOM.enable", session=page.cdp_session, timeout=timeout)
+        await transport.call(
+            "DOM.setFileInputFiles",
+            session=page.cdp_session,
+            files=paths,
+            objectId=object_id,
+            timeout=timeout,
+        )
+        page.last_used = time.monotonic()
+        return {"page": page.page_id, "uploaded": len(paths), "files": paths}
+
+    async def wait_for(
+        self,
+        session_id: str,
+        *,
+        ref: str | None = None,
+        text: str | None = None,
+        selector: str | None = None,
+        timeout: float | None = None,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Poll until the element/text/selector appears, or the timeout expires."""
+        if ref is None and not text and not selector:
+            raise ValueError("browser(action='wait') needs ref, wait_text, or wait_selector")
+        page = self.page_for(session_id, page_id)
+        budget = float(timeout or self.config["wait_default_timeout_s"])
+        budget = max(min(budget, 120.0), 0.1)
+        started = time.monotonic()
+        if ref is not None:
+            xpath = self._ref_xpath(page, str(ref))
+            condition = (
+                "(() => { const el = document.evaluate(__XPATH__, document, null,"
+                " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+                " if (!el) return false; const r = el.getBoundingClientRect();"
+                " const cs = getComputedStyle(el);"
+                " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
+                "   && cs.display !== 'none'; })()"
+            ).replace("__XPATH__", json.dumps(xpath))
+            label = f"ref {ref}"
+        elif selector:
+            condition = (
+                "(() => { const el = document.querySelector(__SELECTOR__);"
+                " if (!el) return false; const r = el.getBoundingClientRect();"
+                " const cs = getComputedStyle(el);"
+                " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
+                "   && cs.display !== 'none'; })()"
+            ).replace("__SELECTOR__", json.dumps(str(selector)))
+            label = f"selector {selector}"
+        else:
+            condition = (
+                "(() => document.body && document.body.innerText.includes(__TEXT__))()"
+            ).replace("__TEXT__", json.dumps(str(text)))
+            label = f"text {text!r}"
+        while True:
+            value = await self._eval_raw(
+                page, condition, timeout=float(self.config["op_timeout_s"])
+            )
+            if value is True or value == "true":
+                page.last_used = time.monotonic()
+                return {
+                    "page": page.page_id,
+                    "waited_s": round(time.monotonic() - started, 2),
+                    "matched": label,
+                }
+            if time.monotonic() - started >= budget:
+                raise ValueError(f"wait timed out after {budget:.1f}s waiting for {label}")
+            await asyncio.sleep(0.1)
+
+    async def get_element_info(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        target: str = "text",
+        attr: str | None = None,
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Read one property of an element: text / html / value / attr / rect / all."""
+        wanted = str(target or "text").strip().lower()
+        if wanted not in {"text", "html", "value", "attr", "rect", "all"}:
+            raise ValueError("target must be one of: text, html, value, attr, rect, all")
+        if wanted == "attr" and not attr:
+            raise ValueError("target='attr' needs the attribute name (attr=…)")
+        page = self.page_for(session_id, page_id)
+        limit = int(self.config["snapshot_max_text_chars"])
+        attr_json = json.dumps(attr)
+        body = (
+            " const r = el.getBoundingClientRect();"
+            f" const limit = {limit};"
+            " return JSON.stringify({ok:true,"
+            " url: location.href,"
+            " text: String(el.innerText || el.textContent || '').slice(0, limit),"
+            " html: String(el.outerHTML || '').slice(0, limit),"
+            " value: el.value === undefined ? null : String(el.value),"
+            f" attr: {attr_json} === null ? null : el.getAttribute({attr_json}),"
+            " rect: {x: r.left, y: r.top, width: r.width, height: r.height},"
+            " tag: String(el.tagName).toLowerCase()});"
+        )
+        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
+        page.url = str(outcome.get("url") or page.url)
+        page.last_used = time.monotonic()
+        result: dict[str, Any] = {
+            "page": page.page_id,
+            "ref": str(ref),
+            "tag": outcome.get("tag"),
+            "url": page.url,
+        }
+        if wanted in ("text", "all"):
+            result["text"] = outcome.get("text") or ""
+        if wanted in ("html", "all"):
+            result["html"] = outcome.get("html") or ""
+        if wanted in ("value", "all"):
+            result["value"] = outcome.get("value")
+        if wanted == "attr":
+            result["attr"] = outcome.get("attr")
+        if wanted in ("rect", "all"):
+            result["rect"] = outcome.get("rect")
+        return result
+
+    async def check_state(
+        self,
+        session_id: str,
+        *,
+        ref: str,
+        state: str = "visible",
+        page_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Report one boolean state of an element."""
+        wanted = str(state or "visible").strip().lower()
+        allowed = {
+            "visible",
+            "hidden",
+            "enabled",
+            "disabled",
+            "checked",
+            "unchecked",
+            "editable",
+            "focused",
+        }
+        if wanted not in allowed:
+            raise ValueError(f"state must be one of: {', '.join(sorted(allowed))}")
+        page = self.page_for(session_id, page_id)
+        body = (
+            " const r = el.getBoundingClientRect();"
+            " const cs = getComputedStyle(el);"
+            " const visible = !!(r.width && r.height)"
+            "   && cs.visibility !== 'hidden' && cs.display !== 'none';"
+            " const tag = String(el.tagName).toLowerCase();"
+            " const editable = !el.disabled && !el.readOnly"
+            "   && (tag === 'input' || tag === 'textarea' || el.isContentEditable);"
+            " const states = {visible: visible, hidden: !visible,"
+            "   enabled: !el.disabled, disabled: !!el.disabled,"
+            "   checked: !!el.checked, unchecked: !el.checked,"
+            "   editable: editable, focused: document.activeElement === el};"
+            f" return JSON.stringify({{ok:true, value: !!states[{json.dumps(wanted)}]}});"
+        )
+        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
+        page.last_used = time.monotonic()
+        return {
+            "page": page.page_id,
+            "ref": str(ref),
+            "state": wanted,
+            "value": bool(outcome.get("value")),
+        }
+
+    async def auto_screenshot_block(
+        self, session_id: str, page_id: str | None = None
+    ) -> dict | None:
+        """A PNG image block for the tool result, or ``None`` (off / too big / error).
+
+        ``auto_screenshot`` is an opt-in: when on, a PAGE-CHANGING verb's answer
+        carries what the page looks like now, so the model does not need a
+        separate screenshot call after every click. Bounded by
+        ``auto_screenshot_max_bytes``; any failure is silent (the verb's own text
+        is the answer).
+        """
+        if not int(self.config.get("auto_screenshot", 0) or 0):
+            return None
+        try:
+            page = self.page_for(session_id, page_id)
+            captured = await self._require_transport().call(
+                "Page.captureScreenshot",
+                session=page.cdp_session,
+                format="png",
+                timeout=float(self.config["op_timeout_s"]),
+            )
+            png = base64.b64decode(captured.get("data") or "")
+            if not png or len(png) > int(self.config["auto_screenshot_max_bytes"]):
+                return None
+            encoded = base64.b64encode(png).decode("ascii")
+            return {
+                "type": "image_url",
+                "image_url": {"url": f"data:image/png;base64,{encoded}"},
+            }
+        except Exception:  # noqa: BLE001 - an extra screenshot never fails the verb
+            logger.debug("browser: auto screenshot failed", exc_info=True)
+            return None
 
     async def screenshot(
         self,

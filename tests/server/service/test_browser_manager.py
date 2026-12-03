@@ -821,3 +821,284 @@ def test_shutdown_stops_the_sweeper(rig):
         return manager._sweeper
 
     assert _run(scenario()) is None
+
+
+# ------------------------------------------------------------ element verbs
+#
+# hover / select / check / drag / upload / wait / get / check_state are one JS
+# round trip over the snapshot's xpath plus (for drag) real input events, the
+# same contract click/type already had. The replies below are the shapes the
+# browser-side probe returns.
+
+
+def _element_reply(rig, reply: dict) -> tuple:
+    """Point Runtime.evaluate at one canned element-probe reply."""
+    manager, transport, _browser, _launched = rig
+    payload = json.dumps(reply)
+
+    def evaluate(session, params):
+        if params.get("returnByValue") is False:
+            return {"result": {"objectId": "obj-1"}}
+        return {"result": {"value": payload}}
+
+    transport.handlers["Runtime.evaluate"] = evaluate
+    return manager, transport
+
+
+def test_hover_by_ref_moves_the_mouse_to_the_element_centre(rig):
+    manager, transport = _element_reply(rig, {"ok": True, "x": 12.5, "y": 34.0, "tag": "button"})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e5": '//*[@id="b"]'}
+        return await manager.hover("s1", ref="e5")
+
+    outcome = _run(scenario())
+
+    assert outcome["hovered"] == "e5"
+    move = next(call for call in transport.calls if call["method"] == "Input.dispatchMouseEvent")
+    assert move["params"] == {**move["params"], "type": "mouseMoved", "x": 12.5, "y": 34.0}
+
+
+def test_hover_needs_a_ref_or_coordinates(rig):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        with pytest.raises(ValueError, match="x/y"):
+            await manager.hover("s1")
+
+    _run(scenario())
+
+
+def test_select_reports_the_chosen_value(rig):
+    manager, _t = _element_reply(rig, {"ok": True, "value": "opt1", "label": "Option 1"})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e5": '//*[@id="sel"]'}
+        return await manager.select_option("s1", ref="e5", value="opt1")
+
+    outcome = _run(scenario())
+
+    assert outcome["selected"] == "opt1"
+    assert outcome["label"] == "Option 1"
+
+
+def test_select_refuses_an_unknown_option(rig):
+    manager, _t = _element_reply(rig, {"ok": False, "reason": "no matching option", "count": 3})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e5": '//*[@id="sel"]'}
+        with pytest.raises(ValueError, match="no matching option"):
+            await manager.select_option("s1", ref="e5", value="nope")
+
+    _run(scenario())
+
+
+def test_check_reports_the_resulting_state(rig):
+    manager, _t = _element_reply(rig, {"ok": True, "checked": True, "changed": True})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e2": '//*[@id="cb"]'}
+        return await manager.set_checked("s1", ref="e2", checked=True)
+
+    outcome = _run(scenario())
+
+    assert outcome["checked"] is True and outcome["changed"] is True
+
+
+def test_check_refuses_a_non_checkbox(rig):
+    manager, _t = _element_reply(rig, {"ok": False, "reason": "not a checkbox or radio"})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e2": '//*[@id="txt"]'}
+        with pytest.raises(ValueError, match="not a checkbox"):
+            await manager.set_checked("s1", ref="e2")
+
+    _run(scenario())
+
+
+def test_drag_dispatches_press_moves_and_release(rig):
+    manager, transport = _element_reply(rig, {"ok": True, "sx": 10, "sy": 20, "tx": 100, "ty": 200})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": '//*[@id="src"]', "e4": '//*[@id="dst"]'}
+        return await manager.drag("s1", ref="e1", target_ref="e4", steps=3)
+
+    outcome = _run(scenario())
+
+    assert outcome["dragged"] == ["e1", "e4"]
+    kinds = [
+        call["params"]["type"]
+        for call in transport.calls
+        if call["method"] == "Input.dispatchMouseEvent"
+    ]
+    assert kinds[0] == "mouseMoved"
+    assert kinds.count("mousePressed") == 1
+    assert kinds[-1] == "mouseReleased"
+    assert len(kinds) == 1 + 1 + 3 + 1  # move + press + 3 interpolated moves + release
+    release = [c for c in transport.calls if c["method"] == "Input.dispatchMouseEvent"][-1]
+    assert (release["params"]["x"], release["params"]["y"]) == (100, 200)
+
+
+def test_upload_sets_files_on_the_resolved_object(rig, tmp_path, monkeypatch):
+    monkeypatch.setattr(bm, "current_project_dir", lambda session_id: tmp_path)
+    manager, transport = _element_reply(rig, {})
+    target = tmp_path / "doc.pdf"
+    target.write_bytes(b"%PDF-1.4")
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": '//*[@id="file"]'}
+        return await manager.upload_file("s1", ref="e1", files=[str(target)])
+
+    outcome = _run(scenario())
+
+    assert outcome["uploaded"] == 1
+    set_call = next(call for call in transport.calls if call["method"] == "DOM.setFileInputFiles")
+    assert set_call["params"] == {"files": [str(target)], "objectId": "obj-1"}
+
+
+def test_upload_refuses_a_file_outside_the_session_roots(rig, tmp_path, monkeypatch):
+    """An upload sends CONTENT to a page — a home/secret path is not a source."""
+    monkeypatch.setattr(bm, "current_project_dir", lambda session_id: tmp_path / "project")
+    (tmp_path / "project").mkdir()
+    outside = tmp_path / "secret.txt"
+    outside.write_text("hunter2")
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        with pytest.raises(ValueError, match="outside the session"):
+            await manager.upload_file("s1", ref="e1", files=[str(outside)])
+
+    _run(scenario())
+
+
+def test_upload_refuses_a_missing_file(rig, tmp_path):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        with pytest.raises(ValueError, match="file not found"):
+            await manager.upload_file("s1", ref="e1", files=[str(tmp_path / "nope.pdf")])
+
+    _run(scenario())
+
+
+def test_wait_returns_when_the_condition_holds(rig):
+    manager, transport, _b, _l = rig
+    transport.handlers["Runtime.evaluate"] = lambda s, p: {"result": {"value": True}}
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e5": '//*[@id="done"]'}
+        return await manager.wait_for("s1", ref="e5", timeout=1.0)
+
+    outcome = _run(scenario())
+
+    assert outcome["matched"] == "ref e5"
+    assert outcome["waited_s"] >= 0
+
+
+def test_wait_times_out_with_a_readable_error(rig):
+    manager, transport, _b, _l = rig
+    transport.handlers["Runtime.evaluate"] = lambda s, p: {"result": {"value": False}}
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        with pytest.raises(ValueError, match="timed out"):
+            await manager.wait_for("s1", text="Done", timeout=0.1)
+
+    _run(scenario())
+
+
+def test_get_reads_the_requested_property(rig):
+    manager, _t = _element_reply(
+        rig,
+        {
+            "ok": True,
+            "text": "a link",
+            "html": "<a href='/x'>a link</a>",
+            "value": None,
+            "attr": "/x",
+            "rect": {"x": 1, "y": 2, "width": 3, "height": 4},
+            "tag": "a",
+        },
+    )
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e3": '//*[@id="link"]'}
+        return await manager.get_element_info("s1", ref="e3", target="attr", attr="href")
+
+    outcome = _run(scenario())
+
+    assert outcome["attr"] == "/x"
+    assert outcome["tag"] == "a"
+    assert "text" not in outcome
+
+
+def test_get_attr_requires_the_attribute_name(rig):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        with pytest.raises(ValueError, match="attr"):
+            await manager.get_element_info("s1", ref="e3", target="attr")
+
+    _run(scenario())
+
+
+def test_check_state_returns_the_boolean(rig):
+    manager, _t = _element_reply(rig, {"ok": True, "value": True})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e3": '//*[@id="x"]'}
+        return await manager.check_state("s1", ref="e3", state="visible")
+
+    outcome = _run(scenario())
+
+    assert outcome["state"] == "visible" and outcome["value"] is True
+
+
+def test_auto_screenshot_is_off_by_default(rig):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        return await manager.auto_screenshot_block("s1")
+
+    assert _run(scenario()) is None
+
+
+def test_auto_screenshot_returns_an_image_block_when_enabled(rig):
+    manager, _t, _b, _l = rig
+    manager.config["auto_screenshot"] = 1
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        return await manager.auto_screenshot_block("s1")
+
+    block = _run(scenario())
+
+    assert block["type"] == "image_url"
+    assert block["image_url"]["url"].startswith("data:image/png;base64,")
+
+
+def test_auto_screenshot_skips_an_oversized_capture(rig):
+    manager, _t, _b, _l = rig
+    manager.config["auto_screenshot"] = 1
+    manager.config["auto_screenshot_max_bytes"] = 5
+
+    async def scenario():
+        await manager.open_page("s1", "about:blank")
+        return await manager.auto_screenshot_block("s1")
+
+    assert _run(scenario()) is None

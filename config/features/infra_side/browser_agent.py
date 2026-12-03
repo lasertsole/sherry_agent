@@ -73,6 +73,13 @@ class BrowserAgentConfig(TypedDict):
     debug_capture_env_var: str
     #: Events kept per page and per buffer (console, network).
     debug_buffer_max: int
+    #: 1 = a page-changing verb's answer also carries a screenshot.
+    auto_screenshot: int
+    auto_screenshot_env_var: str
+    #: Largest auto screenshot carried (bytes); a bigger capture is skipped.
+    auto_screenshot_max_bytes: int
+    #: Default budget for ``browser(action='wait')`` when the caller omits it.
+    wait_default_timeout_s: float
 
 
 def _build_browser_agent(env: Mapping[str, str] | None = None) -> BrowserAgentConfig:
@@ -118,6 +125,10 @@ def _build_browser_agent(env: Mapping[str, str] | None = None) -> BrowserAgentCo
         "debug_capture": _env_int("SHERRY_BROWSER_DEBUG_CAPTURE", 1, source),
         "debug_capture_env_var": "SHERRY_BROWSER_DEBUG_CAPTURE",
         "debug_buffer_max": 200,
+        "auto_screenshot": _env_int("SHERRY_BROWSER_AUTO_SCREENSHOT", 0, source),
+        "auto_screenshot_env_var": "SHERRY_BROWSER_AUTO_SCREENSHOT",
+        "auto_screenshot_max_bytes": 512 * 1024,
+        "wait_default_timeout_s": 5.0,
     }
 
 

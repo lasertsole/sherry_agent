@@ -112,16 +112,24 @@ __builtins__ = {{
 
 sys.stdout = StringIO()
 sys.stderr = StringIO()
+_images = []
+
+def emit_image(path):
+    # Attach an image file (a chart, a screenshot) to this tool result.
+    # The file must already exist: the restricted builtins have no open(), so a
+    # chart is produced by another tool and this call only carries its path.
+    _images.append(str(path))
+
 try:
-    exec({command_repr}, {{"__builtins__": __builtins__}}, {{}})
+    exec({command_repr}, {{"__builtins__": __builtins__, "emit_image": emit_image}}, {{}})
     out = sys.stdout.getvalue()
     err = sys.stderr.getvalue()
-    print(json.dumps({{"out": out, "err": err, "exc": None, "tb": None}}), file=_real_stdout, end="")
+    print(json.dumps({{"out": out, "err": err, "exc": None, "tb": None, "images": _images}}), file=_real_stdout, end="")
 except Exception as e:
     out = sys.stdout.getvalue()
     err = sys.stderr.getvalue()
     tb = traceback.format_exc()
-    print(json.dumps({{"out": out, "err": err, "exc": repr(e), "tb": tb}}), file=_real_stdout, end="")
+    print(json.dumps({{"out": out, "err": err, "exc": repr(e), "tb": tb, "images": _images}}), file=_real_stdout, end="")
 """)
 
 
@@ -148,6 +156,7 @@ def _run_with_timeout(
     writable_roots: list[Path] | None = None,
     session_id: str = "",
     proc_out: list[subprocess.Popen[bytes]] | None = None,
+    images_out: list[str] | None = None,
     **_kwargs: Any,
 ) -> tuple[str, bool]:
     """Execute Python code in a subprocess with timeout. Kill on timeout.
@@ -266,7 +275,33 @@ def _run_with_timeout(
         if result.get("tb"):
             parts.append(f"Traceback:\n{result['tb']}")
         return "\n".join(parts), ran_sandboxed
+    if images_out is not None:
+        for raw_path in result.get("images") or []:
+            path = str(raw_path).strip()
+            if path:
+                images_out.append(path)
     return result.get("out") or "(no output)", ran_sandboxed
+
+
+def _image_result(text: str, images: list[str], session_id: str) -> str | list[dict[str, Any]]:
+    """The tool result with the emitted images attached when the model can read them.
+
+    The text always stays and names every path, so a model without native vision
+    (or one whose blocks the media pipeline later strips) still has the file
+    names. ``native_image_content`` owns the capability check, the downscale and
+    the fail-open on a missing/unreadable file.
+    """
+    if not images or text.startswith("Error:"):
+        return text
+    named = text.rstrip() + "\n\nemitted images:\n" + "\n".join(f"- {path}" for path in images)
+    from agent.middlewares.media_pipeline.tool_media import native_image_content
+
+    content: list[dict[str, Any]] = [{"type": "text", "text": named}]
+    for path in images:
+        rendered = native_image_content(session_id, "", path)
+        if isinstance(rendered, list):
+            content.extend(block for block in rendered if block.get("type") != "text")
+    return content if len(content) > 1 else named
 
 
 class PythonReplInput(BaseModel):
@@ -313,7 +348,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         run_manager: CallbackManagerForToolRun | None = None,
         sandbox: bool = True,
         session_id: SessionId = "",
-    ) -> str:
+    ) -> str | list[dict[str, Any]]:
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         # Python can write files without the file tools; take the turn's shadow
@@ -324,6 +359,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         )
         session_cwd = _resolve_session_cwd(run_manager, session_id)
         bound_session = resolve_tool_session_id(session_id, run_manager)
+        images: list[str] = []
         result, ran_sandboxed = _run_with_timeout(
             query,
             PYTHON_REPL_TIMEOUT,
@@ -331,6 +367,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
             session_cwd,
             (with_own_session_root([Path(session_cwd)], bound_session) if session_cwd else None),
             session_id=bound_session,
+            images_out=images,
         )
         record_verification_evidence(
             query, result, _extract_session_id(run_manager), sandboxed=ran_sandboxed
@@ -341,7 +378,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         from agent.tools.terminal import _record_shell_writes
 
         _record_shell_writes(_extract_session_id(run_manager))
-        return result
+        return _image_result(result, images, bound_session)
 
     async def _arun(
         self,
@@ -349,7 +386,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         run_manager: AsyncCallbackManagerForToolRun | None = None,
         sandbox: bool = True,
         session_id: SessionId = "",
-    ) -> str:
+    ) -> str | list[dict[str, Any]]:
         import asyncio
 
         self._deny_sandbox_bypass(sandbox)
@@ -362,6 +399,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         session_cwd = _resolve_session_cwd(run_manager, session_id)
         bound_session = resolve_tool_session_id(session_id, run_manager)
         proc_out: list[subprocess.Popen[bytes]] = []
+        images: list[str] = []
         try:
             result, ran_sandboxed = await asyncio.to_thread(
                 _run_with_timeout,
@@ -375,6 +413,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
                     else None
                 ),
                 proc_out=proc_out,
+                images_out=images,
             )
         except asyncio.CancelledError:
             # to_thread cannot cancel the blocking wait, so the child would
@@ -391,7 +430,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         from agent.tools.terminal import _record_shell_writes
 
         _record_shell_writes(_extract_session_id(run_manager))
-        return result
+        return _image_result(result, images, bound_session)
 
 
 def build_python_repl_tool() -> TimedPythonREPLTool:

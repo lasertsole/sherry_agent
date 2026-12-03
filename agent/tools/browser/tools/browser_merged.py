@@ -1,11 +1,12 @@
-"""The merged browser surface: one ``browser`` tool over nine verbs.
+"""The merged browser surface: one ``browser`` tool over seventeen verbs.
 
 The per-verb classes are thin shells over the same ``BrowserManager``. The model
-sees one ``browser`` tool for the nine everyday verbs (``navigate`` /
+sees one ``browser`` tool for the seventeen everyday verbs (``navigate`` /
 ``snapshot`` / ``click`` / ``type`` / ``press`` / ``scroll`` / ``screenshot`` /
-``console`` / ``network``); ``browser_evaluate`` stays a SEPARATE, opt-in tool
-because it registers only under ``allow_evaluate`` and must keep disappearing
-entirely while the escape hatch is off.
+``console`` / ``network`` / ``hover`` / ``select`` / ``check`` / ``drag`` /
+``upload`` / ``wait`` / ``get`` / ``check_state``); ``browser_evaluate`` stays a
+SEPARATE, opt-in tool because it registers only under ``allow_evaluate`` and
+must keep disappearing entirely while the escape hatch is off.
 
 The original per-verb classes remain the handlers (their text formatting and
 ``guard`` error contract are the behavior under test); this module only
@@ -21,16 +22,26 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool
+from config.features import BROWSER_AGENT, MEDIA_PIPELINE
+
+from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, resolve_manager
+from .browser_check import BrowserCheckTool
+from .browser_check_state import BrowserCheckStateTool
 from .browser_click import BrowserClickTool
 from .browser_console import BrowserConsoleTool
+from .browser_drag import BrowserDragTool
+from .browser_get import BrowserGetTool
+from .browser_hover import BrowserHoverTool
 from .browser_navigate import BrowserNavigateTool
 from .browser_network import BrowserNetworkTool
 from .browser_press import BrowserPressTool
 from .browser_screenshot import BrowserScreenshotTool
 from .browser_scroll import BrowserScrollTool
+from .browser_select import BrowserSelectTool
 from .browser_snapshot import BrowserSnapshotTool
 from .browser_type import BrowserTypeTool
+from .browser_upload import BrowserUploadTool
+from .browser_wait import BrowserWaitTool
 
 BROWSER_ACTIONS: tuple[str, ...] = (
     "navigate",
@@ -42,6 +53,14 @@ BROWSER_ACTIONS: tuple[str, ...] = (
     "screenshot",
     "console",
     "network",
+    "hover",
+    "select",
+    "check",
+    "drag",
+    "upload",
+    "wait",
+    "get",
+    "check_state",
 )
 
 _HANDLERS: dict[str, BrowserTool] = {
@@ -54,13 +73,43 @@ _HANDLERS: dict[str, BrowserTool] = {
     "screenshot": BrowserScreenshotTool(),
     "console": BrowserConsoleTool(),
     "network": BrowserNetworkTool(),
+    "hover": BrowserHoverTool(),
+    "select": BrowserSelectTool(),
+    "check": BrowserCheckTool(),
+    "drag": BrowserDragTool(),
+    "upload": BrowserUploadTool(),
+    "wait": BrowserWaitTool(),
+    "get": BrowserGetTool(),
+    "check_state": BrowserCheckStateTool(),
 }
 
-# The action's own required fields; click is special (ref OR x+y).
+#: Verbs whose execution can change what the page looks like; with
+#: ``auto_screenshot`` on, their answer carries a fresh capture.
+_PAGE_CHANGING_ACTIONS: frozenset[str] = frozenset(
+    {
+        "navigate",
+        "click",
+        "type",
+        "press",
+        "scroll",
+        "hover",
+        "select",
+        "check",
+        "drag",
+        "upload",
+    }
+)
+
+# The action's own required fields; click/hover/select/wait are special.
 _REQUIRED: dict[str, tuple[str, ...]] = {
     "navigate": ("url",),
     "type": ("text",),
     "press": ("keys",),
+    "check": ("ref",),
+    "drag": ("ref", "target_ref"),
+    "upload": ("ref", "files"),
+    "get": ("ref",),
+    "check_state": ("ref",),
 }
 
 
@@ -70,9 +119,13 @@ class BrowserInput(BrowserPageInput):
     action: str = Field(
         description=(
             "One of: navigate, snapshot, click, type, press, scroll, screenshot, "
-            "console, network. Required: navigate→url; click→ref or both x,y; "
-            "type→text; press→keys; snapshot/scroll/screenshot/console/network→"
-            "no required fields."
+            "console, network, hover, select, check, drag, upload, wait, get, "
+            "check_state. Required: navigate→url; click→ref or both x,y; "
+            "type→text; press→keys; hover→ref or both x,y; select→ref plus one "
+            "of value/label/option_index; check→ref (+checked); drag→ref and "
+            "target_ref; upload→ref and files; wait→ref or wait_text or "
+            "wait_selector; get→ref (+get_target/attr); check_state→ref "
+            "(+state_target)."
         ),
         json_schema_extra={"enum": list(BROWSER_ACTIONS)},
     )
@@ -123,6 +176,48 @@ class BrowserInput(BrowserPageInput):
         True, description="Include requests that never completed; network."
     )
     limit: int = Field(100, ge=1, le=200, description="Newest entries to return; console/network.")
+    value: str | None = Field(default=None, description="Option VALUE to select; select.")
+    option_label: str | None = Field(
+        default=None, description="Visible option label to select; select."
+    )
+    option_index: int | None = Field(
+        default=None, ge=0, description="Zero-based option index; select."
+    )
+    checked: bool = Field(
+        default=True, description="Desired checkbox state (false unchecks); check."
+    )
+    target_ref: str | None = Field(
+        default=None, description="The drop target ref; drag (with ref = the source)."
+    )
+    files: list[str] | None = Field(
+        default=None, description="Absolute local file paths to attach; upload."
+    )
+    wait_text: str | None = Field(
+        default=None, description="Visible page text to wait for (substring); wait."
+    )
+    wait_selector: str | None = Field(
+        default=None, description="CSS selector to wait for (e.g. '#done'); wait."
+    )
+    timeout_s: float | None = Field(
+        default=None,
+        ge=0.1,
+        le=120,
+        description="Wait budget in seconds (default 5, cap 120); wait.",
+    )
+    get_target: str = Field(
+        default="text",
+        description="What to read: text / html / value / attr / rect / all; get.",
+    )
+    attr: str | None = Field(
+        default=None, description="Attribute name when get_target='attr'; get."
+    )
+    state_target: str = Field(
+        default="visible",
+        description=(
+            "State to test: visible / hidden / enabled / disabled / checked / "
+            "unchecked / editable / focused; check_state."
+        ),
+    )
 
 
 def _accepted(handler: BrowserTool) -> set[str]:
@@ -149,7 +244,10 @@ class BrowserToolMerged(BrowserTool):
         "Control the session's live browser page. Choose action, then pass that action's fields: "
         "navigate→url; snapshot→read page text plus [e5]-style refs; click→ref or both x,y; "
         "type→text (optional ref/submit); press→keys; scroll→delta_y; screenshot→full_page; "
-        "console→read console + JS exceptions; network→read failed requests. "
+        "console→read console + JS exceptions; network→read failed requests; "
+        "hover→ref or x,y; select→ref + value/label/option_index; check→ref + checked; "
+        "drag→ref + target_ref; upload→ref + files; wait→ref/wait_text/wait_selector "
+        "(+timeout_s); get→ref + get_target (+attr); check_state→ref + state_target. "
         "Snapshot before acting; refs die on navigation."
     )
     args_schema: type[BaseModel] = BrowserInput
@@ -172,9 +270,24 @@ class BrowserToolMerged(BrowserTool):
             return self._unknown_action(action)
 
         missing = [name for name in _REQUIRED.get(action, ()) if _is_missing(kwargs.get(name))]
-        if action == "click" and _is_missing(kwargs.get("ref")):
+        if action in ("click", "hover") and _is_missing(kwargs.get("ref")):
             if kwargs.get("x") is None or kwargs.get("y") is None:
                 missing.append("ref or (x and y)")
+        if action == "select":
+            if _is_missing(kwargs.get("ref")):
+                missing.append("ref")
+            if (
+                kwargs.get("value") is None
+                and _is_missing(kwargs.get("option_label"))
+                and kwargs.get("option_index") is None
+            ):
+                missing.append("value, option_label, or option_index")
+        if action == "wait" and (
+            _is_missing(kwargs.get("ref"))
+            and _is_missing(kwargs.get("wait_text"))
+            and _is_missing(kwargs.get("wait_selector"))
+        ):
+            missing.append("ref, wait_text, or wait_selector")
         if missing:
             return _error(action, f"missing required parameter(s): {', '.join(missing)}")
 
@@ -184,7 +297,22 @@ class BrowserToolMerged(BrowserTool):
         }
         payload["session_id"] = kwargs.get("session_id", "")
         try:
-            return await handler._arun(**payload)
+            result = await handler._arun(**payload)
+            if (
+                isinstance(result, str)
+                and not result.startswith("Error:")
+                and action in _PAGE_CHANGING_ACTIONS
+                and int(BROWSER_AGENT.get("auto_screenshot", 0) or 0)
+                # "false" means the operator said NEVER attach media; an
+                # auto-capture must respect it like every other media path.
+                and MEDIA_PIPELINE.get("main_llm_native_multimodal") != "false"
+            ):
+                block = await resolve_manager().auto_screenshot_block(
+                    kwargs.get("session_id", "") or "", kwargs.get("page")
+                )
+                if block is not None:
+                    return [{"type": "text", "text": result}, block]
+            return result
         except Exception as exc:  # noqa: BLE001 - tool boundary returns readable text
             return f"Error: browser action='{action}' failed: {type(exc).__name__}: {exc}"
 

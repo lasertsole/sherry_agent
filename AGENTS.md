@@ -2830,14 +2830,31 @@ user asked for); the screencast stops when nobody watches a page.
 
 **Agent side** — the merged `browser` tool (action =
 navigate / snapshot / click / type / press / scroll / screenshot / console /
-network) lives in the
+network / hover / select / check / drag / upload / wait / get / check_state) lives in the
 `browser` catalogue group, is MAIN-AGENT-ONLY (`metadata["scope"] =
 "main_only"` — the subagent tool policy drops it unconditionally), and is taught
 by the `browser` playbook skill (`skills/builtin/core/browser/SKILL.md`,
-scriptless, hidden from the index while the feature is off). The nine verbs are
-thin handlers over the same manager; the original `browser_*` classes remain
+scriptless, hidden from the index while the feature is off). The seventeen verbs
+are thin handlers over the same manager; the original `browser_*` classes remain
 internal handlers and are exposed only by `build_legacy_browser_tools()` for
-tests.
+tests. The element verbs share one contract: the snapshot's ref resolves to its
+server-side xpath, one `Runtime.evaluate` round trip performs the action or
+reads the property, and the failures are the same readable
+"take a fresh snapshot" refusal. `drag` additionally dispatches real
+mousePressed/mouseMoved/mouseReleased events between the two refs' centres (a
+pointer drag; an HTML5 dragstart/drop handler may not fire), and `upload`
+resolves the element to an `objectId` and calls `DOM.setFileInputFiles` (at most
+20 files; every path must exist INSIDE the session's project directory, its
+session directory or `TEMP_DIR` — an upload sends file content to a page, so an
+arbitrary path would be an exfiltration channel the path gates never see).
+`wait` polls every 100 ms against
+`wait_default_timeout_s` (5 s default, capped at 120), and `get` /
+`check_state` read text / html / value / attribute / rect and the boolean state
+(visible, hidden, enabled, disabled, checked, unchecked, editable, focused).
+With `SHERRY_BROWSER_AUTO_SCREENSHOT=1` a page-changing verb's successful text
+result becomes `[text, image_block]` — the capture is bounded by
+`auto_screenshot_max_bytes` (512 KiB) and any failure is silent (the verb's own
+text is the answer); the switch is off by default.
 
 **Passive debug capture** — controlled live by the App Config key
 `browser.debug_capture` (系统配置 → 应用配置; `SHERRY_BROWSER_DEBUG_CAPTURE`
@@ -2859,7 +2876,7 @@ Since the 2026-11-09 audit (H5) navigation and reads reuse the
 allows http(s) only, refuses local/private/metadata targets unless
 `SHERRY_BROWSER_ALLOW_LOCAL=1`, and resolves public names through
 `is_public_url`; the final URL after a redirect is re-checked, and
-snapshot/screenshot/evaluate re-check the page's ACTUAL URL before returning
+snapshot/screenshot/evaluate/get re-check the page's ACTUAL URL before returning
 content — a blocked page is parked at `about:blank` and the result is withheld.
 `browser(action="screenshot")` writes a PNG and
 returns **the image itself** when the serving model reads images natively

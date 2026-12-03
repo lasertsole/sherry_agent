@@ -607,3 +607,121 @@ class TestGrandchildDoesNotHang:
 
         assert "timed out" in result
         assert "kill_tree" in calls and "communicate" not in calls
+
+
+# ---------------------------------------------------------------------------
+# emit_image: the REPL can attach an image the model reads natively
+# ---------------------------------------------------------------------------
+
+#: A real 2x2 PNG (decode-able, so the media pipeline keeps the block).
+_TINY_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a73"
+    "0000001649444154789c63fccfc0c0c0c0c0c4c0c0c0c0c000000d1d01036ac29be"
+    "90000000049454e44ae426082"
+)
+
+
+def _emitted_result(command: str, session_id: str = "") -> Any:
+    """Run the child, then the result formatter — the image path end to end."""
+    images: list[str] = []
+    text, _ = python_repl._run_with_timeout(command, timeout=20, sandbox=False, images_out=images)
+    return python_repl._image_result(text, images, session_id)
+
+
+class TestEmitImage:
+    def test_envelope_carries_the_emitted_paths(self, tmp_path):
+        image = tmp_path / "chart.png"
+        image.write_bytes(_TINY_PNG)
+        images: list[str] = []
+
+        text, _ = python_repl._run_with_timeout(
+            f"emit_image({str(image)!r})\nprint('done')",
+            timeout=20,
+            sandbox=False,
+            images_out=images,
+        )
+
+        assert text == "done\n"
+        assert images == [str(image)]
+
+    def test_native_vision_attaches_text_plus_image_block(self, tmp_path, monkeypatch):
+        from agent.middlewares.media_pipeline import tool_media
+
+        monkeypatch.setitem(tool_media.MEDIA_PIPELINE, "main_llm_native_multimodal", "true")
+        image = tmp_path / "chart.png"
+        image.write_bytes(_TINY_PNG)
+
+        content = _emitted_result(f"emit_image({str(image)!r})\nprint('chart ready')")
+
+        assert isinstance(content, list)
+        assert content[0]["type"] == "text"
+        assert "chart ready" in content[0]["text"]
+        assert str(image) in content[0]["text"]
+        assert content[1]["type"] == "image_url"
+        assert content[1]["image_url"]["url"].startswith("data:image/")
+
+    def test_non_vision_model_keeps_text_only(self, tmp_path, monkeypatch):
+        from agent.middlewares.media_pipeline import tool_media
+
+        monkeypatch.setitem(tool_media.MEDIA_PIPELINE, "main_llm_native_multimodal", "false")
+        image = tmp_path / "chart.png"
+        image.write_bytes(_TINY_PNG)
+
+        content = _emitted_result(f"emit_image({str(image)!r})\nprint('chart ready')")
+
+        assert isinstance(content, str)
+        assert "chart ready" in content
+        assert str(image) in content
+
+    def test_missing_file_fails_open_to_text(self, tmp_path, monkeypatch):
+        from agent.middlewares.media_pipeline import tool_media
+
+        monkeypatch.setitem(tool_media.MEDIA_PIPELINE, "main_llm_native_multimodal", "true")
+        missing = tmp_path / "nope.png"
+
+        content = _emitted_result(f"emit_image({str(missing)!r})\nprint('still fine')")
+
+        assert isinstance(content, str)
+        assert "still fine" in content
+
+    def test_error_path_drops_the_images(self, tmp_path):
+        image = tmp_path / "chart.png"
+        image.write_bytes(_TINY_PNG)
+        images: list[str] = []
+
+        text, _ = python_repl._run_with_timeout(
+            f"emit_image({str(image)!r})\nraise ValueError('boom')",
+            timeout=20,
+            sandbox=False,
+            images_out=images,
+        )
+
+        assert text.startswith("Error: ValueError")
+        assert images == []
+
+    def test_the_tool_wires_images_into_its_result(self, tmp_path, monkeypatch):
+        """The tool (not just the runner) must pass images through to the result."""
+        from agent.middlewares.media_pipeline import tool_media
+
+        monkeypatch.setitem(tool_media.MEDIA_PIPELINE, "main_llm_native_multimodal", "true")
+        image = tmp_path / "chart.png"
+        image.write_bytes(_TINY_PNG)
+        monkeypatch.setattr(python_repl, "ensure_checkpoint", lambda *a, **k: None)
+        monkeypatch.setattr(python_repl, "record_verification_evidence", lambda *a, **k: None)
+        monkeypatch.setattr(python_repl, "_resolve_session_cwd", lambda *a, **k: str(tmp_path))
+        import agent.tools.terminal as terminal
+
+        monkeypatch.setattr(terminal, "_record_shell_writes", lambda *a, **k: None)
+
+        tool = TimedPythonREPLTool()
+        content = asyncio.run(
+            tool._arun(
+                f"emit_image({str(image)!r})\nprint('wired')",
+                sandbox=False,
+                session_id="png-session",
+            )
+        )
+
+        assert isinstance(content, list)
+        assert content[0]["text"].startswith("wired")
+        assert content[1]["type"] == "image_url"

@@ -49,7 +49,9 @@ class _FakeManager:
         self.snapshot_url = "https://fake.test"
         self.screenshot_url: str | None = None
         self.evaluate_url = "https://fake.test"
+        self.get_url = "https://fake.test"
         self.navigate_url: str | None = None
+        self.auto_block: dict | None = None
 
     async def navigate(self, session_id, url, page=None):
         self.last_page = page
@@ -171,6 +173,53 @@ class _FakeManager:
                 },
             ],
         }
+
+    async def hover(self, session_id, *, ref=None, x=None, y=None, page_id=None):
+        self.last_page = page_id
+        return {"page": "p1", "hovered": ref or f"{x},{y}"}
+
+    async def select_option(
+        self, session_id, *, ref, value=None, label=None, option_index=None, page_id=None
+    ):
+        self.last_page = page_id
+        return {"page": "p1", "selected": value, "label": label or ""}
+
+    async def set_checked(self, session_id, *, ref, checked=True, page_id=None):
+        self.last_page = page_id
+        return {"page": "p1", "checked": checked, "changed": True}
+
+    async def drag(self, session_id, *, ref, target_ref, steps=6, page_id=None):
+        self.last_page = page_id
+        return {"page": "p1", "dragged": [ref, target_ref]}
+
+    async def upload_file(self, session_id, *, ref, files, page_id=None):
+        self.last_page = page_id
+        return {"page": "p1", "uploaded": len(files), "files": list(files)}
+
+    async def wait_for(
+        self, session_id, *, ref=None, text=None, selector=None, timeout=None, page_id=None
+    ):
+        self.last_page = page_id
+        return {"page": "p1", "waited_s": 0.3, "matched": ref or text or selector}
+
+    async def get_element_info(self, session_id, *, ref, target="text", attr=None, page_id=None):
+        self.last_page = page_id
+        return {
+            "page": "p1",
+            "ref": ref,
+            "tag": "a",
+            "url": self.get_url,
+            "text": "a link",
+            "attr": "/x",
+            "rect": {"x": 1, "y": 2, "width": 3, "height": 4},
+        }
+
+    async def check_state(self, session_id, *, ref, state="visible", page_id=None):
+        self.last_page = page_id
+        return {"page": "p1", "ref": ref, "state": state, "value": True}
+
+    async def auto_screenshot_block(self, session_id, page_id=None):
+        return self.auto_block
 
 
 class _FailingManager(_FakeManager):
@@ -625,4 +674,116 @@ class TestReadPathSsrfGuard:
 
         assert "content withheld" in result
         assert "42" not in result
+        assert ("about:blank", None) in bridge.navigations
+
+
+# ------------------------------------------------- new element verbs (parity)
+
+_NEW_VERBS = {
+    "hover": {"ref": "e1"},
+    "select": {"ref": "e1", "value": "opt1"},
+    "check": {"ref": "e1"},
+    "drag": {"ref": "e1", "target_ref": "e4"},
+    "upload": {"ref": "e1", "files": ["/tmp/a.pdf"]},
+    "wait": {"wait_text": "Done"},
+    "get": {"ref": "e1"},
+    "check_state": {"ref": "e1"},
+}
+
+
+class TestElementVerbSurface:
+    def test_every_new_verb_is_in_the_action_enum(self):
+        from agent.tools.browser.tools.browser_merged import BROWSER_ACTIONS
+
+        assert set(_NEW_VERBS) <= set(BROWSER_ACTIONS)
+
+    @pytest.mark.parametrize("action,args", sorted(_NEW_VERBS.items()))
+    def test_each_verb_reaches_the_manager_and_answers_text(self, enabled, bridge, action, args):
+        result = asyncio.run(_invoke(_tool("browser"), action=action, **args))
+
+        assert isinstance(result, str), result
+        assert not result.startswith("Error:"), result
+        assert "page p1" in result
+
+    def test_select_requires_an_option_choice(self, enabled, bridge):
+        result = asyncio.run(_invoke(_tool("browser"), action="select", ref="e1"))
+
+        assert "value, option_label, or option_index" in result
+
+    def test_drag_requires_the_target_ref(self, enabled, bridge):
+        result = asyncio.run(_invoke(_tool("browser"), action="drag", ref="e1"))
+
+        assert "target_ref" in result
+
+    def test_wait_requires_a_condition(self, enabled, bridge):
+        result = asyncio.run(_invoke(_tool("browser"), action="wait"))
+
+        assert "wait_text" in result
+
+    def test_hover_accepts_coordinates_instead_of_a_ref(self, enabled, bridge):
+        result = asyncio.run(_invoke(_tool("browser"), action="hover", x=10, y=20))
+
+        assert "hovered [" in result and "10" in result and "20" in result
+
+
+class TestAutoScreenshot:
+    def test_page_changing_actions_attach_the_capture_when_enabled(
+        self, enabled, bridge, monkeypatch
+    ):
+        monkeypatch.setitem(BROWSER_AGENT, "auto_screenshot", 1)
+        bridge.auto_block = {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,AAAA"},
+        }
+
+        result = asyncio.run(_invoke(_tool("browser"), action="click", ref="e1"))
+
+        assert isinstance(result, list)
+        assert result[0]["type"] == "text" and "clicked" in result[0]["text"]
+        assert result[1] == bridge.auto_block
+
+    def test_read_only_actions_never_attach(self, enabled, bridge, monkeypatch):
+        monkeypatch.setitem(BROWSER_AGENT, "auto_screenshot", 1)
+        bridge.auto_block = {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,AAAA"},
+        }
+
+        result = asyncio.run(_invoke(_tool("browser"), action="snapshot"))
+
+        assert isinstance(result, str)
+
+    def test_the_switch_off_keeps_the_plain_string(self, enabled, bridge, monkeypatch):
+        monkeypatch.setitem(BROWSER_AGENT, "auto_screenshot", 0)
+        bridge.auto_block = {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,AAAA"},
+        }
+
+        result = asyncio.run(_invoke(_tool("browser"), action="click", ref="e1"))
+
+        assert isinstance(result, str)
+
+    def test_the_media_policy_false_disables_auto_capture(self, enabled, bridge, monkeypatch):
+        """The operator's never-attach-media policy outranks the auto switch."""
+        from config.features import MEDIA_PIPELINE
+
+        monkeypatch.setitem(BROWSER_AGENT, "auto_screenshot", 1)
+        monkeypatch.setitem(MEDIA_PIPELINE, "main_llm_native_multimodal", "false")
+        bridge.auto_block = {
+            "type": "image_url",
+            "image_url": {"url": "data:image/png;base64,AAAA"},
+        }
+
+        result = asyncio.run(_invoke(_tool("browser"), action="click", ref="e1"))
+
+        assert isinstance(result, str)
+
+    def test_get_withholds_element_text_from_a_blocked_page(self, enabled, bridge):
+        bridge.get_url = "http://127.0.0.1:8080/private"
+
+        result = asyncio.run(_invoke(_tool("browser"), action="get", ref="e1"))
+
+        assert "content withheld" in result
+        assert "a link" not in result
         assert ("about:blank", None) in bridge.navigations
