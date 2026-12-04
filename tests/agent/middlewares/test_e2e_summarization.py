@@ -101,7 +101,7 @@ def _build_history() -> list[BaseMessage]:
                 content=f"[turn {i:02d}] working on topic-{i}: " + "y" * (_TURN_CHARS - 60),
                 tool_calls=[
                     {
-                        "name": "web_search",
+                        "name": "web",
                         "args": {"query": f"topic-{i} notes.md"},
                         "id": f"call_{i:02d}",
                         "type": "tool_call",

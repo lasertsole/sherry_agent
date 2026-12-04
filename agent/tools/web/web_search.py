@@ -209,11 +209,9 @@ def _finalize_web_search_tool(tool: BaseTool) -> BaseTool:
 
     ONE internal handler name across every branch. ``TavilySearch``'s own
     default is ``tavily_search``, which would make the backend swap visible as
-    a DIFFERENT handler. The model now sees the merged ``web`` tool (action
-    ``search``), so this name is an implementation/compatibility identity;
-    transcripts persisted before the merge may still carry ``web_search`` or
-    ``tavily_search`` — the untrusted-output / redaction sets keep covering
-    both names.
+    a DIFFERENT internal handler. The model only sees the merged ``web`` tool
+    (action ``search``), so this name is an implementation identity, not a
+    model-facing tool.
 
     The keyed branch used to return BEFORE the metadata assignment, so the
     shipped Tavily handler carried neither flag; the finalizer runs for every

@@ -60,7 +60,7 @@ Sherry 가 무엇을 방어하고, 신뢰 경계가 어디에 있으며, 그리�
 
 | 성질 | 구현 |
 |---|---|
-| 범위 | 병합된 `web` 도구(`search` 및 `fetch` 액션), 오래된 기록을 위해 남긴 `web_search` / `tavily_search` 이름, `message_search`, 모든 `mcp_` 도구, 병합된 `browser` 도구, 그리고 모든 레거시 `browser_*` 도구(레거시 `browser_` 접두사도 계속 펜스됨; 페이지가 쓴 텍스트——특히 `browser_snapshot`) |
+| 범위 | 병합된 `web` 도구(`search` 및 `fetch` 액션), `message_search`, 모든 `mcp_` 도구, 병합된 `browser` 도구, 그리고 모든 레거시 `browser_*` 도구(레거시 `browser_` 접두사도 계속 펜스됨; 페이지가 쓴 텍스트——특히 `browser_snapshot`) |
 | 구분자 위조 | 페이로드 안의 닫는 태그는 감싸기 전에 `</untrusted-tool-result>` 로 바뀌어 블록을 일찍 닫을 수 없습니다 |
 | 순서 | 먼저 evict 후 감싸므로 펜스는 모델이 실제로 읽는 미리보기를 감쌉니다 |
 | 원문 | 펜스되는 것은 모델이 보는 모습뿐이며, 내부 영속화가 가진 메시지는 결코 변형되지 않습니다 |

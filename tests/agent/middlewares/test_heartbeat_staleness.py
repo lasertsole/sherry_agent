@@ -64,8 +64,8 @@ class TestWrapToolCall:
         mw = HeartbeatStaleness()
         sess = "s-wrap-nometa"
 
-        mw._wrap_tool_call_impl(_req(sess, name="web_search", tool=NO_METADATA_TOOL))
-        assert state_register_mem.get_state(sess, _STATE_KEY_TOOL, None) == "web_search"
+        mw._wrap_tool_call_impl(_req(sess, name="web", tool=NO_METADATA_TOOL))
+        assert state_register_mem.get_state(sess, _STATE_KEY_TOOL, None) == "web"
 
     def test_wrap_raises_when_killed(self):
         mw = HeartbeatStaleness()

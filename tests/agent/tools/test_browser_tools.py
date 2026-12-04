@@ -541,7 +541,7 @@ def test_toolnode_injects_the_session_into_the_merged_browser(enabled, bridge):
 
 
 class TestNavigationSsrfGuard:
-    """``browser_navigate`` mirrors the ``web_fetch`` SSRF contract."""
+    """``browser_navigate`` mirrors the ``web`` fetch SSRF contract."""
 
     def test_localhost_is_refused_without_optin(self, enabled, bridge, monkeypatch):
         monkeypatch.delenv("SHERRY_BROWSER_ALLOW_LOCAL", raising=False)

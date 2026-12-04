@@ -112,7 +112,7 @@ def test_non_executor_child_has_no_execute_code(_wiring: dict, role: FunctionalR
     names = _build_child(
         _wiring,
         role,
-        tool_allow=["read_file", "terminal", "web_search"],
+        tool_allow=["read_file", "terminal", "web"],
         tool_deny=[],
         model_tier="auxiliary",
     )

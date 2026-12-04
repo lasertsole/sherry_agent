@@ -6,7 +6,7 @@ with the real middleware chain, so this is the end-to-end proof that stage 2's
 wiring sits where it claims: a tool whose output is attacker-controllable is
 fenced *before the model reads it*, not merely in a unit test.
 
-``message_search`` is the tool under test rather than ``web_search``: it reads
+``message_search`` is the tool under test rather than ``web``: it reads
 MesMemory (no network, no API key, deterministic content), and the plan's policy
 list fences it for the same reason it fences web search — the text it replays may
 itself have arrived from a page or a terminal. The payload is seeded directly

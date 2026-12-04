@@ -494,8 +494,7 @@ def test_signature_streak_warns_on_identical_successful_args():
     gs = mod._TurnGuardrailState()
 
     actions = [
-        call(mw, gs, "web_search", "same-args", f"r{index}", is_idempotent=False)
-        for index in range(3)
+        call(mw, gs, "web", "same-args", f"r{index}", is_idempotent=False) for index in range(3)
     ]
 
     assert actions[:2] == [ALLOW, ALLOW]
@@ -575,10 +574,10 @@ def test_signature_streak_resets_when_the_signature_changes():
     gs = mod._TurnGuardrailState()
 
     for _ in range(2):
-        call(mw, gs, "web_search", "args-a", "ra", is_idempotent=False)
-    call(mw, gs, "web_search", "args-b", "rb", is_idempotent=False)
+        call(mw, gs, "web", "args-a", "ra", is_idempotent=False)
+    call(mw, gs, "web", "args-b", "rb", is_idempotent=False)
     for _ in range(2):
-        action = call(mw, gs, "web_search", "args-a", "rc", is_idempotent=False)
+        action = call(mw, gs, "web", "args-a", "rc", is_idempotent=False)
 
     assert action == ALLOW
     assert gs.last_pathology is None
@@ -675,7 +674,7 @@ def test_signature_block_covers_only_the_repeated_arguments():
         wrap_call(
             mw,
             ses,
-            "web_search",
+            "web",
             {"q": "same"},
             f"r{index}",
             f"c{index}",
@@ -686,14 +685,14 @@ def test_signature_block_covers_only_the_repeated_arguments():
     # release it (repetition blocks deliberately bypass recovery).
     gs = mw._get_state(ses)
     assert gs.recovery_mode is False
-    assert "web_search" not in gs.blocked_tools
-    blocked = mw._wrap_tool_call_precheck(_mkreq(ses, "web_search", {"q": "same"}, "c7"))
+    assert "web" not in gs.blocked_tools
+    blocked = mw._wrap_tool_call_precheck(_mkreq(ses, "web", {"q": "same"}, "c7"))
     assert blocked is not None
     assert "repeated identical call" in blocked.content
     assert blocked.status == "error"
 
     # A different argument variant stays available.
-    assert mw._wrap_tool_call_precheck(_mkreq(ses, "web_search", {"q": "other"}, "c8")) is None
+    assert mw._wrap_tool_call_precheck(_mkreq(ses, "web", {"q": "other"}, "c8")) is None
 
 
 def test_result_repetition_warns_once_then_blocks_the_tool():
@@ -864,7 +863,7 @@ def test_wrap_message_names_the_signature_streak_pathology():
         wrap_call(
             mw,
             sess,
-            "web_search",
+            "web",
             {"q": "same"},
             f"result-{index}",
             f"c{index}",
