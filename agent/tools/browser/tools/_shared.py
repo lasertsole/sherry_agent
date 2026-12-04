@@ -132,7 +132,14 @@ class BrowserPageInput(BaseModel):
 
 #: The subagent tool policy drops these unconditionally (see the family
 #: docstring: ZCode parity, the browser stays the main agent's hand).
-MAIN_ONLY = {"scope": "main_only", "idempotent": False}
+MAIN_ONLY = {
+    "scope": "main_only",
+    "concurrent_safe": False,
+    "idempotent": False,
+    "compactable": True,
+    "prune_summary": "browser",
+    "delegation_pressure": "exclude",
+}
 
 
 def resolve_manager() -> Any:

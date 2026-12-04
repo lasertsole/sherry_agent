@@ -437,6 +437,11 @@ def build_python_repl_tool() -> TimedPythonREPLTool:
     tool = TimedPythonREPLTool()
     tool.handle_tool_error = True
     tool.metadata = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "repl output",
+        "delegation_pressure": "count",
         "idempotent": False,
         "side_effect_scope": "system",
         # Not high-risk itself; the code text is keyword-scanned.

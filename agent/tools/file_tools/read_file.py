@@ -322,7 +322,14 @@ class ReadFileTool(BaseTool):
         "shown to a vision model directly; a model without image input gets the "
         "path for the image_to_text skill instead."
     )
-    metadata: dict = {"idempotent": True}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "file content",
+        "delegation_pressure": "count",
+        "idempotent": True,
+    }
 
     # ── shared core ────────────────────────────────────────────────────────
 

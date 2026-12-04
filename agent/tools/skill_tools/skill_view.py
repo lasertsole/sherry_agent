@@ -473,7 +473,14 @@ class SkillView(BaseTool):
         "To access those, call again with file_path parameter."
     )
     args_schema: type[BaseModel] = SkillViewSchema
-    metadata: dict = {"idempotent": True}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "skill content",
+        "delegation_pressure": "count",
+        "idempotent": True,
+    }
 
     @override
     def _run(self, name: str, file_path: str | None = None) -> str:

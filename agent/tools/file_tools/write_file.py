@@ -450,5 +450,12 @@ def _claim_notice(session_id: str, root: Path, resolved: Path) -> str | None:
 def build_write_file_tool() -> BaseTool:
     tool = FormattedWriteFileTool()
     tool.handle_tool_error = True
-    tool.metadata = {"idempotent": False, "side_effect_scope": "workspace"}
+    tool.metadata = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "file write",
+        "idempotent": False,
+        "side_effect_scope": "workspace",
+    }
     return tool

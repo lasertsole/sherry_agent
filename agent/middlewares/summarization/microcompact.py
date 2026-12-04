@@ -14,6 +14,8 @@ existing sanitizer and persistence watermark stay satisfied.
 
 from __future__ import annotations
 
+from typing import Any
+
 from langchain_core.messages import BaseMessage, ToolMessage
 from pub.func.message.estimate_msg_tokens import estimate_msg_tokens
 
@@ -25,7 +27,6 @@ _KEEP_RECENT = SUMMARIZATION["microcompact_keep_recent_tool_results"]
 _MIN_SAVINGS = SUMMARIZATION["microcompact_min_token_savings"]
 _THRESHOLD_RATIO = SUMMARIZATION["microcompact_threshold_ratio"]
 _BUFFER_TOKENS = SUMMARIZATION["microcompact_buffer_tokens"]
-_COMPACTABLE = SUMMARIZATION["microcompact_compactable_tools"]
 
 _MEDIA_BLOCK_TYPES = frozenset(
     {
@@ -40,6 +41,15 @@ _MEDIA_BLOCK_TYPES = frozenset(
         "input_file",
     }
 )
+
+
+def _is_compactable(tool_name: str, tools_by_name: dict[str, Any]) -> bool:
+    """Only tools that explicitly declare ``compactable`` are cleared."""
+    tool = tools_by_name.get(tool_name)
+    if tool is None:
+        return False
+    meta = getattr(tool, "metadata", None)
+    return bool(meta.get("compactable", False)) if isinstance(meta, dict) else False
 
 
 def _has_media(content) -> bool:
@@ -88,6 +98,7 @@ def maybe_local_microcompact(
     messages: list[BaseMessage],
     *,
     auto_compact_threshold: int,
+    tools_by_name: dict[str, Any] | None = None,
 ) -> tuple[list[BaseMessage], int]:
     """Return ``(messages, saved_tokens)``; a no-op returns the original list."""
     if not SUMMARIZATION["microcompact_enabled"] or not messages:
@@ -106,7 +117,7 @@ def maybe_local_microcompact(
             break
         if not isinstance(message, ToolMessage):
             continue
-        if (message.name or "") not in _COMPACTABLE:
+        if not _is_compactable(message.name or "", tools_by_name or {}):
             continue
         if _has_media(message.content) or _is_cleared(message.content):
             continue

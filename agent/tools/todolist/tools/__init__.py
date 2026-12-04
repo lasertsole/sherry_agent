@@ -82,6 +82,9 @@ def build_todolist_tools() -> list[BaseTool]:
         metadata = {
             **(t.metadata or {}),
             "scope": "main_only",
+            "concurrent_safe": t.name in _READ_ONLY_TODOLIST,
+            "compactable": False,
+            "prune_summary": "todo",
             "idempotent": t.name in _IDEMPOTENT_TODOLIST,
             "side_effect_scope": "none" if t.name in _READ_ONLY_TODOLIST else "session",
         }

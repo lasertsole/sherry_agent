@@ -246,6 +246,9 @@ def high_risk_guard_tool(
 def build_high_risk_guard_tool() -> BaseTool:
     """Build the tool (main + children) with its safety metadata."""
     high_risk_guard_tool.metadata = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": False,
         "idempotent": True,
         "side_effect_scope": "session",
         "high_risk": False,

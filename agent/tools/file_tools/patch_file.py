@@ -144,6 +144,10 @@ class PatchFileTool(BaseTool):
         "rejected patch changes nothing."
     )
     metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "patch",
         "idempotent": False,
         "side_effect_scope": "workspace",
         # A successful source edit is real progress: ToolGuardrails releases

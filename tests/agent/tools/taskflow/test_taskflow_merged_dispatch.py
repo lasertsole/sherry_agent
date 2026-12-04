@@ -18,7 +18,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from agent.tools.parallel_safety import READ_ONLY_TOOLS
 from agent.tools.taskflow import build_taskflow_tools
 from agent.tools.taskflow.tools import (
     build_legacy_taskflow_tools,
@@ -333,10 +332,9 @@ async def test_unknown_action_lists_the_group_actions():
 
 
 def test_metadata_is_the_contract_surface():
-    assert "taskflow_inspect" in READ_ONLY_TOOLS
-
     tools = _tools_by_name()
     assert set(tools) == {"taskflow_flow", "taskflow_step", "taskflow_inspect"}
+    assert tools["taskflow_inspect"].metadata["concurrent_safe"] is True
     assert tools["taskflow_inspect"].metadata["idempotent"] is True
     assert tools["taskflow_inspect"].metadata["side_effect_scope"] == "none"
     assert tools["taskflow_flow"].metadata["idempotent"] is False

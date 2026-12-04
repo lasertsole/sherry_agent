@@ -46,6 +46,9 @@ def test_identity_metadata_and_scope() -> None:
         # Arbitrary code with real tool calls: ledgered + keyword-scanned.
         "high_risk": True,
         "scan_keywords": True,
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "code output",
     }
 
 

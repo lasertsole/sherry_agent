@@ -77,5 +77,10 @@ _MAIN_TOOLS_BUILDERS: list[Callable[[], BaseTool | list[BaseTool]]] = [
 
 
 def build_main_tools() -> list[BaseTool]:
-    """Core tools + subagent"""
-    return tool_flatten(_MAIN_TOOLS_BUILDERS)
+    """Core tools + subagent, each with a complete metadata contract."""
+    from .pub_base.tool_metadata import ensure_tool_metadata
+
+    tools = tool_flatten(_MAIN_TOOLS_BUILDERS)
+    for tool in tools:
+        ensure_tool_metadata(tool)
+    return tools

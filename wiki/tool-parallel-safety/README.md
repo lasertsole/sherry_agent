@@ -12,8 +12,8 @@ A model can return several tool calls in one response. ToolNode gathers them wit
 
 `agent/tools/parallel_safety.py` owns the decision:
 
-- `READ_ONLY_TOOLS` lists tools with no side effects.
-- A tool's metadata may add `concurrent_safe` (explicitly safe) or `side_effect_scope` (`none`, `workspace`, `system`, `session`, `user_interaction`, ...).
+- Every built-in tool declares `concurrent_safe` and `side_effect_scope` (`none`, `workspace`, `system`, `session`, `user_interaction`, ...) in its own `metadata`; there is no central allow-list.
+- `ensure_tool_metadata` gates registration: built-ins must declare `scope` and `concurrent_safe`, while MCP tools get conservative defaults (unsafe, main-only, destructive).
 - Unknown tools and missing metadata are unsafe.
 - `destructive` overrides every allow declaration.
 - `idempotent` is deliberately **not** used: `memory` is idempotent but writes session state, while `sessions_spawn` is non-idempotent but can run concurrently.

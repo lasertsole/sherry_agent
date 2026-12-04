@@ -36,8 +36,20 @@ from .resolver import resolve_sg_binary
 _ROOT_ENV_KEY = "SHERRY_SG_ROOT"
 _APPLIED_RE = re.compile(r"Applied\s+(\d+)\s+change", re.IGNORECASE)
 
-_SEARCH_METADATA: dict[str, Any] = {"scope": "subagent_only", "idempotent": True}
-_REWRITE_METADATA: dict[str, Any] = {"scope": "subagent_only", "idempotent": False}
+_SEARCH_METADATA: dict[str, Any] = {
+    "scope": "subagent_only",
+    "concurrent_safe": True,
+    "compactable": True,
+    "prune_summary": "ast-grep search",
+    "idempotent": True,
+}
+_REWRITE_METADATA: dict[str, Any] = {
+    "scope": "subagent_only",
+    "concurrent_safe": False,
+    "compactable": False,
+    "prune_summary": "ast-grep rewrite",
+    "idempotent": False,
+}
 
 
 class SgSearchInput(BaseModel):

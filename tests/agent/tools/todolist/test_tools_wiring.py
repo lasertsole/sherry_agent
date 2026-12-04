@@ -69,6 +69,9 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
         "scope": "main_only",
         "idempotent": True,
         "side_effect_scope": "none",
+        "concurrent_safe": True,
+        "compactable": False,
+        "prune_summary": "todo",
     }
     assert tools["todowrite"].metadata == {
         "scope": "main_only",
@@ -81,6 +84,9 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
             "reattach",
             "replace",
         ),
+        "concurrent_safe": False,
+        "compactable": False,
+        "prune_summary": "todo",
     }
 
 

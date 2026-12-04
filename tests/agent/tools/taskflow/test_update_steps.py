@@ -547,6 +547,10 @@ def test_update_steps_registered_with_main_only_metadata():
         "scope": "main_only",
         "idempotent": False,
         "side_effect_scope": "session",
+        "concurrent_safe": False,
+        "compactable": False,
+        "prune_summary": "taskflow",
+        "delegation_pressure": "",
     }
 
 

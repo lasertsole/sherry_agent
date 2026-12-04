@@ -51,10 +51,15 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> DelegationPressureGate:
     return DelegationPressureGate()
 
 
+_PRESSURE_NAMES = {"read_file", "search_files", "message_search", "web", "terminal"}
+
+
 def _request(name: str, **args: Any) -> SimpleNamespace:
+    pressure = "count" if name in _PRESSURE_NAMES else ""
     return SimpleNamespace(
         tool_call={"name": name, "args": args, "id": f"call-{name}"},
         state={"session_id": _SESSION},
+        tool=SimpleNamespace(metadata={"delegation_pressure": pressure}),
     )
 
 

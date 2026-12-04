@@ -61,21 +61,15 @@ def _backflow_shared_memory() -> None:
 非 LLM 剪定では、大きすぎる古い `ToolMessage` の内容は通常マーカーへクリアされます。`pub/func/message/tool_output_prune.py` は裸のマーカー `_PRUNE_MARKER = "[Old tool result content cleared]"`（`tool_output_prune.py:22`）を**一行のツール固有要約**へ置き換え、結果に何が含まれていたかの手がかりをモデルに残します：
 
 ```python
-# _TOOL_SUMMARY_TEMPLATES (tool_output_prune.py:43-65)
-"read"/"read_file"   -> "[read] read file, {len} chars, {lines} lines"
-"write"/"write_file" -> "[write] wrote file, {len} chars"
-"edit"/"edit_file"   -> "[edit] edited file, {len} chars"
-"grep"               -> "[grep] search done, {lines} matches"
-"glob"               -> "[glob] matched {n} files"
-"bash"/"shell"       -> "[bash] exit_code={code}, output {len} chars"
-"taskflow_flow"      -> "[taskflow_flow] {len} chars"
-"taskflow_step"      -> "[taskflow_step] {len} chars"
-"taskflow_inspect"   -> "[taskflow_inspect] {len} chars"
-"memory"             -> "[memory] {first 80 chars}..."
-default              -> "[tool] output {len} chars, first 100: ..."
+# _summarize_tool_result(tool, tool_name, result_text)  (tool_output_prune.py)
+prefix = tool.metadata.get("prune_summary") or tool_name
+terminal     -> "[terminal] exit_code={code}, output {len} chars"
+read_file    -> "[file content] output {len} chars, {lines} lines"
+python_repl  -> "[repl output] output {len} chars, {lines} lines"
+others       -> "[{prefix}] {len} chars"
 ```
 
-`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None)`（`tool_output_prune.py:104`）は新しい順から古い順へメッセージを走査し、最初の要約メッセージで停止し、最新の `prune_protect_tokens`（40 000）を保護し、保護対象ツール（`{"memory", "skill_view", "skill_list"}`）をスキップし、解放トークンが `prune_min_reduction_tokens`（5 000）に達した場合にのみ確定します。置換されたメッセージは `additional_kwargs["status"] = "compacted"` と `["original_length"]` を持つ `model_copy` クローンです。要約は 200 文字に制限され、テンプレート例外はマーカーへフォールバックします。呼び出し元は `Summarization._run_non_llm_strategies` です（`summarization/compression.py:314`）。
+`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None, tools_by_name=None)`（`tool_output_prune.py`）は新しい順から古い順へメッセージを走査し、最初の要約メッセージで停止し、最新の `prune_protect_tokens`（40 000）を保護し、保護対象ツール（`{"memory", "skill_view", "skill_list"}`）をスキップし、解放トークンが `prune_min_reduction_tokens`（5 000）に達した場合にのみ確定します。置換されたメッセージは `additional_kwargs["status"] = "compacted"` と `["original_length"]` を持つ `model_copy` クローンです。要約は 200 文字に制限され、各ツールが独自の `prune_summary` を提供し、要約失敗時はマーカーへフォールバックします。呼び出し元は `Summarization._run_non_llm_strategies` です（`summarization/compression.py:314`）。
 
 ## 🔄 セッション継続性
 

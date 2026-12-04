@@ -104,6 +104,8 @@ class ExitPlanModeTool(BaseTool):
     # Not idempotent (it persists a plan and suspends), and the wait for the
     # user must not count against the heartbeat staleness watchdog.
     metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
         "idempotent": False,
         "skip_heartbeat": True,
         "background_review": True,

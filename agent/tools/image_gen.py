@@ -26,7 +26,13 @@ from models.TTI_model import GeneratedImage, TTIError, TTI_model, tti_configured
 
 __all__ = ["ImageGenerationInput", "ImageGenerationTool", "build_image_gen_tool"]
 
-_SCOPE_METADATA: dict[str, Any] = {"scope": "main_only", "idempotent": False}
+_SCOPE_METADATA: dict[str, Any] = {
+    "scope": "main_only",
+    "concurrent_safe": False,
+    "compactable": False,
+    "prune_summary": "image gen",
+    "idempotent": False,
+}
 
 
 class ImageGenerationInput(BaseModel):

@@ -117,10 +117,15 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         "taskflow_step": {"update_steps", "resume"},
     }
     for name, tool in tools.items():
+        read_only = name in READ_ONLY_TASKFLOW_TOOLS
         expected = {
             "scope": "main_only",
-            "idempotent": name in READ_ONLY_TASKFLOW_TOOLS,
-            "side_effect_scope": "none" if name in READ_ONLY_TASKFLOW_TOOLS else "session",
+            "idempotent": read_only,
+            "side_effect_scope": "none" if read_only else "session",
+            "concurrent_safe": read_only,
+            "compactable": read_only,
+            "prune_summary": "taskflow inspect" if read_only else "taskflow",
+            "delegation_pressure": "count" if read_only else "",
         }
         actions = action_idempotency.get(name)
         if actions:

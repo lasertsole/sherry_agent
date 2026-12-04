@@ -84,6 +84,8 @@ class AmendIntentTool(BaseTool):
     )
     args_schema: type[BaseModel] = AmendIntentInput
     metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
         "idempotent": False,
         "side_effect_scope": "session",
     }

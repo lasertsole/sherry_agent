@@ -411,5 +411,12 @@ class TestRegistration:
         built = build_web_tool()
 
         assert built.name == "web"
-        assert built.metadata == {"idempotent": False}
+        assert built.metadata == {
+            "idempotent": False,
+            "scope": "both",
+            "concurrent_safe": True,
+            "compactable": True,
+            "prune_summary": "web",
+            "delegation_pressure": "count",
+        }
         assert built.handle_tool_error is True

@@ -105,7 +105,7 @@ A content **list** is counted block by block, never by JSON-serializing the whol
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. The preserve budget (`_calculate_preserve_budget`) and the overflow budget (`_usable_budget`) use it, so an explicit output cap is never over-committed. Unset keeps reserve `0` and the legacy formulas byte-identical.
 
 ### Microcompact
-`microcompact.py` runs at the end of `_run_non_llm_strategies`. Trigger: 60-minute idle (process-local completion clock) or tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. It replaces OLD compactable tool results with `[Old tool result content cleared]`, keeping the newest 5 messages, skipping media/already-cleared results, and discarding a pass that saves < 256 tokens. It is LLM-free and keeps the `ToolMessage` pairing fields.
+`microcompact.py` runs at the end of `_run_non_llm_strategies`. Trigger: 60-minute idle (process-local completion clock) or tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. It replaces OLD results whose tool metadata declares `compactable` with `[Old tool result content cleared]`, keeping the newest 5 messages, skipping media/already-cleared results, and discarding a pass that saves < 256 tokens. It is LLM-free and keeps the `ToolMessage` pairing fields.
 
 ### User-requested compaction
 The `compact_now` main tool queues `SUMMARIZATION_COMPACT_REQUESTED`; the next model call's T2 dispatch runs one compaction with trigger `USER`, bypasses anti-thrash and records `{trigger: user_requested, phase: standalone_turn}`. It is a tool (the model calls it when the user asks), not a client `/compact` command.

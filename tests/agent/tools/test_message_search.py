@@ -427,7 +427,14 @@ class TestMessageSearchTool:
 
     def test_tool_metadata(self):
         tool = build_message_search_tool()
-        assert tool.metadata == {"idempotent": True}
+        assert tool.metadata == {
+            "idempotent": True,
+            "scope": "both",
+            "concurrent_safe": True,
+            "compactable": True,
+            "prune_summary": "message search",
+            "delegation_pressure": "count",
+        }
 
 
 # ============================================================================

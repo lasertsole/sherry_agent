@@ -47,7 +47,11 @@ from .query import (
 from .semantic import SemanticSearch, build_semantic_search_tool
 
 _DB_ENV_KEY = "SHERRY_CODE_INTEL_DB"
-_SCOPE_METADATA: dict[str, Any] = {"scope": "code_intel", "idempotent": True}
+_SCOPE_METADATA: dict[str, Any] = {
+    "scope": "code_intel",
+    "concurrent_safe": True,
+    "idempotent": True,
+}
 
 
 def _resolve_db_path(config: CodeIntelConfig, session_id: str, explicit_root: Path | None) -> str:
@@ -141,7 +145,11 @@ class ExploreTool(_CodeIntelTool):
         'Example: explore("database connection pooling")'
     )
     args_schema: type[BaseModel] = ExploreInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": False,
+        "prune_summary": "code explore",
+    }
 
     def _run(self, query: str) -> str:
         result = self._engine.explore(query, self._session_root())
@@ -158,7 +166,11 @@ class CallersTool(_CodeIntelTool):
         'Example: callers("built_agent")'
     )
     args_schema: type[BaseModel] = CallersInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "callers",
+    }
 
     def _run(self, symbol: str) -> str:
         rows = self._engine.callers(symbol, self._session_root())
@@ -175,7 +187,11 @@ class CalleesTool(_CodeIntelTool):
         'Example: callees("built_agent")'
     )
     args_schema: type[BaseModel] = CalleesInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "callees",
+    }
 
     def _run(self, symbol: str) -> str:
         rows = self._engine.callees(symbol, self._session_root())
@@ -195,7 +211,11 @@ class ImpactTool(_CodeIntelTool):
         'Example: impact("build_main_tools")'
     )
     args_schema: type[BaseModel] = ImpactInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "impact",
+    }
 
     def _run(self, symbol: str) -> str:
         result = self._engine.impact(symbol, self._session_root())
@@ -215,7 +235,11 @@ class PathTool(_CodeIntelTool):
         'Example: path("UserService", "DatabasePool")'
     )
     args_schema: type[BaseModel] = PathInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "path",
+    }
 
     def _run(self, symbol_a: str, symbol_b: str) -> str:
         result = self._engine.path(symbol_a, symbol_b, self._session_root())

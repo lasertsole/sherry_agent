@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
@@ -12,6 +14,13 @@ from agent.middlewares.summarization.microcompact import (
 )
 
 pytestmark = [pytest.mark.unit]
+
+#: Metadata-driven compaction: only tools declaring ``compactable`` are cleared.
+_TOOLS = {
+    "terminal": SimpleNamespace(metadata={"compactable": True}),
+    "read_file": SimpleNamespace(metadata={"compactable": True}),
+    "memory": SimpleNamespace(metadata={"compactable": False}),
+}
 
 
 def _tool(name: str, call_id: str, chars: int = 40_000) -> ToolMessage:
@@ -36,7 +45,9 @@ def _cleared(messages) -> list[int]:
 
 def test_token_pressure_clears_only_old_tool_results():
     messages = _conversation(count=6)
-    updated, saved = maybe_local_microcompact(messages, auto_compact_threshold=20_000)
+    updated, saved = maybe_local_microcompact(
+        messages, tools_by_name=_TOOLS, auto_compact_threshold=20_000
+    )
 
     assert saved > 0
     # The last 5 messages always survive; older tool results are cleared.
@@ -51,7 +62,9 @@ def test_token_pressure_clears_only_old_tool_results():
 
 def test_below_the_threshold_is_a_no_op():
     messages = _conversation(count=1, chars=100)
-    updated, saved = maybe_local_microcompact(messages, auto_compact_threshold=100_000)
+    updated, saved = maybe_local_microcompact(
+        messages, tools_by_name=_TOOLS, auto_compact_threshold=100_000
+    )
 
     assert saved == 0
     assert updated is messages
@@ -74,7 +87,9 @@ def test_media_results_are_never_cleared():
         AIMessage(content="tail4"),
         AIMessage(content="tail5"),
     ]
-    updated, saved = maybe_local_microcompact(messages, auto_compact_threshold=1_000)
+    updated, saved = maybe_local_microcompact(
+        messages, tools_by_name=_TOOLS, auto_compact_threshold=1_000
+    )
 
     assert saved > 0
     assert updated[2] is messages[2]  # the media result is untouched
@@ -83,15 +98,19 @@ def test_media_results_are_never_cleared():
 
 def test_already_cleared_results_are_not_counted_again():
     messages = _conversation(count=2)
-    once, _ = maybe_local_microcompact(messages, auto_compact_threshold=1_000)
-    twice, saved = maybe_local_microcompact(once, auto_compact_threshold=1_000)
+    once, _ = maybe_local_microcompact(messages, tools_by_name=_TOOLS, auto_compact_threshold=1_000)
+    twice, saved = maybe_local_microcompact(
+        once, tools_by_name=_TOOLS, auto_compact_threshold=1_000
+    )
     assert saved == 0
     assert twice == once
 
 
 def test_small_savings_are_discarded():
     messages = _conversation(count=2, chars=200)
-    updated, saved = maybe_local_microcompact(messages, auto_compact_threshold=1_000)
+    updated, saved = maybe_local_microcompact(
+        messages, tools_by_name=_TOOLS, auto_compact_threshold=1_000
+    )
     assert saved == 0
     assert updated is messages
 
@@ -108,6 +127,8 @@ def test_disabled_config_is_a_no_op(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setitem(SUMMARIZATION, "microcompact_enabled", False)
     messages = _conversation(count=4)
-    updated, saved = maybe_local_microcompact(messages, auto_compact_threshold=1_000)
+    updated, saved = maybe_local_microcompact(
+        messages, tools_by_name=_TOOLS, auto_compact_threshold=1_000
+    )
     assert saved == 0
     assert updated is messages

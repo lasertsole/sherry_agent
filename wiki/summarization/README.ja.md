@@ -107,7 +107,7 @@ content が**リスト**の場合はブロック単位で数え、リスト全�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保持予算（`_calculate_preserve_budget`）と overflow 予算（`_usable_budget`）がこれを使うため、明示した出力上限を超えて予約しません。未設定なら reserve は `0` で、旧式はバイト単位で不変です。
 
 ### Microcompact
-`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。トリガー：60 分のアイドル（プロセス内の完了時計）または token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。古い compactable なツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
+`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。トリガー：60 分のアイドル（プロセス内の完了時計）または token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
 
 ### ユーザー主導の圧縮
 メインツール `compact_now` が `SUMMARIZATION_COMPACT_REQUESTED` を書き込みます。次のモデル呼び出しの T2 ディスパッチが trigger `USER` で 1 回圧縮し、anti-thrash を迂回して `{trigger: user_requested, phase: standalone_turn}` を記録します。ツールであり（ユーザーの要求時にモデルが呼ぶ）、クライアントの `/compact` コマンドではありません。

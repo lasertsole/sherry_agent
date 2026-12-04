@@ -84,7 +84,6 @@ class SummarizationConfig(TypedDict):
     microcompact_min_token_savings: int
     microcompact_threshold_ratio: float
     microcompact_buffer_tokens: int
-    microcompact_compactable_tools: frozenset[str]
 
 
 SUMMARIZATION: SummarizationConfig = {
@@ -156,18 +155,6 @@ SUMMARIZATION: SummarizationConfig = {
     "microcompact_min_token_savings": 256,
     "microcompact_threshold_ratio": 0.9,
     "microcompact_buffer_tokens": 2_000,
-    "microcompact_compactable_tools": frozenset(
-        {
-            "read_file",
-            "terminal",
-            "python_repl",
-            "execute_code",
-            "web",
-            "search_files",
-            "patch_file",
-            "write_file",
-        }
-    ),
 }
 
 

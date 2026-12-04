@@ -82,6 +82,10 @@ def _tag_metadata(
         metadata = {
             **(t.metadata or {}),
             "scope": "main_only",
+            "concurrent_safe": t.name in read_only,
+            "compactable": t.name in read_only,
+            "prune_summary": "taskflow inspect" if t.name in read_only else "taskflow",
+            "delegation_pressure": "count" if t.name in read_only else "",
             "idempotent": t.name in read_only,
             "side_effect_scope": "none" if t.name in read_only else "session",
         }

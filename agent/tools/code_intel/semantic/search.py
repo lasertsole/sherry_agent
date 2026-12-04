@@ -292,7 +292,13 @@ class SemanticCodeSearchTool(BaseTool):
         "websockets', 'session cleanup on disconnect'."
     )
     args_schema: type[BaseModel] = SemanticSearchInput
-    metadata: dict[str, Any] = {"scope": "code_intel", "idempotent": True}
+    metadata: dict[str, Any] = {
+        "scope": "code_intel",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "semantic search",
+        "idempotent": True,
+    }
 
     _engine: SemanticSearch = PrivateAttr()
     _root: Path = PrivateAttr()

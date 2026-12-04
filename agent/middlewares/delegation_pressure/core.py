@@ -124,8 +124,6 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
 
     def __init__(self) -> None:
         super().__init__()
-        self._pressure_tools = frozenset(DELEGATION_PRESSURE["pressure_tools"])
-        self._excluded_tools = frozenset(DELEGATION_PRESSURE["excluded_tools"])
         #: (has todowrite, has taskflow_*) — built lazily: constructing the
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
@@ -278,8 +276,14 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "instead of delegating will waste the turn's time budget."
         )
 
-    def _excluded(self, name: str) -> bool:
-        return name in self._excluded_tools or name.startswith("browser_")
+    @staticmethod
+    def _pressure_value(tool: Any) -> str:
+        """Read ``delegation_pressure`` from the tool's own metadata."""
+        meta = getattr(tool, "metadata", None)
+        return str(meta.get("delegation_pressure", "")) if isinstance(meta, dict) else ""
+
+    def _excluded(self, tool: Any) -> bool:
+        return self._pressure_value(tool) == "exclude"
 
     @staticmethod
     def _spawn_accepted(result: Any) -> bool:
@@ -323,11 +327,11 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         session_id = str((request.state or {}).get("session_id") or "")
         if not _active(session_id):
             return None
-        name = str(request.tool_call.get("name") or "")
-        if self._excluded(name):
+        tool = getattr(request, "tool", None)
+        if self._excluded(tool):
             return None
-        state = self._get(session_id)
-        if name in self._pressure_tools:
+        if self._pressure_value(tool) == "count":
+            state = self._get(session_id)
             state.read_calls += 1
             self._save(session_id, state)
         return None  # never refuse — the gate advises, never blocks

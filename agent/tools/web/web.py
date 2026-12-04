@@ -83,7 +83,14 @@ class WebToolMerged(BaseTool):
     )
     args_schema: type[BaseModel] = WebInput
     handle_tool_error: bool = True
-    metadata: dict = {"idempotent": False}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "web",
+        "delegation_pressure": "count",
+        "idempotent": False,
+    }
 
     _search_handler: BaseTool = PrivateAttr()
     _fetch_handler: BaseTool = PrivateAttr()

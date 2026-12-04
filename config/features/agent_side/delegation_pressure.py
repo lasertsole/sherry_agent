@@ -21,8 +21,6 @@ class DelegationPressureConfig(TypedDict):
     todo_count_escalate_after: int
     warn_after: int
     block_after: int
-    pressure_tools: tuple[str, ...]
-    excluded_tools: tuple[str, ...]
 
 
 #: A main agent that has read/explored 12 times in one turn receives an
@@ -35,18 +33,4 @@ DELEGATION_PRESSURE: DelegationPressureConfig = {
     "todo_count_escalate_after": 7,
     "warn_after": 7,
     "block_after": 12,
-    "pressure_tools": (
-        "read_file",
-        "search_files",
-        "message_search",
-        "web",
-        "skill_view",
-        "terminal",
-        "terminal_bg",
-        "python_repl",
-    ),
-    "excluded_tools": (
-        "browser",
-        "browser_evaluate",
-    ),
 }

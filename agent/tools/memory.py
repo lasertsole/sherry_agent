@@ -1132,6 +1132,9 @@ class MemoryTool(BaseTool):
     # this tool (enforced non-overridably by
     # agent/tools/subagent/spawn/inherited_tool_policy.apply_tool_policy).
     metadata: dict = {
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "memory",
         "idempotent": True,
         "background_review": True,
         "background_review_memory": True,

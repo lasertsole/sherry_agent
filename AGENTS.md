@@ -344,7 +344,8 @@ User message → Robyn WS → agent.core.built_agent() graph
 
   `DelegationPressureGate` is a MAIN-agent-only middleware (never added to
   `_build_child_middlewares`, and `_active` also rejects any
-  `:subagent:`/`:swarm:` session). It counts read/exploration calls per turn and
+  `:subagent:`/`:swarm:` session). It counts calls whose tool metadata declares
+  `delegation_pressure="count"` per turn (`"exclude"` opts out) and
   advises at three levels through its own mid-turn `abefore_model` path, never
   blocking: at 5 (`plan_nudge_after`) one PLANNING NUDGE names the planning
   tools that are actually registered (`todowrite`, and
@@ -1816,8 +1817,10 @@ embedder publishes the same event with `kind: "code_embedder"` and keeps its own
 - **Microcompact** — `agent/middlewares/summarization/microcompact.py` runs at
   the end of `_run_non_llm_strategies`: on a 60-minute idle (process-local
   completion clock) or at `min(auto_threshold * 0.9, auto_threshold - 2000)` it
-  replaces OLD tool results with `[Old tool result content cleared]` (newest 5
-  kept, media/already-cleared skipped, min 256-token savings). No LLM call.
+  replaces OLD results whose tool metadata declares `compactable` with
+  `[Old tool result content cleared]` (newest 5 kept, media/already-cleared
+  skipped, min 256-token savings). The tool's `prune_summary` names the entry.
+  No LLM call.
 - **User-requested compaction** — the `compact_now` main tool (memory catalogue
   group) queues `StateKey.SUMMARIZATION_COMPACT_REQUESTED`; the next model
   call's T2 dispatch runs one compaction with trigger `USER`, bypasses the
@@ -1953,10 +1956,12 @@ replaces it in-process with `SafeToolNode` (patched into
 `langchain.agents.factory.ToolNode` once at `agent/core.py` import, gated by
 `TOOL_PARALLEL["enabled"]`) so a batch is scheduled by resource, not blindly:
 
-- **Classification** (`agent/tools/parallel_safety.py`): only explicit
-  `READ_ONLY_TOOLS` / `concurrent_safe` declarations are safe; unknown tools
-  and missing metadata default to unsafe. `idempotent` is NOT used for this
-  decision (`memory` is idempotent but writes session state).
+- **Classification** (`agent/tools/parallel_safety.py`): purely metadata-driven
+  — only explicit `concurrent_safe` / `side_effect_scope` declarations are
+  safe; unknown tools and missing metadata default to unsafe.
+  `ensure_tool_metadata` enforces the contract at registration time.
+  `idempotent` is NOT used for this decision (`memory` is idempotent but writes
+  session state).
 - **File calls** (`read_file` / `write_file` / `patch_file`) group by canonical
   `file_path`. A group containing a write runs in the model's `tool_calls`
   order; an all-read group may run concurrently; different paths never wait.

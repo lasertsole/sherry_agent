@@ -54,6 +54,9 @@ class WorkflowReplayTool(BaseTool):
     args_schema: type[BaseModel] = WorkflowReplayInput
     metadata: dict = {
         "scope": "main_only",
+        "concurrent_safe": False,
+        "compactable": False,
+        "prune_summary": "workflow replay",
         "idempotent": False,
         "idempotent_actions": ("status",),
         "side_effect_scope": "session",
