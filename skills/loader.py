@@ -117,7 +117,7 @@ def _normalize_roles(raw: Any) -> list[str] | None:
         return None
     if isinstance(raw, str):
         raw = [raw]
-    if not isinstance(raw, (list, tuple, set, frozenset)):
+    if not isinstance(raw, list | tuple | set | frozenset):
         return None
     roles: list[str] = []
     for item in raw:
@@ -168,9 +168,14 @@ def _feature_off_skill_names() -> set[str]:
     mirrors): flipping ``SHERRY_BROWSER_AGENT_ENABLED`` re-scans on the next
     boot, exactly like ``build_browser_tools()`` does.
     """
-    from config.features import BROWSER_AGENT
+    from config.features import BROWSER_AGENT, DESKTOP_AGENT
 
-    return set() if BROWSER_AGENT["enabled"] else {"browser"}
+    hidden = set()
+    if not BROWSER_AGENT["enabled"]:
+        hidden.add("browser")
+    if not DESKTOP_AGENT["enabled"]:
+        hidden.add("desktop")
+    return hidden
 
 
 def scan_skills(use_cache: bool = True) -> list[dict[str, Any]]:

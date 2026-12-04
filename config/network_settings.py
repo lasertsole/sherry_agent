@@ -71,6 +71,12 @@ NETWORK_SETTING_DEFAULTS: dict[str, Any] = {
     "SHERRY_BROWSER_HEADLESS": "",
     "SHERRY_BROWSER_EXECUTABLE": "",
     "SHERRY_BROWSER_ALLOW_EVALUATE": 0,
+    # Desktop automation (CUA) — opt-in; no desktop tool registers while off.
+    "SHERRY_DESKTOP_AGENT_ENABLED": 0,
+    "SHERRY_DESKTOP_AUTO_SCREENSHOT": 0,
+    "SHERRY_DESKTOP_ALLOW_PIXEL_FALLBACK": 1,
+    "SHERRY_DESKTOP_REQUIRE_APPROVAL": 1,
+    "SHERRY_DESKTOP_BACKEND": "",
     # LangSmith tracing
     "LANGSMITH_TRACING_V2": False,
     "LANGSMITH_API_KEY": "",
@@ -83,6 +89,10 @@ _INT_KEYS = frozenset(
     {
         "SHERRY_BROWSER_AGENT_ENABLED",
         "SHERRY_BROWSER_ALLOW_EVALUATE",
+        "SHERRY_DESKTOP_AGENT_ENABLED",
+        "SHERRY_DESKTOP_AUTO_SCREENSHOT",
+        "SHERRY_DESKTOP_ALLOW_PIXEL_FALLBACK",
+        "SHERRY_DESKTOP_REQUIRE_APPROVAL",
     }
 )
 _BOOL_KEYS = frozenset(
@@ -94,7 +104,7 @@ _BOOL_KEYS = frozenset(
 #: Keys whose reader default depends on the host (browser headless follows
 #: DISPLAY): an empty file value must stay ABSENT from the environment, or the
 #: hydration would pin it to the code's fallback.
-_EMPTY_MEANS_ABSENT = frozenset({"SHERRY_BROWSER_HEADLESS"})
+_EMPTY_MEANS_ABSENT = frozenset({"SHERRY_BROWSER_HEADLESS", "SHERRY_DESKTOP_BACKEND"})
 
 #: The sherry.jsonc object each tracing key came from (legacy migration only).
 _LANGSMITH_LEGACY_OBJECT = "LANGSMITH"

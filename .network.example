@@ -38,6 +38,19 @@
   // 1 = the browser_evaluate escape hatch registers (off by default).
   "SHERRY_BROWSER_ALLOW_EVALUATE": 0,
 
+  // ── 桌面自动化 / Desktop automation (CUA; opt-in, native apps) ──
+  // Off until SHERRY_DESKTOP_AGENT_ENABLED = 1 (restart needed; no desktop
+  // tool or skill is advertised while it is off).
+  "SHERRY_DESKTOP_AGENT_ENABLED": 0,
+  // 1 = a state-changing desktop verb also returns a fresh screenshot.
+  "SHERRY_DESKTOP_AUTO_SCREENSHOT": 0,
+  // 1 = coordinate/keyboard control when no accessibility tree is available.
+  "SHERRY_DESKTOP_ALLOW_PIXEL_FALLBACK": 1,
+  // "" = auto-detect; pin win32 / darwin / linux / pixel for kiosk hosts.
+  "SHERRY_DESKTOP_BACKEND": "",
+  // 1 = the first desktop call in a session asks for HITL approval.
+  "SHERRY_DESKTOP_REQUIRE_APPROVAL": 1,
+
   // ── LangSmith 追踪 / tracing ─────────────────────────────────────────────
   "LANGSMITH_TRACING_V2": false,
   "LANGSMITH_API_KEY": "",
