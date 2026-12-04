@@ -11,4 +11,8 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../client"
 
-exec pnpm exec dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress
+# dpdm's own glob expansion can hang on this checkout (the same file set passed
+# explicitly finishes in seconds). Expand the glob here so the gate checks the
+# exact same 447 modules without depending on dpdm's internal walker.
+mapfile -t files < <(find app -type f \( -name '*.ts' -o -name '*.mjs' \) | sort)
+exec pnpm exec dpdm "${files[@]}" --circular --exit-code circular:1 --no-progress
