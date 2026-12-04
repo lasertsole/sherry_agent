@@ -66,12 +66,12 @@ ORCHESTRATION_MANDATE = """
 Plan and execute this task THROUGH Sherry's planning and orchestration tools;
 the harness records tool usage and reports a run that skips them:
 
-1. First call `todowrite` to plan the work (investigation, fix, verification
-   items) and keep every item updated as you go; `todoread` shows the list.
-2. Create ONE TaskFlow flow for the task with `taskflow_flow(action="plan")`
+1. First call `todo` to plan the work (investigation, fix, verification
+   items) and keep every item updated as you go; `todo` shows the list.
+2. Create ONE TaskFlow flow for the task with `taskflow(action="plan")`
    (a short description is enough), dispatch and drive its steps through
-   `taskflow_step` (spawn a step child for the implementation), and close it
-   with `taskflow_flow(action="finish")` when the flow's criteria are met.
+   `taskflow` (spawn a step child for the implementation), and close it
+   with `taskflow(action="finish")` when the flow's criteria are met.
 3. Keep the todolist and the flow board consistent: an item or step is DONE
    only when its verification command passed.
 
@@ -79,8 +79,8 @@ the harness records tool usage and reports a run that skips them:
 
 Decompose the flow so it RUNS in parallel, not as one serial chain. Write
 `depends_on` ONLY for real data dependencies. Plan ONCE; do not rewrite the
-whole step list with `taskflow_step(action="update_steps")`. While step
-children run, use one `taskflow_step(action="wait_all")` instead of polling.
+whole step list with `taskflow(action="update_steps")`. While step
+children run, use one `taskflow(action="wait_all")` instead of polling.
 """
 
 
@@ -119,10 +119,10 @@ def compliance_from_tool_names(tool_names: dict[str, int]) -> bool:
 
     The gate counters are a separate, weaker signal (they only say whether the
     gate would have blocked); the round-1 driver read non-existent keys
-    (``todowrite`` / ``taskflow_flow``) off the gate bucket and answered False
+    (``todo`` / ``taskflow``) off the gate bucket and answered False
     for every task regardless of what ran.
     """
-    return bool(tool_names.get("todowrite")) and bool(tool_names.get("taskflow_flow"))
+    return bool(tool_names.get("todo")) and bool(tool_names.get("taskflow"))
 
 
 def _artifact_timestamp(path: Path) -> float | None:

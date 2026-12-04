@@ -47,7 +47,7 @@ def _todo(todo_id: int, content: str, status: str = "pending", **extra: Any) -> 
 
 
 def _result(todos: list[dict[str, Any]]) -> str:
-    """Real todowrite results are JSON with a trailing fan-out reminder."""
+    """Real todo results are JSON with a trailing fan-out reminder."""
     return json.dumps(todos, ensure_ascii=False) + "\n\n[Fan-out reminder] ignore me"
 
 
@@ -89,14 +89,14 @@ async def test_synthesizes_todo_two_window_from_real_todowrite_results(monkeypat
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", result=_result(created)),
+            _event(1, "todo", result=_result(created)),
             _event(2, "read_file", args={"path": "before.txt"}),
             _event(3, "write_file", args={"path": "before.md"}),
-            _event(4, "todowrite", result=_result(started)),
+            _event(4, "todo", result=_result(started)),
             _event(5, "read_file", args={"path": "config.json"}),
             _event(6, "read_file", args={"path": "main.py"}),
             _event(7, "write_file", args={"path": "patch.diff"}),
-            _event(8, "todowrite", result=_result(done)),
+            _event(8, "todo", result=_result(done)),
             _event(9, "terminal", args={"command": "after"}),
         ],
     )
@@ -119,8 +119,8 @@ async def test_unfinished_todo_window_extends_to_trajectory_end(monkeypatch) -> 
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", result=_result([_todo(1, "investigate")])),
-            _event(2, "todowrite", result=_result([_todo(1, "investigate", "in_progress")])),
+            _event(1, "todo", result=_result([_todo(1, "investigate")])),
+            _event(2, "todo", result=_result([_todo(1, "investigate", "in_progress")])),
             _event(3, "read_file", args={"path": "a"}),
             _event(4, "write_file", args={"path": "b"}),
         ],
@@ -137,7 +137,7 @@ async def test_no_in_progress_transition_yields_nothing(monkeypatch) -> None:
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", result=_result([_todo(1, "instant", "completed")])),
+            _event(1, "todo", result=_result([_todo(1, "instant", "completed")])),
             _event(2, "read_file", args={"path": "a"}),
         ],
     )
@@ -172,13 +172,13 @@ async def test_concurrent_in_progress_tools_go_to_the_most_recent_todo(monkeypat
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", result=_result(pending)),
-            _event(2, "todowrite", result=_result(first_active)),
-            _event(3, "todowrite", result=_result(both_active)),
+            _event(1, "todo", result=_result(pending)),
+            _event(2, "todo", result=_result(first_active)),
+            _event(3, "todo", result=_result(both_active)),
             _event(4, "read_file", args={"path": "for-second"}),
-            _event(5, "todowrite", result=_result(second_done)),
+            _event(5, "todo", result=_result(second_done)),
             _event(6, "write_file", args={"path": "for-first"}),
-            _event(7, "todowrite", result=_result(all_done)),
+            _event(7, "todo", result=_result(all_done)),
         ],
     )
 
@@ -195,7 +195,7 @@ async def test_malformed_todowrite_args_are_skipped(monkeypatch) -> None:
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", args={"action": "replace", "todos": "not-a-list"}),
+            _event(1, "todo", args={"action": "replace", "todos": "not-a-list"}),
             _event(2, "read_file", args={"path": "a"}),
         ],
     )
@@ -218,10 +218,10 @@ async def test_legacy_args_only_todowrite_still_works(monkeypatch) -> None:
     _patch_store(
         monkeypatch,
         [
-            _event(1, "todowrite", args={"action": "replace", "todos": pending}),
-            _event(2, "todowrite", args={"action": "replace", "todos": active}),
+            _event(1, "todo", args={"action": "replace", "todos": pending}),
+            _event(2, "todo", args={"action": "replace", "todos": active}),
             _event(3, "terminal", args={"command": "echo ok"}),
-            _event(4, "todowrite", args={"action": "replace", "todos": done}),
+            _event(4, "todo", args={"action": "replace", "todos": done}),
         ],
     )
 

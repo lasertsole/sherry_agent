@@ -4,7 +4,7 @@
 
 > **저장소(2026-11-13):** TaskFlow, todos, 서브에이전트 레지스트리, 증거 원장은 이제 `src/data/registry.db`(`task_flows` / `todos` / `subagent_runs` / `evidence_events` 테이블)를 공유합니다. 부팅 시 일회성 마이그레이션이 기존 저장소 DB를 복사하고 `*.bak`으로 이름을 바꿉니다.
 
-> 에이전트가 단일 턴을 넘어 살아남는 작업을 어떻게 수행하는가: 영속 SQLite DAG 엔진(`taskflow_flow` / `taskflow_step` / `taskflow_inspect`, 18개 action을 다루는 3개 그룹화 도구)이 의존 관계가 있는 단계를 대화 턴에 걸쳐 추적하고, 각 단계를 분리된 자식 서브에이전트로 디스패치하며, 옵트인 정책에 따라 실패/사망 단계를 자동 재디스패치하고, 수용 기준을 가진 단계 결과를 TaskFlow 결정 모델(`TASKFLOW_LLM_*`, 미설정 시 보조 LLM)이 심사하고(`pass` / `retry` / `block`), 예산 대비 토큰/비용 지출을 집계하고, 백그라운드 sweeper가 기한 초과 또는 유휴 flow를 만료시키며, 세션별로 격리된 flow 보드를 제공하고(모든 읽기가 SQL 계층에서 소유 세션을 필터링하며, 자식 에이전트는 taskflow/todolist/knowledge 도구를 받지 않습니다), 2계층 메모리 시스템, 요약↔TaskFlow 브리지, 도구 출력 한 줄 요약, 세션 간 연속성, 서브에이전트 완료 시 메모리 역류, 그리고 활성 flow를 시스템 프롬프트에 자동 재주입하는 것을 통해 컨텍스트를 앞으로 전달합니다.
+> 에이전트가 단일 턴을 넘어 살아남는 작업을 어떻게 수행하는가: 영속 SQLite DAG 엔진(`taskflow` / `taskflow` / `taskflow_inspect`, 18개 action을 다루는 3개 그룹화 도구)이 의존 관계가 있는 단계를 대화 턴에 걸쳐 추적하고, 각 단계를 분리된 자식 서브에이전트로 디스패치하며, 옵트인 정책에 따라 실패/사망 단계를 자동 재디스패치하고, 수용 기준을 가진 단계 결과를 TaskFlow 결정 모델(`TASKFLOW_LLM_*`, 미설정 시 보조 LLM)이 심사하고(`pass` / `retry` / `block`), 예산 대비 토큰/비용 지출을 집계하고, 백그라운드 sweeper가 기한 초과 또는 유휴 flow를 만료시키며, 세션별로 격리된 flow 보드를 제공하고(모든 읽기가 SQL 계층에서 소유 세션을 필터링하며, 자식 에이전트는 taskflow/todolist/knowledge 도구를 받지 않습니다), 2계층 메모리 시스템, 요약↔TaskFlow 브리지, 도구 출력 한 줄 요약, 세션 간 연속성, 서브에이전트 완료 시 메모리 역류, 그리고 활성 flow를 시스템 프롬프트에 자동 재주입하는 것을 통해 컨텍스트를 앞으로 전달합니다.
 
 사실상의 기준(source of truth): `agent/tools/taskflow/**`, `agent/tools/memory.py`, `agent/middlewares/summarization/core.py`(TaskFlow 컨텍스트 블록), `agent/middlewares/subagent_completion_drain/core.py`(메모리 역류), `agent/middlewares/task_intent/core.py`, `agent/middlewares/todo_continuation/core.py`, `context_engine/session_continuity.py`, `workspace/prompt_builder.py`, `pub/func/message/tool_output_prune.py`, `agent/tools/subagent/registry/sweeper.py`, `agent/wrapper/**`, `config/features/**`. 아래의 모든 상수, 시그니처, 줄 번호는 해당 코드와 대조하여 검증했습니다.
 
@@ -46,8 +46,8 @@
 | # | 하위 시스템 | 진입점 | 영속 위치 |
 | :- | :--- | :--- | :--- |
 | 1 | **TaskFlow DAG 엔진** | `agent/tools/taskflow/` | `src/data/registry.db`(SQLite, WAL) |
-| 2 | **토큰 / 비용 예산** | `taskflow_flow(action="budget")`, `taskflow_step(action="resume")` | `task_flows.total_tokens` / `total_cost` / `token_budget` |
-| 3 | **데드라인** | `taskflow_flow(action="create", deadline_hours=…)` + sweeper | `task_flows.deadline_ts` |
+| 2 | **토큰 / 비용 예산** | `taskflow(action="budget")`, `taskflow(action="resume")` | `task_flows.total_tokens` / `total_cost` / `token_budget` |
+| 3 | **데드라인** | `taskflow(action="create", deadline_hours=…)` + sweeper | `task_flows.deadline_ts` |
 | 4 | **유휴 감지** | sweeper `_scan_stale_waiting_taskflows` | `wait_json`의 오래된 마커 |
 | 5 | **연속성 / 자동 재개** | `context_engine/session_continuity.py`, `workspace/prompt_builder.py` | `src/data/session_continuity/*.json` + 프롬프트 블록 |
 | 6 | **미참조 플로 고아 GC** | sweeper `_unreferenced_flow_sweep` / `_liveness_sweep` | `task_flows.updated_at` / 활성 `todos` |
@@ -56,7 +56,7 @@
 
 ## ♻️ 미참조 플로 고아 GC
 
-TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action="create")`와 `taskflow_flow(action="plan")`은 생성 시 플로우 수준 `pending` todo를 한 행 바인딩하며(`step_id` 없음), 이 todo는 플로우가 터미널이 된 뒤에만 완료할 수 있습니다. `todowrite`는 이를 이어서 포함해야 합니다. 로컬 `patch`/`add`/`remove` action을 우선하세요(`todo_id`와 `flow_id`를 보존합니다). 전체 `replace`는 id를 다시 발급하므로 루트 todo가 고아가 될 수 있습니다. sweeper는 부팅 시와 매 tick마다 두 개의 보완 패스를 실행합니다:
+TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="create")`와 `taskflow(action="plan")`은 생성 시 플로우 수준 `pending` todo를 한 행 바인딩하며(`step_id` 없음), 이 todo는 플로우가 터미널이 된 뒤에만 완료할 수 있습니다. `todo`는 이를 이어서 포함해야 합니다. 로컬 `patch`/`add`/`remove` action을 우선하세요(`todo_id`와 `flow_id`를 보존합니다). 전체 `replace`는 id를 다시 발급하므로 루트 todo가 고아가 될 수 있습니다. sweeper는 부팅 시와 매 tick마다 두 개의 보완 패스를 실행합니다:
 
 | 패스 | 조건 | 동작 |
 | :--- | :--- | :--- |
@@ -67,7 +67,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action
 | 좀비 todo | 활성 todo가 failed/cancelled 플로우를 참조 | todo를 `cancelled` |
 | prune | 터미널/superseded 행이 `max_total_flows_per_session`(200) 초과 | 가장 오래된 행 삭제 |
 
-라이브 자식은 수집을 거부합니다. grace는 `todos`와 `task_flows` 테이블 사이의 생성/바인드 경쟁을 덮고, 세션 수준 liveness는 이미 만료된 플로우만 대상으로 하므로 socket이 없는 부팅에서 최근 작업을 대량으로 오살하지 않습니다. 모든 mutation은 `updated_at`을 갱신하고, 터미널 전이는 `terminal_reason`을 기록합니다. superseded 전임자는 `cancelled` / `superseded`가 됩니다. `taskflow_flow(action="finish")`에는 세 개의 독립 예산(nudge, 연속 실패, 프로토콜 위반)이 있어 초과 시 자동 실패하고 detached 자식을 기록하며, `auto_kill_on_detach`가 켜져 있으면 **kill**합니다——실패한 flow는 결과를 받을 수 없으므로 살려 두면 레인만 차지합니다. `depends_on` 순환은 생성/갱신 시 거부되며(깊이 우선, id는 이미 검증됨) 비활성 스윕까지 flow를 붙잡지 않습니다. `supersede`는 `expected_revision`을 올리므로 이전 리비전을 가진 작성자는 취소된 flow를 되살리는 대신 CAS에 실패합니다. stale-WAITING 마커는 `updated_at`을 건드리지 않고 페이로드를 씁니다——그 컬럼이 바로 스윕이 읽는 비활성 시계입니다. `todowrite` 전체 교체는 하나의 트랜잭션이므로 루트 쿼리는 DELETE와 INSERT 사이의 빈 창을 보지 않습니다.
+라이브 자식은 수집을 거부합니다. grace는 `todos`와 `task_flows` 테이블 사이의 생성/바인드 경쟁을 덮고, 세션 수준 liveness는 이미 만료된 플로우만 대상으로 하므로 socket이 없는 부팅에서 최근 작업을 대량으로 오살하지 않습니다. 모든 mutation은 `updated_at`을 갱신하고, 터미널 전이는 `terminal_reason`을 기록합니다. superseded 전임자는 `cancelled` / `superseded`가 됩니다. `taskflow(action="finish")`에는 세 개의 독립 예산(nudge, 연속 실패, 프로토콜 위반)이 있어 초과 시 자동 실패하고 detached 자식을 기록하며, `auto_kill_on_detach`가 켜져 있으면 **kill**합니다——실패한 flow는 결과를 받을 수 없으므로 살려 두면 레인만 차지합니다. `depends_on` 순환은 생성/갱신 시 거부되며(깊이 우선, id는 이미 검증됨) 비활성 스윕까지 flow를 붙잡지 않습니다. `supersede`는 `expected_revision`을 올리므로 이전 리비전을 가진 작성자는 취소된 flow를 되살리는 대신 CAS에 실패합니다. stale-WAITING 마커는 `updated_at`을 건드리지 않고 페이로드를 씁니다——그 컬럼이 바로 스윕이 읽는 비활성 시계입니다. `todo` 전체 교체는 하나의 트랜잭션이므로 루트 쿼리는 DELETE와 INSERT 사이의 빈 창을 보지 않습니다.
 
 전체 교체가 루트 todo를 버리면 유예 기간을 기다리지 않고 `update_todos`가 고아 flow를 즉시 보상한다(정책: `TODOLIST_INFRA["orphan_flow_on_drop"]`). 곧바로 세션 범위 sweep이 실행되고, flow가 종료 상태가 되면 루트 todo에 즉시 알린다. 활성 flow와 비슷한 목표의 생성은 `ack_dup`이 없으면 경고한다.
 
@@ -75,11 +75,11 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action
 
 ## 🔒 Dispatch Serialization & Idempotent Planning
 
-- `taskflow_flow(action="plan")`이 자동 생성하는 id가 이제 **안정적**입니다: `plan-<sha256(session_id + goal)[:10]>`. 같은 세션에서 같은 goal을 다시 계획하면 기존 **비터미널** 플로우를 멱등 성공으로 반환하고 두 번째 플로우를 만들지 않습니다. 터미널 플로우는 여전히 오류입니다(다른 id 또는 후속 플로우 사용). `flow_id`는 전역 기본 키이고 소유권은 세션 단위이므로 seed에 session id를 포함합니다. 생성 후 **모든 초기 ready step**을 자동 dispatch합니다(의존성 없는 형제들). `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있고, 개별 spawn 실패는 fail-open(해당 step은 `ready` 유지)입니다. 출력되는 plan은 dispatch 이후 상태를 보여줍니다.
-- `taskflow_step(action="resume")`의 auto-dispatch는 **플로우 전체**를 스캔합니다(이번에 unlock한 하류만이 아님): `newly_ready ∪ all_ready`를 하나의 제한된 동시 wave로 dispatch합니다. 이로써 예전부터 ready였지만 이름이 지정되지 않은 형제 브랜치도 시작됩니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)로 이번 unlock 집합만으로 제한할 수 있습니다. 이미 dispatched된 step은 걸러지고 플로우 락 안에서 다시 확인되므로 이중 spawn은 없습니다.
-- TaskFlow board reminder는 ready 작업을 "모델이 무엇을 해야 하는가"로 구분합니다. 영속화된 `last_spawn_error`가 있는 step은 `dispatch failed: s1(...) — retry via taskflow_step(action='dispatch', step_ids=['s1'])`로 나열하고, 일반 ready는 `pending auto-dispatch: N step(s)`로 개수만 표시합니다(다음 자동 wave가 시작함). blocked step은 개수와 `block_reason`을 보여 주고(DAG 의존이 원인이면 `waiting on upstream: <dep>` 추가), `next:` 힌트에도 상태가 붙습니다. cooldown이 `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`(1)로 짧아지는 것은 spawn 실패 또는 결정이 필요한 blocked step(`block_reason` 기록됨. 상류 대기만이면 실행 중 정상 상태)이 있을 때뿐입니다. 그 외에는 평소 5턴이며 `only_if_changed`는 동일한 board의 재주입을 계속 억제합니다. 자동 dispatch wave 중 하나라도 꺼져 있으면 ready는 다시 모델 담당이 되어 기존 `ready_to_dispatch` / `parallelize` 문구가 돌아옵니다.
-- `taskflow_flow(action="create")`는 중복된 **비터미널** `flow_id`를 멱등 성공(revision + status)으로 반환합니다. 터미널 플로우나 다른 세션이 소유한 id는 계속 오류입니다.
-- 수동 `taskflow_step(action="dispatch")`, plan의 초기 ready wave, `taskflow_step(action="resume")`의 auto-dispatch wave는 `_dispatch.flow_dispatch_lock(flow_id)`를 공유합니다: read → validate → spawn → persist 전체를 플로우 단위로 직렬화하고, wave는 락 획득 후 각 step이 여전히 `ready`인지 다시 확인합니다. 락은 **프로세스 로컬**입니다(단일 백엔드 프로세스, TaskFlow는 main-only). 다중 프로세스 배포에는 DB lease가 필요합니다.
+- `taskflow(action="plan")`이 자동 생성하는 id가 이제 **안정적**입니다: `plan-<sha256(session_id + goal)[:10]>`. 같은 세션에서 같은 goal을 다시 계획하면 기존 **비터미널** 플로우를 멱등 성공으로 반환하고 두 번째 플로우를 만들지 않습니다. 터미널 플로우는 여전히 오류입니다(다른 id 또는 후속 플로우 사용). `flow_id`는 전역 기본 키이고 소유권은 세션 단위이므로 seed에 session id를 포함합니다. 생성 후 **모든 초기 ready step**을 자동 dispatch합니다(의존성 없는 형제들). `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있고, 개별 spawn 실패는 fail-open(해당 step은 `ready` 유지)입니다. 출력되는 plan은 dispatch 이후 상태를 보여줍니다.
+- `taskflow(action="resume")`의 auto-dispatch는 **플로우 전체**를 스캔합니다(이번에 unlock한 하류만이 아님): `newly_ready ∪ all_ready`를 하나의 제한된 동시 wave로 dispatch합니다. 이로써 예전부터 ready였지만 이름이 지정되지 않은 형제 브랜치도 시작됩니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)로 이번 unlock 집합만으로 제한할 수 있습니다. 이미 dispatched된 step은 걸러지고 플로우 락 안에서 다시 확인되므로 이중 spawn은 없습니다.
+- TaskFlow board reminder는 ready 작업을 "모델이 무엇을 해야 하는가"로 구분합니다. 영속화된 `last_spawn_error`가 있는 step은 `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`로 나열하고, 일반 ready는 `pending auto-dispatch: N step(s)`로 개수만 표시합니다(다음 자동 wave가 시작함). blocked step은 개수와 `block_reason`을 보여 주고(DAG 의존이 원인이면 `waiting on upstream: <dep>` 추가), `next:` 힌트에도 상태가 붙습니다. cooldown이 `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`(1)로 짧아지는 것은 spawn 실패 또는 결정이 필요한 blocked step(`block_reason` 기록됨. 상류 대기만이면 실행 중 정상 상태)이 있을 때뿐입니다. 그 외에는 평소 5턴이며 `only_if_changed`는 동일한 board의 재주입을 계속 억제합니다. 자동 dispatch wave 중 하나라도 꺼져 있으면 ready는 다시 모델 담당이 되어 기존 `ready_to_dispatch` / `parallelize` 문구가 돌아옵니다.
+- `taskflow(action="create")`는 중복된 **비터미널** `flow_id`를 멱등 성공(revision + status)으로 반환합니다. 터미널 플로우나 다른 세션이 소유한 id는 계속 오류입니다.
+- 수동 `taskflow(action="dispatch")`, plan의 초기 ready wave, `taskflow(action="resume")`의 auto-dispatch wave는 `_dispatch.flow_dispatch_lock(flow_id)`를 공유합니다: read → validate → spawn → persist 전체를 플로우 단위로 직렬화하고, wave는 락 획득 후 각 step이 여전히 `ready`인지 다시 확인합니다. 락은 **프로세스 로컬**입니다(단일 백엔드 프로세스, TaskFlow는 main-only). 다중 프로세스 배포에는 DB lease가 필요합니다.
 - **mutating 반복 측정(2026-10-22):** 225개 checkpoint 스레드, 204개 도구 호출 — 122 `ast_grep_search`, 34 `terminal`, 23 `execute_code`, 10 `explore`, 5 `ast_grep_rewrite`, 5 `question`, 3 `write_file`, 1 `python_repl`, 1 `sessions_spawn` — 연속 동일 이름 + 동일 인자의 성공 mutating 호출은 **0건**이었습니다. 따라서 `ToolCallSignature` 미들웨어를 추가하지 않았고, `ToolGuardrails`가 계속 루프 감지를 담당합니다. 실제 반복이 텔레메트리로 확인될 때만 mutating 카운터를 재검토합니다.
 
 출처: `agent/tools/taskflow/tools/_dispatch.py`, `agent/tools/taskflow/tools/taskflow_plan.py`, `agent/tools/taskflow/tools/taskflow_create.py`, `agent/tools/taskflow/tools/taskflow_dispatch.py`, `agent/tools/taskflow/tools/taskflow_resume.py`, `workspace/prompt_builder.py`, `agent/middlewares/reminder_catalog/`; 테스트: `tests/agent/tools/taskflow/test_no_double_dispatch.py`, `tests/agent/tools/taskflow/test_plan_replan_loop.py`, `tests/agent/tools/taskflow/test_concurrent_dispatch.py`, `tests/agent/tools/taskflow/test_taskflow_plan_auto_dispatch.py`, `tests/agent/tools/taskflow/test_taskflow_resume_all_ready.py`, `tests/agent/middlewares/test_taskflow_reminder_ready.py`.
@@ -156,7 +156,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action
          │ dispatch_child()                                                       ▲
          ▼                                                                        │ continuity json
 ┌───────────────────┐     announce/settle     ┌────────────────────────┐           │
-│ child subagent    │ ──────────────────────▶ │ taskflow_step(action="resume")        │           │
+│ child subagent    │ ──────────────────────▶ │ taskflow(action="resume")        │           │
 │ sessions          │                         │ (+ token_usage budget) │           │
 └───────────────────┘                         └───────────┬────────────┘           │
          │                                                │                        │
@@ -189,21 +189,21 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action
 
 | 도구 | 시그니처 | 반환 |
 | :--- | :--- | :--- |
-| `taskflow_flow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 생성된 id/상태/리비전(+ 데드라인) |
-| `taskflow_step(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 디스패치된 단계, 또는 미충족 의존이 있는 `blocked` |
-| `taskflow_step(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 디스패치된 step id + 리비전 |
-| `taskflow_step(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 단계별 정착 보고서(완전 또는 부분; 정책 단계 자동 재시도) |
-| `taskflow_step(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 재개 상태, 언락된 id, 모든 ready step 자동 dispatch(하류 + 형제), 단계 상태 카운트, 기준 에코, 판정기 판정, 재시도 노트 |
-| `taskflow_flow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 상태 + 리비전 |
+| `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 생성된 id/상태/리비전(+ 데드라인) |
+| `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 디스패치된 단계, 또는 미충족 의존이 있는 `blocked` |
+| `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 디스패치된 step id + 리비전 |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 단계별 정착 보고서(완전 또는 부분; 정책 단계 자동 재시도) |
+| `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 재개 상태, 언락된 id, 모든 ready step 자동 dispatch(하류 + 형제), 단계 상태 카운트, 기준 에코, 판정기 판정, 재시도 노트 |
+| `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 상태 + 리비전 |
 | `taskflow_inspect(action="summary")` | `(flow_id, session_id)` | 대기/데드라인 상태를 포함한 전체 flow 상태 |
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | 완료율, 내역, 다음 단계, 예상 남은 시간 |
-| `taskflow_flow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | 예산 보고서, 또는 설정 확인 |
+| `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | 예산 보고서, 또는 설정 확인 |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | 이 세션의 보드(`active` / `all` / 상태 이름) |
-| `taskflow_flow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 종단 `done`(4개 게이트, 페일오픈) |
-| `taskflow_flow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 목표 + 완료 결과 + 실패 사유로 **미완료** 단계 재생성(완료/실행 중은 유지, 변경된 단계의 하류는 blocked로 복귀, 플로우당 ≤ 3회) |
-| `taskflow_flow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 목표를 의존성 순서의 새 플로우로 분해; 초기 ready 형제 step은 자동 dispatch |
-| `taskflow_flow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `failed` |
-| `taskflow_flow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `cancelled` |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 종단 `done`(4개 게이트, 페일오픈) |
+| `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 목표 + 완료 결과 + 실패 사유로 **미완료** 단계 재생성(완료/실행 중은 유지, 변경된 단계의 하류는 blocked로 복귀, 플로우당 ≤ 3회) |
+| `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 목표를 의존성 순서의 새 플로우로 분해; 초기 ready 형제 step은 자동 dispatch |
+| `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `failed` |
+| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `cancelled` |
 
 ### memory 도구 액션
 
@@ -238,11 +238,11 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow_flow(action
 
 ### step의 skill 바인딩(`skills`)
 
-step은 `skills: ["browser", "code-wiki"]`를 선언할 수 있습니다. dispatch 시 시스템이 각 스킬의 SKILL.md를 — cron과 같은 `[IMPORTANT: The user has invoked the "X" skill…]` 헤더로 감싸 — task 텍스트 앞에 붙입니다. 그래서 **자식 에이전트**가 스킬 지시를 직접 받고, 오케스트레이터는 중계만을 위해 자기 컨텍스트에서 `skill_view`를 할 필요가 없습니다(LLM 재서술도 없음). 순서는 스킬 → step task → `## Upstream Results` → 입력 파라미터 → judge 피드백. 더 이상 로드되지 않는 바인딩(스킬 삭제/개명)은 로그 후 건너뛰고 step은 그대로 dispatch됩니다(fail-open). 이 전처리는 공유 task 텍스트 빌더 안에 있어 모든 dispatch 경로(dispatch / run_task / resume / auto-dispatch / retry)가 이를 갖습니다. `taskflow_flow(action="plan")`의 플래너가 이 필드를 낼 수 있고, `taskflow_step(action="update_steps")`가 기존 step에 추가·변경할 수 있습니다. 로드 시 사용 텔레메트리가 +1 되고(curator가 그 스킬을 active로 봅니다), 조립된 프롬프트는 cron과 동일한 경고 전용 주입 스캔을 받습니다.
+step은 `skills: ["browser", "code-wiki"]`를 선언할 수 있습니다. dispatch 시 시스템이 각 스킬의 SKILL.md를 — cron과 같은 `[IMPORTANT: The user has invoked the "X" skill…]` 헤더로 감싸 — task 텍스트 앞에 붙입니다. 그래서 **자식 에이전트**가 스킬 지시를 직접 받고, 오케스트레이터는 중계만을 위해 자기 컨텍스트에서 `skill_view`를 할 필요가 없습니다(LLM 재서술도 없음). 순서는 스킬 → step task → `## Upstream Results` → 입력 파라미터 → judge 피드백. 더 이상 로드되지 않는 바인딩(스킬 삭제/개명)은 로그 후 건너뛰고 step은 그대로 dispatch됩니다(fail-open). 이 전처리는 공유 task 텍스트 빌더 안에 있어 모든 dispatch 경로(dispatch / run_task / resume / auto-dispatch / retry)가 이를 갖습니다. `taskflow(action="plan")`의 플래너가 이 필드를 낼 수 있고, `taskflow(action="update_steps")`가 기존 step에 추가·변경할 수 있습니다. 로드 시 사용 텔레메트리가 +1 되고(curator가 그 스킬을 active로 봅니다), 조립된 프롬프트는 cron과 동일한 경고 전용 주입 스캔을 받습니다.
 
 ### 합성 집계(`aggregate_deps`)
 
-`taskflow_step(action="run_task", aggregate_deps=true)`는 의존성 결과를 `## Upstream Results` 블록으로 디스패치 작업에 덧붙이는 합성 단계를 표시합니다. `build_task_with_dep_results(step, steps, results)`는 `depends_on` 순서로 각 의존성의 `child_session_key`를 flow의 `{child_session_key, result, result_hash}` 레코드와 대조하고, 결과가 없으면 `no result recorded` 자리표시자로 폴백합니다. 집계는 재디스패치마다 안정적인 결과에서 다시 도출되므로 저장된 단계 작업은 절대 재작성되지 않습니다. 플래그를 생략하면 기존 디스패치 텍스트가 그대로 유지됩니다. 주입되는 블록에는 상한이 있습니다: 의존성마다 `aggregate_result_per_dep_max_chars`(4000)자, 블록 전체는 `aggregate_result_total_max_chars`(16000)자까지이며 `depends_on` 순서의 water-filling으로 배분합니다. 초과분은 head+tail로 잘라내고 얼마나 잘렸는지를 눈에 보이는 마커로 표시합니다(받는 쪽은 서브에이전트라 flow의 results를 스스로 읽을 수 없습니다). 상한 안에 드는 결과는 기존 텍스트와 바이트 단위로 동일합니다.
+`taskflow(action="run_task", aggregate_deps=true)`는 의존성 결과를 `## Upstream Results` 블록으로 디스패치 작업에 덧붙이는 합성 단계를 표시합니다. `build_task_with_dep_results(step, steps, results)`는 `depends_on` 순서로 각 의존성의 `child_session_key`를 flow의 `{child_session_key, result, result_hash}` 레코드와 대조하고, 결과가 없으면 `no result recorded` 자리표시자로 폴백합니다. 집계는 재디스패치마다 안정적인 결과에서 다시 도출되므로 저장된 단계 작업은 절대 재작성되지 않습니다. 플래그를 생략하면 기존 디스패치 텍스트가 그대로 유지됩니다. 주입되는 블록에는 상한이 있습니다: 의존성마다 `aggregate_result_per_dep_max_chars`(4000)자, 블록 전체는 `aggregate_result_total_max_chars`(16000)자까지이며 `depends_on` 순서의 water-filling으로 배분합니다. 초과분은 head+tail로 잘라내고 얼마나 잘렸는지를 눈에 보이는 마커로 표시합니다(받는 쪽은 서브에이전트라 flow의 results를 스스로 읽을 수 없습니다). 상한 안에 드는 결과는 기존 텍스트와 바이트 단위로 동일합니다.
 
 ## 🧪 테스트
 
@@ -270,7 +270,7 @@ TaskFlow 스위트는 `tests/agent/tools/taskflow/`에 있습니다(48개 `unit`
 | `test_retry_policy.py` | 정책 검증, 실패 분류, 재디스패치, 소진 |
 | `test_validation.py` | 기준 저장, 판정기 판정(`pass`/`retry`/`block`), 덮어쓰기, 페일오픈 |
 | `test_step_judge.py` | StepJudge 응답 파싱, 판정 정규화, `pass`로의 페일오픈, 프롬프트 조립 |
-| `test_resume_with_judge.py` | `taskflow_step(action="resume")` + 판정기: pass/retry/block, 재시도 피드백 주입, 예산 소진, 페일오픈 |
+| `test_resume_with_judge.py` | `taskflow(action="resume")` + 판정기: pass/retry/block, 재시도 피드백 주입, 예산 소진, 페일오픈 |
 | `test_evidence_collector.py` | 판정 프롬프트용 evidence 요약 렌더링; staleness는 이후 `stale` 행에서 파생 |
 | `test_finish_gate.py` | 완료 게이트 A–C: DAG 완전성, blocked 단계, 실패/stale evidence |
 | `test_chain_smoke.py` | 판정기 → 재시도 피드백 → goal loop → 완료 게이트 통합 스모크(stub 보조 LLM) |
@@ -292,16 +292,16 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 
 ## ⚠️ 알려진 한계
 
-- **`done` 자체가 성공은 아닙니다.** 단계의 `done`은 "결과가 주입되었고 그 단계에 설정된 품질 게이트를 모두 통과했다"는 뜻입니다. 기대가 아무것도 설정되지 않은 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 "결과가 주입됨"으로 퇴화하므로, 오류를 보고한 자식도 `done`이 되어 후속을 언락할 수 있습니다. 기대를 선언하거나 `step_outcome="failure"`를 선언하면 폐루프가 이를 잡습니다 — `failed` / `skipped` / `cancelled`는 이제 실제 단계 상태이고, 실패는 의존 단계를 언락하지 않으며, `taskflow_flow(action="finish")`도 미해결 단계를 남긴 채 완료하지 않습니다.
-- **`taskflow_step(action="wait_all")`은 설계상 flow 범위입니다.** 주어진 flow의 디스패치된 단계에 기록된 자식만 기다리며, 알 수 없거나 이미 정리된 run은 정착으로 간주합니다. "모든 활성 flow 대기" 전역 프리미티브는 없습니다.
+- **`done` 자체가 성공은 아닙니다.** 단계의 `done`은 "결과가 주입되었고 그 단계에 설정된 품질 게이트를 모두 통과했다"는 뜻입니다. 기대가 아무것도 설정되지 않은 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 "결과가 주입됨"으로 퇴화하므로, 오류를 보고한 자식도 `done`이 되어 후속을 언락할 수 있습니다. 기대를 선언하거나 `step_outcome="failure"`를 선언하면 폐루프가 이를 잡습니다 — `failed` / `skipped` / `cancelled`는 이제 실제 단계 상태이고, 실패는 의존 단계를 언락하지 않으며, `taskflow(action="finish")`도 미해결 단계를 남긴 채 완료하지 않습니다.
+- **`taskflow(action="wait_all")`은 설계상 flow 범위입니다.** 주어진 flow의 디스패치된 단계에 기록된 자식만 기다리며, 알 수 없거나 이미 정리된 run은 정착으로 간주합니다. "모든 활성 flow 대기" 전역 프리미티브는 없습니다.
 - **유휴 감지는 권고용입니다.** sweeper는 `stale_detected_at` / `stale_child_session_key`를 `wait_json`에 찍지만 오래된 `waiting` flow를 자동 실패시키지 않습니다. 사람이나 모델이 마커에 따라 조치해야 합니다.
 - **연속성은 채널 의존입니다.** `build_continuity_prompt`는 channel id와 chat id를 모두 요구하므로, 채널 바인딩이 없는 세션은 연속성 블록을 받지 못합니다. 저장소는 디스크의 키별 JSON이며 데이터베이스가 아닙니다.
 - **활성 flow 스캔이 3중 중복입니다.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, `session_continuity._get_active_taskflow_ids_sync`가 같은 쿼리를 독립적으로 구현합니다. 동기화를 유지해야 합니다.
 - **레지스트리 규모는 93입니다.** 설정 레지스트리는 93개 feature 객체(에이전트 측 61 + 인프라 측 32)를 보유합니다. 인프라 측 계약 테스트는 그중 21개(GATEWAY + 20개 데이터 기반 케이스)를 커버하고 `DESKTOP_AGENT`, `MODEL_PRICING`, `HTTP_CLIENT`, `FILE_BROWSER`, `TRAJECTORY`, `SESSION_DIRS`, `WEB_SEARCH_CONFIG`, `MODEL_DOWNLOADS`, `LOCAL_DAEMONS`, `LOGS`, `WS_RATE_LIMIT`를 빠뜨립니다(기본값은 전용 테스트 또는 각 feature의 테스트 스위트가 커버합니다).
-- **패키지 재수출 누락.** `agent/tools/taskflow/__init__.py`는 11개 이름만 재수출합니다. `taskflow_step(action="dispatch")`와 `taskflow_step(action="wait_all")`은 `build_taskflow_tools()`로 도달할 수 있지만 패키지 `__all__`에서 빠져 있습니다.
+- **패키지 재수출 누락.** `agent/tools/taskflow/__init__.py`는 11개 이름만 재수출합니다. `taskflow(action="dispatch")`와 `taskflow(action="wait_all")`은 `build_taskflow_tools()`로 도달할 수 있지만 패키지 `__all__`에서 빠져 있습니다.
 - **TaskFlow 블록은 LLM 프롬프트 전용입니다.** LLM 실패 시 사용하는 결정론적 폴백 요약에는 `## Current TaskFlow State`가 없습니다.
-- **토큰 회계는 호출자 제공입니다.** 비용은 `taskflow_step(action="resume")`가 `token_usage` 딕셔너리를 받을 때만 계산됩니다. 없이 주입된 단계는 토큰 0, 비용 0에 기여합니다.
+- **토큰 회계는 호출자 제공입니다.** 비용은 `taskflow(action="resume")`가 `token_usage` 딕셔너리를 받을 때만 계산됩니다. 없이 주입된 단계는 토큰 0, 비용 0에 기여합니다.
 - **기준이 있으면 결과 검증은 판정기가 수행합니다.** 기준을 가진 단계는 재개 시 TaskFlow 결정 모델의 단계 판정기(`TASKFLOW_LLM_*`, 미설정 시 보조 LLM)가 심사합니다: `retry`는 단계 자체의 재시도 예산 안에서 재디스패치하고, `block`(또는 예산 소진)은 단계를 `blocked`로 표시합니다. 판정기는 페일오픈이므로 모델 오류나 파싱 불가 응답은 `pass`로 강등됩니다 — 결과가 기준을 충족했다는 강한 보장은 없고, 단계 수용 전의 최선 노력 판정일 뿐입니다.
-- **재시도 분류는 텍스트 기반입니다.** `classify_failure`는 결과 텍스트에 대한 부분 문자열 휴리스틱입니다: 패턴 표 밖의 표현으로 된 실패(또는 부정 표현에 가려진 실제 실패)는 재시도를 유발하지 않으며, 빈 `retry_on`은 분류된 모든 실패를 재시도합니다. `taskflow_step(action="wait_all")`은 결과 텍스트가 없는 죽은 자식을 분류할 수 없으므로, 예산이 남아 있는 한 항상 재시도 예산을 소비합니다.
+- **재시도 분류는 텍스트 기반입니다.** `classify_failure`는 결과 텍스트에 대한 부분 문자열 휴리스틱입니다: 패턴 표 밖의 표현으로 된 실패(또는 부정 표현에 가려진 실제 실패)는 재시도를 유발하지 않으며, 빈 `retry_on`은 분류된 모든 실패를 재시도합니다. `taskflow(action="wait_all")`은 결과 텍스트가 없는 죽은 자식을 분류할 수 없으므로, 예산이 남아 있는 한 항상 재시도 예산을 소비합니다.
 - **`taskflow_inspect(action="list")`는 세션 범위입니다.** 전역 세션 간 보드는 없습니다: 모든 읽기가 소유 `session_id`로 SQL 필터링되므로 한 세션이 다른 세션의 flow를 열거할 수 없습니다. 격리 전 행(`session_id = ''`)은 세션 읽기에서 보이지 않지만 sweeper의 세션 간 데드라인/유휴 스캔은 해석합니다.
 - **지식 저장은 계획 이름이 아니라 계획 아이덴티티를 키로 사용합니다.** 접근은 소유권 검사(`ownership.is_plan_associated()`: 세션의 `plan_ref`, todo의 `plan_ref`, 또는 `session_ids`에 해당 세션을 포함하는 boulder work)로 제어되고, 저장 디렉터리는 정규화된 계획 경로에서 파생됩니다 — `workspace/knowledge/plans/<plan_key>/`, `plan_key = sha1(리포지토리 루트 상대 경로)[:12]`, 각 디렉터리의 `meta.json`에 가독 `plan_name` / `plan_ref` 기록. **계획 파일이 다른** 같은 이름 계획은 두 세션에서 **물리적으로 격리**되며(각자 자신의 key 디렉터리에 기록), boulder `session_ids`로 **하나의 계획 파일**을 협업하는 세션은 같은 경로로 해석되어 하나의 디렉터리를 공유합니다. 계획 파일이 해석되지 않는 세션은 폴백 아이덴티티 `session-<sha1(session_id)[:8]>`에 기록합니다(전체 id 해시로 앞 8자가 같은 세션 id도 충돌하지 않음). 레거시 이름 키 디렉터리는 읽기 가능하게 유지되고, 쓰기는 항상 key 디렉터리에 기록됩니다. `clear_session`은 세션 전용 아이덴티티 디렉터리를 삭제하고 다른 세션과 공유된 계획은 유지합니다. 서브에이전트 경계는 그대로 절대적입니다 — `knowledge`는 `main_only`입니다. 하위 에이전트 핸드오프는 이 저장소로 결정적으로 흘러갑니다: 각 하위 run은 5필드 핸드오프(`run.completion.handoff`)를 보관하고, plan 추출은 **현재** plan 스냅숏으로 run을 필터링하며(cancelled/superseded 분기 제외, `resolved_position` 재매핑), 계층 트리를 깊이 우선으로 평탄화해 추출 LLM **전에** `handoff-tree.json`을 기록합니다(LLM이 중단되어도 원본 데이터 유지). task/plan 지식에는 `hard_constraints` / `failed_branches_tree` / `success_steps`(plan 계층은 `aggregate_success_steps`)가 추가되고, 하위의 `SummaryDoc`은 깊이 연동 예산으로 `failed_branches` / `success_steps`를 압축 너머로 유지합니다.

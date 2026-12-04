@@ -71,8 +71,8 @@ __all__ = ["PlanContinuationEnforcer", "TodoContinuationEnforcer"]
 # Origin tag of every injected directive from this middleware.
 _ORIGIN = "todo_continuation"
 
-#: Turns without a ``todowrite`` after which the continuation directive carries
-#: the tracking nudge. ``todowrite`` is the model's only way to keep the TODO
+#: Turns without a ``todo`` after which the continuation directive carries
+#: the tracking nudge. ``todo`` is the model's only way to keep the TODO
 #: list honest, and an agent advancing TaskFlow clears the stagnation streak
 #: (the plan snapshot changes) while the list rots — that window is what this
 #: catches. The nudge is APPENDED to the continuation directive, never a
@@ -82,8 +82,8 @@ _TODO_WRITE_REMINDER_TURNS = TODOLIST_INFRA["todo_write_nudge_turns"]
 _TODO_WRITE_REMINDER = """
 
 [REMINDER: TODO TRACKING]
-You have not used the todowrite tool in {n} turns. If task statuses have
-changed, use todowrite to keep the TODO list in sync — the list above may be
+You have not used the todo tool in {n} turns. If task statuses have
+changed, use todo to keep the TODO list in sync — the list above may be
 stale. This is a gentle reminder; ignore it if the list is still accurate.
 """
 
@@ -96,7 +96,7 @@ Incomplete tasks remain in your todo list. Continue working on the next pending 
 - Do not stop until all tasks are done
 - If you believe all work is complete, the system is questioning your completion claim.
   Critically re-examine each todo item, verify the work was actually done, and update accordingly.
-- A TaskFlow flow counts as finished only after taskflow_flow(action='finish') accepted it (its
+- A TaskFlow flow counts as finished only after taskflow(action='finish') accepted it (its
   gates verify DAG completeness and the evidence) — a run of green steps with the
   flow still open is NOT completion.
 
@@ -113,10 +113,10 @@ step's result was never proven (a failed judge verdict, a budget-exhausted child
 or an upstream that settled without a result), so do NOT mark it done.
 
 Review the block reasons in the board and pick one action per blocked step:
-- replan around the blocker: taskflow_flow(action='replan', flow_id=..., reason=...)
-- cancel the blocked branch: taskflow_step(action='update_steps', ...) with that step cancelled,
-  or cancel the whole flow: taskflow_flow(action='cancel', flow_id=..., reason=...)
-- resolve the step by injecting the missing result: taskflow_step(action='resume', flow_id=...)
+- replan around the blocker: taskflow(action='replan', flow_id=..., reason=...)
+- cancel the blocked branch: taskflow(action='update_steps', ...) with that step cancelled,
+  or cancel the whole flow: taskflow(action='cancel', flow_id=..., reason=...)
+- resolve the step by injecting the missing result: taskflow(action='resume', flow_id=...)
 
 {todo_status}
 {flow_status}"""
@@ -131,9 +131,9 @@ Review the block reasons in the board and pick one action per blocked step:
 _WAIT_ONLY_PROMPT = """[SYSTEM DIRECTIVE: STEPS IN FLIGHT]
 
 Your plan is NOT finished — TaskFlow step children are still running.
-Call `taskflow_step(action='wait_all')` now to wait for the in-flight steps,
-then `taskflow_step(action='resume')` to inject their results. Continue closing
-the flow with `taskflow_flow(action='finish')` once every step is terminal.
+Call `taskflow(action='wait_all')` now to wait for the in-flight steps,
+then `taskflow(action='resume')` to inject their results. Continue closing
+the flow with `taskflow(action='finish')` once every step is terminal.
 
 Do NOT declare completion and do NOT start new work until every dispatched
 step has settled and its result has been processed.
@@ -147,9 +147,9 @@ _RECOVERY_PROMPT = """[SYSTEM DIRECTIVE: RECOVERY MODE]
 Stagnation detected — the todo list has not changed across multiple continuation attempts.
 
 Recovery actions:
-1. Run todoread to see the exact current state
+1. Run todo to see the exact current state
 2. For each incomplete task, ask: "Is this actually done but unmarked, or genuinely incomplete?"
-3. If done: mark completed via todowrite (verify first — Sisyphus contract)
+3. If done: mark completed via todo (verify first — Sisyphus contract)
 4. If incomplete: re-plan the task — break it down differently or delegate to a subagent
 5. If blocked: mark cancelled and note the blocker
 
@@ -254,7 +254,7 @@ The only remaining item is the system [VERIFY] todo. Acceptance is independent:
 _VERIFY_SETTLE_WARNING = """
 [WARNING: SUB-TASKS STILL RUNNING]
 Some TaskFlow step children are still in flight and their edits may not have
-landed yet. Before completing verification, wait for them (taskflow_step
+landed yet. Before completing verification, wait for them (taskflow
 action='wait_all' then 'resume') or re-check the work — a completion now may
 miss their final changes. If they are genuinely abandoned, cancel those steps
 first and note it in the verify evidence.
@@ -401,7 +401,7 @@ def _flow_rows(flows: list[dict]) -> list[dict]:
 
     A flow whose steps are all settled but whose status is still running/waiting
     contributes a ``<flow>:finish`` row — the plan is not closed until the flow is
-    (``taskflow_flow(action='finish')`` accepted it, or it was cancelled), and that state is
+    (``taskflow(action='finish')`` accepted it, or it was cancelled), and that state is
     exactly the silent-open-flow case the gate exists for.
     """
     rows: list[dict] = []
@@ -439,7 +439,7 @@ def _blocked_only(todos: list[dict], flows: list[dict]) -> bool:
     for flow in flows:
         steps = steps_of(flow)
         if steps and all(_step_settled(step) for step in steps):
-            return False  # the remaining action is taskflow_flow(action='finish')
+            return False  # the remaining action is taskflow(action='finish')
         flow_statuses.extend(
             status
             for step in steps
@@ -475,12 +475,12 @@ def _build_flow_block(flows: list[dict]) -> str:
         if steps and all(_step_settled(step) for step in steps):
             lines.append(
                 "  every step is settled but the flow is still open: close it with "
-                "taskflow_flow(action='finish') (or taskflow_flow(action='cancel') if the work is abandoned)"
+                "taskflow(action='finish') (or taskflow(action='cancel') if the work is abandoned)"
             )
     lines.append(
-        "Board actions: dispatched steps need taskflow_step(action='wait_all') then "
-        "taskflow_step(action='resume') to inject their results; ready steps are "
-        "auto-dispatched (retry a failed spawn with taskflow_step(action='dispatch')); "
+        "Board actions: dispatched steps need taskflow(action='wait_all') then "
+        "taskflow(action='resume') to inject their results; ready steps are "
+        "auto-dispatched (retry a failed spawn with taskflow(action='dispatch')); "
         "blocked steps need a decision — replan, cancel that branch, or inject the "
         "missing result."
     )
@@ -581,7 +581,7 @@ def _resolve_hook(name: str) -> Callable[..., Any] | None:
 
 
 def _turn_used_todowrite(state: dict[str, Any]) -> bool:
-    """True when the turn's messages carry a ``todowrite`` tool call.
+    """True when the turn's messages carry a ``todo`` tool call.
 
     Read from the messages rather than hooked into the tool itself: the tool
     layer must not know this middleware exists, and the turn's transcript is
@@ -592,10 +592,10 @@ def _turn_used_todowrite(state: dict[str, Any]) -> bool:
     try:
         for msg in state.get("messages") or []:
             for call in getattr(msg, "tool_calls", None) or []:
-                if isinstance(call, dict) and call.get("name") == "todowrite":
+                if isinstance(call, dict) and call.get("name") == "todo":
                     return True
     except Exception:  # noqa: BLE001 - accounting must never break the turn end
-        logger.debug("plan continuation: todowrite detection failed", exc_info=True)
+        logger.debug("plan continuation: todo detection failed", exc_info=True)
     return False
 
 
@@ -676,8 +676,8 @@ class PlanContinuationEnforcer(AgentMiddleware):
                 logger.info("plan continuation: abort error for session {}; skipping", session_id)
                 return None
 
-            # todowrite-usage accounting: one tick per finished turn, reset by a
-            # todowrite call in that turn. The nudge below uses it to catch the
+            # todo-usage accounting: one tick per finished turn, reset by a
+            # todo call in that turn. The nudge below uses it to catch the
             # "advancing TaskFlow, forgetting the TODO list" shape, which the
             # snapshot-based stagnation check cannot see (the board keeps moving).
             st.record_turn(session_id)
@@ -925,12 +925,12 @@ class PlanContinuationEnforcer(AgentMiddleware):
             if turns_without >= _TODO_WRITE_REMINDER_TURNS:
                 # Appended, never a directive of its own: the model receives
                 # "keep going" AND "your TODO list may be stale" in one turn.
-                # Recovery mode carries its own, stronger todowrite guidance, so
+                # Recovery mode carries its own, stronger todo guidance, so
                 # the nudge stays out of that branch on purpose.
                 prompt += _TODO_WRITE_REMINDER.format(n=turns_without)
                 logger.info(
                     "plan continuation: appending the todo-tracking nudge for session {} "
-                    "({} turns without todowrite)",
+                    "({} turns without todo)",
                     session_id,
                     turns_without,
                 )

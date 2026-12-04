@@ -3,7 +3,7 @@
 Standalone todolists have no subagent handoffs, so the normal PTC compile path
 sees an empty ``aggregated_handoff.success_steps``. The trajectory stores one
 merged event per tool call: ``tool_start`` contributes the tool name (and
-occasionally args), ``tool_end`` contributes the tool result. ``todowrite``
+occasionally args), ``tool_end`` contributes the tool result. ``todo``
 results carry the read-back todo list with stable ``todo_id`` values, so
 diffing consecutive results reveals each todo's ``in_progress -> done`` window
 and the work tools inside it become that todo's success procedure.
@@ -23,7 +23,7 @@ from loguru import logger
 _ACTIVE_STATUSES = frozenset({"in_progress", "in-progress", "started", "running"})
 _DONE_STATUSES = frozenset({"done", "completed", "complete"})
 _TERMINAL_STATUSES = _DONE_STATUSES | frozenset({"cancelled", "canceled"})
-_SKIP_TOOLS = frozenset({"todowrite"})
+_SKIP_TOOLS = frozenset({"todo"})
 
 
 def _decode_json_prefix(value: Any) -> Any:
@@ -108,7 +108,7 @@ def _todo_state(todo: dict[str, Any], index: int) -> dict[str, Any]:
 def _transitions_from_event(
     event: dict[str, Any], states: dict[str, dict[str, Any]]
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
-    """Diff a todowrite result against the last known todo state."""
+    """Diff a todo result against the last known todo state."""
     payload = event.get("payload") or {}
     args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
     parsed, full_list = _extract_todos(payload.get("result"))
@@ -188,7 +188,7 @@ async def synthesize_todo_success_steps(session_id: str) -> list[dict[str, Any]]
         payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
         tool_name = str(payload.get("tool_name") or "").strip()
         seq = int(event.get("seq") or 0)
-        if tool_name == "todowrite":
+        if tool_name == "todo":
             states, transitions = _transitions_from_event(event, states)
             for transition in transitions:
                 status = transition["status"]

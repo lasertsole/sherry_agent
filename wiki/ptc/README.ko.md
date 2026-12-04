@@ -75,7 +75,7 @@ executor child agent
 | `builtins.py` | 자식의 축소된 builtin 네임스페이스와 임포트 허용 목록을 소유하고, 둘 다 래퍼 스크립트로 렌더링합니다 |
 | `scripts.py` | skill 최상위 `scripts/`에서 `ptc__<plan_key>__<step_id>.py`를 해석. 모호·이탈·크기 초과는 fail-open |
 | `compiler.py` | 한 step의 검증된 증거를 리플레이 소스로 변환. 정적 import/구문 검증만 하고 실행하지 않음 |
-| `ptc_todo_synthesis.py` | standalone todolist에 자식 handoff가 없을 때 main agent trajectory에서 `success_steps`를 합성. `todowrite` 결과를 비교하고 todo 구간으로 도구를 분리 |
+| `ptc_todo_synthesis.py` | standalone todolist에 자식 handoff가 없을 때 main agent trajectory에서 `success_steps`를 합성. `todo` 결과를 비교하고 todo 구간으로 도구를 분리 |
 
 와이어 프로토콜은 양방향 모두 줄마다 JSON 객체 하나입니다:
 
@@ -123,7 +123,7 @@ TaskFlow step spawn
 
 ### standalone todolist 합성
 
-계획이 `todowrite`만 사용했고 자식 handoff가 없다면 `_compile_ptc_scripts`는 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`로 폴백합니다. main agent trajectory를 읽고 연속한 `todowrite` 결과를 비교합니다(읽어 온 todo 목록에는 안정적인 `todo_id`가 있고 뒤따르는 fan-out 알림도 무시할 수 있습니다). 각 todo의 `in_progress`부터 `done` / `completed`까지의 비-`todowrite` 도구를 그 todo 구간으로 나누어 `step_id=todo-<id>`, `step` = todo 내용, `flow_id=""`인 `success_step`으로 만들고 변경되지 않은 `compile_step_script`로 보냅니다.
+계획이 `todo`만 사용했고 자식 handoff가 없다면 `_compile_ptc_scripts`는 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`로 폴백합니다. main agent trajectory를 읽고 연속한 `todo` 결과를 비교합니다(읽어 온 todo 목록에는 안정적인 `todo_id`가 있고 뒤따르는 fan-out 알림도 무시할 수 있습니다). 각 todo의 `in_progress`부터 `done` / `completed`까지의 비-`todo` 도구를 그 todo 구간으로 나누어 `step_id=todo-<id>`, `step` = todo 내용, `flow_id=""`인 `success_step`으로 만들고 변경되지 않은 `compile_step_script`로 보냅니다.
 
 이 과정은 컴파일 전용입니다. standalone todolist는 자식을 spawn하지 않으므로 즉시 PTC prefill이 실행되지 않습니다. 스크립트는 PTC 네임스페이스(`ptc__<plan_key>__todo-<id>.py`)에 기록되며, 이후 해당 step이 같은 `step_id`의 TaskFlow step이 되면 적중합니다. `flow_id`가 있는 todo는 무시됩니다. 파싱은 fail-open이어서 trajectory를 읽을 수 없거나 payload가 비표준이면 스크립트를 쓰지 않습니다.
 

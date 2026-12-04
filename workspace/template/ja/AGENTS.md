@@ -32,7 +32,7 @@
 
 1. リクエストを受け取ったら、単一ステップか複数ステップかを判断する。
 2. 単一ステップで明確なら、todo も委譲もせず直接実行する。
-3. 複数ステップなら、todowrite でアトミックなステップを計画する。依存関係は TaskFlow に登録する（`taskflow_step(action="run_task", depends_on=[...])`）。
+3. 複数ステップなら、todo でアトミックなステップを計画する。依存関係は TaskFlow に登録する（`taskflow(action="run_task", depends_on=[...])`）。
 4. 委譲する場合は `sessions_spawn` でサブエージェントを生成し、返された `child_session_key` を todo の `subagent_id` フィールドに設定する。
 5. サブエージェントが戻ったら、受け入れ基準で検証してから completed をマークする。失敗したら再計画する。
 
@@ -42,14 +42,14 @@
 - delegation="subagent"：複数ファイル、100 行超、複雑なロジック、並列化可能、専門ロールが必要なタスクは `sessions_spawn` で委譲する
 - 長時間の外部資料調査（Web、issue、上流 PR、リポジトリ横断の検索）：`sessions_spawn(functional_role="researcher")` で読み取り専用の researcher を生成し、メインエージェントはローカルの最小 patch と検証を続ける。調査で編集を止めない
 - コード編集、テスト作成、修正は直接行っても委譲してもよい。より速く検証しやすい方法を選ぶ
-- `taskflow_step(action="run_task", depends_on=[...])` で依存関係を宣言する。ready ステップは plan 時と各 resume 時に自動ディスパッチされるため、通常は手動 dispatch 不要。自動ディスパッチの spawn が失敗したステップ（TaskFlow board に "dispatch failed" と表示）の再試行にのみ `taskflow_step(action="dispatch")` を使い、`taskflow_step(action="wait_all")` で待つ
+- `taskflow(action="run_task", depends_on=[...])` で依存関係を宣言する。ready ステップは plan 時と各 resume 時に自動ディスパッチされるため、通常は手動 dispatch 不要。自動ディスパッチの spawn が失敗したステップ（TaskFlow board に "dispatch failed" と表示）の再試行にのみ `taskflow(action="dispatch")` を使い、`taskflow(action="wait_all")` で待つ
 - **できる限り並列に**: `depends_on` は真のデータ依存（下流ステップが上流の出力を消費する）だけに書く。互いに独立したステップは必ず並列な兄弟ブランチにする（複数の調査、実装とドキュメント、ファイル別の修正、修正とベンチマーク対比など）。ready 集合がディスパッチ波で並列実行されるようにする。真の依存がない限りステップを一本の鎖にしない——全ステップの出次数が 1 のパイプラインはエンジンを無駄にする。
 
 ### 遷移バリア（CRITICAL）
 
 - サブエージェントがまだ実行中の間は、todo を completed にマークしない
 - TaskFlow 連携の todo に対応する TaskFlow step が `done` でない間は、completed にマークしない（step 状態が `blocked`/`ready`/`dispatched` のいずれも「未完了」を意味する）
-- サブエージェントが戻り、taskflow_step(action="resume") で結果が注入されるのを待ってから todo 状態を更新すること。resume で結果が注入されて初めて step は `done` になる
+- サブエージェントが戻り、taskflow(action="resume") で結果が注入されるのを待ってから todo 状態を更新すること。resume で結果が注入されて初めて step は `done` になる
 - サブエージェントが失敗した場合は、todo を cancelled にマークして再計画する
 
 ### 完了契約（Sisyphus）
@@ -65,7 +65,7 @@
   2. sessions_spawn(functional_role="reviewer") で読み取り専用 reviewer を spawn し、brief に
      各 todo_id + 受け入れ条件 + 実行コマンドを列挙し、次の JSON 報告を要求する：
      {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 返された child_session_key を todowrite action=patch で verify todo の subagent_id に書く。
+  3. 返された child_session_key を todo action=patch で verify todo の subagent_id に書く。
      遷移バリアはその reviewer が終了するまで verify の完了を拒否する。
   4. {"verified": false} のときは failed=true の todo_id だけを pending に戻し、evidence を
      各 todo の notes に入れて修正し、再度 reviewer を実行する。通過した todo は completed の

@@ -67,9 +67,12 @@ def test_nothing_resolvable_is_empty() -> None:
 
 
 @tool
-def todoread(seed: str = "y") -> str:  # noqa: ARG001 — the payload is what matters
+def large_read(seed: str = "y") -> str:  # noqa: ARG001 — the payload is what matters
     """Return a large single-line payload (read-only, so the batch runs concurrently)."""
     return seed * 60_000
+
+
+large_read.metadata = {"concurrent_safe": True, "side_effect_scope": "none"}
 
 
 @pytest.mark.asyncio
@@ -82,7 +85,7 @@ async def test_batch_offload_lands_in_the_session_tree(
     monkeypatch.setattr(eviction_mod, "SESSIONS_DIR", tmp_path)
     monkeypatch.setitem(safe_tool_node.TOOL_PARALLEL, "batch_result_threshold_chars", 1_000)
 
-    node = SafeToolNode([todoread])
+    node = SafeToolNode([large_read])
     builder = StateGraph(dict)
     builder.add_node("tools", node)
     builder.add_edge(START, "tools")
@@ -91,8 +94,8 @@ async def test_batch_offload_lands_in_the_session_tree(
     message = AIMessage(
         content="",
         tool_calls=[
-            {"name": "todoread", "args": {}, "id": "c1"},
-            {"name": "todoread", "args": {}, "id": "c2"},
+            {"name": "large_read", "args": {}, "id": "c1"},
+            {"name": "large_read", "args": {}, "id": "c2"},
         ],
     )
 

@@ -104,9 +104,9 @@ class TestPublicErrorText:
     """
 
     def test_the_diag_summary_is_stripped(self):
-        error = RuntimeError("Stream stalled mid tool-call (todowrite) | diag: chunks=580 bytes=35")
+        error = RuntimeError("Stream stalled mid tool-call (todo) | diag: chunks=580 bytes=35")
 
-        assert public_error_text(error) == "Stream stalled mid tool-call (todowrite)"
+        assert public_error_text(error) == "Stream stalled mid tool-call (todo)"
 
     def test_a_plain_message_passes_through(self):
         assert public_error_text(RuntimeError("model rejected the request")) == (

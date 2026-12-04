@@ -21,7 +21,7 @@ facts メモリターゲットはグローバルなので、ディレクトリ�
 | エスケープ | ペイロード内のネストした `<system-reminder>` タグ（todo テキストはユーザーの影響を受けうる）はエスケープされる。さもなければタグを早期に閉じてこの層を装える |
 | ターン内の位置 | ターンの最初のモデル呼び出しのみ——TaskIntent と同じ「最後のメッセージが本物のユーザーメッセージ」判定。人間メッセージを走査するスキャナ（`split_into_turns`、HITL のオペレーター判定、要約ラベル）は `pub.func.message.system_reminder` 経由でリマインダーを飛ばす |
 
-todo リストにはもう 1 つの防護があります: `PlanContinuationEnforcer`（`TodoContinuationEnforcer` から改名。監督する「プラン」= todos + TaskFlow flows）は `todowrite` を呼ばないターン数を数え、`TODOLIST_INFRA["todo_write_nudge_turns"]`（10）を超えると継続指令に `[REMINDER: TODO TRACKING]` を追記します——スナップショット方式の停滞検出が見逃す唯一の形（TaskFlow を進めると streak が消え、todo リストは腐る）です。
+todo リストにはもう 1 つの防護があります: `PlanContinuationEnforcer`（`TodoContinuationEnforcer` から改名。監督する「プラン」= todos + TaskFlow flows）は `todo` を呼ばないターン数を数え、`TODOLIST_INFRA["todo_write_nudge_turns"]`（10）を超えると継続指令に `[REMINDER: TODO TRACKING]` を追記します——スナップショット方式の停滞検出が見逃す唯一の形（TaskFlow を進めると streak が消え、todo リストは腐る）です。
 
 ## 📋 登録ソース
 
@@ -59,4 +59,4 @@ todo リストにはもう 1 つの防護があります: `PlanContinuationEnfor
 **ツール結果エンリッチメント**は別の呼び出し単位のキューです: ツール返却後に `ToolMessage` へアドバイスを追加します(JSON ツールは `advisory` フィールド、プレーンテキストは末尾の接尾辞)。このターン単位のリマインダー層とは直交します — [ツール結果エンリッチメント](../tool-result-enrichment/README.ja.md) を参照。
 
 **本カタログ外。** `TaskIntent` ステアリング、todo 継続指令、ワークスペース通知はそれぞれ独自の注入経路を保ち、ここには登録されません; カタログはオーバーレイで、移行は段階的です。
-**DelegationPressureGate** (`agent/middlewares/delegation_pressure/core.py`) は warn / escalated 指令を `<system-reminder source="delegation_pressure">` として、標準の提醒 metadata(`provenance="reminder_catalog"`) 付きで注入しますが、カタログの `resolve_injections` ではなく独自の `abefore_model` 経路を使います。カタログはターンの最初のモデル呼び出し(最後が本物のユーザーメッセージのとき)にしか解決しませんが、delegation pressure はターン途中(読み取り 7 / 12 回後、または `todowrite` の項目数が閾値を超えた直後に、続くモデル呼び出しへ注入)に発火するため、first-call-only ゲートでは止まってしまいます。概念的には最高優先度です: 発火時カタログは no-op で、指令はメッセージリスト末尾、生成点に最も近い位置に追加されます。ツールは利用可能なままで、警告するだけでブロックしません。
+**DelegationPressureGate** (`agent/middlewares/delegation_pressure/core.py`) は warn / escalated 指令を `<system-reminder source="delegation_pressure">` として、標準の提醒 metadata(`provenance="reminder_catalog"`) 付きで注入しますが、カタログの `resolve_injections` ではなく独自の `abefore_model` 経路を使います。カタログはターンの最初のモデル呼び出し(最後が本物のユーザーメッセージのとき)にしか解決しませんが、delegation pressure はターン途中(読み取り 7 / 12 回後、または `todo` の項目数が閾値を超えた直後に、続くモデル呼び出しへ注入)に発火するため、first-call-only ゲートでは止まってしまいます。概念的には最高優先度です: 発火時カタログは no-op で、指令はメッセージリスト末尾、生成点に最も近い位置に追加されます。ツールは利用可能なままで、警告するだけでブロックしません。

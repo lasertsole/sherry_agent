@@ -249,7 +249,7 @@ class TestTaskflowBlockInjection:
         prompt = _reminder("sess-main", "taskflow_status")
 
         assert "dispatch failed: s1(implement the parser)" in prompt
-        assert "taskflow_step(action='dispatch', step_ids=['s1'])" in prompt
+        assert "taskflow(action='dispatch', step_ids=['s1'])" in prompt
         assert "parallelize" not in prompt
 
     def test_taskflow_block_separates_auto_pending_from_failed_spawns(self, prompt_env):

@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow 提供基于 SQLite（乐观锁、WAL 模式）的跨轮次持久化任务流管理。核心能力包括：分离式子代理步骤派发、DAG 依赖管理、批量并行派发、有界轮询等待、幂等结果注入。三个分组工具覆盖十六个 action 的完整生命周期 API，与 openclaw managedFlows 接口对齐：`taskflow_flow(action="create")` → `taskflow_step(action="run_task")` → `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` → `taskflow_step(action="resume")` → `taskflow_flow(action="finish")` / `taskflow_flow(action="fail")` / `taskflow_flow(action="cancel")`，外加 `taskflow_inspect(action="summary")`（只读重读）、`taskflow_flow(action="set_waiting")`（挂起等待）、`taskflow_inspect(action="progress")`（进度报告）、`taskflow_flow(action="budget")`（Token/成本预算）、`taskflow_step(action="update_steps")`（全量替换步骤列表）和 `taskflow_inspect(action="list")`（会话面板）。
+> TaskFlow 提供基于 SQLite（乐观锁、WAL 模式）的跨轮次持久化任务流管理。核心能力包括：分离式子代理步骤派发、DAG 依赖管理、批量并行派发、有界轮询等待、幂等结果注入。三个分组工具覆盖十六个 action 的完整生命周期 API，与 openclaw managedFlows 接口对齐：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`，外加 `taskflow_inspect(action="summary")`（只读重读）、`taskflow(action="set_waiting")`（挂起等待）、`taskflow_inspect(action="progress")`（进度报告）、`taskflow(action="budget")`（Token/成本预算）、`taskflow(action="update_steps")`（全量替换步骤列表）和 `taskflow_inspect(action="list")`（会话面板）。
 
 
 
@@ -114,7 +114,7 @@ agent/tools/taskflow/
 
     ├── _shared.py            # DAG 辅助函数 + 冲突重试持久化
 
-    ├── taskflow_merged.py    # 模型面分发器：taskflow_flow / taskflow_step / taskflow_inspect
+    ├── taskflow_merged.py    # 模型面分发器：taskflow / taskflow_inspect
 
     ├── taskflow_create.py    # 创建流，初始版本号 1
 
@@ -170,13 +170,13 @@ agent/tools/taskflow/
 
 ```
 
-running ──→ waiting ──→ running（通过 taskflow_step(action="resume")）
+running ──→ waiting ──→ running（通过 taskflow(action="resume")）
 
-  │                       └──→ done    （taskflow_flow(action="finish")，终态）
+  │                       └──→ done    （taskflow(action="finish")，终态）
 
-  │                       └──→ failed  （taskflow_flow(action="fail")，终态）
+  │                       └──→ failed  （taskflow(action="fail")，终态）
 
-  │                       └──→ cancelled（taskflow_flow(action="cancel")，终态）
+  │                       └──→ cancelled（taskflow(action="cancel")，终态）
 
   └──→ done / failed / cancelled（直接从 running）
 
@@ -204,19 +204,19 @@ blocked → ready → dispatched → done
 
 | ------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------ |
 
-| `blocked`     | 依赖尚未全部 `done`；`taskflow_step(action="run_task")` 仅注册不 spawn                       | `taskflow_step(action="resume")` 在依赖满足时解锁                           |
+| `blocked`     | 依赖尚未全部 `done`；`taskflow(action="run_task")` 仅注册不 spawn                       | `taskflow(action="resume")` 在依赖满足时解锁                           |
 
-| `ready`       | 依赖已满足，等待派发                                                          | `taskflow_step(action="dispatch")` 派发                                     |
+| `ready`       | 依赖已满足，等待派发                                                          | `taskflow(action="dispatch")` 派发                                     |
 
-| `dispatched`  | 已 spawn 分离式子代理会话，`child_session_key` 已持久化                       | `taskflow_step(action="resume")` 注入结果                                   |
+| `dispatched`  | 已 spawn 分离式子代理会话，`child_session_key` 已持久化                       | `taskflow(action="resume")` 注入结果                                   |
 
-| `done`        | 结果已通过 `taskflow_step(action="resume")` 注入，**且该步骤配置的质量门全部通过**           | （此步骤的终态）                                             |
+| `done`        | 结果已通过 `taskflow(action="resume")` 注入，**且该步骤配置的质量门全部通过**           | （此步骤的终态）                                             |
 
 | `failed`      | 确定性失败：调用方声明 `step_outcome="failure"`，或 `response_schema` 结果在重试预算耗尽后仍不合格 | （此步骤的终态；其依赖者保持 `blocked`）                     |
 
 | `skipped`     | 声明 `step_outcome="skipped"`，或某个依赖被跳过/取消（跳过会向下级联）        | （此步骤的终态）                                             |
 
-| `cancelled`   | `taskflow_flow(action="cancel")` 在该步骤完成前取消了整个流                                  | （此步骤的终态）                                             |
+| `cancelled`   | `taskflow(action="cancel")` 在该步骤完成前取消了整个流                                  | （此步骤的终态）                                             |
 
 
 
@@ -238,7 +238,7 @@ blocked → ready → dispatched → done
 
 
 
-期望字段（全部可选，由 `taskflow_step(action="run_task")` 写入并存在步骤上）：
+期望字段（全部可选，由 `taskflow(action="run_task")` 写入并存在步骤上）：
 
 
 
@@ -262,7 +262,7 @@ blocked → ready → dispatched → done
 
 
 
-实际字段（由 `taskflow_step(action="resume")` 写入结果条目）：
+实际字段（由 `taskflow(action="resume")` 写入结果条目）：
 
 
 
@@ -280,7 +280,7 @@ blocked → ready → dispatched → done
 
 
 
-两层质量门按上述顺序串联，且都按步骤可选（具体执行顺序见下方 `taskflow_step(action="resume")`）。
+两层质量门按上述顺序串联，且都按步骤可选（具体执行顺序见下方 `taskflow(action="resume")`）。
 
 
 
@@ -300,13 +300,13 @@ blocked → ready → dispatched → done
 
 
 
-### taskflow_flow(action="create")
+### taskflow(action="create")
 
 
 
 ```python
 
-async def taskflow_flow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
+async def taskflow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
                          deadline_hours: float | None = None, resumed_from: str | None = None) -> str
 
 ```
@@ -321,23 +321,23 @@ async def taskflow_flow(action="create", flow_id: str, description: str = "", in
 
 
 
-资源上限（在此强制，超限返回 `Error:` 文本）：单个流最多 `TASKFLOW_INFRA["max_steps_per_flow"]`（20）步；单个会话最多 `TASKFLOW_INFRA["max_flows_per_session"]`（20）个**活跃**流——只计 running/waiting，完成或取消的流会释放名额（被取代的流同样释放）。`taskflow_flow(action="plan")` 在花费 planner 调用之前应用同一流数上限。
+资源上限（在此强制，超限返回 `Error:` 文本）：单个流最多 `TASKFLOW_INFRA["max_steps_per_flow"]`（20）步；单个会话最多 `TASKFLOW_INFRA["max_flows_per_session"]`（20）个**活跃**流——只计 running/waiting，完成或取消的流会释放名额（被取代的流同样释放）。`taskflow(action="plan")` 在花费 planner 调用之前应用同一流数上限。
 
 
 
-### taskflow_flow(action="plan")
+### taskflow(action="plan")
 
-请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow_step(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为。返回的 plan 显示派发后的状态，并列出被自动派发的 id。
+请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为。返回的 plan 显示派发后的状态，并列出被自动派发的 id。
 
 
 
-### taskflow_step(action="run_task")
+### taskflow(action="run_task")
 
 
 
 ```python
 
-async def taskflow_step(action="run_task",
+async def taskflow(action="run_task",
     flow_id: str, task: str, label: str | None = None,
 
     expected_revision: int | None = None,
@@ -392,13 +392,13 @@ async def taskflow_step(action="run_task",
 
 - 返回 `step_id`、`child_session_key`、`revision`（被阻塞时返回 `pending=[...]` 列出未满足的依赖）。
 
-### taskflow_step(action="dispatch")
+### taskflow(action="dispatch")
 
 
 
 ```python
 
-async def taskflow_step(action="dispatch",
+async def taskflow(action="dispatch",
     flow_id: str, step_ids: list[str],
 
     expected_revision: int | None = None,
@@ -423,13 +423,13 @@ async def taskflow_step(action="dispatch",
 
 
 
-### taskflow_step(action="wait_all")
+### taskflow(action="wait_all")
 
 
 
 ```python
 
-async def taskflow_step(action="wait_all",
+async def taskflow(action="wait_all",
     flow_id: str, timeout_seconds: float = 300.0,
 
     poll_interval_seconds: float = 0.5,
@@ -448,19 +448,19 @@ async def taskflow_step(action="wait_all",
 
 - 未知/缺失的 run 视为已完成（永不挂起）。
 
-- 超时时返回部分报告，指示用 `taskflow_step(action="resume")` 处理已完成的子代理并再次调用 `wait_all`。
+- 超时时返回部分报告，指示用 `taskflow(action="resume")` 处理已完成的子代理并再次调用 `wait_all`。
 
 - 注册表接缝（`get_run_by_child_session_key` / `is_live_unended_run`）延迟导入且可注入，便于测试。
 
 
 
-### taskflow_step(action="resume")
+### taskflow(action="resume")
 
 
 
 ```python
 
-async def taskflow_step(action="resume",
+async def taskflow(action="resume",
     flow_id: str, child_session_key: str = "", result: str = "",
 
     expected_revision: int | None = None, token_usage: dict | None = None,
@@ -487,15 +487,15 @@ async def taskflow_step(action="resume",
 
 
 
-**DAG 记账**：质量门通过时把对应步骤标 `done` 并调用 `unlock_dependents()`，把依赖已满足的 `blocked` 步骤转为 `ready`；`failed` 的步骤让其依赖者保持 `blocked`，`skipped`/`cancelled` 的步骤会把 `skipped` 级联给依赖者。返回被解锁的步骤 id。写入在冲突重试时会把已判定的结论重新应用到新读取的状态上，因此两个子代理同时完成时两个结果都会落地（见[带已派生子代理的冲突重试](#带已派生子代理的冲突重试)）。`auto_dispatch=True`（默认）时完整的 ready 集会被立即以有界并发批量 spawn——见[自动派发波次](#自动派发波次taskflow_stepactionresume)；传 `auto_dispatch=False` 则只解锁，由调用方显式 `taskflow_step(action="dispatch")`。
+**DAG 记账**：质量门通过时把对应步骤标 `done` 并调用 `unlock_dependents()`，把依赖已满足的 `blocked` 步骤转为 `ready`；`failed` 的步骤让其依赖者保持 `blocked`，`skipped`/`cancelled` 的步骤会把 `skipped` 级联给依赖者。返回被解锁的步骤 id。写入在冲突重试时会把已判定的结论重新应用到新读取的状态上，因此两个子代理同时完成时两个结果都会落地（见[带已派生子代理的冲突重试](#带已派生子代理的冲突重试)）。`auto_dispatch=True`（默认）时完整的 ready 集会被立即以有界并发批量 spawn——见[自动派发波次](#自动派发波次taskflowactionresume)；传 `auto_dispatch=False` 则只解锁，由调用方显式 `taskflow(action="dispatch")`。
 
-### taskflow_flow(action="set_waiting")
+### taskflow(action="set_waiting")
 
 
 
 ```python
 
-async def taskflow_flow(action="set_waiting",
+async def taskflow(action="set_waiting",
     flow_id: str, wait_reason: str = "",
 
     expected_revision: int | None = None,
@@ -506,7 +506,7 @@ async def taskflow_flow(action="set_waiting",
 
 
 
-将流挂起为 `waiting` 状态，记录等待原因。等待载荷由 `taskflow_step(action="resume")` 清除。
+将流挂起为 `waiting` 状态，记录等待原因。等待载荷由 `taskflow(action="resume")` 清除。
 
 
 
@@ -536,13 +536,13 @@ async def taskflow_inspect(action="progress", flow_id: str) -> str
 
 只读完成度报告：完成百分比、完整状态分布（`done` / `dispatched` / `ready` / `blocked` / `failed` / `skipped` / `cancelled`）、值得启动的下一步、以及 **Needs a decision** 清单——列出每个 `failed` / `blocked` / `skipped` / `cancelled` 步骤及其记录的原因；当至少两个 `done` 步骤带 `dispatched_at` 时间戳时还给出预计剩余时间。永不修改流。
 
-### taskflow_flow(action="budget")
+### taskflow(action="budget")
 
 
 
 ```python
 
-async def taskflow_flow(action="budget",
+async def taskflow(action="budget",
     flow_id: str, action: str = "query", token_budget: int | None = None,
 
     expected_revision: int | None = None,
@@ -557,13 +557,13 @@ async def taskflow_flow(action="budget",
 
 
 
-### taskflow_step(action="update_steps")
+### taskflow(action="update_steps")
 
 
 
 ```python
 
-async def taskflow_step(action="update_steps",
+async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
@@ -574,7 +574,7 @@ async def taskflow_step(action="update_steps",
 
 
 
-全量替换流的步骤列表（类似 TaskFlow 的 `todowrite`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
+全量替换流的步骤列表（类似 TaskFlow 的 `todo`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
 
 
 
@@ -593,21 +593,21 @@ async def taskflow_inspect(action="list", status_filter: str = "active") -> str
 
 
 
-### taskflow_flow(action="finish") / taskflow_flow(action="fail") / taskflow_flow(action="cancel")
+### taskflow(action="finish") / taskflow(action="fail") / taskflow(action="cancel")
 
 
 
 ```python
 
-async def taskflow_flow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
 
-async def taskflow_flow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
-async def taskflow_flow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
 ```
 
 
 
-终态转换。`finish` 记录 `summary`，`fail` 记录 `failure_reason`，`cancel` 记录 `cancel_reason`。已派发的子会话可能继续运行，但流一旦进入终态，`taskflow_step(action="resume")` 会拒绝所有结果；必须在 finish/fail/cancel 之前注入。
+终态转换。`finish` 记录 `summary`，`fail` 记录 `failure_reason`，`cancel` 记录 `cancel_reason`。已派发的子会话可能继续运行，但流一旦进入终态，`taskflow(action="resume")` 会拒绝所有结果；必须在 finish/fail/cancel 之前注入。
 
 
 
@@ -697,11 +697,11 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-向 `taskflow_step(action="run_task")` 传入 `aggregate_deps=true`，即可让合成步骤在其派发任务文本后收到依赖步骤的记录结果。聚合由 `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)` 构建：按 `depends_on` 顺序，用每个依赖步骤的 `child_session_key` 在 flow 的 `{child_session_key, result, result_hash}` 台账中匹配结果，并追加到 `## Upstream Results` 标题之下。没有记录结果的依赖会写入 `no result recorded` 占位符。
+向 `taskflow(action="run_task")` 传入 `aggregate_deps=true`，即可让合成步骤在其派发任务文本后收到依赖步骤的记录结果。聚合由 `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)` 构建：按 `depends_on` 顺序，用每个依赖步骤的 `child_session_key` 在 flow 的 `{child_session_key, result, result_hash}` 台账中匹配结果，并追加到 `## Upstream Results` 标题之下。没有记录结果的依赖会写入 `no result recorded` 占位符。
 
 
 
-该标志存储在步骤上，因此 `taskflow_step(action="dispatch")`、StepJudge 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
+该标志存储在步骤上，因此 `taskflow(action="dispatch")`、StepJudge 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
 
 
 
@@ -713,7 +713,7 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-### 批量派发（`taskflow_step(action="dispatch")`）
+### 批量派发（`taskflow(action="dispatch")`）
 
 
 
@@ -721,15 +721,15 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-### 自动派发波次（`taskflow_step(action="resume")`）
+### 自动派发波次（`taskflow(action="resume")`）
 
 
 
-resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dispatch=True`，默认值）：`newly_ready ∪ all_ready` —— 本次解锁的下游，加上一直 `ready` 却未派发的兄弟步骤 —— 通过同一接缝、同一 `max_parallel_dispatch` 上限并发 spawn。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）控制扩大扫描；设为 false（或传 `auto_dispatch=False`）可恢复旧的「只解锁/只派发新解锁集」行为。spawn 出的子代理键通过 CAS 重试写入（`update_flow_with_conflict_retry`）持久化，并发写入无法丢掉它们。每个步骤的派发方式与 `taskflow_step(action="dispatch")` 完全一致（任务绑定 + 判别反馈）。失败只报告、不抛出：spawn 不成的步骤保持 `ready`，resume 的应答里带 `auto_dispatch_failed=<step_id>: <error>` 供手动重试，并且该步骤带 `last_spawn_error` 标记，board 会持续把它列为重试目标（之后成功派发会清除标记）。已派发的步骤会被过滤并在 flow 锁内重新确认，因此扩大扫描也只会 spawn 一次。
+resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dispatch=True`，默认值）：`newly_ready ∪ all_ready` —— 本次解锁的下游，加上一直 `ready` 却未派发的兄弟步骤 —— 通过同一接缝、同一 `max_parallel_dispatch` 上限并发 spawn。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）控制扩大扫描；设为 false（或传 `auto_dispatch=False`）可恢复旧的「只解锁/只派发新解锁集」行为。spawn 出的子代理键通过 CAS 重试写入（`update_flow_with_conflict_retry`）持久化，并发写入无法丢掉它们。每个步骤的派发方式与 `taskflow(action="dispatch")` 完全一致（任务绑定 + 判别反馈）。失败只报告、不抛出：spawn 不成的步骤保持 `ready`，resume 的应答里带 `auto_dispatch_failed=<step_id>: <error>` 供手动重试，并且该步骤带 `last_spawn_error` 标记，board 会持续把它列为重试目标（之后成功派发会清除标记）。已派发的步骤会被过滤并在 flow 锁内重新确认，因此扩大扫描也只会 spawn 一次。
 
 
 
-### 有界轮询等待（`taskflow_step(action="wait_all")`）
+### 有界轮询等待（`taskflow(action="wait_all")`）
 
 
 
@@ -757,7 +757,7 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 
 
-`taskflow_step(action="resume")` 使用 SHA-256 截断为 16 位十六进制字符对 `(child_session_key, result)` 对进行指纹化。注入前检查流的 `results` 列表中是否已存在相同 `result_hash`。若存在，调用为 no-op：既不重新注入也不递增版本号。这使 announce 管线的重复投递变得安全——重复投递不会损坏状态。
+`taskflow(action="resume")` 使用 SHA-256 截断为 16 位十六进制字符对 `(child_session_key, result)` 对进行指纹化。注入前检查流的 `results` 列表中是否已存在相同 `result_hash`。若存在，调用为 no-op：既不重新注入也不递增版本号。这使 announce 管线的重复投递变得安全——重复投递不会损坏状态。
 
 
 
@@ -803,13 +803,13 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 | -- | -------- | ---- |
 
-| `resumed_from` | 流创建时（`taskflow_flow(action="create", resumed_from=…)`） | 本流延续的前驱 flow_id |
+| `resumed_from` | 流创建时（`taskflow(action="create", resumed_from=…)`） | 本流延续的前驱 flow_id |
 
 | `superseded_by` | 后继创建时，盖到前驱上 | 取代本流的后继 flow_id |
 
 
 
-写入点是**创建**路径，而不是 `taskflow_flow(action="replan")`：replan 在**原地**重生成流的剩余步骤（对同一 `flow_id` 走 `update_flow_with_conflict_retry`），从不分叉新流，也就没有血缘可记。`taskflow_flow(action="finish")` 从不触碰这两列——完成是终态，不是取代。
+写入点是**创建**路径，而不是 `taskflow(action="replan")`：replan 在**原地**重生成流的剩余步骤（对同一 `flow_id` 走 `update_flow_with_conflict_retry`），从不分叉新流，也就没有血缘可记。`taskflow(action="finish")` 从不触碰这两列——完成是终态，不是取代。
 
 
 
@@ -853,6 +853,6 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 - **`done` ≠ 成功**：步骤 `done` 表示"结果已注入**且该步骤配置的质量门全部通过**"。在**未配置任何期望**（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）时退化为旧含义，因此除非调用方声明 `step_outcome="failure"`，失败的子代理仍会落到 `done`。要让闭环接住失败：声明期望（`response_schema` 的校验是免费的，且在判别调用之前执行）或声明结果；`failed` 会让依赖者保持阻塞，而 `retry_policy` 仍在预算内重新派发已结束的子代理（判别器对 `block` 判定或预算耗尽依旧标记 `blocked`）。 完整规则与每道门各自的作用见[判断门](../gates/README.zh.md)。
 
-- **`taskflow_step(action="wait_all")` 超时为有界轮询**：永不完成的子代理会话不会自动使流失败。超时返回部分报告。
+- **`taskflow(action="wait_all")` 超时为有界轮询**：永不完成的子代理会话不会自动使流失败。超时返回部分报告。
 
 - **步骤 id 为顺序分配**：注册时分配 `step-{len(steps)+1}`。如果步骤被并发追加，id 在冲突重试时由 `build_state` 重新计算。

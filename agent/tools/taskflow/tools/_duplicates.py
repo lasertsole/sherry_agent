@@ -63,7 +63,7 @@ def duplicate_flow_message(flow: dict) -> str:
     return (
         f"Possible duplicate: flow '{flow_id}' (status={status}, goal={goal!r}) is "
         "already active in this session and looks similar. Reuse it "
-        f"(taskflow_step(action='resume', flow_id='{flow_id}', ...)) or, if this is "
+        f"(taskflow(action='resume', flow_id='{flow_id}', ...)) or, if this is "
         "a genuinely different task, re-call with ack_dup=True."
     )
 

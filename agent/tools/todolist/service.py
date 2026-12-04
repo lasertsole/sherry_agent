@@ -560,14 +560,14 @@ async def _assert_transition_allowed(
         status, problem = await _read_taskflow_step_status(str(flow_id), str(step_id), session_id)
         if problem is not None:
             raise TodoStoreError(
-                f"Cannot mark todo completed: {problem}. Call taskflow_step(action='wait_all') then "
-                "taskflow_step(action='resume') to inject the result before marking completed."
+                f"Cannot mark todo completed: {problem}. Call taskflow(action='wait_all') then "
+                "taskflow(action='resume') to inject the result before marking completed."
             )
         if status != _TASKFLOW_STEP_DONE:
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} "
-                f"(flow {flow_id}) is '{status}'. Call taskflow_step(action='wait_all') then "
-                "taskflow_step(action='resume') to inject the result before marking completed."
+                f"(flow {flow_id}) is '{status}'. Call taskflow(action='wait_all') then "
+                "taskflow(action='resume') to inject the result before marking completed."
             )
     elif flow_id:
         # Flow-level root: the whole flow must be terminal first. This is what
@@ -678,7 +678,7 @@ async def _trigger_session_sweep(session_id: str) -> None:
     Session-scoped only (the system-wide scan stays on its own timer) and with
     the CONFIGURED grace window: a flow whose root todo was completed moments
     ago is still on its finish path, and collecting it here would race
-    ``taskflow_flow(action="finish")``. The replacement's targeted compensation
+    ``taskflow(action="finish")``. The replacement's targeted compensation
     already handles the flows it explicitly dropped; this pass is the backstop
     for older leftovers.
     """
@@ -729,8 +729,8 @@ class TodoService:
             raise TodoReferenceError(
                 "Cannot replace the todo list: it would drop the GC-root todo of "
                 f"active flow(s) {', '.join(orphaned)}. Keep each flow's todo in the "
-                'replacement list (or use todowrite(action="patch") to edit items), '
-                'or finish/cancel the flow first with taskflow_flow(action="finish") '
+                'replacement list (or use todo(action="patch") to edit items), '
+                'or finish/cancel the flow first with taskflow(action="finish") '
                 '/ (action="cancel").'
             )
         if orphaned and mode == "cancel":

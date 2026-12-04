@@ -61,8 +61,8 @@ async def test_a_later_task_is_still_gated_after_an_earlier_task_planned(
     gate: list[tuple[str, str]],
 ):
     # Task A: plans, then works.
-    await _call(_TASK_A, "todowrite")
-    await _call(_TASK_A, "taskflow_flow", action="plan")
+    await _call(_TASK_A, "todo")
+    await _call(_TASK_A, "taskflow", action="plan")
     first = await _call(_TASK_A, "terminal", command="ls")
     assert first.content == ""
 
@@ -78,8 +78,8 @@ async def test_a_later_task_is_still_gated_after_an_earlier_task_planned(
     assert external_bench.orchestration_state()["blocked"] == 1
 
     # Once B plans, the same call goes through.
-    await _call(_TASK_B, "todowrite")
-    await _call(_TASK_B, "taskflow_flow", action="plan")
+    await _call(_TASK_B, "todo")
+    await _call(_TASK_B, "taskflow", action="plan")
     retried = await _call(_TASK_B, "terminal", command="python -m pytest -q")
     assert retried.content == ""
     assert gate[-1] == ("terminal", _TASK_B)

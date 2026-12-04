@@ -29,7 +29,7 @@ header、cookie、body は読みません。各バッファは `debug_buffer_max
 1. **編集同期。** `LSPClient.sync_document` は初回に `textDocument/didOpen`、以降は全文の `didChange` と `didSave` を送ります。`patch_file`、`write_file`、`lsp_format(write=true)`、直接ファイル指定の `ast_grep_rewrite` が `agent/tools/pub_base/lsp_sync.py` を呼び、**すでに acquire 済み** のサーバーにだけ送ります（`LspServerManager.peek`）。編集が言語サーバーを起動することはありません。同一内容は送りません。
 2. **新鮮な診断。** `lsp_diagnostics` はディスクからサーバーを更新し、観測した世代より新しい `publishDiagnostics` を待ちます（`diagnostics_generation` / `wait_diagnostics_since`）。ファイルが変わっておらずキャッシュがあれば、来ない再送を待たず即答します。
 3. **受動注入。** `agent/tools/code_intel/lsp/diagnostics.py` がファイルごとに `publishDiagnostics` を集約し、セッションごとに配信を記録します。`lsp_diagnostics` reminder source（priority 84、transient、error のみ、10 ファイル / 20 件まで）が各ターン最初の model call 前に未配信エラーを注入します。診断世代ごとに 1 回で、新しい publish が配信を再開します。
-4. **finish の証拠。** 同じ編集経路がデバウンス（`AUTO_DIAGNOSTICS_DEBOUNCE_S`）付きでバックグラウンド診断を 1 回走らせ、証拠行（`kind="lsp_diagnostics"`、`auto=true`、pass/fail）を追加します。`taskflow_flow(action="finish")` の regression gate は shell 許可リストではなく LSP client でこれらの行を再生します：pass → `unmark`、fail → `broken`、サーバー無し/タイムアウト → スキップ。編集で入った型エラーは finish 時に `[broken]` として現れます。
+4. **finish の証拠。** 同じ編集経路がデバウンス（`AUTO_DIAGNOSTICS_DEBOUNCE_S`）付きでバックグラウンド診断を 1 回走らせ、証拠行（`kind="lsp_diagnostics"`、`auto=true`、pass/fail）を追加します。`taskflow(action="finish")` の regression gate は shell 許可リストではなく LSP client でこれらの行を再生します：pass → `unmark`、fail → `broken`、サーバー無し/タイムアウト → スキップ。編集で入った型エラーは finish 時に `[broken]` として現れます。
 
 9 番目の LSP ツールは `lsp_hover`（`textDocument/hover`、MarkupContent をテキスト化）です。堅牢性：クラッシュしたサーバーは最大 `lsp_max_restarts`（3）回まで再起動し、その後ツールは tree-sitter / grep に降格します。`-32801` ContentModified は 500/1000/2000 ms のバックオフで再試行します。
 

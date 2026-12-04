@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow provides durable, cross-turn task flows persisted in SQLite with optimistic locking, detached subagent step dispatch, DAG-based dependency management, parallel batch dispatch, bounded-poll waiting, and idempotent result injection. Three grouped tools cover the eighteen-action lifecycle API, mirroring the openclaw managedFlows surface: `taskflow_flow(action="create")` → `taskflow_step(action="run_task")` → `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` → `taskflow_step(action="resume")` → `taskflow_flow(action="finish")` / `taskflow_flow(action="fail")` / `taskflow_flow(action="cancel")`, with `taskflow_inspect(action="summary")` for read-only re-read, `taskflow_flow(action="set_waiting")` for parking, `taskflow_inspect(action="progress")` for progress reports, `taskflow_flow(action="budget")` for token/cost budgets, `taskflow_step(action="update_steps")` for full steps replacement, and `taskflow_inspect(action="list")` for the session-scoped board.
+> TaskFlow provides durable, cross-turn task flows persisted in SQLite with optimistic locking, detached subagent step dispatch, DAG-based dependency management, parallel batch dispatch, bounded-poll waiting, and idempotent result injection. Three grouped tools cover the eighteen-action lifecycle API, mirroring the openclaw managedFlows surface: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, with `taskflow_inspect(action="summary")` for read-only re-read, `taskflow(action="set_waiting")` for parking, `taskflow_inspect(action="progress")` for progress reports, `taskflow(action="budget")` for token/cost budgets, `taskflow(action="update_steps")` for full steps replacement, and `taskflow_inspect(action="list")` for the session-scoped board.
 
 
 
@@ -114,7 +114,7 @@ agent/tools/taskflow/
 
     ├── _shared.py            # DAG helpers + conflict-retry persistence
 
-    ├── taskflow_merged.py    # Model-facing dispatchers: taskflow_flow / taskflow_step / taskflow_inspect
+    ├── taskflow_merged.py    # Model-facing dispatchers: taskflow / taskflow_inspect
 
     ├── taskflow_create.py    # Create flow at revision 1
 
@@ -170,13 +170,13 @@ Tools are registered via `build_taskflow_tools()` in `agent/tools/taskflow/tools
 
 ```
 
-running ──→ waiting ──→ running (via taskflow_step(action="resume"))
+running ──→ waiting ──→ running (via taskflow(action="resume"))
 
-  │                       └──→ done     (taskflow_flow(action="finish"), terminal)
+  │                       └──→ done     (taskflow(action="finish"), terminal)
 
-  │                       └──→ failed   (taskflow_flow(action="fail"), terminal)
+  │                       └──→ failed   (taskflow(action="fail"), terminal)
 
-  │                       └──→ cancelled(taskflow_flow(action="cancel"), terminal)
+  │                       └──→ cancelled(taskflow(action="cancel"), terminal)
 
   └──→ done / failed / cancelled (directly from running)
 
@@ -204,19 +204,19 @@ blocked → ready → dispatched → done
 
 | ------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------- |
 
-| `blocked`     | Dependencies not yet all `done`; `taskflow_step(action="run_task")` only registers, no spawn | `taskflow_step(action="resume")` unlocks when deps satisfied             |
+| `blocked`     | Dependencies not yet all `done`; `taskflow(action="run_task")` only registers, no spawn | `taskflow(action="resume")` unlocks when deps satisfied             |
 
-| `ready`       | Dependencies satisfied, awaiting dispatch                                     | `taskflow_step(action="dispatch")` dispatches it                         |
+| `ready`       | Dependencies satisfied, awaiting dispatch                                     | `taskflow(action="dispatch")` dispatches it                         |
 
-| `dispatched`  | Detached child session spawned, `child_session_key` persisted                 | `taskflow_step(action="resume")` injects result                          |
+| `dispatched`  | Detached child session spawned, `child_session_key` persisted                 | `taskflow(action="resume")` injects result                          |
 
-| `done`        | Result injected via `taskflow_step(action="resume")` **and its configured gates passed**     | (terminal for this step)                                  |
+| `done`        | Result injected via `taskflow(action="resume")` **and its configured gates passed**     | (terminal for this step)                                  |
 
 | `failed`      | Definitive failure: `step_outcome="failure"`, or a `response_schema` result stayed invalid after its retry budget | (terminal for this step; dependents stay `blocked`)       |
 
 | `skipped`     | Declared `step_outcome="skipped"`, or a dependency was skipped/cancelled (the skip cascades) | (terminal for this step)                                  |
 
-| `cancelled`   | `taskflow_flow(action="cancel")` cancelled the flow before the step finished                 | (terminal for this step)                                  |
+| `cancelled`   | `taskflow(action="cancel")` cancelled the flow before the step finished                 | (terminal for this step)                                  |
 
 
 
@@ -238,7 +238,7 @@ A step may carry an *expectation*, and the resume path records the *actual* alon
 
 
 
-Expectation fields (all optional, set by `taskflow_step(action="run_task")`, stored on the step):
+Expectation fields (all optional, set by `taskflow(action="run_task")`, stored on the step):
 
 
 
@@ -262,7 +262,7 @@ Expectation fields (all optional, set by `taskflow_step(action="run_task")`, sto
 
 
 
-Actual fields (`taskflow_step(action="resume")` records them on the result entry):
+Actual fields (`taskflow(action="resume")` records them on the result entry):
 
 
 
@@ -280,7 +280,7 @@ Actual fields (`taskflow_step(action="resume")` records them on the result entry
 
 
 
-The two tiers chain in that order, and both are opt-in per step (see `taskflow_step(action="resume")` below for the exact order of operations).
+The two tiers chain in that order, and both are opt-in per step (see `taskflow(action="resume")` below for the exact order of operations).
 
 
 
@@ -300,13 +300,13 @@ Steps without a `status` field are handled by `step_status()`: a step with a `ch
 
 
 
-### taskflow_flow(action="create")
+### taskflow(action="create")
 
 
 
 ```python
 
-async def taskflow_flow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
+async def taskflow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
                          deadline_hours: float | None = None, resumed_from: str | None = None) -> str
 
 ```
@@ -321,23 +321,23 @@ Pass `resumed_from=<predecessor flow_id>` when the flow REPLACES an earlier one:
 
 
 
-Resource ceilings (enforced here, refused as `Error:` text): at most `TASKFLOW_INFRA["max_steps_per_flow"]` (20) steps per flow, and at most `TASKFLOW_INFRA["max_flows_per_session"]` (20) ACTIVE flows per session — running/waiting ones only, a finished or cancelled flow releases its slot (a superseded one releases it too). `taskflow_flow(action="plan")` applies the same flow ceiling before it spends a planner call.
+Resource ceilings (enforced here, refused as `Error:` text): at most `TASKFLOW_INFRA["max_steps_per_flow"]` (20) steps per flow, and at most `TASKFLOW_INFRA["max_flows_per_session"]` (20) ACTIVE flows per session — running/waiting ones only, a finished or cancelled flow releases its slot (a superseded one releases it too). `taskflow(action="plan")` applies the same flow ceiling before it spends a planner call.
 
 
 
-### taskflow_flow(action="plan")
+### taskflow(action="plan")
 
 Asks the TaskFlow planner for a dependency-ordered step list, creates the flow with the stable `plan-<sha256(session_id + goal)[:10]>` id, binds its todo root, and **auto-dispatches every initial ready step** (the no-dependency siblings) through the same batch dispatch path a manual call uses. Steps with unmet `depends_on` stay `blocked`; a failed spawn is fail-open and leaves its step `ready`. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]` (default true) restores the old review-then-dispatch behavior. The returned plan shows the post-dispatch statuses and names the auto-dispatched ids.
 
 
 
-### taskflow_step(action="run_task")
+### taskflow(action="run_task")
 
 
 
 ```python
 
-async def taskflow_step(action="run_task",
+async def taskflow(action="run_task",
     flow_id: str, task: str, label: str | None = None,
 
     expected_revision: int | None = None,
@@ -394,13 +394,13 @@ Registers a step on the flow and dispatches it to a detached child subagent. Ste
 
 
 
-### taskflow_step(action="dispatch")
+### taskflow(action="dispatch")
 
 
 
 ```python
 
-async def taskflow_step(action="dispatch",
+async def taskflow(action="dispatch",
     flow_id: str, step_ids: list[str],
 
     expected_revision: int | None = None,
@@ -425,13 +425,13 @@ Batch-dispatches one or more currently-ready steps. A step is dispatchable when 
 
 
 
-### taskflow_step(action="wait_all")
+### taskflow(action="wait_all")
 
 
 
 ```python
 
-async def taskflow_step(action="wait_all",
+async def taskflow(action="wait_all",
     flow_id: str, timeout_seconds: float = 300.0,
 
     poll_interval_seconds: float = 0.5,
@@ -450,19 +450,19 @@ Waits until this flow's dispatched child sessions settle (or a timeout). Polls O
 
 - An unknown/absent run is treated as settled (never hangs).
 
-- On timeout, returns a partial report with instructions to `taskflow_step(action="resume")` the settled children and call `wait_all` again.
+- On timeout, returns a partial report with instructions to `taskflow(action="resume")` the settled children and call `wait_all` again.
 
 - The registry seam (`get_run_by_child_session_key` / `is_live_unended_run`) is lazily imported and injectable for tests.
 
 
 
-### taskflow_step(action="resume")
+### taskflow(action="resume")
 
 
 
 ```python
 
-async def taskflow_step(action="resume",
+async def taskflow(action="resume",
     flow_id: str, child_session_key: str = "", result: str = "",
 
     expected_revision: int | None = None, token_usage: dict | None = None,
@@ -489,17 +489,17 @@ Injects a completed child session result into the flow state (idempotent). Appen
 
 
 
-**DAG bookkeeping**: a successful gate marks the matching step `done` and calls `unlock_dependents()` to move newly-satisfied `blocked` steps to `ready`; a `failed` step leaves its dependents `blocked`, and a `skipped`/`cancelled` step cascades `skipped` into them. Returns the unlocked step ids. The write re-applies the already-decided verdict onto the freshly-read state on a conflict retry, so two children completing at the same moment both land (see [Conflict Retry with Spawned Children](#conflict-retry-with-spawned-children)). With `auto_dispatch=True` (the default) the full ready set is spawned immediately in a bounded concurrent batch — see [Auto-Dispatch Wave](#auto-dispatch-wave-taskflow_stepactionresume); pass `auto_dispatch=False` to unlock only and dispatch explicitly via `taskflow_step(action="dispatch")`.
+**DAG bookkeeping**: a successful gate marks the matching step `done` and calls `unlock_dependents()` to move newly-satisfied `blocked` steps to `ready`; a `failed` step leaves its dependents `blocked`, and a `skipped`/`cancelled` step cascades `skipped` into them. Returns the unlocked step ids. The write re-applies the already-decided verdict onto the freshly-read state on a conflict retry, so two children completing at the same moment both land (see [Conflict Retry with Spawned Children](#conflict-retry-with-spawned-children)). With `auto_dispatch=True` (the default) the full ready set is spawned immediately in a bounded concurrent batch — see [Auto-Dispatch Wave](#auto-dispatch-wave-taskflowactionresume); pass `auto_dispatch=False` to unlock only and dispatch explicitly via `taskflow(action="dispatch")`.
 
 
 
-### taskflow_flow(action="set_waiting")
+### taskflow(action="set_waiting")
 
 
 
 ```python
 
-async def taskflow_flow(action="set_waiting",
+async def taskflow(action="set_waiting",
     flow_id: str, wait_reason: str = "",
 
     expected_revision: int | None = None,
@@ -510,7 +510,7 @@ async def taskflow_flow(action="set_waiting",
 
 
 
-Parks the flow in `waiting` state, recording what it is waiting for. The wait payload is cleared by `taskflow_step(action="resume")`.
+Parks the flow in `waiting` state, recording what it is waiting for. The wait payload is cleared by `taskflow(action="resume")`.
 
 
 
@@ -544,13 +544,13 @@ Read-only completion report: completion percentage, the full status breakdown (`
 
 
 
-### taskflow_flow(action="budget")
+### taskflow(action="budget")
 
 
 
 ```python
 
-async def taskflow_flow(action="budget",
+async def taskflow(action="budget",
     flow_id: str, action: str = "query", token_budget: int | None = None,
 
     expected_revision: int | None = None,
@@ -565,13 +565,13 @@ Queries (`query`) or sets (`set`) the flow's token/cost budget. `query` reports 
 
 
 
-### taskflow_step(action="update_steps")
+### taskflow(action="update_steps")
 
 
 
 ```python
 
-async def taskflow_step(action="update_steps",
+async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
@@ -582,7 +582,7 @@ async def taskflow_step(action="update_steps",
 
 
 
-Full replacement of the flow's steps list (like `todowrite` for TaskFlow): steps can be added, removed, reordered, or have their `task`/`depends_on` rewritten. Safety rules keep a `dispatched` step bound to its `child_session_key` and refuse to rewrite a `done` step; deleting a `dispatched` step whose child still runs succeeds with a non-blocking `Warning:` naming the child key.
+Full replacement of the flow's steps list (like `todo` for TaskFlow): steps can be added, removed, reordered, or have their `task`/`depends_on` rewritten. Safety rules keep a `dispatched` step bound to its `child_session_key` and refuse to rewrite a `done` step; deleting a `dispatched` step whose child still runs succeeds with a non-blocking `Warning:` naming the child key.
 
 
 
@@ -601,21 +601,21 @@ Read-only board of this session's flows: `"active"` (running + waiting), `"all"`
 
 
 
-### taskflow_flow(action="finish") / taskflow_flow(action="fail") / taskflow_flow(action="cancel")
+### taskflow(action="finish") / taskflow(action="fail") / taskflow(action="cancel")
 
 
 
 ```python
 
-async def taskflow_flow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
 
-async def taskflow_flow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
-async def taskflow_flow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
 ```
 
 
 
-Terminal transitions. `finish` records a `summary`, `fail` records a `failure_reason`, `cancel` records a `cancel_reason` in the flow state. Already-dispatched child sessions may keep running, but once the flow is terminal `taskflow_step(action="resume")` refuses every result; resume them before finishing, failing, or cancelling.
+Terminal transitions. `finish` records a `summary`, `fail` records a `failure_reason`, `cancel` records a `cancel_reason` in the flow state. Already-dispatched child sessions may keep running, but once the flow is terminal `taskflow(action="resume")` refuses every result; resume them before finishing, failing, or cancelling.
 
 
 
@@ -709,7 +709,7 @@ A **single pass** through `steps`: moves `blocked` steps with now-satisfied depe
 
 
 
-Pass `aggregate_deps=true` to `taskflow_step(action="run_task")` to make a synthesis step receive
+Pass `aggregate_deps=true` to `taskflow(action="run_task")` to make a synthesis step receive
 
 its dependency steps' recorded results appended to the dispatched task text. The
 
@@ -727,7 +727,7 @@ recorded result yields a `no result recorded` placeholder.
 
 
 
-The flag is stored on the step, so `taskflow_step(action="dispatch")`, the StepJudge retry and
+The flag is stored on the step, so `taskflow(action="dispatch")`, the StepJudge retry and
 
 the retry-policy paths re-derive the aggregation without rewriting the stored
 
@@ -745,7 +745,7 @@ Two tools enable parallel execution of independent steps:
 
 
 
-### Batch Dispatch (`taskflow_step(action="dispatch")`)
+### Batch Dispatch (`taskflow(action="dispatch")`)
 
 
 
@@ -753,15 +753,15 @@ Validates the entire batch before any spawn (all-or-nothing). The batch then spa
 
 
 
-### Auto-Dispatch Wave (`taskflow_step(action="resume")`)
+### Auto-Dispatch Wave (`taskflow(action="resume")`)
 
 
 
-A resume starts the whole ready set, not only the dependents it unlocked (`auto_dispatch=True`, the default): `newly_ready ∪ all_ready` — the newly unlocked downstream plus sibling steps that were already `ready` but never dispatched — spawns concurrently through the same seam and the same `max_parallel_dispatch` bound. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]` (default true) controls the wider scan; set it false (or pass `auto_dispatch=False`) to keep the historical unlock-only/newly-unlocked behaviour. The spawned keys are persisted with the CAS-retried write (`update_flow_with_conflict_retry`) so a concurrent writer cannot drop them. Each step is dispatched exactly like `taskflow_step(action="dispatch")` does it (task bindings + any judge feedback). Failures are reported, never raised: a step that could not spawn stays `ready`, the resume's answer carries `auto_dispatch_failed=<step_id>: <error>` for a manual retry, and the step is stamped with `last_spawn_error` so the board keeps naming it as a retry target (a failed spawn that later succeeds clears the marker). Already-dispatched steps are filtered and re-checked under the flow lock, so the wider scan spawns each step exactly once.
+A resume starts the whole ready set, not only the dependents it unlocked (`auto_dispatch=True`, the default): `newly_ready ∪ all_ready` — the newly unlocked downstream plus sibling steps that were already `ready` but never dispatched — spawns concurrently through the same seam and the same `max_parallel_dispatch` bound. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]` (default true) controls the wider scan; set it false (or pass `auto_dispatch=False`) to keep the historical unlock-only/newly-unlocked behaviour. The spawned keys are persisted with the CAS-retried write (`update_flow_with_conflict_retry`) so a concurrent writer cannot drop them. Each step is dispatched exactly like `taskflow(action="dispatch")` does it (task bindings + any judge feedback). Failures are reported, never raised: a step that could not spawn stays `ready`, the resume's answer carries `auto_dispatch_failed=<step_id>: <error>` for a manual retry, and the step is stamped with `last_spawn_error` so the board keeps naming it as a retry target (a failed spawn that later succeeds clears the marker). Already-dispatched steps are filtered and re-checked under the flow lock, so the wider scan spawns each step exactly once.
 
 
 
-### Bounded-Poll Wait (`taskflow_step(action="wait_all")`)
+### Bounded-Poll Wait (`taskflow(action="wait_all")`)
 
 
 
@@ -805,7 +805,7 @@ board with one frame. Nothing is polled.
 
 
 
-`taskflow_step(action="resume")` fingerprints the `(child_session_key, result)` pair using SHA-256 truncated to 16 hex chars. Before injecting, it checks whether a result with the same `result_hash` already exists in the flow's `results` list. If so, the call is a no-op: it neither re-injects nor bumps the revision. This makes announce-pipeline redeliveries safe — duplicate deliveries cannot corrupt the state.
+`taskflow(action="resume")` fingerprints the `(child_session_key, result)` pair using SHA-256 truncated to 16 hex chars. Before injecting, it checks whether a result with the same `result_hash` already exists in the flow's `results` list. If so, the call is a no-op: it neither re-injects nor bumps the revision. This makes announce-pipeline redeliveries safe — duplicate deliveries cannot corrupt the state.
 
 
 
@@ -851,13 +851,13 @@ Two nullable columns on `task_flows` record how flows evolved (`resumed_from TEX
 
 | ------ | ------------ | ------- |
 
-| `resumed_from` | flow creation (`taskflow_flow(action="create", resumed_from=…)`) | the predecessor flow this one continues |
+| `resumed_from` | flow creation (`taskflow(action="create", resumed_from=…)`) | the predecessor flow this one continues |
 
 | `superseded_by` | the successor's creation, stamped onto the predecessor | the flow that replaced this one |
 
 
 
-The writer is the CREATE path, not `taskflow_flow(action="replan")`: replan regenerates a flow's remaining steps IN PLACE (`update_flow_with_conflict_retry` on the same `flow_id`), so it never forks a new flow and has no lineage to record. `taskflow_flow(action="finish")` never touches either column — finishing is a terminal state, not a replacement.
+The writer is the CREATE path, not `taskflow(action="replan")`: replan regenerates a flow's remaining steps IN PLACE (`update_flow_with_conflict_retry` on the same `flow_id`), so it never forks a new flow and has no lineage to record. `taskflow(action="finish")` never touches either column — finishing is a terminal state, not a replacement.
 
 
 
@@ -901,6 +901,6 @@ Consequences: `get_active_flows_sync` excludes a superseded flow even while its 
 
 - **`done` ≠ success**: step `done` means "a result was injected *and the step's configured gates passed*". With **no** expectation configured (`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`) it degrades to the old meaning, so a failed child still lands `done` unless the caller reports `step_outcome="failure"`. To make the closure catch a failure: declare an expectation (a `response_schema` is validated for free, before any judge call) or report the outcome; `failed` then blocks its dependents, and `retry_policy` still re-dispatches a settled child while budget remains (the step judge keeps marking `blocked` on a `block` verdict or an exhausted budget). The full rule, with what each gate does about it, is in [Judgement Gates](../gates/README.md).
 
-- **`taskflow_step(action="wait_all")` timeout is bounded polling**: a never-settling child session does not automatically fail the flow. The timeout returns a partial report.
+- **`taskflow(action="wait_all")` timeout is bounded polling**: a never-settling child session does not automatically fail the flow. The timeout returns a partial report.
 
 - **Step ids are sequential**: `step-{len(steps)+1}` assigned at registration time. If steps are appended concurrently, the id is re-computed inside `build_state` on conflict retry.

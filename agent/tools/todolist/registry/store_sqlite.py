@@ -370,7 +370,7 @@ async def append_todo(session_id: str, todo: dict) -> None:
     """Backward-compatible tail append; prefer :func:`add_todo`.
 
     Used by ``taskflow_create`` to bind a new flow to its GC root without
-    clobbering a concurrent ``todowrite`` replacement.
+    clobbering a concurrent ``todo`` replacement.
     """
     await add_todo(session_id, todo)
 

@@ -557,7 +557,7 @@ def test_update_steps_registered_with_main_only_metadata():
 def test_update_steps_in_main_toolset(build_main_tools_real):
     names = [t.name for t in build_main_tools_real()]
 
-    assert "taskflow_step" in names
+    assert "taskflow" in names
 
 
 # ---------------------------------------------------------------------------

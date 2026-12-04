@@ -13,7 +13,7 @@
 | 意图分类输入路由 | 长任务中途的用户消息不应盲目打断任务 | `agent/middlewares/task_intent_router/` 的 before-agent 中间件 | 仅有活跃 flow 时启用；fail-open |
 | 看门狗 + 死循环检测 | 卡死或空转的 flow 无人发现 | `agent/tools/taskflow/watchdog.py`，由子代理注册表 sweeper 扫描 | 只告警，不改 flow 状态 |
 | 打分自评重做循环 | 二值 judge 没有质量梯度与重试上限 | `step_judge.py::judge_step_self_eval` + resume 消费 | 逐步 opt-in（`self_evaluate`） |
-| 计划模板复用 | 同类任务每次都从零重新分解 | `agent/tools/taskflow/template_store.py`、`taskflow_flow` action | opt-in action |
+| 计划模板复用 | 同类任务每次都从零重新分解 | `agent/tools/taskflow/template_store.py`、`taskflow` action | opt-in action |
 | plan/environment 双文件 | 任务事实（路径/技术栈/约束/凭证引用）散落在对话里 | flow `state["environment"]` → 子代理系统提示词 | 空 = 提示词不变 |
 
 五个机制全部是**追加式**的：没有活跃 flow、没有 `self_evaluate`、没有模板 action、没有 `environment` 时，行为与之前逐字节一致。
@@ -28,7 +28,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 
 | 意图 | 触发 | 路由 |
 | :--- | :--- | :--- |
-| `CANCEL` | 明确的停止词（"停下"、"cancel"、"やめて"、"중단"） | 通过 `taskflow_flow(action="cancel")` 取消所有活跃 flow，注入简短提示 |
+| `CANCEL` | 明确的停止词（"停下"、"cancel"、"やめて"、"중단"） | 通过 `taskflow(action="cancel")` 取消所有活跃 flow，注入简短提示 |
 | `SOFT_PREEMPT` | "等一下 / 调整方向"类措辞 | 给下一 turn 注入 advisory steering；不取消、不打断正在执行的 step |
 | `RESUME` / `CONTINUE` | HITL 回答或任务补充信息 | 空操作——走现有 turn/HITL 路径 |
 | `NEW` | 明显无关的新话题 | advisory steering；服务端排队输入机制仍是权威队列 |
@@ -70,7 +70,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 
 `agent/tools/taskflow/template_store.py` 保存已完成 flow 的**分解结构**——step id、任务、依赖、功能角色、judge/validation 标准与 response schema——到 `APP_HOME/taskflow_templates/<name>.json`（`config.path.TASKFLOW_TEMPLATES_DIR`）。运行时字段（子会话 key、结果、revision、时间戳）经白名单剥离，所以模板是待重新执行的空壳，而非上次运行的重放。
 
-两个 `taskflow_flow` action 暴露它：
+两个 `taskflow` action 暴露它：
 
 - `save_as_template(flow_id, name, description="")` —— 原子写入 flow 的 step 结构（文件锁 + `tempfile` + `os.replace`）。
 - `load_from_template(name, flow_id, description="")` —— 用模板的 step 结构创建新 flow 并绑定其 todo 根。
@@ -83,7 +83,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 
 ## 5. plan/environment 双文件
 
-flow 创建时可带 `taskflow_flow(action="create", environment={...})`。该字典逐字存入 `state["environment"]`（`taskflow_create.py`）——凭证保持引用（`keychain://...`），绝不解析。`store_sqlite.get_flow_environment_sync(flow_id)` 按全局唯一 flow id 读回。
+flow 创建时可带 `taskflow(action="create", environment={...})`。该字典逐字存入 `state["environment"]`（`taskflow_create.py`）——凭证保持引用（`keychain://...`），绝不解析。`store_sqlite.get_flow_environment_sync(flow_id)` 按全局唯一 flow id 读回。
 
 step 派发时，`_dispatch.dispatch_child()` 优先使用显式传入的 `environment`，否则读取所属 flow 的 environment，再传给 `spawn_subagent_direct()`。`SpawnRequest.environment` 把它带到 `SubagentPromptContext`，`agent/tools/subagent/spawn/system_prompt.py` 的 `_render_environment_section()` 在角色指令**之后**、规则**之前**渲染 `## Task Environment` 块。非字符串值以 JSON 渲染；当任一值含 `credential_ref` 时，该块提醒子代理这些是需用批准的凭证工具解析的引用，而非可直接使用的秘密。
 

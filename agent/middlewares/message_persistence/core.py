@@ -263,7 +263,7 @@ class MessagePersistenceMiddleware(AgentMiddleware):
 
         langgraph's default tool-error handler only converts its OWN
         ``ToolInvocationError``; anything a tool raises itself is re-raised and
-        aborts the whole run (measured live: an empty ``todowrite`` payload killed
+        aborts the whole run (measured live: an empty ``todo`` payload killed
         two consecutive turns). One boundary here gives the model the message it
         needs to correct the call — the turn keeps going.
         """

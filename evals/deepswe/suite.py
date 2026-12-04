@@ -156,12 +156,12 @@ side. Use both to build and run the project's checks.
 Plan and execute this task THROUGH Sherry's planning and orchestration tools;
 the harness records tool usage and reports a run that skips them:
 
-1. First call `todowrite` to plan the work (investigation, fix, verification
-   items) and keep every item updated as you go; `todoread` shows the list.
-2. Create ONE TaskFlow flow for the task with `taskflow_flow(action="plan")`
+1. First call `todo` to plan the work (investigation, fix, verification
+   items) and keep every item updated as you go; `todo` shows the list.
+2. Create ONE TaskFlow flow for the task with `taskflow(action="plan")`
    (a short description is enough), dispatch and drive its steps through
-   `taskflow_step` (spawn a step child for the implementation), and close it
-   with `taskflow_flow(action="finish")` when the flow's criteria are met.
+   `taskflow` (spawn a step child for the implementation), and close it
+   with `taskflow(action="finish")` when the flow's criteria are met.
 3. Keep the todolist and the flow board consistent: an item or step is DONE
    only when its verification command passed.
 
@@ -179,10 +179,10 @@ Decompose the flow so it RUNS in parallel, not as one serial chain:
 - After every result lands, the resume re-scans the whole flow and dispatches
   every newly READY step — do not serialize on your own; let the board's
   ready set drive the wave.
-- While step children run, do one `taskflow_step(action="wait_all")` (it
+- While step children run, do one `taskflow(action="wait_all")` (it
   wakes as results land) instead of polling with terminal commands.
-- Plan ONCE. After `taskflow_flow(action="plan")` returns, do NOT rewrite the
-  step list with `taskflow_step(action="update_steps")` — hand-writing a long
+- Plan ONCE. After `taskflow(action="plan")` returns, do NOT rewrite the
+  step list with `taskflow(action="update_steps")` — hand-writing a long
   step array is the most common source of malformed tool arguments and kills
   the turn. To correct course, dispatch a remaining ready step
   (`action="dispatch"`) or wait; add follow-up work as ONE short step, never a
@@ -284,7 +284,7 @@ Your plan is NOT finished. Open items:
 {checklist}
 
 Finish them now — including the system [VERIFY] acceptance checks — close the
-TaskFlow flow with taskflow_flow(action="finish"), then summarize. The [VERIFY]
+TaskFlow flow with taskflow(action="finish"), then summarize. The [VERIFY]
 reviewer must answer EVERY acceptance item above with PASS/FAIL and evidence.
 Do not ask questions."""
 
@@ -297,9 +297,9 @@ _WAIT_PROMPT = """[SYSTEM DIRECTIVE: PLAN CONTINUATION]
 Your plan is NOT finished — step children are still running. Open items:
 {items}
 
-Call `taskflow_step(action="wait_all")` now to wait for the in-flight steps,
+Call `taskflow(action="wait_all")` now to wait for the in-flight steps,
 then resume each settled step and continue closing the flow with
-`taskflow_flow(action="finish")` when every step is terminal. Do not declare
+`taskflow(action="finish")` when every step is terminal. Do not declare
 completion while steps are running. Do not ask questions."""
 
 
@@ -766,10 +766,10 @@ async def _run(
             "path_denials": int(gate_totals.get("path_denials", 0)),
             "blocked_writes": int(gate_totals.get("blocked_writes", 0)),
             "policy": (
-                "the prompt MANDATES planning through todowrite/todoread and execution through "
+                "the prompt MANDATES planning through todo and execution through "
                 "one taskflow flow; usage is counted from tool_start frames and "
                 "reported per task (orchestration_compliant = both > 0). The gate counters are "
-                "per SESSION: todowrite + taskflow_flow(plan) must exist in the calling task "
+                "per SESSION: todo + taskflow(plan) must exist in the calling task "
                 "before it may write, and `gate` here is the run-wide total"
             ),
             "todolist_calls": sum(int(r.get("todolist_calls") or 0) for r in results),

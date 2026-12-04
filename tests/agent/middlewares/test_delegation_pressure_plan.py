@@ -97,45 +97,45 @@ def _state(gate: DelegationPressureGate):
     return gate._get(_SESSION)
 
 
-def _available(gate: DelegationPressureGate, *, todowrite: bool, taskflow: bool) -> None:
-    gate._tool_availability = (todowrite, taskflow)
+def _available(gate: DelegationPressureGate, *, todo_tool: bool, taskflow: bool) -> None:
+    gate._tool_availability = (todo_tool, taskflow)
 
 
 @pytest.mark.asyncio
 async def test_plan_nudge_mentions_both_planning_tools(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 2)
 
     text = await _model(gate)
 
     assert text is not None
     assert "PLANNING NUDGE" in text
-    assert "todowrite" in text
-    assert 'taskflow_flow(action="plan")' in text
+    assert "todo" in text
+    assert 'taskflow(action="plan")' in text
 
 
 @pytest.mark.asyncio
 async def test_plan_nudge_only_names_the_available_tools(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
-    _available(gate, todowrite=True, taskflow=False)
+    _available(gate, todo_tool=True, taskflow=False)
     await _reads(gate, 2)
     only_todo = await _model(gate)
-    assert only_todo is not None and "todowrite" in only_todo
-    assert "taskflow_flow" not in only_todo
+    assert only_todo is not None and "`todo`" in only_todo
+    assert "taskflow" not in only_todo
 
     gate._save(_SESSION, gate_core._PressureState())
-    _available(gate, todowrite=False, taskflow=True)
+    _available(gate, todo_tool=False, taskflow=True)
     await _reads(gate, 2)
     only_flow = await _model(gate)
-    assert only_flow is not None and "taskflow_flow" in only_flow
-    assert "todowrite" not in only_flow
+    assert only_flow is not None and "taskflow" in only_flow
+    assert "`todo`" not in only_flow
 
 
 @pytest.mark.asyncio
 async def test_plan_nudge_does_not_fire_without_a_planning_tool(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
-    _available(gate, todowrite=False, taskflow=False)
+    _available(gate, todo_tool=False, taskflow=False)
     await _reads(gate, 2)
 
     text = await _model(gate)
@@ -144,17 +144,17 @@ async def test_plan_nudge_does_not_fire_without_a_planning_tool(gate, monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_plan_nudge_does_not_fire_after_todowrite_or_a_flow(gate, monkeypatch):
+async def test_plan_nudge_does_not_fire_after_todo_or_a_flow(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite", content="ok")
+    await _run(gate, "todo", content="ok")
     await _reads(gate, 3)
     after_todo = await _model(gate)
     assert after_todo is None or "PLANNING NUDGE" not in after_todo
 
     gate._save(_SESSION, gate_core._PressureState())
-    await _run(gate, "taskflow_flow", content=_PLAN_ONLY)
+    await _run(gate, "taskflow", content=_PLAN_ONLY)
     await _reads(gate, 3)
     after_flow = await _model(gate)
     assert after_flow is None or "PLANNING NUDGE" not in after_flow
@@ -163,7 +163,7 @@ async def test_plan_nudge_does_not_fire_after_todowrite_or_a_flow(gate, monkeypa
 @pytest.mark.asyncio
 async def test_nudge_then_warn_on_the_next_threshold(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 1)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 1)
     assert "PLANNING NUDGE" in (await _model(gate) or "")
 
@@ -174,10 +174,10 @@ async def test_nudge_then_warn_on_the_next_threshold(gate, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_taskflow_dispatch_resets_the_pressure_count(gate):
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 3)
 
-    await _run(gate, "taskflow_step", content=_DISPATCH_OK)
+    await _run(gate, "taskflow", content=_DISPATCH_OK)
 
     state = _state(gate)
     assert state.read_calls == 0
@@ -187,10 +187,10 @@ async def test_taskflow_dispatch_resets_the_pressure_count(gate):
 
 @pytest.mark.asyncio
 async def test_auto_dispatch_from_plan_counts_as_delegation(gate):
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 3)
 
-    await _run(gate, "taskflow_flow", content=_AUTO_DISPATCH_OK)
+    await _run(gate, "taskflow", content=_AUTO_DISPATCH_OK)
 
     state = _state(gate)
     assert state.read_calls == 0
@@ -199,11 +199,11 @@ async def test_auto_dispatch_from_plan_counts_as_delegation(gate):
 
 @pytest.mark.asyncio
 async def test_a_failed_dispatch_neither_sets_the_flag_nor_resets(gate):
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 3)
 
-    await _run(gate, "taskflow_step", content=_DISPATCH_FAILED)
-    await _run(gate, "taskflow_step", content=_DISPATCH_FAILED, status="error")
+    await _run(gate, "taskflow", content=_DISPATCH_FAILED)
+    await _run(gate, "taskflow", content=_DISPATCH_FAILED, status="error")
 
     state = _state(gate)
     assert state.read_calls == 3
@@ -212,8 +212,8 @@ async def test_a_failed_dispatch_neither_sets_the_flag_nor_resets(gate):
 
 @pytest.mark.asyncio
 async def test_warn_and_escalate_use_the_taskflow_variant(gate):
-    _available(gate, todowrite=True, taskflow=True)
-    await _run(gate, "taskflow_step", content=_DISPATCH_OK)
+    _available(gate, todo_tool=True, taskflow=True)
+    await _run(gate, "taskflow", content=_DISPATCH_OK)
     await _reads(gate, 2)  # warn_after in the fixture
 
     warn = await _model(gate)
@@ -229,7 +229,7 @@ async def test_warn_and_escalate_use_the_taskflow_variant(gate):
 
 @pytest.mark.asyncio
 async def test_warn_and_escalate_keep_the_sessions_spawn_variant_without_dispatch(gate):
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 2)
     warn = await _model(gate)
     assert warn is not None and "sessions_spawn" in warn
@@ -242,9 +242,9 @@ async def test_warn_and_escalate_keep_the_sessions_spawn_variant_without_dispatc
 
 @pytest.mark.asyncio
 async def test_the_turn_boundary_resets_the_plan_tracking(gate):
-    _available(gate, todowrite=True, taskflow=True)
-    await _run(gate, "todowrite", content="ok")
-    await _run(gate, "taskflow_flow", content=_AUTO_DISPATCH_OK)
+    _available(gate, todo_tool=True, taskflow=True)
+    await _run(gate, "todo", content="ok")
+    await _run(gate, "taskflow", content=_AUTO_DISPATCH_OK)
     await _reads(gate, 2)
 
     gate._after_agent_impl({"session_id": _SESSION})
@@ -260,8 +260,8 @@ async def test_the_turn_boundary_resets_the_plan_tracking(gate):
 @pytest.mark.asyncio
 async def test_a_new_turn_after_a_dispatch_turn_is_nudged_again(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 1)
-    _available(gate, todowrite=True, taskflow=True)
-    await _run(gate, "taskflow_flow", content=_AUTO_DISPATCH_OK)
+    _available(gate, todo_tool=True, taskflow=True)
+    await _run(gate, "taskflow", content=_AUTO_DISPATCH_OK)
     gate._after_agent_impl({"session_id": _SESSION})
 
     await _reads(gate, 1)
@@ -271,8 +271,8 @@ async def test_a_new_turn_after_a_dispatch_turn_is_nudged_again(gate, monkeypatc
 
 @pytest.mark.asyncio
 async def test_an_accepted_spawn_still_resets_every_plan_flag(gate):
-    _available(gate, todowrite=True, taskflow=True)
-    await _run(gate, "todowrite", content="ok")
+    _available(gate, todo_tool=True, taskflow=True)
+    await _run(gate, "todo", content="ok")
     await _reads(gate, 2)
 
     await _run(gate, "sessions_spawn", content="subagent spawned: run-1")

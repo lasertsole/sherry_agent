@@ -86,7 +86,7 @@ def build_completion_message(
             f"{content}\n\n[SYSTEM: The child was blocked by a high-risk keyword and "
             "included a [NEEDS_APPROVAL: ...] block. Use the `question` tool to ask "
             "the user whether to allow that operation. If approved, re-dispatch the "
-            "step with taskflow_step(action='resume', step_outcome='approved', "
+            "step with taskflow(action='resume', step_outcome='approved', "
             "step_id=..., approval_context={keyword, tool}) — or re-run sessions_spawn "
             "with approval_context — so the operation may proceed once.]"
         )

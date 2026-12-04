@@ -72,13 +72,13 @@ builds verifiers with `--network none` (WSL2 has no nftables).
 
 The agent runs for real, so the harness states its rules and then verifies them:
 
-- `todowrite` plus one TaskFlow flow (`taskflow_flow(action="plan")`) must exist
+- `todo` plus one TaskFlow flow (`taskflow(action="plan")`) must exist
   before any file edit or child spawn; the mutating tools answer with the rule
   until they do, and per-tool usage is reported (`orchestration_compliant`). The
   counters are bucketed PER SESSION — one suite drives every task in one
   process, so an earlier task's planning never unlocks a later task — and a
-  read-only `todoread` is not planning. A child agent is counted but never
-  gated (it has no `todowrite`/`taskflow_flow`). Each task's own numbers land in
+  read-only `todo` is not planning. A child agent is counted but never
+  gated (it has no `todo`/`taskflow`). Each task's own numbers land in
   `orchestration_gate`; `orchestration.gate` is the run-wide total.
 - The task text's decidable clauses become a numbered acceptance checklist in
   the prompt, and the gate appends it to every reviewer spawn

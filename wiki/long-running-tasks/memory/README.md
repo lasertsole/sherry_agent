@@ -54,7 +54,7 @@ def _backflow_shared_memory() -> None:
 
 Parent and children share **one process-wide `MemoryStore`** over the SQLite store, so a child's writes are already durable. What can drift is the parent's in-memory view — the live rows plus the **frozen snapshot** the system prompt was built from. Reloading is load-bearing and sufficient: SQLite is the source of truth, so there is no save-back and a reload cannot clobber a concurrent writer (the old load → persist reconcile could).
 
-Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todoread`, check acceptance criteria, and probe for stale state before marking a todo complete).
+Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todo`, check acceptance criteria, and probe for stale state before marking a todo complete).
 
 ## ✂️ Tool Output Summarization
 

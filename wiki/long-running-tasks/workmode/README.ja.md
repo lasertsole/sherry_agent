@@ -13,7 +13,7 @@
 | 意図分類による入力ルーティング | 実行中のユーザーメッセージがタスクを盲目に中断する | `agent/middlewares/task_intent_router/` の before-agent ミドルウェア | アクティブな flow のみ；fail-open |
 | ウォッチドッグとデッドロック検出 | 停止・空転する flow が誰にも気づかれない | `agent/tools/taskflow/watchdog.py`、サブエージェント sweeper が走査 | 警告のみ、flow を変更しない |
 | 採点による自己評価リドゥ | 二値 judge に品質勾配と再試行上限がない | `step_judge.py::judge_step_self_eval` ＋ resume 側 | ステップ単位で opt-in（`self_evaluate`） |
-| 計画テンプレート再利用 | 同じ分解を毎回ゼロから作り直す | `agent/tools/taskflow/template_store.py`、`taskflow_flow` アクション | opt-in アクション |
+| 計画テンプレート再利用 | 同じ分解を毎回ゼロから作り直す | `agent/tools/taskflow/template_store.py`、`taskflow` アクション | opt-in アクション |
 | plan/environment 二ファイル | タスク事実（パス／スタック／制約／資格情報参照）が会話に散在 | flow `state["environment"]` → 子のシステムプロンプト | 空ならプロンプト不変 |
 
 五つとも**追加的**です。アクティブな flow・`self_evaluate`・テンプレートアクション・`environment` がなければ、動作は以前とバイト単位で同一です。
@@ -28,7 +28,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 
 | 意図 | トリガー | ルート |
 | :--- | :--- | :--- |
-| `CANCEL` | 明確な停止語（`停下`、`cancel`、`やめて`、`중단`） | `taskflow_flow(action="cancel")` ですべてのアクティブ flow をキャンセルし、短い通知を注入 |
+| `CANCEL` | 明確な停止語（`停下`、`cancel`、`やめて`、`중단`） | `taskflow(action="cancel")` ですべてのアクティブ flow をキャンセルし、短い通知を注入 |
 | `SOFT_PREEMPT` | 「待って／方向を調整」系の表現 | 次の turn に advisory steering を注入；実行中のステップはキャンセルも中断もしない |
 | `RESUME` / `CONTINUE` | HITL の回答またはタスク補足 | 空操作——既存の turn／HITL 経路が処理 |
 | `NEW` | 明らかに無関係な新トピック | advisory steering；サーバー側のキュー入力が権威あるキューのまま |
@@ -70,7 +70,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 
 `agent/tools/taskflow/template_store.py` は完了した flow の**分解構造**（step id、タスク、依存、機能ロール、judge／validation 基準、response schema）を `APP_HOME/taskflow_templates/<name>.json`（`config.path.TASKFLOW_TEMPLATES_DIR`）に保存します。実行時フィールド（子セッション key、結果、revision、タイムスタンプ）はホワイトリストで除去されるため、テンプレートは再実行待ちの空殻であり、過去の実行のリプレイではありません。
 
-二つの `taskflow_flow` アクションが公開します：
+二つの `taskflow` アクションが公開します：
 
 - `save_as_template(flow_id, name, description="")` —— flow の step 構造を原子書き込み（ファイルロック＋`tempfile`＋`os.replace`）。
 - `load_from_template(name, flow_id, description="")` —— テンプレートの step 構造で新しい flow を作り、todo ルートを束縛。
@@ -83,7 +83,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 
 ## 5. plan/environment 二ファイル
 
-flow 作成時に `taskflow_flow(action="create", environment={...})` を指定できます。辞書は `state["environment"]` にそのまま保存され（`taskflow_create.py`）、資格情報は参照（`keychain://...`）のまま解析されません。`store_sqlite.get_flow_environment_sync(flow_id)` がグローバルに一意な flow id で読み返します。
+flow 作成時に `taskflow(action="create", environment={...})` を指定できます。辞書は `state["environment"]` にそのまま保存され（`taskflow_create.py`）、資格情報は参照（`keychain://...`）のまま解析されません。`store_sqlite.get_flow_environment_sync(flow_id)` がグローバルに一意な flow id で読み返します。
 
 step 派発時、`_dispatch.dispatch_child()` は明示渡された `environment` を優先し、なければ所属 flow の environment を読み、`spawn_subagent_direct()` に渡します。`SpawnRequest.environment` が `SubagentPromptContext` へ運び、`agent/tools/subagent/spawn/system_prompt.py` の `_render_environment_section()` がロール指示の**後**、ルールの**前**に `## Task Environment` ブロックを描画します。文字列以外は JSON 描画され、いずれかの値が `credential_ref` を含む場合、これは承認済みの資格情報ツールで解決する参照であり直接使用できる秘密ではないと子に注意します。
 

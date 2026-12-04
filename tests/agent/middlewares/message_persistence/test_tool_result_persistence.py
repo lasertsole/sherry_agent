@@ -452,7 +452,7 @@ class TestToolErrorBoundary:
 
     langgraph's default handler converts only its own ``ToolInvocationError``;
     anything a tool raises itself is re-raised and aborts the run (measured
-    live: an empty ``todowrite`` payload killed two consecutive turns). The
+    live: an empty ``todo`` payload killed two consecutive turns). The
     persistence wrapper — the layer every tool call already passes through —
     now catches that class of failure and hands the model the message.
     """

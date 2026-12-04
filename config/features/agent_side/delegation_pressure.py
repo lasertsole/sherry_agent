@@ -1,8 +1,8 @@
 """Per-turn delegation-pressure budgets.
 
 The gate accumulates READ/exploration calls within one turn. At
-``plan_nudge_after`` it nudges the agent to plan (todowrite / TaskFlow) when it
-has read without creating either; a ``todowrite``-only plan with at least
+``plan_nudge_after`` it nudges the agent to plan (todo / TaskFlow) when it
+has read without creating either; a ``todo``-only plan with at least
 ``todo_count_escalate_after`` items is nudged once to upgrade into TaskFlow;
 at ``warn_after`` it injects one system-reminder directive; at ``block_after``
 it injects an escalated system-reminder. Tools remain available — this gate
@@ -27,9 +27,9 @@ class DelegationPressureConfig(TypedDict):
 #: escalated directive to delegate; tools remain available.
 DELEGATION_PRESSURE: DelegationPressureConfig = {
     "enabled": True,
-    #: Reads before the one-time "plan first" nudge (todowrite / TaskFlow).
+    #: Reads before the one-time "plan first" nudge (todo / TaskFlow).
     "plan_nudge_after": 5,
-    #: Todo items before a todowrite-only plan is nudged to TaskFlow.
+    #: Todo items before a todo-only plan is nudged to TaskFlow.
     "todo_count_escalate_after": 7,
     "warn_after": 7,
     "block_after": 12,

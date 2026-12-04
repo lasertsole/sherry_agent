@@ -75,7 +75,7 @@ Eight modules, one responsibility each:
 | `builtins.py` | Owns the child's reduced builtin namespace and the import allowlist, and renders both into the wrapper script |
 | `scripts.py` | Resolves `ptc__<plan_key>__<step_id>.py` under a skill's top-level `scripts/`; fail-open on ambiguity, escape, or size |
 | `compiler.py` | Turns one step's verified evidence into replay source; static import/syntax validation only, never executes the script |
-| `ptc_todo_synthesis.py` | Builds `success_steps` from the main agent trajectory when a standalone todolist has no subagent handoff; diffs `todowrite` results and segments work tools by todo window |
+| `ptc_todo_synthesis.py` | Builds `success_steps` from the main agent trajectory when a standalone todolist has no subagent handoff; diffs `todo` results and segments work tools by todo window |
 
 The wire protocol is one JSON object per line, in both directions:
 
@@ -123,7 +123,7 @@ TaskFlow step spawn
 
 ### Standalone todolist synthesis
 
-When a plan used only `todowrite` and no subagent handoff exists, `_compile_ptc_scripts` falls back to `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`. It reads the main agent trajectory, diffs consecutive `todowrite` results (the read-back todo list carries stable `todo_id` values and survives the trailing fan-out reminder), and segments non-`todowrite` tools between each todo's `in_progress` and `done` / `completed` window. Each tool becomes one `success_step` with `step_id=todo-<id>`, `step` = the todo content and `flow_id=""`, then flows into the unchanged `compile_step_script`.
+When a plan used only `todo` and no subagent handoff exists, `_compile_ptc_scripts` falls back to `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`. It reads the main agent trajectory, diffs consecutive `todo` results (the read-back todo list carries stable `todo_id` values and survives the trailing fan-out reminder), and segments non-`todo` tools between each todo's `in_progress` and `done` / `completed` window. Each tool becomes one `success_step` with `step_id=todo-<id>`, `step` = the todo content and `flow_id=""`, then flows into the unchanged `compile_step_script`.
 
 This is compile-only: standalone todolists do not spawn children, so no PTC prefill runs immediately. The script is written under the PTC namespace (`ptc__<plan_key>__todo-<id>.py`) and is picked up if that step later becomes a TaskFlow step with a matching `step_id`. TaskFlow-linked todos are ignored. Parsing is fail-open — an unreadable trajectory or non-standard payload means no script is written.
 

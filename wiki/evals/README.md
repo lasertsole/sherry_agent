@@ -79,15 +79,15 @@ DeepSWE drives the real main agent, so the harness states the rules it needs and
 then verifies them instead of trusting the prompt:
 
 - **Orchestration gate** — before any file edit or child spawn the agent must
-  have called `todowrite` and opened one TaskFlow flow (`taskflow_flow` with
+  have called `todo` and opened one TaskFlow flow (`taskflow` with
   `action="plan"`); otherwise the mutating tool answers with the rule. The
   counters are bucketed PER SESSION, because a suite drives every task in one
   process. The session comes from the graph STATE: the product invokes its graph
   with `input={"session_id": …}` and `runtime.context` stays empty, while
   `thread_id` is the checkpointer's integer hash and NOT a session id. An
-  earlier task's planning never unlocks a later task, a read-only `todoread` is
+  earlier task's planning never unlocks a later task, a read-only `todo` is
   not planning, and a child agent is counted but never gated (it has no
-  `todowrite`/`taskflow_flow`). Usage is counted per tool and reported
+  `todo`/`taskflow`). Usage is counted per tool and reported
   (`orchestration_compliant`, plus each task's own `orchestration_gate`).
 - **Acceptance checklist** — the task text's decidable clauses (normative
   keywords such as *must* / *raise* / *reject* / *only* / *charset*) become a
@@ -137,7 +137,7 @@ The first 14 tasks in sweep order were measured across the container runs of
 2026-11-22 (`20261122_044351` … `20261122_191618`). "Best" is that task's
 strongest run; `F2P` is the benchmark's fail-to-pass set, `P2P` the
 pass-to-pass regression set that must stay green, and orchestration means both
-`todowrite` and a TaskFlow flow were used.
+`todo` and a TaskFlow flow were used.
 
 | # | Task | Lang | Best F2P | P2P | Wall clock | Orchestration |
 |---|---|---|---|---|---|---|

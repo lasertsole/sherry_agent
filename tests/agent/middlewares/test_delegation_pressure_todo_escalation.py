@@ -1,4 +1,4 @@
-"""Large todowrite-only plans must be nudged to upgrade into TaskFlow."""
+"""Large todo-only plans must be nudged to upgrade into TaskFlow."""
 
 from __future__ import annotations
 
@@ -97,8 +97,8 @@ def _state(gate: DelegationPressureGate):
     return gate._get(_SESSION)
 
 
-def _available(gate: DelegationPressureGate, *, todowrite: bool, taskflow: bool) -> None:
-    gate._tool_availability = (todowrite, taskflow)
+def _available(gate: DelegationPressureGate, *, todo_tool: bool, taskflow: bool) -> None:
+    gate._tool_availability = (todo_tool, taskflow)
 
 
 def _mock_todo_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
@@ -108,28 +108,28 @@ def _mock_todo_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
 @pytest.mark.asyncio
 async def test_plan_nudge_still_fires_without_a_plan(gate, monkeypatch):
     monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 2)
 
     text = await _model(gate)
 
     assert text is not None and "PLANNING NUDGE" in text
-    assert "todowrite" in text and 'taskflow_flow(action="plan")' in text
+    assert "todo" in text and 'taskflow(action="plan")' in text
 
 
 @pytest.mark.asyncio
 async def test_seven_todo_items_inject_one_taskflow_upgrade(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 7)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
 
     assert _state(gate).todo_count == 7
     assert _state(gate).todo_count_escalated is True
     text = await _model(gate)
     assert text is not None
     assert "7 items" in text
-    assert 'taskflow_flow(action="plan")' in text
+    assert 'taskflow(action="plan")' in text
     assert _state(gate).todo_count_escalated is False
     assert await _model(gate) is None
 
@@ -137,9 +137,9 @@ async def test_seven_todo_items_inject_one_taskflow_upgrade(gate, monkeypatch):
 @pytest.mark.asyncio
 async def test_six_todo_items_do_not_trigger_the_upgrade(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 6)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
 
     assert _state(gate).todo_count == 6
     assert _state(gate).todo_count_escalated is False
@@ -150,14 +150,14 @@ async def test_six_todo_items_do_not_trigger_the_upgrade(gate, monkeypatch):
 async def test_growing_todo_list_triggers_a_second_upgrade(gate, monkeypatch):
     count = {"value": 7}
     monkeypatch.setattr(todo_store, "get_todos_sync", lambda session_id: [{}] * count["value"])
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     first = await _model(gate)
     assert first is not None and "7 items" in first
 
     count["value"] = 10
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     second = await _model(gate)
     assert second is not None and "10 items" in second
     assert second != first
@@ -166,30 +166,30 @@ async def test_growing_todo_list_triggers_a_second_upgrade(gate, monkeypatch):
 @pytest.mark.asyncio
 async def test_todo_only_warn_points_to_taskflow_without_sessions_spawn(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 6)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     await _reads(gate, 2)
 
     text = await _model(gate)
     assert text is not None
     assert "todo list tracks steps but does not parallelize" in text
-    assert 'taskflow_flow(action="plan")' in text
+    assert 'taskflow(action="plan")' in text
     assert "sessions_spawn" not in text
 
 
 @pytest.mark.asyncio
 async def test_todo_only_escalation_points_to_taskflow(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 6)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     await _reads(gate, 4)
 
     text = await _model(gate)
     assert text is not None
     assert "STOP doing all the work alone" in text
-    assert 'taskflow_flow(action="plan")' in text
+    assert 'taskflow(action="plan")' in text
     assert "sessions_spawn" not in text
     assert _state(gate).escalated is True
 
@@ -197,12 +197,12 @@ async def test_todo_only_escalation_points_to_taskflow(gate, monkeypatch):
 @pytest.mark.asyncio
 async def test_taskflow_dispatch_clears_the_todo_upgrade_state(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 7)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     assert _state(gate).todo_count_escalated is True
 
-    await _run(gate, "taskflow_flow", content=_AUTO_DISPATCH_OK)
+    await _run(gate, "taskflow", content=_AUTO_DISPATCH_OK)
 
     state = _state(gate)
     assert state.has_taskflow is True
@@ -217,12 +217,12 @@ async def test_taskflow_dispatch_clears_the_todo_upgrade_state(gate, monkeypatch
 async def test_taskflow_plan_clears_a_pending_todo_upgrade(gate, monkeypatch):
     """An explicit TaskFlow plan makes a queued todo-size hint stale."""
     _mock_todo_count(monkeypatch, 7)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     assert _state(gate).todo_count_escalated is True
 
-    await _run(gate, "taskflow_flow", content=_PLAN_ONLY)
+    await _run(gate, "taskflow", content=_PLAN_ONLY)
 
     state = _state(gate)
     assert state.has_taskflow is True
@@ -234,9 +234,9 @@ async def test_taskflow_plan_clears_a_pending_todo_upgrade(gate, monkeypatch):
 @pytest.mark.asyncio
 async def test_turn_boundary_resets_todo_upgrade_fields(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 7)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     gate._after_agent_impl({"session_id": _SESSION})
 
     state = _state(gate)
@@ -249,9 +249,9 @@ async def test_turn_boundary_resets_todo_upgrade_fields(gate, monkeypatch):
 @pytest.mark.asyncio
 async def test_no_upgrade_injection_when_taskflow_is_not_registered(gate, monkeypatch):
     _mock_todo_count(monkeypatch, 7)
-    _available(gate, todowrite=True, taskflow=False)
+    _available(gate, todo_tool=True, taskflow=False)
 
-    await _run(gate, "todowrite")
+    await _run(gate, "todo")
     assert _state(gate).todo_count_escalated is True
 
     # The latch is consumed but the message helper fail-opens.
@@ -260,14 +260,14 @@ async def test_no_upgrade_injection_when_taskflow_is_not_registered(gate, monkey
 
 
 @pytest.mark.asyncio
-async def test_todo_count_query_failure_does_not_break_todowrite(gate, monkeypatch):
+async def test_todo_count_query_failure_does_not_break_todo(gate, monkeypatch):
     def boom(session_id: str) -> list[dict]:
         raise RuntimeError("sqlite unavailable")
 
     monkeypatch.setattr(todo_store, "get_todos_sync", boom)
-    _available(gate, todowrite=True, taskflow=True)
+    _available(gate, todo_tool=True, taskflow=True)
 
-    result = await _run(gate, "todowrite")
+    result = await _run(gate, "todo")
 
     assert result.status != "error"
     assert _state(gate).has_todowrite is True

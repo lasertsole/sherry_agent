@@ -13,7 +13,7 @@
 | Intent-classified input routing | A user message mid-flow must not blindly interrupt the task | `agent/middlewares/task_intent_router/` before-agent middleware | Active flows only; fail-open |
 | Watchdog + deadlock detection | A flow that stalls or loops without progress goes unnoticed | `agent/tools/taskflow/watchdog.py`, swept by the subagent registry sweeper | Warnings only, never mutates a flow |
 | Scored self-evaluation loop | A binary pass/retry judge gives no quality gradient or retry ceiling | `step_judge.py::judge_step_self_eval` + resume consumer | Opt-in per step (`self_evaluate`) |
-| Plan template reuse | Re-planning the same decomposition from scratch every time | `agent/tools/taskflow/template_store.py`, `taskflow_flow` actions | Opt-in actions |
+| Plan template reuse | Re-planning the same decomposition from scratch every time | `agent/tools/taskflow/template_store.py`, `taskflow` actions | Opt-in actions |
 | Plan / environment dual-file | Task facts (paths, stack, constraints, credential refs) scatter across the conversation | flow `state["environment"]` → child system prompt | Empty = no prompt change |
 
 All five are **additive**: with no active flow, no `self_evaluate`, no template action and no `environment`, behaviour is byte-identical to before.
@@ -28,7 +28,7 @@ Priority: `CANCEL` > `SOFT_PREEMPT` > `RESUME` > `CONTINUE` > `NEW`.
 
 | Intent | Trigger | Route |
 | :--- | :--- | :--- |
-| `CANCEL` | Explicit stop words (`停下`, `cancel`, `やめて`, `중단`) | Cancel every active flow via `taskflow_flow(action="cancel")`, then inject a short notice |
+| `CANCEL` | Explicit stop words (`停下`, `cancel`, `やめて`, `중단`) | Cancel every active flow via `taskflow(action="cancel")`, then inject a short notice |
 | `SOFT_PREEMPT` | "wait / adjust direction" phrasing | Advisory steering message for the next turn; does not cancel or interrupt the running step |
 | `RESUME` / `CONTINUE` | HITL answer or task-related supplement | No-op — the existing turn/HITL path handles it |
 | `NEW` | A clearly unrelated new topic | Advisory steering; the existing queued-input mechanism remains the authoritative queue |
@@ -70,7 +70,7 @@ The three step fields (`self_evaluate`, `self_eval_min_score`, `self_eval_max_re
 
 `agent/tools/taskflow/template_store.py` stores the **decomposition structure** of a finished flow — step ids, tasks, dependencies, functional role, judge/validation criteria and response schema — under `APP_HOME/taskflow_templates/<name>.json` (`config.path.TASKFLOW_TEMPLATES_DIR`). Runtime fields (child session keys, results, revisions, timestamps) are stripped by a whitelist, so a template is an empty shell to be re-executed, not a replay of a previous run.
 
-Two `taskflow_flow` actions expose it:
+Two `taskflow` actions expose it:
 
 - `save_as_template(flow_id, name, description="")` — write the flow's step structure atomically (`tempfile` + `os.replace` under a file lock).
 - `load_from_template(name, flow_id, description="")` — create a new flow from the template's step structure and bind its todo root.
@@ -83,7 +83,7 @@ This is deliberately **complementary** to PTC/LDW replay: a template reuses *how
 
 ## 5. Plan / environment dual-file
 
-A flow may be created with `taskflow_flow(action="create", environment={...})`. The dict is stored verbatim in `state["environment"]` (`taskflow_create.py`) — credentials stay references (`keychain://...`), never resolved. `store_sqlite.get_flow_environment_sync(flow_id)` reads it back by globally-unique flow id.
+A flow may be created with `taskflow(action="create", environment={...})`. The dict is stored verbatim in `state["environment"]` (`taskflow_create.py`) — credentials stay references (`keychain://...`), never resolved. `store_sqlite.get_flow_environment_sync(flow_id)` reads it back by globally-unique flow id.
 
 At step dispatch, `_dispatch.dispatch_child()` prefers an explicitly supplied `environment`, otherwise reads the owning flow's environment, and passes it into `spawn_subagent_direct()`. `SpawnRequest.environment` carries it into `SubagentPromptContext`, where `_render_environment_section()` in `agent/tools/subagent/spawn/system_prompt.py` renders a `## Task Environment` block *after* the role instructions and *before* the rules. Non-string values are JSON-rendered; when any value contains `credential_ref`, the block reminds the child these are references to resolve through the approved credential tool, never usable secrets.
 

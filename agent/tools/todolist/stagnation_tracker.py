@@ -38,7 +38,7 @@ _diff_stagnation_count: dict[str, int] = {}
 _last_inject_time: dict[str, float] = {}  # session_id → last injection timestamp
 _last_failure_time: dict[str, float] = {}  # session_id → last stagnation timestamp
 _recovery_attempts: dict[str, int] = {}  # session_id → recovery attempts used
-#: How many turns the model has not touched ``todowrite``. A board the agent
+#: How many turns the model has not touched ``todo``. A board the agent
 #: keeps advancing through TaskFlow can clear the stagnation streak (the plan
 #: snapshot changes) while the TODO list quietly rots: this counter is the only
 #: signal for that shape.
@@ -195,17 +195,17 @@ def enter_recovery(session_id: str) -> None:
 
 
 def record_turn(session_id: str) -> None:
-    """Count one more turn without a ``todowrite`` call (per agent turn)."""
+    """Count one more turn without a ``todo`` call (per agent turn)."""
     _turns_since_todowrite[session_id] = _turns_since_todowrite.get(session_id, 0) + 1
 
 
 def record_todowrite(session_id: str) -> None:
-    """The model used ``todowrite``: the todo list just got refreshed."""
+    """The model used ``todo``: the todo list just got refreshed."""
     _turns_since_todowrite[session_id] = 0
 
 
 def turns_since_todowrite(session_id: str) -> int:
-    """Turns since the last ``todowrite`` for this session (0 = this turn)."""
+    """Turns since the last ``todo`` for this session (0 = this turn)."""
     return _turns_since_todowrite.get(session_id, 0)
 
 

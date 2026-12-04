@@ -32,7 +32,7 @@
 
 1. 收到请求后先判断：单步还是多步。
 2. 单步且明确：直接执行，不需要 todo 或委派。
-3. 多步：用 todowrite 规划原子步骤；有依赖时用 TaskFlow 登记（taskflow_step(action="run_task", depends_on=[...])）。
+3. 多步：用 todo 规划原子步骤；有依赖时用 TaskFlow 登记（taskflow(action="run_task", depends_on=[...])）。
 4. 需要委派时：用 sessions_spawn 派生 subagent，把返回的 child_session_key 填入 todo 的 subagent_id 字段。
 5. 子代理返回后：按验收标准验证，再标记 completed；失败则重新规划。
 
@@ -42,14 +42,14 @@
 - delegation="subagent"：多文件、超过 100 行、逻辑复杂、可并行或需要专门角色的任务，用 sessions_spawn 委派
 - 长时间的外部资料检索（网页/issue/上游 PR、跨仓库查找）：用 sessions_spawn(functional_role="researcher") 派只读 researcher；主代理继续本地最小 patch 与验证，不要让检索阻塞编辑
 - 代码编辑、测试编写与修复都可以直接做，也可以委派；选择更快、更容易验证的方式
-- 用 taskflow_step(action="run_task", depends_on=[...]) 声明依赖；就绪步骤会在 plan 时和每次 resume 时自动派发，通常不需要手动 dispatch。只有自动派发的 spawn 失败时（TaskFlow board 显示 "dispatch failed"）才用 taskflow_step(action="dispatch") 重试；用 taskflow_step(action="wait_all") 等待
+- 用 taskflow(action="run_task", depends_on=[...]) 声明依赖；就绪步骤会在 plan 时和每次 resume 时自动派发，通常不需要手动 dispatch。只有自动派发的 spawn 失败时（TaskFlow board 显示 "dispatch failed"）才用 taskflow(action="dispatch") 重试；用 taskflow(action="wait_all") 等待
 - **尽可能并行**：depends_on 只写真正的数据依赖（下游要消费上游的产出）；彼此独立的步骤必须写成并列的兄弟分支（多项调查、实现与文档、分文件修复、修复与基准对照），让就绪集合在派发波次里并行跑。除非存在真实依赖，不要把步骤串成单链——每步出度都是 1 的流水线浪费引擎
 
 ### 转换屏障（CRITICAL）
 
 - 当子代理仍在运行时，不要把 todo 标记为 completed
 - 当 TaskFlow 关联的 todo 对应的 TaskFlow step 不是 `done` 时，不要标记为 completed（step 状态为 `blocked`/`ready`/`dispatched` 都表示"未完成"）
-- 必须等待子代理返回并通过 taskflow_step(action="resume") 注入结果后，才能更新 todo 状态；只有 resume 注入结果后 step 才会变成 `done`
+- 必须等待子代理返回并通过 taskflow(action="resume") 注入结果后，才能更新 todo 状态；只有 resume 注入结果后 step 才会变成 `done`
 - 如果子代理失败，把 todo 标记为 cancelled 并重新规划
 
 ### 完成契约（Sisyphus）
@@ -64,7 +64,7 @@
   2. 用 sessions_spawn(functional_role="reviewer") 派只读 reviewer；brief 里列出每个
      todo_id + 验收标准 + 要跑的命令，并要求返回 JSON：
      {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 把返回的 child_session_key 用 todowrite action=patch 写进 verify todo 的 subagent_id。
+  3. 把返回的 child_session_key 用 todo action=patch 写进 verify todo 的 subagent_id。
      转换屏障会在该 reviewer 结束前拒绝完成 verify。
   4. 收到 {"verified": false} 时，只把 failed=true 的 todo_id 用 patch 标回 pending，把
      evidence 写进对应 todo 的 notes，修完再跑 reviewer；通过的 todo 保持 completed，

@@ -75,7 +75,7 @@ executor child agent
 | `builtins.py` | 子の縮小 builtin 名前空間とインポート許可リストを所有し、両方をラッパースクリプトへ描画します |
 | `scripts.py` | skill のトップレベル `scripts/` で `ptc__<plan_key>__<step_id>.py` を解決。曖昧・逸脱・サイズ超過は fail-open |
 | `compiler.py` | 1 step の検証済み証拠をリプレイソースへ変換。静的な import/構文検証のみで実行しない |
-| `ptc_todo_synthesis.py` | standalone todolist に子エージェント handoff がない場合、main agent の trajectory から `success_steps` を合成。`todowrite` 結果を diff し todo ウィンドウでツールを分ける |
+| `ptc_todo_synthesis.py` | standalone todolist に子エージェント handoff がない場合、main agent の trajectory から `success_steps` を合成。`todo` 結果を diff し todo ウィンドウでツールを分ける |
 
 ワイヤプロトコルは双方向とも 1 行 1 JSON オブジェクトです：
 
@@ -123,7 +123,7 @@ TaskFlow step spawn
 
 ### standalone todolist の合成
 
-計画が `todowrite` だけを使い、子エージェント handoff が存在しない場合、`_compile_ptc_scripts` は `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)` にフォールバックします。main agent の trajectory を読み、連続する `todowrite` 結果を比較します（読み戻された todo リストには安定した `todo_id` があり、末尾の fan-out リマインダーも無視できます）。各 todo の `in_progress` から `done` / `completed` までの非 `todowrite` ツールをその todo のウィンドウに分け、各ツールを `step_id=todo-<id>`、`step` = todo 内容、`flow_id=""` の `success_step` として変更のない `compile_step_script` へ渡します。
+計画が `todo` だけを使い、子エージェント handoff が存在しない場合、`_compile_ptc_scripts` は `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)` にフォールバックします。main agent の trajectory を読み、連続する `todo` 結果を比較します（読み戻された todo リストには安定した `todo_id` があり、末尾の fan-out リマインダーも無視できます）。各 todo の `in_progress` から `done` / `completed` までの非 `todo` ツールをその todo のウィンドウに分け、各ツールを `step_id=todo-<id>`、`step` = todo 内容、`flow_id=""` の `success_step` として変更のない `compile_step_script` へ渡します。
 
 これはコンパイルのみです。standalone todolist は子を spawn しないため、その場で PTC prefill は走りません。スクリプトは PTC 名前空間（`ptc__<plan_key>__todo-<id>.py`）に書き込まれ、その step が後で同じ `step_id` の TaskFlow step になれば命中します。`flow_id` 付き todo は無視されます。解析は fail-open で、trajectory が読めないか payload が非標準ならスクリプトは書き込まれません。
 

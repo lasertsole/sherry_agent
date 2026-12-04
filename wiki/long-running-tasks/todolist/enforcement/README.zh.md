@@ -29,7 +29,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -50,7 +50,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: 工具描述强制 — 格式 + 委派规则
 
-在 `build_todolist_tools()` 中覆盖 todowrite 描述，注入 MANDATORY 格式规则：
+在 `build_todolist_tools()` 中覆盖 todo 描述，注入 MANDATORY 格式规则：
 
 - 标题编码 WHERE/WHY/HOW/RESULT
 - 原子粒度（1-3 次工具调用）
@@ -123,11 +123,11 @@ for todo in validated:
     # 来源 1：TaskFlow step 状态
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # 来源 2：subagent 存活检测
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -164,15 +164,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category 路由表**（原由已退役的 `ulw-execute` 技能教授；同一路由现由 `todowrite` 的 `_FANOUT_REMINDER` 与 `delegation` 字段描述承载）：
+**Category 路由表**（原由已退役的 `ulw-execute` 技能教授；同一路由现由 `todo` 的 `_FANOUT_REMINDER` 与 `delegation` 字段描述承载）：
 
 | Category     | 路由到                           | 说明               |
 | ------------ | -------------------------------- | ------------------ |

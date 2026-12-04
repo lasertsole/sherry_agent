@@ -1,6 +1,6 @@
 """Todo↔TaskFlow reference integrity.
 
-A full ``todowrite`` replacement that drops a flow's GC-root todo compensates
+A full ``todo`` replacement that drops a flow's GC-root todo compensates
 immediately (cancel/refuse/sweep_only, fail-open); a session-scoped sweep follows
 as the backstop and catches aged orphans. Create/plan report a similar active
 flow unless ``ack_dup=True``. A terminal flow notifies its GC-root todo

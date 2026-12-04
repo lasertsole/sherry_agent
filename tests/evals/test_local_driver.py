@@ -35,8 +35,8 @@ def _write(path: Path, text: str) -> None:
 
 
 def test_compliance_uses_the_tool_frame_counts() -> None:
-    assert local_driver.compliance_from_tool_names({"todowrite": 1, "taskflow_flow": 1})
-    assert not local_driver.compliance_from_tool_names({"todowrite": 1})
+    assert local_driver.compliance_from_tool_names({"todo": 1, "taskflow": 1})
+    assert not local_driver.compliance_from_tool_names({"todo": 1})
     # Round 1 looked for these names on the GATE bucket and always answered False.
     assert not local_driver.compliance_from_tool_names({"todo": 1, "plan_calls": 1})
 
@@ -200,7 +200,7 @@ def _patch_run_one(
 def _drive_payload(**drive: object) -> dict[str, object]:
     base_drive: dict[str, object] = {
         "tool_calls": 3,
-        "tool_names": {"todowrite": 1, "taskflow_flow": 1},
+        "tool_names": {"todo": 1, "taskflow": 1},
         "text": "",
         "resumes": 0,
         "interrupted": 0,

@@ -217,7 +217,7 @@ This message appears to be a work request. Before responding, assess the scope:
    written. It is optional — a clear, well-scoped task can go straight to
    implementation.
 
-2. Use todowrite to register tasks; for dependencies, register TaskFlow steps
+2. Use todo to register tasks; for dependencies, register TaskFlow steps
    with depends_on and let TaskFlow block/unlock/parallel-dispatch — do NOT
    build a second DAG. The tools teach their own surface (actions, fields,
    delegation routing); reach for a skill only when the work has a reusable,
@@ -237,13 +237,13 @@ This message appears to be a work request. Before responding, assess the scope:
    - Delegation is a tool, not a ritual. Do not delegate a trivial edit and wait.
 
 4. Workflow:
-   a. todowrite: register all tasks with atomic granularity (multi-step work)
-   b. For dependent steps: taskflow_step(action='run_task', flow_id=..., task=..., depends_on=[...]); then
-      taskflow_step(action='dispatch') the ready ones and taskflow_step(action='wait_all')
+   a. todo: register all tasks with atomic granularity (multi-step work)
+   b. For dependent steps: taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]); then
+      taskflow(action='dispatch') the ready ones and taskflow(action='wait_all')
    c. For delegation="subagent" tasks: spawn with the `sessions_spawn` tool
       (use functional_role='researcher' for read-only research), then store the
       returned child_session_key in the todo's subagent_id field
-   d. Wait for subagent return → taskflow_step(action='resume') → verify → mark completed
+   d. Wait for subagent return → taskflow(action='resume') → verify → mark completed
    e. For delegation="self" tasks: execute directly
 
 ## If this is a simple single-step task:

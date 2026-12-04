@@ -10,7 +10,7 @@
 
 ## 2. 有 step 在飞时的 wait-only 指令（`agent/middlewares/todo_continuation/core.py`）
 
-计划续跑门禁过去在有 TaskFlow step 子进程仍在运行时仍说「继续处理下一个待办任务」——agent 可能在四个子进程还在飞时宣布完成。当 `_has_in_flight_steps(flows)` 为真（任一 step 为 `dispatched` 或 `ready`）时，门禁现在选择 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`：调用 `taskflow_step(action='wait_all')`，再 `resume` 已 settle 的 step，用 `taskflow_flow(action='finish')` 关闭流程，并且**在每一个子进程 settle 之前不得宣布完成或开启新工作**。没有 step 在飞时仍用普通续跑指令；blocked-only 仍适用于全阻塞形态（在飞与阻塞互斥）。状态块与 board footer 保留——指令只是收窄决策，不隐藏计划的其余部分。
+计划续跑门禁过去在有 TaskFlow step 子进程仍在运行时仍说「继续处理下一个待办任务」——agent 可能在四个子进程还在飞时宣布完成。当 `_has_in_flight_steps(flows)` 为真（任一 step 为 `dispatched` 或 `ready`）时，门禁现在选择 `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]`：调用 `taskflow(action='wait_all')`，再 `resume` 已 settle 的 step，用 `taskflow(action='finish')` 关闭流程，并且**在每一个子进程 settle 之前不得宣布完成或开启新工作**。没有 step 在飞时仍用普通续跑指令；blocked-only 仍适用于全阻塞形态（在飞与阻塞互斥）。状态块与 board footer 保留——指令只是收窄决策，不隐藏计划的其余部分。
 
 ## 3. 压缩时保留 reminder 快照（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 

@@ -65,13 +65,13 @@ def _verify_on(monkeypatch: pytest.MonkeyPatch, isolated_db):
 
 
 def _tool():
-    return {t.name: t for t in build_todolist_tools()}["todowrite"]
+    return {t.name: t for t in build_todolist_tools()}["todo"]
 
 
 async def _call(**kwargs):
     output = await _tool().coroutine(session_id=kwargs.pop("session_id", _SID), **kwargs)
     text = str(output).replace(_FANOUT_REMINDER, "")
-    if text.lstrip().startswith("todowrite refused"):
+    if text.lstrip().startswith("todo refused"):
         raise AssertionError(text)
     return json.loads(text)
 
@@ -186,7 +186,7 @@ async def test_add_appends_before_verify_and_refuses_to_insert_after_it():
     output = await _tool().coroutine(
         action="add", content="d", after_todo_id=verify["todo_id"], session_id=_SID
     )
-    assert "todowrite refused" in output
+    assert "todo refused" in output
     assert "must remain last" in output
 
 

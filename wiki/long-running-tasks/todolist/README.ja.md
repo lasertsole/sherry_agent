@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文](README.zh.md) · [한국어](README.ko.md) · **日本語**
 
-> セッションスコープの軽量な計画・規律レイヤーで、既存の TaskFlow システム上に構築されています。これは**タスクエンジンではなく**、**DAG ではなく**、**スケジューラを実装しません**。セッションレベルの計画は `todowrite` / `todoread` で管理され（システムプロンプト注入により圧縮に対して免疫）、クロスセッションで永続的かつサブエージェントをディスパッチする実行は **TaskFlow** が担当します（`depends_on`、`blocked/ready/dispatched/done`、`taskflow_step(action="dispatch")`、`taskflow_step(action="wait_all")`）。2つのレイヤーは `flow_id` / `step_id` でリンクされ、単一の状態には唯一の権威ソースがあり、レイヤー間で複製されません。
+> セッションスコープの軽量な計画・規律レイヤーで、既存の TaskFlow システム上に構築されています。これは**タスクエンジンではなく**、**DAG ではなく**、**スケジューラを実装しません**。セッションレベルの計画は `todo` / `todo` で管理され（システムプロンプト注入により圧縮に対して免疫）、クロスセッションで永続的かつサブエージェントをディスパッチする実行は **TaskFlow** が担当します（`depends_on`、`blocked/ready/dispatched/done`、`taskflow(action="dispatch")`、`taskflow(action="wait_all")`）。2つのレイヤーは `flow_id` / `step_id` でリンクされ、単一の状態には唯一の権威ソースがあり、レイヤー間で複製されません。
 
 ---
 
@@ -44,7 +44,7 @@
 | 永続化           | `registry.db`（`todos` テーブル）                                   | `registry.db`（`task_flows` テーブル）+ flow `state_json`                                                  |
 | 注入方式         | システムプロンプトブロック（毎回圧縮後に再構築、天然で圧縮免疫） | ツール戻り値テキスト（`taskflow_inspect(action="summary")` で再読取）                                         |
 | 主な責務         | 計画、可視性、規律強制（E1–E7）                                  | 依存関係充足、ブロック/アンロック、並行ディスパッチ、有界待機、結果注入                     |
-| スケジューリング | なし                                                             | あり（`taskflow_step(action="run_task")` / `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` / `taskflow_step(action="resume")`） |
+| スケジューリング | なし                                                             | あり（`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`） |
 
 一言：**計画・規律レイヤーは「明確に考える、追跡する、完了させる」を担当し、TaskFlow は「実際に実行する、クロスセッション、依存関係を管理する」を担当します。**
 
@@ -52,8 +52,8 @@
 
 | 関心事                                 | 権威ソース            | 説明                                                           |
 | -------------------------------------- | --------------------- | -------------------------------------------------------------- |
-| todo が完了したか                      | `registry.db`            | `todowrite` のみが todo ステータスを変更可能                   |
-| step が完了したか / 依存が充足したか   | TaskFlow `state_json` | `taskflow_step(action="resume")` のみが step を `done` にして後続をアンロック |
+| todo が完了したか                      | `registry.db`            | `todo` のみが todo ステータスを変更可能                   |
+| step が完了したか / 依存が充足したか   | TaskFlow `state_json` | `taskflow(action="resume")` のみが step を `done` にして後続をアンロック |
 | 子セッションが実行中か                 | subagent registry     | `get_run_by_child_session_key` + `is_live_unended_run`         |
 | 計画ファイルの進捗（チェックボックス） | `workspace/sessions/<session_id>/plans/*.md`     | orchestrator が `- [ ]` → `- [x]` に編集                       |
 | 実行エビデンス                         | `src/data/registry.db` (`evidence_events` table)   | SQLite `EvidenceLedger`（共有、WAL、保持期間/パージ）          |
@@ -88,7 +88,7 @@ Plan (workspace/sessions/<session_id>/plans/*.md)
 
 ここでの「ウェーブ」は**計画ファイル内の記述単位**であり、todolist のスケジューリングデータ構造ではありません。「次に何をディスパッチできるか」は TaskFlow の `depends_on` + `blocked/ready` ステータスで決定されます。
 
-**歴史的ドクトリン**（`ulw-execute` スキル。2026-12-02 に `todolist` / `taskflow` スキルとともに廃止）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. コードを書かない、プロダクトファイルを編集しない、すべての実装単位をサブエージェントに委譲する。現在のステアリングはこれを強制しません：小規模で明確な変更はメインエージェントが直接実装でき、より速い/安全な場合に委譲します（`agent/middlewares/task_intent/core.py`）。操作契約はツール schema と `todowrite` の fan-out リマインダーが担います。
+**歴史的ドクトリン**（`ulw-execute` スキル。2026-12-02 に `todolist` / `taskflow` スキルとともに廃止）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. コードを書かない、プロダクトファイルを編集しない、すべての実装単位をサブエージェントに委譲する。現在のステアリングはこれを強制しません：小規模で明確な変更はメインエージェントが直接実装でき、より速い/安全な場合に委譲します（`agent/middlewares/task_intent/core.py`）。操作契約はツール schema と `todo` の fan-out リマインダーが担います。
 
 モデルの自覚に依存せず、7層の強制でクローズドループを形成します：
 
@@ -125,12 +125,12 @@ Layer 7  │ リアルタイム通信    │ WS: todo_updated プッシュ + tod
 Layer 6  │ 圧縮保護 ★        │ DynamicReminderMiddleware が毎ターンの system-reminder として todos + boulder を注入
 Layer 5  │ DAG 実行 ★        │ TaskFlow が提供: depends_on + blocked/ready/dispatched/done（本層は不実装）
 Layer 4  │ オーケストレーション ★ │ plan → todos → taskflow ディスパッチ / sessions_spawn → verify   
-Layer 3  │ ツール            │ todowrite + todoread（DAG は taskflow_* ツールファミリーが実行）
+Layer 3  │ ツール            │ todo + todo（DAG は taskflow_* ツールファミリーが実行）
 Layer 2  │ サービス           │ TodoService（EvidenceLedger は `pub_base/` に移動して共有、DAG 状態クエリは TaskFlow に委譲）
 Layer 1  │ データストレージ   │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md
 ─────────│──────────────────│
 E1       │ システムプロンプト  │ AGENTS.md: MANDATORY orchestrator doctrine
-E2       │ ツール説明          │ todowrite docstring フォーマットルール
+E2       │ ツール説明          │ todo docstring フォーマットルール
 E3       │ 継続強制 ★★       │ after_agent ミドルウェア: idle+未完了→自動継続（バックオフ/停滞/abort/リカバリ）
 E4       │ 遷移バリア ★       │ TaskFlow step 未 done / subagent 実行中 → completed をブロック
 E5       │ Sisyphus 検証 ★★  │ ドクトリンのみ: DoneClaim → AdversarialVerify → FullyDone（ランタイムゲート = 証跡 drain）
@@ -194,7 +194,7 @@ async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
 
 ## ツールレイヤー
 
-### todowrite — 全量置換またはローカル変更
+### todo — 全量置換またはローカル変更
 
 各 todo は安定した `todo_id` を持ち、system reminder と読み戻し JSON では `#N` として表示されます。`position` は表示順だけを決め、ローカル action は `todo_id` で対象を指定するため、挿入で id がずれません。
 
@@ -207,11 +207,11 @@ async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
 
 ツールは更新後の行/リストを JSON で返し、`todo_updated` を push する。存在しない id は現在の有効リスト（`#N` 付き）を返すので、モデルはそのまま再試行できる。
 
-### todoread — 明示的読み取り
+### todo — 明示的読み取り
 
 ```python
-@tool("todoread")
-async def todoread(session_id: Annotated[str, InjectedState("session_id")] = "") -> str:
+@tool("todo")
+async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> str:
     """Read the current todo list from database. Use when unsure of current state."""
     todos = await service.get_todos(session_id)
     return json.dumps(todos, ensure_ascii=False, indent=2) if todos else "No todos found."
@@ -224,16 +224,16 @@ def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
         t.metadata = {"scope": "main_only"}
-        if t.name == "todowrite":
+        if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
                 "replace", "patch", "reattach", "list_orphans",
             )
-    todowrite.description += _TODOWRITE_FORMAT_RULES  # E2 フォーマットルール
+    todo.description += _TODOWRITE_FORMAT_RULES  # E2 フォーマットルール
     return list(_TODOLIST_TOOLS)
 ```
 
-`build_todolist_tools()` で todowrite の説明をオーバーライドし、MANDATORY フォーマットルールを注入：
+`build_todolist_tools()` で todo の説明をオーバーライドし、MANDATORY フォーマットルールを注入：
 
 - 各 todo タイトルは WHERE、WHY、HOW、EXPECTED RESULT をエンコード
 - 原子粒度（1-3 ツール呼び出しで完了）
@@ -270,9 +270,9 @@ Phase 2: Boulder 状態の作成/更新 → boulder.json に書き込み、フ�
 Phase 3: 次のチェックボックスを実行（スケジューリングはすべて TaskFlow に委譲）
   → 最初の未チェックの checkbox を見つける
   → 原子サブタスクに分解
-  → taskflow_step(action="run_task", flow_id, task, depends_on=[...]) で登録
-  → blocked はディスパッチしない；ready は taskflow_step(action="dispatch") で一括ディスパッチ
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume")（結果注入、後続アンロック）
+  → taskflow(action="run_task", flow_id, task, depends_on=[...]) で登録
+  → blocked はディスパッチしない；ready は taskflow(action="dispatch") で一括ディスパッチ
+  → taskflow(action="wait_all") → taskflow(action="resume")（結果注入、後続アンロック）
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: 検証とエビデンス記録 → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: 進捗マーク → checkbox - [ ] → - [x]、継続するか尋ねない
@@ -280,20 +280,20 @@ Phase 5: 進捗マーク → checkbox - [ ] → - [x]、継続するか尋ねな
 
 ### 計画 → TaskFlow のマッピング
 
-1. `taskflow_flow(action="create", flow_id, description, initial_state)` — flow 作成。
-2. `taskflow_step(action="run_task", flow_id, task, depends_on=[...])` — step 登録：依存なし → `dispatched`；依存未充足 → `blocked`（ディスパッチしない）；未知の依存 id → エラー、状態変更なし。
-3. `taskflow_step(action="resume", flow_id, child_session_key, result)` — 結果注入：step が `done` になり、`blocked` 依存が `ready` にアンロック。`auto_dispatch=True`（既定）は ready 集合全体を即座にディスパッチします。`auto_dispatch=False` ならアンロックのみです。
-4. `taskflow_step(action="dispatch", flow_id, step_ids)` — ready step を一括並行ディスパッチ。
-5. `taskflow_step(action="wait_all", flow_id, timeout, poll_interval)` — ディスパッチした子セッションの完了を待機。
-6. `taskflow_flow(action="finish", flow_id, summary)` — 完了；`taskflow_inspect(action="summary")` でいつでも再読取可能。
+1. `taskflow(action="create", flow_id, description, initial_state)` — flow 作成。
+2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — step 登録：依存なし → `dispatched`；依存未充足 → `blocked`（ディスパッチしない）；未知の依存 id → エラー、状態変更なし。
+3. `taskflow(action="resume", flow_id, child_session_key, result)` — 結果注入：step が `done` になり、`blocked` 依存が `ready` にアンロック。`auto_dispatch=True`（既定）は ready 集合全体を即座にディスパッチします。`auto_dispatch=False` ならアンロックのみです。
+4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step を一括並行ディスパッチ。
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — ディスパッチした子セッションの完了を待機。
+6. `taskflow(action="finish", flow_id, summary)` — 完了；`taskflow_inspect(action="summary")` でいつでも再読取可能。
 
 ### step 状態機械（TaskFlow 権威定義）
 
 ```
 blocked（依存がすべて done ではない；run_task は登録のみ、spawn なし）
-  → ready（依存充足、ディスパッチ待ち；taskflow_step(action="resume") でアンロック）
+  → ready（依存充足、ディスパッチ待ち；taskflow(action="resume") でアンロック）
   → dispatched（detached 子セッション spawn、child_session_key 永続化）
-  → done（taskflow_step(action="resume") で結果注入済み）
+  → done（taskflow(action="resume") で結果注入済み）
 ```
 
 ### HTN → TaskFlow 機能マッピング
@@ -303,18 +303,18 @@ blocked（依存がすべて done ではない；run_task は登録のみ、spaw
 | チェックボックス間の依存   | step の `depends_on`（step-id リスト）                                      |
 | ウェーブ                   | 明示的なウェーブなし；`ready` ステータス = "現在のウェーブ"                 |
 | ノードステータス           | `status ∈ {blocked, ready, dispatched, done}`（`state_json` 内）            |
-| Frontier（実行可能項目）   | `ready` ステータス + `taskflow_step(action="dispatch")` が `deps_satisfied` を検証         |
-| 依存未充足時のブロック     | `taskflow_step(action="run_task", ..., depends_on=[...])` は `blocked` で登録、spawn なし  |
-| 完了による後続のアンロック | `taskflow_step(action="resume")` が step を `done` に + `unlock_dependents`                |
-| 並行ディスパッチ           | `taskflow_step(action="dispatch", flow_id, step_ids)` で ready step を一括ディスパッチ     |
-| 並行子セッションの待機     | `taskflow_step(action="wait_all", ...)` で flow スコープの有界ポーリング                   |
+| Frontier（実行可能項目）   | `ready` ステータス + `taskflow(action="dispatch")` が `deps_satisfied` を検証         |
+| 依存未充足時のブロック     | `taskflow(action="run_task", ..., depends_on=[...])` は `blocked` で登録、spawn なし  |
+| 完了による後続のアンロック | `taskflow(action="resume")` が step を `done` に + `unlock_dependents`                |
+| 並行ディスパッチ           | `taskflow(action="dispatch", flow_id, step_ids)` で ready step を一括ディスパッチ     |
+| 並行子セッションの待機     | `taskflow(action="wait_all", ...)` で flow スコープの有界ポーリング                   |
 | DAG ステータスの再読取     | `taskflow_inspect(action="summary", flow_id)` で各 step の status/depends_on + カウントを表示 |
 
 ### 並行デリバリーチャネル決定
 
 | トポロジー                      | 条件                            | 戦略                                              |
 | ------------------------------- | ------------------------------- | ------------------------------------------------- |
-| 独立チャネル → 並行 workers     | 分離ファイル、共有契約なし      | 一括並行 spawn burst（`taskflow_step(action="dispatch")`）       |
+| 独立チャネル → 並行 workers     | 分離ファイル、共有契約なし      | 一括並行 spawn burst（`taskflow(action="dispatch")`）       |
 | 順序依存チャネル → ウェーブ直列 | C が A と B の完了を必要        | 前提 step の `done` 後、`depends_on` + `resume` アンロックで実行 |
 | 重複チャネル → team             | 同じモジュール/契約、並行が高速 | 直列化または手動調整                              |
 

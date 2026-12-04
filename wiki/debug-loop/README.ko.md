@@ -29,7 +29,7 @@ header, cookie, body는 읽지 않습니다. 페이지마다 버퍼당 `debug_bu
 1. **편집 동기화.** `LSPClient.sync_document`는 처음에 `textDocument/didOpen`, 이후 전체 텍스트 `didChange`와 `didSave`를 보냅니다. `patch_file`, `write_file`, `lsp_format(write=true)`, 직접 파일 인자의 `ast_grep_rewrite`가 `agent/tools/pub_base/lsp_sync.py`를 호출하며, **이미 acquire된** 서버에만 보냅니다(`LspServerManager.peek`). 편집이 언어 서버를 시작하지는 않습니다. 내용이 같으면 아무것도 보내지 않습니다.
 2. **최신 진단.** `lsp_diagnostics`는 디스크에서 서버 뷰를 갱신하고, 관측한 세대보다 새로운 `publishDiagnostics`를 기다립니다(`diagnostics_generation` / `wait_diagnostics_since`). 파일이 그대로이고 캐시가 있으면 오지 않을 재전송을 기다리지 않고 즉시 답합니다.
 3. **수동 주입.** `agent/tools/code_intel/lsp/diagnostics.py`가 파일별로 `publishDiagnostics`를 모으고 세션별 전달을 기록합니다. `lsp_diagnostics` reminder source(priority 84, transient, error만, 파일 10개 / 오류 20개 한도)가 각 턴의 첫 model call 전에 미전달 오류를 주입합니다. 진단 세대마다 한 번이며, 새 publish가 전달을 다시 엽니다.
-4. **finish 증거.** 같은 편집 경로가 디바운스(`AUTO_DIAGNOSTICS_DEBOUNCE_S`) 후 파일별 백그라운드 진단을 한 번 실행하고 증거 행(`kind="lsp_diagnostics"`, `auto=true`, pass/fail)을 추가합니다. `taskflow_flow(action="finish")`의 regression gate는 shell 허용 목록이 아니라 LSP client로 이 행들을 재생합니다: pass → `unmark`, fail → `broken`, 서버 없음/타임아웃 → 건너뜀. 편집이 만든 타입 오류는 따라서 finish에서 `[broken]`으로 나타납니다.
+4. **finish 증거.** 같은 편집 경로가 디바운스(`AUTO_DIAGNOSTICS_DEBOUNCE_S`) 후 파일별 백그라운드 진단을 한 번 실행하고 증거 행(`kind="lsp_diagnostics"`, `auto=true`, pass/fail)을 추가합니다. `taskflow(action="finish")`의 regression gate는 shell 허용 목록이 아니라 LSP client로 이 행들을 재생합니다: pass → `unmark`, fail → `broken`, 서버 없음/타임아웃 → 건너뜀. 편집이 만든 타입 오류는 따라서 finish에서 `[broken]`으로 나타납니다.
 
 아홉 번째 LSP 도구는 `lsp_hover`(`textDocument/hover`, MarkupContent를 텍스트로 평탄화)입니다. 견고성: 크래시한 서버는 최대 `lsp_max_restarts`(3)회까지 재시작하고, 그 후 도구는 tree-sitter / grep으로 퇴화합니다. `-32801` ContentModified는 500/1000/2000 ms 백오프로 재시도합니다.
 

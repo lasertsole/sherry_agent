@@ -49,7 +49,7 @@ class _BackgroundReviewLimitTool(AgentMiddleware):
     ``knowledge``, ``question``, plan mode). With an explicit metadata key, a
     tool passes only when ``tool.metadata[key] is True`` (strict identity), so
     the compression todo fork can admit exactly the metadata-marked
-    ``todowrite`` while every unmarked tool is rejected.
+    ``todo`` while every unmarked tool is rejected.
 
     The skills toolset is deliberately UNTAGGED: skill extraction is the
     plan-completion fork's job, and that fork binds its own explicit four-tool

@@ -1,4 +1,4 @@
-"""Behavior tests for the todowrite tool: fan-out reminder + JSON result.
+"""Behavior tests for the todo tool: fan-out reminder + JSON result.
 
 The tool is exercised through ``build_todolist_tools()`` so the assertions run
 against the same objects the agent is wired with. ``TodoService.update_todos``
@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.unit]
 
 
 def _todowrite():
-    return {t.name: t for t in build_todolist_tools()}["todowrite"]
+    return {t.name: t for t in build_todolist_tools()}["todo"]
 
 
 def _fake_update(returned: list[dict]):
@@ -48,7 +48,7 @@ def fresh_reminder_state(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_fanout_reminder_appended_once_per_session(
     monkeypatch: pytest.MonkeyPatch, fresh_reminder_state: None
 ):
-    """Given a fresh session, When todowrite is called twice,
+    """Given a fresh session, When todo is called twice,
     Then the fan-out reminder appears on the first result only."""
     fake = _fake_update([{"content": "step", "status": "pending"}])
     monkeypatch.setattr(todowrite_module.service.TodoService, "update_todos", staticmethod(fake))
@@ -71,7 +71,7 @@ async def test_fanout_reminder_appended_once_per_session(
 async def test_todowrite_forwards_todos_and_returns_downgraded_json(
     monkeypatch: pytest.MonkeyPatch, fresh_reminder_state: None
 ):
-    """Given the service downgrades a bogus category, When todowrite runs,
+    """Given the service downgrades a bogus category, When todo runs,
     Then it forwards the caller's list untouched and serializes the result."""
     downgraded = [{"content": "x", "status": "pending", "category": "quick"}]
     fake = _fake_update(downgraded)
@@ -91,7 +91,7 @@ async def test_todowrite_forwards_todos_and_returns_downgraded_json(
 async def test_todowrite_forwards_downgraded_category_in_returned_json(
     monkeypatch: pytest.MonkeyPatch, fresh_reminder_state: None
 ):
-    """Given a service result carrying a downgraded category, When todowrite
+    """Given a service result carrying a downgraded category, When todo
     serializes it, Then the downgraded value is visible in the JSON text."""
     fake = _fake_update(
         [

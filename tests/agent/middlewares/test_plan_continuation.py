@@ -408,8 +408,8 @@ async def test_open_flow_without_todos_still_gates_the_turn(
     assert "step step-1 (done): task-step-1" in content
     assert "step step-2 (dispatched): task-step-2" in content
     # The board's next actions are spelled out, not left to guesswork.
-    assert "taskflow_step(action='wait_all')" in content
-    assert "taskflow_flow(action='finish')" in content
+    assert "taskflow(action='wait_all')" in content
+    assert "taskflow(action='finish')" in content
 
 
 @pytest.mark.asyncio
@@ -425,7 +425,7 @@ async def test_a_settled_but_open_flow_asks_for_closure(
     assert len(spy_auto_turn) == 1
     content = spy_auto_turn[0][1].content
     assert "still open" in content
-    assert "taskflow_flow(action='finish')" in content
+    assert "taskflow(action='finish')" in content
 
 
 @pytest.mark.asyncio
@@ -522,8 +522,8 @@ async def test_a_blocked_only_flow_asks_for_a_decision_not_more_work(
     assert _BLOCKED_ONLY_MARKER in content
     assert _CONTINUATION_MARKER not in content
     assert "do NOT mark it done" in content
-    assert "taskflow_flow(action='replan'" in content
-    assert "taskflow_flow(action='cancel'" in content
+    assert "taskflow(action='replan'" in content
+    assert "taskflow(action='cancel'" in content
     assert "step step-2 (blocked): task-step-2" in content
 
 
@@ -565,7 +565,7 @@ async def test_a_ready_sibling_uses_the_wait_only_directive(
     assert _WAIT_ONLY_MARKER in content
     assert _CONTINUATION_MARKER not in content
     assert _BLOCKED_ONLY_MARKER not in content
-    assert "taskflow_step(action='wait_all')" in content
+    assert "taskflow(action='wait_all')" in content
     assert "Do NOT declare completion" in content
     # The old directive's framing must be absent — that is the whole fix.
     assert "Continue working on the next pending task" not in content
@@ -608,11 +608,11 @@ async def test_a_settled_but_open_flow_keeps_the_normal_continuation(
     content = spy_auto_turn[0][1].content
     assert _CONTINUATION_MARKER in content
     assert _BLOCKED_ONLY_MARKER not in content
-    assert "taskflow_flow(action='finish')" in content
+    assert "taskflow(action='finish')" in content
 
 
 # ===========================================================================
-# todowrite-usage accounting + the tracking nudge (plan: todo_reminder)
+# todo-usage accounting + the tracking nudge (plan: todo_reminder)
 # ===========================================================================
 
 
@@ -643,7 +643,7 @@ class TestTodowriteAccounting:
                     "messages": [
                         AIMessage(
                             content="",
-                            tool_calls=[{"name": "todowrite", "args": {}, "id": "c1"}],
+                            tool_calls=[{"name": "todo", "args": {}, "id": "c1"}],
                         )
                     ]
                 }
@@ -655,11 +655,11 @@ class TestTodowriteAccounting:
     async def test_the_nudge_is_appended_once_the_threshold_is_crossed(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        """10 turns without todowrite → the continuation directive gains the review_mod."""
+        """10 turns without todo → the continuation directive gains the review_mod."""
         sid = "s-nudge"
         _patch_todos(monkeypatch, [_todo("pending work", "pending")])
         st.reset(sid)
-        # 9 prior turns + the turn ending now = the 10th turn without todowrite.
+        # 9 prior turns + the turn ending now = the 10th turn without todo.
         for _ in range(9):
             st.record_turn(sid)
 
@@ -713,7 +713,7 @@ class TestTodowriteAccounting:
         monkeypatch.setattr(tc.PlanContinuationEnforcer, "_inject", _capture)
         state = _state(sid)
         state["messages"] = [
-            AIMessage(content="", tool_calls=[{"name": "todowrite", "args": {}, "id": "c1"}])
+            AIMessage(content="", tool_calls=[{"name": "todo", "args": {}, "id": "c1"}])
         ]
 
         await tc.PlanContinuationEnforcer().aafter_agent(state)
@@ -723,7 +723,7 @@ class TestTodowriteAccounting:
 
     @pytest.mark.asyncio
     async def test_recovery_mode_carries_no_nudge(self, monkeypatch: pytest.MonkeyPatch):
-        """Recovery already tells the model to run todoread/todowrite — no stacking."""
+        """Recovery already tells the model to run todo — no stacking."""
         sid = "s-nudge-recovery"
         todos = [_todo("pending work", "pending")]
         _patch_todos(monkeypatch, todos)
@@ -746,7 +746,7 @@ class TestTodowriteAccounting:
 
         assert injected
         assert "[REMINDER: TODO TRACKING]" not in injected[0], (
-            "the recovery directive carries its own todowrite guidance"
+            "the recovery directive carries its own todo guidance"
         )
 
 

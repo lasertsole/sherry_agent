@@ -65,14 +65,14 @@ verifier 빌드, GOLD 자체 점검)를 검증합니다. 채점 실행에는 `MA
 DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 제시한 뒤 **검증**합니다.
 프롬프트를 신뢰하지 않습니다.
 
-- **오케스트레이션 게이트** — 파일 편집이나 자식 spawn 전에 `todowrite`와 TaskFlow flow
-  하나(`taskflow_flow`의 `action="plan"`)가 필요합니다. 없으면 변경 계열 도구가 규칙을
+- **오케스트레이션 게이트** — 파일 편집이나 자식 spawn 전에 `todo`와 TaskFlow flow
+  하나(`taskflow`의 `action="plan"`)가 필요합니다. 없으면 변경 계열 도구가 규칙을
   돌려줍니다. 카운터는 **세션별로 분리**됩니다(하나의 suite가 같은 프로세스에서 모든 작업을
   수행하므로). 세션은 **그래프 state**에서 해석합니다: 제품은 `input={"session_id": …}`로
   그래프를 호출하고 `runtime.context`는 비어 있으며, `thread_id`는 체크포인터용 정수 해시일
   뿐 session id가 아닙니다. 앞 작업의 계획이 다음 작업을 풀어주지 않으며, 읽기 전용
-  `todoread`는 계획으로 치지 않습니다. 자식 에이전트는 집계만 되고 게이트 대상이 아닙니다
-  (`todowrite`/`taskflow_flow`가 없기 때문). 사용량은 도구별로 집계되어 `orchestration_compliant`(및 작업별
+  `todo`는 계획으로 치지 않습니다. 자식 에이전트는 집계만 되고 게이트 대상이 아닙니다
+  (`todo`/`taskflow`가 없기 때문). 사용량은 도구별로 집계되어 `orchestration_compliant`(및 작업별
   `orchestration_gate`)로 보고됩니다.
 - **수용 체크리스트** — 작업 텍스트의 판정 가능한 조항(*must* / *raise* / *reject* /
   *only* / *charset* 등 규범 키워드)을 번호 체크리스트로 만들어 프롬프트에 넣고,
@@ -112,7 +112,7 @@ DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 �
 디렉터리 순서의 처음 14개 작업을 2026-11-22 컨테이너 실행
 (`20261122_044351` … `20261122_191618`)에서 측정했다. "최선"은 그 작업의 가장
 좋은 실행이며, `F2P`는 benchmark의 fail-to-pass 집합, `P2P`는 초록을 유지해야
-하는 pass-to-pass 회귀 집합, 편성(오케스트레이션)은 `todowrite`와 TaskFlow
+하는 pass-to-pass 회귀 집합, 편성(오케스트레이션)은 `todo`와 TaskFlow
 flow를 모두 사용했음을 뜻한다.
 
 | # | 작업 | 언어 | 최선 F2P | P2P | 실시간 | 편성 |

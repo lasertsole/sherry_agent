@@ -75,7 +75,7 @@ executor child agent
 | `builtins.py` | 持有子进程的精简 builtin 命名空间与导入白名单，并把两者渲染进包装脚本 |
 | `scripts.py` | 在 skill 顶层 `scripts/` 下解析 `ptc__<plan_key>__<step_id>.py`；歧义、越界、超大都 fail-open |
 | `compiler.py` | 把一个 step 的已验证证据变成重放源码；只做静态导入/语法校验，绝不执行脚本 |
-| `ptc_todo_synthesis.py` | standalone todolist 没有子代理 handoff 时，从主 agent trajectory 合成 `success_steps`；diff `todowrite` 结果并按 todo 窗口分段工具 |
+| `ptc_todo_synthesis.py` | standalone todolist 没有子代理 handoff 时，从主 agent trajectory 合成 `success_steps`；diff `todo` 结果并按 todo 窗口分段工具 |
 
 线协议是双向的、每行一个 JSON 对象：
 
@@ -123,7 +123,7 @@ TaskFlow step spawn
 
 ### standalone todolist 合成
 
-当计划只用了 `todowrite`、没有子代理 handoff 时，`_compile_ptc_scripts` 会回退到 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`。它读取主 agent trajectory，比较相邻的 `todowrite` 结果（回读的 todo 列表带稳定 `todo_id`，且能忽略尾随的 fan-out 提醒），再把每个 todo 从 `in_progress` 到 `done` / `completed` 之间的非 `todowrite` 工具归入该 todo 的窗口。每个工具生成一条 `success_step`：`step_id=todo-<id>`、`step` 为 todo 内容、`flow_id=""`，随后进入未改动的 `compile_step_script`。
+当计划只用了 `todo`、没有子代理 handoff 时，`_compile_ptc_scripts` 会回退到 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`。它读取主 agent trajectory，比较相邻的 `todo` 结果（回读的 todo 列表带稳定 `todo_id`，且能忽略尾随的 fan-out 提醒），再把每个 todo 从 `in_progress` 到 `done` / `completed` 之间的非 `todo` 工具归入该 todo 的窗口。每个工具生成一条 `success_step`：`step_id=todo-<id>`、`step` 为 todo 内容、`flow_id=""`，随后进入未改动的 `compile_step_script`。
 
 这里只编译、不立即预跑：standalone todolist 不 spawn 子代理，因此当下不会触发 PTC prefill。脚本写入 PTC 命名空间（`ptc__<plan_key>__todo-<id>.py`），若该步骤之后变成 TaskFlow step 且 `step_id` 匹配，就会被命中。带 `flow_id` 的 todo 会被忽略。解析全程 fail-open——trajectory 读不到或 payload 非标准时，就不写脚本。
 

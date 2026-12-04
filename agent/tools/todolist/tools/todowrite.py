@@ -1,4 +1,4 @@
-"""todowrite: full replacement + local, todo_id-addressed mutations.
+"""todo: full replacement + local, todo_id-addressed mutations.
 
 Every todo carries a stable per-session ``todo_id`` (rendered as ``#N`` in the
 system reminder). The default ``replace`` action keeps the old full-list
@@ -8,7 +8,7 @@ exposes active flows whose GC-root todo was lost, and ``reattach`` binds one
 back.
 
 One behavior beyond the plain store echo lives here — the fan-out reminder.
-The FIRST mutating ``todowrite`` call of each session appends
+The FIRST mutating ``todo`` call of each session appends
 ``_FANOUT_REMINDER`` to the returned JSON so the model is forced to make an
 explicit delegation decision (self vs subagent, and which category) instead of
 silently doing everything inline. Later calls in the same session return pure
@@ -34,8 +34,8 @@ _FANOUT_REMINDER = """
 [SYSTEM REMINDER] Consider whether any of these tasks should be delegated to subagents.
 - Set delegation="subagent" for tasks that are independent with disjoint write scopes
 - Set delegation="self" for interdependent or trivial tasks
-- Declare dependencies with taskflow_step(action='run_task', ..., depends_on=[...]); TaskFlow blocks
-  and unlocks steps, then taskflow_step(action='dispatch') batches the ready ones in parallel
+- Declare dependencies with taskflow(action='run_task', ..., depends_on=[...]); TaskFlow blocks
+  and unlocks steps, then taskflow(action='dispatch') batches the ready ones in parallel
 - Route by category: quick|deep|ultrabrain|visual|git|writing
 
 Prefer local actions (patch/add/remove) over rewriting the whole list: they keep
@@ -55,16 +55,19 @@ _TODO_ICONS = {
 class TodoWriteInput(BaseModel):
     """Full-replacement or local todo mutation. Only the action's fields are used."""
 
-    action: Literal["replace", "patch", "add", "remove", "reattach", "list_orphans"] = Field(
-        default="replace",
-        description=(
-            "replace (default): pass the COMPLETE todos list. "
-            "patch: change one todo by todo_id. "
-            "add: append one todo, or insert after after_todo_id. "
-            "remove: delete one todo by todo_id. "
-            "reattach: bind a todo_id to an active flow_id as its GC root. "
-            "list_orphans: list active flows with no active todo root."
-        ),
+    action: Literal["replace", "patch", "add", "remove", "reattach", "list_orphans", "read"] = (
+        Field(
+            default="replace",
+            description=(
+                "replace (default): pass the COMPLETE todos list. "
+                "patch: change one todo by todo_id. "
+                "add: append one todo, or insert after after_todo_id. "
+                "remove: delete one todo by todo_id. "
+                "reattach: bind a todo_id to an active flow_id as its GC root. "
+                "list_orphans: list active flows with no active todo root. "
+                "read: list the current todo list (read-only, safe to parallelize)."
+            ),
+        )
     )
     todos: list[dict] | None = Field(
         default=None,
@@ -132,7 +135,9 @@ def _format_id_error(error: service.TodoIdNotFoundError) -> str:
 
 
 async def _run_todo_action(
-    action: Literal["replace", "patch", "add", "remove", "reattach", "list_orphans"] = "replace",
+    action: Literal[
+        "replace", "patch", "add", "remove", "reattach", "list_orphans", "read"
+    ] = "replace",
     todos: list[dict] | None = None,
     todo_id: int | None = None,
     after_todo_id: int | None = None,
@@ -149,6 +154,9 @@ async def _run_todo_action(
     """Execute one todo action and return JSON text WITHOUT the fan-out reminder."""
 
     async def _run() -> object:
+        if action == "read":
+            return await service.TodoService.get_todos(session_id)
+
         if action == "replace":
             if todos is None:
                 raise ValueError(
@@ -163,7 +171,7 @@ async def _run_todo_action(
             ]
             if problems:
                 raise ValueError(
-                    "todowrite refused: "
+                    "todo refused: "
                     + "; ".join(problems)
                     + '. Pass the COMPLETE list again, every item as {"content": "...", '
                     '"status": "pending|in_progress|completed|cancelled", ...}.'
@@ -222,15 +230,19 @@ async def _run_todo_action(
     except service.TodoIdNotFoundError as error:
         return _format_id_error(error)
     except service.TodoReferenceError as error:
-        return f"todowrite refused: {error}"
+        return f"todo refused: {error}"
     except ValueError as error:
-        return f"todowrite refused: {error}"
+        return f"todo refused: {error}"
+    if action == "read":
+        return json.dumps(result, ensure_ascii=False, indent=2) if result else "No todos found."
     return json.dumps(result, ensure_ascii=False, indent=2)
 
 
-@tool("todowrite", args_schema=TodoWriteInput)
-async def todowrite(
-    action: Literal["replace", "patch", "add", "remove", "reattach", "list_orphans"] = "replace",
+@tool("todo", args_schema=TodoWriteInput)
+async def todo(
+    action: Literal[
+        "replace", "patch", "add", "remove", "reattach", "list_orphans", "read"
+    ] = "replace",
     todos: list[dict] | None = None,
     todo_id: int | None = None,
     after_todo_id: int | None = None,
@@ -247,7 +259,7 @@ async def todowrite(
     """Update the todo list for the current session.
 
     Every todo has a stable ``todo_id`` shown as ``#N`` in the system reminder
-    and in todoread/todowrite output. Prefer the local actions over rewriting
+    and in todo output. Prefer the local actions over rewriting
     the whole list: they preserve the todo's identity and its flow_id link.
 
     Actions:
@@ -257,6 +269,7 @@ async def todowrite(
       - remove: todo_id.
       - reattach: todo_id + flow_id (bind an existing todo as a flow's GC root).
       - list_orphans: list active flows with no active todo root.
+      - read: list the current todo list (read-only).
 
     Status: pending|in_progress|completed|cancelled.
     Priority: high|medium|low.
@@ -276,7 +289,7 @@ async def todowrite(
     subagent_id, then re-open only the todos the reviewer marks failed.
 
     DAG scheduling is NOT done here. Declare dependencies with
-    taskflow_step(action='run_task', flow_id=..., task=..., depends_on=[...]); the blocked/ready/
+    taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]); the blocked/ready/
     dispatched/done status and unlock-on-resume are owned by TaskFlow.
     """
     output = await _run_todo_action(
@@ -303,7 +316,7 @@ async def todowrite(
                 "If that was unintended, re-create the flow or use local actions "
                 "(patch/add/remove) to keep their todo."
             )
-    if action != "list_orphans" and session_id not in _reminded_sessions:
+    if action not in {"list_orphans", "read"} and session_id not in _reminded_sessions:
         _reminded_sessions.add(session_id)
         output += _FANOUT_REMINDER
     return output
@@ -315,5 +328,5 @@ __all__ = [
     "_FANOUT_REMINDER",
     "_reminded_sessions",
     "_run_todo_action",
-    "todowrite",
+    "todo",
 ]

@@ -207,7 +207,7 @@ class StateKey(StrEnum):
     #: System-owned compact intent record parsed from the approved plan's
     #: Goal / Scope / accept: items. Bound to PLAN_REVISION; rides the todo
     #: reminder into the model context and is checked by the verify gate.
-    #: The model cannot write it (todowrite has no metadata field).
+    #: The model cannot write it (todo has no metadata field).
     PLAN_INTENT_ANCHOR = "plan_intent_anchor"
 
     HITL_PERMANENT = "hitl:permanent"

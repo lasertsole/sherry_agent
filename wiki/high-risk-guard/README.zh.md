@@ -74,7 +74,7 @@ HITL 卡片会在 `interrupt()` 之前冻结会话心跳（`HEARTBEAT_SKIP`）�
 1. 子智能体的 guardrails 返回 `[NEEDS_APPROVAL: keyword=…, tool=…]`；
 2. 子智能体完成；完成消息构造器追加一段 `[SYSTEM: …]` 引导，告诉父智能体用 `question` 并如何恢复；
 3. 父智能体通过 `question` 询问用户（走正常 HITL 卡片）；
-4. 批准后父智能体调用 `taskflow_step(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})`——直接 spawn 则用 `sessions_spawn(approval_context=…)`；
+4. 批准后父智能体调用 `taskflow(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})`——直接 spawn 则用 `sessions_spawn(approval_context=…)`；
 5. 批准被写进**新子智能体自己的**寄存器（`KEYWORD_APPROVALS`），因此只有这次 spawn 能通过该关键字；下一次无关 spawn 仍会询问；
 6. 拒绝时以 `blocked` 恢复该步骤，其依赖保持阻塞。
 

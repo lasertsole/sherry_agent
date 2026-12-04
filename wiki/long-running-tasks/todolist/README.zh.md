@@ -2,7 +2,7 @@
 
 [English](README.md) · **中文** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> 会话级、轻量的规划与纪律层，建立在既有 TaskFlow 系统之上。它**不是任务引擎**，**不是 DAG**，**不实现调度器**。会话级计划由 `todowrite` / `todoread` 管理（通过系统提示词注入，天然免疫压缩）。跨会话、可持久、会派发子代理的执行由 **TaskFlow** 承担（`depends_on`、`blocked/ready/dispatched/done`、`taskflow_step(action="dispatch")`、`taskflow_step(action="wait_all")`）。两层用 `flow_id` / `step_id` 关联；同一份状态只有一个权威源，不跨层复制。
+> 会话级、轻量的规划与纪律层，建立在既有 TaskFlow 系统之上。它**不是任务引擎**，**不是 DAG**，**不实现调度器**。会话级计划由 `todo` / `todo` 管理（通过系统提示词注入，天然免疫压缩）。跨会话、可持久、会派发子代理的执行由 **TaskFlow** 承担（`depends_on`、`blocked/ready/dispatched/done`、`taskflow(action="dispatch")`、`taskflow(action="wait_all")`）。两层用 `flow_id` / `step_id` 关联；同一份状态只有一个权威源，不跨层复制。
 
 ---
 
@@ -44,7 +44,7 @@
 | 持久化   | `registry.db`（`todos` 表）                                | `registry.db`（`task_flows` 表）+ flow `state_json`                                                |
 | 注入方式 | 系统提示词 block（每次压缩后重建，天然免疫压缩）    | 工具返回文本（`taskflow_inspect(action="summary")` 回读）                                                   |
 | 主要职责 | 计划、可见性、纪律强制（E1–E7）                     | 依赖满足、阻塞/解锁、并行派发、有界等待、结果注入                                         |
-| 是否调度 | 否                                                  | 是（`taskflow_step(action="run_task")` / `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` / `taskflow_step(action="resume")`） |
+| 是否调度 | 否                                                  | 是（`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`） |
 
 一句话：**规划与纪律层负责"想清楚、盯住、逼完成"，TaskFlow 负责"真的跑、跨会话、管依赖"。**
 
@@ -52,8 +52,8 @@
 
 | 关注点                       | 权威源                | 说明                                                   |
 | ---------------------------- | --------------------- | ------------------------------------------------------ |
-| todo 是否完成                | `registry.db`            | 只有 `todowrite` 能改 todo 状态                        |
-| step 是否完成 / 依赖是否满足 | TaskFlow `state_json` | 只有 `taskflow_step(action="resume")` 能把 step 标 `done` 并解锁后继  |
+| todo 是否完成                | `registry.db`            | 只有 `todo` 能改 todo 状态                        |
+| step 是否完成 / 依赖是否满足 | TaskFlow `state_json` | 只有 `taskflow(action="resume")` 能把 step 标 `done` 并解锁后继  |
 | 子会话是否还在跑             | subagent registry     | `get_run_by_child_session_key` + `is_live_unended_run` |
 | 计划文件进度（checkbox）     | `workspace/sessions/<session_id>/plans/*.md`     | orchestrator 编辑 `- [ ]` → `- [x]`                    |
 | 执行证据                     | `src/data/registry.db` (`evidence_events` table)   | SQLite `EvidenceLedger`（共享，WAL，保留期/清理）       |
@@ -88,7 +88,7 @@ Plan (workspace/sessions/<session_id>/plans/*.md)
 
 "Wave"是**计划文件里的叙述单位**，不是 todolist 的调度数据结构。真正"什么时候能派发下一个"由 TaskFlow 的 `depends_on` + `blocked/ready` 决定。
 
-**历史准则**（`ulw-execute` 技能，2026-12-02 与 `todolist` / `taskflow` 技能一同退役）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 你不写代码，不编辑产品文件，每个实现单元必须委派给派生的子代理。当前引导**并不**强制此准则：小范围、界定清晰的改动主代理可直接实现，仅在更快或更安全时委派（`agent/middlewares/task_intent/core.py`）；操作约定由工具 schema 与 `todowrite` 的 fan-out 提醒承载。
+**历史准则**（`ulw-execute` 技能，2026-12-02 与 `todolist` / `taskflow` 技能一同退役）：YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER. 你不写代码，不编辑产品文件，每个实现单元必须委派给派生的子代理。当前引导**并不**强制此准则：小范围、界定清晰的改动主代理可直接实现，仅在更快或更安全时委派（`agent/middlewares/task_intent/core.py`）；操作约定由工具 schema 与 `todo` 的 fan-out 提醒承载。
 
 不依赖模型自觉，通过 7 层强制形成闭环：
 
@@ -127,12 +127,12 @@ Layer 7  │ 实时通信层         │ WS: todo_updated 推送 + todo_refresh 
 Layer 6  │ 压缩保护层 ★      │ DynamicReminderMiddleware 每轮以 system-reminder 注入当前 todos + boulder
 Layer 5  │ DAG 执行层 ★      │ 由 TaskFlow 提供: depends_on + blocked/ready/dispatched/done（本层不实现）
 Layer 4  │ 编排执行层 ★      │ plan → todos → taskflow 派发 / sessions_spawn → verify      
-Layer 3  │ 工具层            │ todowrite + todoread（DAG 由 taskflow_* 工具家族执行）
+Layer 3  │ 工具层            │ todo + todo（DAG 由 taskflow_* 工具家族执行）
 Layer 2  │ 服务层            │ TodoService（EvidenceLedger 已移到 `pub_base/` 并共享；DAG 状态查询委派 TaskFlow）
 Layer 1  │ 数据存储层         │ registry.db (WAL, todos + evidence tables) + boulder.json + plans/*.md
 ─────────│──────────────────│
 E1       │ 系统提示词强制     │ AGENTS.md: MANDATORY orchestrator doctrine
-E2       │ 工具描述强制       │ todowrite docstring 格式规则
+E2       │ 工具描述强制       │ todo docstring 格式规则
 E3       │ 续作强制器 ★★     │ after_agent 中间件: idle+未完成→自动续作（含退避/停滞/abort/恢复）
 E4       │ 转换屏障 ★        │ TaskFlow step 未 done / subagent 运行中禁止标 completed
 E5       │ Sisyphus 验证 ★★  │ 仅为教条：DoneClaim → AdversarialVerify → FullyDone（运行时门 = 证据 drain）
@@ -196,7 +196,7 @@ async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
 
 ## 工具层
 
-### todowrite — 全量替换或局部修改
+### todo — 全量替换或局部修改
 
 每条 todo 都有稳定的 `todo_id`，在 system reminder 和读回 JSON 中显示为 `#N`。`position` 只决定显示顺序；局部 action 用 `todo_id` 定位，插入不会让 id 漂移。
 
@@ -209,11 +209,11 @@ async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
 
 工具仍以 JSON 返回更新后的单行/列表并推送 `todo_updated`；todo_id 不存在时返回当前合法列表（带 `#N`），让模型直接重试。
 
-### todoread — 显式读取
+### todo — 显式读取
 
 ```python
-@tool("todoread")
-async def todoread(session_id: Annotated[str, InjectedState("session_id")] = "") -> str:
+@tool("todo")
+async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> str:
     """Read the current todo list from database. Use when unsure of current state."""
     todos = await service.get_todos(session_id)
     return json.dumps(todos, ensure_ascii=False, indent=2) if todos else "No todos found."
@@ -226,16 +226,16 @@ def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
         t.metadata = {"scope": "main_only"}
-        if t.name == "todowrite":
+        if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
                 "replace", "patch", "reattach", "list_orphans",
             )
-    todowrite.description += _TODOWRITE_FORMAT_RULES  # E2 格式规则
+    todo.description += _TODOWRITE_FORMAT_RULES  # E2 格式规则
     return list(_TODOLIST_TOOLS)
 ```
 
-在 `build_todolist_tools()` 中覆盖 todowrite 描述，注入 MANDATORY 格式规则 + 委派规则：
+在 `build_todolist_tools()` 中覆盖 todo 描述，注入 MANDATORY 格式规则 + 委派规则：
 
 - 每个 todo 标题必须编码 WHERE、WHY、HOW、EXPECTED RESULT。
 - 原子粒度：1-3 次工具调用可完成。
@@ -272,9 +272,9 @@ Phase 2: Create or update Boulder state → 写 boulder.json，注册所有 Phas
 Phase 3: Execute next checkbox（调度全部交给 TaskFlow）
   → 读计划，找到第一个未勾选的 checkbox
   → 分解为 atomic sub-tasks
-  → taskflow_step(action="run_task", flow_id, task, depends_on=[...]) 登记
-  → blocked 不派发；ready 步骤 taskflow_step(action="dispatch") 批量派发
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume")（注入结果，解锁后继）
+  → taskflow(action="run_task", flow_id, task, depends_on=[...]) 登记
+  → blocked 不派发；ready 步骤 taskflow(action="dispatch") 批量派发
+  → taskflow(action="wait_all") → taskflow(action="resume")（注入结果，解锁后继）
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: Verify and record evidence → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: Mark progress → 编辑 checkbox - [ ] → - [x]，不询问是否继续
@@ -282,20 +282,20 @@ Phase 5: Mark progress → 编辑 checkbox - [ ] → - [x]，不询问是否继�
 
 ### 计划 → TaskFlow 的落地方式
 
-1. `taskflow_flow(action="create", flow_id, description, initial_state)` — 建流。
-2. `taskflow_step(action="run_task", flow_id, task, depends_on=[...])` — 登记：无依赖 → `dispatched`；依赖未满足 → `blocked` 不派发；未知依赖 → 报错不改状态。
-3. `taskflow_step(action="resume", flow_id, child_session_key, result)` — 注入结果：step 变 `done`，blocked 依赖解锁为 `ready`。`auto_dispatch=True`（默认）会立即派发整个 ready 集合；传 `auto_dispatch=False` 才只解锁。
-4. `taskflow_step(action="dispatch", flow_id, step_ids)` — 批量并行派发 ready 步骤。
-5. `taskflow_step(action="wait_all", flow_id, timeout, poll_interval)` — 等本流派发的子会话 settle。
-6. `taskflow_flow(action="finish", flow_id, summary)` — 收尾；`taskflow_inspect(action="summary")` 随时回读。
+1. `taskflow(action="create", flow_id, description, initial_state)` — 建流。
+2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — 登记：无依赖 → `dispatched`；依赖未满足 → `blocked` 不派发；未知依赖 → 报错不改状态。
+3. `taskflow(action="resume", flow_id, child_session_key, result)` — 注入结果：step 变 `done`，blocked 依赖解锁为 `ready`。`auto_dispatch=True`（默认）会立即派发整个 ready 集合；传 `auto_dispatch=False` 才只解锁。
+4. `taskflow(action="dispatch", flow_id, step_ids)` — 批量并行派发 ready 步骤。
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 等本流派发的子会话 settle。
+6. `taskflow(action="finish", flow_id, summary)` — 收尾；`taskflow_inspect(action="summary")` 随时回读。
 
 ### step 状态机（TaskFlow 权威定义）
 
 ```
 blocked (依赖未全部 done；run_task 只登记、不派发)
-  → ready (依赖已满足，等待派发；由 taskflow_step(action="resume") 解锁)
+  → ready (依赖已满足，等待派发；由 taskflow(action="resume") 解锁)
   → dispatched (已派发 detached 子会话，child_session_key 落库)
-  → done (已通过 taskflow_step(action="resume") 把子会话结果注入流状态)
+  → done (已通过 taskflow(action="resume") 把子会话结果注入流状态)
 ```
 
 ### 计划层概念 → TaskFlow 能力映射
@@ -305,18 +305,18 @@ blocked (依赖未全部 done；run_task 只登记、不派发)
 | Checkbox 之间的依赖  | step 的 `depends_on`（step-id 列表）                              |
 | Wave / 波次          | 不显式建 wave；`ready` 状态等价于"当前波次"                       |
 | 节点状态             | `status ∈ {blocked, ready, dispatched, done}` 在 `state_json`     |
-| Frontier             | `ready` 状态 + `taskflow_step(action="dispatch")` 校验 `deps_satisfied`          |
-| 依赖未满足时阻塞     | `taskflow_step(action="run_task", ..., depends_on=[...])` 记 `blocked`，不 spawn |
-| 完成一个节点解锁后继 | `taskflow_step(action="resume")` 标 `done` + `unlock_dependents`                 |
-| 并行派发             | `taskflow_step(action="dispatch", flow_id, step_ids)` 批量派发 ready 步骤        |
-| 等待并行子会话       | `taskflow_step(action="wait_all", ...)` 按 flow 范围有界轮询                     |
+| Frontier             | `ready` 状态 + `taskflow(action="dispatch")` 校验 `deps_satisfied`          |
+| 依赖未满足时阻塞     | `taskflow(action="run_task", ..., depends_on=[...])` 记 `blocked`，不 spawn |
+| 完成一个节点解锁后继 | `taskflow(action="resume")` 标 `done` + `unlock_dependents`                 |
+| 并行派发             | `taskflow(action="dispatch", flow_id, step_ids)` 批量派发 ready 步骤        |
+| 等待并行子会话       | `taskflow(action="wait_all", ...)` 按 flow 范围有界轮询                     |
 | 回读 DAG 状态        | `taskflow_inspect(action="summary", flow_id)` 渲染每步 status/depends_on + 计数     |
 
 ### 并行投递通道决策
 
 | 拓扑                    | 条件                  | 策略                                        |
 | ----------------------- | --------------------- | ------------------------------------------- |
-| 独立通道 → 并行 workers | 分离文件，无共享契约  | 一次并行 spawn burst（`taskflow_step(action="dispatch")`） |
+| 独立通道 → 并行 workers | 分离文件，无共享契约  | 一次并行 spawn burst（`taskflow(action="dispatch")`） |
 | 有序依赖通道 → 波次串行 | C 需要 A 和 B 先完成  | 等前置 step `done` 后执行（`depends_on` + `resume` 解锁） |
 | 重叠通道 → team         | 同模块/契约，并发更快 | 串行化或手动协调                            |
 

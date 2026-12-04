@@ -25,7 +25,7 @@ _TASK_STOP_WORDS = frozenset(
 )
 
 #: Planning/orchestration calls are the agent's own working set — unscored.
-_TOOL_UNSCORED = frozenset({"question", "todowrite", "todoread", "taskflow_flow", "taskflow_step"})
+_TOOL_UNSCORED = frozenset({"question", "todo", "todo", "taskflow", "taskflow"})
 
 
 class ContextAnalyzer:

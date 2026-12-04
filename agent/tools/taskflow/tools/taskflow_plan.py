@@ -181,7 +181,7 @@ async def taskflow_plan(
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
             "nothing new was created. Inspect with taskflow_inspect(action='summary'); dispatch any "
-            "step that is still ready with taskflow_step(action='dispatch')."
+            "step that is still ready with taskflow(action='dispatch')."
         )
 
     # Refuse BEFORE spending a planner call: the flow could not be created anyway.
@@ -249,7 +249,7 @@ async def taskflow_plan(
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
             "nothing new was created. Inspect with taskflow_inspect(action='summary'); dispatch any "
-            "step that is still ready with taskflow_step(action='dispatch')."
+            "step that is still ready with taskflow(action='dispatch')."
         )
 
     # Same entry defense as taskflow_create: a planned flow must own a GC root
@@ -314,8 +314,8 @@ async def taskflow_plan(
         )
     lines.append(
         "Review the plan; dispatch any step that is still ready with "
-        "taskflow_step(action='dispatch', flow_id=..., step_ids=[...]), or change the plan first "
-        "with taskflow_step(action='update_steps')."
+        "taskflow(action='dispatch', flow_id=..., step_ids=[...]), or change the plan first "
+        "with taskflow(action='update_steps')."
     )
     return "\n".join(lines)
 

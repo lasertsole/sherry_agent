@@ -1,7 +1,7 @@
 """Behavior tests for the taskflow tool family and wiring.
 
 Covers the five acceptance checks:
-1. build_main_tools() exposes the three merged taskflow surfaces
+1. build_main_tools() exposes the two merged taskflow surfaces
 2. create -> run_task -> resume -> finish full chain, readable back across a
    simulated restart (fresh connections / new event loop)
 3. concurrent double-write on one flow: exactly one expectedRevision conflict
@@ -38,8 +38,7 @@ taskflow_run_task_module = sys.modules["agent.tools.taskflow.tools.taskflow_run_
 taskflow_dispatch_module = sys.modules["agent.tools.taskflow.tools._dispatch"]
 
 EXPECTED_TOOL_NAMES = [
-    "taskflow_flow",
-    "taskflow_step",
+    "taskflow",
     "taskflow_inspect",
 ]
 
@@ -84,8 +83,7 @@ def test_builder_returns_full_family():
 def test_builder_returns_tools_in_pinned_order():
     tools = build_taskflow_tools()
     assert [t.name for t in tools] == [
-        "taskflow_flow",
-        "taskflow_step",
+        "taskflow",
         "taskflow_inspect",
     ]
     assert all(t.metadata.get("scope") == "main_only" for t in tools)
@@ -113,8 +111,7 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
     for _ in range(2):
         tools = {t.name: t for t in build_taskflow_tools()}
     action_idempotency = {
-        "taskflow_flow": {"create", "plan"},
-        "taskflow_step": {"update_steps", "resume"},
+        "taskflow": {"create", "plan", "update_steps", "resume"},
     }
     for name, tool in tools.items():
         read_only = name in READ_ONLY_TASKFLOW_TOOLS
@@ -347,8 +344,8 @@ def test_family_loads_without_p0_1_wiring():
     server runtime, no spawn-pipeline import at module scope (the dispatch
     entry is a lazy module-level injectable reference)."""
     tools = build_taskflow_tools()
-    assert len(tools) == 3
-    assert all(t.name.startswith("taskflow_") for t in tools)
+    assert len(tools) == 2
+    assert all(t.name.startswith("taskflow") for t in tools)
     # The injection seam exists and can be replaced (used by every dispatch test).
     assert hasattr(taskflow_dispatch_module, "dispatch_child")
 
@@ -554,18 +551,18 @@ def test_subagent_policy_drops_main_only_planning_families(build_main_tools_real
     tools = build_main_tools_real()
     main_names = {t.name for t in tools}
     assert {
-        "taskflow_flow",
-        "taskflow_step",
+        "taskflow",
+        "taskflow",
         "taskflow_inspect",
-        "todowrite",
-        "todoread",
+        "todo",
+        "todo",
     } <= main_names
     assert "knowledge" not in main_names
 
     kept = {t.name for t in apply_tool_policy(tools, None, None)}
 
     assert not any(name.startswith("taskflow_") for name in kept), sorted(kept)
-    assert "todowrite" not in kept and "todoread" not in kept
+    assert "todo" not in kept and "todo" not in kept
 
 
 @pytest.mark.asyncio
@@ -649,7 +646,7 @@ async def test_create_refuses_past_the_step_ceiling(
 
     assert out.startswith("Error:")
     assert "4 steps" in out and "max is 3" in out
-    assert "taskflow_flow(action='plan')" in out
+    assert "taskflow(action='plan')" in out
     assert await store_sqlite.get_flow("flow-big", _SESSION) is None, "nothing was created"
 
 

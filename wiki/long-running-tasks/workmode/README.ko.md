@@ -13,7 +13,7 @@
 | 의도 분류 입력 라우팅 | 실행 중 사용자 메시지가 작업을 무조건 중단 | `agent/middlewares/task_intent_router/`의 before-agent 미들웨어 | 활성 flow만；fail-open |
 | 워치독 + 데드락 감지 | 정지·공전하는 flow를 아무도 발견하지 못함 | `agent/tools/taskflow/watchdog.py`，하위 에이전트 sweeper가 검사 | 경고만, flow를 변경하지 않음 |
 | 점수 기반 자기 평가 재실행 | 이진 judge에 품질 구배와 재시도 상한이 없음 | `step_judge.py::judge_step_self_eval` ＋ resume 소비 | 단계별 opt-in（`self_evaluate`） |
-| 계획 템플릿 재사용 | 같은 분해를 매번 처음부터 다시 만듦 | `agent/tools/taskflow/template_store.py`、`taskflow_flow` 액션 | opt-in 액션 |
+| 계획 템플릿 재사용 | 같은 분해를 매번 처음부터 다시 만듦 | `agent/tools/taskflow/template_store.py`、`taskflow` 액션 | opt-in 액션 |
 | plan/environment 이중 파일 | 작업 사실（경로／스택／제약／자격 증명 참조）이 대화에 흩어짐 | flow `state["environment"]` → 자식 시스템 프롬프트 | 비면 프롬프트 불변 |
 
 다섯 가지 모두 **추가적**입니다。활성 flow, `self_evaluate`, 템플릿 액션, `environment`가 없으면 동작은 이전과 바이트 단위로 동일합니다。
@@ -28,7 +28,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 | 의도 | 트리거 | 라우트 |
 | :--- | :--- | :--- |
-| `CANCEL` | 명확한 중지어（`停下`、`cancel`、`やめて`、`중단`） | `taskflow_flow(action="cancel")`로 모든 활성 flow 취소 후 짧은 알림 주입 |
+| `CANCEL` | 명확한 중지어（`停下`、`cancel`、`やめて`、`중단`） | `taskflow(action="cancel")`로 모든 활성 flow 취소 후 짧은 알림 주입 |
 | `SOFT_PREEMPT` | "잠깐／방향 조정"류 표현 | 다음 turn에 advisory steering 주입；실행 중 단계는 취소·중단하지 않음 |
 | `RESUME` / `CONTINUE` | HITL 응답 또는 작업 보충 | 무동작——기존 turn／HITL 경로가 처리 |
 | `NEW` | 명백히 무관한 새 주제 | advisory steering；서버측 대기 입력이 권위 있는 큐로 유지 |
@@ -70,7 +70,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 `agent/tools/taskflow/template_store.py`는 완료된 flow의 **분해 구조**（step id、작업、의존、기능 역할、judge／validation 기준、response schema）를 `APP_HOME/taskflow_templates/<name>.json`（`config.path.TASKFLOW_TEMPLATES_DIR`）에 저장합니다。런타임 필드（자식 세션 key、결과、revision、타임스탬프）는 허용 목록으로 제거되므로 템플릿은 재실행을 기다리는 빈 껍데기이며 지난 실행의 리플레이가 아닙니다。
 
-두 `taskflow_flow` 액션이 노출합니다：
+두 `taskflow` 액션이 노출합니다：
 
 - `save_as_template(flow_id, name, description="")` —— flow의 step 구조를 원자 기록（파일 잠금＋`tempfile`＋`os.replace`）。
 - `load_from_template(name, flow_id, description="")` —— 템플릿의 step 구조로 새 flow를 만들고 todo 루트를 묶음。
@@ -83,7 +83,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 ## 5. plan/environment 이중 파일
 
-flow 생성 시 `taskflow_flow(action="create", environment={...})`를 지정할 수 있습니다。사전은 `state["environment"]`에 그대로 저장되고（`taskflow_create.py`）, 자격 증명은 참조（`keychain://...`）로 유지되며 해석되지 않습니다。`store_sqlite.get_flow_environment_sync(flow_id)`가 전역 고유 flow id로 다시 읽습니다。
+flow 생성 시 `taskflow(action="create", environment={...})`를 지정할 수 있습니다。사전은 `state["environment"]`에 그대로 저장되고（`taskflow_create.py`）, 자격 증명은 참조（`keychain://...`）로 유지되며 해석되지 않습니다。`store_sqlite.get_flow_environment_sync(flow_id)`가 전역 고유 flow id로 다시 읽습니다。
 
 step 파발 시 `_dispatch.dispatch_child()`는 명시적으로 전달된 `environment`를 우선하고, 없으면 소속 flow의 environment를 읽어 `spawn_subagent_direct()`에 전달합니다。`SpawnRequest.environment`가 `SubagentPromptContext`로 옮기고, `agent/tools/subagent/spawn/system_prompt.py`의 `_render_environment_section()`이 역할 지시 **뒤**, 규칙 **앞**에 `## Task Environment` 블록을 그립니다。문자열이 아닌 값은 JSON으로 렌더링되고, 값 중 `credential_ref`가 있으면 이는 승인된 자격 증명 도구로 해석하는 참조이며 바로 쓸 비밀이 아니라고 자식에게 알립니다。
 

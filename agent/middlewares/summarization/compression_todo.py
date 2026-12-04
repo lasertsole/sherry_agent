@@ -25,8 +25,8 @@ from .background_scaffold import _create_background_review_agent
 _COMPRESSION_TODO_LOCK_KEY = StateKey.COMPRESSION_TODO_UPDATE_LOCK
 
 
-# Metadata marker admitted by the fork's tool gate. The REAL ``todowrite``
-# tool carries it (agent/tools/todolist/tools/__init__.py); ``todoread`` does
+# Metadata marker admitted by the fork's tool gate. The REAL ``todo``
+# tool carries it (agent/tools/todolist/tools/__init__.py); ``todo`` does
 # not — the fork may only MUTATE the list, it already receives it in the prompt.
 _COMPRESSION_TODO_METADATA_KEY = "todo_update"
 
@@ -41,13 +41,13 @@ _COMPRESSION_TODO_PROMPT = (
     "The conversation history was just compressed. The request that follows "
     "carries the discarded conversation slice and the current todo list.\n\n"
     "Reconcile the todo list with the ACTUAL progress evidenced in the "
-    "discarded slice by calling `todowrite` — it is the only tool available "
+    "discarded slice by calling `todo` — it is the only tool available "
     "to you:\n"
     '1. Mark items that were actually finished as "completed" and items that '
     'were abandoned or superseded as "cancelled".\n'
     '2. Add newly discovered work as "pending" items — never invent work that '
     "the discarded slice does not evidence.\n"
-    "3. Write the COMPLETE list back in one `todowrite` call (full "
+    "3. Write the COMPLETE list back in one `todo` call (full "
     "replacement, not a delta).\n"
     "4. For items you keep, preserve their existing field semantics exactly: "
     "priority / category / delegation / plan_ref / flow_id / step_id stay as "
@@ -71,7 +71,7 @@ _COMPRESSION_TODO_CONTEXT_TEMPLATE = """## Discarded conversation slice (just co
 {todos}
 </current_todos>
 
-Update the session todo list now with `todowrite`, passing the complete \
+Update the session todo list now with `todo`, passing the complete \
 replacement list."""
 
 
@@ -81,10 +81,10 @@ _COMPRESSION_TODO_TASKS: set[asyncio.Task[None]] = set()
 
 
 def _build_main_session_todowrite(main_session_id: str) -> BaseTool:
-    """Bound ``todowrite`` shim that always writes the MAIN session's todos.
+    """Bound ``todo`` shim that always writes the MAIN session's todos.
 
     The fork graph runs under a derived session key (engine-state isolation), so
-    the state-injected real ``todowrite`` would resolve the wrong session and
+    the state-injected real ``todo`` would resolve the wrong session and
     could not see the main session at all. This shim reuses the real tool's
     ``args_schema`` and ``description`` verbatim — zero schema drift: the
     injected ``session_id`` (the DERIVED key) is dropped, every other field is
@@ -96,7 +96,7 @@ def _build_main_session_todowrite(main_session_id: str) -> BaseTool:
     from agent.tools.todolist.tools import build_todolist_tools
     from langchain_core.tools import StructuredTool
 
-    real_todowrite = next(t for t in build_todolist_tools() if t.name == "todowrite")
+    real_todowrite = next(t for t in build_todolist_tools() if t.name == "todo")
 
     async def _todowrite(**kwargs: Any) -> str:
         kwargs.pop("session_id", None)
@@ -122,7 +122,7 @@ async def update_todos_from_compaction(session_id: str, discarded_messages: Sequ
 
     Runs a dedicated background-review agent whose system prompt is
     :data:`_COMPRESSION_TODO_PROMPT` and whose tool set is exactly the
-    metadata-marked ``todowrite`` shim bound to the main session.
+    metadata-marked ``todo`` shim bound to the main session.
 
     Engine-state isolation: the fork graph runs under the derived session key
     ``f"{session_id}::compression-todo"`` so IterationBudget / ToolGuardrails /

@@ -1,12 +1,12 @@
-"""Wiring + todoread behavior for the todolist tool family.
+"""Wiring + read action for the merged ``todo`` tool family.
 
 Covers acceptance checks:
-1. ``build_main_tools()`` exposes todowrite AND todoread AND still exposes the
-   ten taskflow_* tools (registration ADDS, never replaces).
-2. every todolist tool carries ``handle_tool_error=True`` and
-   ``metadata={"scope": "main_only"}``.
-3. todoread returns the JSON list, or ``"No todos found."`` when empty.
-4. the builder appends the ``_TODOWRITE_FORMAT_RULES`` block to the todowrite
+1. ``build_main_tools()`` exposes ``todo`` and the two merged TaskFlow tools
+   (``taskflow`` + ``taskflow_inspect``).
+2. the single tool carries ``handle_tool_error=True`` and a complete metadata
+   contract (``scope=main_only``, mixed read/write).
+3. ``todo(action="read")`` returns the JSON list, or ``"No todos found."`` when empty.
+4. the builder appends the ``_TODOWRITE_FORMAT_RULES`` block to the ``todo``
    description, exactly once (idempotent across repeated builds).
 
 ``build_main_tools_real`` is the stub-tolerant loader from conftest: the real
@@ -22,11 +22,10 @@ import pytest
 from agent.tools.todolist.tools import build_todolist_tools
 
 tools_module = sys.modules["agent.tools.todolist.tools"]
-todoread_module = sys.modules["agent.tools.todolist.tools.todoread"]
+service_module = sys.modules["agent.tools.todolist.service"]
 
 _TASKFLOW_NAMES = [
-    "taskflow_flow",
-    "taskflow_step",
+    "taskflow",
     "taskflow_inspect",
 ]
 
@@ -37,43 +36,40 @@ def test_build_main_tools_contains_todolist_and_taskflow(build_main_tools_real):
     """Given the main toolset, When built, Then it has both families."""
     names = [t.name for t in build_main_tools_real()]
 
-    assert "todowrite" in names
-    assert "todoread" in names
+    assert "todo" in names
     for taskflow_name in _TASKFLOW_NAMES:
         assert taskflow_name in names, f"taskflow family was dropped: {taskflow_name} missing"
+    assert "todowrite" not in names
+    assert "todoread" not in names
+    assert "taskflow_flow" not in names
+    assert "taskflow_step" not in names
 
 
-def test_builder_returns_both_tools_with_metadata_and_handle_tool_error():
+def test_builder_returns_one_tool_with_metadata_and_handle_tool_error():
     tools = build_todolist_tools()
-    assert [t.name for t in tools] == ["todowrite", "todoread"]
+    assert [t.name for t in tools] == ["todo"]
     for tool in tools:
         assert tool.handle_tool_error is True, f"{tool.name} missing handle_tool_error"
         assert tool.metadata.get("scope") == "main_only", f"{tool.name} scope mismatch"
 
 
 def test_metadata_declares_idempotency_and_preserves_todo_update():
-    """Given the todolist family, When built, Then read is repeat-safe and
-    todowrite declares its repeat-safe actions; the nudge marker survives."""
+    """The mixed tool declares per-action repeat safety and the nudge marker."""
     tools = {t.name: t for t in build_todolist_tools()}
+    todo = tools["todo"]
 
-    assert tools["todoread"].metadata["idempotent"] is True
-    assert tools["todowrite"].metadata["idempotent"] is False
-    assert set(tools["todowrite"].metadata["idempotent_actions"]) == {
+    assert todo.metadata["idempotent"] is False
+    assert todo.metadata["concurrent_safe"] is False
+    assert todo.metadata["side_effect_scope"] == "session"
+    assert set(todo.metadata["idempotent_actions"]) == {
         "replace",
         "patch",
         "reattach",
         "list_orphans",
+        "read",
     }
-    assert tools["todowrite"].metadata["todo_update"] is True
-    assert tools["todoread"].metadata == {
-        "scope": "main_only",
-        "idempotent": True,
-        "side_effect_scope": "none",
-        "concurrent_safe": True,
-        "compactable": False,
-        "prune_summary": "todo",
-    }
-    assert tools["todowrite"].metadata == {
+    assert todo.metadata["todo_update"] is True
+    assert todo.metadata == {
         "scope": "main_only",
         "idempotent": False,
         "side_effect_scope": "session",
@@ -81,6 +77,7 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
         "idempotent_actions": (
             "list_orphans",
             "patch",
+            "read",
             "reattach",
             "replace",
         ),
@@ -90,10 +87,10 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
     }
 
 
-def test_todowrite_description_includes_e2_rules_exactly_once():
+def test_todo_description_includes_e2_rules_exactly_once():
     """The format block is appended once, even across repeated builds."""
     built = {t.name: t for t in build_todolist_tools()}
-    description = built["todowrite"].description
+    description = built["todo"].description
 
     assert description.endswith(tools_module._TODOWRITE_FORMAT_RULES)
     assert description.count(tools_module._TODOWRITE_FORMAT_RULES) == 1
@@ -106,34 +103,34 @@ def test_todowrite_description_includes_e2_rules_exactly_once():
     assert "step_id" in description
 
     # Idempotent: a second build must not duplicate the appended block.
-    again = {t.name: t for t in build_todolist_tools()}["todowrite"].description
+    again = {t.name: t for t in build_todolist_tools()}["todo"].description
     assert again == description
     assert again.count(tools_module._TODOWRITE_FORMAT_RULES) == 1
 
 
 @pytest.mark.asyncio
-async def test_todoread_returns_no_todos_found_when_empty(monkeypatch: pytest.MonkeyPatch):
+async def test_todo_read_returns_no_todos_found_when_empty(monkeypatch: pytest.MonkeyPatch):
     async def _empty(_session_id: str) -> list[dict]:
         return []
 
-    monkeypatch.setattr(todoread_module.service.TodoService, "get_todos", staticmethod(_empty))
+    monkeypatch.setattr(service_module.TodoService, "get_todos", staticmethod(_empty))
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todoread"].coroutine(session_id="sess-empty")
+    output = await tools["todo"].coroutine(action="read", session_id="sess-empty")
 
     assert output == "No todos found."
 
 
 @pytest.mark.asyncio
-async def test_todoread_returns_json_list_when_populated(monkeypatch: pytest.MonkeyPatch):
+async def test_todo_read_returns_json_list_when_populated(monkeypatch: pytest.MonkeyPatch):
     todos = [{"content": "step", "status": "in_progress", "priority": "high"}]
 
     async def _populated(_session_id: str) -> list[dict]:
         return todos
 
-    monkeypatch.setattr(todoread_module.service.TodoService, "get_todos", staticmethod(_populated))
+    monkeypatch.setattr(service_module.TodoService, "get_todos", staticmethod(_populated))
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todoread"].coroutine(session_id="sess-full")
+    output = await tools["todo"].coroutine(action="read", session_id="sess-full")
 
     assert json.loads(output) == todos

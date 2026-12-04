@@ -483,7 +483,7 @@ def _build_taskflow_block(session_id: str) -> str:
                         ids = ",".join(f"'{step.get('step_id', '?')}'" for step in failed)
                         hints.append(
                             f"dispatch failed: {_ready_step_items(failed)} — retry via "
-                            f"taskflow_step(action='dispatch', step_ids=[{ids}])"
+                            f"taskflow(action='dispatch', step_ids=[{ids}])"
                         )
                     if pending:
                         hints.append(f"pending auto-dispatch: {len(pending)} step(s)")
