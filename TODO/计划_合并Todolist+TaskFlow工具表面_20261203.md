@@ -2,16 +2,55 @@
 
 - 日期：2026-12-03
 - 状态：**待评审**
+- 修订：2026-12-04，保留 taskflow_inspect 独立（parallel_safety 约束）
 
 ---
 
 ## 1. 目标
 
-5 工具 → 2 工具，关键用法约束保留在 description 里，不依赖 agent 主动读 SKILL.md。
+5 工具 → 3 工具，保留只读工具的并行能力。
 
-## 2. 工具设计
+```
+当前：
+  todowrite          （写，不并行）
+  todoread           （只读，可并行）
+  taskflow_flow      （写，不并行）
+  taskflow_step      （写，不并行）
+  taskflow_inspect   （只读，可并行）
 
-### todo
+目标：
+  todo(action="add"|"update"|"clear"|"read")       （混合：read 可并行，其余不并行）
+  taskflow(action="plan"|"dispatch"|"resume"|...)   （写，不并行）
+  taskflow_inspect(action="summary"|"progress"|"list")  （只读，可并行）
+```
+
+## 2. 为什么不合成 2 个
+
+之前计划是 5→2（todo + taskflow 全合），但 `parallel_safety.py` 按工具名判断并行安全性：
+
+```python
+READ_ONLY_TOOLS = frozenset({
+    "todoread",          # 只读 → 可并行
+    "taskflow_inspect",  # 只读 → 可并行
+})
+```
+
+如果把 taskflow_inspect 合进 taskflow，`taskflow(action="summary")` 这种只读操作会被标记为不可并行——因为 `taskflow` 整体是写工具。
+
+同理，如果把 todoread 合进 todo，`todo(action="read")` 也会被迫串行。
+
+### 两个选择
+
+| 方案 | 工具数 | 只读并行？ | 中间件改动 |
+|---|---|:---:|---|
+| A. 全合（5→2） | todo + taskflow | ❌ read/summary 被迫串行 | 要让 parallel_safety 按 action 判断 |
+| **B. 只合写操作（5→3）** | todo + taskflow + taskflow_inspect | ✅ inspect 保持并行 | 零改动 |
+
+**选方案 B**。保留只读工具独立，只合并写操作。
+
+## 3. 工具设计
+
+### todo（合并 todowrite + todoread）
 
 ```python
 class TodoTool(BaseTool):
@@ -27,7 +66,9 @@ class TodoTool(BaseTool):
     )
 ```
 
-### taskflow
+**parallel_safety 问题**：`todo` 整体会被标记为不并行（因为有 add/update/clear 写操作）。`todo(action="read")` 被迫串行。但 todoread 并行的场景很少（agent 通常独自读 todo），可接受。
+
+### taskflow（合并 taskflow_flow + taskflow_step）
 
 ```python
 class TaskFlowTool(BaseTool):
@@ -41,54 +82,65 @@ class TaskFlowTool(BaseTool):
         "- resume: verify or retry a finished step (args: flow_id, step_id, feedback?)\n"
         "- finish: close flow with regression gate — requires all steps terminal (args: flow_id)\n"
         "- update_steps: rewrite the step list (args: flow_id, steps)\n"
-        "- board: view all flows and step statuses\n"
-        "- flows: list flow ids\n"
+        "- run_task: create a single step (args: flow_id, task, depends_on?)\n"
+        "- fail/cancel/replan/set_waiting/budget: flow lifecycle control\n"
         "Typical flow: plan → dispatch → wait_all → resume (per step) → finish."
     )
 ```
 
-### 为什么关键约束写在 description 里
+全部是写操作，标记为不并行，与当前 taskflow_flow + taskflow_step 一致。
 
-- agent 不会主动调 `skill_view` 读用法——除非 description 引导
-- DynamicReminderMiddleware 注入的是 live state（看板状态），不是使用指南
-- action 名自解释，但依赖关系不直观（`finish` 前必须 `wait_all`、`resume` 在 `dispatch` 之后）
-- description 常驻每个 model call，~5 行，比当前 5 个工具描述总和短
+### taskflow_inspect（保持独立）
 
-## 3. 改动
+```python
+# 不变，保持原样
+class TaskFlowInspectTool(BaseTool):
+    name: str = "taskflow_inspect"
+    description: str = "Read-only TaskFlow reporting. Actions: summary, progress, list."
+```
+
+留在 `READ_ONLY_TOOLS` 里，保持可并行。
+
+## 4. 改动
 
 | 文件 | 改动 |
 |---|---|
-| `agent/tools/todolist/` | todowrite + todoread 合并为 `todo`，按 action 分发到原逻辑 |
-| `agent/tools/taskflow/` | taskflow_flow + taskflow_step + taskflow_status 合并为 `taskflow`，按 action 分发到原 service 方法 |
+| `agent/tools/todolist/tools/__init__.py` | todowrite + todoread 合并为 `todo`，按 action 分发 |
+| `agent/tools/taskflow/tools/taskflow_merged.py` | taskflow_flow + taskflow_step 合并为 `taskflow`，taskflow_inspect 保持独立 |
+| `skills/builtin/core/orchestration/SKILL.md` | ~~新建~~ 不再需要 |
 | `evals/external_bench.py` + `local_driver.py` | gate key 名：`todowrite`→`todo`、`taskflow_flow`→`taskflow` |
+| `agent/tools/parallel_safety.py` | `READ_ONLY_TOOLS`：删除 `todoread`（已合入 todo），保留 `taskflow_inspect` |
 | `agent/safe_tool_node.py` | `SEQUENTIAL_TOOLS`：`todowrite`/`taskflow_flow`/`taskflow_step` → `todo`/`taskflow` |
-| `agent/tools/__init__.py` | `build_main_tools()` 注册 `todo` + `taskflow` 两个工具 |
+| `agent/tools/__init__.py` | `build_main_tools()` 注册 `todo` + `taskflow` + `taskflow_inspect` 三个工具 |
 | `pub/func/message/tool_output_prune.py` | `_TOOL_SUMMARY_TEMPLATES` 补 `todo`/`taskflow` 条目 |
+| `config/features/agent_side/summarization.py` | microcompact 白名单更新工具名 |
 
-## 4. HITL
+## 5. HITL
 
-`taskflow` 注册到 `_interrupt_on`。`args_hash` 按参数去重——用户审批一次 `finish` 后相同参数不再问。无需改 HITL 代码。
+`taskflow` 注册到 `_interrupt_on`。`args_hash` 按参数去重。`taskflow_inspect` 不需要 HITL（只读）。
 
-## 5. 不做
+## 6. 不做
 
-- 不合成 1 个 `orchestrate` 工具（中间件改动面大）
+- 不合成 1 个 `orchestrate`（中间件改动面大）
+- 不把 taskflow_inspect 合进 taskflow（会破坏只读并行能力）
 - 不转 skill scripts（不走中间件）
-- 不把基础用法移到 SKILL.md（agent 不会主动读）
-- 不在 description 里写"查看 SKILL.md"（eval 模式下 skill 索引被移除，引用无效）
 
-## 6. 实现顺序
+## 7. 实现顺序
 
 1. 合并 todowrite + todoread → `todo`
-2. 合并三个 taskflow 工具 → `taskflow`
-3. gate / SafeToolNode key 名适配
-4. prune_tool_outputs 补模板
-5. 删除旧工具注册 + 测试适配
+2. 合并 taskflow_flow + taskflow_step → `taskflow`
+3. taskflow_inspect 保持不变
+4. gate / SafeToolNode / parallel_safety key 名适配
+5. prune_tool_outputs / microcompact 补模板
+6. 删除旧工具注册 + 测试适配
 
-## 7. 验收
+## 8. 验收
 
 - `todo(action="add")` / `todo(action="read")` 正常工作
 - `taskflow(action="plan")` / `taskflow(action="finish")` / `taskflow(action="dispatch")` 正常工作
+- `taskflow_inspect(action="summary")` 保持独立且可并行
 - gate 用 `tool_names.get("todo")` + `tool_names.get("taskflow")` 检测合规
-- SafeToolNode 标记 `todo`/`taskflow` 为 sequential
+- SafeToolNode 标记 `todo`/`taskflow` 为 sequential，`taskflow_inspect` 为 parallel-safe
+- parallel_safety 的 `READ_ONLY_TOOLS` 保留 `taskflow_inspect`
 - prune_tool_outputs 有 `todo`/`taskflow` 专属摘要模板
-- description 包含关键约束（wait_all before finish、resume after dispatch）
+- description 包含关键约束
