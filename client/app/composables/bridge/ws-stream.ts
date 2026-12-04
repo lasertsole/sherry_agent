@@ -23,12 +23,11 @@ import { acquireAgentSocket } from './agent-socket';
  * Browser mode: stream agent chat over the shared per-session WebSocket
  * (`/sessions/agent/ws`).
  *
- * Protocol (frozen):
+ * Protocol:
  * - Send: `{ session_id, msg_id, multi_modal_message: {...} }` (`msg_id` required).
  * - Stop / HITL response: `{ type: "stop" | "hitl_response", session_id, ... }`
  *   sent on the SAME socket without closing it.
- * - Server frames: `turn_started`, `chunk`, `queued`, `done`, `error`, `stopped`,
- *   `hitl_request`, `todo_updated`.
+ * - Server frames: see `agent-socket-frames.ts` for the full event set.
  *
  * @param request  The chat payload (must carry a `msg_id`).
  * @param onChunk  Session-level chunk callback (one invocation per `chunk` frame).

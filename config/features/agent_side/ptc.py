@@ -47,7 +47,7 @@ PTC: PtcConfig = {
         "patch_file",
         "terminal",
         "search_files",
-        "web_search",
+        "web",
     ],
     "ptc_prefill_enabled": False,
     "ptc_script_max_bytes": 20_480,

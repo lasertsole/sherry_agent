@@ -52,7 +52,7 @@
 | 签名连击（不看状态） | 同一工具 + 相同参数哈希连续重复，无论结果状态（terminal 用 5） | 3（terminal：5） | 警告预算用尽后，拦截该精确签名 | 每回合最多 WARN 3 次；随后该精确调用在本回合剩余时间内被拦截，签名变化会重置连击 |
 | 结果重复（非幂等工具） | 同一工具在参数不断变化时连续返回逐字节相同的结果（`probe1.py`、`probe2.py`……） | 3 | 6 | 6 次时 HALT |
 
-网络命令失败现在会桥接为工具错误：`curl`/`wget`/`git fetch`/`git clone` 等非零退出码会 raise `ToolException`，经 `handle_tool_error` 变成 `ToolMessage(status="error")`，让 exact-failure 计数生效。本地命令（pytest、编译器、脚本）的非零退出仍作为普通文本返回（`status="success"`），agent 可以读取失败并继续迭代。`web_fetch` 的 HTTP 4xx/5xx 同样 raise。签名连击补上另一个盲区：参数完全相同、结果看似成功的重复。它最多警告 `streak_max_warnings_per_turn` 次；预算用尽后，该精确的工具 + 参数签名会在本回合剩余时间内被拦截，因此反复重跑同一条命令的退化循环无法耗尽整个迭代预算。拦截只作用于该签名——其他参数和工具仍然可用——且绕过恢复模式（重复拦截不应被当作一次性重试放行）。
+网络命令失败现在会桥接为工具错误：`curl`/`wget`/`git fetch`/`git clone` 等非零退出码会 raise `ToolException`，经 `handle_tool_error` 变成 `ToolMessage(status="error")`，让 exact-failure 计数生效。本地命令（pytest、编译器、脚本）的非零退出仍作为普通文本返回（`status="success"`），agent 可以读取失败并继续迭代。`web(fetch)` 的 HTTP 4xx/5xx 同样 raise。签名连击补上另一个盲区：参数完全相同、结果看似成功的重复。它最多警告 `streak_max_warnings_per_turn` 次；预算用尽后，该精确的工具 + 参数签名会在本回合剩余时间内被拦截，因此反复重跑同一条命令的退化循环无法耗尽整个迭代预算。拦截只作用于该签名——其他参数和工具仍然可用——且绕过恢复模式（重复拦截不应被当作一次性重试放行）。
 
 有一个刻意豁免：`read_file` 读取测试文件（路径含 `tests/`、`test_*.py`、`*_test.py`）属于验收反馈，不是无效探查。它不推进签名连击，也不进入 no-progress / 配对路径，方便 agent 在断言失败后重新读取期望值。只有 `read_file` 享受豁免；terminal/search 和源码文件读取仍按正常规则计数。
 

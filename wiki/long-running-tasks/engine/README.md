@@ -81,7 +81,7 @@ blocked ──(deps satisfied)──▶ ready ──(dispatch)──▶ dispatch
 
 ### Tool family (3 grouped tools)
 
-The model-facing family is three grouped dispatchers (`taskflow_flow`, `taskflow_step`, `taskflow_inspect`) over 16 `async` module functions. The module functions stay decorated `@tool("taskflow_…")` and are tagged `metadata={"scope": "main_only"}` and `handle_tool_error=True` by `build_taskflow_tools()`; only the main agent may manage shared flow state, and the subagent tool policy drops the family unconditionally.
+The model-facing family is three grouped dispatchers (`taskflow_flow`, `taskflow_step`, `taskflow_inspect`) over 18 `async` module functions. The module functions stay decorated `@tool("taskflow_…")` and are tagged `metadata={"scope": "main_only"}` and `handle_tool_error=True` by `build_taskflow_tools()`; only the main agent may manage shared flow state, and the subagent tool policy drops the family unconditionally.
 
 | Tool | Purpose |
 | :--- | :--- |

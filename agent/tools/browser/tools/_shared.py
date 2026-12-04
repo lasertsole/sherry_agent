@@ -34,7 +34,7 @@ __all__ = [
 
 #: Opt-in for local/private browser targets (the app's own dev server, a
 #: user's localhost app). Off by default: the browser is a model-controlled
-#: fetch channel and must not become an SSRF path around ``web_fetch``.
+#: fetch channel and must not become an SSRF path around ``web(fetch)``.
 BROWSER_ALLOW_LOCAL_ENV = "SHERRY_BROWSER_ALLOW_LOCAL"
 _TRUTHY = frozenset({"1", "true", "yes", "on"})
 
@@ -46,7 +46,7 @@ def _allow_local_browser() -> bool:
 async def validate_navigation_url(url: str) -> str | None:
     """Why *url* may not be opened in the browser, or ``None`` when it may.
 
-    Mirrors the ``web_fetch`` contract: http(s) only, local/private targets
+    Mirrors the ``web(fetch)`` contract: http(s) only, local/private targets
     gated by ``SHERRY_BROWSER_ALLOW_LOCAL=1``, and everything else resolved
     through the fail-closed public-URL guard. DNS resolution runs in a thread
     so a slow resolver cannot stall the browser event loop.

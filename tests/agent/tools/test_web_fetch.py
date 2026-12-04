@@ -394,18 +394,22 @@ class TestLocalFetchTransport:
 
 
 class TestRegistration:
-    def test_the_tool_is_in_the_main_builders(self):
+    def test_the_fetch_handler_stays_internal(self):
         from agent.tools import _MAIN_TOOLS_BUILDERS
+        from agent.tools.web.web import build_web_tool
         from agent.tools.web.web_fetch import build_web_fetch_tool
 
         # The registry LIST, not ``build_main_tools()``: the subagent test
         # conftest replaces that function with ``lambda: []`` process-wide.
-        assert build_web_fetch_tool in _MAIN_TOOLS_BUILDERS
-        assert build_web_fetch_tool().name == "web_fetch"
+        assert build_web_tool in _MAIN_TOOLS_BUILDERS
+        assert build_web_fetch_tool not in _MAIN_TOOLS_BUILDERS
+        assert build_web_tool().name == "web"
 
-    def test_the_tool_declares_its_guardrail_metadata(self):
-        built = wf.build_web_fetch_tool()
+    def test_the_merged_tool_declares_its_guardrail_metadata(self):
+        from agent.tools.web.web import build_web_tool
 
-        assert built.name == "web_fetch"
+        built = build_web_tool()
+
+        assert built.name == "web"
         assert built.metadata == {"idempotent": False}
         assert built.handle_tool_error is True

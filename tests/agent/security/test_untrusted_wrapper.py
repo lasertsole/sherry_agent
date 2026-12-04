@@ -63,15 +63,14 @@ def test_the_policy_covers_the_tools_that_actually_ship():
     vacuously (or fail, depending on collection order).
     """
     from agent.tools.message_search import build_message_search_tool
-    from agent.tools.web.web_search import build_web_search_tool
+    from agent.tools.web.web import build_web_tool
 
-    shipped = {build_message_search_tool().name, build_web_search_tool().name}
+    shipped = {build_message_search_tool().name, build_web_tool().name}
 
     assert shipped <= UNTRUSTED_TOOL_NAMES, sorted(shipped - set(UNTRUSTED_TOOL_NAMES))
-    # ``tavily_search`` is the name the web-search tool carried before it was
-    # pinned to ``web_search``: it must stay listed so results persisted in older
-    # transcripts keep their fence.
-    assert "tavily_search" in UNTRUSTED_TOOL_NAMES
+    # ``web_search`` / ``tavily_search`` are the names the web surface carried
+    # before the merge: results persisted in older transcripts keep their fence.
+    assert {"web_search", "tavily_search"} <= UNTRUSTED_TOOL_NAMES
 
 
 def test_the_browser_tool_family_is_fenced():

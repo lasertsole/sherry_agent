@@ -102,7 +102,14 @@ export type AgentWsEventType =
    * is the re-run turn's normal frames): `reason` names why the edit was
    * refused (`busy` / `compacted` / `not_found` / ...).
    */
-  | 'edit_message_ack';
+  | 'edit_message_ack'
+  /** Safety-filter decision banner for the current turn. */
+  | 'safety_filter'
+  /** Queue mutations: a cancelled entry or an updated position. */
+  | 'queued_cancelled'
+  | 'queued_updated'
+  /** Acknowledgement of a user-issued "send now" from the queue. */
+  | 'send_now_ack';
 
 /** Chunk type — distinguishes conversational text from tool-call markers. */
 export type AgentChunkType = 'text' | 'reasoning' | 'tool_start' | 'tool_end' | 'tool_result';

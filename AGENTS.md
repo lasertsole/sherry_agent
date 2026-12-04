@@ -81,7 +81,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     together with the dangling-tool-call heal and the CLAIMED-row requeue.)
   ├─ middleware chain (before_agent → before_model → LLM → tools → after_model → after_agent)
   │    system_prompt_injection (@dynamic_prompt) → WorkspaceNotice → PlanModeToolGate → MultimodalProcessor → IterationBudget
-  │    → ToolResultEnrichment → ToolGuardrails → ToolResourceLock → MediaBudgetProjection → UserHooks → ContextEviction(P0-2/P2-4)
+  │    → TokenBudget → ToolResultEnrichment → ToolGuardrails → ToolResourceLock → MediaBudgetProjection → UserHooks → ContextEviction(P0-2/P2-4)
   │    → ToolCallNormalize → PathGuard → SubagentCompletionDrain
   │    → TaskIntent(E7) → DynamicReminderMiddleware → OutputRepetitionGuard → MaxTokensBoost → ThinkingControl → HeartbeatStaleness → HITL
   │    (TaskIntent's intent detection is RULES-ONLY: four-language rules — EN/ZH/JA/KO
@@ -211,8 +211,8 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     first model call therefore sees mid-session FACTS/MEMORY/USER writes;
   │     first turns, unchanged controls, and reload failures keep the cache.
   │
-  ├─ tools: build_main_tools() → taskflow(3 grouped over 16 actions) + todolist(2) + memory + subagent(8)
-  │         + file_tools + web_search + web_fetch + terminal + python_repl + question + ...
+  ├─ tools: build_main_tools() → taskflow(3 grouped over 18 actions) + todolist(2) + memory + subagent(8)
+  │         + file_tools + web (search/fetch actions) + terminal + python_repl + question + ...
   │
   ├─ graph wrappers: apply_graph_wrappers(inner)
   │    → ContextLimitGuard(RepetitionGuard(graph))
@@ -1264,7 +1264,7 @@ feedback. A rejected attempt restores the snapshot and retries with judge feedba
 exhaustion records `skill_review_failed_hash` and leaves the success
 fingerprint untouched. A no-op is allowed only when the judge accepts its reason: a JUSTIFIED no-op passes on `no_op_justified` ALONE (no files changed, so `reusable` / `trigger_quality` / `quality` / `scope_valid` have no content to score) and terminates the review after one judge call; only CHANGED content goes through the full quality chain.
 `handoff-tree.json` remains the raw audit file; `task-*.json` / `wave-*.json` /
-`plan-summary.json` are legacy and the `knowledge` tool/prompt block are retired.
+`plan-summary.json` are legacy; the `knowledge` callable tool is unregistered, while its prompt block and store remain active for LDW replay/repair, skill review and handoff.
 
 `MemoryStore.load_from_store()` reads the active rows ordered
 `created_at ASC, id ASC` (the old top-to-bottom file order) and freezes the
@@ -2448,10 +2448,11 @@ panel — top-right overlay in `ChatBox.vue`, collapsed to a pill by default:
 
 ## Web Search Backends (`agent/tools/web/web_search.py`)
 
-`web_search` is ONE tool over two interchangeable providers — the Tavily branch
-pins `name = "web_search"` (TavilySearch's own default would ship the swap as a
-second tool name), so the model always sees the same tool whatever serves a
-call. Which one serves a call is resolved per call
+`web(action="search", query=…)` is ONE model-facing action over two
+interchangeable providers. The internal Tavily handler pins `name = "web_search"`
+(TavilySearch's own default would ship the swap as a second handler name), while
+the model always sees the merged `web` tool whatever serves a call. Which one
+serves a call is resolved per call
 (`resolve_preferred_backend`): the session's explicit choice
 (`StateKey.SEARCH_BACKEND`, written by the Model Network panel through
 `PUT /sessions/search_backend` and parked/promoted at the turn boundary like the
@@ -2733,8 +2734,9 @@ the routing without a code change.
 
 ## URL Fetching (`agent/tools/web/web_fetch.py`)
 
-`web_fetch(url)` reads ONE http(s) URL and hands it back as markdown — the
-companion to `web_search` (search finds URLs, this reads one). Two branches:
+`web(action="fetch", url=…)` reads ONE http(s) URL and hands it back as markdown
+— the companion to the `search` action (search finds URLs, fetch reads one).
+The internal handler remains `web_fetch`; the model sees only `web`. Two branches:
 
 - **public** (default): `is_public_url` (its own DNS resolution) then
   `safe_fetch` — the same SSRF guard + DNS pinning + per-hop redirect re-check
@@ -2758,9 +2760,10 @@ ever fails), and the output is capped at
 `TOOLS_TIMEOUTS["web_fetch_max_output_chars"]` (50 K chars) — the context
 eviction layer is the second net for whatever still arrives oversized. The tool
 is in the `web` catalogue group with `idempotent: False`; it is not
-`main_only`, but a specialized child only receives it in `general` (inherit)
-mode, since no functional role's allow-list names it. Tests:
-`tests/agent/tools/test_web_fetch.py`.
+`main_only`, but a specialized child receives it only through the merged `web`
+name on the `researcher` / `librarian` allow-lists. Tests:
+`tests/agent/tools/test_web_fetch.py` (handler) and
+`tests/agent/tools/test_web_tools.py` (merged surface).
 
 ## Log Tracing & the Trajectory Ledger (`server/service/trajectory_store.py`)
 
@@ -2872,7 +2875,7 @@ reads failed requests (`min_status`, `include_failures`); with the switch off
 both answer a disabled notice instead of pretending the page was quiet.
 
 Since the 2026-11-09 audit (H5) navigation and reads reuse the
-`web_fetch` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`
+`web(fetch)` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`
 allows http(s) only, refuses local/private/metadata targets unless
 `SHERRY_BROWSER_ALLOW_LOCAL=1`, and resolves public names through
 `is_public_url`; the final URL after a redirect is re-checked, and
@@ -3658,7 +3661,7 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   old probes answered the pre-edit file, so verification must be possible
   again. A scratch `write_file` (a new probe file) does NOT carry the flag.
   ToolGuardrails' failure path also sees network-command errors:
-  terminal `curl`/`wget`/`git fetch` non-zero exits and `web_fetch` HTTP 4xx/5xx
+  terminal `curl`/`wget`/`git fetch` non-zero exits and `web(fetch)` HTTP 4xx/5xx
   raise `ToolException` (`status="error"`), while local test/compile failures
   keep returning their output with `status="success"`.
 - TaskFlow orphan collection is an **unreferenced-flow GC plus liveness** (v3),

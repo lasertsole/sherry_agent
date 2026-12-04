@@ -95,7 +95,7 @@ def _is_relevant(tool: str, args: Any, result_text: str, keywords: list[str]) ->
         if any(word in args_text for word in keywords):
             return True
         return False
-    if tool in {"web_search", "web_fetch", "search_files"}:
+    if tool in {"web", "web_search", "web_fetch", "search_files"}:
         return True
     if tool in {"read_file", "write_file", "patch_file"}:
         return True

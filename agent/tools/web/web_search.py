@@ -1,4 +1,4 @@
-"""``web_search`` — one tool, two interchangeable backends.
+"""Internal ``web_search`` handler — one search surface, two interchangeable backends.
 
 Which backend serves a call is resolved per call:
 
@@ -207,15 +207,16 @@ async def _search_via_searxng(query: str, session_id: str) -> str:
 def _finalize_web_search_tool(tool: BaseTool) -> BaseTool:
     """Pin the one shipped identity every backend branch must share.
 
-    ONE tool name across every branch. ``TavilySearch``'s own default is
-    ``tavily_search``, which would make the backend swap visible as a DIFFERENT
-    tool (the per-session tool selection, the Tools tab and the model's tool
-    list all know this tool as ``web_search``). Transcripts persisted before
-    this rename may still carry ``tavily_search`` — the untrusted-output /
-    redaction sets keep covering that name.
+    ONE internal handler name across every branch. ``TavilySearch``'s own
+    default is ``tavily_search``, which would make the backend swap visible as
+    a DIFFERENT handler. The model now sees the merged ``web`` tool (action
+    ``search``), so this name is an implementation/compatibility identity;
+    transcripts persisted before the merge may still carry ``web_search`` or
+    ``tavily_search`` — the untrusted-output / redaction sets keep covering
+    both names.
 
     The keyed branch used to return BEFORE the metadata assignment, so the
-    shipped Tavily tool carried neither flag; the finalizer runs for every
+    shipped Tavily handler carried neither flag; the finalizer runs for every
     branch, which is what keeps the three products interchangeable.
     """
     tool.name = "web_search"
@@ -396,7 +397,7 @@ _WEB_SEARCH_BUILDERS: tuple[tuple[Callable[[], bool], Callable[[], BaseTool]], .
 
 
 def build_web_search_tool() -> BaseTool:
-    """Build the ``web_search`` tool over whichever backends are configured."""
+    """Build the internal search handler over whichever backends are configured."""
     for available, builder in _WEB_SEARCH_BUILDERS:
         if available():
             return builder()

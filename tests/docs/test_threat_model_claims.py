@@ -82,9 +82,9 @@ def test_the_documented_fence_matches_the_wrapper():
 
     assert f"<{WRAPPER_TAG}" in doc
     assert "UNTRUSTED_OUTPUT" in doc and "enabled" in UNTRUSTED_OUTPUT
-    # Both web-search shapes are documented because only one of them ships in a
-    # given deployment — and only they decide whether web content is fenced.
-    assert {"web_search", "tavily_search", "message_search"} <= UNTRUSTED_TOOL_NAMES
+    # The merged tool plus the legacy web-search names are documented: only
+    # those fences decide whether web content is fenced.
+    assert {"web", "web_search", "tavily_search", "message_search"} <= UNTRUSTED_TOOL_NAMES
     for name in sorted(UNTRUSTED_TOOL_NAMES):
         assert f"`{name}`" in doc, f"the fence section stopped naming {name}"
     # The browser family is prefix-fenced because every verb returns page-authored

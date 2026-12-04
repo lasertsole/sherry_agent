@@ -1,4 +1,4 @@
-"""Web-search backend selection: which provider serves ``web_search``.
+"""Web-search backend selection: which provider serves ``web(search)``.
 
 Two providers exist — Tavily (paid API, key in the gitignored ``.env``) and a
 self-hosted SearXNG instance (free, no third-party key). The per-session choice
@@ -12,7 +12,7 @@ from typing import TypedDict
 
 
 class WebSearchConfig(TypedDict):
-    """Web-search backend selection: which provider serves ``web_search``."""
+    """Web-search backend selection: which provider serves ``web(search)``."""
 
     #: "tavily" | "searxng" — the fallback when a session has no explicit choice.
     #: Availability still outranks it: a configured-but-keyless Tavily falls to a

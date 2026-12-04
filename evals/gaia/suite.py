@@ -2,7 +2,7 @@
 
 Host mode by design (GAIA's tasks are question answering with optional file
 attachments — no task container): the agent gets the FULL tool surface
-(`terminal` / `python_repl` / file tools / `web_search` / `web_fetch`), the
+(`terminal` / `python_repl` / file tools / `web` with search/fetch actions), the
 task's attachment is staged into the sandbox workspace, and the answer is
 extracted from the conversation's final ``FINAL ANSWER: …`` line. Scoring
 reimplements the official ``gaia_scorer.py`` normalization exactly (case,
@@ -54,7 +54,7 @@ Solve this task. The workspace is `{project_dir}`; any task attachments are
 already placed there (file name: `{file_name}`). You have the full tool
 surface: `terminal` / `python_repl` run on THIS host (there is no task
 container), `read_file` / `write_file` / `patch_file` edit the workspace,
-`web_search` / `web_fetch` / `browser` reach the internet.
+`web` (search/fetch) / `browser` reach the internet.
 
 Finish with your answer on a line of the EXACT form:
 

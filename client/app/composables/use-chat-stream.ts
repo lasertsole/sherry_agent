@@ -174,7 +174,7 @@ export function useChatStream(deps: ChatStreamDeps) {
   };
   const onStreamReconnected = () => {
     reconnectState.value = null;
-    // The socket no longer sends `resume_stream`: one history request brings
+    // `stream_resume` is kept for older servers; one history request brings
     // both the missed messages and the running turn's snapshot (with its
     // turn_id watermark). Frames produced while that request is in flight are
     // held by the socket and flushed after the snapshot is applied.

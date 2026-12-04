@@ -120,7 +120,7 @@ class StateKey(StrEnum):
 
     # Per-session web-search backend (client UI → /sessions/search_backend):
     # "tavily" | "searxng", absent = the global default (availability-aware).
-    # Read per call by the web_search tool, so a change applies immediately.
+    # Read per call by the web search handler, so a change applies immediately.
     SEARCH_BACKEND = "search_backend"
     # Choice made while a turn was running: the same park/promote pair the
     # thinking and model controls use.

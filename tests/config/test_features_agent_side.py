@@ -290,7 +290,7 @@ SPOT_DEFAULTS = [
     (
         PTC,
         "ptc_allowed_tools",
-        ["read_file", "write_file", "patch_file", "terminal", "search_files", "web_search"],
+        ["read_file", "write_file", "patch_file", "terminal", "search_files", "web"],
     ),
     (PTC, "ptc_prefill_enabled", False),
     (PTC, "ptc_script_max_bytes", 20_480),

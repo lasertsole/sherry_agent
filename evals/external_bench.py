@@ -56,8 +56,7 @@ DISABLED_TOOLS = frozenset(
     {
         "python_repl",
         "terminal_bg",
-        "web_search",
-        "web_fetch",
+        "web",
     }
 )
 #: The merged browser tool plus its legacy per-verb names; the benchmark keeps

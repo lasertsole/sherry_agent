@@ -2,7 +2,7 @@
 
 The general-assistant benchmark, host mode (no task container): the agent gets
 the FULL tool surface — terminal/python_repl on the host, file tools in the
-sandbox workspace, web_search/web_fetch/browser — the task's attachment is
+sandbox workspace, web (search/fetch)/browser — the task's attachment is
 staged into the workspace, and the final `FINAL ANSWER: …` line is scored by
 the official normalization + exact match (implemented in
 `evals/gaia/suite.py::score_answer`, faithful to the leaderboard's

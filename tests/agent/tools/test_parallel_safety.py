@@ -36,7 +36,7 @@ def test_file_sets_are_disjoint_and_cover_the_three_file_tools() -> None:
 
 def test_explicit_safety_declarations() -> None:
     assert tool_is_parallel_safe("read_file", None) is True
-    assert tool_is_parallel_safe("web_search", None) is True
+    assert tool_is_parallel_safe("web", None) is True
     assert tool_is_parallel_safe("memory", _tool({"idempotent": True})) is False
     assert tool_is_parallel_safe("sessions_spawn", _tool({"concurrent_safe": True})) is True
     assert tool_is_parallel_safe("write_file", _tool({"side_effect_scope": "workspace"})) is False
@@ -140,7 +140,7 @@ def test_an_unresolvable_file_path_is_a_barrier() -> None:
 
 def test_safe_calls_are_singleton_concurrent_groups() -> None:
     plan = plan_batch(
-        [_call("web_search"), _call("web_fetch", call_id="w2")],
+        [_call("web"), _call("web", call_id="w2")],
         {},
         {"session_id": "s1"},
     )

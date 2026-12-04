@@ -91,7 +91,7 @@ That shape — **the whole stdout is bulk text the parent only previews** — is
 | `search_files` (ripgrep) | streaming match lines, parsed as they arrive | per-call caps + `ProcessWatchdog` early kill | ❌ would REGRESS: with a file the parent cannot stop the search at its cap — rg would run to completion |
 | ast-grep | JSON records | `ast_grep_max_matches` / path / pattern caps, far below any threshold | ❌ already bounded |
 | LSP client | JSON-RPC frames | the protocol itself | ❌ not a text payload |
-| `web_search` / RAG | HTTP responses formatted per result | provider + per-result caps | ❌ no subprocess involved |
+| `web` (search) / RAG | HTTP responses formatted per result | provider + per-result caps | ❌ no subprocess involved |
 | middleware eviction (P0-2 / P1-9 / P2-4) | messages already in memory | the middleware's own thresholds | ➖ not a producer: it runs AFTER the tool, on data already on the heap |
 
 The rule the table encodes: fd-direct-write needs a subprocess whose **entire stdout is bulk text or a payload read back after exit** — nothing the parent must drain to EOF while the child (or its descendants) run. A pipe that must be read INCREMENTALLY or cut short mid-stream (ripgrep's early kill) is the correct design there.

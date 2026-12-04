@@ -1,7 +1,7 @@
 """Three action-dispatch tools over the existing TaskFlow module functions.
 
-The 16 taskflow_* tools are thin wrappers around one SQLite flow store; the
-model previously paid for 16 schemas. This module exposes three grouped
+The 18 taskflow_* tools are thin wrappers around one SQLite flow store; the
+model previously paid for 18 schemas. This module exposes three grouped
 surfaces instead:
 
 - ``taskflow_flow``    — lifecycle and budget (create / plan / finish / fail /

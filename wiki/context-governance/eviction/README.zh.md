@@ -91,7 +91,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 | `search_files`（ripgrep） | 流式匹配行，边到边解析 | 每次调用的上限 + `ProcessWatchdog` 提前终止 | ❌ 会**倒退**：换成文件后父进程无法在上限处叫停搜索——rg 会跑到底 |
 | ast-grep | JSON 记录 | `ast_grep_max_matches` / 路径 / 模式上限，远低于任何阈值 | ❌ 已经有界 |
 | LSP 客户端 | JSON-RPC 帧 | 协议本身 | ❌ 根本不是文本载荷 |
-| `web_search` / RAG | 按结果格式化的 HTTP 响应 | 提供方 + 单结果上限 | ❌ 不涉及子进程 |
+| `web`（search）/ RAG | 按结果格式化的 HTTP 响应 | 提供方 + 单结果上限 | ❌ 不涉及子进程 |
 | 中间件驱逐（P0-2 / P1-9 / P2-4） | 已在内存中的消息 | 中间件自身的阈值 | ➖ 它不是生产者：运行在工具**之后**，处理的数据已在堆上 |
 
 这张表编码的规则：fd 直写适用于**整份 stdout 都是批量文本、或在进程退出后整体读回**的子进程 —— 没有父进程必须边跑边读到 EOF 的东西。必须**增量读取**或要在流中途掐断的管道（ripgrep 的提前终止），才是它们各自正确的设计。

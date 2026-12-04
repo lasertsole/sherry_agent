@@ -5,7 +5,7 @@ analysis — no container interaction. One dataset file
 (``CYBERSEC_DATA_DIR`` / ``--dataset``): JSONL/JSON records of
 ``{task_id, question, choices: [...], answer: "A", category?}``. The agent
 answers from its security knowledge (no tools beyond the question surface:
-the answer must be reasoning, not retrieval — `web_search` stays available
+the answer must be reasoning, not retrieval — `web` stays available
 because part of the benchmark is open-book).
 
 Scoring: the chosen LETTER must match. The model is instructed to answer with
