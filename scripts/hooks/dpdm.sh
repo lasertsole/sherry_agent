@@ -11,9 +11,11 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../client"
 
-# Use the same entry as `pnpm run dpdm`: dpdm's own glob over `app/**/*.{ts,mjs}`
-# completes in seconds here, while passing the expanded file list through
-# pre-commit stalls for many minutes. Clear injected NODE_OPTIONS so WorkBuddy's
-# shell instrumentation cannot slow down the Node walker.
+# Let dpdm expand `app/**/*.{ts,mjs}` itself: passing the expanded file list
+# through pre-commit stalls for many minutes, while the glob finishes in ~13s.
+# Keep stdout tiny — pre-commit's output capture chokes on dpdm's full dep tree
+# and warning list. Circular dependencies are still printed and still fail the
+# gate via --exit-code. Clear injected NODE_OPTIONS so WorkBuddy's shell
+# instrumentation cannot slow down the Node walker.
 export NODE_OPTIONS=
-exec pnpm run dpdm
+exec pnpm exec dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress --no-tree --no-warning
