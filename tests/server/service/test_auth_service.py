@@ -417,3 +417,49 @@ async def test_the_ticket_cache_is_bounded(
     assert await auth_service.consume_ws_ticket(minted[1]) is False
     assert await auth_service.consume_ws_ticket(minted[2]) is True
     assert await auth_service.consume_ws_ticket(minted[4]) is True
+
+
+# ── blacklist janitor ───────────────────────────────────────────────────────
+
+
+def test_the_prune_never_uses_the_global_asyncio_run(monkeypatch):
+    """The nest_asyncio + uvloop clash: the patched global run must not be used.
+
+    ``nest_asyncio.apply()`` replaces ``asyncio.run`` with a version that asks
+    the CURRENT policy for a loop; Robyn then installs uvloop's unpatched
+    policy, so in a worker thread it raised BEFORE awaiting the coroutine and
+    every pass leaked a "never awaited" RuntimeWarning. A private loop sidesteps
+    the policy entirely — this test fails if the janitor goes back to
+    ``asyncio.run``.
+    """
+    calls: list[str] = []
+
+    async def cleanup() -> int:
+        calls.append("ran")
+        return 3
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("the janitor must use a private loop, not asyncio.run")
+
+    monkeypatch.setattr(auth_store, "cleanup_expired_blacklist", cleanup)
+    monkeypatch.setattr(auth_service.asyncio, "run", boom)
+
+    assert auth_service._prune_expired_blacklist_once() == 3
+    assert calls == ["ran"]
+
+
+def test_a_failing_prune_closes_the_coroutine(monkeypatch):
+    """A failure must not leave the coroutine to be garbage-collected unawaited."""
+    import warnings
+
+    async def cleanup() -> int:
+        raise ValueError("db gone")
+
+    monkeypatch.setattr(auth_store, "cleanup_expired_blacklist", cleanup)
+
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(ValueError, match="db gone"):
+            auth_service._prune_expired_blacklist_once()
+
+    assert not any("never awaited" in str(item.message) for item in caught)

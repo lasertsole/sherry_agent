@@ -2201,7 +2201,11 @@ cookies: `sherry_session` (Path=/, 12h) and `sherry_refresh` (Path=/auth/refresh
 7d). The client never sees a token string; `/auth/login` and `/auth/refresh`
 answer `{expires_in, user}` and the browser keeps the cookies. Refresh ROTATES
 (the presented `jti` is blacklisted — a replay gets 401); logout blacklists both
-`jti`s; `auth_service.start_blacklist_cleanup()` prunes expired entries.
+`jti`s; `auth_service.start_blacklist_cleanup()` prunes expired entries on a
+private event loop — NOT ``asyncio.run`` (see the Known Pitfalls entry: the
+nest_asyncio patch plus Robyn's uvloop policy made the global run raise in the
+janitor THREAD before awaiting, so every pass leaked a "never awaited"
+RuntimeWarning and pruned nothing).
 
 **WebSockets** carry no peer address in Robyn, so their gate is a ticket:
 `GET /auth/ws-ticket` makes the loopback decision over HTTP and the handshake
@@ -3376,6 +3380,17 @@ target `SKILL.md` directly.
 
 ## Known Pitfalls
 
+- **`asyncio.run` is unusable in a server worker thread.** `server/__main__`
+  applies `nest_asyncio`, whose replacement `run` first asks the CURRENT event
+  loop policy for a loop; Robyn then calls `uvloop.install()`, replacing the
+  policy class nest had patched. In any non-main thread that lookup raises
+  `RuntimeError: There is no current event loop in thread …` BEFORE the
+  coroutine is awaited — the coroutine is garbage-collected with "never
+  awaited" and the work never runs (measured in the packaged backend
+  2026-12-05, every 300 s). Background threads must create a private
+  `asyncio.new_event_loop()`, close the coroutine on failure and close the
+  loop; `server/service/auth_service.py::_prune_expired_blacklist_once` is the
+  worked example.
 - `workspace/` in `.gitignore` is anchored (`/workspace/`) — live persona files are NOT tracked
 - `tests/agent/tools/subagent/conftest.py` pollutes `sys.modules` globally — use stub-tolerant imports in cross-suite tests
 - `agent/core.py::init()` imports `skills` lazily and calls `build_skills_snapshot()` at assembly time (server boot); a process that never calls `init()` still gets a live disk scan from `scan_skills(use_cache=True)`
