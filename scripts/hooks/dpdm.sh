@@ -13,9 +13,14 @@ cd "$(dirname "${BASH_SOURCE[0]}")/../../client"
 
 # Let dpdm expand `app/**/*.{ts,mjs}` itself: passing the expanded file list
 # through pre-commit stalls for many minutes, while the glob finishes in ~13s.
-# Keep stdout tiny — pre-commit's output capture chokes on dpdm's full dep tree
-# and warning list. Circular dependencies are still printed and still fail the
-# gate via --exit-code. Clear injected NODE_OPTIONS so WorkBuddy's shell
+# dpdm's own stdout also makes pre-commit's output capture spin indefinitely, so
+# buffer it to a log and emit one short line. On failure the full log is printed
+# and --exit-code still fails the gate. Clear injected NODE_OPTIONS so shell
 # instrumentation cannot slow down the Node walker.
 export NODE_OPTIONS=
-exec pnpm exec dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress --no-tree --no-warning
+log=/tmp/dpdm-precommit-hook.log
+if ! node ./node_modules/dpdm/lib/bin/dpdm.js 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress --no-tree --no-warning > "$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+echo "dpdm ok"
