@@ -2846,9 +2846,15 @@ scriptless, hidden from the index while the feature is off). The seventeen verbs
 are thin handlers over the same manager; the original `browser_*` classes remain
 internal handlers and are exposed only by `build_legacy_browser_tools()` for
 tests. The element verbs share one contract: the snapshot's ref resolves to its
-server-side xpath, one `Runtime.evaluate` round trip performs the action or
-reads the property, and the failures are the same readable
-"take a fresh snapshot" refusal. `drag` additionally dispatches real
+server-side LOCATOR (a ``{tag, index, descend}`` chain, one step per root hop —
+not an xpath, which cannot cross a shadow boundary or a frame), one
+`Runtime.evaluate` round trip performs the action or reads the property, and the
+failures are the same readable "take a fresh snapshot" refusal. The snapshot
+walk PIERCES open shadow roots and same-origin iframes (a component library's
+real controls live there), and the coordinate verbs add each frame's offset so
+hover/drag land on the right pixel; a CROSS-ORIGIN frame's `contentDocument` is
+null, so its content stays outside the snapshot — the documented boundary.
+Legacy string refs (an xpath) are still accepted by the resolver. `drag` additionally dispatches real
 mousePressed/mouseMoved/mouseReleased events between the two refs' centres (a
 pointer drag; an HTML5 dragstart/drop handler may not fire), and `upload`
 resolves the element to an `objectId` and calls `DOM.setFileInputFiles` (at most
@@ -2872,12 +2878,18 @@ overrides it for one launch), every ordinary page enables `Runtime.enable` /
 frames) and `Log.entryAdded` land in per-page ring buffers
 (`debug_buffer_max`, 200); `Network.responseReceived` keeps only status >= 400
 and `Network.loadingFailed` resolves its URL through the `requestWillBeSent`
-map — headers, cookies and bodies are never read. A main-frame
+map — headers, cookies and bodies are never read. WebSockets are captured as
+ONE row per connection (`webSocketCreated`, mutated by
+`webSocketHandshakeResponseReceived` / `webSocketFrameSent` /
+`webSocketFrameReceived` / `webSocketFrameError` / `webSocketClosed`): the row
+carries the handshake status, lifecycle phase and frame COUNTS — frame payloads
+are never read, matching the no-headers/no-bodies rule. A main-frame
 `Page.frameNavigated` and every explicit navigate / history move clear the
 buffers. `browser(action="console")` reads console output plus uncaught
 exceptions (level filter, optional exceptions), `browser(action="network")`
-reads failed requests (`min_status`, `include_failures`); with the switch off
-both answer a disabled notice instead of pretending the page was quiet.
+reads failed requests and WebSockets (`min_status`, `include_failures`,
+`include_websockets`); with the switch off both answer a disabled notice
+instead of pretending the page was quiet.
 
 Since the 2026-11-09 audit (H5) navigation and reads reuse the
 `web(fetch)` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`

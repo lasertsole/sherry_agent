@@ -15,9 +15,12 @@ Design points:
   page while the agent works.
 * every operation is bounded (timeouts, element/text caps, screenshot size
   cap) and reports ``truncated`` instead of hanging.
-* Refs — a snapshot assigns ``eN`` handles and stores ``ref -> xpath`` on the
-  SERVER (cleared on navigation). ``browser(action='click', ref=...)`` resolves through
-  that map, so a click is a plain typed call, not an opaque script.
+* Refs — a snapshot assigns ``eN`` handles and stores ``ref -> locator`` on the
+  SERVER (cleared on navigation). A locator is a ``{tag, index, descend}``
+  chain (one step per root hop, so it walks open shadow roots and same-origin
+  frames); a bare xpath string is the legacy form. ``browser(action='click',
+  ref=...)`` resolves through that map, so a click is a plain typed call, not an
+  opaque script.
 """
 
 from __future__ import annotations
@@ -81,7 +84,10 @@ class BrowserPage:
     session_id: str
     url: str = "about:blank"
     title: str = ""
-    refs: dict[str, str] = field(default_factory=dict)
+    #: ref -> locator. A ``path`` chain (list of ``{tag, index, descend}``
+    #: steps) walks shadow roots and same-origin frames; a plain string is
+    #: the legacy xpath form tests and older callers use.
+    refs: dict[str, Any] = field(default_factory=dict)
     nav_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     created_at: float = 0.0
     last_used: float = 0.0
@@ -99,6 +105,9 @@ class BrowserPage:
     network_events: list[dict[str, Any]] = field(default_factory=list)
     #: requestId -> {url, method}, so loadingFailed can name its URL.
     network_requests: dict[str, dict[str, str]] = field(default_factory=dict)
+    #: requestId -> the live WebSocket entry, so handshake/frames/errors mutate
+    #: ONE buffered row instead of appending a row per frame.
+    websockets: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: "page" for an ordinary tab, "devtools" for a devtools frontend target.
     kind: str = "page"
     #: For kind="devtools": the target id this frontend inspects.
@@ -117,36 +126,53 @@ class BrowserPage:
 
 #: The snapshot probe: interactive elements + a readable text excerpt.
 #: ``__MAX_ELEMENTS__``/``__MAX_TEXT__`` are substituted before evaluation.
+#:
+#: The walk pierces OPEN shadow roots and SAME-ORIGIN iframes (a ``srcdoc`` or
+#: same-host frame) — a component library's real controls live inside them, and
+#: a top-document-only query would report an empty tree. Each element's locator
+#: is a ``path`` chain (one step per root hop) instead of an xpath: an xpath
+#: cannot cross a shadow boundary or a frame, and ``document.evaluate`` on the
+#: top document would silently miss both. Cross-origin frames stay invisible
+#: (their ``contentDocument`` is null), which is the documented boundary.
 _SNAPSHOT_JS = r"""
 (() => {
   const MAX = __MAX_ELEMENTS__;
   const MAXTEXT = __MAX_TEXT__;
+  const winOf = (el) => (el.ownerDocument && el.ownerDocument.defaultView) || null;
   const visible = (el) => {
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return false;
-    const style = getComputedStyle(el);
+    const win = winOf(el);
+    const style = win ? win.getComputedStyle(el) : null;
+    if (!style) return true;
     return style.visibility !== 'hidden' && style.display !== 'none';
   };
-  const xpathOf = (el) => {
-    if (el.id) {
-      const escaped = String(el.id).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-      return '//*[@id="' + escaped + '"]';
-    }
-    const parts = [];
+  // One step per root hop: ``root.querySelectorAll(tag)[index]`` reproduces the
+  // element inside that root; ``descend`` is how to enter the NEXT root (the
+  // host's shadowRoot, or a same-origin frame's contentDocument).
+  const deepPathOf = (el) => {
+    const chain = [];
     let node = el;
-    while (node && node.nodeType === 1 && parts.length < 8) {
+    let descend = null;
+    while (node && node.nodeType === 1) {
+      const root = node.getRootNode();
       const tag = node.tagName.toLowerCase();
-      if (tag === 'html' || tag === 'body') break;
-      let index = 1;
-      let sibling = node.previousElementSibling;
-      while (sibling) {
-        if (sibling.tagName === node.tagName) index += 1;
-        sibling = sibling.previousElementSibling;
+      const pool = root.querySelectorAll ? root.querySelectorAll(tag) : null;
+      const index = pool ? Array.prototype.indexOf.call(pool, node) : -1;
+      if (index < 0) return null;
+      chain.push({tag, index, descend});
+      descend = null;
+      if (root.nodeType === 11 && root.host) {
+        node = root.host;
+        descend = 'shadow';
+      } else if (root.nodeType === 9 && root.defaultView && root.defaultView.frameElement) {
+        node = root.defaultView.frameElement;
+        descend = 'frame';
+      } else {
+        break;
       }
-      parts.unshift(tag + '[' + index + ']');
-      node = node.parentElement;
     }
-    return '//' + parts.join('/');
+    return chain.reverse();
   };
   const nameOf = (el) => String(
     el.getAttribute('aria-label') || el.getAttribute('placeholder') ||
@@ -159,21 +185,42 @@ _SNAPSHOT_JS = r"""
   const elements = [];
   let truncated = false;
   let count = 0;
-  for (const el of document.querySelectorAll(SELECTOR)) {
-    if (!visible(el)) continue;
-    if (count >= MAX) { truncated = true; break; }
-    count += 1;
-    elements.push({
-      ref: 'e' + count,
-      xpath: xpathOf(el),
-      tag: el.tagName.toLowerCase(),
-      type: el.type || null,
-      role: el.getAttribute('role') || null,
-      name: nameOf(el),
-      value: (typeof el.value === 'string') ? el.value.slice(0, 140) : null,
-      href: el.href ? String(el.href).slice(0, 300) : null,
-      checked: (typeof el.checked === 'boolean') ? el.checked : null,
-    });
+  // Breadth-first over the accessible roots: the top document first (so a
+  // plain page's refs keep their order), then each same-origin frame and each
+  // open shadow root in document order.
+  const roots = [document];
+  const seen = new Set();
+  for (let i = 0; i < roots.length && !truncated; i += 1) {
+    const root = roots[i];
+    if (!root || seen.has(root)) continue;
+    seen.add(root);
+    for (const el of root.querySelectorAll(SELECTOR)) {
+      if (!visible(el)) continue;
+      const path = deepPathOf(el);
+      if (!path) continue;
+      if (count >= MAX) { truncated = true; break; }
+      count += 1;
+      elements.push({
+        ref: 'e' + count,
+        path,
+        tag: el.tagName.toLowerCase(),
+        type: el.type || null,
+        role: el.getAttribute('role') || null,
+        name: nameOf(el),
+        value: (typeof el.value === 'string') ? el.value.slice(0, 140) : null,
+        href: el.href ? String(el.href).slice(0, 300) : null,
+        checked: (typeof el.checked === 'boolean') ? el.checked : null,
+      });
+    }
+    if (truncated) break;
+    for (const frame of root.querySelectorAll('iframe,frame')) {
+      let doc = null;
+      try { doc = frame.contentDocument; } catch (e) { doc = null; }
+      if (doc) roots.push(doc);
+    }
+    for (const node of root.querySelectorAll('*')) {
+      if (node.shadowRoot && !seen.has(node.shadowRoot)) roots.push(node.shadowRoot);
+    }
   }
   const text = String(document.body ? document.body.innerText : '')
     .replace(/\n{3,}/g, '\n\n').slice(0, MAXTEXT);
@@ -187,6 +234,24 @@ _SNAPSHOT_JS = r"""
 })()
 """
 
+#: Resolves a snapshot ref's ``path`` chain to its element. Used by every
+#: element verb and by ``drag``'s target, so a ref works across an open shadow
+#: boundary and a same-origin frame exactly like one in the top document.
+_DEEP_RESOLVE_JS = (
+    "(function(chain){ let root = document; let el = null;"
+    " for (const step of chain) {"
+    "   if (!root || !root.querySelectorAll) return null;"
+    "   const pool = root.querySelectorAll(step.tag);"
+    "   el = pool[step.index] || null;"
+    "   if (!el) return null;"
+    "   if (step.descend === 'shadow') root = el.shadowRoot;"
+    "   else if (step.descend === 'frame') {"
+    "     try { root = el.contentDocument; } catch (e) { root = null; }"
+    "   } else root = null;"
+    " }"
+    " return el; })"
+)
+
 #: Element-verb JS bodies. Each runs inside ``_eval_element``'s wrapper with
 #: ``el`` bound to the snapshot ref's element; ``__TOKEN__`` placeholders are
 #: filled by :func:`_render_js` (JSON-encoded) and every body returns ONE JSON
@@ -197,11 +262,34 @@ _ELEMENT_CLICK_JS = (
     " return JSON.stringify({ok:true, tag: String(el.tagName).toLowerCase(),"
     " text: String(el.innerText || el.value || '').trim().slice(0,120)});"
 )
+#: Centre of a node in the TOP document's viewport coordinates. Scrolling runs
+#: OUTERMOST frame first (scrolling an outer frame moves the inner frame's rect)
+#: and every frame rect is measured AFTER all scrolling, so the accumulated
+#: offset can never be stale. Shadow content needs no offset (it shares its
+#: host's viewport). Returns ``{x, y}`` from inside a ``(node) => { … }`` body.
+_TOP_VIEWPORT_POINT_JS = (
+    " const frames = [];"
+    " let win = node.ownerDocument && node.ownerDocument.defaultView;"
+    " while (win && win.frameElement) {"
+    "   frames.push(win.frameElement);"
+    "   win = win.frameElement.ownerDocument.defaultView;"
+    " }"
+    " for (let i = frames.length - 1; i >= 0; i -= 1)"
+    "   frames[i].scrollIntoView({block:'center', inline:'center'});"
+    " node.scrollIntoView({block:'center', inline:'center'});"
+    " const r = node.getBoundingClientRect();"
+    " let x = r.left + r.width / 2, y = r.top + r.height / 2;"
+    " for (const fr of frames) {"
+    "   const frr = fr.getBoundingClientRect();"
+    "   x += frr.left + fr.clientLeft; y += frr.top + fr.clientTop;"
+    " }"
+    " return {x, y};"
+)
 _ELEMENT_POINT_JS = (
-    " el.scrollIntoView({block:'center', inline:'center'});"
-    " const r = el.getBoundingClientRect();"
-    " return JSON.stringify({ok:true, x: r.left + r.width / 2,"
-    " y: r.top + r.height / 2, tag: String(el.tagName).toLowerCase()});"
+    " const vp = (node) => {" + _TOP_VIEWPORT_POINT_JS + " };"
+    " const p = vp(el);"
+    " return JSON.stringify({ok:true, x: p.x, y: p.y,"
+    " tag: String(el.tagName).toLowerCase()});"
 )
 _ELEMENT_SELECT_JS = (
     " if (String(el.tagName).toLowerCase() !== 'select')"
@@ -241,19 +329,15 @@ _ELEMENT_CHECK_JS = (
     " return JSON.stringify({ok:true, checked: el.checked, changed: true});"
 )
 _ELEMENT_DRAG_JS = (
-    " const tgt = document.evaluate(__TARGET_XPATH__, document, null,"
-    " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+    " const vp = (node) => {" + _TOP_VIEWPORT_POINT_JS + " };"
+    " const tgt = __TARGET_EXPR__;"
     " if (!tgt) return JSON.stringify({ok:false, reason:'target missing'});"
-    " tgt.scrollIntoView({block:'center', inline:'center'});"
-    " const a = el.getBoundingClientRect();"
-    " const b = tgt.getBoundingClientRect();"
-    " const visible = a.bottom > 0 && a.top < innerHeight"
-    "              && a.right > 0 && a.left < innerWidth;"
+    " const a = vp(el);"
+    " const b = vp(tgt);"
+    " const visible = a.x >= 0 && a.y >= 0 && a.x <= innerWidth && a.y <= innerHeight;"
     " if (!visible) return JSON.stringify({ok:false,"
     "   reason:'the drag source is outside the viewport'});"
-    " return JSON.stringify({ok:true,"
-    " sx: a.left + a.width / 2, sy: a.top + a.height / 2,"
-    " tx: b.left + b.width / 2, ty: b.top + b.height / 2});"
+    " return JSON.stringify({ok:true, sx: a.x, sy: a.y, tx: b.x, ty: b.y});"
 )
 _ELEMENT_INFO_JS = (
     " const r = el.getBoundingClientRect();"
@@ -269,7 +353,8 @@ _ELEMENT_INFO_JS = (
 )
 _ELEMENT_STATE_JS = (
     " const r = el.getBoundingClientRect();"
-    " const cs = getComputedStyle(el);"
+    " const win = el.ownerDocument && el.ownerDocument.defaultView;"
+    " const cs = win ? win.getComputedStyle(el) : getComputedStyle(el);"
     " const visible = !!(r.width && r.height)"
     "   && cs.visibility !== 'hidden' && cs.display !== 'none';"
     " const tag = String(el.tagName).toLowerCase();"
@@ -278,17 +363,20 @@ _ELEMENT_STATE_JS = (
     " const states = {visible: visible, hidden: !visible,"
     "   enabled: !el.disabled, disabled: !!el.disabled,"
     "   checked: !!el.checked, unchecked: !el.checked,"
-    "   editable: editable, focused: document.activeElement === el};"
+    "   editable: editable,"
+    "   focused: !!(el.ownerDocument && el.ownerDocument.activeElement === el)};"
     " const wanted = __STATE__;"
     " return JSON.stringify({ok:true, value: !!states[wanted]});"
 )
 
 #: Wait conditions, evaluated through ``_eval_raw`` (no element ref binding).
+#: A ref-based wait; ``__REF_EXPR__`` is the ref's expression (a chain resolver
+#: or a legacy xpath), so it works on deep elements like every other verb.
 _WAIT_VISIBLE_JS = (
-    "(() => { const el = document.evaluate(__REF_XPATH__, document, null,"
-    " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+    "(() => { const el = __REF_EXPR__;"
     " if (!el) return false; const r = el.getBoundingClientRect();"
-    " const cs = getComputedStyle(el);"
+    " const win = el.ownerDocument && el.ownerDocument.defaultView;"
+    " const cs = win ? win.getComputedStyle(el) : getComputedStyle(el);"
     " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
     "   && cs.display !== 'none'; })()"
 )
@@ -594,6 +682,7 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
         page.console_events.clear()
         page.network_events.clear()
         page.network_requests.clear()
+        page.websockets.clear()
 
     @staticmethod
     def _push(buffer: list[dict[str, Any]], item: dict[str, Any], limit: int) -> None:
@@ -759,6 +848,63 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
                     },
                     limit,
                 )
+            elif method == "Network.webSocketCreated":
+                request_id = str(params.get("requestId") or "")
+                if not request_id:
+                    return
+                entry: dict[str, Any] = {
+                    "kind": "websocket",
+                    "url": str(params.get("url") or ""),
+                    "method": "WS",
+                    "status": None,
+                    "phase": "connecting",
+                    "frames_sent": 0,
+                    "frames_received": 0,
+                    "error": "",
+                }
+                page.websockets[request_id] = entry
+                while len(page.websockets) > self._debug_limit() * 3:
+                    page.websockets.pop(next(iter(page.websockets)))
+                # The buffered row IS the live entry (same dict), so later
+                # handshake/frame events update what the tool reads.
+                self._push(page.network_events, entry, limit)
+            elif method == "Network.webSocketHandshakeResponseReceived":
+                request_id = str(params.get("requestId") or "")
+                entry = page.websockets.get(request_id)
+                response = params.get("response") or {}
+                if entry is None or not isinstance(response, dict):
+                    return
+                status = int(response.get("status") or 0)
+                entry["status"] = status
+                if status == 101:
+                    entry["phase"] = "open"
+                else:
+                    entry["phase"] = "handshake_failed"
+                    entry["error"] = f"handshake HTTP {status}"
+            elif method == "Network.webSocketFrameSent":
+                entry = page.websockets.get(str(params.get("requestId") or ""))
+                if entry is not None:
+                    entry["frames_sent"] = int(entry.get("frames_sent") or 0) + 1
+            elif method == "Network.webSocketFrameReceived":
+                entry = page.websockets.get(str(params.get("requestId") or ""))
+                if entry is not None:
+                    entry["frames_received"] = int(entry.get("frames_received") or 0) + 1
+            elif method in (
+                "Network.webSocketFrameError",
+                "Network.webSocketError",
+            ):
+                entry = page.websockets.get(str(params.get("requestId") or ""))
+                if entry is not None:
+                    entry["phase"] = "error"
+                    entry["error"] = str(
+                        params.get("errorMessage") or params.get("error") or "websocket error"
+                    )[:500]
+            elif method == "Network.webSocketClosed":
+                entry = page.websockets.get(str(params.get("requestId") or ""))
+                if entry is not None:
+                    # A close AFTER an error is still a failure; Chrome emits
+                    # frameError before closed on a refused connection.
+                    entry["phase"] = "error" if entry.get("error") else "closed"
             elif method == "Page.frameNavigated":
                 frame = params.get("frame") or {}
                 if isinstance(frame, dict) and not frame.get("parentId"):
@@ -797,9 +943,15 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
         *,
         min_status: int = 400,
         include_failures: bool = True,
+        include_websockets: bool = True,
         limit: int = 100,
     ) -> dict[str, Any]:
-        """The page's buffered failed requests, newest LAST."""
+        """The page's buffered failed requests and WebSockets, newest LAST.
+
+        HTTP rows are failures only; a WebSocket row is ONE per connection
+        (handshake status + frame COUNTS, never frame payloads) and is included
+        whole — its handshake/failure state is exactly what a debug read wants.
+        """
         page = self.page_for(session_id, page_id)
         minimum = max(0, int(min_status))
         events = [
@@ -807,6 +959,7 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
             for event in page.network_events
             if (event.get("kind") == "response" and int(event.get("status") or 0) >= minimum)
             or (include_failures and event.get("kind") == "failure")
+            or (include_websockets and event.get("kind") == "websocket")
         ]
         cap = max(1, min(int(limit or 100), self._debug_limit()))
         return {
@@ -1011,9 +1164,9 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         raw = await self._eval_raw(page, script, timeout=float(self.config["op_timeout_s"]))
         data = json.loads(raw) if isinstance(raw, str) else {}
         elements = data.get("elements") or []
-        page.refs = {str(item["ref"]): str(item["xpath"]) for item in elements}
+        page.refs = {str(item["ref"]): item["path"] for item in elements}
         for item in elements:
-            item.pop("xpath", None)
+            item.pop("path", None)
         page.url = str(data.get("url") or page.url)
         page.title = str(data.get("title") or page.title)
         page.last_used = time.monotonic()
@@ -1064,14 +1217,8 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         page = self.page_for(session_id, page_id)
         transport = self._require_transport()
         if ref:
-            xpath = page.refs.get(str(ref))
-            if not xpath:
-                raise ValueError(
-                    f"unknown ref {ref!r} — take a fresh snapshot (refs die on navigation)"
-                )
             focus = (
-                "(() => { const el = document.evaluate(__XPATH__, document, null, "
-                "XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+                "(() => { const el = " + self._ref_expression(page, str(ref)) + ";"
                 " if (!el) return 'missing';"
                 " el.scrollIntoView({block:'center', inline:'center'}); el.focus();"
                 # Select the existing text so Input.insertText REPLACES it — a
@@ -1083,7 +1230,7 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
                 "   document.execCommand('selectAll', false, null);"
                 " }"
                 " return 'ok'; })()"
-            ).replace("__XPATH__", json.dumps(xpath))
+            )
             focused = await self._eval_raw(page, focus, timeout=float(self.config["op_timeout_s"]))
             if focused == "missing":
                 raise ValueError(f"ref {ref!r} no longer resolves — take a fresh snapshot")
@@ -1154,14 +1301,31 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
 
     # ── element verbs (hover / select / check / drag / upload / wait / get) ──
 
-    def _ref_xpath(self, page: BrowserPage, ref: str) -> str:
-        """The xpath a snapshot stored for *ref*, or a readable refusal."""
-        xpath = page.refs.get(str(ref))
-        if not xpath:
+    def _ref_value(self, page: BrowserPage, ref: str) -> Any:
+        """The locator a snapshot stored for *ref*, or a readable refusal."""
+        value = page.refs.get(str(ref))
+        if not value:
             raise ValueError(
                 f"unknown ref {ref!r} — take a fresh snapshot (refs die on navigation)"
             )
-        return xpath
+        return value
+
+    def _ref_expression(self, page: BrowserPage, ref: str) -> str:
+        """A JS expression resolving *ref* to its element in the top frame.
+
+        A ``path`` chain goes through the shared resolver (shadow roots and
+        same-origin frames); a legacy xpath string is evaluated against the top
+        document exactly as before.
+        """
+        value = self._ref_value(page, ref)
+        if isinstance(value, str):
+            return (
+                "document.evaluate("
+                + json.dumps(value)
+                + ", document, null, XPathResult.FIRST_ORDERED_NODE_TYPE,"
+                " null).singleNodeValue"
+            )
+        return f"({_DEEP_RESOLVE_JS})({json.dumps(value)})"
 
     async def _eval_element(
         self,
@@ -1172,20 +1336,19 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
     ) -> dict[str, Any]:
         """Run *template* with ``el`` bound to the ref's element; JSON reply.
 
-        Every element verb is one JS round trip over the snapshot's xpath (the
-        same resolution ``click`` uses). ``template`` is a ``_ELEMENT_*_JS``
+        Every element verb is one JS round trip over the snapshot's locator (the
+        same resolution ``click`` and ``type`` use). ``template`` is a ``_ELEMENT_*_JS``
         constant; its ``__TOKEN__`` placeholders are filled here. A missing
         element answers ``{ok:false, reason:"missing"}`` — the caller turns that
         into the re-snapshot message instead of guessing at a coordinate.
         """
         body = _render_js(template, **substitutions)
         script = (
-            "(() => { const el = document.evaluate(__REF_XPATH__, document, null, "
-            "XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+            "(() => { const el = " + self._ref_expression(page, ref) + ";"
             " if (!el) return JSON.stringify({ok:false, reason:'missing'});"
             f"{body}"
             " })()"
-        ).replace("__REF_XPATH__", json.dumps(self._ref_xpath(page, ref)))
+        )
         raw = await self._eval_raw(page, script, timeout=float(self.config["op_timeout_s"]))
         try:
             return json.loads(raw) if isinstance(raw, str) else {}
@@ -1293,14 +1456,13 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
     ) -> dict[str, Any]:
         """Drag the element named by *ref* onto *target_ref* (mouse events)."""
         page = self.page_for(session_id, page_id)
+        # The target needs its own resolver expression; the source is bound as
+        # ``el`` by the wrapper.
+        template = _ELEMENT_DRAG_JS.replace(
+            "__TARGET_EXPR__", self._ref_expression(page, str(target_ref))
+        )
         outcome = self._require_element(
-            await self._eval_element(
-                page,
-                str(ref),
-                _ELEMENT_DRAG_JS,
-                target_xpath=self._ref_xpath(page, str(target_ref)),
-            ),
-            str(ref),
+            await self._eval_element(page, str(ref), template), str(ref)
         )
         sx, sy = float(outcome["sx"]), float(outcome["sy"])
         tx, ty = float(outcome["tx"]), float(outcome["ty"])
@@ -1379,14 +1541,10 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         page = self.page_for(session_id, page_id)
         transport = self._require_transport()
         timeout = float(self.config["op_timeout_s"])
-        xpath = self._ref_xpath(page, str(ref))
         located = await transport.call(
             "Runtime.evaluate",
             session=page.cdp_session,
-            expression=(
-                "document.evaluate(__XPATH__, document, null,"
-                " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue"
-            ).replace("__XPATH__", json.dumps(xpath)),
+            expression=self._ref_expression(page, str(ref)),
             returnByValue=False,
             timeout=timeout,
         )
@@ -1422,7 +1580,9 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         budget = max(min(budget, 120.0), 0.1)
         started = time.monotonic()
         if ref is not None:
-            condition = _render_js(_WAIT_VISIBLE_JS, ref_xpath=self._ref_xpath(page, str(ref)))
+            condition = _WAIT_VISIBLE_JS.replace(
+                "__REF_EXPR__", self._ref_expression(page, str(ref))
+            )
             label = f"ref {ref}"
         elif selector:
             condition = _render_js(_WAIT_SELECTOR_JS, selector=str(selector))

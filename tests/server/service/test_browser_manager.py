@@ -322,15 +322,20 @@ def test_navigate_requires_a_url(rig):
     _run(scenario())
 
 
-def test_snapshot_stores_refs_server_side_and_strips_xpaths(rig):
+def test_snapshot_stores_refs_server_side_and_strips_paths(rig):
     manager, transport, _browser, _l = rig
+    button_path = [{"tag": "button", "index": 0, "descend": None}]
+    input_path = [
+        {"tag": "div", "index": 0, "descend": "shadow"},
+        {"tag": "input", "index": 0, "descend": None},
+    ]
     payload = {
         "url": "https://fake.test/page",
         "title": "Fake page",
         "text": "hello",
         "elements": [
-            {"ref": "e1", "xpath": "//button[1]", "tag": "button", "name": "Go"},
-            {"ref": "e2", "xpath": '//*[@id="x"]', "tag": "input", "name": "Name"},
+            {"ref": "e1", "path": button_path, "tag": "button", "name": "Go"},
+            {"ref": "e2", "path": input_path, "tag": "input", "name": "Name"},
         ],
         "truncated": True,
     }
@@ -347,8 +352,8 @@ def test_snapshot_stores_refs_server_side_and_strips_xpaths(rig):
 
     page, outcome = _run(scenario())
 
-    assert page.refs == {"e1": "//button[1]", "e2": '//*[@id="x"]'}
-    assert all("xpath" not in element for element in outcome["elements"])
+    assert page.refs == {"e1": button_path, "e2": input_path}
+    assert all("path" not in element for element in outcome["elements"])
     assert outcome["truncated"] is True
     assert outcome["text"] == "hello"
     assert outcome["url"] == "https://fake.test/page"
@@ -1102,3 +1107,114 @@ def test_auto_screenshot_skips_an_oversized_capture(rig):
         return await manager.auto_screenshot_block("s1")
 
     assert _run(scenario()) is None
+
+
+# --------------------------------------------------- deep refs (shadow/iframe)
+
+
+def _deep_path() -> list[dict]:
+    """A shadow-DOM locator: host div → its shadow root → button."""
+    return [
+        {"tag": "div", "index": 0, "descend": "shadow"},
+        {"tag": "button", "index": 0, "descend": None},
+    ]
+
+
+def test_a_chain_ref_emits_the_shared_resolver(rig):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": _deep_path()}
+        return manager._ref_expression(page, "e1")
+
+    expression = _run(scenario())
+
+    assert "shadowRoot" in expression
+    assert '"descend": "shadow"' in expression
+    assert "document.evaluate" not in expression
+
+
+def test_a_legacy_string_ref_still_uses_document_evaluate(rig):
+    manager, _t, _b, _l = rig
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": "//button[1]"}
+        return manager._ref_expression(page, "e1")
+
+    assert "document.evaluate" in _run(scenario())
+
+
+def test_click_resolves_a_chain_ref_through_the_resolver(rig):
+    manager, transport = _element_reply(rig, {"ok": True, "tag": "button", "text": "Deep"})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": _deep_path()}
+        return await manager.click("s1", ref="e1")
+
+    outcome = _run(scenario())
+
+    assert outcome["clicked"] == "e1"
+    expression = next(
+        call["params"]["expression"]
+        for call in transport.calls
+        if call["method"] == "Runtime.evaluate"
+    )
+    assert "shadowRoot" in expression
+
+
+def test_drag_resolves_both_chain_refs(rig):
+    manager, transport = _element_reply(rig, {"ok": True, "sx": 1, "sy": 2, "tx": 30, "ty": 40})
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": _deep_path(), "e4": [{"tag": "div", "index": 1, "descend": None}]}
+        return await manager.drag("s1", ref="e1", target_ref="e4", steps=1)
+
+    _run(scenario())
+    expression = next(
+        call["params"]["expression"]
+        for call in transport.calls
+        if call["method"] == "Runtime.evaluate"
+    )
+    assert expression.count("shadowRoot") >= 2 or expression.count("querySelectorAll") >= 2
+
+
+def test_wait_for_a_chain_ref_uses_the_resolver(rig):
+    manager, transport, _b, _l = rig
+    transport.handlers["Runtime.evaluate"] = lambda s, p: {"result": {"value": True}}
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e1": _deep_path()}
+        return await manager.wait_for("s1", ref="e1", timeout=1.0)
+
+    _run(scenario())
+    expression = next(
+        call["params"]["expression"]
+        for call in transport.calls
+        if call["method"] == "Runtime.evaluate"
+    )
+    assert "shadowRoot" in expression
+
+
+def test_type_into_a_chain_ref_uses_the_resolver(rig):
+    manager, transport, _b, _l = rig
+    transport.handlers["Runtime.evaluate"] = lambda s, p: {"result": {"value": "ok"}}
+
+    async def scenario():
+        page = await manager.open_page("s1", "about:blank")
+        page.refs = {"e2": _deep_path()}
+        return await manager.type_text("s1", "hello", ref="e2")
+
+    outcome = _run(scenario())
+
+    assert outcome["typed"] == 5
+    expression = next(
+        call["params"]["expression"]
+        for call in transport.calls
+        if call["method"] == "Runtime.evaluate"
+    )
+    assert "shadowRoot" in expression
