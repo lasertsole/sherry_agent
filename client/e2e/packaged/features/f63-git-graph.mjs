@@ -12,7 +12,7 @@ export default {
     await bindProjectDir(ui, bound);
     await sendMessage(ui, '[e2e:plain] apply for git');
     await ui.waitText('Hello from the packaged mock backend.', 60_000);
-    await ui.click('[aria-label="Project files"]');
+    await ui.click('[data-test="nav-files"]');
     await ui.waitText('notes.md', 10_000);
     await ui.click('[data-test="sidebar-git-toggle"]');
     await sleep(1500);
@@ -24,7 +24,7 @@ export default {
         body.includes('not a repo'),
       'git panel should render a state'
     );
-    await ui.click('[aria-label="Sessions"]');
+    await ui.click('[data-test="nav-chat"]');
     await sleep(300);
   }
 };

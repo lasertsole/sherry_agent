@@ -410,9 +410,8 @@ export async function bindProjectDir(ui, sid) {
   if (!response.ok) {
     throw new Error(`project binding failed: ${response.status} ${await response.text()}`);
   }
-  // The toolbar's folder button reads the FRONTEND store, which hydrates when
-  // the chip's popover opens — open it (hydrate) and dismiss with a real
-  // pointer press so the store picks up the API-side binding.
+  // The FRONTEND store hydrates when the chip's popover opens — open it and
+  // dismiss with a real pointer press so the store picks up the API-side binding.
   // OPEN with a JS click (the trigger's Vue handler runs); only the DISMISS
   // needs a real pointer (outside-pointerdown).
   await ui.click('[data-test="project-dir-trigger"]');

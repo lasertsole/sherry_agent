@@ -57,7 +57,7 @@ describe('SessionPresetButton', () => {
     vi.clearAllMocks();
   });
 
-  it('is icon-only and thins out with the folder button on a squeezed column', async () => {
+  it('is icon-only and thins out with the other optional controls on a squeezed column', async () => {
     db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
     const wrapper = await mountButton();
 
