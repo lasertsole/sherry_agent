@@ -852,7 +852,7 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
                 request_id = str(params.get("requestId") or "")
                 if not request_id:
                     return
-                entry: dict[str, Any] = {
+                row: dict[str, Any] = {
                     "kind": "websocket",
                     "url": str(params.get("url") or ""),
                     "method": "WS",
@@ -862,12 +862,12 @@ class _BrowserDebugCaptureMixin(_BrowserManagerBase):
                     "frames_received": 0,
                     "error": "",
                 }
-                page.websockets[request_id] = entry
+                page.websockets[request_id] = row
                 while len(page.websockets) > self._debug_limit() * 3:
                     page.websockets.pop(next(iter(page.websockets)))
                 # The buffered row IS the live entry (same dict), so later
                 # handshake/frame events update what the tool reads.
-                self._push(page.network_events, entry, limit)
+                self._push(page.network_events, row, limit)
             elif method == "Network.webSocketHandshakeResponseReceived":
                 request_id = str(params.get("requestId") or "")
                 entry = page.websockets.get(request_id)
