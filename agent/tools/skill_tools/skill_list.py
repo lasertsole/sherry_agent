@@ -21,7 +21,14 @@ class SkillList(BaseTool):
         "List available skills (name + description). Use skill_view(name) to load full content."
     )
     args_schema: type[BaseModel] = SkillListSchema
-    metadata: dict = {"idempotent": True}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "skill catalog",
+        "delegation_pressure": "count",
+        "idempotent": True,
+    }
 
     @override
     def _run(self, category: str | None):

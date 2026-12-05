@@ -4,7 +4,7 @@ import hashlib
 import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, Protocol
 from collections.abc import Callable, Awaitable
 
 from loguru import logger
@@ -128,6 +128,401 @@ _ACTION_RANK = {
 }
 
 
+def chain_action(
+    config: ToolCallGuardrailConfig, count: int, warn_after: int, block_after: int
+) -> GuardrailAction | None:
+    """Standard escalation chain; None when no threshold is crossed."""
+    if config.hard_stop_enabled and count >= block_after:
+        return GuardrailAction.HALT
+    if count >= block_after:
+        return GuardrailAction.BLOCK
+    if config.warnings_enabled and count >= warn_after:
+        return GuardrailAction.WARN
+    return None
+
+
+def streak_threshold(config: ToolCallGuardrailConfig, tool: Any, tool_name: str) -> int:
+    """Signature-streak threshold, tool metadata first, config default second."""
+    metadata = getattr(tool, "metadata", None)
+    if isinstance(metadata, dict):
+        value = metadata.get("streak_warn_after")
+        if isinstance(value, int) and value > 0:
+            return value
+    return config.streak_warn_after
+
+
+def signature(tool_name: str, args_hash: str) -> str:
+    """Stable tool+args identity used by the signature streak."""
+    return f"{tool_name}:{args_hash}"
+
+
+def update_signature_streak(gs: _TurnGuardrailState, tool_name: str, args_hash: str) -> None:
+    """Advance the status-blind tool+args streak."""
+    current = signature(tool_name, args_hash)
+    if gs.last_signature == current:
+        gs.signature_streak += 1
+    else:
+        gs.last_signature = current
+        gs.signature_streak = 1
+
+
+def is_test_file_read(tool_name: str, tool_args: dict[str, Any] | None) -> bool:
+    """A read_file on a test path is acceptance feedback, not probing."""
+    if tool_name != "read_file" or not isinstance(tool_args, dict):
+        return False
+    raw = str(tool_args.get("path") or tool_args.get("file_path") or "").strip()
+    if not raw:
+        return False
+    parts = raw.replace("\\", "/").split("/")
+    name = parts[-1] if parts else ""
+    return "tests" in parts or name.startswith("test_") or name.endswith("_test.py")
+
+
+@dataclass(frozen=True)
+class PathologyContext:
+    """One tool call's inputs, shared by every pathology detector."""
+
+    gs: _TurnGuardrailState
+    config: ToolCallGuardrailConfig
+    tool_name: str
+    args_hash: str
+    result_hash: str | None
+    is_error: bool
+    is_idempotent: bool
+    is_stagnant: bool
+    tool: Any | None
+    output_hash: str | None
+    test_read: bool
+
+
+class PathologyDetector(Protocol):
+    """Strategy: inspect one call and return the action it justifies."""
+
+    name: str
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        """Return ``action`` or an escalated one; never downgrade."""
+        ...
+
+
+class ExactFailureDetector:
+    """Exact tool+args failures escalating on repetition."""
+
+    name = "exact_failure"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if not ctx.is_error:
+            return action
+        gs, config = ctx.gs, ctx.config
+        key = f"{ctx.tool_name}:{ctx.args_hash}"
+        gs.exact_failure_counts[key] = gs.exact_failure_counts.get(key, 0) + 1
+        candidate = chain_action(
+            config,
+            gs.exact_failure_counts[key],
+            config.exact_failure_warn_after,
+            config.exact_failure_block_after,
+        )
+        return _higher(action, candidate)
+
+
+class SameToolFailureDetector:
+    """Same-tool failure accumulation, escalating independently of args."""
+
+    name = "same_tool_failure"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if not ctx.is_error:
+            return action
+        gs, config = ctx.gs, ctx.config
+        gs.same_tool_failure_counts[ctx.tool_name] = (
+            gs.same_tool_failure_counts.get(ctx.tool_name, 0) + 1
+        )
+        candidate = chain_action(
+            config,
+            gs.same_tool_failure_counts[ctx.tool_name],
+            config.same_tool_failure_warn_after,
+            config.same_tool_failure_halt_after,
+        )
+        return _higher(action, candidate)
+
+
+class NoProgressDetector:
+    """Idempotent success reproducing an earlier result is no progress."""
+
+    name = "no_progress"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if ctx.is_error or not ctx.is_idempotent or ctx.result_hash is None or ctx.test_read:
+            return action
+        gs, config = ctx.gs, ctx.config
+        for record in reversed(gs.records):
+            if record.name != ctx.tool_name or record.result_hash != ctx.result_hash:
+                continue
+            key = f"{ctx.tool_name}:{ctx.result_hash}"
+            gs.no_progress_counts[key] = gs.no_progress_counts.get(key, 0) + 1
+            candidate = chain_action(
+                config,
+                gs.no_progress_counts[key],
+                config.no_progress_warn_after,
+                config.no_progress_block_after,
+            )
+            return _higher(action, candidate)
+        return action
+
+
+class PingPongDetector:
+    """Two consecutive no-progress calls in either direction."""
+
+    name = "ping_pong"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if ctx.test_read or action not in (GuardrailAction.ALLOW, GuardrailAction.WARN):
+            return action
+        gs, config = ctx.gs, ctx.config
+        if len(gs.records) < 2:
+            return action
+        previous = gs.records[-2]
+        pair_key = ",".join(sorted([previous.name, ctx.tool_name]))
+        if not (ctx.is_stagnant and previous.is_stagnant):
+            for key in gs.ping_pong_counts:
+                gs.ping_pong_counts[key] = 0
+            gs.ping_pong_counts[pair_key] = 0
+            return action
+        gs.ping_pong_counts[pair_key] = gs.ping_pong_counts.get(pair_key, 0) + 1
+        count = gs.ping_pong_counts[pair_key]
+        candidate = chain_action(
+            config, count, config.ping_pong_warn_after, config.ping_pong_block_after
+        )
+        if candidate is not None:
+            gs.last_pathology = ("ping_pong", count, config.ping_pong_block_after)
+        return _higher(action, candidate)
+
+
+class ArgumentChurnDetector:
+    """The same tool churning through many stagnant argument variants."""
+
+    name = "argument_churn"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if ctx.test_read or action not in (GuardrailAction.ALLOW, GuardrailAction.WARN):
+            return action
+        gs, config = ctx.gs, ctx.config
+        if ctx.is_error:
+            return action
+        if not ctx.is_stagnant:
+            if ctx.result_hash is None:
+                gs.arg_churn_variants.clear()
+            return action
+        key = (ctx.tool_name, ctx.args_hash)
+        gs.arg_churn_variants[key] = gs.arg_churn_variants.get(key, 0) + 1
+        distinct = sum(
+            1
+            for count in gs.arg_churn_variants.values()
+            if count >= config.arg_churn_min_calls_per_variant
+        )
+        candidate = chain_action(
+            config, distinct, config.arg_churn_warn_after, config.arg_churn_block_after
+        )
+        if candidate is not None:
+            gs.last_pathology = ("argument_churn", distinct, config.arg_churn_block_after)
+        return _higher(action, candidate)
+
+
+class ResultRepetitionDetector:
+    """Non-idempotent tool returning byte-identical results across calls."""
+
+    name = "result_repetition"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if action == GuardrailAction.HALT or ctx.is_error or ctx.is_idempotent:
+            return action
+        if ctx.output_hash is None:
+            return action
+        gs, config = ctx.gs, ctx.config
+        previous = gs.last_result_hash_by_tool.get(ctx.tool_name)
+        if previous == ctx.output_hash:
+            streak = gs.result_repetition_streaks.get(ctx.tool_name, 0) + 1
+        else:
+            streak = 1
+            gs.last_result_hash_by_tool[ctx.tool_name] = ctx.output_hash
+        gs.result_repetition_streaks[ctx.tool_name] = streak
+
+        if streak >= config.result_repetition_block_after:
+            candidate = GuardrailAction.HALT if config.hard_stop_enabled else GuardrailAction.BLOCK
+            if _ACTION_RANK[candidate] > _ACTION_RANK[action]:
+                gs.last_pathology = (
+                    "result_repetition",
+                    streak,
+                    config.result_repetition_block_after,
+                )
+                return candidate
+            return action
+        if (
+            streak >= config.result_repetition_warn_after
+            and ctx.tool_name not in gs.result_repetition_warned
+        ):
+            gs.result_repetition_warned.add(ctx.tool_name)
+            if action == GuardrailAction.ALLOW and config.warnings_enabled:
+                gs.last_pathology = (
+                    "result_repetition",
+                    streak,
+                    config.result_repetition_block_after,
+                )
+                return GuardrailAction.WARN
+        return action
+
+
+class SignatureRepetitionDetector:
+    """Status-blind repeated tool+args call with a bounded warning budget."""
+
+    name = "tool_repetition"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        if action != GuardrailAction.ALLOW or not ctx.config.warnings_enabled or ctx.test_read:
+            return action
+        gs, config = ctx.gs, ctx.config
+        threshold = streak_threshold(config, ctx.tool, ctx.tool_name)
+        if gs.signature_streak < threshold:
+            return action
+        current = signature(ctx.tool_name, ctx.args_hash)
+        gs.last_pathology = ("tool_repetition", gs.signature_streak, threshold)
+        if gs.streak_warning_count < config.streak_max_warnings_per_turn:
+            gs.streak_warning_count += 1
+            result = GuardrailAction.WARN
+        else:
+            gs.blocked_signatures.add(current)
+            result = GuardrailAction.HALT if config.hard_stop_enabled else GuardrailAction.BLOCK
+        gs.signature_streak = 0
+        return result
+
+
+class RecoveryEscalationDetector:
+    """First BLOCK enters recovery; further blocks become violations, then HALT."""
+
+    name = "recovery_mode"
+
+    def detect(self, ctx: PathologyContext, action: GuardrailAction) -> GuardrailAction:
+        gs, config = ctx.gs, ctx.config
+        if action != GuardrailAction.BLOCK or not config.recovery_mode_enabled:
+            return action
+        kind = gs.last_pathology[0] if gs.last_pathology is not None else None
+        if kind in ("tool_repetition", "result_repetition"):
+            return action
+        if not gs.recovery_mode:
+            gs.recovery_mode = True
+            return action
+        gs.recovery_violation_count += 1
+        if gs.recovery_violation_count > config.recovery_max_violations:
+            return GuardrailAction.HALT
+        return action
+
+
+def _higher(action: GuardrailAction, candidate: GuardrailAction | None) -> GuardrailAction:
+    """Escalation-only merge: a detector can never weaken an earlier decision."""
+    if candidate is None:
+        return action
+    return candidate if _ACTION_RANK[candidate] > _ACTION_RANK[action] else action
+
+
+#: Ordered detector chain. Adding a pathology means adding one class here.
+PATHOLOGY_DETECTORS: tuple[PathologyDetector, ...] = (
+    ExactFailureDetector(),
+    SameToolFailureDetector(),
+    NoProgressDetector(),
+    PingPongDetector(),
+    ArgumentChurnDetector(),
+    ResultRepetitionDetector(),
+    SignatureRepetitionDetector(),
+    RecoveryEscalationDetector(),
+)
+
+
+class HighRiskGuard:
+    """High-risk keyword scan and executed-operation ledger orchestration.
+
+    The decision table stays in ``agent.tools.pub_base.high_risk_gate`` (shared
+    with the PTC RPC server and LDW leaf); this class owns only the ToolMessage
+    refusal and the in-flight ledger marker around the handler.
+    """
+
+    def __init__(self, session_id_of: Callable[[dict[str, Any]], str]) -> None:
+        self._session_id_of = session_id_of
+
+    @staticmethod
+    def call_parts(request: ToolCallRequest) -> tuple[Any, str, dict[str, Any]]:
+        """(tool, tool_name, args) of one request, tolerating a missing tool."""
+        tool = getattr(request, "tool", None)
+        tool_call = getattr(request, "tool_call", None) or {}
+        name = str(tool_call.get("name") or getattr(tool, "name", "") or "unknown")
+        raw_args = tool_call.get("args")
+        return tool, name, raw_args if isinstance(raw_args, dict) else {}
+
+    def gate(self, request: ToolCallRequest) -> tuple[ToolMessage | None, str | None, str]:
+        """Check the ledger, then scan keywords; return the refusal if any."""
+        tool, name, args = self.call_parts(request)
+        try:
+            session_id = self._session_id_of(request.state)
+        except Exception:  # noqa: BLE001 - no session id means no durable guard scope
+            return None, None, ""
+        decision = check_high_risk_call(
+            session_id=session_id,
+            scope=resolve_approval_scope(session_id),
+            tool_name=name,
+            tool=tool,
+            args=args,
+        )
+        if decision.refusal is None:
+            return None, decision.hit_keyword, decision.scope
+        tool_call = getattr(request, "tool_call", None) or {}
+        return (
+            ToolMessage(
+                content=decision.refusal,
+                name=name,
+                tool_call_id=str(tool_call.get("id") or ""),
+                status="error",
+            ),
+            None,
+            decision.scope,
+        )
+
+    def record_result(
+        self,
+        request: ToolCallRequest,
+        result: ToolMessage,
+        hit_keyword: str | None,
+        scope: str,
+    ) -> None:
+        """Record the execution (committed or failed) in the ledger."""
+        tool, name, args = self.call_parts(request)
+        record_high_risk_result(
+            scope=scope,
+            tool_name=name,
+            tool=tool,
+            args=args,
+            result_text=str(getattr(result, "content", "") or ""),
+            status=str(getattr(result, "status", "") or ""),
+            hit_keyword=hit_keyword,
+        )
+
+    def record_intent(self, request: ToolCallRequest, scope: str) -> None:
+        """Write the in-flight marker before the handler runs."""
+        tool, name, args = self.call_parts(request)
+        record_high_risk_intent(scope=scope, tool_name=name, tool=tool, args=args)
+
+    def record_failure(self, request: ToolCallRequest, scope: str, hit_keyword: str | None) -> None:
+        """Mark a raising call failed so the next identical call may run."""
+        tool, name, args = self.call_parts(request)
+        record_high_risk_result(
+            scope=scope,
+            tool_name=name,
+            tool=tool,
+            args=args,
+            result_text="",
+            status="error",
+            hit_keyword=hit_keyword,
+        )
+
+
 class ToolGuardrails(AgentMiddleware):
     """Detect and break tool-call loops.
 
@@ -143,6 +538,7 @@ class ToolGuardrails(AgentMiddleware):
     ):
         super().__init__()
         self.config = config or ToolCallGuardrailConfig()
+        self._high_risk = HighRiskGuard(self._get_session_id)
 
     def _is_idempotent(
         self, tool_name: str, tool: Any, tool_args: dict[str, Any] | None = None
@@ -237,59 +633,6 @@ class ToolGuardrails(AgentMiddleware):
         gs.recovery_mode = False
         gs.recovery_violation_count = 0
 
-    def _streak_threshold(self, tool: Any, tool_name: str) -> int:
-        """The signature-streak warning threshold for one call.
-
-        A tool can own its tolerance in metadata (terminal declares 5 because
-        rerunning the same test command can be a legitimate edit/verify step);
-        otherwise the global default applies. The middleware never special-cases
-        a tool name.
-        """
-        metadata = getattr(tool, "metadata", None)
-        if isinstance(metadata, dict):
-            value = metadata.get("streak_warn_after")
-            if isinstance(value, int) and value > 0:
-                return value
-        return self.config.streak_warn_after
-
-    @staticmethod
-    def _signature(tool_name: str, args_hash: str) -> str:
-        return f"{tool_name}:{args_hash}"
-
-    @staticmethod
-    def _update_signature_streak(gs: _TurnGuardrailState, tool_name: str, args_hash: str) -> None:
-        """Advance the status-blind tool+args streak.
-
-        ``args_hash`` is the existing stable argument digest (sorted keys), so
-        reordered JSON objects are the same call. A different signature resets
-        the streak; the streak is independent of the result status.
-        """
-        signature = ToolGuardrails._signature(tool_name, args_hash)
-        if gs.last_signature == signature:
-            gs.signature_streak += 1
-        else:
-            gs.last_signature = signature
-            gs.signature_streak = 1
-
-    @staticmethod
-    def _is_test_file_read(tool_name: str, tool_args: dict[str, Any] | None) -> bool:
-        """A read_file targeting a test path is acceptance feedback, not probing.
-
-        Reading the same test file again after a failed assertion is how a
-        coding agent recovers; counting it as a repetition streak cuts the
-        legal "read the expectation → fix → read again" loop (SWE 20261108
-        run 222819). The exemption only covers ``read_file`` on a test path;
-        every other read keeps the normal streak.
-        """
-        if tool_name != "read_file" or not isinstance(tool_args, dict):
-            return False
-        raw = str(tool_args.get("path") or tool_args.get("file_path") or "").strip()
-        if not raw:
-            return False
-        parts = raw.replace("\\", "/").split("/")
-        name = parts[-1] if parts else ""
-        return "tests" in parts or name.startswith("test_") or name.endswith("_test.py")
-
     def _evaluate(
         self,
         gs: _TurnGuardrailState,
@@ -303,251 +646,48 @@ class ToolGuardrails(AgentMiddleware):
         output_hash: str | None = None,
         tool_args: dict[str, Any] | None = None,
     ) -> GuardrailAction:
+        """Run the ordered pathology chain and merge its escalations.
+
+        Each detector owns one pathology (its state mutations included); this
+        method only prepares the shared context, runs the registry in order and
+        applies the terminal block/halt bookkeeping.
+        """
         gs.last_pathology = None
-        test_read = self._is_test_file_read(tool_name, tool_args)
+        test_read = is_test_file_read(tool_name, tool_args)
         if not test_read:
-            self._update_signature_streak(gs, tool_name, args_hash)
+            update_signature_streak(gs, tool_name, args_hash)
 
         if gs.halt_decision is not None:
             return GuardrailAction.HALT
-
         if tool_name in gs.blocked_tools:
             return GuardrailAction.BLOCK
 
+        ctx = PathologyContext(
+            gs=gs,
+            config=self.config,
+            tool_name=tool_name,
+            args_hash=args_hash,
+            result_hash=result_hash,
+            is_error=is_error,
+            is_idempotent=is_idempotent,
+            is_stagnant=is_stagnant,
+            tool=tool,
+            output_hash=output_hash,
+            test_read=test_read,
+        )
         action = GuardrailAction.ALLOW
-
-        if is_error:
-            exact_key = f"{tool_name}:{args_hash}"
-            gs.exact_failure_counts[exact_key] = gs.exact_failure_counts.get(exact_key, 0) + 1
-            exact_count = gs.exact_failure_counts[exact_key]
-
-            exact_action = self._chain_action(
-                exact_count,
-                self.config.exact_failure_warn_after,
-                self.config.exact_failure_block_after,
-            )
-            if exact_action is not None:
-                action = exact_action
-
-            gs.same_tool_failure_counts[tool_name] = (
-                gs.same_tool_failure_counts.get(tool_name, 0) + 1
-            )
-            same_count = gs.same_tool_failure_counts[tool_name]
-
-            same_action = self._chain_action(
-                same_count,
-                self.config.same_tool_failure_warn_after,
-                self.config.same_tool_failure_halt_after,
-            )
-            # Escalation-only: never downgrade an action the exact-failure chain
-            # already raised (the legacy ``action == ALLOW`` guard on WARN).
-            if same_action is not None and _ACTION_RANK[same_action] > _ACTION_RANK[action]:
-                action = same_action
-        else:
-            if is_idempotent and result_hash is not None and not test_read:
-                for rec in reversed(gs.records):
-                    if rec.name == tool_name and rec.result_hash == result_hash:
-                        no_progress_key = f"{tool_name}:{result_hash}"
-                        gs.no_progress_counts[no_progress_key] = (
-                            gs.no_progress_counts.get(no_progress_key, 0) + 1
-                        )
-                        np_count = gs.no_progress_counts[no_progress_key]
-
-                        no_progress_action = self._chain_action(
-                            np_count,
-                            self.config.no_progress_warn_after,
-                            self.config.no_progress_block_after,
-                        )
-                        if no_progress_action is not None:
-                            action = no_progress_action
-                        break
-
-        if action in (GuardrailAction.ALLOW, GuardrailAction.WARN) and not test_read:
-            action = self._evaluate_pair_pathologies(
-                gs, tool_name, args_hash, result_hash, is_error, action, is_stagnant
-            )
-
-        # Result-level repetition (non-idempotent tools only): the same tool
-        # returns a byte-identical result on consecutive calls even though its
-        # arguments change. This is the probe-loop shape the signature streak
-        # cannot see (probe1.py, probe2.py, … print the same thing). A warning
-        # is issued once per tool; crossing the block threshold blocks the
-        # whole tool so the execution channel cannot keep feeding the loop.
-        if (
-            action != GuardrailAction.HALT
-            and not is_error
-            and not is_idempotent
-            and output_hash is not None
-        ):
-            previous_result = gs.last_result_hash_by_tool.get(tool_name)
-            if previous_result == output_hash:
-                streak = gs.result_repetition_streaks.get(tool_name, 0) + 1
-            else:
-                streak = 1
-                gs.last_result_hash_by_tool[tool_name] = output_hash
-            gs.result_repetition_streaks[tool_name] = streak
-
-            if streak >= self.config.result_repetition_block_after:
-                repetition_action = (
-                    GuardrailAction.HALT if self.config.hard_stop_enabled else GuardrailAction.BLOCK
-                )
-                if _ACTION_RANK[repetition_action] > _ACTION_RANK[action]:
-                    action = repetition_action
-                    gs.last_pathology = (
-                        "result_repetition",
-                        streak,
-                        self.config.result_repetition_block_after,
-                    )
-            elif streak >= self.config.result_repetition_warn_after:
-                if tool_name not in gs.result_repetition_warned:
-                    gs.result_repetition_warned.add(tool_name)
-                    if action == GuardrailAction.ALLOW and self.config.warnings_enabled:
-                        action = GuardrailAction.WARN
-                        gs.last_pathology = (
-                            "result_repetition",
-                            streak,
-                            self.config.result_repetition_block_after,
-                        )
-
-        # Signature-level repetition is the status-blind complement to the
-        # failure paths: exact failure sees status="error", this sees a
-        # successful call repeated with the same args (a 403 body, the same
-        # git log, the same search). The warning budget is bounded; once it is
-        # spent, only that exact signature is blocked (other args and tools
-        # stay available).
-        if action == GuardrailAction.ALLOW and self.config.warnings_enabled and not test_read:
-            threshold = self._streak_threshold(tool, tool_name)
-            if gs.signature_streak >= threshold:
-                signature = self._signature(tool_name, args_hash)
-                if gs.streak_warning_count < self.config.streak_max_warnings_per_turn:
-                    gs.streak_warning_count += 1
-                    gs.last_pathology = ("tool_repetition", gs.signature_streak, threshold)
-                    action = GuardrailAction.WARN
-                else:
-                    gs.blocked_signatures.add(signature)
-                    gs.last_pathology = ("tool_repetition", gs.signature_streak, threshold)
-                    action = (
-                        GuardrailAction.HALT
-                        if self.config.hard_stop_enabled
-                        else GuardrailAction.BLOCK
-                    )
-                gs.signature_streak = 0
+        for detector in PATHOLOGY_DETECTORS:
+            action = _higher(action, detector.detect(ctx, action))
 
         signature_block = (
             gs.last_pathology is not None and gs.last_pathology[0] == "tool_repetition"
         )
-        result_block = gs.last_pathology is not None and gs.last_pathology[0] == "result_repetition"
-        if (
-            action == GuardrailAction.BLOCK
-            and self.config.recovery_mode_enabled
-            and not (signature_block or result_block)
-        ):
-            # Recovery mode: the first BLOCK enters recovery; further BLOCKs count
-            # as violations and escalate to HALT once the limit is exceeded.
-            # Signature/result repetition blocks bypass it: releasing the tool
-            # would only feed the same loop again.
-            if not gs.recovery_mode:
-                gs.recovery_mode = True
-            else:
-                gs.recovery_violation_count += 1
-                if gs.recovery_violation_count > self.config.recovery_max_violations:
-                    action = GuardrailAction.HALT
-
         if action == GuardrailAction.HALT:
             gs.halt_decision = action
         elif action == GuardrailAction.BLOCK and not signature_block:
             # A signature block is narrower than a tool block (other argument
             # variants stay available); every other BLOCK closes the tool.
             gs.blocked_tools.add(tool_name)
-
-        return action
-
-    def _chain_action(
-        self, count: int, warn_after: int, block_after: int
-    ) -> GuardrailAction | None:
-        """Standard escalation chain; None when no threshold is crossed."""
-        if self.config.hard_stop_enabled and count >= block_after:
-            return GuardrailAction.HALT
-        if count >= block_after:
-            return GuardrailAction.BLOCK
-        if self.config.warnings_enabled and count >= warn_after:
-            return GuardrailAction.WARN
-        return None
-
-    def _evaluate_pair_pathologies(
-        self,
-        gs: _TurnGuardrailState,
-        tool_name: str,
-        args_hash: str,
-        result_hash: str | None,
-        is_error: bool,
-        action: GuardrailAction,
-        is_stagnant: bool,
-    ) -> GuardrailAction:
-        """Steps 4-5: ping-pong and argument-churn detection (escalation-only).
-
-        Only invoked when the legacy three pathologies produced ALLOW/WARN; the
-        returned action may only move UP the chain (ALLOW < WARN < BLOCK < HALT).
-        A call counts as "no progress" only when it is *stagnant* — the same
-        tool already produced this exact result in the turn. A changed result is
-        progress and resets both pair streaks and the current variant streak.
-        """
-        # --- step 4: ping-pong (current AND previous record both without progress)
-        if len(gs.records) >= 2:
-            prev_rec = gs.records[-2]
-            curr_no = is_stagnant
-            prev_no = prev_rec.is_stagnant
-            pair_key = ",".join(sorted([prev_rec.name, tool_name]))
-            if curr_no and prev_no:
-                gs.ping_pong_counts[pair_key] = gs.ping_pong_counts.get(pair_key, 0) + 1
-                pp_count = gs.ping_pong_counts[pair_key]
-                pp_action = self._chain_action(
-                    pp_count,
-                    self.config.ping_pong_warn_after,
-                    self.config.ping_pong_block_after,
-                )
-                if pp_action is not None:
-                    gs.last_pathology = ("ping_pong", pp_count, self.config.ping_pong_block_after)
-                    if _ACTION_RANK[pp_action] > _ACTION_RANK[action]:
-                        action = pp_action
-            else:
-                # Pair broken (error, real progress, or a changed result): every
-                # accumulating pair streak restarts from zero, not just the
-                # current pair key.
-                for broken_key in gs.ping_pong_counts:
-                    gs.ping_pong_counts[broken_key] = 0
-                gs.ping_pong_counts[pair_key] = 0
-
-        # --- step 5: arg-churn (same tool churning through argument variants)
-        if is_error:
-            return action
-
-        if is_stagnant:
-            variant_key = (tool_name, args_hash)
-            gs.arg_churn_variants[variant_key] = gs.arg_churn_variants.get(variant_key, 0) + 1
-            if action in (GuardrailAction.ALLOW, GuardrailAction.WARN):
-                distinct = sum(
-                    1
-                    for c in gs.arg_churn_variants.values()
-                    if c >= self.config.arg_churn_min_calls_per_variant
-                )
-                ac_action = self._chain_action(
-                    distinct,
-                    self.config.arg_churn_warn_after,
-                    self.config.arg_churn_block_after,
-                )
-                if ac_action is not None:
-                    gs.last_pathology = (
-                        "argument_churn",
-                        distinct,
-                        self.config.arg_churn_block_after,
-                    )
-                    if _ACTION_RANK[ac_action] > _ACTION_RANK[action]:
-                        action = ac_action
-        elif result_hash is None:
-            # non-idempotent success = real progress → churn state fully reset
-            gs.arg_churn_variants.clear()
-
         return action
 
     @staticmethod
@@ -818,101 +958,6 @@ class ToolGuardrails(AgentMiddleware):
 
         return result
 
-    # ── High-risk guard: keyword scan + executed-operation ledger ───────
-    # The decision table lives in ``agent.tools.pub_base.high_risk_gate`` so the
-    # PTC RPC server and the LDW leaf apply exactly the same rules. This class
-    # only wraps the refusal into a ToolMessage and owns the in-flight ledger
-    # marker around the handler.
-
-    @staticmethod
-    def _high_risk_call(request: ToolCallRequest) -> tuple[Any, str, dict[str, Any]]:
-        """(tool, tool_name, args) of one request, tolerating a missing tool."""
-        tool = getattr(request, "tool", None)
-        tool_call = getattr(request, "tool_call", None) or {}
-        name = str(tool_call.get("name") or getattr(tool, "name", "") or "unknown")
-        raw_args = tool_call.get("args")
-        return tool, name, raw_args if isinstance(raw_args, dict) else {}
-
-    @staticmethod
-    def _approval_scope(session_id: str) -> str:
-        """The session whose approvals/ledger this call shares (root for a child)."""
-        return resolve_approval_scope(session_id)
-
-    def _high_risk_gate(
-        self, request: ToolCallRequest
-    ) -> tuple[ToolMessage | None, str | None, str]:
-        """Check the executed-operation ledger, then scan for keywords.
-
-        Returns ``(blocking_message, matched_keyword, approval_scope)``. The
-        matched keyword is recorded as executed after a successful call; the
-        scope is the session whose ledger/approvals this call shares.
-        """
-        tool, name, args = self._high_risk_call(request)
-        try:
-            session_id = self._get_session_id(request.state)
-        except Exception:  # noqa: BLE001 - no session id means no durable guard scope
-            return None, None, ""
-        scope = self._approval_scope(session_id)
-        decision = check_high_risk_call(
-            session_id=session_id,
-            scope=scope,
-            tool_name=name,
-            tool=tool,
-            args=args,
-        )
-        if decision.refusal is None:
-            return None, decision.hit_keyword, decision.scope
-        tool_call = getattr(request, "tool_call", None) or {}
-        return (
-            ToolMessage(
-                content=decision.refusal,
-                name=name,
-                tool_call_id=str(tool_call.get("id") or ""),
-                status="error",
-            ),
-            None,
-            decision.scope,
-        )
-
-    def _record_high_risk_result(
-        self,
-        request: ToolCallRequest,
-        result: ToolMessage,
-        hit_keyword: str | None,
-        scope: str,
-    ) -> None:
-        """Record the execution (committed or failed) in the ledger."""
-        tool, name, args = self._high_risk_call(request)
-        record_high_risk_result(
-            scope=scope,
-            tool_name=name,
-            tool=tool,
-            args=args,
-            result_text=str(getattr(result, "content", "") or ""),
-            status=str(getattr(result, "status", "") or ""),
-            hit_keyword=hit_keyword,
-        )
-
-    def _record_high_risk_intent(self, request: ToolCallRequest, scope: str) -> None:
-        """Write the in-flight marker before the handler runs (ledgered tools)."""
-        tool, name, args = self._high_risk_call(request)
-        record_high_risk_intent(scope=scope, tool_name=name, tool=tool, args=args)
-
-    def _record_high_risk_failure(
-        self, request: ToolCallRequest, scope: str, hit_keyword: str | None
-    ) -> None:
-        """Mark a raising call failed so the next identical call may run."""
-        tool, name, args = self._high_risk_call(request)
-        record_high_risk_result(
-            scope=scope,
-            tool_name=name,
-            tool=tool,
-            args=args,
-            result_text="",
-            status="error",
-            hit_keyword=hit_keyword,
-        )
-
     def _wrap_tool_call_precheck(
         self,
         request: ToolCallRequest,
@@ -936,7 +981,7 @@ class ToolGuardrails(AgentMiddleware):
 
         if gs.blocked_signatures:
             args_digest = args_hash(request.tool_call.get("args", {}) or {})
-            if self._signature(tool_name, args_digest) in gs.blocked_signatures:
+            if signature(tool_name, args_digest) in gs.blocked_signatures:
                 return ToolMessage(
                     content=self._block_message(tool_name, "repeated identical call", 0, 0),
                     tool_call_id=request.tool_call.get("id", ""),
@@ -985,18 +1030,18 @@ class ToolGuardrails(AgentMiddleware):
         blocked = self._wrap_tool_call_precheck(request)
         if blocked is not None:
             return blocked
-        gate, hit_keyword, scope = self._high_risk_gate(request)
+        gate, hit_keyword, scope = self._high_risk.gate(request)
         if gate is not None:
             return gate
-        self._record_high_risk_intent(request, scope)
+        self._high_risk.record_intent(request, scope)
         try:
             result: ToolMessage = handler(request)
         except BaseException:
             # A raising handler must not leave an ``in_flight`` row behind: the
             # next identical call in this process would be refused as running.
-            self._record_high_risk_failure(request, scope, hit_keyword)
+            self._high_risk.record_failure(request, scope, hit_keyword)
             raise
-        self._record_high_risk_result(request, result, hit_keyword, scope)
+        self._high_risk.record_result(request, result, hit_keyword, scope)
         return self._wrap_tool_call_impl(request, result)
 
     @override
@@ -1009,14 +1054,14 @@ class ToolGuardrails(AgentMiddleware):
         blocked = self._wrap_tool_call_precheck(request)
         if blocked is not None:
             return blocked
-        gate, hit_keyword, scope = self._high_risk_gate(request)
+        gate, hit_keyword, scope = self._high_risk.gate(request)
         if gate is not None:
             return gate
-        self._record_high_risk_intent(request, scope)
+        self._high_risk.record_intent(request, scope)
         try:
             result: ToolMessage = await handler(request)
         except BaseException:
-            self._record_high_risk_failure(request, scope, hit_keyword)
+            self._high_risk.record_failure(request, scope, hit_keyword)
             raise
-        self._record_high_risk_result(request, result, hit_keyword, scope)
+        self._high_risk.record_result(request, result, hit_keyword, scope)
         return self._wrap_tool_call_impl(request, result)

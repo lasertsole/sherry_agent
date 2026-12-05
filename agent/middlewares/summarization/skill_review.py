@@ -234,7 +234,7 @@ Criteria:
   scope is always valid (the skill is visible to the main agent AND subagents).
   `main_only` is valid only when the procedure depends on main-agent-only
   capabilities (delegation orchestration such as `sessions_spawn` / `taskflow_*`
-  / `todowrite`, `skill_manage`, another main-only tool); `subagent_only` is
+  / `todo`, `skill_manage`, another main-only tool); `subagent_only` is
   valid only for a worker-execution playbook useless to the orchestrator. A
   scope that contradicts the body — `main_only` on a skill teaching only
   subagent-executable worker steps, or `subagent_only` on main-only

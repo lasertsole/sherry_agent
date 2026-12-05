@@ -274,7 +274,7 @@ async def taskflow_resume(
     if not flow_id:
         return "Error: flow_id is required"
     if approval is None and not child_session_key and not result:
-        return "Error: taskflow_step(action='resume') requires child_session_key or result"
+        return "Error: taskflow(action='resume') requires child_session_key or result"
 
     flow = await store_sqlite.get_flow(flow_id, session_id)
     if flow is None:
@@ -345,7 +345,7 @@ async def taskflow_resume(
             elapsed = f"{max(0.0, time.monotonic() - started):.0f}s" if started else "unknown"
             return (
                 f"Error: child {child_session_key} is still {child_status} (elapsed {elapsed}); "
-                "its result is not final. Call taskflow_step(action='wait_all') and resume after "
+                "its result is not final. Call taskflow(action='wait_all') and resume after "
                 "it settles, or pass force_result=true to override deliberately."
             )
     supplied_result = bool(result.strip())

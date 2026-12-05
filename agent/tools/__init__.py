@@ -14,11 +14,11 @@ from collections.abc import Callable
 from .coordination_tools import build_coordination_tools
 from .mcp_plugin import build_mcp_tools
 from .browser import build_browser_tools
+from .desktop import build_desktop_tools
 from .terminal import build_terminal_bg_tool as build_terminal_bg_tool
 from .terminal import build_terminal_tool as build_terminal_tool
 from .subagent.tools.runtime_tools import build_subagent_runtime_tools
-from .web import build_web_fetch_tool as build_web_fetch_tool
-from .web import build_web_search_tool as build_web_search_tool
+from .web import build_web_tool as build_web_tool
 from .image_gen import build_image_gen_tool as build_image_gen_tool
 from .python_repl import build_python_repl_tool
 from .question import build_question_tool
@@ -53,14 +53,14 @@ _MAIN_TOOLS_BUILDERS: list[Callable[[], BaseTool | list[BaseTool]]] = [
     build_patch_file_tool,
     build_search_files_tool,
     build_memory_tool,
-    build_web_search_tool,
-    build_web_fetch_tool,
+    build_web_tool,
     build_image_gen_tool,
     build_terminal_tool,
     build_terminal_bg_tool,
     build_coordination_tools,
     build_mcp_tools,
     build_browser_tools,
+    build_desktop_tools,
     build_skill_manage_tool,
     build_skill_list_tool,
     build_skill_view_tool,
@@ -77,5 +77,10 @@ _MAIN_TOOLS_BUILDERS: list[Callable[[], BaseTool | list[BaseTool]]] = [
 
 
 def build_main_tools() -> list[BaseTool]:
-    """Core tools + subagent"""
-    return tool_flatten(_MAIN_TOOLS_BUILDERS)
+    """Core tools + subagent, each with a complete metadata contract."""
+    from .pub_base.tool_metadata import ensure_tool_metadata
+
+    tools = tool_flatten(_MAIN_TOOLS_BUILDERS)
+    for tool in tools:
+        ensure_tool_metadata(tool)
+    return tools

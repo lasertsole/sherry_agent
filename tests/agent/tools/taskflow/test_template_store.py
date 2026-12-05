@@ -103,7 +103,7 @@ class TestMergedActions:
         self, isolated_db: Path, template_dir: Path, monkeypatch: pytest.MonkeyPatch
     ):
         tools = {t.name: t for t in taskflow_merged.TASKFLOW_MERGED_TOOLS}
-        flow = tools["taskflow_flow"]
+        flow = tools["taskflow"]
         # create a source flow with one step
         out = await flow.ainvoke(
             {
@@ -165,7 +165,7 @@ class TestMergedActions:
 
     async def test_load_missing_template_errors(self, isolated_db: Path, template_dir: Path):
         tools = {t.name: t for t in taskflow_merged.TASKFLOW_MERGED_TOOLS}
-        out = await tools["taskflow_flow"].ainvoke(
+        out = await tools["taskflow"].ainvoke(
             {
                 "action": "load_from_template",
                 "name": "does-not-exist",

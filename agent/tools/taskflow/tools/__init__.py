@@ -1,7 +1,7 @@
 """TaskFlow tool family.
 
-Production exposes three grouped tools — ``taskflow_flow``,
-``taskflow_step`` and ``taskflow_inspect`` — over the same 16 module functions
+Production exposes three grouped tools — ``taskflow``,
+``taskflow`` and ``taskflow_inspect`` — over the same 16 module functions
 (create/plan/resume/...). The module tools remain available for internal Python
 callers (notably ``delivery.py``'s direct ``taskflow_resume`` import) and for
 tests via :func:`build_legacy_taskflow_tools`; only the model-facing surface is
@@ -60,8 +60,7 @@ _READ_ONLY_TASKFLOW: set[str] = {"taskflow_inspect"}
 # else (dispatch/finish/fail/cancel/replan/set_waiting/budget and run_task)
 # changes state or errors on repetition, so it stays non-idempotent.
 _IDEMPOTENT_ACTIONS_TASKFLOW: dict[str, set[str]] = {
-    "taskflow_flow": {"create", "plan"},
-    "taskflow_step": {"update_steps", "resume"},
+    "taskflow": {"create", "plan", "update_steps", "resume"},
 }
 # The legacy adapter keeps the original read/write split for the tests and
 # internal callers that still drive the module tools directly.
@@ -82,6 +81,10 @@ def _tag_metadata(
         metadata = {
             **(t.metadata or {}),
             "scope": "main_only",
+            "concurrent_safe": t.name in read_only,
+            "compactable": t.name in read_only,
+            "prune_summary": "taskflow inspect" if t.name in read_only else "taskflow",
+            "delegation_pressure": "count" if t.name in read_only else "",
             "idempotent": t.name in read_only,
             "side_effect_scope": "none" if t.name in read_only else "session",
         }
@@ -92,14 +95,14 @@ def _tag_metadata(
 
 
 def build_taskflow_tools() -> list[BaseTool]:
-    """Build and return the three merged TaskFlow tools.
+    """Build and return the two merged TaskFlow tools.
 
     Meant to be registered in ``_MAIN_TOOLS_BUILDERS``. Business errors are
     returned as readable strings (handle_tool_error=True as backstop), and
     the family is tagged ``scope=main_only``: shared flow state is managed by
     the main agent, so the subagent tool-policy drops it unconditionally.
-    ``taskflow_inspect`` stays idempotent/read-only; the mutating two are
-    unsafe barriers, with their repeat-safe ACTIONS declared separately in
+    ``taskflow_inspect`` stays idempotent/read-only; the mutating ``taskflow``
+    is an unsafe barrier, with its repeat-safe ACTIONS declared separately in
     ``idempotent_actions`` so a retried create/plan/update_steps/resume does
     not look like progress.
     """

@@ -19,10 +19,13 @@ pytestmark = [pytest.mark.unit]
 @pytest.fixture(autouse=True)
 def _isolated_evidence_ledger(tmp_path, monkeypatch):
     """Never let a purge test open the real repo evidence ledger."""
+    from agent.tools.pub_base import read_state
     from agent.tools.pub_base.evidence_ledger import EvidenceLedger
     from server.DAO import side_chat_store
 
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
+    monkeypatch.setattr(read_state, "_LICENSE_DB_PATH", str(tmp_path / "read-licenses.db"))
+    read_state.forget_all()
     # purge_session_data also drops a purged session's own side-chat link.
     monkeypatch.setattr(side_chat_store, "_DB_DIR", tmp_path)
     monkeypatch.setattr(side_chat_store, "_DB_PATH", tmp_path / "side_chats.db")
@@ -198,6 +201,34 @@ async def test_clear_session_purges_only_that_sessions_evidence_rows(
 
     assert EvidenceLedger.read_for_session("sess-1") == []
     assert len(EvidenceLedger.read_for_session("sess-2")) == 1
+
+
+@pytest.mark.asyncio
+async def test_clear_session_purges_read_licenses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from agent.tools.pub_base import read_state
+    from server.service import session_cleanup_service as dao
+
+    _isolate_dao(monkeypatch, tmp_path)
+    first, shared = tmp_path / "sess-1.py", tmp_path / "shared.py"
+    read_state.note_read("sess-1", first, "mtime:1:size:1")
+    read_state.note_read("sess-1", shared, "mtime:2:size:2")
+    read_state.note_read("sess-2", shared, "mtime:3:size:3")
+    assert read_state.licensed("sess-1", first) is not None
+
+    await dao.purge_session("sess-1")
+
+    assert read_state.licensed("sess-1", first) is None
+    assert read_state.licensed("sess-1", shared) is None
+    assert read_state.licensed("sess-2", shared) is not None
+    with read_state._db() as conn:
+        rows_sess1 = conn.execute(
+            "SELECT * FROM read_licenses WHERE session_id='sess-1'"
+        ).fetchall()
+        rows_sess2 = conn.execute(
+            "SELECT * FROM read_licenses WHERE session_id='sess-2'"
+        ).fetchall()
+    assert rows_sess1 == []
+    assert len(rows_sess2) == 1
 
 
 @pytest.mark.asyncio

@@ -9,6 +9,8 @@ Verifies the session-list enumeration logic against a real SQLite database:
 - Rows are ordered newest-activity first.
 - The aggregation + title fetch is a single SQL round-trip for any number
   of sessions.
+- ``created_time`` is the session's FIRST message (true creation time) and
+  stays distinct from ``last_time`` (newest activity).
 """
 
 import json
@@ -93,6 +95,38 @@ def patch_db(sid_db):
 
 
 class TestGetSessionIds:
+    def test_created_time_is_first_message_not_last(self, sid_db, patch_db):
+        """created_time = MIN(timestamp) (session start); last_time = MAX(timestamp)."""
+        from context_engine.store.core import get_session_ids
+
+        ins = sid_db["insert"]
+        ins("s1", 1, "human", json.dumps("first question", ensure_ascii=False), "20260101090000")
+        ins("s1", 1, "ai", json.dumps("first answer", ensure_ascii=False), "20260101090100")
+        # A much later turn must move last_time but never created_time.
+        ins("s1", 2, "human", json.dumps("follow-up", ensure_ascii=False), "20260105120000")
+        ins("s1", 2, "ai", json.dumps("follow-up answer", ensure_ascii=False), "20260105120500")
+
+        result = get_session_ids()
+        assert len(result) == 1
+        assert result[0]["created_time"] == "20260101090000"
+        assert result[0]["last_time"] == "20260105120500"
+
+    def test_created_time_is_independent_per_session(self, sid_db, patch_db):
+        """Each session's creation time comes from its own earliest row."""
+        from context_engine.store.core import get_session_ids
+
+        ins = sid_db["insert"]
+        ins("s1", 1, "human", json.dumps("q1", ensure_ascii=False), "20260101100000")
+        ins("s1", 1, "ai", json.dumps("a1", ensure_ascii=False), "20260103100000")
+        ins("s2", 1, "human", json.dumps("q2", ensure_ascii=False), "20260102100000")
+        ins("s2", 1, "ai", json.dumps("a2", ensure_ascii=False), "20260104100000")
+
+        result = {r["session_id"]: r for r in get_session_ids()}
+        assert result["s1"]["created_time"] == "20260101100000"
+        assert result["s1"]["last_time"] == "20260103100000"
+        assert result["s2"]["created_time"] == "20260102100000"
+        assert result["s2"]["last_time"] == "20260104100000"
+
     def test_title_uses_latest_human_message(self, sid_db, patch_db):
         """Title should be the latest human message, ignoring newer AI/tool rows."""
         from context_engine.store.core import get_session_ids

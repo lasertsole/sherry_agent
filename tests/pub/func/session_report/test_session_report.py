@@ -61,13 +61,13 @@ def test_context_hit_rate_scoring():
             content="",
             tool_calls=[
                 {"name": "terminal", "args": {"cmd": "pytest -q"}, "id": "c1"},
-                {"name": "todowrite", "args": {}, "id": "c2"},
+                {"name": "todo", "args": {}, "id": "c2"},
             ],
         ),
         ToolMessage(content="all passed", tool_call_id="c1"),
     ]
     payload = analyze_transcript(messages, "Fix the parser bug")
-    assert payload["total_tool_calls"] == 1  # todowrite unscored
+    assert payload["total_tool_calls"] == 1  # todo unscored
     assert payload["hit_rate"] == 1.0
     assert payload["effective"] == 1
 

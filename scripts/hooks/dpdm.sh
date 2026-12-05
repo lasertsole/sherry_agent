@@ -11,4 +11,16 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../client"
 
-exec pnpm exec dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress
+# Let dpdm expand `app/**/*.{ts,mjs}` itself: passing the expanded file list
+# through pre-commit stalls for many minutes, while the glob finishes in ~13s.
+# dpdm's own stdout also makes pre-commit's output capture spin indefinitely, so
+# buffer it to a log and emit one short line. On failure the full log is printed
+# and --exit-code still fails the gate. Clear injected NODE_OPTIONS so shell
+# instrumentation cannot slow down the Node walker.
+export NODE_OPTIONS=
+log=/tmp/dpdm-precommit-hook.log
+if ! node ./node_modules/dpdm/lib/bin/dpdm.js 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress --no-tree --no-warning > "$log" 2>&1; then
+  cat "$log"
+  exit 1
+fi
+echo "dpdm ok"

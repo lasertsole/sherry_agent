@@ -394,6 +394,8 @@ class TestFactoryWiring:
             "skip_heartbeat": True,
             "background_review": True,
             "side_effect_scope": "user_interaction",
+            "scope": "both",
+            "concurrent_safe": False,
         }
         assert tool.args_schema is QuestionInput
 

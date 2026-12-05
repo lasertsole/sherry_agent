@@ -1,15 +1,17 @@
-"""Behavior tests for the taskflow tool family, its skill file, and wiring.
+"""Behavior tests for the taskflow tool family and wiring.
 
-Covers the six acceptance checks:
-1. build_main_tools() exposes the three merged taskflow surfaces
+Covers the five acceptance checks:
+1. build_main_tools() exposes the two merged taskflow surfaces
 2. create -> run_task -> resume -> finish full chain, readable back across a
    simulated restart (fresh connections / new event loop)
 3. concurrent double-write on one flow: exactly one expectedRevision conflict
    and the error carries the latest revision
-4. skills/builtin/core/taskflow/SKILL.md discovered via scan_skills(use_cache=False) with
-   scope=main_only (main visible, subagent not)
-5. resume injects a child result idempotently (same result never injected twice)
-6. the tool family loads with no P0-1 guard layer wired
+4. resume injects a child result idempotently (same result never injected twice)
+5. the tool family loads with no P0-1 guard layer wired
+
+The taskflow SKILL.md the old check 4 asserted was retired on 2026-12-02; the
+tool schemas carry its operational contract now, so there is no skill file to
+discover.
 
 The run_task dispatcher is the shared module-level seam
 (taskflow.tools._dispatch.dispatch_child) and is monkeypatched in every test
@@ -36,8 +38,7 @@ taskflow_run_task_module = sys.modules["agent.tools.taskflow.tools.taskflow_run_
 taskflow_dispatch_module = sys.modules["agent.tools.taskflow.tools._dispatch"]
 
 EXPECTED_TOOL_NAMES = [
-    "taskflow_flow",
-    "taskflow_step",
+    "taskflow",
     "taskflow_inspect",
 ]
 
@@ -82,8 +83,7 @@ def test_builder_returns_full_family():
 def test_builder_returns_tools_in_pinned_order():
     tools = build_taskflow_tools()
     assert [t.name for t in tools] == [
-        "taskflow_flow",
-        "taskflow_step",
+        "taskflow",
         "taskflow_inspect",
     ]
     assert all(t.metadata.get("scope") == "main_only" for t in tools)
@@ -111,14 +111,18 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
     for _ in range(2):
         tools = {t.name: t for t in build_taskflow_tools()}
     action_idempotency = {
-        "taskflow_flow": {"create", "plan"},
-        "taskflow_step": {"update_steps", "resume"},
+        "taskflow": {"create", "plan", "update_steps", "resume"},
     }
     for name, tool in tools.items():
+        read_only = name in READ_ONLY_TASKFLOW_TOOLS
         expected = {
             "scope": "main_only",
-            "idempotent": name in READ_ONLY_TASKFLOW_TOOLS,
-            "side_effect_scope": "none" if name in READ_ONLY_TASKFLOW_TOOLS else "session",
+            "idempotent": read_only,
+            "side_effect_scope": "none" if read_only else "session",
+            "concurrent_safe": read_only,
+            "compactable": read_only,
+            "prune_summary": "taskflow inspect" if read_only else "taskflow",
+            "delegation_pressure": "count" if read_only else "",
         }
         actions = action_idempotency.get(name)
         if actions:
@@ -126,18 +130,22 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         assert tool.metadata == expected, name
 
 
-def test_every_registered_tool_is_documented_in_skill():
-    skill_path = (
-        Path(__file__).resolve().parents[4]
-        / "skills"
-        / "builtin"
-        / "core"
-        / "taskflow"
-        / "SKILL.md"
-    )
-    skill_text = skill_path.read_text(encoding="utf-8")
+def test_every_registered_tool_documents_its_actions():
+    """The tool schemas are the operative contract (the SKILL.md was retired).
+
+    Every registered taskflow tool carries a non-empty description, and a tool
+    that dispatches on ``action`` names EVERY enum value in its schema
+    description — the model reads the schema, not the source, so an action the
+    schema does not name is an action the model cannot discover.
+    """
     for tool in build_taskflow_tools():
-        assert tool.name in skill_text, f"{tool.name} missing from SKILL.md"
+        description = (tool.description or "").strip()
+        assert description, f"{tool.name} has no description"
+        schema = tool.args_schema.model_json_schema() if tool.args_schema else {}
+        action_field = schema.get("properties", {}).get("action") or {}
+        for value in action_field.get("enum") or []:
+            documented = value in action_field.get("description", "") or value in description
+            assert documented, f"{tool.name}: action {value!r} is undocumented"
 
 
 def test_build_main_tools_contains_taskflow_family(build_main_tools_real):
@@ -268,27 +276,7 @@ async def test_concurrent_conflict_exactly_one_wins_with_latest_revision(isolate
 
 
 # ---------------------------------------------------------------------------
-# Acceptance 4: skill file discovery and scope visibility
-# ---------------------------------------------------------------------------
-
-
-def test_taskflow_skill_discovered_and_scoped(scan_skills_real, skill_visible_to_real):
-    skills = scan_skills_real()
-    entry = next((s for s in skills if s["name"] == "taskflow"), None)
-    assert entry is not None, (
-        "skills/builtin/core/taskflow/SKILL.md must be discovered by scan_skills"
-    )
-    assert entry["scope"] == "main_only"
-    assert entry["active"] is True
-    assert entry["description"].strip(), "description must be a non-empty one-liner"
-
-    # Visibility contract (skills/loader.py:63-79 semantics):
-    assert skill_visible_to_real(entry, "main") is True
-    assert skill_visible_to_real(entry, "subagent") is False
-
-
-# ---------------------------------------------------------------------------
-# Acceptance 5: resume is idempotent
+# Acceptance 4: resume is idempotent
 # ---------------------------------------------------------------------------
 
 
@@ -347,7 +335,7 @@ async def test_resume_idempotent_no_double_injection(
 
 
 # ---------------------------------------------------------------------------
-# Acceptance 6: the family loads with no P0-1 guard layer wired
+# Acceptance 5: the family loads with no P0-1 guard layer wired
 # ---------------------------------------------------------------------------
 
 
@@ -356,8 +344,8 @@ def test_family_loads_without_p0_1_wiring():
     server runtime, no spawn-pipeline import at module scope (the dispatch
     entry is a lazy module-level injectable reference)."""
     tools = build_taskflow_tools()
-    assert len(tools) == 3
-    assert all(t.name.startswith("taskflow_") for t in tools)
+    assert len(tools) == 2
+    assert all(t.name.startswith("taskflow") for t in tools)
     # The injection seam exists and can be replaced (used by every dispatch test).
     assert hasattr(taskflow_dispatch_module, "dispatch_child")
 
@@ -563,18 +551,18 @@ def test_subagent_policy_drops_main_only_planning_families(build_main_tools_real
     tools = build_main_tools_real()
     main_names = {t.name for t in tools}
     assert {
-        "taskflow_flow",
-        "taskflow_step",
+        "taskflow",
+        "taskflow",
         "taskflow_inspect",
-        "todowrite",
-        "todoread",
+        "todo",
+        "todo",
     } <= main_names
     assert "knowledge" not in main_names
 
     kept = {t.name for t in apply_tool_policy(tools, None, None)}
 
     assert not any(name.startswith("taskflow_") for name in kept), sorted(kept)
-    assert "todowrite" not in kept and "todoread" not in kept
+    assert "todo" not in kept and "todo" not in kept
 
 
 @pytest.mark.asyncio
@@ -658,7 +646,7 @@ async def test_create_refuses_past_the_step_ceiling(
 
     assert out.startswith("Error:")
     assert "4 steps" in out and "max is 3" in out
-    assert "taskflow_flow(action='plan')" in out
+    assert "taskflow(action='plan')" in out
     assert await store_sqlite.get_flow("flow-big", _SESSION) is None, "nothing was created"
 
 

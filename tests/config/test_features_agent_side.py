@@ -153,6 +153,8 @@ SPOT_DEFAULTS = [
     (ITERATION_BUDGET, "worker_max_iterations", 60),
     (ITERATION_BUDGET, "executor_max_iterations", 90),
     (DELEGATION_PRESSURE, "enabled", True),
+    (DELEGATION_PRESSURE, "plan_nudge_after", 5),
+    (DELEGATION_PRESSURE, "todo_count_escalate_after", 7),
     (DELEGATION_PRESSURE, "warn_after", 7),
     (DELEGATION_PRESSURE, "block_after", 12),
     (HEARTBEAT_STALENESS, "heartbeat_interval_minutes", 1),
@@ -288,7 +290,7 @@ SPOT_DEFAULTS = [
     (
         PTC,
         "ptc_allowed_tools",
-        ["read_file", "write_file", "patch_file", "terminal", "search_files", "web_search"],
+        ["read_file", "write_file", "patch_file", "terminal", "search_files", "web"],
     ),
     (PTC, "ptc_prefill_enabled", False),
     (PTC, "ptc_script_max_bytes", 20_480),

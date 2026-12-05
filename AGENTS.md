@@ -43,7 +43,7 @@ cd client && pnpm test:e2e:packaged -- --app <deb-extracted>/usr/bin/ema-ai-agen
 | `agent/trajectory_events.py`         | Agent-side producers of trajectory events (reaches the server-side ledger through `runtime.hooks`)                                                                                   | `agent/trajectory_events.py`                         |
 | `server/service/trajectory_store.py` | The per-turn trajectory ledger: one row per tool call (start/end merged), plus turn/compact/error events                                                                             | `server/service/trajectory_store.py`                 |
 | `config/`                            | Centralized configuration (paths, features TypedDicts, schema, settings)                                                                                                             | `config/__init__.py`                                 |
-| `config/features/`                   | Per-object feature config (92 TypedDicts)                                                                                                                                            | `config/features/__init__.py`                        |
+| `config/features/`                   | Per-object feature config (93 TypedDicts)                                                                                                                                            | `config/features/__init__.py`                        |
 | `fleet/`                             | Multi-tenant Ingress + Fleet cell managers (bare-metal process and Docker/Podman container backends): central users/JWT cookies (SPA auth surface), cell registry, loopback HTTP/WS proxy + SPA fallback, per-cell supervisor (restart/port lock/log rotation/ulimit or cgroup limits), backup/restore, shared daemon owner (`python -m fleet`) | `fleet/ingress.py` / `fleet/manager.py` / `fleet/container_manager.py` |
 | `server/`                            | Robyn HTTP/WS backend (trigger → service → queue/DAO → utils)                                                                                                                        | `server/__main__.py`                                 |
 | `context_engine/`                    | Memory engine (MesMemory SQLite + curator)                                                                                                                                           | `context_engine/store/db.py`                         |
@@ -81,7 +81,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     together with the dangling-tool-call heal and the CLAIMED-row requeue.)
   ├─ middleware chain (before_agent → before_model → LLM → tools → after_model → after_agent)
   │    system_prompt_injection (@dynamic_prompt) → WorkspaceNotice → PlanModeToolGate → MultimodalProcessor → IterationBudget
-  │    → ToolResultEnrichment → ToolGuardrails → ToolResourceLock → MediaBudgetProjection → UserHooks → ContextEviction(P0-2/P2-4)
+  │    → TokenBudget → ToolResultEnrichment → ToolGuardrails → ToolResourceLock → MediaBudgetProjection → UserHooks → ContextEviction(P0-2/P2-4)
   │    → ToolCallNormalize → PathGuard → SubagentCompletionDrain
   │    → TaskIntent(E7) → DynamicReminderMiddleware → OutputRepetitionGuard → MaxTokensBoost → ThinkingControl → HeartbeatStaleness → HITL
   │    (TaskIntent's intent detection is RULES-ONLY: four-language rules — EN/ZH/JA/KO
@@ -190,7 +190,13 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     >=1 level, budgets positive and under the context window) and it
   │     overrides the declarative map outright — it rides into the variant AND
   │     into the memory review's cache-warm rebuild (the published descriptor
-  │     carries it). Anthropic has an adaptive branch, Bedrock splits Claude
+  │     carries it). Its `extra-body-thinking` wire format is the one shape a
+  │     dotted field cannot express (a string and an integer sibling): it emits
+  │     an Anthropic-shaped `extra_body.thinking` block whose per-level
+  │     `thinking_budgets[n]` lands as `budget_tokens` — and that budget is also
+  │     the `max_tokens` headroom — so a non-Anthropic gateway speaking that
+  │     block is served per session without an env switch. Anthropic has an
+  │     adaptive branch, Bedrock splits Claude
   │     from GPT, and the headroom scales per level via
   │     REASONING_BUDGET["thinking_budgets"]. The middleware also refreshes the
   │     frozen memory snapshot when the request configuration changes: a
@@ -205,8 +211,8 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     first model call therefore sees mid-session FACTS/MEMORY/USER writes;
   │     first turns, unchanged controls, and reload failures keep the cache.
   │
-  ├─ tools: build_main_tools() → taskflow(3 grouped over 16 actions) + todolist(2) + memory + subagent(8)
-  │         + file_tools + web_search + web_fetch + terminal + python_repl + question + ...
+  ├─ tools: build_main_tools() → taskflow(3 grouped over 18 actions) + todolist(2) + memory + subagent(8)
+  │         + file_tools + web (search/fetch actions) + terminal + python_repl + question + ...
   │
   ├─ graph wrappers: apply_graph_wrappers(inner)
   │    → ContextLimitGuard(RepetitionGuard(graph))
@@ -338,26 +344,27 @@ User message → Robyn WS → agent.core.built_agent() graph
 
   `DelegationPressureGate` is a MAIN-agent-only middleware (never added to
   `_build_child_middlewares`, and `_active` also rejects any
-  `:subagent:`/`:swarm:` session). It counts read/exploration calls per turn and
+  `:subagent:`/`:swarm:` session). It counts calls whose tool metadata declares
+  `delegation_pressure="count"` per turn (`"exclude"` opts out) and
   advises at three levels through its own mid-turn `abefore_model` path, never
   blocking: at 5 (`plan_nudge_after`) one PLANNING NUDGE names the planning
-  tools that are actually registered (`todowrite`, and
-  `taskflow_flow(action="plan")`); at 7 a `<system-reminder
+  tools that are actually registered (`todo`, and
+  `taskflow(action="plan")`); at 7 a `<system-reminder
   source="delegation_pressure">` delegation warning; at 12 the escalated variant.
   When the turn already dispatched TaskFlow steps, the 7/12 messages switch from
   "call `sessions_spawn`" to "`wait_all` / `dispatch`, stop reading" — a TaskFlow
   dispatch IS delegation. A successful accepted/pending `sessions_spawn` or a
-  successful TaskFlow dispatch wave (`taskflow_step(action="dispatch")` or the
+  successful TaskFlow dispatch wave (`taskflow(action="dispatch")` or the
   plan's auto-dispatch, detected from the answer text) resets the counter; a
   failed spawn/dispatch does not, and writes alone do not. `after_agent` clears
-  everything — including the plan-tracking flags (`has_todowrite` /
+  everything — including the plan-tracking flags (`has_todo` /
   `has_taskflow` / `has_taskflow_dispatch`) — so a NEW turn is nudged to plan
   again. Browser debugging tools are excluded from counting.
 
   completion gates (all always-on; Gate C's evidence READ is the one
   unavailable-means-reject rule while the rest fail open):
     · Tier 1 schema gate — a step's response_schema is validated on
-      taskflow_step(action="resume") (json parse + validate_structured_output); a miss is a
+      taskflow(action="resume") (json parse + validate_structured_output); a miss is a
       retry signal ("schema_error") that never spends a judge call, and an
       unretried miss marks the step failed. The retry carries the validator's
       own message as its feedback (the judge never ran, so judge_feedback is
@@ -393,7 +400,7 @@ User message → Robyn WS → agent.core.built_agent() graph
       provider that later accepts the default strategy can be retried without
       editing the JSON by hand. The runner retries from a clean checkpoint
       thread under ONE shared wall-clock budget)
-    · StepJudge — step_judge.py, on taskflow_step(action="resume") for criteria-bearing steps
+    · StepJudge — step_judge.py, on taskflow(action="resume") for criteria-bearing steps
       (judge_criteria or validation_criteria; pass / retry within
       STEP_JUDGE["max_retries"] / block); a Tier 1 pass never skips it, and a
       caller-declared step_outcome outranks both
@@ -420,7 +427,7 @@ User message → Robyn WS → agent.core.built_agent() graph
       EVIDENCE_CROSS_SESSION_STALENESS; the writer's own session is marked
       separately). A row whose command names the path as a `shlex` token also
       matches (legacy rows included); a mere substring does not, so `a.py`
-      cannot stale `bla.py`. At taskflow_flow(action="finish") the
+      cannot stale `bla.py`. At taskflow(action="finish") the
       regression gate replays the flow's
       passed verification commands once (allowlisted, no shell, capped) and
       writes broken / unmark events, so a cross-file regression is confirmed
@@ -438,7 +445,7 @@ User message → Robyn WS → agent.core.built_agent() graph
       broken/stale using exact / directory-prefix `modified_files` matches plus
       `shlex`-token command matches, with the same token rule for legacy rows
       (evidence_collector.py)
-    · taskflow_flow(action="finish") gates A–C — DAG completeness, no unresolved steps
+    · taskflow(action="finish") gates A–C — DAG completeness, no unresolved steps
       (blocked/failed/skipped/cancelled are reported by id with their reason),
       the flow's evidence read by `flow_id` FIRST (step children are stamped at
       spawn; finish temporarily stamps the creator's `StateKey.FLOW_ID` and
@@ -862,7 +869,7 @@ The Tauri shell runs undecorated (`decorations:false` in `tauri.conf.json`, with
 
 ## Composer Input Triggers (`inputBox.vue` / `use-input-trigger.ts`)
 
-The composer keeps its contenteditable + atomic-chip architecture. `$` opens the skill picker (`GET /skills`, filtered to `active !== false` and non-`subagent_only`), `/` opens the command picker (custom Markdown commands from `GET /commands?session_id=…` plus the existing command registry), and the `+` button opens ONE menu: image / audio / video upload (the old toolbar `MediaMenu` was removed, merged here), a generic OS file picker (hidden `<input type="file" multiple>`, files ride the existing base64 `selectedImages` pipeline), then the skill / command pickers. The left file tree is still reachable from the toolbar's folder button and from `@` mentions; the `+` menu no longer switches the sidebar. `use-input-trigger.ts` detects a trigger only at the start of the input or after whitespace (with `¥`/`￥` normalized to `$`), skips pasted `<pre>`/`<code>`, and filters by prefix/substring/description. A selected skill inserts a `skill-mention-chip`; `extractTextForSend` emits `$name` and the stable `## Skill References` prompt block tells the agent to `skill_view` it. A custom command with `argument-hint` collects its arguments in the panel, then inserts a `command-mention-chip` whose `data-command-body` carries the expanded template (`$ARGUMENTS` substituted); built-ins execute their registry handler and insert nothing. No shell expansion. Tests: `use-input-trigger.test.ts`, the composer integration suite, and `tests/server/service/test_custom_commands_service.py`.
+The composer keeps its contenteditable + atomic-chip architecture. `$` opens the skill picker (`GET /skills`, filtered to `active !== false` and non-`subagent_only`), `/` opens the command picker (custom Markdown commands from `GET /commands?session_id=…` plus the existing command registry), and the `+` button opens ONE menu: image / audio / video upload (the old toolbar `MediaMenu` was removed, merged here), a generic OS file picker (hidden `<input type="file" multiple>`, files ride the existing base64 `selectedImages` pipeline), then the skill / command pickers. The left file tree is still reachable from the sidebar's Files nav icon and from `@` mentions; the `+` menu no longer switches the sidebar. `use-input-trigger.ts` detects a trigger only at the start of the input or after whitespace (with `¥`/`￥` normalized to `$`), skips pasted `<pre>`/`<code>`, and filters by prefix/substring/description. A selected skill inserts a `skill-mention-chip`; `extractTextForSend` emits `$name` and the stable `## Skill References` prompt block tells the agent to `skill_view` it. A custom command with `argument-hint` collects its arguments in the panel, then inserts a `command-mention-chip` whose `data-command-body` carries the expanded template (`$ARGUMENTS` substituted); built-ins execute their registry handler and insert nothing. No shell expansion. Tests: `use-input-trigger.test.ts`, the composer integration suite, and `tests/server/service/test_custom_commands_service.py`.
 
 ## Keyboard Shortcuts (`use-shortcuts.ts` / `client/app/plugins/shortcuts.ts` / `ShortcutSettingsSection.vue`)
 
@@ -889,7 +896,7 @@ Ctrl/Cmd+Shift+F opens a floating find bar over the chat. It searches the LOADED
 
 ## Floating Conversation Column (`index.vue` / `common/floating-window.ts` / `stores/chat-float.ts`)
 
-The middle column can leave the shell's flex row and become a draggable window (ZCode's side-pane full-view float applied to the conversation). Entry is the toolbar button IMMEDIATELY RIGHT of the collapse-left button (the folder button shifts one seat right), shown only at viewport ≥ 640px; the same button toggles back, and the window's own header carries an explicit Restore button. While the window is out, BOTH sidebar collapse buttons (left and right) are hidden — the window owns its restore control; Ctrl+B still closes it and collapses the left column.
+The middle column can leave the shell's flex row and become a draggable window (ZCode's side-pane full-view float applied to the conversation). Entry is the toolbar button IMMEDIATELY RIGHT of the collapse-left button, shown only at viewport ≥ 640px; the same button toggles back, and the window's own header carries an explicit Restore button. While the window is out, BOTH sidebar collapse buttons (left and right) are hidden — the window owns its restore control; Ctrl+B still closes it and collapses the left column.
 
 - **Three presentations**: `docked` / `floating` / `input-only` (plus the existing `hidden` column state). `chatFloat` (`floating` + `anchor` + user `width`/`height` + `collapsed`, persisted to localStorage) is the only state; the middle column binds `data-presentation`, class `fixed` vs `relative` (never both — same-specificity Tailwind utilities) and `minWidth: 0` while floating (the 35% viewport floor would otherwise win over the computed width).
 - **Single instance**: the same middle-column DOM and the KeepAlive'd session page relocate, never remount — draft, scroll, streaming turn and HITL survive. No Teleport (moving scrollable DOM resets the scroll position).
@@ -1251,14 +1258,14 @@ evidence to `skill_review.judge_skill_update()` (grounded / reusable / trigger /
 quality / scope_valid). On visibility the review prompt OMITS `scope` by default
 (visible to the main agent and subagents), asks for `main_only` only when the
 procedure depends on main-agent-only capabilities (delegation orchestration via
-`sessions_spawn` / `taskflow_*` / `todowrite`, `skill_manage`) and for
+`sessions_spawn` / `taskflow_*` / `todo`, `skill_manage`) and for
 `subagent_only` only on a pure worker playbook; the judge returns
 `scope_valid` and a scope that contradicts the body fails the attempt with
 feedback. A rejected attempt restores the snapshot and retries with judge feedback;
 exhaustion records `skill_review_failed_hash` and leaves the success
 fingerprint untouched. A no-op is allowed only when the judge accepts its reason: a JUSTIFIED no-op passes on `no_op_justified` ALONE (no files changed, so `reusable` / `trigger_quality` / `quality` / `scope_valid` have no content to score) and terminates the review after one judge call; only CHANGED content goes through the full quality chain.
 `handoff-tree.json` remains the raw audit file; `task-*.json` / `wave-*.json` /
-`plan-summary.json` are legacy and the `knowledge` tool/prompt block are retired.
+`plan-summary.json` are legacy; the `knowledge` callable tool is unregistered, while its prompt block and store remain active for LDW replay/repair, skill review and handoff.
 
 `MemoryStore.load_from_store()` reads the active rows ordered
 `created_at ASC, id ASC` (the old top-to-bottom file order) and freezes the
@@ -1655,7 +1662,7 @@ Two OPTIONAL internal families are configured here too, both system-level (they
 are deliberately NOT part of the per-session agent config):
 
 - `TASKFLOW_LLM_*` — the TaskFlow decision model. It serves the four internal
-  calls `taskflow_flow(action="plan")` / `taskflow_flow(action="replan")` / `step_judge` / `taskflow_flow(action="finish")`
+  calls `taskflow(action="plan")` / `taskflow(action="replan")` / `step_judge` / `taskflow(action="finish")`
   (temperature 0). Non-taskflow callers stay on auxiliary: the subagent
   completion judge, the spawn/steer branches and the skill review.
 - `COMPRESSION_LLM_*` — the summarization middleware's own model: the LLM
@@ -1763,6 +1770,25 @@ embedder publishes the same event with `kind: "code_embedder"` and keeps its own
   Google Generative AI / Vertex; an unknown gateway gets no field (M4). When
   thinking is enabled the budget headroom is based on the configured cap, not
   the legacy `MAIN_LLM_OUTPUT_MAX_TOKEN`.
+- **Proxy transport switches** — some OpenAI-compatible gateways (e.g.
+  InferHub) only accept `stream=true` and/or require an identifying header.
+  Two OPT-IN env switches cover that without code changes:
+  `MAIN_LLM_STREAMING=true|1|yes` sets `streaming=True`, and
+  `MAIN_LLM_DEFAULT_HEADERS` takes a JSON object of string values (e.g.
+  `{"x-zcode-agent":"glm"}`; malformed/non-object input is ignored with a
+  warning, never a crash). Both land on the PRISTINE client config in
+  `models/LLMs/main_llm.py`, so every per-session thinking variant inherits
+  them; a model override / per-role profile that names a DIFFERENT provider or
+  base URL keeps its own defaults (the extras never leak onto another
+  provider). A forced `stream=true` would otherwise crash every non-streaming
+  call (`generate()`/`ainvoke` receives the raw SSE object), so
+  `ReasoningChatOpenAI` / `ReasoningDeepSeekChat` aggregate their own
+  `_stream`/`_astream` back into one `ChatResult` when the flag is on
+  (`_AggregateForcedStreaming`); `streaming=False` delegates untouched.
+  With the switch ON every `openai`-family model is built through
+  `ReasoningChatOpenAI` (its reasoning overrides are no-ops for a non-GLM
+  model), so forced streaming works for any OpenAI-compatible gateway; with it
+  OFF a non-GLM model keeps `init_chat_model` exactly as before.
 - **Sampling-time repetition penalties** — every chat family carries a
   `*_FREQUENCY_PENALTY` / `*_PRESENCE_PENALTY` pair in `.models` (main,
   auxiliary, TaskFlow, compression). Empty uses the global
@@ -1791,8 +1817,10 @@ embedder publishes the same event with `kind: "code_embedder"` and keeps its own
 - **Microcompact** — `agent/middlewares/summarization/microcompact.py` runs at
   the end of `_run_non_llm_strategies`: on a 60-minute idle (process-local
   completion clock) or at `min(auto_threshold * 0.9, auto_threshold - 2000)` it
-  replaces OLD tool results with `[Old tool result content cleared]` (newest 5
-  kept, media/already-cleared skipped, min 256-token savings). No LLM call.
+  replaces OLD results whose tool metadata declares `compactable` with
+  `[Old tool result content cleared]` (newest 5 kept, media/already-cleared
+  skipped, min 256-token savings). The tool's `prune_summary` names the entry.
+  No LLM call.
 - **User-requested compaction** — the `compact_now` main tool (memory catalogue
   group) queues `StateKey.SUMMARIZATION_COMPACT_REQUESTED`; the next model
   call's T2 dispatch runs one compaction with trigger `USER`, bypasses the
@@ -1928,10 +1956,12 @@ replaces it in-process with `SafeToolNode` (patched into
 `langchain.agents.factory.ToolNode` once at `agent/core.py` import, gated by
 `TOOL_PARALLEL["enabled"]`) so a batch is scheduled by resource, not blindly:
 
-- **Classification** (`agent/tools/parallel_safety.py`): only explicit
-  `READ_ONLY_TOOLS` / `concurrent_safe` declarations are safe; unknown tools
-  and missing metadata default to unsafe. `idempotent` is NOT used for this
-  decision (`memory` is idempotent but writes session state).
+- **Classification** (`agent/tools/parallel_safety.py`): purely metadata-driven
+  — only explicit `concurrent_safe` / `side_effect_scope` declarations are
+  safe; unknown tools and missing metadata default to unsafe.
+  `ensure_tool_metadata` enforces the contract at registration time.
+  `idempotent` is NOT used for this decision (`memory` is idempotent but writes
+  session state).
 - **File calls** (`read_file` / `write_file` / `patch_file`) group by canonical
   `file_path`. A group containing a write runs in the model's `tool_calls`
   order; an all-read group may run concurrently; different paths never wait.
@@ -2423,10 +2453,11 @@ panel — top-right overlay in `ChatBox.vue`, collapsed to a pill by default:
 
 ## Web Search Backends (`agent/tools/web/web_search.py`)
 
-`web_search` is ONE tool over two interchangeable providers — the Tavily branch
-pins `name = "web_search"` (TavilySearch's own default would ship the swap as a
-second tool name), so the model always sees the same tool whatever serves a
-call. Which one serves a call is resolved per call
+`web(action="search", query=…)` is ONE model-facing action over two
+interchangeable providers. The internal Tavily handler pins `name = "web_search"`
+(TavilySearch's own default would ship the swap as a second handler name), while
+the model always sees the merged `web` tool whatever serves a call. Which one
+serves a call is resolved per call
 (`resolve_preferred_backend`): the session's explicit choice
 (`StateKey.SEARCH_BACKEND`, written by the Model Network panel through
 `PUT /sessions/search_backend` and parked/promoted at the turn boundary like the
@@ -2708,8 +2739,9 @@ the routing without a code change.
 
 ## URL Fetching (`agent/tools/web/web_fetch.py`)
 
-`web_fetch(url)` reads ONE http(s) URL and hands it back as markdown — the
-companion to `web_search` (search finds URLs, this reads one). Two branches:
+`web(action="fetch", url=…)` reads ONE http(s) URL and hands it back as markdown
+— the companion to the `search` action (search finds URLs, fetch reads one).
+The internal handler remains `web_fetch`; the model sees only `web`. Two branches:
 
 - **public** (default): `is_public_url` (its own DNS resolution) then
   `safe_fetch` — the same SSRF guard + DNS pinning + per-hop redirect re-check
@@ -2733,9 +2765,10 @@ ever fails), and the output is capped at
 `TOOLS_TIMEOUTS["web_fetch_max_output_chars"]` (50 K chars) — the context
 eviction layer is the second net for whatever still arrives oversized. The tool
 is in the `web` catalogue group with `idempotent: False`; it is not
-`main_only`, but a specialized child only receives it in `general` (inherit)
-mode, since no functional role's allow-list names it. Tests:
-`tests/agent/tools/test_web_fetch.py`.
+`main_only`, but a specialized child receives it only through the merged `web`
+name on the `researcher` / `librarian` allow-lists. Tests:
+`tests/agent/tools/test_web_fetch.py` (handler) and
+`tests/agent/tools/test_web_tools.py` (merged surface).
 
 ## Log Tracing & the Trajectory Ledger (`server/service/trajectory_store.py`)
 
@@ -2762,6 +2795,9 @@ completion records `turn_end` (total ms + TTFB), and agent-side producers
 (`server/trigger/http/trajectory.py`) reads a turn back (`turn_id`, `limit` ≤ 500,
 `offset`); writes are per-session pruned to `TRAJECTORY["max_turns_per_session"]`.
 Everything in the ledger is fail-open: a metrics write never breaks a turn.
+PTC's standalone-todolist synthesis reads the same ledger through
+`runtime.hooks.READ_TRAJECTORY` (also registered at server assembly), so
+`agent/**` stays free of `server/**` imports on the read path too.
 
 The message store now carries the same identity: `messages.turn_id` (additive
 `TEXT` column + a partial `(session_id, turn_id)` index) is stamped by
@@ -2802,14 +2838,31 @@ user asked for); the screencast stops when nobody watches a page.
 
 **Agent side** — the merged `browser` tool (action =
 navigate / snapshot / click / type / press / scroll / screenshot / console /
-network) lives in the
+network / hover / select / check / drag / upload / wait / get / check_state) lives in the
 `browser` catalogue group, is MAIN-AGENT-ONLY (`metadata["scope"] =
 "main_only"` — the subagent tool policy drops it unconditionally), and is taught
 by the `browser` playbook skill (`skills/builtin/core/browser/SKILL.md`,
-scriptless, hidden from the index while the feature is off). The nine verbs are
-thin handlers over the same manager; the original `browser_*` classes remain
+scriptless, hidden from the index while the feature is off). The seventeen verbs
+are thin handlers over the same manager; the original `browser_*` classes remain
 internal handlers and are exposed only by `build_legacy_browser_tools()` for
-tests.
+tests. The element verbs share one contract: the snapshot's ref resolves to its
+server-side xpath, one `Runtime.evaluate` round trip performs the action or
+reads the property, and the failures are the same readable
+"take a fresh snapshot" refusal. `drag` additionally dispatches real
+mousePressed/mouseMoved/mouseReleased events between the two refs' centres (a
+pointer drag; an HTML5 dragstart/drop handler may not fire), and `upload`
+resolves the element to an `objectId` and calls `DOM.setFileInputFiles` (at most
+20 files; every path must exist INSIDE the session's project directory, its
+session directory or `TEMP_DIR` — an upload sends file content to a page, so an
+arbitrary path would be an exfiltration channel the path gates never see).
+`wait` polls every 100 ms against
+`wait_default_timeout_s` (5 s default, capped at 120), and `get` /
+`check_state` read text / html / value / attribute / rect and the boolean state
+(visible, hidden, enabled, disabled, checked, unchecked, editable, focused).
+With `SHERRY_BROWSER_AUTO_SCREENSHOT=1` a page-changing verb's successful text
+result becomes `[text, image_block]` — the capture is bounded by
+`auto_screenshot_max_bytes` (512 KiB) and any failure is silent (the verb's own
+text is the answer); the switch is off by default.
 
 **Passive debug capture** — controlled live by the App Config key
 `browser.debug_capture` (系统配置 → 应用配置; `SHERRY_BROWSER_DEBUG_CAPTURE`
@@ -2827,11 +2880,11 @@ reads failed requests (`min_status`, `include_failures`); with the switch off
 both answer a disabled notice instead of pretending the page was quiet.
 
 Since the 2026-11-09 audit (H5) navigation and reads reuse the
-`web_fetch` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`
+`web(fetch)` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`
 allows http(s) only, refuses local/private/metadata targets unless
 `SHERRY_BROWSER_ALLOW_LOCAL=1`, and resolves public names through
 `is_public_url`; the final URL after a redirect is re-checked, and
-snapshot/screenshot/evaluate re-check the page's ACTUAL URL before returning
+snapshot/screenshot/evaluate/get re-check the page's ACTUAL URL before returning
 content — a blocked page is parked at `about:blank` and the result is withheld.
 `browser(action="screenshot")` writes a PNG and
 returns **the image itself** when the serving model reads images natively
@@ -2998,8 +3051,8 @@ Four process-level lanes, each an `asyncio.Semaphore` + active/queued counters, 
 | File                          | Contents                                                                                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config/features/agent_side/` | 61 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, delegation_pressure, taskflow_infra, todolist_infra, tools_timeouts, step_judge, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, ...) |
-| `config/features/infra_side/` | 31 per-object TypedDicts (gateway, auth, bus, http_upload, retry_backoff, server_http, ws_stream, input_queue, heartbeat, cron, skill_scanner, mes_memory, curator, web_search, model_pricing, model_downloads, local_daemons, ...)                         |
-| `config/features/__init__.py` | Aggregator — all 92 TypedDicts + instances re-exported                                                                                                                                                                      |
+| `config/features/infra_side/` | 32 per-object TypedDicts (gateway, auth, bus, http_upload, retry_backoff, server_http, ws_stream, input_queue, heartbeat, cron, skill_scanner, mes_memory, curator, web_search, model_pricing, model_downloads, local_daemons, ...)                         |
+| `config/features/__init__.py` | Aggregator — all 93 TypedDicts + instances re-exported                                                                                                                                                                      |
 | `config/path.py`              | All filesystem paths (ROOT_DIR, SKILLS_DIR, WORKSPACE_DIR, ...)                                                                                                                                                             |
 | `config/schema.py`            | Pydantic Config (SHERRY_ env prefix, mostly unused at runtime)                                                                                                                                                              |
 | `config/sherry_settings.py`   | sherry.jsonc loader (TOOL_CALL_TIMEOUT_MINUTES, LOG_LEVEL, curator._; LangSmith moved to `.network` / `config/network_settings.py`)                                                                                                                                          |
@@ -3065,7 +3118,7 @@ content actually changed; the `lsp_diagnostics` reminder source (priority 84,
 injects the undelivered errors once per generation. The same edit path schedules
 a debounced background diagnostics pass (`AUTO_DIAGNOSTICS_*` in the LSP
 config) that appends an evidence row (`kind="lsp_diagnostics"`, `auto=true`);
-`taskflow_flow(action="finish")`'s regression gate replays those rows through
+`taskflow(action="finish")`'s regression gate replays those rows through
 the LSP client (not the shell allowlist): pass → `unmark`, fail → `broken`, no
 server/timeout → skipped. Robustness: a crashed server is restarted at most
 `lsp_max_restarts` (default 3) times before the tools degrade to
@@ -3211,6 +3264,12 @@ agent (`server.service.messages.async_generate`) over a self-designed task set,
 judges every task with that repository's own `python -m pytest`, fails a task
 whose diff touched the tests, pins the thinking switch, and reports provider
 failures as invalid runs (excluded from the pass rate) instead of capability.
+External-bench binding also honours `SHERRY_EVAL_SLIM_PROMPT=true`
+(`evals/external_bench.py::bind_external_session`): the session is marked with
+`StateKey.WORKSPACE_SKIP_SKILLS` and `workspace/prompt_builder.py` drops the
+skills index AND the `## Skill References` block from the cached prompt (the
+tools' own schemas describe the benchmark work). Opt-in, read only at binding,
+fail-open; the persona and the file-reference block stay.
 The suites that repoint `config.path.WORKSPACE_DIR` through
 `SHERRY_WORKSPACE_DIR` (coding_capability, deepswe, terminal_bench,
 agentbench, toolbench) re-exec in their own process; `baseline.json` next to
@@ -3246,14 +3305,15 @@ each suite is the version-controlled reference (threshold + model id).
   for the language switcher. The Chinese source pages are never scanned (they are the
   source language); `AGENTS.md` is outside the parity set. A genuine label goes in a
   code span, never the allowlist. The SAME list backs the client gate:
-  `client/app/composables/__tests__/locale-language.ts` (CJK runs / Simplified-only
-  detection / leaf walker) is asserted by `locales.test.ts` over the four central
-  dictionaries AND by `i18nBlocks.test.ts` over every SFC `<i18n>` block — an `en` value
-  may carry no CJK, a `ja`/`ko` value no Simplified-only character (that gate caught the
+  `client/scripts/i18n-align-core.mjs` (CJK runs / Simplified-only detection /
+  leaf walker) is called by both the vitest gate and the pre-commit hook — an `en`
+  value may carry no CJK, a `ja`/`ko` value no Simplified-only character, in both
+  the four central dictionaries and every SFC `<i18n>` block (that gate caught the
   same Menu → Preset Character label leak in `en.json` and five inline blocks).
   `tests/scripts/test_check_doc_language.py` pins prose findings, the per-language
   rules, the non-prose exemptions, the allowlist and the file selection.
 - **Docs parity** (`scripts/check_docs_parity.py`): gates every four-language README group on structure plus semantic metrics — link-target sets with per-target language variants (a translation that links a foreign README the EN reference does not link fails, while the language switcher and own-language links pass), per-section body-length ratio plus a non-empty check for even the smallest EN sections, a language-independent heading-marker sequence (inline code spans + link targets, order-canonicalized) that fails a heading reordered under an unchanged level sequence, and a per-section invariant-token multiset (code spans + file paths + ENV names + numbers, matched by substring so dropped backticks are not drift) that fails a long but stale translation which lost ≥2 code-span/path tokens or all of them. Section pairing matches headings by marker fingerprint first, then occurrence index (the index-fallback count and the marker-less-reorder residual limitation are printed in the summary). The ratio band is a calibration snapshot: `--calibrate` prints the per-language distribution and its margin, and `tests/scripts/test_check_docs_parity.py` pins the smallest legitimate ratio at ≥1.15× the band so a denser legitimate section turns the test red before the band silently narrows — re-run `--calibrate` and update the constants' comment before changing any band. Exempting a group via `ALLOWLIST` is a last resort: the reason must contain an explicit "Fixing the document(s) is wrong because …" clause followed by a substantive rationale, be ≥40 chars, and may not open with placeholder text; stale entries fail the gate, and tests pin the mapping empty so every addition requires an explicit test edit
+- **Client i18n alignment (single gate)**: `client/scripts/i18n-align-core.mjs` is the single source of truth; the `i18n-align` hook (`scripts/hooks/i18n-align.sh` → `client/scripts/check-i18n-align.mjs`, also `pnpm run check:i18n`) and `i18n-align.test.ts` both call it. It always checks (1) the four central locale files share the exact flattened key set, interpolation placeholders and root namespaces; (2) central values are in the right language; (3) every SFC `<i18n lang="json">` block declares all four languages with identical key structure and right-language values; (4) every static `t()`/`tm()`/`safeT()`/`$t()` key in an SFC resolves against the central locales or that file's inline blocks. The static-key regex keeps the old lookbehind (no `emit('send')` false positives; dynamic keys out of scope). Test evidence lives in `client/scripts/check-i18n-align.test-report.md`.
 - **Commits**: angular conventional (commitlint enforced), pathspec-only (`git commit -- <files>`)
 - **File naming**: snake_case enforced by pre-commit hook
 - **Line length**: 100 chars (ruff)
@@ -3310,7 +3370,7 @@ target `SKILL.md` directly.
 - `Summarization` has both sync (`_apply_compression`) and async (`_aapply_compression`) paths — changes must cover both
 - the subagent registry, TaskFlow, todolist and evidence ledger share ONE SQLite file (`src/data/registry.db`, tables `subagent_runs`/`task_flows`/`todos`/`evidence_events`); `server/service/registry_migration.py` copies the legacy per-store DBs into it at boot (column-intersection, type-checked, `*.bak` backup, idempotent). Tests isolate through each store's `_DB_PATH`/`EvidenceLedger.LEDGER_PATH`
 - the background-review jobs are split into `summarization/{memory_review,session_end_salvage,handoff_tree,skill_review_runner,ptc_compile,compression_todo}.py` with shared `background_scaffold.py` / `_common.py` and the `skill_review.py` gate; `background_reviews.py` is a re-export facade whose module proxy forwards attribute writes to those modules, preserving the historical test monkeypatch seams
-- `taskflow_step(action="resume")` and `taskflow_step(action="run_task")` both dispatch via `_dispatch.dispatch_child` — the seam is monkeypatchable
+- `taskflow(action="resume")` and `taskflow(action="run_task")` both dispatch via `_dispatch.dispatch_child` — the seam is monkeypatchable
 - after_agent hooks run in REVERSE list order — first registered = last executed
 - lanes are an explicit FIFO waiter queue with a LIVE limit (no semaphore swap): `set_max` applies immediately even while the lane is saturated — raising admits parked waiters, lowering stops new grants until releases free capacity — and a waiter cancelled after its grant returns that slot. A cross-loop `acquire()` logs a warning and drops the old loop's parked futures.
 - a session's BOUND project directory is snapshotted into the GLOBAL bare
@@ -3362,13 +3422,13 @@ target `SKILL.md` directly.
 - `write_file`'s non-`.py` overwrite now runs ONE advisory LSP format pass (`pub_base/lsp_sync.py::format_edited_file`): the ALREADY-ACQUIRED server for the language (never a cold start — a write must not pay a server boot) is asked for `textDocument/formatting` and the edits apply to disk; no server, an unsupported method, an oversized file or any transport failure leaves the file exactly as written, and the write-license revision is taken AFTER the pass so it describes the formatted bytes. `.py` keeps autopep8; append and background paths skip the hook. Tests: `tests/agent/tools/pub_base/test_lsp_write_format.py`. Oversized files add three gates: the input schema refuses binary extensions and blocking device paths before any syscall (a FIELD validator, so the tool node keeps the refusal text instead of a blank "fix the error"); a WHOLE read (offset=1 + the default limit) of a file at or above `TOOLS_TIMEOUTS["read_file_max_whole_read_bytes"]` (256 KiB) is refused with its size and an offset/limit hint (a range read is never refused); and at or above `read_file_fast_path_threshold_bytes` (10 MiB) the reader streams `read_file_stream_chunk_bytes` (64 KiB) chunks — incremental decoding, an exact `total_lines`, only the window retained (one clipped line head at most) — returning `oversized: true` + `truncated: true` and NO write license, with `truncated_by_token_cap` separating the token budget from the line window. `_line_token_cost` short-circuits past the per-line cap, so a 500 MB single line costs ~13 600 chars, not 500 million. Its revision rides into the atomic write as `expected_revision`, so a file the session never read is refused and a change landing after the read is refused too; a partial read licenses nothing, `append` alone licenses nothing, a summarized-away read loses its license (`agent/middlewares/summarization/compression.py` drops the license of every read whose `read_file` result the compression discards — the preserved tail's later reads keep theirs, and the scan is fail-open), and a directory/symlink target skips the gate (its write fails with its own error). A GJC LINE SELECTOR rides the `file_path` argument instead (`file_tools/line_selector.py`): `src/app.py:50-200` reads those lines, `:50-200,960-973` several ranges, `:42` one line, `:conflicts` the git conflict hunks (from `<<<<<<<` to its `>>>>>>>`), `:raw` the file without the `N|` numbering — the selector wins over offset/limit, a single range translates into the ordinary pagination machinery (token budget, streaming, whole-read refusal bypass all keep working, and a complete single-range read still licenses), while multi-range/conflict views are discontiguous (`...`-joined, `selected: true`), capped at 2×`file_tools_read_max_limit` lines, clamped past EOF with a hint, and NEVER license a write; the Windows drive-letter colon is safe (the selector is only the LAST colon and only when the suffix matches the grammar, so `C:\file.py` stays a path and `C:\file.py:50-200` splits) and the schema's binary/device check strips a selector first (`archive.zip:10-20` is still refused).
 - `terminal` / `python_repl` / ast-grep rewrites bypass all of it (subprocesses take no lock) — that boundary is deliberate, not an oversight.
 - the skills index (`<available_skills>`, built by `skills/loader.py::get_skills_text`) renders each skill's `description` plus two frontmatter signals — `when_to_use` (**required** on every skill the skill review / curator create or patch, and now carried by every shipped built-in) and `when_not_to_use` (also present on the built-ins) — all three token-bounded CJK-aware (60/50/50 tokens, `truncate_by_tokens`) and XML-escaped; the client's skill tooltip shows the same fields. The curator writes a second, narrower level into the umbrella BODY: every `##` sub-capability section opens with its own `**When to use:**` line (plus `**When NOT to use:**` when a real exclusion exists), and its deterministic fallback extracts both from the merge reasons.
-- a taskflow step may bind skills (`skills: ["browser"]`): `build_task_with_dep_results` (the one task-text builder every dispatch path calls) prepends each SKILL.md via `_skill_prepend.prepend_skills`, mirroring cron's `[IMPORTANT: …]` header + fail-open binding + `bump_use` + injection scan — so the child receives the skill directly and the orchestrator never relays it through its own context. `taskflow_flow(action="plan")`'s planner may emit the field and `taskflow_step(action="update_steps")` may change it.
+- a taskflow step may bind skills (`skills: ["browser"]`): `build_task_with_dep_results` (the one task-text builder every dispatch path calls) prepends each SKILL.md via `_skill_prepend.prepend_skills`, mirroring cron's `[IMPORTANT: …]` header + fail-open binding + `bump_use` + injection scan — so the child receives the skill directly and the orchestrator never relays it through its own context. `taskflow(action="plan")`'s planner may emit the field and `taskflow(action="update_steps")` may change it.
 - `terminal` accepts a per-call `timeout` (seconds; default `TOOLS_TIMEOUTS["terminal_timeout_seconds"]` = 30, ceiling `terminal_max_timeout_seconds` = 600 via `_resolve_timeout` — 0/negative means 'unset') and a `run_in_background` flag: a backgrounded command returns immediately with a `bg-<hex>` task id, its output goes to a RETAINED file under the session's `evicted/` (`terminal-bg-<task-id>.log`, never a sweepable temp file) and STAYS there after the command exits — the log is the durable record (`terminal_bg(action="output")` reads it while running AND afterwards; only session deletion removes it), the watcher on the server loop announces the exit (WS frame `terminal_bg_exit` + a `background_task` auto-turn). `terminal_bg(action="list"|"output", task_id=...)` (`scope=main_only`, catalogue group `terminal`) is how the agent reads status and a bounded 8 KiB TAIL; the per-session live task count is capped by `TERMINAL_BG` (10), and `purge_session` SIGTERMs a deleted session's running tasks before its folder goes.
 - terminal HITL cards can offer **Allow for this session** (`decision: "session"`): it writes the command's two-word pattern to `HITL_SESSION_APPROVED_KEY`, while `approve` stays one-shot. The option is sent only for cacheable ordinary commands; dangerous commands, confirm-all and clawhub never write it, and `check_command` moves dangerous detection BEFORE Layer 6 so a stored pattern can never auto-approve a dangerous command (permanent Layer 5 ALWAYS still wins). The card labels are four-language.
 - on Windows the UNSANDBOXED spawn prefers a Git-for-Windows `bash.exe` (`pub_base/shell_resolver.py`, standard paths then inferred from `git.exe`, cached per process): the tool promises a POSIX shell, and `cmd.exe` would quietly change what `&` / `&&` / `$()` / `2>&1` mean. The SANDBOXED shell is owned by the backend (`SandboxBackend.sandbox_shell(cmd_str)`, default `/bin/sh -c`): the Windows override answers `cmd.exe /c` while AppContainer is active — MSYS2/Git Bash cannot initialise inside an AppContainer (its runtime needs global named objects, a process dies with `STATUS_DLL_INIT_FAILED` before `main`) — and Git Bash (COMSPEC when no bash exists) when `SHERRY_WIN_SANDBOX_APPCONTAINER=0`. POSIX-only syntax (`;`, `$()`, `export`) therefore does not work in the confined Windows shell.
 - the Windows sandbox backend (`pub_base/sandbox_win.py`, registered lazily for `platform.system() == "Windows"`) is a launcher, not a wrapper: `wrap()` returns `[sys.executable, "-c", <zlib+base64 launcher>]` because process-creation attributes cannot be changed after the fact (compression is load-bearing: the AppContainer code pushed plain base64 past the 32 767-char argv limit, ~8 KB compressed now). The launcher (1) creates a per-user **AppContainer** profile (`CreateAppContainerProfile`, else `DeriveAppContainerSidFromAppContainerName`), grants the package SID an inheritable allow ACE on every `writable_roots` entry plus read+execute on the command's executable, a venv's base interpreter (`pyvenv.cfg` `home` + `Lib`/`DLLs`/`python*.dll`) and the launcher's own interpreter, then creates the child with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (0x20009 — the 0x20000 input bit is part of the identifier) + `EXTENDED_STARTUPINFO_PRESENT` and only the `internetClient` capability when the network is allowed; `%SystemRoot%`/`%ProgramFiles%` are skipped (they already grant `ALL APPLICATION PACKAGES`), and Windows reroutes the child's `%TEMP%`/`%TMP%` to the profile's writable `AC\Temp`. (2) It creates a **restricted token** (`CreateRestrictedToken(DISABLE_MAX_PRIVILEGE)` on the caller's own token — every privilege except `SeChangeNotifyPrivilege` removed, no administrator needed), (3) binds a **Job Object** (`ActiveProcessLimit` from `SHERRY_WIN_SANDBOX_MAX_PROCESSES`, default 50; `JobMemoryLimit` from `SHERRY_WIN_SANDBOX_MAX_MEMORY_MB`, default 4096; `KILL_ON_JOB_CLOSE`) to a SUSPENDED child before resuming it, and (4) hands inheritable stdout/stderr duplicates to the child (`STARTF_USESTDHANDLES` + `bInheritHandles`) so a sandboxed command's output reaches the tool. `cmd.exe /c <command>` is serialized with the command appended RAW (list2cmdline's backslash-escaped quotes break cmd's own parser). Every layer fails open independently (AppContainer profile/creation → restricted-token path; `CreateProcessAsUserW` → `CreateProcessW`; token failure → full privileges; job failure → token only) and reports its Win32 error code on stderr. `probe()` requires `OpenProcessToken` + `CreateRestrictedToken` + `CreateJobObject` to all succeed (AppContainer is optional — a host that forbids the profile still gets layers 1+3). `SHERRY_WIN_SANDBOX_APPCONTAINER=0` disables layer 2 (and restores Git Bash as the sandboxed shell); `SHERRY_WIN_SANDBOX_BLOCK_NETWORK=1` removes `internetClient` so outbound sockets fail at connect. The DACL grants and profile are persistent. `tests/agent/tools/pub_base/test_sandbox_win.py` covers the payload/config paths everywhere and, on Windows, real stdout/stderr/exit-code/cwd/env propagation, the process cap, the memory cap, kill-on-close, AppContainer write/read confinement, the network switch and the AppContainer-off fallback; `test_terminal_tool.py::TestSandboxShell` pins the shell selection (base `/bin/sh`, AppContainer `cmd.exe`, AppContainer-off Git Bash / COMSPEC).
 - `python_repl` inherits the Windows backend unchanged (its interpreter argv is wrapped like any command, and the venv base tree is granted so its launcher re-exec works); PTC's `execute_code` does too (executor-only; `allow_network=True` maps to the AppContainer's `internetClient` capability).
-- **High-risk operation guard** (`pub_base/high_risk_guard_store.py` + `pub_base/high_risk_policy.py` + `tools/high_risk_guard.py` + `middlewares/humanInTheLoop/strategies.py::HighRiskKeywordApprovalHandler`): two independent protections share one SQLite file (`src/data/high_risk_guard.db`, `SHERRY_HIGH_RISK_GUARD_PATH` overrides). (1) The **executed-operation ledger** only tracks tools with `metadata.high_risk=True` AND `idempotent != True` — PTC `execute_code` and every `mcp__*` tool (the MCP builder `setdefault`s high_risk/idempotent/side_effect_scope) — keyed by ROOT session (`StateKey.APPROVAL_SCOPE_PARENT`, stamped on every child) + tool + sorted-JSON `args_hash`; a repeat is refused before execution with the first `result_summary`, rows expire after `HIGH_RISK_GUARD["retention_hours"]` (24 h, lazy hourly sweep) and are purged with the session. (2) The **keyword registry** (`high_risk_keywords`: `policy` block/allow, `source`, `executed` + `result_summary`) is scanned as a **case-insensitive substring** over the call's JSON args by `ToolGuardrails._high_risk_gate` (after the loop precheck, before the handler) for terminal/python_repl/execute_code/MCP; built-ins cover credentials, financial IDs, destructive shell/SQL. A hit returns `[NEEDS_APPROVAL: keyword=…, tool=…]` (child) or is consumed by the main-agent HITL handler, which interrupts for approve/reject and records `KEYWORD_APPROVALS` (keyword + tool + args_hash, capped 50); after any successful hit the keyword is `mark_executed` and every later call containing it is refused until the panel/tool resets it. YOLO skips the card for reversible tools but PTC/MCP still ask; a full_access child skips the scan (the ledger still blocks); a confirm_all child refuses with `[BLOCKED: confirm_all mode]`. Every HITL interrupt now freezes the session heartbeat (`humanInTheLoop/interrupts.py::freeze_heartbeat` / `unfreeze_heartbeat`, set around `interrupt`, cleared on the resumed pass and at the end of `after_model`) so a slow approval is never a stall. **Bubbling**: the child's completion message (`announce/completion_message.py`) appends a `[SYSTEM: …]` guide when the result contains `[NEEDS_APPROVAL`; the parent asks via `question`, then `taskflow_step(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` re-dispatches the step (`taskflow_resume._approve_and_redispatch`: new child via `spawn_replacement`, `step_spawn_kwargs` carries `approval_context` only when set, the step keeps it for schema retries); `sessions_spawn(approval_context=…)` covers a direct spawn. `SpawnRequest.approval_context` → `_stamp_approval_context` writes the approval into the NEW child's `KEYWORD_APPROVALS` only, so it is per-spawn. The child also inherits the parent's access-mode flags in `_bind_child_run_context` (`HITL_SESSION_YOLO` / `HITL_SESSION_CONFIRM_ALL`). API: `GET|POST|PUT|DELETE /sessions/:sid/high-risk-keywords*`, `POST .../reset`, `DELETE /sessions/:sid/high-risk-ops/:id`, `GET /high-risk-keywords/builtin`; the toolbar shield opens `HighRiskGuardPanel.vue`. Tool metadata: terminal/python_repl carry `scan_keywords=True` (not high-risk); `high_risk_guard` is idempotent and available to children. **Replay paths (2026-11-24):** the decision table is extracted to `pub_base/high_risk_gate.py::check_high_risk_call` and applied by THREE call sites — `ToolGuardrails`, `PtcRpcServer._dispatch` (PTC script-inner calls; `run_ptc(..., scope=…)` carries the root session because the prefill runs BEFORE `_build_child_agent` stamps `APPROVAL_SCOPE_PARENT`) and `ldw/guarded_face.py` (the leaf graph is a bare `create_agent`, so its tool face is wrapped with the same gate; the wrapper preserves name/description/args_schema/metadata, returns a refusal as result text, and the PTC prefill still receives the RAW list because its calls go through the RPC dispatch instead). An ordinary tool short-circuits on metadata and never opens the ledger; the new call sites fail open when the guard itself raises. A keyword hit inside a script becomes `ok: false` in its `calls_log`, so the prefill falls back to React and the normal approval flow runs. `high_risk_guard` actions from a CHILD may only tighten (add block, switch allow→block, delete an allow row); `add_keyword(allow)`/`set_policy(allow)`/deleting a block or built-in/`remove_op` are refused, and `reset_keyword` requires a matching `KEYWORD_APPROVALS` entry. The ledger row now has a lifecycle: `record_intent` writes `in_flight` BEFORE the handler (never clobbering `committed`), then `committed` or `failed`; `check_blocking` refuses `committed`, a same-boot `in_flight` ("still in progress") and a PREVIOUS-boot `in_flight` ("outcome unknown — the call may have taken effect"), while `failed` never blocks; a raising handler marks `failed` before re-raising; `list_ops` hides `failed` and returns `status`. The ops table gains `status/boot_id/pid` through a PRAGMA-guarded additive `ALTER` (old files keep their rows). `_step_evidence_hits_blocker` keeps a PTC step whose evidence params match a live blocker from being compiled. The missing-result placeholder uses `MISSING_HIGH_RISK_TOOL_RESULT` for terminal/python_repl/execute_code/`mcp__*` (heal seam, `should_scan_keywords_by_name`). Two switches: `HIGH_RISK_GUARD["enabled"]` (whole guard, now actually read) and `replay_path_gate_enabled` (only the three replay paths; false restores the pre-change behaviour). Tests: `test_high_risk_guard_store.py`, `test_high_risk_gate.py`, `test_high_risk_guard.py`, `test_high_risk_keyword_handler.py`, `test_high_risk_guard_tool.py`, `test_rpc_guard.py`, `test_guarded_face.py`, `test_skill_review_ptc_compile.py`, `test_state_port_high_risk_placeholder.py`, `test_ptc_prefill.py`, `test_approval_resume.py`, `test_child_access_inheritance.py`, `test_high_risk_guard_api.py`, `HighRiskGuardPanel.integration.test.ts`; docs in `wiki/high-risk-guard/` (+ `wiki/ptc/`, `wiki/ldw/`).
+- **High-risk operation guard** (`pub_base/high_risk_guard_store.py` + `pub_base/high_risk_policy.py` + `tools/high_risk_guard.py` + `middlewares/humanInTheLoop/strategies.py::HighRiskKeywordApprovalHandler`): two independent protections share one SQLite file (`src/data/high_risk_guard.db`, `SHERRY_HIGH_RISK_GUARD_PATH` overrides). (1) The **executed-operation ledger** only tracks tools with `metadata.high_risk=True` AND `idempotent != True` — PTC `execute_code` and every `mcp__*` tool (the MCP builder `setdefault`s high_risk/idempotent/side_effect_scope) — keyed by ROOT session (`StateKey.APPROVAL_SCOPE_PARENT`, stamped on every child) + tool + sorted-JSON `args_hash`; a repeat is refused before execution with the first `result_summary`, rows expire after `HIGH_RISK_GUARD["retention_hours"]` (24 h, lazy hourly sweep) and are purged with the session. (2) The **keyword registry** (`high_risk_keywords`: `policy` block/allow, `source`, `executed` + `result_summary`) is scanned as a **case-insensitive substring** over the call's JSON args by `ToolGuardrails._high_risk_gate` (after the loop precheck, before the handler) for terminal/python_repl/execute_code/MCP; built-ins cover credentials, financial IDs, destructive shell/SQL. A hit returns `[NEEDS_APPROVAL: keyword=…, tool=…]` (child) or is consumed by the main-agent HITL handler, which interrupts for approve/reject and records `KEYWORD_APPROVALS` (keyword + tool + args_hash, capped 50); after any successful hit the keyword is `mark_executed` and every later call containing it is refused until the panel/tool resets it. YOLO skips the card for reversible tools but PTC/MCP still ask; a full_access child skips the scan (the ledger still blocks); a confirm_all child refuses with `[BLOCKED: confirm_all mode]`. Every HITL interrupt now freezes the session heartbeat (`humanInTheLoop/interrupts.py::freeze_heartbeat` / `unfreeze_heartbeat`, set around `interrupt`, cleared on the resumed pass and at the end of `after_model`) so a slow approval is never a stall. **Bubbling**: the child's completion message (`announce/completion_message.py`) appends a `[SYSTEM: …]` guide when the result contains `[NEEDS_APPROVAL`; the parent asks via `question`, then `taskflow(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` re-dispatches the step (`taskflow_resume._approve_and_redispatch`: new child via `spawn_replacement`, `step_spawn_kwargs` carries `approval_context` only when set, the step keeps it for schema retries); `sessions_spawn(approval_context=…)` covers a direct spawn. `SpawnRequest.approval_context` → `_stamp_approval_context` writes the approval into the NEW child's `KEYWORD_APPROVALS` only, so it is per-spawn. The child also inherits the parent's access-mode flags in `_bind_child_run_context` (`HITL_SESSION_YOLO` / `HITL_SESSION_CONFIRM_ALL`). API: `GET|POST|PUT|DELETE /sessions/:sid/high-risk-keywords*`, `POST .../reset`, `DELETE /sessions/:sid/high-risk-ops/:id`, `GET /high-risk-keywords/builtin`; the toolbar shield opens `HighRiskGuardPanel.vue`. Tool metadata: terminal/python_repl carry `scan_keywords=True` (not high-risk); `high_risk_guard` is idempotent and available to children. **Replay paths (2026-11-24):** the decision table is extracted to `pub_base/high_risk_gate.py::check_high_risk_call` and applied by THREE call sites — `ToolGuardrails`, `PtcRpcServer._dispatch` (PTC script-inner calls; `run_ptc(..., scope=…)` carries the root session because the prefill runs BEFORE `_build_child_agent` stamps `APPROVAL_SCOPE_PARENT`) and `ldw/guarded_face.py` (the leaf graph is a bare `create_agent`, so its tool face is wrapped with the same gate; the wrapper preserves name/description/args_schema/metadata, returns a refusal as result text, and the PTC prefill still receives the RAW list because its calls go through the RPC dispatch instead). An ordinary tool short-circuits on metadata and never opens the ledger; the new call sites fail open when the guard itself raises. A keyword hit inside a script becomes `ok: false` in its `calls_log`, so the prefill falls back to React and the normal approval flow runs. `high_risk_guard` actions from a CHILD may only tighten (add block, switch allow→block, delete an allow row); `add_keyword(allow)`/`set_policy(allow)`/deleting a block or built-in/`remove_op` are refused, and `reset_keyword` requires a matching `KEYWORD_APPROVALS` entry. The ledger row now has a lifecycle: `record_intent` writes `in_flight` BEFORE the handler (never clobbering `committed`), then `committed` or `failed`; `check_blocking` refuses `committed`, a same-boot `in_flight` ("still in progress") and a PREVIOUS-boot `in_flight` ("outcome unknown — the call may have taken effect"), while `failed` never blocks; a raising handler marks `failed` before re-raising; `list_ops` hides `failed` and returns `status`. The ops table gains `status/boot_id/pid` through a PRAGMA-guarded additive `ALTER` (old files keep their rows). `_step_evidence_hits_blocker` keeps a PTC step whose evidence params match a live blocker from being compiled. The missing-result placeholder uses `MISSING_HIGH_RISK_TOOL_RESULT` for terminal/python_repl/execute_code/`mcp__*` (heal seam, `should_scan_keywords_by_name`). Two switches: `HIGH_RISK_GUARD["enabled"]` (whole guard, now actually read) and `replay_path_gate_enabled` (only the three replay paths; false restores the pre-change behaviour). Tests: `test_high_risk_guard_store.py`, `test_high_risk_gate.py`, `test_high_risk_guard.py`, `test_high_risk_keyword_handler.py`, `test_high_risk_guard_tool.py`, `test_rpc_guard.py`, `test_guarded_face.py`, `test_skill_review_ptc_compile.py`, `test_state_port_high_risk_placeholder.py`, `test_ptc_prefill.py`, `test_approval_resume.py`, `test_child_access_inheritance.py`, `test_high_risk_guard_api.py`, `HighRiskGuardPanel.integration.test.ts`; docs in `wiki/high-risk-guard/` (+ `wiki/ptc/`, `wiki/ldw/`).
 - the eviction PREVIEW marks a mid-line cut instead of letting it read as a line ending: the in-memory renderer appends `\u2026`, the file-on-disk reader detects the cut by peeking past `_PREVIEW_LINE_MAX_BYTES` (and, for the tail window, by checking whether the byte before the walk's stop is a newline), and either path appends one note naming the same fallback tools — a normal preview is byte-identical to before (the note is absent, never empty).
 - `terminal`'s stdout is fd-direct-written: BOTH spawn sites (`_execute_sync` and `_arun`) hand the child a FILE for `stdout` (stderr merged into it via `STDOUT`, unchanged) opened as `.sherry-tmp-stdout-*.log` in the session directory, then wait on the process instead of draining a pipe. Under `TOOLS_TIMEOUTS["fd_write_threshold_bytes"]` (100 000 bytes) the file is read whole and unlinked; at or above it, it is renamed to `SESSIONS_DIR/<session_id>/evicted/terminal-<sha256(first 64 KiB)[:16]>.log` and only a head/tail preview comes back (`pub/func/message/eviction.py::build_file_preview` → `_read_head_tail`, byte-budgeted: 8 KiB per side and 2 KiB per line, so a newline-free 500 MB output is still a few KB — the total is `stat().st_size` BYTES, lines are never counted). A timed-out/cancelled/failed run discards its temp file — after `_discard_after_kill` retries once past a surviving handle, and `_kill_tmp_holders` kills the MSYS orphan that the `taskkill /T` tree walk missed (`open_files` scan bounded to the bash/sleep/sh family, so the sweep costs milliseconds); leftovers from a hard kill are swept by the shared `.sherry-tmp-` + `.swp`/`.log` contract in `atomic_write.py` (sweeping runs on the way into the next `_open_stdout_tmp`). A 0-byte result becomes `(no output)` before the tool returns — never an empty ToolMessage, which the pairing sanitizer would otherwise turn into a misleading missing placeholder — and the eviction preview starts with `[evicted to: <path>]` plus an explicit `read_file` hint.
 - `terminal`'s timeout behavior is adopt-or-report (the ZCode-inspired rework): the default is `TOOLS_TIMEOUTS["terminal_timeout_seconds"]` = **120 s** (was 30 — `npm test` / `pytest` died mid-run) with `TERMINAL_DEFAULT_TIMEOUT_SECONDS` / `TERMINAL_MAX_TIMEOUT_SECONDS` env overrides read at import like every other `TOOLS_TIMEOUTS` value. On a timeout the bytes the command ALREADY wrote are READ (head 2 500 + marker + tail 2 500 chars, `_read_partial_stdout`) and reported with the timeout notice instead of being discarded; and on the ASYNC path a live command (anything but a bare `sleep`, `_should_auto_background`) is ADOPTED into the background registry (`_adopt_timed_out_background`: the child keeps running, its output keeps streaming into the SAME tmp file the child still holds an fd to, the task carries `retained_path` and the watcher moves the file into `evicted/` once the child exits — a mid-run rename would fail on Windows and diverge on POSIX) instead of being killed; a `sleep` or a refused adoption (no retained output file) takes the kill path. The sync path keeps kill+partial (a watcher needs the event loop). `tests/agent/tools/test_terminal_timeout_behavior.py` pins all of it.
@@ -3507,10 +3567,10 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   build paths from `config.path` constants and never call those resolvers.
 - An opt-in `sessions_spawn(isolation=True)` gives a child its own GIT WORKTREE of the project (`agent/tools/subagent/isolation/`), cut from a dirty baseline (`git stash create`, so uncommitted edits are visible; untracked files are copied in, ignored paths materialized as links/copies per `SUBAGENT_ISOLATION`, and a non-repository project is auto-initialized with a deny-listed baseline commit) whose changed files merge back at announce time under a per-root `flock` with the same revision CAS — conflicts are reported by path and left untouched, symlinks/ignored caches never merge, and every merged code file is symbol-diffed before it is written so the completion reply carries an **Interface changes** section (renamed/added/removed functions, methods, classes — `agent/tools/code_intel/symbol_diff.py`, gated by `SUBAGENT_ISOLATION["interface_diff_enabled"]`, fail-open and capped; the diff ALSO reports `changed:` entries for a surviving name whose parameter/return shape moved, and surfaces module-level `variable` symbols — both are opt-in to this diff, so the code index still lists only functions/methods/classes), the section then names `affected importers` from a READ-ONLY reverse lookup over the code index's `import_edges` (`code_intel/indexer.py::importers_of_names`; a missing index answers empty and the merge NEVER builds one) and those files are marked stale in the parent's evidence ledger alongside the merged paths (a pure import user has no write to match otherwise), with an optional `EVIDENCE_REGRESSION_GATE["merge_reverify_enabled"]` (default OFF, `merge_reverify_max_commands` 5) replaying the parent's passed commands that cover them; it is ONE LEVEL: the runtime `sessions_spawn` tool carries `isolation`, and a spawn whose cwd already sits inside an isolated worktree reuses that tree (`isolation=True` is ignored there, info-logged, never refused — a child of the isolated ORCHESTRATOR works in the same tree, and its changes ride that one merge back; the check is a path test against `isolated_workspaces_dir()`, not a git probe); the docs page is `wiki/file-safety/README.md`. A workspace no live run owns is cleaned by the stale-workspace sweep (`agent/tools/subagent/isolation/sweep.py`, every sweeper cycle and once at boot; conflict keeps expire after `SUBAGENT_ISOLATION` `stale_workspace_ttl_days`).
 - a revert never touches the conversation: it appends one `<revert>user had revert editing …</revert>` AIMessage per revert (an `aupdate_state` write the persistence layer mirrors into the store), and the agent reads what was undone on its next turn.
-- the todo-continuation middleware is named `PlanContinuationEnforcer` (it supervises the plan = todos + TaskFlow flows), and `message.metadata["origin"]` stays `"todo_continuation"` (historical rows keep resolving). Preset payloads no longer switch a middleware off, so the old `agent_switch._RENAMED_MIDDLEWARES` alias map is gone with the switch itself. Its turn-end hook also counts turns without a `todowrite` (`stagnation_tracker.record_turn` / `record_todowrite`, threshold `TODOLIST_INFRA["todo_write_nudge_turns"]` = 10) and APPENDS a `[REMINDER: TODO TRACKING]` nudge to the continuation directive once it is crossed — the one shape the snapshot-based stagnation check cannot see (an agent advancing TaskFlow clears the streak while the todo list rots). Recovery mode carries its own todowrite guidance, so the nudge stays out of that branch. The same blind spot (a plan edited just enough to keep the snapshot moving) is bounded by the continuation budget: `TODOLIST_INFRA["max_continuation_turns"]` (15) confirmed deliveries → one stop directive + a session latch that only a turn the gate did NOT inject clears. A completed plan (no incomplete todo, no open flow) earns ONE `[SYSTEM DIRECTIVE: FINAL VERIFICATION CHECK]` auto-turn before the gate treats it as done: the paranoid prompt asks the agent to re-read the diff, actually run the tests/typecheck/lint and launch user-facing changes. It is a PROMPT, not a gate (no evidence query, no HITL, no schema); a process-local fingerprint throttles it to once per completed plan, a changed plan re-arms it, a refused delivery is retried, and a TaskFlow session skips it (its finish gates own verification). A MISSING auto-turn trigger (headless / the eval harness) is not a refusal: the reminder can never be delivered there, so the gate falls through to the skill-review fork rather than stranding a finished plan behind an undeliverable prompt.
+- the todo-continuation middleware is named `PlanContinuationEnforcer` (it supervises the plan = todos + TaskFlow flows), and `message.metadata["origin"]` stays `"todo_continuation"` (historical rows keep resolving). Preset payloads no longer switch a middleware off, so the old `agent_switch._RENAMED_MIDDLEWARES` alias map is gone with the switch itself. Its turn-end hook also counts turns without a `todo` (`stagnation_tracker.record_turn` / `record_todo`, threshold `TODOLIST_INFRA["todo_write_nudge_turns"]` = 10) and APPENDS a `[REMINDER: TODO TRACKING]` nudge to the continuation directive once it is crossed — the one shape the snapshot-based stagnation check cannot see (an agent advancing TaskFlow clears the streak while the todo list rots). Recovery mode carries its own todo guidance, so the nudge stays out of that branch. The same blind spot (a plan edited just enough to keep the snapshot moving) is bounded by the continuation budget: `TODOLIST_INFRA["max_continuation_turns"]` (15) confirmed deliveries → one stop directive + a session latch that only a turn the gate did NOT inject clears. A completed plan (no incomplete todo, no open flow) earns ONE `[SYSTEM DIRECTIVE: FINAL VERIFICATION CHECK]` auto-turn before the gate treats it as done: the paranoid prompt asks the agent to re-read the diff, actually run the tests/typecheck/lint and launch user-facing changes. It is a PROMPT, not a gate (no evidence query, no HITL, no schema); a process-local fingerprint throttles it to once per completed plan, a changed plan re-arms it, a refused delivery is retried, and a TaskFlow session skips it (its finish gates own verification). A MISSING auto-turn trigger (headless / the eval harness) is not a refusal: the reminder can never be delivered there, so the gate falls through to the skill-review fork rather than stranding a finished plan behind an undeliverable prompt.
 - the plan's acceptance is a SYSTEM verify todo (`metadata.kind="verify"`): `_normalize_verify` (service, MAIN-agent only) keeps exactly one as the tail of every non-empty plan (no minimum work-item count), appends it through the store's system-only metadata channel (the model-facing todo schema has no `metadata` field, so it cannot forge one), strips a copied template on `replace`, and removes it (killing its reviewer) when the plan shrinks. `_assert_transition_allowed` refuses to complete it without a linked, finished reviewer and every work todo terminal; a direct cancel is limited to the exhausted-verify flag or a fully cancelled plan. `PlanContinuationEnforcer` treats "verify pending + reviewer running" as a wait (no directive), drives the report read once the reviewer is finished, and treats a run that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` / `error`, and the explicit `unknown`) as `failed` — its report is partial and the directive says so instead of reading it as a pass. After `TODOLIST_INFRA["max_verify_respawns"]` (2) it injects `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` so the main agent can run the checks itself and cancel (recorded as NOT verified). Failure evidence rides in the model-writable `notes` column; a cancelled verify blocks skill extraction (`_detect_todo_all_complete`), and so does the latest verify being COMPLETED on a non-OK reviewer run (an absent outcome/run stays fail-open).
-- todo identity is `todo_id`, not `position`: each row gets a per-session monotonic id, the system reminder renders it as `#N`, and `todowrite` actions `patch` / `add(after_todo_id=…)` / `remove` / `reattach` / `list_orphans` address it. `replace` is still the default full-list rewrite and reissues every id (it reads `MAX(todo_id)` before DELETE, so an old id can never silently point at a new row); local actions preserve `flow_id` / `step_id` / `plan_ref`. A missing id raises `TodoIdNotFoundError` and the tool answers with the current valid list. The store creates the current schema (`todo_id INTEGER NOT NULL`, unique `(session_id, todo_id)` index); `position` is display order only and insertion shifts it via `TODOLIST_INFRA["position_shift_offset"]`. The two verify columns (`metadata`, `notes`) are converged onto an older file once per process by a guarded additive ALTER, so existing rows survive; no other old-table backfill exists.
-- Todo↔TaskFlow reference integrity is enforced at four points: (1) a full `todowrite` replacement that drops a flow's GC-root todo runs `compensate_orphaned_flows` immediately (`TODOLIST_INFRA["orphan_flow_on_drop"]`: `cancel` default, `refuse` rejects the rewrite, `sweep_only` leaves it to the sweep), kills the flow's live detached children (fail-open) and the tool result carries a `[REFERENCE INTEGRITY]` warning; (2) one session-scoped sweep follows the replacement with the CONFIGURED grace window (a just-completed root on its way to `taskflow_flow(action="finish")` is not collected; the targeted compensation already handled the dropped flows); (3) `taskflow_flow(action="create")` / `taskflow_flow(action="plan")` answer a similar active same-session flow with a reuse-or-`ack_dup=True` warning (normalized substring or Jaccard > 0.7; `resumed_from` skips it; a terminal flow never counts); (4) a terminal flow notifies its root at once — `completed` on finish, `cancelled` on fail/cancel — while the sweeper's delayed cancel remains the backstop. All four are fail-open; both notification helpers update only non-terminal rows (idempotent).
+- todo identity is `todo_id`, not `position`: each row gets a per-session monotonic id, the system reminder renders it as `#N`, and `todo` actions `patch` / `add(after_todo_id=…)` / `remove` / `reattach` / `list_orphans` address it. `replace` is still the default full-list rewrite and reissues every id (it reads `MAX(todo_id)` before DELETE, so an old id can never silently point at a new row); local actions preserve `flow_id` / `step_id` / `plan_ref`. A missing id raises `TodoIdNotFoundError` and the tool answers with the current valid list. The store creates the current schema (`todo_id INTEGER NOT NULL`, unique `(session_id, todo_id)` index); `position` is display order only and insertion shifts it via `TODOLIST_INFRA["position_shift_offset"]`. The two verify columns (`metadata`, `notes`) are converged onto an older file once per process by a guarded additive ALTER, so existing rows survive; no other old-table backfill exists.
+- Todo↔TaskFlow reference integrity is enforced at four points: (1) a full `todo` replacement that drops a flow's GC-root todo runs `compensate_orphaned_flows` immediately (`TODOLIST_INFRA["orphan_flow_on_drop"]`: `cancel` default, `refuse` rejects the rewrite, `sweep_only` leaves it to the sweep), kills the flow's live detached children (fail-open) and the tool result carries a `[REFERENCE INTEGRITY]` warning; (2) one session-scoped sweep follows the replacement with the CONFIGURED grace window (a just-completed root on its way to `taskflow(action="finish")` is not collected; the targeted compensation already handled the dropped flows); (3) `taskflow(action="create")` / `taskflow(action="plan")` answer a similar active same-session flow with a reuse-or-`ack_dup=True` warning (normalized substring or Jaccard > 0.7; `resumed_from` skips it; a terminal flow never counts); (4) a terminal flow notifies its root at once — `completed` on finish, `cancelled` on fail/cancel — while the sweeper's delayed cancel remains the backstop. All four are fail-open; both notification helpers update only non-terminal rows (idempotent).
 - the `<system-reminder>` layer's contract lives in `pub/func/message/system_reminder.py` (`provenance="reminder_catalog"` + `internal=True` + the source id as `origin`), mirroring the workspace-notice leaf so the scanners that walk human messages can skip both: `split_into_turns` (a reminder is not a turn boundary), HITL's headless-turn check and the summarizer's serializer (`[System notice]` / `system`, never `[User]`). Wrapping escapes nested tags — todo text is user-influenced. Each source also declares `compress_exclude` (default True; `continuity_context` opts out with False): the injector stamps it into the message metadata and `_filter_summary_messages` drops those reminders before the summary prompt, so a stale live-view snapshot never reaches the summarizer. `is_user_message` (`pub/func/message/classify.py`, a positive fail-closed `metadata.origin == "user"` test) is the one user-content check used by the summarizer's serializer, static fallback and latest-eviction-pointer paths.
 - user-configurable lifecycle hooks (`agent/middlewares/user_hooks/`, registered
   after `ToolResourceLockMiddleware`, which itself sits right after
@@ -3545,15 +3605,15 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   by a flow resumes it automatically
   (`agent/tools/subagent/announce/delivery.py::_try_auto_resume_taskflow`
   finds the owning flow by scanning active flows' steps for the child key), and
-  `taskflow_step(action="resume")` then dispatches the full ready set —
+  `taskflow(action="resume")` then dispatches the full ready set —
   `newly_ready ∪ all_ready` (`auto_dispatch=True` default; the wider scan is
   `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`, and
-  `auto_dispatch=False` keeps the "unlock only" shape). `taskflow_flow(action="plan")`
+  `auto_dispatch=False` keeps the "unlock only" shape). `taskflow(action="plan")`
   also starts its initial ready set through the same batch path
   (`auto_dispatch_initial_ready`), leaving only dependency-blocked steps parked.
   The TaskFlow board reminder splits ready work by what the model owes: a step
   carrying a persisted `last_spawn_error` is listed as
-  `dispatch failed: s1(...) — retry via taskflow_step(action='dispatch', step_ids=['s1'])`,
+  `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`,
   ordinary ready work is only counted (`pending auto-dispatch: N step(s)`), and
   blocked steps are counted + listed with their `block_reason` (plus
   `waiting on upstream: <dep>` when the DAG is the cause; `next:` carries the
@@ -3571,23 +3631,23 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   BUDGET_EXHAUSTED goal loop maps there directly). The plan-continuation gate
   sends `[SYSTEM DIRECTIVE: TASKFLOW BLOCKED]` instead of the normal
   continuation when every remaining step is blocked and no todo is actionable,
-  naming replan / cancel / resume as the decisions. `taskflow_flow(action="replan")`
+  naming replan / cancel / resume as the decisions. `taskflow(action="replan")`
   regenerates a flow's REMAINING steps from the goal, the done results and the
   failure reason (transitively invalidated steps go back to `blocked`; bounded by
-  `REPLAN_MAX` replans per flow), and `taskflow_flow(action="finish")`
+  `REPLAN_MAX` replans per flow), and `taskflow(action="finish")`
   gained **Gate E** (`_goal_gate`): with a flow description present, an auxiliary
   model judges whether the collected results actually satisfy the goal (fail-open;
-  a rejection names `taskflow_flow(action="replan")`).
+  a rejection names `taskflow(action="replan")`).
 - TaskFlow dispatch is **serialized per flow** and planning is idempotent:
   `_dispatch.flow_dispatch_lock(flow_id)` (process-local, keyed by loop + flow)
-  wraps the manual `taskflow_step(action="dispatch")` read → validate → spawn → persist body,
+  wraps the manual `taskflow(action="dispatch")` read → validate → spawn → persist body,
   the plan's initial-ready wave and the resume auto-dispatch wave, which re-checks
   each step is still `ready` after acquiring it — two dispatchers cannot spawn the
-  same step twice. A multi-process deployment would need a DB lease. `taskflow_flow(action="plan")` generates
+  same step twice. A multi-process deployment would need a DB lease. `taskflow(action="plan")` generates
   `plan-<sha256(session_id + goal)[:10]>` (stable across processes, session
   scoped because `flow_id` is a global PK); repeating a goal/session returns
   the existing non-terminal flow as an idempotent success, and a duplicate
-  non-terminal `taskflow_flow(action="create")` does the same (terminal flows still error).
+  non-terminal `taskflow(action="create")` does the same (terminal flows still error).
   A new signature-based tool-loop middleware was **not** added: 204 historical
   tool calls showed zero consecutive same-name + same-args successful mutating
   runs; `ToolGuardrails` remains the detector. That detector now ALSO carries a
@@ -3606,12 +3666,12 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   old probes answered the pre-edit file, so verification must be possible
   again. A scratch `write_file` (a new probe file) does NOT carry the flag.
   ToolGuardrails' failure path also sees network-command errors:
-  terminal `curl`/`wget`/`git fetch` non-zero exits and `web_fetch` HTTP 4xx/5xx
+  terminal `curl`/`wget`/`git fetch` non-zero exits and `web(fetch)` HTTP 4xx/5xx
   raise `ToolException` (`status="error"`), while local test/compile failures
   keep returning their output with `status="success"`.
 - TaskFlow orphan collection is an **unreferenced-flow GC plus liveness** (v3),
   replacing the per-scenario fixes: every
-  `taskflow_flow(action="create")`/`taskflow_flow(action="plan")` binds a
+  `taskflow(action="create")`/`taskflow(action="plan")` binds a
   flow-level `pending` todo (the GC root; `step_id` empty, so it stays active
   until the whole flow is terminal) — a missing `todo_content` falls back to the
   description/flow id rather than creating an unrooted flow. The sweeper marks
@@ -3627,15 +3687,15 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   failed/cancelled flow are cancelled. Both passes run at boot (before the
   first 60 s tick) and every tick; `task_flows` carries `updated_at`
   (bumped by every mutation) and `terminal_reason` columns. A superseded
-  predecessor becomes `cancelled`/`superseded`; `taskflow_flow(action="finish")` has three
+  predecessor becomes `cancelled`/`superseded`; `taskflow(action="finish")` has three
   independent budgets (nudge / consecutive failures / protocol violations)
   that auto-fail and record detached children; terminal rows are pruned to
   `max_total_flows_per_session` (200) on a debounced post-mutation pass.
 - a dispatch wave spawns CONCURRENTLY, bounded by
   `TASKFLOW_INFRA["max_parallel_dispatch"]` (2; 1 restores the historical
   sequential behaviour) through `asyncio.gather` + a semaphore — the three
-  dispatch loops (`taskflow_step(action="dispatch")`'s batch, `taskflow_step(action="resume")`'s
-  auto-dispatch wave and `taskflow_step(action="wait_all")`'s retry pass) all do. The SUBAGENT
+  dispatch loops (`taskflow(action="dispatch")`'s batch, `taskflow(action="resume")`'s
+  auto-dispatch wave and `taskflow(action="wait_all")`'s retry pass) all do. The SUBAGENT
   lane is the global backpressure; this cap only decides how many spawn calls
   are in flight at once. A partial wave failure persists every successful child
   (via `update_flow_with_conflict_retry`, so a concurrent writer cannot drop a
@@ -3644,14 +3704,14 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   `last_spawn_failed_at` marker — in the same write when anything spawned, in a
   marker-only CAS write when the whole wave failed — and a successful dispatch
   clears both; the board reads that marker to tell "retry me" from "the next
-  wave starts me". `taskflow_step(action="resume")`'s normal path also writes through that
+  wave starts me". `taskflow(action="resume")`'s normal path also writes through that
   CAS-retry: the `build_state` callback re-applies the ALREADY-DECIDED verdict +
   result onto the freshly-read state and re-derives the unlock set from what was
   actually persisted — two children completing at once both land, and the same
   step is spawned exactly once. A superseded flow releases its per-session slot.
 - two nullable `task_flows` columns record flow lineage (`resumed_from` /
-  `superseded_by`): `taskflow_flow(action="create", resumed_from=…)` —
-  the CREATE path, since `taskflow_flow(action="replan")` rewrites in place and never forks —
+  `superseded_by`): `taskflow(action="create", resumed_from=…)` —
+  the CREATE path, since `taskflow(action="replan")` rewrites in place and never forks —
   writes the successor's forward pointer and stamps the predecessor's
   back-pointer with a plain session-scoped UPDATE that deliberately does NOT bump
   `expected_revision` (lineage is metadata). `get_active_flows_sync` excludes a

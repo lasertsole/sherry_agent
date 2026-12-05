@@ -174,6 +174,8 @@ class QuestionTool(BaseTool):
     )
     args_schema: type[BaseModel] = QuestionInput
     metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
         "idempotent": True,
         "skip_heartbeat": True,
         "background_review": True,

@@ -9,9 +9,8 @@ leak and not the subject of the work:
 
 * ``terminal`` / ``python_repl`` — they print env vars, ``curl -v`` traces and
   config dumps for a living;
-* the untrusted set (``web_search`` — one tool, plus the ``tavily_search`` name
-  it carried before the rename — ``message_search``/``mcp_*``/``browser`` and
-  the legacy ``browser_*`` names), because remote content is not something the
+* the untrusted set (``web``, ``message_search``/``mcp_*``/``browser`` and the
+  legacy ``browser_*`` names), because remote content is not something the
   local session must read verbatim.
 
 File tools (``read_file``/``patch_file``/``write_file``) are NOT in the set: the
@@ -44,8 +43,7 @@ REDACTION: RedactionConfig = {
         {
             "terminal",
             "python_repl",
-            "web_search",
-            "tavily_search",
+            "web",
             "message_search",
             "browser",
         }

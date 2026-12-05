@@ -401,30 +401,58 @@ async def subagents_list_runtime_tool(
 # ``idempotent: False``; the two pure list tools declare ``idempotent: True``
 # so their repeatable results can feed no-progress detection.
 sessions_spawn_runtime_tool.metadata = {
-    "idempotent": False,
+    "scope": "both",
     "concurrent_safe": True,
+    "compactable": False,
+    "idempotent": False,
 }
 sessions_yield_runtime_tool.metadata = {
+    "scope": "both",
+    "concurrent_safe": False,
     "idempotent": False,
     "side_effect_scope": "session",
 }
 sessions_send_runtime_tool.metadata = {
+    "scope": "both",
+    "concurrent_safe": False,
     "idempotent": False,
     "side_effect_scope": "session",
 }
 sessions_kill_runtime_tool.metadata = {
     "scope": "main_only",
+    "concurrent_safe": False,
     "idempotent": False,
     "side_effect_scope": "session",
 }
 sessions_steer_runtime_tool.metadata = {
     "scope": "main_only",
+    "concurrent_safe": False,
     "idempotent": False,
     "side_effect_scope": "session",
 }
-agents_list_runtime_tool.metadata = {"idempotent": True}
-subagents_list_runtime_tool.metadata = {"idempotent": True}
-sessions_messages_runtime_tool.metadata = {"idempotent": True}
+agents_list_runtime_tool.metadata = {
+    "scope": "both",
+    "concurrent_safe": True,
+    "compactable": True,
+    "prune_summary": "agents list",
+    "delegation_pressure": "count",
+    "idempotent": True,
+}
+subagents_list_runtime_tool.metadata = {
+    "scope": "both",
+    "concurrent_safe": True,
+    "compactable": True,
+    "prune_summary": "subagents list",
+    "delegation_pressure": "count",
+    "idempotent": True,
+}
+sessions_messages_runtime_tool.metadata = {
+    "scope": "both",
+    "concurrent_safe": True,
+    "compactable": True,
+    "prune_summary": "sessions messages",
+    "idempotent": True,
+}
 
 
 _SUBAGENT_RUNTIME_TOOLS: list[BaseTool] = [
@@ -445,6 +473,9 @@ def build_subagent_runtime_tools() -> list[BaseTool]:
     Meant to be registered in ``_MAIN_TOOLS_BUILDERS``. ``session_id`` is
     injected per-invocation from the current LangGraph state.
     """
+    from agent.tools.pub_base.tool_metadata import ensure_tool_metadata
+
     for t in _SUBAGENT_RUNTIME_TOOLS:
         t.handle_tool_error = True
+        ensure_tool_metadata(t)
     return list(_SUBAGENT_RUNTIME_TOOLS)

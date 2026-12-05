@@ -148,7 +148,7 @@ def msg_chunk(
 
 
 def tool_msg_chunk(
-    name: str = "web_search",
+    name: str = "web",
     tool_id: str = "tc1",
     args: str = "",
 ) -> tuple:
@@ -477,7 +477,7 @@ class TestAinvokeDelegation:
     def test_tool_call_message_returned_unchanged(self, fresh_state):
         msg = AIMessage(
             content="",
-            tool_calls=[{"name": "web_search", "args": {}, "id": "tc1"}],
+            tool_calls=[{"name": "web", "args": {}, "id": "tc1"}],
         )
         result = {"messages": [msg], "session_id": "s1"}
         wrapper = RepetitionGuardWrapper(MockAgent(invoke_result=result))
@@ -499,7 +499,7 @@ class TestToolCallPassthrough:
 
     def test_tool_call_chunks_forwarded(self, fresh_state):
         chunks = [
-            tool_msg_chunk("web_search", "tc1", '{"q": "test"}'),
+            tool_msg_chunk("web", "tc1", '{"q": "test"}'),
             msg_chunk("Normal response text that is varied and clean."),
         ]
         wrapper = RepetitionGuardWrapper(MockAgent(stream_chunks=chunks))

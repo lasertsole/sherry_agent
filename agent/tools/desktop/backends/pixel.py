@@ -1,0 +1,240 @@
+"""Level-1 pixel backend: screenshots, coordinate input and keyboard injection.
+
+Every third-party import is deferred to the call that needs it. That keeps the
+opt-in-off server free of display libraries, and it lets a display-less CI
+still import, lint and unit-test this module with mocked factories.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import io
+from typing import Any
+
+from .base import AppInfo, DesktopBackend, WindowInfo
+
+_KEY_NAMES = {
+    "enter": "enter",
+    "return": "enter",
+    "tab": "tab",
+    "escape": "esc",
+    "esc": "esc",
+    "backspace": "backspace",
+    "delete": "delete",
+    "arrowup": "up",
+    "up": "up",
+    "arrowdown": "down",
+    "arrowleft": "left",
+    "arrowright": "right",
+    "pageup": "page_up",
+    "pagedown": "page_down",
+    "home": "home",
+    "end": "end",
+    "space": "space",
+}
+_MODIFIER_NAMES = {
+    "ctrl": "ctrl",
+    "control": "ctrl",
+    "alt": "alt",
+    "shift": "shift",
+    "win": "cmd",
+    "super": "cmd",
+    "cmd": "cmd",
+}
+
+
+def _pyautogui() -> Any:
+    import pyautogui
+
+    return pyautogui
+
+
+def _mss() -> Any:
+    import mss
+
+    return mss
+
+
+def _keyboard() -> tuple[Any, Any]:
+    from pynput.keyboard import Controller, Key
+
+    return Controller(), Key
+
+
+def _psutil() -> Any:
+    import psutil
+
+    return psutil
+
+
+def _pygetwindow() -> Any:
+    import pygetwindow
+
+    return pygetwindow
+
+
+def _resolve_key(key: str, key_class: Any) -> Any:
+    name = str(key).strip().lower()
+    attr = _KEY_NAMES.get(name)
+    if attr is not None:
+        return getattr(key_class, attr)
+    if len(name) == 1:
+        return name
+    raise ValueError(f"unsupported key {key!r}; use a named key or a single character")
+
+
+def _png(payload: bytes, scale: float) -> bytes:
+    if scale >= 1.0:
+        return payload
+    from PIL import Image
+
+    with Image.open(io.BytesIO(payload)) as image:
+        resized = image.resize(
+            (max(1, int(image.width * scale)), max(1, int(image.height * scale)))
+        )
+        out = io.BytesIO()
+        resized.save(out, format="PNG")
+        return out.getvalue()
+
+
+class PixelBackend(DesktopBackend):
+    """Cross-platform level-1 control; semantic verbs stay unavailable."""
+
+    name = "pixel"
+
+    async def list_apps(self) -> list[AppInfo]:
+        def work() -> list[AppInfo]:
+            psutil = _psutil()
+            apps: list[AppInfo] = []
+            for proc in psutil.process_iter(["pid", "name"]):
+                try:
+                    info = proc.info
+                except Exception:  # noqa: BLE001 - a process may exit mid-scan
+                    continue
+                if info.get("name"):
+                    apps.append(AppInfo(str(info["name"]), int(info["pid"])))
+            return apps[: self._max_apps()]
+
+        return await asyncio.to_thread(work)
+
+    @staticmethod
+    def _max_apps() -> int:
+        from config.features import DESKTOP_AGENT
+
+        return int(DESKTOP_AGENT["state_max_elements"])
+
+    async def list_windows(self, app: str) -> list[WindowInfo]:
+        def work() -> list[WindowInfo]:
+            windows = _pygetwindow().getWindowsWithTitle(app)
+            return [WindowInfo(id=i, title=w.title, app=app) for i, w in enumerate(windows)]
+
+        return await asyncio.to_thread(work)
+
+    async def screenshot(
+        self,
+        app: str | None = None,
+        window_id: int | str | None = None,
+        region: tuple[int, int, int, int] | None = None,
+        scale: float = 1.0,
+    ) -> bytes:
+        def work() -> bytes:
+            mss = _mss()
+            with mss.mss() as capture:
+                if region is None:
+                    area = capture.monitors[0]
+                else:
+                    left, top, width, height = region
+                    area = {
+                        "left": int(left),
+                        "top": int(top),
+                        "width": int(width),
+                        "height": int(height),
+                    }
+                shot = capture.grab(area)
+                return _png(mss.tools.to_png(shot.rgb, shot.size), scale)
+
+        return await asyncio.to_thread(work)
+
+    async def click(
+        self, x: int, y: int, button: str = "left", clicks: int = 1, delay_s: float = 0.0
+    ) -> dict:
+        def work() -> dict:
+            pyautogui = _pyautogui()
+            pyautogui.click(int(x), int(y), button=button, clicks=max(1, int(clicks)))
+            if delay_s:
+                pyautogui.sleep(delay_s)
+            return {"clicked": True, "x": int(x), "y": int(y), "button": button}
+
+        return await asyncio.to_thread(work)
+
+    async def drag(
+        self, from_x: int, from_y: int, to_x: int, to_y: int, duration_s: float = 0.5
+    ) -> dict:
+        def work() -> dict:
+            pyautogui = _pyautogui()
+            pyautogui.moveTo(int(from_x), int(from_y))
+            pyautogui.dragTo(int(to_x), int(to_y), duration=max(0.0, duration_s))
+            return {"dragged": True, "to": {"x": int(to_x), "y": int(to_y)}}
+
+        return await asyncio.to_thread(work)
+
+    async def type_text(self, text: str) -> dict:
+        def work() -> dict:
+            controller, _ = _keyboard()
+            controller.type(str(text))
+            return {"typed_chars": len(str(text))}
+
+        return await asyncio.to_thread(work)
+
+    async def press_key(self, key: str, modifiers: tuple[str, ...] = ()) -> dict:
+        def work() -> dict:
+            controller, key_class = _keyboard()
+            held = []
+            for modifier in modifiers:
+                attr = _MODIFIER_NAMES.get(str(modifier).strip().lower())
+                if attr is None:
+                    raise ValueError(f"unsupported modifier {modifier!r}")
+                item = getattr(key_class, attr)
+                held.append(item)
+                controller.press(item)
+            try:
+                controller.press(_resolve_key(key, key_class))
+                controller.release(_resolve_key(key, key_class))
+            finally:
+                for item in reversed(held):
+                    controller.release(item)
+            return {"pressed": key, "modifiers": list(modifiers)}
+
+        return await asyncio.to_thread(work)
+
+    async def scroll(self, direction: str, amount: int, x: int | None, y: int | None) -> dict:
+        def work() -> dict:
+            pyautogui = _pyautogui()
+            if x is not None and y is not None:
+                pyautogui.moveTo(int(x), int(y))
+            steps = max(1, int(amount))
+            direction_name = str(direction).strip().lower()
+            if direction_name == "down":
+                pyautogui.scroll(-steps)
+            elif direction_name == "up":
+                pyautogui.scroll(steps)
+            elif direction_name == "left":
+                pyautogui.hscroll(-steps)
+            elif direction_name == "right":
+                pyautogui.hscroll(steps)
+            else:
+                raise ValueError(f"unsupported scroll direction {direction!r}")
+            return {"scrolled": direction_name, "amount": steps}
+
+        return await asyncio.to_thread(work)
+
+    async def focus_app(self, app: str, window_id: int | str | None = None) -> dict:
+        def work() -> dict:
+            windows = _pygetwindow().getWindowsWithTitle(app)
+            if not windows:
+                raise ValueError(f"no window titled {app!r}")
+            window = windows[int(window_id or 0)]
+            window.activate()
+            return {"focused": app, "title": window.title}
+
+        return await asyncio.to_thread(work)

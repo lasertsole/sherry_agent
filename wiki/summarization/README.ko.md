@@ -106,7 +106,7 @@ content가 **리스트**이면 블록 단위로 세고, 리스트 전체를 JSON
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. 보존 예산(`_calculate_preserve_budget`)과 overflow 예산(`_usable_budget`)이 이를 사용하므로 명시적 출력 상한을 초과 예약하지 않습니다. 미설정이면 reserve는 `0`이고 기존 공식은 바이트 단위로 동일합니다.
 
 ### Microcompact
-`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 트리거: 60분 유휴(프로세스 내부 완료 시계) 또는 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. 오래된 compactable 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
+`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 트리거: 60분 유휴(프로세스 내부 완료 시계) 또는 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. metadata에서 `compactable`을 선언한 오래된 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
 
 ### 사용자 요청 압축
 메인 도구 `compact_now`가 `SUMMARIZATION_COMPACT_REQUESTED`를 기록합니다. 다음 모델 호출의 T2 디스패치가 trigger `USER`로 한 번 압축하고 anti-thrash를 우회하며 `{trigger: user_requested, phase: standalone_turn}`을 기록합니다. 도구이며(사용자가 요청할 때 모델이 호출), 클라이언트 `/compact` 명령이 아닙니다.

@@ -67,12 +67,10 @@ def test_a_credentialed_url_in_web_results_is_masked_and_fenced(
     eviction = ContextEvictionMiddleware()
     raw = f"result: {_URL} (untrusted page)"
 
-    response = eviction.wrap_tool_call(
-        _request(sid, "web_search"), _handler(_message(raw, "web_search"))
-    )
+    response = eviction.wrap_tool_call(_request(sid, "web"), _handler(_message(raw, "web")))
 
     assert "s3cr3tp4ss" not in response.content
-    assert response.content.startswith('<untrusted_tool_result source="web_search"')
+    assert response.content.startswith('<untrusted_tool_result source="web"')
     assert response.content.rstrip().endswith("</untrusted_tool_result>")
 
 

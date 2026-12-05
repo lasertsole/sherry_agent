@@ -13,7 +13,10 @@ import asyncio
 import pytest
 
 from server.trigger.http import session_settings as session_settings_http
+from server.service import model_override_service as override_service
+from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
+from server.service import thinking_mode_service as thinking_service
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
@@ -49,9 +52,9 @@ class _FakeRegister:
 @pytest.fixture
 def registers(monkeypatch):
     mem, db = _FakeRegister(), _FakeRegister()
-    monkeypatch.setattr(service, "state_register_mem", mem)
-    monkeypatch.setattr(service, "state_register_db", db)
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: False)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: False)
     return mem, db
 
 
@@ -62,7 +65,7 @@ def registers(monkeypatch):
 
 def test_service_bool_roundtrip_on_off_mode(registers, monkeypatch):
     mem, db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service.set_thinking_value("s1", True)
     state = service.get_thinking_state("s1")
     assert state["mode"] == "on_off" and state["enabled"] is True and state["level"] is None
@@ -72,7 +75,7 @@ def test_service_bool_roundtrip_on_off_mode(registers, monkeypatch):
 
 def test_service_level_roundtrip_levels_mode(registers, monkeypatch):
     mem, db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
     service.set_thinking_value("s1", "low")
     state = service.get_thinking_state("s1")
     assert state["mode"] == "levels" and state["enabled"] is None and state["level"] == "low"
@@ -81,10 +84,10 @@ def test_service_level_roundtrip_levels_mode(registers, monkeypatch):
 
 
 def test_service_rejects_value_contradicting_mode(registers, monkeypatch):
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
     with pytest.raises(ValueError):
         service.set_thinking_value("s1", True)
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     with pytest.raises(ValueError):
         service.set_thinking_value("s1", "low")
 
@@ -115,7 +118,7 @@ def test_service_reports_the_env_default_an_unset_control_follows(registers, mon
 
     # An explicit choice keeps carrying the defaults (they describe the
     # fallback, not the choice itself).
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service.set_thinking_value("s1", False)
     chosen = service.get_thinking_state("s1")
     assert chosen["enabled"] is False and chosen["default_enabled"] is False
@@ -123,7 +126,7 @@ def test_service_reports_the_env_default_an_unset_control_follows(registers, mon
 
 def test_service_db_read_rehydrates_mem(registers, monkeypatch):
     mem, db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
     db.data[("s2", "llm_thinking_enabled")] = "high"
     # Mem empty (fresh process): the db mirror answers AND rehydrates mem.
     assert service.get_thinking_state("s2")["level"] == "high"
@@ -142,7 +145,7 @@ def test_service_rejects_bad_inputs(registers):
 def test_direct_write_ignores_turn_state_and_clears_parking(registers, monkeypatch):
     """The sync entry writes the LIVE key (idle callers) and drops a parked twin."""
     mem, db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service._park_value("s1", "llm_thinking_enabled_pending", False)
 
     service.set_thinking_value("s1", True)
@@ -166,7 +169,7 @@ def _wire_http(monkeypatch):
 
 def test_put_then_get_roundtrip(registers, monkeypatch):
     _wire_http(monkeypatch)
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
 
     put_resp = asyncio.run(
         session_settings_http.put_thinking_handler(
@@ -194,7 +197,7 @@ def test_get_unset_returns_nulls(registers):
 def test_put_rejects_value_contradicting_mode(registers, monkeypatch):
     _wire_http(monkeypatch)
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     resp = asyncio.run(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s5", "value": "low"})
@@ -207,8 +210,8 @@ def test_put_parks_while_a_turn_runs(registers, monkeypatch):
     """Switching mid-turn is allowed: the write parks and reports ``pending``."""
     _wire_http(monkeypatch)
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
     resp = asyncio.run(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s6", "value": True})
@@ -269,16 +272,16 @@ def test_turn_state_reports_busy_from_either_signal(registers, monkeypatch):
     from server.queue.user_input_queue import UserInputQueueStatus
 
     # Neither signal → idle.
-    monkeypatch.setattr(service, "_session_turn_active", lambda *_args: False)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda *_args: False)
     _wire_queue(monkeypatch, [])
     assert asyncio.run(service.session_turn_active("s9")) is False
 
     # In-memory busy wins without consulting the queue.
-    monkeypatch.setattr(service, "_session_turn_active", lambda *_args: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda *_args: True)
     assert asyncio.run(service.session_turn_active("s9")) is True
 
     # A normal chat stream only shows in the queue: CLAIMED counts as active…
-    monkeypatch.setattr(service, "_session_turn_active", lambda *_args: False)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda *_args: False)
     _wire_queue(monkeypatch, [UserInputQueueStatus.CLAIMED])
     assert asyncio.run(service.session_turn_active("s9")) is True
 
@@ -309,7 +312,7 @@ def test_turn_state_handler_returns_the_flag(registers, monkeypatch):
 
 def test_apply_write_lands_live_when_idle(registers, monkeypatch):
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
     pending = asyncio.run(service.apply_thinking_choice("s7", "low"))
     mem, _db = registers
     assert pending is False
@@ -327,8 +330,8 @@ async def _expect_parked(registers, value=True) -> None:
 
 def test_apply_write_parks_on_detect_state_busy(registers, monkeypatch):
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
     asyncio.run(_expect_parked(registers))
 
 
@@ -336,7 +339,7 @@ def test_apply_write_parks_on_queued_row(registers, monkeypatch):
     from server.queue.user_input_queue import UserInputQueueStatus
 
     _wire_queue(monkeypatch, [UserInputQueueStatus.QUEUED])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     asyncio.run(_expect_parked(registers))
 
 
@@ -344,7 +347,7 @@ def test_apply_write_parks_on_claimed_row(registers, monkeypatch):
     from server.queue.user_input_queue import UserInputQueueStatus
 
     _wire_queue(monkeypatch, [UserInputQueueStatus.CLAIMED])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     asyncio.run(_expect_parked(registers))
 
 
@@ -352,7 +355,7 @@ def test_apply_write_ignores_terminal_rows(registers, monkeypatch):
     from server.queue.user_input_queue import UserInputQueueStatus
 
     _wire_queue(monkeypatch, [UserInputQueueStatus.DELIVERED, UserInputQueueStatus.VOIDED])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "levels")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
     asyncio.run(service.apply_thinking_choice("s7", "high"))
     mem, _db = registers
     assert mem.data[("s7", "llm_thinking_enabled")] == "high"
@@ -386,7 +389,7 @@ def test_promote_honours_a_parked_clear(registers):
 def test_idle_read_promotes_a_lingering_park(registers, monkeypatch):
     """A parked choice cannot outlive its turn (restart, missed hook)."""
     mem, _db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service._park_value("s10", "llm_thinking_enabled_pending", False)
 
     state = service.get_thinking_state("s10")
@@ -399,8 +402,8 @@ def test_idle_read_promotes_a_lingering_park(registers, monkeypatch):
 def test_busy_read_reports_the_parked_choice_as_pending(registers, monkeypatch):
     """While the turn is running the parked choice is reported, not promoted."""
     mem, _db = registers
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
     service._park_value("s11", "llm_thinking_enabled_pending", True)
 
     state = service.get_thinking_state("s11")
@@ -475,7 +478,7 @@ def test_service_model_override_rejects_bad_session(registers):
 def test_model_apply_parks_while_a_turn_runs(registers, monkeypatch):
     mem, _db = registers
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
 
     pending = asyncio.run(service.apply_main_model_choice("m4", _DESCRIPTOR))
 
@@ -489,7 +492,7 @@ def test_model_apply_parks_while_a_turn_runs(registers, monkeypatch):
 def test_model_promotion_moves_the_parked_profile(registers, monkeypatch):
     mem, _db = registers
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
     asyncio.run(service.apply_main_model_choice("m5", _DESCRIPTOR))
 
     promoted = service.promote_pending_settings_sync("m5")
@@ -500,7 +503,7 @@ def test_model_promotion_moves_the_parked_profile(registers, monkeypatch):
 
 
 def test_service_model_state_reports_env_identity(registers, monkeypatch):
-    monkeypatch.setattr(service, "_main_model_identity", lambda: ("zhipu", "glm-4.5"))
+    monkeypatch.setattr(override_service, "main_model_identity", lambda: ("zhipu", "glm-4.5"))
 
     state = service.get_main_model_state("m5")
 
@@ -509,7 +512,7 @@ def test_service_model_state_reports_env_identity(registers, monkeypatch):
 
 
 def test_thinking_mode_follows_the_session_override(registers, monkeypatch):
-    monkeypatch.setattr(service, "_main_model_identity", lambda: ("zhipu", "glm-4.6"))
+    monkeypatch.setattr(override_service, "main_model_identity", lambda: ("zhipu", "glm-4.6"))
     calls: list[tuple] = []
 
     def fake_mode(provider, model_name):
@@ -598,7 +601,7 @@ def test_model_put_rejects_missing_fields_malformed_profile_and_busy(registers, 
     assert malformed.status_code == 400
     assert "model" in malformed.description
 
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
     parked = asyncio.run(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s10", "profile": _DESCRIPTOR})
@@ -620,7 +623,7 @@ def test_thinking_clear_restores_the_env_default(registers, monkeypatch):
     """`value: null` drops the explicit choice (symmetry with the model clear)."""
     mem, db = registers
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service.set_thinking_value("s12", True)
 
     cleared = asyncio.run(
@@ -646,9 +649,9 @@ def test_thinking_put_without_value_key_is_still_400(registers):
 def test_thinking_clear_parks_while_a_turn_runs(registers, monkeypatch):
     mem, _db = registers
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "get_thinking_mode", lambda *_args: "on_off")
+    monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service.set_thinking_value("s14", True)
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
 
     parked = asyncio.run(
         session_settings_http.put_thinking_handler(
@@ -722,6 +725,59 @@ def test_custom_mapping_roundtrip_and_clear(registers, monkeypatch):
     )
 
 
+def test_custom_mapping_accepts_extra_body_thinking_with_budgets(registers, monkeypatch):
+    """The budget-carrying format: no wire_field needed, budgets round-trip."""
+    _wire_custom_http(monkeypatch)
+    mapping = {
+        "wire_format": "extra-body-thinking",
+        "level_map": {"off": "disabled", "minimal": "enabled", "high": "enabled"},
+        "thinking_budgets": {"minimal": 2000, "high": 8000},
+    }
+    put = asyncio.run(
+        session_settings_http.put_thinking_custom_handler(
+            _FakeRequest(body={"session_id": "sx", "mapping": mapping})
+        )
+    )
+    assert put.status_code == 200
+
+    got = asyncio.run(
+        session_settings_http.get_thinking_custom_handler(
+            _FakeRequest(query_params={"session_id": "sx"})
+        )
+    )
+    assert got.status_code == 200
+    assert "extra-body-thinking" in got.description
+    assert '"high": 8000' in got.description
+
+
+def test_supported_levels_follow_a_custom_mapping(registers, monkeypatch):
+    """The picker offers the mapping's own levels, not the built-in glm-5 subset."""
+    from models.LLMs import main_llm as main_llm_module
+
+    monkeypatch.setattr(main_llm_module, "model_provider", "openai", raising=False)
+    monkeypatch.setattr(main_llm_module, "api_name", "glm-5.1", raising=False)
+    mapping = {
+        "wire_format": "extra-body-thinking",
+        "level_map": {
+            "off": "disabled",
+            "minimal": "enabled",
+            "low": "enabled",
+            "medium": "enabled",
+            "high": "enabled",
+            "xhigh": "enabled",
+            "max": "enabled",
+        },
+    }
+    service.set_custom_thinking_mapping("sl", mapping)
+    levels = service.get_thinking_state("sl")["levels"]
+    assert "minimal" in levels and "medium" in levels
+
+    service.clear_custom_thinking_mapping("sl")
+    builtin = service.get_thinking_state("sl")["levels"]
+    # The built-in glm-5 family explicitly does NOT have minimal/medium.
+    assert "minimal" not in builtin and "medium" not in builtin
+
+
 @pytest.mark.parametrize(
     "mapping",
     [
@@ -749,7 +805,7 @@ def test_put_rejects_bad_custom_mappings(registers, monkeypatch, mapping):
 def test_custom_mapping_parks_while_a_turn_runs(registers, monkeypatch):
     _wire_custom_http(monkeypatch)
     _wire_queue(monkeypatch, [])
-    monkeypatch.setattr(service, "is_session_busy", lambda sid: True)
+    monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
 
     resp = asyncio.run(
         session_settings_http.put_thinking_custom_handler(

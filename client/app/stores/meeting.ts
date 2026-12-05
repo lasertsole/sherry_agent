@@ -1,131 +1,55 @@
 /**
  * Meeting store (UI upgrade S4).
  *
- * The meeting backend (its own parent plan) is not shipped in this change set.
- * Per S4's fallback and S7's placeholder strategy, this store runs against a
- * deterministic mock so the list/page UI is real and navigable. Once
- * `/api/meetings` + WS land, set `useMock = false` — the action surface is the
- * same, only the transport changes.
+ * State lives here; persistence and mock/real selection live in the transport
+ * strategy. Adding a third backend requires a new MeetingTransport, not edits
+ * to every action.
  */
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import {
+  createHttpMeetingTransport,
+  createMockMeetingTransport,
+  probeMeetingBackend,
+  type MeetingTransport
+} from './transports/meeting-transport';
 
-export type MeetingStatus = 'in_progress' | 'waiting_user' | 'ended' | 'cancelled';
-
-export interface MeetingSummary {
-  id: string;
-  topic: string;
-  status: MeetingStatus;
-  participant_count: number;
-  flow_stage: string;
-  iteration_count: number;
-  created_at: number;
-  updated_at: number;
-  execution_plan?: MeetingExecutionPlan;
-  final_summary?: string;
-  /** Live roster from POST /meetings; falls back to speakers seen in history. */
-  participants?: MeetingParticipant[];
-}
-
-/** One seated expert, in join order. */
-export interface MeetingParticipant {
-  agent_id: string;
-  name: string;
-  join_order: number;
-}
-
-/** A per-expert transcript derived from the single ordered message stream. */
-export interface MeetingExpertTranscript {
-  speakerId: string;
-  speakerName: string;
-  messages: MeetingMessage[];
-  lastSequence: number;
-  lastActivityAt: number;
-}
-
-export interface MeetingMessage {
-  id: number;
-  meeting_id: string;
-  sequence: number;
-  speaker_kind: 'agent' | 'host' | 'user';
-  speaker_id: string;
-  speaker_name: string;
-  message_role: 'normal' | 'summary' | 'inquiry';
-  content: string;
-  thinking_md?: string;
-  is_partial: boolean;
-  timestamp: number;
-}
-
-export interface MeetingPhase {
-  id: string;
-  allowed_agent_ids: string[];
-  prerequisites: string[];
-  completion_criteria: string;
-}
-export interface MeetingExecutionPlan {
-  phases: MeetingPhase[];
-}
-
-const MOCK_MEETINGS: MeetingSummary[] = [
-  {
-    id: 'meeting-demo',
-    topic: '架构评审',
-    status: 'in_progress',
-    participant_count: 3,
-    flow_stage: 'discussion',
-    iteration_count: 4,
-    created_at: 1_700_000_000,
-    updated_at: 1_700_000_200,
-    participants: [
-      { agent_id: 'host', name: '主持人', join_order: 0 },
-      { agent_id: 'architect', name: '架构专家', join_order: 1 },
-      { agent_id: 'reviewer', name: '评审专家', join_order: 2 }
-    ]
-  }
-];
-
-const MOCK_MESSAGES: MeetingMessage[] = [
-  {
-    id: 1,
-    meeting_id: 'meeting-demo',
-    sequence: 1,
-    speaker_kind: 'host',
-    speaker_id: 'host',
-    speaker_name: '主持人',
-    message_role: 'normal',
-    content: '今天我们讨论 **架构方案**。',
-    is_partial: false,
-    timestamp: 1_700_000_100
-  },
-  {
-    id: 2,
-    meeting_id: 'meeting-demo',
-    sequence: 2,
-    speaker_kind: 'agent',
-    speaker_id: 'architect',
-    speaker_name: '架构专家',
-    message_role: 'summary',
-    content: '建议采用分层架构。',
-    thinking_md: '权衡单体与分层……',
-    is_partial: false,
-    timestamp: 1_700_000_150
-  }
-];
+export type {
+  MeetingExecutionPlan,
+  MeetingExpertTranscript,
+  MeetingMessage,
+  MeetingParticipant,
+  MeetingPhase,
+  MeetingStatus,
+  MeetingSummary
+} from './transports/meeting-transport';
+import type { MeetingStatus, MeetingSummary } from './transports/meeting-transport';
 
 export const useMeetingStore = defineStore('meeting', () => {
   const meetings = ref<MeetingSummary[]>([]);
   const currentMeeting = ref<MeetingSummary | null>(null);
-  const messages = ref<MeetingMessage[]>([]);
+  const messages = ref<import('./transports/meeting-transport').MeetingMessage[]>([]);
   /** Real roster (host first), independent of the execution-plan phases. */
-  const participants = ref<MeetingParticipant[]>([]);
-  const executionPlan = ref<MeetingExecutionPlan | null>(null);
-  const useMock = ref(true);
+  const participants = ref<import('./transports/meeting-transport').MeetingParticipant[]>([]);
+  const executionPlan = ref<import('./transports/meeting-transport').MeetingExecutionPlan | null>(null);
+  let transport: MeetingTransport = createMockMeetingTransport();
+  const mockMode = ref(true);
+  const useMock = computed({
+    get: () => mockMode.value,
+    set: (mock: boolean) => {
+      mockMode.value = mock;
+      transport = mock ? createMockMeetingTransport() : createHttpMeetingTransport();
+    }
+  });
   const loading = ref(false);
   const error = ref<string | null>(null);
   const currentSpeakerId = ref<string | null>(null);
   const pendingQuestion = ref<string>('');
   const finalSummary = ref<string>('');
+
+  function syncMode(): void {
+    useMock.value = transport.kind === 'mock';
+  }
 
   const activeCount = computed(() => meetings.value.filter(m => m.status === 'in_progress').length);
   /** One global timeline; sequence is the stable primary key. */
@@ -135,10 +59,10 @@ export const useMeetingStore = defineStore('meeting', () => {
    * Participant rail order: the backend's join_order when present, otherwise
    * the order in which speakers first appeared in the transcript.
    */
-  const orderedParticipants = computed<MeetingParticipant[]>(() => {
+  const orderedParticipants = computed(() => {
     const seated = [...participants.value].sort((a, b) => a.join_order - b.join_order);
     if (seated.length) return seated;
-    const seen = new Map<string, MeetingParticipant>();
+    const seen = new Map<string, import('./transports/meeting-transport').MeetingParticipant>();
     for (const message of orderedMessages.value) {
       if (message.speaker_kind !== 'agent') continue;
       if (!seen.has(message.speaker_id)) {
@@ -156,8 +80,8 @@ export const useMeetingStore = defineStore('meeting', () => {
    * Per-expert transcript used by the history rail and the expert drawer.
    * Host and user turns stay in the global stream but are not "expert" rows.
    */
-  const expertMessages = computed<MeetingExpertTranscript[]>(() => {
-    const grouped = new Map<string, MeetingMessage[]>();
+  const expertMessages = computed(() => {
+    const grouped = new Map<string, typeof messages.value>();
     for (const message of orderedMessages.value) {
       if (message.speaker_kind !== 'agent') continue;
       const key = message.speaker_id || message.speaker_name;
@@ -184,22 +108,32 @@ export const useMeetingStore = defineStore('meeting', () => {
    * @param speakerId Speaker id (or legacy display name).
    * @returns The speaker's messages in global sequence order.
    */
-  function messagesForSpeaker(speakerId: string): MeetingMessage[] {
+  function messagesForSpeaker(speakerId: string) {
     return orderedMessages.value.filter(
       message => message.speaker_id === speakerId || (!message.speaker_id && message.speaker_name === speakerId)
     );
+  }
+
+  /**
+   * Reject an illegal source state instead of mutating a terminal meeting.
+   * @param to Intended target state.
+   * @param allowed Source states permitted to enter the target.
+   * @returns Whether the transition is legal.
+   */
+  function transitionTo(to: MeetingStatus, allowed: MeetingStatus[]): boolean {
+    const from = currentMeeting.value?.status;
+    if (!from || !allowed.includes(from)) {
+      error.value = `Cannot transition meeting from ${from ?? 'none'} to ${to}`;
+      return false;
+    }
+    return true;
   }
 
   async function loadMeetings(): Promise<void> {
     loading.value = true;
     error.value = null;
     try {
-      if (useMock.value) {
-        meetings.value = MOCK_MEETINGS.map(m => ({ ...m }));
-      } else {
-        const res = await fetchApiPayload<{ meetings: MeetingSummary[] }>({ url: '/meetings' });
-        meetings.value = res?.meetings ?? [];
-      }
+      meetings.value = await transport.list();
     } catch (err) {
       error.value = String(err);
       meetings.value = [];
@@ -216,90 +150,49 @@ export const useMeetingStore = defineStore('meeting', () => {
    */
   async function useBackend(): Promise<boolean> {
     if (!useMock.value) return true;
-    try {
-      const res = await fetchApiPayload<{ meetings: MeetingSummary[] }>({ url: '/meetings', method: 'get' });
-      if (!res || !Array.isArray(res.meetings)) return false;
-      useMock.value = false;
-      await loadMeetings();
-      return true;
-    } catch {
-      return false;
-    }
+    if (!(await probeMeetingBackend())) return false;
+    transport = createHttpMeetingTransport();
+    syncMode();
+    await loadMeetings();
+    return true;
   }
 
   async function createMeeting(topic: string, participantIds: string[]): Promise<MeetingSummary> {
-    if (useMock.value) {
-      const now = Math.floor(Date.now() / 1000);
-      const meeting: MeetingSummary = {
-        id: `meeting-${now}`,
-        topic,
-        status: 'in_progress',
-        participant_count: participantIds.length,
-        flow_stage: 'discussion',
-        iteration_count: 0,
-        created_at: now,
-        updated_at: now
-      };
-      meetings.value = [meeting, ...meetings.value];
-      return meeting;
+    error.value = null;
+    try {
+      const result = await transport.create(topic, participantIds);
+      meetings.value = result.meetings;
+      return result.meeting;
+    } catch (err) {
+      error.value = String(err);
+      throw err;
     }
-    // The backend seats participants by registered EXPERT NAME and needs a
-    // session id; the app uses the same fixed 'default' session as the WS channel.
-    const sessionId = 'default';
-    const res = await fetchApiPayload<{ meeting: MeetingSummary }>({
-      url: '/meetings',
-      method: 'post',
-      opts: { session_id: sessionId, topic, participants: participantIds }
-    });
-    await loadMeetings();
-    return res!.meeting;
   }
 
   async function openMeeting(id: string): Promise<void> {
     error.value = null;
-    if (useMock.value) {
-      currentMeeting.value = meetings.value.find(m => m.id === id) ?? { ...MOCK_MEETINGS[0]!, id };
-      messages.value = MOCK_MESSAGES.filter(m => m.meeting_id === 'meeting-demo' || m.meeting_id === id).map(m => ({
-        ...m
-      }));
-      participants.value = (currentMeeting.value.participants ?? MOCK_MEETINGS[0]!.participants ?? []).map(p => ({
-        ...p
-      }));
-      executionPlan.value = {
-        phases: [
-          { id: 'discussion', allowed_agent_ids: [], prerequisites: [], completion_criteria: '达成共识' },
-          { id: 'conclusion', allowed_agent_ids: [], prerequisites: ['discussion'], completion_criteria: '产出结论' }
-        ]
-      };
-      return;
-    }
     // A failed open (404 / backend down) must NOT keep the previous meeting on
-    // screen under the new id: clear first, then load, then surface the error so
-    // the page can render an error state with a retry.
+    // screen under the new id: clear first, then load, then surface the error.
     currentMeeting.value = null;
     messages.value = [];
     participants.value = [];
     executionPlan.value = null;
     try {
-      const [detail, history] = await Promise.all([
-        fetchApiPayload<{ meeting: MeetingSummary }>({ url: '/meetings/one', opts: { id } }),
-        fetchApiPayload<{ messages: MeetingMessage[] }>({ url: '/meetings/messages', opts: { id } })
-      ]);
-      if (!detail?.meeting) throw new Error(`meeting ${id} not found`);
-      currentMeeting.value = detail.meeting;
-      messages.value = history?.messages ?? [];
-      participants.value = detail.meeting.participants ?? [];
-      executionPlan.value = detail.meeting.execution_plan
-        ? { phases: detail.meeting.execution_plan.phases ?? [] }
-        : null;
+      const result = await transport.open(id, meetings.value);
+      currentMeeting.value = result.meeting;
+      messages.value = result.messages;
+      participants.value = result.participants;
+      executionPlan.value = result.executionPlan;
     } catch (err) {
       error.value = String(err instanceof Error ? err.message : err);
     }
   }
 
-  const speakerKindOf = (value: unknown): MeetingMessage['speaker_kind'] | null =>
+  const speakerKindOf = (
+    value: unknown
+  ): import('./transports/meeting-transport').MeetingMessage['speaker_kind'] | null =>
     value === 'host' || value === 'agent' || value === 'user' ? value : null;
-  const roleOf = (value: unknown): MeetingMessage['message_role'] | null =>
+  const roleOf = (value: unknown): import('./transports/meeting-transport').MeetingMessage['message_role'] | null =>
     value === 'normal' || value === 'summary' || value === 'inquiry' ? value : null;
   const stringOf = (value: unknown): string | null => (typeof value === 'string' ? value : null);
   const timestampOf = (value: unknown): number => (typeof value === 'number' ? value : Date.now() / 1000);
@@ -314,7 +207,11 @@ export const useMeetingStore = defineStore('meeting', () => {
    * @param partial
    * @returns The normalized message object.
    */
-  function messageFromFrame(frame: Record<string, unknown>, content: string, partial: boolean): MeetingMessage {
+  function messageFromFrame(
+    frame: Record<string, unknown>,
+    content: string,
+    partial: boolean
+  ): import('./transports/meeting-transport').MeetingMessage {
     return {
       id: typeof frame.id === 'number' ? frame.id : nextMessageId(),
       meeting_id: stringOf(frame.meeting_id) ?? currentMeeting.value?.id ?? '',
@@ -390,53 +287,52 @@ export const useMeetingStore = defineStore('meeting', () => {
   }
 
   async function interrupt(content: string): Promise<void> {
+    if (!transitionTo('in_progress', ['in_progress', 'waiting_user'])) return;
     pendingQuestion.value = '';
-    if (useMock.value) {
-      messages.value.push({
-        id: messages.value.length + 1,
-        meeting_id: currentMeeting.value?.id ?? '',
-        sequence: Math.max(0, ...messages.value.map(m => m.sequence)) + 1,
-        speaker_kind: 'user',
-        speaker_id: 'user',
-        speaker_name: '我',
-        message_role: 'inquiry',
-        content,
-        is_partial: false,
-        timestamp: Date.now() / 1000
-      });
-      return;
+    try {
+      messages.value = await transport.interrupt(currentMeeting.value!.id, content, messages.value);
+      // Answering a pending question explicitly resumes the waiting meeting.
+      if (currentMeeting.value?.status === 'waiting_user') {
+        currentMeeting.value = { ...currentMeeting.value, status: 'in_progress' };
+      }
+    } catch (err) {
+      error.value = String(err);
     }
-    await fetchApiPayload({
-      url: '/meetings/interrupt',
-      method: 'post',
-      opts: { meeting_id: currentMeeting.value?.id, content }
-    });
-    pendingQuestion.value = '';
   }
 
   async function confirmEnd(): Promise<void> {
-    if (!currentMeeting.value) return;
-    if (useMock.value) {
-      currentMeeting.value.status = 'ended';
-      meetings.value = meetings.value.map(m => (m.id === currentMeeting.value?.id ? { ...m, status: 'ended' } : m));
-      return;
+    if (!currentMeeting.value || !transitionTo('ended', ['in_progress'])) return;
+    try {
+      const result = await transport.confirmEnd(
+        currentMeeting.value.id,
+        finalSummary.value || undefined,
+        meetings.value,
+        currentMeeting.value
+      );
+      meetings.value = result.meetings;
+      currentMeeting.value = result.current;
+    } catch (err) {
+      error.value = String(err);
     }
-    await fetchApiPayload({
-      url: '/meetings/confirm-end',
-      method: 'post',
-      opts: { meeting_id: currentMeeting.value.id, summary: finalSummary.value || undefined }
-    });
-    await loadMeetings();
+  }
+
+  async function cancelMeeting(): Promise<void> {
+    if (!currentMeeting.value || !transitionTo('cancelled', ['in_progress', 'waiting_user'])) return;
+    try {
+      const result = await transport.cancel(currentMeeting.value.id, meetings.value, currentMeeting.value);
+      meetings.value = result.meetings;
+      currentMeeting.value = result.current;
+    } catch (err) {
+      error.value = String(err);
+    }
   }
 
   async function execute(): Promise<void> {
-    if (!currentMeeting.value) return;
-    if (!useMock.value) {
-      await fetchApiPayload({
-        url: '/meetings/execute',
-        method: 'post',
-        opts: { meeting_id: currentMeeting.value.id, session_id: 'default' }
-      });
+    if (!currentMeeting.value || !transitionTo('in_progress', ['in_progress'])) return;
+    try {
+      await transport.execute(currentMeeting.value.id, 'default');
+    } catch (err) {
+      error.value = String(err);
     }
   }
 
@@ -474,6 +370,7 @@ export const useMeetingStore = defineStore('meeting', () => {
     handleFrame,
     interrupt,
     confirmEnd,
+    cancelMeeting,
     execute,
     closeMeeting
   };

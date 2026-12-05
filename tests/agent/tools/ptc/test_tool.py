@@ -30,7 +30,7 @@ def _build() -> ExecuteCodeTool:
             _NamedTool("memory"),
             _NamedTool("sessions_spawn"),
             _NamedTool("execute_code"),
-            _NamedTool("web_search"),
+            _NamedTool("web"),
         ],
         session_id="agent:executor:subagent:abc",
     )
@@ -46,6 +46,9 @@ def test_identity_metadata_and_scope() -> None:
         # Arbitrary code with real tool calls: ledgered + keyword-scanned.
         "high_risk": True,
         "scan_keywords": True,
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "code output",
     }
 
 
@@ -56,7 +59,7 @@ def test_args_schema_exposes_only_code() -> None:
 
 def test_tool_map_is_intersection_and_excludes_self_and_dangerous() -> None:
     tool = _build()
-    assert set(tool._tools_map) == {"read_file", "terminal", "web_search"}
+    assert set(tool._tools_map) == {"read_file", "terminal", "web"}
     assert "execute_code" not in tool._tools_map
     assert "memory" not in tool._tools_map
     assert "sessions_spawn" not in tool._tools_map

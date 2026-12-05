@@ -64,8 +64,8 @@ async def _call(name: str, session_id: str | None, **args: Any) -> Any:
 
 @pytest.mark.asyncio
 async def test_planning_in_one_session_does_not_unlock_another(executor: _Executor):
-    await _call("todowrite", "sess-a")
-    await _call("taskflow_flow", "sess-a", action="plan")
+    await _call("todo", "sess-a")
+    await _call("taskflow", "sess-a", action="plan")
 
     allowed = await _call("write_file", "sess-a", path="a.py")
     blocked = await _call("write_file", "sess-b", path="b.py")
@@ -81,9 +81,9 @@ async def test_planning_in_one_session_does_not_unlock_another(executor: _Execut
 
 
 @pytest.mark.asyncio
-async def test_todoread_is_not_planning(executor: _Executor):
-    await _call("todoread", "sess-a")
-    await _call("taskflow_flow", "sess-a", action="plan")
+async def test_todo_read_is_not_planning(executor: _Executor):
+    await _call("todo", "sess-a", action="read")
+    await _call("taskflow", "sess-a", action="plan")
 
     blocked = await _call("write_file", "sess-a", path="a.py")
 
@@ -95,9 +95,9 @@ async def test_todoread_is_not_planning(executor: _Executor):
 
 
 @pytest.mark.asyncio
-async def test_todowrite_and_one_plan_call_unlock(executor: _Executor):
-    await _call("todowrite", "sess-a")
-    await _call("taskflow_flow", "sess-a", action="plan")
+async def test_todo_write_and_one_plan_call_unlock(executor: _Executor):
+    await _call("todo", "sess-a")
+    await _call("taskflow", "sess-a", action="plan")
 
     allowed = await _call("patch_file", "sess-a", path="a.py")
 
@@ -108,7 +108,7 @@ async def test_todowrite_and_one_plan_call_unlock(executor: _Executor):
 
 @pytest.mark.asyncio
 async def test_a_child_agent_is_never_gated(executor: _Executor):
-    """Children have no todowrite/taskflow: the mandate is the MAIN agent's."""
+    """Children have no todo/taskflow: the mandate is the MAIN agent's."""
     child = "agent:main:subagent:0d5f2b1e"
 
     allowed = await _call("write_file", child, path="a.py")
@@ -120,8 +120,8 @@ async def test_a_child_agent_is_never_gated(executor: _Executor):
 
 @pytest.mark.asyncio
 async def test_a_path_denial_is_counted_in_the_calling_session(executor: _Executor):
-    await _call("todowrite", "sess-a")
-    await _call("taskflow_flow", "sess-a", action="plan")
+    await _call("todo", "sess-a")
+    await _call("taskflow", "sess-a", action="plan")
     executor.content = "access denied by PathGuard: rejected"
 
     await _call("write_file", "sess-a", path="a.py")

@@ -6,11 +6,11 @@
 
 
 
-> TaskFlow は、SQLite（楽観的ロック、WAL モード）に基づくターン間永続タスクフロー管理システムです。主な機能：分離されたサブエージェントステップのディスパッチ、DAG ベースの依存関係管理、バッチ並列ディスパッチ、有界ポーリング待機、べき等結果注入。3 つのグループ化ツールが 16 action の完全なライフサイクル API を構成し、openclaw managedFlows インターフェースと対応します：`taskflow_flow(action="create")` → `taskflow_step(action="run_task")` → `taskflow_step(action="dispatch")` / `taskflow_step(action="wait_all")` → `taskflow_step(action="resume")` → `taskflow_flow(action="finish")` / `taskflow_flow(action="fail")` / `taskflow_flow(action="cancel")`、加えて `taskflow_inspect(action="summary")`（読み取り専用再読み）、`taskflow_flow(action="set_waiting")`（待機状態への移行）、`taskflow_inspect(action="progress")`（進捗レポート）、`taskflow_flow(action="budget")`（トークン/コスト予算）、`taskflow_step(action="update_steps")`（ステップリストの完全置換）、`taskflow_inspect(action="list")`（セッションボード）。
+> TaskFlow は、SQLite（楽観的ロック、WAL モード）に基づくターン間永続タスクフロー管理システムです。主な機能：分離されたサブエージェントステップのディスパッチ、DAG ベースの依存関係管理、バッチ並列ディスパッチ、有界ポーリング待機、べき等結果注入。3 つのグループ化ツールが 16 action の完全なライフサイクル API を構成し、openclaw managedFlows インターフェースと対応します：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`、加えて `taskflow_inspect(action="summary")`（読み取り専用再読み）、`taskflow(action="set_waiting")`（待機状態への移行）、`taskflow_inspect(action="progress")`（進捗レポート）、`taskflow(action="budget")`（トークン/コスト予算）、`taskflow(action="update_steps")`（ステップリストの完全置換）、`taskflow_inspect(action="list")`（セッションボード）。
 
 
 
-信頼できる情報源：`agent/tools/taskflow/tools/*.py`、`agent/tools/taskflow/registry/store_sqlite.py`、`agent/tools/taskflow/config.py`。スキルリファレンス：`skills/builtin/core/taskflow/SKILL.md`。
+信頼できる情報源：`agent/tools/taskflow/tools/*.py`、`agent/tools/taskflow/registry/store_sqlite.py`、`agent/tools/taskflow/config.py`。ツール schema が実務上のリファレンスです。`taskflow` スキルは 2026-12-02 に廃止されました。
 
 
 
@@ -114,7 +114,7 @@ agent/tools/taskflow/
 
     ├── _shared.py            # DAG ヘルパー + 競合リトライ永続化
 
-    ├── taskflow_merged.py    # モデル面ディスパッチャ: taskflow_flow / taskflow_step / taskflow_inspect
+    ├── taskflow_merged.py    # モデル面ディスパッチャ: taskflow / taskflow_inspect
 
     ├── taskflow_create.py    # フロー作成、初期リビジョン 1
 
@@ -170,13 +170,13 @@ agent/tools/taskflow/
 
 ```
 
-running ──→ waiting ──→ running（taskflow_step(action="resume") 経由）
+running ──→ waiting ──→ running（taskflow(action="resume") 経由）
 
-  │                       └──→ done    （taskflow_flow(action="finish")、終端）
+  │                       └──→ done    （taskflow(action="finish")、終端）
 
-  │                       └──→ failed  （taskflow_flow(action="fail")、終端）
+  │                       └──→ failed  （taskflow(action="fail")、終端）
 
-  │                       └──→ cancelled（taskflow_flow(action="cancel")、終端）
+  │                       └──→ cancelled（taskflow(action="cancel")、終端）
 
   └──→ done / failed / cancelled（running から直接）
 
@@ -204,19 +204,19 @@ blocked → ready → dispatched → done
 
 | ------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------- |
 
-| `blocked`     | 依存関係がまだすべて `done` ではない；`taskflow_step(action="run_task")` は登録のみ、spawn なし | `taskflow_step(action="resume")` が依存関係満了時にアンロック                 |
+| `blocked`     | 依存関係がまだすべて `done` ではない；`taskflow(action="run_task")` は登録のみ、spawn なし | `taskflow(action="resume")` が依存関係満了時にアンロック                 |
 
-| `ready`       | 依存関係満た済み、ディスパッチ待ち                                               | `taskflow_step(action="dispatch")` がディスパッチ                             |
+| `ready`       | 依存関係満た済み、ディスパッチ待ち                                               | `taskflow(action="dispatch")` がディスパッチ                             |
 
-| `dispatched`  | 分離された子セッションが spawn 済み、`child_session_key` 永続化済み              | `taskflow_step(action="resume")` が結果注入                                   |
+| `dispatched`  | 分離された子セッションが spawn 済み、`child_session_key` 永続化済み              | `taskflow(action="resume")` が結果注入                                   |
 
-| `done`        | 結果が `taskflow_step(action="resume")` で注入され、**かつ設定された品質ゲートをすべて通過**    | （このステップの終端状態）                                     |
+| `done`        | 結果が `taskflow(action="resume")` で注入され、**かつ設定された品質ゲートをすべて通過**    | （このステップの終端状態）                                     |
 
 | `failed`      | 確定的な失敗：呼び出し側が `step_outcome="failure"` を宣言、または `response_schema` の結果が再試行予算を使い切っても不適合 | （このステップの終端状態。依存側は `blocked` のまま）          |
 
 | `skipped`     | `step_outcome="skipped"` の宣言、または依存がスキップ/キャンセルされた（スキップは下流へ連鎖） | （このステップの終端状態）                                     |
 
-| `cancelled`   | ステップ完了前に `taskflow_flow(action="cancel")` がフローをキャンセル                          | （このステップの終端状態）                                     |
+| `cancelled`   | ステップ完了前に `taskflow(action="cancel")` がフローをキャンセル                          | （このステップの終端状態）                                     |
 
 
 
@@ -238,7 +238,7 @@ blocked → ready → dispatched → done
 
 
 
-期待フィールド（すべて任意、`taskflow_step(action="run_task")` が書き込み、ステップに保存）：
+期待フィールド（すべて任意、`taskflow(action="run_task")` が書き込み、ステップに保存）：
 
 
 
@@ -262,7 +262,7 @@ blocked → ready → dispatched → done
 
 
 
-実績フィールド（`taskflow_step(action="resume")` が結果エントリに書き込み）：
+実績フィールド（`taskflow(action="resume")` が結果エントリに書き込み）：
 
 
 
@@ -280,7 +280,7 @@ blocked → ready → dispatched → done
 
 
 
-2 層の品質ゲートはこの順に連結され、どちらもステップ単位でオプトインです（実行順序は下の `taskflow_step(action="resume")` を参照）。
+2 層の品質ゲートはこの順に連結され、どちらもステップ単位でオプトインです（実行順序は下の `taskflow(action="resume")` を参照）。
 
 
 
@@ -300,13 +300,13 @@ blocked → ready → dispatched → done
 
 
 
-### taskflow_flow(action="create")
+### taskflow(action="create")
 
 
 
 ```python
 
-async def taskflow_flow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
+async def taskflow(action="create", flow_id: str, description: str = "", initial_state: dict | None = None,
                          deadline_hours: float | None = None, resumed_from: str | None = None) -> str
 
 ```
@@ -321,23 +321,23 @@ async def taskflow_flow(action="create", flow_id: str, description: str = "", in
 
 
 
-リソース上限（ここで強制、超過時は `Error:` テキスト）: フローあたり最大 `TASKFLOW_INFRA["max_steps_per_flow"]`（20）ステップ、セッションあたり最大 `TASKFLOW_INFRA["max_flows_per_session"]`（20）の**アクティブ**フロー——running/waiting のみが対象で、完了・キャンセル済みフローはスロットを解放します（置き換えられたフローも同様）。`taskflow_flow(action="plan")` はプランナー呼び出しを消費する前に同じフロー数上限を適用します。
+リソース上限（ここで強制、超過時は `Error:` テキスト）: フローあたり最大 `TASKFLOW_INFRA["max_steps_per_flow"]`（20）ステップ、セッションあたり最大 `TASKFLOW_INFRA["max_flows_per_session"]`（20）の**アクティブ**フロー——running/waiting のみが対象で、完了・キャンセル済みフローはスロットを解放します（置き換えられたフローも同様）。`taskflow(action="plan")` はプランナー呼び出しを消費する前に同じフロー数上限を適用します。
 
 
 
-### taskflow_flow(action="plan")
+### taskflow(action="plan")
 
-TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow_step(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（既定 true）で従来の「レビューしてから dispatch」に戻せます。返される plan は dispatch 後の状態と自動 dispatch された id を示します。
+TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（既定 true）で従来の「レビューしてから dispatch」に戻せます。返される plan は dispatch 後の状態と自動 dispatch された id を示します。
 
 
 
-### taskflow_step(action="run_task")
+### taskflow(action="run_task")
 
 
 
 ```python
 
-async def taskflow_step(action="run_task",
+async def taskflow(action="run_task",
     flow_id: str, task: str, label: str | None = None,
 
     expected_revision: int | None = None,
@@ -392,13 +392,13 @@ async def taskflow_step(action="run_task",
 
 - `step_id`、`child_session_key`、`revision` を返します（ブロック時は `pending=[...]` で未充足の依存を列挙）。
 
-### taskflow_step(action="dispatch")
+### taskflow(action="dispatch")
 
 
 
 ```python
 
-async def taskflow_step(action="dispatch",
+async def taskflow(action="dispatch",
     flow_id: str, step_ids: list[str],
 
     expected_revision: int | None = None,
@@ -423,13 +423,13 @@ async def taskflow_step(action="dispatch",
 
 
 
-### taskflow_step(action="wait_all")
+### taskflow(action="wait_all")
 
 
 
 ```python
 
-async def taskflow_step(action="wait_all",
+async def taskflow(action="wait_all",
     flow_id: str, timeout_seconds: float = 300.0,
 
     poll_interval_seconds: float = 0.5,
@@ -448,19 +448,19 @@ async def taskflow_step(action="wait_all",
 
 - 未知/不在の run は完了済みとして扱う（ハングしない）。
 
-- タイムアウト時、部分レポートを返し、完了した子エージェントを `taskflow_step(action="resume")` で処理して再度 `wait_all` を呼ぶよう指示。
+- タイムアウト時、部分レポートを返し、完了した子エージェントを `taskflow(action="resume")` で処理して再度 `wait_all` を呼ぶよう指示。
 
 - レジストリシーム（`get_run_by_child_session_key` / `is_live_unended_run`）は遅延インポートかつ注入可能でテスト容易化。
 
 
 
-### taskflow_step(action="resume")
+### taskflow(action="resume")
 
 
 
 ```python
 
-async def taskflow_step(action="resume",
+async def taskflow(action="resume",
     flow_id: str, child_session_key: str = "", result: str = "",
 
     expected_revision: int | None = None, token_usage: dict | None = None,
@@ -487,15 +487,15 @@ async def taskflow_step(action="resume",
 
 
 
-**DAG の記帳**：ゲート通過時は該当ステップを `done` にして `unlock_dependents()` を呼び、依存が満たされた `blocked` ステップを `ready` に移します。`failed` のステップは依存側を `blocked` のまま残し、`skipped`/`cancelled` のステップは `skipped` を依存側へ連鎖させます。アンロックされたステップ id を返します。書き込みは競合リトライ時に既に確定した判定を新読みの状態へ再適用するため、2 つの子が同時に完了しても両方の結果が着地します（[生成済み子エージェントを伴う競合リトライ](#生成済み子エージェントを伴う競合リトライ)参照）。`auto_dispatch=True`（既定）では ready 集合全体が直ちに有界の同時バッチで spawn されます——[自動ディスパッチの波](#自動ディスパッチの波taskflow_stepactionresume)参照。`auto_dispatch=False` ならアンロックのみで、呼び出し側が `taskflow_step(action="dispatch")` で明示的に行います。
+**DAG の記帳**：ゲート通過時は該当ステップを `done` にして `unlock_dependents()` を呼び、依存が満たされた `blocked` ステップを `ready` に移します。`failed` のステップは依存側を `blocked` のまま残し、`skipped`/`cancelled` のステップは `skipped` を依存側へ連鎖させます。アンロックされたステップ id を返します。書き込みは競合リトライ時に既に確定した判定を新読みの状態へ再適用するため、2 つの子が同時に完了しても両方の結果が着地します（[生成済み子エージェントを伴う競合リトライ](#生成済み子エージェントを伴う競合リトライ)参照）。`auto_dispatch=True`（既定）では ready 集合全体が直ちに有界の同時バッチで spawn されます——[自動ディスパッチの波](#自動ディスパッチの波taskflowactionresume)参照。`auto_dispatch=False` ならアンロックのみで、呼び出し側が `taskflow(action="dispatch")` で明示的に行います。
 
-### taskflow_flow(action="set_waiting")
+### taskflow(action="set_waiting")
 
 
 
 ```python
 
-async def taskflow_flow(action="set_waiting",
+async def taskflow(action="set_waiting",
     flow_id: str, wait_reason: str = "",
 
     expected_revision: int | None = None,
@@ -506,7 +506,7 @@ async def taskflow_flow(action="set_waiting",
 
 
 
-フローを `waiting` 状態に移行し、待機理由を記録。待機ペイロードは `taskflow_step(action="resume")` でクリア。
+フローを `waiting` 状態に移行し、待機理由を記録。待機ペイロードは `taskflow(action="resume")` でクリア。
 
 
 
@@ -536,13 +536,13 @@ async def taskflow_inspect(action="progress", flow_id: str) -> str
 
 読み取り専用の完了レポート：完了率、ステータス内訳の全体（`done` / `dispatched` / `ready` / `blocked` / `failed` / `skipped` / `cancelled`）、着手すべき次のステップ、そして **Needs a decision** リスト——`failed` / `blocked` / `skipped` / `cancelled` の各ステップを記録された理由とともに列挙します。`done` ステップが 2 つ以上 `dispatched_at` を持つ場合は残り時間の推定も出します。フローは決して変更しません。
 
-### taskflow_flow(action="budget")
+### taskflow(action="budget")
 
 
 
 ```python
 
-async def taskflow_flow(action="budget",
+async def taskflow(action="budget",
     flow_id: str, action: str = "query", token_budget: int | None = None,
 
     expected_revision: int | None = None,
@@ -557,13 +557,13 @@ async def taskflow_flow(action="budget",
 
 
 
-### taskflow_step(action="update_steps")
+### taskflow(action="update_steps")
 
 
 
 ```python
 
-async def taskflow_step(action="update_steps",
+async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
@@ -574,7 +574,7 @@ async def taskflow_step(action="update_steps",
 
 
 
-フローのステップリストを完全置換します（TaskFlow における `todowrite` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
+フローのステップリストを完全置換します（TaskFlow における `todo` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
 
 
 
@@ -593,21 +593,21 @@ async def taskflow_inspect(action="list", status_filter: str = "active") -> str
 
 
 
-### taskflow_flow(action="finish") / taskflow_flow(action="fail") / taskflow_flow(action="cancel")
+### taskflow(action="finish") / taskflow(action="fail") / taskflow(action="cancel")
 
 
 
 ```python
 
-async def taskflow_flow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="finish", flow_id: str, summary: str = "", expected_revision: int | None = None) -> str
 
-async def taskflow_flow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
-async def taskflow_flow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="fail", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
+async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_revision: int | None = None) -> str
 ```
 
 
 
-終端遷移。`finish` は `summary`、`fail` は `failure_reason`、`cancel` は `cancel_reason` を記録します。ディスパッチ済みの子セッションは動き続けることがありますが、フローが終端に達すると `taskflow_step(action="resume")` は結果を拒否します。finish/fail/cancel の前に注入してください。
+終端遷移。`finish` は `summary`、`fail` は `failure_reason`、`cancel` は `cancel_reason` を記録します。ディスパッチ済みの子セッションは動き続けることがありますが、フローが終端に達すると `taskflow(action="resume")` は結果を拒否します。finish/fail/cancel の前に注入してください。
 
 
 
@@ -697,11 +697,11 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-`taskflow_step(action="run_task")` に `aggregate_deps=true` を渡すと、合成ステップは依存ステップの記録済み結果をディスパッチされるタスク本文へ受け取ります。集約は `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)` が構築します。`depends_on` 順に各依存ステップの `child_session_key` を flow の `{child_session_key, result, result_hash}` 台帳に照合し、`## Upstream Results` 見出しの下へ追記します。記録済み結果のない依存は `no result recorded` プレースホルダになります。
+`taskflow(action="run_task")` に `aggregate_deps=true` を渡すと、合成ステップは依存ステップの記録済み結果をディスパッチされるタスク本文へ受け取ります。集約は `agent/tools/taskflow/tools/_shared.py::build_task_with_dep_results(step, steps, results)` が構築します。`depends_on` 順に各依存ステップの `child_session_key` を flow の `{child_session_key, result, result_hash}` 台帳に照合し、`## Upstream Results` 見出しの下へ追記します。記録済み結果のない依存は `no result recorded` プレースホルダになります。
 
 
 
-フラグはステップに保存されるため、`taskflow_step(action="dispatch")`、StepJudge リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
+フラグはステップに保存されるため、`taskflow(action="dispatch")`、StepJudge リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
 
 
 
@@ -713,7 +713,7 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-### バッチディスパッチ（`taskflow_step(action="dispatch")`）
+### バッチディスパッチ（`taskflow(action="dispatch")`）
 
 
 
@@ -721,15 +721,15 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-### 自動ディスパッチの波（`taskflow_step(action="resume")`）
+### 自動ディスパッチの波（`taskflow(action="resume")`）
 
 
 
-resume はアンロックした依存側だけでなく、**ready 集合全体**を起動します（`auto_dispatch=True`、既定）：`newly_ready ∪ all_ready` —— 今回 unlock した下流と、以前から `ready` だが未 dispatch だった兄弟 —— を同じシームと同じ `max_parallel_dispatch` 上限で同時に spawn します。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（既定 true）が広い走査を制御し、false（または `auto_dispatch=False`）で従来の「unlock のみ/新規 unlock のみ」動作に戻せます。spawn した子キーは CAS リトライ書き込み（`update_flow_with_conflict_retry`）で永続化されるため、同時書き込みがそれらを落とすことはできません。各ステップのディスパッチ方法は `taskflow_step(action="dispatch")` と完全に同じです（タスクバインディング + 判定フィードバック）。失敗は報告されるだけで例外にはなりません：spawn できなかったステップは `ready` のまま残り、resume の応答に `auto_dispatch_failed=<step_id>: <error>` が付いて手動リトライでき、さらに `last_spawn_error` マーカーが付くので board は再試行対象として示し続けます（後で成功すればマーカーは消えます）。既に dispatched のステップは除外されフローロック内で再確認されるため、広い走査でも spawn は正確に 1 回です。
+resume はアンロックした依存側だけでなく、**ready 集合全体**を起動します（`auto_dispatch=True`、既定）：`newly_ready ∪ all_ready` —— 今回 unlock した下流と、以前から `ready` だが未 dispatch だった兄弟 —— を同じシームと同じ `max_parallel_dispatch` 上限で同時に spawn します。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（既定 true）が広い走査を制御し、false（または `auto_dispatch=False`）で従来の「unlock のみ/新規 unlock のみ」動作に戻せます。spawn した子キーは CAS リトライ書き込み（`update_flow_with_conflict_retry`）で永続化されるため、同時書き込みがそれらを落とすことはできません。各ステップのディスパッチ方法は `taskflow(action="dispatch")` と完全に同じです（タスクバインディング + 判定フィードバック）。失敗は報告されるだけで例外にはなりません：spawn できなかったステップは `ready` のまま残り、resume の応答に `auto_dispatch_failed=<step_id>: <error>` が付いて手動リトライでき、さらに `last_spawn_error` マーカーが付くので board は再試行対象として示し続けます（後で成功すればマーカーは消えます）。既に dispatched のステップは除外されフローロック内で再確認されるため、広い走査でも spawn は正確に 1 回です。
 
 
 
-### 有界ポーリング待機（`taskflow_step(action="wait_all")`）
+### 有界ポーリング待機（`taskflow(action="wait_all")`）
 
 
 
@@ -757,7 +757,7 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 
 
-`taskflow_step(action="resume")` は `(child_session_key, result)` ペアを SHA-256 で 16 ヘックス文字に切り詰めてフィンガープリント化。注入前にフローの `results` リストに同じ `result_hash` が存在するか確認。存在する場合、呼び出しは no-op：再注入もリビジョン増分も行わない。これにより announce パイプラインの重複配信が安全になる——重複配信が状態を破損しない。
+`taskflow(action="resume")` は `(child_session_key, result)` ペアを SHA-256 で 16 ヘックス文字に切り詰めてフィンガープリント化。注入前にフローの `results` リストに同じ `result_hash` が存在するか確認。存在する場合、呼び出しは no-op：再注入もリビジョン増分も行わない。これにより announce パイプラインの重複配信が安全になる——重複配信が状態を破損しない。
 
 
 
@@ -803,13 +803,13 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 | -- | ---------- | ---- |
 
-| `resumed_from` | フロー作成時（`taskflow_flow(action="create", resumed_from=…)`） | このフローが引き継ぐ前駆 flow_id |
+| `resumed_from` | フロー作成時（`taskflow(action="create", resumed_from=…)`） | このフローが引き継ぐ前駆 flow_id |
 
 | `superseded_by` | 後継の作成時、前駆に刻印 | このフローを置き換えた後継 flow_id |
 
 
 
-書き込み点は**作成**パスであり、`taskflow_flow(action="replan")` ではありません：replan はフローの残りステップを**その場で**再生成し（同一 `flow_id` に `update_flow_with_conflict_retry` を実行）、新しいフローを分岐しないため記録すべき系譜がありません。`taskflow_flow(action="finish")` はどちらの列にも触れません——完了は終端状態であり、置き換えではありません。
+書き込み点は**作成**パスであり、`taskflow(action="replan")` ではありません：replan はフローの残りステップを**その場で**再生成し（同一 `flow_id` に `update_flow_with_conflict_retry` を実行）、新しいフローを分岐しないため記録すべき系譜がありません。`taskflow(action="finish")` はどちらの列にも触れません——完了は終端状態であり、置き換えではありません。
 
 
 
@@ -853,6 +853,6 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 - **`done` ≠ 成功**：ステップ `done` は「結果が注入され、**かつそのステップに設定された品質ゲートをすべて通過した**」ことを意味します。**期待が何も設定されていない**場合（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）は従来の意味に退化するため、呼び出し側が `step_outcome="failure"` を宣言しない限り、失敗した子は `done` になります。閉ループに失敗を捕まえさせるには、期待を宣言する（`response_schema` の検証は判定器呼び出しより前で無料です）か結果を宣言します。`failed` は依存側をブロックし、`retry_policy` は予算が残る限り終了した子を再ディスパッチします（判定器は `block` 判定や予算枯渇で `blocked` を付けます）。 各ゲートが何をするかを含む完全な規則は[判定ゲート](../gates/README.ja.md)にあります。
 
-- **`taskflow_step(action="wait_all")` タイムアウトは有界ポーリング**：完了しない子セッションが自動的にフローを失敗させることはない。タイムアウトは部分レポートを返す。
+- **`taskflow(action="wait_all")` タイムアウトは有界ポーリング**：完了しない子セッションが自動的にフローを失敗させることはない。タイムアウトは部分レポートを返す。
 
 - **ステップ id は順次割当**：登録時に `step-{len(steps)+1}` を割当。ステップが並行して追加される場合、id は競合リトライ時に `build_state` 内で再計算。

@@ -16,7 +16,7 @@ This module makes the intent a first-class, SYSTEM-OWNED session value:
 * it is dual-written into the in-memory + SQLite state registers under
   ``StateKey.PLAN_INTENT_ANCHOR`` (the same durability pattern as plan mode),
   and is only rewritten by a new plan revision — the model cannot edit it via
-  ``todowrite`` (that tool has no ``metadata`` field);
+  ``todo`` (that tool has no ``metadata`` field);
 * it is rendered into the per-turn ``todo_block`` reminder
   (``workspace.prompt_builder._build_todo_block``), so the intent rides INTO
   the context together with the todo list — including after a compression;

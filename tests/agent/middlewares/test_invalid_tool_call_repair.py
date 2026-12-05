@@ -325,7 +325,7 @@ class TestResendNoteContent:
             content="",
             invalid_tool_calls=[
                 {
-                    "name": "taskflow_step",
+                    "name": "taskflow",
                     "id": "call-1",
                     "args": '{"action": "update_steps", "steps": [{"step-2", "task": "x"}]}',
                     "error": None,

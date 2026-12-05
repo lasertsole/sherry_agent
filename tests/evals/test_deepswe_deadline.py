@@ -43,7 +43,7 @@ class _FakeHarness:
     async def _drive(self, session_id: str, prompt: str) -> dict[str, Any]:
         self.prompts.append(prompt)
         self.clock.advance(self.turn_cost)
-        return {"tool_calls": 1, "tool_names": {"todowrite": 1}, "text": "ok"}
+        return {"tool_calls": 1, "tool_names": {"todo": 1}, "text": "ok"}
 
 
 def _open_plan(root) -> None:

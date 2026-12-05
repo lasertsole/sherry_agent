@@ -54,28 +54,22 @@ def _backflow_shared_memory() -> None:
 
 父 Agent 与子 Agent 共享**同一个进程级 `MemoryStore`**（底层是 SQLite），因此子 Agent 的写入已经持久化。可能发生漂移的是父 Agent 的内存视图——实时行，以及构建系统提示词时用的那份**冻结快照**。重载既是关键也是充分的：SQLite 是唯一事实来源，没有回写步骤，重载也不会覆盖并发写入者（旧的 load → persist 对账会）。
 
-与排空一样，回流也是**失败开放**的——记忆 I/O 失败会被记录并吞掉，完成载体仍会抵达父回合。排空会让父 Agent 对完成保持警惕：会话没有通过证据时，它会在载体之后追加一条强制校验门控消息，提醒父 Agent：完成只是一份 `DoneClaim`，而不是已验证的结果（在把待办标记为完成之前，先用 `todoread` 校验、对照验收标准，并排查陈旧状态）。
+与排空一样，回流也是**失败开放**的——记忆 I/O 失败会被记录并吞掉，完成载体仍会抵达父回合。排空会让父 Agent 对完成保持警惕：会话没有通过证据时，它会在载体之后追加一条强制校验门控消息，提醒父 Agent：完成只是一份 `DoneClaim`，而不是已验证的结果（在把待办标记为完成之前，先用 `todo` 校验、对照验收标准，并排查陈旧状态）。
 
 ## ✂️ 工具输出摘要
 
 在非 LLM 剪枝过程中，较大的旧 `ToolMessage` 内容通常被清成一个标记。`pub/func/message/tool_output_prune.py` 用一行**工具专属摘要**替换了裸标记 `_PRUNE_MARKER = "[Old tool result content cleared]"`（`tool_output_prune.py:22`），让模型仍能保留关于该结果内容的线索：
 
 ```python
-# _TOOL_SUMMARY_TEMPLATES (tool_output_prune.py:43-65)
-"read"/"read_file"   -> "[read] read file, {len} chars, {lines} lines"
-"write"/"write_file" -> "[write] wrote file, {len} chars"
-"edit"/"edit_file"   -> "[edit] edited file, {len} chars"
-"grep"               -> "[grep] search done, {lines} matches"
-"glob"               -> "[glob] matched {n} files"
-"bash"/"shell"       -> "[bash] exit_code={code}, output {len} chars"
-"taskflow_flow"      -> "[taskflow_flow] {len} chars"
-"taskflow_step"      -> "[taskflow_step] {len} chars"
-"taskflow_inspect"   -> "[taskflow_inspect] {len} chars"
-"memory"             -> "[memory] {first 80 chars}..."
-default              -> "[tool] output {len} chars, first 100: ..."
+# _summarize_tool_result(tool, tool_name, result_text)  (tool_output_prune.py)
+prefix = tool.metadata.get("prune_summary") or tool_name
+terminal     -> "[terminal] exit_code={code}, output {len} chars"
+read_file    -> "[file content] output {len} chars, {lines} lines"
+python_repl  -> "[repl output] output {len} chars, {lines} lines"
+others       -> "[{prefix}] {len} chars"
 ```
 
-`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None)`（`tool_output_prune.py:104`）从最新到最旧遍历消息，遇到摘要消息即停止，保护最新的 `prune_protect_tokens`（40 000）个 token，跳过受保护工具（`{"memory", "skill_view", "skill_list"}`），并且只有当释放的 token 达到 `prune_min_reduction_tokens`（5 000）时才提交。被替换的消息是 `model_copy` 克隆，携带 `additional_kwargs["status"] = "compacted"` 与 `["original_length"]`。摘要上限为 200 字符；任何模板异常都会回退到标记。它由 `Summarization._run_non_llm_strategies` 调用（`summarization/compression.py:314`）。
+`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None, tools_by_name=None)`（`tool_output_prune.py`）从最新到最旧遍历消息，遇到摘要消息即停止，保护最新的 `prune_protect_tokens`（40 000）个 token，跳过受保护工具（`{"memory", "skill_view", "skill_list"}`），并且只有当释放的 token 达到 `prune_min_reduction_tokens`（5 000）时才提交。被替换的消息是 `model_copy` 克隆，携带 `additional_kwargs["status"] = "compacted"` 与 `["original_length"]`。摘要上限为 200 字符；每个工具自己提供 `prune_summary`，摘要失败时回退到标记。它由 `Summarization._run_non_llm_strategies` 调用（`summarization/compression.py:314`）。
 
 ## 🔄 会话连续性
 

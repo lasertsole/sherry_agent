@@ -10,7 +10,7 @@
 
 ## 2. ステップが進行中の待機のみ指令（`agent/middlewares/todo_continuation/core.py`）
 
-プラン継続 enforcing は、TaskFlow のステップ子エージェントがまだ実行中でも「次の未完了タスクに取り組め」と言っていました。そのため、4 つの子が実行中のまま完了を宣言できました。`_has_in_flight_steps(flows)` が真（いずれかの step が `dispatched` または `ready`）の場合、ゲートは代わりに `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]` を選択します。`taskflow_step(action='wait_all')` を呼び、settle した step を `resume` し、`taskflow_flow(action='finish')` でフローを閉じます。すべての子が settle するまで**完了を宣言したり新しい作業を始めたりしてはいけません**。進行中のステップがなければ通常の継続指令を使います。全ブロック状態には blocked-only が引き続き適用されます（進行中とブロックは排他的です）。ステータスブロックと board footer は保持されます。指令は決定を狭めるだけで、プランの他の部分を隠しません。
+プラン継続 enforcing は、TaskFlow のステップ子エージェントがまだ実行中でも「次の未完了タスクに取り組め」と言っていました。そのため、4 つの子が実行中のまま完了を宣言できました。`_has_in_flight_steps(flows)` が真（いずれかの step が `dispatched` または `ready`）の場合、ゲートは代わりに `[SYSTEM DIRECTIVE: STEPS IN FLIGHT]` を選択します。`taskflow(action='wait_all')` を呼び、settle した step を `resume` し、`taskflow(action='finish')` でフローを閉じます。すべての子が settle するまで**完了を宣言したり新しい作業を始めたりしてはいけません**。進行中のステップがなければ通常の継続指令を使います。全ブロック状態には blocked-only が引き続き適用されます（進行中とブロックは排他的です）。ステータスブロックと board footer は保持されます。指令は決定を狭めるだけで、プランの他の部分を隠しません。
 
 ## 3. 圧縮時のリマインダスナップショット保持（`agent/middlewares/reminder_catalog/dynamic.py`、`agent/middlewares/summarization/compression.py`）
 

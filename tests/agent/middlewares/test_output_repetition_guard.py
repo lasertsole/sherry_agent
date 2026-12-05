@@ -830,7 +830,7 @@ class TestToolCallCrossCall:
     def _tool_msg(self, content):
         return AIMessage(
             content=content,
-            tool_calls=[{"name": "web_search", "args": {}, "id": "c1"}],
+            tool_calls=[{"name": "web", "args": {}, "id": "c1"}],
         )
 
     def test_tool_call_text_recorded_in_history(self, fresh_state):

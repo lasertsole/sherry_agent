@@ -102,6 +102,11 @@ class StateKey(StrEnum):
     # started with; promoted at the turn boundary (same twin pattern).
     AGENT_CONFIG_PENDING = "agent_config_pending"
 
+    # Eval-only switch (SHERRY_EVAL_SLIM_PROMPT): drop the skills index and the
+    # ``## Skill References`` block from the cached system prompt. Written once
+    # at external-bench session binding; read by prompt_builder fail-open.
+    WORKSPACE_SKIP_SKILLS = "skip_skills_in_prompt"
+
     # Per-session EXTRACTION overrides (预设角色 → 高级): experience learning and
     # the two iteration ceilings. Only explicitly overridden fields are stored;
     # absent = inherit the global sherry.jsonc ``extraction`` value. Flow replay
@@ -115,7 +120,7 @@ class StateKey(StrEnum):
 
     # Per-session web-search backend (client UI → /sessions/search_backend):
     # "tavily" | "searxng", absent = the global default (availability-aware).
-    # Read per call by the web_search tool, so a change applies immediately.
+    # Read per call by the web search handler, so a change applies immediately.
     SEARCH_BACKEND = "search_backend"
     # Choice made while a turn was running: the same park/promote pair the
     # thinking and model controls use.
@@ -202,7 +207,7 @@ class StateKey(StrEnum):
     #: System-owned compact intent record parsed from the approved plan's
     #: Goal / Scope / accept: items. Bound to PLAN_REVISION; rides the todo
     #: reminder into the model context and is checked by the verify gate.
-    #: The model cannot write it (todowrite has no metadata field).
+    #: The model cannot write it (todo has no metadata field).
     PLAN_INTENT_ANCHOR = "plan_intent_anchor"
 
     HITL_PERMANENT = "hitl:permanent"

@@ -12,7 +12,7 @@ advanced by this session's own append/patch. Pinned here:
 * a change landing between the read and the write is refused, not clobbered;
 * creating a file licenses the next overwrite of it;
 * append/patch move an existing license forward but never invent one;
-* licenses are per session and per resolved path.
+* licenses are per session and per resolved path, and survive a process restart.
 """
 
 import json
@@ -45,6 +45,7 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(state_register_mem, "_states", {})
     state_register_mem.clear_session(SESSION)
     state_register_mem.clear_session(OTHER_SESSION)
+    monkeypatch.setattr(read_state, "_LICENSE_DB_PATH", str(tmp_path / "read-licenses.db"))
     read_state.forget_all()
     yield root
     read_state.forget_all()
@@ -231,19 +232,33 @@ def test_a_touch_between_read_and_write_is_refused(project):
     assert target.read_text(encoding="utf-8") == "content\n"
 
 
-def test_a_restart_forgets_the_licenses(project):
+def test_a_restart_keeps_the_license_when_the_file_is_unchanged(project):
     target = project / "notes.txt"
     target.write_text("content\n", encoding="utf-8")
     _read(SESSION, "notes.txt")
 
-    # The registry is process-local, so a restart (or any eviction) drops the
-    # licenses: the next overwrite asks for a read again — one extra read,
-    # never a lost edit.
+    # forget_all() is the in-memory equivalent of a process restart: the
+    # persisted registry.db row is untouched and hydrated on the next check.
     read_state.forget_all()
 
+    out = _write(SESSION, "notes.txt", "replaced")
+    assert json.loads(out)["success"] is True
+    assert target.read_text(encoding="utf-8") == "replaced"
+
+
+def test_a_restart_still_refuses_a_file_changed_while_the_process_was_down(project):
+    target = project / "notes.txt"
+    target.write_text("content\n", encoding="utf-8")
+    _read(SESSION, "notes.txt")
+    read_state.forget_all()
+
+    # External editor lands between the read and the restarted process.
+    target.write_text("edited elsewhere\n", encoding="utf-8")
+
     out = json.loads(_write(SESSION, "notes.txt", "replaced"))
-    assert "has not been read" in out["error"]
-    assert target.read_text(encoding="utf-8") == "content\n"
+    assert "changed on disk" in out["error"]
+    assert "Re-read" in out["hint"]
+    assert target.read_text(encoding="utf-8") == "edited elsewhere\n"
 
 
 def test_the_license_registry_evicts_the_oldest(monkeypatch, project):

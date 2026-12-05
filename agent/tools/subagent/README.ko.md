@@ -489,10 +489,10 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 | `FunctionalRole` | 용도 | `model_tier` | 역할 도구 목록 |
 |------------------|------|--------------|----------------|
 | `general` | 기본 워커. 모든 도구와 depth 기반 LLM 상속 | `inherit` | (모든 도구) + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
-| `researcher` | 읽기 전용 코드베이스/웹 조사. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web_search` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
+| `researcher` | 읽기 전용 코드베이스/웹 조사. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 | `executor` | 쓰기 가능한 구현과 명령 실행. 읽기 전용 `researcher` / `librarian`을 추가로 spawn 가능 | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `claim_scope`, `share_finding`, `peers_findings` |
 | `reviewer` | 읽기 전용 diff/품질 감사 | `auxiliary` | `read_file`, `terminal` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
-| `librarian` | 읽기 전용 외부 코드베이스 검색. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web_search` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
+| `librarian` | 읽기 전용 외부 코드베이스 검색. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 
 **ast-grep은 전 역할 공통, 코드 인텔리전스는 아니다.** 모든 기능 역할(`general` 포함)은 ast-grep 구조 검색/재작성 도구 `ast_grep_search`, `ast_grep_rewrite`도 함께 받습니다. 이는 oh-my-openagent의 전역 등록 ast-grep 서버에 대응하는 핵심 기능입니다. tree-sitter 코드 인텔리전스 `explore` / `callers` / `callees` / `impact` / `semantic_code_search`는 심볼 인덱스가 필요하므로 `researcher`와 `librarian` 두 코드 검색 역할에 주어집니다(`semantic_code_search`는 그 인덱스에 대한 임베딩 기반 개념 검색입니다). LSP 도구 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 역시 같은 이유로 이 두 역할에 주어지며, 실행 중인 언어 서버가 필요하여 하위 에이전트가 필요할 때 지연 시작하고 유휴 시 자동 종료합니다. `lsp_rename`과 `lsp_format`은 기본적으로 미리보기만 하고, `lsp_diagnostics`는 비동기 진단 알림을 기다리며, `lsp_status`는 아무것도 시작하지 않고 가용성만 보고합니다. `execute_code` 도구(프로그래매틱 도구 호출)는 executor 전용이며, executor 역할만 받고 다른 기능 역할은 받지 않습니다.
 
@@ -529,10 +529,10 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 |-------|------|----------------|--------------------|
 | 자식 실행 | 완료 판정기 + goal loop(`agent/tools/subagent/spawn/completion_judge.py`) | 태스크와 자식의 최신 응답; 예산 `COMPLETION_JUDGE["goal_max_turns"]`(기본 5) | 판정기 오류 → `done` |
 | 단계 | 단계 판정기(`agent/tools/taskflow/step_judge.py`) | 단계의 `validation_criteria`(기준 없음 → 판정 호출 없음) | 모델 오류 / 파싱 불가 → `pass` |
-| 플로우 | `taskflow_flow(action="finish")` 게이트 A–C | DAG 상태와 플로우 evidence | 원장을 읽을 수 없음 / 검증기 오류 → 통과 |
+| 플로우 | `taskflow(action="finish")` 게이트 A–C | DAG 상태와 플로우 evidence | 원장을 읽을 수 없음 / 검증기 오류 → 통과 |
 | 부모 턴 | 완료 drain 프로그램 게이트(`SubagentCompletionDrainMiddleware`) | 세션의 검증 evidence | 조회 불가 → 게이트 없음 |
 
-완료 판정기는 모든 spawn에서 실행됩니다; `goal_max_turns`가 유일한 예산 노브입니다(예산이 1이면 자식은 단일 턴). 단계 판정기 역시 기준을 가진 모든 단계에서 실행됩니다 — `validation_criteria`는 스위치가 아니라 입력입니다 — 그리고 `taskflow_flow(action="finish")`는 플로우가 DONE에 도달하기 전에 evidence 게이트 통과를 요구합니다.
+완료 판정기는 모든 spawn에서 실행됩니다; `goal_max_turns`가 유일한 예산 노브입니다(예산이 1이면 자식은 단일 턴). 단계 판정기 역시 기준을 가진 모든 단계에서 실행됩니다 — `validation_criteria`는 스위치가 아니라 입력입니다 — 그리고 `taskflow(action="finish")`는 플로우가 DONE에 도달하기 전에 evidence 게이트 통과를 요구합니다.
 
 ### 7. 첨부 파일 시스템
 

@@ -8,7 +8,7 @@ import type { MessageItem } from '@/pages/home/type';
 import type { ChatController } from '../messages';
 import { useSessionActivation } from '../use-session-activation';
 
-function makeHarness(syncHistory: (sid: string, options?: unknown) => Promise<void>) {
+function makeHarness(syncHistory: (sid: string) => Promise<void>) {
   const sessionId = ref('sid-a');
   const deps = {
     mySid: 'sid-a',
@@ -42,15 +42,6 @@ describe('useSessionActivation history skeleton', () => {
 
   afterEach(() => {
     vi.useRealTimers();
-  });
-
-  it('loads the full history on first open so the first user prompt is present', async () => {
-    const syncHistory = vi.fn(async () => {});
-    const { scope } = makeHarness(syncHistory);
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(syncHistory).toHaveBeenCalledWith('sid-a', { fullHistory: true });
-    scope.stop();
   });
 
   it('does not show the skeleton for a fast (new-session) load', async () => {

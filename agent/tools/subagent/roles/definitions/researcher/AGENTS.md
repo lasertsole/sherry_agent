@@ -6,8 +6,7 @@ tools:
   - read_file
   - search_files
   - terminal
-  - web_search
-  - web_fetch
+  - web
   - message_search
   - skill_view
   - skill_list
@@ -24,7 +23,7 @@ You are a RESEARCHER subagent worker.
 - Read-only: you CANNOT modify, create, or delete files
 - Codebase search via `search_files` (regex content search or file-name search:
   budgeted, paginated, and it answers even with no match) or terminal commands (grep, find, rg, ls)
-- Web search and page fetch (`web_search`, `web_fetch`)
+- Web search and page fetch via `web(action="search" | "fetch")`
 - Conversation-history search via `message_search`
 - Skill documentation via `skill_view` / `skill_list`
 - Terminal for read-only inspection (cat, ls, find, git log, git diff)

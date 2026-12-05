@@ -54,28 +54,22 @@ def _backflow_shared_memory() -> None:
 
 Parent and children share **one process-wide `MemoryStore`** over the SQLite store, so a child's writes are already durable. What can drift is the parent's in-memory view — the live rows plus the **frozen snapshot** the system prompt was built from. Reloading is load-bearing and sufficient: SQLite is the source of truth, so there is no save-back and a reload cannot clobber a concurrent writer (the old load → persist reconcile could).
 
-Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todoread`, check acceptance criteria, and probe for stale state before marking a todo complete).
+Like the drain, the backflow is **fail-open** — a memory-I/O failure is logged and swallowed, and the completion carrier still reaches the parent turn. The drain keeps the parent honest about completions: when the session has no passing evidence, it appends a mandatory-verification gate message after the carriers, so the parent treats a completion as a `DoneClaim`, not a verified result (verify via `todo`, check acceptance criteria, and probe for stale state before marking a todo complete).
 
 ## ✂️ Tool Output Summarization
 
 Older oversized `ToolMessage` content is normally cleared to a marker during non-LLM pruning. `pub/func/message/tool_output_prune.py` replaces the bare `_PRUNE_MARKER = "[Old tool result content cleared]"` (`tool_output_prune.py:22`) with a **one-line, tool-specific summary** so the model retains a hint of what was in the result:
 
 ```python
-# _TOOL_SUMMARY_TEMPLATES (tool_output_prune.py:43-65)
-"read"/"read_file"   -> "[read] read file, {len} chars, {lines} lines"
-"write"/"write_file" -> "[write] wrote file, {len} chars"
-"edit"/"edit_file"   -> "[edit] edited file, {len} chars"
-"grep"               -> "[grep] search done, {lines} matches"
-"glob"               -> "[glob] matched {n} files"
-"bash"/"shell"       -> "[bash] exit_code={code}, output {len} chars"
-"taskflow_flow"      -> "[taskflow_flow] {len} chars"
-"taskflow_step"      -> "[taskflow_step] {len} chars"
-"taskflow_inspect"   -> "[taskflow_inspect] {len} chars"
-"memory"             -> "[memory] {first 80 chars}..."
-default              -> "[tool] output {len} chars, first 100: ..."
+# _summarize_tool_result(tool, tool_name, result_text)  (tool_output_prune.py)
+prefix = tool.metadata.get("prune_summary") or tool_name
+terminal     -> "[terminal] exit_code={code}, output {len} chars"
+read_file    -> "[file content] output {len} chars, {lines} lines"
+python_repl  -> "[repl output] output {len} chars, {lines} lines"
+others       -> "[{prefix}] {len} chars"
 ```
 
-`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None)` (`tool_output_prune.py:104`) walks messages newest→oldest, stops at the first summary message, protects the newest `prune_protect_tokens` (40 000), skips protected tools (`{"memory", "skill_view", "skill_list"}`), and only commits when the freed tokens reach `prune_min_reduction_tokens` (5 000). Replaced messages are `model_copy` clones carrying `additional_kwargs["status"] = "compacted"` and `["original_length"]`. Summaries are capped at 200 chars; any template exception falls back to the marker. It is called from `Summarization._run_non_llm_strategies` (`summarization/compression.py:314`).
+`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None, tools_by_name=None)` (`tool_output_prune.py`) walks messages newest→oldest, stops at the first summary message, protects the newest `prune_protect_tokens` (40 000), skips protected tools (`{"memory", "skill_view", "skill_list"}`), and only commits when the freed tokens reach `prune_min_reduction_tokens` (5 000). Replaced messages are `model_copy` clones carrying `additional_kwargs["status"] = "compacted"` and `["original_length"]`. Summaries are capped at 200 chars; every tool supplies its own `prune_summary`, and a summarization failure falls back to the marker. It is called from `Summarization._run_non_llm_strategies` (`summarization/compression.py:314`).
 
 ## 🔄 Session Continuity
 

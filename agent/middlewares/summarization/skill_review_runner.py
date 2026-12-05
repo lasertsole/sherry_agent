@@ -82,7 +82,7 @@ Map them explicitly:
 9. Visibility (`scope`): OMIT it by default — the skill is then visible to the
    main agent and to subagents (subject to `roles`). Write `scope: main_only`
    ONLY when the procedure depends on main-agent-only capabilities (delegation
-   orchestration via `sessions_spawn` / `taskflow_*` / `todowrite`,
+   orchestration via `sessions_spawn` / `taskflow_*` / `todo`,
    `skill_manage`, or another main-only tool). Write `scope: subagent_only` ONLY
    when the skill is a worker-execution playbook that is useless to the
    orchestrator. A scope that contradicts the body is rejected by the quality

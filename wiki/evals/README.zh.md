@@ -44,6 +44,11 @@ SHERRY_EVAL_CONTAINER_BIN=podman uv run --no-sync python evals/deepswe/suite.py 
 `--http-proxy=false` 创建（podman 会把宿主代理注入每个容器，死代理会让基准自身的 localhost
 测试失败），verifier 用 `--network none` 构建（WSL2 没有 nftables，构建期的 bridge 建不起来）。
 
+`SHERRY_EVAL_SLIM_PROMPT=true` 会在会话绑定时（经 `StateKey.WORKSPACE_SKIP_SKILLS`）从缓存
+系统提示词中去掉技能索引与 `## Skill References` 块，基准运行因此不必为任务用不到的技能描述
+付费；人格与文件引用块保留。该开关只在绑定阶段读取一次，读取失败时保留技能索引（fail-open），
+不影响产品面。
+
 每次运行写入 `evals/results/deepswe/<run_id>/`，包含 `eval_report.json` 和各任务 diff。该目录
 被 gitignore；本 wiki 记录稳定的结论。
 
@@ -51,12 +56,12 @@ SHERRY_EVAL_CONTAINER_BIN=podman uv run --no-sync python evals/deepswe/suite.py 
 
 DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核验**，而不是只靠提示词：
 
-- **编排门禁** —— 任何文件改动或派生子代理之前，必须先调过 `todowrite` 并开一个 TaskFlow
-  flow（`taskflow_flow` 的 `action="plan"`），否则写操作会收到规则提示。计数器**按 session
+- **编排门禁** —— 任何文件改动或派生子代理之前，必须先调过 `todo` 并开一个 TaskFlow
+  flow（`taskflow` 的 `action="plan"`），否则写操作会收到规则提示。计数器**按 session
   分桶**（一个 suite 在同一进程里跑完全部题目）：session 从**图 state** 解析——产品调用图时
   只带 `input={"session_id": …}`，`runtime.context` 恒为空，而 `thread_id` 是 checkpoint 用的
   整数哈希、不是 session id。前面题目的规划不会解锁后面的题，只读的
-  `todoread` 也不算规划；子代理由 agent 只计数、不受门禁约束（它没有 `todowrite`/`taskflow_flow`）。
+  `todo` 也不算规划；子代理由 agent 只计数、不受门禁约束（它没有 `todo`/`taskflow`）。
   用量按工具计数并汇报（`orchestration_compliant`，外加每题自己的
   `orchestration_gate`）。
 - **验收清单** —— 任务文本里可判定的条款（*must* / *raise* / *reject* / *only* / *charset*
@@ -92,7 +97,7 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
 按目录顺序的前 14 题在 2026-11-22 的容器跑批中实测（`20261122_044351` …
 `20261122_191618`）。「最佳」是该题最强的一次运行；`F2P` 是 benchmark 的
 fail-to-pass 集合，`P2P` 是必须保持全绿的 pass-to-pass 回归集；编排表示
-`todowrite` 与 TaskFlow flow 都用了。
+`todo` 与 TaskFlow flow 都用了。
 
 | # | 任务 | 语言 | 最佳 F2P | P2P | 墙钟 | 编排 |
 |---|---|---|---|---|---|---|

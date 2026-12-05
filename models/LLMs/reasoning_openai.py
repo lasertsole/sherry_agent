@@ -26,10 +26,61 @@ from __future__ import annotations
 from typing import Any
 
 import openai
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForLLMRun,
+    CallbackManagerForLLMRun,
+)
+from langchain_core.language_models.chat_models import (
+    agenerate_from_stream,
+    generate_from_stream,
+)
+from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_deepseek import ChatDeepSeek
 from langchain_openai.chat_models.base import BaseChatOpenAI
+
+
+class _AggregateForcedStreaming:
+    """Aggregate a forced SSE response back into one ``ChatResult``.
+
+    ``streaming=True`` is a LangChain CLIENT flag: the OpenAI SDK is then told
+    to send ``stream=true`` even for a ``generate()`` / ``ainvoke()`` call, but
+    the OpenAI chat model does NOT aggregate that SSE body — the raw
+    ``AsyncStream`` reaches ``_create_chat_result`` and raises ``'AsyncStream'
+    object has no attribute 'model_dump'`` (live-verified against the
+    configured gateway, 2026-12-04). ``MAIN_LLM_STREAMING`` exists for proxies
+    that REQUIRE streaming, so the non-streaming call sites (subagents,
+    judges, compaction, tests) must keep working: consume our own stream and
+    let ``langchain_core`` merge the chunks into one message. ``streaming=False``
+    (the default) delegates untouched, so nothing changes unless the switch is
+    on.
+    """
+
+    def _generate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: CallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        if not getattr(self, "streaming", False):
+            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        return generate_from_stream(
+            self._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
+        )
+
+    async def _agenerate(
+        self,
+        messages: list[BaseMessage],
+        stop: list[str] | None = None,
+        run_manager: AsyncCallbackManagerForLLMRun | None = None,
+        **kwargs: Any,
+    ) -> ChatResult:
+        if not getattr(self, "streaming", False):
+            return await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        return await agenerate_from_stream(
+            self._astream(messages, stop=stop, run_manager=run_manager, **kwargs)
+        )
 
 
 def _inject_reasoning_content(model, input_, payload: dict) -> dict:
@@ -58,7 +109,7 @@ def _inject_reasoning_content(model, input_, payload: dict) -> dict:
     return payload
 
 
-class ReasoningChatOpenAI(BaseChatOpenAI):
+class ReasoningChatOpenAI(_AggregateForcedStreaming, BaseChatOpenAI):
     """``BaseChatOpenAI`` + ``reasoning_content`` capture (DeepSeek-style).
 
     Mirrors ``langchain_deepseek.ChatDeepSeek``: on both the streaming and
@@ -117,7 +168,7 @@ class ReasoningChatOpenAI(BaseChatOpenAI):
         return _inject_reasoning_content(self, input_, payload)
 
 
-class ReasoningDeepSeekChat(ChatDeepSeek):
+class ReasoningDeepSeekChat(_AggregateForcedStreaming, ChatDeepSeek):
     """``ChatDeepSeek`` + the same outgoing ``reasoning_content`` contract.
 
     DeepSeek returns ``reasoning_content`` on assistant turns and requires it

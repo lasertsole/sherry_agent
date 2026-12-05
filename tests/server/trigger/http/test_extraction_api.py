@@ -18,6 +18,7 @@ import pytest
 import runtime.session.extraction as extraction
 from agent.middlewares.iteration_budget.core import IterationBudget
 from runtime import StateKey
+from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
 from server.service import extraction_settings_service as extraction_service
 from server.trigger.http import extraction as extraction_http
@@ -68,11 +69,11 @@ async def _null_lock(_session_id: str):
 def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegister]:
     """One register pair shared by the HTTP service, the runtime reader and the middleware."""
     mem, db = _FakeRegister(), _FakeRegister()
-    monkeypatch.setattr(service, "state_register_mem", mem)
-    monkeypatch.setattr(service, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
     monkeypatch.setattr(extraction, "state_register_mem", mem)
     monkeypatch.setattr(extraction, "state_register_db", db)
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: False)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
         "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
     )
@@ -152,7 +153,7 @@ def test_a_session_cannot_override_flow_compilation(registers) -> None:
 
 def test_a_mid_turn_choice_parks_until_the_turn_boundary(registers, monkeypatch) -> None:
     mem, _db = registers
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
 
     parked = asyncio.run(
         extraction_http.put_session_extraction_handler(

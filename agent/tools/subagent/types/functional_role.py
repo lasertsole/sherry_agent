@@ -74,7 +74,7 @@ PTC_ROLES: frozenset[FunctionalRole] = frozenset({FunctionalRole.EXECUTOR})
 #:
 #: The one deliberate deviation from "child tools ⊆ parent tools": an
 #: executor's researcher/librarian children carry read-only tools the executor
-#: also has (code-intel/LSP are now shared; ``search_files``/``web_search``
+#: also has (code-intel/LSP are now shared; ``search_files``/``web``
 #: remain child-only). Containment exists to stop WRITE escalation, not
 #: read-only information access. Researcher and librarian are mutually
 #: spawnable for the same reason.

@@ -222,15 +222,12 @@ def build_mcp_tools() -> list[BaseTool]:
             tools.extend(run_async(client.get_tools()))
         except Exception as exc:  # noqa: BLE001 — one dead server must not stop the rest
             logger.warning("MCP server {} failed to connect; its tools are skipped: {}", name, exc)
-    # An external tool's side effects are unknowable, so every MCP tool is
-    # high-risk and non-idempotent by default: executions go into the operation
-    # ledger (a re-run is refused with the first result) and its arguments are
-    # keyword-scanned. A server that exposes a genuinely safe read tool can
-    # declare ``high_risk: False`` / ``idempotent: True`` in its metadata.
+    # An external tool's side effects are unknowable, so the MCP default set
+    # is deliberately conservative: high-risk, non-idempotent, destructive,
+    # main-only and non-concurrent. A server that exposes a genuinely safe read
+    # tool can override those keys through its own metadata.
+    from agent.tools.pub_base.tool_metadata import MCP_TOOL_METADATA, ensure_tool_metadata
+
     for tool in tools:
-        if not isinstance(getattr(tool, "metadata", None), dict):
-            tool.metadata = {}
-        tool.metadata.setdefault("high_risk", True)
-        tool.metadata.setdefault("idempotent", False)
-        tool.metadata.setdefault("side_effect_scope", "system")
+        ensure_tool_metadata(tool, defaults=MCP_TOOL_METADATA)
     return tools

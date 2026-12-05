@@ -19,7 +19,6 @@ import asyncio
 import importlib
 import importlib.util
 import sys
-import types as stdlib_types
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable
@@ -42,7 +41,6 @@ def _capture_real_dispatch_child() -> None:
 
 _capture_real_dispatch_child()
 
-_skills_loader_cache: Any = None
 _agent_tools_cache: Any = None
 
 
@@ -64,28 +62,6 @@ def _load_module_from_file(
     sys.modules[private_name] = mod
     spec.loader.exec_module(mod)
     return mod
-
-
-def _real_skills_loader() -> Any:
-    """Load the real skills/loader.py under a private package name.
-
-    The loader uses a call-time relative import (``from .skills_snapshot
-    import read_skills_snapshot``), so it must live inside a package context
-    for that to resolve: a private parent package whose ``__path__`` points
-    at the real skills directory gives the loader (and skills_snapshot) a
-    fully real, stub-free import neighborhood without touching
-    sys.modules["skills"].
-    """
-    global _skills_loader_cache
-    if _skills_loader_cache is None:
-        pkg_name = "_taskflow_real_skills"
-        pkg_dir = _ROOT / "skills"
-        if pkg_name not in sys.modules:
-            pkg = stdlib_types.ModuleType(pkg_name)
-            pkg.__path__ = [str(pkg_dir)]
-            sys.modules[pkg_name] = pkg
-        _skills_loader_cache = importlib.import_module(f"{pkg_name}.loader")
-    return _skills_loader_cache
 
 
 def _real_agent_tools() -> Any:
@@ -228,31 +204,6 @@ def real_child_dispatch(monkeypatch: pytest.MonkeyPatch):
         raise RuntimeError("the real dispatch_child was not captured")
     monkeypatch.setattr(_dispatch, "dispatch_child", real)
     return real
-
-
-@pytest.fixture()
-def scan_skills_real() -> Callable[[], list[dict[str, Any]]]:
-    """scan_skills(use_cache=False) from the REAL loader module.
-
-    ``use_cache=False`` bypasses skills_snapshot.json (loader.py:82-89 reads
-    the snapshot first when caching is on), so the scan always re-globs
-    SKILLS_DIR and reflects the skills/builtin/core/taskflow/SKILL.md file on disk.
-    """
-
-    def _scan() -> list[dict[str, Any]]:
-        return _real_skills_loader().scan_skills(use_cache=False)
-
-    return _scan
-
-
-@pytest.fixture()
-def skill_visible_to_real() -> Callable[[dict[str, Any], str], bool]:
-    """The real loader's visibility contract (loader.py:63-79)."""
-
-    def _visible(skill: dict[str, Any], caller_scope: str) -> bool:
-        return bool(_real_skills_loader()._skill_visible_to(skill, caller_scope))
-
-    return _visible
 
 
 @pytest.fixture(autouse=True)

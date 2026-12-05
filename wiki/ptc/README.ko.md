@@ -4,7 +4,7 @@
 
 > 이 문서는 [서브에이전트 설계 페이지](../subagent/README.ko.md)(`execute_code`를 executor 전용으로 만드는 두 축 역할 모델), [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)(역할 표에 이 도구를 싣는 런타임·API 레퍼런스), 그리고 [도구 샌드박스 페이지](../sandbox/README.ko.md)(`terminal`, `python_repl`, PTC의 `execute_code`가 해석하는 격리 스택)의 설계 레이어 자매편입니다. 이 페이지는 PTC가 무엇인지, 스크립트가 왜 별도 프로세스에서 실행되는지, 어떻게 실제 도구에 도달하는지, 이 봉쇄가 실제로 무엇을 보장하는지, 그리고 어디서 OS 샌드박스보다 솔직하게 약한지를 기록합니다.
 
-사실 출처: `agent/tools/ptc/**`, `config/features/agent_side/ptc.py`, `config/features/agent_side/tools_timeouts.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `tests/agent/tools/ptc/**`. 아래 모든 서술은 해당 코드에 대조해 검증했습니다.
+사실 출처: `agent/tools/ptc/**`, `agent/middlewares/summarization/ptc_todo_synthesis.py`, `config/features/agent_side/ptc.py`, `config/features/agent_side/tools_timeouts.py`, `agent/tools/subagent/types/functional_role.py`, `agent/tools/subagent/spawn/core.py`, `agent/tools/subagent/spawn/system_prompt.py`, `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `tests/agent/tools/ptc/**`, `tests/agent/middlewares/test_ptc_todo_synthesis.py`. 아래 모든 서술은 해당 코드에 대조해 검증했습니다.
 
 ## 목차
 
@@ -64,7 +64,7 @@ executor child agent
 
 ## 🔌 프로토콜과 산출물
 
-일곱 모듈이 각각 하나의 책임을 맡습니다:
+여덟 모듈이 각각 하나의 책임을 맡습니다:
 
 | 산출물 | 책임 |
 |--------|------|
@@ -75,6 +75,7 @@ executor child agent
 | `builtins.py` | 자식의 축소된 builtin 네임스페이스와 임포트 허용 목록을 소유하고, 둘 다 래퍼 스크립트로 렌더링합니다 |
 | `scripts.py` | skill 최상위 `scripts/`에서 `ptc__<plan_key>__<step_id>.py`를 해석. 모호·이탈·크기 초과는 fail-open |
 | `compiler.py` | 한 step의 검증된 증거를 리플레이 소스로 변환. 정적 import/구문 검증만 하고 실행하지 않음 |
+| `ptc_todo_synthesis.py` | standalone todolist에 자식 handoff가 없을 때 main agent trajectory에서 `success_steps`를 합성. `todo` 결과를 비교하고 todo 구간으로 도구를 분리 |
 
 와이어 프로토콜은 양방향 모두 줄마다 JSON 객체 하나입니다:
 
@@ -120,6 +121,12 @@ TaskFlow step spawn
 
 **알려진 한계.** executor 전용이라 PTC 역할 경계를 넓히지 않습니다. MVP는 step 재시도를 넘는 journal이 없어 재-spawn 시 스크립트 사이드 이펙트가 반복될 수 있습니다. plan/코드 변경 후 스크립트가 낡을 수 있고, 관찰 스위치는 이를 먼저 측정하기 위한 것입니다. PTC는 도구 호출 수준 프리필을 맡고, LDW가 step 수준 journal 리플레이를 맡습니다.
 
+### standalone todolist 합성
+
+계획이 `todo`만 사용했고 자식 handoff가 없다면 `_compile_ptc_scripts`는 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`로 폴백합니다. main agent trajectory를 읽고 연속한 `todo` 결과를 비교합니다(읽어 온 todo 목록에는 안정적인 `todo_id`가 있고 뒤따르는 fan-out 알림도 무시할 수 있습니다). 각 todo의 `in_progress`부터 `done` / `completed`까지의 비-`todo` 도구를 그 todo 구간으로 나누어 `step_id=todo-<id>`, `step` = todo 내용, `flow_id=""`인 `success_step`으로 만들고 변경되지 않은 `compile_step_script`로 보냅니다.
+
+이 과정은 컴파일 전용입니다. standalone todolist는 자식을 spawn하지 않으므로 즉시 PTC prefill이 실행되지 않습니다. 스크립트는 PTC 네임스페이스(`ptc__<plan_key>__todo-<id>.py`)에 기록되며, 이후 해당 step이 같은 `step_id`의 TaskFlow step이 되면 적중합니다. `flow_id`가 있는 todo는 무시됩니다. 파싱은 fail-open이어서 trajectory를 읽을 수 없거나 payload가 비표준이면 스크립트를 쓰지 않습니다.
+
 ## 🔒 보안 모델
 
 아래 통제는 능력 축소이며 OS 경계가 아닙니다——솔직한 위치는 [한계](#-한계)에 적었습니다.
@@ -144,7 +151,7 @@ TaskFlow step spawn
 | `ptc_max_tool_calls` | 50 | 예산 오류 전까지 스크립트 하나가 디스패치할 수 있는 도구 호출 수 |
 | `ptc_max_stdout_bytes` | 50000 | 절단 전에 자식에서 보존하는 stdout 바이트 수 |
 | `ptc_max_stderr_bytes` | 10000 | 절단 전에 자식에서 보존하는 stderr 바이트 수 |
-| `ptc_allowed_tools` | `read_file`, `write_file`, `patch_file`, `terminal`, `search_files`, `web_search` | 자식의 사용 가능 도구와 교집합을 취하는 허용 목록 |
+| `ptc_allowed_tools` | `read_file`, `write_file`, `patch_file`, `terminal`, `search_files`, `web` | 자식의 사용 가능 도구와 교집합을 취하는 허용 목록 |
 | `ptc_prefill_enabled` | `False` | skill review 스크립트 컴파일과 spawn 측 PTC 프리필을 활성화. 관찰 기간에는 off |
 | `extraction.flow_extraction_enabled`(프리셋 캐릭터 → 고급) | `True` | 사용자 대상 플로우 재사용 스위치. 컴파일 절반(PTC + LDW)을 전역으로 제어하며 세션에서는 읽기 전용. 기존 스크립트 재생은 제한하지 않습니다 |
 | `ptc_script_max_bytes` | `20480` | skill `scripts/`에서 읽는 스크립트 크기 상한 |
@@ -191,7 +198,8 @@ TaskFlow step spawn
 | 리플레이 calls_log: 성공, 예외, 오류 결과, 예산 실패, JSON-safe 미리보기 | `tests/agent/tools/ptc/test_calls_log.py` |
 | 리플레이 탐색: 유일/없음/모호/중첩/symlink/잘못된 id/크기 초과 | `tests/agent/tools/ptc/test_replay_scripts.py` |
 | 리플레이 컴파일: JSON 계약, 정적 검증, 재시도 | `tests/agent/tools/ptc/test_compiler.py` |
-| skill-review 컴파일 인계: owning skill, skip, 비활성 플래그 | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| skill-review 컴파일 인계: owning skill, skip, 비활성 플래그, trajectory 폴백 | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| PTC todo 합성: trajectory 구간, LIFO 귀속, 잘못된/읽기 실패 fail-open | `tests/agent/middlewares/test_ptc_todo_synthesis.py` |
 | spawn 프리필: executor gate, 성공 생략, schema miss, React 진행 | `tests/agent/tools/subagent/test_ptc_prefill.py` |
 | 밀폐 리플레이 e2e: skill 스크립트가 실제 PTC 자식 + prefill로 실행 | `tests/full/test_ptc_replay_e2e.py` |
 | 실제 LLM 엔드투엔드: executor 자식이 `execute_code`를 선택해 RPC로 파일을 읽음 | `tests/agent/tools/subagent/test_ptc_executor_e2e.py` |

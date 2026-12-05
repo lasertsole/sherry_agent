@@ -2,7 +2,7 @@
 
 ``build_browser_tools`` returns ``[]`` while the feature is switched off (no
 schema reaches the catalogue, the prompt or ``GET /agent/catalog``). When it is
-on, the nine everyday verbs arrive as ONE ``browser`` tool; ``browser_evaluate``
+on, the seventeen everyday verbs arrive as ONE ``browser`` tool; ``browser_evaluate``
 is added only when ``allow_evaluate`` is set — the escape hatch stays opt-in and
 is absent, not merely disabled, while the switch is off.
 
@@ -23,6 +23,11 @@ from loguru import logger
 from config.features import BROWSER_AGENT
 
 from .browser_click import BrowserClickTool, ClickInput
+from .browser_check import BrowserCheckTool, CheckInput
+from .browser_check_state import BrowserCheckStateTool, CheckStateInput
+from .browser_drag import BrowserDragTool, DragInput
+from .browser_get import BrowserGetTool, GetInput
+from .browser_hover import BrowserHoverTool, HoverInput
 from .browser_console import BrowserConsoleTool, ConsoleInput
 from .browser_evaluate import BrowserEvaluateTool, EvaluateInput
 from .browser_merged import BROWSER_ACTIONS, BrowserInput, BrowserToolMerged
@@ -31,10 +36,29 @@ from .browser_network import BrowserNetworkTool, NetworkInput
 from .browser_press import BrowserPressTool, PressInput
 from .browser_screenshot import BrowserScreenshotTool, ScreenshotInput
 from .browser_scroll import BrowserScrollTool, ScrollInput
+from .browser_select import BrowserSelectTool, SelectInput
 from .browser_snapshot import BrowserSnapshotTool, SnapshotInput
 from .browser_type import BrowserTypeTool, TypeInput
+from .browser_upload import BrowserUploadTool, UploadInput
+from .browser_wait import BrowserWaitTool, WaitInput
 
 __all__ = [
+    "BrowserCheckStateTool",
+    "BrowserCheckTool",
+    "BrowserDragTool",
+    "BrowserGetTool",
+    "BrowserHoverTool",
+    "BrowserSelectTool",
+    "BrowserUploadTool",
+    "BrowserWaitTool",
+    "CheckInput",
+    "CheckStateInput",
+    "DragInput",
+    "GetInput",
+    "HoverInput",
+    "SelectInput",
+    "UploadInput",
+    "WaitInput",
     "BROWSER_ACTIONS",
     "BrowserClickTool",
     "BrowserConsoleTool",

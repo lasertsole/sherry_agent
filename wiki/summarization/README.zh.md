@@ -104,7 +104,7 @@ content 为**列表**时逐块计数，绝不再 JSON 序列化整份列表：�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保留预算（`_calculate_preserve_budget`）与 overflow 预算（`_usable_budget`）都使用它，因此显式 output 上限不会被过度占用。未配置时 reserve 为 `0`，旧公式逐字节不变。
 
 ### Microcompact
-`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。触发：空闲 60 分钟（进程内完成时钟）或 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。它把旧的 compactable 工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
+`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。触发：空闲 60 分钟（进程内完成时钟）或 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。它把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
 
 ### 用户主动压缩
 主代理工具 `compact_now` 写入 `SUMMARIZATION_COMPACT_REQUESTED`；下一次模型调用的 T2 分发以 trigger `USER` 执行一次压缩，绕过 anti-thrash，并记录 `{trigger: user_requested, phase: standalone_turn}`。它是工具（用户要求时由模型调用），不是客户端 `/compact` 命令。

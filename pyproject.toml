@@ -50,6 +50,10 @@ dependencies = [
     "ripgrep-bin>=15.2.0",
     "html2text>=2024.2.28",
     "aiohttp>=3.14",
+    "pyautogui>=0.9,<1",
+    "mss>=9,<11",
+    "pynput>=1.7,<2",
+    "psutil>=7,<8",
 ]
 
 [dependency-groups]

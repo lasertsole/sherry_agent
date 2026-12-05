@@ -98,7 +98,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 ## 📖 読み取り先行ライセンス
 
-`write_file` は盲目の上書きです：対象を読まないため、CAS へ持ち込める revision がなく、このセッションが一度も見ていない内容を破壊し得ました。`read_state.py` が欠けていた前提条件を供給します——プロセス内の `(セッション, 解決済みパス) → revision` 写像で、餌は次の 2 つの事象だけです：
+`write_file` は盲目の上書きです：対象を読まないため、CAS へ持ち込める revision がなく、このセッションが一度も見ていない内容を破壊し得ました。`read_state.py` が欠けていた前提条件を供給します——プロセス内 LRU の `(セッション, 解決済みパス) → revision` 写像で、共有 `registry.db` の `read_licenses` テーブルに保存され、再起動後最初の `licensed()` 呼び出しで遅延復元されます。餌は次の 2 つの事象だけです：
 
 - **完全**な `read_file`（先頭ページ、切り詰めなし。部分読みは何も許諾しません）。revision は開いたディスクリプタの `fstat` から取るため、読み取り中に差し替えられたパスが、セッションの見ていないバイトを許諾することはありません。
 - セッション自身によるファイル全体の `write_file`。その内容はセッションが書いたものだからです。
@@ -110,7 +110,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 - まだ存在しないパスは `absent` として許諾され、他の書き手に先を越された作成は上書きではなく拒否されます；
 - ディレクトリやシンボリックリンクの対象はゲートを素通りします——それ自身のエラーが正しい答えであり、「まず読む」は無意味だからです。
 
-レジストリには上限があり（4096 件、LRU）、**永続化されません**：再起動でライセンスは忘れられ、既存ファイルへの次の上書きは「まず読む」を返します——代償は再読 1 回で、失う編集は決してありません。追い出しは保護を落とすだけで、与えはしません。
+アクティブなレジストリには上限があり（4096 件、LRU）、**永続化されます**：ライセンスは `registry.db` に upsert され、再起動後に遅延復元されます。したがって未変更のファイルは直接上書きでき、プロセス停止中に外部で変わったファイルは引き続き CAS で拒否されます。すべての DB 操作は fail-open で、テーブルが読めなければ従来の「まず読む」へ退化し、編集を失うことはありません。追い出しはテーブル行も削除するため保護が復活せず、30 日間更新のない古い行は起動時に掃除されます。セッション削除はメモリと行の両方を消します。
 
 **圧縮もライセンスを終わらせます。** 要約ミドルウェアが `read_file` の結果を捨てるとき——内容がパスだけを挙げる要約に置き換わります——その読み取りが与えたライセンスも同時に破棄され、以降の `write_file` は古い記憶からの盲目的な上書きではなく「まず読む」と答えます。失うのは**最新の**読み取りが捨てられたファイルだけです：保持側の末尾にあるより新しい読み取りはライセンスを保ちます。このスキャンは fail-open で、パス引数を解決できない場合や、読み取り後にセッションがプロジェクトディレクトリを切り替えた場合は従来の挙動（ライセンスが残る）へ劣化します。
 
@@ -235,7 +235,7 @@ str_replace モードは不変(`patch` が空なら従来の経路、フィー�
 
 patch モード: `test_patch_parser.py`(ヘッダー、hunk、パス/上限の拒否)と `test_patch_file_patch_mode.py`(add/update/delete/move、複数 hunk、拒否時に無変更、部分コミット停止、UTF-16、フック)。
 
-`tests/agent/tools/file_tools/` が書き込み経路を固定します：`test_atomic_write.py`（原子性、シンボリックリンク拒否、二層 CAS、残留掃除）、`test_file_write_concurrency.py`（並行パッチ、破れ読みの不在）、`test_file_lock_cross_process.py`（実プロセス 2 つ、`kill -9` での解放）、`test_read_before_write.py`（ライセンスのマトリクス）、`tests/agent/middlewares/test_license_invalidation.py`（圧縮が捨てた読み取りのライセンスを破棄すること）。`tests/agent/tools/subagent/test_workspace_isolation.py` はダーティなベースライン、auto-init の拒否リスト、物化（リンク・コピー・未追跡ファイル）、外部パス免除、マージ CAS、衝突、シンボリックリンクのスキップ、インターフェース変更の報告、親ルート単位の直列化を固定します；`tests/agent/tools/code_intel/test_symbol_diff.py` はシンボル比較器（改名の対応付け、グループ規則、作成/削除、エラー経路）を固定します。
+`tests/agent/tools/file_tools/` が書き込み経路を固定します：`test_atomic_write.py`（原子性、シンボリックリンク拒否、二層 CAS、残留掃除）、`test_file_write_concurrency.py`（並行パッチ、破れ読みの不在）、`test_file_lock_cross_process.py`（実プロセス 2 つ、`kill -9` での解放）、`test_read_before_write.py`（ライセンスのマトリクス、再起動後の永続化を含む）、`tests/agent/tools/pub_base/test_read_state.py`（SQLite upsert、遅延復元、追い出し、消去、古い行の走査）、`tests/agent/middlewares/test_license_invalidation.py`（圧縮が捨てた読み取りのライセンスを破棄すること）。`tests/agent/tools/subagent/test_workspace_isolation.py` はダーティなベースライン、auto-init の拒否リスト、物化（リンク・コピー・未追跡ファイル）、外部パス免除、マージ CAS、衝突、シンボリックリンクのスキップ、インターフェース変更の報告、親ルート単位の直列化を固定します；`tests/agent/tools/code_intel/test_symbol_diff.py` はシンボル比較器（改名の対応付け、グループ規則、作成/削除、エラー経路）を固定します。
 
 ## 🗺️ ファイルマップ
 
@@ -247,7 +247,7 @@ patch モード: `test_patch_parser.py`(ヘッダー、hunk、パス/上限の�
 | `agent/tools/file_tools/patch_apply.py` | プリフライト模擬 + 操作ごとのコミット(CAS、ロック、フック) |
 | `agent/tools/pub_base/path_lock.py` | プロセス内パス単位ロックのレジストリ |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
-| `agent/tools/pub_base/read_state.py` | 読み取り先行ライセンスのレジストリ |
+| `agent/tools/pub_base/read_state.py` | 読み取り先行ライセンスのレジストリ、`registry.db` に永続化 |
 | `agent/tools/pub_base/shadow_git.py` | 共有 shadow store + プロジェクト別 ref、自動スナップショット、復元、履歴読み取り |
 | `agent/tools/subagent/isolation/worktree.py` | ダーティなベースライン、auto-init と拒否リスト、worktree ライフサイクル |
 | `agent/tools/subagent/isolation/materialize.py` | 無視・未追跡パスの物化 |

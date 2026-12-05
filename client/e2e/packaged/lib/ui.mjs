@@ -12,6 +12,14 @@ function cssString(value) {
   return String(value).replace(/\\/g, '\\\\').replace(/"/g, '\\"');
 }
 
+export function isStaleElement(error) {
+  const name = String(error?.name || '');
+  const message = String(error?.message || '').toLowerCase();
+  return (
+    name.includes('StaleElementReference') || message.includes('stale element') || message.includes('was not found')
+  );
+}
+
 export class Ui {
   /**
    * @param {import('selenium-webdriver').WebDriver} driver
@@ -24,9 +32,19 @@ export class Ui {
   }
 
   async find(css, timeout = this.timeout) {
-    const element = await this.driver.wait(until.elementLocated(By.css(css)), timeout, `element not found: ${css}`);
-    await this.driver.wait(until.elementIsVisible(element), timeout, `element not visible: ${css}`);
-    return element;
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const element = await this.driver.wait(until.elementLocated(By.css(css)), timeout, `element not found: ${css}`);
+        await this.driver.wait(until.elementIsVisible(element), timeout, `element not visible: ${css}`);
+        return element;
+      } catch (error) {
+        lastError = error;
+        if (!isStaleElement(error)) throw error;
+        await sleep(150);
+      }
+    }
+    throw lastError;
   }
 
   async findAll(css) {
@@ -43,13 +61,27 @@ export class Ui {
     throw new Error(`no elements matched: ${css}`);
   }
 
+  async _clickLocated(locate) {
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const element = await locate();
+        // WebKitWebDriver's native click can silently miss Vue's handler when
+        // a transparent overlay owns the coordinates; a DOM click is the same
+        // user-visible action and works across WebKitGTK versions.
+        await this.driver.executeScript('arguments[0].click()', element);
+        return element;
+      } catch (error) {
+        lastError = error;
+        if (!isStaleElement(error)) throw error;
+        await sleep(150);
+      }
+    }
+    throw lastError;
+  }
+
   async click(css) {
-    const element = await this.find(css);
-    // WebKitWebDriver's native click can silently miss Vue's handler when a
-    // transparent overlay owns the coordinates; a DOM click is the same
-    // user-visible action and works across WebKitGTK versions.
-    await this.driver.executeScript('arguments[0].click()', element);
-    return element;
+    return this._clickLocated(() => this.find(css));
   }
 
   async clickText(text, tag = 'button') {
@@ -58,13 +90,9 @@ export class Ui {
       tag === '*'
         ? `//*[normalize-space(.)=${literal}]`
         : `//${tag}[normalize-space(.)=${literal}] | //*[@role='button'][normalize-space(.)=${literal}]`;
-    const element = await this.driver.wait(
-      until.elementLocated(By.xpath(xpath)),
-      this.timeout,
-      `clickable text not found: ${text}`
+    return this._clickLocated(() =>
+      this.driver.wait(until.elementLocated(By.xpath(xpath)), this.timeout, `clickable text not found: ${text}`)
     );
-    await this.driver.executeScript('arguments[0].click()', element);
-    return element;
   }
 
   /** Click the first visible element whose trimmed text equals *text* (any tag). */
@@ -225,6 +253,11 @@ export class Ui {
 
   async execute(script, ...args) {
     return this.driver.executeScript(script, ...args);
+  }
+
+  /** Async script variant for IndexedDB fixture writes. */
+  async executeAsync(script, ...args) {
+    return this.driver.executeAsyncScript(script, ...args);
   }
 
   async screenshot(name) {

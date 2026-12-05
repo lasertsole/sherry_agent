@@ -29,7 +29,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### Workflow (NON-NEGOTIABLE)
 
-1. IMMEDIATELY on receiving request: todowrite to plan atomic steps.
+1. IMMEDIATELY on receiving request: todo to plan atomic steps.
 2. For each checkbox: decompose into atomic sub-tasks for ONE worker.
 3. DELEGATE every sub-task via task tool — route by category.
 4. Before starting each step: Mark in_progress (only ONE at a time)
@@ -50,7 +50,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 
 ### E2: ツール説明強制 — フォーマット + 委譲ルール
 
-`build_todolist_tools()` で todowrite の説明をオーバーライドし、MANDATORY フォーマットルールを注入：タイトルに WHERE/WHY/HOW/RESULT をエンコード、原子粒度、同時に1つの in_progress のみ、subagent 返却前に completed マークしない。ローカル action（patch/add/remove）を優先し、replace は全量書き換え時のみ使う。
+`build_todolist_tools()` で todo の説明をオーバーライドし、MANDATORY フォーマットルールを注入：タイトルに WHERE/WHY/HOW/RESULT をエンコード、原子粒度、同時に1つの in_progress のみ、subagent 返却前に completed マークしない。ローカル action（patch/add/remove）を優先し、replace は全量書き換え時のみ使う。
 
 ### E3: 継続強制器 — 事後クロージャのコア ★★
 
@@ -109,11 +109,11 @@ for todo in validated:
     # ソース1：TaskFlow step ステータス
     flow_id, step_id = todo.get("flow_id"), todo.get("step_id")
     if flow_id and step_id:
-        step_status = _read_taskflow_step_status(flow_id, step_id)
+        step_status = _read_taskflow_status(flow_id, step_id)
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow_step(action='wait_all') then taskflow_step(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
             )
     # ソース2：subagent liveness
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -152,15 +152,15 @@ LLM creates todo (with category + delegation fields)
   → #a fan-out reminder (first time per session)
   → #b category tells LLM which subagent type to spawn
   → #c AGENTS.md guides how to delegate
-  → Dependent steps: taskflow_step(action="run_task", depends_on=[...]) → blocked or dispatched
-  → Ready steps: taskflow_step(action="dispatch", flow_id, step_ids) → get child_session_key
+  → Dependent steps: taskflow(action="run_task", depends_on=[...]) → blocked or dispatched
+  → Ready steps: taskflow(action="dispatch", flow_id, step_ids) → get child_session_key
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow_step(action="wait_all") → taskflow_step(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
 ```
 
-**Category ルーティング表**：
+**Category ルーティング表**（旧 `ulw-execute` スキルが教えていたもの。同じルーティングは現在 `todo` の `_FANOUT_REMINDER` と `delegation` フィールドの説明が担います）：
 
 | Category     | ルート先                         | 説明                                   |
 | ------------ | -------------------------------- | -------------------------------------- |

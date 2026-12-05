@@ -48,8 +48,7 @@ class TestBuiltinDefinitions:
             "read_file",
             "search_files",
             "terminal",
-            "web_search",
-            "web_fetch",
+            "web",
             "message_search",
             "skill_view",
             "skill_list",
@@ -103,8 +102,7 @@ class TestBuiltinDefinitions:
             "read_file",
             "search_files",
             "terminal",
-            "web_search",
-            "web_fetch",
+            "web",
             "message_search",
             "skill_view",
             "skill_list",
@@ -114,7 +112,7 @@ class TestBuiltinDefinitions:
             "share_finding",
             "peers_findings",
         ]
-        assert "web_fetch" in definition.tools
+        assert "web" in definition.tools
         assert not {"write_file", "patch_file", "python_repl"} & set(definition.tools or [])
 
 

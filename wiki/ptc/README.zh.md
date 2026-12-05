@@ -4,7 +4,7 @@
 
 > 本文是[子代理设计页](../subagent/README.zh.md)（让 `execute_code` 仅归 executor 的两轴角色模型）、[子代理系统 README](../../agent/tools/subagent/README.zh.md)（角色表中列出该工具的运行时与 API 参考）与[工具沙箱页](../sandbox/README.zh.md)（`terminal`、`python_repl` 与 PTC 的 `execute_code` 所解析的隔离栈）的设计层姊妹篇。本页记录 PTC 是什么、脚本为何在独立进程中执行、它如何抵达真实工具、这层约束真正保证了什么，以及在哪些地方它诚实地弱于 OS 沙箱。
 
-事实来源：`agent/tools/ptc/**`、`config/features/agent_side/ptc.py`、`config/features/agent_side/tools_timeouts.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py` 与 `tests/agent/tools/ptc/**`。下文每一条陈述均已对照该源码核实。
+事实来源：`agent/tools/ptc/**`、`agent/middlewares/summarization/ptc_todo_synthesis.py`、`config/features/agent_side/ptc.py`、`config/features/agent_side/tools_timeouts.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`tests/agent/tools/ptc/**` 与 `tests/agent/middlewares/test_ptc_todo_synthesis.py`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
 
@@ -64,7 +64,7 @@ executor child agent
 
 ## 🔌 协议与产物
 
-七个模块，各担一责：
+八个模块，各担一责：
 
 | 产物 | 职责 |
 |------|------|
@@ -75,6 +75,7 @@ executor child agent
 | `builtins.py` | 持有子进程的精简 builtin 命名空间与导入白名单，并把两者渲染进包装脚本 |
 | `scripts.py` | 在 skill 顶层 `scripts/` 下解析 `ptc__<plan_key>__<step_id>.py`；歧义、越界、超大都 fail-open |
 | `compiler.py` | 把一个 step 的已验证证据变成重放源码；只做静态导入/语法校验，绝不执行脚本 |
+| `ptc_todo_synthesis.py` | standalone todolist 没有子代理 handoff 时，从主 agent trajectory 合成 `success_steps`；diff `todo` 结果并按 todo 窗口分段工具 |
 
 线协议是双向的、每行一个 JSON 对象：
 
@@ -120,6 +121,12 @@ TaskFlow step spawn
 
 **已知限制。** 仅 executor，保持 PTC 角色边界。MVP 不做跨 step 重试的 journal：重新 spawn 可能重复脚本副作用。plan/代码变化后脚本可能过期；观察开关就是为了先量化这一点。PTC 处理工具调用级预跑；LDW 负责 step 级 journal 重放。
 
+### standalone todolist 合成
+
+当计划只用了 `todo`、没有子代理 handoff 时，`_compile_ptc_scripts` 会回退到 `ptc_todo_synthesis.synthesize_todo_success_steps(session_id)`。它读取主 agent trajectory，比较相邻的 `todo` 结果（回读的 todo 列表带稳定 `todo_id`，且能忽略尾随的 fan-out 提醒），再把每个 todo 从 `in_progress` 到 `done` / `completed` 之间的非 `todo` 工具归入该 todo 的窗口。每个工具生成一条 `success_step`：`step_id=todo-<id>`、`step` 为 todo 内容、`flow_id=""`，随后进入未改动的 `compile_step_script`。
+
+这里只编译、不立即预跑：standalone todolist 不 spawn 子代理，因此当下不会触发 PTC prefill。脚本写入 PTC 命名空间（`ptc__<plan_key>__todo-<id>.py`），若该步骤之后变成 TaskFlow step 且 `step_id` 匹配，就会被命中。带 `flow_id` 的 todo 会被忽略。解析全程 fail-open——trajectory 读不到或 payload 非标准时，就不写脚本。
+
 ## 🔒 安全模型
 
 以下控制属于能力削减，而非 OS 边界——诚实定位见[限制](#-限制)。
@@ -144,7 +151,7 @@ TaskFlow step spawn
 | `ptc_max_tool_calls` | 50 | 单个脚本在触发预算错误前可派发的工具调用数 |
 | `ptc_max_stdout_bytes` | 50000 | 截断之前保留的子进程 stdout 字节数 |
 | `ptc_max_stderr_bytes` | 10000 | 截断之前保留的子进程 stderr 字节数 |
-| `ptc_allowed_tools` | `read_file`、`write_file`、`patch_file`、`terminal`、`search_files`、`web_search` | 与子进程可用工具求交的白名单 |
+| `ptc_allowed_tools` | `read_file`、`write_file`、`patch_file`、`terminal`、`search_files`、`web` | 与子进程可用工具求交的白名单 |
 | `ptc_prefill_enabled` | `False` | 启用 skill review 脚本编译与 spawn 侧 PTC 预跑；观察期保持关闭 |
 | `extraction.flow_extraction_enabled`（预设角色 → 高级） | `True` | 面向用户的流程复用开关；全局控制编译半边（PTC + LDW），会话侧只读。重放已存在的脚本不受此开关限制 |
 | `ptc_script_max_bytes` | `20480` | 从 skill `scripts/` 读取的脚本大小上限 |
@@ -191,7 +198,8 @@ TaskFlow step spawn
 | 重放 calls_log：成功、工具异常、错误结果、预算失败、JSON-safe 预览 | `tests/agent/tools/ptc/test_calls_log.py` |
 | 重放查找：唯一/无/歧义/嵌套/symlink/非法/超大 | `tests/agent/tools/ptc/test_replay_scripts.py` |
 | 重放编译：JSON 契约、静态校验、重试 | `tests/agent/tools/ptc/test_compiler.py` |
-| skill-review 编译交接：owning skill、skip、禁用开关 | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| skill-review 编译交接：owning skill、skip、禁用开关、trajectory 回退 | `tests/agent/middlewares/test_skill_review_ptc_compile.py` |
+| PTC todo 合成：trajectory 窗口、LIFO 归属、畸形/读失败 fail-open | `tests/agent/middlewares/test_ptc_todo_synthesis.py` |
 | spawn 预跑：executor gate、成功跳过、schema miss、React 进度 | `tests/agent/tools/subagent/test_ptc_prefill.py` |
 | 密闭重放端到端：skill 脚本经真实 PTC 子进程 + prefill 执行 | `tests/full/test_ptc_replay_e2e.py` |
 | 真实 LLM 端到端：executor 子代理选择 `execute_code` 并经 RPC 读取文件 | `tests/agent/tools/subagent/test_ptc_executor_e2e.py` |

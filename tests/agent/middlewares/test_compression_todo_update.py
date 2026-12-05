@@ -12,7 +12,7 @@ Covers:
 - prompt content (discarded slice + current todos + replacement rules),
 - ``_BackgroundReviewLimitTool(allowed_metadata_key=...)`` metadata gate (and the legacy
   ``nudge`` metadata rule non-regression),
-- full-fork isolation (derived session key, main-session-bound ``todowrite``
+- full-fork isolation (derived session key, main-session-bound ``todo``
   shim, no checkpointer / message leakage).
 """
 
@@ -539,7 +539,7 @@ class TestUpdateTodosFromCompaction:
         assert "I finished shipping" in combined
         assert "<discarded_conversation>" in human_content
         assert "<current_todos>" in human_content
-        assert "todowrite" in combined
+        assert "todo" in combined
         assert "only tool available" in combined
         assert "full replacement" in combined
         assert "ACTUAL progress" in combined
@@ -547,7 +547,7 @@ class TestUpdateTodosFromCompaction:
         assert "cancelled" in combined
         assert captured_kwargs[0]["allowed_metadata_key"] == _COMPRESSION_TODO_METADATA_KEY
         fork_tools = captured_kwargs[0]["tools"]
-        assert [t.name for t in fork_tools] == ["todowrite"]
+        assert [t.name for t in fork_tools] == ["todo"]
         assert fork_tools[0].metadata.get("todo_update") is True
         assert fork_tools[0].metadata.get("scope") == "main_only"
 
@@ -664,16 +664,15 @@ async def _ok_handler(request: Any) -> ToolMessage:
 
 
 class TestBackgroundReviewLimitToolMetadataKey:
-    def test_real_todowrite_carries_marker_and_todoread_does_not(self) -> None:
+    def test_real_todo_carries_marker_and_plain_tools_do_not(self) -> None:
         tools = {t.name: t for t in build_todolist_tools()}
 
-        assert tools["todowrite"].metadata.get("todo_update") is True
-        assert tools["todowrite"].metadata.get("scope") == "main_only"
-        assert "todo_update" not in (tools["todoread"].metadata or {})
-        assert tools["todoread"].metadata.get("scope") == "main_only"
+        assert list(tools) == ["todo"]
+        assert tools["todo"].metadata.get("todo_update") is True
+        assert tools["todo"].metadata.get("scope") == "main_only"
 
     @pytest.mark.asyncio
-    async def test_real_todowrite_passes_the_gate(self) -> None:
+    async def test_real_todo_passes_the_gate(self) -> None:
         tools = {t.name: t for t in build_todolist_tools()}
         gate = _BackgroundReviewLimitTool(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
         handled: list[str] = []
@@ -682,17 +681,14 @@ class TestBackgroundReviewLimitToolMetadataKey:
             handled.append(request.tool_call["name"])
             return await _ok_handler(request)
 
-        result = await gate.awrap_tool_call(
-            _tool_request("todowrite", tools["todowrite"].metadata), handler
-        )
+        result = await gate.awrap_tool_call(_tool_request("todo", tools["todo"].metadata), handler)
 
         assert isinstance(result, ToolMessage)
         assert result.status == "success"
-        assert handled == ["todowrite"]
+        assert handled == ["todo"]
 
     @pytest.mark.asyncio
-    async def test_todoread_and_untagged_tools_are_denied(self) -> None:
-        tools = {t.name: t for t in build_todolist_tools()}
+    async def test_untagged_and_wrongly_tagged_tools_are_denied(self) -> None:
         gate = _BackgroundReviewLimitTool(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
         handled: list[str] = []
 
@@ -701,10 +697,10 @@ class TestBackgroundReviewLimitToolMetadataKey:
             return await _ok_handler(request)
 
         cases = (
-            ("todoread", tools["todoread"].metadata),
             ("terminal", {}),
-            ("todowrite", {"todo_update": False}),
-            ("todowrite", {"todo_update": 1}),
+            ("todo", {}),
+            ("todo", {"todo_update": False}),
+            ("todo", {"todo_update": 1}),
         )
         for name, metadata in cases:
             result = await gate.awrap_tool_call(_tool_request(name, metadata), handler)
@@ -754,7 +750,7 @@ class TestBackgroundReviewLimitToolMetadataKey:
 
 
 class _StubTodoUpdateModel(BaseChatModel):
-    """Emits one ``todowrite`` call, then a final message after its result."""
+    """Emits one ``todo`` call, then a final message after its result."""
 
     @property
     def _llm_type(self) -> str:
@@ -779,7 +775,7 @@ class _StubTodoUpdateModel(BaseChatModel):
                         content="",
                         tool_calls=[
                             {
-                                "name": "todowrite",
+                                "name": "todo",
                                 "args": {
                                     "todos": [
                                         {
@@ -799,7 +795,7 @@ class _StubTodoUpdateModel(BaseChatModel):
 
 
 class _FailingAfterToolModel(_StubTodoUpdateModel):
-    """Executes the todowrite call, then raises on the follow-up model call."""
+    """Executes the todo call, then raises on the follow-up model call."""
 
     @property
     def _llm_type(self) -> str:
@@ -988,20 +984,20 @@ class TestForkIsolation:
 
 
 # ---------------------------------------------------------------------------
-# todowrite shim: schema derived from the real tool
+# todo shim: schema derived from the real tool
 # ---------------------------------------------------------------------------
 
 
 class TestTodowriteShim:
     def test_shim_reuses_real_schema_and_description(self) -> None:
-        real = {t.name: t for t in build_todolist_tools()}["todowrite"]
+        real = {t.name: t for t in build_todolist_tools()}["todo"]
         shim = review_mod._build_main_session_todowrite("sess-shim")
         real_schema = real.args_schema
         shim_schema = shim.args_schema
         assert isinstance(real_schema, type) and issubclass(real_schema, BaseModel)
         assert isinstance(shim_schema, type) and issubclass(shim_schema, BaseModel)
 
-        assert shim.name == real.name == "todowrite"
+        assert shim.name == real.name == "todo"
         assert shim.description == real.description
         assert shim_schema is real_schema
         assert set(shim_schema.model_fields) == set(real_schema.model_fields)
@@ -1011,7 +1007,7 @@ class TestTodowriteShim:
         assert shim.handle_tool_error is True
 
     def test_shim_preserves_injected_state_annotation(self) -> None:
-        real = {t.name: t for t in build_todolist_tools()}["todowrite"]
+        real = {t.name: t for t in build_todolist_tools()}["todo"]
         shim = review_mod._build_main_session_todowrite("sess-shim")
         real_schema = real.args_schema
         shim_schema = shim.args_schema

@@ -16,7 +16,6 @@ import { onActivated, onDeactivated, ref, watch } from 'vue';
 import type { Ref } from 'vue';
 import type { MessageItem } from '~/pages/home/type';
 import type { ChatController } from './messages';
-import type { LoadSessionHistory } from './use-session-lifecycle';
 
 /** The composer methods this slice drives (the input box's exposed surface). */
 export interface ActivationChatInput {
@@ -56,7 +55,7 @@ export interface SessionActivationDeps {
    * Fetch history + the running turn's snapshot in one round trip. The page
    * renders a chat skeleton while this promise is pending on an empty list.
    */
-  syncHistory: (sid: string, options?: NonNullable<Parameters<LoadSessionHistory>[1]>) => Promise<void> | void;
+  syncHistory: (sid: string) => Promise<void> | void;
   /** Re-raise a still-pending approval card. */
   restorePendingHitl: (sid: string) => unknown;
   /** Initialize the session's shared stores (plan snapshot, TaskFlow board). */
@@ -155,7 +154,7 @@ export function useSessionActivation(deps: SessionActivationDeps) {
     const skeletonTimer = setTimeout(() => {
       if (seq === historyLoadSeq) isHistoryLoading.value = true;
     }, 200);
-    void Promise.resolve(deps.syncHistory(sid, { fullHistory: true })).finally(() => {
+    void Promise.resolve(deps.syncHistory(sid)).finally(() => {
       clearTimeout(skeletonTimer);
       // A newer load may already own the flag; only the latest settles it.
       if (seq === historyLoadSeq) isHistoryLoading.value = false;

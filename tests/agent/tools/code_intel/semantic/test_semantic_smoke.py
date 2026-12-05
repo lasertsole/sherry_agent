@@ -14,13 +14,14 @@ The reranker is optional: an unavailable reranker must degrade to cosine order
 
 from __future__ import annotations
 
-import resource
 from pathlib import Path
 
 import pytest
 
 from agent.tools.code_intel.semantic import SemanticSearch
 from config.features.agent_side import CODE_INTEL_SEMANTIC, CodeIntelConfig, CodeIntelSemanticConfig
+
+resource = pytest.importorskip("resource", reason="RSS guard needs the Unix resource module")
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(300)]
 

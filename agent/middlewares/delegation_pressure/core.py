@@ -3,17 +3,21 @@
 The counter is cumulative for ONE turn. Three advisory levels, never a block:
 
 - ``plan_nudge_after`` (5 reads) — the agent has read a lot without ever
-  planning: remind it to use ``todowrite`` (simple tasks) or
-  ``taskflow_flow(action="plan")`` (multi-step tasks). Only tools that are
+  planning: remind it to use ``todo`` (simple tasks) or
+  ``taskflow(action="plan")`` (multi-step tasks). Only tools that are
   actually registered are mentioned.
+- ``todo_count_escalate_after`` (7 todo items) — a ``todo``-only plan is
+  already a complexity signal: nudge once to upgrade it into a TaskFlow DAG
+  immediately, without waiting for more reads.
 - ``warn_after`` (7 reads) — delegate the remaining work. When the turn already
   dispatched TaskFlow steps, the message says "wait/dispatch, don't keep
-  reading" instead of naming ``sessions_spawn``.
+  reading" instead of naming ``sessions_spawn``; when it has a todo list but no
+  TaskFlow, it says to upgrade the todos into a TaskFlow DAG.
 - ``block_after`` (12 reads) — the escalated variant of the same split.
 
 A hand-off resets the counter: an accepted/pending ``sessions_spawn``, or a
-TaskFlow dispatch wave (``taskflow_step(action="dispatch")`` /
-``taskflow_flow(action="plan")`` auto-dispatch) — both spawn real children, so
+TaskFlow dispatch wave (``taskflow(action="dispatch")`` /
+``taskflow(action="plan")`` auto-dispatch) — both spawn real children, so
 the main agent may inspect/verify before a later cycle re-arms. A FAILED spawn
 or dispatch does not reset. ``after_agent`` resets everything at the turn
 boundary, including the plan-tracking flags: a new turn is a new task and must
@@ -54,9 +58,9 @@ __all__ = ["DelegationPressureGate"]
 _STATE_KEY = "delegation_pressure_state"
 
 #: Tools whose success means structured delegation happened. The grouped
-#: TaskFlow surface is ``taskflow_flow`` / ``taskflow_step``; ``taskflow_create``
-#: is the legacy alias kept for an older register.
-_TASKFLOW_TOOLS = frozenset({"taskflow_flow", "taskflow_step", "taskflow_create"})
+#: TaskFlow surface is ``taskflow``; ``taskflow_create`` is kept for an older
+#: internal register.
+_TASKFLOW_TOOLS = frozenset({"taskflow", "taskflow_create"})
 
 #: Successful dispatch texts (see ``taskflow_dispatch._taskflow_dispatch_locked``
 #: and ``taskflow_run_task``). An ``Error:`` answer never counts, even when it
@@ -78,7 +82,11 @@ class _PressureState:
     escalated: bool = False
     #: The one-time "plan first" nudge already fired this turn.
     plan_nudged: bool = False
-    #: ``todowrite`` was called this turn (planning happened).
+    #: The one-time "todo list is too large for solo execution" nudge.
+    todo_count_escalated: bool = False
+    #: Todo items observed at the most recent qualifying ``todo``.
+    todo_count: int = 0
+    #: ``todo`` was called this turn (planning happened).
     has_todowrite: bool = False
     #: A TaskFlow flow was created/planned this turn.
     has_taskflow: bool = False
@@ -116,9 +124,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
 
     def __init__(self) -> None:
         super().__init__()
-        self._pressure_tools = frozenset(DELEGATION_PRESSURE["pressure_tools"])
-        self._excluded_tools = frozenset(DELEGATION_PRESSURE["excluded_tools"])
-        #: (has todowrite, has taskflow_*) — built lazily: constructing the
+        #: (has todo, has taskflow_*) — built lazily: constructing the
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
 
@@ -134,7 +140,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         state_register_mem.set_state(session_id, _STATE_KEY, state)
 
     def _planning_tools(self) -> tuple[bool, bool]:
-        """Whether ``todowrite`` / ``taskflow_*`` are registered (cached once)."""
+        """Whether ``todo`` / a TaskFlow planning tool are registered (cached once)."""
         if self._tool_availability is None:
             try:
                 from agent.tools import build_main_tools
@@ -142,10 +148,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 tools = build_main_tools()
                 items = tools if isinstance(tools, list) else [tools]
                 names = {str(getattr(tool, "name", "")) for tool in items}
-                self._tool_availability = (
-                    "todowrite" in names,
-                    any(name.startswith("taskflow_") for name in names),
-                )
+                self._tool_availability = ("todo" in names, bool(names & _TASKFLOW_TOOLS))
             except Exception:  # noqa: BLE001 - availability is best-effort
                 logger.exception("DelegationPressureGate: tool availability probe failed")
                 self._tool_availability = (False, False)
@@ -181,13 +184,12 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         has_todowrite, has_taskflow = self._planning_tools()
         tips: list[str] = []
         if has_todowrite:
-            tips.append("- For simple tasks: use `todowrite` to track your steps.")
+            tips.append("- For simple tasks: use `todo` to track your steps.")
         if has_taskflow:
             tips.append(
                 "- For complex multi-step tasks with dependencies: use "
-                '`taskflow_flow(action="plan")` to create a structured DAG that '
-                "auto-creates a todo, dispatches steps to subagents, and tracks "
-                "completion."
+                '`taskflow(action="plan")` to create a structured DAG that '
+                "dispatches steps to subagents and tracks completion."
             )
         return (
             f"PLANNING NUDGE: You have made {calls} read/exploration calls "
@@ -198,15 +200,39 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "is simple enough."
         )
 
-    def _warn_message(self, calls: int, has_taskflow_dispatch: bool) -> str:
-        if has_taskflow_dispatch:
+    def _todo_count_escalate_message(self, todo_count: int) -> str:
+        """One-time upgrade hint for a large todo-only plan."""
+        _, has_taskflow = self._planning_tools()
+        if not has_taskflow:
+            return ""
+        return (
+            f"You created a todo list with {todo_count} items.\n"
+            "A task this large benefits from parallel delegation: "
+            '`taskflow(action="plan")` converts your todos into a DAG that '
+            "auto-dispatches each step to a subagent — you coordinate via "
+            "`wait_all` / `resume`, the subagents do the reading and editing.\n"
+            "This is advisory — continue with `todo` if the steps are quick "
+            "and sequential."
+        )
+
+    def _warn_message(self, calls: int, gate: _PressureState) -> str:
+        if gate.has_taskflow_dispatch:
             return (
                 f"You have made {calls} read calls while your TaskFlow subagents are "
                 "working.\nInstead of reading extensively yourself, consider:\n"
-                '- `taskflow_step(action="wait_all")` to wait for dispatched steps to '
+                '- `taskflow(action="wait_all")` to wait for dispatched steps to '
                 "complete.\n"
-                '- `taskflow_step(action="dispatch")` to dispatch more ready steps.\n'
+                '- `taskflow(action="dispatch")` to dispatch more ready steps.\n'
                 "Let your subagents do the reading — you focus on coordination."
+            )
+        if gate.has_todowrite and not gate.has_taskflow:
+            return (
+                f"You have made {calls} read calls with a todo list but no task delegation.\n"
+                "Your todo list tracks steps but does not parallelize them — you are "
+                "executing every step yourself.\n"
+                '`taskflow(action="plan")` converts your todos into a subagent DAG: '
+                "each step runs in a child agent, you collect results via `wait_all`.\n"
+                "This is advisory — tools remain available."
             )
         return (
             f"You have made {calls} read/exploration calls this turn.\n"
@@ -215,15 +241,25 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "implementation/test work. Tools remain available."
         )
 
-    def _escalated_message(self, calls: int, has_taskflow_dispatch: bool) -> str:
-        if has_taskflow_dispatch:
+    def _escalated_message(self, calls: int, gate: _PressureState) -> str:
+        if gate.has_taskflow_dispatch:
             return (
                 "[DELEGATION PRESSURE — ESCALATED]\n\n"
                 f"You have made {calls} read calls while TaskFlow subagents are "
                 "working.\nSTOP reading. Your subagents are doing the work.\n"
-                'Call `taskflow_step(action="wait_all")` to wait for results, then '
-                '`taskflow_step(action="resume")` to inject them.\n'
+                'Call `taskflow(action="wait_all")` to wait for results, then '
+                '`taskflow(action="resume")` to inject them.\n'
                 "Do not continue reading on your own."
+            )
+        if gate.has_todowrite and not gate.has_taskflow:
+            return (
+                "[DELEGATION PRESSURE — ESCALATED]\n\n"
+                f"You have made {calls} read calls while executing a todo list yourself.\n"
+                "STOP doing all the work alone.\n"
+                '`taskflow(action="plan")` dispatches each todo step to a subagent — '
+                "you collect results, not read every file.\n"
+                "Tools remain available, but continuing to execute every step alone "
+                "will waste the turn's time budget."
             )
         return (
             "[DELEGATION PRESSURE — ESCALATED]\n\n"
@@ -236,8 +272,14 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "instead of delegating will waste the turn's time budget."
         )
 
-    def _excluded(self, name: str) -> bool:
-        return name in self._excluded_tools or name.startswith("browser_")
+    @staticmethod
+    def _pressure_value(tool: Any) -> str:
+        """Read ``delegation_pressure`` from the tool's own metadata."""
+        meta = getattr(tool, "metadata", None)
+        return str(meta.get("delegation_pressure", "")) if isinstance(meta, dict) else ""
+
+    def _excluded(self, tool: Any) -> bool:
+        return self._pressure_value(tool) == "exclude"
 
     @staticmethod
     def _spawn_accepted(result: Any) -> bool:
@@ -281,11 +323,11 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         session_id = str((request.state or {}).get("session_id") or "")
         if not _active(session_id):
             return None
-        name = str(request.tool_call.get("name") or "")
-        if self._excluded(name):
+        tool = getattr(request, "tool", None)
+        if self._excluded(tool):
             return None
-        state = self._get(session_id)
-        if name in self._pressure_tools:
+        if self._pressure_value(tool) == "count":
+            state = self._get(session_id)
             state.read_calls += 1
             self._save(session_id, state)
         return None  # never refuse — the gate advises, never blocks
@@ -297,13 +339,33 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         name = str(request.tool_call.get("name") or "")
         state = self._get(session_id)
 
-        if name == "todowrite":
+        if name == "todo":
             if not state.has_todowrite:
                 state.has_todowrite = True
                 self._save(session_id, state)
+            status = str(getattr(result, "status", "") or "").lower()
+            if (
+                status not in {"error", "failed"}
+                and not state.has_taskflow
+                and not state.todo_count_escalated
+            ):
+                # A large todo list is a direct complexity signal: nudge at
+                # todo return time rather than waiting for more reads.
+                try:
+                    from agent.tools.todolist.registry.store_sqlite import get_todos_sync
+
+                    state.todo_count = len(get_todos_sync(session_id) or [])
+                    if state.todo_count >= int(DELEGATION_PRESSURE["todo_count_escalate_after"]):
+                        state.todo_count_escalated = True
+                except Exception:  # noqa: BLE001 - best-effort advisory signal
+                    logger.debug("DelegationPressureGate: todo count query failed")
+            self._save(session_id, state)
         elif name in _TASKFLOW_TOOLS:
             if not state.has_taskflow:
                 state.has_taskflow = True
+            # Once a structured plan exists, a pending todo-size hint is stale
+            # even if this call did not dispatch anything yet.
+            state.todo_count_escalated = False
             dispatched = self._taskflow_dispatched(result)
             if dispatched:
                 state.has_taskflow_dispatch = True
@@ -315,6 +377,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 state.read_calls = 0
                 state.warned = False
                 state.escalated = False
+                state.todo_count_escalated = False
                 self._save(session_id, state)
                 logger.info(
                     "DelegationPressureGate: TaskFlow dispatch reset the pressure count session={}",
@@ -386,16 +449,22 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 self._save(session_id, gate)
                 return {"messages": [self._directive(self._plan_message(gate.read_calls))]}
 
+            # 1.5. Todo-count escalation: a large todo-only plan is a
+            #      direct complexity signal and fires as soon as the todo list
+            #      is written, not after the read thresholds.
+            if not gate.has_taskflow and gate.todo_count_escalated:
+                gate.todo_count_escalated = False  # one injection per latch
+                self._save(session_id, gate)
+                msg = self._todo_count_escalate_message(gate.todo_count)
+                if msg:
+                    return {"messages": [self._directive(msg)]}
+
             # 2. Escalated warn (highest threshold, checked first as before).
             if gate.read_calls >= DELEGATION_PRESSURE["block_after"] and not gate.escalated:
                 gate.escalated = True
                 self._save(session_id, gate)
                 return {
-                    "messages": [
-                        self._directive(
-                            self._escalated_message(gate.read_calls, gate.has_taskflow_dispatch)
-                        )
-                    ]
+                    "messages": [self._directive(self._escalated_message(gate.read_calls, gate))]
                 }
 
             # 3. Ordinary warn.
@@ -406,13 +475,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             ):
                 gate.warned = True
                 self._save(session_id, gate)
-                return {
-                    "messages": [
-                        self._directive(
-                            self._warn_message(gate.read_calls, gate.has_taskflow_dispatch)
-                        )
-                    ]
-                }
+                return {"messages": [self._directive(self._warn_message(gate.read_calls, gate))]}
         except Exception:  # noqa: BLE001
             logger.exception("DelegationPressureGate: before_model failed; continuing")
         return None

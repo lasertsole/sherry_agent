@@ -483,7 +483,7 @@ def _build_taskflow_block(session_id: str) -> str:
                         ids = ",".join(f"'{step.get('step_id', '?')}'" for step in failed)
                         hints.append(
                             f"dispatch failed: {_ready_step_items(failed)} — retry via "
-                            f"taskflow_step(action='dispatch', step_ids=[{ids}])"
+                            f"taskflow(action='dispatch', step_ids=[{ids}])"
                         )
                     if pending:
                         hints.append(f"pending auto-dispatch: {len(pending)} step(s)")
@@ -561,6 +561,29 @@ def _read_text(path: Path) -> str:
 _WORKSPACE_STATE_KEY = "workspace"
 
 
+def _skills_suppressed(session_id: str | None) -> bool:
+    """Whether this session drops the skills index from the prompt (eval-only).
+
+    ``SHERRY_EVAL_SLIM_PROMPT`` writes ``StateKey.WORKSPACE_SKIP_SKILLS`` when an
+    external benchmark binds its session, so a benchmark run does not pay for
+    skill descriptions the task never uses. Read mem-first with the durable
+    mirror, like the other prompt switches; fail-open (a broken read keeps the
+    skills, the product behaviour).
+    """
+    if not session_id:
+        return False
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        value = state_register_mem.get_state(session_id, StateKey.WORKSPACE_SKIP_SKILLS, None)
+        if value is None:
+            value = state_register_db.get_state(session_id, StateKey.WORKSPACE_SKIP_SKILLS, None)
+        return bool(value)
+    except Exception:  # noqa: BLE001 - an optional switch must never break the prompt
+        logger.debug("prompt builder: skip-skills flag read failed", exc_info=True)
+        return False
+
+
 def _read_static_files(selected_file_names: list[str] | None) -> list[str]:
     """Read the static workspace files into a list of text blocks.
 
@@ -591,19 +614,25 @@ def build_system_prompt(
     # second source, and it is EXACT: a session that unchecked everything gets an
     # empty index, not every skill back. An explicit argument outranks it (the
     # caller knows best), and `None` on both sides keeps today's behaviour.
-    selection = selected_skill_names
-    if selection is None and session_id:
-        from runtime.session.agent_config_view import session_skill_names
+    # Eval-only slim prompt: a benchmark session asks for no skill index at all
+    # (the tools' own schemas describe the work), which also drops the usage
+    # block that would point at skills the prompt no longer lists.
+    suppress_skills = _skills_suppressed(session_id)
+    skill_paths: str = ""
+    if not suppress_skills:
+        selection = selected_skill_names
+        if selection is None and session_id:
+            from runtime.session.agent_config_view import session_skill_names
 
-        selection = session_skill_names(session_id)
-    if selection is not None:
-        # The media chain (image/audio/video → text, text → image) is REQUIRED:
-        # a session config may not drop it, and a register value written before
-        # the rule existed cannot either — same guard as the required tools.
-        from skills.loader import REQUIRED_SKILLS
+            selection = session_skill_names(session_id)
+        if selection is not None:
+            # The media chain (image/audio/video → text, text → image) is REQUIRED:
+            # a session config may not drop it, and a register value written before
+            # the rule existed cannot either — same guard as the required tools.
+            from skills.loader import REQUIRED_SKILLS
 
-        selection = sorted(set(selection) | REQUIRED_SKILLS)
-    skill_paths: str = get_skills_text(selection, caller_scope="main", exact=selection is not None)
+            selection = sorted(set(selection) | REQUIRED_SKILLS)
+        skill_paths = get_skills_text(selection, caller_scope="main", exact=selection is not None)
 
     # --- Workspace persona block --------------------------------------
     # Why the workspace snapshot is frozen per session:
@@ -669,7 +698,10 @@ def build_system_prompt(
     # keeps its builder above (``_build_todo_block`` etc.) — only the delivery
     # changed. This prompt is therefore safe to CACHE per session, which is
     # exactly what ``system_prompt_injection`` does.
-    parts = [*file_paths, skill_paths, SKILL_REFERENCE_BLOCK, FILE_REFERENCE_BLOCK]
+    parts = [*file_paths]
+    if not suppress_skills:
+        parts.extend([skill_paths, SKILL_REFERENCE_BLOCK])
+    parts.append(FILE_REFERENCE_BLOCK)
 
     # --- Expert-team host block (opt-in) --------------------------------
     # A session bound to an expert team carries its coordination persona in

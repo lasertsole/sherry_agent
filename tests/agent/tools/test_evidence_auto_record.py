@@ -167,7 +167,7 @@ def test_python_repl_records_test_evidence(ledger_path, monkeypatch):
     monkeypatch.setattr(
         python_repl,
         "_run_with_timeout",
-        lambda command, timeout, sandbox, cwd=None, writable_roots=None, session_id="": (
+        lambda command, timeout, sandbox, cwd=None, writable_roots=None, session_id="", **_kwargs: (
             "ok",
             True,
         ),
@@ -185,7 +185,10 @@ def test_python_repl_non_verification_not_recorded(ledger_path, monkeypatch):
     monkeypatch.setattr(
         python_repl,
         "_run_with_timeout",
-        lambda command, timeout, sandbox, cwd=None, writable_roots=None, session_id="": ("2", True),
+        lambda command, timeout, sandbox, cwd=None, writable_roots=None, session_id="", **_kwargs: (
+            "2",
+            True,
+        ),
     )
     tool = python_repl.build_python_repl_tool()
 

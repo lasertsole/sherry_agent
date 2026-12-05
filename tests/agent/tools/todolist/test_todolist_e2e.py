@@ -1,6 +1,6 @@
 """Full-stack E2E tests for the todolist planning layer.
 
-This suite drives the REAL todowrite/todoread tools through the REAL
+This suite drives the REAL todo tools through the REAL
 ``TodoService`` (transition barrier + default-downgrade), the REAL SQLite
 store, the REAL ``build_system_prompt`` dynamic blocks (todo / boulder /
 taskflow / continuity), the REAL task-intent middleware, the REAL continuation
@@ -15,7 +15,7 @@ external boundaries:
 * the continuation fire-and-forget auto-turn sink (a spy).
 
 All persistence is redirected to ``tmp_path`` (todos.db, taskflow_registry.db,
-memory/, session_continuity/) and every module-level ledger (todowrite
+memory/, session_continuity/) and every module-level ledger (todo
 reminder, intent arming, continuation stagnation) is reset per test, so the tests are
 order-independent and touch no real repo state.
 """
@@ -45,9 +45,9 @@ from runtime import hooks
 
 pytestmark = [pytest.mark.integration]
 
-# The todowrite module's module-level reminder ledger. sys.modules keys are
+# The todo module's module-level reminder ledger. sys.modules keys are
 # exact and immune to the package re-export shadowing (tools/__init__ binds the
-# tool object under the name ``todowrite``).
+# tool object under the name ``todo``).
 _TODOWRITE_MODULE = sys.modules["agent.tools.todolist.tools.todowrite"]
 
 # The four dynamic prompt block headers this suite verifies end-to-end.
@@ -111,7 +111,7 @@ def _flow_tools() -> dict[str, Any]:
 
 
 def _parse_todowrite(output: str) -> list[dict]:
-    """Parse a todowrite JSON result, tolerating the first-call reminder suffix."""
+    """Parse a todo JSON result, tolerating the first-call reminder suffix."""
     return json.loads(output.replace(_FANOUT_REMINDER, ""))
 
 
@@ -142,7 +142,7 @@ def _build_prompt(session_id: str | None) -> str:
 
 
 async def _write_todos(tools: dict[str, Any], session_id: str, todos: list[dict]) -> str:
-    return await tools["todowrite"].coroutine(todos=todos, session_id=session_id)
+    return await tools["todo"].coroutine(todos=todos, session_id=session_id)
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +175,7 @@ def _reset_module_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     import agent.tools.memory as memory_module
     from agent.tools.todolist import stagnation_tracker as st
 
-    # todowrite's once-per-session fan-out reminder.
+    # todo's once-per-session fan-out reminder.
     monkeypatch.setattr(_TODOWRITE_MODULE, "_reminded_sessions", set())
 
     # Intent arming ledger + a never-existing boulder (the repo has a real one!).
@@ -258,7 +258,7 @@ def spy_auto_turn() -> Iterator[list[tuple[str, HumanMessage]]]:
 class TestTodolistFullPipeline:
     @pytest.mark.asyncio
     async def test_e2e_create_plan_and_prompt(self, prompt_env: dict) -> None:
-        """Given a 3-item todowrite plan, When read back and prompted,
+        """Given a 3-item todo plan, When read back and prompted,
         Then the prompt carries ## Current Todo List with all 3 items."""
         tools = _tools()
         sid = "e2e-plan"
@@ -285,7 +285,7 @@ class TestTodolistFullPipeline:
 
         write_out = await _write_todos(tools, sid, plan)
         assert "Draft the design" in write_out
-        read_out = await tools["todoread"].coroutine(session_id=sid)
+        read_out = await tools["todo"].coroutine(action="read", session_id=sid)
         read_back = json.loads(read_out)
         assert [t["content"] for t in read_back] == [t["content"] for t in plan]
 
@@ -295,9 +295,9 @@ class TestTodolistFullPipeline:
             assert item["content"] in prompt
         assert "[◐]" in prompt and "[○]" in prompt
 
-        print("\n[EVIDENCE test_e2e_create_plan_and_prompt] todowrite output:")
+        print("\n[EVIDENCE test_e2e_create_plan_and_prompt] todo output:")
         print(write_out)
-        print("[EVIDENCE] todoread rows:")
+        print("[EVIDENCE] todo rows:")
         print(json.dumps(read_back, ensure_ascii=False, indent=2))
         print("[EVIDENCE] prompt todo block:")
         print(_block_text(prompt, "## Current Todo List"))
@@ -391,7 +391,7 @@ class TestTodolistFullPipeline:
         rows = await todo_store.get_todos(sid)
         assert rows[0]["status"] == "completed"
 
-        print("\n[EVIDENCE test_e2e_e4_barrier_taskflow_step_not_done] blocked reason:")
+        print("\n[EVIDENCE test_e2e_e4_barrier_taskflow_not_done] blocked reason:")
         print(str(excinfo.value))
         print("[EVIDENCE] taskflow resume result:")
         print(resumed)

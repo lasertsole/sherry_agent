@@ -229,3 +229,61 @@ async def test_a_clean_step_still_compiles_with_the_gate_on(monkeypatch, tmp_pat
 
     assert len(compiled) == 1
     assert len(writes) == 1
+
+
+@pytest.mark.asyncio
+async def test_compiles_from_trajectory_when_no_handoff_steps(monkeypatch) -> None:
+    """Standalone todolists have no subagent handoff; the trajectory fills the gap."""
+    before, after = _snapshots()
+    writes: list[tuple[str, str, str]] = []
+    compiled: list[dict] = []
+
+    async def _compile(**kwargs):
+        compiled.append(kwargs)
+        return "from sherry_tools import read_file\nprint(read_file(file_path='config.json'))\n"
+
+    def _write(name: str, file_path: str, content: str) -> dict:
+        writes.append((name, file_path, content))
+        return {"success": True}
+
+    async def _synthesize(session_id: str):
+        assert session_id == "sess-traj"
+        return [
+            {
+                "step_id": "todo-2",
+                "tool": "read_file",
+                "step": "read the config",
+                "flow_id": "",
+                "args": {"path": "config.json"},
+            }
+        ]
+
+    monkeypatch.setitem(reviews.PTC, "ptc_prefill_enabled", True)
+    monkeypatch.setattr(
+        "agent.middlewares.summarization.ptc_todo_synthesis.synthesize_todo_success_steps",
+        _synthesize,
+    )
+    monkeypatch.setattr("agent.tools.ptc.compiler.compile_step_script", _compile)
+    monkeypatch.setattr("agent.tools.skill_tools.skill_manage._write_file", _write)
+    monkeypatch.setattr(reviews, "_ptc_tool_signatures", lambda _allowed: ["read_file(file_path)"])
+
+    context = _context()
+    context["aggregated_handoff"]["success_steps"] = []
+    await reviews._compile_ptc_scripts(
+        context,
+        before,
+        after,
+        '{"status":"updated","skills":["my-skill"],"reason":"ok"}',
+        session_id="sess-traj",
+    )
+
+    assert len(compiled) == 1
+    assert compiled[0]["step_id"] == "todo-2"
+    assert compiled[0]["flow_id"] is None
+    assert writes == [
+        (
+            "my-skill",
+            f"scripts/ptc__{_PLAN_KEY}__todo-2.py",
+            "from sherry_tools import read_file\nprint(read_file(file_path='config.json'))\n",
+        )
+    ]

@@ -55,6 +55,8 @@ class EnterPlanModeTool(BaseTool):
     args_schema: type[BaseModel] = EnterPlanModeInput
     # idempotent: entering the mode has no side effects beyond a status write.
     metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
         "idempotent": True,
         "background_review": True,
         "side_effect_scope": "session",

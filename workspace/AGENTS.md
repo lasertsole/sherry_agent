@@ -32,7 +32,7 @@ Complete the work directly by default; decompose and delegate only when the task
 
 1. On receiving a request, decide: single-step or multi-step.
 2. Single-step and clear: execute directly; no todo or delegation needed.
-3. Multi-step: todowrite to plan atomic steps; for dependencies, register TaskFlow steps with `taskflow_step(action="run_task", depends_on=[...])`.
+3. Multi-step: todo to plan atomic steps; for dependencies, register TaskFlow steps with `taskflow(action="run_task", depends_on=[...])`.
 4. When delegating: spawn with `sessions_spawn` and store the returned `child_session_key` in the todo's `subagent_id` field.
 5. After a child returns: verify against the acceptance criteria, then mark completed; re-plan on failure.
 
@@ -42,14 +42,14 @@ Complete the work directly by default; decompose and delegate only when the task
 - delegation="subagent": multi-file, >100 lines, complex logic, parallelizable, or specialist work — delegate with `sessions_spawn`
 - Long external research (web pages, issues, upstream PRs, cross-repository lookups): spawn a read-only researcher with `sessions_spawn(functional_role="researcher")`; keep implementing and verifying a minimal local patch — do not let the research block the edit
 - Code edits, test writes and fixes may be done directly or delegated; choose the faster, more verifiable path
-- Declare dependencies with `taskflow_step(action="run_task", depends_on=[...])`; ready steps are auto-dispatched at plan time and on every resume, so you normally do not need to call dispatch manually. Only use `taskflow_step(action="dispatch")` to retry steps whose auto-dispatch spawn failed (shown as "dispatch failed" in the TaskFlow board); wait with `taskflow_step(action="wait_all")`
+- Declare dependencies with `taskflow(action="run_task", depends_on=[...])`; ready steps are auto-dispatched at plan time and on every resume, so you normally do not need to call dispatch manually. Only use `taskflow(action="dispatch")` to retry steps whose auto-dispatch spawn failed (shown as "dispatch failed" in the TaskFlow board); wait with `taskflow(action="wait_all")`
 
 ### Transition Barrier (CRITICAL)
 
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its TaskFlow step is not `done`
   (step status `blocked`/`ready`/`dispatched` all mean "not finished")
-- Wait for subagent to return AND to inject its result via taskflow_step(action="resume") before
+- Wait for subagent to return AND to inject its result via taskflow(action="resume") before
   updating the todo status; a step becomes `done` only when resume injects a result
 - If subagent failed, mark todo as cancelled and re-plan
 

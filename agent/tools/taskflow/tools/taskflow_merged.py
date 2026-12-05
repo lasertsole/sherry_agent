@@ -1,12 +1,12 @@
 """Three action-dispatch tools over the existing TaskFlow module functions.
 
-The 16 taskflow_* tools are thin wrappers around one SQLite flow store; the
-model previously paid for 16 schemas. This module exposes three grouped
+The 18 taskflow_* tools are thin wrappers around one SQLite flow store; the
+model previously paid for 18 schemas. This module exposes three grouped
 surfaces instead:
 
-- ``taskflow_flow``    — lifecycle and budget (create / plan / finish / fail /
+- ``taskflow``    — lifecycle and budget (create / plan / finish / fail /
   cancel / replan / set_waiting / budget)
-- ``taskflow_step``    — step work (run_task / update_steps / dispatch / resume
+- ``taskflow``    — step work (run_task / update_steps / dispatch / resume
   / wait_all)
 - ``taskflow_inspect`` — read-only reporting (summary / progress / list)
 
@@ -86,8 +86,8 @@ _INSPECT_TOOLS: dict[str, BaseTool] = {
     "list": taskflow_list,
 }
 _GLOBAL_ACTION_TOOL: dict[str, str] = {
-    **{action: "taskflow_flow" for action in FLOW_ACTIONS},
-    **{action: "taskflow_step" for action in STEP_ACTIONS},
+    **{action: "taskflow" for action in FLOW_ACTIONS},
+    **{action: "taskflow" for action in STEP_ACTIONS},
     **{action: "taskflow_inspect" for action in INSPECT_ACTIONS},
 }
 
@@ -342,6 +342,19 @@ class TaskflowStepInput(BaseModel):
     session_id: SessionId = ""
 
 
+class TaskflowInput(TaskflowFlowInput, TaskflowStepInput):
+    """Union of the lifecycle and step schemas for the merged ``taskflow`` tool."""
+
+    action: str = Field(
+        description=(
+            "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
+            "save_as_template, load_from_template, run_task, update_steps, dispatch, "
+            "resume, wait_all. Only the chosen action's fields are used."
+        ),
+        json_schema_extra={"enum": [*FLOW_ACTIONS, *STEP_ACTIONS]},
+    )
+
+
 class TaskflowInspectInput(BaseModel):
     """Read-only reporting parameters."""
 
@@ -392,7 +405,7 @@ class _MergedTaskflowTool(BaseTool):
         if action in _BUDGET_ACTION_ALIASES:
             return (
                 f"Error: {self.name} does not support action '{action}'. "
-                f"Use taskflow_flow(action='budget', budget_action='{action}') instead."
+                f"Use taskflow(action='budget', budget_action='{action}') instead."
             )
         suggestion = _GLOBAL_ACTION_TOOL.get(action)
         if suggestion and suggestion != self.name:
@@ -407,7 +420,7 @@ class _MergedTaskflowTool(BaseTool):
 
     def _normalize_action(self, action: str, kwargs: dict[str, Any]) -> str:
         """Accept the old taskflow_budget(action=query|set) shape as an alias."""
-        if self.name == "taskflow_flow" and action in _BUDGET_ACTION_ALIASES:
+        if self.name == "taskflow" and action in _BUDGET_ACTION_ALIASES:
             if not kwargs.get("budget_action"):
                 kwargs["budget_action"] = action
             return "budget"
@@ -470,38 +483,26 @@ class _MergedTaskflowTool(BaseTool):
         return await self._dispatch_async(action, session_id, kwargs)
 
 
-class TaskflowFlowTool(_MergedTaskflowTool):
-    name: str = "taskflow_flow"
+class TaskflowTool(_MergedTaskflowTool):
+    name: str = "taskflow"
     description: str = (
-        "TaskFlow lifecycle and budget. Choose action, then pass that action's fields. "
-        "Required: create→flow_id; plan→goal; finish/fail/cancel/set_waiting/replan→flow_id; "
-        "budget→flow_id (use budget_action=query|set, plus token_budget when set). "
-        "save_as_template→flow_id,name saves a flow's step structure for reuse; "
-        "load_from_template→name,flow_id creates a fresh flow from that structure. "
-        "plan registers the steps AND auto-dispatches its initial ready set; dependents stay blocked. "
-        "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision to inspect. "
-        "create/plan warn about a similar ACTIVE flow in this session: reuse it, or re-call with ack_dup=true "
-        "when it is genuinely a different task. Terminal actions reject later mutations."
-    )
-    args_schema: type[BaseModel] = TaskflowFlowInput
-    action_tools: ClassVar[dict[str, BaseTool]] = _FLOW_TOOLS
-    tool_label: ClassVar[str] = "taskflow_flow"
-
-
-class TaskflowStepTool(_MergedTaskflowTool):
-    name: str = "taskflow_step"
-    description: str = (
-        "TaskFlow step execution. Choose action, then pass that action's fields. "
-        "Required: run_task→flow_id,task; update_steps→flow_id,steps (COMPLETE list); "
-        "dispatch→flow_id,step_ids; resume→flow_id,child_session_key or result; wait_all→flow_id. "
+        "TaskFlow DAG orchestration. Choose action, then pass that action's fields. "
+        "Lifecycle: create(flow_id), plan(goal), finish/fail/cancel/set_waiting/replan(flow_id), "
+        "budget(flow_id, budget_action=query|set), save_as_template(flow_id,name), "
+        "load_from_template(name,flow_id). "
+        "Steps: run_task(flow_id,task), update_steps(flow_id,steps COMPLETE list), "
+        "dispatch(flow_id,step_ids), resume(flow_id,child_session_key or result), wait_all(flow_id). "
+        "plan registers steps AND auto-dispatches the initial ready set; dependents stay blocked. "
         "run_task dispatches a detached child; depends_on blocks until prerequisites are done; "
         "response_schema/judge_criteria gate the result on resume; resume auto-dispatches every ready "
-        "step (unlocked downstream + ready siblings) unless auto_dispatch=false; wait_all polls only "
-        "this flow's children."
+        "step unless auto_dispatch=false; wait_all polls only this flow's children. "
+        "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision. "
+        "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "
+        "Terminal actions reject later mutations."
     )
-    args_schema: type[BaseModel] = TaskflowStepInput
-    action_tools: ClassVar[dict[str, BaseTool]] = _STEP_TOOLS
-    tool_label: ClassVar[str] = "taskflow_step"
+    args_schema: type[BaseModel] = TaskflowInput
+    action_tools: ClassVar[dict[str, BaseTool]] = {**_FLOW_TOOLS, **_STEP_TOOLS}
+    tool_label: ClassVar[str] = "taskflow"
 
 
 class TaskflowInspectTool(_MergedTaskflowTool):
@@ -518,8 +519,7 @@ class TaskflowInspectTool(_MergedTaskflowTool):
 
 
 TASKFLOW_MERGED_TOOLS: list[BaseTool] = [
-    TaskflowFlowTool(),
-    TaskflowStepTool(),
+    TaskflowTool(),
     TaskflowInspectTool(),
 ]
 
@@ -529,9 +529,9 @@ __all__ = [
     "STEP_ACTIONS",
     "TASKFLOW_MERGED_TOOLS",
     "TaskflowFlowInput",
-    "TaskflowFlowTool",
     "TaskflowInspectInput",
     "TaskflowInspectTool",
+    "TaskflowInput",
     "TaskflowStepInput",
-    "TaskflowStepTool",
+    "TaskflowTool",
 ]

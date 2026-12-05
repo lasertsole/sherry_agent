@@ -15,7 +15,6 @@ from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
 from agent.tools import _MAIN_TOOLS_BUILDERS
-from agent.tools.parallel_safety import READ_ONLY_TOOLS
 from agent.tools.terminal.bg_tools import (
     build_legacy_terminal_bg_tools,
     build_terminal_bg_tool,
@@ -88,13 +87,16 @@ def test_the_merged_builder_is_registered_and_main_only():
     tool = build_terminal_bg_tool()
     assert tool.name == "terminal_bg"
     assert tool.handle_tool_error is True
-    assert tool.metadata == {"scope": "main_only"}
+    assert tool.metadata["scope"] == "main_only"
+    assert tool.metadata["concurrent_safe"] is True
 
 
 def test_parallel_safety_uses_the_merged_name():
-    assert "terminal_bg" in READ_ONLY_TOOLS
-    assert "terminal_bg_list" not in READ_ONLY_TOOLS
-    assert "terminal_bg_output" not in READ_ONLY_TOOLS
+    from agent.tools.parallel_safety import tool_is_parallel_safe
+
+    assert tool_is_parallel_safe("terminal_bg", build_terminal_bg_tool()) is True
+    assert tool_is_parallel_safe("terminal_bg_list", None) is False
+    assert tool_is_parallel_safe("terminal_bg_output", None) is False
 
 
 def test_toolnode_injects_the_session(monkeypatch):

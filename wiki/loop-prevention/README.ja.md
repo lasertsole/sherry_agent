@@ -52,7 +52,7 @@
 | シグネチャ連続（ステータス非依存） | 同一ツール + 同一引数ハッシュの連続呼び出し。結果ステータスは問わない（terminal は 5） | 3（terminal: 5） | 警告予算を使い切った後、その正確なシグネチャ | 1 ターン最大 3 回 WARN、その後はその正確な呼び出しをターン終了までブロック。シグネチャ変更でリセット |
 | 結果反復（非冪等ツール） | 引数が変わり続けても同一ツールがバイト単位で同じ結果を連続返却（`probe1.py`、`probe2.py`…） | 3 | 6 | 6 で HALT |
 
-ネットワークコマンドの失敗はツールエラーへ橋渡しされます: `curl`/`wget`/`git fetch`/`git clone` などの非ゼロ終了は `ToolException` を投げ、`handle_tool_error` により `ToolMessage(status="error")` となって exact-failure カウンタに届きます。ローカルコマンド（pytest、コンパイラ、スクリプト）の非ゼロ終了は通常のテキスト（`status="success"`）のまま返り、agent は失敗を読んで反復できます。`web_fetch` の HTTP 4xx/5xx も同様に raise します。シグネチャ連続はもう一つの盲点（引数が同一で成功に見える繰り返し）を捉えます。`streak_max_warnings_per_turn` 回まで警告し、予算を使い切るとその正確なツール + 引数シグネチャをターン終了までブロックします。これにより、同一コマンドを再実行し続ける退化的なループが反復予算を食い尽くせなくなります。ブロックはそのシグネチャに限定され（他の引数やツールは利用可能）、リカバリモードもバイパスします（繰り返しブロックを一度限りの再試行として解放してはいけません）。
+ネットワークコマンドの失敗はツールエラーへ橋渡しされます: `curl`/`wget`/`git fetch`/`git clone` などの非ゼロ終了は `ToolException` を投げ、`handle_tool_error` により `ToolMessage(status="error")` となって exact-failure カウンタに届きます。ローカルコマンド（pytest、コンパイラ、スクリプト）の非ゼロ終了は通常のテキスト（`status="success"`）のまま返り、agent は失敗を読んで反復できます。`web(fetch)` の HTTP 4xx/5xx も同様に raise します。シグネチャ連続はもう一つの盲点（引数が同一で成功に見える繰り返し）を捉えます。`streak_max_warnings_per_turn` 回まで警告し、予算を使い切るとその正確なツール + 引数シグネチャをターン終了までブロックします。これにより、同一コマンドを再実行し続ける退化的なループが反復予算を食い尽くせなくなります。ブロックはそのシグネチャに限定され（他の引数やツールは利用可能）、リカバリモードもバイパスします（繰り返しブロックを一度限りの再試行として解放してはいけません）。
 
 意図的な例外が 1 つあります。テストファイル（パスに `tests/` を含む、`test_*.py`、`*_test.py`）を読む `read_file` は受け入れ検証のフィードバックであり、無駄な探索ではありません。シグネチャ連続を進めず、no-progress / ペア経路にも入らないため、アサーション失敗後に期待値を読み直せます。例外は `read_file` のみで、terminal/search やソースファイルの読み取りは通常どおり数えます。
 
@@ -72,7 +72,7 @@
 
 ### ターンレベル: `DelegationPressureGate`（メインエージェント専用）
 
-メインエージェントに搭載され、サブエージェントには決して入りません（子ビルダーは追加せず、`_active` も `:subagent:`/`:swarm:` セッションを拒否します）。1 ターン内の**読み取り/探索**ツール呼び出しを累積し、3 段階で助言しますがブロックはしません（ブラウザのデバッグツールは計数対象外）：**5** 回（`plan_nudge_after`）で **PLANNING NUDGE** を 1 回出し、実際に登録されている計画ツールだけを挙げます——単純なタスクは `todowrite`、多段のタスクは `taskflow_flow(action="plan")`。このターンで `todowrite` も flow 作成もしていない場合だけ発火します。**7** 回で独自の mid-turn `abefore_model` 経路から `<system-reminder source="delegation_pressure">` 警告を 1 回注入し、**12** 回でより強い escalated システムリマインダーを注入します。そのターンで既に TaskFlow の step を dispatch している場合、7/12 のメッセージは TaskFlow 版（「`wait_all` / `dispatch`、自分で読み続けない」）に切り替わります——dispatch 自体が委派だからです。accepted/pending の `sessions_spawn`、または TaskFlow の dispatch（`taskflow_step(action="dispatch")`、plan の auto-dispatch）が成功するとカウントをリセットし、メインエージェントは検査/検証でき、その後また作動します。失敗した spawn/dispatch はリセットしません。書き込みだけではリセットされず、ターン内のすべてのグラフ呼び出しはそのハンドオフまたは `after_agent` まで累積します。`after_agent` は計画追跡フラグを含めてすべてを消すため、新しいターンは再び計画を促されます。`SHERRY_EVAL_DELEGATION_PRESSURE=1` は明示的な評価 arm の選択子として残り、製品のメインチェーンには常に含まれます。
+メインエージェントに搭載され、サブエージェントには決して入りません（子ビルダーは追加せず、`_active` も `:subagent:`/`:swarm:` セッションを拒否します）。1 ターン内の**読み取り/探索**ツール呼び出しを累積し、助言するだけでブロックはしません（ツールは `metadata.delegation_pressure` が `"count"` のときだけ計数され、`"exclude"` は対象外）。**5** 回（`plan_nudge_after`）で **PLANNING NUDGE** を 1 回出し、実際に登録されている計画ツールだけを挙げます——単純なタスクは `todo`、多段のタスクは `taskflow(action="plan")`。このターンで `todo` も flow 作成もしていない場合だけ発火します。`todo` だけがあり項目数が **7** 以上（`todo_count_escalate_after`）なら、`todo` が返った時点で追加の読み取りを待たずに TaskFlow への切り替えヒントを 1 回注入します。読み取り **7** 回で独自の mid-turn `abefore_model` 経路から `<system-reminder source="delegation_pressure">` 警告を 1 回注入し、**12** 回でより強い escalated システムリマインダーを注入します。7/12 のメッセージは三通りです。すでに dispatch 済みの TaskFlow には「`wait_all` / `dispatch`、自分で読み続けない」と伝え、todo だけでは TaskFlow がない場合は todo をサブエージェント DAG に変換するよう明示し `sessions_spawn` には戻しません。計画がまったくない場合だけ `sessions_spawn` を提案します。TaskFlow ツールを呼ぶと保留中の todo 項目数ヒントは消え、dispatch が成功（`taskflow(action="dispatch")`、または plan の auto-dispatch）すると読み取りカウントと warn/escalate のラッチもリセットされ、メインエージェントが検査・検証した後に再作動します。失敗した spawn/dispatch はリセットしません。accepted/pending の `sessions_spawn` は状態全体をリセットします。書き込みだけでは読み取りカウントはリセットされず、ターン内のすべてのグラフ呼び出しはそのハンドオフまたは `after_agent` まで累積します。`after_agent` は計画追跡と todo 項目数のフラグを含めてすべてを消すため、新しいターンは再び計画を促されます。`SHERRY_EVAL_DELEGATION_PRESSURE=1` は明示的な評価 arm の選択子として残り、製品のメインチェーンには常に含まれます。
 
 ### ターンレベル: `MaxTokensBoostMiddleware`、ツール呼び出し切断からの復旧
 
@@ -218,7 +218,7 @@
 
 ### ステップレベル: `StepJudge` + 有界リトライ
 
-`agent/tools/taskflow/step_judge.py` は温度 0 の補助 LLM 判定器で、ディスパッチ済みステップの結果を `validation_criteria` に照らして審査し、`pass` / `retry` / `block` を返します。ステップが基準を持つ場合（`taskflow_step(action="run_task")` または `taskflow_step(action="resume")` が設定）にのみ起動するため、通常のステップが判定呼び出しのコストを払うことはありません。
+`agent/tools/taskflow/step_judge.py` は温度 0 の補助 LLM 判定器で、ディスパッチ済みステップの結果を `validation_criteria` に照らして審査し、`pass` / `retry` / `block` を返します。ステップが基準を持つ場合（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）にのみ起動するため、通常のステップが判定呼び出しのコストを払うことはありません。
 
 - `retry` は共有の `_retry` シームを通じてステップを再ディスパッチし、ステップ自身の `retry_count` 予算（`STEP_JUDGE["max_retries"]`、既定 2）を再利用して、判定器の指針を `with_judge_feedback`（`## Previous Attempt Feedback`）で代替タスクに注入します。予算を使い切るとステップは `blocked` になります。
 - `block` は判定器の理由とともにステップを `blocked` にします。

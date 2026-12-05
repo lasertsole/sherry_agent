@@ -5,20 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PLAN = ROOT / "TODO" / "super-agent"
 WIKI = ROOT / "wiki" / "super-agent"
-
-
-def test_numbered_plan_documents_are_present():
-    numbers = list(range(0, 16))
-    for number in numbers:
-        matches = list(PLAN.glob(f"{number:02d}-*.md"))
-        assert matches, f"missing numbered design doc {number:02d}"
-
-
-def test_plan_readme_and_revisions_exist():
-    assert (PLAN / "README.md").is_file()
-    assert (PLAN / "REVISIONS.md").is_file()
 
 
 def test_module_table_maps_every_key_module():

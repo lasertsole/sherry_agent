@@ -531,6 +531,11 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         #: case: rerunning the same test command can be a legitimate edit/verify
         #: iteration, so terminal declares its own higher repeat threshold.
         self.metadata = {
+            "scope": "both",
+            "concurrent_safe": False,
+            "compactable": True,
+            "prune_summary": "terminal output",
+            "delegation_pressure": "count",
             "idempotent": False,
             "side_effect_scope": "system",
             "streak_warn_after": 5,

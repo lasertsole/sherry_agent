@@ -312,8 +312,8 @@ def test_every_branch_ships_the_same_tool_name(monkeypatch: pytest.MonkeyPatch) 
     """The backend swap must not show up as a SECOND tool.
 
     ``TavilySearch``'s own default is ``tavily_search``; the builder pins the
-    name to ``web_search`` so the model's tool list, the per-session tool
-    selection and the 工具 tab all see one tool whichever provider serves a call.
+    internal handler name to ``web_search`` so the three backend branches stay
+    interchangeable. The model-facing tool is the merged ``web`` tool.
     """
     # Keyed branch: the REAL library, so the name we would have shipped is visible.
     monkeypatch.setattr(web_search, "_tavily_api_key", lambda: "tvly-test")

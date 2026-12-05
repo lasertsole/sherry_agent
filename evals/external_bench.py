@@ -56,8 +56,7 @@ DISABLED_TOOLS = frozenset(
     {
         "python_repl",
         "terminal_bg",
-        "web_search",
-        "web_fetch",
+        "web",
     }
 )
 #: The merged browser tool plus its legacy per-verb names; the benchmark keeps
@@ -889,17 +888,17 @@ def trim_tools() -> None:
 #: ungated let a measured run do all its work through 295 shell calls with no
 #: TaskFlow at all (the file tools were never touched, so the gate never
 #: fired). Ungated investigation still has ``read_file`` / ``search_files`` /
-#: ``ast_grep``; once ``todowrite`` + ``taskflow_flow(plan)`` exist every tool
+#: ``ast_grep``; once ``todo`` + ``taskflow(plan)`` exist every tool
 #: unlocks for the rest of the run.
 _ORCHESTRATION_GATED = frozenset(
     {"write_file", "patch_file", "sessions_spawn", "terminal", "python_repl", "execute_code"}
 )
 _ORCHESTRATION_UNLOCK = (
     "HARNESS RULE (enforced): before running commands, editing files or spawning "
-    "a child you MUST call `todowrite` to plan the work and "
-    '`taskflow_flow(action="plan")` to open the TaskFlow flow, then dispatch its '
-    "steps with `taskflow_step` (independent steps as parallel branches). Do that "
-    "now, then retry this call."
+    "a child you MUST call `todo` to plan the work and "
+    '`taskflow(action="plan")` to open the TaskFlow flow, then dispatch its '
+    "steps with `taskflow(action='dispatch')` (independent steps as parallel branches). "
+    "Do that now, then retry this call."
 )
 _GATE_INSTALLED = False
 
@@ -949,10 +948,10 @@ _PATH_DENIAL_MARKERS = (
     "PathGuard: rejected",
 )
 
-#: The counters one session accumulates. ``todo`` counts ``todowrite`` (a
-#: read-only ``todoread`` is not planning) and ``plan_calls`` counts
-#: ``taskflow_flow(action="plan")`` only — the per-task report's ``taskflow_calls``
-#: counts every ``taskflow*`` tool, which is a different metric.
+#: The counters one session accumulates. ``todo`` counts mutating ``todo``
+#: calls (``action="read"`` is not planning); ``plan_calls`` counts
+#: ``taskflow(action="plan")`` only — the per-task report's ``taskflow_calls``
+#: counts every ``taskflow*`` call, which is a different metric.
 _GATE_COUNTER_KEYS = (
     "todo",
     "plan_calls",
@@ -1053,11 +1052,11 @@ def orchestration_state(session_id: str | None = None) -> dict[str, int]:
 
 
 def install_orchestration_gate() -> dict[str, dict[str, int]]:
-    """Structurally require ``todowrite`` + one ``taskflow_flow(plan)`` PER TASK.
+    """Structurally require ``todo`` + one ``taskflow(action="plan")`` PER TASK.
 
     A prompt-level mandate is not enforcement: a measured ``deepseek-flash``
-    run read/patched straight through it (181 tool calls, one ``todowrite``,
-    zero ``taskflow_*``). The hook is ``SafeToolNode._arun_one`` — the batch
+    run read/patched straight through it (181 tool calls, one ``todo``,
+    zero TaskFlow calls). The hook is ``SafeToolNode._arun_one`` — the batch
     executor every tool call passes through — because per-tool ``ainvoke``
     wrappers are not on that path. Until both planning calls exist in the
     calling session, the mutating tools answer with the rule instead of running.
@@ -1065,7 +1064,7 @@ def install_orchestration_gate() -> dict[str, dict[str, int]]:
     The counters are bucketed by the session that made the call, so one
     installed gate serves every task in a run: a task's planning never unlocks
     another task's writes. A CHILD agent is counted but never gated — it has no
-    ``todowrite``/``taskflow_flow``, so the mandate is the main agent's.
+    ``todo``/``taskflow`` planning tools, so the mandate is the main agent's.
     Read the counters through :func:`orchestration_state`.
     """
     global _GATE_INSTALLED
@@ -1088,13 +1087,15 @@ def install_orchestration_gate() -> dict[str, dict[str, int]]:
             # applies to a child that spawns its own reviewer.
             if _augment_reviewer_task(args):
                 state["reviewer_checklist_injected"] += 1
-        # The mandate is the MAIN agent's: a child agent has neither `todowrite`
-        # nor `taskflow_flow`, so enforcing its bucket would block every child
+        # The mandate is the MAIN agent's: a child agent has neither `todo`
+        # nor `taskflow`, so enforcing its bucket would block every child
         # write. Children are counted (path denials) but never gated.
         if not _is_child_session(session_id):
-            if name == "todowrite":
-                state["todo"] += 1
-            elif name == "taskflow_flow" and str(args.get("action") or "") == "plan":
+            if name == "todo":
+                todo_action = str(args.get("action") or "replace")
+                if todo_action != "read":
+                    state["todo"] += 1
+            elif name == "taskflow" and str(args.get("action") or "") == "plan":
                 state["plan_calls"] += 1
             if name in _ORCHESTRATION_GATED and not (state["todo"] and state["plan_calls"]):
                 state["blocked"] += 1
@@ -1112,7 +1113,7 @@ def install_orchestration_gate() -> dict[str, dict[str, int]]:
 
     SafeToolNode._arun_one = gated_arun_one  # type: ignore[method-assign]
     _GATE_INSTALLED = True
-    print("[evals] orchestration gate installed (todowrite + taskflow_flow plan)", flush=True)
+    print("[evals] orchestration gate installed (todo + taskflow plan)", flush=True)
     return _GATE_STATE
 
 
@@ -1128,6 +1129,10 @@ async def bind_external_session(
     config was removed (every main tool always runs), so there is no ``tools``
     key to filter. Reading it here raised ``KeyError: 'tools'`` before any model
     call, which made every DeepSWE task a harness error.
+
+    ``SHERRY_EVAL_SLIM_PROMPT=true`` additionally marks the session so
+    ``build_system_prompt`` drops the skills index (see
+    ``StateKey.WORKSPACE_SKIP_SKILLS``); it is read once here, at binding.
     """
     from evals.coding_capability import suite as harness
 
@@ -1140,6 +1145,13 @@ async def bind_external_session(
     payload = harness._coding_preset_payload()
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)
     _delete_value(session_id, StateKey.AGENT_CONFIG_PENDING)
+    # Eval-only slim prompt: the skill index is dead weight for a benchmark run
+    # (the tools' own schemas describe the work), so drop it from the cached
+    # prompt when the harness asks for it. Written BEFORE the invalidation so
+    # the first build already sees it.
+    from evals.shared.eval_session import set_session_slim_prompt
+
+    set_session_slim_prompt(session_id)
     invalidate_session_prompt(session_id)
     # Grant HITL approvals on this path too. ``_bind_session`` already does it,
     # but making the contract explicit here keeps container suites safe even if

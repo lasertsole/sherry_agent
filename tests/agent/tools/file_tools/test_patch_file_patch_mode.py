@@ -22,6 +22,26 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 SESSION = "s-patch-mode"
 
 
+@pytest.fixture(autouse=True)
+def _no_ambient_yolo(monkeypatch):
+    """Hermetic: a live app's global YOLO flag must not widen this suite's paths.
+
+    ``_is_yolo()`` reads the process-wide register; the developer's own
+    checkout can legitimately have it on, which would turn every "external
+    path" case below into an allow — the suite tests the NON-yolo gates.
+    """
+    from runtime import state_register_db
+
+    real_get_state = state_register_db.get_state
+
+    def get_state(session_id, key, default=None):
+        if session_id == "__global__" and key == "external_path_yolo":
+            return False
+        return real_get_state(session_id, key, default)
+
+    monkeypatch.setattr(state_register_db, "get_state", get_state)
+
+
 @pytest.fixture()
 def workspace(tmp_path, monkeypatch):
     root = tmp_path.resolve()

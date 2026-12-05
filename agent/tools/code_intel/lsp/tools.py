@@ -52,7 +52,11 @@ from .protocol import (
     to_position,
 )
 
-_SCOPE_METADATA: dict[str, Any] = {"scope": "code_intel", "idempotent": True}
+_SCOPE_METADATA: dict[str, Any] = {
+    "scope": "code_intel",
+    "concurrent_safe": True,
+    "idempotent": True,
+}
 _ROOT_ENV_KEY = "SHERRY_LSP_ROOT"
 
 
@@ -266,7 +270,11 @@ class LspGotoDefinitionTool(_LspTool):
         'Example: lsp_goto_definition("agent/core.py", 42, 5)'
     )
     args_schema: type[BaseModel] = GotoDefinitionInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "lsp goto",
+    }
 
     def _run(self, file_path: str, line: int, character: int) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
@@ -325,7 +333,11 @@ class LspHoverTool(_LspTool):
         'Example: lsp_hover("agent/core.py", 42, 5)'
     )
     args_schema: type[BaseModel] = HoverInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": False,
+        "prune_summary": "lsp hover",
+    }
 
     def _run(self, file_path: str, line: int, character: int) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
@@ -377,7 +389,11 @@ class LspFindReferencesTool(_LspTool):
         'Example: lsp_find_references("agent/core.py", 42, 5)'
     )
     args_schema: type[BaseModel] = FindReferencesInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "lsp references",
+    }
 
     def _run(self, file_path: str, line: int, character: int) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
@@ -424,7 +440,11 @@ class LspWorkspaceSymbolTool(_LspTool):
         'Example: lsp_workspace_symbol("build_agent", file_path="agent/core.py")'
     )
     args_schema: type[BaseModel] = WorkspaceSymbolInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "lsp symbols",
+    }
 
     def _run(self, query: str, file_path: str = "", language: str = "") -> str:
         resolved: Path | None = None
@@ -476,7 +496,11 @@ class LspCallHierarchyTool(_LspTool):
         'Example: lsp_call_hierarchy("agent/core.py", 42, 5, direction="incoming")'
     )
     args_schema: type[BaseModel] = CallHierarchyInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "lsp call hierarchy",
+    }
 
     def _run(self, file_path: str, line: int, character: int, direction: str = "incoming") -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
@@ -535,7 +559,11 @@ class LspRenameTool(_LspTool):
         'Example: lsp_rename("agent/core.py", 42, 5, "run_agent", dry_run=true)'
     )
     args_schema: type[BaseModel] = RenameInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": False,
+        "prune_summary": "lsp rename",
+    }
 
     def _run(
         self,
@@ -606,7 +634,11 @@ class LspDiagnosticsTool(_LspTool):
         'Example: lsp_diagnostics("agent/core.py")'
     )
     args_schema: type[BaseModel] = DiagnosticsInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": True,
+        "prune_summary": "lsp diagnostics",
+    }
 
     def _run(self, file_path: str, timeout_s: float | None = None) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
@@ -671,7 +703,11 @@ class LspFormatTool(_LspTool):
         'Example: lsp_format("agent/core.py", write=false)'
     )
     args_schema: type[BaseModel] = FormatInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": False,
+        "prune_summary": "lsp format",
+    }
 
     def _run(
         self,
@@ -779,7 +815,11 @@ class LspStatusTool(_LspTool):
         "tool. Example: lsp_status()"
     )
     args_schema: type[BaseModel] = StatusInput
-    metadata: dict[str, Any] = _SCOPE_METADATA
+    metadata: dict[str, Any] = {
+        **_SCOPE_METADATA,
+        "compactable": False,
+        "prune_summary": "lsp status",
+    }
 
     def _run(self) -> str:
         view, cwd = self._effective_config()

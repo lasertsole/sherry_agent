@@ -1,6 +1,6 @@
-"""Unit tests for the plan_ref session bridge (todowrite -> TodoService -> state).
+"""Unit tests for the plan_ref session bridge (todo -> TodoService -> state).
 
-A non-empty ``plan_ref`` on ``todowrite`` is forwarded to
+A non-empty ``plan_ref`` on ``todo`` is forwarded to
 ``TodoService.update_todos`` and remembered once per session under the
 ``plan_ref`` state key; a call without one leaves the stored value untouched.
 Persistence uses the shared ``isolated_db`` fixture, state is an in-memory
@@ -48,7 +48,7 @@ def fake_state(monkeypatch: pytest.MonkeyPatch) -> FakeStateDB:
 
 
 def _todowrite():
-    return {t.name: t for t in build_todolist_tools()}["todowrite"]
+    return {t.name: t for t in build_todolist_tools()}["todo"]
 
 
 class TestTodoServicePlanRef:

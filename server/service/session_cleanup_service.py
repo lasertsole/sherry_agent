@@ -94,7 +94,9 @@ async def purge_session_data(session_id: str) -> None:
          knowledge is keyed by plan identity, not by session; plans shared
          with another session through boulder ``session_ids`` are retained).
       6. The in-memory session state via ``clear_all_register_sessions``.
-      7. The session's variables from the ``state_register_db`` SQLite store.
+      7. The session's variables from the ``state_register_db`` SQLite store,
+         then its read licenses (in-memory and the ``read_licenses`` rows in
+         the shared registry DB).
 
     Raises:
         ValueError: If ``session_id`` is not a single safe path segment
@@ -213,6 +215,15 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:
         logger.warning(f"Failed to clear module-level session state for {session_id}: {e}")
 
+    # (3.8) Read-before-write licenses: process-local entries for this session
+    # must not outlive the session. The SQLite rows are purged in step (7.5).
+    try:
+        from agent.tools.pub_base.read_state import forget_session
+
+        forget_session(session_id)
+    except Exception as e:  # noqa: BLE001 - fail-open like every other step
+        logger.warning(f"Failed to clear read licenses for session_id={session_id}: {e}")
+
     # (4) Session folder under the sessions directory.
     path = Path(_session_folder(session_id))
     if path.exists() and path.is_dir():
@@ -264,6 +275,16 @@ async def purge_session_data(session_id: str) -> None:
                 logger.debug(f"Deleted {removed} evidence row(s) for session_id={session_id}")
     except Exception as e:
         logger.warning(f"Failed to purge evidence for session_id={session_id}: {e}")
+
+    # (7.5) Read licenses — persisted file-read state for this session.
+    try:
+        from agent.tools.pub_base.read_state import purge_read_licenses
+
+        removed_licenses = await asyncio.to_thread(purge_read_licenses, session_id)
+        if removed_licenses:
+            logger.debug(f"Deleted {removed_licenses} read license(s) for session_id={session_id}")
+    except Exception as e:  # noqa: BLE001 - fail-open like the other stores
+        logger.warning(f"Failed to purge read licenses for session_id={session_id}: {e}")
 
     # (8) A side chat purged directly (not through its parent cascade) must not
     # leave a parent link pointing at a dead session.

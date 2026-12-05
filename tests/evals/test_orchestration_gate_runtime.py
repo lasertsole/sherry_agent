@@ -32,13 +32,13 @@ _TASK_B = "evals-deepswe-bandit-bbbbbb"
 
 
 @tool
-def todowrite(items: str = "") -> str:  # noqa: ARG001 — the NAME is what the gate reads
+def todo(items: str = "") -> str:  # noqa: ARG001 — the NAME is what the gate reads
     """Plan the work."""
     return "planned"
 
 
 @tool
-def taskflow_flow(action: str = "plan") -> str:  # noqa: ARG001
+def taskflow(action: str = "plan") -> str:  # noqa: ARG001
     """Plan the flow."""
     return "flow"
 
@@ -50,7 +50,7 @@ def terminal(command: str = "") -> str:  # noqa: ARG001
 
 
 def _graph() -> Any:
-    node = SafeToolNode([todowrite, taskflow_flow, terminal])
+    node = SafeToolNode([todo, taskflow, terminal])
     builder = StateGraph(dict)
     builder.add_node("tools", node)
     builder.add_edge(START, "tools")
@@ -92,7 +92,7 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_counters_land_in_the_state_session(gate: None) -> None:
-    await _invoke(_TASK_A, "todowrite")
+    await _invoke(_TASK_A, "todo")
 
     assert external_bench.orchestration_state(_TASK_A)["todo"] == 1
     # The old behaviour (context-only) answered zeros here, which the report
@@ -102,7 +102,7 @@ async def test_counters_land_in_the_state_session(gate: None) -> None:
 
 @pytest.mark.asyncio
 async def test_thread_id_is_never_used_as_a_bucket(gate: None) -> None:
-    await _invoke(_TASK_A, "todowrite", thread_id=12345)
+    await _invoke(_TASK_A, "todo", thread_id=12345)
 
     assert "12345" not in external_bench._GATE_STATE
     assert "12345" not in external_bench.orchestration_state()
@@ -111,7 +111,7 @@ async def test_thread_id_is_never_used_as_a_bucket(gate: None) -> None:
 
 @pytest.mark.asyncio
 async def test_a_later_task_is_still_gated(gate: None) -> None:
-    await _invoke(_TASK_A, "todowrite")
+    await _invoke(_TASK_A, "todo")
 
     blocked = await _invoke(_TASK_B, "terminal")
 
@@ -121,8 +121,8 @@ async def test_a_later_task_is_still_gated(gate: None) -> None:
 
 @pytest.mark.asyncio
 async def test_planning_unlocks_only_its_own_session(gate: None) -> None:
-    await _invoke(_TASK_A, "todowrite")
-    await _invoke(_TASK_A, "taskflow_flow", args={"action": "plan"})
+    await _invoke(_TASK_A, "todo")
+    await _invoke(_TASK_A, "taskflow", args={"action": "plan"})
 
     unlocked = await _invoke(_TASK_A, "terminal")
     blocked = await _invoke(_TASK_B, "terminal")

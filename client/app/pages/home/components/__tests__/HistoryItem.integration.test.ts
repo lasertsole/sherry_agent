@@ -6,8 +6,9 @@ import type { SessionRecord } from '@/pages/home/type';
 const record: SessionRecord = {
   id: 's1',
   title: '第一次对话',
-  // The component formats createTime via formatCompactTimeString, which strictly
-  // requires the backend's 14-digit compact string (YYYYMMDDHHmmss).
+  // The component formats createTime via formatCompactTimeString, which accepts
+  // both the backend's 14-digit compact string (YYYYMMDDHHmmss) and the locally
+  // cached placeholder format (YYYY-MM-DD HH:mm).
   createTime: '20260617104200'
 };
 
@@ -42,6 +43,18 @@ describe('HistoryItem.vue (integration, backend mocked)', () => {
     // the zh template ("created at: {time}") + dateFormat 'YYYY-MM-DD HH:mm' -> the zh prefix plus 2026-06-17 10:42
     expect(wrapper.text()).toContain('创建时间：');
     expect(wrapper.text()).toContain('2026-06-17 10:42');
+  });
+
+  it('renders a locally cached placeholder create time instead of a blank tail', () => {
+    // Brand-new empty sessions / side-chat children are cached in IndexedDB with
+    // `YYYY-MM-DD HH:mm` before the backend has a message row. They used to show
+    // "创建时间：" with nothing after it because the formatter only accepted the
+    // 14-digit compact shape.
+    const wrapper = mountItem({
+      historyRecord: { id: 's-local', title: '空白会话', createTime: '2026-11-29 23:22' },
+      isActive: false
+    });
+    expect(wrapper.text()).toContain('创建时间：2026-11-29 23:22');
   });
 
   it('emits chooseSession with the record id on click', async () => {

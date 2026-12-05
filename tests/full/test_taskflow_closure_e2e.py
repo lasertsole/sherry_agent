@@ -271,7 +271,7 @@ async def _drive_llm_tool(
 def _run_task_prompt(sid: str, fid: str, task: str) -> str:
     """An explicit, low-ambiguity instruction to call run_task with a schema."""
     return (
-        "You must call the tool `taskflow_step` with action='run_task' exactly once "
+        "You must call the tool `taskflow` with action='run_task' exactly once "
         "with these exact arguments and nothing else:\n"
         "  action = 'run_task'\n"
         f"  session_id = {sid!r}\n"
@@ -301,7 +301,7 @@ async def test_live_model_creates_expectation_step_then_real_child(
             tag="schema-step",
             sid=sid,
             prompt=_run_task_prompt(sid, fid, task),
-            tool="taskflow_step",
+            tool="taskflow",
             expect="TaskFlow step dispatched",
         )
 
@@ -340,7 +340,7 @@ async def test_live_model_creates_expectation_step_then_real_child(
 
 def _resume_prompt(sid: str, fid: str, child_key: str) -> str:
     return (
-        "You must call the tool `taskflow_step` with action='resume' exactly once "
+        "You must call the tool `taskflow` with action='resume' exactly once "
         "with these exact arguments and nothing else:\n"
         "  action = 'resume'\n"
         f"  session_id = {sid!r}\n"
@@ -373,7 +373,7 @@ async def test_live_model_declares_step_failure(flow_env: Path) -> None:
             tag="declared-failure",
             sid=sid,
             prompt=_resume_prompt(sid, fid, "child-1"),
-            tool="taskflow_step",
+            tool="taskflow",
             expect="outcome: failed (declared by the caller)",
         )
 
@@ -387,7 +387,7 @@ async def test_live_model_declares_step_failure(flow_env: Path) -> None:
         assert record["step_outcome"] == "failure", record
         logger.info(
             "[clo e2e] declared outcome tool result: {!r}",
-            str(_tool_messages(out, "taskflow_step")[-1].content)[:200],
+            str(_tool_messages(out, "taskflow")[-1].content)[:200],
         )
     finally:
         await _purge_session(sid)

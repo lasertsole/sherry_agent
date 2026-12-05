@@ -26,12 +26,12 @@ def test_leaf_tools_uses_the_child_assembly_contract(monkeypatch) -> None:
         return [SimpleNamespace(name="read_file")]
 
     monkeypatch.setattr("agent.tools.subagent.spawn.core._assemble_child_tools", _assemble)
-    tools = _leaf_tools({"functional_role": "executor", "extra_tools": ["web_fetch"]}, "sess")
+    tools = _leaf_tools({"functional_role": "executor", "extra_tools": ["web"]}, "sess")
 
     assert [tool.name for tool in tools] == ["read_file"]
     assert captured["tools"] is None
     assert captured["deny"] is None
-    assert captured["extra"] == ["web_fetch"]
+    assert captured["extra"] == ["web"]
     assert captured["role"].value == "executor"
     assert captured["session_id"] == "sess"
     assert "read_file" in captured["allow"]

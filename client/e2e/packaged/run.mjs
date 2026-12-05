@@ -171,13 +171,19 @@ async function main() {
       }
       const started = Date.now();
       try {
-        await withTimeout(feature.run(ctx), options.timeoutMs, feature.id);
+        const returnedSid = await withTimeout(feature.run(ctx), options.timeoutMs, feature.id);
+        if (returnedSid && returnedSid !== ctx.sid) {
+          console.log(`[${feature.id}] active session changed: ${ctx.sid} -> ${returnedSid}`);
+          ctx.sid = returnedSid;
+        }
         report.record(feature, { status: 'PASS', durationMs: Date.now() - started });
       } catch (error) {
         failed += 1;
         let screenshot = null;
         try {
-          screenshot = await ui.screenshot(feature.id.toLowerCase());
+          // A frozen WebView can make takeScreenshot hang forever; keep the
+          // failure report bounded so the suite can continue or exit.
+          screenshot = await withTimeout(ui.screenshot(feature.id.toLowerCase()), 15_000, 'failure screenshot');
         } catch {
           // The session may be gone; the report still records the failure.
         }
@@ -197,7 +203,11 @@ async function main() {
     console.error(`FATAL: ${error.stack || error}`);
     if (cleanup.driver) {
       try {
-        await new Ui(cleanup.driver, reportDir).screenshot('setup-failure');
+        await withTimeout(
+          new Ui(cleanup.driver, reportDir).screenshot('setup-failure'),
+          15_000,
+          'setup failure screenshot'
+        );
       } catch {
         // Best effort.
       }

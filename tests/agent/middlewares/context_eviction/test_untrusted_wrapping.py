@@ -27,8 +27,8 @@ _THRESHOLD = TOOL_RESULT_EVICTION["evict_threshold_chars"]
 
 def _request(session_id: str) -> ToolCallRequest:
     return ToolCallRequest(
-        tool={"name": "web_search", "args": {}, "id": "c1", "type": "tool_call"},
-        tool_call={"name": "web_search", "args": {}, "id": "c1", "type": "tool_call"},
+        tool={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
+        tool_call={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
         state={"session_id": session_id, "messages": []},
         runtime=None,
     )
@@ -41,7 +41,7 @@ def _handler(value):
     return handler
 
 
-def _message(content: str, name: str = "web_search") -> ToolMessage:
+def _message(content: str, name: str = "web") -> ToolMessage:
     return ToolMessage(content=content, name=name, tool_call_id="c1")
 
 
@@ -52,7 +52,7 @@ def test_an_untrusted_result_reaches_the_model_fenced(isolated_db, isolated_sess
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
     assert isinstance(response.content, str)
-    assert response.content.startswith(f'<{WRAPPER_TAG} source="web_search"')
+    assert response.content.startswith(f'<{WRAPPER_TAG} source="web"')
     assert raw in response.content
     assert response.content.rstrip().endswith(_CLOSE)
 
@@ -86,7 +86,7 @@ def test_the_fence_surrounds_the_evicted_preview_not_the_other_way_round(
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
     body = response.content
-    assert body.startswith(f'<{WRAPPER_TAG} source="web_search"'), body[:120]
+    assert body.startswith(f'<{WRAPPER_TAG} source="web"'), body[:120]
     assert "[evicted to: " in body, "the preview must be inside the fence"
     assert len(body) < len(raw), "the oversized raw result must have been offloaded"
     assert body.rstrip().endswith(_CLOSE)
@@ -110,8 +110,8 @@ def test_a_missing_session_id_still_fences(isolated_db, isolated_sessions):
     """Eviction needs a session; the injection boundary must not depend on it."""
     eviction = ContextEvictionMiddleware()
     request = ToolCallRequest(
-        tool={"name": "web_search", "args": {}, "id": "c1", "type": "tool_call"},
-        tool_call={"name": "web_search", "args": {}, "id": "c1", "type": "tool_call"},
+        tool={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
+        tool_call={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
         state={},
         runtime=None,
     )

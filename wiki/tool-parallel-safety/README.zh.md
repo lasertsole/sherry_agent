@@ -12,8 +12,8 @@
 
 `agent/tools/parallel_safety.py` 负责判定：
 
-- `READ_ONLY_TOOLS` 列出没有副作用的工具。
-- 工具 metadata 可以声明 `concurrent_safe`（显式安全）或 `side_effect_scope`（`none`、`workspace`、`system`、`session`、`user_interaction` 等）。
+- 每个内置工具在自己的 `metadata` 里声明 `concurrent_safe` 与 `side_effect_scope`（`none`、`workspace`、`system`、`session`、`user_interaction` 等），没有中心化的允许名单。
+- `ensure_tool_metadata` 是注册门禁：内置工具必须声明 `scope` 和 `concurrent_safe`，MCP 工具则获得保守默认值（不安全、仅主 Agent、破坏性）。
 - 未知工具和缺失 metadata 一律视为不安全。
 - `destructive` 覆盖任何允许声明。
 - 刻意**不使用** `idempotent`：`memory` 幂等但会写会话状态，`sessions_spawn` 非幂等却可以并行。

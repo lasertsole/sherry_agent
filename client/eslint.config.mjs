@@ -60,9 +60,8 @@ export default defineConfig([
   {
     files: ['**/*.vue'],
     rules: {
-      // Forbid inserting unsanitized HTML directly via v-html to prevent XSS.
-      // The sole exception is ChatBox.vue, which binds the output of safeHtml()
-      // (sanitized by markdown-it + DOMPurify), with the reason noted via a line-level eslint-disable.
+      // Forbid raw v-html; the app renders sanitized HTML through the v-safe-html
+      // directive (app/directives/safeHtml.ts) used by the chat and document views.
       'vue/no-v-html': 'error',
       'vue/multi-word-component-names': 'off',
       'vue/no-mutating-props': 'off'
@@ -263,8 +262,8 @@ export default defineConfig([
     }
   },
   {
-    // Packaged E2E runner scripts are CLI tools: stdout is the report.
-    files: ['e2e/**/*.mjs'],
+    // Packaged E2E + guard scripts are CLI tools: stdout is the report.
+    files: ['e2e/**/*.mjs', 'scripts/**/*.mjs'],
     rules: {
       'no-console': 'off'
     }

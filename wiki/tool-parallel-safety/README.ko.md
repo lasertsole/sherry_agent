@@ -12,8 +12,8 @@
 
 `agent/tools/parallel_safety.py`가 결정한다:
 
-- `READ_ONLY_TOOLS`는 부작용이 없는 도구 목록이다.
-- 도구 metadata는 `concurrent_safe`(명시적으로 안전) 또는 `side_effect_scope`(`none`, `workspace`, `system`, `session`, `user_interaction` 등)를 선언할 수 있다.
+- 모든 내장 도구는 자체 `metadata`에 `concurrent_safe`와 `side_effect_scope`(`none`, `workspace`, `system`, `session`, `user_interaction` 등)를 선언하며, 중앙 허용 목록은 없다.
+- `ensure_tool_metadata`가 등록을 검사한다: 내장 도구는 `scope`와 `concurrent_safe` 선언이 필수이고, MCP 도구에는 보수적 기본값(안전하지 않음, 메인 전용, 파괴적)이 적용된다.
 - 알 수 없는 도구와 metadata 누락은 안전하지 않다.
 - `destructive`는 모든 허용 선언을 덮어쓴다.
 - `idempotent`는 의도적으로 **사용하지 않는다**: `memory`는 멱등이지만 세션 상태를 쓰고, `sessions_spawn`은 비멱등이지만 병렬 실행할 수 있다.

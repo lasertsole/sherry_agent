@@ -12,8 +12,8 @@
 
 `agent/tools/parallel_safety.py` が判定する：
 
-- `READ_ONLY_TOOLS` は副作用のないツールの一覧。
-- ツール metadata は `concurrent_safe`（明示的に安全）または `side_effect_scope`（`none`、`workspace`、`system`、`session`、`user_interaction` など）を宣言できる。
+- 各ビルトインツールは自身の `metadata` に `concurrent_safe` と `side_effect_scope`（`none`、`workspace`、`system`、`session`、`user_interaction` など）を宣言し、中央の許可リストは存在しない。
+- `ensure_tool_metadata` が登録時に検査する：ビルトインは `scope` と `concurrent_safe` の宣言が必須で、MCP ツールには保守的な既定値（不安全・メイン専用・破壊的）が与えられる。
 - 未知のツールと metadata 欠落は不安全。
 - `destructive` はすべての許可宣言を上書きする。
 - `idempotent` は意図的に**使わない**：`memory` は冪等だがセッション状態を書き、`sessions_spawn` は非冪等だが並列実行できる。

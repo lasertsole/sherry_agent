@@ -184,7 +184,7 @@ src/data/wiki/
 | Modify a file | `patch_file` | Replace specified content in a file |
 | Run commands | `terminal` | Execute shell commands (create dirs, move files, ...) |
 | Run Python | `terminal` | Execute Python code (call the scripts; `python_repl` cannot import) |
-| Web search | `web_search` | Search the web |
+| Web search | `web(action="search")` | Search the web |
 | Search memory | `_message_search_tool` | Search past conversation history |
 
 ## Resuming an Existing Wiki (CRITICAL — do this every session)
@@ -351,7 +351,7 @@ When new information conflicts with existing content:
 When the user provides a source (URL, file, paste), integrate it into the wiki:
 
 ① **Capture the raw source:**
-   - URL → use `web_search` to get content, then `save_source()` to store
+   - URL → use `web(action="fetch", url=…)` to get content, then `save_source()` to store
    - Pasted text → use `save_source()` to store
    - Name the file descriptively
 

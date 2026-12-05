@@ -11,7 +11,6 @@ behaviour. The multi-strategy pipeline belongs beside them.
 
 import asyncio
 import re
-import time
 from pathlib import Path
 from typing import Any, cast
 
@@ -265,7 +264,9 @@ class CompressionMixin:
         recovery_ctx = self._capture_recovery_context(original_messages, session_id)
 
         current_messages, non_llm_reduced = self._run_non_llm_strategies(
-            list(original_messages), session_id
+            list(original_messages),
+            session_id,
+            tools_by_name=self._tools_by_name(request),
         )
         strategy_used = "non_llm" if non_llm_reduced > 0 else None
 
@@ -356,7 +357,9 @@ class CompressionMixin:
         recovery_ctx = self._capture_recovery_context(original_messages, session_id)
 
         current_messages, non_llm_reduced = self._run_non_llm_strategies(
-            list(original_messages), session_id
+            list(original_messages),
+            session_id,
+            tools_by_name=self._tools_by_name(request),
         )
         strategy_used = "non_llm" if non_llm_reduced > 0 else None
 
@@ -470,9 +473,20 @@ class CompressionMixin:
     def _adjust_for_orphan_pairs(self, messages: list[AnyMessage], cutoff: int) -> int:
         return self._orphan_repairer.adjust(messages, cutoff)
 
+    @staticmethod
+    def _tools_by_name(request: Any) -> dict[str, Any]:
+        tools = getattr(request, "tools", None)
+        if not isinstance(tools, list):
+            return {}
+        return {str(getattr(tool, "name", "")): tool for tool in tools}
+
     def _run_non_llm_strategies(
-        self, messages: list[BaseMessage], session_id: str
+        self,
+        messages: list[BaseMessage],
+        session_id: str,
+        tools_by_name: dict[str, Any] | None = None,
     ) -> tuple[list[BaseMessage], int]:
+        tools_by_name = tools_by_name or {}
         current = list(messages)
         total_reduced = 0
 
@@ -486,6 +500,7 @@ class CompressionMixin:
             protect_tokens=PRUNE_PROTECT_TOKENS,
             min_reduction_tokens=PRUNE_MIN_REDUCTION_TOKENS,
             protected_tools=set(PROTECTED_TOOLS),
+            tools_by_name=tools_by_name,
         )
         total_reduced += reduced
         if reduced > 0:
@@ -519,8 +534,7 @@ class CompressionMixin:
         current, reduced = maybe_local_microcompact(
             current,
             auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2,
-            last_assistant_completed_at_ms=self._last_assistant_completed_ms.get(session_id),
-            now_ms=time.monotonic() * 1000,
+            tools_by_name=tools_by_name,
         )
         total_reduced += reduced
         if reduced > 0:

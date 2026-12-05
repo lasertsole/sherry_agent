@@ -129,6 +129,17 @@ repos:
         files: ^client/
         types_or: [ts, tsx, vue, javascript, jsx]
         stages: [pre-commit]
+      # Phase 3: i18n alignment — one shared core checks locale parity,
+      # value language, SFC <i18n> blocks and static key resolution. The vitest
+      # gate imports the same core, so the two gates cannot drift.
+      - id: i18n-align
+        name: i18n alignment (unified gate)
+        entry: bash scripts/hooks/i18n-align.sh
+        language: system
+        pass_filenames: false
+        require_serial: true
+        files: ^client/(app/i18n/locales/.*\.json|app/.*\.vue)$
+        stages: [pre-commit]
 
   # ---- commit message: commitlint (Angular convention) --------------------
   - repo: local

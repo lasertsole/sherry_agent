@@ -135,7 +135,14 @@ def _tag_main_only(tool_obj: BaseTool) -> BaseTool:
     # Main-agent only: the child-agent tool policy drops a ``main_only`` tool
     # before its allow/deny gate — a subagent must not manage the parent's
     # background processes.
-    tool_obj.metadata = {**(tool_obj.metadata or {}), "scope": "main_only"}
+    tool_obj.metadata = {
+        **(tool_obj.metadata or {}),
+        "scope": "main_only",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "bg terminal",
+        "delegation_pressure": "count",
+    }
     return tool_obj
 
 

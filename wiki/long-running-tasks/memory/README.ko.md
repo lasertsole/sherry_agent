@@ -54,28 +54,22 @@ def _backflow_shared_memory() -> None:
 
 부모와 자식은 SQLite 위의 **하나의 프로세스 전역 `MemoryStore`** 를 공유하므로 자식의 쓰기는 이미 영구 저장됩니다. 표류할 수 있는 것은 부모의 인메모리 뷰 — 라이브 행과 시스템 프롬프트 구성에 쓴 **동결 스냅샷** — 입니다. 재로드는 필수이자 충분합니다: SQLite가 유일한 진실이고 쓰기 되돌림이 없으며, 재로드가 동시 작성자를 덮어쓸 수도 없습니다(이전 load → persist 조정은 덮어쓸 수 있었습니다).
 
-배출과 마찬가지로 역류도 **페일오픈**입니다 — 메모리 I/O 실패는 로그로 남기고 삼키며, 완료 캐리어는 부모 턴에 도달합니다. 배출은 부모가 완료를 엄격히 다루게 합니다: 세션에 통과 evidence가 없으면 캐리어 뒤에 필수 검증 게이트 메시지를 덧붙여, 완료가 검증된 결과가 아니라 `DoneClaim`임을 부모에게 상기시킵니다(todo를 완료로 표시하기 전에 `todoread`로 검증하고, 수용 기준에 비추고, 오래된 상태를 조사하십시오).
+배출과 마찬가지로 역류도 **페일오픈**입니다 — 메모리 I/O 실패는 로그로 남기고 삼키며, 완료 캐리어는 부모 턴에 도달합니다. 배출은 부모가 완료를 엄격히 다루게 합니다: 세션에 통과 evidence가 없으면 캐리어 뒤에 필수 검증 게이트 메시지를 덧붙여, 완료가 검증된 결과가 아니라 `DoneClaim`임을 부모에게 상기시킵니다(todo를 완료로 표시하기 전에 `todo`로 검증하고, 수용 기준에 비추고, 오래된 상태를 조사하십시오).
 
 ## ✂️ 도구 출력 요약
 
 비-LLM 프루닝에서 크기가 큰 오래된 `ToolMessage` 내용은 보통 마커로 정리됩니다. `pub/func/message/tool_output_prune.py`는 맨 마커 `_PRUNE_MARKER = "[Old tool result content cleared]"`(`tool_output_prune.py:22`)를 **도구별 한 줄 요약**으로 대체하여, 결과에 무엇이 있었는지에 대한 단서를 모델이 유지하게 합니다:
 
 ```python
-# _TOOL_SUMMARY_TEMPLATES (tool_output_prune.py:43-65)
-"read"/"read_file"   -> "[read] read file, {len} chars, {lines} lines"
-"write"/"write_file" -> "[write] wrote file, {len} chars"
-"edit"/"edit_file"   -> "[edit] edited file, {len} chars"
-"grep"               -> "[grep] search done, {lines} matches"
-"glob"               -> "[glob] matched {n} files"
-"bash"/"shell"       -> "[bash] exit_code={code}, output {len} chars"
-"taskflow_flow"      -> "[taskflow_flow] {len} chars"
-"taskflow_step"      -> "[taskflow_step] {len} chars"
-"taskflow_inspect"   -> "[taskflow_inspect] {len} chars"
-"memory"             -> "[memory] {first 80 chars}..."
-default              -> "[tool] output {len} chars, first 100: ..."
+# _summarize_tool_result(tool, tool_name, result_text)  (tool_output_prune.py)
+prefix = tool.metadata.get("prune_summary") or tool_name
+terminal     -> "[terminal] exit_code={code}, output {len} chars"
+read_file    -> "[file content] output {len} chars, {lines} lines"
+python_repl  -> "[repl output] output {len} chars, {lines} lines"
+others       -> "[{prefix}] {len} chars"
 ```
 
-`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None)`(`tool_output_prune.py:104`)는 최신→오래된 순으로 메시지를 순회하고, 첫 요약 메시지에서 멈추며, 최신 `prune_protect_tokens`(40 000)를 보호하고, 보호 대상 도구(`{"memory", "skill_view", "skill_list"}`)를 건너뛰며, 해제된 토큰이 `prune_min_reduction_tokens`(5 000)에 도달할 때만 반영합니다. 교체된 메시지는 `additional_kwargs["status"] = "compacted"`와 `["original_length"]`를 지닌 `model_copy` 복제본입니다. 요약은 200자로 제한되며, 템플릿 예외는 마커로 폴백합니다. 호출자는 `Summarization._run_non_llm_strategies`입니다(`summarization/compression.py:314`).
+`prune_tool_outputs(messages, protect_tokens=…, min_reduction_tokens=…, protected_tools=None, estimator=None, tools_by_name=None)`(`tool_output_prune.py`)는 최신→오래된 순으로 메시지를 순회하고, 첫 요약 메시지에서 멈추며, 최신 `prune_protect_tokens`(40 000)를 보호하고, 보호 대상 도구(`{"memory", "skill_view", "skill_list"}`)를 건너뛰며, 해제된 토큰이 `prune_min_reduction_tokens`(5 000)에 도달할 때만 반영합니다. 교체된 메시지는 `additional_kwargs["status"] = "compacted"`와 `["original_length"]`를 지닌 `model_copy` 복제본입니다. 요약은 200자로 제한되며, 각 도구가 자체 `prune_summary`를 제공하고 요약 실패 시 마커로 폴백합니다. 호출자는 `Summarization._run_non_llm_strategies`입니다(`summarization/compression.py:314`).
 
 ## 🔄 세션 연속성
 

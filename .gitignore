@@ -1,5 +1,7 @@
 # Tools
 .playwright-mcp
+# Per-machine Cargo-installed Tauri driver binaries + their crates metadata.
+/.tools/
 # AI tool configs — local dev-tools, kept out of the repo
 opencode.json
 # ZCode (this agent's own client): its ignore file and workspace state are
@@ -113,6 +115,9 @@ tasks-*.yml
 models/extract_model/mineru_config.json
 
 client/repros/
+# Ad-hoc Playwright/Tauri driving scripts plus their generated JSONL/TXT transcripts
+# (~140 MB of per-run logs). Scratch only, never source.
+/client/e2e/anon-test/
 
 # Coverage / perf artifacts — regenerated per run
 .coverage

@@ -96,17 +96,23 @@ const primevueStub = {
 // SessionSidebar loads sessions asynchronously through getSessionList() ->
 // fetchApi('/sessions'); the server answers with a bare array (see messages.ts
 // getSessionList). Seed one row so HistoryItem children actually render.
-// last_time must stay in the 14-digit compact format that
-// formatCompactTimeString parses. `fetchApi` is consumed through auto-imported
-// module bindings (unimport injection, see vitest.config.ts), so the transport
-// is mocked at the `@/composables/requestApi` module, not as a globalThis stub.
+// created_time (true creation) and last_time (activity) must stay in the
+// 14-digit compact format that formatCompactTimeString parses. `fetchApi` is
+// consumed through auto-imported module bindings (unimport injection, see
+// vitest.config.ts), so the transport is mocked at the `@/composables/requestApi`
+// module, not as a globalThis stub.
 const seededFetchApi = vi.hoisted(() =>
   vi.fn(async (opts?: { url?: string }) =>
     opts?.url === '/sessions'
       ? [
-          { session_id: 's1', last_time: '20260617104200', title: '第一次对话' },
-          { session_id: 's2', last_time: '20260618104200', title: '第二次对话' },
-          { session_id: 's3', last_time: '20260619104200', title: '第三次对话' }
+          {
+            session_id: 's1',
+            created_time: '20260617104200',
+            last_time: '20260620120500',
+            title: '第一次对话'
+          },
+          { session_id: 's2', created_time: '20260618104200', last_time: '20260618104200', title: '第二次对话' },
+          { session_id: 's3', created_time: '20260619104200', last_time: '20260619104200', title: '第三次对话' }
         ]
       : { code: 200, data: null }
   )
@@ -128,33 +134,6 @@ function mountHome() {
   return mount(homeIndex, {
     global: { stubs: primevueStub }
   });
-}
-
-/**
- * Stub the project-directory store with a controllable binding.
- *
- * The files button needs a session AND a bound directory; the shared setup stub
- * reports "unbound", so the cases that expect the button have to provide a
- * binding — and flipping `state.directory` is how the unbound case is driven.
- * @param initial Bound directory (null = unbound).
- */
-function stubProjectDirectory(initial: string | null = '/proj') {
-  const original = (globalThis as any).useProjectDirectoryStore;
-  const state = reactive({ directory: initial as string | null });
-  vi.stubGlobal('useProjectDirectoryStore', () => ({
-    stateFor: () => ({
-      directory: state.directory,
-      effective: state.directory ?? '',
-      source: state.directory ? 'session' : 'default',
-      pendingDirectory: null,
-      error: null
-    }),
-    hydrate: async () => {},
-    select: async () => {},
-    fail: () => {},
-    clearError: () => {}
-  }));
-  return { state, restore: () => vi.stubGlobal('useProjectDirectoryStore', original) };
 }
 
 /**
@@ -235,7 +214,7 @@ function pointer(target: Element, type: 'pointerdown' | 'pointermove' | 'pointer
 }
 
 // The nav registry is a shared singleton across this file's suites: reset the
-// active panel before every test so a files-mode click in one suite never leaks
+// active panel before every test so a nav selection in one suite never leaks
 // into the next mount (S1 test sync).
 beforeEach(() => {
   useNavStore().activate('chat');
@@ -253,6 +232,10 @@ describe('home/index.vue (integration, backend mocked)', () => {
     await flushPromises();
     expect(wrapper.findComponent(HistoryItem).exists()).toBe(true);
     expect(wrapper.findComponent(ModeSwitch).exists()).toBe(true);
+    // The nav row draws real SVG glyphs, not font-backed PrimeIcons placeholders.
+    const navButtons = wrapper.findAll('[data-test="nav-icons"] button');
+    expect(navButtons.length).toBeGreaterThanOrEqual(6);
+    expect(wrapper.findAll('[data-test="nav-icons"] button svg').length).toBe(navButtons.length);
     // The server row's title reaches the sidebar list. ChatBox itself now lives
     // in [sid].vue behind the nested NuxtPage and no longer mounts on the shell.
     expect(wrapper.text()).toContain('第一次对话');
@@ -383,31 +366,9 @@ describe('home/index.vue (integration, backend mocked)', () => {
     store.allTaskRuns = [];
   });
 
-  it('hides the project-files button while no session is open, and returns the sidebar to the list', () => {
-    // The session list's landing page has no sid: there is no project tree
-    // behind the button, and a persisted files view must not strand the
-    // sidebar on it either.
-    const originalUi = (globalThis as any).useUiStore;
-    const uiState = reactive({ sidebarCollapsed: false });
-    vi.stubGlobal('useUiStore', () => uiState);
-    const nav = useNavStore();
-    nav.activate('files');
-    try {
-      const wrapper = mountHome();
-
-      const titles = wrapper.findAll('.btn').map(b => b.attributes('title'));
-      expect(titles).not.toContain('项目文件');
-      expect(titles).not.toContain('会话列表');
-      expect(nav.activeId).toBe('chat');
-    } finally {
-      // Restore ONLY the stub this test replaced: vi.unstubAllGlobals() would
-      // also drop the suites' shared store stubs (they are installed the same
-      // way in the setup file), breaking every later test in the file.
-      vi.stubGlobal('useUiStore', originalUi);
-    }
-  });
-
-  it('shows the project-files button when the session has a project directory bound', () => {
+  it('never renders a project-files switch in the conversation toolbar', () => {
+    // The left sidebar still owns a Files nav icon; the conversation toolbar no
+    // longer duplicates that switch, even when the session has a bound project.
     const originalRoute = (globalThis as any).useRoute;
     vi.stubGlobal('useRoute', () => ({
       path: '/home/s1',
@@ -415,56 +376,19 @@ describe('home/index.vue (integration, backend mocked)', () => {
       params: { sid: 's1' },
       query: {}
     }));
-    const dir = stubProjectDirectory('/proj');
     try {
       const wrapper = mountHome();
-
-      const titles = wrapper.findAll('.btn').map(b => b.attributes('title'));
-      expect(titles).toContain('项目文件');
-      // Order in the left group: the project-directory button sits right of the
-      // sidebar toggle, the bell after it (they swapped).
-      expect(titles.indexOf('项目文件')).toBeLessThan(titles.indexOf('通知'));
-    } finally {
-      dir.restore();
-      vi.stubGlobal('useRoute', originalRoute);
-    }
-  });
-
-  it('hides the button — and it cannot be pressed — while the session has no project directory', () => {
-    // No bound root means no tree to open: the control is absent, not disabled,
-    // so there is nothing to click and no empty picker to land on.
-    const originalRoute = (globalThis as any).useRoute;
-    const originalUi = (globalThis as any).useUiStore;
-    vi.stubGlobal('useRoute', () => ({
-      path: '/home/s1',
-      fullPath: '/home/s1',
-      params: { sid: 's1' },
-      query: {}
-    }));
-    const uiState = reactive({ sidebarCollapsed: false });
-    vi.stubGlobal('useUiStore', () => uiState);
-    const nav = useNavStore();
-    nav.activate('files');
-    const dir = stubProjectDirectory(null);
-    try {
-      const wrapper = mountHome();
-
-      const titles = wrapper.findAll('.btn').map(b => b.attributes('title'));
+      const titles = wrapper.findAll('[data-test="toolbar-left"] .btn').map(b => b.attributes('title'));
       expect(titles).not.toContain('项目文件');
       expect(titles).not.toContain('会话列表');
-      expect(wrapper.findAll('.btn').filter(b => (b.attributes('title') ?? '').includes('项目'))).toHaveLength(0);
-      // A persisted files view would strand the sidebar: it falls back to chat.
-      expect(nav.activeId).toBe('chat');
     } finally {
-      dir.restore();
-      vi.stubGlobal('useUiStore', originalUi);
       vi.stubGlobal('useRoute', originalRoute);
     }
   });
 
   it('thins the toolbar to the two collapse buttons on a narrow column', () => {
     // Container queries cannot be evaluated in happy-dom, so this pins the
-    // contract at the class level: the three optional controls carry the narrow
+    // contract at the class level: the two optional controls carry the narrow
     // variant (with `!` — PrimeVue's unlayered display rules beat a layered
     // utility) and the two collapse buttons carry none.
     const originalRoute = (globalThis as any).useRoute;
@@ -474,11 +398,10 @@ describe('home/index.vue (integration, backend mocked)', () => {
       params: { sid: 's1' },
       query: {}
     }));
-    const dir = stubProjectDirectory('/proj');
     try {
       const wrapper = mountHome();
 
-      expect(wrapper.get('button[title="项目文件"]').classes()).toContain('@max-[300px]:hidden!');
+      expect(wrapper.find('[title="项目文件"]').exists()).toBe(false);
       expect(wrapper.get('button[title="菜单"]').classes()).toContain('@max-[300px]:hidden!');
       const bell = wrapper.get('button[title="通知"]');
       expect(bell.element.parentElement?.className ?? '').toContain('@max-[300px]:hidden!');
@@ -489,78 +412,6 @@ describe('home/index.vue (integration, backend mocked)', () => {
         expect(button.classes().join(' ')).not.toContain('@max-[');
       }
     } finally {
-      dir.restore();
-      vi.stubGlobal('useRoute', originalRoute);
-    }
-  });
-
-  it('expands a collapsed sidebar when the files switch is clicked', async () => {
-    // A body switch on a collapsed sidebar would look inert: clicking the folder
-    // must reveal the tree it switches to.
-    const originalRoute = (globalThis as any).useRoute;
-    const originalUi = (globalThis as any).useUiStore;
-    vi.stubGlobal('useRoute', () => ({
-      path: '/home/s1',
-      fullPath: '/home/s1',
-      params: { sid: 's1' },
-      query: {}
-    }));
-    const uiState = reactive({ sidebarCollapsed: true });
-    vi.stubGlobal('useUiStore', () => uiState);
-    const nav = useNavStore();
-    nav.activate('chat');
-    const dir = stubProjectDirectory('/proj');
-    try {
-      const wrapper = mountHome();
-      // The folder switch shows the project files…
-      await wrapper.get('button[title="项目文件"]').trigger('click');
-
-      expect(nav.activeId).toBe('files');
-      expect(uiState.sidebarCollapsed).toBe(false);
-
-      // …and the way back reveals the session list the same way.
-      uiState.sidebarCollapsed = true;
-      await wrapper.get('button[title="会话列表"]').trigger('click');
-
-      expect(nav.activeId).toBe('chat');
-      expect(uiState.sidebarCollapsed).toBe(false);
-    } finally {
-      dir.restore();
-      vi.stubGlobal('useUiStore', originalUi);
-      vi.stubGlobal('useRoute', originalRoute);
-    }
-  });
-
-  it('hides the button again when the last session closes, and flips the body back', async () => {
-    const originalUi = (globalThis as any).useUiStore;
-    const originalRoute = (globalThis as any).useRoute;
-    const uiState = reactive({ sidebarCollapsed: false });
-    vi.stubGlobal('useUiStore', () => uiState);
-    const nav = useNavStore();
-    nav.activate('files');
-    const routeState = reactive({
-      path: '/home/s1',
-      fullPath: '/home/s1',
-      params: { sid: 's1' } as Record<string, string>,
-      query: {}
-    });
-    vi.stubGlobal('useRoute', () => routeState);
-    const dir = stubProjectDirectory('/proj');
-    try {
-      const wrapper = mountHome();
-      // In files mode the button names the way BACK, so "会话列表" ("Sessions") is its title.
-      expect(wrapper.findAll('.btn').map(b => b.attributes('title'))).toContain('会话列表');
-
-      routeState.params = {};
-      routeState.path = '/home';
-      await nextTick();
-
-      const titles = wrapper.findAll('.btn').map(b => b.attributes('title'));
-      expect(titles).not.toContain('项目文件');
-      expect(nav.activeId).toBe('chat');
-    } finally {
-      dir.restore();
-      vi.stubGlobal('useUiStore', originalUi);
       vi.stubGlobal('useRoute', originalRoute);
     }
   });
@@ -582,24 +433,19 @@ describe('home/index.vue — floating conversation column', () => {
   const floatButton = (wrapper: ReturnType<typeof mountHome>) =>
     wrapper.findAll('.btn').find(b => ['浮动显示对话', '恢复对话栏'].includes(b.attributes('title') ?? ''));
 
-  it('places the float toggle between the collapse button and the folder button', () => {
+  it('places the float toggle immediately after the sidebar collapse button', () => {
     const originalRoute = (globalThis as any).useRoute;
-    const routeState = reactive({
+    vi.stubGlobal('useRoute', () => ({
       path: '/home/s1',
       fullPath: '/home/s1',
-      params: { sid: 's1' } as Record<string, string>,
+      params: { sid: 's1' },
       query: {}
-    });
-    vi.stubGlobal('useRoute', () => routeState);
-    const dir = stubProjectDirectory('/proj');
+    }));
     try {
       const wrapper = mountHome();
       const titles = wrapper.findAll('[data-test="toolbar-left"] .btn').map(b => b.attributes('title'));
-      expect(titles[0]).toMatch(/折叠侧边栏|展开侧边栏/);
-      expect(titles[1]).toBe('浮动显示对话');
-      expect(titles[2]).toBe('项目文件');
+      expect(titles).toEqual([expect.stringMatching(/折叠侧边栏|展开侧边栏/), '浮动显示对话']);
     } finally {
-      dir.restore();
       vi.stubGlobal('useRoute', originalRoute);
     }
   });

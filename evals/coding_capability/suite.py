@@ -60,7 +60,7 @@ from evals.shared.eval_iteration_budget import (  # noqa: E402
     eval_main_max_iterations,
     pin_eval_budget,
 )
-from evals.shared.eval_session import set_session_yolo  # noqa: E402
+from evals.shared.eval_session import set_session_slim_prompt, set_session_yolo  # noqa: E402
 from evals.shared.eval_temperature import pin_eval_temperature  # noqa: E402
 
 BASELINE_PATH = Path(__file__).with_name("baseline.json")
@@ -491,6 +491,10 @@ async def _bind_session(session_id: str, repo: Path) -> None:
     # the HTTP path performs — readers expect a DICT, not a JSON string.
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)
     _delete_value(session_id, StateKey.AGENT_CONFIG_PENDING)
+    # Eval-only slim prompt (SHERRY_EVAL_SLIM_PROMPT): the self-designed coding
+    # tasks get the same skill-index drop as the external benches. Written
+    # before the invalidation so the first prompt build sees it.
+    set_session_slim_prompt(session_id)
 
     from server.service.agent_config_service import invalidate_session_prompt
 
@@ -508,13 +512,7 @@ def _coding_preset_payload() -> dict[str, Any]:
     from skills.loader import REQUIRED_SKILLS, skills_catalog
 
     available = {entry["name"] for entry in skills_catalog()}
-    wanted = set(REQUIRED_SKILLS) | {
-        "bugfix-contract",
-        "code-wiki",
-        "taskflow",
-        "ulw-execute",
-        "todolist",
-    }
+    wanted = set(REQUIRED_SKILLS) | {"bugfix-contract", "code-wiki"}
     return {"skills": sorted(wanted & available)}
 
 

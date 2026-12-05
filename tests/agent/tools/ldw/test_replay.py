@@ -331,3 +331,200 @@ async def test_disabled_master_switch_never_replays(monkeypatch) -> None:
     monkeypatch.setitem(replay_mod.LDW, "enabled", False)
     result = await replay_mod.replay_plan("sess", plan_key="k1", force=True)
     assert result["status"] == "disabled"
+
+
+def _todo(todo_id: int, content: str, status: str = "pending", flow_id: str = "") -> dict:
+    todo = {"todo_id": todo_id, "content": content, "status": status}
+    if flow_id:
+        todo["flow_id"] = flow_id
+    return todo
+
+
+def _identity(monkeypatch) -> None:
+    monkeypatch.setattr(
+        replay_mod,
+        "resolve_session_plan_identity",
+        lambda _sid: SimpleNamespace(key="k1", plan_name="p"),
+    )
+
+
+def _todos(monkeypatch, todos: list[dict]) -> None:
+    monkeypatch.setattr(
+        "agent.tools.todolist.registry.store_sqlite.get_todos_sync",
+        lambda _sid: todos,
+    )
+
+
+def test_plan_knowledge_from_todolist_segments_every_work_item(monkeypatch) -> None:
+    _identity(monkeypatch)
+    _todos(
+        monkeypatch,
+        [
+            _todo(1, "read config"),
+            _todo(2, "write patch"),
+            _todo(3, "run tests"),
+        ],
+    )
+
+    knowledge = replay_mod.plan_knowledge_from_todolist("sess")
+
+    assert knowledge is not None
+    assert knowledge["flow_id"] == ""
+    assert knowledge["plan_key"] != "k1"
+    assert [step["step_id"] for step in knowledge["steps"]] == [
+        "todo-1",
+        "todo-2",
+        "todo-3",
+    ]
+    assert all(step["functional_role"] == "executor" for step in knowledge["steps"])
+    assert all(step["depends_on"] == [] for step in knowledge["steps"])
+
+
+def test_plan_knowledge_from_todolist_accepts_one_item(monkeypatch) -> None:
+    _identity(monkeypatch)
+    _todos(monkeypatch, [_todo(7, "single step")])
+
+    knowledge = replay_mod.plan_knowledge_from_todolist("sess")
+
+    assert knowledge is not None
+    assert [step["step_id"] for step in knowledge["steps"]] == ["todo-7"]
+
+
+def test_plan_knowledge_from_todolist_skips_taskflow_linked_todos(monkeypatch) -> None:
+    _identity(monkeypatch)
+    _todos(
+        monkeypatch,
+        [
+            _todo(1, "flow a", flow_id="flow-1"),
+            _todo(2, "flow b", flow_id="flow-1"),
+            _todo(3, "flow c", flow_id="flow-1"),
+            _todo(4, "debug one"),
+            _todo(5, "debug two"),
+        ],
+    )
+
+    knowledge = replay_mod.plan_knowledge_from_todolist("sess")
+
+    assert knowledge is not None
+    assert [step["step_id"] for step in knowledge["steps"]] == ["todo-4", "todo-5"]
+
+
+def test_plan_knowledge_from_todolist_returns_none_when_empty(monkeypatch) -> None:
+    _identity(monkeypatch)
+    _todos(monkeypatch, [])
+
+    assert replay_mod.plan_knowledge_from_todolist("sess") is None
+
+
+def test_plan_knowledge_from_todolist_fails_open_on_store_error(monkeypatch) -> None:
+    _identity(monkeypatch)
+
+    def _boom(*_args, **_kwargs):
+        raise RuntimeError("store down")
+
+    monkeypatch.setattr(
+        "agent.tools.todolist.registry.store_sqlite.get_todos_sync",
+        _boom,
+    )
+
+    assert replay_mod.plan_knowledge_from_todolist("sess") is None
+
+
+def test_resolve_plan_knowledge_returns_only_flow(monkeypatch) -> None:
+    _identity(monkeypatch)
+    flow_knowledge = {"plan_key": "k-flow", "flow_id": "flow-1", "steps": []}
+    monkeypatch.setattr(
+        replay_mod, "plan_knowledge_from_flow", lambda _sid, **_kwargs: flow_knowledge
+    )
+    _todos(monkeypatch, [])
+
+    assert replay_mod.resolve_plan_knowledge("sess") == [flow_knowledge]
+
+
+def test_resolve_plan_knowledge_returns_only_todolist(monkeypatch) -> None:
+    _identity(monkeypatch)
+    monkeypatch.setattr(replay_mod, "plan_knowledge_from_flow", lambda _sid, **_kwargs: None)
+    _todos(monkeypatch, [_todo(1, "do it")])
+
+    items = replay_mod.resolve_plan_knowledge("sess")
+
+    assert len(items) == 1
+    assert items[0]["flow_id"] == ""
+    assert items[0]["steps"][0]["step_id"] == "todo-1"
+
+
+def test_resolve_plan_knowledge_keeps_flow_and_todolist_independent(monkeypatch) -> None:
+    _identity(monkeypatch)
+    flow_knowledge = {"plan_key": "k-flow", "flow_id": "flow-1", "steps": []}
+    monkeypatch.setattr(
+        replay_mod, "plan_knowledge_from_flow", lambda _sid, **_kwargs: flow_knowledge
+    )
+    _todos(monkeypatch, [_todo(1, "debug run")])
+
+    items = replay_mod.resolve_plan_knowledge("sess", flow_id="flow-1")
+
+    assert len(items) == 2
+    assert items[0] is flow_knowledge
+    assert items[1]["flow_id"] == ""
+    assert items[0]["plan_key"] != items[1]["plan_key"]
+
+
+def test_resolve_plan_knowledge_returns_empty_without_flow_or_todos(monkeypatch) -> None:
+    _identity(monkeypatch)
+    monkeypatch.setattr(replay_mod, "plan_knowledge_from_flow", lambda _sid, **_kwargs: None)
+    _todos(monkeypatch, [])
+
+    assert replay_mod.resolve_plan_knowledge("sess") == []
+
+
+@pytest.mark.asyncio
+async def test_compile_on_miss_matches_todolist_plan_key(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(replay_mod, "PLAN_KNOWLEDGE_DIR", tmp_path)
+    monkeypatch.setitem(replay_mod.LDW, "min_replays", 1)
+    monkeypatch.setitem(replay_mod.LDW, "journal_path", "")
+    monkeypatch.setitem(replay_mod.LDW, "auto_degrade_enabled", False)
+    monkeypatch.setattr("runtime.session.extraction.flow_extraction_enabled", lambda _sid="": True)
+    _identity(monkeypatch)
+    monkeypatch.setattr(replay_mod, "load_ldw_script", lambda _key: None)
+    monkeypatch.setattr(
+        replay_mod,
+        "resolve_plan_knowledge",
+        lambda _sid, **_kwargs: [
+            {
+                "plan_key": "k-todo",
+                "plan_name": "p",
+                "flow_id": "",
+                "steps": [
+                    {
+                        "step_id": "todo-1",
+                        "task": "do todo",
+                        "functional_role": "executor",
+                        "depends_on": [],
+                    }
+                ],
+            }
+        ],
+    )
+    writes: list[dict] = []
+    monkeypatch.setattr(
+        replay_mod,
+        "write_ldw_script",
+        lambda _key, meta: writes.append(meta) or tmp_path / "ldw.py",
+    )
+
+    async def _ok(_input, config=None):
+        return {"messages": [AIMessage(content="ok")]}
+
+    monkeypatch.setattr(
+        replay_mod,
+        "register_roster",
+        lambda _meta, _sid, **_kwargs: Roster().register(
+            "executor@todo-1", runnable=RunnableLambda(_ok)
+        ),
+    )
+
+    result = await replay_mod.replay_plan("sess", plan_key="k-todo", variant_input="v")
+
+    assert result["status"] == "ok", result
+    assert writes and writes[0]["plan_key"] == "k-todo"
+    assert writes[0]["steps"][0]["step_id"] == "todo-1"

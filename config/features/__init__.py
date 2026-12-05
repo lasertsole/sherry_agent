@@ -131,6 +131,7 @@ from config.model_capabilities import get_declared_capability as get_declared_ca
 from .infra_side import (
     AUTH as AUTH,
     BROWSER_AGENT as BROWSER_AGENT,
+    DESKTOP_AGENT as DESKTOP_AGENT,
     BUS as BUS,
     CHANNELS as CHANNELS,
     CRASH_LOOP as CRASH_LOOP,
@@ -162,6 +163,7 @@ from .infra_side import (
     WS_STREAM as WS_STREAM,
     AuthConfig as AuthConfig,
     BrowserAgentConfig as BrowserAgentConfig,
+    DesktopAgentConfig as DesktopAgentConfig,
     BusConfig as BusConfig,
     ChannelsConfig as ChannelsConfig,
     CrashLoopConfig as CrashLoopConfig,

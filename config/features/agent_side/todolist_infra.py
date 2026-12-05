@@ -12,7 +12,7 @@ class TodoListInfraConfig(TypedDict):
     #: PRIMARY KEY (session_id, position) collision. A single session never
     #: reaches this many todos.
     position_shift_offset: int
-    #: What a full ``todowrite`` replacement does when it drops a flow's GC-root
+    #: What a full ``todo`` replacement does when it drops a flow's GC-root
     #: todo: ``refuse`` rejects the replacement (the default — a full-list
     #: rewrite that forgets the flow root is almost always a model slip, and
     #: cancelling destroys in-flight step children; measured: one replacement
@@ -34,7 +34,7 @@ class TodoListInfraConfig(TypedDict):
     stagnation_max_cooldown_s: float
     stagnation_failure_reset_window_s: int
     stagnation_max_recovery_attempts: int
-    #: Turns without a ``todowrite`` call after which a continuation
+    #: Turns without a ``todo`` call after which a continuation
     #: directive carries the todo-tracking nudge (the model may be
     #: advancing TaskFlow while the TODO list goes stale).
     todo_write_nudge_turns: int

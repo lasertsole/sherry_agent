@@ -146,7 +146,7 @@ class TestCheckpointSearch:
         messages = [
             HumanMessage("an older needle mention"),
             AIMessage("the needle is right here"),
-            ToolMessage("tool output", name="web_search", tool_call_id="call_1"),
+            ToolMessage("tool output", name="web", tool_call_id="call_1"),
         ]
         _enable_fallback(monkeypatch, messages)
 
@@ -176,15 +176,15 @@ class TestCheckpointSearch:
     def test_tool_hit_exposes_tool_name(self, monkeypatch):
         _enable_fallback(
             monkeypatch,
-            [ToolMessage("needle inside a tool result", name="web_search", tool_call_id="call_1")],
+            [ToolMessage("needle inside a tool result", name="web", tool_call_id="call_1")],
         )
 
         hits = _search_latest_checkpoint_messages("needle", "sess-1", None, 50)
 
         assert len(hits) == 1
         assert hits[0]["role"] == "tool"
-        assert hits[0]["tool_name"] == "web_search"
-        assert hits[0]["snippet"].startswith("[TOOL:web_search]:")
+        assert hits[0]["tool_name"] == "web"
+        assert hits[0]["snippet"].startswith("[TOOL:web]:")
 
     def test_multimodal_list_content_is_searchable(self, monkeypatch):
         _enable_fallback(
@@ -204,7 +204,7 @@ class TestCheckpointSearch:
             [
                 HumanMessage("needle in human"),
                 AIMessage("needle in ai"),
-                ToolMessage("needle in tool", name="web_search", tool_call_id="call_1"),
+                ToolMessage("needle in tool", name="web", tool_call_id="call_1"),
             ],
         )
 
@@ -220,7 +220,7 @@ class TestCheckpointSearch:
             [
                 HumanMessage("needle in human"),
                 AIMessage("needle in ai"),
-                ToolMessage("needle in tool", name="web_search", tool_call_id="call_1"),
+                ToolMessage("needle in tool", name="web", tool_call_id="call_1"),
             ],
         )
 
@@ -234,7 +234,7 @@ class TestCheckpointSearch:
             [
                 HumanMessage("needle in human"),
                 AIMessage("needle in ai"),
-                ToolMessage("needle in tool", name="web_search", tool_call_id="call_1"),
+                ToolMessage("needle in tool", name="web", tool_call_id="call_1"),
             ],
         )
 
@@ -248,7 +248,7 @@ class TestCheckpointSearch:
             [
                 HumanMessage("needle in human"),
                 AIMessage("needle in ai"),
-                ToolMessage("needle in tool", name="web_search", tool_call_id="call_1"),
+                ToolMessage("needle in tool", name="web", tool_call_id="call_1"),
             ],
         )
 
@@ -268,7 +268,7 @@ class TestCheckpointSearch:
             [
                 HumanMessage("needle in human"),
                 AIMessage("needle in ai"),
-                ToolMessage("needle in tool", name="web_search", tool_call_id="call_1"),
+                ToolMessage("needle in tool", name="web", tool_call_id="call_1"),
             ],
         )
 

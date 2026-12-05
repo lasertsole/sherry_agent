@@ -37,6 +37,12 @@ The replay threshold is deliberately lazy: low-frequency plans never pay the LDW
 
 `variant_input` is the current task's concrete input. It is injected into every step prompt and therefore enters the journal key; the same plan with a different variant does not hit the old cache. The step suffix is also part of `agent_type`, because PTC scripts are step-scoped.
 
+### Building blocks: flow and standalone todolist
+
+`resolve_plan_knowledge(session_id)` returns zero to two **independent** items. A TaskFlow DAG and a standalone todolist are never merged: each gets its own goal-aware `plan_key`, LDW script, journal and replay count. A standalone todo becomes an `executor` step with `step_id=todo-<todo_id>` and `depends_on=[]`; its goal text is the first three todo contents (max 200 chars). TaskFlow-linked todos are excluded, so a linked step is represented only by the flow.
+
+All three `workflow_replay` actions iterate those items. The JSON keeps the existing top-level fields for the first item and adds `items: [{plan_key, source, ...}]`, where `source` is `flow` or `todolist`. Passing an explicit `plan_key` selects only the matching item. If both blocks match a new task, each replays independently and their results concatenate at replay time — compilation never merges them.
+
 ## 🧱 Compilation and Artifacts
 
 `compile_plan_to_workflow(plan_knowledge)` returns JSON-persistable metadata:
@@ -110,9 +116,9 @@ When steps failed, `repair_extraction` reads the replay flow's child handoffs, m
 | Vendored core import + DAG + journal + failure propagation | `tests/agent/tools/subagent/test_ldw_shim.py` |
 | Metadata / deps / variant / schema prompt | `tests/agent/tools/ldw/test_compiler.py` |
 | Script literals / round-trip / unsafe key | `tests/agent/tools/ldw/test_scripts.py` |
-| Threshold / SQLite journal / auto-degrade result | `tests/agent/tools/ldw/test_replay.py` |
+| Threshold / SQLite journal / auto-degrade / standalone todo building blocks | `tests/agent/tools/ldw/test_replay.py` |
 | Leaf tool face / schema / PTC success and fallback | `tests/agent/tools/ldw/test_leaf.py` |
 | Fallback seeding / resume / journal write-back | `tests/agent/tools/ldw/test_taskflow_adapter.py` |
 | Repair merge / persistence / recompile | `tests/agent/tools/ldw/test_repair.py` |
-| Main-only tool surface and degraded status | `tests/agent/tools/ldw/test_tool.py` |
+| Main-only tool surface, degraded status and `items` list | `tests/agent/tools/ldw/test_tool.py` |
 | Real TaskFlow + real model replay / second run / fallback / repair / live agent | `tests/full/test_ldw_real_plan_e2e.py` |

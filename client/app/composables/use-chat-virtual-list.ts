@@ -125,11 +125,6 @@ export interface ChatVirtualListOptions {
   onReachTop?: () => void;
   /** Loaded-row ceiling before the oldest out-of-view rows are released. */
   maxLoadedRows?: number;
-  /**
-   * Message ids that must survive head release. The session's first turn is the
-   * user's original request; dropping it made the conversation start unreadable.
-   */
-  protectedMessageIds?: () => ReadonlySet<number>;
   /** Called with the ids of the oldest rows that left memory, so the caller can drop them. */
   onReleaseHead?: (messageIds: number[]) => void;
 }
@@ -225,19 +220,10 @@ export function useChatVirtualList(
     if (virtualizer.value.isAtEnd()) return [];
     const el = scrollContainerRef.value;
     if (!el) return [];
-    // The session's first turn is pinned: it is the user's original request and
-    // must remain in the list even when the cap would otherwise evict it.
-    const protectedIds: ReadonlySet<number> = options.protectedMessageIds?.() ?? new Set<number>();
-    const candidates = rows.value
-      .map((row, index) => ({ row, index }))
-      .filter(({ row }) => !row.group.some(message => protectedIds.has(message.id)));
-    if (!candidates.length) return [];
-    const releaseCount = Math.min(surplus, candidates.length);
-    const firstIndex = candidates[0]!.index;
-    const newHeadStart = virtualizer.value.getOffsetForIndex(firstIndex, 'start')?.[0];
+    const newHeadStart = virtualizer.value.getOffsetForIndex(surplus, 'start')?.[0];
     if (newHeadStart == null) return [];
     if (headRowsToRelease(rows.value.length, newHeadStart, el.scrollTop, cap) === 0) return [];
-    return candidates.slice(0, releaseCount).flatMap(({ row }) => row.group.map(message => message.id));
+    return rows.value.slice(0, surplus).flatMap(row => row.group.map(message => message.id));
   };
 
   /**

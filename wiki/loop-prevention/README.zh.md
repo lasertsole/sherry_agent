@@ -52,7 +52,7 @@
 | 签名连击（不看状态） | 同一工具 + 相同参数哈希连续重复，无论结果状态（terminal 用 5） | 3（terminal：5） | 警告预算用尽后，拦截该精确签名 | 每回合最多 WARN 3 次；随后该精确调用在本回合剩余时间内被拦截，签名变化会重置连击 |
 | 结果重复（非幂等工具） | 同一工具在参数不断变化时连续返回逐字节相同的结果（`probe1.py`、`probe2.py`……） | 3 | 6 | 6 次时 HALT |
 
-网络命令失败现在会桥接为工具错误：`curl`/`wget`/`git fetch`/`git clone` 等非零退出码会 raise `ToolException`，经 `handle_tool_error` 变成 `ToolMessage(status="error")`，让 exact-failure 计数生效。本地命令（pytest、编译器、脚本）的非零退出仍作为普通文本返回（`status="success"`），agent 可以读取失败并继续迭代。`web_fetch` 的 HTTP 4xx/5xx 同样 raise。签名连击补上另一个盲区：参数完全相同、结果看似成功的重复。它最多警告 `streak_max_warnings_per_turn` 次；预算用尽后，该精确的工具 + 参数签名会在本回合剩余时间内被拦截，因此反复重跑同一条命令的退化循环无法耗尽整个迭代预算。拦截只作用于该签名——其他参数和工具仍然可用——且绕过恢复模式（重复拦截不应被当作一次性重试放行）。
+网络命令失败现在会桥接为工具错误：`curl`/`wget`/`git fetch`/`git clone` 等非零退出码会 raise `ToolException`，经 `handle_tool_error` 变成 `ToolMessage(status="error")`，让 exact-failure 计数生效。本地命令（pytest、编译器、脚本）的非零退出仍作为普通文本返回（`status="success"`），agent 可以读取失败并继续迭代。`web(fetch)` 的 HTTP 4xx/5xx 同样 raise。签名连击补上另一个盲区：参数完全相同、结果看似成功的重复。它最多警告 `streak_max_warnings_per_turn` 次；预算用尽后，该精确的工具 + 参数签名会在本回合剩余时间内被拦截，因此反复重跑同一条命令的退化循环无法耗尽整个迭代预算。拦截只作用于该签名——其他参数和工具仍然可用——且绕过恢复模式（重复拦截不应被当作一次性重试放行）。
 
 有一个刻意豁免：`read_file` 读取测试文件（路径含 `tests/`、`test_*.py`、`*_test.py`）属于验收反馈，不是无效探查。它不推进签名连击，也不进入 no-progress / 配对路径，方便 agent 在断言失败后重新读取期望值。只有 `read_file` 享受豁免；terminal/search 和源码文件读取仍按正常规则计数。
 
@@ -72,7 +72,7 @@
 
 ### 回合级：`DelegationPressureGate`（仅主 Agent）
 
-安装在主 Agent 上，子代理永远不会安装（子代理 builder 不添加它，`_active` 也会拒绝 `:subagent:`/`:swarm:` 会话）。按单回合累计**读/探索类**工具调用，分三级建议、从不阻断（浏览器调试工具不计次）：第 **5** 次（`plan_nudge_after`）发一次 **PLANNING NUDGE**，只提真正注册了的规划工具——简单任务用 `todowrite`，多步任务用 `taskflow_flow(action="plan")`；且仅在回合内既没调过 `todowrite` 也没建过 flow 时触发。第 **7** 次通过自己的 mid-turn `abefore_model` 路径注入一条 `<system-reminder source="delegation_pressure">` 警告；第 **12** 次注入语气更强的 escalated 系统提醒。当本回合已经通过 TaskFlow dispatch 派发过步骤时，7/12 的消息切换成 TaskFlow 版本（“`wait_all` / `dispatch`，别再自己读”，而不是“去调 `sessions_spawn`”）——因为 dispatch 本身就是委派。成功 accepted/pending 的 `sessions_spawn`，或成功的一次 TaskFlow dispatch（`taskflow_step(action="dispatch")`、plan 的 auto-dispatch）会清零计数，主 Agent 可以检查/验证，之后重新生效；失败的 spawn/dispatch 不清零。写本身不会清零，回合内每次图调用都累计，直到该次交接或 `after_agent`；`after_agent` 会清空一切——包括规划追踪标记——所以新回合会重新被催促规划。`SHERRY_EVAL_DELEGATION_PRESSURE=1` 仍是显式评测 arm 开关；产品主链始终包含该门。
+安装在主 Agent 上，子代理永远不会安装（子代理 builder 不添加它，`_active` 也会拒绝 `:subagent:`/`:swarm:` 会话）。按单回合累计**读/探索类**工具调用，只建议、从不阻断（工具仅在 `metadata.delegation_pressure` 为 `"count"` 时计次，`"exclude"` 则不计）。第 **5** 次（`plan_nudge_after`）发一次 **PLANNING NUDGE**，只提真正注册了的规划工具——简单任务用 `todo`，多步任务用 `taskflow(action="plan")`；且仅在回合内既没调过 `todo` 也没建过 flow 时触发。若只有 `todo` 计划且条目数达到 **7**（`todo_count_escalate_after`），则在 `todo` 返回时立即注入一次升级为 TaskFlow 的提醒，不必再等读取次数。第 **7** 次读取通过自己的 mid-turn `abefore_model` 路径注入一条 `<system-reminder source="delegation_pressure">` 警告；第 **12** 次注入语气更强的 escalated 系统提醒。7/12 消息分三种情况：已 dispatch 的 TaskFlow 提示“`wait_all` / `dispatch`，别再自己读”；只有 todo、没有 TaskFlow 时明确要求把 todo 转成子代理 DAG，不再把 agent 引回 `sessions_spawn`；完全没有计划时才建议 `sessions_spawn`。调用任意 TaskFlow 工具都会清除待触发的 todo 条目数提醒；成功的 TaskFlow dispatch（`taskflow(action="dispatch")` 或 plan 的 auto-dispatch）还会清零读取计数及 warn/escalate latch，让主 Agent 检查/验证后重新生效；失败的 spawn/dispatch 不清零。accepted/pending 的 `sessions_spawn` 会重置整份状态。写本身不清零读取计数，回合内每次图调用都累计，直到该次交接或 `after_agent`；`after_agent` 会清空一切——包括规划追踪和 todo 条目数标记——所以新回合会重新被催促规划。`SHERRY_EVAL_DELEGATION_PRESSURE=1` 仍是显式评测 arm 开关；产品主链始终包含该门。
 
 ### 回合级：`MaxTokensBoostMiddleware`，工具调用截断恢复
 
@@ -214,7 +214,7 @@
 
 ### 步骤级：`StepJudge` + 有界重试
 
-`agent/tools/taskflow/step_judge.py` 是一个温度 0 的辅助 LLM 判别器，按步骤的 `validation_criteria` 审查已派发步骤的结果，返回 `pass` / `retry` / `block`。仅当步骤携带验收标准（由 `taskflow_step(action="run_task")` 或 `taskflow_step(action="resume")` 设置）时才启动，因此普通步骤不会为一次判别调用付费。
+`agent/tools/taskflow/step_judge.py` 是一个温度 0 的辅助 LLM 判别器，按步骤的 `validation_criteria` 审查已派发步骤的结果，返回 `pass` / `retry` / `block`。仅当步骤携带验收标准（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置）时才启动，因此普通步骤不会为一次判别调用付费。
 
 - `retry` 通过共享的 `_retry` 缝重新派发该步骤，复用步骤自身的 `retry_count` 预算（`STEP_JUDGE["max_retries"]`，默认 2），并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）把判别器的指引注入替换任务。预算耗尽则该步骤标记为 `blocked`。
 - `block` 以判别器的理由把该步骤标记为 `blocked`。

@@ -116,13 +116,13 @@ class TestFormatConversation:
                 "role": "ai",
                 "content": "Let me check",
                 "tool_calls": [
-                    {"name": "web_search"},
+                    {"name": "web"},
                     {"name": "read_file"},
                 ],
             }
         ]
         result = _format_conversation(msgs)
-        assert "[Called: web_search, read_file]" in result
+        assert "[Called: web, read_file]" in result
         assert "[ASSISTANT]: Let me check" in result
 
     def test_ai_with_tool_calls_function_dict(self):
@@ -139,9 +139,9 @@ class TestFormatConversation:
         assert "[Called: python_repl]" in result
 
     def test_tool_message_with_name(self):
-        msgs = [{"role": "tool", "content": "output", "tool_name": "web_search"}]
+        msgs = [{"role": "tool", "content": "output", "tool_name": "web"}]
         result = _format_conversation(msgs)
-        assert "[TOOL:web_search]: output" in result
+        assert "[TOOL:web]: output" in result
 
     def test_tool_message_truncated(self):
         long = "x" * 1000
@@ -158,14 +158,14 @@ class TestFormatConversation:
     def test_mixed_conversation(self):
         msgs = [
             {"role": "human", "content": "search for docs"},
-            {"role": "ai", "content": "Sure!", "tool_calls": [{"name": "web_search"}]},
-            {"role": "tool", "content": "result data", "tool_name": "web_search"},
+            {"role": "ai", "content": "Sure!", "tool_calls": [{"name": "web"}]},
+            {"role": "tool", "content": "result data", "tool_name": "web"},
             {"role": "ai", "content": "Here's what I found"},
         ]
         result = _format_conversation(msgs)
         assert "[HUMAN]: search for docs" in result
-        assert "[Called: web_search]" in result
-        assert "[TOOL:web_search]: result data" in result
+        assert "[Called: web]" in result
+        assert "[TOOL:web]: result data" in result
         assert "[ASSISTANT]: Here's what I found" in result
 
     def test_missing_fields(self):
@@ -427,7 +427,14 @@ class TestMessageSearchTool:
 
     def test_tool_metadata(self):
         tool = build_message_search_tool()
-        assert tool.metadata == {"idempotent": True}
+        assert tool.metadata == {
+            "idempotent": True,
+            "scope": "both",
+            "concurrent_safe": True,
+            "compactable": True,
+            "prune_summary": "message search",
+            "delegation_pressure": "count",
+        }
 
 
 # ============================================================================

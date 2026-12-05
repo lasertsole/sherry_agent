@@ -52,7 +52,7 @@
 | 시그니처 연속(상태 무관) | 같은 도구 + 같은 인자 해시의 연속 호출. 결과 상태와 무관(terminal은 5) | 3(terminal: 5) | 경고 예산 소진 후 해당 정확한 시그니처 | 턴당 최대 3회 WARN, 이후 그 정확한 호출을 턴이 끝날 때까지 차단. 시그니처가 바뀌면 리셋 |
 | 결과 반복(비멱등 도구) | 인자는 계속 바뀌는데 같은 도구가 바이트 단위로 동일한 결과를 연속 반환(`probe1.py`, `probe2.py`…) | 3 | 6 | 6에서 HALT |
 
-네트워크 명령 실패는 이제 도구 오류로 연결됩니다: `curl`/`wget`/`git fetch`/`git clone` 등의 비영 종료는 `ToolException`을 발생시켜 `handle_tool_error`가 `ToolMessage(status="error")`를 만들고 exact-failure 카운터가 인식합니다. 로컬 명령(pytest, 컴파일러, 스크립트)의 비영 종료는 일반 텍스트(`status="success"`)로 반환되어 agent가 실패를 읽고 반복할 수 있습니다. `web_fetch`의 HTTP 4xx/5xx도 동일하게 raise합니다. 시그니처 연속은 또 다른 사각지대(인자가 같고 성공처럼 보이는 반복)를 잡습니다. `streak_max_warnings_per_turn`회까지 경고하고, 예산을 다 쓰면 그 정확한 도구 + 인자 시그니처를 턴이 끝날 때까지 차단합니다. 따라서 같은 명령을 계속 재실행하는 퇴화 루프가 전체 반복 예산을 소진할 수 없습니다. 차단은 해당 시그니처에만 적용되며(다른 인자와 도구는 계속 사용 가능), 복구 모드를 우회합니다(반복 차단을 일회성 재시도로 풀어서는 안 됩니다).
+네트워크 명령 실패는 이제 도구 오류로 연결됩니다: `curl`/`wget`/`git fetch`/`git clone` 등의 비영 종료는 `ToolException`을 발생시켜 `handle_tool_error`가 `ToolMessage(status="error")`를 만들고 exact-failure 카운터가 인식합니다. 로컬 명령(pytest, 컴파일러, 스크립트)의 비영 종료는 일반 텍스트(`status="success"`)로 반환되어 agent가 실패를 읽고 반복할 수 있습니다. `web(fetch)`의 HTTP 4xx/5xx도 동일하게 raise합니다. 시그니처 연속은 또 다른 사각지대(인자가 같고 성공처럼 보이는 반복)를 잡습니다. `streak_max_warnings_per_turn`회까지 경고하고, 예산을 다 쓰면 그 정확한 도구 + 인자 시그니처를 턴이 끝날 때까지 차단합니다. 따라서 같은 명령을 계속 재실행하는 퇴화 루프가 전체 반복 예산을 소진할 수 없습니다. 차단은 해당 시그니처에만 적용되며(다른 인자와 도구는 계속 사용 가능), 복구 모드를 우회합니다(반복 차단을 일회성 재시도로 풀어서는 안 됩니다).
 
 의도적인 예외가 하나 있습니다. 테스트 파일(경로에 `tests/` 포함, `test_*.py`, `*_test.py`)을 읽는 `read_file`은 인수 검증 피드백이지 무의미한 탐색이 아닙니다. 시그니처 연속을 진행시키지 않고 no-progress/페어 경로에도 들어가지 않으므로, 단언 실패 후 기대값을 다시 읽을 수 있습니다. 예외는 `read_file`뿐이며, terminal/search와 소스 파일 읽기는 정상적으로 계산합니다.
 
@@ -72,7 +72,7 @@
 
 ### 턴 수준: `DelegationPressureGate`(메인 에이전트 전용)
 
-메인 에이전트에 설치되며 서브에이전트에는 절대 설치되지 않습니다(자식 빌더가 추가하지 않고, `_active`도 `:subagent:`/`:swarm:` 세션을 거부합니다). 한 턴 안의 **읽기/탐색** 도구 호출을 누적해 세 단계로 조언하며 차단하지는 않습니다(브라우저 디버깅 도구는 집계 제외): **5**회(`plan_nudge_after`)에 **PLANNING NUDGE**를 한 번 내보내며, 실제로 등록된 계획 도구만 언급합니다 — 단순 작업은 `todowrite`, 다단계 작업은 `taskflow_flow(action="plan")`. 이 턴에서 `todowrite`도 flow 생성도 없었을 때만 발동합니다. **7**회에 자체 mid-turn `abefore_model` 경로로 `<system-reminder source="delegation_pressure">` 경고를 한 번 주입하고, **12**회에 더 강한 escalated 시스템 리마인더를 주입합니다. 그 턴에서 이미 TaskFlow step을 dispatch했다면 7/12 메시지가 TaskFlow 버전("`wait_all` / `dispatch`, 직접 읽지 말 것")으로 바뀝니다 — dispatch 자체가 위임이기 때문입니다. accepted/pending `sessions_spawn` 또는 TaskFlow dispatch(`taskflow_step(action="dispatch")`, plan의 auto-dispatch)가 성공하면 카운트를 리셋해 메인 에이전트가 검사/검증할 수 있고 이후 다시 작동합니다. 실패한 spawn/dispatch는 리셋하지 않습니다. 쓰기만으로는 리셋되지 않으며, 턴 안의 모든 그래프 호출은 그 핸드오프 또는 `after_agent`까지 누적됩니다. `after_agent`는 계획 추적 플래그까지 모두 지우므로 새 턴은 다시 계획을 재촉받습니다. `SHERRY_EVAL_DELEGATION_PRESSURE=1`은 명시적 평가 arm 선택자로 남고, 제품 메인 체인에는 항상 포함됩니다.
+메인 에이전트에 설치되며 서브에이전트에는 절대 설치되지 않습니다(자식 빌더가 추가하지 않고, `_active`도 `:subagent:`/`:swarm:` 세션을 거부합니다). 한 턴 안의 **읽기/탐색** 도구 호출을 누적해 조언만 하고 차단하지는 않습니다(도구는 `metadata.delegation_pressure`가 `"count"`일 때만 집계되며 `"exclude"`는 제외). **5**회(`plan_nudge_after`)에 **PLANNING NUDGE**를 한 번 내보내며, 실제로 등록된 계획 도구만 언급합니다 — 단순 작업은 `todo`, 다단계 작업은 `taskflow(action="plan")`. 이 턴에서 `todo`도 flow 생성도 없었을 때만 발동합니다. `todo`만 있고 항목 수가 **7**개 이상(`todo_count_escalate_after`)이면 `todo` 반환 시점에 즉시 TaskFlow 전환 힌트를 한 번 주입하며, 추가 읽기를 기다리지 않습니다. 읽기 **7**회에 자체 mid-turn `abefore_model` 경로로 `<system-reminder source="delegation_pressure">` 경고를 한 번 주입하고, **12**회에 더 강한 escalated 시스템 리마인더를 주입합니다. 7/12 메시지는 세 가지로 나뉩니다: 이미 dispatch한 TaskFlow는 "`wait_all` / `dispatch`, 직접 읽지 말 것"을 안내하고, todo만 있고 TaskFlow가 없으면 todo를 서브에이전트 DAG로 전환하라고 명시하며 `sessions_spawn`으로 되돌리지 않고, 계획이 전혀 없을 때만 `sessions_spawn`을 제안합니다. TaskFlow 도구를 호출하면 대기 중이던 todo 항목 수 힌트가 지워지고, successful dispatch wave(`taskflow(action="dispatch")`, plan의 auto-dispatch)는 읽기 카운트와 warn/escalate latch도 리셋해 메인 에이전트가 검사/검증한 뒤 다시 작동하게 합니다. 실패한 spawn/dispatch는 리셋하지 않습니다. accepted/pending `sessions_spawn`은 전체 상태를 리셋합니다. 쓰기만으로는 읽기 카운트가 리셋되지 않으며, 턴 안의 모든 그래프 호출은 그 핸드오프 또는 `after_agent`까지 누적됩니다. `after_agent`는 계획 추적 및 todo 항목 수 플래그까지 모두 지우므로 새 턴은 다시 계획을 재촉받습니다. `SHERRY_EVAL_DELEGATION_PRESSURE=1`은 명시적 평가 arm 선택자로 남고, 제품 메인 체인에는 항상 포함됩니다.
 
 ### 턴 수준: `MaxTokensBoostMiddleware`, 도구 호출 잘림 복구
 
@@ -217,7 +217,7 @@
 
 ### 단계 수준: `StepJudge` + 유계 재시도
 
-`agent/tools/taskflow/step_judge.py`는 온도 0의 보조 LLM 판정기로, 디스패치된 단계의 결과를 `validation_criteria`에 비추어 심사하고 `pass` / `retry` / `block`을 반환합니다. 단계가 기준을 가질 때(`taskflow_step(action="run_task")` 또는 `taskflow_step(action="resume")`가 설정)만 작동하므로 평범한 단계가 판정 호출 비용을 치르지 않습니다.
+`agent/tools/taskflow/step_judge.py`는 온도 0의 보조 LLM 판정기로, 디스패치된 단계의 결과를 `validation_criteria`에 비추어 심사하고 `pass` / `retry` / `block`을 반환합니다. 단계가 기준을 가질 때(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)만 작동하므로 평범한 단계가 판정 호출 비용을 치르지 않습니다.
 
 - `retry`는 공유 `_retry` 시임을 통해 단계를 재디스패치하며, 단계 자체의 `retry_count` 예산(`STEP_JUDGE["max_retries"]`, 기본 2)을 재사용하고 판정기의 지침을 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 대체 작업에 주입합니다. 예산이 소진되면 단계는 `blocked`가 됩니다.
 - `block`은 판정기의 이유와 함께 단계를 `blocked`로 표시합니다.

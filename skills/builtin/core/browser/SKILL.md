@@ -1,8 +1,8 @@
 ---
 name: browser
-description: Drive the session's real browser (the 工具箱·浏览器 panel) — open pages, read them as text, click and type, screenshot when layout matters. Use it for any task that needs a LIVE web page instead of web_search snippets.
+description: Drive the session's real browser (the 工具箱·浏览器 panel) — open pages, read them as text, click and type, screenshot when layout matters. Use it for any task that needs a LIVE web page instead of web(search) snippets.
 when_to_use: "When a task needs a live page: inspecting rendered UI, logging in, clicking or typing, or verifying an app."
-when_not_to_use: "When web_search snippets or web_fetch text already answer it; not for unattended scraping at scale."
+when_not_to_use: "When web(search) snippets or web(fetch) text already answer it; not for unattended scraping at scale."
 scope: main_only
 ---
 
@@ -13,7 +13,7 @@ The session's browser is a real Chromium page, shown in the right sidebar's
 moment** — your clicks and theirs land on the same tab. Treat it like a pair
 programming session: act in small, verifiable steps.
 
-The tool family: `browser(action="navigate"|"snapshot"|"click"|"type"|"press"|"scroll"|"screenshot"|"console"|"network")`
+The tool family: `browser(action="navigate"|"snapshot"|"click"|"type"|"press"|"scroll"|"screenshot"|"console"|"network"|"hover"|"select"|"check"|"drag"|"upload"|"wait"|"get"|"check_state")`
 (+ `browser_evaluate`, a separate tool present only when the escape hatch is enabled).
 
 ## The loop that works: snapshot → act → verify
@@ -51,6 +51,37 @@ The tool family: `browser(action="navigate"|"snapshot"|"click"|"type"|"press"|"s
   browser profile.
 - **Multi-step flows**: one snapshot, one action, one verify. If two actions
   need the same knowledge, you are missing a snapshot in between.
+
+## Element verbs beyond click/type
+
+Snapshot refs drive the whole surface; each call is one small, verifiable step:
+
+- `browser(action="hover", ref="e3")` — reveal a hover menu / tooltip before
+  clicking its items.
+- `browser(action="select", ref="e5", value="b")` — choose a native `<select>`
+  option by value, visible label (`option_label`), or zero-based index
+  (`option_index`). For a custom (non-`<select>`) dropdown, click it and then
+  click the option.
+- `browser(action="check", ref="e2", checked=true)` — toggle a checkbox (or
+  check a radio; a radio cannot be unchecked directly — pick another radio).
+- `browser(action="drag", ref="e1", target_ref="e4")` — pointer drag between two
+  refs. HTML5 dragstart/drop handlers may not fire.
+- `browser(action="upload", ref="e6", files=["/abs/path.pdf"])` — attach local
+  files to a file input without an OS dialog. Each path must exist inside the
+  session's project directory, its session directory, or the app's temp dir
+  (an upload sends content to the page, so other paths are refused).
+- `browser(action="wait", wait_text="Done", timeout_s=10)` — wait for visible
+  text (or `ref=` / `wait_selector="#results"`) when the page loads content
+  asynchronously after click/navigate.
+- `browser(action="get", ref="e3", get_target="text")` — read one property:
+  text / html / value / attr (+`attr="href"`) / rect / all.
+- `browser(action="check_state", ref="e2", state_target="checked")` — verify a
+  boolean state (visible, hidden, enabled, disabled, checked, unchecked,
+  editable, focused) before acting.
+
+The operator can enable `SHERRY_BROWSER_AUTO_SCREENSHOT=1`: every page-changing
+verb's answer then carries a fresh capture, so you do not need a separate
+screenshot after each click.
 
 ## Debugging the page (console + failed requests)
 

@@ -74,7 +74,7 @@ HITL カードは `interrupt()` の前にセッションのハートビートを
 1. 子のガードレールが `[NEEDS_APPROVAL: keyword=…, tool=…]` を返す。
 2. 子が完了し、完了メッセージ構築が `[SYSTEM: …]` ガイドを追記して、親に `question` の使い方と再開方法を示す。
 3. 親が `question` でユーザーに尋ねる(通常の HITL カード)。
-4. 承認後、親は `taskflow_step(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` を呼ぶ — 直接 spawn なら `sessions_spawn(approval_context=…)`。
+4. 承認後、親は `taskflow(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` を呼ぶ — 直接 spawn なら `sessions_spawn(approval_context=…)`。
 5. 承認は**新しい子自身の**レジスタ(`KEYWORD_APPROVALS`)に書かれ、その spawn だけがキーワードを通過できる。次に無関係な spawn は再び尋ねる。
 6. 拒否時は `blocked` として再開し、依存はブロックされたまま。
 

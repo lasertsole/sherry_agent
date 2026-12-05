@@ -74,7 +74,7 @@ The HITL card freezes the session's heartbeat (`HEARTBEAT_SKIP`) before `interru
 1. the child's guardrails return `[NEEDS_APPROVAL: keyword=…, tool=…]`;
 2. the child completes; the completion message builder appends a `[SYSTEM: …]` guide telling the parent to use `question` and how to resume;
 3. the parent asks the user through `question` (the normal HITL card);
-4. on approve the parent calls `taskflow_step(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` — or `sessions_spawn(approval_context=…)` for a direct spawn;
+4. on approve the parent calls `taskflow(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})` — or `sessions_spawn(approval_context=…)` for a direct spawn;
 5. the approval is written into the **new child's own** register (`KEYWORD_APPROVALS`), so only that spawn passes the keyword; the next unrelated spawn asks again;
 6. on reject the step is resumed as `blocked`, its dependents stay blocked.
 

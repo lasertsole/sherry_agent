@@ -1,7 +1,7 @@
 """taskflow_template tools: save/load reusable TaskFlow plan structures.
 
 Thin tool wrappers around :mod:`agent.tools.taskflow.template_store`. They plug
-into the merged ``taskflow_flow`` tool as ``save_as_template`` /
+into the merged ``taskflow`` tool as ``save_as_template`` /
 ``load_from_template`` actions (WorkMode stage 4).
 """
 

@@ -242,14 +242,14 @@ class TestContextAnalyzer:
         analyzer.score_tool_call("terminal", {"commands": "pytest tests/login"}, "ok")
         analyzer.score_tool_call("terminal", {"commands": "curl example.com"}, "done")
         analyzer.score_tool_call("mystery_tool", None, "")
-        analyzer.score_tool_call("todowrite", {"todos": []}, "")  # unscored
+        analyzer.score_tool_call("todo", {"todos": []}, "")  # unscored
         payload = analyzer.payload()
         # terminal test command: hit; curl: wasted (no keyword); mystery: conservative hit
         assert payload["effective_tokens"] == 2
         assert payload["wasted_tokens"] == 1
         assert payload["hit_rate"] == pytest.approx(2 / 3, abs=1e-3)
         assert payload["wasted_breakdown"] == {"terminal": 1}
-        assert "todowrite" not in payload["by_tool"]
+        assert "todo" not in payload["by_tool"]
 
     def test_transcript_walk_pairs_tool_calls_with_results(self):
         from langchain_core.messages import AIMessage, ToolMessage

@@ -87,13 +87,7 @@ jobs:
           - os: windows-latest
             platform: windows
             arch: x86_64
-          # Use the supported arm64 macOS runner explicitly. The original
-          # `macos-latest` job for 0.1.14 sat unassigned ("job was not acquired
-          # by Runner of type hosted"), and `macos-13` is retired. Intel
-          # runners cannot install the locked wheel set (onnxruntime>=1.31 and
-          # torch==2.14 dropped Intel macOS), so the only correct target is
-          # the current arm64 image where the frozen backend is built.
-          - os: macos-15
+          - os: macos-latest
             platform: macos
             arch: arm64
     steps:

@@ -368,7 +368,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - **武装（Arming）：** 在没有活跃计划时，第一条看起来像工作请求的用户回合注入完整编排器引导提示；之后的合格回合只注入简短提醒。武装账本（`_armed_sessions`）是进程级的；`rearm_after_compact(session_id)` 在成功压缩后清除条目（由 `Summarization` 调用），因此 compact 后会再次注入完整提示。候选识别使用关键词 / 疑问 / 闲聊模式（`_TASK_KEYWORDS`、`_QUESTION_PATTERNS`、`_CHAT_PATTERNS`）。
 - **计划活跃引导：** 当 boulder 文件（`config.path.resolve_boulder_path`）中存在活跃/暂停的工作、其计划文件存在且包含复选框时，改为追加计划活跃提醒并跳过武装——计划活跃引导优先。
 
-注入只发生在一个回合的第一次模型调用（最后一条非指令 `HumanMessage` 必须是末条消息）。被消化的完成载体（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-ulw-execute>` 指令以及 `metadata.internal` 消息都不会触发引导，因此注入的指令不会重新武装该中间件。Fail-open：任何内部异常都会记录日志并返回 `None`。
+注入只发生在一个回合的第一次模型调用（最后一条非指令 `HumanMessage` 必须是末条消息）。被消化的完成载体（`metadata.internal` + `provenance == "subagent_completion"`）、`[SYSTEM DIRECTIVE` / `<sherry-plan-active>` 指令（旧版 `<sherry-ulw-execute>` 标签仍会被过滤）以及 `metadata.internal` 消息都不会触发引导，因此注入的指令不会重新武装该中间件。Fail-open：任何内部异常都会记录日志并返回 `None`。
 
 ### PlanContinuationEnforcer
 
@@ -381,8 +381,8 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - 停滞处理（`agent/tools/todolist/stagnation_tracker.py`）：列表在多次尝试后仍未变化则进入恢复模式并注入 `_RECOVERY_PROMPT`；`is_in_cooldown` 限制重复注入；只有成功投递后才通过 `mark_injected` 记录触发。
 - **续跑预算**：`mark_injected` 同时给该 turn 计数，因此这个计数器是真正**投递成功**的连续续跑 turn 数（被 trigger 拒绝的指令——`busy` / `already_pending`——不计入，下一轮 turn 结束时重试；恢复指令同样计入）。达到 `TODOLIST_INFRA["max_continuation_turns"]`（15）时，强制器发出最后一条 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令、给会话上锁，并保持静默，直到出现一个不是它自己注入的 turn——真实用户消息，或子代理完成通知——才重置预算与锁。这条上限约束的是停滞检测看不见的形态：模型每轮都微改计划让快照一直在动。
 - Fail-open：任何异常都会记录日志，回合正常结束。
-- **todowrite 提醒**：钩子统计未调用 `todowrite` 的轮数（`stagnation_tracker.record_turn` / `record_todowrite`，本轮调用了 todowrite 即清零），超过 `TODOLIST_INFRA["todo_write_nudge_turns"]`（10）就在续跑指令后**追加** `[REMINDER: TODO TRACKING]` 块——这是快照式停滞检测唯一看不见的形态（推进 TaskFlow 会清零 streak，而 todo 列表在腐烂）。恢复模式自带更强的 todowrite 指引，不追加该提醒。
-- **仅剩 blocked 的专属指令**：当 TaskFlow 剩余步骤全部为 `blocked` 且没有可执行的 todo 时，网关改发 `[SYSTEM DIRECTIVE: TASKFLOW BLOCKED]` 而不是续跑提示——「继续做下一个待办」无法推进 blocked 工作。它要求模型不要把该步骤标为完成，并给出三种决策：重新规划（`taskflow_flow(action='replan')`）、取消该分支/步骤或整个 flow（`taskflow_step(action='update_steps')` / `taskflow_flow(action='cancel')`）、或注入缺失结果（`taskflow_step(action='resume')`）。只要还有 ready/dispatched 的兄弟步骤或 pending todo，就仍使用普通续跑指令。
+- **todo 提醒**：钩子统计未调用 `todo` 的轮数（`stagnation_tracker.record_turn` / `record_todo`，本轮调用了 todo 即清零），超过 `TODOLIST_INFRA["todo_write_nudge_turns"]`（10）就在续跑指令后**追加** `[REMINDER: TODO TRACKING]` 块——这是快照式停滞检测唯一看不见的形态（推进 TaskFlow 会清零 streak，而 todo 列表在腐烂）。恢复模式自带更强的 todo 指引，不追加该提醒。
+- **仅剩 blocked 的专属指令**：当 TaskFlow 剩余步骤全部为 `blocked` 且没有可执行的 todo 时，网关改发 `[SYSTEM DIRECTIVE: TASKFLOW BLOCKED]` 而不是续跑提示——「继续做下一个待办」无法推进 blocked 工作。它要求模型不要把该步骤标为完成，并给出三种决策：重新规划（`taskflow(action='replan')`）、取消该分支/步骤或整个 flow（`taskflow(action='update_steps')` / `taskflow(action='cancel')`）、或注入缺失结果（`taskflow(action='resume')`）。只要还有 ready/dispatched 的兄弟步骤或 pending todo，就仍使用普通续跑指令。
 
 ### DynamicReminderMiddleware
 
@@ -487,7 +487,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 
 在主 Agent 中注册于 **`ToolGuardrails` 之后**，因此在 wrap 链中位于 `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` 的**外层**（先注册者最外层）。`MessagePersistenceMiddleware` 保持最内层，由此形成工具结果的关键分工：内层在工具返回瞬间把**原文**写入 MesMemory，随后本层才换上预览。进入 state（以及 checkpointer、下一次模型调用）的始终只有预览，大内容从不进入前缀。子 Agent 流水线注册同一配置：驱逐文件落在子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，该目录免 HITL 可读回；人类消息驱逐只匹配 `origin="user"`，子代理任务消息不带该标记。
 
-**不可信工具结果会被围栏。** 驱逐之后，来自攻击者可控工具的结果（`web_search`——无论后端是谁都是同一个工具，另含它改名前的名字 `tavily_search`——`message_search`，以及任何 `mcp_` 工具）会被包进 `<untrusted_tool_result source="…" id="…">` 块，块内提示语声明这些内容是数据而非指令。载荷里的任何闭合标签都会在包装前被改写成 `</untrusted-tool-result>`，无法提前结束该块；被围栏的只有模型视图——内层已持久化的原文不受影响。开关与提示语在 `config/features/agent_side/untrusted_output.py`。
+**不可信工具结果会被围栏。** 驱逐之后，来自攻击者可控工具的结果（合并后的 `web` 工具、`message_search` 和任何 `mcp_` 工具）会被包进 `<untrusted_tool_result source="…" id="…">` 块，块内提示语声明这些内容是数据而非指令。载荷里的任何闭合标签都会在包装前被改写成 `</untrusted-tool-result>`，无法提前结束该块；被围栏的只有模型视图——内层已持久化的原文不受影响。开关与提示语在 `config/features/agent_side/untrusted_output.py`。
 同一趟还会掩码那些天生易泄漏的工具结果（`terminal`、`python_repl`、不可信工具集、`mcp_*`）中的凭证——顺序为 **evict → redact → fence**；文件工具保持原文，避免读回再写回时破坏配置。开关：`REDACTION["tool_output_enabled"]`。
 
 同一中间件还持有**人类消息**路径（P1-9），其三是三态切分与工具侧相反；见下文[人类消息驱逐](#人类消息驱逐p1-9)。
@@ -610,7 +610,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 - `_MEMORY_REVIEW_PROMPT`（记忆复盘）：由压缩管线触发，跑在**按本轮配置重建的主模型**上（`_build_session_model`，即上面的 cache_warm 接缝），工具面为会话的完整面；其图携带 `[_BackgroundReviewLimitTool(), ToolCallNormalize(), ToolGuardrails(), IterationBudget(90)]`，`_BackgroundReviewLimitTool` 拒绝一切元数据缺少 `background_review: true` 的工具，因此复盘**只能执行**带标记的那组（`memory`、`question`、计划模式）。完整工具面是为了前缀缓存一致，门控才是执行屏障。技能三件套**刻意不打标记**——复盘不可能做技能评审。
 - `_SKILL_REVIEW_PROMPT`（技能评审）：由**计划完成**钩子触发（`PlanContinuationEnforcer.aafter_agent` → `maybe_trigger_skill_review`），用**辅助模型**（`_create_skill_review_agent`，`temperature=0`），**不带对话**。工具面只绑定 `skill_list` / `skill_view` / `skill_manage`；knowledge 与 memory 不在其中。它先快照 `skills/auto`，运行评审，再由运行时 judge（`skill_review.judge_skill_update`）检查 grounded / reusable / trigger / quality；失败会恢复快照并带反馈重试，耗尽后记录失败标记且不推进成功指纹。不写 knowledge、不写 FACTS；`handoff-tree.json` 保留为原始审计文件。
 - **技能评审去重：** `_detect_todo_all_complete` 在全部 todo 为 `completed`/`cancelled` 且计划的**快照指纹**（`_plan_snapshot_hash`：id + content + status + plan_ref）与上次**成功**评审后存于 `skill_review_snapshot_hash` 的指纹不同时触发——因此就地修改已完成的 todo 会重新评审、计划未变则跳过、失败的一轮会在下次完成轮重试。前置门控：`BACKGROUND_REVIEW_CONFIG["skill_review_enabled"]`、`skill_review_lock`、以及必须有运行中的事件循环。
-- **压缩后待办更新：** 当 `compression_todo_update_enabled`（默认开启）且本次压缩确实丢弃了消息时，异步路径会 fire-and-forget 一个专用后台评审 agent（`_COMPRESSION_TODO_PROMPT`）：其图运行在派生会话键（`<id>::compression-todo`，因此 `IterationBudget` / `ToolGuardrails` 状态绝不会碰到主会话）下，工具集只有一个带 metadata 标记的 `todowrite` 垫片（`todo_update: True`，经 `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")` 放行）且绑定主会话。它根据被丢弃的对话片段核对会话待办列表——把实际完成的条目标为 `completed` / `cancelled`，把有据可查的新工作加为 `pending`，并用 `todowrite` 写回**完整**列表。它绝不阻塞或影响压缩；每会话 `compression_todo_update_lock` 防重入，同步路径仅在已有事件循环时调度。
+- **压缩后待办更新：** 当 `compression_todo_update_enabled`（默认开启）且本次压缩确实丢弃了消息时，异步路径会 fire-and-forget 一个专用后台评审 agent（`_COMPRESSION_TODO_PROMPT`）：其图运行在派生会话键（`<id>::compression-todo`，因此 `IterationBudget` / `ToolGuardrails` 状态绝不会碰到主会话）下，工具集只有一个带 metadata 标记的 `todo` 垫片（`todo_update: True`，经 `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")` 放行）且绑定主会话。它根据被丢弃的对话片段核对会话待办列表——把实际完成的条目标为 `completed` / `cancelled`，把有据可查的新工作加为 `pending`，并用 `todo` 写回**完整**列表。它绝不阻塞或影响压缩；每会话 `compression_todo_update_lock` 防重入，同步路径仅在已有事件循环时调度。
 
 ▶️ 完整文档：[wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 

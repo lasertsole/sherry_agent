@@ -29,8 +29,8 @@ Compatibility is part of the contract — every payload pinned by
   needs an explicit level) resolves to the lowest supported level — the
   "floor" the thinking control used to learn only after a gateway rejection.
 
-Legacy entry points (``build_reasoning_kwargs`` and friends) remain as thin
-wrappers so every existing call site keeps working unchanged.
+Legacy entry point (``build_reasoning_kwargs``) remains a thin wrapper so every
+existing call site keeps working unchanged.
 """
 
 from __future__ import annotations
@@ -248,6 +248,20 @@ _FORMAT_LEVEL_MAPS: dict[str, dict[str, str | None]] = {
         "xhigh": "high",
         "max": "high",
     },
+    # Anthropic-shaped block inside ``extra_body`` for a gateway that is not
+    # Anthropic: the level is carried by ``type`` and the depth by the custom
+    # mapping's ``thinking_budgets`` (see ``_custom_mapping_payload``). Only a
+    # custom mapping selects this format, so the default map is the shape a
+    # user gets when they name it without overriding every level.
+    ThinkingFormat.EXTRA_BODY_THINKING.value: {
+        "off": "disabled",
+        "minimal": "enabled",
+        "low": "enabled",
+        "medium": "enabled",
+        "high": "enabled",
+        "xhigh": "enabled",
+        "max": "enabled",
+    },
 }
 
 #: Per-model-family overrides on top of the format defaults. Only levels the
@@ -433,15 +447,31 @@ def _nested_wire_field(path: str, value: str) -> dict[str, Any]:
     return payload
 
 
-def _custom_mapping_payload(custom_mapping: dict[str, Any], wire_value: str) -> dict[str, Any]:
+def _custom_mapping_payload(
+    custom_mapping: dict[str, Any],
+    wire_value: str,
+    level: str | None = None,
+) -> dict[str, Any]:
     """The fragment for a session's custom mapping at one wire value.
 
     A known ``wire_format`` reuses that format's shape; ``"custom"`` (or a
     missing format) writes the value at the mapping's own dotted ``wire_field``.
+
+    ``extra-body-thinking`` additionally carries the mapping's per-level
+    ``thinking_budgets[level]`` as the ``budget_tokens`` SIBLING of ``type`` —
+    the one shape a plain dotted field cannot express (a string and an integer
+    in the same object), and the reason this format exists.
     """
     wire_format = str(custom_mapping.get("wire_format") or "custom")
     if wire_format in _WIRE_ENCODERS:
-        return _wire_payload(wire_format, wire_value)
+        payload = _wire_payload(wire_format, wire_value)
+        if wire_format == ThinkingFormat.EXTRA_BODY_THINKING.value:
+            budget = (custom_mapping.get("thinking_budgets") or {}).get(level or "")
+            if budget and wire_value not in _OFF_WIRE_VALUES:
+                thinking = dict(payload.get("extra_body", {}).get("thinking", {}))
+                thinking["budget_tokens"] = int(budget)
+                payload = {"extra_body": {**payload.get("extra_body", {}), "thinking": thinking}}
+        return payload
     wire_field = str(custom_mapping.get("wire_field") or "")
     if not wire_field:
         return {}
@@ -530,6 +560,18 @@ def _encode_ant_ling(wire_value: str) -> dict[str, Any]:
     return {"reasoning": {"effort": wire_value}} if wire_value not in ("none", "") else {}
 
 
+def _encode_extra_body_thinking(wire_value: str) -> dict[str, Any]:
+    """Anthropic-shaped ``thinking`` block inside ``extra_body``.
+
+    The OpenAI-compatible client puts ``extra_body`` on the request body, so a
+    gateway that speaks Anthropic's ``thinking`` shape while exposing an
+    OpenAI-compatible endpoint gets ``{"thinking": {"type": <value>}}``. The
+    optional ``budget_tokens`` sibling is added by the custom-mapping path,
+    which is the only one that knows the per-level budget.
+    """
+    return {"extra_body": {"thinking": {"type": wire_value}}}
+
+
 def _encode_nothing(wire_value: str) -> dict[str, Any]:
     return {}
 
@@ -547,6 +589,7 @@ _WIRE_ENCODERS: dict[str, Callable[[str], dict[str, Any]]] = {
     ThinkingFormat.CHAT_TEMPLATE.value: _encode_chat_template,
     ThinkingFormat.STRING_THINKING.value: _encode_string_thinking,
     ThinkingFormat.ANT_LING.value: _encode_ant_ling,
+    ThinkingFormat.EXTRA_BODY_THINKING.value: _encode_extra_body_thinking,
 }
 
 
@@ -711,9 +754,9 @@ def build_thinking_kwargs(
     if level_map is None or not level_map:
         return {}
 
-    def _payload_for(wire: str) -> dict[str, Any]:
+    def _payload_for(wire: str, resolved_level: str) -> dict[str, Any]:
         if custom_active and custom_mapping is not None:
-            return _custom_mapping_payload(custom_mapping, wire)
+            return _custom_mapping_payload(custom_mapping, wire, resolved_level)
         return _wire_payload(str(resolved_format), wire)
 
     if level == "off":
@@ -723,12 +766,12 @@ def build_thinking_kwargs(
                 return {}  # no disable wire: absent param is the best effort
             level = clamp_thinking_level(provider, model_name, "off", custom_mapping=custom_mapping)
             wire = level_map.get(level)
-        return _payload_for(str(wire)) if wire is not None else {}
+        return _payload_for(str(wire), level) if wire is not None else {}
     clamped = clamp_thinking_level(provider, model_name, level, custom_mapping=custom_mapping)
     wire = level_map.get(clamped)
     if wire is None:
         return {}
-    return _payload_for(str(wire))
+    return _payload_for(str(wire), clamped)
 
 
 # ---------------------------------------------------------------------------
@@ -757,48 +800,6 @@ def build_reasoning_kwargs(
         if resolve_thinking_format(provider, model_name) == ThinkingFormat.OPENAI.value:
             return {"reasoning_effort": effort}
     return build_thinking_kwargs(provider, model_name, _DEFAULT_ON_LEVEL)
-
-
-def build_thinking_off_kwargs(provider: str | None, model_name: str | None) -> dict[str, Any]:
-    """Return kwargs that explicitly DISABLE thinking for the provider/model.
-
-    Needed for gateways whose server-side default is thinking ON (Zhipu GLM):
-    an absent param would leave the server default in charge. Providers that
-    default to OFF (Anthropic, o-series) get ``{}`` — the same never-crash
-    contract as :func:`build_reasoning_kwargs`; always-think models resolve to
-    their lowest supported level (see :func:`build_thinking_kwargs`).
-    """
-    if not provider:
-        return {}
-    return build_thinking_kwargs(provider, model_name, "off")
-
-
-def build_thinking_floor_kwargs(provider: str | None, model_name: str | None) -> dict[str, Any]:
-    """Return kwargs for the MINIMUM thinking level of always-think models.
-
-    The caller decides when that applies (``thinking_control_mode`` raises the
-    floor only for the always-think models). The floor FORCES a level — asking
-    for ``off`` would let a model that does have a disable wire (glm-4.6) answer
-    with its disabled payload, which is not what a floor means. The lowest
-    effort level is the clamp of ``minimal`` (unsupported mid-levels step up).
-    """
-    if not provider or not model_name:
-        return {}
-    return build_thinking_kwargs(provider, model_name, "minimal")
-
-
-def build_thinking_level_kwargs(
-    provider: str | None, model_name: str | None, level: str
-) -> dict[str, Any]:
-    """Return kwargs that pin thinking to an explicit LEVEL.
-
-    Any of the seven levels; the clamp lands it on what the model has, so a
-    level the model does not accept can never be sent (the old behaviour: it
-    was sent and the gateway answered 400).
-    """
-    if not provider or not model_name:
-        return {}
-    return build_thinking_kwargs(provider, model_name, level)
 
 
 def thinking_control_mode(provider: str | None, model_name: str | None) -> str:
@@ -833,6 +834,7 @@ def get_thinking_budget(
     enabled: bool,
     *,
     level: str | None = None,
+    custom_mapping: dict[str, Any] | None = None,
 ) -> int:
     """Return the reasoning-token headroom the model config must add to ``max_tokens``.
 
@@ -840,19 +842,27 @@ def get_thinking_budget(
     extra headroom a reasoning model can spend the whole cap thinking and cut
     the visible answer to nothing. Anthropic reports the budget explicitly
     (``budget_tokens``, reasoning models only); every other payload style
-    draws from the shared pool, so a fixed budget is added. Returns 0 when
-    the switch is off, the provider is unknown, or the model does not accept
-    a reasoning payload — mirroring :func:`build_reasoning_kwargs` exactly so
-    the two never disagree about "does this call think?".
+    draws from the shared pool, so a fixed budget is added. A session's custom
+    mapping wins: its own per-level ``thinking_budgets`` is the same number the
+    payload carries as ``budget_tokens``, so headroom and wire cannot disagree.
+    Returns 0 when the switch is off, the provider is unknown, or the model does
+    not accept a reasoning payload — mirroring :func:`build_reasoning_kwargs`
+    exactly so the two never disagree about "does this call think?".
     """
     if not enabled or not provider:
         return 0
     provider = provider.strip().lower()
+    if custom_mapping and custom_mapping.get("level_map"):
+        budget = (custom_mapping.get("thinking_budgets") or {}).get(level or "")
+        if budget:
+            return int(budget)
     if provider == "anthropic":
         if model_name and _is_anthropic_reasoning_model(model_name):
             return _DEFAULT_ANTHROPIC_BUDGET
         return 0
-    if resolve_thinking_level_map(provider, model_name) is None:
+    if not (custom_mapping and custom_mapping.get("level_map")) and (
+        resolve_thinking_level_map(provider, model_name) is None
+    ):
         return 0
     if level:
         per_level = REASONING_BUDGET.get("thinking_budgets") or {}
@@ -863,10 +873,7 @@ def get_thinking_budget(
 
 __all__ = [
     "build_reasoning_kwargs",
-    "build_thinking_floor_kwargs",
     "build_thinking_kwargs",
-    "build_thinking_level_kwargs",
-    "build_thinking_off_kwargs",
     "clamp_thinking_level",
     "get_supported_thinking_levels",
     "get_thinking_budget",

@@ -23,45 +23,13 @@ __all__ = [
     "BatchPlan",
     "FILE_READ_TOOLS",
     "FILE_WRITE_TOOLS",
-    "READ_ONLY_TOOLS",
     "file_resource_key",
     "plan_batch",
     "tool_is_parallel_safe",
 ]
 
-#: Tools with no side effects; safe to run alongside anything.
-READ_ONLY_TOOLS: frozenset[str] = frozenset(
-    {
-        "read_file",
-        "search_files",
-        "explore",
-        "callers",
-        "callees",
-        "impact",
-        "semantic_code_search",
-        "ast_grep_search",
-        "lsp_goto_definition",
-        "lsp_find_references",
-        "lsp_workspace_symbol",
-        "lsp_call_hierarchy",
-        "lsp_diagnostics",
-        "lsp_status",
-        "web_search",
-        "web_fetch",
-        "message_search",
-        "todoread",
-        "taskflow_inspect",
-        "terminal_bg",
-        "skill_list",
-        "skill_view",
-        "agents_list",
-        "subagents_list",
-        "sessions_messages",
-    }
-)
-
-#: File tools split by their file mode. ``read_file`` is also in
-#: READ_ONLY_TOOLS, but the file-aware scheduler checks these sets first.
+#: File tools split by their file mode. The file-aware scheduler checks these
+#: sets first (path conflicts need special handling beyond tool metadata).
 FILE_READ_TOOLS: frozenset[str] = frozenset({"read_file"})
 FILE_WRITE_TOOLS: frozenset[str] = frozenset({"write_file", "patch_file"})
 
@@ -137,9 +105,11 @@ def file_resource_key(call: dict[str, Any], state: Any) -> tuple[str, str] | Non
 
 
 def tool_is_parallel_safe(name: str, tool: Any) -> bool:
-    """True only for an explicit read-only / concurrent-safe declaration."""
-    if name in READ_ONLY_TOOLS:
-        return True
+    """True only for an explicit ``concurrent_safe`` declaration on the tool.
+
+    Unknown tools and tools without metadata are barriers: an absent claim
+    can never authorize parallel execution.
+    """
     meta = getattr(tool, "metadata", None)
     if not isinstance(meta, dict):
         return False

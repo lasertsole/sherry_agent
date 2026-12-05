@@ -43,10 +43,15 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> DelegationPressureGate:
     return DelegationPressureGate()
 
 
+_PRESSURE_NAMES = {"read_file", "search_files", "message_search", "web", "terminal"}
+
+
 def _request(name: str, **args: Any) -> SimpleNamespace:
+    pressure = "count" if name in _PRESSURE_NAMES else ""
     return SimpleNamespace(
         tool_call={"name": name, "args": args, "id": f"call-{name}"},
         state={"session_id": _SESSION},
+        tool=SimpleNamespace(metadata={"delegation_pressure": pressure}),
     )
 
 
@@ -80,10 +85,9 @@ def test_defaults_are_five_seven_twelve_without_a_blocked_set():
     assert DELEGATION_PRESSURE["plan_nudge_after"] == 5
     assert DELEGATION_PRESSURE["warn_after"] == 7
     assert DELEGATION_PRESSURE["block_after"] == 12
-    assert "read_file" in DELEGATION_PRESSURE["pressure_tools"]
     assert "blocked_tools" not in DELEGATION_PRESSURE
-    assert "browser" in DELEGATION_PRESSURE["excluded_tools"]
-    assert "browser" not in DELEGATION_PRESSURE["pressure_tools"]
+    assert "pressure_tools" not in DELEGATION_PRESSURE
+    assert "excluded_tools" not in DELEGATION_PRESSURE
 
 
 @pytest.mark.asyncio
@@ -205,6 +209,7 @@ async def test_inactive_child_is_a_noop(monkeypatch: pytest.MonkeyPatch):
     other = SimpleNamespace(
         tool_call={"name": "read_file", "args": {}, "id": "c"},
         state={"session_id": "agent:main:subagent:child"},
+        tool=SimpleNamespace(metadata={"delegation_pressure": "count"}),
     )
 
     async def handler(_request):

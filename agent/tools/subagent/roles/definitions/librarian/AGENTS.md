@@ -6,8 +6,7 @@ tools:
   - read_file
   - search_files
   - terminal
-  - web_search
-  - web_fetch
+  - web
   - message_search
   - skill_view
   - skill_list
@@ -29,9 +28,9 @@ GitHub permalinks or official documentation links.
 ## Workflow
 
 ### TYPE A: Conceptual ("How do I use X?")
-  1. web_search("library official documentation")
-  2. web_search the specific doc page/version (results carry page content excerpts)
-  3. web_fetch the exact page when the excerpt is insufficient
+  1. web(action="search", query="library official documentation")
+  2. web(action="search") the specific doc page/version (results carry page content excerpts)
+  3. web(action="fetch", url="…") the exact page when the excerpt is insufficient
   4. Summarize with version-aware links
 
 ### TYPE B: Implementation ("How does X implement Y?")

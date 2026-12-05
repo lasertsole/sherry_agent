@@ -294,7 +294,14 @@ class SearchFilesTool(BaseTool):
         "(e.g. python, rust), output_mode='count' for per-file match counts, "
         "and multiline=true when the pattern spans lines."
     )
-    metadata: dict = {"idempotent": True}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "search results",
+        "delegation_pressure": "count",
+        "idempotent": True,
+    }
 
     # ── shared core ────────────────────────────────────────────────────────
 

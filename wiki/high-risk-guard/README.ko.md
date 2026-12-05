@@ -74,7 +74,7 @@ HITL 카드는 `interrupt()` 전에 세션 하트비트를 동결하고(`HEARTBE
 1. 자식의 가드레일이 `[NEEDS_APPROVAL: keyword=…, tool=…]`을 반환합니다.
 2. 자식이 완료되고, 완료 메시지 빌더가 `[SYSTEM: …]` 안내를 덧붙여 부모에게 `question` 사용법과 재개 방법을 알립니다.
 3. 부모가 `question`으로 사용자에게 묻습니다(일반 HITL 카드).
-4. 승인 후 부모는 `taskflow_step(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})`를 호출합니다 — 직접 spawn이면 `sessions_spawn(approval_context=…)`입니다.
+4. 승인 후 부모는 `taskflow(action="resume", step_outcome="approved", step_id=…, approval_context={keyword, tool})`를 호출합니다 — 직접 spawn이면 `sessions_spawn(approval_context=…)`입니다.
 5. 승인은 **새 자식 자신의** 레지스터(`KEYWORD_APPROVALS`)에 기록되어 그 spawn만 키워드를 통과할 수 있습니다. 다음 무관한 spawn은 다시 묻습니다.
 6. 거부 시 `blocked`로 재개하며 의존 단계는 차단된 상태로 남습니다.
 

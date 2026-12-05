@@ -154,6 +154,76 @@ def plan_knowledge_from_flow(session_id: str, *, flow_id: str = "") -> dict[str,
     }
 
 
+def plan_knowledge_from_todolist(session_id: str) -> dict[str, Any] | None:
+    """Read standalone todos (no flow_id) as an independently replayable plan.
+
+    A standalone todolist is a linear TaskFlow: each work item becomes one
+    executor step. The goal-aware plan key comes from the todo contents, so
+    different todolists compile to different LDW scripts with separate
+    journals and replay counters. TaskFlow-linked todos are skipped — they are
+    already represented by the flow knowledge.
+    """
+    try:
+        from agent.tools.todolist.registry.store_sqlite import get_todos_sync
+
+        todos = get_todos_sync(session_id) or []
+    except Exception:
+        logger.exception("LDW replay: cannot read todos for {}", session_id)
+        return None
+
+    work: list[dict[str, Any]] = []
+    for todo in todos:
+        if not isinstance(todo, dict):
+            continue
+        if str(todo.get("flow_id") or "").strip():
+            continue
+        if str(todo.get("status") or "").strip().lower() == "cancelled":
+            continue
+        work.append(todo)
+    if not work:
+        return None
+
+    identity = resolve_session_plan_identity(session_id)
+    goal_text = (
+        " ".join(str(todo.get("content") or "").strip() for todo in work[:3])[:200].strip() or None
+    )
+    steps: list[dict[str, Any]] = []
+    for index, todo in enumerate(work, start=1):
+        todo_id = str(todo.get("todo_id") or index)
+        steps.append(
+            {
+                "step_id": f"todo-{todo_id}",
+                "task": str(todo.get("content") or ""),
+                "functional_role": "executor",
+                "depends_on": [],
+            }
+        )
+    return {
+        "plan_key": replay_plan_key(identity, session_id, goal_text),
+        "plan_name": identity.plan_name if identity else "",
+        "flow_id": "",
+        "steps": steps,
+    }
+
+
+def resolve_plan_knowledge(session_id: str, *, flow_id: str = "") -> list[dict[str, Any]]:
+    """Resolve independent plan-knowledge building blocks for ``session_id``.
+
+    Returns zero to two items. A TaskFlow DAG and a standalone todolist are
+    never merged: each has its own goal-aware plan key, LDW script, journal and
+    replay count. Replay matches each block independently and concatenates only
+    at replay time, so a reusable flow is not polluted by one-off debug todos.
+    """
+    items: list[dict[str, Any]] = []
+    flow_knowledge = plan_knowledge_from_flow(session_id, flow_id=flow_id)
+    if flow_knowledge is not None:
+        items.append(flow_knowledge)
+    todo_knowledge = plan_knowledge_from_todolist(session_id)
+    if todo_knowledge is not None:
+        items.append(todo_knowledge)
+    return items
+
+
 async def _run_ldw(
     plan_key: str,
     meta: dict[str, Any],
@@ -282,8 +352,8 @@ async def replay_plan(
     sid = normalize_session_key(session_id)
     identity = resolve_session_plan_identity(sid)
     if not plan_key:
-        knowledge = plan_knowledge_from_flow(sid, flow_id=flow_id)
-        plan_key = str((knowledge or {}).get("plan_key") or "")
+        items = resolve_plan_knowledge(sid, flow_id=flow_id)
+        plan_key = str((items[0] if items else {}).get("plan_key") or "")
     if not plan_key:
         plan_key = identity.key if identity else ""
     if not plan_key:
@@ -312,7 +382,8 @@ async def replay_plan(
                     "plan_key": plan_key,
                     "replay_count": count,
                 }
-            knowledge = plan_knowledge_from_flow(sid, flow_id=flow_id)
+            items = resolve_plan_knowledge(sid, flow_id=flow_id)
+            knowledge = next((item for item in items if item.get("plan_key") == plan_key), None)
             if knowledge is None:
                 return {"status": "no_workflow", "plan_key": plan_key, "replay_count": count}
             try:

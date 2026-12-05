@@ -192,9 +192,10 @@ class TestSelectorIntegration:
         raw = _read("app.txt:raw")
         assert "line 1 here" in raw["content"]
         assert "|line 1" not in raw["content"] and "1|line" not in raw["content"]
-        # The raw read completed (and licensed the file), so drop the license
-        # before the numbered comparison — an unchanged re-read would stub.
-        read_state.forget_all()
+        # The raw read completed (and licensed the file), so drop that one
+        # license before the numbered comparison — an unchanged re-read would
+        # stub. Licenses are persisted now; forget_all() only clears RAM.
+        read_state.forget_license(SESSION, project / "app.txt")
         numbered = _read("app.txt", limit=5)
         assert "1|line 1 here" in numbered["content"]
 

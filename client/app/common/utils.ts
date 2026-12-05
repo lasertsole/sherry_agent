@@ -36,8 +36,20 @@ export function formatToolDuration(durationMs: number | null | undefined): strin
 }
 
 /**
- * Convert a compact time string (e.g. 20260621004725) into a target format
- * @param timeStr Compact time string, usually 14 digits
+ * Convert a session/message time string into a target display format.
+ *
+ * Two source formats reach the sidebar and the chat bubble:
+ * - Backend `/sessions` / message rows: compact 14-digit `YYYYMMDDHHmmss`;
+ * - Locally cached session placeholders (created before the backend has any
+ *   message row, e.g. a brand-new empty session or a side-chat child): the
+ *   human-readable `YYYY-MM-DD HH:mm` written by `persona-catalog.ts` and
+ *   `use-side-chat.ts`.
+ *
+ * `sessionFilter.parseSessionCreateTime()` already accepts both shapes for
+ * date filtering; the display formatter must too, otherwise every local
+ * placeholder renders as "创建时间：" with a blank tail.
+ *
+ * @param timeStr Compact 14-digit or `YYYY-MM-DD HH:mm` string
  * @param format The desired output format, e.g. 'YYYY-MM-DD HH:mm:ss'
  * @returns The formatted time string, or an empty string when the input is invalid
  */
@@ -47,18 +59,18 @@ export const formatCompactTimeString = (timeStr: string | number, format: string
   // Normalize to a string and trim leading/trailing whitespace
   const str = String(timeStr).trim();
 
-  // Strict validation: only parse when it is a standard 14-digit, all-numeric string
-  // (the length can be fine-tuned to match what the backend actually returns)
-  if (str.length !== 14 || isNaN(Number(str))) {
-    return '';
+  // Backend contract: standard 14-digit, all-numeric compact string.
+  if (str.length === 14 && !isNaN(Number(str))) {
+    // Pass the second argument 'YYYYMMDDHHmmss' to explicitly tell dayjs how to
+    // break this string apart (non-strict: out-of-range fields roll over).
+    const date = dayjs(str, 'YYYYMMDDHHmmss');
+    return date.isValid() ? date.format(format) : '';
   }
 
-  // Core: pass the second argument 'YYYYMMDDHHmmss' to explicitly tell dayjs how to
-  // break this string apart
-  const date = dayjs(str, 'YYYYMMDDHHmmss');
-
-  // Defensive: check whether the parsed date is valid
-  return date.isValid() ? date.format(format) : '';
+  // Local placeholder contract: `YYYY-MM-DD HH:mm`. Parse in STRICT mode so a
+  // malformed/partial string is rejected instead of silently rolling over.
+  const local = dayjs(str, 'YYYY-MM-DD HH:mm', true);
+  return local.isValid() ? local.format(format) : '';
 };
 
 /** Session title length cap (counted in Unicode code points; CJK and Latin each count as 1) */

@@ -40,7 +40,13 @@ class CompactNowTool(BaseTool):
         "the next model call and returns immediately."
     )
     args_schema: type[BaseModel] = CompactNowInput
-    metadata: dict = {"idempotent": False, "side_effect_scope": "session"}
+    metadata: dict = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": False,
+        "idempotent": False,
+        "side_effect_scope": "session",
+    }
 
     def _run(self, session_id: str = "", reason: str = "") -> str:
         session_id = (session_id or "").strip()

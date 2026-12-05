@@ -21,7 +21,7 @@ facts 메모리 대상은 전역이므로 디렉터리 전환이 메모리용 �
 | 이스케이프 | 페이로드 안에 중첩된 `<system-reminder>` 태그(todo 텍스트는 사용자 영향 가능)는 이스케이프됩니다. 그렇지 않으면 태그를 일찍 닫아 이 층을 사칭할 수 있습니다 |
 | 턴 내 위치 | 턴의 첫 모델 호출에만 — TaskIntent와 같은 "마지막 메시지가 진짜 사용자 메시지" 판정. 인간 메시지를 훑는 스캐너(`split_into_turns`, HITL의 운영자 판정, 요약 라벨)는 `pub.func.message.system_reminder`를 통해 리마인더를 건너뜁니다 |
 
-todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(`TodoContinuationEnforcer`에서 개명; 감독하는 "플랜" = todos + TaskFlow flows)는 `todowrite`를 호출하지 않은 턴 수를 세고, `TODOLIST_INFRA["todo_write_nudge_turns"]`(10)를 넘으면 계속 지시문 뒤에 `[REMINDER: TODO TRACKING]` 넛지를 덧붙입니다 — 스냅샷 기반 정체 감지가 볼 수 없는 유일한 형태입니다(TaskFlow를 진행하면 streak이 지워지고 todo 목록은 썩습니다).
+todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(`TodoContinuationEnforcer`에서 개명; 감독하는 "플랜" = todos + TaskFlow flows)는 `todo`를 호출하지 않은 턴 수를 세고, `TODOLIST_INFRA["todo_write_nudge_turns"]`(10)를 넘으면 계속 지시문 뒤에 `[REMINDER: TODO TRACKING]` 넛지를 덧붙입니다 — 스냅샷 기반 정체 감지가 볼 수 없는 유일한 형태입니다(TaskFlow를 진행하면 streak이 지워지고 todo 목록은 썩습니다).
 
 ## 📋 등록 소스
 
@@ -59,4 +59,4 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 **도구 결과 보강**은 별도의 호출 단위 큐입니다: 도구 반환 후 `ToolMessage`에 조언을 추가합니다(JSON 도구는 `advisory` 필드, 일반 텍스트는 끝의 접미사). 이 턴 단위 리마인더 계층과 직교합니다 — [도구 결과 보강](../tool-result-enrichment/README.ko.md)을 참고하세요.
 
 **본 카탈로그 외.** `TaskIntent` 스티어링, todo 계속 지시문, 워크스페이스 알림은 각각 고유 주입 경로를 유지하며 여기에 등록되지 않습니다; 카탈로그는 오버레이이고 마이그레이션은 단계적입니다.
-**DelegationPressureGate** (`agent/middlewares/delegation_pressure/core.py`)는 warn / escalated 지시를 `<system-reminder source="delegation_pressure">` 형식과 표준 알림 metadata(`provenance="reminder_catalog"`)로 주입하지만, 카탈로그의 `resolve_injections`가 아니라 자체 `abefore_model` 경로를 사용합니다. 카탈로그는 턴의 첫 모델 호출(마지막 메시지가 실제 사용자 메시지일 때)에만 해석하지만, delegation pressure는 턴 중간(7 / 14회 도구 호출 이후, 이어지는 모델 호출)에 발생하므로 first-call-only 게이트가 막습니다. 개념적으로 최고 우선순위입니다: 발생 시 카탈로그는 no-op이고, 지시는 메시지 목록 끝, 생성 지점에 가장 가까운 위치에 추가됩니다. 도구는 계속 사용 가능하며 경고만 하고 차단하지 않습니다.
+**DelegationPressureGate** (`agent/middlewares/delegation_pressure/core.py`)는 warn / escalated 지시를 `<system-reminder source="delegation_pressure">` 형식과 표준 알림 metadata(`provenance="reminder_catalog"`)로 주입하지만, 카탈로그의 `resolve_injections`가 아니라 자체 `abefore_model` 경로를 사용합니다. 카탈로그는 턴의 첫 모델 호출(마지막 메시지가 실제 사용자 메시지일 때)에만 해석하지만, delegation pressure는 턴 중간(읽기 7 / 12회 이후, 또는 `todo` 항목 수가 임계값을 넘으면 즉시, 이어지는 모델 호출에 주입)에 발생하므로 first-call-only 게이트가 막습니다. 개념적으로 최고 우선순위입니다: 발생 시 카탈로그는 no-op이고, 지시는 메시지 목록 끝, 생성 지점에 가장 가까운 위치에 추가됩니다. 도구는 계속 사용 가능하며 경고만 하고 차단하지 않습니다.

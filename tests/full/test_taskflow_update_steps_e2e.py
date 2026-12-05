@@ -219,7 +219,7 @@ def _update_prompt(fid: str, steps: list[dict]) -> str:
     """An explicit, low-ambiguity instruction to call the tool once."""
     payload = json.dumps(steps, ensure_ascii=False, separators=(",", ":"))
     return (
-        "You must call the tool `taskflow_step` with action='update_steps' exactly once "
+        "You must call the tool `taskflow` with action='update_steps' exactly once "
         "with these exact arguments and nothing else:\n"
         "  action = 'update_steps'\n"
         f"  flow_id = {fid!r}\n"
@@ -242,7 +242,7 @@ async def _drive_llm_update(
     Returns ``(sid, fid, out)`` on success. On final failure reports exactly what
     the model did — no fake success, no skip.
     """
-    last_note = "model never called taskflow_step (action=update_steps)"
+    last_note = "model never called taskflow (action=update_steps)"
     for attempt in range(1, attempts + 1):
         sid = _new_sid(f"{tag}-{attempt}")
         fid = f"flow-{tag}-{attempt}"
@@ -255,14 +255,14 @@ async def _drive_llm_update(
             },
             build_agent_config(sid),
         )
-        tool_messages = _tool_messages(out, "taskflow_step")
+        tool_messages = _tool_messages(out, "taskflow")
         if tool_messages and "TaskFlow steps updated" in str(tool_messages[-1].content):
             return sid, fid, out
-        last_note = _describe(out, "taskflow_step", tool_messages)
+        last_note = _describe(out, "taskflow", tool_messages)
         logger.warning("[{}] attempt {}/{}: {}", tag, attempt, attempts, last_note)
         await _purge_session(sid)
     pytest.fail(
-        f"[{tag}] live model did not call taskflow_step (update_steps) successfully after "
+        f"[{tag}] live model did not call taskflow (update_steps) successfully after "
         f"{attempts} attempts: {last_note}"
     )
 
@@ -500,7 +500,7 @@ async def test_rejection_is_visible_to_live_model(flow_env: Path) -> None:
         _step("s-done", "attempted edit", status="done", child="child-done"),
         _step("s-ready", "ready task"),
     ]
-    last_note = "model never called taskflow_step (action=update_steps)"
+    last_note = "model never called taskflow (action=update_steps)"
     for attempt in range(1, 3):
         if attempt > 1:
             fid = f"flow-reject-{attempt}"
@@ -522,7 +522,7 @@ async def test_rejection_is_visible_to_live_model(flow_env: Path) -> None:
             },
             build_agent_config(sid),
         )
-        tool_messages = _tool_messages(out, "taskflow_step")
+        tool_messages = _tool_messages(out, "taskflow")
         if tool_messages:
             text = str(tool_messages[-1].content)
             logger.info("[upd e2e] model-visible rejection: {!r}", text[:200])
@@ -531,10 +531,10 @@ async def test_rejection_is_visible_to_live_model(flow_env: Path) -> None:
             assert next(s for s in steps if s["step_id"] == "s-done")["task"] == "finished task"
             await _purge_session(sid)
             return
-        last_note = _describe(out, "taskflow_step", tool_messages)
+        last_note = _describe(out, "taskflow", tool_messages)
         logger.warning("[reject] attempt {}/2: {}", attempt, last_note)
     await _purge_session(sid)
-    pytest.fail(f"[reject] live model never called taskflow_step (update_steps): {last_note}")
+    pytest.fail(f"[reject] live model never called taskflow (update_steps): {last_note}")
 
 
 # ---------------------------------------------------------------------------

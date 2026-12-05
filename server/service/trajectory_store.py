@@ -494,10 +494,15 @@ def record_event(session_id: str, kind: str, payload: dict[str, Any]) -> None:
 
 
 def install_trajectory_hooks() -> None:
-    """Register the ledger's recorder for agent-side producers (idempotent)."""
+    """Register the ledger's recorder and reader for agent-side producers (idempotent)."""
     from runtime import hooks
 
     hooks.register(hooks.RECORD_TRAJECTORY_EVENT, record_event)
+
+    async def _read_trajectory(session_id: str, *, limit: int = 10000) -> list[dict[str, Any]]:
+        return await get_trajectory_store().read(session_id, limit=limit)
+
+    hooks.register(hooks.READ_TRAJECTORY, _read_trajectory)
 
 
 def install_turn_id_hook() -> None:

@@ -21,6 +21,7 @@ from langchain_core.messages import AIMessage
 from agent.middlewares.token_budget import core as budget_core
 from agent.middlewares.token_budget.core import TokenBudget
 from runtime import StateKey
+from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
 from server.trigger.http import session_settings as session_settings_http
 
@@ -70,11 +71,11 @@ async def _null_lock(_session_id: str):
 def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegister]:
     """One register pair shared by the HTTP service and the middleware."""
     mem, db = _FakeRegister(), _FakeRegister()
-    monkeypatch.setattr(service, "state_register_mem", mem)
-    monkeypatch.setattr(service, "state_register_db", db)
+    monkeypatch.setattr(settings_kv, "state_register_mem", mem)
+    monkeypatch.setattr(settings_kv, "state_register_db", db)
     monkeypatch.setattr(budget_core, "state_register_mem", mem)
     monkeypatch.setattr(budget_core, "state_register_db", db)
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: False)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
         "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
     )
@@ -164,7 +165,7 @@ def test_http_cap_middleware_accumulation_and_reset(registers):
 def test_a_parked_cap_applies_on_the_next_turn(registers, monkeypatch: pytest.MonkeyPatch):
     """Mid-turn PUT parks; the running turn keeps the old cap, then promotion wins."""
     mem, _db = registers
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
 
     parked = asyncio.run(
         session_settings_http.put_budget_handler(
@@ -180,7 +181,7 @@ def test_a_parked_cap_applies_on_the_next_turn(registers, monkeypatch: pytest.Mo
     )
     assert '"cap": 500' in seen.description and '"pending": true' in seen.description
 
-    monkeypatch.setattr(service, "_session_turn_active", lambda _sid: False)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     service.promote_pending_settings_sync(SESSION)
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_CAP) == 500
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_CAP_PENDING) is None

@@ -270,3 +270,43 @@ async def test_bind_external_session_accepts_the_skills_only_payload(
 
     assert payload == {"skills": ["code-wiki"]}
     assert written == {"skills": ["code-wiki"]}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("env_value", "expected"),
+    [("true", True), ("1", True), ("yes", True), ("", False), ("false", False)],
+)
+async def test_bind_external_session_writes_the_slim_prompt_flag(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, env_value: str, expected: bool
+):
+    """``SHERRY_EVAL_SLIM_PROMPT`` marks the session before the prompt rebuild."""
+    from evals.coding_capability import suite as harness
+    from runtime.session.state_keys import StateKey
+    from server.service import agent_config_service, session_settings_service
+
+    writes: list[tuple[object, object]] = []
+
+    async def _bind(_session_id: str, _repo: Path) -> None:
+        return None
+
+    monkeypatch.setattr(harness, "_bind_session", _bind)
+    monkeypatch.setattr(harness, "_coding_preset_payload", lambda: {"skills": ["code-wiki"]})
+    monkeypatch.setattr(agent_config_service, "invalidate_session_prompt", lambda _sid: None)
+    monkeypatch.setattr(
+        session_settings_service,
+        "_write_value",
+        lambda _sid, key, value: writes.append((key, value)),
+    )
+    monkeypatch.setattr(session_settings_service, "_delete_value", lambda _sid, _key: None)
+    monkeypatch.setenv("SHERRY_EVAL_SLIM_PROMPT", env_value)
+
+    await external_bench.bind_external_session("eval-slim", tmp_path)
+
+    flag_writes = [value for key, value in writes if key == StateKey.WORKSPACE_SKIP_SKILLS]
+    if expected:
+        assert flag_writes == [True]
+        # Written BEFORE the prompt invalidation, so the first build sees it.
+        assert writes[-1] == (StateKey.WORKSPACE_SKIP_SKILLS, True)
+    else:
+        assert flag_writes == []

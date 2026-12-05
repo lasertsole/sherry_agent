@@ -55,6 +55,7 @@ EXPECTED_VALUES: dict[str, str] = {
     "LLM_THINKING_ENABLED_PENDING": "llm_thinking_enabled_pending",
     "AGENT_CONFIG": "agent_config",
     "AGENT_CONFIG_PENDING": "agent_config_pending",
+    "WORKSPACE_SKIP_SKILLS": "skip_skills_in_prompt",
     "EXTRACTION": "extraction_overrides",
     "EXTRACTION_PENDING": "extraction_overrides_pending",
     "SEARCH_BACKEND": "search_backend",

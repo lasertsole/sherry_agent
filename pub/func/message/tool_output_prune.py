@@ -7,7 +7,7 @@ the output was.
 """
 
 import re
-from collections.abc import Callable
+from typing import Any
 
 from config.features import SUMMARIZATION
 from langchain_core.messages import (
@@ -41,48 +41,34 @@ def _count_lines(text: str) -> int:
     return text.count("\n") + 1 if text.strip() else 0
 
 
-_TOOL_SUMMARY_TEMPLATES: dict[str, Callable[[str], str]] = {
-    # File operations
-    "read": lambda r: f"[read] read file, {len(r)} chars, {_count_lines(r)} lines",
-    "read_file": lambda r: f"[read_file] read file, {len(r)} chars, {_count_lines(r)} lines",
-    "write": lambda r: f"[write] wrote file, {len(r)} chars",
-    "write_file": lambda r: f"[write_file] wrote file, {len(r)} chars",
-    "edit": lambda r: f"[edit] edited file, {len(r)} chars",
-    "edit_file": lambda r: f"[edit_file] edited file, {len(r)} chars",
-    # Search
-    "grep": lambda r: f"[grep] search done, {_count_lines(r)} matches",
-    "glob": lambda r: f"[glob] matched {len(r.strip().splitlines())} files",
-    # Code execution
-    "bash": lambda r: f"[bash] exit_code={_extract_exit_code(r)}, output {len(r)} chars",
-    "shell": lambda r: f"[shell] exit_code={_extract_exit_code(r)}, output {len(r)} chars",
-    # Task flow (the three merged surfaces)
-    "taskflow_flow": lambda r: f"[taskflow_flow] {len(r)} chars",
-    "taskflow_step": lambda r: f"[taskflow_step] {len(r)} chars",
-    "taskflow_inspect": lambda r: f"[taskflow_inspect] {len(r)} chars",
-    # Memory
-    "memory": lambda r: f"[memory] {r[:80]}...",
-}
-
-_DEFAULT_TEMPLATE: Callable[[str], str] = (  # noqa: E731 -- dispatch-table default callable
-    lambda r: f"[tool] output {len(r)} chars, first 100: {r[:100]}..."
-)
+#: Tools whose result has a specialized one-line shape. Everything else uses
+#: the tool's own ``metadata["prune_summary"]`` prefix (falling back to its
+#: name), so adding a tool never requires editing this module.
+_LINE_COUNT_TOOLS: frozenset[str] = frozenset({"read_file", "python_repl", "execute_code"})
 
 
-def _summarize_tool_result(tool_name: str, result_text: str) -> str:
-    """Return a one-line summary of a tool result for the pruned replacement.
+def _summarize_tool_result(tool: Any, tool_name: str, result_text: str) -> str:
+    """Return a one-line summary of a pruned tool result.
 
-    Dispatches on tool name (unknown tools use `_DEFAULT_TEMPLATE`), caps the
-    result at `_SUMMARY_MAX_CHARS`, and degrades to a generic length-only line
-    if a template raises.
+    The prefix comes from the tool metadata, not a name list here. A few
+    results carry structured facts (an exit code, a line count) worth keeping.
     """
-    template = _TOOL_SUMMARY_TEMPLATES.get(tool_name, _DEFAULT_TEMPLATE)
+    meta = getattr(tool, "metadata", None)
+    prefix = (meta.get("prune_summary") if isinstance(meta, dict) else None) or tool_name
     try:
-        summary = template(result_text)
+        if tool_name == "terminal":
+            summary = f"[{prefix}] exit_code={_extract_exit_code(result_text)}, output {len(result_text)} chars"
+        elif tool_name in _LINE_COUNT_TOOLS:
+            summary = (
+                f"[{prefix}] output {len(result_text)} chars, {_count_lines(result_text)} lines"
+            )
+        else:
+            summary = f"[{prefix}] {len(result_text)} chars"
         if len(summary) > _SUMMARY_MAX_CHARS:
             summary = summary[: _SUMMARY_MAX_CHARS - 3] + "..."
         return summary
     except Exception:
-        return f"[{tool_name}] output {len(result_text)} chars"
+        return f"[{prefix}] output {len(result_text)} chars"
 
 
 def _is_summary_message(msg: BaseMessage) -> bool:
@@ -107,6 +93,7 @@ def prune_tool_outputs(
     min_reduction_tokens: int = PRUNE_MIN_REDUCTION_TOKENS,
     protected_tools: set[str] | None = None,
     estimator=None,
+    tools_by_name: dict[str, Any] | None = None,
 ) -> tuple[list[BaseMessage], int]:
     protected = protected_tools or set()
     if estimator is None:
@@ -152,7 +139,9 @@ def prune_tool_outputs(
         msg = result[idx]
         content = msg.content if isinstance(msg.content, str) else str(msg.content)
         try:
-            summary = _summarize_tool_result(tool_name, content)
+            summary = _summarize_tool_result(
+                (tools_by_name or {}).get(tool_name), tool_name, content
+            )
         except Exception:
             # `_summarize_tool_result` absorbs template failures itself; this
             # guard is the last-resort fallback if summarization dies outright.

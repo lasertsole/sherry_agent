@@ -1,6 +1,6 @@
-"""``web_fetch`` — read one URL and hand its content back as markdown.
+"""Internal ``web_fetch`` handler — read one URL and hand content back as markdown.
 
-The companion to ``web_search``: search finds URLs, this reads one. Public
+The handler behind ``web(action="fetch")``: search finds URLs, this reads one. Public
 http(s) URLs go through the SSRF guard + DNS pinning already used by the media
 pipeline (``pub.func.validator``); a LOCAL/private URL is a separate, opt-in
 branch (``SHERRY_WEB_FETCH_ALLOW_LOCAL=1``) so the agent can look at a dev
@@ -225,7 +225,7 @@ async def web_fetch(url: str) -> str:
 
 
 def build_web_fetch_tool() -> BaseTool:
-    """Build the ``web_fetch`` tool (registered in ``_MAIN_TOOLS_BUILDERS``)."""
+    """Build the internal fetch handler used by the merged ``web`` tool."""
     web_fetch.handle_tool_error = True
     web_fetch.metadata = {"idempotent": False}
     return web_fetch

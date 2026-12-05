@@ -1,6 +1,6 @@
 """taskflow_update_steps: full replacement of a flow's steps list.
 
-Like ``todowrite`` for TaskFlow: the caller passes the COMPLETE step list and
+Like ``todo`` for TaskFlow: the caller passes the COMPLETE step list and
 the stored DAG becomes exactly that list - steps can be added, removed,
 reordered, or have their task/depends_on rewritten. Already-running work is
 protected by six safety rules:
@@ -108,7 +108,7 @@ def _merge_steps(
             if new["status"] not in _STRUCTURAL_STATUSES:
                 return None, (
                     f"Error: new step '{sid}' must be ready or blocked "
-                    f"(got status={new['status']}); dispatch through taskflow_step(action='dispatch')"
+                    f"(got status={new['status']}); dispatch through taskflow(action='dispatch')"
                 )
             merged.append(new)
             continue
@@ -138,7 +138,7 @@ def _merge_steps(
             return None, (
                 f"Error: step '{sid}' (status={old_status}) cannot become status={new_status}. "
                 "A skipped step is reopened with status=ready; a dispatched step is "
-                "completed through taskflow_step(action='resume'); a done step is final"
+                "completed through taskflow(action='resume'); a done step is final"
             )
         if old_status in (StepStatus.DISPATCHED.value, StepStatus.DONE.value):
             old_key = str(old.get("child_session_key") or "").strip()
@@ -186,7 +186,7 @@ def _orphan_warnings(removed_dispatched: list[dict]) -> list[str]:
             warnings.append(
                 f"Warning: removed step_id={step_id} still has a running child "
                 f"(child_session_key={child_key}); the child was NOT stopped - call "
-                "sessions_kill, or settle it with taskflow_step(action='wait_all')/taskflow_step(action='resume')"
+                "sessions_kill, or settle it with taskflow(action='wait_all')/taskflow(action='resume')"
             )
     return warnings
 
@@ -198,7 +198,7 @@ async def taskflow_update_steps(
     expected_revision: int | None = None,
     session_id: SessionId = "",
 ) -> str:
-    """Full-replace the steps list of a flow (like todowrite for TaskFlow).
+    """Full-replace the steps list of a flow (like todo for TaskFlow).
 
     Pass the COMPLETE steps list; the stored list becomes exactly what you pass
     (plus retained child keys). Each step must be an object with: ``step_id``

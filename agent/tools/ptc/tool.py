@@ -131,6 +131,9 @@ def build_ptc_tool(available_tools: list[Any], session_id: str) -> ExecuteCodeTo
     tool.metadata = {
         "idempotent": False,
         "scope": "subagent_only",
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "code output",
         "side_effect_scope": "system",
         # Arbitrary code with real tool calls: ledgered (a re-run is refused
         # with the first result) and keyword-scanned.

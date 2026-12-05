@@ -1,7 +1,7 @@
 """Real-component e2e: session isolation for TaskFlow, TodoList/Knowledge, subagents.
 
 These tests drive the REAL implementations against isolated real resources — a
-real SQLite TaskFlow store (tmp file), the real taskflow/knowledge/todowrite
+real SQLite TaskFlow store (tmp file), the real taskflow/knowledge/todo
 tool coroutines, the real todos SQLite store, the real ownership resolver over
 a real ``boulder.json`` sandbox, and the real ``spawn_subagent_direct`` pipeline
 (real child-agent build + real ``apply_tool_policy``). No fake replaces the
@@ -35,7 +35,7 @@ Case map (one test each):
    knowledge; an unlisted session is denied.
 4. ``test_subagent_toolset_excludes_planning_families`` — a real
    ``spawn_subagent_direct`` run captures the child's filtered tool list from
-   the real ``apply_tool_policy`` call; taskflow/todowrite/todoread/knowledge
+   the real ``apply_tool_policy`` call; taskflow/todo/knowledge
    are absent while the main-agent toolset does contain them.
 5. ``test_taskflow_summary_context_is_session_scoped`` — with A and B each
    owning a flow, ``_get_taskflow_context_sync(session)`` (the compression
@@ -459,15 +459,15 @@ async def test_subagent_toolset_excludes_planning_families(clean_subagent_regist
     # Positive control: the main toolset really does contain the families.
     main_names = {t.name for t in build_main_tools()}
     planners = {name for name in main_names if name.startswith("taskflow_")} | {
-        "todowrite",
-        "todoread",
+        "todo",
+        "todo",
         "knowledge",
     }
     assert {
-        "taskflow_flow",
-        "taskflow_step",
+        "taskflow",
+        "taskflow",
         "taskflow_inspect",
-        "todowrite",
+        "todo",
         "knowledge",
     } <= planners
 

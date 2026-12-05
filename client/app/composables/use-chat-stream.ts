@@ -15,11 +15,14 @@ import type { StreamChunkMeta } from './use-stream-chunks';
 import type { DraftPersistence } from './use-draft-persistence';
 import type { ActiveTurnSnapshot } from './messages';
 import type { LoadSessionHistory } from './use-session-lifecycle';
-// Explicit import (not an auto-import): the busy watchdog's probe must be
-// mockable from tests via vi.mock on a stable specifier.
-// eslint-disable-next-line @typescript-eslint/no-restricted-imports
-import { fetchTurnState } from '~/composables/bridge/session';
 import { logUtil } from '~/utils/log';
+// Explicit imports keep this orchestration module's dependencies visible to dpdm.
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { useBusyWatchdog } from './use-busy-watchdog';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { useModelRetryStatus } from './use-model-retry-status';
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
+import { usePostInterruptReconcile } from './use-post-interrupt-reconcile';
 
 /** One locally-registered send, keyed by its protocol `msg_id`. */
 interface SendEntry {
@@ -135,6 +138,17 @@ export function useChatStream(deps: ChatStreamDeps) {
     hitl
   } = deps;
 
+  // Sibling slices own their own timers/listeners/teardown. The lambdas defer
+  // references to helpers declared later in this composable.
+  const watchdog = useBusyWatchdog({ isSending, mySid, onIdle: reason => settleStuckTurn(reason) });
+  const retry = useModelRetryStatus({
+    chatMessages,
+    sessionId,
+    streamingTurn,
+    turnTailAi: turn => turnTailAi(turn)
+  });
+  const reconcile = usePostInterruptReconcile({ sessionId, isSending, loadSessionHistory });
+
   /**
    * WS stream reconnection status banner: null = not reconnecting; otherwise show 'Reconnecting (attempt/max times)'.
    * Data source is mitt events broadcast by bridge's sendChatMessageWs during exponential backoff reconnection
@@ -160,7 +174,7 @@ export function useChatStream(deps: ChatStreamDeps) {
   };
   const onStreamReconnected = () => {
     reconnectState.value = null;
-    // The socket no longer sends `resume_stream`: one history request brings
+    // `stream_resume` is kept for older servers; one history request brings
     // both the missed messages and the running turn's snapshot (with its
     // turn_id watermark). Frames produced while that request is in flight are
     // held by the socket and flushed after the snapshot is applied.
@@ -220,7 +234,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     streamingTurn.value = turnNum;
     isSending.value = true;
     socket.setSnapshotWatermark(snapshot.seq, snapshot.turn_id);
-    if (options.startWatchdog !== false) startBusyWatchdog();
+    if (options.startWatchdog !== false) watchdog.start();
   }
 
   /**
@@ -530,7 +544,7 @@ export function useChatStream(deps: ChatStreamDeps) {
       chunks.flushPendingText?.();
       chunks.markStreamingFinished?.(turn);
       attachDoneMeta(turn, meta);
-      settleRetryStatus(turn, 'succeeded');
+      retry.settle(turn, 'succeeded');
       clearQueueBadgeForTurn(turn);
       void drafts
         .commitDraftTurn(mySid, turn)
@@ -553,7 +567,7 @@ export function useChatStream(deps: ChatStreamDeps) {
       return;
     }
     attachDoneMeta(turn, meta);
-    settleRetryStatus(turn, 'succeeded');
+    retry.settle(turn, 'succeeded');
     clearQueueBadgeForTurn(turn);
     // Release the composer SYNCHRONOUSLY: the busy state must not depend on the
     // draft write, whose failure would otherwise leave the stop button on.
@@ -587,7 +601,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     activeAgentController.value = null;
     isSending.value = false;
     streamingTurn.value = null;
-    stopBusyWatchdog();
+    watchdog.stop();
     void loadSessionHistory(mySid);
   };
 
@@ -701,7 +715,7 @@ export function useChatStream(deps: ChatStreamDeps) {
 
     isSending.value = true;
     streamingTurn.value = turnNum;
-    startBusyWatchdog();
+    watchdog.start();
     socket.sendContinueGeneration();
   };
 
@@ -746,7 +760,7 @@ export function useChatStream(deps: ChatStreamDeps) {
 
     isSending.value = true;
     streamingTurn.value = turnNum;
-    startBusyWatchdog();
+    watchdog.start();
     drafts.trackDraftTurn(sid, turnNum);
 
     const msgId = generateMsgId();
@@ -754,164 +768,6 @@ export function useChatStream(deps: ChatStreamDeps) {
     sendByMsgId.set(msgId, { turnNum, userMsg, aiMsg });
     socket.sendEditMessage(turnNum, newText, msgId, rowId);
   };
-
-  //: How often the watchdog asks whether the turn is really still running, and
-  //: how long after a send the first check waits (a just-submitted turn may not
-  //: have claimed its queue row yet).
-  const WATCHDOG_INTERVAL_MS = 5_000;
-  const WATCHDOG_GRACE_MS = 4_000;
-  //: A tick this much later than the interval means the page was not running
-  //: (starved by a heavy render), so the missing terminal frame is re-checked
-  //: immediately and twice: a frozen page cannot run its own watchdog at all.
-  const WATCHDOG_STALLED_FACTOR = 2.5;
-  let watchdogTimer: ReturnType<typeof setInterval> | null = null;
-  let busySince = 0;
-  let idleReadings = 0;
-  let lastWatchdogTickAt = 0;
-  let extraProbeTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /** One probe: two consecutive idle answers settle the turn. */
-  const probeTurnState = async () => {
-    if (!isSending.value) return;
-    try {
-      const active = await fetchTurnState(mySid);
-      idleReadings = active ? 0 : idleReadings + 1;
-      if (idleReadings >= 2) settleStuckTurn('server reports no active turn');
-    } catch {
-      // A failed probe proves nothing; the next tick retries.
-      idleReadings = 0;
-    }
-  };
-
-  /**
-   * Probe now and once more shortly after — the recovery path for a page that
-   * just resumed (a frozen page can neither receive nor process the terminal
-   * frame; what it needs is a fresh answer the moment it can run again).
-   * @param reason
-   */
-  const reconcileBusyNow = (reason: string) => {
-    if (!isSending.value) return;
-    logUtil.e(`[use-chat-stream] busy reconcile: ${reason}`);
-    idleReadings = 0;
-    void probeTurnState();
-    if (extraProbeTimer !== null) clearTimeout(extraProbeTimer);
-    extraProbeTimer = setTimeout(() => {
-      extraProbeTimer = null;
-      void probeTurnState();
-    }, 1_200);
-  };
-
-  /**
-   * While the composer believes it is streaming, ask the server whether the
-   * turn is still running; two consecutive idle answers settle the state.
-   *
-   * The terminal frame is normally enough — this covers the case where it never
-   * reached this page (socket swap mid-turn, dropped frame), which used to
-   * leave the Stop button and the queue placeholder stuck until a reload.
-   */
-  const startBusyWatchdog = () => {
-    if (watchdogTimer !== null) return;
-    busySince = Date.now();
-    idleReadings = 0;
-    lastWatchdogTickAt = Date.now();
-    watchdogTimer = setInterval(() => {
-      void (async () => {
-        const now = Date.now();
-        const gap = now - lastWatchdogTickAt;
-        lastWatchdogTickAt = now;
-        if (!isSending.value) {
-          stopBusyWatchdog();
-          return;
-        }
-        if (now - busySince < WATCHDOG_GRACE_MS) return;
-        if (gap > WATCHDOG_INTERVAL_MS * WATCHDOG_STALLED_FACTOR) {
-          // Ticks were missed: the page was not running. Ask right away, twice.
-          reconcileBusyNow(`watchdog gap ${Math.round(gap / 1000)}s`);
-          return;
-        }
-        await probeTurnState();
-      })();
-    }, WATCHDOG_INTERVAL_MS);
-  };
-
-  /** Stop the watchdog (a settled turn no longer needs it). */
-  const stopBusyWatchdog = () => {
-    if (watchdogTimer !== null) clearInterval(watchdogTimer);
-    watchdogTimer = null;
-    if (extraProbeTimer !== null) clearTimeout(extraProbeTimer);
-    extraProbeTimer = null;
-    idleReadings = 0;
-  };
-
-  //: The page coming back into view is the natural "I can run again" moment
-  //: after a starved stretch; the WS (re)connect means the transport may have
-  //: missed frames while it was down. Both re-ask instead of waiting a tick.
-  const onVisibilityChange = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-      reconcileBusyNow('page visible again');
-    }
-  };
-  const onSocketConnected = () => reconcileBusyNow('websocket (re)connected');
-
-  /**
-   * Model-call retry progress (the `model_retry` push). It decorates the live
-   * AI row so the turn shows "retrying 2/11" while the provider backs off; the
-   * history row is updated in place instead of creating a separate message.
-   * @param event Raw `model_retry` frame.
-   */
-  const onModelRetry = (event: unknown) => {
-    const data = (typeof event === 'object' && event !== null ? event : {}) as {
-      session_id?: string;
-      content?: {
-        status?: string;
-        attempt?: number;
-        budget_attempt?: number;
-        max_attempts?: number;
-        retries?: number;
-        extra_attempts?: number;
-        fallback_switches?: number;
-        reason?: string;
-        delay_ms?: number;
-      };
-    };
-    if (data.session_id && data.session_id !== (sessionId.value || 'default')) return;
-    const content = data.content;
-    if (!content || !['scheduled', 'succeeded', 'exhausted'].includes(String(content.status))) return;
-    const turn = streamingTurn.value;
-    const aiMsg = turn !== null ? turnTailAi(turn) : undefined;
-    if (!aiMsg) return;
-    aiMsg.retryStatus = {
-      status: content.status as 'scheduled' | 'succeeded' | 'exhausted',
-      attempt: Number(content.attempt ?? 1),
-      budgetAttempt: Number(content.budget_attempt ?? content.attempt ?? 1),
-      maxAttempts: Number(content.max_attempts ?? 1),
-      retries: Number(content.retries ?? 0),
-      extraAttempts: Number(content.extra_attempts ?? 0),
-      fallbackSwitches: Number(content.fallback_switches ?? 0),
-      reason: content.reason ? String(content.reason) : undefined,
-      delayMs: Number(content.delay_ms ?? 0)
-    };
-    chatMessages.value = [...chatMessages.value];
-  };
-  on('ws:model_retry', onModelRetry);
-
-  /**
-   * Mark the live AI row's retry indicator as settled when no explicit event arrived.
-   * @param turn
-   * @param status
-   */
-  const settleRetryStatus = (turn: number | null, status: 'succeeded' | 'exhausted') => {
-    if (turn === null) return;
-    const aiMsg = turnTailAi(turn);
-    if (!aiMsg?.retryStatus || aiMsg.retryStatus.status !== 'scheduled') return;
-    aiMsg.retryStatus = { ...aiMsg.retryStatus, status };
-    chatMessages.value = [...chatMessages.value];
-  };
-
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', onVisibilityChange);
-  }
-  on('ws:connected', onSocketConnected);
 
   /**
    * Session-level error handler: mark running tools failed and surface the failure
@@ -926,7 +782,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     clearQueueBadgeForTurn(turn);
     const aiMsg = turn === null ? undefined : turnTailAi(turn);
     const isResume = hitl.isResumeTurn(turn);
-    settleRetryStatus(turn, 'exhausted');
+    retry.settle(turn, 'exhausted');
     if (err instanceof StreamInterruptedError) {
       // Network stream loss (final failure after the reconnect budget is exhausted): content may have partially rendered,
       // so never overwrite existing body text with the failure message; only show the interruption hint when the AI body is empty.
@@ -938,10 +794,10 @@ export function useChatStream(deps: ChatStreamDeps) {
       chunks.markRunningToolsFailed();
       if (turn !== null) void drafts.writeDraftTurn(mySid, turn);
       if (isResume) hitl.onTurnError();
-      else schedulePostInterruptReconcile(mySid);
+      else reconcile.schedule(mySid);
       isSending.value = false;
       streamingTurn.value = null;
-      stopBusyWatchdog();
+      watchdog.stop();
       return;
     }
     if (aiMsg) {
@@ -957,38 +813,12 @@ export function useChatStream(deps: ChatStreamDeps) {
     if (isResume) hitl.onTurnError();
     isSending.value = false;
     streamingTurn.value = null;
-    stopBusyWatchdog();
+    watchdog.stop();
   };
 
-  /**
-   * Post-interrupt delayed reconciliation: Backend only persists this round's messages when agent graph completes,
-   * server may still be generating at interruption moment. Wait 25 seconds then pull history (loadSessionHistory has built-in positive/negative id deduplication),
-   * replace local negative temporary id rows with server positive turn_num records, recover content generated before interruption.
-   * Only execute if still on same session and not sending at that time; repeated interruptions reset timer (one-time semantics).
-   */
-  let postInterruptTimer: ReturnType<typeof setTimeout> | null = null;
-  const schedulePostInterruptReconcile = (sid: string) => {
-    if (postInterruptTimer) clearTimeout(postInterruptTimer);
-    postInterruptTimer = setTimeout(() => {
-      postInterruptTimer = null;
-      if (sessionId.value === sid && !isSending.value) {
-        void loadSessionHistory(sid);
-      }
-    }, 25_000);
-  };
-
-  // Cancel the pending "delayed post-interrupt reconciliation" timer on teardown
+  // Timers/listeners for the watchdog, retry and post-interrupt slices are
+  // torn down by those composables; only the stream-owned events remain here.
   onUnmounted(() => {
-    if (postInterruptTimer) {
-      clearTimeout(postInterruptTimer);
-      postInterruptTimer = null;
-    }
-    stopBusyWatchdog();
-    if (typeof document !== 'undefined') {
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-    }
-    off('ws:connected', onSocketConnected);
-    off('ws:model_retry', onModelRetry);
     off('ws:resumable', onResumable);
     off('ws:continue_ack', onContinueAck);
     off('ws:edit_ack', onEditAck);
@@ -1002,7 +832,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     activeAgentController.value = null;
     isSending.value = false;
     streamingTurn.value = null;
-    stopBusyWatchdog();
+    watchdog.stop();
   };
 
   /**
@@ -1015,10 +845,7 @@ export function useChatStream(deps: ChatStreamDeps) {
    */
   let snapshotSyncInFlight = false;
 
-  async function syncHistory(
-    sid: string = mySid,
-    options: NonNullable<Parameters<LoadSessionHistory>[1]> = {}
-  ): Promise<void> {
+  async function syncHistory(sid: string = mySid): Promise<void> {
     if (snapshotSyncInFlight) return;
     snapshotSyncInFlight = true;
     socket.holdFrames();
@@ -1034,11 +861,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     try {
       try {
         active = await Promise.race([
-          loadSessionHistory(sid, {
-            ...options,
-            includeActiveTurn: true,
-            shouldApply: () => apply && (options.shouldApply?.() ?? true)
-          }),
+          loadSessionHistory(sid, { includeActiveTurn: true, shouldApply: () => apply }),
           new Promise<null>(resolve => {
             timer = setTimeout(() => {
               apply = false;
@@ -1156,7 +979,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     isSending.value = true;
     if (!wasSending) streamingTurn.value = turnNum;
     // Safety net for a terminal frame that never reaches this page.
-    startBusyWatchdog();
+    watchdog.start();
 
     // Register this turn as an "active draft turn" so appendStreamChunk can persist accordingly;
     // the first registration immediately writes a "cache-on-send" frame (user message + empty AI placeholder).
@@ -1223,7 +1046,7 @@ export function useChatStream(deps: ChatStreamDeps) {
     clearQueueBadge();
     streamingTurn.value = null;
     isSending.value = false;
-    stopBusyWatchdog();
+    watchdog.stop();
   };
 
   return {

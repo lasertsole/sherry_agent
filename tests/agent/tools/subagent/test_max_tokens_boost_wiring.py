@@ -104,8 +104,8 @@ class _StubTool:
 def test_child_agent_drops_main_only_planning_tools(_wiring):
     """taskflow / todolist / knowledge can never reach a child agent."""
     candidates = [
-        _StubTool("taskflow_flow", {"scope": "main_only"}),
-        _StubTool("todowrite", {"scope": "main_only"}),
+        _StubTool("taskflow", {"scope": "main_only"}),
+        _StubTool("todo", {"scope": "main_only"}),
         _StubTool("knowledge", {"scope": "main_only"}),
         _StubTool("read_file"),
     ]
@@ -125,4 +125,4 @@ def test_child_agent_drops_main_only_planning_tools(_wiring):
     assert {"ast_grep_search", "ast_grep_rewrite"} <= names
     # A general child now carries the shared code-intel surface too.
     assert {"explore", "lsp_goto_definition"} <= names
-    assert not ({"taskflow_flow", "todowrite", "knowledge"} & names)
+    assert not ({"taskflow", "todo", "knowledge"} & names)

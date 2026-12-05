@@ -1,3 +1,4 @@
+import json
 import os
 from typing import Any
 
@@ -69,6 +70,61 @@ def get_max_output_tokens() -> int | None:
     return MAX_OUTPUT_TOKENS
 
 
+_TRUTHY_ENV_VALUES = frozenset({"true", "1", "yes"})
+
+
+def _proxy_client_extras() -> dict[str, Any]:
+    """Opt-in client kwargs an OpenAI-compatible proxy requires.
+
+    Some gateways (e.g. InferHub) only accept ``stream=true`` requests and/or
+    require a custom identifying header, neither of which the stock client
+    sends. Both are explicit deployment switches:
+
+    * ``MAIN_LLM_STREAMING=true|1|yes`` -> ``streaming=True``;
+    * ``MAIN_LLM_DEFAULT_HEADERS`` must be a JSON object of string values
+      (e.g. ``{"x-zcode-agent":"glm"}``); a malformed or non-object value is
+      ignored with a warning so a header typo cannot take the model down.
+
+    The values ride on the PRISTINE client config, so every per-session
+    thinking variant (and the memory review's cache-warm rebuild) inherits
+    them instead of silently dropping back to the stock request shape.
+    """
+    extras: dict[str, Any] = {}
+    if os.getenv("MAIN_LLM_STREAMING", "").strip().lower() in _TRUTHY_ENV_VALUES:
+        extras["streaming"] = True
+    raw_headers = os.getenv("MAIN_LLM_DEFAULT_HEADERS", "").strip()
+    if raw_headers:
+        try:
+            parsed = json.loads(raw_headers)
+        except (TypeError, ValueError):
+            logger.warning("MAIN_LLM_DEFAULT_HEADERS is not valid JSON; ignoring it")
+        else:
+            if isinstance(parsed, dict) and all(
+                isinstance(name, str) and isinstance(value, str) for name, value in parsed.items()
+            ):
+                extras["default_headers"] = parsed
+            else:
+                logger.warning(
+                    "MAIN_LLM_DEFAULT_HEADERS must be a JSON object of string values; ignoring it"
+                )
+    return extras
+
+
+def _uses_env_gateway(provider: str | None, base_url: str | None) -> bool:
+    """Whether a profile request targets the ``MAIN_LLM_*`` env gateway.
+
+    A per-session model override or per-role profile that names a DIFFERENT
+    provider or base URL keeps its own client defaults: a proxy requirement
+    must never leak onto an unrelated provider. ``None`` means "inherit the
+    env value", so only an explicit mismatch disqualifies the request.
+    """
+    env_provider = (os.getenv("MAIN_LLM_PROVIDER") or "").strip().lower()
+    env_base = (os.getenv("MAIN_LLM_API_BASE") or "").strip()
+    provider_ok = provider is None or (provider or "").strip().lower() == env_provider
+    base_ok = base_url is None or (base_url or "").strip() == env_base
+    return provider_ok and base_ok
+
+
 def apply_thinking_budget(
     model_config: dict[str, Any],
     provider: str | None,
@@ -77,6 +133,7 @@ def apply_thinking_budget(
     *,
     level: str | None = None,
     base_output_tokens: int | None = None,
+    custom_mapping: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Inflate ``max_tokens`` by the provider's thinking budget when thinking is on.
 
@@ -84,9 +141,12 @@ def apply_thinking_budget(
     to :func:`get_thinking_budget`'s value. When thinking is off (or the model
     accepts no reasoning payload) the key stays ABSENT so providers keep
     applying their own default output cap. ``base_output_tokens`` lets a
-    per-role profile keep its own cap instead of the MAIN env value.
+    per-role profile keep its own cap instead of the MAIN env value. A custom
+    mapping's own per-level headroom wins over the global table.
     """
-    budget = get_thinking_budget(provider, model_name, enabled, level=level)
+    budget = get_thinking_budget(
+        provider, model_name, enabled, level=level, custom_mapping=custom_mapping
+    )
     if budget > 0:
         base = (
             base_output_tokens
@@ -96,6 +156,9 @@ def apply_thinking_budget(
         model_config["max_tokens"] = base + budget
     return model_config
 
+
+#: Proxy-required kwargs, frozen at import like every other MAIN_LLM_* value.
+_PROXY_EXTRAS: dict[str, Any] = _proxy_client_extras()
 
 model_config: dict[str, Any] = ModelEnvBuilder(
     {
@@ -116,6 +179,7 @@ model_config: dict[str, Any] = ModelEnvBuilder(
         "profile": {"max_input_tokens": max_tokens},  # Set model context window size
         **resolve_max_output_kwargs(model_provider, api_name, MAX_OUTPUT_TOKENS),
         **family_repetition_penalty_kwargs("MAIN_LLM", model_provider, api_name),
+        **_PROXY_EXTRAS,
     }
 )
 # Pristine snapshot of the client config BEFORE the reasoning payload and the
@@ -236,7 +300,14 @@ def _variant_client_config(
         custom_mapping=custom_mapping,
     )
     cfg.update(reasoning)
-    apply_thinking_budget(cfg, model_provider, api_name, budget_enabled, level=level_used)
+    apply_thinking_budget(
+        cfg,
+        model_provider,
+        api_name,
+        budget_enabled,
+        level=level_used,
+        custom_mapping=custom_mapping,
+    )
     return clean_client_kwargs(cfg)
 
 
@@ -252,19 +323,23 @@ def _build_inner_chat_model_from(
     ``ReasoningChatOpenAI``: vanilla ``ChatOpenAI`` drops ``delta.reasoning_content``
     during streaming conversion (langchain-openai does not extract it), which
     silently kills the whole reasoning pipeline even when the thinking payload
-    is sent correctly. For every other provider ``init_chat_model`` stays the
-    single source of truth.
+    is sent correctly.
+
+    ``MAIN_LLM_STREAMING`` forces the same class for ANY ``openai`` model: the
+    class aggregates a forced ``streaming=True`` response back into one
+    ``ChatResult`` (see ``_AggregateForcedStreaming``), so the non-streaming
+    call sites keep working. With the switch off and a non-GLM model,
+    ``init_chat_model`` stays the single source of truth (unchanged contract).
 
     ``provider``/``model_name`` default to the module-level env identity; a
-    per-session model override passes its own pair so the reasoning-capable
-    client class is chosen for THAT model, not the env one.
+    per-session model override passes its own pair so the right client class is
+    chosen for THAT model, not the env one.
     """
     effective_provider = model_provider if provider is None else provider
     effective_model = api_name if model_name is None else model_name
-    if (
-        effective_provider == "openai"
-        and effective_model
-        and is_zhipu_reasoning_model(effective_model)
+    if effective_provider == "openai" and (
+        _PROXY_EXTRAS.get("streaming")
+        or (effective_model and is_zhipu_reasoning_model(effective_model))
     ):
         kwargs = {k: v for k, v in config.items() if k != "model_provider"}
         return ReasoningChatOpenAI(**kwargs)
@@ -377,6 +452,11 @@ def _profile_client_config(
             **family_repetition_penalty_kwargs("MAIN_LLM", effective_provider, model),
         }
     )
+    # A profile that INHERITS the env gateway still talks to the same proxy, so
+    # it needs the same transport switches; one naming another provider/base
+    # keeps its own defaults.
+    if _uses_env_gateway(effective_provider, base_url):
+        config.update(_PROXY_EXTRAS)
     reasoning, budget_enabled, level_used = _reasoning_for_state(
         provider=effective_provider,
         model_name=model,
@@ -393,6 +473,7 @@ def _profile_client_config(
         budget_enabled,
         level=level_used,
         base_output_tokens=output_tokens,
+        custom_mapping=custom_mapping,
     )
     return config
 
@@ -479,7 +560,11 @@ def build_fallback_chain():
         }
         candidate_config = clean_client_kwargs(candidate_config)
         try:
-            inner = init_chat_model(**candidate_config)
+            # Same decorator chain as the primary path: GLM/DeepSeek keep
+            # reasoning_content round-trips and Anthropic keeps cache_control.
+            inner = _build_inner_chat_model_from(
+                candidate_config, provider=provider, model_name=name
+            )
         except Exception as exc:
             logger.warning("Skipping unusable fallback LLM {} ({}): {}", index, name, exc)
             index += 1

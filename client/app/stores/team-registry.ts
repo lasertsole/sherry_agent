@@ -1,93 +1,60 @@
 /**
  * Expert-team registry store (Mode 2).
  *
- * Mirrors the expert-registry store: a deterministic mock default with a
- * fail-open fallback, and `useBackend()` to activate the live `/teams` CRUD
- * surface. A team is a named roster (host persona + references to registered
- * experts by name); the host persona is applied to a session via the
- * `/teams/session` binding, not here.
+ * Mock default, fail-open fallback, HTTP CRUD and session bindings live in
+ * TeamTransport implementations; this store owns observable state only.
  */
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import {
+  createHttpTeamTransport,
+  createMockTeamTransport,
+  emptyTeamConfig,
+  probeTeamBackend,
+  type HostContext,
+  type TeamConfig,
+  type TeamSessionBinding,
+  type TeamTransport
+} from './transports/team-transport';
 
-export interface TeamConfig {
-  name: string;
-  description: string;
-  host: string;
-  members: string[];
-  reusable: boolean;
-}
-
-/** Current session → team binding, mirrored from GET /teams/session. */
-export interface TeamSessionBinding {
-  session_id: string;
-  team: string;
-  host: string;
-  host_prompt?: string;
-}
-
-export interface HostContext {
-  team: string;
-  host: string;
-  host_prompt: string;
-  reusable: boolean;
-  members: Array<Record<string, unknown>>;
-  missing: string[];
-}
-
-const MOCK_SEED: TeamConfig[] = [
-  {
-    name: 'web-team',
-    description: 'Build and review a web app',
-    host: 'coordinator',
-    members: ['frontend-expert', 'reviewer-expert'],
-    reusable: true
-  }
-];
-
-const emptyConfig = (): TeamConfig => ({
-  name: '',
-  description: '',
-  host: 'coordinator',
-  members: [],
-  reusable: true
-});
+export type { HostContext, TeamConfig, TeamSessionBinding } from './transports/team-transport';
 
 export const useTeamRegistryStore = defineStore('team-registry', () => {
   const teams = ref<TeamConfig[]>([]);
   const loading = ref(false);
   const error = ref<string | null>(null);
-  const useMock = ref(true);
+  let transport: TeamTransport = createMockTeamTransport();
+  const mockMode = ref(true);
+  const useMock = computed({
+    get: () => mockMode.value,
+    set: (mock: boolean) => {
+      mockMode.value = mock;
+      transport = mock ? createMockTeamTransport() : createHttpTeamTransport();
+    }
+  });
   /** Binding of the session the user is currently looking at (null = unbound). */
   const sessionBinding = ref<TeamSessionBinding | null>(null);
 
   const byName = computed(() => new Map(teams.value.map(team => [team.name, team])));
 
-  function normalize(item: Partial<TeamConfig> & { name: string }): TeamConfig {
-    return {
-      ...emptyConfig(),
-      ...item,
-      members: Array.isArray(item.members) ? item.members : []
-    };
+  function syncMode(): void {
+    useMock.value = transport.kind === 'mock';
+  }
+
+  function fallbackToMock(): void {
+    transport = createMockTeamTransport();
+    syncMode();
   }
 
   async function loadAll(): Promise<void> {
     loading.value = true;
     error.value = null;
     try {
-      if (useMock.value) {
-        teams.value = MOCK_SEED.map(team => ({ ...team, members: [...team.members] }));
-        return;
-      }
-      const res = await fetchApiPayload<{ teams: Array<Partial<TeamConfig> & { name: string }> }>({
-        url: '/teams',
-        method: 'get'
-      });
-      teams.value = (res?.teams ?? []).map(normalize);
+      teams.value = await transport.list();
     } catch (err) {
       error.value = String(err);
-      useMock.value = true;
-      teams.value = MOCK_SEED.map(team => ({ ...team, members: [...team.members] }));
+      fallbackToMock();
+      teams.value = await transport.list();
     } finally {
       loading.value = false;
     }
@@ -95,16 +62,11 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
 
   async function useBackend(): Promise<boolean> {
     if (!useMock.value) return true;
-    try {
-      const res = await fetchApiPayload<{ teams: unknown[] }>({ url: '/teams', method: 'get' });
-      if (!res || !Array.isArray(res.teams)) return false;
-      useMock.value = false;
-      await loadAll();
-      return true;
-    } catch (err) {
-      error.value = String(err);
-      return false;
-    }
+    if (!(await probeTeamBackend())) return false;
+    transport = createHttpTeamTransport();
+    syncMode();
+    await loadAll();
+    return true;
   }
 
   /**
@@ -122,62 +84,27 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
   }
 
   async function hostContext(name: string): Promise<HostContext | null> {
-    if (useMock.value) {
-      const team = byName.value.get(name);
-      if (!team) return null;
-      return {
-        team: name,
-        host: team.host,
-        host_prompt: 'Coordinate the team; do not do members’ work yourself.',
-        reusable: team.reusable,
-        members: team.members.map(member => ({ name: member })),
-        missing: []
-      };
-    }
-    try {
-      const res = await fetchApiPayload<{ context: HostContext }>({
-        url: `/teams/host-context?id=${encodeURIComponent(name)}`,
-        method: 'get'
-      });
-      return res?.context ?? null;
-    } catch {
-      return null;
-    }
+    return transport.hostContext(name, teams.value);
   }
 
   async function create(config: TeamConfig): Promise<void> {
-    if (!useMock.value) {
-      await write(async () => {
-        await fetchApiPayload({ url: '/teams', method: 'post', opts: { ...config } });
-        await loadAll();
-      });
-    } else if (byName.value.has(config.name)) {
-      error.value = `团队 ${config.name} 已存在`;
-    } else {
-      teams.value = [...teams.value, normalize({ ...config })];
-    }
+    await write(async () => {
+      const result = await transport.create(config, teams.value);
+      teams.value = result.teams;
+      error.value = result.error ?? null;
+    });
   }
 
   async function update(name: string, patch: Partial<TeamConfig>): Promise<void> {
-    if (!useMock.value) {
-      await write(async () => {
-        await fetchApiPayload({ url: `/teams/${encodeURIComponent(name)}`, method: 'put', opts: patch });
-        await loadAll();
-      });
-    } else {
-      teams.value = teams.value.map(team => (team.name === name ? { ...team, ...patch } : team));
-    }
+    await write(async () => {
+      teams.value = await transport.update(name, patch, teams.value);
+    });
   }
 
   async function remove(name: string): Promise<void> {
-    if (!useMock.value) {
-      await write(async () => {
-        await fetchApiPayload({ url: `/teams/${encodeURIComponent(name)}`, method: 'delete' });
-        await loadAll();
-      });
-    } else {
-      teams.value = teams.value.filter(team => team.name !== name);
-    }
+    await write(async () => {
+      teams.value = await transport.remove(name, teams.value);
+    });
   }
 
   /**
@@ -187,19 +114,10 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
    * @returns True when the live backend accepted the binding.
    */
   async function bindSession(sessionId: string, team: string): Promise<boolean> {
-    if (useMock.value) {
-      error.value = '演示模式不会写入后端，请连接后端后再绑定团队';
-      return false;
-    }
-    try {
-      error.value = null;
-      await fetchApiPayload({ url: '/teams/session', method: 'post', opts: { session_id: sessionId, team } });
-      sessionBinding.value = { session_id: sessionId, team, host: byName.value.get(team)?.host ?? '' };
-      return true;
-    } catch (err) {
-      error.value = String(err);
-      return false;
-    }
+    const result = await transport.bindSession(sessionId, team, teams.value);
+    error.value = result.error ?? null;
+    if (result.binding) sessionBinding.value = result.binding;
+    return result.ok;
   }
 
   /**
@@ -209,21 +127,13 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
    * @returns The active binding, or null when unbound.
    */
   async function getSessionBinding(sessionId: string): Promise<TeamSessionBinding | null> {
-    if (useMock.value) return null;
-    try {
-      error.value = null;
-      const res = await fetchApiPayload<{ binding: TeamSessionBinding | null }>({
-        url: `/teams/session?session_id=${encodeURIComponent(sessionId)}`,
-        method: 'get'
-      });
-      const binding = res?.binding ?? null;
-      if (binding && !byName.value.has(binding.team)) binding.host_prompt = '';
-      sessionBinding.value = binding;
-      return binding;
-    } catch (err) {
-      error.value = String(err);
-      return null;
+    const result = await transport.getSessionBinding(sessionId, teams.value);
+    error.value = result.error ?? null;
+    if (result.ok) {
+      sessionBinding.value = result.binding ?? null;
+      return result.binding ?? null;
     }
+    return null;
   }
 
   /**
@@ -232,23 +142,14 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
    * @returns True when the backend accepted the unbind.
    */
   async function unbindSession(sessionId: string): Promise<boolean> {
-    if (useMock.value) {
-      error.value = '演示模式不会写入后端，请连接后端后再解绑团队';
-      return false;
-    }
-    try {
-      error.value = null;
-      await fetchApiPayload({ url: '/teams/session', method: 'delete', opts: { session_id: sessionId } });
-      sessionBinding.value = null;
-      return true;
-    } catch (err) {
-      error.value = String(err);
-      return false;
-    }
+    const result = await transport.unbindSession(sessionId);
+    error.value = result.error ?? null;
+    if (result.ok) sessionBinding.value = null;
+    return result.ok;
   }
 
   function newConfig(): TeamConfig {
-    return emptyConfig();
+    return emptyTeamConfig();
   }
 
   return {

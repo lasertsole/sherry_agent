@@ -792,5 +792,12 @@ def build_message_search_tool() -> BaseTool:
     # Pure recall: replaying the same query adds no new information unless the
     # store changed. The guardrail can hash the result; an LLM summary that
     # varies naturally simply reads as progress.
-    _message_search_tool.metadata = {"idempotent": True}
+    _message_search_tool.metadata = {
+        "scope": "both",
+        "concurrent_safe": True,
+        "compactable": True,
+        "prune_summary": "message search",
+        "delegation_pressure": "count",
+        "idempotent": True,
+    }
     return _message_search_tool

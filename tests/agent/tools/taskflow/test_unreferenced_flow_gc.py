@@ -612,7 +612,7 @@ async def test_orphan_gc_end_to_end(isolated_db: Path):
     )
     assert "TaskFlow created" in created
 
-    # 2. Remove the root (simulating a full-replacement todowrite that dropped
+    # 2. Remove the root (simulating a full-replacement todo that dropped
     #    it), age the flow, and let the unreferenced-flow sweep collect it.
     await todo_store.replace_all(SESSION, [])
     _age(isolated_db, "flow-e2e", 600)

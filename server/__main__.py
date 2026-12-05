@@ -338,6 +338,18 @@ def main() -> None:
     except Exception:
         logger.exception("meeting boot recovery failed; starting anyway")
 
+    # Read-license orphan sweep: delete persisted read licenses not touched in
+    # 30 days. A stale license's mtime:size token is expired anyway, so the
+    # rows serve no CAS purpose. Fail-open like the other boot sweeps.
+    from agent.tools.pub_base.read_state import purge_stale_read_licenses
+
+    try:
+        removed = purge_stale_read_licenses()
+        if removed:
+            logger.info("purged {} stale read license(s) at boot", removed)
+    except Exception:
+        logger.exception("read-license orphan sweep failed; starting anyway")
+
     # Restart-recovery effects: opt-in (effects.enabled + effects.restart_replay).
     # The terminal declarations and intent replay are async, so they use the
     # same one-shot loop style as boot recovery.

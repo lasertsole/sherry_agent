@@ -430,7 +430,7 @@ async def _unreferenced_flow_sweep(
                 if updated_at is not None and float(updated_at) >= cutoff:
                     continue
                 # A root can be deleted while its child still runs (for example
-                # a full todowrite replacement that drops it). The flow is then
+                # a full todo replacement that drops it). The flow is then
                 # unreferenced but NOT dead; liveness owns it once the child
                 # settles, so this pass must not collect it here.
                 if _has_live_child(flow):

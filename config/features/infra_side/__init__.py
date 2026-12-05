@@ -115,6 +115,10 @@ from .browser_agent import (
     BrowserAgentConfig as BrowserAgentConfig,
     BROWSER_AGENT as BROWSER_AGENT,
 )
+from .desktop_agent import (
+    DesktopAgentConfig as DesktopAgentConfig,
+    DESKTOP_AGENT as DESKTOP_AGENT,
+)
 from .lane_system import (
     LaneSystemConfig as LaneSystemConfig,
     LANE_SYSTEM as LANE_SYSTEM,

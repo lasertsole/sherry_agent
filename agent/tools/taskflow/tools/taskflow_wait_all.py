@@ -145,11 +145,11 @@ def _format_report(
         lines.append(f"  - step_id={step_id}, child_session_key={key}, settled={settled}")
     if timed_out:
         lines.append(
-            "Partial report only: call taskflow_step(action='resume') for the settled children, "
-            "then taskflow_step(action='wait_all') again for the rest."
+            "Partial report only: call taskflow(action='resume') for the settled children, "
+            "then taskflow(action='wait_all') again for the rest."
         )
     else:
-        lines.append("Call taskflow_step(action='resume') for each child to inject its result.")
+        lines.append("Call taskflow(action='resume') for each child to inject its result.")
     return "\n".join(lines)
 
 
@@ -237,7 +237,7 @@ async def _retry_settled_steps(
             return "\n" + "\n".join([*lines, error or ""])
     if redispatches:
         lines.append(
-            "Call taskflow_step(action='wait_all') again to wait for the re-dispatched step(s)."
+            "Call taskflow(action='wait_all') again to wait for the re-dispatched step(s)."
         )
     if exhausted:
         lines.append(

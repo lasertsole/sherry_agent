@@ -111,6 +111,32 @@ def _isolated_shadow_store(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_read_license_db(tmp_path, monkeypatch):
+    """No test reads or writes the developer's real read-license table.
+
+    ``read_state`` now persists licenses in the shared registry DB. A test that
+    calls ``forget_all()`` simulates a process restart — it intentionally does
+    NOT delete the rows. Without per-test DB redirection, one test's license
+    would make an unrelated later test's re-read return the "unchanged" stub.
+    A test that needs a different DB patches ``_LICENSE_DB_PATH`` itself; its
+    patch lands after this fixture and wins.
+    """
+    try:
+        from agent.tools.pub_base import read_state
+    except Exception:  # noqa: BLE001 - unrelated suites must still run
+        yield None
+        return
+
+    db_path = tmp_path / "read-licenses.db"
+    monkeypatch.setattr(read_state, "_LICENSE_DB_PATH", str(db_path))
+    read_state.forget_all()
+    initialized_key = str(db_path.resolve())
+    yield read_state
+    read_state.forget_all()
+    read_state._initialized_paths.discard(initialized_key)
+
+
+@pytest.fixture(autouse=True)
 def _hermetic_sandbox_policy(monkeypatch):
     """Pin the sandbox policy for every test (CI parity).
 

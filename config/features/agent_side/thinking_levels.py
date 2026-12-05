@@ -84,6 +84,11 @@ class ThinkingFormat(StrEnum):
     QWEN_CHAT_TEMPLATE = "qwen-chat-template"
     STRING_THINKING = "string-thinking"
     ANT_LING = "ant-ling"
+    #: Anthropic-shaped thinking block inside ``extra_body`` for an
+    #: OpenAI-compatible gateway: ``{"thinking": {"type": <value>,
+    #: "budget_tokens": <custom budget>}}``. Reachable only through a custom
+    #: mapping (no provider/model rule resolves to it).
+    EXTRA_BODY_THINKING = "extra-body-thinking"
 
 
 class CustomThinkingMapping(TypedDict, total=False):
@@ -92,7 +97,8 @@ class CustomThinkingMapping(TypedDict, total=False):
     The escape hatch for a provider the built-in formats do not cover: the user
     names the wire field, picks the level values, and the engine builds exactly
     that request fragment. Validated at the API boundary
-    (``session_settings_service``): ``wire_field`` segments are lowercase
+    (``server.service.thinking_mapping_service``, re-exported by the
+    ``session_settings_service`` facade): ``wire_field`` segments are lowercase
     ``[a-z_]``, level values are ``[A-Za-z0-9_-]``, at least one level must be
     declared, and budgets stay positive and under the output cap.
     """

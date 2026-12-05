@@ -25,8 +25,17 @@ overrides:
   # GHSA-xxxx advisories below: the parent packages still declare the
   # vulnerable range, so a lockfile refresh alone cannot move them.
   'node-forge@<=1.4.0': '>=1.4.1'
-  'minimatch@>=7.0.0 <11.0.1': '>=11.0.1'
-  'glob@>=9.0.0 <14.0.2': '>=14.0.2'
+  # GHSA-cf2h-pxjq-68xw / GHSA-hqmv-qgp3-jx75: pinned to the first release
+  # carrying both fixes (>=11.0.8) instead of a range that re-resolves low.
+  'minimatch@>=7.0.0 <11.0.1': '11.0.8'
+  # GHSA-qxr8-q827-836c: brace-expansion ignore-pattern limit.
+  'glob@>=9.0.0 <14.0.2': '14.0.6'
+  # GHSA-ghv9-86vm-4v8m (critical): cross-spawn Windows batch-file injection.
+  'cross-spawn@>=7.0.0 <7.1.0': '7.1.0'
+  # GHSA-jmj2-9c5q-vw73 + 6 sibling symlink/zstd advisories on node-tar 7.5.x.
+  # Reached only at build time via nitropack > @vercel/nft > @mapbox/node-pre-gyp;
+  # 7.5.x has no backport, so force the 8.0.0 line that carries the fixes.
+  'tar@>=7.5.5 <8.0.0': '8.0.0'
   'vue-i18n@<11.4.14': '>=11.4.14'
   '@intlify/core@<11.4.14': '>=11.4.14'
   '@intlify/core-base@<11.4.14': '>=11.4.14'

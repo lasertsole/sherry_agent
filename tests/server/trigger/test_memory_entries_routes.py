@@ -13,7 +13,10 @@ import json
 import pytest
 
 # Aliased: a bare ``TestClient`` name makes pytest try to collect the class.
-from robyn.testing import TestClient as _TestClient
+try:
+    from robyn.testing import TestClient as _TestClient
+except ModuleNotFoundError:  # pragma: no cover - Windows/CI installs without the test helper
+    pytest.skip("robyn.testing is unavailable", allow_module_level=True)
 
 import agent.tools.memory as memory_module
 import server.trigger.http.memory_entries  # noqa: F401  (route registration)

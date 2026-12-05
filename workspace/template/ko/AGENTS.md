@@ -32,7 +32,7 @@
 
 1. 요청을 받으면 단일 단계인지 다단계인지 판단합니다.
 2. 단일 단계이고 명확하면 todo나 위임 없이 직접 실행합니다.
-3. 다단계이면 todowrite로 원자적 단계를 계획합니다. 의존 관계는 TaskFlow에 등록합니다(`taskflow_step(action="run_task", depends_on=[...])`).
+3. 다단계이면 todo로 원자적 단계를 계획합니다. 의존 관계는 TaskFlow에 등록합니다(`taskflow(action="run_task", depends_on=[...])`).
 4. 위임할 때는 `sessions_spawn`으로 서브에이전트를 생성하고, 반환된 `child_session_key`를 todo의 `subagent_id` 필드에 설정합니다.
 5. 서브에이전트가 돌아오면 수용 기준으로 검증한 뒤 completed로 표시합니다. 실패하면 다시 계획합니다.
 
@@ -42,14 +42,14 @@
 - delegation="subagent": 다중 파일, 100줄 초과, 복잡한 로직, 병렬화 가능 또는 전문 역할이 필요한 작업은 `sessions_spawn`으로 위임
 - 장시간 외부 자료 조사(웹, 이슈, 업스트림 PR, 저장소 간 검색): `sessions_spawn(functional_role="researcher")`로 읽기 전용 researcher를 생성하고, 메인 에이전트는 로컬 최소 patch와 검증을 계속합니다. 조사가 편집을 막지 않게 합니다
 - 코드 편집, 테스트 작성 및 수정은 직접 해도 되고 위임해도 됩니다. 더 빠르고 검증하기 쉬운 방법을 선택합니다
-- `taskflow_step(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 매 resume 시점에 자동 디스패치되므로 보통 수동 dispatch가 필요 없습니다. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow_step(action="dispatch")`를 사용하고, `taskflow_step(action="wait_all")`로 기다립니다
+- `taskflow(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 매 resume 시점에 자동 디스패치되므로 보통 수동 dispatch가 필요 없습니다. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow(action="dispatch")`를 사용하고, `taskflow(action="wait_all")`로 기다립니다
 - **가능한 한 병렬로**: `depends_on`에는 실제 데이터 의존(하위 단계가 상위 단계의 출력을 소비)만 적습니다. 서로 독립적인 단계는 반드시 병렬 형제 브랜치로 작성하세요(여러 조사, 구현과 문서, 파일별 수정, 수정과 벤치마크 비교 등). 준비된 집합이 디스패치 웨이브에서 병렬로 실행됩니다. 실제 의존이 없다면 단계를 한 줄 사슬로 잇지 마세요. 모든 단계의 출력 차수가 1인 파이프라인은 엔진을 낭비합니다.
 
 ### 전이 장벽 (CRITICAL)
 
 - 서브에이전트가 아직 실행 중일 때는 todo를 completed로 표시하지 않습니다
 - TaskFlow 연동 todo에 해당하는 TaskFlow step이 `done`이 아닐 때는 completed로 표시하지 않습니다(step 상태가 `blocked`/`ready`/`dispatched`인 경우 모두 "미완료"를 의미)
-- 서브에이전트가 돌아오고 taskflow_step(action="resume")으로 결과가 주입될 때까지 기다린 후에만 todo 상태를 갱신할 수 있습니다. resume이 결과를 주입해야만 step이 `done`이 됩니다
+- 서브에이전트가 돌아오고 taskflow(action="resume")으로 결과가 주입될 때까지 기다린 후에만 todo 상태를 갱신할 수 있습니다. resume이 결과를 주입해야만 step이 `done`이 됩니다
 - 서브에이전트가 실패하면 todo를 cancelled로 표시하고 다시 계획합니다
 
 ### 완료 계약 (Sisyphus)
@@ -65,7 +65,7 @@
   2. sessions_spawn(functional_role="reviewer")로 읽기 전용 reviewer를 spawn하고, brief에
      각 todo_id + 인수 기준 + 실행할 명령을 나열하며 다음 JSON 보고를 요구한다:
      {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 반환된 child_session_key를 todowrite action=patch로 verify todo의 subagent_id에 기록한다.
+  3. 반환된 child_session_key를 todo action=patch로 verify todo의 subagent_id에 기록한다.
      전환 배리어는 해당 reviewer가 끝나기 전까지 verify 완료를 거부한다.
   4. {"verified": false}이면 failed=true인 todo_id만 pending으로 되돌리고, evidence를 각
      todo의 notes에 넣은 뒤 수정하고 reviewer를 다시 실행한다. 통과한 todo는 completed로

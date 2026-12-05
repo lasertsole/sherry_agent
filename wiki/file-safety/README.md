@@ -98,7 +98,7 @@ Reads are never gated, and a directory that is not a repository is a normal answ
 
 ## 📖 Read-before-write license
 
-`write_file` is a blind overwrite: it never reads the target, so it had no revision to carry into the CAS and could destroy content this session had never seen. `read_state.py` supplies the missing precondition — a process-local map of `(session, resolved path) → revision`, fed by two events only:
+`write_file` is a blind overwrite: it never reads the target, so it had no revision to carry into the CAS and could destroy content this session had never seen. `read_state.py` supplies the missing precondition — an in-memory LRU map of `(session, resolved path) → revision`, backed by the `read_licenses` table in the shared `registry.db` and lazily hydrated on the first `licensed()` call after a restart. It is fed by two events only:
 
 - a COMPLETE `read_file` (first page, nothing truncated; a partial read licenses nothing), whose revision comes from the open descriptor's `fstat`, so a path swapped mid-read cannot license bytes the session never saw;
 - the session's own whole-file `write_file`, because the session authored that content.
@@ -110,7 +110,7 @@ A session's own `append` or `patch_file` ADVANCES a license it already holds and
 - a path that does not exist yet is licensed as `absent`, so a create raced by another writer is refused rather than clobbered;
 - a directory or a symlinked target skips the gate — its write fails with its own error, and "read it first" would be nonsense.
 
-The registry is capped (4096 entries, LRU) and is **not persisted**: a restart forgets the licenses, and the next overwrite of an existing file answers "read it first" — one extra read, never a lost edit. Eviction drops protection, never grants it.
+The live registry is capped (4096 entries, LRU) and **persisted**: licenses are upserted into `registry.db` and hydrated lazily after a restart, so an unchanged file can be overwritten directly while a file changed while the process was down still fails CAS. Every DB operation is fail-open — an unreadable table degrades to the old "read it first" answer, never a lost edit. Eviction deletes the row too, so protection stays dropped; stale rows untouched for 30 days are swept at boot. Session deletion purges both the in-memory entries and the rows.
 
 **Compression ends a license too.** When the summarization middleware discards a `read_file` result — the content is replaced by a summary that names a path and nothing else — the license that read granted is dropped as well, so a later `write_file` answers "read it first" instead of blind-overwriting from a stale memory. Only files whose LATEST read was discarded lose it: a later read in the preserved tail keeps its license. The scan is fail-open — an unreadable path argument, or a project directory switched since the read, degrades to the old behaviour (the license survives).
 
@@ -272,7 +272,7 @@ Selector/search/format coverage: `test_line_selector.py` (parser + tool integrat
 
 Patch mode: `test_patch_parser.py` (headers, hunks, path/caps refusals) and `test_patch_file_patch_mode.py` (add/update/delete/move, multi-hunk, preflight refusals with no disk change, partial-commit stop, UTF-16, hooks). 
 
-`tests/agent/tools/file_tools/` pins the write path: `test_atomic_write.py` (atomicity, symlink refusal, both CAS layers, the sweep), `test_file_write_concurrency.py` (parallel patches, torn-read freedom), `test_file_lock_cross_process.py` (two real processes, `kill -9` release), `test_read_before_write.py` (the license matrix), `tests/agent/middlewares/test_license_invalidation.py` (compression drops the license of the reads it discards). `tests/agent/tools/subagent/test_workspace_isolation.py` pins the dirty baseline, the auto-init deny list, the materialization (links, copies, untracked files), the external-path exemption, the merge CAS, conflicts, symlink skipping, the interface-change report and the per-root serialization; `tests/agent/tools/code_intel/test_symbol_diff.py` pins the symbol comparator (rename pairing, the group rule, creation/deletion, the error paths); `tests/server/test_project_files.py` pins the web browser's boundary plus the unbound-session and sherry-credential refusals.
+`tests/agent/tools/file_tools/` pins the write path: `test_atomic_write.py` (atomicity, symlink refusal, both CAS layers, the sweep), `test_file_write_concurrency.py` (parallel patches, torn-read freedom), `test_file_lock_cross_process.py` (two real processes, `kill -9` release), `test_read_before_write.py` (the license matrix, including restart persistence), `tests/agent/tools/pub_base/test_read_state.py` (SQLite upsert, lazy hydration, eviction, purge and stale sweep), `tests/agent/middlewares/test_license_invalidation.py` (compression drops the license of the reads it discards). `tests/agent/tools/subagent/test_workspace_isolation.py` pins the dirty baseline, the auto-init deny list, the materialization (links, copies, untracked files), the external-path exemption, the merge CAS, conflicts, symlink skipping, the interface-change report and the per-root serialization; `tests/agent/tools/code_intel/test_symbol_diff.py` pins the symbol comparator (rename pairing, the group rule, creation/deletion, the error paths); `tests/server/test_project_files.py` pins the web browser's boundary plus the unbound-session and sherry-credential refusals.
 
 ## 🗺️ File Map
 
@@ -284,7 +284,7 @@ Patch mode: `test_patch_parser.py` (headers, hunks, path/caps refusals) and `tes
 | `agent/tools/file_tools/patch_apply.py` | Preflight simulation + per-operation commit (CAS, locks, hooks) |
 | `agent/tools/pub_base/path_lock.py` | In-process per-path lock registry |
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecars, `file_write_lock`, `FileBusyError` |
-| `agent/tools/pub_base/read_state.py` | The read-before-write license registry |
+| `agent/tools/pub_base/read_state.py` | The read-before-write license registry, persisted in `registry.db` |
 | `agent/tools/pub_base/shadow_git.py` | Shared shadow store with per-project refs, auto snapshots and internal restore |
 | `agent/tools/subagent/isolation/worktree.py` | Dirty baseline, auto-init + deny list, worktree lifecycle |
 | `agent/tools/subagent/isolation/materialize.py` | Ignored / untracked path materialization |

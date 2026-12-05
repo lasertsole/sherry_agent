@@ -31,7 +31,7 @@
 1. **누가 spawn할 수 있고, 무엇을 제어하는가?**——**깊이 역할**(`SubagentSessionRole`). 중첩 깊이에서 도출되며 spawn 권한과 제어 범위를 단독으로 결정합니다.
 2. **어떤 종류의 worker인가?**——**기능 역할**(`FunctionalRole`). 명시적 특수화로서 자식 LLM 티어, 도구 허용 목록, 역할별 프롬프트 절을 단독으로 결정합니다.
 
-완료는 그다음 자식 실행에서 부모 턴까지 바깥으로 쌓인 네 개의 상시 켜진 계층으로 검증됩니다: 자식 실행의 완료 판정기와 goal loop, TaskFlow 단계 판정기, `taskflow_flow(action="finish")` 흐름 게이트, 그리고 부모 턴의 완료 drain 프로그램 게이트. 두 역할 축과 게이트 스택이 이 페이지의 주제입니다. API 세부는 [모듈 README](../../agent/tools/subagent/README.ko.md)에 있습니다.
+완료는 그다음 자식 실행에서 부모 턴까지 바깥으로 쌓인 네 개의 상시 켜진 계층으로 검증됩니다: 자식 실행의 완료 판정기와 goal loop, TaskFlow 단계 판정기, `taskflow(action="finish")` 흐름 게이트, 그리고 부모 턴의 완료 drain 프로그램 게이트. 두 역할 축과 게이트 스택이 이 페이지의 주제입니다. API 세부는 [모듈 README](../../agent/tools/subagent/README.ko.md)에 있습니다.
 
 ### 🧱 불변식
 
@@ -68,10 +68,10 @@
 | 역할 | 용도 | 유효 LLM 티어 | 역할 도구 집합 |
 |------|------|----------------|----------------|
 | `general` | 기본 worker; 항등 역할(패키지 정의는 결코 로드되지 않음) | 깊이 역할 | 모든 도구 + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
-| `researcher` | 읽기 전용 코드베이스·웹 조사 | `auxiliary` | `read_file`, `search_files`, `terminal`, `web_search`, `web_fetch`, `message_search`, `skill_view`, `skill_list` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
+| `researcher` | 읽기 전용 코드베이스·웹 조사 | `auxiliary` | `read_file`, `search_files`, `terminal`, `web`, `message_search`, `skill_view`, `skill_list` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 | `executor` | 쓰기 가능한 구현과 명령 실행. 읽기 전용 `researcher` / `librarian`을 추가로 spawn할 수 있는 유일한 역할 | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `claim_scope`, `share_finding`, `peers_findings` |
 | `reviewer` | 읽기 전용 diff·품질 감사 | `auxiliary` | `read_file`, `terminal` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
-| `librarian` | 읽기 전용 외부 코드베이스 검색: 서드파티 저장소 clone·색인·검색 | `auxiliary` | `read_file`, `search_files`, `terminal`, `web_search`, `web_fetch`, `message_search`, `skill_view`, `skill_list` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
+| `librarian` | 읽기 전용 외부 코드베이스 검색: 서드파티 저장소 clone·색인·검색 | `auxiliary` | `read_file`, `search_files`, `terminal`, `web`, `message_search`, `skill_view`, `skill_list` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 
 **ast-grep은 전 역할 공통, 코드 인텔리전스는 아니다.** 모든 기능 역할(`general` 포함)은 ast-grep 구조 검색/재작성 도구 `ast_grep_search`, `ast_grep_rewrite`도 함께 받습니다. tree-sitter 코드 인텔리전스 `explore` / `callers` / `callees` / `impact` / `semantic_code_search`는 심볼 인덱스가 필요하므로 `researcher`와 `librarian` 두 코드 검색 역할에 주어집니다(`semantic_code_search`는 그 인덱스에 대한 임베딩 기반 개념 검색입니다). LSP 도구 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 역시 같은 이유로 이 두 역할에 주어지며, 실행 중인 언어 서버가 필요하여 하위 에이전트가 필요할 때 지연 시작하고 유휴 시 자동 종료합니다. `lsp_rename`과 `lsp_format`은 기본적으로 미리보기만 하고, `lsp_diagnostics`는 비동기 진단 알림을 기다리며, `lsp_status`는 아무것도 시작하지 않고 가용성만 보고합니다. `execute_code` 도구(프로그래매틱 도구 호출)는 executor 전용이며, executor 역할만 받고 다른 기능 역할은 받지 않습니다.
 
@@ -212,12 +212,12 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 |---|------|--------|-------------|----------------|
 | 1 | 자식 실행 | 완료 판정기 + goal loop(`spawn/completion_judge.py`) | 작업, 최신 응답, 증거 요약; 예산 `goal_max_turns`(기본 `5`) | 모델 오류 / 파싱 불가 → `done` |
 | 2 | 단계 | TaskFlow 단계 판정기(`agent/tools/taskflow/step_judge.py`) | 단계의 `judge_criteria`(레거시 `validation_criteria`)(없으면 판정기 호출 없음) | 모델 오류 / 파싱 불가 → `pass` |
-| 3 | 흐름 | `taskflow_flow(action="finish")` 게이트 A–C(`agent/tools/taskflow/tools/taskflow_finish.py`) | DAG 상태와 흐름 증거 | 원장 읽기 불가 → 통과 |
+| 3 | 흐름 | `taskflow(action="finish")` 게이트 A–C(`agent/tools/taskflow/tools/taskflow_finish.py`) | DAG 상태와 흐름 증거 | 원장 읽기 불가 → 통과 |
 | 4 | 부모 턴 | 완료 drain 프로그램 게이트(`agent/middlewares/subagent_completion_drain/`) | 세션의 검증 증거 요약 | 조회 실패 → 게이트 생략 |
 
-**2계층——단계 판정기.** `taskflow_step(action="resume")`이 자식 결과를 주입한 뒤, `judge_criteria`(레거시 `validation_criteria`)를 가진 단계는 `PASS` / `RETRY` / `BLOCK`으로 판정됩니다. `RETRY`는 단계 재시도 횟수가 `STEP_JUDGE["max_retries"]`(기본 `2`) 미만이면 판정기 피드백과 함께 단계를 재디스패치하고, 예산을 다 쓰면 단계를 차단합니다. 판정 기준은 판정기의 입력이지 스위치가 아닙니다——기준이 없는 단계는 판정기로 보내지지 않습니다.
+**2계층——단계 판정기.** `taskflow(action="resume")`이 자식 결과를 주입한 뒤, `judge_criteria`(레거시 `validation_criteria`)를 가진 단계는 `PASS` / `RETRY` / `BLOCK`으로 판정됩니다. `RETRY`는 단계 재시도 횟수가 `STEP_JUDGE["max_retries"]`(기본 `2`) 미만이면 판정기 피드백과 함께 단계를 재디스패치하고, 예산을 다 쓰면 단계를 차단합니다. 판정 기준은 판정기의 입력이지 스위치가 아닙니다——기준이 없는 단계는 판정기로 보내지지 않습니다.
 
-**3계층——흐름 게이트.** `taskflow_flow(action="finish")`는 다음을 모두 만족할 때까지 `DONE` 전환을 거부합니다: 게이트 A가 모든 단계를 `done` 또는 `blocked`로 보고, 게이트 B가 차단된 단계를 보지 않고, 게이트 C가 `FAIL`이나 `[stale]` 흐름 증거를 보지 않습니다(그리고 `description`이 있는 흐름의 단계 수가 `GOAL_GATE["min_steps"]` 이상일 때만 도는 옵트인 Gate E 목표 판정).
+**3계층——흐름 게이트.** `taskflow(action="finish")`는 다음을 모두 만족할 때까지 `DONE` 전환을 거부합니다: 게이트 A가 모든 단계를 `done` 또는 `blocked`로 보고, 게이트 B가 차단된 단계를 보지 않고, 게이트 C가 `FAIL`이나 `[stale]` 흐름 증거를 보지 않습니다(그리고 `description`이 있는 흐름의 단계 수가 `GOAL_GATE["min_steps"]` 이상일 때만 도는 옵트인 Gate E 목표 판정).
 
 **4계층——부모 턴 게이트.** drain이 대기 중인 완료 캐리어를 주입할 때 부모 세션의 증거도 검사합니다. 캐리어는 그대로 주입되고, 세션에 통과 증거가 없으면 필수 검증 메시지가 그 뒤에 덧붙습니다. 이 검사는 무조건적이며——어떤 설정으로도 끌 수 없고——증거 조회 자체가 이용 불가능할 때만 페일오픈합니다.읽는 표시는 flow 게이트와 같습니다: `[stale]` 또는 `[broken]` 행은 통과가 아니므로, 이후 쓰기로 무효화된 자식의 작업을 검증된 것처럼 drain할 수 없습니다.
 
@@ -237,7 +237,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 
 ### 🧵 합성 집계
 
-`taskflow_step(action="run_task", aggregate_deps=True)`는 합성 단계를 표시해 디스패치되는 작업 텍스트에 의존 단계의 기록된 결과를 싣습니다. 플래그는 단계에 저장되고, `build_task_with_dep_results(step, steps, results)`가 `depends_on` 순서로 `## Upstream Results` 블록을 덧붙입니다. 각 의존성마다 `### {step_id}` 절 하나를 두고, 의존성의 `child_session_key`를 흐름의 `{child_session_key, result, result_hash}` 레코드와 대조합니다. 기록이 없는 의존성은 `no result recorded` 자리표시자를 기여합니다. 집계는 디스패치나 재시도마다 안정적인 레코드에서 다시 도출되므로 저장된 단계 작업이 재작성되는 일은 결코 없습니다. 플래그가 없으면 작업 텍스트는 그대로입니다. 전체 동작은 [장기 실행 작업 README](../long-running-tasks/README.ko.md)에 있습니다.
+`taskflow(action="run_task", aggregate_deps=True)`는 합성 단계를 표시해 디스패치되는 작업 텍스트에 의존 단계의 기록된 결과를 싣습니다. 플래그는 단계에 저장되고, `build_task_with_dep_results(step, steps, results)`가 `depends_on` 순서로 `## Upstream Results` 블록을 덧붙입니다. 각 의존성마다 `### {step_id}` 절 하나를 두고, 의존성의 `child_session_key`를 흐름의 `{child_session_key, result, result_hash}` 레코드와 대조합니다. 기록이 없는 의존성은 `no result recorded` 자리표시자를 기여합니다. 집계는 디스패치나 재시도마다 안정적인 레코드에서 다시 도출되므로 저장된 단계 작업이 재작성되는 일은 결코 없습니다. 플래그가 없으면 작업 텍스트는 그대로입니다. 전체 동작은 [장기 실행 작업 README](../long-running-tasks/README.ko.md)에 있습니다.
 
 ## ⚙️ 설정
 
@@ -274,7 +274,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 - 모든 판정기는 설계상 페일오픈입니다: 도달할 수 없거나 파싱할 수 없는 판정기는 `done` / `pass`로 확정됩니다. 가용성이 엄격함보다 우선합니다——멈춘 판정기가 실행을 가두어서는 안 됩니다.
 - `goal_max_turns`가 `1`이면 자식은 단일 턴이 되고, 그 spawn에서는 완료 판정기가 호출되지 않습니다.
 - 호출 시점 권한 가드가 뒷받침하는 것은 `sessions_spawn`입니다; `sessions_yield`는 조립 시점 제거에만 의존합니다.
-- 옛 게이트 D(호출자가 `todo` + `plan_path`를 넘길 때 `SisyphusVerifier` 실행)는 과잉 엔지니어링 감사로 제거되었습니다: 그 연결을 요구하는 프롬프트도, 넘기는 경로도 없었습니다. Sisyphus 계약은 오케스트레이터 원칙으로 `skills/builtin/core/ulw-execute/SKILL.md`에 남아 있습니다.
+- 옛 게이트 D(호출자가 `todo` + `plan_path`를 넘길 때 `SisyphusVerifier` 실행)는 과잉 엔지니어링 감사로 제거되었습니다: 그 연결을 요구하는 프롬프트도, 넘기는 경로도 없었습니다. 그것이 참조하던 Sisyphus 원칙은 2026-12-02에 `ulw-execute` 스킬과 함께 은퇴했습니다.
 - 부모 턴 게이트는 구조화 원장이 아니라 텍스트 증거 요약과 그 `FAIL` / `[stale]` 마커로 추론합니다.
 - `aggregate_deps`는 원시 의존성 결과를 연결할 뿐 요약하지 않으므로, 거대한 결과는 디스패치되는 작업 텍스트를 키웁니다.
 - 자식 컨텍스트 격리는 설계상 고정입니다: 부모 트랜스크립트를 상속하는 모드는 존재하지 않습니다.

@@ -18,7 +18,6 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.message import add_messages
 from langgraph.prebuilt import ToolNode
 
-from agent.tools.parallel_safety import READ_ONLY_TOOLS
 from agent.tools.taskflow import build_taskflow_tools
 from agent.tools.taskflow.tools import (
     build_legacy_taskflow_tools,
@@ -80,8 +79,8 @@ async def test_every_action_routes_to_its_module_tool(
 ):
     tools = _tools_by_name()
     merged = {
-        "flow": tools["taskflow_flow"],
-        "step": tools["taskflow_step"],
+        "flow": tools["taskflow"],
+        "step": tools["taskflow"],
         "inspect": tools["taskflow_inspect"],
     }[group]
     module = _module_tool_for_action(action)
@@ -130,7 +129,7 @@ async def test_budget_action_name_is_mapped(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(module, "coroutine", fake)
 
     out = await _invoke(
-        tools["taskflow_flow"],
+        tools["taskflow"],
         action="budget",
         flow_id="flow-merged",
         budget_action="set",
@@ -157,7 +156,7 @@ async def test_budget_query_alias_routes_to_the_budget_action(monkeypatch: pytes
 
     monkeypatch.setattr(module, "coroutine", fake)
 
-    out = await _invoke(tools["taskflow_flow"], action="query", flow_id="flow-merged")
+    out = await _invoke(tools["taskflow"], action="query", flow_id="flow-merged")
 
     assert out == "budget ok"
     assert seen["action"] == "query"
@@ -165,12 +164,23 @@ async def test_budget_query_alias_routes_to_the_budget_action(monkeypatch: pytes
 
 
 @pytest.mark.asyncio
-async def test_budget_alias_on_the_wrong_group_names_the_budget_call():
+async def test_budget_set_alias_routes_to_the_budget_action(monkeypatch: pytest.MonkeyPatch):
+    """After the flow/step merge, budget aliases are normal routes, not cross-group hints."""
     tools = _tools_by_name()
+    module = taskflow_merged._FLOW_TOOLS["budget"]
+    seen: dict[str, Any] = {}
 
-    out = await _invoke(tools["taskflow_step"], action="set", flow_id="flow-merged")
+    @functools.wraps(module.coroutine)
+    async def fake(**payload: Any) -> str:
+        seen.update(payload)
+        return "budget ok"
 
-    assert "taskflow_flow(action='budget', budget_action='set')" in out
+    monkeypatch.setattr(module, "coroutine", fake)
+
+    out = await _invoke(tools["taskflow"], action="set", flow_id="flow-merged")
+
+    assert out == "budget ok"
+    assert seen["action"] == "set"
 
 
 def test_tool_descriptions_name_each_action_and_its_required_arguments():
@@ -179,10 +189,10 @@ def test_tool_descriptions_name_each_action_and_its_required_arguments():
     tools = _tools_by_name()
     descriptions = {name: tool.description for name, tool in tools.items()}
 
-    assert "create→flow_id" in descriptions["taskflow_flow"]
-    assert "budget→flow_id" in descriptions["taskflow_flow"]
-    assert "run_task→flow_id,task" in descriptions["taskflow_step"]
-    assert "resume→flow_id,child_session_key or result" in descriptions["taskflow_step"]
+    assert "create(flow_id)" in descriptions["taskflow"]
+    assert "budget(flow_id, budget_action=query|set)" in descriptions["taskflow"]
+    assert "run_task(flow_id,task)" in descriptions["taskflow"]
+    assert "resume(flow_id,child_session_key or result)" in descriptions["taskflow"]
     assert "summary (flow_id)" in descriptions["taskflow_inspect"]
 
 
@@ -193,7 +203,7 @@ def test_ambiguous_fields_carry_descriptions():
     }
 
     for field in ("flow_id", "expected_revision", "budget_action", "token_budget"):
-        assert schemas["taskflow_flow"][field].get("description"), field
+        assert schemas["taskflow"][field].get("description"), field
     for field in (
         "depends_on",
         "file_deps",
@@ -203,7 +213,7 @@ def test_ambiguous_fields_carry_descriptions():
         "steps",
         "step_ids",
     ):
-        assert schemas["taskflow_step"][field].get("description"), field
+        assert schemas["taskflow"][field].get("description"), field
     assert schemas["taskflow_inspect"]["status_filter"].get("description")
 
 
@@ -223,7 +233,7 @@ async def test_irrelevant_parameters_are_filtered_before_the_module_call(
     monkeypatch.setattr(module, "coroutine", fake)
 
     out = await _invoke(
-        tools["taskflow_flow"],
+        tools["taskflow"],
         action="create",
         flow_id="flow-merged",
         reason="not a create parameter",
@@ -251,7 +261,7 @@ async def test_run_task_forwards_the_new_file_deps_field(monkeypatch: pytest.Mon
     monkeypatch.setattr(module, "coroutine", fake)
 
     out = await _invoke(
-        tools["taskflow_step"],
+        tools["taskflow"],
         action="run_task",
         flow_id="flow-merged",
         task="verify alpha",
@@ -266,7 +276,7 @@ async def test_run_task_forwards_the_new_file_deps_field(monkeypatch: pytest.Mon
 async def test_missing_required_parameter_returns_a_correction_hint():
     tools = _tools_by_name()
 
-    out = await _invoke(tools["taskflow_step"], action="run_task", flow_id="flow-merged")
+    out = await _invoke(tools["taskflow"], action="run_task", flow_id="flow-merged")
 
     assert "missing required parameter(s): task" in out
     assert "Accepted parameters:" in out
@@ -276,7 +286,7 @@ async def test_missing_required_parameter_returns_a_correction_hint():
 async def test_resume_requires_the_child_key_or_result():
     tools = _tools_by_name()
 
-    out = await _invoke(tools["taskflow_step"], action="resume", flow_id="flow-merged")
+    out = await _invoke(tools["taskflow"], action="resume", flow_id="flow-merged")
 
     assert "child_session_key" in out and "result" in out
     assert " or " in out
@@ -297,7 +307,7 @@ async def test_resume_accepts_a_result_without_a_child_key(monkeypatch: pytest.M
     monkeypatch.setattr(module, "coroutine", fake)
 
     out = await _invoke(
-        tools["taskflow_step"],
+        tools["taskflow"],
         action="resume",
         flow_id="flow-merged",
         result="child finished",
@@ -312,14 +322,16 @@ async def test_wrong_group_names_the_right_tool():
     tools = _tools_by_name()
 
     out = await _invoke(
-        tools["taskflow_flow"],
+        tools["taskflow"],
         action="resume",
         flow_id="flow-merged",
         child_session_key="child",
         result="done",
     )
 
-    assert "taskflow_step(action='resume')" in out
+    # resume now belongs to the merged surface: it routes to the real handler
+    # instead of producing a cross-group hint.
+    assert "taskflow action='resume'" not in out
 
 
 @pytest.mark.asyncio
@@ -333,16 +345,16 @@ async def test_unknown_action_lists_the_group_actions():
 
 
 def test_metadata_is_the_contract_surface():
-    assert "taskflow_inspect" in READ_ONLY_TOOLS
-
     tools = _tools_by_name()
-    assert set(tools) == {"taskflow_flow", "taskflow_step", "taskflow_inspect"}
+    assert set(tools) == {"taskflow", "taskflow_inspect"}
+    assert tools["taskflow_inspect"].metadata["concurrent_safe"] is True
     assert tools["taskflow_inspect"].metadata["idempotent"] is True
     assert tools["taskflow_inspect"].metadata["side_effect_scope"] == "none"
-    assert tools["taskflow_flow"].metadata["idempotent"] is False
-    assert set(tools["taskflow_flow"].metadata["idempotent_actions"]) == {"create", "plan"}
-    assert tools["taskflow_step"].metadata["scope"] == "main_only"
-    assert set(tools["taskflow_step"].metadata["idempotent_actions"]) == {
+    assert tools["taskflow"].metadata["idempotent"] is False
+    assert tools["taskflow"].metadata["scope"] == "main_only"
+    assert set(tools["taskflow"].metadata["idempotent_actions"]) == {
+        "create",
+        "plan",
         "update_steps",
         "resume",
     }
@@ -365,7 +377,7 @@ async def test_toolnode_injects_session_state_into_the_merged_dispatch(
     monkeypatch: pytest.MonkeyPatch,
 ):
     """Production reaches the merged tool through ToolNode, not a manual ainvoke."""
-    tool = _tools_by_name()["taskflow_flow"]
+    tool = _tools_by_name()["taskflow"]
     module = taskflow_merged._FLOW_TOOLS["create"]
     seen: dict[str, Any] = {}
 
@@ -386,7 +398,7 @@ async def test_toolnode_injects_session_state_into_the_merged_dispatch(
     graph.add_edge("tools", END)
     app = graph.compile()
     call = {
-        "name": "taskflow_flow",
+        "name": "taskflow",
         "args": {"action": "create", "flow_id": "flow-injected"},
         "id": "call-1",
         "type": "tool_call",
@@ -406,7 +418,7 @@ async def test_toolnode_injects_session_state_into_the_merged_dispatch(
 @pytest.mark.asyncio
 async def test_create_summary_progress_budget_finish_lifecycle(isolated_db: Path):
     tools = _tools_by_name()
-    flow = tools["taskflow_flow"]
+    flow = tools["taskflow"]
     inspect = tools["taskflow_inspect"]
     steps = [
         {

@@ -31,7 +31,7 @@
 1. **誰が spawn でき、何を制御できるか？**——**深度ロール**（`SubagentSessionRole`）。ネスト深度から導出され、spawn 権限と制御スコープを単独で決めます。
 2. **どの種類の worker か？**——**機能ロール**（`FunctionalRole`）。明示的な特化であり、子 LLM のティア、ツール許可リスト、ロール固有のプロンプト節を単独で決めます。
 
-完了判定はその後、子実行から親ターンへと外側に積まれた四つの既定で有効な層で検証されます：子実行の完了判定器と goal loop、TaskFlow のステップ判定器、`taskflow_flow(action="finish")` のフローゲート、そして親ターンの完了 drain プログラム的ゲートです。二つのロール軸とゲートスタックが本ページの主題です。API の詳細は[モジュール README](../../agent/tools/subagent/README.ja.md) にあります。
+完了判定はその後、子実行から親ターンへと外側に積まれた四つの既定で有効な層で検証されます：子実行の完了判定器と goal loop、TaskFlow のステップ判定器、`taskflow(action="finish")` のフローゲート、そして親ターンの完了 drain プログラム的ゲートです。二つのロール軸とゲートスタックが本ページの主題です。API の詳細は[モジュール README](../../agent/tools/subagent/README.ja.md) にあります。
 
 ### 🧱 不変条件
 
@@ -68,10 +68,10 @@
 | ロール | 用途 | 有効 LLM ティア | ロールのツールセット |
 |--------|------|------------------|----------------------|
 | `general` | 既定 worker；恒等ロール（パッケージ定義は決して読み込まれない） | 深度ロール | 全ツール + ast-grep `ast_grep_search`、`ast_grep_rewrite` |
-| `researcher` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web_search`、`web_fetch`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
+| `researcher` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 | `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn できる唯一のロール | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
 | `reviewer` | 読み取り専用の diff・品質監査 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
-| `librarian` | 読み取り専用の外部コードベース検索：サードパーティリポジトリの clone・索引・検索 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web_search`、`web_fetch`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
+| `librarian` | 読み取り専用の外部コードベース検索：サードパーティリポジトリの clone・索引・検索 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 
 **ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`researcher` と `librarian` の二つのコード検索ロールに与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じくこの二つのロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。`lsp_rename` と `lsp_format` は既定でプレビューのみ、`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
 
@@ -211,12 +211,12 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 |---|----|--------|------------|--------------------------|
 | 1 | 子実行 | 完了判定器 + goal loop（`spawn/completion_judge.py`） | タスク、最新応答、証跡サマリ；予算 `goal_max_turns`（既定 `5`） | モデルエラー / 解析不能 → `done` |
 | 2 | ステップ | TaskFlow ステップ判定器（`agent/tools/taskflow/step_judge.py`） | ステップの `judge_criteria`（旧 `validation_criteria`）（無ければ判定器を呼ばない） | モデルエラー / 解析不能 → `pass` |
-| 3 | フロー | `taskflow_flow(action="finish")` のゲート A–C（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状態とフロー証跡 | 台帳が読めない → 通す |
+| 3 | フロー | `taskflow(action="finish")` のゲート A–C（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状態とフロー証跡 | 台帳が読めない → 通す |
 | 4 | 親ターン | 完了 drain のプログラム的ゲート（`agent/middlewares/subagent_completion_drain/`） | セッションの検証証跡サマリ | 参照失敗 → ゲートを省略 |
 
-**第 2 層——ステップ判定器。** `taskflow_step(action="resume")` が子結果を注入した後、`judge_criteria`（旧 `validation_criteria`） を持つステップは `PASS` / `RETRY` / `BLOCK` と判定されます。`RETRY` はステップのリトライ回数が `STEP_JUDGE["max_retries"]`（既定 `2`）未満なら判定器のフィードバック付きで再ディスパッチし、予算を使い切るとステップをブロックします。判定基準は判定器の入力でありスイッチではありません——基準を持たないステップが判定器に送られることはありません。
+**第 2 層——ステップ判定器。** `taskflow(action="resume")` が子結果を注入した後、`judge_criteria`（旧 `validation_criteria`） を持つステップは `PASS` / `RETRY` / `BLOCK` と判定されます。`RETRY` はステップのリトライ回数が `STEP_JUDGE["max_retries"]`（既定 `2`）未満なら判定器のフィードバック付きで再ディスパッチし、予算を使い切るとステップをブロックします。判定基準は判定器の入力でありスイッチではありません——基準を持たないステップが判定器に送られることはありません。
 
-**第 3 層——フローゲート。** `taskflow_flow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：ゲート A が全ステップを `done` または `blocked` と見なし、ゲート B がブロック済みステップを見ず、ゲート C が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `GOAL_GATE["min_steps"]` 以上のときだけ走るオプトインの Gate E 目標判定）。
+**第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：ゲート A が全ステップを `done` または `blocked` と見なし、ゲート B がブロック済みステップを見ず、ゲート C が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `GOAL_GATE["min_steps"]` 以上のときだけ走るオプトインの Gate E 目標判定）。
 
 **第 4 層——親ターンゲート。** drain が待機中の完了キャリアを注入するとき、親セッションの証跡も検査します。キャリアはそのまま注入され、セッションに合格証跡が無ければ検証必須メッセージがその後ろに追記されます。この検査は無条件で——どの設定でも無効化できず——証跡参照自体が利用不能なときにのみフェイルオープンします。読むのはフローゲートと同じ無効化マークです：`[stale]` や `[broken]` の行は合格ではなく、後続の書き込みで無効化された子の作業を検証済みとして drain することはできません。
 
@@ -236,7 +236,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 ### 🧵 合成集約
 
-`taskflow_step(action="run_task", aggregate_deps=True)` は合成ステップを印付けし、ディスパッチされるタスクテキストに依存ステップの記録済み結果を載せます。フラグはステップに保存され、`build_task_with_dep_results(step, steps, results)` が `depends_on` 順に `## Upstream Results` ブロックを追記します。各依存につき `### {step_id}` 節を一つ、依存の `child_session_key` をフローの `{child_session_key, result, result_hash}` レコードと照合します。記録が無い依存は `no result recorded` プレースホルダを寄与します。集約はディスパッチや再試行のたびに安定したレコードから再導出されるため、保存済みステップタスクが書き換わることは決してありません。フラグが無ければタスクテキストは不変です。完全な挙動は[長期タスク README](../long-running-tasks/README.ja.md) にあります。
+`taskflow(action="run_task", aggregate_deps=True)` は合成ステップを印付けし、ディスパッチされるタスクテキストに依存ステップの記録済み結果を載せます。フラグはステップに保存され、`build_task_with_dep_results(step, steps, results)` が `depends_on` 順に `## Upstream Results` ブロックを追記します。各依存につき `### {step_id}` 節を一つ、依存の `child_session_key` をフローの `{child_session_key, result, result_hash}` レコードと照合します。記録が無い依存は `no result recorded` プレースホルダを寄与します。集約はディスパッチや再試行のたびに安定したレコードから再導出されるため、保存済みステップタスクが書き換わることは決してありません。フラグが無ければタスクテキストは不変です。完全な挙動は[長期タスク README](../long-running-tasks/README.ja.md) にあります。
 
 ## ⚙️ 設定
 
@@ -273,7 +273,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 - すべての判定器は設計上フェイルオープンです：到達不能または解析不能な判定器は `done` / `pass` として確定します。可用性が厳格さに優先します——詰まった判定器が実行を閉じ込めてはなりません。
 - `goal_max_turns` が `1` の子は単一ターンとなり、その spawn では完了判定器が呼ばれません。
 - 呼び出し時の権限ガードが支えるのは `sessions_spawn` です；`sessions_yield` は組み立て時の剥がしのみに依存します。
-- 旧ゲート D（呼び出し側が `todo` + `plan_path` を渡したときに `SisyphusVerifier` を起動）は過剰工学の監査で削除されました：その連携を要求するプロンプトは無く、渡す経路もありませんでした。Sisyphus 契約はオーケストレータのドクトリンとして `skills/builtin/core/ulw-execute/SKILL.md` に残っています。
+- 旧ゲート D（呼び出し側が `todo` + `plan_path` を渡したときに `SisyphusVerifier` を起動）は過剰工学の監査で削除されました：その連携を要求するプロンプトは無く、渡す経路もありませんでした。それが参照していた Sisyphus ドクトリンは、2026-12-02 に `ulw-execute` スキルとともに廃止されました。
 - 親ターンゲートは構造化台帳ではなく、テキストの証跡サマリとその `FAIL` / `[stale]` マーカーに基づいて推論します。
 - `aggregate_deps` は生の依存結果を連結するだけで要約しません。そのため巨大な結果はディスパッチされるタスクテキストを膨らませます。
 - 子コンテキストの独立は設計上の固定事項です：親トランスクリプトを継承するモードは存在しません。

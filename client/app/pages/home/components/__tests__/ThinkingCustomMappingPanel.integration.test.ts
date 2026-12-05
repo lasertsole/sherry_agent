@@ -59,7 +59,8 @@ describe('ThinkingCustomMappingPanel (integration, bridge mocked)', () => {
       mapping: {
         wire_field: 'extra_body.custom.think',
         wire_format: 'custom',
-        level_map: { off: 'none', high: 'full' }
+        level_map: { off: 'none', high: 'full' },
+        thinking_budgets: { high: 8000 }
       },
       pending: false
     });
@@ -75,6 +76,50 @@ describe('ThinkingCustomMappingPanel (integration, bridge mocked)', () => {
     expect(field.value).toBe('extra_body.custom.think');
     const high = wrapper.find('[data-test="thinking-custom-level-high"]').element as HTMLInputElement;
     expect(high.value).toBe('full');
+    const budget = wrapper.find('[data-test="thinking-custom-budget-high"]').element as HTMLInputElement;
+    expect(budget.value).toBe('8000');
+  });
+
+  it('saves per-level budgets with the selected wire format', async () => {
+    bridge.setCustomThinkingMapping.mockResolvedValueOnce({ pending: false });
+    const wrapper = mount(ThinkingCustomMappingPanel, {
+      props: { sessionId: 'sid-6' },
+      ...i18n
+    });
+    await flushPromises();
+    await wrapper.find('[data-test="thinking-custom-toggle"]').trigger('click');
+
+    await wrapper.find('[data-test="thinking-custom-level-high"]').setValue('enabled');
+    await wrapper.find('[data-test="thinking-custom-budget-high"]').setValue('8000');
+    await wrapper.find('[data-test="thinking-custom-save"]').trigger('click');
+    await flushPromises();
+
+    expect(bridge.setCustomThinkingMapping).toHaveBeenCalledWith('sid-6', {
+      wire_field: '',
+      wire_format: 'custom',
+      level_map: { high: 'enabled' },
+      thinking_budgets: { high: 8000 }
+    });
+  });
+
+  it('omits an empty budget table from the saved payload', async () => {
+    bridge.setCustomThinkingMapping.mockResolvedValueOnce({ pending: false });
+    const wrapper = mount(ThinkingCustomMappingPanel, {
+      props: { sessionId: 'sid-7' },
+      ...i18n
+    });
+    await flushPromises();
+    await wrapper.find('[data-test="thinking-custom-toggle"]').trigger('click');
+    await wrapper.find('[data-test="thinking-custom-level-high"]').setValue('enabled');
+    await wrapper.find('[data-test="thinking-custom-budget-high"]').setValue('0');
+    await wrapper.find('[data-test="thinking-custom-save"]').trigger('click');
+    await flushPromises();
+
+    expect(bridge.setCustomThinkingMapping).toHaveBeenCalledWith('sid-7', {
+      wire_field: '',
+      wire_format: 'custom',
+      level_map: { high: 'enabled' }
+    });
   });
 
   it('saves the draft through the bridge', async () => {

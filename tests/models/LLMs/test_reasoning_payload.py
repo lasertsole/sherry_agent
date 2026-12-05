@@ -261,3 +261,105 @@ class TestStrategyTables:
             "baseten",
             "openai",
         } <= formats
+
+
+class TestCustomThinkingMapping:
+    """The per-session wire override, including the budget-carrying format.
+
+    The InferHub case: an OpenAI-compatible gateway serving ``glm-5.1`` is
+    resolved as ZAI (``{'type': 'low'}``), which the gateway rejects. The
+    custom mapping is the escape hatch; ``extra-body-thinking`` is the one
+    shape a dotted field cannot express (a string and an integer sibling).
+    """
+
+    EXTRA_BODY = {
+        "wire_format": "extra-body-thinking",
+        "wire_field": "",
+        "level_map": {
+            "off": "disabled",
+            "minimal": "enabled",
+            "low": "enabled",
+            "medium": "enabled",
+            "high": "enabled",
+            "xhigh": "enabled",
+            "max": "enabled",
+        },
+        "thinking_budgets": {"minimal": 2000, "high": 8000},
+    }
+
+    def test_floor_payload_beats_the_builtin_zai_shape(self):
+        builtin = rp.build_thinking_kwargs("openai", "glm-5.1", "minimal")
+        assert builtin == {"extra_body": {"thinking": {"type": "low"}}}
+        custom = rp.build_thinking_kwargs(
+            "openai", "glm-5.1", "minimal", custom_mapping=self.EXTRA_BODY
+        )
+        assert custom == {"extra_body": {"thinking": {"type": "enabled", "budget_tokens": 2000}}}
+
+    @pytest.mark.parametrize("level,budget", [("minimal", 2000), ("high", 8000)])
+    def test_each_level_carries_its_own_budget(self, level, budget):
+        payload = rp.build_thinking_kwargs(
+            "openai", "glm-5.1", level, custom_mapping=self.EXTRA_BODY
+        )
+        assert payload == {"extra_body": {"thinking": {"type": "enabled", "budget_tokens": budget}}}
+
+    def test_off_never_carries_a_budget(self):
+        payload = rp.build_thinking_kwargs(
+            "openai", "glm-5.1", "off", custom_mapping=self.EXTRA_BODY
+        )
+        assert payload == {"extra_body": {"thinking": {"type": "disabled"}}}
+
+    def test_level_without_a_budget_omits_the_sibling(self):
+        payload = rp.build_thinking_kwargs(
+            "openai", "glm-5.1", "low", custom_mapping=self.EXTRA_BODY
+        )
+        assert payload == {"extra_body": {"thinking": {"type": "enabled"}}}
+
+    def test_custom_dotted_field_still_writes_one_value(self):
+        mapping = {
+            "wire_format": "custom",
+            "wire_field": "extra_body.think.mode",
+            "level_map": {"high": "full"},
+        }
+        payload = rp.build_thinking_kwargs("openai", "gpt-4o", "high", custom_mapping=mapping)
+        assert payload == {"extra_body": {"think": {"mode": "full"}}}
+
+    def test_thinking_floor_state_uses_the_custom_mapping(self):
+        # thinking=False + floor is the ThinkingControl path for always-think models.
+        kwargs, enabled, level = main_llm._reasoning_for_state(
+            provider="openai",
+            model_name="glm-5.1",
+            thinking=False,
+            thinking_level=None,
+            thinking_floor=True,
+            custom_mapping=self.EXTRA_BODY,
+        )
+        assert enabled is True
+        assert level == "minimal"
+        assert kwargs == {"extra_body": {"thinking": {"type": "enabled", "budget_tokens": 2000}}}
+
+    def test_budget_headroom_follows_the_custom_mapping(self):
+        assert (
+            rp.get_thinking_budget(
+                "openai", "glm-5.1", True, level="high", custom_mapping=self.EXTRA_BODY
+            )
+            == 8000
+        )
+        # No custom entry for that level: the global ladder still applies.
+        assert (
+            rp.get_thinking_budget(
+                "openai", "glm-5.1", True, level="medium", custom_mapping=self.EXTRA_BODY
+            )
+            == rp.REASONING_BUDGET["thinking_budgets"]["medium"]
+        )
+
+    def test_apply_thinking_budget_uses_the_custom_headroom(self):
+        config: dict = {}
+        main_llm.apply_thinking_budget(
+            config,
+            "openai",
+            "glm-5.1",
+            True,
+            level="high",
+            custom_mapping=self.EXTRA_BODY,
+        )
+        assert config["max_tokens"] == main_llm.OUTPUT_MAX_TOKEN + 8000

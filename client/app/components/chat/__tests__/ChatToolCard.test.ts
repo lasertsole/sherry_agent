@@ -64,6 +64,14 @@ describe('ChatToolCard duration', () => {
     expect(wrapper.emitted('open-trajectory')).toHaveLength(1);
   });
 
+  it('reserves right padding for the trajectory button so the expand chevron cannot overlap it', () => {
+    const wrapper = mountCard(toolMessage());
+
+    expect(wrapper.get('[data-test="tool-card-toggle"]').classes()).toContain('pr-7');
+    expect(wrapper.find('button[aria-label="trajectory"]').exists()).toBe(true);
+    expect(wrapper.find('.pi-chevron-down').exists()).toBe(true);
+  });
+
   it('counts up while running and freezes on the measured value', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-05T00:00:00Z'));

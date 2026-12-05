@@ -18,8 +18,9 @@ was recorded to contradict the completion).
 (The old Gate D — ``SisyphusVerifier`` via caller-supplied ``todo`` +
 ``plan_path`` — was removed: no prompt required
 the linkage and nothing passed it, so a 248-line module served a call path that
-did not happen. The Sisyphus contract lives on as orchestrator doctrine in
-``skills/builtin/core/ulw-execute/SKILL.md``.)
+did not happen. Its orchestrator doctrine lived in the ``ulw-execute`` skill,
+retired 2026-12-02 together with the ``todolist`` / ``taskflow`` skills: the
+tool schemas now carry the operational contract.)
 """
 
 from typing import NamedTuple
@@ -121,7 +122,7 @@ async def _goal_gate(flow: dict) -> str | None:
         logger.info("TaskFlow goal gate rejected the finish: {}", reason[:200])
         return (
             f"Error: Cannot finish: the goal is not met ({reason}). "
-            "Re-plan the remaining work with taskflow_flow(action='replan'), or finish the missing "
+            "Re-plan the remaining work with taskflow(action='replan'), or finish the missing "
             "steps and try again."
         )
     return None
@@ -314,7 +315,7 @@ async def _auto_fail_finish(
     await push_taskflow_progress(session_id)
     return (
         f"TaskFlow auto-failed: flow_id={flow_id}, revision={updated['expected_revision']}, "
-        f"reason={terminal_reason}. Use taskflow_flow(action='create', resumed_from='{flow_id}') to fork a "
+        f"reason={terminal_reason}. Use taskflow(action='create', resumed_from='{flow_id}') to fork a "
         "fresh plan, or taskflow_inspect(action='summary') to inspect. Children still running are recorded "
         "as detached, not killed."
     )
@@ -439,8 +440,8 @@ async def taskflow_finish(
                 return error
             return (
                 f"Error: Cannot finish: {len(pending)} step(s) not done/blocked: "
-                f"{[step.get('step_id') for step in pending]}. Use taskflow_step(action='wait_all'), then "
-                f"taskflow_step(action='resume') for settled children (nudge {nudge}/{nudge_max})."
+                f"{[step.get('step_id') for step in pending]}. Use taskflow(action='wait_all'), then "
+                f"taskflow(action='resume') for settled children (nudge {nudge}/{nudge_max})."
             )
         return await _reject(
             f"Error: Cannot finish: {len(pending)} step(s) not done/blocked: "

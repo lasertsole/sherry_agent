@@ -20,7 +20,7 @@ async def _no_broadcast(*_args, **_kwargs) -> int:
 
 
 def _tool():
-    return {t.name: t for t in build_todolist_tools()}["todowrite"]
+    return {t.name: t for t in build_todolist_tools()}["todo"]
 
 
 def _parse(output: str):
@@ -44,11 +44,11 @@ async def test_replace_returns_todo_ids():
 
 
 @pytest.mark.asyncio
-async def test_todoread_returns_todo_ids():
+async def test_todo_read_returns_todo_ids():
     await _tool().coroutine(todos=[{"content": "a"}], session_id=_SESSION)
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todoread"].coroutine(session_id=_SESSION)
+    output = await tools["todo"].coroutine(action="read", session_id=_SESSION)
 
     rows = json.loads(output)
     assert [row["todo_id"] for row in rows] == [1]
@@ -228,7 +228,7 @@ async def test_reattach_refuses_a_terminal_flow(monkeypatch):
         session_id=_SESSION,
     )
 
-    assert "todowrite refused" in output
+    assert "todo refused" in output
     assert "terminal" in output
 
 

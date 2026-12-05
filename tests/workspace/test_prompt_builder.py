@@ -458,3 +458,70 @@ class TestProjectInstructions:
         monkeypatch.setattr(project_dir, "project_dir_source", lambda _sid: "env")
 
         assert _build_project_instructions_block("sess-env") == "CONFIGURED RULES"
+
+
+class TestEvalSlimPrompt:
+    """``StateKey.WORKSPACE_SKIP_SKILLS`` drops the whole skill section.
+
+    ``SHERRY_EVAL_SLIM_PROMPT`` writes the flag at external-bench session
+    binding; the prompt builder must honour it mem-first (a restarted process
+    reads the durable mirror), skip the ``get_skills_text`` work entirely, and
+    leave the file-reference block untouched.
+    """
+
+    @staticmethod
+    def _recorder(monkeypatch) -> list[dict]:
+        calls: list[dict] = []
+
+        def fake_get_skills_text(selected_skill_names=None, caller_scope="main", **kwargs):
+            calls.append({"names": selected_skill_names, **kwargs})
+            return "SKILLS-BLOCK"
+
+        monkeypatch.setattr("workspace.prompt_builder.get_skills_text", fake_get_skills_text)
+        return calls
+
+    def test_flag_drops_the_index_and_usage_block(self, workspace, monkeypatch):
+        from runtime.session.state_keys import StateKey
+        from runtime.session.state_register import state_register_mem
+        from workspace.prompt_builder import build_system_prompt
+
+        calls = self._recorder(monkeypatch)
+        state_register_mem.set_state("sess-slim-on", StateKey.WORKSPACE_SKIP_SKILLS, True)
+        state_register_mem.set_state("sess-slim-on", StateKey.AGENT_CONFIG, {"skills": ["alpha"]})
+
+        prompt = build_system_prompt(session_id="sess-slim-on")
+
+        assert calls == []  # the index is not even built
+        assert "SKILLS-BLOCK" not in prompt
+        assert "## Skill References" not in prompt
+        # The rest of the stable prompt is untouched.
+        assert "## File References" in prompt
+        assert "AGENTS-v1" in prompt
+
+    def test_unset_flag_keeps_the_index(self, workspace, monkeypatch):
+        from workspace.prompt_builder import build_system_prompt
+
+        calls = self._recorder(monkeypatch)
+
+        prompt = build_system_prompt(session_id="sess-slim-off")
+
+        assert calls  # the index was built
+        assert "SKILLS-BLOCK" in prompt
+        assert "## Skill References" in prompt
+
+    def test_the_durable_mirror_is_honoured_with_a_cold_memory_register(
+        self, workspace, monkeypatch
+    ):
+        from runtime import state_register_db
+        from runtime.session.state_keys import StateKey
+        from workspace.prompt_builder import build_system_prompt
+
+        calls = self._recorder(monkeypatch)
+        # The fixture already swapped ``runtime.state_register_db`` for a fake,
+        # so this is the durable-only path (memory register has no entry).
+        state_register_db.set_state("sess-slim-db", StateKey.WORKSPACE_SKIP_SKILLS, True)
+
+        prompt = build_system_prompt(session_id="sess-slim-db")
+
+        assert calls == []
+        assert "SKILLS-BLOCK" not in prompt

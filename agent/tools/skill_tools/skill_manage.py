@@ -1020,7 +1020,12 @@ class SkillManage(BaseTool):
         "pitfalls come up; pin only guards against irrecoverable loss."
     )
     args_schema: type[BaseModel] = SkillManageSchema
-    metadata: dict = {"idempotent": False}
+    metadata: dict = {
+        "concurrent_safe": False,
+        "compactable": False,
+        "prune_summary": "skill manage",
+        "idempotent": False,
+    }
 
     @override
     def _run(
