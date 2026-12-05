@@ -187,6 +187,132 @@ _SNAPSHOT_JS = r"""
 })()
 """
 
+#: Element-verb JS bodies. Each runs inside ``_eval_element``'s wrapper with
+#: ``el`` bound to the snapshot ref's element; ``__TOKEN__`` placeholders are
+#: filled by :func:`_render_js` (JSON-encoded) and every body returns ONE JSON
+#: string. Keeping them here (instead of inline f-strings per verb) is what
+#: makes the per-verb code readable and reviewable.
+_ELEMENT_CLICK_JS = (
+    " el.scrollIntoView({block:'center', inline:'center'}); el.click();"
+    " return JSON.stringify({ok:true, tag: String(el.tagName).toLowerCase(),"
+    " text: String(el.innerText || el.value || '').trim().slice(0,120)});"
+)
+_ELEMENT_POINT_JS = (
+    " el.scrollIntoView({block:'center', inline:'center'});"
+    " const r = el.getBoundingClientRect();"
+    " return JSON.stringify({ok:true, x: r.left + r.width / 2,"
+    " y: r.top + r.height / 2, tag: String(el.tagName).toLowerCase()});"
+)
+_ELEMENT_SELECT_JS = (
+    " if (String(el.tagName).toLowerCase() !== 'select')"
+    "   return JSON.stringify({ok:false, reason:'not a <select> element'});"
+    " el.scrollIntoView({block:'center', inline:'center'});"
+    " const wanted = __VALUE__;"
+    " const wantedLabel = __LABEL__;"
+    " const wantedIndex = __INDEX__;"
+    " const options = Array.from(el.options || []);"
+    " let hit = null;"
+    " if (wantedIndex !== null) hit = options[wantedIndex] || null;"
+    " else if (wanted !== null) hit = options.find(o => o.value === wanted) || null;"
+    " else if (wantedLabel !== null)"
+    "   hit = options.find(o => String(o.label || o.text || '').trim() === wantedLabel)"
+    "      || null;"
+    " if (!hit) return JSON.stringify({ok:false, reason:'no matching option',"
+    " count: options.length});"
+    " if (!el.multiple) for (const o of options) o.selected = false;"
+    " hit.selected = true;"
+    " el.dispatchEvent(new Event('input', {bubbles:true}));"
+    " el.dispatchEvent(new Event('change', {bubbles:true}));"
+    " return JSON.stringify({ok:true, value: hit.value,"
+    " label: String(hit.label || hit.text || '').trim()});"
+)
+_ELEMENT_CHECK_JS = (
+    " const tag = String(el.tagName).toLowerCase();"
+    " const type = String(el.type || '').toLowerCase();"
+    " if (tag !== 'input' || (type !== 'checkbox' && type !== 'radio'))"
+    "   return JSON.stringify({ok:false, reason:'not a checkbox or radio'});"
+    " const want = __CHECKED__;"
+    " if (el.checked === want) return JSON.stringify({ok:true, checked: el.checked,"
+    " changed: false});"
+    " if (type === 'radio' && !want)"
+    "   return JSON.stringify({ok:false, reason:'a radio cannot be unchecked directly'});"
+    " el.scrollIntoView({block:'center', inline:'center'});"
+    " el.click();"
+    " return JSON.stringify({ok:true, checked: el.checked, changed: true});"
+)
+_ELEMENT_DRAG_JS = (
+    " const tgt = document.evaluate(__TARGET_XPATH__, document, null,"
+    " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+    " if (!tgt) return JSON.stringify({ok:false, reason:'target missing'});"
+    " tgt.scrollIntoView({block:'center', inline:'center'});"
+    " const a = el.getBoundingClientRect();"
+    " const b = tgt.getBoundingClientRect();"
+    " const visible = a.bottom > 0 && a.top < innerHeight"
+    "              && a.right > 0 && a.left < innerWidth;"
+    " if (!visible) return JSON.stringify({ok:false,"
+    "   reason:'the drag source is outside the viewport'});"
+    " return JSON.stringify({ok:true,"
+    " sx: a.left + a.width / 2, sy: a.top + a.height / 2,"
+    " tx: b.left + b.width / 2, ty: b.top + b.height / 2});"
+)
+_ELEMENT_INFO_JS = (
+    " const r = el.getBoundingClientRect();"
+    " const limit = __LIMIT__;"
+    " const attrName = __ATTR__;"
+    " return JSON.stringify({ok:true, url: location.href,"
+    " text: String(el.innerText || el.textContent || '').slice(0, limit),"
+    " html: String(el.outerHTML || '').slice(0, limit),"
+    " value: el.value === undefined ? null : String(el.value),"
+    " attr: attrName === null ? null : el.getAttribute(attrName),"
+    " rect: {x: r.left, y: r.top, width: r.width, height: r.height},"
+    " tag: String(el.tagName).toLowerCase()});"
+)
+_ELEMENT_STATE_JS = (
+    " const r = el.getBoundingClientRect();"
+    " const cs = getComputedStyle(el);"
+    " const visible = !!(r.width && r.height)"
+    "   && cs.visibility !== 'hidden' && cs.display !== 'none';"
+    " const tag = String(el.tagName).toLowerCase();"
+    " const editable = !el.disabled && !el.readOnly"
+    "   && (tag === 'input' || tag === 'textarea' || el.isContentEditable);"
+    " const states = {visible: visible, hidden: !visible,"
+    "   enabled: !el.disabled, disabled: !!el.disabled,"
+    "   checked: !!el.checked, unchecked: !el.checked,"
+    "   editable: editable, focused: document.activeElement === el};"
+    " const wanted = __STATE__;"
+    " return JSON.stringify({ok:true, value: !!states[wanted]});"
+)
+
+#: Wait conditions, evaluated through ``_eval_raw`` (no element ref binding).
+_WAIT_VISIBLE_JS = (
+    "(() => { const el = document.evaluate(__REF_XPATH__, document, null,"
+    " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
+    " if (!el) return false; const r = el.getBoundingClientRect();"
+    " const cs = getComputedStyle(el);"
+    " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
+    "   && cs.display !== 'none'; })()"
+)
+_WAIT_SELECTOR_JS = (
+    "(() => { const el = document.querySelector(__SELECTOR__);"
+    " if (!el) return false; const r = el.getBoundingClientRect();"
+    " const cs = getComputedStyle(el);"
+    " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
+    "   && cs.display !== 'none'; })()"
+)
+_WAIT_TEXT_JS = "(() => document.body && document.body.innerText.includes(__TEXT__))()"
+
+
+def _render_js(template: str, **values: Any) -> str:
+    """Fill ``__TOKEN__`` placeholders with JSON-encoded values.
+
+    JSON encoding (not ``str``) is what keeps a user-supplied selector, label
+    or text from breaking out of its JS string literal.
+    """
+    for key, value in values.items():
+        template = template.replace(f"__{key.upper()}__", json.dumps(value))
+    return template
+
+
 #: Key name -> (code, windowsVirtualKeyCode). Enough for the form/scroll verbs.
 _KEY_TABLE: dict[str, tuple[str, int]] = {
     "Enter": ("Enter", 13),
@@ -912,40 +1038,16 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         """Click by snapshot ref (``eN``) or by viewport coordinates."""
         page = self.page_for(session_id, page_id)
         if ref:
-            xpath = page.refs.get(str(ref))
-            if not xpath:
-                raise ValueError(
-                    f"unknown ref {ref!r} — take a fresh snapshot (refs die on navigation)"
-                )
-            script = (
-                "(() => { const el = document.evaluate(__XPATH__, document, null, "
-                "XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
-                " if (!el) return JSON.stringify({ok:false});"
-                " el.scrollIntoView({block:'center', inline:'center'}); el.click();"
-                " return JSON.stringify({ok:true, tag: el.tagName.toLowerCase(),"
-                " text: String(el.innerText || el.value || '').trim().slice(0,120)}); })()"
-            ).replace("__XPATH__", json.dumps(xpath))
-            raw = await self._eval_raw(page, script, timeout=float(self.config["op_timeout_s"]))
-            outcome = json.loads(raw) if isinstance(raw, str) else {"ok": False}
-            if not outcome.get("ok"):
-                raise ValueError(f"ref {ref!r} no longer resolves — take a fresh snapshot")
+            outcome = self._require_element(
+                await self._eval_element(page, str(ref), _ELEMENT_CLICK_JS), str(ref)
+            )
             page.last_used = time.monotonic()
             return {"page": page.page_id, "clicked": str(ref), **outcome}
         if x is None or y is None:
             raise ValueError("browser(action='click') needs a ref, or an x/y pair")
-        transport = self._require_transport()
         clicks = 2 if double else 1
         for kind in ("mousePressed", "mouseReleased"):
-            await transport.call(
-                "Input.dispatchMouseEvent",
-                session=page.cdp_session,
-                type=kind,
-                x=float(x),
-                y=float(y),
-                button=button,
-                clickCount=clicks,
-                timeout=float(self.config["op_timeout_s"]),
-            )
+            await self._mouse(page, kind, x=x, y=y, button=button, click_count=clicks)
         page.last_used = time.monotonic()
         return {"page": page.page_id, "clicked": f"{x},{y}"}
 
@@ -1039,16 +1141,13 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
             viewport = json.loads(size)
         except (TypeError, ValueError):
             viewport = {"w": 800, "h": 600}
-        transport = self._require_transport()
-        await transport.call(
-            "Input.dispatchMouseEvent",
-            session=page.cdp_session,
-            type="mouseWheel",
+        await self._mouse(
+            page,
+            "mouseWheel",
             x=float(viewport.get("w", 800)) / 2,
             y=float(viewport.get("h", 600)) / 2,
-            deltaX=float(delta_x),
-            deltaY=float(delta_y),
-            timeout=float(self.config["op_timeout_s"]),
+            delta_x=delta_x,
+            delta_y=delta_y,
         )
         page.last_used = time.monotonic()
         return {"page": page.page_id, "scrolled": [float(delta_x), float(delta_y)]}
@@ -1064,26 +1163,41 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
             )
         return xpath
 
-    async def _eval_element(self, page: BrowserPage, ref: str, body: str) -> dict[str, Any]:
-        """Run *body* with ``el`` bound to the ref's element; JSON reply.
+    async def _eval_element(
+        self,
+        page: BrowserPage,
+        ref: str,
+        template: str,
+        **substitutions: Any,
+    ) -> dict[str, Any]:
+        """Run *template* with ``el`` bound to the ref's element; JSON reply.
 
         Every element verb is one JS round trip over the snapshot's xpath (the
-        same resolution ``click`` uses). A missing element answers
-        ``{ok:false, reason:"missing"}`` — the caller turns that into the
-        re-snapshot message instead of guessing at a coordinate.
+        same resolution ``click`` uses). ``template`` is a ``_ELEMENT_*_JS``
+        constant; its ``__TOKEN__`` placeholders are filled here. A missing
+        element answers ``{ok:false, reason:"missing"}`` — the caller turns that
+        into the re-snapshot message instead of guessing at a coordinate.
         """
+        body = _render_js(template, **substitutions)
         script = (
-            "(() => { const el = document.evaluate(__XPATH__, document, null, "
+            "(() => { const el = document.evaluate(__REF_XPATH__, document, null, "
             "XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
             " if (!el) return JSON.stringify({ok:false, reason:'missing'});"
             f"{body}"
             " })()"
-        ).replace("__XPATH__", json.dumps(self._ref_xpath(page, ref)))
+        ).replace("__REF_XPATH__", json.dumps(self._ref_xpath(page, ref)))
         raw = await self._eval_raw(page, script, timeout=float(self.config["op_timeout_s"]))
         try:
             return json.loads(raw) if isinstance(raw, str) else {}
         except (TypeError, ValueError):
             return {}
+
+    async def _element_center(self, page: BrowserPage, ref: str) -> tuple[float, float]:
+        """The viewport centre of the ref's element (after scrolling it in)."""
+        outcome = self._require_element(
+            await self._eval_element(page, str(ref), _ELEMENT_POINT_JS), str(ref)
+        )
+        return float(outcome["x"]), float(outcome["y"])
 
     def _require_element(self, outcome: dict[str, Any], ref: str) -> dict[str, Any]:
         if not outcome.get("ok"):
@@ -1105,32 +1219,13 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         """Move the mouse over an element (ref) or a viewport point."""
         page = self.page_for(session_id, page_id)
         if ref:
-            outcome = self._require_element(
-                await self._eval_element(
-                    page,
-                    str(ref),
-                    " el.scrollIntoView({block:'center', inline:'center'});"
-                    " const r = el.getBoundingClientRect();"
-                    " return JSON.stringify({ok:true,"
-                    " x: r.left + r.width / 2, y: r.top + r.height / 2,"
-                    " tag: String(el.tagName).toLowerCase()});",
-                ),
-                str(ref),
-            )
-            x, y = float(outcome["x"]), float(outcome["y"])
+            x, y = await self._element_center(page, str(ref))
             label = str(ref)
         elif x is None or y is None:
             raise ValueError("browser(action='hover') needs a ref, or an x/y pair")
         else:
             label = f"{x},{y}"
-        await self._require_transport().call(
-            "Input.dispatchMouseEvent",
-            session=page.cdp_session,
-            type="mouseMoved",
-            x=float(x),
-            y=float(y),
-            timeout=float(self.config["op_timeout_s"]),
-        )
+        await self._mouse(page, "mouseMoved", x=x, y=y)
         page.last_used = time.monotonic()
         return {"page": page.page_id, "hovered": label}
 
@@ -1148,30 +1243,17 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         if value is None and label is None and option_index is None:
             raise ValueError("browser(action='select') needs value, label, or option_index")
         page = self.page_for(session_id, page_id)
-        body = (
-            " if (String(el.tagName).toLowerCase() !== 'select')"
-            "   return JSON.stringify({ok:false, reason:'not a <select> element'});"
-            " el.scrollIntoView({block:'center', inline:'center'});"
-            f" const wanted = {json.dumps(value)};"
-            f" const wantedLabel = {json.dumps(label)};"
-            f" const wantedIndex = {json.dumps(option_index)};"
-            " const options = Array.from(el.options || []);"
-            " let hit = null;"
-            " if (wantedIndex !== null) hit = options[wantedIndex] || null;"
-            " else if (wanted !== null) hit = options.find(o => o.value === wanted) || null;"
-            " else if (wantedLabel !== null)"
-            "   hit = options.find(o => String(o.label || o.text || '').trim() === wantedLabel)"
-            "      || null;"
-            " if (!hit) return JSON.stringify({ok:false, reason:'no matching option',"
-            " count: options.length});"
-            " if (!el.multiple) for (const o of options) o.selected = false;"
-            " hit.selected = true;"
-            " el.dispatchEvent(new Event('input', {bubbles:true}));"
-            " el.dispatchEvent(new Event('change', {bubbles:true}));"
-            " return JSON.stringify({ok:true, value: hit.value,"
-            " label: String(hit.label || hit.text || '').trim()});"
+        outcome = self._require_element(
+            await self._eval_element(
+                page,
+                str(ref),
+                _ELEMENT_SELECT_JS,
+                value=value,
+                label=label,
+                index=option_index,
+            ),
+            str(ref),
         )
-        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
         page.last_used = time.monotonic()
         return {
             "page": page.page_id,
@@ -1189,21 +1271,10 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
     ) -> dict[str, Any]:
         """Check or uncheck a checkbox/radio (a click, so events fire)."""
         page = self.page_for(session_id, page_id)
-        body = (
-            " const tag = String(el.tagName).toLowerCase();"
-            " const type = String(el.type || '').toLowerCase();"
-            " if (tag !== 'input' || (type !== 'checkbox' && type !== 'radio'))"
-            "   return JSON.stringify({ok:false, reason:'not a checkbox or radio'});"
-            f" const want = {'true' if checked else 'false'};"
-            " if (el.checked === want) return JSON.stringify({ok:true, checked: el.checked,"
-            " changed: false});"
-            " if (type === 'radio' && !want)"
-            "   return JSON.stringify({ok:false, reason:'a radio cannot be unchecked directly'});"
-            " el.scrollIntoView({block:'center', inline:'center'});"
-            " el.click();"
-            " return JSON.stringify({ok:true, checked: el.checked, changed: true});"
+        outcome = self._require_element(
+            await self._eval_element(page, str(ref), _ELEMENT_CHECK_JS, checked=checked),
+            str(ref),
         )
-        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
         page.last_used = time.monotonic()
         return {
             "page": page.page_id,
@@ -1222,71 +1293,31 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
     ) -> dict[str, Any]:
         """Drag the element named by *ref* onto *target_ref* (mouse events)."""
         page = self.page_for(session_id, page_id)
-        body = (
-            " const tgt = document.evaluate(__TARGET_XPATH__, document, null,"
-            " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
-            " if (!tgt) return JSON.stringify({ok:false, reason:'target missing'});"
-            " tgt.scrollIntoView({block:'center', inline:'center'});"
-            " const a = el.getBoundingClientRect();"
-            " const b = tgt.getBoundingClientRect();"
-            " const visible = a.bottom > 0 && a.top < innerHeight"
-            "              && a.right > 0 && a.left < innerWidth;"
-            " if (!visible) return JSON.stringify({ok:false,"
-            "   reason:'the drag source is outside the viewport'});"
-            " return JSON.stringify({ok:true,"
-            " sx: a.left + a.width / 2, sy: a.top + a.height / 2,"
-            " tx: b.left + b.width / 2, ty: b.top + b.height / 2});"
+        outcome = self._require_element(
+            await self._eval_element(
+                page,
+                str(ref),
+                _ELEMENT_DRAG_JS,
+                target_xpath=self._ref_xpath(page, str(target_ref)),
+            ),
+            str(ref),
         )
-        # The target lookup needs its own xpath; resolve it before the JS call.
-        target_xpath = self._ref_xpath(page, str(target_ref))
-        body = body.replace("__TARGET_XPATH__", json.dumps(target_xpath))
-        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
-        transport = self._require_transport()
-        session = page.cdp_session
-        timeout = float(self.config["op_timeout_s"])
         sx, sy = float(outcome["sx"]), float(outcome["sy"])
         tx, ty = float(outcome["tx"]), float(outcome["ty"])
-        await transport.call(
-            "Input.dispatchMouseEvent",
-            session=session,
-            type="mouseMoved",
-            x=sx,
-            y=sy,
-            timeout=timeout,
-        )
-        await transport.call(
-            "Input.dispatchMouseEvent",
-            session=session,
-            type="mousePressed",
-            x=sx,
-            y=sy,
-            button="left",
-            buttons=1,
-            clickCount=1,
-            timeout=timeout,
-        )
+        await self._mouse(page, "mouseMoved", x=sx, y=sy)
+        await self._mouse(page, "mousePressed", x=sx, y=sy, button="left", buttons=1, click_count=1)
         for step in range(1, max(int(steps), 1) + 1):
             ratio = step / (max(int(steps), 1) + 1)
-            await transport.call(
-                "Input.dispatchMouseEvent",
-                session=session,
-                type="mouseMoved",
+            await self._mouse(
+                page,
+                "mouseMoved",
                 x=sx + (tx - sx) * ratio,
                 y=sy + (ty - sy) * ratio,
                 button="left",
                 buttons=1,
-                timeout=timeout,
             )
-        await transport.call(
-            "Input.dispatchMouseEvent",
-            session=session,
-            type="mouseReleased",
-            x=tx,
-            y=ty,
-            button="left",
-            buttons=0,
-            clickCount=1,
-            timeout=timeout,
+        await self._mouse(
+            page, "mouseReleased", x=tx, y=ty, button="left", buttons=0, click_count=1
         )
         page.last_used = time.monotonic()
         return {"page": page.page_id, "dragged": [str(ref), str(target_ref)]}
@@ -1391,29 +1422,13 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         budget = max(min(budget, 120.0), 0.1)
         started = time.monotonic()
         if ref is not None:
-            xpath = self._ref_xpath(page, str(ref))
-            condition = (
-                "(() => { const el = document.evaluate(__XPATH__, document, null,"
-                " XPathResult.FIRST_ORDERED_NODE_TYPE, null).singleNodeValue;"
-                " if (!el) return false; const r = el.getBoundingClientRect();"
-                " const cs = getComputedStyle(el);"
-                " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
-                "   && cs.display !== 'none'; })()"
-            ).replace("__XPATH__", json.dumps(xpath))
+            condition = _render_js(_WAIT_VISIBLE_JS, ref_xpath=self._ref_xpath(page, str(ref)))
             label = f"ref {ref}"
         elif selector:
-            condition = (
-                "(() => { const el = document.querySelector(__SELECTOR__);"
-                " if (!el) return false; const r = el.getBoundingClientRect();"
-                " const cs = getComputedStyle(el);"
-                " return !!(r.width && r.height) && cs.visibility !== 'hidden'"
-                "   && cs.display !== 'none'; })()"
-            ).replace("__SELECTOR__", json.dumps(str(selector)))
+            condition = _render_js(_WAIT_SELECTOR_JS, selector=str(selector))
             label = f"selector {selector}"
         else:
-            condition = (
-                "(() => document.body && document.body.innerText.includes(__TEXT__))()"
-            ).replace("__TEXT__", json.dumps(str(text)))
+            condition = _render_js(_WAIT_TEXT_JS, text=str(text))
             label = f"text {text!r}"
         while True:
             value = await self._eval_raw(
@@ -1446,21 +1461,16 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         if wanted == "attr" and not attr:
             raise ValueError("target='attr' needs the attribute name (attr=…)")
         page = self.page_for(session_id, page_id)
-        limit = int(self.config["snapshot_max_text_chars"])
-        attr_json = json.dumps(attr)
-        body = (
-            " const r = el.getBoundingClientRect();"
-            f" const limit = {limit};"
-            " return JSON.stringify({ok:true,"
-            " url: location.href,"
-            " text: String(el.innerText || el.textContent || '').slice(0, limit),"
-            " html: String(el.outerHTML || '').slice(0, limit),"
-            " value: el.value === undefined ? null : String(el.value),"
-            f" attr: {attr_json} === null ? null : el.getAttribute({attr_json}),"
-            " rect: {x: r.left, y: r.top, width: r.width, height: r.height},"
-            " tag: String(el.tagName).toLowerCase()});"
+        outcome = self._require_element(
+            await self._eval_element(
+                page,
+                str(ref),
+                _ELEMENT_INFO_JS,
+                limit=int(self.config["snapshot_max_text_chars"]),
+                attr=attr,
+            ),
+            str(ref),
         )
-        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
         page.url = str(outcome.get("url") or page.url)
         page.last_used = time.monotonic()
         result: dict[str, Any] = {
@@ -1504,21 +1514,10 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
         if wanted not in allowed:
             raise ValueError(f"state must be one of: {', '.join(sorted(allowed))}")
         page = self.page_for(session_id, page_id)
-        body = (
-            " const r = el.getBoundingClientRect();"
-            " const cs = getComputedStyle(el);"
-            " const visible = !!(r.width && r.height)"
-            "   && cs.visibility !== 'hidden' && cs.display !== 'none';"
-            " const tag = String(el.tagName).toLowerCase();"
-            " const editable = !el.disabled && !el.readOnly"
-            "   && (tag === 'input' || tag === 'textarea' || el.isContentEditable);"
-            " const states = {visible: visible, hidden: !visible,"
-            "   enabled: !el.disabled, disabled: !!el.disabled,"
-            "   checked: !!el.checked, unchecked: !el.checked,"
-            "   editable: editable, focused: document.activeElement === el};"
-            f" return JSON.stringify({{ok:true, value: !!states[{json.dumps(wanted)}]}});"
+        outcome = self._require_element(
+            await self._eval_element(page, str(ref), _ELEMENT_STATE_JS, state=wanted),
+            str(ref),
         )
-        outcome = self._require_element(await self._eval_element(page, str(ref), body), str(ref))
         page.last_used = time.monotonic()
         return {
             "page": page.page_id,
@@ -1846,6 +1845,44 @@ class _BrowserInteractionMixin(_BrowserManagerBase):
             text = detail.get("text") or detail.get("exception", {}).get("description")
             raise CdpError(f"page script failed: {text}")
         return result.get("result", {}).get("value")
+
+    async def _mouse(
+        self,
+        page: BrowserPage,
+        kind: str,
+        *,
+        x: float,
+        y: float,
+        button: str | None = None,
+        buttons: int | None = None,
+        click_count: int | None = None,
+        delta_x: float | None = None,
+        delta_y: float | None = None,
+    ) -> None:
+        """Dispatch ONE mouse event at a viewport point — the single CDP site.
+
+        ``kind`` is ``mousePressed`` / ``mouseReleased`` / ``mouseMoved`` /
+        ``mouseWheel``. Only the fields a caller passes are sent, so a click's
+        ``Input.dispatchMouseEvent`` payload stays exactly what it was before
+        the verbs were consolidated here.
+        """
+        params: dict[str, Any] = {"type": kind, "x": float(x), "y": float(y)}
+        if button is not None:
+            params["button"] = button
+        if buttons is not None:
+            params["buttons"] = int(buttons)
+        if click_count is not None:
+            params["clickCount"] = int(click_count)
+        if delta_x is not None:
+            params["deltaX"] = float(delta_x)
+        if delta_y is not None:
+            params["deltaY"] = float(delta_y)
+        await self._require_transport().call(
+            "Input.dispatchMouseEvent",
+            session=page.cdp_session,
+            timeout=float(self.config["op_timeout_s"]),
+            **params,
+        )
 
     async def _page_location(self, page: BrowserPage) -> dict[str, Any]:
         """The page's current URL and title (best effort — never raises)."""
