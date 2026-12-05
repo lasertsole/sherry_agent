@@ -11,6 +11,7 @@ escape hatch answers only when the config says so.
 from __future__ import annotations
 
 import asyncio
+import sys
 import base64
 import json
 import struct
@@ -151,6 +152,10 @@ def rig():
     config.update(
         {
             "enabled": 1,
+            # The fake launcher never starts anything, but ensure_started still
+            # resolves the executable first; a real path keeps this suite
+            # independent of a host Chromium install (CI has none).
+            "executable": sys.executable,
             "max_pages": 4,
             "op_timeout_s": 1.0,
             "nav_timeout_s": 1.0,
