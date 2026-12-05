@@ -11,8 +11,9 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../../client"
 
-# dpdm's own glob expansion can hang on this checkout (the same file set passed
-# explicitly finishes in seconds). Expand the glob here so the gate checks the
-# exact same 447 modules without depending on dpdm's internal walker.
-mapfile -t files < <(find app -type f \( -name '*.ts' -o -name '*.mjs' \) | sort)
-exec pnpm exec dpdm "${files[@]}" --circular --exit-code circular:1 --no-progress
+# Use the same entry as `pnpm run dpdm`: dpdm's own glob over `app/**/*.{ts,mjs}`
+# completes in seconds here, while passing the expanded file list through
+# pre-commit stalls for many minutes. Clear injected NODE_OPTIONS so WorkBuddy's
+# shell instrumentation cannot slow down the Node walker.
+export NODE_OPTIONS=
+exec pnpm run dpdm
