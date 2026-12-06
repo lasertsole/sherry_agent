@@ -121,7 +121,11 @@ TOOLS_TIMEOUTS: ToolsTimeoutsConfig = {
     "terminal_max_timeout_seconds": _int_env(os.environ, "TERMINAL_MAX_TIMEOUT_SECONDS", 600),
     "fd_write_threshold_bytes": 100_000,
     "user_terminal_timeout_seconds": 120,
-    "python_repl_timeout_seconds": 30,
+    # python_repl has no auto-background path (a killed child loses its state),
+    # so the bound is configurable instead of raised: the default stays 30 s,
+    # while PYTHON_REPL_TIMEOUT_SECONDS lets a deployment with long-running
+    # batch scripts opt into a larger wall clock.
+    "python_repl_timeout_seconds": _int_env(os.environ, "PYTHON_REPL_TIMEOUT_SECONDS", 30),
     "ptc_timeout_seconds": 120,
     "sandbox_bwrap_probe_timeout_seconds": 3,
     "message_search_max_session_chars": 100_000,

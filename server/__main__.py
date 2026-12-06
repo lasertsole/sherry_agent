@@ -9,6 +9,7 @@ import nest_asyncio
 from logs import init_logger
 from loguru import logger
 from config import STATIC_DIR, SRC_DIR
+from server.service.startup import assert_port_available
 from config import API_HOST, API_PORT
 from config.network_settings import get_network_setting
 from config.path import load_env
@@ -450,7 +451,8 @@ def main() -> None:
     # helper). Installing here keeps SIGTERM/SIGINT able to stop the process.
     _install_shutdown_handlers()
 
-    app.start(host=API_HOST, port=API_PORT)
+    assert_port_available(API_HOST, API_PORT)
+    app.start(host=API_HOST, port=API_PORT, _check_port=False)
 
 
 if __name__ == "__main__":

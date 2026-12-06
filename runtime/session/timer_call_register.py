@@ -66,14 +66,19 @@ class TimerCallRegister(SessionRegister):
             whether registration succeeded
         """
         if not (1 <= minutes <= 60):
-            logger.error(f"[timer_call_register] minutes must be between 1 and 60, got {minutes}")
+            logger.warning("[timer_call_register] invalid minutes={} (expected 1..60)", minutes)
             return False
 
         args = args or {}
 
         with self._timers_lock:
             if name in self.session_id_to_timers.setdefault(session_id, {}):
-                logger.warning(
+                # Re-arming an already-live timer is the normal path (a resumed
+                # or re-entered turn re-registers): refuse the duplicate, keep
+                # the live generation, and leave a trace at DEBUG only. A
+                # WARNING per turn flooded the log (measured: every turn for
+                # the heartbeat timer).
+                logger.debug(
                     f"[timer_call_register] {name} is already registered in session {session_id}"
                 )
                 return False
@@ -128,7 +133,7 @@ class TimerCallRegister(SessionRegister):
 
             timer = timers.pop(name, None)
             if timer is None:
-                logger.warning(
+                logger.debug(
                     f"[timer_call_register] {name} already removed from session {session_id}"
                 )
                 return False

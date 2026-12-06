@@ -410,7 +410,16 @@ _BLOCKED_COMMANDS = [
     "rm -r /tmp/x",
 ]
 
-_ALLOWED_COMMANDS = ["ls -la", "git status", "echo hello", ["echo ok", "git status"]]
+_ALLOWED_COMMANDS = [
+    "ls -la",
+    "git status",
+    "echo hello",
+    ["echo ok", "git status"],
+    # A chained BENIGN delete is ordinary cleanup; the separator raises the
+    # bar only for a RECURSIVE rm (the old rule blocked this and forced a
+    # node workaround in a real task).
+    ["cd docs", "rm -f old.md"],
+]
 
 
 class TestDangerousCommandRegex:
@@ -460,6 +469,7 @@ class TestDangerousCommandRegex:
         assert pattern.flags & 2, "re.IGNORECASE expected"  # re.IGNORECASE == 2
         assert pattern.search("echo ok && rm -rf /")
         assert not pattern.search("git status")
+        assert not pattern.search("cd docs && rm -f old.md")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -408,7 +408,10 @@ DANGEROUS_COMMAND_REGEX = re.compile(
             r"mkfs",
             r"shutdown",
             r"reboot",
-            r"(\||&&|;)\s*(rm|shutdown|reboot|mkfs)",
+            # A separator only raises the bar for a RECURSIVE rm: `cd x && rm
+            # -f docs/a.md` is ordinary cleanup, while `echo ok && rm -rf /`
+            # stays blocked by the recursive alternative above and this one.
+            r"(\||&&|;)\s*(rm\s+-[a-z]*r|shutdown|reboot|mkfs)",
         ]
     ),
     re.IGNORECASE,

@@ -54,6 +54,43 @@ async def _seed_flow(flow_id: str, steps: list[dict], *, description: str = "goa
 
 
 # ---------------------------------------------------------------------------
+# an empty planner answer
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_an_empty_planner_answer_creates_no_flow(planner, isolated_db):
+    """An empty answer is refused by the parser — never persisted as a 0-step
+    flow that could not be re-planned under the same id."""
+    planner("[]")
+
+    out = await plan_mod.taskflow_plan.coroutine(
+        goal="ship the report", flow_id="flow-empty", session_id=_SESSION
+    )
+
+    assert out.startswith("Error: plan generation failed"), out
+    assert await store_sqlite.get_flow("flow-empty", _SESSION) is None
+
+
+@pytest.mark.asyncio
+async def test_planning_into_an_existing_empty_flow_names_the_way_out(planner, isolated_db):
+    """A 0-step flow created by taskflow(action='create') under the same id
+    used to answer every plan retry with "already planned: steps: 0"."""
+    await store_sqlite.create_flow(
+        "flow-empty-existing",
+        {"description": "goal", "steps": [], "results": []},
+        session_id=_SESSION,
+    )
+    planner("[]")
+
+    out = await plan_mod.taskflow_plan.coroutine(
+        goal="ship the report", flow_id="flow-empty-existing", session_id=_SESSION
+    )
+
+    assert "has 0 steps" in out and "update_steps" in out, out
+
+
+# ---------------------------------------------------------------------------
 # transitive invalidation (senpi-task's amendRun idea)
 # ---------------------------------------------------------------------------
 
