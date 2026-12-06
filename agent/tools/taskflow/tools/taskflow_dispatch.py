@@ -1,7 +1,10 @@
 """taskflow_dispatch: batch-dispatch one or more currently-ready steps.
 
 A step is dispatchable when its status is ``ready``, or when it is ``blocked``
-but its dependencies are now satisfied (every referenced step is ``done``).
+and its dependencies are satisfied (every referenced step is ``done``) — a
+blocked step with NO dependencies is decision-blocked (judge / a
+``budget_exhausted`` child) and re-dispatching it IS the supported retry, e.g.
+after ``update_steps`` rewrote its task.
 ALL ids are validated before any spawn, so an invalid request is all-or-nothing:
 it returns an ``Error:`` and mutates nothing. Spawns happen CONCURRENTLY through
 the shared, monkeypatchable ``_dispatch.dispatch_child`` seam, bounded by
@@ -56,7 +59,9 @@ async def taskflow_dispatch(
     """Dispatch one or more currently-ready steps of a flow (batch assignment).
 
     Each step must be ``ready``, or ``blocked`` with its dependencies already
-    satisfied. Every id is validated before anything spawns: an unknown id or a
+    satisfied OR with no dependencies at all (a decision-blocked step — the
+    judge parked it, or its child ended ``budget_exhausted``; re-dispatching it
+    is the retry). Every id is validated before anything spawns: an unknown id or a
     step that is already dispatched/done rejects the whole call and changes
     nothing. On success all steps become ``dispatched`` with their own child
     session key; the batch spawns concurrently and when one spawn fails the
@@ -153,12 +158,29 @@ async def _taskflow_dispatch_locked(
         if step is None:
             return f"Error: unknown step_id '{sid}'"
         status = step_status(step)
+        # A blocked step is dispatchable once its dependencies are satisfied OR
+        # when it has none (a decision-blocked step: the judge / a
+        # budget_exhausted child parked it). The latter is the RETRY path —
+        # without it a dep-less blocked step could never be re-dispatched, while
+        # the completion contract explicitly allows the agent to retry (after
+        # editing the task via update_steps) instead of only replanning.
         dispatchable = status == StepStatus.READY or (
-            status == StepStatus.BLOCKED
-            and bool(step.get("depends_on"))
-            and deps_satisfied(step, steps)
+            status == StepStatus.BLOCKED and deps_satisfied(step, steps)
         )
         if not dispatchable:
+            if status == StepStatus.BLOCKED:
+                # Name what is actually blocking the DAG instead of a bare
+                # "status=blocked" the model cannot act on.
+                pending = [
+                    dep
+                    for dep in (step.get("depends_on") or [])
+                    if dep not in by_id or step_status(by_id[dep]) != StepStatus.DONE
+                ]
+                return (
+                    f"Error: step_id '{sid}' is not dispatchable (status={status}): "
+                    f"waiting on upstream step(s) {', '.join(pending) or '(unknown)'} "
+                    "to reach done; resume each settled child, then dispatch again"
+                )
             return f"Error: step_id '{sid}' is not dispatchable (status={status})"
         policy = normalize_policy(step)
         if policy is not None and is_redispatch(step):

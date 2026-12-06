@@ -206,7 +206,7 @@ SPOT_DEFAULTS = [
     (TOOLS_TIMEOUTS, "web_search_timeout_seconds", 15),
     (TOOLS_TIMEOUTS, "terminal_timeout_seconds", 120),
     (TOOLS_TIMEOUTS, "fd_write_threshold_bytes", 100_000),
-    (TOOLS_TIMEOUTS, "python_repl_timeout_seconds", 30),
+    (TOOLS_TIMEOUTS, "python_repl_timeout_seconds", 120),
     (TOOLS_TIMEOUTS, "ptc_timeout_seconds", 120),
     (TOOLS_TIMEOUTS, "message_search_max_session_chars", 100_000),
     (TOOLS_TIMEOUTS, "skill_manage_max_skill_file_bytes", 1_048_576),
@@ -350,6 +350,17 @@ def test_model_backend_builder_falls_back_to_remote_default():
     built = _build_model_backend({"UNRELATED": "1"})
     assert built["ittt_model_local"] == 0
     assert built["vttt_model_local"] == 0
+
+
+def test_python_repl_timeout_matches_terminal_default():
+    """python_repl shares the terminal's foreground wall clock (no per-call knob)."""
+    assert (
+        TOOLS_TIMEOUTS["python_repl_timeout_seconds"] == TOOLS_TIMEOUTS["terminal_timeout_seconds"]
+    )
+    assert (
+        TOOLS_TIMEOUTS["python_repl_timeout_seconds"]
+        <= TOOLS_TIMEOUTS["terminal_max_timeout_seconds"]
+    )
 
 
 def test_frozenset_field_type():

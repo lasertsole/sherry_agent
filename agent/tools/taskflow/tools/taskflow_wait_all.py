@@ -25,6 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 from langchain_core.tools import tool
+from loguru import logger
 
 from config.features import TASKFLOW_INFRA
 from ..config import StepStatus
@@ -36,7 +37,7 @@ from ._retry import (
     spawn_replacement,
     wait_before_retry,
 )
-from ._shared import not_found_error, step_status
+from ._shared import deps_satisfied, not_found_error, step_status, steps_summary
 from agent.tools.pub_base import SessionId
 
 
@@ -90,6 +91,66 @@ def _settled(child_session_key: str) -> bool:
     return not is_live_unended_run(run)
 
 
+def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -> str:
+    """Diagnose an empty wait instead of answering with a bare no-op.
+
+    A flow can legitimately sit with nothing in flight — typically every step
+    ``blocked`` because a decision-blocked root (judge / ``budget_exhausted``
+    child) parked its dependents. The old one-line answer named neither the
+    state nor a way out, so the model kept calling wait_all (2026-12-06 Anon
+    run). Report the status counts and every actionable next step.
+    """
+    counts = steps_summary(steps)
+    # Same ordering/format as taskflow_resume's ``step_statuses`` line, so a
+    # model reading both tools sees one vocabulary.
+    counts_text = ",".join(f"{status}={counts[status]}" for status in counts)
+    ready_ids = [
+        str(step.get("step_id")) for step in steps if step_status(step) == StepStatus.READY
+    ]
+    retry_ids = [
+        str(step.get("step_id"))
+        for step in steps
+        if step_status(step) == StepStatus.BLOCKED and deps_satisfied(step, steps)
+    ]
+    waiting_ids = [
+        str(step.get("step_id"))
+        for step in steps
+        if step_status(step) == StepStatus.BLOCKED
+        and step.get("depends_on")
+        and not deps_satisfied(step, steps)
+    ]
+
+    actions: list[str] = []
+    if ready_ids:
+        actions.append(f"dispatch ready step(s) {ready_ids} with taskflow(action='dispatch')")
+    if retry_ids:
+        actions.append(
+            f"retry blocked step(s) {retry_ids} with taskflow(action='dispatch') "
+            "(their dependencies are satisfied) or rewrite them via taskflow(action='replan')"
+        )
+    if waiting_ids:
+        actions.append(
+            f"step(s) {waiting_ids} wait on upstream work — resume each settled child, "
+            "then dispatch again (or replan the blocked branch)"
+        )
+    if not steps:
+        actions.append("this flow has no steps; register them with taskflow(action='update_steps')")
+    elif flow_status not in {"failed", "cancelled"} and not (
+        counts.get(StepStatus.READY.value, 0)
+        or counts.get(StepStatus.BLOCKED.value, 0)
+        or counts.get(StepStatus.DISPATCHED.value, 0)
+    ):
+        actions.append("every step is terminal; close the flow with taskflow(action='finish')")
+
+    lines = [
+        f"TaskFlow wait_all: flow_id={flow_id}, no dispatched steps to wait for.",
+        f"  step_statuses: {counts_text}",
+    ]
+    if actions:
+        lines.append("  next: " + "; ".join(actions))
+    return "\n".join(lines)
+
+
 def _subscribe_settle_events(child_keys: list[str]) -> Any | None:
     """Subscribe to the keyed terminal-transition hub; None degrades to polling.
 
@@ -119,8 +180,8 @@ def _unsubscribe_settle_events(subscription: Any | None) -> None:
         )
 
         unsubscribe_run_terminal(subscription)
-    except Exception:  # noqa: S110 - a leaked subscription is only a wake hint
-        pass
+    except Exception as exc:  # noqa: S110 - a leaked subscription is only a wake hint
+        logger.debug("taskflow subscription cleanup failed: {}", exc)
 
 
 def _format_report(
@@ -268,6 +329,10 @@ async def taskflow_wait_all(
     is marked done with a failure-note result. Call taskflow_wait_all again to
     wait for the replacement child.
 
+    With NOTHING dispatched the call returns at once with the per-status counts
+    and the actionable next step (dispatch the ready / satisfied-blocked steps,
+    resume upstream children, a terminal flow → finish) — never a bare no-op.
+
     ``session_id`` is injected by the runtime and used only as the fallback
     requester for a replacement child when the flow has no creator key.
     """
@@ -291,7 +356,7 @@ async def taskflow_wait_all(
     ]
 
     if not targets:
-        return f"TaskFlow wait_all: flow_id={flow_id}, no dispatched steps to wait for."
+        return _no_targets_report(flow_id, steps, str(flow.get("status") or ""))
 
     interval = max(_MIN_POLL_INTERVAL_SECONDS, float(poll_interval_seconds))
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))

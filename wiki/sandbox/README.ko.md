@@ -79,7 +79,7 @@
 - **베어 실행은 기록됩니다**: 증거 원장 행이 `sandboxed: false`를 담고, 샌드박스 우회 승인 카드가 `⚠ UNSANDBOXED`와 그 의미를 표시합니다 — 승인하는 사람이 읽고, 나중에 원장을 감사해도 찾을 수 있습니다.
 - **폴백 경로(사용 가능한 백엔드 없음)**: 플랫폼에 백엔드가 없거나 정책이 `off`이거나 `probe()`가 실패한 경우 — terminal은 명령을 `" && "`로 연결하고 Git Bash가 있으면 그것을, 없으면 `shell=True`를 씁니다. python_repl은 `[sys.executable, "-c", script]`를 list로 띄웁니다. 메인 HITL 경로에서는 이 강등을 도구 실행 **전에** 승인하며, 헤드리스 턴은 자동 거부하고 하위 에이전트/백그라운드 호출과 PTC는 즉시 거부합니다(승인 경로 없음).
 - **`python_repl`의 이미지 반환**: 자식 프로세스가 `emit_image(path)`를 노출하고, 경로는 결과 엔벨로프에 실려 도구가 `native_image_content`를 통해 `[text, image_block]`을 반환합니다(`browser_screenshot`과 같은 능력 판정·축소) — 네이티브 비전이 없는 모델은 텍스트와 경로를 그대로 받습니다. 제한된 builtins에는 `open`/`__import__`가 없으므로 파일이 **이미 존재**해야 합니다(다른 도구가 썼거나 코드가 알려진 경로를 지정). 없으면 텍스트만 남고, REPL 스스로 차트를 만들 수는 없습니다(matplotlib import 불가).
-- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구 모두 30초 타임아웃(`TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`)을 강제하고 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
+- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구는 같은 포그라운드 제한 시간을 공유합니다(기본 120초: `TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`은 terminal의 기본값을 따름). 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
 - **오류 표면화**: `REQUIRED`인데 백엔드가 없으면 terminal은 `RuntimeError`를 `ToolException`으로 감싸고(`handle_tool_error=True`가 그대로 표면화), python_repl은 원시 `RuntimeError`를 그대로 던지며, PTC는 아무것도 spawn하기 전에 `status: "sandbox_unavailable"` 엔벨로프를 반환합니다.
 - **강등 로그**: 이번 호출이 샌드박스를 원했는데 백엔드가 없고 정책이 `off`가 아니면, `terminal` / `python_repl`은 정확히 한 줄의 loguru INFO를 남긴 뒤 샌드박스 없이 실행합니다 — 메인 HITL 경로에서는 샌드박스 우회 카드가 이미 표시·승인되었습니다:
 

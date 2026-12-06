@@ -17,6 +17,13 @@ def _int_env(env: Mapping[str, str], key: str, default: int, *, minimum: int = 1
     return value if value >= minimum else default
 
 
+#: The terminal's foreground default, resolved once so ``python_repl`` can
+#: share it: both tools expire on the same wall clock. ``TERMINAL_DEFAULT_
+#: TIMEOUT_SECONDS`` moves both; ``PYTHON_REPL_TIMEOUT_SECONDS`` pins the REPL
+#: separately.
+_TERMINAL_DEFAULT_TIMEOUT = _int_env(os.environ, "TERMINAL_DEFAULT_TIMEOUT_SECONDS", 120)
+
+
 class ToolsTimeoutsConfig(TypedDict):
     """Per-tool timeouts, retry budgets, and schema size limits."""
 
@@ -117,15 +124,17 @@ TOOLS_TIMEOUTS: ToolsTimeoutsConfig = {
     # being killed. TERMINAL_DEFAULT_TIMEOUT_SECONDS / TERMINAL_MAX_TIMEOUT_
     # SECONDS override both without a code change (the same pattern the local
     # daemon config uses).
-    "terminal_timeout_seconds": _int_env(os.environ, "TERMINAL_DEFAULT_TIMEOUT_SECONDS", 120),
+    "terminal_timeout_seconds": _TERMINAL_DEFAULT_TIMEOUT,
     "terminal_max_timeout_seconds": _int_env(os.environ, "TERMINAL_MAX_TIMEOUT_SECONDS", 600),
     "fd_write_threshold_bytes": 100_000,
     "user_terminal_timeout_seconds": 120,
-    # python_repl has no auto-background path (a killed child loses its state),
-    # so the bound is configurable instead of raised: the default stays 30 s,
-    # while PYTHON_REPL_TIMEOUT_SECONDS lets a deployment with long-running
-    # batch scripts opt into a larger wall clock.
-    "python_repl_timeout_seconds": _int_env(os.environ, "PYTHON_REPL_TIMEOUT_SECONDS", 30),
+    # python_repl has no auto-background path (a killed child loses its state)
+    # and no per-call knob, so its wall clock follows the terminal's default:
+    # one expiry duration for both tools. PYTHON_REPL_TIMEOUT_SECONDS still pins
+    # a deployment with long-running batch scripts to its own bound.
+    "python_repl_timeout_seconds": _int_env(
+        os.environ, "PYTHON_REPL_TIMEOUT_SECONDS", _TERMINAL_DEFAULT_TIMEOUT
+    ),
     "ptc_timeout_seconds": 120,
     "sandbox_bwrap_probe_timeout_seconds": 3,
     "message_search_max_session_chars": 100_000,

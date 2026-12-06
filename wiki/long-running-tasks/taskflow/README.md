@@ -413,11 +413,11 @@ async def taskflow(action="dispatch",
 
 
 
-Batch-dispatches one or more currently-ready steps. A step is dispatchable when `ready`, or `blocked` but its dependencies are now satisfied.
+Batch-dispatches one or more currently-ready steps. A step is dispatchable when `ready`, or `blocked` with its dependencies now satisfied — including a blocked step with NO dependencies, i.e. a decision-blocked step (the judge parked it, or its child ended `budget_exhausted`): re-dispatching it IS the supported retry (typically after `taskflow(action="update_steps")` rewrote its task).
 
 
 
-- **All-or-nothing validation**: every id is validated before any spawn. An unknown id, an already-dispatched/done step, or a blocked step with unsatisfied deps rejects the whole call with zero spawns.
+- **All-or-nothing validation**: every id is validated before any spawn. An unknown id, an already-dispatched/done step, or a blocked step with unsatisfied deps rejects the whole call with zero spawns; the refusal names the upstream step ids still not `done`.
 
 - **Mid-batch failure**: if a spawn fails mid-batch, already-spawned steps are persisted in one `update_flow` so no child is left unrecorded. The error names the failed and dispatched step ids.
 
@@ -451,6 +451,8 @@ Waits until this flow's dispatched child sessions settle (or a timeout). Polls O
 - An unknown/absent run is treated as settled (never hangs).
 
 - On timeout, returns a partial report with instructions to `taskflow(action="resume")` the settled children and call `wait_all` again.
+
+- With NOTHING dispatched it returns at once with the per-status counts and the actionable next step (dispatch the ready / satisfied-blocked steps, resume upstream children, finish a terminal flow) — never a bare no-op.
 
 - The registry seam (`get_run_by_child_session_key` / `is_live_unended_run`) is lazily imported and injectable for tests.
 

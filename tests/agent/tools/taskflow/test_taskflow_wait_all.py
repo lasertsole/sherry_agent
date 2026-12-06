@@ -10,7 +10,8 @@ interval, so no test sleeps for real wall-clock time unless it is proving the
 event path.
 
 Coverage:
-(a) no dispatched steps -> immediate "no dispatched" result
+(a) no dispatched steps -> immediate, with the status counts + next-action report
+    (an all-blocked decision-root flow is diagnosed, not a bare no-op)
 (b) a dispatched step whose run is None -> settled, no AttributeError
 (c) all runs not-live -> immediate settled report
 (d) one live run -> loop polls again and returns settled after it flips
@@ -49,10 +50,16 @@ class _Run:
         self.live = live
 
 
-def _step(step_id: str, status: StepStatus | str, child: str | None = None) -> dict:
+def _step(
+    step_id: str,
+    status: StepStatus | str,
+    child: str | None = None,
+    depends_on: list[str] | None = None,
+) -> dict:
     step: dict = {
         "step_id": step_id,
         "task": f"task-{step_id}",
+        "depends_on": list(depends_on or []),
         "status": status.value if isinstance(status, StepStatus) else status,
     }
     if child is not None:
@@ -121,6 +128,63 @@ async def test_no_dispatched_steps_returns_immediately(
     # Then it returns immediately without touching the registry
     assert "no dispatched" in out.lower()
     assert "Error" not in out
+    assert queried == []
+    assert live_checks == []
+    # ...and the answer is actionable, not a bare no-op: it reports the status
+    # counts and names every dispatchable step (the 2026-12-06 Anon run spun on
+    # the old one-liner while a 5-blocked flow had no visible way out).
+    assert "step_statuses: blocked=1,ready=1,dispatched=0,done=1" in out
+    assert "dispatch ready step(s) ['step-2']" in out
+    assert "retry blocked step(s) ['step-3']" in out
+
+
+@pytest.mark.asyncio
+async def test_all_blocked_report_names_the_retry_and_the_upstream(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A decision-blocked root parks the DAG; the report names both halves."""
+    queried, live_checks = _patch_registry(monkeypatch, {})
+    await _seed(
+        [
+            _step("phase1", StepStatus.BLOCKED),
+            _step("phase2", StepStatus.BLOCKED, depends_on=["phase1"]),
+        ]
+    )
+
+    out = await _wait()
+
+    assert "no dispatched" in out.lower()
+    assert "retry blocked step(s) ['phase1']" in out
+    assert "step(s) ['phase2'] wait on upstream work" in out
+    assert queried == []
+    assert live_checks == []
+
+
+@pytest.mark.asyncio
+async def test_terminal_flow_report_does_not_suggest_finish_again(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A failed/cancelled flow is already closed; never tell it to finish."""
+    queried, live_checks = _patch_registry(monkeypatch, {})
+    await _seed(
+        [
+            _step("step-1", StepStatus.DONE, child="c-done"),
+            _step("step-2", StepStatus.CANCELLED),
+        ]
+    )
+    flow = await store_sqlite.get_flow(FLOW, _SESSION)
+    assert flow is not None
+    await store_sqlite.update_flow(
+        FLOW,
+        flow["expected_revision"],
+        session_id=_SESSION,
+        status="cancelled",
+    )
+
+    out = await _wait()
+
+    assert "no dispatched" in out.lower()
+    assert "taskflow(action='finish')" not in out
     assert queried == []
     assert live_checks == []
 

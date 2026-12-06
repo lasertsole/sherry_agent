@@ -79,7 +79,7 @@
 - **裸跑会被记录**：证据账本里的命令行携带 `sandboxed: false`，而沙箱绕过审批卡片会标注 `⚠ UNSANDBOXED` 并说明含义 —— 人工审批时看得到，事后审计也查得到。
 - **回退路径（无可用后端）**：平台没有后端、策略为 `off` 或 `probe()` 失败时——terminal 用 `" && "` 拼接命令，有 Git Bash 就用它，否则退回 `shell=True`；python_repl 以 list 形式启动 `[sys.executable, "-c", script]`。主 HITL 路径会在工具执行**之前**批准这次降级；headless 回合则自动拒绝，子代理/后台调用与 PTC 直接拒绝（无审批路径）。
 - **`python_repl` 的图片返回**：子进程暴露 `emit_image(path)`；路径随结果信封回传，工具经 `native_image_content` 返回 `[text, image_block]`（与 `browser_screenshot` 同一套能力检测与缩放）——无原生视觉的模型仍拿到文本与路径。受限 builtins 没有 `open`/`__import__`，所以文件必须**已经存在**（由其它工具写出，或代码能说出已知路径）；文件缺失时降级为纯文本，REPL 自己生成不了图表（无法 import matplotlib）。
-- **所有路径都无条件执行**：`env=scrub_env()` 与 `cwd=str(ROOT_DIR)`（cwd 钳制）。两个工具都强制 30 秒超时（`TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT`），超时即杀死子进程；PTC 强制执行自己的 `ptc_timeout_seconds` 并对子进程组发 SIGKILL。
+- **所有路径都无条件执行**：`env=scrub_env()` 与 `cwd=str(ROOT_DIR)`（cwd 钳制）。两个工具共用同一个前台墙钟（默认 120 秒：`TERMINAL_TIMEOUT`，`PYTHON_REPL_TIMEOUT` 跟随 terminal 的默认值），超时即杀死子进程；PTC 强制执行自己的 `ptc_timeout_seconds` 并对子进程组发 SIGKILL。
 - **错误呈现**：`REQUIRED` 且无后端时，terminal 把 `RuntimeError` 包成 `ToolException`（经 `handle_tool_error=True` 原样呈现）；python_repl 直接抛出原始 `RuntimeError`；PTC 在派生子进程之前返回 `status: "sandbox_unavailable"` 信封。
 - **降级日志**：当这次调用想要沙箱、但后端不存在且策略不是 `off` 时，`terminal` / `python_repl` 记录恰好一条 loguru INFO，然后无沙箱执行——主 HITL 路径此前已经展示并批准了沙箱绕过卡：
 
