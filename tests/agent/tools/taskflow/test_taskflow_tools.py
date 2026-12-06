@@ -127,7 +127,14 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         actions = action_idempotency.get(name)
         if actions:
             expected["idempotent_actions"] = tuple(sorted(actions))
-        assert tool.metadata == expected, name
+        # ``ensure_tool_metadata`` fills the optional schema defaults when the
+        # tool is registered through ``build_main_tools``. The fill is
+        # legitimate and order-dependent (any earlier test that builds the real
+        # tool list leaves it on the module-level singleton), so compare the
+        # declared contract exactly and merely allow those defaults on top.
+        extras = set(tool.metadata) - set(expected)
+        assert extras <= {"destructive", "high_risk"}, (name, extras)
+        assert {key: tool.metadata[key] for key in expected} == expected, name
 
 
 def test_every_registered_tool_documents_its_actions():

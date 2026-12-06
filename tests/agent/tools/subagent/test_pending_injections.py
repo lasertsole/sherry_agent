@@ -8,6 +8,8 @@ Covers the four MUST-DO behaviors from the task spec:
 """
 
 import asyncio
+import sqlite3
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -200,3 +202,33 @@ async def test_concurrent_duplicate_run_id_enqueues_yield_single_row(tmp_path: P
     row = await store.get("run-abc-123")
     assert row is not None
     assert row.content == "subagent finished the task"
+
+
+@pytest.mark.asyncio
+async def test_mark_consumed_retries_a_transient_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A one-off ``database is locked`` must not lose the consume marker.
+
+    Losing it re-injects an already-delivered completion, so the write retries
+    the transient refusal instead of reporting ``consumed=False``.
+    """
+    store = PendingInjectionStore(db_path=tmp_path / "pending.db")
+    await store.enqueue(_make_injection())
+    real_connect = store.connect
+    calls = 0
+
+    @asynccontextmanager
+    async def flaky_connect():
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise sqlite3.OperationalError("database is locked")
+        async with real_connect() as db:
+            yield db
+
+    monkeypatch.setattr(store, "connect", flaky_connect)
+
+    assert await store.mark_consumed("run-abc-123") is True
+    assert calls == 2
+    assert await store.list_pending() == []

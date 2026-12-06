@@ -69,7 +69,7 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
         "read",
     }
     assert todo.metadata["todo_update"] is True
-    assert todo.metadata == {
+    expected = {
         "scope": "main_only",
         "idempotent": False,
         "side_effect_scope": "session",
@@ -85,6 +85,14 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
         "compactable": False,
         "prune_summary": "todo",
     }
+    # ``ensure_tool_metadata`` completes the optional schema fields when the
+    # tool is registered through ``build_main_tools``. That fill is legitimate
+    # and order-dependent (a test that builds the real tool list first leaves
+    # it on the module-level singleton), so the declared contract is compared
+    # exactly while those schema defaults are merely allowed on top.
+    extras = set(todo.metadata) - set(expected)
+    assert extras <= {"destructive", "delegation_pressure", "high_risk"}, extras
+    assert {key: todo.metadata[key] for key in expected} == expected
 
 
 def test_todo_description_includes_e2_rules_exactly_once():

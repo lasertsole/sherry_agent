@@ -491,3 +491,71 @@ def test_a_registry_error_in_the_outcome_read_does_not_flip_the_state(
     monkeypatch.setattr(todo_service, "_get_run_by_child_session_key", _boom)
 
     assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "finished"
+
+
+@pytest.mark.asyncio
+async def test_concurrent_adds_leave_exactly_one_verify():
+    """Two overlapping ``todo(action="add")`` calls must not insert two [VERIFY] rows.
+
+    Regression for the GIC run ("系统插入了重复的 [VERIFY]"): normalization is
+    a read-then-insert, so two mutations interleaved between the read and the
+    insert each appended their own verify todo.
+    """
+
+    async def add(content: str) -> None:
+        # Yield once between the work-row insert and the normalization read so
+        # both calls reach ``_normalize_verify`` before either inserts.
+        await asyncio.sleep(0)
+        await todo_service.TodoService.add_todo(_SID, content=content)
+
+    await asyncio.gather(add("a"), add("b"))
+
+    rows = await _rows()
+    assert len([t for t in rows if todo_service.is_verify_todo(t)]) == 1
+    assert sorted(t["content"] for t in rows if not todo_service.is_verify_todo(t)) == [
+        "a",
+        "b",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_mutations_on_one_session_are_serialized(monkeypatch: pytest.MonkeyPatch):
+    """Two todo mutations of one session must never enter the store together.
+
+    The verify row is a read-then-insert, so unserialized mutations can both
+    pass the check. This test blocks the FIRST mutation inside ``store.add_todo``
+    and asserts the second has not reached the store yet.
+    """
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    active = 0
+    overlapped = False
+    real_add = todo_store.add_todo
+
+    async def gated_add(session_id, todo, **kwargs):
+        nonlocal active, overlapped
+        active += 1
+        if active > 1:
+            overlapped = True
+        try:
+            if not entered.is_set():
+                entered.set()
+                await release.wait()
+            return await real_add(session_id, todo, **kwargs)
+        finally:
+            active -= 1
+
+    monkeypatch.setattr(todo_store, "add_todo", gated_add)
+
+    first = asyncio.create_task(todo_service.TodoService.add_todo(_SID, content="a"))
+    await asyncio.wait_for(entered.wait(), timeout=5)
+    second = asyncio.create_task(todo_service.TodoService.add_todo(_SID, content="b"))
+    await asyncio.sleep(0.05)
+
+    assert not overlapped, "mutations for one session entered the store concurrently"
+    release.set()
+    await asyncio.gather(first, second)
+
+    rows = await _rows()
+    assert len([t for t in rows if todo_service.is_verify_todo(t)]) == 1
+    assert sorted(t["content"] for t in rows if not todo_service.is_verify_todo(t)) == ["a", "b"]

@@ -35,7 +35,7 @@ import asyncio
 import sqlite3
 import time
 from abc import ABC, abstractmethod
-from collections.abc import AsyncGenerator, MutableMapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, MutableMapping
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -214,3 +214,70 @@ class BaseSQLiteRepository(ABC):
             finally:
                 conn.close()
             ns["_sync_tables_ready"] = True
+
+
+# ── transient-lock retry ────────────────────────────────────────────────────
+#
+# SQLite's busy handler is UNFAIR: it sleeps up to 100 ms between attempts, so
+# under a burst of same-loop writers one statement can still return
+# SQLITE_BUSY after the 5 s busy_timeout already elapsed. In the GIC run
+# (2026-12-06) that dropped three best-effort writes — a run record, a steering
+# ``mark_consumed``, an evidence-row insert. A short bounded retry turns those
+# bursts into a few extra milliseconds instead of a lost row. Only the
+# transient lock is retried; every other error propagates unchanged.
+
+#: Delays between attempts; the length sets the retry count (3 retries here).
+LOCK_RETRY_DELAYS_S: tuple[float, ...] = (0.05, 0.15, 0.35)
+
+
+def is_locked_error(exc: BaseException) -> bool:
+    """True for SQLite's transient ``database is locked`` refusal."""
+    return isinstance(exc, sqlite3.OperationalError) and "locked" in str(exc).lower()
+
+
+def retry_on_locked_sync[T](
+    operation: Callable[[], T],
+    *,
+    delays: tuple[float, ...] = LOCK_RETRY_DELAYS_S,
+) -> T:
+    """Run ``operation`` once, retrying ONLY a transient lock with backoff."""
+    attempts = len(delays) + 1
+    for attempt in range(attempts):
+        try:
+            return operation()
+        except sqlite3.OperationalError as exc:
+            if not is_locked_error(exc) or attempt == attempts - 1:
+                raise
+            delay = delays[attempt]
+            logger.debug(
+                "SQLite write locked (attempt {}/{}); retrying in {}s",
+                attempt + 1,
+                attempts,
+                delay,
+            )
+            time.sleep(delay)
+    raise AssertionError("unreachable: the final attempt re-raises")
+
+
+async def retry_on_locked[T](
+    operation: Callable[[], Awaitable[T]],
+    *,
+    delays: tuple[float, ...] = LOCK_RETRY_DELAYS_S,
+) -> T:
+    """Async twin of :func:`retry_on_locked_sync`."""
+    attempts = len(delays) + 1
+    for attempt in range(attempts):
+        try:
+            return await operation()
+        except sqlite3.OperationalError as exc:
+            if not is_locked_error(exc) or attempt == attempts - 1:
+                raise
+            delay = delays[attempt]
+            logger.debug(
+                "SQLite write locked (attempt {}/{}); retrying in {}s",
+                attempt + 1,
+                attempts,
+                delay,
+            )
+            await asyncio.sleep(delay)
+    raise AssertionError("unreachable: the final attempt re-raises")

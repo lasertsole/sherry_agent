@@ -42,6 +42,7 @@ from loguru import logger
 from config.features import EVIDENCE_CROSS_SESSION_STALENESS, EVIDENCE_LEDGER
 from config.path import resolve_evidence_ledger_path
 from .path_utils import session_workspace_root
+from .sqlite_store import retry_on_locked_sync
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS evidence_events (
@@ -190,8 +191,9 @@ class EvidenceLedger:
         flow_id = payload.get("flow_id")
         if not flow_id:
             flow_id = _active_flow_id(str(payload.get("session_id") or ""))
-        try:
-            cursor = conn.execute(
+
+        def _write() -> sqlite3.Cursor:
+            return conn.execute(
                 """
                 INSERT OR IGNORE INTO evidence_events
                     (timestamp, session_id, event, file_path, command, status,
@@ -212,6 +214,12 @@ class EvidenceLedger:
                     flow_id,
                 ),
             )
+
+        try:
+            # The row is INSERT OR IGNORE (idempotent), so a transient lock can
+            # be retried safely — dropping it would erase verification evidence
+            # a finish gate reads.
+            cursor = retry_on_locked_sync(_write)
         except sqlite3.Error:
             logger.warning("evidence ledger insert failed (fail-open)", exc_info=True)
             return False
