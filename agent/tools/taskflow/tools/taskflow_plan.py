@@ -177,6 +177,17 @@ async def taskflow_plan(
                 f"Error: flow_id '{flow_id}' already exists and is terminal "
                 f"(status={existing['status']}); pass another flow_id to plan new work"
             )
+        if not existing["state"].get("steps"):
+            # An EMPTY non-terminal flow (typically created by
+            # taskflow(action='create') under the same id) used to answer every
+            # plan retry with "already planned (idempotent): steps: 0" — a dead
+            # end that could never run. Name the way out.
+            return (
+                f"Error: flow_id '{flow_id}' already exists but has 0 steps "
+                f"(status={existing['status']}); nothing was planned. Register the steps "
+                "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
+                "the empty flow and plan again."
+            )
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
@@ -244,6 +255,17 @@ async def taskflow_plan(
             return (
                 f"Error: flow_id '{flow_id}' already exists and is terminal "
                 f"(status={existing['status']}); pass another flow_id to plan new work"
+            )
+        if not existing["state"].get("steps"):
+            # An EMPTY non-terminal flow (typically created by
+            # taskflow(action='create') under the same id) used to answer every
+            # plan retry with "already planned (idempotent): steps: 0" — a dead
+            # end that could never run. Name the way out.
+            return (
+                f"Error: flow_id '{flow_id}' already exists but has 0 steps "
+                f"(status={existing['status']}); nothing was planned. Register the steps "
+                "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
+                "the empty flow and plan again."
             )
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "

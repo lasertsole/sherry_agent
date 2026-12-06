@@ -472,12 +472,40 @@ async def consume_ws_ticket(ticket: str) -> bool:
 _cleanup_thread: threading.Thread | None = None
 
 
+def _prune_expired_blacklist_once() -> int:
+    """Run one expired-blacklist prune on a PRIVATE event loop.
+
+    ``asyncio.run`` is deliberately NOT used here. ``server/__main__`` calls
+    ``nest_asyncio.apply()`` (which replaces ``asyncio.run`` with a version
+    that first asks the CURRENT policy for a loop) and Robyn then installs
+    uvloop's policy, whose class was never patched. In this worker THREAD the
+    patched run therefore gets
+    ``RuntimeError: There is no current event loop in thread <name>`` BEFORE
+    the coroutine is awaited — every pass leaked a
+    ``coroutine 'cleanup_expired_blacklist' was never awaited`` RuntimeWarning
+    and the prune never ran (measured in the packaged backend, 2026-12-05).
+    A private loop depends on no policy (uvloop's included) and is closed here;
+    the coroutine is closed on failure so it can never be left unawaited.
+    """
+    loop = asyncio.new_event_loop()
+    coroutine = auth_store.cleanup_expired_blacklist()
+    try:
+        return int(loop.run_until_complete(coroutine))
+    except BaseException:
+        coroutine.close()
+        raise
+    finally:
+        loop.close()
+
+
 def start_blacklist_cleanup(interval_seconds: float = 300.0) -> None:
     """Start the once-per-process janitor that drops expired blacklist rows.
 
-    A daemon thread with its own short-lived loops: revoked tokens only matter
+    A daemon thread with its own private loops: revoked tokens only matter
     until their own ``exp``, so this is housekeeping — it must never block boot,
-    hold the server's loop, or delay shutdown.
+    hold the server's loop, or delay shutdown. The loop is private instead of
+    ``asyncio.run`` because of the nest_asyncio + uvloop policy clash (see
+    :func:`_prune_expired_blacklist_once`).
     """
 
     global _cleanup_thread
@@ -487,7 +515,9 @@ def start_blacklist_cleanup(interval_seconds: float = 300.0) -> None:
     def _run() -> None:
         while True:
             try:
-                asyncio.run(auth_store.cleanup_expired_blacklist())
+                removed = _prune_expired_blacklist_once()
+                if removed:
+                    logger.debug("auth: pruned {} expired blacklist row(s)", removed)
             except Exception:  # noqa: BLE001 — housekeeping must not kill the thread
                 logger.debug("auth: blacklist cleanup failed", exc_info=True)
             time.sleep(interval_seconds)

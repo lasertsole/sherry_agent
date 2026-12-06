@@ -170,7 +170,7 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
                 )
 
     def _start_heartbeat(self, session_id: str) -> None:
-        timer_call_register.register(
+        started = timer_call_register.register(
             session_id=session_id,
             name=_TIMER_NAME,
             callback=self._check_progress,
@@ -178,14 +178,20 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
             minutes=self.heartbeat_interval_minutes,
             execute_now=True,
         )
-        logger.debug(
-            "[HeartbeatStaleness] started heartbeat for session={} "
-            "(interval={}min, idle_cycles={}, tool_cycles={})",
-            session_id,
-            self.heartbeat_interval_minutes,
-            self.stale_cycles_idle,
-            self.stale_cycles_in_tool,
-        )
+        if started:
+            logger.debug(
+                "[HeartbeatStaleness] started heartbeat for session={} "
+                "(interval={}min, idle_cycles={}, tool_cycles={})",
+                session_id,
+                self.heartbeat_interval_minutes,
+                self.stale_cycles_idle,
+                self.stale_cycles_in_tool,
+            )
+        else:
+            logger.debug(
+                "[HeartbeatStaleness] heartbeat already running for session={} (re-armed)",
+                session_id,
+            )
 
     def _stop_heartbeat(self, session_id: str) -> None:
         timer_call_register.unregister(session_id, _TIMER_NAME)

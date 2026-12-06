@@ -24,7 +24,7 @@ processes), dynamic secret detection, and logging of filtered variable names
 import os
 import re
 
-__all__ = ["SHERRY_SECRET_NAMES", "scrub_env"]
+__all__ = ["SHERRY_SECRET_NAMES", "scrub_env", "strip_proxy_env"]
 
 # Substrings that indicate a secret. Matched case-insensitively against the
 # variable NAME. Note: sherry's own keys use ``API_KEY`` (with underscore),
@@ -113,6 +113,16 @@ _HIJACK_KEYS = frozenset(
         "PYTHONPATH",
         "PYTHONSTARTUP",
         "PYTHONHOME",
+        # ``NODE_OPTIONS`` is the Node equivalent of ``PYTHONSTARTUP``: a
+        # ``--require``/``--import`` value loads arbitrary code into EVERY
+        # node child. Measured on this host (2026-12-06): a host agent's
+        # safe-delete preload shim (``node-safe-delete-shim.cjs``) rode into
+        # ``nuxt build`` through the inherited ``NODE_OPTIONS`` and aborted the
+        # build's own ``.output`` cleanup with
+        # ``SAFE_DELETE_BULK_CONFIRM_REQUIRED`` — a build failure that no
+        # toolchain choice could fix. Nothing legitimate needs to hand the
+        # agent's children a preload module.
+        "NODE_OPTIONS",
         "BASH_ENV",
         "ENV",
         "ZDOTDIR",
@@ -217,3 +227,19 @@ def scrub_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
         else:
             safe_env[name] = value
     return safe_env
+
+
+#: Proxy variables a child may inherit from the host tool that launched Sherry.
+#: ``strip_proxy_env`` removes them for ONE retry of a git network command
+#: whose first attempt failed through the proxy (measured 2026-12-06: a host
+#: agent's loopback HTTP proxy answered HTTPS with
+#: ``gnutls_handshake() failed: The TLS connection was non-properly
+#: terminated``, while the same push succeeded with the proxy variables
+#: unset). Only the retry drops them — a deployment behind a real corporate
+#: proxy needs the variables on the first attempt.
+_PROXY_ENV_NAMES = frozenset({"http_proxy", "https_proxy", "all_proxy", "no_proxy"})
+
+
+def strip_proxy_env(base_env: dict[str, str]) -> dict[str, str]:
+    """Return a copy of *base_env* without proxy variables (any capitalization)."""
+    return {name: value for name, value in base_env.items() if name.lower() not in _PROXY_ENV_NAMES}

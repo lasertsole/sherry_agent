@@ -230,6 +230,7 @@ class TestHijackVectors:
         "ZDOTDIR",
         "PERL5OPT",
         "RUBYOPT",
+        "NODE_OPTIONS",
     )
 
     @pytest.mark.parametrize("name", HIJACK_VARS)
@@ -291,3 +292,31 @@ class TestLoaderVariables:
         env = scrub_env({"PYTHONPATH": "/tmp/attacker", "PATH": "/usr/bin"})
 
         assert env == {"PATH": "/usr/bin"}
+
+
+class TestProxyStrip:
+    """``strip_proxy_env``: the one-shot fallback for a failed git network call."""
+
+    def test_strips_every_capitalization(self):
+        env = {
+            "PATH": "/usr/bin",
+            "HTTP_PROXY": "http://127.0.0.1:35963",
+            "https_proxy": "http://127.0.0.1:35963",
+            "ALL_PROXY": "http://127.0.0.1:35963",
+            "no_proxy": "localhost",
+        }
+
+        assert env_scrub.strip_proxy_env(env) == {"PATH": "/usr/bin"}
+
+    def test_keeps_ordinary_vars_and_does_not_mutate_input(self):
+        env = {"PATH": "/usr/bin", "HTTPS_PROXY": "http://p"}
+
+        stripped = env_scrub.strip_proxy_env(env)
+
+        assert stripped == {"PATH": "/usr/bin"}
+        assert env["HTTPS_PROXY"] == "http://p"
+
+    def test_an_env_without_proxies_is_unchanged(self):
+        env = {"PATH": "/usr/bin", "HOME": "/root"}
+
+        assert env_scrub.strip_proxy_env(env) == env

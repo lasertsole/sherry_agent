@@ -36,9 +36,9 @@
 
 2つの層と1つのゲート — それに加えてファイルツール独自のパス防御スタック:
 
-- **L1. 環境変数洗浄**(`scrub_env`): 無条件、すべての生成時点で実行。人間が `sandbox=False` を承認した場合でも例外なし。機密名の変数を除去するだけでなく、**起動フック変数**(`PYTHONPATH`、`BASH_ENV`、`ENV` など)を自身の許可リストより高い優先度でブロックし、親環境を設定した者に選ばれたスクリプトの読み込みやモジュールの import を子プロセスに許しません。ローダー変数(`LD_PRELOAD`、`LD_LIBRARY_PATH` など)は `SHERRY_STRICT_ENV_HIJACK=1` のときだけブロックします——コンテナランタイムが実際に設定し、除去するとすべての子プロセスが起動しなくなるためです。
+- **L1. 環境変数洗浄**(`scrub_env`): 無条件、すべての生成時点で実行。人間が `sandbox=False` を承認した場合でも例外なし。機密名の変数を除去するだけでなく、**起動フック変数**(`PYTHONPATH`、`BASH_ENV`、`ENV`、`NODE_OPTIONS` など)を自身の許可リストより高い優先度でブロックし、親環境を設定した者に選ばれたスクリプトの読み込みやモジュールの import を子プロセスに許しません。ローダー変数(`LD_PRELOAD`、`LD_LIBRARY_PATH` など)は `SHERRY_STRICT_ENV_HIJACK=1` のときだけブロックします——コンテナランタイムが実際に設定し、除去するとすべての子プロセスが起動しなくなるためです。
 - **L2. OS ネイティブサンドボックス**: Linux は bubblewrap、macOS は Seatbelt、Windows は **AppContainer**(ユーザーごとのパッケージ SID が許可された書き込みルートだけに到達できる) + **制限トークン**(全特権を除去) + **Job Object**(プロセス/メモリ上限、kill-on-close)——書き込み封じ込め、読み取り分離、任意のネットワーク遮断([§2](isolation/README.ja.md#2-os-ネイティブサンドボックスバックエンド-l2)参照)。
-- **人間の承認ゲート**: サーバー側の `sandbox=False` によるバイパスはメインセッションでのみ可能で、HITL インタラプトを通ります。モデルは要求できません: `terminal` と `python_repl` の呼び出しスキーマに `sandbox` フィールドはなく(2026-11-09 監査 H2)、ポリシーはサーバーが保持します。
+- **人間の承認ゲート**: サーバー側の `sandbox=False` によるバイパスはメインセッションでのみ可能で、HITL インタラプトを通ります。モデルは要求できません: `terminal` と `python_repl` の呼び出しスキーマに `sandbox` フィールドはなく(2026-11-09 監査 H2)、ポリシーはサーバーが保持します。 ユーザーがセッションを**完全アクセス**に切り替えた場合、そこから派生した子エージェントはその選択を継承します(spawn 時に `sandbox_operator` を付与)。OS バックエンドのないホストでも子エージェントが AUTO 降格を利用できます——そのセッションの承認ゲートはユーザー自身が外しているためです。
 - **PTC (`execute_code`)**: executor 専用で `sandbox` フラグを持たないため、常にサンドボックスを要求します — 子 argv は同じ L2 バックエンドで包まれます。`SANDBOX_POLICY=required` と `auto` はバックエンドがない場合に実行を拒否します——PTC には HITL 経路がないため降格しません（明示的な `off` のときだけサンドボックスなしで実行。 [分離 §2](isolation/README.ja.md#2-os-ネイティブサンドボックスバックエンド-l2)参照）。
 - **ファイルツールのパスゲート**([分離 §5–§7](isolation/README.ja.md#5-外部ファイルパスゲートファイルツール)): `resolve_project_path()` の3つの構造ゲートと `O_NOFOLLOW` I/O、仮想パス描画、検索コンテインメント、6段階の外部パス承認フロー、そして `PathGuard` ミドルウェアのスクリーニング。
 
@@ -79,7 +79,7 @@
 - **裸実行は記録される**: 証拠台帳の行は `sandboxed: false` を運び、サンドボックス迂回の承認カードは `⚠ UNSANDBOXED` とその意味を明示します — 承認する人に見え、後から台帳を監査しても見つかります。
 - **フォールバック経路(利用可能なバックエンドなし)**: プラットフォームにバックエンドが無い、ポリシーが `off`、または `probe()` が失敗した場合 — terminal はコマンドを `" && "` で連結し、Git Bash があればそれを使い、無ければ `shell=True` で起動します。python_repl は `[sys.executable, "-c", script]` を list として起動します。メインの HITL 経路では、この降格をツール実行**前**に承認します。ヘッドレスのターンは自動拒否し、サブエージェント/バックグラウンド呼び出しと PTC は拒否します(承認経路なし)。
 - **`python_repl` からの画像**: 子プロセスは `emit_image(path)` を公開し、パスは結果エンベロープに載り、ツールは `native_image_content` 経由で `[text, image_block]` を返します（`browser_screenshot` と同じ能力判定と縮小）——ネイティブ視覚を持たないモデルにはテキストとパスが残ります。制限付き builtins には `open`/`__import__` が無いため、ファイルは**既に存在**している必要があります（別ツールが書き出したか、コードが既知のパスを指す）。欠けていればテキストのみに降格し、REPL 自身はチャートを生成できません（matplotlib を import できない）。
-- **すべての経路で無条件**: `env=scrub_env()` と `cwd=str(ROOT_DIR)`(cwd 固定)。両ツールとも30秒のタイムアウト(`TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT`)を強制し、期限切れで子を kill します。PTC は自前の `ptc_timeout_seconds` を強制し、子のプロセスグループへ SIGKILL します。
+- **すべての経路で無条件**: `env=scrub_env()` と `cwd=str(ROOT_DIR)`(cwd 固定)。両ツールは同じフォアグラウンドの制限時間を共有します(既定 120 秒: `TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT` は terminal の既定値に従う)。期限切れで子を kill します。PTC は自前の `ptc_timeout_seconds` を強制し、子のプロセスグループへ SIGKILL します。
 - **エラーの表面化**: `REQUIRED` でバックエンドがない場合、terminal は `RuntimeError` を `ToolException` に包み(`handle_tool_error=True` がそのまま表面化)、python_repl は生の `RuntimeError` をそのまま投げ、PTC は何も spawn する前に `status: "sandbox_unavailable"` エンベロープを返します。
 - **降格ログ**: この呼び出しがサンドボックスを望んでいたのにバックエンドがなく、ポリシーが `off` でない場合、`terminal` / `python_repl` はちょうど1件の loguru INFO を記録してからサンドボックスなしで実行します — メインの HITL 経路ではサンドボックス迂回カードがすでに表示・承認されています:
 

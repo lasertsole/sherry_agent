@@ -5,14 +5,16 @@ heartbeat_staleness) and a SLOW liveness sweep that FAILS flows idle for hours
 (``sweeper._liveness_sweep``). This module adds the missing TASK-level layer:
 
 * a fast **stale heartbeat** notice (10 min by default, well below the hours-long
-  liveness cutoff) — a flow that stopped sending updates is flagged early;
+  liveness cutoff) — a flow that stopped sending updates is flagged early. A
+  flow with a DISPATCHED step is exempt: its child owns progress and its own
+  heartbeat/run timeout covers that window (a long build is not a stall);
 * three **deadlock** signals, all derived from state already in ``state_json``:
   1. a step re-dispatched ``deadlock_tool_fail_count`` times, still non-terminal
      and with no judge feedback → suspected same-args tool-failure loop;
   2. a step re-dispatched ``deadlock_judge_fail_count`` times WITH judge feedback
      → suspected judge-retry loop;
   3. a flow whose ``updated_at`` has not moved for ``deadlock_no_progress_s`` →
-     no-progress stall.
+     no-progress stall (same dispatched-step exemption as the heartbeat).
 
 Fail-open contract
 ------------------
@@ -86,6 +88,19 @@ def _steps(flow: dict) -> list[dict]:
     return [step for step in steps if isinstance(step, dict)]
 
 
+def _has_in_flight_step(flow: dict) -> bool:
+    """True when a dispatched step owns the flow's progress right now.
+
+    While a step's child runs, the flow's own ``updated_at`` cannot move: a long
+    build / full test suite is legitimate work, not a stall (measured
+    2026-12-07: "flow ... has not been updated for 628s" fired twice while the
+    task really was running its build, then printed PASS). The child's own
+    heartbeat-staleness check and its frozen run timeout own that case, so the
+    flow-level heartbeat / no-progress notices must stay quiet here.
+    """
+    return any(str(step.get("status") or "") == "dispatched" for step in _steps(flow))
+
+
 def _retry_count(step: dict) -> int:
     try:
         return max(0, int(step.get("retry_count") or 0))
@@ -124,9 +139,13 @@ def scan_tasks(
         if not flow_id:
             continue
         age = current - _updated_at(flow)
+        # A dispatched step means a child owns the flow's progress: the flow
+        # cannot stamp updates while the child builds/tests, so the flow-level
+        # heartbeat and no-progress notices are false alarms in that window.
+        in_flight = _has_in_flight_step(flow)
 
         # Stale heartbeat — early notice, never fails the flow.
-        if hb > 0 and age > hb:
+        if not in_flight and hb > 0 and age > hb:
             alerts.append(
                 WatchdogAlert(
                     flow_id,
@@ -137,7 +156,7 @@ def scan_tasks(
             )
 
         # No-progress stall (only meaningful when longer than heartbeat).
-        if no_progress > 0 and age > no_progress:
+        if not in_flight and no_progress > 0 and age > no_progress:
             alerts.append(
                 WatchdogAlert(
                     flow_id,

@@ -138,7 +138,9 @@ def _merge_steps(
             return None, (
                 f"Error: step '{sid}' (status={old_status}) cannot become status={new_status}. "
                 "A skipped step is reopened with status=ready; a dispatched step is "
-                "completed through taskflow(action='resume'); a done step is final"
+                "completed through taskflow(action='resume'); a READY step the main session "
+                "executed itself is completed through taskflow(action='complete_step'); "
+                "a done step is final"
             )
         if old_status in (StepStatus.DISPATCHED.value, StepStatus.DONE.value):
             old_key = str(old.get("child_session_key") or "").strip()

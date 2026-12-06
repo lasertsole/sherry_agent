@@ -23,7 +23,11 @@ import threading
 
 from loguru import logger
 
-from agent.tools.pub_base.sqlite_store import BaseSQLiteRepository
+from agent.tools.pub_base.sqlite_store import (
+    BaseSQLiteRepository,
+    retry_on_locked,
+    retry_on_locked_sync,
+)
 from config.path import resolve_registry_db_path
 from config.features import SUBAGENT_INFRA
 from ..types.registry import (
@@ -105,21 +109,27 @@ _ensure_tables_sync = _repository.ensure_tables_sync
 async def save_runs_to_sqlite(runs: dict[str, SubagentRunRecord]) -> None:
     """Full-sync write: incrementally upsert all run records, then delete run_ids absent from the snapshot."""
     await ensure_db()
-    async with _connect() as db:
-        for run_id, run in runs.items():
-            await db.execute(
-                "INSERT OR REPLACE INTO subagent_runs (run_id, data) VALUES (?, ?)",
-                (run_id, _serialize_run(run)),
-            )
-        if runs:
-            placeholders = ",".join("?" for _ in runs)
-            await db.execute(
-                f"DELETE FROM subagent_runs WHERE run_id NOT IN ({placeholders})",
-                tuple(runs.keys()),
-            )
-        else:
-            await db.execute("DELETE FROM subagent_runs")
-        await db.commit()
+
+    async def _write() -> None:
+        async with _connect() as db:
+            for run_id, run in runs.items():
+                await db.execute(
+                    "INSERT OR REPLACE INTO subagent_runs (run_id, data) VALUES (?, ?)",
+                    (run_id, _serialize_run(run)),
+                )
+            if runs:
+                placeholders = ",".join("?" for _ in runs)
+                await db.execute(
+                    f"DELETE FROM subagent_runs WHERE run_id NOT IN ({placeholders})",
+                    tuple(runs.keys()),
+                )
+            else:
+                await db.execute("DELETE FROM subagent_runs")
+            await db.commit()
+
+    # Idempotent (INSERT OR REPLACE + delete-absent), so a whole-pass retry
+    # after a transient lock is safe.
+    await retry_on_locked(_write)
 
 
 async def load_runs_from_sqlite() -> dict[str, SubagentRunRecord]:
@@ -150,15 +160,21 @@ def upsert_run_sync(run: SubagentRunRecord) -> None:
     """
     try:
         _ensure_tables_sync()
-        conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
-        try:
-            conn.execute(
-                "INSERT OR REPLACE INTO subagent_runs (run_id, data) VALUES (?, ?)",
-                (run.run_id, _serialize_run(run)),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+
+        def _write() -> None:
+            conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO subagent_runs (run_id, data) VALUES (?, ?)",
+                    (run.run_id, _serialize_run(run)),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        # A completion burst can outlive the busy_timeout (SQLite's busy
+        # handler is unfair); a bounded retry keeps the restart-recovery row.
+        retry_on_locked_sync(_write)
     except Exception as e:
         logger.warning("Failed to sync-upsert run {} to SQLite: {}", run.run_id, e)
 
@@ -175,15 +191,19 @@ def save_settle_wake_state(state: dict) -> None:
     """Synchronously save settle-wake state to SQLite."""
     try:
         _ensure_tables_sync()
-        conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
-        try:
-            conn.execute(
-                "INSERT OR REPLACE INTO settle_wake_state (id, data) VALUES (1, ?)",
-                (json.dumps(state),),
-            )
-            conn.commit()
-        finally:
-            conn.close()
+
+        def _write() -> None:
+            conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
+            try:
+                conn.execute(
+                    "INSERT OR REPLACE INTO settle_wake_state (id, data) VALUES (1, ?)",
+                    (json.dumps(state),),
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+        retry_on_locked_sync(_write)
     except Exception as e:
         logger.debug("Failed to save settle-wake state: {}", e)
 

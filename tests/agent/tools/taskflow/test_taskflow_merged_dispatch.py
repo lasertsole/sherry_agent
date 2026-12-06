@@ -357,13 +357,14 @@ def test_metadata_is_the_contract_surface():
         "plan",
         "update_steps",
         "resume",
+        "complete_step",
     }
 
 
-def test_the_legacy_builder_keeps_the_sixteen_module_tools_for_tests():
+def test_the_legacy_builder_keeps_the_seventeen_module_tools_for_tests():
     tools = {tool.name: tool for tool in build_legacy_taskflow_tools()}
 
-    assert len(tools) == 16
+    assert len(tools) == 17
     assert "taskflow_create" in tools and "taskflow_run_task" in tools
     # The adapter preserves the original read/write split, not the merged one.
     assert tools["taskflow_summary"].metadata["idempotent"] is True

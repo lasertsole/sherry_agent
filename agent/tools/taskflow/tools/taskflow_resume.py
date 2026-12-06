@@ -403,7 +403,32 @@ async def taskflow_resume(
     # blocked dependents. The auto-dispatch wave (below) then starts the
     # unlocked downstream AND any sibling that was already ready.
     steps = list(state.get("steps") or [])
-    step = next((s for s in steps if s.get("child_session_key") == child_session_key), None)
+    if step_id:
+        # An explicit step_id used to be IGNORED (the lookup only matched the
+        # child key), so resuming an undispatched step recorded an orphan
+        # result with step_id=None while the step stayed ready — a silent
+        # no-op. Resolve by id and refuse the meaningless cases.
+        by_id = next((s for s in steps if str(s.get("step_id") or "") == step_id), None)
+        if by_id is None:
+            return f"Error: step_id '{step_id}' does not exist in flow '{flow_id}'"
+        bound_child = str(by_id.get("child_session_key") or "")
+        if child_session_key and bound_child != child_session_key:
+            return (
+                f"Error: step '{step_id}' is dispatched to child "
+                f"'{bound_child or '<none>'}', not '{child_session_key}'"
+            )
+        if StepStatus(str(by_id.get("status") or "")) in (
+            StepStatus.READY,
+            StepStatus.BLOCKED,
+        ):
+            return (
+                f"Error: step '{step_id}' has not been dispatched "
+                f"(status={by_id.get('status')}); dispatch it first, then resume with the "
+                "child_session_key it returns"
+            )
+        step = by_id
+    else:
+        step = next((s for s in steps if s.get("child_session_key") == child_session_key), None)
     step_id = step.get("step_id") if step is not None else None
 
     # ── Tier 1: structural gate (expectation -> actual pairing) ──────────────

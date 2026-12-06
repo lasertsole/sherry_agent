@@ -342,7 +342,20 @@ class OverflowMixin:
             )
             request = request.override(messages=cast("list[AnyMessage]", final_messages))
         new_tokens = self._estimate_tokens(list(request.messages))
-        self._log_route(trigger, route, old_tokens, new_tokens, usable)
+        if new_tokens >= old_tokens:
+            # The turn's own content can own the whole preserve window, so the
+            # cut-off is 0 and nothing shrinks; the anti-thrash gate already
+            # bounds the retries. Logging it as a compression event at INFO
+            # made a by-design no-op read like work done (and buried real ones).
+            logger.debug(
+                "Context compression made no progress: trigger={}, route={}, "
+                "tokens={} (preserve window covers the transcript)",
+                trigger,
+                route,
+                old_tokens,
+            )
+        else:
+            self._log_route(trigger, route, old_tokens, new_tokens, usable)
         phase, reason = derive_phase_reason(trigger)
         # A per-session model profile with a smaller window makes the normal
         # pre-request compaction a model downshift (ZCode CompactReason).

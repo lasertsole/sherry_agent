@@ -560,7 +560,7 @@ async def test_replace_all_is_one_commit(monkeypatch: pytest.MonkeyPatch):
             return _resolve().__await__()
 
     class _FakeDB:
-        def execute(self, sql, _params):
+        def execute(self, sql, _params=None):
             recorded.append("delete" if sql.lstrip().upper().startswith("DELETE") else "other")
             return _Cursor()
 

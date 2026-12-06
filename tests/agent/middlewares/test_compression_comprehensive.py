@@ -665,12 +665,15 @@ class TestT3NegativeDouble:
         req = make_request(hard_overflow_messages(), session_id=sid, model=stub)
         mr = ModelResponse(result=[_ai_with_usage("ok", T3_TRIGGER_REPORTED)])
 
-        with capture_logs() as lines:
+        with capture_logs("DEBUG") as lines:
             resp = mw.wrap_model_call(req, lambda r: mr)
 
         assert resp is mr
-        # exactly ONE trigger record, and it is T2's
-        trig = [line for line in lines if "trigger=" in line]
+        # exactly ONE compression record, and it is T2's. A no-progress
+        # compaction is DEBUG now (it used to masquerade as an INFO compression
+        # event), so the sink must accept DEBUG; unrelated DEBUG lines (the
+        # tail clip's "trigger=" note) must not be counted.
+        trig = [line for line in lines if "Context compression" in line]
         assert len(trig) == 1
         assert "trigger=T2" in trig[0]
         # T3 detailed log never fired (no reported_input_tokens anywhere)
@@ -1085,7 +1088,7 @@ class TestAntiThrashMatrix:
             return AIMessage(content="ok")
 
         # compression #1: 0% reduction -> counted ineffective
-        with capture_logs() as lines1:
+        with capture_logs("DEBUG") as lines1:
             mw.wrap_model_call(make_request(ineffective_noop_messages(), sid, stub), handler)
         assert state_register_mem.get_state(sid, count_key) == 1
         assert state_register_mem.get_state(sid, ineff_key) == 1
@@ -1093,7 +1096,9 @@ class TestAntiThrashMatrix:
         assert state_register_mem.get_state(sid, cooldown_key) == 3
         assert state_register_mem.get_state(sid, attempts_key) == 1
         assert state_register_mem.get_state(sid, skip_key) in (None, False)
-        assert any("route=compact_only" in line for line in lines1)
+        assert any(
+            "Context compression" in line and "route=compact_only" in line for line in lines1
+        )
         assert seen[-1] == ["h" * 82400]  # zero reduction: identical content
 
         # compression #2 (cooldown preset 0 so a second consecutive
@@ -1109,7 +1114,7 @@ class TestAntiThrashMatrix:
         # flag armed; the dispatch STILL runs (the flag only switches the
         # summary source inside _apply_compression)
         state_register_mem.set_state(sid, cooldown_key, 0)
-        with capture_logs() as lines3:
+        with capture_logs("DEBUG") as lines3:
             mw.wrap_model_call(make_request(ineffective_noop_messages(), sid, stub), handler)
         assert state_register_mem.get_state(sid, skip_key) is True
         assert state_register_mem.get_state(sid, count_key) == 3
@@ -1118,7 +1123,7 @@ class TestAntiThrashMatrix:
         assert state_register_mem.get_state(sid, cooldown_key) == 3
         assert state_register_mem.get_state(sid, attempts_key) == 3
         assert stub.calls == []  # noop never touches the auxiliary LLM
-        assert sum(1 for line in lines3 if "route=compact_only" in line) == 1
+        assert sum(1 for line in lines3 if "Context compression" in line) == 1
 
     def test_effective_compression_resets_ineffective_streak_and_skip_flag(self, sid):
         """The other half of MIN_EFFECTIVENESS_PCT: one EFFECTIVE compression

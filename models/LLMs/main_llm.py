@@ -337,6 +337,20 @@ def _build_inner_chat_model_from(
     """
     effective_provider = model_provider if provider is None else provider
     effective_model = api_name if model_name is None else model_name
+    # A missing model identity makes ``init_chat_model(model=None)`` return a
+    # ``_ConfigurableModel``, which the ``NormalizingChatModel(inner=...)``
+    # field rejects with a raw pydantic "Input should be ... BaseChatModel"
+    # error — the confusing failure an empty data directory produced. Name the
+    # missing configuration instead; the provider/model/key are the operator's.
+    if not (config.get("model") or effective_model):
+        raise RuntimeError(
+            "主模型未配置：MAIN_LLM_NAME 为空。请在环境配置（.models / .env）中设置 "
+            "MAIN_LLM_PROVIDER、MAIN_LLM_NAME 与 MAIN_LLM_API_KEY 后重启后端。"
+        )
+    if "model" not in config:
+        config = {**config, "model": effective_model}
+        if effective_provider and "model_provider" not in config:
+            config = {**config, "model_provider": effective_provider}
     if effective_provider == "openai" and (
         _PROXY_EXTRAS.get("streaming")
         or (effective_model and is_zhipu_reasoning_model(effective_model))

@@ -43,8 +43,8 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 
 `WatchdogAlert(flow_id, session_id, kind, detail)` 的 kind：
 
-- **心跳过期**（`heartbeat_timeout_s`，默认 600 秒）：flow 非终态且 `updated_at` 早于阈值。
-- **无进展**（`deadlock_no_progress_s`，默认 1800 秒）：flow 长时间 running 且无 step 状态变化。
+- **心跳过期**（`heartbeat_timeout_s`，默认 600 秒）：flow 非终态且 `updated_at` 早于阈值。存在 **dispatched** 步骤的 flow 豁免——该步骤的子代理才是进展的持有者，子代理自身的停滞检测与运行超时覆盖这个窗口（长构建不算停滞）。
+- **无进展**（`deadlock_no_progress_s`，默认 1800 秒）：flow 长时间 running 且无 step 状态变化（同样的 dispatched 豁免）。
 - **工具循环**（`deadlock_tool_fail_count`，默认 3）：同一 step/工具以相同参数反复失败。
 - **judge 循环**（`deadlock_judge_fail_count`，默认 5）：某 step 的 judge 反复判 retry。
 

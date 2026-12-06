@@ -211,7 +211,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     first model call therefore sees mid-session FACTS/MEMORY/USER writes;
   │     first turns, unchanged controls, and reload failures keep the cache.
   │
-  ├─ tools: build_main_tools() → taskflow(3 grouped over 18 actions) + todolist(2) + memory + subagent(8)
+  ├─ tools: build_main_tools() → taskflow(3 grouped over 19 actions) + todolist(2) + memory + subagent(8)
   │         + file_tools + web (search/fetch actions) + terminal + python_repl + question + ...
   │
   ├─ graph wrappers: apply_graph_wrappers(inner)
@@ -1486,6 +1486,12 @@ Linux-only CUDA pack asset the user opts into from the model settings tab.
 ubuntu/windows/macos (artifacts for a push to `main`, a GitHub Release for a
 `v*` tag); each matrix leg builds its own backend inside the Tauri job.
 
+Versioning: bump once on `dev` (`cd client && pnpm version:set X.Y.Z`); `main` is
+a squash snapshot and is never bumped. A release takes its version from the tag:
+`desktop-build.yml` verifies the tag matches the committed version and stamps it
+into `tauri.conf.json` / `Cargo.toml` / `Cargo.lock` before building, so a tag
+without the matching `dev` bump fails. See `VERSIONING.md`.
+
 Release hygiene is a build gate: `packaging/check_release.py` rejects the repo's
 `tests/`, `evals/` and `wiki/` trees (plus frontend `*.test.*` / `*.spec.*`
 files) in BOTH halves, and `build_backend.py` runs the backend half itself after
@@ -2201,7 +2207,11 @@ cookies: `sherry_session` (Path=/, 12h) and `sherry_refresh` (Path=/auth/refresh
 7d). The client never sees a token string; `/auth/login` and `/auth/refresh`
 answer `{expires_in, user}` and the browser keeps the cookies. Refresh ROTATES
 (the presented `jti` is blacklisted — a replay gets 401); logout blacklists both
-`jti`s; `auth_service.start_blacklist_cleanup()` prunes expired entries.
+`jti`s; `auth_service.start_blacklist_cleanup()` prunes expired entries on a
+private event loop — NOT ``asyncio.run`` (see the Known Pitfalls entry: the
+nest_asyncio patch plus Robyn's uvloop policy made the global run raise in the
+janitor THREAD before awaiting, so every pass leaked a "never awaited"
+RuntimeWarning and pruned nothing).
 
 **WebSockets** carry no peer address in Robyn, so their gate is a ticket:
 `GET /auth/ws-ticket` makes the loopback decision over HTTP and the handshake
@@ -2846,9 +2856,15 @@ scriptless, hidden from the index while the feature is off). The seventeen verbs
 are thin handlers over the same manager; the original `browser_*` classes remain
 internal handlers and are exposed only by `build_legacy_browser_tools()` for
 tests. The element verbs share one contract: the snapshot's ref resolves to its
-server-side xpath, one `Runtime.evaluate` round trip performs the action or
-reads the property, and the failures are the same readable
-"take a fresh snapshot" refusal. `drag` additionally dispatches real
+server-side LOCATOR (a ``{tag, index, descend}`` chain, one step per root hop —
+not an xpath, which cannot cross a shadow boundary or a frame), one
+`Runtime.evaluate` round trip performs the action or reads the property, and the
+failures are the same readable "take a fresh snapshot" refusal. The snapshot
+walk PIERCES open shadow roots and same-origin iframes (a component library's
+real controls live there), and the coordinate verbs add each frame's offset so
+hover/drag land on the right pixel; a CROSS-ORIGIN frame's `contentDocument` is
+null, so its content stays outside the snapshot — the documented boundary.
+Legacy string refs (an xpath) are still accepted by the resolver. `drag` additionally dispatches real
 mousePressed/mouseMoved/mouseReleased events between the two refs' centres (a
 pointer drag; an HTML5 dragstart/drop handler may not fire), and `upload`
 resolves the element to an `objectId` and calls `DOM.setFileInputFiles` (at most
@@ -2872,12 +2888,18 @@ overrides it for one launch), every ordinary page enables `Runtime.enable` /
 frames) and `Log.entryAdded` land in per-page ring buffers
 (`debug_buffer_max`, 200); `Network.responseReceived` keeps only status >= 400
 and `Network.loadingFailed` resolves its URL through the `requestWillBeSent`
-map — headers, cookies and bodies are never read. A main-frame
+map — headers, cookies and bodies are never read. WebSockets are captured as
+ONE row per connection (`webSocketCreated`, mutated by
+`webSocketHandshakeResponseReceived` / `webSocketFrameSent` /
+`webSocketFrameReceived` / `webSocketFrameError` / `webSocketClosed`): the row
+carries the handshake status, lifecycle phase and frame COUNTS — frame payloads
+are never read, matching the no-headers/no-bodies rule. A main-frame
 `Page.frameNavigated` and every explicit navigate / history move clear the
 buffers. `browser(action="console")` reads console output plus uncaught
 exceptions (level filter, optional exceptions), `browser(action="network")`
-reads failed requests (`min_status`, `include_failures`); with the switch off
-both answer a disabled notice instead of pretending the page was quiet.
+reads failed requests and WebSockets (`min_status`, `include_failures`,
+`include_websockets`); with the switch off both answer a disabled notice
+instead of pretending the page was quiet.
 
 Since the 2026-11-09 audit (H5) navigation and reads reuse the
 `web(fetch)` SSRF verdict: `agent/tools/browser/tools/_shared.py::validate_navigation_url`
@@ -3364,6 +3386,17 @@ target `SKILL.md` directly.
 
 ## Known Pitfalls
 
+- **`asyncio.run` is unusable in a server worker thread.** `server/__main__`
+  applies `nest_asyncio`, whose replacement `run` first asks the CURRENT event
+  loop policy for a loop; Robyn then calls `uvloop.install()`, replacing the
+  policy class nest had patched. In any non-main thread that lookup raises
+  `RuntimeError: There is no current event loop in thread …` BEFORE the
+  coroutine is awaited — the coroutine is garbage-collected with "never
+  awaited" and the work never runs (measured in the packaged backend
+  2026-12-05, every 300 s). Background threads must create a private
+  `asyncio.new_event_loop()`, close the coroutine on failure and close the
+  loop; `server/service/auth_service.py::_prune_expired_blacklist_once` is the
+  worked example.
 - `workspace/` in `.gitignore` is anchored (`/workspace/`) — live persona files are NOT tracked
 - `tests/agent/tools/subagent/conftest.py` pollutes `sys.modules` globally — use stub-tolerant imports in cross-suite tests
 - `agent/core.py::init()` imports `skills` lazily and calls `build_skills_snapshot()` at assembly time (server boot); a process that never calls `init()` still gets a live disk scan from `scan_skills(use_cache=True)`

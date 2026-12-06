@@ -610,6 +610,40 @@ class TestGrandchildDoesNotHang:
 
 
 # ---------------------------------------------------------------------------
+# The expiry bound: one wall clock for terminal and python_repl
+# ---------------------------------------------------------------------------
+
+
+def test_the_tool_passes_the_shared_terminal_wall_clock(monkeypatch: pytest.MonkeyPatch):
+    """``_run`` must hand the terminal's default to the child, not a literal.
+
+    The REPL has no per-call timeout knob, so this constant IS the expiry: a
+    regression to a private (shorter) literal is what killed one light-weight
+    calculation in the 2026-12-06 Anon demo run.
+    """
+    import agent.tools.terminal as terminal_mod
+    from config.features.agent_side import TOOLS_TIMEOUTS
+
+    captured: dict[str, object] = {}
+
+    def _fake_run_with_timeout(query, timeout, *args, **kwargs):
+        captured["timeout"] = timeout
+        return "(no output)", True
+
+    monkeypatch.setattr(python_repl, "_run_with_timeout", _fake_run_with_timeout)
+    monkeypatch.setattr(python_repl, "ensure_checkpoint", lambda *a, **kw: None)
+    monkeypatch.setattr(python_repl, "record_verification_evidence", lambda *a, **kw: None)
+    monkeypatch.setattr(terminal_mod, "_record_shell_writes", lambda *a, **kw: None)
+
+    tool = build_python_repl_tool()
+    tool._run("print(1)", sandbox=True, session_id="s-repl-bound")
+
+    assert captured["timeout"] == python_repl.PYTHON_REPL_TIMEOUT
+    assert captured["timeout"] == TOOLS_TIMEOUTS["terminal_timeout_seconds"]
+    assert captured["timeout"] == TOOLS_TIMEOUTS["python_repl_timeout_seconds"]
+
+
+# ---------------------------------------------------------------------------
 # emit_image: the REPL can attach an image the model reads natively
 # ---------------------------------------------------------------------------
 

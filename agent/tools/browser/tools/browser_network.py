@@ -16,6 +16,13 @@ class NetworkInput(BrowserPageInput):
     include_failures: bool = Field(
         True, description="Include requests that never completed (DNS/TLS/abort)."
     )
+    include_websockets: bool = Field(
+        True,
+        description=(
+            "Include WebSocket connections (handshake status + frame counts; "
+            "frame payloads are never recorded)."
+        ),
+    )
     limit: int = Field(100, ge=1, le=200, description="Newest requests to return.")
 
 
@@ -23,9 +30,11 @@ class BrowserNetworkTool(BrowserTool):
     name: str = "browser_network"
     description: str = (
         "Read the failed network requests captured on the session's page since "
-        "it was opened or last navigated: HTTP status >= 400 plus requests that "
-        "never completed (DNS, TLS, refused, aborted). Only url / status / "
-        "failure reason are recorded — never headers or bodies. Newest last."
+        "it was opened or last navigated: HTTP status >= 400, requests that "
+        "never completed (DNS, TLS, refused, aborted), and WebSocket "
+        "connections (handshake status + frame counts). Only url / status / "
+        "failure reason are recorded — never headers, bodies or frame payloads. "
+        "Newest last."
     )
     args_schema: type[BaseModel] = NetworkInput
     metadata: dict = MAIN_ONLY
@@ -34,6 +43,7 @@ class BrowserNetworkTool(BrowserTool):
         self,
         min_status: int = 400,
         include_failures: bool = True,
+        include_websockets: bool = True,
         limit: int = 100,
         page: str | None = None,
         session_id: str = "",
@@ -45,6 +55,7 @@ class BrowserNetworkTool(BrowserTool):
                 page,
                 min_status=min_status,
                 include_failures=include_failures,
+                include_websockets=include_websockets,
                 limit=limit,
             )
             if not outcome.get("enabled"):
@@ -63,7 +74,19 @@ class BrowserNetworkTool(BrowserTool):
             for request in requests:
                 method = request.get("method") or "GET"
                 url = request.get("url") or ""
-                if request.get("kind") == "failure":
+                if request.get("kind") == "websocket":
+                    status = request.get("status")
+                    phase = request.get("phase") or ""
+                    frames = (
+                        f"{request.get('frames_sent', 0)} sent / "
+                        f"{request.get('frames_received', 0)} received"
+                    )
+                    detail = f"{phase or 'state'} ({frames})"
+                    if request.get("error"):
+                        detail += f" — {request['error']}"
+                    label = f"[ws {status}]" if status is not None else "[ws]"
+                    lines.append(f"{label} WS {url} — {detail}")
+                elif request.get("kind") == "failure":
                     detail = str(request.get("error") or "request failed")
                     blocked = request.get("blocked_reason")
                     if blocked:

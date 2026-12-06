@@ -28,6 +28,10 @@ The tool family: `browser(action="navigate"|"snapshot"|"click"|"type"|"press"|"s
 
 ## Rules that save the most time
 
+- **Shadow DOM and same-origin iframes are included.** The snapshot sees controls
+  inside open shadow roots and same-origin frames; refs work the same in all
+  three. A CROSS-ORIGIN iframe's content is not visible — open its URL directly
+  if you need it.
 - **Refs die on navigation** (and often after a click that reloads or reroutes).
   An `unknown ref` error means exactly one thing: take a fresh snapshot.
 - **Text beats screenshots.** The snapshot's text is the readable page content
@@ -90,9 +94,11 @@ The browser records what the page actually did while it was loaded:
 - `browser(action="console", level="error")` — console errors and uncaught JS
   exceptions, with their stack. `level` accepts all / error / warn / info /
   debug; exceptions count as error.
-- `browser(action="network", min_status=400)` — failed HTTP responses plus
-  requests that never completed (DNS/TLS/refused/aborted). Only URL, status and
-  the failure reason are kept; never headers or bodies.
+- `browser(action="network", min_status=400)` — failed HTTP responses,
+  requests that never completed (DNS/TLS/refused/aborted), and WebSocket
+  connections (one row each: handshake status, lifecycle phase, frame counts).
+  Only URL, status, phase and counts are kept; never headers, bodies or frame
+  payloads.
 
 Both buffers are cleared by a navigation (that is the diagnosis: "what happened
 since this load"). A typical frontend loop: edit the code, `navigate`/reload,

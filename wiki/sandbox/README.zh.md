@@ -36,9 +36,9 @@
 
 两层防线、一道门，外加文件工具独立的一套路径防御栈：
 
-- **L1. 环境变量清洗**（`scrub_env`）：无条件、在每个子进程创建点执行，即使人工批准了 `sandbox=False` 也不例外。它除了按名称剔除密钥变量，还会以高于自身白名单的优先级**阻止启动钩子变量**（`PYTHONPATH`、`BASH_ENV`、`ENV` 等），使子进程永远不会加载由父环境设置者指定的脚本或模块；加载器变量（`LD_PRELOAD`、`LD_LIBRARY_PATH` 等）仅在 `SHERRY_STRICT_ENV_HIJACK=1` 下阻止——容器运行时会真的设置它们，剔除后所有子进程都起不来。
+- **L1. 环境变量清洗**（`scrub_env`）：无条件、在每个子进程创建点执行，即使人工批准了 `sandbox=False` 也不例外。它除了按名称剔除密钥变量，还会以高于自身白名单的优先级**阻止启动钩子变量**（`PYTHONPATH`、`BASH_ENV`、`ENV`、`NODE_OPTIONS` 等），使子进程永远不会加载由父环境设置者指定的脚本或模块；加载器变量（`LD_PRELOAD`、`LD_LIBRARY_PATH` 等）仅在 `SHERRY_STRICT_ENV_HIJACK=1` 下阻止——容器运行时会真的设置它们，剔除后所有子进程都起不来。
 - **L2. 操作系统原生沙箱**：Linux 用 bubblewrap，macOS 用 Seatbelt，Windows 用 **AppContainer**（每用户包 SID，只能访问被授权的可写根）+ **受限令牌**（移除全部特权）+ **Job Object**（进程/内存上限、kill-on-close）——写入围堵、读取隔离与可选的断网（见[§2](isolation/README.zh.md#2-操作系统原生沙箱后端l2)）。
-- **人工审批门**：服务端 `sandbox=False` 的绕过只可能发生在主会话，且必须经过 HITL 中断审批。模型无法主动请求：`terminal` 与 `python_repl` 的调用 schema 已不含 `sandbox` 字段（2026-11-09 审计 H2），策略由服务端掌握。
+- **人工审批门**：服务端 `sandbox=False` 的绕过只可能发生在主会话，且必须经过 HITL 中断审批。模型无法主动请求：`terminal` 与 `python_repl` 的调用 schema 已不含 `sandbox` 字段（2026-11-09 审计 H2），策略由服务端掌握。 用户把会话切到**完全访问**后，由它派生的子代理会继承这个选择（spawn 时打上 `sandbox_operator` 标记），因此在没有 OS 沙箱后端的机器上，子代理也能走 AUTO 降级——该会话的审批门本来就是用户主动关掉的。
 - **PTC（`execute_code`）**：仅 executor 可用且不暴露 `sandbox` 开关，因此始终请求沙箱——子进程 argv 由同一套 L2 后端包装。`SANDBOX_POLICY=required` 与 `auto` 在后端不可用时都会拒绝该次运行——PTC 没有 HITL 路径，因此绝不降级（只有显式 `off` 才无沙箱运行；见[隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2)）。
 - **文件工具路径门禁**（[隔离 §5–§7](isolation/README.zh.md#5-外部文件路径门禁文件工具)）：`resolve_project_path()` 的三道结构门与 `O_NOFOLLOW` I/O、虚拟路径回显、搜索 containment、六层外部路径审批流，以及 `PathGuard` 中间件筛选。
 
@@ -79,7 +79,7 @@
 - **裸跑会被记录**：证据账本里的命令行携带 `sandboxed: false`，而沙箱绕过审批卡片会标注 `⚠ UNSANDBOXED` 并说明含义 —— 人工审批时看得到，事后审计也查得到。
 - **回退路径（无可用后端）**：平台没有后端、策略为 `off` 或 `probe()` 失败时——terminal 用 `" && "` 拼接命令，有 Git Bash 就用它，否则退回 `shell=True`；python_repl 以 list 形式启动 `[sys.executable, "-c", script]`。主 HITL 路径会在工具执行**之前**批准这次降级；headless 回合则自动拒绝，子代理/后台调用与 PTC 直接拒绝（无审批路径）。
 - **`python_repl` 的图片返回**：子进程暴露 `emit_image(path)`；路径随结果信封回传，工具经 `native_image_content` 返回 `[text, image_block]`（与 `browser_screenshot` 同一套能力检测与缩放）——无原生视觉的模型仍拿到文本与路径。受限 builtins 没有 `open`/`__import__`，所以文件必须**已经存在**（由其它工具写出，或代码能说出已知路径）；文件缺失时降级为纯文本，REPL 自己生成不了图表（无法 import matplotlib）。
-- **所有路径都无条件执行**：`env=scrub_env()` 与 `cwd=str(ROOT_DIR)`（cwd 钳制）。两个工具都强制 30 秒超时（`TERMINAL_TIMEOUT`、`PYTHON_REPL_TIMEOUT`），超时即杀死子进程；PTC 强制执行自己的 `ptc_timeout_seconds` 并对子进程组发 SIGKILL。
+- **所有路径都无条件执行**：`env=scrub_env()` 与 `cwd=str(ROOT_DIR)`（cwd 钳制）。两个工具共用同一个前台墙钟（默认 120 秒：`TERMINAL_TIMEOUT`，`PYTHON_REPL_TIMEOUT` 跟随 terminal 的默认值），超时即杀死子进程；PTC 强制执行自己的 `ptc_timeout_seconds` 并对子进程组发 SIGKILL。
 - **错误呈现**：`REQUIRED` 且无后端时，terminal 把 `RuntimeError` 包成 `ToolException`（经 `handle_tool_error=True` 原样呈现）；python_repl 直接抛出原始 `RuntimeError`；PTC 在派生子进程之前返回 `status: "sandbox_unavailable"` 信封。
 - **降级日志**：当这次调用想要沙箱、但后端不存在且策略不是 `off` 时，`terminal` / `python_repl` 记录恰好一条 loguru INFO，然后无沙箱执行——主 HITL 路径此前已经展示并批准了沙箱绕过卡：
 

@@ -32,7 +32,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 from config.features import SUBAGENT_INFRA
-from agent.tools.pub_base.sqlite_store import BaseSQLiteRepository
+from agent.tools.pub_base.sqlite_store import BaseSQLiteRepository, retry_on_locked
 from config.path import resolve_registry_db_path
 
 _DB_PATH = resolve_registry_db_path()
@@ -154,18 +154,24 @@ class PendingInjectionStore(BaseSQLiteRepository):
         """
         await self.ensure_db()
         payload = injection.model_dump_json()
-        async with self.connect() as db:
-            cursor = await db.execute(
-                "INSERT OR IGNORE INTO pending_injections (run_id, status, data) VALUES (?, ?, ?)",
-                (injection.run_id, injection.status.value, payload),
-            )
-            await db.commit()
-            inserted = cursor.rowcount == 1
-            async with db.execute(
-                "SELECT data FROM pending_injections WHERE run_id = ?",
-                (injection.run_id,),
-            ) as select_cursor:
-                row = await select_cursor.fetchone()
+
+        async def _write() -> tuple[bool, Any]:
+            async with self.connect() as db:
+                cursor = await db.execute(
+                    "INSERT OR IGNORE INTO pending_injections (run_id, status, data) VALUES (?, ?, ?)",
+                    (injection.run_id, injection.status.value, payload),
+                )
+                await db.commit()
+                inserted = cursor.rowcount == 1
+                async with db.execute(
+                    "SELECT data FROM pending_injections WHERE run_id = ?",
+                    (injection.run_id,),
+                ) as select_cursor:
+                    row = await select_cursor.fetchone()
+            return inserted, row
+
+        # INSERT OR IGNORE is idempotent, so retrying a transient lock is safe.
+        inserted, row = await retry_on_locked(_write)
         if not inserted:
             logger.debug(
                 "Pending injection for run {} already exists; enqueue is a no-op",
@@ -185,12 +191,18 @@ class PendingInjectionStore(BaseSQLiteRepository):
         delivery paths — the status guard in the UPDATE ensures a single winner.
         """
         await self.ensure_db()
-        async with self.connect() as db:
-            cursor = await db.execute(_MARK_CONSUMED_SQL, (run_id,))
-            await db.commit()
-            if cursor.rowcount == 1:
-                logger.debug("Pending injection for run {} marked consumed", run_id)
-                return True
+
+        async def _write() -> bool:
+            async with self.connect() as db:
+                cursor = await db.execute(_MARK_CONSUMED_SQL, (run_id,))
+                await db.commit()
+                return cursor.rowcount == 1
+
+        # A lost mark_consumed means the completion is re-injected; retry a
+        # transient lock instead of accepting that duplication.
+        if await retry_on_locked(_write):
+            logger.debug("Pending injection for run {} marked consumed", run_id)
+            return True
         return False
 
     async def list_pending(self) -> list[PendingInjection]:

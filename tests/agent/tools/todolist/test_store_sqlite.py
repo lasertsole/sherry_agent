@@ -298,6 +298,34 @@ async def test_concurrent_two_session_writes_do_not_lock(isolated_db: Path):
 
 
 @pytest.mark.asyncio
+async def test_concurrent_add_todos_never_collide_on_todo_id_or_position(isolated_db: Path):
+    """Concurrent appends must allocate distinct ids/positions.
+
+    Regression for the GIC run: ``add_todo`` read ``MAX(todo_id)`` and
+    ``MAX(position)`` outside a write transaction, so two concurrent inserts
+    (a model ``todo(action="add")`` overlapping the TaskFlow GC-root bind or a
+    second parallel tool call) computed the same id and one raised
+    ``UNIQUE constraint failed: todos.session_id, todos.todo_id`` — which also
+    surfaced as ``TaskFlow ... collected (todo_bind_failed)``.
+    """
+    await store_sqlite.replace_all("sess-1", [_todo("seed", position=0)])
+
+    results = await asyncio.gather(
+        *[store_sqlite.add_todo("sess-1", _todo(f"item-{i}")) for i in range(12)],
+        return_exceptions=True,
+    )
+
+    failures = [r for r in results if isinstance(r, BaseException)]
+    assert not failures, failures
+
+    rows = await store_sqlite.get_todos("sess-1")
+    assert len(rows) == 13
+    assert len({t["todo_id"] for t in rows}) == 13
+    assert len({t["position"] for t in rows}) == 13
+    assert sorted(t["content"] for t in rows) == sorted(["seed", *(f"item-{i}" for i in range(12))])
+
+
+@pytest.mark.asyncio
 async def test_wal_journal_mode_is_enabled(isolated_db: Path):
     import aiosqlite
 

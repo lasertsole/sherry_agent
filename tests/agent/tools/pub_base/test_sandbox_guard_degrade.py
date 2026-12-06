@@ -21,8 +21,10 @@ pytestmark = [pytest.mark.unit]
 class _Guard(SandboxGuardMixin):
     metadata: dict
 
-    def __init__(self, scope: str) -> None:
+    def __init__(self, scope: str, *, sandbox_operator: bool = False) -> None:
         self.metadata = {"caller_scope": scope}
+        if sandbox_operator:
+            self.metadata["sandbox_operator"] = True
 
 
 @pytest.fixture()
@@ -74,3 +76,25 @@ class TestDegradeGuard:
         knobs(SandboxPolicy.AUTO, usable=False)
 
         _Guard("subagent")._deny_unsandboxed_degrade(False)  # no raise
+
+    def test_a_full_access_child_inherits_the_operator_choice(self, knobs):
+        """A child of a full-access session may take the AUTO degrade.
+
+        The user already switched the ROOT session to full access (HITL
+        bypass), so the spawn-time stamp carries that choice to the child
+        instead of refusing every command it runs.
+        """
+        knobs(SandboxPolicy.AUTO, usable=False)
+
+        _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise
+
+    def test_the_inherited_choice_covers_background_scopes_too(self, knobs):
+        knobs(SandboxPolicy.AUTO, usable=False)
+
+        _Guard("background", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise
+
+    def test_required_is_still_refused_for_a_full_access_child(self, knobs):
+        """Full access does not override an explicit REQUIRED operator policy."""
+        knobs(SandboxPolicy.REQUIRED, usable=False)
+
+        _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise here

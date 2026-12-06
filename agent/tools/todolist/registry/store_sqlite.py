@@ -311,17 +311,25 @@ async def replace_all(session_id: str, todos: list[dict]) -> None:
     rows = _normalize_rows(session_id, todos)
     await ensure_db()
     async with _connect() as db:
-        async with db.execute(
-            f"SELECT COALESCE(MAX(todo_id), 0) + 1 FROM {TABLE_NAME} WHERE session_id = ?",
-            (session_id,),
-        ) as cursor:
-            result = await cursor.fetchone()
-        start_id = int(result[0]) if result else 1
-        rows = _with_todo_ids(rows, start_id)
-        await db.execute(f"DELETE FROM {TABLE_NAME} WHERE session_id = ?", (session_id,))
-        await db.executemany(_INSERT_SQL, rows)
-        # aiosqlite defers until commit, so DELETE and INSERTs are one transaction.
-        await db.commit()
+        # The pre-delete MAX read must sit inside the write transaction too:
+        # otherwise a concurrent append can commit with the very id this
+        # replacement is about to allocate (stale MAX — the same collision
+        # class as ``add_todo``).
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            async with db.execute(
+                f"SELECT COALESCE(MAX(todo_id), 0) + 1 FROM {TABLE_NAME} WHERE session_id = ?",
+                (session_id,),
+            ) as cursor:
+                result = await cursor.fetchone()
+            start_id = int(result[0]) if result else 1
+            rows = _with_todo_ids(rows, start_id)
+            await db.execute(f"DELETE FROM {TABLE_NAME} WHERE session_id = ?", (session_id,))
+            await db.executemany(_INSERT_SQL, rows)
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
 
 
 async def get_todos(session_id: str) -> list[dict]:
@@ -396,41 +404,54 @@ async def add_todo(
     row = list(_normalize_rows(session_id, [todo], system_metadata=metadata_json)[0])
     await ensure_db()
     async with _connect() as db:
-        async with db.execute(
-            f"SELECT COALESCE(MAX(position), -1) FROM {TABLE_NAME} WHERE session_id = ?",
-            (session_id,),
-        ) as cursor:
-            max_position_result = await cursor.fetchone()
-        max_position = int(max_position_result[0]) if max_position_result else -1
-        if max_position >= int(TODOLIST_INFRA["position_shift_offset"]):
-            raise ValueError("todo position exceeds the insertion offset")
-        if after_todo_id is None:
-            target_position = max_position + 1
-        else:
+        # Take the write lock BEFORE the MAX reads: allocation and insert must
+        # be one atomic step. With a deferred transaction the SELECTs ran
+        # outside it, so two concurrent appends (a model ``todo(action="add")``
+        # overlapping the TaskFlow GC-root bind, a parallel tool call, the
+        # auto-inserted verify row) computed the SAME todo_id and position and
+        # the loser raised ``UNIQUE constraint failed: todos.session_id,
+        # todos.todo_id`` (GIC run, 2026-12-06; also surfaced as
+        # ``TaskFlow ... collected (todo_bind_failed)``).
+        await db.execute("BEGIN IMMEDIATE")
+        try:
             async with db.execute(
-                f"SELECT position FROM {TABLE_NAME} WHERE session_id = ? AND todo_id = ?",
-                (session_id, after_todo_id),
+                f"SELECT COALESCE(MAX(position), -1) FROM {TABLE_NAME} WHERE session_id = ?",
+                (session_id,),
             ) as cursor:
-                anchor = await cursor.fetchone()
-            if anchor is None:
-                return None
-            target_position = int(anchor[0]) + 1
-            offset = int(TODOLIST_INFRA["position_shift_offset"])
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = position + ? "
-                "WHERE session_id = ? AND position >= ?",
-                (offset, session_id, target_position),
-            )
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = position - ? + 1 "
-                f"WHERE session_id = ? AND position >= ?",
-                (offset, session_id, offset + target_position),
-            )
-        todo_id = await _next_todo_id(db, session_id)
-        row[4] = target_position
-        row.append(todo_id)
-        await db.execute(_INSERT_SQL, tuple(row))
-        await db.commit()
+                max_position_result = await cursor.fetchone()
+            max_position = int(max_position_result[0]) if max_position_result else -1
+            if max_position >= int(TODOLIST_INFRA["position_shift_offset"]):
+                raise ValueError("todo position exceeds the insertion offset")
+            if after_todo_id is None:
+                target_position = max_position + 1
+            else:
+                async with db.execute(
+                    f"SELECT position FROM {TABLE_NAME} WHERE session_id = ? AND todo_id = ?",
+                    (session_id, after_todo_id),
+                ) as cursor:
+                    anchor = await cursor.fetchone()
+                if anchor is None:
+                    return None
+                target_position = int(anchor[0]) + 1
+                offset = int(TODOLIST_INFRA["position_shift_offset"])
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = position + ? "
+                    "WHERE session_id = ? AND position >= ?",
+                    (offset, session_id, target_position),
+                )
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = position - ? + 1 "
+                    f"WHERE session_id = ? AND position >= ?",
+                    (offset, session_id, offset + target_position),
+                )
+            todo_id = await _next_todo_id(db, session_id)
+            row[4] = target_position
+            row.append(todo_id)
+            await db.execute(_INSERT_SQL, tuple(row))
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
     return await get_todo_by_id(session_id, todo_id)
 
 
@@ -613,44 +634,53 @@ async def move_todo_to_tail(session_id: str, todo_id: int) -> dict | None:
     """
     await ensure_db()
     async with _connect() as db:
-        async with db.execute(
-            f"SELECT position FROM {TABLE_NAME} WHERE session_id = ? AND todo_id = ?",
-            (session_id, int(todo_id)),
-        ) as cursor:
-            row = await cursor.fetchone()
-        if row is None:
-            return None
-        async with db.execute(
-            f"SELECT COALESCE(MAX(position), -1) FROM {TABLE_NAME} WHERE session_id = ?",
-            (session_id,),
-        ) as cursor:
-            max_row = await cursor.fetchone()
-        max_position = int(max_row[0]) if max_row else -1
-        position = int(row[0])
-        if position < max_position:
-            offset = int(TODOLIST_INFRA["position_shift_offset"])
-            # Park the moving row on a negative position first: SQLite checks
-            # the composite primary key per row, so compaction would collide
-            # with this row's old slot mid-statement.
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = -1 - ? WHERE session_id = ? AND todo_id = ?",
-                (offset, session_id, int(todo_id)),
-            )
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = position + ? "
-                "WHERE session_id = ? AND position > ?",
-                (offset, session_id, position),
-            )
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = position - ? - 1 "
-                "WHERE session_id = ? AND position > ?",
-                (offset, session_id, offset),
-            )
-            await db.execute(
-                f"UPDATE {TABLE_NAME} SET position = ? WHERE session_id = ? AND todo_id = ?",
-                (max_position, session_id, int(todo_id)),
-            )
-        await db.commit()
+        # The position shuffle reads the list and rewrites positions in
+        # several statements; a concurrent append computing the tail position
+        # in between would collide on the composite primary key, so the whole
+        # read-modify-write runs under one write lock.
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            async with db.execute(
+                f"SELECT position FROM {TABLE_NAME} WHERE session_id = ? AND todo_id = ?",
+                (session_id, int(todo_id)),
+            ) as cursor:
+                row = await cursor.fetchone()
+            if row is None:
+                return None
+            async with db.execute(
+                f"SELECT COALESCE(MAX(position), -1) FROM {TABLE_NAME} WHERE session_id = ?",
+                (session_id,),
+            ) as cursor:
+                max_row = await cursor.fetchone()
+            max_position = int(max_row[0]) if max_row else -1
+            position = int(row[0])
+            if position < max_position:
+                offset = int(TODOLIST_INFRA["position_shift_offset"])
+                # Park the moving row on a negative position first: SQLite checks
+                # the composite primary key per row, so compaction would collide
+                # with this row's old slot mid-statement.
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = -1 - ? WHERE session_id = ? AND todo_id = ?",
+                    (offset, session_id, int(todo_id)),
+                )
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = position + ? "
+                    "WHERE session_id = ? AND position > ?",
+                    (offset, session_id, position),
+                )
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = position - ? - 1 "
+                    "WHERE session_id = ? AND position > ?",
+                    (offset, session_id, offset),
+                )
+                await db.execute(
+                    f"UPDATE {TABLE_NAME} SET position = ? WHERE session_id = ? AND todo_id = ?",
+                    (max_position, session_id, int(todo_id)),
+                )
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
     return await get_todo_by_id(session_id, todo_id)
 
 

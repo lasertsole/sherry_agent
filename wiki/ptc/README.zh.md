@@ -56,7 +56,7 @@ executor child agent
 
 **做桥接，而非传递工具对象。** 真实工具是异步 `BaseTool`：需要父进程事件循环、模型提供方配置，以及用于解析状态的会话——这些恰恰不该进入一次性解释器。生成的 stub 只通过 socket 传参数，父进程用 `asyncio.run_coroutine_threadsafe` 把每个请求派发到自己的事件循环上，因此阻塞的子进程永远不会阻塞父进程的异步工作。
 
-**与 `python_repl` 的分工。** 两个执行面都以镜像的受限 builtins 集合与同一个 `scrub_env` 执行模型编写的 Python，也都从会话的项目目录解析子进程启动目录（只有未绑定项目时才回退 `ROOT_DIR`）。它们的形态不同：`python_repl` 在 30 秒预算内运行单个代码片段且没有任何工具访问；`execute_code` 则运行更长的脚本（120 秒预算），可以同步调用最多 50 次真实工具。正是这份额外的触达使 PTC 仅限 executor，也正是它额外引入进程组、RPC 桥、调用预算与导入白名单的原因。executor 角色保留 `python_repl`；PTC 是增量能力，不是替代品。两者也解析同一套 OS 原生沙箱后端：PTC 子进程的 argv 会被完全按 `sandbox=True` 的 `python_repl` 调用那样包装（见[工具沙箱页](../sandbox/README.zh.md)），`auto` 降级与 `required` 拒绝的语义见[限制](#-限制)。
+**与 `python_repl` 的分工。** 两个执行面都以镜像的受限 builtins 集合与同一个 `scrub_env` 执行模型编写的 Python，也都从会话的项目目录解析子进程启动目录（只有未绑定项目时才回退 `ROOT_DIR`）。它们的形态不同：`python_repl` 在 terminal 的默认墙钟（120 秒，且没有任何工具访问）内运行单个代码片段；`execute_code` 则以自己的 120 秒预算运行更长的脚本，可以同步调用最多 50 次真实工具。正是这份额外的触达使 PTC 仅限 executor，也正是它额外引入进程组、RPC 桥、调用预算与导入白名单的原因。executor 角色保留 `python_repl`；PTC 是增量能力，不是替代品。两者也解析同一套 OS 原生沙箱后端：PTC 子进程的 argv 会被完全按 `sandbox=True` 的 `python_repl` 调用那样包装（见[工具沙箱页](../sandbox/README.zh.md)），`auto` 降级与 `required` 拒绝的语义见[限制](#-限制)。
 
 **工具面只有一处命名闸门。** `PTC_ROLES`——`agent/tools/subagent/types/functional_role.py` 中包含 `executor` 的唯一集合——同时被注入点（`spawn/core.py`，位于角色 allow/deny 策略之后）与提示词构建器（`spawn/system_prompt.py`，一个 PTC 指引小节）读取。因此工具面与它的提示词小节不可能各自漂移，executor 的角色定义文件也不必携带任何 PTC 专属接线。
 

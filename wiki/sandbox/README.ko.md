@@ -36,9 +36,9 @@
 
 두 계층과 하나의 게이트 — 여기에 파일 도구만의 경로 방어 스택이 더해집니다:
 
-- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
+- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV`, `NODE_OPTIONS` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
 - **L2. OS 네이티브 샌드박스**: Linux는 bubblewrap, macOS는 Seatbelt, Windows는 **AppContainer**(사용자별 패키지 SID가 허용된 쓰기 루트에만 접근) + **제한 토큰**(모든 권한 제거) + **Job Object**(프로세스/메모리 상한, kill-on-close) — 쓰기 봉쇄, 읽기 격리, 선택적 네트워크 차단([§2](isolation/README.ko.md#2-os-네이티브-샌드박스-백엔드-l2) 참조).
-- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다.
+- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다. 사용자가 세션을 **완전 접근**으로 전환하면 그 세션에서 파생된 자식 에이전트가 그 선택을 상속합니다(spawn 시 `sandbox_operator` 표시). OS 백엔드가 없는 호스트에서도 자식이 AUTO 강등을 쓸 수 있습니다——해당 세션의 승인 게이트는 사용자가 이미 제거했기 때문입니다.
 - **PTC(`execute_code`)**: executor 전용이고 `sandbox` 플래그가 없으므로 항상 샌드박스를 요청합니다 — 자식 argv는 같은 L2 백엔드로 감싸집니다. `SANDBOX_POLICY=required`와 `auto`는 백엔드가 없으면 실행을 거부합니다——PTC에는 HITL 경로가 없어 강등하지 않습니다(명시적 `off`일 때만 샌드박스 없이 실행. [격리 §2](isolation/README.ko.md#2-os-네이티브-샌드박스-백엔드-l2) 참조).
 - **파일 도구 경로 게이트**([격리 §5–§7](isolation/README.ko.md#5-외부-파일-경로-게이트파일-도구)): `resolve_project_path()`의 세 개의 구조적 게이트와 `O_NOFOLLOW` I/O, 가상 경로 렌더링, 검색 컨테인먼트, 6단계 외부 경로 승인 흐름, 그리고 `PathGuard` 미들웨어 스크리닝.
 
@@ -79,7 +79,7 @@
 - **베어 실행은 기록됩니다**: 증거 원장 행이 `sandboxed: false`를 담고, 샌드박스 우회 승인 카드가 `⚠ UNSANDBOXED`와 그 의미를 표시합니다 — 승인하는 사람이 읽고, 나중에 원장을 감사해도 찾을 수 있습니다.
 - **폴백 경로(사용 가능한 백엔드 없음)**: 플랫폼에 백엔드가 없거나 정책이 `off`이거나 `probe()`가 실패한 경우 — terminal은 명령을 `" && "`로 연결하고 Git Bash가 있으면 그것을, 없으면 `shell=True`를 씁니다. python_repl은 `[sys.executable, "-c", script]`를 list로 띄웁니다. 메인 HITL 경로에서는 이 강등을 도구 실행 **전에** 승인하며, 헤드리스 턴은 자동 거부하고 하위 에이전트/백그라운드 호출과 PTC는 즉시 거부합니다(승인 경로 없음).
 - **`python_repl`의 이미지 반환**: 자식 프로세스가 `emit_image(path)`를 노출하고, 경로는 결과 엔벨로프에 실려 도구가 `native_image_content`를 통해 `[text, image_block]`을 반환합니다(`browser_screenshot`과 같은 능력 판정·축소) — 네이티브 비전이 없는 모델은 텍스트와 경로를 그대로 받습니다. 제한된 builtins에는 `open`/`__import__`가 없으므로 파일이 **이미 존재**해야 합니다(다른 도구가 썼거나 코드가 알려진 경로를 지정). 없으면 텍스트만 남고, REPL 스스로 차트를 만들 수는 없습니다(matplotlib import 불가).
-- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구 모두 30초 타임아웃(`TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`)을 강제하고 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
+- **모든 경로에서 무조건**: `env=scrub_env()`와 `cwd=str(ROOT_DIR)`(cwd 고정). 두 도구는 같은 포그라운드 제한 시간을 공유합니다(기본 120초: `TERMINAL_TIMEOUT`, `PYTHON_REPL_TIMEOUT`은 terminal의 기본값을 따름). 만료 시 자식을 죽입니다. PTC는 자체 `ptc_timeout_seconds`를 강제하고 자식의 프로세스 그룹에 SIGKILL합니다.
 - **오류 표면화**: `REQUIRED`인데 백엔드가 없으면 terminal은 `RuntimeError`를 `ToolException`으로 감싸고(`handle_tool_error=True`가 그대로 표면화), python_repl은 원시 `RuntimeError`를 그대로 던지며, PTC는 아무것도 spawn하기 전에 `status: "sandbox_unavailable"` 엔벨로프를 반환합니다.
 - **강등 로그**: 이번 호출이 샌드박스를 원했는데 백엔드가 없고 정책이 `off`가 아니면, `terminal` / `python_repl`은 정확히 한 줄의 loguru INFO를 남긴 뒤 샌드박스 없이 실행합니다 — 메인 HITL 경로에서는 샌드박스 우회 카드가 이미 표시·승인되었습니다:
 

@@ -43,8 +43,8 @@ Priority: `CANCEL` > `SOFT_PREEMPT` > `RESUME` > `CONTINUE` > `NEW`.
 
 `WatchdogAlert(flow_id, session_id, kind, detail)` kinds:
 
-- **stale heartbeat** (`heartbeat_timeout_s`, default 600s): flow non-terminal and `updated_at` older than the threshold.
-- **no progress** (`deadlock_no_progress_s`, default 1800s): flow running for too long with no step status change.
+- **stale heartbeat** (`heartbeat_timeout_s`, default 600s): flow non-terminal and `updated_at` older than the threshold. A flow with a DISPATCHED step is exempt — its child owns progress and the child's own staleness check / run timeout covers that window (a long build is not a stall).
+- **no progress** (`deadlock_no_progress_s`, default 1800s): flow running for too long with no step status change (same dispatched-step exemption).
 - **tool loop** (`deadlock_tool_fail_count`, default 3): the same step/tool failing repeatedly with the same arguments.
 - **judge loop** (`deadlock_judge_fail_count`, default 5): a step's judge returning retry again and again.
 

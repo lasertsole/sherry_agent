@@ -140,12 +140,20 @@ class _FakeManager:
         }
 
     def network_events(
-        self, session_id, page=None, *, min_status=400, include_failures=True, limit=100
+        self,
+        session_id,
+        page=None,
+        *,
+        min_status=400,
+        include_failures=True,
+        include_websockets=True,
+        limit=100,
     ):
         self.last_page = page
         self.network_query = {
             "min_status": min_status,
             "include_failures": include_failures,
+            "include_websockets": include_websockets,
             "limit": limit,
         }
         return {
@@ -154,7 +162,7 @@ class _FakeManager:
             "title": "Fake",
             "session_id": session_id,
             "enabled": True,
-            "buffered": 2,
+            "buffered": 3,
             "requests": [
                 {
                     "kind": "response",
@@ -170,6 +178,16 @@ class _FakeManager:
                     "error": "net::ERR_CONNECTION_REFUSED",
                     "blocked_reason": "",
                     "canceled": False,
+                },
+                {
+                    "kind": "websocket",
+                    "url": "wss://fake.test/ws",
+                    "method": "WS",
+                    "status": 403,
+                    "phase": "handshake_failed",
+                    "frames_sent": 0,
+                    "frames_received": 0,
+                    "error": "handshake HTTP 403",
                 },
             ],
         }
@@ -787,3 +805,11 @@ class TestAutoScreenshot:
         assert "content withheld" in result
         assert "a link" not in result
         assert ("about:blank", None) in bridge.navigations
+
+    def test_network_renders_a_websocket_row(self, enabled, bridge):
+        result = asyncio.run(_invoke(_tool("browser"), action="network"))
+
+        assert "[ws 403] WS wss://fake.test/ws" in result
+        assert "handshake_failed" in result
+        assert "0 sent / 0 received" in result
+        assert "handshake HTTP 403" in result

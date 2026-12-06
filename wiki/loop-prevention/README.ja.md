@@ -294,7 +294,7 @@ cancel（未検証として記録）」の降級を許す。失敗報告は指�
 ## 🛠️ 設定と使い方
 
 - **すべてのしきい値はコードのデフォルト値です** (dataclass / コンストラクタパラメータ)。意図的に環境変数は用意していません。注目点として、`config/schema.py` の `max_tool_iterations = 40` はミドルウェアには*消費されず*(予算は明示的に渡されます: 180 / 90 / 60)、`HeartbeatConfig.interval_s = 1800` はハートビートサービスのデフォルトと一致しますが、サービスはデフォルト値で構築されます。
-- `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` でデフォルト 5) は現在**ドキュメント専用**です: これを消費するコードはありません。実際に有効なツール別の上限は定数です(web 検索 15s、ターミナル 30s、python REPL 30s)。これをループ境界として当てにしないでください。
+- `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` でデフォルト 5) は現在**ドキュメント専用**です: これを消費するコードはありません。実際に有効なツール別の上限は定数です(web 検索 15s、ターミナルと python REPL は同じ 120s の既定値を共有)。これをループ境界として当てにしないでください。
 - ワーカーはミドルウェアとして `OutputRepetitionGuard` を受け取り、メインエージェントは `RepetitionGuardWrapper` でラップされます(ミドルウェアフックは生のストリームチャンクを見えません)。
 - `MaxTokensBoostMiddleware` は環境変数ノブを持つ唯一のガードです: `MAIN_LLM_OUTPUT_MAX_TOKEN`(デフォルト 8192)がインポート時に読まれブーストの base になります; 上限(32768)とリトライ回数(3)はコード定数です。
 - `ToolGuardrails` のノブ: `warnings_enabled` (デフォルト True)、`hard_stop_enabled` (デフォルト False、BLOCK はブロックのまま)、`recovery_mode_enabled` (デフォルト True)、`recovery_max_violations` (デフォルト 1)、`streak_warn_after` (3)、`streak_max_warnings_per_turn` (3)。ツールは自身の metadata で署名しきい値を上書きできます(terminal は 5 を宣言)。警告予算を使い切ると、その正確な繰り返しツール + 引数シグネチャはターン終了まで BLOCK されます(異なる引数バリアントは引き続き許可)。`result_repetition_warn_after`(3) と `result_repetition_block_after`(6) が結果反復を制御します。

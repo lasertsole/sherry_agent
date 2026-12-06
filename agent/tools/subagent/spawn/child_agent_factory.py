@@ -18,7 +18,7 @@ from ..types.functional_role import CODE_INTEL_ROLES, PTC_ROLES, FunctionalRole
 from ..types.registry import SubagentRunRecord
 from ..output_caps import resolve_profile_max_output_tokens
 from ..registry.session_keys import normalize_session_key
-from .inherited_tool_policy import apply_tool_policy
+from .inherited_tool_policy import apply_tool_policy, stamp_sandbox_operator
 
 #: Error text markers of a provider rejecting the structured-output strategy
 #: (a forced ``tool_choice``, or JSON mode it cannot combine with thinking).
@@ -348,7 +348,33 @@ def _assemble_child_tools(
             *final_tools,
             build_ptc_tool(available_tools=filtered_tools, session_id=session_id),
         ]
+    # A child of a FULL-ACCESS session inherits the operator's choice: without
+    # this, every child command refused on hosts with no OS sandbox backend
+    # while the main agent could run the same command (measured 2026-12-06:
+    # TaskFlow dispatch was unusable because subagents had no shell). The
+    # stamp is read by ``sandbox_guard`` / PTC's runner at call time.
+    stamp_sandbox_operator(final_tools, inherited_sandbox_operator(session_id))
     return final_tools
+
+
+def inherited_sandbox_operator(session_id: str) -> bool:
+    """True when the ROOT main session runs in full access (HITL bypass).
+
+    ``session_id`` is the CHILD session key (``agent:<main>:subagent:<uuid>``);
+    the flag is read from the root main session, so a nested child inherits the
+    same decision. Any read failure fails closed (ordinary subagent rules).
+    """
+    try:
+        from runtime import state_register_mem
+        from runtime.session.extraction import root_session_id
+        from runtime.session.state_keys import StateKey
+
+        root = root_session_id(session_id)
+        if not root:
+            return False
+        return bool(state_register_mem.get_state(root, StateKey.HITL_SESSION_YOLO, False))
+    except Exception:  # noqa: BLE001 - inheritance must never break a spawn
+        return False
 
 
 def _select_child_llm(

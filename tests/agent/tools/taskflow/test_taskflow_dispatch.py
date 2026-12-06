@@ -291,6 +291,58 @@ async def test_blocked_step_with_satisfied_deps_is_dispatchable(isolated_db: Pat
     assert steps["step-2"]["child_session_key"] == "agent:main:subagent:child-2"
 
 
+@pytest.mark.asyncio
+async def test_decision_blocked_step_without_deps_is_retryable(isolated_db: Path, monkeypatch):
+    """A dep-less blocked step is the RETRY path, not a dead end.
+
+    Delivery parks a ``budget_exhausted`` child (or the judge parks a step) as
+    ``blocked`` with no dependencies. Its dependents stay blocked, and nothing
+    unlocks it — the completion contract says the agent may retry it, so a
+    dispatch must be accepted (2026-12-06 Anon run: every dispatch was refused
+    and the flow sat with 5 blocked / 0 ready until the model rewrote the plan).
+    """
+    calls: list = []
+    monkeypatch.setattr(
+        _dispatch,
+        "dispatch_child",
+        _recording_dispatch(calls, ["agent:main:subagent:child-retry"]),
+    )
+    await _seed("flow-1", [_step("phase1", StepStatus.BLOCKED, task="improved survey task")])
+
+    out = await taskflow_dispatch.coroutine(
+        flow_id="flow-1", step_ids=["phase1"], session_id=_SESSION
+    )
+
+    assert "Error" not in out, out
+    assert len(calls) == 1
+    steps = await _steps_map("flow-1")
+    assert steps["phase1"]["status"] == StepStatus.DISPATCHED
+    assert steps["phase1"]["child_session_key"] == "agent:main:subagent:child-retry"
+
+
+@pytest.mark.asyncio
+async def test_blocked_step_still_waiting_names_the_upstream(isolated_db: Path, monkeypatch):
+    """A refused DAG-blocked dispatch names what it is waiting on."""
+    calls: list = []
+    monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch(calls, ["unused"]))
+    await _seed(
+        "flow-1",
+        [
+            _step("step-1", StepStatus.DISPATCHED, child="agent:main:subagent:child-1"),
+            _step("step-2", StepStatus.BLOCKED, depends_on=["step-1"]),
+        ],
+    )
+
+    out = await taskflow_dispatch.coroutine(
+        flow_id="flow-1", step_ids=["step-2"], session_id=_SESSION
+    )
+
+    assert out.startswith("Error"), out
+    assert "not dispatchable" in out
+    assert "step-1" in out  # the pending upstream is named, not a bare status
+    assert calls == []
+
+
 # ---------------------------------------------------------------------------
 # Guards: empty ids, duplicates, not found, terminal
 # ---------------------------------------------------------------------------

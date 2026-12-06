@@ -92,6 +92,14 @@ class TestSessionsYieldProgress:
         assert payload["event"] == "subagent_wait"
         assert payload["pending"] >= 1
         assert payload["waited_s"] >= 0
+        # A bare count told an operator nothing during a 600 s wait; the frame
+        # must name the child holding the turn.
+        waited = payload["waited_children"]
+        assert waited and waited[0]["child"] == "agent:main:subagent:pending_yield_child"
+        assert waited[0]["status"] in {"pending", "running", "interrupted"}
+        assert waited[0]["task"]
+        # A queued child has no started_at yet, so age_s is absent (the unit
+        # test covers the started-child age).
 
 
 class TestRuntimeYieldProgress:
@@ -108,10 +116,10 @@ class TestRuntimeYieldProgress:
         from agent.tools.subagent.tools import runtime_tools
 
         _register_pending_child()
-        frames: list[tuple[str, int, float]] = []
+        frames: list[tuple[str, int, float, list | None]] = []
 
-        async def _publish(session_id: str, pending: int, waited_s: float) -> None:
-            frames.append((session_id, pending, waited_s))
+        async def _publish(session_id: str, pending: int, waited_s: float, children=None) -> None:
+            frames.append((session_id, pending, waited_s, children))
 
         monkeypatch.setattr(runtime_tools, "publish_yield_progress", _publish)
         monkeypatch.setattr(runtime_tools, "YIELD_PROGRESS_INTERVAL_S", 0.01)
@@ -122,7 +130,48 @@ class TestRuntimeYieldProgress:
 
         assert "timed out" in result.lower()
         assert frames, "the registered tool published no progress frame"
-        session_id, pending, waited_s = frames[0]
+        session_id, pending, waited_s, children = frames[0]
         assert session_id == SESSION_ID
         assert pending >= 1
         assert waited_s >= 0
+        assert children and children[0]["child"] == "agent:main:subagent:pending_yield_child"
+
+
+class TestDescribePendingChildren:
+    """The waited-children snapshot is bounded and reads the record duck-typed."""
+
+    def test_bounds_the_list_and_carries_identity_status_and_age(self):
+        from types import SimpleNamespace
+
+        from agent.tools.subagent.tools.yield_progress import describe_pending_children
+
+        def _run(index: int, status: str = "running", started: float | None = 100.0):
+            return SimpleNamespace(
+                child_session_key=f"agent:main:subagent:child-{index}",
+                task=f"  task {index}\n",
+                execution=SimpleNamespace(status=status, started_at=started),
+            )
+
+        rows = describe_pending_children([_run(i) for i in range(7)], now=160.0)
+        assert len(rows) == 5  # bounded regardless of fan-out
+        assert rows[0] == {
+            "child": "agent:main:subagent:child-0",
+            "status": "running",
+            "task": "task 0",
+            "age_s": 60.0,
+        }
+
+    def test_unstarted_child_omits_the_age(self):
+        from types import SimpleNamespace
+
+        from agent.tools.subagent.tools.yield_progress import describe_pending_children
+
+        run = SimpleNamespace(
+            child_session_key="agent:main:subagent:queued",
+            task="queued task",
+            execution=SimpleNamespace(status="pending", started_at=None),
+        )
+        rows = describe_pending_children([run], now=10.0)
+        assert rows == [
+            {"child": "agent:main:subagent:queued", "status": "pending", "task": "queued task"}
+        ]

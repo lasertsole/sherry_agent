@@ -411,11 +411,11 @@ async def taskflow(action="dispatch",
 
 
 
-批量派发一个或多个当前就绪的步骤。步骤在 `ready` 状态，或虽然 `blocked` 但依赖已满足时可派发。
+批量派发一个或多个当前就绪的步骤。步骤在 `ready` 状态，或虽然 `blocked` 但依赖已满足时可派发——也包括**没有依赖**的阻塞步骤（决策性阻塞：评审判定挂起，或子代理 `budget_exhausted`）：重新派发它就是受支持的重试路径（通常先用 `taskflow(action="update_steps")` 改写任务）。
 
 
 
-- **全有或全无验证**：在任何 spawn 之前验证全部 id。未知 id、已派发/已完成步骤、或依赖未满足的阻塞步骤会拒绝整个调用，零 spawn。
+- **全有或全无验证**：在任何 spawn 之前验证全部 id。未知 id、已派发/已完成步骤、或依赖未满足的阻塞步骤会拒绝整个调用，零 spawn；拒绝信息会点名仍未 `done` 的上游步骤 id。
 
 - **批量中途失败**：如果 spawn 在批量中途失败，已 spawn 的步骤在一次 `update_flow` 中持久化，不会遗漏子代理。错误信息标明失败和已派发的步骤 id。
 
@@ -449,6 +449,8 @@ async def taskflow(action="wait_all",
 - 未知/缺失的 run 视为已完成（永不挂起）。
 
 - 超时时返回部分报告，指示用 `taskflow(action="resume")` 处理已完成的子代理并再次调用 `wait_all`。
+
+- 没有任何已派发步骤时立即返回：给出各状态计数与可执行的下一步（派发 ready / 依赖已满足的 blocked 步骤、resume 上游子代理、终结流则 finish），而不是一句空响应。
 
 - 注册表接缝（`get_run_by_child_session_key` / `is_live_unended_run`）延迟导入且可注入，便于测试。
 

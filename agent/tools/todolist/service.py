@@ -25,6 +25,12 @@ is logged and swallowed; it never rolls back or masks a successful persistence.
 """
 
 import asyncio
+import functools
+import threading
+import weakref
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any
 
 from loguru import logger
 
@@ -40,6 +46,63 @@ from .config import (
     VALID_DELEGATIONS,
 )
 from .registry import store_sqlite as store
+
+# ── per-session mutation serialization ─────────────────────────────────────
+#
+# The store makes each individual statement atomic, but the service composes
+# read-then-write sequences. The auto-inserted verify row is the clearest
+# case: ``_normalize_verify`` reads "no verify" and then inserts one, so two
+# overlapping mutations — the model emitting two ``todo(action="add")`` calls
+# in one message, or a TaskFlow GC-root bind racing the model's add — could
+# both pass the check and leave TWO [VERIFY] rows (GIC run, 2026-12-06).
+# Serializing every mutation of one session removes the window.
+#
+# Locks are keyed by (event loop, session): an ``asyncio.Lock`` binds to the
+# loop that first contends on it, and a fresh backend process (or pytest) runs
+# a new loop. Weak values let a finished session's lock be collected.
+
+_MUTATION_LOCKS: weakref.WeakValueDictionary[tuple[int, str], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+_MUTATION_LOCKS_GUARD = threading.Lock()
+
+
+@asynccontextmanager
+async def _session_mutation_lock(session_id: str) -> AsyncIterator[None]:
+    """Serialize todo mutations for one session on the current event loop.
+
+    Process-local by design: a single backend process owns a session's todo
+    list, and the todowrite tool is main-only.
+    """
+    key = (id(asyncio.get_running_loop()), session_id)
+    with _MUTATION_LOCKS_GUARD:
+        lock = _MUTATION_LOCKS.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _MUTATION_LOCKS[key] = lock
+    async with lock:
+        yield
+
+
+def _serialized_mutation[MutationFn: Callable[..., Any]](
+    method: MutationFn,
+) -> MutationFn:
+    """Run a service mutation under its session's mutation lock.
+
+    ``session_id`` may arrive positionally (every current caller) or as a
+    keyword; both shapes resolve to the same lock.
+    """
+
+    @functools.wraps(method)
+    async def wrapper(*args: Any, **kwargs: Any) -> Any:
+        session_id = kwargs.get("session_id")
+        if session_id is None and args:
+            session_id = args[0]
+        async with _session_mutation_lock(str(session_id or "")):
+            return await method(*args, **kwargs)
+
+    return wrapper  # type: ignore[return-value]
+
 
 # TaskFlow's terminal step status; a linked step must reach it before the todo
 # may complete. Imported lazily by _step_status to keep this module importable
@@ -694,6 +757,7 @@ class TodoService:
     """Session-scoped todo mutations: validate, barrier, persist, push, return."""
 
     @staticmethod
+    @_serialized_mutation
     async def update_todos(
         session_id: str,
         todos: list[dict],
@@ -778,6 +842,7 @@ class TodoService:
         return [str(flow_id) for flow_id in value if str(flow_id or "").strip()]
 
     @staticmethod
+    @_serialized_mutation
     async def add_todo(
         session_id: str,
         *,
@@ -836,6 +901,7 @@ class TodoService:
         return latest
 
     @staticmethod
+    @_serialized_mutation
     async def patch_todo(
         session_id: str,
         todo_id: int,
@@ -904,6 +970,7 @@ class TodoService:
         return updated
 
     @staticmethod
+    @_serialized_mutation
     async def remove_todo(session_id: str, todo_id: int) -> dict:
         """Remove one todo by id; a removed flow root is compensated immediately.
 
@@ -929,6 +996,7 @@ class TodoService:
         return removed
 
     @staticmethod
+    @_serialized_mutation
     async def reattach_todo(session_id: str, todo_id: int, flow_id: str) -> dict:
         """Bind an existing todo as the GC root of an active flow."""
         flow = await _load_flow(flow_id, session_id)
@@ -970,6 +1038,7 @@ class TodoService:
         return orphans
 
     @staticmethod
+    @_serialized_mutation
     async def complete_todos_for_flows(session_id: str, flow_ids: list[str]) -> int:
         """Mark active todos completed when their flow finishes successfully."""
         completed = await store.complete_todos_for_flows(session_id, flow_ids)
@@ -989,6 +1058,7 @@ class TodoService:
         return await store.get_active_flow_ids(session_id)
 
     @staticmethod
+    @_serialized_mutation
     async def cancel_todos_for_flows(session_id: str, flow_ids: list[str]) -> int:
         """Cancel active todos whose referenced flows are already terminal-failed."""
         cancelled = await store.cancel_todos_for_flows(session_id, flow_ids)

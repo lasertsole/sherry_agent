@@ -65,6 +65,30 @@ class TestScanTasks:
         assert wd.NO_PROGRESS in kinds
         assert wd.STALE_HEARTBEAT in kinds  # also past the shorter heartbeat
 
+    def test_in_flight_step_suppresses_the_flow_level_notices(self):
+        """A dispatched child owns progress; a long build is not a stall.
+
+        Measured 2026-12-07: two "has not been updated for 628s/689s" notices
+        fired while the task was really running its full test + build, then
+        printed PASS. The child's own heartbeat check and run timeout own that
+        window, so neither flow-level notice may fire.
+        """
+        flow = _flow(updated_at=NOW - 2000, steps=[_step(status="dispatched")])
+        alerts = wd.scan_tasks([flow], now=NOW, config=CFG)
+        assert {a.kind for a in alerts} == set()
+
+    def test_an_idle_flow_with_no_dispatched_step_still_alerts(self):
+        """Everything blocked/ready with nothing in flight IS the model's to act on."""
+        flow = _flow(updated_at=NOW - 2000, steps=[_step(status="blocked")])
+        kinds = {a.kind for a in wd.scan_tasks([flow], now=NOW, config=CFG)}
+        assert kinds == {wd.STALE_HEARTBEAT, wd.NO_PROGRESS}
+
+    def test_in_flight_step_keeps_the_retry_loop_signals(self):
+        """Suppressing heartbeat/no-progress must not hide a retry loop."""
+        flow = _flow(updated_at=NOW - 2000, steps=[_step(retries=3, status="dispatched")])
+        kinds = {a.kind for a in wd.scan_tasks([flow], now=NOW, config=CFG)}
+        assert kinds == {wd.TOOL_FAILURE_LOOP}
+
     def test_tool_failure_loop(self):
         flow = _flow(steps=[_step(retries=3)])
         alerts = wd.scan_tasks([flow], now=NOW, config=CFG)

@@ -190,8 +190,9 @@ _TASKFLOW_IDLE_COOLDOWN = 5
 def _taskflow_cooldown(session_id: str, _state: dict[str, Any]) -> int:
     """Shorten the board cooldown only while the model owes a TaskFlow action.
 
-    A BLOCKED step needs a decision (replan / cancel / resolve) and a
-    failed-spawn step needs a retry call, so both re-show the board every
+    A BLOCKED step needs a decision (retry via dispatch once its task is
+    rewritten, replan, or cancel) and a failed-spawn step needs a retry call, so
+    both re-show the board every
     ``taskflow_reminder_cooldown_when_ready`` turns. Ordinary ready work does
     not: with both auto-dispatch waves on, the next wave starts it without the
     model. When a wave is disabled, ready work IS the model's to start and the

@@ -4,7 +4,7 @@
 
 > **存储（2026-11-13）：** TaskFlow、todos、子代理注册表与证据账本现在共用 `src/data/registry.db`（`task_flows` / `todos` / `subagent_runs` / `evidence_events` 表）。启动时的一次性迁移会把旧的各存储 DB 复制进来，并改名为 `*.bak`。
 
-> Agent 如何执行跨越多个回合的长期工作：一个持久化的 SQLite DAG 引擎（`taskflow` / `taskflow` / `taskflow_inspect`，3 个分组工具覆盖 18 个 action）跨对话回合跟踪有依赖关系的步骤，将每个步骤派发给一个分离的子 Agent 执行，按可选策略自动重试失败或死亡步骤，用 TaskFlow 决策模型（`TASKFLOW_LLM_*`，未配置时回退辅助 LLM）判别携带验收标准的步骤结果（`pass` / `retry` / `block`），按预算聚合 token/成本开销，由后台 sweeper 让超期或空闲的 flow 过期，提供按会话隔离的 flow 面板（所有读取都在 SQL 层按所属会话过滤；子 Agent 永远不会拿到 taskflow/todolist/knowledge 工具），并通过两层记忆系统、摘要与 TaskFlow 的桥接、工具输出单行摘要、跨会话连续性、子 Agent 完成时的记忆回流，以及把活动 flow 自动注入系统提示词，把上下文一路传递下去。
+> Agent 如何执行跨越多个回合的长期工作：一个持久化的 SQLite DAG 引擎（`taskflow` / `taskflow` / `taskflow_inspect`，3 个分组工具覆盖 19 个 action）跨对话回合跟踪有依赖关系的步骤，将每个步骤派发给一个分离的子 Agent 执行，按可选策略自动重试失败或死亡步骤，用 TaskFlow 决策模型（`TASKFLOW_LLM_*`，未配置时回退辅助 LLM）判别携带验收标准的步骤结果（`pass` / `retry` / `block`），按预算聚合 token/成本开销，由后台 sweeper 让超期或空闲的 flow 过期，提供按会话隔离的 flow 面板（所有读取都在 SQL 层按所属会话过滤；子 Agent 永远不会拿到 taskflow/todolist/knowledge 工具），并通过两层记忆系统、摘要与 TaskFlow 的桥接、工具输出单行摘要、跨会话连续性、子 Agent 完成时的记忆回流，以及把活动 flow 自动注入系统提示词，把上下文一路传递下去。
 
 事实来源：`agent/tools/taskflow/**`、`agent/tools/memory.py`、`agent/middlewares/summarization/core.py`（TaskFlow 上下文区块）、`agent/middlewares/subagent_completion_drain/core.py`（记忆回流）、`agent/middlewares/task_intent/core.py`、`agent/middlewares/todo_continuation/core.py`、`context_engine/session_continuity.py`、`workspace/prompt_builder.py`、`pub/func/message/tool_output_prune.py`、`agent/tools/subagent/registry/sweeper.py`、`agent/wrapper/**`、`config/features/**`。下文中的每一处常量、签名与行号都已对照这些代码逐一核实。
 
@@ -77,6 +77,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 
 - `taskflow(action="plan")` 自动生成的 id 现在是**稳定**的：`plan-<sha256(session_id + goal)[:10]>`；同一 session 重复规划同一 goal 会返回已有的**非终态** flow，作为幂等成功，不再创建第二个。终态 flow 仍返回错误（换一个 id，或用后继 flow）。种子包含 session id，因为 `flow_id` 是全局主键而归属于 session。创建后它会**自动派发所有初始 ready step**（无依赖的兄弟分支）；`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为，单个 spawn 失败是 fail-open（该 step 留 `ready`）。打印的 plan 显示派发后的状态。
 - `taskflow(action="resume")` 的 auto-dispatch 会扫描**整个 flow**，不只本次解锁的下游：`newly_ready ∪ all_ready` 作为一个有界并发波次派发。这样一直 ready 但没被点名的兄弟分支也会启动；`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）可限制回只派发本次解锁集。已派发 step 会被过滤并在 flow 锁内重新确认，因此扩大扫描不会重复 spawn。
+- `taskflow(action="complete_step")` 是**主代理执行路径**：主代理自己完成一个 READY 步骤时（例如本机所有子代理命令都被拒绝），用它记录结果并标记 `executor="main"`，先校验步骤的 `response_schema`，只有成功才解锁依赖。已派发的步骤会被拒绝（由 resume 负责），StepJudge 不运行——它的 RETRY 判定会重新派发给子代理。flow 级 finish 门禁照常生效。
 - TaskFlow board reminder 按「模型需要做什么」区分 ready 工作：带持久化 `last_spawn_error` 的 step 显示为 `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`；普通 ready 只计数（`pending auto-dispatch: N step(s)`），因为下一波自动派发会启动它。blocked step 会计数并列出 `block_reason`（若因 DAG 依赖受阻则附加 `waiting on upstream: <dep>`），`next:` 提示也带状态。只有存在 spawn 失败或需要决策的 blocked step（有 `block_reason`；仅等待上游是运行中的正常状态）时，cooldown 才缩短到 `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`（1）；否则保持正常 5 轮，`only_if_changed` 仍会抑制逐字节相同的 board。任一波自动派发被关闭时，ready 又归模型处理，旧的 `ready_to_dispatch` / `parallelize` 文案恢复。
 - `taskflow(action="create")` 对重复的**非终态** `flow_id` 返回幂等成功（revision + status）；终态 flow 或属于其他 session 的 id 仍返回错误。
 - 手动 `taskflow(action="dispatch")`、plan 的初始 ready 波次，以及 `taskflow(action="resume")` 的 auto-dispatch wave 共用 `_dispatch.flow_dispatch_lock(flow_id)`：完整的 read → validate → spawn → persist 序列按 flow 串行化，wave 拿到锁后会重新确认每个 step 仍为 `ready`。锁是**进程内**的（单后端进程、TaskFlow 工具 main-only）；多进程部署需要 DB lease。
@@ -194,6 +195,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 已派发的 step id + 版本 |
 | `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 每个步骤的落定报告（完整或部分；对策略步骤自动重试） |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 恢复后的状态、解锁的 id、所有 ready step 自动派发（下游 + 兄弟）、步骤状态计数、标准回显、判别器判定、重试说明 |
+| `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | 步骤新状态、解锁的 id、状态计数；先校验 `response_schema`；记录 `executor=main` |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 状态 + 版本 |
 | `taskflow_inspect(action="summary")` | `(flow_id, session_id)` | 完整 flow 状态，含等待/截止状态 |
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | 完成度 %、分解、后续步骤、预计剩余 |

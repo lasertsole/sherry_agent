@@ -303,3 +303,116 @@ def test_enable_debug_capture_calls_the_three_domains_once():
 
     assert transport.calls == ["Runtime.enable", "Network.enable", "Log.enable"]
     assert page.debug_capture is True
+
+
+# ---------------------------------------------------- WebSocket capture (one row)
+
+
+def _ws_events() -> tuple[dict, dict, dict, dict]:
+    return (
+        {"requestId": "w1", "url": "wss://fake.test/ws"},
+        {"requestId": "w1", "response": {"status": 101}},
+        {"requestId": "w1"},
+        {"requestId": "w1"},
+    )
+
+
+def test_a_websocket_is_one_row_with_frame_counts():
+    manager = _manager()
+    page = _page(manager)
+    created, handshake, sent, received = _ws_events()
+
+    manager._debug_sink(page, "Network.webSocketCreated", created)
+    manager._debug_sink(page, "Network.webSocketHandshakeResponseReceived", handshake)
+    for _ in range(3):
+        manager._debug_sink(page, "Network.webSocketFrameSent", sent)
+    for _ in range(5):
+        manager._debug_sink(page, "Network.webSocketFrameReceived", received)
+
+    rows = [event for event in page.network_events if event["kind"] == "websocket"]
+    assert len(rows) == 1, "frame events must not append rows"
+    row = rows[0]
+    assert row["status"] == 101 and row["phase"] == "open"
+    assert row["frames_sent"] == 3 and row["frames_received"] == 5
+    assert row["url"] == "wss://fake.test/ws"
+
+
+def test_a_failed_websocket_handshake_is_marked():
+    manager = _manager()
+    page = _page(manager)
+
+    manager._debug_sink(
+        page, "Network.webSocketCreated", {"requestId": "w2", "url": "wss://fake.test/bad"}
+    )
+    manager._debug_sink(
+        page,
+        "Network.webSocketHandshakeResponseReceived",
+        {"requestId": "w2", "response": {"status": 403}},
+    )
+
+    row = next(event for event in page.network_events if event["kind"] == "websocket")
+    assert row["phase"] == "handshake_failed"
+    assert row["error"] == "handshake HTTP 403"
+
+
+def test_a_websocket_frame_error_names_the_connection():
+    manager = _manager()
+    page = _page(manager)
+    manager._debug_sink(
+        page, "Network.webSocketCreated", {"requestId": "w3", "url": "wss://fake.test/ws"}
+    )
+    manager._debug_sink(
+        page,
+        "Network.webSocketFrameError",
+        {"requestId": "w3", "errorMessage": "Invalid frame header"},
+    )
+
+    row = next(event for event in page.network_events if event["kind"] == "websocket")
+    assert row["phase"] == "error"
+    assert row["error"] == "Invalid frame header"
+
+
+def test_a_close_after_an_error_stays_a_failure():
+    manager = _manager()
+    page = _page(manager)
+    manager._debug_sink(
+        page, "Network.webSocketCreated", {"requestId": "w6", "url": "wss://fake.test/down"}
+    )
+    manager._debug_sink(
+        page,
+        "Network.webSocketFrameError",
+        {"requestId": "w6", "errorMessage": "Error in connection establishment"},
+    )
+    manager._debug_sink(page, "Network.webSocketClosed", {"requestId": "w6"})
+
+    row = next(event for event in page.network_events if event["kind"] == "websocket")
+    assert row["phase"] == "error"
+    assert "connection establishment" in row["error"]
+
+
+def test_network_events_can_exclude_or_include_websockets():
+    manager = _manager()
+    page = _page(manager)
+    manager._debug_sink(
+        page, "Network.webSocketCreated", {"requestId": "w4", "url": "wss://fake.test/ws"}
+    )
+
+    included = manager.network_events("sess")
+    excluded = manager.network_events("sess", include_websockets=False)
+
+    assert any(row["kind"] == "websocket" for row in included["requests"])
+    assert all(row["kind"] != "websocket" for row in excluded["requests"])
+
+
+def test_navigation_clears_the_websocket_map():
+    manager = _manager()
+    page = _page(manager)
+    manager._debug_sink(
+        page, "Network.webSocketCreated", {"requestId": "w5", "url": "wss://fake.test/ws"}
+    )
+    assert page.websockets
+
+    manager._debug_sink(page, "Page.frameNavigated", {"frame": {"id": "root", "parentId": None}})
+
+    assert page.websockets == {}
+    assert page.network_events == []
