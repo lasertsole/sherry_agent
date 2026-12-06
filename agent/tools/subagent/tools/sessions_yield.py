@@ -11,6 +11,7 @@ from ..registry import register_yield_event, remove_yield_event
 from .yield_progress import (
     YIELD_PROGRESS_INTERVAL_S as _YIELD_PROGRESS_INTERVAL_S,
 )
+from .yield_progress import describe_pending_children as _describe_pending_children
 from .yield_progress import publish_yield_progress as _publish_yield_progress
 from ..registry.queries import list_runs_for_requester
 from ..spawn.privilege import resolve_caller_session_key
@@ -82,7 +83,10 @@ class SessionsYieldTool(BaseTool):
                 if waiter in done:
                     return "All subagents have completed. Their results have been delivered to you."
                 await _publish_yield_progress(
-                    self.session_id, len(active), time.monotonic() - started
+                    self.session_id,
+                    len(active),
+                    time.monotonic() - started,
+                    children=_describe_pending_children(active),
                 )
             logger.warning(
                 "sessions_yield timed out after {}s for session {}", timeout_seconds, session_key

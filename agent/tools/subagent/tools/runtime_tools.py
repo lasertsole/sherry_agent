@@ -29,7 +29,11 @@ from pydantic import Field
 
 from agent.tools.pub_base import SessionId
 
-from .yield_progress import YIELD_PROGRESS_INTERVAL_S, publish_yield_progress
+from .yield_progress import (
+    YIELD_PROGRESS_INTERVAL_S,
+    describe_pending_children,
+    publish_yield_progress,
+)
 
 
 def _session_key(session_id: str) -> str:
@@ -246,7 +250,12 @@ async def sessions_yield_runtime_tool(
             )
             if waiter in done:
                 return "All subagents have completed. Their results have been delivered to you."
-            await publish_yield_progress(session_id, len(active), time.monotonic() - started)
+            await publish_yield_progress(
+                session_id,
+                len(active),
+                time.monotonic() - started,
+                children=describe_pending_children(active),
+            )
         return (
             f"Yield timed out after {timeout_seconds}s. Some subagents may still be "
             "running. Use subagents_list to check."

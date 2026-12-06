@@ -43,8 +43,8 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 `WatchdogAlert(flow_id, session_id, kind, detail)`의 kind：
 
-- **하트비트 만료**（`heartbeat_timeout_s`，기본 600초）：flow가 비종료 상태이고 `updated_at`이 임계값보다 오래됨。
-- **무진행**（`deadlock_no_progress_s`，기본 1800초）：flow가 오래 running이고 단계 상태가 변하지 않음。
+- **하트비트 만료**（`heartbeat_timeout_s`，기본 600초）：flow가 비종료 상태이고 `updated_at`이 임계값보다 오래됨。**dispatched** 단계가 있는 flow는 면제——그 자식이 진행의 주체이며 자식 자신의 정체 감지와 실행 타임아웃이 이 구간을 담당합니다(긴 빌드는 정체가 아님)。
+- **무진행**（`deadlock_no_progress_s`，기본 1800초）：flow가 오래 running이고 단계 상태가 변하지 않음(같은 dispatched 면제)。
 - **도구 루프**（`deadlock_tool_fail_count`，기본 3）：같은 step／도구가 같은 인자로 반복 실패。
 - **judge 루프**（`deadlock_judge_fail_count`，기본 5）：step의 judge가 계속 retry를 반환。
 

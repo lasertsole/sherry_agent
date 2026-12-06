@@ -43,8 +43,8 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 
 `WatchdogAlert(flow_id, session_id, kind, detail)` の kind：
 
-- **ハートビート期限切れ**（`heartbeat_timeout_s`、既定 600 秒）：flow が非終態で `updated_at` がしきい値より古い。
-- **無進捗**（`deadlock_no_progress_s`、既定 1800 秒）：flow が長時間 running でステップ状態が変わらない。
+- **ハートビート期限切れ**（`heartbeat_timeout_s`、既定 600 秒）：flow が非終態で `updated_at` がしきい値より古い。**dispatched** ステップを持つ flow は免除——その子が進捗の主体で、子自身の停滞検出と実行タイムアウトがこの区間を担います（長時間ビルドは停滞ではない）。
+- **無進捗**（`deadlock_no_progress_s`、既定 1800 秒）：flow が長時間 running でステップ状態が変わらない（同じ dispatched 免除）。
 - **ツールループ**（`deadlock_tool_fail_count`、既定 3）：同じ step／ツールが同じ引数で繰り返し失敗。
 - **judge ループ**（`deadlock_judge_fail_count`、既定 5）：step の judge が繰り返し retry を返す。
 
