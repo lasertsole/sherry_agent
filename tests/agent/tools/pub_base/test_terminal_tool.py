@@ -863,3 +863,115 @@ class TestPublicInvokeSemantics:
         with pytest.raises(ToolException) as excinfo:
             tool._run(["echo ok"], sandbox=False)
         assert "Sandbox bypass requires main-session human approval" in str(excinfo.value)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. Inherited-proxy fallback (git network commands)
+# ─────────────────────────────────────────────────────────────────────────────
+_TLS_FAILURE = (
+    "Exit code 128\nfatal: unable to access 'https://github.com/x/y.git/': "
+    "gnutls_handshake() failed: The TLS connection was non-properly terminated."
+)
+_PROXY_ENV = {
+    "PATH": "/usr/bin",
+    "HTTPS_PROXY": "http://127.0.0.1:35963",
+    "https_proxy": "http://127.0.0.1:35963",
+}
+
+
+class TestProxyFallback:
+    def test_git_network_commands_are_recognized(self):
+        assert terminal._is_git_network_command("git push origin dev")
+        assert terminal._is_git_network_command("cd repo && git fetch --prune")
+        assert terminal._is_git_network_command("timeout 30 git ls-remote origin")
+        assert not terminal._is_git_network_command("git status")
+        assert not terminal._is_git_network_command("npm install")
+
+    def test_a_retry_needs_git_network_a_proxy_and_a_tls_marker(self):
+        assert terminal._proxy_retry_worthy("git push", _PROXY_ENV, _TLS_FAILURE)
+        assert not terminal._proxy_retry_worthy("npm install", _PROXY_ENV, _TLS_FAILURE)
+        assert not terminal._proxy_retry_worthy("git push", {"PATH": "/usr/bin"}, _TLS_FAILURE)
+        assert not terminal._proxy_retry_worthy(
+            "git push", _PROXY_ENV, "fatal: repository not found"
+        )
+
+    def test_a_sync_git_failure_retries_once_without_the_proxy(self, monkeypatch):
+        envs: list[dict[str, str]] = []
+        calls = {"n": 0}
+
+        def fake_child_env(_session: str) -> dict[str, str]:
+            return dict(_PROXY_ENV)
+
+        def fake_run_with_encoding(commands, **kwargs) -> str:
+            envs.append(dict(kwargs["env"]))
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise ToolException(_TLS_FAILURE)
+            return "pushed"
+
+        _set_policy(monkeypatch, SandboxPolicy.OFF)
+        monkeypatch.setattr(terminal, "_child_env", fake_child_env)
+        monkeypatch.setattr(terminal, "resolve_windows_bash", lambda: None)
+        tool = _tool()
+        tool._run_with_encoding = fake_run_with_encoding  # type: ignore[method-assign]
+        tool._record_verification = (  # type: ignore[method-assign]
+            lambda cmd, out, run_manager, sandboxed=False: out
+        )
+
+        out = tool._run(["git push origin dev"])
+
+        assert out == "pushed"
+        assert calls["n"] == 2, "exactly one retry"
+        assert "HTTPS_PROXY" in envs[0]
+        assert "HTTPS_PROXY" not in envs[1] and "https_proxy" not in envs[1]
+
+    def test_a_non_git_failure_is_not_retried(self, monkeypatch):
+        calls = {"n": 0}
+
+        def fake_child_env(_session: str) -> dict[str, str]:
+            return dict(_PROXY_ENV)
+
+        def fake_run_with_encoding(commands, **kwargs) -> str:
+            calls["n"] += 1
+            raise ToolException(_TLS_FAILURE)
+
+        _set_policy(monkeypatch, SandboxPolicy.OFF)
+        monkeypatch.setattr(terminal, "_child_env", fake_child_env)
+        monkeypatch.setattr(terminal, "resolve_windows_bash", lambda: None)
+        tool = _tool()
+        tool._run_with_encoding = fake_run_with_encoding  # type: ignore[method-assign]
+
+        with pytest.raises(ToolException):
+            tool._run(["npm install"])
+
+        assert calls["n"] == 1
+
+    def test_an_async_git_failure_retries_once_without_the_proxy(self, monkeypatch):
+        envs: list[dict[str, str]] = []
+        calls = {"n": 0}
+
+        def fake_child_env(_session: str) -> dict[str, str]:
+            return dict(_PROXY_ENV)
+
+        async def fake_shell(*args: Any, **kwargs: Any) -> _FakeAsyncProc:
+            calls["n"] += 1
+            envs.append(dict(kwargs["env"]))
+            if calls["n"] == 1:
+                return _FakeAsyncProc(*args, out=_TLS_FAILURE.encode(), returncode=128, **kwargs)
+            return _FakeAsyncProc(*args, out=b"pushed", returncode=0, **kwargs)
+
+        monkeypatch.setattr(asyncio, "create_subprocess_shell", fake_shell)
+        monkeypatch.setattr(terminal, "resolve_windows_bash", lambda: None)
+        monkeypatch.setattr(terminal, "_child_env", fake_child_env)
+        _set_policy(monkeypatch, SandboxPolicy.OFF)
+        tool = _tool()
+        tool._record_verification = (  # type: ignore[method-assign]
+            lambda cmd, out, run_manager, sandboxed=False: out
+        )
+
+        out = asyncio.run(tool._arun(["git push origin dev"]))
+
+        assert out == "pushed"
+        assert calls["n"] == 2
+        assert "HTTPS_PROXY" in envs[0]
+        assert "HTTPS_PROXY" not in envs[1]

@@ -211,7 +211,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     first model call therefore sees mid-session FACTS/MEMORY/USER writes;
   │     first turns, unchanged controls, and reload failures keep the cache.
   │
-  ├─ tools: build_main_tools() → taskflow(3 grouped over 18 actions) + todolist(2) + memory + subagent(8)
+  ├─ tools: build_main_tools() → taskflow(3 grouped over 19 actions) + todolist(2) + memory + subagent(8)
   │         + file_tools + web (search/fetch actions) + terminal + python_repl + question + ...
   │
   ├─ graph wrappers: apply_graph_wrappers(inner)
@@ -1485,6 +1485,12 @@ Linux-only CUDA pack asset the user opts into from the model settings tab.
 `.github/workflows/desktop-build.yml` builds the unified installer on
 ubuntu/windows/macos (artifacts for a push to `main`, a GitHub Release for a
 `v*` tag); each matrix leg builds its own backend inside the Tauri job.
+
+Versioning: bump once on `dev` (`cd client && pnpm version:set X.Y.Z`); `main` is
+a squash snapshot and is never bumped. A release takes its version from the tag:
+`desktop-build.yml` verifies the tag matches the committed version and stamps it
+into `tauri.conf.json` / `Cargo.toml` / `Cargo.lock` before building, so a tag
+without the matching `dev` bump fails. See `VERSIONING.md`.
 
 Release hygiene is a build gate: `packaging/check_release.py` rejects the repo's
 `tests/`, `evals/` and `wiki/` trees (plus frontend `*.test.*` / `*.spec.*`

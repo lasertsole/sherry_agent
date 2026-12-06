@@ -126,6 +126,37 @@ def apply_tool_policy(
     return result
 
 
+def stamp_sandbox_operator(tools: list, enabled: bool) -> None:
+    """Mark child tools as running under a FULL-ACCESS operator session.
+
+    ``enabled`` is resolved from the child's ROOT main session at spawn time
+    (``hitl:session_yolo``). Stamped tools let the sandbox guard take the AUTO
+    degrade without an approval card, exactly like a main call in that
+    session: the user already chose the unrestricted mode for this work.
+    The flag is CLEARED for an ordinary child: a few builders return a
+    module-level singleton (``todo``), so a stamp left on a shared object by an
+    earlier full-access spawn must not leak into the next ordinary one.
+    """
+    for tool in tools:
+        metadata = getattr(tool, "metadata", None)
+        if isinstance(metadata, dict):
+            if enabled:
+                metadata["sandbox_operator"] = True
+            else:
+                metadata.pop("sandbox_operator", None)
+            continue
+        if not enabled:
+            continue
+        try:
+            tool.metadata = {"sandbox_operator": True}
+        except Exception as exc:  # noqa: BLE001 - stamping is best-effort
+            logger.debug(
+                "Could not stamp sandbox_operator on tool {}: {}",
+                getattr(tool, "name", tool),
+                exc,
+            )
+
+
 # Default blocked tools for sub-agents (prevents recursive spawning and child
 # management). Kept name-based because ORCHESTRATOR conditionally unblocks
 # spawn/yield/send/list and metadata cannot express conditionality. The other

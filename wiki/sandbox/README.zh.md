@@ -36,9 +36,9 @@
 
 两层防线、一道门，外加文件工具独立的一套路径防御栈：
 
-- **L1. 环境变量清洗**（`scrub_env`）：无条件、在每个子进程创建点执行，即使人工批准了 `sandbox=False` 也不例外。它除了按名称剔除密钥变量，还会以高于自身白名单的优先级**阻止启动钩子变量**（`PYTHONPATH`、`BASH_ENV`、`ENV` 等），使子进程永远不会加载由父环境设置者指定的脚本或模块；加载器变量（`LD_PRELOAD`、`LD_LIBRARY_PATH` 等）仅在 `SHERRY_STRICT_ENV_HIJACK=1` 下阻止——容器运行时会真的设置它们，剔除后所有子进程都起不来。
+- **L1. 环境变量清洗**（`scrub_env`）：无条件、在每个子进程创建点执行，即使人工批准了 `sandbox=False` 也不例外。它除了按名称剔除密钥变量，还会以高于自身白名单的优先级**阻止启动钩子变量**（`PYTHONPATH`、`BASH_ENV`、`ENV`、`NODE_OPTIONS` 等），使子进程永远不会加载由父环境设置者指定的脚本或模块；加载器变量（`LD_PRELOAD`、`LD_LIBRARY_PATH` 等）仅在 `SHERRY_STRICT_ENV_HIJACK=1` 下阻止——容器运行时会真的设置它们，剔除后所有子进程都起不来。
 - **L2. 操作系统原生沙箱**：Linux 用 bubblewrap，macOS 用 Seatbelt，Windows 用 **AppContainer**（每用户包 SID，只能访问被授权的可写根）+ **受限令牌**（移除全部特权）+ **Job Object**（进程/内存上限、kill-on-close）——写入围堵、读取隔离与可选的断网（见[§2](isolation/README.zh.md#2-操作系统原生沙箱后端l2)）。
-- **人工审批门**：服务端 `sandbox=False` 的绕过只可能发生在主会话，且必须经过 HITL 中断审批。模型无法主动请求：`terminal` 与 `python_repl` 的调用 schema 已不含 `sandbox` 字段（2026-11-09 审计 H2），策略由服务端掌握。
+- **人工审批门**：服务端 `sandbox=False` 的绕过只可能发生在主会话，且必须经过 HITL 中断审批。模型无法主动请求：`terminal` 与 `python_repl` 的调用 schema 已不含 `sandbox` 字段（2026-11-09 审计 H2），策略由服务端掌握。 用户把会话切到**完全访问**后，由它派生的子代理会继承这个选择（spawn 时打上 `sandbox_operator` 标记），因此在没有 OS 沙箱后端的机器上，子代理也能走 AUTO 降级——该会话的审批门本来就是用户主动关掉的。
 - **PTC（`execute_code`）**：仅 executor 可用且不暴露 `sandbox` 开关，因此始终请求沙箱——子进程 argv 由同一套 L2 后端包装。`SANDBOX_POLICY=required` 与 `auto` 在后端不可用时都会拒绝该次运行——PTC 没有 HITL 路径，因此绝不降级（只有显式 `off` 才无沙箱运行；见[隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2)）。
 - **文件工具路径门禁**（[隔离 §5–§7](isolation/README.zh.md#5-外部文件路径门禁文件工具)）：`resolve_project_path()` 的三道结构门与 `O_NOFOLLOW` I/O、虚拟路径回显、搜索 containment、六层外部路径审批流，以及 `PathGuard` 中间件筛选。
 

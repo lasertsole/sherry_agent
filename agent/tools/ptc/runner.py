@@ -72,6 +72,7 @@ def _resolve_sandboxed_argv(
     writable_roots: list[Path],
     *,
     allow_network: bool = False,
+    operator_in_scope: bool = False,
 ) -> tuple[list[str], dict[str, str]]:
     """Wrap ``argv`` with the OS-native backend per the ``SANDBOX_POLICY`` mapping.
 
@@ -98,6 +99,14 @@ def _resolve_sandboxed_argv(
             "SANDBOX_POLICY=off as a deliberate operator choice."
         ) from exc
     if backend is None:
+        if operator_in_scope:
+            # The child of a FULL-ACCESS session inherits the operator's
+            # explicit unrestricted choice (same rule as ``sandbox_guard``).
+            logger.info(
+                "execute_code: sandbox unavailable (policy=auto) — running unsandboxed "
+                "under the session's full-access mode"
+            )
+            return argv, env
         raise PtcSandboxUnavailableError(
             "execute_code refused: SANDBOX_POLICY=auto and no OS sandbox backend is "
             "available on this host. PTC has no operator approval path, so it will not run "
@@ -248,6 +257,7 @@ async def run_ptc(
     *,
     cwd: str | None = None,
     scope: str | None = None,
+    operator_in_scope: bool = False,
 ) -> str:
     """Execute ``code`` in an isolated child process with RPC tool access.
 
@@ -309,6 +319,7 @@ async def run_ptc(
                 env,
                 [Path(cwd or str(ROOT_DIR))],
                 allow_network=True,
+                operator_in_scope=operator_in_scope,
             )
         except PtcSandboxUnavailableError as exc:
             return _result("sandbox_unavailable", "", str(exc), -1, 0, server.calls_log)

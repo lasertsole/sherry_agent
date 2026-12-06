@@ -69,7 +69,7 @@ from agent.tools.pub_base.shadow_git import ensure_checkpoint
 from pub.func.transcript_repair import EMPTY_TOOL_RESULT
 
 
-from agent.tools.pub_base.env_scrub import scrub_env
+from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
 from agent.tools.pub_base.process_reap import akill_process_tree, kill_process_tree
 from agent.tools.pub_base.shell_resolver import resolve_windows_bash
 from agent.tools.pub_base.stdout_fd import (
@@ -382,6 +382,65 @@ def _is_network_failure(command: str | list[str], exit_code: int) -> bool:
             if index < len(tokens) and tokens[index].lower() in _GIT_NETWORK_SUBCOMMANDS:
                 return True
     return False
+
+
+#: Failure markers of a request that died THROUGH an inherited proxy. Measured
+#: 2026-12-06: a host agent's loopback proxy answered a GitHub push with
+#: ``gnutls_handshake() failed: The TLS connection was non-properly terminated``
+#: while the same push succeeded with the proxy variables unset.
+_PROXY_FAILURE_MARKERS = (
+    "gnutls",
+    "tls connection",
+    "ssl",
+    "proxy",
+    "connect tunnel",
+)
+#: Proxy variables whose presence makes a retry worth attempting.
+_PROXY_ENV_NAMES = ("http_proxy", "https_proxy", "all_proxy")
+
+
+def _has_proxy_env(env: dict[str, str] | None) -> bool:
+    """True when the child environment carries an HTTP(S) proxy setting."""
+    if not env:
+        return False
+    lowered = {name.lower() for name in env}
+    return any(name in lowered for name in _PROXY_ENV_NAMES)
+
+
+def _is_git_network_command(command: str | list[str]) -> bool:
+    """True for a ``git <network subcommand>`` call (any shell segment)."""
+    for segment in _SHELL_SEGMENT_RE.split(_command_text(command)):
+        tokens = segment.strip().split()
+        while tokens:
+            head = tokens[0]
+            if _ENV_ASSIGN_RE.match(head):
+                tokens = tokens[1:]
+                continue
+            if head in {"sudo", "command", "env", "nohup"}:
+                tokens = tokens[1:]
+                continue
+            if head == "timeout":
+                tokens = tokens[2:]
+                continue
+            break
+        if not tokens or tokens[0].lower() != "git":
+            continue
+        index = 1
+        while index < len(tokens) and tokens[index].startswith("-"):
+            index += 2 if _GIT_GLOBAL_ARG_RE.match(tokens[index]) else 1
+        if index < len(tokens) and tokens[index].lower() in _GIT_NETWORK_SUBCOMMANDS:
+            return True
+    return False
+
+
+def _proxy_retry_worthy(
+    command: str | list[str], env: dict[str, str] | None, failure_text: str
+) -> bool:
+    """A git network call failed through an inherited proxy: retry without it."""
+    if not _is_git_network_command(command) or not _has_proxy_env(env):
+        return False
+    lowered = failure_text.lower()
+    return any(marker in lowered for marker in _PROXY_FAILURE_MARKERS)
 
 
 # Raised as a ToolException instead of returned, so handle_tool_error=True
@@ -837,6 +896,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         sandbox: bool = True,
         session_id: str = "",
         timeout: int | None = None,
+        _proxy_fallback: bool = False,
         **kwargs: Any,
     ) -> str:
         cmd_str = self._join_commands(commands)
@@ -853,6 +913,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         ensure_checkpoint(bound_session, reason=f"before_write:terminal:{cmd_str[:120]}")
 
         env = _child_env(bound_session)
+        if _proxy_fallback:
+            # The first attempt died through the inherited proxy; the retry
+            # talks to the network directly (one-shot, this command only).
+            env = strip_proxy_env(env)
         if sandbox:
             # The persistent-cwd wrapper needs a POSIX-capable shell; a Windows
             # backend answers cmd.exe, which cannot run it (the shell fallback
@@ -862,19 +926,36 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             )
             argv, wrapped_env = self._resolve_sandbox_argv(spawn_str, env, writable_roots)
             if argv is not None:
-                return self._record_verification(
-                    cmd_str,
-                    self._run_wrapped(
-                        argv,
-                        wrapped_env,
-                        cwd,
-                        session_id=bound_session,
-                        timeout=effective_timeout,
-                        command_text=cmd_str,
-                    ),
-                    run_manager,
-                    sandboxed=True,
-                )
+                try:
+                    return self._record_verification(
+                        cmd_str,
+                        self._run_wrapped(
+                            argv,
+                            wrapped_env,
+                            cwd,
+                            session_id=bound_session,
+                            timeout=effective_timeout,
+                            command_text=cmd_str,
+                        ),
+                        run_manager,
+                        sandboxed=True,
+                    )
+                except ToolException as exc:
+                    if not _proxy_fallback and _proxy_retry_worthy(cmd_str, env, str(exc)):
+                        logger.warning(
+                            "terminal: git network command failed through the inherited "
+                            "proxy; retrying without proxy variables"
+                        )
+                        return self._run(
+                            commands,
+                            run_manager=run_manager,
+                            sandbox=sandbox,
+                            session_id=session_id,
+                            timeout=timeout,
+                            _proxy_fallback=True,
+                            **kwargs,
+                        )
+                    raise
 
         # ShellTool._run delegates to BashProcess which uses subprocess.run(check=True)
         # without timeout — prone to hanging and fails on Windows for console-dependent
@@ -886,19 +967,36 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         # answers None on POSIX by design — the gate must not depend on it.)
         posix_capable = os.name != "nt" or bool(bash_exe)
         spawn_str = _wrap_persistent_shell(cmd_str, bound_session) if posix_capable else cmd_str
-        return self._record_verification(
-            cmd_str,
-            self._run_with_encoding(
-                commands if spawn_str == cmd_str else spawn_str,
-                encoding=self._encoding,
-                env=env,
-                cwd=cwd,
-                session_id=bound_session,
-                timeout=effective_timeout,
-            ),
-            run_manager,
-            sandboxed=False,  # no backend (or sandbox=False): a bare run
-        )
+        try:
+            return self._record_verification(
+                cmd_str,
+                self._run_with_encoding(
+                    commands if spawn_str == cmd_str else spawn_str,
+                    encoding=self._encoding,
+                    env=env,
+                    cwd=cwd,
+                    session_id=bound_session,
+                    timeout=effective_timeout,
+                ),
+                run_manager,
+                sandboxed=False,  # no backend (or sandbox=False): a bare run
+            )
+        except ToolException as exc:
+            if not _proxy_fallback and _proxy_retry_worthy(cmd_str, env, str(exc)):
+                logger.warning(
+                    "terminal: git network command failed through the inherited proxy; "
+                    "retrying without proxy variables"
+                )
+                return self._run(
+                    commands,
+                    run_manager=run_manager,
+                    sandbox=sandbox,
+                    session_id=session_id,
+                    timeout=timeout,
+                    _proxy_fallback=True,
+                    **kwargs,
+                )
+            raise
 
     async def _run_background(
         self,
@@ -1092,6 +1190,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         session_id: str = "",
         timeout: int | None = None,
         run_in_background: bool = False,
+        _proxy_fallback: bool = False,
         **kwargs: Any,
     ) -> str:
         """Async version: non-blocking subprocess via asyncio.
@@ -1115,6 +1214,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         ensure_checkpoint(bound_session, reason=f"before_write:terminal:{cmd_str[:120]}")
 
         env = _child_env(bound_session)
+        if _proxy_fallback:
+            # One-shot retry after a proxy-shaped failure: talk to the network
+            # directly instead of through the inherited loopback proxy.
+            env = strip_proxy_env(env)
 
         if run_in_background:
             return await self._run_background(
@@ -1244,9 +1347,27 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             return self._record_verification(
                 cmd_str, "Terminal command was cancelled (process tree killed).", run_manager
             )
-        except ToolException:
-            # Preserve the network-status bridge through the tool wrapper.
+        except ToolException as exc:
+            # Preserve the network-status bridge through the tool wrapper, but
+            # first give a git network command one proxy-free retry (measured:
+            # a host agent's loopback proxy broke GitHub pushes with
+            # gnutls_handshake() failures while a direct push worked).
             discard_stdout_tmp(tmp_handle, tmp_path)
+            if not _proxy_fallback and _proxy_retry_worthy(cmd_str, env, str(exc)):
+                logger.warning(
+                    "terminal: git network command failed through the inherited proxy; "
+                    "retrying without proxy variables"
+                )
+                return await self._arun(
+                    commands,
+                    run_manager=run_manager,
+                    sandbox=sandbox,
+                    session_id=session_id,
+                    timeout=timeout,
+                    run_in_background=run_in_background,
+                    _proxy_fallback=True,
+                    **kwargs,
+                )
             raise
         except Exception as e:
             discard_stdout_tmp(tmp_handle, tmp_path)

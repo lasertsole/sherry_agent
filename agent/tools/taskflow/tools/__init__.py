@@ -1,7 +1,7 @@
 """TaskFlow tool family.
 
 Production exposes three grouped tools — ``taskflow``,
-``taskflow`` and ``taskflow_inspect`` — over the same 16 module functions
+``taskflow`` and ``taskflow_inspect`` — over the same 17 module functions
 (create/plan/resume/...). The module tools remain available for internal Python
 callers (notably ``delivery.py``'s direct ``taskflow_resume`` import) and for
 tests via :func:`build_legacy_taskflow_tools`; only the model-facing surface is
@@ -12,6 +12,7 @@ from langchain_core.tools import BaseTool
 
 from .taskflow_budget import taskflow_budget
 from .taskflow_cancel import taskflow_cancel
+from .taskflow_complete_step import taskflow_complete_step
 from .taskflow_create import taskflow_create
 from .taskflow_dispatch import taskflow_dispatch
 from .taskflow_fail import taskflow_fail
@@ -35,6 +36,7 @@ _TASKFLOW_MODULE_TOOLS: list[BaseTool] = [
     taskflow_run_task,
     taskflow_set_waiting,
     taskflow_resume,
+    taskflow_complete_step,
     taskflow_finish,
     taskflow_fail,
     taskflow_cancel,
@@ -60,7 +62,7 @@ _READ_ONLY_TASKFLOW: set[str] = {"taskflow_inspect"}
 # else (dispatch/finish/fail/cancel/replan/set_waiting/budget and run_task)
 # changes state or errors on repetition, so it stays non-idempotent.
 _IDEMPOTENT_ACTIONS_TASKFLOW: dict[str, set[str]] = {
-    "taskflow": {"create", "plan", "update_steps", "resume"},
+    "taskflow": {"create", "plan", "update_steps", "resume", "complete_step"},
 }
 # The legacy adapter keeps the original read/write split for the tests and
 # internal callers that still drive the module tools directly.
@@ -111,7 +113,7 @@ def build_taskflow_tools() -> list[BaseTool]:
 
 
 def build_legacy_taskflow_tools() -> list[BaseTool]:
-    """Return the original 16 module tools for tests/direct compatibility.
+    """Return the original 17 module tools for tests/direct compatibility.
 
     Not registered in the model face; production code should use
     :func:`build_taskflow_tools` or the module-level functions directly. The

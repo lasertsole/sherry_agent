@@ -36,9 +36,9 @@
 
 두 계층과 하나의 게이트 — 여기에 파일 도구만의 경로 방어 스택이 더해집니다:
 
-- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
+- **L1. 환경 변수 세척**(`scrub_env`): 무조건, 모든 생성 시점에서 실행. 사람이 `sandbox=False`를 승인한 경우에도 예외 없음. 비밀 이름 변수를 제거할 뿐 아니라 **시작 훅 변수**(`PYTHONPATH`, `BASH_ENV`, `ENV`, `NODE_OPTIONS` 등)를 자체 허용 목록보다 높은 우선순위로 차단하여, 부모 환경을 설정한 사람이 고른 스크립트를 읽거나 모듈을 import 하는 일을 자식 프로세스에 허용하지 않습니다. 로더 변수(`LD_PRELOAD`, `LD_LIBRARY_PATH` 등)는 `SHERRY_STRICT_ENV_HIJACK=1` 일 때만 차단합니다——컨테이너 런타임이 실제로 설정하며 제거하면 모든 자식 프로세스가 시작되지 않기 때문입니다.
 - **L2. OS 네이티브 샌드박스**: Linux는 bubblewrap, macOS는 Seatbelt, Windows는 **AppContainer**(사용자별 패키지 SID가 허용된 쓰기 루트에만 접근) + **제한 토큰**(모든 권한 제거) + **Job Object**(프로세스/메모리 상한, kill-on-close) — 쓰기 봉쇄, 읽기 격리, 선택적 네트워크 차단([§2](isolation/README.ko.md#2-os-네이티브-샌드박스-백엔드-l2) 참조).
-- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다.
+- **사람 승인 게이트**: 서버 측 `sandbox=False` 우회는 메인 세션에서만 가능하며 HITL 인터럽트를 거칩니다. 모델은 요청할 수 없습니다: `terminal`과 `python_repl` 호출 스키마에 `sandbox` 필드가 없고(2026-11-09 감사 H2), 정책은 서버가 소유합니다. 사용자가 세션을 **완전 접근**으로 전환하면 그 세션에서 파생된 자식 에이전트가 그 선택을 상속합니다(spawn 시 `sandbox_operator` 표시). OS 백엔드가 없는 호스트에서도 자식이 AUTO 강등을 쓸 수 있습니다——해당 세션의 승인 게이트는 사용자가 이미 제거했기 때문입니다.
 - **PTC(`execute_code`)**: executor 전용이고 `sandbox` 플래그가 없으므로 항상 샌드박스를 요청합니다 — 자식 argv는 같은 L2 백엔드로 감싸집니다. `SANDBOX_POLICY=required`와 `auto`는 백엔드가 없으면 실행을 거부합니다——PTC에는 HITL 경로가 없어 강등하지 않습니다(명시적 `off`일 때만 샌드박스 없이 실행. [격리 §2](isolation/README.ko.md#2-os-네이티브-샌드박스-백엔드-l2) 참조).
 - **파일 도구 경로 게이트**([격리 §5–§7](isolation/README.ko.md#5-외부-파일-경로-게이트파일-도구)): `resolve_project_path()`의 세 개의 구조적 게이트와 `O_NOFOLLOW` I/O, 가상 경로 렌더링, 검색 컨테인먼트, 6단계 외부 경로 승인 흐름, 그리고 `PathGuard` 미들웨어 스크리닝.
 

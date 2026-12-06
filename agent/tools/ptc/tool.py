@@ -84,6 +84,11 @@ class ExecuteCodeTool(BaseTool):
     _tools_map: dict[str, Any] = PrivateAttr(default_factory=dict)
     _config: Any = PrivateAttr(default=None)
 
+    def _operator_in_scope(self) -> bool:
+        """Inherited full-access flag stamped by the child agent factory."""
+        metadata = self.metadata if isinstance(self.metadata, dict) else {}
+        return bool(metadata.get("sandbox_operator"))
+
     def _resolve_cwd(self) -> str | None:
         """The parent session's project directory for the child process.
 
@@ -102,7 +107,14 @@ class ExecuteCodeTool(BaseTool):
         run_manager: CallbackManagerForToolRun | None = None,
     ) -> str:
         return asyncio.run(
-            run_ptc(code, self._tools_map, self._session_id, self._config, cwd=self._resolve_cwd())
+            run_ptc(
+                code,
+                self._tools_map,
+                self._session_id,
+                self._config,
+                cwd=self._resolve_cwd(),
+                operator_in_scope=self._operator_in_scope(),
+            )
         )
 
     async def _arun(
@@ -111,7 +123,12 @@ class ExecuteCodeTool(BaseTool):
         run_manager: AsyncCallbackManagerForToolRun | None = None,
     ) -> str:
         return await run_ptc(
-            code, self._tools_map, self._session_id, self._config, cwd=self._resolve_cwd()
+            code,
+            self._tools_map,
+            self._session_id,
+            self._config,
+            cwd=self._resolve_cwd(),
+            operator_in_scope=self._operator_in_scope(),
         )
 
 

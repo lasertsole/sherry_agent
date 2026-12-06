@@ -1,6 +1,6 @@
 """Three action-dispatch tools over the existing TaskFlow module functions.
 
-The 18 taskflow_* tools are thin wrappers around one SQLite flow store; the
+The 19 taskflow_* tools are thin wrappers around one SQLite flow store; the
 model previously paid for 18 schemas. This module exposes three grouped
 surfaces instead:
 
@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field
 from agent.tools.pub_base import SessionId
 from .taskflow_budget import taskflow_budget
 from .taskflow_cancel import taskflow_cancel
+from .taskflow_complete_step import taskflow_complete_step
 from .taskflow_create import taskflow_create
 from .taskflow_dispatch import taskflow_dispatch
 from .taskflow_fail import taskflow_fail
@@ -58,7 +59,7 @@ FLOW_ACTIONS = (
     "save_as_template",
     "load_from_template",
 )
-STEP_ACTIONS = ("run_task", "update_steps", "dispatch", "resume", "wait_all")
+STEP_ACTIONS = ("run_task", "update_steps", "dispatch", "resume", "complete_step", "wait_all")
 INSPECT_ACTIONS = ("summary", "progress", "list")
 
 _FLOW_TOOLS: dict[str, BaseTool] = {
@@ -78,6 +79,7 @@ _STEP_TOOLS: dict[str, BaseTool] = {
     "update_steps": taskflow_update_steps,
     "dispatch": taskflow_dispatch,
     "resume": taskflow_resume,
+    "complete_step": taskflow_complete_step,
     "wait_all": taskflow_wait_all,
 }
 _INSPECT_TOOLS: dict[str, BaseTool] = {
@@ -207,11 +209,15 @@ class TaskflowStepInput(BaseModel):
 
     action: str = Field(
         description=(
-            "One of: run_task, update_steps, dispatch, resume, wait_all. "
+            "One of: run_task, update_steps, dispatch, resume, complete_step, wait_all. "
             "Required fields by action: run_task→flow_id,task; update_steps→flow_id,steps; "
-            "dispatch→flow_id,step_ids; resume→flow_id,child_session_key or result; wait_all→flow_id."
+            "dispatch→flow_id,step_ids; resume→flow_id,child_session_key or result; "
+            "complete_step→flow_id,step_id,result (the MAIN session did the work); "
+            "wait_all→flow_id."
         ),
-        json_schema_extra={"enum": ["run_task", "update_steps", "dispatch", "resume", "wait_all"]},
+        json_schema_extra={
+            "enum": ["run_task", "update_steps", "dispatch", "resume", "complete_step", "wait_all"]
+        },
     )
     flow_id: str | None = Field(default=None, description="Target flow id.")
     task: str | None = Field(
@@ -349,7 +355,7 @@ class TaskflowInput(TaskflowFlowInput, TaskflowStepInput):
         description=(
             "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
             "save_as_template, load_from_template, run_task, update_steps, dispatch, "
-            "resume, wait_all. Only the chosen action's fields are used."
+            "resume, complete_step, wait_all. Only the chosen action's fields are used."
         ),
         json_schema_extra={"enum": [*FLOW_ACTIONS, *STEP_ACTIONS]},
     )
