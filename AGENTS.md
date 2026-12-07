@@ -473,7 +473,15 @@ User message → Robyn WS → agent.core.built_agent() graph
       their results, so a live child only holds a lane), fail-open per child;
       and a run that ended TIMEOUT/KILLED auto-resumes its step with
       `step_outcome="failure"`, so the step fails instead of being marked done
-      with an empty result and unlocking its dependents
+      with an empty result and unlocking its dependents. `taskflow(action=
+      "cancel")` is FLOW-level: every unfinished step (ready/blocked/dispatched)
+      becomes `cancelled` while `done` stays done, and unless
+      `rollback_files=false` the flow's shadow window is restored
+      (`shadow_git.restore_flow`: boot/root/frozen guards, evidence-precise
+      Phase 2, pre/post snapshots). A live DISPATCHED child is NOT killed by
+      cancel (unlike `_auto_fail_finish`), and a cancelled flow refuses resume,
+      so that child's result can never be collected — pass `rollback_files=
+      false` (or kill/wait first) when children are still running
     · Child handoff (Phase 1, prompt-bound) — every child puts a ```json block
       with five EXPERIENCE fields about ITS OWN layer (task_understanding /
       discovered_hard_constraints / locked_decisions / failed_branches /

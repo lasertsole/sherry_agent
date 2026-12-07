@@ -205,7 +205,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 目標 + 完了済み結果 + 失敗理由から**未完了**ステップを再生成（完了/実行中は保持、変更ステップの下流は blocked に戻る、1 フロー ≤ 3 回） |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 目標を依存順の新フローに分解。初期 ready の兄弟 step は自動ディスパッチ |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 終端 `failed` |
-| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | 終端 `cancelled` |
+| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id, rollback_files=True)` | 終端 `cancelled`。未完了の step はすべて `cancelled` になり（done は保持）、既定で flow 中のファイル変更を開始チェックポイントへロールバックします（flow evidence があれば precise、なければ shadow ウィンドウ全体）。`rollback_files=false` でファイル保持。dispatched の子は kill されないため、実行中の子がいれば `false` 推奨（または先に kill/待機） |
 
 ### memory ツールのアクション
 

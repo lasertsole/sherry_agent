@@ -205,7 +205,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 用目标 + 已完成结果 + 失败原因重新生成**未完成**步骤（已完成/在跑的保留，被改步骤的下游重新 blocked，每流程 ≤ 3 次） |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 把一个目标分解成依赖有序的新流程；初始 ready 兄弟 step 会自动派发 |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 终态 `failed` |
-| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | 终态 `cancelled` |
+| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id, rollback_files=True)` | 终态 `cancelled`；所有未完成 step 变 `cancelled`（done 保留）。默认把 flow 期间的文件改动回滚到起点快照（有 flow evidence 时精确回滚，否则整个 shadow 窗口）；`rollback_files=false` 保留文件。已派发的子代理不会被 kill，仍有子代理运行时建议传 `false`（或先 kill/等待） |
 
 ### memory 工具动作
 

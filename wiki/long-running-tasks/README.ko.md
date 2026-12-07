@@ -205,7 +205,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 목표 + 완료 결과 + 실패 사유로 **미완료** 단계 재생성(완료/실행 중은 유지, 변경된 단계의 하류는 blocked로 복귀, 플로우당 ≤ 3회) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 목표를 의존성 순서의 새 플로우로 분해; 초기 ready 형제 step은 자동 dispatch |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `failed` |
-| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `cancelled` |
+| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id, rollback_files=True)` | 종단 `cancelled`; 미완료 step은 모두 `cancelled`가 되고(done 유지), 기본적으로 flow 기간의 파일 변경을 시작 체크포인트로 롤백합니다(flow evidence가 있으면 precise, 없으면 전체 shadow 윈도우). `rollback_files=false`면 파일을 유지합니다. dispatched 자식은 kill되지 않으므로 실행 중인 자식이 있으면 `false` 권장(또는 먼저 kill/대기) |
 
 ### memory 도구 액션
 

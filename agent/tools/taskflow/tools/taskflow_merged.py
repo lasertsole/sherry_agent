@@ -112,7 +112,8 @@ class TaskflowFlowInput(BaseModel):
             "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
             "save_as_template, load_from_template. Required fields by action: create→flow_id; "
             "plan→goal; finish/fail/cancel/set_waiting/replan→flow_id; budget→flow_id; "
-            "save_as_template→flow_id,name; load_from_template→name,flow_id."
+            "save_as_template→flow_id,name; load_from_template→name,flow_id. "
+            "cancel also accepts rollback_files=false to keep files unchanged."
         ),
         json_schema_extra={
             "enum": [
@@ -362,7 +363,8 @@ class TaskflowInput(TaskflowFlowInput, TaskflowStepInput):
         description=(
             "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
             "save_as_template, load_from_template, run_task, update_steps, dispatch, "
-            "resume, complete_step, wait_all. Only the chosen action's fields are used."
+            "resume, complete_step, wait_all. Only the chosen action's fields are used "
+            "(cancel additionally accepts rollback_files=false to keep files)."
         ),
         json_schema_extra={"enum": [*FLOW_ACTIONS, *STEP_ACTIONS]},
     )

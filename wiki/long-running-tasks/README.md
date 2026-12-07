@@ -205,7 +205,7 @@ The compiled graph is wrapped by the **`agent/wrapper/`** package, which owns th
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | remaining steps regenerated from the goal + done results + failure reason (done/in-flight kept, downstream of a changed step re-blocked, ≤ 3 replans) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | a new flow decomposed into dependency-ordered steps; initial ready siblings are auto-dispatched |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | terminal `failed` |
-| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id)` | terminal `cancelled` |
+| `taskflow(action="cancel")` | `(flow_id, reason="", expected_revision=None, session_id, rollback_files=True)` | terminal `cancelled`; every unfinished step becomes `cancelled` (done stays done). By default the flow's file changes are rolled back to its start checkpoint (evidence-precise when available, else the whole shadow window); `rollback_files=false` keeps files. A live dispatched child is NOT killed, so prefer `rollback_files=false` (or kill/wait first) when children still run |
 
 ### Memory tool actions
 
