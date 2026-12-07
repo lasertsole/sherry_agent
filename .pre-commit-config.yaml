@@ -75,6 +75,20 @@ repos:
         types: [python]
         stages: [pre-push]
 
+  # ---- type-debt ratchet: basedpyright debt may only go down --------------
+  # One whole-project measurement per push (the per-file basedpyright hook
+  # above cannot see a total); baseline lives in src/data/type_debt.json.
+  - repo: local
+    hooks:
+      - id: type-debt-ratchet
+        name: type debt ratchet (never increases)
+        entry: uv run --no-sync python scripts/checks/check_type_debt.py
+        language: system
+        pass_filenames: false
+        require_serial: true
+        files: ^(server|agent|superagent|config|runtime|pub|context_engine|models|fleet|channels|plugins)/.*\.py$
+        stages: [pre-push]
+
   # ---- boundary guard: frontend/Rust files must stay inside client/ -------
   # Canary hook: `files` matches the target suffixes, `exclude` removes
   # client/; when the intersection is non-empty a stray file exists and the
