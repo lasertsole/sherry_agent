@@ -57,6 +57,7 @@ jobs:
               - 'client/docs/**'
               - 'README*.md'
               - 'AGENTS.md'
+              - 'AGENTS/**'
               - 'TODO/**'
 
   test:
