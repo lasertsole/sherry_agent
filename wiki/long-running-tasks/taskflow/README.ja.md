@@ -719,7 +719,7 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-全 spawn の前にバッチ全体を検証（全か無か）。その後バッチは共有の `_dispatch.dispatch_child` シームを通じて**同時に** spawn し、同時実行数は `TASKFLOW_INFRA["max_parallel_dispatch"]`（既定 2：SUBAGENT レーンがグローバルな背圧であり、この上限は同時に何個の spawn 呼び出しが飛行中かを決めるだけ）で制限されます。1 つの spawn の失敗はもはや兄弟を中止させません——成功した子はすべて 1 回の `update_flow` で永続化され、失敗したステップ id はすべて応答に列挙されます（`Error: dispatch failed for step_id(s) …; dispatched=[…]`）。失敗したステップには永続マーカー `last_spawn_error`（+ `last_spawn_failed_at`）が付きます——何かが spawn できた場合は同じ書き込みで、全滅時はマーカー専用の書き込み——成功した dispatch は両方を消すため、board は「再試行対象」と「次の自動 wave が起動する作業」を区別できます。`apply_dispatched_steps()` ヘルパーが新読みのステップリストに記録済みディスパッチステップペイロードを再適用し、`step_id` でマッチ——spawn 済み子エージェントが同時書き込みによるステップリスト書き換えで失われることはない。`max_parallel_dispatch = 1` は歴史的な順次動作を正確に再現します。
+全 spawn の前にバッチ全体を検証（全か無か）。その後バッチは共有の `_dispatch.dispatch_child` シームを通じて**同時に** spawn し、同時実行数は `TASKFLOW_INFRA["max_parallel_dispatch"]`（既定 4、3〜4 分岐のファンアウトに合わせる：SUBAGENT レーンがグローバルな背圧であり、この上限は同時に何個の spawn 呼び出しが飛行中かを決めるだけ）で制限されます。1 つの spawn の失敗はもはや兄弟を中止させません——成功した子はすべて 1 回の `update_flow` で永続化され、失敗したステップ id はすべて応答に列挙されます（`Error: dispatch failed for step_id(s) …; dispatched=[…]`）。失敗したステップには永続マーカー `last_spawn_error`（+ `last_spawn_failed_at`）が付きます——何かが spawn できた場合は同じ書き込みで、全滅時はマーカー専用の書き込み——成功した dispatch は両方を消すため、board は「再試行対象」と「次の自動 wave が起動する作業」を区別できます。`apply_dispatched_steps()` ヘルパーが新読みのステップリストに記録済みディスパッチステップペイロードを再適用し、`step_id` でマッチ——spawn 済み子エージェントが同時書き込みによるステップリスト書き換えで失われることはない。`max_parallel_dispatch = 1` は歴史的な順次動作を正確に再現します。
 
 
 

@@ -107,8 +107,9 @@ class ToolsTimeoutsConfig(TypedDict):
     question_min_length: int
     question_custom_max_length: int
     #: One command typed into the toolbox's user terminal panel (a console, not
-    #: the agent's tool): longer than the agent's own bound, because a human is
-    #: watching it and can wait for a build step.
+    #: the agent's tool). It matches the agent's own bound today (120 s); the
+    #: separate field exists so a human-watched console can be tuned without
+    #: changing the tool's default.
     user_terminal_timeout_seconds: int
 
 
