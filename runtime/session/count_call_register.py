@@ -41,7 +41,7 @@ class CountCallRegister(SessionRegister):
         name: str,
         callback: Callable,
         threshold: int = 1,
-        args: dict[str, Any] = None,
+        args: dict[str, Any] | None = None,
         execute_now: bool = False,
     ) -> bool:
         """
@@ -164,10 +164,12 @@ class CountCallRegister(SessionRegister):
             counters[name] = 0
         return True
 
-    def clear_session(self, session_id: str):
+    def clear_session(self, session_id: str) -> bool:
         with self._lock:
+            had = session_id in self.session_id_to_counter
             self.session_id_to_counter.pop(session_id, None)
             self.session_id_to_trigger.pop(session_id, None)
+        return had
 
 
 count_call_register = CountCallRegister()

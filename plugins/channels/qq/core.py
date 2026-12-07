@@ -18,19 +18,25 @@ from channels.base import BaseChannel
 from typing import TYPE_CHECKING, Any, Literal
 
 
-try:
-    import botpy
-    from botpy.message import C2CMessage, GroupMessage
-
-    QQ_AVAILABLE = True
-except ImportError:
-    QQ_AVAILABLE = False
-    botpy = None
-    C2CMessage = None
-    GroupMessage = None
+QQ_AVAILABLE = False
 
 if TYPE_CHECKING:
-    from botpy.message import C2CMessage, GroupMessage
+    # Type-only view: the SDK may be absent at runtime, but diagnostics use the
+    # real classes; the runtime import lives in the unreachable else branch.
+    import botpy
+    from botpy.message import C2CMessage as C2CMessage
+    from botpy.message import GroupMessage as GroupMessage
+else:
+    try:
+        import botpy
+        from botpy.message import C2CMessage as C2CMessage
+        from botpy.message import GroupMessage as GroupMessage
+
+        QQ_AVAILABLE = True
+    except ImportError:
+        botpy = None  # type: ignore[assignment]
+        C2CMessage = None  # type: ignore[assignment]
+        GroupMessage = None  # type: ignore[assignment]
 
 
 # Failure-cooldown state for the runtime dep-install fallback (below).  An
@@ -153,8 +159,10 @@ def _try_import_botpy() -> bool:
     return False
 
 
-def _make_bot_class(channel: "QQChannel") -> "type[botpy.Client]":
+def _make_bot_class(channel: "QQChannel") -> type[Any]:
     """Create a botpy Client subclass bound to the given channel."""
+    if botpy is None:  # pragma: no cover - callers check QQ_AVAILABLE first
+        raise RuntimeError("QQ SDK is not available")
     intents = botpy.Intents(public_messages=True, direct_message=True)
 
     class _Bot(botpy.Client):
@@ -162,13 +170,14 @@ def _make_bot_class(channel: "QQChannel") -> "type[botpy.Client]":
             super().__init__(intents=intents, ext_handlers=False)
 
         async def on_ready(self):
-            logger.info(f"QQ bot ready: {self.robot.name}")
+            robot_name = getattr(getattr(self, "robot", None), "name", None)
+            logger.info(f"QQ bot ready: {robot_name}")
 
-        async def on_c2c_message_create(self, message: "C2CMessage"):
+        async def on_c2c_message_create(self, message: Any):
             logger.debug(f"QQ C2C message received: message_id={message.id}")
             await channel._on_message(message, is_group=False)
 
-        async def on_group_at_message_create(self, message: "GroupMessage"):
+        async def on_group_at_message_create(self, message: Any):
             logger.debug(f"QQ Group message received: message_id={message.id}")
             await channel._on_message(message, is_group=True)
 
@@ -208,7 +217,7 @@ class QQChannel(BaseChannel):
         else:
             self.config = QQConfig.model_validate(config)
         super().__init__(self.config, bus)
-        self._client: botpy.Client | None = None
+        self._client: Any = None
         self._processed_ids: deque = deque(maxlen=1000)
         self._msg_seq: int = 1  # Message sequence number to avoid dedup by the QQ API
         self._chat_type_cache: dict[str, str] = {}
@@ -281,9 +290,12 @@ class QQChannel(BaseChannel):
 
     async def _run_bot(self) -> None:
         """Run the bot connection with auto-reconnect."""
+        client = self._client
+        if client is None:
+            return
         while self._running:
             try:
-                await self._client.start(appid=self.config.app_id, secret=self.config.secret)
+                await client.start(appid=self.config.app_id, secret=self.config.secret)
             except Exception as e:
                 logger.warning(f"QQ bot error: {e}")
             if self._running:
@@ -350,7 +362,7 @@ class QQChannel(BaseChannel):
                 f"duration={elapsed:.2f}s, error={e}"
             )
 
-    async def _on_message(self, data: "C2CMessage | GroupMessage", is_group: bool = False) -> None:
+    async def _on_message(self, data: Any, is_group: bool = False) -> None:
         """Handle incoming message from QQ."""
         try:
             # Dedup by message ID

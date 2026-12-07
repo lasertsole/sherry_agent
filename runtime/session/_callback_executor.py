@@ -42,6 +42,8 @@ class CallbackExecutor:
     @property
     def loop(self) -> asyncio.AbstractEventLoop:
         self._ensure_running()
+        if self._loop is None:  # pragma: no cover - _ensure_running guarantees it
+            raise RuntimeError("callback executor loop is not running")
         return self._loop
 
     def run_coroutine(self, coro, timeout: float = 60 * 60):
@@ -76,7 +78,7 @@ class CallbackExecutor:
 
         loop.call_soon_threadsafe(_schedule, *())
 
-    def create_task(self, coro, name: str = None, timeout: float = 60 * 60):
+    def create_task(self, coro, name: str | None = None, timeout: float = 60 * 60):
         """Create a task on the background event loop.
 
         Returns a threading.Event that is set when the task completes

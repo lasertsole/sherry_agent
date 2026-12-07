@@ -216,7 +216,8 @@ class TimerCallRegister(SessionRegister):
             new_timer.task_name = task_name
             timers[name] = new_timer
 
-        self._executor.cancel_task(old_timer.task_name)
+        if old_timer.task_name:
+            self._executor.cancel_task(old_timer.task_name)
         self._executor.create_task(
             self._run_timer(session_id, name, minutes, callback, args, new_timer),
             name=task_name,
@@ -227,7 +228,7 @@ class TimerCallRegister(SessionRegister):
         )
         return True
 
-    def clear_session(self, session_id: str):
+    def clear_session(self, session_id: str) -> bool:
         """
         Clear all timers for a session
         """
@@ -238,6 +239,7 @@ class TimerCallRegister(SessionRegister):
                 self._executor.cancel_task(timer.task_name)
         if timers:
             logger.debug(f"[timer_call_register] cleared all timers for session {session_id}")
+        return bool(timers)
 
 
 timer_call_register = TimerCallRegister()

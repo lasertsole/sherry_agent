@@ -9,6 +9,8 @@ class SessionRegister(ABC):
     # RLock: clear_all_register_sessions re-enters it via subclass().__new__.
     # Guards singleton creation and registry scans.
     _registry_lock = threading.RLock()
+    #: Set by ``__new__`` before the subclass ``__init__`` runs.
+    _initialized: bool
 
     def __new__(cls, *args, **kwargs):
         with SessionRegister._registry_lock:
@@ -19,8 +21,8 @@ class SessionRegister(ABC):
             return cls._instances[cls]
 
     @abstractmethod
-    def clear_session(self, session_id: str):
-        pass
+    def clear_session(self, session_id: str) -> bool:
+        raise NotImplementedError
 
     @classmethod
     @final
