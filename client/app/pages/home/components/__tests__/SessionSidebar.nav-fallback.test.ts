@@ -24,6 +24,18 @@ beforeEach(() => {
 });
 
 describe('SessionSidebar.vue — nav placeholder (S7)', () => {
+  it('keeps files in the registry but hides its left-rail icon', async () => {
+    // The project-files panel is opened from the conversation toolbar's folder
+    // button, so the left rail must not duplicate a files icon. The registry
+    // entry itself stays (the toolbar activates it and FilesPanel renders).
+    const nav = useNavStore();
+    expect(nav.items.some(item => item.id === 'files')).toBe(true);
+    const wrapper = mount(SessionSidebar);
+    await flushPromises();
+    expect(wrapper.find('[data-test="nav-files"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-chat"]').exists()).toBe(true);
+  });
+
   it('shows the not-implemented placeholder for a component-less nav item', async () => {
     registerGhost();
     const wrapper = mount(SessionSidebar);

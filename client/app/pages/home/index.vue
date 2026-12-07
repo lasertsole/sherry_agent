@@ -172,7 +172,8 @@
           <div
             v-if="!collapsedView"
             class="@container flex items-center justify-between box-border border-b border-solid border-gray-light dark:border-gray-dark p-3 h-15">
-            <!-- Left: collapse/expand the sidebar, then float the conversation -->
+            <!-- Left: collapse/expand the sidebar, then the body switch
+             (sessions ↔ project files) -->
             <div
               class="flex items-center gap-1"
               data-test="toolbar-left">
@@ -202,6 +203,20 @@
                     : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
                 ]"
                 @click="toggleChatFloat" />
+              <Button
+                v-if="canShowProjectFiles"
+                :icon="showFiles ? 'pi pi-folder-open' : 'pi pi-folder'"
+                :title="showFiles ? t('toolbar.sessionList') : t('toolbar.projectFiles')"
+                :aria-label="showFiles ? t('toolbar.sessionList') : t('toolbar.projectFiles')"
+                :aria-pressed="showFiles"
+                variant="text"
+                :class="[
+                  showFiles
+                    ? 'bg-theme-main/10 text-theme-main'
+                    : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800',
+                  '@max-[300px]:hidden!'
+                ]"
+                @click="toggleSidebarBodyWithHint" />
               <TenantSwitcher />
             </div>
             <!-- Right: the function button area. The theme switch and the language
@@ -402,6 +417,7 @@ import RightSidebar from './components/RightSidebar.vue';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { detachSideChatSession } from '~/composables/use-side-chat';
 import type { RightSidebarTab } from '~/stores/right-sidebar';
+import { useNavStore } from '~/stores/nav';
 import { useSidebarWidthStore } from '~/stores/sidebar-width';
 import { useChatFloatStore } from '~/stores/chat-float';
 import NewSessionPresetDialog from './components/NewSessionPresetDialog.vue';
@@ -502,6 +518,72 @@ const route = useRoute();
 
 /** The session the main area shows (the route's `sid`). */
 const openSessionId = computed(() => String(route.params.sid ?? ''));
+
+/** Left-sidebar navigation registry (UI upgrade S1). */
+const navStore = useNavStore();
+/** Whether the sidebar body shows the project file tree. */
+const showFiles = computed(() => navStore.activeId === 'files');
+/** Per-session project directory (hydrated below; the tree needs a bound root). */
+const projectDirectoryStore = useProjectDirectoryStore();
+
+/**
+ * Whether the project-files button may appear.
+ *
+ * The tree it opens is session-scoped AND root-scoped: without an open session, or
+ * without a project directory bound to it, there is nothing to show and nobody to
+ * show it to — so the button is absent (not merely disabled), and the sidebar body
+ * falls back to the session list so a persisted "files" state cannot strand the
+ * sidebar on a tree the button can no longer leave.
+ */
+const canShowProjectFiles = computed(
+  () => !!openSessionId.value && !!projectDirectoryStore.stateFor(openSessionId.value).directory
+);
+watch(
+  canShowProjectFiles,
+  available => {
+    if (!available && navStore.activeId === 'files') navStore.activate('chat');
+  },
+  { immediate: true }
+);
+
+// The chip hydrates its own session, but the button must not depend on the chip
+// having been opened: pull the binding as soon as the route names a session.
+watch(
+  openSessionId,
+  sid => {
+    if (sid) void projectDirectoryStore.hydrate(sid);
+  },
+  { immediate: true }
+);
+
+/** One-time flag: the narrow-screen hint below is shown once per browser. */
+const SIDEBAR_FILES_HINT_KEY = 'sherry.sidebarFilesHintShown';
+
+/**
+ * Switch the left sidebar's body, hinting once that the sidebar can collapse.
+ *
+ * Entering files mode usually means opening a file next to it, and at 1280px the
+ * fixed chrome (left 280 + right 420) squeezes the chat column hard — the plan's
+ * fixed-chrome measurement. The hint costs one toast and is remembered locally.
+ */
+const toggleSidebarBodyWithHint = (): void => {
+  // The working-directory body only exists in the docked column: put the chat
+  // back first, otherwise the folder button looks like it did nothing.
+  if (chatFloat.floating) dockChatFloat();
+  navStore.activate(navStore.activeId === 'files' ? 'chat' : 'files');
+  // Reveal the body being switched to: with the sidebar collapsed the click would
+  // otherwise look like it did nothing (the folder is the most obvious case — you
+  // ask for the project files and the tree has to appear).
+  uiStore.sidebarCollapsed = false;
+  if (navStore.activeId !== 'files') return;
+  try {
+    if (window.localStorage.getItem(SIDEBAR_FILES_HINT_KEY)) return;
+    window.localStorage.setItem(SIDEBAR_FILES_HINT_KEY, '1');
+  } catch {
+    // Private mode / storage disabled: show it, the cost is one toast per click.
+  }
+  toastInfo(t('toolbar.projectFilesHint'), t('toolbar.projectFilesHintDetail'), 6000);
+};
 
 /** Whether the settings menu (nine-grid) is open (transient, not persisted) */
 const { settingsMenuOpen: isSettingsMenuOpen } = storeToRefs(uiStore);
