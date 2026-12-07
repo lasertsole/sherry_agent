@@ -58,6 +58,52 @@ export interface SubagentRun {
   };
 }
 
+/** Expert draft extracted from an existing session's persisted settings. */
+export interface ExpertSnapshot {
+  name: string;
+  description: string;
+  persona_prompt: string;
+  model: string;
+  thinking: string;
+  functional_role: string;
+  skills: string[];
+}
+
+/**
+ * Read the expert draft for a session (no mutation).
+ * @param sessionId
+ * @param title
+ */
+export async function getExpertSnapshot(sessionId: string, title?: string): Promise<{ expert: ExpertSnapshot }> {
+  const query = title ? `?title=${encodeURIComponent(title)}` : '';
+  return fetchApiPayload<{ expert: ExpertSnapshot }>({
+    url: `/sessions/${encodeURIComponent(sessionId)}/expert-snapshot${query}`,
+    method: 'get'
+  });
+}
+
+/**
+ * Create a session bound to a one-time snapshot of an expert's config.
+ * @param expertName
+ * @param sessionId
+ * @param title
+ */
+export async function createSessionFromExpert(
+  expertName: string,
+  sessionId?: string,
+  title?: string
+): Promise<{ session_id: string; expert_id: string; title: string }> {
+  return fetchApiPayload<{ session_id: string; expert_id: string; title: string }>({
+    url: '/sessions/from-expert',
+    opts: {
+      expert_name: expertName,
+      ...(sessionId ? { session_id: sessionId } : {}),
+      ...(title ? { title } : {})
+    },
+    method: 'post'
+  });
+}
+
 /**
  * Clear all state for a session.
  * @param sessionId

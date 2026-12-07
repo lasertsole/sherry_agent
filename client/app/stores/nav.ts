@@ -50,13 +50,6 @@ function builtinItems(): NavItem[] {
       scope: 'session'
     },
     {
-      id: 'experts',
-      icon: 'pi-users',
-      labelKey: 'nav.experts',
-      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/ExpertListPanel.vue'))),
-      scope: 'global'
-    },
-    {
       id: 'meetings',
       icon: 'pi-video',
       labelKey: 'nav.meetings',
@@ -65,10 +58,13 @@ function builtinItems(): NavItem[] {
       badge: () => useMeetingStore().activeCount
     },
     {
-      id: 'teams',
-      icon: 'pi-sitemap',
-      labelKey: 'nav.teams',
-      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/TeamListPanel.vue'))),
+      id: 'assets',
+      icon: 'pi-box',
+      labelKey: 'nav.assets',
+      // The asset library groups the three reusable asset types (skills,
+      // experts, teams) in one left-column panel, replacing the old separate
+      // `experts` / `teams` nav items.
+      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/AssetLibraryPanel.vue'))),
       scope: 'global'
     }
   ];

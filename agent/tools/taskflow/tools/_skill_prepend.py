@@ -22,7 +22,7 @@ from loguru import logger
 __all__ = ["prepend_skills"]
 
 
-def prepend_skills(task: str, skills: list[str] | None) -> str:
+def prepend_skills(task: str, skills: list[str] | None, expert_id: str | None = None) -> str:
     """Place each bound skill's SKILL.md before *task*.
 
     Returns *task* unchanged when ``skills`` is None/empty or every binding
@@ -40,7 +40,14 @@ def prepend_skills(task: str, skills: list[str] | None) -> str:
     blocks: list[str] = []
     for name in skills:
         try:
-            parsed = json.loads(_skill_view(name, caller_scope="background"))
+            # Keep the historical two-argument call for non-expert steps so
+            # existing dispatch hooks/stubs keep working unchanged.
+            raw = (
+                _skill_view(name, caller_scope="background", expert_id=expert_id)
+                if expert_id
+                else _skill_view(name, caller_scope="background")
+            )
+            parsed = json.loads(raw)
         except Exception as exc:  # noqa: BLE001 - a bad binding must not fail the dispatch
             logger.warning("taskflow: failed to load skill '{}': {}", name, exc)
             continue

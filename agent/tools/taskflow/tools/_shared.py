@@ -283,6 +283,10 @@ _OPTIONAL_STEP_FIELDS: tuple[str, ...] = (
     "expert",  # registered expert name (expert_registry.load)
     "persona_prompt",  # resolved expert persona injected into the child prompt
     "skills_whitelist",  # resolved expert skills merged into the step skills
+    "expert_id",  # resolved expert name → private skill tree + tool stamp
+    "iteration_budget",  # per-expert iteration cap override
+    "max_output_tokens",  # per-expert output cap override
+    "context_window",  # per-expert context window override
     "goal_max_turns",  # per-step child goal-turn override (1 = single-step expert)
     # Optional scored self-evaluation (WorkMode stage 3). Opt-in; absent means
     # the default three-value PASS/RETRY/BLOCK judge.
@@ -382,7 +386,9 @@ def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dic
     """
     from agent.tools.taskflow.tools._skill_prepend import prepend_skills
 
-    task = prepend_skills(str(step.get("task") or ""), step.get("skills"))
+    task = prepend_skills(
+        str(step.get("task") or ""), step.get("skills"), expert_id=step.get("expert_id")
+    )
     if not step.get("aggregate_deps"):
         return task
     depends_on = step.get("depends_on")

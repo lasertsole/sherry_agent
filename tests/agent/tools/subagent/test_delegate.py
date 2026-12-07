@@ -25,7 +25,7 @@ _SKILL_SCOPES = {
 _SKILL_ROLES = {"exec_only": ["executor"]}
 
 
-def _scan_skills_stub(use_cache: bool = True) -> list[dict]:
+def _scan_skills_stub(use_cache: bool = True, expert_id: str | None = None) -> list[dict]:
     return [
         {"name": "web_search", "scope": "all"},
         {"name": "code_interpreter", "scope": "all"},
@@ -40,6 +40,7 @@ def _get_skills_text_stub(
     *,
     caller_scope: str = "main",
     caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> str:
     if not selected_skill_names:
         return ""
@@ -262,6 +263,27 @@ class TestDispatchModes:
         assert seen["run_timeout_seconds"] == 42.0
         # Global config restored after dispatch.
         assert cfg.run_timeout_seconds == orig
+
+    def test_expert_id_is_forwarded_to_skill_lookup_and_spawn(self, monkeypatch):
+        seen = {}
+
+        async def _fake(*args, **kwargs):
+            seen["expert_id"] = kwargs.get("expert_id")
+            seen["task"] = kwargs.get("task")
+            return _accepted_result()
+
+        monkeypatch.setattr(delegate, "spawn_subagent_direct", _fake)
+
+        delegate_task(
+            "review code",
+            requester_session_key="agent:main:session:x",
+            load_skills=["web_search"],
+            expert_id="researcher",
+            run_in_background=True,
+        )
+
+        assert seen["expert_id"] == "researcher"
+        assert "web_search" in seen["task"]
 
     def test_max_concurrent_override_restored(self, monkeypatch):
         seen = {}

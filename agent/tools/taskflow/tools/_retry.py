@@ -254,6 +254,17 @@ def step_spawn_kwargs(step: dict, *, flow_id: str | None = None) -> dict:
         "step_skills_whitelist": step.get("skills_whitelist"),
         "step_goal_max_turns": step.get("goal_max_turns"),
     }
+    # Expert fields are added only when present so ordinary steps keep the
+    # historical spawn keyword set (tests and diagnostics depend on it).
+    for step_key, spawn_key in (
+        ("expert_id", "expert_id"),
+        ("iteration_budget", "expert_iteration_budget"),
+        ("max_output_tokens", "expert_max_output_tokens"),
+        ("context_window", "expert_context_window"),
+    ):
+        value = step.get(step_key)
+        if value is not None:
+            kwargs[spawn_key] = value
     # A step approved after a high-risk bubble carries its approval; an
     # ordinary step omits the key entirely so existing dispatch seams (and
     # their callers) keep their exact keyword set.

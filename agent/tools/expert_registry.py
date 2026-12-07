@@ -15,12 +15,13 @@ CRUD API and the management UI are later phases — tests write the JSON directl
 from __future__ import annotations
 
 import json
+import shutil
 from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 from loguru import logger
 
-from config import EXPERTS_DIR
+from config import EXPERTS_DIR, expert_skills_dir
 
 __all__ = [
     "ExpertConfig",
@@ -55,6 +56,10 @@ class ExpertConfig:
     tools_allow: list[str] = field(default_factory=list)
     step_timeout_seconds: float | None = None
     goal_max_turns: int | None = None
+    #: Per-expert runtime isolation (None = inherit role/global defaults).
+    iteration_budget: int | None = None
+    max_output_tokens: int | None = None
+    context_window: int | None = None
 
 
 def _validate_name(name: str) -> str:
@@ -127,10 +132,17 @@ def save_expert(config: ExpertConfig) -> Path:
             "tools_allow",
             "step_timeout_seconds",
             "goal_max_turns",
+            "iteration_budget",
+            "max_output_tokens",
+            "context_window",
         )
     }
     path = EXPERTS_DIR / f"{name}.json"
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # A registered expert always owns a private skill tree, even before it has
+    # learned anything. Lazy creation on first read is a fallback, not the norm.
+    for subdir in ("auto", "plugins"):
+        (expert_skills_dir(name) / subdir).mkdir(parents=True, exist_ok=True)
     return path
 
 
@@ -140,4 +152,12 @@ def delete_expert(name: str) -> Path:
     if not path.is_file():
         raise ExpertRegistryError(f"expert {name!r} is not registered (no {path})")
     path.unlink()
+    # Cascade the private skill tree: leaving it behind would resurrect a
+    # deleted expert's learned skills the next time someone reuses the name.
+    try:
+        shutil.rmtree(expert_skills_dir(name))
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        logger.warning("expert registry: could not remove skills for {}: {}", name, exc)
     return path

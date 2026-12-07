@@ -49,7 +49,7 @@ export type { AgentSocket, AgentSocketHandlers, QueuedAckInfo, TurnStartedInfo }
 export { acquireAgentSocket, releaseAgentSocket, closeAllAgentSockets } from './bridge/agent-socket';
 
 // ── Session & subagents ─────────────────────────────────
-export type { SubagentRun } from './bridge/session';
+export type { ExpertSnapshot, SubagentRun } from './bridge/session';
 export type { AgentCatalog, AgentConfigState, AgentRoleEntry } from './bridge/agent-config';
 export { fetchAgentCatalog, fetchAgentConfig, setAgentConfig } from './bridge/agent-config';
 export {
@@ -58,7 +58,9 @@ export {
   fetchSubagentRunSubtree,
   deleteSubagentRunSubtree,
   steerSubagentRun,
-  getHistory
+  getHistory,
+  getExpertSnapshot,
+  createSessionFromExpert
 } from './bridge/session';
 
 // ── Login (auth) ────────────────────────────────────────
@@ -140,7 +142,26 @@ export { listCronJobs, addCronJob, updateCronJob, runCronJob, enableCronJob, del
 
 // ── Skills ──────────────────────────────────────────────
 export type { SkillInfo, SkillFileNode, SkillDetail, DeleteSkillResponse, PinSkillResponse } from './bridge/skills';
-export { listSkills, readSkill, uploadSkill, setSkillActive, deleteSkill, pinSkill } from './bridge/skills';
+export {
+  listSkills,
+  readSkill,
+  uploadSkill,
+  setSkillActive,
+  deleteSkill,
+  pinSkill,
+  scaffoldSkill
+} from './bridge/skills';
+
+// ── Asset library (central skill repository) ────────────
+export type { AssetSkillInfo, AssetSkillDetail, AssetSkillVersion } from './bridge/asset-library';
+export {
+  listAssetSkills,
+  getAssetSkill,
+  sendToAssetLibrary,
+  importFromAssetLibrary,
+  updateSkillVersion,
+  deleteAssetSkill
+} from './bridge/asset-library';
 
 // ── Curator ─────────────────────────────────────────────
 export type {

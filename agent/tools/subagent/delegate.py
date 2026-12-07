@@ -192,7 +192,9 @@ def _await_outside_loop(
 
 
 def _validate_load_skills(
-    load_skills: list[str] | None, caller_role: str | None = None
+    load_skills: list[str] | None,
+    caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> list[str]:
     """Validate requested skills against the real skill set.
 
@@ -208,7 +210,8 @@ def _validate_load_skills(
     from agent.tools.pub_base import skill_visible_to
     from skills.loader import scan_skills
 
-    known = {s["name"]: s for s in scan_skills()}
+    scanned = scan_skills(expert_id=expert_id) if expert_id else scan_skills()
+    known = {s["name"]: s for s in scanned}
     resolved: list[str] = []
     for name in load_skills:
         entry = known.get(name)
@@ -227,9 +230,14 @@ def _validate_load_skills(
     return resolved
 
 
-def _inject_skills(task: str, load_skills: list[str] | None, caller_role: str | None = None) -> str:
+def _inject_skills(
+    task: str,
+    load_skills: list[str] | None,
+    caller_role: str | None = None,
+    expert_id: str | None = None,
+) -> str:
     """Append selected skills' ``<available_skills>`` XML block to the task text."""
-    resolved = _validate_load_skills(load_skills, caller_role)
+    resolved = _validate_load_skills(load_skills, caller_role, expert_id)
     if not resolved:
         return task
     from skills.loader import get_skills_text
@@ -238,6 +246,7 @@ def _inject_skills(task: str, load_skills: list[str] | None, caller_role: str | 
         selected_skill_names=resolved,
         caller_scope="subagent",
         caller_role=caller_role,
+        expert_id=expert_id,
     )
     if not skills_xml:
         return task
@@ -263,6 +272,7 @@ async def _dispatch_async(
     max_spawn_depth: int | None,
     max_children_per_agent: int | None,
     max_concurrent: int | None = None,
+    expert_id: str | None = None,
 ) -> SpawnResult:
     """Run the async spawn pipeline with per-call config overrides applied and
     restored on a throwaway basis (never mutating lasting global state)."""
@@ -282,7 +292,7 @@ async def _dispatch_async(
     if max_concurrent is not None:
         cfg.max_concurrent = max_concurrent
     try:
-        return await spawn_subagent_direct(
+        spawn_kwargs: dict[str, Any] = dict(
             task=task,
             requester_session_key=requester_session_key,
             agent_id=agent_id,
@@ -294,6 +304,9 @@ async def _dispatch_async(
             output_schema=output_schema,
             model=model,
         )
+        if expert_id:
+            spawn_kwargs["expert_id"] = expert_id
+        return await spawn_subagent_direct(**spawn_kwargs)
     finally:
         cfg.max_spawn_depth = prev_max_depth
         cfg.max_children_per_agent = prev_max_children
@@ -342,6 +355,7 @@ def delegate_task(
     label: str | None = None,
     thinking: str | None = None,
     output_schema: dict[str, Any] | None = None,
+    expert_id: str | None = None,
 ) -> DelegatedTaskHandle:
     """Dispatch a single sub-agent task synchronously.
 
@@ -381,6 +395,8 @@ def delegate_task(
         label: Optional user-facing label.
         thinking: Optional thinking-level override.
         output_schema: Optional JSON Schema the child output is validated against.
+        expert_id: Optional expert whose private builtin+auto/plugins skill tree
+            resolves ``load_skills`` and is stamped on the child's tools.
 
     Returns:
         A :class:`DelegatedTaskHandle`. When ``run_in_background=True`` use
@@ -425,7 +441,7 @@ def delegate_task(
     # delegate_task spawns the identity GENERAL role (no functional_role), so
     # the roles filter has no narrower role to apply here; a caller that pins a
     # role supplies it through sessions_spawn instead.
-    effective_task = _inject_skills(task, load_skills)
+    effective_task = _inject_skills(task, load_skills, expert_id=expert_id)
 
     dispatch_kwargs: dict[str, Any] = dict(
         task=effective_task,
@@ -440,6 +456,7 @@ def delegate_task(
         max_spawn_depth=max_spawn_depth,
         max_children_per_agent=max_children_per_agent,
         max_concurrent=max_concurrent,
+        expert_id=expert_id,
     )
 
     # No run_async()/_arun bridge: delegate_task is a plain sync programmatic

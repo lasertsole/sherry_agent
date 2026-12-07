@@ -10,3 +10,4 @@ from server.trigger.http.skills._shared import _json_response as _json_response
 from server.trigger.http.skills import catalog as catalog
 from server.trigger.http.skills import lifecycle as lifecycle
 from server.trigger.http.skills import manage as manage
+from server.trigger.http.skills import scaffold as scaffold  # noqa: F401

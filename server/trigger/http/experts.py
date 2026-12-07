@@ -33,6 +33,9 @@ _PATCHABLE = (
     "tools_allow",
     "step_timeout_seconds",
     "goal_max_turns",
+    "iteration_budget",
+    "max_output_tokens",
+    "context_window",
 )
 
 
@@ -51,6 +54,9 @@ def _as_dict(config, counts: dict[str, int]) -> dict:
         "tools_allow": list(config.tools_allow),
         "step_timeout_seconds": config.step_timeout_seconds or 0,
         "goal_max_turns": config.goal_max_turns or 0,
+        "iteration_budget": config.iteration_budget or 0,
+        "max_output_tokens": config.max_output_tokens or 0,
+        "context_window": config.context_window or 0,
         "team_count": counts.get(config.name, 0),
     }
 
@@ -105,6 +111,9 @@ async def create_expert_handler(request):
         tools_allow=[str(s) for s in body.get("tools_allow", []) if isinstance(s, str)],
         step_timeout_seconds=body.get("step_timeout_seconds"),
         goal_max_turns=body.get("goal_max_turns"),
+        iteration_budget=body.get("iteration_budget"),
+        max_output_tokens=body.get("max_output_tokens"),
+        context_window=body.get("context_window"),
     )
     try:
         path = save_expert(config)
