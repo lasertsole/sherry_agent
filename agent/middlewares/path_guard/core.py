@@ -43,6 +43,7 @@ from collections.abc import Awaitable, Callable
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 from loguru import logger
 from typing import override
 
@@ -397,8 +398,8 @@ class PathGuard(AgentMiddleware):
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+    ) -> ToolMessage | Command[Any]:
         logger.bind(middleware=type(self).__name__).debug("wrap_tool_call hook fired")
         rejection = self._find_rejection(request)
         if rejection is not None:
@@ -410,8 +411,8 @@ class PathGuard(AgentMiddleware):
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
         logger.bind(middleware=type(self).__name__).debug("awrap_tool_call hook fired")
         rejection = self._find_rejection(request)
         if rejection is not None:

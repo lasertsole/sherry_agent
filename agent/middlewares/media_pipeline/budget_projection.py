@@ -17,11 +17,12 @@ the model sees, exactly like the capability scrub above it.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, override
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AnyMessage, HumanMessage
 from loguru import logger
 
 from config.features import MEDIA_PIPELINE
@@ -84,7 +85,7 @@ def _media_block_bytes(item: dict[str, Any]) -> tuple[str, int] | None:
     return block_type, _data_url_bytes(url) if isinstance(url, str) else 0
 
 
-def _latest_media_user_index(messages: list[BaseMessage]) -> int:
+def _latest_media_user_index(messages: Sequence[AnyMessage]) -> int:
     """Index of the latest real user message, else the newest media Human.
 
     ``metadata.origin == "user"`` is the authoritative marker. A transcript
@@ -108,11 +109,11 @@ def _latest_media_user_index(messages: list[BaseMessage]) -> int:
 
 
 def project_media_budget(
-    messages: list[BaseMessage],
+    messages: list[AnyMessage],
     *,
     budget_bytes: int | None = None,
     preserve_latest: bool | None = None,
-) -> list[BaseMessage]:
+) -> list[AnyMessage]:
     """Keep history media newest-first within the byte budget.
 
     Every ``image_url`` / ``audio_url`` / ``video_url`` block is measured by its
@@ -180,7 +181,7 @@ def project_media_budget(
     if not dropped:
         return messages
 
-    projected: list[BaseMessage] = []
+    projected: list[AnyMessage] = []
     for message_index, message in enumerate(messages):
         if not any(index == message_index for index, _ in dropped):
             projected.append(message)

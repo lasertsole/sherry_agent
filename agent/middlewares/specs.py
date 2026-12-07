@@ -573,7 +573,11 @@ def _validate_table() -> None:
         duplicates = sorted({name for name in names if names.count(name) > 1})
         raise RuntimeError(f"Duplicate middleware spec names: {duplicates}")
 
-    for profile, chain in ((MAIN, MAIN_CHAIN), (CHILD, CHILD_CHAIN)):
+    profiles: tuple[tuple[Profile, tuple[MiddlewareSpec, ...]], ...] = (
+        (MAIN, MAIN_CHAIN),
+        (CHILD, CHILD_CHAIN),
+    )
+    for profile, chain in profiles:
         positions = [_binding_or_raise(spec, profile).position for spec in chain]
         if positions != list(range(len(chain))):
             raise RuntimeError(

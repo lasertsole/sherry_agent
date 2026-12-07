@@ -36,7 +36,7 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.agents.middleware.types import ModelRequest
@@ -509,8 +509,11 @@ class LLMRetryMiddleware(AgentMiddleware):
         reset = getattr(getattr(request, "model", None), "reset_async_client", None)
         if not callable(reset):
             return
+        # Duck-typed provider-client hook: our wrappers define it as
+        # ``async def reset_async_client() -> bool``.
+        reset_client = cast("Callable[[], Awaitable[bool]]", reset)
         try:
-            refreshed = await reset()
+            refreshed = await reset_client()
         except Exception:  # noqa: BLE001 - a failed rebuild keeps the existing client
             logger.debug("LLM timeout: provider client rebuild skipped", exc_info=True)
             return

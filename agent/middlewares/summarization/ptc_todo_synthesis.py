@@ -110,7 +110,8 @@ def _transitions_from_event(
 ) -> tuple[dict[str, dict[str, Any]], list[dict[str, Any]]]:
     """Diff a todo result against the last known todo state."""
     payload = event.get("payload") or {}
-    args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+    raw_args = payload.get("args")
+    args: dict[str, Any] = raw_args if isinstance(raw_args, dict) else {}
     parsed, full_list = _extract_todos(payload.get("result"))
     if not parsed and args:
         parsed, full_list = _extract_todos(args.get("todos"))
@@ -185,7 +186,8 @@ async def synthesize_todo_success_steps(session_id: str) -> list[dict[str, Any]]
     success_steps: list[dict[str, Any]] = []
 
     for event in events:
-        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        raw_payload = event.get("payload")
+        payload: dict[str, Any] = raw_payload if isinstance(raw_payload, dict) else {}
         tool_name = str(payload.get("tool_name") or "").strip()
         seq = int(event.get("seq") or 0)
         if tool_name == "todo":
@@ -211,7 +213,8 @@ async def synthesize_todo_success_steps(session_id: str) -> list[dict[str, Any]]
         # Agent focus is typically one todo at a time. When several todos are
         # in progress, attribute the tool to the most recently started one.
         target = max(active.values(), key=lambda item: item["seq"])
-        args = payload.get("args") if isinstance(payload.get("args"), dict) else {}
+        raw_tool_args = payload.get("args")
+        args: dict[str, Any] = raw_tool_args if isinstance(raw_tool_args, dict) else {}
         success_steps.append(
             {
                 "step_id": target["step_id"],

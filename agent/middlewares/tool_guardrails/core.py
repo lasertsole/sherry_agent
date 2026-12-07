@@ -4,13 +4,14 @@ import hashlib
 import threading
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any, Protocol
-from collections.abc import Callable, Awaitable
+from typing import Any, Protocol, cast
+from collections.abc import Awaitable, Callable, Mapping
 
 from loguru import logger
 from langgraph.runtime import Runtime
 from langgraph.typing import ContextT
 from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 from typing import override
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -560,7 +561,7 @@ class ToolGuardrails(AgentMiddleware):
             return bool(metadata["idempotent"])
         return False
 
-    def _get_session_id(self, state: dict[str, Any]) -> str:
+    def _get_session_id(self, state: Mapping[str, Any]) -> str:
         return require_session_id(state, "ToolGuardrails: session_id is required")
 
     def _get_state(self, session_id: str) -> _TurnGuardrailState:
@@ -1024,7 +1025,7 @@ class ToolGuardrails(AgentMiddleware):
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage],
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage:
         logger.bind(middleware=type(self).__name__).debug("wrap_tool_call hook fired")
         blocked = self._wrap_tool_call_precheck(request)
@@ -1035,7 +1036,9 @@ class ToolGuardrails(AgentMiddleware):
             return gate
         self._high_risk.record_intent(request, scope)
         try:
-            result: ToolMessage = handler(request)
+            # The tool node below returns a ToolMessage; Command is only the
+            # base signature's pass-through shape and is never produced here.
+            result = cast("ToolMessage", handler(request))
         except BaseException:
             # A raising handler must not leave an ``in_flight`` row behind: the
             # next identical call in this process would be refused as running.
@@ -1048,7 +1051,7 @@ class ToolGuardrails(AgentMiddleware):
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage:
         logger.bind(middleware=type(self).__name__).debug("awrap_tool_call hook fired")
         blocked = self._wrap_tool_call_precheck(request)
@@ -1059,7 +1062,7 @@ class ToolGuardrails(AgentMiddleware):
             return gate
         self._high_risk.record_intent(request, scope)
         try:
-            result: ToolMessage = await handler(request)
+            result = cast("ToolMessage", await handler(request))
         except BaseException:
             self._high_risk.record_failure(request, scope, hit_keyword)
             raise

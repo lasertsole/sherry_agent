@@ -11,6 +11,7 @@ behaviour. The multi-strategy pipeline belongs beside them.
 
 import asyncio
 import re
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -39,7 +40,8 @@ from .media_offload import offload_inline_media
 from .microcompact import maybe_local_microcompact
 from .state_aliases import _LAST_USER_QUESTION_KEY, _PREVIOUS_FILE_OPS_KEY, _SKIP_LLM_KEY
 from .thresholds import resolve_compression_threshold, resolve_truncate_threshold
-from .summarization_components import MessageTruncator, find_tool_name
+from .summarization_components import MessageTruncator, OrphanPairRepairer, find_tool_name
+from .summary_doc import SummaryDoc
 from .summary_generation import (
     _SUMMARY_CLOSE_TAG,
     _SUMMARY_LC_SOURCE,
@@ -57,10 +59,10 @@ _FILE_TOOL_NAMES = frozenset({"read_file", "write_file", "patch_file"})
 
 
 def _restore_recent_files(
-    final_messages: list[AnyMessage],
-    original_messages: list[AnyMessage],
+    final_messages: list[BaseMessage],
+    original_messages: Sequence[BaseMessage],
     session_id: str,
-) -> list[AnyMessage]:
+) -> list[BaseMessage]:
     """Re-read recently touched files from disk and inject as a system-reminder."""
     try:
         from runtime import state_register_mem as _srm
@@ -126,8 +128,8 @@ LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
 
 
 def _invalidate_compressed_read_licenses(
-    messages_to_summarize: list[AnyMessage],
-    preserved: list[AnyMessage],
+    messages_to_summarize: Sequence[BaseMessage],
+    preserved: Sequence[BaseMessage],
     session_id: str,
 ) -> None:
     """Drop read licenses whose ``read_file`` result is being compressed away.
@@ -153,7 +155,7 @@ def _invalidate_compressed_read_licenses(
         # Same resolution read_file itself used, so the keys match.
         root = current_project_dir(session_id)
 
-        def _read_paths(messages: list[AnyMessage]) -> set[Path]:
+        def _read_paths(messages: Sequence[BaseMessage]) -> set[Path]:
             paths: set[Path] = set()
             for message in messages:
                 for tool_call in getattr(message, "tool_calls", None) or []:
@@ -178,8 +180,8 @@ def _invalidate_compressed_read_licenses(
 
 def _insert_reminder_snapshot(
     final_messages: list[BaseMessage],
-    messages_to_summarize: list[AnyMessage],
-    preserved: list[AnyMessage],
+    messages_to_summarize: Sequence[BaseMessage],
+    preserved: Sequence[BaseMessage],
 ) -> list[BaseMessage]:
     """Preserve the last pre-cutoff reminders between the summary and the tail.
 
@@ -212,6 +214,22 @@ def _insert_reminder_snapshot(
 
 class CompressionMixin:
     """Budget-based cutoff, multi-strategy pipeline, under-lock application."""
+
+    # Cross-mixin contract: the composed ``Summarization`` provides these (each
+    # one is defined in a sibling mixin or in the composition root). Declaring
+    # them here lets this mixin be analysed on its own.
+    _main_llm_context_window: int | None
+    _need_update_system_prompt: bool
+    _truncator: MessageTruncator
+    _orphan_repairer: OrphanPairRepairer
+    _estimate_tokens: Callable[[Sequence[BaseMessage]], int]
+    _create_summary: Callable[..., SummaryDoc | str]
+    _acreate_summary: Callable[..., Awaitable[SummaryDoc | str]]
+    _build_new_messages: Callable[[SummaryDoc | str], list[BaseMessage]]
+    _record_compression: Callable[..., None]
+    _rebuild_system_prompt: Callable[[str], str]
+    _persist_system_prompt: Callable[[str, str], None]
+    _fire_compression_reviews: Callable[..., None]
 
     def _session_context_window(self, session_id: str = "") -> int:
         """The context window for THIS session (a declared override wins).
@@ -337,7 +355,7 @@ class CompressionMixin:
         # Set only when a summary pair was actually built — the reminder
         # snapshot anchors to ``final_messages[:2]`` and must not run when the
         # cut-off branch was skipped (no summary pair to place it after).
-        snapshot_window: tuple[list[AnyMessage], list[AnyMessage]] | None = None
+        snapshot_window: tuple[list[BaseMessage], list[BaseMessage]] | None = None
 
         if current_tokens > budget * 1.2 or skip_llm or non_llm_reduced == 0:
             cutoff = self._determine_cutoff(current_messages, session_id)
@@ -431,7 +449,7 @@ class CompressionMixin:
         budget = self._calculate_preserve_budget(session_id)
         # See the sync twin: the snapshot anchors to the summary pair built in
         # the cut-off branch only.
-        snapshot_window: tuple[list[AnyMessage], list[AnyMessage]] | None = None
+        snapshot_window: tuple[list[BaseMessage], list[BaseMessage]] | None = None
 
         if current_tokens > budget * 1.2 or skip_llm or non_llm_reduced == 0:
             cutoff = self._determine_cutoff(current_messages, session_id)
@@ -503,7 +521,7 @@ class CompressionMixin:
             override_kwargs["system_message"] = SystemMessage(content=system_prompt)
         return request.override(**override_kwargs)
 
-    def _determine_cutoff(self, messages: list[AnyMessage], session_id: str = "") -> int:
+    def _determine_cutoff(self, messages: list[BaseMessage], session_id: str = "") -> int:
         budget = self._calculate_preserve_budget(session_id)
         turns = split_into_turns(messages)
 
@@ -537,7 +555,7 @@ class CompressionMixin:
 
         return max(cutoff, 0)
 
-    def _adjust_for_orphan_pairs(self, messages: list[AnyMessage], cutoff: int) -> int:
+    def _adjust_for_orphan_pairs(self, messages: list[BaseMessage], cutoff: int) -> int:
         return self._orphan_repairer.adjust(messages, cutoff)
 
     @staticmethod
@@ -614,7 +632,7 @@ class CompressionMixin:
     def _aggressive_truncate(self, messages: list[BaseMessage]) -> list[BaseMessage]:
         return self._truncator.aggressive_truncate(messages)
 
-    def _capture_recovery_context(self, messages: list[BaseMessage], session_id: str) -> dict:
+    def _capture_recovery_context(self, messages: list[AnyMessage], session_id: str) -> dict:
         last_human = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
         user_intent = ""
         if last_human and isinstance(last_human.content, str):

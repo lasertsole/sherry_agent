@@ -24,6 +24,7 @@ from typing import Any, override
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 from loguru import logger
 
 __all__ = ["PlanModeToolGate"]
@@ -155,8 +156,8 @@ class PlanModeToolGate(AgentMiddleware):
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+    ) -> ToolMessage | Command[Any]:
         refusal = self._rejection(request)
         if refusal is not None:
             return refusal
@@ -166,8 +167,8 @@ class PlanModeToolGate(AgentMiddleware):
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
         refusal = self._rejection(request)
         if refusal is not None:
             return refusal

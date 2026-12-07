@@ -21,10 +21,10 @@ look headless and auto-deny the tool calls the user is present to approve.
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from typing import Any
-from collections.abc import Iterator
 
 from pub.func.message.system_reminder import is_system_reminder
 from pub.func.message.workspace_notice import is_workspace_notice
@@ -96,7 +96,7 @@ def operator_scope(operator: str | None) -> Iterator[None]:
         reset_operator(token)
 
 
-def _is_headless_turn(state: dict[str, Any]) -> bool:
+def _is_headless_turn(state: Mapping[str, Any]) -> bool:
     """True when the turn's triggering message is a system injection.
 
     Only the **last** human message decides: a later real user message makes
@@ -121,7 +121,7 @@ def _is_headless_turn(state: dict[str, Any]) -> bool:
     return False
 
 
-def resolve_turn_operator(state: dict[str, Any], session_id: str = "default") -> str | None:
+def resolve_turn_operator(state: Mapping[str, Any], session_id: str = "default") -> str | None:
     """Resolve the approval operator for *state* (``None`` = nobody present).
 
     Priority: an explicitly scoped operator (ContextVar) wins; then a headless

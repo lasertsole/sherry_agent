@@ -15,6 +15,7 @@ an unreadable register costs a reminder, never a turn.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
@@ -183,7 +184,7 @@ class DynamicReminderMiddleware(AgentMiddleware):
         return None
 
 
-def capture_reminder_snapshot(messages: list[Any], preserved: list[Any]) -> list[Any]:
+def capture_reminder_snapshot(messages: Sequence[Any], preserved: Sequence[Any]) -> list[Any]:
     """Capture the last non-transient reminder per source from a cutoff window.
 
     Called by compression just after it replaces the cutoff window with a

@@ -10,11 +10,12 @@ Delegates to:
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, cast
 
 from langchain_core.messages import ToolCall
 from loguru import logger
 from langgraph.errors import GraphInterrupt
+from langgraph.types import Command
 from runtime import StateKey, state_register_mem
 from runtime.session.state_keys import TypedState
 
@@ -96,7 +97,7 @@ class HumanInTheLoop(AgentMiddleware):
                         allowed_decisions=["approve", "edit", "reject"]
                     )
             elif isinstance(tool_config, dict) and tool_config.get("allowed_decisions"):
-                self._interrupt_on[tool_name] = tool_config
+                self._interrupt_on[tool_name] = cast("InterruptOnConfig", tool_config)
 
         self._approval_registry = ApprovalHandlerRegistry()
 
@@ -452,8 +453,8 @@ class HumanInTheLoop(AgentMiddleware):
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+    ) -> ToolMessage | Command[Any]:
         session_id = self._session_id(request.state)
         if self.interrupt_mgr.is_interrupted(session_id):
             tool_name = request.tool_call.get("name", "unknown")
@@ -471,8 +472,8 @@ class HumanInTheLoop(AgentMiddleware):
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
         session_id = self._session_id(request.state)
         if self.interrupt_mgr.is_interrupted(session_id):
             tool_name = request.tool_call.get("name", "unknown")

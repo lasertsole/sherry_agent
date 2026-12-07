@@ -171,7 +171,7 @@ class WorkspaceNoticeMiddleware(AgentMiddleware):
 
             if not notices:
                 return None
-            messages = list(state.get("messages") or [])
+            messages: list[BaseMessage] = list(state.get("messages") or [])
             logger.info(
                 "WorkspaceNoticeMiddleware: session {} announced {} change(s) (root {}, head {})",
                 session_id,

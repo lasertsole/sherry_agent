@@ -2,9 +2,10 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any, override
+from typing import Any, cast, override
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentMiddleware, AgentState
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import ToolMessage
 from langchain_core.tools import BaseTool
 from langgraph.prebuilt.tool_node import ToolCallRequest
@@ -121,7 +122,8 @@ async def _create_background_review_agent(
 
     main_llm = build_main_llm()
     return create_agent(
-        model=main_llm,
+        # ``build_main_llm`` is typed by init_chat_model's binding union; it is a chat model.
+        model=cast("BaseChatModel", main_llm),
         state_schema=StateSchema,
         system_prompt=system_prompt,
         middleware=[
@@ -160,7 +162,10 @@ def _build_session_model(session_id: str) -> Any:
     restored from disk right at a compaction) builds the env-default model.
     """
     from agent.middlewares.thinking_control.core import current_session_model_config
-    from models import build_main_llm, build_main_llm_for_profile
+
+    # models/__init__ exports lazily via __getattr__ (invisible to pyright);
+    # resolving the package attributes at CALL time is the seam tests patch.
+    from models import build_main_llm, build_main_llm_for_profile  # pyright: ignore[reportAttributeAccessIssue]
 
     config = current_session_model_config(session_id) or {}
     override = config.get("override")

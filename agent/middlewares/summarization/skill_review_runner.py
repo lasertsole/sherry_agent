@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 from langchain.agents import create_agent
+from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
@@ -31,6 +32,12 @@ from .background_scaffold import (
 )
 from .handoff_tree import _build_plan_context, _compact_aggregate
 from .ptc_compile import _compile_ptc_scripts
+
+
+class _SkillReviewInput(InputAgentState):
+    """Skill-review graph input: the base messages plus the review session id."""
+
+    session_id: str
 
 
 # Skill-review prompt. The plan-completion pass is skill-only: success/failure
@@ -525,12 +532,11 @@ async def _run_skill_review(session_id: str) -> None:
                 agent = await _create_skill_review_agent(system_prompt)
                 token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
                 try:
-                    res = await agent.ainvoke(
-                        input={
-                            "session_id": session_id,
-                            "messages": [HumanMessage(content=prompt)],
-                        }
-                    )
+                    review_input: _SkillReviewInput = {
+                        "session_id": session_id,
+                        "messages": [HumanMessage(content=prompt)],
+                    }
+                    res = await agent.ainvoke(input=review_input)
                 finally:
                     reset_current_write_origin(token)
 

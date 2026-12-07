@@ -33,10 +33,11 @@ unblocked.
 """
 
 from loguru import logger
-from typing import override
+from typing import Any, override
 from collections.abc import Callable, Awaitable
 from langchain_core.messages import AIMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 from langchain.agents.middleware import AgentMiddleware, AgentState
 from langchain.agents.middleware.types import ModelRequest, ModelResponse, ExtendedModelResponse
 
@@ -305,8 +306,8 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
     def wrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], ToolMessage],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+    ) -> ToolMessage | Command[Any]:
         logger.bind(middleware=type(self).__name__).debug("wrap_tool_call hook fired")
         terminal = self._wrap_tool_call_impl(request)
         if terminal is not None:
@@ -319,8 +320,8 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
         logger.bind(middleware=type(self).__name__).debug("awrap_tool_call hook fired")
         terminal = self._wrap_tool_call_impl(request)
         if terminal is not None:

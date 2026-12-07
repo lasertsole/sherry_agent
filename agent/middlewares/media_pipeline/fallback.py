@@ -10,7 +10,7 @@ auto-mode native attempt is rejected by the model, ``LLMRetryMiddleware`` calls
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
 
 from agent.tools.pub_base.artifact_store import ARTIFACT_URI_PREFIX, resolve_artifact
 from config import SRC_DIR
@@ -62,7 +62,7 @@ def attach_media_hints(text_dict: dict[str, Any], paths: MediaPaths) -> None:
         )
 
 
-def apply_skill_fallback(messages: list[BaseMessage], session_id: str) -> list[BaseMessage]:
+def apply_skill_fallback(messages: list[AnyMessage], session_id: str) -> list[AnyMessage]:
     """Strip the media blocks from the request and attach skill hints.
 
     Called by LLMRetryMiddleware when a model call fails with

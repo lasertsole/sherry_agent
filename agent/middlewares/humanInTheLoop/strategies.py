@@ -205,7 +205,10 @@ class TerminalApprovalHandler(ToolApprovalHandler):
             # cache. Dangerous commands, confirm-all and clawhub remote execution
             # always ask again.
             can_cache = not is_dangerous and not is_confirm_all and not clawhub_tag
-            allowed_decisions = (
+            # ``session`` is this project's extension of langchain's
+            # DecisionType (approve / edit / reject / respond), so the list is
+            # typed Any rather than a lie about the Literal.
+            allowed_decisions: list[Any] = (
                 ["approve", "session", "reject"] if can_cache else ["approve", "reject"]
             )
             action_request = ActionRequest(

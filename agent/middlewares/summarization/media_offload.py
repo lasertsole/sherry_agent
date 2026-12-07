@@ -23,7 +23,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from langchain_core.messages import AnyMessage
+from langchain_core.messages import BaseMessage
 from loguru import logger
 
 from agent.middlewares.media_pipeline.media_handlers import _infer_extension
@@ -50,14 +50,14 @@ _INLINE_URL_KEYS = ("image_url", "audio_url", "video_url")
 _BYTES_KEYS = ("audio_bytes", "video_bytes")
 
 
-def offload_inline_media(messages: Sequence[AnyMessage], session_id: str) -> list[AnyMessage]:
+def offload_inline_media(messages: Sequence[BaseMessage], session_id: str) -> list[BaseMessage]:
     """Return *messages* with inline media in list content replaced by pointers.
 
     Unchanged messages are returned by reference; a rewritten message is a
     ``model_copy`` clone, so the caller's transcript keeps its original media
     blocks (the preserved window and graph state are never mutated).
     """
-    rewritten: list[AnyMessage] = []
+    rewritten: list[BaseMessage] = []
     for message in messages:
         content = getattr(message, "content", None)
         if not isinstance(content, list):

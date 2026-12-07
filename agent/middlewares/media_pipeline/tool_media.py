@@ -193,9 +193,10 @@ def scrub_tool_media[T: BaseMessage](
         new_content: list[Any] = []
         message_changed = False
         for item in message.content:
-            family = (
-                MEDIA_TYPE_BY_ITEM.get(item.get("type", "")) if isinstance(item, dict) else None
-            )
+            if not isinstance(item, dict):
+                new_content.append(item)
+                continue
+            family = MEDIA_TYPE_BY_ITEM.get(item.get("type", ""))
             if family is None:
                 new_content.append(item)
                 continue
