@@ -4,7 +4,7 @@
 
 > 编码工作的两个闭环。浏览器记录页面真实发生了什么（console、未捕获异常、失败请求），reload 后可以据此定位而不是猜。语言服务器层保证它看到的文件内容与编辑工具写入的一致，把新错误在下一轮呈现，并写入一条 finish 门控可回放的诊断证据。
 
-**事实来源：** `server/service/browser_manager.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
+**事实来源：** `server/service/browser_manager/_debug_capture.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
 
 ## 🌐 浏览器 console 与 network 捕获
 

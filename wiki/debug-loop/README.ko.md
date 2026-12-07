@@ -4,7 +4,7 @@
 
 > 코딩 작업을 위한 두 개의 닫힌 루프입니다. 브라우저는 페이지에서 실제로 일어난 일(console, 잡히지 않은 예외, 실패한 요청)을 기록해 reload 후 원인을 추측하지 않게 합니다. 언어 서버 계층은 편집 도구가 쓴 내용과 서버가 보는 내용을 일치시키고, 새 오류를 다음 턴에 보여 주며, finish 게이트가 재생할 수 있는 진단 증거를 기록합니다.
 
-**사실 출처:** `server/service/browser_manager.py`(`_BrowserDebugCaptureMixin`), `agent/tools/browser/tools/browser_console.py`, `agent/tools/browser/tools/browser_network.py`, `agent/tools/browser/tools/browser_merged.py`, `agent/tools/code_intel/lsp/client.py`, `agent/tools/code_intel/lsp/manager.py`, `agent/tools/code_intel/lsp/diagnostics.py`, `agent/tools/pub_base/lsp_sync.py`, `agent/tools/pub_base/regression_gate.py`, `agent/middlewares/reminder_catalog/sources.py`, `config/features/infra_side/browser_agent.py`, `config/features/agent_side/lsp.py`.
+**사실 출처:** `server/service/browser_manager/_debug_capture.py`(`_BrowserDebugCaptureMixin`), `agent/tools/browser/tools/browser_console.py`, `agent/tools/browser/tools/browser_network.py`, `agent/tools/browser/tools/browser_merged.py`, `agent/tools/code_intel/lsp/client.py`, `agent/tools/code_intel/lsp/manager.py`, `agent/tools/code_intel/lsp/diagnostics.py`, `agent/tools/pub_base/lsp_sync.py`, `agent/tools/pub_base/regression_gate.py`, `agent/middlewares/reminder_catalog/sources.py`, `config/features/infra_side/browser_agent.py`, `config/features/agent_side/lsp.py`.
 
 ## 🌐 브라우저 console 및 network 캡처
 

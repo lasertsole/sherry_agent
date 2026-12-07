@@ -2831,7 +2831,7 @@ WebSocket, JSON-RPC ids, flat sessions, _droppable_ screencast events) plus the
 launcher: it probes `--no-sandbox` last (the first attempt is capped at 6 s so a
 host without user namespaces pays seconds, not the whole launch budget) and
 honours `SHERRY_BROWSER_HEADLESS` (default: headed when a DISPLAY exists). The
-process singleton `browser_manager.py` keeps pages per session, stores snapshot
+process singleton `browser_manager/` (the split package; the concrete class lives in `_manager.py`) keeps pages per session, stores snapshot
 refs SERVER-side (cleared on navigation), bounds every verb (timeouts, element /
 text / screenshot caps), evicts the LRU past `max_pages`, reclaims pages unused
 for `idle_timeout_s` unless a panel is watching them, and reaps its Chromium on

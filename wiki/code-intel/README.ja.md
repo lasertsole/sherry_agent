@@ -79,7 +79,7 @@ child agent assembly (spawn/core.py)
 
 ## 🌳 第 1 層：Tree-sitter シンボル索引
 
-索引は 4 つのモジュールで実装されます：`agent/tools/code_intel/extract.py`（純粋なバイト → シンボルと呼び出し箇所）、`agent/tools/code_intel/indexer.py`（SQLite 永続化と増分走査）、`agent/tools/code_intel/query.py`（マッチングと呼び出しグラフ照会）、`agent/tools/code_intel/tools.py`（LangChain ラッパー）。
+索引は 4 つのモジュールで実装されます：`agent/tools/code_intel/extract.py`（純粋なバイト → シンボルと呼び出し箇所）、`agent/tools/code_intel/indexer.py`（SQLite 永続化と増分走査）、`agent/tools/code_intel/query/`（マッチングと呼び出しグラフ照会）、`agent/tools/code_intel/tools.py`（LangChain ラッパー）。
 
 | 文法 | 言語キー | 拡張子 | シンボルノード |
 |------|----------|--------|----------------|

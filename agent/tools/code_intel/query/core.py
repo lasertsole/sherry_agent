@@ -1,281 +1,33 @@
-"""Query engine over the tree-sitter symbol index (explore/callers/callees/impact)."""
+"""Read-side queries over the symbol index built by :class:`CodeIndexer`."""
 
 from __future__ import annotations
 
-import functools
-import inspect
-import re
 import sqlite3
-from collections.abc import Callable
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from config.features.agent_side import CODE_INTEL, CodeIntelConfig
 
-from .indexer import CodeIndexer, IndexResult, levenshtein
-
-_SPLIT_RE = re.compile(r"[^0-9a-zA-Z]+")
-_CAMEL_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])")
-_KIND_PRIORITY = {"function": 0, "method": 1, "class": 2, "variable": 3}
-
-
-@dataclass(slots=True)
-class SymbolMatch:
-    """A matched symbol row."""
-
-    id: int
-    name: str
-    kind: str
-    file_path: str
-    line_start: int
-    line_end: int
-    score: float = 0.0
-    doc_string: str | None = None
-
-
-@dataclass(slots=True)
-class CallerInfo:
-    """One caller of a symbol."""
-
-    name: str
-    kind: str
-    file_path: str
-    line_start: int
-    call_line: int
-    confidence: str = "EXTRACTED"
-
-
-@dataclass(slots=True)
-class CalleeInfo:
-    """One call emitted by a symbol."""
-
-    name: str
-    target_file: str | None
-    target_line: int | None
-    call_line: int
-    resolved: bool
-    confidence: str = ""
-
-
-@dataclass(slots=True)
-class ImportInfo:
-    """One import edge (outgoing from a symbol/module, or a module-scope import)."""
-
-    name: str
-    target_file: str | None
-    target_line: int | None
-    line: int
-    resolved: bool
-    confidence: str = ""
-
-
-@dataclass(slots=True)
-class ImporterInfo:
-    """One importer of a symbol (a module-scope importer carries ``kind="module"``)."""
-
-    name: str
-    kind: str
-    file_path: str
-    line: int
-    resolved: bool
-    confidence: str = ""
-
-
-@dataclass(slots=True)
-class InheritInfo:
-    """One inheritance/mixin edge; ``name`` is the counterpart symbol."""
-
-    name: str
-    target_file: str | None
-    target_line: int | None
-    edge_type: str
-    inherit_type: str
-    line: int
-    resolved: bool
-    confidence: str = ""
-
-
-@dataclass(slots=True)
-class NodeDegree:
-    """A symbol ranked by total resolved-graph degree."""
-
-    symbol: SymbolMatch
-    degree: int
-    in_degree: int
-    out_degree: int
-
-
-@dataclass(slots=True)
-class PathHop:
-    """One node on a path; ``edge_type`` is the edge that led INTO it."""
-
-    symbol: SymbolMatch
-    edge_type: str
-    edge_confidence: str
-
-
-@dataclass(slots=True)
-class PathResult:
-    """Result of :meth:`CodeQuery.path`."""
-
-    root_a: str
-    root_b: str
-    hops: list[PathHop] = field(default_factory=list)
-    found: bool = False
-    truncated: bool = False
-
-
-@dataclass(slots=True)
-class Community:
-    """One Louvain / connected-component cluster of the symbol graph."""
-
-    community_id: int
-    size: int
-    symbols: list[str] = field(default_factory=list)
-    top_nodes: list[str] = field(default_factory=list)
-    engine: str = "networkx"
-
-
-@dataclass(slots=True)
-class ExploreEntry:
-    """Source + immediate call paths for one matched symbol."""
-
-    symbol: SymbolMatch
-    source: str
-    callers: list[str] = field(default_factory=list)
-    callees: list[str] = field(default_factory=list)
-
-
-@dataclass(slots=True)
-class ExploreResult:
-    """Result of :meth:`CodeQuery.explore`."""
-
-    query: str
-    entries: list[ExploreEntry] = field(default_factory=list)
-    truncated: bool = False
-    suggestion: str | None = None
-
-    @property
-    def found(self) -> bool:
-        """True when at least one symbol matched."""
-        return bool(self.entries)
-
-
-@dataclass(slots=True)
-class ImpactEntry:
-    """One transitive caller in the blast radius."""
-
-    symbol: SymbolMatch
-    depth: int
-    via: str
-
-
-@dataclass(slots=True)
-class ImpactResult:
-    """Result of :meth:`CodeQuery.impact`."""
-
-    root_symbol: str
-    entries: list[ImpactEntry] = field(default_factory=list)
-    max_depth: int = 0
-    truncated: bool = False
-
-
-def _confidence(resolved: object) -> str:
-    """Map the stored 0/1 resolver flag onto the graphify confidence vocabulary."""
-    return "EXTRACTED" if bool(resolved) else "INFERRED"
-
-
-def _tokenize(text: str) -> list[str]:
-    """Split a query into lowercased words, breaking camelCase boundaries."""
-    tokens: list[str] = []
-    for chunk in _SPLIT_RE.split(text):
-        if not chunk:
-            continue
-        tokens.extend(_CAMEL_RE.split(chunk))
-    return [token.lower() for token in tokens if len(token) >= 2]
-
-
-def _score(name: str, query: str, tokens: list[str]) -> float:
-    """Score a symbol name against a query on a 0..1 scale."""
-    lowered = name.lower()
-    needle = query.strip().lower()
-    if needle and lowered == needle:
-        return 1.0
-    if needle and lowered.startswith(needle):
-        return 0.9
-    if needle and needle in lowered:
-        return 0.75
-    best = 0.0
-    for token in tokens:
-        if token == lowered:
-            best = max(best, 0.8)
-        elif lowered.startswith(token):
-            best = max(best, 0.65)
-        elif token in lowered:
-            best = max(best, 0.55)
-    if tokens:
-        hits = sum(1 for token in tokens if token in lowered)
-        if hits:
-            best = max(best, 0.35 + 0.2 * (hits / len(tokens)))
-    if needle and len(needle) >= 3:
-        distance = levenshtein(lowered, needle)
-        if distance <= 2:
-            best = max(best, max(0.0, 1.0 - distance / max(len(needle), 1)))
-    return best
-
-
-_CACHE_MISS = object()
-_CACHE_MAX = 256
-
-
-def _cached_query(fn: Callable[..., Any]) -> Callable[..., Any]:
-    """Cache one public query until the index version moves.
-
-    The wrapper refreshes the index FIRST (the shadow fast path is cheap), so a
-    user editing in an external IDE still invalidates the cache through the
-    indexer's generation counter — even though the shadow HEAD is unchanged.
-    """
-    signature = inspect.signature(fn)
-
-    @functools.wraps(fn)
-    def wrapper(self: CodeQuery, *args: Any, **kwargs: Any) -> Any:
-        try:
-            bound = signature.bind(self, *args, **kwargs)
-            bound.apply_defaults()
-            root = bound.arguments.get("root")
-            if root is None:
-                return fn(self, *args, **kwargs)
-            key = (
-                fn.__name__,
-                str(root),
-                tuple(
-                    (name, repr(value))
-                    for name, value in sorted(bound.arguments.items())
-                    if name not in {"self", "root"}
-                ),
-            )
-        except Exception:  # noqa: BLE001 - any introspection doubt = no cache
-            return fn(self, *args, **kwargs)
-
-        index_result: IndexResult | None = None
-        try:
-            index_result = self._ensure_index(root)
-        except Exception:  # noqa: BLE001, S110 - the query itself surfaces the failure
-            pass
-        version = (
-            (index_result.shadow_head, self._indexer.generation)
-            if index_result is not None and index_result.shadow_head
-            else None
-        )
-        cached = self._cache_get(key, version)
-        if cached is not _CACHE_MISS:
-            return cached
-        value = fn(self, *args, **kwargs)
-        self._cache_put(key, value, version)
-        return value
-
-    return wrapper
+from ..indexer import CodeIndexer, IndexResult, levenshtein
+from .cache import _CACHE_MAX, _CACHE_MISS, _cached_query
+from .models import (
+    CalleeInfo,
+    CallerInfo,
+    Community,
+    ExploreEntry,
+    ExploreResult,
+    ImpactEntry,
+    ImpactResult,
+    ImportInfo,
+    ImporterInfo,
+    InheritInfo,
+    NodeDegree,
+    PathHop,
+    PathResult,
+    SymbolMatch,
+    _confidence,
+)
+from .scoring import _KIND_PRIORITY, _score, _tokenize
 
 
 class CodeQuery:

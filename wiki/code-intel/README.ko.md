@@ -79,7 +79,7 @@ child agent assembly (spawn/core.py)
 
 ## 🌳 제 1 계층: Tree-sitter 심볼 인덱스
 
-인덱스는 네 모듈로 구현됩니다: `agent/tools/code_intel/extract.py`(순수 바이트 → 심볼과 호출 지점), `agent/tools/code_intel/indexer.py`(SQLite 영속화와 증분 순회), `agent/tools/code_intel/query.py`(매칭과 호출 그래프 질의), `agent/tools/code_intel/tools.py`(LangChain 래퍼).
+인덱스는 네 모듈로 구현됩니다: `agent/tools/code_intel/extract.py`(순수 바이트 → 심볼과 호출 지점), `agent/tools/code_intel/indexer.py`(SQLite 영속화와 증분 순회), `agent/tools/code_intel/query/`(매칭과 호출 그래프 질의), `agent/tools/code_intel/tools.py`(LangChain 래퍼).
 
 | 문법 | 언어 키 | 확장자 | 심볼 노드 |
 |------|---------|--------|-----------|
