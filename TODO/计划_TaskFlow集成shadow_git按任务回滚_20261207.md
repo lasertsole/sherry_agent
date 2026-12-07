@@ -3,7 +3,7 @@
 - 建档日期：2026-12-07
 - 状态：**待执行**
 - 目标：TaskFlow flow 取消/失败时，自动回滚该 flow 期间对工作区文件的改动，只回滚 flow 改过的文件，不影响 flow 之外的改动
-- ROI：**高**——shadow git 全部原语已存在（`restore_checkpoint`/`diff_between_commits`/`_delete_new_files_since`），只缺一个串联层
+- ROI：**高**——Phase 1 所需的 shadow git 原语已存在（`restore_checkpoint`/`diff_between_commits`/`_delete_new_files_since`）；Phase 2 需要的 evidence 读取函数还不存在
 
 ---
 
@@ -15,9 +15,10 @@
 |---|---|
 | `take_snapshot(root, reason, session_id)` | 写操作前快照，携带 `turn=X|type=before_write|tool=...|target=...` 元数据 |
 | `restore_checkpoint(session_id, commit, file_path=None)` | 回滚到指定提交；`file_path` 可单文件回滚 |
-| `diff_between_commits(session_id, from, to)` | 两个提交之间的文件 diff |
+| `diff_between_commits(root, from, to, cap=500)` | 两个提交之间的文件 diff |
 | `_delete_new_files_since(root, target)` | 删除目标提交之后新建的文件 |
 | `list_checkpoints(session_id)` | 列出快照（带 turn/tool/target 元数据） |
+| `shadow_head(root)`（`pub/git_head.py`） | 该项目的当前快照 tip；无 store/无快照时返回 `None` |
 | `floor_for(session_id)` | 获取当前轮次的 floor（回滚边界） |
 
 ### TaskFlow 已有的状态
@@ -49,9 +50,13 @@ Flow 创建时没有记录 shadow git 快照点。Flow 取消/失败时不回滚
 
 ```python
 # 在 flow state 中记录 flow 开始时的 shadow git tip
-from agent.tools.pub_base.shadow_git import shadow_head
+# 真实签名（2026-12-07 核对）：shadow_head(project_root) 在 pub.git_head，
+# 只读且不创建 store；project_root 由 session_workspace_root(session_id) 解析。
+from agent.tools.pub_base.path_utils import session_workspace_root
+from pub.git_head import shadow_head
 
-start_checkpoint = shadow_head(session_id, project_root=root)
+root = session_workspace_root(session_id)
+start_checkpoint = shadow_head(root) if root is not None else None
 flow["start_checkpoint"] = start_checkpoint  # 存入 state_json
 ```
 
@@ -66,17 +71,15 @@ async def _try_rollback_flow(session_id, flow):
     if not start:
         return {"rolled_back": False, "reason": "no_start_checkpoint"}
     
-    from agent.tools.pub_base.shadow_git import (
-        diff_between_commits, restore_checkpoint, shadow_head,
-        list_restorable_files, run_shadow
-    )
-    
-    current = shadow_head(session_id, project_root=root)
+    from agent.tools.pub_base.shadow_git import diff_between_commits, restore_checkpoint
+    from pub.git_head import shadow_head
+
+    current = shadow_head(root)
     if not current or current == start:
         return {"rolled_back": False, "reason": "no_changes"}
     
-    # 1. 找出 flow 期间改动的文件
-    changed = diff_between_commits(session_id, start, current, project_root=root)
+    # 1. 找出 flow 期间改动的文件（真实签名：diff_between_commits(root, from, to, cap=500)）
+    changed = diff_between_commits(root, start, current)
     if not changed:
         return {"rolled_back": False, "reason": "no_diff"}
     
@@ -134,6 +137,9 @@ async def _try_rollback_flow_precise(session_id, flow):
         return {"rolled_back": False, "reason": "no_start_checkpoint"}
     
     # 1. 查 evidence ledger：这个 flow 的所有步骤（子会话 + 创建者会话）改过哪些文件
+    # NOTE（2026-12-07 核对）：read_flow_evidence / read_flow_created_files 目前
+    # 都不存在，Phase 2 需要先在 evidence_collector.py 里实现它们；实现前只能走
+    # Phase 1 的时间窗口回滚。
     from agent.tools.pub_base.evidence_collector import read_flow_evidence
     flow_sessions = [flow["session_id"]] + [s["session_key"] for s in flow["state"].get("steps", []) if s.get("session_key")]
     modified_files = read_flow_evidence(flow_id=flow["flow_id"], sessions=flow_sessions)
@@ -185,7 +191,7 @@ async def _try_rollback_flow_precise(session_id, flow):
 | `agent/tools/taskflow/tools/taskflow_cancel.py` | 取消时调用 `restore_flow()`，新增 `rollback_files` 参数 |
 | `agent/tools/taskflow/tools/taskflow_finish.py` | finish 失败路径提供回滚选项（不自动） |
 | `agent/tools/taskflow/registry/store_sqlite.py` | `state_json` 中持久化 `start_checkpoint` 字段（无需改表结构——state_json 是 JSON） |
-| `agent/tools/pub_base/evidence_collector.py` | Phase 2：新增 `read_flow_evidence(flow_id, sessions)` 返回 flow 改过的文件列表 |
+| `agent/tools/pub_base/evidence_collector.py` | Phase 2：新增 `read_flow_evidence(flow_id, sessions)` 与 `read_flow_created_files(...)`（两者目前都不存在） |
 
 ### 前端
 
