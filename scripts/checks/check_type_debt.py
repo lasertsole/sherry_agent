@@ -2,12 +2,12 @@
 
 `count_type_debt.py` measures every basedpyright error/warning, attributed to a
 first path segment. This script compares that measurement with the checked-in
-baseline ``src/data/type_debt.json`` and FAILS when a tracked subtree (or the
+baseline ``scripts/checks/type_debt_baseline.json`` and FAILS when a tracked subtree (or the
 grand total) grew.
 
 Usage::
 
-    python scripts/checks/check_type_debt.py            # gate (pre-push / CI)
+    python scripts/checks/check_type_debt.py            # gate (CI)
     python scripts/checks/check_type_debt.py --update   # re-baseline after a real drop
 
 Behaviour:

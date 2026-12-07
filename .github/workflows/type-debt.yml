@@ -1,0 +1,48 @@
+# Type-debt ratchet: basedpyright errors/warnings in the product trees may only
+# go down.
+#
+# The per-file basedpyright pre-push hook already blocks NEW diagnostics in the
+# files a push touches; this workflow is the whole-tree number that hook cannot
+# see (the baseline lives in src/data/type_debt.json). It is scheduled rather
+# than per-push because a full product-tree analysis costs ~10 minutes while a
+# pull request's feedback loop should stay fast — run it from the Actions tab
+# (workflow_dispatch) after a burn-down, or let the weekly run watch for drift.
+#
+# Re-baseline deliberately, and in the same commit that removed a tree from
+# basedpyright's ignore list:  uv run --no-sync python scripts/checks/check_type_debt.py --update
+
+name: Type debt ratchet
+
+on:
+  schedule:
+    - cron: "17 3 * * 1" # Mondays 03:17 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: type-debt
+  cancel-in-progress: true
+
+jobs:
+  ratchet:
+    name: Type debt may only decrease
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Ratchet the product-tree type debt
+        run: uv run --no-sync python scripts/checks/check_type_debt.py

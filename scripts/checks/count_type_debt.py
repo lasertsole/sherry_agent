@@ -3,14 +3,13 @@
 The 2026-12-07 engineering plan (stage 10, §8) needs a NUMBER for the type
 debt so a ratchet can stop it from growing. ``ignore`` in pyproject.toml
 suppresses the diagnostics of the listed trees entirely, so this script runs
-ONE whole-project basedpyright pass and attributes every diagnostic to the
-first path segment.
+ONE basedpyright pass over the PRODUCT trees and attributes every diagnostic
+to the first path segment.
 
 Usage::
 
     python scripts/checks/count_type_debt.py             # JSON on stdout
-    python scripts/checks/count_type_debt.py --write     # rewrite src/data/type_debt.json
-    python scripts/checks/count_type_debt.py --json-out  # alias of the default
+    python scripts/checks/count_type_debt.py --write     # rewrite scripts/checks/type_debt_baseline.json
 
 A tree still listed under basedpyright ``ignore`` reports 0 here — that number
 is honest for the ratchet (an ignored tree cannot regress), and removing the
@@ -27,10 +26,13 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-BASELINE = ROOT / "src" / "data" / "type_debt.json"
+BASELINE = ROOT / "scripts" / "checks" / "type_debt_baseline.json"
 
-# First path segments the dashboard tracks. Anything else lands in "other" and
-# still counts toward the total (so an unlisted tree cannot hide growth).
+# Product trees the ratchet owns, one first path segment each. The measured set
+# is EXACTLY these roots: a whole-repo basedpyright pass crawls skills/evals/
+# scripts and takes ~1 h on the PRoot dev host, while the product trees finish
+# in minutes. tests/ is deliberately absent — its 3,031-diagnostic burn-down is
+# a separate handover plan — and docs/vendor hold no analyzed Python.
 TRACKED = (
     "agent",
     "models",
@@ -43,17 +45,13 @@ TRACKED = (
     "channels",
     "plugins",
     "superagent",
-    "skills",
-    "tests",
-    "docs",
-    "vendor",
 )
 _TRACKED = set(TRACKED)
 
 
 def _run_basedpyright() -> dict:
     proc = subprocess.run(
-        ["uv", "run", "--no-sync", "basedpyright", "--outputjson"],
+        ["uv", "run", "--no-sync", "basedpyright", "--outputjson", *TRACKED],
         cwd=ROOT,
         capture_output=True,
         text=True,
