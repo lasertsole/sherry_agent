@@ -213,10 +213,10 @@ ignore = [
     # (pinned empirically with a deliberate type error), so the pre-push
     # basedpyright hook reports nothing for these subtrees while they stand —
     # this registry, not the hook, is what must shrink.
-    # channels/, plugins/ and runtime/ were removed on 2026-12-08 (zero
-    # diagnostics); agent/ and models/ remain under active burn-down.
+    # channels/, plugins/, runtime/, models/ and agent/ were removed on
+    # 2026-12-08 (zero diagnostics); tests/ is the last product-level blind
+    # spot and has a separate burn-down plan (TODO/计划_测试类型债清理_20261208.md).
     "tests",
-    "agent",
     "skills",
     "docs",
     "vendor",
