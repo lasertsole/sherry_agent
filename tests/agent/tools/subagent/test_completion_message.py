@@ -18,7 +18,7 @@ from agent.tools.subagent.announce.completion_message import (
 )
 from agent.tools.subagent.types.registry import SubagentRunRecord
 
-_EXPECTED_METADATA_KEYS = {"internal", "provenance", "run_id", "status"}
+_EXPECTED_METADATA_KEYS = {"internal", "provenance", "run_id", "status", "compress_exclude"}
 
 
 def _make_run(
@@ -57,6 +57,7 @@ def test_status_message_text_metadata_and_role(status: str):
         "provenance": "subagent_completion",
         "run_id": "run-abc-123",
         "status": status,
+        "compress_exclude": True,
     }
 
 

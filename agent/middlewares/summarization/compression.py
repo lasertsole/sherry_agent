@@ -50,6 +50,67 @@ from .summary_generation import (
     _labeled_file_ops,
 )
 
+_POST_COMPACT_MAX_FILES = 5
+_POST_COMPACT_MAX_FILE_CHARS = 20_000
+_POST_COMPACT_MAX_TOTAL_CHARS = 200_000
+_FILE_TOOL_NAMES = frozenset({"read_file", "write_file", "patch_file"})
+
+
+def _restore_recent_files(
+    final_messages: list[AnyMessage],
+    original_messages: list[AnyMessage],
+    session_id: str,
+) -> list[AnyMessage]:
+    """Re-read recently touched files from disk and inject as a system-reminder."""
+    try:
+        from runtime import state_register_mem as _srm
+
+        raw_paths = _srm.get_state(session_id, "_recent_file_paths", [])
+        if not isinstance(raw_paths, list):
+            raw_paths = []
+        file_paths: list[str] = []
+        seen: set[str] = set()
+        for p in reversed(raw_paths):
+            ps = str(p)
+            if ps not in seen:
+                seen.add(ps)
+                file_paths.append(ps)
+            if len(file_paths) >= _POST_COMPACT_MAX_FILES:
+                break
+        if not file_paths:
+            return final_messages
+        restore_blocks: list[str] = []
+        total_chars = 0
+        for fpath in file_paths:
+            try:
+                p = Path(fpath)
+                if not p.is_file():
+                    continue
+                content = p.read_text(encoding="utf-8", errors="replace")
+                if len(content) > _POST_COMPACT_MAX_FILE_CHARS:
+                    content = content[:_POST_COMPACT_MAX_FILE_CHARS] + "\n... (truncated)"
+                if total_chars + len(content) > _POST_COMPACT_MAX_TOTAL_CHARS:
+                    break
+                restore_blocks.append(f"### {fpath}\n```\n{content}\n```")
+                total_chars += len(content)
+            except OSError:
+                continue
+        if not restore_blocks:
+            return final_messages
+        restore_text = (
+            "[Post-compact file restore] — these files were recently read/written. "
+            "Do NOT re-read them; the content below is current.\n\n" + "\n\n".join(restore_blocks)
+        )
+        restore_msg = HumanMessage(
+            content=restore_text,
+            metadata={"internal": True, "compress_exclude": True},
+        )
+        return [restore_msg, *final_messages]
+    except Exception:
+        logger.debug("post-compact file restore failed (fail-open) for {}", session_id)
+        return final_messages
+
+
 PRESERVE_RATIO = SUMMARIZATION["preserve_ratio"]
 MIN_PRESERVE_TOKENS = SUMMARIZATION["min_preserve_tokens"]
 MAX_PRESERVE_TOKENS = SUMMARIZATION["max_preserve_tokens"]
@@ -278,7 +339,7 @@ class CompressionMixin:
         # cut-off branch was skipped (no summary pair to place it after).
         snapshot_window: tuple[list[AnyMessage], list[AnyMessage]] | None = None
 
-        if current_tokens > budget * 2 or skip_llm or non_llm_reduced == 0:
+        if current_tokens > budget * 1.2 or skip_llm or non_llm_reduced == 0:
             cutoff = self._determine_cutoff(current_messages, session_id)
             if cutoff > 0:
                 messages_to_summarize = current_messages[:cutoff]
@@ -323,6 +384,8 @@ class CompressionMixin:
 
         if recovery_ctx:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
+
+        final_messages = _restore_recent_files(final_messages, original_messages, session_id)
 
         self._record_compression(session_id, original_messages, final_messages, strategy_used)
         self._compaction_just_happened = True
@@ -370,7 +433,7 @@ class CompressionMixin:
         # the cut-off branch only.
         snapshot_window: tuple[list[AnyMessage], list[AnyMessage]] | None = None
 
-        if current_tokens > budget * 2 or skip_llm or non_llm_reduced == 0:
+        if current_tokens > budget * 1.2 or skip_llm or non_llm_reduced == 0:
             cutoff = self._determine_cutoff(current_messages, session_id)
             if cutoff > 0:
                 messages_to_summarize = current_messages[:cutoff]
@@ -416,6 +479,10 @@ class CompressionMixin:
 
         if recovery_ctx:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
+
+        final_messages = await asyncio.to_thread(
+            _restore_recent_files, final_messages, original_messages, session_id
+        )
 
         await asyncio.to_thread(
             self._record_compression, session_id, original_messages, final_messages, strategy_used

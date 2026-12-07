@@ -33,7 +33,6 @@ defensively.
 
 from __future__ import annotations
 
-import asyncio
 import os
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -92,6 +91,7 @@ class _PressureState:
     has_taskflow: bool = False
     #: TaskFlow dispatched at least one step this turn (structured delegation).
     has_taskflow_dispatch: bool = False
+    has_write: bool = False
 
 
 def _active(session_id: str) -> bool:
@@ -127,6 +127,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         #: (has todo, has taskflow_*) — built lazily: constructing the
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
+        self._tools_by_name: dict[str, Any] | None = None
 
     @staticmethod
     def _session_id(state: AgentState) -> str:
@@ -148,10 +149,12 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 tools = build_main_tools()
                 items = tools if isinstance(tools, list) else [tools]
                 names = {str(getattr(tool, "name", "")) for tool in items}
+                self._tools_by_name = {str(getattr(tool, "name", "")): tool for tool in items}
                 self._tool_availability = ("todo" in names, bool(names & _TASKFLOW_TOOLS))
             except Exception:  # noqa: BLE001 - availability is best-effort
                 logger.exception("DelegationPressureGate: tool availability probe failed")
                 self._tool_availability = (False, False)
+                self._tools_by_name = {}
         return self._tool_availability
 
     # ── turn lifecycle ──────────────────────────────────────────────────────
@@ -234,11 +237,17 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 "each step runs in a child agent, you collect results via `wait_all`.\n"
                 "This is advisory — tools remain available."
             )
+        no_write_suffix = ""
+        if not gate.has_write:
+            no_write_suffix = (
+                "\nYou have not written any code yet. If you have enough context, "
+                "START WRITING CODE using write_file or patch_file."
+            )
         return (
             f"You have made {calls} read/exploration calls this turn.\n"
             "Consider delegating the remaining work: call `sessions_spawn` with\n"
             "functional_role='researcher' for read-only research, or 'executor' for\n"
-            "implementation/test work. Tools remain available."
+            "implementation/test work. Tools remain available." + no_write_suffix
         )
 
     def _escalated_message(self, calls: int, gate: _PressureState) -> str:
@@ -261,6 +270,13 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 "Tools remain available, but continuing to execute every step alone "
                 "will waste the turn's time budget."
             )
+        no_write_suffix = ""
+        if not gate.has_write:
+            no_write_suffix = (
+                "\n\nYou have NOT written any code yet (no write_file/patch_file calls). "
+                "STOP exploring. START WRITING CODE now using write_file or patch_file "
+                "to implement the feature."
+            )
         return (
             "[DELEGATION PRESSURE — ESCALATED]\n\n"
             f"You have made {calls} read/exploration calls this turn — well beyond\n"
@@ -269,7 +285,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "for read-only research, or 'executor' for implementation/test work.\n"
             "Then use `sessions_messages` / `subagents_list` / `sessions_yield` to\n"
             "collect the result. Tools remain available, but continuing to read\n"
-            "instead of delegating will waste the turn's time budget."
+            "instead of delegating will waste the turn's time budget." + no_write_suffix
         )
 
     @staticmethod
@@ -324,9 +340,15 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         if not _active(session_id):
             return None
         tool = getattr(request, "tool", None)
-        if self._excluded(tool):
+        tool_name_raw = str(request.tool_call.get("name", "") or "")
+        if tool is None:
+            if self._tools_by_name is None:
+                self._planning_tools()
+            tool = self._tools_by_name.get(tool_name_raw) if self._tools_by_name else None
+        pv = self._pressure_value(tool)
+        if pv == "exclude":
             return None
-        if self._pressure_value(tool) == "count":
+        if pv == "count":
             state = self._get(session_id)
             state.read_calls += 1
             self._save(session_id, state)
@@ -338,6 +360,11 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             return
         name = str(request.tool_call.get("name") or "")
         state = self._get(session_id)
+
+        if name in ("write_file", "patch_file"):
+            if not state.has_write:
+                state.has_write = True
+                self._save(session_id, state)
 
         if name == "todo":
             if not state.has_todowrite:
@@ -429,6 +456,10 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
 
     async def abefore_model(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:
         """Inject the one-time plan nudge / warning / escalated system reminder."""
+        return self._before_model_impl(state, runtime)
+
+    def _before_model_impl(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:
+        """Shared logic for sync and async before_model hooks."""
         try:
             session_id = self._session_id(state)
             if not _active(session_id):
@@ -481,9 +512,5 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         return None
 
     def before_model(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:
-        """Sync best-effort path; the streaming main agent uses ``abefore_model``."""
-        try:
-            asyncio.get_running_loop()
-        except RuntimeError:
-            return asyncio.run(self.abefore_model(state, runtime))
-        return None
+        """Sync path — delegates to shared impl."""
+        return self._before_model_impl(state, runtime)

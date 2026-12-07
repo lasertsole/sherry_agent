@@ -47,6 +47,7 @@ from pub.func.message.tool_result_ttl import truncate_to_budget
 from runtime import StateKey, state_register_mem
 
 from .phase import CompactReason, derive_phase_reason
+from .compression import _restore_recent_files
 from .state_aliases import (
     _COOLDOWN_ROUNDS_KEY,
     _OVERFLOW_RETRIES_KEY,
@@ -354,6 +355,10 @@ class OverflowMixin:
                 route,
                 old_tokens,
             )
+            final_messages = list(request.messages)
+            restored = _restore_recent_files(final_messages, final_messages, session_id)
+            if restored is not final_messages:
+                request = request.override(messages=cast("list[AnyMessage]", restored))
         else:
             self._log_route(trigger, route, old_tokens, new_tokens, usable)
         phase, reason = derive_phase_reason(trigger)

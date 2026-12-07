@@ -447,6 +447,26 @@ def _proxy_retry_worthy(
 # routes it through the error ToolMessage channel.
 _BLOCKED_MESSAGE = "Blocked: unsafe command."
 
+# HITL-gated commands: block outright (discard uncommitted work).
+_HITL_DANGER_REGEX = re.compile(
+    "|".join(
+        [
+            r"git\s+reset\s+--hard",
+            r"git\s+checkout\s+(HEAD\s+)?--\s*\.",
+            r"git\s+checkout\s+(HEAD\s+)?\.\s*$",
+            r"git\s+checkout\s+HEAD\s+\.",
+            r"git\s+restore\s+(\--staged\s+)?\.",
+            r"git\s+restore\s+--source=HEAD\s+\.",
+            r"git\s+clean\s+-[a-z]*fd",
+        ]
+    ),
+    re.IGNORECASE,
+)
+_HITL_DANGER_MESSAGE = (
+    "This command discards uncommitted changes in the working tree. "
+    "Use write_file/patch_file to implement features instead of resetting."
+)
+
 # Sensitive-file access refusal: the model must go through read_file /
 # external-path approval instead of reading credentials via shell.
 _SENSITIVE_FILE_MESSAGE = (
@@ -639,6 +659,12 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         """Raise on a dangerous command (regex over the joined string)."""
         if DANGEROUS_COMMAND_REGEX.search(joined):
             raise ToolException(_BLOCKED_MESSAGE)
+
+    @staticmethod
+    def _check_hitl_danger(joined: str) -> None:
+        """Block commands that discard uncommitted work (git reset --hard etc.)."""
+        if _HITL_DANGER_REGEX.search(joined):
+            raise ToolException(_HITL_DANGER_MESSAGE)
 
     @staticmethod
     def _check_sensitive_file_access(joined: str) -> None:
@@ -904,6 +930,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         self._check_dangerous(cmd_str)
+        self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
         cwd = self._resolve_cwd(bound_session)
@@ -1206,6 +1233,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         self._check_dangerous(cmd_str)
+        self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
         cwd = self._resolve_cwd(bound_session)

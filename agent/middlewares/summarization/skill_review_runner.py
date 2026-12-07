@@ -3,6 +3,7 @@
 import asyncio
 import hashlib
 import json
+import os
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -597,6 +598,8 @@ async def maybe_trigger_skill_review(session_id: str) -> None:
     once-per-cycle flag) so a bail-out never marks a plan as extracted.
     """
     if not session_id or not _SKILL_REVIEW_ENABLED:
+        return
+    if os.getenv("SHERRY_LOCAL_EVAL_SANDBOX_POLICY") == "off":
         return
     # 预设角色 → 高级: experience learning may be off globally or overridden
     # off for this session. Checked before the completion detector (which

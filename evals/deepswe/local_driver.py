@@ -227,6 +227,12 @@ toolchain is installed on the host; use `terminal` to run the project's checks.
 
 - There is no internet access; do not install packages.
 - Do not modify test files and do not run `git commit`.
+- Do not run `git reset --hard`, `git checkout -- .`, or `git clean -fd` — they discard your work.
+- Do not re-read files you have already read. If you have a subagent's survey
+  report, trust it and implement based on it — do not re-explore.
+- After exploring the codebase, START WRITING CODE immediately. Do not re-explore.
+- When you have enough information to act, act. Do not re-derive facts already
+  established in the conversation.
 - Complete the task; do not ask questions.
 - Edge cases are part of the contract: empty input, whitespace-only input,
   partial/truncated input, and calls after the stream has ended must behave
