@@ -44,7 +44,8 @@ def test_checkpoint_roundtrip_preserves_metadata():
 
     Locks the load-bearing Wave-2 assumption that persisting/restoring a
     parent session's transcript through a langgraph checkpointer keeps the
-    frozen metadata contract {internal, provenance, run_id, status} intact.
+    frozen metadata contract {internal, provenance, run_id, status,
+    compress_exclude} intact.
     """
     graph = StateGraph(_State)
     graph.add_node("noop", lambda state: {})
@@ -63,10 +64,11 @@ def test_checkpoint_roundtrip_preserves_metadata():
     last = messages[-1]
     assert isinstance(last, HumanMessage)
     meta = getattr(last, "metadata", None) or {}
-    assert set(meta.keys()) == {"internal", "provenance", "run_id", "status"}
+    assert set(meta.keys()) == {"internal", "provenance", "run_id", "status", "compress_exclude"}
     assert meta == {
         "internal": True,
         "provenance": "subagent_completion",
         "run_id": "run-ck-1",
         "status": "completed",
+        "compress_exclude": True,
     }
