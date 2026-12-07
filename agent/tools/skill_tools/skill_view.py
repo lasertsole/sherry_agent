@@ -83,6 +83,7 @@ def _skill_view(
     file_path: str | None = None,
     caller_scope: str = "main",
     caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> str:
     try:
         lookup_error = _skill_lookup_path_error(name)
@@ -105,6 +106,15 @@ def _skill_view(
                 ensure_ascii=False,
             )
 
+        if expert_id:
+            from config import expert_skills_dir
+
+            expert_root = expert_skills_dir(expert_id)
+            expert_root.mkdir(parents=True, exist_ok=True)
+            roots = (SKILLS_DIR, expert_root)
+        else:
+            roots = (SKILLS_DIR,)
+
         skill_dir = None
         skill_md = None
 
@@ -121,41 +131,45 @@ def _skill_view(
             seen_md.add(key)
             candidates.append((sd, smd))
 
-        # Strategy 1: direct path
-        direct_path = SKILLS_DIR / name
-        if (
-            not _is_skill_support_path(direct_path)
-            and direct_path.is_dir()
-            and (direct_path / "SKILL.md").exists()
-            and is_allowed_skill_path(direct_path / "SKILL.md", SKILLS_DIR)
-        ):
-            _record(direct_path, direct_path / "SKILL.md")
-        elif direct_path.with_suffix(".md").exists() and not _is_skill_support_path(
-            direct_path.with_suffix(".md")
-        ):
-            _record(None, direct_path.with_suffix(".md"))
+        for root in roots:
+            # Strategy 1: direct path
+            direct_path = root / name
+            if (
+                not _is_skill_support_path(direct_path)
+                and direct_path.is_dir()
+                and (direct_path / "SKILL.md").exists()
+                and is_allowed_skill_path(direct_path / "SKILL.md", root)
+            ):
+                _record(direct_path, direct_path / "SKILL.md")
+            elif direct_path.with_suffix(".md").exists() and not _is_skill_support_path(
+                direct_path.with_suffix(".md")
+            ):
+                _record(None, direct_path.with_suffix(".md"))
 
-        # Strategy 2: recursive by directory name + frontmatter name
-        for found_skill_md in iter_skill_index_files(SKILLS_DIR, "SKILL.md"):
-            if not is_allowed_skill_path(found_skill_md, SKILLS_DIR):
-                continue
-            if any(part in EXCLUDED_SKILL_DIRS for part in found_skill_md.parts):
-                continue
-            if found_skill_md.parent.name == name:
-                _record(found_skill_md.parent, found_skill_md)
-                continue
-            try:
-                fm_content = found_skill_md.read_text(encoding="utf-8")[:4000]
-                fm, _ = parse_frontmatter(fm_content)
-            except Exception:
-                fm = {}
-            if fm.get("name") == name:
-                _record(found_skill_md.parent, found_skill_md)
+            # Strategy 2: recursive by directory name + frontmatter name
+            for found_skill_md in iter_skill_index_files(root, "SKILL.md"):
+                if not is_allowed_skill_path(found_skill_md, root):
+                    continue
+                if expert_id and root == SKILLS_DIR:
+                    if found_skill_md.relative_to(root).parts[0] != "builtin":
+                        continue
+                if any(part in EXCLUDED_SKILL_DIRS for part in found_skill_md.parts):
+                    continue
+                if found_skill_md.parent.name == name:
+                    _record(found_skill_md.parent, found_skill_md)
+                    continue
+                try:
+                    fm_content = found_skill_md.read_text(encoding="utf-8")[:4000]
+                    fm, _ = parse_frontmatter(fm_content)
+                except Exception:
+                    fm = {}
+                if fm.get("name") == name:
+                    _record(found_skill_md.parent, found_skill_md)
 
-        # Strategy 3: legacy flat <name>.md
-        for found_md in SKILLS_DIR.rglob(f"{name}.md"):
-            if found_md.name != "SKILL.md" and not _is_skill_support_path(found_md):
-                _record(None, found_md)
+            # Strategy 3: legacy flat <name>.md
+            for found_md in root.rglob(f"{name}.md"):
+                if found_md.name != "SKILL.md" and not _is_skill_support_path(found_md):
+                    _record(None, found_md)
 
         if len(candidates) > 1:
             paths = [str(smd) for _, smd in candidates]
@@ -184,9 +198,10 @@ def _skill_view(
         if not skill_md or not skill_md.exists():
             from skills.loader import scan_skills
 
+            scanned = scan_skills(expert_id=expert_id) if expert_id else scan_skills()
             available = [
                 s["name"]
-                for s in sort_skills(scan_skills())
+                for s in sort_skills(scanned)
                 if skill_visible_to(s, caller_scope, caller_role)
             ][:20]
             return json.dumps(
@@ -417,7 +432,10 @@ def _skill_view(
             linked_files["scripts"] = script_files
 
         try:
-            rel_path = str(skill_md.relative_to(SKILLS_DIR))
+            if expert_id and roots[-1] in skill_md.parents:
+                rel_path = f"skills/{skill_md.relative_to(roots[-1]).as_posix()}"
+            else:
+                rel_path = str(skill_md.relative_to(SKILLS_DIR))
         except ValueError:
             rel_path = (
                 str(skill_md.relative_to(skill_md.parent.parent))
@@ -489,7 +507,14 @@ class SkillView(BaseTool):
             metadata.get("caller_scope", "main") if isinstance(metadata, dict) else "main"
         )
         caller_role = metadata.get("caller_role") if isinstance(metadata, dict) else None
-        return _skill_view(name, file_path, caller_scope=caller_scope, caller_role=caller_role)
+        expert_id = metadata.get("expert_id") if isinstance(metadata, dict) else None
+        return _skill_view(
+            name,
+            file_path,
+            caller_scope=caller_scope,
+            caller_role=caller_role,
+            expert_id=expert_id,
+        )
 
     @override
     async def _arun(self, name: str, file_path: str | None = None) -> str:

@@ -104,6 +104,11 @@
       ref="sessionMenuRef"
       :model="sessionMenuItems"
       data-test="session-context-menu" />
+    <AddToExpertDialog
+      v-model:visible="addToExpertVisible"
+      :session-id="addToExpertSessionId"
+      :session-title="addToExpertTitle"
+      @created="onAddedToExpert" />
   </div>
 </template>
 
@@ -126,6 +131,7 @@ import { logUtil } from '~/utils/log';
 import { SESSION_ABORT_STREAM_EVENT } from '@/composables/messages';
 
 import { ensureSessionCharacter } from '../session-character';
+import AddToExpertDialog from '../asset-library/AddToExpertDialog.vue';
 
 const { t } = useI18n();
 
@@ -154,6 +160,13 @@ onBeforeUnmount(() => off('session:created', onSessionCreated));
 const historyList = ref<SessionRecord[]>([]);
 const sessionMenuRef = useTemplateRef<{ show: (event: Event) => void }>('sessionMenuRef');
 const sessionMenuItems = ref<Array<{ label: string; icon: string; command: () => void }>>([]);
+const addToExpertVisible = ref(false);
+const addToExpertSessionId = ref('');
+const addToExpertTitle = ref('');
+
+function onAddedToExpert(): void {
+  addToExpertVisible.value = false;
+}
 
 function openSessionMenu(event: MouseEvent, id: string): void {
   sessionMenuItems.value = [
@@ -161,6 +174,15 @@ function openSessionMenu(event: MouseEvent, id: string): void {
       label: pinnedSessions.has(id) ? t('history.unpin') : t('history.pin'),
       icon: 'pi pi-thumbtack',
       command: () => pinnedSessions.toggle(id)
+    },
+    {
+      label: t('assetLibrary.addSessionToExperts'),
+      icon: 'pi pi-user-plus',
+      command: () => {
+        addToExpertSessionId.value = id;
+        addToExpertTitle.value = historyList.value.find(item => item.id === id)?.title || '';
+        addToExpertVisible.value = true;
+      }
     }
   ];
   sessionMenuRef.value?.show(event);

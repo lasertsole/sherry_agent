@@ -213,6 +213,13 @@ def _build_child_middlewares(
         else ITERATION_BUDGET["worker_max_iterations"]
     )
     if session_id:
+        from runtime import StateKey, state_register_mem
+
+        override = state_register_mem.get_state(session_id, StateKey.EXPERT_CONFIG_OVERRIDE, None)
+        if isinstance(override, dict):
+            expert_budget = override.get("iteration_budget")
+            if isinstance(expert_budget, int) and expert_budget > 0:
+                iteration_limit = expert_budget
         try:
             from runtime.session.extraction import effective_extraction_config, root_session_id
 
@@ -290,6 +297,17 @@ def _assemble_child_tools(
 
     base_tools = tools if tools is not None else build_main_tools()
 
+    # The expert id is stamped on the child session at spawn time (before the
+    # background agent is built). Reading it here keeps the tool-policy signature
+    # and the run record untouched while giving skill tools their private root.
+    expert_id: str | None = None
+    if session_id:
+        from runtime import StateKey, state_register_mem
+
+        stamped = state_register_mem.get_state(session_id, StateKey.EXPERT_ID, None)
+        if isinstance(stamped, str) and stamped.strip():
+            expert_id = stamped.strip()
+
     # Per-task extra tools attach on top of the role policy: they join the
     # allow-list only when a whitelist is active (in inherit mode they are
     # already part of the candidate set and only the deny-list applies). The
@@ -303,12 +321,14 @@ def _assemble_child_tools(
     # The identity GENERAL role carries NO caller_role: skill ``roles: [...]``
     # tags restrict SPECIALIZED workers, while the default delegation path keeps
     # the pre-role full view (backward compatible with every existing spawn).
-    filtered_tools = apply_tool_policy(
-        base_tools,
-        effective_allow,
-        tool_deny,
-        caller_role=None if functional_role == FunctionalRole.GENERAL else str(functional_role),
-    )
+    policy_kwargs: dict[str, object] = {
+        "caller_role": None if functional_role == FunctionalRole.GENERAL else str(functional_role)
+    }
+    # Only expert-spawned children carry the stamp; keep the historical keyword
+    # set for ordinary spawns so tool-policy stubs stay compatible.
+    if expert_id:
+        policy_kwargs["expert_id"] = expert_id
+    filtered_tools = apply_tool_policy(base_tools, effective_allow, tool_deny, **policy_kwargs)
 
     # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
     # and the write roles executor/general): they are injected here, after the

@@ -46,6 +46,10 @@ class SubagentPromptContext:
     #: dict with plain values or ``credential_ref: keychain://...`` references
     #: (never resolved secrets). None/empty -> no section.
     environment: dict[str, Any] | None = None
+    #: Expert-scoped children only: binds the child to that expert's private
+    #: persona/skill tree instead of the parent agent's dynamic context.
+    expert_id: str | None = None
+    available_skills: str = ""
 
 
 def _render_environment_section(environment: dict[str, Any] | None) -> str:
@@ -125,6 +129,22 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
         role_desc = "You are a subagent executing a delegated task."
 
     sections.append(f"## Your Role\n{role_desc}")
+
+    # Expert isolation: the persona is appended by the spawn pipeline, while
+    # this section makes the private skill boundary explicit and lists only
+    # builtin + expert-private skills. Parent-agent dynamic reminders, memory
+    # facts and continuity notes are intentionally NOT part of this prompt.
+    if ctx.expert_id:
+        expert_lines = [
+            "## Expert Isolation",
+            f"Expert ID: {ctx.expert_id}",
+            "Use only this expert's persona and the skills listed below. Do not "
+            "inherit the parent agent's dynamic reminders, memory facts or "
+            "continuity notes.",
+        ]
+        if ctx.available_skills.strip():
+            expert_lines.append(ctx.available_skills.strip())
+        sections.append("\n".join(expert_lines))
 
     # Section 1.5: Your Task. The system prompt is a SystemMessage outside the
     # conversation history, so compression cannot evict it. Keeping the task

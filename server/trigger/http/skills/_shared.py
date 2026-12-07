@@ -7,7 +7,7 @@ from robyn import Response
 from loguru import logger
 from server.trigger.http.helpers import to_text_response
 from server.utils.atomic_io import atomic_write_text
-from config import SKILLS_STATE_FILE
+from config import SKILLS_STATE_FILE, expert_plugin_skills_dir, expert_skills_state_file
 from config.features import SERVER_HTTP
 from agent.tools.skill_tools.skill_manage import (
     _MAX_NAME_LENGTH,
@@ -76,46 +76,88 @@ def _build_skill_file_tree(skill_root: Path):
     return nodes
 
 
-def _read_skills_state() -> dict[str, dict[str, bool]]:
-    """Read the skills state file defensively.
+def skills_state_file(expert_id: str | None = None) -> Path:
+    """Active-state file for the main agent or one expert's plugin skills."""
+    if expert_id:
+        return expert_skills_state_file(expert_id)
+    return SKILLS_STATE_FILE
+
+
+def plugin_skills_dir(expert_id: str | None = None) -> Path:
+    """Writable third-party root for the main agent or one expert."""
+    if expert_id:
+        return expert_plugin_skills_dir(expert_id)
+    from config import PLUGIN_SKILLS_DIR
+
+    return PLUGIN_SKILLS_DIR
+
+
+def _read_skills_state(expert_id: str | None = None) -> dict[str, dict[str, bool]]:
+    """Read a skills state file defensively.
 
     Returns a mapping of skill name -> {"active": bool}. Missing or malformed
     files degrade to an empty dict.
     """
+    path = skills_state_file(expert_id)
     try:
-        if not SKILLS_STATE_FILE.exists():
+        if not path.exists():
             return {}
-        with open(SKILLS_STATE_FILE, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
         result: dict[str, dict[str, bool]] = {}
         for key, value in data.items():
-            if isinstance(value, dict) and isinstance(value.get("active"), bool):
-                result[str(key)] = {"active": value["active"]}
+            if not isinstance(value, dict):
+                continue
+            entry: dict[str, bool] = {}
+            if isinstance(value.get("active"), bool):
+                entry["active"] = value["active"]
+            if isinstance(value.get("pinned"), bool):
+                entry["pinned"] = value["pinned"]
+            if entry:
+                result[str(key)] = entry
         return result
     except (OSError, json.JSONDecodeError):
         return {}
 
 
-def _write_skills_state(state: dict[str, dict[str, bool]]) -> None:
-    """Write the skills state file atomically (temp file + os.replace).
+def _write_skills_state(state: dict[str, dict[str, bool]], expert_id: str | None = None) -> None:
+    """Write a skills state file atomically (temp file + os.replace).
 
     Delegates to the shared
     :func:`server.utils.atomic_io.atomic_write_text` (temp cleanup on failure
     is handled inside the helper; the exception still propagates).
     """
-    atomic_write_text(SKILLS_STATE_FILE, json.dumps(state, ensure_ascii=False, indent=4))
+    atomic_write_text(skills_state_file(expert_id), json.dumps(state, ensure_ascii=False, indent=4))
 
 
-def _rebuild_snapshot() -> None:
-    """Rebuild skills_snapshot.json after a mutation."""
+def _rebuild_snapshot(expert_id: str | None = None) -> None:
+    """Rebuild the main snapshot after a mutation.
+
+    Expert trees are scanned live; rebuilding the global snapshot for an expert
+    write would expose private skills to the main agent.
+    """
+    if expert_id:
+        return
     try:
         from skills.skills_snapshot import build_skills_snapshot
 
         build_skills_snapshot()
     except Exception:
         logger.exception("Failed to rebuild skills snapshot")
+
+
+def resolve_expert_id(raw: object) -> str | None:
+    """Normalize an optional expert id; raise ValueError for unsafe values."""
+    if raw is None:
+        return None
+    value = str(raw).strip()
+    if not value:
+        return None
+    from config import validate_expert_id
+
+    return validate_expert_id(value)
 
 
 def _validate_skill_name(name: str) -> str | None:

@@ -63,6 +63,13 @@ class SpawnRequest:
     #: stage 5). Injected into the child system prompt as a Task Environment
     #: block; credential refs are kept as references, never resolved here.
     environment: dict | None = None
+    #: Expert whose private skill tree this child may read/write. Stamped on
+    #: the child session register so skill tools see builtin + private skills.
+    expert_id: str | None = None
+    #: Per-expert runtime overrides (None = keep the role/global defaults).
+    iteration_budget: int | None = None
+    max_output_tokens_override: int | None = None
+    context_window_override: int | None = None
 
     @classmethod
     def from_legacy(cls, **kwargs: Any) -> SpawnRequest:

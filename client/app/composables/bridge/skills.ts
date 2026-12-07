@@ -58,10 +58,12 @@ export interface PinSkillResponse {
  * dedupe requests; the timestamp query param is a legacy cache-buster from
  * the previous `useFetch`-based implementation and is now harmless (repeated
  * calls after a curator run or any lifecycle change always return fresh data).
+ * @param expertId
  */
-export async function listSkills(): Promise<{ skills: SkillInfo[] }> {
+export async function listSkills(expertId?: string): Promise<{ skills: SkillInfo[] }> {
+  const query = expertId ? `?expert_id=${encodeURIComponent(expertId)}` : '';
   return fetchApiPayload<{ skills: SkillInfo[] }>({
-    url: '/skills',
+    url: `/skills${query}`,
     opts: { _ts: Date.now() },
     method: 'get'
   });
@@ -70,10 +72,12 @@ export async function listSkills(): Promise<{ skills: SkillInfo[] }> {
 /**
  * Read a single skill's full SKILL.md content.
  * @param location
+ * @param expertId
  */
-export async function readSkill(location: string): Promise<SkillDetail> {
+export async function readSkill(location: string, expertId?: string): Promise<SkillDetail> {
   const cleanPath = location.replace(/^\.\//, '');
-  return fetchApiPayload<SkillDetail>({ url: `/skills/${cleanPath}`, method: 'get' });
+  const query = expertId ? `?expert_id=${encodeURIComponent(expertId)}` : '';
+  return fetchApiPayload<SkillDetail>({ url: `/skills/${cleanPath}${query}`, method: 'get' });
 }
 
 /**
@@ -84,17 +88,20 @@ export async function readSkill(location: string): Promise<SkillDetail> {
  * uploaded skill is inactive by default.
  *
  * @param file The local SKILL.md file to upload.
+ * @param expertId
  * @returns `{ success, message?, name?, warnings? }` from the backend. When
  *   `warnings` is non-empty the upload was accepted (CAUTION scan verdict) but
  *   the security scanner flagged concerns that should be surfaced to the user.
  */
 export async function uploadSkill(
-  file: File
+  file: File,
+  expertId?: string
 ): Promise<{ success: boolean; message?: string; name?: string; warnings?: string[] }> {
   const formData = new FormData();
   formData.append('file', file);
   const baseName = file.name.replace(/\.[^.]+$/, '');
   formData.append('name', baseName);
+  if (expertId) formData.append('expert_id', expertId);
   return fetchApiPayload<{ success: boolean; message?: string; name?: string; warnings?: string[] }>({
     url: '/skills/upload',
     opts: formData,
@@ -108,12 +115,17 @@ export async function uploadSkill(
  *
  * @param name The skill name to toggle.
  * @param active The desired activation state.
+ * @param expertId
  * @returns `{ success, message? }` from the backend.
  */
-export async function setSkillActive(name: string, active: boolean): Promise<{ success: boolean; message?: string }> {
+export async function setSkillActive(
+  name: string,
+  active: boolean,
+  expertId?: string
+): Promise<{ success: boolean; message?: string }> {
   return fetchApiPayload<{ success: boolean; message?: string }>({
     url: '/skills/toggle',
-    opts: { name, active },
+    opts: expertId ? { name, active, expert_id: expertId } : { name, active },
     method: 'post'
   });
 }
@@ -126,12 +138,13 @@ export async function setSkillActive(name: string, active: boolean): Promise<{ s
  * backend (`delete_skill`).
  *
  * @param name The auto skill name to delete.
+ * @param expertId
  * @returns `{ success, name?, message? }` from the backend.
  */
-export async function deleteSkill(name: string): Promise<DeleteSkillResponse> {
+export async function deleteSkill(name: string, expertId?: string): Promise<DeleteSkillResponse> {
   return fetchApiPayload<DeleteSkillResponse>({
     url: '/skills/delete',
-    opts: { name },
+    opts: expertId ? { name, expert_id: expertId } : { name },
     method: 'post'
   });
 }
@@ -145,12 +158,40 @@ export async function deleteSkill(name: string): Promise<DeleteSkillResponse> {
  *
  * @param name The auto skill name to pin/unpin.
  * @param pinned `true` to pin, `false` to unpin.
+ * @param expertId
  * @returns `{ success, name?, pinned?, message? }` from the backend.
  */
-export async function pinSkill(name: string, pinned: boolean): Promise<PinSkillResponse> {
+export async function pinSkill(name: string, pinned: boolean, expertId?: string): Promise<PinSkillResponse> {
   return fetchApiPayload<PinSkillResponse>({
     url: '/skills/pin',
-    opts: { name, pinned },
+    opts: expertId ? { name, pinned, expert_id: expertId } : { name, pinned },
+    method: 'post'
+  });
+}
+
+/**
+ * Generate a SKILL.md skeleton from a description (creation wizard).
+ * @param description
+ * @param name
+ * @param expertId
+ */
+export async function scaffoldSkill(
+  description: string,
+  name?: string,
+  expertId?: string
+): Promise<{ name: string; path: string; skill_md: string; expert_id?: string | null }> {
+  return fetchApiPayload<{
+    name: string;
+    path: string;
+    skill_md: string;
+    expert_id?: string | null;
+  }>({
+    url: '/skills/scaffold',
+    opts: {
+      description,
+      ...(name ? { name } : {}),
+      ...(expertId ? { expert_id: expertId } : {})
+    },
     method: 'post'
   });
 }

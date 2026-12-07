@@ -223,6 +223,12 @@ EXPERTS_DIR = APP_HOME / "experts"
 #: ``APP_HOME/teams/<name>.json``. A team names a host persona and references
 #: registered experts (by name) as members, so one expert can serve many teams.
 TEAMS_DIR = APP_HOME / "teams"
+#: Private skill trees for individual experts. Builtin skills stay shared in
+#: SKILLS_DIR; ``auto`` / ``plugins`` under each expert name are isolated.
+EXPERT_SKILLS_DIR = APP_HOME / "experts_skills"
+#: Cross-agent skill repository shown in the asset library. Skills enter it
+#: explicitly via "add to library" and carry a version manifest.
+ASSET_LIBRARY_SKILLS_DIR = APP_HOME / "asset_library_skills"
 #: Reusable TaskFlow PLAN structures (WorkMode stage 4): one JSON per template
 #: (``APP_HOME/taskflow_templates/<name>.json``). Holds the step decomposition
 #: (ids/tasks/deps/roles/criteria) WITHOUT runtime results or session keys —
@@ -289,6 +295,48 @@ def skills_loader_roots() -> tuple[Path, ...]:
     if USER_SKILLS_DIR == SKILLS_DIR:
         return (SKILLS_DIR,)
     return (SKILLS_DIR, USER_SKILLS_DIR)
+
+
+_EXPERT_ID_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
+def validate_expert_id(expert_id: str) -> str:
+    """Validate an expert name used as a single filesystem segment.
+
+    Expert ids come from the HTTP query string and from tool metadata, so the
+    same rule as the expert registry must be applied before any path join —
+    otherwise ``?expert_id=../../..`` could escape the private skill tree.
+    """
+    name = str(expert_id or "").strip()
+    if not name or len(name) > 64 or not set(name) <= _EXPERT_ID_CHARS:
+        raise ValueError(f"invalid expert id {expert_id!r}: use 1-64 letters, digits, ._-")
+    return name
+
+
+def expert_skills_dir(expert_id: str) -> Path:
+    """Root of one expert's private skill tree (lazy-created by callers)."""
+    return EXPERT_SKILLS_DIR / validate_expert_id(expert_id)
+
+
+def expert_auto_skills_dir(expert_id: str) -> Path:
+    """The ``auto`` skills an expert writes for itself."""
+    return expert_skills_dir(expert_id) / "auto"
+
+
+def expert_plugin_skills_dir(expert_id: str) -> Path:
+    """Third-party skill copies belonging to one expert."""
+    return expert_skills_dir(expert_id) / "plugins"
+
+
+def expert_skills_state_file(expert_id: str) -> Path:
+    """Active-state file for one expert's third-party skills."""
+    return expert_plugin_skills_dir(expert_id) / ".state.json"
+
+
+def asset_library_skill_dir(name: str) -> Path:
+    """Directory of one skill in the central repository."""
+    clean = validate_expert_id(name)
+    return ASSET_LIBRARY_SKILLS_DIR / clean
 
 
 # i18n workspace templates (locale code -> subdirectory under WORKSPACE_TEMPLATE_DIR).

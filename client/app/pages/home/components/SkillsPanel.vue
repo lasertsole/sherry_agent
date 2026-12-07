@@ -41,7 +41,9 @@
         "delete": "Delete",
         "cancel": "Cancel",
         "deleteSuccess": "Skill deleted",
-        "deleteFailed": "Failed to delete skill"
+        "deleteFailed": "Failed to delete skill",
+        "addToLibrary": "Add to asset library",
+        "importFromLibrary": "Import from asset library"
       }
     }
   },
@@ -86,7 +88,9 @@
         "delete": "削除",
         "cancel": "キャンセル",
         "deleteSuccess": "スキルを削除しました",
-        "deleteFailed": "スキルの削除に失敗しました"
+        "deleteFailed": "スキルの削除に失敗しました",
+        "addToLibrary": "アセットライブラリに追加",
+        "importFromLibrary": "アセットライブラリからインポート"
       }
     }
   },
@@ -131,7 +135,9 @@
         "delete": "삭제",
         "cancel": "취소",
         "deleteSuccess": "스킬이 삭제되었습니다",
-        "deleteFailed": "스킬 삭제에 실패했습니다"
+        "deleteFailed": "스킬 삭제에 실패했습니다",
+        "addToLibrary": "자산 라이브러리에 추가",
+        "importFromLibrary": "자산 라이브러리에서 가져오기"
       }
     }
   },
@@ -176,7 +182,9 @@
         "delete": "删除",
         "cancel": "取消",
         "deleteSuccess": "技能已删除",
-        "deleteFailed": "删除技能失败"
+        "deleteFailed": "删除技能失败",
+        "addToLibrary": "加入技能库",
+        "importFromLibrary": "从资产库引入"
       }
     }
   }
@@ -239,6 +247,24 @@
             :severity="activeCategory === cat.key ? undefined : 'secondary'"
             size="small"
             @click="activeCategory = cat.key" />
+        </div>
+        <div
+          v-if="activeCategory !== 'builtin'"
+          class="flex items-center gap-2">
+          <Button
+            size="small"
+            severity="secondary"
+            icon="pi pi-upload"
+            :label="t('skills.tabs.addToLibrary')"
+            data-test="skills-add-to-library"
+            @click="openAddToLibrary" />
+          <Button
+            size="small"
+            severity="secondary"
+            icon="pi pi-download"
+            :label="t('skills.tabs.importFromLibrary')"
+            data-test="skills-import-from-library"
+            @click="openImportFromLibrary" />
         </div>
         <div class="flex flex-1 min-h-0 gap-3">
           <div class="w-72 shrink-0 flex min-h-0 flex-col gap-1 pr-1">
@@ -536,6 +562,15 @@
           v-debounce:click.500="performDelete" />
       </div>
     </Dialog>
+    <AddToLibraryDialog
+      v-model:visible="libraryAddVisible"
+      :initial-name="libraryAddName"
+      :initial-category="libraryAddCategory"
+      @added="loadSkills" />
+    <ImportSkillDialog
+      v-model:visible="libraryImportVisible"
+      :initial-category="libraryImportCategory"
+      @imported="loadSkills" />
   </div>
 </template>
 
@@ -545,6 +580,8 @@ import { useI18n } from 'vue-i18n';
 import dayjs from 'dayjs';
 import type { SkillInfo, SkillDetail, SkillFileNode } from '@/composables/bridge';
 import { logUtil } from '~/utils/log';
+import AddToLibraryDialog from './asset-library/AddToLibraryDialog.vue';
+import ImportSkillDialog from './asset-library/ImportSkillDialog.vue';
 
 const { t } = useI18n({ useScope: 'local' });
 
@@ -592,6 +629,11 @@ const deleteTarget = ref<SkillInfo | null>(null);
 const deleteConfirmVisible = ref(false);
 const deleteSaving = ref(false);
 const deleteError = ref('');
+const libraryAddVisible = ref(false);
+const libraryAddName = ref('');
+const libraryAddCategory = ref<'auto' | 'third_party'>('auto');
+const libraryImportVisible = ref(false);
+const libraryImportCategory = ref<'auto' | 'third_party'>('auto');
 
 const groupedSkills = computed(() => {
   const groups: Record<string, SkillInfo[]> = { builtin: [], auto: [], third_party: [] };
@@ -938,6 +980,17 @@ const runCurator = async () => {
   loadSkills();
 };
 
+const openAddToLibrary = () => {
+  libraryAddName.value = selectedSkill.value?.name ?? '';
+  libraryAddCategory.value = activeCategory.value === 'third_party' ? 'third_party' : 'auto';
+  libraryAddVisible.value = true;
+};
+
+const openImportFromLibrary = () => {
+  libraryImportCategory.value = activeCategory.value === 'third_party' ? 'third_party' : 'auto';
+  libraryImportVisible.value = true;
+};
+
 const onHide = () => {
   selectedSkill.value = null;
   skillDetail.value = null;
@@ -961,6 +1014,9 @@ const onHide = () => {
   deleteConfirmVisible.value = false;
   deleteSaving.value = false;
   deleteError.value = '';
+  libraryAddVisible.value = false;
+  libraryAddName.value = '';
+  libraryImportVisible.value = false;
 };
 
 // The tab's lifetime drives the load; unmounting resets the panel's state.

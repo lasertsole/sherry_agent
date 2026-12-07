@@ -260,12 +260,15 @@ describe('home/index.vue (integration, backend mocked)', () => {
     expect(wrapper.findComponent(HistoryItem).exists()).toBe(true);
     expect(wrapper.findComponent(ModeSwitch).exists()).toBe(true);
     // The nav row draws real SVG glyphs, not font-backed PrimeIcons placeholders.
-    // `files` is opened from the toolbar's folder button; `tasks` was removed
-    // from the registry entirely, so four registry items render here.
+    // `files` is opened from the toolbar's folder button; `experts`/`teams` were
+    // merged into the asset library, so three registry items render here.
     const navButtons = wrapper.findAll('[data-test="nav-icons"] button');
-    expect(navButtons.length).toBe(4);
+    expect(navButtons.length).toBe(3);
     expect(wrapper.find('[data-test="nav-files"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="nav-tasks"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-assets"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="nav-experts"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="nav-teams"]').exists()).toBe(false);
     expect(wrapper.findAll('[data-test="nav-icons"] button svg').length).toBe(navButtons.length);
     // The server row's title reaches the sidebar list. ChatBox itself now lives
     // in [sid].vue behind the nested NuxtPage and no longer mounts on the shell.

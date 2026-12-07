@@ -46,7 +46,15 @@ class SkillList(BaseTool):
 
             from skills.loader import scan_skills
 
-            all_skills = scan_skills(use_cache=False)
+            metadata = getattr(self, "metadata", None)
+            expert_id = metadata.get("expert_id") if isinstance(metadata, dict) else None
+            # Keep the historical single-argument call for the main path: hooks
+            # and tests patch `scan_skills` with the original signature.
+            all_skills = (
+                scan_skills(use_cache=False, expert_id=expert_id)
+                if expert_id
+                else scan_skills(use_cache=False)
+            )
 
             if not all_skills:
                 return json.dumps(

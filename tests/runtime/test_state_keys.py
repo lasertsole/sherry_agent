@@ -126,6 +126,9 @@ EXPECTED_VALUES: dict[str, str] = {
     "PLAN_MUTATION_COUNT": "plan_mutation_count",
     "PLAN_FILE_PATH": "plan_file_path",
     "PLAN_INTENT_ANCHOR": "plan_intent_anchor",
+    # Expert-private skills and runtime overrides (spawn + from-expert session).
+    "EXPERT_ID": "expert_id",
+    "EXPERT_CONFIG_OVERRIDE": "expert_config_override",
 }
 
 

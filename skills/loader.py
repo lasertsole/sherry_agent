@@ -12,6 +12,9 @@ from config import (
     SKILLS_STATE_FILE,
     SKILL_DISCOVERY_ROOTS,
     USER_SKILLS_DIR,
+    ASSET_LIBRARY_SKILLS_DIR,
+    expert_skills_dir,
+    expert_skills_state_file,
     is_allowed_skill_path,
 )
 from pub.func.message.token_truncation import truncate_by_tokens
@@ -40,16 +43,18 @@ def parse_frontmatter(text: str) -> dict[str, Any]:
     return yaml.safe_load(parts[1]) or {}
 
 
-def _read_skills_state() -> dict[str, dict[str, bool]]:
-    """Read the skills state file defensively.
+def _read_skills_state(state_file: Path | None = None) -> dict[str, dict[str, bool]]:
+    """Read a skills state file defensively.
 
     Returns a mapping of skill name -> {"active": bool}. Missing or malformed
-    files degrade to an empty dict.
+    files degrade to an empty dict. An expert passes its own state file so an
+    uploaded skill's active flag never leaks between agents.
     """
+    path = state_file or SKILLS_STATE_FILE
     try:
-        if not SKILLS_STATE_FILE.exists():
+        if not path.exists():
             return {}
-        with open(SKILLS_STATE_FILE, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
@@ -178,22 +183,36 @@ def _feature_off_skill_names() -> set[str]:
     return hidden
 
 
-def scan_skills(use_cache: bool = True) -> list[dict[str, Any]]:
-    if use_cache:
-        cached: list[dict[str, str]] | None = read_skills_snapshot()
+def scan_skills(use_cache: bool = True, expert_id: str | None = None) -> list[dict[str, Any]]:
+    """Scan builtin + auto + plugins skills for one agent context.
 
-        if cached:
-            return cached
+    ``expert_id=None`` is the unchanged main-agent view (and the only path that
+    uses the on-disk snapshot). An expert sees the SHARED builtin skills plus
+    its own private auto/plugins tree; the main agent's learned skills are
+    invisible. Expert scans deliberately bypass the shared snapshot: a single
+    global cache cannot represent per-agent roots, and a stale hit here would
+    silently cross-contaminate experts.
+    """
+    if expert_id:
+        expert_root = expert_skills_dir(expert_id)
+        expert_root.mkdir(parents=True, exist_ok=True)
+        state = _read_skills_state(expert_skills_state_file(expert_id))
+        roots = (SKILLS_DIR, expert_root)
+    else:
+        if use_cache:
+            cached: list[dict[str, str]] | None = read_skills_snapshot()
 
-    state = _read_skills_state()
+            if cached:
+                return cached
+        state = _read_skills_state()
+        # Resolved from the MODULE names (not config directly): tests swap the
+        # tree by patching these attributes, and a packaged build only differs
+        # in where USER_SKILLS_DIR points.
+        roots = (SKILLS_DIR,) if USER_SKILLS_DIR == SKILLS_DIR else (SKILLS_DIR, USER_SKILLS_DIR)
 
     skills: list[dict[str, Any]] = []
     seen_paths = set()  # for deduplication
 
-    # Resolved from the MODULE names (not config directly): tests swap the tree
-    # by patching these attributes, and a packaged build only differs in where
-    # USER_SKILLS_DIR points.
-    roots = (SKILLS_DIR,) if USER_SKILLS_DIR == SKILLS_DIR else (SKILLS_DIR, USER_SKILLS_DIR)
     for root in roots:
         for skill_file in root.glob("**/SKILL.md"):
             if not is_allowed_skill_path(skill_file, root):
@@ -202,6 +221,11 @@ def scan_skills(use_cache: bool = True) -> list[dict[str, Any]]:
                     f"({', '.join(SKILL_DISCOVERY_ROOTS)}): {skill_file}"
                 )
                 continue
+            if expert_id and root == SKILLS_DIR:
+                # An expert shares ONLY builtin; the main agent's auto/plugins
+                # are private to it and must not appear in a child's catalogue.
+                if skill_file.relative_to(root).parts[0] != "builtin":
+                    continue
             if skill_file in seen_paths:
                 continue
             seen_paths.add(skill_file)
@@ -222,8 +246,14 @@ def scan_skills(use_cache: bool = True) -> list[dict[str, Any]]:
             # ``./skills/builtin/...`` / ``./skills/auto/...`` /
             # ``./skills/plugins/...`` — and every reader keeps working
             # unchanged (``config.resolve_app_path`` maps it back).
-            rel = skill_file.relative_to(root.parent)
-            location = f"./{rel.as_posix()}"
+            if expert_id and root != SKILLS_DIR:
+                # The expert root lives under ``experts_skills/<name>/`` while
+                # every reader expects the logical ``skills/<category>/…``
+                # shape (HTTP category mapping, pin state, client bridge).
+                location = f"./skills/{skill_file.relative_to(root).as_posix()}"
+            else:
+                rel = skill_file.relative_to(root.parent)
+                location = f"./{rel.as_posix()}"
 
             if _is_third_party(location):
                 # Uploaded third-party skills default to inactive unless the state
@@ -251,6 +281,30 @@ def scan_skills(use_cache: bool = True) -> list[dict[str, Any]]:
         skills = [skill for skill in skills if skill["name"] not in hidden]
     skills.sort(key=lambda x: x["name"])
     return skills
+
+
+def scan_asset_library_skills() -> list[dict[str, Any]]:
+    """List the central repository's manifests (name/version/provenance).
+
+    The repository is a separate tree from the runtime skill roots: entries are
+    NOT automatically injected into any agent's prompt. They only become
+    visible to an agent after an explicit import.
+    """
+    if not ASSET_LIBRARY_SKILLS_DIR.is_dir():
+        return []
+    result: list[dict[str, Any]] = []
+    for path in sorted(ASSET_LIBRARY_SKILLS_DIR.iterdir()):
+        manifest_path = path / ".manifest.json"
+        if not path.is_dir() or not manifest_path.is_file():
+            continue
+        try:
+            raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            logger.warning("Ignoring malformed asset library entry {}", path.name)
+            continue
+        if isinstance(raw, dict):
+            result.append(raw)
+    return result
 
 
 #: Token budgets for the three frontmatter fields the index and the client
@@ -306,7 +360,9 @@ def skill_required(name: str) -> bool:
 
 
 def skills_catalog(
-    caller_scope: str = "main", caller_role: str | None = None
+    caller_scope: str = "main",
+    caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """The skills the 技能 tab lists: ``[{name, description, builtin, required}, ...]``.
 
@@ -323,10 +379,14 @@ def skills_catalog(
     @param caller_scope The perspective the list is filtered for (main/subagent).
     @param caller_role Optional functional role (a ``roles: [...]`` skill hides
         from every role not listed).
+    @param expert_id Optional expert context: shared builtin + that expert's
+        private skills instead of the main agent's skill tree.
     @returns The catalogue, required-first, then by name.
     """
     catalog: list[dict[str, Any]] = []
-    for skill in scan_skills():
+    # Preserve the zero-keyword call for the main path (stub-friendly).
+    scanned = scan_skills(expert_id=expert_id) if expert_id else scan_skills()
+    for skill in scanned:
         if not skill.get("active", True) or not _skill_visible_to(skill, caller_scope, caller_role):
             continue
         name = str(skill.get("name", ""))
@@ -352,6 +412,7 @@ def get_skills_text(
     *,
     exact: bool = False,
     caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> str:
     """
     Get the skills XML.
@@ -367,9 +428,11 @@ def get_skills_text(
         delegate path relies on for its own empty fallback.
     :param caller_role: optional functional role; a skill whose ``roles: [...]``
         omits it is hidden. ``None`` (main / identity role) skips the check.
+    :param expert_id: optional expert context; only builtin + that expert's
+        private skills are advertised.
     :return: skills xml
     """
-    skills: list[dict[str, Any]] = scan_skills()
+    skills: list[dict[str, Any]] = scan_skills(expert_id=expert_id) if expert_id else scan_skills()
 
     select_all = selected_skill_names is None or (len(selected_skill_names) == 0 and not exact)
     selected = None if select_all else set(selected_skill_names)
