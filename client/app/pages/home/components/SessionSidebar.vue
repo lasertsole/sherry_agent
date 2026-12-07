@@ -39,7 +39,7 @@
         class="nav-icons flex shrink-0 gap-1 px-2 py-1 overflow-x-auto"
         data-test="nav-icons">
         <button
-          v-for="item in nav.items"
+          v-for="item in visibleNavItems"
           :key="item.id"
           type="button"
           class="relative flex items-center justify-center w-8 h-8 rounded transition-colors"
@@ -99,6 +99,10 @@ import NotImplementedPanel from '@/components/NotImplementedPanel.vue';
 
 const { t } = useI18n();
 const nav = useNavStore();
+// The project-files panel is opened from the conversation toolbar's folder
+// button, not from a left-rail icon. Keep `files` in the registry (so the
+// toolbar can activate it and FilesPanel still renders) but hide its icon.
+const visibleNavItems = computed(() => nav.items.filter(item => item.id !== 'files'));
 const collapsed = defineModel<boolean>('collapsed', { default: false });
 const currentSessionId = defineModel<string | undefined>('currentSessionId');
 const props = withDefaults(defineProps<{ extraWidth?: number }>(), { extraWidth: 0 });
