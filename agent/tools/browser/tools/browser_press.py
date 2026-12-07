@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -22,8 +25,8 @@ class BrowserPressTool(BrowserTool):
         "Press one named key on the page (Enter / Tab / Escape / arrows / "
         "PageUp / PageDown / Home / End / Backspace / Delete / Space)."
     )
-    args_schema: type[BaseModel] = PressInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = PressInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(self, keys: str, page: str | None = None, session_id: str = "") -> str:
         async def operation() -> str:

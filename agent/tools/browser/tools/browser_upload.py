@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -23,8 +26,8 @@ class BrowserUploadTool(BrowserTool):
         "(DOM.setFileInputFiles — no OS dialog). Pass absolute paths; a "
         "missing file is refused with its name. Returns how many were attached."
     )
-    args_schema: type[BaseModel] = UploadInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = UploadInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

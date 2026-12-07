@@ -44,11 +44,14 @@ def ctc_forced_align(
         dim=1,
     )
 
-    neg_inf = torch.tensor(float("-inf"), device=log_probs.device, dtype=log_probs.dtype)
+    # The scalar form fills the score matrix without a device sync; ``neg_inf``
+    # stays a tensor for the element-wise ``where`` below.
+    neg_inf_value = float("-inf")
+    neg_inf = torch.tensor(neg_inf_value, device=log_probs.device, dtype=log_probs.dtype)
     padding_num = 2
     padded_t = padding_num + _t_a_r_g_e_t_s_.size(-1)
     best_score = torch.full(
-        (batch_size, padded_t), neg_inf, device=log_probs.device, dtype=log_probs.dtype
+        (batch_size, padded_t), neg_inf_value, device=log_probs.device, dtype=log_probs.dtype
     )
     best_score[:, padding_num + 0] = log_probs[:, 0, blank]
     best_score[:, padding_num + 1] = log_probs[bsz_indices, 0, _t_a_r_g_e_t_s_[:, 1]]

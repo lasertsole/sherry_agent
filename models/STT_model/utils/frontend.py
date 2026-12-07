@@ -1,6 +1,8 @@
 import copy
 import numpy as np
+import numpy.typing as npt
 from pathlib import Path
+from typing import cast
 import kaldi_native_fbank as knf
 
 root_dir = Path(__file__).resolve().parent
@@ -13,7 +15,7 @@ class WavFrontend:
 
     def __init__(
         self,
-        cmvn_file: str = None,
+        cmvn_file: str | None = None,
         fs: int = 16000,
         window: str = "hamming",
         n_mels: int = 80,
@@ -43,7 +45,7 @@ class WavFrontend:
 
         if self.cmvn_file:
             self.cmvn = self.load_cmvn()
-        self.fbank_fn = None
+        self.fbank_fn: knf.OnlineFbank | None = None
         self.fbank_beg_idx = 0
         self.reset_status()
 
@@ -61,6 +63,9 @@ class WavFrontend:
 
     def fbank_online(self, waveform: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         waveform = waveform * (1 << 15)
+        # ``__init__``'s reset_status() always builds the streamer before any
+        # online call, so the attribute is live here.
+        assert self.fbank_fn is not None
         self.fbank_fn.accept_waveform(self.opts.frame_opts.samp_freq, waveform.tolist())
         frames = self.fbank_fn.num_frames_ready
         mat = np.empty([frames, self.opts.mel_opts.num_bins])
@@ -120,7 +125,8 @@ class WavFrontend:
     def load_cmvn(
         self,
     ) -> np.ndarray:
-        with open(self.cmvn_file, encoding="utf-8") as f:
+        # __init__ only calls this when the path is configured.
+        with open(cast(str, self.cmvn_file), encoding="utf-8") as f:
             lines = f.readlines()
 
         means_list = []
@@ -162,7 +168,9 @@ class WavFrontendOnline(WavFrontend):
 
     @staticmethod
     # inputs has catted the cache
-    def apply_lfr(
+    # The online variant returns the splice cache and cut index as well, so it is
+    # deliberately LSP-incompatible with the offline method it shadows.
+    def apply_lfr(  # pyright: ignore[reportIncompatibleMethodOverride]
         inputs: np.ndarray, lfr_m: int, lfr_n: int, is_final: bool = False
     ) -> tuple[np.ndarray, np.ndarray, int]:
         """
@@ -201,7 +209,9 @@ class WavFrontendOnline(WavFrontend):
         frame_num = int((sample_length - frame_sample_length) / frame_shift_sample_length + 1)
         return frame_num if frame_num >= 1 and sample_length >= frame_sample_length else 0
 
-    def fbank(
+    # Online fbank also returns the waveforms and lengths, which the offline
+    # method does not — an intentional divergence from ``WavFrontend``.
+    def fbank(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, input: np.ndarray, input_lengths: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         self.fbank_fn = knf.OnlineFbank(self.opts)
@@ -254,7 +264,9 @@ class WavFrontendOnline(WavFrontend):
     def get_fbank(self) -> tuple[np.ndarray, np.ndarray]:
         return self.fbanks, self.fbanks_lens
 
-    def lfr_cmvn(
+    # Online lfr keeps the per-frame splice indices, so the return shape and the
+    # extra is_final parameter diverge from ``WavFrontend.lfr_cmvn`` on purpose.
+    def lfr_cmvn(  # pyright: ignore[reportIncompatibleMethodOverride]
         self, input: np.ndarray, input_lengths: np.ndarray, is_final: bool = False
     ) -> tuple[np.ndarray, np.ndarray, list[int]]:
         batch_size = input.shape[0]
@@ -375,7 +387,15 @@ def load_bytes(input):
 class SinusoidalPositionEncoderOnline:
     """Streaming Positional encoding."""
 
-    def encode(self, positions: np.ndarray = None, depth: int = None, dtype: np.dtype = np.float32):
+    def encode(
+        self,
+        positions: np.ndarray | None = None,
+        depth: int | None = None,
+        dtype: npt.DTypeLike = np.float32,
+    ):
+        # forward() always supplies both; the defaults mirror the torch-side
+        # SinusoidalPositionEncoder signature.
+        assert positions is not None and depth is not None
         batch_size = positions.shape[0]
         positions = positions.astype(dtype)
         log_timescale_increment = np.log(np.array([10000], dtype=dtype)) / (depth / 2 - 1)
@@ -399,7 +419,11 @@ def test():
 
     cmvn_file = "/nfs/zhifu.gzf/export/damo/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch/am.mvn"
     config_file = "/nfs/zhifu.gzf/export/damo/speech_paraformer-large_asr_nat-zh-cn-16k-common-vocab8404-pytorch/config.yaml"
-    from funasr.runtime.python.onnxruntime.rapid_paraformer.utils.utils import read_yaml
+    # Upstream's quick-check helper; that funasr ONNX runtime subpackage no
+    # longer ships, so only this dev stub is affected.
+    from funasr.runtime.python.onnxruntime.rapid_paraformer.utils.utils import (  # pyright: ignore[reportMissingImports]
+        read_yaml,
+    )
 
     config = read_yaml(config_file)
     waveform, _ = librosa.load(path, sr=None)

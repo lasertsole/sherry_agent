@@ -18,7 +18,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
 from config.models_settings import get_model_setting
@@ -97,7 +97,9 @@ def _ensure_model(
 
     _MODEL_WEIGHT_DIR.mkdir(parents=True, exist_ok=True)
     logger.info("Downloading %s/%s (%s) …", GGUF_REPO_ID, GGUF_FILENAME, "636 MB Q8_0")
-    dest = hf_hub_download(
+    # ``local_dir_use_symlinks`` is a deprecated no-op in current hub releases
+    # (accepted through its argument shim, absent from the annotated signature).
+    dest = hf_hub_download(  # pyright: ignore[reportCallIssue]
         repo_id=GGUF_REPO_ID,
         filename=GGUF_FILENAME,
         local_dir=str(_MODEL_WEIGHT_DIR),
@@ -393,8 +395,10 @@ class CrossEncoderGGUF:
         # One ubatch per encode call keeps every sequence in a batch WHOLE;
         # split a BERT sequence across ubatches and its attention is wrong.
         ubatch = getattr(ll, "llama_n_ubatch", None)
+        # ``getattr`` narrows to ``object``; llama_cpp's low-level module is
+        # untyped, so the callable is an Any at this boundary.
         self._batch_token_budget = (
-            max(1, int(ubatch(self._ctx))) if callable(ubatch) else self.n_ctx
+            max(1, int(cast(Any, ubatch)(self._ctx))) if callable(ubatch) else self.n_ctx
         )
         logger.info(
             "Model loaded: n_embd=%d n_ctx=%d batch_sequences=%d batch_token_budget=%d",
@@ -578,6 +582,8 @@ class CrossEncoderGGUF:
         the [CLS] row at each sequence's first token offset.
         """
         ll = _ll()
+        ctx = self._ctx
+        assert ctx is not None  # created in __init__; close() is terminal
         total = sum(len(tokens) for tokens in sequences)
         batch = ll.llama_batch_init(total, 0, 1)
         try:
@@ -593,7 +599,7 @@ class CrossEncoderGGUF:
                     batch.logits[index] = 1
                     index += 1
             batch.n_tokens = total
-            if ll.llama_encode(self._ctx, batch) != 0:
+            if ll.llama_encode(ctx, batch) != 0:
                 logger.warning(
                     "reranker llama_encode failed for %d sequences (%d tokens)",
                     len(sequences),
@@ -603,7 +609,7 @@ class CrossEncoderGGUF:
 
             hiddens: list[npt.NDArray[np.float32] | None] = []
             for offset in offsets:
-                emb = ll.llama_get_embeddings_ith(self._ctx, offset)
+                emb = ll.llama_get_embeddings_ith(ctx, offset)
                 if not emb:
                     logger.warning("reranker batch: no embedding at token %d", offset)
                     return None
@@ -626,20 +632,24 @@ class CrossEncoderGGUF:
         assignment overhead of ``llama_batch_init``.
         """
         ll = _ll()
+        ctx = self._ctx
+        assert ctx is not None  # created in __init__; close() is terminal
         n_tokens = len(tokens)
         tok_arr = (ll.llama_token * n_tokens)(*tokens)
         tok_ptr = ctypes.cast(tok_arr, ctypes.POINTER(ll.llama_token))
         logger.info("_encode_single: n_tokens=%d", n_tokens)
-        batch = ll.llama_batch_get_one(tok_ptr, n_tokens, 0, 0)
+        # The CFFI binding takes pos_0/seq_id (0 = the defaults); its stub
+        # declares only the two leading parameters.
+        batch = ll.llama_batch_get_one(tok_ptr, n_tokens, 0, 0)  # pyright: ignore[reportCallIssue]
         logger.info("_encode_single: batch created, calling llama_encode...")
-        ret = ll.llama_encode(self._ctx, batch)
+        ret = ll.llama_encode(ctx, batch)
         logger.info("_encode_single: llama_encode returned %d", ret)
 
         if ret != 0:
             logger.warning("llama_encode returned %d (n_tokens=%d)", ret, n_tokens)
             return None
 
-        emb = ll.llama_get_embeddings_ith(self._ctx, 0)
+        emb = ll.llama_get_embeddings_ith(ctx, 0)
         if not emb:
             logger.warning("No embeddings at position 0")
             return None
@@ -665,6 +675,8 @@ class CrossEncoderGGUF:
 
     def _tokenize(self, text: str) -> list[int]:
         ll = _ll()
+        vocab = self._vocab
+        assert vocab is not None  # read from the loaded model in __init__
         """Tokenise *text* (no special tokens) and return a list of token ids."""
         text_bytes = text.encode("utf-8")
         text_len = len(text_bytes)
@@ -672,7 +684,7 @@ class CrossEncoderGGUF:
         max_tokens = text_len + 10
         buf = (ll.llama_token * max_tokens)()
         n = ll.llama_tokenize(
-            self._vocab,
+            vocab,
             text_bytes,
             text_len,
             buf,
@@ -686,7 +698,7 @@ class CrossEncoderGGUF:
             max_tokens = -n
             buf = (ll.llama_token * max_tokens)()
             n = ll.llama_tokenize(
-                self._vocab,
+                vocab,
                 text_bytes,
                 text_len,
                 buf,

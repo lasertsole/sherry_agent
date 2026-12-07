@@ -7,6 +7,7 @@ import librosa
 import os.path
 import numpy as np
 from pathlib import Path
+from typing import cast
 from utils.infer_utils import (
     CharTokenizer,
     OrtInferSession,
@@ -27,15 +28,18 @@ class SenseVoiceSmallONNX:
 
     def __init__(
         self,
-        model_dir: str | Path = None,
+        model_dir: str | Path | None = None,
         batch_size: int = 1,
         device_id: str | int = "-1",
         plot_timestamp_to: str = "",
         quantize: bool = False,
         intra_op_num_threads: int = 4,
-        cache_dir: str = None,
+        cache_dir: str | None = None,
         **kwargs,
     ):
+        # ``model_dir`` is required in practice; the None default only keeps the
+        # historical call shape (joining None already raised TypeError).
+        model_dir = cast(str | Path, model_dir)
         if quantize:
             model_file = os.path.join(model_dir, "model_quant.onnx")
         else:
@@ -89,7 +93,7 @@ class SenseVoiceSmallONNX:
                 asr_res.append(token_int)
         return asr_res
 
-    def load_data(self, wav_content: str | np.ndarray | list[str], fs: int = None) -> list:
+    def load_data(self, wav_content: str | np.ndarray | list[str], fs: float | None = None) -> list:
         def load_wav(path: str) -> np.ndarray:
             waveform, _ = librosa.load(path, sr=fs)
             return waveform
@@ -124,8 +128,8 @@ class SenseVoiceSmallONNX:
             return np.pad(feat, pad_width, "constant", constant_values=0)
 
         feat_res = [pad_feat(feat, feat.shape[0]) for feat in feats]
-        feats = np.array(feat_res).astype(np.float32)
-        return feats
+        feats_array = np.array(feat_res).astype(np.float32)
+        return feats_array
 
     def infer(
         self,
@@ -133,6 +137,6 @@ class SenseVoiceSmallONNX:
         feats_len: np.ndarray,
         language: np.ndarray,
         textnorm: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray]:
+    ) -> list[np.ndarray]:
         outputs = self.ort_infer([feats, feats_len, language, textnorm])
         return outputs

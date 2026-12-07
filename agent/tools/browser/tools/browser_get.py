@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import (
     MAIN_ONLY,
@@ -32,8 +35,8 @@ class BrowserGetTool(BrowserTool):
         "an attribute (get_target='attr' + attr='href'), bounding rect, or "
         "all of them. Prefer browser_snapshot for a whole-page read."
     )
-    args_schema: type[BaseModel] = GetInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = GetInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

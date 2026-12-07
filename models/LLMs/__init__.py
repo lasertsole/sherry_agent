@@ -20,7 +20,7 @@ _MODULE_MAP = {
     "is_zhipu_reasoning_model": ".reasoning_payload",
 }
 
-__all__ = list(_MODULE_MAP.keys())
+__all__ = list(_MODULE_MAP)  # pyright: ignore[reportUnsupportedDunderAll] — lazy via __getattr__
 
 
 def __getattr__(name: str) -> Any:
@@ -34,4 +34,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return __all__
+    return list(__all__)

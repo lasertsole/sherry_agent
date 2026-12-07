@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -26,8 +29,8 @@ class BrowserSelectTool(BrowserTool):
         "reacts. For a custom (non-<select>) dropdown, click it and then click "
         "the option instead. Returns the selected value."
     )
-    args_schema: type[BaseModel] = SelectInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = SelectInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

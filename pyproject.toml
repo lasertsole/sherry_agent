@@ -207,15 +207,16 @@ exclude = [
 ]
 ignore = [
     # Type-debt registry (Phase 1 rollout): these subtrees predate type checking
-    # and carry the bulk of the ~3600 diagnostics. Files here are analyzed but
-    # their diagnostics are not reported; shrink this list as they get typed.
+    # and carry the bulk of the diagnostics. Files here are analyzed but their
+    # diagnostics are not reported; shrink this list as they get typed.
     # NOTE: `ignore` applies EVEN WHEN the file is passed explicitly on the CLI
     # (pinned empirically with a deliberate type error), so the pre-push
     # basedpyright hook reports nothing for these subtrees while they stand —
     # this registry, not the hook, is what must shrink.
+    # channels/, plugins/ and runtime/ were removed on 2026-12-08 (zero
+    # diagnostics); agent/ and models/ remain under active burn-down.
     "tests",
     "agent",
-    "models",
     "skills",
     "docs",
     "vendor",

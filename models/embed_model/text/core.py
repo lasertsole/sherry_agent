@@ -1,4 +1,4 @@
-from typing import Never
+from typing import Never, cast
 import math
 from pathlib import Path
 from loguru import logger
@@ -237,7 +237,9 @@ class _LocalEmbeddingBackend:
             embeddings = model.create_embedding(input=texts)
             data = embeddings.get("data", [])
             data.sort(key=lambda x: x["index"])
-            return [_l2_normalize(item["embedding"]) for item in data]
+            # llama_cpp types one vector as ``List[float] | List[List[float]]``;
+            # a batch of plain texts always yields the flat shape.
+            return [_l2_normalize(cast(list[float], item["embedding"])) for item in data]
         finally:
             model.close()
 

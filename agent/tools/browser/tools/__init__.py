@@ -22,14 +22,14 @@ from loguru import logger
 
 from config.features import BROWSER_AGENT
 
-from .browser_click import BrowserClickTool, ClickInput
 from .browser_check import BrowserCheckTool, CheckInput
 from .browser_check_state import BrowserCheckStateTool, CheckStateInput
+from .browser_click import BrowserClickTool, ClickInput
+from .browser_console import BrowserConsoleTool, ConsoleInput
 from .browser_drag import BrowserDragTool, DragInput
+from .browser_evaluate import BrowserEvaluateTool, EvaluateInput
 from .browser_get import BrowserGetTool, GetInput
 from .browser_hover import BrowserHoverTool, HoverInput
-from .browser_console import BrowserConsoleTool, ConsoleInput
-from .browser_evaluate import BrowserEvaluateTool, EvaluateInput
 from .browser_merged import BROWSER_ACTIONS, BrowserInput, BrowserToolMerged
 from .browser_navigate import BrowserNavigateTool, NavigateInput
 from .browser_network import BrowserNetworkTool, NetworkInput

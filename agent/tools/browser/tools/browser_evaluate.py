@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import (
     MAIN_ONLY,
@@ -28,8 +31,8 @@ class BrowserEvaluateTool(BrowserTool):
         "computed data, scrolling inside a container, extracting a table). The "
         "page is live: an expression can change it."
     )
-    args_schema: type[BaseModel] = EvaluateInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = EvaluateInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(self, expression: str, page: str | None = None, session_id: str = "") -> str:
         async def operation() -> str:
