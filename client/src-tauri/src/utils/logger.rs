@@ -41,7 +41,14 @@ use tracing_subscriber::Registry;
 pub fn setup_logger() -> Builder {
     // --- Log directory ---
     let log_dir = std::env::temp_dir().join("ema-ai-agent");
-    let _ = std::fs::create_dir_all(&log_dir);
+    // Tracing is not initialized yet, so stderr is the only channel that can
+    // report a failure of the logging infrastructure itself.
+    if let Err(e) = std::fs::create_dir_all(&log_dir) {
+        eprintln!(
+            "[logger] cannot create log dir {}: {e}; file logging unavailable",
+            log_dir.display()
+        );
+    }
 
     // --- File appender (daily rotation, non-blocking) ---
     let file_appender = tracing_appender::rolling::daily(&log_dir, "app");

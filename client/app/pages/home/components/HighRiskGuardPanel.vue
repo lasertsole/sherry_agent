@@ -148,6 +148,7 @@
 </template>
 
 <script setup lang="ts">
+import { logUtil } from '~/utils/log';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -183,6 +184,7 @@ const canAdd = computed(() => draft.value.trim().length >= 3 && !busy.value);
  * Surface a failed mutation: the backend's own message wins (it names the
  * validation rule), else the caller's generic label.
  * @param result The mutation result.
+ * @param result.message
  * @param fallback The generic label.
  */
 function fail(result: { message?: string }, fallback: string): void {
@@ -218,14 +220,18 @@ async function addKeyword(): Promise<void> {
     }
     draft.value = '';
     await load();
-  } catch {
+  } catch (e) {
+    logUtil.e('[HighRiskGuardPanel] save keyword failed:', e);
     error.value = t('highRiskGuard.saveError');
   } finally {
     busy.value = false;
   }
 }
 
-/** Flip one keyword between block and allow. */
+/**
+ * Flip one keyword between block and allow.
+ * @param entry
+ */
 async function togglePolicy(entry: HighRiskKeyword): Promise<void> {
   const policy = entry.policy === 'block' ? 'allow' : 'block';
   const result = await setHighRiskKeywordPolicy(sessionId, entry.keyword, policy);
@@ -233,14 +239,20 @@ async function togglePolicy(entry: HighRiskKeyword): Promise<void> {
   await load();
 }
 
-/** Clear an executed marker (one more run allowed). */
+/**
+ * Clear an executed marker (one more run allowed).
+ * @param keyword
+ */
 async function resetKeyword(keyword: string): Promise<void> {
   const result = await resetHighRiskKeyword(sessionId, keyword);
   if (!result.success) fail(result, t('highRiskGuard.saveError'));
   await load();
 }
 
-/** Delete one keyword row (a built-in override returns to the default). */
+/**
+ * Delete one keyword row (a built-in override returns to the default).
+ * @param entry
+ */
 async function removeKeyword(entry: HighRiskKeyword): Promise<void> {
   if (entry.id === null) return;
   const result = await removeHighRiskKeyword(sessionId, entry.id);
@@ -248,7 +260,10 @@ async function removeKeyword(entry: HighRiskKeyword): Promise<void> {
   await load();
 }
 
-/** Delete one ledger row (allows an exact repeat). */
+/**
+ * Delete one ledger row (allows an exact repeat).
+ * @param id
+ */
 async function removeOp(id: number): Promise<void> {
   const result = await removeHighRiskOp(sessionId, id);
   if (!result.success) fail(result, t('highRiskGuard.saveError'));

@@ -240,7 +240,7 @@ async def channel_icon_handler(request, path_params):
     icon_dir = PLUGINS_PATH / "channels" / channel_name / "icon"
     full_path = icon_dir / file_name
     if not full_path.is_file():
-        logger.warning(f"Channel icon not found: {channel_name}/{file_name}")
+        logger.debug("Channel icon not found: {}/{}", channel_name, file_name)
         return {"error": "Icon not found"}, {}, 404
 
     try:

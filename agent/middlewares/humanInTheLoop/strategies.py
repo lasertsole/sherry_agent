@@ -255,7 +255,12 @@ class TerminalApprovalHandler(ToolApprovalHandler):
                 # Real HITL interrupt: let LangGraph persist it so the
                 # frontend approval dialog can fire. Do NOT swallow it.
                 raise
-            except Exception:
+            except Exception as exc:
+                logger.error(
+                    "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                    tool_name,
+                    exc,
+                )
                 ctx.outcome.deny(
                     tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}"
                 )
@@ -427,7 +432,12 @@ class FirstCallConfirmationHandler(ToolApprovalHandler):
             # Real HITL interrupt: let LangGraph persist it so the frontend
             # approval dialog can fire. Do NOT swallow it.
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
             return True
 
@@ -540,7 +550,12 @@ class InterruptOnApprovalHandler(ToolApprovalHandler):
             # Real HITL interrupt: let LangGraph persist it so the
             # frontend approval dialog can fire. Do NOT swallow it.
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
         return True
 
@@ -654,7 +669,12 @@ class HighRiskKeywordApprovalHandler(ToolApprovalHandler):
             return True
         except GraphInterrupt:
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
             return True
 

@@ -33,6 +33,7 @@ import { PendingSendRegistry, type PendingSend } from './agent-socket-pending';
 import { decideReconnect, ReconnectTimer } from './agent-socket-reconnect';
 import { buildAgentPayload, requestHasMedia, uploadRequestMedia, type MediaUrls } from './agent-socket-upload';
 import { routeAgentFrame } from './agent-socket-frames';
+import { logUtil } from '~/utils/log';
 
 // Public protocol types stay available at the historical module path
 // (`bridge.ts` re-exports them from here).
@@ -342,7 +343,8 @@ class SessionAgentSocket implements AgentSocket {
       // the URL below spends whatever is cached. Loopback clients need none.
       void prepareWsTicket();
       ws = new WebSocket(appendWsTicket(withGatewayToken(`${WS_BASE_URL}/sessions/agent/ws`)));
-    } catch {
+    } catch (e) {
+      logUtil.e('[agent-socket] WebSocket construction failed:', e);
       this.handleConnectionLoss();
       return;
     }
@@ -372,11 +374,13 @@ class SessionAgentSocket implements AgentSocket {
 
     ws.onerror = () => {
       if (this.socket !== ws) return;
+      logUtil.e('[agent-socket] WebSocket error, attempt=' + this.attempt);
       this.handleConnectionLoss();
     };
 
-    ws.onclose = () => {
+    ws.onclose = (event: CloseEvent) => {
       if (this.socket !== ws) return;
+      logUtil.e('[agent-socket] WebSocket closed (code=' + event.code + '), attempt=' + this.attempt);
       this.handleConnectionLoss();
     };
   }

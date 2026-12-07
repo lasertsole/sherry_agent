@@ -77,7 +77,7 @@ def _save_runtime_locked() -> None:
             path, json.dumps(learned, ensure_ascii=False, indent=2, sort_keys=True)
         )
     except Exception as exc:  # noqa: BLE001 — a label write must never fail a turn
-        logger.debug("Multimodal capability labels write failed (fail-open): {}", exc)
+        logger.warning("Multimodal capability labels write failed; learned labels lost: {}", exc)
 
 
 def get_capability(provider: str, model: str, media: _MediaType) -> _CapabilityValue:

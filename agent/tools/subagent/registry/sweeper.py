@@ -335,14 +335,22 @@ def _has_live_child(flow: dict) -> bool:
     try:
         from agent.tools.subagent.registry.helpers import is_live_unended_run
         from agent.tools.subagent.registry.queries import get_run_by_child_session_key
-    except Exception:  # noqa: BLE001 - optional subsystem
+    except Exception as exc:  # noqa: BLE001 - optional subsystem
+        logger.warning(
+            "child liveness lookup failed for {}; vetoing GC (treated live): {}",
+            flow.get("flow_id"),
+            exc,
+        )
         return True
     for key in _child_session_keys(flow):
         try:
             run = get_run_by_child_session_key(key)
             if run is not None and is_live_unended_run(run):
                 return True
-        except Exception:  # noqa: BLE001 - unknown is live
+        except Exception as exc:  # noqa: BLE001 - unknown is live
+            logger.warning(
+                "child liveness lookup failed for {}; vetoing GC (treated live): {}", key, exc
+            )
             return True
     return False
 
@@ -360,21 +368,30 @@ def _session_has_live_presence(session_id: str) -> bool:
 
         if relation_register.get_websockets_by_session_id(session_id):
             return True
-    except Exception:  # noqa: BLE001 - an unreadable signal is treated as live
+    except Exception as exc:  # noqa: BLE001 - an unreadable signal is treated as live
+        logger.warning(
+            "child liveness lookup failed for {}; vetoing GC (treated live): {}", session_id, exc
+        )
         return True
     try:
         from agent.tools.subagent.registry.session_state import is_session_busy
 
         if is_session_busy(session_id):
             return True
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "child liveness lookup failed for {}; vetoing GC (treated live): {}", session_id, exc
+        )
         return True
     try:
         from agent.tools.subagent.registry.queries import has_live_run_for_session
 
         if has_live_run_for_session(session_id):
             return True
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(
+            "child liveness lookup failed for {}; vetoing GC (treated live): {}", session_id, exc
+        )
         return True
     return False
 
@@ -633,7 +650,12 @@ async def _scan_stale_waiting_taskflows() -> int:
 
                     run = get_run_by_child_session_key(child_key)
                     child_live = run is not None and is_live_unended_run(run)
-                except Exception:
+                except Exception as exc:
+                    logger.error(
+                        "child liveness lookup failed for {}; treating as DEAD (GC risk): {}",
+                        child_key,
+                        exc,
+                    )
                     # Liveness cannot be verified -> treat the child as dead.
                     child_live = False
 

@@ -72,7 +72,8 @@ def _keyword_approval_held(*sessions: str, keyword: str) -> bool:
         return False
     try:
         from runtime import StateKey, state_register_mem
-    except Exception:  # noqa: BLE001 - no register means no approval record
+    except Exception as exc:  # noqa: BLE001 - no register means no approval record
+        logger.error("high-risk approval lookup failed; tool treated as UNAPPROVED: {}", exc)
         return False
     for session in sessions:
         if not session:

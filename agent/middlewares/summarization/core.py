@@ -312,7 +312,7 @@ class Summarization(
         """
         session_id = str(state.get("session_id") or "")
         if session_id.strip() == "":
-            logger.error("Compaction skipped: turn carries no session_id")
+            logger.debug("Compaction skipped: no session_id on turn (fail-open, pass-through)")
             return None
         return session_id
 

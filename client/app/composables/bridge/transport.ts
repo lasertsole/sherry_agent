@@ -17,6 +17,7 @@ export function isTauri(): boolean {
 }
 
 // ── Lazy Tauri imports ───────────────────────────────────
+import { logUtil } from '~/utils/log';
 
 export async function getInvoke() {
   const { invoke } = await import('@tauri-apps/api/core');
@@ -47,7 +48,7 @@ export async function invokeNative<T>(command: string, args?: Record<string, unk
     // "Native unavailable" must fall back to HTTP, not throw: an UNREGISTERED
     // command (or a bridge failure) used to propagate here and skip the
     // caller's HTTP path entirely (the memory panel showed a blank screen).
-    console.warn(`[bridge] native command ${command} failed; falling back to HTTP:`, e);
+    logUtil.e('[bridge] native command failed, falling back to HTTP:', command, e);
     return null;
   }
 }

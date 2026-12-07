@@ -175,7 +175,12 @@ async def update_todos_from_compaction(session_id: str, discarded_messages: Sequ
                 "messages": [HumanMessage(content=context)],
             }
             res = await agent.ainvoke(input=todo_input)
-        logger.debug("compression todo update res is {}", res["messages"][-1])
+        last = res["messages"][-1]
+        logger.debug(
+            "compression todo update res: type={} chars={}",
+            type(last).__name__,
+            len(str(getattr(last, "content", ""))),
+        )
     except Exception:
         logger.exception("compression todo update failed (fail-open) for {}", session_id)
     finally:

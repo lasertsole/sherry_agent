@@ -54,7 +54,9 @@ def candidate_session_ids() -> list[str]:
     try:
         entries = [p for p in base.iterdir() if p.is_dir()]
     except OSError:
-        logger.debug("boot recovery: session dir listing failed", exc_info=True)
+        logger.warning(
+            "boot recovery: session dir listing failed for base dir {}", base, exc_info=True
+        )
         return []
     entries.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
     ids: list[str] = []
@@ -70,7 +72,12 @@ def candidate_session_ids() -> list[str]:
         try:
             if _checkpoints_has_session(session_id):
                 ids.append(session_id)
-        except Exception:  # noqa: BLE001 - a probe failure must not stop boot
+        except Exception as exc:  # noqa: BLE001 - a probe failure must not stop boot
+            logger.warning(
+                "boot recovery: checkpoint probe failed for session {}; session skipped: {}",
+                session_id,
+                exc,
+            )
             continue
     return ids
 

@@ -54,7 +54,7 @@ def record_event(
                 _logs.pop(next(iter(_logs)), None)
         log.append(event)
     except Exception:  # noqa: BLE001 - logging is best-effort
-        logger.debug("safety filter: log append failed", exc_info=True)
+        logger.warning("safety filter: audit log append failed; event not retained", exc_info=True)
     return event
 
 

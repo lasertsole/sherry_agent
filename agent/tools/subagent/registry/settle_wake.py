@@ -128,7 +128,7 @@ class RequesterSettleWakeBatch:
 
             save_settle_wake_state(self.get_pending_state())
         except Exception as e:
-            logger.debug("Failed to persist settle-wake state: {}", e)
+            logger.error("Failed to persist settle-wake state: {}", e)
 
     def load_persisted_state(self) -> None:
         """Load and restore previously persisted settle-wake state from SQLite."""

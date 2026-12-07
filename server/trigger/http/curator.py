@@ -141,7 +141,9 @@ async def run_curator_handler(request):
         # call), so it must run in a thread pool to avoid blocking the asyncio
         # event loop and slowing down other concurrent requests.
         result = await asyncio.to_thread(run_curator_review)
-        logger.debug(f"Curator force-run completed: {result}")
+        logger.debug(
+            "Curator force-run completed: keys={} error={}", list(result), bool(result.get("error"))
+        )
         # Failures at the LLM layer do not raise; they are flagged via the
         # "error" field in the result. This must be recognized explicitly,
         # otherwise the frontend would wrongly report "maintenance complete".

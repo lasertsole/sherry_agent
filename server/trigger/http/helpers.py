@@ -11,6 +11,7 @@ unaffected.
 
 import json
 
+from loguru import logger
 from robyn import Response
 
 
@@ -57,7 +58,8 @@ def read_body(request) -> dict | None:
     """
     try:
         body = request.json()
-    except Exception:
+    except Exception as exc:
+        logger.debug("request body not JSON; falling back to raw decode: {}", exc)
         body = None
     if isinstance(body, dict):
         return body

@@ -38,7 +38,7 @@ def _log_plan(plan: BatchPlan, tool_calls: list[Any]) -> None:
         return
     names = [str(call.get("name") or "unknown") for call in tool_calls]
     if plan.barrier:
-        logger.warning(
+        logger.debug(
             "SafeToolNode: sequential batch ({}): {}",
             plan.reason or "barrier",
             names,

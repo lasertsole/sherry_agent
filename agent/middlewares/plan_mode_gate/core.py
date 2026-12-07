@@ -49,7 +49,8 @@ def _plan_active_statuses() -> tuple[str, ...]:
     """The statuses that narrow the tool face (``()`` when the feature is absent)."""
     try:
         from config.features import PLAN_ACTIVE_STATUSES
-    except Exception:  # noqa: BLE001 - feature absent => no gating
+    except Exception as exc:  # noqa: BLE001 - feature absent => no gating
+        logger.error("PlanModeGate: config import failed; tool gating DISABLED: {}", exc)
         return ()
     return tuple(PLAN_ACTIVE_STATUSES)
 
@@ -78,7 +79,8 @@ def _plan_allowed_tools() -> frozenset[str] | None:
         from config.features import PLAN_MODE
 
         allowed = {str(name) for name in PLAN_MODE["allowed_tools"]}
-    except Exception:  # noqa: BLE001 - fail-open
+    except Exception as exc:  # noqa: BLE001 - fail-open
+        logger.error("PlanModeGate: config import failed; tool gating DISABLED: {}", exc)
         return None
     allowed |= {"enter_plan_mode", "exit_plan_mode"}
     return frozenset(allowed)

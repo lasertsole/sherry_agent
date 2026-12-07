@@ -146,7 +146,11 @@ async def run_subagent_announce_flow(run: SubagentRunRecord) -> None:
         elif result.terminal:
             logger.error("Announce terminal failure for run {}: {}", run.run_id, result.error)
         else:
-            logger.error("Announce failed for run {}: {}", run.run_id, result.error)
+            logger.warning(
+                "Announce delivery failed for run {} (retryable; continuing cleanup): {}",
+                run.run_id,
+                result.error,
+            )
     except Exception as e:
         logger.exception("Announce flow exception for run {}: {}", run.run_id, e)
 

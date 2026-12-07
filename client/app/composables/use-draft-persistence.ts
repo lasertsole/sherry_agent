@@ -88,7 +88,7 @@ export function useDraftPersistence(chatMessages: Ref<MessageItem[]>): DraftPers
     try {
       await saveDraftTurn({ session_id: sid, turn_num: turnNum, messages: rows });
     } catch (e) {
-      logUtil.w('[writeDraftTurn] 草稿写入失败：', sid, turnNum, e);
+      logUtil.e('[writeDraftTurn] draft persistence failed:', sid, turnNum, e);
     }
   };
 

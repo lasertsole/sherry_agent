@@ -175,8 +175,8 @@ async def _areap_direct(proc: Any, budget: float) -> None:
         await asyncio.wait_for(wait(), timeout=max(0.0, budget))
     except (TimeoutError, asyncio.CancelledError):
         pass
-    except Exception:  # noqa: BLE001, S110 - already reaped
-        pass
+    except Exception as exc:  # noqa: BLE001, S110 - already reaped
+        logger.debug("async reap wait failed for pid={}: {}", getattr(proc, "pid", "?"), exc)
 
 
 def _wait_group_gone(pgid: int, budget: float) -> bool:

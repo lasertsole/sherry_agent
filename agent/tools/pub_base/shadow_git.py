@@ -275,7 +275,7 @@ def _migrate_legacy_store(project_root: Path) -> None:
 
         migrated = legacy.with_name("shadow-git.migrated")
         if migrated.exists():
-            logger.warning(
+            logger.info(
                 "shadow git: {} already exists; leaving the legacy store in place",
                 migrated,
             )

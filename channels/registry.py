@@ -43,7 +43,10 @@ def _ensure_deps(plugin_dir: Path, plugin_name: str) -> bool:
     logger.info("Installing dependencies for channel '{}'...", plugin_name)
     ok, timed_out, stderr = install_requirements(req_file)
     if timed_out:
-        logger.error("Timed out installing dependencies for channel '{}'", plugin_name)
+        logger.error(
+            "Timed out installing dependencies for channel '{}'; channel skipped (lazy retry)",
+            plugin_name,
+        )
         return False
     if not ok:
         logger.error(

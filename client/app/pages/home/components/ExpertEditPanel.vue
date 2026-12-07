@@ -128,6 +128,7 @@
 </template>
 
 <script setup lang="ts">
+import { logUtil } from '~/utils/log';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useExpertRegistryStore, type ExpertConfig } from '@/stores/expert-registry';
@@ -209,7 +210,8 @@ async function doDelete(name: string): Promise<void> {
   try {
     await store.remove(name);
     emit('saved');
-  } catch {
+  } catch (e) {
+    logUtil.e('[ExpertEditPanel] delete failed:', name, e);
     // store.error renders the backend's reason in the panel; keep the tab open.
   } finally {
     saving.value = false;

@@ -179,7 +179,13 @@ def _accumulate_pending_args(session_id: str, tool_id: str | None, raw_args) -> 
         joined = "".join(buf)
         try:
             parsed = json.loads(joined)
-        except Exception:
+        except Exception as exc:
+            logger.warning(
+                "stream: dropped malformed tool args session={} tool_id={}: {}",
+                session_id,
+                tool_id,
+                exc,
+            )
             return
         if isinstance(parsed, dict) and parsed:
             _pending_args.setdefault(session_id, {})[tool_id] = parsed

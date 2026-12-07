@@ -116,7 +116,8 @@ def is_ready(spec: DaemonSpec) -> bool:
     """True only when the daemon answers 200 and reports ``ready: true``."""
     try:
         response = requests.get(spec.health_url, timeout=spec.liveness_timeout_s)
-    except Exception:  # noqa: BLE001 - any transport failure means "not ready"
+    except Exception as exc:  # noqa: BLE001 - any transport failure means "not ready"
+        logger.debug("daemon health unreachable: url={} err={}", spec.health_url, exc)
         return False
     if response.status_code != 200:
         return False

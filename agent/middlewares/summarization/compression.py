@@ -174,8 +174,10 @@ def _invalidate_compressed_read_licenses(
         still_visible = _read_paths(preserved)
         for path in summarized - still_visible:
             forget_license(session_id, path)
-    except Exception:  # noqa: S110 — fail-open on purpose: never break compression
-        pass
+    except Exception as exc:  # noqa: S110 — fail-open on purpose: never break compression
+        logger.warning(
+            "compression: failed to revoke file licenses session={}: {}", session_id, exc
+        )
 
 
 def _insert_reminder_snapshot(

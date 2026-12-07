@@ -25,6 +25,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 from config.features import LSP
 
 from .client import LSPClient
@@ -151,7 +153,8 @@ class LspServerManager:
         for client in clients:
             try:
                 client.shutdown()
-            except Exception:  # noqa: BLE001 - teardown must never raise
+            except Exception as exc:  # noqa: BLE001 - teardown must never raise
+                logger.debug("LSP shutdown failed; force-killing client: {}", exc)
                 client.force_kill()
 
     def sweep_idle(self) -> list[str]:

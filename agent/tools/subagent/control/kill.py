@@ -122,7 +122,7 @@ async def kill_descendants_of_run(run_id: str, reason: str) -> list[SubagentRunR
 
         allowed, _ = can_control_run(child, run.child_session_key)
         if not allowed:
-            logger.debug("cascade kill: skipping child {} — no control permission", child.run_id)
+            logger.warning("Cascade kill skipped child {}: no control permission", child.run_id)
             continue
 
         killed.extend(

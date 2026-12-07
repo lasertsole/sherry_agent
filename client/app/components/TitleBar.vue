@@ -226,8 +226,8 @@ async function syncMaximized(): Promise<void> {
   try {
     const { getCurrentWindow } = await import('@tauri-apps/api/window');
     isMaximized.value = await getCurrentWindow().isMaximized();
-  } catch {
-    // Not fatal: the button keeps the last known state.
+  } catch (e) {
+    logUtil.e('[TitleBar] syncMaximized failed:', e);
   }
 }
 

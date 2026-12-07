@@ -7,6 +7,7 @@
  * chat of the child session a run owns. It deliberately keeps NO second copy of
  * the run records — every call reads the shared store, so WS updates stay live.
  */
+import { logUtil } from '~/utils/log';
 import { computed, ref } from 'vue';
 import type { HistoryMessage } from '~/types/backend/HistoryMessage';
 import type { SubagentRun } from '~/composables/bridge';
@@ -152,6 +153,7 @@ export function useSubagentHistory() {
       chat.value = messages.map((message, order) => ({ ...message, order }));
       chatStatus.value = chat.value.length ? 'ready' : 'empty';
     } catch (error) {
+      logUtil.e('[subagent-history] load failed:', sessionId, error);
       chat.value = [];
       chatError.value = String(error);
       chatStatus.value = 'error';

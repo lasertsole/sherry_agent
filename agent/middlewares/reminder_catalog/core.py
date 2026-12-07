@@ -239,8 +239,8 @@ def resolve_injections(
         if not _is_due(shown, current_turn, cooldown_turns):
             continue
         if inspect.iscoroutinefunction(source.builder):
-            logger.warning(
-                "reminder_catalog: async builder {} skipped on the sync path",
+            logger.debug(
+                "reminder_catalog: async builder {} skipped on sync path (expected)",
                 source.source_id,
             )
             continue
@@ -255,8 +255,8 @@ def resolve_injections(
             close = getattr(content, "close", None)
             if callable(close):
                 close()
-            logger.warning(
-                "reminder_catalog: async builder {} skipped on the sync path",
+            logger.debug(
+                "reminder_catalog: async builder {} skipped on sync path (expected)",
                 source.source_id,
             )
             continue

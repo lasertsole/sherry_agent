@@ -27,9 +27,8 @@ def _scan_builtin_skills() -> None:
     """
     scan_skill = hooks.resolve(hooks.SCAN_SKILL)
     if scan_skill is None:
-        logger.debug(
-            "Built-in skill scan skipped: '{}' hook is not registered "
-            "(fail-open, mirrors the pre-hooks ImportError path).",
+        logger.warning(
+            "Built-in skill security scan SKIPPED (hook {} unregistered); snapshot includes unscanned skills",
             hooks.SCAN_SKILL,
         )
         return

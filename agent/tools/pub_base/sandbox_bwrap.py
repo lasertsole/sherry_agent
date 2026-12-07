@@ -27,6 +27,8 @@ import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
+from loguru import logger
+
 from config.features import TOOLS_TIMEOUTS
 
 # The shared sandbox contract is a hard dependency (the private probe helper
@@ -199,7 +201,8 @@ class BwrapBackend(SandboxBackend):
                 check=False,
             )
             ok = result.returncode == 0
-        except Exception:  # FileNotFoundError / TimeoutExpired / OSError, etc.
+        except Exception as exc:  # FileNotFoundError / TimeoutExpired / OSError, etc.
+            logger.warning("bwrap sandbox probe failed; sandbox unavailable this process: {}", exc)
             ok = False
         BwrapBackend._probe_cache = ok
         return ok

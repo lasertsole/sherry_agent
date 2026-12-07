@@ -1,3 +1,4 @@
+import { logUtil } from '~/utils/log';
 import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { isClient } from '~/utils/client';
@@ -163,7 +164,8 @@ export const useConnectionStore = defineStore('connection', () => {
     }
     try {
       backendStatus.value = (await checkHealth()).healthy ? 'ok' : 'down';
-    } catch {
+    } catch (e) {
+      logUtil.e('[connection] health probe failed:', e);
       backendStatus.value = 'down';
     }
   }

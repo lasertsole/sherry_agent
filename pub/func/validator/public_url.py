@@ -129,7 +129,9 @@ def is_public_url(url: str) -> bool:
         return False
 
     if _allow_private():
-        logger.debug("public-url guard disabled by SHERRY_ALLOW_PRIVATE_MEDIA_URLS: host={}", host)
+        logger.warning(
+            "SSRF guard disabled by SHERRY_ALLOW_PRIVATE_MEDIA_URLS; allowing private host={}", host
+        )
         return True
 
     return bool(resolve_public_addresses(host))

@@ -55,6 +55,8 @@ from collections.abc import Callable, Sequence
 from enum import Enum
 from pathlib import Path
 
+from loguru import logger
+
 from config.path import SESSIONS_DIR, TEMP_DIR, is_safe_session_segment
 
 __all__ = [
@@ -363,8 +365,9 @@ def get_backend(policy: SandboxPolicy) -> SandboxBackend | None:
     if factory is not None:
         try:
             backend = factory()
-        except ImportError:
+        except ImportError as exc:
             # Lazy import failure degrades to "sandbox unavailable".
+            logger.error("sandbox backend '{}' import failed; isolation disabled: {}", system, exc)
             backend = None
 
     if backend is not None and backend.probe():

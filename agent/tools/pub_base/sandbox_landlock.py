@@ -290,7 +290,8 @@ class LandlockBackend(SandboxBackend):
                         check=False,
                     )
                     ok = result.returncode == 0
-            except Exception:  # noqa: BLE001 - any probe failure means unavailable
+            except Exception as exc:  # noqa: BLE001 - any probe failure means unavailable
+                logger.warning("landlock smoke-test failed; sandbox unavailable (cached): {}", exc)
                 ok = False
         LandlockBackend._probe_cache = ok
         return ok

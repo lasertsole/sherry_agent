@@ -125,7 +125,7 @@ class ImageGenerationTool(BaseTool):
                 output_compression=output_compression,
             )
         except TTIError as error:
-            logger.info("image generation failed: {}", error)
+            logger.warning("image generation failed ({}): {}", type(error).__name__, error)
             return f"Error: image generation failed: {error}"
         except Exception as error:  # noqa: BLE001 - the tool boundary returns text
             logger.exception("image generation crashed")

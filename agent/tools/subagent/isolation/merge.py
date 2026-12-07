@@ -161,8 +161,8 @@ def _record_interface_change(
         )
         if delta is not None and (delta.has_changes or delta.error):
             report.interface_changes.append(delta)
-    except Exception:  # noqa: S110 — fail-open on purpose: never break a merge
-        pass
+    except Exception as exc:  # noqa: S110 — fail-open on purpose: never break a merge
+        logger.warning("interface-diff failed during merge; change omitted from report: {}", exc)
 
 
 def merge_isolated_workspace(

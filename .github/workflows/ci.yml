@@ -61,6 +61,20 @@ jobs:
               - 'AGENTS/**'
               - 'TODO/**'
 
+  # Version drift guard: tauri.conf.json, Cargo.toml and Cargo.lock must agree.
+  # Release tags are checked against this value in desktop-build.yml. See
+  # VERSIONING.md.
+  version:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/version.mjs check
+
   test:
     name: Hermetic tests (split runner)
     needs: changes

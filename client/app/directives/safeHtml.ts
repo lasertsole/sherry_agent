@@ -276,7 +276,7 @@ async function enhance(el: HTMLElement): Promise<void> {
       if (pre) code.parentElement?.replaceWith(pre);
     } catch (error) {
       // fail-open: the original plain block stays
-      logUtil.w('[v-safe-html] enhance failed for block:', lang, error);
+      logUtil.e('[v-safe-html] enhance failed for block:', lang, error);
     }
   }
 }

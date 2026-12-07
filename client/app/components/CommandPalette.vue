@@ -82,6 +82,7 @@
 </template>
 
 <script lang="ts" setup>
+import { logUtil } from '~/utils/log';
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
@@ -137,8 +138,8 @@ const flatResults = computed<ScoredCommand[]>(() =>
  */
 function execute(entry: CommandEntry): void {
   visible.value = false;
-  void Promise.resolve(entry.handler()).catch(() => {
-    // A failed command is the handler's own concern (it toasts); the palette just closes.
+  void Promise.resolve(entry.handler()).catch((e: unknown) => {
+    logUtil.e('[CommandPalette] command failed:', entry.id, e);
   });
   void recordCommandHistory(entry);
 }
@@ -195,8 +196,14 @@ async function refreshDynamic(): Promise<void> {
   const [skills, sessions] = await Promise.all([
     listSkills()
       .then(result => result.skills)
-      .catch(() => []),
-    getSessionList().catch(() => [])
+      .catch((e: unknown) => {
+        logUtil.e('[CommandPalette] listSkills failed:', e);
+        return [];
+      }),
+    getSessionList().catch((e: unknown) => {
+      logUtil.e('[CommandPalette] getSessionList failed:', e);
+      return [];
+    })
   ]);
   const skillEntries: CommandEntry[] = skills.map(skill => ({
     id: `skill.${skill.name}`,

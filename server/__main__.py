@@ -83,7 +83,10 @@ def _graceful_exit_after_signal(signum: int, _frame: object) -> None:
 
             mark_clean_exit()
         except Exception:  # noqa: BLE001 - teardown must never block the exit
-            logger.debug("shutdown: clean-exit marker skipped", exc_info=True)
+            logger.warning(
+                "shutdown: could not write clean-exit marker (next boot may be treated as crash)",
+                exc_info=True,
+            )
         try:
             logger.complete()
         except Exception:  # noqa: BLE001 - logging is advisory at exit

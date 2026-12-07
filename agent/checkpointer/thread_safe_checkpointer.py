@@ -29,7 +29,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import aiosqlite
-import contextlib
 
 from agent.checkpointer.pragmas import connect_with_busy_timeout
 from langchain_core.runnables import RunnableConfig
@@ -288,8 +287,10 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
             # Close the generator BEFORE the loop: its `finally` blocks are
             # coroutines that need a loop to run (an abandoned generator would
             # otherwise be finalized against a closed loop).
-            with contextlib.suppress(Exception):
+            try:
                 loop.run_until_complete(aiter_.aclose())
+            except Exception as exc:
+                logger.warning("checkpointer aclose failed during sync teardown: {}", exc)
             loop.close()
 
     def put(

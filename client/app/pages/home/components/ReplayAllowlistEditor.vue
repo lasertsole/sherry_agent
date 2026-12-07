@@ -48,7 +48,7 @@ async function load(): Promise<void> {
   try {
     entries.value = await readSherryList('regression_gate_allowed_executables');
   } catch (e) {
-    logUtil.w('[ReplayAllowlist] read failed:', e);
+    logUtil.e('[ReplayAllowlist] read failed:', e);
     error.value = t('config.sherry.allowlist.loadFailed');
   } finally {
     loading.value = false;
@@ -64,7 +64,7 @@ async function save(): Promise<void> {
   try {
     entries.value = await writeSherryList('regression_gate_allowed_executables', entries.value);
   } catch (e) {
-    logUtil.w('[ReplayAllowlist] write failed:', e);
+    logUtil.e('[ReplayAllowlist] write failed:', e);
     error.value = t('config.sherry.allowlist.saveFailed');
   } finally {
     saving.value = false;

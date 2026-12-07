@@ -541,7 +541,7 @@ async def _run_skill_review(session_id: str) -> None:
                     reset_current_write_origin(token)
 
             text = _last_ai_text(res)
-            logger.debug("skill review attempt {}/{} result: {}", attempt, attempts, text[:2000])
+            logger.debug("skill review attempt {}/{} result_len={}", attempt, attempts, len(text))
             after = snapshot_auto_skills()
             judgement = await judge_skill_update(
                 render_context,

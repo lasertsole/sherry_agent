@@ -232,7 +232,8 @@ async def login(request: web.Request) -> web.Response:
         return _json(403, {"success": False, "error": "csrf_rejected"})
     try:
         body = await request.json()
-    except Exception:
+    except Exception as exc:
+        logger.debug("ingress: rejected invalid JSON body: {}", exc)
         return _json(400, {"success": False, "error": "invalid_json"})
     if not isinstance(body, dict):
         return _json(400, {"success": False, "error": "invalid_json"})
@@ -454,7 +455,8 @@ async def account(request: web.Request) -> web.Response:
         return _json(401, {"success": False, "error": "not_authenticated"})
     try:
         body = await request.json()
-    except Exception:
+    except Exception as exc:
+        logger.debug("ingress: rejected invalid JSON body: {}", exc)
         return _json(400, {"success": False, "error": "invalid_json"})
     if not isinstance(body, dict):
         return _json(400, {"success": False, "error": "invalid_json"})
@@ -579,7 +581,8 @@ async def select_tenant(request: web.Request) -> web.Response:
         return _json(401, {"success": False, "error": "not_authenticated"})
     try:
         body = await request.json()
-    except Exception:
+    except Exception as exc:
+        logger.debug("ingress: rejected invalid JSON body: {}", exc)
         return _json(400, {"success": False, "error": "invalid_json"})
     if not isinstance(body, dict):
         return _json(400, {"success": False, "error": "invalid_json"})

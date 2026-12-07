@@ -26,7 +26,7 @@ from .knowledge_store import KnowledgeStore, Layer
 
 def _deny(action: str, plan_name: str, session_id: str) -> str:
     """Diagnosable denial: names both the plan and the reason."""
-    logger.debug(
+    logger.warning(
         "knowledge {} denied for plan '{}': not associated with session '{}'",
         action,
         plan_name,
@@ -42,7 +42,7 @@ def _deny(action: str, plan_name: str, session_id: str) -> str:
 
 def _deny_missing_session(action: str) -> str:
     """Denial when the graph state carried no session_id at all."""
-    logger.debug("knowledge {} denied: no session_id available in state", action)
+    logger.warning("knowledge {} denied: no session_id available in state", action)
     return (
         f"Error: knowledge {action} denied: no session_id is available, so plan "
         "ownership cannot be verified."

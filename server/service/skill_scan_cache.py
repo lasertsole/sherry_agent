@@ -77,8 +77,8 @@ def _cli_version_fingerprint(exe: str) -> str:
         first_line = version.splitlines()[0].strip() if version else ""
         if first_line:
             return first_line
-    except Exception:  # noqa: S110
-        pass
+    except Exception as exc:  # noqa: S110
+        logger.debug("skill version probe failed for {}; falling back to mtime: {}", exe, exc)
     try:
         st = os.stat(exe)
         return f"{st.st_mtime}:{st.st_size}"

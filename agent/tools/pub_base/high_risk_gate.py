@@ -105,7 +105,9 @@ def resolve_approval_scope(session_id: str) -> str:
         if isinstance(parent, str) and parent.strip():
             return parent.strip()
     except Exception:  # noqa: BLE001 - a missing register keeps the given session
-        logger.debug("high-risk gate: approval scope lookup failed", exc_info=True)
+        logger.warning(
+            "high-risk gate: approval scope/HITL flags lookup failed; failing open", exc_info=True
+        )
     return session_id
 
 
@@ -121,7 +123,9 @@ def hitl_flags(session_id: str) -> tuple[bool, bool]:
         config = HITLConfig()
         return is_yolo_mode(config, session_id), is_confirm_all_mode(config, session_id)
     except Exception:  # noqa: BLE001 - the guard must never break a turn
-        logger.debug("high-risk gate: HITL flag lookup failed", exc_info=True)
+        logger.warning(
+            "high-risk gate: approval scope/HITL flags lookup failed; failing open", exc_info=True
+        )
         return False, False
 
 
@@ -132,12 +136,14 @@ def keyword_approved(
     digest = args_hash(tool_name, args)
     try:
         from runtime import StateKey, state_register_mem
-    except Exception:  # noqa: BLE001 - no register means no approvals
+    except Exception as exc:  # noqa: BLE001 - no register means no approvals
+        logger.error("high-risk approval lookup failed; tool treated as UNAPPROVED: {}", exc)
         return False
     for owner in (scope, session_id):
         try:
             approvals = state_register_mem.get_state(owner, StateKey.KEYWORD_APPROVALS, []) or []
-        except Exception:  # noqa: BLE001 - fail-open to "not approved"
+        except Exception as exc:  # noqa: BLE001 - fail-open to "not approved"
+            logger.error("high-risk approval lookup failed; tool treated as UNAPPROVED: {}", exc)
             continue
         if not isinstance(approvals, list):
             continue

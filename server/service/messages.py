@@ -411,10 +411,9 @@ class _TurnLogMixin:
 
     def _log_failed(self, elapsed: float, exc: Exception) -> None:
         suffix = f", duration={elapsed:.2f}s" if self._log_failed_duration else ""
-        logger.error(
-            f"{self._log_label} failed: session_id={self.session_id}{suffix}, error={str(exc)}"
+        logger.opt(exception=exc).error(
+            "{} failed: session_id={}{}", self._log_label, self.session_id, suffix
         )
-        logger.exception(exc)
 
 
 class _TextContinuationMixin:

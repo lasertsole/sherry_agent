@@ -345,7 +345,7 @@ const handleDeleteSession = async (id: string) => {
     }
     const ok = await clearSession(id);
     if (!ok) {
-      logUtil.w('[handleDeleteSession] Failed to delete session, keeping list item:', id);
+      logUtil.e('[handleDeleteSession] Failed to delete session, keeping list item:', id);
       return;
     }
     for (const childSid of sideChatChildren) {
@@ -375,7 +375,7 @@ const handleDeleteSession = async (id: string) => {
       router.push(localePath('/home'));
     }
   } catch (error) {
-    logUtil.w('[handleDeleteSession] Exception deleting session, keeping list item:', id, error);
+    logUtil.e('[handleDeleteSession] Exception deleting session, keeping list item:', id, error);
   } finally {
     deletingSessionIds.value.delete(id);
   }

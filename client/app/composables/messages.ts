@@ -173,7 +173,8 @@ async function fetchHistoryPage(
     await cacheMessages(fetched);
 
     return { messages: mergeDedup(cached, fetched), activeTurn };
-  } catch {
+  } catch (e) {
+    logUtil.e('[messages] history fetch failed, using cache:', session_id, e);
     // When the server request fails, fall back to returning the local cache to guarantee offline availability
     return { messages: cached, activeTurn: null };
   }
@@ -359,7 +360,7 @@ export async function getPendingInterrupt(session_id: string): Promise<HitlInter
   } catch (error) {
     // When the request fails (the session may have been cleared / the backend is not running),
     // silently treat it as no interrupt and do not block chat.
-    logUtil.w('[getPendingInterrupt] Failed to query pending approval interrupt:', error);
+    logUtil.e('[getPendingInterrupt] Failed to query pending approval interrupt:', error);
     return null;
   }
 }
