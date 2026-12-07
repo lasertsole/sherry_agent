@@ -51,6 +51,7 @@ jobs:
               - '!wiki/**'
               - '!README*.md'
               - '!AGENTS.md'
+              - '!AGENTS/**'
               - '!TODO/**'
             docs:
               - 'wiki/**'
