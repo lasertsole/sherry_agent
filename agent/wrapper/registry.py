@@ -16,6 +16,7 @@ reproduce the historical hardcoded chain in ``agent/core.py``:
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import cast
 
 from langgraph.graph.state import CompiledStateGraph
 
@@ -29,12 +30,19 @@ GraphWrapperFactory = Callable[[CompiledStateGraph], CompiledStateGraph]
 
 def _default_repetition_guard(inner: CompiledStateGraph) -> CompiledStateGraph:
     """Innermost default: stream-level repetition interception."""
-    return RepetitionGuardWrapper(inner, phantom_stream_guard=True)
+    # The wrappers are transparent proxies: they forward every attribute to the
+    # inner graph (``__getattr__``) and re-implement ``astream`` / ``ainvoke``,
+    # so they ARE the graph for every caller. ``cast`` records that at the one
+    # boundary where a proxy is handed back as the compiled graph.
+    return cast("CompiledStateGraph", RepetitionGuardWrapper(inner, phantom_stream_guard=True))
 
 
 def _default_context_limit(inner: CompiledStateGraph) -> CompiledStateGraph:
     """Outermost default: context-window guard over the repetition guard."""
-    return ContextLimitGuardWrapper(inner, context_window=main_llm_max_tokens)
+    return cast(
+        "CompiledStateGraph",
+        ContextLimitGuardWrapper(inner, context_window=main_llm_max_tokens),
+    )
 
 
 _DEFAULT_GRAPH_WRAPPER_FACTORIES: tuple[GraphWrapperFactory, ...] = (

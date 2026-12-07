@@ -24,9 +24,9 @@ Usage
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import aiosqlite
 import contextlib
@@ -39,8 +39,8 @@ from langgraph.checkpoint.base import (
     CheckpointMetadata,
     CheckpointTuple,
     DeltaChannelHistory,
-    SerializerProtocol,
 )
+from langgraph.checkpoint.serde.base import SerializerProtocol
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from loguru import logger
@@ -117,7 +117,7 @@ async def aclean_all_checkpoints() -> dict[str, int]:
                 "  FROM checkpoints"
                 ") WHERE rn = 1"
             )
-            keep_rows = await cursor.fetchall()
+            keep_rows = list(await cursor.fetchall())
             await cursor.close()
 
             total_kept = len(keep_rows)
@@ -272,7 +272,12 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
     ) -> Iterator[CheckpointTuple]:
         self._raise_if_has_running_loop("list")
         loop = asyncio.new_event_loop()
-        aiter_ = self.alist(config, filter=filter, before=before, limit=limit)
+        # ``alist`` is an async generator at runtime; the parent types it as a
+        # plain ``AsyncIterator``, which carries no ``aclose`` for the teardown.
+        aiter_ = cast(
+            "AsyncGenerator[CheckpointTuple]",
+            self.alist(config, filter=filter, before=before, limit=limit),
+        )
         try:
             while True:
                 try:

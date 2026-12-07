@@ -109,11 +109,13 @@ class ContextLimitGuardWrapper:
     # ------------------------------------------------------------------
     # Streaming interception (astream)
     # ------------------------------------------------------------------
-    async def astream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[tuple]:
+    async def astream(self, *args: Any, **kwargs: Any) -> AsyncGenerator[Any]:
         """Intercepted streaming: usage capture + force-compress + output budget.
 
         Accepts the same arguments as ``CompiledStateGraph.astream`` and
-        yields the same ``(mode, data)`` chunk format.
+        yields the same ``(mode, data)`` chunk format (``Any`` because the
+        shapes are pass-through: langgraph yields ``StreamPart`` objects and
+        tuples depending on ``stream_mode``).
         """
         input_ = args[0] if args else kwargs.get("input")
         config = args[1] if len(args) > 1 else kwargs.get("config")
@@ -130,7 +132,8 @@ class ContextLimitGuardWrapper:
                 yield chunk
                 continue
 
-            mode, data = chunk[0], chunk[1]
+            chunk_tuple: Any = chunk
+            mode, data = chunk_tuple[0], chunk_tuple[1]
 
             if mode == "messages":
                 if not (isinstance(data, (tuple, list)) and len(data) >= 2):

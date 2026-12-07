@@ -370,11 +370,11 @@ async def truncate_messages_after_turn(
         if cut_index is None:
             return -1
 
-        removals = [
-            RemoveMessage(id=message.id)
-            for message in messages[cut_index:]
-            if getattr(message, "id", None)
-        ]
+        removals: list[RemoveMessage] = []
+        for message in messages[cut_index:]:
+            message_id = getattr(message, "id", None)
+            if message_id:
+                removals.append(RemoveMessage(id=message_id))
         if not removals:
             return 0
         await resolved.aupdate_state(
