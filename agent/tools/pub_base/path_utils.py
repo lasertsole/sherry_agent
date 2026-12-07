@@ -8,7 +8,7 @@ import os
 
 from loguru import logger
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from langchain.agents.middleware.human_in_the_loop import HITLRequest
@@ -705,6 +705,7 @@ def _external_access_prompt(resolved: Path, project_root: Path, action_desc: str
     """The approval card for one external path (options + review config)."""
     from langchain.agents.middleware.human_in_the_loop import (
         ActionRequest,
+        DecisionType,
         HITLRequest,
         ReviewConfig,
     )
@@ -727,7 +728,10 @@ def _external_access_prompt(resolved: Path, project_root: Path, action_desc: str
     )
     review_config = ReviewConfig(
         action_name="external_file_access",
-        allowed_decisions=["approve", "approve_dir", "yolo", "reject"],
+        # ``approve_dir`` / ``yolo`` are this app's own decision ids: the HITL
+        # interrupt forwards any id outside langchain's DecisionType literal to
+        # the approval handler unchanged.
+        allowed_decisions=cast("list[DecisionType]", ["approve", "approve_dir", "yolo", "reject"]),
     )
     return HITLRequest(
         action_requests=[action_request],

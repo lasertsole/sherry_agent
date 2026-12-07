@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from typing import Any, override
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -82,8 +83,8 @@ class AmendIntentTool(BaseTool):
         "this ONLY for a genuinely misjudged intent: if the work SCOPE changed "
         "instead, call enter_plan_mode(replan=True)."
     )
-    args_schema: type[BaseModel] = AmendIntentInput
-    metadata: dict = {
+    args_schema: ArgsSchema | None = AmendIntentInput
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "idempotent": False,

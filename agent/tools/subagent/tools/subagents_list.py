@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from ..control import build_subagent_list
 from ..spawn.privilege import resolve_caller_session_key
 
@@ -17,7 +18,7 @@ class SubagentsListTool(BaseTool):
 
     name: str = "subagents_list"
     description: str = "List active and recent subagent runs for the current session."
-    args_schema: type = SubagentsListSchema
+    args_schema: ArgsSchema | None = SubagentsListSchema
 
     session_id: str = ""
 

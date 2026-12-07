@@ -29,27 +29,14 @@ from pathlib import Path
 
 from config.features import TOOLS_TIMEOUTS
 
-try:  # Prefer the shared contract; fall back to a local ABC shape if it is unavailable
-    from agent.tools.pub_base.sandbox import SandboxBackend, normalize_writable_roots
-except ImportError:  # pragma: no cover
-    from abc import ABC, abstractmethod
-
-    class SandboxBackend(ABC):
-        """Local ABC-shaped fallback mirroring agent.tools.pub_base.sandbox contract."""
-
-        @abstractmethod
-        def probe(self) -> bool: ...
-
-        @abstractmethod
-        def wrap(
-            self, cmd: list[str], env: dict, writable_roots, *, allow_network: bool = False
-        ) -> tuple[list[str], dict]: ...
-
-    def normalize_writable_roots(writable_roots):  # type: ignore[misc]
-        raise RuntimeError("the shared sandbox contract is unavailable")
-
-
-from agent.tools.pub_base.sandbox import _sensitive_read_paths  # noqa: E402
+# The shared sandbox contract is a hard dependency (the private probe helper
+# below comes from the same module), so the old "local ABC shape if the import
+# fails" fallback was unreachable and is gone.
+from agent.tools.pub_base.sandbox import (  # noqa: E402
+    SandboxBackend,
+    _sensitive_read_paths,
+    normalize_writable_roots,
+)
 
 # Probe smoke-test timeout (seconds), bound to the feature registry.
 _PROBE_TIMEOUT_SECONDS = TOOLS_TIMEOUTS["sandbox_bwrap_probe_timeout_seconds"]

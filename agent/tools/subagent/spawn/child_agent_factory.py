@@ -10,6 +10,7 @@ session-level context binding.
 import os
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from ..config import get_config
@@ -72,7 +73,7 @@ def _effective_child_deny(run: SubagentRunRecord) -> list[str]:
     return effective_deny
 
 
-def _bind_child_run_context(run: SubagentRunRecord) -> dict:
+def _bind_child_run_context(run: SubagentRunRecord) -> RunnableConfig:
     """Build the child's LangGraph config and bind its session-level context.
 
     Sets the thinking tag, pins the child's project directory (the register is
@@ -107,7 +108,7 @@ def _bind_child_run_context(run: SubagentRunRecord) -> dict:
     state_register_mem.set_state(
         run.child_session_key,
         StateKey.REQUESTER_SESSION_KEY,
-        normalize_session_key(run.spawned_by),
+        normalize_session_key(run.spawned_by or ""),
     )
     state_register_mem.set_state(run.child_session_key, StateKey.CALLER_SCOPE, "subagent")
 
@@ -463,7 +464,8 @@ class _ProfileResolver(_ModelResolver):
         if not (model_profile and model_profile.get("model")):
             return None
         try:
-            from models import build_main_llm_for_profile
+            # lazy re-export resolved through models/__init__.__getattr__
+            from models import build_main_llm_for_profile  # pyright: ignore[reportAttributeAccessIssue]
 
             profile_kwargs: dict[str, Any] = {
                 "provider": model_profile.get("provider"),
@@ -497,7 +499,8 @@ class _OverrideResolver(_ModelResolver):
         if not model_override:
             return None
         try:
-            from models import build_llm_by_name
+            # lazy re-export resolved through models/__init__.__getattr__
+            from models import build_llm_by_name  # pyright: ignore[reportAttributeAccessIssue]
 
             return build_llm_by_name(model_override)
         except (ImportError, AttributeError):
@@ -861,6 +864,6 @@ async def _build_child_agent(
     # stale connection in the pool until the run ends. Set on the OUTER wrapper
     # (a plain class with __dict__), not the CompiledStateGraph — the wrapper's
     # __getattr__ also proxies it, but setting here avoids relying on that.
-    child_agent._sherry_model = agent_llm
+    setattr(child_agent, "_sherry_model", agent_llm)
 
     return child_agent

@@ -21,7 +21,9 @@ from __future__ import annotations
 import atexit
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 from config.features import LSP
 
@@ -60,7 +62,7 @@ class LspServerManager:
         language: str,
         cwd: str,
         binary_path: str,
-        spec: dict | None = None,
+        spec: Mapping[str, Any] | None = None,
     ) -> tuple[LSPClient | None, str]:
         """Return a started client for ``(language, cwd)``, starting one if needed.
 

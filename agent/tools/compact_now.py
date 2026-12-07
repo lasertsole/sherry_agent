@@ -11,7 +11,10 @@ from __future__ import annotations
 
 import json
 
+from typing import Any
+
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
 
 from agent.tools.pub_base import SessionId
@@ -39,8 +42,8 @@ class CompactNowTool(BaseTool):
         "the context); never call it on your own initiative. It queues one compaction for "
         "the next model call and returns immediately."
     )
-    args_schema: type[BaseModel] = CompactNowInput
-    metadata: dict = {
+    args_schema: ArgsSchema | None = CompactNowInput
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "compactable": False,

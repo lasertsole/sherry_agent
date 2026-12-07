@@ -41,6 +41,7 @@ import sys
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Literal
 
 from loguru import logger
 
@@ -213,7 +214,7 @@ _LOADER_SRC = _LOADER_SRC.replace("_LL_NO_NEW_PRIVS", str(_PR_SET_NO_NEW_PRIVS))
 
 #: The ABI probe is process-stable (the kernel does not change under us);
 #: cache it so a per-call backend build does not re-pay the syscall.
-_ABI_CACHE: int | None | False = None
+_ABI_CACHE: int | None | Literal[False] = None
 
 
 def _probe_abi() -> int:

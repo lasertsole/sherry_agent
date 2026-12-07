@@ -72,8 +72,7 @@ def resolve_run_timeout_for_requester(
     fail-fast floor.
     """
     cfg = get_config()
-    explicit = timeout is not None and timeout > 0
-    if explicit:
+    if timeout is not None and timeout > 0:
         base = float(timeout)
     else:
         parent = _requester_run(requester_session_key)

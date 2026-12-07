@@ -6,6 +6,7 @@ import json
 from typing import Any, Literal
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
 
 from agent.tools.pub_base import SessionId, resolve_tool_session_id
@@ -51,8 +52,8 @@ class WorkflowReplayTool(BaseTool):
         "replay a known plan; ordinary new work should use TaskFlow. `status` is "
         "read-only; `compile` writes a skill script; `replay` may run leaves."
     )
-    args_schema: type[BaseModel] = WorkflowReplayInput
-    metadata: dict = {
+    args_schema: ArgsSchema | None = WorkflowReplayInput
+    metadata: dict[str, Any] | None = {
         "scope": "main_only",
         "concurrent_safe": False,
         "compactable": False,

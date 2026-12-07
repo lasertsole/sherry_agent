@@ -25,6 +25,8 @@ def _record_shell_writes(session_id: str) -> None:
         from agent.tools.pub_base.shadow_git import diff_changed_paths
 
         root = session_workspace_root(session)
+        if root is None:
+            return
         for relative in diff_changed_paths(root):
             mark_evidence_stale(str(root / relative), session)
     except Exception as exc:  # noqa: BLE001 - never fail the command over bookkeeping

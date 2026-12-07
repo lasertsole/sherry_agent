@@ -7,7 +7,7 @@ and optionally attaches a fresh screenshot after a state-changing verb.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents.middleware.human_in_the_loop import (
     ActionRequest,
@@ -15,6 +15,7 @@ from langchain.agents.middleware.human_in_the_loop import (
     ReviewConfig,
 )
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 
@@ -113,6 +114,13 @@ class DesktopInput(BaseModel):
     session_id: SessionId = ""
 
 
+def _require_int(value: Any) -> int:
+    """An element index from the model payload (required by the action schema)."""
+    if value is None:
+        raise ValueError("index is required for this desktop action")
+    return int(value)
+
+
 def _missing(value: Any) -> bool:
     return value is None or (isinstance(value, str) and not value.strip())
 
@@ -131,8 +139,8 @@ class DesktopToolMerged(BaseTool):
         "check_state→app,index (+state_target). Read get_state/screenshot before "
         "acting and verify after. Requires system accessibility permission on macOS."
     )
-    args_schema: type[BaseModel] = DesktopInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = DesktopInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     def _run(self, *args: Any, **kwargs: Any) -> str:
         raise RuntimeError("desktop tools are asynchronous — invoke them through the agent graph")
@@ -225,7 +233,9 @@ class DesktopToolMerged(BaseTool):
             captured = await service.screenshot(
                 app,
                 window_id,
-                tuple(int(v) for v in region) if region else None,
+                cast("tuple[int, int, int, int]", tuple(int(v) for v in region))
+                if region
+                else None,
                 float(kwargs.get("scale", 1.0)),
             )
             if isinstance(captured, tuple):
@@ -276,10 +286,12 @@ class DesktopToolMerged(BaseTool):
                 kwargs.get("y"),
             )
         if action == "set_value":
-            return await service.set_value(str(app), int(index), str(kwargs.get("value", "")))
+            return await service.set_value(
+                str(app), _require_int(index), str(kwargs.get("value", ""))
+            )
         if action == "check_state":
             return await service.check_state(
-                str(app), int(index), str(kwargs.get("state_target", "visible"))
+                str(app), _require_int(index), str(kwargs.get("state_target", "visible"))
             )
         raise ValueError(f"unsupported desktop action {action!r}")
 

@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from ..config import get_config
 
 
@@ -16,7 +17,7 @@ class AgentsListTool(BaseTool):
 
     name: str = "agents_list"
     description: str = "List available agent IDs that can be used as targets for sessions_spawn."
-    args_schema: type = AgentsListSchema
+    args_schema: ArgsSchema | None = AgentsListSchema
 
     def _run(self, **kwargs) -> str:
         raise NotImplementedError("Use async version")

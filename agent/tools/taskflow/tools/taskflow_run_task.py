@@ -231,6 +231,7 @@ async def taskflow_run_task(
         flow_child_session_key=child_session_key,
     )
     if updated is None:
+        assert error is not None
         return error
 
     return (

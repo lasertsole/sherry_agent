@@ -21,8 +21,11 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
+
+from agent.tools.pub_base.tool_utils import instantiate_tool
 
 from config.features.agent_side import (
     CODE_INTEL,
@@ -122,7 +125,7 @@ class _CodeIntelTool(BaseTool):
         """The project directory this call runs against (see :func:`root_for_call`)."""
         return root_for_call(self._explicit_root, self._session_id, self._root)
 
-    def _run(self, **kwargs: Any) -> str:  # pragma: no cover - overridden
+    def _run(self, *args: Any, **kwargs: Any) -> str:  # pragma: no cover - overridden
         raise NotImplementedError
 
     async def _arun(self, **kwargs: Any) -> str:
@@ -144,14 +147,14 @@ class ExploreTool(_CodeIntelTool):
         "what calls it. Falls back to terminal when no symbol matches. "
         'Example: explore("database connection pooling")'
     )
-    args_schema: type[BaseModel] = ExploreInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = ExploreInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "code explore",
     }
 
-    def _run(self, query: str) -> str:
+    def _run(self, query: str, **kwargs: Any) -> str:
         result = self._engine.explore(query, self._session_root())
         return self._json(_explore_payload(result))
 
@@ -165,14 +168,14 @@ class CallersTool(_CodeIntelTool):
         "Returns caller name, file, line, and the call site line. "
         'Example: callers("built_agent")'
     )
-    args_schema: type[BaseModel] = CallersInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = CallersInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "callers",
     }
 
-    def _run(self, symbol: str) -> str:
+    def _run(self, symbol: str, **kwargs: Any) -> str:
         rows = self._engine.callers(symbol, self._session_root())
         return self._json(_callers_payload(symbol, rows))
 
@@ -186,14 +189,14 @@ class CalleesTool(_CodeIntelTool):
         "Returns callee name, resolved target file/line when known, and the call site line. "
         'Example: callees("built_agent")'
     )
-    args_schema: type[BaseModel] = CalleesInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = CalleesInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "callees",
     }
 
-    def _run(self, symbol: str) -> str:
+    def _run(self, symbol: str, **kwargs: Any) -> str:
         rows = self._engine.callees(symbol, self._session_root())
         return self._json(_callees_payload(symbol, rows))
 
@@ -210,14 +213,14 @@ class ImpactTool(_CodeIntelTool):
         "edge label on the path), not a standalone match. "
         'Example: impact("build_main_tools")'
     )
-    args_schema: type[BaseModel] = ImpactInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = ImpactInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "impact",
     }
 
-    def _run(self, symbol: str) -> str:
+    def _run(self, symbol: str, **kwargs: Any) -> str:
         result = self._engine.impact(symbol, self._session_root())
         return self._json(_impact_payload(result))
 
@@ -234,14 +237,14 @@ class PathTool(_CodeIntelTool):
         "questions and cross-module dependency chains. "
         'Example: path("UserService", "DatabasePool")'
     )
-    args_schema: type[BaseModel] = PathInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = PathInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "path",
     }
 
-    def _run(self, symbol_a: str, symbol_b: str) -> str:
+    def _run(self, symbol_a: str, symbol_b: str, **kwargs: Any) -> str:
         result = self._engine.path(symbol_a, symbol_b, self._session_root())
         return self._json(_path_payload(result))
 
@@ -407,11 +410,11 @@ def build_code_intel_tools(
         return []
     resolved_root = resolve_root()
     tools: list[BaseTool] = [
-        ExploreTool(engine, cfg, resolved_root, session_id, explicit_root),
-        CallersTool(engine, cfg, resolved_root, session_id, explicit_root),
-        CalleesTool(engine, cfg, resolved_root, session_id, explicit_root),
-        ImpactTool(engine, cfg, resolved_root, session_id, explicit_root),
-        PathTool(engine, cfg, resolved_root, session_id, explicit_root),
+        instantiate_tool(ExploreTool, engine, cfg, resolved_root, session_id, explicit_root),
+        instantiate_tool(CallersTool, engine, cfg, resolved_root, session_id, explicit_root),
+        instantiate_tool(CalleesTool, engine, cfg, resolved_root, session_id, explicit_root),
+        instantiate_tool(ImpactTool, engine, cfg, resolved_root, session_id, explicit_root),
+        instantiate_tool(PathTool, engine, cfg, resolved_root, session_id, explicit_root),
     ]
     sem_cfg = semantic_config or CODE_INTEL_SEMANTIC
     if not _semantic_enabled(sem_cfg, embed_model):

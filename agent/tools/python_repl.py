@@ -33,6 +33,7 @@ import subprocess
 from loguru import logger
 from pydantic import BaseModel
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from langchain_core.callbacks import CallbackManagerForToolRun, AsyncCallbackManagerForToolRun
 
 from config.path import ROOT_DIR
@@ -155,7 +156,7 @@ def _run_with_timeout(
     cwd: str | None = None,
     writable_roots: list[Path] | None = None,
     session_id: str = "",
-    proc_out: list[subprocess.Popen[bytes]] | None = None,
+    proc_out: list[subprocess.Popen[str]] | None = None,
     images_out: list[str] | None = None,
     **_kwargs: Any,
 ) -> tuple[str, bool]:
@@ -212,7 +213,7 @@ def _run_with_timeout(
                     "(HITL-gated when an operator is in scope)"
                 )
 
-    proc: subprocess.Popen[bytes] | None = None
+    proc: subprocess.Popen[str] | None = None
     # fd-direct-write (the terminal tool's contract): the caller's code may fork
     # grandchildren that inherit the write end — with pipes, an unbounded
     # ``communicate()`` after a kill would block until those grandchildren exit
@@ -252,6 +253,7 @@ def _run_with_timeout(
         discard_stdout_tmp(None, stdout_path)
         discard_stdout_tmp(None, stderr_path)
 
+    assert proc is not None  # spawned above; a failure would have raised
     if proc.returncode != 0:
         return f"Error: subprocess exited with code {proc.returncode}\n{stderr}", ran_sandboxed
 
@@ -336,7 +338,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
     #: The explicit schema (query only) — an auto-derived one would expose the
     #: internal ``sandbox`` parameter. Pinned byte-for-byte by
     #: ``tests/agent/tools/test_tool_schema_goldens.py``.
-    args_schema: type[BaseModel] = PythonReplInput
+    args_schema: ArgsSchema | None = PythonReplInput
 
     #: CLASS-level access keeps working through the same descriptor the terminal
     #: tool uses (langchain-core's ``tool_call_schema`` is an instance property).
@@ -398,7 +400,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         )
         session_cwd = _resolve_session_cwd(run_manager, session_id)
         bound_session = resolve_tool_session_id(session_id, run_manager)
-        proc_out: list[subprocess.Popen[bytes]] = []
+        proc_out: list[subprocess.Popen[str]] = []
         images: list[str] = []
         try:
             result, ran_sandboxed = await asyncio.to_thread(

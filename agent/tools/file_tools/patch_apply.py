@@ -135,7 +135,8 @@ def apply_hunks(content: str, hunks: tuple[Hunk, ...]) -> HunkApplication:
                 hint,
             )
         current = new_content
-        strategies.append(strategy)
+        if strategy is not None:
+            strategies.append(strategy)
     return HunkApplication(current, tuple(strategies))
 
 

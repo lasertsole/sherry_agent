@@ -5,11 +5,11 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.runnables import RunnableLambda
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from loguru import logger
 
 from agent.tools.subagent.ldw_shim import Roster, to_pydantic_model
@@ -156,7 +156,7 @@ def make_leaf_runnable(
         if progress and messages:
             text = getattr(messages[-1], "content", "")
             messages[-1] = HumanMessage(content=f"{text}\n\n{progress}")
-        cfg = dict(config or {})
+        cfg = cast("RunnableConfig", dict(config or {}))
         configurable = dict(cfg.get("configurable") or {})
         configurable["session_id"] = session_id
         cfg["configurable"] = configurable

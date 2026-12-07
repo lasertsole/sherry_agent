@@ -1,5 +1,7 @@
 """Sandbox guard mixin."""
 
+from typing import Any
+
 from langchain_core.tools import ToolException
 
 from agent.tools.pub_base.sandbox import SandboxPolicy, read_policy
@@ -10,7 +12,10 @@ class SandboxGuardMixin:
     sandbox policy. Subclasses must provide a ``metadata`` attribute
     (inherited from ``langchain_core.tools.BaseTool``)."""
 
-    metadata: dict  # provided by BaseTool
+    def _tool_metadata(self) -> dict[str, Any]:
+        """This tool's ``metadata`` mapping (``{}`` when unset or not a dict)."""
+        raw = getattr(self, "metadata", None)
+        return raw if isinstance(raw, dict) else {}
 
     def _deny_sandbox_bypass(self, sandbox: bool) -> None:
         """Guard sandbox=False calls: subagents are denied, REQUIRED denies all.
@@ -23,7 +28,7 @@ class SandboxGuardMixin:
         """
         if sandbox:
             return
-        metadata = self.metadata if isinstance(self.metadata, dict) else {}
+        metadata = self._tool_metadata()
         scope = metadata.get("caller_scope", "main")
         if scope != "main":
             raise ToolException(
@@ -56,7 +61,7 @@ class SandboxGuardMixin:
         """
         if not sandbox or read_policy() is not SandboxPolicy.AUTO:
             return
-        metadata = self.metadata if isinstance(self.metadata, dict) else {}
+        metadata = self._tool_metadata()
         scope = metadata.get("caller_scope", "main")
         if scope == "main":
             return

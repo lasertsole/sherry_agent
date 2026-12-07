@@ -212,7 +212,7 @@ def _signature_text(node: Node) -> str | None:
                 break
     if params is None:
         return None
-    text = " ".join(params.text.decode("utf-8", errors="replace").split())
+    text = " ".join((params.text or b"").decode("utf-8", errors="replace").split())
     returns = node.child_by_field_name("return_type")
     return f"{text} -> ret" if returns is not None else text
 

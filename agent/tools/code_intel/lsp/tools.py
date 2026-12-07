@@ -29,8 +29,11 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
+
+from agent.tools.pub_base.tool_utils import instantiate_tool
 
 from config.features import LSP
 from config.path import resolve_default_project_dir
@@ -125,7 +128,7 @@ class _LspTool(BaseTool):
 
         return session_workspace_root(self._session_id)
 
-    def _run(self, **kwargs: Any) -> str:  # pragma: no cover - overridden
+    def _run(self, *args: Any, **kwargs: Any) -> str:  # pragma: no cover - overridden
         raise NotImplementedError
 
     async def _arun(self, **kwargs: Any) -> str:
@@ -269,14 +272,14 @@ class LspGotoDefinitionTool(_LspTool):
         "line/character are 1-based. Returns the target location(s). "
         'Example: lsp_goto_definition("agent/core.py", 42, 5)'
     )
-    args_schema: type[BaseModel] = GotoDefinitionInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = GotoDefinitionInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "lsp goto",
     }
 
-    def _run(self, file_path: str, line: int, character: int) -> str:
+    def _run(self, file_path: str, line: int, character: int, **kwargs: Any) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
             return self._json({"error": error, "available": True})
@@ -332,14 +335,14 @@ class LspHoverTool(_LspTool):
         "missing server returns an install hint instead of raising. "
         'Example: lsp_hover("agent/core.py", 42, 5)'
     )
-    args_schema: type[BaseModel] = HoverInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = HoverInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp hover",
     }
 
-    def _run(self, file_path: str, line: int, character: int) -> str:
+    def _run(self, file_path: str, line: int, character: int, **kwargs: Any) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
             return self._json({"error": error, "available": True})
@@ -388,14 +391,14 @@ class LspFindReferencesTool(_LspTool):
         "type-aware result. line/character are 1-based. Returns reference locations. "
         'Example: lsp_find_references("agent/core.py", 42, 5)'
     )
-    args_schema: type[BaseModel] = FindReferencesInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = FindReferencesInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "lsp references",
     }
 
-    def _run(self, file_path: str, line: int, character: int) -> str:
+    def _run(self, file_path: str, line: int, character: int, **kwargs: Any) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
             return self._json({"error": error, "available": True})
@@ -439,26 +442,27 @@ class LspWorkspaceSymbolTool(_LspTool):
         "language to pick the server. "
         'Example: lsp_workspace_symbol("build_agent", file_path="agent/core.py")'
     )
-    args_schema: type[BaseModel] = WorkspaceSymbolInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = WorkspaceSymbolInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "lsp symbols",
     }
 
-    def _run(self, query: str, file_path: str = "", language: str = "") -> str:
+    def _run(self, query: str, file_path: str = "", language: str = "", **kwargs: Any) -> str:
         resolved: Path | None = None
         if file_path:
             resolved, error = _resolve_file(file_path, self._session_root())
             if error is not None:
                 return self._json({"error": error, "available": True})
         servers_view, cwd = self._effective_config()
-        language, error = self._resolve_language(
+        resolved_language, error = self._resolve_language(
             language, str(resolved) if resolved else "", servers_view.servers
         )
         if error is not None:
             return self._json({"error": error, "available": True})
-        assert language is not None
+        assert resolved_language is not None
+        language = resolved_language
 
         availability, message = check_lsp_availability(
             language, cwd, servers_view.servers, servers_view.enabled
@@ -495,14 +499,16 @@ class LspCallHierarchyTool(_LspTool):
         "direction='outgoing' lists callees. line/character are 1-based. "
         'Example: lsp_call_hierarchy("agent/core.py", 42, 5, direction="incoming")'
     )
-    args_schema: type[BaseModel] = CallHierarchyInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = CallHierarchyInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "lsp call hierarchy",
     }
 
-    def _run(self, file_path: str, line: int, character: int, direction: str = "incoming") -> str:
+    def _run(
+        self, file_path: str, line: int, character: int, direction: str = "incoming", **kwargs: Any
+    ) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
             return self._json({"error": error, "available": True})
@@ -558,8 +564,8 @@ class LspRenameTool(_LspTool):
         "dry_run=false to apply the edits inside the project. line/character are 1-based. "
         'Example: lsp_rename("agent/core.py", 42, 5, "run_agent", dry_run=true)'
     )
-    args_schema: type[BaseModel] = RenameInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = RenameInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp rename",
@@ -572,6 +578,7 @@ class LspRenameTool(_LspTool):
         character: int,
         new_name: str,
         dry_run: bool = True,
+        **kwargs: Any,
     ) -> str:
         if not new_name or not new_name.strip():
             return self._json({"error": "new_name must be a non-empty string", "available": True})
@@ -633,14 +640,14 @@ class LspDiagnosticsTool(_LspTool):
         "message, and 1-based range per diagnostic. "
         'Example: lsp_diagnostics("agent/core.py")'
     )
-    args_schema: type[BaseModel] = DiagnosticsInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = DiagnosticsInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": True,
         "prune_summary": "lsp diagnostics",
     }
 
-    def _run(self, file_path: str, timeout_s: float | None = None) -> str:
+    def _run(self, file_path: str, timeout_s: float | None = None, **kwargs: Any) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
             return self._json({"error": error, "available": True})
@@ -702,8 +709,8 @@ class LspFormatTool(_LspTool):
         "file was formatted when it was not. "
         'Example: lsp_format("agent/core.py", write=false)'
     )
-    args_schema: type[BaseModel] = FormatInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = FormatInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp format",
@@ -717,6 +724,7 @@ class LspFormatTool(_LspTool):
         end_line: int | None = None,
         end_character: int | None = None,
         write: bool = False,
+        **kwargs: Any,
     ) -> str:
         resolved, error = _resolve_file(file_path, self._session_root())
         if error is not None:
@@ -743,9 +751,13 @@ class LspFormatTool(_LspTool):
         if open_error is not None:
             return self._json({"error": open_error, "available": True})
 
-        range_args = (start_line, start_character, end_line, end_character)
         options = {"tabSize": 4, "insertSpaces": True}
-        if all(value is not None for value in range_args):
+        if (
+            start_line is not None
+            and start_character is not None
+            and end_line is not None
+            and end_character is not None
+        ):
             method = "textDocument/rangeFormatting"
             params: dict[str, Any] = {
                 "textDocument": {"uri": path_to_uri(str(resolved))},
@@ -814,14 +826,14 @@ class LspStatusTool(_LspTool):
         "whether a server is currently running. No language server is started by this "
         "tool. Example: lsp_status()"
     )
-    args_schema: type[BaseModel] = StatusInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = StatusInput
+    metadata: dict[str, Any] | None = {
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp status",
     }
 
-    def _run(self) -> str:
+    def _run(self, **kwargs: Any) -> str:
         view, cwd = self._effective_config()
         active = get_manager().stats()
         active_languages = {entry["language"] for entry in active if entry.get("alive")}
@@ -957,15 +969,15 @@ def build_lsp_tools(session_id: str) -> list[BaseTool]:
     """Build the nine CODE_INTEL_ROLES LSP tools (never raise; fail-open)."""
     try:
         return [
-            LspGotoDefinitionTool(session_id=session_id),
-            LspFindReferencesTool(session_id=session_id),
-            LspWorkspaceSymbolTool(session_id=session_id),
-            LspCallHierarchyTool(session_id=session_id),
-            LspHoverTool(session_id=session_id),
-            LspRenameTool(session_id=session_id),
-            LspDiagnosticsTool(session_id=session_id),
-            LspFormatTool(session_id=session_id),
-            LspStatusTool(session_id=session_id),
+            instantiate_tool(LspGotoDefinitionTool, session_id=session_id),
+            instantiate_tool(LspFindReferencesTool, session_id=session_id),
+            instantiate_tool(LspWorkspaceSymbolTool, session_id=session_id),
+            instantiate_tool(LspCallHierarchyTool, session_id=session_id),
+            instantiate_tool(LspHoverTool, session_id=session_id),
+            instantiate_tool(LspRenameTool, session_id=session_id),
+            instantiate_tool(LspDiagnosticsTool, session_id=session_id),
+            instantiate_tool(LspFormatTool, session_id=session_id),
+            instantiate_tool(LspStatusTool, session_id=session_id),
         ]
     except Exception:  # noqa: BLE001 - a broken tool build must not abort a spawn
         logger.warning("lsp: tool build failed; continuing without LSP tools", exc_info=True)

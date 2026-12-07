@@ -37,6 +37,7 @@ from loguru import logger
 from typing import Annotated, Any, Literal, override
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langgraph.prebuilt.tool_node import InjectedState
 
@@ -900,7 +901,7 @@ class MemoryStore:
 
     # -- internal helpers ---------------------------------------------------
 
-    def _success_response(self, target: str, message: str = None) -> dict[str, Any]:
+    def _success_response(self, target: str, message: str | None = None) -> dict[str, Any]:
         entries = self._entries_for(target)
         current = self._char_count(target)
         limit = self._char_limit(target)
@@ -1127,11 +1128,11 @@ class MemoryTool(BaseTool):
         "target='all' searches every store).\n\n"
         "SKIP: trivial/obvious info, things easily re-discovered, raw data dumps, and temporary task state.\n\n"
     )
-    args_schema: type[BaseModel] = MemoryActionSchema
+    args_schema: ArgsSchema | None = MemoryActionSchema
     # scope="main_only": usable ONLY by the main agent; subagents can never get
     # this tool (enforced non-overridably by
     # agent/tools/subagent/spawn/inherited_tool_policy.apply_tool_policy).
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "concurrent_safe": False,
         "compactable": True,
         "prune_summary": "memory",

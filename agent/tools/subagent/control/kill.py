@@ -48,8 +48,12 @@ async def kill_subagent_run(
     if target_state == "finalizing":
         logger.warning("kill_subagent_run: run {} is finalizing, waiting before kill", run_id)
         await asyncio.sleep(1.0)  # Brief grace period for reconciliation to complete
-        run = get_run(run_id)
-        if run and run.execution.status == ExecutionStatus.TERMINAL:
+        refreshed = get_run(run_id)
+        if refreshed is None:
+            logger.warning("kill_subagent_run: run {} not found after finalizing wait", run_id)
+            return None
+        run = refreshed
+        if run.execution.status == ExecutionStatus.TERMINAL:
             return run
 
     if requester_session_key:

@@ -236,7 +236,9 @@ def materialized_paths(project_root: str | Path) -> frozenset[str]:
     meta_dir = isolated_workspace_meta(project_root)
     if meta_dir is None:
         return frozenset()
-    raw = _manifest_meta(meta_dir).get("materialized") or []
+    raw = _manifest_meta(meta_dir).get("materialized")
+    if not isinstance(raw, list):
+        return frozenset()
     return frozenset(str(entry) for entry in raw)
 
 

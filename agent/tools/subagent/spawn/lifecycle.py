@@ -18,8 +18,9 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from config.features import LANE_SYSTEM
@@ -110,7 +111,7 @@ async def reset_child_provider_client(child_agent: Any) -> None:
         if not callable(reset):
             logger.debug("child provider client reset skipped: no resettable model")
             return
-        refreshed = await reset()
+        refreshed = await cast(Awaitable[Any], reset())
         if refreshed:
             logger.warning(
                 "Child timeout/cancel: rebuilt the provider HTTP client on a fresh connection"
@@ -151,7 +152,7 @@ class ExecutionSeams:
     execute_subagent: Callable[..., Awaitable[None]]
     build_child_agent: Callable[..., Awaitable[Any]]
     try_ptc_prefill: Callable[..., Awaitable[tuple[dict[str, Any] | None, str | None]]]
-    bind_child_run_context: Callable[[SubagentRunRecord], dict]
+    bind_child_run_context: Callable[[SubagentRunRecord], RunnableConfig]
     run_goal_loop: Callable[..., Awaitable[tuple[str | None, RunOutcome | None]]]
     release_child_resources: Callable[..., Awaitable[None]]
     finalize_child_run: Callable[..., Awaitable[None]]
@@ -538,7 +539,7 @@ async def _release_child_resources(run: SubagentRunRecord, child_agent: Any) -> 
             try:
                 from pub.func import rand_str_to_int
 
-                await cleaner(str(rand_str_to_int(run.child_session_key)))
+                await cast(Awaitable[Any], cleaner(str(rand_str_to_int(run.child_session_key))))
             except Exception:
                 logger.warning(
                     "Failed to prune child checkpoints for {}",
@@ -826,7 +827,7 @@ async def _execute_subagent_scoped(
     outcome = RunOutcome(status=RunOutcomeStatus.OK)
     # Bound before the try so the cleanup below can always see it, even when
     # _build_child_agent itself raised (e.g. a missing required middleware).
-    child_agent = None
+    child_agent: Any = None
 
     from .. import model_caps
 

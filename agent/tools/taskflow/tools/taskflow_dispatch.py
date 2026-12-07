@@ -332,6 +332,7 @@ async def _taskflow_dispatch_locked(
         session_id=session_id,
     )
     if updated is None:
+        assert error is not None
         return error
 
     if failures:

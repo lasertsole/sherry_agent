@@ -20,13 +20,15 @@ import os
 import asyncio
 import random
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 from loguru import logger
 from config.path import load_env
 from config.features import TOOLS_TIMEOUTS
 from langchain_core.tools import BaseTool
 from langgraph.prebuilt.tool_node import InjectedState
 from pydantic import BaseModel, Field
+
+from agent.tools.pub_base.tool_utils import instantiate_tool
 
 from .web_search_push import push_search_fallback, push_searxng_cooldown
 from .web_search_searxng import (
@@ -257,7 +259,9 @@ def _build_tavily_web_search_tool() -> BaseTool:
         the type system.
         """
 
-        async def _arun(self, *args, **kwargs):
+        # Tavily's dict on success, a human-readable failure string otherwise
+        # (the base declares ``Dict[str, Any]``; the union is deliberate).
+        async def _arun(self, *args: Any, **kwargs: Any) -> Any:
             query = str(kwargs.get("query") or (args[0] if args else ""))
             session_id = str(kwargs.get("session_id") or "")
             preferred = resolve_preferred_backend(session_id)
@@ -339,8 +343,11 @@ def _build_tavily_web_search_tool() -> BaseTool:
                 "Please try a more specific query or answer without web search."
             )
 
-    base = BackendAwareTavilySearch(
-        tavily_api_key=_tavily_api_key(), max_results=5, args_schema=WebSearchInput
+    base = instantiate_tool(
+        BackendAwareTavilySearch,
+        tavily_api_key=_tavily_api_key(),
+        max_results=5,
+        args_schema=WebSearchInput,
     )
     return _finalize_web_search_tool(base)
 

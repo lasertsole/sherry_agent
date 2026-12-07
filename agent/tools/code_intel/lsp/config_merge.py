@@ -23,6 +23,7 @@ import json
 import re
 import threading
 from dataclasses import dataclass, field
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -82,7 +83,7 @@ class LspConfigView:
         return self.sources.get(language, "builtin")
 
 
-def _spec_copy(spec: dict[str, Any]) -> dict[str, Any]:
+def _spec_copy(spec: Mapping[str, Any]) -> dict[str, Any]:
     copied = dict(spec)
     copied["command"] = list(spec.get("command") or [])
     copied["extensions"] = list(spec.get("extensions") or [])

@@ -18,7 +18,7 @@ import threading
 import time
 from pathlib import Path
 from collections.abc import Callable
-from typing import IO
+from typing import IO, Any
 
 from loguru import logger
 
@@ -334,11 +334,11 @@ class LSPClient:
             if version is not None and self._synced_hashes.get(uri) == digest:
                 return False
             opened = version is None
+            new_version = 1 if version is None else int(version) + 1
             if opened:
                 self._opened[uri] = 1
                 victims = self._pop_overflow_opened_locked()
             else:
-                new_version = int(version) + 1
                 self._opened[uri] = new_version
                 victims = []
             self._synced_hashes[uri] = digest
@@ -509,14 +509,14 @@ class LSPClient:
             return None
         return parsed if isinstance(parsed, dict) else None
 
-    def _dispatch(self, message: dict) -> None:
+    def _dispatch(self, message: dict[str, Any]) -> None:
         message_id = message.get("id")
         method = message.get("method")
         is_response = message_id is not None and ("result" in message or "error" in message)
         reply: dict | None = None
         published: tuple[str, list] | None = None
         with self._state_lock:
-            if is_response:
+            if is_response and message_id is not None:
                 self._responses[message_id] = message
                 event = self._events.get(message_id)
             elif method:

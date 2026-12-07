@@ -4,6 +4,8 @@ from pydantic import BaseModel
 from collections.abc import Callable, Awaitable
 from loguru import logger
 
+from ..types.registry import SubagentRunRecord
+
 
 class SubagentStartEvent(BaseModel):
     """Event payload fired when a sub-agent starts."""
@@ -25,8 +27,14 @@ class SubagentStopEvent(BaseModel):
     duration_ms: float | None = None
 
 
+#: Stop hooks receive the RUN RECORD (what the announce and cleanup paths pass);
+#: the event classes remain for callers that build a summary payload.
+StopHookPayload = SubagentStopEvent | SubagentRunRecord
+
 # Hook callback type definition
-HookCallback = Callable[[SubagentStartEvent | SubagentStopEvent], Awaitable[None]]
+HookCallback = Callable[
+    [SubagentStartEvent | SubagentStopEvent | SubagentRunRecord], Awaitable[None]
+]
 
 # Registered hook lists
 _start_hooks: list[HookCallback] = []
@@ -52,7 +60,7 @@ async def fire_start_hooks(event: SubagentStartEvent) -> None:
             logger.debug("start hook {} failed: {}", getattr(hook, "__name__", hook), e)
 
 
-async def fire_stop_hooks(event: SubagentStopEvent) -> None:
+async def fire_stop_hooks(event: StopHookPayload) -> None:
     """Fire all stop hooks; individual hook errors are silently swallowed."""
     for hook in _stop_hooks:
         try:

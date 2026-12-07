@@ -43,7 +43,7 @@ import json
 import os
 import sys
 import zlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -87,7 +87,7 @@ class WinSandboxConfig:
     appcontainer: bool = True
 
 
-def _read_int(source: dict[str, str], name: str, default: int, *, low: int, high: int) -> int:
+def _read_int(source: Mapping[str, str], name: str, default: int, *, low: int, high: int) -> int:
     """Read an int from ``source``, clamping and falling back instead of raising."""
     raw = str(source.get(name, "")).strip()
     if not raw:
@@ -109,7 +109,7 @@ def read_win_config(env: dict[str, str] | None = None) -> WinSandboxConfig:
     the ``internetClient`` capability) and ``SHERRY_WIN_SANDBOX_APPCONTAINER``
     (default true; false keeps layers 2/3 only — restricted token + Job Object).
     """
-    source = os.environ if env is None else env
+    source: Mapping[str, str] = os.environ if env is None else env
     block = str(source.get("SHERRY_WIN_SANDBOX_BLOCK_NETWORK", "")).strip().lower()
     appcontainer = str(source.get("SHERRY_WIN_SANDBOX_APPCONTAINER", "")).strip().lower()
     return WinSandboxConfig(

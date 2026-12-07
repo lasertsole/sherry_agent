@@ -4,6 +4,7 @@ import asyncio
 import time
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
 from config.features import SUBAGENT_INFRA
@@ -37,7 +38,7 @@ class SessionsYieldTool(BaseTool):
         "You will be automatically resumed when all subagent results have been delivered. "
         "Use after spawning subagents when you want to receive their results before continuing."
     )
-    args_schema: type = SessionsYieldSchema
+    args_schema: ArgsSchema | None = SessionsYieldSchema
 
     session_id: str = ""
 

@@ -218,7 +218,8 @@ async def _taskflow_replan_async(
         return f"Error: flow_id '{flow_id}' has no steps to replan"
 
     prompt = _build_replan_prompt(flow, reason, blocked_step_id)
-    from models import build_taskflow_llm
+    # lazy re-export resolved through models/__init__.__getattr__
+    from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
     try:
         llm = build_taskflow_llm(temperature=0)
@@ -301,6 +302,7 @@ async def _taskflow_replan_async(
         update_kwargs={"status": TaskFlowStatus.RUNNING.value},
     )
     if updated is None:
+        assert error is not None
         return error
 
     counts = steps_summary(merged)

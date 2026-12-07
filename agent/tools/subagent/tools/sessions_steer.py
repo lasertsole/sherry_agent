@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
 from ..control import steer_subagent_run
@@ -31,7 +32,7 @@ class SessionsSteerTool(BaseTool):
         "The subagent will be interrupted, receive the new direction, and continue executing. "
         "Provide either new_task to fully replace the task, or new_instructions to add guidance."
     )
-    args_schema: type = SessionsSteerSchema
+    args_schema: ArgsSchema | None = SessionsSteerSchema
 
     session_id: str = ""
 

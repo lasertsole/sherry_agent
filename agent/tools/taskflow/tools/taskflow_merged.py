@@ -25,9 +25,11 @@ import inspect
 from typing import Any, ClassVar
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
 
 from agent.tools.pub_base import SessionId
+from ._shared import tool_coroutine
 from .taskflow_budget import taskflow_budget
 from .taskflow_cancel import taskflow_cancel
 from .taskflow_complete_step import taskflow_complete_step
@@ -390,7 +392,7 @@ class TaskflowInspectInput(BaseModel):
 
 def _accepted_and_required(tool: BaseTool, action: str) -> tuple[set[str], list[str]]:
     """Read the module function's real signature, not a hand-maintained table."""
-    parameters = inspect.signature(tool.coroutine).parameters
+    parameters = inspect.signature(tool_coroutine(tool)).parameters
     accepted = {name for name in parameters if name not in {"session_id", "run_manager"}}
     required = [
         name
@@ -479,7 +481,7 @@ class _MergedTaskflowTool(BaseTool):
             return error
         tool = self.action_tools[action]
         try:
-            result = await tool.coroutine(**payload)
+            result = await tool_coroutine(tool)(**payload)
         except Exception as exc:  # noqa: BLE001 - tool boundary returns readable text
             return f"Error: {self.name} action='{action}' failed: {type(exc).__name__}: {exc}"
         return str(result)
@@ -516,7 +518,7 @@ class TaskflowTool(_MergedTaskflowTool):
         "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "
         "Terminal actions reject later mutations."
     )
-    args_schema: type[BaseModel] = TaskflowInput
+    args_schema: ArgsSchema | None = TaskflowInput
     action_tools: ClassVar[dict[str, BaseTool]] = {**_FLOW_TOOLS, **_STEP_TOOLS}
     tool_label: ClassVar[str] = "taskflow"
 
@@ -529,7 +531,7 @@ class TaskflowInspectTool(_MergedTaskflowTool):
         "progress (flow_id) returns completion percentage, counts and next steps; "
         "list (optional status_filter) returns this session's flows."
     )
-    args_schema: type[BaseModel] = TaskflowInspectInput
+    args_schema: ArgsSchema | None = TaskflowInspectInput
     action_tools: ClassVar[dict[str, BaseTool]] = _INSPECT_TOOLS
     tool_label: ClassVar[str] = "taskflow_inspect"
 

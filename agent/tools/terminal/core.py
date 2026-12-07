@@ -22,8 +22,8 @@ from langchain_core.callbacks import (
     CallbackManagerForToolRun,
 )
 from langchain_core.tools import BaseTool, ToolException
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
-from pydantic import BaseModel
 
 from agent.security.terminal_output import strip_control_sequences
 from agent.tools.pub_base import _extract_session_id, resolve_tool_session_id
@@ -119,7 +119,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
     # the migration must not change the tool surface.
     description: str = "Run shell commands on this Linux machine."
 
-    args_schema: type[BaseModel] = SafeShellInput
+    args_schema: ArgsSchema | None = SafeShellInput
 
     #: CLASS-level ``SafeShellTool.tool_call_schema`` must keep working:
     #: langchain-core defines it as a bare instance ``@property``, so the
@@ -295,7 +295,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         ``shell=True`` only for the string fallback path; the sandboxed path
         execs a list (no shell kwarg at all).
         """
-        proc: subprocess.Popen[bytes] | None = None
+        proc: subprocess.Popen[str] | None = None
         tmp_path: Path | None = None
         tmp_handle: Any = None
         try:
@@ -317,8 +317,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 # platform shell.
                 bash_exe = resolve_windows_bash()
                 if bash_exe:
+                    # the Git Bash path always carries the joined command string
+                    assert isinstance(argv, str)
                     proc = subprocess.Popen(
-                        [bash_exe, "-c", argv],  # argv is the joined command string
+                        [bash_exe, "-c", argv],
                         stdout=tmp_handle,
                         stderr=subprocess.STDOUT,
                         cwd=cwd,
@@ -348,6 +350,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             # complete the moment the child exits.
             tmp_handle.close()
             tmp_handle = None
+            # every branch above assigns the child
+            assert proc is not None
             proc.wait(timeout=timeout)
             # A TUI/progress command emits ANSI escapes and cursor reports
             # that say nothing to a reader but cost context (and carry an
@@ -358,9 +362,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             tmp_path = None  # read or evicted: nothing left to clean
             if not output:
                 output = EMPTY_TOOL_RESULT
-            if proc.returncode != 0:
-                output = f"Exit code {proc.returncode}\n{output}"
-                if _is_network_failure(command_text or argv, proc.returncode):
+            returncode = proc.returncode or 0
+            if returncode != 0:
+                output = f"Exit code {returncode}\n{output}"
+                if _is_network_failure(command_text or argv, returncode):
                     raise ToolException(output)
                 return output
             return output
@@ -859,9 +864,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             tmp_path = None  # read or evicted: nothing left to clean
             if not output:
                 output = EMPTY_TOOL_RESULT
-            if proc.returncode != 0:
-                output = f"Exit code {proc.returncode}\n{output}"
-                if _is_network_failure(cmd_str, proc.returncode):
+            returncode = proc.returncode or 0
+            if returncode != 0:
+                output = f"Exit code {returncode}\n{output}"
+                if _is_network_failure(cmd_str, returncode):
                     raise ToolException(output)
                 return self._record_verification(
                     cmd_str,
@@ -876,7 +882,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             # streaming into the tmp file; everything else is killed. BOTH
             # paths report the bytes the command already wrote — a timeout
             # used to discard them.
-            if proc and _should_auto_background(cmd_str):
+            if proc and tmp_path is not None and _should_auto_background(cmd_str):
                 adopted = await self._adopt_timed_out_background(
                     proc, tmp_path, cmd_str, bound_session, effective_timeout
                 )

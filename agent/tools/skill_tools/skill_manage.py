@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from typing import Literal, Any
 from typing import override
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from config import AUTO_SKILLS_DIR, app_relative
 from config.features import TOOLS_TIMEOUTS
 from agent.tools.pub_base import fuzzy_find_and_replace, format_no_match_hint, VALID_SKILL_ROLES
@@ -253,7 +254,7 @@ def _write_file(name: str, file_path: str, file_content: str) -> dict[str, Any]:
         }
 
     target, err = _resolve_skill_target(skill_dir, file_path)
-    if err:
+    if err or target is None:
         return {"success": False, "error": err}
     target.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(target, file_content)
@@ -279,7 +280,7 @@ def _remove_file(name: str, file_path: str) -> dict[str, Any]:
         return {"success": False, "error": f"Skill '{name}' not found."}
 
     target, err = _resolve_skill_target(skill_dir, file_path)
-    if err:
+    if err or target is None:
         return {"success": False, "error": err}
     if not target.exists():
         # List what's actually there for the model to see
@@ -363,7 +364,7 @@ def _check_skill_outside_auto(name: str) -> str | None:
     return None
 
 
-def _resolve_skill_dir(name: str, category: str = None) -> Path:
+def _resolve_skill_dir(name: str, category: str | None = None) -> Path:
     """Build the directory path for a new skill, optionally under a category."""
     if category:
         return AUTO_SKILLS_DIR / category / name
@@ -593,6 +594,7 @@ def _validate_file_path(file_path: str) -> str | None:
         return "file_path is required."
 
     normalized = Path(file_path)
+    parts = normalized.parts
 
     # Prevent path traversal (checked before any allow-listing so the SKILL.md
     # exception below can never be reached by a traversal-laden path).
@@ -609,15 +611,13 @@ def _validate_file_path(file_path: str) -> str | None:
             return None
 
     # Must be under an allowed subdirectory
-    if not normalized.parts or normalized.parts[0] not in _ALLOWED_SUBDIRS:
+    if len(parts) == 0 or parts[0] not in _ALLOWED_SUBDIRS:
         allowed = ", ".join(sorted(_ALLOWED_SUBDIRS))
         return f"File must be under one of: {allowed}. Got: '{file_path}'"
 
     # Must have a filename (not just a directory)
-    if len(normalized.parts) < 2:
-        return (
-            f"Provide a file path, not just a directory. Example: '{normalized.parts[0]}/myfile.md'"
-        )
+    if len(parts) < 2:
+        return f"Provide a file path, not just a directory. Example: '{parts[0]}/myfile.md'"
 
     return None
 
@@ -627,7 +627,7 @@ def _validate_file_path(file_path: str) -> str | None:
 # =============================================================================
 
 
-def _create_skill(name: str, content: str, category: str = None) -> dict[str, Any]:
+def _create_skill(name: str, content: str, category: str | None = None) -> dict[str, Any]:
     """Create a new user skill with SKILL.md content."""
     err = _validate_name(name)
     if err:
@@ -723,8 +723,8 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
 def _patch_skill(
     name: str,
     old_string: str,
-    new_string: str,
-    file_path: str = None,
+    new_string: str | None,
+    file_path: str | None = None,
     replace_all: bool = False,
 ) -> dict[str, Any]:
     """Targeted find-and-replace within a skill file.
@@ -756,7 +756,7 @@ def _patch_skill(
         if err:
             return {"success": False, "error": err}
         target, err = _resolve_skill_target(skill_dir, file_path)
-        if err:
+        if err or target is None:
             return {"success": False, "error": err}
     else:
         # Patching SKILL.md
@@ -936,7 +936,7 @@ def _action_patch(
         return "old_string is required for 'patch'. Provide the text to find."
     if new_string is None:
         return "new_string is required for 'patch'. Use empty string to delete matched text."
-    return _patch_skill(name, old_string, new_string, file_path, replace_all)
+    return _patch_skill(name, old_string, new_string, file_path, bool(replace_all))
 
 
 def _action_delete(
@@ -1019,8 +1019,8 @@ class SkillManage(BaseTool):
         "Patches and edits go through on pinned skills so you can still improve them as "
         "pitfalls come up; pin only guards against irrecoverable loss."
     )
-    args_schema: type[BaseModel] = SkillManageSchema
-    metadata: dict = {
+    args_schema: ArgsSchema | None = SkillManageSchema
+    metadata: dict[str, Any] | None = {
         "concurrent_safe": False,
         "compactable": False,
         "prune_summary": "skill manage",
@@ -1137,5 +1137,5 @@ def build_skill_manage_tool() -> SkillManage:
     # Tool-metadata visibility tag (shared contract): skill_manage is a
     # main-only tool — the spawn tool policy reads metadata["scope"] to keep
     # it away from subagents. Merged with the class-level defaults.
-    tool.metadata = {**tool.metadata, "scope": "main_only"}
+    tool.metadata = {**(tool.metadata or {}), "scope": "main_only"}
     return tool

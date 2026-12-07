@@ -7,6 +7,7 @@ from config.features import TOOLS_TIMEOUTS
 from pydantic import BaseModel, Field
 from typing import override
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pathlib import PurePosixPath, PureWindowsPath
 from agent.tools.pub_base import tool_error
 from agent.tools.pub_base import (
@@ -472,8 +473,8 @@ class SkillView(BaseTool):
         "First call returns SKILL.md content plus a 'linked_files' dict showing available references/templates/scripts. "
         "To access those, call again with file_path parameter."
     )
-    args_schema: type[BaseModel] = SkillViewSchema
-    metadata: dict = {
+    args_schema: ArgsSchema | None = SkillViewSchema
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": True,
         "compactable": True,

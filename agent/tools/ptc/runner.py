@@ -185,7 +185,7 @@ def build_child_env(tmpdir: str, token: str) -> dict[str, str]:
     return env
 
 
-def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
+def _kill_process_tree(proc: subprocess.Popen[bytes]) -> None:
     """Kill the child and any grandchildren it spawned."""
     if proc.poll() is not None:
         return
@@ -295,7 +295,7 @@ async def run_ptc(
     _PTC_TMP_ROOT.mkdir(parents=True, exist_ok=True)
     tmpdir = tempfile.mkdtemp(prefix=PTC_TMP_PREFIX, dir=_PTC_TMP_ROOT)
     serve_thread = threading.Thread(target=server.serve_forever, name="ptc-rpc", daemon=True)
-    proc: subprocess.Popen[str] | None = None
+    proc: subprocess.Popen[bytes] | None = None
     try:
         stubs = tool_specs_from_base_tools(tools_map.values())
         with open(os.path.join(tmpdir, "sherry_tools.py"), "w", encoding="utf-8") as fh:
@@ -347,10 +347,12 @@ async def run_ptc(
             try:
                 # wait() blocks; run it off-loop so the RPC thread can still
                 # dispatch tool calls onto this event loop while the child runs.
+                assert proc is not None  # just spawned above
                 await asyncio.to_thread(proc.wait, timeout)
             except subprocess.TimeoutExpired:
-                _kill_process_tree(proc)
-                await asyncio.to_thread(reap_process, proc)
+                if proc is not None:
+                    _kill_process_tree(proc)
+                    await asyncio.to_thread(reap_process, proc)
                 return _result(
                     "timeout",
                     _truncate(
@@ -359,7 +361,7 @@ async def run_ptc(
                     _truncate(
                         stderr_path.read_bytes().decode("utf-8", errors="replace"), max_stderr
                     ),
-                    int(proc.returncode or -1),
+                    int(proc.returncode or -1) if proc is not None else -1,
                     server.calls_made,
                     server.calls_log,
                 )
@@ -370,7 +372,7 @@ async def run_ptc(
             discard_stdout_tmp(None, stderr_path)
 
         out, _err, error = _parse_envelope(stdout or "", stderr or "")
-        exit_code = int(proc.returncode or 0)
+        exit_code = int(proc.returncode or 0) if proc is not None else 0
         if server.budget_exhausted:
             status = "budget_exceeded"
         elif error is not None or exit_code != 0:

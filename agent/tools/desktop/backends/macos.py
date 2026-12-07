@@ -11,7 +11,8 @@ from .base import AppInfo, DesktopState, UIElement, WindowInfo
 
 
 def _atomacos() -> Any:
-    import atomacos
+    # optional macOS accessibility dependency, installed per host
+    import atomacos  # pyright: ignore[reportMissingImports]
 
     return atomacos
 

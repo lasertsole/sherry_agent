@@ -18,6 +18,7 @@ import asyncio
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -70,8 +71,8 @@ class ImageGenerationTool(BaseTool):
         "to draw or create an image. Cost note: each call bills the configured "
         "image provider."
     )
-    args_schema: type[BaseModel] = ImageGenerationInput
-    metadata: dict = _SCOPE_METADATA
+    args_schema: ArgsSchema | None = ImageGenerationInput
+    metadata: dict[str, Any] | None = _SCOPE_METADATA
 
     def _render(self, images: list[GeneratedImage], session_id: str, model: str | None) -> str:
         references: list[str] = []

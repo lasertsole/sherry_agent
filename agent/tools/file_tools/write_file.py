@@ -30,6 +30,7 @@ from loguru import logger
 
 from langchain_core.callbacks import CallbackManagerForToolRun
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 
 from agent.tools.pub_base import SessionId
 from agent.tools.pub_base.shadow_git import ensure_checkpoint
@@ -97,7 +98,8 @@ class FormattedWriteFileInput(BaseModel):
 def _format_py_code(text: str) -> str:
     """Format Python code using autopep8 if the content looks like valid Python."""
     try:
-        import autopep8
+        # optional formatter dependency, installed per host
+        import autopep8  # pyright: ignore[reportMissingImports]
 
         formatted = autopep8.fix_code(text)
         return formatted
@@ -172,7 +174,7 @@ class FormattedWriteFileTool(BaseTool):
     #: Declared on the class like every other tool (the factory used to assign
     #: it, so constructing the class directly produced a nameless tool).
     name: str = "write_file"
-    args_schema: type[BaseModel] = FormattedWriteFileInput
+    args_schema: ArgsSchema | None = FormattedWriteFileInput
     description: str = (
         "Write file to disk. Creating a file needs nothing else; overwriting a file "
         "that already exists requires having read it in this session first "

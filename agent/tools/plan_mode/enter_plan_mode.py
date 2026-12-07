@@ -14,6 +14,7 @@ proved wrong: the status becomes ``needs_replan`` and the next
 from typing import Any, override
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -52,9 +53,9 @@ class EnterPlanModeTool(BaseTool):
         "Pass replan=true when an approved plan failed during execution and "
         "needs to be re-planned."
     )
-    args_schema: type[BaseModel] = EnterPlanModeInput
+    args_schema: ArgsSchema | None = EnterPlanModeInput
     # idempotent: entering the mode has no side effects beyond a status write.
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "idempotent": True,

@@ -9,12 +9,26 @@ the injection contract had 25 places to find.
 import json
 from typing import Annotated, Any
 
+from langchain_core.tools import BaseTool
 from loguru import logger
 
 from langgraph.prebuilt.tool_node import InjectedState
 
 #: The injected session id argument every session-aware tool declares.
 SessionId = Annotated[str, InjectedState("session_id")]
+
+
+def instantiate_tool[ToolT: BaseTool](cls: type[ToolT], *args: Any, **kwargs: Any) -> ToolT:
+    """Instantiate a tool whose ``__init__`` is inherited, not declared.
+
+    pydantic's ``dataclass_transform`` synthesises a keyword-only ``__init__``
+    for every model subclass that does not declare one, and that synthesised
+    signature hides the positional ``__init__`` an intermediate base defines
+    (``_CodeIntelTool`` / ``_LspTool`` / ``_AstGrepTool`` all take the engine and
+    root positionally). The runtime constructor IS the inherited one, so the
+    call is correct; only the static signature differs.
+    """
+    return cls(*args, **kwargs)  # pyright: ignore[reportCallIssue] - pydantic synthesises a field-only __init__
 
 
 def tool_error(message, **extra) -> str:

@@ -11,7 +11,8 @@ from .base import AppInfo, DesktopState, UIElement, WindowInfo
 
 
 def _desktop() -> Any:
-    from pywinauto import Desktop
+    # optional Windows automation dependency, installed per host
+    from pywinauto import Desktop  # pyright: ignore[reportMissingImports]
 
     return Desktop(backend="uia")
 

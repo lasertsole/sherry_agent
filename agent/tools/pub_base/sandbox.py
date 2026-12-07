@@ -199,7 +199,7 @@ class SandboxBackend(ABC):
         return ["/bin/sh", "-c", cmd]
 
 
-def with_own_session_root(writable_roots: Sequence[Path], session_id: str) -> list[Path]:
+def with_own_session_root(writable_roots: Sequence[Path], session_id: str | None) -> list[Path]:
     """Append this session's private ``SESSIONS_DIR`` tree to the write surface.
 
     The own session directory holds only the session's private runtime state

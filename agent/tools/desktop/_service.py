@@ -169,9 +169,16 @@ class DesktopService:
                 raise ValueError("app is required when dragging element indices")
             result = await _limited(instance.drag_element(app, int(from_index), int(to_index)))
         else:
-            if None in (from_x, from_y, to_x, to_y):
+            if from_x is None or from_y is None or to_x is None or to_y is None:
                 raise ValueError("drag needs from_index+to_index or all four coordinates")
-            result = await _limited(instance.drag(int(from_x), int(from_y), int(to_x), int(to_y)))
+            result = await _limited(
+                instance.drag(
+                    int(from_x),
+                    int(from_y),
+                    int(to_x),
+                    int(to_y),
+                )
+            )
         return f"desktop drag: {result}"
 
     async def type(self, text: str) -> str:

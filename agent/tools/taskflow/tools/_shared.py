@@ -14,7 +14,7 @@ with the freshest expected_revision.
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
@@ -24,11 +24,21 @@ from ..clip import clip_text_head_tail
 from ..config import TERMINAL_STATUSES, StepStatus
 from ..registry import store_sqlite
 from ..progress_push import push_taskflow_progress
-from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError, UNSET
+from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError, UNSET, _Unset
 
 # Bounded optimistic-lock retries for a mutation whose side effect (a spawned
 # child session) already happened: losing the write must never drop the child.
 PERSIST_MAX_ATTEMPTS = TASKFLOW_INFRA["persist_max_attempts"]
+
+
+def tool_coroutine(tool: object) -> Callable[..., Awaitable[Any]]:
+    """The raw async function behind a ``@tool``-decorated callable.
+
+    LangChain stores it as ``.coroutine`` on the ``StructuredTool`` the
+    decorator returns; the ``BaseTool`` annotation our action maps carry does
+    not declare it.
+    """
+    return getattr(tool, "coroutine")
 
 
 def requester_session_key(session_id: str) -> str:
@@ -746,7 +756,7 @@ async def update_flow_with_conflict_retry(
     *,
     child_keys: list[str],
     session_id: str,
-    flow_child_session_key: object = UNSET,
+    flow_child_session_key: str | None | _Unset = UNSET,
     max_attempts: int = PERSIST_MAX_ATTEMPTS,
     update_kwargs: dict[str, Any] | None = None,
 ) -> tuple[dict | None, str | None]:

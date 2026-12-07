@@ -4,7 +4,9 @@ Implements a strategy-based dispatch (currently direct-primary only, extensible
 to steer-primary → direct-primary → steer-fallback).
 """
 
+from collections.abc import Awaitable, Callable
 from enum import StrEnum
+
 from loguru import logger
 from ..types.registry import SubagentRunRecord
 
@@ -75,9 +77,11 @@ async def run_announce_dispatch(
     )
 
 
-def _build_dispatch_strategies(run: SubagentRunRecord) -> list[tuple[str, callable]]:
+def _build_dispatch_strategies(
+    run: SubagentRunRecord,
+) -> list[tuple[str, Callable[..., Awaitable[AnnounceDeliveryResult]]]]:
     """Build the ordered list of dispatch strategy tuples (name, fn)."""
-    strategies = [
+    strategies: list[tuple[str, Callable[..., Awaitable[AnnounceDeliveryResult]]]] = [
         ("direct-primary", _dispatch_direct),
     ]
     return strategies

@@ -222,9 +222,10 @@ class SemanticIndexer:
         file_chunks = 0
 
         for row in rows:
-            if row["file_path"] != current_file:
-                current_file = row["file_path"]
-                lines = self._read_lines(root / current_file)
+            file_path = str(row["file_path"])
+            if file_path != current_file:
+                current_file = file_path
+                lines = self._read_lines(root / file_path)
                 file_chunks = 0
             if file_chunks >= max_per_file:
                 continue

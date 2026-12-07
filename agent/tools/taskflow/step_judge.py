@@ -26,7 +26,9 @@ import json_repair
 from loguru import logger
 
 from config.features import STEP_JUDGE
-from models import build_taskflow_llm
+
+# lazy re-export resolved through models/__init__.__getattr__
+from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 from .clip import clip_text_head_tail
 
 
@@ -184,7 +186,8 @@ def _parse_self_eval_response(raw: str) -> SelfEvalResult:
     data = _load_json_object(raw)
     if data is not None:
         try:
-            score = int(data.get("score"))
+            raw_score = data.get("score")
+            score = int(raw_score) if raw_score is not None else -1
         except (TypeError, ValueError):
             score = -1
         if 1 <= score <= 10:

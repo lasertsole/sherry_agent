@@ -102,7 +102,8 @@ async def _goal_gate(flow: dict) -> str | None:
     try:
         # Imported at call time (like the other decision-model call sites): the
         # constructor seam stays patchable and no model client is built at import.
-        from models import build_taskflow_llm
+        # lazy re-export resolved through models/__init__.__getattr__
+        from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
         llm = build_taskflow_llm(temperature=0)
         response = await llm.ainvoke(
