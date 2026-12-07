@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# Pre-commit line-size gate.
+#
+# NEW files must stay under their language threshold; an EXISTING file over the
+# threshold only warns (the grandfather rule — the three split plans drive their
+# burn-down, this hook only stops the next 2,000-line file from appearing).
+#
+# Thresholds: .py 1000, .vue 500, .ts 500. Tests, vendored code, eval fixtures
+# and locale data are excluded.
+set -euo pipefail
+
+cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+
+py_max=1000
+vue_max=500
+ts_max=500
+
+is_excluded() {
+  case "$1" in
+    skills/builtin/* | vendor/* | evals/* | tests/*) return 0 ;;
+    */__tests__/* | *client/app/i18n/locales/*) return 0 ;;
+    *.test.* | *.integration.test.*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+errors=0
+warnings=0
+
+while IFS= read -r -d '' file; do
+  case "$file" in
+    *.py) max=$py_max ;;
+    *.vue) max=$vue_max ;;
+    *.ts) max=$ts_max ;;
+    *) continue ;;
+  esac
+  is_excluded "$file" && continue
+  # A staged path may already be gone (or a mode-only change).
+  [ -f "$file" ] || continue
+
+  # Count logical lines (a file without a trailing newline must not lose one).
+  lines=$(awk 'END { print NR }' "$file")
+  [ "$lines" -gt "$max" ] || continue
+
+  if git diff --cached --diff-filter=A --name-only -z -- "$file" | grep -qz .; then
+    echo "ERROR: new file $file has $lines lines (max $max)" >&2
+    errors=$((errors + 1))
+  else
+    echo "WARN: $file has $lines lines (max $max) — consider splitting" >&2
+    warnings=$((warnings + 1))
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+
+if [ "$warnings" -gt 0 ]; then
+  echo "($warnings warning(s) — existing files over the threshold, not blocking)" >&2
+fi
+if [ "$errors" -gt 0 ]; then
+  echo "ERROR: $errors new file(s) exceed the line limit. Split them before committing." >&2
+  exit 1
+fi
+exit 0

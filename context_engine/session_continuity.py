@@ -13,6 +13,7 @@ Every function here is fail-open: a storage or lookup failure degrades to
 ``None`` / ``""`` / ``[]`` and never breaks the caller.
 """
 
+from pub.func.atomic_replace import atomic_write_text
 import asyncio
 import json
 import time
@@ -79,7 +80,7 @@ def save_session_end_state(
             "taskflow_ids": taskflow_ids,
         }
         path = _CONTINUITY_DIR / f"{_safe_filename(key)}.json"
-        path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        atomic_write_text(path, json.dumps(state, ensure_ascii=False, indent=2))
     except Exception as e:
         logger.warning("Failed to save session continuity state: {}", e)
 

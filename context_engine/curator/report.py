@@ -1,3 +1,4 @@
+from pub.func.atomic_replace import atomic_write_text
 import json
 from typing import Any
 from pathlib import Path
@@ -193,8 +194,8 @@ def _write_run_report(
     }
 
     try:
-        (run_dir / "run.json").write_text(
-            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        atomic_write_text(
+            run_dir / "run.json", json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
         )
     except Exception as e:
         logger.debug("Curator run.json write failed: {}", e)

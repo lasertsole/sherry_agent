@@ -32,6 +32,7 @@ overlaid from a legacy ``.env`` (the pre-split spelling — including the old
 """
 
 from __future__ import annotations
+from pub.atomic_write import atomic_write_text
 
 import json
 import math
@@ -417,7 +418,7 @@ def ensure_models_config_file() -> None:
         return
     try:
         MODELS_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        MODELS_CONFIG_PATH.write_text(text, encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, text)
     except OSError as exc:
         from loguru import logger
 
@@ -481,7 +482,7 @@ def _ensure_context_window_floor() -> None:
     if not changed:
         return
     try:
-        MODELS_CONFIG_PATH.write_text("".join(out), encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, "".join(out))
     except OSError:
         pass
 
@@ -529,7 +530,7 @@ def _ensure_pricing_table_key() -> None:
         return
     updated = text[: open_brace + 1] + "\n" + line + text[open_brace + 1 :]
     try:
-        MODELS_CONFIG_PATH.write_text(updated, encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, updated)
     except OSError:
         pass
 
@@ -577,7 +578,7 @@ def _ensure_optional_family_keys() -> None:
     blocks.append("")
     updated = text[: open_brace + 1] + "\n" + "\n".join(blocks) + text[open_brace + 1 :]
     try:
-        MODELS_CONFIG_PATH.write_text(updated, encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, updated)
     except OSError:
         pass
 
@@ -630,7 +631,7 @@ def _ensure_output_cap_keys() -> None:
     if not changed:
         return
     try:
-        MODELS_CONFIG_PATH.write_text("".join(lines), encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, "".join(lines))
     except OSError:
         pass
 
@@ -697,7 +698,7 @@ def _ensure_penalty_keys() -> None:
     if not changed:
         return
     try:
-        MODELS_CONFIG_PATH.write_text("".join(lines), encoding="utf-8")
+        atomic_write_text(MODELS_CONFIG_PATH, "".join(lines))
     except OSError:
         pass
 

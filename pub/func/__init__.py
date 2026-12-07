@@ -15,6 +15,7 @@ from .validator import is_url as is_url
 from .run_async import run_async as run_async
 from .generate_tsid import generate_tsid as generate_tsid
 from .atomic_replace import atomic_replace as atomic_replace
+from .atomic_replace import atomic_write_text as atomic_write_text
 from .string_to_int import (
     string_to_int as string_to_int,
     string_to_unique_int as string_to_unique_int,

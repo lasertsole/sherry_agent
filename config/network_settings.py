@@ -33,6 +33,7 @@ configuration.
 """
 
 from __future__ import annotations
+from pub.atomic_write import atomic_write_text
 
 import json
 import os
@@ -233,7 +234,7 @@ def ensure_network_config_file() -> None:
         return
     try:
         NETWORK_CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        NETWORK_CONFIG_PATH.write_text(text, encoding="utf-8")
+        atomic_write_text(NETWORK_CONFIG_PATH, text)
     except OSError as exc:
         from loguru import logger
 

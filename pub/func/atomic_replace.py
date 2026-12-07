@@ -1,6 +1,8 @@
 import os
 from pathlib import Path
 
+from pub.atomic_write import atomic_write_text as atomic_write_text
+
 
 def atomic_replace(tmp_path: str | Path, target: str | Path) -> str:
     """Atomically move *tmp_path* onto *target*, preserving symlinks.

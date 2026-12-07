@@ -1,9 +1,10 @@
 # Three-stage local gate layout:
 #
 #   pre-commit (fast, <5s)   : ruff, ruff-format, naming-convention, boundary
-#                              guards, frontend-fix, eslint
+#                              guards, frontend-fix, eslint, file-size
 #   commit-msg (<1s)         : commitlint (Angular convention)
-#   pre-push (<60s, heavy)   : basedpyright, vue-tsc, dpdm, knip, import-linter
+#   pre-push (<60s, heavy)   : basedpyright, vue-tsc, dpdm, knip, import-linter,
+#                              atomic-write audit (advisory)
 #
 # Heavy whole-project analyses (type inference, import graph, dead-code scan)
 # run once per push instead of once per commit — fast feedback stays at
@@ -38,16 +39,40 @@ repos:
         types_or: [python, pyi, jupyter]
         stages: [pre-commit]
 
+  # ---- file size guard: NEW files must stay under the line threshold ------
+  # Grandfather rule: an existing file over the threshold only warns; the split
+  # plans drive those down. The script reads `git diff --cached` itself.
+  - repo: local
+    hooks:
+      - id: check-file-size
+        name: file size limit (py 1000 / vue 500 / ts 500)
+        entry: bash scripts/hooks/check-file-size.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
   # ---- backend layer contract (import-linter, whole-graph analysis) -------
   - repo: local
     hooks:
       - id: import-linter
-        name: import-linter (server layer contract)
+        name: import-linter (backend layer contracts)
         entry: bash scripts/hooks/import-linter.sh
         language: system
         pass_filenames: false
         require_serial: true
-        files: ^server/.*\.py$
+        # Every backend Python tree: an agent/ change must get the same local
+        # contract feedback as a server/ change (CI already runs the full check).
+        files: ^(server|agent|superagent|config|runtime|pub|context_engine|models|fleet|channels|plugins)/.*\.py$
+        stages: [pre-push]
+
+  # ---- persistent-write audit (advisory, never blocks) --------------------
+  - repo: local
+    hooks:
+      - id: atomic-write-audit
+        name: atomic write audit (persistent files, advisory)
+        entry: uv run --no-sync python scripts/checks/check_atomic_writes.py
+        language: system
+        types: [python]
         stages: [pre-push]
 
   # ---- boundary guard: frontend/Rust files must stay inside client/ -------

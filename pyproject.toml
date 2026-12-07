@@ -118,6 +118,10 @@ omit = [
 # Keep a missing-line report readable: the CI gate never chases 100%, it reads
 # the module list to decide what to cover next.
 skip_covered = true
+# Coverage ratchet floor (2026-12-07 plan): a run below this fails instead of
+# silently drifting down. Raise it after a batch of new tests; the LLM e2e
+# suite is excluded from these numbers by design.
+fail_under = 40
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
