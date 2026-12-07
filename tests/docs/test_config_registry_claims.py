@@ -12,7 +12,9 @@ Checked here:
 2. the contract test's coverage claim (20 covered, `MODEL_PRICING`,
    `HTTP_CLIENT` and `FILE_BROWSER` omitted) matches
    ``test_features_infra_side``'s CASES;
-3. AGENTS.md's registry counts (the config table's TypedDict totals) match too.
+3. the AGENTS docs' registry counts (the config table's TypedDict totals) match
+   too — AGENTS.md plus the AGENTS/ subsystem files, since the 2026-12-08
+   split moved the tables out of the index.
 """
 
 from __future__ import annotations
@@ -31,6 +33,14 @@ _GROUP = tuple(
     for suffix in ("", ".zh", ".ja", ".ko")
 )
 _AGENTS = pathlib.Path("AGENTS.md")
+_AGENTS_DIR = pathlib.Path("AGENTS")
+
+
+def _agents_text() -> str:
+    """The index plus every subsystem doc (the split moved most tables out)."""
+    parts = [_AGENTS.read_text(encoding="utf-8")]
+    parts.extend(path.read_text(encoding="utf-8") for path in sorted(_AGENTS_DIR.glob("*.md")))
+    return "\n".join(parts)
 
 
 def _registry_counts() -> tuple[int, int, int]:
@@ -93,7 +103,7 @@ def test_the_contract_coverage_claim_matches_the_test_file():
 
 def test_agents_md_registry_counts_match_the_code():
     agent, infra, total = _registry_counts()
-    text = _AGENTS.read_text(encoding="utf-8")
+    text = _agents_text()
     assert f"Per-object feature config ({total} TypedDicts)" in text
     assert f"| `config/features/agent_side/` | {agent} per-object TypedDicts" in text
     assert f"| `config/features/infra_side/` | {infra} per-object TypedDicts" in text
