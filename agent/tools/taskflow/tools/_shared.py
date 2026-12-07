@@ -208,6 +208,25 @@ def default_state(
     return state
 
 
+def stamp_flow_checkpoint(state: dict, session_id: str) -> None:
+    """Record a fail-open flow-start shadow marker in the flow state.
+
+    A missing marker simply leaves file rollback disabled for this flow: flow
+    creation never fails because a snapshot could not be taken.
+    """
+    if not session_id or state.get("start_checkpoint"):
+        return
+    try:
+        from agent.tools.pub_base.shadow_git import flow_checkpoint
+
+        marker = flow_checkpoint(session_id)
+    except Exception as exc:  # noqa: BLE001 - snapshots are best-effort
+        logger.warning("TaskFlow: start checkpoint failed (fail-open): {}", exc)
+        return
+    if marker:
+        state["start_checkpoint"] = marker
+
+
 def not_found_error(flow_id: str) -> str:
     return f"Error: TaskFlow '{flow_id}' not found"
 

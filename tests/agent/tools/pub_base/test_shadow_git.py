@@ -629,3 +629,82 @@ class TestMementoFacade:
         assert result["restored"] is True
         assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
         assert not (project / "new.txt").exists()
+
+
+class TestFlowRollback:
+    def test_flow_checkpoint_and_window_restore(self, project, monkeypatch):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        assert marker and marker["commit"] and marker["boot"]
+
+        (project / "a.txt").write_text("two\n", encoding="utf-8")
+        (project / "new.txt").write_text("new\n", encoding="utf-8")
+        shadow_git.take_snapshot(project, "manual:flow_end", session_id="s")
+
+        result = shadow_git.restore_flow("s", marker, flow_id="f1", project_root=project)
+
+        assert result["restored"] is True
+        assert result["precise"] is False
+        assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
+        assert not (project / "new.txt").exists()
+        from agent.tools.pub_base import path_utils
+
+        monkeypatch.setattr(path_utils, "session_workspace_root", lambda _sid: project)
+        kinds = [entry["type"] for entry in shadow_git.list_checkpoints("s", limit=10)]
+        assert "pre_restore" in kinds and "post_restore" in kinds
+
+    def test_precise_restore_only_touches_named_paths(self, project):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        (project / "a.txt").write_text("two\n", encoding="utf-8")
+        (project / "new.txt").write_text("new\n", encoding="utf-8")
+        shadow_git.take_snapshot(project, "manual:flow_end", session_id="s")
+
+        result = shadow_git.restore_flow(
+            "s", marker, flow_id="f2", project_root=project, paths=["a.txt"]
+        )
+
+        assert result["restored"] is True and result["precise"] is True
+        assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
+        assert (project / "new.txt").read_text(encoding="utf-8") == "new\n"
+
+    def test_precise_restore_removes_only_named_new_files(self, project):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        (project / "new.txt").write_text("new\n", encoding="utf-8")
+        (project / "keep.txt").write_text("keep\n", encoding="utf-8")
+        shadow_git.take_snapshot(project, "manual:flow_end", session_id="s")
+
+        result = shadow_git.restore_flow(
+            "s", marker, flow_id="f3", project_root=project, paths=["new.txt"]
+        )
+
+        assert result["restored"] is True and result["removed"] == ["new.txt"]
+        assert not (project / "new.txt").exists()
+        assert (project / "keep.txt").read_text(encoding="utf-8") == "keep\n"
+
+    def test_stale_boot_marker_is_a_noop(self, project):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        (project / "a.txt").write_text("two\n", encoding="utf-8")
+
+        result = shadow_git.restore_flow("s", {**marker, "boot": "old-boot"}, project_root=project)
+
+        assert result == {"restored": False, "reason": "stale_boot"}
+        assert (project / "a.txt").read_text(encoding="utf-8") == "two\n"
+
+    def test_wrong_workspace_marker_is_a_noop(self, project, tmp_path):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        other = tmp_path / "other"
+        other.mkdir()
+
+        result = shadow_git.restore_flow("s", marker, project_root=other)
+
+        assert result == {"restored": False, "reason": "wrong_workspace"}
+
+    def test_no_changes_and_traversal_paths_are_noops(self, project):
+        marker = shadow_git.flow_checkpoint("s", project_root=project)
+        assert shadow_git.restore_flow("s", marker, project_root=project)["reason"] == "no_changes"
+
+        (project / "a.txt").write_text("two\n", encoding="utf-8")
+        result = shadow_git.restore_flow(
+            "s", marker, project_root=project, paths=["../outside.txt"]
+        )
+        assert result["restored"] is False and result["reason"] == "no_changes"
+        assert (project / "a.txt").read_text(encoding="utf-8") == "two\n"

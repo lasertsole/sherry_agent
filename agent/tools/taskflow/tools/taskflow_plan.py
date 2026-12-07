@@ -30,6 +30,7 @@ from ._shared import (
     is_terminal,
     new_step,
     requester_session_key,
+    stamp_flow_checkpoint,
     step_status,
 )
 
@@ -243,6 +244,7 @@ async def taskflow_plan(
 
     state = default_state(goal, None, creator_session_key=requester_session_key(session_id))
     state["steps"] = steps
+    stamp_flow_checkpoint(state, session_id)
     try:
         flow = await store_sqlite.create_flow(flow_id, state, session_id=session_id)
     except FlowExistsError:

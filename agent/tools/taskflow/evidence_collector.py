@@ -11,7 +11,39 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from config.features import EVIDENCE_LEDGER
+
 from agent.tools.pub_base.evidence_ledger import EvidenceLedger, derive_evidence_state
+
+
+def read_flow_evidence(flow_id: str, sessions: Iterable[str] | None = None) -> list[str]:
+    """Files a flow touched, derived from its evidence rows (fail-open).
+
+    Verification rows carry ``modified_files``; stale-event rows carry a single
+    ``file_path``. The union is the best available approximation of the flow's
+    file set — direct shell writes may be absent, in which case the caller
+    falls back to a time-window rollback. ``sessions`` optionally filters rows
+    by their recorded session id.
+    """
+    rows = EvidenceLedger.read_for_flow(flow_id)
+    if not rows:
+        return []
+    allowed = (
+        {str(key).strip() for key in sessions if str(key).strip()} if sessions is not None else None
+    )
+    paths: list[str] = []
+    for row in rows:
+        if allowed is not None and str(row.get("session_id") or "") not in allowed:
+            continue
+        for value in row.get("modified_files") or []:
+            path = str(value or "").strip()
+            if path:
+                paths.append(path)
+        stale_path = str(row.get("file_path") or "").strip()
+        if stale_path:
+            paths.append(stale_path)
+    limit = max(1, int(EVIDENCE_LEDGER["changed_paths_limit"]))
+    return list(dict.fromkeys(paths))[:limit]
 
 
 def collect_evidence_summary(

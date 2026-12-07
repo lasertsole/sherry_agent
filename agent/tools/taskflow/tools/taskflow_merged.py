@@ -195,6 +195,13 @@ class TaskflowFlowInput(BaseModel):
         default=None,
         description="Optimistic-lock revision from taskflow_inspect; pass on mutations to fail fast on concurrent writers.",
     )
+    rollback_files: bool | None = Field(
+        default=None,
+        description=(
+            "cancel: roll files changed during the flow back to its start checkpoint "
+            "(default true; false keeps every file)."
+        ),
+    )
     budget_action: str | None = Field(
         default=None, description="For action=budget only: query (default) or set."
     )
@@ -503,6 +510,7 @@ class TaskflowTool(_MergedTaskflowTool):
         "response_schema/judge_criteria gate the result on resume; resume auto-dispatches every ready "
         "step unless auto_dispatch=false; wait_all polls only this flow's children. "
         "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision. "
+        "cancel rolls back the flow's file changes by default; pass rollback_files=false to keep them. "
         "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "
         "Terminal actions reject later mutations."
     )

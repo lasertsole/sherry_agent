@@ -393,7 +393,10 @@ async def taskflow_finish(
         if error is not None:
             return error
         suffix = f" (finish rejection {count}/{failure_limit})" if failure_limit > 0 else ""
-        return f"{message}{suffix}"
+        return (
+            f"{message}{suffix} Files are unchanged; to discard this flow's work, call "
+            f"taskflow(action='cancel', flow_id='{flow_id}', rollback_files=true)."
+        )
 
     # Gate A — DAG completeness: no step may still be ready or dispatched.
     # Failed/skipped/cancelled are NOT "pending work": Gate B reports them with

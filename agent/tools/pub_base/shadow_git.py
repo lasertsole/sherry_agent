@@ -21,7 +21,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 from loguru import logger
@@ -44,12 +44,14 @@ __all__ = [
     "dirty_paths",
     "ensure_checkpoint",
     "floor_for",
+    "flow_checkpoint",
     "list_checkpoints",
     "list_restorable_files",
     "new_turn",
     "read_commit_diff",
     "read_commit_files",
     "restore_checkpoint",
+    "restore_flow",
     "restore_to_turn",
     "run_shadow",
     "shadow_env",
@@ -940,6 +942,11 @@ def _delete_new_files_since(root: Path, target: str) -> list[str]:
         else set()
     )
     doomed = sorted((indexed - keep) | untracked)[:_MAX_RESTORE_DELETIONS]
+    return _unlink_worktree_paths(root, doomed)
+
+
+def _unlink_worktree_paths(root: Path, doomed: Iterable[str]) -> list[str]:
+    """Unlink bounded, root-bound worktree files; fail-open per path."""
     removed: list[str] = []
     for rel in doomed:
         candidate = root / rel
@@ -1041,6 +1048,147 @@ def _restore_to_commit_locked(
     except Exception as exc:  # noqa: BLE001 - the rollback itself already landed
         logger.debug("shadow git: post-restore snapshot failed (fail-open): {}", exc)
     return {"restored": True, "commit": target, "removed": removed}
+
+
+def flow_checkpoint(session_id: str, *, project_root: Path | None = None) -> dict[str, Any] | None:
+    """Serializable flow-start boundary: commit + workspace + process boot id.
+
+    ``shadow_head`` is a project-wide short hash and carries no proof that the
+    restoring process is the one that created the flow. Snapshotting at flow
+    creation gives a flow a boundary even before its first write. Fail-open:
+    ``None`` means rollback stays disabled for that flow.
+    """
+    if not SHADOW_GIT["enabled"] or not session_id:
+        return None
+    from agent.tools.pub_base.path_utils import session_workspace_root
+
+    root = project_root or session_workspace_root(session_id)
+    if root is None:
+        return None
+    root = Path(root).resolve()
+    try:
+        commit = take_snapshot(root, "manual:flow_start", session_id=session_id)
+    except Exception as exc:  # noqa: BLE001 - flow creation must never fail on a snapshot
+        logger.warning("shadow git: flow checkpoint failed (fail-open): {}", exc)
+        return None
+    if not commit:
+        return None
+    return {"commit": commit, "root": str(root), "boot": _BOOT_ID}
+
+
+def _safe_restore_paths(paths: Iterable[str]) -> list[str]:
+    """Bounded, project-relative path list for a checkout; reject traversal."""
+    safe: list[str] = []
+    for raw in paths:
+        rel = str(raw or "").strip().replace("\\", "/")
+        candidate = Path(rel)
+        if not rel or candidate.is_absolute() or ".." in candidate.parts or rel.startswith("-"):
+            continue
+        safe.append(rel)
+        if len(safe) >= _MAX_RESTORE_DELETIONS:
+            break
+    return safe
+
+
+def _delete_flow_new_files(root: Path, target: str, paths: Iterable[str]) -> list[str]:
+    """Precise counterpart of :func:`_delete_new_files_since`: only *paths*."""
+    tree = run_shadow(root, ["ls-tree", "-r", "--name-only", target], timeout=10)
+    if tree.returncode != 0:
+        return []
+    keep = {line.strip() for line in tree.stdout.splitlines() if line.strip()}
+    return _unlink_worktree_paths(root, [rel for rel in paths if rel not in keep])
+
+
+def restore_flow(
+    session_id: str,
+    checkpoint: dict[str, Any] | None,
+    *,
+    flow_id: str = "",
+    paths: Iterable[str] | None = None,
+    project_root: Path | None = None,
+) -> dict[str, Any]:
+    """Roll a cancelled flow's file changes back to its start checkpoint.
+
+    ``paths`` (evidence-derived files) selects precise mode; without it the
+    whole shadow window is restored. NEVER raises: a rollback problem is
+    reported as ``{"restored": False, "reason": ...}`` so cancel still succeeds.
+    """
+    try:
+        return _restore_flow_impl(
+            session_id, checkpoint, flow_id=flow_id, paths=paths, project_root=project_root
+        )
+    except Exception as exc:  # noqa: BLE001 - a rollback must not fail the cancel
+        logger.warning("shadow git: restore_flow failed (fail-open): {}", exc)
+        return {"restored": False, "reason": "failed"}
+
+
+def _restore_flow_impl(
+    session_id: str,
+    checkpoint: dict[str, Any] | None,
+    *,
+    flow_id: str,
+    paths: Iterable[str] | None,
+    project_root: Path | None,
+) -> dict[str, Any]:
+    if not isinstance(checkpoint, dict) or not str(checkpoint.get("commit") or "").strip():
+        return {"restored": False, "reason": "no_checkpoint"}
+    if str(checkpoint.get("boot") or "") != _BOOT_ID:
+        return {"restored": False, "reason": "stale_boot"}
+    from agent.tools.pub_base.path_utils import session_workspace_root
+
+    root = project_root or session_workspace_root(session_id)
+    if root is None:
+        return {"restored": False, "reason": "no_root"}
+    root = Path(root).resolve()
+    marker_root = str(checkpoint.get("root") or "")
+    if marker_root and Path(marker_root).resolve() != root:
+        return {"restored": False, "reason": "wrong_workspace"}
+    target = str(checkpoint["commit"]).strip()
+    if target.startswith("-"):
+        return {"restored": False, "reason": "no_checkpoint"}
+    if is_frozen(root):
+        return {"restored": False, "reason": "frozen"}
+    with _writer(root) as allowed:
+        if not allowed:
+            return {"restored": False, "reason": "frozen"}
+        verify = run_shadow(root, ["cat-file", "-e", f"{target}^{{commit}}"], timeout=10)
+        if verify.returncode != 0:
+            return {"restored": False, "reason": "no_checkpoint"}
+        current = shadow_head(root)
+        changed = diff_between_commits(root, target, current) if current else []
+        selected = _safe_restore_paths(paths) if paths is not None else _safe_restore_paths(changed)
+        if not selected:
+            return {"restored": False, "reason": "no_changes"}
+        label = flow_id or target[:8]
+        try:
+            _take_snapshot_locked(root, f"pre_restore:flow_{label}", session_id=session_id)
+        except Exception as exc:  # noqa: BLE001 - the restore is still worth trying
+            logger.debug("shadow git: flow pre-restore snapshot failed (fail-open): {}", exc)
+        restored: list[str] = []
+        failed: list[str] = []
+        for rel in selected:
+            checkout = run_shadow(root, ["checkout", target, "--", rel], timeout=30)
+            if checkout.returncode == 0:
+                restored.append(rel)
+            else:
+                failed.append(rel)
+        removed = (
+            _delete_flow_new_files(root, target, selected)
+            if paths is not None
+            else _delete_new_files_since(root, target)
+        )
+        try:
+            _take_snapshot_locked(root, f"post_restore:flow_{label}", session_id=session_id)
+        except Exception as exc:  # noqa: BLE001 - the rollback itself already landed
+            logger.debug("shadow git: flow post-restore snapshot failed (fail-open): {}", exc)
+        return {
+            "restored": True,
+            "commit": target,
+            "restored_files": restored,
+            "removed": removed,
+            "failed": failed,
+            "precise": paths is not None,
+        }
 
 
 def read_commit_files(
