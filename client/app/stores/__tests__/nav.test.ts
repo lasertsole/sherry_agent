@@ -18,7 +18,14 @@ describe('stores/nav — left sidebar registry', () => {
 
   it('registers the built-in items and defaults to chat', () => {
     const store = useNavStore();
-    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'experts', 'tasks', 'meetings', 'teams']);
+    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'experts', 'meetings', 'teams']);
+    expect(store.activeId).toBe('chat');
+    expect(store.activeItem?.id).toBe('chat');
+  });
+
+  it('resets a persisted id that no longer exists to chat', () => {
+    const store = useNavStore();
+    store.activeId = 'tasks';
     expect(store.activeId).toBe('chat');
     expect(store.activeItem?.id).toBe('chat');
   });

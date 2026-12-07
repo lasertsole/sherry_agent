@@ -876,7 +876,6 @@
     "chat": "채팅",
     "files": "파일",
     "experts": "전문가",
-    "tasks": "작업",
     "meetings": "회의",
     "teams": "전문가 팀"
   },
@@ -903,15 +902,6 @@
     "skillsSuffix": "스킬",
     "viewSession": "View session",
     "deleteConfirm": "전문가 \"{name}\"을(를) 삭제하시겠습니까? 이 작업은 취소할 수 없습니다."
-  },
-  "taskBoard": {
-    "all": "전체",
-    "running": "실행 중",
-    "waiting": "대기",
-    "done": "완료",
-    "failed": "실패",
-    "empty": "작업 흐름이 없습니다",
-    "stepsSuffix": "단계"
   },
   "meetings": {
     "create": "회의 만들기",

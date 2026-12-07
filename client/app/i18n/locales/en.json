@@ -876,7 +876,6 @@
     "chat": "Chat",
     "files": "Files",
     "experts": "Experts",
-    "tasks": "Tasks",
     "meetings": "Meetings",
     "teams": "Teams"
   },
@@ -903,15 +902,6 @@
     "skillsSuffix": "skills",
     "viewSession": "View session",
     "deleteConfirm": "Delete expert \"{name}\"? This cannot be undone."
-  },
-  "taskBoard": {
-    "all": "All",
-    "running": "Running",
-    "waiting": "Waiting",
-    "done": "Done",
-    "failed": "Failed",
-    "empty": "No flows yet",
-    "stepsSuffix": "steps"
   },
   "meetings": {
     "create": "New meeting",

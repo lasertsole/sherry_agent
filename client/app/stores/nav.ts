@@ -2,14 +2,13 @@
  * Data-driven registry for the left sidebar's navigation items (UI upgrade S1).
  *
  * Replaces the hard-coded `ui.sidebarBody: 'sessions' | 'files'` binary with an
- * extensible list. Later plans (S2 experts, S3 task board, S4 meetings) register
- * their own items via `register()` instead of editing this store or the shell.
+ * extensible list. Later plans (S2 experts, S4 meetings) register their own
+ * items via `register()` instead of editing this store or the shell.
  */
 import { defineStore } from 'pinia';
-import { computed, defineAsyncComponent, markRaw, ref, type Component } from 'vue';
+import { computed, defineAsyncComponent, markRaw, ref, watch, type Component } from 'vue';
 import SessionListPanel from '@/pages/home/components/nav/SessionListPanel.vue';
 import FilesPanel from '@/pages/home/components/nav/FilesPanel.vue';
-import { useTaskflowStore } from './taskflow';
 import { useMeetingStore } from './meeting';
 
 export interface NavItem {
@@ -58,14 +57,6 @@ function builtinItems(): NavItem[] {
       scope: 'global'
     },
     {
-      id: 'tasks',
-      icon: 'pi-list-check',
-      labelKey: 'nav.tasks',
-      component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/TaskBoardNavPanel.vue'))),
-      scope: 'global',
-      badge: () => useTaskflowStore().runningCount
-    },
-    {
       id: 'meetings',
       icon: 'pi-video',
       labelKey: 'nav.meetings',
@@ -90,6 +81,16 @@ export const useNavStore = defineStore(
     const activeId = ref<string>('chat');
 
     const activeItem = computed(() => items.value.find(item => item.id === activeId.value));
+
+    /**
+     * `activeId` is persisted, so an item removed in a later build can still be
+     * the restored id. Reset it to chat instead of rendering an empty column.
+     */
+    function guardActiveId(): void {
+      if (!items.value.some(item => item.id === activeId.value)) activeId.value = 'chat';
+    }
+    watch(activeId, guardActiveId, { flush: 'sync' });
+    guardActiveId();
 
     /**
      * Activate a registered item; unknown ids are ignored.

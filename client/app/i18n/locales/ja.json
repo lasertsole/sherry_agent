@@ -876,7 +876,6 @@
     "chat": "チャット",
     "files": "ファイル",
     "experts": "専門家",
-    "tasks": "タスク",
     "meetings": "会議",
     "teams": "専門家チーム"
   },
@@ -903,15 +902,6 @@
     "skillsSuffix": "スキル",
     "viewSession": "View session",
     "deleteConfirm": "エキスパート「{name}」を削除しますか？この操作は取り消せません。"
-  },
-  "taskBoard": {
-    "all": "すべて",
-    "running": "実行中",
-    "waiting": "待機",
-    "done": "完了",
-    "failed": "失敗",
-    "empty": "フローはありません",
-    "stepsSuffix": "ステップ"
   },
   "meetings": {
     "create": "会議を作成",

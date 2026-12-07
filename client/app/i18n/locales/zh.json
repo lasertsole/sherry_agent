@@ -876,7 +876,6 @@
     "chat": "会话",
     "files": "文件",
     "experts": "专家库",
-    "tasks": "任务",
     "meetings": "会议",
     "teams": "专家团"
   },
@@ -903,15 +902,6 @@
     "skillsSuffix": "技能",
     "viewSession": "查看会话",
     "deleteConfirm": "确定删除专家「{name}」吗？此操作不可恢复。"
-  },
-  "taskBoard": {
-    "all": "全部",
-    "running": "运行中",
-    "waiting": "等待",
-    "done": "已完成",
-    "failed": "失败",
-    "empty": "暂无任务流",
-    "stepsSuffix": "步骤"
   },
   "meetings": {
     "create": "新建会议",
