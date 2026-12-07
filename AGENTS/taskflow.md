@@ -1,0 +1,181 @@
+# TaskFlow
+
+Part of [AGENTS.md](../AGENTS.md) index.
+
+The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence ledger, `finish` gates A–E), the TaskFlow state-machine guards and the child handoff are the tail of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
+
+```
+  completion gates (all always-on; Gate C's evidence READ is the one
+  unavailable-means-reject rule while the rest fail open):
+    · Tier 1 schema gate — a step's response_schema is validated on
+      taskflow(action="resume") (json parse + validate_structured_output); a miss is a
+      retry signal ("schema_error") that never spends a judge call, and an
+      unretried miss marks the step failed. The retry carries the validator's
+      own message as its feedback (the judge never ran, so judge_feedback is
+      empty) and the replacement inherits the step's spawn contract
+      (_retry.step_spawn_kwargs → response_schema / functional_role /
+      step_model / step_timeout_seconds — every dispatch site passes it,
+      including the manual batch and the auto-dispatch wave). The shape is
+      ALSO enforced at generation time: the child agent is built with
+      create_agent(response_format=<schema>) (AutoStrategy: provider-native
+      structured output, else a structured-output tool call with a FORCED
+      tool_choice), the schema text stays in the child's system prompt as the
+      prompt-level fallback, and sessions_spawn exposes the same output_schema
+      field so a tool-driven child can be constrained the same way.
+      Structured output DEGRADES on a provider rejection
+      (`agent/tools/subagent/model_caps.py`): level 0 (default) is LangChain's
+      `response_format`; a 400 naming the structured-output strategy escalates
+      to level 1 — the child sends `response_format={"type":"json_object"}`
+      ITSELF via `NormalizingChatModel.with_request_options` (it survives
+      `bind_tools`, which returns the inner model; tools are bound strict
+      because OpenAI's auto-parse path demands it), keeps the schema in its
+      prompt, and the local validation FAILS the run on a shape miss — and, if
+      that already errors, level 2 adds thinking OFF. The rung is PERSISTED per
+      `(provider, model)` in `src/data/subagent_model_caps.json` with
+      `escalated_at` + `reprobe_count`; `get_level` decays one rung once the
+      backoff interval (24 h → 48 h → 7 d) passes, `confirm_level` commits the
+      lower level after a successful spawn (a spawn at the persisted level is a
+      no-op, so steady use cannot pin a degradation), and re-reaching the same
+      rung refreshes the clock instead of restarting it. TRANSIENT errors
+      (429/rate-limit/timeout/connection) never degrade a model even when their
+      text mentions `response_format`. The learned labels are visible and
+      clearable in 系统配置 → 模型配置 (GET/DELETE
+      `/sherry-config/model-caps`, `server/service/model_caps_service.py`), so a
+      provider that later accepts the default strategy can be retried without
+      editing the JSON by hand. The runner retries from a clean checkpoint
+      thread under ONE shared wall-clock budget)
+    · StepJudge — step_judge.py, on taskflow(action="resume") for criteria-bearing steps
+      (judge_criteria or validation_criteria; pass / retry within
+      STEP_JUDGE["max_retries"] / block); a Tier 1 pass never skips it, and a
+      caller-declared step_outcome outranks both
+    · CompletionJudge goal loop — every spawn, bounded by
+      COMPLETION_JUDGE["goal_max_turns"] and gated by its master switch
+      (COMPLETION_JUDGE["enabled"]; off = no judge call at all, whatever budget
+      a caller passes); continue injects a follow-up turn. The judge's FIRST
+      call is skipped when the opening turn produced a result AND the child
+      session's ledger shows a passing, non-stale row — the ledger already
+      carries the verdict a simple spawn would otherwise pay a model call for.
+      Exhausting `goal_max_turns` WITHOUT a DONE verdict is
+      `RunOutcomeStatus.BUDGET_EXHAUSTED` (never `OK`): the child did work but
+      never proved completion, so delivery declares `step_outcome="blocked"`,
+      the step keeps its partial result and its dependents stay blocked (the
+      agent may retry, replan, or cancel). TIMEOUT/KILLED still declare
+      `failure`.
+    · Evidence ledger — always-on terminal/python_repl auto-record + file-edit
+      stale events in SQLite (WAL; lazy retention + session/boot purge); each
+      session accumulates edited paths in `verification_state` (project-relative
+      normalization; capped 200, not reset per verification) and every verification snapshots them into
+      `modified_files`; a write also broadcasts a `scope="cross_session"` stale
+      row to every OTHER session whose `modified_files` snapshot contains the
+      path EXACTLY or as a directory prefix (gated by
+      EVIDENCE_CROSS_SESSION_STALENESS; the writer's own session is marked
+      separately). A row whose command names the path as a `shlex` token also
+      matches (legacy rows included); a mere substring does not, so `a.py`
+      cannot stale `bla.py`. At taskflow(action="finish") the
+      regression gate replays the flow's
+      passed verification commands once (allowlisted, no shell, capped) and
+      writes broken / unmark events, so a cross-file regression is confirmed
+      while a false-positive stale is cleared — a rewriting formatter cannot be
+      replayed at all (`black`/`prettier`/`ruff format` need `--check`/`--diff`;
+      a bare invocation used to REWRITE files outside the license/CAS stack) — the replay allowlist is the code
+      defaults PLUS `regression_gate_allowed_executables` from sherry.jsonc (the
+      `yolo_deny_paths` list-setting pattern: consumer owns the defaults, user
+      entries merge per call, so a new toolchain is a config line, not a code
+      change; only the replay gate reads it, and the list API at
+      `GET|PUT /sherry-config/list/<key>` accepts only the registered keys —
+      `LIST_SETTING_KEYS` in `config/sherry_settings.py` — validating every entry
+      for lowercase/no-shell-metacharacters/bounds, with the built-in defaults
+      never removable); read side derives
+      broken/stale using exact / directory-prefix `modified_files` matches plus
+      `shlex`-token command matches, with the same token rule for legacy rows
+      (evidence_collector.py)
+    · taskflow(action="finish") gates A–C — DAG completeness, no unresolved steps
+      (blocked/failed/skipped/cancelled are reported by id with their reason),
+      the flow's evidence read by `flow_id` FIRST (step children are stamped at
+      spawn; finish temporarily stamps the creator's `StateKey.FLOW_ID` and
+      restores it in `finally`, so replay/creator rows carry the flow; stale /
+      broken / unmark events auto-stamp from the target session's flow context)
+      carrying no FAIL/[stale]/[broken]. A restart empties that read — the
+      stamp is memory-only — so an EMPTY flow-scoped result falls back to the
+      flow's OWN sessions (its step children plus the creator, never the whole
+      session), which is the only way evidence that still exists can gate the
+      finish. An UNREADABLE collector is not treated as empty: the finish
+      is rejected and the reason is recorded in the flow state as
+      `evidence_unavailable` (an empty-but-readable ledger still passes). Then
+      Gate E's goal judge (only for a flow with a description and
+      at least GOAL_GATE["min_steps"] = 3 steps)
+    · TaskFlow state-machine guards — `validate_steps_list` refuses a
+      `depends_on` CYCLE at create/update time (depth-first over the
+      already-validated id graph, so an A→B→A plan cannot pin a flow until the
+      inactivity sweep); `mark_flow_superseded` BUMPS `expected_revision`
+      (superseding makes the predecessor terminal, so a writer holding the
+      pre-supersede revision must lose its CAS, not resurrect a cancelled
+      flow); the stale-WAITING marker writes its payload with
+      `touch_updated_at=False` (that column is the inactivity clock the sweep
+      itself reads); `_auto_fail_finish` KILLS the detached children under
+      `TASKFLOW_INFRA["auto_kill_on_detach"]` (a failed flow can never collect
+      their results, so a live child only holds a lane), fail-open per child;
+      and a run that ended TIMEOUT/KILLED auto-resumes its step with
+      `step_outcome="failure"`, so the step fails instead of being marked done
+      with an empty result and unlocking its dependents. `taskflow(action=
+      "cancel")` is FLOW-level: every unfinished step (ready/blocked/dispatched)
+      becomes `cancelled` while `done` stays done, and unless
+      `rollback_files=false` the flow's shadow window is restored
+      (`shadow_git.restore_flow`: boot/root/frozen guards, evidence-precise
+      Phase 2, pre/post snapshots). A live DISPATCHED child is NOT killed by
+      cancel (unlike `_auto_fail_finish`), and a cancelled flow refuses resume,
+      so that child's result can never be collected — pass `rollback_files=
+      false` (or kill/wait first) when children are still running
+    · Child handoff (Phase 1, prompt-bound) — every child puts a ```json block
+      with five EXPERIENCE fields about ITS OWN layer (task_understanding /
+      discovered_hard_constraints / locked_decisions / failed_branches /
+      success_steps) FIRST in its answer (both the stored-result and delivery
+      caps truncate the tail).
+      At completion `_extract_handoff_json` parses the LAST block (fail-open
+      → None, then the free-text result) into `run.completion.handoff`; the run
+      also carries its spawn-time `step_id`/`flow_id`. Skill review reads the
+      DESCENDANT runs' handoffs, filters them against the LIVE plan snapshot
+      (a cancelled todo / superseded flow drops its run; `resolved_position`
+      re-maps step_id → the todo's CURRENT position, never step_id-1), assembles
+      the per-layer tree (an orphan whose parent was filtered is promoted to a
+      root), flattens it depth-first with `source` labels (failed_branches /
+      success_steps / hard_constraints / locked_decisions), and writes
+      `handoff-tree.json` BEFORE the extraction LLM (atomic, idempotent). The
+      child's `SummaryDoc` carries `failed_branches` + `success_steps` through
+      compression (`failed_branches_max_items` / `success_steps_max_items`) and
+      a subagent's summary budget scales with
+      depth (`summary_total_max_tokens_base` + a step per level above the
+      deepest; the main agent keeps the flat value)
+    · SubagentCompletionDrainMiddleware — unconditional programmatic gate on
+      drained completion carriers when the session lacks passing evidence; a
+      `[stale]` or `[broken]` row counts as "lacks" (the same marks the finish
+      gates read), so a child whose work a later write invalidated cannot drain
+      as if it were verified
+```
+
+## TaskFlow Progress (`agent/tools/taskflow/progress_push.py`)
+
+Two reporting views, both pushed (never polled) to the chat's floating progress
+panel — top-right overlay in `ChatBox.vue`, collapsed to a pill by default:
+
+- **Todos** — the existing `todo_updated` push from
+  `agent/tools/todolist/service.py::_push_todo_update`.
+- **Steps** — `progress_push.py` sends each flow's flat step list (`step_id`,
+  task text, status) plus per-status totals. The scheduler unlocks each step on
+  its own `depends_on`; there is no wave/round projection, so the payload never
+  implies a barrier between groups of steps. Every flow mutation calls
+  `progress_push.push_taskflow_progress(session_id)` — wired into the shared
+  `update_flow_with_conflict_retry` plus create / update_steps / finish / fail /
+  cancel / set_waiting — which sends `{"event":"taskflow_updated", …}` to the
+  session's websocket, best-effort and never raising (a dead socket must not break
+  a tool). A reconnecting client asks for a snapshot with `taskflow_refresh`
+  (handled in `server/trigger/core.py`) and gets the identical payload, so the
+  client has one shape to render (`client/app/stores/taskflow.ts`,
+  `pages/home/components/ProgressFloat.vue`). The same store feeds the
+  **TaskFlow board** (`TaskFlowBoardPanel.vue`, a SESSION-scoped right-sidebar
+  tab opened from the float's expanded header or the activity overview): one
+  section per active flow, its steps laid into one swimlane per non-empty status
+  in lifecycle order (blocked / ready / dispatched / done / failed / skipped /
+  cancelled, an unknown status appended), a spinner on dispatched steps (a child
+  agent is on them), red tint on failed and a strike-through on terminal rows.
+  The panel recomputes from the store, never polls.
