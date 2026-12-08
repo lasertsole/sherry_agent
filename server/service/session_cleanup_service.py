@@ -185,6 +185,20 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:
         logger.warning(f"Failed to terminate background terminal tasks for {session_id}: {e}")
 
+    # (3.55) Browser pages owned by this session — the idle sweep (1800s)
+    # would eventually close them, but a deleted session should release its
+    # Chromium page immediately (each page is ~100-200 MB). Best-effort;
+    # close_session is a no-op when the browser was never started for this
+    # session, so calling it cannot spawn a browser.
+    try:
+        from server.service.browser_manager import get_browser_manager
+
+        result = await get_browser_manager().close_session(session_id)
+        if result.get("closed"):
+            logger.debug(f"Closed {result['closed']} browser page(s) for {session_id}")
+    except Exception as e:  # pragma: no cover - cleanup must never break the turn
+        logger.warning(f"Failed to close browser pages for {session_id}: {e}")
+
     # (3.6) The session's sub-agent spawn budget (in-memory, keyed by the
     # prefixed main-session key). Dropped with the session so a re-created id
     # starts from a clean budget.
@@ -249,6 +263,18 @@ async def purge_session_data(session_id: str) -> None:
         clear_denials(session_id)
     except Exception as e:  # pragma: no cover - cleanup must never break the turn
         logger.warning(f"Failed to clear PathGuard denials for {session_id}: {e}")
+
+    # (6.3) Reminder catalogue throttle state — a module-level dict keyed by
+    # session_id (turn counts + content hashes). clear_session drops the entry;
+    # without it every deleted session leaves one dict behind (best-effort).
+    try:
+        from agent.middlewares.reminder_catalog.core import (
+            clear_session as clear_reminder_throttle,
+        )
+
+        clear_reminder_throttle(session_id)
+    except Exception as e:  # pragma: no cover - cleanup must never break the turn
+        logger.warning(f"Failed to clear reminder catalogue throttle for {session_id}: {e}")
 
     # (6.5) Per-turn trajectory ledger — debug history for a session that no
     # longer exists must not survive it.

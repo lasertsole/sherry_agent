@@ -322,3 +322,44 @@ async def test_salvage_failure_does_not_block_the_purge(
     await dao.purge_session("sess-broken-salvage")
 
     assert called == ["data"]
+
+
+@pytest.mark.asyncio
+async def test_purge_clears_reminder_catalog_throttle_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A deleted session must not leave its reminder throttle dict behind."""
+    from server.service import session_cleanup_service as dao
+    from agent.middlewares.reminder_catalog.core import _THROTTLE_STATE
+
+    _isolate_dao(monkeypatch, tmp_path)
+    _THROTTLE_STATE["sess-throttle"] = {"todo_block": {"last_turn": 3, "content_hash": "abc"}}
+    _THROTTLE_STATE["other-session"] = {"plan_block": {"last_turn": 1, "content_hash": "def"}}
+
+    await dao.purge_session("sess-throttle")
+
+    assert "sess-throttle" not in _THROTTLE_STATE
+    assert "other-session" in _THROTTLE_STATE
+
+
+@pytest.mark.asyncio
+async def test_purge_closes_browser_pages_for_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A deleted session releases its Chromium pages immediately, not after idle sweep."""
+    from server.service import session_cleanup_service as dao
+    from server.service import browser_manager as bm
+
+    _isolate_dao(monkeypatch, tmp_path)
+    closed: list[str] = []
+
+    class _FakeManager:
+        async def close_session(self, session_id: str) -> dict[str, object]:
+            closed.append(session_id)
+            return {"session_id": session_id, "closed": 2}
+
+    monkeypatch.setattr(bm, "get_browser_manager", lambda: _FakeManager())
+
+    await dao.purge_session("sess-browser")
+
+    assert closed == ["sess-browser"]
