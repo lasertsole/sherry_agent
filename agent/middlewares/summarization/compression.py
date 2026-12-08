@@ -65,9 +65,15 @@ def _restore_recent_files(
 ) -> list[BaseMessage]:
     """Re-read recently touched files from disk and inject as a system-reminder."""
     try:
+        # Tracking writes to the ROOT session id (children resolve to their main
+        # session), so reads must use the same key — otherwise a child's own
+        # compression sees an empty list even though its reads were recorded.
+        from runtime.session.extraction import root_session_id
+
+        root_sid = root_session_id(session_id)
         from runtime import state_register_mem as _srm
 
-        raw_paths = _srm.get_state(session_id, "_recent_file_paths", [])
+        raw_paths = _srm.get_state(root_sid, "_recent_file_paths", [])
         if not isinstance(raw_paths, list):
             raw_paths = []
         file_paths: list[str] = []

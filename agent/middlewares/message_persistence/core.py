@@ -36,7 +36,7 @@ tombstoned, so the same messages are retried at the next boundary.
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from typing import Any, override
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -66,36 +66,6 @@ from .prepare import (
 __all__ = ["MessagePersistenceMiddleware"]
 
 _SESSION_ID_ERROR = "MessagePersistenceMiddleware: session_id is required"
-
-_FILE_TOOL_NAMES = frozenset({"read_file", "write_file", "patch_file"})
-
-
-def _track_file_path(session_id: str, tool_call: Mapping[str, Any]) -> None:
-    """Record file paths touched by file tools into state_register.
-
-    These survive compression (unlike message-scoped ToolMessage objects) and
-    are read by ``_restore_recent_files`` in compression.py to re-inject file
-    contents after compaction. Fail-open: never breaks the tool call.
-    """
-    try:
-        name = str(tool_call.get("name", "") or "")
-        if name not in _FILE_TOOL_NAMES:
-            return
-        args = tool_call.get("args", {}) or {}
-        fpath = args.get("path") or args.get("file_path")
-        if not fpath:
-            return
-        from runtime import state_register_mem as _srm
-
-        existing = _srm.get_state(session_id, "_recent_file_paths", []) or []
-        fp_str = str(fpath)
-        if fp_str not in existing:
-            existing.append(fp_str)
-            if len(existing) > 20:
-                existing = existing[-20:]
-            _srm.set_state(session_id, "_recent_file_paths", existing)
-    except Exception:  # noqa: S110 — fail-open on purpose: never break a tool call
-        pass
 
 
 def _collect_candidates(
@@ -360,5 +330,4 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             await self._persist_async(
                 session_id, list(_iter_tool_messages(response)), "tool return"
             )
-            _track_file_path(session_id, request.tool_call)
         return response
