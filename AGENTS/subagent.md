@@ -149,3 +149,23 @@ The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock an
   `has_taskflow` / `has_taskflow_dispatch`) — so a NEW turn is nudged to plan
   again. Browser debugging tools are excluded from counting.
 ```
+
+## Onboarding — public interface
+
+External callers must go through `agent/tools/subagent/__init__.py`: `spawn_subagent_direct()` (accepts a frozen `SpawnRequest` from `spawn/request.py`, plus the legacy keyword shape via `from_legacy`) and `announce_completion` from `registry/completion_events.py`. Tools exposed to the LLM are `sessions_spawn` and `sessions_messages` (token-budgeted, spawner-only). Middleware sets are declared in `agent/middlewares/specs.py::MIDDLEWARE_SPECS`, not assembled at call sites. Do not import `spawn/core.py` internals directly — it is a compatibility facade.
+
+## Onboarding — internal architecture
+
+`spawn/core.py` re-exports a facade over `handoff.py`, `validation.py`, `isolation.py`, `child_agent_factory.py`, `lifecycle.py` and `ptc_prefill.py`. Terminal transitions publish through `registry/completion_events.py` + `runtime/event_wait.py`, waking `taskflow_wait_all`, the sweeper and auto-turn's idle wait (the old poll interval remains only as a missed-notification fallback). `registry/delivery_state.py` and `taskflow/step_state.py` each own one transition table. `runtime/effects/` is an opt-in second layer: one intent row per `(kind, key)`, CAS on `(id, generation, status='in_flight')`, wall-clock `due_at`.
+
+## Onboarding — invariants
+
+- The spawn timeout is a SUBTREE budget: a descendant is capped by its parent's remaining wall clock, with a 1 s fail-fast floor. A depth ladder triples the default per level above the leaf.
+- A parent ending non-OK cascade-kills live descendants; no live child may remain to occupy a SUBAGENT lane.
+- Role containment only ever adds READ-ONLY roles (researcher/librarian) to an executor's allow-list; a write role can never reach a write role through two hops.
+- `time.monotonic()` is process-relative: every persisted monotonic timestamp must be rebased on restore.
+- Result caps are frozen on the run record at spawn; every downstream reader must use that value.
+
+## Onboarding — common pitfalls
+
+Treating a restored `RUNNING` run as alive (it must terminalize as `TIMEOUT` with `process_restart`); skipping the undelivered sweep so a step stays `DISPATCHED`; killing an `INTERRUPTED` run without `release_child_session_state`; letting a slow effects worker with an old `generation` complete a newer pending row; assuming `flow_id` stamping survives a restart (it is memory-only).

@@ -179,3 +179,23 @@ panel — top-right overlay in `ChatBox.vue`, collapsed to a pill by default:
   cancelled, an unknown status appended), a spinner on dispatched steps (a child
   agent is on them), red tint on failed and a strike-through on terminal rows.
   The panel recomputes from the store, never polls.
+
+## Onboarding — public interface
+
+Callers use the `taskflow` tool actions: `create` / `update_steps` / `plan` / `auto-dispatch` / `dispatch` / `resume` / `wait_all` / `finish` / `cancel` / `set_waiting` / `fail`. `validate_steps_list()` is the public guard against cyclic `depends_on`. `shadow_git.restore_flow()` is the only supported rollback entry. Evidence is read through the collector API, not by opening its SQLite file. Frontend consumers use the `taskflow_updated` websocket event and the `taskflow_refresh` snapshot — never polling.
+
+## Onboarding — internal architecture
+
+Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), StepJudge, the CompletionJudge goal loop, the SQLite evidence ledger, `finish` gates A–E, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
+
+## Onboarding — invariants
+
+- `finish` requires DAG completeness, no unresolved step (blocked/failed/skipped/cancelled are reported by id), and readable evidence with no FAIL/[stale]/[broken] row.
+- Cycles are rejected at create/update time; `expected_revision` must be bumped on supersede so a stale writer loses its CAS.
+- An EMPTY flow-scoped evidence read falls back only to the flow's own sessions; an UNREADABLE collector is a rejection, never an empty pass.
+- `BUDGET_EXHAUSTED` is never `OK`: a child that did work without a DONE verdict keeps partial results and blocks dependents.
+- A cancelled flow refuses resume; its DISPATCHED children are NOT killed by cancel.
+
+## Onboarding — common pitfalls
+
+Running a bare rewriting formatter in the regression gate (`black`/`prettier`/`ruff format` need `--check`/`--diff`); matching evidence paths by substring so `a.py` stales `bla.py`; omitting the flow stamp and reading the whole session instead of the flow's own sessions; using `step_id - 1` for a todo's current position after filtering; calling `resume` on a flow whose children are still running after cancel.

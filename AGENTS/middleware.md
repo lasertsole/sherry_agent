@@ -361,3 +361,58 @@ tiers (mem for the hot path, DB so a restart keeps the mode) under
 - The read-only face is enforced by `PlanModeToolGate` (the tool-selection
   middleware's successor); the tools join `_MAIN_TOOLS_BUILDERS`. Tests:
   `tests/agent/tools/plan_mode/`.
+
+## Onboarding — public interface
+
+`agent/middlewares/__init__.py` re-exports the middleware classes plus the hook
+mixins (`BeforeAgentHooksMixin`, `AfterAgentHooksMixin`), `require_session_id`
+and `args_hash`, and the scaffolding guards (`validate_required_middleware`,
+`MAIN_REQUIRED_CLASSES`, `SUBAGENT_REQUIRED_CLASSES`). `specs.py` owns the single
+declarative table `MIDDLEWARE_SPECS`; `build_main_middlewares()` /
+`build_child_middlewares()` are the only chain builders and `catalog.main_middleware_order`
+is derived. Chain assembly happens in `agent/core.py::_build_middlewares` and
+`agent/tools/subagent/spawn/child_agent_factory.py::_build_child_middlewares` —
+callers should not import a middleware's private submodule. Graph-wide wrappers
+are applied through `agent/wrapper/registry.py::apply_graph_wrappers(inner)`.
+
+## Onboarding — internal architecture
+
+Six functional groups concatenate into `MIDDLEWARE_SPECS`; each `MiddlewareSpec`
+carries one binding per profile (position + builder), a `required_in` safety
+baseline, and where the profiles differ a child replacement class
+(`TokenBudget` → `ChildTokenBudget`). Import-time `_validate_table()` enforces
+unique contiguous positions per profile and that every required member has a
+binding. The order is load-bearing: `after_model` nodes run in REVERSE
+registration order and `wrap_model_call` layers outermost-first, so moving one
+row silently changes semantics. `agent/safe_tool_node.py::SafeToolNode` is
+patched into the LangGraph ToolNode factory at `agent/core.py` import and
+schedules a model's tool batch by resource (`agent/tools/parallel_safety.py`),
+not blindly in parallel.
+
+## Onboarding — invariants
+
+- One row per middleware in `specs.py`; the builders, scaffolding required
+  sets and `catalog.MIDDLEWARE_ORDER` are DERIVED and must never be edited as a
+  second source.
+- `required_in` is the safety baseline; demoting an entry needs a recorded
+  reason and an update to the non-required test.
+- `ExecutionAdvisorGate` is MAIN-only at build time and re-checks at runtime
+  (rejecting `:subagent:` / `:swarm:` sessions).
+- `LLM_CLIENT_DEFAULTS["*_max_retries"]` is 0: `LLMRetryMiddleware` is the
+  single retry budget, so the provider SDK must not add a hidden second one.
+- Only tools with explicit `concurrent_safe` metadata may run in parallel;
+  unknown metadata defaults to unsafe, and `idempotent` is NOT a concurrency
+  signal (`memory` is idempotent but writes session state).
+- Plan mode's read-only face is `PlanModeToolGate`; `sessions_spawn` is
+  deliberately absent from the whitelist because a child has its own state.
+- A headless turn has no operator (`resolve_turn_operator` returns None), so
+  approval gates must auto-deny rather than suspend.
+
+## Onboarding — common pitfalls
+
+Editing `catalog.MIDDLEWARE_ORDER` or `_MAIN_REQUIRED` instead of the spec row;
+adding a `wrap_model_call` middleware without accounting for outermost-first /
+reverse-after_model ordering; treating `idempotent` metadata as concurrency-safe;
+rebuilding live reminders into the cached system prompt (they freeze until the
+next rebuild); assuming a short user request is always a task (TaskIntent is
+rules-only and fails open to "not a task").

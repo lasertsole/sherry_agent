@@ -880,7 +880,7 @@ async def _build_child_agent(
     # The shared ``_INTERNAL_WARNED_KEY`` dedupe gate prevents double
     # warnings, and the wrapper's per-turn state reset bounds any
     # cross-call history duplication.
-    from agent.wrapper.repetition_guard import RepetitionGuardWrapper
+    from agent.wrapper import RepetitionGuardWrapper
 
     child_agent = RepetitionGuardWrapper(child_agent, phantom_stream_guard=True)
 

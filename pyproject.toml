@@ -428,3 +428,33 @@ name = "Forbidden: skills must not import server"
 type = "forbidden"
 source_modules = ["skills"]
 forbidden_modules = ["server"]
+
+# Public interface only: external modules must import ``agent.wrapper`` itself,
+# never its implementation submodules. ``allow_indirect_imports`` keeps the
+# package's own re-exports legal, and ``ignore_imports`` exempts the wrapper's
+# internal sibling imports (the wildcards below also match ``agent.wrapper.*``).
+[[tool.importlinter.contracts]]
+name = "Public interface only: agent.wrapper"
+type = "forbidden"
+source_modules = [
+    "agent.*",
+    "bus.*",
+    "channels.*",
+    "config.*",
+    "context_engine.*",
+    "logs.*",
+    "models.*",
+    "pub.*",
+    "runtime.*",
+    "server.*",
+    "skills.*",
+    "superagent.*",
+    "workspace.*",
+]
+forbidden_modules = [
+    "agent.wrapper.context_limit",
+    "agent.wrapper.registry",
+    "agent.wrapper.repetition_guard",
+]
+allow_indirect_imports = true
+ignore_imports = ["agent.wrapper.* -> agent.wrapper.*"]

@@ -1414,3 +1414,56 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   `SESSION_DIRS["min_dir_age_seconds"]` are skipped)
 - `.gitignore` line `*.db` ignores all SQLite files — DB files are never committed
 - pre-push hook runs basedpyright on the entire diff — must be 0 errors before push
+
+## Onboarding — public interface
+
+`config/__init__.py` is the path/entry-point facade: `APP_HOME`, `SRC_DIR`,
+`SESSIONS_DIR`, `AUTO_SKILLS_DIR`, `API_HOST`, plus `resolve_app_path()` /
+`is_allowed_skill_path()`. `config/features/__init__.py` is the single registry
+of all feature `TypedDict`s and their default instances (agent_side +
+infra_side); consumers bind aliases to those fields. `runtime/__init__.py`
+exports the session/state registers (`SessionRegister`, `StateKey`,
+`state_register_mem` / `state_register_db`), the lane API (`lane_slot`,
+`LaneType`, `LaneManager`) and the crash-loop breaker helpers. Fleet deployments
+are entered through `python -m fleet` (`FleetManager` + `Ingress`). User-facing
+config is read/written via `/sherry-config`; list-valued settings go through
+`GET|PUT /sherry-config/list/<key>` with the `LIST_SETTING_KEYS` whitelist.
+
+## Onboarding — internal architecture
+
+State lives in two tiers: a mem register for the hot path and a DB register so a
+restart keeps the mode, with a parked twin for HITL interrupts. Every dispatch
+point passes through `runtime/lane/lane_slot()` — MAIN, SUBAGENT,
+BACKGROUND_REVIEW and NESTED — and the SUBAGENT lane adds a load gate so an
+admitted spawn waits in PENDING until a slot exists. Shadow-git snapshots live
+in one global bare store under `APP_HOME/checkpoints/store` with per-project
+refs/indexes; the user's `.git` is never touched. SQLite repositories share a
+base (`agent/tools/pub_base/sqlite_store.py`: schema once per process,
+`busy_timeout` per connection, WAL). Two boot sweeps reconcile crash leftovers:
+the isolated-workspace sweep and the session-directory sweep.
+
+## Onboarding — invariants
+
+- Feature flags are `TypedDict` + module-level default in `config/features/`;
+  there is no second source of defaults and no direct env read at a call site.
+- `*_MAX_OUTPUT_TOKEN` must be positive and below the model's context window;
+  the extraction/compilation thresholds derive from that relationship.
+- App paths go through `resolve_app_path()` / `is_allowed_skill_path()`; never
+  concatenate `APP_HOME` into a tool-visible path by hand.
+- A lane slot is bound to a child's lifecycle: a non-OK parent cascade-kills
+  descendants and must release their slots, otherwise no new child can start.
+- Every persisted `time.monotonic()` reading is process-relative and must be
+  rebased on restore; wall-clock subtraction for tool duration is forbidden
+  (an NTP step back makes it negative — use the monotonic stamp at tool return).
+- `.gitignore` ignores `*.db`: database files are never committed; generated
+  state is created at boot.
+
+## Onboarding — common pitfalls
+
+Editing a derived config list instead of its `config/features/` TypedDict;
+opening an evidence/checkpoint SQLite file directly instead of using its
+collector/store API (flow-stamped reads depend on the API); forgetting that an
+empty-but-readable evidence ledger passes while an unreadable one rejects;
+treating an isolated workspace without a registry run as live (the boot sweep
+removes it); writing a session directory with a symlink or a too-young mtime
+and expecting the sweep to clean it.

@@ -36,7 +36,7 @@ from .middlewares import (
     _MAIN_REQUIRED,
 )
 from .middlewares.specs import MainBuildContext, build_main_middlewares
-from agent.wrapper.registry import apply_graph_wrappers
+from agent.wrapper import apply_graph_wrappers
 from agent.prompt_data_provider import register_prompt_data_provider
 from agent.skill_write_provider import register_skill_write_provider
 from .safe_tool_node import install_safe_tool_node

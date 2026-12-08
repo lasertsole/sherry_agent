@@ -25,3 +25,23 @@ The LDW core is vendored whole under `vendor/ldw/` (no `deepagents` dependency):
 - LDW has no step retry/judge. A failed node is `None` and skips dependents. `taskflow_adapter.run_taskflow_fallback` is the automatic L2: it creates a NEW `ldw-<first 8 chars of plan_key>-<8-char uuid>` flow from the same verified DAG (never resets the old flow), seeds every succeeded LDW result as DONE with a synthetic `ldw-journal:<flow>:<step>` child key (so those steps spawn nothing), dispatches only failed/unfinished steps through normal TaskFlow (retry/schema/StepJudge/child semantics intact), polls `taskflow_wait_all`, injects each settled child through `taskflow_resume`, and terminalizes a rejected/unfinished flow instead of leaving an active orphan. It writes successful TaskFlow results back to the LDW journal, so the next same-variant replay is zero-call; `auto_degrade_enabled` / `repair_enabled` / `max_failed_steps` gate the path.
 - Repair: when steps failed, `repair_extraction` reads the replay flow's child handoffs, merges the actual success path and failure branches into plan knowledge, persists `success-steps.json` via `KnowledgeStore`, and recompiles the LDW script. Persistence/recompile errors are returned, never raised. PTC scripts remain owned by the skill-review compiler; LDW repair only recompiles its own artifact.
 - Tests: `tests/agent/tools/subagent/test_ldw_shim.py`, `tests/agent/tools/ldw/test_compiler.py`, `test_scripts.py`, `test_replay.py`, `test_leaf.py`, `test_taskflow_adapter.py`, `test_repair.py`, `test_tool.py`, `tests/full/test_ldw_replay_e2e.py`, and the real TaskFlow/model e2e `tests/full/test_ldw_real_plan_e2e.py`; four-language docs in `wiki/ldw/`.
+
+## Onboarding — public interface
+
+Two user-facing tools: `execute_code` (manual PTC, executor-only) and `workflow_replay` with `action=status|compile|replay` (MAIN-only, never a subagent tool). Internally, `run_ptc` is called directly — not through an LLM tool call — and `agent/tools/subagent/ldw_shim.py` is the stable import seam over the vendored `vendor/ldw/` package. `SqliteWorkflowStore` owns cross-process resume; `taskflow_adapter.run_taskflow_fallback` is the degradation entry point.
+
+## Onboarding — internal architecture
+
+The PTC compiler statically validates source and writes `skills/auto/<owning-skill>/scripts/ptc__<plan_key>__<step_id>.py` through `skill_manage` (never executing it there). On a step spawn, `_execute_subagent_scoped` resolves the plan key and asks `scripts.py` for the unique script before `_build_child_agent`. LDW compilation turns the current TaskFlow DAG into a script while preserving the step contract; `build_orchestrate` injects variant input, hard constraints and predecessor results so the journal key partitions accordingly. `register_roster` registers one BUILDER per step; leaves reuse `_assemble_child_tools`. Failed LDW nodes degrade into a NEW TaskFlow flow whose successful results are seeded as DONE from synthetic journal keys.
+
+## Onboarding — invariants
+
+- Metadata (`PLAN_KEY`, `REQUIRED_AGENT_TYPES`, `WORKFLOW_META`) is stored as Python literal module constants, never JSON text; the loader AST-parses exactly those three assignments and never `exec_module`s a skill file.
+- `plan_key` is goal-aware (mixes the flow description); two tasks sharing one plan file must not share counters, journals or scripts.
+- The journal partitions by variant, upstream output and schema; zero/multiple script hits, path escape, symlink, unsafe `step_id` or oversize all fail open to ReAct.
+- `flow_extraction_enabled` gates COMPILATION only — an existing script still replays when it is off.
+- Only `PTC_ROLES` (executor) may run prefill; a PTC schema miss is failure, not a fallback to a different answer.
+
+## Onboarding — common pitfalls
+
+Encoding metadata with `json.dumps` (`true`/`false`/`null` breaks `additionalProperties: false` schemas and makes every script unloadable); assuming a path-based `plan_key` keeps counters separate; adding imports/calls/extra names to a generated script (the loader refuses it); expecting LDW to retry steps itself (it has no retry/judge — that is the adapter's job); resetting the old flow during L2 fallback instead of creating a new one.
