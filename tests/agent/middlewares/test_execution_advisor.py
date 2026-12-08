@@ -1,4 +1,4 @@
-"""Delegation-pressure gate: 7-read warning, 12-read escalated warning, no block."""
+"""Execution-advisor gate: 7-read warning, 12-read escalated warning, no block."""
 
 from __future__ import annotations
 from tests.agent.middlewares._typing import as_any, as_state
@@ -10,14 +10,14 @@ from typing import Any
 import pytest
 from langchain_core.messages import ToolMessage
 
-from agent.middlewares.delegation_pressure import core as gate_core
-from agent.middlewares.delegation_pressure.core import DelegationPressureGate
-from config.features import DELEGATION_PRESSURE
+from agent.middlewares.execution_advisor import core as gate_core
+from agent.middlewares.execution_advisor.core import ExecutionAdvisorGate
+from config.features import EXECUTION_ADVISOR
 from pub.func.message.system_reminder import is_system_reminder
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-_SESSION = "evals-swe-test-delegation-pressure"
+_SESSION = "evals-swe-test-execution-advisor"
 
 
 class _FakeRegister:
@@ -37,12 +37,12 @@ class _FakeRegister:
 
 
 @pytest.fixture()
-def gate(monkeypatch: pytest.MonkeyPatch) -> DelegationPressureGate:
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "1")
-    monkeypatch.setitem(DELEGATION_PRESSURE, "warn_after", 2)
-    monkeypatch.setitem(DELEGATION_PRESSURE, "block_after", 4)
+def gate(monkeypatch: pytest.MonkeyPatch) -> ExecutionAdvisorGate:
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "1")
+    monkeypatch.setitem(EXECUTION_ADVISOR, "warn_after", 2)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "block_after", 4)
     monkeypatch.setattr(gate_core, "state_register_mem", _FakeRegister())
-    return DelegationPressureGate()
+    return ExecutionAdvisorGate()
 
 
 _PRESSURE_NAMES = {"read_file", "search_files", "message_search", "web", "terminal"}
@@ -58,7 +58,7 @@ def _request(name: str, **args: Any) -> SimpleNamespace:
 
 
 async def _run(
-    gate: DelegationPressureGate,
+    gate: ExecutionAdvisorGate,
     name: str,
     *,
     content: str = "ok",
@@ -79,21 +79,21 @@ async def _run(
     return out, calls
 
 
-def _state(gate: DelegationPressureGate):
+def _state(gate: ExecutionAdvisorGate):
     return gate._get(_SESSION)
 
 
 def test_defaults_are_five_seven_twelve_without_a_blocked_set():
-    assert DELEGATION_PRESSURE["plan_nudge_after"] == 5
-    assert DELEGATION_PRESSURE["warn_after"] == 7
-    assert DELEGATION_PRESSURE["block_after"] == 12
-    assert "blocked_tools" not in DELEGATION_PRESSURE
-    assert "pressure_tools" not in DELEGATION_PRESSURE
-    assert "excluded_tools" not in DELEGATION_PRESSURE
+    assert EXECUTION_ADVISOR["plan_nudge_after"] == 5
+    assert EXECUTION_ADVISOR["warn_after"] == 7
+    assert EXECUTION_ADVISOR["block_after"] == 12
+    assert "blocked_tools" not in EXECUTION_ADVISOR
+    assert "pressure_tools" not in EXECUTION_ADVISOR
+    assert "excluded_tools" not in EXECUTION_ADVISOR
 
 
 @pytest.mark.asyncio
-async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGate):
+async def test_warn_then_escalate_never_blocks_tools(gate: ExecutionAdvisorGate):
     state_obj = {"session_id": _SESSION}
 
     await _run(gate, "read_file")
@@ -102,9 +102,9 @@ async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGat
     assert warn is not None
     message = warn["messages"][0]
     assert is_system_reminder(message) is True
-    assert message.metadata["origin"] == "delegation_pressure"
+    assert message.metadata["origin"] == "execution_advisor"
     assert message.metadata["provenance"] == "reminder_catalog"
-    assert '<system-reminder source="delegation_pressure">' in message.content
+    assert '<system-reminder source="execution_advisor">' in message.content
     assert "[SYSTEM DIRECTIVE" not in message.content
     assert _state(gate).warned is True
 
@@ -164,7 +164,7 @@ async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGat
 
 @pytest.mark.asyncio
 async def test_failed_spawn_does_not_reset_but_tools_remain_available(
-    gate: DelegationPressureGate,
+    gate: ExecutionAdvisorGate,
 ):
     for _ in range(4):
         await _run(gate, "read_file")
@@ -187,7 +187,7 @@ async def test_failed_spawn_does_not_reset_but_tools_remain_available(
 
 @pytest.mark.asyncio
 async def test_write_tools_are_always_available_and_do_not_reset_reads(
-    gate: DelegationPressureGate,
+    gate: ExecutionAdvisorGate,
 ):
     await _run(gate, "read_file")
     write, calls = await _run(gate, "patch_file")
@@ -205,9 +205,9 @@ async def test_write_tools_are_always_available_and_do_not_reset_reads(
 
 @pytest.mark.asyncio
 async def test_inactive_child_is_a_noop(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "1")
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "1")
     monkeypatch.setattr(gate_core, "state_register_mem", _FakeRegister())
-    instance = DelegationPressureGate()
+    instance = ExecutionAdvisorGate()
     other = SimpleNamespace(
         tool_call={"name": "read_file", "args": {}, "id": "c"},
         state={"session_id": "agent:main:subagent:child"},

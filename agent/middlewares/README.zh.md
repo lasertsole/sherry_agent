@@ -127,7 +127,7 @@ middleware = [
     ),
     InvalidToolCallRepairMiddleware(),
 ]
-# DelegationPressureGate is appended when DELEGATION_PRESSURE["enabled"] is on.
+# ExecutionAdvisorGate is appended when EXECUTION_ADVISOR["enabled"] is on.
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 编译后的图再交给 apply_graph_wrappers() 包装（由内到外）：
 # RepetitionGuardWrapper，然后是 ContextLimitGuardWrapper。
@@ -591,7 +591,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 **模块：** `agent/middlewares/summarization/core.py` · **类：** `Summarization(AgentMiddleware)`
 **钩子：** `before_agent` / `abefore_agent`（计数器重置）、`wrap_model_call` / `awrap_model_call`
 
-最内层中间件之一——只有 `InvalidToolCallRepairMiddleware`（以及启用时的 `DelegationPressureGate`）比它更贴近 LLM。主 agent 触发子句为 `[("tokens", resolve_compression_threshold(main_llm_max_tokens, max_output_tokens, fallback_ratio=COMPRESSION_TRIGGER_RATIO)[0])]`，worker 为 `[("messages", 40), ("tokens", _compression_threshold_for_children(main_llm_max_tokens))]`；记忆复盘的缓存前缀形状是 `[tools][system prompt][discarded messages][review instruction]`。从零实现的 `AgentMiddleware`（**并非** LangChain 的 `SummarizationMiddleware`）：触发条件命中后，按预算制截断点压缩历史——优先非 LLM 策略，仅在文本降级安全时才使用辅助 LLM 摘要。`keep` 参数被接受但未使用；尾部保留纯预算制：`clamp(context_window × 0.25, 2 000, 15 000)` 个 token（`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`）。
+最内层中间件之一——只有 `InvalidToolCallRepairMiddleware`（以及启用时的 `ExecutionAdvisorGate`）比它更贴近 LLM。主 agent 触发子句为 `[("tokens", resolve_compression_threshold(main_llm_max_tokens, max_output_tokens, fallback_ratio=COMPRESSION_TRIGGER_RATIO)[0])]`，worker 为 `[("messages", 40), ("tokens", _compression_threshold_for_children(main_llm_max_tokens))]`；记忆复盘的缓存前缀形状是 `[tools][system prompt][discarded messages][review instruction]`。从零实现的 `AgentMiddleware`（**并非** LangChain 的 `SummarizationMiddleware`）：触发条件命中后，按预算制截断点压缩历史——优先非 LLM 策略，仅在文本降级安全时才使用辅助 LLM 摘要。`keep` 参数被接受但未使用；尾部保留纯预算制：`clamp(context_window × 0.25, 2 000, 15 000)` 个 token（`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`）。
 
 - **生命周期与路由**：中间件现覆盖五个触发点（T1–T5）——T1 预检（`before_agent` / `abefore_agent`）、T2 调用前派发（`wrap_model_call` / `awrap_model_call`）、T3 响应后复检（真实上报 token）、T4（413 Payload Too Large）/ T5（上下文溢出）错误恢复环——每次触发都运行四路溢出路由决策（truncate / compact / both / pass），并委托给 `pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/tool_args_truncate.py`（工具调用参数截断）、`pub/func/message/llm_error_classifier.py`。状态存于会话级 `summarization_*` 键（共 13 个，每回合重置 11 个）。完整文档见下方链接。
 - **触发语义**：单个子句是 `("messages", N)` 或 `("tokens", N)`；子句列表之间是 **OR**——任一子句命中即开始压缩。主 Agent：`[("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO))]`；worker：`[("messages", 40), ("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO))]`。`COMPRESSION_TRIGGER_RATIO = 0.80`。

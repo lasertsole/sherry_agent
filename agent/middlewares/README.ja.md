@@ -127,7 +127,7 @@ middleware = [
     ),
     InvalidToolCallRepairMiddleware(),
 ]
-# DelegationPressureGate is appended when DELEGATION_PRESSURE["enabled"] is on.
+# ExecutionAdvisorGate is appended when EXECUTION_ADVISOR["enabled"] is on.
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # コンパイル済みグラフは apply_graph_wrappers() がラップする（内側 → 外側）：
 # RepetitionGuardWrapper、次に ContextLimitGuardWrapper。
@@ -593,7 +593,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 **モジュール：** `agent/middlewares/summarization/core.py` · **クラス：** `Summarization(AgentMiddleware)`
 **フック：** `before_agent` / `abefore_agent`（カウンターリセット）、`wrap_model_call` / `awrap_model_call`
 
-最も内側のミドルウェア層の 1 つです — `InvalidToolCallRepairMiddleware`（および有効時の `DelegationPressureGate`）だけがより LLM に近い位置にあります。スクラッチで実装された `AgentMiddleware` です（LangChain の `SummarizationMiddleware` **ではありません**）：トリガーが発火すると、予算ベースのカットオフで履歴を圧縮します — 非 LLM 戦略を優先し、テキスト劣化が安全な場合にのみ補助 LLM による要約を使用。`keep` パラメータは受け付けますが未使用で、末尾保持は予算ベースです：`clamp(context_window × 0.25, 2 000, 15 000)` トークン（`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`）。
+最も内側のミドルウェア層の 1 つです — `InvalidToolCallRepairMiddleware`（および有効時の `ExecutionAdvisorGate`）だけがより LLM に近い位置にあります。スクラッチで実装された `AgentMiddleware` です（LangChain の `SummarizationMiddleware` **ではありません**）：トリガーが発火すると、予算ベースのカットオフで履歴を圧縮します — 非 LLM 戦略を優先し、テキスト劣化が安全な場合にのみ補助 LLM による要約を使用。`keep` パラメータは受け付けますが未使用で、末尾保持は予算ベースです：`clamp(context_window × 0.25, 2 000, 15 000)` トークン（`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`）。
 
 - **ライフサイクルとルーティング：** ミドルウェアは 5つのトリガーポイント（T1–T5）を網羅します — T1 事前点検（`before_agent` / `abefore_agent`）、T2 呼び出し前ディスパッチ（`wrap_model_call` / `awrap_model_call`）、T3 応答後の再確認（実際の報告トークン）、T4（413 Payload Too Large）/ T5（コンテキストオーバーフロー）エラー復帰リング — どのトリガーも 4ルート・オーバーフロー判定（truncate / compact / both / pass）を実行し、`pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/tool_args_truncate.py`（ツール呼び出し引数の切り詰め）、`pub/func/message/llm_error_classifier.py` に委譲します。状態はセッション単位の `summarization_*` キー（計 13 個、ターンごとに 11 個をリセット）に保持されます。詳細は下記のリンクを参照。
 - **トリガーセマンティクス**：節は `("messages", N)` または `("tokens", N)` で、節リスト間は **OR** — いずれかの節が発火すると圧縮が始まります。メインエージェント：`[("tokens", resolve_compression_threshold(main_llm_max_tokens, max_output_tokens, fallback_ratio=COMPRESSION_TRIGGER_RATIO)[0])]`。ワーカー：`[("messages", 40), ("tokens", _compression_threshold_for_children(main_llm_max_tokens))]`。

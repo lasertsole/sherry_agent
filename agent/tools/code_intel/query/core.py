@@ -10,6 +10,7 @@ from config.features.agent_side import CODE_INTEL, CodeIntelConfig
 
 from ..indexer import CodeIndexer, IndexResult, levenshtein
 from .cache import _CACHE_MAX, _CACHE_MISS, _cached_query
+from .degrade import rg_content_hits
 from .models import (
     CalleeInfo,
     CallerInfo,
@@ -161,6 +162,15 @@ class CodeQuery:
         try:
             matches = self._match(conn, query, limit)
             if not matches:
+                hits = rg_content_hits(query, root)
+                if hits:
+                    return ExploreResult(
+                        query=query,
+                        degraded=True,
+                        suggestion=(
+                            "No symbol matched; content search (ripgrep) found:\n" + "\n".join(hits)
+                        ),
+                    )
                 return ExploreResult(
                     query=query,
                     suggestion=(

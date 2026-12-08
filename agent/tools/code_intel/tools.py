@@ -254,6 +254,7 @@ def _explore_payload(result: ExploreResult) -> dict[str, Any]:
         "query": result.query,
         "count": len(result.entries),
         "truncated": result.truncated,
+        "degraded": result.degraded,
         "results": [
             {
                 "name": entry.symbol.name,

@@ -16,7 +16,7 @@ import pytest
 
 from agent import core as agent_core
 from agent.tools.subagent.spawn.core import _build_child_middlewares
-from config.features import DELEGATION_PRESSURE
+from config.features import EXECUTION_ADVISOR
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
 
@@ -52,7 +52,7 @@ EXPECTED_ORDER = [
     "Summarization",
     "InvalidToolCallRepairMiddleware",
     "TaskIntentRouterMiddleware",
-    "DelegationPressureGate",
+    "ExecutionAdvisorGate",
 ]
 
 #: Child-chain order (``_build_child_middlewares``). Leaner by design — no
@@ -73,23 +73,24 @@ SUBAGENT_EXPECTED_ORDER = [
     "ToolCallNormalize",
     "HeartbeatStaleness",
     "InvalidToolCallRepairMiddleware",
+    "SubagentGrepNudge",
 ]
 
 
 def test_subagent_middleware_order_is_pinned() -> None:
     chain = _build_child_middlewares(auxiliary_llm=None, main_llm_context_window=131_072)
     assert [type(mw).__name__ for mw in chain] == SUBAGENT_EXPECTED_ORDER
-    # The delegation gate is a MAIN-agent-only middleware; a child must never
-    # inherit it even though its config entry is enabled.
-    assert "DelegationPressureGate" not in [type(mw).__name__ for mw in chain]
+    # The execution advisor gate is a MAIN-agent-only middleware; a child must
+    # never inherit it even though its config entry is enabled.
+    assert "ExecutionAdvisorGate" not in [type(mw).__name__ for mw in chain]
 
 
-def test_delegation_pressure_gate_is_conditionally_appended(
+def test_execution_advisor_gate_is_conditionally_appended(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The spec's ``when`` predicate controls the gate's presence, not position."""
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "0")
-    monkeypatch.setitem(DELEGATION_PRESSURE, "enabled", False)
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "0")
+    monkeypatch.setitem(EXECUTION_ADVISOR, "enabled", False)
 
     chain = agent_core._build_middlewares(
         fallback_chain=None,
@@ -100,7 +101,7 @@ def test_delegation_pressure_gate_is_conditionally_appended(
 
     names = [type(mw).__name__ for mw in chain]
     assert names == EXPECTED_ORDER[:-1]
-    assert "DelegationPressureGate" not in names
+    assert "ExecutionAdvisorGate" not in names
 
 
 class _Checkpointer:
@@ -139,8 +140,8 @@ async def test_built_agent_middleware_order_is_pinned(monkeypatch: pytest.Monkey
     monkeypatch.setattr(agent_core, "create_agent", _record_create_agent)
     monkeypatch.setenv("MAIN_LLM_MAX_TOKEN", "200000")
     monkeypatch.setenv("AUXILIARY_LLM_MAX_TOKEN", "200000")
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "0")
-    monkeypatch.setitem(DELEGATION_PRESSURE, "enabled", True)
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "0")
+    monkeypatch.setitem(EXECUTION_ADVISOR, "enabled", True)
     monkeypatch.setattr(agent_core, "main_llm_max_tokens", 65_536)
     from agent.wrapper import registry as wrapper_registry
 

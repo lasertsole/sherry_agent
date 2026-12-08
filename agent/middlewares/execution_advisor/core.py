@@ -1,4 +1,4 @@
-"""Main-agent delegation-pressure gate (5-read plan nudge, 7-read warn, 12-read escalate).
+"""Main-agent execution-advisor gate (5-read plan nudge, 7-read warn, 12-read escalate).
 
 The counter is cumulative for ONE turn. Three advisory levels, never a block:
 
@@ -48,13 +48,13 @@ from agent.middlewares.base import (
     BeforeAgentHooksMixin,
     require_session_id,
 )
-from config.features import DELEGATION_PRESSURE
+from config.features import EXECUTION_ADVISOR
 from pub.func.message.system_reminder import system_reminder_metadata, wrap_reminder
 from runtime import state_register_mem
 
-__all__ = ["DelegationPressureGate"]
+__all__ = ["ExecutionAdvisorGate"]
 
-_STATE_KEY = "delegation_pressure_state"
+_STATE_KEY = "execution_advisor_state"
 
 #: Tools whose success means structured delegation happened. The grouped
 #: TaskFlow surface is ``taskflow``; ``taskflow_create`` is kept for an older
@@ -104,9 +104,11 @@ def _active(session_id: str) -> bool:
     # Eval opt-in is not tied to a legacy session prefix (no suite uses
     # ``evals-swe-`` any more): the env var alone enables the gate for any
     # non-child session. Child/swarm sessions were excluded above.
-    if os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1":
+    if os.getenv("SHERRY_EVAL_EXECUTION_ADVISOR") == "1":
         return True
-    return bool(DELEGATION_PRESSURE["enabled"])
+    if os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1":  # legacy alias
+        return True
+    return bool(EXECUTION_ADVISOR["enabled"])
 
 
 def _result_text(result: Any) -> str:
@@ -119,7 +121,7 @@ def _result_text(result: Any) -> str:
     return str(content or "")
 
 
-class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMiddleware):
+class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMiddleware):
     """Nudge a plan at 5 reads, warn at 7, escalate at 12, reset on a hand-off."""
 
     def __init__(self) -> None:
@@ -128,10 +130,35 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
         self._tools_by_name: dict[str, Any] | None = None
+        #: 内存变量：None=未探测；False=本图构建内不出现 code-intel 文案。
+        self._code_intel_ready: bool | None = None
+
+    def _code_intel_hint(self) -> str:
+        """researcher/executor code-intel 提示；不可用时返回空串（内存缓存，绝不持久化）。"""
+        if self._code_intel_ready is None:
+            try:
+                from agent.middlewares.subagent_grep_nudge.availability import (
+                    code_intel_ready,
+                )
+
+                self._code_intel_ready = code_intel_ready()
+            except Exception:  # noqa: BLE001 - 文案增强不得影响闸门
+                self._code_intel_ready = False
+        if not self._code_intel_ready:
+            return ""
+        return (
+            "\nResearcher subagents carry code-intel tools (explore, callers, "
+            "callees, semantic_code_search, ast_grep_search, LSP); executor "
+            "subagents also have lsp_goto_definition / lsp_find_references / "
+            "ast_grep_search / lsp_format. Use them for ANY code repository, "
+            "regardless of size — they are more precise than read_file + grep "
+            "for code exploration. Delegate the search instead of grepping "
+            "yourself."
+        )
 
     @staticmethod
     def _session_id(state: AgentState) -> str:
-        return require_session_id(state, "DelegationPressureGate: session_id is required")
+        return require_session_id(state, "ExecutionAdvisorGate: session_id is required")
 
     def _get(self, session_id: str) -> _PressureState:
         state = state_register_mem.get_state(session_id, _STATE_KEY, None)
@@ -152,7 +179,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 self._tools_by_name = {str(getattr(tool, "name", "")): tool for tool in items}
                 self._tool_availability = ("todo" in names, bool(names & _TASKFLOW_TOOLS))
             except Exception:  # noqa: BLE001 - availability is best-effort
-                logger.exception("DelegationPressureGate: tool availability probe failed")
+                logger.exception("ExecutionAdvisorGate: tool availability probe failed")
                 self._tool_availability = (False, False)
                 self._tools_by_name = {}
         return self._tool_availability
@@ -174,13 +201,13 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             # nudged to plan again.
             self._save(session_id, _PressureState())
         except Exception:  # noqa: BLE001 - the turn-end hook must never fail a turn
-            logger.exception("DelegationPressureGate: after_agent failed; continuing")
+            logger.exception("ExecutionAdvisorGate: after_agent failed; continuing")
 
     # ── directives ──────────────────────────────────────────────────────────
     def _directive(self, content: str) -> HumanMessage:
         return HumanMessage(
-            content=wrap_reminder("delegation_pressure", content),
-            metadata=system_reminder_metadata("delegation_pressure"),
+            content=wrap_reminder("execution_advisor", content),
+            metadata=system_reminder_metadata("execution_advisor"),
         )
 
     def _plan_message(self, calls: int) -> str:
@@ -199,7 +226,9 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "without creating a task plan. Before diving deeper, consider:\n"
             + "\n".join(tips)
             + "\nA plan helps you track progress, delegate effectively, and avoid "
-            "missing steps. This is advisory — proceed without a plan if the task "
+            "missing steps."
+            + self._code_intel_hint()
+            + "\nThis is advisory — proceed without a plan if the task "
             "is simple enough."
         )
 
@@ -247,7 +276,9 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             f"You have made {calls} read/exploration calls this turn.\n"
             "Consider delegating the remaining work: call `sessions_spawn` with\n"
             "functional_role='researcher' for read-only research, or 'executor' for\n"
-            "implementation/test work. Tools remain available." + no_write_suffix
+            "implementation/test work. Tools remain available."
+            + self._code_intel_hint()
+            + no_write_suffix
         )
 
     def _escalated_message(self, calls: int, gate: _PressureState) -> str:
@@ -285,7 +316,9 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             "for read-only research, or 'executor' for implementation/test work.\n"
             "Then use `sessions_messages` / `subagents_list` / `sessions_yield` to\n"
             "collect the result. Tools remain available, but continuing to read\n"
-            "instead of delegating will waste the turn's time budget." + no_write_suffix
+            "instead of delegating will waste the turn's time budget."
+            + self._code_intel_hint()
+            + no_write_suffix
         )
 
     @staticmethod
@@ -382,10 +415,10 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                     from agent.tools.todolist.registry.store_sqlite import get_todos_sync
 
                     state.todo_count = len(get_todos_sync(session_id) or [])
-                    if state.todo_count >= int(DELEGATION_PRESSURE["todo_count_escalate_after"]):
+                    if state.todo_count >= int(EXECUTION_ADVISOR["todo_count_escalate_after"]):
                         state.todo_count_escalated = True
                 except Exception:  # noqa: BLE001 - best-effort advisory signal
-                    logger.debug("DelegationPressureGate: todo count query failed")
+                    logger.debug("ExecutionAdvisorGate: todo count query failed")
             self._save(session_id, state)
         elif name in _TASKFLOW_TOOLS:
             if not state.has_taskflow:
@@ -407,7 +440,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                 state.todo_count_escalated = False
                 self._save(session_id, state)
                 logger.info(
-                    "DelegationPressureGate: TaskFlow dispatch reset the pressure count session={}",
+                    "ExecutionAdvisorGate: TaskFlow dispatch reset the pressure count session={}",
                     session_id,
                 )
                 return
@@ -418,7 +451,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             # A failed spawn is not a hand-off and does not reset.
             self._save(session_id, _PressureState())
             logger.info(
-                "DelegationPressureGate: accepted spawn reset the pressure count session={}",
+                "ExecutionAdvisorGate: accepted spawn reset the pressure count session={}",
                 session_id,
             )
 
@@ -430,12 +463,12 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         try:
             self._pre_tool(request)
         except Exception:  # noqa: BLE001 - the gate must never break a turn
-            logger.exception("DelegationPressureGate: sync precheck failed; continuing")
+            logger.exception("ExecutionAdvisorGate: sync precheck failed; continuing")
         result = handler(request)
         try:
             self._post_tool(request, result)
         except Exception:  # noqa: BLE001
-            logger.exception("DelegationPressureGate: sync postcheck failed; continuing")
+            logger.exception("ExecutionAdvisorGate: sync postcheck failed; continuing")
         return result
 
     async def awrap_tool_call(
@@ -446,12 +479,12 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
         try:
             self._pre_tool(request)
         except Exception:  # noqa: BLE001 - the gate must never break a turn
-            logger.exception("DelegationPressureGate: async precheck failed; continuing")
+            logger.exception("ExecutionAdvisorGate: async precheck failed; continuing")
         result = await handler(request)
         try:
             self._post_tool(request, result)
         except Exception:  # noqa: BLE001
-            logger.exception("DelegationPressureGate: async postcheck failed; continuing")
+            logger.exception("ExecutionAdvisorGate: async postcheck failed; continuing")
         return result
 
     async def abefore_model(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:
@@ -471,7 +504,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             #    this turn, and at least one planning tool is actually available.
             if (
                 not gate.plan_nudged
-                and gate.read_calls >= int(DELEGATION_PRESSURE["plan_nudge_after"])
+                and gate.read_calls >= int(EXECUTION_ADVISOR["plan_nudge_after"])
                 and not gate.has_todowrite
                 and not gate.has_taskflow
                 and (has_todowrite_tool or has_taskflow_tool)
@@ -491,7 +524,7 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
                     return {"messages": [self._directive(msg)]}
 
             # 2. Escalated warn (highest threshold, checked first as before).
-            if gate.read_calls >= DELEGATION_PRESSURE["block_after"] and not gate.escalated:
+            if gate.read_calls >= EXECUTION_ADVISOR["block_after"] and not gate.escalated:
                 gate.escalated = True
                 self._save(session_id, gate)
                 return {
@@ -501,14 +534,14 @@ class DelegationPressureGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentM
             # 3. Ordinary warn.
             if (
                 not gate.escalated
-                and gate.read_calls >= DELEGATION_PRESSURE["warn_after"]
+                and gate.read_calls >= EXECUTION_ADVISOR["warn_after"]
                 and not gate.warned
             ):
                 gate.warned = True
                 self._save(session_id, gate)
                 return {"messages": [self._directive(self._warn_message(gate.read_calls, gate))]}
         except Exception:  # noqa: BLE001
-            logger.exception("DelegationPressureGate: before_model failed; continuing")
+            logger.exception("ExecutionAdvisorGate: before_model failed; continuing")
         return None
 
     def before_model(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:

@@ -59,4 +59,4 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 **工具结果增强**是独立的逐调用队列：工具返回后把提示追加到 `ToolMessage`（JSON 工具写入 `advisory` 字段，纯文本追加后缀）。它与本回合级提醒层正交；见 [工具结果增强](../tool-result-enrichment/README.zh.md)。
 
 **不属于本目录。** `TaskIntent` 转向、todo 续跑指令、workspace 通知各自保留独立注入路径，未在此注册；目录是叠加层，迁移分批进行。
-**DelegationPressureGate**（`agent/middlewares/delegation_pressure/core.py`）把自己的 warn / escalated 指令以 `<system-reminder source="delegation_pressure">` 形式注入，并使用标准提醒 metadata（`provenance="reminder_catalog"`），但走它自己的 `abefore_model` 路径，而不是目录的 `resolve_injections`。目录只在每轮首个模型调用（最后一条是真实用户消息时）解析；delegation pressure 在回合中段（读取 7 / 12 次后，或 `todo` 条目数越过阈值后立即触发，并在后续模型调用注入），目录的 first-call-only 门会挡住它。它概念上是最高优先级：触发时目录是 no-op，指令被追加到消息列表尾部、最贴近生成点。工具始终可用；它只警告，不阻断。
+**ExecutionAdvisorGate**（`agent/middlewares/execution_advisor/core.py`）把自己的 warn / escalated 指令以 `<system-reminder source="execution_advisor">` 形式注入，并使用标准提醒 metadata（`provenance="reminder_catalog"`），但走它自己的 `abefore_model` 路径，而不是目录的 `resolve_injections`。目录只在每轮首个模型调用（最后一条是真实用户消息时）解析；delegation pressure 在回合中段（读取 7 / 12 次后，或 `todo` 条目数越过阈值后立即触发，并在后续模型调用注入），目录的 first-call-only 门会挡住它。它概念上是最高优先级：触发时目录是 no-op，指令被追加到消息列表尾部、最贴近生成点。工具始终可用；它只警告，不阻断。

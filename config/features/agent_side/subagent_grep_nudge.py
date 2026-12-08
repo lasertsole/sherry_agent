@@ -1,0 +1,30 @@
+"""Subagent grep nudge: shell text search gets a code-intel hint (advisory)."""
+
+import os
+from collections.abc import Mapping
+from typing import TypedDict
+
+
+def _bool_env(env: Mapping[str, str], key: str, default: bool) -> bool:
+    """Read a boolean env override; unset/blank falls back to *default*."""
+    raw = str(env.get(key, "")).strip().lower()
+    if not raw:
+        return default
+    return raw not in ("0", "false", "no", "off")
+
+
+class SubagentGrepNudgeConfig(TypedDict):
+    """Advisory-only; the terminal call is never blocked.
+
+    enabled=False 整体回滚（实例仍在链里，序遍历不变）。
+    warn_on_rg=False 只对 grep 提示，放过 rg。
+    """
+
+    enabled: bool
+    warn_on_rg: bool
+
+
+SUBAGENT_GREP_NUDGE: SubagentGrepNudgeConfig = {
+    "enabled": _bool_env(os.environ, "SUBAGENT_GREP_NUDGE", True),
+    "warn_on_rg": _bool_env(os.environ, "SUBAGENT_GREP_NUDGE_RG", True),
+}

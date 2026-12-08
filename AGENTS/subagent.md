@@ -2,7 +2,7 @@
 
 Part of [AGENTS.md](../AGENTS.md) index.
 
-The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock and depth budgets, role containment, checkpoint retention, the restart state transition, `runtime/effects/`, `DelegationPressureGate` and the lanes it waits in — is the middle of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
+The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock and depth budgets, role containment, checkpoint retention, the restart state transition, `runtime/effects/`, `ExecutionAdvisorGate` and the lanes it waits in — is the middle of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
 
 ```
   ├─ lanes: runtime/lane/lane_slot() gates every dispatch point —
@@ -130,7 +130,7 @@ The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock an
      set and the way out, and `functional_role` rides on the tool for a
      same-role fan-out
 
-  `DelegationPressureGate` is a MAIN-agent-only middleware (never added to
+  `ExecutionAdvisorGate` is a MAIN-agent-only middleware (never added to
   `_build_child_middlewares`, and `_active` also rejects any
   `:subagent:`/`:swarm:` session). It counts calls whose tool metadata declares
   `delegation_pressure="count"` per turn (`"exclude"` opts out) and
@@ -138,7 +138,7 @@ The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock an
   blocking: at 5 (`plan_nudge_after`) one PLANNING NUDGE names the planning
   tools that are actually registered (`todo`, and
   `taskflow(action="plan")`); at 7 a `<system-reminder
-  source="delegation_pressure">` delegation warning; at 12 the escalated variant.
+  source="execution_advisor">` delegation warning; at 12 the escalated variant.
   When the turn already dispatched TaskFlow steps, the 7/12 messages switch from
   "call `sessions_spawn`" to "`wait_all` / `dispatch`, stop reading" — a TaskFlow
   dispatch IS delegation. A successful accepted/pending `sessions_spawn` or a

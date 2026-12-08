@@ -39,9 +39,13 @@ from .iteration_budget import (
     IterationBudgetConfig as IterationBudgetConfig,
     ITERATION_BUDGET as ITERATION_BUDGET,
 )
-from .delegation_pressure import (
-    DelegationPressureConfig as DelegationPressureConfig,
-    DELEGATION_PRESSURE as DELEGATION_PRESSURE,
+from .execution_advisor import (
+    ExecutionAdvisorConfig as ExecutionAdvisorConfig,
+    EXECUTION_ADVISOR as EXECUTION_ADVISOR,
+)
+from .subagent_grep_nudge import (
+    SubagentGrepNudgeConfig as SubagentGrepNudgeConfig,
+    SUBAGENT_GREP_NUDGE as SUBAGENT_GREP_NUDGE,
 )
 from .high_risk_guard import (
     HighRiskGuardConfig as HighRiskGuardConfig,

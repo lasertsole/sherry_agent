@@ -38,10 +38,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
-from config.features import DELEGATION_PRESSURE, ITERATION_BUDGET
+from config.features import EXECUTION_ADVISOR, ITERATION_BUDGET
 
 from .context_eviction import ContextEvictionMiddleware
-from .delegation_pressure import DelegationPressureGate
+from .execution_advisor import ExecutionAdvisorGate
 from .heartbeat_staleness import HeartbeatStaleness
 from .humanInTheLoop import HITLConfig, HumanInTheLoop
 from .invalid_tool_call_repair import InvalidToolCallRepairMiddleware
@@ -57,6 +57,7 @@ from .plan_mode_gate import PlanModeToolGate
 from .reminder_catalog import DynamicReminderMiddleware
 from .safety_filter import InputSafetyFilter, LLMModerationMiddleware, OutputSafetyFilter
 from .subagent_completion_drain import SubagentCompletionDrainMiddleware
+from .subagent_grep_nudge import SubagentGrepNudge
 from .summarization import Summarization
 from .summarization.thresholds import resolve_compression_threshold
 from .system_prompt import system_prompt_injection
@@ -124,6 +125,8 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
+    #: 子代理角色是否有 code-intel 工具（reviewer 没有 → 提示闸门静默）。
+    code_intel_available: bool = True
 
 
 @dataclass(frozen=True)
@@ -136,7 +139,7 @@ class ProfileBinding:
             from this module's globals at build time (keeps the test seam
             working when a class is monkeypatched).
         when: Optional predicate for a conditionally registered entry
-            (``DelegationPressureGate``).
+            (``ExecutionAdvisorGate``).
     """
 
     position: int
@@ -270,9 +273,11 @@ def _build_main_llm_retry(ctx: MainBuildContext) -> LLMRetryMiddleware:
     return LLMRetryMiddleware(fallback_chain=ctx.fallback_chain)
 
 
-def _delegation_pressure_enabled() -> bool:
-    return os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1" or bool(
-        DELEGATION_PRESSURE["enabled"]
+def _execution_advisor_enabled() -> bool:
+    return (
+        os.getenv("SHERRY_EVAL_EXECUTION_ADVISOR") == "1"
+        or os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1"  # legacy alias
+        or bool(EXECUTION_ADVISOR["enabled"])
     )
 
 
@@ -521,11 +526,26 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         child=ProfileBinding(11, lambda _ctx: InvalidToolCallRepairMiddleware()),
         required_in=_BOTH,
     ),
+    # Child-only ADVISORY middleware (never blocks): every shell text-search
+    # result gains a short code-intel hint. The main agent is excluded by
+    # design — its terminal calls feed ExecutionAdvisorGate, whose messages
+    # name the code-intel tools researcher subagents carry. Position 12 is the
+    # child chain's innermost slot; this class implements only wrap_tool_call,
+    # so InvalidToolCallRepairMiddleware remains the innermost wrap_model_call
+    # layer.
+    MiddlewareSpec(
+        name="SubagentGrepNudge",
+        cls=SubagentGrepNudge,
+        child=ProfileBinding(
+            12,
+            lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),
+        ),
+    ),
     # Main-agent-only soft delegation pressure, appended when its feature flag
     # (or the eval override) is on. Children never receive it.
     # Interruption routing for long tasks. before_agent: only acts when the
     # session has an active TaskFlow; short turns are a strict no-op. Placed
-    # before the optional DelegationPressureGate so the gate remains the last
+    # before the optional ExecutionAdvisorGate so the gate remains the last
     # (conditionally appended) entry (ORDER IS A CONTRACT).
     MiddlewareSpec(
         name="TaskIntentRouterMiddleware",
@@ -534,11 +554,9 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         required_in=frozenset({MAIN}),
     ),
     MiddlewareSpec(
-        name="DelegationPressureGate",
-        cls=DelegationPressureGate,
-        main=ProfileBinding(
-            31, lambda _ctx: DelegationPressureGate(), _delegation_pressure_enabled
-        ),
+        name="ExecutionAdvisorGate",
+        cls=ExecutionAdvisorGate,
+        main=ProfileBinding(31, lambda _ctx: ExecutionAdvisorGate(), _execution_advisor_enabled),
     ),
 )
 

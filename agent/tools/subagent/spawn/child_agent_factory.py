@@ -247,6 +247,9 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
+            # reviewer is outside CODE_INTEL_ROLES: the nudge must stay silent
+            # for a role that has no code-intel tools to point at.
+            code_intel_available=functional_role in CODE_INTEL_ROLES,
         )
     )
 

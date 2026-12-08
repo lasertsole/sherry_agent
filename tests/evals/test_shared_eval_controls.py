@@ -386,13 +386,13 @@ def test_devbench_continuation_cap_matches_deepswe():
     assert devbench._MAX_PLAN_CONTINUATIONS == deepswe._MAX_PLAN_CONTINUATIONS
 
 
-# ── delegation pressure eval opt-in ─────────────────────────────────────────
+# ── execution advisor eval opt-in ───────────────────────────────────────────
 
 
-def test_delegation_pressure_eval_opt_in_no_longer_needs_legacy_prefix(monkeypatch):
-    from agent.middlewares.delegation_pressure import core
+def test_execution_advisor_eval_opt_in_no_longer_needs_legacy_prefix(monkeypatch):
+    from agent.middlewares.execution_advisor import core
 
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "1")
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "1")
     # A modern suite prefix, which the old ``evals-swe-`` check never matched.
     assert core._active("evals-deepswe-task-1") is True
     # Child / swarm sessions are still excluded regardless of the env var.
@@ -400,13 +400,26 @@ def test_delegation_pressure_eval_opt_in_no_longer_needs_legacy_prefix(monkeypat
     assert core._active("evals-deepswe-task-1:swarm:0") is False
 
 
-def test_delegation_pressure_product_default_unchanged(monkeypatch):
-    from agent.middlewares.delegation_pressure import core
+def test_legacy_eval_env_alias_still_arms(monkeypatch):
+    """One-release compatibility: the old eval env name still arms the gate."""
+    from agent.middlewares.execution_advisor import core
 
-    monkeypatch.delenv("SHERRY_EVAL_DELEGATION_PRESSURE", raising=False)
-    monkeypatch.setitem(core.DELEGATION_PRESSURE, "enabled", True)
+    monkeypatch.delenv("SHERRY_EVAL_EXECUTION_ADVISOR", raising=False)
+    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "1")
+    monkeypatch.setitem(core.EXECUTION_ADVISOR, "enabled", False)
     assert core._active("user-session") is True
-    monkeypatch.setitem(core.DELEGATION_PRESSURE, "enabled", False)
+    # Child sessions remain excluded even under the legacy alias.
+    assert core._active("user-session:subagent:0") is False
+
+
+def test_execution_advisor_product_default_unchanged(monkeypatch):
+    from agent.middlewares.execution_advisor import core
+
+    monkeypatch.delenv("SHERRY_EVAL_EXECUTION_ADVISOR", raising=False)
+    monkeypatch.delenv("SHERRY_EVAL_DELEGATION_PRESSURE", raising=False)
+    monkeypatch.setitem(core.EXECUTION_ADVISOR, "enabled", True)
+    assert core._active("user-session") is True
+    monkeypatch.setitem(core.EXECUTION_ADVISOR, "enabled", False)
     assert core._active("user-session") is False
 
 

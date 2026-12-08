@@ -33,7 +33,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 | `RESUME` / `CONTINUE` | HITL の回答またはタスク補足 | 空操作——既存の turn／HITL 経路が処理 |
 | `NEW` | 明らかに無関係な新トピック | advisory steering；サーバー側のキュー入力が権威あるキューのまま |
 
-`TaskIntentRouterMiddleware` は `agent/middlewares/specs.py` で main 位置 30 に登録され（`ORDER IS A CONTRACT`）、任意の `DelegationPressureGate` の直前に置かれます。**アクティブな flow がなければ空操作**なので、短いタスクはこの経路に入りません。agent 層は server のキューを import できないため、SoftPreemption と New はサーバー側キューを直接操作せず、turn への advisory steering 注入で実現します。内部／システム指示メッセージは再分類されません（キャンセル通知が二度目のキャンセルを引き起こしません）。
+`TaskIntentRouterMiddleware` は `agent/middlewares/specs.py` で main 位置 30 に登録され（`ORDER IS A CONTRACT`）、任意の `ExecutionAdvisorGate` の直前に置かれます。**アクティブな flow がなければ空操作**なので、短いタスクはこの経路に入りません。agent 層は server のキューを import できないため、SoftPreemption と New はサーバー側キューを直接操作せず、turn への advisory steering 注入で実現します。内部／システム指示メッセージは再分類されません（キャンセル通知が二度目のキャンセルを引き起こしません）。
 
 ---
 

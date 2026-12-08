@@ -1,4 +1,4 @@
-"""Per-turn delegation-pressure budgets.
+"""Per-turn execution-advisor budgets.
 
 The gate accumulates READ/exploration calls within one turn. At
 ``plan_nudge_after`` it nudges the agent to plan (todo / TaskFlow) when it
@@ -13,7 +13,7 @@ counting: they are neither reads nor writes for this pressure model.
 from typing import TypedDict
 
 
-class DelegationPressureConfig(TypedDict):
+class ExecutionAdvisorConfig(TypedDict):
     """Turn-scoped read pressure and its escalation thresholds."""
 
     enabled: bool
@@ -25,7 +25,7 @@ class DelegationPressureConfig(TypedDict):
 
 #: A main agent that has read/explored 12 times in one turn receives an
 #: escalated directive to delegate; tools remain available.
-DELEGATION_PRESSURE: DelegationPressureConfig = {
+EXECUTION_ADVISOR: ExecutionAdvisorConfig = {
     "enabled": True,
     #: Reads before the one-time "plan first" nudge (todo / TaskFlow).
     "plan_nudge_after": 5,

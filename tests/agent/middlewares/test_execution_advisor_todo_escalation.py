@@ -10,14 +10,14 @@ from typing import Any
 import pytest
 from langchain_core.messages import ToolMessage
 
-from agent.middlewares.delegation_pressure import core as gate_core
-from agent.middlewares.delegation_pressure.core import DelegationPressureGate
+from agent.middlewares.execution_advisor import core as gate_core
+from agent.middlewares.execution_advisor.core import ExecutionAdvisorGate
 from agent.tools.todolist.registry import store_sqlite as todo_store
-from config.features import DELEGATION_PRESSURE
+from config.features import EXECUTION_ADVISOR
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-_SESSION = "evals-swe-test-delegation-pressure-todo"
+_SESSION = "evals-swe-test-execution-advisor-todo"
 
 _AUTO_DISPATCH_OK = "TaskFlow steps auto-dispatched: flow_id=f1, step_ids=['s1'], revision=2"
 _PLAN_ONLY = (
@@ -43,14 +43,14 @@ class _FakeRegister:
 
 
 @pytest.fixture()
-def gate(monkeypatch: pytest.MonkeyPatch) -> DelegationPressureGate:
-    monkeypatch.setenv("SHERRY_EVAL_DELEGATION_PRESSURE", "1")
-    monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 5)
-    monkeypatch.setitem(DELEGATION_PRESSURE, "todo_count_escalate_after", 7)
-    monkeypatch.setitem(DELEGATION_PRESSURE, "warn_after", 2)
-    monkeypatch.setitem(DELEGATION_PRESSURE, "block_after", 4)
+def gate(monkeypatch: pytest.MonkeyPatch) -> ExecutionAdvisorGate:
+    monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "1")
+    monkeypatch.setitem(EXECUTION_ADVISOR, "plan_nudge_after", 5)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "todo_count_escalate_after", 7)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "warn_after", 2)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "block_after", 4)
     monkeypatch.setattr(gate_core, "state_register_mem", _FakeRegister())
-    return DelegationPressureGate()
+    return ExecutionAdvisorGate()
 
 
 _PRESSURE_NAMES = {"read_file", "search_files", "message_search", "web", "terminal"}
@@ -66,7 +66,7 @@ def _request(name: str, **args: Any) -> SimpleNamespace:
 
 
 async def _run(
-    gate: DelegationPressureGate,
+    gate: ExecutionAdvisorGate,
     name: str,
     *,
     content: str = "ok",
@@ -83,23 +83,23 @@ async def _run(
     return await gate.awrap_tool_call(as_any(_request)(name), handler)
 
 
-async def _reads(gate: DelegationPressureGate, count: int) -> None:
+async def _reads(gate: ExecutionAdvisorGate, count: int) -> None:
     for _ in range(count):
         await _run(gate, "read_file")
 
 
-async def _model(gate: DelegationPressureGate) -> str | None:
+async def _model(gate: ExecutionAdvisorGate) -> str | None:
     out = await gate.abefore_model(as_state({"session_id": _SESSION}))
     if not out:
         return None
     return str(out["messages"][0].content)
 
 
-def _state(gate: DelegationPressureGate):
+def _state(gate: ExecutionAdvisorGate):
     return gate._get(_SESSION)
 
 
-def _available(gate: DelegationPressureGate, *, todo_tool: bool, taskflow: bool) -> None:
+def _available(gate: ExecutionAdvisorGate, *, todo_tool: bool, taskflow: bool) -> None:
     gate._tool_availability = (todo_tool, taskflow)
 
 
@@ -109,7 +109,7 @@ def _mock_todo_count(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
 
 @pytest.mark.asyncio
 async def test_plan_nudge_still_fires_without_a_plan(gate, monkeypatch):
-    monkeypatch.setitem(DELEGATION_PRESSURE, "plan_nudge_after", 2)
+    monkeypatch.setitem(EXECUTION_ADVISOR, "plan_nudge_after", 2)
     _available(gate, todo_tool=True, taskflow=True)
     await _reads(gate, 2)
 

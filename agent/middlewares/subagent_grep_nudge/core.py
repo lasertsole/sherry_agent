@@ -1,0 +1,200 @@
+"""SubagentGrepNudge：子代理每次 shell 文本搜索都收到一条 code-intel 提示。
+
+哲学与 ExecutionAdvisorGate 一致：只劝不拦。terminal 调用照常执行，仅在
+工具结果末尾追加一条短提示 —— grep 的路径永远畅通。
+
+可用性用内存变量（实例属性，随 spawn 重建），绝不持久化：观察到 code-intel
+自报不可用就静默本子代理；下一个 spawn 重新探测，之后可用则恢复提示。
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Awaitable, Callable
+from dataclasses import replace
+from typing import Any, override
+
+from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import ToolMessage
+from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
+from loguru import logger
+
+from agent.trajectory_events import record_trajectory_event
+from config.features.agent_side.subagent_grep_nudge import SUBAGENT_GREP_NUDGE
+
+from .availability import code_intel_ready, result_reports_unavailable
+from .detect import CODE_INTEL_TOOL_NAMES, _scan_words, grep_search_segments
+
+
+class SubagentGrepNudge(AgentMiddleware):
+    """Child-only advisory: every shell text search result gains a code-intel hint."""
+
+    def __init__(self, *, code_intel_available: bool = True) -> None:
+        super().__init__()
+        self._enabled = bool(SUBAGENT_GREP_NUDGE["enabled"])
+        self._warn_on_rg = bool(SUBAGENT_GREP_NUDGE["warn_on_rg"])
+        self._role_ok = bool(code_intel_available)
+        #: 内存变量：None=未探测；False=本子代理内静默（不持久化）。
+        self._ready: bool | None = None
+        self._nudges = 0
+
+    def _is_ready(self) -> bool:
+        if self._ready is None:
+            self._ready = self._role_ok and code_intel_ready()
+        return self._ready
+
+    @staticmethod
+    def _commands_text(args: dict[str, Any]) -> str:
+        commands = args.get("commands", "")
+        if isinstance(commands, list):
+            return " && ".join(str(c) for c in commands)
+        return str(commands)
+
+    def _apply(self, request: ToolCallRequest, response: Any) -> Any:
+        if not self._enabled or not self._is_ready():
+            return response
+        name = str(request.tool_call.get("name", ""))
+        if name in CODE_INTEL_TOOL_NAMES:
+            # 运行时观察：工具自报不可用 → 本子代理静默（内存变量）。
+            text = _first_text(response)
+            if text and result_reports_unavailable(text):
+                self._ready = False
+                logger.info(
+                    "SubagentGrepNudge: code-intel reported unavailable; "
+                    "quiet for this child session"
+                )
+            return response
+        if name != "terminal":
+            return response
+        segments = grep_search_segments(
+            self._commands_text(request.tool_call.get("args", {}) or {}),
+            include_rg=self._warn_on_rg,
+        )
+        if not segments:
+            return response
+        self._nudges += 1
+        session_id = str((request.state or {}).get("session_id") or "")
+        record_trajectory_event(
+            session_id,
+            "grep_nudged",
+            {
+                "segments": len(segments),
+                "nudge_index": self._nudges,
+                "segment": segments[0][:200],
+            },
+        )
+        logger.debug("SubagentGrepNudge: hint appended for {}", segments[0][:120])
+        # 结果照常返回，只在末尾追加提示 —— 永不阻塞。
+        return _append_tool_result_suffix(response, _nudge_suffix(segments[0]))
+
+    @override
+    def wrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
+    ) -> ToolMessage | Command[Any]:
+        return self._apply(request, handler(request))
+
+    @override
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
+        return self._apply(request, await handler(request))
+
+
+_DEF_LIKE_RE = re.compile(r"\b(?:def|class|import|from)\b")
+_IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
+
+
+def _extract_pattern(segment: str) -> str:
+    """从 grep 段提取 pattern（-e 值或首个位置参数），尽力而为。"""
+    words = _scan_words(segment) or []
+    for i, word in enumerate(words):
+        if word == "-e" and i + 1 < len(words):
+            return words[i + 1].strip("'\"")
+        if word.startswith("-e") and len(word) > 2:
+            return word[2:].strip("'\"")
+    for word in words[1:]:  # 跳过 grep 命令本身
+        if not word.startswith("-"):
+            return word.strip("'\"")
+    return ""
+
+
+def _nudge_suffix(segment: str) -> str:
+    """按 pattern 形态组装一条短提示（固定 ~4 行，绝不阻塞）。"""
+    parts = [
+        "\n\n[code-intel nudge] Shell text search detected; code-intelligence tools are available:"
+    ]
+    pattern = _extract_pattern(segment)
+    if pattern and _DEF_LIKE_RE.search(pattern):
+        parts.append('- `explore(query="<name>")` — definition + source + call paths')
+    elif pattern and _IDENTIFIER_RE.fullmatch(pattern):
+        parts.append(
+            "- `explore(query=...)` / `callers(symbol=...)` / `callees(symbol=...)` "
+            "— symbol lookup and call graphs"
+        )
+    else:
+        parts.append("- `ast_grep_search(pattern=...)` — syntax-aware structural search")
+    parts.append("- `lsp_find_references(symbol=...)` — when a language server is installed")
+    try:
+        from agent.tools.pub_base.rg_resolver import resolve_rg
+
+        if resolve_rg():  # 进程内已缓存，开销一次 stat 级
+            parts.append(
+                "- `search_files(pattern=...)` — ripgrep plain-text search (configs/logs/literals)"
+            )
+    except Exception:  # noqa: S110 - 提示组装绝不失败
+        pass
+    parts.append(
+        "Prefer them for code navigation in ANY repository; terminal search stays fine for raw text."
+    )
+    return "\n".join(parts)
+
+
+def _first_text(value: Any) -> str:
+    """取响应里第一个 ToolMessage 的字符串内容（哨兵观察用）。"""
+    if isinstance(value, ToolMessage):
+        return value.content if isinstance(value.content, str) else ""
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            text = _first_text(item)
+            if text:
+                return text
+    if isinstance(value, Command):
+        update = value.update
+        if isinstance(update, dict) and update.get("messages") is not None:
+            return _first_text(update["messages"])
+        if isinstance(update, list):
+            return _first_text(update)
+    return ""
+
+
+def _append_tool_result_suffix(value: Any, suffix: str) -> Any:
+    """给每个 ToolMessage 内容追加 suffix（容器形状同 _rewrite_tool_messages）。
+
+    ToolMessage 是 pydantic 模型：用 model_copy(update=...) 保留 id/name/status/
+    artifact 等全部字段（ContextEviction._maybe_redact 的同一惯用法）。
+    """
+    if isinstance(value, ToolMessage):
+        if not isinstance(value.content, str):
+            return value
+        return value.model_copy(update={"content": value.content + suffix})
+    if isinstance(value, (list, tuple)):
+        rewritten = [_append_tool_result_suffix(item, suffix) for item in value]
+        if all(new is old for new, old in zip(rewritten, value, strict=True)):
+            return value
+        return type(value)(rewritten)
+    if isinstance(value, Command):
+        update = value.update
+        if isinstance(update, dict) and update.get("messages") is not None:
+            rewritten = _append_tool_result_suffix(update["messages"], suffix)
+            if rewritten is not update["messages"]:
+                return replace(value, update={**update, "messages": rewritten})
+        elif isinstance(update, list):
+            rewritten = _append_tool_result_suffix(update, suffix)
+            if rewritten is not update:
+                return replace(value, update=rewritten)
+    return value

@@ -127,7 +127,7 @@ middleware = [
     ),
     InvalidToolCallRepairMiddleware(),
 ]
-# DelegationPressureGate is appended when DELEGATION_PRESSURE["enabled"] is on.
+# ExecutionAdvisorGate is appended when EXECUTION_ADVISOR["enabled"] is on.
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)
@@ -583,7 +583,7 @@ Each handler call runs through a classify → act loop built on `pub/func/messag
 **Module:** `agent/middlewares/summarization/core.py` · **Class:** `Summarization(AgentMiddleware)`
 **Hooks:** `before_agent` / `abefore_agent` (counter reset), `wrap_model_call` / `awrap_model_call`
 
-One of the innermost middleware layers — only `InvalidToolCallRepairMiddleware` (and `DelegationPressureGate` when enabled) sits closer to the LLM. A from-scratch `AgentMiddleware` (**not** LangChain's `SummarizationMiddleware`): when the trigger fires, it compacts history with a budget-based cutoff — non-LLM strategies first, auxiliary-LLM summarization only when text degradation is safe. The `keep` parameter is accepted but unused; tail retention is budget-based: `clamp(context_window × 0.25, 2 000, 15 000)` tokens (`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`).
+One of the innermost middleware layers — only `InvalidToolCallRepairMiddleware` (and `ExecutionAdvisorGate` when enabled) sits closer to the LLM. A from-scratch `AgentMiddleware` (**not** LangChain's `SummarizationMiddleware`): when the trigger fires, it compacts history with a budget-based cutoff — non-LLM strategies first, auxiliary-LLM summarization only when text degradation is safe. The `keep` parameter is accepted but unused; tail retention is budget-based: `clamp(context_window × 0.25, 2 000, 15 000)` tokens (`PRESERVE_RATIO` / `MIN_PRESERVE_TOKENS` / `MAX_PRESERVE_TOKENS`).
 
 - **Lifecycle & routing:** the middleware now spans five trigger points (T1–T5) — T1 preflight (`before_agent` / `abefore_agent`), T2 pre-call dispatch (`wrap_model_call` / `awrap_model_call`), T3 post-response re-check on real (reported) tokens, and the T4 (413 Payload Too Large) / T5 (context overflow) error-recovery ring — and every trigger runs the four-route overflow decision (truncate / compact / both / pass), delegated to `pub/func/message/overflow_router.py`, `pub/func/message/tool_result_ttl.py`, `pub/func/message/tool_args_truncate.py` (tool-call args truncation), and `pub/func/message/llm_error_classifier.py`. State lives in session-scoped `summarization_*` keys (13 total, 11 reset per turn). Full docs: see the link row below.
 - **Trigger semantics**: a clause is `("messages", N)` or `("tokens", N)`; a list of clauses is an **OR** — any clause firing starts compression. Main agent: `[("tokens", resolve_compression_threshold(main_llm_max_tokens, max_output_tokens, fallback_ratio=COMPRESSION_TRIGGER_RATIO)[0])]`. Worker: `[("messages", 40), ("tokens", _compression_threshold_for_children(main_llm_max_tokens))]`. `COMPRESSION_TRIGGER_RATIO = 0.80` is only the unset-cap fallback.

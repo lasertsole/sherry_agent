@@ -140,6 +140,9 @@ class ExploreResult:
     entries: list[ExploreEntry] = field(default_factory=list)
     truncated: bool = False
     suggestion: str | None = None
+    #: True when the symbol index had no match and ripgrep content search was
+    #: used as a last-resort fallback (hits are reported in ``suggestion``).
+    degraded: bool = False
 
     @property
     def found(self) -> bool:
