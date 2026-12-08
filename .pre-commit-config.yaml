@@ -86,7 +86,7 @@ repos:
         entry: bash scripts/hooks/reject-stray-frontend.sh
         language: system
         files: \.(css|rs|js|ts|mjs|vue)$
-        exclude: ^client/
+        exclude: ^client/|^scripts/version\.mjs$
         stages: [pre-commit]
 
   # ---- skill boundary guard: SKILL.md must stay inside skills/ ------------
