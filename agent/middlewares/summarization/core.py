@@ -281,6 +281,9 @@ class Summarization(
         summary_total_max_tokens: int | None = None,
         **kwargs,
     ):
+        # ``model`` stays untyped on purpose: a cutoff-only instance (the
+        # session-end salvage builds one just to reuse ``_determine_cutoff``)
+        # passes None, and no model-using path is reachable from it.
         self._model = model
         self._trigger = trigger or [("tokens", 80_000)]
         #: Per-instance summary budget. None = the main agent's config value;
@@ -309,7 +312,7 @@ class Summarization(
         """
         session_id = str(state.get("session_id") or "")
         if session_id.strip() == "":
-            logger.error("Compaction skipped: turn carries no session_id")
+            logger.debug("Compaction skipped: no session_id on turn (fail-open, pass-through)")
             return None
         return session_id
 

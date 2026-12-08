@@ -212,7 +212,7 @@ def test_server(session_id: str, language: str) -> dict[str, Any]:
         except Exception:  # noqa: BLE001 - teardown must never hide the verdict
             client.force_kill()
     if error:
-        logger.info("LSP config test failed: language={} error={}", language, error)
+        logger.warning("LSP config test failed: language={} error={}", language, error)
         return {
             "success": True,
             "ok": False,

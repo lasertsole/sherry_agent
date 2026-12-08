@@ -20,6 +20,7 @@ consumes ``record_boot`` / ``is_tripped`` / ``clear`` / ``mark_clean_exit`` /
 """
 
 from __future__ import annotations
+from pub.func.atomic_replace import atomic_write_text
 
 import json
 import os
@@ -83,7 +84,7 @@ def _read_state() -> dict[str, Any]:
 
 def _write_state(state: dict[str, Any]) -> None:
     os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
-    STATE_PATH.write_text(json.dumps(state, indent=2, ensure_ascii=False), encoding="utf-8")
+    atomic_write_text(STATE_PATH, json.dumps(state, indent=2, ensure_ascii=False))
 
 
 def _try_write_state(state: dict[str, Any]) -> None:

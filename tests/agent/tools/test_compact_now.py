@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 
 import pytest
 from langchain.agents.middleware import ModelRequest
@@ -38,6 +39,7 @@ def test_compact_now_without_a_session_is_refused():
 def test_compact_now_tool_metadata():
     tool = build_compact_now_tool()
     assert tool.name == "compact_now"
+    assert tool.metadata is not None
     assert tool.metadata["side_effect_scope"] == "session"
     assert tool.metadata["idempotent"] is False
 
@@ -53,8 +55,10 @@ def test_t2_dispatch_consumes_the_request_and_compacts(monkeypatch: pytest.Monke
             return request
 
     state_register_mem.set_state("sess-dispatch", StateKey.SUMMARIZATION_COMPACT_REQUESTED, True)
-    harness = _Harness(model=None, main_llm_context_window=131_072)
-    request = ModelRequest(model=None, messages=[], state={"session_id": "sess-dispatch"})
+    harness = _Harness(model=cast(Any, None), main_llm_context_window=131_072)
+    request = ModelRequest(
+        model=cast(Any, None), messages=[], state=cast(Any, {"session_id": "sess-dispatch"})
+    )
 
     out = harness._before_call_dispatch(request, "sess-dispatch")
 

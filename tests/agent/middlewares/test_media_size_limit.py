@@ -7,6 +7,8 @@ exactly at the limit is allowed; a zero-byte or invalid payload keeps its
 existing failure path.
 """
 
+from tests.agent.middlewares._typing import as_any
+
 import base64
 
 import pytest
@@ -103,9 +105,9 @@ class TestOversizeLocalPayloads:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "skipped" in mes.content[0]["text"]
-        assert "exceeds" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "skipped" in as_any(mes).content[0]["text"]
+        assert "exceeds" in as_any(mes).content[0]["text"]
         assert "audios" not in mes.additional_kwargs
         assert _media_files(src_dir) == []
 
@@ -120,8 +122,8 @@ class TestOversizeLocalPayloads:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "exceeds" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "exceeds" in as_any(mes).content[0]["text"]
         assert "images" not in mes.additional_kwargs
         assert _media_files(src_dir) == []
 
@@ -135,7 +137,7 @@ class TestOversizeLocalPayloads:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text", "audio_bytes"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text", "audio_bytes"]
         assert len(mes.additional_kwargs["audios"]) == 1
         assert len(_media_files(src_dir)) == 1
 
@@ -159,8 +161,8 @@ class TestOversizeRemoteUrls:
         # declared length and the streamed read) instead of being re-implemented
         # here; the declared notice below is what the caller sees.
         assert calls and calls[0]["max_bytes"] > 0
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "100 bytes" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "100 bytes" in as_any(mes).content[0]["text"]
         assert "audios" not in mes.additional_kwargs
         assert _media_files(src_dir) == []
 
@@ -175,8 +177,8 @@ class TestOversizeRemoteUrls:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "exceeds" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "exceeds" in as_any(mes).content[0]["text"]
         assert "videos" not in mes.additional_kwargs
         assert _media_files(src_dir) == []
 
@@ -194,8 +196,8 @@ class TestOversizeRemoteUrls:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "skipped" not in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "skipped" not in as_any(mes).content[0]["text"]
         assert "audios" not in mes.additional_kwargs
         assert _media_files(src_dir) == []
 
@@ -211,7 +213,7 @@ class TestInvalidPayload:
 
         processor._before_agent_impl(_state([mes]))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "skipped" not in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "skipped" not in as_any(mes).content[0]["text"]
         assert "images" not in mes.additional_kwargs
         assert _media_files(src_dir) == []

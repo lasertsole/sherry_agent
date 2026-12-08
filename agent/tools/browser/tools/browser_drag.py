@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -22,8 +25,8 @@ class BrowserDragTool(BrowserTool):
         "pointer-based dragging works; an HTML5 drag-and-drop handler that "
         "only listens for dragstart/drop may not fire. Returns both refs."
     )
-    args_schema: type[BaseModel] = DragInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = DragInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

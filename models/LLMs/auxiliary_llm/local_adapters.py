@@ -10,7 +10,7 @@ Local Llama models lack native tool-calling / JSON-schema support, so
 import json
 import uuid
 import instructor
-from typing import Any
+from typing import Any, cast
 from collections.abc import Sequence
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
@@ -122,8 +122,9 @@ class LocalToolBinder:
             if has_system:
                 for i, m in enumerate(msgs):
                     if isinstance(m, SystemMessage):
+                        text = m.content if isinstance(m.content, str) else ""
                         msgs[i] = SystemMessage(
-                            content=m.content + "\n\n" + tool_prompt if m.content else tool_prompt
+                            content=text + "\n\n" + tool_prompt if text else tool_prompt
                         )
                         break
             else:
@@ -131,7 +132,8 @@ class LocalToolBinder:
 
             result = model._generate(msgs)
             source_msg = result.generations[0].message
-            content = source_msg.content or ""
+            raw_content = source_msg.content
+            content = raw_content if isinstance(raw_content, str) else str(raw_content or "")
             source_reasoning = source_msg.additional_kwargs.get("reasoning_content")
 
             # ── Parse tool call from response ──
@@ -223,7 +225,7 @@ class LocalStructuredOutput:
 
                 return create(
                     messages=[model._convert_message_to_dict(m) for m in msgs],
-                    response_model=schema,
+                    response_model=cast(Any, schema),
                 )
             finally:
                 model._release_client()

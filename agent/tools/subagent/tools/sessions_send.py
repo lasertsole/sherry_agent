@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
 from ..registry.queries import get_run_by_child_session_key
@@ -29,7 +30,7 @@ class SessionsSendTool(BaseTool):
         "Send a message to another session (agent-to-agent communication). "
         "Use to communicate with spawned subagents or other active sessions."
     )
-    args_schema: type = SessionsSendSchema
+    args_schema: ArgsSchema | None = SessionsSendSchema
 
     session_id: str = ""
 

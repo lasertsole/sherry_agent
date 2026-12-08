@@ -104,7 +104,8 @@ class EventBus:
                 # only this consumer's registration is withdrawn.
                 with self._mutex:
                     try:
-                        self._waiters.remove((loop, waiter))
+                        if waiter is not None:
+                            self._waiters.remove((loop, waiter))
                     except ValueError:
                         pass
                 raise

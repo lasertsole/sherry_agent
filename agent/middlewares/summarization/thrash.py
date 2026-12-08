@@ -5,7 +5,8 @@ The durable cooldown mirror (``_persist_cooldown_state`` / ``_restore_*``) stays
 core module.
 """
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from typing import Any
 
 from loguru import logger
 from langchain_core.messages import AnyMessage, BaseMessage, HumanMessage
@@ -31,6 +32,7 @@ from .state_aliases import (
 from .summarization_components import (
     INEFFECTIVE_THRESHOLD,
     MAX_TOTAL_COMPRESSION_ATTEMPTS,
+    CompressionEffectivenessTracker,
 )
 
 LAST_TURN_RATIO_THRESHOLD = SUMMARIZATION["last_turn_ratio_threshold"]
@@ -40,6 +42,14 @@ MAX_RECOVERY_ATTEMPTS = SUMMARIZATION["max_recovery_attempts"]
 
 class ThrashMixin:
     """Compression counters, cooldown ticks, degradation monitoring."""
+
+    # Contract with the composition root / sibling mixins.
+    _estimate_tokens: Callable[[Sequence[BaseMessage]], int]
+    _effectiveness_tracker: CompressionEffectivenessTracker
+    _persist_cooldown_state: Callable[[str], None]
+    _is_empty_response: Callable[[Any], bool]
+    _compress_last_turn: bool
+    _compaction_just_happened: bool
 
     @staticmethod
     def _slice_last_turn(messages: list[AnyMessage]) -> list[AnyMessage]:

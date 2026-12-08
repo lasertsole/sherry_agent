@@ -116,8 +116,10 @@ class BrowserWSSession:
             await asyncio.sleep(0.12)  # let a redirect chain settle
             if self._closed or self.page is None:
                 return
-            with contextlib.suppress(Exception):
+            try:
                 await self.send({"event": "page", **await self._page_payload(self.page)})
+            except Exception as exc:
+                logger.debug("page frame send failed: {}", exc)
 
         self._page_frame_task = asyncio.create_task(send_later())
 
@@ -316,11 +318,13 @@ async def browser_ws_handler(websocket: WebSocketAdapter):
     if not BROWSER_AGENT["enabled"]:
         # The feature ships off: the panel falls back to its iframe mode and must
         # be able to learn that over the socket (the routes are 404 while off).
-        with contextlib.suppress(Exception):
+        try:
             await websocket.send_text(
                 json.dumps({"event": "ready", "enabled": False, "running": False, "page": None})
             )
             await websocket.close()
+        except Exception as exc:
+            logger.warning("browser WS ready handshake (disabled) failed: {}", exc)
         return
     logger.info("Browser WS handler started: websocket_id={}", websocket.id)
     await BrowserWSSession(websocket, get_browser_manager(), session_id).run()

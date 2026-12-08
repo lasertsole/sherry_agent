@@ -26,7 +26,7 @@ import asyncio
 import json
 from pathlib import Path
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -38,6 +38,7 @@ from server.queue.user_input_queue import (
 )
 from server.service import input_queue_service as iqs
 from server.service.input_queue_service import (
+    Source,
     SubmitStatus,
     TurnExecutor,
     TurnExecutorRegistry,
@@ -516,7 +517,7 @@ async def test_invalid_source_raises_value_error(
         await submit_user_input(
             "s1",
             "hello",
-            "system",
+            cast(Source, "system"),  # deliberately invalid source: runtime must reject it
             queue=store,
             executor_registry=registry,  # pyright: ignore[reportArgumentType]
         )

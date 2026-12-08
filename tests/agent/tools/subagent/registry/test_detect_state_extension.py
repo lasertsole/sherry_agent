@@ -34,8 +34,10 @@ tests/server/service/test_auto_turn.py) to prove the runtime hook resolves to
 it; the companion test proves an unregistered hook degrades to not-live.
 """
 
+import asyncio
 import threading
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 
@@ -165,7 +167,8 @@ class TestAutoTurnInflightSignal:
         from server.service import auto_turn as real_auto_turn
 
         hooks.register(hooks.AUTO_TURN_MODULE, lambda: real_auto_turn)
-        real_auto_turn._INFLIGHT["abc"] = make_live_task()
+        # Duck-typed fake: the state probe only calls .done() on this task.
+        real_auto_turn._INFLIGHT["abc"] = cast(asyncio.Task[None], make_live_task())
         try:
             state = detect_state("abc")
             assert state.busy is True

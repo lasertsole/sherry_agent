@@ -1,6 +1,7 @@
 """taskflow_cancel: cancel the flow (openclaw requestCancel / cancel)."""
 
 from langchain_core.tools import tool
+from loguru import logger
 
 from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
@@ -16,13 +17,16 @@ async def taskflow_cancel(
     reason: str = "",
     expected_revision: int | None = None,
     session_id: SessionId = "",
+    rollback_files: bool = True,
 ) -> str:
     """Cancel the flow; terminal, no further mutations are accepted.
 
     Records the cancellation reason in the flow state. Already-dispatched
     child sessions keep running; their results are still deliverable via
     taskflow_resume until the flow was cancelled. Pass expected_revision to
-    fail fast on concurrent writers.
+    fail fast on concurrent writers. By default the files changed during the
+    flow are rolled back to its start checkpoint (best-effort, fail-open);
+    pass ``rollback_files=False`` to keep every file as it is.
     """
     flow_id = (flow_id or "").strip()
     if not flow_id:
@@ -73,11 +77,23 @@ async def taskflow_cancel(
     except FlowNotFoundError:
         return not_found_error(flow_id)
 
+    rollback_note = ""
+    if rollback_files:
+        # Only after the CAS succeeded: a losing writer must not roll back files.
+        from ._rollback import format_rollback_note, rollback_flow_files
+
+        try:
+            result = await rollback_flow_files(flow_id, session_id, state)
+        except Exception as exc:  # noqa: BLE001 - rollback is strictly best-effort
+            logger.warning("TaskFlow '{}': file rollback failed (fail-open): {}", flow_id, exc)
+            result = {"restored": False, "reason": f"error:{type(exc).__name__}"}
+        rollback_note = format_rollback_note(result)
+
     from ._shared import notify_flow_todos_cancelled
 
     await notify_flow_todos_cancelled(session_id, flow_id)
     await push_taskflow_progress(session_id)
     return (
         f"TaskFlow cancelled: flow_id={flow_id}, revision={updated['expected_revision']}, "
-        f"status={updated['status']}, steps_cancelled={cancelled_steps}"
+        f"status={updated['status']}, steps_cancelled={cancelled_steps}{rollback_note}"
     )

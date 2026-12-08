@@ -9,6 +9,7 @@ Every test seeds a flow directly in the store (no dispatch pipeline), so the
 report formatter is exercised in isolation.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import pytest
 
 from agent.tools.taskflow.registry import store_sqlite
@@ -43,7 +44,7 @@ async def test_progress_empty_flow(isolated_db):
         "flow-empty", {"description": "nothing yet", "steps": []}, session_id=_SESSION
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-empty")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-empty")
 
     assert "No steps registered yet" in out
     assert "flow-empty" in out
@@ -63,7 +64,7 @@ async def test_progress_all_done(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-done")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-done")
 
     assert "Completion: 3/3 steps (100%)" in out
     assert "Next steps:" not in out
@@ -85,7 +86,7 @@ async def test_progress_partial(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-partial")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-partial")
 
     assert "Completion: 2/5 steps (40%)" in out
     assert "Next steps:" in out
@@ -105,7 +106,7 @@ async def test_progress_with_blocked(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-blocked")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-blocked")
 
     assert "blocked=1" in out
     # A blocked step is a decision, not "next work": it is reported there.
@@ -129,7 +130,7 @@ async def test_progress_next_steps_max_three(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-many")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-many")
 
     assert "[step-1]" in out
     assert "[step-2]" in out
@@ -153,7 +154,7 @@ async def test_progress_est_remaining(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-est")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-est")
 
     assert "Est. remaining" in out
 
@@ -172,7 +173,7 @@ async def test_progress_no_est_when_one_done(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-one-done")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-one-done")
 
     assert "Est. remaining" not in out
 
@@ -190,13 +191,13 @@ async def test_progress_waiting_flow(isolated_db):
         "flow-waiting", 1, session_id=_SESSION, wait={"reason": "awaiting child result"}
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-waiting")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-waiting")
 
     assert "Waiting on: awaiting child result" in out
 
 
 async def test_progress_not_found(isolated_db):
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="ghost")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="ghost")
 
     assert out == "Error: TaskFlow 'ghost' not found"
 
@@ -218,6 +219,6 @@ async def test_progress_results_count(isolated_db):
         session_id=_SESSION,
     )
 
-    out = await taskflow_progress.coroutine(session_id=_SESSION, flow_id="flow-results")
+    out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-results")
 
     assert "Results injected: 2" in out

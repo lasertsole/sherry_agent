@@ -8,8 +8,10 @@ registry's watcher still sends ``terminal_bg_exit`` with the final state.
 from __future__ import annotations
 
 import time
+from collections.abc import Iterator
 
 import pytest
+from robyn import WebSocketAdapter
 
 from agent.tools.terminal.bg_registry import BackgroundTask, background_registry
 from server.trigger.ws.messages import _handle_terminal_bg_kill
@@ -20,20 +22,20 @@ SESSION = "s-ws-bg"
 OTHER_SESSION = "s-ws-other"
 
 
-class _Socket:
+class _Socket(WebSocketAdapter):
     """Minimal websocket adapter: records what the handler sends."""
 
     def __init__(self) -> None:
         self.sent: list[dict] = []
 
-    async def send_text(self, payload: str) -> None:
+    async def send_text(self, data: str) -> None:
         import json
 
-        self.sent.append(json.loads(payload))
+        self.sent.append(json.loads(data))
 
 
 @pytest.fixture
-def running_task(monkeypatch: pytest.MonkeyPatch) -> BackgroundTask:
+def running_task(monkeypatch: pytest.MonkeyPatch) -> Iterator[BackgroundTask]:
     import agent.tools.pub_base.process_reap as reap
 
     monkeypatch.setattr(reap, "kill_process_tree", lambda *args, **kwargs: None)
@@ -58,7 +60,9 @@ async def test_a_running_task_is_killed_and_acknowledged(running_task: Backgroun
 
     assert socket.sent and socket.sent[0]["event"] == "terminal_bg_kill_ack"
     assert socket.sent[0]["content"]["ok"] is True
-    assert background_registry.get("bg-ws").status == "killed"
+    task_after = background_registry.get("bg-ws")
+    assert task_after is not None
+    assert task_after.status == "killed"
 
 
 @pytest.mark.asyncio
@@ -69,7 +73,9 @@ async def test_another_sessions_task_is_refused(running_task: BackgroundTask):
 
     assert socket.sent[0]["content"]["ok"] is False
     assert socket.sent[0]["content"]["reason"] == "not_found_or_not_running"
-    assert background_registry.get("bg-ws").status == "running"
+    task_after = background_registry.get("bg-ws")
+    assert task_after is not None
+    assert task_after.status == "running"
 
 
 @pytest.mark.asyncio

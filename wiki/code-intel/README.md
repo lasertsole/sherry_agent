@@ -97,7 +97,7 @@ abandon the handle with a warning, because a child wedged in uninterruptible I/O
 
 ## 🌳 Layer 1: Tree-sitter Symbol Index
 
-Four modules implement the index: `agent/tools/code_intel/extract.py` (pure bytes → symbols and call sites), `agent/tools/code_intel/indexer.py` (SQLite persistence and incremental walking), `agent/tools/code_intel/query.py` (matching and call-graph queries), and `agent/tools/code_intel/tools.py` (the LangChain wrappers).
+Four modules implement the index: `agent/tools/code_intel/extract.py` (pure bytes → symbols and call sites), `agent/tools/code_intel/indexer.py` (SQLite persistence and incremental walking), `agent/tools/code_intel/query/` (matching and call-graph queries), and `agent/tools/code_intel/tools.py` (the LangChain wrappers).
 
 | Grammar | Language keys | Extensions | Symbol nodes |
 |---------|---------------|------------|--------------|

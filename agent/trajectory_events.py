@@ -26,4 +26,8 @@ def record_trajectory_event(session_id: str, kind: str, payload: dict[str, Any])
             return
         recorder(session_id, kind, payload)
     except Exception:
-        logger.debug("trajectory event dropped (fail-open)", exc_info=True)
+        logger.warning(
+            "Trajectory event {} dropped (hook failed); audit trail incomplete",
+            kind,
+            exc_info=True,
+        )

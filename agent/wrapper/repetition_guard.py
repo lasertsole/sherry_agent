@@ -45,7 +45,7 @@ Integration (in ``agent/core.py``)::
 from __future__ import annotations
 
 import abc
-from typing import Any
+from typing import Any, cast
 from collections.abc import AsyncGenerator
 
 from loguru import logger
@@ -103,7 +103,7 @@ class StreamGuardState(abc.ABC):
         chunk: Any,
         msg_chunk: Any,
         metadata: dict[str, Any],
-    ) -> AsyncGenerator[tuple]:
+    ) -> AsyncGenerator[Any]:
         """Template for "model"-node message chunks.
 
         The HALT short-circuit and the non-``AIMessageChunk`` pass-through
@@ -141,7 +141,7 @@ class StreamGuardState(abc.ABC):
         metadata: dict[str, Any],
         content: str,
         has_tool_calls: bool,
-    ) -> AsyncGenerator[tuple]: ...
+    ) -> AsyncGenerator[Any]: ...
 
 
 class FreshState(StreamGuardState):
@@ -162,7 +162,7 @@ class FreshState(StreamGuardState):
         chunk: Any,
         msg_chunk: Any,
         metadata: dict[str, Any],
-    ) -> AsyncGenerator[tuple]:
+    ) -> AsyncGenerator[Any]:
         if self._m.phantom_guard_active and str(getattr(msg_chunk, "content", "") or ""):
             self._m.phantom_dropped += 1
             if self._m.phantom_dropped == 1:
@@ -191,7 +191,7 @@ class FreshState(StreamGuardState):
         metadata: dict[str, Any],
         content: str,
         has_tool_calls: bool,
-    ) -> AsyncGenerator[tuple]:
+    ) -> AsyncGenerator[Any]:
         async for out in self._m.updates_seen_state._handle_model_text(
             chunk, msg_chunk, metadata, content, has_tool_calls
         ):
@@ -208,7 +208,7 @@ class UpdatesSeenState(StreamGuardState):
         metadata: dict[str, Any],
         content: str,
         has_tool_calls: bool,
-    ) -> AsyncGenerator[tuple]:
+    ) -> AsyncGenerator[Any]:
         m = self._m
         # ---- accumulate + stream-level internal detection ----
         if content and not m.call_cut and not has_tool_calls:
@@ -262,7 +262,7 @@ class CutState(StreamGuardState):
         metadata: dict[str, Any],
         content: str,
         has_tool_calls: bool,
-    ) -> AsyncGenerator[tuple]:
+    ) -> AsyncGenerator[Any]:
         if content and not has_tool_calls:
             return  # suppress repetitive text
         yield chunk
@@ -302,7 +302,7 @@ class StreamGuardMachine:
         self.call_text = ""
         self.call_cut = False
 
-    async def on_chunk(self, chunk: Any) -> AsyncGenerator[tuple]:
+    async def on_chunk(self, chunk: Any) -> AsyncGenerator[Any]:
         """Dispatch one inner chunk through the current state."""
         # Guard against unexpected chunk shapes
         if not isinstance(chunk, (tuple, list)) or len(chunk) < 2:
@@ -433,7 +433,7 @@ class RepetitionGuardWrapper:
     # ------------------------------------------------------------------
     # Streaming interception (astream)
     # ------------------------------------------------------------------
-    async def astream(self, *args, **kwargs) -> AsyncGenerator[tuple]:
+    async def astream(self, *args, **kwargs) -> AsyncGenerator[Any]:
         """Intercepted streaming with stream-level internal repetition cutting.
 
         Accepts the same arguments as ``CompiledStateGraph.astream`` and
@@ -462,7 +462,9 @@ class RepetitionGuardWrapper:
             self._guard,
             self._phantom_stream_guard and isinstance(input_, dict),
         )
-        generator = self._inner.astream(*args, **kwargs)
+        generator: AsyncGenerator[Any] = cast(
+            "AsyncGenerator[Any]", self._inner.astream(*args, **kwargs)
+        )
 
         try:
             async for chunk in generator:

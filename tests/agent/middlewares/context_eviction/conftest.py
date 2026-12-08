@@ -6,6 +6,8 @@ files land in the test tmp dir.
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
+
 
 import uuid
 
@@ -34,7 +36,7 @@ def isolated_sessions(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def sid(request: pytest.FixtureRequest) -> str:
+def sid(request: pytest.FixtureRequest) -> Iterator[str]:
     value = "evict-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
     yield value
     state_register_mem.clear_session(value)

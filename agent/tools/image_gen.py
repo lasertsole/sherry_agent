@@ -18,6 +18,7 @@ import asyncio
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field
 
@@ -70,8 +71,8 @@ class ImageGenerationTool(BaseTool):
         "to draw or create an image. Cost note: each call bills the configured "
         "image provider."
     )
-    args_schema: type[BaseModel] = ImageGenerationInput
-    metadata: dict = _SCOPE_METADATA
+    args_schema: ArgsSchema | None = ImageGenerationInput
+    metadata: dict[str, Any] | None = _SCOPE_METADATA
 
     def _render(self, images: list[GeneratedImage], session_id: str, model: str | None) -> str:
         references: list[str] = []
@@ -124,7 +125,7 @@ class ImageGenerationTool(BaseTool):
                 output_compression=output_compression,
             )
         except TTIError as error:
-            logger.info("image generation failed: {}", error)
+            logger.warning("image generation failed ({}): {}", type(error).__name__, error)
             return f"Error: image generation failed: {error}"
         except Exception as error:  # noqa: BLE001 - the tool boundary returns text
             logger.exception("image generation crashed")

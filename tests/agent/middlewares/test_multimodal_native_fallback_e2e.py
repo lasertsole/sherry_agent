@@ -9,6 +9,7 @@ write, request rewrite, retry, cross-session reuse) runs in-process.
 
 from __future__ import annotations
 
+
 import base64
 import io
 from typing import ClassVar

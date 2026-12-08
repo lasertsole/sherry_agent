@@ -1,6 +1,7 @@
 """taskflow_resume StepJudge integration + dispatch feedback injection."""
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 from pathlib import Path
@@ -65,10 +66,10 @@ def _patch_judge(
 
 
 async def _create_dispatched(tools: dict, flow_id: str, task: str = "write report") -> None:
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id=flow_id, description="judge probe"
     )
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id=flow_id, task=task, validation_criteria=_CRITERIA, session_id=_SESSION
     )
     assert "dispatched" in out, out
@@ -98,12 +99,12 @@ async def test_pass_marks_step_done_and_unlocks_dependents(
     _patch_judge(monkeypatch, StepVerdict.PASS, reason="criteria met", seen_criteria=seen)
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="dependent", depends_on=["step-1"], session_id=_SESSION
     )
 
     before = await _flow("flow-1")
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -151,7 +152,7 @@ async def test_retry_redispatches_and_persists_feedback(
     await _create_dispatched(tools, "flow-1")
 
     before = await _flow("flow-1")
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -201,7 +202,7 @@ async def test_retry_budget_exhausted_blocks_step(
         "flow-1", flow["expected_revision"], session_id=_SESSION, state=state
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -231,7 +232,7 @@ async def test_block_marks_step_blocked(isolated_db: Path, monkeypatch: pytest.M
     await _create_dispatched(tools, "flow-1")
 
     before = await _flow("flow-1")
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -262,7 +263,7 @@ async def test_judge_failure_fails_open_to_done(isolated_db: Path, monkeypatch: 
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -292,14 +293,14 @@ async def test_no_criteria_skips_judge(isolated_db: Path, monkeypatch: pytest.Mo
 
     monkeypatch.setattr(resume_module, "judge_step_result", _boom)
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="compat probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="plain step", session_id=_SESSION
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -329,7 +330,7 @@ async def test_dispatch_injects_and_clears_judge_feedback(
         _key_dispatch(["agent:main:subagent:child-9"], calls),
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION,
         flow_id="flow-1",
         description="feedback probe",
@@ -347,7 +348,7 @@ async def test_dispatch_injects_and_clears_judge_feedback(
         },
     )
 
-    out = await tools["taskflow_dispatch"].coroutine(
+    out = await tool_coroutine(tools["taskflow_dispatch"])(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
     assert "Error" not in out, out
@@ -379,11 +380,11 @@ async def test_unknown_judge_blocks_step_and_keeps_dependents_locked(
     _patch_judge(monkeypatch, StepVerdict.UNKNOWN, reason="judge error (outage): timeout")
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="dependent", depends_on=["step-1"], session_id=_SESSION
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -413,7 +414,7 @@ async def test_unknown_judge_fails_open_when_configured(
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",

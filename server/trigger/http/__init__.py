@@ -9,6 +9,7 @@ import server.trigger.http.upload_chunked  # noqa: F401  (side-effect route regi
 import server.trigger.http.audio
 import server.trigger.http.video
 import server.trigger.http.skills
+import server.trigger.http.asset_library  # noqa: F401  (side-effect route registration)
 import server.trigger.http.custom_commands
 import server.trigger.http.logs
 import server.trigger.http.curator
@@ -36,6 +37,7 @@ import server.trigger.http.session_settings  # noqa: F401  (side-effect route re
 import server.trigger.http.side_chat  # noqa: F401  (side-effect route registration)
 import server.trigger.http.meetings  # noqa: F401  (side-effect route registration)
 import server.trigger.http.experts  # noqa: F401  (side-effect route registration)
+import server.trigger.http.session_expert  # noqa: F401  (side-effect route registration)
 import server.trigger.http.teams  # noqa: F401  (side-effect route registration)
 import server.trigger.http.system_notice  # noqa: F401  (side-effect route registration)
 import server.trigger.http.session_project  # noqa: F401  (side-effect route registration)

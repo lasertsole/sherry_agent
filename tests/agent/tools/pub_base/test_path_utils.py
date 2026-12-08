@@ -91,7 +91,7 @@ def mock_interrupt(monkeypatch):
 
         monkeypatch.setattr("langgraph.types.interrupt", _interrupt)
 
-    _make.calls = calls
+    setattr(_make, "calls", calls)
     return _make
 
 

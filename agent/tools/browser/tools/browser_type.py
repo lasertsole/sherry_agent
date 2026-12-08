@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -27,8 +30,8 @@ class BrowserTypeTool(BrowserTool):
         "to type into the currently focused element. Set submit=true to press "
         "Enter afterwards (e.g. to run a search)."
     )
-    args_schema: type[BaseModel] = TypeInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = TypeInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

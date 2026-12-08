@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import pytest
 
-from agent.meeting.models import MeetingTurnDecision
+from agent.meeting.models import MeetingPhase, MeetingTurnDecision
 from agent.meeting.selector import SELECTOR_SYSTEM_PROMPT, make_selector
 
 pytestmark = [pytest.mark.unit]
@@ -43,7 +43,7 @@ def test_the_real_selector_uses_the_injected_llm():
     verdict = MeetingTurnDecision(
         next_speaker_id="fe",
         reason="frontend is the prerequisite",
-        execution_plan=[{"id": "p1", "allowedAgentIds": ["fe"], "prerequisites": []}],
+        execution_plan=[MeetingPhase(id="p1", allowed_agent_ids=["fe"], prerequisites=[])],
     )
     fake = _FakeLLM(verdict)
 

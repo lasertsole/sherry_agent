@@ -9,7 +9,7 @@ from server.trigger.core import app
 from server.trigger.http.helpers import read_body
 from loguru import logger
 from skills.loader import parse_frontmatter
-from config import PLUGIN_SKILLS_DIR
+from config import PLUGIN_SKILLS_DIR, expert_plugin_skills_dir
 from server.service.skill_scanner import (
     ScanResult,
     build_caution_warnings,
@@ -19,10 +19,12 @@ from server.service.skill_scanner import (
 from agent.tools.skill_tools.skill_manage import _MAX_SKILL_CONTENT_CHARS
 
 from server.trigger.http.skills._shared import (
+    _json_response,
     _read_skills_state,
     _rebuild_snapshot,
     _validate_skill_name,
     _write_skills_state,
+    resolve_expert_id,
 )
 
 
@@ -37,6 +39,13 @@ async def upload_skill_handler(request):
     """
     files = getattr(request, "files", None) or {}
     form_data = getattr(request, "form_data", None) or {}
+    try:
+        expert_id = resolve_expert_id(form_data.get("expert_id"))
+    except ValueError as exc:
+        return _json_response(400, {"success": False, "message": str(exc)})
+    # Resolved from the MODULE attribute for the main path so existing tests
+    # (and packaged-home overrides) can patch PLUGIN_SKILLS_DIR in place.
+    plugins_root = expert_plugin_skills_dir(expert_id) if expert_id else PLUGIN_SKILLS_DIR
 
     # Robyn (0.84) keys `request.files` by the multipart *filename* (e.g.
     # "SKILL.md"), NOT by the form field name ("file"). So instead of a literal
@@ -104,11 +113,11 @@ async def upload_skill_handler(request):
         )
 
     # Guard against path traversal: the validated name only contains [a-z0-9._-],
-    # but double-check the resolved path stays within PLUGIN_SKILLS_DIR.
-    skill_dir = PLUGIN_SKILLS_DIR / name
+    # but double-check the resolved path stays within the target plugins root.
+    skill_dir = plugins_root / name
     try:
         resolved = skill_dir.resolve()
-        resolved.relative_to(PLUGIN_SKILLS_DIR.resolve())
+        resolved.relative_to(plugins_root.resolve())
     except (ValueError, OSError):
         logger.warning(f"Skill upload rejected: path traversal detected for '{name}'")
         return Response(
@@ -119,8 +128,8 @@ async def upload_skill_handler(request):
 
     # Run the security scanner BEFORE writing anything to disk. The skill
     # directory does not exist yet, so the uploaded content is staged in a
-    # temporary directory and scanned in place — nothing reaches PLUGIN_SKILLS_DIR
-    # unless the scan passes.
+    # temporary directory and scanned in place — nothing reaches the plugins
+    # root unless the scan passes.
     with tempfile.TemporaryDirectory(prefix="skillscan_") as _tmp:
         tmp_dir = Path(_tmp)
         tmp_skill_dir = tmp_dir / name
@@ -144,12 +153,16 @@ async def upload_skill_handler(request):
     skill_md.write_text(content, encoding="utf-8")
 
     # Set active state to False in the state file (create if missing).
-    state = _read_skills_state()
+    state = _read_skills_state(expert_id)
     state[name] = {"active": False}
-    _write_skills_state(state)
+    _write_skills_state(state, expert_id)
 
-    # Rebuild the skills snapshot.
-    _rebuild_snapshot()
+    # Rebuild the main snapshot (expert trees are scanned live). The no-arg
+    # call is kept for the main path's existing monkeypatch seam.
+    if expert_id:
+        _rebuild_snapshot(expert_id)
+    else:
+        _rebuild_snapshot()
 
     logger.info(f"Skill uploaded: name={name}, path={skill_md}")
     # Attach CAUTION scanner findings as non-blocking advisory warnings so the
@@ -171,7 +184,7 @@ async def upload_skill_handler(request):
 async def toggle_skill_handler(request):
     """Toggle a skill's active flag.
 
-    Accepts a JSON body: {"name": string, "active": bool}.
+    Accepts a JSON body: {"name": string, "active": bool, "expert_id"?: string}.
     """
     body = read_body(request)
     if body is None:
@@ -181,6 +194,13 @@ async def toggle_skill_handler(request):
             headers={"Content-Type": "application/json"},
             description='{"success": false, "message": "Invalid JSON body"}',
         )
+    try:
+        expert_id = resolve_expert_id(body.get("expert_id"))
+    except ValueError as exc:
+        return _json_response(400, {"success": False, "message": str(exc)})
+    # Resolved from the MODULE attribute for the main path so existing tests
+    # (and packaged-home overrides) can patch PLUGIN_SKILLS_DIR in place.
+    plugins_root = expert_plugin_skills_dir(expert_id) if expert_id else PLUGIN_SKILLS_DIR
 
     name = body.get("name")
     active = body.get("active")
@@ -212,7 +232,7 @@ async def toggle_skill_handler(request):
         )
 
     # Verify the skill exists on disk.
-    skill_dir = PLUGIN_SKILLS_DIR / name
+    skill_dir = plugins_root / name
     if not (skill_dir / "SKILL.md").exists():
         logger.warning(f"Skill toggle rejected: skill '{name}' not found")
         return Response(
@@ -221,12 +241,16 @@ async def toggle_skill_handler(request):
             description=json.dumps({"success": False, "message": f"Skill '{name}' not found"}),
         )
 
-    state = _read_skills_state()
+    state = _read_skills_state(expert_id)
     state[name] = {"active": active}
-    _write_skills_state(state)
+    _write_skills_state(state, expert_id)
 
-    # Rebuild the skills snapshot.
-    _rebuild_snapshot()
+    # Rebuild the main snapshot (expert trees are scanned live). The no-arg
+    # call is kept for the main path's existing monkeypatch seam.
+    if expert_id:
+        _rebuild_snapshot(expert_id)
+    else:
+        _rebuild_snapshot()
 
     logger.info(f"Skill toggled: name={name}, active={active}")
     return Response(

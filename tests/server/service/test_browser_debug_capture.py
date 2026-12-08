@@ -8,12 +8,12 @@ without a browser process.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
-from config.features import BROWSER_AGENT
-from server.service.browser_manager import BrowserManager, BrowserPage
+from config.features import BROWSER_AGENT, BrowserAgentConfig
+from server.service.browser_manager import BrowserManager, BrowserPage, BrowserTransport
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -27,7 +27,8 @@ def _manager(**overrides: Any) -> BrowserManager:
         "op_timeout_s": 0.05,
         **overrides,
     }
-    return BrowserManager(config=config)
+    # Overrides are dynamic; the base config is the real typed dict.
+    return BrowserManager(config=cast(BrowserAgentConfig, config))
 
 
 def _page(manager: BrowserManager, **overrides: Any) -> BrowserPage:
@@ -296,7 +297,7 @@ def test_enable_debug_capture_calls_the_three_domains_once():
     manager = _manager()
     page = _page(manager)
     transport = _FakeTransport()
-    manager._transport = transport
+    manager._transport = cast(BrowserTransport, transport)
 
     asyncio.run(manager._enable_debug_capture(page))
     asyncio.run(manager._enable_debug_capture(page))

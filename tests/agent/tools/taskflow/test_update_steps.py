@@ -16,6 +16,7 @@ The orphan-check registry seam (``get_run_by_child_session_key`` /
 dispatched step; the real subagent registry is never touched.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import importlib
 from pathlib import Path
 
@@ -85,7 +86,7 @@ async def _update(
     session: str = _SESSION,
     expected_revision: int | None = None,
 ) -> str:
-    return await update_mod.taskflow_update_steps.coroutine(
+    return await tool_coroutine(update_mod.taskflow_update_steps)(
         flow_id=flow_id,
         steps=steps,
         expected_revision=expected_revision,
@@ -528,7 +529,7 @@ async def test_update_then_dispatch_schedules_ready_step(
     assert "added=[step-2]" in out
 
     tools = {t.name: t for t in build_legacy_taskflow_tools()}
-    dispatched = await tools["taskflow_dispatch"].coroutine(
+    dispatched = await tool_coroutine(tools["taskflow_dispatch"])(
         flow_id=FLOW, step_ids=["step-2"], session_id=_SESSION
     )
 

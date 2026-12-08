@@ -10,6 +10,7 @@ Pins:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -126,7 +127,9 @@ async def test_self_eval_llm_outage(monkeypatch: pytest.MonkeyPatch):
 
 async def _create_self_eval_step(flow_id="flow-se", *, min_score=None, max_retries=None):
     tools = _tools()
-    await tools["taskflow_create"].coroutine(session_id=_SESSION, flow_id=flow_id, description="se")
+    await tool_coroutine(tools["taskflow_create"])(
+        session_id=_SESSION, flow_id=flow_id, description="se"
+    )
     kwargs = dict(
         flow_id=flow_id,
         task="do the work",
@@ -138,13 +141,13 @@ async def _create_self_eval_step(flow_id="flow-se", *, min_score=None, max_retri
         kwargs["self_eval_min_score"] = min_score
     if max_retries is not None:
         kwargs["self_eval_max_retries"] = max_retries
-    out = await tools["taskflow_run_task"].coroutine(**kwargs)
+    out = await tool_coroutine(tools["taskflow_run_task"])(**kwargs)
     assert "dispatched" in out, out
     return tools
 
 
 async def _resume(tools, flow_id="flow-se", key="agent:main:subagent:child-1"):
-    return await tools["taskflow_resume"].coroutine(
+    return await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION, flow_id=flow_id, child_session_key=key, result="PASS done"
     )
 
@@ -159,6 +162,7 @@ async def test_score_above_min_marks_done(isolated_db: Path, monkeypatch: pytest
     out = await _resume(tools)
     assert "self-eval PASS score=8/7" in out, out
     flow = await store_sqlite.get_flow("flow-se", _SESSION)
+    assert flow is not None
     step = flow["state"]["steps"][0]
     assert step["status"] == StepStatus.DONE
     assert step["self_eval_score"] == 8
@@ -179,6 +183,7 @@ async def test_score_below_min_retries_with_feedback(
     out = await _resume(tools)
     assert "self-eval RETRY score=4/7" in out, out
     flow = await store_sqlite.get_flow("flow-se", _SESSION)
+    assert flow is not None
     step = flow["state"]["steps"][0]
     assert step["status"] != StepStatus.DONE
     assert step["retry_count"] == 1
@@ -197,6 +202,7 @@ async def test_retry_budget_exhausted_forces_pass(
     out = await _resume(tools)
     assert "FORCED PASS" in out, out
     flow = await store_sqlite.get_flow("flow-se", _SESSION)
+    assert flow is not None
     step = flow["state"]["steps"][0]
     assert step["status"] == StepStatus.DONE
     assert step["self_eval_forced_pass"] is True
@@ -212,6 +218,7 @@ async def test_outage_blocks_by_default(isolated_db: Path, monkeypatch: pytest.M
     out = await _resume(tools)
     assert "BLOCKED" in out, out
     flow = await store_sqlite.get_flow("flow-se", _SESSION)
+    assert flow is not None
     step = flow["state"]["steps"][0]
     assert step["status"] == StepStatus.BLOCKED
 
@@ -237,13 +244,14 @@ async def test_default_binary_judge_untouched(isolated_db: Path, monkeypatch: py
     monkeypatch.setattr(resume_module, "judge_step_result", binary_judge)
     monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-bin", description="bin"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-bin", task="work", validation_criteria=_CRITERIA, session_id=_SESSION
     )
     flow_before = await store_sqlite.get_flow("flow-bin", _SESSION)
+    assert flow_before is not None
     assert "self_evaluate" not in flow_before["state"]["steps"][0]
     out = await _resume(tools, flow_id="flow-bin")
     assert "judge: PASS binary pass" in out, out

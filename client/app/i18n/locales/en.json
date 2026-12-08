@@ -876,8 +876,8 @@
     "chat": "Chat",
     "files": "Files",
     "experts": "Experts",
-    "tasks": "Tasks",
     "meetings": "Meetings",
+    "assets": "Asset Library",
     "teams": "Teams"
   },
   "experts": {
@@ -903,15 +903,6 @@
     "skillsSuffix": "skills",
     "viewSession": "View session",
     "deleteConfirm": "Delete expert \"{name}\"? This cannot be undone."
-  },
-  "taskBoard": {
-    "all": "All",
-    "running": "Running",
-    "waiting": "Waiting",
-    "done": "Done",
-    "failed": "Failed",
-    "empty": "No flows yet",
-    "stepsSuffix": "steps"
   },
   "meetings": {
     "create": "New meeting",
@@ -1012,5 +1003,47 @@
       "loadingChat": "Loading child-session chat…",
       "emptyChat": "The child session has no messages yet."
     }
+  },
+  "assetLibrary": {
+    "tabSkills": "Skills",
+    "tabExperts": "Experts",
+    "tabTeams": "Teams",
+    "newSkill": "New skill",
+    "addToLibrary": "Add to library",
+    "import": "Import",
+    "refresh": "Refresh",
+    "searchPlaceholder": "Search skills…",
+    "empty": "No skills yet",
+    "version": "Version",
+    "source": "Source",
+    "editVersion": "Edit version",
+    "versionHistory": "Version history",
+    "skillDetail": "Select a skill to view its content and files",
+    "createSkillTitle": "Create skill",
+    "description": "Description",
+    "name": "Skill name (optional)",
+    "expert": "Agent",
+    "mainAgent": "Main agent",
+    "category": "Category",
+    "auto": "Auto-learned",
+    "thirdParty": "Third-party",
+    "cancel": "Cancel",
+    "create": "Create",
+    "save": "Save",
+    "close": "Close",
+    "importTitle": "Import skills from library",
+    "targetExpert": "Target agent",
+    "targetCategory": "Target category",
+    "addTitle": "Add to asset library",
+    "sourceName": "Skill name",
+    "newVersion": "New version",
+    "invalid": "Operation failed. Check your input and retry.",
+    "addSessionToExperts": "Add to expert library",
+    "confirmAddToExperts": "Confirm add",
+    "role": "Role",
+    "personaPlaceholder": "Expert persona inherited from the session.",
+    "newSessionFromExpert": "New session from expert",
+    "selectExpert": "Select expert",
+    "delete": "Delete"
   }
 }

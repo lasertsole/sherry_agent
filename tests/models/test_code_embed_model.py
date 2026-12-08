@@ -101,7 +101,7 @@ def test_download_streams_bytes_and_reports_progress(tmp_path: Path, monkeypatch
     (tokenizer_dir / "tokenizer.json").write_text("{}", encoding="utf-8")
     monkeypatch.setattr(code_core, "_WEIGHT_DIR", weight_dir)
     monkeypatch.setattr(code_core, "_TOKENIZER_DIR", tokenizer_dir)
-    profile = dict(PROFILE, size_bytes=6)
+    profile: CodeEmbedderProfile = {**PROFILE, "size_bytes": 6}
 
     class _Response:
         headers = {"content-length": "6"}

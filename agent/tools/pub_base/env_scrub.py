@@ -23,6 +23,7 @@ processes), dynamic secret detection, and logging of filtered variable names
 
 import os
 import re
+from collections.abc import Mapping
 
 __all__ = ["SHERRY_SECRET_NAMES", "scrub_env", "strip_proxy_env"]
 
@@ -208,7 +209,7 @@ def scrub_env(base_env: dict[str, str] | None = None) -> dict[str, str]:
     Returns:
         A new dict; ``base_env`` is never mutated.
     """
-    source: dict[str, str] = os.environ if base_env is None else base_env
+    source: Mapping[str, str] = os.environ if base_env is None else base_env
     blocked = _blocked_env_names()
     safe_env: dict[str, str] = {}
     for name, value in source.items():

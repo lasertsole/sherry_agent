@@ -86,6 +86,7 @@ class TestTotalSpawnAdmission:
 
         assert refusal is not None
         assert refusal.status == "forbidden"
+        assert refusal.error is not None
         assert "max 2" in refusal.error
 
     def test_the_budget_does_not_leak_across_sessions(self, small_budget):

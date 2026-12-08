@@ -4,6 +4,7 @@ import asyncio
 import json
 from collections.abc import Sequence
 from typing import Any
+from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
@@ -12,6 +13,12 @@ from runtime import StateKey, state_register_mem
 from runtime.lane import LaneType, lane_slot
 from ._common import _render_discarded_text
 from .background_scaffold import _create_background_review_agent
+
+
+class _CompressionTodoInput(InputAgentState):
+    """Compression-todo graph input: the base messages plus the derived session id."""
+
+    session_id: str
 
 
 # Post-compression todo reconciliation. The Summarization middleware fires this
@@ -163,13 +170,17 @@ async def update_todos_from_compaction(session_id: str, discarded_messages: Sequ
                 allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY,
                 tools=[_build_main_session_todowrite(session_id)],
             )
-            res = await agent.ainvoke(
-                input={
-                    "session_id": derived_session_id,
-                    "messages": [HumanMessage(content=context)],
-                }
-            )
-        logger.debug("compression todo update res is {}", res["messages"][-1])
+            todo_input: _CompressionTodoInput = {
+                "session_id": derived_session_id,
+                "messages": [HumanMessage(content=context)],
+            }
+            res = await agent.ainvoke(input=todo_input)
+        last = res["messages"][-1]
+        logger.debug(
+            "compression todo update res: type={} chars={}",
+            type(last).__name__,
+            len(str(getattr(last, "content", ""))),
+        )
     except Exception:
         logger.exception("compression todo update failed (fail-open) for {}", session_id)
     finally:

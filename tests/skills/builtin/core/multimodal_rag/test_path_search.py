@@ -20,7 +20,7 @@ for _path in (str(REPO_ROOT), str(SCRIPTS_DIR)):
         sys.path.insert(0, _path)
 
 from config.features import GRAPH_RAG_PATH  # noqa: E402
-from graph_rag.path_search import (  # noqa: E402
+from graph_rag.path_search import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
     format_path_context,
     is_relationship_query,
     search_paths,
@@ -54,7 +54,7 @@ class FakeGraph:
             }
 
     def _add_edge(self, src: str, tgt: str, weight: float) -> None:
-        key = tuple(sorted((src, tgt)))
+        key = (src, tgt) if src <= tgt else (tgt, src)
         self.edges[key] = {
             "description": f"{src} relates to {tgt}",
             "weight": weight,
@@ -108,7 +108,7 @@ class FakeVectorStorage:
         return [{"entity_name": name, "distance": score} for score, name in scored[:top_k]]
 
     async def get_vectors_by_ids(self, ids):
-        from graph_rag.utils import compute_mdhash_id
+        from graph_rag.utils import compute_mdhash_id  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
         by_hash = {
             compute_mdhash_id(name, prefix="ent-"): vector for name, vector in self.vectors.items()

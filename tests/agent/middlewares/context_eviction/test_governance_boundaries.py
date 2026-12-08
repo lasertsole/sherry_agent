@@ -9,6 +9,8 @@ evict -> tag -> clip stack keeping a single persistence row.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import re
 from pathlib import Path
@@ -79,7 +81,7 @@ def _request(session_id: str, tool_call_id: str = "c1") -> ToolCallRequest:
         },
         tool=None,
         state={"session_id": session_id, "messages": []},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -91,7 +93,7 @@ def _model_request(messages: list[Any], session_id: str) -> ModelRequest:
     return ModelRequest(
         model=_StubModel(),  # type: ignore[arg-type]
         messages=list(messages),
-        state=_state(session_id, list(messages)),
+        state=as_any(as_state(_state))(session_id, list(messages)),
     )
 
 
@@ -113,7 +115,9 @@ def _recording_handler() -> tuple[dict[str, Any], Any]:
 
 
 def _tagged(session_id: str, middleware: ContextEvictionMiddleware) -> HumanMessage:
-    update = middleware.before_model(_state(session_id, [_huge_human()]), None)
+    update = middleware.before_model(
+        as_any(as_state(_state))(session_id, [_huge_human()]), as_runtime(None)
+    )
     assert update is not None
     return update["messages"][0]
 
@@ -130,17 +134,23 @@ def _evicted_path(preview: str) -> Path:
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _tool_row_count(session_id: str, tool_call_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
-        (session_id, tool_call_id),
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute(
+            "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
+            (session_id, tool_call_id),
+        )
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -153,9 +163,11 @@ def _tool_rows(session_id: str) -> list[dict]:
 
 
 def _watermark_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -188,7 +200,7 @@ class TestMixedToolEviction:
         )
 
         assert isinstance(response, Command)
-        rewritten = response.update["messages"]
+        rewritten = as_any(response.update)["messages"]
         assert rewritten[0].id == "t1"
         assert rewritten[0].content.startswith("[evicted to: ")
         assert rewritten[1] is small
@@ -208,8 +220,8 @@ class TestHumanToolCoexistence:
         files = sorted(p.suffix for p in (isolated_sessions / sid / "evicted").iterdir())
         assert files == [".md", ".txt"]
         assert tagged.additional_kwargs[EVICTED_TO_KEY]
-        assert tool_response.content.startswith("[evicted to: ")
-        assert EVICTED_TO_KEY not in tool_response.additional_kwargs
+        assert as_any(tool_response).content.startswith("[evicted to: ")
+        assert EVICTED_TO_KEY not in as_any(tool_response).additional_kwargs
 
     def test_human_view_replacement_leaves_tool_messages_untouched(
         self, isolated_db, isolated_sessions, sid
@@ -219,7 +231,7 @@ class TestHumanToolCoexistence:
         sliced = slice_read_file_result(
             ToolMessage(content=READ_FILE_CONTENT, name="read_file", tool_call_id="r1", id="t2")
         )
-        assert sliced.content.endswith(_READ_FILE_SLICE_NOTICE)
+        assert as_any(sliced.content).endswith(_READ_FILE_SLICE_NOTICE)
         captured, handler = _recording_handler()
 
         eviction.wrap_model_call(_model_request([tagged, sliced], sid), handler)
@@ -241,7 +253,12 @@ class TestTaskIntentSteeringBoundary:
         steering = HumanMessage(content=_TASK_STEERING_PROMPT, id="h2")
         assert len(_TASK_STEERING_PROMPT) > 100
 
-        assert eviction.before_model(_state(sid, [oversized, steering]), None) is None
+        assert (
+            eviction.before_model(
+                as_any(as_state(_state))(sid, [oversized, steering]), as_runtime(None)
+            )
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_oversized_true_last_message_is_the_one_evicted(
@@ -251,7 +268,9 @@ class TestTaskIntentSteeringBoundary:
         steering = HumanMessage(content=_TASK_STEERING_PROMPT, id="h1")
         oversized = HumanMessage(content=_huge_human_text(), id="h2", metadata={"origin": "user"})
 
-        update = eviction.before_model(_state(sid, [steering, oversized]), None)
+        update = eviction.before_model(
+            as_any(as_state(_state))(sid, [steering, oversized]), as_runtime(None)
+        )
 
         assert update is not None
         tagged = update["messages"][0]
@@ -267,7 +286,7 @@ class TestPreviewNestingBoundary:
         original = HumanMessage(
             content=_huge_human_with_hint(hint), id="h1", metadata={"origin": "user"}
         )
-        update = eviction.before_model(_state(sid, [original]), None)
+        update = eviction.before_model(as_any(as_state(_state))(sid, [original]), as_runtime(None))
         assert update is not None
         tagged = update["messages"][0]
         path = _evicted_path_of(tagged)
@@ -316,7 +335,7 @@ class TestPersistenceWatermarkStacked:
             _request(sid, "c1"),
             lambda inner: persistence.wrap_tool_call(inner, _sync_handler(original)),
         )
-        assert preview.content.startswith("[evicted to: ")
+        assert as_any(preview).content.startswith("[evicted to: ")
         assert _tool_row_count(sid, "c1") == 1
 
         state = _state(
@@ -343,8 +362,8 @@ class TestPersistenceWatermarkStacked:
         assert CLIP_MARKER in clipped[-1].content
         assert clipped[-1].id == "t1"
 
-        persistence.after_model(_state(sid, clipped), None)
-        persistence.after_model(_state(sid, clipped), None)
+        persistence.after_model(as_any(as_state(_state))(sid, clipped), None)
+        persistence.after_model(as_any(as_state(_state))(sid, clipped), None)
 
         assert _row_count(sid) == 3
         assert _tool_row_count(sid, "c1") == 1

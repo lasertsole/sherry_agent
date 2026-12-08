@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -28,8 +31,8 @@ class BrowserClickTool(BrowserTool):
         "coordinates. Returns what was clicked. Re-snapshot before the next "
         "action when the page changed."
     )
-    args_schema: type[BaseModel] = ClickInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = ClickInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

@@ -7,6 +7,7 @@ manager call with the same text.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import meta
 
 import asyncio
 from typing import Annotated, TypedDict
@@ -306,8 +307,8 @@ def test_the_family_rides_the_main_tool_builders(enabled):
 def test_every_browser_tool_is_main_agent_only(enabled):
     enabled["allow_evaluate"] = 1
     for tool in build_browser_tools():
-        assert tool.metadata.get("scope") == "main_only", tool.name
-        assert tool.metadata.get("idempotent") is False, tool.name
+        assert meta(tool).get("scope") == "main_only", tool.name
+        assert meta(tool).get("idempotent") is False, tool.name
 
 
 def test_the_merged_surface_keeps_the_approved_names(enabled):
@@ -322,7 +323,7 @@ def test_the_legacy_builder_keeps_the_verb_tools_for_tests(enabled):
     tools = {tool.name: tool for tool in build_legacy_browser_tools()}
 
     assert set(tools) == _LEGACY_NAMES
-    assert tools["browser_navigate"].metadata["scope"] == "main_only"
+    assert meta(tools["browser_navigate"])["scope"] == "main_only"
 
 
 def test_the_subagent_policy_drops_browser_tools(enabled):

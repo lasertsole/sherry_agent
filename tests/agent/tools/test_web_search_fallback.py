@@ -9,6 +9,7 @@ push call), which are the two observable contracts of a silent backend swap.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import attr
 
 import asyncio
 import sys
@@ -69,7 +70,7 @@ def install_fake_tavily(monkeypatch: pytest.MonkeyPatch, tool_cls: type) -> None
         query: str = Field(description="Search query to look up")
 
     package = types.ModuleType("langchain_tavily")
-    package.TavilySearch = tool_cls
+    setattr(package, "TavilySearch", tool_cls)
     submodule = types.ModuleType("langchain_tavily.tavily_search")
     submodule.TavilySearchInput = _FakeInput  # type: ignore[attr-defined]
     package.tavily_search = submodule  # type: ignore[attr-defined]
@@ -196,7 +197,7 @@ def test_a_preferred_searxng_skips_tavily_entirely(
     result = asyncio.run(tool._arun("query"))
 
     assert result == "searxng result for query"
-    assert tool.calls == 0, "the preferred backend must be the only one called"
+    assert attr(tool, "calls") == 0, "the preferred backend must be the only one called"
     assert searxng_stub["pushes"] == [], "a deliberate choice is not a downgrade"
 
 
@@ -210,7 +211,7 @@ def test_a_dead_key_falls_back_without_retrying(
     result = asyncio.run(tool._arun("query", session_id="sess-1"))
 
     assert result == "searxng result for query"
-    assert tool.calls == 1, "an auth failure cannot be retried into success"
+    assert attr(tool, "calls") == 1, "an auth failure cannot be retried into success"
     assert searxng_stub["pushes"] == [
         {"session_id": "sess-1", "backend": "searxng", "reason": "tavily_auth_failed"}
     ]
@@ -226,7 +227,7 @@ def test_repeated_failures_end_in_the_fallback_and_one_push(
     result = asyncio.run(tool._arun("query"))
 
     assert result == "searxng result for query"
-    assert tool.calls == web_search.RETRY_MAX_ATTEMPTS
+    assert attr(tool, "calls") == web_search.RETRY_MAX_ATTEMPTS
     assert searxng_stub["pushes"] == [
         {"session_id": "", "backend": "searxng", "reason": "tavily_error"}
     ]
@@ -400,7 +401,7 @@ def test_an_error_envelope_with_a_dead_key_falls_back_without_retrying(
     result = asyncio.run(tool._arun("query", session_id="sess-1"))
 
     assert result == "searxng result for query"
-    assert tool.calls == 1, "an auth envelope cannot be retried into success"
+    assert attr(tool, "calls") == 1, "an auth envelope cannot be retried into success"
     assert searxng_stub["pushes"] == [
         {"session_id": "sess-1", "backend": "searxng", "reason": "tavily_auth_failed"}
     ]
@@ -416,7 +417,7 @@ def test_a_generic_error_envelope_is_retried_then_falls_back(
     result = asyncio.run(tool._arun("query"))
 
     assert result == "searxng result for query"
-    assert tool.calls == web_search.RETRY_MAX_ATTEMPTS
+    assert attr(tool, "calls") == web_search.RETRY_MAX_ATTEMPTS
     assert searxng_stub["pushes"][0]["reason"] == "tavily_error"
 
 
@@ -549,9 +550,10 @@ def test_three_transport_failures_open_the_breaker(
     monkeypatch.setitem(WEB_SEARCH_CONFIG, "searxng_cooldown_seconds", 60)
     monkeypatch.setattr(web_search, "searxng_search_outcome", _fail_outcome)
 
+    result = ""
     for _ in range(3):
         result = asyncio.run(web_search._search_via_searxng("query", "sess-1"))
-    assert "could not reach" in result
+    assert "could not reach" in result  # noqa: F821
     assert searxng_cooling_down() is True
     assert searxng_stub["cooldown_pushes"] == [
         {"session_id": "sess-1", "opened": True, "cooldown_seconds": 60}
@@ -658,6 +660,6 @@ def test_a_failed_probe_after_expiry_reopens_only_after_fresh_failures(
 
     result = asyncio.run(web_search._search_via_searxng("query", "sess-1"))
 
-    assert "could not reach" in result
+    assert "could not reach" in result  # noqa: F821
     assert searxng_cooling_down() is False, "one failure after expiry is not three"
     assert [p["opened"] for p in searxng_stub["cooldown_pushes"]] == []

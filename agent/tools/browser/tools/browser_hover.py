@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -26,8 +29,8 @@ class BrowserHoverTool(BrowserTool):
         "viewport x/y point. Use it to reveal hover menus / tooltips before "
         "acting. Returns what was hovered."
     )
-    args_schema: type[BaseModel] = HoverInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = HoverInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

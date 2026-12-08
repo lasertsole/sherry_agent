@@ -21,6 +21,7 @@ from agent.tools.subagent.types.registry import (
     CompletionState,
     DeliveryStatus,
     ExecutionState,
+    ExecutionStatus,
     RunOutcome,
     RunOutcomeStatus,
     SubagentRunRecord,
@@ -124,7 +125,7 @@ class TestLegacySessionCleanupSemantics:
         run = self._legacy_session_run().model_copy(
             update={
                 "execution": ExecutionState(
-                    status="terminal",
+                    status=ExecutionStatus.TERMINAL,
                     outcome=RunOutcome(status=RunOutcomeStatus.ERROR, error="boom"),
                 ),
                 "completion": CompletionState(required=False),

@@ -16,6 +16,7 @@ that payload: the 模型联网 tab owns them, reads them from
 ``PUT /network-config``). Writes stay allowed for them.
 """
 
+from pub.func.atomic_replace import atomic_write_text
 import json
 import re
 
@@ -175,4 +176,4 @@ def write_network_config(changes: dict[str, str]) -> None:
         out.append(f'"{key}": {typed_changes[key]},')
 
     trailing_newline = "\n" if text.endswith("\n") else ""
-    NETWORK_CONFIG_PATH.write_text("\n".join(out) + trailing_newline, encoding="utf-8")
+    atomic_write_text(NETWORK_CONFIG_PATH, "\n".join(out) + trailing_newline)

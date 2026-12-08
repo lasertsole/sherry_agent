@@ -10,6 +10,7 @@ session-level context binding.
 import os
 from typing import Any
 
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from ..config import get_config
@@ -72,7 +73,7 @@ def _effective_child_deny(run: SubagentRunRecord) -> list[str]:
     return effective_deny
 
 
-def _bind_child_run_context(run: SubagentRunRecord) -> dict:
+def _bind_child_run_context(run: SubagentRunRecord) -> RunnableConfig:
     """Build the child's LangGraph config and bind its session-level context.
 
     Sets the thinking tag, pins the child's project directory (the register is
@@ -107,7 +108,7 @@ def _bind_child_run_context(run: SubagentRunRecord) -> dict:
     state_register_mem.set_state(
         run.child_session_key,
         StateKey.REQUESTER_SESSION_KEY,
-        normalize_session_key(run.spawned_by),
+        normalize_session_key(run.spawned_by or ""),
     )
     state_register_mem.set_state(run.child_session_key, StateKey.CALLER_SCOPE, "subagent")
 
@@ -213,6 +214,13 @@ def _build_child_middlewares(
         else ITERATION_BUDGET["worker_max_iterations"]
     )
     if session_id:
+        from runtime import StateKey, state_register_mem
+
+        override = state_register_mem.get_state(session_id, StateKey.EXPERT_CONFIG_OVERRIDE, None)
+        if isinstance(override, dict):
+            expert_budget = override.get("iteration_budget")
+            if isinstance(expert_budget, int) and expert_budget > 0:
+                iteration_limit = expert_budget
         try:
             from runtime.session.extraction import effective_extraction_config, root_session_id
 
@@ -239,6 +247,9 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
+            # reviewer is outside CODE_INTEL_ROLES: the nudge must stay silent
+            # for a role that has no code-intel tools to point at.
+            code_intel_available=functional_role in CODE_INTEL_ROLES,
         )
     )
 
@@ -290,6 +301,17 @@ def _assemble_child_tools(
 
     base_tools = tools if tools is not None else build_main_tools()
 
+    # The expert id is stamped on the child session at spawn time (before the
+    # background agent is built). Reading it here keeps the tool-policy signature
+    # and the run record untouched while giving skill tools their private root.
+    expert_id: str | None = None
+    if session_id:
+        from runtime import StateKey, state_register_mem
+
+        stamped = state_register_mem.get_state(session_id, StateKey.EXPERT_ID, None)
+        if isinstance(stamped, str) and stamped.strip():
+            expert_id = stamped.strip()
+
     # Per-task extra tools attach on top of the role policy: they join the
     # allow-list only when a whitelist is active (in inherit mode they are
     # already part of the candidate set and only the deny-list applies). The
@@ -303,12 +325,19 @@ def _assemble_child_tools(
     # The identity GENERAL role carries NO caller_role: skill ``roles: [...]``
     # tags restrict SPECIALIZED workers, while the default delegation path keeps
     # the pre-role full view (backward compatible with every existing spawn).
-    filtered_tools = apply_tool_policy(
-        base_tools,
-        effective_allow,
-        tool_deny,
-        caller_role=None if functional_role == FunctionalRole.GENERAL else str(functional_role),
-    )
+    caller_role = None if functional_role == FunctionalRole.GENERAL else str(functional_role)
+    # Only expert-spawned children carry the stamp; keep the historical keyword
+    # set for ordinary spawns so tool-policy stubs stay compatible. Typed locals
+    # avoid a `dict[str, object]` unpack that basedpyright cannot narrow to the
+    # policy signature's `list[str] | None` / `str | None` parameters.
+    if expert_id:
+        filtered_tools = apply_tool_policy(
+            base_tools, effective_allow, tool_deny, caller_role=caller_role, expert_id=expert_id
+        )
+    else:
+        filtered_tools = apply_tool_policy(
+            base_tools, effective_allow, tool_deny, caller_role=caller_role
+        )
 
     # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
     # and the write roles executor/general): they are injected here, after the
@@ -463,7 +492,8 @@ class _ProfileResolver(_ModelResolver):
         if not (model_profile and model_profile.get("model")):
             return None
         try:
-            from models import build_main_llm_for_profile
+            # lazy re-export resolved through models/__init__.__getattr__
+            from models import build_main_llm_for_profile  # pyright: ignore[reportAttributeAccessIssue]
 
             profile_kwargs: dict[str, Any] = {
                 "provider": model_profile.get("provider"),
@@ -497,7 +527,8 @@ class _OverrideResolver(_ModelResolver):
         if not model_override:
             return None
         try:
-            from models import build_llm_by_name
+            # lazy re-export resolved through models/__init__.__getattr__
+            from models import build_llm_by_name  # pyright: ignore[reportAttributeAccessIssue]
 
             return build_llm_by_name(model_override)
         except (ImportError, AttributeError):
@@ -849,7 +880,7 @@ async def _build_child_agent(
     # The shared ``_INTERNAL_WARNED_KEY`` dedupe gate prevents double
     # warnings, and the wrapper's per-turn state reset bounds any
     # cross-call history duplication.
-    from agent.wrapper.repetition_guard import RepetitionGuardWrapper
+    from agent.wrapper import RepetitionGuardWrapper
 
     child_agent = RepetitionGuardWrapper(child_agent, phantom_stream_guard=True)
 
@@ -861,6 +892,6 @@ async def _build_child_agent(
     # stale connection in the pool until the run ends. Set on the OUTER wrapper
     # (a plain class with __dict__), not the CompiledStateGraph — the wrapper's
     # __getattr__ also proxies it, but setting here avoids relying on that.
-    child_agent._sherry_model = agent_llm
+    setattr(child_agent, "_sherry_model", agent_llm)
 
     return child_agent

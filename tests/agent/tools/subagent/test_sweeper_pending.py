@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+from typing import Any
 
 import pytest
 
@@ -44,8 +45,8 @@ def _clean():
     _recovery_tasks.clear()
 
 
-def _make_run(**overrides) -> SubagentRunRecord:
-    defaults = dict(
+def _make_run(**overrides: Any) -> SubagentRunRecord:
+    defaults: dict[str, Any] = dict(
         run_id="r1",
         child_session_key="agent:main:subagent:pending_sweep",
         requester_session_key="agent:main:session:p1",
@@ -137,4 +138,6 @@ class TestScanOrphanedPending:
         )
         count = await recover_orphaned_runs()
         assert count == 0
-        assert get_run(run.run_id).execution.status == ExecutionStatus.PENDING
+        still_pending = get_run(run.run_id)
+        assert still_pending is not None
+        assert still_pending.execution.status == ExecutionStatus.PENDING

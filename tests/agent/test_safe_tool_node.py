@@ -88,7 +88,7 @@ def _graph(tools: list[Any]):
     return builder.compile()
 
 
-def _input(*calls: tuple[str, str]) -> dict[str, Any]:
+def _input(*calls: tuple[str, str]) -> MessagesState:
     return {
         "messages": [
             AIMessage(
@@ -211,4 +211,6 @@ def test_install_patches_the_factory() -> None:
 
     import agent.core  # noqa: F401 - import installs SafeToolNode
 
-    assert factory.ToolNode is SafeToolNode
+    # ``ToolNode`` is patched onto langchain.agents.factory at import time; it
+    # is not a declared/exported symbol of that third-party module.
+    assert getattr(factory, "ToolNode") is SafeToolNode

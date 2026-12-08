@@ -33,6 +33,7 @@ from langchain.agents.middleware.human_in_the_loop import (
     ReviewConfig,
 )
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from langgraph.types import interrupt
 from pydantic import BaseModel, Field
 from typing import Any, override
@@ -172,8 +173,8 @@ class QuestionTool(BaseTool):
         "Use the `questions` array for batch mode; the flat `question`/`header`/"
         "`options` fields are deprecated but still work for a single question."
     )
-    args_schema: type[BaseModel] = QuestionInput
-    metadata: dict = {
+    args_schema: ArgsSchema | None = QuestionInput
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "idempotent": True,

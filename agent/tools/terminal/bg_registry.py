@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from loguru import logger
 
@@ -154,7 +154,7 @@ class BackgroundTaskRegistry:
         """
         from types import SimpleNamespace
 
-        from agent.tools.pub_base.process_reap import kill_process_tree
+        from agent.tools.pub_base.process_reap import _SyncProcess, kill_process_tree
 
         killed = 0
         for task in self.list_session(session_id):
@@ -162,7 +162,9 @@ class BackgroundTaskRegistry:
                 continue
             try:
                 kill_process_tree(
-                    SimpleNamespace(pid=task.pid),
+                    # pid-only stand-in: the group path reads ``pid`` and the
+                    # direct-reap step is getattr-guarded (see process_reap)
+                    cast("_SyncProcess", SimpleNamespace(pid=task.pid)),
                     pgid=task.pgid or task.pid,
                     grace=1.0,
                 )
@@ -188,7 +190,7 @@ class BackgroundTaskRegistry:
         """
         from types import SimpleNamespace
 
-        from agent.tools.pub_base.process_reap import kill_process_tree
+        from agent.tools.pub_base.process_reap import _SyncProcess, kill_process_tree
 
         task = self._tasks.get(str(task_id or "").strip())
         if task is None:
@@ -199,7 +201,8 @@ class BackgroundTaskRegistry:
             return False
         try:
             kill_process_tree(
-                SimpleNamespace(pid=task.pid),
+                # pid-only stand-in: see kill_session_tasks
+                cast("_SyncProcess", SimpleNamespace(pid=task.pid)),
                 pgid=task.pgid or task.pid,
                 grace=1.0,
             )

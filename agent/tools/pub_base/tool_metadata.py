@@ -4,7 +4,8 @@ Metadata is the contract between a tool's author and the middlewares that read
 it (parallel safety, result pruning, microcompact, delegation pressure, HITL,
 redaction).  Instead of each middleware keeping its own hardcoded name list,
 the tool declares the facts once and :func:`ensure_tool_metadata` completes the
-remaining fields at registration time.
+remaining fields at registration time.  The ``delegation_pressure`` signal is
+consumed by ExecutionAdvisorGate.
 
 Two kinds of field:
 

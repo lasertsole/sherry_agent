@@ -8,6 +8,8 @@ faked so no real steering queue is touched.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 from pathlib import Path
@@ -59,7 +61,7 @@ def patched_drain(monkeypatch: pytest.MonkeyPatch) -> dict:
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.jsonl"))
     return EvidenceLedger
 
@@ -72,7 +74,9 @@ def test_passing_evidence_is_noop(patched_drain: dict, ledger: EvidenceLedger):
     patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
     ledger.for_session(SID).append(kind="test", command="pytest -q", status="passed")
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 1
@@ -82,7 +86,9 @@ def test_passing_evidence_is_noop(patched_drain: dict, ledger: EvidenceLedger):
 def test_missing_evidence_injects_gate(patched_drain: dict, ledger: EvidenceLedger):
     patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 2
@@ -92,15 +98,17 @@ def test_missing_evidence_injects_gate(patched_drain: dict, ledger: EvidenceLedg
     assert gate.text == _VERIFICATION_GATE_MESSAGE
     # Injector provenance: the chat renders a non-user origin as a neutral system
     # card instead of a bubble the user "wrote".
-    assert gate.metadata.get("origin") == "quality_gate"
-    assert gate.metadata.get("internal") is True
+    assert as_any(gate).metadata.get("origin") == "quality_gate"
+    assert as_any(gate).metadata.get("internal") is True
 
 
 def test_failed_evidence_injects_gate(patched_drain: dict, ledger: EvidenceLedger):
     patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
     ledger.for_session(SID).append(kind="test", command="pytest -q", status="failed")
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 2
@@ -111,14 +119,19 @@ def test_ignores_another_sessions_evidence(patched_drain: dict, ledger: Evidence
     patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
     ledger.for_session("another-session").append(kind="test", command="pytest -q", status="passed")
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 2
 
 
 def test_empty_queue_is_a_noop(patched_drain: dict, ledger: EvidenceLedger):
-    assert asyncio.run(_middleware().abefore_model({"session_id": SID}, None)) is None
+    assert (
+        asyncio.run(_middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None)))
+        is None
+    )
 
 
 def test_fail_open_when_evidence_lookup_raises(
@@ -132,7 +145,9 @@ def test_fail_open_when_evidence_lookup_raises(
 
     monkeypatch.setattr(evidence_collector, "collect_evidence_summary", boom)
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 1
@@ -142,7 +157,7 @@ def test_fail_open_when_evidence_lookup_raises(
 def test_sync_before_model_honours_the_gate(patched_drain: dict, ledger: EvidenceLedger):
     patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
 
-    result = _middleware().before_model({"session_id": SID}, None)
+    result = _middleware().before_model(as_state({"session_id": SID}), as_runtime(None))
 
     assert result is not None
     assert len(result["messages"]) == 2
@@ -162,7 +177,9 @@ def test_a_stale_row_is_not_a_pass(patched_drain: dict, ledger: EvidenceLedger):
     session.append(kind="test", command="pytest -q", status="passed")
     session.append(kind="stale", command="pytest -q", event="stale", paths=["src/app.py"])
 
-    result = asyncio.run(_middleware().abefore_model({"session_id": SID}, None))
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
 
     assert result is not None
     assert len(result["messages"]) == 2

@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from agent.tools.subagent.spawn.core import _bind_child_run_context
+from agent.tools.subagent.types.registry import SubagentRunRecord
 from runtime import StateKey, state_register_mem
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -26,8 +27,10 @@ GREAT_GRANDCHILD = "agent:main:subagent:token-great-grandchild"
 _STATE_KEYS = (ROOT, CHILD, GRANDCHILD, GREAT_GRANDCHILD)
 
 
-def _run(child_key: str, requester_key: str) -> SimpleNamespace:
-    return SimpleNamespace(
+def _run(child_key: str, requester_key: str) -> SubagentRunRecord:
+    return SubagentRunRecord(
+        run_id=child_key,
+        task="token attribution",
         child_session_key=child_key,
         requester_session_key=requester_key,
         spawned_by=requester_key,

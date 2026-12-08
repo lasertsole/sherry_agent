@@ -14,6 +14,7 @@ timeout.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -31,7 +32,7 @@ async def _child_shaped_graph(checkpointer):
     from langgraph.graph import END, START, StateGraph
     from langgraph.graph.message import MessagesState
 
-    async def _respond(_state) -> dict:
+    async def _respond(state: MessagesState) -> dict[str, Any]:
         return {"messages": [AIMessage(content="step one done")]}
 
     builder = StateGraph(MessagesState)

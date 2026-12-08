@@ -20,6 +20,7 @@ Coverage:
 (g) a terminal notification wakes the waiter long before the fallback interval
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import importlib
 import time
@@ -98,7 +99,7 @@ async def _seed(steps: list[dict]) -> None:
 
 
 async def _wait(timeout_seconds: float = 5.0) -> str:
-    return await wait_mod.taskflow_wait_all.coroutine(
+    return await tool_coroutine(wait_mod.taskflow_wait_all)(
         FLOW, timeout_seconds=timeout_seconds, poll_interval_seconds=0.01, session_id=_SESSION
     )
 
@@ -327,7 +328,7 @@ async def test_unknown_flow_returns_error(isolated_db: Path, monkeypatch: pytest
     _patch_registry(monkeypatch, {})
 
     # When wait_all is called on a missing id
-    out = await wait_mod.taskflow_wait_all.coroutine(
+    out = await tool_coroutine(wait_mod.taskflow_wait_all)(
         "ghost-flow", timeout_seconds=0.01, poll_interval_seconds=0.01, session_id=_SESSION
     )
 
@@ -355,7 +356,7 @@ async def test_terminal_notification_wakes_waiter_before_the_fallback(
     baseline = completion_events.active_subscription_count()
 
     async def _wait_long() -> str:
-        return await wait_mod.taskflow_wait_all.coroutine(
+        return await tool_coroutine(wait_mod.taskflow_wait_all)(
             FLOW, timeout_seconds=30.0, poll_interval_seconds=10.0, session_id=_SESSION
         )
 
@@ -403,7 +404,7 @@ async def test_missed_notification_still_returns_on_the_fallback_poll(
     await _seed([_step("step-1", StepStatus.DISPATCHED, child="c-missed")])
 
     started_at = time.monotonic()
-    out = await wait_mod.taskflow_wait_all.coroutine(
+    out = await tool_coroutine(wait_mod.taskflow_wait_all)(
         FLOW, timeout_seconds=5.0, poll_interval_seconds=0.05, session_id=_SESSION
     )
 

@@ -93,6 +93,7 @@ async def test_researcher_subagent_invokes_explore(fixture_repo: Path) -> None:
     )
 
     assert result.status == "accepted", f"Expected accepted, got {result.status}: {result.error}"
+    assert result.run_id is not None
     run = await _poll_run(result.run_id, timeout=180.0)
 
     from agent.tools.subagent.types.registry import RunOutcomeStatus

@@ -876,8 +876,8 @@
     "chat": "チャット",
     "files": "ファイル",
     "experts": "専門家",
-    "tasks": "タスク",
     "meetings": "会議",
+    "assets": "アセットライブラリ",
     "teams": "専門家チーム"
   },
   "experts": {
@@ -903,15 +903,6 @@
     "skillsSuffix": "スキル",
     "viewSession": "View session",
     "deleteConfirm": "エキスパート「{name}」を削除しますか？この操作は取り消せません。"
-  },
-  "taskBoard": {
-    "all": "すべて",
-    "running": "実行中",
-    "waiting": "待機",
-    "done": "完了",
-    "failed": "失敗",
-    "empty": "フローはありません",
-    "stepsSuffix": "ステップ"
   },
   "meetings": {
     "create": "会議を作成",
@@ -1012,5 +1003,47 @@
       "loadingChat": "Loading child-session chat…",
       "emptyChat": "The child session has no messages yet."
     }
+  },
+  "assetLibrary": {
+    "tabSkills": "スキル",
+    "tabExperts": "専門家",
+    "tabTeams": "専門家チーム",
+    "newSkill": "スキルを作成",
+    "addToLibrary": "ライブラリに追加",
+    "import": "インポート",
+    "refresh": "更新",
+    "searchPlaceholder": "スキルを検索…",
+    "empty": "スキルはありません",
+    "version": "バージョン",
+    "source": "ソース",
+    "editVersion": "バージョンを編集",
+    "versionHistory": "バージョン履歴",
+    "skillDetail": "スキルを選択すると内容とファイル一覧が表示されます",
+    "createSkillTitle": "スキルを作成",
+    "description": "スキルの説明",
+    "name": "スキル名（任意）",
+    "expert": "エージェント",
+    "mainAgent": "メインエージェント",
+    "category": "カテゴリ",
+    "auto": "自動学習",
+    "thirdParty": "サードパーティ",
+    "cancel": "キャンセル",
+    "create": "作成",
+    "save": "保存",
+    "close": "閉じる",
+    "importTitle": "ライブラリからスキルをインポート",
+    "targetExpert": "対象エージェント",
+    "targetCategory": "対象カテゴリ",
+    "addTitle": "アセットライブラリに追加",
+    "sourceName": "スキル名",
+    "newVersion": "新しいバージョン",
+    "invalid": "操作に失敗しました。入力を確認して再試行してください。",
+    "addSessionToExperts": "専門家ライブラリに追加",
+    "confirmAddToExperts": "追加を確認",
+    "role": "役割",
+    "personaPlaceholder": "セッションから継承した専門家ペルソナ。",
+    "newSessionFromExpert": "専門家からセッションを作成",
+    "selectExpert": "専門家を選択",
+    "delete": "削除"
   }
 }

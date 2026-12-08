@@ -1,13 +1,19 @@
 # Three-stage local gate layout:
 #
 #   pre-commit (fast, <5s)   : ruff, ruff-format, naming-convention, boundary
-#                              guards, frontend-fix, eslint
+#                              guards, frontend-fix, eslint, file-size
 #   commit-msg (<1s)         : commitlint (Angular convention)
-#   pre-push (<60s, heavy)   : basedpyright, vue-tsc, dpdm, knip, import-linter
+#   pre-push (<60s, heavy)   : basedpyright (incremental closure), import-linter,
+#                              atomic-write audit (advisory)
 #
 # Heavy whole-project analyses (type inference, import graph, dead-code scan)
 # run once per push instead of once per commit — fast feedback stays at
 # commit time, push is the last local gate before CI re-verifies remotely.
+# basedpyright is incremental: it type-checks the pushed files plus their
+# reverse-import callers, capped at 200 files (larger closures are a hint, and
+# CI checks the full tree). The frontend gates (vue-tsc/dpdm/knip) moved to
+# CI-only — they remain as `manual` hooks for opt-in local runs; CI is the hard
+# gate so frontend type errors are never delayed past a push.
 #
 # One-time setup per clone:
 #   uv sync                      # provides pre-commit in the project venv
@@ -38,16 +44,40 @@ repos:
         types_or: [python, pyi, jupyter]
         stages: [pre-commit]
 
+  # ---- file size guard: NEW files must stay under the line threshold ------
+  # Grandfather rule: an existing file over the threshold only warns; the split
+  # plans drive those down. The script reads `git diff --cached` itself.
+  - repo: local
+    hooks:
+      - id: check-file-size
+        name: file size limit (py 1000 / vue 500 / ts 500)
+        entry: bash scripts/hooks/check-file-size.sh
+        language: system
+        pass_filenames: false
+        stages: [pre-commit]
+
   # ---- backend layer contract (import-linter, whole-graph analysis) -------
   - repo: local
     hooks:
       - id: import-linter
-        name: import-linter (server layer contract)
+        name: import-linter (backend layer contracts)
         entry: bash scripts/hooks/import-linter.sh
         language: system
         pass_filenames: false
         require_serial: true
-        files: ^server/.*\.py$
+        # Every backend Python tree: an agent/ change must get the same local
+        # contract feedback as a server/ change (CI already runs the full check).
+        files: ^(server|agent|superagent|config|runtime|pub|context_engine|models|fleet|channels|plugins)/.*\.py$
+        stages: [pre-push]
+
+  # ---- persistent-write audit (advisory, never blocks) --------------------
+  - repo: local
+    hooks:
+      - id: atomic-write-audit
+        name: atomic write audit (persistent files, advisory)
+        entry: uv run --no-sync python scripts/checks/check_atomic_writes.py
+        language: system
+        types: [python]
         stages: [pre-push]
 
   # ---- boundary guard: frontend/Rust files must stay inside client/ -------
@@ -61,7 +91,7 @@ repos:
         entry: bash scripts/hooks/reject-stray-frontend.sh
         language: system
         files: \.(css|rs|js|ts|mjs|vue)$
-        exclude: ^client/
+        exclude: ^client/|^scripts/version\.mjs$
         stages: [pre-commit]
 
   # ---- skill boundary guard: SKILL.md must stay inside skills/ ------------
@@ -150,47 +180,51 @@ repos:
         language: system
         stages: [commit-msg]
 
-  # ---- pre-push: whole-project type + architecture + dead-code gates ------
+  # ---- pre-push: incremental types + architecture gates -------------------
   - repo: local
     hooks:
-      # Python types — every file in the push. Pyright still resolves the
-      # full import graph for correctness; only pushed files are REPORTED.
+      # Python types — incremental: changed files + their reverse-import
+      # closure (callers of a changed signature). Pyright still resolves the
+      # full import graph for correctness; only the affected files are REPORTED.
       # (Whole-project mode crawls .venv/logs for ~14min on slow filesystems —
-      # far beyond the pre-push budget; per-file is bounded by the push size.)
+      # far beyond the pre-push budget.) Closures over 200 files are degraded to
+      # a hint instead of a local full-tree run; CI covers the full tree.
       - id: basedpyright
-        name: basedpyright (types, pre-push)
-        entry: uv run --no-sync basedpyright
+        name: basedpyright (incremental, pre-push)
+        entry: bash scripts/hooks/basedpyright-incremental.sh
         language: system
         types: [python]
         require_serial: true
         stages: [pre-push]
 
-      # Frontend types — whole project
+      # ---- CI-only frontend gates -----------------------------------------
+      # Kept as `manual` hooks for local opt-in, e.g.
+      #   uv run pre-commit run vue-tsc --hook-stage manual
+      # They no longer run on every push (pre-push budget); CI runs all three
+      # in the frontend-test job so type errors are caught before merge.
       - id: vue-tsc
-        name: vue-tsc (client types, pre-push)
+        name: vue-tsc (client types, CI-only)
         entry: bash scripts/hooks/frontend-style.sh vue-tsc --noEmit -p .nuxt/tsconfig.app.json
         language: system
         pass_filenames: false
         require_serial: true
         files: ^client/.*\.(ts|tsx|vue|js|mjs|json)$
-        stages: [pre-push]
+        stages: [manual]
 
-      # Frontend circular dependencies — whole import graph
       - id: dpdm
-        name: dpdm (circular deps, pre-push)
+        name: dpdm (circular deps, CI-only)
         entry: bash scripts/hooks/dpdm.sh
         language: system
         pass_filenames: false
         require_serial: true
         files: ^client/.*\.(ts|tsx|vue|js|mjs)$
-        stages: [pre-push]
+        stages: [manual]
 
-      # Frontend dead code — whole-graph scan
       - id: knip
-        name: knip (unused exports/files, pre-push)
+        name: knip (unused exports/files, CI-only)
         entry: bash scripts/hooks/knip.sh
         language: system
         pass_filenames: false
         require_serial: true
         files: ^client/.*\.(ts|tsx|vue|js|mjs)$
-        stages: [pre-push]
+        stages: [manual]

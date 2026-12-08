@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Iterator
 
 import pytest
 
@@ -28,7 +29,7 @@ _OK = LoadGateVerdict(ok=True, stop=False, cpu=10.0, ram=20.0)
 
 
 @pytest.fixture()
-def run() -> SubagentRunRecord:
+def run() -> Iterator[SubagentRunRecord]:
     """A PENDING run record, as the dispatcher would have registered it."""
     record = SubagentRunRecord(
         run_id="run-load-1",
@@ -101,7 +102,9 @@ class TestTheGateInFrontOfTheLane:
 
         assert entered == ["slot", "execute"]
         # The stub executor does not finalize; reaching it proves the promote ran.
-        assert memory.get(run.run_id).execution.status == ExecutionStatus.RUNNING
+        current = memory.get(run.run_id)
+        assert current is not None
+        assert current.execution.status == ExecutionStatus.RUNNING
 
     @pytest.mark.asyncio
     async def test_a_stop_verdict_never_enters_the_lane(self, run, monkeypatch):
@@ -135,8 +138,10 @@ class TestTheGateInFrontOfTheLane:
 
         assert time.monotonic() - started < 5, "the budget must be honoured, not slept past"
         current = memory.get(run.run_id)
+        assert current is not None
         assert current.execution.status == ExecutionStatus.TERMINAL, "must be terminalized"
         assert current.ended_reason == "timeout"
+        assert current.execution.outcome is not None
         assert "load_timeout" in (current.execution.outcome.error or "")
 
     @pytest.mark.asyncio
@@ -163,8 +168,10 @@ class TestTheGateInFrontOfTheLane:
         )
 
         assert time.monotonic() - started < 10, "a kill must not wait out the budget"
-        assert memory.get(run.run_id).kill_reconciliation is not None
-        assert memory.get(run.run_id).execution.status != ExecutionStatus.TERMINAL
+        current = memory.get(run.run_id)
+        assert current is not None
+        assert current.kill_reconciliation is not None
+        assert current.execution.status != ExecutionStatus.TERMINAL
 
     @pytest.mark.asyncio
     async def test_the_warning_fires_once_per_run(self, run, monkeypatch):

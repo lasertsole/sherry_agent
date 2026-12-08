@@ -8,6 +8,8 @@ merge-without-revalidation write, and heartbeat's task-text-only length
 budget.
 """
 
+from typing import cast
+
 import pytest
 
 from pathlib import Path
@@ -43,7 +45,7 @@ class TestValidation:
     def test_non_string_content_message(self, tmp_path):
         store = _TmpStore(tmp_path)
         with pytest.raises(ValueError, match="Invalid content type for file: A.md"):
-            store.write_files({"A.md": 42})
+            store.write_files(cast(dict[str, str], {"A.md": 42}))
 
     def test_empty_content_message(self, tmp_path):
         store = _TmpStore(tmp_path)

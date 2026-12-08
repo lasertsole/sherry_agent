@@ -14,6 +14,8 @@ Hermetic: the background-review agent builder is replaced with a gated fake (no 
 each test gets a fresh ``LaneManager`` through the monkeypatched singleton.
 """
 
+from collections.abc import Iterator
+
 import asyncio
 import time
 
@@ -95,7 +97,7 @@ def _fake_builder(tracker: ReviewTracker):
 
 
 @pytest.fixture(autouse=True)
-def _isolated_lanes(monkeypatch: pytest.MonkeyPatch) -> LaneManager:
+def _isolated_lanes(monkeypatch: pytest.MonkeyPatch) -> Iterator[LaneManager]:
     fresh = LaneManager()
     monkeypatch.setattr(lane_core, "_manager", fresh)
     lane_core.set_drain_check(None)

@@ -97,7 +97,7 @@ def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
         return None
 
     messages = agent_result.get("messages") or []
-    if not messages:
+    if not isinstance(messages, list) or not messages:
         return None
 
     for msg in reversed(messages):

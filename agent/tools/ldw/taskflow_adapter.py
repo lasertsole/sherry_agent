@@ -338,8 +338,11 @@ async def _terminalize(flow_id: str, session_id: str, reason: str, *, cancel: bo
     if flow is None or str(flow.get("status") or "") in _TERMINAL_FLOW_STATUSES:
         return
     tool = taskflow_cancel if cancel else taskflow_fail
+    # An internal terminalize is failure housekeeping, not an operator asking
+    # to discard work: keep files even when the fallback cancels the flow.
+    extra = {"rollback_files": False} if cancel else {}
     try:
-        await _call(tool, flow_id=flow_id, reason=reason, session_id=session_id)
+        await _call(tool, flow_id=flow_id, reason=reason, session_id=session_id, **extra)
     except Exception:  # noqa: BLE001 - a failed fallback must still return its results
         logger.exception("LDW fallback: could not terminalize {}", flow_id)
 

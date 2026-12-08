@@ -10,6 +10,7 @@ the working-tree diff at each continuation turn end; an unchanged patch for
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -27,7 +28,7 @@ _REAL_DIFF_HASH = tc._working_tree_diff_hash  # restore under the autouse stub
 
 
 @pytest.fixture(autouse=True)
-def _clean() -> None:
+def _clean() -> Iterator[None]:
     st.reset(_SID)
     yield
     st.reset(_SID)
@@ -112,8 +113,8 @@ def _todo(content="build api", status="pending"):
     }
 
 
-def _state(continuation: bool = True):
-    state = {"session_id": _SID}
+def _state(continuation: bool = True) -> Any:
+    state: dict[str, Any] = {"session_id": _SID}
     if continuation:
         state["messages"] = [
             HumanMessage(

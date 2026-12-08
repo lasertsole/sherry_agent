@@ -6,9 +6,10 @@ recorded path and the matching builtin skill. State is never read for writing:
 the caller rebuilds the request with ``ModelRequest.override(messages=...)``.
 """
 
+from collections.abc import Sequence
 from typing import Any
 
-from langchain_core.messages import BaseMessage, HumanMessage
+from langchain_core.messages import AnyMessage, HumanMessage
 
 from pub.func import is_url
 
@@ -33,8 +34,8 @@ _FAMILY_SKILL: dict[MediaType, str | None] = {
 
 
 def scrub_messages(
-    messages: list[BaseMessage], provider: str, model: str, model_key: str
-) -> tuple[list[BaseMessage], bool]:
+    messages: Sequence[AnyMessage], provider: str, model: str, model_key: str
+) -> tuple[list[AnyMessage], bool]:
     """Return ``(messages, changed)`` with unsupported media blocks replaced.
 
     Human messages carry uploads; tool messages carry images a tool produced
@@ -42,7 +43,7 @@ def scrub_messages(
     is carried over by reference. ``changed`` is False when no block needed
     replacement, letting the caller skip the request rebuild.
     """
-    scrubbed: list[BaseMessage] = []
+    scrubbed: list[AnyMessage] = []
     changed = False
     for message in messages:
         if not isinstance(message, HumanMessage):

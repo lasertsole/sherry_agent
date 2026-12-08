@@ -164,6 +164,7 @@ class TestActivateSwarmRun:
     async def test_activate_from_reserved(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1"))
         run = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run is not None
         activated = await activate_swarm_run(run.run_id)
         assert activated is not None
         assert activated.swarm_run_state == SwarmRunState.ACTIVE.value
@@ -172,10 +173,13 @@ class TestActivateSwarmRun:
     async def test_activate_respects_max_concurrent(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=1))
         run1 = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run1 is not None
         await activate_swarm_run(run1.run_id)
 
         run2 = await reserve_swarm_run("g1", "task2", "agent:main:session:p1")
+        assert run2 is not None
         result = await activate_swarm_run(run2.run_id)
+        assert result is not None
         assert result.swarm_run_state == SwarmRunState.RESERVED.value
 
     @pytest.mark.asyncio
@@ -188,8 +192,10 @@ class TestActivateSwarmRun:
     async def test_activate_already_active(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1"))
         run = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run is not None
         await activate_swarm_run(run.run_id)
         activated2 = await activate_swarm_run(run.run_id)
+        assert activated2 is not None
         assert activated2.run_id == run.run_id
 
 
@@ -271,6 +277,7 @@ class TestCompleteSwarmRun:
     async def test_complete_ok(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1"))
         run = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run is not None
         await activate_swarm_run(run.run_id)
         completed = await complete_swarm_run(
             run.run_id, RunOutcome(status=RunOutcomeStatus.OK), "done"
@@ -282,6 +289,7 @@ class TestCompleteSwarmRun:
     async def test_complete_error(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1"))
         run = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run is not None
         await activate_swarm_run(run.run_id)
         completed = await complete_swarm_run(
             run.run_id, RunOutcome(status=RunOutcomeStatus.ERROR, error="fail"), None
@@ -293,14 +301,17 @@ class TestCompleteSwarmRun:
     async def test_complete_activates_next(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=1))
         run1 = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run1 is not None
         await activate_swarm_run(run1.run_id)
         run2 = await reserve_swarm_run("g1", "task2", "agent:main:session:p1")
+        assert run2 is not None
         await activate_swarm_run(run2.run_id)
 
         await complete_swarm_run(run1.run_id, RunOutcome(status=RunOutcomeStatus.OK), "done")
         from agent.tools.subagent.registry import get_run as _get
 
         run2_refreshed = _get(run2.run_id)
+        assert run2_refreshed is not None
         assert run2_refreshed.swarm_run_state == SwarmRunState.ACTIVE.value
 
 

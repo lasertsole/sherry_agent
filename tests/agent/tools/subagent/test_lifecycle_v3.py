@@ -1,3 +1,5 @@
+from typing import Any
+
 from agent.tools.subagent.registry.lifecycle import (
     _apply_kill_reconciliation,
     _should_suspend_pending_final_delivery,
@@ -18,8 +20,8 @@ from agent.tools.subagent.types.registry import (
 )
 
 
-def _make_run(**overrides) -> SubagentRunRecord:
-    defaults = dict(
+def _make_run(**overrides: Any) -> SubagentRunRecord:
+    defaults: dict[str, Any] = dict(
         run_id="r1",
         child_session_key="agent:main:subagent:abc",
         requester_session_key="agent:main:session:p1",
@@ -148,6 +150,7 @@ class TestArbitrateKillVsCompletion:
             completion=CompletionState(result_text="done"),
         )
         result = _arbitrate_kill_vs_completion(run, RunOutcome(status=RunOutcomeStatus.OK))
+        assert result.kill_reconciliation is not None
         assert result.kill_reconciliation.reconciled is True
         assert result.suppress_completion_delivery is False
 
@@ -165,6 +168,7 @@ class TestArbitrateKillVsCompletion:
             completion=CompletionState(result_text=""),
         )
         result = _arbitrate_kill_vs_completion(run, RunOutcome(status=RunOutcomeStatus.OK))
+        assert result.kill_reconciliation is not None
         assert result.kill_reconciliation.reconciled is True
 
     def test_kill_takes_precedence_on_error(self):
@@ -178,6 +182,7 @@ class TestArbitrateKillVsCompletion:
         result = _arbitrate_kill_vs_completion(
             run, RunOutcome(status=RunOutcomeStatus.ERROR, error="fail")
         )
+        assert result.kill_reconciliation is not None
         assert result.kill_reconciliation.reconciled is True
 
 
@@ -199,8 +204,10 @@ class TestApplyKillReconciliation:
 
         reconciled = _apply_kill_reconciliation(pending)
 
+        assert reconciled.kill_reconciliation is not None
         assert reconciled.kill_reconciliation.reconciled is True
         # A copy: the record handed in stays untouched.
+        assert pending.kill_reconciliation is not None
         assert pending.kill_reconciliation.reconciled is False
         assert _apply_kill_reconciliation(reconciled) is reconciled
 

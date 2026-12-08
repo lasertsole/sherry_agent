@@ -298,7 +298,9 @@ async def test_takeover_no_requeue_turn_completes(monkeypatch, tmp_path):
     # The turn consumed the injection itself: origin metadata forwarded verbatim.
     assert len(calls) == 1
     assert calls[0]["session_id"] == "sess-origin-5"
-    assert calls[0]["origin"] is injection.metadata
+    # ``metadata`` is an extra field on HumanMessage, not a declared attribute.
+    assert injection.model_extra is not None
+    assert calls[0]["origin"] is injection.model_extra["metadata"]
 
     # No takeover abandon: steering queue stays empty, durable mirror absent.
     queue = sq.get_steering_queue()

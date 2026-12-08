@@ -90,7 +90,7 @@ def parse_line_selector(file_path: str) -> tuple[str, LineSelector | None, str |
     ranges = _parse_ranges(spec)
     if ranges is None:
         return (
-            None,
+            path_part,
             None,
             (
                 f"Invalid line selector ':{spec}': ranges must be ascending and 1-based "

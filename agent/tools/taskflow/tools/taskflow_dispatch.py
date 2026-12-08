@@ -217,6 +217,9 @@ async def _taskflow_dispatch_locked(
         from agent.tools.expert_registry import load_expert
 
         expert = load_expert(expert_name)  # ExpertRegistryError → dispatch failure
+        # The name IS the expert id: it selects the private skill tree and is
+        # stamped onto the child session so every skill tool resolves it.
+        step["expert_id"] = expert.name
         if not step.get("persona_prompt"):
             step["persona_prompt"] = expert.persona_prompt
         whitelist = list(expert.skills)
@@ -236,6 +239,10 @@ async def _taskflow_dispatch_locked(
             step["step_timeout_seconds"] = expert.step_timeout_seconds
         if step.get("goal_max_turns") is None and expert.goal_max_turns is not None:
             step["goal_max_turns"] = expert.goal_max_turns
+        for field_name in ("iteration_budget", "max_output_tokens", "context_window"):
+            value = getattr(expert, field_name, None)
+            if step.get(field_name) is None and value is not None:
+                step[field_name] = value
 
     async def _spawn_one(sid: str) -> tuple[str, str | None, Exception | None]:
         """Spawn one step's child; never raises — a failure is returned."""
@@ -332,6 +339,7 @@ async def _taskflow_dispatch_locked(
         session_id=session_id,
     )
     if updated is None:
+        assert error is not None
         return error
 
     if failures:

@@ -33,7 +33,7 @@ Priority: `CANCEL` > `SOFT_PREEMPT` > `RESUME` > `CONTINUE` > `NEW`.
 | `RESUME` / `CONTINUE` | HITL answer or task-related supplement | No-op — the existing turn/HITL path handles it |
 | `NEW` | A clearly unrelated new topic | Advisory steering; the existing queued-input mechanism remains the authoritative queue |
 
-`TaskIntentRouterMiddleware` is registered at main position 30 in `agent/middlewares/specs.py` (`ORDER IS A CONTRACT`), just before the optional `DelegationPressureGate`. The middleware is a **no-op when no active flow exists**, so short tasks never enter this path. Because the agent layer cannot import server queues, SoftPreemption and New emit advisory steering into the turn rather than directly manipulating server-side queued input. Internal/system-directive messages are never re-classified (a cancel notice cannot cancel a second time).
+`TaskIntentRouterMiddleware` is registered at main position 30 in `agent/middlewares/specs.py` (`ORDER IS A CONTRACT`), just before the optional `ExecutionAdvisorGate`. The middleware is a **no-op when no active flow exists**, so short tasks never enter this path. Because the agent layer cannot import server queues, SoftPreemption and New emit advisory steering into the turn rather than directly manipulating server-side queued input. Internal/system-directive messages are never re-classified (a cancel notice cannot cancel a second time).
 
 ---
 

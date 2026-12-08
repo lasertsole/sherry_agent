@@ -14,6 +14,7 @@ aggregation from the stable dependency results.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import importlib
 import sys
@@ -88,7 +89,7 @@ def _synthesis(step_id: str, task: str, *, status: StepStatus | str, **extra) ->
 
 
 async def _seed(flow_id: str, steps: list[dict], results: list[dict]) -> None:
-    out = await _tools()["taskflow_create"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_create"])(
         session_id=_SESSION,
         flow_id=flow_id,
         description="synthesize probe",
@@ -127,7 +128,7 @@ async def test_run_task_aggregates_dependency_results(isolated_db: Path, monkeyp
     await _seed("flow-1", [dep], [record])
 
     # When an opted-in synthesis step dispatches immediately
-    out = await _tools()["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_run_task"])(
         flow_id="flow-1",
         task="Synthesize the findings.",
         depends_on=["step-1"],
@@ -167,7 +168,7 @@ async def test_batch_dispatch_aggregates_dependency_results(isolated_db: Path, m
     await _seed("flow-1", [dep, synthesis], [record])
 
     # When the now-unblocked step is batch-dispatched
-    out = await _tools()["taskflow_dispatch"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_dispatch"])(
         flow_id="flow-1", step_ids=["step-2"], session_id=_SESSION
     )
 
@@ -191,7 +192,7 @@ async def test_default_off_dispatch_is_unchanged(isolated_db: Path, monkeypatch)
     await _seed("flow-1", [dep], [record])
 
     # When the synthesis step is dispatched WITHOUT opting in
-    out = await _tools()["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_run_task"])(
         flow_id="flow-1",
         task="Synthesize the findings.",
         depends_on=["step-1"],
@@ -230,7 +231,7 @@ async def test_step_judge_retry_reproduces_aggregation(isolated_db: Path, monkey
     monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
 
     await _seed("flow-1", [dep], [record])
-    await _tools()["taskflow_run_task"].coroutine(
+    await tool_coroutine(_tools()["taskflow_run_task"])(
         flow_id="flow-1",
         task="Synthesize the findings.",
         depends_on=["step-1"],
@@ -241,7 +242,7 @@ async def test_step_judge_retry_reproduces_aggregation(isolated_db: Path, monkey
     assert "FINDINGS-XYZ" in fake.calls[0]
 
     # When the judge-driven re-dispatch happens
-    out = await _tools()["taskflow_resume"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="child-2",
@@ -272,7 +273,7 @@ async def test_failure_retry_reproduces_aggregation(isolated_db: Path, monkeypat
     fake = _DispatchRecorder("child-2", "child-3")
     monkeypatch.setattr(dispatch_module, "dispatch_child", fake)
     await _seed("flow-1", [dep], [record])
-    await _tools()["taskflow_run_task"].coroutine(
+    await tool_coroutine(_tools()["taskflow_run_task"])(
         flow_id="flow-1",
         task="Synthesize the findings.",
         depends_on=["step-1"],
@@ -283,7 +284,7 @@ async def test_failure_retry_reproduces_aggregation(isolated_db: Path, monkeypat
     assert "FINDINGS-XYZ" in fake.calls[0]
 
     # When a failing result triggers the policy re-dispatch
-    await _tools()["taskflow_resume"].coroutine(
+    await tool_coroutine(_tools()["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="child-2",
@@ -319,7 +320,7 @@ async def test_wait_all_retry_reproduces_aggregation(isolated_db: Path, monkeypa
     await _seed("flow-1", [dep, synthesis], [record])
 
     # When wait_all auto-retries the settled step
-    out = await _tools()["taskflow_wait_all"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_wait_all"])(
         flow_id="flow-1",
         timeout_seconds=1.0,
         poll_interval_seconds=0.01,

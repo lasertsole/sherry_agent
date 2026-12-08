@@ -81,9 +81,12 @@ def format_diagnostic(diagnostic: dict) -> dict | None:
     """Normalize an LSP ``Diagnostic`` into a compact result dict."""
     if not isinstance(diagnostic, dict):
         return None
+    severity = diagnostic.get("severity")
     result: dict = {
         "message": diagnostic.get("message"),
-        "severity": _DIAGNOSTIC_SEVERITY.get(diagnostic.get("severity"), "unknown"),
+        "severity": _DIAGNOSTIC_SEVERITY.get(
+            severity if isinstance(severity, int) else -1, "unknown"
+        ),
         "range": format_range(diagnostic.get("range")),
     }
     for key in ("source", "code"):

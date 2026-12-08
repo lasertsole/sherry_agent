@@ -49,7 +49,9 @@ class TestDeliveryState:
         updated = mark_delivery_pending(run)
         assert updated.delivery.status == DeliveryStatus.PENDING
         set_run(updated)
-        assert is_delivery_pending(get("r1"))
+        stored = get("r1")
+        assert stored is not None
+        assert is_delivery_pending(stored)
 
     def test_mark_in_progress(self):
         run = _make_run()
@@ -103,13 +105,17 @@ class TestDeliveryState:
         run = _make_run()
         updated = mark_delivery_pending(run)
         set_run(updated)
-        updated = get("r1")
-        updated = mark_delivery_in_progress(updated)
+        stored = get("r1")
+        assert stored is not None
+        updated = mark_delivery_in_progress(stored)
         set_run(updated)
-        updated = get("r1")
-        updated = mark_delivery_delivered(updated)
+        stored = get("r1")
+        assert stored is not None
+        updated = mark_delivery_delivered(stored)
         set_run(updated)
-        assert is_delivery_delivered(get("r1"))
+        delivered = get("r1")
+        assert delivered is not None
+        assert is_delivery_delivered(delivered)
 
 
 # ---------------------------------------------------------------------------

@@ -14,10 +14,11 @@ provided by ``summarization.core.Summarization``.
 import asyncio
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import json_repair
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
@@ -25,6 +26,7 @@ from langchain_core.messages import (
     HumanMessage,
     ToolMessage,
 )
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from pub.func.estimate_tokens import estimate_text_tokens
@@ -225,7 +227,7 @@ _SUMMARY_PROMPT_UPDATE_STRUCTURED = (
 )
 
 
-def _serialize_for_summary(messages: list[AnyMessage]) -> str:
+def _serialize_for_summary(messages: Sequence[BaseMessage]) -> str:
     lines: list[str] = []
     for msg in messages:
         content = msg.content if isinstance(msg.content, str) else str(msg.content)
@@ -273,7 +275,7 @@ def _serialize_for_summary(messages: list[AnyMessage]) -> str:
     return "\n\n".join(lines)
 
 
-def _is_compress_excluded_reminder(msg: AnyMessage) -> bool:
+def _is_compress_excluded_reminder(msg: BaseMessage) -> bool:
     """True for a reminder whose source declared ``compress_exclude``.
 
     Old reminders injected before the tag existed carry no ``compress_exclude``
@@ -286,7 +288,7 @@ def _is_compress_excluded_reminder(msg: AnyMessage) -> bool:
     return isinstance(meta, dict) and meta.get("compress_exclude") is True
 
 
-def _filter_summary_messages(messages: list[AnyMessage]) -> list[AnyMessage]:
+def _filter_summary_messages(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
     """Filter out previous summary messages and stale reminders.
 
     Removes messages tagged with ``lc_source='summarization'`` — the
@@ -352,7 +354,7 @@ def _latest_human_eviction_ref(messages: Sequence[AnyMessage]) -> str:
     return ""
 
 
-def _build_static_fallback_summary(messages: list[AnyMessage]) -> str:
+def _build_static_fallback_summary(messages: Sequence[BaseMessage]) -> str:
     user_requests: list[str] = []
     completed_actions: list[str] = []
     decisions: list[str] = []
@@ -566,6 +568,12 @@ def _labeled_file_ops(file_ops_section: str) -> list[str]:
 class SummaryGenerationMixin:
     """Prompt assembly, structured/free-form summary creation, output pair."""
 
+    # Process-level seams provided by ``summarization.core.Summarization``.
+    _model: BaseChatModel
+    _taskflow_context: Callable[[str], str]
+    _plan_context: Callable[[str], str]
+    _resolve_active_plan: Callable[[str], object | None]
+
     def _extract_previous_doc(self, messages: list[AnyMessage]) -> SummaryDoc | None:
         """Return the newest chained SummaryDoc, or None for legacy/free-form summaries."""
         for msg in reversed(messages):
@@ -691,11 +699,11 @@ class SummaryGenerationMixin:
             logger.debug("Structured output unavailable; using the free-form summary path")
             return None
 
-    def _sync_json_repair_doc(self, prompt: str, config: dict) -> SummaryDoc:
+    def _sync_json_repair_doc(self, prompt: str, config: RunnableConfig) -> SummaryDoc:
         response = self._model.invoke(prompt, config=config)
         return self._parse_json_repair_doc(response.text)
 
-    async def _async_json_repair_doc(self, prompt: str, config: dict) -> SummaryDoc:
+    async def _async_json_repair_doc(self, prompt: str, config: RunnableConfig) -> SummaryDoc:
         response = await self._model.ainvoke(prompt, config=config)
         return self._parse_json_repair_doc(response.text)
 
@@ -777,7 +785,7 @@ class SummaryGenerationMixin:
         if not serialized.strip():
             return "No previous conversation history."
 
-        config = {"metadata": {"lc_source": _SUMMARY_LC_SOURCE}}
+        config: RunnableConfig = {"metadata": {"lc_source": _SUMMARY_LC_SOURCE}}
         runnable = self._structured_runnable()
         if runnable is not None:
             prompt = self._build_structured_summary_prompt(
@@ -828,7 +836,7 @@ class SummaryGenerationMixin:
         if not serialized.strip():
             return "No previous conversation history."
 
-        config = {"metadata": {"lc_source": _SUMMARY_LC_SOURCE}}
+        config: RunnableConfig = {"metadata": {"lc_source": _SUMMARY_LC_SOURCE}}
         runnable = self._structured_runnable()
         if runnable is not None:
             prompt = await asyncio.to_thread(

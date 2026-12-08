@@ -91,7 +91,10 @@ async def test_get_by_id_matches_raw_sql(isolated_db):
         .fetchone()[0]
     )
     raw = core._shared_db().execute("SELECT * FROM messages WHERE id = ?", (first_id,)).fetchone()
-    assert dict(repo.get_by_id(first_id)) == dict(raw)
+    assert raw is not None
+    decoded = repo.get_by_id(first_id)
+    assert decoded is not None
+    assert dict(decoded) == dict(raw)
     assert repo.get_by_id(999999) is None
 
 

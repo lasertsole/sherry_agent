@@ -1,5 +1,7 @@
 """Middleware-level tests for the structured summary path (json_mode → json_repair → free-form)."""
 
+from tests.agent.middlewares._typing import as_any
+
 import asyncio
 import uuid
 from types import SimpleNamespace
@@ -187,11 +189,11 @@ class TestChaining:
         model = _StubModel(structured=SummaryDoc(goal="first"))
         mw = summarization_module.Summarization(model=model)
 
-        first = mw._create_summary([HumanMessage(content="q1"), AIMessage(content="a1")])
+        first = mw._create_summary(as_any([HumanMessage(content="q1"), AIMessage(content="a1")]))
         pair = mw._build_new_messages(first)
         model.runnable.result = SummaryDoc(goal="second")
         model.runnable.prompts.clear()
-        result = mw._create_summary([*pair, HumanMessage(content="q2")])
+        result = mw._create_summary(as_any([*pair, HumanMessage(content="q2")]))
 
         prompt = model.runnable.prompts[0]
         assert "<prior-summary-json>" in prompt
@@ -228,18 +230,20 @@ class TestChaining:
         mw = summarization_module.Summarization(model=_StubModel())
         doc = SummaryDoc(goal="round-trip", completed=["c1"], relevant_files=["a.py: r"])
         pair = mw._build_new_messages(doc)
-        assert mw._extract_previous_doc(pair) == cap_summary_doc(doc)
-        assert mw._extract_previous_summary(pair) == render_summary_markdown(doc)
+        assert mw._extract_previous_doc(as_any(pair)) == cap_summary_doc(doc)
+        assert mw._extract_previous_summary(as_any(pair)) == render_summary_markdown(doc)
 
     def test_extract_prefers_stored_doc_over_mutated_markdown(self):
         mw = summarization_module.Summarization(model=_StubModel())
         doc = SummaryDoc(goal="doc-wins")
         pair = mw._build_new_messages(doc)
         mutated = pair[1].model_copy(
-            update={"content": pair[1].content.replace("doc-wins", "STALE-CONTENT")}
+            update={"content": as_any(pair[1].content).replace("doc-wins", "STALE-CONTENT")}
         )
-        assert "STALE-CONTENT" not in mw._extract_previous_summary([pair[0], mutated])
-        assert "doc-wins" in mw._extract_previous_summary([pair[0], mutated])
+        assert as_any("STALE-CONTENT") not in mw._extract_previous_summary(
+            as_any([pair[0], mutated])
+        )
+        assert as_any("doc-wins") in mw._extract_previous_summary(as_any([pair[0], mutated]))
 
 
 class TestOutputPair:
@@ -296,6 +300,6 @@ class TestEvictedRefs:
         )
         pair = mw._build_new_messages(first)
         model.runnable.result = SummaryDoc(goal="two")
-        second = mw._create_summary([*pair, HumanMessage(content="next")])
+        second = mw._create_summary(as_any([*pair, HumanMessage(content="next")]))
         assert isinstance(second, SummaryDoc)
         assert second.evicted_refs == ["/sessions/s/evicted/keep.txt"]

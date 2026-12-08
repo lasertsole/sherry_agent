@@ -15,7 +15,8 @@ advanced by this session's own append/patch. Pinned here:
 * licenses are per session and per resolved path, and survive a process restart.
 """
 
-import json
+from tests.agent.tools._helpers import loads_json, not_none, tool_core
+
 import os
 import time
 
@@ -52,16 +53,16 @@ def project(tmp_path, monkeypatch):
 
 
 def _write(session: str, path: str, text: str, **kwargs) -> str:
-    return build_write_file_tool()._core(path, text, session_id=session, **kwargs)
+    return tool_core(build_write_file_tool())(path, text, session_id=session, **kwargs)
 
 
 def _read(session: str, path: str, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=session, **kwargs))
+    return loads_json(tool_core(build_read_file_tool())(path, session_id=session, **kwargs))
 
 
 def _patch(session: str, path: str, old: str, new: str) -> dict:
-    return json.loads(
-        build_patch_file_tool()._core(path, old_string=old, new_string=new, session_id=session)
+    return loads_json(
+        tool_core(build_patch_file_tool())(path, old_string=old, new_string=new, session_id=session)
     )
 
 
@@ -69,7 +70,7 @@ def test_overwriting_an_unread_file_is_refused(project):
     target = project / "config.json"
     target.write_text('{"keep": true}', encoding="utf-8")
 
-    out = json.loads(_write(SESSION, "config.json", '{"replaced": true}'))
+    out = loads_json(_write(SESSION, "config.json", '{"replaced": true}'))
 
     assert "has not been read" in out["error"]
     assert "read_file" in out["hint"]
@@ -83,7 +84,7 @@ def test_a_complete_read_licenses_the_overwrite(project):
     _read(SESSION, "config.json")
     out = _write(SESSION, "config.json", '{"replaced": true}')
 
-    assert json.loads(out)["success"] is True
+    assert loads_json(out)["success"] is True
     assert target.read_text(encoding="utf-8") == '{"replaced": true}'
 
 
@@ -98,7 +99,7 @@ def test_a_partial_read_licenses_nothing(project):
     first_page = _read(SESSION, "big.txt", limit=3)
     assert first_page["truncated"] is True
 
-    out = json.loads(_write(SESSION, "big.txt", "replaced"))
+    out = loads_json(_write(SESSION, "big.txt", "replaced"))
     assert "has not been read" in out["error"]
     assert target.read_text(encoding="utf-8").startswith("line-1")
 
@@ -112,7 +113,7 @@ def test_a_change_between_read_and_write_is_refused(project):
     # moves even within the same millisecond).
     target.write_text("someone else's much longer content", encoding="utf-8")
 
-    out = json.loads(_write(SESSION, "notes.txt", "mine"))
+    out = loads_json(_write(SESSION, "notes.txt", "mine"))
 
     assert "changed on disk" in out["error"]
     assert "Re-read" in out["hint"]
@@ -120,9 +121,9 @@ def test_a_change_between_read_and_write_is_refused(project):
 
 
 def test_creating_a_file_licenses_the_next_overwrite(project):
-    assert json.loads(_write(SESSION, "fresh.txt", "v1"))["success"] is True
+    assert loads_json(_write(SESSION, "fresh.txt", "v1"))["success"] is True
     # No read in between: this session authored v1, so it may replace it.
-    assert json.loads(_write(SESSION, "fresh.txt", "v2"))["success"] is True
+    assert loads_json(_write(SESSION, "fresh.txt", "v2"))["success"] is True
 
     assert (project / "fresh.txt").read_text(encoding="utf-8") == "v2"
 
@@ -142,7 +143,7 @@ def test_a_create_raced_by_another_writer_is_refused(project, monkeypatch):
 
     monkeypatch.setattr(atomic_write_mod, "file_revision", racing)
 
-    out = json.loads(_write(SESSION, "race.txt", "mine"))
+    out = loads_json(_write(SESSION, "race.txt", "mine"))
 
     assert "changed on disk" in out["error"]
     assert target.read_text(encoding="utf-8") == "created by someone else"
@@ -155,14 +156,14 @@ def test_patch_advances_a_license_but_never_invents_one(project):
     # Patching without a read works (the tool reads for itself) but does not
     # license an overwrite of content the session has never seen.
     assert _patch(SESSION, "patchable.txt", "beta", "gamma")["success"] is True
-    refused = json.loads(_write(SESSION, "patchable.txt", "replaced"))
+    refused = loads_json(_write(SESSION, "patchable.txt", "replaced"))
     assert "has not been read" in refused["error"]
 
     # With a read first, the session's own patch advances the license instead of
     # making it stale: the overwrite is allowed.
     _read(SESSION, "patchable.txt")
     assert _patch(SESSION, "patchable.txt", "gamma", "delta")["success"] is True
-    assert json.loads(_write(SESSION, "patchable.txt", "replaced"))["success"] is True
+    assert loads_json(_write(SESSION, "patchable.txt", "replaced"))["success"] is True
     assert target.read_text(encoding="utf-8") == "replaced"
 
 
@@ -171,9 +172,9 @@ def test_append_advances_an_existing_license(project):
     target.write_text("first\n", encoding="utf-8")
 
     _read(SESSION, "log.txt")
-    assert json.loads(_write(SESSION, "log.txt", "second\n", append=True))["success"] is True
+    assert loads_json(_write(SESSION, "log.txt", "second\n", append=True))["success"] is True
     # The session knows the file it appended to: the overwrite is licensed.
-    assert json.loads(_write(SESSION, "log.txt", "replaced\n"))["success"] is True
+    assert loads_json(_write(SESSION, "log.txt", "replaced\n"))["success"] is True
 
     assert target.read_text(encoding="utf-8") == "replaced\n"
 
@@ -182,9 +183,9 @@ def test_append_alone_licenses_nothing(project):
     target = project / "unseen.txt"
     target.write_text("content\n", encoding="utf-8")
 
-    assert json.loads(_write(SESSION, "unseen.txt", "more\n", append=True))["success"] is True
+    assert loads_json(_write(SESSION, "unseen.txt", "more\n", append=True))["success"] is True
 
-    out = json.loads(_write(SESSION, "unseen.txt", "replaced\n"))
+    out = loads_json(_write(SESSION, "unseen.txt", "replaced\n"))
     assert "has not been read" in out["error"]
 
 
@@ -194,12 +195,12 @@ def test_licenses_are_per_session(project):
 
     _read(SESSION, "shared.txt")
 
-    out = json.loads(_write(OTHER_SESSION, "shared.txt", "replaced"))
+    out = loads_json(_write(OTHER_SESSION, "shared.txt", "replaced"))
     assert "has not been read" in out["error"]
     assert target.read_text(encoding="utf-8") == "content\n"
 
     # …and the reading session still holds its license.
-    assert json.loads(_write(SESSION, "shared.txt", "replaced"))["success"] is True
+    assert loads_json(_write(SESSION, "shared.txt", "replaced"))["success"] is True
 
 
 def test_a_read_licenses_only_the_file_it_read(project):
@@ -208,8 +209,8 @@ def test_a_read_licenses_only_the_file_it_read(project):
 
     _read(SESSION, "a.txt")
 
-    assert json.loads(_write(SESSION, "a.txt", "A2"))["success"] is True
-    out = json.loads(_write(SESSION, "b.txt", "B2"))
+    assert loads_json(_write(SESSION, "a.txt", "A2"))["success"] is True
+    out = loads_json(_write(SESSION, "b.txt", "B2"))
     assert "has not been read" in out["error"]
 
 
@@ -226,7 +227,7 @@ def test_a_touch_between_read_and_write_is_refused(project):
     future = time.time() + 5
     os.utime(target, (future, future))
 
-    out = json.loads(_write(SESSION, "touched.txt", "replaced"))
+    out = loads_json(_write(SESSION, "touched.txt", "replaced"))
 
     assert "changed on disk" in out["error"]
     assert target.read_text(encoding="utf-8") == "content\n"
@@ -242,7 +243,7 @@ def test_a_restart_keeps_the_license_when_the_file_is_unchanged(project):
     read_state.forget_all()
 
     out = _write(SESSION, "notes.txt", "replaced")
-    assert json.loads(out)["success"] is True
+    assert loads_json(out)["success"] is True
     assert target.read_text(encoding="utf-8") == "replaced"
 
 
@@ -255,7 +256,7 @@ def test_a_restart_still_refuses_a_file_changed_while_the_process_was_down(proje
     # External editor lands between the read and the restarted process.
     target.write_text("edited elsewhere\n", encoding="utf-8")
 
-    out = json.loads(_write(SESSION, "notes.txt", "replaced"))
+    out = loads_json(_write(SESSION, "notes.txt", "replaced"))
     assert "changed on disk" in out["error"]
     assert "Re-read" in out["hint"]
     assert target.read_text(encoding="utf-8") == "edited elsewhere\n"
@@ -272,5 +273,5 @@ def test_the_license_registry_evicts_the_oldest(monkeypatch, project):
     # Eviction drops protection, never grants it: the evicted file needs a
     # fresh read before it can be overwritten again.
     assert read_state.licensed(SESSION, first) is None
-    assert read_state.licensed(SESSION, second).revision == "mtime:2:size:2"
-    assert read_state.licensed(SESSION, third).revision == "mtime:3:size:3"
+    assert not_none(read_state.licensed(SESSION, second)).revision == "mtime:2:size:2"
+    assert not_none(read_state.licensed(SESSION, third)).revision == "mtime:3:size:3"

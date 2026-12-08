@@ -7,6 +7,8 @@ tool's interrupt():
 - resume returns the user's answer and clears the skip flag
 """
 
+from tests.agent.middlewares._typing import as_any
+
 from typing import Any, ClassVar
 
 import pytest
@@ -106,8 +108,8 @@ class TestQuestionTimeline:
         session_id = "s-q-approve"
 
         out = graph.invoke(
-            {"messages": [HumanMessage(content="choose one")], "session_id": session_id},
-            config,
+            as_any({"messages": [HumanMessage(content="choose one")], "session_id": session_id}),
+            as_any(config),
         )
 
         assert "__interrupt__" in out
@@ -129,7 +131,7 @@ class TestQuestionTimeline:
 
         out = graph.invoke(
             Command(resume={"decisions": [{"type": "approve", "message": "Use Postgres please"}]}),
-            config,
+            as_any(config),
         )
 
         tool_msgs = _tool_messages(out)
@@ -147,10 +149,10 @@ class TestQuestionTimeline:
         session_id = "s-q-reject"
 
         graph.invoke(
-            {"messages": [HumanMessage(content="choose one")], "session_id": session_id},
-            config,
+            as_any({"messages": [HumanMessage(content="choose one")], "session_id": session_id}),
+            as_any(config),
         )
-        out = graph.invoke(Command(resume={"decisions": [{"type": "reject"}]}), config)
+        out = graph.invoke(Command(resume={"decisions": [{"type": "reject"}]}), as_any(config))
 
         tool_msgs = _tool_messages(out)
         assert tool_msgs[0].content == (

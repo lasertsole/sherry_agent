@@ -8,7 +8,7 @@ over a stubbed executor and assert the bucket boundaries.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -57,8 +57,13 @@ def executor(monkeypatch: pytest.MonkeyPatch) -> _Executor:
 
 async def _call(name: str, session_id: str | None, **args: Any) -> Any:
     runtime = _Runtime(session_id)
-    return await SafeToolNode._arun_one(  # type: ignore[misc] — the installed hook
-        object(), {"name": name, "args": args, "id": f"call-{name}"}, "list", runtime
+    # The installed hook accepts only the `self`/runtime shape below; cast the
+    # test doubles at that boundary.
+    return await SafeToolNode._arun_one(
+        cast("Any", object()),
+        {"name": name, "args": args, "id": f"call-{name}"},
+        "list",
+        cast("Any", runtime),
     )
 
 

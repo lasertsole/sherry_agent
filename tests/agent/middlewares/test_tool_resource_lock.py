@@ -1,6 +1,8 @@
 """Resource-lock middleware: system is process-wide, interaction is per session."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 from types import SimpleNamespace
@@ -30,12 +32,12 @@ def test_lock_key_only_covers_the_two_configured_scopes(monkeypatch) -> None:
     monkeypatch.setitem(TOOL_PARALLEL, "interaction_lock", True)
     middleware = ToolResourceLockMiddleware()
 
-    assert middleware._lock_key(_request("system")) == "system"
-    assert middleware._lock_key(_request("user_interaction", "s1")) == "interaction:s1"
-    assert middleware._lock_key(_request("user_interaction", "s2")) == "interaction:s2"
-    assert middleware._lock_key(_request("workspace")) is None
-    assert middleware._lock_key(_request("session")) is None
-    assert middleware._lock_key(_request("network")) is None
+    assert middleware._lock_key(as_any(_request)("system")) == "system"
+    assert middleware._lock_key(as_any(_request)("user_interaction", "s1")) == "interaction:s1"
+    assert middleware._lock_key(as_any(_request)("user_interaction", "s2")) == "interaction:s2"
+    assert middleware._lock_key(as_any(_request)("workspace")) is None
+    assert middleware._lock_key(as_any(_request)("session")) is None
+    assert middleware._lock_key(as_any(_request)("network")) is None
 
 
 def test_disabled_switches_pass_through(monkeypatch) -> None:
@@ -43,8 +45,8 @@ def test_disabled_switches_pass_through(monkeypatch) -> None:
     monkeypatch.setitem(TOOL_PARALLEL, "interaction_lock", False)
     middleware = ToolResourceLockMiddleware()
 
-    assert middleware._lock_key(_request("system")) is None
-    assert middleware._lock_key(_request("user_interaction")) is None
+    assert middleware._lock_key(as_any(_request)("system")) is None
+    assert middleware._lock_key(as_any(_request)("user_interaction")) is None
 
 
 def test_system_calls_are_serialized_across_sessions(monkeypatch) -> None:
@@ -68,11 +70,11 @@ def test_system_calls_are_serialized_across_sessions(monkeypatch) -> None:
             return _message()
 
         first = asyncio.create_task(
-            middleware.awrap_tool_call(_request("system", "s1"), first_handler)
+            middleware.awrap_tool_call(as_any(_request)("system", "s1"), first_handler)
         )
         await first_started.wait()
         second = asyncio.create_task(
-            middleware.awrap_tool_call(_request("system", "s2"), second_handler)
+            middleware.awrap_tool_call(as_any(_request)("system", "s2"), second_handler)
         )
         await asyncio.sleep(0.05)
         assert order == ["first:start"]
@@ -104,13 +106,13 @@ def test_interaction_calls_serialize_only_within_one_session(monkeypatch) -> Non
             return _message()
 
         first = asyncio.create_task(
-            middleware.awrap_tool_call(_request("user_interaction", "s1"), first_handler)
+            middleware.awrap_tool_call(as_any(_request)("user_interaction", "s1"), first_handler)
         )
         await first_started.wait()
         # A different session does not wait.
-        await middleware.awrap_tool_call(_request("user_interaction", "s2"), other)
+        await middleware.awrap_tool_call(as_any(_request)("user_interaction", "s2"), other)
         same_session = asyncio.create_task(
-            middleware.awrap_tool_call(_request("user_interaction", "s1"), other)
+            middleware.awrap_tool_call(as_any(_request)("user_interaction", "s1"), other)
         )
         await asyncio.sleep(0.05)
         assert "other:start" in order
@@ -124,4 +126,4 @@ def test_interaction_calls_serialize_only_within_one_session(monkeypatch) -> Non
 def test_workspace_scope_is_not_locked(monkeypatch) -> None:
     monkeypatch.setitem(TOOL_PARALLEL, "system_lock", True)
     middleware = ToolResourceLockMiddleware()
-    assert middleware._lock_key(_request("workspace")) is None
+    assert middleware._lock_key(as_any(_request)("workspace")) is None

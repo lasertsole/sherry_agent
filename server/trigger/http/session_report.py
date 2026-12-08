@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from loguru import logger
+
 from server.service import session_report_service
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, ok, to_text_response
@@ -14,7 +16,8 @@ async def _report_response(request, session_id: str) -> object:
     refresh = request.query_params.get("refresh", "").lower() in {"1", "true", "yes"}
     try:
         report = await session_report_service.get_session_report(session_id, refresh=refresh)
-    except Exception:  # noqa: BLE001 - analysis is best-effort
+    except Exception as exc:  # noqa: BLE001 - analysis is best-effort
+        logger.warning("session report unavailable for {}: {}", session_id, exc)
         return to_text_response(200, {"session_id": session_id, "error": "report unavailable"})
     return ok(report)
 

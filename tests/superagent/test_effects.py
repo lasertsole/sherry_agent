@@ -40,7 +40,8 @@ async def test_run_once_success_and_failure_backoff(tmp_path) -> None:
     effects.enqueue("notice", "n1", {"text": "hello"})
     assert await effects.run_once("notice") == 1
     assert calls == [{"text": "hello"}]
-    assert store.effects.get("notice", "n1").status == "done"
+    notice = store.effects.get("notice", "n1")
+    assert notice is not None and notice.status == "done"
 
     async def fail(payload: dict) -> None:
         raise RuntimeError("boom")
@@ -51,7 +52,8 @@ async def test_run_once_success_and_failure_backoff(tmp_path) -> None:
     await effects.run_once("launch", FUTURE)
     entry = board.all().get("launch")
     assert entry is not None and entry["state"] == "error"
-    assert all((store.effects.get("launch", f"l{index}").attempts == 1) for index in range(3))
+    attempts = [store.effects.get("launch", f"l{index}") for index in range(3)]
+    assert all(item is not None and item.attempts == 1 for item in attempts)
     store.close()
 
 

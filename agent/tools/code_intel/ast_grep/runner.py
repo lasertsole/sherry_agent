@@ -23,8 +23,11 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
+
+from agent.tools.pub_base.tool_utils import instantiate_tool
 
 from config.features import AST_GREP
 from config.path import ROOT_DIR
@@ -343,7 +346,7 @@ class _AstGrepTool(BaseTool):
         super().__init__(**kwargs)
         self._session_id = session_id
 
-    def _run(self, **kwargs: Any) -> str:  # pragma: no cover - overridden
+    def _run(self, *args: Any, **kwargs: Any) -> str:  # pragma: no cover - overridden
         raise NotImplementedError
 
     async def _arun(self, **kwargs: Any) -> str:
@@ -366,8 +369,8 @@ class AstGrepSearchTool(_AstGrepTool):
         'Example: ast_grep_search(pattern="def $FUNC($$$): $$$BODY", '
         'language="python", paths=["src/"])'
     )
-    args_schema: type[BaseModel] = SgSearchInput
-    metadata: dict[str, Any] = _SEARCH_METADATA
+    args_schema: ArgsSchema | None = SgSearchInput
+    metadata: dict[str, Any] | None = _SEARCH_METADATA
 
     def _run(
         self,
@@ -377,6 +380,7 @@ class AstGrepSearchTool(_AstGrepTool):
         globs: list[str] | None = None,
         strictness: str | None = None,
         max_matches: int | None = None,
+        **kwargs: Any,
     ) -> str:
         if len(pattern.encode("utf-8")) > AST_GREP["ast_grep_max_pattern_bytes"]:
             return self._json({"error": "pattern too large", "count": 0, "matches": []})
@@ -421,8 +425,8 @@ class AstGrepRewriteTool(_AstGrepTool):
         'Example: ast_grep_rewrite(pattern="print($MSG)", '
         'rewrite="logger.info($MSG)", language="python", paths=["src/"], dry_run=true)'
     )
-    args_schema: type[BaseModel] = SgRewriteInput
-    metadata: dict[str, Any] = _REWRITE_METADATA
+    args_schema: ArgsSchema | None = SgRewriteInput
+    metadata: dict[str, Any] | None = _REWRITE_METADATA
 
     def _run(
         self,
@@ -431,6 +435,7 @@ class AstGrepRewriteTool(_AstGrepTool):
         language: str,
         paths: list[str],
         dry_run: bool = True,
+        **kwargs: Any,
     ) -> str:
         resolved, error = _resolve_paths(paths, self._session_root())
         if error is not None:
@@ -474,4 +479,8 @@ class AstGrepRewriteTool(_AstGrepTool):
 
 def build_ast_grep_tools(session_id: str) -> list[BaseTool]:
     """Build the ast-grep tools — injected into ALL subagents (core component)."""
-    return [AstGrepSearchTool(session_id=session_id), AstGrepRewriteTool(session_id=session_id)]
+    tools: list[BaseTool] = [
+        instantiate_tool(AstGrepSearchTool, session_id=session_id),
+        instantiate_tool(AstGrepRewriteTool, session_id=session_id),
+    ]
+    return tools

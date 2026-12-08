@@ -370,6 +370,7 @@ def _has_active_boulder(session_id: str | None = None) -> bool:
     ``workspace/sessions/<session_id>/plans/``). A missing boulder file means no
     active work; any read/parse failure → False.
     """
+    plan_ref = ""
     try:
         boulder_path = _BOULDER_PATH
         if not boulder_path.exists():

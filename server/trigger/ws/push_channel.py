@@ -19,7 +19,6 @@ sub-agent lifecycle hooks) plus their log wording.
 """
 
 import asyncio
-import contextlib
 import inspect
 import json
 import threading
@@ -155,8 +154,14 @@ class WSPushChannel:
             # Await the cancelled task so its frame is finished before the
             # socket is unregistered (a bare cancel leaves it pending).
             sender_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
+            try:
                 await sender_task
+            except asyncio.CancelledError:
+                pass
+            except Exception as exc:
+                logger.warning(
+                    "WS sender task failed for {} ({}): {}", client_label, websocket.id, exc
+                )
             with self._subscribers_lock:
                 self._subscribers.pop(websocket, None)
                 self._pending.pop(websocket, None)

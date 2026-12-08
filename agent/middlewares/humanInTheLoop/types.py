@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Any
+from typing import Any, override as override
 
 from config.features import HITL_DEFAULTS
 from runtime.session.state_keys import StateKey
@@ -154,7 +154,6 @@ try:
     from langgraph.prebuilt.tool_node import ToolCallRequest
     from langgraph.runtime import Runtime
     from langgraph.types import interrupt as _lg_interrupt
-    from typing import override
 
     LANGCHAIN_AVAILABLE = True
 except ImportError:
@@ -174,12 +173,11 @@ except ImportError:
     EditDecision = None
     HITLRequest = None
     HITLResponse = None
-    InterruptOnConfig = None
+    # ``InterruptOnConfig`` is intentionally NOT stubbed: it is used as a type
+    # in this module (``HITLConfig.interrupted_tools``), and a None rebinding
+    # would make that annotation statically invalid.
     RejectDecision = None
     ReviewConfig = None
-
-    def override(f):
-        return f
 
     class _AgentMiddlewareStub:
         pass

@@ -3,10 +3,12 @@
 import asyncio
 import hashlib
 import json
+import os
 import time
 from dataclasses import dataclass
 from typing import Any
 from langchain.agents import create_agent
+from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
@@ -30,6 +32,12 @@ from .background_scaffold import (
 )
 from .handoff_tree import _build_plan_context, _compact_aggregate
 from .ptc_compile import _compile_ptc_scripts
+
+
+class _SkillReviewInput(InputAgentState):
+    """Skill-review graph input: the base messages plus the review session id."""
+
+    session_id: str
 
 
 # Skill-review prompt. The plan-completion pass is skill-only: success/failure
@@ -524,17 +532,16 @@ async def _run_skill_review(session_id: str) -> None:
                 agent = await _create_skill_review_agent(system_prompt)
                 token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
                 try:
-                    res = await agent.ainvoke(
-                        input={
-                            "session_id": session_id,
-                            "messages": [HumanMessage(content=prompt)],
-                        }
-                    )
+                    review_input: _SkillReviewInput = {
+                        "session_id": session_id,
+                        "messages": [HumanMessage(content=prompt)],
+                    }
+                    res = await agent.ainvoke(input=review_input)
                 finally:
                     reset_current_write_origin(token)
 
             text = _last_ai_text(res)
-            logger.debug("skill review attempt {}/{} result: {}", attempt, attempts, text[:2000])
+            logger.debug("skill review attempt {}/{} result_len={}", attempt, attempts, len(text))
             after = snapshot_auto_skills()
             judgement = await judge_skill_update(
                 render_context,
@@ -597,6 +604,8 @@ async def maybe_trigger_skill_review(session_id: str) -> None:
     once-per-cycle flag) so a bail-out never marks a plan as extracted.
     """
     if not session_id or not _SKILL_REVIEW_ENABLED:
+        return
+    if os.getenv("SHERRY_LOCAL_EVAL_SANDBOX_POLICY") == "off":
         return
     # 预设角色 → 高级: experience learning may be off globally or overridden
     # off for this session. Checked before the completion detector (which

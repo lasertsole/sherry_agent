@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { logUtil } from '~/utils/log';
 import type { AuthUser, TenantInfo } from '~/composables/bridge/auth';
 // The store needs a stable module specifier so tests can vi.mock the bridge;
 // the unimport injection is compile-time and leaves bare symbols unmockable.
@@ -81,7 +82,8 @@ export const useAuthStore = defineStore('auth', () => {
     if (checked.value && !force) return;
     try {
       _applyStatus(await fetchAuthStatus());
-    } catch {
+    } catch (e) {
+      logUtil.e('[auth] status probe failed:', e);
       // A probe that could not be answered decides NOTHING: the previous verdict
       // (or "unknown") stands and the next navigation re-probes. Treating the
       // failure as "no login required" used to send an expired session's user

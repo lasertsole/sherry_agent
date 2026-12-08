@@ -16,8 +16,8 @@ Pinned on both layers:
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import loads_json
 
-import json
 
 import pytest
 
@@ -130,7 +130,7 @@ def project(tmp_path, monkeypatch):
 
 
 def _read(path: str, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=SESSION, **kwargs))
+    return loads_json(build_read_file_tool()._core(path, session_id=SESSION, **kwargs))
 
 
 class TestSelectorIntegration:

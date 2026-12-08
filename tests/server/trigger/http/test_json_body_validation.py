@@ -10,10 +10,11 @@ over a BYTES body, which ``request.json()`` rejects but ``read_body`` decodes.
 
 from __future__ import annotations
 
-import asyncio
 import json
 
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http import (
     channels,
@@ -56,7 +57,7 @@ class _BytesRequest:
 
 
 def _response(coro):
-    return asyncio.run(coro)
+    return http_response(coro)
 
 
 def _assert_400(response) -> None:

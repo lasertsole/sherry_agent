@@ -25,6 +25,7 @@ from unittest.mock import patch
 import pytest
 
 import context_engine.store.db as db_mod
+from context_engine.store.db import ConnectionLike
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
@@ -69,7 +70,7 @@ class TestGetDbSingleton:
             return conn
 
         barrier = threading.Barrier(8)
-        results: list[sqlite3.Connection] = []
+        results: list[ConnectionLike] = []
         results_lock = threading.Lock()
 
         def worker():

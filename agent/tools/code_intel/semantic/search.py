@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -127,7 +128,7 @@ class SemanticSearch:
 
     def _embedder_name(self) -> str:
         if self._embed_model is not None and hasattr(self._embed_model, "name"):
-            return str(self._embed_model.name)
+            return str(getattr(self._embed_model, "name"))
         return str(self._semantic.get("code_intel_semantic_model", ""))
 
     # -- public API --------------------------------------------------------
@@ -232,7 +233,8 @@ class SemanticSearch:
             return candidates, False
         try:
             if self._reranker is None:
-                from models import build_reranker_model
+                # lazy re-export resolved through models/__init__.__getattr__
+                from models import build_reranker_model  # pyright: ignore[reportAttributeAccessIssue]
 
                 self._reranker = build_reranker_model()
             ranked = self._reranker.rank(  # type: ignore[attr-defined]
@@ -291,8 +293,8 @@ class SemanticCodeSearchTool(BaseTool):
         "a symbol name. Examples: 'database connection pooling', 'error handling for "
         "websockets', 'session cleanup on disconnect'."
     )
-    args_schema: type[BaseModel] = SemanticSearchInput
-    metadata: dict[str, Any] = {
+    args_schema: ArgsSchema | None = SemanticSearchInput
+    metadata: dict[str, Any] | None = {
         "scope": "code_intel",
         "concurrent_safe": True,
         "compactable": True,

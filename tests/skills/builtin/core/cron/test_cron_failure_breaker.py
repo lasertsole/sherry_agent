@@ -242,7 +242,7 @@ def test_execute_job_path_records_last_status_error(env):
 def test_cron_delivery_carries_the_execution_slot_as_message_id(env):
     """The delivery uses the run slot so the existing client_msg_id dedup can see it."""
     job = _add_job(env)
-    job._run_id = "cron:job00001:1700000000000"
+    setattr(job, "_run_id", "cron:job00001:1700000000000")
     env.agent.behavior = None
 
     asyncio.run(env.svc._on_cron_job(job))

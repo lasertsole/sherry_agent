@@ -21,10 +21,10 @@ import pytest
 
 # ---- llama_cpp stub before any agent import (repo convention).
 _llama_stub = types.ModuleType("llama_cpp")
-_llama_stub.Llama = type("Llama", (), {})
+setattr(_llama_stub, "Llama", type("Llama", (), {}))
 sys.modules.setdefault("llama_cpp", _llama_stub)
 _llama_chat_sub = types.ModuleType("llama_cpp.llama_chat_format")
-_llama_chat_sub.Qwen25VLChatHandler = type("Qwen25VLChatHandler", (), {})
+setattr(_llama_chat_sub, "Qwen25VLChatHandler", type("Qwen25VLChatHandler", (), {}))
 sys.modules.setdefault("llama_cpp.llama_chat_format", _llama_chat_sub)
 
 from langchain.agents import create_agent

@@ -207,7 +207,7 @@ async def test_model_group(group: str, params: dict[str, str]) -> dict[str, Any]
     except TimeoutError:
         result["detail"] = f"no answer within {int(_PING_TIMEOUT_S)}s"
     except Exception as error:  # noqa: BLE001 - the failure IS the diagnosis
-        logger.info("model test: {} probe failed: {}", name, error)
+        logger.warning("model test: {} probe failed: {}", name, error)
         result["detail"] = _detail(error) or error.__class__.__name__
     result["latency_ms"] = int((time.monotonic() - started) * 1000)
     return result

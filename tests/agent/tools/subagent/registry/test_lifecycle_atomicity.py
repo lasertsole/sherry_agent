@@ -41,10 +41,10 @@ def _record(run_id: str, status: ExecutionStatus = ExecutionStatus.RUNNING) -> S
 class _Tracker(TerminalGenerationTracker):
     """A tracker whose callbacks are always current (the test targets the lock)."""
 
-    def is_callback_current(self, _run_id: str, _generation: int) -> bool:
+    def is_callback_current(self, run_id: str, generation: int) -> bool:
         return True
 
-    def is_older_equivalent(self, _run_id: str, _generation: int) -> bool:
+    def is_older_equivalent(self, run_id: str, generation: int) -> bool:
         return False
 
 

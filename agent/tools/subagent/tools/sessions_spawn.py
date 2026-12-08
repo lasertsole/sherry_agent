@@ -4,6 +4,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 
 from ..spawn import spawn_subagent_direct
 from ..spawn.plan import clamp_run_timeout_seconds
@@ -105,7 +106,7 @@ class SessionsSpawnTool(BaseTool):
         "The subagent runs in the background and results will be delivered when it completes. "
         "Use for complex or time-consuming tasks that can run independently."
     )
-    args_schema: type = SessionsSpawnSchema
+    args_schema: ArgsSchema | None = SessionsSpawnSchema
 
     session_id: str = ""
 

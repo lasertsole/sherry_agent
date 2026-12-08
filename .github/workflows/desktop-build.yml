@@ -13,6 +13,12 @@
 # PyPI's torch wheel pulls ~5 GiB of CUDA/cuDNN/nccl payload; the CPU-only wheel
 # keeps the installer and the published artifact inside the release-size budget.
 # The optional CUDA acceleration pack remains a separate Linux asset.
+#
+# Versioning: the version is bumped once on `dev` (scripts/version.mjs) and
+# `main` is a squash snapshot that is never bumped. A release takes its version
+# from the tag: CI verifies the tag matches the committed version and stamps it
+# into the Tauri config / Cargo files before the backend tree is built. See
+# VERSIONING.md.
 
 name: Desktop build
 
@@ -93,6 +99,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      # Stamp before packaging/build_backend.py: it reads tauri.conf.json's
+      # version to write the bundled backend's VERSION marker.
+      - name: Stamp the release version from the tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          node scripts/version.mjs check --tag "$GITHUB_REF_NAME"
+          node scripts/version.mjs set "${GITHUB_REF_NAME#v}"
+
+      - name: Check version consistency
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: node scripts/version.mjs check
+
       - name: Install uv + Python 3.13
         uses: astral-sh/setup-uv@v6
         with:
@@ -168,18 +199,6 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: client/src-tauri
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: client/pnpm-lock.yaml
 
       - name: Install frontend dependencies
         working-directory: client

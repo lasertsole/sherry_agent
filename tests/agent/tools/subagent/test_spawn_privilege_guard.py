@@ -7,8 +7,10 @@ a LEAF caller even when a tool instance leaked into its toolset.
 """
 
 import asyncio
+from typing import cast
 
 import pytest
+from langchain_core.tools import StructuredTool
 
 import agent.tools.subagent.spawn.privilege as privilege
 from agent.tools.subagent.config import get_config
@@ -290,9 +292,10 @@ class TestA2CallTimeGuard:
         monkeypatch.setattr(privilege, "get_subagent_depth", lambda _key: 2)
         tools = {t.name: t for t in build_subagent_runtime_tools()}
 
-        out = await tools["sessions_spawn"].coroutine(
-            task="do the task", session_id="agent:main:subagent:leaf"
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        spawn_tool = cast(StructuredTool, tools["sessions_spawn"])
+        assert spawn_tool.coroutine is not None
+        out = await spawn_tool.coroutine(task="do the task", session_id="agent:main:subagent:leaf")
 
         assert "denied" in out
         assert calls == []
@@ -313,9 +316,10 @@ class TestA2CallTimeGuard:
         monkeypatch.setattr(privilege, "get_subagent_depth", lambda _key: 1)
         tools = {t.name: t for t in build_subagent_runtime_tools()}
 
-        out = await tools["sessions_spawn"].coroutine(
-            task="do the task", session_id="agent:main:subagent:orch"
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        spawn_tool = cast(StructuredTool, tools["sessions_spawn"])
+        assert spawn_tool.coroutine is not None
+        out = await spawn_tool.coroutine(task="do the task", session_id="agent:main:subagent:orch")
 
         assert "denied" not in out
         assert calls and calls[0]["task"] == "do the task"

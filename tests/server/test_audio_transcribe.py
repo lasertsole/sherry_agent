@@ -162,6 +162,7 @@ class TestRoutes:
         response = self._post(b"RIFF....")
 
         assert response.status_code == 200
+        assert isinstance(response.description, str)
         assert '"text": "你好世界"' in response.description
 
     def test_warming_route(self, staged):
@@ -172,11 +173,13 @@ class TestRoutes:
         response = self._post(b"RIFF....")
 
         assert response.status_code == 503
+        assert isinstance(response.description, str)
         assert '"warming": true' in response.description
 
     def test_unavailable_route(self, staged):
         response = self._post(b"RIFF....")
         assert response.status_code == 503
+        assert isinstance(response.description, str)
         assert '"unavailable": true' in response.description
 
     def test_daemon_error_route_sanitized(self, staged, tmp_path):
@@ -188,6 +191,7 @@ class TestRoutes:
         response = self._post(b"RIFF....")
 
         assert response.status_code == 500
+        assert isinstance(response.description, str)
         assert str(tmp_path) not in response.description
 
     def test_status_route(self, staged):

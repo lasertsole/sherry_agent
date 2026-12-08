@@ -342,7 +342,7 @@ class TestCronBindingsFollowTheRemoval:
             ],
         )
         before = store.read_text(encoding="utf-8")
-        data_provider.set_skill_write_provider(None)
+        data_provider.clear_skill_write_provider()
 
         apply_consolidation(_LLM_CONSOLIDATE)
 

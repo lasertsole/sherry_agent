@@ -87,6 +87,7 @@ async def test_a_real_cell_is_spawned_proxied_restarted_and_stopped(tmp_path: Pa
 
             assert await manager.supervise_once() == ["alice"]
             process = await manager.store.get_process("alice")
+            assert process is not None
             new_pid = int(process["pid"])
             assert new_pid != pid
             assert process["status"] == "running"
@@ -97,6 +98,7 @@ async def test_a_real_cell_is_spawned_proxied_restarted_and_stopped(tmp_path: Pa
         await manager.stop("alice")
 
     process = await manager.store.get_process("alice")
+    assert process is not None
     assert process["status"] == "stopped"
     assert process["pid"] is None
 
@@ -133,5 +135,6 @@ async def test_a_real_sherry_cell_boots_and_serves_through_the_ingress(tmp_path:
         await manager.stop("alice")
 
     process = await manager.store.get_process("alice")
+    assert process is not None
     assert process["status"] == "stopped"
     assert process["pid"] is None

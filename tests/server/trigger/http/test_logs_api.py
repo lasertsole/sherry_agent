@@ -6,12 +6,15 @@ These tests exercise the pure helper functions directly (no Robyn server is star
     - _tail_lines: efficient trailing-line reads (empty, small, large, boundary)
 """
 
-import asyncio
 import json
 import os
-import pytest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
+
+import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http import logs
 
@@ -168,7 +171,7 @@ class TestResolveLogPath:
     def test_rejects_empty(self, log_dir: Path):
         with self._ctx(log_dir):
             assert logs._resolve_log_path("") is None
-            assert logs._resolve_log_path(None) is None
+            assert logs._resolve_log_path(cast(str, None)) is None  # deliberately invalid input
 
     def test_rejects_missing_file(self, log_dir: Path):
         with self._ctx(log_dir):
@@ -303,7 +306,7 @@ class TestLogTailHandlerLinesParam:
         return log_file
 
     def test_requested_line_count_is_honored(self, sandbox_log: Path):
-        response = asyncio.run(
+        response = http_response(
             logs.read_log_tail_handler(_FakeRequest({"path": str(sandbox_log), "lines": "3"}))
         )
         body = json.loads(response.description)
@@ -312,7 +315,7 @@ class TestLogTailHandlerLinesParam:
         assert body["content"].splitlines() == ["line8", "line9", "line10"]
 
     def test_unparsable_count_falls_back_to_the_default(self, sandbox_log: Path):
-        response = asyncio.run(
+        response = http_response(
             logs.read_log_tail_handler(_FakeRequest({"path": str(sandbox_log), "lines": "many"}))
         )
         body = json.loads(response.description)

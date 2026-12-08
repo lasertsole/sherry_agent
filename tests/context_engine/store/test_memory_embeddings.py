@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ from context_engine.store.memory_entry_repository import MemoryEntryRepository
 
 
 @pytest.fixture()
-def repo(tmp_path: Path) -> MemoryEntryRepository:
+def repo(tmp_path: Path) -> Iterator[MemoryEntryRepository]:
     repository = MemoryEntryRepository(tmp_path / "memory.db")
     yield repository
     repository.close()

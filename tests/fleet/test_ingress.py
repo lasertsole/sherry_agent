@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from aiohttp import WSMsgType, web
@@ -14,6 +14,13 @@ from fleet.ingress import create_app
 from fleet.store import FleetStore
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
+
+
+def _port(server: TestServer) -> int:
+    """A started TestServer always has an int port; narrow its loose stub type."""
+    port = server.port
+    assert isinstance(port, int)
+    return port
 
 
 class _FakeCell:
@@ -62,7 +69,7 @@ async def test_login_proxy_and_auth_token_is_never_forwarded(tmp_path: Path):
     await store.upsert_cell(
         "alice",
         host="127.0.0.1",
-        port=cell_server.port,
+        port=_port(cell_server),
         gateway_token="cell-gateway-token",
     )
     config = IngressConfig(
@@ -116,7 +123,7 @@ async def test_websocket_is_proxied_with_a_cell_ticket(tmp_path: Path):
     await store.upsert_cell(
         "alice",
         host="127.0.0.1",
-        port=cell_server.port,
+        port=_port(cell_server),
         gateway_token="cell-gateway-token",
     )
     config = IngressConfig(
@@ -300,7 +307,7 @@ def test_login_limiter_uses_the_forwarded_address_only_when_trusted(tmp_path: Pa
         app={CONFIG_KEY: config},
     )
 
-    assert _login_key(request, "Alice") == "203.0.113.7:alice"
+    assert _login_key(cast("web.Request", request), "Alice") == "203.0.113.7:alice"
 
     plain = SimpleNamespace(
         remote="10.0.0.5",
@@ -314,7 +321,7 @@ def test_login_limiter_uses_the_forwarded_address_only_when_trusted(tmp_path: Pa
             )
         },
     )
-    assert _login_key(plain, "alice") == "10.0.0.5:alice"
+    assert _login_key(cast("web.Request", plain), "alice") == "10.0.0.5:alice"
 
 
 @pytest.mark.asyncio
@@ -327,7 +334,7 @@ async def test_two_users_share_one_cell_with_independent_credentials(tmp_path: P
     await store.create_user("alice", "password123", tenant_id="team-a")
     await store.create_user("bob", "password456", tenant_id="team-a")
     await store.upsert_cell(
-        "team-a", host="127.0.0.1", port=cell_server.port, gateway_token="cell-token"
+        "team-a", host="127.0.0.1", port=_port(cell_server), gateway_token="cell-token"
     )
     config = IngressConfig(
         host="127.0.0.1",
@@ -372,8 +379,12 @@ async def test_a_user_switches_between_authorized_cells(tmp_path: Path):
     await store.init()
     alice = await store.create_user("alice", "password123", tenant_id="team-a")
     await store.add_user_tenant(alice["id"], "team-b", role="member")
-    await store.upsert_cell("team-a", host="127.0.0.1", port=server_a.port, gateway_token="token-a")
-    await store.upsert_cell("team-b", host="127.0.0.1", port=server_b.port, gateway_token="token-b")
+    await store.upsert_cell(
+        "team-a", host="127.0.0.1", port=_port(server_a), gateway_token="token-a"
+    )
+    await store.upsert_cell(
+        "team-b", host="127.0.0.1", port=_port(server_b), gateway_token="token-b"
+    )
     await store.set_process("team-a", pid=1, status="running", data_dir="a")
     await store.set_process("team-b", pid=2, status="running", data_dir="b")
     config = IngressConfig(
@@ -454,7 +465,7 @@ async def test_a_legacy_scalar_tenant_token_still_routes(tmp_path: Path):
     await store.init()
     await store.create_user("alice", "password123", tenant_id="team-a")
     await store.upsert_cell(
-        "team-a", host="127.0.0.1", port=cell_server.port, gateway_token="cell-token"
+        "team-a", host="127.0.0.1", port=_port(cell_server), gateway_token="cell-token"
     )
     config = IngressConfig(
         host="127.0.0.1",
@@ -532,7 +543,7 @@ async def test_an_old_refresh_token_upgrades_to_the_membership_claims(tmp_path: 
     await store.init()
     alice = await store.create_user("alice", "password123", tenant_id="team-a")
     await store.upsert_cell(
-        "team-a", host="127.0.0.1", port=cell_server.port, gateway_token="cell-token"
+        "team-a", host="127.0.0.1", port=_port(cell_server), gateway_token="cell-token"
     )
     config = IngressConfig(
         host="127.0.0.1",
@@ -587,8 +598,12 @@ async def test_accounts_on_different_cells_are_routed_apart(tmp_path: Path):
     await store.init()
     await store.create_user("alice", "password123", tenant_id="team-a")
     await store.create_user("carol", "password789", tenant_id="team-b")
-    await store.upsert_cell("team-a", host="127.0.0.1", port=server_a.port, gateway_token="token-a")
-    await store.upsert_cell("team-b", host="127.0.0.1", port=server_b.port, gateway_token="token-b")
+    await store.upsert_cell(
+        "team-a", host="127.0.0.1", port=_port(server_a), gateway_token="token-a"
+    )
+    await store.upsert_cell(
+        "team-b", host="127.0.0.1", port=_port(server_b), gateway_token="token-b"
+    )
     config = IngressConfig(
         host="127.0.0.1",
         port=0,
@@ -631,7 +646,7 @@ def test_request_headers_re_mints_forwarded_proto(tmp_path: Path):
             scheme="https",  # ingress itself terminates TLS
             app={CONFIG_KEY: config},
         )
-        return _request_headers(request, "cell-token")
+        return _request_headers(cast("web.Request", request), "cell-token")
 
     secure = IngressConfig(
         host="127.0.0.1",
@@ -660,7 +675,7 @@ def test_request_headers_re_mints_forwarded_proto(tmp_path: Path):
         scheme="http",
         app={CONFIG_KEY: plain},
     )
-    assert _request_headers(request, "t")["X-Forwarded-Proto"] == "http"
+    assert _request_headers(cast("web.Request", request), "t")["X-Forwarded-Proto"] == "http"
 
     trusting = IngressConfig(
         host="127.0.0.1",
@@ -674,4 +689,4 @@ def test_request_headers_re_mints_forwarded_proto(tmp_path: Path):
         scheme="http",
         app={CONFIG_KEY: trusting},
     )
-    assert _request_headers(request, "t")["X-Forwarded-Proto"] == "https"
+    assert _request_headers(cast("web.Request", request), "t")["X-Forwarded-Proto"] == "https"

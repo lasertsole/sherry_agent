@@ -10,7 +10,8 @@ from .base import AppInfo, DesktopState, UIElement, WindowInfo
 
 
 def _pyatspi() -> Any:
-    import pyatspi
+    # optional Linux accessibility dependency (AT-SPI), installed per host
+    import pyatspi  # pyright: ignore[reportMissingImports]
 
     return pyatspi
 

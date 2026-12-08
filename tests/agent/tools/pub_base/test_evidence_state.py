@@ -28,7 +28,7 @@ COMMAND = "pytest test_beta.py"
 
 
 @pytest.fixture(autouse=True)
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     monkeypatch.setitem(EVIDENCE_LEDGER, "changed_paths_limit", 200)
     return EvidenceLedger

@@ -22,10 +22,13 @@ reach a real subprocess.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from pathlib import Path
+
 import asyncio
 import subprocess
 import sys
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from loguru import logger
@@ -72,7 +75,7 @@ class _FakeProc:
     def __init__(self, *args: Any, out: bytes = b"ok", returncode: int = 0, **kwargs: Any):
         self._out = out
         self.returncode = returncode
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(out)
 
@@ -89,7 +92,7 @@ class _FakeAsyncProc:
     def __init__(self, *args: Any, out: bytes = b"ok", returncode: int = 0, **kwargs: Any):
         self._out = out
         self.returncode = returncode
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(out)
 
@@ -133,8 +136,13 @@ class _FakeBackend(SandboxBackend):
         return True
 
     def wrap(
-        self, cmd: list[str], env: dict[str, str], writable_roots: list | None = None
-    ) -> tuple[list[str], dict[str, str]]:
+        self,
+        cmd: list[str],
+        env: dict,
+        writable_roots: Sequence[Path],
+        *,
+        allow_network: bool = False,
+    ) -> tuple[list[str], dict]:
         self.calls.append((list(cmd), dict(env)))
         return [self._wrapper, *cmd], {**env, "WRAPPED": "1"}
 

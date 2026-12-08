@@ -88,7 +88,8 @@ def consume_frame(socket_id: str) -> tuple[bool, bool]:
                 "WS frame rate limited: socket={} rate={}/s burst={}", socket_id, rate, capacity
             )
         return False, notify  # the transition edge is the ONE notice per burst
-    except Exception:  # noqa: BLE001 — the limiter must never break the socket
+    except Exception as exc:  # noqa: BLE001 — the limiter must never break the socket
+        logger.error("WS rate limiter failed OPEN for socket={}: {}", socket_id, exc)
         return True, False
     finally:
         # Every frame is a chance to retire dead sockets: without this the
@@ -118,7 +119,8 @@ def consume_ws_ticket(ip_addr: str) -> bool:
             return True
         logger.warning("WS ticket rate limited: addr={} per_minute={}", key, cap)
         return False
-    except Exception:  # noqa: BLE001 — the limiter must never break the ticket flow
+    except Exception as exc:  # noqa: BLE001 — the limiter must never break the ticket flow
+        logger.error("WS rate limiter failed OPEN for socket={}: {}", ip_addr, exc)
         return True
     finally:
         try:

@@ -6,15 +6,20 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
+from robyn import WebSocketAdapter
 
 from server.trigger.ws import messages as ws_messages
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
-class _FakeSocket:
+class _FakeSocket(WebSocketAdapter):
     def __init__(self) -> None:
-        self.id = "ws-edit"
+        self._ws_id = "ws-edit"
+
+    @property
+    def id(self) -> str:
+        return self._ws_id
 
 
 @pytest.fixture

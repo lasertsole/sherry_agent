@@ -86,8 +86,8 @@ class LocalLlamaChatBase(BaseChatModel):
         }
 
     @property
-    def lc_attributes(self) -> Mapping[str, Any]:
-        return self._identifying_params
+    def lc_attributes(self) -> dict[str, Any]:
+        return dict(self._identifying_params)
 
     # ---- generate skeleton -------------------------------------------------
 
@@ -152,7 +152,7 @@ class LocalMultimodalLlamaChatBase(LocalLlamaChatBase):
 
         content = message.content
         if isinstance(content, list):
-            converted: list[dict[str, Any]] = []
+            converted: list[Any] = []
             for block in content:
                 if isinstance(block, dict):
                     converted.append(self._convert_content_block(block))

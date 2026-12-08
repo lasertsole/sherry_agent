@@ -11,6 +11,8 @@ Covers:
     acceptance, budget exhaustion), and the stream-turn callback stripping.
 """
 
+from tests.agent.middlewares._typing import as_any
+
 import sys
 import types
 
@@ -21,10 +23,10 @@ from langchain_core.messages import AIMessage, HumanMessage
 # ---- DLL and isn't installed in the CI/test environment. Stub it before any
 # ---- agent import (same convention as test_output_repetition_guard.py).
 _llama_stub = types.ModuleType("llama_cpp")
-_llama_stub.Llama = type("Llama", (), {})
+setattr(_llama_stub, "Llama", type("Llama", (), {}))
 sys.modules.setdefault("llama_cpp", _llama_stub)
 _llama_chat_sub = types.ModuleType("llama_cpp.llama_chat_format")
-_llama_chat_sub.Qwen25VLChatHandler = type("Qwen25VLChatHandler", (), {})
+setattr(_llama_chat_sub, "Qwen25VLChatHandler", type("Qwen25VLChatHandler", (), {}))
 sys.modules.setdefault("llama_cpp.llama_chat_format", _llama_chat_sub)
 
 from unittest.mock import MagicMock
@@ -203,7 +205,7 @@ class TestRepairStage:
 
     def test_missing_id_not_repaired(self):
         mw = InvalidToolCallRepairMiddleware()
-        ai = _invalid_ai(call_id=None)
+        ai = _invalid_ai(call_id=as_any(None))
         result = mw.wrap_model_call(_request(), lambda _req: ai)
         assert result is ai
 

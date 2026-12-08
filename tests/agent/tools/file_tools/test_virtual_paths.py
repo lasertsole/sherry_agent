@@ -7,6 +7,8 @@ Covers:
 - search results use virtual paths
 """
 
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
 import errno
 import json
 import os
@@ -56,7 +58,7 @@ def virtual_root(tmp_path, monkeypatch):
 
 class TestReadFileVirtualPaths:
     def test_missing_file_error_uses_virtual_path(self, virtual_root):
-        result = json.loads(build_read_file_tool()._core("missing.txt", session_id=SESSION))
+        result = loads_json(tool_core(build_read_file_tool())("missing.txt", session_id=SESSION))
 
         assert result["error"] == "File not found: /missing.txt"
         assert str(virtual_root) not in result["error"]
@@ -72,7 +74,7 @@ class TestReadFileVirtualPaths:
 
         monkeypatch.setattr(read_file_module, "_open_no_follow", _denied)
 
-        result = json.loads(build_read_file_tool()._core("secret.txt", session_id=SESSION))
+        result = loads_json(tool_core(build_read_file_tool())("secret.txt", session_id=SESSION))
 
         assert result["error"] == "Failed to read file: PermissionError: Permission denied"
         assert str(virtual_root) not in json.dumps(result)
@@ -80,9 +82,9 @@ class TestReadFileVirtualPaths:
 
 class TestWriteFileVirtualPaths:
     def test_success_payload_uses_virtual_path(self, virtual_root):
-        out = build_write_file_tool()._core("notes/new.txt", "hi", session_id=SESSION)
+        out = tool_core(build_write_file_tool())("notes/new.txt", "hi", session_id=SESSION)
 
-        payload = json.loads(out)
+        payload = loads_json(out)
         assert payload["success"] is True
         assert payload["path"] == "/notes/new.txt"
         assert payload["isNew"] is True and payload["diff"] is None
@@ -95,8 +97,8 @@ class TestPatchFileVirtualPaths:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("status: old\n", encoding="utf-8")
 
-        result = json.loads(
-            build_patch_file_tool()._core(
+        result = loads_json(
+            tool_core(build_patch_file_tool())(
                 "notes/note.txt",
                 old_string="status: old",
                 new_string="status: new",
@@ -114,8 +116,8 @@ class TestPatchFileVirtualPaths:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("hello\n", encoding="utf-8")
 
-        result = json.loads(
-            build_patch_file_tool()._core(
+        result = loads_json(
+            tool_core(build_patch_file_tool())(
                 "notes/note.txt",
                 old_string="not-present-anywhere",
                 new_string="x",
@@ -134,8 +136,10 @@ class TestSearchFilesVirtualPaths:
         (src / "app.py").write_text("x = 1\n", encoding="utf-8")
         (src / "util.py").write_text("y = 2\n", encoding="utf-8")
 
-        result = json.loads(
-            build_search_files_tool()._core("*.py", target="files", path="src", session_id=SESSION)
+        result = loads_json(
+            tool_core(build_search_files_tool())(
+                "*.py", target="files", path="src", session_id=SESSION
+            )
         )
 
         assert sorted(result["files"]) == ["/src/app.py", "/src/util.py"]
@@ -146,8 +150,8 @@ class TestSearchFilesVirtualPaths:
         src.mkdir()
         (src / "app.py").write_text("needle = 1\n", encoding="utf-8")
 
-        result = json.loads(
-            build_search_files_tool()._core(
+        result = loads_json(
+            tool_core(build_search_files_tool())(
                 "needle", target="content", path="src", session_id=SESSION
             )
         )

@@ -116,6 +116,10 @@ def schedule_memory_review(session_id: str, messages_to_summarize: Sequence[Base
     entirely.
 
     """
+    import os
+
+    if os.getenv("SHERRY_LOCAL_EVAL_SANDBOX_POLICY") == "off":
+        return False
     try:
         asyncio.get_running_loop()
     except RuntimeError:

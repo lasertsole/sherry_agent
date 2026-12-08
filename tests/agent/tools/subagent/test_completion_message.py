@@ -10,6 +10,8 @@ Covers the MUST-DO behaviors from the task spec:
 5. Task 7 skip-contract: a ≤5-line provenance check classifies the message
 """
 
+from typing import Any, cast
+
 import pytest
 from langchain_core.messages import HumanMessage
 
@@ -18,7 +20,20 @@ from agent.tools.subagent.announce.completion_message import (
 )
 from agent.tools.subagent.types.registry import SubagentRunRecord
 
-_EXPECTED_METADATA_KEYS = {"internal", "provenance", "run_id", "status"}
+_EXPECTED_METADATA_KEYS = {"internal", "provenance", "run_id", "status", "compress_exclude"}
+
+
+def _text(msg: HumanMessage) -> str:
+    content = getattr(msg, "content")  # builder always produces a single text block
+    assert isinstance(content, str)
+    return content
+
+
+def _meta(msg: HumanMessage) -> dict[str, Any]:
+    # langchain stamps ``metadata`` dynamically; it is absent from the static type.
+    meta = getattr(msg, "metadata", None)
+    assert isinstance(meta, dict)
+    return meta
 
 
 def _make_run(
@@ -50,13 +65,14 @@ def test_status_message_text_metadata_and_role(status: str):
 
     assert isinstance(msg, HumanMessage)
     assert msg.type == "human"
-    assert msg.content.startswith(f"[subagent:test-child {status}]")
-    assert msg.content.endswith("all done")
-    assert msg.metadata == {
+    assert _text(msg).startswith(f"[subagent:test-child {status}]")
+    assert _text(msg).endswith("all done")
+    assert _meta(msg) == {
         "internal": True,
         "provenance": "subagent_completion",
         "run_id": "run-abc-123",
         "status": status,
+        "compress_exclude": True,
     }
 
 
@@ -68,18 +84,18 @@ def test_status_message_text_metadata_and_role(status: str):
 def test_content_passthrough_multiline():
     content = "line1\nline2\n\nline4"
     msg = build_completion_message(_make_run(), content, "completed")
-    assert msg.content == "[subagent:test-child completed]\n" + content
+    assert _text(msg) == "[subagent:test-child completed]\n" + content
 
 
 def test_empty_content_marker_only():
     msg = build_completion_message(_make_run(), "", "failed")
-    assert msg.content == "[subagent:test-child failed]"
-    assert msg.metadata["status"] == "failed"
+    assert _text(msg) == "[subagent:test-child failed]"
+    assert _meta(msg)["status"] == "failed"
 
 
 def test_none_content_marker_only():
     msg = build_completion_message(_make_run(), None, "interrupted")
-    assert msg.content == "[subagent:test-child interrupted]"
+    assert _text(msg) == "[subagent:test-child interrupted]"
 
 
 # --------------------------------------------------------------------------
@@ -89,8 +105,8 @@ def test_none_content_marker_only():
 
 def test_metadata_contract_exact_keys():
     msg = build_completion_message(_make_run(run_id="run-xyz"), "payload", "completed")
-    assert set(msg.metadata.keys()) == _EXPECTED_METADATA_KEYS
-    assert msg.metadata["internal"] is True
+    assert set(_meta(msg).keys()) == _EXPECTED_METADATA_KEYS
+    assert _meta(msg)["internal"] is True
     assert msg.additional_kwargs == {}  # metadata must not leak into additional_kwargs
 
 
@@ -112,12 +128,12 @@ def test_invalid_status_rejected(bad_status: str):
 
 def test_name_prefers_label_over_task_name():
     msg = build_completion_message(_make_run(label="lucky", task_name="research"), "p", "completed")
-    assert msg.content.startswith("[subagent:lucky ")
+    assert _text(msg).startswith("[subagent:lucky ")
 
 
 def test_name_falls_back_to_task_name():
     msg = build_completion_message(_make_run(label=None, task_name="research"), "p", "completed")
-    assert msg.content.startswith("[subagent:research ")
+    assert _text(msg).startswith("[subagent:research ")
 
 
 def test_name_accepts_task5_pending_injection_shape():
@@ -130,9 +146,11 @@ def test_name_accepts_task5_pending_injection_shape():
         child_name="scout",
         content="found it",
     )
-    msg = build_completion_message(injection, "found it", "completed")
-    assert msg.content == "[subagent:scout completed]\nfound it"
-    assert msg.metadata["run_id"] == "run-pi-1"
+    # The builder deliberately duck-types child_run_info; PendingInjection is not a
+    # SubagentRunRecord but only run_id/child_name are read.
+    msg = build_completion_message(cast(SubagentRunRecord, injection), "found it", "completed")
+    assert _text(msg) == "[subagent:scout completed]\nfound it"
+    assert _meta(msg)["run_id"] == "run-pi-1"
 
 
 # --------------------------------------------------------------------------
@@ -167,16 +185,16 @@ def test_a_needs_approval_result_carries_the_parent_guidance():
     )
     msg = build_completion_message(_make_run(), content, "completed")
 
-    assert msg.content.startswith("[subagent:test-child completed]")
-    assert "[NEEDS_APPROVAL: keyword=payment" in msg.content
-    assert "[SYSTEM:" in msg.content
-    assert "`question` tool" in msg.content
-    assert "approval_context" in msg.content
+    assert _text(msg).startswith("[subagent:test-child completed]")
+    assert "[NEEDS_APPROVAL: keyword=payment" in _text(msg)
+    assert "[SYSTEM:" in _text(msg)
+    assert "`question` tool" in _text(msg)
+    assert "approval_context" in _text(msg)
     # The guidance is appended, never replacing the child's own text.
-    assert msg.content.index("I could not run the operation") < msg.content.index("[SYSTEM:")
+    assert _text(msg).index("I could not run the operation") < _text(msg).index("[SYSTEM:")
 
 
 def test_plain_content_gets_no_approval_guidance():
     msg = build_completion_message(_make_run(), "all done", "completed")
-    assert "[SYSTEM:" not in msg.content
-    assert msg.content == "[subagent:test-child completed]\nall done"
+    assert "[SYSTEM:" not in _text(msg)
+    assert _text(msg) == "[subagent:test-child completed]\nall done"

@@ -12,6 +12,7 @@ conftest); this module turns the feature back on and covers the contract:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import asyncio
 import json
@@ -69,7 +70,7 @@ def _tool():
 
 
 async def _call(**kwargs):
-    output = await _tool().coroutine(session_id=kwargs.pop("session_id", _SID), **kwargs)
+    output = await tool_coroutine(_tool())(session_id=kwargs.pop("session_id", _SID), **kwargs)
     text = str(output).replace(_FANOUT_REMINDER, "")
     if text.lstrip().startswith("todo refused"):
         raise AssertionError(text)
@@ -183,7 +184,7 @@ async def test_add_appends_before_verify_and_refuses_to_insert_after_it():
     rows = await _rows()
     assert [t["content"] for t in rows] == ["a", "b", "c", _VERIFY]
 
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         action="add", content="d", after_todo_id=verify["todo_id"], session_id=_SID
     )
     assert "todo refused" in output
@@ -287,13 +288,13 @@ async def test_verify_completion_needs_a_finished_reviewer(monkeypatch: pytest.M
             await _call(action="patch", todo_id=todo["todo_id"], status="completed")
 
     with pytest.raises(todo_service.TodoStoreError, match="no reviewer subagent is linked"):
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
         )
 
     await _call(action="patch", todo_id=verify["todo_id"], subagent_id="reviewer-1")
     with pytest.raises(todo_service.TodoStoreError, match="still running"):
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
         )
 
@@ -309,7 +310,7 @@ async def test_verify_cancellation_is_guarded(monkeypatch: pytest.MonkeyPatch):
     verify = _verify_row(await _rows())
 
     with pytest.raises(todo_service.TodoStoreError, match="cannot be cancelled directly"):
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             action="patch", todo_id=verify["todo_id"], status="cancelled", session_id=_SID
         )
 
@@ -354,7 +355,7 @@ async def test_the_verify_todo_cannot_be_removed():
     verify = _verify_row(await _rows())
 
     with pytest.raises(todo_service.TodoStoreError, match="cannot be removed"):
-        await _tool().coroutine(action="remove", todo_id=verify["todo_id"], session_id=_SID)
+        await tool_coroutine(_tool())(action="remove", todo_id=verify["todo_id"], session_id=_SID)
     assert _verify_row(await _rows())["todo_id"] == verify["todo_id"]
 
 

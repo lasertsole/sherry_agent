@@ -1,6 +1,7 @@
 """Integration tests for the four RESEARCHER-only LSP tools (hermetic fake server)."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import meta
 
 import json
 from pathlib import Path
@@ -152,7 +153,7 @@ class TestToolSurface:
             "lsp_format",
             "lsp_status",
         ]
-        assert all(tool.metadata["scope"] == "code_intel" for tool in tools)
+        assert all(meta(tool)["scope"] == "code_intel" for tool in tools)
 
 
 class TestProjectLayer:

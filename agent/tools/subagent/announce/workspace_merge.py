@@ -132,9 +132,11 @@ def _share_merge_finding(run: SubagentRunRecord, report: MergeReport) -> None:
     try:
         from agent.tools.coordination_tools import share_merge_finding
 
+        from agent.tools.code_intel.symbol_diff import RenameChange
+
         files = [*report.applied, *report.created]
         changed = [
-            change.name
+            change.new_name if isinstance(change, RenameChange) else change.name
             for delta in report.interface_changes
             for change in (*delta.removed, *delta.renamed, *delta.changed)
         ]

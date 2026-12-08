@@ -16,7 +16,7 @@ from langchain.agents.middleware.types import (
     ModelResponse,
     ResponseT,
 )
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, HumanMessage
 
 from ..llm_capability_cache import get_capability, get_model_key
 from .fallback import apply_skill_fallback as apply_skill_fallback
@@ -36,7 +36,7 @@ class _TurnMedia:
     """The media state of one processed turn: the last message, its text block
     (media hints are appended here) and the paths collected while persisting."""
 
-    state_mes_list: list[BaseMessage]
+    state_mes_list: list[AnyMessage]
     last_mes: HumanMessage
     text_dict: dict[str, Any]
     paths: MediaPaths
@@ -57,13 +57,13 @@ class MultimodalProcessor(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMidd
             logger.error(err_text)
             raise RuntimeError(err_text)
 
-        state_mes_list: list[BaseMessage] = state["messages"]
+        state_mes_list: list[AnyMessage] = state["messages"]
         last_mes: BaseMessage = state_mes_list[-1]
 
         if not isinstance(last_mes, HumanMessage):
             return
 
-        content: str | dict[str, Any] | list[dict[str, Any]] = getattr(last_mes, "content", None)
+        content: Any = getattr(last_mes, "content", None)
 
         if not isinstance(content, list):
             return
@@ -86,7 +86,8 @@ class MultimodalProcessor(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMidd
                     raise Exception("Only one text item allowed per input list")
                 text_dict = item
                 continue
-            handler = _MEDIA_HANDLERS.get(item.get("type"))
+            item_type = item.get("type")
+            handler = _MEDIA_HANDLERS.get(item_type) if isinstance(item_type, str) else None
             if handler is not None:
                 handler.process(item, session_id, paths, SRC_DIR)
 
@@ -240,13 +241,13 @@ class MultimodalProcessor(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMidd
     # before_agent / abefore_agent
     # ------------------------------------------------------------------
     @override
-    def before_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+    def before_agent(self, state: AgentState, runtime: Runtime | None = None) -> None:
         logger.bind(middleware=type(self).__name__).debug("before_agent hook fired")
         self._before_agent_impl(state)
         return None
 
     @override
-    async def abefore_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+    async def abefore_agent(self, state: AgentState, runtime: Runtime | None = None) -> None:
         logger.bind(middleware=type(self).__name__).debug("abefore_agent hook fired")
         # The impl downloads media (urlopen), decodes images and writes files;
         # run it off the loop so one large upload cannot stall every other
@@ -279,13 +280,13 @@ class MultimodalProcessor(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMidd
     # after_agent / aafter_agent
     # ------------------------------------------------------------------
     @override
-    def after_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+    def after_agent(self, state: AgentState, runtime: Runtime | None = None) -> None:
         logger.bind(middleware=type(self).__name__).debug("after_agent hook fired")
         self._after_agent_impl(state)
         return None
 
     @override
-    async def aafter_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
+    async def aafter_agent(self, state: AgentState, runtime: Runtime | None = None) -> None:
         logger.bind(middleware=type(self).__name__).debug("aafter_agent hook fired")
         # Cache cleanup walks the media directories (iterdir/unlink); keep that
         # filesystem work off the event loop like the before hook.

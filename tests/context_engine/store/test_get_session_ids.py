@@ -75,7 +75,9 @@ def sid_db():
                 ) VALUES (?, ?, ?, ?, ?)""",
                 (session_id, turn_num, role, content, timestamp),
             )
-            return cur.lastrowid
+            lastrowid = cur.lastrowid
+            assert lastrowid is not None
+            return lastrowid
 
         yield {"db": db, "insert": insert}
 

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, page_line, resolve_manager
 
@@ -36,8 +39,8 @@ class BrowserNetworkTool(BrowserTool):
         "failure reason are recorded — never headers, bodies or frame payloads. "
         "Newest last."
     )
-    args_schema: type[BaseModel] = NetworkInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = NetworkInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

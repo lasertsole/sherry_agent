@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.agent.tools._helpers import not_none
+
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,7 +37,7 @@ class TestWriteArtifact:
         first = artifact_store.write_artifact(
             "s1", _PNG, media_type="image", ext=".png", root=tmp_path
         )
-        path = artifact_store.resolve_artifact(first, root=tmp_path)
+        path = artifact_store.resolve_artifact(not_none(first), root=tmp_path)
         assert path is not None
         mtime = path.stat().st_mtime_ns
 

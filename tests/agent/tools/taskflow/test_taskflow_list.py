@@ -15,6 +15,7 @@ Tests seed flows directly in the store (no dispatch pipeline), so the board
 formatter and the sync query are exercised in isolation.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import sqlite3
 from pathlib import Path
@@ -66,7 +67,7 @@ def _step(step_id: str, status: str, *, dispatched_at: float | None = None) -> d
 
 @pytest.mark.asyncio
 async def test_list_empty_registry(isolated_db: Path):
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 
@@ -104,7 +105,7 @@ async def test_list_active_flows_renders_one_row_each(isolated_db: Path):
     await store_sqlite.update_flow("flow-c", 1, session_id=_SESSION, wait={"reason": "bump"})
     await store_sqlite.update_flow("flow-c", 2, session_id=_SESSION, wait={"reason": "bump again"})
 
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 
@@ -128,7 +129,7 @@ async def test_list_default_excludes_terminal(isolated_db: Path):
         "flow-done", _state("finished"), session_id=_SESSION, status=TaskFlowStatus.DONE.value
     )
 
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 
@@ -143,7 +144,7 @@ async def test_list_all_includes_terminal(isolated_db: Path):
         "flow-done", _state("finished"), session_id=_SESSION, status=TaskFlowStatus.DONE.value
     )
 
-    out = await taskflow_list.coroutine(session_id=_SESSION, status_filter="all")
+    out = await tool_coroutine(taskflow_list)(session_id=_SESSION, status_filter="all")
 
     assert "flow-live" in out
     assert "flow-done" in out
@@ -157,7 +158,7 @@ async def test_list_specific_status_filter(isolated_db: Path):
     )
     await store_sqlite.create_flow("flow-r", _state("running one"), session_id=_SESSION)
 
-    out = await taskflow_list.coroutine(session_id=_SESSION, status_filter="waiting")
+    out = await tool_coroutine(taskflow_list)(session_id=_SESSION, status_filter="waiting")
 
     assert "flow-w" in out
     assert "flow-r" not in out
@@ -171,7 +172,7 @@ async def test_list_truncates_description_and_creator(isolated_db: Path):
         "flow-long", _state(long_description, creator=long_creator), session_id=_SESSION
     )
 
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 
@@ -207,7 +208,7 @@ async def test_list_renders_updated_at_and_dash_when_absent(isolated_db: Path):
     finally:
         conn.close()
 
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 
@@ -227,7 +228,7 @@ async def test_list_fail_open_on_db_error(isolated_db: Path, monkeypatch: pytest
 
     monkeypatch.setattr(store_sqlite, "_ensure_tables_sync", _boom)
 
-    out = await taskflow_list.coroutine(
+    out = await tool_coroutine(taskflow_list)(
         session_id=_SESSION,
     )
 

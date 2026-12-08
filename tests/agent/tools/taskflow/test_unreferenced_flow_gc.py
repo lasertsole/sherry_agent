@@ -5,6 +5,7 @@ by the taskflow conftest (which also isolates the todolist store).
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import importlib
 import json
@@ -124,6 +125,7 @@ async def test_unreferenced_flow_keeps_a_referenced_flow(isolated_db: Path):
 
     assert result["roots"] == 1
     flow = await store_sqlite.get_flow("flow-live", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.RUNNING.value
 
 
@@ -139,6 +141,7 @@ async def test_unreferenced_flow_live_child_vetoes_a_deleted_root(isolated_db: P
 
     assert result["swept"] == 0
     flow = await store_sqlite.get_flow("flow-live-child", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.RUNNING.value
 
 
@@ -170,6 +173,7 @@ async def test_unreferenced_flow_grace_keeps_a_recent_flow(isolated_db: Path):
 
     assert result["swept"] == 0
     flow = await store_sqlite.get_flow("flow-fresh", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.RUNNING.value
 
 
@@ -183,6 +187,7 @@ async def test_unreferenced_flow_ignores_a_terminal_todo_root(isolated_db: Path)
 
     assert result["swept"] == 1
     flow = await store_sqlite.get_flow("flow-done-root", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.FAILED.value
 
 
@@ -212,7 +217,9 @@ async def test_unreferenced_flow_skips_terminal_and_superseded_flows(isolated_db
 
     assert result["swept"] == 0
     terminal = await store_sqlite.get_flow("flow-terminal", SESSION)
+    assert terminal is not None
     superseded = await store_sqlite.get_flow("flow-superseded", SESSION)
+    assert superseded is not None
     assert terminal is not None and terminal["status"] == TaskFlowStatus.DONE.value
     assert superseded is not None and superseded["status"] == TaskFlowStatus.RUNNING.value
 
@@ -228,7 +235,9 @@ async def test_unreferenced_flow_is_session_scoped(isolated_db: Path):
     await sweeper._unreferenced_flow_sweep(now=_now(), grace_seconds=0)
 
     alive = await store_sqlite.get_flow("flow-a", SESSION)
+    assert alive is not None
     dead = await store_sqlite.get_flow("flow-b", OTHER)
+    assert dead is not None
     assert alive is not None and alive["status"] == TaskFlowStatus.RUNNING.value
     assert dead is not None and dead["status"] == TaskFlowStatus.FAILED.value
 
@@ -284,6 +293,7 @@ async def test_liveness_keeps_a_recent_flow(isolated_db: Path):
 
     assert result["stale_swept"] == 0
     flow = await store_sqlite.get_flow("flow-recent", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.RUNNING.value
 
 
@@ -299,6 +309,7 @@ async def test_liveness_live_child_vetoes_collection(isolated_db: Path, monkeypa
 
     assert result["stale_swept"] == 0
     flow = await store_sqlite.get_flow("flow-child", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.RUNNING.value
 
 
@@ -315,6 +326,7 @@ async def test_child_session_flow_is_collected_after_the_short_grace(isolated_db
 
     assert result["session_dead"] == 1
     flow = await store_sqlite.get_flow("flow-child-dead", child)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.FAILED.value
 
     # A live child run (here: the session is in the active set) vetoes it.
@@ -354,6 +366,7 @@ async def test_liveness_collects_a_stale_waiting_flow(isolated_db: Path):
 
     assert result["stale_swept"] == 1
     flow = await store_sqlite.get_flow("flow-waiting", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.FAILED.value
 
 
@@ -364,7 +377,7 @@ async def test_liveness_collects_a_stale_waiting_flow(isolated_db: Path):
 
 @pytest.mark.asyncio
 async def test_create_auto_binds_a_flow_level_todo(isolated_db: Path):
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=SESSION,
         flow_id="flow-bind",
         description="bind probe",
@@ -386,7 +399,7 @@ async def test_create_auto_binds_a_flow_level_todo(isolated_db: Path):
 
 @pytest.mark.asyncio
 async def test_create_falls_back_to_the_description_for_the_root(isolated_db: Path):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=SESSION, flow_id="flow-fallback", description="fallback probe"
     )
 
@@ -405,7 +418,7 @@ async def test_create_bind_failure_compensates_the_flow(
     create_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_create")
     monkeypatch.setattr(create_mod, "bind_flow_todo", _fail)
 
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=SESSION, flow_id="flow-unbound", description="unbound probe"
     )
 
@@ -419,7 +432,7 @@ async def test_create_bind_failure_compensates_the_flow(
 
 @pytest.mark.asyncio
 async def test_flow_level_todo_cannot_complete_before_the_flow_ends(isolated_db: Path):
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=SESSION, flow_id="flow-root", description="root probe"
     )
     assert "TaskFlow created" in out
@@ -429,7 +442,7 @@ async def test_flow_level_todo_cannot_complete_before_the_flow_ends(isolated_db:
     with pytest.raises(TodoStoreError, match="Finish or cancel the flow"):
         await TodoService.update_todos(SESSION, [root])
 
-    finished = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-root")
+    finished = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-root")
     assert "TaskFlow finished" in finished, finished
     await TodoService.update_todos(SESSION, [root])
 
@@ -442,7 +455,7 @@ async def test_plan_auto_binds_its_goal(isolated_db: Path, monkeypatch: pytest.M
 
     monkeypatch.setattr("models.build_taskflow_llm", lambda **_kwargs: _FakeLLM())
 
-    out = await taskflow_plan.coroutine(
+    out = await tool_coroutine(taskflow_plan)(
         session_id=SESSION, flow_id="flow-plan", goal="write the report"
     )
 
@@ -466,10 +479,10 @@ async def test_finish_nudge_budget_then_failure_budget(isolated_db: Path):
         ],
     )
 
-    first = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-nudge")
-    second = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-nudge")
-    third = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-nudge")
-    fourth = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-nudge")
+    first = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-nudge")
+    second = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-nudge")
+    third = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-nudge")
+    fourth = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-nudge")
 
     assert "nudge 1/2" in first, first
     assert "nudge 2/2" in second, second
@@ -488,8 +501,8 @@ async def test_finish_failure_budget_auto_fails_a_loop(isolated_db: Path):
         steps=[{"step_id": "s1", "task": "blocked work", "status": "blocked"}],
     )
 
-    first = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-gate-loop")
-    second = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-gate-loop")
+    first = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-gate-loop")
+    second = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-gate-loop")
 
     assert first.startswith("Error:")
     assert "auto-failed" in second
@@ -507,7 +520,7 @@ async def test_protocol_violation_budget_auto_fails(isolated_db: Path):
     )
 
     outputs = [
-        await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-protocol")
+        await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-protocol")
         for _ in range(3)
     ]
 
@@ -607,7 +620,7 @@ async def test_prune_zero_disables(isolated_db: Path, monkeypatch: pytest.Monkey
 @pytest.mark.asyncio
 async def test_orphan_gc_end_to_end(isolated_db: Path):
     # 1. Entry defense creates the root automatically.
-    created = await taskflow_create.coroutine(
+    created = await tool_coroutine(taskflow_create)(
         session_id=SESSION, flow_id="flow-e2e", description="e2e probe"
     )
     assert "TaskFlow created" in created
@@ -619,6 +632,7 @@ async def test_orphan_gc_end_to_end(isolated_db: Path):
     swept = await sweeper._unreferenced_flow_sweep(now=_now(), grace_seconds=0)
     assert swept["swept"] == 1
     flow = await store_sqlite.get_flow("flow-e2e", SESSION)
+    assert flow is not None
     assert flow is not None and flow["status"] == TaskFlowStatus.FAILED.value
 
     # 3. A rooted flow in a dead session is collected by liveness, and its

@@ -35,6 +35,8 @@ message, and only a genuine non-interrupt error produces the fallback message.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from typing import ClassVar
 
@@ -129,8 +131,8 @@ def test_terminal_interrupt_propagates_and_persists_pending_task():
 
     config = {"configurable": {"thread_id": "hitl-fix-1"}}
     out = graph.invoke(
-        {"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-1"},
-        config,
+        as_any({"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-1"}),
+        as_any(config),
     )
 
     # The interrupt is NOT swallowed into a deny ToolMessage anymore:
@@ -147,7 +149,7 @@ def test_terminal_interrupt_propagates_and_persists_pending_task():
     )
 
     # A genuine pending interrupt must now be persisted:
-    state = graph.get_state(config)
+    state = graph.get_state(as_any(config))
     tasks = list(state.tasks or [])
     assert len(tasks) == 1, (
         f"Expected exactly 1 pending interrupt task, got {len(tasks)}. "
@@ -176,11 +178,11 @@ def test_terminal_tool_call_is_not_erased_by_swallow():
 
     config = {"configurable": {"thread_id": "hitl-fix-2"}}
     graph.invoke(
-        {"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-2"},
-        config,
+        as_any({"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-2"}),
+        as_any(config),
     )
 
-    state = graph.get_state(config)
+    state = graph.get_state(as_any(config))
     tasks = list(state.tasks or [])
     assert len(tasks) == 1
     payload = tasks[0].interrupts[0].value
@@ -200,18 +202,18 @@ def test_command_resume_reject_resolves_interrupt_and_denies():
 
     config = {"configurable": {"thread_id": "hitl-fix-3"}}
     graph.invoke(
-        {"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-3"},
-        config,
+        as_any({"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "hitl-fix-3"}),
+        as_any(config),
     )
 
-    state = graph.get_state(config)
+    state = graph.get_state(as_any(config))
     assert len(list(state.tasks or [])) == 1, "Expected a pending interrupt before resume"
 
     # Resume exactly as the transport would after a user clicks "Reject":
     resume = Command(resume={"decisions": [{"type": "reject", "message": "No"}]})
-    graph.invoke(resume, config)
+    graph.invoke(resume, as_any(config))
 
-    state2 = graph.get_state(config)
+    state2 = graph.get_state(as_any(config))
     assert not list(state2.tasks or []), (
         "After a decided resume the pending interrupt should be resolved."
     )

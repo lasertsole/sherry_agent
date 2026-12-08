@@ -21,8 +21,9 @@
 //! This module uses `std::process::Command` directly — it does not
 //! require the tauri-plugin-shell frontend API.
 
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
 /// Which command starts the backend.
@@ -222,10 +223,14 @@ impl PythonProcessManager {
         if packaged {
             command.arg("--sherry-desktop");
         }
+        // Capture the backend's stderr instead of sending it to /dev/null:
+        // its crash traces, startup errors and WARNING/ERROR records used to
+        // vanish completely, leaving only "spawn ok" / "process exited" on the
+        // Rust side. A background thread relays each line into tracing.
         command
             .current_dir(&self.app_home)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
 
         // Windows: the frozen backend is a PyInstaller CONSOLE-subsystem
         // executable, so a GUI parent spawning it allocates a fresh console —
@@ -239,11 +244,55 @@ impl PythonProcessManager {
             command.creation_flags(CREATE_NO_WINDOW);
         }
 
-        let child = command
+        let mut child = command
             .spawn()
             .map_err(|e| format!("Failed to spawn Python backend: {e}"))?;
 
         let pid = child.id();
+        if let Some(stderr) = child.stderr.take() {
+            match std::thread::Builder::new()
+                .name("backend-stderr".to_string())
+                .spawn(move || {
+                    for line in BufReader::new(stderr).lines() {
+                        match line {
+                            Ok(line) => {
+                                let line = line.trim_end();
+                                if line.is_empty() {
+                                    continue;
+                                }
+                                // Loguru writes its console sink to stderr with
+                                // the level in the line; route accordingly so
+                                // real failures land in the error log bucket.
+                                let upper = line.to_ascii_uppercase();
+                                if upper.contains("| ERROR") || upper.contains("| CRITICAL")
+                                    || upper.contains("TRACEBACK")
+                                {
+                                    tracing::error!(target: "python_backend", "{}", line);
+                                } else if upper.contains("| WARNING") {
+                                    tracing::warn!(target: "python_backend", "{}", line);
+                                } else {
+                                    tracing::debug!(target: "python_backend", "{}", line);
+                                }
+                            }
+                            Err(e) => {
+                                tracing::warn!(target: "python_backend", error = %e, "read backend stderr failed");
+                                break;
+                            }
+                        }
+                    }
+                    tracing::debug!(target: "python_backend", "backend stderr closed");
+                }) {
+                Ok(handle) => {
+                    // Detached on purpose: the relay lives as long as the
+                    // backend's stderr pipe. Process exit closes the pipe and
+                    // ends the thread.
+                    std::mem::forget(handle);
+                }
+                Err(e) => {
+                    tracing::error!(error = %e, "failed to spawn backend stderr relay thread");
+                }
+            }
+        }
         **guard = Some(child);
 
         tracing::info!(pid, "Python backend spawned");
@@ -252,24 +301,51 @@ impl PythonProcessManager {
 
     /// Kill the Python backend process if running.
     pub fn stop(&self) {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(mut child) = guard.take() {
-                tracing::info!(pid = child.id(), "Stopping Python backend");
-                let _ = child.kill();
-                let _ = child.wait();
-                tracing::info!("Python backend stopped");
+        let mut guard = match self.child.lock() {
+            Ok(guard) => guard,
+            Err(e) => {
+                tracing::error!(error = %e, "Python backend child lock poisoned; cannot stop");
+                return;
+            }
+        };
+        if let Some(mut child) = guard.take() {
+            let pid = child.id();
+            tracing::info!(pid, "Stopping Python backend");
+            // An already-exited child is normal on shutdown: kill() would
+            // return InvalidInput, so skip it and only log a real failure.
+            let already_exited = matches!(child.try_wait(), Ok(Some(_)));
+            if !already_exited {
+                if let Err(e) = child.kill() {
+                    tracing::error!(pid, error = %e, "failed to kill Python backend; orphan may hold port 8080");
+                }
+            }
+            match child.wait() {
+                Ok(status) => tracing::info!(pid, %status, "Python backend stopped"),
+                Err(e) => tracing::error!(pid, error = %e, "failed to reap Python backend after kill"),
             }
         }
     }
 
     /// Check whether the Python backend process is currently alive.
     pub fn is_running(&self) -> bool {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(ref mut child) = *guard {
-                return child.try_wait().map(|s| s.is_none()).unwrap_or(false);
+        let mut guard = match self.child.lock() {
+            Ok(guard) => guard,
+            Err(e) => {
+                tracing::error!(error = %e, "Python backend child lock poisoned during is_running");
+                return false;
             }
+        };
+        if let Some(ref mut child) = *guard {
+            match child.try_wait() {
+                Ok(status) => status.is_none(),
+                Err(e) => {
+                    tracing::warn!(error = %e, "try_wait failed; assuming backend not running");
+                    false
+                }
+            }
+        } else {
+            false
         }
-        false
     }
 }
 

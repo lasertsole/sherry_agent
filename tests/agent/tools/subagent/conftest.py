@@ -156,8 +156,8 @@ def _setup_subagent_alias():
     # ``tests/agent/core/test_agent_graph_lease.py``).
     core_stub = sys.modules["agent.core"]
     if not hasattr(core_stub, "hold_agent"):
-        core_stub.hold_agent = lambda graph: None
-        core_stub.release_agent = lambda graph: None
+        setattr(core_stub, "hold_agent", lambda graph: None)
+        setattr(core_stub, "release_agent", lambda graph: None)
 
     # Light packages are NOT stubbed and load for real on demand: `config`
     # (path/num constants; chains need ENV_PATH, SRC_DIR, AUTO_SKILLS_DIR,
@@ -176,19 +176,24 @@ def _setup_subagent_alias():
     # a behavior swap.
     import runtime.session.core  # noqa: F401  (side-effect: must be in sys.modules for aliasing below)
 
-    sys.modules["runtime"].SessionRegister = sys.modules["runtime.session.core"].SessionRegister
-    sys.modules["runtime"].Register = sys.modules["runtime.session.core"].SessionRegister
+    runtime_pkg = sys.modules["runtime"]
+    setattr(runtime_pkg, "SessionRegister", sys.modules["runtime.session.core"].SessionRegister)
+    setattr(runtime_pkg, "Register", sys.modules["runtime.session.core"].SessionRegister)
     import runtime.session.state_register  # noqa: F401  (side-effect: same, bound via sys.modules)
 
-    sys.modules["runtime"].state_register_mem = sys.modules[
-        "runtime.session.state_register"
-    ].state_register_mem
-    sys.modules["runtime"].clear_all_register_sessions = sys.modules[
-        "runtime.session.core"
-    ].clear_all_register_sessions
+    setattr(
+        runtime_pkg,
+        "state_register_mem",
+        sys.modules["runtime.session.state_register"].state_register_mem,
+    )
+    setattr(
+        runtime_pkg,
+        "clear_all_register_sessions",
+        sys.modules["runtime.session.core"].clear_all_register_sessions,
+    )
 
-    sys.modules["agent"].tools = sys.modules["agent.tools"]
-    sys.modules["agent.tools"].build_main_tools = lambda: []
+    setattr(sys.modules["agent"], "tools", sys.modules["agent.tools"])
+    setattr(sys.modules["agent.tools"], "build_main_tools", lambda: [])
 
     # ``pub.func.build_agent_config`` is BOTH the function re-exported by
     # ``pub.func.__init__`` and a submodule. This stub package never runs that
@@ -199,21 +204,24 @@ def _setup_subagent_alias():
     importlib.import_module("pub.func.build_agent_config")
     # NOTE: signature must accept positional args — server/service/messages.py
     # get_pending_interrupt() calls build_agent_config(session_id).
-    sys.modules["pub.func"].build_agent_config = lambda *a, **kw: {}
+    setattr(sys.modules["pub.func"], "build_agent_config", lambda *a, **kw: {})
 
-    sys.modules["models"].build_main_llm = lambda: None
-    sys.modules["models"].build_auxiliary_llm = lambda: None
+    models_pkg = sys.modules["models"]
+    setattr(models_pkg, "build_main_llm", lambda: None)
+    setattr(models_pkg, "build_auxiliary_llm", lambda: None)
 
-    sys.modules["agent.checkpointer"].build_async_sqlite_checkpointer = AsyncMock(
-        return_value=stdlib_types.SimpleNamespace(setup=AsyncMock())
+    setattr(
+        sys.modules["agent.checkpointer"],
+        "build_async_sqlite_checkpointer",
+        AsyncMock(return_value=stdlib_types.SimpleNamespace(setup=AsyncMock())),
     )
-    sys.modules["agent"].checkpointer = sys.modules["agent.checkpointer"]
+    setattr(sys.modules["agent"], "checkpointer", sys.modules["agent.checkpointer"])
 
     # ``agent.middlewares`` re-exports resolve to the REAL classes through the
     # stub's __getattr__ mapping (_MIDDLEWARE_EXPORTS) — never to no-op lambdas.
-    sys.modules["agent"].middlewares = sys.modules["agent.middlewares"]
+    setattr(sys.modules["agent"], "middlewares", sys.modules["agent.middlewares"])
 
-    sys.modules["agent.core"].StateSchema = dict
+    setattr(sys.modules["agent.core"], "StateSchema", dict)
 
     # `agent.tools.subagent.delegate` imports `scan_skills` /
     # `get_skills_text` from `skills.loader` at call time. When nothing has
@@ -262,8 +270,8 @@ def _setup_subagent_alias():
             ]
             return "<skills>\n" + "\n".join(f'  <skill name="{n}"/>' for n in names) + "\n</skills>"
 
-        _skills_loader.scan_skills = _scan_skills_stub
-        _skills_loader.get_skills_text = _get_skills_text_stub
+        setattr(_skills_loader, "scan_skills", _scan_skills_stub)
+        setattr(_skills_loader, "get_skills_text", _get_skills_text_stub)
 
         # server/trigger/http/skills.py additionally imports `parse_frontmatter`
         # from skills.loader — bind the real implementation (pure text parsing
@@ -271,13 +279,15 @@ def _setup_subagent_alias():
         _loader_spec = importlib.util.spec_from_file_location(
             "_skills_loader_real", _ROOT / "skills" / "loader.py"
         )
+        if _loader_spec is None or _loader_spec.loader is None:
+            raise RuntimeError("cannot load skills/loader.py: spec unavailable")
         _real_loader = importlib.util.module_from_spec(_loader_spec)
         _loader_spec.loader.exec_module(_real_loader)
-        _skills_loader.parse_frontmatter = _real_loader.parse_frontmatter
+        setattr(_skills_loader, "parse_frontmatter", _real_loader.parse_frontmatter)
         # workspace/prompt_builder.py imports `REQUIRED_SKILLS` from the same
         # module. It is a static frozenset, so bind the real value: a later
         # suite in the same process must not see a partial stub.
-        _skills_loader.REQUIRED_SKILLS = _real_loader.REQUIRED_SKILLS
+        setattr(_skills_loader, "REQUIRED_SKILLS", _real_loader.REQUIRED_SKILLS)
 
         sys.modules["skills.loader"] = _skills_loader
 
@@ -330,7 +340,7 @@ def _real_dependencies_for_llm_e2e(request: pytest.FixtureRequest):
         agent_pkg = sys.modules.get("agent")
         checkpointer_stub = saved.get("agent.checkpointer")
         if agent_pkg is not None and checkpointer_stub is not None:
-            agent_pkg.checkpointer = checkpointer_stub
+            setattr(agent_pkg, "checkpointer", checkpointer_stub)
 
 
 @pytest.fixture(autouse=True)

@@ -108,6 +108,19 @@
       rx="1" />
     <path d="M12 7v5M5 17v-3h14v3" />
   </svg>
+  <svg
+    v-else-if="icon === 'pi-box'"
+    class="h-4 w-4"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true">
+    <path d="m21 8-9-5-9 5v8l9 5 9-5V8z" />
+    <path d="m3 8 9 5 9-5M12 13v8" />
+  </svg>
   <i
     v-else
     :class="`pi ${icon}`"

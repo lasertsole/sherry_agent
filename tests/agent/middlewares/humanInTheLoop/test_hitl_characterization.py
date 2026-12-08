@@ -33,6 +33,8 @@ KNOWN MECHANICS discovered while writing this (see notepad learnings):
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from typing import ClassVar
 
@@ -96,7 +98,7 @@ def _blocked_outcome(run, *args, **kwargs) -> str:
 # Coverage 1 — terminal blacklist: current ELEMENT-EXACT matching semantics
 # ─────────────────────────────────────────────────────────────────────────────
 class TestTerminalBlacklist:
-    """agent/tools/terminal/core.py:12,28-31,49-51 — BLACKLIST + ``bad in commands``."""
+    """agent/tools/terminal/_internal/constants.py — DANGEROUS_COMMAND_REGEX semantics."""
 
     def test_exact_element_and_raw_str_are_blocked(self, monkeypatch):
         # # PRESERVE — raw str (substring membership) and byte-equal list element
@@ -458,13 +460,13 @@ class TestHitlGraphFlow:
 
         graph.invoke(
             Command(resume={"decisions": [{"type": "approve"}]}),
-            config,
+            as_any(config),
         )
 
         assert _pending_tasks(graph, config) == []
         executed = [
             m
-            for m in graph.get_state(config).values.get("messages", [])
+            for m in graph.get_state(as_any(config)).values.get("messages", [])
             if isinstance(m, ToolMessage)
             and getattr(m, "name", None) == "terminal"
             and m.content == _SENTINEL_TERMINAL
@@ -491,13 +493,13 @@ class TestHitlGraphFlow:
 
         graph.invoke(
             Command(resume={"decisions": [{"type": "reject", "message": "No way"}]}),
-            config,
+            as_any(config),
         )
 
         assert _pending_tasks(graph, config) == []
         denied = [
             m
-            for m in graph.get_state(config).values.get("messages", [])
+            for m in graph.get_state(as_any(config)).values.get("messages", [])
             if isinstance(m, ToolMessage)
             and getattr(m, "name", None) == "terminal"
             and getattr(m, "status", None) == "error"

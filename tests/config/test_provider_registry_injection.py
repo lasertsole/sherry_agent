@@ -18,9 +18,11 @@ pytestmark = [pytest.mark.unit]
 
 
 def _auto_config(model: str, **providers: dict) -> Config:
-    return Config(
-        agents={"defaults": {"provider": "auto", "model": model}},
-        providers=providers,
+    return Config.model_validate(
+        {
+            "agents": {"defaults": {"provider": "auto", "model": model}},
+            "providers": providers,
+        }
     )
 
 
@@ -35,9 +37,13 @@ class TestUnregisteredFailsClosed:
 
     def test_api_base_lookup_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(schema, "_provider_find_fn", None)
-        c = Config(
-            agents={"defaults": {"provider": "openrouter", "model": "openrouter/anthropic/claude"}},
-            providers={"openrouter": {"api_key": "k"}},
+        c = Config.model_validate(
+            {
+                "agents": {
+                    "defaults": {"provider": "openrouter", "model": "openrouter/anthropic/claude"}
+                },
+                "providers": {"openrouter": {"api_key": "k"}},
+            }
         )
 
         with pytest.raises(RuntimeError, match="set_provider_registry"):
@@ -67,7 +73,9 @@ class TestInjectedRegistryEquivalence:
         assert c.get_api_base("openrouter/anthropic/claude") == "https://openrouter.ai/api/v1"
 
     def test_unknown_provider_is_rejected(self) -> None:
-        c = Config(agents={"defaults": {"provider": "not_a_real_provider", "model": "x"}})
+        c = Config.model_validate(
+            {"agents": {"defaults": {"provider": "not_a_real_provider", "model": "x"}}}
+        )
 
         assert c.get_provider("x") is None
         assert c.get_provider_name("x") is None

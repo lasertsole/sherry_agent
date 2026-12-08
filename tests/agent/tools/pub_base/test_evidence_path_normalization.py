@@ -1,6 +1,7 @@
 """Path normalization for evidence: same file, different spellings."""
 
 from __future__ import annotations
+from collections.abc import Iterator
 
 from pathlib import Path
 
@@ -22,7 +23,7 @@ B = "agent:main:subagent:path-b"
 
 
 @pytest.fixture(autouse=True)
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     yield
     for key in (A, B):

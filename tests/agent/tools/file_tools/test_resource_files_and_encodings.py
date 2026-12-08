@@ -17,8 +17,9 @@ here:
 * the isolated-workspace merge stays byte-exact for resource files.
 """
 
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
 import codecs
-import json
 import os
 
 import pytest
@@ -52,16 +53,16 @@ def project(tmp_path, monkeypatch):
 
 
 def _read(session: str, path: str, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=session, **kwargs))
+    return loads_json(tool_core(build_read_file_tool())(path, session_id=session, **kwargs))
 
 
 def _write(session: str, path: str, text: str, **kwargs) -> str:
-    return build_write_file_tool()._core(path, text, session_id=session, **kwargs)
+    return tool_core(build_write_file_tool())(path, text, session_id=session, **kwargs)
 
 
 def _patch(session: str, path: str, old: str, new: str) -> dict:
-    return json.loads(
-        build_patch_file_tool()._core(path, old_string=old, new_string=new, session_id=session)
+    return loads_json(
+        tool_core(build_patch_file_tool())(path, old_string=old, new_string=new, session_id=session)
     )
 
 
@@ -78,7 +79,7 @@ def test_reading_a_non_image_resource_file_is_refused_and_licenses_nothing(proje
     # No license is granted, and the follow-up overwrite is refused by the
     # binary gate before the license even matters.
     assert read_state.licensed(SESSION, archive) is None
-    refused = json.loads(_write(SESSION, "bundle.zip", "not an archive any more"))
+    refused = loads_json(_write(SESSION, "bundle.zip", "not an archive any more"))
     assert "binary" in refused["error"]
     assert archive.read_bytes() == raw
 
@@ -91,7 +92,7 @@ def test_reading_an_undecodable_image_reports_an_error_and_licenses_nothing(proj
 
     assert out["error"] == "read_image_failed"
     assert read_state.licensed(SESSION, image) is None
-    refused = json.loads(_write(SESSION, "logo.png", "not an image any more"))
+    refused = loads_json(_write(SESSION, "logo.png", "not an image any more"))
     assert "binary" in refused["error"]
     assert image.read_bytes() == PNG_BYTES
 
@@ -116,7 +117,7 @@ def test_writing_a_resource_file_is_refused_even_when_it_was_read_before(project
     assert read_state.licensed(SESSION, image) is None
 
     # …and the overwrite is refused by the binary gate.
-    out = json.loads(_write(SESSION, "photo.png", "hello"))
+    out = loads_json(_write(SESSION, "photo.png", "hello"))
     assert "binary" in out["error"]
     assert image.read_bytes() == PNG_BYTES
 
@@ -130,13 +131,13 @@ def test_a_utf16_file_round_trips_in_utf16(project):
     assert "值" in read["content"]
 
     # Read → overwrite keeps UTF-16 (BOM + codec), not UTF-8.
-    assert json.loads(_write(SESSION, "app.config", "setting=新值\n"))["success"] is True
+    assert loads_json(_write(SESSION, "app.config", "setting=新值\n"))["success"] is True
     data = config.read_bytes()
     assert data.startswith(codecs.BOM_UTF16_LE)
     assert data.decode("utf-16") == "setting=新值\n"
 
     # …and the second overwrite still knows the codec (license carried it).
-    assert json.loads(_write(SESSION, "app.config", "setting=再改\n"))["success"] is True
+    assert loads_json(_write(SESSION, "app.config", "setting=再改\n"))["success"] is True
     assert config.read_bytes().decode("utf-16") == "setting=再改\n"
 
 
@@ -160,7 +161,7 @@ def test_a_big_endian_utf16_file_stays_big_endian(project):
     read = _read(SESSION, "be.config")
     assert "ключ" in read["content"]
 
-    assert json.loads(_write(SESSION, "be.config", "ключ=новое\n"))["success"] is True
+    assert loads_json(_write(SESSION, "be.config", "ключ=новое\n"))["success"] is True
     data = cfg.read_bytes()
     assert data.startswith(codecs.BOM_UTF16_BE)
     assert data.decode("utf-16-be")[1:] == "ключ=новое\n"
@@ -171,7 +172,7 @@ def test_a_utf8_bom_file_keeps_its_bom(project):
     script.write_bytes(codecs.BOM_UTF8 + b"echo hi\n")
 
     _read(SESSION, "run.sh")
-    assert json.loads(_write(SESSION, "run.sh", "echo hello\n"))["success"] is True
+    assert loads_json(_write(SESSION, "run.sh", "echo hello\n"))["success"] is True
 
     assert script.read_bytes() == codecs.BOM_UTF8 + b"echo hello\n"
 
@@ -194,7 +195,7 @@ def test_appending_into_a_utf16_file_is_refused(project):
     notes = project / "log16.txt"
     notes.write_bytes("line-1\n".encode("utf-16"))
 
-    out = json.loads(_write(SESSION, "log16.txt", "line-2\n", append=True))
+    out = loads_json(_write(SESSION, "log16.txt", "line-2\n", append=True))
 
     assert "append" in out["error"]
     assert "utf-16" in out["error"]
@@ -205,14 +206,14 @@ def test_appending_into_a_binary_file_is_refused(project):
     blob = project / "data.bin"
     blob.write_bytes(b"\x00\x01\x02")
 
-    out = json.loads(_write(SESSION, "data.bin", "text", append=True))
+    out = loads_json(_write(SESSION, "data.bin", "text", append=True))
 
     assert "binary" in out["error"]
     assert blob.read_bytes() == b"\x00\x01\x02"
 
 
 def test_a_new_file_is_utf8_and_a_binary_sibling_is_untouched(project):
-    assert json.loads(_write(SESSION, "fresh.txt", "plain\n"))["success"] is True
+    assert loads_json(_write(SESSION, "fresh.txt", "plain\n"))["success"] is True
     assert (project / "fresh.txt").read_bytes() == b"plain\n"
 
     image = project / "keep.png"

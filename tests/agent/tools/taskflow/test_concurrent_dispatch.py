@@ -8,6 +8,7 @@ in-flight spawn count never exceeds the cap, and a cap of 1 restores the
 historical sequential behaviour exactly.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 from pathlib import Path
 
@@ -42,7 +43,7 @@ async def _seed_flow_with_fanout(flow_id: str, dependents: int) -> None:
     steps = [_step("step-root", "dispatched", child=_ROOT_CHILD)]
     for index in range(1, dependents + 1):
         steps.append(_step(f"step-{index}", "blocked", depends_on=["step-root"]))
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="fan-out probe",
@@ -84,7 +85,7 @@ async def test_fan_out_persists_every_child_key(isolated_db: Path, monkeypatch):
     # peak is what proves concurrency (the cap itself is pinned separately).
     monkeypatch.setitem(TASKFLOW_INFRA, "max_parallel_dispatch", 3)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-wave",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -112,7 +113,7 @@ async def test_the_wave_respects_max_parallel_dispatch(isolated_db: Path, monkey
     monkeypatch.setattr(_dispatch, "dispatch_child", fake)
     monkeypatch.setitem(TASKFLOW_INFRA, "max_parallel_dispatch", 2)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-cap",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -132,7 +133,7 @@ async def test_a_cap_of_one_is_the_sequential_behaviour(isolated_db: Path, monke
     monkeypatch.setattr(_dispatch, "dispatch_child", fake)
     monkeypatch.setitem(TASKFLOW_INFRA, "max_parallel_dispatch", 1)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-serial",
         child_session_key=_ROOT_CHILD,
         result="root done",

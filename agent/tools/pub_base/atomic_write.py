@@ -289,8 +289,10 @@ def _unlink_temp(tmp_path: Path) -> None:
     """
     with contextlib.suppress(OSError):
         os.chmod(tmp_path, stat.S_IWRITE)
-    with contextlib.suppress(OSError):
+    try:
         tmp_path.unlink()
+    except OSError as exc:
+        logger.debug("atomic-write temp cleanup failed for {}: {}", tmp_path, exc)
 
 
 def _create_temp_at(dir_fd: int) -> tuple[str, int]:

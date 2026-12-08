@@ -8,6 +8,7 @@ that, one logical step would get two live children (double work, two completions
 racing to resume the same step).
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 from pathlib import Path
 
@@ -38,7 +39,7 @@ def _step(step_id: str, status: str, *, child: str = "", depends_on: list[str] |
 
 
 async def _seed(flow_id: str) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="double dispatch probe",
@@ -66,13 +67,13 @@ async def test_two_resumes_unlock_the_dependent_once(isolated_db: Path, monkeypa
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake)
 
     out_a, out_b = await asyncio.gather(
-        taskflow_resume.coroutine(
+        tool_coroutine(taskflow_resume)(
             flow_id="flow-nd",
             child_session_key=_CHILD_A,
             result="a done",
             session_id=_SESSION,
         ),
-        taskflow_resume.coroutine(
+        tool_coroutine(taskflow_resume)(
             flow_id="flow-nd",
             child_session_key=_CHILD_B,
             result="b done",
@@ -98,7 +99,7 @@ async def test_a_second_dispatch_of_a_running_step_is_refused(isolated_db: Path,
     """The manual door agrees: a dispatched step cannot be dispatched again."""
     from agent.tools.taskflow.tools.taskflow_dispatch import taskflow_dispatch
 
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-nd2",
         description="manual dispatch probe",
@@ -118,7 +119,7 @@ async def test_a_second_dispatch_of_a_running_step_is_refused(isolated_db: Path,
 
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake)
 
-    first = await taskflow_dispatch.coroutine(
+    first = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-nd2", step_ids=["step-a", "step-b"], session_id=_SESSION
     )
 
@@ -126,7 +127,7 @@ async def test_a_second_dispatch_of_a_running_step_is_refused(isolated_db: Path,
     assert len(spawned) == 2
 
     # A second dispatch of the same ids is refused BEFORE any spawn.
-    second = await taskflow_dispatch.coroutine(
+    second = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-nd2", step_ids=["step-a"], session_id=_SESSION
     )
 
@@ -140,7 +141,7 @@ async def test_two_concurrent_manual_dispatches_spawn_once(isolated_db: Path, mo
     """The flow-local lock serializes two manual dispatchers on the same step."""
     from agent.tools.taskflow.tools.taskflow_dispatch import taskflow_dispatch
 
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-nd3",
         description="concurrent manual dispatch probe",
@@ -159,8 +160,12 @@ async def test_two_concurrent_manual_dispatches_spawn_once(isolated_db: Path, mo
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake)
 
     first, second = await asyncio.gather(
-        taskflow_dispatch.coroutine(flow_id="flow-nd3", step_ids=["step-a"], session_id=_SESSION),
-        taskflow_dispatch.coroutine(flow_id="flow-nd3", step_ids=["step-a"], session_id=_SESSION),
+        tool_coroutine(taskflow_dispatch)(
+            flow_id="flow-nd3", step_ids=["step-a"], session_id=_SESSION
+        ),
+        tool_coroutine(taskflow_dispatch)(
+            flow_id="flow-nd3", step_ids=["step-a"], session_id=_SESSION
+        ),
     )
 
     outcomes = (first, second)

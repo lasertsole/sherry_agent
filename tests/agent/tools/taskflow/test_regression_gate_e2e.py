@@ -13,6 +13,8 @@ coverage beyond a cross-session stale row:
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 from pathlib import Path
@@ -39,7 +41,7 @@ COMMAND = f"{sys.executable} -m pytest test_beta.py -q -p no:cacheprovider"
 
 
 @pytest.fixture()
-def project(tmp_path: Path) -> Path:
+def project(tmp_path: Path) -> Iterator[Path]:
     root = tmp_path / "project"
     root.mkdir()
     (root / "alpha.py").write_text("def value():\n    return 1\n", encoding="utf-8")
@@ -57,7 +59,7 @@ def project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "enabled", True)
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "reverify_timeout_s", 30)
@@ -123,7 +125,7 @@ async def test_s2_alone_misses_a_cross_file_break(
     _break_alpha(project)
     mark_evidence_stale("alpha.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out, out
     summary = collect_evidence_summary(session_key=CHILD_A) or ""
@@ -141,7 +143,7 @@ async def test_s3_replays_the_command_and_detects_the_cross_file_break(
     _break_alpha(project)
     mark_evidence_stale("alpha.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Finish gate rejected: confirmed regression"), out
     assert "[broken]" in out
@@ -165,7 +167,7 @@ async def test_s3_unmarks_a_stale_false_positive(
     mark_evidence_stale("test_beta.py", CHILD_B)
     assert "[stale]" in (collect_evidence_summary(session_key=CHILD_A) or "")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out, out
     summary = collect_evidence_summary(session_key=CHILD_A) or ""

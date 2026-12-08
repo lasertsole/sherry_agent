@@ -46,7 +46,8 @@ def captured_records(monkeypatch):
 
     messages: list[str] = []
     sink_id = logger.add(lambda message: messages.append(message), level="DEBUG")
-    monkeypatch.setattr(logger._core, "patcher", redact_record)
+    # loguru keeps its patcher hook on a private core object (no public API).
+    monkeypatch.setattr(getattr(logger, "_core"), "patcher", redact_record)
     try:
         yield messages
     finally:
@@ -137,9 +138,10 @@ class _StubClient:
 
 
 def _qq_channel(client: _StubClient):
+    from bus.core import MessageBus
     from plugins.channels.qq.core import QQChannel
 
-    channel = QQChannel({"enabled": True, "app_id": "x", "secret": "y"}, bus=None)
+    channel = QQChannel({"enabled": True, "app_id": "x", "secret": "y"}, bus=MessageBus())
     channel._client = client
     return channel
 

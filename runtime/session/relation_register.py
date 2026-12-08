@@ -51,7 +51,7 @@ class RelationManager(SessionRegister):
     def unregister_websocket_by_websocket(self, websocket: WebSocketAdapter):
         try:
             with self._rm_lock:
-                session_id: str = self.websocket_id_to_session_id.pop(websocket.id, None)
+                session_id: str | None = self.websocket_id_to_session_id.pop(websocket.id, None)
                 self.websocket_id_to_ws.pop(websocket.id, None)
                 if session_id:
                     bag = self.session_id_to_websocket_ids.get(session_id)
@@ -78,7 +78,7 @@ class RelationManager(SessionRegister):
         try:
             with self._rm_lock:
                 self.websocket_id_to_ws.pop(websocket_id, None)
-                session_id: str = self.websocket_id_to_session_id.pop(websocket_id, None)
+                session_id: str | None = self.websocket_id_to_session_id.pop(websocket_id, None)
                 if session_id:
                     bag = self.session_id_to_websocket_ids.get(session_id)
                     if bag is not None:
@@ -101,9 +101,9 @@ class RelationManager(SessionRegister):
         try:
             with self._rm_lock:
                 self.session_id_to_websocket_ids.pop(session_id, None)
-                websocket_id: str = self.session_id_to_websocket_id.pop(session_id, None)
-                self.websocket_id_to_session_id.pop(websocket_id, None)
+                websocket_id: str | None = self.session_id_to_websocket_id.pop(session_id, None)
                 if websocket_id:
+                    self.websocket_id_to_session_id.pop(websocket_id, None)
                     self.websocket_id_to_ws.pop(websocket_id, None)
                 # Any OTHER socket of the same session also loses its socket id
                 # mapping (the bag is gone, so broadcasts can no longer reach it).
@@ -132,7 +132,7 @@ class RelationManager(SessionRegister):
     def get_websocket_by_session_id(self, session_id: str) -> WebSocketAdapter | None:
         try:
             with self._rm_lock:
-                websocket_id: str = self.session_id_to_websocket_id.get(session_id, None)
+                websocket_id: str | None = self.session_id_to_websocket_id.get(session_id, None)
                 if websocket_id:
                     return self.websocket_id_to_ws.get(websocket_id, None)
         except Exception:
@@ -194,7 +194,7 @@ class RelationManager(SessionRegister):
     def unregister_channel_chat_by_channel_chat_id(self, channel_id: str, chat_id: str):
         try:
             with self._rm_lock:
-                session_id: str = self.channel_chat_id_to_session_id.pop(
+                session_id: str | None = self.channel_chat_id_to_session_id.pop(
                     (channel_id, chat_id), None
                 )
                 if session_id:
@@ -222,7 +222,7 @@ class RelationManager(SessionRegister):
             logger.exception(f"get_channel_chat_id_by_session_id failed: session_id={session_id}")
         return None
 
-    def clear_session(self, session_id: str):
+    def clear_session(self, session_id: str) -> bool:
         try:
             with self._rm_lock:
                 bag = self.session_id_to_websocket_ids.pop(session_id, None)
@@ -235,6 +235,8 @@ class RelationManager(SessionRegister):
                     self.websocket_id_to_ws.pop(ws_id, None)
         except Exception:
             logger.exception(f"clear_session failed: session_id={session_id}")
+            return False
+        return True
 
 
 relation_register = RelationManager()

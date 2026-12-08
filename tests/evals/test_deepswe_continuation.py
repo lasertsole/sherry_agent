@@ -171,8 +171,6 @@ def test_path_denial_markers_cover_the_three_guards():
 @pytest.mark.asyncio
 async def test_run_task_clears_session_timer_on_setup_failure(tmp_path, monkeypatch):
     """An aborted task must not leave the heartbeat timer firing forever."""
-    from types import SimpleNamespace
-
     from evals import external_bench
     from runtime import timer_call_register
 
@@ -184,12 +182,18 @@ async def test_run_task_clears_session_timer_on_setup_failure(tmp_path, monkeypa
     monkeypatch.setattr(external_bench, "extract_workdir", _boom)
     monkeypatch.setattr(timer_call_register, "clear_session", cleared.append)
 
-    task = SimpleNamespace(
+    from evals.deepswe.instances import Task
+
+    task = Task(
         task_id="timer-leak-demo",
+        task_dir=tmp_path,
         repo="example/repo",
         base_commit="a" * 40,
         language="typescript",
         image="task:tag",
+        verifier_timeout_s=1.0,
+        verifier_network="none",
+        build_timeout_s=1.0,
         instruction="Fix the bug.",
     )
     result, _payload = await suite._run_task(

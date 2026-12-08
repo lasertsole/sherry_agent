@@ -12,10 +12,13 @@ channel.
 
 import asyncio
 import contextlib
+from typing import Any, cast
 
 import pytest
 from pub.types.bus import InboundMessage, OutboundMessage
 
+from bus import MessageBus
+from channels.base import BaseChannel
 from channels.manager import ChannelManager
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -38,33 +41,43 @@ class _FakeBus:
 
 
 class _FakeChannel:
-    def __init__(self, name):
+    def __init__(self, name: str):
         self.name = name
-        self.sent: list[object] = []
+        self.sent: list[OutboundMessage] = []
 
-    async def send(self, msg):
+    async def send(self, msg: OutboundMessage) -> None:
         self.sent.append(msg)
 
 
-def _make_manager(bus, *, inbound_consumer=None, outbound_consumer=None, channels=("qq",)):
+def _make_manager(
+    bus: _FakeBus,
+    *,
+    inbound_consumer=None,
+    outbound_consumer=None,
+    channels=("qq",),
+) -> tuple[ChannelManager, dict[str, _FakeChannel]]:
     manager = ChannelManager.__new__(ChannelManager)
-    manager._bus = bus
-    manager._channels = {name: _FakeChannel(name) for name in channels}
-    manager._config = {name: {} for name in channels}
+    fake_channels: dict[str, _FakeChannel] = {name: _FakeChannel(name) for name in channels}
+    # Test-double boundary: the manager's private slots are typed against the
+    # production MessageBus/BaseChannel, but these loops only need the fakes'
+    # consume/send methods.
+    manager._bus = cast("MessageBus", bus)
+    manager._channels = cast("dict[str, BaseChannel]", fake_channels)
+    manager._config = cast("dict[str, str]", {name: {} for name in channels})
     manager._inbound_consumer = inbound_consumer
     manager._outbound_consumer = outbound_consumer
-    return manager
+    return manager, fake_channels
 
 
-def _inbound_msg(channel="qq"):
+def _inbound_msg(channel: str = "qq") -> InboundMessage:
     return InboundMessage(channel=channel, chat_id="c1", content="hi", sender_id="u1")
 
 
-def _outbound_msg(channel="qq"):
+def _outbound_msg(channel: str = "qq") -> OutboundMessage:
     return OutboundMessage(channel=channel, chat_id="c1", content="reply")
 
 
-async def _run_until(task, predicate, *, timeout=2.0):
+async def _run_until(task: asyncio.Task[Any], predicate, *, timeout: float = 2.0) -> None:
     try:
         for _ in range(int(timeout / 0.02)):
             await asyncio.sleep(0.02)
@@ -86,13 +99,13 @@ class TestSingleConsumer:
 
 class TestInboundRouting:
     def test_inbound_routes_to_msg_channel_only(self):
-        calls: list[tuple[object, object]] = []
+        calls: list[tuple[InboundMessage, BaseChannel]] = []
 
-        async def _consumer(msg, channel):
+        async def _consumer(msg: InboundMessage, channel: BaseChannel) -> None:
             calls.append((msg, channel))
 
         bus = _FakeBus(inbound=[_inbound_msg("qq")])
-        manager = _make_manager(bus, inbound_consumer=_consumer, channels=("qq", "other"))
+        manager, _ = _make_manager(bus, inbound_consumer=_consumer, channels=("qq", "other"))
 
         async def _scenario():
             await _run_until(
@@ -107,13 +120,13 @@ class TestInboundRouting:
         assert channel.name == "qq"  # not broadcast to "other"
 
     def test_inbound_unknown_channel_is_dropped(self):
-        calls: list[tuple[object, object]] = []
+        calls: list[tuple[InboundMessage, BaseChannel]] = []
 
-        async def _consumer(msg, channel):
+        async def _consumer(msg: InboundMessage, channel: BaseChannel) -> None:
             calls.append((msg, channel))
 
         bus = _FakeBus(inbound=[_inbound_msg("ghost")])
-        manager = _make_manager(bus, inbound_consumer=_consumer, channels=("qq",))
+        manager, _ = _make_manager(bus, inbound_consumer=_consumer, channels=("qq",))
 
         async def _scenario():
             await _run_until(
@@ -128,7 +141,7 @@ class TestInboundRouting:
 
     def test_no_registered_inbound_consumer_means_no_calls(self):
         bus = _FakeBus(inbound=[_inbound_msg()])
-        manager = _make_manager(bus)  # consumer left None
+        manager, _ = _make_manager(bus)  # consumer left None
 
         async def _scenario():
             task = asyncio.create_task(manager._inbound_consume_loop())
@@ -142,15 +155,15 @@ class TestInboundRouting:
 
 class TestOutboundDispatch:
     def test_send_called_exactly_once_and_consumer_only_for_target(self):
-        consumer_calls: list[tuple[object, object]] = []
+        consumer_calls: list[tuple[OutboundMessage, BaseChannel]] = []
 
-        async def _consumer(msg, channel):
+        async def _consumer(msg: OutboundMessage, channel: BaseChannel) -> None:
             consumer_calls.append((msg, channel))
 
         bus = _FakeBus(outbound=[_outbound_msg("qq")])
-        manager = _make_manager(bus, outbound_consumer=_consumer, channels=("qq", "other"))
-        qq = manager._channels["qq"]
-        other = manager._channels["other"]
+        manager, fakes = _make_manager(bus, outbound_consumer=_consumer, channels=("qq", "other"))
+        qq = fakes["qq"]
+        other = fakes["other"]
 
         async def _scenario():
             await _run_until(
@@ -169,13 +182,13 @@ class TestOutboundDispatch:
     def test_consumer_exception_is_fail_open_and_delivery_still_happens(self):
         consumer_calls: list[str] = []
 
-        async def _consumer(msg, channel):
+        async def _consumer(msg: OutboundMessage, channel: BaseChannel) -> None:
             consumer_calls.append(channel.name)
             raise RuntimeError("consumer boom")
 
         bus = _FakeBus(outbound=[_outbound_msg("qq")])
-        manager = _make_manager(bus, outbound_consumer=_consumer)
-        qq = manager._channels["qq"]
+        manager, fakes = _make_manager(bus, outbound_consumer=_consumer)
+        qq = fakes["qq"]
 
         async def _scenario():
             await _run_until(
@@ -190,7 +203,7 @@ class TestOutboundDispatch:
 
     def test_unknown_channel_is_dropped_without_send(self):
         bus = _FakeBus(outbound=[_outbound_msg("ghost")])
-        manager = _make_manager(bus)
+        manager, fakes = _make_manager(bus)
 
         async def _scenario():
             await _run_until(
@@ -201,4 +214,4 @@ class TestOutboundDispatch:
 
         with pytest.raises(AssertionError):
             asyncio.run(_scenario())
-        assert manager._channels["qq"].sent == []
+        assert fakes["qq"].sent == []

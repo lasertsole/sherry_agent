@@ -1,4 +1,4 @@
-"""Graph wrapper package.
+"""Graph wrapper package — public interface.
 
 Houses the ordered, pluggable guards that wrap the compiled agent graph:
 
@@ -6,8 +6,16 @@ Houses the ordered, pluggable guards that wrap the compiled agent graph:
 - ``agent.wrapper.context_limit`` — context-window budget guard.
 - ``agent.wrapper.registry`` — process-global wrapper-chain registry.
 
-Every public name of the three modules is re-exported here so callers can
-import from the package directly.
+Public interface contract:
+    External modules must import from ``agent.wrapper`` (this ``__init__``)
+    only. The three implementation modules above are private; importing them
+    directly (e.g. ``from agent.wrapper.registry import apply_graph_wrappers``)
+    violates the ``public interface only`` import-linter contract. Their own
+    names may import each other freely.
+
+Every public name of the three modules is re-exported below and listed in
+``__all__``. Names prefixed with ``_`` are kept only for existing callers and
+are not part of the supported interface.
 """
 
 from agent.wrapper.context_limit import (

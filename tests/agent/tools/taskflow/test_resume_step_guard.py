@@ -6,6 +6,7 @@ step stayed ready — a silent no-op the caller could not detect.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import importlib
 
@@ -34,12 +35,13 @@ async def _seed(flow_id: str, steps: list[dict]) -> None:
 async def test_resume_with_an_undispatched_step_id_is_refused(isolated_db):
     await _seed("f-ready", [new_step("s1", "do it")])
 
-    out = await resume_mod.taskflow_resume.coroutine(
+    out = await tool_coroutine(resume_mod.taskflow_resume)(
         flow_id="f-ready", step_id="s1", result="done", session_id=_SESSION
     )
 
     assert "has not been dispatched" in out
     flow = await store_sqlite.get_flow("f-ready", _SESSION)
+    assert flow is not None
     assert flow["state"]["results"] == []
     assert flow["state"]["steps"][0]["status"] == StepStatus.READY.value
 
@@ -48,7 +50,7 @@ async def test_resume_with_an_undispatched_step_id_is_refused(isolated_db):
 async def test_resume_with_an_unknown_step_id_is_refused(isolated_db):
     await _seed("f-unknown", [new_step("s1", "do it", status=StepStatus.DISPATCHED)])
 
-    out = await resume_mod.taskflow_resume.coroutine(
+    out = await tool_coroutine(resume_mod.taskflow_resume)(
         flow_id="f-unknown", step_id="nope", result="done", session_id=_SESSION
     )
 
@@ -61,7 +63,7 @@ async def test_resume_with_a_mismatched_child_key_is_refused(isolated_db):
     dispatched["child_session_key"] = "agent:main:subagent:child-1"
     await _seed("f-mismatch", [dispatched])
 
-    out = await resume_mod.taskflow_resume.coroutine(
+    out = await tool_coroutine(resume_mod.taskflow_resume)(
         flow_id="f-mismatch",
         step_id="s1",
         child_session_key="agent:main:subagent:child-2",
@@ -77,10 +79,11 @@ async def test_resume_with_a_mismatched_child_key_is_refused(isolated_db):
 async def test_resume_with_a_dispatched_step_id_is_accepted(isolated_db):
     await _seed("f-ok", [new_step("s1", "do it", status=StepStatus.DISPATCHED)])
 
-    out = await resume_mod.taskflow_resume.coroutine(
+    out = await tool_coroutine(resume_mod.taskflow_resume)(
         flow_id="f-ok", step_id="s1", result="done", session_id=_SESSION
     )
 
     assert "Error" not in out, out
     flow = await store_sqlite.get_flow("f-ok", _SESSION)
+    assert flow is not None
     assert flow["state"]["steps"][0]["status"] == StepStatus.DONE.value

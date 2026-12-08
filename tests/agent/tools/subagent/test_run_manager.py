@@ -100,6 +100,7 @@ class TestMarkRunPausedAfterYield:
             task="test",
         )
         updated = mark_run_paused_after_yield(run.run_id)
+        assert updated is not None
         assert updated.execution.status == ExecutionStatus.INTERRUPTED
 
     def test_pause_missing(self):
@@ -115,6 +116,7 @@ class TestMarkRunRunning:
         )
         mark_run_paused_after_yield(run.run_id)
         updated = mark_run_running(run.run_id)
+        assert updated is not None
         assert updated.execution.status == ExecutionStatus.RUNNING
 
     def test_pending_to_running_stamps_started_at(self):
@@ -127,6 +129,7 @@ class TestMarkRunRunning:
         assert run.execution.started_at is None
 
         updated = mark_run_running(run.run_id)
+        assert updated is not None
         assert updated.execution.status == ExecutionStatus.RUNNING
         assert updated.execution.started_at is not None
 
@@ -137,9 +140,11 @@ class TestMarkRunRunning:
             task="test",
         )
         first = mark_run_running(run.run_id)
+        assert first is not None
         started_at = first.execution.started_at
 
         second = mark_run_running(run.run_id)
+        assert second is not None
         assert second.execution.status == ExecutionStatus.RUNNING
         assert second.execution.started_at == started_at
 
@@ -151,6 +156,7 @@ class TestMarkRunRunning:
         )
         complete_run(run.run_id, RunOutcome(status=RunOutcomeStatus.KILLED))
         updated = mark_run_running(run.run_id)
+        assert updated is not None
         assert updated.execution.status == ExecutionStatus.TERMINAL
 
     def test_missing(self):
@@ -166,7 +172,9 @@ class TestCompleteRun:
         )
         outcome = RunOutcome(status=RunOutcomeStatus.OK)
         updated = complete_run(run.run_id, outcome, result_text="Done!")
+        assert updated is not None
         assert updated.execution.status == ExecutionStatus.TERMINAL
+        assert updated.execution.outcome is not None
         assert updated.execution.outcome.status == RunOutcomeStatus.OK
         assert updated.completion.result_text == "Done!"
 
@@ -181,6 +189,7 @@ class TestCompleteRun:
             RunOutcome(status=RunOutcomeStatus.OK),
             result_text="x" * 30_000,
         )
+        assert updated is not None
         assert len(updated.completion.result_text or "") < 30_000
         assert "truncated" in (updated.completion.result_text or "")
 
@@ -196,6 +205,7 @@ class TestCompleteRun:
             RunOutcome(status=RunOutcomeStatus.OK),
             result_text="x" * 60_000,
         )
+        assert updated is not None
         assert len(updated.completion.result_text or "") > 49_000
         assert "truncated" in (updated.completion.result_text or "")
 
@@ -207,6 +217,8 @@ class TestCompleteRun:
         )
         outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error="crash")
         updated = complete_run(run.run_id, outcome)
+        assert updated is not None
+        assert updated.execution.outcome is not None
         assert updated.execution.outcome.status == RunOutcomeStatus.ERROR
         assert updated.execution.outcome.error == "crash"
 
@@ -218,6 +230,8 @@ class TestCompleteRun:
         )
         outcome = RunOutcome(status=RunOutcomeStatus.TIMEOUT, error="30s exceeded")
         updated = complete_run(run.run_id, outcome)
+        assert updated is not None
+        assert updated.execution.outcome is not None
         assert updated.execution.outcome.status == RunOutcomeStatus.TIMEOUT
 
     def test_complete_missing(self):

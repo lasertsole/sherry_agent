@@ -29,6 +29,20 @@ class _StubSkillWriter:
     def create_skill(self, name: str, content: str) -> dict[str, Any]:
         return {"success": True, "name": name}
 
+    def write_file(self, name: str, file_path: str, file_content: str) -> dict[str, Any]:
+        return {"success": True}
+
+    def split_oversized_skill(
+        self,
+        main_content: str,
+        target: int,
+        supporting_files: dict[str, str] | None = None,
+    ) -> tuple[str, dict[str, str]]:
+        return main_content, supporting_files or {}
+
+    def umbrella_skill_char_target(self) -> int:
+        return 20_000
+
 
 @pytest.fixture(autouse=True)
 def _clean_registries():

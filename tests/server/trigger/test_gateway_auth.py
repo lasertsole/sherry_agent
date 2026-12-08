@@ -17,8 +17,11 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from robyn import Response, WebSocketAdapter
+from robyn.robyn import QueryParams
 
 from config.features import GATEWAY
 from server.trigger import auth
@@ -41,14 +44,24 @@ class _FakeRequest:
         self.url = SimpleNamespace(path=path)
 
 
-class _RejectableWs:
+class _RejectableWs(WebSocketAdapter):
     """WebSocket double: records close(), serves exactly one frame."""
 
     def __init__(self, params: dict[str, str] | None = None):
-        self.query_params = params or {}
-        self.id = "ws-test"
+        self._query_params = params or {}
+        self._ws_id = "ws-test"
         self.closed = False
         self.sent: list[str] = []
+
+    @property
+    def query_params(self) -> QueryParams:
+        # Robyn wraps query params in a Rust object; the dict double only needs
+        # .get(), so the cast stays at that third-party boundary.
+        return cast(QueryParams, self._query_params)
+
+    @property
+    def id(self) -> str:
+        return self._ws_id
 
     async def close(self) -> None:
         self.closed = True
@@ -96,14 +109,18 @@ def test_check_http_matrix():
         "Origin not allowed",
     )
     # Wrong credential is never accepted.
-    status, _message = auth.check_http("tauri://localhost", "not-the-token", "/sessions")
+    verdict = auth.check_http("tauri://localhost", "not-the-token", "/sessions")
+    assert verdict is not None
+    status, _message = verdict
     assert status == 401
 
 
 def test_check_http_strict_mode_requires_the_token(monkeypatch):
     monkeypatch.setitem(GATEWAY, "require_token", True)
 
-    status, message = auth.check_http("tauri://localhost", None, "/sessions")
+    verdict = auth.check_http("tauri://localhost", None, "/sessions")
+    assert verdict is not None
+    status, message = verdict
     assert status == 401
     assert message == "Token required"
     # The bootstrap endpoint stays reachable so a client can still get one.
@@ -131,6 +148,7 @@ def test_token_matches_rejects_empty_and_falsey():
 
 def test_middleware_refuses_an_unlisted_origin_with_403():
     response = trigger_core.gateway_auth_middleware(_FakeRequest(origin="https://evil.example"))
+    assert isinstance(response, Response)
 
     assert int(response.status_code) == 403
     assert _body(response) == {"success": False, "message": "Origin not allowed"}
@@ -140,6 +158,7 @@ def test_middleware_refuses_a_wrong_token_with_401():
     response = trigger_core.gateway_auth_middleware(
         _FakeRequest(origin="tauri://localhost", token="nope")
     )
+    assert isinstance(response, Response)
 
     assert int(response.status_code) == 401
     assert _body(response)["message"] == "Invalid token"

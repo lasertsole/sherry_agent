@@ -10,6 +10,7 @@ binary agrees with the Python walk.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 import json
 import stat
@@ -145,10 +146,12 @@ def test_matches_are_parsed_into_the_walk_shape(fake_rg, tree):
     result = rg_backend.rg_search(SearchQuery("hit", tree), _state(), binary=_binary())
 
     assert result is not None
-    assert [m["path"] for m in result["matches"]] == [m["path"] for m in result["matches"]]
-    lines = [m["line_number"] for m in result["matches"]]
+    assert [m["path"] for m in not_none(result)["matches"]] == [
+        m["path"] for m in not_none(result)["matches"]
+    ]
+    lines = [m["line_number"] for m in not_none(result)["matches"]]
     assert lines == [4, 2, 7]
-    assert result["matches"][0]["content"] == "second file line"
+    assert not_none(result)["matches"][0]["content"] == "second file line"
     assert result["total_count"] == 3
     assert "truncated" not in result
 
@@ -159,7 +162,7 @@ def test_a_match_line_is_truncated_like_the_walk(fake_rg, tree):
 
     result = rg_backend.rg_search(SearchQuery("hit", tree), _state(), binary=_binary())
 
-    assert all(len(m["content"]) <= 500 for m in result["matches"])
+    assert all(len(m["content"]) <= 500 for m in not_none(result)["matches"])
 
 
 def test_no_match_is_a_complete_scan_not_a_truncated_one(fake_rg, tree):
@@ -170,7 +173,7 @@ def test_no_match_is_a_complete_scan_not_a_truncated_one(fake_rg, tree):
     result = rg_backend.rg_search(SearchQuery("nothing", tree), _state(), binary=_binary())
 
     assert result is not None
-    assert result["matches"] == []
+    assert not_none(result)["matches"] == []
     assert "scan_truncated" not in result
     assert "truncated" not in result
 
@@ -202,7 +205,7 @@ def test_the_watchdog_returns_partial_results_flagged_truncated(fake_rg, tree, m
     assert result is not None, "a hung child must not force the Python fallback"
     assert result["scan_stop_reason"] == "time_budget"
     assert result["scan_truncated"] is True
-    assert result["matches"], "the match collected before the hang must survive"
+    assert not_none(result)["matches"], "the match collected before the hang must survive"
 
 
 def test_the_watchdog_bounds_a_child_that_produces_nothing(fake_rg, tree, monkeypatch):
@@ -216,7 +219,7 @@ def test_the_watchdog_bounds_a_child_that_produces_nothing(fake_rg, tree, monkey
 
     assert result is not None
     assert result["scan_stop_reason"] == "time_budget"
-    assert result["matches"] == []
+    assert not_none(result)["matches"] == []
 
 
 def test_exclusions_travel_as_glob_arguments(fake_rg, tree):
@@ -268,9 +271,9 @@ def test_paging_stops_one_match_past_the_page(fake_rg, tree):
     )
 
     assert result is not None
-    assert len(result["matches"]) == 1
+    assert len(not_none(result)["matches"]) == 1
     assert result["truncated"] is True
-    assert result["matches"][0]["line_number"] == 2
+    assert not_none(result)["matches"][0]["line_number"] == 2
 
 
 @pytest.mark.parametrize(

@@ -42,7 +42,7 @@ class TestResponseHelpers:
     def test_ok_is_200(self):
         resp = ok({"x": "小兰"})
         assert resp.status_code == 200
-        assert "小兰" in resp.description
+        assert json.loads(resp.description) == {"x": "小兰"}
 
     def test_bad_request_shape(self):
         resp = bad_request("Missing field")

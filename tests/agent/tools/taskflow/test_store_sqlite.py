@@ -61,6 +61,7 @@ async def test_create_and_get_roundtrip(isolated_db: Path):
     assert flow["session_id"] == _SESSION
 
     loaded = await store_sqlite.get_flow("flow-1", _SESSION)
+    assert loaded is not None
     assert loaded == flow
 
 
@@ -106,6 +107,7 @@ async def test_update_bumps_revision_and_persists_fields(isolated_db: Path):
 
     # Persisted to disk, not just returned: a fresh connection reads it back.
     loaded = await store_sqlite.get_flow("flow-1", _SESSION)
+    assert loaded is not None
     assert loaded == updated
 
 

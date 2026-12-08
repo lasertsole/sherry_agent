@@ -29,16 +29,17 @@ Covers:
 import asyncio
 import sys
 import types
+from typing import Any
 
 import pytest
 from unittest.mock import MagicMock
 
 # ---- llama_cpp stub (same as test_output_repetition_guard.py) ----
 _llama_stub = types.ModuleType("llama_cpp")
-_llama_stub.Llama = type("Llama", (), {})
+setattr(_llama_stub, "Llama", type("Llama", (), {}))
 sys.modules.setdefault("llama_cpp", _llama_stub)
 _llama_chat_sub = types.ModuleType("llama_cpp.llama_chat_format")
-_llama_chat_sub.Qwen25VLChatHandler = type("Qwen25VLChatHandler", (), {})
+setattr(_llama_chat_sub, "Qwen25VLChatHandler", type("Qwen25VLChatHandler", (), {}))
 sys.modules.setdefault("llama_cpp.llama_chat_format", _llama_chat_sub)
 
 # ---- langchain.agents stubs ----
@@ -48,35 +49,46 @@ sys.modules.setdefault("llama_cpp.llama_chat_format", _llama_chat_sub)
 # OutputRepetitionGuard and the middleware __init__ can be imported
 # without triggering the chain.
 _la_stub = types.ModuleType("langchain.agents")
-_la_stub.AgentState = dict
-_la_stub.create_agent = lambda **kw: None
+setattr(_la_stub, "AgentState", dict)
+setattr(_la_stub, "create_agent", lambda **kw: None)
 sys.modules.setdefault("langchain.agents", _la_stub)
 
 _mw_stub = types.ModuleType("langchain.agents.middleware")
-_mw_stub.AgentMiddleware = type(
+setattr(
+    _mw_stub,
     "AgentMiddleware",
-    (),
-    {
-        "__init__": lambda self, *a, **kw: None,
-    },
+    type(
+        "AgentMiddleware",
+        (),
+        {
+            "__init__": lambda self, *a, **kw: None,
+        },
+    ),
 )
-_mw_stub.AgentState = dict
-_mw_stub.SummarizationMiddleware = type(
+setattr(_mw_stub, "AgentState", dict)
+setattr(
+    _mw_stub,
     "SummarizationMiddleware",
-    (),
-    {
-        "__init__": lambda self, *a, **kw: None,
-    },
+    type(
+        "SummarizationMiddleware",
+        (),
+        {
+            "__init__": lambda self, *a, **kw: None,
+        },
+    ),
 )
 sys.modules.setdefault("langchain.agents.middleware", _mw_stub)
 
 _mw_types_stub = types.ModuleType("langchain.agents.middleware.types")
-_mw_types_stub.ResponseT = type("ResponseT", (), {})
-_mw_types_stub.ModelRequest = type("ModelRequest", (), {})
-_mw_types_stub.ModelResponse = type("ModelResponse", (), {})
-_mw_types_stub.ExtendedModelResponse = type("ExtendedModelResponse", (), {})
-_mw_types_stub.AgentMiddleware = _mw_stub.AgentMiddleware
-_mw_types_stub.AgentState = dict
+for _name, _value in (
+    ("ResponseT", type("ResponseT", (), {})),
+    ("ModelRequest", type("ModelRequest", (), {})),
+    ("ModelResponse", type("ModelResponse", (), {})),
+    ("ExtendedModelResponse", type("ExtendedModelResponse", (), {})),
+    ("AgentMiddleware", getattr(_mw_stub, "AgentMiddleware")),
+    ("AgentState", dict),
+):
+    setattr(_mw_types_stub, _name, _value)
 sys.modules.setdefault("langchain.agents.middleware.types", _mw_types_stub)
 
 # ---- langgraph.runtime stub (add missing ExecutionInfo / ServerInfo) ----
@@ -91,9 +103,8 @@ try:
         _lg_rt.Runtime = type("Runtime", (), {})
 except Exception:
     _lg_rt_stub = types.ModuleType("langgraph.runtime")
-    _lg_rt_stub.ExecutionInfo = type("ExecutionInfo", (), {})
-    _lg_rt_stub.ServerInfo = type("ServerInfo", (), {})
-    _lg_rt_stub.Runtime = type("Runtime", (), {})
+    for _name in ("ExecutionInfo", "ServerInfo", "Runtime"):
+        setattr(_lg_rt_stub, _name, type(_name, (), {}))
     sys.modules.setdefault("langgraph.runtime", _lg_rt_stub)
 
 # ---- agent.middlewares stub (skip __init__.py which imports all middlewares) ----
@@ -107,7 +118,7 @@ sys.modules.setdefault("agent.middlewares", _am_stub)
 import agent as _agent_pkg  # noqa: E402
 
 if not hasattr(_agent_pkg, "middlewares"):
-    _agent_pkg.middlewares = _am_stub
+    setattr(_agent_pkg, "middlewares", _am_stub)
 
 from runtime.session.core import SessionRegister
 from runtime.session.state_register import StateRegisterMeM
@@ -155,7 +166,9 @@ def tool_msg_chunk(
     """Build a ("messages", (AIMessageChunk with tool_call, metadata)) chunk."""
     chunk = AIMessageChunk(
         content="",
-        tool_call_chunks=[{"name": name, "id": tool_id, "args": args}],
+        tool_call_chunks=[
+            {"name": name, "id": tool_id, "args": args, "index": 0, "type": "tool_call_chunk"}
+        ],
     )
     return ("messages", (chunk, {"langgraph_node": "model"}))
 
@@ -168,7 +181,7 @@ def update_chunk(
     return ("updates", {node: {"messages": messages or []}})
 
 
-class MockAgent:
+class _MockAgent:
     """Mock CompiledStateGraph that yields predefined stream chunks."""
 
     def __init__(
@@ -193,6 +206,11 @@ class MockAgent:
 
     async def aupdate_state(self, config=None, values=None, **kwargs):
         return None
+
+
+# Test double for the third-party CompiledStateGraph. Typing the constructor as
+# Any keeps the mock stand-in usable at every wrapper construction site.
+MockAgent: Any = _MockAgent
 
 
 def _collect_stream(wrapper, session_id="s1", stream_mode=None) -> list:

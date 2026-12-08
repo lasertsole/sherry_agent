@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 _METHODS = ("predict", "predict_scores", "rank", "filter")
 
 
-def _bare(cls):
+def _bare[T](cls: type[T]) -> T:
     return cls.__new__(cls)
 
 

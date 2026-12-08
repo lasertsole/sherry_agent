@@ -14,6 +14,8 @@ from langchain_core.tools import tool
 from agent.tools.pub_base import SessionId
 from agent.tools.taskflow import template_store
 
+from ._shared import tool_coroutine
+
 __all__ = [
     "taskflow_load_template",
     "taskflow_save_template",
@@ -84,7 +86,7 @@ async def taskflow_load_template(
         steps.append(step)
     initial_state = {"steps": steps, "results": []}
     label = description or f"from template:{template['name']}"
-    return await taskflow_create.coroutine(
+    return await tool_coroutine(taskflow_create)(
         flow_id=flow_id,
         description=label,
         initial_state=initial_state,

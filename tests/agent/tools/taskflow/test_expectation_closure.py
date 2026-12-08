@@ -18,6 +18,7 @@ Covers the mechanisms added on top of the pre-existing StepJudge tier:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 from typing import Any
@@ -126,7 +127,7 @@ async def test_schema_pass_records_structure_and_marks_done(isolated_db):
     await _seed("flow-schema-ok", [step])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-schema-ok",
         child_session_key="child-1",
@@ -160,7 +161,7 @@ async def test_schema_failure_retries_without_judging(isolated_db, monkeypatch):
     await _seed("flow-schema-retry", [step])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-schema-retry",
         child_session_key="child-1",
@@ -187,7 +188,7 @@ async def test_schema_failure_without_budget_fails_and_keeps_dependents_blocked(
     await _seed("flow-schema-fail", [failing, dependent])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-schema-fail",
         child_session_key="child-1",
@@ -219,7 +220,7 @@ async def test_schema_pass_still_runs_the_judge(isolated_db, monkeypatch):
     await _seed("flow-schema-judge", [step])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-schema-judge",
         child_session_key="child-1",
@@ -252,7 +253,7 @@ async def test_declared_failure_marks_failed_without_judging(isolated_db, monkey
     await _seed("flow-declared-fail", [step, dependent])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-declared-fail",
         child_session_key="child-1",
@@ -276,7 +277,7 @@ async def test_declared_skip_cascades_into_dependents(isolated_db, monkeypatch):
     await _seed("flow-declared-skip", [step, dependent])
 
     tools = _tools()
-    await tools["taskflow_resume"].coroutine(
+    await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-declared-skip",
         child_session_key="child-1",
@@ -298,7 +299,7 @@ async def test_unknown_declared_outcome_is_rejected_before_any_write(isolated_db
     await _seed("flow-bad-outcome", [step])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-bad-outcome",
         child_session_key="child-1",
@@ -322,7 +323,7 @@ async def test_plain_step_behaves_as_before(isolated_db):
     await _seed("flow-plain", [step, dependent])
 
     tools = _tools()
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-plain",
         child_session_key="child-1",
@@ -417,7 +418,7 @@ async def test_run_task_forwards_schema_role_model_and_timeout(isolated_db, monk
     await _seed("flow-forward", [])
 
     tools = _tools()
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         session_id=_SESSION,
         flow_id="flow-forward",
         task="collect findings",
@@ -459,7 +460,7 @@ async def test_run_task_dispatches_bound_upstream_values(isolated_db, monkeypatc
     )
 
     tools = _tools()
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         session_id=_SESSION,
         flow_id="flow-bind",
         task="fix the files",

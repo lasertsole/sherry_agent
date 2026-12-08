@@ -10,7 +10,8 @@ the resume answer's first line never names it).
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+from typing import Any
+
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,7 +28,12 @@ from agent.tools.subagent.announce.delivery import (
     _resolve_builder_status,
 )
 from agent.tools.subagent.types.delivery import DeliveryContext
-from agent.tools.subagent.types.registry import RunOutcome, RunOutcomeStatus
+from agent.tools.subagent.types.registry import (
+    ExecutionState,
+    RunOutcome,
+    RunOutcomeStatus,
+    SubagentRunRecord,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -39,16 +45,18 @@ def _clear_resume_notes():
     delivery_mod._RESUME_BLOCKED.clear()
 
 
-def _run(status: RunOutcomeStatus, *, run_id: str = "run-1") -> SimpleNamespace:
-    return SimpleNamespace(
+def _run(status: RunOutcomeStatus, *, run_id: str = "run-1") -> SubagentRunRecord:
+    return SubagentRunRecord(
         run_id=run_id,
+        requester_session_key="agent:main:session:user1",
         child_session_key="agent:main:subagent:c1",
-        execution=SimpleNamespace(outcome=RunOutcome(status=status)),
+        task="test task",
+        execution=ExecutionState(outcome=RunOutcome(status=status)),
     )
 
 
-def _ctx(**overrides) -> DeliveryContext:
-    defaults = dict(
+def _ctx(**overrides: Any) -> DeliveryContext:
+    defaults: dict[str, Any] = dict(
         requester_session_key="agent:main:session:user1",
         child_session_key="agent:main:subagent:child",
         child_label="worker-1",

@@ -26,7 +26,7 @@ import subprocess
 import sys
 import types
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -36,7 +36,7 @@ import pytest
 # need the real registry.
 _real_registry = sys.modules.get("channels.registry")
 _registry_stub = types.ModuleType("channels.registry")
-_registry_stub.discover_all = lambda: {}
+setattr(_registry_stub, "discover_all", lambda: {})
 sys.modules["channels.registry"] = _registry_stub
 try:
     from channels.manager import ChannelManager  # noqa: E402
@@ -129,9 +129,12 @@ class FakeLoop:
 def make_manager(event_loop) -> ChannelManager:
     """Build a ChannelManager without touching config files or plugin discovery."""
     manager = object.__new__(ChannelManager)
-    manager._bus = FakeBus()
-    manager._channels = {"fake": FakeChannel()}
-    manager._config = {"fake": {}}
+    # Test-double boundary: the manager's private slots are typed against the
+    # production MessageBus/BaseChannel; these fakes only implement the pieces
+    # the lifecycle code exercises.
+    manager._bus = cast("Any", FakeBus())
+    manager._channels = cast("Any", {"fake": FakeChannel()})
+    manager._config = cast("Any", {"fake": {}})
     manager._event_loop = event_loop
     manager._dispatch_task = None
     manager._inbound_consumer = None
@@ -225,7 +228,7 @@ class TestStartService:
         real_loop = asyncio.new_event_loop()
         try:
             manager = make_manager(real_loop)
-            fake_channel = manager._channels["fake"]
+            fake_channel = cast("FakeChannel", manager._channels["fake"])
 
             manager.start_service()
             assert not fake_channel.started, "start_service must not execute tasks itself"

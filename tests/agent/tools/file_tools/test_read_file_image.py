@@ -1,9 +1,9 @@
 """read_file's native image branch (ZCode-style vision read)."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import loads_json
 
 import io
-import json
 
 import pytest
 from PIL import Image
@@ -80,7 +80,7 @@ def test_oversized_image_is_refused(image_root, monkeypatch):
 
     result = build_read_file_tool()._core("photo.png", session_id="img-session")
 
-    payload = json.loads(result)
+    payload = loads_json(result)
     assert payload["error"] == "read_image_input_too_large"
 
 

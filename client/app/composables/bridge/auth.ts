@@ -14,6 +14,7 @@
  */
 
 import { fetchApiRaw } from '../requestApi';
+import { logUtil } from '~/utils/log';
 
 /**
  * The signed-in account as the backend reports it.
@@ -151,7 +152,8 @@ export async function fetchMe(): Promise<AuthUser | null> {
   try {
     const payload = await authRequest('/auth/me', 'get');
     return (payload.user as AuthUser) ?? null;
-  } catch {
+  } catch (e) {
+    logUtil.e('[auth] fetchMe failed:', e);
     return null;
   }
 }

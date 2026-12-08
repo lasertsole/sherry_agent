@@ -30,7 +30,7 @@ _MODULE_MAP = {
     "build_reranker_model": ".reranker_model",
 }
 
-__all__ = list(_MODULE_MAP.keys())
+__all__ = list(_MODULE_MAP)  # pyright: ignore[reportUnsupportedDunderAll] — lazy via __getattr__
 
 
 def __getattr__(name: str) -> Any:
@@ -44,4 +44,4 @@ def __getattr__(name: str) -> Any:
 
 
 def __dir__() -> list[str]:
-    return __all__
+    return list(__all__)

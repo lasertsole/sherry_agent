@@ -18,6 +18,9 @@ The run_task dispatcher is the shared module-level seam
 here: the real spawn pipeline is never invoked.
 """
 
+from tests.agent.tools._helpers import json_schema
+from tests.agent.tools._helpers import meta
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import sys
 from pathlib import Path
@@ -86,14 +89,14 @@ def test_builder_returns_tools_in_pinned_order():
         "taskflow",
         "taskflow_inspect",
     ]
-    assert all(t.metadata.get("scope") == "main_only" for t in tools)
+    assert all(meta(t).get("scope") == "main_only" for t in tools)
 
 
 def test_read_only_taskflow_tools_declare_idempotent_true():
     """Given the taskflow family, When built, Then pure reporting tools hash."""
     tools = {t.name: t for t in build_taskflow_tools()}
     for name in READ_ONLY_TASKFLOW_TOOLS:
-        assert tools[name].metadata["idempotent"] is True, name
+        assert meta(tools[name])["idempotent"] is True, name
 
 
 def test_side_effecting_taskflow_tools_declare_idempotent_false():
@@ -103,11 +106,12 @@ def test_side_effecting_taskflow_tools_declare_idempotent_false():
     for name, tool in tools.items():
         if name in READ_ONLY_TASKFLOW_TOOLS:
             continue
-        assert tool.metadata["idempotent"] is False, name
+        assert meta(tool)["idempotent"] is False, name
 
 
 def test_taskflow_idempotency_metadata_survives_repeated_builds():
     """Given repeated builds, When merging metadata, Then no key is dropped."""
+    tools: dict = {}
     for _ in range(2):
         tools = {t.name: t for t in build_taskflow_tools()}
     action_idempotency = {
@@ -132,9 +136,9 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         # legitimate and order-dependent (any earlier test that builds the real
         # tool list leaves it on the module-level singleton), so compare the
         # declared contract exactly and merely allow those defaults on top.
-        extras = set(tool.metadata) - set(expected)
+        extras = set(meta(tool)) - set(expected)
         assert extras <= {"destructive", "high_risk"}, (name, extras)
-        assert {key: tool.metadata[key] for key in expected} == expected, name
+        assert {key: meta(tool)[key] for key in expected} == expected, name
 
 
 def test_every_registered_tool_documents_its_actions():
@@ -148,7 +152,7 @@ def test_every_registered_tool_documents_its_actions():
     for tool in build_taskflow_tools():
         description = (tool.description or "").strip()
         assert description, f"{tool.name} has no description"
-        schema = tool.args_schema.model_json_schema() if tool.args_schema else {}
+        schema = json_schema(tool.args_schema) if tool.args_schema else {}
         action_field = schema.get("properties", {}).get("action") or {}
         for value in action_field.get("enum") or []:
             documented = value in action_field.get("description", "") or value in description
@@ -185,19 +189,19 @@ def test_full_chain_create_run_resume_finish_across_restart(
     tools = _tool_map()
 
     async def phase1() -> None:
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id="flow-1", description="demo chain"
         )
         assert "flow-1" in out
         assert "revision=1" in out
 
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id="flow-1", task="collect data", session_id=_SESSION
         )
         assert "child-1" in out
         assert "step" in out
 
-        out = await tools["taskflow_resume"].coroutine(
+        out = await tool_coroutine(tools["taskflow_resume"])(
             session_id=_SESSION,
             flow_id="flow-1",
             child_session_key="agent:main:subagent:child-1",
@@ -205,7 +209,7 @@ def test_full_chain_create_run_resume_finish_across_restart(
         )
         assert "TaskFlow resumed" in out
 
-        out = await tools["taskflow_finish"].coroutine(
+        out = await tool_coroutine(tools["taskflow_finish"])(
             session_id=_SESSION, flow_id="flow-1", summary="chain done"
         )
         assert "status=done" in out
@@ -227,7 +231,9 @@ def test_full_chain_create_run_resume_finish_across_restart(
         assert flow["state"]["results"][0]["result"] == "all data collected"
         assert flow["state"]["steps"][0]["child_session_key"] == "agent:main:subagent:child-1"
 
-        summary = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id="flow-1")
+        summary = await tool_coroutine(tools["taskflow_summary"])(
+            session_id=_SESSION, flow_id="flow-1"
+        )
         assert "flow-1" in summary
         assert "done" in summary
         assert "child-1" in summary
@@ -245,18 +251,18 @@ def test_full_chain_create_run_resume_finish_across_restart(
 @pytest.mark.asyncio
 async def test_concurrent_conflict_exactly_one_wins_with_latest_revision(isolated_db: Path):
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="conflict probe"
     )
 
     results = await asyncio.gather(
-        tools["taskflow_set_waiting"].coroutine(
+        tool_coroutine(tools["taskflow_set_waiting"])(
             session_id=_SESSION,
             flow_id="flow-1",
             wait_reason="writer A",
             expected_revision=INITIAL_REVISION,
         ),
-        tools["taskflow_set_waiting"].coroutine(
+        tool_coroutine(tools["taskflow_set_waiting"])(
             session_id=_SESSION,
             flow_id="flow-1",
             wait_reason="writer B",
@@ -296,14 +302,14 @@ async def test_resume_idempotent_no_double_injection(
     )
     tools = _tool_map()
 
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="resume probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="step one", session_id=_SESSION
     )
 
-    first = await tools["taskflow_resume"].coroutine(
+    first = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -316,7 +322,7 @@ async def test_resume_idempotent_no_double_injection(
     assert len(flow_after_first["state"]["results"]) == 1
 
     # Same (child_session_key, result) again: no second injection, no revision bump.
-    second = await tools["taskflow_resume"].coroutine(
+    second = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -329,7 +335,7 @@ async def test_resume_idempotent_no_double_injection(
     assert len(flow_after_second["state"]["results"]) == 1
 
     # A DIFFERENT result is a new injection.
-    third = await tools["taskflow_resume"].coroutine(
+    third = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -365,10 +371,10 @@ def test_family_loads_without_p0_1_wiring():
 @pytest.mark.asyncio
 async def test_create_returns_an_existing_non_terminal_flow_idempotently(isolated_db: Path):
     tools = _tool_map()
-    first = await tools["taskflow_create"].coroutine(
+    first = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="first"
     )
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="second"
     )
     assert first.startswith("TaskFlow created"), first
@@ -380,12 +386,12 @@ async def test_create_returns_an_existing_non_terminal_flow_idempotently(isolate
 @pytest.mark.asyncio
 async def test_create_duplicate_terminal_flow_still_errors(isolated_db: Path):
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-done", description="first"
     )
     await store_sqlite.update_flow("flow-done", 1, session_id=_SESSION, status="done")
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-done", description="second"
     )
 
@@ -396,7 +402,7 @@ async def test_create_duplicate_terminal_flow_still_errors(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_create_stores_creator_session_key(isolated_db: Path):
     tools = _tool_map()
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         flow_id="flow-1", description="session probe", session_id=_SESSION
     )
     assert "revision=1" in out
@@ -409,7 +415,9 @@ async def test_create_stores_creator_session_key(isolated_db: Path):
 async def test_create_without_session_id_is_rejected(isolated_db: Path):
     """A flow with no owning session would be unreachable by any session."""
     tools = _tool_map()
-    out = await tools["taskflow_create"].coroutine(flow_id="flow-1", description="legacy probe")
+    out = await tool_coroutine(tools["taskflow_create"])(
+        flow_id="flow-1", description="legacy probe"
+    )
     assert "Error" in out and "session_id" in out
     assert await store_sqlite.get_flow("flow-1", _SESSION) is None
     assert await store_sqlite.get_flow("flow-1", "") is None
@@ -421,9 +429,9 @@ async def test_set_waiting_then_resume_cycle(isolated_db: Path, monkeypatch: pyt
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-2")
     )
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(session_id=_SESSION, flow_id="flow-1")
+    await tool_coroutine(tools["taskflow_create"])(session_id=_SESSION, flow_id="flow-1")
 
-    out = await tools["taskflow_set_waiting"].coroutine(
+    out = await tool_coroutine(tools["taskflow_set_waiting"])(
         session_id=_SESSION, flow_id="flow-1", wait_reason="awaiting child result"
     )
     assert "status=waiting" in out
@@ -434,7 +442,7 @@ async def test_set_waiting_then_resume_cycle(isolated_db: Path, monkeypatch: pyt
     assert flow["wait"]["reason"] == "awaiting child result"
     assert flow["expected_revision"] == 2
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-2",
@@ -465,11 +473,11 @@ async def test_run_task_registers_step_and_dispatch_args(
 
     monkeypatch.setattr(taskflow_dispatch_module, "dispatch_child", fake_dispatch)
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="dispatch probe"
     )
 
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="write report", label="report", session_id=_SESSION
     )
     assert "child-7" in out
@@ -486,12 +494,12 @@ async def test_run_task_registers_step_and_dispatch_args(
 @pytest.mark.asyncio
 async def test_run_task_rejects_terminal_flow(isolated_db: Path):
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(session_id=_SESSION, flow_id="flow-1")
-    await tools["taskflow_cancel"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(session_id=_SESSION, flow_id="flow-1")
+    await tool_coroutine(tools["taskflow_cancel"])(
         session_id=_SESSION, flow_id="flow-1", reason="obsolete"
     )
 
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         session_id=_SESSION, flow_id="flow-1", task="zombie step"
     )
     assert "terminal" in out
@@ -504,31 +512,34 @@ async def test_run_task_rejects_terminal_flow(isolated_db: Path):
 async def test_finish_fail_cancel_transitions(isolated_db: Path):
     tools = _tool_map()
     for fid in ("flow-done", "flow-fail", "flow-cancel"):
-        await tools["taskflow_create"].coroutine(session_id=_SESSION, flow_id=fid)
+        await tool_coroutine(tools["taskflow_create"])(session_id=_SESSION, flow_id=fid)
 
-    out = await tools["taskflow_finish"].coroutine(
+    out = await tool_coroutine(tools["taskflow_finish"])(
         session_id=_SESSION, flow_id="flow-done", summary="ok"
     )
     assert "status=done" in out
-    out = await tools["taskflow_fail"].coroutine(
+    out = await tool_coroutine(tools["taskflow_fail"])(
         session_id=_SESSION, flow_id="flow-fail", reason="bad input"
     )
     assert "status=failed" in out
-    out = await tools["taskflow_cancel"].coroutine(
+    out = await tool_coroutine(tools["taskflow_cancel"])(
         session_id=_SESSION, flow_id="flow-cancel", reason="user aborted"
     )
     assert "status=cancelled" in out
 
     done = await store_sqlite.get_flow("flow-done", _SESSION)
+    assert done is not None
     failed = await store_sqlite.get_flow("flow-fail", _SESSION)
+    assert failed is not None
     cancelled = await store_sqlite.get_flow("flow-cancel", _SESSION)
+    assert cancelled is not None
     assert done is not None and done["state"]["summary"] == "ok"
     assert failed is not None and failed["state"]["failure_reason"] == "bad input"
     assert cancelled is not None and cancelled["state"]["cancel_reason"] == "user aborted"
 
     # Terminal flows are immutable.
     for fid in ("flow-done", "flow-fail", "flow-cancel"):
-        out = await tools["taskflow_set_waiting"].coroutine(
+        out = await tool_coroutine(tools["taskflow_set_waiting"])(
             session_id=_SESSION, flow_id=fid, wait_reason="x"
         )
         assert "terminal" in out
@@ -537,9 +548,11 @@ async def test_finish_fail_cancel_transitions(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_unknown_flow_errors(isolated_db: Path):
     tools = _tool_map()
-    out = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id="ghost")
+    out = await tool_coroutine(tools["taskflow_summary"])(session_id=_SESSION, flow_id="ghost")
     assert "not found" in out
-    out = await tools["taskflow_resume"].coroutine(session_id=_SESSION, flow_id="ghost", result="x")
+    out = await tool_coroutine(tools["taskflow_resume"])(
+        session_id=_SESSION, flow_id="ghost", result="x"
+    )
     assert "not found" in out
 
 
@@ -575,33 +588,39 @@ def test_subagent_policy_drops_main_only_planning_families(build_main_tools_real
 @pytest.mark.asyncio
 async def test_tools_cannot_touch_another_sessions_flow(isolated_db: Path):
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_OTHER_SESSION, flow_id="flow-other", description="other"
     )
 
-    summary = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id="flow-other")
-    finish = await tools["taskflow_finish"].coroutine(session_id=_SESSION, flow_id="flow-other")
+    summary = await tool_coroutine(tools["taskflow_summary"])(
+        session_id=_SESSION, flow_id="flow-other"
+    )
+    finish = await tool_coroutine(tools["taskflow_finish"])(
+        session_id=_SESSION, flow_id="flow-other"
+    )
     assert "not found" in summary and "not found" in finish
 
     untouched = await store_sqlite.get_flow("flow-other", _OTHER_SESSION)
     assert untouched is not None
     assert untouched["status"] == "running"
 
-    own = await tools["taskflow_summary"].coroutine(session_id=_OTHER_SESSION, flow_id="flow-other")
+    own = await tool_coroutine(tools["taskflow_summary"])(
+        session_id=_OTHER_SESSION, flow_id="flow-other"
+    )
     assert "flow-other" in own
 
 
 @pytest.mark.asyncio
 async def test_list_shows_only_own_sessions_flows(isolated_db: Path):
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-mine", description="mine"
     )
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_OTHER_SESSION, flow_id="flow-theirs", description="theirs"
     )
 
-    out = await tools["taskflow_list"].coroutine(session_id=_SESSION)
+    out = await tool_coroutine(tools["taskflow_list"])(session_id=_SESSION)
 
     assert "flow-mine" in out
     assert "flow-theirs" not in out
@@ -611,11 +630,11 @@ async def test_list_shows_only_own_sessions_flows(isolated_db: Path):
 async def test_create_duplicate_cross_session_hides_revision(isolated_db: Path):
     """A foreign flow_id collision reports existence without leaking its revision."""
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_OTHER_SESSION, flow_id="flow-1", description="first"
     )
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="second"
     )
 
@@ -644,7 +663,7 @@ async def test_create_refuses_past_the_step_ceiling(
     monkeypatch.setitem(TASKFLOW_INFRA, "max_steps_per_flow", 3)
     tools = _tool_map()
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION,
         flow_id="flow-big",
         description="avalanche",
@@ -666,7 +685,7 @@ async def test_create_accepts_exactly_the_step_ceiling(
     monkeypatch.setitem(TASKFLOW_INFRA, "max_steps_per_flow", 3)
     tools = _tool_map()
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION,
         flow_id="flow-edge",
         description="at the edge",
@@ -685,12 +704,12 @@ async def test_create_refuses_past_the_active_flow_ceiling(
     monkeypatch.setitem(TASKFLOW_INFRA, "max_flows_per_session", 2)
     tools = _tool_map()
     for i in (1, 2):
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id=f"flow-{i}", description=f"flow {i}"
         )
         assert out.startswith("TaskFlow created")
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-3", description="one too many"
     )
 
@@ -708,18 +727,20 @@ async def test_a_finished_flow_releases_its_slot(
 
     monkeypatch.setitem(TASKFLOW_INFRA, "max_flows_per_session", 1)
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="first"
     )
     assert "max 1" in (
-        await tools["taskflow_create"].coroutine(
+        await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id="flow-2", description="blocked"
         )
     )
 
-    await tools["taskflow_finish"].coroutine(session_id=_SESSION, flow_id="flow-1", summary="done")
+    await tool_coroutine(tools["taskflow_finish"])(
+        session_id=_SESSION, flow_id="flow-1", summary="done"
+    )
 
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-2", description="after the close"
     )
     assert out.startswith("TaskFlow created")
@@ -735,7 +756,7 @@ async def test_plan_refuses_at_the_ceiling_before_the_planner_call(
 
     monkeypatch.setitem(TASKFLOW_INFRA, "max_flows_per_session", 1)
     tools = _tool_map()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="first"
     )
 
@@ -744,7 +765,7 @@ async def test_plan_refuses_at_the_ceiling_before_the_planner_call(
 
     monkeypatch.setattr(models, "build_auxiliary_llm", _no_planner)
 
-    out = await tools["taskflow_plan"].coroutine(
+    out = await tool_coroutine(tools["taskflow_plan"])(
         session_id=_SESSION, flow_id="plan-x", goal="something else entirely"
     )
 

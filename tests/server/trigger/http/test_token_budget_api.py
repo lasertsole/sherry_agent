@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -24,6 +24,7 @@ from runtime import StateKey
 from server.service import session_settings_kv as settings_kv
 from server.service import session_settings_service as service
 from server.trigger.http import session_settings as session_settings_http
+from tests.server.conftest import http_response
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
 
@@ -108,13 +109,15 @@ async def _call(tokens: tuple[int, int], calls: list[tuple[int, int]]) -> Any:
         calls.append(tokens)
         return _ai(*tokens)
 
-    return await TokenBudget().awrap_model_call(_request(), handler)
+    # langchain's handler stub omits the bare AIMessage return the middleware
+    # itself supports; cast at that third-party boundary.
+    return await TokenBudget().awrap_model_call(_request(), cast(Any, handler))
 
 
 def test_http_cap_middleware_accumulation_and_reset(registers):
     mem, _db = registers
 
-    put = asyncio.run(
+    put = http_response(
         session_settings_http.put_budget_handler(
             _FakeRequest(body={"session_id": SESSION, "cap": 300})
         )
@@ -127,7 +130,7 @@ def test_http_cap_middleware_accumulation_and_reset(registers):
     asyncio.run(_call((100, 50), calls))
     asyncio.run(_call((100, 100), calls))
 
-    after = asyncio.run(
+    after = http_response(
         session_settings_http.get_budget_handler(_FakeRequest(query_params={"session_id": SESSION}))
     )
     assert after.status_code == 200, after.description
@@ -140,7 +143,7 @@ def test_http_cap_middleware_accumulation_and_reset(registers):
     assert isinstance(stopped, AIMessage) and "Token budget exhausted" in stopped.content
     assert calls == [(100, 50), (100, 100)]
 
-    reset = asyncio.run(
+    reset = http_response(
         session_settings_http.reset_budget_handler(_FakeRequest(body={"session_id": SESSION}))
     )
     assert reset.status_code == 200, reset.description
@@ -153,7 +156,7 @@ def test_http_cap_middleware_accumulation_and_reset(registers):
     assert calls[-1] == (10, 10)
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 20
 
-    cleared = asyncio.run(
+    cleared = http_response(
         session_settings_http.put_budget_handler(
             _FakeRequest(body={"session_id": SESSION, "cap": None})
         )
@@ -167,7 +170,7 @@ def test_a_parked_cap_applies_on_the_next_turn(registers, monkeypatch: pytest.Mo
     mem, _db = registers
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
 
-    parked = asyncio.run(
+    parked = http_response(
         session_settings_http.put_budget_handler(
             _FakeRequest(body={"session_id": SESSION, "cap": 500})
         )
@@ -176,7 +179,7 @@ def test_a_parked_cap_applies_on_the_next_turn(registers, monkeypatch: pytest.Mo
     assert '"pending": true' in parked.description
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_CAP) is None
 
-    seen = asyncio.run(
+    seen = http_response(
         session_settings_http.get_budget_handler(_FakeRequest(query_params={"session_id": SESSION}))
     )
     assert '"cap": 500' in seen.description and '"pending": true' in seen.description
@@ -190,7 +193,7 @@ def test_a_parked_cap_applies_on_the_next_turn(registers, monkeypatch: pytest.Mo
 def test_a_per_turn_cap_is_saved_and_reported(registers):
     mem, _db = registers
 
-    put = asyncio.run(
+    put = http_response(
         session_settings_http.put_budget_handler(
             _FakeRequest(body={"session_id": SESSION, "turn_cap": 400})
         )
@@ -200,7 +203,7 @@ def test_a_per_turn_cap_is_saved_and_reported(registers):
     assert '"turn_pending": false' in put.description
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_CAP) == 400
 
-    after = asyncio.run(
+    after = http_response(
         session_settings_http.get_budget_handler(_FakeRequest(query_params={"session_id": SESSION}))
     )
     assert after.status_code == 200, after.description

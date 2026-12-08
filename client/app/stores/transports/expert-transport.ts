@@ -15,6 +15,10 @@ export interface ExpertConfig {
   tools_allow: string[];
   step_timeout_seconds: number;
   goal_max_turns: number;
+  /** Per-expert runtime isolation overrides (0 = inherit global defaults). */
+  iteration_budget?: number;
+  max_output_tokens?: number;
+  context_window?: number;
 }
 
 export interface ExpertWithUsage extends ExpertConfig {
@@ -47,7 +51,10 @@ export function emptyExpertConfig(): ExpertConfig {
     mcp_servers: [],
     tools_allow: [],
     step_timeout_seconds: 1800,
-    goal_max_turns: 1
+    goal_max_turns: 1,
+    iteration_budget: 0,
+    max_output_tokens: 0,
+    context_window: 0
   };
 }
 

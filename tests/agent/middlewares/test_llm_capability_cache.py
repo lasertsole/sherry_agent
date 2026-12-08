@@ -1,5 +1,7 @@
 """Tests for the process-level LLM multimodal capability cache."""
 
+from tests.agent.middlewares._typing import as_any
+
 import subprocess
 import sys
 import threading
@@ -109,7 +111,7 @@ class TestConcurrency:
 
         def writer(value: str) -> None:
             for _ in range(200):
-                cache.set_capability("probe-provider", "probe-model", "vision", value)
+                cache.set_capability("probe-provider", "probe-model", "vision", as_any(value))
 
         threads = [threading.Thread(target=writer, args=(value,)) for value in values]
         for thread in threads:

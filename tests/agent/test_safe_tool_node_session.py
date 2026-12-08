@@ -12,10 +12,11 @@ The functional test drives a real graph so the runtime shape is the product's
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, AnyMessage
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.graph import END, START, StateGraph
 
@@ -38,9 +39,15 @@ class _Runtime:
         self.config = config
 
 
+class _State(TypedDict):
+    messages: list[AnyMessage]
+    session_id: str
+
+
 def test_state_session_wins() -> None:
     runtime = _Runtime(state={"session_id": "s1"}, context={"session_id": "s2"})
-    assert _session_id({"configurable": {"thread_id": 999}}, runtime) == "s1"
+    config: RunnableConfig = {"configurable": {"thread_id": 999}}
+    assert _session_id(config, runtime) == "s1"
 
 
 def test_context_dict_still_resolves() -> None:
@@ -54,11 +61,12 @@ def test_context_attribute_still_resolves() -> None:
 
 def test_thread_id_is_never_returned() -> None:
     # The old code returned "999" here and offloaded into SESSIONS_DIR/999/.
-    assert _session_id({"configurable": {"thread_id": 999}}, _Runtime()) == ""
+    config: RunnableConfig = {"configurable": {"thread_id": 999}}
+    assert _session_id(config, _Runtime()) == ""
 
 
 def test_configurable_session_id_is_the_last_resort() -> None:
-    config = {"configurable": {"thread_id": 999, "session_id": "cfg-sid"}}
+    config: RunnableConfig = {"configurable": {"thread_id": 999, "session_id": "cfg-sid"}}
     assert _session_id(config, _Runtime()) == "cfg-sid"
 
 
@@ -86,7 +94,7 @@ async def test_batch_offload_lands_in_the_session_tree(
     monkeypatch.setitem(safe_tool_node.TOOL_PARALLEL, "batch_result_threshold_chars", 1_000)
 
     node = SafeToolNode([large_read])
-    builder = StateGraph(dict)
+    builder = StateGraph(_State)
     builder.add_node("tools", node)
     builder.add_edge(START, "tools")
     builder.add_edge("tools", END)

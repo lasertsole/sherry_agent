@@ -15,12 +15,8 @@ from typing import Any
 
 from langchain_core.messages import ToolMessage
 from langchain_core.runnables import RunnableConfig
-from langgraph.prebuilt.tool_node import (
-    ToolNode,
-    ToolRuntime,
-    get_config_list,
-    get_executor_for_config,
-)
+from langchain_core.runnables.config import get_config_list, get_executor_for_config
+from langgraph.prebuilt.tool_node import ToolNode, ToolRuntime
 from langgraph.runtime import Runtime
 from loguru import logger
 
@@ -42,7 +38,7 @@ def _log_plan(plan: BatchPlan, tool_calls: list[Any]) -> None:
         return
     names = [str(call.get("name") or "unknown") for call in tool_calls]
     if plan.barrier:
-        logger.warning(
+        logger.debug(
             "SafeToolNode: sequential batch ({}): {}",
             plan.reason or "barrier",
             names,
@@ -306,9 +302,9 @@ class SafeToolNode(ToolNode):
 
     def _build_runtimes(
         self, tool_calls: list[Any], config_list: list[Any], input: Any, runtime: Any
-    ) -> list[ToolRuntime]:
+    ) -> list[ToolRuntime[Any, Any]]:
         """Build one ToolRuntime per call, matching ToolNode 1.3.9's inline code."""
-        runtimes: list[ToolRuntime] = []
+        runtimes: list[ToolRuntime[Any, Any]] = []
         for call, cfg in zip(tool_calls, config_list, strict=False):
             state = self._extract_state(input, cfg)
             runtimes.append(
@@ -338,7 +334,9 @@ def install_safe_tool_node() -> None:
         return
     import langchain.agents.factory as factory
 
-    if factory.ToolNode is SafeToolNode:
+    # ``factory`` imports ToolNode into its module namespace but does not list it
+    # in its public exports, so the patch target is read via ``getattr``.
+    if getattr(factory, "ToolNode", None) is SafeToolNode:
         return
     factory.ToolNode = SafeToolNode  # type: ignore[assignment]
     logger.info("SafeToolNode installed (enforce={})", TOOL_PARALLEL["enforce"])

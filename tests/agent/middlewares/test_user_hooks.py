@@ -8,6 +8,8 @@ hook sees, and the payload carries bounded PREVIEWS rather than raw payloads.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import asyncio
 import json
@@ -171,7 +173,7 @@ class TestDispatch:
             UserHooksMiddleware({"enabled": True}),
         ):
             result = await middleware.awrap_tool_call(_request("write_file"), _ok_handler)
-            assert result.content == "done"
+            assert as_any(result).content == "done"
         assert not marker.exists(), "no hook process may be spawned"
 
     @pytest.mark.asyncio
@@ -192,7 +194,7 @@ class TestDispatch:
 
         result = await middleware.awrap_tool_call(_request("write_file"), _big_handler)
 
-        assert result.content.startswith("xxx"), "the tool result is returned untouched"
+        assert as_any(result).content.startswith("xxx"), "the tool result is returned untouched"
         payload = json.loads(captured.read_text(encoding="utf-8"))
         assert payload["event"] == "PostToolUse"
         assert payload["toolName"] == "write_file"
@@ -237,7 +239,7 @@ class TestDispatch:
         # No raise, and the tool result rides through unchanged.
         result = await middleware.awrap_tool_call(_request("write_file"), _ok_handler)
 
-        assert result.content == "done"
+        assert as_any(result).content == "done"
 
     @pytest.mark.asyncio
     async def test_a_json_outcome_carries_the_step2_fields_without_acting_on_them(self):
@@ -253,7 +255,7 @@ class TestDispatch:
         # still ran and its result is what the model sees.
         result = await middleware.awrap_tool_call(_request("write_file"), _ok_handler)
 
-        assert result.content == "done"
+        assert as_any(result).content == "done"
 
     @pytest.mark.asyncio
     async def test_additional_context_reaches_the_enrichment_middleware(self):
@@ -263,7 +265,7 @@ class TestDispatch:
         hooks = _middleware(PostToolUse=[{"command": hook}])
         enrichment = ToolResultEnrichmentMiddleware()
 
-        async def chain(request: Any) -> ToolMessage:
+        async def chain(request: Any) -> Any:
             return await hooks.awrap_tool_call(request, _ok_handler)
 
         result = await enrichment.awrap_tool_call(
@@ -280,7 +282,7 @@ class TestDispatch:
 
         result = await middleware.awrap_tool_call(_request("write_file"), _ok_handler)
 
-        assert result.content == "done"
+        assert as_any(result).content == "done"
 
     @pytest.mark.asyncio
     async def test_a_timeout_kills_the_hook_and_returns_the_result(self):
@@ -294,7 +296,7 @@ class TestDispatch:
         result = await middleware.awrap_tool_call(_request("write_file"), _ok_handler)
         elapsed = asyncio.get_running_loop().time() - started
 
-        assert result.content == "done"
+        assert as_any(result).content == "done"
         assert elapsed < 5, f"the timeout must kill the process (took {elapsed:.1f}s)"
 
     @pytest.mark.asyncio
@@ -341,7 +343,7 @@ class TestStopEvent:
             ],
         }
 
-        await middleware.aafter_agent(state)
+        await middleware.aafter_agent(as_state(state))
 
         payload = json.loads(captured.read_text(encoding="utf-8"))
         assert payload["event"] == "Stop"

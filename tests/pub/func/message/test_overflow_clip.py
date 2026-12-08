@@ -16,7 +16,7 @@ Pins the pure clip contract:
 from __future__ import annotations
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 
 from config.features import SUMMARIZATION, TOKEN_ESTIMATION
 from pub.func.message.eviction import EVICTION_PREFIX, READ_FILE_SLICE_NOTICE
@@ -95,7 +95,10 @@ class TestTailBatchIdentification:
 class TestConfigGates:
     def test_disabled_returns_none(self, monkeypatch):
         monkeypatch.setitem(SUMMARIZATION, "overflow_clip_enabled", False)
-        messages = [HumanMessage(content="q")] + [_big(2_000, f"t{i}") for i in range(4)]
+        messages: list[BaseMessage] = [
+            HumanMessage(content="q"),
+            *[_big(2_000, f"t{i}") for i in range(4)],
+        ]
         assert clip_overflow_tail(messages, target_tokens=1) is None
 
     def test_min_keep_floor_returns_none(self):
@@ -117,14 +120,20 @@ class TestConfigGates:
 
     def test_max_remove_caps_single_pass(self, monkeypatch):
         monkeypatch.setitem(SUMMARIZATION, "overflow_clip_max_remove", 2)
-        messages = [HumanMessage(content="q")] + [_big(2_000, f"t{i}") for i in range(5)]
+        messages: list[BaseMessage] = [
+            HumanMessage(content="q"),
+            *[_big(2_000, f"t{i}") for i in range(5)],
+        ]
         result = clip_overflow_tail(messages, target_tokens=0)
         assert result is not None
         assert _stubbed(result) == [4, 5]
 
     def test_zero_max_remove_returns_none(self, monkeypatch):
         monkeypatch.setitem(SUMMARIZATION, "overflow_clip_max_remove", 0)
-        messages = [HumanMessage(content="q")] + [_big(2_000, f"t{i}") for i in range(4)]
+        messages: list[BaseMessage] = [
+            HumanMessage(content="q"),
+            *[_big(2_000, f"t{i}") for i in range(4)],
+        ]
         assert clip_overflow_tail(messages, target_tokens=1) is None
 
 
@@ -212,6 +221,7 @@ class TestStubContract:
         before = tool.content
         result = clip_overflow_tail(messages, target_tokens=0)
         assert result is not messages
+        assert result is not None
         assert tool.content == before
         assert len(result) == len(messages)
 
@@ -274,9 +284,13 @@ class TestStubContract:
         assert result is not None
         blocks = result[-1].content
         assert isinstance(blocks, list)
-        assert blocks[0]["type"] == "text"
-        assert CLIP_MARKER in blocks[0]["text"]
-        assert blocks[1]["type"] == "image_url"
+        first_block = blocks[0]
+        assert isinstance(first_block, dict)
+        assert first_block["type"] == "text"
+        assert CLIP_MARKER in first_block["text"]
+        second_block = blocks[1]
+        assert isinstance(second_block, dict)
+        assert second_block["type"] == "image_url"
 
     def test_repeated_clip_is_noop_and_markers_survive(self):
         evicted = ToolMessage(

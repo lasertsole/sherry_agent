@@ -8,7 +8,7 @@ import concurrent.futures
 from config import SRC_DIR
 from config.features import TOOLS_TIMEOUTS
 from pub.func import extract_text_from_content, rand_str_to_int, run_async
-from typing import Any, Annotated
+from typing import Annotated, Any, cast
 
 from agent.tools.pub_base.tool_utils import tool_error as _tool_error
 from models import build_main_llm
@@ -16,6 +16,7 @@ from langchain.tools import BaseTool, tool
 from pydantic import BaseModel, Field
 from langgraph.prebuilt.tool_node import InjectedState
 from context_engine import get_db, search_messages, get_turns_by_turn_num_scope
+from context_engine.store.db import ConnectionLike
 
 # Bound to the feature registry (single source of truth); name preserved.
 MAX_SESSION_CHARS = TOOLS_TIMEOUTS["message_search_max_session_chars"]
@@ -275,7 +276,11 @@ class SessionSummarizer:
                 content = response.content
 
                 if content:
-                    return content
+                    # The summarizer prompt asks for plain prose; a provider that
+                    # frames the answer as content blocks still lands as text in
+                    # the JSON summary payload (langchain's ``content`` union is
+                    # the third-party boundary this cast names).
+                    return cast("str", content)
                 # Reasoning-only / empty — let the retry loop handle it
                 logger.warning(
                     "Session search LLM returned empty content (attempt %d/%d)",
@@ -285,7 +290,7 @@ class SessionSummarizer:
                 if attempt < max_retries - 1:
                     await asyncio.sleep(1 * (attempt + 1))
                     continue
-                return content
+                return content if isinstance(content, str) else None
             except RuntimeError:
                 logger.warning("No auxiliary model available for session summarization")
                 return None
@@ -303,7 +308,7 @@ class SessionSummarizer:
 
     def summarize_all(
         self, tasks: list[tuple[str, dict[str, Any], str]], query: str
-    ) -> list[str | Exception]:
+    ) -> list[str | None | BaseException]:
         """Summarize all sessions with bounded concurrency (sync: bridges internally).
 
         Not ``async`` on purpose — the body awaits nothing itself, it hands the
@@ -313,7 +318,7 @@ class SessionSummarizer:
         session search returned an error instead of summaries.
         """
 
-        async def _summarize_all() -> list[str | Exception]:
+        async def _summarize_all() -> list[str | None | BaseException]:
             max_concurrency = 5
             semaphore = asyncio.Semaphore(max_concurrency)
 
@@ -335,13 +340,13 @@ class SessionSummarizer:
     @staticmethod
     def collect_summaries(
         tasks: list[tuple[str, dict[str, Any], str]],
-        results: list[str | Exception],
+        results: list[str | None | BaseException],
     ) -> list[str]:
         """Assemble per-session summaries; failed/missing ones fall back to a
         raw preview so matched sessions aren't silently dropped (fixes #3409)."""
         summaries: list[str] = []
         for (session_id, match_info, conversation_text), result in zip(tasks, results):
-            if isinstance(result, Exception):
+            if isinstance(result, BaseException):
                 logger.warning(
                     "Failed to summarize session %s: %s",
                     session_id,
@@ -382,7 +387,7 @@ async def _summarize(conversation_text: str, query: str) -> str | None:
     return await SessionSummarizer.summarize(conversation_text, query)
 
 
-def _recent_sessions(db: sqlite3.Connection, session_id: str, limit: int) -> str:
+def _recent_sessions(db: ConnectionLike, session_id: str, limit: int) -> str:
     """Return metadata for the most recent sessions (no LLM cost)."""
     try:
         rows = db.execute(
@@ -594,7 +599,7 @@ def _search_latest_checkpoint_messages(
 def session_search(
     query: str | None,
     session_id: str,
-    role_filter: str = None,
+    role_filter: str | None = None,
     limit: int = 3,
     cross_session: bool = False,
 ) -> str:
@@ -605,7 +610,7 @@ def session_search(
     to the current session (including compacted messages); with
     ``cross_session=True`` all other sessions are searched instead.
     """
-    db: sqlite3.Connection = get_db()
+    db: ConnectionLike = get_db()
 
     # Defensive: models (especially open-source) may send non-int limit values
     # (None when JSON null, string "int", or even a type object).  Coerce to a

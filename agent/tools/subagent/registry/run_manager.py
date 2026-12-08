@@ -2,6 +2,8 @@
 
 import time
 import uuid
+from typing import Literal
+
 from loguru import logger
 from ..types.registry import (
     SubagentRunRecord,
@@ -36,7 +38,7 @@ def register_run(
     requester_session_key: str,
     task: str,
     task_name: str | None = None,
-    cleanup: str = "delete",
+    cleanup: Literal["delete", "keep"] = "delete",
     agent_id: str = "main",
     thinking: str | None = None,
     max_output_tokens: int | None = None,

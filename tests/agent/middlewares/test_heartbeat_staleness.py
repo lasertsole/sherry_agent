@@ -1,5 +1,7 @@
 """Unit tests for HeartbeatStaleness — skip_heartbeat bypass and staleness regression."""
 
+from tests.agent.middlewares._typing import as_any, as_runtime
+
 from types import SimpleNamespace
 
 import pytest
@@ -28,9 +30,9 @@ NO_METADATA_TOOL = SimpleNamespace()
 def _req(sess: str, name: str = "question", tool: object = SKIP_TOOL) -> ToolCallRequest:
     return ToolCallRequest(
         tool_call={"name": name, "args": {}, "id": "c1"},
-        tool=tool,
+        tool=as_any(tool),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -180,7 +182,7 @@ class TestAsyncPath:
 
         out = await mw.awrap_tool_call(_req(sess), handler)
 
-        assert out.content == "ok"
+        assert as_any(out).content == "ok"
         assert seen["skip"] is True
         assert seen["tool_key_set"] is False
         assert state_register_mem.get_state(sess, _STATE_KEY_SKIP, False) is False

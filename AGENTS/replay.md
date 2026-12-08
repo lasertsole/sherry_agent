@@ -1,0 +1,47 @@
+# Replay (PTC & LDW)
+
+Part of [AGENTS.md](../AGENTS.md) index.
+
+## PTC Replay (`agent/tools/ptc/`)
+
+`execute_code` is the manual PTC tool (executor-only; the LLM writes and calls the script). The replay path is a second, **system-triggered** use of `run_ptc`, gated by `PTC["ptc_prefill_enabled"]` (shipped `False` for observation):
+
+- After a skill review passes, the same background task may compile one `skills/auto/<owning-skill>/scripts/ptc__<plan_key>__<step_id>.py` per successful TaskFlow step (`compiler.py`; source is validated statically and written through `skill_manage`, never executed there). Compile failure never rolls back the accepted skill. Compilation additionally requires the user-facing `flow_extraction_enabled` switch (see Extraction Settings); the switch never gates REPLAYING an existing script.
+- On a step subagent spawn, `_execute_subagent_scoped` (before `_build_child_agent`) resolves the plan key from the normalized root main session and asks `scripts.py` for the unique script. Only `PTC_ROLES` (executor) runs the prefill, so the role boundary is not widened.
+- The call is `run_ptc` directly with a role-filtered tool map (`PTC["ptc_allowed_tools"]` ∩ the spawn's policy) and the child session id; it is not a tool call.
+- Success = `status=ok`, exit 0, non-empty stdout, a non-empty `calls_log` with every call `ok`, and the step's `output_schema` passing when present. A hit skips child build / LLM / goal loop and returns stdout as `result_text` (`handoff=None`).
+- Any miss appends `[PTC Pre-run Progress]` (completed prefix + first failed call) to the child's initial message and continues with normal React. `calls_log` records raised tool errors and `ToolMessage(status="error")` results, as bounded JSON-safe previews.
+- Lookup is exact-filename under `AUTO_SKILLS_DIR/**/scripts/`; zero/multiple hits, path escape, symlink, unsafe `step_id`, or oversize all fail open to React. No journal across retries; LDW owns the step-level journal replay (see below).
+- Tests: `tests/agent/tools/ptc/test_calls_log.py`, `test_replay_scripts.py`, `test_compiler.py`, `tests/agent/middlewares/test_skill_review_ptc_compile.py`, `tests/agent/tools/subagent/test_ptc_prefill.py`; four-language docs in `wiki/ptc/`.
+
+## LDW Replay (`vendor/ldw/` / `agent/tools/ldw/`)
+
+The LDW core is vendored whole under `vendor/ldw/` (no `deepagents` dependency): `vendor/ldw/_bootstrap.py` installs a minimal stub before the package imports, and `agent/tools/subagent/ldw_shim.py` is the stable import seam. The main agent has a main-only `workflow_replay` tool (`action=status|compile|replay`); it is not a subagent tool.
+
+- Replay is gated by `LDW["enabled"]` (default True, False keeps every replay on TaskFlow) and lazy: `LDW["min_replays"]` (default 3) decides when a plan stops using TaskFlow and compiles `skills/auto/<owning-skill>/scripts/ldw__<plan_key>.py`. The LDW replay/compile `plan_key` is GOAL-AWARE: `plan_knowledge_from_flow` mixes the flow's `state.description` into the plan identity via `identity.replay_plan_key`, so two tasks sharing one plan file get separate counters, journals and scripts (an empty description keeps the path-based key; the knowledge store stays path-only; old path-key artifacts are ignored and safe to delete). Compilation is additionally gated by the user-facing `flow_extraction_enabled` switch (see Extraction Settings): `workflow_replay(action="compile")`, the compile-on-miss in `replay_plan` and the TaskFlow repair recompile all refuse while it is off, while an EXISTING script still replays. The metadata (`PLAN_KEY` / `REQUIRED_AGENT_TYPES` / `WORKFLOW_META`) is stored as Python module constants because `json.dumps` emits lowercase `true`/`false`/`null` (a schema carrying `additionalProperties: false` made every JSON-text script unloadable); no closures, source strings or `workflow.json` are stored. The loader never `exec_module`s the file: it AST-parses those three literal assignments (nothing else — an import, call or extra name refuses the script), so a tampered skill file cannot run code in the orchestrator.
+- `compile_plan_to_workflow` consumes the current TaskFlow flow DAG and preserves the step contract (`response_schema`, `step_model`, judge/validation criteria, retry policy, skills, timeout); `build_orchestrate` injects `variant_input`, hard constraints and each predecessor's result into the step prompt, so the journal key partitions by variant and upstream output. `agent_type` carries the step suffix because PTC scripts are step-scoped. A schema-bound step calls `ctx.agent(..., schema=...)`.
+- `register_roster` registers one BUILDER per step (so LDW can request a schema-bound runnable). Leaves reuse `_assemble_child_tools`: the role allow-list plus code intelligence, ast-grep and executor-only PTC. `session_id` travels in the runnable config, not a baked graph. An executor leaf may run its PTC script first (hard gate; failure appends `[PTC Pre-run Progress]` and falls back to ReAct; a PTC schema miss is failure). A schema leaf forces thinking off.
+- `SqliteWorkflowStore` at `SRC_DIR/data/workflow_runs.db` backs cross-process resume; repeated replay with the same prompt/agent_type/model/schema is zero-call (`journal_hits` / `leaf_calls` are reported). Per-plan locks serialize concurrent replay; `LDW["real_replay_timeout_s"]` bounds one run.
+- LDW has no step retry/judge. A failed node is `None` and skips dependents. `taskflow_adapter.run_taskflow_fallback` is the automatic L2: it creates a NEW `ldw-<first 8 chars of plan_key>-<8-char uuid>` flow from the same verified DAG (never resets the old flow), seeds every succeeded LDW result as DONE with a synthetic `ldw-journal:<flow>:<step>` child key (so those steps spawn nothing), dispatches only failed/unfinished steps through normal TaskFlow (retry/schema/StepJudge/child semantics intact), polls `taskflow_wait_all`, injects each settled child through `taskflow_resume`, and terminalizes a rejected/unfinished flow instead of leaving an active orphan. It writes successful TaskFlow results back to the LDW journal, so the next same-variant replay is zero-call; `auto_degrade_enabled` / `repair_enabled` / `max_failed_steps` gate the path.
+- Repair: when steps failed, `repair_extraction` reads the replay flow's child handoffs, merges the actual success path and failure branches into plan knowledge, persists `success-steps.json` via `KnowledgeStore`, and recompiles the LDW script. Persistence/recompile errors are returned, never raised. PTC scripts remain owned by the skill-review compiler; LDW repair only recompiles its own artifact.
+- Tests: `tests/agent/tools/subagent/test_ldw_shim.py`, `tests/agent/tools/ldw/test_compiler.py`, `test_scripts.py`, `test_replay.py`, `test_leaf.py`, `test_taskflow_adapter.py`, `test_repair.py`, `test_tool.py`, `tests/full/test_ldw_replay_e2e.py`, and the real TaskFlow/model e2e `tests/full/test_ldw_real_plan_e2e.py`; four-language docs in `wiki/ldw/`.
+
+## Onboarding — public interface
+
+Two user-facing tools: `execute_code` (manual PTC, executor-only) and `workflow_replay` with `action=status|compile|replay` (MAIN-only, never a subagent tool). Internally, `run_ptc` is called directly — not through an LLM tool call — and `agent/tools/subagent/ldw_shim.py` is the stable import seam over the vendored `vendor/ldw/` package. `SqliteWorkflowStore` owns cross-process resume; `taskflow_adapter.run_taskflow_fallback` is the degradation entry point.
+
+## Onboarding — internal architecture
+
+The PTC compiler statically validates source and writes `skills/auto/<owning-skill>/scripts/ptc__<plan_key>__<step_id>.py` through `skill_manage` (never executing it there). On a step spawn, `_execute_subagent_scoped` resolves the plan key and asks `scripts.py` for the unique script before `_build_child_agent`. LDW compilation turns the current TaskFlow DAG into a script while preserving the step contract; `build_orchestrate` injects variant input, hard constraints and predecessor results so the journal key partitions accordingly. `register_roster` registers one BUILDER per step; leaves reuse `_assemble_child_tools`. Failed LDW nodes degrade into a NEW TaskFlow flow whose successful results are seeded as DONE from synthetic journal keys.
+
+## Onboarding — invariants
+
+- Metadata (`PLAN_KEY`, `REQUIRED_AGENT_TYPES`, `WORKFLOW_META`) is stored as Python literal module constants, never JSON text; the loader AST-parses exactly those three assignments and never `exec_module`s a skill file.
+- `plan_key` is goal-aware (mixes the flow description); two tasks sharing one plan file must not share counters, journals or scripts.
+- The journal partitions by variant, upstream output and schema; zero/multiple script hits, path escape, symlink, unsafe `step_id` or oversize all fail open to ReAct.
+- `flow_extraction_enabled` gates COMPILATION only — an existing script still replays when it is off.
+- Only `PTC_ROLES` (executor) may run prefill; a PTC schema miss is failure, not a fallback to a different answer.
+
+## Onboarding — common pitfalls
+
+Encoding metadata with `json.dumps` (`true`/`false`/`null` breaks `additionalProperties: false` schemas and makes every script unloadable); assuming a path-based `plan_key` keeps counters separate; adding imports/calls/extra names to a generated script (the loader refuses it); expecting LDW to retry steps itself (it has no retry/judge — that is the adapter's job); resetting the old flow during L2 fallback instead of creating a new one.

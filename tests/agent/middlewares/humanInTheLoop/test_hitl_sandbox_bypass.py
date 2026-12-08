@@ -43,6 +43,8 @@ Env-scrub guarantee on the APPROVE path (user's original design —
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 import json
@@ -197,7 +199,7 @@ class _FakeReplProc:
         handle = kwargs.get("stdout")
         if hasattr(handle, "write"):
             payload = json.dumps({"out": "1\n", "err": "", "exc": None, "tb": None})
-            handle.write(payload.encode("utf-8"))
+            as_any(handle).write(payload.encode("utf-8"))
 
     def wait(self, timeout=None):
         return self.returncode

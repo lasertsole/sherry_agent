@@ -7,6 +7,8 @@ counts, so a capable model that simply describes an image without media
 keywords is never misclassified.
 """
 
+from tests.agent.middlewares._typing import as_state
+
 import asyncio
 
 import pytest
@@ -41,7 +43,7 @@ def _request(model=_SentinelModel("main")) -> ModelRequest:
     return ModelRequest(
         model=model,  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
         messages=[],
-        state={"session_id": SID},
+        state=as_state({"session_id": SID}),
     )
 
 
@@ -56,7 +58,7 @@ def _media_request(model=_SentinelModel("main")) -> ModelRequest:
                 ]
             )
         ],
-        state={"session_id": SID},
+        state=as_state({"session_id": SID}),
     )
 
 
@@ -248,7 +250,7 @@ class TestSilentDegradationOnSuccess:
                     ]
                 )
             ],
-            state={"session_id": SID},
+            state=as_state({"session_id": SID}),
         )
 
         mw.wrap_model_call(request, lambda req: AIMessage(content="我无法查看图片和视频"))

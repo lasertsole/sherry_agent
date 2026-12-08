@@ -3,6 +3,7 @@
 import hashlib
 import json
 import time
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from loguru import logger
@@ -13,7 +14,7 @@ from loguru import logger
 # ---------------------------------------------------------------------------
 
 
-def require_session_id(state: dict[str, Any], error_message: str) -> str:
+def require_session_id(state: Mapping[str, Any], error_message: str) -> str:
     """Extract and validate session_id from state.
 
     Args:
@@ -68,6 +69,10 @@ class BeforeAgentHooksMixin:
     returning ``None`` to match the langchain AgentMiddleware contract.
     """
 
+    # Implemented by every concrete middleware; the return value is ignored
+    # here (media returns None, the state-rewriting middlewares a dict).
+    _before_agent_impl: Callable[[Any], Any]
+
     def before_agent(self, state: Any, runtime: Any = None) -> None:
         run_hook(type(self).__name__, "before_agent", self._before_agent_impl, state)
         return None
@@ -85,6 +90,8 @@ class AfterAgentHooksMixin:
     The sync and async hooks log the hook name and delegate to the impl,
     returning ``None`` to match the langchain AgentMiddleware contract.
     """
+
+    _after_agent_impl: Callable[[Any], Any]
 
     def after_agent(self, state: Any, runtime: Any = None) -> None:
         run_hook(type(self).__name__, "after_agent", self._after_agent_impl, state)

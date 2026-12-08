@@ -22,7 +22,7 @@ import hashlib
 import json
 import difflib
 from pathlib import Path
-from typing import override
+from typing import Any, override
 from pydantic import BaseModel, Field, model_validator
 from loguru import logger
 
@@ -31,6 +31,7 @@ from langchain_core.callbacks import (
     CallbackManagerForToolRun,
 )
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from agent.tools.pub_base import SessionId
 from agent.tools.pub_base.shadow_git import ensure_checkpoint
 from agent.tools.pub_base import (
@@ -131,7 +132,7 @@ class PatchFileInput(BaseModel):
 
 class PatchFileTool(BaseTool):
     name: str = "patch_file"
-    args_schema: type[BaseModel] = PatchFileInput
+    args_schema: ArgsSchema | None = PatchFileInput
     description: str = (
         "Patch a file by replacing old_string with new_string. "
         "Uses fuzzy matching to handle minor whitespace/indentation differences. "
@@ -143,7 +144,7 @@ class PatchFileTool(BaseTool):
         "(paths, file existence, hunk matching) before any file is written; a "
         "rejected patch changes nothing."
     )
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "compactable": True,
@@ -261,7 +262,7 @@ class PatchFileTool(BaseTool):
         new_string: str,
         replace_all: bool,
         session_id: str,
-    ) -> str | tuple[str, str, str, int]:
+    ) -> str | tuple[str, str, str | None, int]:
         """Replace the text under the path lock.
 
         Returns the error JSON when the patch cannot be applied, else

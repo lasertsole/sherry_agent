@@ -81,9 +81,18 @@ def test_structured_conclusion_seam_injected():
         ),
     )
     builder = make_conclusion_builder(llm=object())
+
     # A fake llm without with_structured_output degrades to fallback; prove the
     # explicit builder param is honored by build_conclusion instead.
-    result = build_conclusion([], _phases(), "t", "s", builder=lambda *_: fake)
+    def explicit_builder(
+        history: list[dict[str, Any]],
+        phases: list[MeetingPhase],
+        topic: str,
+        summary: str,
+    ) -> MeetingConclusion:
+        return fake
+
+    result = build_conclusion([], _phases(), "t", "s", builder=explicit_builder)
     assert result.summary == "model summary"
     assert "with_structured_output" not in dir(builder)  # sanity: builder is a function wrapper
 

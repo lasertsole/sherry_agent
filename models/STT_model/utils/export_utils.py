@@ -1,10 +1,15 @@
 import os
+from typing import cast
+
 import torch
 
 
 def export(model, quantize: bool = False, opset_version: int = 14, type="onnx", **kwargs):
     model_scripts = model.export(**kwargs)
-    export_dir = kwargs.get("output_dir", os.path.dirname(kwargs.get("init_param")))
+    # ``kwargs`` is the exporter's untyped parameter bag; an export always names
+    # ``init_param`` (or ``output_dir``), which is what the dirname call assumes.
+    init_param = cast(str, kwargs.get("init_param"))
+    export_dir = kwargs.get("output_dir", os.path.dirname(init_param))
     os.makedirs(export_dir, exist_ok=True)
 
     if not isinstance(model_scripts, (list, tuple)):
@@ -28,7 +33,7 @@ def _onnx(
     model,
     quantize: bool = False,
     opset_version: int = 14,
-    export_dir: str = None,
+    export_dir: str | None = None,
     **kwargs,
 ):
 
@@ -37,7 +42,7 @@ def _onnx(
     verbose = kwargs.get("verbose", False)
 
     export_name = model.export_name()
-    model_path = os.path.join(export_dir, export_name)
+    model_path = os.path.join(cast(str, export_dir), export_name)
     torch.onnx.export(
         model,
         dummy_input,
@@ -51,7 +56,9 @@ def _onnx(
 
     if quantize:
         from onnxruntime.quantization import QuantType, quantize_dynamic
-        import onnx
+
+        # ``onnx`` is an optional export-time dependency (not in the runtime set).
+        import onnx  # pyright: ignore[reportMissingImports]
 
         quant_model_path = model_path.replace(".onnx", "_quant.onnx")
         if not os.path.exists(quant_model_path):

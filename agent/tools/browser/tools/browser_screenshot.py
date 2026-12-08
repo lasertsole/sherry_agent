@@ -13,7 +13,8 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, Field
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import (
     MAIN_ONLY,
@@ -39,8 +40,8 @@ class BrowserScreenshotTool(BrowserTool):
         "model supports vision; otherwise the result names the saved path and "
         "the image_to_text skill reads it. Prefer browser_snapshot for text."
     )
-    args_schema: type[BaseModel] = ScreenshotInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = ScreenshotInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self, full_page: bool = False, page: str | None = None, session_id: str = ""

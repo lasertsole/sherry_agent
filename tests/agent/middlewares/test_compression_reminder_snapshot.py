@@ -11,6 +11,8 @@ fail-open insertion helper directly, with no compression harness or DB.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -160,7 +162,7 @@ def test_insert_snapshot_between_summary_and_preserved():
 
     assert result[0] is summary_pair[0]
     assert result[1] is summary_pair[1]
-    assert result[2].metadata["origin"] == "todo_block"
+    assert as_any(result[2]).metadata["origin"] == "todo_block"
     assert result[3] is preserved[0]
     assert len(result) == 4
 
@@ -192,4 +194,4 @@ def test_insert_skips_when_no_summary_pair():
     """No summary pair (< 2 messages) → unchanged, even with a captured window."""
     final = [HumanMessage(content="only one")]
     window = [_reminder("todo_block", "state")]
-    assert _insert_reminder_snapshot(final, window, []) == final
+    assert _insert_reminder_snapshot(as_any(final), window, []) == final

@@ -1,4 +1,6 @@
 import time
+from typing import Any, cast
+
 import torch
 from torch import nn
 import torch.nn.functional as F  # noqa: N812
@@ -17,8 +19,13 @@ class SinusoidalPositionEncoder(torch.nn.Module):
         super().__init__()
 
     def encode(
-        self, positions: torch.Tensor = None, depth: int = None, dtype: torch.dtype = torch.float32
+        self,
+        positions: torch.Tensor | None = None,
+        depth: int | None = None,
+        dtype: torch.dtype = torch.float32,
     ):
+        # forward() always supplies both; the defaults mirror upstream funasr.
+        assert positions is not None and depth is not None
         batch_size = positions.size(0)
         positions = positions.type(dtype)
         device = positions.device
@@ -229,6 +236,9 @@ class MultiHeadedAttentionSANM(nn.Module):
         """
         q_h, k_h, v_h, v = self.forward_qkv(x)
         if chunk_size is not None and look_back > 0 or look_back == -1:
+            # The streaming caller always supplies chunk_size; without it the
+            # original expression below indexed None.
+            assert chunk_size is not None
             if cache is not None:
                 k_h_stride = k_h[:, :, : -(chunk_size[2]), :]
                 v_h_stride = v_h[:, :, : -(chunk_size[2]), :]
@@ -569,13 +579,13 @@ class SenseVoiceSmall(nn.Module):
 
     def __init__(
         self,
-        specaug: str = None,
-        specaug_conf: dict = None,
-        normalize: str = None,
-        normalize_conf: dict = None,
-        encoder: str = None,
-        encoder_conf: dict = None,
-        ctc_conf: dict = None,
+        specaug: str | None = None,
+        specaug_conf: dict | None = None,
+        normalize: str | None = None,
+        normalize_conf: dict | None = None,
+        encoder: str | None = None,
+        encoder_conf: dict | None = None,
+        ctc_conf: dict | None = None,
         input_size: int = 80,
         vocab_size: int = -1,
         ignore_id: int = -1,
@@ -588,15 +598,21 @@ class SenseVoiceSmall(nn.Module):
 
         super().__init__()
 
+        # The registry tables are untyped name -> class maps; the constructed
+        # modules are kept under their own names so the name keys stay strings.
+        specaug_module: Any = None
         if specaug is not None:
-            specaug_class = tables.specaug_classes.get(specaug)
-            specaug = specaug_class(**specaug_conf)
+            specaug_class = cast("type[Any]", tables.specaug_classes.get(specaug))
+            specaug_module = specaug_class(**cast("dict[str, Any]", specaug_conf))
+        normalize_module: Any = None
         if normalize is not None:
-            normalize_class = tables.normalize_classes.get(normalize)
-            normalize = normalize_class(**normalize_conf)
-        encoder_class = tables.encoder_classes.get(encoder)
-        encoder = encoder_class(input_size=input_size, **encoder_conf)
-        encoder_output_size = encoder.output_size()
+            normalize_class = cast("type[Any]", tables.normalize_classes.get(normalize))
+            normalize_module = normalize_class(**cast("dict[str, Any]", normalize_conf))
+        encoder_class = cast("type[Any]", tables.encoder_classes.get(encoder))
+        encoder_module = encoder_class(
+            input_size=input_size, **cast("dict[str, Any]", encoder_conf)
+        )
+        encoder_output_size = encoder_module.output_size()
 
         if ctc_conf is None:
             ctc_conf = {}
@@ -607,9 +623,9 @@ class SenseVoiceSmall(nn.Module):
         self.eos = eos if eos is not None else vocab_size - 1
         self.vocab_size = vocab_size
         self.ignore_id = ignore_id
-        self.specaug = specaug
-        self.normalize = normalize
-        self.encoder = encoder
+        self.specaug = specaug_module
+        self.normalize = normalize_module
+        self.encoder = encoder_module
         self.error_calculator = None
 
         self.ctc = ctc
@@ -640,7 +656,7 @@ class SenseVoiceSmall(nn.Module):
         )
 
     @staticmethod
-    def from_pretrained(model: str = None, **kwargs):
+    def from_pretrained(model: str | None = None, **kwargs):
         from funasr import AutoModel
 
         model, kwargs = AutoModel.build_model(model=model, trust_remote_code=True, **kwargs)
@@ -672,8 +688,6 @@ class SenseVoiceSmall(nn.Module):
         # 1. Encoder
         encoder_out, encoder_out_lens = self.encode(speech, speech_lengths, text)
 
-        loss_ctc, cer_ctc = None, None
-        loss_rich, acc_rich = None, None
         stats = dict()
 
         loss_ctc, cer_ctc = self._calc_ctc_loss(
@@ -691,7 +705,12 @@ class SenseVoiceSmall(nn.Module):
         # force_gatherable: to-device and to-tensor if scalar for DataParallel
         if self.length_normalized_loss:
             batch_size = int((text_lengths + 1).sum())
-        loss, stats, weight = force_gatherable((loss, stats, batch_size), loss.device)
+        # funasr's helper is unannotated (it returns None for a None payload);
+        # given a (Tensor, dict, int) triple it returns the same triple.
+        loss, stats, weight = cast(
+            "tuple[torch.Tensor, dict, torch.Tensor]",
+            force_gatherable((loss, stats, batch_size), loss.device),
+        )
         return loss, stats, weight
 
     def encode(
@@ -752,7 +771,7 @@ class SenseVoiceSmall(nn.Module):
         encoder_out_lens: torch.Tensor,
         ys_pad: torch.Tensor,
         ys_pad_lens: torch.Tensor,
-    ):
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
         loss_ctc = self.ctc(encoder_out, encoder_out_lens, ys_pad, ys_pad_lens)
 
         # Calc CER using CTC
@@ -766,8 +785,12 @@ class SenseVoiceSmall(nn.Module):
         self,
         encoder_out: torch.Tensor,
         ys_pad: torch.Tensor,
-    ):
-        decoder_out = self.ctc.ctc_lo(encoder_out)
+    ) -> tuple[torch.Tensor, float]:
+        # funasr types ctc_lo as optional; the classifier head is always built
+        # when the ctc branch is configured (odim >= 0).
+        ctc_lo = self.ctc.ctc_lo
+        assert ctc_lo is not None
+        decoder_out = ctc_lo(encoder_out)
         # 2. Compute attention loss
         loss_rich = self.criterion_att(decoder_out, ys_pad.contiguous())
         acc_rich = th_accuracy(
@@ -780,11 +803,13 @@ class SenseVoiceSmall(nn.Module):
 
     def inference(
         self,
-        data_in,
-        data_lengths=None,
+        data_in: Any,
+        data_lengths: torch.Tensor | None = None,
         key: list = ["wav_file_tmp_name"],
-        tokenizer=None,
-        frontend=None,
+        # funasr hands over its own tokenizer / frontend objects, neither of
+        # which ships type information.
+        tokenizer: Any = None,
+        frontend: Any = None,
         **kwargs,
     ):
 
@@ -819,7 +844,9 @@ class SenseVoiceSmall(nn.Module):
             )
 
         speech = speech.to(device=kwargs["device"])
-        speech_lengths = speech_lengths.to(device=kwargs["device"])
+        # The fbank branch's scalar fallback is unreachable for the callers this
+        # model serves; every one of them passes a length tensor.
+        speech_lengths = cast(torch.Tensor, speech_lengths).to(device=kwargs["device"])
 
         language = kwargs.get("language", "auto")
         language_query = self.embed(
@@ -858,19 +885,23 @@ class SenseVoiceSmall(nn.Module):
 
         results = []
         b, n, d = encoder_out.size()
-        if isinstance(key[0], (list, tuple)):
-            key = key[0]
-        if len(key) < b:
-            key = key * b
+        # ``key`` may arrive as a sequence of keys or a single (list, tuple) of
+        # them; both shapes are addressable and repeatable.
+        keys: list | tuple = key
+        if isinstance(keys[0], (list, tuple)):
+            keys = keys[0]
+        if len(keys) < b:
+            keys = keys * b
         for i in range(b):
             x = ctc_logits[i, : encoder_out_lens[i].item(), :]
             yseq = x.argmax(dim=-1)
             yseq = torch.unique_consecutive(yseq, dim=-1)
 
             ibest_writer = None
-            if kwargs.get("output_dir") is not None:
+            output_dir = kwargs.get("output_dir")
+            if output_dir is not None:
                 if not hasattr(self, "writer"):
-                    self.writer = DatadirWriter(kwargs.get("output_dir"))
+                    self.writer = DatadirWriter(output_dir)
                 ibest_writer = self.writer["1best_recog"]
 
             mask = yseq != self.blank_id
@@ -879,7 +910,7 @@ class SenseVoiceSmall(nn.Module):
             # Change integer-ids to tokens
             text = tokenizer.decode(token_int)
             if ibest_writer is not None:
-                ibest_writer["text"][key[i]] = text
+                ibest_writer["text"][keys[i]] = text
 
             if output_timestamp:
                 from itertools import groupby
@@ -913,10 +944,10 @@ class SenseVoiceSmall(nn.Module):
                         token_id += 1
                     _start = _end
 
-                result_i = {"key": key[i], "text": text, "timestamp": timestamp}
+                result_i = {"key": keys[i], "text": text, "timestamp": timestamp}
                 results.append(result_i)
             else:
-                result_i = {"key": key[i], "text": text}
+                result_i = {"key": keys[i], "text": text}
                 results.append(result_i)
         return results, meta_data
 

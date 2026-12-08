@@ -42,8 +42,8 @@ def fake_mcp_client(monkeypatch: pytest.MonkeyPatch) -> type[_FakeClient]:
     _FakeClient.configs = []
     package = types.ModuleType("langchain_mcp_adapters")
     submodule = types.ModuleType("langchain_mcp_adapters.client")
-    submodule.MultiServerMCPClient = _FakeClient
-    package.client = submodule
+    setattr(submodule, "MultiServerMCPClient", _FakeClient)
+    setattr(package, "client", submodule)
     monkeypatch.setitem(sys.modules, "langchain_mcp_adapters", package)
     monkeypatch.setitem(sys.modules, "langchain_mcp_adapters.client", submodule)
     return _FakeClient

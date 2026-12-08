@@ -190,7 +190,7 @@ def _load_json(raw: str | None) -> dict | None:
         return None
 
 
-def _row_to_flow(row: tuple) -> dict:
+def _row_to_flow(row: sqlite3.Row) -> dict:
     (
         flow_id,
         state_json,

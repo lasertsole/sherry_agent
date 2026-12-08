@@ -1,10 +1,11 @@
 """Terminal / python_repl auto-record verification evidence (fail-open).
-
 Spawn points are monkeypatched so no real subprocess runs; the ledger is
 redirected into ``tmp_path`` so the repo ledger is never touched.
 """
 
 from __future__ import annotations
+
+from typing import Any, cast
 
 import pytest
 
@@ -113,7 +114,7 @@ def test_terminal_records_passed_pytest_evidence(ledger_path, no_sandbox, monkey
     )
     tool = terminal.build_terminal_tool()
 
-    result = tool._run(["pytest", "-q"], run_manager=_FakeRunManager("s1"))
+    result = tool._run(["pytest", "-q"], run_manager=cast(Any, _FakeRunManager("s1")))
 
     assert result == "ok"
     row = EvidenceLedger.read_all()[0]
@@ -130,7 +131,7 @@ def test_terminal_records_failed_exit_code(ledger_path, no_sandbox, monkeypatch)
     )
     tool = terminal.build_terminal_tool()
 
-    assert tool._run(["pytest"], run_manager=_FakeRunManager("s1")) == canned
+    assert tool._run(["pytest"], run_manager=cast(Any, _FakeRunManager("s1"))) == canned
     assert EvidenceLedger.read_all()[0]["exit_code"] == 5
 
 
@@ -142,7 +143,7 @@ def test_terminal_non_verification_not_recorded(ledger_path, no_sandbox, monkeyp
     )
     tool = terminal.build_terminal_tool()
 
-    tool._run(["ls"], run_manager=_FakeRunManager("s1"))
+    tool._run(["ls"], run_manager=cast(Any, _FakeRunManager("s1")))
 
     assert EvidenceLedger.read_all() == []
 
@@ -160,7 +161,7 @@ def test_terminal_result_survives_ledger_write_failure(ledger_path, no_sandbox, 
 
     monkeypatch.setattr(EvidenceLedger, "append", _boom)
 
-    assert tool._run(["pytest"], run_manager=_FakeRunManager("s1")) == "ok"
+    assert tool._run(["pytest"], run_manager=cast(Any, _FakeRunManager("s1"))) == "ok"
 
 
 def test_python_repl_records_test_evidence(ledger_path, monkeypatch):
@@ -175,7 +176,7 @@ def test_python_repl_records_test_evidence(ledger_path, monkeypatch):
     tool = python_repl.build_python_repl_tool()
     query = "import subprocess; subprocess.run(['pytest', '-q'])"
 
-    assert tool._run(query, run_manager=_FakeRunManager("s2")) == "ok"
+    assert tool._run(query, run_manager=cast(Any, _FakeRunManager("s2"))) == "ok"
     row = EvidenceLedger.read_all()[0]
     assert row["kind"] == "test"
     assert row["session_id"] == "s2"
@@ -192,6 +193,6 @@ def test_python_repl_non_verification_not_recorded(ledger_path, monkeypatch):
     )
     tool = python_repl.build_python_repl_tool()
 
-    tool._run("print(1 + 1)", run_manager=_FakeRunManager("s2"))
+    tool._run("print(1 + 1)", run_manager=cast(Any, _FakeRunManager("s2")))
 
     assert EvidenceLedger.read_all() == []

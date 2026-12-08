@@ -30,7 +30,9 @@ async def test_set_and_read_the_account(isolated_auth_store) -> None:
     assert created["password_hash"] == "scrypt$stored"
     assert created["created_at"] > 0
     assert await auth_store.account_exists() is True
-    assert (await auth_store.get_account())["password_hash"] == "scrypt$stored"
+    account = await auth_store.get_account()
+    assert account is not None
+    assert account["password_hash"] == "scrypt$stored"
 
 
 @pytest.mark.asyncio

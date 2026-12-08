@@ -106,8 +106,9 @@ def test_a_provider_that_cannot_be_built_falls_back_to_auxiliary(monkeypatch):
 def test_lazy_exports_are_available_from_the_models_package():
     import models
 
-    assert models.build_taskflow_llm is not None
-    assert models.build_compression_llm is not None
+    # Lazy exports are absent from the package's type stub; check the runtime API.
+    assert getattr(models, "build_taskflow_llm") is not None
+    assert getattr(models, "build_compression_llm") is not None
 
 
 # ── Per-role subagent families (EXECUTOR_LLM_* / …) ──────────────────────────

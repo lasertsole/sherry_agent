@@ -187,7 +187,7 @@ class TestExplicitOverrides:
     """The ``thinking_format`` / ``thinking_level_map`` seams (custom-wire)."""
 
     def test_an_explicit_map_wins(self):
-        custom = {"off": "none", "high": "ultra", "max": "ultra-max"}
+        custom: dict[str, str | None] = {"off": "none", "high": "ultra", "max": "ultra-max"}
         assert rp.build_thinking_kwargs(
             "openrouter", "some/model", "high", thinking_level_map=custom
         ) == {"reasoning": {"effort": "ultra"}}

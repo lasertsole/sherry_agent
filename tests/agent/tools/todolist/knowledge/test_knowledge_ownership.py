@@ -7,10 +7,12 @@ collaboration on one plan, the empty-session safe denial, and the nudge
 skill-review path that supplies ``session_id`` through ``InjectedState``.
 """
 
+from typing import Any, cast
+
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 from langchain.agents import create_agent
@@ -184,14 +186,14 @@ class TestToolPlanIsolation:
         _associate_state(sources, "sess-a", "alpha")
         tool = _knowledge_tool()
 
-        written = await tool.coroutine(
+        written = await tool_coroutine(tool)(
             action="write",
             plan_name="alpha",
             layer="plan",
             data={"method": "own-method"},
             session_id="sess-a",
         )
-        read_back = await tool.coroutine(
+        read_back = await tool_coroutine(tool)(
             action="read", plan_name="alpha", layer="plan", session_id="sess-a"
         )
 
@@ -203,7 +205,7 @@ class TestToolPlanIsolation:
         _associate_state(sources, "sess-b", "beta")
         tool = _knowledge_tool()
 
-        output = await tool.coroutine(
+        output = await tool_coroutine(tool)(
             action="write",
             plan_name="beta",
             layer="plan",
@@ -219,7 +221,7 @@ class TestToolPlanIsolation:
     async def test_foreign_plan_read_is_denied(self, sources: _Sources, knowledge_root: Path):
         _associate_state(sources, "sess-b", "beta")
         tool = _knowledge_tool()
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name="beta",
             layer="plan",
@@ -227,7 +229,7 @@ class TestToolPlanIsolation:
             session_id="sess-b",
         )
 
-        output = await tool.coroutine(action="read", plan_name="beta", session_id="sess-a")
+        output = await tool_coroutine(tool)(action="read", plan_name="beta", session_id="sess-a")
 
         assert output.startswith("Error: knowledge read denied for plan 'beta'")
         assert "beta-method" not in output
@@ -240,7 +242,7 @@ class TestToolPlanIsolation:
         _associate_state(sources, "sess-b", "plan-b")
         tool = _knowledge_tool()
         for session, plan in (("sess-a", "plan-a"), ("sess-b", "plan-b")):
-            await tool.coroutine(
+            await tool_coroutine(tool)(
                 action="write",
                 plan_name=plan,
                 layer="plan",
@@ -248,8 +250,8 @@ class TestToolPlanIsolation:
                 session_id=session,
             )
 
-        output_a = await tool.coroutine(action="list", session_id="sess-a")
-        output_b = await tool.coroutine(action="list", session_id="sess-b")
+        output_a = await tool_coroutine(tool)(action="list", session_id="sess-a")
+        output_b = await tool_coroutine(tool)(action="list", session_id="sess-b")
 
         assert "plan-a" in output_a and "plan-a-method" in output_a
         assert "plan-b" not in output_a
@@ -263,17 +265,17 @@ class TestToolPlanIsolation:
         _write_boulder(sources, [("shared-plan", ["sess-a", "sess-b"])])
         tool = _knowledge_tool()
 
-        write_a = await tool.coroutine(
+        write_a = await tool_coroutine(tool)(
             action="write",
             plan_name="shared-plan",
             layer="plan",
             data={"method": "from-a"},
             session_id="sess-a",
         )
-        read_b = await tool.coroutine(
+        read_b = await tool_coroutine(tool)(
             action="read", plan_name="shared-plan", layer="plan", session_id="sess-b"
         )
-        write_b = await tool.coroutine(
+        write_b = await tool_coroutine(tool)(
             action="write",
             plan_name="shared-plan",
             layer="task",
@@ -281,7 +283,7 @@ class TestToolPlanIsolation:
             data={"method": "from-b"},
             session_id="sess-b",
         )
-        read_a = await tool.coroutine(
+        read_a = await tool_coroutine(tool)(
             action="read", plan_name="shared-plan", layer="task", position=0, session_id="sess-a"
         )
 
@@ -300,11 +302,11 @@ class TestToolPlanIsolation:
         _associate_state(sources, "sess-a", "alpha")
         tool = _knowledge_tool()
 
-        write_out = await tool.coroutine(
+        write_out = await tool_coroutine(tool)(
             action="write", plan_name="alpha", layer="plan", data={"m": 1}, session_id=""
         )
-        read_out = await tool.coroutine(action="read", plan_name="alpha", session_id="")
-        list_out = await tool.coroutine(action="list", session_id="")
+        read_out = await tool_coroutine(tool)(action="read", plan_name="alpha", session_id="")
+        list_out = await tool_coroutine(tool)(action="list", session_id="")
 
         assert write_out.startswith("Error: knowledge write denied: no session_id")
         assert read_out.startswith("Error: knowledge read denied: no session_id")
@@ -314,7 +316,7 @@ class TestToolPlanIsolation:
     async def test_none_session_id_is_a_safe_denial(self, sources: _Sources):
         tool = _knowledge_tool()
 
-        output = await tool.coroutine(action="read", plan_name="alpha", session_id=None)
+        output = await tool_coroutine(tool)(action="read", plan_name="alpha", session_id=None)
 
         assert output.startswith("Error: knowledge read denied: no session_id")
 
@@ -399,7 +401,7 @@ class TestNudgeSessionIdSupply:
         )
 
         out = await agent.ainvoke(
-            {"messages": [HumanMessage(content="extract")], "session_id": "sess-nudge"}
+            cast(Any, {"messages": [HumanMessage(content="extract")], "session_id": "sess-nudge"})
         )
 
         tool_contents = [m.content for m in out["messages"] if m.type == "tool"]

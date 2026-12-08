@@ -64,9 +64,15 @@ class _AggregateForcedStreaming:
         **kwargs: Any,
     ) -> ChatResult:
         if not getattr(self, "streaming", False):
-            return super()._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+            # Mixin: super() resolves to BaseChatOpenAI / ChatDeepSeek on the
+            # concrete class, which pyright cannot see from this body.
+            return super()._generate(  # pyright: ignore[reportAttributeAccessIssue]
+                messages, stop=stop, run_manager=run_manager, **kwargs
+            )
         return generate_from_stream(
-            self._stream(messages, stop=stop, run_manager=run_manager, **kwargs)
+            self._stream(  # pyright: ignore[reportAttributeAccessIssue]
+                messages, stop=stop, run_manager=run_manager, **kwargs
+            )
         )
 
     async def _agenerate(
@@ -77,9 +83,13 @@ class _AggregateForcedStreaming:
         **kwargs: Any,
     ) -> ChatResult:
         if not getattr(self, "streaming", False):
-            return await super()._agenerate(messages, stop=stop, run_manager=run_manager, **kwargs)
+            return await super()._agenerate(  # pyright: ignore[reportAttributeAccessIssue]
+                messages, stop=stop, run_manager=run_manager, **kwargs
+            )
         return await agenerate_from_stream(
-            self._astream(messages, stop=stop, run_manager=run_manager, **kwargs)
+            self._astream(  # pyright: ignore[reportAttributeAccessIssue]
+                messages, stop=stop, run_manager=run_manager, **kwargs
+            )
         )
 
 

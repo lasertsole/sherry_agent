@@ -2,6 +2,7 @@
 
 import json
 from unittest.mock import patch
+from tests.agent.tools._helpers import attr, not_none
 
 import pytest
 
@@ -12,7 +13,7 @@ pytestmark = [pytest.mark.unit]
 
 @pytest.fixture
 def tool_func():
-    return ms.build_message_search_tool().func
+    return attr(ms.build_message_search_tool(), "func")
 
 
 def test_message_search_tool_cross_session(tool_func):
@@ -63,7 +64,7 @@ def test_docstring_mentions_cross_session():
     assert "The current session is excluded from results" not in description
     field = ms.MessageSearchSchema.model_fields["cross_session"]
     assert field.default is False
-    assert "ALL other sessions" in field.description
+    assert "ALL other sessions" in not_none(field.description)
 
 
 def test_cross_session_does_not_use_current_session_checkpoint():

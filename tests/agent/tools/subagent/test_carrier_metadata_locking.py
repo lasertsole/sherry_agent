@@ -75,12 +75,13 @@ def test_sanitize_preserves_carrier_metadata():
     assert isinstance(repaired[0], HumanMessage)
 
     meta = getattr(repaired[0], "metadata", None) or {}
-    assert set(meta.keys()) == {"internal", "provenance", "run_id", "status"}
+    assert set(meta.keys()) == {"internal", "provenance", "run_id", "status", "compress_exclude"}
     assert meta == {
         "internal": True,
         "provenance": "subagent_completion",
         "run_id": "run-san-1",
         "status": "completed",
+        "compress_exclude": True,
     }
 
 

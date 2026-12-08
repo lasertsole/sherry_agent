@@ -79,7 +79,7 @@ child agent assembly (spawn/core.py)
 
 ## 🌳 第 1 层：Tree-sitter 符号索引
 
-索引由四个模块实现：`agent/tools/code_intel/extract.py`（纯字节 → 符号与调用点）、`agent/tools/code_intel/indexer.py`（SQLite 持久化与增量遍历）、`agent/tools/code_intel/query.py`（匹配与调用图查询）与 `agent/tools/code_intel/tools.py`（LangChain 封装）。
+索引由四个模块实现：`agent/tools/code_intel/extract.py`（纯字节 → 符号与调用点）、`agent/tools/code_intel/indexer.py`（SQLite 持久化与增量遍历）、`agent/tools/code_intel/query/`（匹配与调用图查询）与 `agent/tools/code_intel/tools.py`（LangChain 封装）。
 
 | 语法 | 语言键 | 扩展名 | 符号节点 |
 |------|--------|--------|----------|

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
+from pydantic import SecretStr
 
 from models.LLMs.reasoning_openai import (
     ReasoningChatOpenAI,
@@ -36,9 +37,11 @@ def _ai(reasoning: str | None) -> AIMessage:
     "model",
     [
         ReasoningDeepSeekChat(
-            model="deepseek-chat", api_key="test", base_url="https://example.invalid/v1"
+            model="deepseek-chat", api_key=SecretStr("test"), base_url="https://example.invalid/v1"
         ),
-        ReasoningChatOpenAI(model="glm-4.5", api_key="test", base_url="https://example.invalid/v1"),
+        ReasoningChatOpenAI(
+            model="glm-4.5", api_key=SecretStr("test"), base_url="https://example.invalid/v1"
+        ),
     ],
     ids=["deepseek", "openai-compatible"],
 )
@@ -53,7 +56,7 @@ def test_the_request_payload_carries_the_assistant_reasoning(model):
 
 def test_no_reasoning_means_no_extra_field():
     model = ReasoningDeepSeekChat(
-        model="deepseek-chat", api_key="test", base_url="https://example.invalid/v1"
+        model="deepseek-chat", api_key=SecretStr("test"), base_url="https://example.invalid/v1"
     )
 
     payload = model._get_request_payload([HumanMessage(content="hi"), _ai(None)])
@@ -158,8 +161,9 @@ def test_reset_async_client_rebuilds_the_provider_client():
     from models.LLMs.reasoning_normalizer import NormalizingChatModel
 
     model = NormalizingChatModel(
-        inner=ReasoningDeepSeekChat(model="deepseek-chat", api_key="test-key")
+        inner=ReasoningDeepSeekChat(model="deepseek-chat", api_key=SecretStr("test-key"))
     )
+    assert isinstance(model.inner, ReasoningDeepSeekChat)
     old_client = model.inner.root_async_client
 
     assert asyncio.run(model.reset_async_client()) is True

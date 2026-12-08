@@ -10,6 +10,7 @@ ALREADY-DECIDED verdict + result onto the freshly-read state, so both results
 land and the unlock set is derived from what was actually persisted.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def _step(step_id: str, status: str, *, child: str = "", depends_on: list[str] |
 
 
 async def _seed(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="concurrent resume probe",
@@ -68,14 +69,14 @@ async def test_two_concurrent_resumes_both_land(isolated_db: Path):
     )
 
     out_a, out_b = await asyncio.gather(
-        taskflow_resume.coroutine(
+        tool_coroutine(taskflow_resume)(
             flow_id="flow-1",
             child_session_key=_CHILD_A,
             result="result-a",
             session_id=_SESSION,
             auto_dispatch=False,
         ),
-        taskflow_resume.coroutine(
+        tool_coroutine(taskflow_resume)(
             flow_id="flow-1",
             child_session_key=_CHILD_B,
             result="result-b",
@@ -131,7 +132,7 @@ async def test_a_lost_race_does_not_drop_the_result(isolated_db: Path, monkeypat
 
     monkeypatch.setattr(store_sqlite, "update_flow", _wrapper)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-2",
         child_session_key=_CHILD_A,
         result="survives the race",
@@ -154,13 +155,13 @@ async def test_a_duplicate_delivery_still_short_circuits(isolated_db: Path):
     """The idempotency guard answers before any write, concurrent or not."""
     await _seed("flow-3", [_step("step-1", "dispatched", child=_CHILD_A)])
 
-    first = await taskflow_resume.coroutine(
+    first = await tool_coroutine(taskflow_resume)(
         flow_id="flow-3", child_session_key=_CHILD_A, result="once", session_id=_SESSION
     )
     assert first.startswith("TaskFlow resumed"), first
     revision_after_first = (await _flow("flow-3"))["expected_revision"]
 
-    again = await taskflow_resume.coroutine(
+    again = await tool_coroutine(taskflow_resume)(
         flow_id="flow-3", child_session_key=_CHILD_A, result="once", session_id=_SESSION
     )
 

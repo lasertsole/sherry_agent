@@ -14,10 +14,10 @@ hash, not a session id) must never become a bucket key.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AnyMessage, AIMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.graph import END, START, StateGraph
 
@@ -49,9 +49,16 @@ def terminal(command: str = "") -> str:  # noqa: ARG001
     return "ran"
 
 
+class _GraphState(TypedDict):
+    """The real graph input: state carries session_id, config carries thread_id."""
+
+    messages: list[AnyMessage]
+    session_id: str
+
+
 def _graph() -> Any:
     node = SafeToolNode([todo, taskflow, terminal])
-    builder = StateGraph(dict)
+    builder = StateGraph(_GraphState)
     builder.add_node("tools", node)
     builder.add_edge(START, "tools")
     builder.add_edge("tools", END)

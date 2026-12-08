@@ -8,6 +8,8 @@ for audio/video, and a passthrough block for images.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import socket
 
@@ -86,8 +88,8 @@ def test_audio_url_to_cloud_metadata_is_refused_before_any_request(processor, sr
     processor._before_agent_impl(_state([mes]))
 
     assert calls == [], "a private target must never be fetched"
-    assert [item["type"] for item in mes.content] == ["text"]
-    assert "non-public address" in mes.content[0]["text"]
+    assert [as_any(item)["type"] for item in mes.content] == ["text"]
+    assert "non-public address" in as_any(mes).content[0]["text"]
     assert "audios" not in mes.additional_kwargs
     assert _media_files(src_dir) == []
 
@@ -103,7 +105,7 @@ def test_video_url_to_rfc1918_is_refused(processor, src_dir, monkeypatch):
 
     processor._before_agent_impl(_state([mes]))
 
-    assert "non-public address" in mes.content[0]["text"]
+    assert "non-public address" in as_any(mes).content[0]["text"]
     assert "videos" not in mes.additional_kwargs
     assert _media_files(src_dir) == []
 
@@ -119,8 +121,8 @@ def test_image_url_to_loopback_is_refused(processor, src_dir, monkeypatch):
 
     processor._before_agent_impl(_state([mes]))
 
-    assert [item["type"] for item in mes.content] == ["text"]
-    assert "non-public address" in mes.content[0]["text"]
+    assert [as_any(item)["type"] for item in mes.content] == ["text"]
+    assert "non-public address" in as_any(mes).content[0]["text"]
     assert "images" not in mes.additional_kwargs
     assert _media_files(src_dir) == []
 
@@ -138,7 +140,7 @@ def test_public_audio_url_reaches_the_transport(processor, src_dir, monkeypatch)
     processor._before_agent_impl(_state([mes]))
 
     assert _media_files(src_dir), "a public host still downloads"
-    assert "non-public" not in mes.content[0]["text"]
+    assert "non-public" not in as_any(mes).content[0]["text"]
 
 
 def test_public_image_url_still_passes_through(processor, src_dir, monkeypatch):
@@ -152,8 +154,8 @@ def test_public_image_url_still_passes_through(processor, src_dir, monkeypatch):
 
     processor._before_agent_impl(_state([mes]))
 
-    assert any(item.get("type") == "image_url" for item in mes.content)
-    assert "non-public" not in str(mes.content[0].get("text") or "")
+    assert any(as_any(item).get("type") == "image_url" for item in mes.content)
+    assert "non-public" not in str(as_any(mes.content[0]).get("text") or "")
     assert _media_files(src_dir) == []
 
 

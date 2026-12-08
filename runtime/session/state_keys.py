@@ -240,6 +240,13 @@ class StateKey(StrEnum):
     CURRENT_TOOL_ID = "current_tool_id"
     REQUESTER_SESSION_KEY = "requester_session_key"
     CALLER_SCOPE = "caller_scope"
+    #: Expert whose private skill tree a session is bound to. Stamped on expert
+    #: children at spawn time (and on sessions created from an expert) so the
+    #: skill tools can resolve builtin + that expert's private skills.
+    EXPERT_ID = "expert_id"
+    #: Per-expert runtime overrides (iteration budget / token / context window)
+    #: frozen on the child session at spawn time.
+    EXPERT_CONFIG_OVERRIDE = "expert_config_override"
     #: TaskFlow context stamped on a step's child session at spawn time. The
     #: evidence recorder reads FLOW_ID to stamp rows, so a flow's finish gate can
     #: query `WHERE flow_id = ?` instead of reconstructing the session set.

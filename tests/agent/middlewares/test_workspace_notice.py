@@ -13,6 +13,8 @@ file doubles as the HumanMessage regression suite — every notice is a
 metadata, which is what keeps the chat rendering it as a neutral system card.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import subprocess
 
@@ -87,7 +89,7 @@ def _state(messages: list) -> dict:
 
 
 def _run(middleware: WorkspaceNoticeMiddleware, messages: list) -> dict | None:
-    return asyncio.run(middleware.abefore_agent(_state(messages)))
+    return asyncio.run(middleware.abefore_agent(as_any(as_state(_state))(messages)))
 
 
 def _body(update: dict) -> list:
@@ -148,9 +150,9 @@ def test_a_changed_root_is_announced_once_right_before_the_human_message():
     assert isinstance(notice, HumanMessage)
     assert not isinstance(notice, AIMessage)
     assert _ROOT_A in notice.content and _ROOT_B in notice.content
-    assert notice.metadata["origin"] == "project_dir"
-    assert notice.metadata["internal"] is True
-    assert notice.metadata["provenance"] == "workspace_notice"
+    assert as_any(notice).metadata["origin"] == "project_dir"
+    assert as_any(notice).metadata["internal"] is True
+    assert as_any(notice).metadata["provenance"] == "workspace_notice"
     assert is_workspace_notice(notice) is True
     assert announced_project_dir(SESSION) == _ROOT_B, "the baseline advances with the notice"
 
@@ -239,7 +241,7 @@ def test_a_blank_session_id_is_a_no_op():
     middleware = WorkspaceNoticeMiddleware()
 
     blank = asyncio.run(
-        middleware.abefore_agent({"session_id": "  ", "messages": [HumanMessage("x")]})
+        middleware.abefore_agent(as_state({"session_id": "  ", "messages": [HumanMessage("x")]}))
     )
 
     assert blank is None
@@ -251,7 +253,7 @@ def test_the_sync_hook_matches_the_async_one():
     record_announced_project_dir(SESSION, _ROOT_A)
     middleware = WorkspaceNoticeMiddleware()
 
-    update = middleware.before_agent(_state([HumanMessage("继续")]))
+    update = middleware.before_agent(as_any(as_state(_state))([HumanMessage("继续")]))
 
     assert update is not None
     assert isinstance(_body(update)[-2], HumanMessage)
@@ -301,7 +303,7 @@ class TestGitHeadNotice:
 
         assert _run(middleware, [HumanMessage("开始")]) is None
         assert announced_git_head(SESSION) == read_git_head(git_repo)
-        assert announced_git_head(SESSION).startswith("checkpoint@")
+        assert as_any(announced_git_head(SESSION)).startswith("checkpoint@")
 
     def test_a_branch_switch_is_announced_before_the_human_message(self, git_repo):
         _bind(str(git_repo))
@@ -320,11 +322,11 @@ class TestGitHeadNotice:
         assert body[-1] is request
         notice = body[-2]
         assert isinstance(notice, HumanMessage)
-        assert notice.metadata["origin"] == "git_head"
-        assert notice.metadata["provenance"] == "workspace_notice"
+        assert as_any(notice).metadata["origin"] == "git_head"
+        assert as_any(notice).metadata["provenance"] == "workspace_notice"
         assert "checkpoint@" in notice.content
         assert str(git_repo) in notice.content, "the notice names the repository it is about"
-        assert announced_git_head(SESSION).startswith("checkpoint@")
+        assert as_any(announced_git_head(SESSION)).startswith("checkpoint@")
 
     def test_a_new_commit_on_the_same_branch_is_a_change(self, git_repo):
         """Same branch, different HEAD — exactly the "not the same branch head" case."""
@@ -342,7 +344,7 @@ class TestGitHeadNotice:
         assert update is not None
         notice = _body(update)[-2]
         assert isinstance(notice, HumanMessage)
-        assert before in notice.content
+        assert as_any(before) in notice.content
         assert announced_git_head(SESSION) != before
 
     def test_the_same_branch_and_head_sends_nothing(self, git_repo):
@@ -395,7 +397,7 @@ class TestGitHeadNotice:
     def test_the_git_baseline_survives_a_restart_through_the_durable_mirror(self, git_repo):
         _bind(str(git_repo))
         token = read_git_head(git_repo)
-        record_announced_git_head(SESSION, token)
+        record_announced_git_head(SESSION, as_any(token))
 
         state_register_mem.clear_session(SESSION)
         assert announced_git_head(SESSION) is None

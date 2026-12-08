@@ -15,9 +15,11 @@ choice is resolved inside the handler.
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 from typing import Any
 
-from langchain_core.tools import BaseTool
+from langchain_core.tools import BaseTool, ToolException
+from langchain_core.tools.base import ArgsSchema, ToolExceptionHandlerOutput
 from pydantic import BaseModel, Field
 from pydantic.fields import PrivateAttr
 
@@ -62,8 +64,10 @@ async def _invoke_handler(handler: BaseTool, **kwargs: Any) -> Any:
     Filtering by signature keeps the injected ``session_id`` from reaching a
     handler that never declared it.
     """
-    coroutine = getattr(handler, "coroutine", None)
-    target = coroutine if callable(coroutine) else handler._arun
+    handler_coroutine = getattr(handler, "coroutine", None)
+    # Both shapes are awaitable at runtime; BaseTool._arun's own annotation is
+    # loose (it may report the sync body), so the seam is typed ``Any``.
+    target: Any = handler_coroutine if callable(handler_coroutine) else handler._arun
     parameters = inspect.signature(target).parameters
     accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
     payload = {
@@ -81,9 +85,11 @@ class WebToolMerged(BaseTool):
         "SearXNG is selected automatically); fetch→url (SSRF-guarded, returns "
         "markdown/text). Typical flow: search, pick a relevant URL, then fetch it."
     )
-    args_schema: type[BaseModel] = WebInput
-    handle_tool_error: bool = True
-    metadata: dict = {
+    args_schema: ArgsSchema | None = WebInput
+    handle_tool_error: bool | str | Callable[[ToolException], ToolExceptionHandlerOutput] | None = (
+        True
+    )
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": True,
         "compactable": True,

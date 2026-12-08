@@ -126,6 +126,9 @@ EXPECTED_VALUES: dict[str, str] = {
     "PLAN_MUTATION_COUNT": "plan_mutation_count",
     "PLAN_FILE_PATH": "plan_file_path",
     "PLAN_INTENT_ANCHOR": "plan_intent_anchor",
+    # Expert-private skills and runtime overrides (spawn + from-expert session).
+    "EXPERT_ID": "expert_id",
+    "EXPERT_CONFIG_OVERRIDE": "expert_config_override",
 }
 
 
@@ -143,7 +146,7 @@ class TestStateKeyValues:
         assert hash(StateKey.SYSTEM_PROMPT) == hash("system_prompt")
         container = {"system_prompt": 7}
         assert container.get(StateKey.SYSTEM_PROMPT) == 7
-        assert {StateKey.SYSTEM_PROMPT: 8}.get("system_prompt") == 8
+        assert {StateKey.SYSTEM_PROMPT: 8}.get(StateKey("system_prompt")) == 8
 
     def test_hitl_tool_approved_key(self):
         assert hitl_tool_approved_key("bash") == "hitl:tool_approved:bash"

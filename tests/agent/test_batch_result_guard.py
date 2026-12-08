@@ -12,6 +12,8 @@ is lowered via monkeypatch; no real session/context window is needed.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.types import Command
@@ -47,7 +49,7 @@ def _tool_msg(size: int, call_id: str) -> ToolMessage:
     )
 
 
-def _sizes(outputs: list[object]) -> list[int]:
+def _sizes(outputs: Sequence[object]) -> list[int]:
     return [stn._msg_content_size(o) for o in outputs]
 
 
@@ -131,7 +133,9 @@ def test_command_wrapped_tool_message_is_evicted():
     result = stn._enforce_batch_size_limit(outputs, SID)
 
     assert isinstance(result[0], Command)
-    rewritten = result[0].update["messages"][0]
+    update = result[0].update
+    assert update is not None
+    rewritten = update["messages"][0]
     assert rewritten.content.startswith(EVICTION_PREFIX)
     assert sum(stn._msg_content_size(o) for o in result) <= THRESHOLD
 
@@ -186,4 +190,5 @@ def test_force_skips_per_result_threshold_on_clip():
 
     assert eviction_module.hard_clip_tool_result(msg) is None
     clipped = eviction_module.hard_clip_tool_result(msg, force=True)
+    assert isinstance(msg.content, str)
     assert clipped is not None and clipped.content == build_clipped_preview(msg.content)

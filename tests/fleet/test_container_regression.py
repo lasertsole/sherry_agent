@@ -14,6 +14,7 @@ depends on and that a refactor could silently change —
 from __future__ import annotations
 
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -148,7 +149,11 @@ async def test_host_mode_env_file_listens_on_the_assigned_port(tmp_path: Path):
     runtime = FakeRuntime()
     runtime.images.add("sherry-agent:dev")
     manager = FleetContainerManager(
-        store, config, runtime=runtime, image="sherry-agent:dev", network="host"
+        store,
+        config,
+        runtime=cast("ContainerRuntime", runtime),
+        image="sherry-agent:dev",
+        network="host",
     )
     await manager.create("alice", start=False)
     cell = await store.get_cell("alice")

@@ -33,7 +33,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 | `RESUME` / `CONTINUE` | HITL 回答或任务补充信息 | 空操作——走现有 turn/HITL 路径 |
 | `NEW` | 明显无关的新话题 | advisory steering；服务端排队输入机制仍是权威队列 |
 
-`TaskIntentRouterMiddleware` 在 `agent/middlewares/specs.py` 中注册为 main 位置 30（`ORDER IS A CONTRACT`），紧挨可选的 `DelegationPressureGate` 之前。**无活跃 flow 时空操作**，短任务永不进入此路径。由于 agent 层不能 import server 队列，SoftPreemption 与 New 通过向 turn 注入 advisory steering 实现，而非直接操作服务端排队输入。内部/系统指令消息不会被再次分类（取消提示不会触发第二次取消）。
+`TaskIntentRouterMiddleware` 在 `agent/middlewares/specs.py` 中注册为 main 位置 30（`ORDER IS A CONTRACT`），紧挨可选的 `ExecutionAdvisorGate` 之前。**无活跃 flow 时空操作**，短任务永不进入此路径。由于 agent 层不能 import server 队列，SoftPreemption 与 New 通过向 turn 注入 advisory steering 实现，而非直接操作服务端排队输入。内部/系统指令消息不会被再次分类（取消提示不会触发第二次取消）。
 
 ---
 

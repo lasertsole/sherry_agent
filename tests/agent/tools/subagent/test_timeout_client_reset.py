@@ -282,6 +282,8 @@ async def test_reset_called_on_steer_timeout():
         set_run(run)
         await _execute_steered_subagent(run, _SlowAgent(model), "[STEER] go", 0.05)
         got = get_run(run.run_id)
+        assert got is not None
+        assert got.execution.outcome is not None
         assert (
             str(getattr(got.execution.outcome.status, "value", got.execution.outcome.status))
             == "timeout"

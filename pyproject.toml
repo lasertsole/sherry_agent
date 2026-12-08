@@ -118,6 +118,10 @@ omit = [
 # Keep a missing-line report readable: the CI gate never chases 100%, it reads
 # the module list to decide what to cover next.
 skip_covered = true
+# Coverage ratchet floor (2026-12-07 plan): a run below this fails instead of
+# silently drifting down. Raise it after a batch of new tests; the LLM e2e
+# suite is excluded from these numbers by design.
+fail_under = 40
 exclude_also = [
     "if TYPE_CHECKING:",
     "raise NotImplementedError",
@@ -203,19 +207,16 @@ exclude = [
 ]
 ignore = [
     # Type-debt registry (Phase 1 rollout): these subtrees predate type checking
-    # and carry the bulk of the ~3600 diagnostics. Files here are analyzed but
-    # their diagnostics are not reported; shrink this list as they get typed.
+    # and carry the bulk of the diagnostics. Files here are analyzed but their
+    # diagnostics are not reported; shrink this list as they get typed.
     # NOTE: `ignore` applies EVEN WHEN the file is passed explicitly on the CLI
     # (pinned empirically with a deliberate type error), so the pre-push
     # basedpyright hook reports nothing for these subtrees while they stand —
     # this registry, not the hook, is what must shrink.
-    "tests",
-    "agent",
-    "models",
+    # channels/, plugins/, runtime/, models/ and agent/ were removed on
+    # 2026-12-08 (zero diagnostics); tests/ is the last product-level blind
+    # spot and has a separate burn-down plan (TODO/计划_测试类型债清理_20261208.md).
     "skills",
-    "plugins",
-    "channels",
-    "runtime",
     "docs",
     "vendor",
 ]
@@ -427,3 +428,33 @@ name = "Forbidden: skills must not import server"
 type = "forbidden"
 source_modules = ["skills"]
 forbidden_modules = ["server"]
+
+# Public interface only: external modules must import ``agent.wrapper`` itself,
+# never its implementation submodules. ``allow_indirect_imports`` keeps the
+# package's own re-exports legal, and ``ignore_imports`` exempts the wrapper's
+# internal sibling imports (the wildcards below also match ``agent.wrapper.*``).
+[[tool.importlinter.contracts]]
+name = "Public interface only: agent.wrapper"
+type = "forbidden"
+source_modules = [
+    "agent.*",
+    "bus.*",
+    "channels.*",
+    "config.*",
+    "context_engine.*",
+    "logs.*",
+    "models.*",
+    "pub.*",
+    "runtime.*",
+    "server.*",
+    "skills.*",
+    "superagent.*",
+    "workspace.*",
+]
+forbidden_modules = [
+    "agent.wrapper.context_limit",
+    "agent.wrapper.registry",
+    "agent.wrapper.repetition_guard",
+]
+allow_indirect_imports = true
+ignore_imports = ["agent.wrapper.* -> agent.wrapper.*"]

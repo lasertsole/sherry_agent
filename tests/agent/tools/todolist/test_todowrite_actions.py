@@ -1,5 +1,6 @@
 """Todo local actions: stable todo_id addressing, insertion, removal, reattach."""
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import json
 import sys
 
@@ -35,7 +36,7 @@ def _isolate(monkeypatch: pytest.MonkeyPatch, isolated_db):
 
 @pytest.mark.asyncio
 async def test_replace_returns_todo_ids():
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         todos=[{"content": "a"}, {"content": "b"}], session_id=_SESSION
     )
 
@@ -45,10 +46,10 @@ async def test_replace_returns_todo_ids():
 
 @pytest.mark.asyncio
 async def test_todo_read_returns_todo_ids():
-    await _tool().coroutine(todos=[{"content": "a"}], session_id=_SESSION)
+    await tool_coroutine(_tool())(todos=[{"content": "a"}], session_id=_SESSION)
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todo"].coroutine(action="read", session_id=_SESSION)
+    output = await tool_coroutine(tools["todo"])(action="read", session_id=_SESSION)
 
     rows = json.loads(output)
     assert [row["todo_id"] for row in rows] == [1]
@@ -57,7 +58,7 @@ async def test_todo_read_returns_todo_ids():
 @pytest.mark.asyncio
 async def test_patch_changes_content_without_touching_flow_or_position():
     seeded = _parse(
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             todos=[
                 {"content": "a", "flow_id": "flow-1", "step_id": "step-1"},
                 {"content": "b"},
@@ -67,7 +68,7 @@ async def test_patch_changes_content_without_touching_flow_or_position():
     )
     target = seeded[0]
 
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         action="patch",
         todo_id=target["todo_id"],
         content="a-updated",
@@ -86,13 +87,13 @@ async def test_patch_changes_content_without_touching_flow_or_position():
 @pytest.mark.asyncio
 async def test_add_after_todo_id_inserts_and_preserves_existing_ids():
     seeded = _parse(
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             todos=[{"content": "a"}, {"content": "b"}, {"content": "c"}],
             session_id=_SESSION,
         )
     )
 
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         action="add",
         content="inserted",
         after_todo_id=seeded[0]["todo_id"],
@@ -107,13 +108,15 @@ async def test_add_after_todo_id_inserts_and_preserves_existing_ids():
 @pytest.mark.asyncio
 async def test_missing_local_todo_id_returns_the_valid_id_list():
     seeded = _parse(
-        await _tool().coroutine(todos=[{"content": "a"}, {"content": "b"}], session_id=_SESSION)
+        await tool_coroutine(_tool())(
+            todos=[{"content": "a"}, {"content": "b"}], session_id=_SESSION
+        )
     )
 
-    patch_output = await _tool().coroutine(
+    patch_output = await tool_coroutine(_tool())(
         action="patch", todo_id=99, content="nope", session_id=_SESSION
     )
-    add_output = await _tool().coroutine(
+    add_output = await tool_coroutine(_tool())(
         action="add", content="nope", after_todo_id=99, session_id=_SESSION
     )
 
@@ -126,17 +129,19 @@ async def test_missing_local_todo_id_returns_the_valid_id_list():
 @pytest.mark.asyncio
 async def test_remove_requires_todo_id_and_deletes_only_that_row():
     seeded = _parse(
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             todos=[{"content": "a"}, {"content": "b"}, {"content": "c"}],
             session_id=_SESSION,
         )
     )
 
-    missing = await _tool().coroutine(action="remove", session_id=_SESSION)
+    missing = await tool_coroutine(_tool())(action="remove", session_id=_SESSION)
     assert "requires todo_id" in missing
 
     removed = _parse(
-        await _tool().coroutine(action="remove", todo_id=seeded[1]["todo_id"], session_id=_SESSION)
+        await tool_coroutine(_tool())(
+            action="remove", todo_id=seeded[1]["todo_id"], session_id=_SESSION
+        )
     )
     assert removed["content"] == "b"
     assert [row["content"] for row in await todo_store.get_todos(_SESSION)] == ["a", "c"]
@@ -145,7 +150,7 @@ async def test_remove_requires_todo_id_and_deletes_only_that_row():
 @pytest.mark.asyncio
 async def test_remove_flow_root_triggers_immediate_compensation(monkeypatch):
     seeded = _parse(
-        await _tool().coroutine(
+        await tool_coroutine(_tool())(
             todos=[{"content": "root", "flow_id": "flow-1"}], session_id=_SESSION
         )
     )
@@ -156,7 +161,9 @@ async def test_remove_flow_root_triggers_immediate_compensation(monkeypatch):
 
     monkeypatch.setattr(todo_service, "_compensate_removed_flow", _compensate)
 
-    await _tool().coroutine(action="remove", todo_id=seeded[0]["todo_id"], session_id=_SESSION)
+    await tool_coroutine(_tool())(
+        action="remove", todo_id=seeded[0]["todo_id"], session_id=_SESSION
+    )
 
     assert calls == [(_SESSION, "flow-1")]
 
@@ -193,14 +200,14 @@ async def test_compensation_fails_a_flow_only_when_no_root_remains(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_reattach_binds_an_existing_todo_to_an_active_flow(monkeypatch):
-    seeded = _parse(await _tool().coroutine(todos=[{"content": "root"}], session_id=_SESSION))
+    seeded = _parse(await tool_coroutine(_tool())(todos=[{"content": "root"}], session_id=_SESSION))
 
     async def _active_flow(flow_id: str, session_id: str):
         return {"flow_id": flow_id, "status": "running", "state": {}}
 
     monkeypatch.setattr(todo_service, "_load_flow", _active_flow)
 
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         action="reattach",
         todo_id=seeded[0]["todo_id"],
         flow_id="flow-orphan",
@@ -214,14 +221,14 @@ async def test_reattach_binds_an_existing_todo_to_an_active_flow(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_reattach_refuses_a_terminal_flow(monkeypatch):
-    seeded = _parse(await _tool().coroutine(todos=[{"content": "root"}], session_id=_SESSION))
+    seeded = _parse(await tool_coroutine(_tool())(todos=[{"content": "root"}], session_id=_SESSION))
 
     async def _terminal_flow(flow_id: str, session_id: str):
         return {"flow_id": flow_id, "status": "done", "state": {}}
 
     monkeypatch.setattr(todo_service, "_load_flow", _terminal_flow)
 
-    output = await _tool().coroutine(
+    output = await tool_coroutine(_tool())(
         action="reattach",
         todo_id=seeded[0]["todo_id"],
         flow_id="flow-done",
@@ -234,7 +241,7 @@ async def test_reattach_refuses_a_terminal_flow(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_list_orphans_excludes_flows_with_an_active_root(monkeypatch):
-    await _tool().coroutine(
+    await tool_coroutine(_tool())(
         todos=[{"content": "root", "flow_id": "flow-rooted"}], session_id=_SESSION
     )
 
@@ -261,7 +268,7 @@ async def test_list_orphans_excludes_flows_with_an_active_root(monkeypatch):
         _flows,
     )
 
-    output = await _tool().coroutine(action="list_orphans", session_id=_SESSION)
+    output = await tool_coroutine(_tool())(action="list_orphans", session_id=_SESSION)
 
     orphans = _parse(output)
     assert [flow["flow_id"] for flow in orphans] == ["flow-orphan"]

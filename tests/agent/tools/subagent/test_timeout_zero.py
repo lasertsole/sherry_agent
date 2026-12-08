@@ -103,6 +103,8 @@ class TestSteerZeroTimeout:
             set_run(run)  # complete_subagent_run resolves the run from registry memory
             await _execute_steered_subagent(run, _SlowAgent(), "[STEER] go", 0.05)
             got = get_run(run.run_id)
+            assert got is not None
+            assert got.execution.outcome is not None
             assert (
                 str(getattr(got.execution.outcome.status, "value", got.execution.outcome.status))
                 == "timeout"

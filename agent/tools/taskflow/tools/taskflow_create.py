@@ -15,6 +15,7 @@ from ._shared import (
     default_state,
     is_terminal,
     requester_session_key,
+    stamp_flow_checkpoint,
 )
 from agent.tools.pub_base import SessionId
 
@@ -91,6 +92,7 @@ async def taskflow_create(
         merged_initial["environment"] = environment
         initial_state = merged_initial
     state = default_state(description, initial_state, creator_session_key=creator_key)
+    stamp_flow_checkpoint(state, session_id)
 
     # Resource ceilings live at the tool layer (the store's contract is data
     # access, not policy): a hand-authored step avalanche is refused, and a

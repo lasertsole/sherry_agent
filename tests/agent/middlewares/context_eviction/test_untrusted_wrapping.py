@@ -10,6 +10,8 @@ What these tests protect, beyond the wrapper's own unit tests:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime
+
 
 import pytest
 from langchain_core.messages import ToolMessage
@@ -27,10 +29,10 @@ _THRESHOLD = TOOL_RESULT_EVICTION["evict_threshold_chars"]
 
 def _request(session_id: str) -> ToolCallRequest:
     return ToolCallRequest(
-        tool={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
+        tool=as_any({"name": "web", "args": {}, "id": "c1", "type": "tool_call"}),
         tool_call={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
         state={"session_id": session_id, "messages": []},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -51,10 +53,10 @@ def test_an_untrusted_result_reaches_the_model_fenced(isolated_db, isolated_sess
 
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
-    assert isinstance(response.content, str)
-    assert response.content.startswith(f'<{WRAPPER_TAG} source="web"')
-    assert raw in response.content
-    assert response.content.rstrip().endswith(_CLOSE)
+    assert isinstance(as_any(response).content, str)
+    assert as_any(response).content.startswith(f'<{WRAPPER_TAG} source="web"')
+    assert raw in as_any(response).content
+    assert as_any(response).content.rstrip().endswith(_CLOSE)
 
 
 def test_a_trusted_result_is_left_exactly_as_it_was(isolated_db, isolated_sessions, sid):
@@ -72,8 +74,8 @@ def test_a_forged_closing_tag_inside_a_real_tool_result_stays_inside(
 
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
-    assert response.content.count(_CLOSE) == 1
-    assert response.content.rstrip().endswith(_CLOSE)
+    assert as_any(response).content.count(_CLOSE) == 1
+    assert as_any(response).content.rstrip().endswith(_CLOSE)
 
 
 def test_the_fence_surrounds_the_evicted_preview_not_the_other_way_round(
@@ -85,11 +87,11 @@ def test_the_fence_surrounds_the_evicted_preview_not_the_other_way_round(
 
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
-    body = response.content
-    assert body.startswith(f'<{WRAPPER_TAG} source="web"'), body[:120]
+    body = as_any(response).content
+    assert as_any(body).startswith(f'<{WRAPPER_TAG} source="web"'), body[:120]
     assert "[evicted to: " in body, "the preview must be inside the fence"
     assert len(body) < len(raw), "the oversized raw result must have been offloaded"
-    assert body.rstrip().endswith(_CLOSE)
+    assert as_any(body).rstrip().endswith(_CLOSE)
 
 
 def test_wrapping_can_be_switched_off(isolated_db, isolated_sessions, sid, monkeypatch):
@@ -103,22 +105,22 @@ def test_wrapping_can_be_switched_off(isolated_db, isolated_sessions, sid, monke
 
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw)))
 
-    assert response.content == raw
+    assert as_any(response).content == raw
 
 
 def test_a_missing_session_id_still_fences(isolated_db, isolated_sessions):
     """Eviction needs a session; the injection boundary must not depend on it."""
     eviction = ContextEvictionMiddleware()
     request = ToolCallRequest(
-        tool={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
+        tool=as_any({"name": "web", "args": {}, "id": "c1", "type": "tool_call"}),
         tool_call={"name": "web", "args": {}, "id": "c1", "type": "tool_call"},
         state={},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
     response = eviction.wrap_tool_call(request, _handler(_message("page text")))
 
-    assert response.content.startswith(f"<{WRAPPER_TAG} ")
+    assert as_any(response).content.startswith(f"<{WRAPPER_TAG} ")
 
 
 def test_the_raw_message_survives_for_persistence(isolated_db, isolated_sessions, sid):

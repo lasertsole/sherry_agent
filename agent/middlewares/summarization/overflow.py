@@ -8,7 +8,7 @@ T3 post-response re-check and the T4/T5 forced-recovery ring.
 # share the route tables and token estimators; splitting the triggers from the
 # dispatch they drive would scatter one cohesive routing unit across modules.
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple, cast
 
 from langchain.agents import AgentState
@@ -18,6 +18,7 @@ from langchain.agents.middleware import (
     ModelResponse,
 )
 from langchain.agents.middleware.types import ResponseT
+from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, BaseMessage, RemoveMessage
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 from langgraph.typing import ContextT
@@ -47,6 +48,7 @@ from pub.func.message.tool_result_ttl import truncate_to_budget
 from runtime import StateKey, state_register_mem
 
 from .phase import CompactReason, derive_phase_reason
+from .compression import _restore_recent_files
 from .state_aliases import (
     _COOLDOWN_ROUNDS_KEY,
     _OVERFLOW_RETRIES_KEY,
@@ -127,6 +129,21 @@ class _ForcedRecoveryState(NamedTuple):
 
 class OverflowMixin:
     """T1-T5 triggers: route decision, dispatch, recovery, post-check."""
+
+    # Cross-mixin contract: the composed ``Summarization`` provides these (each
+    # one is defined in a sibling mixin or in the composition root).
+    _model: BaseChatModel
+    _trigger: list[tuple[str, int]]
+    _main_llm_context_window: int | None
+    _estimate_tokens: Callable[[Sequence[BaseMessage]], int]
+    _session_context_window: Callable[[str], int]
+    _effective_context_window: Callable[[str], int]
+    _compression_threshold: Callable[[str], int]
+    _truncate_threshold: Callable[[str], int]
+    _has_output_cap: Callable[[], bool]
+    _record_compaction_bookkeeping: Callable[[str], None]
+    _apply_compression: Callable[[ModelRequest[Any], str], ModelRequest[Any]]
+    _aapply_compression: Callable[[ModelRequest[Any], str], Awaitable[ModelRequest[Any]]]
 
     def _get_reported_tokens(self, messages: list[AnyMessage]) -> int:
         last_ai = next((m for m in reversed(messages) if isinstance(m, AIMessage)), None)
@@ -336,10 +353,8 @@ class OverflowMixin:
         """
         self._record_compaction_bookkeeping(session_id)
         if route == ROUTE_COMPACT_THEN_TRUNCATE:
-            final_messages = list(request.messages)
-            final_messages, _ = self._run_budget_truncation(
-                cast("list[BaseMessage]", final_messages), usable
-            )
+            final_messages: list[BaseMessage] = list(request.messages)
+            final_messages, _ = self._run_budget_truncation(final_messages, usable)
             request = request.override(messages=cast("list[AnyMessage]", final_messages))
         new_tokens = self._estimate_tokens(list(request.messages))
         if new_tokens >= old_tokens:
@@ -354,6 +369,10 @@ class OverflowMixin:
                 route,
                 old_tokens,
             )
+            final_messages = list(request.messages)
+            restored = _restore_recent_files(final_messages, final_messages, session_id)
+            if restored is not final_messages:
+                request = request.override(messages=cast("list[AnyMessage]", restored))
         else:
             self._log_route(trigger, route, old_tokens, new_tokens, usable)
         phase, reason = derive_phase_reason(trigger)

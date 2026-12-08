@@ -26,6 +26,7 @@ import subprocess
 import threading
 import time
 from types import TracebackType
+from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from loguru import logger
@@ -87,10 +88,11 @@ def reap_process(
     except Exception:  # noqa: BLE001 - a broken handle is already gone for our purposes
         return "abandoned"
 
-    for step, outcome in (
+    escalation: tuple[tuple[Callable[[], Any], ReapOutcome], ...] = (
         (proc.terminate, "terminated"),
         (proc.kill, "killed"),
-    ):
+    )
+    for step, outcome in escalation:
         try:
             step()
         except Exception:  # noqa: BLE001 - ProcessLookupError means it exited between checks
@@ -119,10 +121,11 @@ async def areap_process(
     if proc.returncode is not None:
         return "exited"
 
-    for step, outcome, budget in (
+    escalation: tuple[tuple[Callable[[], Any], ReapOutcome, float], ...] = (
         (proc.terminate, "terminated", grace),
         (proc.kill, "killed", kill_grace),
-    ):
+    )
+    for step, outcome, budget in escalation:
         try:
             step()
         except Exception:  # noqa: BLE001 - ProcessLookupError means it exited between checks
@@ -172,8 +175,8 @@ async def _areap_direct(proc: Any, budget: float) -> None:
         await asyncio.wait_for(wait(), timeout=max(0.0, budget))
     except (TimeoutError, asyncio.CancelledError):
         pass
-    except Exception:  # noqa: BLE001, S110 - already reaped
-        pass
+    except Exception as exc:  # noqa: BLE001, S110 - already reaped
+        logger.debug("async reap wait failed for pid={}: {}", getattr(proc, "pid", "?"), exc)
 
 
 def _wait_group_gone(pgid: int, budget: float) -> bool:

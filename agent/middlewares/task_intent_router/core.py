@@ -99,7 +99,10 @@ class TaskIntentRouterMiddleware(AgentMiddleware):
 
     async def _route(self, state: AgentState, runtime: Any = None) -> dict[str, Any] | None:
         try:
-            state = state if isinstance(state, dict) else {}
+            if not isinstance(state, dict):
+                # A non-dict state has no session id: the former {} fallback
+                # returned None here too.
+                return None
             session_id = str(state.get("session_id") or "").strip()
             if not session_id:
                 return None

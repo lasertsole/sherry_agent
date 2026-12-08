@@ -166,7 +166,7 @@ class TestSeatbeltRealIsolation:
         target = Path.home() / f"sherry_seatbelt_probe_{os.getpid()}"
         try:
             argv, _ = SeatbeltBackend().wrap(
-                ["/bin/sh", "-c", f"echo sandbox-escape > {target}"], {}
+                ["/bin/sh", "-c", f"echo sandbox-escape > {target}"], {}, []
             )
             proc = subprocess.run(argv, capture_output=True, text=True, timeout=15)
             assert proc.returncode != 0, (proc.stdout, proc.stderr)
@@ -177,7 +177,9 @@ class TestSeatbeltRealIsolation:
     def test_write_inside_writable_allowlist_succeeds(self):
         target = ROOT_DIR / f".sherry_seatbelt_probe_{os.getpid()}"
         try:
-            argv, _ = SeatbeltBackend().wrap(["/bin/sh", "-c", f"echo ok > {target}"], {})
+            argv, _ = SeatbeltBackend().wrap(
+                ["/bin/sh", "-c", f"echo ok > {target}"], {}, [ROOT_DIR]
+            )
             proc = subprocess.run(argv, capture_output=True, text=True, timeout=15)
             assert proc.returncode == 0, (proc.stdout, proc.stderr)
             assert target.read_text() == "ok\n"

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from ._shared import (
     MAIN_ONLY,
@@ -33,8 +36,8 @@ class BrowserNavigateTool(BrowserTool):
         "can watch and take over in the 工具箱·浏览器 panel. Public http(s) URLs "
         "only; local/private targets need SHERRY_BROWSER_ALLOW_LOCAL=1."
     )
-    args_schema: type[BaseModel] = NavigateInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = NavigateInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(self, url: str, page: str | None = None, session_id: str = "") -> str:
         blocked = await validate_navigation_url(url)

@@ -9,6 +9,7 @@ checks) and sets the metadata before returning.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import attr
 
 import asyncio
 import sys
@@ -69,7 +70,7 @@ def test_keyed_branch_subclasses_and_retries(keyed_env: Any) -> None:
     result = asyncio.run(tool._arun("query"))
 
     assert result == "search result"
-    assert tool.calls == 2, "the first failure must be retried"
+    assert attr(tool, "calls") == 2, "the first failure must be retried"
 
 
 def test_the_retry_gives_up_with_a_readable_answer(
@@ -81,11 +82,11 @@ def test_the_retry_gives_up_with_a_readable_answer(
             raise RuntimeError("still down")
 
     fake_module = sys.modules["langchain_tavily"]
-    fake_module.TavilySearch = _AlwaysFailing
+    setattr(fake_module, "TavilySearch", _AlwaysFailing)
 
     tool = web_search.build_web_search_tool()
     result = asyncio.run(tool._arun("query"))
 
     assert "Web search failed after" in result
     assert "still down" in result
-    assert tool.calls == web_search.RETRY_MAX_ATTEMPTS
+    assert attr(tool, "calls") == web_search.RETRY_MAX_ATTEMPTS

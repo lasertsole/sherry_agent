@@ -36,6 +36,8 @@ on a machine without a .env (CI included). ``_probe_main_llm_config`` and its
 unit tests remain as pure-logic coverage, but they no longer gate the e2e class.
 """
 
+from tests.agent.middlewares._typing import as_any
+
 import asyncio
 import os
 import uuid
@@ -187,8 +189,8 @@ def _build_agent():
     main_model = _CapturingMainModel()
     aux_model = _FailingAuxiliaryModel()
     window = _MAIN_LLM_CONTEXT_WINDOW
-    agent = create_agent(
-        model=main_model,
+    agent = as_any(create_agent)(
+        model=as_any(main_model),
         state_schema=_E2EStateSchema,
         tools=[],
         middleware=[

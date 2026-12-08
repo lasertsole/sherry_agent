@@ -25,8 +25,10 @@ from agent.tools.question import (
 pytestmark = [pytest.mark.unit]
 
 
-def _options(n: int) -> list[dict[str, str]]:
-    return [{"label": f"option {i}", "description": f"description {i}"} for i in range(1, n + 1)]
+def _options(n: int) -> list[QuestionOption]:
+    return [
+        QuestionOption(label=f"option {i}", description=f"description {i}") for i in range(1, n + 1)
+    ]
 
 
 def _spec(question: str = "Which database?", header: str = "DB") -> QuestionSpec:
@@ -75,19 +77,19 @@ class TestQuestionInputSchema:
     def test_flat_options_may_be_empty_for_the_batch_mode(self):
         # The batch shape leaves the deprecated flat fields empty; `_ask` then
         # validates the array. A flat call with <2 options is refused by `_ask`.
-        assert QuestionInput(questions=[_spec().model_dump()], options=[]).questions
+        assert QuestionInput(questions=[_spec()], options=[]).questions
         tool = build_question_tool()
         assert tool._ask(question="q", header="h", options=[], multiple=False) == (
             "Error: question needs at least 2 options."
         )
 
     def test_batch_accepts_one_to_four_questions(self):
-        one = QuestionInput(questions=[_spec().model_dump()])
+        one = QuestionInput(questions=[_spec()])
         assert len(one.questions) == 1
-        four = QuestionInput(questions=[_spec().model_dump() for _ in range(4)])
+        four = QuestionInput(questions=[_spec() for _ in range(4)])
         assert len(four.questions) == 4
         with pytest.raises(ValidationError):
-            QuestionInput(questions=[_spec().model_dump() for _ in range(5)])
+            QuestionInput(questions=[_spec() for _ in range(5)])
 
     def test_each_question_requires_two_to_six_options(self):
         with pytest.raises(ValidationError):

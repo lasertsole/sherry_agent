@@ -25,13 +25,14 @@ import asyncio
 import json
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentState
+from langchain_core.language_models import BaseChatModel
+from langchain.agents.middleware import AgentState, InputAgentState
 from langchain_core.messages import AIMessage, HumanMessage
-from langchain_core.runnables import RunnableLambda
+from langchain_core.runnables import RunnableConfig, RunnableLambda
 from langgraph.checkpoint.memory import MemorySaver
 
 import agent.core as agent_core
@@ -141,7 +142,9 @@ async def test_real_plan_replay_and_zero_call_second_run(flow_env: Path, ldw_env
     knowledge = replay_mod.plan_knowledge_from_flow(sid, flow_id=fid)
     assert knowledge is not None
     key = str(knowledge["plan_key"])
-    assert key != resolve_session_plan_identity(sid).key
+    identity = resolve_session_plan_identity(sid)
+    assert identity is not None
+    assert key != identity.key
     meta = compile_plan_to_workflow(knowledge)
     assert scripts_mod.write_ldw_script(key, meta) is not None
 
@@ -194,7 +197,9 @@ async def test_ldw_failure_degrades_to_real_taskflow_and_writes_journal(
     agent_core.init()
     sid = _new_sid("degrade")
     variant = f"FB-{uuid.uuid4().hex[:6]}"
-    key = resolve_session_plan_identity(sid).key
+    identity = resolve_session_plan_identity(sid)
+    assert identity is not None
+    key = identity.key
     meta = compile_plan_to_workflow(
         {
             "plan_key": key,
@@ -241,7 +246,9 @@ async def test_taskflow_failure_triggers_repair_and_recompile(
     agent_core.init()
     sid = _new_sid("repair")
     variant = f"RP-{uuid.uuid4().hex[:6]}"
-    key = resolve_session_plan_identity(sid).key
+    identity = resolve_session_plan_identity(sid)
+    assert identity is not None
+    key = identity.key
     meta = compile_plan_to_workflow(
         {
             "plan_key": key,
@@ -296,7 +303,7 @@ async def test_live_main_agent_calls_workflow_replay(flow_env: Path, ldw_env: Pa
     assert scripts_mod.write_ldw_script(key, meta) is not None
 
     graph = create_agent(
-        model=build_main_llm(temperature=0),
+        model=cast("BaseChatModel", build_main_llm(temperature=0)),
         state_schema=_E2EState,
         checkpointer=MemorySaver(),
         tools=[build_workflow_replay_tool()],
@@ -307,8 +314,8 @@ async def test_live_main_agent_calls_workflow_replay(flow_env: Path, ldw_env: Pa
         "Then report the exact JSON object it returned."
     )
     out = await graph.ainvoke(
-        {"messages": [HumanMessage(content=prompt)], "session_id": sid},
-        {"configurable": {"thread_id": sid}},
+        cast("InputAgentState", {"messages": [HumanMessage(content=prompt)], "session_id": sid}),
+        cast("RunnableConfig", {"configurable": {"thread_id": sid}}),
     )
     tool_texts = [
         str(message.content)

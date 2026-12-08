@@ -112,8 +112,9 @@ class TestBuiltinDefinitions:
             "share_finding",
             "peers_findings",
         ]
+        assert definition.tools is not None
         assert "web" in definition.tools
-        assert not {"write_file", "patch_file", "python_repl"} & set(definition.tools or [])
+        assert not {"write_file", "patch_file", "python_repl"} & set(definition.tools)
 
 
 class TestFailOpen:

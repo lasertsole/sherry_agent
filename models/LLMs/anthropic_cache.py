@@ -247,8 +247,8 @@ class AnthropicCacheControlChatModel(BaseChatModel):
         }
 
     @property
-    def lc_attributes(self) -> Mapping[str, Any]:
-        return self._identifying_params
+    def lc_attributes(self) -> dict[str, Any]:
+        return dict(self._identifying_params)
 
     def with_structured_output(self, schema: Any = None, **kwargs: Any) -> Any:
         """Delegate to the inner model so its structured-output strategy survives.

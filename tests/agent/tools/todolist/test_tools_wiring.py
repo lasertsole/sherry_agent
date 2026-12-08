@@ -14,6 +14,8 @@ Covers acceptance checks:
 ``lambda: []`` stub is installed in the same process.
 """
 
+from tests.agent.tools._helpers import meta
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import json
 import sys
 
@@ -50,7 +52,7 @@ def test_builder_returns_one_tool_with_metadata_and_handle_tool_error():
     assert [t.name for t in tools] == ["todo"]
     for tool in tools:
         assert tool.handle_tool_error is True, f"{tool.name} missing handle_tool_error"
-        assert tool.metadata.get("scope") == "main_only", f"{tool.name} scope mismatch"
+        assert meta(tool).get("scope") == "main_only", f"{tool.name} scope mismatch"
 
 
 def test_metadata_declares_idempotency_and_preserves_todo_update():
@@ -58,17 +60,17 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
     tools = {t.name: t for t in build_todolist_tools()}
     todo = tools["todo"]
 
-    assert todo.metadata["idempotent"] is False
-    assert todo.metadata["concurrent_safe"] is False
-    assert todo.metadata["side_effect_scope"] == "session"
-    assert set(todo.metadata["idempotent_actions"]) == {
+    assert meta(todo)["idempotent"] is False
+    assert meta(todo)["concurrent_safe"] is False
+    assert meta(todo)["side_effect_scope"] == "session"
+    assert set(meta(todo)["idempotent_actions"]) == {
         "replace",
         "patch",
         "reattach",
         "list_orphans",
         "read",
     }
-    assert todo.metadata["todo_update"] is True
+    assert meta(todo)["todo_update"] is True
     expected = {
         "scope": "main_only",
         "idempotent": False,
@@ -90,9 +92,9 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
     # and order-dependent (a test that builds the real tool list first leaves
     # it on the module-level singleton), so the declared contract is compared
     # exactly while those schema defaults are merely allowed on top.
-    extras = set(todo.metadata) - set(expected)
+    extras = set(meta(todo)) - set(expected)
     assert extras <= {"destructive", "delegation_pressure", "high_risk"}, extras
-    assert {key: todo.metadata[key] for key in expected} == expected
+    assert {key: meta(todo)[key] for key in expected} == expected
 
 
 def test_todo_description_includes_e2_rules_exactly_once():
@@ -124,7 +126,7 @@ async def test_todo_read_returns_no_todos_found_when_empty(monkeypatch: pytest.M
     monkeypatch.setattr(service_module.TodoService, "get_todos", staticmethod(_empty))
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todo"].coroutine(action="read", session_id="sess-empty")
+    output = await tool_coroutine(tools["todo"])(action="read", session_id="sess-empty")
 
     assert output == "No todos found."
 
@@ -139,6 +141,6 @@ async def test_todo_read_returns_json_list_when_populated(monkeypatch: pytest.Mo
     monkeypatch.setattr(service_module.TodoService, "get_todos", staticmethod(_populated))
     tools = {t.name: t for t in build_todolist_tools()}
 
-    output = await tools["todo"].coroutine(action="read", session_id="sess-full")
+    output = await tool_coroutine(tools["todo"])(action="read", session_id="sess-full")
 
     assert json.loads(output) == todos

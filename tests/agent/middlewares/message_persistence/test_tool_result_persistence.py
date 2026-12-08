@@ -10,6 +10,8 @@ short-circuit OUTSIDE this layer, so they land at the next model boundary.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 from collections.abc import Awaitable, Callable
@@ -62,9 +64,9 @@ async def _run_boundary(
     middleware: MessagePersistenceMiddleware, state: dict, *, sync: bool
 ) -> None:
     if sync:
-        assert middleware.after_model(state, None) is None
+        assert middleware.after_model(as_state(state), None) is None
     else:
-        assert await middleware.aafter_model(state, None) is None
+        assert await middleware.aafter_model(as_state(state), None) is None
 
 
 def _tool_request(session_id: str, tool_call_id: str = "c1") -> ToolCallRequest:
@@ -77,7 +79,7 @@ def _tool_request(session_id: str, tool_call_id: str = "c1") -> ToolCallRequest:
         },
         tool=None,
         state=_state(session_id, []),
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -133,16 +135,20 @@ def _ai_with_calls(tool_call_ids: list[str], *, content: str) -> AIMessage:
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _watermark_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -151,19 +157,27 @@ def _rows(session_id: str) -> list[dict]:
 
 
 def _tool_row_count(session_id: str, tool_call_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
-        (session_id, tool_call_id),
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute(
+            "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
+            (session_id, tool_call_id),
+        )
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _duplicate_row_groups(session_id: str) -> list[tuple]:
-    rows = store_core._db.execute(
-        "SELECT role, content, tool_call_id, COUNT(*) AS n FROM messages "
-        "WHERE session_id = ? GROUP BY role, content, tool_call_id HAVING n > 1",
-        (session_id,),
-    ).fetchall()
+    rows = (
+        as_any(store_core._db)
+        .execute(
+            "SELECT role, content, tool_call_id, COUNT(*) AS n FROM messages "
+            "WHERE session_id = ? GROUP BY role, content, tool_call_id HAVING n > 1",
+            (session_id,),
+        )
+        .fetchall()
+    )
     return [tuple(row) for row in rows]
 
 
@@ -414,7 +428,7 @@ class TestNoDuplicatesAcrossRestarts:
         assert _watermark_count(sid) == 0
 
         # When the next boundary retries, the message is stored exactly once.
-        middleware.after_model(_state(sid, [tool_message]), None)
+        middleware.after_model(as_any(as_state(_state))(sid, [tool_message]), None)
         _assert_no_duplicate_rows(sid, 1)
         assert _watermark_count(sid) == 1
         assert len(attempts) == 2
@@ -506,8 +520,8 @@ class TestToolErrorBoundary:
                 middleware.wrap_tool_call(_tool_request(sid), handler)
         else:
 
-            async def handler(_request: ToolCallRequest) -> Any:
+            async def ahandler(_request: ToolCallRequest) -> Any:
                 raise GraphInterrupt()
 
             with pytest.raises(GraphInterrupt):
-                await middleware.awrap_tool_call(_tool_request(sid), handler)
+                await middleware.awrap_tool_call(_tool_request(sid), ahandler)

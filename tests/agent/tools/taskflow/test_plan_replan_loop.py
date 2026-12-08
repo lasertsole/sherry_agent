@@ -1,6 +1,7 @@
 """Plan/Replan loop closure: the planner, the replanner and the goal gate."""
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
 from types import SimpleNamespace
@@ -64,7 +65,7 @@ async def test_an_empty_planner_answer_creates_no_flow(planner, isolated_db):
     flow that could not be re-planned under the same id."""
     planner("[]")
 
-    out = await plan_mod.taskflow_plan.coroutine(
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the report", flow_id="flow-empty", session_id=_SESSION
     )
 
@@ -83,7 +84,7 @@ async def test_planning_into_an_existing_empty_flow_names_the_way_out(planner, i
     )
     planner("[]")
 
-    out = await plan_mod.taskflow_plan.coroutine(
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the report", flow_id="flow-empty-existing", session_id=_SESSION
     )
 
@@ -131,7 +132,7 @@ async def test_plan_dispatches_the_initial_ready_set_and_keeps_dependents_blocke
         ]
     )
 
-    out = await plan_mod.taskflow_plan.coroutine(
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the report", flow_id="flow-plan", session_id=_SESSION
     )
 
@@ -153,7 +154,9 @@ async def test_plan_drops_dependencies_on_unknown_steps(
 ):
     planner([{"step_id": "step-1", "task": "x", "depends_on": ["ghost"]}])
 
-    await plan_mod.taskflow_plan.coroutine(goal="g", flow_id="flow-ghost", session_id=_SESSION)
+    await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="g", flow_id="flow-ghost", session_id=_SESSION
+    )
 
     flow = await store_sqlite.get_flow("flow-ghost", _SESSION)
     assert flow is not None
@@ -167,7 +170,9 @@ async def test_plan_returns_an_existing_non_terminal_flow_idempotently(isolated_
     planner([{"step_id": "step-1", "task": "x"}])
     await _seed_flow("flow-dup", [new_step("step-1", "existing")])
 
-    out = await plan_mod.taskflow_plan.coroutine(goal="g", flow_id="flow-dup", session_id=_SESSION)
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="g", flow_id="flow-dup", session_id=_SESSION
+    )
 
     assert out.startswith("TaskFlow already planned (idempotent)"), out
     assert "flow_id=flow-dup" in out
@@ -178,11 +183,11 @@ async def test_plan_returns_an_existing_non_terminal_flow_idempotently(isolated_
 async def test_plan_generated_flow_id_is_stable_and_idempotent(isolated_db, planner):
     llm = planner([{"step_id": "step-1", "task": "x"}])
 
-    first = await plan_mod.taskflow_plan.coroutine(goal="ship stable", session_id=_SESSION)
+    first = await tool_coroutine(plan_mod.taskflow_plan)(goal="ship stable", session_id=_SESSION)
     assert first.startswith("TaskFlow planned"), first
     flow_id = first.split("flow_id=", 1)[1].split(",", 1)[0]
 
-    second = await plan_mod.taskflow_plan.coroutine(goal="ship stable", session_id=_SESSION)
+    second = await tool_coroutine(plan_mod.taskflow_plan)(goal="ship stable", session_id=_SESSION)
 
     assert second.startswith("TaskFlow already planned (idempotent)"), second
     assert f"flow_id={flow_id}" in second
@@ -194,8 +199,8 @@ async def test_plan_generated_flow_id_is_stable_and_idempotent(isolated_db, plan
 async def test_plan_generated_flow_ids_are_session_scoped(isolated_db, planner):
     planner([{"step_id": "step-1", "task": "x"}])
 
-    first = await plan_mod.taskflow_plan.coroutine(goal="same goal", session_id="sess-a")
-    second = await plan_mod.taskflow_plan.coroutine(goal="same goal", session_id="sess-b")
+    first = await tool_coroutine(plan_mod.taskflow_plan)(goal="same goal", session_id="sess-a")
+    second = await tool_coroutine(plan_mod.taskflow_plan)(goal="same goal", session_id="sess-b")
 
     id_a = first.split("flow_id=", 1)[1].split(",", 1)[0]
     id_b = second.split("flow_id=", 1)[1].split(",", 1)[0]
@@ -209,7 +214,9 @@ async def test_plan_terminal_flow_id_still_errors(isolated_db, planner):
     await _seed_flow("flow-done", [new_step("step-1", "x")])
     await store_sqlite.update_flow("flow-done", 1, session_id=_SESSION, status="done")
 
-    out = await plan_mod.taskflow_plan.coroutine(goal="g", flow_id="flow-done", session_id=_SESSION)
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="g", flow_id="flow-done", session_id=_SESSION
+    )
 
     assert out.startswith("Error: flow_id 'flow-done' already exists and is terminal"), out
 
@@ -218,7 +225,9 @@ async def test_plan_terminal_flow_id_still_errors(isolated_db, planner):
 async def test_plan_reports_a_planner_failure(isolated_db, planner):
     planner("not json at all")
 
-    out = await plan_mod.taskflow_plan.coroutine(goal="g", flow_id="flow-bad", session_id=_SESSION)
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="g", flow_id="flow-bad", session_id=_SESSION
+    )
 
     assert out.startswith("Error: plan generation failed")
     assert await store_sqlite.get_flow("flow-bad", _SESSION) is None
@@ -242,7 +251,7 @@ async def test_replan_keeps_done_steps_and_replaces_the_rest(isolated_db, planne
         ]
     )
 
-    out = await replan_mod.taskflow_replan.coroutine(
+    out = await tool_coroutine(replan_mod.taskflow_replan)(
         flow_id="flow-re", reason="step-2 failed", blocked_step_id="step-2", session_id=_SESSION
     )
 
@@ -271,7 +280,7 @@ async def test_replan_refuses_past_the_budget(isolated_db, planner):
             "flow-max", flow["expected_revision"], session_id=_SESSION, state=state
         )
 
-    out = await replan_mod.taskflow_replan.coroutine(flow_id="flow-max", session_id=_SESSION)
+    out = await tool_coroutine(replan_mod.taskflow_replan)(flow_id="flow-max", session_id=_SESSION)
 
     assert out.startswith("Error:")
     assert "taskflow(action='fail')" in out
@@ -285,7 +294,7 @@ async def test_replan_keeps_in_flight_steps(isolated_db, planner):
     await _seed_flow("flow-live", [done, in_flight])
     planner([{"step_id": "step-3", "task": "extra", "depends_on": ["step-1"]}])
 
-    await replan_mod.taskflow_replan.coroutine(flow_id="flow-live", session_id=_SESSION)
+    await tool_coroutine(replan_mod.taskflow_replan)(flow_id="flow-live", session_id=_SESSION)
 
     flow = await store_sqlite.get_flow("flow-live", _SESSION)
     assert flow is not None
@@ -373,18 +382,18 @@ async def test_goal_gate_honours_the_switch(monkeypatch, planner):
 async def test_plan_reports_a_similar_active_flow_and_ack_skips(isolated_db, planner):
     planner([{"step_id": "step-1", "task": "collect", "depends_on": []}])
 
-    first = await plan_mod.taskflow_plan.coroutine(
+    first = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the quarterly report", flow_id="flow-dup-a", session_id=_SESSION
     )
     assert "TaskFlow planned" in first
 
-    out = await plan_mod.taskflow_plan.coroutine(
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the quarterly report", flow_id="flow-dup-b", session_id=_SESSION
     )
     assert "Possible duplicate" in out and "flow-dup-a" in out
     assert await store_sqlite.get_flow("flow-dup-b", _SESSION) is None
 
-    acked = await plan_mod.taskflow_plan.coroutine(
+    acked = await tool_coroutine(plan_mod.taskflow_plan)(
         goal="ship the quarterly report",
         flow_id="flow-dup-b",
         session_id=_SESSION,

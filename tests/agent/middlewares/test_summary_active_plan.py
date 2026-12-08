@@ -16,6 +16,8 @@ Covered contracts:
   ones live in ``evicted_refs``.
 """
 
+from tests.agent.middlewares._typing import as_any
+
 import uuid
 from types import SimpleNamespace
 
@@ -109,7 +111,7 @@ def _plan(**overrides):
         total_count=3,
     )
     values.update(overrides)
-    return ActivePlan(**values)
+    return ActivePlan(**as_any(values))
 
 
 def _todo(content, status, ref="alpha.md"):
@@ -165,7 +167,7 @@ class TestResolveActivePlan:
         assert resolve_active_plan("s1") is None
 
     def test_no_plan_ref_is_none(self, monkeypatch):
-        self._patch(monkeypatch, ref="", todos=[_todo("unlinked", "pending", ref=None)])
+        self._patch(monkeypatch, ref="", todos=[_todo("unlinked", "pending", ref=as_any(None))])
         assert resolve_active_plan("s1") is None
 
     def test_empty_or_broken_store_is_fail_open(self, monkeypatch):
@@ -269,15 +271,17 @@ class TestActivePlanNotesChain:
         for index in range(5):
             # The model returns no notes at all; only the chain carries them.
             model.runnable.result = SummaryDoc(goal=f"g{index + 1}")
-            doc = mw._create_summary([*pair, HumanMessage(content=f"q{index + 1}")], session_id=sid)
+            doc = mw._create_summary(
+                as_any([*pair, HumanMessage(content=f"q{index + 1}")]), session_id=sid
+            )
             assert isinstance(doc, SummaryDoc)
             assert doc.active_plan_notes == ["note-A", "note-B"]
             pair = mw._build_new_messages(doc)
 
-        stored = mw._extract_previous_doc(pair)
+        stored = mw._extract_previous_doc(as_any(pair))
         assert stored is not None
         assert stored.active_plan_notes == ["note-A", "note-B"]
-        rendered = mw._extract_previous_summary(pair)
+        rendered = mw._extract_previous_summary(as_any(pair))
         assert rendered is not None
         assert rendered.count("- note-A") == 1
         assert rendered.count("- note-B") == 1
@@ -294,7 +298,7 @@ class TestActivePlanNotesChain:
         pair = mw._build_new_messages(first)
 
         model.runnable.result = SummaryDoc(goal="g", active_plan_notes=["new-3"])
-        second = mw._create_summary([*pair, HumanMessage(content="q2")], session_id=sid)
+        second = mw._create_summary(as_any([*pair, HumanMessage(content="q2")]), session_id=sid)
         assert isinstance(second, SummaryDoc)
         assert second.active_plan_notes == ["old-1", "old-2", "new-3"]
         rendered = render_summary_markdown(second)
@@ -314,12 +318,12 @@ class TestActivePlanNotesChain:
 
         newest = f"n{ACTIVE_PLAN_NOTES_MAX_ITEMS}"
         model.runnable.result = SummaryDoc(active_plan_notes=[newest])
-        second = mw._create_summary([*pair, HumanMessage(content="q2")], session_id=sid)
+        second = mw._create_summary(as_any([*pair, HumanMessage(content="q2")]), session_id=sid)
         assert isinstance(second, SummaryDoc)
         assert second.active_plan_notes == [*prior, newest]  # pre-cap document state
 
         capped_pair = mw._build_new_messages(second)
-        stored = mw._extract_previous_doc(capped_pair)
+        stored = mw._extract_previous_doc(as_any(capped_pair))
         assert stored is not None
         assert stored.active_plan_notes == [*prior[1:], newest]
         chain_content = capped_pair[1].content
@@ -342,11 +346,11 @@ class TestActivePlanNotesChain:
         # The plan's todos became all-completed: the resolver returns None.
         self._no_plan(monkeypatch)
         model.runnable.result = SummaryDoc(goal="done")
-        second = mw._create_summary([*pair, HumanMessage(content="q2")], session_id=sid)
+        second = mw._create_summary(as_any([*pair, HumanMessage(content="q2")]), session_id=sid)
         assert isinstance(second, SummaryDoc)
         assert second.active_plan_notes == []
         assert "## Active Plan Notes" not in render_summary_markdown(second)
-        stored = mw._extract_previous_doc(mw._build_new_messages(second))
+        stored = mw._extract_previous_doc(as_any(mw)._build_new_messages(second))
         assert stored is not None
         assert stored.active_plan_notes == []
 
@@ -415,7 +419,7 @@ class TestLatestRequestVerbatimAndEviction:
             HumanMessage(content=last_text, metadata={"origin": "user"}),
         ]
 
-        doc = mw._create_summary(messages, session_id=sid)
+        doc = mw._create_summary(as_any(messages), session_id=sid)
         assert isinstance(doc, SummaryDoc)
         # The newest message is the request; it was not evicted, so no pointer.
         assert doc.latest_user_request == last_text
@@ -459,6 +463,6 @@ class TestLatestRequestVerbatimAndEviction:
                 metadata={"origin": "task_intent", "internal": True},
             ),
         ]
-        doc = mw._create_summary(messages, session_id=sid)
+        doc = mw._create_summary(as_any(messages), session_id=sid)
         assert isinstance(doc, SummaryDoc)
         assert doc.latest_user_request == f"{self._LONG}\n[evicted to: {evicted_to}]"

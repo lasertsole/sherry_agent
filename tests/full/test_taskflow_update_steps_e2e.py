@@ -41,6 +41,8 @@ re-runnable, no web search.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 import asyncio
 import contextlib
 import json
@@ -48,10 +50,11 @@ import shutil
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 import agent.core as agent_core
@@ -65,6 +68,12 @@ from pub.func.build_agent_config import build_agent_config
 from runtime import clear_all_register_sessions
 
 pytestmark = [pytest.mark.llm_e2e, pytest.mark.system, pytest.mark.timeout(900)]
+
+
+class _AsyncTool(Protocol):
+    """LangChain ``BaseTool`` sets ``coroutine`` dynamically; expose it to type checking."""
+
+    coroutine: Callable[..., Awaitable[Any]]
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +191,9 @@ async def _real_graph() -> Any:
     return await agent_core.built_agent(temperature=0.0)
 
 
-async def _invoke_with_retry(graph: Any, payload: dict, config: dict, attempts: int = 2) -> dict:
+async def _invoke_with_retry(
+    graph: Any, payload: dict, config: RunnableConfig, attempts: int = 2
+) -> dict:
     """One network-error retry, per the e2e discipline (no silent skips)."""
     for attempt in range(1, attempts + 1):
         try:
@@ -300,7 +311,7 @@ async def test_llm_rewrite_unrun_step_then_real_dispatch(
         assert steps[0]["status"] == "ready", steps[0]
         logger.info("[upd e2e] LLM rewrote step-1 in {:.1f}s", time.perf_counter() - t0)
 
-        tools = {t.name: t for t in build_legacy_taskflow_tools()}
+        tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
         dispatched = await tools["taskflow_dispatch"].coroutine(
             flow_id=fid, step_ids=["step-1"], session_id=sid
         )
@@ -350,7 +361,7 @@ async def test_add_remove_reorder_then_dispatch_new_structure(
             _step("step-c", "task-c"),
         ],
     )
-    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
 
     new_steps = [
         _step("step-c", "task-c"),
@@ -417,7 +428,7 @@ async def test_safety_rules_real_chain(flow_env: Path, clean_subagent_registry) 
             _step("s-ready", "ready task"),
         ],
     )
-    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
     update = tools["taskflow_update_steps"]
 
     # (a) A dispatched step may have its task rewritten, but keeps its child key.
@@ -547,7 +558,7 @@ async def test_cas_real_chain(flow_env: Path) -> None:
     sid = _new_sid("cas")
     fid = "flow-cas"
     await _seed(sid, fid, [_step("s1", "task one"), _step("s2", "task two")])
-    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
     update = tools["taskflow_update_steps"]
 
     assert await _stored_revision(sid, fid) == 1  # INITIAL_REVISION
@@ -587,7 +598,7 @@ async def test_cross_session_isolation_real_chain(flow_env: Path) -> None:
     sid_b = _new_sid("iso-b")
     fid = "flow-iso"
     await _seed(sid_a, fid, [_step("s1", "A's task")])
-    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
 
     rejected = await tools["taskflow_update_steps"].coroutine(
         flow_id=fid,

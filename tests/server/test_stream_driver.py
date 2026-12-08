@@ -8,8 +8,10 @@ site log hooks, finish cleanup).
 """
 
 import asyncio
+from typing import cast
 
 import pytest
+from robyn import WebSocketAdapter
 
 from server.service.stream_driver import StreamDriver
 
@@ -310,12 +312,17 @@ class TestSiteWiring:
 
         monkeypatch.setattr(wsm.turn_runner, "on_turn_finished", _fake_on_turn_finished)
 
+        # on_finish never touches the socket; cast the unused arg at Robyn's boundary.
         driver = wsm._AgentWsStreamDriver(
-            "s1", websocket=None, claim_row_id="row-1", stream_kind="resume"
+            "s1",
+            websocket=cast(WebSocketAdapter, None),
+            claim_row_id="row-1",
+            stream_kind="resume",
         )
 
         async def _scenario():
             current = asyncio.current_task()
+            assert current is not None
             wsm._active_tasks["s1"] = current
             await driver.on_finish()
 

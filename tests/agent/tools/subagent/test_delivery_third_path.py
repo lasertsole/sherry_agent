@@ -14,6 +14,7 @@ the old notification-bell status quo. Guards (task 9 frozen contract):
 """
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 from agent.tools.subagent.announce import delivery as dl
@@ -69,8 +70,8 @@ def _seams(monkeypatch, tmp_path):
     clear_registry_memory()
 
 
-def _make_run(**overrides) -> SubagentRunRecord:
-    defaults = dict(
+def _make_run(**overrides: Any) -> SubagentRunRecord:
+    defaults: dict[str, Any] = dict(
         run_id="run-third-1",
         child_session_key="agent:main:subagent:uuid-9",
         requester_session_key="agent:main:session:p1",

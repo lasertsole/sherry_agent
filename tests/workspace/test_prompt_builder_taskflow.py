@@ -109,7 +109,7 @@ def _flow(
     flow_id,
     *,
     status="running",
-    session_id="sess-main",
+    session_id: str | None = "sess-main",
     description="do work",
     steps=None,
 ):

@@ -54,6 +54,12 @@ def _steer_deps(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
+def _run_status(run_id: str) -> ExecutionStatus | None:
+    """Poll helper: a missing row must keep the predicate false, not raise."""
+    run = get_run(run_id)
+    return run.execution.status if run is not None else None
+
+
 async def _wait_until(predicate, timeout: float = 2.0) -> None:
     deadline = time.monotonic() + timeout
     while not predicate() and time.monotonic() < deadline:
@@ -82,7 +88,9 @@ class TestSteerLane:
 
         result = await steer_subagent_run(run.run_id, new_instructions="redirect")
         assert result is None
-        assert get_run(run.run_id).execution.status == ExecutionStatus.PENDING
+        still_pending = get_run(run.run_id)
+        assert still_pending is not None
+        assert still_pending.execution.status == ExecutionStatus.PENDING
 
     @pytest.mark.asyncio
     async def test_steer_restart_queues_as_pending_then_promotes(
@@ -112,9 +120,10 @@ class TestSteerLane:
         assert not restarted_task.done()
 
         lane.release()
-        await _wait_until(lambda: get_run(run.run_id).execution.status == ExecutionStatus.RUNNING)
+        await _wait_until(lambda: _run_status(run.run_id) == ExecutionStatus.RUNNING)
         await _wait_until(lambda: _steer_deps == [run.run_id])
 
         promoted = get_run(run.run_id)
+        assert promoted is not None
         assert promoted.execution.started_at is not None
         await _wait_for_lane_drain(manager)

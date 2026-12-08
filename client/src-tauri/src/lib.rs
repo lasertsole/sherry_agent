@@ -184,7 +184,9 @@ pub fn run() {
 
             // Register Alt+Space after plugin is initialized
             if let Ok(shortcut) = "Alt+Space".parse::<tauri_plugin_global_shortcut::Shortcut>() {
-                let _ = app.global_shortcut().register(shortcut);
+                if let Err(e) = app.global_shortcut().register(shortcut) {
+                    tracing::error!(error = %e, "failed to register Alt+Space global shortcut");
+                }
             }
 
             // ── Python backend process ─────
@@ -196,7 +198,9 @@ pub fn run() {
                 .app_data_dir()
                 .unwrap_or_else(|_| std::path::PathBuf::from("."));
             if let Err(e) = std::fs::create_dir_all(&app_home) {
-                tracing::warn!(dir = %app_home.display(), "Failed to create the app-data directory: {e}");
+                // Sessions, memory, logs and .env all live here: subsequent
+                // writes will fail too, so this is a startup-level error.
+                tracing::error!(dir = %app_home.display(), error = %e, "Failed to create the app-data directory");
             }
 
             if cfg!(dev) {
@@ -263,7 +267,9 @@ pub fn run() {
                                     "Using the bundled Python backend"
                                 );
                                 if let Err(e) = app.state::<PythonProcessManager>().start() {
-                                    tracing::warn!("Failed to start the bundled Python backend: {e}");
+                                    // The packaged app cannot work without its
+                                    // backend — this is fatal, not a warning.
+                                    tracing::error!(error = %e, "Failed to start the bundled Python backend");
                                 }
                             }
                             None => {
@@ -300,7 +306,9 @@ pub fn run() {
                 }
                 api.prevent_close();
                 let ticket = CLOSE_TICKET.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-                let _ = window.emit("close-requested", ());
+                if let Err(e) = window.emit("close-requested", ()) {
+                    tracing::error!(error = %e, "close-requested emit failed; fallback hide will fire without user choice");
+                }
                 let handle = window.app_handle().clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(std::time::Duration::from_millis(1500));

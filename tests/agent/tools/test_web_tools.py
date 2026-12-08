@@ -6,6 +6,7 @@ absence of the two old registrations.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import json_schema
 
 import asyncio
 
@@ -49,11 +50,11 @@ def test_only_the_merged_builder_is_registered() -> None:
 
 
 def test_the_model_schema_exposes_the_two_actions() -> None:
-    schema = WebInput.model_json_schema()
+    schema = json_schema(WebInput)
     assert schema["properties"]["action"]["enum"] == ["search", "fetch"]
     assert schema["required"] == ["action"]
 
-    tool_schema = _merged().tool_call_schema.model_json_schema()
+    tool_schema = json_schema(_merged().tool_call_schema)
     assert set(tool_schema["properties"]) == {"action", "query", "url"}
     assert "session_id" not in tool_schema["properties"]
 

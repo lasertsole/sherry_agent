@@ -33,7 +33,6 @@ through the lazy :func:`_get_active_tasks` seam; all queue access goes through
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import uuid
 from typing import Any
@@ -590,8 +589,12 @@ class WsTurnExecutor(BatchTurnExecutor):
                     # shutdown (the stopped frame) finish first — any child
                     # failure while shutting down must not mask our cancellation.
                     child.cancel()
-                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                    try:
                         await child
+                    except asyncio.CancelledError:
+                        pass
+                    except Exception as exc:
+                        logger.warning("driven turn failed during cancellation: {}", exc)
                 # A cancelled row must never be left CLAIMED: that keeps its
                 # client_msg_id dedup key busy and makes every later drain for
                 # the session defer. VOID it so the drain moves on — the child

@@ -20,8 +20,8 @@ for _path in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from graph_rag import LightRAG, QueryParam  # noqa: E402
-from graph_rag.utils import EmbeddingFunc  # noqa: E402
+from graph_rag import LightRAG, QueryParam  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
+from graph_rag.utils import EmbeddingFunc  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
 pytestmark = [pytest.mark.integration]
 

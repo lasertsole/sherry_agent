@@ -21,8 +21,11 @@ import os
 import stat
 import threading
 from pathlib import Path
+from typing import cast
 
 import pytest
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel
 
 from agent.tools.subagent.isolation import (
     create_isolated_workspace,
@@ -629,6 +632,7 @@ class TestNestedIsolationIsDowngraded:
 
         assert refusal is None
         assert workspace is not None, "a normal parent is not downgraded"
+        assert cwd is not None
         assert cwd == str(workspace.tree)
         assert Path(cwd) != project
 
@@ -656,7 +660,9 @@ class TestRuntimeToolExposesIsolation:
     def test_the_schema_documents_the_flag_and_the_downgrade(self):
         from agent.tools.subagent.tools.runtime_tools import sessions_spawn_runtime_tool
 
-        props = sessions_spawn_runtime_tool.args_schema.model_json_schema()["properties"]
+        schema = sessions_spawn_runtime_tool.args_schema
+        assert isinstance(schema, type) and issubclass(schema, BaseModel)
+        props = schema.model_json_schema()["properties"]
 
         assert "isolation" in props
         description = props["isolation"]["description"]
@@ -683,9 +689,10 @@ class TestRuntimeToolExposesIsolation:
         monkeypatch.setattr(spawn_pkg, "spawn_subagent_direct", _fake)
         monkeypatch.setattr(privilege, "check_spawn_permission", lambda session_id: (True, ""))
 
-        await runtime_tools.sessions_spawn_runtime_tool.coroutine(
-            task="do it", session_id="s1", isolation=True
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        spawn_tool = cast(StructuredTool, runtime_tools.sessions_spawn_runtime_tool)
+        assert spawn_tool.coroutine is not None
+        await spawn_tool.coroutine(task="do it", session_id="s1", isolation=True)
 
         assert seen["isolation"] is True
 
@@ -716,7 +723,10 @@ class TestRuntimeToolExposesIsolation:
         )
 
         try:
-            out = await sessions_spawn_runtime_tool.coroutine(
+            # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+            spawn_tool = cast(StructuredTool, sessions_spawn_runtime_tool)
+            assert spawn_tool.coroutine is not None
+            out = await spawn_tool.coroutine(
                 task="do it", session_id="isolated-parent", isolation=True
             )
             # The lane dispatch is fire-and-forget: let the task start.

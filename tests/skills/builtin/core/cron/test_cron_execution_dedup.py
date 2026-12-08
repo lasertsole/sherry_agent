@@ -53,6 +53,7 @@ def env(tmp_path, monkeypatch):
 
 def _seed(svc: cron_base.CronService, job: CronJob) -> CronJob:
     svc._load_store()
+    assert svc._store is not None
     svc._store.jobs.append(job)
     svc._save_store()
     return job
@@ -175,4 +176,5 @@ def test_crash_after_pre_advance_does_not_refire(env):
     reloaded.store_path = svc.store_path
     reloaded._load_store()
     reloaded._recompute_next_runs()
+    assert reloaded._store is not None
     assert reloaded._store.jobs[0].state.next_run_at_ms == T0 + EVERY_MS

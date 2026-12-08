@@ -275,7 +275,7 @@ def test_all_features_present() -> None:
 
 @pytest.mark.parametrize(("name", "instance", "typed_dict", "_specimen"), CASES)
 def test_keys_match_annotations(
-    name: str, instance: object, typed_dict: object, _specimen: dict
+    name: str, instance: dict[str, object], typed_dict: object, _specimen: dict
 ) -> None:
     assert set(instance) == set(typed_dict.__annotations__), name
 

@@ -16,7 +16,7 @@ Covers the sandbox-hardening spec:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import asyncio
 import json
@@ -78,7 +78,7 @@ class _FakeProc:
         self._calls = calls
         calls.append({"args": args, "kwargs": kwargs})
         self.returncode = 0
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(_OK_PAYLOAD.encode("utf-8"))
 
@@ -376,7 +376,7 @@ def _install_payload_popen(monkeypatch: pytest.MonkeyPatch, payload: bytes) -> N
         returncode = 0
 
         def __init__(self, *args: object, **kwargs: object):
-            handle = kwargs.get("stdout")
+            handle = cast(Any, kwargs.get("stdout"))
             if hasattr(handle, "write"):
                 handle.write(payload)
 
@@ -395,7 +395,7 @@ def test_a_malformed_envelope_is_a_clean_tool_error(monkeypatch: pytest.MonkeyPa
 
     result = build_python_repl_tool()._run("print(1)")
 
-    assert result.startswith("Error: malformed REPL output")
+    assert cast(str, result).startswith("Error: malformed REPL output")
 
 
 def test_an_undecodable_stdout_is_a_clean_tool_error(monkeypatch: pytest.MonkeyPatch):
@@ -403,7 +403,7 @@ def test_an_undecodable_stdout_is_a_clean_tool_error(monkeypatch: pytest.MonkeyP
 
     result = build_python_repl_tool()._run("print(1)")
 
-    assert result.startswith("Error: failed to parse output")
+    assert cast(str, result).startswith("Error: failed to parse output")
 
 
 def test_a_missing_out_key_reads_as_empty_output(monkeypatch: pytest.MonkeyPatch):

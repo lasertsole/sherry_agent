@@ -187,7 +187,7 @@ def _download_url_to_temp(
 
     data = fetched.body or b""
     if not data:
-        logger.error(f"Media download returned empty body: {url}")
+        logger.warning("Media download returned empty body (kind={}); skipping attachment", kind)
         return None
 
     try:

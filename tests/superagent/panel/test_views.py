@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from superagent.core.model import Report, ReportKind
+from typing import Any, cast
+
+from superagent.core.model import Report, ReportKind, Subscription
 from superagent.panel.locales import keys, text
 from superagent.panel.views import (
     by_stage,
@@ -19,7 +21,7 @@ from superagent.panel.views import (
     timeline,
     trigger_row,
 )
-from tests.superagent.conftest import make_ticket, make_trigger
+from tests.superagent.conftest import make_thread, make_ticket, make_trigger, ref
 
 
 def test_text_views_are_safe() -> None:
@@ -33,21 +35,13 @@ def test_ticket_thread_and_timeline_views() -> None:
     ticket = make_ticket()
     ticket.latest_report = Report("assign-1", ReportKind.READY, "done", "t")
     assert "person/review" in by_stage([ticket])
-    assert detail(ticket)["authorization"]["policy_version"] == "v1"
+    authorization = cast("dict[str, Any]", detail(ticket)["authorization"])
+    assert authorization["policy_version"] == "v1"
     trigger = make_trigger()
     assert trigger_row(trigger)["id"] == trigger.id
     assert owners_of(trigger.id, [ticket]) == [ticket.id]
-    thread = type(
-        "T",
-        (),
-        {
-            "id": "thread-1",
-            "source": "github",
-            "is_subscribed": True,
-            "has_eval": False,
-            "queued_trigger_ids": [],
-        },
-    )()
+    thread = make_thread()
+    thread.subscriptions = [Subscription(ticket_id="ticket-1", thread=ref("github", "thread-1"))]
     assert thread_row(thread)["subscribed"] is True
     assert timeline(thread, [trigger])[0]["kind"] == "trigger"
     assert search("NOPE", timeline(thread, [trigger])) == []

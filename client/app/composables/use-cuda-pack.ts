@@ -15,6 +15,7 @@
  *   idle and the card never renders.
  */
 
+import { logUtil } from '~/utils/log';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import type { CudaSupport } from '~/types/backend/cuda-support';
@@ -70,8 +71,16 @@ export async function initCudaPack(): Promise<void> {
   if (started) return;
   started = true;
 
-  cudaSupport.value = await fetchCudaSupport().catch(() => null);
-  applyStatus(await fetchCudaPackStatus().catch(() => null));
+  cudaSupport.value = await fetchCudaSupport().catch((e: unknown) => {
+    logUtil.e('[cuda-pack] bootstrap support failed:', e);
+    return null;
+  });
+  applyStatus(
+    await fetchCudaPackStatus().catch((e: unknown) => {
+      logUtil.e('[cuda-pack] bootstrap status failed:', e);
+      return null;
+    })
+  );
   unsubscribe = await subscribeCudaPackDownload({
     onStarted: () => {
       packState.value = 'running';
@@ -91,7 +100,10 @@ export async function initCudaPack(): Promise<void> {
       packState.value = 'failed';
       error.value = message;
     }
-  }).catch(() => null);
+  }).catch((e: unknown) => {
+    logUtil.e('[cuda-pack] subscribe failed:', e);
+    return null;
+  });
 }
 
 /** Start (or resume) the background download. */

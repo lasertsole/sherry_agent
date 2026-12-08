@@ -11,6 +11,7 @@ str) before writing. Grouped entries are addressed with dotted keys
 ``"curator"`` object).
 """
 
+from pub.func.atomic_replace import atomic_write_text
 import json
 import re
 from typing import Any
@@ -204,7 +205,7 @@ def write_sherry_config(changes: dict[str, str]) -> None:
             out[closing:closing] = new_lines
 
     trailing_newline = "\n" if text.endswith("\n") else ""
-    SHERRY_CONFIG_PATH.write_text("\n".join(out) + trailing_newline, encoding="utf-8")
+    atomic_write_text(SHERRY_CONFIG_PATH, "\n".join(out) + trailing_newline)
 
 
 def _validate_list_key(key: str) -> None:
@@ -325,5 +326,5 @@ def write_sherry_list(key: str, values: list[str]) -> list[str]:
         out.insert(insert_at, f'  "{key}": {payload},')
 
     trailing_newline = "\n" if text.endswith("\n") else ""
-    SHERRY_CONFIG_PATH.write_text("\n".join(out) + trailing_newline, encoding="utf-8")
+    atomic_write_text(SHERRY_CONFIG_PATH, "\n".join(out) + trailing_newline)
     return normalized

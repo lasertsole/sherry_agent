@@ -38,6 +38,7 @@ from loguru import logger
 from typing import Any, override
 from pydantic import BaseModel, Field, field_validator
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from agent.tools.pub_base import SessionId
 from agent.tools.pub_base import (
     tool_error,
@@ -305,7 +306,7 @@ class ReadFileTool(BaseTool):
     """
 
     name: str = "read_file"
-    args_schema: type[BaseModel] = ReadFileInput
+    args_schema: ArgsSchema | None = ReadFileInput
     description: str = (
         "Read a file with pagination and line numbers. "
         "Use offset and limit to read specific sections of large files: a "
@@ -322,7 +323,7 @@ class ReadFileTool(BaseTool):
         "shown to a vision model directly; a model without image input gets the "
         "path for the image_to_text skill instead."
     )
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": True,
         "compactable": True,

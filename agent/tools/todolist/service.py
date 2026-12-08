@@ -253,7 +253,10 @@ def _reviewer_outcome(child_session_key: str) -> str | None:
     """The linked reviewer run's terminal outcome value, or ``None`` when unknown."""
     try:
         run = _get_run_by_child_session_key(child_session_key)
-    except Exception:  # noqa: BLE001 - a registry failure must not change the state
+    except Exception as exc:  # noqa: BLE001 - a registry failure must not change the state
+        logger.warning(
+            "reviewer outcome lookup failed for {}; treating as unknown: {}", child_session_key, exc
+        )
         return None
     if run is None:
         return None
@@ -328,7 +331,10 @@ def _read_verify_budget_flag(session_id: str) -> bool:
         return bool(
             state_register_db.get_state(session_id, StateKey.VERIFY_BUDGET_EXHAUSTED, False)
         )
-    except Exception:  # noqa: BLE001 - a broken register must not block a transition
+    except Exception as exc:  # noqa: BLE001 - a broken register must not block a transition
+        logger.warning(
+            "verify-budget flag read failed for {}; defaulting to False: {}", session_id, exc
+        )
         return False
 
 

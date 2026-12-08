@@ -8,6 +8,8 @@ server/service/messages.py and agent/middlewares/max_tokens_boost/core.py):
 - Phase 3: MaxTokensBoostMiddleware re-call with callback stripping
 """
 
+from tests.agent.middlewares._typing import as_any
+
 import asyncio
 from typing import Any
 
@@ -275,7 +277,7 @@ class TestTextContinuation:
         kind, _src = asyncio.run(turn._create_source())
 
         assert kind == "stream"
-        messages = spy.kwargs["input"]["messages"]
+        messages = as_any(as_any(spy.kwargs)["input"])["messages"]
         assert len(messages) == 1
         assert messages[0].content == _CONTINUATION_PROMPT
 

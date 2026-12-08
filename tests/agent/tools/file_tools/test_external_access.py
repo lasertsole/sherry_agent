@@ -6,7 +6,7 @@ G.  file_tools integration (G1-G4): read/patch/write via a real create_agent gra
     with interrupt + Command(resume=...) rounds.
 """
 
-import json
+from tests.agent.tools._helpers import loads_json
 from typing import Any, ClassVar
 
 import pytest
@@ -122,7 +122,7 @@ class TestSearchFilesExternalDirectory:
         tool = build_search_files_tool()
         out = tool._core("report_*", target="files", path=str(ext_dir), session_id="s1")
 
-        result = json.loads(out)
+        result = loads_json(out)
         assert result["total_count"] == 2
         assert sorted(result["files"]) == ["report_a.md", "report_b.md"]
         assert all(str(ext_dir) not in f for f in result["files"]), "real path must not leak"
@@ -144,7 +144,7 @@ class TestFileToolsExternalAccess:
         )
         out = _invoke_and_resume(graph, "t-g1", "s-main", {"type": "approve"})
 
-        result = json.loads(_tool_messages(out)[0].content)
+        result = loads_json(_tool_messages(out)[0].content)
         assert "key=value" in result["content"]
         assert state_register_mem.get_state("s-main", "external_path_allowlist") == [
             str(target.resolve())
@@ -170,7 +170,7 @@ class TestFileToolsExternalAccess:
         )
         out = _invoke_and_resume(graph, "t-g2", "s-main", {"type": "approve"})
 
-        result = json.loads(_tool_messages(out)[0].content)
+        result = loads_json(_tool_messages(out)[0].content)
         assert result["success"] is True
         assert "status: new" in target.read_text(encoding="utf-8")
 
@@ -190,7 +190,7 @@ class TestFileToolsExternalAccess:
         out = _invoke_and_resume(graph, "t-g3", "s-main", {"type": "approve"})
 
         tool_msg = _tool_messages(out)[0].content
-        assert json.loads(tool_msg)["success"] is True
+        assert loads_json(tool_msg)["success"] is True
         assert target.read_text(encoding="utf-8") == "hello external"
 
     def test_write_file_external_without_approval_is_refused(self, tmp_path, clean_state):
@@ -208,7 +208,7 @@ class TestFileToolsExternalAccess:
         )
         out = _invoke_and_resume(graph, "t-g4", "s-main", {"type": "reject"})
 
-        result = json.loads(_tool_messages(out)[0].content)
+        result = loads_json(_tool_messages(out)[0].content)
         assert "error" in result
         assert "denied" in result["error"]
         assert not target.exists(), "the built-in root_dir=/ check must not let writes through"

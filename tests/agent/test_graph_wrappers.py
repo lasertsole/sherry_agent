@@ -5,10 +5,11 @@ The registry is process-global state, so every test runs under the autouse
 factories through the public ``unregister_graph_wrapper`` API.
 """
 
-from collections.abc import Callable, Iterator
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, cast
 
 import pytest
+from langgraph.graph.state import CompiledStateGraph
 
 from agent import core as agent_core
 from agent.wrapper import registry as gw
@@ -30,10 +31,22 @@ class _Recorder:
         self.inner = inner
 
 
-def _recording_factory(tag: str, calls: list[str]) -> Callable[[Any], _Recorder]:
-    def factory(inner: Any) -> _Recorder:
+def _as_graph(inner: Any) -> CompiledStateGraph:
+    """A test double standing in for the third-party compiled graph."""
+    return cast("CompiledStateGraph", inner)
+
+
+def _recording_factory(tag: str, calls: list[str]) -> gw.GraphWrapperFactory:
+    def factory(inner: CompiledStateGraph) -> CompiledStateGraph:
         calls.append(tag)
-        return _Recorder(tag, inner)
+        return _as_graph(_Recorder(tag, inner))
+
+    return factory
+
+
+def _noop_factory() -> gw.GraphWrapperFactory:
+    def factory(inner: CompiledStateGraph) -> CompiledStateGraph:
+        return inner
 
     return factory
 
@@ -74,7 +87,7 @@ class TestRegisterGraphWrapper:
         gw.register_graph_wrapper(_recording_factory("b", calls))
 
         inner = _DummyGraph()
-        result = gw.apply_graph_wrappers(inner)
+        result = gw.apply_graph_wrappers(_as_graph(inner))
 
         assert calls == ["a", "b"]
         assert isinstance(result, _Recorder)
@@ -89,7 +102,7 @@ class TestRegisterGraphWrapper:
         gw.register_graph_wrapper(_recording_factory("a", calls))
         gw.register_graph_wrapper(_recording_factory("first", calls), position=0)
 
-        gw.apply_graph_wrappers(_DummyGraph())
+        gw.apply_graph_wrappers(_as_graph(_DummyGraph()))
 
         assert calls == ["first", "a"]
 
@@ -103,7 +116,7 @@ class TestUnregisterGraphWrapper:
         gw.register_graph_wrapper(factory)
         gw.register_graph_wrapper(other)
 
-        gw.unregister_graph_wrapper(lambda *_: None)
+        gw.unregister_graph_wrapper(_noop_factory())
         assert len(gw._GRAPH_WRAPPER_FACTORIES) == 2
 
         gw.unregister_graph_wrapper(other)
@@ -122,7 +135,7 @@ class TestApplyDefaults:
         # default ContextLimitGuardWrapper is constructed with.
         monkeypatch.setattr(gw, "main_llm_max_tokens", 65_536)
         inner = _DummyGraph()
-        result = gw.apply_graph_wrappers(inner)
+        result = gw.apply_graph_wrappers(_as_graph(inner))
 
         assert isinstance(result, ContextLimitGuardWrapper)
         assert isinstance(result._inner, RepetitionGuardWrapper)
@@ -140,9 +153,9 @@ async def test_built_agent_applies_registered_wrapper(patched_agent_core: tuple[
         def __init__(self, inner: Any) -> None:
             self.inner = inner
 
-    def custom_factory(inner: Any) -> _CustomWrapper:
+    def custom_factory(inner: CompiledStateGraph) -> CompiledStateGraph:
         wrapped_inputs.append(inner)
-        return _CustomWrapper(inner)
+        return _as_graph(_CustomWrapper(inner))
 
     gw.register_graph_wrapper(custom_factory)
     try:

@@ -13,6 +13,7 @@
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import tool_core
 
 import json
 from typing import Any
@@ -74,7 +75,7 @@ def _patch_client(monkeypatch, client: _FakeClient | None):
 
 
 def _write(session: str, path: str, text: str, **kwargs) -> str:
-    return build_write_file_tool()._core(path, text, session_id=session, **kwargs)
+    return tool_core(build_write_file_tool())(path, text, session_id=session, **kwargs)
 
 
 class TestFormatEditedFile:
@@ -128,7 +129,7 @@ class TestWriteFileHook:
         target.write_text("old\n", encoding="utf-8")
         from agent.tools.file_tools.read_file import build_read_file_tool
 
-        build_read_file_tool()._core("app.ts", session_id=SESSION)
+        tool_core(build_read_file_tool())("app.ts", session_id=SESSION)
 
         calls: list[tuple[str, str]] = []
 
@@ -146,7 +147,7 @@ class TestWriteFileHook:
         target.write_text("x = 1\n", encoding="utf-8")
         from agent.tools.file_tools.read_file import build_read_file_tool
 
-        build_read_file_tool()._core("script.py", session_id=SESSION)
+        tool_core(build_read_file_tool())("script.py", session_id=SESSION)
 
         calls: list[str] = []
         monkeypatch.setattr(
@@ -163,7 +164,7 @@ class TestWriteFileHook:
         target.write_text("old\n", encoding="utf-8")
         from agent.tools.file_tools.read_file import build_read_file_tool
 
-        build_read_file_tool()._core("app.ts", session_id=SESSION)
+        tool_core(build_read_file_tool())("app.ts", session_id=SESSION)
 
         def fake_format(file_path: str, session_id: str = "") -> int:
             # Simulate the server's edits landing on disk during the hook.

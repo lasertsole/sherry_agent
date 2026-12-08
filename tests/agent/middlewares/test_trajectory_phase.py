@@ -1,6 +1,8 @@
 """Trajectory compact events carry phase/reason (R6) on every compact path."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import pytest
 from langchain.agents.middleware import ModelRequest
@@ -32,7 +34,9 @@ def events(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, dict]]:
 
 
 def _request() -> ModelRequest:
-    return ModelRequest(model=None, messages=[], state={"session_id": "traj-sess"})
+    return ModelRequest(
+        model=as_any(None), messages=[], state=as_state({"session_id": "traj-sess"})
+    )
 
 
 @pytest.mark.parametrize(

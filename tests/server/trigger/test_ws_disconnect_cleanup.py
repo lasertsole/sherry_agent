@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from robyn import WebSocketAdapter
 
 from runtime import relation_register
 from server.trigger import core
@@ -10,9 +11,13 @@ from server.trigger import core
 pytestmark = pytest.mark.unit
 
 
-class _Socket:
+class _Socket(WebSocketAdapter):
     def __init__(self, ws_id: str) -> None:
-        self.id = ws_id
+        self._ws_id = ws_id
+
+    @property
+    def id(self) -> str:
+        return self._ws_id
 
 
 @pytest.mark.asyncio

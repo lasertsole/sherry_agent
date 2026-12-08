@@ -8,13 +8,13 @@ branch is fail-open, so a missing config file still yields one row per role.
 
 from __future__ import annotations
 
-import asyncio
 import json
 
 import pytest
 
 import server.service.model_roles_service as service
 from server.trigger.http import sherry_config
+from tests.server.conftest import http_response
 
 pytestmark = [pytest.mark.unit]
 
@@ -126,7 +126,7 @@ def test_the_route_answers_the_service_shape(monkeypatch):
         lambda: {"roles": [{"role": "executor", "source": "auxiliary"}]},
     )
 
-    response = asyncio.run(sherry_config.read_model_roles_handler(None))
+    response = http_response(sherry_config.read_model_roles_handler(None))
     payload = json.loads(response.description)
 
     assert payload["roles"][0]["role"] == "executor"

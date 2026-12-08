@@ -120,7 +120,7 @@ def _parse_metadata(raw: object) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def _row_to_todo(row: tuple) -> dict:
+def _row_to_todo(row: sqlite3.Row) -> dict:
     (
         session_id,
         content,

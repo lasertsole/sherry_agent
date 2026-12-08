@@ -12,6 +12,7 @@ line-wise and comments / ordering survive. Reads answer the SAME grouped shape
 renders the model families with the same cards and the model-profile manager.
 """
 
+from pub.func.atomic_replace import atomic_write_text
 import json
 import re
 
@@ -339,4 +340,4 @@ def write_models_config(changes: dict[str, str]) -> None:
         out[close_index:close_index] = appended
 
     trailing_newline = "\n" if text.endswith("\n") else ""
-    MODELS_CONFIG_PATH.write_text("\n".join(out) + trailing_newline, encoding="utf-8")
+    atomic_write_text(MODELS_CONFIG_PATH, "\n".join(out) + trailing_newline)

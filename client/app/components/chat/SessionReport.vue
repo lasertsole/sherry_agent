@@ -103,6 +103,7 @@
 </template>
 
 <script setup lang="ts">
+import { logUtil } from '~/utils/log';
 import { onMounted, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
@@ -126,7 +127,8 @@ const load = async (refresh = false): Promise<void> => {
   loading.value = true;
   try {
     report.value = await fetchSessionReport(sessionId.value, refresh);
-  } catch {
+  } catch (e) {
+    logUtil.e('[SessionReport] load failed:', sessionId.value, e);
     report.value = null;
   } finally {
     loading.value = false;

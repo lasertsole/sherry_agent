@@ -13,6 +13,7 @@ import { isHitlInterruptData } from './chat-types';
 import { createWsMessageHandler } from '../ws-message';
 import { emit } from '../mitt';
 import type { AgentSocketHandlers } from './agent-socket-types';
+import { logUtil } from '~/utils/log';
 
 /** Mutable state + sinks of the owning socket, injected per frame. */
 export interface AgentFrameContext {
@@ -279,7 +280,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
   });
   try {
     handler(event);
-  } catch {
-    // Non-JSON frame: ignore.
+  } catch (e) {
+    logUtil.e('[agent-socket] malformed frame dropped:', e, String(event.data).slice(0, 200));
   }
 }

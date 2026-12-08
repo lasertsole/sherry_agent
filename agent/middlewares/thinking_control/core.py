@@ -211,7 +211,9 @@ class ThinkingControlMiddleware(AgentMiddleware):
                 **thinking_kwargs,
             )
 
-        from models import build_main_llm_for_profile
+        # models/__init__ exports lazily via __getattr__ (invisible to pyright);
+        # resolving the package attribute at CALL time is the seam tests patch.
+        from models import build_main_llm_for_profile  # pyright: ignore[reportAttributeAccessIssue]
 
         context_window: int | None = None
         raw_window = override.get("context_window")
@@ -482,8 +484,8 @@ class ThinkingControlMiddleware(AgentMiddleware):
         except Exception as exc:
             logger.warning("Thinking floor variant build failed: {}", exc)
             raise
-        session_id = getattr(request, "state", None)
-        session_id = session_id.get("session_id") if hasattr(session_id, "get") else None
+        request_state = getattr(request, "state", None)
+        session_id = request_state.get("session_id") if isinstance(request_state, dict) else None
         if session_id:
             _applied_model_configs[session_id] = self._descriptor("off_floor", override)
         swapped = request.override(model=floor_variant)

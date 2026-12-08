@@ -719,7 +719,7 @@ DAG 필드는 완전히 `state_json` 내에 존재(DB 마이그레이션 불필�
 
 
 
-모든 spawn 이전에 배치 전체를 검증(전부 아니면 전무). 이후 배치는 공유 `_dispatch.dispatch_child` 시임을 통해 **동시에** spawn하며, 동시 실행 수는 `TASKFLOW_INFRA["max_parallel_dispatch"]`(기본 2: SUBAGENT 레인이 전역 배압이고, 이 상한은 동시에 몇 개의 spawn 호출이 비행 중인지만 결정)로 제한됩니다. 하나의 spawn 실패가 더 이상 형제 단계를 중단시키지 않습니다——성공한 자식은 모두 1회의 `update_flow`로 영속화되고, 실패한 단계 id는 모두 응답에 명시됩니다(`Error: dispatch failed for step_id(s) …; dispatched=[…]`). 실패한 단계에는 영속 마커 `last_spawn_error`(+ `last_spawn_failed_at`)가 붙습니다——하나라도 spawn했다면 같은 쓰기에, 전멸이면 마커 전용 쓰기에——성공한 dispatch는 둘 다 지우므로 board가 "재시도 대상"과 "다음 자동 wave가 시작할 작업"을 구분할 수 있습니다. `apply_dispatched_steps()` 헬퍼가 신규 조회된 단계 리스트에 기록된 디스패치 단계 페이로드를 재적용하며, `step_id`로 매칭——spawn된 자식 에이전트가 동시 쓰기로 인한 단계 리스트 재작성에 의해 유실되지 않음. `max_parallel_dispatch = 1`은 역사적인 순차 동작을 정확히 복원합니다.
+모든 spawn 이전에 배치 전체를 검증(전부 아니면 전무). 이후 배치는 공유 `_dispatch.dispatch_child` 시임을 통해 **동시에** spawn하며, 동시 실행 수는 `TASKFLOW_INFRA["max_parallel_dispatch"]`(기본 4, 3-4개 분기 팬아웃에 맞춤: SUBAGENT 레인이 전역 배압이고, 이 상한은 동시에 몇 개의 spawn 호출이 비행 중인지만 결정)로 제한됩니다. 하나의 spawn 실패가 더 이상 형제 단계를 중단시키지 않습니다——성공한 자식은 모두 1회의 `update_flow`로 영속화되고, 실패한 단계 id는 모두 응답에 명시됩니다(`Error: dispatch failed for step_id(s) …; dispatched=[…]`). 실패한 단계에는 영속 마커 `last_spawn_error`(+ `last_spawn_failed_at`)가 붙습니다——하나라도 spawn했다면 같은 쓰기에, 전멸이면 마커 전용 쓰기에——성공한 dispatch는 둘 다 지우므로 board가 "재시도 대상"과 "다음 자동 wave가 시작할 작업"을 구분할 수 있습니다. `apply_dispatched_steps()` 헬퍼가 신규 조회된 단계 리스트에 기록된 디스패치 단계 페이로드를 재적용하며, `step_id`로 매칭——spawn된 자식 에이전트가 동시 쓰기로 인한 단계 리스트 재작성에 의해 유실되지 않음. `max_parallel_dispatch = 1`은 역사적인 순차 동작을 정확히 복원합니다.
 
 
 

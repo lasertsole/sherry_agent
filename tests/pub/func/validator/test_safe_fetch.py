@@ -40,7 +40,7 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def log_message(self, *args):  # keep pytest output clean
+    def log_message(self, format: str, *args: object) -> None:  # keep pytest output clean
         pass
 
 
@@ -287,6 +287,7 @@ def test_a_successful_fetch_returns_the_body(local_server, escape_hatch):
     result = module.safe_fetch(f"{local_server.base_url}/json", timeout=5)  # type: ignore[attr-defined]
 
     assert result.ok
+    assert result.body is not None
     assert json.loads(result.body) == {"ok": True}
     assert result.status == 200
-    assert result.observed_bytes == len(result.body or b"")
+    assert result.observed_bytes == len(result.body)

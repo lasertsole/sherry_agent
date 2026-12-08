@@ -7,6 +7,8 @@ pipelines). It now skips the
 identical content, and still overrides on a real change.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import uuid
 from types import SimpleNamespace
 
@@ -51,10 +53,10 @@ def _middleware() -> summarization_module.Summarization:
 def _request(sid: str, system_message: SystemMessage | None) -> ModelRequest:
     messages = [HumanMessage(content="q"), AIMessage(content="a")]
     return ModelRequest(
-        model=StubModel(),
+        model=as_any(StubModel)(),
         messages=list(messages),
         system_message=system_message,
-        state={"session_id": sid, "messages": list(messages)},
+        state=as_state({"session_id": sid, "messages": list(messages)}),
     )
 
 
@@ -75,7 +77,7 @@ class TestCooldownPromptDedup:
             captured["request"] = inner
             return AIMessage(content="ok")
 
-        middleware.wrap_model_call(request, handler)
+        middleware.wrap_model_call(request, as_any(handler))
 
         assert captured["request"] is request
 
@@ -90,12 +92,12 @@ class TestCooldownPromptDedup:
             captured["request"] = inner
             return AIMessage(content="ok")
 
-        middleware.wrap_model_call(request, handler)
+        middleware.wrap_model_call(request, as_any(handler))
 
         delivered = captured["request"]
         assert delivered is not request
-        assert delivered.system_message is not None
-        assert delivered.system_message.content == "REBUILT"
+        assert as_any(delivered).system_message is not None
+        assert as_any(delivered).system_message.content == "REBUILT"
 
     @pytest.mark.asyncio
     async def test_async_identical_prompt_is_not_overridden(self, sid):
@@ -109,7 +111,7 @@ class TestCooldownPromptDedup:
             captured["request"] = inner
             return AIMessage(content="ok")
 
-        await middleware.awrap_model_call(request, handler)
+        await middleware.awrap_model_call(request, as_any(handler))
 
         assert captured["request"] is request
 
@@ -125,9 +127,9 @@ class TestCooldownPromptDedup:
             captured["request"] = inner
             return AIMessage(content="ok")
 
-        await middleware.awrap_model_call(request, handler)
+        await middleware.awrap_model_call(request, as_any(handler))
 
         delivered = captured["request"]
         assert delivered is not request
-        assert delivered.system_message is not None
-        assert delivered.system_message.content == "REBUILT"
+        assert as_any(delivered).system_message is not None
+        assert as_any(delivered).system_message.content == "REBUILT"

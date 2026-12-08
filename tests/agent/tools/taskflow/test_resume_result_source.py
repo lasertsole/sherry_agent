@@ -11,6 +11,7 @@ its place. These tests pin the contract:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
 import time
@@ -80,7 +81,7 @@ async def _seed_flow(
         step["judge_criteria"] = judge_criteria
     if response_schema is not None:
         step["response_schema"] = response_schema
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="resume source probe",
@@ -122,7 +123,7 @@ async def test_an_omitted_result_injects_the_childs_stored_text(isolated_db, run
     run_registry(_record("stored", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-stored", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION, flow_id="flow-src-stored", child_session_key=key
     )
 
@@ -138,7 +139,7 @@ async def test_a_short_caller_summary_is_refused(isolated_db, run_registry):
     run_registry(_record("summary", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-summary", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-summary",
         child_session_key=key,
@@ -158,7 +159,7 @@ async def test_a_partial_summary_is_refused_too(isolated_db, run_registry):
     run_registry(_record("partial", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-partial", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-partial",
         child_session_key=key,
@@ -176,7 +177,7 @@ async def test_a_declared_failure_may_carry_the_callers_own_note(isolated_db, ru
     run_registry(_record("failed-note", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-failed-note", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-failed-note",
         child_session_key=key,
@@ -196,7 +197,7 @@ async def test_force_result_accepts_a_deliberate_summary(isolated_db, run_regist
     await _seed_flow("flow-src-forced", key)
     summary = "Deliberate summary."
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-forced",
         child_session_key=key,
@@ -223,7 +224,7 @@ async def test_a_running_child_cannot_be_resumed(isolated_db, run_registry):
     )
     await _seed_flow("flow-src-running", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-running",
         child_session_key=key,
@@ -241,7 +242,7 @@ async def test_force_result_resumes_a_running_child(isolated_db, run_registry):
     run_registry(_record("running-forced", status=ExecutionStatus.RUNNING, result_text=None))
     await _seed_flow("flow-src-running-forced", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-running-forced",
         child_session_key=key,
@@ -259,7 +260,7 @@ async def test_no_run_record_keeps_the_legacy_path(isolated_db):
     key = _run_key("unknown")
     await _seed_flow("flow-src-unknown", key)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-unknown",
         child_session_key=key,
@@ -289,7 +290,7 @@ async def test_redeclaring_the_same_result_as_success_rejudges_it(
         )
     )
     await _seed_flow("flow-src-redeclare", key, judge_criteria="the full report")
-    blocked = await taskflow_resume.coroutine(
+    blocked = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-redeclare",
         child_session_key=key,
@@ -311,7 +312,7 @@ async def test_redeclaring_the_same_result_as_success_rejudges_it(
     resume_mod = sys.modules["agent.tools.taskflow.tools.taskflow_resume"]
     monkeypatch.setattr(resume_mod, "judge_step_result", _judge)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION, flow_id="flow-src-redeclare", child_session_key=key
     )
 
@@ -335,7 +336,7 @@ async def test_a_schema_step_does_not_default_to_the_stored_prose(isolated_db, r
     run_registry(_record("schema-null", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-schema-null", key, response_schema=_SCHEMA)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION, flow_id="flow-src-schema-null", child_session_key=key
     )
 
@@ -354,7 +355,7 @@ async def test_a_schema_step_accepts_a_short_valid_json_beside_a_long_stored_tex
     run_registry(_record("schema-json", status=ExecutionStatus.TERMINAL, result_text=_LONG))
     await _seed_flow("flow-src-schema-json", key, response_schema=_SCHEMA)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION,
         flow_id="flow-src-schema-json",
         child_session_key=key,

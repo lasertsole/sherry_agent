@@ -62,6 +62,10 @@ async def dispatch_child(
     step_skills_whitelist: list[str] | None = None,
     step_goal_max_turns: int | None = None,
     environment: dict | None = None,
+    expert_id: str | None = None,
+    expert_iteration_budget: int | None = None,
+    expert_max_output_tokens: int | None = None,
+    expert_context_window: int | None = None,
 ) -> str:
     """Dispatch a detached child session and return its child_session_key.
 
@@ -128,6 +132,10 @@ async def dispatch_child(
         skills_whitelist=step_skills_whitelist,
         goal_max_turns=step_goal_max_turns,
         environment=environment,
+        expert_id=expert_id,
+        iteration_budget=expert_iteration_budget,
+        max_output_tokens_override=expert_max_output_tokens,
+        context_window_override=expert_context_window,
     )
     if result.status != "accepted" or not result.child_session_key:
         raise RuntimeError(f"status={result.status} error={result.error}")

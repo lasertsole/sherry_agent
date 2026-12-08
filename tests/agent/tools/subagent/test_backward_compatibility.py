@@ -76,6 +76,7 @@ class TestDefaultSpawnUnchanged:
 class TestAgentIdCompatibility:
     def test_default_agent_id_names_session_key_only(self, _captured_lane):
         result = _spawn(_captured_lane, agent_id="main")
+        assert result.child_session_key is not None
         assert result.child_session_key.startswith("agent:main:subagent:")
         assert _captured_lane[-1]["run"].agent_id == "main"
 

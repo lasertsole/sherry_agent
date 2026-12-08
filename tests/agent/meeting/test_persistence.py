@@ -69,12 +69,14 @@ async def test_update_meeting_flow_and_status(store: persistence.MeetingStore):
     )
 
     meeting = await store.get_meeting("m1")
+    assert meeting is not None
     assert meeting["flow_stage"] == "dispatching"
     assert meeting["iteration_count"] == 4
     assert meeting["execution_plan"] == [{"id": "p1"}]
 
     await store.update_meeting("m1", status="ended", ended_at=123, final_summary="done")
     meeting = await store.get_meeting("m1")
+    assert meeting is not None
     assert meeting["status"] == "ended"
     assert meeting["ended_at"] == 123
     assert meeting["final_summary"] == "done"

@@ -4,17 +4,19 @@ import logging
 import functools
 import numpy as np
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 from collections.abc import Iterable
 
 
 try:
+    # onnxruntime re-exports these four from its untyped ``_pybind_state`` C
+    # extension, which the checker cannot follow through the guarded re-export.
     from onnxruntime import (
-        GraphOptimizationLevel,
+        GraphOptimizationLevel,  # pyright: ignore[reportAttributeAccessIssue]
         InferenceSession,
-        SessionOptions,
-        get_available_providers,
-        get_device,
+        SessionOptions,  # pyright: ignore[reportAttributeAccessIssue]
+        get_available_providers,  # pyright: ignore[reportAttributeAccessIssue]
+        get_device,  # pyright: ignore[reportAttributeAccessIssue]
     )
 except ImportError as e:
     logging.error("onnxruntime import failed: %s", e)
@@ -65,7 +67,7 @@ class TokenIDConverter:
 class CharTokenizer:
     def __init__(
         self,
-        symbol_value: Path | str | Iterable[str] = None,
+        symbol_value: Path | str | Iterable[str] | None = None,
         space_symbol: str = "<space>",
         remove_non_linguistic_symbols: bool = False,
     ):
@@ -79,7 +81,9 @@ class CharTokenizer:
         if value is None:
             return set()
 
-        if isinstance(value, Iterable[str]):
+        # ``collections.abc.Iterable`` cannot be parameterised in an isinstance
+        # check (a subscripted generic raises TypeError at runtime).
+        if isinstance(value, Iterable):
             return set(value)
 
         file_path = Path(value)
@@ -90,7 +94,7 @@ class CharTokenizer:
         with file_path.open("r", encoding="utf-8") as f:
             return set(line.rstrip() for line in f)
 
-    def text2tokens(self, line: str | list) -> list[str]:
+    def text2tokens(self, line: str) -> list[str]:
         tokens = []
         while len(line) != 0:
             for w in self.non_linguistic_symbols:
@@ -146,7 +150,7 @@ class ONNXRuntimeError(Exception):
 
 
 class OrtInferSession:
-    def __init__(self, model_file, device_id=-1, intra_op_num_threads=4):
+    def __init__(self, model_file, device_id: int | str = -1, intra_op_num_threads=4):
         device_id = str(device_id)
         sess_opt = SessionOptions()
         sess_opt.intra_op_num_threads = intra_op_num_threads
@@ -183,10 +187,12 @@ class OrtInferSession:
                 RuntimeWarning,
             )
 
-    def __call__(self, input_content: list[np.ndarray | np.ndarray]) -> np.ndarray:
+    def __call__(self, input_content: list[np.ndarray | np.ndarray]) -> list[np.ndarray]:
         input_dict = dict(zip(self.get_input_names(), input_content))
         try:
-            return self.session.run(self.get_output_names(), input_dict)
+            # This graph emits dense arrays only; onnxruntime types the generic
+            # output union (sparse tensors / sequences / maps) for every model.
+            return cast(list[np.ndarray], self.session.run(self.get_output_names(), input_dict))
         except Exception as e:
             raise ONNXRuntimeError("ONNXRuntime inferece failed.") from e
 

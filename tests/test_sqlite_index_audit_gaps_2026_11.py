@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -53,7 +54,7 @@ def _index_sql(conn: sqlite3.Connection, index: str) -> str:
 
 
 @pytest.fixture()
-def taskflow_db() -> sqlite3.Connection:
+def taskflow_db() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
         CREATE TABLE task_flows (
@@ -177,7 +178,7 @@ MEMORY_EMBEDDING_INDEXES = """
 
 
 @pytest.fixture()
-def memory_db() -> sqlite3.Connection:
+def memory_db() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(":memory:")
     conn.executescript(MEMORY_TABLE + MEMORY_EMBEDDING_INDEXES)
     yield conn
@@ -298,7 +299,7 @@ EVIDENCE_PATH_MATCH = (
 
 
 @pytest.fixture()
-def evidence_db() -> sqlite3.Connection:
+def evidence_db() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(":memory:")
     conn.executescript(EVIDENCE_SCHEMA)
     yield conn

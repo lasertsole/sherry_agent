@@ -36,7 +36,7 @@ tombstoned, so the same messages are retried at the next boundary.
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from typing import Any, override
 
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -69,7 +69,7 @@ _SESSION_ID_ERROR = "MessagePersistenceMiddleware: session_id is required"
 
 
 def _collect_candidates(
-    session_id: str, messages: list[BaseMessage]
+    session_id: str, messages: Sequence[BaseMessage]
 ) -> list[tuple[BaseMessage, list[str]]]:
     """Return ``(message, lookup_keys)`` pairs not yet written for the session.
 
@@ -186,7 +186,7 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             logger.debug("message persistence: no session_id in state, skipping")
             return None
 
-    def _persist_sync(self, session_id: str, messages: list[BaseMessage], source: str) -> None:
+    def _persist_sync(self, session_id: str, messages: Sequence[BaseMessage], source: str) -> None:
         """Write the batch's new messages; fail-open (never raises)."""
         try:
             batch = _collect_candidates(session_id, messages)
@@ -209,7 +209,7 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             logger.exception("message persistence failed (fail-open)")
 
     async def _persist_async(
-        self, session_id: str, messages: list[BaseMessage], source: str
+        self, session_id: str, messages: Sequence[BaseMessage], source: str
     ) -> None:
         """Async twin of :meth:`_persist_sync` (the production path).
 
@@ -256,7 +256,6 @@ class MessagePersistenceMiddleware(AgentMiddleware):
             return
         await self._persist_async(session_id, state.get("messages") or [], "model boundary")
 
-    @override
     @staticmethod
     def _tool_error_message(request: ToolCallRequest, error: Exception) -> ToolMessage:
         """Turn a raising tool into a readable error result.

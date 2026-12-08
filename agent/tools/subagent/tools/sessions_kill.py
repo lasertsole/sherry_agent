@@ -2,6 +2,7 @@
 
 from pydantic import BaseModel, Field
 from langchain.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
 from ..control import kill_subagent_run_with_cascade
@@ -28,7 +29,7 @@ class SessionsKillTool(BaseTool):
         "Cancels its execution and marks it as killed. "
         "Optionally cascade to kill all its descendant subagents."
     )
-    args_schema: type = SessionsKillSchema
+    args_schema: ArgsSchema | None = SessionsKillSchema
 
     session_id: str = ""
 

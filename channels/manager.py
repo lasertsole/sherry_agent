@@ -96,8 +96,11 @@ class ChannelManager:
         queue and the loser's message is silently dropped.
         """
         logger.info("Inbound message consumer loop started")
+        bus = self._bus
+        if bus is None:
+            return
         while True:
-            msg = await self._bus.consume_inbound()
+            msg = await bus.consume_inbound()
             logger.debug(
                 f"Processing inbound message: channel={msg.channel}, chat_id={msg.chat_id}"
             )
@@ -224,7 +227,7 @@ class ChannelManager:
             self._event_loop.stop()
             self._event_loop = None
         self._started = False
-        logger.debug("Channel manager service stopped")
+        logger.info("Channel manager service stopped")
 
     async def _dispatch_outbound(self) -> None:
         """Sole consumer of the outbound bus queue: route each message to the
@@ -236,11 +239,14 @@ class ChannelManager:
         ``bus.consume_outbound()``: it would race this dispatcher and silently
         drop messages it wins.
         """
-        logger.debug("Outbound dispatcher started")
+        logger.info("Outbound dispatcher started")
+        bus = self._bus
+        if bus is None:
+            return
 
         while True:
             try:
-                msg = await asyncio.wait_for(self._bus.consume_outbound(), timeout=1.0)
+                msg = await asyncio.wait_for(bus.consume_outbound(), timeout=1.0)
             except TimeoutError:
                 continue
             except asyncio.CancelledError:
@@ -275,10 +281,14 @@ class ChannelManager:
 
     def get_bus(self) -> MessageBus:
         """Get the message bus."""
+        if self._bus is None:
+            raise RuntimeError("channel manager is not started")
         return self._bus
 
     def get_event_loop(self) -> asyncio.AbstractEventLoop:
         """Get the event loop."""
+        if self._event_loop is None:
+            raise RuntimeError("channel manager is not started")
         return self._event_loop
 
     @property

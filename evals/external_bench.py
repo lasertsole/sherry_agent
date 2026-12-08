@@ -1019,7 +1019,7 @@ def _runtime_session_id(runtime: Any) -> str:
 
 #: Child-agent session keys embed their role (a swarm child carries ":swarm:").
 #: Mirrors the product's child checks (``pub_base.high_risk_gate.is_child_session``
-#: and DelegationPressureGate) without importing the agent tool stack here.
+#: and ExecutionAdvisorGate) without importing the agent tool stack here.
 _CHILD_SESSION_MARKERS = (":subagent:", ":swarm:")
 
 

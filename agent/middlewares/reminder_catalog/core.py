@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -93,10 +93,10 @@ class ReminderSource:
 
     source_id: str
     channel: ReminderChannel
-    builder: Callable[[str, dict[str, Any]], str | None | Awaitable[str | None]]
+    builder: Callable[[str, Mapping[str, Any]], str | None | Awaitable[str | None]]
     budget_chars: int = 2000
     priority: int = 50
-    cooldown_turns: int | Callable[[str, dict[str, Any]], int] = REMINDER_CATALOG[
+    cooldown_turns: int | Callable[[str, Mapping[str, Any]], int] = REMINDER_CATALOG[
         "default_cooldown_turns"
     ]
     only_if_changed: bool = False
@@ -145,7 +145,7 @@ def _content_hash(text: str) -> str:
 def _cooldown_for(
     source: ReminderSource,
     session_id: str,
-    state: dict[str, Any],
+    state: Mapping[str, Any],
 ) -> int:
     """Resolve a source's cooldown, evaluating a live-state resolver if present."""
     value = source.cooldown_turns
@@ -213,7 +213,7 @@ def _apply_budget(
 
 def resolve_injections(
     session_id: str,
-    state: dict[str, Any],
+    state: Mapping[str, Any],
     *,
     current_turn: int,
 ) -> dict[str, str]:
@@ -239,8 +239,8 @@ def resolve_injections(
         if not _is_due(shown, current_turn, cooldown_turns):
             continue
         if inspect.iscoroutinefunction(source.builder):
-            logger.warning(
-                "reminder_catalog: async builder {} skipped on the sync path",
+            logger.debug(
+                "reminder_catalog: async builder {} skipped on sync path (expected)",
                 source.source_id,
             )
             continue
@@ -255,8 +255,8 @@ def resolve_injections(
             close = getattr(content, "close", None)
             if callable(close):
                 close()
-            logger.warning(
-                "reminder_catalog: async builder {} skipped on the sync path",
+            logger.debug(
+                "reminder_catalog: async builder {} skipped on sync path (expected)",
                 source.source_id,
             )
             continue
@@ -266,7 +266,7 @@ def resolve_injections(
 
 async def aresolve_injections(
     session_id: str,
-    state: dict[str, Any],
+    state: Mapping[str, Any],
     *,
     current_turn: int,
 ) -> dict[str, str]:

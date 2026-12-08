@@ -17,12 +17,14 @@ Two halves, and the second keeps the first honest:
 
 from __future__ import annotations
 
+from tests.agent.tools._helpers import not_none
+
 import asyncio
 import os
 import subprocess
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -216,7 +218,7 @@ class _FileWritingSyncProc:
     def __init__(self, record: list[dict[str, Any]], *args: Any, **kwargs: Any):
         record.append({"args": args, "kwargs": kwargs})
         self.waits = 0
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(b"ok")
 
@@ -238,7 +240,7 @@ class _FileWritingAsyncProc:
 
     def __init__(self, record: list[dict[str, Any]], *args: Any, **kwargs: Any):
         record.append({"args": args, "kwargs": kwargs})
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(b"ok")
 
@@ -267,7 +269,7 @@ class TestSpawnWiring:
         assert out == "ok"
         assert len(record) == 1
         kwargs = record[0]["kwargs"]
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         assert hasattr(handle, "fileno"), "stdout must be a FILE handle, not a pipe"
         assert kwargs.get("stderr") is subprocess.STDOUT, "stderr stays merged into stdout"
         assert not _temp_files(sessions_root), "the temp file is consumed, not left behind"
@@ -426,7 +428,7 @@ class TestPerCallTimeout:
         field = SafeShellInput.model_fields["timeout"]
 
         assert field.default is None
-        assert "max" in field.description.lower() and "600" in field.description
+        assert "max" in not_none(field.description).lower() and "600" in not_none(field.description)
 
     @pytest.mark.integration
     def test_a_short_timeout_cuts_a_long_command(self, tool: SafeShellTool, sessions_root: Path):

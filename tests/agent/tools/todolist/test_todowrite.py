@@ -6,6 +6,8 @@ is monkeypatched in every test: the store/barrier layer has its own suite
 (``test_service.py``) and is never invoked here.
 """
 
+from tests.agent.tools._helpers import attr
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import json
 import sys
 
@@ -31,10 +33,10 @@ def _fake_update(returned: list[dict]):
     async def _update(
         session_id: str, todos: list[dict], plan_ref: str | None = None
     ) -> list[dict]:
-        _update.calls.append((session_id, todos))
+        attr(_update, "calls").append((session_id, todos))
         return returned
 
-    _update.calls = []
+    setattr(_update, "calls", [])
     return _update
 
 
@@ -54,17 +56,17 @@ async def test_fanout_reminder_appended_once_per_session(
     monkeypatch.setattr(todowrite_module.service.TodoService, "update_todos", staticmethod(fake))
     tool = _todowrite()
 
-    first = await tool.coroutine(todos=[{"content": "step"}], session_id="sess-A")
-    second = await tool.coroutine(todos=[{"content": "step"}], session_id="sess-A")
+    first = await tool_coroutine(tool)(todos=[{"content": "step"}], session_id="sess-A")
+    second = await tool_coroutine(tool)(todos=[{"content": "step"}], session_id="sess-A")
 
     assert todowrite_module._FANOUT_REMINDER in first
     assert todowrite_module._FANOUT_REMINDER not in second
     # A different session is a different "first call".
-    third = await tool.coroutine(todos=[{"content": "step"}], session_id="sess-B")
+    third = await tool_coroutine(tool)(todos=[{"content": "step"}], session_id="sess-B")
     assert todowrite_module._FANOUT_REMINDER in third
-    assert len(fake.calls) == 3
-    assert fake.calls[0][0] == "sess-A"
-    assert fake.calls[2][0] == "sess-B"
+    assert len(attr(fake, "calls")) == 3
+    assert attr(fake, "calls")[0][0] == "sess-A"
+    assert attr(fake, "calls")[2][0] == "sess-B"
 
 
 @pytest.mark.asyncio
@@ -81,10 +83,10 @@ async def test_todowrite_forwards_todos_and_returns_downgraded_json(
     tool = _todowrite()
 
     raw = [{"content": "x", "category": "bogus"}]
-    output = await tool.coroutine(todos=raw, session_id="sess-J")
+    output = await tool_coroutine(tool)(todos=raw, session_id="sess-J")
 
     assert json.loads(output) == downgraded
-    assert fake.calls == [("sess-J", raw)]
+    assert attr(fake, "calls") == [("sess-J", raw)]
 
 
 @pytest.mark.asyncio
@@ -107,11 +109,11 @@ async def test_todowrite_forwards_downgraded_category_in_returned_json(
     monkeypatch.setattr(todowrite_module, "_reminded_sessions", {"sess-K"})
     tool = _todowrite()
 
-    output = await tool.coroutine(
+    output = await tool_coroutine(tool)(
         todos=[{"content": "task", "category": "not-a-category"}], session_id="sess-K"
     )
 
     payload = json.loads(output)
     assert payload[0]["category"] == "quick"
     assert payload[0]["delegation"] == "self"
-    assert fake.calls[0][1][0]["category"] == "not-a-category"
+    assert attr(fake, "calls")[0][1][0]["category"] == "not-a-category"

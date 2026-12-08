@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 
 from superagent.app.effects import Later
 from superagent.core.memory import MemoryRepositories
+from superagent.core.model import AssignmentStatus
 from superagent.executor.sherry import (
     SherryExecutor,
     SherryHTTPError,
@@ -24,6 +26,17 @@ class Settings:
     prepare: str = ""
 
 
+class _Host:
+    """Typed stand-in for the Runtime host surface used by SherryExecutor."""
+
+    def __init__(self, engine: Any, effects: Any) -> None:
+        self.engine = engine
+        self.effects = effects
+
+    def settings(self) -> Any:
+        return Settings()
+
+
 class Client:
     def __init__(self, *, fail: Exception | None = None, run_id: str = "run-1") -> None:
         self.calls: list[tuple[str, dict]] = []
@@ -35,6 +48,10 @@ class Client:
         if self.fail is not None:
             raise self.fail
         return {"run_id": self.run_id}
+
+    async def get(self, path: str) -> dict:
+        """SherryClient also exposes GET; the executor only uses POST here."""
+        return {}
 
 
 class Engine:
@@ -86,7 +103,7 @@ def build(*, fail: Exception | None = None, max_workers: int = 1):
     engine = Engine(repo)
     effects = Effects()
     client = Client(fail=fail)
-    host = type("Host", (), {"engine": engine, "effects": effects})()
+    host = _Host(engine, effects)
     executor = SherryExecutor(
         host, client, settings_getter=lambda: Settings(max_workers=max_workers)
     )
@@ -163,7 +180,7 @@ def test_resume_reports_running_and_requeues_pending_oldest_first() -> None:
     executor, engine, effects, _client, _ticket = build()
     repo = engine.repo
     running = make_ticket("ticket-running")
-    running.assignments[0].status = "running"
+    running.assignments[0].status = AssignmentStatus.RUNNING
     running.origin["at"] = "2026-11-28T00:00:00+00:00"
     pending = make_ticket("ticket-pending")
     pending.origin["at"] = "2026-11-28T00:01:00+00:00"

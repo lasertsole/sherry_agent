@@ -7,6 +7,7 @@ gets a clean resolver cache and a reaped manager on the way in and out.
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
 
 import stat
 from pathlib import Path
@@ -167,7 +168,7 @@ _EXTENSIONS = {
 
 
 @pytest.fixture(autouse=True)
-def _clean_lsp_state() -> None:
+def _clean_lsp_state() -> Iterator[None]:
     """Reset the resolver cache and reap every managed server around each test."""
     resolver_mod._clear_cache_for_tests()
     get_manager()._clear_for_tests()

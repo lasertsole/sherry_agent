@@ -52,9 +52,9 @@ import asyncio
 import hashlib
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
@@ -580,7 +580,7 @@ def _resolve_hook(name: str) -> Callable[..., Any] | None:
     return fn
 
 
-def _turn_used_todowrite(state: dict[str, Any]) -> bool:
+def _turn_used_todowrite(state: Mapping[str, Any]) -> bool:
     """True when the turn's messages carry a ``todo`` tool call.
 
     Read from the messages rather than hooked into the tool itself: the tool
@@ -614,7 +614,7 @@ def _trigger_refused(result: object) -> bool:
     return str(getattr(outcome, "value", outcome)).lower() != "triggered"
 
 
-def _is_continuation_turn(state: dict[str, Any]) -> bool:
+def _is_continuation_turn(state: Mapping[str, Any]) -> bool:
     """True when this turn was driven by one of the gate's own directives.
 
     The injected directive is the turn's LAST HumanMessage (the model's answer
@@ -672,7 +672,9 @@ class PlanContinuationEnforcer(AgentMiddleware):
 
             # Abort-class failures (user cancel / timeout) must never continue.
             error = _turn_error(state)
-            if error is not None and st.is_abort_error(error):
+            # ``is_abort_error`` only inspects ``str(error)``; state may carry a
+            # BaseException (a stored cancellation), which is why the cast.
+            if error is not None and st.is_abort_error(cast("Exception", error)):
                 logger.info("plan continuation: abort error for session {}; skipping", session_id)
                 return None
 
@@ -911,7 +913,7 @@ class PlanContinuationEnforcer(AgentMiddleware):
             prompt = template.format(
                 todo_status=_build_status_block(todos), flow_status=flow_status
             )
-            if verify_only:
+            if verify_only and verify_todo is not None:
                 prompt += "\n\n" + _build_verify_block(
                     verify_todo, verify_state, settle_timed_out=verify_settle_timed_out
                 )
@@ -1030,6 +1032,10 @@ class PlanContinuationEnforcer(AgentMiddleware):
         except Exception:
             if shadow_id is not None and shadow_generation is not None:
                 try:
+                    # A set shadow id means the enqueue (and its import) ran; the
+                    # re-import keeps the failure of the ORIGINAL import contained.
+                    from runtime.effects import intent_log
+
                     intent_log.mark_retry(shadow_id, shadow_generation, time.time() + 5.0)
                 except Exception:  # noqa: BLE001 - observation must never break the path
                     logger.exception("plan continuation: shadow retry mark failed")

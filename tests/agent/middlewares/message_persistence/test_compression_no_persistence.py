@@ -10,6 +10,9 @@ the branch that used to flush the discarded prefix really executed.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+from collections.abc import Iterator
+
 
 import contextlib
 import uuid
@@ -55,7 +58,7 @@ def isolated_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def sid(request: pytest.FixtureRequest) -> str:
+def sid(request: pytest.FixtureRequest) -> Iterator[str]:
     value = "cmp-nopersist-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
     yield value
     state_register_mem.clear_session(value)
@@ -104,16 +107,18 @@ def _make_middleware() -> summarization_module.Summarization:
 
 def _request(messages: list, session_id: str) -> ModelRequest:
     return ModelRequest(
-        model=StubModel(),
+        model=as_any(StubModel)(),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -135,7 +140,10 @@ class TestCompressionDoesNotPersist:
         middleware = _make_middleware()
 
         with _capture_logs() as lines:
-            result = middleware.before_agent({"session_id": sid, "messages": messages}, None)
+            result = middleware.before_agent(
+                as_state({"session_id": sid, "messages": messages}),
+                as_runtime(None),
+            )
 
         assert result is not None
         assert any("trigger=T1" in line and "route=compact" in line for line in lines)
@@ -155,9 +163,9 @@ class TestCompressionDoesNotPersist:
             return AIMessage(content="ok")
 
         with _capture_logs() as lines:
-            response = middleware.wrap_model_call(_request(messages, sid), handler)
+            response = middleware.wrap_model_call(_request(messages, sid), as_any(handler))
 
-        assert response.content == "ok"
+        assert as_any(response).content == "ok"
         assert len(captured["messages"]) < len(messages)
         assert any("trigger=T2" in line and "route=compact" in line for line in lines)
         assert build_calls
@@ -177,9 +185,9 @@ class TestCompressionDoesNotPersist:
             return AIMessage(content="ok")
 
         with _capture_logs() as lines:
-            response = await middleware.awrap_model_call(_request(messages, sid), ahandler)
+            response = await middleware.awrap_model_call(_request(messages, sid), as_any(ahandler))
 
-        assert response.content == "ok"
+        assert as_any(response).content == "ok"
         assert len(captured["messages"]) < len(messages)
         assert any("trigger=T2" in line and "route=compact" in line for line in lines)
         assert build_calls

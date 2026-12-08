@@ -85,6 +85,7 @@ class TestResearchRoleSpawning:
         from agent.tools.subagent.roles.loader import load_role_definition
 
         definition = load_role_definition(FunctionalRole.EXECUTOR)
+        assert definition is not None
         prompt = build_subagent_system_prompt(
             SubagentSessionRole.LEAF,
             "Do X",

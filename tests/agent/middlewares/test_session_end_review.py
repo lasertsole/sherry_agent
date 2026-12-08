@@ -1,6 +1,8 @@
 """Session-end memory salvage: snapshot once, then review two compression waves."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 from types import SimpleNamespace
@@ -45,7 +47,7 @@ def _tool() -> SimpleNamespace:
 def test_the_session_end_tool_face_carries_the_memory_only_gate():
     tool = review_mod._memory_only_tool_face()[0]
     assert tool.name == "memory"
-    assert tool.metadata["background_review_memory"] is True
+    assert as_any(tool.metadata)["background_review_memory"] is True
 
 
 def test_the_cutoff_is_clamped_to_the_snapshot(monkeypatch: pytest.MonkeyPatch):
@@ -57,7 +59,7 @@ def test_the_cutoff_is_clamped_to_the_snapshot(monkeypatch: pytest.MonkeyPatch):
         lambda _self, _messages, _session_id: 99,
     )
 
-    assert review_mod._session_end_cutoff(_messages(), "sess-clamp") == 3
+    assert review_mod._session_end_cutoff(as_any(_messages)(), "sess-clamp") == 3
 
 
 @pytest.fixture(autouse=True)
@@ -280,7 +282,7 @@ async def test_two_wave_runner_refreshes_the_prompt_between_waves(
         session_id="sess-order",
         model=object(),
         system_prompt="captured prompt",
-        tools=tools,
+        tools=as_any(tools),
         first_wave=first,
         rest_wave=rest,
     )
@@ -317,7 +319,7 @@ async def test_failed_first_wave_keeps_the_captured_prompt_for_wave_two(
         session_id="sess-failed-first",
         model=object(),
         system_prompt="captured prompt",
-        tools=[_tool()],
+        tools=[as_any(_tool)()],
         first_wave=[HumanMessage(content="first")],
         rest_wave=[HumanMessage(content="second")],
     )
@@ -353,7 +355,7 @@ async def test_wave_uses_a_derived_session_key_and_clears_it(
         wave=1,
         model=object(),
         system_prompt="prompt",
-        tools=[_tool()],
+        tools=[as_any(_tool)()],
         messages=[HumanMessage(content="hello")],
         prompt_template="review",
     )
@@ -401,7 +403,7 @@ async def test_run_session_end_salvage_writes_both_waves_to_memory(
         session_id="sess-memory",
         model=object(),
         system_prompt="captured prompt",
-        tools=[_tool()],
+        tools=[as_any(_tool)()],
         first_wave=[HumanMessage(content="first")],
         rest_wave=[HumanMessage(content="second")],
     )

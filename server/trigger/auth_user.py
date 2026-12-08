@@ -130,7 +130,7 @@ async def user_auth_middleware(request: Request):
     token = cookie_value(request.headers.get("Cookie"), AUTH["cookie_name"])
     user = await auth_service.current_user(token or "")
     if user is None:
-        logger.info("user auth: refused {} {} (no valid session)", request.method, path)
+        logger.warning("user auth DENIED: {} {} (no valid session)", request.method, path)
         return _refusal("login required")
     return request
 

@@ -62,8 +62,13 @@ class AgentPromptDataProvider:
         """Return the compact semantic-recall index for one memory target."""
         from agent.tools.memory import memory_store
 
+        # ``getattr`` keeps old/fake stores without the method working (they read
+        # as "no index"); the isinstance narrow is the method's declared return.
         formatter = getattr(memory_store, "format_index_for_system_prompt", None)
-        return formatter(target) if callable(formatter) else None
+        if not callable(formatter):
+            return None
+        formatted = formatter(target)
+        return formatted if isinstance(formatted, str) else None
 
     def memory_semantic_recall_enabled(self) -> bool:
         """Whether memory is injected as a compact recall index."""

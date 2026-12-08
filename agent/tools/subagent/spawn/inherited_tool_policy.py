@@ -36,6 +36,7 @@ def apply_tool_policy(
     blocked_tools: list[str] | None = None,
     *,
     caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> list:
     """Apply tool policy to a candidate tool list for a sub-agent.
 
@@ -62,6 +63,12 @@ def apply_tool_policy(
       filter. The identity GENERAL role passes ``None``: it keeps the full
       view, exactly like the main agent, because ``roles`` restricts
       SPECIALIZED workers, not the default delegation path.
+    - ``expert_id`` is stamped on skill tools so they resolve the expert's
+      private auto/plugins tree instead of the main agent's. It also grants
+      exactly one main_only exception — ``skill_manage`` — because an expert
+      must be able to learn skills into its own private directory. The stamp is
+      CLEARED on a non-expert spawn to avoid leaking through shared tool
+      singletons.
 
     Every tool that survives the filter (i.e. every tool handed to a subagent)
     is stamped ``metadata["caller_scope"] = "subagent"`` in place, so consumer
@@ -99,7 +106,11 @@ def apply_tool_policy(
         # Non-overridable scope gate: main_only tools are usable ONLY by the
         # main agent and can never be handed to a subagent — checked BEFORE
         # any allow/deny logic so nothing below can re-grant them.
-        if isinstance(metadata, dict) and metadata.get("scope") == "main_only":
+        if (
+            isinstance(metadata, dict)
+            and metadata.get("scope") == "main_only"
+            and not (expert_id and name == "skill_manage")
+        ):
             continue
         # Skip tools on the deny-list
         if name in deny_set:
@@ -112,6 +123,12 @@ def apply_tool_policy(
             metadata.setdefault("caller_scope", "subagent")
             if caller_role:
                 metadata.setdefault("caller_role", str(caller_role))
+            # Explicit set/clear: a previous expert spawn must not leave its
+            # id on a module-level tool singleton used by a later plain child.
+            if expert_id:
+                metadata["expert_id"] = expert_id
+            else:
+                metadata.pop("expert_id", None)
         else:
             # Tool lacks a metadata dict (or it is not a dict) — create one.
             # Best-effort: never let stamping failures break the filter.
@@ -119,6 +136,8 @@ def apply_tool_policy(
                 tool.metadata = {"caller_scope": "subagent"}
                 if caller_role:
                     tool.metadata["caller_role"] = str(caller_role)
+                if expert_id:
+                    tool.metadata["expert_id"] = expert_id
             except Exception as e:
                 logger.debug("Could not stamp caller_scope on tool {}: {}", name, e)
         result.append(tool)

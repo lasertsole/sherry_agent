@@ -102,7 +102,8 @@ async def _goal_gate(flow: dict) -> str | None:
     try:
         # Imported at call time (like the other decision-model call sites): the
         # constructor seam stays patchable and no model client is built at import.
-        from models import build_taskflow_llm
+        # lazy re-export resolved through models/__init__.__getattr__
+        from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
         llm = build_taskflow_llm(temperature=0)
         response = await llm.ainvoke(
@@ -393,7 +394,10 @@ async def taskflow_finish(
         if error is not None:
             return error
         suffix = f" (finish rejection {count}/{failure_limit})" if failure_limit > 0 else ""
-        return f"{message}{suffix}"
+        return (
+            f"{message}{suffix} Files are unchanged; to discard this flow's work, call "
+            f"taskflow(action='cancel', flow_id='{flow_id}', rollback_files=true)."
+        )
 
     # Gate A — DAG completeness: no step may still be ready or dispatched.
     # Failed/skipped/cancelled are NOT "pending work": Gate B reports them with

@@ -21,7 +21,11 @@ from __future__ import annotations
 import atexit
 import threading
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+
+from loguru import logger
 
 from config.features import LSP
 
@@ -60,7 +64,7 @@ class LspServerManager:
         language: str,
         cwd: str,
         binary_path: str,
-        spec: dict | None = None,
+        spec: Mapping[str, Any] | None = None,
     ) -> tuple[LSPClient | None, str]:
         """Return a started client for ``(language, cwd)``, starting one if needed.
 
@@ -149,7 +153,8 @@ class LspServerManager:
         for client in clients:
             try:
                 client.shutdown()
-            except Exception:  # noqa: BLE001 - teardown must never raise
+            except Exception as exc:  # noqa: BLE001 - teardown must never raise
+                logger.debug("LSP shutdown failed; force-killing client: {}", exc)
                 client.force_kill()
 
     def sweep_idle(self) -> list[str]:

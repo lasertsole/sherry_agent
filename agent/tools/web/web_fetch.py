@@ -111,7 +111,7 @@ def html_to_markdown(text: str) -> str:
     try:
         import html2text
     except ImportError:  # pragma: no cover - the package ships in the lockfile
-        logger.warning("web_fetch: html2text unavailable; stripping tags instead")
+        logger.info("web_fetch: html2text unavailable; using regex tag stripping")
         return re.sub(r"<[^>]+>", "", cleaned)
     converter = html2text.HTML2Text()
     converter.ignore_links = False
@@ -162,7 +162,8 @@ async def _fetch_local(url: str) -> FetchResult:
             )
     except Exception as exc:  # noqa: BLE001 - every transport failure is text
         reason = "timeout" if "timeout" in type(exc).__name__.lower() else str(exc)
-        logger.info("web_fetch: local fetch failed url={} reason={}", url, reason)
+        host = urlparse(url).hostname or ""
+        logger.warning("web_fetch: fetch failed (host={}): {}", host, reason)
         return FetchResult(ok=False, reason=reason, final_url=url)
 
 

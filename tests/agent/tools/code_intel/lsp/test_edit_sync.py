@@ -33,7 +33,7 @@ def _client(**kwargs) -> tuple[LSPClient, list[tuple[str, dict]]]:
     client._closed = False
     # ``alive`` reads the subprocess; a pollable stand-in enables sync without
     # spawning a server.
-    client._proc = types.SimpleNamespace(poll=lambda: None, pid=1)
+    setattr(client, "_proc", types.SimpleNamespace(poll=lambda: None, pid=1))
     sent: list[tuple[str, dict]] = []
     client.notify = lambda method, params: sent.append((method, params)) or True  # type: ignore[method-assign]
     return client, sent

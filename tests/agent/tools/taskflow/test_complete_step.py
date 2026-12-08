@@ -8,6 +8,7 @@ dependents only on success, and leaves the flow's finish gates untouched.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -51,7 +52,7 @@ async def _create(flow_id: str = "flow-complete", *, schema: dict | None = None)
 
 
 async def _call(**kwargs):
-    return await taskflow_complete_step.coroutine(session_id=SESSION, **kwargs)
+    return await tool_coroutine(taskflow_complete_step)(session_id=SESSION, **kwargs)
 
 
 async def _steps(flow_id: str = "flow-complete") -> list[dict]:
@@ -81,6 +82,7 @@ async def test_completes_ready_step_unlocks_dependents_and_records_result(isolat
     assert steps["step-2"]["status"] == "ready"
 
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     results = (flow.get("state") or {}).get("results") or []
     assert len(results) == 1
     assert results[0]["step_id"] == "step-1"
@@ -97,6 +99,7 @@ async def test_a_second_completion_is_idempotent(isolated_db: Path):
 
     assert "already done" in again
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     assert len((flow.get("state") or {}).get("results") or []) == 1
 
 
@@ -105,6 +108,7 @@ async def test_a_dispatched_step_is_refused_with_the_resume_hint(isolated_db: Pa
     await _create()
     # Dispatch step-1 through the store (the tool seams are covered elsewhere).
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     state = dict(flow["state"])
     steps = list(state["steps"])
     steps[0]["status"] = "dispatched"
@@ -146,6 +150,7 @@ async def test_a_schema_step_refuses_a_non_matching_result_without_writing(isola
     steps = {step["step_id"]: step["status"] for step in await _steps()}
     assert steps["step-1"] == "ready"
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     assert (flow.get("state") or {}).get("results") == []
 
     good = await _call(
@@ -157,6 +162,7 @@ async def test_a_schema_step_refuses_a_non_matching_result_without_writing(isola
     assert "status=done" in good
     assert "schema_validated=True" in good
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     record = ((flow.get("state") or {}).get("results") or [])[0]
     assert record["schema_validated"] is True
     assert record["structured_result"] == {"ok": True, "detail": "suite green"}
@@ -198,6 +204,7 @@ async def test_a_declared_failure_fails_the_step_and_keeps_dependents_blocked(is
 async def test_waiting_flow_returns_to_running(isolated_db: Path):
     await _create()
     flow = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert flow is not None
     await store_sqlite.update_flow(
         "flow-complete",
         flow["expected_revision"],
@@ -210,4 +217,5 @@ async def test_waiting_flow_returns_to_running(isolated_db: Path):
     await _call(flow_id="flow-complete", step_id="step-1", result="done by main")
 
     updated = await store_sqlite.get_flow("flow-complete", SESSION)
+    assert updated is not None
     assert updated["status"] == "running"

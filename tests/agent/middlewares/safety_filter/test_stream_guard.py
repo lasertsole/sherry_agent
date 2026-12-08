@@ -1,6 +1,8 @@
 """The streaming guard: nothing is emitted before it has been scanned."""
 
 from __future__ import annotations
+from collections.abc import Iterator
+
 
 import json
 from pathlib import Path
@@ -14,7 +16,7 @@ pytestmark = [pytest.mark.unit]
 
 
 @pytest.fixture()
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     monkeypatch.setattr(rules_module, "WORKSPACE_DIR", tmp_path)
     rules_module.clear_rules_cache()
     yield tmp_path

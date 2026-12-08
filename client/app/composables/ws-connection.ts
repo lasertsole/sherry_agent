@@ -23,6 +23,8 @@
  * onclose can never clear a live singleton or schedule a competing reconnect.
  */
 
+import { logUtil } from '~/utils/log';
+
 /** Application-layer ping/pong liveness check. */
 export interface WsHeartbeat {
   /** Ping send interval (ms). */
@@ -120,7 +122,7 @@ export class WsConnection {
     // their tests depend on that). A cold cache self-heals — the preparation
     // lands while this attempt is being refused, and the reconnect spends it.
     if (this.options.beforeConnect) {
-      void this.options.beforeConnect().catch(() => {});
+      void this.options.beforeConnect().catch((e: unknown) => logUtil.e('[ws-connection] beforeConnect failed:', e));
     }
 
     const resolvedUrl = typeof this.options.url === 'function' ? this.options.url() : this.options.url;

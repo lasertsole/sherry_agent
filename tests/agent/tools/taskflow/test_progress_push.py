@@ -12,6 +12,7 @@ The contract under test:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
 
@@ -249,7 +250,7 @@ async def test_a_real_step_update_pushes_a_frame(
         ws_push.relation_register, "get_websockets_by_session_id", lambda sid: [socket]
     )
 
-    result = await update_mod.taskflow_update_steps.coroutine(
+    result = await tool_coroutine(update_mod.taskflow_update_steps)(
         flow_id="flow-wire",
         steps=[
             _step("a", status="ready"),

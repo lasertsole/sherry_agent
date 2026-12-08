@@ -59,7 +59,7 @@ def test_call_correlates_ids_and_carries_the_flat_session():
     async def scenario() -> None:
         fake = _FakeBrowser()
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
+            port = next(iter(server.sockets)).getsockname()[1]
             conn = browser_cdp.CdpConnection(f"ws://127.0.0.1:{port}/devtools/browser/x")
             await conn.start()
             try:
@@ -78,7 +78,7 @@ def test_a_protocol_error_becomes_a_cdp_error():
     async def scenario() -> None:
         fake = _FakeBrowser()
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
+            port = next(iter(server.sockets)).getsockname()[1]
             conn = browser_cdp.CdpConnection(f"ws://127.0.0.1:{port}/devtools/browser/x")
             await conn.start()
             try:
@@ -94,7 +94,7 @@ def test_a_silent_call_times_out():
     async def scenario() -> None:
         fake = _FakeBrowser()
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
+            port = next(iter(server.sockets)).getsockname()[1]
             conn = browser_cdp.CdpConnection(f"ws://127.0.0.1:{port}/devtools/browser/x")
             await conn.start()
             try:
@@ -110,7 +110,7 @@ def test_listeners_receive_non_response_messages():
     async def scenario() -> None:
         fake = _FakeBrowser()
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
+            port = next(iter(server.sockets)).getsockname()[1]
             conn = browser_cdp.CdpConnection(f"ws://127.0.0.1:{port}/devtools/browser/x")
             seen: list[dict] = []
             conn.add_listener(seen.append)
@@ -134,7 +134,7 @@ def test_a_dead_socket_fails_pending_calls():
     async def scenario() -> None:
         fake = _FakeBrowser()
         async with websockets.serve(fake.handler, "127.0.0.1", 0) as server:
-            port = server.sockets[0].getsockname()[1]
+            port = next(iter(server.sockets)).getsockname()[1]
             conn = browser_cdp.CdpConnection(f"ws://127.0.0.1:{port}/devtools/browser/x")
             await conn.start()
             pending = asyncio.create_task(conn.call("Silent", timeout=5.0))

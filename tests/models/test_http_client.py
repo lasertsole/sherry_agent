@@ -45,7 +45,7 @@ class _RecordingHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(self.response_body)
 
-    def log_message(self, *args):  # silence the test log
+    def log_message(self, format: str, *args: object) -> None:  # silence the test log
         pass
 
 

@@ -121,12 +121,12 @@ class StubExecutor:
 
     def __init__(self, *args, **kwargs):
         self.cancelled: list[str] = []
-        self.created: list[str] = []
+        self.created: list[str | None] = []
 
     def cancel_task(self, name: str) -> None:
         self.cancelled.append(name)
 
-    def create_task(self, coro, name: str = None, timeout: float = 3600) -> threading.Event:
+    def create_task(self, coro, name: str | None = None, timeout: float = 3600) -> threading.Event:
         coro.close()  # avoid never-awaited warnings
         self.created.append(name)
         return threading.Event()

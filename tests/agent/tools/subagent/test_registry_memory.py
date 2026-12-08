@@ -37,8 +37,9 @@ class TestMemoryStore:
     def test_set_and_get(self):
         run = _make_run()
         set_run(run)
-        assert get("r1") is not None
-        assert get("r1").task == "test"
+        stored = get("r1")
+        assert stored is not None
+        assert stored.task == "test"
 
     def test_get_missing(self):
         assert get("nonexistent") is None
@@ -57,8 +58,11 @@ class TestMemoryStore:
         run = _make_run()
         set_run(run)
         updated = update("r1", depth=5)
+        assert updated is not None
         assert updated.depth == 5
-        assert get("r1").depth == 5
+        stored = get("r1")
+        assert stored is not None
+        assert stored.depth == 5
 
     def test_update_missing(self):
         assert update("nonexistent", depth=5) is None

@@ -361,6 +361,7 @@ def test_put_handler_rejects_an_unknown_field_with_400(registers):
     response = asyncio.run(agent_config_http.put_agent_config_handler(request))
 
     assert response.status_code == 400
+    assert isinstance(response.description, str)
     assert "nope" in response.description
 
 

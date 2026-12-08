@@ -205,7 +205,10 @@ class TerminalApprovalHandler(ToolApprovalHandler):
             # cache. Dangerous commands, confirm-all and clawhub remote execution
             # always ask again.
             can_cache = not is_dangerous and not is_confirm_all and not clawhub_tag
-            allowed_decisions = (
+            # ``session`` is this project's extension of langchain's
+            # DecisionType (approve / edit / reject / respond), so the list is
+            # typed Any rather than a lie about the Literal.
+            allowed_decisions: list[Any] = (
                 ["approve", "session", "reject"] if can_cache else ["approve", "reject"]
             )
             action_request = ActionRequest(
@@ -252,7 +255,12 @@ class TerminalApprovalHandler(ToolApprovalHandler):
                 # Real HITL interrupt: let LangGraph persist it so the
                 # frontend approval dialog can fire. Do NOT swallow it.
                 raise
-            except Exception:
+            except Exception as exc:
+                logger.error(
+                    "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                    tool_name,
+                    exc,
+                )
                 ctx.outcome.deny(
                     tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}"
                 )
@@ -424,7 +432,12 @@ class FirstCallConfirmationHandler(ToolApprovalHandler):
             # Real HITL interrupt: let LangGraph persist it so the frontend
             # approval dialog can fire. Do NOT swallow it.
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
             return True
 
@@ -537,7 +550,12 @@ class InterruptOnApprovalHandler(ToolApprovalHandler):
             # Real HITL interrupt: let LangGraph persist it so the
             # frontend approval dialog can fire. Do NOT swallow it.
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
         return True
 
@@ -651,7 +669,12 @@ class HighRiskKeywordApprovalHandler(ToolApprovalHandler):
             return True
         except GraphInterrupt:
             raise
-        except Exception:
+        except Exception as exc:
+            logger.error(
+                "HITL approval interrupt failed; tool={} blocked without decision: {}",
+                tool_name,
+                exc,
+            )
             ctx.outcome.deny(tool_call, tool_name, f"Approval interrupt failed. {BLOCKED_MESSAGE}")
             return True
 

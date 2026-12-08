@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any, cast
 
 import pytest
 from loguru import logger
@@ -25,7 +26,7 @@ _SKILL_SCOPES = {
 _SKILL_ROLES = {"exec_only": ["executor"]}
 
 
-def _scan_skills_stub(use_cache: bool = True) -> list[dict]:
+def _scan_skills_stub(use_cache: bool = True, expert_id: str | None = None) -> list[dict]:
     return [
         {"name": "web_search", "scope": "all"},
         {"name": "code_interpreter", "scope": "all"},
@@ -40,6 +41,7 @@ def _get_skills_text_stub(
     *,
     caller_scope: str = "main",
     caller_role: str | None = None,
+    expert_id: str | None = None,
 ) -> str:
     if not selected_skill_names:
         return ""
@@ -94,7 +96,8 @@ class TestValidation:
         # `requester_session_key` is a required keyword-only argument; omitting
         # it is a TypeError, not a runtime ValueErrror.
         with pytest.raises(TypeError):
-            delegate_task("do something")
+            # Deliberately omit the required kwarg to assert the TypeError.
+            cast(Any, delegate_task)("do something")
 
     def test_empty_requester_session_key_raises(self):
         with pytest.raises(ValueError, match="requester_session_key"):
@@ -113,7 +116,8 @@ class TestValidation:
 
     def test_context_mode_kwarg_rejected(self):
         with pytest.raises(TypeError, match="context_mode"):
-            delegate_task(
+            # Deliberately pass an unsupported kwarg to assert the TypeError.
+            cast(Any, delegate_task)(
                 "do something",
                 requester_session_key="agent:main:session:x",
                 context_mode="isolated",
@@ -262,6 +266,27 @@ class TestDispatchModes:
         assert seen["run_timeout_seconds"] == 42.0
         # Global config restored after dispatch.
         assert cfg.run_timeout_seconds == orig
+
+    def test_expert_id_is_forwarded_to_skill_lookup_and_spawn(self, monkeypatch):
+        seen = {}
+
+        async def _fake(*args, **kwargs):
+            seen["expert_id"] = kwargs.get("expert_id")
+            seen["task"] = kwargs.get("task")
+            return _accepted_result()
+
+        monkeypatch.setattr(delegate, "spawn_subagent_direct", _fake)
+
+        delegate_task(
+            "review code",
+            requester_session_key="agent:main:session:x",
+            load_skills=["web_search"],
+            expert_id="researcher",
+            run_in_background=True,
+        )
+
+        assert seen["expert_id"] == "researcher"
+        assert "web_search" in seen["task"]
 
     def test_max_concurrent_override_restored(self, monkeypatch):
         seen = {}

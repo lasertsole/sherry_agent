@@ -19,6 +19,8 @@ The spawn pipeline is never invoked: ``_dispatch.dispatch_child`` is always a
 fake. The injected conflict is purely a monkeypatched ``store_sqlite.update_flow``.
 """
 
+from tests.agent.tools._helpers import attr
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import builtins
 import importlib
 from pathlib import Path
@@ -122,7 +124,7 @@ def _always_conflict(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _seed(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="conflict probe",
@@ -154,12 +156,14 @@ async def test_run_task_records_spawned_child_after_conflict(
     # revision exactly once between the pre-spawn read and the persist
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake_dispatch(_CHILD_1))
     _patch_conflict_once(monkeypatch, _bump_revision)
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="run conflict"
     )
 
     # When the dispatched step is persisted
-    out = await taskflow_run_task.coroutine(flow_id="flow-1", task="collect", session_id=_SESSION)
+    out = await tool_coroutine(taskflow_run_task)(
+        flow_id="flow-1", task="collect", session_id=_SESSION
+    )
 
     # Then the already-spawned child IS recorded (never lost to the conflict)
     assert out.startswith("TaskFlow step dispatched"), out
@@ -179,12 +183,14 @@ async def test_run_task_recomputes_step_id_from_fresh_steps_after_conflict(
     # Given a concurrent writer that appends step-1 during the spawn window
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake_dispatch(_CHILD_1))
     _patch_conflict_once(monkeypatch, _append_concurrent_step)
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="id collision"
     )
 
     # When the dispatched step is persisted after the retry
-    out = await taskflow_run_task.coroutine(flow_id="flow-1", task="collect", session_id=_SESSION)
+    out = await tool_coroutine(taskflow_run_task)(
+        flow_id="flow-1", task="collect", session_id=_SESSION
+    )
 
     # Then the id was recomputed from the FRESH step count: step-2, no collision
     assert out.startswith("TaskFlow step dispatched"), out
@@ -203,10 +209,14 @@ async def test_run_task_retries_exhausted_names_spawned_child(
     # Given every persist attempt conflicts
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake_dispatch(_CHILD_1))
     _always_conflict(monkeypatch)
-    await taskflow_create.coroutine(session_id=_SESSION, flow_id="flow-1", description="exhaust")
+    await tool_coroutine(taskflow_create)(
+        session_id=_SESSION, flow_id="flow-1", description="exhaust"
+    )
 
     # When the retry budget is exhausted
-    out = await taskflow_run_task.coroutine(flow_id="flow-1", task="collect", session_id=_SESSION)
+    out = await tool_coroutine(taskflow_run_task)(
+        flow_id="flow-1", task="collect", session_id=_SESSION
+    )
 
     # Then the error NAMES the already-spawned child so the caller can recover
     assert out.startswith("Error:"), out
@@ -229,13 +239,13 @@ async def test_dispatch_all_success_records_children_after_conflict(
     await _seed("flow-1", [_step("step-1", "ready"), _step("step-2", "ready")])
 
     # When the batch is persisted
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
     # Then BOTH spawned children are recorded after the retry
     assert out.startswith("TaskFlow steps dispatched"), out
-    assert len(fake.calls) == 2  # no hidden re-spawn
+    assert len(attr(fake, "calls")) == 2  # no hidden re-spawn
     flow = await _flow("flow-1")
     by_id = {s["step_id"]: s for s in flow["state"]["steps"]}
     assert by_id["step-1"]["child_session_key"] == _CHILD_1
@@ -260,14 +270,14 @@ async def test_dispatch_partial_failure_records_success_after_conflict(
     await _seed("flow-1", [_step("step-1", "ready"), _step("step-2", "ready")])
 
     # When dispatch runs
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
     # Then the failure is reported AND the spawned child is recorded after retry
     assert out.startswith("Error:"), out
     assert "step-1" in out and "step-2" in out
-    assert len(fake.calls) == 2
+    assert len(attr(fake, "calls")) == 2
     flow = await _flow("flow-1")
     by_id = {s["step_id"]: s for s in flow["state"]["steps"]}
     assert by_id["step-1"]["status"] == "dispatched"
@@ -287,7 +297,7 @@ async def test_dispatch_retries_exhausted_names_spawned_children(
     await _seed("flow-1", [_step("step-1", "ready"), _step("step-2", "ready")])
 
     # When the retry budget is exhausted
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
@@ -319,7 +329,7 @@ async def test_wait_all_registry_exception_returns_error(
     )
 
     # When wait_all polls
-    out = await wait_mod.taskflow_wait_all.coroutine(
+    out = await tool_coroutine(wait_mod.taskflow_wait_all)(
         "flow-wait", timeout_seconds=0.05, poll_interval_seconds=0.01, session_id=_SESSION
     )
 

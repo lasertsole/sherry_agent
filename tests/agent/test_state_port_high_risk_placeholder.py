@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 
 from agent.state_port import heal_trailing_tool_calls
 from pub.func.transcript_repair import MISSING_HIGH_RISK_TOOL_RESULT, MISSING_TOOL_RESULT
@@ -22,7 +22,7 @@ def _ai(*calls: tuple[str, str]) -> AIMessage:
 
 
 def test_only_the_high_risk_tools_get_the_side_effect_warning():
-    messages = [
+    messages: list[BaseMessage] = [
         _ai(
             ("c1", "terminal"),
             ("c2", "read_file"),

@@ -307,6 +307,8 @@ def _assemble_child_prompts(
     output_schema: dict | None,
     persona_prompt: str | None = None,
     environment: dict | None = None,
+    expert_id: str | None = None,
+    available_skills: str = "",
 ) -> tuple[str, str]:
     """Phase 10: the child's system prompt and initial user message."""
     system_prompt = build_subagent_system_prompt_from_context(
@@ -323,6 +325,8 @@ def _assemble_child_prompts(
             requester_session_key=controller_session_key,
             can_spawn=role == SubagentSessionRole.ORCHESTRATOR,
             environment=environment,
+            expert_id=expert_id,
+            available_skills=available_skills,
         )
     )
 
@@ -400,6 +404,55 @@ def _stamp_taskflow_context(
         state_register_mem.set_state(child_session_key, StateKey.STEP_ID, step_id)
 
 
+def _stamp_expert_context(
+    child_session_key: str,
+    expert_id: str | None,
+    *,
+    iteration_budget: int | None = None,
+    max_output_tokens: int | None = None,
+    context_window: int | None = None,
+) -> None:
+    """Bind one child to its expert's private skills and runtime overrides."""
+    if not expert_id:
+        return
+    from runtime import StateKey, state_register_mem
+
+    state_register_mem.set_state(child_session_key, StateKey.EXPERT_ID, expert_id)
+    overrides = {
+        key: value
+        for key, value in (
+            ("iteration_budget", iteration_budget),
+            ("max_output_tokens", max_output_tokens),
+            ("context_window", context_window),
+        )
+        if value is not None
+    }
+    if overrides:
+        state_register_mem.set_state(child_session_key, StateKey.EXPERT_CONFIG_OVERRIDE, overrides)
+
+
+def _expert_available_skills(
+    expert_id: str | None,
+    functional_role: FunctionalRole,
+    skills_whitelist: list[str] | None,
+) -> str:
+    """Render the builtin + private skill block shown in an expert prompt."""
+    if not expert_id:
+        return ""
+    from skills.loader import get_skills_text
+
+    try:
+        return get_skills_text(
+            selected_skill_names=list(skills_whitelist) if skills_whitelist else None,
+            caller_scope="subagent",
+            caller_role=functional_role.value,
+            expert_id=expert_id,
+        )
+    except Exception as exc:
+        logger.warning("expert skill prompt unavailable for {}: {}", expert_id, exc)
+        return ""
+
+
 def _stamp_approval_context(child_session_key: str, approval_context: dict | None) -> None:
     """Give one child the approval a human granted for a high-risk keyword.
 
@@ -473,6 +526,11 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     step_id = request.step_id
     approval_context = request.approval_context
     environment = request.environment
+    expert_id = request.expert_id
+    skills_whitelist = request.skills_whitelist
+    expert_iteration_budget = request.iteration_budget
+    expert_max_output_tokens = request.max_output_tokens_override
+    expert_context_window = request.context_window_override
 
     # --- Phases 1–2: input validation and the admission gate ---
     config = get_config()
@@ -548,6 +606,7 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     role_def: RoleDefinition | None = (
         load_role_definition(functional_role) if functional_role != FunctionalRole.GENERAL else None
     )
+    expert_available_skills = _expert_available_skills(expert_id, functional_role, skills_whitelist)
 
     # --- Phase 4.6: capability containment (role allow-list) ---
     # Specialized role → the roles its allow-list permits (its own role; an
@@ -657,6 +716,13 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     # the session set from its steps. Set AFTER registration (a refused spawn
     # leaves no run and must not leave a stale marker).
     _stamp_taskflow_context(child_session_key, flow_id, step_id)
+    _stamp_expert_context(
+        child_session_key,
+        expert_id,
+        iteration_budget=expert_iteration_budget,
+        max_output_tokens=expert_max_output_tokens,
+        context_window=expert_context_window,
+    )
 
     caps = resolve_subagent_output_caps(run.max_output_tokens)
     logger.info(
@@ -720,6 +786,8 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         output_schema=output_schema,
         persona_prompt=persona_prompt,
         environment=environment,
+        expert_id=expert_id,
+        available_skills=expert_available_skills,
     )
     # Warn if the run already looks orphaned at creation time (e.g. parent disconnected)
     orphan_reason = resolve_run_orphan_reason(run)

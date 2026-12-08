@@ -870,7 +870,7 @@ export function useChatStream(deps: ChatStreamDeps) {
           })
         ]);
       } catch (e) {
-        logUtil.w('[use-chat-stream] history snapshot failed:', e);
+        logUtil.e('[use-chat-stream] history snapshot failed:', e);
         active = null;
       } finally {
         if (timer !== null) clearTimeout(timer);
@@ -923,8 +923,9 @@ export function useChatStream(deps: ChatStreamDeps) {
       if (!cfg.valid) {
         toastWarn(t('chat.tokenGuard.title'), t('chat.tokenGuard.detail'), 6000);
       }
-    } catch {
-      // Config fetch failure (backend down, etc.) — stay silent, never block sending.
+    } catch (e) {
+      logUtil.e('[use-chat-stream] token guard config fetch failed:', e);
+      // Config fetch failure (backend down, etc.) — never block sending.
     }
 
     const sid = sessionId.value || 'default';

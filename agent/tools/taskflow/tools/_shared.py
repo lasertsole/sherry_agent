@@ -14,7 +14,7 @@ with the freshest expected_revision.
 
 import hashlib
 import json
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from loguru import logger
@@ -24,11 +24,21 @@ from ..clip import clip_text_head_tail
 from ..config import TERMINAL_STATUSES, StepStatus
 from ..registry import store_sqlite
 from ..progress_push import push_taskflow_progress
-from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError, UNSET
+from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError, UNSET, _Unset
 
 # Bounded optimistic-lock retries for a mutation whose side effect (a spawned
 # child session) already happened: losing the write must never drop the child.
 PERSIST_MAX_ATTEMPTS = TASKFLOW_INFRA["persist_max_attempts"]
+
+
+def tool_coroutine(tool: object) -> Callable[..., Awaitable[Any]]:
+    """The raw async function behind a ``@tool``-decorated callable.
+
+    LangChain stores it as ``.coroutine`` on the ``StructuredTool`` the
+    decorator returns; the ``BaseTool`` annotation our action maps carry does
+    not declare it.
+    """
+    return getattr(tool, "coroutine")
 
 
 def requester_session_key(session_id: str) -> str:
@@ -208,6 +218,25 @@ def default_state(
     return state
 
 
+def stamp_flow_checkpoint(state: dict, session_id: str) -> None:
+    """Record a fail-open flow-start shadow marker in the flow state.
+
+    A missing marker simply leaves file rollback disabled for this flow: flow
+    creation never fails because a snapshot could not be taken.
+    """
+    if not session_id or state.get("start_checkpoint"):
+        return
+    try:
+        from agent.tools.pub_base.shadow_git import flow_checkpoint
+
+        marker = flow_checkpoint(session_id)
+    except Exception as exc:  # noqa: BLE001 - snapshots are best-effort
+        logger.warning("TaskFlow: start checkpoint failed (fail-open): {}", exc)
+        return
+    if marker:
+        state["start_checkpoint"] = marker
+
+
 def not_found_error(flow_id: str) -> str:
     return f"Error: TaskFlow '{flow_id}' not found"
 
@@ -254,6 +283,10 @@ _OPTIONAL_STEP_FIELDS: tuple[str, ...] = (
     "expert",  # registered expert name (expert_registry.load)
     "persona_prompt",  # resolved expert persona injected into the child prompt
     "skills_whitelist",  # resolved expert skills merged into the step skills
+    "expert_id",  # resolved expert name → private skill tree + tool stamp
+    "iteration_budget",  # per-expert iteration cap override
+    "max_output_tokens",  # per-expert output cap override
+    "context_window",  # per-expert context window override
     "goal_max_turns",  # per-step child goal-turn override (1 = single-step expert)
     # Optional scored self-evaluation (WorkMode stage 3). Opt-in; absent means
     # the default three-value PASS/RETRY/BLOCK judge.
@@ -353,7 +386,9 @@ def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dic
     """
     from agent.tools.taskflow.tools._skill_prepend import prepend_skills
 
-    task = prepend_skills(str(step.get("task") or ""), step.get("skills"))
+    task = prepend_skills(
+        str(step.get("task") or ""), step.get("skills"), expert_id=step.get("expert_id")
+    )
     if not step.get("aggregate_deps"):
         return task
     depends_on = step.get("depends_on")
@@ -727,7 +762,7 @@ async def update_flow_with_conflict_retry(
     *,
     child_keys: list[str],
     session_id: str,
-    flow_child_session_key: object = UNSET,
+    flow_child_session_key: str | None | _Unset = UNSET,
     max_attempts: int = PERSIST_MAX_ATTEMPTS,
     update_kwargs: dict[str, Any] | None = None,
 ) -> tuple[dict | None, str | None]:

@@ -4,7 +4,7 @@
 — one projection of the same table that assembles the chain, feeds the
 scaffolding baseline, and drives the child chain. It therefore cannot drift
 from the registered order. Conditionally registered entries are included in
-the declaration order: ``DelegationPressureGate`` is appended only when its
+the declaration order: ``ExecutionAdvisorGate`` is appended only when its
 feature flag (or the eval override) is enabled.
 
 Chain membership is a BUILD-TIME contract — a user cannot switch an entry off.

@@ -9,8 +9,9 @@ non-streaming call sites (subagents, judges, compaction, tests).
 from __future__ import annotations
 
 import pytest
-from langchain_core.messages import AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
 from langchain_core.outputs import ChatGenerationChunk
+from pydantic import SecretStr
 
 from models.LLMs.reasoning_openai import ReasoningChatOpenAI
 
@@ -50,7 +51,7 @@ class _FakeToolStreamingModel(_FakeStreamingModel):
 
 
 def _store(streaming: bool) -> _FakeStreamingModel:
-    return _FakeStreamingModel(model="gpt-4o", api_key="test", streaming=streaming)
+    return _FakeStreamingModel(model="gpt-4o", api_key=SecretStr("test"), streaming=streaming)
 
 
 def test_forced_streaming_generate_aggregates_the_text():
@@ -62,11 +63,13 @@ def test_forced_streaming_generate_aggregates_the_text():
 
 
 def test_forced_streaming_generate_reassembles_tool_calls():
-    model = _FakeToolStreamingModel(model="gpt-4o", api_key="test", streaming=True)
+    model = _FakeToolStreamingModel(model="gpt-4o", api_key=SecretStr("test"), streaming=True)
 
     result = model._generate([HumanMessage("hi")])
 
-    assert result.generations[0].message.tool_calls == [
+    message = result.generations[0].message
+    assert isinstance(message, AIMessage)
+    assert message.tool_calls == [
         {"name": "do_work", "args": {"path": "a.py"}, "id": "call-1", "type": "tool_call"}
     ]
 
@@ -80,7 +83,6 @@ async def test_forced_streaming_agenerate_aggregates_the_text():
 
 def test_streaming_off_keeps_the_provider_path(monkeypatch):
     """The switch is strictly opt-in: no stream is touched when it is off."""
-    from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
     from langchain_openai.chat_models.base import BaseChatOpenAI
 

@@ -112,11 +112,13 @@ def flock_path(lock_path: Path, timeout_s: float | None, *, shared: bool = False
                 else:  # pragma: no cover - Windows path
                     # msvcrt has no shared mode; a reader takes the same
                     # exclusive byte lock a writer uses.
+                    assert msvcrt is not None
                     fd.seek(0)
                     msvcrt.locking(fd.fileno(), msvcrt.LK_NBLCK, 1)
                 break
             except OSError:
                 if deadline is not None and time.monotonic() >= deadline:
+                    assert timeout_s is not None
                     raise FileBusyError(lock_path, timeout_s) from None
                 time.sleep(_POLL_SECONDS)
         yield
@@ -125,8 +127,9 @@ def flock_path(lock_path: Path, timeout_s: float | None, *, shared: bool = False
             if fcntl:
                 fcntl.flock(fd, fcntl.LOCK_UN)
             else:  # pragma: no cover - Windows path
-                fd.seek(0)
-                msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
+                if msvcrt is not None:
+                    fd.seek(0)
+                    msvcrt.locking(fd.fileno(), msvcrt.LK_UNLCK, 1)
         fd.close()
 
 

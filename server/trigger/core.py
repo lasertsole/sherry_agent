@@ -101,7 +101,7 @@ def handle_exception(error: Exception):
     Called when any uncaught exception is raised inside route handlers
     """
     # Log the error for debugging
-    logger.exception(error)
+    logger.opt(exception=error).error("Unhandled request exception: {}", type(error).__name__)
 
     # Client-contract errors keep their message: handlers raise ValueError to
     # report bad input and the client surfaces that text. Anything else is

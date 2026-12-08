@@ -99,5 +99,6 @@ def build_completion_message(
             "provenance": PROVENANCE,
             "run_id": child_run_info.run_id,
             "status": status,
+            "compress_exclude": True,
         },
     )

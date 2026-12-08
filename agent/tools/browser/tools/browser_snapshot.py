@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import (
     MAIN_ONLY,
@@ -66,8 +67,8 @@ class BrowserSnapshotTool(BrowserTool):
         "browser_type. Prefer this over browser_screenshot — text is cheaper and "
         "sharper; screenshots are for layout/visual questions only."
     )
-    args_schema: type[BaseModel] = SnapshotInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = SnapshotInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self, page: str | None = None, max_elements: int | None = None, session_id: str = ""

@@ -9,10 +9,11 @@ NULL).
 
 import asyncio
 import sqlite3
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, cast
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, UsageMetadata
 
 from context_engine.store import core as store_core
 from context_engine.store.db import build_schema_v1
@@ -43,7 +44,7 @@ async def _collect(agen) -> list[dict]:
 
 
 @pytest.fixture()
-def store_db(monkeypatch, tmp_path) -> sqlite3.Connection:
+def store_db(monkeypatch, tmp_path) -> Iterator[sqlite3.Connection]:
     """An isolated, current-schema DB wired into store_core._db (test_store_origin pattern)."""
     conn = sqlite3.connect(
         tmp_path / "mes_memory_test.db",
@@ -100,12 +101,16 @@ class TestReasoningTokenExtraction:
                 _mc(
                     AIMessageChunk(
                         content="answer",
-                        usage_metadata={
-                            "input_tokens": 100,
-                            "output_tokens": 60,
-                            "total_tokens": 160,
-                            "output_token_details": {"reasoning_tokens": 50},
-                        },
+                        # The provider-specific reasoning key is read by StreamTurn.
+                        usage_metadata=cast(
+                            UsageMetadata,
+                            {
+                                "input_tokens": 100,
+                                "output_tokens": 60,
+                                "total_tokens": 160,
+                                "output_token_details": {"reasoning_tokens": 50},
+                            },
+                        ),
                     )
                 )
             ]

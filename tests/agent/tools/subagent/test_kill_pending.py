@@ -124,18 +124,23 @@ class TestKillPendingRun:
         first = await spawn_subagent_direct(
             task="first", requester_session_key="agent:main:session:kill_a"
         )
+        assert first.run_id is not None
         await _wait_for_status(first.run_id, ExecutionStatus.RUNNING)
 
         second = await spawn_subagent_direct(
             task="second", requester_session_key="agent:main:session:kill_a"
         )
-        assert get_run(second.run_id).execution.status == ExecutionStatus.PENDING
+        assert second.run_id is not None
+        queued_run = get_run(second.run_id)
+        assert queued_run is not None
+        assert queued_run.execution.status == ExecutionStatus.PENDING
         queued_task = get_task(second.run_id)
         assert queued_task is not None
 
         killed = await kill_subagent_run(second.run_id, reason="test kill")
         assert killed is not None
         assert killed.execution.status == ExecutionStatus.TERMINAL
+        assert killed.execution.outcome is not None
         assert killed.execution.outcome.status == RunOutcomeStatus.KILLED
         assert killed.aborted_last_run is True
 
@@ -161,22 +166,29 @@ class TestKillPendingRun:
         first = await spawn_subagent_direct(
             task="first", requester_session_key="agent:main:session:kill_b"
         )
+        assert first.run_id is not None
         await _wait_for_status(first.run_id, ExecutionStatus.RUNNING)
 
         second = await spawn_subagent_direct(
             task="second", requester_session_key="agent:main:session:kill_b"
         )
-        assert get_run(second.run_id).execution.status == ExecutionStatus.PENDING
+        assert second.run_id is not None
+        queued_run = get_run(second.run_id)
+        assert queued_run is not None
+        assert queued_run.execution.status == ExecutionStatus.PENDING
         await kill_subagent_run(second.run_id, reason="test kill")
 
         third = await spawn_subagent_direct(
             task="third", requester_session_key="agent:main:session:kill_b"
         )
         assert third.status == "accepted"
+        assert third.run_id is not None
         await asyncio.sleep(0.05)
         # If killing the PENDING waiter had released a permit it never took, this
         # queued spawn would slip into the lane while the first run still holds it.
-        assert get_run(third.run_id).execution.status == ExecutionStatus.PENDING
+        queued_third = get_run(third.run_id)
+        assert queued_third is not None
+        assert queued_third.execution.status == ExecutionStatus.PENDING
         assert lane.active_count == 1
 
         executor.release()

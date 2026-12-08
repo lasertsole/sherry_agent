@@ -4,7 +4,7 @@
 
 > コーディング作業のための 2 つのループです。ブラウザはページで実際に起きたこと（console、未捕捉例外、失敗リクエスト）を記録し、reload 後の原因究明を推測ではなく事実にします。言語サーバー層は、編集ツールが書いた内容とサーバーが見ている内容を一致させ、新しいエラーを次のターンに提示し、finish ゲートが再生できる診断証拠を書き込みます。
 
-**正確な情報源：** `server/service/browser_manager.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
+**正確な情報源：** `server/service/browser_manager/_debug_capture.py`（`_BrowserDebugCaptureMixin`）、`agent/tools/browser/tools/browser_console.py`、`agent/tools/browser/tools/browser_network.py`、`agent/tools/browser/tools/browser_merged.py`、`agent/tools/code_intel/lsp/client.py`、`agent/tools/code_intel/lsp/manager.py`、`agent/tools/code_intel/lsp/diagnostics.py`、`agent/tools/pub_base/lsp_sync.py`、`agent/tools/pub_base/regression_gate.py`、`agent/middlewares/reminder_catalog/sources.py`、`config/features/infra_side/browser_agent.py`、`config/features/agent_side/lsp.py`。
 
 ## 🌐 ブラウザ console と network の捕捉
 

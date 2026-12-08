@@ -35,8 +35,8 @@ _PKG_TOP = "graph_rag"
 _PKG = "graph_rag.kg"
 _LR = "graph_rag"
 
-from graph_rag import LightRAG  # noqa: E402
-from graph_rag.utils import EmbeddingFunc  # noqa: E402
+from graph_rag import LightRAG  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
+from graph_rag.utils import EmbeddingFunc  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
 
 async def _stub_llm(prompt, system_prompt=None, history_messages=None, **kwargs):
@@ -103,7 +103,7 @@ async def test_rag_anything_receives_snkv_backed_lightrag(tmp_path):
         patch(f"{_CORE}.RAGAnything", mocks["RAGAnything"]),
     ):
         # Remove any cached instance so the factory path runs fresh.
-        core._rag_anything = None
+        setattr(core, "_rag_anything", None)
         result = await core.get_rag_anything(parser="fallback_txt")
 
     # The factory returned our fake.

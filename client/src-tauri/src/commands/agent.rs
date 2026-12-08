@@ -17,6 +17,17 @@ use tauri::Emitter;
 use ts_rs::TS;
 use uuid::Uuid;
 
+/// Emit a stream event, logging failures instead of dropping them silently.
+///
+/// The frontend renders streaming replies, HITL cards and errors exclusively
+/// from these events. A failed emit leaves the UI stuck on "generating" with
+/// no diagnostic trace, so every emit must be observable.
+fn emit_or_log<T: Serialize + Clone>(app: &tauri::AppHandle, event: &str, payload: T) {
+    if let Err(e) = app.emit(event, payload) {
+        tracing::error!(event = event, error = %e, "agent stream event emit failed");
+    }
+}
+
 // ── Request / Response types ────────────────────────────────
 
 /// Multi-modal message payload sent from the frontend to the agent.
@@ -129,7 +140,8 @@ pub async fn agent_chat(
     let image_urls = bridge.upload_images(&request.image_base64_list).await?;
 
     // 2. Emit stream start event (only after upload succeeds)
-    let _ = app.emit(
+    emit_or_log(
+        &app,
         AGENT_STREAM_START,
         AgentStreamStart {
             session_id: session_id.clone(),
@@ -156,7 +168,8 @@ pub async fn agent_chat(
             "/sessions/agent/ws",
             &body,
             |content, chunk_type| {
-                let _ = app.emit(
+                emit_or_log(
+                    &app,
                     AGENT_STREAM_CHUNK,
                     AgentStreamChunk {
                         session_id: session_id.clone(),
@@ -171,7 +184,8 @@ pub async fn agent_chat(
                 });
             },
             |content| {
-                let _ = app.emit(
+                emit_or_log(
+                    &app,
                     AGENT_STREAM_HITL,
                     AgentStreamHitl {
                         session_id: session_id.clone(),
@@ -185,7 +199,8 @@ pub async fn agent_chat(
 
     if let Err(e) = stream_result {
         let fe: FrontendError = e.into();
-        let _ = app.emit(
+        emit_or_log(
+            &app,
             AGENT_STREAM_ERROR,
             AgentStreamError {
                 session_id: session_id.clone(),
@@ -203,7 +218,8 @@ pub async fn agent_chat(
     }
 
     // 6. Emit stream end event
-    let _ = app.emit(
+    emit_or_log(
+        &app,
         AGENT_STREAM_END,
         AgentStreamEnd {
             session_id,

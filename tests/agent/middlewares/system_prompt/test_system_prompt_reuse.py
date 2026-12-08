@@ -9,6 +9,8 @@ re-applies the same message object, keeping the serialized model-visible
 prefix identical. Changed (or missing) content still injects a fresh message.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import uuid
 
 import pytest
@@ -36,10 +38,10 @@ def sid():
 def _request(session_id: str, system_message: SystemMessage | None) -> ModelRequest:
     messages = [HumanMessage(content="q")]
     return ModelRequest(
-        model=_StubModel(),
+        model=as_any(_StubModel)(),
         messages=list(messages),
         system_message=system_message,
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -53,7 +55,7 @@ def _run_sync(request: ModelRequest) -> tuple[ModelRequest, int]:
         captured["request"] = inner_request
         return AIMessage(content="ok")
 
-    system_prompt_injection.wrap_model_call(request, handler)
+    system_prompt_injection.wrap_model_call(request, as_any(handler))
     return captured["request"], calls
 
 
@@ -67,7 +69,7 @@ async def _run_async(request: ModelRequest) -> tuple[ModelRequest, int]:
         captured["request"] = inner_request
         return AIMessage(content="ok")
 
-    await system_prompt_injection.awrap_model_call(request, handler)
+    await system_prompt_injection.awrap_model_call(request, as_any(handler))
     return captured["request"], calls
 
 
@@ -112,7 +114,7 @@ class TestSystemPromptReuse:
 
     def test_missing_session_id_still_raises(self):
         request = ModelRequest(
-            model=_StubModel(),
+            model=as_any(_StubModel)(),
             messages=[HumanMessage(content="q")],
             state={"messages": [HumanMessage(content="q")]},
         )
@@ -121,7 +123,7 @@ class TestSystemPromptReuse:
             return AIMessage(content="ok")
 
         with pytest.raises(RuntimeError, match="Not pass session_id"):
-            system_prompt_injection.wrap_model_call(request, handler)
+            system_prompt_injection.wrap_model_call(request, as_any(handler))
 
     @pytest.mark.asyncio
     async def test_async_path_injects_once_and_reuses(self, sid):
@@ -137,7 +139,7 @@ class TestSystemPromptReuse:
     @pytest.mark.asyncio
     async def test_async_path_missing_session_id_still_raises(self):
         request = ModelRequest(
-            model=_StubModel(),
+            model=as_any(_StubModel)(),
             messages=[HumanMessage(content="q")],
             state={"messages": [HumanMessage(content="q")]},
         )
@@ -146,7 +148,7 @@ class TestSystemPromptReuse:
             return AIMessage(content="ok")
 
         with pytest.raises(RuntimeError, match="Not pass session_id"):
-            await system_prompt_injection.awrap_model_call(request, handler)
+            await system_prompt_injection.awrap_model_call(request, as_any(handler))
 
 
 class TestSystemPromptReloadSemantics:

@@ -20,6 +20,7 @@ first-call gate on a REAL ``create_agent`` graph driven by a scripted model.
 
 from __future__ import annotations
 
+
 from typing import Any, ClassVar
 
 import pytest

@@ -156,6 +156,7 @@ class TestQQWiring:
 
         core_path = pathlib.Path("plugins/channels/qq/core.py")
         spec = importlib.util.spec_from_file_location("channels.plugin.qq_test", str(core_path))
+        assert spec is not None and spec.loader is not None
         qq = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(qq)
 
@@ -209,6 +210,7 @@ def test_frozen_qq_uses_the_bundled_sdk_without_installing(monkeypatch):
 
     core_path = pathlib.Path("plugins/channels/qq/core.py")
     spec = importlib.util.spec_from_file_location("channels.plugin.qq_frozen_test", str(core_path))
+    assert spec is not None and spec.loader is not None
     qq = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(qq)
     monkeypatch.setattr(qq.sys, "frozen", True, raising=False)

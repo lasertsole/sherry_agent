@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -24,8 +27,8 @@ class BrowserCheckTool(BrowserTool):
         "A radio cannot be unchecked directly — use another radio in the group. "
         "Returns the resulting state."
     )
-    args_schema: type[BaseModel] = CheckInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = CheckInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

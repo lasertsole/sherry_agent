@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from superagent.core.model import ChannelAddress, Receipt, Channel
@@ -17,7 +19,7 @@ def build():
     commands = FakeCommands()
     board = HealthBoard()
     registry = SourceRegistry(commands, board)
-    registry.register(GithubSource())
+    registry.register(cast("Any", GithubSource()))
     config = {
         "repository": "acme/widgets",
         "cli": "gh",

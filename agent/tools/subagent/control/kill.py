@@ -48,8 +48,12 @@ async def kill_subagent_run(
     if target_state == "finalizing":
         logger.warning("kill_subagent_run: run {} is finalizing, waiting before kill", run_id)
         await asyncio.sleep(1.0)  # Brief grace period for reconciliation to complete
-        run = get_run(run_id)
-        if run and run.execution.status == ExecutionStatus.TERMINAL:
+        refreshed = get_run(run_id)
+        if refreshed is None:
+            logger.warning("kill_subagent_run: run {} not found after finalizing wait", run_id)
+            return None
+        run = refreshed
+        if run.execution.status == ExecutionStatus.TERMINAL:
             return run
 
     if requester_session_key:
@@ -118,7 +122,7 @@ async def kill_descendants_of_run(run_id: str, reason: str) -> list[SubagentRunR
 
         allowed, _ = can_control_run(child, run.child_session_key)
         if not allowed:
-            logger.debug("cascade kill: skipping child {} — no control permission", child.run_id)
+            logger.warning("Cascade kill skipped child {}: no control permission", child.run_id)
             continue
 
         killed.extend(

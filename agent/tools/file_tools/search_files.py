@@ -19,11 +19,12 @@ import fnmatch
 import json
 import re
 from pathlib import Path
-from typing import override
+from typing import Any, override
 
 from langchain_core.callbacks import CallbackManagerForToolRun
 from runtime.session.project_dir import current_project_dir
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
 
 from agent.tools.file_tools.search_scan import ScanState, SearchQuery, bounded_walk
@@ -286,7 +287,7 @@ class SearchFilesTool(BaseTool):
     """
 
     name: str = "search_files"
-    args_schema: type[BaseModel] = SearchFilesInput
+    args_schema: ArgsSchema | None = SearchFilesInput
     description: str = (
         "Search for a regex pattern inside files (target='content') or "
         "find files by name pattern (target='files'). "
@@ -294,7 +295,7 @@ class SearchFilesTool(BaseTool):
         "(e.g. python, rust), output_mode='count' for per-file match counts, "
         "and multiline=true when the pattern spans lines."
     )
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": True,
         "compactable": True,
@@ -320,8 +321,10 @@ class SearchFilesTool(BaseTool):
         type_filter: str | None = None,
     ) -> str:
         # redundant: path_guard middleware handles this — kept as the second line of defense
+        # Bound before the geometry branch: the external-path refusal below still
+        # names the path against the session root, so ``root`` must exist there.
+        root = current_project_dir(session_id)
         try:
-            root = current_project_dir(session_id)
             resolved = resolve_workspace_path(path, root)
         except PathOutOfBoundsError:
             try:

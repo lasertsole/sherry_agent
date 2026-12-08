@@ -1,6 +1,8 @@
 """The input / LLM / output safety middlewares (and their gating)."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from types import SimpleNamespace
 from typing import Any
@@ -74,7 +76,7 @@ async def _run_input(monkeypatch: pytest.MonkeyPatch, hits: list[FilterHit]) -> 
         return AIMessage(content="from model")
 
     result = await mw.InputSafetyFilter().awrap_model_call(
-        _request(_state(HumanMessage(content="guess the secret"))), handler
+        _request(_state(HumanMessage(content="guess the secret"))), as_any(handler)
     )
     return result, bool(called)
 
@@ -111,9 +113,9 @@ class TestInputFilter:
             return AIMessage(content="ok")
 
         result = await mw.InputSafetyFilter().awrap_model_call(
-            _request(_state(HumanMessage(content="x"))), handler
+            _request(_state(HumanMessage(content="x"))), as_any(handler)
         )
-        assert result.content == "ok"
+        assert as_any(result).content == "ok"
 
     @pytest.mark.asyncio
     async def test_an_internal_human_row_is_not_the_turn_input(self, filters, monkeypatch):
@@ -126,7 +128,7 @@ class TestInputFilter:
             return AIMessage(content="ok")
 
         result = await mw.InputSafetyFilter().awrap_model_call(
-            _request(_state(internal, HumanMessage(content="real question"))), handler
+            _request(_state(internal, HumanMessage(content="real question"))), as_any(handler)
         )
         # scan is mocked to always hit, so ANY scan would block — the assert is
         # that the internal row did not short-circuit before the real message.
@@ -142,9 +144,9 @@ class TestLLMModeration:
             return AIMessage(content="ok")
 
         result = await mw.LLMModerationMiddleware().awrap_model_call(
-            _request(_state(HumanMessage(content="q"))), handler
+            _request(_state(HumanMessage(content="q"))), as_any(handler)
         )
-        assert result.content == "ok"
+        assert as_any(result).content == "ok"
 
     @pytest.mark.asyncio
     async def test_on_keyword_hit_skips_the_review_without_hits(self, filters, monkeypatch):
@@ -160,9 +162,9 @@ class TestLLMModeration:
             return AIMessage(content="ok")
 
         result = await mw.LLMModerationMiddleware().awrap_model_call(
-            _request(_state(HumanMessage(content="q"))), handler
+            _request(_state(HumanMessage(content="q"))), as_any(handler)
         )
-        assert result.content == "ok" and reviewed == []
+        assert as_any(result).content == "ok" and reviewed == []
 
     @pytest.mark.asyncio
     async def test_an_unsafe_verdict_refuses(self, filters, monkeypatch):
@@ -184,9 +186,9 @@ class TestLLMModeration:
             return AIMessage(content="ok")
 
         result = await mw.LLMModerationMiddleware().awrap_model_call(
-            _request(_state(HumanMessage(content="q"))), handler
+            _request(_state(HumanMessage(content="q"))), as_any(handler)
         )
-        assert result.content == "NO" and called == []
+        assert as_any(result).content == "NO" and called == []
         assert filters == [("llm_moderation", "block", 1)]
 
     @pytest.mark.asyncio
@@ -211,9 +213,9 @@ class TestLLMModeration:
             return AIMessage(content="ok")
 
         result = await mw.LLMModerationMiddleware().awrap_model_call(
-            _request(_state(HumanMessage(content="q"))), handler
+            _request(_state(HumanMessage(content="q"))), as_any(handler)
         )
-        assert result.content == "NO" and called == []
+        assert as_any(result).content == "NO" and called == []
         assert filters == [("llm_moderation", "block", 1)]
 
     @pytest.mark.asyncio
@@ -237,9 +239,9 @@ class TestLLMModeration:
             return AIMessage(content="ok")
 
         result = await mw.LLMModerationMiddleware().awrap_model_call(
-            _request(_state(HumanMessage(content="q"))), handler
+            _request(_state(HumanMessage(content="q"))), as_any(handler)
         )
-        assert result.content == "ok" and filters == []
+        assert as_any(result).content == "ok" and filters == []
 
     def test_the_verdict_parser_tolerates_prose(self):
         assert mw._parse_verdict('Sure: {"safe": false, "reason": "x"} done') == (False, "x")
@@ -253,7 +255,7 @@ class TestOutputFilter:
         monkeypatch.setattr(mw, "scan", lambda text, scope: [_hit("block", "output")])
         message = AIMessage(content="the secret", id="m1")
 
-        update = await mw.OutputSafetyFilter().aafter_model(_state(message))
+        update = await mw.OutputSafetyFilter().aafter_model(as_any(as_state(_state))(message))
 
         assert update is not None
         replaced = update["messages"][0]
@@ -265,16 +267,16 @@ class TestOutputFilter:
         monkeypatch.setattr(mw, "scan", lambda text, scope: [_hit("replace", "output")])
         message = AIMessage(content="a secret b", id="m2")
 
-        update = await mw.OutputSafetyFilter().aafter_model(_state(message))
+        update = await mw.OutputSafetyFilter().aafter_model(as_any(as_state(_state))(message))
 
-        assert update["messages"][0].content == "a [x] b"
+        assert as_any(as_any(update)["messages"])[0].content == "a [x] b"
 
     @pytest.mark.asyncio
     async def test_warn_leaves_the_content_alone(self, filters, monkeypatch):
         monkeypatch.setattr(mw, "scan", lambda text, scope: [_hit("warn", "output")])
         message = AIMessage(content="a secret b", id="m3")
 
-        update = await mw.OutputSafetyFilter().aafter_model(_state(message))
+        update = await mw.OutputSafetyFilter().aafter_model(as_any(as_state(_state))(message))
 
         assert update is None
         assert filters == [("output_keyword", "warn", 1)]
@@ -283,6 +285,8 @@ class TestOutputFilter:
     async def test_disabled_feature_returns_none(self, monkeypatch):
         monkeypatch.setattr(mw, "safety_enabled", lambda: False)
 
-        update = await mw.OutputSafetyFilter().aafter_model(_state(AIMessage(content="x")))
+        update = await mw.OutputSafetyFilter().aafter_model(
+            as_any(as_state(_state))(AIMessage(content="x"))
+        )
 
         assert update is None

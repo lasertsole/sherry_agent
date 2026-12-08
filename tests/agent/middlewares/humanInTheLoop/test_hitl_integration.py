@@ -9,6 +9,8 @@ Covers:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from unittest.mock import MagicMock
 from types import SimpleNamespace
@@ -696,13 +698,13 @@ def test_middleware_smart_approve_no_llm(unit_test_config):
 
 def test_session_id_uses_state(unit_test_config):
     state = {"session_id": "abc-123"}
-    sid = HumanInTheLoop._session_id(state)
+    sid = HumanInTheLoop._session_id(as_state(state))
     assert sid == "abc-123"
 
 
 def test_session_id_default(unit_test_config):
-    assert HumanInTheLoop._session_id({}) == "default"
-    assert HumanInTheLoop._session_id({"session_id": "  "}) == "default"
+    assert HumanInTheLoop._session_id(as_state({})) == "default"
+    assert HumanInTheLoop._session_id(as_state({"session_id": "  "})) == "default"
 
 
 def test_interrupted_tools_bool_true(unit_test_config):
@@ -763,7 +765,7 @@ async def test_get_pending_interrupt_returns_none_when_no_task_state(unit_test_c
     original = state_port.read_interrupt
 
     async def _scan(session_id: str, graph=None):
-        return await original(session_id, graph=_FakeAgent())
+        return await original(session_id, graph=as_any(_FakeAgent)())
 
     monkeypatch.setattr(state_port, "read_interrupt", _scan)
     assert await _messages.get_pending_interrupt("sess-no-pending") is None
@@ -804,7 +806,7 @@ async def test_get_pending_interrupt_reads_executed_action(unit_test_config, mon
     original = state_port.read_interrupt
 
     async def _read(session_id: str, graph=None):
-        return await original(session_id, graph=_FakeAgent())
+        return await original(session_id, graph=as_any(_FakeAgent)())
 
     monkeypatch.setattr(state_port, "read_interrupt", _read)
     got = await _messages.get_pending_interrupt("sess-contract-1")

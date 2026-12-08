@@ -5,12 +5,27 @@ from loguru import logger
 from skills.loader import scan_skills, parse_frontmatter
 from context_engine.curator.usage import is_pinned
 
-from server.trigger.http.skills._shared import _build_skill_file_tree, _get_category
+from server.trigger.http.skills._shared import (
+    _build_skill_file_tree,
+    _get_category,
+    _read_skills_state,
+    resolve_expert_id,
+)
+
+
+def _requested_expert_id(request) -> str | None:
+    params = getattr(request, "query_params", None) or {}
+    return resolve_expert_id(params.get("expert_id"))
 
 
 @app.get("/skills")
 async def list_skills_handler(request):
-    skills = scan_skills(use_cache=False)
+    try:
+        expert_id = _requested_expert_id(request)
+    except ValueError as exc:
+        return {"error": str(exc)}, {}, 400
+    skills = scan_skills(use_cache=False, expert_id=expert_id)
+    expert_state = _read_skills_state(expert_id) if expert_id else {}
     result = []
     for s in skills:
         result.append(
@@ -24,9 +39,13 @@ async def list_skills_handler(request):
                 "active": bool(s.get("active", True)),
                 # Visibility scope from the SKILL.md frontmatter (default "all").
                 "scope": s.get("scope", "all"),
-                # Pin/fix state is surfaced so the client can render the correct
-                # controls (fixed skills can't be deleted; pinned/fixed are shown).
-                "pinned": is_pinned(s["name"]),
+                # Pin/fix state is a main-agent ledger; expert views have no
+                # global pin controls.
+                "pinned": (
+                    is_pinned(s["name"])
+                    if not expert_id
+                    else bool(expert_state.get(s["name"], {}).get("pinned", False))
+                ),
             }
         )
     result.sort(key=lambda x: (x["category"], x["name"]))
@@ -36,23 +55,34 @@ async def list_skills_handler(request):
 
 @app.get("/skills/*skill_path")
 async def read_skill_handler(request, path_params):
-    from config import APP_HOME, ROOT_DIR
+    from config import APP_HOME, ROOT_DIR, expert_skills_dir
+
+    try:
+        expert_id = _requested_expert_id(request)
+    except ValueError as exc:
+        return {"error": str(exc)}, {}, 400
 
     skill_path = path_params["skill_path"]
     # Path-traversal guard: resolve and confine to the app roots before touching
     # the filesystem — `skill_path` is a URL wildcard, so a raw join would allow
     # `../../.env`. Both roots count (a packaged build keeps builtin skills in
-    # the read-only ROOT_DIR and user skills under APP_HOME). A traversal
-    # attempt is answered with the same 404 as a missing file so the endpoint
-    # does not leak which paths exist.
-    full_path = (APP_HOME / skill_path).resolve()
-    if not full_path.exists():
-        full_path = (ROOT_DIR / skill_path).resolve()
+    # the read-only ROOT_DIR and user skills under APP_HOME). An expert's
+    # logical `skills/auto|plugins/...` path is mapped back to its private tree.
+    candidates = [APP_HOME / skill_path, ROOT_DIR / skill_path]
     roots = (APP_HOME.resolve(), ROOT_DIR.resolve())
-    if not any(full_path.is_relative_to(root) for root in roots):
-        logger.warning(f"Skill file path escaped the app roots: {skill_path}")
-        return {"error": "Skill file not found"}, {}, 404
-    if not full_path.exists() or not full_path.is_file():
+    if expert_id:
+        expert_root = expert_skills_dir(expert_id)
+        if skill_path.startswith("skills/auto/") or skill_path.startswith("skills/plugins/"):
+            candidates.insert(0, expert_root / skill_path[len("skills/") :])
+        roots = (*roots, expert_root.resolve())
+    full_path = None
+    for candidate in candidates:
+        resolved = candidate.resolve()
+        if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in roots):
+            continue
+        full_path = resolved
+        break
+    if full_path is None:
         logger.warning(f"Skill file not found: {skill_path}")
         return {"error": "Skill file not found"}, {}, 404
 

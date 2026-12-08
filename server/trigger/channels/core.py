@@ -380,7 +380,10 @@ def _schedule_sweeper(event_loop) -> concurrent.futures.Future[None] | None:
     except RuntimeError:
         raise  # SANDBOX_STRICT_BOOT=1: an unmet REQUIRED must stop the boot
     except Exception:
-        logger.debug("boot sandbox check skipped", exc_info=True)
+        logger.warning(
+            "Boot sandbox check skipped after error; sandbox state unverified this process",
+            exc_info=True,
+        )
 
     sweeper_coro = start_sweeper()
     try:

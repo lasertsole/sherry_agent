@@ -9,6 +9,8 @@ tests below document what it cannot catch.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import pytest
 
@@ -63,23 +65,23 @@ class TestPathGuardRoutesBothArgumentKinds:
             tool_call={"name": tool_name, "args": args, "id": "c1"},
             state={"session_id": ""},
         )
-        return PathGuard()._find_rejection(request)
+        return PathGuard()._find_rejection(as_any(request))
 
     def test_terminal_command_is_screened(self):
         rejection = self._reject("terminal", {"commands": "cat /etc/shadow"})
 
         assert rejection is not None
-        assert rejection.key == "commands"
+        assert as_any(rejection).key == "commands"
 
     def test_terminal_command_list_is_screened(self):
         rejection = self._reject("terminal", {"commands": ["echo ok", "cat ~/.aws/credentials"]})
 
-        assert rejection is not None and rejection.key == "commands"
+        assert rejection is not None and as_any(rejection).key == "commands"
 
     def test_python_repl_query_is_screened(self):
         rejection = self._reject("python_repl", {"query": "open('/etc/sudoers').read()"})
 
-        assert rejection is not None and rejection.key == "query"
+        assert rejection is not None and as_any(rejection).key == "query"
 
     def test_a_harmless_command_passes(self):
         assert self._reject("terminal", {"commands": "ls -la"}) is None

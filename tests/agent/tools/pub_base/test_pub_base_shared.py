@@ -10,6 +10,7 @@
 """
 
 import json
+from typing import Any, cast
 
 import pytest
 from langchain_core.tools import ToolException
@@ -34,7 +35,7 @@ class _Parent:
 
 class _Child(_Parent):
     # real usage shape: ClassVar attribute holding the descriptor
-    tool_call_schema = class_or_instance_schema(_Parent)
+    tool_call_schema = cast(Any, class_or_instance_schema(_Parent))  # pyright: ignore[reportIncompatibleMethodOverride]  # descriptor replaces parent property
 
 
 class TestClassOrInstanceSchema:

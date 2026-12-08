@@ -112,6 +112,7 @@ async def test_restore_finalizes_leftover_pending_runs_silently(isolated_store, 
 
     # The previously-terminal run passes through untouched.
     restored_terminal = get_run("restore-terminal-1")
+    assert restored_terminal is not None
     assert restored_terminal.execution.status == ExecutionStatus.TERMINAL
     assert restored_terminal.ended_reason == "complete"
 
@@ -129,7 +130,9 @@ async def test_restore_runs_only_once(isolated_store):
     store_sqlite.upsert_run_sync(first)
 
     await registry_state.restore_runs_from_disk()
-    assert get_run("restore-once-1").ended_reason == "pending_orphaned"
+    restored_once = get_run("restore-once-1")
+    assert restored_once is not None
+    assert restored_once.ended_reason == "pending_orphaned"
 
     # A second call is a no-op (restore executes only once per process): a run
     # freshly spawned after restore stays PENDING.
@@ -142,4 +145,6 @@ async def test_restore_runs_only_once(isolated_store):
         depth=1,
     )
     await registry_state.restore_runs_from_disk()
-    assert get_run(fresh.run_id).execution.status == ExecutionStatus.PENDING
+    restored_fresh = get_run(fresh.run_id)
+    assert restored_fresh is not None
+    assert restored_fresh.execution.status == ExecutionStatus.PENDING

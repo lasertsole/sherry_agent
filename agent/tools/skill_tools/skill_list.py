@@ -1,8 +1,9 @@
 import json
 from pydantic import BaseModel, Field
-from typing import override
+from typing import Any, override
 from config import ROOT_DIR, SKILLS_DIR
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from agent.tools.pub_base import sort_skills, skill_visible_to
 
 
@@ -20,8 +21,8 @@ class SkillList(BaseTool):
     description: str = (
         "List available skills (name + description). Use skill_view(name) to load full content."
     )
-    args_schema: type[BaseModel] = SkillListSchema
-    metadata: dict = {
+    args_schema: ArgsSchema | None = SkillListSchema
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": True,
         "compactable": True,
@@ -46,7 +47,15 @@ class SkillList(BaseTool):
 
             from skills.loader import scan_skills
 
-            all_skills = scan_skills(use_cache=False)
+            metadata = getattr(self, "metadata", None)
+            expert_id = metadata.get("expert_id") if isinstance(metadata, dict) else None
+            # Keep the historical single-argument call for the main path: hooks
+            # and tests patch `scan_skills` with the original signature.
+            all_skills = (
+                scan_skills(use_cache=False, expert_id=expert_id)
+                if expert_id
+                else scan_skills(use_cache=False)
+            )
 
             if not all_skills:
                 return json.dumps(
@@ -81,7 +90,13 @@ class SkillList(BaseTool):
             all_skills = sort_skills(all_skills)
 
             # Extract unique categories
-            categories = sorted({s.get("category") for s in all_skills if s.get("category")})
+            categories = sorted(
+                {
+                    str(category_value)
+                    for skill in all_skills
+                    if (category_value := skill.get("category"))
+                }
+            )
 
             return json.dumps(
                 {

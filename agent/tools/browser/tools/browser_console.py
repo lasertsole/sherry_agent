@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, page_line, resolve_manager
 
@@ -28,8 +31,8 @@ class BrowserConsoleTool(BrowserTool):
         "automatically with the page (SHERRY_BROWSER_DEBUG_CAPTURE=1). Newest "
         "last. Use it after a reload to see what the frontend is complaining about."
     )
-    args_schema: type[BaseModel] = ConsoleInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = ConsoleInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

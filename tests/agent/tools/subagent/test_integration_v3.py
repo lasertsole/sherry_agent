@@ -101,27 +101,33 @@ class TestSwarmCollectFullFlow:
         assert run1.swarm_run_state == SwarmRunState.RESERVED.value
 
         activated = await activate_swarm_run(run1.run_id)
+        assert activated is not None
         assert activated.swarm_run_state == SwarmRunState.ACTIVE.value
 
         completed = await complete_swarm_run(
             run1.run_id, RunOutcome(status=RunOutcomeStatus.OK), "done"
         )
+        assert completed is not None
         assert completed.swarm_run_state == SwarmRunState.COMPLETED.value
 
     @pytest.mark.asyncio
     async def test_swarm_fifo_scheduling(self):
         configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=1))
         run1 = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
+        assert run1 is not None
         run2 = await reserve_swarm_run("g1", "task2", "agent:main:session:p1")
+        assert run2 is not None
 
         await activate_swarm_run(run1.run_id)
         r2 = await activate_swarm_run(run2.run_id)
+        assert r2 is not None
         assert r2.swarm_run_state == SwarmRunState.RESERVED.value
 
         await complete_swarm_run(run1.run_id, RunOutcome(status=RunOutcomeStatus.OK))
         from agent.tools.subagent.registry import get_run
 
         r2_after = get_run(run2.run_id)
+        assert r2_after is not None
         assert r2_after.swarm_run_state == SwarmRunState.ACTIVE.value
 
     @pytest.mark.asyncio
@@ -157,6 +163,7 @@ class TestGenerationGuardLifecycle:
             completion=CompletionState(result_text="done"),
         )
         result = _arbitrate_kill_vs_completion(run, RunOutcome(status=RunOutcomeStatus.OK))
+        assert result.kill_reconciliation is not None
         assert result.kill_reconciliation.reconciled is True
         assert result.suppress_completion_delivery is False
 
@@ -175,6 +182,7 @@ class TestGenerationGuardLifecycle:
             kill_reconciliation=kr,
         )
         result = _arbitrate_kill_vs_completion(run, RunOutcome(status=RunOutcomeStatus.ERROR))
+        assert result.kill_reconciliation is not None
         assert result.kill_reconciliation.reconciled is True
 
     def test_settle_wake_batch_lifecycle(self):

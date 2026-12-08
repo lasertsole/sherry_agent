@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from context_engine.store.memory_recall import recall_memories
 
 
 @pytest.fixture()
-def repo(tmp_path: Path) -> MemoryEntryRepository:
+def repo(tmp_path: Path) -> Iterator[MemoryEntryRepository]:
     repository = MemoryEntryRepository(tmp_path / "memory.db")
     yield repository
     repository.close()
@@ -76,9 +77,13 @@ def test_reranker_reorders_and_usage_is_counted(
     monkeypatch.setattr(reranker_module, "build_reranker_model", lambda: _Reranker())
     results = recall_memories("alpha", repo=repo, limit=2)
     assert [row["content"] for row in results] == ["beta", "alpha"]
-    assert repo.get_entry(ids["beta"])["usage_count"] == 1
-    assert repo.get_entry(ids["alpha"])["usage_count"] == 1
-    assert repo.get_entry(ids["gamma"])["usage_count"] == 0
+    beta = repo.get_entry(ids["beta"])
+    alpha = repo.get_entry(ids["alpha"])
+    gamma = repo.get_entry(ids["gamma"])
+    assert beta is not None and alpha is not None and gamma is not None
+    assert beta["usage_count"] == 1
+    assert alpha["usage_count"] == 1
+    assert gamma["usage_count"] == 0
 
 
 def test_character_budget_truncates_and_stops(

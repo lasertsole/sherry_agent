@@ -1,83 +1,35 @@
 """Terminal tool with sandbox, blacklist, timeout, and env scrubbing.
 
-Sandbox-hardening additions (see wiki/sandbox/README.md):
-
-- ``SafeShellInput``: the LLM-facing schema (``commands`` /
-  ``run_in_background`` / ``timeout``), wired as ``args_schema`` so the model
-  sees exactly this surface (frozen by
-  ``tests/agent/tools/test_tool_schema_goldens.py``). The ``sandbox`` switch is
-  deliberately NOT model-visible: the server owns the policy, so an LLM cannot
-  turn its own sandbox off. ``_run``/``_arun`` keep the internal ``sandbox``
-  parameter for server-side callers, guarded by scope/policy checks
-  (``caller_scope != "main"`` + ``sandbox=False`` denied outright;
-  ``SANDBOX_POLICY=required`` + ``sandbox=False`` denied).
-- ``DANGEROUS_COMMAND_REGEX``: regex blacklist over the ``" && "``-joined
-  command string (re.IGNORECASE), replacing the old element-exact substring
-  set that let ``["echo ok", "rm -rf /"]`` slip through. On hit a
-  ``ToolException`` is raised with the historical refusal message format
-  (``handle_tool_error=True`` surfaces it as a tool error).
-- env scrub: ``_child_env(session_id)`` reaches BOTH sync and async spawns,
-  unconditionally (even for ``sandbox=False`` calls): ``scrub_env()`` plus
-  ``SHERRY_SESSION_ID`` — the session tag a scripted skill uses to address the
-  session-scoped artifact store (the background path inherits the same env).
-- OS sandbox wrap: ``sandbox=True`` + policy != OFF + usable backend → the
-  command is exec'd in list form via ``backend.wrap(backend.sandbox_shell(...))``.
-  The backend owns the shell choice: ``/bin/sh -c`` on POSIX, ``cmd.exe /c`` on
-  Windows while AppContainer is active (MSYS2/Git Bash cannot initialise inside
-  an AppContainer), Git Bash (``resolve_windows_bash``, ``COMSPEC`` when no bash
-  exists) when AppContainer is off. A backend ``None`` (platform without a
-  backend / probe failure) degrades to the historical unsandboxed path;
-  on the HITL path the degradation is approved BEFORE the tool runs
-  (str join + ``shell=True`` / ``create_subprocess_shell``) with ONLY
-  ``env=`` added, plus one loguru warning line for the AUTO degrade.
-- REQUIRED + unavailable backend: ``get_backend``'s RuntimeError is wrapped
-  into a ``ToolException`` so ``handle_tool_error=True`` surfaces it.
-- fd-direct-write stdout: BOTH spawn sites point the child's stdout at a FILE
-  (``.sherry-tmp-stdout-*.log`` in the session dir, stderr merged into it) and
-  wait on the process instead of draining a pipe, so an oversized output never
-  sits on the Python heap. Under ``TOOLS_TIMEOUTS["fd_write_threshold_bytes"]``
-  the file is read whole and removed; at or above it the file moves into the
-  session's ``evicted/`` directory and only a byte-bounded head/tail preview
-  comes back (see ``pub/func/message/eviction.py::build_file_preview``).
+Sandbox-hardening additions (see wiki/sandbox/README.md): the schema
+(``SafeShellInput``), the dangerous-command regex, the scrubbed child env, the
+OS-sandbox wrap and the fd-direct-write stdout contract. The implementation of
+those pieces lives in ``_internal/`` (split 2026-12-07); THIS module keeps
+``SafeShellTool`` and the small helpers that tests monkeypatch through the
+``agent.tools.terminal.core`` path, so every existing patch target still binds.
 """
 
 from __future__ import annotations
 
-import locale
 import asyncio
+import locale
 import os
-from pathlib import Path
-import re
 import subprocess
-import warnings
-from typing import Any, ClassVar
+from pathlib import Path
+from typing import Any, ClassVar, override
+
+from langchain_core.callbacks import (
+    AsyncCallbackManagerForToolRun,
+    CallbackManagerForToolRun,
+)
+from langchain_core.tools import BaseTool, ToolException
+from langchain_core.tools.base import ArgsSchema
 from loguru import logger
-from pydantic import BaseModel, Field, model_validator
-from typing import override
-from config import ROOT_DIR
-from config.features import TERMINAL_BG, TOOLS_TIMEOUTS
-from langchain_core.tools import BaseTool
-from langchain_core.callbacks import CallbackManagerForToolRun, AsyncCallbackManagerForToolRun
-from langchain_core.tools import ToolException
 
-from agent.tools.pub_base import (
-    SessionId,
-    _extract_session_id,
-    resolve_tool_session_id,
-)
-from agent.tools.pub_base.shadow_git import ensure_checkpoint
-from pub.func.transcript_repair import EMPTY_TOOL_RESULT
-
-
-from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
-from agent.tools.pub_base.process_reap import akill_process_tree, kill_process_tree
-from agent.tools.pub_base.shell_resolver import resolve_windows_bash
-from agent.tools.pub_base.stdout_fd import (
-    discard_stdout_tmp,
-    open_stdout_tmp,
-    read_or_evict_output,
-)
 from agent.security.terminal_output import strip_control_sequences
+from agent.tools.pub_base import _extract_session_id, resolve_tool_session_id
+from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
+from agent.tools.pub_base.evidence_recorder import record_verification_evidence
+from agent.tools.pub_base.process_reap import akill_process_tree, kill_process_tree
 from agent.tools.pub_base.sandbox import (
     SandboxPolicy,
     get_backend,
@@ -86,17 +38,55 @@ from agent.tools.pub_base.sandbox import (
 )
 from agent.tools.pub_base.sandbox_guard import SandboxGuardMixin
 from agent.tools.pub_base.schema_utils import class_or_instance_schema
-from agent.tools.pub_base.evidence_recorder import record_verification_evidence
-
-#: The calling session travels in the graph state (the same channel the file
-#: tools use). The runnable-config lookup in ``_extract_session_id`` is empty in
-#: production, so a tool that relied on it alone resolved against the process
-#: root instead of the session's project directory (found by the live smoke).
-
-# Bound to the feature registry (single source of truth); name preserved.
-TERMINAL_TIMEOUT = TOOLS_TIMEOUTS["terminal_timeout_seconds"]
-#: Ceiling for a per-call ``timeout`` (see ``_resolve_timeout``).
-TERMINAL_MAX_TIMEOUT = TOOLS_TIMEOUTS["terminal_max_timeout_seconds"]
+from agent.tools.pub_base.shadow_git import ensure_checkpoint
+from agent.tools.pub_base.shell_resolver import resolve_windows_bash
+from agent.tools.pub_base.stdout_fd import (
+    discard_stdout_tmp,
+    open_stdout_tmp,
+    read_or_evict_output,
+)
+from config import ROOT_DIR
+from config.features import TERMINAL_BG
+from pub.func.transcript_repair import EMPTY_TOOL_RESULT
+from ._internal.command_policy import (
+    _has_proxy_env as _has_proxy_env,
+)
+from ._internal.command_policy import (
+    _is_git_network_command as _is_git_network_command,
+)
+from ._internal.command_policy import (
+    _is_network_failure as _is_network_failure,
+)
+from ._internal.command_policy import (
+    _proxy_retry_worthy as _proxy_retry_worthy,
+)
+from ._internal.command_policy import (
+    _should_auto_background as _should_auto_background,
+)
+from ._internal.constants import (
+    DANGEROUS_COMMAND_REGEX as DANGEROUS_COMMAND_REGEX,
+)
+from ._internal.constants import (
+    TERMINAL_MAX_TIMEOUT as TERMINAL_MAX_TIMEOUT,
+)
+from ._internal.constants import (
+    TERMINAL_TIMEOUT as TERMINAL_TIMEOUT,
+)
+from ._internal.constants import (
+    _BLOCKED_MESSAGE,
+    _HITL_DANGER_MESSAGE,
+    _HITL_DANGER_REGEX,
+    _SENSITIVE_FILE_MESSAGE,
+    _SENSITIVE_FILE_PATTERNS as _SENSITIVE_FILE_PATTERNS,
+)
+from ._internal.evidence import _record_shell_writes as _record_shell_writes
+from ._internal.persistent_cwd import _terminal_state_files as _terminal_state_files
+from ._internal.persistent_cwd import _wrap_persistent_shell as _wrap_persistent_shell
+from ._internal.schema import SafeShellInput as SafeShellInput
+from ._internal.spawn import _discard_after_kill as _discard_after_kill
+from ._internal.spawn import _process_group_kwargs as _process_group_kwargs
+from ._internal.spawn import _read_partial_stdout as _read_partial_stdout
+from ._internal.spawn import _resolve_timeout as _resolve_timeout
 
 
 def _child_env(session_id: str) -> dict[str, str]:
@@ -111,442 +101,6 @@ def _child_env(session_id: str) -> dict[str, str]:
     if session_id:
         env["SHERRY_SESSION_ID"] = session_id
     return env
-
-
-def _record_shell_writes(session_id: str) -> None:
-    """Account for files a shell command changed (the shell blind spot).
-
-    ``terminal``/``python_repl`` write through routes the file tools never see:
-    no write license, no revision CAS and — before this — no ledger row, so the
-    session's evidence rows carried an EMPTY ``modified_files`` and a peer's
-    "passing" row stayed green after the shell broke it. The pre-command state
-    is already in the shadow store (``ensure_checkpoint``), so one diff names
-    every path the command touched, content-compared (a ``touch -d`` cannot
-    fake it). Fail-open throughout: accounting never fails the command.
-    """
-    session = (session_id or "").strip()
-    if not session:
-        return
-    try:
-        from agent.tools.pub_base.evidence_recorder import mark_evidence_stale
-        from agent.tools.pub_base.path_utils import session_workspace_root
-        from agent.tools.pub_base.shadow_git import diff_changed_paths
-
-        root = session_workspace_root(session)
-        for relative in diff_changed_paths(root):
-            mark_evidence_stale(str(root / relative), session)
-    except Exception as exc:  # noqa: BLE001 - never fail the command over bookkeeping
-        logger.debug("shell write accounting skipped: {}", exc)
-
-
-def _process_group_kwargs() -> dict[str, Any]:
-    """Make the child a process-group leader so a tree kill cannot escape.
-
-    POSIX uses ``start_new_session`` (the PID becomes the PGID); Windows uses a
-    new process group, which ``taskkill /T`` walks. The background path also
-    records the PGID for the eventual session-cleanup kill.
-    """
-    if os.name == "nt":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
-
-
-def _terminal_state_files(session_id: str) -> tuple[Path, Path] | None:
-    """The per-session cwd/env state files, or ``None`` when recovery is off.
-
-    The pair lives in the session's own ``SESSIONS_DIR`` tree (the same private
-    surface the sandbox already allows a command to write), so a session's
-    persistent terminal state dies with the session. An unsafe/empty session
-    id turns the feature off entirely — nothing is ever written outside
-    ``SESSIONS_DIR``.
-    """
-    from config import SESSIONS_DIR
-    from config.path import is_safe_session_segment
-
-    if not session_id or not is_safe_session_segment(session_id):
-        return None
-    directory = Path(SESSIONS_DIR) / session_id / "terminal-state"
-    return directory / "env", directory / "cwd"
-
-
-def _wrap_persistent_shell(cmd_str: str, session_id: str) -> str:
-    """Restore the previous command's cwd + exported env around *cmd_str*.
-
-    The local terminal spawns a fresh shell per call, so ``cd``/``export``/
-    ``source .venv/bin/activate`` evaporated between calls (the eval harness's
-    DockerBridge already solves this inside containers with a state file; this
-    is the same mechanism for the local path). The wrapper restores, runs,
-    captures ``pwd`` + ``export -p``, and preserves the exit code. POSIX sh and
-    Git Bash only — a cmd.exe spawn (the Windows AppContainer shell) cannot run
-    it, so callers on Windows pass the flag accordingly. Failure to persist is
-    silent (``2>/dev/null`` everywhere): a broken state file degrades to the
-    historical fresh-shell behaviour, never to a failed command.
-    """
-    state = _terminal_state_files(session_id)
-    if state is None:
-        return cmd_str
-    import shlex
-
-    env_file, cwd_file = (shlex.quote(str(path)) for path in state)
-    mkdir = f"mkdir -p {shlex.quote(str(state[0].parent))} 2>/dev/null"
-    return (
-        "set +e\n"
-        f"{mkdir}\n"
-        f"if [ -f {env_file} ]; then . {env_file} >/dev/null 2>&1; fi\n"
-        f'__sherry_cwd="$(cat {cwd_file} 2>/dev/null || true)"\n'
-        f'if [ -n "$__sherry_cwd" ] && cd "$__sherry_cwd" 2>/dev/null; then :; '
-        f"else true; fi\n"
-        f"{cmd_str}\n"
-        "__sherry_rc=$?\n"
-        f"pwd > {cwd_file} 2>/dev/null\n"
-        f"export -p > {env_file} 2>/dev/null\n"
-        "exit $__sherry_rc\n"
-    )
-
-
-def _resolve_timeout(requested: int | None) -> int:
-    """The effective per-call timeout: defaulted, clamped, never nonsense.
-
-    ``None``/0/negative falls back to ``TERMINAL_TIMEOUT`` (120 s unless the
-    ``TERMINAL_DEFAULT_TIMEOUT_SECONDS`` env override says otherwise);
-    anything larger is clamped to ``TERMINAL_MAX_TIMEOUT`` so a bad number can
-    never park a turn for hours.
-    """
-    if requested is None or requested <= 0:
-        return TERMINAL_TIMEOUT
-    return min(int(requested), TERMINAL_MAX_TIMEOUT)
-
-
-#: Characters of a timed-out command's output that come back with the timeout
-#: report (head + tail around a truncation marker). The fd-direct-write design
-#: means the bytes are already on disk — reading a bounded slice of them costs
-#: nothing on the heap and is the difference between "the 28 seconds of test
-#: output are GONE" and the model seeing where the run stopped.
-_PARTIAL_OUTPUT_CHARS = 5000
-_PARTIAL_OUTPUT_HALF = 2500
-
-
-def _read_partial_stdout(tmp_path: Path | None) -> str:
-    """The head+tail slice a timed-out command already wrote to its tmp file.
-
-    Fail-open: a missing/unreadable file answers an empty string. The slice is
-    character-bounded (the decode is errors="replace"), so even a multi-gigabyte
-    log costs one bounded read.
-    """
-    if tmp_path is None:
-        return ""
-    try:
-        text = tmp_path.read_bytes().decode("utf-8", errors="replace")
-    except OSError:
-        return ""
-    if len(text) <= _PARTIAL_OUTPUT_CHARS:
-        return text
-    return text[:_PARTIAL_OUTPUT_HALF] + "\n... [truncated] ...\n" + text[-_PARTIAL_OUTPUT_HALF:]
-
-
-def _kill_tmp_holders(tmp_path: Path | None) -> None:
-    """Kill a process that still holds a killed command's stdout file.
-
-    ``taskkill /T`` has a race with MSYS fork chains: the grandchild that
-    actually carries the inherited stdout handle (a ``sleep`` inside the
-    persistent-cwd wrapper, say) can be missed when its intermediate parent
-    dies first, and the orphan then keeps the tmp file — and itself — alive
-    until its own end. The sweep names the holder directly (``open_files``)
-    and kills it, so the discard retry lands.
-
-    The scan is bounded to the MSYS process family on purpose: the leak class
-    IS the fork-inherited handle, and a plain (non-MSYS) grandchild is killed
-    reliably by ``taskkill /T``. Checking ``open_files`` on every process on
-    the host costs seconds; checking it on the handful of bash/sleep/sh
-    processes costs milliseconds. The tmp path is session-scoped and freshly
-    created — any holder is part of the command this call spawned.
-    """
-    if tmp_path is None:
-        return
-    try:
-        import contextlib
-
-        import psutil
-
-        target = str(tmp_path)
-        me = os.getpid()
-        for proc in psutil.process_iter(["name"]):
-            name = (proc.info.get("name") or "").lower()
-            if proc.pid == me or not any(token in name for token in _MSYS_HOLDER_TOKENS):
-                continue
-            try:
-                files = proc.open_files()
-            except Exception:  # noqa: BLE001 - access denied / gone mid-scan
-                continue
-            if any(f.path == target for f in files):
-                with contextlib.suppress(Exception):
-                    proc.kill()
-    except Exception:  # noqa: BLE001 - best-effort cleanup
-        logger.debug("tmp holder sweep skipped", exc_info=True)
-
-
-def _discard_after_kill(tmp_handle: Any, tmp_path: Path | None) -> None:
-    """Discard the fd output file, breaking a surviving handle's grip if needed.
-
-    The plain discard covers the common case (the tree kill released every
-    handle). Only when the file SURVIVES the first unlink — the ``taskkill /T``
-    MSYS race left an orphan holding the inherited stdout fd — is the expensive
-    holder sweep (a psutil pass over every process) worth paying, followed by
-    one retry.
-    """
-    discard_stdout_tmp(tmp_handle, tmp_path)
-    if tmp_path is not None and tmp_path.exists():
-        _kill_tmp_holders(tmp_path)
-        discard_stdout_tmp(None, tmp_path)
-
-
-#: The MSYS/Git-Bash process family an inherited stdout handle can survive in.
-_MSYS_HOLDER_TOKENS = ("bash", "sh.exe", "sleep", "dash", "zsh", "fish", "busybox")
-
-
-def _should_auto_background(command: str) -> bool:
-    """Whether a timed-out command is adopted into the background instead of killed.
-
-    ZCode's rule, narrowed to this tool's reality: a command that produced a
-    live process worth keeping (anything but a bare ``sleep`` — waiting IS its
-    job, so there is nothing to preserve) and that is not empty. Everything
-    else — servers, builds, test suites, watch mode — keeps running and its
-    output stays readable through ``terminal_bg``.
-    """
-    cmd = command.strip().lower()
-    if not cmd:
-        return False
-    if cmd.startswith("sleep "):
-        return False
-    return True
-
-
-#: Commands whose non-zero exit is a NETWORK/tool failure, not an ordinary
-#: local iteration signal. They raise ToolException so ToolGuardrails sees
-#: ``ToolMessage(status="error")``; local commands keep returning their output
-#: so the agent can read a failing test/compiler and fix it.
-_NETWORK_COMMAND_HEADS = frozenset(
-    {"curl", "wget", "http", "https", "ssh", "scp", "sftp", "ping", "dig", "nslookup"}
-)
-_GIT_NETWORK_SUBCOMMANDS = frozenset(
-    {"clone", "fetch", "pull", "push", "ls-remote", "remote", "submodule"}
-)
-_SHELL_SEGMENT_RE = re.compile(r"&&|\|\||[;|\n]")
-_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-_GIT_GLOBAL_ARG_RE = re.compile(r"^(?:-C|-c|--git-dir|--work-tree)$")
-
-
-def _command_text(command: str | list[str]) -> str:
-    if isinstance(command, str):
-        return command
-    return " ".join(str(part) for part in command)
-
-
-def _is_network_failure(command: str | list[str], exit_code: int) -> bool:
-    """True when a non-zero command is a network probe worth counting as an error.
-
-    A failing compiler/test is normal iteration and must return its output
-    (status="success" from LangChain's perspective), while a failing
-    curl/wget/git-remote is a dead probe that should feed ToolGuardrails'
-    exact-failure counter. Shell operators split the line so ``cd x && curl ...``
-    is recognized.
-    """
-    if exit_code == 0:
-        return False
-    for segment in _SHELL_SEGMENT_RE.split(_command_text(command)):
-        tokens = segment.strip().split()
-        while tokens:
-            head = tokens[0]
-            if _ENV_ASSIGN_RE.match(head):
-                tokens = tokens[1:]
-                continue
-            if head in {"sudo", "command", "env", "nohup"}:
-                tokens = tokens[1:]
-                continue
-            if head == "timeout":
-                tokens = tokens[2:]
-                continue
-            break
-        if not tokens:
-            continue
-        head = tokens[0].lower()
-        if head in _NETWORK_COMMAND_HEADS:
-            return True
-        if head == "git":
-            index = 1
-            while index < len(tokens) and tokens[index].startswith("-"):
-                if _GIT_GLOBAL_ARG_RE.match(tokens[index]):
-                    index += 2
-                else:
-                    index += 1
-            if index < len(tokens) and tokens[index].lower() in _GIT_NETWORK_SUBCOMMANDS:
-                return True
-    return False
-
-
-#: Failure markers of a request that died THROUGH an inherited proxy. Measured
-#: 2026-12-06: a host agent's loopback proxy answered a GitHub push with
-#: ``gnutls_handshake() failed: The TLS connection was non-properly terminated``
-#: while the same push succeeded with the proxy variables unset.
-_PROXY_FAILURE_MARKERS = (
-    "gnutls",
-    "tls connection",
-    "ssl",
-    "proxy",
-    "connect tunnel",
-)
-#: Proxy variables whose presence makes a retry worth attempting.
-_PROXY_ENV_NAMES = ("http_proxy", "https_proxy", "all_proxy")
-
-
-def _has_proxy_env(env: dict[str, str] | None) -> bool:
-    """True when the child environment carries an HTTP(S) proxy setting."""
-    if not env:
-        return False
-    lowered = {name.lower() for name in env}
-    return any(name in lowered for name in _PROXY_ENV_NAMES)
-
-
-def _is_git_network_command(command: str | list[str]) -> bool:
-    """True for a ``git <network subcommand>`` call (any shell segment)."""
-    for segment in _SHELL_SEGMENT_RE.split(_command_text(command)):
-        tokens = segment.strip().split()
-        while tokens:
-            head = tokens[0]
-            if _ENV_ASSIGN_RE.match(head):
-                tokens = tokens[1:]
-                continue
-            if head in {"sudo", "command", "env", "nohup"}:
-                tokens = tokens[1:]
-                continue
-            if head == "timeout":
-                tokens = tokens[2:]
-                continue
-            break
-        if not tokens or tokens[0].lower() != "git":
-            continue
-        index = 1
-        while index < len(tokens) and tokens[index].startswith("-"):
-            index += 2 if _GIT_GLOBAL_ARG_RE.match(tokens[index]) else 1
-        if index < len(tokens) and tokens[index].lower() in _GIT_NETWORK_SUBCOMMANDS:
-            return True
-    return False
-
-
-def _proxy_retry_worthy(
-    command: str | list[str], env: dict[str, str] | None, failure_text: str
-) -> bool:
-    """A git network call failed through an inherited proxy: retry without it."""
-    if not _is_git_network_command(command) or not _has_proxy_env(env):
-        return False
-    lowered = failure_text.lower()
-    return any(marker in lowered for marker in _PROXY_FAILURE_MARKERS)
-
-
-# Raised as a ToolException instead of returned, so handle_tool_error=True
-# routes it through the error ToolMessage channel.
-_BLOCKED_MESSAGE = "Blocked: unsafe command."
-
-# Sensitive-file access refusal: the model must go through read_file /
-# external-path approval instead of reading credentials via shell.
-_SENSITIVE_FILE_MESSAGE = (
-    "Blocked: sensitive file access. Use the read_file tool so external paths go "
-    "through the human approval gate instead of reading credentials or system "
-    "files from the shell."
-)
-
-# Regex blacklist over the " && "-joined command string.
-# Supersedes the old element-exact BLACKLIST set: "rm -rf /", "mkfs",
-# "shutdown", "reboot" are all covered, plus the joined/chained variants the
-# exact matcher missed (["echo ok", "rm -rf /"] was the defect).
-DANGEROUS_COMMAND_REGEX = re.compile(
-    "|".join(
-        [
-            r"rm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-[a-z]*r)\s+[~-]?/?\s*$",
-            r"rm\s+-[a-z]*r",
-            r"mkfs",
-            r"shutdown",
-            r"reboot",
-            # A separator only raises the bar for a RECURSIVE rm: `cd x && rm
-            # -f docs/a.md` is ordinary cleanup, while `echo ok && rm -rf /`
-            # stays blocked by the recursive alternative above and this one.
-            r"(\||&&|;)\s*(rm\s+-[a-z]*r|shutdown|reboot|mkfs)",
-        ]
-    ),
-    re.IGNORECASE,
-)
-
-# Sensitive-file regex list, matched case-insensitively against the
-# joined command string after DANGEROUS_COMMAND_REGEX and before any spawn.
-# This is a MITIGATION, not a barrier: renaming the reader (`dd`, `sed`,
-# `python -c "open(...)"`, `$(< file)`), a variable, a shell glob, or a
-# heredoc all bypass a literal regex. The real read barrier is the OS sandbox
-# read-shield in sandbox_bwrap.py / sandbox_seatbelt.py.
-_SENSITIVE_FILE_PATTERNS = [
-    re.compile(
-        r"\b(?:cat|head|tail|less|more)\s+.*?(/etc/(?:passwd|shadow|sudoers))\b", re.IGNORECASE
-    ),
-    re.compile(r"\b(?:cat|head|tail)\s+.*?\.env\b", re.IGNORECASE),
-    re.compile(r"\bcp\s+.*?\.ssh/", re.IGNORECASE),
-    re.compile(r"\bcurl\s+.*?-d\s+@.*?\.env\b", re.IGNORECASE),
-    re.compile(r"\b(?:cat|head|tail)\s+.*?~/.ssh/", re.IGNORECASE),
-    re.compile(r"\b(?:cat|head|tail)\s+.*?~/.aws/", re.IGNORECASE),
-]
-
-
-class SafeShellInput(BaseModel):
-    """The LLM-facing terminal schema.
-
-    ``commands`` reproduces ``langchain_community``'s ``ShellInput`` verbatim —
-    the field text and the ``str -> [str]`` before-validator, which the HITL
-    layer relies on reading ``args.get("commands")`` — because the model sees
-    this schema and that package is archived.
-    ``tests/agent/tools/test_tool_schema_goldens.py`` freezes the surface.
-
-    The validator keeps upstream's warning text on purpose: three test modules
-    filter on it by that exact string, and the migration's bar is an unchanged
-    surface.
-    """
-
-    commands: str | list[str] = Field(
-        ..., description="List of shell commands to run. Deserialized using json.loads"
-    )
-
-    #: Runtime-injected; excluded from the model-facing schema.
-    session_id: SessionId = ""
-
-    @model_validator(mode="before")
-    @classmethod
-    def _validate_commands(cls, values: Any) -> Any:
-        """Wrap a bare string into a one-element list (upstream semantics)."""
-        if isinstance(values, dict):
-            commands = values.get("commands")
-            if not isinstance(commands, list):
-                values["commands"] = [commands]
-            warnings.warn("The shell tool has no safeguards by default. Use at your own risk.")
-        return values
-
-    run_in_background: bool = Field(
-        default=False,
-        description=(
-            "Run the command in the background and return immediately with a task id "
-            "(the process keeps running; its output is captured to a file). Use "
-            "terminal_bg(action='list') to see this session's tasks, "
-            "terminal_bg(action='output', task_id=...) to read one's output, and "
-            "terminal_bg(action='kill', task_id=...) to stop ONE task's process tree "
-            "(the current turn and the session's other tasks keep running). "
-            "You are notified when it exits. Good for servers, "
-            "watchers, and anything longer than the timeout."
-        ),
-    )
-    timeout: int | None = Field(
-        default=None,
-        description=(
-            "Optional max execution time in seconds. "
-            f"Defaults to {TERMINAL_TIMEOUT}s, max {TERMINAL_MAX_TIMEOUT}s. "
-            "Use a longer value for compilation, installation, or long builds."
-        ),
-    )
 
 
 class SafeShellTool(SandboxGuardMixin, BaseTool):
@@ -565,7 +119,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
     # the migration must not change the tool surface.
     description: str = "Run shell commands on this Linux machine."
 
-    args_schema: type[BaseModel] = SafeShellInput
+    args_schema: ArgsSchema | None = SafeShellInput
 
     #: CLASS-level ``SafeShellTool.tool_call_schema`` must keep working:
     #: langchain-core defines it as a bare instance ``@property``, so the
@@ -639,6 +193,12 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         """Raise on a dangerous command (regex over the joined string)."""
         if DANGEROUS_COMMAND_REGEX.search(joined):
             raise ToolException(_BLOCKED_MESSAGE)
+
+    @staticmethod
+    def _check_hitl_danger(joined: str) -> None:
+        """Block commands that discard uncommitted work (git reset --hard etc.)."""
+        if _HITL_DANGER_REGEX.search(joined):
+            raise ToolException(_HITL_DANGER_MESSAGE)
 
     @staticmethod
     def _check_sensitive_file_access(joined: str) -> None:
@@ -735,7 +295,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         ``shell=True`` only for the string fallback path; the sandboxed path
         execs a list (no shell kwarg at all).
         """
-        proc: subprocess.Popen[bytes] | None = None
+        proc: subprocess.Popen[str] | None = None
         tmp_path: Path | None = None
         tmp_handle: Any = None
         try:
@@ -757,8 +317,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 # platform shell.
                 bash_exe = resolve_windows_bash()
                 if bash_exe:
+                    # the Git Bash path always carries the joined command string
+                    assert isinstance(argv, str)
                     proc = subprocess.Popen(
-                        [bash_exe, "-c", argv],  # argv is the joined command string
+                        [bash_exe, "-c", argv],
                         stdout=tmp_handle,
                         stderr=subprocess.STDOUT,
                         cwd=cwd,
@@ -788,6 +350,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             # complete the moment the child exits.
             tmp_handle.close()
             tmp_handle = None
+            # every branch above assigns the child
+            assert proc is not None
             proc.wait(timeout=timeout)
             # A TUI/progress command emits ANSI escapes and cursor reports
             # that say nothing to a reader but cost context (and carry an
@@ -798,9 +362,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             tmp_path = None  # read or evicted: nothing left to clean
             if not output:
                 output = EMPTY_TOOL_RESULT
-            if proc.returncode != 0:
-                output = f"Exit code {proc.returncode}\n{output}"
-                if _is_network_failure(command_text or argv, proc.returncode):
+            returncode = proc.returncode or 0
+            if returncode != 0:
+                output = f"Exit code {returncode}\n{output}"
+                if _is_network_failure(command_text or argv, returncode):
                     raise ToolException(output)
                 return output
             return output
@@ -904,6 +469,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         self._check_dangerous(cmd_str)
+        self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
         cwd = self._resolve_cwd(bound_session)
@@ -1206,6 +772,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         self._check_dangerous(cmd_str)
+        self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
         cwd = self._resolve_cwd(bound_session)
@@ -1297,9 +864,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             tmp_path = None  # read or evicted: nothing left to clean
             if not output:
                 output = EMPTY_TOOL_RESULT
-            if proc.returncode != 0:
-                output = f"Exit code {proc.returncode}\n{output}"
-                if _is_network_failure(cmd_str, proc.returncode):
+            returncode = proc.returncode or 0
+            if returncode != 0:
+                output = f"Exit code {returncode}\n{output}"
+                if _is_network_failure(cmd_str, returncode):
                     raise ToolException(output)
                 return self._record_verification(
                     cmd_str,
@@ -1314,7 +882,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             # streaming into the tmp file; everything else is killed. BOTH
             # paths report the bytes the command already wrote — a timeout
             # used to discard them.
-            if proc and _should_auto_background(cmd_str):
+            if proc and tmp_path is not None and _should_auto_background(cmd_str):
                 adopted = await self._adopt_timed_out_background(
                     proc, tmp_path, cmd_str, bound_session, effective_timeout
                 )

@@ -172,7 +172,7 @@ def _diff_symbol_sets(
     new_symbols: list[SymbolChange],
     *,
     rename_threshold: int,
-) -> tuple[list[SymbolChange], list[SymbolChange], list[RenameChange]]:
+) -> tuple[list[SymbolChange], list[SymbolChange], list[RenameChange], list[SignatureChange]]:
     """Exact identity diff first, then greedy rename pairing.
 
     Rename detection is heuristic and fail-safe: a pair is only called a rename

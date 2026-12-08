@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from typing import Any
+
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from ._shared import MAIN_ONLY, BrowserPageInput, BrowserTool, guard, resolve_manager
 
@@ -20,8 +23,8 @@ class BrowserScrollTool(BrowserTool):
         "Scroll the page by a wheel delta (positive delta_y scrolls down). Use "
         "small steps and re-snapshot to see the new content."
     )
-    args_schema: type[BaseModel] = ScrollInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = ScrollInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     async def _arun(
         self,

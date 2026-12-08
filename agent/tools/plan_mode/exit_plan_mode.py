@@ -24,7 +24,7 @@ approval.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, override
+from typing import Any, cast, override
 
 from langchain.agents.middleware.human_in_the_loop import (
     ActionRequest,
@@ -32,6 +32,7 @@ from langchain.agents.middleware.human_in_the_loop import (
     ReviewConfig,
 )
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from langgraph.types import interrupt
 from loguru import logger
 from pydantic import BaseModel, Field
@@ -100,10 +101,10 @@ class ExitPlanModeTool(BaseTool):
         "the turn on this call — there is nothing else to do until the user "
         "decides."
     )
-    args_schema: type[BaseModel] = ExitPlanModeInput
+    args_schema: ArgsSchema | None = ExitPlanModeInput
     # Not idempotent (it persists a plan and suspends), and the wait for the
     # user must not count against the heartbeat staleness watchdog.
-    metadata: dict = {
+    metadata: dict[str, Any] | None = {
         "scope": "both",
         "concurrent_safe": False,
         "idempotent": False,
@@ -153,7 +154,9 @@ class ExitPlanModeTool(BaseTool):
 
         # Mutation budget: past N reject-with-feedback rounds the tool stops
         # re-submitting so a plan cannot be revised forever.
-        mutations = int(read_plan_field(session_id, StateKey.PLAN_MUTATION_COUNT, 0) or 0)
+        mutations = int(
+            cast("int", read_plan_field(session_id, StateKey.PLAN_MUTATION_COUNT, 0)) or 0
+        )
         budget = int(PLAN_MODE["max_mutations"])
         if mutations >= budget:
             return (

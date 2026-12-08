@@ -8,10 +8,11 @@ after the service's seed attempt failed too.
 
 from __future__ import annotations
 
-import asyncio
 import json
 
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http import env, models_config, network_config, sherry_config
 
@@ -28,7 +29,7 @@ class _Request:
 
 
 def _run(coro):
-    return asyncio.run(coro)
+    return http_response(coro)
 
 
 def _assert_503(response) -> None:

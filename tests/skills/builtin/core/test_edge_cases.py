@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -42,12 +43,12 @@ class TestAddMessagesBounds:
         assert store_core.get_max_turn_num("s") == 0
 
     def test_none_list_noop(self, store_db):
-        asyncio.run(store_core.add_messages("s", None))
+        asyncio.run(store_core.add_messages("s", cast(Any, None)))
         assert store_core.get_max_turn_num("s") == 0
 
     def test_unknown_role_skipped(self, store_db):
         fake = SimpleNamespace(type="function_call", content="x")
-        asyncio.run(store_core.add_messages("s", [fake, HumanMessage(content="real")]))
+        asyncio.run(store_core.add_messages("s", cast(Any, [fake, HumanMessage(content="real")])))
         rows = store_core.get_history_by_turn_page("s")
         assert len(rows) == 1
         assert rows[0]["role"] == "human"
@@ -189,9 +190,9 @@ class TestBudgetBoundary:
         mw.before_agent(state, None)
         req = SimpleNamespace(state=state)
 
-        assert mw.wrap_model_call(req, lambda r: "R1") == "R1"
-        assert mw.wrap_model_call(req, lambda r: "R2") == "R2"
-        assert isinstance(mw.wrap_model_call(req, lambda r: "R3"), AIMessage)
+        assert mw.wrap_model_call(cast(Any, req), cast(Any, lambda r: "R1")) == "R1"
+        assert mw.wrap_model_call(cast(Any, req), cast(Any, lambda r: "R2")) == "R2"
+        assert isinstance(mw.wrap_model_call(cast(Any, req), cast(Any, lambda r: "R3")), AIMessage)
 
     def test_consume_counts(self):
         from agent.middlewares.iteration_budget import IterationBudget

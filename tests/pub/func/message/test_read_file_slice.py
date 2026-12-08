@@ -73,14 +73,21 @@ def _messages(tool_name: str, tc_id: str, args: dict, content: str) -> list[Base
     ]
 
 
-def _clip(messages: list[BaseMessage], **overrides) -> tuple[list[BaseMessage], int]:
-    kwargs = {
-        "target_reduction_tokens": HUGE_TARGET,
-        "min_output_chars": 500,
-        "max_output_tokens": MAX_CHARS // 4,
-    }
-    kwargs.update(overrides)
-    return target_truncate_tool_outputs(messages, **kwargs)
+def _clip(
+    messages: list[BaseMessage],
+    *,
+    target_reduction_tokens: int = HUGE_TARGET,
+    min_output_chars: int = 500,
+    max_output_tokens: int = MAX_CHARS // 4,
+    protected_tools: set[str] | None = None,
+) -> tuple[list[BaseMessage], int]:
+    return target_truncate_tool_outputs(
+        messages,
+        target_reduction_tokens=target_reduction_tokens,
+        min_output_chars=min_output_chars,
+        max_output_tokens=max_output_tokens,
+        protected_tools=protected_tools,
+    )
 
 
 def _notice_offset(clipped: str) -> int:
@@ -100,6 +107,7 @@ class TestReadFileRecoverableSlice:
         clipped = result[1].content
         omitted = len(content) - HEAD_CHARS - TAIL_CHARS
         assert reduced > 0
+        assert isinstance(clipped, str)
         assert clipped.startswith(content[:HEAD_CHARS])
         assert clipped.endswith(content[-TAIL_CHARS:])
         assert f"...[truncated {omitted} chars of read_file output" in clipped
@@ -112,6 +120,7 @@ class TestReadFileRecoverableSlice:
             _messages("read_file", "r1", {"file_path": "a.md"}, _read_file_json(1, 60))
         )
         clipped = result[1].content
+        assert isinstance(clipped, str)
         head = clipped[:HEAD_CHARS]
         offset = _notice_offset(clipped)
 
@@ -127,6 +136,7 @@ class TestReadFileRecoverableSlice:
             _messages("read_file", "r1", {"file_path": "b.md"}, _read_file_json(100, 60))
         )
         clipped = result[1].content
+        assert isinstance(clipped, str)
         head = clipped[:HEAD_CHARS]
         offset = _notice_offset(clipped)
 

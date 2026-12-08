@@ -8,10 +8,11 @@ exceed the budget, with a one-time marker), plus passthrough guarantees.
 """
 
 import asyncio
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain_core.messages import AIMessageChunk
+from langgraph.graph.state import CompiledStateGraph
 
 from agent.wrapper.context_limit import ContextLimitGuardWrapper
 from runtime import state_register_mem
@@ -91,7 +92,10 @@ class _FakeGraph:
 
 def _wrapper(chunks, window: int, check_interval: int = 1):
     graph = _FakeGraph(chunks)
-    wrapper = ContextLimitGuardWrapper(graph, context_window=window, check_interval=check_interval)
+    # The scripted fake stands in for the third-party CompiledStateGraph.
+    wrapper = ContextLimitGuardWrapper(
+        cast("CompiledStateGraph", graph), context_window=window, check_interval=check_interval
+    )
     return wrapper, graph
 
 

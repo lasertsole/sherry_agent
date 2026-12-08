@@ -17,8 +17,8 @@ never alters the dual-path result.
 import asyncio
 import re
 import time
-from collections.abc import Callable
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, cast
 
 from loguru import logger
 from langchain_core.messages import HumanMessage
@@ -210,7 +210,7 @@ def _resolve_hook(name: str) -> Callable[..., Any] | None:
     return fn
 
 
-def _trigger_auto_turn(session_key: str, injection: HumanMessage):
+def _trigger_auto_turn(session_key: str, injection: HumanMessage) -> Awaitable[Any] | None:
     """auto-turn trigger seam (fire-and-forget, never awaits the turn).
 
     Resolved through ``runtime.hooks`` so the announce layer never reaches up
@@ -221,7 +221,8 @@ def _trigger_auto_turn(session_key: str, injection: HumanMessage):
     trigger = _resolve_hook(hooks.MAYBE_TRIGGER_AUTO_TURN)
     if trigger is None:
         return None
-    return trigger(session_key, injection)
+    # the hook registry is a dynamic seam: the registered trigger is async by contract
+    return cast(Awaitable[Any], trigger(session_key, injection))
 
 
 def _resolve_builder_status(run: SubagentRunRecord) -> str:
@@ -242,7 +243,8 @@ def _resolve_builder_status(run: SubagentRunRecord) -> str:
         if run_id and _blocked_resume_reason(run_id) is not None:
             return STATUS_BLOCKED
         return STATUS_COMPLETED
-    if status == RunOutcomeStatus.KILLED and "user_stop" in (outcome.error or "").lower():
+    error_text = (outcome.error if outcome is not None else "") or ""
+    if status == RunOutcomeStatus.KILLED and "user_stop" in error_text.lower():
         return STATUS_INTERRUPTED
     return STATUS_FAILED
 
@@ -300,7 +302,12 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
                 run.run_id,
             )
             return
-        result = await _trigger_auto_turn(bare, injection)
+        pending = _trigger_auto_turn(bare, injection)
+        if pending is None:
+            # no auto-turn trigger registered (evals, unit tests, no server)
+            await _enqueue_steering(bare, injection)
+            return
+        result = await pending
         if getattr(result, "outcome", None) == _AUTO_TURN_TRIGGERED:
             return
     except Exception as exc:  # noqa: BLE001 - routing failure falls through to the persist fallback
@@ -445,6 +452,7 @@ async def deliver_subagent_announcement(
     """
     shadow_id: int | None = None
     shadow_generation: int | None = None
+    intent_log: Any | None = None
     if not _from_effects:
         from runtime.effects import intent_log
         from runtime.effects.config import (
@@ -474,14 +482,14 @@ async def deliver_subagent_announcement(
     try:
         result = await _deliver_subagent_announcement_impl(run)
     except Exception:
-        if shadow_id is not None and shadow_generation is not None:
+        if intent_log is not None and shadow_id is not None and shadow_generation is not None:
             try:
                 intent_log.mark_retry(shadow_id, shadow_generation, time.time() + 5.0)
             except Exception:  # noqa: BLE001 - observation must never break delivery
                 logger.exception("completion delivery: shadow retry mark failed")
         raise
 
-    if shadow_id is not None and shadow_generation is not None:
+    if intent_log is not None and shadow_id is not None and shadow_generation is not None:
         if result.success:
             intent_log.mark_done(shadow_id, shadow_generation)
         elif getattr(result, "terminal", False):

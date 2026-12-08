@@ -1,12 +1,20 @@
 [package]
 name = "ema-ai-agent"
-version = "0.1.15"
+version = "0.1.16"
 description = "A deep role-playing AI Agent built on LangGraph and multimodal technology. Features long-term memory, dynamic skill system, and multi-channel access."
 authors = ["EMA AI Agent Team"]
 license = "MIT"
 repository = "https://github.com/lasertsole/sherry_agent"
 edition = "2021"
 rust-version = "1.94"
+
+# Tauri CLI injects this feature during `tauri build` so release bundles use
+# the custom protocol instead of the dev server. The CLI's Cargo.toml watcher
+# cannot start on this host (inotify limit), so it is declared here explicitly
+# for local release builds.
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

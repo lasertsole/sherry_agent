@@ -52,10 +52,8 @@ def test_load_missing_expert_raises(registry_dir: Path):
 
 
 def test_malformed_definition_raises(registry_dir: Path):
-    (
-        registry_dir.mkdir(exist_ok=True),
-        (registry_dir / "bad.json").write_text("{oops", encoding="utf-8"),
-    )
+    registry_dir.mkdir(exist_ok=True)
+    (registry_dir / "bad.json").write_text("{oops", encoding="utf-8")
     with pytest.raises(ExpertRegistryError, match="malformed"):
         load_expert("bad")
 

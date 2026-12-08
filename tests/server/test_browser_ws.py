@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import cast
 
 import pytest
+from robyn import WebSocketAdapter
 
 from config.features import BROWSER_AGENT
-from server.service.browser_manager import BrowserPage
+from server.service.browser_manager import BrowserManager, BrowserPage
 from server.trigger.ws import browser_ws as ws_module
 from server.trigger.ws.browser_ws import BrowserWSSession
 
@@ -51,6 +53,7 @@ class _FakeWS:
         self.queue: asyncio.Queue = asyncio.Queue()
         self.closed = False
         self.id = "ws-test"
+        self.query_params = _StrictQueryParams({})
 
     async def send_text(self, text: str) -> None:
         self.sent.append(json.loads(text))
@@ -187,6 +190,16 @@ def _page(page_id: str = "p1", session_id: str = "s1", **kwargs) -> BrowserPage:
     )
 
 
+def _session(ws: _FakeWS, manager: _FakeManager, session_id: str = "s1") -> BrowserWSSession:
+    """Drive the real session over test doubles (fake manager stands in for the real one)."""
+    return BrowserWSSession(ws, cast(BrowserManager, manager), session_id)
+
+
+async def _handle(ws: _FakeWS) -> None:
+    """Drive the real handler with the fake socket (Robyn's adapter is a native type)."""
+    await ws_module.browser_ws_handler(cast(WebSocketAdapter, ws))
+
+
 @pytest.fixture
 def enabled(monkeypatch):
     monkeypatch.setitem(BROWSER_AGENT, "enabled", 1)
@@ -196,7 +209,7 @@ def test_run_sends_ready_then_serves_commands_and_tears_down(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         await ws.queue.put(json.dumps({"event": "ping"}))
         await ws.queue.put(
             json.dumps({"event": "input", "kind": "text", "payload": {"text": "hi"}})
@@ -220,7 +233,7 @@ def test_navigate_watches_the_page_it_created(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager()
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         await session.handle({"event": "nav", "url": "https://x.test"})
         return ws, manager, session
 
@@ -237,7 +250,7 @@ def test_history_and_reload_report_the_page(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         await session.handle({"event": "back"})
         await session.handle({"event": "history", "step": 1})
@@ -256,7 +269,7 @@ def test_viewport_and_input_ride_the_manager(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         await session.handle(
             {"event": "viewport", "width": 393, "height": 852, "scale": 2, "mobile": True}
@@ -276,7 +289,7 @@ def test_devtools_toggles_the_watched_page(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         await session.handle({"event": "devtools", "on": True})
         on_page = session.page
@@ -298,7 +311,7 @@ def test_errors_answer_with_a_frame_not_a_drop(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
 
         async def boom(*args, **kwargs):
             raise ValueError("unknown ref 'e9' — take a fresh snapshot")
@@ -320,7 +333,7 @@ def test_errors_answer_with_a_frame_not_a_drop(enabled):
 def test_malformed_frames_are_refused_not_fatal(enabled):
     async def scenario():
         ws = _FakeWS()
-        session = BrowserWSSession(ws, _FakeManager(), "s1")
+        session = _session(ws, _FakeManager())
         await ws.queue.put("{not json")
         await ws.queue.put(None)
         await session.run()
@@ -337,7 +350,7 @@ def test_frames_are_latest_wins_and_only_for_the_watched_page(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page(), _page("p2")])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         page = manager.page_for("s1")
         session.page = page
         # A frame of another page is ignored outright.
@@ -367,7 +380,7 @@ def test_the_ready_frame_carries_the_feature_switch(monkeypatch):
 
     async def scenario():
         ws = _FakeWS()
-        session = BrowserWSSession(ws, _FakeManager(), "s1")
+        session = _session(ws, _FakeManager())
         await session.handle({"event": "ping"})
         return ws
 
@@ -385,7 +398,7 @@ def test_the_handler_refuses_a_socket_without_a_session(monkeypatch):
             return None
 
         monkeypatch.setattr(ws_module.auth_user, "ws_user_check", allow)
-        await ws_module.browser_ws_handler(ws)
+        await _handle(ws)
         return ws
 
     ws = asyncio.run(scenario())
@@ -397,7 +410,7 @@ def test_the_handler_refuses_a_bad_token(monkeypatch):
         ws = _FakeWS()
         ws.query_params = _StrictQueryParams({"session_id": "s1"})
         monkeypatch.setattr(ws_module.auth, "check_ws", lambda token: "missing or invalid token")
-        await ws_module.browser_ws_handler(ws)
+        await _handle(ws)
         return ws
 
     ws = asyncio.run(scenario())
@@ -415,7 +428,7 @@ def test_the_handler_tells_a_disabled_client_so(monkeypatch):
             return None
 
         monkeypatch.setattr(ws_module.auth_user, "ws_user_check", allow)
-        await ws_module.browser_ws_handler(ws)
+        await _handle(ws)
         return ws
 
     ws = asyncio.run(scenario())
@@ -436,7 +449,7 @@ def test_the_handler_runs_a_full_session(monkeypatch):
         monkeypatch.setattr(ws_module.auth_user, "ws_user_check", allow)
         monkeypatch.setattr(ws_module, "get_browser_manager", lambda: _FakeManager([_page()]))
         await ws.queue.put(None)
-        await ws_module.browser_ws_handler(ws)
+        await _handle(ws)
         return ws
 
     ws = asyncio.run(scenario())
@@ -450,7 +463,7 @@ def test_a_user_driven_navigation_updates_the_address_bar(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         await session.handle({"event": "ping"})  # a command so the ready frame isn't the only one
         session.on_page_event(
@@ -481,7 +494,7 @@ def test_a_failed_navigation_keeps_the_address_bar(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         session.page.url = "https://asked.test"
         session.on_page_event(
@@ -502,7 +515,7 @@ def test_watch_switches_the_event_sink_too(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
         await session.handle({"event": "devtools", "on": True})
         return manager, session
@@ -522,7 +535,7 @@ def test_a_failed_command_keeps_the_channel_alive(enabled):
     async def scenario():
         ws = _FakeWS()
         manager = _FakeManager([_page()])
-        session = BrowserWSSession(ws, manager, "s1")
+        session = _session(ws, manager)
         session.page = manager.page_for("s1")
 
         async def boom(*args, **kwargs):

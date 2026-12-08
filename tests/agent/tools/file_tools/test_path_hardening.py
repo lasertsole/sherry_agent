@@ -7,7 +7,8 @@ Covers:
   append, parent-directory creation)
 """
 
-import json
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
 import os
 
 import pytest
@@ -71,7 +72,7 @@ class TestSymlinkRejection:
     def test_read_rejects_symlink_to_external_target(self, virtual_root):
         _link(virtual_root / "link.txt", "/etc/passwd")
 
-        result = json.loads(build_read_file_tool()._core("link.txt", session_id=SESSION))
+        result = loads_json(tool_core(build_read_file_tool())("link.txt", session_id=SESSION))
 
         assert "error" in result
         assert "root:" not in result.get("content", "")
@@ -81,7 +82,9 @@ class TestSymlinkRejection:
         outside.write_text("original", encoding="utf-8")
         _link(virtual_root / "link.txt", outside)
 
-        result = json.loads(build_write_file_tool()._core("link.txt", "pwned", session_id=SESSION))
+        result = loads_json(
+            tool_core(build_write_file_tool())("link.txt", "pwned", session_id=SESSION)
+        )
 
         assert "error" in result
         assert outside.read_text(encoding="utf-8") == "original"
@@ -91,8 +94,8 @@ class TestSymlinkRejection:
         outside.write_text("original", encoding="utf-8")
         _link(virtual_root / "link.txt", outside)
 
-        result = json.loads(
-            build_patch_file_tool()._core(
+        result = loads_json(
+            tool_core(build_patch_file_tool())(
                 "link.txt",
                 old_string="original",
                 new_string="pwned",
@@ -125,7 +128,7 @@ class TestToctouRace:
         # module namespace, so the racing seam lives there.
         monkeypatch.setattr(path_utils, "resolve_workspace_path", racing_resolve)
 
-        result = json.loads(build_read_file_tool()._core("victim.txt", session_id=SESSION))
+        result = loads_json(tool_core(build_read_file_tool())("victim.txt", session_id=SESSION))
 
         assert "error" in result
         assert "top-secret" not in result.get("content", "")
@@ -148,9 +151,9 @@ class TestToctouRace:
 
         monkeypatch.setattr(path_utils, "resolve_workspace_path", racing_resolve)
 
-        out = build_write_file_tool()._core("victim.txt", "pwned", session_id=SESSION)
+        out = tool_core(build_write_file_tool())("victim.txt", "pwned", session_id=SESSION)
 
-        assert "error" in json.loads(out), out
+        assert "error" in loads_json(out), out
         assert secret.read_text(encoding="utf-8") == "top-secret"
 
     def test_read_rejects_an_intermediate_dir_swapped_after_resolve(
@@ -176,7 +179,7 @@ class TestToctouRace:
 
         monkeypatch.setattr(path_utils, "resolve_workspace_path", racing_resolve)
 
-        result = json.loads(build_read_file_tool()._core("sub/victim.txt", session_id=SESSION))
+        result = loads_json(tool_core(build_read_file_tool())("sub/victim.txt", session_id=SESSION))
 
         assert "error" in result
         assert "top-secret" not in result.get("content", "")
@@ -204,9 +207,9 @@ class TestToctouRace:
 
         monkeypatch.setattr(path_utils, "resolve_workspace_path", racing_resolve)
 
-        out = build_write_file_tool()._core("sub/victim.txt", "pwned", session_id=SESSION)
+        out = tool_core(build_write_file_tool())("sub/victim.txt", "pwned", session_id=SESSION)
 
-        assert "error" in json.loads(out), out
+        assert "error" in loads_json(out), out
         assert victim.read_text(encoding="utf-8") == "original"
 
 
@@ -216,17 +219,17 @@ class TestRegularFilesUnaffected:
         read_tool = build_read_file_tool()
         patch_tool = build_patch_file_tool()
 
-        out = write_tool._core("notes/plain.txt", "hello\nworld\n", session_id=SESSION)
-        assert json.loads(out)["success"] is True
+        out = tool_core(write_tool)("notes/plain.txt", "hello\nworld\n", session_id=SESSION)
+        assert loads_json(out)["success"] is True
         written = virtual_root / "notes" / "plain.txt"
         assert written.read_text(encoding="utf-8") == "hello\nworld\n"
 
-        read_result = json.loads(read_tool._core("notes/plain.txt", session_id=SESSION))
+        read_result = loads_json(tool_core(read_tool)("notes/plain.txt", session_id=SESSION))
         assert "hello" in read_result["content"]
         assert read_result["total_lines"] == 2
 
-        patch_result = json.loads(
-            patch_tool._core(
+        patch_result = loads_json(
+            tool_core(patch_tool)(
                 "notes/plain.txt",
                 old_string="world",
                 new_string="there",
@@ -240,16 +243,18 @@ class TestRegularFilesUnaffected:
         target = virtual_root / "log.txt"
         target.write_text("line1\n", encoding="utf-8")
 
-        out = build_write_file_tool()._core("log.txt", "line2\n", append=True, session_id=SESSION)
+        out = tool_core(build_write_file_tool())(
+            "log.txt", "line2\n", append=True, session_id=SESSION
+        )
 
-        assert json.loads(out)["success"] is True
+        assert loads_json(out)["success"] is True
         assert target.read_text(encoding="utf-8") == "line1\nline2\n"
 
     def test_write_failure_returns_the_shared_error_json(self, virtual_root):
         target = virtual_root / "locked"
         target.mkdir()
 
-        out = build_write_file_tool()._core("locked", "data", session_id=SESSION)
+        out = tool_core(build_write_file_tool())("locked", "data", session_id=SESSION)
 
-        payload = json.loads(out)
+        payload = loads_json(out)
         assert "error" in payload, out

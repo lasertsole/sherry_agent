@@ -8,6 +8,9 @@ notification must never lose the task.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
+from typing import Any, cast
+from collections.abc import Iterator
 
 import asyncio
 import json
@@ -33,7 +36,7 @@ SESSION = "s-bg-task"
 
 
 @pytest.fixture
-def sessions_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+def sessions_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     import config
 
     root = tmp_path / "sessions"
@@ -150,8 +153,10 @@ class TestRegistry:
 
         assert registry.kill_session_tasks(SESSION) == 1
         assert killed == [(4242, 4242)]
-        assert registry.get("bg-live").status == "killed"
-        assert registry.get("bg-done").status == "completed", "a finished task is left alone"
+        assert not_none(registry.get("bg-live")).status == "killed"
+        assert not_none(registry.get("bg-done")).status == "completed", (
+            "a finished task is left alone"
+        )
 
 
 class TestWatcher:
@@ -200,7 +205,7 @@ class TestWatcher:
             async def wait(self) -> int:
                 return 0
 
-        registry.start_watcher("bg-w", _Proc(), SESSION)
+        registry.start_watcher("bg-w", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if task.status != "running":
                 break
@@ -239,7 +244,7 @@ class TestWatcher:
             async def wait(self) -> int:
                 return 0
 
-        registry.start_watcher("bg-keep", _Proc(), SESSION)
+        registry.start_watcher("bg-keep", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if task.status != "running":
                 break
@@ -268,7 +273,7 @@ class TestWatcher:
             async def wait(self) -> int:
                 return 3
 
-        registry.start_watcher("bg-f", _Proc(), SESSION)
+        registry.start_watcher("bg-f", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if task.status != "running":
                 break
@@ -366,7 +371,7 @@ class TestSpawn:
             elapsed = time.monotonic() - started
             task_id = out.split("Task ID: ", 1)[1].split("\n", 1)[0]
             for _ in range(200):
-                if background_registry.get(task_id).status != "running":
+                if not_none(background_registry.get(task_id)).status != "running":
                     break
                 await asyncio.sleep(0.05)
             return out, elapsed, task_id
@@ -433,7 +438,7 @@ class TestSchemaWiring:
         import asyncio
 
         tool = build_terminal_tool()
-        payload = tool.input_schema.model_validate(
+        payload = cast(Any, tool.input_schema).model_validate(
             {"commands": "echo via-input; sleep 0.3", "run_in_background": True}
         )
         out = asyncio.run(

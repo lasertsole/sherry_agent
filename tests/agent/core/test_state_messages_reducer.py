@@ -20,21 +20,32 @@ standard snapshotting ``add_messages`` reducer, not a ``DeltaChannel``.
 from __future__ import annotations
 
 import typing
+from typing import cast
 
 import pytest
 from langchain.agents.middleware import AgentState
 from langchain_core.messages import (
     AIMessage,
     AnyMessage,
+    BaseMessage,
     HumanMessage,
     RemoveMessage,
 )
 from langgraph.channels.delta import DeltaChannel
-from langgraph.graph.message import REMOVE_ALL_MESSAGES, add_messages
+from langgraph.graph.message import REMOVE_ALL_MESSAGES, Messages, add_messages
 
 from agent.core import StateSchema
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
+
+
+def _merged(left: list[BaseMessage], right: list[BaseMessage]) -> list[BaseMessage]:
+    """`add_messages` is typed over loose LangChain `Messages`; with message
+    lists it always returns a list of messages."""
+    return cast(
+        "list[BaseMessage]",
+        add_messages(cast("Messages", left), cast("Messages", right)),
+    )
 
 
 def _messages_metadata(schema: type) -> tuple[object, ...]:
@@ -58,7 +69,7 @@ class TestP19InPlaceTagging:
         )
 
         # Then the reducer replaces the entry instead of appending a copy
-        merged = add_messages([original], [tagged])
+        merged = _merged([original], [tagged])
         assert len(merged) == 1
         assert merged[0].id == "h1"
         assert merged[0].content == "long payload"
@@ -77,7 +88,7 @@ class TestFullListReplacement:
 
         # When the repair path emits sentinel + rebuilt list
         repaired = [HumanMessage(content="hi", id="h1")]
-        merged = add_messages(stale, [RemoveMessage(id=REMOVE_ALL_MESSAGES), *repaired])
+        merged = _merged(stale, [RemoveMessage(id=REMOVE_ALL_MESSAGES), *repaired])
 
         # Then the state is exactly the rebuilt list, in order
         assert [(m.id, m.content) for m in merged] == [("h1", "hi")]

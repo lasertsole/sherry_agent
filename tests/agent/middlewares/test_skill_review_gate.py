@@ -1,6 +1,8 @@
 """Skill-review gate: snapshots, rollback, judge verdicts, no-op handling."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import json
 from types import SimpleNamespace
@@ -77,7 +79,9 @@ def test_snapshot_and_rollback_restore_files_and_remove_new_ones(tmp_path, monke
 async def test_no_change_without_reason_is_a_retry_without_calling_the_judge(monkeypatch):
     _install_judge(monkeypatch, _verdict())
 
-    result = await quality.judge_skill_update({}, _Snapshot({}), _Snapshot({}), None)
+    result = await quality.judge_skill_update(
+        {}, as_any(_Snapshot)({}), as_any(_Snapshot)({}), None
+    )
 
     assert result.passed is False
     assert result.verdict == "retry"
@@ -88,7 +92,7 @@ async def test_an_approved_no_op_passes(monkeypatch):
     _install_judge(monkeypatch, _verdict(no_op_justified=True))
 
     result = await quality.judge_skill_update(
-        {"success_steps": []}, _Snapshot({}), _Snapshot({}), "no reusable signal"
+        {"success_steps": []}, as_any(_Snapshot)({}), as_any(_Snapshot)({}), "no reusable signal"
     )
 
     assert result.passed is True
@@ -101,8 +105,8 @@ async def test_an_unjustified_no_op_is_a_retry(monkeypatch):
 
     result = await quality.judge_skill_update(
         {"failed_branches": ["a real pitfall"]},
-        _Snapshot({}),
-        _Snapshot({}),
+        as_any(_Snapshot)({}),
+        as_any(_Snapshot)({}),
         "no reusable signal",
     )
 
@@ -116,7 +120,7 @@ async def test_a_grounded_reusable_change_passes(monkeypatch):
     after = _Snapshot({"demo/SKILL.md": b"new"})
 
     result = await quality.judge_skill_update(
-        {"success_steps": [{"step": "run tests"}]}, before, after, None
+        {"success_steps": [{"step": "run tests"}]}, as_any(before), as_any(after), None
     )
 
     assert result.passed is True
@@ -129,8 +133,8 @@ async def test_a_low_quality_change_is_retried(monkeypatch):
 
     result = await quality.judge_skill_update(
         {"success_steps": [{"step": "run tests"}]},
-        _Snapshot({}),
-        _Snapshot({"demo/SKILL.md": b"new"}),
+        as_any(_Snapshot)({}),
+        as_any(_Snapshot)({"demo/SKILL.md": b"new"}),
         None,
     )
 
@@ -143,8 +147,8 @@ async def test_judge_unavailable_is_a_retry(monkeypatch):
 
     result = await quality.judge_skill_update(
         {"success_steps": [{"step": "run tests"}]},
-        _Snapshot({}),
-        _Snapshot({"demo/SKILL.md": b"new"}),
+        as_any(_Snapshot)({}),
+        as_any(_Snapshot)({"demo/SKILL.md": b"new"}),
         None,
     )
 
@@ -160,7 +164,7 @@ async def test_a_scope_contradiction_is_a_retry(monkeypatch):
     after = _Snapshot({"demo/SKILL.md": b"new"})
 
     result = await quality.judge_skill_update(
-        {"success_steps": [{"step": "run tests"}]}, before, after, None
+        {"success_steps": [{"step": "run tests"}]}, as_any(before), as_any(after), None
     )
 
     assert result.passed is False
@@ -176,7 +180,7 @@ async def test_a_payload_without_scope_valid_keeps_the_historical_pass(monkeypat
     after = _Snapshot({"demo/SKILL.md": b"new"})
 
     result = await quality.judge_skill_update(
-        {"success_steps": [{"step": "run tests"}]}, before, after, None
+        {"success_steps": [{"step": "run tests"}]}, as_any(before), as_any(after), None
     )
 
     assert result.passed is True
@@ -190,7 +194,7 @@ async def test_an_explicitly_valid_scope_passes(monkeypatch):
     after = _Snapshot({"demo/SKILL.md": b"new"})
 
     result = await quality.judge_skill_update(
-        {"success_steps": [{"step": "run tests"}]}, before, after, None
+        {"success_steps": [{"step": "run tests"}]}, as_any(before), as_any(after), None
     )
 
     assert result.passed is True
@@ -225,7 +229,7 @@ async def test_a_justified_no_op_passes_without_content_scores(monkeypatch):
     )
 
     result = await quality.judge_skill_update(
-        {"success_steps": []}, _Snapshot({}), _Snapshot({}), "no reusable signal"
+        {"success_steps": []}, as_any(_Snapshot)({}), as_any(_Snapshot)({}), "no reusable signal"
     )
 
     assert result.passed is True
@@ -243,7 +247,7 @@ async def test_a_changed_skill_still_needs_the_full_quality_chain(monkeypatch):
     after = _Snapshot({"demo/SKILL.md": b"new"})
 
     result = await quality.judge_skill_update(
-        {"success_steps": [{"step": "run tests"}]}, before, after, "claimed no-op"
+        {"success_steps": [{"step": "run tests"}]}, as_any(before), as_any(after), "claimed no-op"
     )
 
     assert result.passed is False
@@ -255,7 +259,10 @@ async def test_a_no_op_with_reusable_evidence_still_retries(monkeypatch):
     _install_judge(monkeypatch, _verdict(no_op_justified=False))
 
     result = await quality.judge_skill_update(
-        {"failed_branches": ["a real pitfall"]}, _Snapshot({}), _Snapshot({}), "no signal"
+        {"failed_branches": ["a real pitfall"]},
+        as_any(_Snapshot)({}),
+        as_any(_Snapshot)({}),
+        "no signal",
     )
 
     assert result.passed is False

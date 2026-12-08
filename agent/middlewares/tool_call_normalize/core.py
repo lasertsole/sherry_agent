@@ -10,7 +10,7 @@ from langchain.agents.middleware import AgentMiddleware, AgentState
 
 class ToolCallNormalize(AgentMiddleware):
     def _before_model_impl(self, state: AgentState) -> dict[str, Any] | None:
-        original: list[BaseMessage] = state["messages"]
+        original: list[BaseMessage] = list(state["messages"])
         normalize_messages: list[BaseMessage] = sanitize_tool_use_result_pairing(original)
         normalize_messages = [m for m in normalize_messages if not isinstance(m, RemoveMessage)]
 

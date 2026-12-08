@@ -25,9 +25,11 @@ import inspect
 from typing import Any, ClassVar
 
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field
 
 from agent.tools.pub_base import SessionId
+from ._shared import tool_coroutine
 from .taskflow_budget import taskflow_budget
 from .taskflow_cancel import taskflow_cancel
 from .taskflow_complete_step import taskflow_complete_step
@@ -112,7 +114,8 @@ class TaskflowFlowInput(BaseModel):
             "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
             "save_as_template, load_from_template. Required fields by action: create→flow_id; "
             "plan→goal; finish/fail/cancel/set_waiting/replan→flow_id; budget→flow_id; "
-            "save_as_template→flow_id,name; load_from_template→name,flow_id."
+            "save_as_template→flow_id,name; load_from_template→name,flow_id. "
+            "cancel also accepts rollback_files=false to keep files unchanged."
         ),
         json_schema_extra={
             "enum": [
@@ -194,6 +197,13 @@ class TaskflowFlowInput(BaseModel):
     expected_revision: int | None = Field(
         default=None,
         description="Optimistic-lock revision from taskflow_inspect; pass on mutations to fail fast on concurrent writers.",
+    )
+    rollback_files: bool | None = Field(
+        default=None,
+        description=(
+            "cancel: roll files changed during the flow back to its start checkpoint "
+            "(default true; false keeps every file)."
+        ),
     )
     budget_action: str | None = Field(
         default=None, description="For action=budget only: query (default) or set."
@@ -355,7 +365,8 @@ class TaskflowInput(TaskflowFlowInput, TaskflowStepInput):
         description=(
             "One of: create, plan, finish, fail, cancel, replan, set_waiting, budget, "
             "save_as_template, load_from_template, run_task, update_steps, dispatch, "
-            "resume, complete_step, wait_all. Only the chosen action's fields are used."
+            "resume, complete_step, wait_all. Only the chosen action's fields are used "
+            "(cancel additionally accepts rollback_files=false to keep files)."
         ),
         json_schema_extra={"enum": [*FLOW_ACTIONS, *STEP_ACTIONS]},
     )
@@ -381,7 +392,7 @@ class TaskflowInspectInput(BaseModel):
 
 def _accepted_and_required(tool: BaseTool, action: str) -> tuple[set[str], list[str]]:
     """Read the module function's real signature, not a hand-maintained table."""
-    parameters = inspect.signature(tool.coroutine).parameters
+    parameters = inspect.signature(tool_coroutine(tool)).parameters
     accepted = {name for name in parameters if name not in {"session_id", "run_manager"}}
     required = [
         name
@@ -470,7 +481,7 @@ class _MergedTaskflowTool(BaseTool):
             return error
         tool = self.action_tools[action]
         try:
-            result = await tool.coroutine(**payload)
+            result = await tool_coroutine(tool)(**payload)
         except Exception as exc:  # noqa: BLE001 - tool boundary returns readable text
             return f"Error: {self.name} action='{action}' failed: {type(exc).__name__}: {exc}"
         return str(result)
@@ -503,10 +514,11 @@ class TaskflowTool(_MergedTaskflowTool):
         "response_schema/judge_criteria gate the result on resume; resume auto-dispatches every ready "
         "step unless auto_dispatch=false; wait_all polls only this flow's children. "
         "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision. "
+        "cancel rolls back the flow's file changes by default; pass rollback_files=false to keep them. "
         "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "
         "Terminal actions reject later mutations."
     )
-    args_schema: type[BaseModel] = TaskflowInput
+    args_schema: ArgsSchema | None = TaskflowInput
     action_tools: ClassVar[dict[str, BaseTool]] = {**_FLOW_TOOLS, **_STEP_TOOLS}
     tool_label: ClassVar[str] = "taskflow"
 
@@ -519,7 +531,7 @@ class TaskflowInspectTool(_MergedTaskflowTool):
         "progress (flow_id) returns completion percentage, counts and next steps; "
         "list (optional status_filter) returns this session's flows."
     )
-    args_schema: type[BaseModel] = TaskflowInspectInput
+    args_schema: ArgsSchema | None = TaskflowInspectInput
     action_tools: ClassVar[dict[str, BaseTool]] = _INSPECT_TOOLS
     tool_label: ClassVar[str] = "taskflow_inspect"
 

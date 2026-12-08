@@ -42,7 +42,7 @@ import shlex
 import time
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from typing import Any
+from typing import Any, cast
 from collections.abc import Callable, Awaitable
 
 from langgraph.runtime import Runtime
@@ -50,6 +50,7 @@ from loguru import logger
 from langgraph.typing import ContextT
 from langgraph.errors import GraphInterrupt
 from langgraph.prebuilt.tool_node import ToolCallRequest
+from langgraph.types import Command
 from typing import override
 from langchain_core.messages import ToolMessage
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -289,8 +290,8 @@ class UserHooksMiddleware(AgentMiddleware):
     async def awrap_tool_call(
         self,
         request: ToolCallRequest,
-        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage]],
-    ) -> ToolMessage:
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
+    ) -> ToolMessage | Command[Any]:
         if not self._enabled or not self._hooks:
             return await handler(request)
 
@@ -307,7 +308,10 @@ class UserHooksMiddleware(AgentMiddleware):
             raise
         duration_ms = int(max(0.0, (time.monotonic() - started) * 1000))
 
-        failed = str(getattr(result, "status", "") or "") == "error"
+        # Downstream tool nodes hand back a ToolMessage; ``Command`` is only the
+        # base signature's pass-through shape, never produced under this chain.
+        message = cast("ToolMessage", result)
+        failed = str(getattr(message, "status", "") or "") == "error"
         event = "PostToolUseFailure" if failed else "PostToolUse"
         payload: dict[str, Any] = {
             "toolName": tool_name,
@@ -315,9 +319,9 @@ class UserHooksMiddleware(AgentMiddleware):
             "durationMs": duration_ms,
         }
         if failed:
-            payload["error"] = _preview(result.content, USER_HOOKS["error_preview_chars"])
+            payload["error"] = _preview(message.content, USER_HOOKS["error_preview_chars"])
         else:
-            payload["result"] = _preview(result.content, USER_HOOKS["result_preview_chars"])
+            payload["result"] = _preview(message.content, USER_HOOKS["result_preview_chars"])
         outcomes = await self._dispatch(event, payload, session_id, tool_name)
         # Wire additionalContext through the enrichment queue instead of
         # discarding it.  The injector (registered in the enrichment middleware

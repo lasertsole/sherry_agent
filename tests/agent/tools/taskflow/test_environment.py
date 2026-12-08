@@ -11,6 +11,7 @@ Pins four links in the environment injection chain:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import importlib
 
@@ -45,7 +46,7 @@ class _Accepted:
 
 @pytest.mark.asyncio
 async def test_create_persists_environment_verbatim(isolated_db):
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-1",
         description="env probe",
@@ -63,24 +64,26 @@ async def test_create_persists_environment_verbatim(isolated_db):
 
 @pytest.mark.asyncio
 async def test_create_without_environment_leaves_state_unchanged(isolated_db):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-plain",
         description="no env",
     )
     flow = await store_sqlite.get_flow("flow-env-plain", _SESSION)
+    assert flow is not None
     assert "environment" not in flow["state"]
 
 
 @pytest.mark.asyncio
 async def test_empty_environment_not_persisted(isolated_db):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-empty",
         description="empty env",
         environment={},
     )
     flow = await store_sqlite.get_flow("flow-env-empty", _SESSION)
+    assert flow is not None
     assert "environment" not in flow["state"]
 
 
@@ -91,7 +94,7 @@ async def test_empty_environment_not_persisted(isolated_db):
 
 @pytest.mark.asyncio
 async def test_sync_read_environment_by_flow_id(isolated_db):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-sync",
         description="sync read",
@@ -106,7 +109,7 @@ def test_sync_read_missing_flow_returns_none(isolated_db):
 
 @pytest.mark.asyncio
 async def test_sync_read_malformed_environment_returns_none(isolated_db, monkeypatch):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-bad",
         description="malformed",
@@ -114,6 +117,7 @@ async def test_sync_read_malformed_environment_returns_none(isolated_db, monkeyp
     )
     # Corrupt state so environment is no longer a dict -> must fail open.
     flow = await store_sqlite.get_flow("flow-env-bad", _SESSION)
+    assert flow is not None
     state = flow["state"]
     state["environment"] = "not-a-dict"
     await store_sqlite.update_flow(
@@ -156,7 +160,7 @@ async def test_dispatch_forwards_explicit_environment(
 async def test_dispatch_reads_flow_environment_when_not_explicit(
     isolated_db, monkeypatch, real_child_dispatch
 ):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-from-store",
         description="from store",
@@ -181,7 +185,7 @@ async def test_dispatch_reads_flow_environment_when_not_explicit(
 async def test_dispatch_explicit_environment_wins_over_flow(
     isolated_db, monkeypatch, real_child_dispatch
 ):
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-env-override",
         description="override",

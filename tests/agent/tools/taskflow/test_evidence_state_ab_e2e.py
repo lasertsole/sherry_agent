@@ -7,6 +7,8 @@ not invalidate A; with B', A's verification snapshots alpha.py into
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -33,7 +35,7 @@ COMMAND = "python -m pytest test_beta.py -q"
 
 
 @pytest.fixture()
-def project(tmp_path: Path) -> Path:
+def project(tmp_path: Path) -> Iterator[Path]:
     root = tmp_path / "project"
     root.mkdir()
     (root / "alpha.py").write_text("def value():\n    return 1\n", encoding="utf-8")
@@ -51,7 +53,7 @@ def project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     return EvidenceLedger
 
@@ -98,7 +100,7 @@ async def test_without_a_snapshot_the_cross_file_write_is_invisible(
     EvidenceLedger.for_session(CHILD_A).append(kind="test", command=COMMAND, status="passed")
     _write_alpha(CHILD_B, 2)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out, out
     assert "[stale]" not in (collect_evidence_summary(session_key=CHILD_A) or "")
@@ -113,7 +115,7 @@ async def test_the_snapshot_makes_gate_c_reject_the_cross_file_write(
     record_verification_evidence(COMMAND, "1 passed", CHILD_A)
     _write_alpha(CHILD_B, 2)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Finish gate rejected: stale evidence"), out
     assert "[stale]" in out

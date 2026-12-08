@@ -6,13 +6,15 @@ import shutil
 import subprocess
 import tempfile
 from collections.abc import Callable
+from contextvars import ContextVar
 from pathlib import Path
 from loguru import logger
 from pydantic import BaseModel, Field
 from typing import Literal, Any
 from typing import override
 from langchain_core.tools import BaseTool
-from config import AUTO_SKILLS_DIR, app_relative
+from langchain_core.tools.base import ArgsSchema
+from config import AUTO_SKILLS_DIR, app_relative, expert_auto_skills_dir
 from config.features import TOOLS_TIMEOUTS
 from agent.tools.pub_base import fuzzy_find_and_replace, format_no_match_hint, VALID_SKILL_ROLES
 from pub.func import atomic_replace, has_traversal_component, validate_within_dir
@@ -28,6 +30,18 @@ _ALLOWED_SUBDIRS = {"references", "templates", "scripts", "assets", "examples", 
 # curator is instructed to offload bulky content into references/examples/etc.
 _UMBRELLA_SKILL_CHAR_TARGET = TOOLS_TIMEOUTS["skill_manage_umbrella_skill_char_target"]
 _MAX_SKILL_FILE_BYTES = TOOLS_TIMEOUTS["skill_manage_max_skill_file_bytes"]
+
+# An expert child writes into its own auto/ tree. The id is stamped on the tool
+# instance by the spawn tool policy; a ContextVar keeps the primitive helpers
+# (which have a long, stable signature used by tests and the curator) unaware
+# of the extra parameter while keeping concurrent calls isolated.
+_expert_id_ctx: ContextVar[str | None] = ContextVar("skill_manage_expert_id", default=None)
+
+
+def _auto_skills_base() -> Path:
+    """Writable auto root for the current call: expert-private or global."""
+    expert_id = _expert_id_ctx.get()
+    return expert_auto_skills_dir(expert_id) if expert_id else AUTO_SKILLS_DIR
 
 
 def split_oversized_skill(
@@ -253,7 +267,7 @@ def _write_file(name: str, file_path: str, file_content: str) -> dict[str, Any]:
         }
 
     target, err = _resolve_skill_target(skill_dir, file_path)
-    if err:
+    if err or target is None:
         return {"success": False, "error": err}
     target.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(target, file_content)
@@ -279,7 +293,7 @@ def _remove_file(name: str, file_path: str) -> dict[str, Any]:
         return {"success": False, "error": f"Skill '{name}' not found."}
 
     target, err = _resolve_skill_target(skill_dir, file_path)
-    if err:
+    if err or target is None:
         return {"success": False, "error": err}
     if not target.exists():
         # List what's actually there for the model to see
@@ -337,7 +351,7 @@ def _force_remove_tree(path: Path) -> None:
 
 
 def _find_skill(name: str) -> Path | None:
-    for skill_md in AUTO_SKILLS_DIR.glob("**/SKILL.md"):
+    for skill_md in _auto_skills_base().glob("**/SKILL.md"):
         if skill_md.parent.name == name:
             return skill_md.parent
     return None
@@ -357,17 +371,18 @@ def _check_skill_outside_auto(name: str) -> str | None:
                 if skill_md.parent.name == name:
                     return (
                         f"Skill '{name}' exists under '{sub_dir_name}/' but "
-                        f"skill_manage can only operate on skills under '{AUTO_SKILLS_DIR.name}/'. "
+                        f"skill_manage can only operate on skills under '{_auto_skills_base().name}/'. "
                         f"Use skill_manage to manage auto/ skills only."
                     )
     return None
 
 
-def _resolve_skill_dir(name: str, category: str = None) -> Path:
+def _resolve_skill_dir(name: str, category: str | None = None) -> Path:
     """Build the directory path for a new skill, optionally under a category."""
+    base = _auto_skills_base()
     if category:
-        return AUTO_SKILLS_DIR / category / name
-    return AUTO_SKILLS_DIR / name
+        return base / category / name
+    return base / name
 
 
 def _atomic_write_text(file_path: Path, content: str, encoding: str = "utf-8") -> None:
@@ -454,13 +469,14 @@ def _containing_skills_root(skill_path: Path) -> Path:
     except OSError:
         resolved = skill_path
 
-    for root in get_all_auto_skills_dirs():
+    roots = [*get_all_auto_skills_dirs(), _auto_skills_base()]
+    for root in roots:
         try:
             resolved.relative_to(root.resolve())
             return root
         except (ValueError, OSError):
             continue
-    return AUTO_SKILLS_DIR
+    return _auto_skills_base()
 
 
 # =============================================================================
@@ -593,6 +609,7 @@ def _validate_file_path(file_path: str) -> str | None:
         return "file_path is required."
 
     normalized = Path(file_path)
+    parts = normalized.parts
 
     # Prevent path traversal (checked before any allow-listing so the SKILL.md
     # exception below can never be reached by a traversal-laden path).
@@ -609,15 +626,13 @@ def _validate_file_path(file_path: str) -> str | None:
             return None
 
     # Must be under an allowed subdirectory
-    if not normalized.parts or normalized.parts[0] not in _ALLOWED_SUBDIRS:
+    if len(parts) == 0 or parts[0] not in _ALLOWED_SUBDIRS:
         allowed = ", ".join(sorted(_ALLOWED_SUBDIRS))
         return f"File must be under one of: {allowed}. Got: '{file_path}'"
 
     # Must have a filename (not just a directory)
-    if len(normalized.parts) < 2:
-        return (
-            f"Provide a file path, not just a directory. Example: '{normalized.parts[0]}/myfile.md'"
-        )
+    if len(parts) < 2:
+        return f"Provide a file path, not just a directory. Example: '{parts[0]}/myfile.md'"
 
     return None
 
@@ -627,7 +642,7 @@ def _validate_file_path(file_path: str) -> str | None:
 # =============================================================================
 
 
-def _create_skill(name: str, content: str, category: str = None) -> dict[str, Any]:
+def _create_skill(name: str, content: str, category: str | None = None) -> dict[str, Any]:
     """Create a new user skill with SKILL.md content."""
     err = _validate_name(name)
     if err:
@@ -668,7 +683,7 @@ def _create_skill(name: str, content: str, category: str = None) -> dict[str, An
     result = {
         "success": True,
         "message": f"Skill '{name}' created.",
-        "path": str(skill_dir.relative_to(AUTO_SKILLS_DIR)),
+        "path": str(skill_dir.relative_to(_auto_skills_base())),
         "skill_md": str(skill_md),
     }
     if category:
@@ -701,7 +716,7 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
             return {"success": False, "error": outside_err}
         return {
             "success": False,
-            "error": f"Skill '{name}' not found in folder '{AUTO_SKILLS_DIR.as_posix()}'",
+            "error": f"Skill '{name}' not found in folder '{_auto_skills_base().as_posix()}'",
         }
 
     # Enforce the shared char budget: if content overshoots target, split the
@@ -723,8 +738,8 @@ def _edit_skill(name: str, content: str) -> dict[str, Any]:
 def _patch_skill(
     name: str,
     old_string: str,
-    new_string: str,
-    file_path: str = None,
+    new_string: str | None,
+    file_path: str | None = None,
     replace_all: bool = False,
 ) -> dict[str, Any]:
     """Targeted find-and-replace within a skill file.
@@ -747,7 +762,7 @@ def _patch_skill(
             return {"success": False, "error": outside_err}
         return {
             "success": False,
-            "error": f"Skill '{name}' not found in folder '{AUTO_SKILLS_DIR.as_posix()}'",
+            "error": f"Skill '{name}' not found in folder '{_auto_skills_base().as_posix()}'",
         }
 
     if file_path:
@@ -756,7 +771,7 @@ def _patch_skill(
         if err:
             return {"success": False, "error": err}
         target, err = _resolve_skill_target(skill_dir, file_path)
-        if err:
+        if err or target is None:
             return {"success": False, "error": err}
     else:
         # Patching SKILL.md
@@ -936,7 +951,7 @@ def _action_patch(
         return "old_string is required for 'patch'. Provide the text to find."
     if new_string is None:
         return "new_string is required for 'patch'. Use empty string to delete matched text."
-    return _patch_skill(name, old_string, new_string, file_path, replace_all)
+    return _patch_skill(name, old_string, new_string, file_path, bool(replace_all))
 
 
 def _action_delete(
@@ -1019,8 +1034,8 @@ class SkillManage(BaseTool):
         "Patches and edits go through on pinned skills so you can still improve them as "
         "pitfalls come up; pin only guards against irrecoverable loss."
     )
-    args_schema: type[BaseModel] = SkillManageSchema
-    metadata: dict = {
+    args_schema: ArgsSchema | None = SkillManageSchema
+    metadata: dict[str, Any] | None = {
         "concurrent_safe": False,
         "compactable": False,
         "prune_summary": "skill manage",
@@ -1042,30 +1057,39 @@ class SkillManage(BaseTool):
         absorbed_into: str | None,
         **kwargs: Any,
     ) -> Any:
-        handler = _SKILL_ACTION_HANDLERS.get(action)
-        result: _SkillActionResult
-        if handler is None:
-            result = {
-                "success": False,
-                "error": f"Unknown action '{action}'. Use: create, edit, patch, delete, write_file, remove_file",
-            }
-        else:
-            result = handler(
-                name=name,
-                content=content,
-                old_string=old_string,
-                new_string=new_string,
-                replace_all=replace_all,
-                category=category,
-                file_path=file_path,
-                file_content=file_content,
-                absorbed_into=absorbed_into,
-            )
+        tool_metadata = getattr(self, "metadata", None)
+        expert_id = tool_metadata.get("expert_id") if isinstance(tool_metadata, dict) else None
+        token = _expert_id_ctx.set(expert_id)
+        try:
+            handler = _SKILL_ACTION_HANDLERS.get(action)
+            result: _SkillActionResult
+            if handler is None:
+                result = {
+                    "success": False,
+                    "error": f"Unknown action '{action}'. Use: create, edit, patch, delete, write_file, remove_file",
+                }
+            else:
+                result = handler(
+                    name=name,
+                    content=content,
+                    old_string=old_string,
+                    new_string=new_string,
+                    replace_all=replace_all,
+                    category=category,
+                    file_path=file_path,
+                    file_content=file_content,
+                    absorbed_into=absorbed_into,
+                )
+        finally:
+            _expert_id_ctx.reset(token)
 
         if isinstance(result, str):
             return result
 
-        if result.get("success"):
+        # Expert skills are scanned live (per-expert roots): neither the global
+        # snapshot nor the global curator ledger may be polluted by a child's
+        # private writes.
+        if result.get("success") and not expert_id:
             try:
                 from skills import build_skills_snapshot
 
@@ -1137,5 +1161,5 @@ def build_skill_manage_tool() -> SkillManage:
     # Tool-metadata visibility tag (shared contract): skill_manage is a
     # main-only tool — the spawn tool policy reads metadata["scope"] to keep
     # it away from subagents. Merged with the class-level defaults.
-    tool.metadata = {**tool.metadata, "scope": "main_only"}
+    tool.metadata = {**(tool.metadata or {}), "scope": "main_only"}
     return tool

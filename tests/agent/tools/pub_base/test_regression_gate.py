@@ -17,7 +17,7 @@ COMMAND = "python -m pytest tests/test_feature.py -q"
 
 
 @pytest.fixture(autouse=True)
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "enabled", True)
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "max_reverify_commands", 10)

@@ -11,3 +11,9 @@ from .threat_patterns import (
     first_threat_message as first_threat_message,
     scan_for_threats as scan_for_threats,
 )
+
+__all__ = [
+    "SCAN_SCOPES",
+    "first_threat_message",
+    "scan_for_threats",
+]

@@ -14,6 +14,7 @@ The dispatch and judge seams are monkeypatched; neither the real spawn pipeline
 nor a real LLM is ever invoked.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import sys
 
 import pytest
@@ -77,11 +78,11 @@ async def test_run_task_stores_validation_criteria_on_dispatched_step(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="validation probe"
     )
 
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1",
         task="write report",
         validation_criteria=_CRITERIA,
@@ -103,14 +104,14 @@ async def test_run_task_stores_validation_criteria_on_blocked_step(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="blocked probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="step one", session_id=_SESSION
     )
 
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1",
         task="step two",
         depends_on=["step-1"],
@@ -140,17 +141,17 @@ async def test_resume_judges_criteria_pass_and_marks_done(
     )
     _patch_judge_pass(monkeypatch)
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="resume probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1",
         task="write report",
         validation_criteria=_CRITERIA,
         session_id=_SESSION,
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -175,15 +176,15 @@ async def test_resume_accepts_criteria_param_for_dispatch_without_criteria(
     )
     _patch_judge_pass(monkeypatch)
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="late criteria probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="write report", session_id=_SESSION
     )
 
     criteria = "must be valid JSON"
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -212,11 +213,11 @@ async def test_run_task_without_criteria_stores_no_key(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="compat probe"
     )
 
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="plain step", session_id=_SESSION
     )
     assert "child-1" in out
@@ -234,14 +235,14 @@ async def test_resume_without_criteria_returns_legacy_response(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="compat probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="plain step", session_id=_SESSION
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -263,17 +264,17 @@ async def test_summary_shows_validation_criteria(isolated_db, monkeypatch: pytes
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="summary probe"
     )
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1",
         task="write report",
         validation_criteria=_CRITERIA,
         session_id=_SESSION,
     )
 
-    out = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(tools["taskflow_summary"])(session_id=_SESSION, flow_id="flow-1")
     assert f"validation_criteria={_CRITERIA}" in out
 
 
@@ -298,5 +299,7 @@ async def test_summary_omits_validation_criteria_when_absent(isolated_db):
     )
 
     tools = _tools()
-    out = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id="flow-legacy")
+    out = await tool_coroutine(tools["taskflow_summary"])(
+        session_id=_SESSION, flow_id="flow-legacy"
+    )
     assert "validation_criteria" not in out

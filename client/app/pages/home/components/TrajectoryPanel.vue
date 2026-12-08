@@ -262,6 +262,7 @@
 </template>
 
 <script lang="ts" setup>
+import { logUtil } from '~/utils/log';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
@@ -463,7 +464,8 @@ const load = async () => {
     events.value = all;
     matchIndex.value = 0;
     await scrollToBottom();
-  } catch {
+  } catch (e) {
+    logUtil.e('[TrajectoryPanel] load failed:', e);
     error.value = t('trajectoryPanel.error');
     events.value = [];
   } finally {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+
 import pytest
 
 import agent.middlewares.summarization.background_reviews as reviews

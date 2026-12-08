@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import cast
 
 import pytest
+from robyn import WebSocketAdapter
+from robyn.robyn import QueryParams
 
 from runtime import hooks
 from server.trigger.ws import trajectory_ws
@@ -13,18 +16,28 @@ from server.trigger.ws import trajectory_ws
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
-class _FakeSocket:
+class _FakeSocket(WebSocketAdapter):
     def __init__(self, query_params: dict | None = None) -> None:
-        self.id = f"ws-{id(self)}"
-        self.query_params = query_params or {}
+        self._ws_id = f"ws-{id(self)}"
+        self._query_params = query_params or {}
         self.closed = False
         self.sent: list[str] = []
+
+    @property
+    def id(self) -> str:
+        return self._ws_id
+
+    @property
+    def query_params(self) -> QueryParams:
+        # Robyn wraps query params in a Rust object; the dict double only needs
+        # .get(), so the cast stays at that third-party boundary.
+        return cast(QueryParams, self._query_params)
 
     async def close(self) -> None:
         self.closed = True
 
-    async def send_text(self, frame: str) -> None:
-        self.sent.append(frame)
+    async def send_text(self, data: str) -> None:
+        self.sent.append(data)
 
 
 def test_the_module_registers_the_push_hook():

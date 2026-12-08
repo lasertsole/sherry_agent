@@ -16,6 +16,7 @@ from langchain_core.callbacks import (
     CallbackManagerForToolRun,
 )
 from langchain_core.tools import BaseTool
+from langchain_core.tools.base import ArgsSchema
 from pydantic import BaseModel, Field, PrivateAttr
 
 from config.features import PTC
@@ -78,7 +79,7 @@ class ExecuteCodeTool(BaseTool):
 
     name: str = "execute_code"
     description: str = ""
-    args_schema: type[BaseModel] = ExecuteCodeInput
+    args_schema: ArgsSchema | None = ExecuteCodeInput
 
     _session_id: str = PrivateAttr(default="")
     _tools_map: dict[str, Any] = PrivateAttr(default_factory=dict)

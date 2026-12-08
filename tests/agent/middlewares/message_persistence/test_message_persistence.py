@@ -20,6 +20,8 @@ Coverage:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import asyncio
 
@@ -42,9 +44,9 @@ async def _run_boundary(
     middleware: MessagePersistenceMiddleware, state: dict, *, sync: bool
 ) -> None:
     if sync:
-        assert middleware.after_model(state, None) is None
+        assert middleware.after_model(as_state(state), None) is None
     else:
-        assert await middleware.aafter_model(state, None) is None
+        assert await middleware.aafter_model(as_state(state), None) is None
 
 
 def _one_round() -> list:
@@ -68,16 +70,20 @@ def _one_round() -> list:
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _watermark_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -318,7 +324,7 @@ class TestAsyncPathOffload:
         monkeypatch.setattr(store_core, "_persist_batch", probe_persist)
 
         await MessagePersistenceMiddleware().aafter_model(
-            _state("offload-sess", _one_round()), None
+            as_any(as_state(_state))("offload-sess", _one_round()), None
         )
 
         assert observed == {

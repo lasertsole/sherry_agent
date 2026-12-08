@@ -1,6 +1,7 @@
 """LDW replay threshold, journal hit, and compile-on-miss."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 from types import SimpleNamespace
 
@@ -224,11 +225,11 @@ def test_plan_knowledge_from_flow_keys_by_goal(monkeypatch) -> None:
     no_goal = replay_mod.plan_knowledge_from_flow("sess", flow_id="flow-none")
 
     assert login is not None and logout is not None
-    assert login["plan_key"] != logout["plan_key"]
-    assert login["plan_key"] == same_login["plan_key"]
-    assert login["plan_key"] != "k1"
+    assert not_none(login)["plan_key"] != logout["plan_key"]
+    assert not_none(login)["plan_key"] == not_none(same_login)["plan_key"]
+    assert not_none(login)["plan_key"] != "k1"
     # An empty description keeps the historical path-based key.
-    assert no_goal["plan_key"] == "k1"
+    assert not_none(no_goal)["plan_key"] == "k1"
 
 
 @pytest.mark.asyncio

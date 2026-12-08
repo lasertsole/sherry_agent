@@ -51,13 +51,29 @@ jobs:
               - '!wiki/**'
               - '!README*.md'
               - '!AGENTS.md'
+              - '!AGENTS/**'
               - '!TODO/**'
             docs:
               - 'wiki/**'
               - 'client/docs/**'
               - 'README*.md'
               - 'AGENTS.md'
+              - 'AGENTS/**'
               - 'TODO/**'
+
+  # Version drift guard: tauri.conf.json, Cargo.toml and Cargo.lock must agree.
+  # Release tags are checked against this value in desktop-build.yml. See
+  # VERSIONING.md.
+  version:
+    name: Version consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/version.mjs check
 
   test:
     name: Hermetic tests (split runner)
@@ -160,7 +176,10 @@ jobs:
           uvx pip-audit -r "$RUNNER_TEMP/requirements-audit.txt" --progress-spinner off "${args[@]}"
 
   frontend-test:
-    name: Frontend tests (Vitest)
+    # CI is the hard gate for the frontend checks moved off pre-push (see
+    # .pre-commit-config.yaml): type errors must be caught before merge, not
+    # delayed past a push.
+    name: Frontend tests + static gates (Vitest, vue-tsc, dpdm, knip)
     needs: changes
     if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
@@ -198,3 +217,11 @@ jobs:
 
       - name: Detect circular dependencies
         run: pnpm run dpdm
+
+      # vue-tsc and knip were removed from pre-push to fit the local budget;
+      # CI runs them here so frontend type/dead-code errors are never delayed.
+      - name: Check frontend types (vue-tsc)
+        run: pnpm run typecheck
+
+      - name: Detect unused exports/files (knip)
+        run: pnpm exec knip --no-progress

@@ -25,6 +25,7 @@ message. Plain string, no JSON, no backfill of old rows.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 
 import pytest
 
@@ -57,7 +58,7 @@ def _carrier_message(
 
 
 @pytest.fixture()
-def store_db(monkeypatch, tmp_path) -> sqlite3.Connection:
+def store_db(monkeypatch, tmp_path) -> Iterator[sqlite3.Connection]:
     """An isolated, current-schema DB wired into store.core._db.
 
     Mirrors ``get_db()``'s key settings (row_factory, autocommit) against a

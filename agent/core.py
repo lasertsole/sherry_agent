@@ -2,14 +2,24 @@ import asyncio
 import contextlib
 import os
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
+from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentState
 from langgraph.graph.state import CompiledStateGraph
 from loguru import logger
-from models import build_main_llm, build_auxiliary_llm, build_compression_llm
+from models import build_main_llm, build_auxiliary_llm
+
+if TYPE_CHECKING:  # pragma: no cover - type-only import; the runtime name is bound below
+    from models.LLMs.compression_llm.core import build_compression_llm
+else:
+    # ``models`` serves this factory through its lazy module ``__getattr__``,
+    # which a from-import cannot describe statically. The runtime binding is
+    # unchanged (and stays the ``agent.core.build_compression_llm`` patch point).
+    from models import build_compression_llm
+
 from agent.checkpointer import build_async_sqlite_checkpointer
 from models.LLMs.main_llm import build_fallback_chain
 from models.LLMs.main_llm import max_tokens as main_llm_max_tokens
@@ -26,10 +36,9 @@ from .middlewares import (
     _MAIN_REQUIRED,
 )
 from .middlewares.specs import MainBuildContext, build_main_middlewares
-from agent.wrapper.registry import apply_graph_wrappers
+from agent.wrapper import apply_graph_wrappers
 from agent.prompt_data_provider import register_prompt_data_provider
 from agent.skill_write_provider import register_skill_write_provider
-from .wrapper.context_limit import ContextLimitGuardWrapper
 from .safe_tool_node import install_safe_tool_node
 
 
@@ -326,8 +335,12 @@ async def _build_graph(
         len(agent_middleware),
     )
 
+    # ``main_llm.bind`` is typed as a binding-or-runnable union; ``create_agent``
+    # takes the chat model (its runtime contract) — same seam as
+    # ``background_scaffold._create_background_review_agent``.
+    bound_model = cast("BaseChatModel", main_llm.bind(temperature=temperature))
     compiled = create_agent(
-        model=main_llm.bind(temperature=temperature),
+        model=bound_model,
         state_schema=StateSchema,
         checkpointer=checkpointer,
         tools=get_agent_tools(),
@@ -356,8 +369,13 @@ async def _build_graph(
 async def built_agent(
     temperature: float = 0.8,
     force_rebuild: bool = False,
-) -> ContextLimitGuardWrapper:
+) -> CompiledStateGraph:
     """Return the compiled, wrapped agent bound to the current event loop.
+
+    The returned object is the OUTERMOST graph wrapper (``agent/wrapper/
+    registry.py``): a transparent proxy that forwards every graph attribute to
+    the compiled graph it wraps, so it is typed as ``CompiledStateGraph`` for
+    its consumers.
 
     Thin orchestrator over the builder steps: token gate → per-loop cache
     check → ``_build_graph``.

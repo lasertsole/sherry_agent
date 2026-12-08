@@ -20,6 +20,8 @@ it on the thread instead of raising out of ``invoke()``).
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from typing import Any, ClassVar
 
@@ -229,10 +231,12 @@ def test_no_operator_scope_skips_the_gate():
     config: RunnableConfig = {"configurable": {"thread_id": "t-no-operator"}}
     with operator_scope(None):
         out = graph.invoke(
-            {
-                "messages": [HumanMessage(content="system injection")],
-                "session_id": "sess-first-call",
-            },
+            as_any(
+                {
+                    "messages": [HumanMessage(content="system injection")],
+                    "session_id": "sess-first-call",
+                }
+            ),
             config,
         )
     tool_messages = [m for m in out["messages"] if isinstance(m, ToolMessage)]

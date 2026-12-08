@@ -12,7 +12,9 @@ import asyncio
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel
 
 from agent.tools.subagent.tools import sessions_messages as sm
 
@@ -130,7 +132,7 @@ class TestRendering:
     def test_the_transcript_is_token_budgeted(self):
         from pub.func.message.token_truncation import estimate_text_tokens
 
-        messages = [AIMessage(content="x" * 4000) for _ in range(20)]
+        messages: list[BaseMessage] = [AIMessage(content="x" * 4000) for _ in range(20)]
 
         rendered = sm.render_messages(messages, _CHILD)
 
@@ -144,7 +146,7 @@ class TestRendering:
         from agent.tools.subagent.output_caps import resolve_subagent_output_caps
         from pub.func.message.token_truncation import estimate_text_tokens
 
-        messages = [AIMessage(content="x" * 4000) for _ in range(20)]
+        messages: list[BaseMessage] = [AIMessage(content="x" * 4000) for _ in range(20)]
         caps = resolve_subagent_output_caps(16384)
 
         rendered = sm.render_messages(messages, _CHILD, caps)
@@ -259,21 +261,22 @@ class TestRuntimeWiring:
 
         monkeypatch.setattr("agent.state_port.read_messages", _read)
 
-        out = await sessions_messages_runtime_tool.coroutine(
-            target_session_key=_CHILD, session_id="owner", limit=5
-        )
+        tool = sessions_messages_runtime_tool
+        assert isinstance(tool, StructuredTool)
+        assert tool.coroutine is not None
+        out = await tool.coroutine(target_session_key=_CHILD, session_id="owner", limit=5)
 
         assert "partial progress" in out
 
-        denied = await sessions_messages_runtime_tool.coroutine(
-            target_session_key=_CHILD, session_id="someone-else"
-        )
+        denied = await tool.coroutine(target_session_key=_CHILD, session_id="someone-else")
         assert denied.startswith("Cannot read session:")
 
     def test_the_schema_documents_the_key_and_the_limit(self):
         from agent.tools.subagent.tools.runtime_tools import sessions_messages_runtime_tool
 
-        props = sessions_messages_runtime_tool.args_schema.model_json_schema()["properties"]
+        schema = sessions_messages_runtime_tool.args_schema
+        assert isinstance(schema, type) and issubclass(schema, BaseModel)
+        props = schema.model_json_schema()["properties"]
 
         assert "session_key=" in props["target_session_key"]["description"]
         assert "[1, 30]" in props["limit"]["description"]

@@ -7,6 +7,7 @@ the conditional cooldown and the catalogue's callable-cooldown support.
 
 from __future__ import annotations
 
+
 import pytest
 
 from agent.middlewares.reminder_catalog import sources

@@ -12,6 +12,8 @@ importantly — the two boundaries the default configuration draws:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime
+
 
 import pytest
 from langchain_core.messages import ToolMessage
@@ -30,10 +32,10 @@ _URL = "https://alice:s3cr3tp4ss@example.com/repo"
 def _request(session_id: str, tool: str = "terminal") -> ToolCallRequest:
     call = {"name": tool, "args": {}, "id": "c1", "type": "tool_call"}
     return ToolCallRequest(
-        tool=call,
-        tool_call=call,
+        tool=as_any(call),
+        tool_call=as_any(call),
         state={"session_id": session_id, "messages": []},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -57,8 +59,8 @@ def test_a_leaked_key_is_masked_before_the_model_reads_it(
 
     response = eviction.wrap_tool_call(_request(sid, tool), _handler(_message(raw, tool)))
 
-    assert _KEY not in response.content
-    assert REDACTED in response.content
+    assert _KEY not in as_any(response).content
+    assert REDACTED in as_any(response).content
 
 
 def test_a_credentialed_url_in_web_results_is_masked_and_fenced(
@@ -69,9 +71,9 @@ def test_a_credentialed_url_in_web_results_is_masked_and_fenced(
 
     response = eviction.wrap_tool_call(_request(sid, "web"), _handler(_message(raw, "web")))
 
-    assert "s3cr3tp4ss" not in response.content
-    assert response.content.startswith('<untrusted_tool_result source="web"')
-    assert response.content.rstrip().endswith("</untrusted_tool_result>")
+    assert "s3cr3tp4ss" not in as_any(response).content
+    assert as_any(response).content.startswith('<untrusted_tool_result source="web"')
+    assert as_any(response).content.rstrip().endswith("</untrusted_tool_result>")
 
 
 @pytest.mark.parametrize("tool", ["read_file", "patch_file", "write_file"])
@@ -84,7 +86,7 @@ def test_file_tools_stay_verbatim_so_the_agent_can_edit_its_config(
 
     response = eviction.wrap_tool_call(_request(sid, tool), _handler(_message(raw, tool)))
 
-    assert response.content == raw
+    assert as_any(response).content == raw
 
 
 def test_the_switch_turns_tool_output_redaction_off(
@@ -98,7 +100,7 @@ def test_the_switch_turns_tool_output_redaction_off(
 
     response = eviction.wrap_tool_call(_request(sid), _handler(_message(raw, "terminal")))
 
-    assert response.content == raw
+    assert as_any(response).content == raw
 
 
 def test_redaction_runs_after_eviction_and_leaves_the_raw_message_alone(
@@ -111,6 +113,6 @@ def test_redaction_runs_after_eviction_and_leaves_the_raw_message_alone(
 
     response = eviction.wrap_tool_call(_request(sid), _handler(original))
 
-    assert "[evicted to: " in response.content, "expected an eviction preview"
-    assert _KEY not in response.content, "the preview still carries the key"
+    assert "[evicted to: " in as_any(response).content, "expected an eviction preview"
+    assert _KEY not in as_any(response).content, "the preview still carries the key"
     assert original.content == raw, "the raw message must survive for persistence"

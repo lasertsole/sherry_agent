@@ -6,6 +6,8 @@ from superagent.core.errors import USER_ERRORS, UserError, error_message, http_s
 from superagent.core.ids import decision_key, key, thread_key, trigger_key
 from superagent.core.model import (
     AddressKind,
+    AssignmentStatus,
+    Decision,
     DecisionOutcome,
     ReportKind,
     Trigger,
@@ -27,9 +29,9 @@ from superagent.core.reasons import REASONS, reason_text
 from tests.superagent.conftest import make_report, make_ticket, make_trigger
 
 
-def make_decision(outcome: DecisionOutcome) -> object:
+def make_decision(outcome: DecisionOutcome) -> Decision:
     """Return a minimal Decision for predicate tests."""
-    from superagent.core.model import Decision, Reason, SourceRef
+    from superagent.core.model import Reason, SourceRef
 
     return Decision(
         id="dec-1",
@@ -100,7 +102,7 @@ def test_shared_predicates_positive_and_negative() -> None:
     assert followup_owners("trig-1", [ticket]) == [ticket.id]
     assert followup_owners("other", [ticket]) == []
 
-    ticket.assignments[0].status = "running"
+    ticket.assignments[0].status = AssignmentStatus.RUNNING
     assert running_assignment(ticket) is ticket.assignments[0]
 
     ticket.ended = {"at": "2026-11-28T02:00:00+00:00", "by": "person"}

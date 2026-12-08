@@ -20,7 +20,8 @@ from __future__ import annotations
 import inspect
 from typing import Any
 
-from pydantic import BaseModel, Field
+from langchain_core.tools import ArgsSchema
+from pydantic import Field
 
 from config.features import BROWSER_AGENT, MEDIA_PIPELINE
 
@@ -250,8 +251,8 @@ class BrowserToolMerged(BrowserTool):
         "(+timeout_s); get→ref + get_target (+attr); check_state→ref + state_target. "
         "Snapshot before acting; refs die on navigation."
     )
-    args_schema: type[BaseModel] = BrowserInput
-    metadata: dict = MAIN_ONLY
+    args_schema: ArgsSchema | None = BrowserInput
+    metadata: dict[str, Any] | None = MAIN_ONLY
 
     def _unknown_action(self, action: str) -> str:
         if action == "evaluate":

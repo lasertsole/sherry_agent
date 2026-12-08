@@ -6,6 +6,8 @@ approval-requiring gates.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -87,14 +89,14 @@ def test_interrupted_tool_approval_survives_restart(tmp_path, monkeypatch):
     )
     first = _middleware(path, interrupted_tools={"bash": True})
     state = _state(sid, _call("bash", {"command": "ls /"}, "c1"))
-    assert first.after_model(state, None) is None
+    assert first.after_model(as_state(state), as_runtime(None)) is None
     assert state["messages"][-1].tool_calls, "approved call must stay executable"
 
     _clear_tool_memory(sid, "bash")
     _forbid_interrupt(monkeypatch, _STRATEGIES_MOD)
     restarted = _middleware(path, interrupted_tools={"bash": True})
     state2 = _state(sid, _call("bash", {"command": "ls /"}, "c2"))
-    assert restarted.after_model(state2, None) is None
+    assert restarted.after_model(as_state(state2), as_runtime(None)) is None
     assert state2["messages"][-1].tool_calls, "persisted approval must skip the re-prompt"
 
 
@@ -107,8 +109,8 @@ def test_interrupted_tool_denial_survives_restart(tmp_path, monkeypatch):
     )
     first = _middleware(path, interrupted_tools={"bash": True})
     state = _state(sid, _call("bash", {"command": "ls /"}, "c1"))
-    result = first.after_model(state, None)
-    first_denial = result["messages"][-1]
+    result = first.after_model(as_state(state), as_runtime(None))
+    first_denial = as_any(as_any(result)["messages"])[-1]
     assert first_denial.status == "error"
     assert "No way" in first_denial.content
 
@@ -116,8 +118,8 @@ def test_interrupted_tool_denial_survives_restart(tmp_path, monkeypatch):
     _forbid_interrupt(monkeypatch, _STRATEGIES_MOD)
     restarted = _middleware(path, interrupted_tools={"bash": True})
     state2 = _state(sid, _call("bash", {"command": "ls /"}, "c2"))
-    result2 = restarted.after_model(state2, None)
-    denial = result2["messages"][-1]
+    result2 = restarted.after_model(as_state(state2), as_runtime(None))
+    denial = as_any(as_any(result2)["messages"])[-1]
     assert denial.status == "error"
     assert "No way" in denial.content
     assert BLOCKED_MESSAGE in denial.content
@@ -187,9 +189,9 @@ def test_headless_turn_auto_denies_interrupted_tool(tmp_path, monkeypatch):
     mw = _middleware(tmp_path / "approvals.json", interrupted_tools={"bash": True})
     state = _state(sid, _call("bash", {"command": "ls /"}, "c1"), human_meta=_CRON_META)
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
-    denial = result["messages"][-1]
+    denial = as_any(as_any(result)["messages"])[-1]
     assert denial.status == "error"
     assert NO_OPERATOR_MESSAGE in denial.content
     assert BLOCKED_MESSAGE in denial.content
@@ -203,9 +205,9 @@ def test_headless_turn_auto_denies_dangerous_terminal(tmp_path, monkeypatch):
         sid, _call("terminal", {"command": "git reset --hard"}, "c1"), human_meta=_CRON_META
     )
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
-    denial = result["messages"][-1]
+    denial = as_any(as_any(result)["messages"])[-1]
     assert denial.status == "error"
     assert NO_OPERATOR_MESSAGE in denial.content
 
@@ -220,9 +222,9 @@ def test_headless_turn_auto_denies_sandbox_bypass(tmp_path, monkeypatch):
         human_meta=_CRON_META,
     )
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
-    denial = result["messages"][-1]
+    denial = as_any(as_any(result)["messages"])[-1]
     assert denial.status == "error"
     assert NO_OPERATOR_MESSAGE in denial.content
 
@@ -237,7 +239,7 @@ def test_human_turn_still_reaches_the_interrupt(tmp_path, monkeypatch):
     mw = _middleware(tmp_path / "approvals.json")
     state = _state(sid, _call("terminal", {"command": "git reset --hard"}, "c1"))
 
-    assert mw.after_model(state, None) is None
+    assert mw.after_model(as_state(state), as_runtime(None)) is None
     assert len(calls) == 1, "a human-driven turn must still raise the approval interrupt"
 
 
@@ -321,6 +323,6 @@ def test_task_intent_turn_still_reaches_the_interrupt(tmp_path, monkeypatch, ste
         [_USER_META, steering_meta],
     )
 
-    assert mw.after_model(state, None) is None
+    assert mw.after_model(as_state(state), as_runtime(None)) is None
     assert len(calls) == 1, "a task-intent-steered human turn must still raise the approval card"
     assert state["messages"][-1].tool_calls, "approved call must stay executable"

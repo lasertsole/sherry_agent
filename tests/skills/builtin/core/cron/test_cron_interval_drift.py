@@ -74,6 +74,7 @@ def _every_job(slot_ms: int | None, job_id: str = "job00001") -> CronJob:
 
 def _load_single_job(svc: cron_base.CronService, job: CronJob) -> CronJob:
     svc._load_store()
+    assert svc._store is not None
     svc._store.jobs.append(job)
     svc._save_store()
     return job

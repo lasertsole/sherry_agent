@@ -59,6 +59,7 @@ from langchain_core.callbacks import (
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
+from langchain_core.prompt_values import PromptValue
 from pydantic import Field
 
 _REASONING_KEYS = ("reasoning_content", "reasoning", "reasoning_text")
@@ -178,8 +179,8 @@ class NormalizingChatModel(BaseChatModel):
         }
 
     @property
-    def lc_attributes(self) -> Mapping[str, Any]:
-        return self._identifying_params
+    def lc_attributes(self) -> dict[str, Any]:
+        return dict(self._identifying_params)
 
     # -- Generation ---------------------------------------------------------
     def _generate(
@@ -266,7 +267,7 @@ class NormalizingChatModel(BaseChatModel):
         self,
         tools: Sequence[type | Any],
         *,
-        tool_choice: str | dict | bool | None = None,
+        tool_choice: Any = None,
         **kwargs: Any,
     ) -> Any:
         """Delegate tool binding to the inner model.
@@ -293,14 +294,16 @@ class NormalizingChatModel(BaseChatModel):
         return self.inner.with_structured_output(schema, include_raw=include_raw, **kwargs)
 
     # -- Message-parsing helpers (delegate to inner to keep behaviour aligned) --
-    def _convert_input(self, input: Any) -> list[BaseMessage]:
-        return self.inner._convert_input(input)
+    def _convert_input(self, model_input: Any) -> PromptValue:
+        return self.inner._convert_input(model_input)
 
     def get_num_tokens(self, text: str) -> int:
         return self.inner.get_num_tokens(text)
 
-    def get_num_tokens_from_messages(self, messages: list[BaseMessage]) -> int:
-        return self.inner.get_num_tokens_from_messages(messages)
+    def get_num_tokens_from_messages(
+        self, messages: list[BaseMessage], tools: Sequence[Any] | None = None
+    ) -> int:
+        return self.inner.get_num_tokens_from_messages(messages, tools)
 
 
 __all__ = ["NormalizingChatModel"]

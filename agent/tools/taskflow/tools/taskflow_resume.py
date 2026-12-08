@@ -180,7 +180,7 @@ async def taskflow_resume(
     structured_result: dict | None = None,
     step_outcome: str | None = None,
     auto_dispatch: bool = True,
-    step_id: str = "",
+    step_id: str | None = "",
     approval_context: dict | None = None,
     force_result: bool = False,
     session_id: SessionId = "",
@@ -429,7 +429,8 @@ async def taskflow_resume(
         step = by_id
     else:
         step = next((s for s in steps if s.get("child_session_key") == child_session_key), None)
-    step_id = step.get("step_id") if step is not None else None
+    resolved_step_id = step.get("step_id") if step is not None else None
+    step_id = str(resolved_step_id) if resolved_step_id is not None else None
 
     # ── Tier 1: structural gate (expectation -> actual pairing) ──────────────
     # Nothing here calls a model: a schema-less step skips it entirely, keeping
@@ -790,6 +791,7 @@ async def taskflow_resume(
             },
         )
         if updated is None:
+            assert error is not None
             return error
     else:
         # The verdict above was decided against the FIRST read, but the write
@@ -855,6 +857,7 @@ async def taskflow_resume(
             },
         )
         if updated is None:
+            assert error is not None
             return error
         newly_ready = unlocked_from_persisted.get("ids", newly_ready)
 

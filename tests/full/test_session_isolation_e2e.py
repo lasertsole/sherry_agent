@@ -46,13 +46,17 @@ The LLM-dependent case (4) retries once on a failed run; no web search is used.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
+from collections.abc import Iterator
+
 import asyncio
 import contextlib
 import json
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 import pytest
 from loguru import logger
@@ -76,17 +80,23 @@ pytestmark = [pytest.mark.llm_e2e, pytest.mark.system, pytest.mark.timeout(900)]
 # ---------------------------------------------------------------------------
 
 
+class _AsyncTool(Protocol):
+    """LangChain ``BaseTool`` sets ``coroutine`` dynamically; expose it to type checking."""
+
+    coroutine: Callable[..., Awaitable[Any]]
+
+
 def _new_sid(tag: str) -> str:
     """Unique-per-test session id."""
     return f"{tag[:3]}-{uuid.uuid4().hex[:8]}"
 
 
-def _flow_tool(name: str):
-    return {t.name: t for t in build_legacy_taskflow_tools()}[name]
+def _flow_tool(name: str) -> _AsyncTool:
+    return cast("_AsyncTool", {t.name: t for t in build_legacy_taskflow_tools()}[name])
 
 
-def _knowledge_tool():
-    return {t.name: t for t in build_knowledge_tools()}["knowledge"]
+def _knowledge_tool() -> _AsyncTool:
+    return cast("_AsyncTool", {t.name: t for t in build_knowledge_tools()}["knowledge"])
 
 
 def _purge_state_rows(*session_ids: str) -> None:
@@ -150,7 +160,7 @@ def flow_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture()
-def knowledge_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def knowledge_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]:
     """Real knowledge store + real todos store + real ownership, tmp-rooted.
 
     ``ownership.state_register_db`` stays the REAL module; every ``plan_ref``
@@ -184,7 +194,7 @@ def knowledge_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, 
 
 
 @pytest.fixture()
-def clean_subagent_registry():
+def clean_subagent_registry() -> Iterator[None]:
     """Empty the subagent registry before and after the test."""
     from agent.tools.subagent.registry import clear as clear_registry
 
@@ -497,6 +507,7 @@ async def test_subagent_toolset_excludes_planning_families(clean_subagent_regist
         run_timeout_seconds=120.0,
     )
     assert result.status == "accepted", f"{result.status}: {result.error}"
+    assert result.run_id is not None
 
     loop = asyncio.get_running_loop()
     deadline = loop.time() + 120.0
@@ -519,6 +530,7 @@ async def test_subagent_toolset_excludes_planning_families(clean_subagent_regist
             run_timeout_seconds=120.0,
         )
         assert retry.status == "accepted", f"{retry.status}: {retry.error}"
+        assert retry.run_id is not None
         run = await _poll_run(retry.run_id, timeout=180.0)
         result = retry
 
@@ -593,6 +605,7 @@ async def test_subagent_handoff_carries_success_steps(clean_subagent_registry):
             run_timeout_seconds=180.0,
         )
         assert result.status == "accepted", f"{result.status}: {result.error}"
+        assert result.run_id is not None
         run = await _poll_run(result.run_id, timeout=240.0)
         return result, run
 

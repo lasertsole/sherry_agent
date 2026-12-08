@@ -15,7 +15,7 @@ executor injected through a real ``TurnExecutorRegistry``.
 
 import asyncio
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 import pytest
@@ -58,7 +58,7 @@ class GatedExecutor(iqs.BatchTurnExecutor):
 
 
 @pytest.fixture(autouse=True)
-def _isolated_lanes(monkeypatch: pytest.MonkeyPatch) -> LaneManager:
+def _isolated_lanes(monkeypatch: pytest.MonkeyPatch) -> Iterator[LaneManager]:
     """Fresh lane manager (and cleared drain gate) for every test."""
     fresh = LaneManager()
     monkeypatch.setattr(lane_core, "_manager", fresh)

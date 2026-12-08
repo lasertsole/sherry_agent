@@ -45,7 +45,9 @@ def test_a_command_runs_in_the_session_project_directory(project):
     assert result["exit_code"] == 0
     assert str(project) in str(result["output"])
     assert "hello" in str(result["output"])
-    assert int(result["duration_ms"]) >= 0
+    duration_ms = result["duration_ms"]
+    assert isinstance(duration_ms, int)
+    assert duration_ms >= 0
 
 
 def test_a_failing_command_reports_its_exit_code(project):

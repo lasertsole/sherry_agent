@@ -8,20 +8,25 @@ list is rebuilt from the response indices.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
+from models.http_client import OpenAICompatibleClient
 from models.reranker_model.core import CloudReranker
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 
 
-class _Http:
+class _Http(OpenAICompatibleClient):
     """Records requests and answers one result per document, in input order."""
 
     def __init__(self) -> None:
-        self.calls: list[tuple[str, dict, float | None]] = []
+        self.calls: list[tuple[str, dict[str, Any], float | None]] = []
 
-    def post_json(self, path: str, payload: dict, timeout: float | None = None) -> dict:
+    def post_json(
+        self, path: str, payload: dict[str, Any], *, timeout: float | None = None
+    ) -> dict[str, Any]:
         self.calls.append((path, payload, timeout))
         return {
             "results": [
@@ -60,7 +65,7 @@ def test_one_request_per_query_and_positional_scores():
 
 def test_scores_are_clamped_to_the_unit_interval():
     class _OutOfRange(_Http):
-        def post_json(self, path, payload, timeout=None):  # noqa: ARG002
+        def post_json(self, path, payload, *, timeout=None):  # noqa: ARG002
             return {"results": [{"index": 0, "relevance_score": 1.7}]}
 
     scores = _cloud(_OutOfRange()).predict_scores([("q", "doc")])

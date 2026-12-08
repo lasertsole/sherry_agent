@@ -10,6 +10,8 @@ and the consumer-facing metadata contract.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
@@ -271,7 +273,7 @@ class TestMiddleware:
         mw = DynamicReminderMiddleware()
         state = self._state(HumanMessage(content="hi"))
 
-        out = await mw.abefore_model({**state, "alpha_text": "A", "beta_text": "B"})
+        out = await mw.abefore_model(as_state({**state, "alpha_text": "A", "beta_text": "B"}))
 
         assert out is not None
         messages = out["messages"]
@@ -293,7 +295,7 @@ class TestMiddleware:
         mw = DynamicReminderMiddleware()
         state = self._state(HumanMessage(content="hi"))
 
-        out = await mw.abefore_model({**state, "alpha_text": "A", "epsilon_text": "E"})
+        out = await mw.abefore_model(as_state({**state, "alpha_text": "A", "epsilon_text": "E"}))
 
         assert out is not None
         by_origin = {m.metadata["origin"]: m.metadata for m in out["messages"][1:-1]}
@@ -310,7 +312,7 @@ class TestMiddleware:
             {"alpha_text": "A"},
         )
 
-        assert await mw.abefore_model(state) is None
+        assert await mw.abefore_model(as_state(state)) is None
 
     @pytest.mark.asyncio
     async def test_a_trailing_reminder_does_not_count_as_the_user_message(self):
@@ -324,7 +326,7 @@ class TestMiddleware:
             {"alpha_text": "A"},
         )
 
-        assert await mw.abefore_model(state) is None, "the user message is no longer last"
+        assert await mw.abefore_model(as_state(state)) is None, "the user message is no longer last"
 
     @pytest.mark.asyncio
     async def test_a_resumed_turn_does_not_reinject_the_reminder_block(self):
@@ -338,9 +340,9 @@ class TestMiddleware:
             HumanMessage(content="hi"),
         )
 
-        assert await mw.abefore_model({**state, "alpha_text": "A"}) is None, (
-            "this turn's block is already present"
-        )
+        assert (
+            await mw.abefore_model(as_state({**state, as_any(as_state)("alpha_text"): "A"})) is None
+        ), "this turn's block is already present"
 
     @pytest.mark.asyncio
     async def test_a_new_turn_after_an_assistant_reply_injects_again(self):
@@ -355,7 +357,7 @@ class TestMiddleware:
             HumanMessage(content="second"),
         )
 
-        out = await mw.abefore_model({**state, "alpha_text": "A"})
+        out = await mw.abefore_model(as_state({**state, as_any(as_state)("alpha_text"): "A"}))
 
         assert out is not None
         assert out["messages"][-1].content == "second"
@@ -365,23 +367,33 @@ class TestMiddleware:
         mw = DynamicReminderMiddleware()
         state = {"messages": [HumanMessage(content="hi")], "alpha_text": "A"}
 
-        assert await mw.abefore_model(state) is None
+        assert await mw.abefore_model(as_state(state)) is None
 
     @pytest.mark.asyncio
     async def test_the_turn_counter_advances_once_per_turn(self):
         mw = DynamicReminderMiddleware()
-        await mw.abefore_model({**self._state(HumanMessage(content="1")), "alpha_text": "A"})
         await mw.abefore_model(
-            {
-                **self._state(
-                    HumanMessage(content="1"),
-                    AIMessage(content="x"),
-                    ToolMessage(content="r", tool_call_id="c"),
-                ),
-                "alpha_text": "B",
-            }
+            as_state(
+                {**self._state(HumanMessage(content="1")), as_any(as_state)("alpha_text"): "A"}
+            )
         )
-        await mw.abefore_model({**self._state(HumanMessage(content="2")), "alpha_text": "C"})
+        await mw.abefore_model(
+            as_state(
+                {
+                    **self._state(
+                        HumanMessage(content="1"),
+                        AIMessage(content="x"),
+                        ToolMessage(content="r", tool_call_id="c"),
+                    ),
+                    as_any(as_state)("alpha_text"): "B",
+                }
+            )
+        )
+        await mw.abefore_model(
+            as_state(
+                {**self._state(HumanMessage(content="2")), as_any(as_state)("alpha_text"): "C"}
+            )
+        )
 
         assert dynamic_mod._TURN_COUNTS["s-catalog"] == 2, "only real user turns count"
 
@@ -391,7 +403,9 @@ class TestMiddleware:
         mw = DynamicReminderMiddleware()
 
         out1 = await mw.abefore_model(
-            {**self._state(HumanMessage(content="first")), "delta_text": "D1"}
+            as_state(
+                {**self._state(HumanMessage(content="first")), as_any(as_state)("delta_text"): "D1"}
+            )
         )
         assert out1 is not None
         old_delta = next(
@@ -400,21 +414,23 @@ class TestMiddleware:
             if isinstance(m, HumanMessage)
             and (getattr(m, "metadata", None) or {}).get("origin") == "delta"
         )
-        assert old_delta.content.startswith('<system-reminder source="delta">')
+        assert as_any(old_delta.content).startswith('<system-reminder source="delta">')
 
         # The previous turn's reminder sits before the prior answer, then the
         # new user message starts the next turn. The content is unchanged, so
         # the source is not re-injected, but the old reminder must be stripped.
         out2 = await mw.abefore_model(
-            {
-                **self._state(
-                    old_delta,
-                    HumanMessage(content="first"),
-                    AIMessage(content="answer"),
-                    HumanMessage(content="second"),
-                ),
-                "delta_text": "D1",
-            }
+            as_state(
+                {
+                    **self._state(
+                        old_delta,
+                        HumanMessage(content="first"),
+                        AIMessage(content="answer"),
+                        HumanMessage(content="second"),
+                    ),
+                    as_any(as_state)("delta_text"): "D1",
+                }
+            )
         )
         assert out2 is not None, "must rewrite to strip the old transient reminder"
         assert not any(
@@ -433,7 +449,7 @@ class TestMiddleware:
         )
 
         out = await mw.abefore_model(
-            self._state(
+            as_any(as_state(self))._state(
                 old_delta,
                 HumanMessage(content="first"),
                 AIMessage(content="answer"),
@@ -453,7 +469,10 @@ class TestMiddleware:
         """The original early-return behavior is preserved when there is nothing to clean."""
         mw = DynamicReminderMiddleware()
 
-        assert await mw.abefore_model(self._state(HumanMessage(content="hi"))) is None
+        assert (
+            await mw.abefore_model(as_any(as_state(self))._state(HumanMessage(content="hi")))
+            is None
+        )
 
     @pytest.mark.asyncio
     async def test_a_transient_reminder_is_replaced_when_content_changes(self):
@@ -461,7 +480,9 @@ class TestMiddleware:
         mw = DynamicReminderMiddleware()
 
         out1 = await mw.abefore_model(
-            {**self._state(HumanMessage(content="first")), "delta_text": "D1"}
+            as_state(
+                {**self._state(HumanMessage(content="first")), as_any(as_state)("delta_text"): "D1"}
+            )
         )
         assert out1 is not None
         old_delta = next(
@@ -472,15 +493,17 @@ class TestMiddleware:
         )
 
         out2 = await mw.abefore_model(
-            {
-                **self._state(
-                    old_delta,
-                    HumanMessage(content="first"),
-                    AIMessage(content="answer"),
-                    HumanMessage(content="second"),
-                ),
-                "delta_text": "D2",
-            }
+            as_state(
+                {
+                    **self._state(
+                        old_delta,
+                        HumanMessage(content="first"),
+                        AIMessage(content="answer"),
+                        HumanMessage(content="second"),
+                    ),
+                    as_any(as_state)("delta_text"): "D2",
+                }
+            )
         )
         assert out2 is not None
         delta_msgs = [
@@ -501,4 +524,7 @@ class TestMiddleware:
 
         monkeypatch.setattr(dynamic_mod, "aresolve_injections", _boom)
 
-        assert await mw.abefore_model(self._state(HumanMessage(content="hi"))) is None
+        assert (
+            await mw.abefore_model(as_any(as_state(self))._state(HumanMessage(content="hi")))
+            is None
+        )

@@ -1,4 +1,7 @@
-"""The single declarative middleware specification table (audit M10 / M11 / M13).
+"""The declarative middleware specification table (audit M10 / M11 / M13).
+
+The table is split into six functional groups that concatenate into the single
+ordered ``MIDDLEWARE_SPECS`` tuple — see the "Grouped spec tables" section.
 
 Every middleware is declared EXACTLY ONCE here: its class, one binding per
 agent profile (main / subagent child) carrying that profile's registration
@@ -38,10 +41,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, NamedTuple
 
-from config.features import DELEGATION_PRESSURE, ITERATION_BUDGET
+from config.features import EXECUTION_ADVISOR, ITERATION_BUDGET
 
 from .context_eviction import ContextEvictionMiddleware
-from .delegation_pressure import DelegationPressureGate
+from .execution_advisor import ExecutionAdvisorGate
 from .heartbeat_staleness import HeartbeatStaleness
 from .humanInTheLoop import HITLConfig, HumanInTheLoop
 from .invalid_tool_call_repair import InvalidToolCallRepairMiddleware
@@ -57,6 +60,7 @@ from .plan_mode_gate import PlanModeToolGate
 from .reminder_catalog import DynamicReminderMiddleware
 from .safety_filter import InputSafetyFilter, LLMModerationMiddleware, OutputSafetyFilter
 from .subagent_completion_drain import SubagentCompletionDrainMiddleware
+from .subagent_grep_nudge import SubagentGrepNudge
 from .summarization import Summarization
 from .summarization.thresholds import resolve_compression_threshold
 from .system_prompt import system_prompt_injection
@@ -124,6 +128,8 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
+    #: 子代理角色是否有 code-intel 工具（reviewer 没有 → 提示闸门静默）。
+    code_intel_available: bool = True
 
 
 @dataclass(frozen=True)
@@ -136,7 +142,7 @@ class ProfileBinding:
             from this module's globals at build time (keeps the test seam
             working when a class is monkeypatched).
         when: Optional predicate for a conditionally registered entry
-            (``DelegationPressureGate``).
+            (``ExecutionAdvisorGate``).
     """
 
     position: int
@@ -270,9 +276,11 @@ def _build_main_llm_retry(ctx: MainBuildContext) -> LLMRetryMiddleware:
     return LLMRetryMiddleware(fallback_chain=ctx.fallback_chain)
 
 
-def _delegation_pressure_enabled() -> bool:
-    return os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1" or bool(
-        DELEGATION_PRESSURE["enabled"]
+def _execution_advisor_enabled() -> bool:
+    return (
+        os.getenv("SHERRY_EVAL_EXECUTION_ADVISOR") == "1"
+        or os.getenv("SHERRY_EVAL_DELEGATION_PRESSURE") == "1"  # legacy alias
+        or bool(EXECUTION_ADVISOR["enabled"])
     )
 
 
@@ -283,8 +291,19 @@ def _delegation_pressure_enabled() -> bool:
 #: Required profiles for the shared safety baseline.
 _BOTH: frozenset[Profile] = frozenset({MAIN, CHILD})
 
-#: Single source of truth: one row per middleware, in main-chain order.
-MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
+# ---------------------------------------------------------------------------
+# Grouped spec tables
+# ---------------------------------------------------------------------------
+# The single ordered table below is split into functional groups so a
+# maintainer only has to hold one small group in mind. ORDER IS A CONTRACT:
+# LangChain runs ``after_model`` in reverse registration order and
+# ``wrap_model_call`` outermost-first, so each group is a CONTIGUOUS slice of
+# the original table and the concatenation at the bottom reproduces its exact
+# sequence. Never reorder rows across groups to "improve" the themes.
+
+# Turn initiation: continuation, prompt injection, workspace notice, plan mode,
+# multimodal input and the iteration / token budgets.
+TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
     # Todo-continuation: registered FIRST so its after_agent hook runs LAST —
     # after_agent hooks execute in REVERSE list order, so the first registered
     # middleware sits closest to END. It must observe the truly finished turn.
@@ -339,6 +358,11 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         child=ProfileBinding(2, lambda _ctx: ChildTokenBudget()),
         child_cls=ChildTokenBudget,
     ),
+)
+
+# Tool call chain: result enrichment, guardrails, resource locks, media byte
+# budget and user-configurable lifecycle hooks.
+TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
     # Outermost wrap_tool_call: append the injector queue's output to the final
     # ToolMessage.
     MiddlewareSpec(
@@ -386,6 +410,11 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
     # the read_file slice and the human-message switch are identical. The
     # child's own SESSIONS_DIR tree is readable (the self-path policy allows
     # it), so the evicted-file preview pointer is recoverable there too; human
+)
+
+# Context governance and intent: history eviction, tool-call normalization,
+# path guard, subagent completion drain, task intent and live reminders.
+CONTEXT_INTENT_SPECS: tuple[MiddlewareSpec, ...] = (
     # eviction only matches origin="user" and a child's task messages never
     # carry it.
     MiddlewareSpec(
@@ -425,6 +454,11 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         cls=DynamicReminderMiddleware,
         main=ProfileBinding(17, lambda _ctx: DynamicReminderMiddleware()),
     ),
+)
+
+# Execution safety: input/moderation filters, repetition guard, token boost,
+# thinking control, heartbeat staleness and human-in-the-loop.
+SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
     # Live-stream safety (OFF by default). The LLM review sits INSIDE the
     # keyword filter so a keyword block never pays for a review call.
     MiddlewareSpec(
@@ -477,6 +511,11 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         main=ProfileBinding(24, lambda _ctx: HumanInTheLoop(HITLConfig())),
         required_in=frozenset({MAIN}),
     ),
+)
+
+# Persistence and compression: message persistence, LLM retry, output safety,
+# summarization and invalid-tool-call repair.
+PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
     # Registered directly after HITL so its after_model node runs FIRST —
     # LangChain chains after_model nodes in reverse registration order.
     MiddlewareSpec(
@@ -521,11 +560,31 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         child=ProfileBinding(11, lambda _ctx: InvalidToolCallRepairMiddleware()),
         required_in=_BOTH,
     ),
+)
+
+# Subagent advisory and the conditionally appended main-agent gate: the
+# child-only grep nudge, task-intent router and execution advisor.
+SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
+    # Child-only ADVISORY middleware (never blocks): every shell text-search
+    # result gains a short code-intel hint. The main agent is excluded by
+    # design — its terminal calls feed ExecutionAdvisorGate, whose messages
+    # name the code-intel tools researcher subagents carry. Position 12 is the
+    # child chain's innermost slot; this class implements only wrap_tool_call,
+    # so InvalidToolCallRepairMiddleware remains the innermost wrap_model_call
+    # layer.
+    MiddlewareSpec(
+        name="SubagentGrepNudge",
+        cls=SubagentGrepNudge,
+        child=ProfileBinding(
+            12,
+            lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),
+        ),
+    ),
     # Main-agent-only soft delegation pressure, appended when its feature flag
     # (or the eval override) is on. Children never receive it.
     # Interruption routing for long tasks. before_agent: only acts when the
     # session has an active TaskFlow; short turns are a strict no-op. Placed
-    # before the optional DelegationPressureGate so the gate remains the last
+    # before the optional ExecutionAdvisorGate so the gate remains the last
     # (conditionally appended) entry (ORDER IS A CONTRACT).
     MiddlewareSpec(
         name="TaskIntentRouterMiddleware",
@@ -534,12 +593,22 @@ MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
         required_in=frozenset({MAIN}),
     ),
     MiddlewareSpec(
-        name="DelegationPressureGate",
-        cls=DelegationPressureGate,
-        main=ProfileBinding(
-            31, lambda _ctx: DelegationPressureGate(), _delegation_pressure_enabled
-        ),
+        name="ExecutionAdvisorGate",
+        cls=ExecutionAdvisorGate,
+        main=ProfileBinding(31, lambda _ctx: ExecutionAdvisorGate(), _execution_advisor_enabled),
     ),
+)
+
+#: Single source of truth: one row per middleware, in main-chain order. The
+#: concatenation is the ONLY place the group order is declared — keep it in
+#: sync with the load-bearing registration order documented above.
+MIDDLEWARE_SPECS: tuple[MiddlewareSpec, ...] = (
+    TURN_SETUP_SPECS
+    + TOOL_EXECUTION_SPECS
+    + CONTEXT_INTENT_SPECS
+    + SAFETY_SPECS
+    + PERSISTENCE_SPECS
+    + SUBAGENT_ADVISORY_SPECS
 )
 
 
@@ -573,7 +642,11 @@ def _validate_table() -> None:
         duplicates = sorted({name for name in names if names.count(name) > 1})
         raise RuntimeError(f"Duplicate middleware spec names: {duplicates}")
 
-    for profile, chain in ((MAIN, MAIN_CHAIN), (CHILD, CHILD_CHAIN)):
+    profiles: tuple[tuple[Profile, tuple[MiddlewareSpec, ...]], ...] = (
+        (MAIN, MAIN_CHAIN),
+        (CHILD, CHILD_CHAIN),
+    )
+    for profile, chain in profiles:
         positions = [_binding_or_raise(spec, profile).position for spec in chain]
         if positions != list(range(len(chain))):
             raise RuntimeError(

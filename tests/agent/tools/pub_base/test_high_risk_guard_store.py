@@ -1,6 +1,7 @@
 """High-risk guard store: keyword registry, scanning, execution ledger."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 import sqlite3
 import time
@@ -263,4 +264,4 @@ def test_an_old_schema_file_gains_the_new_columns(tmp_path):
     row = store.check_op(SESSION, "mcp__old__call", {"a": 1})
     assert row is not None and row["status"] == "committed"
     store.record_intent(SESSION, "mcp__new__call", {"a": 2})
-    assert store.check_op(SESSION, "mcp__new__call", {"a": 2})["status"] == "in_flight"
+    assert not_none(store.check_op(SESSION, "mcp__new__call", {"a": 2}))["status"] == "in_flight"

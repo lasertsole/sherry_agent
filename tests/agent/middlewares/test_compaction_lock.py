@@ -4,6 +4,8 @@ The lock serializes per-session compactions at the storage level; a failed
 acquire must fail open (compression skipped, request returned untouched).
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import sqlite3
 from types import SimpleNamespace
 
@@ -38,9 +40,9 @@ def lock_db(tmp_path, monkeypatch):
 def _make_request(session_id: str):
     messages = [HumanMessage(content="a"), AIMessage(content="b")]
     return ModelRequest(
-        model=None,
+        model=as_any(None),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 

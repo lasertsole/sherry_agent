@@ -9,6 +9,8 @@ import asyncio
 
 import pytest
 
+from tests.server.conftest import http_response
+
 from server.trigger.http import messages as messages_http
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
@@ -20,7 +22,7 @@ class _FakeRequest:
 
 
 def _call_handler(query: dict):
-    return asyncio.run(messages_http.get_history_by_turn_page(_FakeRequest(query)))
+    return http_response(messages_http.get_history_by_turn_page(_FakeRequest(query)))
 
 
 def _recording_stub(calls: list):
@@ -85,7 +87,7 @@ def test_clear_session_rejects_traversal_session_id(monkeypatch):
     calls: list = []
     monkeypatch.setattr(messages_http, "clear_session", _stub_clear_session(calls))
 
-    response = asyncio.run(
+    response = http_response(
         messages_http.clear_session_handler(_FakeJsonRequest({"session_id": "../../workspace"}))
     )
 
@@ -98,7 +100,7 @@ def test_clear_session_rejects_none_session_id(monkeypatch):
     calls: list = []
     monkeypatch.setattr(messages_http, "clear_session", _stub_clear_session(calls))
 
-    response = asyncio.run(messages_http.clear_session_handler(_FakeJsonRequest({})))
+    response = http_response(messages_http.clear_session_handler(_FakeJsonRequest({})))
 
     assert calls == []
     assert int(response.status_code) == 400
@@ -113,7 +115,7 @@ def test_clear_session_rejects_invalid_json(monkeypatch):
         def json(self):
             raise ValueError("bad json")
 
-    response = asyncio.run(messages_http.clear_session_handler(_BadRequest()))
+    response = http_response(messages_http.clear_session_handler(_BadRequest()))
 
     assert calls == []
     assert int(response.status_code) == 400
@@ -124,7 +126,7 @@ def test_clear_session_passes_valid_session_id(monkeypatch):
     calls: list = []
     monkeypatch.setattr(messages_http, "clear_session", _stub_clear_session(calls))
 
-    asyncio.run(messages_http.clear_session_handler(_FakeJsonRequest({"session_id": "s1"})))
+    http_response(messages_http.clear_session_handler(_FakeJsonRequest({"session_id": "s1"})))
 
     assert calls == [{"session_id": "s1"}]
 
@@ -171,7 +173,7 @@ def test_pending_interrupt_without_session_answers_400():
     original = messages_http._get_pending_interrupt
     messages_http._get_pending_interrupt = _stub
     try:
-        response = asyncio.run(messages_http.get_pending_interrupt_handler(_FakeRequest({})))
+        response = http_response(messages_http.get_pending_interrupt_handler(_FakeRequest({})))
     finally:
         messages_http._get_pending_interrupt = original
 

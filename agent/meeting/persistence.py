@@ -139,7 +139,10 @@ class MeetingStore(BaseSQLiteRepository):
                 ),
             )
             await db.commit()
-        return await self.get_meeting(meeting_id)
+        meeting = await self.get_meeting(meeting_id)
+        if meeting is None:  # unreachable: the row was just committed above
+            raise RuntimeError(f"meeting {meeting_id} vanished right after insert")
+        return meeting
 
     async def get_meeting(self, meeting_id: str) -> dict[str, Any] | None:
         async with self._connect() as db:

@@ -13,6 +13,8 @@ Covers:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import pytest
 
@@ -136,7 +138,7 @@ class TestReconcileDenials:
             ToolMessage(content="", name="terminal", tool_call_id="call_e", status="error"),
         ]
         out = _reconcile_denials_for_persistence(msgs)
-        assert out[1].tool_calls == []
+        assert as_any(out[1]).tool_calls == []
 
     def test_no_orphans_returns_input_untouched(self):
         """Fast path: nothing orphaned → the input list is returned as-is."""

@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-08",
+  "total": 0,
+  "by_subtree": {
+    "agent": 0,
+    "models": 0,
+    "server": 0,
+    "runtime": 0,
+    "pub": 0,
+    "config": 0,
+    "context_engine": 0,
+    "fleet": 0,
+    "channels": 0,
+    "plugins": 0,
+    "superagent": 0,
+    "tests": 0,
+    "other": 0
+  },
+  "files_affected": 0,
+  "reported_errors": 0,
+  "reported_warnings": 0,
+  "by_rule": {}
+}

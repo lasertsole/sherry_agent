@@ -24,12 +24,11 @@ Usage
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import aiosqlite
-import contextlib
 
 from agent.checkpointer.pragmas import connect_with_busy_timeout
 from langchain_core.runnables import RunnableConfig
@@ -39,8 +38,8 @@ from langgraph.checkpoint.base import (
     CheckpointMetadata,
     CheckpointTuple,
     DeltaChannelHistory,
-    SerializerProtocol,
 )
+from langgraph.checkpoint.serde.base import SerializerProtocol
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from loguru import logger
@@ -117,7 +116,7 @@ async def aclean_all_checkpoints() -> dict[str, int]:
                 "  FROM checkpoints"
                 ") WHERE rn = 1"
             )
-            keep_rows = await cursor.fetchall()
+            keep_rows = list(await cursor.fetchall())
             await cursor.close()
 
             total_kept = len(keep_rows)
@@ -272,7 +271,12 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
     ) -> Iterator[CheckpointTuple]:
         self._raise_if_has_running_loop("list")
         loop = asyncio.new_event_loop()
-        aiter_ = self.alist(config, filter=filter, before=before, limit=limit)
+        # ``alist`` is an async generator at runtime; the parent types it as a
+        # plain ``AsyncIterator``, which carries no ``aclose`` for the teardown.
+        aiter_ = cast(
+            "AsyncGenerator[CheckpointTuple]",
+            self.alist(config, filter=filter, before=before, limit=limit),
+        )
         try:
             while True:
                 try:
@@ -283,8 +287,10 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
             # Close the generator BEFORE the loop: its `finally` blocks are
             # coroutines that need a loop to run (an abandoned generator would
             # otherwise be finalized against a closed loop).
-            with contextlib.suppress(Exception):
+            try:
                 loop.run_until_complete(aiter_.aclose())
+            except Exception as exc:
+                logger.warning("checkpointer aclose failed during sync teardown: {}", exc)
             loop.close()
 
     def put(

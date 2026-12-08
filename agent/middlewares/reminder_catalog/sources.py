@@ -13,6 +13,7 @@ actively steering by is expensive and high (todo list, plan mode).
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,7 @@ __all__ = ["register_default_sources"]
 def _as_builder(builder: Any) -> Any:
     """Adapt a ``(session_id) -> str`` block builder to the source signature."""
 
-    def _source_builder(session_id: str, _state: dict[str, Any]) -> str | None:
+    def _source_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
         text = builder(session_id)
         return text or None
 
@@ -65,7 +66,7 @@ _WEEKDAYS = (
 )
 
 
-def _local_time_builder(_session_id: str, _state: dict[str, Any]) -> str:
+def _local_time_builder(_session_id: str, _state: Mapping[str, Any]) -> str:
     """One English, local-time line with date, weekday, seconds and UTC offset."""
     now = datetime.now().astimezone()
     offset = now.strftime("%z")
@@ -77,7 +78,7 @@ def _local_time_builder(_session_id: str, _state: dict[str, Any]) -> str:
     )
 
 
-def _last_user_text(state: dict[str, Any]) -> str:
+def _last_user_text(state: Mapping[str, Any]) -> str:
     """The current turn's user request, excluding injected carriers."""
     messages = state.get("messages")
     if not isinstance(messages, list):
@@ -97,7 +98,7 @@ def _last_user_text(state: dict[str, Any]) -> str:
     return ""
 
 
-async def _memory_recall_builder(session_id: str, state: dict[str, Any]) -> str | None:
+async def _memory_recall_builder(session_id: str, state: Mapping[str, Any]) -> str | None:
     """Per-turn semantic recall, only while the switch is on and a query exists."""
     from agent.tools.memory import memory_store
 
@@ -142,7 +143,7 @@ def _relative_label(path: str, root: Path) -> str:
         return path
 
 
-def _lsp_diagnostics_builder(session_id: str, _state: dict[str, Any]) -> str | None:
+def _lsp_diagnostics_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
     """Errors the language server published for this session's edited files.
 
     Delivery is one-shot per diagnostic generation: the registry marks the
@@ -187,7 +188,7 @@ def _lsp_diagnostics_builder(session_id: str, _state: dict[str, Any]) -> str | N
 _TASKFLOW_IDLE_COOLDOWN = 5
 
 
-def _taskflow_cooldown(session_id: str, _state: dict[str, Any]) -> int:
+def _taskflow_cooldown(session_id: str, _state: Mapping[str, Any]) -> int:
     """Shorten the board cooldown only while the model owes a TaskFlow action.
 
     A BLOCKED step needs a decision (retry via dispatch once its task is

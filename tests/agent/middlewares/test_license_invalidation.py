@@ -13,6 +13,8 @@ pipeline: the reads go through the real ``read_file`` tool and the consequence
 is asserted through the real ``write_file`` / ``patch_file`` tools.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import json
 import uuid
@@ -70,9 +72,9 @@ def _request(messages, session_id):
     from langchain.agents.middleware import ModelRequest
 
     return ModelRequest(
-        model=_StubModel(),
+        model=as_any(_StubModel)(),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -129,11 +131,11 @@ def sid(request):
 
 
 def _read(session: str, path: str, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=session, **kwargs))
+    return json.loads(as_any(build_read_file_tool)()._core(path, session_id=session, **kwargs))
 
 
 def _write(session: str, path: str, text: str, **kwargs) -> str:
-    return build_write_file_tool()._core(path, text, session_id=session, **kwargs)
+    return as_any(build_write_file_tool())._core(path, text, session_id=session, **kwargs)
 
 
 def _patch(session: str, path: str, old: str, new: str) -> dict:
