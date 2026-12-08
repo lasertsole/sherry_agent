@@ -23,6 +23,7 @@ from .path import (
     TEAMS_DIR as TEAMS_DIR,
     EXPERT_SKILLS_DIR as EXPERT_SKILLS_DIR,
     ASSET_LIBRARY_SKILLS_DIR as ASSET_LIBRARY_SKILLS_DIR,
+    WASM_PLUGINS_DIR as WASM_PLUGINS_DIR,
     validate_expert_id as validate_expert_id,
     expert_skills_dir as expert_skills_dir,
     expert_auto_skills_dir as expert_auto_skills_dir,

@@ -1008,6 +1008,7 @@
     "tabSkills": "技能",
     "tabExperts": "专家",
     "tabTeams": "专家团",
+    "tabWasm": "WASM 插件",
     "newSkill": "新建技能",
     "addToLibrary": "加入技能库",
     "import": "引入",
@@ -1045,5 +1046,27 @@
     "newSessionFromExpert": "从专家创建会话",
     "selectExpert": "选择专家",
     "delete": "删除"
+  },
+  "wasmPlugins": {
+    "capabilities": "能力声明",
+    "noCapabilities": "未声明能力（纯函数）",
+    "testRun": "测试运行",
+    "argsPlaceholder": "JSON 参数，例如 {\"msg\": \"hi\"}",
+    "running": "运行中…",
+    "run": "运行",
+    "invalidArgs": "参数必须是合法 JSON",
+    "upload": "上传",
+    "uploadTitle": "上传 WASM 插件",
+    "manifestLabel": "plugin.json（清单）",
+    "moduleLabel": "module.wasm 二进制文件",
+    "moduleRequired": "请选择 .wasm 模块",
+    "invalidManifest": "plugin.json 必须是含 name 的合法 JSON",
+    "searchPlaceholder": "搜索插件…",
+    "empty": "尚未安装 WASM 插件",
+    "enabled": "已启用",
+    "disabled": "已禁用",
+    "unhealthy": "无效",
+    "enable": "启用",
+    "disable": "禁用"
   }
 }

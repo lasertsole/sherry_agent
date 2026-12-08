@@ -1008,6 +1008,7 @@
     "tabSkills": "スキル",
     "tabExperts": "専門家",
     "tabTeams": "専門家チーム",
+    "tabWasm": "WASM プラグイン",
     "newSkill": "スキルを作成",
     "addToLibrary": "ライブラリに追加",
     "import": "インポート",
@@ -1045,5 +1046,27 @@
     "newSessionFromExpert": "専門家からセッションを作成",
     "selectExpert": "専門家を選択",
     "delete": "削除"
+  },
+  "wasmPlugins": {
+    "capabilities": "ケーパビリティ",
+    "noCapabilities": "ケーパビリティ未宣言（純関数）",
+    "testRun": "テスト実行",
+    "argsPlaceholder": "JSON 引数（例: {\"msg\": \"hi\"}）",
+    "running": "実行中…",
+    "run": "実行",
+    "invalidArgs": "引数は有効な JSON である必要があります",
+    "upload": "アップロード",
+    "uploadTitle": "WASM プラグインをアップロード",
+    "manifestLabel": "plugin.json（マニフェスト）",
+    "moduleLabel": "module.wasm バイナリ",
+    "moduleRequired": ".wasm モジュールを選択してください",
+    "invalidManifest": "plugin.json は name を含む有効な JSON が必要です",
+    "searchPlaceholder": "プラグインを検索…",
+    "empty": "WASM プラグインは未インストールです",
+    "enabled": "有効",
+    "disabled": "無効",
+    "unhealthy": "無効なプラグイン",
+    "enable": "有効化",
+    "disable": "無効化"
   }
 }

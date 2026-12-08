@@ -135,3 +135,8 @@ from .local_daemons import (
     LOCAL_DAEMONS as LOCAL_DAEMONS,
     build_local_daemons as build_local_daemons,
 )
+from .wasm_plugins import (
+    WasmPluginsConfig as WasmPluginsConfig,
+    WASM_PLUGINS as WASM_PLUGINS,
+    build_wasm_plugins as build_wasm_plugins,
+)

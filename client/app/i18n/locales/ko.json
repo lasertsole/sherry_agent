@@ -1008,6 +1008,7 @@
     "tabSkills": "스킬",
     "tabExperts": "전문가",
     "tabTeams": "전문가 팀",
+    "tabWasm": "WASM 플러그인",
     "newSkill": "스킬 만들기",
     "addToLibrary": "라이브러리에 추가",
     "import": "가져오기",
@@ -1045,5 +1046,27 @@
     "newSessionFromExpert": "전문가로 새 세션 만들기",
     "selectExpert": "전문가 선택",
     "delete": "삭제"
+  },
+  "wasmPlugins": {
+    "capabilities": "기능",
+    "noCapabilities": "선언된 기능 없음(순수 함수)",
+    "testRun": "테스트 실행",
+    "argsPlaceholder": "JSON 인수(예: {\"msg\": \"hi\"})",
+    "running": "실행 중…",
+    "run": "실행",
+    "invalidArgs": "인수는 유효한 JSON이어야 합니다",
+    "upload": "업로드",
+    "uploadTitle": "WASM 플러그인 업로드",
+    "manifestLabel": "plugin.json(매니페스트)",
+    "moduleLabel": "module.wasm 바이너리",
+    "moduleRequired": ".wasm 모듈을 선택하세요",
+    "invalidManifest": "plugin.json은 name이 포함된 유효한 JSON이어야 합니다",
+    "searchPlaceholder": "플러그인 검색…",
+    "empty": "설치된 WASM 플러그인이 없습니다",
+    "enabled": "활성",
+    "disabled": "비활성",
+    "unhealthy": "유효하지 않음",
+    "enable": "활성화",
+    "disable": "비활성화"
   }
 }

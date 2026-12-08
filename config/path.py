@@ -234,6 +234,11 @@ ASSET_LIBRARY_SKILLS_DIR = APP_HOME / "asset_library_skills"
 #: (ids/tasks/deps/roles/criteria) WITHOUT runtime results or session keys —
 #: distinct from PTC/LDW replay, which reuses an EXECUTION sequence.
 TASKFLOW_TEMPLATES_DIR = APP_HOME / "taskflow_templates"
+#: In-process WASM plugins: one self-contained directory per plugin, holding
+#: ``plugin.json`` (manifest) + a compiled ``module.wasm``. Writable by
+#: definition (upload/toggle/delete via the asset-library UI); in a checkout
+#: this resolves under ROOT_DIR just like the other user-data trees.
+WASM_PLUGINS_DIR = APP_HOME / "wasm_plugins"
 SKILLS_STATE_FILE = PLUGIN_SKILLS_DIR / ".state.json"
 #: Loader cache (written on every scan) — writable by definition.
 SKILLS_SNAPSHOT_FILE = USER_SKILLS_DIR / "skills_snapshot.json"

@@ -644,3 +644,39 @@ target `SKILL.md` directly.
   worker playbook. The judge's `scope_valid` field fails a contradictory scope
   (the prompt and the judge came from the pre-role skill index, where auto
   skills silently defaulted to all).
+
+## WASM Plugins (`agent/tools/wasm_plugin/`)
+
+In-process, cross-language functions filling the gap between skills (no code)
+and MCP servers (external processes). One plugin =
+`APP_HOME/wasm_plugins/<name>/{plugin.json, module.wasm}`; discovery wraps each
+enabled plugin as a `wasm__<name>` tool (`build_wasm_tools` is registered in
+`_MAIN_TOOLS_BUILDERS` next to MCP). Fail-open per plugin: a bad manifest or
+module is logged and skipped, never blocks the rest.
+
+- **Public interface**: `build_wasm_tools()`; `WasmPlugin` / `WasmPluginError`
+  from `host.py`; `Capabilities` / `CapabilityDeniedError` / `require_*` from
+  `security.py`. Management API: `server/service/wasm_plugin_service.py` +
+  `server/trigger/http/wasm_plugins.py`; frontend asset-library WASM tab.
+- **Internal architecture**: `discovery.py` validates manifests, module magic
+  bytes and size, and reads `.state.json` enable flags; `host.py` compiles the
+  module (cached per plugin), builds a fresh `Store` per invocation, configures
+  WASI preopens/env from the manifest, injects ONLY granted host functions, and
+  runs with fuel + memory + timeout ceilings; `tool.py` converts the JSON
+  Schema args to a Pydantic model, gates the call through `MAIN` lane and
+  stamps conservative metadata; `metadata.py` holds the defaults.
+- **Invariants**: capabilities are deny-by-default (no declaration = no host
+  function); paths are absolute guest paths matched per-segment (`**` spans
+  directories, `*` does not); Python exceptions MUST NOT cross into wasmtime's
+  C callback trampoline — `host.py` captures them in `host_errors` and surfaces
+  after the WASM run (otherwise wasmtime 51 aborts the process with SIGABRT);
+  `FuncType` objects must be created per invocation (they cache the engine they
+  were first used with in wasmtime 51, or `define_func` aborts); host-return and
+  WASI-stdout result channels are kept separate.
+- **Common mistakes**: assuming `Module.from_file` accepts a binary WASM in
+  wasmtime 51 (it forwards to WAT parsing — construct `Module(engine, bytes)`);
+  treating WASI config stdio/env/argv as methods (they are set-only
+  properties); adding a config TypedDict without syncing the 4-language
+  registry counts (94 → 95) and AGENTS counts; forgetting that
+  `handle_tool_error=True` turns `ToolException` into an error string, not a
+  raised exception. Developer guide + templates: `docs/wasm-plugins/`.

@@ -1,6 +1,6 @@
 /**
  * Asset library panel: the left-column entry that groups skills / experts /
- * teams behind one nav item. Pins the three tabs and that each tab mounts its
+ * teams / WASM plugins behind one nav item. Pins the four tabs and that each tab mounts its
  * own management panel. The heavy panels are stubbed so this test only pins
  * the tab-switching contract.
  */
@@ -13,7 +13,8 @@ import AssetLibraryPanel from '../nav/AssetLibraryPanel.vue';
 const globalStubs = {
   AssetSkillsTab: { name: 'AssetSkillsTab', template: '<div data-test="skills-body" />' },
   ExpertsTab: { name: 'ExpertsTab', template: '<div data-test="experts-body" />' },
-  TeamListPanel: { name: 'TeamListPanel', template: '<div data-test="teams-body" />' }
+  TeamListPanel: { name: 'TeamListPanel', template: '<div data-test="teams-body" />' },
+  WasmPluginsTab: { name: 'WasmPluginsTab', template: '<div data-test="wasm-body" />' }
 };
 
 beforeEach(() => {
@@ -21,10 +22,10 @@ beforeEach(() => {
 });
 
 describe('AssetLibraryPanel.vue', () => {
-  it('renders three tabs and defaults to the skills tab', async () => {
+  it('renders four tabs and defaults to the skills tab', async () => {
     const wrapper = mount(AssetLibraryPanel, { global: { stubs: globalStubs } });
     await flushPromises();
-    expect(wrapper.findAll('[data-test^="asset-tab-"]').length).toBe(3);
+    expect(wrapper.findAll('[data-test^="asset-tab-"]').length).toBe(4);
     expect(wrapper.find('[data-test="skills-body"]').exists()).toBe(true);
   });
 
@@ -39,5 +40,9 @@ describe('AssetLibraryPanel.vue', () => {
     await wrapper.get('[data-test="asset-tab-teams"]').trigger('click');
     await flushPromises();
     expect(wrapper.find('[data-test="teams-body"]').exists()).toBe(true);
+
+    await wrapper.get('[data-test="asset-tab-wasm"]').trigger('click');
+    await flushPromises();
+    expect(wrapper.find('[data-test="wasm-body"]').exists()).toBe(true);
   });
 });
