@@ -10,6 +10,7 @@ import pytest
 
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.registry import store_sqlite
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 _SESSION = "sess-summary"
 
@@ -18,7 +19,7 @@ pytestmark = [pytest.mark.unit]
 
 def _summary_coroutine():
     tools = {t.name: t for t in build_legacy_taskflow_tools()}
-    return tools["taskflow_summary"].coroutine
+    return tool_coroutine(tools["taskflow_summary"])
 
 
 @pytest.mark.asyncio

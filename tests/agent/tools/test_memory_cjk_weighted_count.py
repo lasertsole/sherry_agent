@@ -8,6 +8,8 @@ effective token budget as ASCII under the same numeric cap.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 import agent.tools.memory as memory_module
@@ -45,7 +47,7 @@ def test_weighted_char_count_mixed():
 
 def test_weighted_char_count_empty():
     assert MemoryStore._weighted_char_count("") == 0
-    assert MemoryStore._weighted_char_count(None) == 0
+    assert MemoryStore._weighted_char_count(cast(Any, None)) == 0
 
 
 def test_weighted_char_count_weight_derived_from_config():

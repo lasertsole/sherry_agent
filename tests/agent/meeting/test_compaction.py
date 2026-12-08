@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from langchain_core.messages import AnyMessage
 
 from agent.meeting.compaction import compact_history, static_compactor
 from agent.meeting.models import MeetingMessage, SpeakerKind
@@ -52,9 +53,11 @@ async def test_compaction_persists_segment_and_summary_message(store):
 async def test_compactor_seam_accepts_injected_callable(store):
     await store.create_meeting("m", session_id="s", topic="t", participants=[])
     await _seed_messages(store, "m", 30)
-    result = await compact_history(
-        store, "m", keep_recent=5, threshold=20, compactor=lambda _msgs: "INJECTED SUMMARY"
-    )
+
+    def compactor(messages: list[AnyMessage]) -> str:
+        return "INJECTED SUMMARY"
+
+    result = await compact_history(store, "m", keep_recent=5, threshold=20, compactor=compactor)
     assert result["summary"] == "INJECTED SUMMARY"
     # The reused fallback always renders a structured summary doc (even empty).
     assert "Latest Unresolved User Request" in static_compactor([])

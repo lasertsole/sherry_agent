@@ -6,9 +6,11 @@ H2. child without authorization is refused (fail-closed JSON error)
 H3. spawn writes requester_session_key + caller_scope into the child's state
 """
 
+from tests.agent.tools._helpers import not_none
+
+from tests.agent.tools._helpers import loads_json
 import asyncio
-import json
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import pytest
 from langchain.agents import create_agent
@@ -125,10 +127,11 @@ class TestSubagentExternalAccess:
             "t-h1",
         )
         out = graph.invoke(
-            {"messages": [HumanMessage(content="read it")], "session_id": CHILD_SESSION}, config
+            cast(Any, {"messages": [HumanMessage(content="read it")], "session_id": CHILD_SESSION}),
+            cast(Any, config),
         )
 
-        result = json.loads(_tool_messages(out)[0].content)
+        result = loads_json(_tool_messages(out)[0].content)
         assert "inherited=value" in result["content"]
 
     def test_child_without_authorization_gets_json_error(self, tmp_path, clean_state, monkeypatch):
@@ -148,10 +151,11 @@ class TestSubagentExternalAccess:
             "t-h2",
         )
         out = graph.invoke(
-            {"messages": [HumanMessage(content="read it")], "session_id": CHILD_SESSION}, config
+            cast(Any, {"messages": [HumanMessage(content="read it")], "session_id": CHILD_SESSION}),
+            cast(Any, config),
         )
 
-        result = json.loads(_tool_messages(out)[0].content)
+        result = loads_json(_tool_messages(out)[0].content)
         assert "error" in result
         assert "not authorized for subagent" in result["error"]
         assert "main session" in result["error"]
@@ -199,13 +203,13 @@ class TestSpawnWritesInheritanceKeys:
         )
         assert result.status == "accepted"
 
-        bg_task = get_task(result.run_id)
+        bg_task = get_task(not_none(result.run_id))
         assert bg_task is not None
         await asyncio.wait_for(bg_task, timeout=30)
 
         child = result.child_session_key
-        assert state_register_mem.get_state(child, "requester_session_key") == "s-parent"
-        assert state_register_mem.get_state(child, "caller_scope") == "subagent"
+        assert state_register_mem.get_state(not_none(child), "requester_session_key") == "s-parent"
+        assert state_register_mem.get_state(not_none(child), "caller_scope") == "subagent"
 
 
 # ---------------------------------------------------------------------------

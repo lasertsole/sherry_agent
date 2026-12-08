@@ -11,6 +11,8 @@ external-path YOLO in ``state_register_db``.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 from unittest.mock import MagicMock
 
@@ -77,7 +79,7 @@ def test_terminal_yolo_decision_approves_and_sets_flag(monkeypatch, unit_test_co
     mw = HumanInTheLoop(HITLConfig())
     state = _ai_state(sid, _call("terminal", {"command": "git push --force origin main"}, "c1"))
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
     assert result is None  # no artificial deny ToolMessage → call approved
     assert state["messages"][0].tool_calls  # tool call kept for execution
@@ -96,7 +98,7 @@ def test_session_yolo_flag_skips_subsequent_terminal_interrupt(monkeypatch, unit
     mw = HumanInTheLoop(HITLConfig())
     state = _ai_state(sid, _call("terminal", {"command": "git push --force origin main"}, "c2"))
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
     assert result is None
     assert state["messages"][0].tool_calls
@@ -132,7 +134,7 @@ def test_interrupt_on_yolo_decision_approves_and_sets_flag(monkeypatch, unit_tes
     mw = HumanInTheLoop(HITLConfig(interrupted_tools={"bash": True}))
     state = _ai_state(sid, _call("bash", {"command": "ls /"}, "c3"))
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
     assert result is None
     assert state["messages"][0].tool_calls
@@ -157,7 +159,7 @@ def test_sandbox_bypass_yolo_decision_approves_and_sets_flag(monkeypatch, unit_t
     )
     mw = HumanInTheLoop(HITLConfig())
     approved, deny_msg = mw._sandbox_bypass_interrupt(
-        _call("terminal", {"command": "whoami", "sandbox": False}, "c4"),
+        as_any(_call)("terminal", {"command": "whoami", "sandbox": False}, "c4"),
         "terminal",
         "Command: whoami",
         sid,
@@ -180,7 +182,7 @@ def test_session_yolo_flag_skips_sandbox_bypass_interrupt(monkeypatch, unit_test
     mw = HumanInTheLoop(HITLConfig())
     state = _ai_state(sid, _call("terminal", {"command": "whoami", "sandbox": False}, "c5"))
 
-    result = mw.after_model(state, None)
+    result = mw.after_model(as_state(state), as_runtime(None))
 
     assert result is None
     assert state["messages"][0].tool_calls

@@ -10,6 +10,8 @@ never takes the others down.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import json
 import sys
 import types
@@ -97,7 +99,7 @@ def test_a_bad_json_entry_is_isolated_and_marked(isolated_sources):
 
 def test_a_non_object_json_body_is_an_error_too(isolated_sources):
     _, user = isolated_sources
-    _write(user / "array.json", ["not", "an", "object"])
+    _write(user / "array.json", cast(Any, ["not", "an", "object"]))
 
     entries = mcp_plugin.scan_mcp_servers()
 
@@ -186,8 +188,8 @@ def fake_mcp_client(monkeypatch: pytest.MonkeyPatch) -> type[_FakeClient]:
     _FakeClient.configs = []
     package = types.ModuleType("langchain_mcp_adapters")
     submodule = types.ModuleType("langchain_mcp_adapters.client")
-    submodule.MultiServerMCPClient = _FakeClient
-    package.client = submodule
+    setattr(submodule, "MultiServerMCPClient", _FakeClient)
+    setattr(package, "client", submodule)
     monkeypatch.setitem(sys.modules, "langchain_mcp_adapters", package)
     monkeypatch.setitem(sys.modules, "langchain_mcp_adapters.client", submodule)
     return _FakeClient

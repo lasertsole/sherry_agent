@@ -103,6 +103,7 @@ class TestThresholdBoundary:
         evicted = evict_tool_result(message, SID)
 
         assert evicted is not None
+        assert isinstance(evicted.content, str)
         path = _eviction_path(evicted.content)
         assert path.parent == sessions_dir / SID / "evicted"
         assert path.name.startswith("c1_") and path.suffix == ".txt"
@@ -122,6 +123,7 @@ class TestThresholdBoundary:
         evicted = evict_tool_result(message, SID)
 
         assert evicted is not None
+        assert isinstance(evicted.content, str)
         assert len(evicted.content) < len(content)
         # Both sides are present (more than one capped line) and the preview
         # lands well under the eviction threshold itself.
@@ -138,6 +140,7 @@ class TestThresholdBoundary:
         evicted = evict_tool_result(message, SID)
 
         assert evicted is not None
+        assert isinstance(evicted.content, str)
         assert len(evicted.content) < len(content)
         assert load_evicted(_eviction_path(evicted.content)) == content
 
@@ -147,6 +150,7 @@ class TestThresholdBoundary:
 
         evicted = evict_tool_result(message, SID)
         assert evicted is not None
+        assert isinstance(evicted.content, str)
 
         body = evicted.content.split("--- head", 1)[1]
         assert "\u2026" in body, "a line cut by the char cap must say so"
@@ -194,6 +198,7 @@ class TestEvictedMessage:
         assert evicted.tool_call_id == "c1"
         assert evicted.name == "terminal"
         assert evicted.status == "error"
+        assert isinstance(evicted.content, str)
         assert evicted.content.startswith("[evicted to: ")
 
     def test_second_pass_over_a_preview_is_a_no_op(self, sessions_dir):
@@ -206,6 +211,7 @@ class TestEvictedMessage:
         replayed = evicted.model_copy(
             update={"content": _lines(THRESHOLD + 1).replace("x", "[evicted to: x]\n")}
         )
+        assert isinstance(replayed.content, str)
         assert replayed.content.startswith("[evicted to: ")
 
         assert evict_tool_result(replayed, SID) is None
@@ -223,10 +229,14 @@ class TestEvictedMessage:
 
         assert evicted is not None
         assert isinstance(evicted.content, list)
-        assert evicted.content[0]["type"] == "text"
-        assert evicted.content[0]["text"].startswith("[evicted to: ")
+        first_block = evicted.content[0]
+        assert isinstance(first_block, dict)
+        preview_text = first_block["text"]
+        assert isinstance(preview_text, str)
+        assert first_block["type"] == "text"
+        assert preview_text.startswith("[evicted to: ")
         assert evicted.content[1] == image
-        assert load_evicted(_eviction_path(evicted.content[0]["text"])) == text
+        assert load_evicted(_eviction_path(preview_text)) == text
 
 
 class TestPathSafety:
@@ -242,6 +252,7 @@ class TestPathSafety:
         directory = get_eviction_dir("session-1")
 
         assert directory == sessions_dir / "session-1" / "evicted"
+        assert directory is not None
         assert directory.is_dir()
 
 
@@ -555,6 +566,7 @@ class TestReadFileSelfBudgetedSlice:
         sliced = slice_read_file_result(message)
 
         assert sliced is not message
+        assert isinstance(sliced.content, str)
         assert sliced.content.endswith(_READ_FILE_SLICE_NOTICE)
         assert len(sliced.content) < len(content)
 

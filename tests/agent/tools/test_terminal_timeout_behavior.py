@@ -18,6 +18,7 @@ Four behaviors the plan pins (the ZCode-inspired rework):
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 import asyncio
 import os
@@ -257,7 +258,7 @@ class TestAsyncTimeout:
             task_id = next(task.task_id for task in background_registry.list_session(_SID))
             task = background_registry.get(task_id)
             deadline = time.monotonic() + 8
-            while time.monotonic() < deadline and task.status == "running":
+            while time.monotonic() < deadline and not_none(task).status == "running":
                 await asyncio.sleep(0.05)
             return out, task
 
@@ -267,13 +268,13 @@ class TestAsyncTimeout:
         assert "task: bg-" in out
         assert "terminal_bg(action='output'" in out
         assert "tests: 12 passed" in out
-        assert task.command == "npm test"
+        assert not_none(task).command == "npm test"
         # The watcher owns the exit: the fake proc finished, so the tmp file
         # moved into its retained evicted/ path and the task completed.
-        assert task.status == "completed"
-        assert task.retained_path is not None
-        assert task.output_path == task.retained_path
-        assert not task.output_path.name.startswith(".sherry-tmp-")
+        assert not_none(task).status == "completed"
+        assert not_none(task).retained_path is not None
+        assert not_none(task).output_path == not_none(task).retained_path
+        assert not not_none(not_none(task).output_path).name.startswith(".sherry-tmp-")
 
     @pytest.mark.unit
     def test_adoption_failure_falls_back_to_the_kill_path(

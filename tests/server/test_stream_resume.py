@@ -17,6 +17,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from robyn import WebSocketAdapter
 
 from runtime.session.relation_register import relation_register
 from runtime.session.ws_push import broadcast_to_all, broadcast_to_session
@@ -28,21 +29,25 @@ pytestmark = [pytest.mark.unit, pytest.mark.timeout(300)]
 SESSION = "sess-resume"
 
 
-class _WS:
+class _WS(WebSocketAdapter):
     """Recording socket (unique id, optional first-send failure)."""
 
     _counter = 0
 
     def __init__(self, *, fail: bool = False) -> None:
         _WS._counter += 1
-        self.id = f"ws-{_WS._counter}"
+        self._id = f"ws-{_WS._counter}"
         self.sent: list[str] = []
         self._fail = fail
 
-    async def send_text(self, text: str) -> None:
+    @property
+    def id(self) -> str:
+        return self._id
+
+    async def send_text(self, data: str) -> None:
         if self._fail:
             raise RuntimeError("socket closed")
-        self.sent.append(text)
+        self.sent.append(data)
 
 
 @pytest.fixture(autouse=True)

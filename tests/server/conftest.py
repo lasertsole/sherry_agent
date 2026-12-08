@@ -13,10 +13,28 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any, Protocol, cast
 
 import pytest
 
 from runtime import hooks
+
+
+class HandlerResponse(Protocol):
+    """The Robyn response surface the HTTP tests assert on.
+
+    Handlers declare dict / tuple / ``None`` shortcuts in their signatures, but
+    Robyn's route wrapper turns every one of them into a ``Response`` before the
+    test sees it. Descriptions are JSON text in practice.
+    """
+
+    status_code: int
+    description: str
+
+
+def http_response(coro: Any) -> HandlerResponse:
+    """Run an HTTP handler coroutine and type its response at the framework seam."""
+    return cast(HandlerResponse, asyncio.run(coro))
 
 
 @pytest.fixture(autouse=True)
@@ -30,7 +48,7 @@ def _auto_turn_module_hook() -> Iterator[None]:
 
 
 @pytest.fixture()
-def isolated_auth_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def isolated_auth_store(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
     """Point the auth store at a tmp db and reset its once-per-process init state.
 
     Same isolation contract as the other SQLite-store suites: the real

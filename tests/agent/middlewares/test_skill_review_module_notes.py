@@ -7,6 +7,7 @@ review remains the FACTS writer and keeps its system-level routing tests.
 
 from __future__ import annotations
 
+
 from types import SimpleNamespace
 
 import pytest

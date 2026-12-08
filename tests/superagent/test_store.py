@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -47,7 +48,7 @@ def state_dir(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def store(state_dir: Path) -> Store:
+def store(state_dir: Path) -> Iterator[Store]:
     """Return an open Store and close it after the test."""
     instance = Store(state_dir / "orchestrator.sqlite", state_dir)
     yield instance
@@ -109,9 +110,9 @@ def test_thread_generated_active_column(store: Store, state_dir: Path) -> None:
     conn = sqlite3.connect(state_dir / "orchestrator.sqlite")
 
     def active() -> int:
-        return int(
-            _scalar(conn, "SELECT is_active FROM thread WHERE thread_key = ?", (thread.key,))
-        )
+        value = _scalar(conn, "SELECT is_active FROM thread WHERE thread_key = ?", (thread.key,))
+        assert isinstance(value, int)
+        return value
 
     assert active() == 0
     thread.queued_trigger_ids.append("trig-1")

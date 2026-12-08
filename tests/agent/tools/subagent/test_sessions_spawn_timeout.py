@@ -8,8 +8,11 @@ clamp on purpose and keep their own bounds.
 """
 
 import time
+from typing import cast
 
 import pytest
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel
 
 from agent.tools.subagent.config import SubagentConfig, get_config, set_config
 from agent.tools.subagent.spawn.plan import clamp_run_timeout_seconds, resolve_run_timeout_seconds
@@ -80,9 +83,9 @@ class TestClamp:
 
 class TestRuntimeToolSurface:
     def test_the_schema_exposes_the_field_with_its_bounds(self):
-        props = runtime_tools.sessions_spawn_runtime_tool.args_schema.model_json_schema()[
-            "properties"
-        ]
+        schema = runtime_tools.sessions_spawn_runtime_tool.args_schema
+        assert isinstance(schema, type) and issubclass(schema, BaseModel)
+        props = schema.model_json_schema()["properties"]
 
         assert "run_timeout_seconds" in props
         description = props["run_timeout_seconds"]["description"]
@@ -102,9 +105,10 @@ class TestRuntimeToolSurface:
 
         monkeypatch.setattr(privilege, "check_spawn_permission", lambda session_id: (True, ""))
 
-        await runtime_tools.sessions_spawn_runtime_tool.coroutine(
-            task="do it", session_id="s1", run_timeout_seconds=passed
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        spawn_tool = cast(StructuredTool, runtime_tools.sessions_spawn_runtime_tool)
+        assert spawn_tool.coroutine is not None
+        await spawn_tool.coroutine(task="do it", session_id="s1", run_timeout_seconds=passed)
 
         assert captured_spawn["run_timeout_seconds"] == expected
 

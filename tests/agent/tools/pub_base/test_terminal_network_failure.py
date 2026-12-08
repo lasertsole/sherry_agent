@@ -7,7 +7,7 @@ agent can read the output and iterate.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain_core.tools import ToolException
@@ -34,7 +34,7 @@ def test_local_and_successful_commands_are_not_network_failures() -> None:
 class _FakeProc:
     def __init__(self, *args: Any, out: bytes, returncode: int, **kwargs: Any) -> None:
         self.returncode = returncode
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(out)
             handle.flush()

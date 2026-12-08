@@ -1,6 +1,8 @@
 """Delegation-pressure gate: 7-read warning, 12-read escalated warning, no block."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from types import SimpleNamespace
 from typing import Any
@@ -73,7 +75,7 @@ async def _run(
             status=status,
         )
 
-    out = await gate.awrap_tool_call(_request(name), handler)
+    out = await gate.awrap_tool_call(as_any(_request)(name), handler)
     return out, calls
 
 
@@ -96,7 +98,7 @@ async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGat
 
     await _run(gate, "read_file")
     await _run(gate, "read_file")
-    warn = await gate.abefore_model(state_obj)
+    warn = await gate.abefore_model(as_state(state_obj))
     assert warn is not None
     message = warn["messages"][0]
     assert is_system_reminder(message) is True
@@ -112,7 +114,7 @@ async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGat
     assert fourth.status != "error"
     assert calls == ["read_file"]
 
-    escalated = await gate.abefore_model(state_obj)
+    escalated = await gate.abefore_model(as_state(state_obj))
     assert escalated is not None
     escalated_msg = escalated["messages"][0]
     assert is_system_reminder(escalated_msg) is True
@@ -147,11 +149,11 @@ async def test_warn_then_escalate_never_blocks_tools(gate: DelegationPressureGat
     for _ in range(4):
         await _run(gate, "read_file")
     assert _state(gate).escalated is False
-    await gate.abefore_model(state_obj)
+    await gate.abefore_model(as_state(state_obj))
     assert _state(gate).escalated is True
 
     # after_agent resets at the turn boundary.
-    gate._after_agent_impl(state_obj)
+    gate._after_agent_impl(as_state(state_obj))
     assert _state(gate).read_calls == 0
     assert _state(gate).warned is False
     assert _state(gate).escalated is False
@@ -215,6 +217,6 @@ async def test_inactive_child_is_a_noop(monkeypatch: pytest.MonkeyPatch):
     async def handler(_request):
         return ToolMessage(content="ok", tool_call_id="c", name="read_file")
 
-    result = await instance.awrap_tool_call(other, handler)
+    result = await instance.awrap_tool_call(as_any(other), handler)
     assert result.status != "error"
-    assert await instance.abefore_model(other) is None
+    assert await instance.abefore_model(as_state(other)) is None

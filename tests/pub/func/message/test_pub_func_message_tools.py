@@ -346,6 +346,8 @@ class TestTargetTruncation:
             max_output_tokens=500,
         )
         # Both candidates truncated: head 600 + tail 600 + omission marker.
+        assert isinstance(result[1].content, str)
+        assert isinstance(result[3].content, str)
         assert result[1].content.startswith("a" * 600)
         assert result[1].content.endswith("a" * 600)
         assert result[3].content.startswith("b" * 600)
@@ -365,6 +367,7 @@ class TestTargetTruncation:
             max_output_tokens=500,
         )
         truncated = result[1].content
+        assert isinstance(truncated, str)
         assert truncated.startswith("x" * 600)
         assert truncated.endswith("x" * 600)
         assert "...[truncated 8800 chars]..." in truncated
@@ -415,7 +418,9 @@ class TestToolArgsTruncation:
         args_str = json.dumps(args, ensure_ascii=False)
         messages = _pad_to_recent([_ai_with_call("c1", "write_file", args)])
         result, freed = truncate_tool_args(messages)
-        tc = result[0].tool_calls[0]
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
+        tc = ai.tool_calls[0]
         assert tc["id"] == "c1"
         assert set(tc["args"].keys()) == {"_truncated_args"}
         truncated = tc["args"]["_truncated_args"]
@@ -432,8 +437,10 @@ class TestToolArgsTruncation:
         args = {"q": "y" * 400}
         messages = _pad_to_recent([_ai_with_call("c1", "search", args)])
         result, freed = truncate_tool_args(messages)
-        assert result[0].tool_calls[0]["args"] == args
-        assert "_truncated_args" not in result[0].tool_calls[0]["args"]
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
+        assert ai.tool_calls[0]["args"] == args
+        assert "_truncated_args" not in ai.tool_calls[0]["args"]
         assert freed == 0
 
     def test_freed_tokens_never_negative(self):
@@ -442,16 +449,20 @@ class TestToolArgsTruncation:
         args = {"content": "z" * 600}
         messages = _pad_to_recent([_ai_with_call("c1", "bash", args)])
         result, freed = truncate_tool_args(messages)
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
         assert freed == 0
         # Truncation still applies; only the token saving clamps to 0.
-        assert "_truncated_args" in result[0].tool_calls[0]["args"]
+        assert "_truncated_args" in ai.tool_calls[0]["args"]
 
     def test_protected_tools_skipped(self):
         # Tool name in protected_tools -> args untouched.
         args = {"content": "m" * 5000}
         messages = _pad_to_recent([_ai_with_call("c1", "memory", args)])
         result, freed = truncate_tool_args(messages, protected_tools={"memory"})
-        assert result[0].tool_calls[0]["args"] == args
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
+        assert ai.tool_calls[0]["args"] == args
         assert freed == 0
 
     def test_skip_recent_messages(self):
@@ -463,8 +474,12 @@ class TestToolArgsTruncation:
         messages.append(recent)
         assert len(messages) == 8  # keep_until = 8 - 6 = 2
         result, freed = truncate_tool_args(messages)
-        assert "_truncated_args" in result[1].tool_calls[0]["args"]
-        assert result[7].tool_calls[0]["args"] == {"script": "t" * 5000}
+        old_result = result[1]
+        recent_result = result[7]
+        assert isinstance(old_result, AIMessage)
+        assert isinstance(recent_result, AIMessage)
+        assert "_truncated_args" in old_result.tool_calls[0]["args"]
+        assert recent_result.tool_calls[0]["args"] == {"script": "t" * 5000}
         assert freed > 0
 
     def test_empty_messages_list(self):
@@ -482,7 +497,9 @@ class TestToolArgsTruncation:
         )
         messages = _pad_to_recent([msg])
         result, freed = truncate_tool_args(messages)
-        tcs = result[0].tool_calls
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
+        tcs = ai.tool_calls
         assert tcs[0]["id"] == "c1"
         assert "_truncated_args" in tcs[0]["args"]
         assert tcs[1]["id"] == "c2"
@@ -493,8 +510,10 @@ class TestToolArgsTruncation:
         # AIMessage with content but no tool_calls -> untouched.
         messages = _pad_to_recent([AIMessage(content="hello " * 100)])
         result, freed = truncate_tool_args(messages)
-        assert result[0].content == messages[0].content
-        assert result[0].tool_calls == []
+        ai = result[0]
+        assert isinstance(ai, AIMessage)
+        assert ai.content == messages[0].content
+        assert ai.tool_calls == []
         assert freed == 0
 
     def test_original_list_and_message_not_mutated(self):
@@ -502,8 +521,12 @@ class TestToolArgsTruncation:
         args = {"content": "x" * 5000}
         messages = _pad_to_recent([_ai_with_call("c1", "write_file", args)])
         result, _ = truncate_tool_args(messages)
+        original_ai = messages[0]
+        result_ai = result[0]
+        assert isinstance(original_ai, AIMessage)
+        assert isinstance(result_ai, AIMessage)
         assert result is not messages
-        assert result[0] is not messages[0]
-        assert messages[0].tool_calls[0]["args"] == args
-        assert "_truncated_args" in result[0].tool_calls[0]["args"]
-        assert result[0].tool_calls[0]["id"] == "c1"
+        assert result_ai is not original_ai
+        assert original_ai.tool_calls[0]["args"] == args
+        assert "_truncated_args" in result_ai.tool_calls[0]["args"]
+        assert result_ai.tool_calls[0]["id"] == "c1"

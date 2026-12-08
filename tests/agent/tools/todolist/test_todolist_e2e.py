@@ -21,13 +21,14 @@ order-independent and touch no real repo state.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import asyncio
 import json
 import sys
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain.agents.middleware import AgentMiddleware
@@ -142,7 +143,7 @@ def _build_prompt(session_id: str | None) -> str:
 
 
 async def _write_todos(tools: dict[str, Any], session_id: str, todos: list[dict]) -> str:
-    return await tools["todo"].coroutine(todos=todos, session_id=session_id)
+    return await tool_coroutine(tools["todo"])(todos=todos, session_id=session_id)
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +286,7 @@ class TestTodolistFullPipeline:
 
         write_out = await _write_todos(tools, sid, plan)
         assert "Draft the design" in write_out
-        read_out = await tools["todo"].coroutine(action="read", session_id=sid)
+        read_out = await tool_coroutine(tools["todo"])(action="read", session_id=sid)
         read_back = json.loads(read_out)
         assert [t["content"] for t in read_back] == [t["content"] for t in plan]
 
@@ -381,7 +382,7 @@ class TestTodolistFullPipeline:
         assert "step-1" in str(excinfo.value)
         assert await todo_store.get_todos(sid) == []
 
-        resumed = await flow_tools["taskflow_resume"].coroutine(
+        resumed = await tool_coroutine(flow_tools["taskflow_resume"])(
             flow_id=flow_id, child_session_key=child, result="gate passed", session_id=sid
         )
         assert "TaskFlow resumed" in resumed
@@ -410,21 +411,24 @@ class TestTodolistFullPipeline:
         task = "Please implement the export pipeline and add tests for it."
 
         first = await middleware.abefore_model(
-            {"messages": [HumanMessage(content=task)], "session_id": sid}
+            cast(Any, {"messages": [HumanMessage(content=task)], "session_id": sid})
         )
         assert first is not None
         assert task_intent._TASK_STEERING_PROMPT in first["messages"][0].content
 
         later = await middleware.abefore_model(
-            {
-                "messages": [
-                    HumanMessage(content=task),
-                    HumanMessage(content=task_intent._TASK_STEERING_PROMPT),
-                    AIMessage(content="working"),
-                    HumanMessage(content="now also fix the import bug"),
-                ],
-                "session_id": sid,
-            }
+            cast(
+                Any,
+                {
+                    "messages": [
+                        HumanMessage(content=task),
+                        HumanMessage(content=task_intent._TASK_STEERING_PROMPT),
+                        AIMessage(content="working"),
+                        HumanMessage(content="now also fix the import bug"),
+                    ],
+                    "session_id": sid,
+                },
+            )
         )
         assert later is not None
         assert later["messages"][0].content == task_intent._TASK_STEERING_REMINDER
@@ -444,7 +448,7 @@ class TestTodolistFullPipeline:
             tools, sid, [{"content": "finish the report", "status": "pending", "priority": "high"}]
         )
 
-        result = await PlanContinuationEnforcer().aafter_agent({"session_id": sid})
+        result = await PlanContinuationEnforcer().aafter_agent(cast(Any, {"session_id": sid}))
 
         assert result is None
         assert len(spy_auto_turn) == 1
@@ -479,16 +483,16 @@ class TestTodolistFullPipeline:
 
         monkeypatch.setattr(dispatch_mod, "dispatch_child", fake_dispatch)
 
-        await flow_tools["taskflow_create"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_create"])(
             flow_id=flow_id, description="prompt flow", session_id=sid
         )
-        await flow_tools["taskflow_run_task"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_run_task"])(
             flow_id=flow_id, task="first", session_id=sid
         )
-        await flow_tools["taskflow_run_task"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_run_task"])(
             flow_id=flow_id, task="second", session_id=sid
         )
-        await flow_tools["taskflow_resume"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_resume"])(
             flow_id=flow_id,
             child_session_key="agent:main:subagent:first",
             result="first done",
@@ -564,10 +568,10 @@ class TestTodolistFullPipeline:
         monkeypatch.setattr(dispatch_mod, "dispatch_child", fake_dispatch)
 
         # A TaskFlow with one dispatched step gates todo B.
-        await flow_tools["taskflow_create"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_create"])(
             flow_id=flow_id, description="lifecycle flow", session_id=sid
         )
-        await flow_tools["taskflow_run_task"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_run_task"])(
             flow_id=flow_id, task="lifecycle step", session_id=sid
         )
 
@@ -598,7 +602,7 @@ class TestTodolistFullPipeline:
         assert (await todo_store.get_todos(sid))[1]["status"] == "pending"
 
         # Mark the step done via the real resume tool -> B completes.
-        await flow_tools["taskflow_resume"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_resume"])(
             flow_id=flow_id, child_session_key=child, result="lifecycle step done", session_id=sid
         )
         await _write_todos(tools, sid, plan)
@@ -623,20 +627,22 @@ class TestTodolistFullPipeline:
         # Every todo is done, but the flow it was tracking was never closed: the
         # plan gate still fires — for the FLOW, whose steps are all settled while
         # its status is still running (the todo half alone would have gone quiet).
-        await PlanContinuationEnforcer().aafter_agent({"session_id": sid})
+        await PlanContinuationEnforcer().aafter_agent(cast(Any, {"session_id": sid}))
         assert len(spy_auto_turn) == 1
         assert "still open" in spy_auto_turn[0][1].content
 
         # Close the flow -> the completed plan earns ONE final-verification
         # reminder; the next turn end (same plan) goes quiet.
         spy_auto_turn.clear()
-        finished = await flow_tools["taskflow_finish"].coroutine(flow_id=flow_id, session_id=sid)
+        finished = await tool_coroutine(flow_tools["taskflow_finish"])(
+            flow_id=flow_id, session_id=sid
+        )
         assert finished.startswith("TaskFlow finished"), finished
-        await PlanContinuationEnforcer().aafter_agent({"session_id": sid})
+        await PlanContinuationEnforcer().aafter_agent(cast(Any, {"session_id": sid}))
         assert len(spy_auto_turn) == 1
         assert "FINAL VERIFICATION CHECK" in spy_auto_turn[0][1].content
         spy_auto_turn.clear()
-        await PlanContinuationEnforcer().aafter_agent({"session_id": sid})
+        await PlanContinuationEnforcer().aafter_agent(cast(Any, {"session_id": sid}))
         assert spy_auto_turn == []
 
         print("\n[EVIDENCE test_e2e_full_lifecycle] final DB rows:")
@@ -699,8 +705,8 @@ class TestTodolistMiddlewareIntegration:
         await _write_todos(tools, sid, [{"content": "keep working", "status": "pending"}])
 
         enforcer = PlanContinuationEnforcer()
-        await enforcer.aafter_agent({"session_id": sid})
-        await enforcer.aafter_agent({"session_id": sid})
+        await enforcer.aafter_agent(cast(Any, {"session_id": sid}))
+        await enforcer.aafter_agent(cast(Any, {"session_id": sid}))
 
         assert len(spy_auto_turn) == 1
         assert _CONTINUATION_MARKER in spy_auto_turn[0][1].content
@@ -748,7 +754,10 @@ class TestTodolistMiddlewareIntegration:
         # Steering injected for the turn's task message.
         e7 = task_intent.TaskIntentMiddleware()
         out = await e7.abefore_model(
-            {"messages": [HumanMessage(content="implement the dashboard")], "session_id": sid}
+            cast(
+                Any,
+                {"messages": [HumanMessage(content="implement the dashboard")], "session_id": sid},
+            )
         )
         assert out is not None
         assert task_intent._TASK_STEERING_PROMPT in out["messages"][0].content
@@ -818,10 +827,10 @@ class TestTodolistPromptBlocks:
             encoding="utf-8",
         )
         # 3. taskflow
-        await flow_tools["taskflow_create"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_create"])(
             flow_id="e2e-all-flow", description="all blocks flow", session_id=sid
         )
-        await flow_tools["taskflow_run_task"].coroutine(
+        await tool_coroutine(flow_tools["taskflow_run_task"])(
             flow_id="e2e-all-flow", task="flow step", session_id=sid
         )
         # 4. continuity (previous session bound to the same channel)

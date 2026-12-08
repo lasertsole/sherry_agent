@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -128,12 +129,16 @@ def test_bridge_tool_replaces_terminal(monkeypatch: pytest.MonkeyPatch):
     original_tool = SafeShellTool()
     core._tools = [original_tool]
     try:
-        external_bench.install_terminal_bridge(FakeBridge())
+        # The bridge is duck-typed through exec/aexec only; cast the test double
+        # at the DockerBridge boundary.
+        external_bench.install_terminal_bridge(cast("Any", FakeBridge()))
         tool = core.get_agent_tools()[0]
 
         assert tool is not original_tool
         assert tool.name == "terminal"
-        assert tool.args_schema.__name__ == "SafeShellInput"
+        # BaseTool.args_schema is a union of type[BaseModel]/dict/None; the
+        # concrete terminal tool carries a Pydantic input class.
+        assert cast("Any", tool.args_schema).__name__ == "SafeShellInput"
         assert tool.metadata == {"idempotent": False, "side_effect_scope": "system"}
         assert tool.invoke({"commands": ["echo hi", "pwd"]}) == "exec:echo hi && pwd:120"
     finally:

@@ -24,9 +24,9 @@ for _path in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if _path not in sys.path:
         sys.path.insert(0, _path)
 
-from graph_rag import LightRAG, QueryParam  # noqa: E402
-from graph_rag.fts_shadow_index import EntitiesFtsIndex, merge_fts_vector  # noqa: E402
-from graph_rag.utils import EmbeddingFunc  # noqa: E402
+from graph_rag import LightRAG, QueryParam  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
+from graph_rag.fts_shadow_index import EntitiesFtsIndex, merge_fts_vector  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
+from graph_rag.utils import EmbeddingFunc  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
 pytestmark = [pytest.mark.unit]
 
@@ -318,15 +318,16 @@ def test_import_paths_resolve():
 
 
 def test_sys_modules_alias_raganything():
-    import raganything
+    import raganything  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
     vendored = importlib.import_module("graph_rag.raganything")
+    assert raganything.__file__ is not None and vendored.__file__ is not None
     assert Path(raganything.__file__).parent == Path(vendored.__file__).parent
     assert "RAGAnything" in dir(raganything)
 
 
 def test_sys_modules_alias_lightrag():
-    import lightrag
+    import lightrag  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
     graph_rag = importlib.import_module("graph_rag")
     assert lightrag is graph_rag
@@ -336,7 +337,7 @@ def test_sys_modules_alias_lightrag():
 
 @pytest.mark.asyncio
 async def test_lightrag_singleton_init(tmp_path, monkeypatch):
-    import graph_rag.sherry_adapter as adapter
+    import graph_rag.sherry_adapter as adapter  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
     from config.features import GRAPH_RAG_PATH
 
     monkeypatch.setattr(adapter, "SRC_DIR", tmp_path / "src")
@@ -358,7 +359,7 @@ async def test_lightrag_singleton_init(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_fts_disabled_e2e(tmp_path, monkeypatch):
     """get_lightrag() with the opt-in off wires a pure-vector entity store."""
-    import graph_rag.sherry_adapter as adapter
+    import graph_rag.sherry_adapter as adapter  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
     from config.features import GRAPH_RAG_PATH
 
     monkeypatch.setattr(adapter, "SRC_DIR", tmp_path / "src")

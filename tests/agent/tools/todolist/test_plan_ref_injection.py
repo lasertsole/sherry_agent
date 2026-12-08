@@ -7,6 +7,7 @@ Persistence uses the shared ``isolated_db`` fixture, state is an in-memory
 double, and the WS push seam returns "no websocket".
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import sys
 from pathlib import Path
 
@@ -134,7 +135,7 @@ class TestTodowritePlanRef:
         )
         monkeypatch.setattr(todowrite_module, "_reminded_sessions", {"sess-1"})
 
-        await _todowrite().coroutine(
+        await tool_coroutine(_todowrite())(
             todos=[{"content": "x"}],
             plan_ref="workspace/sessions/sess-1/plans/auth.md",
             session_id="sess-1",
@@ -157,7 +158,7 @@ class TestTodowritePlanRef:
         )
         monkeypatch.setattr(todowrite_module, "_reminded_sessions", {"sess-2"})
 
-        await _todowrite().coroutine(todos=[{"content": "x"}], session_id="sess-2")
+        await tool_coroutine(_todowrite())(todos=[{"content": "x"}], session_id="sess-2")
 
         assert calls == [("sess-2", [{"content": "x"}], None)]
 
@@ -171,7 +172,7 @@ class TestTodowritePlanRef:
         monkeypatch.setattr(service_module, "broadcast_to_session", _no_broadcast)
         monkeypatch.setattr(todowrite_module, "_reminded_sessions", {"sess-chain"})
 
-        await _todowrite().coroutine(
+        await tool_coroutine(_todowrite())(
             todos=[{"content": "chain", "position": 0}],
             plan_ref="workspace/sessions/sess-chain/plans/chain.md",
             session_id="sess-chain",
@@ -193,7 +194,7 @@ class TestTodowritePlanRef:
         monkeypatch.setattr(service_module, "broadcast_to_session", _no_broadcast)
         monkeypatch.setattr(todowrite_module, "_reminded_sessions", {"sess-keep"})
 
-        await _todowrite().coroutine(
+        await tool_coroutine(_todowrite())(
             todos=[{"content": "keep", "position": 0}], session_id="sess-keep"
         )
 

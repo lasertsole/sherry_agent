@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from agent.tools.subagent.announce.completion_message import (
@@ -12,14 +10,23 @@ from agent.tools.subagent.announce.completion_message import (
     STATUS_INTERRUPTED,
 )
 from agent.tools.subagent.announce.delivery import _resolve_builder_status
-from agent.tools.subagent.types.registry import RunOutcome, RunOutcomeStatus
+from agent.tools.subagent.types.registry import (
+    ExecutionState,
+    RunOutcome,
+    RunOutcomeStatus,
+    SubagentRunRecord,
+)
 
 pytestmark = [pytest.mark.unit]
 
 
-def _run(status: RunOutcomeStatus, error: str | None = None):
-    return SimpleNamespace(
-        execution=SimpleNamespace(outcome=RunOutcome(status=status, error=error))
+def _run(status: RunOutcomeStatus, error: str | None = None) -> SubagentRunRecord:
+    return SubagentRunRecord(
+        run_id="run-1",
+        requester_session_key="agent:main:session:user1",
+        child_session_key="agent:main:subagent:c1",
+        task="test task",
+        execution=ExecutionState(outcome=RunOutcome(status=status, error=error)),
     )
 
 

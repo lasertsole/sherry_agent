@@ -18,6 +18,7 @@ Blocked dependents are seeded directly into state because ``depends_on`` on
 contract independently.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import sys
 
 import pytest
@@ -73,10 +74,12 @@ async def _seed_step(
 
 
 async def _create_dispatched(tools: dict, flow_id: str, step_key: str, task: str) -> None:
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id=flow_id, description="dag probe"
     )
-    await tools["taskflow_run_task"].coroutine(flow_id=flow_id, task=task, session_id=_SESSION)
+    await tool_coroutine(tools["taskflow_run_task"])(
+        flow_id=flow_id, task=task, session_id=_SESSION
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -92,7 +95,7 @@ async def test_resume_marks_dispatched_step_done(isolated_db, monkeypatch: pytes
     tools = _tools()
     await _create_dispatched(tools, "flow-1", "agent:main:subagent:child-1", "step one")
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -131,7 +134,7 @@ async def test_resume_unlocks_dependent_and_reports_id(
         depends_on=["step-1"],
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -172,7 +175,7 @@ async def test_dependent_with_incomplete_dep_stays_blocked(
     )
     tools = _tools()
     await _create_dispatched(tools, "flow-1", "agent:main:subagent:child-1", "step one")
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="step two", session_id=_SESSION
     )
     await _seed_step(
@@ -183,7 +186,7 @@ async def test_dependent_with_incomplete_dep_stays_blocked(
         depends_on=["step-1", "step-2"],
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -219,11 +222,11 @@ async def test_partial_completion_leaves_sibling_dispatched(
     monkeypatch.setattr(taskflow_dispatch_module, "dispatch_child", fake_dispatch)
     tools = _tools()
     await _create_dispatched(tools, "flow-1", "agent:main:subagent:child-1", "step one")
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="step two", session_id=_SESSION
     )
 
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -262,7 +265,7 @@ async def test_duplicate_resume_is_byte_identical_noop(
         depends_on=["step-1"],
     )
 
-    first = await tools["taskflow_resume"].coroutine(
+    first = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",
@@ -274,7 +277,7 @@ async def test_duplicate_resume_is_byte_identical_noop(
     # create + run + seed + resume + the auto-dispatch's step write
     assert flow_after_first["expected_revision"] == 5
 
-    second = await tools["taskflow_resume"].coroutine(
+    second = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="agent:main:subagent:child-1",

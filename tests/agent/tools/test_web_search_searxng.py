@@ -8,7 +8,8 @@ asserted on the client that was constructed.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
+
 
 import httpx
 import pytest
@@ -60,8 +61,8 @@ class _FakeClient:
     def get(self, url: str, **kwargs: Any) -> _FakeResponse:
         type(self).last_get = {"url": url, **kwargs}
         if isinstance(type(self).response, Exception):
-            raise type(self).response
-        return type(self).response
+            raise cast(Any, type(self).response)
+        return cast(Any, type(self).response)
 
 
 @pytest.fixture(autouse=True)

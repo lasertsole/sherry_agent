@@ -28,11 +28,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "scripts" / "checks" / "type_debt_baseline.json"
 
-# Product trees the ratchet owns, one first path segment each. The measured set
-# is EXACTLY these roots: a whole-repo basedpyright pass crawls skills/evals/
-# scripts and takes ~1 h on the PRoot dev host, while the product trees finish
-# in minutes. tests/ is deliberately absent — its 3,031-diagnostic burn-down is
-# a separate handover plan — and docs/vendor hold no analyzed Python.
+# Trees the ratchet owns, one first path segment each. The measured set is
+# EXACTLY these roots: a whole-repo basedpyright pass crawls skills/evals/
+# scripts and takes ~1 h on the PRoot dev host, while these trees finish in
+# minutes. tests/ joined on 2026-12-08 once its 3,083-diagnostic burn-down
+# reached zero (see the now-deleted type-debt plan); docs/vendor hold no
+# analyzed Python.
 TRACKED = (
     "agent",
     "models",
@@ -45,6 +46,7 @@ TRACKED = (
     "channels",
     "plugins",
     "superagent",
+    "tests",
 )
 _TRACKED = set(TRACKED)
 

@@ -5,6 +5,8 @@ tests pin the persistence layer that mirrors them into ``state_register_db``
 and rehydrates them on first access in a new process.
 """
 
+from tests.agent.middlewares._typing import as_state
+
 import uuid
 from types import SimpleNamespace
 
@@ -97,7 +99,7 @@ def _make_request(messages, session_id, model):
     return ModelRequest(
         model=model,
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 

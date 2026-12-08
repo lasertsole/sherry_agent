@@ -18,6 +18,7 @@ from types import SimpleNamespace
 import pytest
 
 from server.trigger.http import subagent as subagent_http
+from tests.server.conftest import http_response
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
@@ -41,7 +42,7 @@ def _payload(response) -> dict:
 
 
 def test_missing_session_and_run_id_is_a_structured_400():
-    response = asyncio.run(subagent_http.get_subagent_runs_handler(_FakeRequest()))
+    response = http_response(subagent_http.get_subagent_runs_handler(_FakeRequest()))
     assert response.status_code == 400
     body = _payload(response)
     assert body["success"] is False
@@ -62,7 +63,7 @@ def test_session_scoped_query_canonicalizes_a_bare_session_id(monkeypatch):
         return []
 
     monkeypatch.setattr(subagent_http.queries, "list_descendant_runs", fake_list_readonly)
-    response = asyncio.run(
+    response = http_response(
         subagent_http.get_subagent_runs_handler(_FakeRequest({"session_id": "default"}))
     )
 
@@ -96,7 +97,7 @@ def test_controller_scope_reads_the_controller_view(monkeypatch):
         "list_runs_for_controller",
         lambda session_id: seen.append(session_id) or [],
     )
-    response = asyncio.run(
+    response = http_response(
         subagent_http.get_subagent_runs_handler(
             _FakeRequest({"session_id": "default", "scope": "controller"})
         )

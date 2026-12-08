@@ -5,6 +5,8 @@
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 import base64
@@ -297,7 +299,7 @@ def cron_svc(tmp_path, monkeypatch):
                 else at_ms
             ),
         )
-        svc._store.jobs.append(job)
+        as_any(svc._store).jobs.append(job)
         svc._save_store()
         return job
 
@@ -401,7 +403,7 @@ class TestUC09MultimodalFlow:
         saved = list((src / "uc09" / "artifacts").glob("*.png"))
         assert len(saved) == 1
         # Prompt injection
-        text_block = msg.content[0]["text"]
+        text_block = as_any(msg).content[0]["text"]
         assert "image_to_text" in text_block and "1 image(s)" in text_block
         # Persisted reference in kwargs (resolved by the client through /artifacts)
         assert msg.additional_kwargs["images"] == [f"sherry-artifact://uc09/{saved[0].name}"]
@@ -421,8 +423,8 @@ class TestUC09MultimodalFlow:
 
         # The checkpoint keeps its media; wrap_model_call projects the request
         # against the byte budget (see media_pipeline/test_history_budget.py).
-        assert [item["type"] for item in old.content] == ["text", "image_url"]
-        assert current.content[0]["type"] == "text"
+        assert [as_any(item)["type"] for item in old.content] == ["text", "image_url"]
+        assert as_any(current).content[0]["type"] == "text"
 
     def test_expired_temp_files_cleaned(self, mm):
         mw, src = mm
@@ -500,10 +502,10 @@ class TestUC11BudgetExhaustion:
             calls.append(1)
             return "MODEL_RESPONSE"
 
-        assert mw.wrap_model_call(req, handler) == "MODEL_RESPONSE"
-        assert mw.wrap_model_call(req, handler) == "MODEL_RESPONSE"
+        assert mw.wrap_model_call(as_any(req), as_any(handler)) == "MODEL_RESPONSE"
+        assert mw.wrap_model_call(as_any(req), as_any(handler)) == "MODEL_RESPONSE"
 
-        terminal = mw.wrap_model_call(req, handler)
+        terminal = mw.wrap_model_call(as_any(req), as_any(handler))
         assert isinstance(terminal, AIMessage), "预算耗尽必须返回终态消息"
         assert calls == [1, 1], "耗尽后 handler 不再调用"
         assert "exhausted" in terminal.content
@@ -516,10 +518,12 @@ class TestUC11BudgetExhaustion:
         req = SimpleNamespace(state=state)
         mw.before_agent(state, None)
 
-        assert isinstance(mw.wrap_model_call(req, lambda r: "R1"), AIMessage) is False
+        assert (
+            isinstance(mw.wrap_model_call(as_any(req), as_any(lambda r: "R1")), AIMessage) is False
+        )
 
         mw.before_agent(state, None)  # new turn resets the budget
-        assert mw.wrap_model_call(req, lambda r: "R2") == "R2"
+        assert mw.wrap_model_call(as_any(req), as_any(lambda r: "R2")) == "R2"
 
 
 # ---------------------------------------------------------------------------
@@ -546,16 +550,18 @@ class TestUC12GuardrailsEscalation:
             return ToolMessage(content="boom", status="error", tool_call_id="c1", name="terminal")
 
         # Failure x1: pass through
-        r1 = mw.wrap_tool_call(request, failing_handler)
+        r1 = mw.wrap_tool_call(as_any(request), failing_handler)
         assert r1.content == "boom"
         # Failure x2: WARN (warning appended)
-        r2 = mw.wrap_tool_call(request, failing_handler)
+        r2 = mw.wrap_tool_call(as_any(request), failing_handler)
         assert "boom" in r2.content and len(r2.content) > len("boom")
         # Failures reach the block threshold: pre-check intercepts, handler no longer called
         for _ in range(3):
-            mw.wrap_tool_call(request, failing_handler)
+            mw.wrap_tool_call(as_any(request), failing_handler)
         called = []
-        r6 = mw.wrap_tool_call(request, lambda r: called.append(1) or ToolMessage(content="ran"))
+        r6 = mw.wrap_tool_call(
+            as_any(request), lambda r: called.append(1) or ToolMessage(content="ran")
+        )
         assert called == [], "BLOCK 后必须预检拦截"
         assert r6.status == "error"
 
@@ -584,7 +590,7 @@ class TestUC13RepetitionGuard:
             "messages",
             (AIMessageChunk(content=content), {"langgraph_node": "model"}),
         )
-        wrapper = RepetitionGuardWrapper(TestUC13RepetitionGuard._StreamGraph([chunk]))
+        wrapper = RepetitionGuardWrapper(as_any(TestUC13RepetitionGuard)._StreamGraph([chunk]))
         out = []
 
         async def run():
@@ -637,7 +643,7 @@ class TestUC14HeartbeatKill:
 
         req = SimpleNamespace(state={"session_id": session})
         with pytest.raises(HeartbeatTimeoutError):
-            hw.wrap_model_call(req, lambda r: "SHOULD_NOT_RUN")
+            hw.wrap_model_call(as_any(req), as_any(lambda r: "SHOULD_NOT_RUN"))
 
     def test_progress_resets_stale_counter(self, monkeypatch):
         from agent.middlewares.heartbeat_staleness.core import HeartbeatStaleness

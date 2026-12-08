@@ -23,6 +23,7 @@ import time
 from collections.abc import Iterator
 
 import pytest
+from langchain_openai import ChatOpenAI
 from openai import APITimeoutError
 
 from config.features import LLM_CLIENT_DEFAULTS
@@ -98,6 +99,7 @@ def test_stalled_aux_call_fails_bounded_with_configured_timeout(monkeypatch) -> 
         _configure_remote_aux(monkeypatch, port)
         model = build_auxiliary_llm()
         # A non-default value proves the registry key reaches the client.
+        assert isinstance(model.inner, ChatOpenAI)
         assert model.inner.request_timeout == _AUX_TIMEOUT_SECONDS
 
         started = time.monotonic()

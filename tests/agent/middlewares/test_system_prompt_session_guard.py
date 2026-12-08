@@ -8,6 +8,8 @@ before streaming anything (user-visible: no reply bubbles in the client
 chat). These tests lock the wiring in at the real middleware entry point.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import uuid
 
 import pytest
@@ -27,9 +29,9 @@ class _StubModel:
 
 def _request(state: dict) -> ModelRequest:
     return ModelRequest(
-        model=_StubModel(),
+        model=as_any(_StubModel)(),
         messages=[HumanMessage(content="q")],
-        state=state,
+        state=as_state(state),
     )
 
 
@@ -46,7 +48,7 @@ class TestSystemPromptSessionGuard:
             return AIMessage(content="ok")
 
         with pytest.raises(RuntimeError, match="Not pass session_id"):
-            system_prompt_injection.wrap_model_call(request, handler)
+            system_prompt_injection.wrap_model_call(request, as_any(handler))
 
     def test_session_id_reaches_handler(self):
         sid = "guard-" + uuid.uuid4().hex
@@ -58,7 +60,7 @@ class TestSystemPromptSessionGuard:
             return AIMessage(content="ok")
 
         try:
-            system_prompt_injection.wrap_model_call(_request({"session_id": sid}), handler)
+            system_prompt_injection.wrap_model_call(_request({"session_id": sid}), as_any(handler))
         finally:
             state_register_mem.clear_session(sid)
 

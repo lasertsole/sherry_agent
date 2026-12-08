@@ -53,10 +53,11 @@ import contextlib
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain.agents import create_agent
+from langchain_core.language_models import BaseChatModel
 from langchain.agents.middleware import AgentState
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
@@ -114,7 +115,7 @@ def _middleware(path: Path) -> HumanInTheLoop:
 
 def _graph(hitl: HumanInTheLoop) -> Any:
     return create_agent(
-        model=build_main_llm(),
+        model=cast("BaseChatModel", build_main_llm()),
         state_schema=_HarnessState,
         checkpointer=MemorySaver(),
         tools=[approval_probe],

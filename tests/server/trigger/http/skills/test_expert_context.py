@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-import asyncio
-
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http.skills import catalog
 
@@ -40,7 +40,7 @@ def test_list_skills_passes_expert_id_to_the_scanner(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr(catalog, "scan_skills", _scan)
 
-    response = asyncio.run(catalog.list_skills_handler(_Request({"expert_id": "researcher"})))
+    response = http_response(catalog.list_skills_handler(_Request({"expert_id": "researcher"})))
 
     assert calls == ["researcher"]
     assert _payload(response)["skills"][0]["name"] == "private"
@@ -52,6 +52,6 @@ def test_invalid_expert_id_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(catalog, "scan_skills", _scan)
 
-    response = asyncio.run(catalog.list_skills_handler(_Request({"expert_id": "../../etc"})))
+    response = http_response(catalog.list_skills_handler(_Request({"expert_id": "../../etc"})))
 
     assert int(response.status_code) == 400

@@ -1,6 +1,8 @@
 """Session token budget middleware: short-circuit, accumulation, events."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from types import SimpleNamespace
 from typing import Any
@@ -91,7 +93,7 @@ async def test_no_cap_passes_through_and_accumulates(registers, events):
         called.append(True)
         return _ai(input_tokens=100, output_tokens=50)
 
-    result = await TokenBudget().awrap_model_call(_request(), handler)
+    result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     assert isinstance(result, AIMessage) and called == [True]
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 150
@@ -112,7 +114,7 @@ async def test_exhausted_cap_short_circuits_without_calling_the_model(registers,
         called.append(True)
         return _ai(input_tokens=1, output_tokens=1)
 
-    result = await TokenBudget().awrap_model_call(_request(), handler)
+    result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     assert isinstance(result, AIMessage)
     assert "Token budget exhausted" in result.content
@@ -128,7 +130,7 @@ async def test_provider_cost_is_used_verbatim(registers, events):
     async def handler(_request):
         return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 0.0123})
 
-    await TokenBudget().awrap_model_call(_request(), handler)
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_COST) == pytest.approx(0.0123)
 
@@ -144,7 +146,7 @@ async def test_provider_prompt_plus_completion_cost_is_summed(registers, events)
             usage_extra={"prompt_cost": 0.005, "completion_cost": 0.003},
         )
 
-    await TokenBudget().awrap_model_call(_request(), handler)
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_COST) == pytest.approx(0.008)
 
@@ -158,8 +160,8 @@ async def test_warning_fires_once_at_threshold(registers, events):
     async def handler(_request):
         return _ai(input_tokens=50, output_tokens=0)
 
-    await TokenBudget().awrap_model_call(_request(), handler)
-    await TokenBudget().awrap_model_call(_request(), handler)
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     warnings = [event for event in events if event[1] == BUDGET_WARNING_EVENT]
     assert len(warnings) == 1
@@ -176,8 +178,8 @@ async def test_limited_latch_fires_once(registers, events):
     async def handler(_request):
         return _ai(input_tokens=100, output_tokens=0)
 
-    await TokenBudget().awrap_model_call(_request(), handler)
-    await TokenBudget().awrap_model_call(_request(), handler)
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
     limited = [event for event in events if event[1] == BUDGET_LIMITED_EVENT]
     assert len(limited) == 1
@@ -215,7 +217,7 @@ class TestCacheAwareCost:
             usage_extra={"input_token_details": {"cache_read": 9000}},
         )
 
-        cost = budget_core._cost_delta(message, message.usage_metadata, 1000, 100)
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 1000, 100)
 
         # 1000 uncached @3 + 9000 cached @0.3 + 100 out @15
         assert cost == pytest.approx((1000 * 3.0 + 9000 * 0.3 + 100 * 15.0) / 1_000_000)
@@ -228,7 +230,7 @@ class TestCacheAwareCost:
             usage_extra={"input_token_details": {"cache_creation": 10000}},
         )
 
-        cost = budget_core._cost_delta(message, message.usage_metadata, 0, 0)
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 0, 0)
 
         assert cost == pytest.approx(10000 * 3.75 / 1_000_000)
 
@@ -241,8 +243,10 @@ class TestCacheAwareCost:
         )
         all_fresh = _ai(input_tokens=10000, output_tokens=100, model="claude-sonnet-4")
 
-        cached_cost = budget_core._cost_delta(cached, cached.usage_metadata, 1000, 100)
-        fresh_cost = budget_core._cost_delta(all_fresh, all_fresh.usage_metadata, 10000, 100)
+        cached_cost = budget_core._cost_delta(cached, as_any(cached).usage_metadata, 1000, 100)
+        fresh_cost = budget_core._cost_delta(
+            all_fresh, as_any(all_fresh).usage_metadata, 10000, 100
+        )
 
         assert cached_cost < fresh_cost
 
@@ -264,7 +268,7 @@ class TestCacheAwareCost:
             usage_extra={"input_token_details": {"cache_read": 9000}},
         )
 
-        cost = budget_core._cost_delta(message, message.usage_metadata, 1000, 0)
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 1000, 0)
 
         # Cached tokens fall back to the input rate: no invented discount.
         assert cost == pytest.approx((1000 * 3.0 + 9000 * 3.0) / 1_000_000)
@@ -279,7 +283,7 @@ class TestCacheAwareCost:
         )
         message.response_metadata["usage"] = {"prompt_tokens": 10000, "cached_tokens": 9000}
 
-        cost = budget_core._cost_delta(message, message.usage_metadata, 10000, 0)
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 10000, 0)
 
         # 1000 uncached @3 + 9000 cached @0.3 — not 10000 uncached.
         assert cost == pytest.approx((1000 * 3.0 + 9000 * 0.3) / 1_000_000)
@@ -296,7 +300,7 @@ class TestCacheAwareCost:
                 usage_extra={"input_token_details": {"cache_read": 9000}},
             )
 
-        await TokenBudget().awrap_model_call(_request(), handler)
+        await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
         assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_COST) == pytest.approx(
             (1000 * 3.0 + 9000 * 0.3) / 1_000_000
@@ -363,9 +367,9 @@ class TestInheritedDefaultCap:
             called.append(True)
             return _ai(input_tokens=1, output_tokens=1)
 
-        result = await TokenBudget().awrap_model_call(_request(), handler)
+        result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
-        assert "Token budget exhausted" in result.content
+        assert "Token budget exhausted" in as_any(result).content
         assert called == []
         assert events and events[0][2]["cap"] == 1000
 
@@ -381,9 +385,9 @@ class TestInheritedDefaultCap:
         async def handler(_request):
             return _ai(input_tokens=5, output_tokens=5)
 
-        result = await TokenBudget().awrap_model_call(_request(), handler)
+        result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
 
-        assert result.content == "ok", "no budget message: the session is unlimited"
+        assert as_any(result).content == "ok", "no budget message: the session is unlimited"
         assert events == []
 
 
@@ -396,14 +400,14 @@ CHILD = "agent:main:subagent:token-budget-test"
 async def test_per_turn_counters_reset_and_include_main(registers):
     mem, _db = registers
     budget = TokenBudget()
-    budget._before_agent_impl({"session_id": SESSION})
+    budget._before_agent_impl(as_state({"session_id": SESSION}))
     turn_id = mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_ID)
     assert isinstance(turn_id, str) and turn_id
 
     async def handler(_request):
         return _ai(input_tokens=100, output_tokens=50)
 
-    await budget.awrap_model_call(_request(), handler)
+    await budget.awrap_model_call(_request(), as_any(handler))
 
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED) == 150
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_MAIN_USED) == 150
@@ -411,7 +415,7 @@ async def test_per_turn_counters_reset_and_include_main(registers):
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 150
 
     # A new turn resets the turn counters but keeps the session total.
-    budget._before_agent_impl({"session_id": SESSION})
+    budget._before_agent_impl(as_state({"session_id": SESSION}))
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED) == 0
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 150
 
@@ -421,7 +425,7 @@ async def test_turn_cap_short_circuits_without_calling_the_model(registers):
     mem, _db = registers
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_TURN_CAP, 100)
     budget = TokenBudget()
-    budget._before_agent_impl({"session_id": SESSION})
+    budget._before_agent_impl(as_state({"session_id": SESSION}))
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED, 100)
     called: list[bool] = []
 
@@ -429,7 +433,7 @@ async def test_turn_cap_short_circuits_without_calling_the_model(registers):
         called.append(True)
         return _ai(input_tokens=1, output_tokens=1)
 
-    result = await budget.awrap_model_call(_request(), handler)
+    result = await budget.awrap_model_call(_request(), as_any(handler))
 
     assert isinstance(result, AIMessage)
     assert "Turn token budget exhausted" in result.content
@@ -453,10 +457,10 @@ async def test_child_usage_is_attributed_to_the_parent_turn(registers):
         return _ai(input_tokens=200, output_tokens=100)
 
     result = await ChildTokenBudget().awrap_model_call(
-        SimpleNamespace(state={"session_id": CHILD}), handler
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler)
     )
 
-    assert result.content == "ok"
+    assert as_any(result).content == "ok"
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 300
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED) == 300
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_MAIN_USED) == 0
@@ -468,7 +472,9 @@ async def test_child_usage_is_attributed_to_the_parent_turn(registers):
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED, 0)
     mem.set_state(SESSION, StateKey.TOKEN_BUDGET_TURN_CHILD_USED, 0)
 
-    await ChildTokenBudget().awrap_model_call(SimpleNamespace(state={"session_id": CHILD}), handler)
+    await ChildTokenBudget().awrap_model_call(
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler)
+    )
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 600
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_USED) == 0
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_CHILD_USED) == 0
@@ -496,7 +502,7 @@ async def test_every_nesting_level_rolls_up_to_the_root_turn(registers):
 
     for child in (CHILD, GRANDCHILD, GREAT_GRANDCHILD):
         await ChildTokenBudget().awrap_model_call(
-            SimpleNamespace(state={"session_id": child}), handler
+            as_any(SimpleNamespace)(state={"session_id": child}), as_any(handler)
         )
 
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 500
@@ -524,7 +530,7 @@ async def test_grandchild_is_cut_off_by_the_root_turn_cap(registers):
         return _ai(input_tokens=1, output_tokens=1)
 
     result = await ChildTokenBudget().awrap_model_call(
-        SimpleNamespace(state={"session_id": GRANDCHILD}), handler
+        as_any(SimpleNamespace)(state={"session_id": GRANDCHILD}), as_any(handler)
     )
 
     assert isinstance(result, AIMessage)

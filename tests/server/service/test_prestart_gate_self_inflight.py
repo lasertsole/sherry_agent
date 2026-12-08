@@ -252,11 +252,14 @@ async def test_prestart_gate_still_abandons_on_answering(monkeypatch):
         at, "async_generate", _fake_generate(calls, started, None, finished, cancelled)
     )
 
+    register = _FakeStateRegister()
+    monkeypatch.setattr(ss, "_get_state_register", lambda: register)
+
     result = await at.maybe_trigger_auto_turn("sess-7b-ans", _injection())
     assert result.outcome == at.AutoTurnOutcome.TRIGGERED
     task = at._INFLIGHT["sess-7b-ans"]
 
-    ss._get_state_register().answering["sess-7b-ans"] = True
+    register.answering["sess-7b-ans"] = True
     await _wait_finished(task)
     assert not started.is_set(), "generate started despite a live answering flag at the gate"
     assert not calls, "turn input reached the model despite a live answering flag at the gate"

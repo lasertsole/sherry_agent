@@ -40,6 +40,7 @@ async def test_the_marker_stamps_the_wait_payload_but_not_updated_at(isolated_db
     stale = await sweeper._scan_stale_waiting_taskflows()
 
     after = await store_sqlite.get_flow("flow-wait", _SESSION)
+    assert after is not None
     assert stale == 1
     assert after is not None
     assert after["wait"]["stale_detected_at"] is not None

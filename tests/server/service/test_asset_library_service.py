@@ -30,7 +30,9 @@ def test_add_lists_and_gets_a_skill(repo) -> None:
     assert manifest["version"] == "1.0.0"
     assert manifest["source_expert_id"] == "researcher"
     assert svc.list_skills()[0]["name"] == "demo"
-    assert svc.get_skill("demo")["skill_md"].startswith("---")
+    skill = svc.get_skill("demo")
+    assert skill is not None
+    assert skill["skill_md"].startswith("---")
 
 
 def test_duplicate_conflicts_then_bumps_patch(repo) -> None:

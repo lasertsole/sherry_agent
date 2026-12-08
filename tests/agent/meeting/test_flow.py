@@ -6,10 +6,12 @@ stage machine, the persistence calls and the round budget, not the model.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
 from agent.meeting.flow import run_meeting
-from agent.meeting.models import MeetingParticipant, MeetingTurnDecision
+from agent.meeting.models import MeetingParticipant, MeetingPhase, MeetingTurnDecision
 
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio]
 
@@ -24,22 +26,34 @@ PARTICIPANTS = [
 ]
 
 
-def _fake_selector(order: list[str | None]):
+class _FakeSelector:
     """A selector that walks a scripted speaker list, then converges."""
-    calls: list[dict] = []
 
-    def selector(history, participants):
-        calls.append({"history_len": len(history), "participants": len(participants)})
-        if not order:
+    def __init__(self, order: list[str | None]) -> None:
+        self.order = order
+        self.calls: list[dict[str, Any]] = []
+
+    def __call__(
+        self, history: list[dict[str, Any]], participants: list[dict[str, Any]]
+    ) -> MeetingTurnDecision:
+        self.calls.append({"history_len": len(history), "participants": len(participants)})
+        if not self.order:
             return MeetingTurnDecision(reason="converged")
         return MeetingTurnDecision(
-            next_speaker_id=order.pop(0),
-            reason=f"turn {len(calls)}",
-            execution_plan=[{"id": "p1", "allowedAgentIds": order.copy(), "prerequisites": []}],
+            next_speaker_id=self.order.pop(0),
+            reason=f"turn {len(self.calls)}",
+            execution_plan=[
+                MeetingPhase(
+                    id="p1",
+                    allowed_agent_ids=[s for s in self.order if s is not None],
+                    prerequisites=[],
+                )
+            ],
         )
 
-    selector.calls = calls
-    return selector
+
+def _fake_selector(order: list[str | None]) -> _FakeSelector:
+    return _FakeSelector(order)
 
 
 def _fake_speaker(statements: dict[str, list[str]]):

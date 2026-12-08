@@ -36,16 +36,19 @@ re-runnable, no web search.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 import asyncio
 import contextlib
 import json
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol, cast
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 import agent.core as agent_core
@@ -58,6 +61,12 @@ from pub.func.build_agent_config import build_agent_config
 from runtime import clear_all_register_sessions
 
 pytestmark = [pytest.mark.llm_e2e, pytest.mark.system, pytest.mark.timeout(900)]
+
+
+class _AsyncTool(Protocol):
+    """LangChain ``BaseTool`` sets ``coroutine`` dynamically; expose it to type checking."""
+
+    coroutine: Callable[..., Awaitable[Any]]
 
 
 # The expectation a step can carry: the child must answer with a JSON object
@@ -194,7 +203,9 @@ async def _real_graph() -> Any:
     return await agent_core.built_agent(temperature=0.0)
 
 
-async def _invoke_with_retry(graph: Any, payload: dict, config: dict, attempts: int = 2) -> dict:
+async def _invoke_with_retry(
+    graph: Any, payload: dict, config: RunnableConfig, attempts: int = 2
+) -> dict:
     """One network-error retry, per the e2e discipline (no silent skips)."""
     for attempt in range(1, attempts + 1):
         try:
@@ -403,7 +414,7 @@ async def test_schema_gate_then_binding_reaches_real_child(
     flow_env: Path, clean_subagent_registry
 ) -> None:
     await _real_graph()  # real spawn needs the same assembly as case 1
-    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    tools = cast("dict[str, _AsyncTool]", {t.name: t for t in build_legacy_taskflow_tools()})
     resume = tools["taskflow_resume"]
     run_task = tools["taskflow_run_task"]
     marker = f"mk-{uuid.uuid4().hex[:8]}"

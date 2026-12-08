@@ -13,6 +13,7 @@ from loguru import logger
 
 from agent.tools.subagent.spawn.core import spawn_subagent_direct, SpawnResult
 from agent.tools.subagent.registry import get_run
+from agent.tools.subagent.types.registry import SubagentRunRecord
 
 
 # ── Fixtures ─────────────────────────────────────────────────────────────────
@@ -35,7 +36,7 @@ async def _poll_run(
     run_id: str,
     timeout: float = 180.0,
     interval: float = 1.0,
-) -> dict:
+) -> SubagentRunRecord:
     """Poll registry until the run reaches TERMINAL state, then return the record.
 
     Raises TimeoutError if the run doesn't complete within *timeout* seconds.
@@ -199,6 +200,7 @@ async def test_spawn_direct_custom_tools_disabled():
     )
 
     assert result.status == "accepted"
+    assert result.run_id is not None
     run = await _poll_run(result.run_id, timeout=120.0)
     from agent.tools.subagent.types.registry import RunOutcomeStatus
 
@@ -248,15 +250,18 @@ async def test_spawn_direct_concurrent_tasks():
             run_timeout_seconds=180.0,
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         results.append(result)
 
     # Wait for all concurrently
     deadlines = {}
     for r in results:
+        assert r.run_id is not None
         deadlines[r.run_id] = asyncio.get_event_loop().time() + 180.0
 
     completed = 0
     for r in results:
+        assert r.run_id is not None
         try:
             run = await _poll_run(r.run_id, timeout=180.0)
             from agent.tools.subagent.types.registry import RunOutcomeStatus

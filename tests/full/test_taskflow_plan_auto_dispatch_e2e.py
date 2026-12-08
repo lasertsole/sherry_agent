@@ -19,7 +19,9 @@ import asyncio
 import contextlib
 import shutil
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any, Protocol, cast
 
 import pytest
 
@@ -32,6 +34,13 @@ from context_engine import delete_messages_by_session
 from runtime import clear_all_register_sessions
 
 pytestmark = [pytest.mark.llm_e2e, pytest.mark.system, pytest.mark.timeout(600)]
+
+
+class _AsyncTool(Protocol):
+    """LangChain ``BaseTool`` sets ``coroutine`` dynamically; expose it to type checking."""
+
+    coroutine: Callable[..., Awaitable[Any]]
+
 
 _SESSION = f"e2e-plan-auto-{uuid.uuid4().hex[:8]}"
 _FLOW_ID = "flow-e2e-plan-auto"
@@ -92,7 +101,7 @@ async def test_live_plan_auto_dispatches_initial_ready_siblings(
 ) -> None:
     agent_core.init()
     try:
-        out = await taskflow_plan.coroutine(
+        out = await cast("_AsyncTool", taskflow_plan).coroutine(
             goal=(
                 "Answer two INDEPENDENT questions as two steps with NO depends_on between "
                 "them: (a) 2+2 and (b) the capital of France. Each step answers directly "

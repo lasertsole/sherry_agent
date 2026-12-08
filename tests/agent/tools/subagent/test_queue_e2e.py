@@ -48,7 +48,7 @@ import json
 import sqlite3
 import sys
 import time
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain.agents import create_agent
@@ -70,6 +70,7 @@ from agent.tools.subagent.registry.pending_injections import (
     PendingInjectionStatus,
     PendingInjectionStore,
 )
+from agent.tools.subagent.types.registry import SubagentRunRecord
 from context_engine.store import core as mes_store_core
 from context_engine.store.db import build_schema_v1 as mes_build_schema
 from pub.func.build_agent_config import build_agent_config
@@ -104,7 +105,9 @@ def _find_dangling_tool_calls(messages: list) -> dict[str, str]:
             for tc in m.tool_calls or []:
                 pending[str(tc.get("id"))] = str(tc.get("name"))
         elif isinstance(m, ToolMessage):
-            pending.pop(getattr(m, "tool_call_id", None), None)
+            tool_call_id = getattr(m, "tool_call_id", None)
+            if isinstance(tool_call_id, str):
+                pending.pop(tool_call_id, None)
     return pending
 
 
@@ -160,7 +163,7 @@ class _ScriptedStreamModel(BaseChatModel):
                 )
             )
             if run_manager is not None:
-                run_manager.on_llm_new_token("", chunk=chunk)
+                await run_manager.on_llm_new_token("", chunk=chunk)
             yield chunk
             # A tool-call turn ends the stream: the super-step commits the
             # AIMessage(tool_calls) and the graph routes into the tools node.
@@ -170,7 +173,7 @@ class _ScriptedStreamModel(BaseChatModel):
         if hold is not None:
             first = ChatGenerationChunk(message=AIMessageChunk(content="partial-"))
             if run_manager is not None:
-                run_manager.on_llm_new_token("partial-", chunk=first)
+                await run_manager.on_llm_new_token("partial-", chunk=first)
             yield first
             reached = self.reached.get(idx)
             if reached is not None:
@@ -180,7 +183,7 @@ class _ScriptedStreamModel(BaseChatModel):
         text = self.texts[idx] if idx < len(self.texts) else f"reply-{idx}"
         chunk = ChatGenerationChunk(message=AIMessageChunk(content=text))
         if run_manager is not None:
-            run_manager.on_llm_new_token(text, chunk=chunk)
+            await run_manager.on_llm_new_token(text, chunk=chunk)
         yield chunk
 
 
@@ -283,7 +286,8 @@ def _build_graph(
 
 
 def _thread_of(sid: str) -> str:
-    return build_agent_config(sid)["configurable"]["thread_id"]
+    configurable = build_agent_config(sid).get("configurable") or {}
+    return configurable["thread_id"]
 
 
 from types import SimpleNamespace  # noqa: E402
@@ -645,8 +649,9 @@ async def test_ac6_cron_row_and_completion_carrier_no_cross_duplication(e2e_env,
 
     # Busy: the announce pipeline's steering path parks the completion
     # carrier (memory + pending_injections SQLite) -- the real enqueue entry.
+    # The completion builder duck-types child_run_info; only these two fields are read.
     carrier = build_completion_message(
-        SimpleNamespace(run_id="run-ac6", child_name="finder"),
+        cast(SubagentRunRecord, SimpleNamespace(run_id="run-ac6", child_name="finder")),
         "child result text",
         "completed",
     )

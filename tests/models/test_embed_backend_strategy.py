@@ -14,7 +14,9 @@ from models.embed_model.text import core
 pytestmark = [pytest.mark.unit]
 
 
-class _RecordingBackend:
+class _RecordingBackend(core._RemoteEmbeddingBackend):
+    """Minimal strategy stub: the facade only ever calls ``embed``."""
+
     def __init__(self) -> None:
         self.calls: list[list[str]] = []
 

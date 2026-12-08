@@ -18,6 +18,7 @@ import asyncio
 import json
 
 import pytest
+from robyn import Response
 
 from config.features import AUTH
 from server.DAO import auth_store
@@ -44,6 +45,13 @@ class _FakeRequest:
 
 def _run(request):
     return asyncio.run(auth_user.user_auth_middleware(request))
+
+
+def _refusal(request) -> Response:
+    """Narrow the middleware's Response | pass-through union at a refusal site."""
+    response = _run(request)
+    assert isinstance(response, Response)
+    return response
 
 
 async def _enable(password: str = "hunter2-long") -> str:
@@ -122,16 +130,17 @@ def test_remote_without_a_session_is_refused_with_json(isolated_auth_store) -> N
     asyncio.run(_enable())
     request = _FakeRequest("/sessions")
 
-    response = _run(request)
+    response = _refusal(request)
 
     assert response.status_code == 401
     payload = json.loads(response.description)
     assert payload["error"] == "not_authenticated"
     assert response.headers["Content-Type"] == "application/json"
-    # The refusal still carries the security headers.
+    # The refusal still carries the security headers. Robyn's Headers stub
+    # omits __contains__, so use the get() surface both header types share.
     assert (
-        "X-Content-Type-Options" in response.headers
-        or "Content-Security-Policy" in response.headers
+        response.headers.get("X-Content-Type-Options") is not None
+        or response.headers.get("Content-Security-Policy") is not None
     )
 
 
@@ -155,7 +164,7 @@ def test_the_loopback_exemption_can_be_switched_off(
     monkeypatch.setitem(AUTH, "require_auth_non_loopback", False)
     asyncio.run(_enable())
 
-    response = _run(_FakeRequest("/sessions", ip="127.0.0.1"))
+    response = _refusal(_FakeRequest("/sessions", ip="127.0.0.1"))
 
     assert response.status_code == 401
 
@@ -183,7 +192,7 @@ def test_a_revoked_access_token_is_refused(isolated_auth_store) -> None:
         return pair.access_token
 
     token = asyncio.run(_revoke())
-    response = _run(_FakeRequest("/sessions", cookie=f"{AUTH['cookie_name']}={token}"))
+    response = _refusal(_FakeRequest("/sessions", cookie=f"{AUTH['cookie_name']}={token}"))
 
     assert response.status_code == 401
 

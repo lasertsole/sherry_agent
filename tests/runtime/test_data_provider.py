@@ -7,9 +7,12 @@ isolation. The agent-side implementation is only checked for interface shape
 context_engine consumer suites.
 """
 
+from typing import cast
+
 import pytest
 
 from runtime import data_provider
+from runtime.data_provider import PromptDataProvider
 
 pytestmark = [pytest.mark.unit]
 
@@ -27,7 +30,7 @@ _PROVIDER_METHODS = (
 
 
 class _StubProvider:
-    """Minimal stand-in carrying the registry identity."""
+    """Minimal stand-in carrying the registry identity (only ``get_todos`` is used)."""
 
     def get_todos(self, session_id):
         return [{"content": session_id}]
@@ -55,7 +58,7 @@ class TestRegisterResolve:
     def test_set_then_get_returns_same_object(self):
         stub = _StubProvider()
 
-        data_provider.set_prompt_data_provider(stub)
+        data_provider.set_prompt_data_provider(cast(PromptDataProvider, stub))
 
         assert data_provider.get_prompt_data_provider() is stub
 
@@ -63,13 +66,13 @@ class TestRegisterResolve:
         first = _StubProvider()
         second = _StubProvider()
 
-        data_provider.set_prompt_data_provider(first)
-        data_provider.set_prompt_data_provider(second)
+        data_provider.set_prompt_data_provider(cast(PromptDataProvider, first))
+        data_provider.set_prompt_data_provider(cast(PromptDataProvider, second))
 
         assert data_provider.get_prompt_data_provider() is second
 
     def test_clear_drops_registration(self):
-        data_provider.set_prompt_data_provider(_StubProvider())
+        data_provider.set_prompt_data_provider(cast(PromptDataProvider, _StubProvider()))
 
         data_provider.clear_prompt_data_provider()
 

@@ -9,20 +9,23 @@ directions: no owning flow, or a failing resume, keeps today's behaviour.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 from agent.tools.subagent.announce import delivery as delivery_mod
+from agent.tools.subagent.types.registry import CompletionState, SubagentRunRecord
 
 pytestmark = [pytest.mark.unit]
 
 
-def _run(child_key: str = "agent:main:subagent:c1", result: str = "step result"):
-    return SimpleNamespace(
+def _run(
+    child_key: str = "agent:main:subagent:c1", result: str = "step result"
+) -> SubagentRunRecord:
+    return SubagentRunRecord(
         run_id="run-1",
+        requester_session_key="agent:main:session:user1",
         child_session_key=child_key,
-        completion=SimpleNamespace(result_text=result, required=True),
+        task="test task",
+        completion=CompletionState(result_text=result, required=True),
     )
 
 

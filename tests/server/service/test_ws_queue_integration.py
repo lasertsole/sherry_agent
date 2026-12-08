@@ -24,10 +24,10 @@ from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from robyn import WebSocketDisconnect
+from robyn import WebSocketAdapter, WebSocketDisconnect
 
 import server.service.turn_runner as turn_runner
 from agent.tools.subagent.registry import session_state
@@ -100,7 +100,7 @@ class _HandlerSocket:
 
 @asynccontextmanager
 async def _handler_session(socket: _HandlerSocket):
-    task = asyncio.ensure_future(_wsm().agent_ws_handler(socket))
+    task = asyncio.ensure_future(_wsm().agent_ws_handler(cast(WebSocketAdapter, socket)))
     await asyncio.sleep(0.05)
     try:
         yield task
@@ -145,7 +145,12 @@ def _status_of(store: UserInputQueue, row_id: str) -> str | None:
 
 
 def _events(socket: _HandlerSocket) -> list[str]:
-    return [f.get("event") for f in socket.frames]
+    events: list[str] = []
+    for frame in socket.frames:
+        event = frame.get("event")
+        assert isinstance(event, str), "every WS frame carries an event name"
+        events.append(event)
+    return events
 
 
 async def _wait_until(pred, timeout: float = 5.0, what: str = "condition") -> None:

@@ -11,6 +11,7 @@ The "old implementation" figures are recomputed here independently from
 """
 
 import json
+from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
@@ -40,7 +41,7 @@ def _old_estimate(content) -> int:
 
 class TestLargeBase64Media:
     def test_five_megabyte_image_costs_the_image_floor(self):
-        content = [
+        content: list[str | dict[Any, Any]] = [
             {
                 "type": "image_url",
                 "image_url": {"url": f"data:image/png;base64,{_MEGABYTE_OF_BASE64}"},

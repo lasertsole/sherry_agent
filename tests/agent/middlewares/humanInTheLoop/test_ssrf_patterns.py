@@ -11,6 +11,7 @@ train the operator to click through.
 
 from __future__ import annotations
 
+
 import pytest
 
 from agent.middlewares.humanInTheLoop.detection import detect_dangerous_command

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from superagent.app.passes import Passes
@@ -33,7 +35,7 @@ class StubRuntime:
 @pytest.mark.asyncio
 async def test_request_sets_wake_flag() -> None:
     runtime = StubRuntime()
-    passes = Passes(runtime)
+    passes = Passes(cast("Any", runtime))
     assert passes._wake.is_set() is False
     passes.request()
     assert passes._wake.is_set() is True
@@ -43,7 +45,7 @@ async def test_request_sets_wake_flag() -> None:
 @pytest.mark.asyncio
 async def test_run_once_effects_then_engine() -> None:
     runtime = StubRuntime()
-    passes = Passes(runtime)
+    passes = Passes(cast("Any", runtime))
     await passes.run_once()
     assert runtime.effects.calls == ["notice", "reply"]
     assert runtime.evaluated == 1

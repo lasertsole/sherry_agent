@@ -5,9 +5,10 @@ tests pin the seam where ``agent.core`` delegates to ``agent.wrapper.registry``.
 """
 
 from collections.abc import Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from langgraph.graph.state import CompiledStateGraph
 
 from agent import core as agent_core
 from agent.wrapper.context_limit import ContextLimitGuardWrapper
@@ -52,9 +53,10 @@ async def test_built_agent_honours_newly_registered_wrapper(
         def __init__(self, inner: Any) -> None:
             self.inner = inner
 
-    def custom_factory(inner: Any) -> _CustomWrapper:
+    def custom_factory(inner: CompiledStateGraph) -> CompiledStateGraph:
         wrapped_inputs.append(inner)
-        return _CustomWrapper(inner)
+        # Proxy test double: the wrapper is transparent for graph callers.
+        return cast("CompiledStateGraph", _CustomWrapper(inner))
 
     register_graph_wrapper(custom_factory)
     try:

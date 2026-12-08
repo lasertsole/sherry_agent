@@ -1,6 +1,8 @@
 """``image_generation`` tool: artifact persistence, markdown, registration gate."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import json_schema
+from tests.agent.tools._helpers import meta
 
 import asyncio
 
@@ -132,11 +134,11 @@ def test_builder_is_gated_on_tti_configuration(monkeypatch):
     tool = build_image_gen_tool()
     assert isinstance(tool, ImageGenerationTool)
     assert tool.name == "image_generation"
-    assert tool.metadata["scope"] == "main_only"
+    assert meta(tool)["scope"] == "main_only"
 
 
 def test_input_schema_hides_the_injected_session_id():
-    schema = ImageGenerationTool().tool_call_schema.model_json_schema()
+    schema = json_schema(ImageGenerationTool().tool_call_schema)
 
     properties = schema["properties"]
     assert "prompt" in properties

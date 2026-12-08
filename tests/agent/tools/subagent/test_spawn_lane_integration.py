@@ -9,7 +9,7 @@ import runtime.lane.core as lane_core
 from agent.tools.subagent.registry import clear as clear_registry
 from agent.tools.subagent.registry.memory import get as get_run
 from agent.tools.subagent.spawn.core import spawn_subagent_direct
-from agent.tools.subagent.types.registry import ExecutionStatus
+from agent.tools.subagent.types.registry import ExecutionStatus, SubagentRunRecord
 from runtime.lane import LaneManager, LaneType
 
 pytestmark = [pytest.mark.integration]
@@ -52,7 +52,9 @@ def executor(monkeypatch: pytest.MonkeyPatch) -> _BlockingExecutor:
     return fake
 
 
-async def _wait_for_status(run_id: str, status: ExecutionStatus, timeout: float = 2.0):
+async def _wait_for_status(
+    run_id: str, status: ExecutionStatus, timeout: float = 2.0
+) -> SubagentRunRecord:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         run = get_run(run_id)
@@ -84,6 +86,7 @@ class TestSpawnLaneQueueing:
             task="first", requester_session_key="agent:main:session:lane_a"
         )
         assert first.status == "accepted"
+        assert first.run_id is not None
         await _wait_for_status(first.run_id, ExecutionStatus.RUNNING)
 
         second = await spawn_subagent_direct(
@@ -91,6 +94,7 @@ class TestSpawnLaneQueueing:
         )
         assert second.status == "accepted"
         assert second.error is None
+        assert second.run_id is not None
 
         queued = get_run(second.run_id)
         assert queued is not None
@@ -112,11 +116,15 @@ class TestSpawnLaneQueueing:
         first = await spawn_subagent_direct(
             task="first", requester_session_key="agent:main:session:lane_b"
         )
+        assert first.run_id is not None
         await _wait_for_status(first.run_id, ExecutionStatus.RUNNING)
         second = await spawn_subagent_direct(
             task="second", requester_session_key="agent:main:session:lane_b"
         )
-        assert get_run(second.run_id).execution.status == ExecutionStatus.PENDING
+        assert second.run_id is not None
+        queued = get_run(second.run_id)
+        assert queued is not None
+        assert queued.execution.status == ExecutionStatus.PENDING
 
         executor.release()
         promoted = await _wait_for_status(second.run_id, ExecutionStatus.RUNNING)
@@ -137,14 +145,21 @@ class TestSpawnLaneQueueing:
             )
             for i in range(3)
         ]
-        run_ids = [r.run_id for r in results]
+        run_ids: list[str] = []
+        for r in results:
+            assert r.run_id is not None
+            run_ids.append(r.run_id)
         assert all(r.status == "accepted" for r in results)
 
         await _wait_for_status(run_ids[0], ExecutionStatus.RUNNING)
         await asyncio.sleep(0.05)  # queued runs get a chance to (wrongly) jump ahead
         assert executor.started == [run_ids[0]]
-        assert get_run(run_ids[1]).execution.status == ExecutionStatus.PENDING
-        assert get_run(run_ids[2]).execution.status == ExecutionStatus.PENDING
+        second_queued = get_run(run_ids[1])
+        assert second_queued is not None
+        assert second_queued.execution.status == ExecutionStatus.PENDING
+        third_queued = get_run(run_ids[2])
+        assert third_queued is not None
+        assert third_queued.execution.status == ExecutionStatus.PENDING
 
         executor.release()
         for run_id in run_ids:
@@ -172,6 +187,7 @@ class TestMainLaneIndependence:
                 task="child", requester_session_key="agent:main:session:lane_independence"
             )
             assert spawned.status == "accepted"
+            assert spawned.run_id is not None
 
             # The child reaches RUNNING on the independent SUBAGENT lane while the
             # MAIN slot is still held, so "hold MAIN, wait for a child" cannot form

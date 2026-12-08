@@ -47,14 +47,14 @@ if str(SCRIPTS_DIR) not in sys.path:
 _PKG = "graph_rag.kg"
 _LR = "graph_rag"
 
-from graph_rag import LightRAG  # noqa: E402
-from graph_rag.kg.factory import (  # noqa: E402, F401
+from graph_rag import LightRAG  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
+from graph_rag.kg.factory import (  # noqa: E402, F401  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
     get_storage_class,
 )
-from graph_rag.kg import (  # noqa: E402
+from graph_rag.kg import (  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
     STORAGE_IMPLEMENTATIONS,
 )
-from graph_rag.utils import EmbeddingFunc  # noqa: E402
+from graph_rag.utils import EmbeddingFunc  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
 
 async def _stub_llm(prompt, system_prompt=None, history_messages=None, **kwargs):

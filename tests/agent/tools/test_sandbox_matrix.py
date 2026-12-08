@@ -61,13 +61,16 @@ Mock discipline (inherited rules):
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from pathlib import Path
+
 import json
 import platform
 import subprocess
 import sys
 import warnings
 from contextlib import contextmanager
-from typing import Any, ClassVar
+from typing import Any, ClassVar, cast
 
 import pytest
 from langchain.agents import create_agent
@@ -112,11 +115,11 @@ class _RecordingBackend(SandboxBackend):
     def wrap(
         self,
         cmd: list[str],
-        env: dict[str, str],
-        writable_roots: list | None = None,
+        env: dict,
+        writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
-    ) -> tuple[list[str], dict[str, str]]:
+    ) -> tuple[list[str], dict]:
         self.calls.append((list(cmd), dict(env)))
         return [self._wrapper, *cmd], {**env, "FAKE_SANDBOX": "1"}
 
@@ -145,7 +148,7 @@ class _FakeShellProc:
 
     def __init__(self, recorder: list[dict[str, Any]], *args: Any, **kwargs: Any):
         recorder.append({"args": args, "kwargs": kwargs})
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(b"ok-out")
 
@@ -167,7 +170,7 @@ class _FakeReplProc:
 
     def __init__(self, recorder: list[dict[str, Any]], *args: Any, **kwargs: Any):
         recorder.append({"args": args, "kwargs": kwargs})
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             payload = json.dumps({"out": "1\n", "err": "", "exc": None, "tb": None})
             handle.write(payload.encode("utf-8"))

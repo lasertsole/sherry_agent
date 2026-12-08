@@ -18,12 +18,13 @@ state file, and they had no coverage. Locked here:
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.service.skill_scan_model import ScanFinding, ScanResult, ScanStatus, Severity
 from server.trigger.http.skills import _shared
@@ -66,12 +67,12 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 def _upload(request) -> tuple[int, dict]:
-    response = asyncio.run(lifecycle.upload_skill_handler(request))
+    response = http_response(lifecycle.upload_skill_handler(request))
     return int(response.status_code), json.loads(response.description)
 
 
 def _toggle(request) -> tuple[int, dict]:
-    response = asyncio.run(lifecycle.toggle_skill_handler(request))
+    response = http_response(lifecycle.toggle_skill_handler(request))
     return int(response.status_code), json.loads(response.description)
 
 
@@ -283,7 +284,7 @@ def test_state_writes_go_through_the_atomic_writer(env, monkeypatch):
     partial write can never truncate the skill state.
     """
     _seed_skill(env)
-    calls: list[tuple[object, str]] = []
+    calls: list[tuple[Path, str]] = []
 
     def _spy(path, text, **kwargs):
         calls.append((path, text))

@@ -17,8 +17,10 @@ surfaces on the same WS frame the browser would render.
 """
 
 import asyncio
+from typing import Any, cast
 
 import pytest
+from langgraph.graph.state import CompiledStateGraph
 
 from unittest.mock import patch
 
@@ -56,6 +58,12 @@ class MockInnerAgent:
 
     async def aupdate_state(self, config=None, values=None, **kwargs):
         return None
+
+
+def _wrapper(script: list) -> RepetitionGuardWrapper:
+    """Wrap the scripted double at the compiled-graph seam of the real guard."""
+    graph = cast(CompiledStateGraph[Any, Any, Any, Any], MockInnerAgent(script))
+    return RepetitionGuardWrapper(graph)
 
 
 def _msg_chunk(content: str, node: str = "model") -> tuple:
@@ -127,7 +135,7 @@ def _run_async_generate(session_id: str, text: str, mock_agent):
 
 def test_repetition_guard_surfaces_marker_in_live_path():
     """The guard's [Output Repetition Guard] marker reaches the WS frame."""
-    wrapper = RepetitionGuardWrapper(MockInnerAgent(_repetitive_script()))
+    wrapper = _wrapper(_repetitive_script())
     frames = _run_async_generate("it-s1", "请继续你的分析。", wrapper)
 
     text_frames = [f["content"] for f in frames if f.get("type") == "text"]
@@ -146,7 +154,7 @@ def test_repetition_guard_surfaces_marker_in_live_path():
 def test_repetition_guard_emits_meta_end_frame():
     """Even when the guard cuts the stream, async_generate still emits a
     final `meta` frame (the WS client relies on it to finalize the turn)."""
-    wrapper = RepetitionGuardWrapper(MockInnerAgent(_repetitive_script()))
+    wrapper = _wrapper(_repetitive_script())
     frames = _run_async_generate("it-s2", "继续说。", wrapper)
 
     end_frames = [f for f in frames if f.get("type") == "meta"]
@@ -161,7 +169,7 @@ def test_normal_text_never_triggers_guard():
         _msg_chunk("完全正常的回答内容。"),
         _msg_chunk("没有重复的句子。"),
     ]
-    wrapper = RepetitionGuardWrapper(MockInnerAgent(script))
+    wrapper = _wrapper(script)
     frames = _run_async_generate("it-s3", "你好。", wrapper)
 
     text_frames = [f["content"] for f in frames if f.get("type") == "text"]

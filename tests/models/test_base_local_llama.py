@@ -171,9 +171,9 @@ class TestMultimodalBase:
 
         llama_stub = types.ModuleType("llama_cpp")
         fmt_stub = types.ModuleType("llama_cpp.llama_chat_format")
-        llama_stub.Llama = _FakeLlama
-        fmt_stub.Qwen25VLChatHandler = _FakeHandler
-        llama_stub.llama_chat_format = fmt_stub
+        setattr(llama_stub, "Llama", _FakeLlama)
+        setattr(fmt_stub, "Qwen25VLChatHandler", _FakeHandler)
+        setattr(llama_stub, "llama_chat_format", fmt_stub)
         monkeypatch.setitem(sys.modules, "llama_cpp", llama_stub)
         monkeypatch.setitem(sys.modules, "llama_cpp.llama_chat_format", fmt_stub)
 

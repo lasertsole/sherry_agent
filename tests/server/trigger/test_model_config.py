@@ -5,13 +5,13 @@ wrapper formats the handler's dict into a JSON ``Response``, which these tests
 parse back and assert on.
 """
 
-import asyncio
 import json
 
 import pytest
 
 from config.features import LLM_CLIENT_DEFAULTS, MIN_REQUIRED_MAX_TOKEN
 from server.trigger.http import model_config as model_config_http
+from tests.server.conftest import http_response
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
 
@@ -21,7 +21,7 @@ class _FakeRequest:
 
 
 def _call_handler() -> dict:
-    response = asyncio.run(model_config_http.model_config_handler(_FakeRequest()))
+    response = http_response(model_config_http.model_config_handler(_FakeRequest()))
     return json.loads(response.description)
 
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import sys
 import types
+from typing import Any, cast
 
 import pytest
 
@@ -258,8 +259,8 @@ def _install_fake_tau_bench(monkeypatch) -> None:
     tau_module = types.ModuleType("tau_bench")
     envs_module = types.ModuleType("tau_bench.envs")
     envs_data = data_module  # the registered submodule IS the namespace with .get
-    envs_module.data = envs_data
-    tau_module.envs = envs_module
+    setattr(envs_module, "data", envs_data)
+    setattr(tau_module, "envs", envs_module)
     monkeypatch.setitem(sys.modules, "tau_bench", tau_module)
     monkeypatch.setitem(sys.modules, "tau_bench.envs", envs_module)
     monkeypatch.setitem(sys.modules, "tau_bench.envs.data", envs_data)
@@ -273,7 +274,10 @@ class TestTauBench:
         task = {"task_id": "t-1", "index": 0, "raw": surface["envs_data"].get("airline").tasks[0]}
         tools, _env = api_wrapper.build_episode_tools(surface, "airline", task)
         assert [tool.name for tool in tools] == ["get_flight"]
-        schema = tools[0].args_schema.model_json_schema()
+        # LangChain's BaseTool.args_schema is only annotated as type[BaseModel];
+        # the concrete StructuredTool schema exposes model_json_schema().
+        args_schema = cast("Any", tools[0].args_schema)
+        schema = args_schema.model_json_schema()
         assert schema["required"] == ["flight_number"]
 
     def test_the_episode_judge_checks_expected_actions_and_outputs(self, monkeypatch):

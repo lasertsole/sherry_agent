@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from typing import Any, cast
 
 import pytest
 
@@ -75,7 +76,7 @@ async def test_admission_context_bounds_window_and_reads_stub() -> None:
         }
     )
     registry = SourceRegistry(commands, HealthBoard(), config_get=lambda _kind: config.model_dump())
-    registry.register(source)
+    registry.register(cast("Any", source))
     trigger = make_trigger()
     trigger = trigger.__class__(
         **{**trigger.__dict__, "meta": {"message_id": "m2", "number": "42"}}
@@ -89,7 +90,7 @@ async def test_admission_context_bounds_window_and_reads_stub() -> None:
 @pytest.mark.asyncio
 async def test_admission_context_degrades_on_error() -> None:
     registry = SourceRegistry(FakeCommands({"comments": RuntimeError("offline")}), HealthBoard())
-    registry.register(GithubSource())
+    registry.register(cast("Any", GithubSource()))
     trigger = make_trigger()
     window = await AdmissionContext(registry).build(trigger)
     assert window.status == "pollError"

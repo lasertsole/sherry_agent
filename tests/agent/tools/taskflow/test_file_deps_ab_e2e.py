@@ -12,6 +12,8 @@ passing tests so the replay cap/order is observable.
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 from pathlib import Path
@@ -47,7 +49,7 @@ C_COMMAND = f"{sys.executable} -m pytest test_gamma.py -q -p no:cacheprovider"
 
 
 @pytest.fixture()
-def project(tmp_path: Path) -> Path:
+def project(tmp_path: Path) -> Iterator[Path]:
     root = tmp_path / "project"
     root.mkdir()
     (root / "alpha.py").write_text("def value():\n    return 1\n", encoding="utf-8")
@@ -75,7 +77,7 @@ def project(tmp_path: Path) -> Path:
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "enabled", True)
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "reverify_timeout_s", 30)
@@ -180,7 +182,7 @@ async def test_without_file_deps_a_capped_replay_misses_the_break(
     _break_alpha(project)
     mark_evidence_stale("alpha.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out, out
 
@@ -203,7 +205,7 @@ async def test_a_declared_dependency_is_replayed_first_and_catches_the_break(
         _steps_with_deps(["alpha.py"]), keys, creator_session_key=CREATOR
     ) == [CHILD_A]
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Finish gate rejected: confirmed regression"), out
     assert "[broken]" in out
@@ -223,7 +225,7 @@ async def test_prioritize_catches_an_undeclared_steps_break(
     _break_delta(project)
     mark_evidence_stale("delta.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Finish gate rejected: confirmed regression"), out
     assert "[broken]" in out
@@ -243,7 +245,7 @@ async def test_filter_is_cheaper_but_misses_an_undeclared_steps_break(
     _break_delta(project)
     mark_evidence_stale("delta.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     # Only the declared step is replayed; the undeclared step's break is missed.
     assert "TaskFlow finished" in out, out

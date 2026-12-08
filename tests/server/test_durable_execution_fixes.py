@@ -21,6 +21,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -175,6 +176,7 @@ class TestCheckpointerConcurrency:
             try:
                 cursor = await conn.execute("PRAGMA busy_timeout")
                 row = await cursor.fetchone()
+                assert row is not None
                 return int(row[0])
             finally:
                 await conn.close()
@@ -342,8 +344,14 @@ class TestSubmitUserInputInterruptProbe:
         monkeypatch.setattr("agent.state_port.read_interrupt", _no_interrupt)
 
         store = _FakeQueue()
+        # These are the documented test-injection overrides of submit_user_input;
+        # the doubles implement only the methods these two branches call.
         result = await iqs.submit_user_input(
-            "sess-1", "hello", "user", queue=store, executor_registry=_FakeRegistry()
+            "sess-1",
+            "hello",
+            "user",
+            queue=cast(Any, store),
+            executor_registry=cast(Any, _FakeRegistry()),
         )
 
         assert result.status.value == "QUEUED"
@@ -363,7 +371,11 @@ class TestSubmitUserInputInterruptProbe:
 
         store = _FakeQueue()
         result = await iqs.submit_user_input(
-            "sess-1", "hello", "user", queue=store, executor_registry=_FakeRegistry()
+            "sess-1",
+            "hello",
+            "user",
+            queue=cast(Any, store),
+            executor_registry=cast(Any, _FakeRegistry()),
         )
 
         assert result.status.value == "STARTED", "a broken probe must not block input"
@@ -569,7 +581,9 @@ class TestRestoredRunShape:
         out = _mark_restored_running_terminal(run, now=5.0)
 
         assert out.execution.status == ExecutionStatus.TERMINAL
-        assert out.execution.outcome.status.value == "timeout"
+        outcome = out.execution.outcome
+        assert outcome is not None
+        assert outcome.status.value == "timeout"
         assert out.pause_reason == "process_restart"
         assert out.ended_reason == "process_restarted"
 
@@ -579,6 +593,7 @@ class TestRestoredRunShape:
         from agent.tools.subagent.registry.state import _rebase_restored_clock
         from agent.tools.subagent.types.registry import (
             CompletionDeliveryState,
+            DeliveryStatus,
             ExecutionState,
             ExecutionStatus,
         )
@@ -589,7 +604,9 @@ class TestRestoredRunShape:
             update={
                 "execution": ExecutionState(status=ExecutionStatus.RUNNING, started_at=stale),
                 "delivery": CompletionDeliveryState(
-                    status="failed", last_attempt_at=stale, delivered_at=stale
+                    status=DeliveryStatus.FAILED,
+                    last_attempt_at=stale,
+                    delivered_at=stale,
                 ),
             }
         )

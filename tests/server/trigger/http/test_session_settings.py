@@ -9,8 +9,11 @@ model variants mid-flight; the parked choice is promoted when the turn ends.
 """
 
 import asyncio
+from typing import Any, cast
 
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http import session_settings as session_settings_http
 from server.service import model_override_service as override_service
@@ -171,14 +174,14 @@ def test_put_then_get_roundtrip(registers, monkeypatch):
     _wire_http(monkeypatch)
     monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "levels")
 
-    put_resp = asyncio.run(
+    put_resp = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s3", "value": "max"})
         )
     )
     assert put_resp.status_code == 200
 
-    get_resp = asyncio.run(
+    get_resp = http_response(
         session_settings_http.get_thinking_handler(_FakeRequest(query_params={"session_id": "s3"}))
     )
     assert get_resp.status_code == 200
@@ -187,7 +190,7 @@ def test_put_then_get_roundtrip(registers, monkeypatch):
 
 
 def test_get_unset_returns_nulls(registers):
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.get_thinking_handler(_FakeRequest(query_params={"session_id": "s4"}))
     )
     assert resp.status_code == 200
@@ -198,7 +201,7 @@ def test_put_rejects_value_contradicting_mode(registers, monkeypatch):
     _wire_http(monkeypatch)
     _wire_queue(monkeypatch, [])
     monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s5", "value": "low"})
         )
@@ -212,7 +215,7 @@ def test_put_parks_while_a_turn_runs(registers, monkeypatch):
     _wire_queue(monkeypatch, [])
     monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s6", "value": True})
         )
@@ -226,7 +229,7 @@ def test_put_parks_while_a_turn_runs(registers, monkeypatch):
 
 
 def test_put_rejects_path_traversal_session(registers):
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "../../workspace", "value": True})
         )
@@ -235,7 +238,7 @@ def test_put_rejects_path_traversal_session(registers):
 
 
 def test_put_rejects_missing_body():
-    resp = asyncio.run(session_settings_http.put_thinking_handler(_FakeRequest()))
+    resp = http_response(session_settings_http.put_thinking_handler(_FakeRequest()))
     assert resp.status_code == 400
 
 
@@ -298,7 +301,7 @@ def test_turn_state_handler_returns_the_flag(registers, monkeypatch):
         return True
 
     monkeypatch.setattr(session_settings_http, "session_turn_active", _active)
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.get_turn_state_handler(
             _FakeRequest(query_params={"session_id": "s1"})
         )
@@ -306,7 +309,7 @@ def test_turn_state_handler_returns_the_flag(registers, monkeypatch):
     assert resp.status_code == 200
     assert '"active": true' in resp.description
 
-    resp = asyncio.run(session_settings_http.get_turn_state_handler(_FakeRequest()))
+    resp = http_response(session_settings_http.get_turn_state_handler(_FakeRequest()))
     assert resp.status_code == 400
 
 
@@ -435,10 +438,13 @@ def test_service_model_override_roundtrip_and_masking(registers):
     assert db.data[("m1", "llm_main_model")] == _DESCRIPTOR
 
     masked = service.get_main_model_override("m1", mask_secrets=True)
+    assert masked is not None
     assert "api_key" not in masked and masked["has_api_key"] is True
     assert masked["model"] == "kimi-k2"
     # The unmasked read (what the middleware uses) keeps the credential.
-    assert service.get_main_model_override("m1")["api_key"] == "sk-secret"
+    override = service.get_main_model_override("m1")
+    assert override is not None
+    assert override["api_key"] == "sk-secret"
 
 
 def test_service_model_override_clears_on_none(registers):
@@ -461,7 +467,8 @@ def test_service_model_override_sanitizer_matrix(registers):
         {"model": "kimi-k2", "api_key": 7},
     ):
         with pytest.raises(ValueError):
-            service.set_main_model_override("m3", bad)
+            # The matrix deliberately feeds a non-dict value to the sanitizer.
+            service.set_main_model_override("m3", cast(Any, bad))
 
     # Blank optional fields are dropped, not stored as "".
     service.set_main_model_override("m3", {"model": " kimi-k2 ", "provider": "  ", "label": " L "})
@@ -486,7 +493,9 @@ def test_model_apply_parks_while_a_turn_runs(registers, monkeypatch):
     assert ("m4", "llm_main_model") not in mem.data
     assert mem.data[("m4", "llm_main_model_pending")] == {"value": _DESCRIPTOR}
     # The parked model already decides the mode the next turn will use.
-    assert service.get_main_model_override("m4")["model"] == "kimi-k2"
+    parked_override = service.get_main_model_override("m4")
+    assert parked_override is not None
+    assert parked_override["model"] == "kimi-k2"
 
 
 def test_model_promotion_moves_the_parked_profile(registers, monkeypatch):
@@ -541,7 +550,7 @@ def test_model_put_then_get_roundtrip_without_echoing_secrets(registers, monkeyp
     _wire_model_http(monkeypatch)
     _wire_queue(monkeypatch, [])
 
-    put_resp = asyncio.run(
+    put_resp = http_response(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s8", "profile": _DESCRIPTOR})
         )
@@ -550,7 +559,7 @@ def test_model_put_then_get_roundtrip_without_echoing_secrets(registers, monkeyp
     assert "kimi-k2" in put_resp.description
     assert "sk-secret" not in put_resp.description
 
-    get_resp = asyncio.run(
+    get_resp = http_response(
         session_settings_http.get_session_model_handler(
             _FakeRequest(query_params={"session_id": "s8"})
         )
@@ -563,12 +572,12 @@ def test_model_put_null_clears_the_override(registers, monkeypatch):
     _wire_model_http(monkeypatch)
     _wire_queue(monkeypatch, [])
 
-    asyncio.run(
+    http_response(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s9", "profile": _DESCRIPTOR})
         )
     )
-    cleared = asyncio.run(
+    cleared = http_response(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s9", "profile": None})
         )
@@ -582,18 +591,18 @@ def test_model_put_rejects_missing_fields_malformed_profile_and_busy(registers, 
     _wire_model_http(monkeypatch)
     _wire_queue(monkeypatch, [])
 
-    missing_profile = asyncio.run(
+    missing_profile = http_response(
         session_settings_http.put_session_model_handler(_FakeRequest(body={"session_id": "s10"}))
     )
     assert missing_profile.status_code == 400
     assert "profile" in missing_profile.description
 
-    missing_session = asyncio.run(
+    missing_session = http_response(
         session_settings_http.put_session_model_handler(_FakeRequest(body={"profile": _DESCRIPTOR}))
     )
     assert missing_session.status_code == 400
 
-    malformed = asyncio.run(
+    malformed = http_response(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s10", "profile": {"model": ""}})
         )
@@ -602,7 +611,7 @@ def test_model_put_rejects_missing_fields_malformed_profile_and_busy(registers, 
     assert "model" in malformed.description
 
     monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
-    parked = asyncio.run(
+    parked = http_response(
         session_settings_http.put_session_model_handler(
             _FakeRequest(body={"session_id": "s10", "profile": _DESCRIPTOR})
         )
@@ -614,7 +623,7 @@ def test_model_put_rejects_missing_fields_malformed_profile_and_busy(registers, 
 
 def test_model_get_requires_session_id(registers):
     assert (
-        asyncio.run(session_settings_http.get_session_model_handler(_FakeRequest())).status_code
+        http_response(session_settings_http.get_session_model_handler(_FakeRequest())).status_code
         == 400
     )
 
@@ -626,7 +635,7 @@ def test_thinking_clear_restores_the_env_default(registers, monkeypatch):
     monkeypatch.setattr(thinking_service, "get_thinking_mode", lambda *_args: "on_off")
     service.set_thinking_value("s12", True)
 
-    cleared = asyncio.run(
+    cleared = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s12", "value": None})
         )
@@ -640,7 +649,7 @@ def test_thinking_clear_restores_the_env_default(registers, monkeypatch):
 
 
 def test_thinking_put_without_value_key_is_still_400(registers):
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_handler(_FakeRequest(body={"session_id": "s13"}))
     )
     assert resp.status_code == 400
@@ -653,7 +662,7 @@ def test_thinking_clear_parks_while_a_turn_runs(registers, monkeypatch):
     service.set_thinking_value("s14", True)
     monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
 
-    parked = asyncio.run(
+    parked = http_response(
         session_settings_http.put_thinking_handler(
             _FakeRequest(body={"session_id": "s14", "value": None})
         )
@@ -694,14 +703,14 @@ _MODEL_STAMP = {"model": main_model_key()}
 
 def test_custom_mapping_roundtrip_and_clear(registers, monkeypatch):
     _wire_custom_http(monkeypatch)
-    put = asyncio.run(
+    put = http_response(
         session_settings_http.put_thinking_custom_handler(
             _FakeRequest(body={"session_id": "sc", "mapping": _MAPPING})
         )
     )
     assert put.status_code == 200
 
-    got = asyncio.run(
+    got = http_response(
         session_settings_http.get_thinking_custom_handler(
             _FakeRequest(query_params={"session_id": "sc"})
         )
@@ -709,14 +718,14 @@ def test_custom_mapping_roundtrip_and_clear(registers, monkeypatch):
     assert got.status_code == 200
     assert '"high": "full"' in got.description
 
-    cleared = asyncio.run(
+    cleared = http_response(
         session_settings_http.put_thinking_custom_handler(
             _FakeRequest(body={"session_id": "sc", "mapping": None})
         )
     )
     assert cleared.status_code == 200
     assert (
-        asyncio.run(
+        http_response(
             session_settings_http.get_thinking_custom_handler(
                 _FakeRequest(query_params={"session_id": "sc"})
             )
@@ -733,14 +742,14 @@ def test_custom_mapping_accepts_extra_body_thinking_with_budgets(registers, monk
         "level_map": {"off": "disabled", "minimal": "enabled", "high": "enabled"},
         "thinking_budgets": {"minimal": 2000, "high": 8000},
     }
-    put = asyncio.run(
+    put = http_response(
         session_settings_http.put_thinking_custom_handler(
             _FakeRequest(body={"session_id": "sx", "mapping": mapping})
         )
     )
     assert put.status_code == 200
 
-    got = asyncio.run(
+    got = http_response(
         session_settings_http.get_thinking_custom_handler(
             _FakeRequest(query_params={"session_id": "sx"})
         )
@@ -794,7 +803,7 @@ def test_supported_levels_follow_a_custom_mapping(registers, monkeypatch):
 )
 def test_put_rejects_bad_custom_mappings(registers, monkeypatch, mapping):
     _wire_custom_http(monkeypatch)
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_custom_handler(
             _FakeRequest(body={"session_id": "sc", "mapping": mapping})
         )
@@ -807,7 +816,7 @@ def test_custom_mapping_parks_while_a_turn_runs(registers, monkeypatch):
     _wire_queue(monkeypatch, [])
     monkeypatch.setattr(settings_kv, "is_session_busy", lambda sid: True)
 
-    resp = asyncio.run(
+    resp = http_response(
         session_settings_http.put_thinking_custom_handler(
             _FakeRequest(body={"session_id": "s6", "mapping": _MAPPING})
         )
@@ -859,7 +868,9 @@ def test_the_middleware_reads_the_custom_mapping(monkeypatch):
         assert seen["custom_mapping"]["level_map"]["high"] == "full"
         # The published descriptor carries it too, so the memory review's
         # rebuild reproduces the same request body (prefix-cache parity).
-        assert current_session_model_config("s7")["custom_mapping"]["level_map"]["high"] == "full"
+        config = current_session_model_config("s7")
+        assert config is not None
+        assert config["custom_mapping"]["level_map"]["high"] == "full"
     finally:
         state_register_mem.clear_session("s7")
 
@@ -868,7 +879,9 @@ def test_service_model_override_accepts_a_context_window(registers):
     descriptor = {**_DESCRIPTOR, "context_window": " 32768 "}
     service.set_main_model_override("m6", descriptor)
 
-    assert service.get_main_model_override("m6")["context_window"] == "32768"
+    override = service.get_main_model_override("m6")
+    assert override is not None
+    assert override["context_window"] == "32768"
 
 
 def test_service_model_override_rejects_a_bad_context_window(registers):

@@ -14,6 +14,7 @@ Two halves, and the second is the one that keeps the first honest:
 from __future__ import annotations
 
 import asyncio
+import io
 
 import pytest
 
@@ -132,7 +133,7 @@ class _FakeProc:
         self.returncode = 0
         self._out = out
         handle = kwargs.get("stdout")
-        if hasattr(handle, "write"):
+        if isinstance(handle, io.BufferedIOBase):
             handle.write(out)
 
     def wait(self, timeout=None):
@@ -144,7 +145,7 @@ class _FakeAsyncProc:
         self.returncode = 0
         self._out = out
         handle = kwargs.get("stdout")
-        if hasattr(handle, "write"):
+        if isinstance(handle, io.BufferedIOBase):
             handle.write(out)
 
     async def wait(self):

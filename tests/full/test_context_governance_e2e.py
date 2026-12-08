@@ -51,11 +51,12 @@ import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from langchain.agents.middleware import ModelRequest
+from langchain.agents.middleware import AgentState, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 import agent.core as agent_core
@@ -128,7 +129,9 @@ async def _real_graph(temperature: float = 0.0) -> Any:
     return await agent_core.built_agent(temperature=temperature)
 
 
-async def _invoke_with_retry(graph: Any, payload: dict, config: dict, attempts: int = 2) -> dict:
+async def _invoke_with_retry(
+    graph: Any, payload: dict, config: RunnableConfig, attempts: int = 2
+) -> dict:
     """One network-error retry, per the e2e discipline (no silent skips)."""
     for attempt in range(1, attempts + 1):
         try:
@@ -471,7 +474,7 @@ def _component_request(messages: list[AnyMessage], sid: str) -> ModelRequest:
     return ModelRequest(
         model=_RequestModelStub(),  # type: ignore[arg-type]
         messages=list(messages),
-        state={"session_id": sid, "messages": list(messages)},
+        state=cast("AgentState", {"session_id": sid, "messages": list(messages)}),
     )
 
 
@@ -526,7 +529,7 @@ def test_p1_2_sufficient_tail_clip_recovers_without_any_llm_call() -> None:
     middleware = _component_middleware(counting)
     captured: dict = {}
 
-    def handler(request: ModelRequest) -> AIMessage:
+    def handler(request: ModelRequest) -> Any:
         captured["messages"] = list(request.messages)
         return AIMessage(content="ok")
 
@@ -536,7 +539,7 @@ def test_p1_2_sufficient_tail_clip_recovers_without_any_llm_call() -> None:
                 _component_request(_clip_recoverable_messages(), sid), handler
             )
 
-        assert response.content == "ok"
+        assert getattr(response, "content") == "ok"
         assert counting.prompts == [], (
             f"a sufficient clip must not call the LLM, got {len(counting.prompts)} call(s)"
         )
@@ -556,7 +559,7 @@ def test_p1_2_insufficient_tail_clip_degrades_to_real_llm_compaction() -> None:
     middleware = _component_middleware(counting)
     captured: dict = {}
 
-    def handler(request: ModelRequest) -> AIMessage:
+    def handler(request: ModelRequest) -> Any:
         captured["messages"] = list(request.messages)
         return AIMessage(content="ok")
 
@@ -566,7 +569,7 @@ def test_p1_2_insufficient_tail_clip_degrades_to_real_llm_compaction() -> None:
                 _component_request(_clip_insufficient_messages(), sid), handler
             )
 
-        assert response.content == "ok"
+        assert getattr(response, "content") == "ok"
         assert counting.prompts, (
             "the degraded route must really invoke the auxiliary LLM for the summary"
         )

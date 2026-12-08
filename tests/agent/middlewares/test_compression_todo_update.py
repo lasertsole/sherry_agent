@@ -17,6 +17,9 @@ Covers:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+from collections.abc import Iterator
+
 
 import asyncio
 import json
@@ -124,9 +127,9 @@ def _large_history(turns: int = 150, out_chars: int = 500) -> list:
 
 def _request(messages: list, session_id: str) -> ModelRequest:
     return ModelRequest(
-        model=_StubSummaryModel(),
+        model=as_any(_StubSummaryModel)(),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -171,7 +174,7 @@ def fake_nudge_state(monkeypatch: pytest.MonkeyPatch) -> _FakeStateRegister:
 
 
 @pytest.fixture
-def sid(request: pytest.FixtureRequest) -> str:
+def sid(request: pytest.FixtureRequest) -> Iterator[str]:
     session = "cmp-todo-" + request.node.name[:40] + "-" + uuid.uuid4().hex[:6]
     yield session
     state_register_mem.clear_session(session)
@@ -668,8 +671,8 @@ class TestBackgroundReviewLimitToolMetadataKey:
         tools = {t.name: t for t in build_todolist_tools()}
 
         assert list(tools) == ["todo"]
-        assert tools["todo"].metadata.get("todo_update") is True
-        assert tools["todo"].metadata.get("scope") == "main_only"
+        assert as_any(tools["todo"].metadata).get("todo_update") is True
+        assert as_any(tools["todo"].metadata).get("scope") == "main_only"
 
     @pytest.mark.asyncio
     async def test_real_todo_passes_the_gate(self) -> None:

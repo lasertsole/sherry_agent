@@ -16,6 +16,7 @@ Coverage (mirrors the plan's acceptance criteria):
 plus: empty ``step_ids``, duplicate ids, not-found and terminal flow guards.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 from pathlib import Path
 
 import pytest
@@ -52,7 +53,7 @@ def _step(
 
 
 async def _seed(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="dispatch probe",
@@ -103,7 +104,7 @@ async def test_two_ready_steps_dispatch_in_one_call(isolated_db: Path, monkeypat
     )
     await _seed("flow-1", [_step("step-1", StepStatus.READY), _step("step-2", StepStatus.READY)])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
@@ -137,7 +138,7 @@ async def test_still_blocked_id_rejected_with_zero_spawns(isolated_db: Path, mon
         ],
     )
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-3", "step-2"], session_id=_SESSION
     )
 
@@ -168,7 +169,7 @@ async def test_already_dispatched_id_rejected_without_spawning(isolated_db: Path
         ],
     )
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-2", "step-1"], session_id=_SESSION
     )
 
@@ -190,7 +191,7 @@ async def test_unknown_id_rejected(isolated_db: Path, monkeypatch):
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch(calls, ["unused"]))
     await _seed("flow-1", [_step("step-1", StepStatus.READY)])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "ghost"], session_id=_SESSION
     )
 
@@ -214,7 +215,7 @@ async def test_mid_batch_spawn_failure_persists_first_success(isolated_db: Path,
     )
     await _seed("flow-1", [_step("step-1", StepStatus.READY), _step("step-2", StepStatus.READY)])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
@@ -249,7 +250,7 @@ async def test_flow_level_child_session_key_unchanged(isolated_db: Path, monkeyp
     assert before is not None
     assert before["child_session_key"] is None
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
 
@@ -280,7 +281,7 @@ async def test_blocked_step_with_satisfied_deps_is_dispatchable(isolated_db: Pat
         ],
     )
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-2"], session_id=_SESSION
     )
 
@@ -309,7 +310,7 @@ async def test_decision_blocked_step_without_deps_is_retryable(isolated_db: Path
     )
     await _seed("flow-1", [_step("phase1", StepStatus.BLOCKED, task="improved survey task")])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["phase1"], session_id=_SESSION
     )
 
@@ -333,7 +334,7 @@ async def test_blocked_step_still_waiting_names_the_upstream(isolated_db: Path, 
         ],
     )
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-2"], session_id=_SESSION
     )
 
@@ -354,7 +355,9 @@ async def test_empty_step_ids_rejected(isolated_db: Path, monkeypatch):
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch(calls, ["unused"]))
     await _seed("flow-1", [_step("step-1", StepStatus.READY)])
 
-    out = await taskflow_dispatch.coroutine(flow_id="flow-1", step_ids=[], session_id=_SESSION)
+    out = await tool_coroutine(taskflow_dispatch)(
+        flow_id="flow-1", step_ids=[], session_id=_SESSION
+    )
 
     assert out == "Error: step_ids is required"
     assert calls == []
@@ -366,7 +369,7 @@ async def test_duplicate_step_ids_rejected(isolated_db: Path, monkeypatch):
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch(calls, ["unused"]))
     await _seed("flow-1", [_step("step-1", StepStatus.READY)])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-1"], session_id=_SESSION
     )
 
@@ -378,7 +381,7 @@ async def test_duplicate_step_ids_rejected(isolated_db: Path, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_unknown_flow_errors(isolated_db: Path):
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="ghost", step_ids=["step-1"], session_id=_SESSION
     )
     assert "not found" in out
@@ -389,9 +392,9 @@ async def test_terminal_flow_errors(isolated_db: Path, monkeypatch):
     calls: list = []
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch(calls, ["unused"]))
     await _seed("flow-1", [_step("step-1", StepStatus.READY)])
-    await taskflow_cancel.coroutine(session_id=_SESSION, flow_id="flow-1", reason="done")
+    await tool_coroutine(taskflow_cancel)(session_id=_SESSION, flow_id="flow-1", reason="done")
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
 

@@ -12,8 +12,9 @@ class ConcreteRegister(SessionRegister):
         self._cleared_sessions = []
         self._initialized = True
 
-    def clear_session(self, session_id: str):
+    def clear_session(self, session_id: str) -> bool:
         self._cleared_sessions.append(session_id)
+        return True
 
 
 import pytest
@@ -41,8 +42,8 @@ class TestRegisterSingleton:
                 self.data = []
                 self._initialized = True
 
-            def clear_session(self, session_id):
-                pass
+            def clear_session(self, session_id: str) -> bool:
+                return True
 
         a = ConcreteRegister()
         b = AnotherRegister()

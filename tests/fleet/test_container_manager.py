@@ -8,7 +8,7 @@ import os
 import sqlite3
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -167,7 +167,9 @@ async def _manager(
     await store.init()
     runtime = FakeRuntime()
     runtime.images.add(image)
-    manager = FleetContainerManager(store, config, runtime=runtime, image=image, network=network)
+    manager = FleetContainerManager(
+        store, config, runtime=cast("ContainerRuntime", runtime), image=image, network=network
+    )
     return manager, runtime
 
 
@@ -383,7 +385,9 @@ async def test_disable_cell_auth_flips_a_restored_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     config = _config(tmp_path)
-    manager = FleetContainerManager(FleetStore(config.db_path), config, runtime=FakeRuntime())
+    manager = FleetContainerManager(
+        FleetStore(config.db_path), config, runtime=cast("ContainerRuntime", FakeRuntime())
+    )
     data_dir = tmp_path / "cells" / "alice"
     database = data_dir / "src" / "data" / "auth.db"
     database.parent.mkdir(parents=True)

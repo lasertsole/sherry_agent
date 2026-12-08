@@ -7,6 +7,9 @@ background review from the same seam — skill review forks on plan completion i
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+from collections.abc import Iterator
+
 
 import asyncio
 import uuid
@@ -61,7 +64,7 @@ def isolated_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def sid(request: pytest.FixtureRequest) -> str:
+def sid(request: pytest.FixtureRequest) -> Iterator[str]:
     value = "cmp-review-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
     yield value
     state_register_mem.clear_session(value)
@@ -99,9 +102,9 @@ def _large_history(turns: int = 60, out_chars: int = 800) -> list:
 
 def _request(messages: list, session_id: str) -> ModelRequest:
     return ModelRequest(
-        model=_StubSummaryModel(),
+        model=as_any(_StubSummaryModel)(),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 

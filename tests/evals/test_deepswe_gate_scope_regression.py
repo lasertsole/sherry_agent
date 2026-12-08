@@ -9,7 +9,7 @@ plans and writes, task B must still be refused until it plans itself.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -48,11 +48,13 @@ def gate(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
 
 
 async def _call(session_id: str, name: str, **args: Any) -> Any:
-    return await SafeToolNode._arun_one(  # type: ignore[misc] — the installed hook
-        object(),
+    # The installed hook accepts only the `self`/runtime shape below; cast the
+    # test doubles at that boundary.
+    return await SafeToolNode._arun_one(
+        cast("Any", object()),
         {"name": name, "args": args, "id": f"{session_id}-{name}"},
         "list",
-        _Runtime(session_id),
+        cast("Any", _Runtime(session_id)),
     )
 
 

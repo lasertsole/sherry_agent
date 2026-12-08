@@ -14,6 +14,7 @@ These lock the contract behind ``identity.py`` and its store/tool consumers:
 - ``KnowledgeStore.list_plans(session)`` returns only the session's plans.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import json
 from pathlib import Path
 
@@ -226,21 +227,21 @@ class TestSameNameIsolation:
         env.associate_state("sess-b", "x")
         tool = _knowledge_tool()
 
-        written_a = await tool.coroutine(
+        written_a = await tool_coroutine(tool)(
             action="write",
             plan_name="x",
             layer="plan",
             data={"method": "from-A"},
             session_id="sess-a",
         )
-        written_b = await tool.coroutine(
+        written_b = await tool_coroutine(tool)(
             action="write",
             plan_name="x",
             layer="plan",
             data={"method": "from-B"},
             session_id="sess-b",
         )
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name="x",
             layer="task",
@@ -260,13 +261,13 @@ class TestSameNameIsolation:
         assert len([entry for entry in env.root.iterdir() if entry.is_dir()]) == 2
         assert (env.root / "x").exists() is False
 
-        read_a = await tool.coroutine(
+        read_a = await tool_coroutine(tool)(
             action="read", plan_name="x", layer="plan", session_id="sess-a"
         )
-        read_b = await tool.coroutine(
+        read_b = await tool_coroutine(tool)(
             action="read", plan_name="x", layer="plan", session_id="sess-b"
         )
-        task_a = await tool.coroutine(
+        task_a = await tool_coroutine(tool)(
             action="read", plan_name="x", layer="task", position=0, session_id="sess-a"
         )
 
@@ -295,14 +296,14 @@ class TestCollaboration:
         assert identity_a is not None and identity_b is not None
         assert identity_a.key == identity_b.key
 
-        written_a = await tool.coroutine(
+        written_a = await tool_coroutine(tool)(
             action="write",
             plan_name="shared",
             layer="plan",
             data={"method": "from-A"},
             session_id="sess-a",
         )
-        read_b = await tool.coroutine(
+        read_b = await tool_coroutine(tool)(
             action="read", plan_name="shared", layer="plan", session_id="sess-b"
         )
 
@@ -310,7 +311,7 @@ class TestCollaboration:
         assert "from-A" in read_b
         assert len([entry for entry in env.root.iterdir() if entry.is_dir()]) == 1
 
-        listed = await tool.coroutine(action="list", session_id="sess-b")
+        listed = await tool_coroutine(tool)(action="list", session_id="sess-b")
 
         assert "shared" in listed and identity_a.key in listed
 
@@ -370,14 +371,14 @@ class TestFallbackIdentity:
 
         assert sid_a[:8] == sid_b[:8]
 
-        written_a = await tool.coroutine(
+        written_a = await tool_coroutine(tool)(
             action="write",
             plan_name=name_a,
             layer="plan",
             data={"method": "method-A"},
             session_id=sid_a,
         )
-        written_b = await tool.coroutine(
+        written_b = await tool_coroutine(tool)(
             action="write",
             plan_name=name_b,
             layer="plan",
@@ -388,13 +389,13 @@ class TestFallbackIdentity:
         assert written_a.startswith("Knowledge written to ")
         assert written_b.startswith("Knowledge written to ")
 
-        read_a = await tool.coroutine(
+        read_a = await tool_coroutine(tool)(
             action="read", plan_name=name_a, layer="plan", session_id=sid_a
         )
-        read_b = await tool.coroutine(
+        read_b = await tool_coroutine(tool)(
             action="read", plan_name=name_b, layer="plan", session_id=sid_b
         )
-        cross = await tool.coroutine(
+        cross = await tool_coroutine(tool)(
             action="read", plan_name=name_b, layer="plan", session_id=sid_a
         )
 
@@ -415,7 +416,7 @@ class TestLegacyFallback:
         )
         tool = _knowledge_tool()
 
-        read_legacy = await tool.coroutine(
+        read_legacy = await tool_coroutine(tool)(
             action="read", plan_name="x", layer="plan", session_id="sess-a"
         )
         identity = resolve_plan_identity("sess-a", "x")
@@ -424,14 +425,14 @@ class TestLegacyFallback:
         assert "legacy-method" in read_legacy
         assert (env.root / identity.key).exists() is False
 
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name="x",
             layer="plan",
             data={"method": "new-method"},
             session_id="sess-a",
         )
-        read_new = await tool.coroutine(
+        read_new = await tool_coroutine(tool)(
             action="read", plan_name="x", layer="plan", session_id="sess-a"
         )
 
@@ -450,14 +451,14 @@ class TestClearSession:
         tool = _knowledge_tool()
 
         for plan_name in ("private-plan", "shared"):
-            await tool.coroutine(
+            await tool_coroutine(tool)(
                 action="write",
                 plan_name=plan_name,
                 layer="plan",
                 data={"method": plan_name},
                 session_id="sess-a",
             )
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name=fallback_plan_name("sess-a"),
             layer="plan",
@@ -485,7 +486,7 @@ class TestListPlans:
         env.associate_state("sess-b", "plan-b")
         tool = _knowledge_tool()
         for session_id, plan_name in (("sess-a", "plan-a"), ("sess-b", "plan-b")):
-            await tool.coroutine(
+            await tool_coroutine(tool)(
                 action="write",
                 plan_name=plan_name,
                 layer="plan",
@@ -499,8 +500,8 @@ class TestListPlans:
         assert [identity.plan_name for identity in plans_a] == ["plan-a"]
         assert [identity.plan_name for identity in plans_b] == ["plan-b"]
 
-        listed_a = await tool.coroutine(action="list", session_id="sess-a")
-        listed_b = await tool.coroutine(action="list", session_id="sess-b")
+        listed_a = await tool_coroutine(tool)(action="list", session_id="sess-a")
+        listed_b = await tool_coroutine(tool)(action="list", session_id="sess-b")
 
         assert "plan-a" in listed_a and "plan-a-method" in listed_a
         assert "plan-b" not in listed_a

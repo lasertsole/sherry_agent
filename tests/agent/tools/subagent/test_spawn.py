@@ -107,6 +107,7 @@ class TestTaskName:
 
     def test_normalize_spaces(self):
         result = normalize_subagent_task_name("build project")
+        assert result is not None
         assert " " not in result
 
     def test_normalize_none(self):
@@ -337,6 +338,7 @@ class TestMaterializeAttachments:
             attachments, child_workspace=tmp_path, max_files=2
         )
         assert result.status == "error"
+        assert result.error is not None
         assert "Too many" in result.error
 
     @pytest.mark.asyncio
@@ -346,6 +348,7 @@ class TestMaterializeAttachments:
             attachments, child_workspace=tmp_path, max_file_bytes=100
         )
         assert result.status == "error"
+        assert result.error is not None
         assert "exceeds max file size" in result.error
 
     @pytest.mark.asyncio
@@ -358,6 +361,7 @@ class TestMaterializeAttachments:
             attachments, child_workspace=tmp_path, max_total_bytes=100
         )
         assert result.status == "error"
+        assert result.error is not None
         assert "Total" in result.error
 
     @pytest.mark.asyncio
@@ -368,6 +372,7 @@ class TestMaterializeAttachments:
         attachments = [{"name": "data.bin", "content": encoded, "encoding": "base64"}]
         result = await materialize_subagent_attachments(attachments, child_workspace=tmp_path)
         assert result.status == "ok"
+        assert result.abs_dir is not None
         from pathlib import Path
 
         content = (Path(result.abs_dir) / "data.bin").read_bytes()
@@ -378,6 +383,7 @@ class TestMaterializeAttachments:
         attachments = [{"name": "f.txt", "content": "hi", "mount_path": "sub/dir"}]
         result = await materialize_subagent_attachments(attachments, child_workspace=tmp_path)
         assert result.status == "ok"
+        assert result.abs_dir is not None
         from pathlib import Path
 
         assert (Path(result.abs_dir) / "sub" / "dir" / "f.txt").exists()
@@ -469,6 +475,7 @@ class TestSpawnSubagentDirect:
             requester_session_key="agent:main:session:test",
         )
         assert result.status == "error"
+        assert result.error is not None
         assert "required" in result.error
 
     @pytest.mark.asyncio
@@ -504,6 +511,7 @@ class TestSpawnSubagentDirect:
             requester_session_key="agent:main:session:test",
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         run = get_run(result.run_id)
         assert run is not None
         assert run.task == "Do something"
@@ -521,7 +529,9 @@ class TestSpawnSubagentDirect:
             task_name="my_task",
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         run = get_run(result.run_id)
+        assert run is not None
         assert run.task_name == "my_task"
 
     @pytest.mark.asyncio
@@ -536,7 +546,9 @@ class TestSpawnSubagentDirect:
             thinking="high",
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         run = get_run(result.run_id)
+        assert run is not None
         assert run.label == "build"
         assert run.thinking == "high"
 
@@ -551,7 +563,9 @@ class TestSpawnSubagentDirect:
             requester_session_key=parent_key,
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         run = get_run(result.run_id)
+        assert run is not None
         assert run.depth == 1
 
     @pytest.mark.asyncio
@@ -564,6 +578,7 @@ class TestSpawnSubagentDirect:
             requester_session_key=deep_key,
         )
         assert result.status == "forbidden"
+        assert result.error is not None
         assert "exceeds" in result.error
 
     @pytest.mark.asyncio
@@ -576,7 +591,9 @@ class TestSpawnSubagentDirect:
             requester_session_key="agent:main:session:test",
         )
         assert result.status == "accepted"
+        assert result.run_id is not None
         run = get_run(result.run_id)
+        assert run is not None
         assert run.role.name == "ORCHESTRATOR"
         assert "sessions_spawn" not in run.inherited_tool_deny
         assert "sessions_yield" not in run.inherited_tool_deny
@@ -636,6 +653,7 @@ class TestSpawnSubagentDirect:
                 requester_session_key="agent:main:session:limit_test",
             )
             assert result.status == "forbidden"
+            assert result.error is not None
             assert "Concurrent" in result.error
         finally:
             set_config(orig_config)
@@ -681,6 +699,7 @@ class TestSpawnSubagentDirect:
             assert result.status == "accepted"
             assert result.error is None
 
+            assert result.run_id is not None
             run = get_run(result.run_id)
             assert run is not None
             # With every lane slot held, the accepted run waits as PENDING —

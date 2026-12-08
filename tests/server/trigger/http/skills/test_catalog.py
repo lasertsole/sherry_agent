@@ -6,11 +6,12 @@ resolves and confines to ``ROOT_DIR``; traversal attempts must answer with
 the same 404 as a missing file so the endpoint cannot probe the filesystem.
 """
 
-import asyncio
 import json
 from pathlib import Path
 
 import pytest
+
+from tests.server.conftest import http_response
 
 from server.trigger.http.skills import catalog
 
@@ -38,7 +39,7 @@ def _call(skill_path: str, root: Path, monkeypatch: pytest.MonkeyPatch) -> tuple
     body is JSON text in ``.description`` and the status in ``.status_code``.
     """
     monkeypatch.setattr("config.ROOT_DIR", root)
-    response = asyncio.run(catalog.read_skill_handler(_FakeRequest(), {"skill_path": skill_path}))
+    response = http_response(catalog.read_skill_handler(_FakeRequest(), {"skill_path": skill_path}))
     return int(response.status_code), json.loads(response.description)
 
 

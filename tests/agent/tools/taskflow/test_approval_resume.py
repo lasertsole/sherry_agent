@@ -1,6 +1,7 @@
 """Approval resume: re-dispatch a step whose child bubbled [NEEDS_APPROVAL]."""
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import pytest
 
@@ -28,7 +29,7 @@ def _step(step_id: str, status: str, *, child: str = "", depends_on=None) -> dic
 
 
 async def _seed(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="approval resume probe",
@@ -47,7 +48,7 @@ async def test_approved_context_redispatches_the_step(isolated_db, _isolated_chi
         ],
     )
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve",
         step_id="s1",
         step_outcome="approved",
@@ -77,7 +78,7 @@ async def test_a_retry_of_an_approved_step_keeps_the_approval(
     isolated_db, _isolated_child_dispatch
 ):
     await _seed("flow-approve-retry", [_step("s1", "dispatched", child=_OLD_CHILD)])
-    await taskflow_resume.coroutine(
+    await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve-retry",
         step_id="s1",
         step_outcome="approved",
@@ -85,6 +86,7 @@ async def test_a_retry_of_an_approved_step_keeps_the_approval(
         session_id=_SESSION,
     )
     flow = await store_sqlite.get_flow("flow-approve-retry", _SESSION)
+    assert flow is not None
     step = flow["state"]["steps"][0]
     kwargs = step_spawn_kwargs(step, flow_id="flow-approve-retry")
     assert kwargs["approval_context"]["keyword"] == "payment"
@@ -93,7 +95,7 @@ async def test_a_retry_of_an_approved_step_keeps_the_approval(
 @pytest.mark.asyncio
 async def test_approved_requires_an_approval_context(isolated_db):
     await _seed("flow-approve-missing", [_step("s1", "dispatched", child=_OLD_CHILD)])
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve-missing", step_id="s1", step_outcome="approved", session_id=_SESSION
     )
     assert "requires approval_context" in out
@@ -102,7 +104,7 @@ async def test_approved_requires_an_approval_context(isolated_db):
 @pytest.mark.asyncio
 async def test_approval_context_requires_the_approved_outcome(isolated_db):
     await _seed("flow-approve-outcome", [_step("s1", "dispatched", child=_OLD_CHILD)])
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve-outcome",
         step_id="s1",
         approval_context={"keyword": "payment"},
@@ -114,7 +116,7 @@ async def test_approval_context_requires_the_approved_outcome(isolated_db):
 @pytest.mark.asyncio
 async def test_a_done_step_cannot_be_approved_again(isolated_db):
     await _seed("flow-approve-done", [_step("s1", "done", child=_OLD_CHILD)])
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve-done",
         step_id="s1",
         step_outcome="approved",
@@ -133,7 +135,7 @@ async def test_unsatisfied_dependencies_block_the_approval(isolated_db):
             _step("s2", "dispatched", child=_OLD_CHILD, depends_on=["s1"]),
         ],
     )
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-approve-deps",
         step_id="s2",
         step_outcome="approved",

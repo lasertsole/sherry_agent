@@ -1,6 +1,7 @@
 """Unit tests for the process-level LSP server manager (resource bounds + reaping)."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 import os
 import sys
@@ -146,11 +147,11 @@ class TestCrashRestartCap:
             client, error = manager.acquire("python", str(cwd), str(fake_lsp_server))
             assert client is not None and error == ""
             for _ in range(2):
-                client.force_kill()
+                not_none(client).force_kill()
                 client, error = manager.acquire("python", str(cwd), str(fake_lsp_server))
                 assert client is not None and error == "", "a restart below the cap succeeds"
 
-            client.force_kill()
+            not_none(client).force_kill()
             refused, error = manager.acquire("python", str(cwd), str(fake_lsp_server))
             assert refused is None
             assert "crashed 3 times" in error
@@ -175,7 +176,7 @@ class TestCrashRestartCap:
             client, _ = manager.acquire("python", str(cwd), str(fake_lsp_server))
             assert manager.peek("python", str(cwd)) is client
             assert manager.peek("python", str(tmp_path / "other")) is None
-            client.force_kill()
+            not_none(client).force_kill()
             assert manager.peek("python", str(cwd)) is None
         finally:
             manager._clear_for_tests()

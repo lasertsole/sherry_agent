@@ -12,6 +12,8 @@ and that internal/system messages are never re-classified on a later model call.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import pytest
 from langchain_core.messages import HumanMessage
@@ -133,7 +135,7 @@ def _state(text: str, session_id: str = "s-1") -> dict:
 class TestRouterMiddleware:
     async def test_no_active_flow_is_strict_noop(self, monkeypatch):
         monkeypatch.setattr(router_core.store_sqlite, "get_active_flows_sync", lambda sid: [])
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state("stop"))
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_any(as_state(_state))("stop"))
         assert result is None
 
     async def test_cancel_cancels_active_flows_and_injects_notice(self, monkeypatch, cancel_calls):
@@ -143,7 +145,7 @@ class TestRouterMiddleware:
             lambda sid: [{"flow_id": "flow-1"}],
         )
         monkeypatch.setattr(router_core, "is_hitl_pending", lambda sid: False)
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state("取消"))
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_any(as_state(_state))("取消"))
         assert result is not None
         assert len(cancel_calls) == 1
         assert cancel_calls[0]["flow_id"] == "flow-1"
@@ -158,7 +160,9 @@ class TestRouterMiddleware:
             lambda sid: [{"flow_id": "flow-1"}],
         )
         monkeypatch.setattr(router_core, "is_hitl_pending", lambda sid: False)
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state("wait, change direction"))
+        result = await TaskIntentRouterMiddleware().abefore_agent(
+            as_any(as_state(_state))("wait, change direction")
+        )
         assert result is not None
         assert cancel_calls == []  # no destructive action
         msg = result["messages"][0]
@@ -171,7 +175,9 @@ class TestRouterMiddleware:
             lambda sid: [{"flow_id": "flow-1"}],
         )
         monkeypatch.setattr(router_core, "is_hitl_pending", lambda sid: False)
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state("新任务，写脚本"))
+        result = await TaskIntentRouterMiddleware().abefore_agent(
+            as_any(as_state(_state))("新任务，写脚本")
+        )
         assert result is not None
         assert cancel_calls == []
         assert "new task" in result["messages"][0].content.lower()
@@ -184,7 +190,7 @@ class TestRouterMiddleware:
             lambda sid: [{"flow_id": "flow-1"}],
         )
         monkeypatch.setattr(router_core, "is_hitl_pending", lambda sid: text == "yes")
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state(text))
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_any(as_state(_state))(text))
         assert result is None
         assert cancel_calls == []
 
@@ -207,7 +213,7 @@ class TestRouterMiddleware:
                 ),
             ],
         }
-        result = await TaskIntentRouterMiddleware().abefore_agent(state)
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_state(state))
         assert result is None
         assert cancel_calls == []
 
@@ -216,5 +222,5 @@ class TestRouterMiddleware:
             raise RuntimeError("db down")
 
         monkeypatch.setattr(router_core.store_sqlite, "get_active_flows_sync", boom)
-        result = await TaskIntentRouterMiddleware().abefore_agent(_state("stop"))
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_any(as_state(_state))("stop"))
         assert result is None

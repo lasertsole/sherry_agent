@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import textwrap
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import pytest
 
@@ -159,7 +159,7 @@ def query(index_db: Path, intel_config: CodeIntelConfig) -> CodeQuery:
 
 
 @pytest.fixture()
-def db_rows(index_db: Path) -> Callable[..., list]:
+def db_rows(index_db: Path) -> Iterator[Callable[..., list]]:
     """Open one read connection and return a ``query(sql, params)`` callable."""
     import sqlite3
 

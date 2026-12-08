@@ -9,6 +9,7 @@ and cap, recovery attempt cap, abort-marker detection, and full reset.
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
 
 import pytest
 
@@ -30,7 +31,7 @@ def _todo(status: str, content: str = "task one") -> dict:
 
 
 @pytest.fixture(autouse=True)
-def _clean() -> None:
+def _clean() -> Iterator[None]:
     st.reset(_SID)
     yield
     st.reset(_SID)

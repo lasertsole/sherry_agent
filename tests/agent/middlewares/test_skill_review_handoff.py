@@ -9,6 +9,7 @@ writes the RAW tree to ``handoff-tree.json`` BEFORE the extraction LLM runs.
 
 from __future__ import annotations
 
+
 import json
 
 import pytest

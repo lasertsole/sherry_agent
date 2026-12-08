@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from tests.agent.tools._helpers import not_none
+from tests.agent.tools._helpers import meta
+
 import asyncio
 import copy
 import hashlib
@@ -151,8 +154,8 @@ class TestToolSurface:
 
         tools = build_ast_grep_tools("sess")
         assert [tool.name for tool in tools] == ["ast_grep_search", "ast_grep_rewrite"]
-        assert tools[0].metadata["idempotent"] is True
-        assert tools[1].metadata["idempotent"] is False
+        assert meta(tools[0])["idempotent"] is True
+        assert meta(tools[1])["idempotent"] is False
 
 
 class TestHermeticE2E:
@@ -173,7 +176,7 @@ class TestHermeticE2E:
         monkeypatch.setattr(provisioner, "_runtime_slug", lambda: "test-slug")
         monkeypatch.setattr(provisioner, "runtime_dir", lambda: tmp_path / "runtime")
         monkeypatch.setattr(provisioner, "_download", lambda url, timeout: zip_bytes)
-        return Path(provisioner.provision_sg_binary())
+        return Path(not_none(provisioner.provision_sg_binary()))
 
     def test_provision_then_search_and_rewrite(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

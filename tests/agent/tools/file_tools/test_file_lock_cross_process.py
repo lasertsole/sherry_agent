@@ -11,6 +11,8 @@ parent's already-imported modules. The lock protocol itself is plain
 ``flock`` on a sidecar file, so forking costs nothing in fidelity.
 """
 
+from tests.agent.tools._helpers import not_none
+
 import os
 import signal
 import time
@@ -104,7 +106,7 @@ def test_a_killed_holder_releases_the_lock_without_cleanup(tmp_path, lock_env):
     assert lock_path.exists()
 
     # SIGKILL: no finally block runs in the holder — the kernel must release.
-    os.kill(holder.pid, signal.SIGKILL)
+    os.kill(not_none(holder.pid), signal.SIGKILL)
     holder.join(timeout=10)
 
     with cross_process_lock(target, timeout_s=5.0):

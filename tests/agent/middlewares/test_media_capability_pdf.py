@@ -1,6 +1,8 @@
 """PDF as a first-class media family (2026-11-10 image plan #0)."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from pathlib import Path
 
@@ -46,5 +48,5 @@ def test_unsupported_pdf_becomes_a_text_placeholder():
     assert changed is True
     content = scrubbed[0].content
     assert isinstance(content, list)
-    assert "PDF" in content[1]["text"]
-    assert "Provide the document as images or text instead." in content[1]["text"]
+    assert "PDF" in as_any(content)[1]["text"]
+    assert "Provide the document as images or text instead." in as_any(content)[1]["text"]

@@ -11,6 +11,13 @@ from server.trigger.http import context_usage as http
 pytestmark = [pytest.mark.unit]
 
 
+def _number(usage: dict[str, int | float | None], key: str) -> int | float:
+    """Assert the panel's numeric contract while narrowing the loose dict value."""
+    value = usage[key]
+    assert isinstance(value, (int, float)), f"{key} must be numeric"
+    return value
+
+
 class _FakeRequest:
     """Minimal Robyn-request double: only ``query_params`` is read."""
 
@@ -38,9 +45,11 @@ def test_usage_splits_the_reported_prompt(monkeypatch):
     assert usage["window"] == 128_000
     assert usage["total"] == 30_000
     assert usage["tools"] == 2_000
-    assert usage["system"] > 0
+    assert _number(usage, "system") > 0
     # The message part is the remainder of the reported prompt.
-    assert usage["messages"] == 30_000 - usage["system"] - usage["skills"] - 2_000
+    assert _number(usage, "messages") == (
+        30_000 - _number(usage, "system") - _number(usage, "skills") - 2_000
+    )
 
 
 def test_usage_never_reports_a_negative_message_part(monkeypatch):
@@ -72,10 +81,14 @@ def test_estimates_are_scaled_to_fit_a_short_prompt(monkeypatch):
     usage = service.get_context_usage("s1")
 
     # Both parts shrink together so their sum fits the reported prompt…
-    assert usage["system"] + usage["skills"] + usage["tools"] <= usage["total"]
+    assert _number(usage, "system") + _number(usage, "skills") + _number(usage, "tools") <= _number(
+        usage, "total"
+    )
     # …and the message part takes what is left (nothing here).
-    assert usage["messages"] == 5_000 - usage["system"] - usage["skills"] - usage["tools"]
-    assert usage["system"] > usage["tools"]  # proportions survive the scaling
+    assert _number(usage, "messages") == (
+        5_000 - _number(usage, "system") - _number(usage, "skills") - _number(usage, "tools")
+    )
+    assert _number(usage, "system") > _number(usage, "tools")  # proportions survive the scaling
 
 
 def test_usage_without_a_finished_turn_has_no_total(monkeypatch):
@@ -233,12 +246,14 @@ def test_skill_index_is_split_out_of_the_system_prompt(monkeypatch):
     usage = service.get_context_usage("s1")
 
     # The index is measured on its own, and the system part no longer carries it.
-    assert usage["skills"] > 0
-    assert usage["skills"] < usage["system"]
+    assert _number(usage, "skills") > 0
+    assert _number(usage, "skills") < _number(usage, "system")
     assert usage["system"] == service.estimate_text_tokens(persona)
     assert usage["skills"] == service.estimate_text_tokens(index)
     # The four parts still account for the whole reported prompt.
-    assert usage["messages"] + usage["system"] + usage["skills"] + usage["tools"] == usage["total"]
+    assert _number(usage, "messages") + _number(usage, "system") + _number(
+        usage, "skills"
+    ) + _number(usage, "tools") == _number(usage, "total")
 
 
 def test_prompt_without_a_skill_index_reports_none(monkeypatch):
@@ -253,7 +268,7 @@ def test_prompt_without_a_skill_index_reports_none(monkeypatch):
     usage = service.get_context_usage("s1")
 
     assert usage["skills"] == 0
-    assert usage["system"] > 0
+    assert _number(usage, "system") > 0
 
 
 def test_split_skill_index_ignores_an_unterminated_block():

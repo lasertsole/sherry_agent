@@ -19,6 +19,7 @@ together end to end:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import asyncio
 import sys
@@ -123,7 +124,7 @@ async def _seed_done_dependency(flow_id: str) -> None:
         "result": _FINDINGS,
         "result_hash": "hash::child-1",
     }
-    out = await _tools()["taskflow_create"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_create"])(
         session_id=_SESSION,
         flow_id=flow_id,
         description="smoke probe",
@@ -229,7 +230,7 @@ async def test_synthesize_reaches_real_spawn_smoke(
     await _seed_done_dependency("flow-smoke")
 
     # When an opted-in synthesis step dispatches through the real spawn pipeline
-    out = await _tools()["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(_tools()["taskflow_run_task"])(
         flow_id="flow-smoke",
         task="Synthesize the findings.",
         depends_on=["step-1"],

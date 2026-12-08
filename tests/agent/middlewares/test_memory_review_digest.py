@@ -13,6 +13,8 @@ Hermetic: no agent, lane or LLM is built; the seams are monkeypatched.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 import uuid
@@ -108,7 +110,7 @@ def test_block_content_keeps_its_text_blocks():
     )
     messages = [multimodal] + _history(DIGEST_TAIL)
 
-    digest = digest_history(messages)[0].content
+    digest = digest_history(as_any(messages))[0].content
 
     assert "USER: look at this" in digest
     assert "base64" not in digest
@@ -132,7 +134,7 @@ def test_the_folded_input_is_far_smaller_than_the_raw_history():
     ]
     raw_chars = sum(len(m.content) for m in messages)
 
-    digested = digest_history(messages)
+    digested = digest_history(as_any(messages))
     folded_chars = sum(len(str(m.content)) for m in digested)
 
     assert folded_chars < raw_chars / 4
@@ -269,7 +271,7 @@ async def test_the_review_gets_the_discarded_slice_not_the_whole_conversation(mo
     discarded = [HumanMessage(content="the message about to be dropped")]
     session_id = "mr-" + uuid.uuid4().hex[:8]
 
-    await review_mod._run_memory_review(session_id, discarded)
+    await review_mod._run_memory_review(session_id, as_any(discarded))
 
     assert len(captured) == 1
     assert captured[0] == discarded

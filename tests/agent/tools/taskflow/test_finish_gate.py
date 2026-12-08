@@ -14,6 +14,7 @@ rejects, while an EMPTY store passes).
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -37,7 +38,7 @@ def _finish_tool():
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     """Redirect the shared evidence ledger into a per-test file."""
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.jsonl"))
     return EvidenceLedger
@@ -85,7 +86,7 @@ def _step(step_id: str, status: str, **extra: object) -> dict:
 async def test_finish_succeeds_when_all_steps_done(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "done"), _step("s2", "done")])
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW, summary="ok")
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW, summary="ok")
 
     assert "TaskFlow finished" in out and "status=done" in out
 
@@ -94,7 +95,7 @@ async def test_finish_succeeds_when_all_steps_done(isolated_db: Path, ledger: Ev
 async def test_finish_rejected_when_step_not_done(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "done"), _step("s2", "ready")])
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Cannot finish")
     assert "have not started" in out and "s2" in out
@@ -105,7 +106,7 @@ async def test_finish_rejected_when_step_not_done(isolated_db: Path, ledger: Evi
 async def test_finish_rejected_when_step_dispatched(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "dispatched")])
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Cannot finish")
     assert "not done/blocked" in out
@@ -115,7 +116,7 @@ async def test_finish_rejected_when_step_dispatched(isolated_db: Path, ledger: E
 async def test_finish_rejected_when_step_blocked(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "blocked", block_reason="acceptance failed")])
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Cannot finish")
     assert "blocked" in out and "acceptance failed" in out
@@ -135,7 +136,7 @@ async def test_finish_succeeds_when_evidence_passes(isolated_db: Path, ledger: E
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     ledger.for_session(CHILD_A).append(kind="test", command="pytest -q", status="passed")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out
 
@@ -150,7 +151,7 @@ async def test_finish_rejected_when_evidence_failed(isolated_db: Path, ledger: E
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     ledger.for_session(CHILD_A).append(kind="test", command="pytest -q", status="failed")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "failing verification evidence" in out
 
@@ -161,7 +162,7 @@ async def test_finish_rejected_when_evidence_stale(isolated_db: Path, ledger: Ev
     ledger.for_session(CHILD_A).append(kind="test", command="pytest foo.py", status="passed")
     ledger.for_session(CHILD_A).mark_stale_for_path("foo.py")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "stale evidence" in out
 
@@ -188,7 +189,7 @@ async def test_finish_rejected_when_a_sibling_write_invalidated_a_steps_evidence
 
     mark_evidence_stale("tests/test_feature.py", CHILD_B)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "stale evidence" in out
     assert "tests/test_feature.py" in out
@@ -208,7 +209,7 @@ async def test_finish_aggregates_every_steps_child_session(
     ledger.for_session(CHILD_A).append(kind="test", command="pytest a.py", status="passed")
     ledger.for_session(CHILD_B).append(kind="lint", command="ruff b.py", status="failed")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "failing verification evidence" in out
     assert "ruff b.py" in out
@@ -224,7 +225,7 @@ async def test_finish_reads_evidence_by_flow_id_even_when_the_step_key_is_stale(
         kind="test", command="pytest lost.py", status="failed", flow_id=FLOW
     )
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "failing verification evidence" in out
     assert "pytest lost.py" in out
@@ -239,7 +240,7 @@ async def test_the_creators_own_verification_counts_too(
     ledger.for_session(CHILD_A).append(kind="test", command="pytest a.py", status="passed")
     ledger.for_session(SESSION).append(kind="lint", command="ruff .", status="failed", flow_id=FLOW)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "failing verification evidence" in out
     assert "ruff ." in out
@@ -266,7 +267,7 @@ async def test_finish_stamps_and_restores_the_creator_flow_context(
     monkeypatch.setattr(evidence_collector, "collect_evidence_summary", capture)
     state_register_mem.set_state(SESSION, StateKey.FLOW_ID, "before")
     try:
-        out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+        out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
         after = str(state_register_mem.get_state(SESSION, StateKey.FLOW_ID, "") or "")
     finally:
         state_register_mem.clear_session(SESSION)
@@ -286,7 +287,7 @@ async def test_finish_reads_only_flow_stamped_evidence(isolated_db: Path, ledger
         kind="test", command="pytest ok.py", status="passed", flow_id=FLOW
     )
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out
 
@@ -304,7 +305,7 @@ async def test_an_unreadable_evidence_collector_rejects_and_records_unavailable(
 
     monkeypatch.setattr(evidence_collector, "collect_evidence_summary", boom)
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "evidence ledger is unavailable" in out
     assert "TaskFlow finished" not in out
@@ -319,7 +320,7 @@ async def test_an_empty_evidence_ledger_still_passes(isolated_db: Path, ledger: 
     """No rows is not the same as an unreadable store: nothing contradicts the finish."""
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out
 
@@ -338,7 +339,7 @@ async def test_finish_falls_back_to_the_flows_sessions_after_a_restart(
     state_register_mem.clear_session(CHILD_A)  # nothing survives a restart
     ledger.for_session(CHILD_A).append(kind="test", command="pytest new.py", status="failed")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert out.startswith("Error: Finish gate rejected")
     assert "failing verification evidence" in out
@@ -352,6 +353,6 @@ async def test_the_fallback_still_lets_a_clean_flow_finish(
     state_register_mem.clear_session(CHILD_A)
     ledger.for_session(CHILD_A).append(kind="test", command="pytest new.py", status="passed")
 
-    out = await _finish_tool().coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out

@@ -34,11 +34,15 @@ explicitly with::
 
 from __future__ import annotations
 
+from typing import cast
+
 import pytest
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentState
+from langchain_core.language_models import BaseChatModel
+from langchain.agents.middleware import AgentState, InputAgentState
 from langchain_core.messages import HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 
 from models import build_main_llm
@@ -52,11 +56,6 @@ class _E2EState(AgentState):
 
     session_id: str
 
-    def __init__(self, **data):
-        # Allow state without a session_id for fetch: the server always
-        # supplies one, so require it by leaving the field un-defaulted.
-        super().__init__(**data)
-
 
 TEST_PROMPT = (
     "Reply with exactly the two words 'agent ok' and nothing else. "
@@ -66,7 +65,7 @@ TEST_PROMPT = (
 
 def _build_graph():
     """Build a minimal real agent graph bound to the live main LLM."""
-    model = build_main_llm()
+    model = cast("BaseChatModel", build_main_llm())
     graph = create_agent(
         model=model,
         state_schema=_E2EState,
@@ -86,9 +85,12 @@ async def test_main_agent_returns_live_nonempty_reply() -> None:
     """
     graph = _build_graph()
 
-    config = {"configurable": {"thread_id": "main-agent-e2e-live"}}
+    config = cast("RunnableConfig", {"configurable": {"thread_id": "main-agent-e2e-live"}})
     out = await graph.ainvoke(
-        {"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "main-agent-e2e-live"},
+        cast(
+            "InputAgentState",
+            {"messages": [HumanMessage(content=TEST_PROMPT)], "session_id": "main-agent-e2e-live"},
+        ),
         config,
     )
 

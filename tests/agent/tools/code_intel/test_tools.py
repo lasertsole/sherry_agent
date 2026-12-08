@@ -1,6 +1,7 @@
 """Unit tests for the LangChain code_intel tool wrappers."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import attr
 
 import asyncio
 import json
@@ -247,12 +248,12 @@ def test_the_index_root_follows_the_session_binding(
     assert tools, "the tool family must build"
 
     state_register_mem.set_state("sess-bound", StateKey.PROJECT_DIR, str(first))
-    assert tools[0]._session_root() == first.resolve()
+    assert attr(tools[0], "_session_root")() == first.resolve()
 
     # A directory switch at the turn boundary is visible on the NEXT call.
     state_register_mem.set_state("sess-bound", StateKey.PROJECT_DIR, str(second))
-    assert tools[0]._session_root() == second.resolve()
-    assert all(tool._session_root() == second.resolve() for tool in tools)
+    assert attr(tools[0], "_session_root")() == second.resolve()
+    assert all(attr(tool, "_session_root")() == second.resolve() for tool in tools)
 
 
 def test_an_explicit_root_outranks_the_session_binding(
@@ -273,4 +274,4 @@ def test_an_explicit_root_outranks_the_session_binding(
     tools = build_code_intel_tools(
         "sess-bound", config=intel_config, root=sample_repo, db_path=str(index_db)
     )
-    assert tools[0]._session_root() == sample_repo.resolve()
+    assert attr(tools[0], "_session_root")() == sample_repo.resolve()

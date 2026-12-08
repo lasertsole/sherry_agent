@@ -1,6 +1,7 @@
 """workflow_replay tool surface."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import meta
 
 import json
 
@@ -16,8 +17,8 @@ pytestmark = [pytest.mark.unit]
 def test_tool_is_registered_and_main_only() -> None:
     tool = build_workflow_replay_tool()
     assert isinstance(tool, WorkflowReplayTool)
-    assert tool.metadata["scope"] == "main_only"
-    assert tool.metadata["idempotent_actions"] == ("status",)
+    assert meta(tool)["scope"] == "main_only"
+    assert meta(tool)["idempotent_actions"] == ("status",)
     assert any(
         getattr(builder, "__name__", "") == "build_workflow_replay_tool"
         for builder in _MAIN_TOOLS_BUILDERS

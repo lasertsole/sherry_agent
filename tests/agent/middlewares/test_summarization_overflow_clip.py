@@ -17,6 +17,8 @@ Window math: CTX_WINDOW 41600 − COMPRESSION_RESERVE_TOKENS 16000 = usable
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 import contextlib
@@ -67,7 +69,7 @@ def make_request(messages, session_id, model):
     return ModelRequest(
         model=model,
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -167,10 +169,10 @@ class TestT2FastPath:
 
         with capture_logs() as lines:
             response = mw.wrap_model_call(
-                make_request(clip_recoverable_messages(), sid, stub), handler
+                make_request(clip_recoverable_messages(), sid, stub), as_any(handler)
             )
 
-        assert response.content == "ok"
+        assert as_any(response).content == "ok"
         assert stub.calls == []
         clipped = captured["messages"]
         assert len(clipped) == 7
@@ -188,7 +190,7 @@ class TestT2FastPath:
         with capture_logs() as lines:
             mw.wrap_model_call(
                 make_request(clip_insufficient_messages(), sid, stub),
-                lambda request: AIMessage(content="ok"),
+                as_any(lambda request: AIMessage(content="ok")),
             )
 
         assert stub.calls != []
@@ -204,7 +206,7 @@ class TestT2FastPath:
         with capture_logs() as lines:
             mw.wrap_model_call(
                 make_request(clip_recoverable_messages(), sid, stub),
-                lambda request: AIMessage(content="ok"),
+                as_any(lambda request: AIMessage(content="ok")),
             )
 
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
@@ -219,7 +221,8 @@ class TestT1FastPath:
 
         with capture_logs() as lines:
             result = mw.before_agent(
-                {"session_id": sid, "messages": clip_recoverable_messages()}, None
+                as_state({"session_id": sid, "messages": clip_recoverable_messages()}),
+                as_runtime(None),
             )
 
         assert result is not None
@@ -250,10 +253,10 @@ class TestForcedRecovery:
 
         with capture_logs() as lines:
             response = mw.wrap_model_call(
-                make_request(forced_recovery_messages(), sid, stub), handler
+                make_request(forced_recovery_messages(), sid, stub), as_any(handler)
             )
 
-        assert response.content == "recovered"
+        assert as_any(response).content == "recovered"
         assert calls["n"] == 2
         assert stub.calls == []
         assert all(CLIP_MARKER in message.content for message in requests[1][4:])
@@ -277,10 +280,10 @@ class TestForcedRecovery:
 
         with capture_logs() as lines:
             response = mw.wrap_model_call(
-                make_request(forced_recovery_messages(), sid, stub), handler
+                make_request(forced_recovery_messages(), sid, stub), as_any(handler)
             )
 
-        assert response.content == "recovered"
+        assert as_any(response).content == "recovered"
         assert calls["n"] == 3
         assert state_register_mem.get_state(sid, mget("_OVERFLOW_RETRIES_KEY")) == 2
         assert sum(1 for line in lines if "route=tail_clip" in line) == 1
@@ -300,10 +303,12 @@ class TestAsyncParity:
 
         with capture_logs() as lines:
             response = asyncio.run(
-                mw.awrap_model_call(make_request(clip_recoverable_messages(), sid, stub), ahandler)
+                mw.awrap_model_call(
+                    make_request(clip_recoverable_messages(), sid, stub), as_any(ahandler)
+                )
             )
 
-        assert response.content == "ok"
+        assert as_any(response).content == "ok"
         assert stub.calls == []
         assert len(captured["messages"]) == 7
         assert all(CLIP_MARKER in message.content for message in captured["messages"][4:])
@@ -324,10 +329,12 @@ class TestAsyncParity:
 
         with capture_logs() as lines:
             response = asyncio.run(
-                mw.awrap_model_call(make_request(forced_recovery_messages(), sid, stub), ahandler)
+                mw.awrap_model_call(
+                    make_request(forced_recovery_messages(), sid, stub), as_any(ahandler)
+                )
             )
 
-        assert response.content == "recovered"
+        assert as_any(response).content == "recovered"
         assert calls["n"] == 2
         assert stub.calls == []
         assert any("route=tail_clip" in line and "trigger=T5" in line for line in lines)
@@ -345,7 +352,7 @@ class TestPairingInvariant:
             return AIMessage(content="ok")
 
         with capture_logs():
-            mw.wrap_model_call(make_request(original, sid, stub), handler)
+            mw.wrap_model_call(make_request(original, sid, stub), as_any(handler))
 
         clipped = captured["messages"]
         sanitized = sanitize_tool_use_result_pairing(clipped)

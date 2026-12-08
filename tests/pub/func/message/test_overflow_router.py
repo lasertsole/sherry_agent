@@ -12,7 +12,7 @@ lengths to hit deterministic token counts.
 """
 
 from config.features import SUMMARIZATION, TOKEN_ESTIMATION
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, ToolMessage
 from pub.func.message.estimate_msg_tokens import estimate_msg_tokens
 from pub.func.message.overflow_router import (
     compute_pressure,
@@ -262,7 +262,7 @@ class TestFindTruncatableToolResults:
         assert find_truncatable_tool_results(messages) == [(0, exact)]
 
     def test_sorted_desc_by_estimated_tokens(self):
-        messages = [
+        messages: list[BaseMessage] = [
             _tool(400, "t0"),
             _tool(900, "t1"),
         ]
@@ -287,7 +287,7 @@ class TestFindTruncatableToolResults:
         assert find_truncatable_tool_results(messages) == []
 
     def test_all_messages_inside_recent_window_returns_empty(self):
-        messages = [_tool(2000, "t0"), _tool(2000, "t1"), _tool(2000, "t2")]
+        messages: list[BaseMessage] = [_tool(2000, "t0"), _tool(2000, "t1"), _tool(2000, "t2")]
         assert len(messages) < TRUNCATABLE_RECENT_SKIP
         assert find_truncatable_tool_results(messages) == []
 

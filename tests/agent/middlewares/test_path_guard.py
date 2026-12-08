@@ -8,6 +8,8 @@ HITL flow.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime
+
 
 import asyncio
 from pathlib import Path
@@ -33,7 +35,7 @@ def _request(path: str, *, key: str = "file_path", tool: str = "fake_tool") -> T
         tool_call={"name": tool, "args": {key: path}, "id": "call-1"},
         tool=None,
         state={"session_id": "s1"},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -79,8 +81,8 @@ class TestRejection:
     def test_rejection_preserves_tool_call_id_and_name(self):
         record: list[ToolCallRequest] = []
         result = PathGuard().wrap_tool_call(_request("/etc/passwd"), _ok_handler(record))
-        assert result.tool_call_id == "call-1"
-        assert result.name == "fake_tool"
+        assert as_any(result).tool_call_id == "call-1"
+        assert as_any(result).name == "fake_tool"
 
     @pytest.mark.parametrize("key", ["path", "directory", "dir"])
     def test_all_path_argument_names_are_screened(self, key: str):
@@ -94,7 +96,7 @@ class TestPassThrough:
     def test_project_relative_path_reaches_handler(self):
         record: list[ToolCallRequest] = []
         result = PathGuard().wrap_tool_call(_request("src/main.py"), _ok_handler(record))
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
     def test_project_absolute_path_reaches_handler(self):
@@ -102,14 +104,16 @@ class TestPassThrough:
         result = PathGuard().wrap_tool_call(
             _request(str(ROOT_DIR / "src" / "main.py")), _ok_handler(record)
         )
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
     def test_external_path_is_left_to_the_tool(self, tmp_path: Path):
         record: list[ToolCallRequest] = []
         external = str(tmp_path.resolve() / "notes.txt")
         result = PathGuard().wrap_tool_call(_request(external), _ok_handler(record))
-        assert result.content == "ran", "external paths go through the tool's own approval flow"
+        assert as_any(result).content == "ran", (
+            "external paths go through the tool's own approval flow"
+        )
         assert len(record) == 1
 
     def test_tilde_home_path_is_left_to_the_tool(self, tmp_path: Path, monkeypatch):
@@ -117,7 +121,7 @@ class TestPassThrough:
         monkeypatch.setenv("USERPROFILE", str(tmp_path))
         record: list[ToolCallRequest] = []
         result = PathGuard().wrap_tool_call(_request("~/notes.txt"), _ok_handler(record))
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
     def test_url_shaped_value_is_not_treated_as_a_path(self):
@@ -125,7 +129,7 @@ class TestPassThrough:
         result = PathGuard().wrap_tool_call(
             _request("https://example.com/a/../b"), _ok_handler(record)
         )
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
     def test_non_string_and_missing_args_pass(self):
@@ -134,17 +138,17 @@ class TestPassThrough:
             tool_call={"name": "fake_tool", "args": {"file_path": 42}, "id": "call-2"},
             tool=None,
             state={"session_id": "s1"},
-            runtime=None,
+            runtime=as_any(as_runtime(as_runtime))(None),
         )
         result = PathGuard().wrap_tool_call(request, _ok_handler(record))
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
     def test_missing_object_never_touches_filesystem(self):
         record: list[ToolCallRequest] = []
         request = _request(str(ROOT_DIR / "no-such-file-xyz.txt"))
         result = PathGuard().wrap_tool_call(request, _ok_handler(record))
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
 
@@ -168,7 +172,7 @@ class TestAsync:
             return ToolMessage(content="ran", tool_call_id="call-1", name="fake_tool")
 
         result = asyncio.run(PathGuard().awrap_tool_call(_request("src/app.py"), _handler))
-        assert result.content == "ran"
+        assert as_any(result).content == "ran"
         assert len(record) == 1
 
 

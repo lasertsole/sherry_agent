@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
 
@@ -71,7 +72,8 @@ def test_setup_result_exit_codes():
     assert result.ok and result.exit_code == 0
     result.add("missingCli", "gh")
     assert not result.ok and result.exit_code == 3
-    assert result.as_dict()["issues"][0]["code"] == "missingCli"
+    issues = cast("list[dict[str, Any]]", result.as_dict()["issues"])
+    assert issues[0]["code"] == "missingCli"
 
 
 def test_setup_issue_rejects_unknown_code():

@@ -10,9 +10,13 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
+from langchain.agents.middleware import AgentState
+from langchain.agents.middleware.types import ModelRequest
 from langchain_core.messages import AIMessage, HumanMessage
+from langgraph.runtime import Runtime
 
 from agent.middlewares.iteration_budget import IterationBudget
 from agent.middlewares.output_repetition_guard import OutputRepetitionGuard
@@ -94,19 +98,23 @@ def test_drain_before_model_call(isolated_queue, monkeypatch):
     mw = SubagentCompletionDrainMiddleware()
     state = {"session_id": SID_DRAIN, "messages": [AIMessage(content="hi")]}
 
-    result = asyncio.run(mw.abefore_model(state, None))
+    # The middleware's LangGraph state/runtime are dict/None stand-ins here.
+    result = asyncio.run(mw.abefore_model(cast(AgentState[Any], state), cast(Runtime[None], None)))
     assert result is not None
     msgs = result["messages"]
     assert len(msgs) == 2
     assert isinstance(msgs[0], HumanMessage)
-    meta = msgs[0].metadata or {}
+    meta = getattr(msgs[0], "metadata", None) or {}
     assert meta.get("internal") is True
     assert meta.get("provenance") == "subagent_completion"
     assert msgs[0].text == injected.text
     assert msgs[1].text == _VERIFICATION_GATE_MESSAGE
 
     # drain marks rows CONSUMED: no re-drain on the same session
-    assert asyncio.run(mw.abefore_model(state, None)) is None
+    assert (
+        asyncio.run(mw.abefore_model(cast(AgentState[Any], state), cast(Runtime[None], None)))
+        is None
+    )
 
 
 def test_internal_message_skips_guard_and_budget():
@@ -115,20 +123,20 @@ def test_internal_message_skips_guard_and_budget():
 
     guard = OutputRepetitionGuard()
     request = SimpleNamespace(state={"session_id": SID_GUARD, "messages": [internal_ai]})
-    assert guard._wrap_model_call_post(request, internal_ai) is None
+    assert guard._wrap_model_call_post(cast(ModelRequest[Any], request), internal_ai) is None
     # skip happens BEFORE any history bookkeeping
     assert state_register_mem.get_state(SID_GUARD, _HISTORY_KEY, None) is None
     assert state_register_mem.get_state(SID_GUARD, _REASONING_HISTORY_KEY, None) is None
 
     budget = IterationBudget()
     request = SimpleNamespace(state={"session_id": SID_GUARD, "messages": [internal_ai]})
-    assert budget._wrap_model_call_impl(request) is None
+    assert budget._wrap_model_call_impl(cast(ModelRequest[Any], request)) is None
     assert state_register_mem.get_state(SID_GUARD, budget._USED_KEY, 0) == 0
 
     # negative control: a NORMAL message DOES consume budget (branch is live)
     normal = AIMessage(content="x" * 64)
     request_normal = SimpleNamespace(state={"session_id": SID_GUARD, "messages": [normal]})
-    assert budget._wrap_model_call_impl(request_normal) is None
+    assert budget._wrap_model_call_impl(cast(ModelRequest[Any], request_normal)) is None
     assert state_register_mem.get_state(SID_GUARD, budget._USED_KEY, 0) == 1
 
 
@@ -152,11 +160,22 @@ def test_resume_drains_persisted_injection(tmp_path, monkeypatch):
     )
 
     mw = SubagentCompletionDrainMiddleware()
-    result = asyncio.run(mw.abefore_model({"session_id": SID_RESUME}, None))
+    result = asyncio.run(
+        mw.abefore_model(
+            cast(AgentState[Any], {"session_id": SID_RESUME}), cast(Runtime[None], None)
+        )
+    )
     assert result is not None
     assert len(result["messages"]) == 2
     assert result["messages"][0].text == "resume me"
     assert result["messages"][1].text == _VERIFICATION_GATE_MESSAGE
 
     # consumed exactly once after resume
-    assert asyncio.run(mw.abefore_model({"session_id": SID_RESUME}, None)) is None
+    assert (
+        asyncio.run(
+            mw.abefore_model(
+                cast(AgentState[Any], {"session_id": SID_RESUME}), cast(Runtime[None], None)
+            )
+        )
+        is None
+    )

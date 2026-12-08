@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from tests.agent.tools._helpers import attr
+
 import asyncio
 from types import SimpleNamespace
 
@@ -48,7 +50,9 @@ def test_the_wrapper_preserves_the_tool_contract() -> None:
     assert wrapped.name == raw.name
     assert wrapped.description == raw.description
     assert wrapped.metadata == raw.metadata
-    assert set(wrapped.args_schema.model_fields) == set(raw.args_schema.model_fields)
+    assert set(attr(wrapped.args_schema, "model_fields")) == set(
+        attr(raw.args_schema, "model_fields")
+    )
 
 
 def test_a_clean_call_runs_and_is_ledgered() -> None:

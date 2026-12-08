@@ -11,6 +11,8 @@ never touch the real workspace memory.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 from types import SimpleNamespace
@@ -89,13 +91,15 @@ def test_drain_backflows_child_memory_written_to_the_store(patched_drain, memory
 
     # When: the drain middleware ingests the completion carrier.
     result = asyncio.run(
-        SubagentCompletionDrainMiddleware().abefore_model({"session_id": SID}, None)
+        SubagentCompletionDrainMiddleware().abefore_model(
+            as_state({"session_id": SID}), as_runtime(None)
+        )
     )
 
     # Then: the carrier is injected AND the parent sees the child's fact.
     assert result is not None
     assert store.memory_entries == [child_fact]
-    assert child_fact in store.format_for_system_prompt("memory")
+    assert as_any(child_fact) in store.format_for_system_prompt("memory")
 
 
 def test_drain_reconcile_does_not_clobber_newer_store_state(patched_drain, memory_repo):
@@ -108,7 +112,11 @@ def test_drain_reconcile_does_not_clobber_newer_store_state(patched_drain, memor
     patched_drain["items"] = [SimpleNamespace(message=_carrier())]
 
     # When: the drain middleware reconciles.
-    asyncio.run(SubagentCompletionDrainMiddleware().abefore_model({"session_id": SID}, None))
+    asyncio.run(
+        SubagentCompletionDrainMiddleware().abefore_model(
+            as_state({"session_id": SID}), as_runtime(None)
+        )
+    )
 
     # Then: the store (source of truth) wins; the stale view is not persisted over it.
     stored = memory_repo.active_entries_ordered("memory")
@@ -125,7 +133,11 @@ def test_drain_backflows_user_profile_target(patched_drain, memory_repo):
     patched_drain["items"] = [SimpleNamespace(message=_carrier())]
 
     # When: the drain middleware ingests the completion carrier.
-    asyncio.run(SubagentCompletionDrainMiddleware().abefore_model({"session_id": SID}, None))
+    asyncio.run(
+        SubagentCompletionDrainMiddleware().abefore_model(
+            as_state({"session_id": SID}), as_runtime(None)
+        )
+    )
 
     # Then: the parent's user store carries it.
     assert store.user_entries == [child_pref]
@@ -141,7 +153,9 @@ def test_backflow_failure_does_not_block_carrier_injection(patched_drain, memory
 
     # When: the drain middleware ingests the completion carrier.
     result = asyncio.run(
-        SubagentCompletionDrainMiddleware().abefore_model({"session_id": SID}, None)
+        SubagentCompletionDrainMiddleware().abefore_model(
+            as_state({"session_id": SID}), as_runtime(None)
+        )
     )
 
     # Then: the carrier still reaches the parent turn (fail-open).
@@ -156,7 +170,9 @@ def test_empty_queue_does_not_touch_memory(patched_drain, memory_repo, monkeypat
 
     # When: the queue is empty.
     result = asyncio.run(
-        SubagentCompletionDrainMiddleware().abefore_model({"session_id": SID}, None)
+        SubagentCompletionDrainMiddleware().abefore_model(
+            as_state({"session_id": SID}), as_runtime(None)
+        )
     )
 
     # Then: no-op drain, no memory I/O.

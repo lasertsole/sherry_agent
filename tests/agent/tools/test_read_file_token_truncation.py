@@ -20,8 +20,10 @@ Pinned here:
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
 
-import json
 import re
 
 import pytest
@@ -62,7 +64,7 @@ def project(tmp_path, monkeypatch):
 
 
 def _read(session: str, path: str, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=session, **kwargs))
+    return loads_json(tool_core(build_read_file_tool())(path, session_id=session, **kwargs))
 
 
 def _numbered_lines(content: str) -> list[str]:
@@ -96,7 +98,7 @@ class TestTokenWindow:
 
     @staticmethod
     def _tokens_spent(out: dict) -> int:
-        return int(re.search(r"~([0-9]+) tokens of the", out["hint"]).group(1))
+        return int(not_none(re.search(r"~([0-9]+) tokens of the", out["hint"])).group(1))
 
     def test_the_same_budget_means_the_same_token_cost_in_both_languages(self, project):
         ascii_file = project / "ascii.txt"
@@ -311,7 +313,7 @@ class TestUnchangedStub:
         assert "1|row 1" in second["content"]
 
     def test_a_file_the_session_only_wrote_is_still_returned(self, project):
-        build_write_file_tool()._core("own.txt", "written by me\n", session_id=SESSION)
+        tool_core(build_write_file_tool())("own.txt", "written by me\n", session_id=SESSION)
 
         out = _read(SESSION, "own.txt")
 

@@ -1,6 +1,8 @@
 """Session command cache: dangerous commands always bypass it."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import pytest
 
@@ -101,9 +103,9 @@ def _handler_ctx(approval):
     from agent.middlewares.humanInTheLoop.types import ApprovalMode, HITLConfig
 
     return ApprovalContext(
-        mw=_FakeMiddleware(HITLConfig(mode=ApprovalMode.MANUAL), approval),
-        state={},
-        runtime=None,
+        mw=as_any(_FakeMiddleware)(HITLConfig(mode=ApprovalMode.MANUAL), approval),
+        state=as_state({}),
+        runtime=as_runtime(None),
         session_id="cmd-cache-strategy",
         outcome=ApprovalOutcome(),
     )

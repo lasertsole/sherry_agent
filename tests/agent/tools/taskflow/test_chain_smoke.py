@@ -17,6 +17,7 @@ feedback / continuation text, the goal-loop turn count, and each gate verdict.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 from pathlib import Path
@@ -96,7 +97,7 @@ def _key_dispatch(keys: list[str], calls: list[str]):
 
 
 @pytest.fixture()
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     """Redirect the shared evidence ledger into a per-test file."""
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     return EvidenceLedger
@@ -134,23 +135,23 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
 
     criteria = "output must contain PASS"
     tools = _tools()
-    await tools["taskflow_create"].coroutine(
+    await tool_coroutine(tools["taskflow_create"])(
         session_id=SESSION, flow_id=FLOW, description="chain smoke"
     )
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id=FLOW, task="write report", validation_criteria=criteria, session_id=SESSION
     )
     assert "dispatched" in out, out
     assert len(dispatches) == 1
 
     # Gate A reject: a dispatched step is not finishable.
-    out = await tools["taskflow_finish"].coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW)
     assert out.startswith("Error: Cannot finish"), out
     assert "not done/blocked" in out, out
 
     # When the first result is judged RETRY: the step is re-dispatched and the
     # judge's feedback rides along on the replacement task.
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=SESSION,
         flow_id=FLOW,
         child_session_key="agent:main:subagent:c1",
@@ -163,7 +164,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     assert len(judge_llm.llms) == 1, "exactly one judge call for the first result"
 
     # When the replacement result is judged PASS: the step is done.
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=SESSION,
         flow_id=FLOW,
         child_session_key="agent:main:subagent:c2",
@@ -181,7 +182,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     ledger.for_session("agent:main:subagent:c2").append(
         kind="test", command="pytest -q", status="failed", flow_id=FLOW
     )
-    out = await tools["taskflow_finish"].coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW)
     assert "failing verification evidence" in out, out
 
     # ... Gate C reject (stale evidence) ...
@@ -191,13 +192,13 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
         kind="test", command="pytest foo.py", status="passed", flow_id=FLOW
     )
     ledger.for_session("agent:main:subagent:c2").mark_stale_for_path("foo.py")
-    out = await tools["taskflow_finish"].coroutine(session_id=SESSION, flow_id=FLOW)
+    out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW)
     assert "stale evidence" in out, out
     state_register_mem.clear_session("agent:main:subagent:c2")
 
     # ... and Gate A/B/C pass: a clean ledger admits the finish.
     _reset_ledger()
-    out = await tools["taskflow_finish"].coroutine(
+    out = await tool_coroutine(tools["taskflow_finish"])(
         session_id=SESSION,
         flow_id=FLOW,
         summary="chain smoke done",
@@ -222,7 +223,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
         },
         session_id=SESSION,
     )
-    out = await tools["taskflow_finish"].coroutine(session_id=SESSION, flow_id=FLOW_B)
+    out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW_B)
     assert out.startswith("Error: Cannot finish"), out
     assert "blocked" in out and "acceptance failed" in out, out
 

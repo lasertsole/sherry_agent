@@ -16,6 +16,7 @@ the child would receive them.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
 from pathlib import Path
@@ -71,7 +72,7 @@ def _step(**overrides) -> dict:
 
 
 async def _seed(flow_id: str, step: dict) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="gate probe",
@@ -94,7 +95,7 @@ async def test_schema_failure_feedback_includes_the_validator_error(
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
     # Valid JSON, wrong shape: `count` is missing → the validator names it.
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-a",
         child_session_key=_CHILD,
         result=json.dumps({"status": "ok"}),
@@ -116,7 +117,7 @@ async def test_a_json_parse_failure_is_fed_back_too(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-a2",
         child_session_key=_CHILD,
         result="not json at all",
@@ -137,7 +138,7 @@ async def test_a_text_failure_still_uses_the_judge_feedback(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-a3",
         child_session_key=_CHILD,
         result="Error: the tool crashed",
@@ -159,7 +160,7 @@ async def test_a_schema_failure_without_a_retry_policy_spawns_nothing(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-a4",
         child_session_key=_CHILD,
         result=json.dumps({"status": "ok"}),
@@ -191,7 +192,7 @@ async def test_the_replacement_inherits_every_spawn_knob(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    await taskflow_resume.coroutine(
+    await tool_coroutine(taskflow_resume)(
         flow_id="flow-b",
         child_session_key=_CHILD,
         result=json.dumps({"status": "ok"}),
@@ -214,7 +215,7 @@ async def test_a_step_without_spawn_config_sends_none(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-b2",
         child_session_key=_CHILD,
         result="Error: boom",
@@ -242,7 +243,7 @@ async def test_schema_retry_round_trip_lands_done(
     recorder = _FullRecorder("agent:main:subagent:retry-1")
     monkeypatch.setattr(_dispatch, "dispatch_child", recorder)
 
-    first = await taskflow_resume.coroutine(
+    first = await tool_coroutine(taskflow_resume)(
         flow_id="flow-c",
         child_session_key=_CHILD,
         result=json.dumps({"status": "ok"}),
@@ -254,7 +255,7 @@ async def test_schema_retry_round_trip_lands_done(
 
     # The replacement reports a compliant result: the step lands done and no
     # further spawn happens.
-    second = await taskflow_resume.coroutine(
+    second = await tool_coroutine(taskflow_resume)(
         flow_id="flow-c",
         child_session_key=retry_child,
         result=json.dumps({"status": "ok", "count": 3}),

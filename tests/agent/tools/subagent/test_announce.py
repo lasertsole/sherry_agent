@@ -1,4 +1,5 @@
 import asyncio
+from typing import cast
 
 import pytest
 from loguru import logger
@@ -104,7 +105,8 @@ class TestCompactStatsLine:
 
 class TestDispatch:
     def test_default_dispatch_type(self):
-        assert resolve_dispatch_type(None) == AnnounceDispatchType.DIRECT
+        # Runtime callers may pass None for a legacy row; the helper handles it.
+        assert resolve_dispatch_type(cast(SubagentRunRecord, None)) == AnnounceDispatchType.DIRECT
 
 
 class TestOrigin:

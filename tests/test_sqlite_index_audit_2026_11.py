@@ -12,6 +12,7 @@ no model key, Docker or server is needed.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 
 import pytest
 
@@ -30,7 +31,7 @@ def _index_names(conn: sqlite3.Connection, table: str) -> set[str]:
 
 
 @pytest.fixture()
-def memory_db() -> sqlite3.Connection:
+def memory_db() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(":memory:")
     conn.row_factory = sqlite3.Row
     conn.executescript("""
@@ -94,7 +95,7 @@ def test_active_entries_ordered_uses_covering_index(
 
 
 @pytest.fixture()
-def code_intel_db() -> sqlite3.Connection:
+def code_intel_db() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(":memory:")
     conn.executescript("""
         CREATE TABLE symbols (

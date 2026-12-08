@@ -74,10 +74,10 @@ import sqlite3
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from langchain.agents.middleware import ModelRequest
+from langchain.agents.middleware import AgentState, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage, ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from loguru import logger
@@ -391,7 +391,7 @@ def _model_request(messages: list[AnyMessage], session_id: str) -> ModelRequest:
     return ModelRequest(
         model=_RequestModelStub(),  # type: ignore[arg-type]
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=cast("AgentState", {"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -501,7 +501,7 @@ class _CompressionHarness:
         """Run one model-call wrap; returns the messages the real LLM would see."""
         captured: dict[str, list[AnyMessage]] = {}
 
-        async def handler(inner: ModelRequest) -> AIMessage:
+        async def handler(inner: ModelRequest) -> Any:
             captured["messages"] = list(inner.messages)
             return AIMessage(content="ok")
 
@@ -896,7 +896,9 @@ async def test_p1_9_evicted_human_then_compression_dispatches_review(sandbox: _S
         content = _human_210k()
         human = HumanMessage(content=content, id=f"h-{sid}", metadata={"origin": "user"})
         eviction = ContextEvictionMiddleware()
-        update = eviction.before_model({"session_id": sid, "messages": [human]}, None)
+        update = eviction.before_model(
+            cast("AgentState", {"session_id": sid, "messages": [human]}), cast(Any, None)
+        )
         assert update is not None, "the 210K human message was not evicted"
         tagged = update["messages"][0]
         eviction_file = Path(tagged.additional_kwargs[EVICTED_TO_KEY])
@@ -904,7 +906,7 @@ async def test_p1_9_evicted_human_then_compression_dispatches_review(sandbox: _S
 
         captured: dict[str, ModelRequest] = {}
 
-        async def handler(inner: ModelRequest) -> AIMessage:
+        async def handler(inner: ModelRequest) -> Any:
             captured["request"] = inner
             return AIMessage(content="ok")
 
@@ -973,7 +975,7 @@ async def test_p0_2_evicted_tool_result_then_compression_keeps_full_text(sandbox
             },
             tool=None,
             state={"session_id": sid, "messages": []},
-            runtime=None,
+            runtime=cast(Any, None),
         )
         eviction = ContextEvictionMiddleware()
         persistence = MessagePersistenceMiddleware()
@@ -982,7 +984,7 @@ async def test_p0_2_evicted_tool_result_then_compression_keeps_full_text(sandbox
             request,
             lambda inner: persistence.awrap_tool_call(inner, tool_handler),
         )
-        preview = str(result.content)
+        preview = str(getattr(result, "content"))
         assert preview.startswith("[evicted to: "), (
             f"tool result was not evicted: {preview[:120]!r}"
         )
@@ -997,7 +999,7 @@ async def test_p0_2_evicted_tool_result_then_compression_keeps_full_text(sandbox
         messages: list[AnyMessage] = [
             HumanMessage(content=_log_blob("p02-compress")),
             _ai_tool_call("c1"),
-            result,
+            cast("AnyMessage", result),
             AIMessage(content="done"),
             HumanMessage(content="继续。"),
         ]

@@ -7,10 +7,13 @@ finish through the real module implementations.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import meta
 
 import functools
 from pathlib import Path
 from typing import Annotated, Any, TypedDict
+
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import pytest
 from langchain_core.messages import AIMessage
@@ -90,7 +93,7 @@ async def test_every_action_routes_to_its_module_tool(
         kwargs["child_session_key"] = "agent:main:subagent:merged-child"
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return f"ok:{action}"
@@ -121,7 +124,7 @@ async def test_budget_action_name_is_mapped(monkeypatch: pytest.MonkeyPatch):
     module = taskflow_merged._FLOW_TOOLS["budget"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "budget ok"
@@ -149,7 +152,7 @@ async def test_budget_query_alias_routes_to_the_budget_action(monkeypatch: pytes
     module = taskflow_merged._FLOW_TOOLS["budget"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "budget ok"
@@ -170,7 +173,7 @@ async def test_budget_set_alias_routes_to_the_budget_action(monkeypatch: pytest.
     module = taskflow_merged._FLOW_TOOLS["budget"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "budget ok"
@@ -225,7 +228,7 @@ async def test_irrelevant_parameters_are_filtered_before_the_module_call(
     module = taskflow_merged._FLOW_TOOLS["create"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "created"
@@ -253,7 +256,7 @@ async def test_run_task_forwards_the_new_file_deps_field(monkeypatch: pytest.Mon
     module = taskflow_merged._STEP_TOOLS["run_task"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "registered"
@@ -299,7 +302,7 @@ async def test_resume_accepts_a_result_without_a_child_key(monkeypatch: pytest.M
     module = taskflow_merged._STEP_TOOLS["resume"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "resumed"
@@ -347,12 +350,12 @@ async def test_unknown_action_lists_the_group_actions():
 def test_metadata_is_the_contract_surface():
     tools = _tools_by_name()
     assert set(tools) == {"taskflow", "taskflow_inspect"}
-    assert tools["taskflow_inspect"].metadata["concurrent_safe"] is True
-    assert tools["taskflow_inspect"].metadata["idempotent"] is True
-    assert tools["taskflow_inspect"].metadata["side_effect_scope"] == "none"
-    assert tools["taskflow"].metadata["idempotent"] is False
-    assert tools["taskflow"].metadata["scope"] == "main_only"
-    assert set(tools["taskflow"].metadata["idempotent_actions"]) == {
+    assert meta(tools["taskflow_inspect"])["concurrent_safe"] is True
+    assert meta(tools["taskflow_inspect"])["idempotent"] is True
+    assert meta(tools["taskflow_inspect"])["side_effect_scope"] == "none"
+    assert meta(tools["taskflow"])["idempotent"] is False
+    assert meta(tools["taskflow"])["scope"] == "main_only"
+    assert set(meta(tools["taskflow"])["idempotent_actions"]) == {
         "create",
         "plan",
         "update_steps",
@@ -367,10 +370,10 @@ def test_the_legacy_builder_keeps_the_seventeen_module_tools_for_tests():
     assert len(tools) == 17
     assert "taskflow_create" in tools and "taskflow_run_task" in tools
     # The adapter preserves the original read/write split, not the merged one.
-    assert tools["taskflow_summary"].metadata["idempotent"] is True
-    assert tools["taskflow_progress"].metadata["idempotent"] is True
-    assert tools["taskflow_list"].metadata["idempotent"] is True
-    assert tools["taskflow_create"].metadata["idempotent"] is False
+    assert meta(tools["taskflow_summary"])["idempotent"] is True
+    assert meta(tools["taskflow_progress"])["idempotent"] is True
+    assert meta(tools["taskflow_list"])["idempotent"] is True
+    assert meta(tools["taskflow_create"])["idempotent"] is False
 
 
 @pytest.mark.asyncio
@@ -382,7 +385,7 @@ async def test_toolnode_injects_session_state_into_the_merged_dispatch(
     module = taskflow_merged._FLOW_TOOLS["create"]
     seen: dict[str, Any] = {}
 
-    @functools.wraps(module.coroutine)
+    @functools.wraps(tool_coroutine(module))
     async def fake(**payload: Any) -> str:
         seen.update(payload)
         return "created"

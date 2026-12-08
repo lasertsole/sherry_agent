@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from agent.tools.subagent.orphan.recovery import (
     evaluate_recovery_gate,
@@ -35,8 +37,8 @@ def _clean():
     recovery_attempts_persisted.clear()
 
 
-def _make_run(**overrides) -> SubagentRunRecord:
-    defaults = dict(
+def _make_run(**overrides: Any) -> SubagentRunRecord:
+    defaults: dict[str, Any] = dict(
         run_id="r1",
         child_session_key="agent:main:subagent:abc",
         requester_session_key="agent:main:session:p1",

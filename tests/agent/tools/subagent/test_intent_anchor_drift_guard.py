@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import sys
 import uuid
+from typing import cast
 
 import pytest
 
@@ -40,6 +41,8 @@ from agent.tools.subagent.spawn.system_prompt import (
     SubagentPromptContext,
     build_subagent_system_prompt_from_context,
 )
+from agent.tools.subagent.types.capability import SubagentSessionRole
+from agent.tools.subagent.types.functional_role import FunctionalRole
 from agent.tools.subagent.types.registry import RunOutcomeStatus, SubagentRunRecord
 from agent.tools.taskflow.checklist_extractor import extract_acceptance_checklist
 from runtime import state_register_db, state_register_mem
@@ -53,7 +56,12 @@ _TASK = (
 
 
 def _ctx(task: str) -> SubagentPromptContext:
-    return SubagentPromptContext(role="executor", task=task, functional_role="general")
+    # Legacy free-form strings are accepted by the prompt context at runtime.
+    return SubagentPromptContext(
+        role=cast(SubagentSessionRole, "executor"),
+        task=task,
+        functional_role=cast(FunctionalRole, "general"),
+    )
 
 
 # ── 1. system prompt carries the task ───────────────────────────────────────

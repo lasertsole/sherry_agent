@@ -231,10 +231,10 @@ class TestServeSkeleton:
 
             original_send = socket.send_text
 
-            async def _send(text):
+            async def _send(frame):
                 if not order or order[-1] != "ready":
                     order.append("ready")
-                await original_send(text)
+                await original_send(frame)
 
             socket.send_text = _send
 

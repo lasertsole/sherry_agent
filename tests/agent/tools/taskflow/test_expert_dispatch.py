@@ -6,6 +6,7 @@ the registry is a temp ``EXPERTS_DIR`` so no real definitions are touched.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -52,7 +53,7 @@ def _recording_dispatch(calls: list, keys: list[str]):
 
 
 async def _seed(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="expert dispatch probe",
@@ -78,7 +79,7 @@ async def test_step_naming_an_expert_dispatches_its_config(
     )
     await _seed("flow-1", [step])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
     assert "Error" not in out, out
@@ -113,7 +114,7 @@ async def test_step_level_values_win_over_expert_defaults(
     )
     await _seed("flow-1", [step])
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
     assert "Error" not in out, out
@@ -137,13 +138,14 @@ async def test_unknown_expert_fails_that_dispatch_only(
     ]
     await _seed("flow-1", steps)
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-1", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
     assert "ghost" in out and "Error" in out
     assert len(calls) == 1  # step-2 still dispatched
     flow = await store_sqlite.get_flow("flow-1", _SESSION)
+    assert flow is not None
     by_id = {s["step_id"]: s for s in flow["state"]["steps"]}
     assert by_id["step-2"]["status"] == StepStatus.DISPATCHED
 

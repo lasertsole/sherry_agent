@@ -6,6 +6,7 @@ stalled aux call could silently hang for ~30 min (600 s x (max_retries + 1)).
 """
 
 import pytest
+from langchain_openai import ChatOpenAI
 
 from models.LLMs.auxiliary_llm.core import build_auxiliary_llm
 
@@ -29,4 +30,5 @@ def _aux_remote_env(monkeypatch):
 def test_remote_aux_client_sets_bounded_request_timeout():
     model = build_auxiliary_llm()
 
+    assert isinstance(model.inner, ChatOpenAI)
     assert model.inner.request_timeout == 120

@@ -12,6 +12,8 @@ marker. No real sleeps, no DB writes.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from collections.abc import Iterator
 from typing import Any
@@ -91,7 +93,7 @@ def _no_flows(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _clean() -> None:
+def _clean() -> Iterator[None]:
     st.reset(_SID)
     yield
     st.reset(_SID)
@@ -124,7 +126,7 @@ async def test_no_todos_resets_and_does_not_inject(
     st._stagnation_count[_SID] = 2
     st._last_snapshot[_SID] = "stale"
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert spy_auto_turn == []
@@ -149,7 +151,7 @@ async def test_incomplete_injects_continuation_once(
         ],
     )
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert len(spy_auto_turn) == 1
@@ -164,7 +166,7 @@ async def test_incomplete_injects_continuation_once(
     assert "flow f1 / s2" in injection.content
     # Injector provenance: the chat shows these directives as a neutral system
     # card, never as a message the user sent.
-    assert injection.metadata.get("origin") == "todo_continuation"
+    assert as_any(injection).metadata.get("origin") == "todo_continuation"
     # mark_injected recorded -> the session is now inside the cooldown window.
     assert st.is_in_cooldown(_SID) is True
 
@@ -181,8 +183,8 @@ async def test_cooldown_suppresses_second_injection(
     _patch_todos(monkeypatch, [_todo("build api", "pending")])
     middleware = tc.PlanContinuationEnforcer()
 
-    await middleware.aafter_agent(_state())
-    await middleware.aafter_agent(_state())
+    await middleware.aafter_agent(as_any(as_state(_state))())
+    await middleware.aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
 
@@ -200,7 +202,7 @@ async def test_stagnation_triggers_recovery_prompt_capped(
     middleware = tc.PlanContinuationEnforcer()
 
     for _ in range(12):
-        await middleware.aafter_agent(_state())
+        await middleware.aafter_agent(as_any(as_state(_state))())
 
     recoveries = [c for c in spy_auto_turn if _RECOVERY_MARKER in c[1].content]
     continuations = [c for c in spy_auto_turn if _CONTINUATION_MARKER in c[1].content]
@@ -224,7 +226,7 @@ async def test_abort_error_skips_injection(
     _patch_todos(monkeypatch, [_todo("build api", "pending")])
 
     result = await tc.PlanContinuationEnforcer().aafter_agent(
-        _state(error=RuntimeError("operation cancelled"))
+        as_any(as_state(_state))(error=RuntimeError("operation cancelled"))
     )
 
     assert result is None
@@ -238,7 +240,7 @@ async def test_non_abort_error_still_injects(
     _patch_todos(monkeypatch, [_todo("build api", "pending")])
 
     result = await tc.PlanContinuationEnforcer().aafter_agent(
-        _state(error=RuntimeError("invalid JSON from model"))
+        as_any(as_state(_state))(error=RuntimeError("invalid JSON from model"))
     )
 
     assert result is None
@@ -259,7 +261,7 @@ async def test_a_reminded_plan_resets_and_does_not_inject_again(
     tc._reminded_plans[_SID] = tc._plan_fingerprint(rows, [])
     st._stagnation_count[_SID] = 2
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert spy_auto_turn == []
@@ -288,7 +290,7 @@ async def test_all_done_forks_the_skill_review(
     _patch_todos(monkeypatch, rows)
     tc._reminded_plans[_SID] = tc._plan_fingerprint(rows, [])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert forked == [_SID]
     assert spy_auto_turn == [], "a finished plan must not arm a continuation turn"
@@ -306,7 +308,7 @@ async def test_an_incomplete_plan_never_forks_the_extraction(
     )
     _patch_todos(monkeypatch, [_todo("a", "completed"), _todo("b", "pending")])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert forked == []
 
@@ -325,7 +327,7 @@ async def test_auto_turn_failure_is_swallowed(monkeypatch: pytest.MonkeyPatch) -
 
     hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, _boom)
     try:
-        result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+        result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
     finally:
         hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
@@ -341,7 +343,7 @@ async def test_missing_hook_degrades_to_noop(monkeypatch: pytest.MonkeyPatch) ->
     _patch_todos(monkeypatch, [_todo("build api", "pending")])
     hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     # Nothing injected -> not marked injected -> the next turn retries.
@@ -357,7 +359,7 @@ async def test_missing_hook_degrades_to_noop(monkeypatch: pytest.MonkeyPatch) ->
 async def test_blank_session_is_noop(monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list) -> None:
     _patch_todos(monkeypatch, [_todo("build api", "pending")])
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent({"session_id": "   "})
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_state({"session_id": "   "}))
 
     assert result is None
     assert spy_auto_turn == []
@@ -365,7 +367,7 @@ async def test_blank_session_is_noop(monkeypatch: pytest.MonkeyPatch, spy_auto_t
 
 @pytest.mark.asyncio
 async def test_non_dict_state_is_noop(spy_auto_turn: list) -> None:
-    result = await tc.PlanContinuationEnforcer().aafter_agent(None)
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_state(None))
     assert result is None
     assert spy_auto_turn == []
 
@@ -394,7 +396,7 @@ async def test_open_flow_without_todos_still_gates_the_turn(
         ],
     )
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert len(spy_auto_turn) == 1
@@ -420,7 +422,7 @@ async def test_a_settled_but_open_flow_asks_for_closure(
     _patch_todos(monkeypatch, [])
     _patch_flows(monkeypatch, [_flow([_step("step-1", "done"), _step("step-2", "done")])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     content = spy_auto_turn[0][1].content
@@ -438,7 +440,7 @@ async def test_a_finished_plan_never_nudges(
     st._stagnation_count[_SID] = 3
     st._last_snapshot[_SID] = "stale"
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert spy_auto_turn == []
@@ -452,7 +454,7 @@ async def test_todos_and_flows_share_one_directive(
     _patch_todos(monkeypatch, [_todo("write the design doc", "pending")])
     _patch_flows(monkeypatch, [_flow([_step("step-1", "ready")])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     content = spy_auto_turn[0][1].content
@@ -471,7 +473,7 @@ async def test_a_long_flow_is_clipped_in_the_directive(
     steps = [_step(f"step-{i}", "ready") for i in range(1, 26)]
     _patch_flows(monkeypatch, [_flow(steps)])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     content = spy_auto_turn[0][1].content
     assert "step step-20 (ready): task-step-20" in content
@@ -492,7 +494,7 @@ async def test_a_broken_taskflow_read_degrades_to_the_todo_half(
 
     monkeypatch.setattr(flow_store, "get_active_flows_sync", _boom)
 
-    result = await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    result = await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert result is None
     assert len(spy_auto_turn) == 1
@@ -515,7 +517,7 @@ async def test_a_blocked_only_flow_asks_for_a_decision_not_more_work(
     cascade = _step("step-3", "blocked", deps=["step-2"])
     _patch_flows(monkeypatch, [_flow([_step("step-1", "done"), blocked, cascade])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     content = spy_auto_turn[0][1].content
@@ -535,7 +537,7 @@ async def test_a_pending_todo_keeps_the_normal_continuation(
     _patch_todos(monkeypatch, [_todo("write the docs", "pending")])
     _patch_flows(monkeypatch, [_flow([_step("step-1", "blocked")])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     content = spy_auto_turn[0][1].content
     assert _CONTINUATION_MARKER in content
@@ -559,7 +561,7 @@ async def test_a_ready_sibling_uses_the_wait_only_directive(
         [_flow([_step("step-1", "blocked"), _step("step-2", "ready")])],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     content = spy_auto_turn[0][1].content
     assert _WAIT_ONLY_MARKER in content
@@ -579,7 +581,7 @@ async def test_in_flight_step_outweighs_a_pending_todo(
     _patch_todos(monkeypatch, [_todo("write the docs", "pending")])
     _patch_flows(monkeypatch, [_flow([_step("step-1", "dispatched")])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     content = spy_auto_turn[0][1].content
     assert _WAIT_ONLY_MARKER in content
@@ -603,7 +605,7 @@ async def test_a_settled_but_open_flow_keeps_the_normal_continuation(
         ],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     content = spy_auto_turn[0][1].content
     assert _CONTINUATION_MARKER in content
@@ -670,7 +672,7 @@ class TestTodowriteAccounting:
 
         monkeypatch.setattr(tc.PlanContinuationEnforcer, "_inject", _capture)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_state(sid))
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))(sid))
 
         assert injected, "the continuation directive must fire"
         assert "[REMINDER: TODO TRACKING]" in injected[0]
@@ -691,7 +693,7 @@ class TestTodowriteAccounting:
 
         monkeypatch.setattr(tc.PlanContinuationEnforcer, "_inject", _capture)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_state(sid))
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))(sid))
 
         assert injected and "[REMINDER: TODO TRACKING]" not in injected[0]
 
@@ -716,7 +718,7 @@ class TestTodowriteAccounting:
             AIMessage(content="", tool_calls=[{"name": "todo", "args": {}, "id": "c1"}])
         ]
 
-        await tc.PlanContinuationEnforcer().aafter_agent(state)
+        await tc.PlanContinuationEnforcer().aafter_agent(as_state(state))
 
         assert st.turns_since_todowrite(sid) == 0
         assert injected and "[REMINDER: TODO TRACKING]" not in injected[0]
@@ -742,7 +744,7 @@ class TestTodowriteAccounting:
 
         monkeypatch.setattr(tc.PlanContinuationEnforcer, "_inject", _capture)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_state(sid))
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))(sid))
 
         assert injected
         assert "[REMINDER: TODO TRACKING]" not in injected[0], (
@@ -828,7 +830,7 @@ class TestContinuationCapEnforcement:
     ) -> None:
         _patch_todos(monkeypatch, [_todo("build api", "pending")])
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
         assert len(spy_auto_turn) == 1
         assert st.continuation_turns(_SID) == 1
@@ -841,7 +843,7 @@ class TestContinuationCapEnforcement:
         _patch_todos(monkeypatch, [_todo("build api", "pending")])
         hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
         assert st.continuation_turns(_SID) == 0
 
@@ -852,7 +854,9 @@ class TestContinuationCapEnforcement:
         _patch_todos(monkeypatch, [_todo("build api", "pending")])
         st._continuation_turns[_SID] = 2
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(
+            as_any(as_state(_continuation_turn_state))()
+        )
 
         assert len(spy_auto_turn) == 1
         assert st.continuation_turns(_SID) == 3
@@ -867,7 +871,7 @@ class TestContinuationCapEnforcement:
 
         # A user turn (no continuation marker): the budget AND the latch clear,
         # so the gate is free to act on the plan again.
-        await tc.PlanContinuationEnforcer().aafter_agent(_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
         assert st.continuation_turns(_SID) == 1, (
             "reset to 0 by the user turn, +1 for this directive"
@@ -889,7 +893,7 @@ class TestContinuationCapEnforcement:
             )
         ]
 
-        await tc.PlanContinuationEnforcer().aafter_agent(state)
+        await tc.PlanContinuationEnforcer().aafter_agent(as_state(state))
 
         assert st.continuation_turns(_SID) == 1
 
@@ -901,7 +905,9 @@ class TestContinuationCapEnforcement:
         monkeypatch.setattr(st, "continuation_cap", lambda: 3)
         st._continuation_turns[_SID] = 3
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(
+            as_any(as_state(_continuation_turn_state))()
+        )
 
         assert len(spy_auto_turn) == 1
         content = spy_auto_turn[0][1].content
@@ -923,7 +929,9 @@ class TestContinuationCapEnforcement:
         st._continuation_turns[_SID] = 4
         st.mark_stopped(_SID)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(
+            as_any(as_state(_continuation_turn_state))()
+        )
 
         assert spy_auto_turn == []
         assert st.continuation_turns(_SID) == 4, "silence delivers nothing"
@@ -941,7 +949,9 @@ class TestContinuationCapEnforcement:
         for _ in range(6):  # saturate the stagnation streak
             st.check_stagnation(_SID, rows)
 
-        await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(
+            as_any(as_state(_continuation_turn_state))()
+        )
 
         assert len(spy_auto_turn) == 1
         assert _STOP_MARKER in spy_auto_turn[0][1].content
@@ -963,7 +973,9 @@ class TestContinuationCapEnforcement:
 
         hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, _refuse)
         try:
-            await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+            await tc.PlanContinuationEnforcer().aafter_agent(
+                as_any(as_state(_continuation_turn_state))()
+            )
         finally:
             hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
@@ -988,7 +1000,9 @@ class TestContinuationCapEnforcement:
 
         hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, _refuse)
         try:
-            await tc.PlanContinuationEnforcer().aafter_agent(_continuation_turn_state())
+            await tc.PlanContinuationEnforcer().aafter_agent(
+                as_any(as_state(_continuation_turn_state))()
+            )
         finally:
             hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
@@ -1030,7 +1044,7 @@ async def test_a_completed_plan_gets_one_verification_reminder(
 ) -> None:
     _patch_todos(monkeypatch, [_todo("a", "completed"), _todo("b", "completed")])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     assert _REMINDER_MARKER in spy_auto_turn[0][1].content
@@ -1044,10 +1058,10 @@ async def test_the_reminder_is_not_repeated_for_the_same_plan(
     monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list, extraction_spy: list
 ) -> None:
     _patch_todos(monkeypatch, [_todo("a", "completed")])
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
     st.reset(_SID)
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     assert extraction_spy == [_SID]
@@ -1058,11 +1072,11 @@ async def test_a_changed_plan_earns_a_new_reminder(
     monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
 ) -> None:
     _patch_todos(monkeypatch, [_todo("a", "completed")])
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
     st.reset(_SID)
 
     _patch_todos(monkeypatch, [_todo("a", "completed"), _todo("b", "completed")])
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 2
     assert _REMINDER_MARKER in spy_auto_turn[1][1].content
@@ -1075,7 +1089,7 @@ async def test_an_open_flow_skips_the_reminder(
     _patch_todos(monkeypatch, [_todo("a", "completed")])
     _patch_flows(monkeypatch, [_flow([_step("s1", "ready")])])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     assert _REMINDER_MARKER not in spy_auto_turn[0][1].content
@@ -1099,7 +1113,7 @@ async def test_a_refused_reminder_is_retried(
 
     hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, _refuse)
     try:
-        await tc.PlanContinuationEnforcer().aafter_agent(_state())
+        await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
     finally:
         hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
 
@@ -1119,7 +1133,7 @@ async def test_an_absent_auto_turn_channel_still_extracts(
     assert hooks.resolve(hooks.MAYBE_TRIGGER_AUTO_TURN) is None
     _patch_todos(monkeypatch, [_todo("a", "completed"), _todo("b", "completed")])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert extraction_spy == [_SID], "the completed plan must still be extracted"
     assert _SID not in tc._reminded_plans, "no reminder was recorded as delivered"
@@ -1176,7 +1190,7 @@ async def test_a_running_reviewer_is_a_wait_not_a_continuation(
         [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert spy_auto_turn == []
 
@@ -1191,7 +1205,7 @@ async def test_a_finished_reviewer_drives_the_report_read(
         [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     prompt = spy_auto_turn[0][1].content
@@ -1211,7 +1225,7 @@ async def test_a_failed_reviewer_is_reported_as_not_passed(
         [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     prompt = spy_auto_turn[0][1].content
@@ -1228,7 +1242,7 @@ async def test_a_missing_reviewer_asks_for_the_spawn(
     _stub_verify(monkeypatch, state="none")
     _patch_todos(monkeypatch, [_todo("done work", "completed"), _verify_todo()])
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     assert "No reviewer is linked yet" in spy_auto_turn[0][1].content
@@ -1244,7 +1258,7 @@ async def test_the_respawn_budget_offers_the_exhausted_escape(
         [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-2")],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     assert "[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]" in spy_auto_turn[0][1].content
@@ -1261,6 +1275,6 @@ async def test_the_exhausted_flag_latches_the_gate_silent(
         [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-2")],
     )
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert spy_auto_turn == []

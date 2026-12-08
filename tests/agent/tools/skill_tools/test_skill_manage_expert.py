@@ -39,7 +39,7 @@ def test_expert_create_writes_only_into_private_auto_dir(
     monkeypatch.setattr(sm, "expert_auto_skills_dir", lambda expert_id: expert_auto)
 
     tool = sm.SkillManage()
-    tool.metadata = {**tool.metadata, "expert_id": "researcher"}
+    tool.metadata = {**(tool.metadata or {}), "expert_id": "researcher"}
     result = _run(tool)
 
     assert result["success"] is True
@@ -54,7 +54,7 @@ def test_context_is_reset_between_calls(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(sm, "expert_auto_skills_dir", lambda expert_id: expert_auto)
 
     expert_tool = sm.SkillManage()
-    expert_tool.metadata = {**expert_tool.metadata, "expert_id": "researcher"}
+    expert_tool.metadata = {**(expert_tool.metadata or {}), "expert_id": "researcher"}
     _run(expert_tool)
     _run(sm.SkillManage())
 

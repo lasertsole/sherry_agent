@@ -322,14 +322,19 @@ def _assemble_child_tools(
     # The identity GENERAL role carries NO caller_role: skill ``roles: [...]``
     # tags restrict SPECIALIZED workers, while the default delegation path keeps
     # the pre-role full view (backward compatible with every existing spawn).
-    policy_kwargs: dict[str, object] = {
-        "caller_role": None if functional_role == FunctionalRole.GENERAL else str(functional_role)
-    }
+    caller_role = None if functional_role == FunctionalRole.GENERAL else str(functional_role)
     # Only expert-spawned children carry the stamp; keep the historical keyword
-    # set for ordinary spawns so tool-policy stubs stay compatible.
+    # set for ordinary spawns so tool-policy stubs stay compatible. Typed locals
+    # avoid a `dict[str, object]` unpack that basedpyright cannot narrow to the
+    # policy signature's `list[str] | None` / `str | None` parameters.
     if expert_id:
-        policy_kwargs["expert_id"] = expert_id
-    filtered_tools = apply_tool_policy(base_tools, effective_allow, tool_deny, **policy_kwargs)
+        filtered_tools = apply_tool_policy(
+            base_tools, effective_allow, tool_deny, caller_role=caller_role, expert_id=expert_id
+        )
+    else:
+        filtered_tools = apply_tool_policy(
+            base_tools, effective_allow, tool_deny, caller_role=caller_role
+        )
 
     # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
     # and the write roles executor/general): they are injected here, after the

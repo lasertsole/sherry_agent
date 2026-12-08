@@ -59,11 +59,12 @@ import re
 import shutil
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
-from langchain.agents.middleware import ModelRequest
+from langchain.agents.middleware import AgentState, ModelRequest
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 import agent.core as agent_core
@@ -201,7 +202,7 @@ def _model_request(messages: list[AnyMessage], session_id: str) -> ModelRequest:
     return ModelRequest(
         model=_RequestModelStub(),  # type: ignore[arg-type]
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=cast("AgentState", {"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -227,7 +228,7 @@ class _CompressionHarness:
         state_register_mem.set_state(session_id, "background_review_memory_lock", True)
         captured: dict[str, list[AnyMessage]] = {}
 
-        async def handler(request: ModelRequest) -> AIMessage:
+        async def handler(request: ModelRequest) -> Any:
             captured["messages"] = list(request.messages)
             return AIMessage(content="ok")
 
@@ -551,7 +552,7 @@ async def test_notes_cap_evicts_oldest_with_annotation() -> None:
         assert omitted >= 1
 
         capped_pair = middleware._build_new_messages(doc)
-        stored = middleware._extract_previous_doc(capped_pair)
+        stored = middleware._extract_previous_doc(cast("list[AnyMessage]", capped_pair))
         assert stored is not None
         assert len(stored.active_plan_notes) == ACTIVE_PLAN_NOTES_MAX_ITEMS
         assert stored.active_plan_notes == merged[omitted:]
@@ -675,7 +676,9 @@ async def _real_graph() -> Any:
     return await agent_core.built_agent(temperature=0.0)
 
 
-async def _invoke_with_retry(graph: Any, payload: dict, config: dict, attempts: int = 2) -> dict:
+async def _invoke_with_retry(
+    graph: Any, payload: dict, config: RunnableConfig, attempts: int = 2
+) -> dict:
     for attempt in range(1, attempts + 1):
         try:
             return await graph.ainvoke(payload, config)
@@ -714,6 +717,7 @@ async def test_p1_9_eviction_then_compression_three_way_consistency() -> None:
         )
 
         # (1) disk: exactly one human eviction file, byte-identical to the input.
+        assert out is not None
         evicted_dir = Path(SESSIONS_DIR) / sid / "evicted"
         files = sorted(evicted_dir.glob("human-*.md"))
         assert len(files) == 1, f"expected exactly one human eviction file, got {files}"
@@ -777,6 +781,7 @@ async def test_multi_message_burst_keeps_last_request_and_evicted_refs() -> None
     )
     try:
         graph = await _real_graph()
+        out: dict[str, Any] | None = None
         for index, text in enumerate((content_a, content_b, synthesis), start=1):
             out = await _invoke_with_retry(
                 graph,
@@ -795,6 +800,7 @@ async def test_multi_message_burst_keeps_last_request_and_evicted_refs() -> None
         human_rows = _rows_with_role(sid, "human")
         for text in (content_a, content_b, synthesis):
             assert any(row["content"] == text for row in human_rows)
+        assert out is not None
 
         doc = await _acreate_until(
             middleware,

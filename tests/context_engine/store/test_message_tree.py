@@ -50,6 +50,7 @@ async def test_fork_points_new_session_at_any_node_without_copying(isolated_db):
     await add_messages(sid, [HumanMessage(content="root")])
     leaf1 = get_session_leaf(sid)
     await add_messages(sid, [HumanMessage(content="child")])
+    assert leaf1 is not None
 
     fork_from_message(sid, leaf1, "p15-fork-branch")
 

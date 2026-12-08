@@ -5,7 +5,7 @@ index/retrieve/rank contract without loading the real embed model.
 """
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 import context_engine.embeddings.indexer as indexer
 from context_engine.embeddings import semantic_search
@@ -69,7 +69,7 @@ async def test_semantic_search_ranks_by_topic_similarity(isolated_db, stub_embed
 
 async def test_index_is_idempotent(isolated_db, stub_embed):
     sid = "p25-idem"
-    batch = [HumanMessage(content="docker compose up")]
+    batch: list[BaseMessage] = [HumanMessage(content="docker compose up")]
     await add_messages(sid, batch)
 
     from context_engine.store.db import get_db

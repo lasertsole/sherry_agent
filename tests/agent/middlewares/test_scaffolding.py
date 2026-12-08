@@ -9,6 +9,8 @@ a safety-critical middleware from either chain turns this file red.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from typing import Any
 
@@ -369,7 +371,7 @@ class TestSingleSpecTable:
         for profile, entries in ((MAIN, _MAIN_REQUIRED), (CHILD, _SUBAGENT_REQUIRED)):
             for entry in entries:
                 assert any(
-                    spec.class_for(profile) is entry.cls and profile in spec.required_in
+                    spec.class_for(as_any(profile)) is entry.cls and profile in spec.required_in
                     for spec in MIDDLEWARE_SPECS
                 ), entry.cls.__name__
 

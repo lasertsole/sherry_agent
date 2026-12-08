@@ -9,6 +9,9 @@ running an LLM turn.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any, cast
+
 import pytest
 from langchain_core.messages import HumanMessage
 
@@ -24,7 +27,7 @@ _SID = "superagent-spike-latch"
 
 
 @pytest.fixture(autouse=True)
-def _clean_tracker() -> None:
+def _clean_tracker() -> Iterator[None]:
     st.reset(_SID)
     yield
     st.reset(_SID)
@@ -67,7 +70,7 @@ async def test_subagent_completion_turn_resets_budget_and_latch(
             )
         ],
     }
-    await tc.PlanContinuationEnforcer().aafter_agent(state)
+    await tc.PlanContinuationEnforcer().aafter_agent(cast("Any", state))
 
     assert st.continuation_turns(_SID) == 0, "continuation budget must restart"
     assert st.is_stopped(_SID) is False, "stop latch must be released"

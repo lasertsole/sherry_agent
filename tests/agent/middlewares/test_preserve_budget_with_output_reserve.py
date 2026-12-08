@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+
 import pytest
+from langchain_core.messages import AnyMessage
 
 from agent.middlewares.summarization.compression import CompressionMixin
 from agent.middlewares.summarization.overflow import OverflowMixin
@@ -14,14 +16,13 @@ class _Harness(CompressionMixin, OverflowMixin):
     """The mixin pair with a fixed context window and no real middleware state."""
 
     def __init__(self, ctx: int) -> None:
-        self._main_llm_context_window = ctx
+        self._main_llm_context_window: int | None = ctx
 
     @staticmethod
     def _estimate_tokens(messages) -> int:
         return 0
 
-    @staticmethod
-    def _get_reported_tokens(messages) -> int:
+    def _get_reported_tokens(self, messages: list[AnyMessage]) -> int:
         return 0
 
 

@@ -15,6 +15,7 @@ shell wrote files with no ledger row at all. These cases pin the four P0 fixes:
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 from pathlib import Path
 
@@ -121,10 +122,10 @@ class TestSignatureSurface:
         delta = diff_file_interface(old, new, "python", "utils.py")
 
         assert delta is not None and delta.has_changes
-        assert [change.name for change in delta.changed] == ["foo"]
-        assert delta.changed[0].old_signature == "(a, b)"
-        assert "timeout" in (delta.changed[0].new_signature or "")
-        assert not delta.renamed and not delta.added and not delta.removed
+        assert [change.name for change in not_none(delta).changed] == ["foo"]
+        assert not_none(delta).changed[0].old_signature == "(a, b)"
+        assert "timeout" in (not_none(delta).changed[0].new_signature or "")
+        assert not delta.renamed and not not_none(delta).added and not not_none(delta).removed
 
     def test_a_return_annotation_appearing_is_reported(self) -> None:
         old = b"def foo(a):\n    return a\n"
@@ -132,7 +133,7 @@ class TestSignatureSurface:
 
         delta = diff_file_interface(old, new, "python", "utils.py")
 
-        assert [change.name for change in delta.changed] == ["foo"]
+        assert [change.name for change in not_none(delta).changed] == ["foo"]
 
     def test_a_pure_reformat_is_not_reported(self) -> None:
         old = b"def foo(a,  b):\n  return a\n"
@@ -140,7 +141,7 @@ class TestSignatureSurface:
 
         delta = diff_file_interface(old, new, "python", "utils.py")
 
-        assert delta is not None and delta.changed == []
+        assert delta is not None and not_none(delta).changed == []
 
     def test_a_module_variable_rename_shows_as_removed_plus_added(self) -> None:
         old = b"MAX_N = 3\ndef foo():\n    return MAX_N\n"
@@ -148,8 +149,8 @@ class TestSignatureSurface:
 
         delta = diff_file_interface(old, new, "python", "utils.py")
 
-        assert {symbol.name for symbol in delta.removed} == {"MAX_N"}
-        assert {symbol.name for symbol in delta.added} == {"MAX_COUNT"}
+        assert {symbol.name for symbol in not_none(delta).removed} == {"MAX_N"}
+        assert {symbol.name for symbol in not_none(delta).added} == {"MAX_COUNT"}
 
     def test_function_locals_never_enter_the_surface(self) -> None:
         old = b"def foo():\n    LOCAL = 1\n    return LOCAL\n"
@@ -228,8 +229,13 @@ class TestMergeReportNamesImporters:
             parent_root=Path("/proj"),
             applied=["utils.py"],
             interface_changes=[
-                diff_file_interface(
-                    b"def foo(a):\n    pass\n", b"def foo(a, b):\n    pass\n", "python", "utils.py"
+                not_none(
+                    diff_file_interface(
+                        b"def foo(a):\n    pass\n",
+                        b"def foo(a, b):\n    pass\n",
+                        "python",
+                        "utils.py",
+                    )
                 )
             ],
             affected_importers=["b.py", "c.py"],

@@ -12,7 +12,7 @@ import json
 import os
 import sys
 from contextlib import contextmanager
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from loguru import logger
@@ -45,7 +45,7 @@ class _FakeProc:
     returncode = 0
 
     def __init__(self, *args: Any, **kwargs: Any):
-        handle = kwargs.get("stdout")
+        handle = cast(Any, kwargs.get("stdout"))
         if hasattr(handle, "write"):
             handle.write(b'{"out": "", "err": "", "exc": null}')
 

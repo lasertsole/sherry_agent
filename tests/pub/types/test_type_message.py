@@ -34,6 +34,7 @@ class TestMultiModalMessage:
             text="binary image",
             image_bytes_list=[b"\x89PNG\r\n", b"\xff\xd8\xff"],
         )
+        assert msg.image_bytes_list is not None
         assert len(msg.image_bytes_list) == 2
 
     def test_with_image_base64(self):

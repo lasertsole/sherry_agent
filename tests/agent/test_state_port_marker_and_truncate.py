@@ -22,6 +22,7 @@ from langchain.agents.middleware import AgentState
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph.state import CompiledStateGraph
 from pydantic import Field
@@ -35,7 +36,7 @@ SESSION = "state-port-surgery"
 # the process-wide `pub.func.build_agent_config` with a `{}` stub (a leaked
 # module-level assignment), so a test under `tests/agent` must not resolve the
 # session config through it.
-CONFIG: dict[str, Any] = {"configurable": {"thread_id": SESSION}}
+CONFIG: RunnableConfig = {"configurable": {"thread_id": SESSION}}
 
 
 class _FakeModel(BaseChatModel):
@@ -73,7 +74,7 @@ def graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     )
 
 
-def _config() -> dict[str, Any]:
+def _config() -> RunnableConfig:
     """The config every port call receives (see CONFIG's note)."""
     return CONFIG
 

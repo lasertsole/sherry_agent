@@ -88,6 +88,7 @@ class TestExecutionState:
             outcome=RunOutcome(status=RunOutcomeStatus.OK),
         )
         assert s.status == ExecutionStatus.TERMINAL
+        assert s.outcome is not None
         assert s.outcome.status == RunOutcomeStatus.OK
 
 

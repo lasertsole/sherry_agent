@@ -5,6 +5,8 @@ projects it against a per-request byte budget (see
 ``tests/agent/middlewares/media_pipeline/test_history_budget.py``).
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import base64
 import io
@@ -82,7 +84,9 @@ class _SentinelModel:
 
 
 def _model_request(mes: HumanMessage, session_id: str = "scrub-session") -> ModelRequest:
-    return ModelRequest(model=_SentinelModel(), messages=[mes], state={"session_id": session_id})
+    return ModelRequest(
+        model=as_any(_SentinelModel)(), messages=[mes], state=as_state({"session_id": session_id})
+    )
 
 
 def _video_item() -> dict:
@@ -102,7 +106,7 @@ class TestHistoryMediaKept:
 
         processor._before_agent_impl(_state([old, current]))
 
-        assert [item["type"] for item in old.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in old.content] == ["text", "image_url"]
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +153,7 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "tri-true"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text", "image_url"]
         assert len(mes.additional_kwargs["images"]) == 1
         assert (src_dir / "tri-true" / "artifacts").exists()
 
@@ -169,11 +173,11 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([old, current], "tri-false"))
 
-        assert [item["type"] for item in current.content] == ["text"]
-        assert "image_to_text" in current.content[0]["text"]
+        assert [as_any(item)["type"] for item in current.content] == ["text"]
+        assert "image_to_text" in as_any(current).content[0]["text"]
         # History media is no longer stripped per turn: the request-time budget
         # projection owns it, so the checkpoint keeps the original block.
-        assert [item["type"] for item in old.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in old.content] == ["text", "image_url"]
         assert len(current.additional_kwargs["images"]) == 1
 
     def test_auto_unprobed_keeps_blocks_and_marks_attempt(self, processor):
@@ -181,7 +185,7 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "auto-unprobed"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text", "image_url"]
         assert state_register_mem.get_state("auto-unprobed", TRYING_KEY, False) is True
         assert (
             state_register_mem.get_state("auto-unprobed", MODEL_KEY, "")
@@ -194,7 +198,7 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "auto-supported"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text", "image_url"]
         assert state_register_mem.get_state("auto-supported", TRYING_KEY, False) is False
 
     def test_auto_cached_unsupported_takes_skill_path(self, processor):
@@ -203,8 +207,8 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "auto-unsupported"))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "image_to_text" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "image_to_text" in as_any(mes).content[0]["text"]
 
     def test_false_overrides_cached_supported(self, processor, monkeypatch):
         cache.set_capability("test-provider", "test-model", "vision", "supported")
@@ -213,8 +217,8 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "tri-false-over-cache"))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "image_to_text" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "image_to_text" in as_any(mes).content[0]["text"]
 
     def test_auto_is_isolated_per_model_key(self, processor):
         cache.set_capability("other-provider", "test-model", "vision", "unsupported")
@@ -222,7 +226,7 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "auto-key-isolation"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text", "image_url"]
 
     @pytest.mark.parametrize(
         ("illegal", "sid"),
@@ -240,8 +244,8 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], sid))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "image_to_text" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "image_to_text" in as_any(mes).content[0]["text"]
         assert len(mes.additional_kwargs["images"]) == 1
         assert state_register_mem.get_state(sid, TRYING_KEY, False) is False
 
@@ -252,8 +256,8 @@ class TestTriStateConfig:
 
         processor._before_agent_impl(_state([mes], "illegal-over-cache"))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "image_to_text" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "image_to_text" in as_any(mes).content[0]["text"]
 
     def test_auto_clears_stale_flags_on_skill_path(self, processor):
         state_register_mem.set_state("auto-stale", TRYING_KEY, True)
@@ -280,7 +284,11 @@ class TestIndependentMediaFamilies:
 
         processor._before_agent_impl(_state([mes], "mixed-video-off"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url", "video_bytes"]
+        assert [as_any(item)["type"] for item in mes.content] == [
+            "text",
+            "image_url",
+            "video_bytes",
+        ]
         assert state_register_mem.get_state("mixed-video-off", TRYING_KEY, False) is False
 
     def test_all_present_families_unsupported_takes_skill_path(self, processor):
@@ -290,9 +298,9 @@ class TestIndependentMediaFamilies:
 
         processor._before_agent_impl(_state([mes], "mixed-all-off"))
 
-        assert [item["type"] for item in mes.content] == ["text"]
-        assert "image_to_text" in mes.content[0]["text"]
-        assert "speech_to_text" in mes.content[0]["text"]
+        assert [as_any(item)["type"] for item in mes.content] == ["text"]
+        assert "image_to_text" in as_any(mes).content[0]["text"]
+        assert "speech_to_text" in as_any(mes).content[0]["text"]
 
     def test_unprobed_video_with_supported_vision_still_tries_native(self, processor):
         cache.set_capability("test-provider", "test-model", "vision", "supported")
@@ -300,7 +308,11 @@ class TestIndependentMediaFamilies:
 
         processor._before_agent_impl(_state([mes], "mixed-video-auto"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url", "video_bytes"]
+        assert [as_any(item)["type"] for item in mes.content] == [
+            "text",
+            "image_url",
+            "video_bytes",
+        ]
         assert state_register_mem.get_state("mixed-video-auto", TRYING_KEY, False) is True
 
     def test_audio_unsupported_with_unprobed_image_keeps_native_and_flags(self, processor):
@@ -309,7 +321,11 @@ class TestIndependentMediaFamilies:
 
         processor._before_agent_impl(_state([mes], "mixed-audio-off"))
 
-        assert [item["type"] for item in mes.content] == ["text", "image_url", "audio_bytes"]
+        assert [as_any(item)["type"] for item in mes.content] == [
+            "text",
+            "image_url",
+            "audio_bytes",
+        ]
         assert state_register_mem.get_state("mixed-audio-off", TRYING_KEY, False) is True
 
 
@@ -331,8 +347,8 @@ class TestPerRequestScrub:
         )
 
         content = captured[0].messages[-1].content
-        assert [item["type"] for item in content] == ["text", "image_url", "text"]
-        placeholder = content[2]["text"]
+        assert [as_any(item)["type"] for item in content] == ["text", "image_url", "text"]
+        placeholder = as_any(content)[2]["text"]
         assert "video_text_to_text" in placeholder
         assert mes.additional_kwargs["videos"][0] in placeholder
 
@@ -393,8 +409,8 @@ class TestPerRequestScrub:
         )
 
         content = captured[0].messages[-1].content
-        assert [item["type"] for item in content] == ["text", "text", "video_bytes"]
-        assert "image_to_text" in content[1]["text"]
+        assert [as_any(item)["type"] for item in content] == ["text", "text", "video_bytes"]
+        assert "image_to_text" in as_any(content)[1]["text"]
 
     def test_explicit_true_mode_is_never_scrubbed(self, processor, monkeypatch):
         monkeypatch.setitem(MEDIA_PIPELINE, "main_llm_native_multimodal", "true")
@@ -407,7 +423,7 @@ class TestPerRequestScrub:
         processor.wrap_model_call(request, lambda req: captured.append(req) or "ok")
 
         assert captured[0] is request
-        assert [item["type"] for item in captured[0].messages[-1].content] == [
+        assert [as_any(item)["type"] for item in captured[0].messages[-1].content] == [
             "text",
             "video_bytes",
         ]
@@ -428,8 +444,8 @@ class TestPerRequestScrub:
             == "ok"
         )
         content = captured[0].messages[-1].content
-        assert [item["type"] for item in content] == ["text", "image_url", "text"]
-        assert "video_text_to_text" in content[2]["text"]
+        assert [as_any(item)["type"] for item in content] == ["text", "image_url", "text"]
+        assert "video_text_to_text" in as_any(content)[2]["text"]
 
 
 # ---------------------------------------------------------------------------
@@ -445,8 +461,8 @@ class TestApplySkillFallback:
         out = mm_fallback.apply_skill_fallback([mes], "fb-1")
 
         assert len(out) == 1 and out[0] is not mes
-        assert [item["type"] for item in out[0].content] == ["text"]
-        assert "image_to_text" in out[0].content[0]["text"]
+        assert [as_any(item)["type"] for item in out[0].content] == ["text"]
+        assert "image_to_text" in as_any(out)[0].content[0]["text"]
         assert mes.content is original_content
 
     def test_reuses_recorded_paths_without_second_disk_write(self, processor, src_dir):
@@ -456,7 +472,7 @@ class TestApplySkillFallback:
 
         out = mm_fallback.apply_skill_fallback([mes], "fb-reuse")
 
-        assert recorded in out[0].content[0]["text"]
+        assert recorded in as_any(out)[0].content[0]["text"]
         assert out[0].additional_kwargs == mes.additional_kwargs
         assert not src_dir.exists()
 
@@ -466,7 +482,7 @@ class TestApplySkillFallback:
         out = mm_fallback.apply_skill_fallback([mes], "fb-fresh")
 
         assert (src_dir / "fb-fresh" / "artifacts").exists()
-        assert "image_to_text" in out[0].content[0]["text"]
+        assert "image_to_text" in as_any(out)[0].content[0]["text"]
 
     def test_non_human_last_message_returns_input(self, processor):
         messages = [HumanMessage(content="hi"), AIMessage(content="done")]
@@ -476,7 +492,7 @@ class TestApplySkillFallback:
     def test_string_content_last_message_returns_input(self, processor):
         messages = [HumanMessage(content="纯文本")]
 
-        assert mm_fallback.apply_skill_fallback(messages, "fb-str") is messages
+        assert mm_fallback.apply_skill_fallback(as_any(messages), "fb-str") is messages
 
 
 # ---------------------------------------------------------------------------
@@ -563,9 +579,9 @@ class TestToolProducedMedia:
 
         assert changed is True
         # The tool's own text stays; the image slot becomes the skill pointer.
-        assert [item["type"] for item in out[0].content] == ["text", "text"]
-        assert "image_to_text" in out[0].content[1]["text"]
-        assert message.content[1]["type"] == "image_url"  # input untouched
+        assert [as_any(item)["type"] for item in out[0].content] == ["text", "text"]
+        assert "image_to_text" in as_any(out)[0].content[1]["text"]
+        assert as_any(message).content[1]["type"] == "image_url"  # input untouched
 
     def test_scrub_leaves_a_supported_model_alone(self):
         from langchain_core.messages import ToolMessage
@@ -602,5 +618,5 @@ class TestToolProducedMedia:
 
         out = mm_fallback.apply_skill_fallback([human, message], "fb-tool")
 
-        assert [item["type"] for item in out[1].content] == ["text", "text"]
-        assert "image_to_text" in out[1].content[1]["text"]
+        assert [as_any(item)["type"] for item in out[1].content] == ["text", "text"]
+        assert "image_to_text" in as_any(out)[1].content[1]["text"]

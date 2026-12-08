@@ -9,14 +9,13 @@ and the encode internals are replaced on a bare instance.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
 from models.reranker_model.core import (
     ClassifierWeights,
     CrossEncoderGGUF,
+    _MetaCache,
     _plan_batches,
 )
 
@@ -44,13 +43,16 @@ class TestPlanBatches:
 def _bare() -> CrossEncoderGGUF:
     """A model-free instance with an identity-ish classifier head."""
     ce = CrossEncoderGGUF.__new__(CrossEncoderGGUF)
-    ce._meta = SimpleNamespace(
+    ce._meta = _MetaCache(
         cw=ClassifierWeights(
             W1=np.eye(2, dtype=np.float32),
             b1=np.zeros(2, dtype=np.float32),
             W2=np.ones(2, dtype=np.float32),
             b2=np.zeros(1, dtype=np.float32),
-        )
+        ),
+        n_embd=2,
+        cls_token=0,
+        sep_token=1,
     )
     ce._batch_sequences = 2
     ce._batch_token_budget = 100

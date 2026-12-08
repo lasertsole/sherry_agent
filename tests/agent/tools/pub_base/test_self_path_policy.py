@@ -17,6 +17,7 @@ Covered here:
 """
 
 from __future__ import annotations
+from typing import Any, cast
 
 from pathlib import Path
 
@@ -75,7 +76,7 @@ def repo(tmp_path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _decide(root: Path, rel: str, mode: str, sid: str = "") -> str:
-    return "deny" if classify_self_path(root / rel, sid, mode) else "allow"
+    return "deny" if classify_self_path(root / rel, sid, cast(Any, mode)) else "allow"
 
 
 class TestWriteWhitelist:

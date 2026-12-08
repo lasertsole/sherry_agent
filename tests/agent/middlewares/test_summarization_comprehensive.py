@@ -1,5 +1,7 @@
 """Middleware-level comprehensive suite for the Summarization redesign (PART2 §13 adapted, TDD RED baseline)."""
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import uuid
 
@@ -58,9 +60,9 @@ class StubModel:
 
 def make_request(messages, session_id="t8-x", model=None):
     return ModelRequest(
-        model=model or StubModel(),
+        model=as_any(model or StubModel()),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -169,8 +171,8 @@ class TestSummarizationConfig:
         mw = make_middleware(trigger=[("messages", 5)])
         five = [HumanMessage(content="hi") for _ in range(5)]
         four = [HumanMessage(content="hi") for _ in range(4)]
-        assert mw._check_trigger(five) is True
-        assert mw._check_trigger(four) is False
+        assert mw._check_trigger(as_any(five)) is True
+        assert mw._check_trigger(as_any(four)) is False
 
     def test_check_trigger_tokens_effective_max(self):
         # Tokens trigger uses max(local estimate, reported usage tokens).
@@ -349,7 +351,7 @@ class TestSummarizationCore:
             update={"usage_metadata": {"input_tokens": 1, "output_tokens": 1}}
         )
         msgs = [msg]
-        assert mw._get_reported_tokens(msgs) == 0
+        assert mw._get_reported_tokens(as_any(msgs)) == 0
 
     # ------------------------------------------------------------------
     # _preemptive_check (§9.7 L990): None / "truncate_only" / "compact"
@@ -360,24 +362,24 @@ class TestSummarizationCore:
         # est 800 / ctx 1000 == 0.80 >= COMPRESSION_TRIGGER_RATIO → "compact".
         mw = make_middleware(main_llm_context_window=1000)
         msgs = [HumanMessage(content="x" * 3200)]  # est 3200 // 4 == 800
-        assert mw._preemptive_check(msgs, "t8-pc-compact") == "compact"
+        assert mw._preemptive_check(as_any(msgs), "t8-pc-compact") == "compact"
 
     def test_preemptive_truncate_only_band(self):
         # est 700 / ctx 1000 == 0.70 >= PREEMPTIVE_TRUNCATE_RATIO, < 0.80.
         mw = make_middleware(main_llm_context_window=1000)
         msgs = [HumanMessage(content="x" * 2800)]  # est 700
-        assert mw._preemptive_check(msgs, "t8-pc-trunc") == "truncate_only"
+        assert mw._preemptive_check(as_any(msgs), "t8-pc-trunc") == "truncate_only"
 
     def test_preemptive_below_threshold_none(self):
         # est 70 / ctx 1000 == 0.07 → no pressure.
         mw = make_middleware(main_llm_context_window=1000)
         msgs = [HumanMessage(content="x" * 280)]  # est 70
-        assert mw._preemptive_check(msgs, "t8-pc-low") is None
+        assert mw._preemptive_check(as_any(msgs), "t8-pc-low") is None
 
     def test_preemptive_no_context_window_none(self):
         mw = make_middleware(main_llm_context_window=None)
         msgs = [HumanMessage(content="x" * 3200)]
-        assert mw._preemptive_check(msgs, "t8-pc-noctx") is None
+        assert mw._preemptive_check(as_any(msgs), "t8-pc-noctx") is None
 
     def test_preemptive_empty_messages_none(self):
         mw = make_middleware(main_llm_context_window=1000)
@@ -403,8 +405,8 @@ class TestSummarizationCore:
         # Head 600 + tail 600 (2000 * 0.3 each) with omission marker.
         truncated = result[2].content
         assert "...[omitted 8800 chars]..." in truncated
-        assert truncated.startswith("x" * 100)
-        assert truncated.endswith("x" * 100)
+        assert as_any(truncated).startswith("x" * 100)
+        assert as_any(truncated).endswith("x" * 100)
         # Whole list now fits the preemptive budget (0.80 * 1000).
         assert mw._estimate_tokens(result) <= int(0.80 * 1000)
 
@@ -502,13 +504,19 @@ class TestSummarizationCore:
     # ------------------------------------------------------------------
 
     def test_get_session_valid_state(self):
-        assert summarization_module.Summarization._session_or_none({"session_id": "t8-x"}) == "t8-x"
+        assert (
+            summarization_module.Summarization._session_or_none(as_state({"session_id": "t8-x"}))
+            == "t8-x"
+        )
 
     def test_get_session_missing_returns_none(self):
-        assert summarization_module.Summarization._session_or_none({}) is None
+        assert summarization_module.Summarization._session_or_none(as_state({})) is None
 
     def test_get_session_none_returns_none(self):
-        assert summarization_module.Summarization._session_or_none({"session_id": None}) is None
+        assert (
+            summarization_module.Summarization._session_or_none(as_state({"session_id": None}))
+            is None
+        )
 
     # ------------------------------------------------------------------
     # _determine_cutoff (§9.7 L1167): budget-based tail selection.
@@ -611,7 +619,7 @@ class TestSummarizationCore:
             HumanMessage(content="a" * 40),  # est 10
             HumanMessage(content="b" * 4000),  # est 1000
         ]
-        assert mw._check_last_turn_ratio(msgs, "t8-ratio-big") is True
+        assert mw._check_last_turn_ratio(as_any(msgs), "t8-ratio-big") is True
 
     def test_last_turn_ratio_normal_returns_false(self):
         mw = make_middleware()
@@ -619,7 +627,7 @@ class TestSummarizationCore:
             HumanMessage(content="a" * 4000),  # est 1000
             HumanMessage(content="b" * 40),  # est 10
         ]
-        assert mw._check_last_turn_ratio(msgs, "t8-ratio-small") is False
+        assert mw._check_last_turn_ratio(as_any(msgs), "t8-ratio-small") is False
 
     def test_last_turn_ratio_exact_boundary_inclusive(self):
         # last est 10 / total 20 == 0.5 → >= threshold → True.
@@ -628,7 +636,7 @@ class TestSummarizationCore:
             HumanMessage(content="x" * 40),  # est 10
             HumanMessage(content="y" * 40),  # est 10
         ]
-        assert mw._check_last_turn_ratio(msgs, "t8-ratio-edge") is True
+        assert mw._check_last_turn_ratio(as_any(msgs), "t8-ratio-edge") is True
 
     # ------------------------------------------------------------------
     # _build_new_messages (§9.7 L1321): HumanMessage("What did we do
@@ -701,7 +709,7 @@ class TestSummarizationCore:
     def test_extract_previous_summary_round_trips_with_build(self):
         mw = make_middleware()
         new_msgs = mw._build_new_messages("T8-ROUNDTRIP-XYZ")
-        assert mw._extract_previous_summary(new_msgs) == "T8-ROUNDTRIP-XYZ"
+        assert mw._extract_previous_summary(as_any(new_msgs)) == "T8-ROUNDTRIP-XYZ"
 
     # ------------------------------------------------------------------
     # _build_summary_prompt (§9.7 L1252): <conversation> + optional
@@ -832,8 +840,8 @@ class TestSummarizationCore:
         content = result[0].content
         # Head 4800 + tail 4800 → "...[omitted 10400 chars]...".
         assert "...[omitted 10400 chars]..." in content
-        assert content.startswith("A" * 100)
-        assert content.endswith("A" * 100)
+        assert as_any(content).startswith("A" * 100)
+        assert as_any(content).endswith("A" * 100)
         assert len(content) < 20000
         assert result[1].content == "keep me"
 
@@ -974,7 +982,7 @@ class TestSummarizationCompression:
         msgs = _history(turns=6, out_chars=4000)
         result, _ = mw._run_non_llm_strategies(msgs, sid)
         assert result != msgs
-        assert result[2].content.startswith("x" * 600)
+        assert as_any(result[2].content).startswith("x" * 600)
         assert "...[truncated 2800 chars]..." in result[2].content
         assert result[17].content == "x" * 4000
 
@@ -1060,7 +1068,7 @@ class TestSummarizationCompression:
         req = make_request(msgs, session_id=sid)
         result = mw._apply_compression(req, sid)
         out = result.messages[2].content
-        assert out.startswith("x" * 600)
+        assert as_any(out).startswith("x" * 600)
         assert "...[truncated 1800 chars]..." in out
         assert len(out) == 1228
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
@@ -1077,7 +1085,7 @@ class TestSummarizationCompression:
         req = make_request(msgs, session_id=sid)
         result = mw._apply_compression(req, sid)
         out = result.messages[2].content
-        assert out.startswith("x" * 1000)
+        assert as_any(out).startswith("x" * 1000)
         assert AGGRESSIVE_MARKER_FMT.format(omitted=19000) in out
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
 
@@ -1561,7 +1569,7 @@ class TestSummarizationAsync:
         mw = make_middleware(main_llm_context_window=40000)
         msgs = [HumanMessage(content="hi"), AIMessage(content="hello")]
         req = make_request(msgs, session_id=sid)
-        result = asyncio.run(mw._aapply_compression(req, sid))
+        result = asyncio.run(as_any(mw)._aapply_compression(req, sid))
         assert list(result.messages) == msgs
         # §9.7: _record_compression runs on EVERY apply (even noops).
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
@@ -1580,7 +1588,7 @@ class TestSummarizationAsync:
                 ]
             )
         req = make_request(msgs, session_id=sid, model=stub)
-        result = asyncio.run(mw._aapply_compression(req, sid))
+        result = asyncio.run(as_any(mw)._aapply_compression(req, sid))
         assert len(stub.calls) >= 1
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
         assert state_register_mem.get_state(sid, mget("_LAST_STRATEGY_KEY")) == "llm_summary"
@@ -1591,7 +1599,7 @@ class TestSummarizationAsync:
         state_register_mem.set_state(sid, mget("_SKIP_LLM_KEY"), True)
         msgs = _history(turns=6, out_chars=4000)
         req = make_request(msgs, session_id=sid)
-        result = asyncio.run(mw._aapply_compression(req, sid))
+        result = asyncio.run(as_any(mw)._aapply_compression(req, sid))
         # The fallback summary is wrapped inside the summary AIMessage content.
         assert any(
             "## Latest Unresolved User Request" in m.content
@@ -1613,7 +1621,7 @@ class TestSummarizationAsync:
                 ]
             )
         req = make_request(msgs, session_id=sid, model=stub)
-        result = asyncio.run(mw._aapply_compression(req, sid))
+        result = asyncio.run(as_any(mw)._aapply_compression(req, sid))
         assert any(
             isinstance(m, HumanMessage) and "question 0" in str(m.content) for m in result.messages
         )
@@ -1630,7 +1638,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "WRAP-SENTINEL"
 
-        mw.wrap_model_call(req, handler)
+        mw.wrap_model_call(req, as_any(handler))
         assert captured[0] == msgs
 
     def test_wrap_model_call_truncate_mode_shrinks_tool(self, sid):
@@ -1658,7 +1666,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "WRAP-SENTINEL"
 
-        mw.wrap_model_call(req, handler)
+        mw.wrap_model_call(req, as_any(handler))
         # est ≈ 19k tokens ∈ truncate band; the tool result sits outside the
         # last-6 skip window → candidate; budget 0.6 × 25600 = 15360.
         assert len(captured[0]) == 9
@@ -1673,11 +1681,11 @@ class TestSummarizationAsync:
         """No session id → the middleware is a pass-through, not a failure."""
         mw = make_middleware(main_llm_context_window=40000)
         req = ModelRequest(
-            model=StubModel(),
+            model=as_any(StubModel)(),
             messages=[HumanMessage(content="hi")],
             state={"messages": [HumanMessage(content="hi")]},
         )
-        assert mw.wrap_model_call(req, lambda r: "never") == "never"
+        assert mw.wrap_model_call(req, as_any(lambda r: "never")) == "never"
 
     def test_wrap_model_call_records_count_on_compact(self, sid):
         mw = make_middleware(main_llm_context_window=2000, trigger=[("tokens", 500)])
@@ -1691,7 +1699,7 @@ class TestSummarizationAsync:
             AIMessage(content="done"),
         ]
         req = make_request(msgs, session_id=sid)
-        mw.wrap_model_call(req, lambda r: "WRAP-SENTINEL")
+        mw.wrap_model_call(req, as_any(lambda r: "WRAP-SENTINEL"))
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
 
     def test_wrap_model_call_handler_result_returned_on_compact(self, sid):
@@ -1706,7 +1714,7 @@ class TestSummarizationAsync:
             AIMessage(content="done"),
         ]
         req = make_request(msgs, session_id=sid)
-        assert mw.wrap_model_call(req, lambda r: "WRAP-SENTINEL") == "WRAP-SENTINEL"
+        assert mw.wrap_model_call(req, as_any(lambda r: "WRAP-SENTINEL")) == "WRAP-SENTINEL"
 
     # ---- awrap_model_call (async) ----------------------------------------------
 
@@ -1720,7 +1728,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "AWRAP-SENTINEL"
 
-        asyncio.run(mw.awrap_model_call(req, handler))
+        asyncio.run(mw.awrap_model_call(req, as_any(handler)))
         assert captured[0] == msgs
 
     def test_awrap_model_call_truncate_mode(self, sid):
@@ -1746,7 +1754,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "AWRAP-SENTINEL"
 
-        asyncio.run(mw.awrap_model_call(req, handler))
+        asyncio.run(mw.awrap_model_call(req, as_any(handler)))
         assert len(captured[0]) == 9
         out = captured[0][2].content
         assert out.startswith("x" * 20000)
@@ -1757,7 +1765,7 @@ class TestSummarizationAsync:
     def test_awrap_model_call_missing_session_id_passes_through(self):
         mw = make_middleware(main_llm_context_window=40000)
         req = ModelRequest(
-            model=StubModel(),
+            model=as_any(StubModel)(),
             messages=[HumanMessage(content="hi")],
             state={"messages": [HumanMessage(content="hi")]},
         )
@@ -1765,7 +1773,7 @@ class TestSummarizationAsync:
         async def _handler(_request):
             return "never"
 
-        assert asyncio.run(mw.awrap_model_call(req, _handler)) == "never"
+        assert asyncio.run(mw.awrap_model_call(req, as_any(_handler))) == "never"
 
     def test_awrap_model_call_llm_path_async_stub(self, sid):
         stub = StubModel(text="Async wrap LLM deterministic long summary body here.")
@@ -1787,7 +1795,7 @@ class TestSummarizationAsync:
         async def handler(r):
             return "AWRAP-SENTINEL"
 
-        asyncio.run(mw.awrap_model_call(req, handler))
+        asyncio.run(mw.awrap_model_call(req, as_any(handler)))
         assert len(stub.calls) >= 1
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
 
@@ -1802,7 +1810,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "AWRAP-SENTINEL"
 
-        asyncio.run(mw.awrap_model_call(req, handler))
+        asyncio.run(mw.awrap_model_call(req, as_any(handler)))
         # The fallback summary is wrapped inside the summary AIMessage content.
         assert any(
             "## Latest Unresolved User Request" in str(m.content)
@@ -1817,7 +1825,7 @@ class TestSummarizationAsync:
         state_register_mem.set_state(sid, mget("_COMPRESSION_COUNT_KEY"), 3)
         state_register_mem.set_state(sid, mget("_COMPRESSION_INEFFECTIVE_KEY"), 2)
         state_register_mem.set_state(sid, mget("_SKIP_LLM_KEY"), True)
-        mw._before_agent_impl({"session_id": sid})
+        mw._before_agent_impl(as_state({"session_id": sid}))
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 0
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_INEFFECTIVE_KEY")) == 0
         assert not state_register_mem.get_state(sid, mget("_SKIP_LLM_KEY"))
@@ -1825,7 +1833,7 @@ class TestSummarizationAsync:
     def test_before_agent_no_session_key_noop(self):
         mw = make_middleware()
         # No session_id in state: must not raise.
-        mw._before_agent_impl({})
+        mw._before_agent_impl(as_state({}))
 
     # ---- integration ----------------------------------------------------------
 
@@ -1847,7 +1855,7 @@ class TestSummarizationAsync:
             captured.append(list(r.messages))
             return "WRAP-SENTINEL"
 
-        assert mw.wrap_model_call(req, handler) == "WRAP-SENTINEL"
+        assert mw.wrap_model_call(req, as_any(handler)) == "WRAP-SENTINEL"
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
         assert DEDUP_MARKER_FMT.format(name="search") in [
             m.content for m in captured[0] if isinstance(m.content, str)
@@ -1857,8 +1865,8 @@ class TestSummarizationAsync:
         mw = make_middleware(main_llm_context_window=40000)
         msgs = [HumanMessage(content="hi"), AIMessage(content="hello")]
         req = make_request(msgs, session_id=sid)
-        mw.wrap_model_call(req, lambda r: "WRAP-SENTINEL")
-        mw.wrap_model_call(req, lambda r: "WRAP-SENTINEL")
+        mw.wrap_model_call(req, as_any(lambda r: "WRAP-SENTINEL"))
+        mw.wrap_model_call(req, as_any(lambda r: "WRAP-SENTINEL"))
         # No compression ran: the count key is never set (get_state -> None).
         assert not state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY"))
 
@@ -1878,9 +1886,9 @@ class TestSummarizationAsync:
         async def handler(r):
             return "AWRAP-SENTINEL"
 
-        asyncio.run(mw.awrap_model_call(req, handler))
+        asyncio.run(mw.awrap_model_call(req, as_any(handler)))
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
-        mw._before_agent_impl({"session_id": sid})
+        mw._before_agent_impl(as_state({"session_id": sid}))
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 0
 
 

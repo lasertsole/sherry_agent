@@ -5,6 +5,7 @@ action tool, its correction hints, and the catalog/read-only surface.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import meta
 
 from typing import Annotated, TypedDict
 
@@ -87,8 +88,8 @@ def test_the_merged_builder_is_registered_and_main_only():
     tool = build_terminal_bg_tool()
     assert tool.name == "terminal_bg"
     assert tool.handle_tool_error is True
-    assert tool.metadata["scope"] == "main_only"
-    assert tool.metadata["concurrent_safe"] is True
+    assert meta(tool)["scope"] == "main_only"
+    assert meta(tool)["concurrent_safe"] is True
 
 
 def test_parallel_safety_uses_the_merged_name():

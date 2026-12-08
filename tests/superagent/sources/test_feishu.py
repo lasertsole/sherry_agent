@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any, cast
 
 import pytest
 
@@ -13,13 +14,13 @@ from superagent.sources.feishu import FeishuSource
 from superagent.sources.feishu_channel import FeishuChannel, marker
 from superagent.sources.feishu_image import image_keys, read_image
 from superagent.sources.feishu_read import FeishuThreadContext
-from superagent.sources.feishu_trigger import FeishuConfig, feishu_trigger
+from superagent.sources.feishu_trigger import FeishuChat, FeishuConfig, feishu_trigger
 from superagent.sources.registry import SourceRegistry
 
 CONFIG = FeishuConfig(
     cli="lark-cli",
     bot_open_id="ou_bot",
-    chats=[{"chat_id": "chat-1", "name": "Eng", "listen": "mentions"}],
+    chats=[FeishuChat(chat_id="chat-1", name="Eng", listen="mentions")],
     direct_messages=True,
 )
 
@@ -44,12 +45,11 @@ def test_trigger_mention_direct_bot_and_self() -> None:
     assert trigger.addressed is not None and trigger.addressed.value == "mention"
     assert trigger.threads[0].id == "chat-1:om_root"
     assert trigger.human is True
-    assert (
-        feishu_trigger(
-            event(sender={"sender_type": "bot", "sender_id": {"open_id": "x"}}), CONFIG
-        ).human
-        is False
+    bot_trigger = feishu_trigger(
+        event(sender={"sender_type": "bot", "sender_id": {"open_id": "x"}}), CONFIG
     )
+    assert bot_trigger is not None
+    assert bot_trigger.human is False
     assert feishu_trigger(event(sender={"sender_id": {"open_id": "ou_bot"}}), CONFIG) is None
     dm = feishu_trigger(event(chat_id="dm-1", mentions=[]), CONFIG)
     assert dm is not None and dm.addressed is not None and dm.addressed.value == "direct"
@@ -127,7 +127,7 @@ async def test_feishu_source_watch_reports_health() -> None:
 @pytest.mark.asyncio
 async def test_registry_accepts_feishu_kind() -> None:
     registry = SourceRegistry(FakeCommands(), HealthBoard())
-    registry.register(FeishuSource())
+    registry.register(cast("Any", FeishuSource()))
     assert registry.kind("feishu") is not None
     registry.configure(
         __import__("superagent.sources.kind", fromlist=["SourceInstance"]).SourceInstance(

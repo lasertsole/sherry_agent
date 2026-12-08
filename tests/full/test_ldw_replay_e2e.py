@@ -11,10 +11,14 @@ from __future__ import annotations
 import json
 import uuid
 
+from typing import cast
+
 import pytest
 from langchain.agents import create_agent
-from langchain.agents.middleware import AgentState
+from langchain_core.language_models import BaseChatModel
+from langchain.agents.middleware import AgentState, InputAgentState
 from langchain_core.messages import HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import MemorySaver
 
 from agent.tools.ldw.tool import build_workflow_replay_tool
@@ -32,7 +36,7 @@ pytestmark = [pytest.mark.llm_e2e, pytest.mark.system, pytest.mark.timeout(300)]
 async def test_main_agent_can_call_workflow_replay_status() -> None:
     session_id = f"e2e-ldw-{uuid.uuid4().hex[:10]}"
     graph = create_agent(
-        model=build_main_llm(temperature=0),
+        model=cast("BaseChatModel", build_main_llm(temperature=0)),
         state_schema=_E2EState,
         checkpointer=MemorySaver(),
         tools=[build_workflow_replay_tool()],
@@ -42,8 +46,11 @@ async def test_main_agent_can_call_workflow_replay_status() -> None:
         "Then report the exact JSON object it returned."
     )
     out = await graph.ainvoke(
-        {"messages": [HumanMessage(content=prompt)], "session_id": session_id},
-        {"configurable": {"thread_id": session_id}},
+        cast(
+            "InputAgentState",
+            {"messages": [HumanMessage(content=prompt)], "session_id": session_id},
+        ),
+        cast("RunnableConfig", {"configurable": {"thread_id": session_id}}),
     )
     tool_texts = [
         str(message.content)

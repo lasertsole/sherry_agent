@@ -6,6 +6,8 @@ conftest.py installs permanent sys.modules stubs that would shadow the real modu
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime
+
 
 import importlib.util
 import sys
@@ -90,9 +92,9 @@ ACTION_SCOPED_TOOL = SimpleNamespace(
 def wrap_call(mw, sess, name, args, content, call_id, status="success", tool=IDEMPOTENT_TOOL):
     request = ToolCallRequest(
         tool_call={"name": name, "args": args, "id": call_id},
-        tool=tool,
+        tool=as_any(tool),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
     result = ToolMessage(content=content, tool_call_id=call_id, name=name, status=status)
     return mw._wrap_tool_call_impl(request, result)
@@ -344,10 +346,10 @@ def test_missing_tool_call_id_does_not_crash():
     for i in range(1, 6):
         wrap_call(mw, sess, "T", {"a": 1}, "same", f"c{i}")
     request = ToolCallRequest(
-        tool_call={"name": "T", "args": {"a": 1}},
-        tool=IDEMPOTENT_TOOL,
+        tool_call=as_any({"name": "T", "args": {"a": 1}}),
+        tool=as_any(IDEMPOTENT_TOOL),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
     out = mw._wrap_tool_call_impl(
         request, ToolMessage(content="same", tool_call_id="c6", name="T", status="success")
@@ -363,9 +365,9 @@ def test_error_status_is_case_insensitive():
     sess = "sess-error-case"
     request = ToolCallRequest(
         tool_call={"name": "T", "args": {"a": 1}, "id": "c1"},
-        tool=IDEMPOTENT_TOOL,
+        tool=as_any(IDEMPOTENT_TOOL),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
     # LangChain's ToolMessage.status is a Literal["success", "error"], so the
     # uppercase status is injected with a duck-typed result object.
@@ -380,9 +382,9 @@ def test_error_status_is_case_insensitive():
 def _mkreq(sess, name, args, call_id):
     return ToolCallRequest(
         tool_call={"name": name, "args": args, "id": call_id},
-        tool=IDEMPOTENT_TOOL,
+        tool=as_any(IDEMPOTENT_TOOL),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -576,6 +578,7 @@ def test_signature_streak_resets_when_the_signature_changes():
     for _ in range(2):
         call(mw, gs, "web", "args-a", "ra", is_idempotent=False)
     call(mw, gs, "web", "args-b", "rb", is_idempotent=False)
+    action = ALLOW
     for _ in range(2):
         action = call(mw, gs, "web", "args-a", "rc", is_idempotent=False)
 
@@ -921,9 +924,9 @@ def test_an_unhalted_turn_still_calls_the_model():
 def precheck(mw, sess, name, args, call_id):
     request = ToolCallRequest(
         tool_call={"name": name, "args": args, "id": call_id},
-        tool=IDEMPOTENT_TOOL,
+        tool=as_any(IDEMPOTENT_TOOL),
         state={"session_id": sess},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
     return mw._wrap_tool_call_precheck(request)
 

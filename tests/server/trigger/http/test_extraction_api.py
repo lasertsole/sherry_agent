@@ -9,11 +9,13 @@ the effective value through its per-session resolver.
 
 from __future__ import annotations
 
-import asyncio
 from contextlib import asynccontextmanager
-from typing import Any
+from typing import Any, cast
 
 import pytest
+from langchain.agents.middleware import AgentState
+
+from tests.server.conftest import http_response
 
 import runtime.session.extraction as extraction
 from agent.middlewares.iteration_budget.core import IterationBudget
@@ -95,7 +97,7 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
 
 
 def test_global_endpoint_reports_the_shipped_defaults(registers) -> None:
-    response = asyncio.run(extraction_http.get_global_extraction_handler(_FakeRequest()))
+    response = http_response(extraction_http.get_global_extraction_handler(_FakeRequest()))
     assert response.status_code == 200, response.description
     assert '"skill_extraction_enabled": true' in response.description
     assert '"flow_extraction_enabled": true' in response.description
@@ -105,7 +107,7 @@ def test_global_endpoint_reports_the_shipped_defaults(registers) -> None:
 
 def test_session_override_lands_live_and_is_effective(registers) -> None:
     mem, _db = registers
-    put = asyncio.run(
+    put = http_response(
         extraction_http.put_session_extraction_handler(
             _FakeRequest(
                 body={
@@ -129,7 +131,7 @@ def test_session_override_lands_live_and_is_effective(registers) -> None:
     # Parent off forces flow off in the effective view.
     assert extraction.effective_extraction_config(SESSION)["flow_extraction_enabled"] is False
 
-    get = asyncio.run(
+    get = http_response(
         extraction_http.get_session_extraction_handler(
             _FakeRequest(query_params={"session_id": SESSION})
         )
@@ -140,7 +142,7 @@ def test_session_override_lands_live_and_is_effective(registers) -> None:
 
 
 def test_a_session_cannot_override_flow_compilation(registers) -> None:
-    response = asyncio.run(
+    response = http_response(
         extraction_http.put_session_extraction_handler(
             _FakeRequest(
                 body={"session_id": SESSION, "overrides": {"flow_extraction_enabled": False}}
@@ -155,7 +157,7 @@ def test_a_mid_turn_choice_parks_until_the_turn_boundary(registers, monkeypatch)
     mem, _db = registers
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
 
-    parked = asyncio.run(
+    parked = http_response(
         extraction_http.put_session_extraction_handler(
             _FakeRequest(
                 body={
@@ -187,7 +189,7 @@ def test_clearing_overrides_returns_field_by_field_to_global(registers) -> None:
     mem, _db = registers
     mem.set_state(SESSION, StateKey.EXTRACTION, {"iteration_budget_main": 20})
 
-    cleared = asyncio.run(
+    cleared = http_response(
         extraction_http.put_session_extraction_handler(
             _FakeRequest(body={"session_id": SESSION, "overrides": {}})
         )
@@ -204,7 +206,7 @@ def test_global_write_goes_through_the_typed_config_writer(registers, monkeypatc
         recorded.update(changes)
 
     monkeypatch.setattr("server.service.sherry_config.write_sherry_config", _write)
-    response = asyncio.run(
+    response = http_response(
         extraction_http.put_global_extraction_handler(
             _FakeRequest(
                 body={
@@ -239,7 +241,7 @@ def test_iteration_budget_reads_the_session_ceiling(registers, monkeypatch) -> N
     import agent.middlewares.iteration_budget.core as budget_core
 
     monkeypatch.setattr(budget_core, "state_register_mem", mem)
-    budget._before_agent_impl({"session_id": SESSION})
+    budget._before_agent_impl(cast(AgentState, {"session_id": SESSION}))
     assert mem.get_state(SESSION, StateKey.ITERATION_BUDGET) == 2
     assert budget._consume(SESSION) is True
     assert budget._consume(SESSION) is True

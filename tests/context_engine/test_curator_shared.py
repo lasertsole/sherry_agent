@@ -4,6 +4,8 @@ helpers.py, _parse_skill_manage_args in classify.py, generic config getter in
 config.py).
 """
 
+from typing import Any, cast
+
 import pytest
 
 from context_engine.curator import classify, config, helpers, report, usage
@@ -172,9 +174,11 @@ class TestConfigGetter317:
 
 class TestComputeDiff312:
     def test_removed_added_sorted(self):
+        # Deliberately malformed entry: `_compute_diff` defensively skips non-dicts.
+        malformed = cast(list[dict[str, Any]], [{"name": "a"}, {"name": "d"}, "not-a-dict"])
         after_names, removed, added = report._compute_diff(
             before_names={"a", "b", "c"},
-            after_report=[{"name": "a"}, {"name": "d"}, "not-a-dict"],
+            after_report=malformed,
         )
 
         assert after_names == {"a", "d"}

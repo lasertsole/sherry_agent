@@ -15,6 +15,8 @@ touching the turn, the other commands, or the session:
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
+from typing import cast
 
 import asyncio
 import importlib
@@ -40,7 +42,7 @@ def kill_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, float]]:
     calls: list[tuple[int, int, float]] = []
 
     def _kill(proc, *, pgid=None, grace=1.0):
-        calls.append((proc.pid, pgid, grace))
+        calls.append((not_none(proc.pid), not_none(pgid), grace))
 
     monkeypatch.setattr(reap, "kill_process_tree", _kill)
     return calls
@@ -148,7 +150,7 @@ class TestWatcherAfterKill:
 
         # Kill first (as the user would), THEN let the watcher observe the exit.
         registry.update("bg-1", status="killed")
-        registry.start_watcher("bg-1", _Proc(), SESSION)
+        registry.start_watcher("bg-1", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if task.exit_code is not None:
                 break
@@ -190,7 +192,7 @@ class TestWatcherAfterKill:
                 return -15
 
         registry.update("bg-1", status="killed")
-        registry.start_watcher("bg-1", _Proc(), SESSION)
+        registry.start_watcher("bg-1", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if turned:
                 break
@@ -231,7 +233,7 @@ class TestWatcherAfterKill:
             async def wait(self) -> int:
                 return 2
 
-        registry.start_watcher("bg-1", _Proc(), SESSION)
+        registry.start_watcher("bg-1", cast(asyncio.subprocess.Process, _Proc()), SESSION)
         for _ in range(50):
             if pushed:
                 break
@@ -281,7 +283,7 @@ class TestKillToolAction:
             background_registry.update("bg-tool", status="killed")
 
         assert "stopped" in out
-        assert background_registry.get("bg-tool").status == "killed"
+        assert not_none(background_registry.get("bg-tool")).status == "killed"
 
     def test_a_missing_task_id_is_a_usage_error(self):
         out = terminal_bg.invoke({"action": "kill", "session_id": SESSION})

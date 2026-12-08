@@ -7,6 +7,7 @@ Extracting/upgrading a skill from such a plan would teach from failure.
 
 from __future__ import annotations
 
+
 import pytest
 
 from agent.middlewares.summarization import background_reviews as br

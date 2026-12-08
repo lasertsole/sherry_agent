@@ -8,6 +8,7 @@ the production InjectedState contract (see ``test_knowledge_ownership.py`` for
 the isolation cases themselves).
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 from pathlib import Path
 
 import pytest
@@ -86,7 +87,7 @@ class TestWriteAction:
     ):
         _associate(state_db, "implement-auth")
 
-        output = await tool.coroutine(
+        output = await tool_coroutine(tool)(
             action="write",
             plan_name="implement-auth",
             layer="plan",
@@ -102,7 +103,7 @@ class TestWriteAction:
 
     @pytest.mark.asyncio
     async def test_write_missing_params_returns_error_text(self, tool, session_id: str):
-        output = await tool.coroutine(action="write", plan_name="p", session_id=session_id)
+        output = await tool_coroutine(tool)(action="write", plan_name="p", session_id=session_id)
 
         assert output == "Error: write requires plan_name, layer, and data"
 
@@ -112,7 +113,7 @@ class TestWriteAction:
     ):
         _associate(state_db, "p")
 
-        output = await tool.coroutine(
+        output = await tool_coroutine(tool)(
             action="write", plan_name="p", layer="task", data={"m": 1}, session_id=session_id
         )
 
@@ -122,7 +123,7 @@ class TestWriteAction:
 class TestReadAction:
     @pytest.mark.asyncio
     async def test_read_without_plan_name_returns_error_text(self, tool, session_id: str):
-        output = await tool.coroutine(action="read", session_id=session_id)
+        output = await tool_coroutine(tool)(action="read", session_id=session_id)
 
         assert output == "Error: read requires plan_name"
 
@@ -131,7 +132,7 @@ class TestReadAction:
         self, tool, knowledge_root: Path, state_db, session_id: str
     ):
         _associate(state_db, "p")
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name="p",
             layer="task",
@@ -140,7 +141,7 @@ class TestReadAction:
             session_id=session_id,
         )
 
-        output = await tool.coroutine(
+        output = await tool_coroutine(tool)(
             action="read", plan_name="p", layer="task", position=0, session_id=session_id
         )
 
@@ -153,7 +154,7 @@ class TestReadAction:
     ):
         _associate(state_db, "nope")
 
-        output = await tool.coroutine(action="read", plan_name="nope", session_id=session_id)
+        output = await tool_coroutine(tool)(action="read", plan_name="nope", session_id=session_id)
 
         assert output == "No knowledge found for plan: nope"
 
@@ -163,7 +164,7 @@ class TestListAction:
     async def test_list_empty_returns_no_files_text(
         self, tool, knowledge_root: Path, session_id: str
     ):
-        output = await tool.coroutine(action="list", session_id=session_id)
+        output = await tool_coroutine(tool)(action="list", session_id=session_id)
 
         assert output == "No knowledge files found."
 
@@ -172,7 +173,7 @@ class TestListAction:
         self, tool, knowledge_root: Path, state_db, session_id: str
     ):
         _associate(state_db, "alpha")
-        await tool.coroutine(
+        await tool_coroutine(tool)(
             action="write",
             plan_name="alpha",
             layer="plan",
@@ -180,7 +181,7 @@ class TestListAction:
             session_id=session_id,
         )
 
-        output = await tool.coroutine(action="list", session_id=session_id)
+        output = await tool_coroutine(tool)(action="list", session_id=session_id)
 
         assert "Available plans with knowledge:" in output
         assert "alpha" in output

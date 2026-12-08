@@ -192,10 +192,12 @@ class TestForkTurnInTheLinkTable:
         side_chat_store.create_side_chat(
             "new-child", "parent-1", fork_mode=True, fork_turn_num=2, client_request_id="req-1"
         )
-        assert side_chat_store.get_side_chat("new-child")["fork_turn_num"] == 2
-        assert (
-            side_chat_store.find_by_request("parent-1", "req-1")["child_session_id"] == "new-child"
-        )
+        new_row = side_chat_store.get_side_chat("new-child")
+        assert new_row is not None
+        assert new_row["fork_turn_num"] == 2
+        found = side_chat_store.find_by_request("parent-1", "req-1")
+        assert found is not None
+        assert found["child_session_id"] == "new-child"
 
 
 class TestCreateValidates:
@@ -242,7 +244,9 @@ class TestCreateValidates:
 
         # A compacted/unpersisted row degrades to the side-chat cut, not a 500.
         assert result["fork_turn_num"] is None
-        assert side_chat_store.get_side_chat(result["session_id"])["fork_turn_num"] is None
+        forked = side_chat_store.get_side_chat(result["session_id"])
+        assert forked is not None
+        assert forked["fork_turn_num"] is None
 
     @pytest.mark.asyncio
     async def test_a_deduped_creation_answers_the_stored_turn(self, monkeypatch) -> None:

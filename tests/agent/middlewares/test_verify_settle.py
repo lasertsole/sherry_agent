@@ -8,6 +8,8 @@ timeout it injects a warning but never wedges completion.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from collections.abc import Iterator
 
@@ -28,7 +30,7 @@ _SETTLE_WARNING_MARKER = "[WARNING: SUB-TASKS STILL RUNNING]"
 
 
 @pytest.fixture(autouse=True)
-def _clean() -> None:
+def _clean() -> Iterator[None]:
     st.reset(_SID)
     yield
     st.reset(_SID)
@@ -179,7 +181,7 @@ async def test_finished_reviewer_with_settle_timeout_warns(spy_auto_turn, monkey
 
     monkeypatch.setattr(tc, "_wait_for_step_settle", _timeout)
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
     prompt = spy_auto_turn[0].content
@@ -197,7 +199,7 @@ async def test_no_in_flight_child_skips_wait_and_warning(spy_auto_turn, monkeypa
 
     monkeypatch.setattr(tc, "_wait_for_step_settle", _wait)
 
-    await tc.PlanContinuationEnforcer().aafter_agent(_state())
+    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert waited["n"] == 0  # no in-flight child -> no wait
     assert len(spy_auto_turn) == 1

@@ -10,6 +10,7 @@ groups whose probe would need a media payload say so instead of pretending.
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -31,7 +32,7 @@ def _chat_params(**overrides: str) -> dict[str, str]:
 
 
 def test_chat_group_probes_through_the_app_builder(monkeypatch):
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     class _Reply:
         content = "pong"
@@ -64,7 +65,7 @@ def test_chat_group_probes_through_the_app_builder(monkeypatch):
 
 
 def test_a_blank_api_key_falls_back_to_the_stored_models_value(monkeypatch):
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     class _Llm:
         async def ainvoke(self, messages):
@@ -85,7 +86,7 @@ def test_a_blank_api_key_falls_back_to_the_stored_models_value(monkeypatch):
 
 
 def test_a_typed_api_key_wins_over_the_stored_value(monkeypatch):
-    captured: dict[str, object] = {}
+    captured: dict[str, Any] = {}
 
     class _Llm:
         async def ainvoke(self, messages):

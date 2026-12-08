@@ -29,6 +29,7 @@ from typing import Any
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.runnables import RunnableConfig
 from loguru import logger as _logger
 
 import agent.core as agent_core
@@ -64,7 +65,9 @@ async def _real_graph() -> Any:
     return await agent_core.built_agent(temperature=0.0)
 
 
-async def _invoke_with_retry(graph: Any, payload: dict, config: dict, attempts: int = 2) -> dict:
+async def _invoke_with_retry(
+    graph: Any, payload: dict, config: RunnableConfig, attempts: int = 2
+) -> dict:
     for attempt in range(1, attempts + 1):
         try:
             return await graph.ainvoke(payload, config)

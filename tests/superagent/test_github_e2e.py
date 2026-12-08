@@ -40,11 +40,26 @@ class Client:
         self.calls.append(path)
         return {"run_id": "run-chain"}
 
+    async def get(self, path: str) -> dict:
+        """SherryClient also exposes GET; the executor only uses POST here."""
+        return {}
+
 
 class Settings:
     max_workers = 1
     executor_model = "model-x"
     prepare = ""
+
+
+class _LaunchHost:
+    """Typed stand-in for the Runtime surface the Executor needs."""
+
+    def __init__(self, engine: object, effects: object) -> None:
+        self.engine = engine
+        self.effects = effects
+
+    def settings(self) -> type[Settings]:
+        return Settings
 
 
 @pytest.mark.asyncio
@@ -84,7 +99,7 @@ async def test_issue_to_pr_single_chain() -> None:
 
     # Swap in the real Executor for the launch half of the chain.
     client = Client()
-    host = type("Host", (), {"engine": engine, "effects": ports["effects"]})()
+    host = _LaunchHost(engine, ports["effects"])
     executor = SherryExecutor(host, client, settings_getter=lambda: Settings())
     executor.install()
     await executor._handle_launch(launch[2])

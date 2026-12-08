@@ -8,6 +8,8 @@ input; any real repair (synthesized/dropped ToolMessage, stale RemoveMessage
 residue) still rebuilds.
 """
 
+from tests.agent.middlewares._typing import as_state
+
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage, ToolMessage
 
@@ -36,7 +38,7 @@ class TestToolCallNormalizeFastPath:
         state = {"messages": _healthy_history()}
 
         # When the before_model implementation runs
-        result = ToolCallNormalize()._before_model_impl(state)
+        result = ToolCallNormalize()._before_model_impl(as_state(state))
 
         # Then it produces no state update at all (no RemoveMessage rebuild)
         assert result is None

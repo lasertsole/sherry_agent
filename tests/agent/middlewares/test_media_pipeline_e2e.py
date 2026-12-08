@@ -7,6 +7,8 @@ deterministic scripted stub — no network, no real provider.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 import base64
@@ -167,7 +169,7 @@ def test_upload_is_compressed_persisted_and_served_end_to_end(_isolated_env):
     content = _get_content_list(
         MultiModalMessage(text="describe this", image_base64_list=[base64.b64encode(raw).decode()])
     )
-    url = content[1]["image_url"]["url"]
+    url = as_any(content)[1]["image_url"]["url"]
     sent = _decode_data_url(url)
 
     assert len(sent) < len(raw), "the server send path must compress the upload"
@@ -200,7 +202,7 @@ def test_upload_is_compressed_persisted_and_served_end_to_end(_isolated_env):
     # Compression-time offload reuses the stored artifact instead of writing a
     # second copy under SESSIONS_DIR/<sid>/media.
     inline = HumanMessage(content=content)
-    pointer = offload_inline_media([inline], session_id)[0].content[1]["text"]
+    pointer = as_any(offload_inline_media)([inline], session_id)[0].content[1]["text"]
     assert pointer == f"[evicted to: {artifact_path}]"
     assert not (Path(media_offload.SESSIONS_DIR) / session_id / "media").exists()
 
@@ -225,20 +227,20 @@ def test_read_file_image_and_history_budget_end_to_end(_isolated_env, monkeypatc
     _invoke(graph, session_id, HumanMessage(content="read shot.png"))
     tool_message = _tool_messages(_ScriptedModel.calls[1])[-1]
     assert isinstance(tool_message.content, list)
-    assert any(block.get("type") == "image_url" for block in tool_message.content)
-    assert "[Image read:" in tool_message.content[0]["text"]
+    assert any(as_any(block).get("type") == "image_url" for block in tool_message.content)
+    assert "[Image read:" in as_any(tool_message).content[0]["text"]
 
     # A later text turn keeps the tool image while it fits the 75 MiB budget.
     _invoke(graph, session_id, HumanMessage(content="what did you see?"))
     second_turn_tool = _tool_messages(_ScriptedModel.calls[2])[-1]
-    assert any(block.get("type") == "image_url" for block in second_turn_tool.content)
+    assert any(as_any(block).get("type") == "image_url" for block in second_turn_tool.content)
 
     # A zero budget drops the non-protected history image on the next request.
     monkeypatch.setitem(MEDIA_PIPELINE, "history_media_budget_bytes", 0)
     _invoke(graph, session_id, HumanMessage(content="and now?"))
     projected_tool = _tool_messages(_ScriptedModel.calls[3])[-1]
     assert isinstance(projected_tool.content, list)
-    assert not any(block.get("type") == "image_url" for block in projected_tool.content)
+    assert not any(as_any(block).get("type") == "image_url" for block in projected_tool.content)
     assert any(
         "media budget" in block.get("text", "")
         for block in projected_tool.content
@@ -262,11 +264,11 @@ def test_read_file_pdf_native_block_end_to_end(_isolated_env):
 
     tool_message = _tool_messages(_ScriptedModel.calls[1])[-1]
     assert isinstance(tool_message.content, list)
-    block = next(item for item in tool_message.content if item.get("type") == "file")
+    block = next(item for item in tool_message.content if as_any(item).get("type") == "file")
     # LangChain normalizes the provider-native block into its FileContentBlock
     # before the request reaches the model adapter; the bytes must survive.
-    assert block["mime_type"] == "application/pdf"
-    assert base64.b64decode(block["base64"]) == pdf_path.read_bytes()
+    assert as_any(block)["mime_type"] == "application/pdf"
+    assert base64.b64decode(as_any(block)["base64"]) == pdf_path.read_bytes()
 
 
 def test_read_file_pdf_renders_pages_for_a_vision_only_model(_isolated_env, monkeypatch):
@@ -292,8 +294,10 @@ def test_read_file_pdf_renders_pages_for_a_vision_only_model(_isolated_env, monk
 
     tool_message = _tool_messages(_ScriptedModel.calls[1])[-1]
     assert isinstance(tool_message.content, list)
-    image_block = next(item for item in tool_message.content if item.get("type") == "image_url")
-    assert image_block["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    image_block = next(
+        item for item in tool_message.content if as_any(item).get("type") == "image_url"
+    )
+    assert as_any(image_block)["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
 
 def test_read_file_pdf_without_a_renderer_reports_unavailable(_isolated_env, monkeypatch):

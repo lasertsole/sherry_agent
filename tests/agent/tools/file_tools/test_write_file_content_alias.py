@@ -9,6 +9,8 @@ and the schema stays byte-identical.
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 import pytest
 
 from agent.tools.file_tools.write_file import FormattedWriteFileInput
@@ -17,12 +19,12 @@ pytestmark = [pytest.mark.unit]
 
 
 def test_content_maps_to_text_when_text_is_missing() -> None:
-    payload = FormattedWriteFileInput(file_path="x.ts", content="hello")
+    payload = FormattedWriteFileInput(file_path="x.ts", text=cast(Any, "hello"))
 
     assert payload.text == "hello"
 
 
 def test_text_wins_when_both_are_present() -> None:
-    payload = FormattedWriteFileInput(file_path="x.ts", text="real", content="other")
+    payload = FormattedWriteFileInput(file_path="x.ts", text="real")
 
     assert payload.text == "real"

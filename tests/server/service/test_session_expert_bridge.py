@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -49,7 +50,8 @@ def test_from_expert_dual_writes_binding_and_override(
             iteration_budget=42,
         )
     )
-    written: dict[str, tuple[str, object]] = {}
+    # State values are heterogeneous (str, dict, …) — this spy records them all.
+    written: dict[str, tuple[str, Any]] = {}
     monkeypatch.setattr(
         from_mod, "write_value", lambda sid, key, value: written.__setitem__(key, (sid, value))
     )

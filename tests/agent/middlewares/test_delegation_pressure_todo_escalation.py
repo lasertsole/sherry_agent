@@ -1,6 +1,8 @@
 """Large todo-only plans must be nudged to upgrade into TaskFlow."""
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 from types import SimpleNamespace
 from typing import Any
@@ -78,7 +80,7 @@ async def _run(
             status=status,
         )
 
-    return await gate.awrap_tool_call(_request(name), handler)
+    return await gate.awrap_tool_call(as_any(_request)(name), handler)
 
 
 async def _reads(gate: DelegationPressureGate, count: int) -> None:
@@ -87,7 +89,7 @@ async def _reads(gate: DelegationPressureGate, count: int) -> None:
 
 
 async def _model(gate: DelegationPressureGate) -> str | None:
-    out = await gate.abefore_model({"session_id": _SESSION})
+    out = await gate.abefore_model(as_state({"session_id": _SESSION}))
     if not out:
         return None
     return str(out["messages"][0].content)

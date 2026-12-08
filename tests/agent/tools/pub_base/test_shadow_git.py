@@ -1,6 +1,8 @@
 """Shadow git: per-project snapshots, never the user's .git."""
 
 from __future__ import annotations
+from typing import Any, cast
+from tests.agent.tools._helpers import not_none
 
 from pathlib import Path
 
@@ -82,11 +84,11 @@ def test_restore_all_and_one_file(project, monkeypatch):
     (project / "b.txt").write_text("b\n", encoding="utf-8")
     shadow_git.take_snapshot(project, "manual:two")
 
-    shadow_git.restore_checkpoint("s", first, file_path="a.txt")
+    shadow_git.restore_checkpoint("s", not_none(first), file_path="a.txt")
     assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
     assert (project / "b.txt").read_text(encoding="utf-8") == "b\n"
 
-    shadow_git.restore_checkpoint("s", first)
+    shadow_git.restore_checkpoint("s", not_none(first))
     assert (project / "a.txt").read_text(encoding="utf-8") == "one\n"
 
 
@@ -684,7 +686,9 @@ class TestFlowRollback:
         marker = shadow_git.flow_checkpoint("s", project_root=project)
         (project / "a.txt").write_text("two\n", encoding="utf-8")
 
-        result = shadow_git.restore_flow("s", {**marker, "boot": "old-boot"}, project_root=project)
+        result = shadow_git.restore_flow(
+            "s", cast(Any, {**cast(dict, marker), "boot": "old-boot"}), project_root=project
+        )
 
         assert result == {"restored": False, "reason": "stale_boot"}
         assert (project / "a.txt").read_text(encoding="utf-8") == "two\n"

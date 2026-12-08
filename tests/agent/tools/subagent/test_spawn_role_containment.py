@@ -19,8 +19,11 @@ entries.
 from __future__ import annotations
 
 import asyncio
+from typing import cast
 
 import pytest
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel
 
 from agent.tools.subagent.spawn.core import _check_role_containment, spawn_subagent_direct
 from agent.tools.subagent.types.functional_role import FunctionalRole
@@ -281,9 +284,9 @@ class TestRuntimeToolExposesTheRole:
     def test_the_schema_lists_the_roles(self):
         from agent.tools.subagent.tools import runtime_tools
 
-        props = runtime_tools.sessions_spawn_runtime_tool.args_schema.model_json_schema()[
-            "properties"
-        ]
+        schema = runtime_tools.sessions_spawn_runtime_tool.args_schema
+        assert isinstance(schema, type) and issubclass(schema, BaseModel)
+        props = schema.model_json_schema()["properties"]
 
         assert "functional_role" in props
         description = props["functional_role"]["description"]
@@ -313,9 +316,10 @@ class TestRuntimeToolExposesTheRole:
 
         monkeypatch.setattr(privilege, "check_spawn_permission", lambda session_id: (True, ""))
 
-        await runtime_tools.sessions_spawn_runtime_tool.coroutine(
-            task="do it", session_id="s1", functional_role="researcher"
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        spawn_tool = cast(StructuredTool, runtime_tools.sessions_spawn_runtime_tool)
+        assert spawn_tool.coroutine is not None
+        await spawn_tool.coroutine(task="do it", session_id="s1", functional_role="researcher")
 
         assert seen["functional_role_hint"] == "researcher"
 
@@ -340,7 +344,7 @@ class TestSpawnAllowedMapInvariants:
             if role is FunctionalRole.GENERAL:
                 continue  # inherit mode: every tool, unrestricted by design
             definition = load_role_definition(role)
-            tools = set(definition.tools) if definition is not None else set()
+            tools = set(definition.tools or []) if definition is not None else set()
             if {"write_file", "patch_file", "python_repl"} & tools:
                 roles.add(role)
         return roles

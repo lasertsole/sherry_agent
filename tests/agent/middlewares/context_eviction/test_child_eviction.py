@@ -10,6 +10,8 @@ letting the raw payload through.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 from typing import ClassVar
 
@@ -80,8 +82,8 @@ def test_child_mode_evicts_to_its_own_session_directory(monkeypatch, tmp_path):
     original = _huge_message()
     result = middleware._maybe_evict(original, "child-1")
 
-    assert result.content.startswith("[evicted to: ")
-    path = result.content.split("[evicted to: ", 1)[1].split("]", 1)[0]
+    assert as_any(result.content).startswith("[evicted to: ")
+    path = as_any(result.content).split("[evicted to: ", 1)[1].split("]", 1)[0]
     assert load_evicted(path) == original.content
     assert (tmp_path / "child-1" / "evicted").is_dir()
 
@@ -95,7 +97,7 @@ def test_main_offload_failure_hard_clips_instead_of_returning_raw(monkeypatch):
 
     result = middleware._maybe_evict(_huge_message(), "main-1")
 
-    assert result.content.startswith(CLIPPED_PREFIX)
+    assert as_any(result.content).startswith(CLIPPED_PREFIX)
     assert len(result.content) < len(_huge_message().content)
 
 
@@ -154,7 +156,7 @@ async def test_a_real_child_graph_evicts_the_tool_message(monkeypatch, tmp_path)
     )
 
     out = await graph.ainvoke(
-        {"messages": [HumanMessage(content="run it")], "session_id": "child-e2e"},
+        as_any({"messages": [HumanMessage(content="run it")], "session_id": "child-e2e"}),
         config={"configurable": {"thread_id": "child-e2e-thread"}},
     )
 

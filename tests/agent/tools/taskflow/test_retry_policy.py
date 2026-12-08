@@ -21,6 +21,7 @@ are never touched. Policies in these tests use ``retry_delay_seconds: 0.0`` so
 no test sleeps.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import importlib
 from pathlib import Path
 
@@ -124,7 +125,7 @@ def _tools() -> dict:
 async def _create(
     tools: dict, flow_id: str, steps: list[dict] | None = None, *, session_id: str = _SESSION
 ) -> None:
-    out = await tools["taskflow_create"].coroutine(
+    out = await tool_coroutine(tools["taskflow_create"])(
         flow_id=flow_id,
         description="retry probe",
         initial_state={"steps": list(steps or [])},
@@ -145,7 +146,7 @@ def _step_of(flow: dict, step_id: str) -> dict:
 
 
 async def _wait_all(flow_id: str) -> str:
-    return await wait_mod.taskflow_wait_all.coroutine(
+    return await tool_coroutine(wait_mod.taskflow_wait_all)(
         flow_id, timeout_seconds=1.0, poll_interval_seconds=0.01, session_id=_SESSION
     )
 
@@ -164,7 +165,7 @@ async def test_retry_policy_stored_on_step(isolated_db: Path, monkeypatch: pytes
     await _create(tools, "flow-1")
 
     # When a step is dispatched with a retry policy
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="flaky step", retry_policy=_POLICY, session_id=_SESSION
     )
 
@@ -186,7 +187,7 @@ async def test_run_task_without_policy_stores_no_retry_policy(
     await _create(tools, "flow-1")
 
     # When a step is dispatched without a retry policy
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="plain step", session_id=_SESSION
     )
 
@@ -207,7 +208,7 @@ async def test_run_task_rejects_malformed_retry_policy(
     before = await _flow("flow-1")
 
     # When the policy is not a dict
-    out = await tools["taskflow_run_task"].coroutine(
+    out = await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="bad policy", retry_policy="nope", session_id=_SESSION
     )
 
@@ -235,7 +236,7 @@ async def test_retry_count_increments_on_redispatch(
     _patch_registry(monkeypatch)
     tools = _tools()
     await _create(tools, "flow-1")
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="flaky step", retry_policy=_POLICY, session_id=_SESSION
     )
 
@@ -316,7 +317,7 @@ async def test_wait_all_skips_child_with_injected_result(
     tools = _tools()
     step = _step("step-1", child="child-done", retry_policy=_POLICY, retry_count=0)
     await _create(tools, "flow-1", [step])
-    await tools["taskflow_resume"].coroutine(
+    await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION, flow_id="flow-1", child_session_key="child-done", result="all good"
     )
 
@@ -353,7 +354,7 @@ async def test_retry_on_filters_error_types(isolated_db: Path, monkeypatch: pyte
     )
 
     # When a rate-limit failure is injected
-    out_rate = await tools["taskflow_resume"].coroutine(
+    out_rate = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-rate",
         child_session_key="child-orig",
@@ -366,7 +367,7 @@ async def test_retry_on_filters_error_types(isolated_db: Path, monkeypatch: pyte
     assert step_status(_step_of(await _flow("flow-rate"), "step-1")) == StepStatus.DONE
 
     # When a timeout failure is injected into the other flow
-    out_timeout = await tools["taskflow_resume"].coroutine(
+    out_timeout = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-timeout",
         child_session_key="child-orig",
@@ -393,7 +394,7 @@ async def test_resume_success_result_marks_done_without_redispatch(
     await _create(tools, "flow-1", [_step("step-1", child="child-1", retry_policy=_POLICY)])
 
     # When a clean result is injected
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="child-1",
@@ -422,13 +423,13 @@ async def test_resume_misleading_success_output_does_not_retry(
     await _create(tools, "flow-1", [_step("step-1", child="child-1", retry_policy=_POLICY)])
     await _create(tools, "flow-2", [_step("step-1", child="child-2", retry_policy=_POLICY)])
 
-    out_brag = await tools["taskflow_resume"].coroutine(
+    out_brag = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="child-1",
         result="SUCCESS! Everything is fine, trust me.",
     )
-    out_clean = await tools["taskflow_resume"].coroutine(
+    out_clean = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-2",
         child_session_key="child-2",
@@ -453,12 +454,12 @@ async def test_resume_retry_then_wait_all_exhausts_budget(
     tools = _tools()
     await _create(tools, "flow-1")
     policy = {"max_retries": 1, "retry_delay_seconds": 0.0, "retry_on": []}
-    await tools["taskflow_run_task"].coroutine(
+    await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="flaky step", retry_policy=policy, session_id=_SESSION
     )
 
     # When the first failure is injected, resume re-dispatches (retry_count 0 -> 1)
-    out = await tools["taskflow_resume"].coroutine(
+    out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
         child_session_key="child-1",
@@ -510,7 +511,7 @@ async def test_dispatch_manual_redispatch_increments_retry_count(
     )
 
     # When it is manually re-dispatched
-    out = await tools["taskflow_dispatch"].coroutine(
+    out = await tool_coroutine(tools["taskflow_dispatch"])(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
 
@@ -545,7 +546,7 @@ async def test_dispatch_manual_redispatch_budget_exhausted(
     )
 
     # When dispatch is attempted
-    out = await tools["taskflow_dispatch"].coroutine(
+    out = await tool_coroutine(tools["taskflow_dispatch"])(
         flow_id="flow-1", step_ids=["step-1"], session_id=_SESSION
     )
 

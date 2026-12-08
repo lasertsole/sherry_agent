@@ -1,6 +1,7 @@
 """`file_deps` is an optional step field with a strict shape."""
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from pathlib import Path
 
@@ -56,7 +57,7 @@ def test_an_empty_file_deps_list_is_valid():
 
 
 async def _blocked_flow() -> None:
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=_FLOW,
         description="file_deps run_task probe",
@@ -77,7 +78,7 @@ async def _blocked_flow() -> None:
 async def test_run_task_stores_file_deps_on_a_blocked_step(isolated_db: Path):
     await _blocked_flow()
 
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id=_FLOW,
         task="verify alpha",
         depends_on=["step-1"],
@@ -95,7 +96,7 @@ async def test_run_task_stores_file_deps_on_a_blocked_step(isolated_db: Path):
 async def test_run_task_rejects_malformed_file_deps(isolated_db: Path):
     await _blocked_flow()
 
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id=_FLOW,
         task="verify alpha",
         file_deps="alpha.py",

@@ -8,6 +8,8 @@ of ``get_backend``). The real Windows backend has its own end-to-end suite in
 ``test_sandbox_win.py``.
 """
 
+from tests.agent.tools._helpers import attr
+
 import platform
 import subprocess
 import sys
@@ -422,6 +424,6 @@ def test_duplicate_registration_is_refused_unless_replaced():
         sandbox_module.register_sandbox_backend(
             name, lambda: _RegistryFakeBackend(usable=False), replace=True
         )
-        assert sandbox_module._BACKEND_FACTORIES[name]().usable is False
+        assert attr(sandbox_module._BACKEND_FACTORIES[name](), "usable") is False
     finally:
         sandbox_module._BACKEND_FACTORIES.pop(name, None)

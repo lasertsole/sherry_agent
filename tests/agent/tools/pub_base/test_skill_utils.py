@@ -1,5 +1,7 @@
 """Module tests for agent/tools/pub_base/skill_utils.py — skill metadata utilities."""
 
+from typing import Any, cast
+
 import pytest
 from agent.tools.pub_base.skill_utils import (
     parse_frontmatter,
@@ -225,12 +227,12 @@ class TestSkillVisibleTo:
     def test_unknown_caller_scope_treated_as_main(self):
         assert skill_visible_to({"scope": "subagent_only"}, "nonsense") is False
         assert skill_visible_to({"scope": "subagent_only"}, "") is False
-        assert skill_visible_to({"scope": "subagent_only"}, None) is False
+        assert skill_visible_to({"scope": "subagent_only"}, cast(Any, None)) is False
         assert skill_visible_to({"scope": "main_only"}, "nonsense") is True
 
     def test_non_dict_skill_treated_as_default_scope(self):
-        assert skill_visible_to(None, "main") is True
-        assert skill_visible_to(None, "subagent") is True
+        assert skill_visible_to(cast(Any, None), "main") is True
+        assert skill_visible_to(cast(Any, None), "subagent") is True
 
     def test_valid_scopes_constant(self):
         assert VALID_SKILL_SCOPES == frozenset({"all", "main_only", "subagent_only"})

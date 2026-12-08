@@ -17,6 +17,8 @@ Locked invariants:
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 import re
@@ -68,7 +70,7 @@ def _request(session_id: str, tool_call_id: str = "c1") -> ToolCallRequest:
         },
         tool=None,
         state={"session_id": session_id, "messages": []},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -127,24 +129,32 @@ def _tool_rows(session_id: str) -> list[dict]:
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _tool_row_count(session_id: str, tool_call_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
-        (session_id, tool_call_id),
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute(
+            "SELECT COUNT(*) FROM messages WHERE session_id = ? AND tool_call_id = ?",
+            (session_id, tool_call_id),
+        )
+        .fetchone()
+    )
     return int(row[0])
 
 
 def _watermark_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM persisted_message_ids WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -206,7 +216,7 @@ class TestThreeStateSplit:
         original = _big_tool_message(msg_id="t1")
         response = await _run_chain(eviction, persistence, _request(sid), original, sync=False)
 
-        persistence.after_model(_boundary_state(sid, response), None)
+        persistence.after_model(as_any(as_state(_boundary_state))(sid, response), None)
 
         assert _row_count(sid) == 3
         assert _tool_row_count(sid, "c1") == 1
@@ -228,7 +238,7 @@ class TestThreeStateSplit:
         response.additional_kwargs.pop(store_core._DB_PERSISTED_KEY, None)
         if assign_id:
             response.id = "t1"
-        persistence.after_model(_boundary_state(sid, response), None)
+        persistence.after_model(as_any(as_state(_boundary_state))(sid, response), None)
 
         assert _row_count(sid) == 3
         assert _tool_row_count(sid, "c1") == 1
@@ -266,7 +276,7 @@ class TestEvictionSkips:
 
         # No file can be written for an unsafe segment, but the oversized
         # payload must still be bounded in memory (M12 fail-open fallback).
-        assert response.content.startswith("[output truncated:")
+        assert as_any(response).content.startswith("[output truncated:")
         assert not isolated_sessions.exists() or not any(isolated_sessions.rglob("*"))
 
     def test_disabled_flag_is_passthrough(self, isolated_db, isolated_sessions, sid, monkeypatch):
@@ -281,9 +291,9 @@ class TestEvictionSkips:
         eviction = ContextEvictionMiddleware()
         original = _big_tool_message(msg_id="t1")
         response = eviction.wrap_tool_call(_request(sid), _sync_handler(original))
-        assert response.content.startswith("[evicted to: ")
+        assert as_any(response).content.startswith("[evicted to: ")
 
-        assert eviction._maybe_evict(response, sid) is response
+        assert eviction._maybe_evict(as_any(response), sid) is response
 
 
 class TestMultimodalAndResponseShapes:
@@ -299,11 +309,11 @@ class TestMultimodalAndResponseShapes:
 
         response = eviction.wrap_tool_call(_request(sid), _sync_handler(original))
 
-        assert isinstance(response.content, list)
-        assert response.content[0]["type"] == "text"
-        assert response.content[0]["text"].startswith("[evicted to: ")
-        assert response.content[1] == image
-        assert response.id == "t1"
+        assert isinstance(as_any(response).content, list)
+        assert as_any(response).content[0]["type"] == "text"
+        assert as_any(response).content[0]["text"].startswith("[evicted to: ")
+        assert as_any(response).content[1] == image
+        assert as_any(response).id == "t1"
 
     def test_command_and_list_responses_rewrite_their_tool_messages(
         self, isolated_db, isolated_sessions, sid
@@ -315,7 +325,7 @@ class TestMultimodalAndResponseShapes:
         rewritten = eviction.wrap_tool_call(_request(sid, "c1"), _sync_handler(command))
 
         assert isinstance(rewritten, Command)
-        nested_result = rewritten.update["messages"][0]
+        nested_result = as_any(as_any(rewritten.update)["messages"])[0]
         assert nested_result.id == "t1"
         assert nested_result.content.startswith("[evicted to: ")
 
@@ -362,9 +372,9 @@ class TestReadFileSlice:
             content=READ_FILE_CONTENT, name="read_file", tool_call_id="r1", id="t1"
         )
         sliced = eviction.wrap_tool_call(_request(sid, "r1"), _sync_handler(original))
-        assert sliced.content.endswith(_READ_FILE_SLICE_NOTICE)
+        assert as_any(sliced).content.endswith(_READ_FILE_SLICE_NOTICE)
 
-        assert eviction._maybe_evict(sliced, sid) is sliced
+        assert eviction._maybe_evict(as_any(sliced), sid) is sliced
 
     def test_exec_slice_composes_with_the_compression_clip(self):
         """The staged reduction is additive, never conflicting.
@@ -426,4 +436,4 @@ class TestAsyncWrapOffload:
         )
 
         assert observed["off_loop"] is True
-        assert response.content.startswith("[evicted to: ")
+        assert as_any(response).content.startswith("[evicted to: ")

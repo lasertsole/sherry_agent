@@ -18,14 +18,15 @@ The ``npx`` subprocess is mocked — no npm/network call ever happens.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import ClassVar
+from typing import Any, ClassVar, cast
 
 import pytest
 from langchain.agents import create_agent
 from langchain.agents.middleware import AgentState
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolCall, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.types import Command
@@ -81,8 +82,8 @@ class TestSmartApprovalCannotBypassClawhub:
         hitl = HumanInTheLoop(HITLConfig(mode=ApprovalMode.SMART))
         ctx = ApprovalContext(
             mw=hitl,
-            state={},
-            runtime=None,
+            state=cast("AgentState", {}),
+            runtime=cast(Any, None),
             session_id="clawhub-smart",
             outcome=ApprovalOutcome(),
         )
@@ -106,7 +107,7 @@ class TestSmartApprovalCannotBypassClawhub:
             "id": "call_clawhub_smart",
             "type": "tool_call",
         }
-        consumed = TerminalApprovalHandler().handle(tool_call, ctx)
+        consumed = TerminalApprovalHandler().handle(cast("ToolCall", tool_call), ctx)
 
         assert consumed is True
         assert smart_calls == [], "SMART auto-approval must not run for clawhub"
@@ -171,7 +172,7 @@ def _build_graph(hitl_config: HITLConfig | None = None):
 
 
 def _invoke(graph, thread_id: str):
-    config = {"configurable": {"thread_id": thread_id}}
+    config = cast("RunnableConfig", {"configurable": {"thread_id": thread_id}})
     out = graph.invoke(
         {"messages": [HumanMessage(content="install a skill")], "session_id": thread_id},
         config,

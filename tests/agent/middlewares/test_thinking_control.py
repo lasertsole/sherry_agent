@@ -7,6 +7,8 @@ build failures fail open, and a gateway rejection of the disable payload
 ladders down to the minimum-thinking variant exactly once.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 
 import pytest
@@ -64,7 +66,9 @@ def sid():
 
 
 def _make_request(model=_FakeModel("base"), session_id="thinking-test-1"):
-    return ModelRequest(model=model, messages=[], state={"session_id": session_id})
+    return ModelRequest(
+        model=as_any(model), messages=[], state=as_state({"session_id": session_id})
+    )
 
 
 def _run(mw, request):
@@ -187,7 +191,7 @@ def test_parked_choice_does_not_affect_the_running_turn(sid, fake_build, fake_pr
 
 def test_no_session_id_passthrough():
     mw = ThinkingControlMiddleware()
-    request = ModelRequest(model=_FakeModel("base"), messages=[], state={})
+    request = ModelRequest(model=as_any(_FakeModel)("base"), messages=[], state=as_state({}))
     _, _, seen = _run(mw, request)
     assert all(m is request.model for m in seen)
 
@@ -467,9 +471,9 @@ class TestAppliedConfigPublication:
         _run(mw, _make_request())
 
         config = current_session_model_config(sid)
-        config["override"] = "mutated"
+        as_any(config)["override"] = "mutated"
 
-        assert current_session_model_config(sid)["override"] == _PROFILE
+        assert as_any(current_session_model_config(sid))["override"] == _PROFILE
 
     def test_the_floor_retry_publishes_the_floor_config(self, sid, fake_profile_build):
         from agent.middlewares.thinking_control.core import current_session_model_config
@@ -722,13 +726,13 @@ class TestFrozenSnapshotRefresh:
             return AIMessage(content="ok")
 
         request = ModelRequest(
-            model=_FakeModel("base"),
+            model=as_any(_FakeModel)("base"),
             messages=[HumanMessage(content="q")],
-            state={"session_id": sid},
+            state=as_state({"session_id": sid}),
         )
-        system_prompt_injection.wrap_model_call(request, handler)
+        system_prompt_injection.wrap_model_call(request, as_any(handler))
 
-        assert captured["request"].system_message.content == "FRESH"
+        assert as_any(captured["request"].system_message).content == "FRESH"
 
     def test_the_refresh_reads_mid_session_writes_from_store(self, sid, tmp_path, monkeypatch):
         from agent.tools import memory as memory_mod

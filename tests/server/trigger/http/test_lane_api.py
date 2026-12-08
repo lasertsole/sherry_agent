@@ -6,8 +6,11 @@ these tests parse back and assert on (same pattern as GET /model-config).
 """
 
 import json
+from typing import cast
 
 import pytest
+
+from tests.server.conftest import HandlerResponse
 
 import runtime.lane.core as lane_core
 from runtime.lane.core import LaneManager, LaneType
@@ -24,7 +27,7 @@ def lanes(monkeypatch: pytest.MonkeyPatch) -> LaneManager:
 
 
 async def _snapshot() -> dict:
-    response = await lane_api.lane_status_handler(None)
+    response = cast(HandlerResponse, await lane_api.lane_status_handler(None))
     return json.loads(response.description)
 
 

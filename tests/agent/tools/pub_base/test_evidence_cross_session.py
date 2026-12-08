@@ -26,7 +26,7 @@ PATH = "tests/test_feature.py"
 
 
 @pytest.fixture(autouse=True)
-def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvidenceLedger:
+def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedger]:
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
     monkeypatch.setitem(EVIDENCE_CROSS_SESSION_STALENESS, "enabled", True)
     monkeypatch.setitem(EVIDENCE_CROSS_SESSION_STALENESS, "max_sessions_scan", 200)

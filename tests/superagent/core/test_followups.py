@@ -16,6 +16,7 @@ def accepted_engine():
     engine.receive(trigger)
     engine.evaluate_due()
     card = engine.candidate(trigger.id)
+    assert card is not None
     engine.candidate_delivered(card["eval_id"])
     engine.decide(trigger.id, "accept", Reason("startedTicket", {}))
     ticket = ctx["repo"].tickets.list()[0]

@@ -1,5 +1,7 @@
 """Tests for LLMRetryMiddleware — retry loop, circuit breaker, content filter, fallback."""
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import base64
 import io
@@ -34,7 +36,7 @@ def _request(model=_SentinelModel("main")) -> ModelRequest:
     return ModelRequest(
         model=model,  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
         messages=[],
-        state={"session_id": SID},
+        state=as_state({"session_id": SID}),
     )
 
 
@@ -438,7 +440,7 @@ class TestPartialStreamStub:
             return _ok_result(req)
 
         req = _Req()
-        mw.wrap_model_call(req, handler)
+        mw.wrap_model_call(as_any(req), handler)
         assert seen[0] is sentinel
         assert seen[1] is None  # stripped during the stub re-call
         assert req.config.get("callbacks") is sentinel  # restored after
@@ -664,7 +666,7 @@ class TestFallbackChain:
         req = ModelRequest(
             model=_SentinelModel("main"),  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
             messages=[],
-            state={},
+            state=as_state({}),
         )
         calls = {"n": 0}
 
@@ -724,7 +726,7 @@ def _media_request() -> ModelRequest:
     return ModelRequest(
         model=_SentinelModel("main"),  # type: ignore[arg-type]  # pyright: ignore[reportArgumentType]
         messages=[_media_message()],
-        state={"session_id": SID},
+        state=as_state({"session_id": SID}),
     )
 
 
@@ -776,7 +778,7 @@ class TestMultimodalFallback:
                     ]
                 )
             ],
-            state={"session_id": SID},
+            state=as_state({"session_id": SID}),
         )
 
         def handler(r):

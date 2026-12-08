@@ -35,8 +35,8 @@ class TestBase:
         assert m.send_progress is False
 
     def test_extra_fields_allowed(self):
-        m = ChannelsConfig(custom_field="hello")
-        assert m.custom_field == "hello"
+        m = ChannelsConfig.model_validate({"custom_field": "hello"})
+        assert getattr(m, "custom_field") == "hello"
 
 
 class TestChannelsConfig:
@@ -51,8 +51,8 @@ class TestChannelsConfig:
         assert c.send_tool_hints is False
 
     def test_extra_fields_stored(self):
-        c = ChannelsConfig(qq_bot={"token": "abc"})
-        assert c.qq_bot == {"token": "abc"}
+        c = ChannelsConfig.model_validate({"qq_bot": {"token": "abc"}})
+        assert getattr(c, "qq_bot") == {"token": "abc"}
 
 
 class TestAgentDefaults:

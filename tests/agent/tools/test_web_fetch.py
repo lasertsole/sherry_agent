@@ -7,6 +7,7 @@ HTTP 4xx/5xx raise ToolException so the failure guardrails see an error status.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sys
 
@@ -95,7 +96,7 @@ class TestPublicBranch:
             ),
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/x")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/x")
 
         assert out.startswith("URL: https://example.com/x\nStatus: 200")
         assert "# Title" in out
@@ -105,7 +106,7 @@ class TestPublicBranch:
     async def test_a_non_public_url_is_refused_before_fetching(self, monkeypatch):
         calls = _public_fetch(monkeypatch, FetchResult(ok=True, body=b"x"), public=False)
 
-        out = await web_fetch.coroutine(url="http://internal.example/")
+        out = await tool_coroutine(web_fetch)(url="http://internal.example/")
 
         assert out.startswith("Error:")
         assert "not a public URL" in out
@@ -118,7 +119,7 @@ class TestPublicBranch:
             FetchResult(ok=False, reason="oversize", final_url="https://example.com/big"),
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/big")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/big")
 
         assert out.startswith("Error: fetch failed (oversize)")
         assert "https://example.com/big" in out
@@ -129,7 +130,7 @@ class TestPublicBranch:
 
         calls = _public_fetch(monkeypatch, FetchResult(ok=True, body=_HTML.encode(), status=200))
 
-        await web_fetch.coroutine(url="https://example.com/")
+        await tool_coroutine(web_fetch)(url="https://example.com/")
 
         _url, kwargs = calls[0]
         assert kwargs["timeout"] == float(TOOLS_TIMEOUTS["web_fetch_timeout_seconds"])
@@ -137,7 +138,7 @@ class TestPublicBranch:
 
     @pytest.mark.asyncio
     async def test_an_empty_url_is_refused(self):
-        assert (await web_fetch.coroutine(url="   ")).startswith("Error:")
+        assert (await tool_coroutine(web_fetch)(url="   ")).startswith("Error:")
 
 
 class TestTransientRetry:
@@ -155,7 +156,7 @@ class TestTransientRetry:
             ],
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/x")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/x")
 
         assert len(calls) == 2
         assert out.startswith("URL: https://example.com/x\nStatus: 200")
@@ -167,7 +168,7 @@ class TestTransientRetry:
             [FetchResult(ok=False, reason="network", final_url="https://example.com/x")],
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/x")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/x")
 
         assert len(calls) == 2, "exactly one retry, never a third attempt"
         assert out.startswith("Error: fetch failed (network)")
@@ -184,7 +185,7 @@ class TestTransientRetry:
             ],
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/x")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/x")
 
         assert len(calls) == 2
         assert "Status: 200" in out
@@ -197,7 +198,7 @@ class TestTransientRetry:
         )
 
         with pytest.raises(ToolException, match="HTTP 404"):
-            await web_fetch.coroutine(url="https://example.com/x")
+            await tool_coroutine(web_fetch)(url="https://example.com/x")
 
         assert len(calls) == 1
 
@@ -208,7 +209,7 @@ class TestTransientRetry:
                 monkeypatch, FetchResult(ok=False, reason=reason, final_url="https://example.com/x")
             )
 
-            out = await web_fetch.coroutine(url="https://example.com/x")
+            out = await tool_coroutine(web_fetch)(url="https://example.com/x")
 
             assert len(calls) == 1, reason
             assert out.startswith(f"Error: fetch failed ({reason})")
@@ -257,7 +258,7 @@ class TestOutputCap:
             FetchResult(ok=True, body=("<p>" + "x" * (cap + 1000) + "</p>").encode(), status=200),
         )
 
-        out = await web_fetch.coroutine(url="https://example.com/long")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/long")
 
         assert f"[... truncated at {cap} chars" in out
         assert len(out) < cap + 500
@@ -289,7 +290,7 @@ class TestLocalBranch:
 
         monkeypatch.setattr(wf, "_fetch_local", _boom)
 
-        out = await web_fetch.coroutine(url="http://localhost:3000/")
+        out = await tool_coroutine(web_fetch)(url="http://localhost:3000/")
 
         assert out.startswith("Error:")
         assert "SHERRY_WEB_FETCH_ALLOW_LOCAL=1" in out
@@ -301,7 +302,7 @@ class TestLocalBranch:
 
         monkeypatch.setattr(wf, "_fetch_local", _local)
 
-        out = await web_fetch.coroutine(url="http://localhost:3000/")
+        out = await tool_coroutine(web_fetch)(url="http://localhost:3000/")
 
         assert "# Title" in out
         assert out.startswith("URL: http://localhost:3000/")
@@ -317,7 +318,7 @@ class TestLocalBranch:
 
         monkeypatch.setattr(wf, "_fetch_local", _boom)
 
-        out = await web_fetch.coroutine(url="https://example.com/")
+        out = await tool_coroutine(web_fetch)(url="https://example.com/")
 
         assert calls and "# Title" in out
 

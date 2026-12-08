@@ -7,6 +7,7 @@ survives a restart; every DB failure degrades to the old in-memory behaviour.
 """
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
 
 import sqlite3
 import time
@@ -129,7 +130,7 @@ def test_restart_hydrates_licenses_from_sqlite(tmp_path: Path):
     assert restored == read_state.FileLicense(
         revision="mtime:7:size:42", encoding="utf-16", source="read"
     )
-    assert read_state.licensed(OTHER_SESSION, path).source == "overwrite"
+    assert not_none(read_state.licensed(OTHER_SESSION, path)).source == "overwrite"
 
 
 def test_hydration_does_not_overwrite_a_fresher_memory_entry(tmp_path: Path):
@@ -145,7 +146,7 @@ def test_hydration_does_not_overwrite_a_fresher_memory_entry(tmp_path: Path):
         conn.commit()
     read_state._ensure_hydrated(SESSION)
 
-    assert read_state.licensed(SESSION, path).revision == "mtime:new:size:2"
+    assert not_none(read_state.licensed(SESSION, path)).revision == "mtime:new:size:2"
 
 
 def test_missing_db_is_created_and_licensed_returns_none(tmp_path: Path):
@@ -179,7 +180,7 @@ def test_db_failure_is_fail_open(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     # The in-memory registry still works; no exception escaped the persistence
     # failure, and the next hydration attempt will simply fail-open again.
-    assert read_state.licensed(SESSION, path).revision == "mtime:1:size:1"
+    assert not_none(read_state.licensed(SESSION, path)).revision == "mtime:1:size:1"
 
 
 def test_purge_read_licenses_deletes_rows_and_returns_count(tmp_path: Path):

@@ -36,6 +36,8 @@ class _FakeRegister:
 
     def __init__(self):
         self.data: dict[tuple[str, str], object] = {}
+        self.yolo_key: object | None = None
+        self.confirm_all_key: object | None = None
 
     def get_state(self, sid, key, default=None):
         return self.data.get((sid, key), default)

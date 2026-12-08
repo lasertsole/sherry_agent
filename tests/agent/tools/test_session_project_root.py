@@ -14,7 +14,11 @@ tests lock the observable consequences:
 
 from __future__ import annotations
 
-import json
+from typing import Any, cast
+from tests.agent.tools._helpers import attr
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
+
 from pathlib import Path
 
 import pytest
@@ -101,7 +105,7 @@ def test_read_file_reads_inside_the_bound_root(two_roots: tuple[Path, Path]):
     a, _b = two_roots
     _bind(SESSION_A, a)
 
-    result = json.loads(build_read_file_tool()._core("note.txt", session_id=SESSION_A))
+    result = loads_json(tool_core(build_read_file_tool())("note.txt", session_id=SESSION_A))
 
     assert "hello from proj-a" in result["content"]
 
@@ -113,7 +117,7 @@ def test_read_file_refuses_the_repo_when_bound_elsewhere(two_roots: tuple[Path, 
     a, _b = two_roots
     _bind(SESSION_A, a)
 
-    result = json.loads(build_read_file_tool()._core("README.md", session_id=SESSION_A))
+    result = loads_json(tool_core(build_read_file_tool())("README.md", session_id=SESSION_A))
 
     # Either the external-approval gate refuses it (no HITL in this call) or the
     # path simply does not exist inside the bound root — never the repo's file.
@@ -130,8 +134,8 @@ def test_two_sessions_resolve_against_their_own_roots(two_roots: tuple[Path, Pat
     _bind(SESSION_B, b)
     tool = build_read_file_tool()
 
-    first = json.loads(tool._core("note.txt", session_id=SESSION_A))
-    second = json.loads(tool._core("note.txt", session_id=SESSION_B))
+    first = loads_json(tool_core(tool)("note.txt", session_id=SESSION_A))
+    second = loads_json(tool_core(tool)("note.txt", session_id=SESSION_B))
 
     assert "proj-a" in first["content"]
     assert "proj-b" in second["content"]
@@ -144,9 +148,9 @@ def test_resolution_follows_a_changed_binding_in_one_process(two_roots: tuple[Pa
     tool = build_read_file_tool()
 
     _bind(SESSION_A, a)
-    assert "proj-a" in json.loads(tool._core("note.txt", session_id=SESSION_A))["content"]
+    assert "proj-a" in loads_json(tool_core(tool)("note.txt", session_id=SESSION_A))["content"]
     _bind(SESSION_A, b)
-    assert "proj-b" in json.loads(tool._core("note.txt", session_id=SESSION_A))["content"]
+    assert "proj-b" in loads_json(tool_core(tool)("note.txt", session_id=SESSION_A))["content"]
 
 
 def test_write_file_reports_a_virtual_path_within_the_bound_root(two_roots: tuple[Path, Path]):
@@ -155,7 +159,7 @@ def test_write_file_reports_a_virtual_path_within_the_bound_root(two_roots: tupl
     a, _b = two_roots
     _bind(SESSION_A, a)
 
-    out = build_write_file_tool()._core("deep/new.txt", "x", session_id=SESSION_A)
+    out = tool_core(build_write_file_tool())("deep/new.txt", "x", session_id=SESSION_A)
 
     assert "deep/new.txt" in out
     assert (a / "deep" / "new.txt").read_text(encoding="utf-8") == "x"
@@ -169,7 +173,7 @@ def test_unbound_session_keeps_the_repo_root(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("SHERRY_PROJECT_DIR", str(root))
     from agent.tools.file_tools.read_file import build_read_file_tool
 
-    result = json.loads(build_read_file_tool()._core("note.txt", session_id=SESSION_A))
+    result = loads_json(tool_core(build_read_file_tool())("note.txt", session_id=SESSION_A))
 
     assert "default" in result["content"]
 
@@ -272,8 +276,8 @@ def test_path_guard_reads_the_session_from_the_graph_state(two_roots: tuple[Path
     class _Stateless:
         state = {}
 
-    assert _session_project_root(_Request()) == a
-    assert _session_project_root(_Stateless()) is None
+    assert _session_project_root(cast(Any, _Request())) == a
+    assert _session_project_root(cast(Any, _Stateless())) is None
 
 
 # ---------------------------------------------------------------------------
@@ -301,7 +305,7 @@ def test_ast_grep_tools_expose_the_session_root(two_roots: tuple[Path, Path]):
     _bind(SESSION_A, a)
 
     for tool in build_ast_grep_tools(SESSION_A):
-        assert tool._session_root() == a
+        assert attr(tool, "_session_root")() == a
 
 
 def test_lsp_resolves_inside_the_session_root(two_roots: tuple[Path, Path]):

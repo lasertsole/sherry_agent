@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import uuid
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from langchain_core.messages import HumanMessage
 
+from agent.tools.subagent.types.registry import SubagentRunRecord
 from agent.tools.todolist import stagnation_tracker as st
 
 import agent.middlewares.todo_continuation.core as cont_core
@@ -34,17 +36,24 @@ def _flags(monkeypatch: pytest.MonkeyPatch, *, execution: bool, shadow: bool) ->
     monkeypatch.setattr(effects_config, "effects_shadow_enabled", lambda: shadow)
 
 
+class _Trigger:
+    """Async hook stub recording the injections it receives."""
+
+    def __init__(self, result: object) -> None:
+        self.result = result
+        self.calls: list[tuple[str, str]] = []
+
+    async def __call__(self, session_key: str, injection: str) -> object:
+        self.calls.append((session_key, injection))
+        return self.result
+
+
 class TestContinuationInjection:
     def _mw(self):
         return cont_core.PlanContinuationEnforcer()
 
-    def _trigger(self, result):
-        async def trigger(session_key, injection):
-            trigger.calls.append((session_key, injection))
-            return result
-
-        trigger.calls = []
-        return trigger
+    def _trigger(self, result: object) -> _Trigger:
+        return _Trigger(result)
 
     @pytest.mark.asyncio
     async def test_execution_enqueues_and_marks_the_turn(
@@ -158,10 +167,14 @@ class TestCompletionDelivery:
         monkeypatch.setattr(
             intent_log, "enqueue", lambda **kwargs: enqueued.append(kwargs) or (1, 1)
         )
-        run = SimpleNamespace(
-            run_id="run-1",
-            requester_session_key="session-1",
-            completion=SimpleNamespace(result_text="the result"),
+        # Minimal stub: the enqueue path only reads run_id / requester / result_text.
+        run = cast(
+            SubagentRunRecord,
+            SimpleNamespace(
+                run_id="run-1",
+                requester_session_key="session-1",
+                completion=SimpleNamespace(result_text="the result"),
+            ),
         )
 
         result = await delivery.deliver_subagent_announcement(run)
@@ -188,10 +201,14 @@ class TestCompletionDelivery:
             return delivery.AnnounceDeliveryResult(success=True)
 
         monkeypatch.setattr(delivery, "_deliver_subagent_announcement_impl", fake_impl)
-        run = SimpleNamespace(
-            run_id="run-2",
-            requester_session_key="session-2",
-            completion=SimpleNamespace(result_text="done"),
+        # The real impl is patched out; only the enqueue payload fields are read.
+        run = cast(
+            SubagentRunRecord,
+            SimpleNamespace(
+                run_id="run-2",
+                requester_session_key="session-2",
+                completion=SimpleNamespace(result_text="done"),
+            ),
         )
 
         result = await delivery.deliver_subagent_announcement(run)

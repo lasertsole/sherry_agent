@@ -7,6 +7,8 @@ at execution. These tests drive both hooks directly.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import pytest
 
@@ -99,18 +101,20 @@ def test_outside_plan_mode_the_full_face_is_untouched():
 def test_plan_mode_refuses_a_write_tool_at_execution():
     _enter_plan_mode()
     refusal = PlanModeToolGate().wrap_tool_call(
-        _ToolCallRequest(SESSION, "write_file"), lambda _r: "ran"
+        as_any(_ToolCallRequest)(SESSION, "write_file"), as_any(lambda _r: "ran")
     )
 
     assert getattr(refusal, "status", None) == "error"
-    assert "Plan mode is active" in refusal.content
+    assert "Plan mode is active" in as_any(refusal).content
 
 
 def test_plan_mode_allows_a_read_tool_at_execution():
     _enter_plan_mode()
 
     assert (
-        PlanModeToolGate().wrap_tool_call(_ToolCallRequest(SESSION, "read_file"), lambda _r: "ran")
+        PlanModeToolGate().wrap_tool_call(
+            as_any(_ToolCallRequest)(SESSION, "read_file"), as_any(lambda _r: "ran")
+        )
         == "ran"
     )
 
@@ -122,7 +126,9 @@ def test_an_approved_plan_frees_the_write_tools_again():
     request = _Request({"session_id": SESSION}, [_Tool(n) for n in ("read_file", "write_file")])
     assert _model_call_names(request) == ["read_file", "write_file"]
     assert (
-        middleware.wrap_tool_call(_ToolCallRequest(SESSION, "write_file"), lambda _r: "ran")
+        middleware.wrap_tool_call(
+            as_any(_ToolCallRequest)(SESSION, "write_file"), as_any(lambda _r: "ran")
+        )
         == "ran"
     )
 
@@ -137,7 +143,9 @@ def test_an_unreadable_whitelist_config_is_fail_open(monkeypatch):
 
     assert _model_call_names(request) == ["read_file", "write_file"]
     assert (
-        PlanModeToolGate().wrap_tool_call(_ToolCallRequest(SESSION, "write_file"), lambda _r: "ran")
+        PlanModeToolGate().wrap_tool_call(
+            as_any(_ToolCallRequest)(SESSION, "write_file"), as_any(lambda _r: "ran")
+        )
         == "ran"
     )
 

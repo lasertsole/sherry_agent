@@ -8,6 +8,8 @@ object, both state registers must keep each session's own value, and neither
 the decorator product nor the module may grow mutable session-scoped state.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import ast
 import asyncio
 import inspect
@@ -53,10 +55,10 @@ def builder_calls(monkeypatch):
 def _request(session_id: str, system_message: SystemMessage | None = None) -> ModelRequest:
     messages = [HumanMessage(content="q")]
     return ModelRequest(
-        model=_StubModel(),
+        model=as_any(_StubModel)(),
         messages=list(messages),
         system_message=system_message,
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -67,7 +69,7 @@ def _inject(request: ModelRequest) -> ModelRequest:
         captured["request"] = inner_request
         return AIMessage(content="ok")
 
-    system_prompt_injection.wrap_model_call(request, handler)
+    system_prompt_injection.wrap_model_call(request, as_any(handler))
     return captured["request"]
 
 
@@ -79,7 +81,7 @@ async def _ainject(request: ModelRequest) -> ModelRequest:
         captured["request"] = inner_request
         return AIMessage(content="ok")
 
-    await system_prompt_injection.awrap_model_call(request, handler)
+    await system_prompt_injection.awrap_model_call(request, as_any(handler))
     return captured["request"]
 
 
@@ -95,9 +97,9 @@ class TestInterleavedSessions:
 
         # Then every call sees its own prompt, objects are not shared, and the
         # builder ran exactly once per session
-        assert inner_a1.system_message.content == f"PROMPT-{sid_a}"
-        assert inner_b1.system_message.content == f"PROMPT-{sid_b}"
-        assert inner_a2.system_message.content == f"PROMPT-{sid_a}"
+        assert as_any(inner_a1.system_message).content == f"PROMPT-{sid_a}"
+        assert as_any(inner_b1.system_message).content == f"PROMPT-{sid_b}"
+        assert as_any(inner_a2.system_message).content == f"PROMPT-{sid_a}"
         assert inner_b1.system_message is not inner_a1.system_message
         assert builder_calls == [sid_a, sid_b]
 
@@ -112,7 +114,7 @@ class TestInterleavedSessions:
 
         # Then the skip hands back A's own object and nothing was rebuilt
         assert inner_a2.system_message is inner_a1.system_message
-        assert inner_a2.system_message.content == f"PROMPT-{sid_a}"
+        assert as_any(inner_a2.system_message).content == f"PROMPT-{sid_a}"
         assert builder_calls == [sid_a, sid_b]
 
 
@@ -128,7 +130,7 @@ class TestConcurrentSessions:
 
         # Then each result carries its own session prompt and each session's
         # prompt was built exactly once
-        assert [inner.system_message.content for inner in inners] == [
+        assert [as_any(inner.system_message).content for inner in inners] == [
             f"PROMPT-{sid}" for sid in sids
         ]
         assert sorted(builder_calls) == sorted([sid_a, sid_b])
@@ -187,7 +189,7 @@ class TestRegisterIsolation:
         inner_a = _inject(_request(sid_a))
 
         # Then the db tier serves A without rebuilding and B stays untouched
-        assert inner_a.system_message.content == f"PROMPT-{sid_a}"
+        assert as_any(inner_a.system_message).content == f"PROMPT-{sid_a}"
         assert builder_calls == [sid_a, sid_b]
         assert state_register_mem.get_state(sid_b, "system_prompt") == f"PROMPT-{sid_b}"
 
@@ -217,7 +219,7 @@ class TestNoMutableSessionState:
                     targets, value = [node.target], node.value
                 else:
                     continue
-                binds_container = isinstance(value, (ast.Dict, ast.List, ast.Set)) or (
+                binds_container = isinstance(value, ast.Dict | ast.List | ast.Set) or (
                     isinstance(value, ast.Call)
                     and isinstance(value.func, ast.Name)
                     and value.func.id in {"dict", "list", "set"}

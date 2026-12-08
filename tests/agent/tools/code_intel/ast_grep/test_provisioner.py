@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 
 from agent.tools.code_intel.ast_grep import provisioner
+from config.features import AstGrepConfig
 from config.features import AST_GREP
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
@@ -25,7 +26,7 @@ def _zip_bytes(entries: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def _config_for(slug: str, sha: str, url: str = "https://example.invalid/app.zip") -> dict:
+def _config_for(slug: str, sha: str, url: str = "https://example.invalid/app.zip") -> AstGrepConfig:
     config = copy.deepcopy(AST_GREP)
     config["ast_grep_release_assets"] = {slug: {"url": url, "sha256": sha}}
     return config

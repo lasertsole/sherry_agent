@@ -16,6 +16,7 @@ past (``time.time() - 60``) rather than slept on, so no test depends on
 wall-clock advances.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import time
 from pathlib import Path
 
@@ -54,7 +55,7 @@ async def _create_overdue(flow_id: str, *, seconds_ago: float = 60.0) -> dict:
 async def test_create_with_deadline(isolated_db: Path):
     """deadline_hours=24 persists deadline_ts within the [before, after]+24h window."""
     before = time.time()
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="urgent", deadline_hours=24.0
     )
     after = time.time()
@@ -70,7 +71,7 @@ async def test_create_with_deadline(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_create_without_deadline(isolated_db: Path):
     """deadline_hours=None leaves deadline_ts NULL and appends no deadline text."""
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="no deadline"
     )
 
@@ -88,11 +89,11 @@ async def test_create_without_deadline(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_summary_shows_deadline(isolated_db: Path):
     """A live deadline renders a 'deadline:' line with the remaining hours."""
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="live", deadline_hours=5.0
     )
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "deadline:" in out
     assert "h remaining" in out
@@ -103,7 +104,7 @@ async def test_summary_shows_exceeded(isolated_db: Path):
     """A passed deadline on a non-terminal flow renders EXCEEDED."""
     await _create_overdue("flow-1")
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "EXCEEDED" in out
 
@@ -111,9 +112,11 @@ async def test_summary_shows_exceeded(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_summary_no_deadline(isolated_db: Path):
     """No deadline set -> the summary contains no deadline line at all."""
-    await taskflow_create.coroutine(session_id=_SESSION, flow_id="flow-1", description="plain")
+    await tool_coroutine(taskflow_create)(
+        session_id=_SESSION, flow_id="flow-1", description="plain"
+    )
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "deadline:" not in out
 

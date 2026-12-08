@@ -18,10 +18,11 @@ Nothing here asserts source text: every case fails against the code as it was.
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from langchain_core.messages import AIMessage
+from langgraph.graph.state import CompiledStateGraph
 
 from agent.tools.message_search import _run_semantic_search
 from server.service import heartbeat as heartbeat_service
@@ -65,7 +66,7 @@ def _pending(tasks: list[_Task]):
     """Read the pending interrupt through the port, with the graph injected."""
     from agent.state_port import read_interrupt
 
-    return read_interrupt("s1", graph=_Agent(tasks))
+    return read_interrupt("s1", graph=cast(CompiledStateGraph[Any, Any, Any, Any], _Agent(tasks)))
 
 
 @pytest.mark.asyncio

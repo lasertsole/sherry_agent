@@ -21,6 +21,8 @@ Covers:
   * SESSION_STATE_KEYS exposes the per-session keys for teardown cleanup
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import sys
 import types
@@ -35,10 +37,10 @@ from unittest.mock import AsyncMock, MagicMock
 # ---- sys.modules *before* any agent import so the middleware under test can be
 # ---- imported in isolation.
 _llama_stub = types.ModuleType("llama_cpp")
-_llama_stub.Llama = type("Llama", (), {})
+setattr(_llama_stub, "Llama", type("Llama", (), {}))
 sys.modules.setdefault("llama_cpp", _llama_stub)
 _llama_chat_sub = types.ModuleType("llama_cpp.llama_chat_format")
-_llama_chat_sub.Qwen25VLChatHandler = type("Qwen25VLChatHandler", (), {})
+setattr(_llama_chat_sub, "Qwen25VLChatHandler", type("Qwen25VLChatHandler", (), {}))
 sys.modules.setdefault("llama_cpp.llama_chat_format", _llama_chat_sub)
 
 from runtime.session.core import SessionRegister
@@ -79,17 +81,17 @@ pytestmark = [pytest.mark.unit]
 class TestSessionHelpers:
     def test_get_session_id(self):
         g = OutputRepetitionGuard()
-        assert g._get_session_id(_make_state("s1")) == "s1"
+        assert g._get_session_id(as_any(as_state(_make_state))("s1")) == "s1"
 
     def test_get_session_id_empty_raises(self):
         g = OutputRepetitionGuard()
         with pytest.raises(RuntimeError, match="session_id is required"):
-            g._get_session_id({"session_id": "   "})
+            g._get_session_id(as_state({"session_id": "   "}))
 
     def test_get_session_id_missing_raises(self):
         g = OutputRepetitionGuard()
         with pytest.raises(RuntimeError, match="session_id is required"):
-            g._get_session_id({})
+            g._get_session_id(as_state({}))
 
 
 class TestContentHash:
@@ -343,7 +345,7 @@ class TestExtractAiMessage:
         msg = AIMessage(content="deep")
         inner = ModelResponse(result=[msg])
         mid = ExtendedModelResponse(model_response=inner)
-        outer = ExtendedModelResponse(model_response=mid)
+        outer = ExtendedModelResponse(model_response=as_any(mid))
         assert OutputRepetitionGuard._extract_ai_message(outer) is msg
 
     def test_non_message_ignored(self):

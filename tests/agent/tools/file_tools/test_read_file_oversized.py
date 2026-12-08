@@ -15,7 +15,9 @@ not proof the whole file was seen).
 
 from __future__ import annotations
 
-import json
+from typing import Any, cast
+from tests.agent.tools._helpers import loads_json
+
 import time
 import tracemalloc
 
@@ -60,7 +62,7 @@ def small_thresholds(monkeypatch):
 
 
 def _read(path, **kwargs) -> dict:
-    return json.loads(build_read_file_tool()._core(str(path), session_id=SESSION, **kwargs))
+    return loads_json(build_read_file_tool()._core(str(path), session_id=SESSION, **kwargs))
 
 
 def _lines_file(root, count: int, width: int = 4):
@@ -365,7 +367,7 @@ class _ToolCallingModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=answer)])
 
     async def _agenerate(self, messages, stop=None, run_manager=None, **kwargs):
-        return self._generate(messages, stop=stop, run_manager=run_manager, **kwargs)
+        return self._generate(messages, stop=stop, run_manager=cast(Any, run_manager), **kwargs)
 
 
 def test_the_agent_graph_turns_the_schema_refusal_into_an_error_tool_message(project):
@@ -379,7 +381,7 @@ def test_the_agent_graph_turns_the_schema_refusal_into_an_error_tool_message(pro
     from langchain_core.messages import ToolMessage
 
     graph = create_agent(model=_ToolCallingModel(), tools=[build_read_file_tool()])
-    out = graph.invoke({"messages": [("human", "read setup.exe")]})
+    out = graph.invoke(cast(Any, {"messages": [("human", "read setup.exe")]}))
 
     tool_messages = [m for m in out["messages"] if isinstance(m, ToolMessage)]
     assert tool_messages, out["messages"]
@@ -392,5 +394,5 @@ def test_the_tool_surface_refuses_a_whole_read_of_an_oversized_file(project, sma
 
     result = build_read_file_tool().invoke({"file_path": str(path), "session_id": SESSION})
 
-    payload = json.loads(result) if isinstance(result, str) else json.loads(str(result.content))
+    payload = loads_json(result) if isinstance(result, str) else loads_json(str(result.content))
     assert "whole-read limit" in payload["error"]

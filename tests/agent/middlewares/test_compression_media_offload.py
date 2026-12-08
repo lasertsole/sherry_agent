@@ -8,6 +8,8 @@ hash, deduplicated) and replaced by an ``[evicted to: <path>]`` pointer that
 failure degrades to the placeholder.
 """
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import asyncio
 import base64
 import hashlib
@@ -79,9 +81,9 @@ def _request(messages, session_id):
     from langchain.agents.middleware import ModelRequest
 
     return ModelRequest(
-        model=_StubModel(),
+        model=as_any(_StubModel)(),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -112,11 +114,14 @@ class TestOffloadInlineMedia:
 
         rewritten = offload_inline_media([message], sid)
 
-        assert message.content[1]["type"] == "image_url"
+        assert as_any(message).content[1]["type"] == "image_url"
         pointer = rewritten[0].content[1]
-        assert pointer["type"] == "text"
+        assert as_any(pointer)["type"] == "text"
         expected_name = hashlib.sha256(raw).hexdigest()[:16] + ".png"
-        assert pointer["text"] == f"[evicted to: {sessions_root / sid / 'media' / expected_name}]"
+        assert (
+            as_any(pointer)["text"]
+            == f"[evicted to: {sessions_root / sid / 'media' / expected_name}]"
+        )
         assert (sessions_root / sid / "media" / expected_name).read_bytes() == raw
 
     def test_non_media_blocks_are_preserved(self, sessions_root, sid):
@@ -134,7 +139,7 @@ class TestOffloadInlineMedia:
 
         names = {path.name for path in _media_files(sessions_root, sid)}
         assert len(names) == 1
-        assert rewritten[0].content[0]["text"] == rewritten[1].content[0]["text"]
+        assert as_any(rewritten)[0].content[0]["text"] == as_any(rewritten)[1].content[0]["text"]
 
     def test_remote_url_is_not_offloaded(self, sessions_root, sid):
         message = HumanMessage(content=[_image_block("https://example.test/a.png")])
@@ -144,8 +149,8 @@ class TestOffloadInlineMedia:
     def test_audio_bytes_block_is_written(self, sessions_root, sid):
         message = HumanMessage(content=[{"type": "audio_bytes", "audio_bytes": {"bytes": _WAV}}])
         pointer = offload_inline_media([message], sid)[0].content[0]
-        assert pointer["text"].startswith("[evicted to: ")
-        assert pointer["text"].endswith(".wav]")
+        assert as_any(pointer)["text"].startswith("[evicted to: ")
+        assert as_any(pointer)["text"].endswith(".wav]")
 
     def test_malformed_data_url_becomes_placeholder(self, sessions_root, sid):
         message = HumanMessage(content=[_image_block("data:image/png;base64")])
@@ -180,7 +185,7 @@ class TestOffloadInlineMedia:
         rewritten = offload_inline_media([message], sid)
 
         pointer = rewritten[0].content[0]
-        assert pointer["text"] == f"[evicted to: {artifact_path}]"
+        assert as_any(pointer)["text"] == f"[evicted to: {artifact_path}]"
         assert _media_files(sessions_root, sid) == []
 
 
@@ -244,7 +249,7 @@ class TestCompressionIntegration:
 
         result = mw._apply_compression_under_lock(_request(messages, sid), sid)
 
-        assert result.messages[-1].content[0]["type"] == "image_url"
+        assert as_any(result).messages[-1].content[0]["type"] == "image_url"
         assert _media_files(sessions_root, sid) == []
 
     def test_failed_offload_keeps_compression_alive(self, sessions_root, sid, monkeypatch):

@@ -374,7 +374,7 @@ class TestSessionSearch:
         mock_cursor.fetchall.return_value = []
 
         with patch("agent.tools.message_search.get_db", return_value=mock_db):
-            result = json.loads(session_search(None, "s", limit="5"))
+            result = json.loads(session_search(None, "s", limit=5))
         assert result["count"] == 0
 
     def test_search_with_query_no_results(self, mock_db):

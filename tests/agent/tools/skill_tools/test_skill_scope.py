@@ -12,6 +12,10 @@ Covers the shared contract end-to-end:
   builder tags the tool with ``metadata["scope"] = "main_only"``.
 """
 
+from tests.agent.tools._helpers import not_none
+from typing import Any, cast
+
+from tests.agent.tools._helpers import meta
 import json
 
 import pytest
@@ -209,7 +213,7 @@ class TestSkillViewScope:
         tool = SkillView()
         metadata = {"idempotent": True}
         if caller_scope is not None:
-            metadata["caller_scope"] = caller_scope
+            metadata["caller_scope"] = cast(Any, caller_scope)
         tool.metadata = metadata
         return json.loads(tool._run(name=name))
 
@@ -261,7 +265,7 @@ class TestSkillListScope:
         tool = SkillList()
         metadata = {"idempotent": True}
         if caller_scope is not None:
-            metadata["caller_scope"] = caller_scope
+            metadata["caller_scope"] = cast(Any, caller_scope)
         tool.metadata = metadata
         return json.loads(tool._run(category=None))
 
@@ -310,10 +314,10 @@ class TestSkillManageScopeValidation:
     def test_invalid_scope_rejected_in_patch_result(self):
         # _validate_frontmatter is the shared gate for create/edit/patch.
         err = _validate_frontmatter(self._frontmatter("scope: everyone"))
-        assert "all, main_only, subagent_only" in err
+        assert "all, main_only, subagent_only" in not_none(err)
 
     def test_builder_tags_tool_main_only(self):
         tool = build_skill_manage_tool()
-        assert tool.metadata.get("scope") == "main_only"
+        assert meta(tool).get("scope") == "main_only"
         # Existing metadata is merged, not replaced.
-        assert tool.metadata.get("idempotent") is False
+        assert meta(tool).get("idempotent") is False

@@ -1,6 +1,9 @@
 """sessions_yield must treat PENDING (lane-queued) children as active."""
 
+from typing import cast
+
 import pytest
+from langchain_core.tools import StructuredTool
 
 from agent.tools.subagent.registry import (
     clear as clear_registry,
@@ -124,9 +127,10 @@ class TestRuntimeYieldProgress:
         monkeypatch.setattr(runtime_tools, "publish_yield_progress", _publish)
         monkeypatch.setattr(runtime_tools, "YIELD_PROGRESS_INTERVAL_S", 0.01)
 
-        result = await runtime_tools.sessions_yield_runtime_tool.coroutine(
-            session_id=SESSION_ID, timeout_seconds=0.12
-        )
+        # @tool is typed as BaseTool; at runtime it is a StructuredTool.
+        yield_tool = cast(StructuredTool, runtime_tools.sessions_yield_runtime_tool)
+        assert yield_tool.coroutine is not None
+        result = await yield_tool.coroutine(session_id=SESSION_ID, timeout_seconds=0.12)
 
         assert "timed out" in result.lower()
         assert frames, "the registered tool published no progress frame"

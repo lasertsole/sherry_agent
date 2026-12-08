@@ -1,4 +1,5 @@
 import asyncio
+from typing import Any, cast
 
 import pytest
 from loguru import logger
@@ -95,7 +96,8 @@ class TestValidation:
         # `requester_session_key` is a required keyword-only argument; omitting
         # it is a TypeError, not a runtime ValueErrror.
         with pytest.raises(TypeError):
-            delegate_task("do something")
+            # Deliberately omit the required kwarg to assert the TypeError.
+            cast(Any, delegate_task)("do something")
 
     def test_empty_requester_session_key_raises(self):
         with pytest.raises(ValueError, match="requester_session_key"):
@@ -114,7 +116,8 @@ class TestValidation:
 
     def test_context_mode_kwarg_rejected(self):
         with pytest.raises(TypeError, match="context_mode"):
-            delegate_task(
+            # Deliberately pass an unsupported kwarg to assert the TypeError.
+            cast(Any, delegate_task)(
                 "do something",
                 requester_session_key="agent:main:session:x",
                 context_mode="isolated",

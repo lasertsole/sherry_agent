@@ -123,6 +123,14 @@ def _tools(n: int = 2) -> list[dict]:
     ]
 
 
+def _first_block(content: Any) -> dict[str, Any]:
+    """The first content block of a message, asserting the multimodal shape."""
+    assert isinstance(content, list) and content
+    block = content[0]
+    assert isinstance(block, dict)
+    return block
+
+
 def _marks(messages: Sequence[Any], tools: Any) -> int:
     total = 0
     for message in messages:
@@ -169,10 +177,10 @@ class TestBreakpointPlacement:
         messages, tools, placed = inject_breakpoints(_history(), _tools())
 
         assert placed == 3
-        assert messages[0].content[0]["cache_control"] == CC  # BP1 system
+        assert _first_block(messages[0].content)["cache_control"] == CC  # BP1 system
         assert all("cache_control" not in t for t in tools[:-1])
         assert tools[-1]["cache_control"] == CC  # BP2 last tool
-        assert messages[-1].content[0]["cache_control"] == CC  # BP3 history tail
+        assert _first_block(messages[-1].content)["cache_control"] == CC  # BP3 history tail
 
     def test_the_current_turn_input_is_never_marked(self):
         tail = [
@@ -183,7 +191,7 @@ class TestBreakpointPlacement:
         messages, _tools_out, placed = inject_breakpoints(_history(tail), _tools())
 
         assert placed == 3
-        assert messages[3].content[0]["cache_control"] == CC  # the ToolMessage
+        assert _first_block(messages[3].content)["cache_control"] == CC  # the ToolMessage
         assert "cache_control" not in json.dumps(messages[4].content)
         assert "cache_control" not in json.dumps(messages[5].content)
 
@@ -199,7 +207,7 @@ class TestBreakpointPlacement:
 
         # The tool-call-only turn cannot carry a breakpoint: the scan continues
         # back to the previous answer, which is still a reusable prefix.
-        assert marked[2].content[0]["cache_control"] == CC
+        assert _first_block(marked[2].content)["cache_control"] == CC
         assert marked[3].content == ""
 
     def test_the_caller_messages_are_not_mutated(self):
@@ -242,7 +250,7 @@ class TestTtl:
 
         assert value == {"type": "ephemeral", "ttl": "1h"}
         marked, _tools_out, _placed = inject_breakpoints(_history(), _tools(), value=value)
-        assert marked[0].content[0]["cache_control"] == value
+        assert _first_block(marked[0].content)["cache_control"] == value
 
 
 class TestWrapperDelegation:
@@ -288,7 +296,9 @@ class TestWrapperDelegation:
         """ChatAnthropic's strategy must not be replaced by the generic one."""
         from langchain_anthropic import ChatAnthropic
 
-        inner = ChatAnthropic(model="claude-sonnet-4-20250514", api_key="sk-test", max_tokens=64)
+        inner = ChatAnthropic.model_validate(
+            {"model": "claude-sonnet-4-20250514", "api_key": "sk-test", "max_tokens": 64}
+        )
         wrapper = AnthropicCacheControlChatModel(inner=inner)
 
         schema = {
@@ -329,7 +339,9 @@ class TestWirePayload:
     def test_the_payload_carries_all_three_breakpoints(self):
         from langchain_anthropic import ChatAnthropic
 
-        inner = ChatAnthropic(model="claude-sonnet-4-20250514", api_key="sk-test", max_tokens=64)
+        inner = ChatAnthropic.model_validate(
+            {"model": "claude-sonnet-4-20250514", "api_key": "sk-test", "max_tokens": 64}
+        )
         marked, tools, placed = inject_breakpoints(_history(), _tools())
 
         payload = inner._get_request_payload(marked, tools=tools)

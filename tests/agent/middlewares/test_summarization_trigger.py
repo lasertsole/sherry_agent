@@ -13,6 +13,8 @@ This file pins only what that suite does NOT:
   rewrite the request (i.e. compress) on ordinary turns.
 """
 
+from tests.agent.middlewares._typing import as_state
+
 import pytest
 from unittest.mock import MagicMock, PropertyMock
 from langchain.agents.middleware import ModelRequest
@@ -53,7 +55,7 @@ def _make_request(messages):
     return ModelRequest(
         model=_make_fake_model(),
         messages=list(messages),
-        state={"session_id": _TRIGGER_SESSION, "messages": list(messages)},
+        state=as_state({"session_id": _TRIGGER_SESSION, "messages": list(messages)}),
     )
 
 

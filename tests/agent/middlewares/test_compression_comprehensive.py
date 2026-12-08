@@ -14,6 +14,8 @@ accessed ONLY at runtime via mget() (module-getattr pattern) so collection
 does not break before implementation.
 """
 
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 import asyncio
 import contextlib
 import threading
@@ -91,9 +93,9 @@ class StubModel:
 
 def make_request(messages, session_id="t5-x", model=None):
     return ModelRequest(
-        model=model or StubModel(),
+        model=as_any(model or StubModel()),
         messages=list(messages),
-        state={"session_id": session_id, "messages": list(messages)},
+        state=as_state({"session_id": session_id, "messages": list(messages)}),
     )
 
 
@@ -198,11 +200,11 @@ class TestT2SoftOverflow:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            resp = mw.wrap_model_call(req, handler)
+            resp = mw.wrap_model_call(req, as_any(handler))
 
         # auxiliary LLM must NOT be called on the truncate track
         assert stub.calls == []
-        assert resp.content == "ok"
+        assert as_any(resp).content == "ok"
         # message list length unchanged (in-place truncation, no deletion)
         assert len(captured["messages"]) == 9
         tool = captured["messages"][2]
@@ -226,7 +228,7 @@ class TestT2SoftOverflow:
         mw = make_middleware(model=stub)
         req = make_request(soft_overflow_messages(), session_id=sid, model=stub)
         with capture_logs() as lines:
-            mw.wrap_model_call(req, lambda r: AIMessage(content="ok"))
+            mw.wrap_model_call(req, as_any(lambda r: AIMessage(content="ok")))
         # exactly ONE route action logged (no compact backstop after recheck)
         assert sum(1 for line in lines if "route=" in line) == 1
         assert not any("route=compact" in line for line in lines)
@@ -252,13 +254,13 @@ class TestT2Cooldown:
 
         # 1st call: actual compression happens, cooldown set to 3
         with capture_logs():
-            mw.wrap_model_call(make_request(big, sid, stub), handler)
+            mw.wrap_model_call(make_request(big, sid, stub), as_any(handler))
         assert state_register_mem.get_state(sid, count_key) == 1
         assert state_register_mem.get_state(sid, cooldown_key) == 3
 
         # 2nd call (equal pressure): suppressed by cooldown, decremented 3→2
         with capture_logs() as lines:
-            mw.wrap_model_call(make_request(big, sid, stub), handler)
+            mw.wrap_model_call(make_request(big, sid, stub), as_any(handler))
         assert state_register_mem.get_state(sid, count_key) == 1
         assert state_register_mem.get_state(sid, cooldown_key) == 2
         assert not any("route=compact_only" in line for line in lines)
@@ -266,12 +268,12 @@ class TestT2Cooldown:
         # 3 low-pressure calls tick the cooldown down 2→1→0
         for _ in range(3):
             with capture_logs():
-                mw.wrap_model_call(make_request(small, sid, stub), handler)
+                mw.wrap_model_call(make_request(small, sid, stub), as_any(handler))
         assert state_register_mem.get_state(sid, cooldown_key) == 0
 
         # next equal-pressure call: cooldown exhausted → compression recovers
         with capture_logs():
-            mw.wrap_model_call(make_request(big, sid, stub), handler)
+            mw.wrap_model_call(make_request(big, sid, stub), as_any(handler))
         assert state_register_mem.get_state(sid, count_key) == 2
         assert state_register_mem.get_state(sid, cooldown_key) == 3
 
@@ -288,7 +290,7 @@ class TestT2Cooldown:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            mw.wrap_model_call(make_request(hard_overflow_messages(), sid, stub), handler)
+            mw.wrap_model_call(make_request(hard_overflow_messages(), sid, stub), as_any(handler))
         # cap reached → proactive compression stopped for the rest of the turn
         assert state_register_mem.get_state(sid, count_key) == 3
         assert state_register_mem.get_state(sid, attempts_key) == 3
@@ -313,10 +315,10 @@ class TestT2NegativeNoop:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            resp = mw.wrap_model_call(req, handler)
+            resp = mw.wrap_model_call(req, as_any(handler))
 
         # byte-identical passthrough (same contract as the trigger test)
-        assert resp.content == "ok"
+        assert as_any(resp).content == "ok"
         assert captured["r"] is req
         assert [m.content for m in req.messages] == ["hello", "hi there"]
         assert stub.calls == []
@@ -356,9 +358,11 @@ class TestSyncAsyncParity:
             return AIMessage(content="ok")
 
         with capture_logs():
-            mw1.wrap_model_call(make_request(sync_messages, sid, stub1), handler)
+            mw1.wrap_model_call(make_request(sync_messages, sid, stub1), as_any(handler))
         with capture_logs():
-            asyncio.run(mw2.awrap_model_call(make_request(async_messages, sid2, stub2), ahandler))
+            asyncio.run(
+                mw2.awrap_model_call(make_request(async_messages, sid2, stub2), as_any(ahandler))
+            )
 
         try:
             assert len(captured_sync) == len(captured_async) == 9
@@ -385,7 +389,9 @@ class TestT1Preflight:
         msgs = soft_overflow_messages()
 
         with capture_logs() as lines:
-            result = mw.before_agent({"session_id": sid, "messages": msgs}, None)
+            result = mw.before_agent(
+                as_state({"session_id": sid, "messages": msgs}), as_runtime(None)
+            )
 
         assert isinstance(result, dict)
         new_msgs = result["messages"]
@@ -405,14 +411,20 @@ class TestT1Preflight:
 
     def test_t1_fits_returns_none(self, sid):
         mw = make_middleware()
-        result = mw.before_agent({"session_id": sid, "messages": low_pressure_messages()}, None)
+        result = mw.before_agent(
+            as_state({"session_id": sid, "messages": low_pressure_messages()}),
+            as_runtime(None),
+        )
         assert result is None
 
     def test_t1_resets_turn_attempts_per_turn(self, sid):
         mw = make_middleware()
         attempts_key = mget("_TURN_ATTEMPTS_KEY")  # AttributeError-RED on old module
         state_register_mem.set_state(sid, attempts_key, 2)
-        mw.before_agent({"session_id": sid, "messages": low_pressure_messages()}, None)
+        mw.before_agent(
+            as_state({"session_id": sid, "messages": low_pressure_messages()}),
+            as_runtime(None),
+        )
         assert state_register_mem.get_state(sid, attempts_key) == 0
 
     def test_t1_cooldown_gates_compact_route(self, sid):
@@ -423,7 +435,15 @@ class TestT1Preflight:
         count_key = mget("_COMPRESSION_COUNT_KEY")
         state_register_mem.set_state(sid, cooldown_key, 2)
 
-        result = mw.before_agent({"session_id": sid, "messages": hard_overflow_messages()}, None)
+        result = mw.before_agent(
+            as_state(
+                {
+                    "session_id": sid,
+                    "messages": as_any(as_state(hard_overflow_messages))(),
+                }
+            ),
+            as_runtime(None),
+        )
         assert result is None
         assert stub.calls == []
         assert state_register_mem.get_state(sid, count_key) in (None, 0)
@@ -601,7 +621,7 @@ class TestT3ThreeForms:
         ext = ExtendedModelResponse(model_response=ModelResponse(result=[ai]))
         assert extract(ext) == 123
         # permissive unwrap: ExtendedModelResponse wrapping a bare message
-        assert extract(ExtendedModelResponse(model_response=ai)) == 123
+        assert extract(ExtendedModelResponse(model_response=as_any(ai))) == 123
 
     def test_extract_none_forms(self):
         extract = mget("extract_reported_input_tokens")
@@ -795,10 +815,12 @@ class TestT4T5Recovery:
 
         monitor = self._recording_monitor(mw)
         with capture_logs() as lines:
-            resp = mw.wrap_model_call(make_request(t3_low_est_messages(), sid, stub), handler)
+            resp = mw.wrap_model_call(
+                make_request(t3_low_est_messages(), sid, stub), as_any(handler)
+            )
 
         assert len(calls) == 2
-        assert resp.content == "ok"
+        assert as_any(resp).content == "ok"
         # degradation monitor ran exactly once, on the final successful response
         assert len(monitor) == 1 and monitor[0] is resp
         overflow_key = mget("_OVERFLOW_RETRIES_KEY")  # AttributeError-RED probe
@@ -834,10 +856,12 @@ class TestT4T5Recovery:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            resp = mw.wrap_model_call(make_request(t3_low_est_messages(), sid, stub), handler)
+            resp = mw.wrap_model_call(
+                make_request(t3_low_est_messages(), sid, stub), as_any(handler)
+            )
 
         assert len(calls) == 2
-        assert resp.content == "ok"
+        assert as_any(resp).content == "ok"
         overflow_key = mget("_OVERFLOW_RETRIES_KEY")
         assert state_register_mem.get_state(sid, overflow_key) == 1
         assert any("trigger=T5" in line and "attempt=1/3" in line for line in lines)
@@ -917,15 +941,17 @@ class TestT4T5Recovery:
                 raise Provider413Error("413 payload too large")
             return AIMessage(content="ok")
 
-        resp_s = mw1.wrap_model_call(make_request(t3_low_est_messages(), sid, stub1), handler)
+        resp_s = mw1.wrap_model_call(
+            make_request(t3_low_est_messages(), sid, stub1), as_any(handler)
+        )
         resp_a = asyncio.run(
-            mw2.awrap_model_call(make_request(t3_low_est_messages(), sid2, stub2), ahandler)
+            mw2.awrap_model_call(make_request(t3_low_est_messages(), sid2, stub2), as_any(ahandler))
         )
 
         try:
             overflow_key = mget("_OVERFLOW_RETRIES_KEY")
             assert calls.count("s") == calls.count("a") == 2
-            assert resp_s.content == resp_a.content == "ok"
+            assert as_any(resp_s).content == as_any(resp_a).content == "ok"
             assert state_register_mem.get_state(sid, overflow_key) == 1
             assert state_register_mem.get_state(sid2, overflow_key) == 1
         finally:
@@ -950,10 +976,12 @@ class TestT4T5Recovery:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            resp = mw.wrap_model_call(make_request(t3_low_est_messages(), sid, stub), handler)
+            resp = mw.wrap_model_call(
+                make_request(t3_low_est_messages(), sid, stub), as_any(handler)
+            )
 
         assert len(calls) == 3
-        assert resp.content == "ok"
+        assert as_any(resp).content == "ok"
         overflow_key = mget("_OVERFLOW_RETRIES_KEY")
         assert state_register_mem.get_state(sid, overflow_key) == 2
         assert any("trigger=T4" in line and "attempt=1/3" in line for line in lines)
@@ -976,10 +1004,12 @@ class TestT4T5Recovery:
             return AIMessage(content="ok")
 
         with capture_logs():
-            resp_a = mw.wrap_model_call(make_request(t3_low_est_messages(), sid, stub), handler_a)
+            resp_a = mw.wrap_model_call(
+                make_request(t3_low_est_messages(), sid, stub), as_any(handler_a)
+            )
 
         overflow_key = mget("_OVERFLOW_RETRIES_KEY")
-        assert resp_a.content == "ok"
+        assert as_any(resp_a).content == "ok"
         assert len(calls_a) == 2
         assert state_register_mem.get_state(sid, overflow_key) == 1
         # cooldown ticked 2 -> 1 at wrap entry, NOT re-armed by the forced path
@@ -1005,9 +1035,9 @@ class TestT4T5Recovery:
         try:
             with capture_logs() as lines:
                 resp_b = mw2.wrap_model_call(
-                    make_request(t3_low_est_messages(), sid2, stub2), handler_b
+                    make_request(t3_low_est_messages(), sid2, stub2), as_any(handler_b)
                 )
-            assert resp_b.content == "ok"
+            assert as_any(resp_b).content == "ok"
             assert len(calls_b) == 2
             assert state_register_mem.get_state(sid2, overflow_key) == 1
             assert any("attempt=1/3" in line for line in lines)
@@ -1089,7 +1119,9 @@ class TestAntiThrashMatrix:
 
         # compression #1: 0% reduction -> counted ineffective
         with capture_logs("DEBUG") as lines1:
-            mw.wrap_model_call(make_request(ineffective_noop_messages(), sid, stub), handler)
+            mw.wrap_model_call(
+                make_request(ineffective_noop_messages(), sid, stub), as_any(handler)
+            )
         assert state_register_mem.get_state(sid, count_key) == 1
         assert state_register_mem.get_state(sid, ineff_key) == 1
         assert state_register_mem.get_state(sid, strategy_key) == "noop"
@@ -1105,7 +1137,9 @@ class TestAntiThrashMatrix:
         # ineffective attempt can be driven)
         state_register_mem.set_state(sid, cooldown_key, 0)
         with capture_logs():
-            mw.wrap_model_call(make_request(ineffective_noop_messages(), sid, stub), handler)
+            mw.wrap_model_call(
+                make_request(ineffective_noop_messages(), sid, stub), as_any(handler)
+            )
         assert state_register_mem.get_state(sid, count_key) == 2
         assert state_register_mem.get_state(sid, ineff_key) == 2
         assert state_register_mem.get_state(sid, attempts_key) == 2
@@ -1115,7 +1149,9 @@ class TestAntiThrashMatrix:
         # summary source inside _apply_compression)
         state_register_mem.set_state(sid, cooldown_key, 0)
         with capture_logs("DEBUG") as lines3:
-            mw.wrap_model_call(make_request(ineffective_noop_messages(), sid, stub), handler)
+            mw.wrap_model_call(
+                make_request(ineffective_noop_messages(), sid, stub), as_any(handler)
+            )
         assert state_register_mem.get_state(sid, skip_key) is True
         assert state_register_mem.get_state(sid, count_key) == 3
         assert state_register_mem.get_state(sid, ineff_key) == 3
@@ -1141,7 +1177,9 @@ class TestAntiThrashMatrix:
             return AIMessage(content="ok")
 
         with capture_logs() as lines:
-            mw.wrap_model_call(make_request(compact_then_truncate_messages(), sid, stub), handler)
+            mw.wrap_model_call(
+                make_request(compact_then_truncate_messages(), sid, stub), as_any(handler)
+            )
 
         assert any("route=compact_then_truncate" in line for line in lines)
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
@@ -1171,7 +1209,7 @@ class TestAntiThrashMatrix:
             with capture_logs() as lines:
                 mw.wrap_model_call(
                     make_request(hard_overflow_messages(), sid, stub),
-                    lambda r: AIMessage(content="ok"),
+                    as_any(lambda r: AIMessage(content="ok")),
                 )
             assert not any("trigger=" in line for line in lines)
             assert not any("route=" in line for line in lines)
@@ -1224,9 +1262,9 @@ class TestAntiThrashMatrix:
 
         with capture_logs() as lines_a:
             resp_a = mw.wrap_model_call(
-                make_request(hard_overflow_messages(), sid, stub), handler_a
+                make_request(hard_overflow_messages(), sid, stub), as_any(handler_a)
             )
-        assert len(calls_a) == 1 and resp_a.content == "ok"
+        assert len(calls_a) == 1 and as_any(resp_a).content == "ok"
         assert not any("route=" in line for line in lines_a)
         assert state_register_mem.get_state(sid, count_key) == 5
         # cooldown ticked 2 -> 1 at wrap entry, NOT re-armed by the skip path
@@ -1246,10 +1284,12 @@ class TestAntiThrashMatrix:
             return AIMessage(content="ok")
 
         with capture_logs() as lines_b:
-            resp_b = mw.wrap_model_call(make_request(t3_low_est_messages(), sid, stub), handler_b)
+            resp_b = mw.wrap_model_call(
+                make_request(t3_low_est_messages(), sid, stub), as_any(handler_b)
+            )
 
         assert len(calls_b) == 2
-        assert resp_b.content == "ok"
+        assert as_any(resp_b).content == "ok"
         assert requests[1] is not requests[0]  # rebuilt request, not original
         assert state_register_mem.get_state(sid, overflow_key) == 1
         assert state_register_mem.get_state(sid, count_key) == 6  # 5 + forced
@@ -1473,6 +1513,7 @@ def _run_parity_twin(mw, stub, sid, spec):
     async def ahandler(r):
         return handler(r)
 
+    lines: list[str] = []
     try:
         with capture_logs() as lines:
             if spec["mode"] == "sync":
@@ -1714,7 +1755,7 @@ class TestAsyncPathOffloadsBlockingStores:
 
         messages = long_conversation_messages()
         request = make_request(messages, session_id=sid)
-        result = asyncio.run(mw._aapply_compression(request, sid))
+        result = asyncio.run(as_any(mw)._aapply_compression(request, sid))
 
         expected = {
             "offload_inline_media",

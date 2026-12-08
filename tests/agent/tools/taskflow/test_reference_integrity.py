@@ -9,6 +9,7 @@ fail-open.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import sqlite3
 import time
@@ -42,7 +43,7 @@ async def _create_flow(
     description: str | None = None,
     ack_dup: bool = True,
 ) -> str:
-    return await taskflow_create.coroutine(
+    return await tool_coroutine(taskflow_create)(
         flow_id=flow_id,
         description=description or f"work for {flow_id}",
         session_id=session_id,
@@ -150,7 +151,7 @@ async def test_terminal_flow_is_skipped_by_compensation(
 ):
     monkeypatch.setitem(TODOLIST_INFRA, "orphan_flow_on_drop", "cancel")
     await _create_flow("flow-p1-terminal")
-    assert "status=failed" in await taskflow_fail.coroutine(
+    assert "status=failed" in await tool_coroutine(taskflow_fail)(
         session_id=SESSION, flow_id="flow-p1-terminal", reason="already broken"
     )
     assert await flow_store.get_flow("flow-p1-terminal", SESSION) is not None
@@ -290,7 +291,7 @@ async def test_create_ack_dup_skips_the_check(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_terminal_flow_is_not_a_duplicate(isolated_db: Path):
     await _create_flow("flow-p2-done", description="implement the login flow")
-    assert "TaskFlow finished" in await taskflow_finish.coroutine(
+    assert "TaskFlow finished" in await tool_coroutine(taskflow_finish)(
         session_id=SESSION, flow_id="flow-p2-done"
     )
 
@@ -349,7 +350,7 @@ async def test_finish_marks_the_root_todo_completed(isolated_db: Path):
     await _create_flow("flow-p4-done")
     assert await _root_status("flow-p4-done") == ["pending"]
 
-    out = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-p4-done")
+    out = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-p4-done")
 
     assert "TaskFlow finished" in out
     assert await _root_status("flow-p4-done") == ["completed"]
@@ -359,7 +360,9 @@ async def test_finish_marks_the_root_todo_completed(isolated_db: Path):
 async def test_fail_marks_the_root_todo_cancelled(isolated_db: Path):
     await _create_flow("flow-p4-fail")
 
-    out = await taskflow_fail.coroutine(session_id=SESSION, flow_id="flow-p4-fail", reason="bad")
+    out = await tool_coroutine(taskflow_fail)(
+        session_id=SESSION, flow_id="flow-p4-fail", reason="bad"
+    )
 
     assert "status=failed" in out
     assert await _root_status("flow-p4-fail") == ["cancelled"]
@@ -369,7 +372,7 @@ async def test_fail_marks_the_root_todo_cancelled(isolated_db: Path):
 async def test_cancel_marks_the_root_todo_cancelled(isolated_db: Path):
     await _create_flow("flow-p4-cancel")
 
-    out = await taskflow_cancel.coroutine(
+    out = await tool_coroutine(taskflow_cancel)(
         session_id=SESSION, flow_id="flow-p4-cancel", reason="stop"
     )
 
@@ -380,7 +383,7 @@ async def test_cancel_marks_the_root_todo_cancelled(isolated_db: Path):
 @pytest.mark.asyncio
 async def test_terminal_todo_notification_is_idempotent(isolated_db: Path):
     await _create_flow("flow-p4-idem")
-    await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-p4-idem")
+    await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-p4-idem")
 
     assert await TodoService.complete_todos_for_flows(SESSION, ["flow-p4-idem"]) == 0
     assert await TodoService.cancel_todos_for_flows(SESSION, ["flow-p4-idem"]) == 0
@@ -398,7 +401,7 @@ async def test_finish_survives_a_notification_failure(
 
     monkeypatch.setattr(TodoService, "complete_todos_for_flows", _boom)
 
-    out = await taskflow_finish.coroutine(session_id=SESSION, flow_id="flow-p4-finish-boom")
+    out = await tool_coroutine(taskflow_finish)(session_id=SESSION, flow_id="flow-p4-finish-boom")
 
     assert "TaskFlow finished" in out
     flow = await flow_store.get_flow("flow-p4-finish-boom", SESSION)
@@ -416,7 +419,7 @@ async def test_fail_survives_a_notification_failure(
 
     monkeypatch.setattr(TodoService, "cancel_todos_for_flows", _boom)
 
-    out = await taskflow_fail.coroutine(
+    out = await tool_coroutine(taskflow_fail)(
         session_id=SESSION, flow_id="flow-p4-fail-boom", reason="bad"
     )
 

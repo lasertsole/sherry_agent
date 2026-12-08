@@ -6,8 +6,11 @@ trajectory event carries ``reason=model_downshift``.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_state
+
 
 import pytest
+from langchain_core.messages import AnyMessage
 from langchain.agents.middleware import ModelRequest
 
 from agent.middlewares.summarization import overflow as overflow_mod
@@ -21,14 +24,13 @@ pytestmark = [pytest.mark.unit]
 
 class _Harness(CompressionMixin, OverflowMixin):
     def __init__(self, ctx: int) -> None:
-        self._main_llm_context_window = ctx
+        self._main_llm_context_window: int | None = ctx
 
     @staticmethod
     def _estimate_tokens(messages) -> int:
         return 0
 
-    @staticmethod
-    def _get_reported_tokens(messages) -> int:
+    def _get_reported_tokens(self, messages: list[AnyMessage]) -> int:
         return 0
 
     def _record_compaction_bookkeeping(self, session_id: str) -> None:
@@ -82,7 +84,9 @@ def test_compact_event_is_labelled_model_downshift(monkeypatch):
     _set_override("32768")
 
     harness._finish_compact(
-        ModelRequest(model=None, messages=[], state={"session_id": "downshift-sess"}),
+        ModelRequest(
+            model=as_any(None), messages=[], state=as_state({"session_id": "downshift-sess"})
+        ),
         ROUTE_COMPACT_ONLY,
         "downshift-sess",
         "T2",
@@ -107,7 +111,9 @@ def test_no_override_keeps_context_limit_reason(monkeypatch):
     harness = _Harness(131_072)
 
     harness._finish_compact(
-        ModelRequest(model=None, messages=[], state={"session_id": "downshift-sess"}),
+        ModelRequest(
+            model=as_any(None), messages=[], state=as_state({"session_id": "downshift-sess"})
+        ),
         ROUTE_COMPACT_ONLY,
         "downshift-sess",
         "T2",

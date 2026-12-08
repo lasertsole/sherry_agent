@@ -1,5 +1,7 @@
 """Unit tests for the SummaryDoc schema, its code-layer caps and the renderer."""
 
+from tests.agent.middlewares._typing import as_any
+
 import pytest
 
 from agent.middlewares.summarization.summary_doc import (
@@ -297,7 +299,7 @@ class TestSuccessSteps:
 
 
 def test_old_failed_paths_alias_still_validates():
-    doc = SummaryDoc(failed_paths=["old: reason"])
+    doc = as_any(SummaryDoc)(failed_paths=["old: reason"])
 
     assert doc.failed_branches == ["old: reason"]
 

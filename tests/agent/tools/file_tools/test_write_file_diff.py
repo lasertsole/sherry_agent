@@ -17,8 +17,9 @@ diff. Pinned here:
   never attempted against one.
 """
 
+from tests.agent.tools._helpers import tool_core
+from tests.agent.tools._helpers import loads_json
 import difflib
-import json
 
 import pytest
 
@@ -49,12 +50,12 @@ def project(tmp_path, monkeypatch):
 
 
 def _write(path: str, text: str, **kwargs) -> dict:
-    raw = build_write_file_tool()._core(path, text, session_id=SESSION, **kwargs)
-    return json.loads(raw)
+    raw = tool_core(build_write_file_tool())(path, text, session_id=SESSION, **kwargs)
+    return loads_json(raw)
 
 
 def _read(path: str) -> dict:
-    return json.loads(build_read_file_tool()._core(path, session_id=SESSION))
+    return loads_json(tool_core(build_read_file_tool())(path, session_id=SESSION))
 
 
 def test_overwrite_answers_a_real_unified_diff(project):

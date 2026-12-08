@@ -43,6 +43,13 @@ class _Checkpointer:
         self.closed = True
 
 
+def _checkpointer(graph: Any) -> _Checkpointer:
+    """The fake build always installs our recording checkpointer."""
+    checkpointer = graph.checkpointer
+    assert isinstance(checkpointer, _Checkpointer)
+    return checkpointer
+
+
 @pytest.fixture
 def graphs(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """``built_agent`` builds recording fakes; returns them in build order."""
@@ -69,8 +76,8 @@ async def test_a_replaced_graph_is_closed(graphs: list[Any]) -> None:
     await _drain_releases()
 
     assert first is not second
-    assert first.checkpointer.closed is True, "the replaced graph leaked its connection"
-    assert second.checkpointer.closed is False
+    assert _checkpointer(first).closed is True, "the replaced graph leaked its connection"
+    assert _checkpointer(second).closed is False
 
 
 @pytest.mark.asyncio
@@ -80,11 +87,11 @@ async def test_a_held_graph_survives_replacement_and_closes_on_release(graphs: l
 
     await agent_core.built_agent(force_rebuild=True)
     await _drain_releases()
-    assert first.checkpointer.closed is False, "a live holder must keep its checkpointer"
+    assert _checkpointer(first).closed is False, "a live holder must keep its checkpointer"
 
     agent_core.release_agent(first)
     await _drain_releases()
-    assert first.checkpointer.closed is True
+    assert _checkpointer(first).closed is True
 
 
 @pytest.mark.asyncio
@@ -96,11 +103,11 @@ async def test_two_holders_close_only_after_the_last_release(graphs: list[Any]) 
 
     agent_core.release_agent(first)
     await _drain_releases()
-    assert first.checkpointer.closed is False
+    assert _checkpointer(first).closed is False
 
     agent_core.release_agent(first)
     await _drain_releases()
-    assert first.checkpointer.closed is True
+    assert _checkpointer(first).closed is True
 
 
 @pytest.mark.asyncio
@@ -111,7 +118,7 @@ async def test_releasing_the_cached_graph_does_not_close_it(graphs: list[Any]) -
     agent_core.release_agent(graph)
     await _drain_releases()
 
-    assert graph.checkpointer.closed is False, "the cache still owns it"
+    assert _checkpointer(graph).closed is False, "the cache still owns it"
 
 
 def test_closing_without_a_running_loop_is_a_no_op() -> None:
@@ -119,7 +126,7 @@ def test_closing_without_a_running_loop_is_a_no_op() -> None:
 
     agent_core.close_agent_graph(graph)  # must not raise
 
-    assert graph.checkpointer.closed is False
+    assert _checkpointer(graph).closed is False
 
 
 def test_closing_a_graph_without_aclose_is_a_no_op() -> None:

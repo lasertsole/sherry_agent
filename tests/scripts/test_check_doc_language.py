@@ -15,6 +15,7 @@ import importlib.util
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Protocol, cast
 
 import pytest
 
@@ -33,8 +34,18 @@ def gate() -> ModuleType:
     return module
 
 
-def _scan(gate: ModuleType, text: str, lang: str = "en") -> list[object]:
-    return gate.scan_text(Path("README.md"), text, lang)
+class _Finding(Protocol):
+    """Shape of ``scripts.check_doc_language.Finding`` accessed by these tests."""
+
+    line: int
+    run: str
+    detail: str
+
+
+def _scan(gate: ModuleType, text: str, lang: str = "en") -> list[_Finding]:
+    # The gate is loaded dynamically via importlib, so its Finding dataclass is
+    # invisible to static analysis; cast at that dynamic module boundary.
+    return cast("list[_Finding]", gate.scan_text(Path("README.md"), text, lang))
 
 
 class TestEnglishProseFindings:

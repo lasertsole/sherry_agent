@@ -8,6 +8,8 @@ fail-open behavior are exercised.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 import asyncio
 from types import SimpleNamespace
@@ -65,19 +67,19 @@ def test_every_carrier_is_injected_verbatim_and_gate_appended(patched_drain: dic
     ]
     mw = SubagentCompletionDrainMiddleware()
 
-    result = asyncio.run(mw.abefore_model({"session_id": SID}, None))
+    result = asyncio.run(mw.abefore_model(as_state({"session_id": SID}), as_runtime(None)))
 
     assert result is not None
     assert [m.text for m in result["messages"][:2]] == ["report one", "report two"]
     assert result["messages"][2].text == _VERIFICATION_GATE_MESSAGE
-    assert result["messages"][0].metadata.get("provenance") == "subagent_completion"
+    assert as_any(result["messages"][0]).metadata.get("provenance") == "subagent_completion"
 
 
 def test_non_carrier_message_is_left_unchanged(patched_drain: dict):
     patched_drain["items"] = [SimpleNamespace(message=HumanMessage(content="plain steer"))]
     mw = SubagentCompletionDrainMiddleware()
 
-    result = asyncio.run(mw.abefore_model({"session_id": SID}, None))
+    result = asyncio.run(mw.abefore_model(as_state({"session_id": SID}), as_runtime(None)))
 
     assert result is not None
     assert result["messages"][0].text == "plain steer"
@@ -86,12 +88,12 @@ def test_non_carrier_message_is_left_unchanged(patched_drain: dict):
 def test_empty_queue_is_a_noop(patched_drain: dict):
     mw = SubagentCompletionDrainMiddleware()
 
-    assert asyncio.run(mw.abefore_model({"session_id": SID}, None)) is None
+    assert asyncio.run(mw.abefore_model(as_state({"session_id": SID}), as_runtime(None))) is None
 
 
 def test_blank_session_id_is_a_noop(patched_drain: dict):
     patched_drain["items"] = [SimpleNamespace(message=_carrier("ignored"))]
     mw = SubagentCompletionDrainMiddleware()
 
-    assert asyncio.run(mw.abefore_model({"session_id": "   "}, None)) is None
+    assert asyncio.run(mw.abefore_model(as_state({"session_id": "   "}), as_runtime(None))) is None
     assert patched_drain["rehydrated"] == []

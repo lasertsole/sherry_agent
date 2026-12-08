@@ -6,6 +6,8 @@ subagent roles. These tests pin every consumer: the index (loader), `skill_list`
 validation in `skill_manage`.
 """
 
+from typing import Any, cast
+
 import json
 
 import pytest
@@ -58,9 +60,9 @@ class TestSkillListRoles:
         tool = SkillList()
         metadata = {"idempotent": True}
         if caller_scope is not None:
-            metadata["caller_scope"] = caller_scope
+            metadata["caller_scope"] = cast(Any, caller_scope)
         if caller_role is not None:
-            metadata["caller_role"] = caller_role
+            metadata["caller_role"] = cast(Any, caller_role)
         tool.metadata = metadata
         return json.loads(tool._run(category=None))
 
@@ -110,7 +112,7 @@ class TestSkillViewRoles:
         tool = SkillView()
         metadata = {"idempotent": True, "caller_scope": "subagent"}
         if caller_role is not None:
-            metadata["caller_role"] = caller_role
+            metadata["caller_role"] = cast(Any, caller_role)
         tool.metadata = metadata
         return json.loads(tool._run(name=name))
 

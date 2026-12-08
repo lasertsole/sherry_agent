@@ -11,7 +11,7 @@ from superagent.core.model import AddressKind, DecisionOutcome, Reason
 from superagent.infra.commands import CommandResult, FakeCommands
 from superagent.infra.health import HealthBoard
 from superagent.sources.feishu import FeishuSource
-from superagent.sources.feishu_trigger import FeishuConfig
+from superagent.sources.feishu_trigger import FeishuChat, FeishuConfig
 from superagent.sources.host import SourceContext
 from tests.superagent.conftest import make_engine, policy_settings
 
@@ -21,7 +21,7 @@ async def test_feishu_mention_creates_ticket() -> None:
     config = FeishuConfig(
         cli="lark-cli",
         bot_open_id="ou_bot",
-        chats=[{"chat_id": "chat-1", "name": "Eng", "listen": "mentions"}],
+        chats=[FeishuChat(chat_id="chat-1", name="Eng", listen="mentions")],
     )
     event = {
         "message_id": "om_1",

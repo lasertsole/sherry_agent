@@ -29,7 +29,7 @@ for path in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if path not in sys.path:
         sys.path.insert(0, path)
 
-from graph_rag.loop_patch import PATCHED, enable_nested_event_loops  # noqa: E402
+from graph_rag.loop_patch import PATCHED, enable_nested_event_loops  # noqa: E402  # pyright: ignore[reportMissingImports]  # vendored optional dep, excluded from type graph
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 

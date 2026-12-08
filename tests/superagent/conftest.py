@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import cast
+
 from superagent.core.model import (
     Actor,
     Assignment,
@@ -209,6 +211,7 @@ def make_engine(settings: dict | None = None, repo=None, now=None):
     from superagent.core.engine import Engine
     from superagent.core.memory import MemoryRepositories
     from superagent.core.part import EngineOptions
+    from superagent.core.ports import Repositories
     from superagent.policy import settings_policy
 
     settings = settings or policy_settings()
@@ -220,7 +223,9 @@ def make_engine(settings: dict | None = None, repo=None, now=None):
     outbox = FakeOutbox(repo)
     events: list = []
     opts = EngineOptions(
-        repo=repo,
+        # MemoryRepositories is the in-memory stand-in for the SQL-backed
+        # Repositories port; its atomic context is a structural match.
+        repo=cast("Repositories", repo),
         policy_get=lambda: settings_policy(settings, "github"),
         scope=scope,
         assessor=assessor,

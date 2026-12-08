@@ -7,6 +7,7 @@ guard are pinned here too.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import pytest
 
@@ -41,7 +42,7 @@ def _step(
 
 
 async def _seed_flow(flow_id: str, steps: list[dict]) -> None:
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="sibling resume probe",
@@ -63,7 +64,7 @@ async def test_resume_dispatches_unlocked_downstream_and_ready_sibling(
         ],
     )
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-siblings",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -99,7 +100,7 @@ async def test_the_all_ready_scan_can_be_opted_out(
         ],
     )
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-downstream-only",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -128,7 +129,7 @@ async def test_an_already_dispatched_sibling_is_not_spawned_twice(
         ],
     )
 
-    await taskflow_resume.coroutine(
+    await tool_coroutine(taskflow_resume)(
         flow_id="flow-no-double",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -161,7 +162,7 @@ async def test_a_sibling_spawn_failure_does_not_block_the_unlocked_downstream(
         ],
     )
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-partial",
         child_session_key=_ROOT_CHILD,
         result="root done",

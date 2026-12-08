@@ -172,7 +172,7 @@ class TestCliSubprocess:
         ):
             result = scan_skill(tmp_path)
         run.assert_called_once()
-        result.risk_score == 10
+        assert result.risk_score == 10
         assert result.risk_recommendation == "SAFE"
         assert result.backend == "cli"
 
@@ -262,7 +262,7 @@ class TestExtractScanResult:
         assert r.backend == "cli"
         assert len(r.findings) == 2
         assert r.findings[0].title == "Prompt injection"
-        assert r.findings[0].severity.value == "critical"
+        assert str(r.findings[0].severity) == "critical"
 
     def test_missing_fields_default(self):
         r = _extract_scan_result({}, backend="python")
@@ -289,8 +289,8 @@ class TestNormaliseFindings:
         )
         assert len(out) == 2
         assert out[0].title == "one"
-        assert out[0].severity.value == "high"
-        assert out[1].severity.value in ("low", "medium", "high", "critical")
+        assert str(out[0].severity) == "high"
+        assert str(out[1].severity) in ("low", "medium", "high", "critical")
 
     def test_nested_container(self):
         out = _normalise_findings({"findings": [{"title": "nested", "severity": "critical"}]})

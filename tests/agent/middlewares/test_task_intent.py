@@ -16,7 +16,13 @@ collected in the same process).
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
+
+from langchain.agents.middleware import AgentState
+
+from tests.agent.middlewares._typing import as_any, as_state
 
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -44,8 +50,8 @@ def _isolate(tmp_path, monkeypatch):
     ti._armed_sessions.clear()
 
 
-def _state(*messages, session_id: str = "s-e7") -> dict:
-    return {"messages": list(messages), "session_id": session_id}
+def _state(*messages, session_id: str = "s-e7") -> AgentState[Any]:
+    return as_state({"messages": list(messages), "session_id": session_id})
 
 
 # ============================================================================
@@ -478,7 +484,7 @@ class TestMultimodalContentShape:
 
     @pytest.mark.asyncio
     async def test_a_block_list_question_stays_a_non_task(self):
-        message = HumanMessage(content=[{"type": "text", "text": "何が起きてるの"}] * 1)
+        message = HumanMessage(content=as_any([{"type": "text", "text": "何が起きてるの"}] * 1))
 
         assert await ti.TaskIntentMiddleware().abefore_model(_state(message)) is None
 

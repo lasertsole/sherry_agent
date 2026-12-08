@@ -128,18 +128,21 @@ class TestParseMarkdownJson:
     def test_raw_json(self):
         data = '{"name": "test", "value": 42}'
         result = parse_markdown_json(data, SampleModel)
+        assert isinstance(result, SampleModel)
         assert result.name == "test"
         assert result.value == 42
 
     def test_json_in_code_block(self):
         content = 'Some text\n```json\n{"name": "test", "value": 42}\n```\nMore text'
         result = parse_markdown_json(content, SampleModel)
+        assert isinstance(result, SampleModel)
         assert result.name == "test"
         assert result.value == 42
 
     def test_json_block_with_surrounding_text(self):
         content = 'Here is the result:\n```json\n{"name": "hello", "value": 99}\n```'
         result = parse_markdown_json(content, SampleModel)
+        assert isinstance(result, SampleModel)
         assert result.name == "hello"
         assert result.value == 99
 

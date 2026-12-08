@@ -117,8 +117,11 @@ class TestHooks:
 
     @pytest.mark.asyncio
     async def test_clear_hooks(self):
-        register_start_hook(lambda e: None)
-        register_stop_hook(lambda e: None)
+        async def _noop(e) -> None:
+            return None
+
+        register_start_hook(_noop)
+        register_stop_hook(_noop)
         clear_hooks()
         await fire_start_hooks(
             SubagentStartEvent(

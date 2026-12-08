@@ -12,7 +12,7 @@ import sqlite3
 from collections.abc import Generator
 
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 
 from context_engine.store import core as store_core
 from context_engine.store.db import build_schema_v1
@@ -125,7 +125,7 @@ async def test_different_scopes_get_different_turn_ids(store_db):
 
 @pytest.mark.asyncio
 async def test_no_hook_degrades_to_empty_string(store_db):
-    messages = [HumanMessage("no hook")]
+    messages: list[BaseMessage] = [HumanMessage("no hook")]
 
     await store_core.add_messages("sess", messages)
 

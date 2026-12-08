@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from robyn import Request
 
 from config.features import GATEWAY
 from server.trigger import auth
@@ -70,7 +72,8 @@ def test_health_is_exempt_from_the_strict_mode_token_but_not_from_an_invalid_one
 
 
 def test_the_route_answers_200_ok() -> None:
-    response = asyncio.run(health_route.health_handler(_FakeRequest()))
+    # health_handler ignores the request; cast the minimal stub at Robyn's boundary.
+    response = asyncio.run(health_route.health_handler(cast(Request, _FakeRequest())))
 
     assert response.status_code == 200
     body = str(response.description)

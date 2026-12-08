@@ -56,11 +56,12 @@ class _RecordingStreamAgent:
 
     def __init__(self, chunks_per_call):
         self._per_call = list(chunks_per_call)
-        self.inputs: list[dict] = []
+        self.inputs: list[Any] = []
         self.calls = 0
 
     def astream(self, *args, **kwargs):
         self.calls += 1
+        # HITL resume passes a Command; continuation passes a state dict.
         self.inputs.append(kwargs.get("input") or (args[0] if args else None))
         chunks = self._per_call.pop(0) if self._per_call else []
         return _source(chunks)

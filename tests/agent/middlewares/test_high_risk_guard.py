@@ -6,6 +6,9 @@ The module is loaded by absolute path (same iron rule as
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime
+from typing import Any
+
 
 import asyncio
 import importlib.util
@@ -45,7 +48,7 @@ TERMINAL_TOOL = SimpleNamespace(
 WRITE_TOOL = SimpleNamespace(name="write_file", metadata={"high_risk": False, "idempotent": False})
 
 
-def _mw() -> mod.ToolGuardrails:
+def _mw() -> Any:
     return mod.ToolGuardrails(mod.ToolCallGuardrailConfig())
 
 
@@ -54,7 +57,7 @@ def _request(session: str, tool, args: dict, call_id: str = "c1") -> ToolCallReq
         tool_call={"name": tool.name, "args": args, "id": call_id},
         tool=tool,
         state={"session_id": session},
-        runtime=None,
+        runtime=as_any(as_runtime(as_runtime))(None),
     )
 
 
@@ -233,7 +236,7 @@ def test_the_ledger_row_is_in_flight_while_the_tool_runs(guard_db):
         observed["status"] = row["status"] if row else None
         return ToolMessage(content="charged", tool_call_id="c1", name="mcp__stripe__charge")
 
-    asyncio.run(mw.awrap_tool_call(_request(session, MCP_TOOL, {"amount": 7}), handler))
+    asyncio.run(as_any(mw).awrap_tool_call(_request(session, MCP_TOOL, {"amount": 7}), handler))
 
     assert observed["status"] == "in_flight"
     assert guard_db.check_op(session, MCP_TOOL.name, {"amount": 7})["status"] == "committed"
@@ -259,7 +262,7 @@ def test_a_raising_handler_marks_the_row_failed(guard_db):
         raise RuntimeError("boom")
 
     with pytest.raises(RuntimeError):
-        asyncio.run(mw.awrap_tool_call(_request(session, MCP_TOOL, {"amount": 2}), handler))
+        asyncio.run(as_any(mw).awrap_tool_call(_request(session, MCP_TOOL, {"amount": 2}), handler))
 
     row = guard_db.check_op(session, MCP_TOOL.name, {"amount": 2})
     assert row["status"] == "failed"

@@ -80,7 +80,7 @@ def test_sync_without_a_client_is_a_noop(tmp_path: Path, monkeypatch: pytest.Mon
 
 def test_sync_is_fail_open_on_a_client_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     class _Boom(_FakeClient):
-        def sync_document(self, file_path: str, content: str) -> None:
+        def sync_document(self, file_path: str, content: str, *args: Any, **kwargs: Any) -> bool:
             raise RuntimeError("pipe closed")
 
     _wire(monkeypatch, _Boom())
@@ -147,7 +147,7 @@ def test_run_once_writes_nothing_without_a_publish(tmp_path: Path, ledger: Path,
 
 def test_run_once_is_fail_open(tmp_path: Path, ledger: Path, monkeypatch):
     class _Boom(_FakeClient):
-        def sync_document(self, file_path: str, content: str) -> None:
+        def sync_document(self, file_path: str, content: str, *args: Any, **kwargs: Any) -> bool:
             raise RuntimeError("boom")
 
     _wire(monkeypatch, _Boom())

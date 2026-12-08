@@ -1,6 +1,8 @@
 """The agent-facing high_risk_guard tool: keyword + ledger management."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import not_none
+from tests.agent.tools._helpers import meta
 
 import pytest
 
@@ -20,7 +22,7 @@ def _guard_db(tmp_path, monkeypatch):
 
 def test_add_list_and_remove_a_keyword():
     tool = build_high_risk_guard_tool()
-    assert tool.metadata["high_risk"] is False
+    assert meta(tool)["high_risk"] is False
 
     added = tool.invoke({"action": "add_keyword", "keyword": "deploy_prod", "session_id": SESSION})
     assert "registered" in added, added
@@ -54,7 +56,7 @@ def test_set_policy_and_reset():
     default_store().mark_executed(SESSION, "deploy", "done")
     out = tool.invoke({"action": "reset_keyword", "keyword": "deploy", "session_id": SESSION})
     assert "reset" in out
-    assert default_store().get_keyword(SESSION, "deploy")["executed"] is False
+    assert not_none(default_store().get_keyword(SESSION, "deploy"))["executed"] is False
 
 
 def test_register_list_and_remove_an_operation():
@@ -191,14 +193,14 @@ def test_a_child_may_reset_only_a_keyword_it_was_approved_for():
 
     refused = tool.invoke({"action": "reset_keyword", "keyword": "deploy", "session_id": CHILD})
     assert refused.startswith("Error:")
-    assert default_store().get_keyword(SESSION, "deploy")["executed"] is True
+    assert not_none(default_store().get_keyword(SESSION, "deploy"))["executed"] is True
 
     state_register_mem.set_state(
         CHILD, StateKey.KEYWORD_APPROVALS, [{"keyword": "deploy", "tool": "terminal"}]
     )
     allowed = tool.invoke({"action": "reset_keyword", "keyword": "deploy", "session_id": CHILD})
     assert "reset" in allowed
-    assert default_store().get_keyword(SESSION, "deploy")["executed"] is False
+    assert not_none(default_store().get_keyword(SESSION, "deploy"))["executed"] is False
 
 
 def test_a_child_cannot_delete_a_ledger_row():

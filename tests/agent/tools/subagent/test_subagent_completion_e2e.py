@@ -279,6 +279,7 @@ def _assert_completion_carrier(
     msg: BaseMessage, label: str, status: str, run_id: str, check_status: bool = True
 ) -> None:
     assert isinstance(msg, HumanMessage)
+    assert isinstance(msg.content, str)
     assert msg.content.startswith(f"[subagent:{label} {status}]")
     meta = _meta_of(msg)
     assert meta.get("internal") is True
@@ -522,6 +523,7 @@ async def test_failed_run_notifies_parent(e2e_env):
     item = items[0]
     assert item.consumed is True
     _assert_completion_carrier(item.message, "worker-f", "failed", run.run_id)
+    assert isinstance(item.message.content, str)
     assert item.message.content.endswith("partial output before crash")
 
     row = await e2e_env.store.get(run.run_id)
@@ -556,6 +558,7 @@ async def test_busy_parent_without_websocket_reaches_steering(e2e_env):
         item = items[0]
         assert item.consumed is True
         _assert_completion_carrier(item.message, "worker-headless", "completed", run.run_id)
+        assert isinstance(item.message.content, str)
         assert item.message.content.endswith("headless result")
         row = await e2e_env.store.get(run.run_id)
         assert row is not None and row.status == PendingInjectionStatus.CONSUMED
@@ -595,6 +598,7 @@ async def test_crash_recovery_no_loss_no_dup(tmp_path):
     items = await fresh.drain(sid)
     assert len(items) == 1 and items[0].consumed is True
     row = await fresh.store.get("run-crash-1")
+    assert row is not None
     assert row.status == PendingInjectionStatus.CONSUMED
 
     # Exactly once: no second delivery, and consumed rows are never revived.

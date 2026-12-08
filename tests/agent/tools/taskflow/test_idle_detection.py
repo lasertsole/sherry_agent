@@ -16,6 +16,7 @@ Child liveness is injected by monkeypatching the call-time-imported registry
 queries/helpers, so the real registry memory is never required.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import time
 from pathlib import Path
 
@@ -80,7 +81,7 @@ async def test_summary_shows_active_waiting(isolated_db: Path):
     """A WAITING flow inside the timeout renders an active wait_status line."""
     await _create_waiting("flow-1", hours_ago=_RECENT_HOURS)
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "wait_status: active" in out
     assert "to timeout" in out
@@ -92,7 +93,7 @@ async def test_summary_shows_stale(isolated_db: Path):
     """A WAITING flow past the timeout renders the STALE wait_status line."""
     await _create_waiting("flow-1", hours_ago=_STALE_HOURS)
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "wait_status: STALE" in out
     assert "timeout=24h" in out
@@ -104,7 +105,7 @@ async def test_summary_no_wait_payload(isolated_db: Path):
     """A flow without a wait payload renders no wait_status line at all."""
     await store_sqlite.create_flow("flow-1", _make_state("plain"), session_id=_SESSION)
 
-    out = await taskflow_summary.coroutine(session_id=_SESSION, flow_id="flow-1")
+    out = await tool_coroutine(taskflow_summary)(session_id=_SESSION, flow_id="flow-1")
 
     assert "wait: (none)" in out
     assert "wait_status" not in out

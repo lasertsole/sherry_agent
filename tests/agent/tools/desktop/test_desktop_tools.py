@@ -1,6 +1,9 @@
 """CUA desktop tool: opt-in gating, verb dispatch, approval and backend fallback."""
 
 from __future__ import annotations
+from tests.agent.tools._helpers import json_schema
+from tests.agent.tools._helpers import meta
+from collections.abc import Iterator
 
 import struct
 from typing import Any
@@ -93,7 +96,7 @@ class FakeBackend(DesktopBackend):
 
 
 @pytest.fixture()
-def fake_backend() -> FakeBackend:
+def fake_backend() -> Iterator[FakeBackend]:
     instance = FakeBackend()
     set_backend(instance)
     yield instance
@@ -134,8 +137,8 @@ def test_schema_and_metadata() -> None:
     assert len(tools) == 1
     tool = tools[0]
     assert tool.name == "desktop"
-    assert tool.metadata["scope"] == "main_only"
-    assert set(tool.args_schema.model_json_schema()["properties"]["action"]["enum"]) == set(
+    assert meta(tool)["scope"] == "main_only"
+    assert set(json_schema(tool.args_schema)["properties"]["action"]["enum"]) == set(
         DESKTOP_ACTIONS
     )
 

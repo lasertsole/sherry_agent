@@ -7,6 +7,7 @@ Both doors are pinned — the automatic wave inside ``taskflow_resume`` and the
 manual ``taskflow_dispatch`` batch.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 from pathlib import Path
 
 import pytest
@@ -41,7 +42,7 @@ async def _seed_fanout(flow_id: str, count: int) -> None:
     steps = [_step("step-root", "dispatched", child=_ROOT_CHILD)]
     for index in range(1, count + 1):
         steps.append(_step(f"step-{index}", "blocked", depends_on=["step-root"]))
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="partial failure probe",
@@ -67,7 +68,7 @@ async def test_auto_wave_persists_the_survivors_and_names_the_rest(isolated_db: 
 
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake)
 
-    out = await taskflow_resume.coroutine(
+    out = await tool_coroutine(taskflow_resume)(
         flow_id="flow-pf",
         child_session_key=_ROOT_CHILD,
         result="root done",
@@ -99,7 +100,7 @@ async def test_auto_wave_persists_the_survivors_and_names_the_rest(isolated_db: 
 
 async def _seed_ready(flow_id: str, count: int) -> None:
     steps = [_step(f"step-{index}", "ready") for index in range(1, count + 1)]
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description="manual batch probe",
@@ -124,7 +125,7 @@ async def test_manual_batch_persists_the_survivors_and_names_the_rest(
 
     monkeypatch.setattr(_dispatch, "dispatch_child", _fake)
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-pf2",
         step_ids=["step-1", "step-2", "step-3", "step-4", "step-5"],
         session_id=_SESSION,
@@ -156,7 +157,7 @@ async def test_an_all_failed_wave_reports_every_id_and_marks_them_retryable(
     before = await store_sqlite.get_flow("flow-pf3", _SESSION)
     assert before is not None
 
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-pf3", step_ids=["step-1", "step-2"], session_id=_SESSION
     )
 
@@ -182,7 +183,7 @@ async def test_a_successful_retry_clears_the_failed_spawn_marker(isolated_db: Pa
         raise RuntimeError("registry down")
 
     monkeypatch.setattr(_dispatch, "dispatch_child", _fail)
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-pf4", step_ids=["step-1"], session_id=_SESSION
     )
     assert out.startswith("Error:"), out
@@ -194,7 +195,7 @@ async def test_a_successful_retry_clears_the_failed_spawn_marker(isolated_db: Pa
         return "agent:auto:subagent:retried"
 
     monkeypatch.setattr(_dispatch, "dispatch_child", _ok)
-    out = await taskflow_dispatch.coroutine(
+    out = await tool_coroutine(taskflow_dispatch)(
         flow_id="flow-pf4", step_ids=["step-1"], session_id=_SESSION
     )
     assert out.startswith("TaskFlow steps dispatched"), out

@@ -1,6 +1,7 @@
 """taskflow_cancel: file rollback runs only after a winning CAS."""
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 from typing import Any
 
@@ -38,12 +39,13 @@ async def test_cancel_rolls_back_by_default(isolated_db, monkeypatch):
     monkeypatch.setattr("agent.tools.taskflow.tools._rollback.rollback_flow_files", fake_rollback)
     created = await store_sqlite.create_flow("flow-rb-1", _state(_MARKER), session_id="s1")
 
-    out = await taskflow_cancel.coroutine(flow_id="flow-rb-1", session_id="s1", reason="stop")
+    out = await tool_coroutine(taskflow_cancel)(flow_id="flow-rb-1", session_id="s1", reason="stop")
 
     assert "status=cancelled" in out
     assert "files_rolled_back=1" in out and "files_removed=1" in out
     assert calls == [("flow-rb-1", "s1", _MARKER)]
     flow = await store_sqlite.get_flow("flow-rb-1", "s1")
+    assert flow is not None
     assert flow["state"]["start_checkpoint"] == _MARKER
     assert flow["expected_revision"] == created["expected_revision"] + 1
 
@@ -58,7 +60,7 @@ async def test_cancel_with_rollback_files_false_keeps_files(isolated_db, monkeyp
     monkeypatch.setattr("agent.tools.taskflow.tools._rollback.rollback_flow_files", fake_rollback)
     await store_sqlite.create_flow("flow-rb-2", _state(_MARKER), session_id="s1")
 
-    out = await taskflow_cancel.coroutine(
+    out = await tool_coroutine(taskflow_cancel)(
         flow_id="flow-rb-2", session_id="s1", rollback_files=False
     )
 
@@ -77,7 +79,7 @@ async def test_conflicting_cancel_does_not_roll_back(isolated_db, monkeypatch):
     monkeypatch.setattr("agent.tools.taskflow.tools._rollback.rollback_flow_files", fake_rollback)
     await store_sqlite.create_flow("flow-rb-3", _state(_MARKER), session_id="s1")
 
-    out = await taskflow_cancel.coroutine(
+    out = await tool_coroutine(taskflow_cancel)(
         flow_id="flow-rb-3", session_id="s1", expected_revision=999
     )
 
@@ -93,7 +95,7 @@ async def test_rollback_exception_does_not_fail_cancel(isolated_db, monkeypatch)
     monkeypatch.setattr("agent.tools.taskflow.tools._rollback.rollback_flow_files", broken_rollback)
     await store_sqlite.create_flow("flow-rb-4", _state(_MARKER), session_id="s1")
 
-    out = await taskflow_cancel.coroutine(flow_id="flow-rb-4", session_id="s1")
+    out = await tool_coroutine(taskflow_cancel)(flow_id="flow-rb-4", session_id="s1")
 
     assert "status=cancelled" in out
     assert "file_rollback_skipped=error:RuntimeError" in out
@@ -109,10 +111,11 @@ async def test_create_stamps_flow_start_checkpoint(isolated_db, monkeypatch):
 
     monkeypatch.setattr("agent.tools.pub_base.shadow_git.flow_checkpoint", fake_checkpoint)
 
-    out = await taskflow_create.coroutine(
+    out = await tool_coroutine(taskflow_create)(
         flow_id="flow-rb-5", description="stamped", session_id="s1"
     )
 
     assert "revision=" in out
     flow = await store_sqlite.get_flow("flow-rb-5", "s1")
+    assert flow is not None
     assert flow["state"]["start_checkpoint"] == marker

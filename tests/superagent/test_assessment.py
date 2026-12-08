@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+
 from superagent.app.assessment import MasterAssessor, assessment_outcome
 from superagent.app.delivery import AgentDelivery, DeliveryRequirements
 from superagent.app.sessions import hitl_report
@@ -39,7 +41,7 @@ def build():
         {"engine": engine, "policy": lambda self: settings_policy(policy_settings(), "github")},
     )()
     effects = FakeEffects()
-    return MasterAssessor(host, effects), engine, effects, trigger
+    return MasterAssessor(cast("Any", host), effects), engine, effects, trigger
 
 
 def test_request_caches_context_and_releases() -> None:

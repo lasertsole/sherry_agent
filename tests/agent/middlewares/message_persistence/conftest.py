@@ -1,6 +1,8 @@
 """Shared DB isolation fixtures for the message-persistence tests."""
 
 from __future__ import annotations
+from collections.abc import Iterator
+
 
 import uuid
 
@@ -21,7 +23,7 @@ def isolated_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def sid(request: pytest.FixtureRequest) -> str:
+def sid(request: pytest.FixtureRequest) -> Iterator[str]:
     value = "msg-persist-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
     yield value
     state_register_mem.clear_session(value)

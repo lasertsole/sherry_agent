@@ -1,5 +1,7 @@
 """Module tests for agent/middlewares/iteration_budget/core.py — IterationBudget."""
 
+from tests.agent.middlewares._typing import as_any, as_state
+
 import pytest
 from unittest.mock import MagicMock, patch
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -43,13 +45,13 @@ class TestIterationBudget:
     def test_get_session_id(self):
         ib = self._make_middleware()
         state = self._make_state("s1")
-        assert ib._get_session_id(state) == "s1"
+        assert ib._get_session_id(as_state(state)) == "s1"
 
     def test_get_session_id_empty_raises(self):
         ib = self._make_middleware()
         state = {"session_id": "  "}
         with pytest.raises(RuntimeError, match="session_id is required"):
-            ib._get_session_id(state)
+            ib._get_session_id(as_state(state))
 
     def test_consume_within_budget(self, fresh_state_register):
         ib = self._make_middleware(max_iterations=3)
@@ -88,7 +90,7 @@ class TestIterationBudget:
             ib._consume("s1")
             # Reset via before_agent
             state = self._make_state("s1")
-            ib._before_agent_impl(state)
+            ib._before_agent_impl(as_state(state))
             assert ib._remaining("s1") == 3
 
     def test_wrap_model_call_within_budget(self, fresh_state_register):
@@ -112,7 +114,10 @@ class TestIterationBudget:
             ib._consume("s1")
             result = ib._wrap_model_call_impl(request)
             assert result is not None
-            assert "exhausted" in result.content.lower() or "budget" in result.content.lower()
+            assert (
+                "exhausted" in as_any(result.content).lower()
+                or "budget" in as_any(result.content).lower()
+            )
 
     def test_tool_calls_make_no_budget_hook(self):
         """A tool-call pair costs ONE unit: only the AIMessage-producing model call."""
@@ -132,7 +137,7 @@ class TestIterationBudget:
             state = self._make_state("s1")
             # A pending user message / system reminder in state costs nothing on
             # its own; only the model call that follows it does.
-            state["messages"] = [HumanMessage(content="hello")]
+            as_any(state)["messages"] = [HumanMessage(content="hello")]
             assert ib._remaining("s1") == 2
 
             request = MagicMock()
@@ -141,7 +146,7 @@ class TestIterationBudget:
             assert ib._remaining("s1") == 1
 
             # The ToolMessage result is free; the next model call pays.
-            state["messages"] = [ToolMessage(content="tool result", tool_call_id="c1")]
+            as_any(state)["messages"] = [ToolMessage(content="tool result", tool_call_id="c1")]
             assert ib._remaining("s1") == 1
             assert ib._wrap_model_call_impl(request) is None  # model call 2
             assert ib._remaining("s1") == 0
@@ -172,7 +177,7 @@ class TestIterationBudget:
         with patch(
             "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
-            ib._before_agent_impl({"session_id": "s1"})
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
             assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 2
             assert ib._consume("s1") is True
             assert ib._consume("s1") is True
@@ -180,7 +185,7 @@ class TestIterationBudget:
 
             # The same process-level instance serves another session with the
             # static fallback; the two counters do not leak into each other.
-            ib._before_agent_impl({"session_id": "s2"})
+            ib._before_agent_impl(as_state({"session_id": "s2"}))
             assert fresh_state_register.get_state("s2", ib._BUDGET_KEY) == 5
             assert ib._consume("s2") is True
 
@@ -194,7 +199,7 @@ class TestIterationBudget:
         with patch(
             "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
-            ib._before_agent_impl({"session_id": "s1"})
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
             assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 3
 
     def test_a_nonpositive_resolution_keeps_the_static_cap(self, fresh_state_register):
@@ -204,5 +209,5 @@ class TestIterationBudget:
         with patch(
             "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
-            ib._before_agent_impl({"session_id": "s1"})
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
             assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 4

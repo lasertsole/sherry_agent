@@ -216,7 +216,6 @@ ignore = [
     # channels/, plugins/, runtime/, models/ and agent/ were removed on
     # 2026-12-08 (zero diagnostics); tests/ is the last product-level blind
     # spot and has a separate burn-down plan (TODO/计划_测试类型债清理_20261208.md).
-    "tests",
     "skills",
     "docs",
     "vendor",

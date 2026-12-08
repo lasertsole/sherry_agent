@@ -7,6 +7,8 @@ reads several images cannot accumulate unbounded media history.
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any
+
 
 import asyncio
 import base64
@@ -77,7 +79,7 @@ class TestPureProjection:
         budget(10_000)
         messages = [_human(f"turn {i}", [100]) for i in range(3)]
 
-        assert project_media_budget(messages) is messages
+        assert project_media_budget(as_any(messages)) is messages
         assert all(_types(message) == ["text", "image_url"] for message in messages)
 
     def test_oversized_older_image_is_dropped_newest_first(self, budget):
@@ -103,7 +105,7 @@ class TestPureProjection:
         latest = _human("latest", [1000])
         messages = [old, latest]
 
-        projected = project_media_budget(messages)
+        projected = project_media_budget(as_any(messages))
 
         assert "image_url" not in _types(projected[0])
         assert projected[1] is latest
@@ -167,16 +169,18 @@ class TestPureProjection:
 
 class TestMiddleware:
     def _request(self, messages: list) -> ModelRequest:
-        return ModelRequest(model=_SentinelModel(), messages=messages)
+        return ModelRequest(model=as_any(_SentinelModel)(), messages=messages)
 
     def test_request_override_leaves_the_original_request_untouched(self, budget):
         budget(50, preserve=False)
         request = self._request([AIMessage(content="done"), _human("old", [100])])
 
-        projected = MediaBudgetProjectionMiddleware().wrap_model_call(request, lambda inner: inner)
+        projected = MediaBudgetProjectionMiddleware().wrap_model_call(
+            request, as_any(lambda inner: inner)
+        )
 
         assert projected is not request
-        assert "media budget" in _texts(projected.messages[1])
+        assert "media budget" in _texts(as_any(projected).messages[1])
         assert _types(request.messages[1]) == ["text", "image_url"]
 
     def test_request_is_returned_unchanged_when_nothing_is_dropped(self, budget):
@@ -184,7 +188,7 @@ class TestMiddleware:
         request = self._request([_human("hi", [10])])
 
         assert (
-            MediaBudgetProjectionMiddleware().wrap_model_call(request, lambda inner: inner)
+            MediaBudgetProjectionMiddleware().wrap_model_call(request, as_any(lambda inner: inner))
             is request
         )
 
@@ -193,10 +197,12 @@ class TestMiddleware:
         monkeypatch.setitem(MEDIA_PIPELINE, "main_llm_native_multimodal", "false")
         request = self._request([_human("hi", [10])])
 
-        projected = MediaBudgetProjectionMiddleware().wrap_model_call(request, lambda inner: inner)
+        projected = MediaBudgetProjectionMiddleware().wrap_model_call(
+            request, as_any(lambda inner: inner)
+        )
 
-        assert "image_url" not in _types(projected.messages[0])
-        assert "media budget" in _texts(projected.messages[0])
+        assert "image_url" not in _types(as_any(projected).messages[0])
+        assert "media budget" in _texts(as_any(projected).messages[0])
 
     def test_awrap_model_call_projects_before_the_handler(self, budget):
         budget(50, preserve=False)
@@ -207,7 +213,7 @@ class TestMiddleware:
             seen.append(inner)
             return AIMessage(content="ok")
 
-        asyncio.run(MediaBudgetProjectionMiddleware().awrap_model_call(request, handler))
+        asyncio.run(MediaBudgetProjectionMiddleware().awrap_model_call(request, as_any(handler)))
 
         assert len(seen) == 1
         assert "image_url" not in _types(seen[0].messages[0])

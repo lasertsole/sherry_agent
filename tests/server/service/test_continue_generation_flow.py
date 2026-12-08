@@ -9,10 +9,13 @@ transcript moved on.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
+from typing import cast
 from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.messages import HumanMessage
+from pub.types.message import MultiModalMessage
 
 from agent.state_port import InterruptMarkerWrite
 from server.service import messages as messages_module
@@ -155,7 +158,8 @@ class TestTurnBoundaries:
         monkeypatch.setattr(messages_module.agent_core, "hold_agent", lambda _agent: None)
         _fresh_breakpoint["value"] = {"marker_id": "x"}
 
-        turn = _GenerateTurn(SESSION, messages=[HumanMessage("hi")])
+        messages = cast(Sequence[MultiModalMessage], [HumanMessage("hi")])
+        turn = _GenerateTurn(SESSION, messages=messages)
         assert "value" in _fresh_breakpoint, "constructing the turn must not touch the disk"
         await turn._prepare()
 

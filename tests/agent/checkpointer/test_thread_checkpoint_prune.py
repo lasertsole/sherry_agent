@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import aiosqlite
 import pytest
+from langchain_core.runnables import RunnableConfig
 
 import config
 from agent.checkpointer.async_sqlite_checkpointer import prune_session_checkpoints
@@ -152,7 +154,7 @@ def test_hitl_interrupt_resume_survives_pruning(tmp_path: Path, monkeypatch: pyt
     class _State(TypedDict):
         value: str
 
-    def _ask(_state: _State) -> dict:
+    def _ask(state: _State) -> dict[str, Any]:
         answer = interrupt({"question": "pick"})
         return {"value": str(answer)}
 
@@ -167,7 +169,7 @@ def test_hitl_interrupt_resume_survives_pruning(tmp_path: Path, monkeypatch: pyt
     with SqliteSaver.from_conn_string(str(db)) as saver:
         graph = graph_builder.compile(checkpointer=saver)
         thread = "t-hitl-prune"
-        config_ = {"configurable": {"thread_id": thread}}
+        config_: RunnableConfig = {"configurable": {"thread_id": thread}}
         first = graph.invoke({"value": ""}, config_)
         assert "__interrupt__" in first
 

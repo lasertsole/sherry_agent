@@ -16,6 +16,8 @@ This is deliberately the opposite split from the tool path (state = preview).
 """
 
 from __future__ import annotations
+from tests.agent.middlewares._typing import as_any, as_runtime, as_state
+
 
 from pathlib import Path
 from typing import Any
@@ -76,7 +78,7 @@ def _request(messages: list[Any], session_id: str) -> ModelRequest:
     return ModelRequest(
         model=_StubModel(),  # type: ignore[arg-type]
         messages=list(messages),
-        state=_state(session_id, list(messages)),
+        state=as_any(as_state(_state))(session_id, list(messages)),
     )
 
 
@@ -101,7 +103,9 @@ def _async_recording_handler() -> tuple[dict[str, Any], Any]:
 
 
 def _tagged(session_id: str, middleware: ContextEvictionMiddleware, **kwargs: Any) -> HumanMessage:
-    update = middleware.before_model(_state(session_id, [_big_human(**kwargs)]), None)
+    update = middleware.before_model(
+        as_any(as_state(_state))(session_id, [_big_human(**kwargs)]), as_runtime(None)
+    )
     assert update is not None
     return update["messages"][0]
 
@@ -111,9 +115,11 @@ def _evicted_path(message: HumanMessage) -> Path:
 
 
 def _row_count(session_id: str) -> int:
-    row = store_core._db.execute(
-        "SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,)
-    ).fetchone()
+    row = (
+        as_any(store_core._db)
+        .execute("SELECT COUNT(*) FROM messages WHERE session_id = ?", (session_id,))
+        .fetchone()
+    )
     return int(row[0])
 
 
@@ -129,7 +135,12 @@ class TestTaggingGate:
     def test_at_threshold_is_not_tagged(self, isolated_db, isolated_sessions, sid):
         middleware = ContextEvictionMiddleware()
 
-        assert middleware.before_model(_state(sid, [_big_human(extra=0)]), None) is None
+        assert (
+            middleware.before_model(
+                as_any(as_state(_state))(sid, [_big_human(extra=0)]), as_runtime(None)
+            )
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_one_over_is_tagged_and_returns_a_partial_update(
@@ -138,7 +149,9 @@ class TestTaggingGate:
         middleware = ContextEvictionMiddleware()
         original = _big_human()
 
-        update = middleware.before_model(_state(sid, [original]), None)
+        update = middleware.before_model(
+            as_any(as_state(_state))(sid, [original]), as_runtime(None)
+        )
 
         assert update is not None and set(update) == {"messages"}
         tagged = update["messages"][0]
@@ -155,20 +168,26 @@ class TestTaggingGate:
         middleware = ContextEvictionMiddleware()
         messages = [_big_human(), AIMessage(content="ack")]
 
-        assert middleware.before_model(_state(sid, messages), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(sid, messages), as_runtime(None))
+            is None
+        )
 
     def test_empty_and_malformed_states_return_none(self, isolated_db, isolated_sessions, sid):
         middleware = ContextEvictionMiddleware()
 
-        assert middleware.before_model(_state(sid, []), None) is None
-        assert middleware.before_model({"session_id": sid}, None) is None
-        assert middleware.before_model("not-a-state", None) is None
+        assert middleware.before_model(as_any(as_state(_state))(sid, []), as_runtime(None)) is None
+        assert middleware.before_model(as_state({"session_id": sid}), as_runtime(None)) is None
+        assert middleware.before_model(as_state("not-a-state"), as_runtime(None)) is None
 
     def test_disabled_flag_skips_tagging(self, isolated_db, isolated_sessions, sid, monkeypatch):
         monkeypatch.setitem(TOOL_RESULT_EVICTION, "human_evict_enabled", False)
         middleware = ContextEvictionMiddleware()
 
-        assert middleware.before_model(_state(sid, [_big_human()]), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(sid, [_big_human()]), as_runtime(None))
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_already_tagged_is_idempotent(self, isolated_db, isolated_sessions, sid):
@@ -176,7 +195,7 @@ class TestTaggingGate:
         tagged = _tagged(sid, middleware)
         evicted_dir = _evicted_path(tagged).parent
 
-        update = middleware.before_model(_state(sid, [tagged]), None)
+        update = middleware.before_model(as_any(as_state(_state))(sid, [tagged]), as_runtime(None))
 
         assert update is None
         assert len(list(evicted_dir.iterdir())) == 1
@@ -196,7 +215,7 @@ class TestTaggingGate:
         text = "u" * (THRESHOLD + 1)
         message = HumanMessage(content=text, id="h1", metadata={"origin": "user"})
 
-        update = middleware.before_model(_state(sid, [message]), None)
+        update = middleware.before_model(as_any(as_state(_state))(sid, [message]), as_runtime(None))
 
         assert update is not None
         tagged = update["messages"][0]
@@ -208,7 +227,10 @@ class TestTaggingGate:
         middleware = ContextEvictionMiddleware()
         reminder = _big_human(metadata=system_reminder_metadata("todo_block"))
 
-        assert middleware.before_model(_state(sid, [reminder]), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(sid, [reminder]), as_runtime(None))
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_other_injected_carrier_is_never_tagged(self, isolated_db, isolated_sessions, sid):
@@ -217,27 +239,41 @@ class TestTaggingGate:
             metadata={"origin": "project_dir", "internal": True, "provenance": "workspace_notice"}
         )
 
-        assert middleware.before_model(_state(sid, [notice]), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(sid, [notice]), as_runtime(None))
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_message_without_user_origin_is_never_tagged(self, isolated_db, isolated_sessions, sid):
         middleware = ContextEvictionMiddleware()
         untagged = _big_human(metadata={})
 
-        assert middleware.before_model(_state(sid, [untagged]), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(sid, [untagged]), as_runtime(None))
+            is None
+        )
         assert not (isolated_sessions / sid).exists()
 
     def test_missing_session_id_returns_none(self, isolated_db, isolated_sessions):
         middleware = ContextEvictionMiddleware()
         messages = [_big_human()]
 
-        assert middleware.before_model({"messages": messages}, None) is None
+        assert (
+            middleware.before_model(
+                {"messages": as_any(as_state(as_state))(messages)}, as_runtime(None)
+            )
+            is None
+        )
 
     @pytest.mark.parametrize("bad", ["..", "a/b", "a\\b", "../escape"])
     def test_unsafe_session_segment_skips_every_write(self, isolated_db, isolated_sessions, bad):
         middleware = ContextEvictionMiddleware()
 
-        assert middleware.before_model(_state(bad, [_big_human()]), None) is None
+        assert (
+            middleware.before_model(as_any(as_state(_state))(bad, [_big_human()]), as_runtime(None))
+            is None
+        )
         assert not isolated_sessions.exists() or not any(isolated_sessions.rglob("*"))
 
     @pytest.mark.asyncio
@@ -247,7 +283,9 @@ class TestTaggingGate:
         middleware = ContextEvictionMiddleware()
         original = _big_human()
 
-        update = await middleware.abefore_model(_state(sid, [original]), None)
+        update = await middleware.abefore_model(
+            as_any(as_state(_state))(sid, [original]), as_runtime(None)
+        )
 
         assert update is not None
         assert update["messages"][0].content == original.content
@@ -260,15 +298,17 @@ class TestReducerInPlace:
     ):
         middleware = ContextEvictionMiddleware()
         original = _big_human()
-        update = middleware.before_model(_state(sid, [original]), None)
+        update = middleware.before_model(
+            as_any(as_state(_state))(sid, [original]), as_runtime(None)
+        )
         assert update is not None
 
         merged = add_messages([original], update["messages"])
 
-        assert len(merged) == 1
-        assert merged[0].id == "h1"
-        assert merged[0].content == original.content
-        assert merged[0].additional_kwargs[EVICTED_TO_KEY] == str(
+        assert len(as_any(merged)) == 1
+        assert as_any(merged)[0].id == "h1"
+        assert as_any(merged)[0].content == original.content
+        assert as_any(merged)[0].additional_kwargs[EVICTED_TO_KEY] == str(
             _evicted_path(update["messages"][0])
         )
 
@@ -276,15 +316,17 @@ class TestReducerInPlace:
         middleware = ContextEvictionMiddleware()
         earlier = AIMessage(content="previous", id="a0")
         original = _big_human()
-        update = middleware.before_model(_state(sid, [earlier, original]), None)
+        update = middleware.before_model(
+            as_any(as_state(_state))(sid, [earlier, original]), as_runtime(None)
+        )
         assert update is not None and len(update["messages"]) == 1
         assert not any(isinstance(message, RemoveMessage) for message in update["messages"])
 
         merged = add_messages([earlier, original], update["messages"])
 
-        assert [message.id for message in merged] == ["a0", "h1"]
-        assert merged[0] is earlier
-        assert merged[1].content == original.content
+        assert [as_any(message).id for message in merged] == ["a0", "h1"]
+        assert as_any(merged)[0] is earlier
+        assert as_any(merged)[1].content == original.content
 
 
 class TestThreeStateAndPersistence:
@@ -294,7 +336,7 @@ class TestThreeStateAndPersistence:
         original = _big_human()
         tagged = _tagged(sid, middleware)
 
-        persistence.after_model(_state(sid, [tagged]), None)
+        persistence.after_model(as_any(as_state(_state))(sid, [tagged]), None)
 
         # state: full text + tag.
         assert tagged.content == original.content
@@ -312,8 +354,8 @@ class TestThreeStateAndPersistence:
         tagged = _tagged(sid, middleware)
         state = _state(sid, [tagged])
 
-        persistence.after_model(state, None)
-        persistence.after_model(state, None)
+        persistence.after_model(as_state(state), None)
+        persistence.after_model(as_state(state), None)
 
         assert _row_count(sid) == 1
 
@@ -328,9 +370,11 @@ class TestThreeStateAndPersistence:
         needle = "NEEDLETOKEN"
         text = needle + " " + _fill(THRESHOLD + 1 - len(needle) - 1)
         original = HumanMessage(content=text, id="h1", metadata={"origin": "user"})
-        update = middleware.before_model(_state(sid, [original]), None)
+        update = middleware.before_model(
+            as_any(as_state(_state))(sid, [original]), as_runtime(None)
+        )
         assert update is not None
-        persistence.after_model(_state(sid, [update["messages"][0]]), None)
+        persistence.after_model(as_any(as_state(_state))(sid, [update["messages"][0]]), None)
 
         matches = search_messages(needle, sid)
 

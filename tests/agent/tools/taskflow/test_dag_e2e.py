@@ -31,6 +31,7 @@ session-scoped board. They share the same two fake seams, plus a frozen
 clock for the deadline math, so no test depends on wall-clock time.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import importlib
 import sys
@@ -200,19 +201,19 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
 
     async def phase1() -> dict[str, str]:
         # Given a fresh flow
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id=FLOW, description="dag e2e"
         )
         assert "revision=1" in out
 
         # When A is dispatched
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW, task=TASK_A, session_id=_SESSION
         )
         assert "step-1" in out and "dispatched" in out
 
         # And B is registered while its dependency (step-1) is not done
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW, task=TASK_B, depends_on=["step-1"], session_id=_SESSION
         )
         # Then B is blocked and NOT spawned (only A's single spawn so far)
@@ -221,7 +222,7 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
         assert len(dispatched) == 1, "a blocked step must not spawn a child"
 
         # And an independent C is dispatched (parallel work)
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW, task=TASK_C, session_id=_SESSION
         )
         assert "step-3" in out and "dispatched" in out
@@ -236,7 +237,7 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
         }
 
         # When A's result is injected with auto-dispatch opted out
-        out = await tools["taskflow_resume"].coroutine(
+        out = await tool_coroutine(tools["taskflow_resume"])(
             session_id=_SESSION,
             flow_id=FLOW,
             child_session_key=CHILD_A,
@@ -258,7 +259,7 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
         }
 
         # When the unlocked step is dispatched explicitly
-        out = await tools["taskflow_dispatch"].coroutine(
+        out = await tool_coroutine(tools["taskflow_dispatch"])(
             flow_id=FLOW, step_ids=["step-2"], session_id=_SESSION
         )
         # Then it spawns (count -> 3) and becomes dispatched
@@ -291,7 +292,7 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
         assert _capture_statuses(flow) == pre_restart, "DAG state must survive a restart"
 
         # When wait_all runs with the fake liveness flipping live -> settled
-        out = await tools["taskflow_wait_all"].coroutine(
+        out = await tool_coroutine(tools["taskflow_wait_all"])(
             session_id=_SESSION, flow_id=FLOW, timeout_seconds=5.0, poll_interval_seconds=0.01
         )
         # Then both dispatched steps are reported settled after at least one poll
@@ -302,7 +303,7 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
 
         # When both remaining child results are injected
         for child_key, result in ((CHILD_B, "aggregated"), (CHILD_C, "report written")):
-            out = await tools["taskflow_resume"].coroutine(
+            out = await tool_coroutine(tools["taskflow_resume"])(
                 session_id=_SESSION, flow_id=FLOW, child_session_key=child_key, result=result
             )
             assert "TaskFlow resumed" in out, out
@@ -320,13 +321,13 @@ def test_dag_e2e_parallel_flow_across_restart(isolated_db: Path, monkeypatch: py
         assert len(flow["state"]["results"]) == 3
 
         # When the flow is finished
-        out = await tools["taskflow_finish"].coroutine(
+        out = await tool_coroutine(tools["taskflow_finish"])(
             session_id=_SESSION, flow_id=FLOW, summary="dag complete"
         )
         assert "status=done" in out
 
         # Then the summary shows the step-status counts line
-        summary = await tools["taskflow_summary"].coroutine(session_id=_SESSION, flow_id=FLOW)
+        summary = await tool_coroutine(tools["taskflow_summary"])(session_id=_SESSION, flow_id=FLOW)
         assert (
             "step statuses: blocked=0 ready=0 dispatched=0 done=3 failed=0 skipped=0 cancelled=0"
             in summary
@@ -349,23 +350,23 @@ def test_dag_e2e_budget_set_resume_and_query(isolated_db: Path, monkeypatch: pyt
 
     async def scenario() -> None:
         # Given a fresh flow with a 50k token budget
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id=FLOW_BUDGET, description="budget e2e"
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_budget"].coroutine(
+        out = await tool_coroutine(tools["taskflow_budget"])(
             session_id=_SESSION, flow_id=FLOW_BUDGET, action="set", token_budget=50000
         )
         assert "Budget set: flow_id=flow-dag-budget, token_budget=50,000, revision=2" in out, out
 
         # And one dispatched step
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW_BUDGET, task="estimate cost", session_id=_SESSION
         )
         assert "step-1" in out and "dispatched" in out, out
 
         # When the child result is injected WITH its token usage
-        out = await tools["taskflow_resume"].coroutine(
+        out = await tool_coroutine(tools["taskflow_resume"])(
             session_id=_SESSION,
             flow_id=FLOW_BUDGET,
             child_session_key="agent:main:subagent:budget-a",
@@ -382,7 +383,7 @@ def test_dag_e2e_budget_set_resume_and_query(isolated_db: Path, monkeypatch: pyt
         assert flow["token_budget"] == 50000
 
         # And the budget query renders tokens, cost, remaining and status exactly
-        out = await tools["taskflow_budget"].coroutine(
+        out = await tool_coroutine(tools["taskflow_budget"])(
             session_id=_SESSION, flow_id=FLOW_BUDGET, action="query"
         )
         assert "  tokens: 7,000 / 50,000 (14.0%)" in out, out
@@ -405,7 +406,7 @@ def test_dag_e2e_deadline_not_overdue(isolated_db: Path, monkeypatch: pytest.Mon
 
     async def scenario() -> None:
         # When a flow is created with a 24h deadline
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION,
             flow_id=FLOW_DEADLINE,
             description="deadline e2e",
@@ -418,7 +419,7 @@ def test_dag_e2e_deadline_not_overdue(isolated_db: Path, monkeypatch: pytest.Mon
         assert flow["deadline_ts"] == frozen_now + 24 * 3600
 
         # And the summary renders the remaining hours
-        summary = await tools["taskflow_summary"].coroutine(
+        summary = await tool_coroutine(tools["taskflow_summary"])(
             session_id=_SESSION, flow_id=FLOW_DEADLINE
         )
         assert "deadline:" in summary, summary
@@ -443,15 +444,15 @@ def test_dag_e2e_progress_report_tracks_unlock(isolated_db: Path, monkeypatch: p
 
     async def scenario() -> None:
         # Given step-1 dispatched and step-2 blocked on it
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id=FLOW_PROGRESS, description="progress e2e"
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW_PROGRESS, task=TASK_A, session_id=_SESSION
         )
         assert "dispatched" in out, out
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW_PROGRESS,
             task=TASK_B,
             depends_on=["step-1"],
@@ -461,7 +462,7 @@ def test_dag_e2e_progress_report_tracks_unlock(isolated_db: Path, monkeypatch: p
 
         # When step-1's result is injected and step-2 unlocks (auto-dispatch
         # opted out: this scenario renders the progress of an UNSTARTED wave)
-        out = await tools["taskflow_resume"].coroutine(
+        out = await tool_coroutine(tools["taskflow_resume"])(
             session_id=_SESSION,
             flow_id=FLOW_PROGRESS,
             child_session_key=CHILD_A,
@@ -471,7 +472,9 @@ def test_dag_e2e_progress_report_tracks_unlock(isolated_db: Path, monkeypatch: p
         assert "unlocked=[step-2]" in out, out
 
         # Then the progress report renders completion, breakdown, next steps
-        out = await tools["taskflow_progress"].coroutine(session_id=_SESSION, flow_id=FLOW_PROGRESS)
+        out = await tool_coroutine(tools["taskflow_progress"])(
+            session_id=_SESSION, flow_id=FLOW_PROGRESS
+        )
         assert f"Progress Report: {FLOW_PROGRESS}" in out, out
         assert "  Status: running" in out, out
         assert "  Completion: 1/2 steps (50%)" in out, out
@@ -507,11 +510,11 @@ def test_dag_e2e_validation_criteria_echo_and_summary(
 
     async def scenario() -> None:
         # Given a step dispatched with validation criteria
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             session_id=_SESSION, flow_id=FLOW_VALIDATION, description="validation e2e"
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW_VALIDATION,
             task="write report",
             validation_criteria=criteria,
@@ -525,7 +528,7 @@ def test_dag_e2e_validation_criteria_echo_and_summary(
         assert flow["state"]["steps"][0]["validation_criteria"] == criteria
 
         # When the result is injected
-        out = await tools["taskflow_resume"].coroutine(
+        out = await tool_coroutine(tools["taskflow_resume"])(
             session_id=_SESSION,
             flow_id=FLOW_VALIDATION,
             child_session_key=CHILD_A,
@@ -538,7 +541,7 @@ def test_dag_e2e_validation_criteria_echo_and_summary(
         assert "needs validation" not in out, out
 
         # And the summary surfaces the criteria for the orchestrator's verdict
-        summary = await tools["taskflow_summary"].coroutine(
+        summary = await tool_coroutine(tools["taskflow_summary"])(
             session_id=_SESSION, flow_id=FLOW_VALIDATION
         )
         assert f"validation_criteria={criteria}" in summary, summary
@@ -562,17 +565,17 @@ def test_dag_e2e_retry_policy_redispatch_and_exhaustion(
 
     async def scenario() -> None:
         # Given a dispatched step carrying the retry policy
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             flow_id=FLOW_RETRY, description="retry e2e", session_id=_SESSION
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_run_task"].coroutine(
+        out = await tool_coroutine(tools["taskflow_run_task"])(
             flow_id=FLOW_RETRY, task=task, retry_policy=policy, session_id=_SESSION
         )
         assert "child_session_key=agent:main:subagent:retry-1" in out, out
 
         # When wait_all sees the first child settle dead
-        out = await tools["taskflow_wait_all"].coroutine(
+        out = await tool_coroutine(tools["taskflow_wait_all"])(
             session_id=_SESSION, flow_id=FLOW_RETRY, timeout_seconds=5.0, poll_interval_seconds=0.01
         )
         # Then one replacement is spawned and the counter increments to the cap
@@ -593,7 +596,7 @@ def test_dag_e2e_retry_policy_redispatch_and_exhaustion(
         assert step["status"] == "dispatched"
 
         # When the replacement child also settles dead
-        out = await tools["taskflow_wait_all"].coroutine(
+        out = await tool_coroutine(tools["taskflow_wait_all"])(
             session_id=_SESSION, flow_id=FLOW_RETRY, timeout_seconds=5.0, poll_interval_seconds=0.01
         )
         # Then the budget is exhausted: no third spawn, step done, failure note
@@ -622,44 +625,46 @@ def test_dag_e2e_session_board_and_status_filter(isolated_db: Path):
 
     async def scenario() -> None:
         # Given an active flow for this session and one for ANOTHER session
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             flow_id=FLOW_BOARD_A, description="first board flow", session_id=_SESSION
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             flow_id=FLOW_BOARD_B, description="second board flow", session_id=other
         )
         assert "revision=1" in out, out
         # And a finished flow owned by this session
-        out = await tools["taskflow_create"].coroutine(
+        out = await tool_coroutine(tools["taskflow_create"])(
             flow_id=FLOW_BOARD_DONE, description="finished board flow", session_id=_SESSION
         )
         assert "revision=1" in out, out
-        out = await tools["taskflow_finish"].coroutine(
+        out = await tool_coroutine(tools["taskflow_finish"])(
             flow_id=FLOW_BOARD_DONE, summary="board done", session_id=_SESSION
         )
         assert "status=done" in out, out
 
         # Then the default active board lists only this session's active flow
-        out = await tools["taskflow_list"].coroutine(session_id=_SESSION)
+        out = await tool_coroutine(tools["taskflow_list"])(session_id=_SESSION)
         assert "TaskFlow board (active): 1 flow(s)" in out, out
         assert FLOW_BOARD_A in out, out
         assert FLOW_BOARD_B not in out and FLOW_BOARD_DONE not in out, out
 
         # And status_filter="done" narrows to this session's finished flow only
-        out = await tools["taskflow_list"].coroutine(status_filter="done", session_id=_SESSION)
+        out = await tool_coroutine(tools["taskflow_list"])(
+            status_filter="done", session_id=_SESSION
+        )
         assert "TaskFlow board (done): 1 flow(s)" in out, out
         assert FLOW_BOARD_DONE in out, out
         assert FLOW_BOARD_A not in out, out
 
         # And status_filter="all" includes this session's active + terminal flows
-        out = await tools["taskflow_list"].coroutine(status_filter="all", session_id=_SESSION)
+        out = await tool_coroutine(tools["taskflow_list"])(status_filter="all", session_id=_SESSION)
         assert "TaskFlow board (all): 2 flow(s)" in out, out
         assert FLOW_BOARD_A in out and FLOW_BOARD_DONE in out, out
         assert FLOW_BOARD_B not in out, out
 
         # And the other session's board never shows this session's flows
-        out = await tools["taskflow_list"].coroutine(status_filter="all", session_id=other)
+        out = await tool_coroutine(tools["taskflow_list"])(status_filter="all", session_id=other)
         assert "TaskFlow board (all): 1 flow(s)" in out, out
         assert FLOW_BOARD_B in out, out
         assert FLOW_BOARD_A not in out and FLOW_BOARD_DONE not in out, out

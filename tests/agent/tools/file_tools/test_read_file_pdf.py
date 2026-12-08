@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from typing import Any, cast
+from tests.agent.tools._helpers import loads_json
+
 import io
-import json
 
 import pytest
 from PIL import Image
@@ -68,8 +70,8 @@ def test_native_pdf_uses_the_anthropic_document_block(pdf_root, monkeypatch):
 
     result = build_read_file_tool()._core("doc.pdf", session_id="pdf-session")
 
-    assert result[1]["type"] == "document"
-    assert result[1]["source"]["media_type"] == "application/pdf"
+    assert cast(Any, result)[1]["type"] == "document"
+    assert cast(Any, result)[1]["source"]["media_type"] == "application/pdf"
 
 
 def test_non_vision_model_gets_pdf_not_supported(pdf_root, monkeypatch):
@@ -77,7 +79,7 @@ def test_non_vision_model_gets_pdf_not_supported(pdf_root, monkeypatch):
 
     result = build_read_file_tool()._core("doc.pdf", session_id="pdf-session")
 
-    assert json.loads(result)["error"] == "pdf_not_supported"
+    assert loads_json(result)["error"] == "pdf_not_supported"
 
 
 def test_pdf_unsupported_but_vision_supported_renders_pages(pdf_root, monkeypatch):
@@ -121,7 +123,7 @@ def test_missing_renderer_is_reported(pdf_root, monkeypatch):
 
     result = build_read_file_tool()._core("doc.pdf", session_id="pdf-session")
 
-    assert json.loads(result)["error"] == "pdf_render_unavailable"
+    assert loads_json(result)["error"] == "pdf_render_unavailable"
 
 
 def test_oversized_pdf_is_refused(pdf_root, monkeypatch):
@@ -129,4 +131,4 @@ def test_oversized_pdf_is_refused(pdf_root, monkeypatch):
 
     result = build_read_file_tool()._core("doc.pdf", session_id="pdf-session")
 
-    assert json.loads(result)["error"] == "pdf_too_large"
+    assert loads_json(result)["error"] == "pdf_too_large"

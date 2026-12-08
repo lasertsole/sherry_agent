@@ -16,6 +16,7 @@ mechanism for the local path). Pinned:
 """
 
 from __future__ import annotations
+from collections.abc import Iterator
 
 import os
 import uuid
@@ -56,7 +57,7 @@ def tool(monkeypatch: pytest.MonkeyPatch) -> SafeShellTool:
 
 
 @pytest.fixture
-def project(tmp_path, monkeypatch) -> Path:
+def project(tmp_path, monkeypatch) -> Iterator[Path]:
     """A bound project directory so commands run outside the checkout."""
     root = tmp_path / "proj"
     root.mkdir()

@@ -8,6 +8,7 @@ flow cap all read through ``get_active_flows_sync``). The columns live in the
 current schema; rows with no lineage keep NULL (= no link).
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 from pathlib import Path
 
 import pytest
@@ -23,7 +24,7 @@ _SESSION = "sess-lineage"
 
 
 async def _create(flow_id: str, *, resumed_from: str | None = None) -> str:
-    return await taskflow_create.coroutine(
+    return await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id=flow_id,
         description=f"lineage probe {flow_id}",
@@ -107,8 +108,10 @@ async def test_summary_names_the_lineage(isolated_db: Path):
     await _create("flow-ancestor")
     await _create("flow-descendant", resumed_from="flow-ancestor")
 
-    descendant = await taskflow_summary.coroutine(flow_id="flow-descendant", session_id=_SESSION)
-    ancestor = await taskflow_summary.coroutine(flow_id="flow-ancestor", session_id=_SESSION)
+    descendant = await tool_coroutine(taskflow_summary)(
+        flow_id="flow-descendant", session_id=_SESSION
+    )
+    ancestor = await tool_coroutine(taskflow_summary)(flow_id="flow-ancestor", session_id=_SESSION)
 
     assert "resumed_from: flow-ancestor" in descendant
     assert "superseded_by: flow-descendant" in ancestor

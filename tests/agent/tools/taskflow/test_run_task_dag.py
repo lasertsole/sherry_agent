@@ -17,6 +17,7 @@ Contracts covered:
 (d) the dispatched path still sets the flow-level ``child_session_key``.
 """
 
+from agent.tools.taskflow.tools._shared import tool_coroutine
 import pytest
 
 from agent.tools.taskflow.registry import store_sqlite
@@ -54,10 +55,10 @@ async def test_unmet_dependency_registers_blocked_with_zero_spawns(
     # Given a flow with one already-dispatched step ("step-1")
     calls: list = []
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch("child-1", calls))
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="blocked probe"
     )
-    await taskflow_run_task.coroutine(flow_id="flow-1", task="first", session_id=_SESSION)
+    await tool_coroutine(taskflow_run_task)(flow_id="flow-1", task="first", session_id=_SESSION)
     assert len(calls) == 1  # step-1 dispatched
 
     before = await store_sqlite.get_flow("flow-1", _SESSION)
@@ -65,7 +66,7 @@ async def test_unmet_dependency_registers_blocked_with_zero_spawns(
     revision_before = before["expected_revision"]
 
     # When a dependent step is registered before step-1 is done
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id="flow-1",
         task="second",
         depends_on=["step-1"],
@@ -100,7 +101,7 @@ async def test_satisfied_dependency_dispatches_once_and_records_step(
     # Given a flow whose dependency step is already done
     calls: list = []
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch("child-2", calls))
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-1",
         description="satisfied probe",
@@ -117,7 +118,7 @@ async def test_satisfied_dependency_dispatches_once_and_records_step(
     )
 
     # When the dependent step is registered with its dependency satisfied
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id="flow-1",
         task="second",
         depends_on=["step-1"],
@@ -153,7 +154,7 @@ async def test_unknown_dependency_errors_without_state_change(
     # Given a flow with no steps
     calls: list = []
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch("child-x", calls))
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION, flow_id="flow-1", description="ghost probe"
     )
     before = await store_sqlite.get_flow("flow-1", _SESSION)
@@ -161,7 +162,7 @@ async def test_unknown_dependency_errors_without_state_change(
     revision_before = before["expected_revision"]
 
     # When a step depends on an id that does not exist
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id="flow-1",
         task="second",
         depends_on=["ghost"],
@@ -190,7 +191,7 @@ async def test_dispatched_path_sets_flow_level_child_session_key(
 ):
     # Given a flow and a satisfying dependency
     monkeypatch.setattr(_dispatch, "dispatch_child", _recording_dispatch("child-9", []))
-    await taskflow_create.coroutine(
+    await tool_coroutine(taskflow_create)(
         session_id=_SESSION,
         flow_id="flow-1",
         description="flow key probe",
@@ -200,7 +201,7 @@ async def test_dispatched_path_sets_flow_level_child_session_key(
     )
 
     # When a dependent step dispatches
-    out = await taskflow_run_task.coroutine(
+    out = await tool_coroutine(taskflow_run_task)(
         flow_id="flow-1", task="second", depends_on=["step-1"], session_id=_SESSION
     )
     assert "child-9" in out

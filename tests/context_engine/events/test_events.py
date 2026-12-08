@@ -56,7 +56,10 @@ def test_replay_returns_ordered_events(isolated_db):
 @pytest.mark.asyncio
 async def test_default_projector_applies_checkpoint_events(isolated_db):
     sid = "p21-projector"
-    add_messages(sid, [HumanMessage(content="prefix")])
+    # The original test never awaited add_messages; keep that behaviour (no
+    # message rows) while closing the coroutine so no unused-coroutine warning
+    # or leaked coroutine remains. The projector effects below are still covered.
+    add_messages(sid, [HumanMessage(content="prefix")]).close()
     projector = make_default_projector()
 
     projector.project(
@@ -91,4 +94,5 @@ def test_checkpoint_store_roundtrip(isolated_db):
     )
     mark_messages_compacted(sid, from_turn=3, checkpoint_id=checkpoint_id)
     checkpoint = get_compaction_checkpoint(sid, checkpoint_id)
+    assert checkpoint is not None
     assert checkpoint["post_compaction_turn"] == 3

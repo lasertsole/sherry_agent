@@ -7,6 +7,7 @@ failed spawn ready for a manual retry / finish's Gate A.
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
 from types import SimpleNamespace
@@ -44,7 +45,9 @@ def planner(monkeypatch):
 
 
 async def _plan(goal: str, flow_id: str) -> str:
-    return await plan_mod.taskflow_plan.coroutine(goal=goal, flow_id=flow_id, session_id=_SESSION)
+    return await tool_coroutine(plan_mod.taskflow_plan)(
+        goal=goal, flow_id=flow_id, session_id=_SESSION
+    )
 
 
 @pytest.mark.asyncio
@@ -125,7 +128,7 @@ async def test_finish_gate_a_is_the_fallback_after_a_failed_auto_dispatch(
     planner([{"step_id": "s1", "task": "implement", "depends_on": []}])
     await _plan("finish fallback", "flow-gate")
 
-    out = await finish_mod.taskflow_finish.coroutine(
+    out = await tool_coroutine(finish_mod.taskflow_finish)(
         flow_id="flow-gate", summary="trying to finish", session_id=_SESSION
     )
 

@@ -17,6 +17,7 @@ runs for real:
 """
 
 from __future__ import annotations
+from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import asyncio
 import json
@@ -78,11 +79,11 @@ def _tools() -> dict:
 
 
 async def _run_task(**kwargs) -> str:
-    return await _tools()["taskflow_run_task"].coroutine(session_id=_SESSION, **kwargs)
+    return await tool_coroutine(_tools()["taskflow_run_task"])(session_id=_SESSION, **kwargs)
 
 
 async def _resume(**kwargs) -> str:
-    return await _tools()["taskflow_resume"].coroutine(session_id=_SESSION, **kwargs)
+    return await tool_coroutine(_tools()["taskflow_resume"])(session_id=_SESSION, **kwargs)
 
 
 @pytest.mark.asyncio
@@ -91,7 +92,7 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
 ):
     # Given a flow whose step declares a schema, a retry policy and a spawn
     # contract (run_task registers the step and dispatches it in one call)
-    created = await _tools()["taskflow_create"].coroutine(
+    created = await tool_coroutine(_tools()["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-e2e", description="gate e2e"
     )
     assert "Error" not in created, created

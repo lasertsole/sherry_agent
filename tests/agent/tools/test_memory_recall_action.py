@@ -1,6 +1,7 @@
 """The memory tool's semantic ``recall`` action."""
 
 from __future__ import annotations
+from collections.abc import Iterator
 
 import json
 from pathlib import Path
@@ -13,7 +14,7 @@ from context_engine.store.memory_entry_repository import MemoryEntryRepository
 
 
 @pytest.fixture()
-def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MemoryStore:
+def store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[MemoryStore]:
     repo = MemoryEntryRepository(tmp_path / "memory.db")
     entry = repo.add_entry("memory", "alpha deployment note")
     repo.set_embedding(int(entry["id"]), [1.0, 0.0], model="bge-m3")

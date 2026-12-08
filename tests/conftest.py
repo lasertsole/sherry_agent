@@ -203,7 +203,7 @@ def _isolated_skill_scan_cache(tmp_path):
 #: worker THREAD only on first await: a connection created in one test and first
 #: awaited in a later one is closed (as a no-op) by the wrong test's teardown and
 #: would otherwise outlive the session as a live non-daemon thread.
-_RECORDED_AIOSQLITE: list[object] = []
+_RECORDED_AIOSQLITE: list[aiosqlite.Connection] = []
 
 
 def _close_recorded_aiosqlite_connections() -> None:

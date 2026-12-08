@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 from agent.tools.subagent.control.kill import (
     resolve_kill_target_state,
@@ -24,8 +26,8 @@ def _clean():
     clear()
 
 
-def _make_run(**overrides) -> SubagentRunRecord:
-    defaults = dict(
+def _make_run(**overrides: Any) -> SubagentRunRecord:
+    defaults: dict[str, Any] = dict(
         run_id="r1",
         child_session_key="agent:main:subagent:abc",
         requester_session_key="agent:main:session:p1",
