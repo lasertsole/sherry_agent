@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import locale
 import os
+import re
 import subprocess
 from pathlib import Path
 from typing import Any, ClassVar, override
@@ -96,11 +97,80 @@ def _child_env(session_id: str) -> dict[str, str]:
     session-scoped artifact store (``sherry-artifact://<session>/<name>``) and
     any other per-session resource; it is not a secret, so the scrubbed
     environment is the only base. Mirrors the user-hook spawn's contract.
+
+    In a bound-project session the resolved ripgrep binary is also exposed as
+    ``rg`` via a session-scoped shim dir prepended to PATH, so the agent can use
+    it without installing anything. Fail-open: any error leaves PATH unchanged.
     """
     env = scrub_env()
     if session_id:
         env["SHERRY_SESSION_ID"] = session_id
+        env = _inject_project_rg(env, session_id)
     return env
+
+
+def _has_project_binding(session_id: str) -> bool:
+    """Whether the session has an explicit project dir (env/default do not count).
+
+    ``current_project_dir()`` always returns a Path (repo root fallback), so it
+    cannot answer this: only a session binding means rg injection/grep blocking
+    is in scope. Mirrors ``project_dir_source()``'s ``"session"`` state.
+    """
+    try:
+        from runtime.session.project_dir import project_dir_source
+
+        return project_dir_source(session_id) == "session"
+    except Exception:  # noqa: BLE001 - fail-open
+        return False
+
+
+def _inject_project_rg(env: dict[str, str], session_id: str) -> dict[str, str]:
+    """Prepend a per-session bin dir containing only an ``rg`` shim to PATH.
+
+    The shim lives under ``SESSIONS_DIR/<session_id>/bin`` so session cleanup
+    removes it with the rest of the session tree. Fail-open on any error.
+    """
+    if not _has_project_binding(session_id):
+        return env
+    try:
+        from agent.tools.pub_base.rg_resolver import resolve_rg
+        from config.path import SESSIONS_DIR
+
+        rg_binary = resolve_rg()
+        if not rg_binary:
+            return env
+
+        bin_dir = SESSIONS_DIR / session_id / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+
+        if os.name == "nt":
+            shim = bin_dir / "rg.bat"
+            shim.write_text(f'@"{rg_binary}" %*\n', encoding="ascii")
+        else:
+            shim = bin_dir / "rg"
+            shim.write_text(f'#!/bin/sh\nexec "{rg_binary}" "$@"\n', encoding="utf-8")
+            os.chmod(shim, 0o755)
+
+        env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    except Exception:  # noqa: BLE001
+        logger.debug("terminal: rg PATH injection skipped for {}", session_id, exc_info=True)
+    return env
+
+
+# Match grep as a COMMAND (start of the string or after a pipe/&&/||/;), not as
+# part of another command such as `git grep` or `echo grep`. Only standalone
+# grep is blocked; `git grep` is an intentional git subcommand and stays usable.
+_GREP_COMMAND_PATTERN = re.compile(r"(?:^|\|\s*|&&\s*|\|\|\s*|;\s*)(grep|egrep|fgrep)\b")
+_GREP_BLOCKED_MESSAGE = (
+    "ripgrep (rg) is available in this project. Use `rg` instead of `grep`.\n"
+    "rg is faster, respects .gitignore by default, and shows results in a\n"
+    "cleaner format. Examples:\n"
+    "  rg 'pattern'                    # search current dir recursively\n"
+    "  rg 'pattern' src/ --type py     # search only Python files\n"
+    "  rg 'pattern' -i                 # case-insensitive\n"
+    "  rg 'pattern' -l                 # list files with matches only\n"
+    "  rg 'pattern' -A 5 -B 2          # show context lines"
+)
 
 
 class SafeShellTool(SandboxGuardMixin, BaseTool):
@@ -212,6 +282,28 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         for pattern in _SENSITIVE_FILE_PATTERNS:
             if pattern.search(joined):
                 raise ToolException(_SENSITIVE_FILE_MESSAGE)
+
+    @staticmethod
+    def _check_grep_blocked(joined: str, session_id: str) -> None:
+        """Block standalone grep when rg is available in a bound-project session.
+
+        The block is hard (a ToolException with guidance) so the agent switches
+        to rg instead of ignoring an advisory nudge. No-op when the session has
+        no project binding, rg is unavailable, or either lookup fails — the
+        classic grep fallback must stay usable outside those conditions.
+        """
+        if not _GREP_COMMAND_PATTERN.search(joined):
+            return
+        if not _has_project_binding(session_id):
+            return
+        try:
+            from agent.tools.pub_base.rg_resolver import resolve_rg
+
+            if not resolve_rg():
+                return
+        except Exception:  # noqa: BLE001 - fail-open
+            return
+        raise ToolException(_GREP_BLOCKED_MESSAGE)
 
     @staticmethod
     def _record_verification(
@@ -472,6 +564,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
+        self._check_grep_blocked(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
         # A command can write (`echo > file`, cp, mv) without the file tools;
@@ -775,6 +868,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_hitl_danger(cmd_str)
         self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
+        self._check_grep_blocked(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
         # Same fail-open snapshot as the sync path.
