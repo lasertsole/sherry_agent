@@ -273,7 +273,7 @@ the loop here is the gate that reads it:
 | **C — flow evidence** | the flow's evidence has no `FAIL` and no `[stale]` row | `failing verification evidence` / `stale evidence` |
 
 Every gate is fail-open: an unreadable ledger passes rather than blocking a
-finish. An opt-in fourth check, **Gate E**, asks the TaskFlow decision model (`TASKFLOW_LLM_*`, auxiliary fallback) whether the
+finish. An opt-in fourth check, **goal_satisfaction**, asks the TaskFlow decision model (`TASKFLOW_LLM_*`, auxiliary fallback) whether the
 collected results satisfy the flow's `description` — it runs only for a flow of
 `GOAL_GATE["min_steps"]` (3) steps or more, because a smaller flow's work is
 already judged at the child level.

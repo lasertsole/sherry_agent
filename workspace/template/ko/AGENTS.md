@@ -52,7 +52,7 @@
 - 서브에이전트가 돌아오고 taskflow(action="resume")으로 결과가 주입될 때까지 기다린 후에만 todo 상태를 갱신할 수 있습니다. resume이 결과를 주입해야만 step이 `done`이 됩니다
 - 서브에이전트가 실패하면 todo를 cancelled로 표시하고 다시 계획합니다
 
-### 완료 계약 (Sisyphus)
+### 완료 검증 계약
 
 - DoneClaim: 작업이 완료되었다고 판단되면 먼저 선언(claim)하되, 곧바로 completed로 표시하지 않습니다.
 - AdversarialVerify: 수용 기준을 실행하고 오래된 상태, 더러운 작업 트리, 남은 리소스를 점검합니다.
@@ -80,6 +80,6 @@
 - 다단계 작업에서 todo를 건너뛰는 경우: 사용자 가시성 상실
 - 여러 todo를 일괄 완료 처리하는 경우: 실시간 추적 붕괴
 - 서브에이전트가 돌아오기 전에 완료로 표시: TRANSITION BARRIER VIOLATION
-- 검증 없이 완료로 표시: SISYPHUS VIOLATION
+- 검증 없이 완료로 표시: COMPLETION VERIFICATION VIOLATION
 
 **직접 실행과 위임은 모두 유효한 경로입니다. 더 빠르고 확실하게 완료·검증할 수 있는 쪽을 선택하세요.**

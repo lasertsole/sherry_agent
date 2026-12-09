@@ -210,7 +210,7 @@ class TestTodoBlock:
         prompt = _reminder("sess-notices", "todo_block")
 
         assert "tracked by the continuation system" in prompt
-        assert "Sisyphus contract" in prompt
+        assert "completion verification contract" in prompt
 
 
 class TestIntentAnchor:

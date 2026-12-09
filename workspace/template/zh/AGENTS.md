@@ -52,7 +52,7 @@
 - 必须等待子代理返回并通过 taskflow(action="resume") 注入结果后，才能更新 todo 状态；只有 resume 注入结果后 step 才会变成 `done`
 - 如果子代理失败，把 todo 标记为 cancelled 并重新规划
 
-### 完成契约（Sisyphus）
+### 完成验证契约
 
 - DoneClaim：当认为任务完成时，先声明（claim），但不要立即标记 completed。
 - AdversarialVerify：运行验收标准，排查陈旧状态、脏工作区、遗留资源。
@@ -78,6 +78,6 @@
 - 多步骤任务上跳过 todo：用户失去可见性
 - 批量完成多个 todo：破坏实时跟踪
 - 子代理返回前就标记完成：TRANSITION BARRIER VIOLATION
-- 未经验证就标记完成：SISYPHUS VIOLATION
+- 未经验证就标记完成：COMPLETION VERIFICATION VIOLATION
 
 **直接完成和委派都是合法路径；选择能更快、更稳完成并验证的那条。**

@@ -257,7 +257,7 @@ TaskFlow スイートは `tests/agent/tools/taskflow/` にあります（48 個�
 | `test_summary_dag.py` | `taskflow_inspect(action="summary")` の DAG 描画 |
 | `test_resume_dag.py` | 再開で done 化、後続アンロック、部分完了、冪等な空操作 |
 | `test_taskflow_resume_all_ready.py` | resume がフロー全体を走査：unlock された下流 + ready の兄弟、オプトアウト、二重 spawn なし、部分失敗 |
-| `test_taskflow_plan_auto_dispatch.py` | plan が初期 ready 集合を自動 dispatch、依存 step は blocked のまま、オプトアウト、fail-open、finish Gate A のフォールバック |
+| `test_taskflow_plan_auto_dispatch.py` | plan が初期 ready 集合を自動 dispatch、依存 step は blocked のまま、オプトアウト、fail-open、finish dag_completeness のフォールバック |
 | `tests/agent/middlewares/test_taskflow_reminder_ready.py` | ready 集合 reminder の描画/クールダウン、呼び出し可能クールダウン、ready 判定 |
 | `test_taskflow_tools.py` | 再起動を跨ぐ create→run→resume→finish、競合、終端遷移 |
 | `test_taskflow_dispatch.py` | 一括ディスパッチ、オール・オア・ナッシング検証、バッチ途中失敗の永続化 |
@@ -274,7 +274,7 @@ TaskFlow スイートは `tests/agent/tools/taskflow/` にあります（48 個�
 | `test_step_judge.py` | StepJudge 応答解析、判定の正規化、`pass` へのフェイルオープン、プロンプト組立 |
 | `test_resume_with_judge.py` | `taskflow(action="resume")` + 判定器：pass/retry/block、再試行フィードバック注入、予算枯渇、フェイルオープン |
 | `test_evidence_collector.py` | 判定プロンプト用 evidence 要約の描画；staleness は後続の `stale` 行から導出 |
-| `test_finish_gate.py` | 完了ゲート A–C：DAG 完全性、blocked ステップ、失敗/stale evidence |
+| `test_finish_gate.py` | 完了ゲート dag_completeness / unresolved_steps / evidence_reconciliation：DAG 完全性、blocked ステップ、失敗/stale evidence |
 | `test_chain_smoke.py` | 判定器 → 再試行フィードバック → goal loop → 完了ゲートの統合スモーク（stub 補助 LLM） |
 | `test_taskflow_list.py` | セッションボード描画、ステータスフィルタ、最終活動タイムスタンプ |
 | `test_index_audit.py` | SQLite インデックス更新パスとクエリプラン監査 |

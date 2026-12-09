@@ -40,7 +40,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -126,7 +126,7 @@ for todo in validated:
 
 `_assert_transition_allowed` のマシンゲートは verify todo 完了**前**に `plan_drifted()` を走らせます。計画ファイルがアンカー書き込み時のリビジョンにハッシュ一致していなければ完了を拒否し、replan を要求します。アンカー自体は毎ターンの todo リマインダーに搭載され（システムプロンプトにはない）、todo リストが消えると `_push_todo_update` が消去するため、古い意図が次のタスクに漏れません。[計画モード §インテントアンカー](../../../plan-mode/README.ja.md#インテントアンカー--承認された計画の意図をファイルではなく保持する) を参照。
 
-### E5: Sisyphus 完了契約 ★★
+### E5: 完了検証契約 ★★
 
 三段階完了検証で「虚偽完了」に対する最終防線：
 
@@ -141,7 +141,7 @@ Worker 返却 → DoneClaim → AdversarialVerify（5 gates）→ FullyDone / NO
   Gate 5: Cleanup（一時リソースのクリーンアップ）
 ```
 
-**実装**：`verifier.py`（~80 行）+ `subagent_completion_drain/core.py` 拡張（~15 行、subagent 完了後に Sisyphus 検証リマインダーを追記）。
+**実装**：`verifier.py`（~80 行）+ `subagent_completion_drain/core.py` 拡張（~15 行、subagent 完了後に完了検証リマインダーを追記）。
 
 ### E6: 委譲ルーティング ★
 
@@ -157,7 +157,7 @@ LLM creates todo (with category + delegation fields)
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
 **Category ルーティング表**（旧 `ulw-execute` スキルが教えていたもの。同じルーティングは現在 `todo` の `_FANOUT_REMINDER` と `delegation` フィールドの説明が担います）：

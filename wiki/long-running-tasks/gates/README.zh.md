@@ -2,7 +2,7 @@
 
 [English](README.md) · **中文** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> [长任务](../README.zh.md)的一部分：从"结果回来了"到"这个步骤/流程算完成"之间的每一道门——调用方声明的结局、Tier 1 schema 门、失败分类器、辅助 LLM 的 StepJudge，以及 `taskflow(action="finish")` 的 A–E——以及它们之间的优先级。
+> [长任务](../README.zh.md)的一部分：从"结果回来了"到"这个步骤/流程算完成"之间的每一道门——调用方声明的结局、Tier 1 schema 门、失败分类器、辅助 LLM 的 StepJudge，以及 `taskflow(action="finish")` 的 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction——以及它们之间的优先级。
 
 声明不等于事实。子代理说"做完了"，引擎必须判断这句话有没有含义。两个层级、每个边界一次判定：
 
@@ -70,13 +70,13 @@ Tier 1 schema 校验**先跑**（见下文），产出 `schema_validated`。该�
 | **C — 证据** | 流程证据中没有 `FAIL`、没有 `[broken]`、也没有 `[stale]` 行（见[证据账本](../gates/evidence-ledger/README.zh.md)） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 目标判别** | 辅助模型判断收集到的结果是否满足流程的 `description` | 拒绝文本会点名 `taskflow(action="replan")` |
 
-Gate E 与回归重放是 **fail-open**：模型出错或判定无法解析都放行，而不是阻塞完成。Gate C 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。Gate E 只在流程有 `description` 且步骤数达到 `GOAL_GATE["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`GOAL_GATE["enabled"]` 是它的总开关，`GOAL_GATE["max_result_chars"]`（4000）限定交给它的每个结果。
+`goal_satisfaction` 与回归重放是 **fail-open**：模型出错或判定无法解析都放行，而不是阻塞完成。`evidence_reconciliation` 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。`goal_satisfaction` 只在流程有 `description` 且步骤数达到 `GOAL_GATE["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`GOAL_GATE["enabled"]` 是它的总开关，`GOAL_GATE["max_result_chars"]`（4000）限定交给它的每个结果。
 
 ## 相邻的门（在别的页面，同一个思路）
 
 本页拥有的是 TaskFlow 的门。"声明不等于事实"这条规则在别处同样反复出现，各自记录在它所在的地方：
 
-- **[证据账本](../gates/evidence-ledger/README.zh.md)**——记录的验证轨迹；它的摘要既是 Gate C 的输入，也是 StepJudge 提示词里的证据段。
+- **[证据账本](../gates/evidence-ledger/README.zh.md)**——记录的验证轨迹；它的摘要既是 `evidence_reconciliation` 的输入，也是 StepJudge 提示词里的证据段。
 - **[子代理完成门](../../subagent/README.zh.md)**——子代理级的两层：CompletionJudge 目标循环（DONE / CONTINUE，由 `COMPLETION_JUDGE["goal_max_turns"]` 限界；当子代理的账本已显示一条通过且未陈旧的证据行时跳过首次调用），以及完成 drain 的程序化门（`SubagentCompletionDrainMiddleware`，父侧）。
 - **[TodoList 强制层](../todolist/enforcement/README.zh.md)**——计划侧：E1–E7 强制层，含回合结束续跑门及其预算。
 - **防循环**——[wiki/loop-prevention](../../loop-prevention/README.zh.md)汇总了各防护的高度矩阵（回合 / 步骤 / 子代理 / 管线）与每层的 fail-open 策略。
@@ -88,10 +88,10 @@ Gate E 与回归重放是 **fail-open**：模型出错或判定无法解析都�
 | `STEP_JUDGE["max_retries"]` | 2 | 判别器可花费的 `retry` 判定次数（即步骤自己的 `retry_count` 预算） |
 | `STEP_JUDGE["max_result_chars"]` | 8000 | 判别提示词中的结果文本窗口 |
 | `STEP_JUDGE["evidence_aware"]` | True | 是否把证据摘要放进判别提示词 |
-| `GOAL_GATE["enabled"]` | True | Gate E 的总开关 |
-| `GOAL_GATE["min_steps"]` | 3 | Gate E 生效的最小流程规模 |
+| `GOAL_GATE["enabled"]` | True | goal_satisfaction 的总开关 |
+| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction 生效的最小流程规模 |
 | `GOAL_GATE["max_result_chars"]` | 4000 | 目标判别提示词中每个结果的窗口 |
 
 ## 测试
 
-`tests/agent/tools/taskflow/` 钉住这一层：`test_validation.py`（标准存储、判定、覆盖、fail-open）、`test_step_judge.py`（解析、判定归一、提示词拼装）、`test_resume_with_judge.py`（resume + 判别：pass / retry / block、重试反馈注入、预算耗尽）、`test_finish_gate.py`（门 A–C）、`test_retry_policy.py`（分类 + 重新派发）、`test_expectation_closure.py`（期望→实际闭环规则）与 `test_chain_smoke.py`（判别 → 重试反馈 → 目标循环 → 完成门，对着 stub 辅助 LLM 的整链冒烟）。
+`tests/agent/tools/taskflow/` 钉住这一层：`test_validation.py`（标准存储、判定、覆盖、fail-open）、`test_step_judge.py`（解析、判定归一、提示词拼装）、`test_resume_with_judge.py`（resume + 判别：pass / retry / block、重试反馈注入、预算耗尽）、`test_finish_gate.py`（门 dag_completeness / unresolved_steps / evidence_reconciliation）、`test_retry_policy.py`（分类 + 重新派发）、`test_expectation_closure.py`（期望→实际闭环规则）与 `test_chain_smoke.py`（判别 → 重试反馈 → 目标循环 → 完成门，对着 stub 辅助 LLM 的整链冒烟）。

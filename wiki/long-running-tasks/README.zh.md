@@ -257,7 +257,7 @@ TaskFlow 测试位于 `tests/agent/tools/taskflow/`（四十八个 `unit` 测试
 | `test_summary_dag.py` | `taskflow_inspect(action="summary")` 的 DAG 渲染 |
 | `test_resume_dag.py` | 恢复标记 done、解锁后继、部分完成、幂等空操作 |
 | `test_taskflow_resume_all_ready.py` | resume 扫描全 flow：解锁的下游 + 一直 ready 的兄弟、关闭开关、不重复 spawn、部分失败 |
-| `test_taskflow_plan_auto_dispatch.py` | plan 自动派发初始 ready 集、依赖 step 保持 blocked、开关关闭、fail-open、finish Gate A 兜底 |
+| `test_taskflow_plan_auto_dispatch.py` | plan 自动派发初始 ready 集、依赖 step 保持 blocked、开关关闭、fail-open、finish dag_completeness 兜底 |
 | `tests/agent/middlewares/test_taskflow_reminder_ready.py` | ready 集 reminder 渲染/冷却、可调用冷却、就绪过滤 |
 | `test_taskflow_tools.py` | 跨重启的完整 create→run→resume→finish、冲突、终态转换 |
 | `test_taskflow_dispatch.py` | 批量派发、全有或全无校验、批次中途失败的持久化 |
@@ -274,7 +274,7 @@ TaskFlow 测试位于 `tests/agent/tools/taskflow/`（四十八个 `unit` 测试
 | `test_step_judge.py` | StepJudge 响应解析、判定归并、失败开放降级为 `pass`、提示词组装 |
 | `test_resume_with_judge.py` | `taskflow(action="resume")` + 判别器：pass/retry/block、重试反馈注入、预算耗尽、失败开放 |
 | `test_evidence_collector.py` | 面向判别器提示词渲染证据摘要；staleness 由更晚的 `stale` 行推导 |
-| `test_finish_gate.py` | 完成门 A–C：DAG 完整性、blocked 步骤、失败/stale 证据 |
+| `test_finish_gate.py` | 完成门 dag_completeness / unresolved_steps / evidence_reconciliation：DAG 完整性、blocked 步骤、失败/stale 证据 |
 | `test_chain_smoke.py` | 判别器 → 重试反馈 → goal loop → 完成门的集成冒烟（stub 辅助 LLM） |
 | `test_taskflow_list.py` | 会话面板渲染、状态过滤、最后活动时间戳 |
 | `test_index_audit.py` | SQLite 索引升级路径与查询计划审计 |

@@ -201,7 +201,7 @@ The compiled graph is wrapped by the **`agent/wrapper/`** package, which owns th
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | completion %, breakdown, next steps, est. remaining |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | budget report, or set confirmation |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | this session's board (`active` / `all` / status name) |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (four gates A/B/C/E, fail-open) |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction, fail-open) |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | remaining steps regenerated from the goal + done results + failure reason (done/in-flight kept, downstream of a changed step re-blocked, ≤ 3 replans) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | a new flow decomposed into dependency-ordered steps; initial ready siblings are auto-dispatched |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | terminal `failed` |
@@ -270,7 +270,7 @@ The TaskFlow suite lives under `tests/agent/tools/taskflow/` (forty-eight `unit`
 | `test_summary_dag.py` | `taskflow_inspect(action="summary")` DAG rendering |
 | `test_resume_dag.py` | Resume marks done, unlocks dependents, partial completion, idempotent no-op |
 | `test_taskflow_resume_all_ready.py` | Resume scans the whole flow: unlocked downstream + ready siblings, opt-out, no double spawn, partial failure |
-| `test_taskflow_plan_auto_dispatch.py` | Plan auto-dispatches the initial ready set, keeps dependents blocked, opt-out, fail-open, finish Gate A fallback |
+| `test_taskflow_plan_auto_dispatch.py` | Plan auto-dispatches the initial ready set, keeps dependents blocked, opt-out, fail-open, finish dag_completeness fallback |
 | `tests/agent/middlewares/test_taskflow_reminder_ready.py` | Ready-set reminder rendering/cooldown, callable cooldown, readiness filtering |
 | `test_taskflow_tools.py` | Full create→run→resume→finish across restart, conflict, terminal transitions |
 | `test_taskflow_dispatch.py` | Batch dispatch, all-or-nothing validation, mid-batch failure persistence |
@@ -287,7 +287,7 @@ The TaskFlow suite lives under `tests/agent/tools/taskflow/` (forty-eight `unit`
 | `test_step_judge.py` | StepJudge response parsing, verdict coercion, fail-open to `pass`, prompt assembly |
 | `test_resume_with_judge.py` | `taskflow(action="resume")` + judge: pass/retry/block, retry-feedback injection, budget exhaustion, fail-open |
 | `test_evidence_collector.py` | evidence summary rendering for judge prompts; staleness derived from later `stale` rows |
-| `test_finish_gate.py` | finish gates A–C: DAG completeness, blocked steps, failing/stale evidence |
+| `test_finish_gate.py` | finish gates dag_completeness / unresolved_steps / evidence_reconciliation: DAG completeness, blocked steps, failing/stale evidence |
 | `test_chain_smoke.py` | integrated judge → retry-feedback → goal-loop → finish-gate smoke against a stub auxiliary LLM |
 | `test_taskflow_list.py` | session board rendering, status filters, last-activity timestamp |
 | `test_index_audit.py` | SQLite index upgrade path and query-plan audit |

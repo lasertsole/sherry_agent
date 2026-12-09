@@ -40,7 +40,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -56,7 +56,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - 原子粒度（1-3 次工具调用）
 - 同时只有一个 in_progress
 - 不得在 subagent 返回前标记 completed（转换屏障）
-- 不得在未验证前标记 completed（Sisyphus）
+- 不得在未验证前标记 completed（完成验证契约）
 - 优先用 patch/add/remove 局部 action；replace 会重发所有 todo_id。
 
 ### E3: 续作强制器 — 事后闭环核心 ★★
@@ -140,7 +140,7 @@ for todo in validated:
 
 `_assert_transition_allowed` 中的机器门禁在 verify todo 完成**之前**运行 `plan_drifted()`：计划文件必须仍哈希到锚点写入时的修订号，否则拒绝完成并要求 replan。锚点本身随每轮 todo reminder 注入（不在系统提示词中），并在 todo 列表消失时由 `_push_todo_update` 清除，因此旧意图不会泄漏到下一个任务。见 [计划模式 §意图锚点](../../../plan-mode/README.zh.md#意图锚点被批准计划的意图而不只是它的文件)。
 
-### E5: Sisyphus 完成契约 ★★
+### E5: 完成验证契约 ★★
 
 三阶段完成验证，对"虚假完成"的最终防线：
 
@@ -153,7 +153,7 @@ Worker 返回 → DoneClaim → AdversarialVerify（5 gates）→ FullyDone / NO
   Gate 5: Cleanup（清理临时资源）
 ```
 
-这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 A–C/E 门覆盖。
+这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction 四道门覆盖。
 
 ### E6: 委派路由 ★
 
@@ -169,7 +169,7 @@ LLM creates todo (with category + delegation fields)
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
 **Category 路由表**（原由已退役的 `ulw-execute` 技能教授；同一路由现由 `todo` 的 `_FANOUT_REMINDER` 与 `delegation` 字段描述承载）：

@@ -10,7 +10,7 @@
 
 ## 决策
 
-采用 DAG 作为 TaskFlow 的核心结构：`depends_on` 定义边，`validate_steps_list` 在创建/更新时用深度优先检测环，拒绝 A→B→A 的计划。dispatch 按就绪步骤分批并行下发；`aggregate_deps` 对上游结果设置上限，避免上下文膨胀；每步带 `response_schema`/judge 条件与重试策略，完成走“期望→实际”闭环并由 evidence ledger 收集证据。`finish` 以 A–E 门（DAG 完整、无未决步骤、证据可读且无 FAIL/[stale]/[broken]、目标判定）统一收口；`expected_revision` 的 CAS 防止旧写入复活被取消的流程。
+采用 DAG 作为 TaskFlow 的核心结构：`depends_on` 定义边，`validate_steps_list` 在创建/更新时用深度优先检测环，拒绝 A→B→A 的计划。dispatch 按就绪步骤分批并行下发；`aggregate_deps` 对上游结果设置上限，避免上下文膨胀；每步带 `response_schema`/judge 条件与重试策略，完成走“期望→实际”闭环并由 evidence ledger 收集证据。`finish` 以 dag_completeness（DAG 完整）、unresolved_steps（无未决步骤）、evidence_reconciliation（证据可读且无 FAIL/[stale]/[broken]）、goal_satisfaction（目标判定）四道门统一收口；`expected_revision` 的 CAS 防止旧写入复活被取消的流程。
 
 ## 后果
 

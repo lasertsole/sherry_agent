@@ -6,8 +6,9 @@ auxiliary LLM** (never the network):
 * ``test_taskflow_judge_chain_and_finish_gate_smoke`` walks the real TaskFlow
   tools -- a step judge RETRY re-dispatches the step with the judge's feedback
   injected into the replacement task, a PASS then marks it done -- and then
-  exercises each finish gate's reject and pass branch (Gate A pending, Gate B
-  blocked, Gate C failing/stale evidence).
+  exercises each finish gate's reject and pass branch (``dag_completeness``
+  pending, ``unresolved_steps`` blocked, ``evidence_reconciliation``
+  failing/stale evidence).
 * ``test_goal_loop_smoke`` drives ``_execute_subagent`` through two turns: the
   completion judge says CONTINUE (its continuation prompt becomes the next
   human turn) and then DONE, so the loop ends with the second turn's output.
@@ -144,7 +145,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     assert "dispatched" in out, out
     assert len(dispatches) == 1
 
-    # Gate A reject: a dispatched step is not finishable.
+    # ``dag_completeness`` reject: a dispatched step is not finishable.
     out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW)
     assert out.startswith("Error: Cannot finish"), out
     assert "not done/blocked" in out, out
@@ -177,7 +178,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     assert flow["state"]["steps"][0]["status"] == "done"
     assert len(dispatches) == 2, "resume must not spawn beyond the judge retry"
 
-    # Gate C reject (failing evidence) — seeded under the STEP'S CHILD SESSION
+    # ``evidence_reconciliation`` reject (failing evidence) — seeded under the STEP'S CHILD SESSION
     # with the flow stamp the spawn would carry.
     ledger.for_session("agent:main:subagent:c2").append(
         kind="test", command="pytest -q", status="failed", flow_id=FLOW
@@ -185,7 +186,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     out = await tool_coroutine(tools["taskflow_finish"])(session_id=SESSION, flow_id=FLOW)
     assert "failing verification evidence" in out, out
 
-    # ... Gate C reject (stale evidence) ...
+    # ... ``evidence_reconciliation`` reject (stale evidence) ...
     _reset_ledger()
     state_register_mem.set_state("agent:main:subagent:c2", StateKey.FLOW_ID, FLOW)
     ledger.for_session("agent:main:subagent:c2").append(
@@ -196,7 +197,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     assert "stale evidence" in out, out
     state_register_mem.clear_session("agent:main:subagent:c2")
 
-    # ... and Gate A/B/C pass: a clean ledger admits the finish.
+    # ... and all three gates pass: a clean ledger admits the finish.
     _reset_ledger()
     out = await tool_coroutine(tools["taskflow_finish"])(
         session_id=SESSION,
@@ -205,7 +206,7 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     )
     assert "TaskFlow finished" in out and "status=done" in out, out
 
-    # Gate B reject: a blocked step cannot be finished.
+    # ``unresolved_steps`` reject: a blocked step cannot be finished.
     await store_sqlite.create_flow(
         FLOW_B,
         {

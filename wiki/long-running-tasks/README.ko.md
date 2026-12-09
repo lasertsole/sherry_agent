@@ -257,7 +257,7 @@ TaskFlow 스위트는 `tests/agent/tools/taskflow/`에 있습니다(48개 `unit`
 | `test_summary_dag.py` | `taskflow_inspect(action="summary")`의 DAG 렌더링 |
 | `test_resume_dag.py` | 재개로 done 표시, 후속 언락, 부분 완료, 멱등 무동작 |
 | `test_taskflow_resume_all_ready.py` | resume이 플로우 전체를 스캔: unlock된 하류 + ready 형제, 옵트아웃, 이중 spawn 없음, 부분 실패 |
-| `test_taskflow_plan_auto_dispatch.py` | plan이 초기 ready 집합을 자동 dispatch, 의존 step은 blocked 유지, 옵트아웃, fail-open, finish Gate A 폴백 |
+| `test_taskflow_plan_auto_dispatch.py` | plan이 초기 ready 집합을 자동 dispatch, 의존 step은 blocked 유지, 옵트아웃, fail-open, finish dag_completeness 폴백 |
 | `tests/agent/middlewares/test_taskflow_reminder_ready.py` | ready 집합 reminder 렌더링/쿨다운, 호출 가능 쿨다운, ready 필터 |
 | `test_taskflow_tools.py` | 재시작을 넘는 create→run→resume→finish, 충돌, 종단 전환 |
 | `test_taskflow_dispatch.py` | 일괄 디스패치, 전부 아니면 전무 검증, 배치 중간 실패 영속화 |
@@ -274,7 +274,7 @@ TaskFlow 스위트는 `tests/agent/tools/taskflow/`에 있습니다(48개 `unit`
 | `test_step_judge.py` | StepJudge 응답 파싱, 판정 정규화, `pass`로의 페일오픈, 프롬프트 조립 |
 | `test_resume_with_judge.py` | `taskflow(action="resume")` + 판정기: pass/retry/block, 재시도 피드백 주입, 예산 소진, 페일오픈 |
 | `test_evidence_collector.py` | 판정 프롬프트용 evidence 요약 렌더링; staleness는 이후 `stale` 행에서 파생 |
-| `test_finish_gate.py` | 완료 게이트 A–C: DAG 완전성, blocked 단계, 실패/stale evidence |
+| `test_finish_gate.py` | 완료 게이트 dag_completeness / unresolved_steps / evidence_reconciliation: DAG 완전성, blocked 단계, 실패/stale evidence |
 | `test_chain_smoke.py` | 판정기 → 재시도 피드백 → goal loop → 완료 게이트 통합 스모크(stub 보조 LLM) |
 | `test_taskflow_list.py` | 세션 보드 렌더링, 상태 필터, 마지막 활동 타임스탬프 |
 | `test_index_audit.py` | SQLite 인덱스 업그레이드 경로와 쿼리 플랜 감사 |

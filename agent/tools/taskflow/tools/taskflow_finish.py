@@ -2,25 +2,19 @@
 
 The finish path is gated before the DONE transition:
 
-* Gate A — DAG completeness: every step is ``done`` or ``blocked`` (none may
+* ``dag_completeness`` — every step is ``done`` or ``blocked`` (none may
   still be ``ready``/``dispatched``).
-* Gate B — a ``blocked`` step needs intervention, not a completion record.
-* Gate C — flow-scoped evidence must be free of failing/stale rows.
-* Gate E — the goal judge, only for a flow carrying a ``description`` (`_goal_gate`).
+* ``unresolved_steps`` — a ``blocked`` step needs intervention, not a completion record.
+* ``evidence_reconciliation`` — flow-scoped evidence must be free of failing/stale rows.
+* ``goal_satisfaction`` — the goal judge, only for a flow carrying a
+  ``description`` (``_goal_satisfaction_gate``).
 
-Gate E and the regression replay are fail-open: a broken judge or an optional
-probe must never pin a flow open. Gate C's evidence READ is different: if
-the collector is unavailable, the finish is rejected and the reason is recorded
-in the flow state as ``evidence_unavailable`` — an unverifiable completion must
-not silently pass. A flow with no evidence rows at all still passes (nothing
-was recorded to contradict the completion).
-
-(The old Gate D — ``SisyphusVerifier`` via caller-supplied ``todo`` +
-``plan_path`` — was removed: no prompt required
-the linkage and nothing passed it, so a 248-line module served a call path that
-did not happen. Its orchestrator doctrine lived in the ``ulw-execute`` skill,
-retired 2026-12-02 together with the ``todolist`` / ``taskflow`` skills: the
-tool schemas now carry the operational contract.)
+``goal_satisfaction`` and the regression replay are fail-open: a broken judge
+or an optional probe must never pin a flow open. ``evidence_reconciliation``'s
+evidence READ is different: if the collector is unavailable, the finish is
+rejected and the reason is recorded in the flow state as ``evidence_unavailable``
+— an unverifiable completion must not silently pass. A flow with no evidence
+rows at all still passes (nothing was recorded to contradict the completion).
 """
 
 from typing import NamedTuple
@@ -44,16 +38,16 @@ from ._shared import (
 )
 
 
-# Gate A only considers work that has not settled yet; failed/skipped/cancelled
-# are Gate B's unresolved decisions.
+# ``dag_completeness`` only considers work that has not settled yet;
+# failed/skipped/cancelled are ``unresolved_steps``' decisions.
 _PENDING_STATUSES = (StepStatus.READY.value, StepStatus.DISPATCHED.value)
 
 
-async def _goal_gate(flow: dict) -> str | None:
-    """Gate E: does the flow's result set actually satisfy the original goal?
+async def _goal_satisfaction_gate(flow: dict) -> str | None:
+    """``goal_satisfaction``: does the result set satisfy the original goal?
 
-    Gates A-D prove the DAG is finished and the evidence is clean; none of them
-    reads the RESULTS against the goal the user stated. This gate asks an
+    The preceding gates prove the DAG is finished and the evidence is clean;
+    none of them reads the RESULTS against the goal the user stated. This gate asks an
     auxiliary model that one question, so a flow whose steps all "passed" their
     own criteria cannot close while the goal is unmet. Opt-in by construction:
     it runs only when the flow carries a ``description`` (the goal), and it is
@@ -137,8 +131,8 @@ _GOAL_GATE_SYSTEM_PROMPT = (
 )
 
 
-class _EvidenceGateOutcome(NamedTuple):
-    """Gate C's verdict: an ``Error:`` text and/or an availability failure."""
+class _EvidenceReconciliationOutcome(NamedTuple):
+    """``evidence_reconciliation``'s verdict: an ``Error:`` text and/or an availability failure."""
 
     error: str | None = None
     #: Set when the evidence store could not be READ. The caller records
@@ -146,7 +140,9 @@ class _EvidenceGateOutcome(NamedTuple):
     unavailable: str | None = None
 
 
-async def _evidence_gate(flow: dict, steps: list[dict]) -> _EvidenceGateOutcome:
+async def _evidence_reconciliation_gate(
+    flow: dict, steps: list[dict]
+) -> _EvidenceReconciliationOutcome:
     """Judge the flow's aggregated evidence; no evidence rows means pass.
 
     The gate reads ONE flow's rows by ``flow_id``. A step child is stamped at
@@ -208,7 +204,7 @@ async def _evidence_gate(flow: dict, steps: list[dict]) -> _EvidenceGateOutcome:
         except Exception as exc:  # noqa: BLE001 - unavailable is recorded, not ignored
             detail = f"{type(exc).__name__}: {exc}"[:300]
             logger.warning("TaskFlow evidence gate unavailable (rejecting the finish): {}", detail)
-            return _EvidenceGateOutcome(
+            return _EvidenceReconciliationOutcome(
                 error=(
                     "Error: Cannot finish: the verification evidence ledger is unavailable "
                     f"({detail}), so completion cannot be verified. Retry after the evidence "
@@ -226,13 +222,13 @@ async def _evidence_gate(flow: dict, steps: list[dict]) -> _EvidenceGateOutcome:
                 state_register_mem.delete_state(creator_key, StateKey.FLOW_ID)
 
     if not evidence:
-        return _EvidenceGateOutcome()
+        return _EvidenceReconciliationOutcome()
     if "FAIL" in evidence:
-        return _EvidenceGateOutcome(
+        return _EvidenceReconciliationOutcome(
             error=f"Error: Finish gate rejected: failing verification evidence:\n{evidence}"
         )
     if "[broken]" in evidence:
-        return _EvidenceGateOutcome(
+        return _EvidenceReconciliationOutcome(
             error=(
                 "Error: Finish gate rejected: confirmed regression (a re-verified "
                 f"command now fails):\n{evidence}\nFix the regression or revert the change "
@@ -240,13 +236,13 @@ async def _evidence_gate(flow: dict, steps: list[dict]) -> _EvidenceGateOutcome:
             )
         )
     if "[stale]" in evidence:
-        return _EvidenceGateOutcome(
+        return _EvidenceReconciliationOutcome(
             error=(
                 "Error: Finish gate rejected: stale evidence (code changed since last "
                 f"verification):\n{evidence}\nRe-run verification commands before finishing."
             )
         )
-    return _EvidenceGateOutcome()
+    return _EvidenceReconciliationOutcome()
 
 
 async def _persist_finish_state(
@@ -399,9 +395,9 @@ async def taskflow_finish(
             f"taskflow(action='cancel', flow_id='{flow_id}', rollback_files=true)."
         )
 
-    # Gate A — DAG completeness: no step may still be ready or dispatched.
-    # Failed/skipped/cancelled are NOT "pending work": Gate B reports them with
-    # their recorded reason (they need a decision, not a wait).
+    # ``dag_completeness`` — no step may still be ready or dispatched.
+    # Failed/skipped/cancelled are NOT "pending work": ``unresolved_steps``
+    # reports them with their recorded reason (they need a decision, not a wait).
     pending = [step for step in steps if step_status(step) in _PENDING_STATUSES]
     if pending:
         undispatched = [
@@ -452,8 +448,8 @@ async def taskflow_finish(
             f"{[step.get('step_id') for step in pending]}"
         )
 
-    # Gate B — an unresolved step (blocked / failed / skipped / cancelled) needs
-    # a decision, not a completion record. ``failed`` in particular must never be
+    # ``unresolved_steps`` — an unresolved step (blocked / failed / skipped /
+    # cancelled) needs a decision, not a completion record. ``failed`` must never be
     # finished over: its dependents are still blocked and the work is not done.
     blocked = [step for step in steps if step_status(step) == StepStatus.BLOCKED.value]
     failed = [
@@ -478,10 +474,10 @@ async def taskflow_finish(
             f"{[step.get('block_reason', 'unknown') for step in blocked]}"
         )
 
-    # Gate C — the flow's aggregated evidence must be free of failing/stale rows.
-    # An unreadable ledger is recorded on the flow and rejects; a merely
-    # empty one passes (there was nothing to contradict the completion).
-    evidence_outcome = await _evidence_gate(flow, steps)
+    # ``evidence_reconciliation`` — the flow's aggregated evidence must be free
+    # of failing/stale rows. An unreadable ledger is recorded on the flow and
+    # rejects; a merely empty one passes (nothing contradicted the completion).
+    evidence_outcome = await _evidence_reconciliation_gate(flow, steps)
     if evidence_outcome.unavailable:
         state["evidence_unavailable"] = evidence_outcome.unavailable
     else:
@@ -489,10 +485,10 @@ async def taskflow_finish(
     if evidence_outcome.error is not None:
         return await _reject(evidence_outcome.error)
 
-    # Gate E — the goal judge (opt-in: a flow with a description). Gates A-C
-    # prove the machinery finished; this is the only gate that reads the
-    # results against what the user actually asked for.
-    goal_error = await _goal_gate(flow)
+    # ``goal_satisfaction`` — the goal judge (opt-in: a flow with a description).
+    # The preceding gates prove the machinery finished; this is the only gate
+    # that reads the results against what the user actually asked for.
+    goal_error = await _goal_satisfaction_gate(flow)
     if goal_error is not None:
         return await _reject(goal_error)
 

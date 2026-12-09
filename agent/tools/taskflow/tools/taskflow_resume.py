@@ -864,7 +864,7 @@ async def taskflow_resume(
     # Auto-dispatch the wave this resume unlocked, plus every sibling that was
     # already ready but never dispatched. A resume is the flow's natural wave
     # boundary: without the full scan the loop can follow one branch and leave a
-    # parallel branch parked until finish's Gate A. Fail-open: a step that
+    # parallel branch parked until finish's ``dag_completeness`` gate. Fail-open: a step that
     # cannot spawn stays ready and is named in the answer for a manual retry.
     dispatched_now: list[str] = []
     dispatch_failures: list[str] = []

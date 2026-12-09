@@ -53,7 +53,7 @@ Complete the work directly by default; decompose and delegate only when the task
   updating the todo status; a step becomes `done` only when resume injects a result
 - If subagent failed, mark todo as cancelled and re-plan
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim: When you believe a task is done, CLAIM it, but do NOT mark completed yet.
 - AdversarialVerify: Run the acceptance criteria. Probe for stale state, dirty worktree, leftover resources.
@@ -66,6 +66,6 @@ Complete the work directly by default; decompose and delegate only when the task
 - Skipping todos on multi-step tasks: user has no visibility
 - Batch-completing multiple todos: defeats real-time tracking
 - Marking completed before a child returns: TRANSITION BARRIER VIOLATION
-- Marking completed without verification: SISYPHUS VIOLATION
+- Marking completed without verification: COMPLETION VERIFICATION VIOLATION
 
 **Direct implementation and delegation are both valid paths; choose the one that finishes and verifies faster and more reliably.**

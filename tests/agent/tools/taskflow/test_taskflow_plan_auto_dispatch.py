@@ -3,7 +3,7 @@
 The planner's no-dependency steps are the parallel siblings a single-branch run
 forgets. These tests pin the automatic start, the dependency boundary (blocked
 steps stay blocked), the config opt-out, and the fail-open path that leaves a
-failed spawn ready for a manual retry / finish's Gate A.
+failed spawn ready for a manual retry / finish's ``dag_completeness`` gate.
 """
 
 from __future__ import annotations

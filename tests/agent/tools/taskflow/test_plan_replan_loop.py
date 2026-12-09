@@ -304,12 +304,12 @@ async def test_replan_keeps_in_flight_steps(isolated_db, planner):
 
 
 # ---------------------------------------------------------------------------
-# Gate E — the goal judge
+# ``goal_satisfaction`` — the goal judge
 # ---------------------------------------------------------------------------
 
 
 def _flow_with_results(description: str = "ship it", *, steps: int = 3) -> dict:
-    """A judged flow: a description, results, and enough steps for Gate E.
+    """A judged flow: a description, results, and enough steps for ``goal_satisfaction``.
 
     ``GOAL_GATE["min_steps"]`` skips the judge below that size — the small-flow
     case is pinned separately.
@@ -328,14 +328,14 @@ def _flow_with_results(description: str = "ship it", *, steps: int = 3) -> dict:
 async def test_goal_gate_passes_on_goal_met(planner):
     planner("GOAL_MET: the report is shipped")
 
-    assert await finish_mod._goal_gate(_flow_with_results()) is None
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
 
 
 @pytest.mark.asyncio
 async def test_goal_gate_rejects_and_points_at_replan(planner):
     planner("GOAL_NOT_MET: the appendix is missing")
 
-    result = await finish_mod._goal_gate(_flow_with_results())
+    result = await finish_mod._goal_satisfaction_gate(_flow_with_results())
 
     assert result is not None
     assert "appendix" in result
@@ -349,7 +349,7 @@ async def test_goal_gate_fails_open_on_a_judge_error(monkeypatch):
 
     monkeypatch.setattr("models.build_auxiliary_llm", _boom)
 
-    assert await finish_mod._goal_gate(_flow_with_results()) is None
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
 
 
 @pytest.mark.asyncio
@@ -357,12 +357,14 @@ async def test_goal_gate_skips_small_flows(planner):
     """Below ``min_steps`` the child-level CompletionJudge is the verdict."""
     planner("GOAL_NOT_MET: nope")
 
-    assert await finish_mod._goal_gate(_flow_with_results(steps=2)) is None
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results(steps=2)) is None
 
 
 @pytest.mark.asyncio
 async def test_goal_gate_skips_a_flow_without_a_description(planner):
-    assert await finish_mod._goal_gate({"state": {"results": [{"result": "x"}]}}) is None
+    assert (
+        await finish_mod._goal_satisfaction_gate({"state": {"results": [{"result": "x"}]}}) is None
+    )
 
 
 @pytest.mark.asyncio
@@ -370,7 +372,7 @@ async def test_goal_gate_honours_the_switch(monkeypatch, planner):
     monkeypatch.setitem(finish_mod.GOAL_GATE, "enabled", False)
     planner("GOAL_NOT_MET: nope")
 
-    assert await finish_mod._goal_gate(_flow_with_results()) is None
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
 
 
 # ---------------------------------------------------------------------------

@@ -40,7 +40,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -158,7 +158,7 @@ prompt) and is cleared by `_push_todo_update` once the todo list is gone, so no
 stale intent leaks into the next task. See
 [Plan mode §Intent anchor](../../../plan-mode/README.md#intent-anchor--the-approved-plans-intent-not-just-its-file).
 
-### E5: Sisyphus Completion Contract ★★
+### E5: Completion Verification Contract ★★
 
 Three-stage completion verification against "fake completion":
 
@@ -175,7 +175,7 @@ Worker returns result
   → NOT done: any gate fails → re-dispatch or fix
 ```
 
-This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates A–C/E cover the flow level.
+This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction cover the flow level.
 
 ### E6: Delegation Routing — Todo & Subagent Linkage ★
 
@@ -191,7 +191,7 @@ LLM creates todo (with category + delegation fields)
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
 **Category routing table** (formerly taught by the retired `ulw-execute` skill; the same routing rides on `todo`'s `_FANOUT_REMINDER` and the `delegation` field description):
