@@ -49,6 +49,8 @@ def test_indegree_exceeds_limit():
     assert "has 11 dependencies" in error
     assert "max 10" in error
     assert "fan-in" in error
+    assert "INDEGREE_TOO_WIDE" in error
+    assert "入度过宽" in error
 
 
 def test_chain_depth_within_limit():
@@ -67,6 +69,8 @@ def test_chain_depth_exceeds_limit():
     assert "chain depth 21" in error
     assert "max 20" in error
     assert "Parallelize" in error
+    assert "DEPTH_TOO_DEEP" in error
+    assert "深度过深" in error
 
 
 def test_chain_depth_wide_dag():

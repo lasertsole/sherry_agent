@@ -829,6 +829,11 @@ MAX_STEP_INDEGREE = 10
 #: path. A wide DAG with 100 steps is fine; a 21-step serial chain is not.
 MAX_DEPENDENCY_CHAIN_DEPTH = 20
 
+#: Stable tags so the tool layer can turn a structural rejection into a
+#: ToolException whose message tells the agent *which* DAG guard fired.
+INDEGREE_TOO_WIDE = "INDEGREE_TOO_WIDE"
+DEPTH_TOO_DEEP = "DEPTH_TOO_DEEP"
+
 
 def validate_steps_list(steps: list) -> str | None:
     """Validate the structural contract of a full steps-list replacement.
@@ -899,16 +904,17 @@ def validate_steps_list(steps: list) -> str | None:
         deps = step.get("depends_on") or []
         if len(deps) > MAX_STEP_INDEGREE:
             return (
-                f"Error: step '{step_id}' has {len(deps)} dependencies "
-                f"(max {MAX_STEP_INDEGREE}). Merge or reorder steps to reduce fan-in."
+                f"Error: {INDEGREE_TOO_WIDE} (入度过宽): step '{step_id}' has "
+                f"{len(deps)} dependencies (max {MAX_STEP_INDEGREE}). Merge or "
+                "reorder steps to reduce fan-in."
             )
 
     chain_depth = _max_chain_depth(steps)
     if chain_depth > MAX_DEPENDENCY_CHAIN_DEPTH:
         return (
-            f"Error: dependency chain depth {chain_depth} exceeds max "
-            f"{MAX_DEPENDENCY_CHAIN_DEPTH}. Parallelize steps (widen the DAG "
-            "instead of deepening it)."
+            f"Error: {DEPTH_TOO_DEEP} (深度过深): dependency chain depth "
+            f"{chain_depth} exceeds max {MAX_DEPENDENCY_CHAIN_DEPTH}. Parallelize "
+            "steps (widen the DAG instead of deepening it)."
         )
     return None
 
