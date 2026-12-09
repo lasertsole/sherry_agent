@@ -58,8 +58,19 @@ DATA = (
 
 #: Packages whose data files PyInstaller's built-in hooks miss. ``botpy`` is the
 #: QQ channel SDK imported lazily by ``plugins/channels/qq``; a frozen process
-#: cannot install it at runtime, so it must be collected here.
-COLLECT_ALL = ("robyn", "sniffio", "httpx", "websockets", "onnxruntime", "botpy")
+#: cannot install it at runtime, so it must be collected here. ``wasmtime`` loads
+#: its native library (``linux-aarch64/_libwasmtime.so`` and the per-OS peers)
+#: through ctypes at import time — the freezer cannot see that path statically,
+#: and 0.1.16's first frozen tree died on the missing .so.
+COLLECT_ALL = (
+    "robyn",
+    "sniffio",
+    "httpx",
+    "websockets",
+    "onnxruntime",
+    "botpy",
+    "wasmtime",
+)
 
 #: Imported LAZILY inside a function (the load gate's sampler), so the freezer's
 #: static analysis cannot see them from the entry point. ``psutil`` also ships a

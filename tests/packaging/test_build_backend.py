@@ -80,6 +80,15 @@ def test_the_qq_sdk_is_bundled_for_frozen_channels():
     assert "botpy" in module.COLLECT_ALL
 
 
+def test_the_wasmtime_native_library_is_bundled_for_frozen_plugins():
+    # wasmtime resolves its native library through ctypes at import time. The
+    # freezer cannot infer that path from static imports, so "collect-all" is
+    # the only thing that puts _libwasmtime.* into _internal.
+    module = _load_build_backend()
+
+    assert "wasmtime" in module.COLLECT_ALL
+
+
 def test_a_missing_version_falls_back_to_a_placeholder(tmp_path: Path, monkeypatch):
     # A malformed config must not crash the build; the shell then treats the
     # tree as stale and refuses to start it, which is the safe direction.

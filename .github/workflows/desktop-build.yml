@@ -184,6 +184,22 @@ jobs:
           sys.exit(0 if hits else "botpy is MISSING from the frozen backend tree")
           EOF
 
+      - name: Verify wasmtime's native library made it into the frozen tree (WASM plugins)
+        shell: bash
+        run: |
+          PY="$(command -v python3 || command -v python)"
+          "$PY" - <<'EOF'
+          import pathlib
+          import sys
+
+          tree = pathlib.Path("client/src-tauri/sherry-backend/_internal")
+          hits = sorted(p for p in tree.rglob("_libwasmtime.*"))
+          print(f"wasmtime native library entries: {len(hits)}")
+          for hit in hits[:5]:
+              print(" ", hit.relative_to(tree))
+          sys.exit(0 if hits else "wasmtime native library is MISSING from the frozen backend tree")
+          EOF
+
       - name: Audit the bundled backend tree (no tests/docs/wiki)
         run: uv run --no-sync python packaging/check_release.py backend client/src-tauri/sherry-backend
 
