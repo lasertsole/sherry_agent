@@ -97,7 +97,7 @@ class CustomThinkingMapping(TypedDict, total=False):
     The escape hatch for a provider the built-in formats do not cover: the user
     names the wire field, picks the level values, and the engine builds exactly
     that request fragment. Validated at the API boundary
-    (``server.service.thinking_mapping_service``, re-exported by the
+    (``server.service.config.thinking_mapping``, re-exported by the
     ``session_settings_service`` facade): ``wire_field`` segments are lowercase
     ``[a-z_]``, level values are ``[A-Za-z0-9_-]``, at least one level must be
     declared, and budgets stay positive and under the output cap.

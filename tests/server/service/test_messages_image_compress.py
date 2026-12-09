@@ -9,7 +9,7 @@ import pytest
 from PIL import Image
 
 from pub.types.message import MultiModalMessage
-from server.service.messages import _get_content_list
+from server.service.stream.messages import _get_content_list
 
 pytestmark = [pytest.mark.unit]
 

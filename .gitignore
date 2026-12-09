@@ -81,6 +81,9 @@ logs/*.log
 /workspace/**/*.lock
 skills/auto
 skills/plugins/*.state.json
+# User-installed in-process WASM plugins (checkout APP_HOME == ROOT_DIR);
+# packaged builds write to the OS app-data home instead.
+wasm_plugins/
 # Generated GitHub-wiki build (scripts/sync_wiki.py) and the graphify code
 # graph — regenerated, never committed. The docs tree itself is `wiki/` and is
 # tracked. See packaging/check_release.py for the release-artifact guard.

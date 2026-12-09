@@ -21,7 +21,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     The predicate is `no_operator_in_scope()` — an EXPLICIT empty scope, not
   │     "no scope at all" (a unit test or an auxiliary graph keeps the old
   │     suspend-and-wait behaviour). Boot rebuilding the flag for a session
-  │     whose graph is still suspended lives in `server/service/boot_recovery.py`,
+  │     whose graph is still suspended lives in `server/service/interrupt/boot_recovery.py`,
   │     together with the dangling-tool-call heal and the CLAIMED-row requeue.)
   ├─ middleware chain (before_agent → before_model → LLM → tools → after_model → after_agent)
   │    system_prompt_injection (@dynamic_prompt) → WorkspaceNotice → PlanModeToolGate → MultimodalProcessor → IterationBudget

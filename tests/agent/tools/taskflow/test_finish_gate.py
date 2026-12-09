@@ -2,15 +2,15 @@
 
 The finish path is gated before the DONE transition:
 
-* Gate A — every step is done or blocked (none ready/dispatched);
-* Gate B — no step is blocked;
-* Gate C — the flow's AGGREGATED evidence (its steps' child sessions plus the
-  creator's) has no failing/stale rows;
+* ``dag_completeness`` — every step is done or blocked (none ready/dispatched);
+* ``unresolved_steps`` — no step is blocked;
+* ``evidence_reconciliation`` — the flow's AGGREGATED evidence (its steps'
+  child sessions plus the creator's) has no failing/stale rows;
 
 The tests exercise both the pass and reject branches, the omitted-params path,
-Gate E's fail-open contract (a broken judge never blocks a finish) and Gate C's
-different rule (an unreadable evidence store is recorded on the flow and
-rejects, while an EMPTY store passes).
+``goal_satisfaction``'s fail-open contract (a broken judge never blocks a
+finish) and ``evidence_reconciliation``'s different rule (an unreadable evidence
+store is recorded on the flow and rejects, while an EMPTY store passes).
 """
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> type[EvidenceLedg
 
 
 @pytest.fixture(autouse=True)
-def _keep_the_regression_gate_out_of_gate_c_tests(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests pin Gate C's stale/failing branches; the replay is its own suite."""
+def _keep_the_regression_gate_out_of_evidence_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """These tests pin ``evidence_reconciliation``'s stale/failing branches; the replay is its own suite."""
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "enabled", False)
 
 
@@ -78,7 +78,7 @@ def _step(step_id: str, status: str, **extra: object) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Gate A / Gate B — DAG completeness and blocked steps
+# ``dag_completeness`` / ``unresolved_steps`` — DAG completeness and blocked steps
 # ---------------------------------------------------------------------------
 
 
@@ -123,7 +123,7 @@ async def test_finish_rejected_when_step_blocked(isolated_db: Path, ledger: Evid
 
 
 # ---------------------------------------------------------------------------
-# Gate C — evidence
+# ``evidence_reconciliation`` — evidence
 # ---------------------------------------------------------------------------
 
 
@@ -173,7 +173,7 @@ async def test_finish_rejected_when_a_sibling_write_invalidated_a_steps_evidence
     ledger: EvidenceLedger,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A passes F; sibling B later writes F. A's evidence must reach Gate C as stale."""
+    """A passes F; sibling B later writes F. A's evidence must reach ``evidence_reconciliation`` as stale."""
     monkeypatch.setitem(EVIDENCE_CROSS_SESSION_STALENESS, "enabled", True)
     await _seed_flow(
         [
@@ -331,7 +331,7 @@ async def test_finish_falls_back_to_the_flows_sessions_after_a_restart(
 ):
     """P3-2: the flow stamps live in memory only, so a restart orphans them.
 
-    With no flow-stamped row, the strict read is empty; Gate C then reads the
+    With no flow-stamped row, the strict read is empty; ``evidence_reconciliation`` then reads the
     flow's OWN sessions (its step children plus the creator), which is the only
     way the evidence that still exists can gate the finish.
     """

@@ -24,7 +24,7 @@ step 자식은 `done`을 보고했지만 파일 편집이 아직 디스크에 �
 
 `functional_role="reviewer"`로 spawn된 reviewer는 task 끝에 번호가 매겨진 PASS/FAIL **ACCEPTANCE CHECKLIST**를 받습니다. 규범 문장(must / should / shall / raise / reject / only / never / charset / return / error 등)에서 추출, 상한 20개·중복 제거·대소문자 무시. `TASKFLOW_INFRA["reviewer_checklist_enabled"]`(기본 켜짐)로 제어. task 텍스트만 변경 — reviewer의 모델·도구·격리 컨텍스트는 불변. 멱등: 체크리스트 라벨이 있는 task는 재추가하지 않음(평가側 `set_reviewer_checklist`가 우선). 추출 실패는 fail-open.
 
-## 6. Session 실행 보고서 (`pub/func/session_report/**`, `server/service/session_report_service.py`, `server/trigger/http/session_report.py`)
+## 6. Session 실행 보고서 (`pub/func/session_report/**`, `server/service/session/report.py`, `server/trigger/http/session_report.py`)
 
 3개의 post-task 분석기를 평가 측에서 프로덕트 공용 계층으로 이전 — 핫 패스에 훅을 넣지 않습니다.
 

@@ -24,13 +24,13 @@ async def _init_registry_once() -> None:
         # exists are deleted together with their descendants. Registry restore
         # has already finalized PENDING rows, and boot has no active turns.
         try:
-            from server.service.orphan_session_sweep import sweep_orphaned_subagent_sessions
+            from server.service.session.orphan_sweep import sweep_orphaned_subagent_sessions
 
             await sweep_orphaned_subagent_sessions()
         except Exception:
             logger.warning("Boot orphan subagent sweep skipped", exc_info=True)
         try:
-            from server.service.orphan_session_sweep import sweep_orphaned_side_chats
+            from server.service.session.orphan_sweep import sweep_orphaned_side_chats
 
             await sweep_orphaned_side_chats()
         except Exception:

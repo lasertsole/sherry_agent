@@ -2,7 +2,7 @@
 
 The sibling branch in these flows was ready before the resume and had never been
 dispatched. The all-ready scan is what prevents a single-branch run from parking
-it until ``taskflow_finish``'s Gate A. The config switch and the no-double-spawn
+it until ``taskflow_finish``'s ``dag_completeness`` gate. The config switch and the no-double-spawn
 guard are pinned here too.
 """
 

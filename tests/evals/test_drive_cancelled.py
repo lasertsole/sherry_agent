@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.regression, pytest.mark.timeout(30)]
 
 async def _drive_with_frames(monkeypatch: pytest.MonkeyPatch, frames: list[dict[str, Any]]):
     import agent.state_port
-    import server.service.messages as messages
+    import server.service.stream.messages as messages
 
     async def fake_generate(
         session_id: str,

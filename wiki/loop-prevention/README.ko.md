@@ -245,7 +245,7 @@
 | **B — 차단 없음** | 어떤 단계도 `blocked`가 아님 | `step(s) are blocked` |
 | **C — 흐름 증거** | 흐름 증거에 `FAIL`도 `[stale]` 행도 없음 | `failing verification evidence` / `stale evidence` |
 
-모든 게이트는 fail-open입니다: 읽을 수 없는 원장은 완료를 막지 않고 통과시킵니다. 옵트인 네 번째 검사 **Gate E**는 수집된 결과가 흐름의 `description`을 충족하는지 보조 모델에 묻습니다——흐름의 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만 실행되며, 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
+모든 게이트는 fail-open입니다: 읽을 수 없는 원장은 완료를 막지 않고 통과시킵니다. 옵트인 네 번째 검사 **goal_satisfaction**는 수집된 결과가 흐름의 `description`을 충족하는지 보조 모델에 묻습니다——흐름의 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만 실행되며, 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
 
 ### 파이프라인 수준: 완료 drain 프로그램 게이트
 

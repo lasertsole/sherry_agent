@@ -21,7 +21,7 @@ Layer 1 is managed by `MemoryStore` (`agent/tools/memory.py::load_from_store`): 
 
 The `memory` tool is tagged `scope="main_only"`, so subagents never see it.
 
-**Graph-state checkpoint store.** Sessions also persist their LangGraph state to `src/checkpoints/sqlite.db`, separate from the two layers above. The global keep-latest prune runs ONCE at boot (`server/service/checkpoint_maintenance.py`), not on every `built_agent()` call (that put a competing writer on the shared DB every turn); per-thread prunes still run on child release and session purge. With `auto_vacuum=0` a DELETE only frees pages, so the maintenance pass reads `PRAGMA freelist_count × page_size` and runs `VACUUM` only when the freed space exceeds `_VACUUM_THRESHOLD_BYTES` (10 MB, `agent/checkpointer/thread_safe_checkpointer.py`) — fail-open: a VACUUM error is logged and the prune result stands.
+**Graph-state checkpoint store.** Sessions also persist their LangGraph state to `src/checkpoints/sqlite.db`, separate from the two layers above. The global keep-latest prune runs ONCE at boot (`server/service/session/checkpoint.py`), not on every `built_agent()` call (that put a competing writer on the shared DB every turn); per-thread prunes still run on child release and session purge. With `auto_vacuum=0` a DELETE only frees pages, so the maintenance pass reads `PRAGMA freelist_count × page_size` and runs `VACUUM` only when the freed space exceeds `_VACUUM_THRESHOLD_BYTES` (10 MB, `agent/checkpointer/thread_safe_checkpointer.py`) — fail-open: a VACUUM error is logged and the prune result stands.
 
 ## 🔎 Semantic Recall & Consolidation
 
@@ -73,7 +73,7 @@ others       -> "[{prefix}] {len} chars"
 
 ## 🔄 Session Continuity
 
-When a session is cleared, `context_engine/session_continuity.py` persists an end-state so the next session can offer continuity. `server/service/session_cleanup_service.py::purge_session` calls `auto_save_on_session_end(session_id)` as **step 0**, before any deletion (`server/service/session_cleanup_service.py` step 0). That function:
+When a session is cleared, `context_engine/session_continuity.py` persists an end-state so the next session can offer continuity. `server/service/session/cleanup.py::purge_session` calls `auto_save_on_session_end(session_id)` as **step 0**, before any deletion (`server/service/session/cleanup.py` step 0). That function:
 
 1. Resolves `channel_id`/`chat_id` through `runtime.session.relation_register` (`_get_channel_chat_for_session`, `session_continuity.py:167`).
 2. Reads the last 3 turns and clips the last AI reply to `_MAX_SUMMARY_CHARS = 500` (`session_continuity.py:28`).

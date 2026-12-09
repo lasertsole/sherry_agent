@@ -16,10 +16,10 @@ import pytest
 from tests.server.conftest import http_response
 
 from server.trigger.http import session_settings as session_settings_http
-from server.service import model_override_service as override_service
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
-from server.service import thinking_mode_service as thinking_service
+from server.service.models import override as override_service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
+from server.service.config import thinking_mode as thinking_service
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
@@ -259,7 +259,7 @@ class _FakeQueue:
 
 def _wire_queue(monkeypatch, statuses):
     """Patch the queue getter the guarded entry resolves at call time."""
-    from server.service import input_queue_service
+    from server.service.stream import input_queue as input_queue_service
 
     monkeypatch.setattr(input_queue_service, "get_default_queue", lambda: _FakeQueue(statuses))
 

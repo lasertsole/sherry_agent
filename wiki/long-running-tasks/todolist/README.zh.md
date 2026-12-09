@@ -25,7 +25,7 @@
   - [E2: 工具描述强制 — 格式 + 委派规则](enforcement/README.zh.md#e2-工具描述强制--格式--委派规则)
   - [E3: 续作强制器 — 事后闭环核心 ★★](enforcement/README.zh.md#e3-续作强制器--事后闭环核心-)
   - [E4: 转换屏障 — 双保险](enforcement/README.zh.md#e4-转换屏障--双保险)
-  - [E5: Sisyphus 教条（仅提示词；运行时门是 completion drain） ★★](enforcement/README.zh.md#e5-sisyphus-完成契约-)
+  - [E5: 完成验证契约（仅提示词；运行时门是 completion drain） ★★](enforcement/README.zh.md#e5-完成验证契约-)
   - [E6: 委派路由 ★](enforcement/README.zh.md#e6-委派路由-)
   - [E7: 意图识别与引导 — 事前触发器 ★★](enforcement/README.zh.md#e7-意图识别与引导--事前触发器-)
 - [前端](#前端)
@@ -102,7 +102,7 @@ Before (message arrives)    During                     After
 │ model     │  │ #d barrier         │  │ + recovery mode      │
 │ inject    │  └────────────────────┘  └──────────────────────┘
 └──────────┘  ┌────────────────────┐  ┌──────────────────────┐
-┌──────────┐  │ E1 System prompt   │  │ E5 Sisyphus verify ★★│
+┌──────────┐  │ E1 System prompt   │  │ E5 completion verify │
 │ E2 Tool  │  │ orchestrator       │  │ DoneClaim →          │
 │ desc      │  │ doctrine           │  │ AdversarialVerify →  │
 │ MANDATORY │  │ + hook notice      │  │ FullyDone             │
@@ -135,7 +135,7 @@ E1       │ 系统提示词强制     │ AGENTS.md: MANDATORY orchestrator doc
 E2       │ 工具描述强制       │ todo docstring 格式规则
 E3       │ 续作强制器 ★★     │ after_agent 中间件: idle+未完成→自动续作（含退避/停滞/abort/恢复）
 E4       │ 转换屏障 ★        │ TaskFlow step 未 done / subagent 运行中禁止标 completed
-E5       │ Sisyphus 验证 ★★  │ 仅为教条：DoneClaim → AdversarialVerify → FullyDone（运行时门 = 证据 drain）
+E5       │ Completion Verify│ 仅为教条：DoneClaim → AdversarialVerify → FullyDone（运行时门 = 证据 drain）
 E6       │ 委派路由 ★        │ #a fan-out + #b category 路由 + #c 委派指令 + #d 转换屏障
 E7       │ 意图识别器 ★★     │ before_model: arming(无计划+任务意图→注入引导) + plan-active(有计划→追加 reminder)
 ```
@@ -376,7 +376,7 @@ def _build_todo_block(session_id: str) -> str:
         "Incomplete todos will trigger automatic continuation."
     )
     lines.append(
-        "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+        "Completion is verified by the completion verification contract — unverified claims will be rejected."
     )
     return "\n".join(lines)
 ```

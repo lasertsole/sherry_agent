@@ -163,7 +163,7 @@ async def build_parent_context(parent_session_id: str) -> str:
 
 def _copy_parent_session_settings(parent_session_id: str, child_session_id: str) -> int:
     """Copy the parent's per-session settings onto the child (fail-open)."""
-    from server.service.session_settings_service import _read_value, _write_value
+    from server.service.session.settings import _read_value, _write_value
 
     copied = 0
     for key in _SIDE_CHAT_INHERITED_KEYS:
@@ -484,7 +484,7 @@ async def delete_side_chat(child_session_id: str) -> bool:
     if row is None:
         return False
 
-    from server.service.turn_runner import cancel_session_turn
+    from server.service.stream.turn_runner import cancel_session_turn
 
     await cancel_session_turn(child_session_id)
 
@@ -498,13 +498,13 @@ async def delete_side_chat(child_session_id: str) -> bool:
     # A side chat may have spawned subagents / TaskFlow children; clear the
     # whole descendant tree before the child's own stores.
     try:
-        from server.service.session_cleanup_service import purge_subagent_subtree_for_session
+        from server.service.session.cleanup import purge_subagent_subtree_for_session
 
         await purge_subagent_subtree_for_session(child_session_id)
     except Exception:  # noqa: BLE001 - a broken child tree must not block the purge
         logger.warning("side chat: subagent subtree purge failed for {}", child_session_id)
 
-    from server.service.session_cleanup_service import purge_session_data
+    from server.service.session.cleanup import purge_session_data
 
     await purge_session_data(child_session_id)
     side_chat_store.delete_side_chat(child_session_id)

@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { parseSessionCreateTime, matchesSessionFilter, filterSessions, sortPinnedFirst } from '../sessionFilter';
+import {
+  parseSessionCreateTime,
+  matchesSessionFilter,
+  filterSessions,
+  sortPinnedFirst,
+  groupSessionsByProject
+} from '../sessionFilter';
 
 /** Local placeholder session format (the format written by SessionSidebar.handleCreateSession) */
 const LOCAL_FORMAT = 'YYYY-MM-DD HH:mm';
@@ -140,5 +146,48 @@ describe('sortPinnedFirst', () => {
   it('returns the same array reference when nothing is pinned', () => {
     expect(sortPinnedFirst(rows, [])).toBe(rows);
     expect(sortPinnedFirst(rows, ['missing'])).toBe(rows);
+  });
+});
+
+describe('groupSessionsByProject', () => {
+  const row = (id: string, projectDir: string | undefined, createTime: string) => ({
+    ...makeSession(id, createTime),
+    projectDir
+  });
+
+  it('groups by the leaf directory name and sorts newest activity first', () => {
+    const groups = groupSessionsByProject(
+      [
+        row('old', 'C:\\work\\sherry_agent', '20260101090000'),
+        row('new', '/work/sherry_agent', '20260601090000'),
+        row('other', '/work/other', '20260301090000')
+      ],
+      'Ungrouped'
+    );
+
+    expect(groups).toHaveLength(2);
+    expect(groups[0]!.name).toBe('sherry_agent');
+    expect(groups[0]!.sessions.map(s => s.id)).toEqual(['new-20260601090000', 'old-20260101090000']);
+    expect(groups[1]!.name).toBe('other');
+  });
+
+  it('puts unbound sessions into a single ungrouped bucket', () => {
+    const groups = groupSessionsByProject(
+      [row('a', '', '20260601090000'), row('b', undefined, '20260602090000')],
+      '未分组项目'
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.name).toBe('未分组项目');
+    expect(groups[0]!.projectDir).toBe('');
+  });
+
+  it('merges equal leaf names into one bucket (first full path kept as the key)', () => {
+    const groups = groupSessionsByProject(
+      [row('a', '/a/tools', '20260601090000'), row('b', '/b/tools', '20260602090000')],
+      'Ungrouped'
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.name).toBe('tools');
+    expect(groups[0]!.sessions.map(s => s.id)).toEqual(['b-20260602090000', 'a-20260601090000']);
   });
 });

@@ -133,7 +133,7 @@ def test_usage_uses_the_session_context_window_override(monkeypatch):
     monkeypatch.setattr(service, "_system_prompt_text", lambda sid: "")
     monkeypatch.setattr(service, "_max_output_tokens", lambda: None)
     monkeypatch.setattr(
-        "server.service.session_settings_service.get_main_model_override",
+        "server.service.session.settings.get_main_model_override",
         lambda sid, mask_secrets=False: {"model": "m", "context_window": "40000"},
     )
 

@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from loguru import logger
 
-from server.service.extraction_settings_service import (
+from server.service.config.extraction import (
     ExtractionSettingsError,
     apply_session_extraction_choice,
     get_extraction_state,

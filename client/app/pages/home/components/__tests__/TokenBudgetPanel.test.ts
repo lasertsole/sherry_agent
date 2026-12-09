@@ -43,6 +43,8 @@ const primevueStubs = {
 interface PanelVm {
   unlimited: boolean;
   capInput: number | null;
+  usdUnlimited: boolean;
+  usdCapInput: number | null;
   turnUnlimited: boolean;
   turnCapInput: number | null;
   saveCap: () => Promise<void>;
@@ -58,6 +60,12 @@ const state = {
   cost: 0.1234,
   limited: false,
   pending: false,
+  usd_enabled: true,
+  usd_cap: null,
+  session_usd_cap: null,
+  usd_limited: false,
+  usd_pending: false,
+  usd_warn_threshold: 0.8,
   turn_cap: null,
   session_turn_cap: 0,
   default_turn_cap: 0,
@@ -82,7 +90,9 @@ async function mountPanel() {
 
 beforeEach(() => {
   budgetApi.fetchTokenBudget.mockReset().mockResolvedValue({ ...state });
-  budgetApi.setTokenBudgetCap.mockReset().mockResolvedValue({ pending: false, turn_pending: false });
+  budgetApi.setTokenBudgetCap
+    .mockReset()
+    .mockResolvedValue({ pending: false, turn_pending: false, usd_pending: false });
   budgetApi.resetTokenBudgetUsage.mockReset().mockResolvedValue({ ...state, used: 0, cost: 0 });
 });
 
@@ -115,7 +125,7 @@ describe('TokenBudgetPanel', () => {
     vm.capInput = 500_000;
 
     await vm.saveCap();
-    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 500_000, 0);
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 500_000, 0, 0);
 
     await vm.resetUsage();
     expect(budgetApi.resetTokenBudgetUsage).toHaveBeenCalledWith('s1');
@@ -128,7 +138,7 @@ describe('TokenBudgetPanel', () => {
     vm.unlimited = true;
 
     await vm.saveCap();
-    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 0, 0);
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 0, 0, 0);
   });
 
   it('treats an emptied cap field as unlimited', async () => {
@@ -148,7 +158,7 @@ describe('TokenBudgetPanel', () => {
 
     await vm.saveCap();
 
-    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 0, 0);
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 0, 0, 0);
     expect(vm.unlimited).toBe(true);
   });
 
@@ -178,7 +188,7 @@ describe('TokenBudgetPanel', () => {
 
     await vm.saveCap();
 
-    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 1_000_000, 80_000);
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 1_000_000, 80_000, 0);
   });
 
   it('says when the session carries its own choice', async () => {
@@ -200,5 +210,63 @@ describe('TokenBudgetPanel', () => {
     const wrapper = await mountPanel();
 
     expect(wrapper.find('[data-test="budget-source"]').text()).toContain('不限制');
+  });
+
+  it('loads and displays an existing USD cap', async () => {
+    budgetApi.fetchTokenBudget.mockResolvedValue({
+      ...state,
+      usd_cap: 5,
+      session_usd_cap: 5,
+      cost: 2.15
+    });
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as PanelVm;
+
+    expect(vm.usdUnlimited).toBe(false);
+    expect(vm.usdCapInput).toBe(5);
+    expect(wrapper.text()).toContain('$5.0000');
+    expect(wrapper.text()).toContain('$2.1500');
+  });
+
+  it('saves a custom USD cap', async () => {
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as PanelVm;
+    vm.usdUnlimited = false;
+    vm.usdCapInput = 3.5;
+
+    await vm.saveCap();
+
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 1_000_000, 0, 3.5);
+  });
+
+  it('shows the USD limited latch', async () => {
+    budgetApi.fetchTokenBudget.mockResolvedValue({
+      ...state,
+      usd_cap: 5,
+      session_usd_cap: 5,
+      cost: 5,
+      usd_limited: true
+    });
+    const wrapper = await mountPanel();
+
+    expect(wrapper.text()).toContain('费用已达上限');
+  });
+
+  it('hides the USD controls and does not write a USD cap while the app switch is off', async () => {
+    budgetApi.fetchTokenBudget.mockResolvedValue({
+      ...state,
+      usd_enabled: false,
+      session_usd_cap: 3,
+      cost: 2.15
+    });
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as PanelVm;
+
+    expect(wrapper.find('[data-test="usd-disabled-hint"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('系统设置');
+
+    await vm.saveCap();
+    // No 4th argument: a stored session USD cap must not be erased while off.
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 1_000_000, 0, undefined);
   });
 });

@@ -73,6 +73,66 @@ export const formatCompactTimeString = (timeStr: string | number, format: string
   return local.isValid() ? local.format(format) : '';
 };
 
+/** Which i18n template a relative timestamp needs (the count carries the number). */
+export type RelativeTimeKind = 'justNow' | 'minutes' | 'hours' | 'days' | 'date';
+
+export interface RelativeTimeParts {
+  kind: RelativeTimeKind;
+  count: number;
+  /** Parsed epoch milliseconds, used by the caller for the absolute-date fallback. */
+  timestamp: number;
+}
+
+/**
+ * Break a session timestamp into a language-neutral relative-time model.
+ *
+ * The component owns the wording (`history.time*` keys), so the four locales
+ * can use their own grammar instead of string-concatenating an English suffix.
+ * Three input shapes are accepted: the backend's 14-digit compact string, the
+ * locally cached `YYYY-MM-DD HH:mm`, and ISO. Future timestamps clamp to "just
+ * now" rather than rendering a negative count.
+ *
+ * @param timestamp Session creation/activity time; blank or unparseable -> null.
+ * @param now Current epoch milliseconds (injectable for deterministic tests).
+ * @returns The relative-time model, or null when the timestamp is unusable.
+ */
+export function relativeTimeParts(
+  timestamp: string | number | null | undefined,
+  now: number = Date.now()
+): RelativeTimeParts | null {
+  if (timestamp == null || timestamp === '') return null;
+  let epoch: number;
+  if (typeof timestamp === 'number') {
+    epoch = timestamp;
+  } else {
+    const str = timestamp.trim();
+    if (!str) return null;
+    if (/^\d{14}$/.test(str)) {
+      // Strict: a malformed compact string (month 13, day 32, …) must not roll
+      // over into a believable future/past date.
+      const compact = dayjs(str, 'YYYYMMDDHHmmss', true);
+      if (!compact.isValid()) return null;
+      epoch = compact.valueOf();
+    } else {
+      const local = dayjs(str, 'YYYY-MM-DD HH:mm', true);
+      const parsed = local.isValid() ? local : dayjs(str);
+      if (!parsed.isValid() || /^\d+$/.test(str)) return null;
+      epoch = parsed.valueOf();
+    }
+  }
+  if (!Number.isFinite(epoch)) return null;
+
+  const diff = Math.max(0, now - epoch);
+  const minutes = Math.floor(diff / 60_000);
+  if (minutes < 1) return { kind: 'justNow', count: 0, timestamp: epoch };
+  if (minutes < 60) return { kind: 'minutes', count: minutes, timestamp: epoch };
+  const hours = Math.floor(diff / 3_600_000);
+  if (hours < 24) return { kind: 'hours', count: hours, timestamp: epoch };
+  const days = Math.floor(diff / 86_400_000);
+  if (days < 30) return { kind: 'days', count: days, timestamp: epoch };
+  return { kind: 'date', count: days, timestamp: epoch };
+}
+
 /** Session title length cap (counted in Unicode code points; CJK and Latin each count as 1) */
 export const SESSION_TITLE_MAX_LENGTH = 30;
 

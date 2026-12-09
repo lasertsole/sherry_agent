@@ -1,10 +1,10 @@
-"""Boot-time meeting recovery (plan §3.2, 阶段 3).
+"""Boot-time meeting recovery (plan §3.2, phase 3).
 
 On process restart any meeting still ``in_progress`` or ``waiting_user`` cannot
 resume its in-memory loop (participants/selector live in the old process), so it
 is auto-adjourned to ``cancelled`` with the recorded reason ``process_restart``.
 Ended/cancelled meetings are untouched. The scan is fail-open and bounded,
-following the ``server.service.boot_recovery`` pattern.
+following the ``server.service.interrupt.boot_recovery`` pattern.
 """
 
 from __future__ import annotations

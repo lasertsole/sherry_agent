@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from server.service import trajectory_store as ts
+from server.service.stream import trajectory as ts
 from server.trigger.http import trajectory as api
 
 pytestmark = [pytest.mark.module]

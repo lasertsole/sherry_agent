@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import server.service.lsp_config_service as service
+import server.service.config.lsp as service
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 

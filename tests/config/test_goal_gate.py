@@ -1,6 +1,6 @@
 """Business invariants of the TaskFlow goal-gate defaults.
 
-Gate E is itself a model call, so it is switchable and only runs for flows large
+The ``goal_satisfaction`` gate is itself a model call, so it is switchable and only runs for flows large
 enough that the child-level CompletionJudge does not already cover the work.
 """
 

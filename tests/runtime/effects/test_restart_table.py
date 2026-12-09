@@ -68,7 +68,7 @@ async def test_queue_apply_delegates_to_boot_recovery(
         called["n"] += 1
         return 3
 
-    import server.service.boot_recovery as boot_mod
+    import server.service.interrupt.boot_recovery as boot_mod
 
     monkeypatch.setattr(boot_mod, "requeue_claimed_inputs", fake_requeue)
 

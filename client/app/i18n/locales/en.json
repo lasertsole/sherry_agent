@@ -251,7 +251,14 @@
     "selectAll": "Select All",
     "pin": "Pin to top",
     "unpin": "Unpin",
-    "pinnedLabel": "Pinned"
+    "pinnedLabel": "Pinned",
+    "timeJustNow": "just now",
+    "timeMinutesAgo": "{count}m ago",
+    "timeHoursAgo": "{count}h ago",
+    "timeDaysAgo": "{count}d ago",
+    "ungrouped": "Ungrouped",
+    "pinned": "Pinned",
+    "batchMode": "Select multiple"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}s ago",
@@ -1008,6 +1015,7 @@
     "tabSkills": "Skills",
     "tabExperts": "Experts",
     "tabTeams": "Teams",
+    "tabWasm": "WASM plugins",
     "newSkill": "New skill",
     "addToLibrary": "Add to library",
     "import": "Import",
@@ -1045,5 +1053,27 @@
     "newSessionFromExpert": "New session from expert",
     "selectExpert": "Select expert",
     "delete": "Delete"
+  },
+  "wasmPlugins": {
+    "capabilities": "Capabilities",
+    "noCapabilities": "No capabilities declared (pure function)",
+    "testRun": "Test run",
+    "argsPlaceholder": "JSON arguments, e.g. {\"msg\": \"hi\"}",
+    "running": "Running…",
+    "run": "Run",
+    "invalidArgs": "Arguments must be valid JSON",
+    "upload": "Upload",
+    "uploadTitle": "Upload WASM plugin",
+    "manifestLabel": "plugin.json (manifest)",
+    "moduleLabel": "module.wasm binary",
+    "moduleRequired": "Please choose a .wasm module",
+    "invalidManifest": "plugin.json must be valid JSON with a name",
+    "searchPlaceholder": "Search plugins…",
+    "empty": "No WASM plugins installed",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "unhealthy": "Invalid",
+    "enable": "Enable",
+    "disable": "Disable"
   }
 }

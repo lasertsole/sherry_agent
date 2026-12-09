@@ -67,7 +67,7 @@ PNG is never converted to JPEG while a PNG candidate fits, so transparency is pr
 
 ### 🔌 Entry points
 
-- `server/service/messages.py::_get_content_list` compresses `image_base64_list` and `image_bytes_list` before building `data:` URLs.
+- `server/service/stream/messages.py::_get_content_list` compresses `image_base64_list` and `image_bytes_list` before building `data:` URLs.
 - `agent/middlewares/media_pipeline/tool_media.py::_image_block` compresses a screenshot before embedding it.
 - `server/trigger/http/image.py::upload_image` compresses before writing the upload to disk.
 - The `image_to_text` skill downloads remote images through `safe_fetch` and hands the file to its ITTT model, not the compression cascade; the old `pub/func/media/image.py` download/base64 helpers were removed — no live caller, and their bare `requests` path was an SSRF surface.

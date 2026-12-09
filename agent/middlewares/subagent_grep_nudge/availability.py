@@ -1,18 +1,21 @@
-"""code-intel 可用性探针：只存在于内存，绝不写入 state_register/DB/SQLite。
+"""code-intel availability probe: in-memory only, never written to state_register/DB/SQLite.
 
-语义：
-- 探测发生在中间件实例第一次需要判断时（每个子代理 spawn 重建实例 → 重新探测），
-  主机之后装上 rg/语言服务器，下一个 spawn 会自动恢复提示；
-- 运行中观察到 code-intel 工具自报不可用 → 本实例置 False（仅静默本子代理）；
-- 任何异常一律视为"可用"（提示是建议，不应因探测失败而丢失）。
+Semantics:
+- Probing happens the first time a middleware instance needs to decide (each child
+  spawn rebuilds the instance → re-probe); if the host later installs rg/a language
+  server, the next spawn automatically restores the hint.
+- Observing at runtime that a code-intel tool reports itself unavailable → set this
+  instance to False (silences only this child).
+- Any exception is treated as "available" (the hint is advisory and must not be lost
+  just because probing failed).
 """
 
 from __future__ import annotations
 
 from loguru import logger
 
-#: 工具结果里出现这些标记 → 该工具自报不可用（code-intel 工具都是 fail-open 的
-#: JSON 文本返回值，不会抛异常）。
+#: These markers in a tool result mean the tool reports itself unavailable
+#: (code-intel tools are fail-open: they return JSON text, never raise).
 UNAVAILABLE_MARKERS: tuple[str, ...] = (
     '"available": false',
     "not_installed",
@@ -23,17 +26,18 @@ UNAVAILABLE_MARKERS: tuple[str, ...] = (
 
 
 def code_intel_ready() -> bool:
-    """粗探针：code-intel 是否至少有一条能出结果的路。
+    """Coarse probe: whether code-intel has at least one path that yields results.
 
-    tree-sitter 是 pyproject 硬依赖（tree-sitter>=0.25 + 语言包），explore/
-    callers/callees 不依赖 rg；rg 只影响 explore 的降级检索与 search_files。
-    顺序：tree-sitter 可导入 → True；否则 rg / ast-grep 二进制任一可用 → True。
+    tree-sitter is a hard pyproject dependency (tree-sitter>=0.25 + language packs);
+    explore/callers/callees do not need rg — rg only affects explore's fallback
+    search and search_files. Order: tree-sitter importable → True; else either the
+    rg or ast-grep binary available → True.
     """
     try:
         import tree_sitter  # noqa: F401
 
         return True
-    except Exception:  # noqa: S110 - 探针失败继续下一路，绝不因异常误判
+    except Exception:  # noqa: S110 - probe failure falls through to the next path, never a misjudgement
         pass
     try:
         from agent.tools.pub_base.rg_resolver import resolve_rg
@@ -51,6 +55,6 @@ def code_intel_ready() -> bool:
 
 
 def result_reports_unavailable(content: str) -> bool:
-    """结果文本是否自报不可用（大小写不敏感的子串标记）。"""
+    """Whether the result text reports itself unavailable (case-insensitive substring markers)."""
     lowered = content.lower()
     return any(marker in lowered for marker in UNAVAILABLE_MARKERS)

@@ -11,8 +11,8 @@ back (ZCode ships that defect unguarded).
 import pytest
 from langchain_core.messages import ToolMessage
 
-from server.service import stream_dispatch as sd
-from server.service.stream_dispatch import _consume_tool_duration, _note_tool_started
+from server.service.stream import dispatch as sd
+from server.service.stream.dispatch import _consume_tool_duration, _note_tool_started
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -87,7 +87,7 @@ def test_consuming_is_one_shot_and_buckets_are_released(monkeypatch):
 
 def test_the_tool_result_frame_carries_the_duration(monkeypatch):
     """The wire field the card consumes (additive: old clients ignore it)."""
-    from server.service.stream_dispatch import StreamTurn
+    from server.service.stream.dispatch import StreamTurn
 
     builder = StreamTurn.__new__(StreamTurn)
     builder.session_id = "s1"
@@ -168,7 +168,7 @@ def test_the_column_round_trips_through_mes_memory(tmp_path, monkeypatch):
 
 def test_the_frame_prefers_the_persisted_stamp(monkeypatch):
     """Live and replay must show the same number: the stamp is authoritative."""
-    from server.service.stream_dispatch import StreamTurn
+    from server.service.stream.dispatch import StreamTurn
 
     builder = StreamTurn.__new__(StreamTurn)
     builder.session_id = "s1"

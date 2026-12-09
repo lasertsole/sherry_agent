@@ -12,7 +12,7 @@ Long-running work does not fan out unbounded: every detached child agent, every 
 
 | Lane | Constrains | Default | Config key |
 | :--- | :--- | :--- | :--- |
-| `MAIN` | main-agent turn (`server/service/input_queue_service.py::_run_executor`) | `min(16, max(8, CPU))`, clamped up to `SUBAGENT + BACKGROUND_REVIEW` → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
+| `MAIN` | main-agent turn (`server/service/stream/input_queue.py::_run_executor`) | `min(16, max(8, CPU))`, clamped up to `SUBAGENT + BACKGROUND_REVIEW` → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
 | `SUBAGENT` | child-agent execution (`spawn/core.py`, `control/steer.py`) | `8` | `LANE_SYSTEM["subagent_max_concurrent"]` |
 | `BACKGROUND_REVIEW` | memory review / skill review / compaction todo update (`agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py`, 4 sites) | `4` | `LANE_SYSTEM["background_review_max_concurrent"]` |
 | `NESTED` | `sessions_send` reply turns (serialized) | `1` | `LANE_SYSTEM["nested_max_concurrent"]` |
@@ -138,7 +138,7 @@ At exit, the same seam flips drain mode (`set_draining(True)`) and runs a **boun
 | `agent/tools/subagent/spawn/core.py` · `control/steer.py` | SUBAGENT lane wrappers + PENDING → RUNNING promotion |
 | `agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py` | 4 BACKGROUND_REVIEW lane call sites |
 | `agent/tools/subagent/tools/sessions_send.py` | NESTED lane around the reply turn |
-| `server/service/input_queue_service.py` | MAIN lane around `_run_executor` |
+| `server/service/stream/input_queue.py` | MAIN lane around `_run_executor` |
 | `agent/tools/subagent/orphan/recovery.py` | `pending_orphaned` finalize for PENDING orphans |
 | `agent/tools/subagent/registry/state.py` | restore-time `pending_orphaned` finalize for restart leftovers |
 | `tests/runtime/lane/` · `tests/server/service/test_main_lane.py` · `tests/agent/tools/subagent/test_{spawn_lane_integration,kill_pending,steer_lane,sweeper_pending,sessions_yield_pending,registry_restore}.py` · `tests/server/trigger/http/test_lane_api.py` | Lane test suite |

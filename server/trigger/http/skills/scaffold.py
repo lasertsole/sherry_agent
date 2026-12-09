@@ -6,7 +6,7 @@ from loguru import logger
 
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, ok, read_body
-from server.service.skill_scaffold_service import SkillScaffoldError, scaffold_skill
+from server.service.skills.scaffold import SkillScaffoldError, scaffold_skill
 
 
 @app.post("/skills/scaffold")

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from server.service import skill_scaffold_service as svc
+from server.service.skills import scaffold as svc
 
 pytestmark = [pytest.mark.unit]
 

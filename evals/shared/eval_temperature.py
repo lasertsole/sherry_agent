@@ -3,7 +3,7 @@
 Eval arms must not inherit the shipped persona's temperature 0.8: two runs of
 the same instance would sample different patches, making cross-suite
 comparisons meaningless. The override is installed at the
-``server.service.messages.built_agent`` seam, so the product default stays
+``server.service.stream.messages.built_agent`` seam, so the product default stays
 untouched and every eval turn (including a HITL resume) rebuilds through it.
 
 Shared by all coding benchmark suites; extracted from
@@ -22,14 +22,14 @@ _PIN_MARKER = "_sherry_eval_temperature_pin"
 
 
 def pin_eval_temperature(temperature: float = EVAL_TEMPERATURE) -> None:
-    """Force ``server.service.messages.built_agent`` to build at ``temperature``.
+    """Force ``server.service.stream.messages.built_agent`` to build at ``temperature``.
 
     Patched at the module seam rather than changing the product default: the
     server keeps its persona temperature, while every eval turn (including a
     HITL resume) rebuilds the graph through this wrapper. Idempotent so a
     second suite in the same interpreter cannot stack wrappers.
     """
-    import server.service.messages as messages
+    import server.service.stream.messages as messages
 
     original = messages.built_agent
     if getattr(original, _PIN_MARKER, False):

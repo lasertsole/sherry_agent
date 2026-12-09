@@ -12,7 +12,7 @@ try:
 except ModuleNotFoundError:  # pragma: no cover - Windows/CI installs without the test helper
     pytest.skip("robyn.testing is unavailable", allow_module_level=True)
 
-import server.service.lsp_config_service as service
+import server.service.config.lsp as service
 import server.trigger.http.lsp_config  # noqa: F401  (route registration)
 from server.trigger.core import app
 

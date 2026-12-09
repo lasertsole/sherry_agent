@@ -2,7 +2,7 @@
 
 本目录记录项目中已经做出的重大架构决策。每个 ADR 独立成文，按「背景 / 决策 / 后果」三节说明为什么这样设计、具体做了什么、以及带来的收益与代价。
 
-除 ADR-0006 标注「已采纳（设计已定，待实现）」外，状态均为「已采纳」。决策日期为回填日期 2026-12-09（决策本身早于该日期）。
+所有 ADR 状态均为「已采纳」。决策日期为回填日期 2026-12-09（决策本身早于该日期）。
 
 ## 计划明确列出的 ADR
 
@@ -13,7 +13,7 @@
 | [ADR-0003](0003-multi-level-subagent-with-subtree-budget.md) | 多层子 Agent 配合子树预算 | 已采纳 | 2026-12-09 |
 | [ADR-0004](0004-ldw-replay-for-zero-call-repeat-tasks.md) | 用 LDW Replay 实现重复任务的零调用 | 已采纳 | 2026-12-09 |
 | [ADR-0005](0005-context-eviction-with-head-tail-preview.md) | 上下文淘汰采用头尾保留预览 | 已采纳 | 2026-12-09 |
-| [ADR-0006](0006-wasm-plugin-host-for-in-process-sandboxed-functions.md) | 用 WASM 插件宿主承载进程内沙箱函数 | 已采纳（待实现） | 2026-12-09 |
+| [ADR-0006](0006-wasm-plugin-host-for-in-process-sandboxed-functions.md) | 用 WASM 插件宿主承载进程内沙箱函数 | 已采纳 | 2026-12-09 |
 
 ## 基于现有架构补充的 ADR
 

@@ -25,7 +25,7 @@
   - [E2: ツール説明強制 — フォーマット + 委譲ルール](enforcement/README.ja.md#e2-ツール説明強制--フォーマット--委譲ルール)
   - [E3: 継続強制器 — 事後クロージャのコア ★★](enforcement/README.ja.md#e3-継続強制器--事後クロージャのコア-)
   - [E4: 遷移バリア — 二重保険](enforcement/README.ja.md#e4-遷移バリア--二重保険)
-  - [E5: Sisyphus ドクトリン（プロンプトのみ。ランタイムゲートは completion drain） ★★](enforcement/README.ja.md#e5-sisyphus-完了契約-)
+  - [E5: 完了検証契約（プロンプトのみ。ランタイムゲートは completion drain） ★★](enforcement/README.ja.md#e5-完了検証契約-)
   - [E6: 委譲ルーティング ★](enforcement/README.ja.md#e6-委譲ルーティング-)
   - [E7: 意図認識とガイダンス — 事前トリガー ★★](enforcement/README.ja.md#e7-意図認識とガイダンス--事前トリガー-)
 - [フロントエンド](#フロントエンド)
@@ -102,7 +102,7 @@ Before (message arrives)    During                     After
 │ model     │  │ #d barrier         │  │ + recovery mode      │
 │ inject    │  └────────────────────┘  └──────────────────────┘
 └──────────┘  ┌────────────────────┐  ┌──────────────────────┐
-┌──────────┐  │ E1 System prompt   │  │ E5 Sisyphus verify ★★│
+┌──────────┐  │ E1 System prompt   │  │ E5 completion verify │
 │ E2 Tool  │  │ orchestrator       │  │ DoneClaim →          │
 │ desc      │  │ doctrine           │  │ AdversarialVerify →  │
 │ MANDATORY │  │ + hook notice      │  │ FullyDone             │
@@ -133,7 +133,7 @@ E1       │ システムプロンプト  │ AGENTS.md: MANDATORY orchestrator 
 E2       │ ツール説明          │ todo docstring フォーマットルール
 E3       │ 継続強制 ★★       │ after_agent ミドルウェア: idle+未完了→自動継続（バックオフ/停滞/abort/リカバリ）
 E4       │ 遷移バリア ★       │ TaskFlow step 未 done / subagent 実行中 → completed をブロック
-E5       │ Sisyphus 検証 ★★  │ ドクトリンのみ: DoneClaim → AdversarialVerify → FullyDone（ランタイムゲート = 証跡 drain）
+E5       │ Completion Verify│ ドクトリンのみ: DoneClaim → AdversarialVerify → FullyDone（ランタイムゲート = 証跡 drain）
 E6       │ 委譲ルーティング ★ │ #a fan-out + #b category ルート + #c 委譲コマンド + #d バリア
 E7       │ 意図認識 ★★       │ before_model: arming(計画なし+タスク意図→注入) + plan-active(計画あり→reminder)
 ```
@@ -374,7 +374,7 @@ def _build_todo_block(session_id: str) -> str:
         "Incomplete todos will trigger automatic continuation."
     )
     lines.append(
-        "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+        "Completion is verified by the completion verification contract — unverified claims will be rejected."
     )
     return "\n".join(lines)
 ```

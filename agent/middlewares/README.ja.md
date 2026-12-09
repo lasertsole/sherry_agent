@@ -582,7 +582,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 **サイレント劣化の評価：** ハンドラ呼び出しが成功した後、ミドルウェアは結果に対して `_evaluate_silent_degradation` を実行します。適用されるのは auto モードのネイティブ試行中のみで、ターン単位フラグはどちらの場合もクリアされます（古いフラグが同一ターンの後続呼び出しにフォールバックを許可してはならないため）。`main_llm_silent_degradation_detection` が有効で、返信がメディアを知覚できないと自ら述べている場合（`media_pipeline/degradation.py::detect_media_blindness`）、リクエストに含まれるすべてのメディア種別が実際に処理したモデルに対して `"unsupported"` としてキャッシュされ、以降のターンはメディア抜きで黙って答える代わりにネイティブ試行を省略します。
 
-**コンテンツフィルタフラグの消費：** ストリーム層（`server/service/stream_dispatch.py`）は `llm_content_filter_blocked`（明示的な `finish_reason == "content_filter"`）または `llm_content_filter_terminated`（ストリーム途中の安全カット）を設定します。ミドルウェアは毎回の handler 呼び出し後 — 成功でも分類済み例外でも — 両フラグを確認してクリアし、フォールバックモデルへリバインドするか、候補が残っていなければ `ContentFilterError("Model declined to respond (safety refusal).")` を送出します。`content_policy_blocked` は決してリトライしません。
+**コンテンツフィルタフラグの消費：** ストリーム層（`server/service/stream/dispatch.py`）は `llm_content_filter_blocked`（明示的な `finish_reason == "content_filter"`）または `llm_content_filter_terminated`（ストリーム途中の安全カット）を設定します。ミドルウェアは毎回の handler 呼び出し後 — 成功でも分類済み例外でも — 両フラグを確認してクリアし、フォールバックモデルへリバインドするか、候補が残っていなければ `ContentFilterError("Model declined to respond (safety refusal).")` を送出します。`content_policy_blocked` は決してリトライしません。
 
 **部分ストリームスタブの消費：** ストリーム途中のネットワーク切断後、ストリーム層は `llm_partial_stream_stub` と `llm_partial_stream_cause`（保持された `FailoverReason` 値、デフォルトは `timeout`）を設定します。ミドルウェアは成功した handler 呼び出し後にフラグを消費します：切断された結果は破棄され、handler がバックオフ後に新しい試行として一度だけ再呼び出しされます — より大きい max_tokens でのブーストは決してありません。ストリーミングターン（`is_stream_turn` フラグ）では、再呼び出し前に `request.config["callbacks"]` を剥離し `finally` で復元します（MaxTokensBoost の strip → call → restore 契約）。すでにストリーミング済みのトークンが重複しません。timeout 分類の原因はスタイル連続を増やします。リトライ予算が尽きた場合、ミドルウェアは穏当に縮退し現在の（部分的な）結果を返します。
 
@@ -655,7 +655,7 @@ checkpointer に書き込まれることはなく、IterationBudget は外側の
   事前に `OUTPUT_MAX_TOKEN + 思考予算` まで膨らませます（本ミドルウェアと
   `MAIN_LLM_OUTPUT_MAX_TOKEN` 環境変数 / 8192 デフォルトを共有しているため）、
   レイヤー 1 のブースト base は既に思考膨張後の出力上限から始まります。
-- **サービス層の診断：** ストリーム失敗時、`server/service/stream_diag.py` が
+- **サービス層の診断：** ストリーム失敗時、`server/service/stream/diag.py` が
   チャンク数/バイト数と初回チャンクまでの時間を計上し、再スローされる例外に
   サマリを添付します — 上記のミドルウェアレベル復旧を補う可観測性です。
 
@@ -745,7 +745,7 @@ glm-5.3-flash はエラーコード 1210「该模型始终思考，不支持关�
 の構築はフェイルオープン（環境既定モデルを使用）、変数は呼び出しループ上で
 状態ごとにキャッシュされます。
 
-書き込みパス（`server/service/session_settings_service.py`）は、セッションに
+書き込みパス（`server/service/session/settings.py`）は、セッションに
 進行中のターンがある間の変更を拒否します（`detect_state` シグナル＋入力キューの
 ライブ行、キューのセッションロック下）。進行中のターンが途中でモデル変数を
 切り替えることはありません。

@@ -253,7 +253,7 @@ uv run --no-sync pytest tests/full/test_context_governance_e2e.py -v
 
 ## 🧹 정리 의미론과 한계
 
-- **`clear_session`은 한 번에 전부 지운다.** `server/service/session_cleanup_service.py::purge_session`은 세션의 MesMemory 행(`persisted_message_ids` 워터마크까지 함께 삭제), checkpointer 이력, 그리고 `SESSIONS_DIR/<session_id>/` 폴더 전체를 삭제한다 — 따라서 **`evicted/` 파일과 `plans/`가 세션과 함께 삭제된다**(`config/path.py::session_plans_dir`가 같은 전면 삭제 계약을 기록한다). 인메모리 레지스터는 마지막에 정리된다.
+- **`clear_session`은 한 번에 전부 지운다.** `server/service/session/cleanup.py::purge_session`은 세션의 MesMemory 행(`persisted_message_ids` 워터마크까지 함께 삭제), checkpointer 이력, 그리고 `SESSIONS_DIR/<session_id>/` 폴더 전체를 삭제한다 — 따라서 **`evicted/` 파일과 `plans/`가 세션과 함께 삭제된다**(`config/path.py::session_plans_dir`가 같은 전면 삭제 계약을 기록한다). 인메모리 레지스터는 마지막에 정리된다.
 - **축출은 모델 뷰 축소이며 결코 삭제가 아니다.** 이 페이지가 줄이는 모든 페이로드는 MesMemory에 아카이브되거나, 그래프 state에 전문이 있거나(인간 메시지), 디스크 `evicted/` 아래에 있다 — 그리고 모든 프리뷰가 포인터를 운반한다. 자식 자신의 `evicted/`는 세션 전용 트리라 읽기/쓰기에 HITL이 필요 없으므로 그 프리뷰도 복구할 수 있다. 하드 클립은 축출 실패 시의 폴백일 뿐이다.
 - **`evicted/` 디렉터리는 세션 소유지만 가비지 컬렉션이 없다.** 파일은 `clear_session`까지 살아남는다; 메시지별 TTL은 없다. 거대한 도구 결과가 많은 장수 세션은 `workspace/sessions/<session_id>/evicted/`에 디스크 사용량을 쌓을 수 있다.
 - **줄 윈도로 줄일 수 없는 페이로드는 문자 수 예산 프리뷰로 폴백한다.** 줄 수가 10 이하면 앞 5줄/뒤 5줄 윈도가 겹쳐 원문을 두 번 복제하게 된다(개행 없는 본문이 극단적 예). 폴백은 각 줄을 2 048자, 각 측을 8 192자로 제한하므로 50 000자 한 줄도 약 4 300자 프리뷰로 축출된다. `len(preview) >= len(text)` 가드는 최종 안전망으로 남는다.

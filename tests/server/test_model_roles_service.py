@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-import server.service.model_roles_service as service
+import server.service.models.roles as service
 from server.trigger.http import sherry_config
 from tests.server.conftest import http_response
 

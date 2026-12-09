@@ -1,6 +1,6 @@
 """TDD tests for the shared stream-dispatch engine
-(server/service/stream_dispatch.py + the _GenerateTurn/_ResumeTurn wiring in
-server/service/messages.py).
+(server/service/stream/dispatch.py + the _GenerateTurn/_ResumeTurn wiring in
+server/service/stream/messages.py).
 
 Behavior-pins the ``stream_mode=["messages", "updates"]`` dispatch loop that
 ``async_generate`` / ``resume_agent`` previously duplicated: updates-mode tool
@@ -20,8 +20,8 @@ from langgraph.types import Command
 
 from pub.types.message import MultiModalMessage
 from runtime import state_register_mem
-from server.service import messages as m
-from server.service.stream_dispatch import (
+from server.service.stream import messages as m
+from server.service.stream.dispatch import (
     StreamTurn,
     _accumulate_pending_args,
     _clear_pending_args,

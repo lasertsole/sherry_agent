@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文](README.zh.md) · **한국어** · [日本語](README.ja.md)
 
-> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, 보조 LLM인 StepJudge, `taskflow(action="finish")`의 A–E — 그리고 그들 사이의 우선순위.
+> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, 보조 LLM인 StepJudge, `taskflow(action="finish")`의 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — 그리고 그들 사이의 우선순위.
 
 주장은 사실이 아닙니다. 자식 서브에이전트가 "완료했습니다"라고 말해도, 그것이 의미가 있는지 판단하는 것은 엔진입니다. 경계마다 한 번씩, 두 층위로 판정합니다:
 
@@ -70,13 +70,13 @@ Tier 1 스키마 검증이**먼저 실행되며**(아래 참조), `schema_valida
 | **C — 증거** | 플로우 증거에 `FAIL`, `[broken]`, `[stale]` 행이 없음([증거 원장](../gates/evidence-ledger/README.ko.md) 참조) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 목표 판정** | 수집된 결과가 플로우의 `description`을 충족하는지 보조 모델이 판정 | `taskflow(action="replan")`을 지목하는 거부 |
 
-Gate E와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱 불가능한 판정은 완료를 막지 않고 통과시킵니다. Gate C의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. Gate E는 `description`이 있고 스텝 수가 `GOAL_GATE["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `GOAL_GATE["enabled"]`가 마스터 스위치이고 `GOAL_GATE["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
+`goal_satisfaction`와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱 불가능한 판정은 완료를 막지 않고 통과시킵니다. `evidence_reconciliation`의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. `goal_satisfaction`는 `description`이 있고 스텝 수가 `GOAL_GATE["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `GOAL_GATE["enabled"]`가 마스터 스위치이고 `GOAL_GATE["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
 
 ## 이웃 게이트 (다른 페이지, 같은 생각)
 
 이 페이지가 소유하는 것은 TaskFlow의 게이트입니다. "주장은 사실이 아니다"라는 규칙은 다른 곳에서도 반복되며, 각자 있는 자리에 기록되어 있습니다:
 
-- **[증거 원장](../gates/evidence-ledger/README.ko.md)** — 기록된 검증 트레일. 그 요약은 Gate C의 입력이자 StepJudge 프롬프트의 증거 절입니다.
+- **[증거 원장](../gates/evidence-ledger/README.ko.md)** — 기록된 검증 트레일. 그 요약은 `evidence_reconciliation`의 입력이자 StepJudge 프롬프트의 증거 절입니다.
 - **[서브에이전트 완료 게이트](../../subagent/README.ko.md)** — 자식 층위의 두 겹: CompletionJudge 목표 루프(DONE / CONTINUE, `COMPLETION_JUDGE["goal_max_turns"]`로 유계; 자식의 원장이 통과·비스테일 행을 보이면 첫 호출을 건너뜀)와 완료 drain의 프로그램 게이트(`SubagentCompletionDrainMiddleware`, 부모 측).
 - **[TodoList 강제 계층](../todolist/enforcement/README.ko.md)** — 계획 측: E1–E7 강제 계층(턴 종료 연속 게이트와 그 예산 포함).
 - **루프 방지** — [wiki/loop-prevention](../../loop-prevention/README.ko.md)가 가드들의 고도 매트릭스(턴 / 스텝 / 서브에이전트 / 파이프라인)와 계층별 페일오픈 정책을 모아 둡니다.
@@ -88,10 +88,10 @@ Gate E와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱
 | `STEP_JUDGE["max_retries"]` | 2 | 판정기가 쓸 수 있는 `retry` 판정 수(스텝 자신의 `retry_count` 예산) |
 | `STEP_JUDGE["max_result_chars"]` | 8000 | 판정 프롬프트의 결과 텍스트 창 |
 | `STEP_JUDGE["evidence_aware"]` | True | 증거 요약을 판정 프롬프트에 넣을지 |
-| `GOAL_GATE["enabled"]` | True | Gate E의 마스터 스위치 |
-| `GOAL_GATE["min_steps"]` | 3 | Gate E가 도는 최소 플로우 규모 |
+| `GOAL_GATE["enabled"]` | True | goal_satisfaction의 마스터 스위치 |
+| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction가 도는 최소 플로우 규모 |
 | `GOAL_GATE["max_result_chars"]` | 4000 | 목표 판정 프롬프트의 결과별 창 |
 
 ## 테스트
 
-`tests/agent/tools/taskflow/`가 이 계층을 고정합니다: `test_validation.py`(기준 저장, 판정, 덮어쓰기, 페일오픈), `test_step_judge.py`(파싱, 판정 정규화, 프롬프트 조립), `test_resume_with_judge.py`(resume + 판정: pass / retry / block, 재시도 피드백 주입, 예산 소진), `test_finish_gate.py`(게이트 A–C), `test_retry_policy.py`(분류 + 재디스패치), `test_expectation_closure.py`(기대→실제 폐루프 규칙), `test_chain_smoke.py`(판정 → 재시도 피드백 → 목표 루프 → 완료 게이트를 스텁 보조 LLM에 대해 통과시키는 스모크).
+`tests/agent/tools/taskflow/`가 이 계층을 고정합니다: `test_validation.py`(기준 저장, 판정, 덮어쓰기, 페일오픈), `test_step_judge.py`(파싱, 판정 정규화, 프롬프트 조립), `test_resume_with_judge.py`(resume + 판정: pass / retry / block, 재시도 피드백 주입, 예산 소진), `test_finish_gate.py`(게이트 dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py`(분류 + 재디스패치), `test_expectation_closure.py`(기대→실제 폐루프 규칙), `test_chain_smoke.py`(판정 → 재시도 피드백 → 목표 루프 → 완료 게이트를 스텁 보조 LLM에 대해 통과시키는 스모크).

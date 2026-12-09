@@ -26,7 +26,7 @@ def is_user_message(message: Any) -> bool:
     """True only for a message a human actually typed.
 
     Real user messages carry ``{"origin": "user"}`` (set by
-    ``server.service.input_queue_service.origin_for_source("user")`` and
+    ``server.service.stream.input_queue.origin_for_source("user")`` and
     persisted verbatim by the message row builder). Injected HumanMessages
     carry another origin (``project_dir`` / ``git_head`` / ``todo_continuation``
     / ``task_intent`` / ``quality_gate`` / ``background_task`` / ``cron`` /

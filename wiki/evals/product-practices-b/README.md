@@ -4,7 +4,7 @@
 
 > Four fail-open hardening practices promoted from eval-harness observations (external-bench / DeepSWE) and from measured product failure modes. Unlike the A-class set, these are observability / guard rails: none changes the decision path of an existing gate, and each degrades to a no-op on failure. Source of truth: the files listed under each section.
 
-## 1. PathGuard denial accounting (`agent/middlewares/path_guard/core.py`, `server/service/turn_runner.py`)
+## 1. PathGuard denial accounting (`agent/middlewares/path_guard/core.py`, `server/service/stream/turn_runner.py`)
 
 A blocked tool call returns a normal error `ToolMessage`, so an agent looping on a PathGuard rejection produced hundreds of calls with no visible reason. PathGuard now records a **per-session denial tally** (`record_denial` → `_PATH_DENIALS`) at both the sync and async rejection branches — count plus the distinct rejected paths. At turn end, `on_turn_finished` drains the tally (one-shot) and pushes a transient `system.notice` card (title literal: `PathGuard 拒绝了写/读操作`) with the count and up to five paths. The notice uses the existing in-chat notice strip, so no new socket frame or toast handler was added. Session teardown calls `clear_denials` so a deleted session leaves no residue. The decision path is unchanged: the tally is observability only, empty session ids are not counted, and a drain returns `None` when there was nothing to report.
 

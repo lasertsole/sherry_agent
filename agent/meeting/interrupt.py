@@ -1,4 +1,4 @@
-"""User-interrupt classification and local rollback (plan §2.5, 阶段 2).
+"""User-interrupt classification and local rollback (plan §2.5, phase 2).
 
 A user may interject at any point in a meeting. The HOST classifies the
 interjection into one of six :class:`InterruptType` values; classes that change

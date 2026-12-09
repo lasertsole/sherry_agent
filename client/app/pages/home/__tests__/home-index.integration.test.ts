@@ -320,8 +320,9 @@ describe('home/index.vue (integration, backend mocked)', () => {
     expect(['展开侧边栏', '折叠侧边栏']).toContain(titles.at(-1));
   });
 
-  it('renders the full-select checkbox group', () => {
+  it('renders the full-select checkbox group in batch mode', async () => {
     const wrapper = mountHome();
+    await wrapper.get('[data-test="batch-mode-toggle"]').trigger('click');
     expect(wrapper.text()).toContain('全选');
     expect(wrapper.text()).toContain('批量删除对话');
     expect(wrapper.find('.cb').exists()).toBe(true);
@@ -331,15 +332,15 @@ describe('home/index.vue (integration, backend mocked)', () => {
     const wrapper = mountHome();
     await flushPromises();
     await flushPromises();
-    const row = wrapper.findComponent(HistoryItem).find('.p-3');
-    await row.trigger('click');
+    await wrapper.get('[data-test="history-item"]').trigger('click');
     await nextTick();
     // chooseSession -> handleToggleSession sets currentSessionId -> is-active true.
     expect(wrapper.findComponent(HistoryItem).props('isActive')).toBe(true);
   });
 
-  it('keeps isIndeterminate false with a single fully- or not-selected session', () => {
+  it('keeps isIndeterminate false with a single fully- or not-selected session', async () => {
     const wrapper = mountHome();
+    await wrapper.get('[data-test="batch-mode-toggle"]').trigger('click');
     // historyList has exactly 1 record, so a partial selection can never occur:
     // the full-select Checkbox must not receive an `indeterminate` flag.
     const cb = wrapper.findComponent({ name: 'Checkbox' });
@@ -359,10 +360,11 @@ describe('home/index.vue (integration, backend mocked)', () => {
     await flushPromises();
     await flushPromises();
     const rows = wrapper.findAllComponents(HistoryItem);
-    // One virtual row per session, in list order: a window/index mapping bug
+    // One virtual row per session, inside the single ungrouped bucket and sorted
+    // by activity (s1 06-20 > s3 06-19 > s2 06-18): a window/index mapping bug
     // would show a title under the wrong row or repeat one.
-    expect(rows.map(r => r.props('historyRecord').title)).toEqual(['第一次对话', '第二次对话', '第三次对话']);
-    expect(rows.map(r => r.props('historyRecord').id)).toEqual(['s1', 's2', 's3']);
+    expect(rows.map(r => r.props('historyRecord').title)).toEqual(['第一次对话', '第三次对话', '第二次对话']);
+    expect(rows.map(r => r.props('historyRecord').id)).toEqual(['s1', 's3', 's2']);
   });
 
   it('activates only the clicked session, whichever row it sits on', async () => {
@@ -370,11 +372,12 @@ describe('home/index.vue (integration, backend mocked)', () => {
     await flushPromises();
     await flushPromises();
     const rows = wrapper.findAllComponents(HistoryItem);
-    await rows[2]!.find('.p-3').trigger('click');
+    await rows[2]!.get('[data-test="history-item"]').trigger('click');
     await nextTick();
     const active = wrapper.findAllComponents(HistoryItem).filter(r => r.props('isActive'));
     expect(active).toHaveLength(1);
-    expect(active[0]!.props('historyRecord').id).toBe('s3');
+    // Third row is s2 in the new activity-sorted order.
+    expect(active[0]!.props('historyRecord').id).toBe('s2');
   });
 
   it('keeps the left column to sessions — background tasks are a right-sidebar tab', async () => {

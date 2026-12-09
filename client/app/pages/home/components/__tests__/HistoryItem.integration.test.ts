@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mount } from '@vue/test-utils';
 import HistoryItem from '@/pages/home/components/HistoryItem.vue';
 import type { SessionRecord } from '@/pages/home/type';
@@ -6,114 +6,71 @@ import type { SessionRecord } from '@/pages/home/type';
 const record: SessionRecord = {
   id: 's1',
   title: '第一次对话',
-  // The component formats createTime via formatCompactTimeString, which accepts
-  // both the backend's 14-digit compact string (YYYYMMDDHHmmss) and the locally
-  // cached placeholder format (YYYY-MM-DD HH:mm).
+  // Backend compact time (YYYYMMDDHHmmss). The row only renders a relative
+  // label; the absolute value stays as a hover tooltip.
   createTime: '20260617104200'
 };
 
-// PrimeVue Menu is explicitly imported and renders via Teleport, which is
-// unreliable under happy-dom; a stub also lets us drive openHeaderMenu safely.
 const mountItem = (props: Record<string, unknown>) =>
   mount(HistoryItem, {
     props,
-    global: {
-      stubs: {
-        Menu: {
-          template: '<div class="mnu"><slot /></div>',
-          methods: { toggle() {} }
-        },
-        Checkbox: {
-          props: ['modelValue'],
-          emits: ['update:modelValue'],
-          template:
-            '<button class="cb" @click="$emit(\'update:modelValue\', [...(modelValue || []), \'s1\'])">CB</button>'
-        },
-        // Rendered when the row enters inline rename mode (startEdit).
-        InputText: { template: '<input class="it" />' }
-      }
-    }
+    global: { stubs: { Menu: { template: '<div class="mnu"><slot /></div>' } } }
   });
 
-describe('HistoryItem.vue (integration, backend mocked)', () => {
-  it('renders the session title and create time', () => {
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe('HistoryItem.vue — compact single line', () => {
+  it('renders the title and a relative time, never the raw session id or absolute label', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-17T10:42:30'));
     const wrapper = mountItem({ historyRecord: record, isActive: false });
+
     expect(wrapper.text()).toContain('第一次对话');
-    // createTime renders through t('history.createdAt') after formatCompactTimeString:
-    // the zh template ("created at: {time}") + dateFormat 'YYYY-MM-DD HH:mm' -> the zh prefix plus 2026-06-17 10:42
-    expect(wrapper.text()).toContain('创建时间：');
-    expect(wrapper.text()).toContain('2026-06-17 10:42');
+    expect(wrapper.get('[data-test="session-relative-time"]').text()).toBe('刚刚');
+    expect(wrapper.text()).not.toContain('创建时间：');
+    expect(wrapper.text()).not.toContain('s1');
   });
 
-  it('renders a locally cached placeholder create time instead of a blank tail', () => {
-    // Brand-new empty sessions / side-chat children are cached in IndexedDB with
-    // `YYYY-MM-DD HH:mm` before the backend has a message row. They used to show
-    // "创建时间：" with nothing after it because the formatter only accepted the
-    // 14-digit compact shape.
+  it('uses the activity time when present (the list is sorted by it)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-17T12:00:00'));
     const wrapper = mountItem({
-      historyRecord: { id: 's-local', title: '空白会话', createTime: '2026-11-29 23:22' },
+      historyRecord: { ...record, lastTime: '20260617113000' },
       isActive: false
     });
-    expect(wrapper.text()).toContain('创建时间：2026-11-29 23:22');
+    expect(wrapper.get('[data-test="session-relative-time"]').text()).toBe('30分钟前');
   });
 
-  it('emits chooseSession with the record id on click', async () => {
+  it('emits chooseSession with the record id on row click', async () => {
     const wrapper = mountItem({ historyRecord: record, isActive: false });
-    // The delete/rename icon (.pi-ellipsis-h) calls @click.stop, so clicking the
-    // row body (not the icon) must emit chooseSession.
-    await wrapper.find('.p-3').trigger('click');
-    const emitted = wrapper.emitted('chooseSession');
-    expect(emitted).toBeTruthy();
-    expect((emitted as unknown as [string][])[0][0]).toBe('s1');
+    await wrapper.get('[data-test="history-item"]').trigger('click');
+    expect(wrapper.emitted('chooseSession')).toEqual([['s1']]);
   });
 
-  it('emits contextMenu on right-click and suppresses the native menu', async () => {
+  it('emits contextMenu on right-click and suppresses the native menu', () => {
     const wrapper = mountItem({ historyRecord: record, isActive: false, pinned: false });
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-    wrapper.find('.p-3').element.dispatchEvent(event);
+    wrapper.get('[data-test="history-item"]').element.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
-    const emitted = wrapper.emitted('contextMenu');
-    expect(emitted).toBeTruthy();
-    expect((emitted as unknown as [MouseEvent, string][])[0][1]).toBe('s1');
+    expect(wrapper.emitted('contextMenu')?.[0]?.[1]).toBe('s1');
   });
 
   it('shows the pin mark only for a pinned row', () => {
-    const pinned = mountItem({ historyRecord: record, isActive: false, pinned: true });
-    expect(pinned.find('.pi-thumbtack').exists()).toBe(true);
-
-    const unpinned = mountItem({ historyRecord: record, isActive: false, pinned: false });
-    expect(unpinned.find('.pi-thumbtack').exists()).toBe(false);
+    expect(mountItem({ historyRecord: record, isActive: false, pinned: true }).find('.pi-thumbtack').exists()).toBe(
+      true
+    );
+    expect(mountItem({ historyRecord: record, isActive: false, pinned: false }).find('.pi-thumbtack').exists()).toBe(
+      false
+    );
   });
 
   it('uses isActive-prop styling for the active session', () => {
     const active = mountItem({ historyRecord: record, isActive: true });
-    // Active rows highlight via bg-[#c1d6e5]! (text-theme-main is already in the base class list).
     expect(active.classes()).toContain('bg-[#c1d6e5]!');
-
-    const inactive = mountItem({ historyRecord: record, isActive: false });
-    expect(inactive.classes()).not.toContain('bg-[#c1d6e5]!');
-  });
-
-  it('forwards defineModel selectedList updates back to the parent', async () => {
-    // The Checkbox stub re-emits the whole selected list (plus a sentinel) on
-    // click; the component must bubble it up through defineModel.
-    const wrapper = mountItem({
-      historyRecord: record,
-      isActive: false,
-      selectedList: ['s0', 's1']
-    });
-    await wrapper.find('button.cb').trigger('click');
-    const updates = wrapper.emitted('update:selectedList') as unknown as string[][][];
-    expect(updates).toBeTruthy();
-    expect(updates[0][0]).toContain('s1');
-  });
-
-  it('never emits chooseSession when the row action icon is clicked', async () => {
-    const wrapper = mountItem({ historyRecord: record, isActive: false });
-    // .pi-pencil (rename entry) has @click.stop -> enters inline edit, not chooseSession.
-    await wrapper.find('.pi-pencil').trigger('click');
-    expect(wrapper.emitted('chooseSession')).toBeFalsy();
+    expect(mountItem({ historyRecord: record, isActive: false }).classes()).not.toContain('bg-[#c1d6e5]!');
   });
 });
 
@@ -124,20 +81,16 @@ describe('HistoryItem.vue: the branch mark', () => {
       isActive: false
     });
 
-    const badge = wrapper.find('[data-test="session-fork-badge"]');
-    expect(badge.exists()).toBe(true);
+    const badge = wrapper.get('[data-test="session-fork-badge"]');
     expect(badge.attributes('title')).toContain('父会话');
-
     await badge.trigger('click');
-
-    // The badge must not ALSO select the fork row (click.stop).
     expect(wrapper.emitted('chooseSession')).toEqual([['parent-1']]);
   });
 
   it('renders no branch mark for a root session', () => {
-    const wrapper = mountItem({ historyRecord: record, isActive: false });
-
-    expect(wrapper.find('[data-test="session-fork-badge"]').exists()).toBe(false);
+    expect(
+      mountItem({ historyRecord: record, isActive: false }).find('[data-test="session-fork-badge"]').exists()
+    ).toBe(false);
   });
 });
 

@@ -135,7 +135,7 @@ async def delete_team_handler(request, path_params):
 
 @app.post("/teams/session")
 async def bind_team_session_handler(request):
-    from server.service.team_session_service import bind_team_session
+    from server.service.session.team_binding import bind_team_session
 
     body = read_body(request)
     if body is None:
@@ -157,7 +157,7 @@ async def bind_team_session_handler(request):
 
 @app.get("/teams/session")
 async def get_team_session_handler(request):
-    from server.service.team_session_service import get_team_session
+    from server.service.session.team_binding import get_team_session
 
     session_id = str(request.query_params.get("session_id") or "").strip()
     if not session_id:
@@ -170,7 +170,7 @@ async def get_team_session_handler(request):
 
 @app.delete("/teams/session")
 async def unbind_team_session_handler(request):
-    from server.service.team_session_service import unbind_team_session
+    from server.service.session.team_binding import unbind_team_session
 
     body = read_body(request)
     if body is None:

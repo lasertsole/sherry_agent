@@ -4,7 +4,7 @@
 
 > 評価ハーネスの観測（external-bench / DeepSWE）とプロダクトで実測された失敗モードから昇格した、4 つの fail-open 強化策です。A クラスと異なり、これらは可観測性／ガードレールです。いずれも既存ゲートの決定パスを変更せず、失敗時は no-op に低下します。信頼できる情報源：各節に記載したファイル。
 
-## 1. PathGuard 拒否カウント（`agent/middlewares/path_guard/core.py`、`server/service/turn_runner.py`）
+## 1. PathGuard 拒否カウント（`agent/middlewares/path_guard/core.py`、`server/service/stream/turn_runner.py`）
 
 ブロックされたツール呼び出しは通常のエラー `ToolMessage` を返すため、エージェントが PathGuard の拒否でループすると、理由が見えないまま何百回もの呼び出しを生んでいました。PathGuard は同期・非同期の拒否分岐の両方で**セッションごとの拒否カウント**（`record_denial` → `_PATH_DENIALS`）を記録するようになりました。回数と重複排除した拒否パスです。ターン終了時に `on_turn_finished` がカウントを（一度だけ）ドレインし、タイトル `PathGuard 拒绝了写/读操作` の一時的な `system.notice` カードを、回数と最大 5 件のパスとともにプッシュします。この通知は既存のインライン通知ストリップを再利用するため、新しいソケットフレームやトーストハンドラは追加していません。セッション破棄時は `clear_denials` を呼び、残骸を残しません。決定パスは不変です。カウントは可観測性のためだけに使われ、空の session id は数えず、報告するものがなければドレインは `None` を返します。
 

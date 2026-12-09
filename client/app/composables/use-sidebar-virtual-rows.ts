@@ -23,12 +23,15 @@
 import { onActivated, nextTick } from 'vue';
 import { useVirtualizer } from '@tanstack/vue-virtual';
 import type { SessionRecord } from '~/pages/home/type';
+import type { SessionGroup } from './sessionFilter';
 
 /** Rows kept mounted outside the viewport (both directions). */
 const OVERSCAN = 6;
 
-/** First-render height guesses, corrected by real measurement. */
-export const SESSION_ROW_ESTIMATE_PX = 100;
+/** First-render height guesses, corrected by real measurement. A session row is
+ *  now one 32px line; a project header is a 28px strip. */
+export const SESSION_ROW_ESTIMATE_PX = 32;
+export const SESSION_GROUP_HEADER_ESTIMATE_PX = 28;
 
 /** One windowed row: a stable identity key plus its model. */
 export interface SidebarVirtualRow {
@@ -51,6 +54,55 @@ export interface SessionVirtualRow extends SidebarVirtualRow {
  */
 export const buildSessionRows = (list: SessionRecord[]): SessionVirtualRow[] =>
   list.map(item => ({ key: `s-${item.id}`, item }));
+
+/** A collapsible project header in the windowed session list. */
+export interface SessionGroupHeaderVirtualRow extends SidebarVirtualRow {
+  kind: 'header';
+  name: string;
+  /** Stable key used for the persisted collapsed state. */
+  groupKey: string;
+  count: number;
+  collapsed: boolean;
+}
+
+/** A single compact session line. */
+export interface SessionItemVirtualRow extends SidebarVirtualRow {
+  kind: 'session';
+  item: SessionRecord;
+}
+
+export type SessionListVirtualRow = SessionGroupHeaderVirtualRow | SessionItemVirtualRow;
+
+/**
+ * Flatten project groups into windowed rows: one header plus its visible
+ * sessions. Group headers participate in virtualization so a collapsed group
+ * costs exactly one row, and stable keys keep measurements across re-fetches.
+ *
+ * @param groups Project buckets in display order.
+ * @param isCollapsed Lookup for the group's collapsed state.
+ * @returns A flat list of header and (when expanded) session rows.
+ */
+export const buildGroupedSessionRows = (
+  groups: Array<SessionGroup<SessionRecord>>,
+  isCollapsed: (projectDir: string) => boolean
+): SessionListVirtualRow[] =>
+  groups.flatMap(group => {
+    const collapsed = isCollapsed(group.projectDir);
+    const groupKey = group.projectDir || `name:${group.name}`;
+    const header: SessionGroupHeaderVirtualRow = {
+      kind: 'header',
+      key: `g-${groupKey}`,
+      name: group.name,
+      groupKey,
+      count: group.sessions.length,
+      collapsed
+    };
+    if (collapsed) return [header];
+    return [
+      header,
+      ...group.sessions.map((item): SessionItemVirtualRow => ({ kind: 'session', key: `s-${item.id}`, item }))
+    ];
+  });
 
 /**
  * Create a windowed controller over `rows` for the scroll container `scrollRef`.

@@ -735,7 +735,7 @@ def test_interrupted_tools_false_skipped(unit_test_config):
 @pytest.mark.asyncio
 async def test_get_pending_interrupt_returns_none_when_no_agent(unit_test_config, monkeypatch):
     """No reachable agent → no pending interrupt (the port answers None)."""
-    from server.service import messages as _messages
+    from server.service.stream import messages as _messages
     import agent.state_port as state_port
 
     async def _no_agent(session_id: str, graph=None):
@@ -749,7 +749,7 @@ async def test_get_pending_interrupt_returns_none_when_no_agent(unit_test_config
 async def test_get_pending_interrupt_returns_none_when_no_task_state(unit_test_config, monkeypatch):
     """A built agent with no interrupt tasks → no pending interrupt."""
     import agent.state_port as state_port
-    from server.service import messages as _messages
+    from server.service.stream import messages as _messages
 
     class _FakeTask:
         interrupts = []
@@ -774,7 +774,7 @@ async def test_get_pending_interrupt_returns_none_when_no_task_state(unit_test_c
 @pytest.mark.asyncio
 async def test_get_pending_interrupt_reads_executed_action(unit_test_config, monkeypatch):
     """The pending action request + review config is surfaced as a dict."""
-    from server.service import messages as _messages
+    from server.service.stream import messages as _messages
 
     action_request = {
         "name": "clone",

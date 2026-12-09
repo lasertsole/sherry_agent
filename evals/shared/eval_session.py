@@ -40,7 +40,7 @@ def set_session_slim_prompt(session_id: str) -> bool:
         return False
     try:
         from runtime.session.state_keys import StateKey
-        from server.service.session_settings_service import _write_value
+        from server.service.session.settings import _write_value
 
         _write_value(str(session_id), StateKey.WORKSPACE_SKIP_SKILLS, True)
     except Exception:  # noqa: BLE001 - an optional prompt switch must not break a run
@@ -61,7 +61,7 @@ def set_session_experience_extraction(session_id: str, *, enabled: bool = True) 
     if not session_id:
         return
     from runtime.session.state_keys import StateKey
-    from server.service.session_settings_service import _delete_value, _write_value
+    from server.service.session.settings import _delete_value, _write_value
 
     _write_value(str(session_id), StateKey.EXTRACTION, {"skill_extraction_enabled": bool(enabled)})
     _delete_value(str(session_id), StateKey.EXTRACTION_PENDING)

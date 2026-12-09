@@ -40,7 +40,7 @@ YOU ARE AN ORCHESTRATOR — NEVER THE IMPLEMENTER.
 - Do NOT mark a todo as completed while its subagent is still running
 - Do NOT mark a TaskFlow-linked todo completed while its step is not `done`
 
-### Completion Contract (Sisyphus)
+### Completion Verification Contract
 
 - DoneClaim → AdversarialVerify → FullyDone
 - If verification fails, the task is NOT done — re-dispatch or fix.
@@ -126,7 +126,7 @@ for todo in validated:
 
 `_assert_transition_allowed`의 머신 게이트는 verify todo 완료 **전에** `plan_drifted()`를 실행합니다. 계획 파일이 앵커 기록 시점의 리비전으로 해싱되지 않으면 완료를 거부하고 replan을 요구합니다. 앵커 자체는 매 턴 todo 리마인더에 실리고(시스템 프롬프트에는 없음), todo 목록이 사라지면 `_push_todo_update`가 삭제하므로 오래된 의도가 다음 작업으로 새지 않습니다. [플랜 모드 §인텐트 앵커](../../../plan-mode/README.ko.md#인텐트-앵커--승인된-계획의-파일이-아닌-의도를-보관)를 참조하세요.
 
-### E5: Sisyphus 완료 계약 ★★
+### E5: 완료 검증 계약 ★★
 
 3단계 완료 검증으로 "가짜 완료"에 대한 최종 방어선:
 
@@ -141,7 +141,7 @@ Worker 반환 → DoneClaim → AdversarialVerify (5 gates) → FullyDone / NOT 
   Gate 5: Cleanup (임시 리소스 정리)
 ```
 
-**구현**: `verifier.py`(~80줄) + `subagent_completion_drain/core.py` 확장(~15줄, subagent 완료 후 Sisyphus 검증 리마인더 추가).
+**구현**: `verifier.py`(~80줄) + `subagent_completion_drain/core.py` 확장(~15줄, subagent 완료 후 완료 검증 리마인더 추가).
 
 ### E6: 위임 라우팅 ★
 
@@ -157,7 +157,7 @@ LLM creates todo (with category + delegation fields)
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow(action="wait_all") → taskflow(action="resume") → E5 Sisyphus verify → LLM marks completed
+  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
 ```
 
 **Category 라우팅 테이블**(은퇴한 `ulw-execute` 스킬이 가르치던 것; 같은 라우팅은 이제 `todo`의 `_FANOUT_REMINDER`와 `delegation` 필드 설명이 담당합니다):

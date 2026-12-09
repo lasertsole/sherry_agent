@@ -132,7 +132,8 @@ def _build_todo_block(session_id: str) -> str:
             "Incomplete todos will trigger automatic continuation."
         )
         lines.append(
-            "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+            "Completion is verified by the completion verification contract — "
+            "unverified claims will be rejected."
         )
         return "\n".join(lines)
     except Exception as error:  # a broken block must not break the prompt

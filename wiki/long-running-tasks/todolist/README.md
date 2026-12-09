@@ -25,7 +25,7 @@
   - [E2: Tool Description Enforcement — Format + Delegation Rules](enforcement/README.md#e2-tool-description-enforcement--format--delegation-rules)
   - [E3: Continuation Enforcer — Post-Turn Closure Core ★★](enforcement/README.md#e3-continuation-enforcer--post-turn-closure-core-)
   - [E4: Transition Barrier — Dual Insurance](enforcement/README.md#e4-transition-barrier--dual-insurance)
-  - [E5: Sisyphus doctrine (prompt-only; runtime gate is completion drain) ★★](enforcement/README.md#e5-sisyphus-completion-contract-)
+  - [E5: Completion Verification Contract (prompt-only; runtime gate is completion drain) ★★](enforcement/README.md#e5-completion-verification-contract-)
   - [E6: Delegation Routing — Todo & Subagent Linkage ★](enforcement/README.md#e6-delegation-routing--todo--subagent-linkage-)
   - [E7: Intent Recognition & Guidance — Pre-Trigger ★★](enforcement/README.md#e7-intent-recognition--guidance--pre-trigger-)
 - [Frontend](#frontend)
@@ -115,7 +115,7 @@ Before (message arrives)    During                     After
 │ model     │  │ #d barrier         │  │ + recovery mode      │
 │ inject    │  └────────────────────┘  └──────────────────────┘
 └──────────┘  ┌────────────────────┐  ┌──────────────────────┐
-┌──────────┐  │ E1 System prompt   │  │ E5 Sisyphus verify ★★│
+┌──────────┐  │ E1 System prompt   │  │ E5 completion verify │
 │ E2 Tool  │  │ orchestrator       │  │ DoneClaim →          │
 │ desc      │  │ doctrine           │  │ AdversarialVerify →  │
 │ MANDATORY │  │ + hook notice      │  │ FullyDone             │
@@ -148,7 +148,7 @@ E1       │ System Prompt     │ AGENTS.md: MANDATORY orchestrator doctrine
 E2       │ Tool Description  │ todo docstring format rules
 E3       │ Continuation ★★  │ after_agent middleware: idle+incomplete→auto-continue
 E4       │ Transition Barrier│ TaskFlow step not done / subagent running → block completed
-E5       │ Sisyphus Verify  │ Doctrine only: DoneClaim → AdversarialVerify → FullyDone (runtime gate = evidence drain)
+E5       │ Completion Verify│ Doctrine only: DoneClaim → AdversarialVerify → FullyDone (runtime gate = evidence drain)
 E6       │ Delegation Route  │ #a fan-out + #b category route + #c delegation cmd + #d barrier
 E7       │ Intent Recognizer│ before_model: arming (no plan + task intent) + plan-active reminder
 ```
@@ -392,7 +392,7 @@ def _build_todo_block(session_id: str) -> str:
         "Incomplete todos will trigger automatic continuation."
     )
     lines.append(
-        "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+        "Completion is verified by the completion verification contract — unverified claims will be rejected."
     )
     return "\n".join(lines)
 ```

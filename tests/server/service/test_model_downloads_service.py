@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from server.service import model_downloads_service as service
+from server.service.models import downloads as service
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 

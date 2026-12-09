@@ -163,6 +163,16 @@ export {
   deleteAssetSkill
 } from './bridge/asset-library';
 
+// ── WASM plugins (in-process sandboxed functions) ───────
+export type { WasmPluginInfo } from './bridge/wasm-plugins';
+export {
+  listWasmPlugins,
+  uploadWasmPlugin,
+  toggleWasmPlugin,
+  deleteWasmPlugin,
+  testWasmPlugin
+} from './bridge/wasm-plugins';
+
 // ── Curator ─────────────────────────────────────────────
 export type {
   CuratorAutoTransitions,

@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from runtime import StateKey
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
 from server.service import token_budget_service as budget_service
 
 pytestmark = [pytest.mark.unit]
@@ -50,11 +50,11 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     monkeypatch.setattr(settings_kv, "state_register_db", db)
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
-        "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
+        "server.service.stream.input_queue._get_session_lock", lambda _sid: _null_lock(_sid)
     )
-    monkeypatch.setattr(
-        "server.service.input_queue_service.get_default_queue", lambda: _FakeQueue()
-    )
+    monkeypatch.setattr("server.service.stream.input_queue.get_default_queue", lambda: _FakeQueue())
+    # App-level USD switch on for the USD tests; harmless to the token tests.
+    monkeypatch.setattr(budget_service, "usd_cap_enabled", lambda: True)
     return mem, db
 
 
@@ -126,6 +126,12 @@ async def test_reset_clears_usage_but_keeps_the_cap(registers):
         "cost": 0.0,
         "limited": False,
         "pending": False,
+        "usd_enabled": True,
+        "usd_cap": None,
+        "session_usd_cap": None,
+        "usd_limited": False,
+        "usd_pending": False,
+        "usd_warn_threshold": 0.80,
         "turn_cap": None,
         "session_turn_cap": None,
         "default_turn_cap": 0,
@@ -220,3 +226,105 @@ async def test_reset_clears_the_turn_counters_too(registers):
     assert state["turn_used"] == 0
     assert state["turn_child_used"] == 0
     assert state["turn_limited"] is False
+
+
+@pytest.mark.asyncio
+async def test_usd_cap_idle_write_and_state(registers):
+    mem, _db = registers
+
+    pending = await service.apply_usd_budget_choice(SESSION, 5.0)
+
+    assert pending is False
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) == 5.0
+    state = service.get_token_budget_state(SESSION)
+    assert state["usd_cap"] == 5.0
+    assert state["session_usd_cap"] == 5.0
+    assert state["usd_limited"] is False
+    assert state["usd_pending"] is False
+    assert state["usd_warn_threshold"] == 0.80
+
+
+@pytest.mark.asyncio
+async def test_usd_cap_busy_parks_then_promotes(registers, monkeypatch: pytest.MonkeyPatch):
+    mem, _db = registers
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
+
+    pending = await service.apply_usd_budget_choice(SESSION, 2.5)
+
+    assert pending is True
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) is None
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP_PENDING) == {"value": 2.5}
+    assert service.get_token_budget_state(SESSION)["usd_cap"] == 2.5
+    assert service.get_token_budget_state(SESSION)["usd_pending"] is True
+
+    promoted = service.promote_pending_settings_sync(SESSION)
+    assert str(StateKey.TOKEN_BUDGET_USD_CAP) in promoted
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) == 2.5
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP_PENDING) is None
+
+
+@pytest.mark.asyncio
+async def test_a_promoted_usd_cap_clears_the_latch(registers, monkeypatch: pytest.MonkeyPatch):
+    mem, _db = registers
+    await service.apply_usd_budget_choice(SESSION, 1.0)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+    monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
+
+    await service.apply_usd_budget_choice(SESSION, 5.0)
+    service.promote_pending_settings_sync(SESSION)
+
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) == 5.0
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is None
+    assert service.get_token_budget_state(SESSION)["usd_limited"] is False
+
+
+@pytest.mark.asyncio
+async def test_clearing_the_usd_cap_clears_the_latch(registers):
+    mem, _db = registers
+    await service.apply_usd_budget_choice(SESSION, 1.0)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+
+    pending = await service.apply_usd_budget_choice(SESSION, None)
+
+    assert pending is False
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) is None
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is None
+    assert service.get_token_budget_state(SESSION)["usd_cap"] is None
+
+
+@pytest.mark.asyncio
+async def test_switch_off_hides_effective_usd_cap_but_keeps_session_value(
+    registers, monkeypatch: pytest.MonkeyPatch
+):
+    mem, _db = registers
+    await service.apply_usd_budget_choice(SESSION, 2.0)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+
+    monkeypatch.setattr(budget_service, "usd_cap_enabled", lambda: False)
+    state = service.get_token_budget_state(SESSION)
+
+    assert state["usd_enabled"] is False
+    assert state["usd_cap"] is None, "no USD fence is enforced while off"
+    assert state["usd_limited"] is False
+    assert state["session_usd_cap"] == 2.0, "stored value survives the switch-off"
+
+
+@pytest.mark.asyncio
+async def test_usd_cap_rejects_negative_and_bool(registers):
+    with pytest.raises(ValueError):
+        await service.apply_usd_budget_choice(SESSION, -1.0)
+    with pytest.raises(ValueError):
+        await service.apply_usd_budget_choice(SESSION, True)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_reset_clears_usd_latch_but_keeps_the_cap(registers):
+    mem, _db = registers
+    await service.apply_usd_budget_choice(SESSION, 3.0)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+
+    state = service.reset_token_budget(SESSION)
+
+    assert state["usd_cap"] == 3.0
+    assert state["usd_limited"] is False
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is None

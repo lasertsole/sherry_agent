@@ -38,7 +38,7 @@ import pytest
 from pub.func import string_to_unique_int
 from runtime.session.relation_register import relation_register
 from server.queue.user_input_queue import UserInputQueue, UserInputQueueStatus
-from server.service import input_queue_service as iqs
+from server.service.stream import input_queue as iqs
 
 CORE_PATH = (
     next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").exists())
@@ -164,7 +164,7 @@ class _FakeChannel:
 
 
 def _make_stub_turn_runner():
-    stub: Any = types.ModuleType("server.service.turn_runner")
+    stub: Any = types.ModuleType("server.service.stream.turn_runner")
     stub.registered_routers = []
     stub.finished = []
     stub.finished_event = asyncio.Event()

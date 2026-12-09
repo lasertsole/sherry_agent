@@ -25,7 +25,7 @@ spawned.
 from __future__ import annotations
 
 from config.features import BROWSER_AGENT
-from server.service.browser_cdp import CdpError
+from server.service.browser_manager.cdp import CdpError
 from server.service.browser_manager import BrowserManager, get_browser_manager
 from server.trigger.core import app
 from server.trigger.http.helpers import (

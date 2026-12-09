@@ -186,7 +186,7 @@ def write_project_dir(session_id: str, directory: Path | str, *, pending: bool =
 
     ``pending=True`` writes the parked twin instead (the in-flight turn keeps
     the old root; the turn boundary promotes it) — see
-    ``server.service.session_project_service``.
+    ``server.service.session.project``.
     """
     from runtime import state_register_db
     from runtime.session.state_register import state_register_mem

@@ -37,7 +37,7 @@ terminal / python_repl がコマンドを実行
 
 **クロスセッション伝播。** ファイル書き込みはまず書き込み側セッションをマークします。`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]` が true のとき、`EvidenceLedger.mark_stale_for_path_all_sessions()` が他のセッションの evidence 行から、`modified_files` が編集パスをカバーするもの（完全一致またはディレクトリ接頭辞）、または command がパストークンとして名指すもの（`shlex` の語。旧行も対象）を探し、影響を受ける各セッションの下に `scope="cross_session"` の stale 行を 1 行ずつ追加します。裸の部分文字列は一致しないため、`a.py` が `bla.py` を stale にすることはありません。`source_session` は書き込み側を記録し、`max_sessions_scan` は走査数を制限し、`exclude_self` は既に個別マーク済みの書き込み側を飛ばします。読み取り側の導出は変更不要です——ブロードキャスト行は影響を受けるセッション自身の行順に入るためです。
 
-**Finish 時の再検証。** `taskflow(action="finish")` の Gate C は最初に `regression_gate.reverify_flow_evidence()` を呼びます: flow の各セッションの passed コマンドを重複排除して 1 回ずつ再実行し（allowlist の実行ファイル、シェルなし、`max_reverify_commands` とコマンド単位タイムアウトで制限）、作業ディレクトリは flow のプロジェクトルートです。成功したら stale/broken だったコマンドに `unmark` を追加し、失敗したら `broken` を追加します。これは変更されたソースファイルを stale 行が名指ししていなくても A のテストコマンドを再実行するため、クロスファイル import 破壊を検出できる唯一の経路です。ステップは `file_deps` を宣言でき、他のステップの書き込みがそのいずれかに触れた場合、`prioritized_sessions()` がそのステップのコマンドを `max_reverify_commands` 上限より前に移動します（`file_deps_mode="prioritize"`、既定）。オプトインの `file_deps_mode="filter"` は宣言が命中したセッションだけを再実行します——安価ですが、未宣言ステップの破壊を見逃す可能性があります。
+**Finish 時の再検証。** `taskflow(action="finish")` の evidence_reconciliation は最初に `regression_gate.reverify_flow_evidence()` を呼びます: flow の各セッションの passed コマンドを重複排除して 1 回ずつ再実行し（allowlist の実行ファイル、シェルなし、`max_reverify_commands` とコマンド単位タイムアウトで制限）、作業ディレクトリは flow のプロジェクトルートです。成功したら stale/broken だったコマンドに `unmark` を追加し、失敗したら `broken` を追加します。これは変更されたソースファイルを stale 行が名指ししていなくても A のテストコマンドを再実行するため、クロスファイル import 破壊を検出できる唯一の経路です。ステップは `file_deps` を宣言でき、他のステップの書き込みがそのいずれかに触れた場合、`prioritized_sessions()` がそのステップのコマンドを `max_reverify_commands` 上限より前に移動します（`file_deps_mode="prioritize"`、既定）。オプトインの `file_deps_mode="filter"` は宣言が命中したセッションだけを再実行します——安価ですが、未宣言ステップの破壊を見逃す可能性があります。
 
 **検証ツール許可リストは設定可能です。** 再実行されるのは、最初のプロセスが既知のテスト/lint/ビルド/型チェックツールであるコマンドだけであり、その集合はコード既定値 + `sherry.jsonc` の `regression_gate_allowed_executables` です（`yolo_deny_paths` と同じ list-setting パターン：既定値は消費側が持ち、ユーザーの項目は呼び出しごとにマージされるため、編集は再起動なしで次回の再実行から効きます）。gradle / maven / dotnet / rspec / swift を使うユーザーは**実行ファイル名**を追加するだけで、コードは触りません。シェルメタ文字の拒否・コマンド上限・コマンド単位タイムアウトは不変で、このリストを読むのはこの再検証ゲートだけです——サブエージェントが**記録**できるコマンドは別の面です。システム設定 → アプリ設定パネルが `GET|PUT /sherry-config/list/regression_gate_allowed_executables` 経由で編集し、このエンドポイントは登録済みの list キーだけを受け付け、各項目を検証します（小文字・シェルメタ文字なし・長さ上限）。組み込み既定値はそこから削除できません。
 
@@ -216,9 +216,9 @@ def derive_evidence_state(records, index):
 - **Completion judge プロンプト:** スキップされない場合、`judge_completion()` がプロンプト内でエビデンスサマリーを受け取ります。
 - **Drain gate:** `SubagentCompletionDrainMiddleware`（親側 `before_model`）がサブエージェント完了メッセージのドレイン時にエビデンスをチェック。エビデンスなしまたは `FAIL` → `[GATE] Completion blocked: verification evidence missing or failing` ブロッキングメッセージを注入。
 
-### レベル 3: フローごと（taskflow(action="finish") Gate C）
+### レベル 3: フローごと（taskflow(action="finish") evidence_reconciliation）
 
-TaskFlow が DONE に遷移する前、Gate C は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、finish 呼び出し中は creator がスタンプされ（終了時に復元）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、Gate C はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
+TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、finish 呼び出し中は creator がスタンプされ（終了時に復元）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、evidence_reconciliation はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
 
 | 条件 | 結果 |
 |------|------|

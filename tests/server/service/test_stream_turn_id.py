@@ -13,9 +13,9 @@ from typing import Any
 
 import pytest
 
-from server.service.stream_dispatch import StreamTurn
-from server.service.stream_driver import StreamDriver
-from server.service.trajectory_store import turn_scope
+from server.service.stream.dispatch import StreamTurn
+from server.service.stream.driver import StreamDriver
+from server.service.stream.trajectory import turn_scope
 
 pytestmark = [pytest.mark.unit]
 

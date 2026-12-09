@@ -582,7 +582,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 **사일런트 열화 평가:** 핸들러 호출이 성공한 뒤 미들웨어는 결과에 `_evaluate_silent_degradation`을 실행합니다. auto 모드 네이티브 시도 중에만 적용되며, 턴 단위 플래그는 어느 경우든 지워집니다(낡은 플래그가 같은 턴의 이후 호출에 폴백을 허가해서는 안 되기 때문). `main_llm_silent_degradation_detection`이 켜져 있고 응답이 스스로 미디어를 인지할 수 없다고 밝히면(`media_pipeline/degradation.py::detect_media_blindness`), 요청에 존재하는 모든 미디어 종류가 실제 서빙 모델에 대해 `"unsupported"`로 캐시됩니다 — 이후 턴은 미디어 없이 조용히 답하는 대신 네이티브 시도를 건너뜁니다.
 
-**콘텐츠 필터 플래그 소비:** 스트림 계층(`server/service/stream_dispatch.py`)은 `llm_content_filter_blocked`(명시적 `finish_reason == "content_filter"`) 또는 `llm_content_filter_terminated`(스트림 도중 안전 컷)를 설정합니다. 미들웨어는 매 handler 호출 후 — 성공이든 분류된 예외든 — 두 플래그를 확인하여 클리어하고, 폴백 모델로 재바인딩하거나 후보가 남아 있지 않으면 `ContentFilterError("Model declined to respond (safety refusal).")`를 발생시킵니다. `content_policy_blocked`는 절대 재시도하지 않습니다.
+**콘텐츠 필터 플래그 소비:** 스트림 계층(`server/service/stream/dispatch.py`)은 `llm_content_filter_blocked`(명시적 `finish_reason == "content_filter"`) 또는 `llm_content_filter_terminated`(스트림 도중 안전 컷)를 설정합니다. 미들웨어는 매 handler 호출 후 — 성공이든 분류된 예외든 — 두 플래그를 확인하여 클리어하고, 폴백 모델로 재바인딩하거나 후보가 남아 있지 않으면 `ContentFilterError("Model declined to respond (safety refusal).")`를 발생시킵니다. `content_policy_blocked`는 절대 재시도하지 않습니다.
 
 **부분 스트림 스텁 소비:** 스트림 도중 네트워크 단절 후 스트림 계층은 `llm_partial_stream_stub`과 `llm_partial_stream_cause`(보존된 `FailoverReason` 값, 기본값 `timeout`)를 설정합니다. 미들웨어는 성공한 handler 호출 후 플래그를 소비합니다: 잘린 결과는 폐기되고, handler가 백오프 후 새 시도로 한 번 재호출됩니다 — 더 큰 max_tokens로 부스트되는 일은 결코 없습니다. 스트리밍 턴(`is_stream_turn` 플래그)에서는 재호출 전에 `request.config["callbacks"]`를 제거하고 `finally`에서 복원합니다(MaxTokensBoost의 strip → call → restore 계약). 이미 스트리밍된 토큰이 중복되지 않습니다. timeout 분류 원인은 스테일 연속을 증가시킵니다. 재시도 예산이 소진되면 미들웨어는 우아하게 저하되어 현재(부분) 결과를 반환합니다.
 
@@ -655,7 +655,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
   `OUTPUT_MAX_TOKEN + 추론 예산`으로 부풀립니다(이 미들웨어와 `MAIN_LLM_OUTPUT_MAX_TOKEN`
   환경 변수 / 8192 기본값을 공유) — 따라서 레이어 1 부스트 base는 이미 추론 예산이
   부풀린 출력 상한에서 시작합니다.
-- **서비스 계층 진단:** 스트림 실패 시 `server/service/stream_diag.py`가
+- **서비스 계층 진단:** 스트림 실패 시 `server/service/stream/diag.py`가
   청크/바이트 수와 첫 청크까지의 시간을 집계해 재발생되는 예외에 요약을 덧붙입니다 —
   위의 미들웨어 수준 복구를 보완하는 관측성입니다.
 
@@ -741,7 +741,7 @@ glm-5.3-flash는 오류 코드 1210「该模型始终思考，不支持关闭思
 실패한 단계를 건너뜁니다. 변형 구축은 페일오픈(환경 기본 모델 사용)이며 변형은
 호출 루프에서 상태별로 캐시됩니다.
 
-쓰기 경로(`server/service/session_settings_service.py`)는 세션에 진행 중인
+쓰기 경로(`server/service/session/settings.py`)는 세션에 진행 중인
 턴이 있을 때 변경을 거부합니다(`detect_state` 신호 + 입력 큐의 라이브 행,
 큐의 세션 잠금 하). 진행 중인 턴이 도중에 모델 변형을 바꾸는 일이 없습니다.
 

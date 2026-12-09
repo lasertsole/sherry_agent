@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatCompactTimeString, formatToolDuration } from '../utils';
+import { formatCompactTimeString, formatToolDuration, relativeTimeParts } from '../utils';
 
 describe('formatCompactTimeString', () => {
   it('renders the default YYYY-MM-DD HH:mm from a 14-digit compact string (minutes, not seconds)', () => {
@@ -70,5 +70,29 @@ describe('formatToolDuration (ZCode formatDuration rules)', () => {
     expect(formatToolDuration(undefined)).toBe('');
     expect(formatToolDuration(Number.NaN)).toBe('');
     expect(formatToolDuration(-5)).toBe('');
+  });
+});
+
+describe('relativeTimeParts', () => {
+  const NOW = new Date('2026-06-17T12:00:00').valueOf();
+
+  it('accepts the compact, local-placeholder and ISO shapes', () => {
+    expect(relativeTimeParts('20260617115930', NOW)?.kind).toBe('justNow');
+    expect(relativeTimeParts('2026-06-17 11:30', NOW)).toMatchObject({ kind: 'minutes', count: 30 });
+    expect(relativeTimeParts('2026-06-17T11:00:00', NOW)).toMatchObject({ kind: 'hours', count: 1 });
+  });
+
+  it('walks through minutes, hours, days and the absolute-date fallback', () => {
+    expect(relativeTimeParts('20260617114500', NOW)).toMatchObject({ kind: 'minutes', count: 15 });
+    expect(relativeTimeParts('20260617090000', NOW)).toMatchObject({ kind: 'hours', count: 3 });
+    expect(relativeTimeParts('20260615120000', NOW)).toMatchObject({ kind: 'days', count: 2 });
+    expect(relativeTimeParts('20260501120000', NOW)?.kind).toBe('date');
+  });
+
+  it('clamps future timestamps and rejects unparseable input', () => {
+    expect(relativeTimeParts('20260617130000', NOW)?.kind).toBe('justNow');
+    expect(relativeTimeParts('', NOW)).toBeNull();
+    expect(relativeTimeParts('not-a-date', NOW)).toBeNull();
+    expect(relativeTimeParts('20261321004725', NOW)).toBeNull();
   });
 });

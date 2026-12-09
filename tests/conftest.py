@@ -172,14 +172,14 @@ def _isolated_skill_scan_cache(tmp_path):
     ``assert_called_once``.
     """
     try:
-        import server.service.skill_scanner  # noqa: F401
+        import server.service.skills.scanner  # noqa: F401
     except Exception:
         # PART2 §12: a broken skill_scanner import (e.g. langgraph
         # ExecutionInfo environment issues) must not crash every unit
         # test at fixture setup; degrade to no-patching so unrelated
         # tests keep running.
         logger.warning(
-            "server.service.skill_scanner import failed; "
+            "server.service.skills.scanner import failed; "
             "SkillSpector scan-cache isolation patches skipped",
             exc_info=True,
         )
@@ -187,11 +187,11 @@ def _isolated_skill_scan_cache(tmp_path):
         return
     with (
         patch(
-            "server.service.skill_scanner._CACHE_PATH",
+            "server.service.skills.scanner._CACHE_PATH",
             tmp_path / "skills_scan_cache.json",
         ),
         patch(
-            "server.service.skill_scanner._scanner_version_fingerprint",
+            "server.service.skills.scanner._scanner_version_fingerprint",
             return_value="SkillSpector v-unit-stable",
         ),
     ):

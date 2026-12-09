@@ -1,7 +1,7 @@
 """Coding-capability baseline eval suite.
 
 Drives the REAL main agent — the same in-process path the server uses
-(``server.service.messages.async_generate``) — against a handful of small,
+(``server.service.stream.messages.async_generate``) — against a handful of small,
 self-contained coding tasks, each in its own throwaway git repository, and
 judges every task by running **that repository's own test suite**. No LLM judge,
 no network, no external benchmark.
@@ -194,7 +194,7 @@ def _run(selected: list[Task], *, update_baseline: bool, skip_self_check: bool) 
     import agent.core  # noqa: F401
 
     # Pin after the workspace override and config hydration: importing
-    # ``server.service.messages`` too early would freeze WORKSPACE_DIR onto the
+    # ``server.service.stream.messages`` too early would freeze WORKSPACE_DIR onto the
     # live persona directory, defeating the sandbox isolation.
     pin_eval_budget(EVAL_MAX_ITERATIONS)
     pin_eval_temperature(EVAL_TEMPERATURE)
@@ -485,7 +485,7 @@ async def _bind_session(session_id: str, repo: Path) -> None:
     # payload directly. The skill selection reads this state directly, so the
     # session behaves exactly as if the preset had been applied.
     payload = _coding_preset_payload()
-    from server.service.session_settings_service import _delete_value, _write_value
+    from server.service.session.settings import _delete_value, _write_value
 
     # The shared dual-writer (mem + durable), with the same parked-key cleanup
     # the HTTP path performs — readers expect a DICT, not a JSON string.
@@ -496,7 +496,7 @@ async def _bind_session(session_id: str, repo: Path) -> None:
     # before the invalidation so the first prompt build sees it.
     set_session_slim_prompt(session_id)
 
-    from server.service.agent_config_service import invalidate_session_prompt
+    from server.service.config.agent import invalidate_session_prompt
 
     invalidate_session_prompt(session_id)
 
@@ -527,7 +527,7 @@ async def _drive(
     """
     from agent.state_port import read_interrupt
     from pub.types.message import MultiModalMessage
-    from server.service.messages import async_generate, resume_agent
+    from server.service.stream.messages import async_generate, resume_agent
 
     state: dict[str, Any] = {
         "tool_calls": 0,

@@ -8,7 +8,7 @@ GET  /meetings/messages?id=…        the appended utterances
 POST /meetings/run                  run the discussion loop to convergence
 
 The run route executes the whole loop inline (spike): the real deployment moves
-it to a background task + the meeting WS stream (阶段 5). The expert registry
+it to a background task + the meeting WS stream (phase 5). The expert registry
 seats participants by name; unknown expert names fail the create.
 """
 
@@ -160,7 +160,7 @@ async def run_meeting_handler(request):
 
 @app.post("/meetings/interrupt")
 async def interrupt_meeting_handler(request):
-    """阶段 2: classify a user interjection and apply local rollback."""
+    """phase 2: classify a user interjection and apply local rollback."""
     from agent.meeting.flow import apply_interruption
 
     body = read_body(request)
@@ -194,7 +194,7 @@ async def interrupt_meeting_handler(request):
 
 @app.post("/meetings/reply")
 async def reply_meeting_handler(request):
-    """阶段 2/5: a user reply to an ask_user is an interjection (supplement)."""
+    """phase 2/5: a user reply to an ask_user is an interjection (supplement)."""
     from agent.meeting.flow import apply_interruption
 
     body = read_body(request)
@@ -223,7 +223,7 @@ async def reply_meeting_handler(request):
 
 @app.get("/meetings/conclusion")
 async def get_conclusion_handler(request):
-    """阶段 4: read (or build on demand) a meeting's structured conclusion."""
+    """phase 4: read (or build on demand) a meeting's structured conclusion."""
     meeting_id = str(request.query_params.get("id") or "")
     if not meeting_id:
         return bad_request("id is required")
@@ -254,7 +254,7 @@ async def get_conclusion_handler(request):
 
 @app.post("/meetings/execute")
 async def execute_meeting_handler(request):
-    """阶段 4: turn a meeting conclusion into a dispatched TaskFlow."""
+    """phase 4: turn a meeting conclusion into a dispatched TaskFlow."""
     import time
 
     from agent.meeting.conclusion import build_conclusion
@@ -296,7 +296,7 @@ async def execute_meeting_handler(request):
 
 @app.post("/meetings/confirm-end")
 async def confirm_meeting_end_handler(request):
-    """阶段 2/5: the host summarizes and the user confirms the meeting end."""
+    """phase 2/5: the host summarizes and the user confirms the meeting end."""
     import time
 
     from agent.meeting.models import MeetingFlowStage

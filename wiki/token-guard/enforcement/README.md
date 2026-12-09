@@ -15,7 +15,7 @@ Four gates, one shared predicate. The table is the contract; details follow.
 | 1 | `server/__main__.py` boot gate | `logger.critical("STARTUP ABORTED: ...")` then `SystemExit(1)` | Process exits, nothing serves |
 | 2 | `agent/core.py::built_agent()` | `TokenGuardError` propagates to the caller (a WebSocket error chunk) | Graph not built for that turn |
 | 3 | `agent/tools/subagent/spawn/core.py` spawn | `TokenGuardError` propagates out of the spawn call | Child agent never constructed |
-| 4 | `server/service/models_config.py::write_models_config()` | `ValueError` before the file is touched | Save rejected, `.models` unchanged |
+| 4 | `server/service/models/config.py::write_models_config()` | `ValueError` before the file is touched | Save rejected, `.models` unchanged |
 
 ### 1. Server boot gate
 
@@ -61,7 +61,7 @@ assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
 assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 ```
 
-`TokenGuardError` propagates to the caller; `server/service/messages.py` surfaces it to the client as a WebSocket error chunk.
+`TokenGuardError` propagates to the caller; `server/service/stream/messages.py` surfaces it to the client as a WebSocket error chunk.
 
 ### 3. Subagent spawn gate
 
@@ -77,7 +77,7 @@ assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 
 ### 4. Config write gate
 
-`server/service/models_config.py` (`write_models_config()`) makes it impossible to persist a sub-200K value from the UI. The model keys live in `.models` now — `PUT /env` refuses them outright — and the gate below runs BEFORE the coercion loop, so a non-integer or below-floor value raises `ValueError` before the file is touched and the backup and the write both stay clean:
+`server/service/models/config.py` (`write_models_config()`) makes it impossible to persist a sub-200K value from the UI. The model keys live in `.models` now — `PUT /env` refuses them outright — and the gate below runs BEFORE the coercion loop, so a non-integer or below-floor value raises `ValueError` before the file is touched and the backup and the write both stay clean:
 
 ```python
 for key, value in changes.items():

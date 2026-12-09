@@ -11,7 +11,7 @@ from agent.security.pii import pseudonym
 from runtime import relation_register
 from server.queue.user_input_queue import UserInputQueueStatus
 from server.service import async_generate_multi
-from server.service import input_queue_service as iqs
+from server.service.stream import input_queue as iqs
 from pub.types.message import MultiModalMessage
 from channels import BaseChannel, channel_manager
 from pub.types.bus import InboundMessage, OutboundMessage
@@ -41,7 +41,7 @@ def _get_turn_runner():
     """
     global _turn_runner_module
     if _turn_runner_module is None:
-        from server.service import turn_runner as _module
+        from server.service.stream import turn_runner as _module
 
         _turn_runner_module = _module
     return _turn_runner_module
@@ -362,7 +362,7 @@ def _schedule_sweeper(event_loop) -> concurrent.futures.Future[None] | None:
     # folder removal) are reclaimed at the same boot moment, from the server
     # side: the sweep lives in server/service, and agent/** may not import it.
     try:
-        from server.service.session_dir_sweep import sweep_orphaned_session_dirs
+        from server.service.session.dir_sweep import sweep_orphaned_session_dirs
 
         orphans = sweep_orphaned_session_dirs()
         if orphans:

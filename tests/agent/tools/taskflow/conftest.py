@@ -208,9 +208,9 @@ def real_child_dispatch(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture(autouse=True)
 def _hermetic_auxiliary_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No hermetic taskflow test may reach the network through Gate E.
+    """No hermetic taskflow test may reach the network through ``goal_satisfaction``.
 
-    ``_goal_gate`` (and the nudge forks) import ``models.build_auxiliary_llm``
+    ``_goal_satisfaction_gate`` (and the nudge forks) import ``models.build_auxiliary_llm``
     at call time; a test that wants a verdict patches that seam itself and its
     patch wins. Everything else fails open exactly like an unreachable judge —
     without this, a described flow in a unit test would call the live provider

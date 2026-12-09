@@ -15,7 +15,7 @@
 | 1 | `server/__main__.py` 부팅 게이트 | `logger.critical("STARTUP ABORTED: ...")` 후 `SystemExit(1)` | 프로세스 종료, 아무것도 서비스하지 않음 |
 | 2 | `agent/core.py::built_agent()` | `TokenGuardError`가 호출자에게 전파(WebSocket 에러 청크) | 해당 턴의 그래프가 빌드되지 않음 |
 | 3 | `agent/tools/subagent/spawn/core.py` 스폰 | `TokenGuardError`가 스폰 호출 밖으로 전파 | 자식 에이전트가 결코 구성되지 않음 |
-| 4 | `server/service/models_config.py::write_models_config()` | 파일을 건드리기 전에 `ValueError` | 저장 거부, `.models` 불변 |
+| 4 | `server/service/models/config.py::write_models_config()` | 파일을 건드리기 전에 `ValueError` | 저장 거부, `.models` 불변 |
 
 ### 1. 서버 부팅 게이트
 
@@ -61,7 +61,7 @@ assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
 assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 ```
 
-`TokenGuardError`는 호출자에게 전파되며, `server/service/messages.py`가 이를 WebSocket 에러 청크로 클라이언트에 노출합니다.
+`TokenGuardError`는 호출자에게 전파되며, `server/service/stream/messages.py`가 이를 WebSocket 에러 청크로 클라이언트에 노출합니다.
 
 ### 3. 서브에이전트 스폰 게이트
 
@@ -77,7 +77,7 @@ assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 
 ### 4. 설정 쓰기 게이트
 
-`server/service/models_config.py`(`write_models_config()`)는 UI에서 200K 미만 값을 영속화할 수 없게 만듭니다. 모델 키는 이제 `.models`에 있고(`PUT /env`는 거부합니다), 게이트가 형 변환보다 먼저 실행되므로 비정수 또는 하한 미만 값은 파일을 건드리기 전에 `ValueError`를 던져 백업과 쓰기가 모두 깨끗하게 유지됩니다:
+`server/service/models/config.py`(`write_models_config()`)는 UI에서 200K 미만 값을 영속화할 수 없게 만듭니다. 모델 키는 이제 `.models`에 있고(`PUT /env`는 거부합니다), 게이트가 형 변환보다 먼저 실행되므로 비정수 또는 하한 미만 값은 파일을 건드리기 전에 `ValueError`를 던져 백업과 쓰기가 모두 깨끗하게 유지됩니다:
 
 ```python
 for key, value in changes.items():

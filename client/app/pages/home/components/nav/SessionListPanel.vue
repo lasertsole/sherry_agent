@@ -25,21 +25,16 @@
           { 'rotate-180': showSessionFilters }
         ]" />
     </div>
-    <!-- Filter bar: title keyword + creation date range (AND, both optional) -->
+    <!-- Keyword-only filter: the date-range control was removed with the
+         grouped single-line layout (ZCode parity). -->
     <div
       v-if="showSessionFilters"
       class="flex flex-col gap-2 mb-3">
       <InputText
         v-model="searchKeyword"
         class="w-full"
-        :placeholder="t('history.searchPlaceholder')" />
-      <Calendar
-        v-model="dateRange"
-        selectionMode="range"
-        showIcon
-        fluid
-        class="w-full"
-        :placeholder="t('history.dateRange')" />
+        :placeholder="t('history.searchPlaceholder')"
+        data-test="session-search" />
       <Button
         v-if="hasActiveFilters"
         icon="pi pi-filter-slash"
@@ -49,7 +44,8 @@
         severity="secondary"
         @click="clearFilters" />
     </div>
-    <!-- Windowed session list -->
+    <!-- Windowed, grouped session list: project headers and one-line rows share
+         the virtualizer so a collapsed group costs exactly one row. -->
     <div
       ref="sessionsScrollRef"
       class="overflow-auto flex-1">
@@ -63,26 +59,66 @@
         class="relative w-full shrink-0"
         :style="{ height: `${sessionTotalSize}px` }">
         <div
-          v-for="vRow in sessionVirtualRows"
-          :key="String(vRow.key)"
+          v-for="entry in sessionVisibleRows"
+          :key="String(entry.v.key)"
           :ref="el => sessionVirtualizer.measureElement(el as HTMLElement)"
-          :data-index="vRow.index"
-          :class="['absolute left-0 top-0 w-full', vRow.index < sessionRows.length - 1 ? 'pb-3' : '']"
-          :style="{ transform: `translateY(${vRow.start}px)` }">
-          <HistoryItem
-            v-if="sessionRowAt(vRow.index)"
-            :history-record="sessionRowAt(vRow.index)!.item"
-            :is-active="currentSessionId === sessionRowAt(vRow.index)!.item.id"
-            :pinned="pinnedSessions.has(sessionRowAt(vRow.index)!.item.id)"
-            @choose-session="handleToggleSession"
-            @delete-session="handleDeleteSession"
-            @rename-session="handleRenameSession"
-            @context-menu="openSessionMenu"
-            v-model:selectedList="selectedSessionIds" />
+          :data-index="entry.v.index"
+          class="absolute left-0 top-0 w-full"
+          :style="{ transform: `translateY(${entry.v.start}px)` }">
+          <!-- Project / pinned header (collapsible) -->
+          <div
+            v-if="entry.row.kind === 'header'"
+            class="flex h-7 cursor-pointer select-none items-center gap-1 px-2 text-xs text-gray-500"
+            :data-test="`session-group-${entry.row.name}`"
+            role="button"
+            tabindex="0"
+            :aria-expanded="!entry.row.collapsed"
+            @click="toggleGroup(entry.row.groupKey)"
+            @keydown.enter.prevent="toggleGroup(entry.row.groupKey)"
+            @keydown.space.prevent="toggleGroup(entry.row.groupKey)">
+            <i
+              :class="entry.row.collapsed ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
+              class="text-[10px]" />
+            <span class="min-w-0 flex-1 truncate">{{ entry.row.name }}</span>
+            <span class="shrink-0 text-gray-400">{{ entry.row.count }}</span>
+          </div>
+          <!-- Single-line session row -->
+          <div
+            v-else
+            class="flex items-center gap-1"
+            :class="batchMode ? 'h-8' : ''">
+            <Checkbox
+              v-if="batchMode"
+              :model-value="selectedSessionIds.includes(entry.row.item.id)"
+              binary
+              :aria-label="entry.row.item.title"
+              @update:model-value="checked => toggleSessionSelection(sessionIdOf(entry.row), checked === true)" />
+            <HistoryItem
+              class="min-w-0 flex-1"
+              :history-record="entry.row.item"
+              :is-active="currentSessionId === entry.row.item.id"
+              :pinned="pinnedSessions.has(entry.row.item.id)"
+              @choose-session="handleToggleSession"
+              @context-menu="openSessionMenu" />
+          </div>
         </div>
       </div>
     </div>
-    <div class="h-17 flex items-center justify-between gap-2">
+    <div
+      v-if="!batchMode"
+      class="h-17 flex items-center justify-end gap-2">
+      <Button
+        icon="pi pi-check-square"
+        :label="t('history.batchMode')"
+        size="small"
+        text
+        severity="secondary"
+        data-test="batch-mode-toggle"
+        @click="batchMode = true" />
+    </div>
+    <div
+      v-else
+      class="h-17 flex items-center justify-between gap-2">
       <div class="flex shrink-0 items-center gap-1">
         <Checkbox
           :model-value="isCheckAllSession"
@@ -98,6 +134,14 @@
         :disabled="selectedSessionIds.length === 0 || batchDeleting"
         :loading="batchDeleting"
         v-debounce:click.500="handleBatchDelete" />
+      <Button
+        icon="pi pi-times"
+        :label="t('common.cancel')"
+        size="small"
+        text
+        severity="secondary"
+        data-test="batch-mode-exit"
+        @click="exitBatchMode" />
     </div>
     <!-- One menu for the whole list: rows emit their right-click upward. -->
     <ContextMenu
@@ -109,17 +153,50 @@
       :session-id="addToExpertSessionId"
       :session-title="addToExpertTitle"
       @created="onAddedToExpert" />
+    <!-- Rename moved out of the row: a single-line row has no room for an input. -->
+    <Dialog
+      v-model:visible="renameDialogVisible"
+      modal
+      :header="t('history.editTitle')"
+      :style="{ width: '26rem' }"
+      data-test="session-rename-dialog">
+      <InputText
+        ref="renameInputRef"
+        v-model="renameDraft"
+        class="w-full"
+        :maxlength="SESSION_TITLE_MAX_LENGTH"
+        :placeholder="t('history.titlePlaceholder')"
+        :aria-label="t('history.editTitle')"
+        data-test="session-rename-input"
+        @keydown.enter.stop.prevent="commitRename" />
+      <div
+        v-if="!isRenameDraftValid"
+        class="mt-1 text-[10px] text-red-500">
+        {{ t('history.titleInvalid') }}
+      </div>
+      <template #footer>
+        <Button
+          :label="t('common.cancel')"
+          severity="secondary"
+          text
+          @click="renameDialogVisible = false" />
+        <Button
+          :label="t('common.save')"
+          data-test="session-rename-save"
+          @click="commitRename" />
+      </template>
+    </Dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import HistoryItem from '../HistoryItem.vue';
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { SessionRecord } from '../../type.ts';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { listSideChatLinks, listSideChatChildren } from '~/composables/bridge/session';
-import { isValidSessionTitle } from '@/common/utils';
+import { isValidSessionTitle, SESSION_TITLE_MAX_LENGTH } from '@/common/utils';
 import { useNewSessionStore } from '@/stores/new-session';
 import { useRightSidebarStore } from '@/stores/right-sidebar';
 import { usePinnedSessionsStore } from '@/stores/pinned-sessions';
@@ -129,6 +206,10 @@ import { discardSideChatSession } from '~/composables/use-side-chat';
 import { logUtil } from '~/utils/log';
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { SESSION_ABORT_STREAM_EVENT } from '@/composables/messages';
+// Values are Nuxt auto-imports from app/composables (components may not import
+// that directory at runtime); only the types need an explicit import.
+import type { SessionGroup } from '@/composables/sessionFilter';
+import type { SessionListVirtualRow } from '@/composables/use-sidebar-virtual-rows';
 
 import { ensureSessionCharacter } from '../session-character';
 import AddToExpertDialog from '../asset-library/AddToExpertDialog.vue';
@@ -159,13 +240,37 @@ onBeforeUnmount(() => off('session:created', onSessionCreated));
 
 const historyList = ref<SessionRecord[]>([]);
 const sessionMenuRef = useTemplateRef<{ show: (event: Event) => void }>('sessionMenuRef');
-const sessionMenuItems = ref<Array<{ label: string; icon: string; command: () => void }>>([]);
+const sessionMenuItems = ref<Array<{ label: string; icon: string; severity?: string; command: () => void }>>([]);
 const addToExpertVisible = ref(false);
 const addToExpertSessionId = ref('');
 const addToExpertTitle = ref('');
 
 function onAddedToExpert(): void {
   addToExpertVisible.value = false;
+}
+
+/** Pinned rows stay in their own section, never inside a project bucket. */
+const PINNED_KEY = '__pinned__';
+
+/** Collapsed group keys (the pinned section uses its reserved key). */
+const COLLAPSED_KEY = 'sherry:session-groups:collapsed';
+const collapsedGroups = ref<Set<string>>(new Set());
+try {
+  const stored = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
+  if (Array.isArray(stored)) collapsedGroups.value = new Set(stored.filter(v => typeof v === 'string'));
+} catch {
+  // A corrupt preference must never block the sidebar.
+}
+function toggleGroup(key: string): void {
+  const next = new Set(collapsedGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  collapsedGroups.value = next;
+  try {
+    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
+  } catch {
+    // Private mode / disabled storage: the session still works in memory.
+  }
 }
 
 function openSessionMenu(event: MouseEvent, id: string): void {
@@ -176,6 +281,11 @@ function openSessionMenu(event: MouseEvent, id: string): void {
       command: () => pinnedSessions.toggle(id)
     },
     {
+      label: t('history.editTitle'),
+      icon: 'pi pi-pencil',
+      command: () => startRename(id)
+    },
+    {
       label: t('assetLibrary.addSessionToExperts'),
       icon: 'pi pi-user-plus',
       command: () => {
@@ -183,6 +293,12 @@ function openSessionMenu(event: MouseEvent, id: string): void {
         addToExpertTitle.value = historyList.value.find(item => item.id === id)?.title || '';
         addToExpertVisible.value = true;
       }
+    },
+    {
+      label: t('common.delete'),
+      icon: 'pi pi-trash',
+      severity: 'danger',
+      command: () => void handleDeleteSession(id)
     }
   ];
   sessionMenuRef.value?.show(event);
@@ -190,45 +306,73 @@ function openSessionMenu(event: MouseEvent, id: string): void {
 
 const showSessionFilters = ref(false);
 const searchKeyword = ref('');
-const dateRange = ref<Date[] | null>(null);
 
 const filteredHistoryList = computed(() =>
-  sortPinnedFirst(filterSessions(historyList.value, searchKeyword.value, dateRange.value), pinnedSessions.ids)
+  sortPinnedFirst(filterSessions(historyList.value, searchKeyword.value), pinnedSessions.ids)
 );
 
+const sessionGroups = computed<Array<SessionGroup<SessionRecord>>>(() => {
+  const pinned = filteredHistoryList.value.filter(s => pinnedSessions.has(s.id));
+  const unpinned = filteredHistoryList.value.filter(s => !pinnedSessions.has(s.id));
+  const groups = groupSessionsByProject(unpinned, t('history.ungrouped'));
+  if (pinned.length === 0) return groups;
+  return [{ name: t('history.pinned'), projectDir: PINNED_KEY, sessions: pinned }, ...groups];
+});
+
 const sessionsScrollRef = useTemplateRef<HTMLDivElement>('sessionsScrollRef');
-const sessionRows = computed(() => buildSessionRows(filteredHistoryList.value));
+const sessionRows = computed(() => buildGroupedSessionRows(sessionGroups.value, key => collapsedGroups.value.has(key)));
 const {
   virtualizer: sessionVirtualizer,
   virtualRows: sessionVirtualRows,
   totalSize: sessionTotalSize,
-  rowAt: sessionRowAt,
   remeasure: remeasureSessions
 } = useVirtualRows(
   sessionsScrollRef,
   () => sessionRows.value,
-  () => SESSION_ROW_ESTIMATE_PX
+  index => (sessionRows.value[index]?.kind === 'header' ? SESSION_GROUP_HEADER_ESTIMATE_PX : SESSION_ROW_ESTIMATE_PX)
 );
+/** Pair each windowed item with its row model (the virtualizer exposes geometry only). */
+const sessionVisibleRows = computed(() => sessionVirtualRows.value.map(v => ({ v, row: sessionRows.value[v.index]! })));
 
 watch(
   () => props.extraWidth,
   () => remeasureSessions()
 );
-watch([searchKeyword, dateRange], () => {
+watch(searchKeyword, () => {
   const el = sessionsScrollRef.value;
   if (el) el.scrollTop = 0;
 });
+watch(
+  () => sessionRows.value.length,
+  () => remeasureSessions()
+);
 
-const hasActiveFilters = computed(() => {
-  if (searchKeyword.value.trim().length > 0) return true;
-  return Array.isArray(dateRange.value) && dateRange.value.some(d => d != null);
-});
+const hasActiveFilters = computed(() => searchKeyword.value.trim().length > 0);
 const clearFilters = () => {
   searchKeyword.value = '';
-  dateRange.value = null;
 };
 
+/** Batch selection lives in the footer instead of a checkbox on every row. */
+const batchMode = ref(false);
 const selectedSessionIds = ref<string[]>([]);
+function exitBatchMode(): void {
+  batchMode.value = false;
+  selectedSessionIds.value = [];
+}
+/**
+ * Narrow a windowed row inside template callbacks (Vue loses v-if narrowing).
+ * @param row The windowed row.
+ * @returns The session id, or an empty string for a group header.
+ */
+function sessionIdOf(row: SessionListVirtualRow): string {
+  return row.kind === 'session' ? row.item.id : '';
+}
+function toggleSessionSelection(id: string, checked: boolean): void {
+  const next = new Set(selectedSessionIds.value);
+  if (checked) next.add(id);
+  else next.delete(id);
+  selectedSessionIds.value = [...next];
+}
 const isCheckAllSession = computed(
   () =>
     filteredHistoryList.value.length > 0 &&
@@ -239,6 +383,34 @@ const isIndeterminate = computed(() => {
   const selectedVisible = visible.filter(s => selectedSessionIds.value.includes(s.id)).length;
   return selectedVisible > 0 && selectedVisible < visible.length;
 });
+
+const renameDialogVisible = ref(false);
+const renameTargetId = ref('');
+const renameDraft = ref('');
+const renameInputRef = ref<{ $el: HTMLInputElement } | null>(null);
+const isRenameDraftValid = computed(() => {
+  const next = renameDraft.value.trim();
+  return !next || isValidSessionTitle(next);
+});
+function startRename(id: string): void {
+  renameTargetId.value = id;
+  renameDraft.value = historyList.value.find(s => s.id === id)?.title || '';
+  renameDialogVisible.value = true;
+  void nextTick(() => {
+    renameInputRef.value?.$el?.focus();
+    renameInputRef.value?.$el?.select();
+  });
+}
+function commitRename(): void {
+  if (!renameDialogVisible.value) return;
+  const title = renameDraft.value.trim();
+  if (!title || !isValidSessionTitle(title)) {
+    toastError(t('history.titleInvalid'));
+    return;
+  }
+  renameDialogVisible.value = false;
+  void handleRenameSession(renameTargetId.value, title);
+}
 
 const loadSessionList = async () => {
   try {

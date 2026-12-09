@@ -1,4 +1,4 @@
-"""A/B e2e: real write_file producer → Gate C, with and without B' snapshots.
+"""A/B e2e: real write_file producer → ``evidence_reconciliation``, with and without B' snapshots.
 
 A's evidence command is ``pytest test_beta.py`` and never names the source file
 ``alpha.py``. With the old append-only evidence row, B overwriting alpha.py does

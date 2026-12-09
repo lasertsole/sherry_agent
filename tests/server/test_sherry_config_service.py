@@ -1,10 +1,10 @@
-"""Unit tests for ``server/service/sherry_config.py`` — sherry.jsonc read/write service."""
+"""Unit tests for ``server/service/config/sherry.py`` — sherry.jsonc read/write service."""
 
 import json5
 import pytest
 
 from config import sherry_settings
-from server.service.sherry_config import read_sherry_config, write_sherry_config
+from server.service.config.sherry import read_sherry_config, write_sherry_config
 
 SAMPLE = """// app settings
 {
@@ -16,6 +16,9 @@ SAMPLE = """// app settings
 
   // default per-turn cap (0 = unlimited)
   "TOKEN_BUDGET_DEFAULT_TURN_CAP": 0,
+
+  // master switch for the per-session USD hard cap (off by default)
+  "TOKEN_BUDGET_USD_ENABLED": false,
 
   "LOG_LEVEL": "INFO",
 
@@ -106,7 +109,7 @@ def sherry_file(tmp_path, monkeypatch):
     """A temp sherry.jsonc with the shipped shape; the service path is patched to it."""
     path = tmp_path / "sherry.jsonc"
     path.write_text(SAMPLE, encoding="utf-8")
-    monkeypatch.setattr("server.service.sherry_config.SHERRY_CONFIG_PATH", path)
+    monkeypatch.setattr("server.service.config.sherry.SHERRY_CONFIG_PATH", path)
     return path
 
 
@@ -125,7 +128,7 @@ class TestReadSherryConfig:
 
     def test_missing_file_raises_file_not_found(self, tmp_path, monkeypatch):
         monkeypatch.setattr(
-            "server.service.sherry_config.SHERRY_CONFIG_PATH", tmp_path / "nope.jsonc"
+            "server.service.config.sherry.SHERRY_CONFIG_PATH", tmp_path / "nope.jsonc"
         )
         with pytest.raises(FileNotFoundError):
             read_sherry_config()
@@ -193,7 +196,7 @@ class TestListSettings:
 
     @staticmethod
     def _service(monkeypatch, tmp_path, text: str):
-        import server.service.sherry_config as service
+        import server.service.config.sherry as service
 
         config = tmp_path / "sherry.jsonc"
         config.write_text(text, encoding="utf-8")
@@ -317,7 +320,7 @@ class TestDefaultsAndMissingKeys:
         path = tmp_path / "sherry.jsonc"
         # An older file: no TOKEN_BUDGET_DEFAULT_CAP line at all.
         path.write_text('{\n  "LOG_LEVEL": "DEBUG"\n}\n', encoding="utf-8")
-        monkeypatch.setattr("server.service.sherry_config.SHERRY_CONFIG_PATH", path)
+        monkeypatch.setattr("server.service.config.sherry.SHERRY_CONFIG_PATH", path)
 
         payload = read_sherry_config()
         by_key = {e["key"]: e for e in payload["entries"]}
@@ -331,7 +334,7 @@ class TestDefaultsAndMissingKeys:
     def test_writing_a_missing_key_appends_its_line(self, tmp_path, monkeypatch):
         path = tmp_path / "sherry.jsonc"
         path.write_text('{\n  "LOG_LEVEL": "DEBUG"\n}\n', encoding="utf-8")
-        monkeypatch.setattr("server.service.sherry_config.SHERRY_CONFIG_PATH", path)
+        monkeypatch.setattr("server.service.config.sherry.SHERRY_CONFIG_PATH", path)
 
         write_sherry_config({"TOKEN_BUDGET_DEFAULT_CAP": "250000"})
 
@@ -354,7 +357,7 @@ class TestFirstRunSeeding:
 
         monkeypatch.setattr("config.sherry_settings.SHERRY_CONFIG_PATH", target)
         monkeypatch.setattr("config.sherry_settings._TEMPLATE_ROOT", template_root)
-        monkeypatch.setattr("server.service.sherry_config.SHERRY_CONFIG_PATH", target)
+        monkeypatch.setattr("server.service.config.sherry.SHERRY_CONFIG_PATH", target)
 
         write_sherry_config({"LOG_LEVEL": "DEBUG"})
 

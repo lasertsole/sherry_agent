@@ -52,7 +52,7 @@
 - サブエージェントが戻り、taskflow(action="resume") で結果が注入されるのを待ってから todo 状態を更新すること。resume で結果が注入されて初めて step は `done` になる
 - サブエージェントが失敗した場合は、todo を cancelled にマークして再計画する
 
-### 完了契約（Sisyphus）
+### 完了検証契約
 
 - DoneClaim：タスクが完了したと判断したら、まず宣言（claim）するが、すぐに completed にマークしない。
 - AdversarialVerify：受け入れ基準を実行し、陳腐化した状態・汚れたワークツリー・残留リソースを点検する。
@@ -80,6 +80,6 @@
 - 複数ステップのタスクで todo を省略する：ユーザーの可視性が失われる
 - 複数の todo を一括完了する：リアルタイム追跡が壊れる
 - サブエージェントが戻る前に完了とマークする：TRANSITION BARRIER VIOLATION
-- 検証せずに完了とマークする：SISYPHUS VIOLATION
+- 検証せずに完了とマークする：COMPLETION VERIFICATION VIOLATION
 
 **直接実行と委譲はどちらも有効な手段です。より速く確実に完了・検証できる方を選んでください。**

@@ -13,12 +13,12 @@ from agent.tools.subagent.registry.session_state import (
     set_hitl_pending,
 )
 from server.service import get_pending_interrupt, resume_agent
-from server.service import input_queue_service as iqs
-from server.service import turn_runner
-from server.service.stream_driver import StreamDriver
-from server.service.stream_diag import public_error_text
-from server.service.stream_dispatch import _clear_pending_args
-from server.service.trajectory_store import turn_scope
+from server.service.stream import input_queue as iqs
+from server.service.stream import turn_runner as turn_runner
+from server.service.stream.driver import StreamDriver
+from server.service.stream.diag import public_error_text
+from server.service.stream.dispatch import _clear_pending_args
+from server.service.stream.trajectory import turn_scope
 from server.utils.ws_helpers import send_ws_json
 from server.trigger import auth
 from server.trigger.auth_user import ws_user_check
@@ -228,7 +228,7 @@ async def _handle_stop(websocket: WebSocketAdapter, session_id: str, obj: dict[s
     # The cancelled turn's driver already broadcast its own `stopped` (carrying
     # `resumable`); this ack answers the REQUESTING socket. It repeats the flag
     # because frames may arrive in either order on a page that just woke up.
-    from server.service.resumable_breakpoint import has_breakpoint
+    from server.service.interrupt.resumable import has_breakpoint
 
     await _send_ws(
         websocket,
@@ -438,7 +438,7 @@ async def _handle_resume_stream(
     """
     content: dict[str, Any]
     try:
-        from server.service.stream_dispatch import active_turn_snapshot
+        from server.service.stream.dispatch import active_turn_snapshot
 
         snapshot = active_turn_snapshot(session_id)
         if snapshot is not None:
@@ -580,7 +580,7 @@ async def _handle_edit_message(
 
     # The edited turn replaces the interrupted tail (if any): its breakpoint is
     # stale by construction.
-    from server.service.resumable_breakpoint import clear_breakpoint
+    from server.service.interrupt.resumable import clear_breakpoint
 
     await asyncio.to_thread(clear_breakpoint, session_id)
 
@@ -626,7 +626,7 @@ async def _handle_continue_generation(
     two answers.
     """
     from server.service import continue_generation
-    from server.service.resumable_breakpoint import (
+    from server.service.interrupt.resumable import (
         clear_breakpoint,
         read_breakpoint,
         validate_breakpoint,

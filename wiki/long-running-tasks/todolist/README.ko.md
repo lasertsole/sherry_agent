@@ -25,7 +25,7 @@
   - [E2: 도구 설명 강제 — 형식 + 위임 규칙](enforcement/README.ko.md#e2-도구-설명-강제--형식--위임-규칙)
   - [E3: 계속 강제기 — 사후 클로저 코어 ★★](enforcement/README.ko.md#e3-계속-강제기--사후-클로저-코어-)
   - [E4: 전환 배리어 — 이중 보험](enforcement/README.ko.md#e4-전환-배리어--이중-보험)
-  - [E5: Sisyphus 교리(프롬프트 전용; 런타임 게이트는 completion drain) ★★](enforcement/README.ko.md#e5-sisyphus-완료-계약-)
+  - [E5: 완료 검증 계약(프롬프트 전용; 런타임 게이트는 completion drain) ★★](enforcement/README.ko.md#e5-완료-검증-계약-)
   - [E6: 위임 라우팅 ★](enforcement/README.ko.md#e6-위임-라우팅-)
   - [E7: 의도 인식 및 가이던스 — 사전 트리거 ★★](enforcement/README.ko.md#e7-의도-인식-및-가이던스--사전-트리거-)
 - [프론트엔드](#프론트엔드)
@@ -102,7 +102,7 @@ Before (message arrives)    During                     After
 │ model     │  │ #d barrier         │  │ + recovery mode      │
 │ inject    │  └────────────────────┘  └──────────────────────┘
 └──────────┘  ┌────────────────────┐  ┌──────────────────────┐
-┌──────────┐  │ E1 System prompt   │  │ E5 Sisyphus verify ★★│
+┌──────────┐  │ E1 System prompt   │  │ E5 completion verify │
 │ E2 Tool  │  │ orchestrator       │  │ DoneClaim →          │
 │ desc      │  │ doctrine           │  │ AdversarialVerify →  │
 │ MANDATORY │  │ + hook notice      │  │ FullyDone             │
@@ -133,7 +133,7 @@ E1       │ 시스템 프롬프트  │ AGENTS.md: MANDATORY orchestrator doctr
 E2       │ 도구 설명        │ todo docstring 형식 규칙
 E3       │ 계속 강제 ★★    │ after_agent 미들웨어: idle+미완료→자동 계속 (백오프/정체/abort/복구)
 E4       │ 전환 배리어 ★   │ TaskFlow step 미 done / subagent 실행 중 → completed 블록
-E5       │ Sisyphus 검증 ★★│ 교리 전용: DoneClaim → AdversarialVerify → FullyDone(런타임 게이트 = 증거 drain)
+E5       │ Completion Verify│ 교리 전용: DoneClaim → AdversarialVerify → FullyDone(런타임 게이트 = 증거 drain)
 E6       │ 위임 라우팅 ★    │ #a fan-out + #b category 라우팅 + #c 위임 명령 + #d 배리어
 E7       │ 의도 인식 ★★    │ before_model: arming(계획 없음+태스크 의도→주입) + plan-active(계획 있음→reminder)
 ```
@@ -374,7 +374,7 @@ def _build_todo_block(session_id: str) -> str:
         "Incomplete todos will trigger automatic continuation."
     )
     lines.append(
-        "Completion is verified by the Sisyphus contract — unverified claims will be rejected."
+        "Completion is verified by the completion verification contract — unverified claims will be rejected."
     )
     return "\n".join(lines)
 ```

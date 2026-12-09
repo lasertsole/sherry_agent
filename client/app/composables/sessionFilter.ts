@@ -63,8 +63,8 @@ function hasRangeValue(range: Date[] | null): boolean {
  * @param keyword
  * @param range
  */
-export function hasActiveSessionFilter(keyword: string, range: Date[] | null): boolean {
-  return keyword.trim().length > 0 || hasRangeValue(range);
+export function hasActiveSessionFilter(keyword: string, range?: Date[] | null): boolean {
+  return keyword.trim().length > 0 || hasRangeValue(range ?? null);
 }
 
 /**
@@ -120,10 +120,10 @@ export function matchesSessionFilter(
 export function filterSessions<T extends { title: string; createTime: string }>(
   list: T[],
   keyword: string,
-  range: Date[] | null
+  range?: Date[] | null
 ): T[] {
   if (!hasActiveSessionFilter(keyword, range)) return list;
-  return list.filter(item => matchesSessionFilter(item, keyword, range));
+  return list.filter(item => matchesSessionFilter(item, keyword, range ?? null));
 }
 
 /**
@@ -140,4 +140,52 @@ export function filterSessions<T extends { title: string; createTime: string }>(
 export function sortPinnedFirst<T extends { id: string }>(list: T[], pinned: readonly string[]): T[] {
   if (!pinned.length || !list.some(item => pinned.includes(item.id))) return list;
   return [...list].sort((a, b) => Number(pinned.includes(b.id)) - Number(pinned.includes(a.id)));
+}
+
+/** One project bucket of the sidebar list. */
+export interface SessionGroup<T> {
+  /** Project directory name (or the localized "ungrouped" label). */
+  name: string;
+  /** Full project path; empty for the ungrouped bucket. */
+  projectDir: string;
+  sessions: T[];
+}
+
+/**
+ * Group sessions by their bound project directory.
+ *
+ * Only the leaf directory name is shown (ZCode-style workspace label), while
+ * the full path is kept so two projects with the same leaf name stay distinct
+ * buckets. Sessions without a binding go to the caller-supplied "ungrouped"
+ * bucket, and each bucket is sorted newest activity first.
+ *
+ * @param list Sessions in display order.
+ * @param ungroupedLabel Localized label for sessions with no project binding.
+ * @returns Project buckets, each sorted newest activity first.
+ */
+export function groupSessionsByProject<
+  T extends { id: string; projectDir?: string; createTime: string; lastTime?: string }
+>(list: T[], ungroupedLabel: string): Array<SessionGroup<T>> {
+  const groups = new Map<string, SessionGroup<T>>();
+  for (const session of list) {
+    const projectDir = (session.projectDir || '').trim();
+    const normalized = projectDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    const leaf = normalized.split('/').pop() || normalized;
+    // The ZCode-style label is the leaf name: two roots with the same leaf
+    // share one bucket (the plan deliberately groups by project name).
+    const name = projectDir && leaf ? leaf : ungroupedLabel;
+    const key = name;
+    let group = groups.get(key);
+    if (!group) {
+      group = { name, projectDir: normalized, sessions: [] };
+      groups.set(key, group);
+    }
+    group.sessions.push(session);
+  }
+  const activity = (session: T): number =>
+    parseSessionCreateTime(session.lastTime || session.createTime)?.valueOf() ?? 0;
+  return Array.from(groups.values()).map(group => ({
+    ...group,
+    sessions: [...group.sessions].sort((a, b) => activity(b) - activity(a))
+  }));
 }

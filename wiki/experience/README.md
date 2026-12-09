@@ -105,7 +105,7 @@ The Curator (`context_engine/curator/`) is the background maintenance pass that 
 **When it runs.** A review executes only when both gates pass:
 
 - `should_run_now()` — enabled, not paused, and `last_run_at` older than the effective interval (`context_engine/curator/transitions.py:21-39`). The effective interval is `curator.interval_hours`, default 168 h / 7 days (`config/sherry_settings.py:43`), overridable from the client to 1–5 days via `auto_interval_days` in `.curator_state` (`context_engine/curator/config.py:97-107`);
-- the agent has been idle for at least `curator.min_idle_hours`, default 2 (`context_engine/curator/orchestrator.py:108-115`). Every user turn resets that idle timer (`server/service/messages.py:190`).
+- the agent has been idle for at least `curator.min_idle_hours`, default 2 (`context_engine/curator/orchestrator.py:108-115`). Every user turn resets that idle timer (`server/service/stream/messages.py:190`).
 
 The UI can force a run through `POST /curator/run`, which calls `run_curator_review()` in a worker thread (`server/trigger/http/curator.py:129-160`). The archive is exposed beside it: `POST /curator/restore` (body `{"name": "<skill>"}` → `{success, message}`; HTTP 400 for unknown, bundled/hub-shadowed, or occupied names) and `GET /curator/archived` (`{success, archived, count}`), both backed by the curator-layer `restore_skill()` / `list_archived()` (`server/trigger/http/curator.py:163-204`).
 

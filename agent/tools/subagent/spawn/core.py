@@ -52,7 +52,6 @@ from .depth import (
     get_subagent_depth as get_subagent_depth,
     validate_spawn_depth as validate_spawn_depth,
     validate_concurrent_children as validate_concurrent_children,
-    validate_total_spawns as validate_total_spawns,
 )
 from .target_policy import validate_target_policy as validate_target_policy
 from .plan import (

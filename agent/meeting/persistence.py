@@ -238,7 +238,7 @@ class MeetingStore(BaseSQLiteRepository):
             row = await cursor.fetchone()
         return int(row[0]) if row else 1
 
-    # -- compaction segments (阶段 3) -------------------------------------
+    # -- compaction segments (phase 3) -------------------------------------
 
     async def append_compaction_segment(
         self,

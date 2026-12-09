@@ -118,7 +118,8 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     # serializes the wave.
     "max_parallel_dispatch": 4,
     # The plan's ready set starts immediately: a sibling branch that is ready
-    # but never explicitly named used to be forgotten until finish's Gate A.
+    # but never explicitly named used to be forgotten until finish's
+    # ``dag_completeness`` gate.
     "auto_dispatch_initial_ready": True,
     # A resume is the other natural wave boundary: scan the whole flow, not only
     # the dependencies it just unlocked.

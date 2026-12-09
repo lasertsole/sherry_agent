@@ -149,7 +149,7 @@ Stagnation detected — the todo list has not changed across multiple continuati
 Recovery actions:
 1. Run todo to see the exact current state
 2. For each incomplete task, ask: "Is this actually done but unmarked, or genuinely incomplete?"
-3. If done: mark completed via todo (verify first — Sisyphus contract)
+3. If done: mark completed via todo (verify first — completion verification contract)
 4. If incomplete: re-plan the task — break it down differently or delegate to a subagent
 5. If blocked: mark cancelled and note the blocker
 

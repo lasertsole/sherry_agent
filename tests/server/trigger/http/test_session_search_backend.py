@@ -12,8 +12,8 @@ import json
 
 import pytest
 
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
 from server.trigger.http import session_settings as session_settings_http
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
@@ -75,7 +75,7 @@ def _network_file(tmp_path, monkeypatch):
         "}\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr("server.service.network_config.NETWORK_CONFIG_PATH", path)
+    monkeypatch.setattr("server.service.config.network.NETWORK_CONFIG_PATH", path)
     return path
 
 

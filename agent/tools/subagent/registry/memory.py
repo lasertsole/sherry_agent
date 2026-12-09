@@ -14,7 +14,6 @@ from loguru import logger
 
 from config.features import SUBAGENT_INFRA
 from ..types.registry import ExecutionStatus, SubagentRunRecord
-from . import spawn_budget
 
 # threading.Lock is the correct primitive here (not asyncio.Lock): the registry
 # is touched from the event loop AND from sweeper/persist threads, and every
@@ -155,15 +154,11 @@ def size() -> int:
 def clear() -> None:
     """Remove all run records from memory.
 
-    The per-session spawn budget is derived from what the registry has seen, so
-    it is wiped with it — a cleared in-memory view carries no history to budget
-    against (and test suites that clear between cases get a fresh budget).
     Every subscriber is woken: with no records, every run reads as settled.
     """
     with _lock:
         had_runs = bool(_runs)
         _runs.clear()
-    spawn_budget.clear_all()
     if had_runs:
         try:
             from .completion_events import notify_all_terminal

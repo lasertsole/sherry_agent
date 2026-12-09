@@ -53,7 +53,7 @@ import asyncio
 
 from loguru import logger
 
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_custom_thinking_mapping,
     apply_main_model_choice,
     apply_thinking_choice,
@@ -62,13 +62,14 @@ from server.service.session_settings_service import (
     get_thinking_state,
     session_turn_active,
 )
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_search_backend_choice,
     get_search_backend_state,
 )
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_token_budget_choice,
     apply_turn_token_budget_choice,
+    apply_usd_budget_choice,
     get_token_budget_state,
     reset_token_budget,
 )
@@ -249,7 +250,7 @@ async def put_search_backend_handler(request):
 
 @app.get("/sessions/budget")
 async def get_budget_handler(request):
-    """Return the session's token cap, accumulated usage/cost and latch."""
+    """Return the session's token/USD caps, accumulated usage/cost and latches."""
     query = request.query_params or {}
     session_id = query.get("session_id", "") or ""
     if not session_id:
@@ -263,11 +264,12 @@ async def get_budget_handler(request):
 
 @app.put("/sessions/budget")
 async def put_budget_handler(request):
-    """Persist the session's cumulative and/or per-turn token caps.
+    """Persist the session's cumulative token, USD and/or per-turn caps.
 
-    ``cap`` is the session-wide cap; ``turn_cap`` is the per-turn cap across the
-    main agent and all descendants. Either may be omitted; ``null`` clears that
-    choice and goes back to inheriting the app-config default.
+    ``cap`` is the session-wide token cap; ``usd_cap`` is the session-wide USD
+    cap (``null``/``0`` = off); ``turn_cap`` is the per-turn token cap across the
+    main agent and all descendants. Each may be omitted; ``null`` clears that
+    choice (token caps then inherit the app-config default).
     """
     body = read_body(request)
     if body is None:
@@ -275,12 +277,13 @@ async def put_budget_handler(request):
     session_id = body.get("session_id") or ""
     if not session_id:
         return bad_request("session_id is required")
-    if "cap" not in body and "turn_cap" not in body:
+    if "cap" not in body and "turn_cap" not in body and "usd_cap" not in body:
         return bad_request(
-            "'cap' or 'turn_cap' is required (a non-negative integer, or null to clear)"
+            "'cap', 'turn_cap' or 'usd_cap' is required (a non-negative number, or null to clear)"
         )
     cap = body.get("cap")
     turn_cap = body.get("turn_cap")
+    usd_cap = body.get("usd_cap")
     try:
         pending = await apply_token_budget_choice(session_id, cap) if "cap" in body else False
         turn_pending = (
@@ -288,13 +291,19 @@ async def put_budget_handler(request):
             if "turn_cap" in body
             else False
         )
+        usd_pending = (
+            await apply_usd_budget_choice(session_id, usd_cap) if "usd_cap" in body else False
+        )
     except ValueError as exc:
         return bad_request(str(exc))
     logger.info(
-        "Token budget caps: session={} cap={} pending={} turn_cap={} turn_pending={}",
+        "Token budget caps: session={} cap={} pending={} usd_cap={} usd_pending={} "
+        "turn_cap={} turn_pending={}",
         session_id,
         cap,
         pending,
+        usd_cap,
+        usd_pending,
         turn_cap,
         turn_pending,
     )
@@ -304,6 +313,8 @@ async def put_budget_handler(request):
             "session_id": session_id,
             "cap": cap,
             "pending": pending,
+            "usd_cap": usd_cap,
+            "usd_pending": usd_pending,
             "turn_cap": turn_cap,
             "turn_pending": turn_pending,
         }

@@ -26,7 +26,7 @@ import server.trigger.http.session_project as project_api
 from runtime.session.project_dir import read_project_dir_durable
 from runtime.session.state_keys import StateKey
 from runtime.session.state_register import state_register_mem
-from server.service import session_project_service as svc
+from server.service.session import project as svc
 
 pytestmark = [pytest.mark.unit]
 
@@ -369,7 +369,7 @@ class TestDynamicSwitch:
         # The service asks the settings module for the busy verdict (one shared
         # definition of "busy"); stub that seam.
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: False,
             raising=False,
         )
@@ -385,7 +385,7 @@ class TestDynamicSwitch:
         self, project: Path, other: Path, monkeypatch
     ):
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: True,
             raising=False,
         )
@@ -404,7 +404,7 @@ class TestDynamicSwitch:
         self, project: Path, other: Path, monkeypatch
     ):
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: True,
             raising=False,
         )
@@ -421,7 +421,7 @@ class TestDynamicSwitch:
         self, project: Path, other: Path, tmp_path: Path, monkeypatch
     ):
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: True,
             raising=False,
         )
@@ -430,7 +430,7 @@ class TestDynamicSwitch:
         third = tmp_path / "third"
         third.mkdir()
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: False,
             raising=False,
         )
@@ -443,7 +443,7 @@ class TestDynamicSwitch:
     @pytest.mark.asyncio
     async def test_rejected_value_parks_nothing(self, project: Path, monkeypatch):
         monkeypatch.setattr(
-            "server.service.session_settings_service._session_turn_active",
+            "server.service.session.settings._session_turn_active",
             lambda _sid: True,
             raising=False,
         )
@@ -461,7 +461,7 @@ def test_turn_runner_promotes_the_parked_directory(monkeypatch):
     """The turn-end hook promotes the parked choice (same seam as the controls)."""
     import asyncio as _asyncio
 
-    import server.service.turn_runner as turn_runner
+    import server.service.stream.turn_runner as turn_runner
     from runtime.session import project_dir as project_dir_mod
 
     calls: list[str] = []
@@ -541,7 +541,7 @@ async def test_a_live_switch_only_binds_and_leaves_the_notice_to_the_middleware(
     no comparison at all).
     """
     monkeypatch.setattr(
-        "server.service.session_settings_service._session_turn_active",
+        "server.service.session.settings._session_turn_active",
         lambda _sid: False,
         raising=False,
     )
@@ -563,7 +563,7 @@ def test_turn_runner_promotes_a_parked_choice(monkeypatch):
     """The boundary promotion stays; it is silent by design."""
     import asyncio as _asyncio
 
-    import server.service.turn_runner as turn_runner
+    import server.service.stream.turn_runner as turn_runner
 
     promoted: list[str] = []
     monkeypatch.setattr(
@@ -579,3 +579,50 @@ def test_turn_runner_promotes_a_parked_choice(monkeypatch):
     _asyncio.run(turn_runner.on_turn_finished(SESSION))
 
     assert promoted == [SESSION], "the parked directory is promoted at the turn boundary"
+
+
+# ---------------------------------------------------------------------------
+# Session list: the sidebar groups rows by this binding
+# ---------------------------------------------------------------------------
+
+
+def test_session_list_exposes_the_bound_project_dir(project: Path, monkeypatch):
+    import server.service.stream.messages as messages
+    from runtime.session.project_dir import write_project_dir
+
+    other = "sess-project-2"
+    state_register_mem.clear_session(other)
+    write_project_dir(SESSION, project, pending=False)
+
+    rows = [
+        {"session_id": SESSION, "last_time": "2", "title": "Bound"},
+        {"session_id": other, "last_time": "1", "title": "Unbound"},
+    ]
+    monkeypatch.setattr(messages, "get_session_ids", lambda: list(rows))
+    state_register_mem.clear_session(other)
+
+    listed = messages.get_session_list()
+
+    assert listed[0]["projectDir"] == str(project.resolve())
+    assert listed[1]["projectDir"] == ""
+    assert listed[0]["session_id"] == SESSION
+
+    state_register_mem.clear_session(SESSION)
+    state_register_mem.clear_session(other)
+
+
+def test_session_list_survives_a_broken_project_dir_lookup(monkeypatch):
+    import server.service.stream.messages as messages
+
+    monkeypatch.setattr(
+        messages,
+        "get_session_ids",
+        lambda: [{"session_id": SESSION, "last_time": "1", "title": "x"}],
+    )
+
+    def _broken(_sid):
+        raise RuntimeError("mirror is down")
+
+    monkeypatch.setattr(messages, "read_project_dir_durable", _broken)
+
+    assert messages.get_session_list()[0]["projectDir"] == ""

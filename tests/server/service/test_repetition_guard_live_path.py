@@ -11,7 +11,7 @@ Validates the browser-chat guard end-to-end WITHOUT a real LLM:
 
 Since a real LLM won't naturally emit long repeated sentences, we drive the
 wrapper through the exact server path with a controllable stub (the real
-`server.service.messages.async_generate` plus a real `RepetitionGuardWrapper`
+`server.service.stream.messages.async_generate` plus a real `RepetitionGuardWrapper`
 around a scripted repetitive inner agent). This proves the guard's marker
 surfaces on the same WS frame the browser would render.
 """
@@ -28,7 +28,7 @@ from langchain_core.messages import AIMessageChunk
 
 from agent.wrapper.repetition_guard import RepetitionGuardWrapper
 from pub.types.message import MultiModalMessage
-from server.service import messages as _messages_mod
+from server.service.stream import messages as _messages_mod
 
 
 class MockInnerAgent:

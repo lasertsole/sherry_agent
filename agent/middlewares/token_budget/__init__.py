@@ -6,7 +6,9 @@ from .core import (
     default_turn_cap,
     effective_cap,
     effective_turn_cap,
+    effective_usd_cap,
     reset_budget_notice,
+    usd_cap_enabled,
 )
 
 __all__ = [
@@ -17,5 +19,7 @@ __all__ = [
     "default_turn_cap",
     "effective_cap",
     "effective_turn_cap",
+    "effective_usd_cap",
     "reset_budget_notice",
+    "usd_cap_enabled",
 ]

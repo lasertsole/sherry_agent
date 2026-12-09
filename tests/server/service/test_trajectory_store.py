@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from server.service import trajectory_store as ts
+from server.service.stream import trajectory as ts
 
 pytestmark = [pytest.mark.unit]
 

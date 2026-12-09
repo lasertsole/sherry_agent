@@ -10,7 +10,7 @@ HITL（人在回路）会中断 agent 回合，把待确认的工具调用挂起
 
 ## 决策
 
-引入 `agent/state_port.py` 作为 transcript 端口：server 只通过该端口读取实时消息列表与 pending HITL 中断，并通过它修补被中断的回合；server 永不直接调用检查点 API。端口封装了检查点键、命名空间、中断状态的细节，续答走 `server/service/resumable_breakpoint.py` 的状态机，中断原因等以 StrEnum 持久化。消息编辑与侧会话也经同一端口，避免多套 transcript 读写路径。
+引入 `agent/state_port.py` 作为 transcript 端口：server 只通过该端口读取实时消息列表与 pending HITL 中断，并通过它修补被中断的回合；server 永不直接调用检查点 API。端口封装了检查点键、命名空间、中断状态的细节，续答走 `server/service/interrupt/resumable.py` 的状态机，中断原因等以 StrEnum 持久化。消息编辑与侧会话也经同一端口，避免多套 transcript 读写路径。
 
 ## 后果
 

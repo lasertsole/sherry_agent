@@ -2,10 +2,10 @@
 
 Part of [AGENTS.md](../AGENTS.md) index.
 
-The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence ledger, `finish` gates A–E), the TaskFlow state-machine guards and the child handoff are the tail of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
+The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, goal_satisfaction), the TaskFlow state-machine guards and the child handoff are the tail of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
 
 ```
-  completion gates (all always-on; Gate C's evidence READ is the one
+  completion gates (all always-on; ``evidence_reconciliation``'s evidence READ is the one
   unavailable-means-reject rule while the rest fail open):
     · Tier 1 schema gate — a step's response_schema is validated on
       taskflow(action="resume") (json parse + validate_structured_output); a miss is a
@@ -40,7 +40,7 @@ The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence le
       (429/rate-limit/timeout/connection) never degrade a model even when their
       text mentions `response_format`. The learned labels are visible and
       clearable in 系统配置 → 模型配置 (GET/DELETE
-      `/sherry-config/model-caps`, `server/service/model_caps_service.py`), so a
+      `/sherry-config/model-caps`, `server/service/models/caps.py`), so a
       provider that later accepts the default strategy can be retried without
       editing the JSON by hand. The runner retries from a clean checkpoint
       thread under ONE shared wall-clock budget)
@@ -89,7 +89,7 @@ The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence le
       broken/stale using exact / directory-prefix `modified_files` matches plus
       `shlex`-token command matches, with the same token rule for legacy rows
       (evidence_collector.py)
-    · taskflow(action="finish") gates A–C — DAG completeness, no unresolved steps
+    · taskflow(action="finish") gates dag_completeness + unresolved_steps — DAG completeness, no unresolved steps
       (blocked/failed/skipped/cancelled are reported by id with their reason),
       the flow's evidence read by `flow_id` FIRST (step children are stamped at
       spawn; finish temporarily stamps the creator's `StateKey.FLOW_ID` and
@@ -102,7 +102,7 @@ The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence le
       finish. An UNREADABLE collector is not treated as empty: the finish
       is rejected and the reason is recorded in the flow state as
       `evidence_unavailable` (an empty-but-readable ledger still passes). Then
-      Gate E's goal judge (only for a flow with a description and
+      ``goal_satisfaction``'s goal judge (only for a flow with a description and
       at least GOAL_GATE["min_steps"] = 3 steps)
     · TaskFlow state-machine guards — `validate_steps_list` refuses a
       `depends_on` CYCLE at create/update time (depth-first over the
@@ -186,7 +186,7 @@ Callers use the `taskflow` tool actions: `create` / `update_steps` / `plan` / `a
 
 ## Onboarding — internal architecture
 
-Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), StepJudge, the CompletionJudge goal loop, the SQLite evidence ledger, `finish` gates A–E, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
+Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), StepJudge, the CompletionJudge goal loop, the SQLite evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, goal_satisfaction, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
 
 ## Onboarding — invariants
 

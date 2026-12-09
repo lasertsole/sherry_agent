@@ -102,7 +102,7 @@ Curator（`context_engine/curator/`）は `skills/auto/` スキルライブラ�
 **いつ実行されるか。** 2 つのゲートを両方通過したときだけレビューが実行される：
 
 - `should_run_now()`——有効、一時停止でない、`last_run_at` が有効間隔を超過（`context_engine/curator/transitions.py:21-39`）。有効間隔は `curator.interval_hours`（既定 168 時間 / 7 日、`config/sherry_settings.py:43`）で、クライアントから `.curator_state` の `auto_interval_days` により 1〜5 日に上書きできる（`context_engine/curator/config.py:97-107`）；
-- Agent のアイドル時間が `curator.min_idle_hours`（既定 2）以上（`context_engine/curator/orchestrator.py:108-115`）。ユーザーターンごとにこのアイドルタイマーはリセットされる（`server/service/messages.py:190`）。
+- Agent のアイドル時間が `curator.min_idle_hours`（既定 2）以上（`context_engine/curator/orchestrator.py:108-115`）。ユーザーターンごとにこのアイドルタイマーはリセットされる（`server/service/stream/messages.py:190`）。
 
 UI からは `POST /curator/run` で強制実行でき、ワーカースレッドで `run_curator_review()` を呼ぶ（`server/trigger/http/curator.py:129-160`）。アーカイブはその隣に公開されています：`POST /curator/restore`（body `{"name": "<skill>"}` → `{success, message}`；未知・bundled/hub 遮蔽・移動先既存は HTTP 400）と `GET /curator/archived`（`{success, archived, count}`）で、どちらも curator 層の `restore_skill()` / `list_archived()` に支えられています（`server/trigger/http/curator.py:163-204`）。
 

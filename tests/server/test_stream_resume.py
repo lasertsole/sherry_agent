@@ -153,7 +153,7 @@ def test_the_one_to_one_view_promotes_a_surviving_socket():
 
 
 def _install_engine(monkeypatch, text: str) -> None:
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
 
     monkeypatch.setitem(
         stream_dispatch._ACTIVE_TURNS,
@@ -202,7 +202,7 @@ def test_resume_is_idempotent_and_never_emits_frames(monkeypatch):
 
 def test_resume_reports_ended_when_the_session_has_history(monkeypatch):
     from context_engine.store import core as mem_core
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
     from server.trigger.ws import messages as wsm
 
     monkeypatch.setattr(stream_dispatch, "active_turn_snapshot", lambda sid: None)
@@ -216,7 +216,7 @@ def test_resume_reports_ended_when_the_session_has_history(monkeypatch):
 
 def test_resume_reports_gone_for_a_deleted_or_empty_session(monkeypatch):
     from context_engine.store import core as mem_core
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
     from server.trigger.ws import messages as wsm
 
     monkeypatch.setattr(stream_dispatch, "active_turn_snapshot", lambda sid: None)
@@ -230,7 +230,7 @@ def test_resume_reports_gone_for_a_deleted_or_empty_session(monkeypatch):
 
 def test_resume_fails_open_to_unknown(monkeypatch):
     from context_engine.store import core as mem_core
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
     from server.trigger.ws import messages as wsm
 
     def _boom(sid):

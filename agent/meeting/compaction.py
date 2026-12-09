@@ -1,4 +1,4 @@
-"""Discussion-history compaction for meetings (plan §4, 阶段 3).
+"""Discussion-history compaction for meetings (plan §4, phase 3).
 
 The plan reuses the summarization middleware's compression of arbitrary
 ``AnyMessage`` lists, but with a MEETING-OWNED trigger seam — it must not invoke

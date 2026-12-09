@@ -15,7 +15,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
 from runtime import state_register_mem
-from server.service import resumable_breakpoint as rb
+from server.service.interrupt import resumable as rb
 
 pytestmark = pytest.mark.unit
 

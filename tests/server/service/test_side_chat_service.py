@@ -161,7 +161,7 @@ async def test_create_side_chat_copies_parent_session_settings(monkeypatch) -> N
 
     monkeypatch.setattr(side_chat_service, "build_parent_context", fake_context)
 
-    import server.service.session_settings_service as settings
+    import server.service.session.settings as settings
 
     parent_values = {
         "llm_main_model": {"provider": "deepseek", "model": "deepseek-flash"},
@@ -242,8 +242,8 @@ async def test_delete_side_chat_cancels_and_purges(monkeypatch) -> None:
         close_session = staticmethod(fake_close)
 
     import server.service.browser_manager as browser_manager
-    import server.service.session_cleanup_service as cleanup
-    import server.service.turn_runner as turn_runner
+    import server.service.session.cleanup as cleanup
+    import server.service.stream.turn_runner as turn_runner
 
     monkeypatch.setattr(turn_runner, "cancel_session_turn", fake_cancel)
     monkeypatch.setattr(browser_manager, "get_browser_manager", lambda: _Browser())
@@ -266,7 +266,7 @@ async def test_purge_session_cascades_side_chat_children(monkeypatch) -> None:
     calls: list[str] = []
 
     import context_engine.session_continuity as continuity
-    import server.service.session_cleanup_service as cleanup
+    import server.service.session.cleanup as cleanup
     import server.service.side_chat_service as side_chats
 
     async def fake_save(_session_id: str) -> None:
@@ -295,16 +295,18 @@ async def test_purge_session_cascades_side_chat_children(monkeypatch) -> None:
 @pytest.mark.unit
 def test_session_list_includes_side_chats(monkeypatch) -> None:
     side_chat_store.create_side_chat("child-1", "parent-1")
-    import server.service.messages as messages
+    import server.service.stream.messages as messages
 
     rows = [
         {"session_id": "parent-1", "last_time": "1", "title": "Parent"},
         {"session_id": "child-1", "last_time": "2", "title": "Side"},
     ]
     monkeypatch.setattr(messages, "get_session_ids", lambda: rows)
+    monkeypatch.setattr(messages, "read_project_dir_durable", lambda _sid: None)
 
-    # A retained side chat is reachable after its panel closes.
-    assert messages.get_session_list() == rows
+    # A retained side chat is reachable after its panel closes; every row now
+    # also carries the project binding used by the sidebar's group headers.
+    assert messages.get_session_list() == [{**row, "projectDir": ""} for row in rows]
 
 
 # ── creation idempotency (design concept #27) ────────────────────────────────

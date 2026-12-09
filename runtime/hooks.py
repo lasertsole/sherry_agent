@@ -63,7 +63,7 @@ Hook contracts (registration sites must provide these signatures; the
 ``RECORD_TRAJECTORY_EVENT`` (``"record_trajectory_event"``)
     ``(session_id: str, kind: str, payload: dict) -> None``: append one
     discrete event to the per-turn trajectory ledger
-    (``server.service.trajectory_store``). Registered by the server assembly;
+    (``server.service.stream.trajectory``). Registered by the server assembly;
     agent-side producers (Summarization's compaction, the subagent lifecycle)
     call it instead of importing the server module. Missing hook -> the event
     is dropped (no ledger in this process, e.g. a bare unit test).

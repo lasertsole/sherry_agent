@@ -87,7 +87,7 @@ class TestSessionThreadId:
     def test_the_sweep_probes_the_checkpointer_id(self, tmp_path, monkeypatch):
         """A checkpoint-only session must not look empty to the sweep."""
         import config.path as paths
-        import server.service.session_dir_sweep as sweep
+        import server.service.session.dir_sweep as sweep
         from pub.func import session_thread_id
 
         checkpoints = tmp_path / "checkpoints"
@@ -113,7 +113,7 @@ class TestTrajectoryPrune:
     @pytest.mark.asyncio
     async def test_pruning_keeps_the_newest_turns(self, tmp_path, monkeypatch):
         from config.features import TRAJECTORY
-        from server.service.trajectory_store import TrajectoryStore
+        from server.service.stream.trajectory import TrajectoryStore
 
         monkeypatch.setitem(TRAJECTORY, "max_turns_per_session", 2)
         store = TrajectoryStore(tmp_path / "traj.db")
@@ -129,7 +129,7 @@ class TestTrajectoryPrune:
 
     @pytest.mark.asyncio
     async def test_the_write_path_prunes_once_per_interval(self, tmp_path, monkeypatch):
-        import server.service.trajectory_store as module
+        import server.service.stream.trajectory as module
         from config.features import TRAJECTORY
 
         monkeypatch.setitem(TRAJECTORY, "max_turns_per_session", 1)
@@ -152,7 +152,7 @@ class TestTrajectoryPrune:
 
     @pytest.mark.asyncio
     async def test_the_ledger_uses_wal_and_a_busy_timeout(self, tmp_path):
-        from server.service.trajectory_store import TrajectoryStore
+        from server.service.stream.trajectory import TrajectoryStore
 
         store = TrajectoryStore(tmp_path / "traj.db")
         await store.append("s1", "turn-1", "turn_start", {}, seq=0)
@@ -237,14 +237,14 @@ class TestPurgeOrder:
     """The purge deletes the checkpoint FIRST and never lets a step abort it."""
 
     def test_the_checkpoint_delete_precedes_the_message_delete(self):
-        source = Path("server/service/session_cleanup_service.py").read_text(encoding="utf-8")
+        source = Path("server/service/session/cleanup.py").read_text(encoding="utf-8")
 
         assert source.index("delete_thread_history") < source.index("delete_messages_by_session")
 
     @pytest.mark.asyncio
     async def test_purge_survives_a_locked_checkpointer(self, tmp_path, monkeypatch):
         """End-to-end: the guarded step logs and the rest of the purge proceeds."""
-        import server.service.session_cleanup_service as cleanup
+        import server.service.session.cleanup as cleanup
 
         calls: list[str] = []
 
@@ -321,10 +321,10 @@ class TestAutoTurnHitlFlag:
         assert flagged == [("s1", True)]
 
     def test_the_base_class_still_defaults_to_no_op(self):
-        from server.service.stream_driver import StreamDriver
+        from server.service.stream.driver import StreamDriver
 
         assert "apply_hitl_pending" in StreamDriver.__dict__
-        source = Path("server/service/stream_driver.py").read_text(encoding="utf-8")
+        source = Path("server/service/stream/driver.py").read_text(encoding="utf-8")
         assert 'def apply_hitl_pending(self) -> None:\n        """Flag the session' in source
 
 
@@ -333,7 +333,7 @@ class TestSubmitUserInputInterruptProbe:
 
     @pytest.mark.asyncio
     async def test_a_pending_interrupt_queues_instead_of_dispatching(self, monkeypatch):
-        import server.service.input_queue_service as iqs
+        import server.service.stream.input_queue as iqs
 
         monkeypatch.setattr(iqs, "detect_state", lambda sid: _Idle())
         monkeypatch.setattr(iqs, "_get_session_lock", lambda sid: asyncio.Lock())
@@ -359,7 +359,7 @@ class TestSubmitUserInputInterruptProbe:
 
     @pytest.mark.asyncio
     async def test_a_broken_probe_fails_open(self, monkeypatch):
-        import server.service.input_queue_service as iqs
+        import server.service.stream.input_queue as iqs
 
         monkeypatch.setattr(iqs, "detect_state", lambda sid: _Idle())
         monkeypatch.setattr(iqs, "_get_session_lock", lambda sid: asyncio.Lock())
@@ -426,7 +426,7 @@ class TestBootRecovery:
 
     @pytest.mark.asyncio
     async def test_a_pending_interrupt_rebuilds_the_busy_flag(self, monkeypatch):
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         from agent.tools.subagent.registry import session_state
 
@@ -447,7 +447,7 @@ class TestBootRecovery:
 
     @pytest.mark.asyncio
     async def test_a_broken_probe_is_skipped(self, monkeypatch):
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         monkeypatch.setattr(boot_recovery, "candidate_session_ids", lambda: ["sess-a"])
 
@@ -461,7 +461,7 @@ class TestBootRecovery:
     @pytest.mark.asyncio
     async def test_healing_skips_a_suspended_session(self, monkeypatch):
         """A HITL-pending transcript is a resume target, not a crash relic."""
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         from agent.tools.subagent.registry import session_state
 
@@ -489,7 +489,7 @@ class TestBootRecovery:
     async def test_a_dangling_tool_call_is_healed(self, monkeypatch):
         from langchain_core.messages import AIMessage, HumanMessage
 
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         monkeypatch.setattr(boot_recovery, "candidate_session_ids", lambda: ["sess-crash"])
         messages = [
@@ -515,7 +515,7 @@ class TestBootRecovery:
     def test_the_dangling_scan_ignores_answered_calls(self):
         from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
-        from server.service.boot_recovery import _has_dangling_tool_call
+        from server.service.interrupt.boot_recovery import _has_dangling_tool_call
 
         answered = [
             HumanMessage(content="run it"),
@@ -529,7 +529,7 @@ class TestBootRecovery:
 
     @pytest.mark.asyncio
     async def test_claimed_rows_are_requeued_at_boot(self, monkeypatch):
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         monkeypatch.setattr(boot_recovery, "candidate_session_ids", lambda: ["s1", "s2"])
         seen: list[str] = []
@@ -550,7 +550,7 @@ class TestBootRecovery:
     @pytest.mark.asyncio
     async def test_requeue_ignores_the_boot_scan_cap(self, monkeypatch):
         """M7: a CLAIMED row in session #51 is still requeued."""
-        from server.service import boot_recovery
+        from server.service.interrupt import boot_recovery as boot_recovery
 
         # The capped candidate list would never contain this session.
         monkeypatch.setattr(boot_recovery, "candidate_session_ids", lambda: [])
@@ -639,14 +639,14 @@ class TestTrajectorySequencing:
     """P4-3: one per-turn counter, and a timestamp with real precision."""
 
     def test_the_counter_is_per_turn_and_monotonic(self):
-        from server.service import trajectory_store as ts
+        from server.service.stream import trajectory as ts
 
         assert ts.next_turn_seq("turn-a") == 1
         assert ts.next_turn_seq("turn-a") == 2
         assert ts.next_turn_seq("turn-b") == 1
 
     def test_ending_turn_drops_its_counter(self):
-        from server.service import trajectory_store as ts
+        from server.service.stream import trajectory as ts
 
         ts.next_turn_seq("turn-c")
         ts._drop_turn_seq("turn-c")
@@ -655,7 +655,7 @@ class TestTrajectorySequencing:
 
     @pytest.mark.asyncio
     async def test_a_stored_timestamp_carries_milliseconds(self, monkeypatch):
-        from server.service import trajectory_store as ts
+        from server.service.stream import trajectory as ts
 
         store = ts.TrajectoryStore(Path(":memory:"))
         monkeypatch.setattr(store, "_ensure", _noop)
@@ -683,7 +683,7 @@ class TestTrajectoryErrorEvent:
     """P4-1: a failed stream leaves a row, so the timeline cannot look "running"."""
 
     def test_the_failure_path_records_an_error_event(self):
-        source = Path("server/service/stream_dispatch.py").read_text(encoding="utf-8")
+        source = Path("server/service/stream/dispatch.py").read_text(encoding="utf-8")
 
         assert (
             'record_event(\n                    self.session_id,\n                    "error",'
@@ -698,7 +698,7 @@ async def test_the_first_prune_is_not_deferred_on_a_freshly_booted_host(tmp_path
     CI containers boot seconds before the suite, so the "never pruned" sentinel
     must not be a timestamp at all.
     """
-    import server.service.trajectory_store as module
+    import server.service.stream.trajectory as module
     from config.features import TRAJECTORY
 
     monkeypatch.setitem(TRAJECTORY, "max_turns_per_session", 1)

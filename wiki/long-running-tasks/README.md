@@ -99,12 +99,12 @@ All tunables live under `config/features/`, which is a **per-object `TypedDict` 
 | Part | Contents |
 | :--- | :--- |
 | `config/features/agent_side/` | **62** agent-side config modules (middlewares, tools, LLM client, memory, TaskFlow, tool parallel safety) |
-| `config/features/infra_side/` | **32** infra-side config modules (server, login, queues, skills, context engine, runtime, web search, model pricing, local model downloads, local model daemons, log retention, WS rate limits) |
+| `config/features/infra_side/` | **33** infra-side config modules (server, login, queues, skills, context engine, runtime, web search, model pricing, local model downloads, local model daemons, log retention, WS rate limits) |
 | `config/features/_env.py` | The single shared env helper |
 
 Each module defines `class XxxConfig(TypedDict)` plus a module-level constant `XXX: XxxConfig = {…}`. Env-aware modules define a builder `def _build_xxx(env: Mapping[str, str] | None = None) -> XxxConfig` that reads `env or os.environ` and materialises the constant at import time. The env helper is `_env_int(name, default, env)` (`config/features/_env.py:9`), which accepts `1/true/yes/on` and `0/false/no/off/""` and never raises.
 
-The registry currently holds **94 feature objects** — 62 agent-side + 32 infra-side — re-exported through each package `__init__.py` and aggregated by `config/features/__init__.py`, so a consumer imports either one half or the whole registry from a single place. Consuming code imports the constant and indexes it directly (for example `ITERATION_BUDGET["default_max_iterations"]`); there is no `get_feature`/`load_feature` accessor. `config/__init__.py:38-39` derives `API_HOST`/`API_PORT` from `GATEWAY`.
+The registry currently holds **95 feature objects** — 62 agent-side + 33 infra-side — re-exported through each package `__init__.py` and aggregated by `config/features/__init__.py`, so a consumer imports either one half or the whole registry from a single place. Consuming code imports the constant and indexes it directly (for example `ITERATION_BUDGET["default_max_iterations"]`); there is no `get_feature`/`load_feature` accessor. `config/__init__.py:38-39` derives `API_HOST`/`API_PORT` from `GATEWAY`.
 
 The constants most relevant to this document:
 
@@ -201,7 +201,7 @@ The compiled graph is wrapped by the **`agent/wrapper/`** package, which owns th
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | completion %, breakdown, next steps, est. remaining |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | budget report, or set confirmation |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | this session's board (`active` / `all` / status name) |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (four gates A/B/C/E, fail-open) |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction, fail-open) |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | remaining steps regenerated from the goal + done results + failure reason (done/in-flight kept, downstream of a changed step re-blocked, ≤ 3 replans) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | a new flow decomposed into dependency-ordered steps; initial ready siblings are auto-dispatched |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | terminal `failed` |
@@ -270,7 +270,7 @@ The TaskFlow suite lives under `tests/agent/tools/taskflow/` (forty-eight `unit`
 | `test_summary_dag.py` | `taskflow_inspect(action="summary")` DAG rendering |
 | `test_resume_dag.py` | Resume marks done, unlocks dependents, partial completion, idempotent no-op |
 | `test_taskflow_resume_all_ready.py` | Resume scans the whole flow: unlocked downstream + ready siblings, opt-out, no double spawn, partial failure |
-| `test_taskflow_plan_auto_dispatch.py` | Plan auto-dispatches the initial ready set, keeps dependents blocked, opt-out, fail-open, finish Gate A fallback |
+| `test_taskflow_plan_auto_dispatch.py` | Plan auto-dispatches the initial ready set, keeps dependents blocked, opt-out, fail-open, finish dag_completeness fallback |
 | `tests/agent/middlewares/test_taskflow_reminder_ready.py` | Ready-set reminder rendering/cooldown, callable cooldown, readiness filtering |
 | `test_taskflow_tools.py` | Full create→run→resume→finish across restart, conflict, terminal transitions |
 | `test_taskflow_dispatch.py` | Batch dispatch, all-or-nothing validation, mid-batch failure persistence |
@@ -287,7 +287,7 @@ The TaskFlow suite lives under `tests/agent/tools/taskflow/` (forty-eight `unit`
 | `test_step_judge.py` | StepJudge response parsing, verdict coercion, fail-open to `pass`, prompt assembly |
 | `test_resume_with_judge.py` | `taskflow(action="resume")` + judge: pass/retry/block, retry-feedback injection, budget exhaustion, fail-open |
 | `test_evidence_collector.py` | evidence summary rendering for judge prompts; staleness derived from later `stale` rows |
-| `test_finish_gate.py` | finish gates A–C: DAG completeness, blocked steps, failing/stale evidence |
+| `test_finish_gate.py` | finish gates dag_completeness / unresolved_steps / evidence_reconciliation: DAG completeness, blocked steps, failing/stale evidence |
 | `test_chain_smoke.py` | integrated judge → retry-feedback → goal-loop → finish-gate smoke against a stub auxiliary LLM |
 | `test_taskflow_list.py` | session board rendering, status filters, last-activity timestamp |
 | `test_index_audit.py` | SQLite index upgrade path and query-plan audit |
@@ -313,7 +313,7 @@ For the full process-isolated suite use `uv run python tests/run_tests_split.py`
 - **Idle detection is advisory.** The sweeper stamps `stale_detected_at` / `stale_child_session_key` into `wait_json` but never auto-fails a stale `waiting` flow; a human or the model must act on the marker.
 - **Continuity is channel-bound.** `build_continuity_prompt` requires both a channel id and a chat id, so sessions without a channel binding receive no continuity block. Storage is per-key JSON on disk, not a database.
 - **Three duplicate active-flow scans.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, and `session_continuity._get_active_taskflow_ids_sync` implement the same query independently; they must be kept in sync.
-- **Registry size is 94.** The config registry holds 94 feature objects (62 agent-side + 32 infra-side); the infra-side contract test covers 21 of them (GATEWAY plus 20 data-driven cases) and omits `DESKTOP_AGENT`, `MODEL_PRICING`, `HTTP_CLIENT`, `FILE_BROWSER`, `TRAJECTORY`, `SESSION_DIRS`, `WEB_SEARCH_CONFIG`, `MODEL_DOWNLOADS`, `LOCAL_DAEMONS`, `LOGS` and `WS_RATE_LIMIT` (their defaults are covered by dedicated tests or the feature's own suite).
+- **Registry size is 95.** The config registry holds 95 feature objects (62 agent-side + 33 infra-side); the infra-side contract test covers 21 of them (GATEWAY plus 20 data-driven cases) and omits `DESKTOP_AGENT`, `MODEL_PRICING`, `HTTP_CLIENT`, `FILE_BROWSER`, `TRAJECTORY`, `SESSION_DIRS`, `WEB_SEARCH_CONFIG`, `MODEL_DOWNLOADS`, `LOCAL_DAEMONS`, `LOGS`, `WS_RATE_LIMIT` and `WASM_PLUGINS` (their defaults are covered by dedicated tests or the feature's own suite).
 - **Package re-export gap.** `agent/tools/taskflow/__init__.py` re-exports only eleven names; `taskflow(action="dispatch")` and `taskflow(action="wait_all")` are reachable through `build_taskflow_tools()` but omitted from the package `__all__`.
 - **The TaskFlow block is LLM-prompt only.** The deterministic fallback summary used on LLM failure does not include `## Current TaskFlow State`.
 - **Token accounting is caller-supplied.** Cost is computed only when `taskflow(action="resume")` receives a `token_usage` dict; steps whose results are injected without it contribute zero tokens and zero cost.

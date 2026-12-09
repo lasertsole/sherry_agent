@@ -11,7 +11,12 @@ from typing import Any
 from loguru import logger
 
 from config.features import BROWSER_AGENT, BrowserAgentConfig
-from server.service.browser_cdp import CdpConnection, CdpError, launch_browser, resolve_executable
+from server.service.browser_manager.cdp import (
+    CdpConnection,
+    CdpError,
+    launch_browser,
+    resolve_executable,
+)
 from ._base import BrowserPage, BrowserTransport
 from ._debug_capture import _BrowserDebugCaptureMixin
 from ._interaction import _BrowserInteractionMixin

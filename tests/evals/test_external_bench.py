@@ -256,7 +256,8 @@ async def test_bind_external_session_accepts_the_skills_only_payload(
 ):
     """The preset payload no longer has a ``tools`` key (build-time contract)."""
     from evals.coding_capability import suite as harness
-    from server.service import agent_config_service, session_settings_service
+    from server.service.config import agent as agent_config_service
+    from server.service.session import settings as session_settings_service
 
     written: dict = {}
 
@@ -288,7 +289,8 @@ async def test_bind_external_session_writes_the_slim_prompt_flag(
     """``SHERRY_EVAL_SLIM_PROMPT`` marks the session before the prompt rebuild."""
     from evals.coding_capability import suite as harness
     from runtime.session.state_keys import StateKey
-    from server.service import agent_config_service, session_settings_service
+    from server.service.config import agent as agent_config_service
+    from server.service.session import settings as session_settings_service
 
     writes: list[tuple[object, object]] = []
 

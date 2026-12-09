@@ -253,8 +253,8 @@ for r in results:
 |------------------|-----------|------|
 | `agent/middlewares/message_persistence/`（`MessagePersistenceMiddleware`） | `add_messages`、`add_messages_sync`、`filter_persisted_message_ids`、`mark_message_ids_persisted`、`is_message_persisted` | モデル境界ごとに新しい human/ai メッセージを MesMemory へ増分フラッシュし（human はターン最初の境界、AI は生成直後）、ツール結果はツール返却時にフラッシュします; 永続ウォーターマーク `persisted_message_ids` が、状態蓄積とプロセス再起動をまたいで write-once を保ちます。圧縮パスはもう何も永続化しません —— `compaction_persistence.py` は削除されました。`system_prompt_injection`（`@dynamic_prompt` ミドルウェア）はシステムプロンプトの注入（`wrap_model_call`/`awrap_model_call`）のみを行い、メモリレビューは `summarization/background_reviews.py` が圧縮時にスケジュールし、スキルレビューはターン境界で計画が完了したときに実行されます。詳細は `agent/middlewares/README.md` を参照。 |
 | `agent/tools/message_search.py` → `message_search` ツール | `get_db`、`search_messages`、`get_turns_by_turn_num_scope` | セッション横断の想起ツール：FTS5 検索（limit 50）→ 一致ごとにターン範囲取得 → LLM によるセッション要約。query がない場合は直近セッションのメタデータを返す |
-| `server/service/messages.py` | `get_session_ids`、`get_history_by_turn_page`、および（`context_engine.curator` からの）`reset_idle_for_seconds` | クライアント向けセッション一覧（トップレベルセッション + 派生タイトル）、ページング履歴、ユーザーターンごとの curator アイドルタイマーリセット |
-| `server/service/session_cleanup_service.py` | `delete_messages_by_session` | 「セッションをクリア」操作 |
+| `server/service/stream/messages.py` | `get_session_ids`、`get_history_by_turn_page`、および（`context_engine.curator` からの）`reset_idle_for_seconds` | クライアント向けセッション一覧（トップレベルセッション + 派生タイトル）、ページング履歴、ユーザーターンごとの curator アイドルタイマーリセット |
+| `server/service/session/cleanup.py` | `delete_messages_by_session` | 「セッションをクリア」操作 |
 | `server/trigger/http/stats.py` | `get_db`（`context_engine.store.db` から） | messages テーブルに基づく利用統計 |
 | `server/__main__.py` | `context_engine.curator.init()` | curator のバックグラウンドデーモンスレッドを明示的に開始する（パッケージのインポートに副作用はない） |
 
@@ -265,7 +265,7 @@ for r in results:
 `context_engine/curator/` は**バックグラウンドのスキル保守オーケストレーター**であり、メッセージストレージとは無関係です。確認済みの動作の概要：
 
 - **対象**：`skills/auto/` 配下の Agent 生成スキルのみ。組み込みスキルには一切触れません
-- **トリガー**：サービスのエントリポイントが `context_engine.curator.init()` を呼び出すと、デーモンスレッド（`curator-timer`）が起動し、3600 秒ごとに `maybe_run_curator()` を呼び出します。実行は `should_run_now()` が真（有効・一時停止でない・`interval_hours` 経過）で、Agent が十分アイドル（`min_idle_hours`）の場合にのみ行われます。ユーザーターンごとに `reset_idle_for_seconds()` が呼ばれます（`server/service/messages.py`）
+- **トリガー**：サービスのエントリポイントが `context_engine.curator.init()` を呼び出すと、デーモンスレッド（`curator-timer`）が起動し、3600 秒ごとに `maybe_run_curator()` を呼び出します。実行は `should_run_now()` が真（有効・一時停止でない・`interval_hours` 経過）で、Agent が十分アイドル（`min_idle_hours`）の場合にのみ行われます。ユーザーターンごとに `reset_idle_for_seconds()` が呼ばれます（`server/service/stream/messages.py`）
 - **ライフサイクル**：`active → stale`（`stale_after_days`、デフォルト 30 日間無活動）。`archive_after_days`（デフォルト 90 日）を超えたスキルは `skills/.archive/` へアーカイブされ `archived` に（`curator restore <name>` で復元可能）。stale ウィンドウ内で一度も使われていないスキルは再アクティブ化されます。pinned スキルはすべての遷移をバイパスします。統合元（`ABSORBED_INTO` マーカー付き）と剪定スキルも同じアーカイブを使い、Curator の除去にハード削除はありません
 - **LLM 統合**（`sherry.jsonc` の `curator.consolidate` 設定、デフォルトで有効）：重複する狭いスキルを LLM が生成した umbrella スキルへ統合します
 - **状態とレポート**：実行状態は `skills/.curator_state` に保存。レポートは `logs/curator/{timestamp}/` 配下（`run.json` + `REPORT.md`）

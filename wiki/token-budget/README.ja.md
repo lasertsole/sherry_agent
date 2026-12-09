@@ -12,14 +12,17 @@
 
 ミドルウェアは `IterationBudget` の隣にあり、常時オン（無効化不可）です。
 上限がなければ完全な pass-through です。token 数は provider の
-`usage_metadata` に由来し正確、コストは推定値です。
+`usage_metadata` に由来し正確、コストは推定値ですが、セッションが
+USD 上限（`StateKey.TOKEN_BUDGET_USD_CAP`）を** opted-in で有効化**すると、
+推定値もハード上限として働きます。token 上限と USD 上限のどちらか先に
+達した方が呼び出しを短絡します。下記 [USD ハード上限](#-usd-ハード上限) を参照。
 
 ## ⚙️ 設定
 
 - `PUT /sessions/budget` で上限を設定（`null` で解除、`0` は無制限）。ターン
   実行中の変更は `TOKEN_BUDGET_CAP_PENDING` に PARK され、ターン境界で
   promote されます（thinking/model コントロールと同じ）。
-- `GET /sessions/budget` は `{cap, session_cap, default_cap, inherited, used, cost, limited, pending}`
+- `GET /sessions/budget` は `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn フィールド}`
   を返します。`cap` は次のターンに実際に適用される上限（継承した既定値を含む）、
   `session_cap` はセッション自身の選択（`null` は未設定、`0` は明示的な無制限）、
   `inherited` は `default_cap` を継承しているかどうかです。
@@ -29,7 +32,8 @@
   `null` は継承に戻します。この値はプロセスごとに 1 回だけ読み込みます
   （ファイルは再起動後に反映）。モデル呼び出しごとの経路にあるためです。
 - `POST /sessions/budget/reset` は `TOKEN_BUDGET_USED` /
-  `TOKEN_BUDGET_COST` / `TOKEN_BUDGET_LIMITED` をクリアし、上限は保持。
+  `TOKEN_BUDGET_COST` / `TOKEN_BUDGET_LIMITED` / `TOKEN_BUDGET_USD_LIMITED`
+  をクリアし、上限は保持。
 - `TOKEN_BUDGET_USED` / `TOKEN_BUDGET_COST` はターンを跨いで累積し、mem + DB
   の両方へ書き込まれます。ターン単位の iteration budget ではリセットされません。
   `clear_session` は他の session state と一緒に削除します。
@@ -61,7 +65,37 @@ key/value エディタでも扱えます。既存ファイルに表がなけれ�
 4. 最後に表の `_default`（表自体が使えない場合は `input $0.5/M` /
    `output $1.5/M`）。
 
-上限は token のみで判定し、この推定値には依存しません。
+既定では上限は token のみで判定し、推定値は表示のみで停止判定には使われません。
+USD 上限を有効化したセッションは異なります（下記参照）。
+
+## 💵 USD ハード上限
+
+USD 次元は**既定でオフ**で、2 段の有効化が必要です：`sherry.jsonc` のアプリ級
+マスタースイッチ `TOKEN_BUDGET_USD_ENABLED`（メニュー → システム設定 →
+アプリ構成、その後バックエンド再起動）と、セッション単位の上限です。
+スイッチがオフの間はセッションが何を保存していても USD 停止は働かず、
+未変更のインストールは token のみの動作を保ちます。`GET /sessions/budget` は
+`usd_enabled: false` と `usd_cap` オフを返し、保存値は
+`session_usd_cap` に残ってスイッチを再オンしたときに復元されます。
+
+`StateKey.TOKEN_BUDGET_USD_CAP` は累積推定コスト（`TOKEN_BUDGET_COST`）に
+対する任意の**セッション単位**上限です。スイッチがオンのとき、`null`/`0`
+は USD 上限なし、`>0` はその米ドル額で上限をかけます。
+`TOKEN_BUDGET_COST >= usd_cap` になると `TokenBudget` は
+`[SYSTEM] USD budget exhausted` メッセージで次のモデル呼び出しを短絡し、
+`TOKEN_BUDGET_USD_LIMITED` をラッチします（リセット、上限変更、promote 時に解除）。
+同じ `budget_warn_threshold`（0.80）が USD 次元にも 1 回
+`budget_warning` WS フレームを送り、warning ラッチは次元ごとに独立です。
+token 上限と USD 上限は独立で、先に達した方が有効です。`ChildTokenBudget` は
+子エージェントのコストをルート親セッションに計上するため、ネストした
+サブエージェントも親の USD 上限の対象です。
+
+`PUT /sessions/budget` は `cap` / `turn_cap` と一緒に `usd_cap`
+（`float | null | 0`）を受け取ります。ターン中の変更は
+`TOKEN_BUDGET_USD_CAP_PENDING` に PARK され、ターン境界で promote されます。
+`GET` は `usd_cap`、`session_usd_cap`、`usd_limited`、`usd_pending`、
+`usd_warn_threshold` を返します。Token 予算パネルは USD 上限を第 2 軸として
+専用の進捗バーとラッチタグ付きで編集できます。
 
 ## 🧮 ターンごとの予算（メイン + サブエージェント）
 
@@ -87,7 +121,7 @@ spawn 時に `TOKEN_BUDGET_PARENT = {session_id, turn_id}` を持ち、孫以下
 | Method | Path | Body / query |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/budget` | `?session_id=<sid>` |
-| `PUT` | `/sessions/budget` | `{session_id, cap?: int \| null, turn_cap?: int \| null}` |
+| `PUT` | `/sessions/budget` | `{session_id, cap?: int \| null, usd_cap?: float \| null, turn_cap?: int \| null}` |
 | `POST` | `/sessions/budget/reset` | `{session_id}` |
 
 ## 🧪 テスト

@@ -1,6 +1,6 @@
 """HTTP surface for local-model prefetch progress (模型配置 local entries)."""
 
-from server.service import model_downloads_service as service
+from server.service.models import downloads as service
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, read_body
 

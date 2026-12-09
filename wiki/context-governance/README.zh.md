@@ -251,7 +251,7 @@ uv run --no-sync pytest tests/full/test_context_governance_e2e.py -v
 
 ## 🧹 清除语义与局限
 
-- **`clear_session` 一次清除全部。** `server/service/session_cleanup_service.py::purge_session` 删除该会话的 MesMemory 行（连同 `persisted_message_ids` 水位一起删除）、checkpointer 历史，以及整个 `SESSIONS_DIR/<session_id>/` 文件夹 —— 因此 **`evicted/` 文件与 `plans/` 随会话一并删除**（`config/path.py::session_plans_dir` 记录了同样的整目录契约）。内存寄存器最后清理。
+- **`clear_session` 一次清除全部。** `server/service/session/cleanup.py::purge_session` 删除该会话的 MesMemory 行（连同 `persisted_message_ids` 水位一起删除）、checkpointer 历史，以及整个 `SESSIONS_DIR/<session_id>/` 文件夹 —— 因此 **`evicted/` 文件与 `plans/` 随会话一并删除**（`config/path.py::session_plans_dir` 记录了同样的整目录契约）。内存寄存器最后清理。
 - **驱逐只是模型视图压缩，绝不是删除。** 本页压缩的每份载荷要么归档在 MesMemory、要么全文留在图 state（人类消息）、要么在磁盘 `evicted/` 下 —— 且每份预览都带指针。子代理自己的 `evicted/` 属于会话私有树，读写免 HITL，因此预览同样可恢复；只有卸载失败才回退到内存硬截断。
 - **`evicted/` 目录归会话所有，但没有垃圾回收。** 文件活到 `clear_session` 为止；没有逐消息 TTL。长会话 + 大量巨型工具结果会在 `workspace/sessions/<session_id>/evicted/` 下持续累积磁盘占用。
 - **行窗口缩不下去的载荷回退到按字符预算的预览。** 行数 ≤ 10 时 5 头/5 尾窗口重叠、会把原文抄两遍（无换行的正文是极端情形）；回退方案改为把每行截到 2 048 字符、每侧截到 8 192，于是 50 000 字符的单行仍会以约 4 300 字符的预览被驱逐。`len(preview) >= len(text)` 守卫保留为最终兜底。

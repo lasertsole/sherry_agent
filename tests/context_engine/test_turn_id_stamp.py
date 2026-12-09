@@ -17,7 +17,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
 from context_engine.store import core as store_core
 from context_engine.store.db import build_schema_v1
 from runtime import hooks
-from server.service.trajectory_store import install_turn_id_hook, turn_scope
+from server.service.stream.trajectory import install_turn_id_hook, turn_scope
 
 pytestmark = [pytest.mark.unit]
 

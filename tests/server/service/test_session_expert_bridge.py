@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from runtime import StateKey
-from server.service import session_expert_snapshot as snapshot_mod
-from server.service import session_from_expert as from_mod
+from server.service.session import expert_snapshot as snapshot_mod
+from server.service.session import from_expert as from_mod
 
 pytestmark = [pytest.mark.unit]
 

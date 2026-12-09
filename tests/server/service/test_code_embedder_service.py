@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from server.service import code_embedder_service as service
+from server.service.models import code_embedder as service
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 

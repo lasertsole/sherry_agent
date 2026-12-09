@@ -1,4 +1,4 @@
-"""The meeting discussion loop (spike, plan 阶段 1 MVP).
+"""The meeting discussion loop (spike, plan phase 1 MVP).
 
 One call runs the whole meeting against INJECTED selector / participant seams:
 
@@ -84,7 +84,7 @@ async def run_meeting(
     """Run one meeting to convergence (or the round cap) and persist it.
 
     Returns the final meeting row plus the conclusion payload the caller can
-    turn into a TaskFlow plan (阶段 4).
+    turn into a TaskFlow plan (phase 4).
     """
     if selector is None:
         selector = make_selector()
@@ -218,7 +218,7 @@ async def run_meeting(
             "summary": summary,
             "taskflow_plan": {
                 "description": f"Plan from the meeting on '{topic}'",
-                # 阶段 4 turns this into real steps; the spike carries the
+                # phase 4 turns this into real steps; the spike carries the
                 # selector's phases as the dependency sketch.
                 "phases": [p.model_dump() for p in (decision.execution_plan if decision else [])],
             },
@@ -233,7 +233,7 @@ async def apply_interruption(
     *,
     classifier: Any = None,
 ) -> dict[str, Any]:
-    """Classify one user interjection and apply the 阶段 2 rollback contract.
+    """Classify one user interjection and apply the phase 2 rollback contract.
 
     Returns a payload describing the verdict, the (possibly rolled-back) plan
     and the new flow stage. Schema:
@@ -316,7 +316,7 @@ async def run_meeting_with_interrupts(
     max_rounds: int = MAX_ROUNDS,
     meeting_id: str | None = None,
 ) -> dict[str, Any]:
-    """阶段 2 variant: run the loop, draining queued interrupts between rounds.
+    """phase 2 variant: run the loop, draining queued interrupts between rounds.
 
     The interrupt queue is consumed FIFO; each interjection is classified and
     applied through :func:`apply_interruption`. A rollback verdict marks the
@@ -437,7 +437,7 @@ async def run_meeting_with_interrupts(
                 )
             if not decision.next_speaker_id:
                 break
-            # Phase allow-list gate (阶段 2): if the selector names a speaker
+            # Phase allow-list gate (phase 2): if the selector names a speaker
             # outside the active phase, treat it as a RECOVERY round.
             if not phase_allows_speaker(decision.phase, decision.next_speaker_id, plan):
                 await store.update_meeting(meeting_id, flow_stage=MeetingFlowStage.RECOVERY.value)

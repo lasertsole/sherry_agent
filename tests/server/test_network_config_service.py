@@ -1,4 +1,4 @@
-"""Unit tests for ``server/service/network_config.py`` — the ``.network`` file.
+"""Unit tests for ``server/service/config/network.py`` — the ``.network`` file.
 
 The Tavily / SearXNG search backends, the browser agent's switches and the
 LangSmith tracing settings left ``.env`` / ``sherry.jsonc`` for one gitignored
@@ -10,7 +10,7 @@ them from its state payload), and accepts the panel's writes to all of them.
 import json5
 import pytest
 
-from server.service import network_config as nc
+from server.service.config import network as nc
 
 SAMPLE_NETWORK = """// 网络服务配置
 {

@@ -2,7 +2,7 @@
 
 **English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the auxiliary-LLM StepJudge, and `taskflow(action="finish")`'s A–E — plus the precedence between them.
+> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the auxiliary-LLM StepJudge, and `taskflow(action="finish")`'s dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — plus the precedence between them.
 
 A claim is not a fact. A child subagent says "done"; the engine has to decide whether that means anything. Two levels of decision, one per boundary:
 
@@ -70,13 +70,13 @@ A step's `done` never means "the work is right" by itself. With **no** expectati
 | **C — evidence** | the flow's evidence carries no `FAIL`, no `[broken]` and no `[stale]` row (see [Evidence Ledger](../gates/evidence-ledger/README.md)) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — goal judge** | an auxiliary model judges whether the collected results satisfy the flow's `description` | a rejection that names `taskflow(action="replan")` |
 
-Gate E and the regression replay are **fail-open**: a model error or an unparseable verdict passes rather than blocking a finish. Gate C's evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. Gate E runs only for a flow with a `description` and at least `GOAL_GATE["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `GOAL_GATE["enabled"]` is its master switch and `GOAL_GATE["max_result_chars"]` (4000) bounds each result handed to it.
+`goal_satisfaction` and the regression replay are **fail-open**: a model error or an unparseable verdict passes rather than blocking a finish. `evidence_reconciliation`'s evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. `goal_satisfaction` runs only for a flow with a `description` and at least `GOAL_GATE["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `GOAL_GATE["enabled"]` is its master switch and `GOAL_GATE["max_result_chars"]` (4000) bounds each result handed to it.
 
 ## Neighbouring gates (other pages, same idea)
 
 This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs elsewhere, documented where it lives:
 
-- **[Evidence Ledger](../gates/evidence-ledger/README.md)** — the recorded verification trail; its summary is Gate C's input *and* the StepJudge prompt's evidence section.
+- **[Evidence Ledger](../gates/evidence-ledger/README.md)** — the recorded verification trail; its summary is `evidence_reconciliation`'s input *and* the StepJudge prompt's evidence section.
 - **[Subagent completion gates](../../subagent/README.md)** — the per-child layers: the CompletionJudge goal loop (DONE / CONTINUE, bounded by `COMPLETION_JUDGE["goal_max_turns"]`, with the first call skipped when the child's ledger already shows a passing non-stale row) and the completion-drain programmatic gate (`SubagentCompletionDrainMiddleware`, parent-side).
 - **[TodoList Enforcement](../todolist/enforcement/README.md)** — the plan side: the E1–E7 enforcement layers, including the turn-end continuation gate and its budget.
 - **Loop prevention** — [wiki/loop-prevention](../../loop-prevention/README.md) collects the guards' altitude matrix (turn / step / subagent / pipeline) with the fail-open policy per layer.
@@ -88,10 +88,10 @@ This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs 
 | `STEP_JUDGE["max_retries"]` | 2 | `retry` verdicts the judge may spend (the step's own `retry_count` budget) |
 | `STEP_JUDGE["max_result_chars"]` | 8000 | result-text window in the judge prompt |
 | `STEP_JUDGE["evidence_aware"]` | True | include the evidence summary in the judge prompt |
-| `GOAL_GATE["enabled"]` | True | master switch for Gate E |
-| `GOAL_GATE["min_steps"]` | 3 | smallest flow Gate E runs for |
+| `GOAL_GATE["enabled"]` | True | master switch for goal_satisfaction |
+| `GOAL_GATE["min_steps"]` | 3 | smallest flow goal_satisfaction runs for |
 | `GOAL_GATE["max_result_chars"]` | 4000 | per-result window in the goal judge's prompt |
 
 ## Testing
 
-`tests/agent/tools/taskflow/` pins the layer: `test_validation.py` (criteria storage, verdicts, override, fail-open), `test_step_judge.py` (parsing, verdict coercion, prompt assembly), `test_resume_with_judge.py` (resume + judge: pass / retry / block, retry-feedback injection, budget exhaustion), `test_finish_gate.py` (gates A–C), `test_retry_policy.py` (classification + re-dispatch), `test_expectation_closure.py` (the expectation→actual closure rules) and `test_chain_smoke.py` (judge → retry feedback → goal loop → finish gate against a stub auxiliary LLM).
+`tests/agent/tools/taskflow/` pins the layer: `test_validation.py` (criteria storage, verdicts, override, fail-open), `test_step_judge.py` (parsing, verdict coercion, prompt assembly), `test_resume_with_judge.py` (resume + judge: pass / retry / block, retry-feedback injection, budget exhaustion), `test_finish_gate.py` (gates dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py` (classification + re-dispatch), `test_expectation_closure.py` (the expectation→actual closure rules) and `test_chain_smoke.py` (judge → retry feedback → goal loop → finish gate against a stub auxiliary LLM).

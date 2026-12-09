@@ -25,7 +25,7 @@ async def _llm_model_func(
     history_messages: list = None,
     **kwargs,
 ) -> str:
-    """将本地 auxiliary_llm 适配为 LightRAG 需要的格式"""
+    """Adapt the local auxiliary_llm to the format LightRAG expects."""
     from models import build_auxiliary_llm
 
     messages = []
@@ -41,7 +41,7 @@ async def _llm_model_func(
 
 
 async def _embedding_func(texts: list[str]) -> np.ndarray:
-    """将本地 embed_model 适配为 LightRAG 需要的格式"""
+    """Adapt the local embed_model to the format LightRAG expects."""
     from models import build_embed_model
 
     embed_model = build_embed_model()
@@ -52,7 +52,7 @@ async def _embedding_func(texts: list[str]) -> np.ndarray:
 async def _rerank_model_func(
     query: str, documents: list[str], top_n: int | None = None
 ) -> list[dict]:
-    """将本地 RerankerModel 适配为 LightRAG rerank_model_func 格式
+    """Adapt the local RerankerModel to LightRAG's rerank_model_func format
 
     LightRAG apply_rerank_if_enabled expects:
     New format: [{"index": int, "relevance_score": float}, ...]
@@ -70,7 +70,7 @@ async def _rerank_model_func(
 
 
 async def get_lightrag() -> LightRAG:
-    """获取 LightRAG 单例实例"""
+    """Get the LightRAG singleton instance."""
     working_dir: str = (SRC_DIR / "rag" / "store").resolve().as_posix()
 
     # SNKV storage backends are native to the vendored LightRAG (registered

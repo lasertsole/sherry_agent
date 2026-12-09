@@ -13,7 +13,7 @@ import json
 
 import pytest
 
-from server.service.browser_cdp import CdpError
+from server.service.browser_manager.cdp import CdpError
 from server.trigger.http import browser as http
 
 pytestmark = [pytest.mark.unit]

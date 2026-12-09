@@ -74,7 +74,7 @@ async def health_payload() -> dict[str, object]:
     except Exception as exc:  # noqa: BLE001 — a gauge must not fail the check
         logger.warning("health: live_sessions collector failed: {}", exc)
     try:
-        from server.service.input_queue_service import get_default_queue
+        from server.service.stream.input_queue import get_default_queue
 
         payload["queue_depth"] = await get_default_queue().total_queued()
     except Exception as exc:  # noqa: BLE001 — a gauge must not fail the check

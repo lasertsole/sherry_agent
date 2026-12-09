@@ -557,8 +557,8 @@ async def _bind_session(session_id: str, task_dir: Path) -> None:
 
     set_session_yolo(session_id)
 
-    from server.service.agent_config_service import invalidate_session_prompt
-    from server.service.session_settings_service import _delete_value, _write_value
+    from server.service.config.agent import invalidate_session_prompt
+    from server.service.session.settings import _delete_value, _write_value
 
     payload = _agent_payload()
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)

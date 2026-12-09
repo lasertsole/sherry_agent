@@ -1,0 +1,16 @@
+{
+  "name": "rust-echo",
+  "version": "1.0.0",
+  "description": "Echo arguments back (Rust WASI stdio template)",
+  "language": "rust",
+  "abi": "wasi_stdio",
+  "module": "module.wasm",
+  "args_schema": {
+    "type": "object",
+    "properties": {
+      "msg": { "type": "string", "description": "Message to echo" }
+    },
+    "required": ["msg"]
+  },
+  "capabilities": {}
+}

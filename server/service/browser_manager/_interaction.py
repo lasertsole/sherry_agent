@@ -12,7 +12,7 @@ from typing import Any
 from loguru import logger
 
 from config.path import SESSIONS_DIR
-from server.service.browser_cdp import CdpError
+from server.service.browser_manager.cdp import CdpError
 from ._actions import _BrowserActionHelpersMixin
 from ._base import BrowserPage
 from ._js_templates import (

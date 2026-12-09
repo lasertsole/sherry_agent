@@ -2,7 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { defineComponent } from 'vue';
 import { mount } from '@vue/test-utils';
 import type { SessionRecord } from '@/pages/home/type';
-import { SESSION_ROW_ESTIMATE_PX, buildSessionRows, useVirtualRows } from '../use-sidebar-virtual-rows';
+import {
+  SESSION_ROW_ESTIMATE_PX,
+  buildGroupedSessionRows,
+  buildSessionRows,
+  useVirtualRows
+} from '../use-sidebar-virtual-rows';
 
 const session = (id: string, title = id): SessionRecord => ({
   id,
@@ -25,6 +30,30 @@ describe('buildSessionRows', () => {
 
   it('is empty for an empty list', () => {
     expect(buildSessionRows([])).toEqual([]);
+  });
+
+  it('uses the compact 32px first-render estimate', () => {
+    expect(SESSION_ROW_ESTIMATE_PX).toBe(32);
+  });
+});
+
+describe('buildGroupedSessionRows', () => {
+  const groups = [
+    { name: 'sherry_agent', projectDir: '/work/sherry_agent', sessions: [session('s1'), session('s2')] },
+    { name: 'Ungrouped', projectDir: '', sessions: [session('s3')] }
+  ];
+
+  it('emits one header per group followed by its sessions', () => {
+    const rows = buildGroupedSessionRows(groups, () => false);
+    expect(rows.map(row => row.key)).toEqual(['g-/work/sherry_agent', 's-s1', 's-s2', 'g-name:Ungrouped', 's-s3']);
+    expect(rows[0]).toMatchObject({ kind: 'header', count: 2, collapsed: false, groupKey: '/work/sherry_agent' });
+    expect(rows[1]).toMatchObject({ kind: 'session', item: { id: 's1' } });
+  });
+
+  it('collapsed groups cost exactly one row', () => {
+    const rows = buildGroupedSessionRows(groups, key => key === '/work/sherry_agent');
+    expect(rows.map(row => row.key)).toEqual(['g-/work/sherry_agent', 'g-name:Ungrouped', 's-s3']);
+    expect(rows[0]).toMatchObject({ collapsed: true });
   });
 });
 

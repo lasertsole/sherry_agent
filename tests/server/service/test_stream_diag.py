@@ -1,8 +1,8 @@
-"""Tests for server.service.stream_diag (error-handling plan, module E)."""
+"""Tests for server.service.stream.diag (error-handling plan, module E)."""
 
 import pytest
 
-from server.service.stream_diag import (
+from server.service.stream.diag import (
     flatten_exception_chain,
     public_error_text,
     reraise_with_diag,
@@ -118,7 +118,7 @@ class TestPublicErrorText:
 
     def test_the_original_marker_stays_a_single_source(self):
         """reraise_with_diag and public_error_text share the marker."""
-        from server.service.stream_diag import DIAG_MARKER
+        from server.service.stream.diag import DIAG_MARKER
 
         error = RuntimeError("x")
         with pytest.raises(RuntimeError) as caught:

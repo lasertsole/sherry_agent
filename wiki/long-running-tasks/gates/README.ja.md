@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文](README.zh.md) · [한국어](README.ko.md) · **日本語**
 
-> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、補助 LLM の StepJudge、`taskflow(action="finish")` の A–E — と、それらの優先順位。
+> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、補助 LLM の StepJudge、`taskflow(action="finish")` の dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — と、それらの優先順位。
 
 申告は事実ではありません。子サブエージェントが「完了しました」と言っても、意味があるかどうかを決めるのはエンジンです。境界ごとに二つのレベルで判定します：
 
@@ -70,13 +70,13 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 | **C — エビデンス** | フローのエビデンスに `FAIL`、`[broken]`、`[stale]` 行が無い（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 目標判定** | 収集された結果がフローの `description` を満たすかを補助モデルが判定 | `taskflow(action="replan")` を名指しする拒否 |
 
-Gate E と回帰リプレイは**フェイルオープン**です：モデルエラーやパース不能な判定は完了を妨げず通過させます。Gate C の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。Gate E は `description` を持ち、ステップ数が `GOAL_GATE["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`GOAL_GATE["enabled"]` はそのマスタースイッチ、`GOAL_GATE["max_result_chars"]`（4000）は渡される各結果の窓です。
+`goal_satisfaction` と回帰リプレイは**フェイルオープン**です：モデルエラーやパース不能な判定は完了を妨げず通過させます。`evidence_reconciliation` の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。`goal_satisfaction` は `description` を持ち、ステップ数が `GOAL_GATE["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`GOAL_GATE["enabled"]` はそのマスタースイッチ、`GOAL_GATE["max_result_chars"]`（4000）は渡される各結果の窓です。
 
 ## 隣接するゲート（別ページ、同じ考え方）
 
 このページが持つのは TaskFlow のゲートです。「申告は事実ではない」という規則は他所でも繰り返され、それぞれの場所に記録されています：
 
-- **[エビデンス台帳](../gates/evidence-ledger/README.ja.md)** — 記録された検証トレイル。その要約は Gate C の入力であり、StepJudge プロンプトのエビデンス節でもあります。
+- **[エビデンス台帳](../gates/evidence-ledger/README.ja.md)** — 記録された検証トレイル。その要約は `evidence_reconciliation` の入力であり、StepJudge プロンプトのエビデンス節でもあります。
 - **[サブエージェント完了ゲート](../../subagent/README.ja.md)** — 子レベルの層：CompletionJudge ゴールループ（DONE / CONTINUE、`COMPLETION_JUDGE["goal_max_turns"]` で有界。子の台帳が通過済みで陳腐化していない行を示すときは最初の呼び出しをスキップ）と完了 drain のプログラム的ゲート（`SubagentCompletionDrainMiddleware`、親側）。
 - **[TodoList 強制層](../todolist/enforcement/README.ja.md)** — 計画側：E1–E7 強制層（ターン終了時の継続ゲートとその予算を含む）。
 - **ループ防止** — [wiki/loop-prevention](../../loop-prevention/README.ja.md) が各ガードの高度マトリクス（ターン／ステップ／サブエージェント／パイプライン）と層ごとのフェイルオープン方針をまとめています。
@@ -88,10 +88,10 @@ Gate E と回帰リプレイは**フェイルオープン**です：モデルエ
 | `STEP_JUDGE["max_retries"]` | 2 | 判定器が費やせる `retry` 判定数（ステップ自身の `retry_count` 予算） |
 | `STEP_JUDGE["max_result_chars"]` | 8000 | 判定プロンプトの結果テキスト窓 |
 | `STEP_JUDGE["evidence_aware"]` | True | エビデンス要約を判定プロンプトに含めるか |
-| `GOAL_GATE["enabled"]` | True | Gate E のマスタースイッチ |
-| `GOAL_GATE["min_steps"]` | 3 | Gate E が走る最小フロー規模 |
+| `GOAL_GATE["enabled"]` | True | goal_satisfaction のマスタースイッチ |
+| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction が走る最小フロー規模 |
 | `GOAL_GATE["max_result_chars"]` | 4000 | 目標判定プロンプトの結果ごとの窓 |
 
 ## テスト
 
-`tests/agent/tools/taskflow/` がこの層を固定します：`test_validation.py`（基準の保存、判定、上書き、フェイルオープン）、`test_step_judge.py`（解析、判定の正規化、プロンプト組み立て）、`test_resume_with_judge.py`（resume と判定：pass / retry / block、リトライフィードバック注入、予算枯渇）、`test_finish_gate.py`（ゲート A–C）、`test_retry_policy.py`（分類と再ディスパッチ）、`test_expectation_closure.py`（期待→実績の閉ループ規則）、`test_chain_smoke.py`（判定 → リトライフィードバック → ゴールループ → 完了ゲートをスタブ補助 LLM に対して通すスモーク）。
+`tests/agent/tools/taskflow/` がこの層を固定します：`test_validation.py`（基準の保存、判定、上書き、フェイルオープン）、`test_step_judge.py`（解析、判定の正規化、プロンプト組み立て）、`test_resume_with_judge.py`（resume と判定：pass / retry / block、リトライフィードバック注入、予算枯渇）、`test_finish_gate.py`（ゲート dag_completeness / unresolved_steps / evidence_reconciliation）、`test_retry_policy.py`（分類と再ディスパッチ）、`test_expectation_closure.py`（期待→実績の閉ループ規則）、`test_chain_smoke.py`（判定 → リトライフィードバック → ゴールループ → 完了ゲートをスタブ補助 LLM に対して通すスモーク）。

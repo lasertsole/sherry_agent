@@ -1,6 +1,6 @@
 <template>
-  <!-- Asset library: one left-column panel grouping the three reusable asset
-       types (skills / experts / teams). Each tab reuses an existing panel
+  <!-- Asset library: one left-column panel grouping the reusable asset types
+       (skills / experts / teams / WASM plugins). Each tab reuses an existing
        component so the management logic stays in one place. -->
   <div
     class="asset-library-panel flex flex-col h-full min-h-0"
@@ -40,22 +40,25 @@ import { useI18n } from 'vue-i18n';
 import ExpertsTab from '@/pages/home/components/asset-library/ExpertsTab.vue';
 import TeamListPanel from './TeamListPanel.vue';
 import AssetSkillsTab from '@/pages/home/components/asset-library/AssetSkillsTab.vue';
+import WasmPluginsTab from '@/pages/home/components/asset-library/WasmPluginsTab.vue';
 
 const { t } = useI18n();
 
-type TabId = 'skills' | 'experts' | 'teams';
+type TabId = 'skills' | 'experts' | 'teams' | 'wasm';
 const activeTab = ref<TabId>('skills');
 
 const tabs: { id: TabId; labelKey: string }[] = [
   { id: 'skills', labelKey: 'assetLibrary.tabSkills' },
   { id: 'experts', labelKey: 'assetLibrary.tabExperts' },
-  { id: 'teams', labelKey: 'assetLibrary.tabTeams' }
+  { id: 'teams', labelKey: 'assetLibrary.tabTeams' },
+  { id: 'wasm', labelKey: 'assetLibrary.tabWasm' }
 ];
 
 const components: Record<TabId, Component> = {
   skills: markRaw(AssetSkillsTab),
   experts: markRaw(ExpertsTab),
-  teams: markRaw(TeamListPanel)
+  teams: markRaw(TeamListPanel),
+  wasm: markRaw(WasmPluginsTab)
 };
 
 const activeComponent = computed(() => components[activeTab.value]);

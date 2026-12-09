@@ -29,7 +29,7 @@ from pub.func.validator import is_safe_session_id
 from robyn import WebSocketAdapter
 
 from runtime import hooks
-from server.service.trajectory_store import get_trajectory_store
+from server.service.stream.trajectory import get_trajectory_store
 from server.trigger.core import app
 from server.trigger.ws.push_channel import WSPushChannel
 

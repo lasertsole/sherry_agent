@@ -6,8 +6,8 @@ from loguru import logger
 
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, not_found, ok, read_body
-from server.service.session_expert_snapshot import build_expert_snapshot
-from server.service.session_from_expert import (
+from server.service.session.expert_snapshot import build_expert_snapshot
+from server.service.session.from_expert import (
     SessionFromExpertError,
     create_session_from_expert,
 )

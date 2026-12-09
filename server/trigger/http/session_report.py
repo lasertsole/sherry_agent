@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from loguru import logger
 
-from server.service import session_report_service
+from server.service.session import report as session_report_service
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, ok, to_text_response
 

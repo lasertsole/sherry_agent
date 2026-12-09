@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from server.service import session_dir_sweep as sweep_mod
+from server.service.session import dir_sweep as sweep_mod
 
 pytestmark = [pytest.mark.unit]
 

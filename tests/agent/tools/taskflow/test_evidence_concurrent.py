@@ -1,4 +1,4 @@
-"""Concurrent ledger writers cannot break the Gate C reader.
+"""Concurrent ledger writers cannot break the ``evidence_reconciliation`` reader.
 
 Several step children of one flow declare evidence (auto-recorded terminal /
 python_repl rows land in threads and async tasks alike) while the parent reads

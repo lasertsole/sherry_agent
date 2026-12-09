@@ -57,7 +57,7 @@ async def apply_queue_terminals() -> int | None:
     sessions; the SQL only touches ``CLAIMED`` rows, so a second call is a
     no-op.
     """
-    from server.service.boot_recovery import requeue_claimed_inputs
+    from server.service.interrupt.boot_recovery import requeue_claimed_inputs
 
     return await requeue_claimed_inputs()
 

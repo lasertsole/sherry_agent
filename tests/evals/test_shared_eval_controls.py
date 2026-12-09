@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.unit]
 
 
 def test_pin_eval_temperature_pins_zero_and_is_idempotent(monkeypatch):
-    import server.service.messages as messages
+    import server.service.stream.messages as messages
 
     calls: list[dict] = []
 
@@ -54,7 +54,7 @@ def test_pin_eval_temperature_pins_zero_and_is_idempotent(monkeypatch):
 def test_pin_eval_temperature_accepts_an_explicit_value(monkeypatch):
     import asyncio
 
-    import server.service.messages as messages
+    import server.service.stream.messages as messages
 
     from evals.shared import eval_temperature
 
@@ -142,11 +142,11 @@ def test_set_session_experience_extraction_writes_only_session_override(monkeypa
     writes: list[tuple[str, object, object]] = []
     deletes: list[tuple[str, object]] = []
     monkeypatch.setattr(
-        "server.service.session_settings_service._write_value",
+        "server.service.session.settings._write_value",
         lambda sid, key, value: writes.append((sid, key, value)),
     )
     monkeypatch.setattr(
-        "server.service.session_settings_service._delete_value",
+        "server.service.session.settings._delete_value",
         lambda sid, key: deletes.append((sid, key)),
     )
 
@@ -339,16 +339,12 @@ def test_bind_external_session_grants_yolo(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(harness, "_bind_session", _fake_bind, raising=False)
     monkeypatch.setattr(harness, "_coding_preset_payload", lambda: {"skills": []}, raising=False)
     monkeypatch.setattr(
-        "server.service.agent_config_service.invalidate_session_prompt",
+        "server.service.config.agent.invalidate_session_prompt",
         _fake_invalidate,
         raising=False,
     )
-    monkeypatch.setattr(
-        "server.service.session_settings_service._write_value", lambda *a, **k: None
-    )
-    monkeypatch.setattr(
-        "server.service.session_settings_service._delete_value", lambda *a, **k: None
-    )
+    monkeypatch.setattr("server.service.session.settings._write_value", lambda *a, **k: None)
+    monkeypatch.setattr("server.service.session.settings._delete_value", lambda *a, **k: None)
     monkeypatch.setattr("evals.shared.eval_session.set_session_yolo", granted.append, raising=False)
 
     asyncio.run(external_bench.bind_external_session("evals-devbench-x", tmp_path))
@@ -429,7 +425,7 @@ def test_set_session_slim_prompt_is_env_gated(monkeypatch):
 
     writes: list[tuple[str, object, object]] = []
     monkeypatch.setattr(
-        "server.service.session_settings_service._write_value",
+        "server.service.session.settings._write_value",
         lambda sid, key, value: writes.append((sid, key, value)),
     )
 

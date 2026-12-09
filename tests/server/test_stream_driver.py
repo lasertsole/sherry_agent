@@ -1,4 +1,4 @@
-"""TDD tests for the shared ``StreamDriver`` (server/service/stream_driver.py).
+"""TDD tests for the shared ``StreamDriver`` (server/service/stream/driver.py).
 
 Pins the turn-driving frame contract the three sites (agent WS ``_run_stream``,
 ``WsTurnExecutor._drive``, auto-turn ``_drive_turn``) used to duplicate:
@@ -13,7 +13,7 @@ from typing import cast
 import pytest
 from robyn import WebSocketAdapter
 
-from server.service.stream_driver import StreamDriver
+from server.service.stream.driver import StreamDriver
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -273,8 +273,8 @@ class TestSiteWiring:
         """The runner driver resolves the lazy seams (async_generate /
         get_pending_interrupt / set_hitl_pending) from turn_runner's module
         globals, so tests patching the site module keep working."""
-        from server.service import turn_runner
-        from server.service.ws_turn_stream_driver import WsTurnStreamDriver
+        from server.service.stream import turn_runner as turn_runner
+        from server.service.stream.ws_driver import WsTurnStreamDriver
 
         driver = WsTurnStreamDriver("s1", websocket=None)
         assert isinstance(driver, StreamDriver)

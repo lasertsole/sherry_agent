@@ -20,9 +20,9 @@ from tests.server.conftest import http_response
 import runtime.session.extraction as extraction
 from agent.middlewares.iteration_budget.core import IterationBudget
 from runtime import StateKey
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
-from server.service import extraction_settings_service as extraction_service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
+from server.service.config import extraction as extraction_service
 from server.trigger.http import extraction as extraction_http
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
@@ -77,11 +77,9 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     monkeypatch.setattr(extraction, "state_register_db", db)
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
-        "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
+        "server.service.stream.input_queue._get_session_lock", lambda _sid: _null_lock(_sid)
     )
-    monkeypatch.setattr(
-        "server.service.input_queue_service.get_default_queue", lambda: _FakeQueue()
-    )
+    monkeypatch.setattr("server.service.stream.input_queue.get_default_queue", lambda: _FakeQueue())
     # The shipped defaults for the global scope (no sherry.jsonc read).
     monkeypatch.setattr(
         extraction,
@@ -205,7 +203,7 @@ def test_global_write_goes_through_the_typed_config_writer(registers, monkeypatc
     def _write(changes: dict[str, Any]) -> None:
         recorded.update(changes)
 
-    monkeypatch.setattr("server.service.sherry_config.write_sherry_config", _write)
+    monkeypatch.setattr("server.service.config.sherry.write_sherry_config", _write)
     response = http_response(
         extraction_http.put_global_extraction_handler(
             _FakeRequest(

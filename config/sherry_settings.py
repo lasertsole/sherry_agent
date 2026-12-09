@@ -88,6 +88,12 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     # Default per-turn cap across the main agent and all its subagents
     # (0 = unlimited). A session's own turn cap wins; 0 there is explicit.
     "TOKEN_BUDGET_DEFAULT_TURN_CAP": 0,
+    # Master switch for the per-session USD hard cap. OFF by default: an
+    # untouched install keeps the token-only behaviour and no USD cap is
+    # enforced even if a session carries one. The operator enables it in
+    # System Config → App Config; the agent middleware reads it (restart to
+    # apply, like the other token-budget defaults).
+    "TOKEN_BUDGET_USD_ENABLED": False,
     "LOG_LEVEL": "INFO",
     # Persisted process-level default project directory ("where the agent
     # works"). Empty = unset -> ROOT_DIR. SHERRY_PROJECT_DIR still wins over
@@ -194,6 +200,7 @@ _BOOL_KEYS = frozenset(
         "safety_filter.enabled",
         "heartbeat.enabled",
         "hooks.enabled",
+        "TOKEN_BUDGET_USD_ENABLED",
         "browser.debug_capture",
         "curator.enabled",
         "curator.consolidate",

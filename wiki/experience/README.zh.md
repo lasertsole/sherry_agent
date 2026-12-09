@@ -102,7 +102,7 @@ Curator（`context_engine/curator/`）是维护 `skills/auto/` 技能库生命�
 **何时运行。** 只有两道门都通过才会执行：
 
 - `should_run_now()`——已启用、未暂停，且 `last_run_at` 已超过生效间隔（`context_engine/curator/transitions.py:21-39`）。生效间隔取自 `curator.interval_hours`，默认 168 小时 / 7 天（`config/sherry_settings.py:43`），客户端可通过 `.curator_state` 中的 `auto_interval_days` 覆盖为 1–5 天（`context_engine/curator/config.py:97-107`）；
-- Agent 空闲时长达到 `curator.min_idle_hours`，默认 2 小时（`context_engine/curator/orchestrator.py:108-115`）。每次用户回合都会重置该空闲计时器（`server/service/messages.py:190`）。
+- Agent 空闲时长达到 `curator.min_idle_hours`，默认 2 小时（`context_engine/curator/orchestrator.py:108-115`）。每次用户回合都会重置该空闲计时器（`server/service/stream/messages.py:190`）。
 
 UI 可通过 `POST /curator/run` 强制触发一次运行，它在工作线程中调用 `run_curator_review()`（`server/trigger/http/curator.py:129-160`）。归档入口就在旁边：`POST /curator/restore`（body `{"name": "<skill>"}` → `{success, message}`；未知名称、bundled/hub 遮蔽或目标已存在返回 HTTP 400）和 `GET /curator/archived`（`{success, archived, count}`），两者都由 curator 层 `restore_skill()` / `list_archived()` 支撑（`server/trigger/http/curator.py:163-204`）。
 

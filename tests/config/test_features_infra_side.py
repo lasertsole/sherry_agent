@@ -605,3 +605,49 @@ class TestLocalDaemonsBuilder:
 
     def test_instance_carries_every_declared_key(self) -> None:
         assert set(fs.LOCAL_DAEMONS) == set(fs.LocalDaemonsConfig.__annotations__)
+
+
+class TestWasmPluginsBuilder:
+    """WASM plugin guardrails are env-sourced and clamped to hard ceilings."""
+
+    def test_defaults(self) -> None:
+        built = fs.build_wasm_plugins({})
+        assert built["enabled"] is True
+        assert built["default_timeout_ms"] == 10_000
+        assert built["memory_limit_mb"] == 64
+        assert built["fuel_per_ms"] == 1_000
+        assert built["max_module_bytes"] == 64 * 1024 * 1024
+
+    def test_env_overrides(self) -> None:
+        built = fs.build_wasm_plugins(
+            {
+                "WASM_PLUGINS_ENABLED": "false",
+                "WASM_PLUGIN_TIMEOUT_MS": "5000",
+                "WASM_PLUGIN_MEMORY_MB": "128",
+                "WASM_PLUGIN_FUEL_PER_MS": "2000",
+            }
+        )
+        assert built["enabled"] is False
+        assert built["default_timeout_ms"] == 5000
+        assert built["memory_limit_mb"] == 128
+        assert built["fuel_per_ms"] == 2000
+
+    def test_limits_are_clamped_to_ceiling(self) -> None:
+        built = fs.build_wasm_plugins(
+            {
+                "WASM_PLUGIN_TIMEOUT_MS": "9999999",
+                "WASM_PLUGIN_MEMORY_MB": "9999",
+            }
+        )
+        assert built["default_timeout_ms"] == built["max_timeout_ms"]
+        assert built["memory_limit_mb"] == built["max_memory_mb"]
+
+    def test_invalid_values_fall_back(self) -> None:
+        built = fs.build_wasm_plugins(
+            {"WASM_PLUGIN_TIMEOUT_MS": "bad", "WASM_PLUGIN_MEMORY_MB": "0"}
+        )
+        assert built["default_timeout_ms"] == 10_000
+        assert built["memory_limit_mb"] == 1  # minimum floor
+
+    def test_instance_carries_every_declared_key(self) -> None:
+        assert set(fs.WASM_PLUGINS) == set(fs.WasmPluginsConfig.__annotations__)

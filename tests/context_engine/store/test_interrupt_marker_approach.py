@@ -47,7 +47,7 @@ langchain 1.3.9 / langchain-core 1.4.7 (uv.lock).
 
 RED status: all facts in this file are ALREADY established by execution
 (green). The production writer
-(``server/service/interrupt_marker.py``) shipped the procedure exercised here.
+(``server/service/interrupt/marker.py``) shipped the procedure exercised here.
 """
 
 import sqlite3
@@ -73,7 +73,7 @@ from agent.middlewares.tool_call_normalize import ToolCallNormalize
 from context_engine.store.db import build_schema_v1 as mes_build_schema
 from runtime import state_register_mem
 from server.queue import UserInputQueue, UserInputQueueStatus
-from server.service.interrupt_marker import write_interrupted_marker
+from server.service.interrupt.marker import write_interrupted_marker
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.timeout(60), pytest.mark.integration]
 # Versions under test (pinned observations; see uv.lock)
@@ -665,7 +665,7 @@ async def test_fact_d_deterministic_id_upsert_is_idempotent():
 
 
 # ---------------------------------------------------------------------------
-# Task 6 — PRODUCTION path (server/service/interrupt_marker.py)
+# Task 6 — PRODUCTION path (server/service/interrupt/marker.py)
 #
 # The facts above are re-exercised THROUGH the production writer. The graph
 # and model stay hermetic (T3 harness); ``graph=``/``queue=`` are always

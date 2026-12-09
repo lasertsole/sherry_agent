@@ -48,7 +48,8 @@ def seam(tmp_path, monkeypatch):
     fake_db = _DictStateDB()
     monkeypatch.setattr(runtime, "state_register_db", fake_db)
 
-    from server.service import agent_config_service, session_settings_service
+    from server.service.config import agent as agent_config_service
+    from server.service.session import settings as session_settings_service
 
     def _write(session_id, key, value):
         state_register_mem.set_state(session_id, key, value)

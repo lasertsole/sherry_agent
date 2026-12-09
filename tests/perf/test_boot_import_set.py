@@ -47,15 +47,15 @@ from agent.tools import (  # noqa: F401
     build_read_file_tool,
     build_write_file_tool,
 )
-from server.service.skill_scanner import scan_skill  # noqa: F401
+from server.service.skills.scanner import scan_skill  # noqa: F401
 from context_engine.curator import init as init_curator  # noqa: F401
 from skills.builtin.core.cron.scripts import init as init_cron  # noqa: F401
 from server.trigger import app, init as init_trigger  # noqa: F401
 from server.service import auto_turn as auto_turn_service  # noqa: F401
 from server.trigger.ws import messages as ws_messages  # noqa: F401
 from server.service.browser_manager import get_browser_manager  # noqa: F401
-from server.service.checkpoint_maintenance import clean_checkpoints_at_boot  # noqa: F401
-from server.service.boot_recovery import reconcile_at_boot  # noqa: F401
+from server.service.session.checkpoint import clean_checkpoints_at_boot  # noqa: F401
+from server.service.interrupt.boot_recovery import reconcile_at_boot  # noqa: F401
 from server.service.effects.boot import run_restart_recovery  # noqa: F401
 from server.service.lane_lifecycle import install_lane_lifecycle  # noqa: F401
 from server.DAO import auth_store  # noqa: F401

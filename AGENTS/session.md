@@ -4,7 +4,7 @@ Part of [AGENTS.md](../AGENTS.md) index.
 
 Queued input, interrupt continuation + message edit, side chats, stream broadcast/reconnect and per-turn log/trajectory identity.
 
-## Queued User Input (`server/service/input_queue_service.py`)
+## Queued User Input (`server/service/stream/input_queue.py`)
 
 A message sent while the session is busy is persisted as a `QUEUED` row in
 `user_input_queue` (SQLite, `server/queue/user_input_queue.py`; cap =
@@ -14,7 +14,7 @@ turn runs, `inputBox.vue`'s placeholder switches from "Type a message" to
 `chatInput.queueHint` ("Keep typing to queue" — four languages in the component's
 inline block), and that hint is skipped when the box is disabled (a HITL prompt
 takes the input slot; the disabled text wins). The turn runner drains those
-rows **one per turn** (`server/service/turn_runner.py::_drain_loop` claims a
+rows **one per turn** (`server/service/stream/turn_runner.py::_drain_loop` claims a
 single row via `claim_next` and `_execute_single` drives it), so N queued
 messages produce N turns and N replies — one answer per user bubble — never one
 merged answer. `on_turn_finished` kicks the drain; a HITL-pending session drains
@@ -29,7 +29,7 @@ cancelling the running turn — the cancel-triggered drain then claims the
 prioritised row first (`claim_next`'s `ORDER BY priority DESC, created_at ASC`
 stays the single ordering rule; the row keeps its real `created_at`).
 
-## Interrupted-Answer Continuation & Message Edit (`server/service/resumable_breakpoint.py`)
+## Interrupted-Answer Continuation & Message Edit (`server/service/interrupt/resumable.py`)
 
 Two chat-row actions on the SAME per-session agent socket: **Continue generation** (resume an
 interrupted pure-text answer) and **Edit message** (rewrite a sent user message and
@@ -37,7 +37,7 @@ re-run that turn). Both are additive WS frames; both fail open with one ack.
 
 **Continue.** The cancel / heartbeat-timeout path already heals the checkpoint
 and writes an `[interrupted] {partial}` marker (`interrupt_marker.py`). What was
-missing was identity: `_record_resumable_breakpoint` (in `server/service/messages.py`)
+missing was identity: `_record_resumable_breakpoint` (in `server/service/stream/messages.py`)
 stores `StateKey.RESUMABLE_BREAKPOINT` — mem + DB dual-write, like the token
 budget counters — as `{marker_id, partial_text, reason, at_turn_id, turn_seq,
 is_reasoning_only}`, and ONLY when the write was fresh (`wrote_checkpointer`),
@@ -246,7 +246,7 @@ marks branched rows from ONE bulk read (`GET /sessions/side_chat/links`) and the
 branch badge navigates back to the parent; a branch child's visible history
 starts empty exactly like a side chat's (the inherited transcript is model-only).
 
-## Log Tracing & the Trajectory Ledger (`server/service/trajectory_store.py`)
+## Log Tracing & the Trajectory Ledger (`server/service/stream/trajectory.py`)
 
 A turn is one greppable unit. `turn_runner.WsTurnExecutor._drive` opens
 `turn_scope(turn_id, session_id)` around the whole turn — a

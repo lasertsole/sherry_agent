@@ -43,7 +43,7 @@ If not, it's too big — split it.
 - Mark completed immediately after finishing each item.
 - delegation="subagent" todos: spawn subagent FIRST, then set subagent_id.
 - Do NOT mark completed while subagent is still running (Transition Barrier).
-- Do NOT mark completed without running acceptance criteria (Sisyphus).
+- Do NOT mark completed without running acceptance criteria (completion verification).
 
 ## Delegation Fields (optional but recommended)
 - category: quick|deep|ultrabrain|visual|git|writing — routing verdict for subagent dispatch

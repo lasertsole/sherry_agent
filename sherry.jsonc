@@ -15,6 +15,12 @@
   // 0 = unlimited (the default). A session's own per-turn cap always wins.
   "TOKEN_BUDGET_DEFAULT_TURN_CAP": 0,
 
+  // Master switch for the per-session USD hard cap. OFF by default: an
+  // untouched install never enforces a USD cap. Enable here (then restart the
+  // backend) to let a session's USD 上限 in the Token 预算 panel fence its
+  // accumulated estimated cost.
+  "TOKEN_BUDGET_USD_ENABLED": false,
+
   // Log level for console output and info log files: TRACE / DEBUG / INFO / SUCCESS / WARNING / ERROR / CRITICAL
   "LOG_LEVEL": "INFO",
 

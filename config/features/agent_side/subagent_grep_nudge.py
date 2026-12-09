@@ -16,8 +16,9 @@ def _bool_env(env: Mapping[str, str], key: str, default: bool) -> bool:
 class SubagentGrepNudgeConfig(TypedDict):
     """Advisory-only; the terminal call is never blocked.
 
-    enabled=False 整体回滚（实例仍在链里，序遍历不变）。
-    warn_on_rg=False 只对 grep 提示，放过 rg。
+    enabled=False rolls the whole feature back (the instance stays in the chain,
+    so traversal order is unchanged). warn_on_rg=False only suppresses the grep
+    hint, letting rg through.
     """
 
     enabled: bool

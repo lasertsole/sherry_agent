@@ -151,7 +151,7 @@ already fits, then a format-preserving re-encode (PNG optimize; JPEG quality
 80 → 60 → 40 → 20), a resize to the max edge, 75/50/25% downscale steps, and a
 hard JPEG-q20 ladder at 1000 → 200 px; when nothing fits it raises
 `ImageTooLargeError` and the caller falls back to its text/skill path. Three
-sites use it: `server/service/messages.py::_get_content_list` (WS/Tauri sends),
+sites use it: `server/service/stream/messages.py::_get_content_list` (WS/Tauri sends),
 `agent/middlewares/media_pipeline/tool_media.py::_image_block` (tool
 screenshots), and `server/trigger/http/image.py::upload_image` (browser-mode HTTP
 upload). The `image_to_text` skill downloads remote images through `safe_fetch`
@@ -365,7 +365,7 @@ Opt-in and OFF by default (`SHERRY_BROWSER_AGENT_ENABLED=1` + restart; the
 `.network`)). With the feature off no browser tool is registered, every
 `/browser/*` route answers 404 and no Chromium is ever spawned.
 
-**Server side** — `server/service/browser_cdp.py` is a thin CDP transport (one
+**Server side** — `server/service/browser_manager/cdp.py` is a thin CDP transport (one
 WebSocket, JSON-RPC ids, flat sessions, _droppable_ screencast events) plus the
 launcher: it probes `--no-sandbox` last (the first attempt is capped at 6 s so a
 host without user namespaces pays seconds, not the whole launch budget) and
@@ -547,7 +547,7 @@ the binary is still chosen only by the five-tier resolver, so a declaration
 cannot inject an arbitrary path. The LSP tools acquire servers in the session's
 PROJECT root (not the process cwd), which is the same key `pub_base/lsp_sync.py`
 and the finish-time diagnostics replay use. The HTTP face
-(`server/trigger/http/lsp_config.py` + `server/service/lsp_config_service.py`)
+(`server/trigger/http/lsp_config.py` + `server/service/config/lsp.py`)
 serves GET `/lsp/config`, GET/PUT/POST `/lsp/config/project` (POST = uploaded
 JSON text), DELETE `/lsp/config/project/language` and POST `/lsp/config/test`
 (a one-shot real `initialize` probe). The frontend is 系统配置 → LSP / 代码智能
@@ -644,3 +644,39 @@ target `SKILL.md` directly.
   worker playbook. The judge's `scope_valid` field fails a contradictory scope
   (the prompt and the judge came from the pre-role skill index, where auto
   skills silently defaulted to all).
+
+## WASM Plugins (`agent/tools/wasm_plugin/`)
+
+In-process, cross-language functions filling the gap between skills (no code)
+and MCP servers (external processes). One plugin =
+`APP_HOME/wasm_plugins/<name>/{plugin.json, module.wasm}`; discovery wraps each
+enabled plugin as a `wasm__<name>` tool (`build_wasm_tools` is registered in
+`_MAIN_TOOLS_BUILDERS` next to MCP). Fail-open per plugin: a bad manifest or
+module is logged and skipped, never blocks the rest.
+
+- **Public interface**: `build_wasm_tools()`; `WasmPlugin` / `WasmPluginError`
+  from `host.py`; `Capabilities` / `CapabilityDeniedError` / `require_*` from
+  `security.py`. Management API: `server/service/wasm_plugin_service.py` +
+  `server/trigger/http/wasm_plugins.py`; frontend asset-library WASM tab.
+- **Internal architecture**: `discovery.py` validates manifests, module magic
+  bytes and size, and reads `.state.json` enable flags; `host.py` compiles the
+  module (cached per plugin), builds a fresh `Store` per invocation, configures
+  WASI preopens/env from the manifest, injects ONLY granted host functions, and
+  runs with fuel + memory + timeout ceilings; `tool.py` converts the JSON
+  Schema args to a Pydantic model, gates the call through `MAIN` lane and
+  stamps conservative metadata; `metadata.py` holds the defaults.
+- **Invariants**: capabilities are deny-by-default (no declaration = no host
+  function); paths are absolute guest paths matched per-segment (`**` spans
+  directories, `*` does not); Python exceptions MUST NOT cross into wasmtime's
+  C callback trampoline — `host.py` captures them in `host_errors` and surfaces
+  after the WASM run (otherwise wasmtime 51 aborts the process with SIGABRT);
+  `FuncType` objects must be created per invocation (they cache the engine they
+  were first used with in wasmtime 51, or `define_func` aborts); host-return and
+  WASI-stdout result channels are kept separate.
+- **Common mistakes**: assuming `Module.from_file` accepts a binary WASM in
+  wasmtime 51 (it forwards to WAT parsing — construct `Module(engine, bytes)`);
+  treating WASI config stdio/env/argv as methods (they are set-only
+  properties); adding a config TypedDict without syncing the 4-language
+  registry counts (94 → 95) and AGENTS counts; forgetting that
+  `handle_tool_error=True` turns `ToolException` into an error string, not a
+  raised exception. Developer guide + templates: `docs/wasm-plugins/`.

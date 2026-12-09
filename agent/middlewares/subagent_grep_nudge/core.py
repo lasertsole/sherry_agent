@@ -1,10 +1,10 @@
-"""SubagentGrepNudge：子代理每次 shell 文本搜索都收到一条 code-intel 提示。
+"""SubagentGrepNudge: every shell text search in a child gets a code-intel hint.
 
-哲学与 ExecutionAdvisorGate 一致：只劝不拦。terminal 调用照常执行，仅在
-工具结果末尾追加一条短提示 —— grep 的路径永远畅通。
-
-可用性用内存变量（实例属性，随 spawn 重建），绝不持久化：观察到 code-intel
-自报不可用就静默本子代理；下一个 spawn 重新探测，之后可用则恢复提示。
+The philosophy matches ExecutionAdvisorGate: advise, never block. The terminal
+call runs as usual; a short hint is appended to the tool result — grep's path stays
+open. Availability lives in an in-memory attribute (rebuilt on each spawn) and is
+never persisted: if code-intel reports itself unavailable, this child goes silent;
+the next spawn re-probes and restores hints once it is available again.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ class SubagentGrepNudge(AgentMiddleware):
         self._enabled = bool(SUBAGENT_GREP_NUDGE["enabled"])
         self._warn_on_rg = bool(SUBAGENT_GREP_NUDGE["warn_on_rg"])
         self._role_ok = bool(code_intel_available)
-        #: 内存变量：None=未探测；False=本子代理内静默（不持久化）。
+        #: In-memory only: None=unprobed; False=silent for this child (never persisted).
         self._ready: bool | None = None
         self._nudges = 0
 
@@ -56,7 +56,7 @@ class SubagentGrepNudge(AgentMiddleware):
             return response
         name = str(request.tool_call.get("name", ""))
         if name in CODE_INTEL_TOOL_NAMES:
-            # 运行时观察：工具自报不可用 → 本子代理静默（内存变量）。
+            # Runtime observation: tool reported unavailable → silence this child (in-memory).
             text = _first_text(response)
             if text and result_reports_unavailable(text):
                 self._ready = False
@@ -85,7 +85,7 @@ class SubagentGrepNudge(AgentMiddleware):
             },
         )
         logger.debug("SubagentGrepNudge: hint appended for {}", segments[0][:120])
-        # 结果照常返回，只在末尾追加提示 —— 永不阻塞。
+        # Return the result unchanged; only append a hint at the end — never blocking.
         return _append_tool_result_suffix(response, _nudge_suffix(segments[0]))
 
     @override
@@ -110,21 +110,21 @@ _IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]*")
 
 
 def _extract_pattern(segment: str) -> str:
-    """从 grep 段提取 pattern（-e 值或首个位置参数），尽力而为。"""
+    """Extract the pattern from a grep segment (-e value or first positional arg), best-effort."""
     words = _scan_words(segment) or []
     for i, word in enumerate(words):
         if word == "-e" and i + 1 < len(words):
             return words[i + 1].strip("'\"")
         if word.startswith("-e") and len(word) > 2:
             return word[2:].strip("'\"")
-    for word in words[1:]:  # 跳过 grep 命令本身
+    for word in words[1:]:  # skip the grep command itself
         if not word.startswith("-"):
             return word.strip("'\"")
     return ""
 
 
 def _nudge_suffix(segment: str) -> str:
-    """按 pattern 形态组装一条短提示（固定 ~4 行，绝不阻塞）。"""
+    """Assemble a short hint based on the pattern shape (~4 lines fixed, never blocking)."""
     parts = [
         "\n\n[code-intel nudge] Shell text search detected; code-intelligence tools are available:"
     ]
@@ -142,11 +142,11 @@ def _nudge_suffix(segment: str) -> str:
     try:
         from agent.tools.pub_base.rg_resolver import resolve_rg
 
-        if resolve_rg():  # 进程内已缓存，开销一次 stat 级
+        if resolve_rg():  # cached in-process; costs about one stat
             parts.append(
                 "- `search_files(pattern=...)` — ripgrep plain-text search (configs/logs/literals)"
             )
-    except Exception:  # noqa: S110 - 提示组装绝不失败
+    except Exception:  # noqa: S110 - hint assembly must never fail
         pass
     parts.append(
         "Prefer them for code navigation in ANY repository; terminal search stays fine for raw text."
@@ -155,7 +155,7 @@ def _nudge_suffix(segment: str) -> str:
 
 
 def _first_text(value: Any) -> str:
-    """取响应里第一个 ToolMessage 的字符串内容（哨兵观察用）。"""
+    """Get the string content of the first ToolMessage in a response (for sentinel observation)."""
     if isinstance(value, ToolMessage):
         return value.content if isinstance(value.content, str) else ""
     if isinstance(value, (list, tuple)):
@@ -173,10 +173,10 @@ def _first_text(value: Any) -> str:
 
 
 def _append_tool_result_suffix(value: Any, suffix: str) -> Any:
-    """给每个 ToolMessage 内容追加 suffix（容器形状同 _rewrite_tool_messages）。
+    """Append suffix to every ToolMessage's content (same container shapes as _rewrite_tool_messages).
 
-    ToolMessage 是 pydantic 模型：用 model_copy(update=...) 保留 id/name/status/
-    artifact 等全部字段（ContextEviction._maybe_redact 的同一惯用法）。
+    ToolMessage is a pydantic model: use model_copy(update=...) to keep all fields —
+    id/name/status/artifact (the same idiom as ContextEviction._maybe_redact).
     """
     if isinstance(value, ToolMessage):
         if not isinstance(value.content, str):

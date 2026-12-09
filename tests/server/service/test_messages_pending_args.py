@@ -1,4 +1,4 @@
-"""Per-session pending tool-args storage tests (server/service/messages.py).
+"""Per-session pending tool-args storage tests (server/service/stream/messages.py).
 
 ``_pending_args`` / ``_pending_raw`` must be keyed by BARE session id (same
 convention as the answering flag at ``state_register_mem.set_state(session_id,
@@ -19,7 +19,7 @@ import asyncio
 
 import pytest
 
-from server.service.stream_dispatch import (
+from server.service.stream.dispatch import (
     _accumulate_pending_args,
     _clear_pending_args,
     _get_pending_args,
