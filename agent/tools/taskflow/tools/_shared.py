@@ -822,6 +822,14 @@ def steps_summary(steps: list[dict]) -> dict[str, int]:
     return counts
 
 
+#: Fan-in guard: aggregate_deps splices every prerequisite result into the
+#: step's task text, so an unbounded depends_on list can blow up the context.
+MAX_STEP_INDEGREE = 10
+#: Serial-chain guard: depth is the number of steps in the longest prerequisite
+#: path. A wide DAG with 100 steps is fine; a 21-step serial chain is not.
+MAX_DEPENDENCY_CHAIN_DEPTH = 20
+
+
 def validate_steps_list(steps: list) -> str | None:
     """Validate the structural contract of a full steps-list replacement.
 
@@ -830,9 +838,12 @@ def validate_steps_list(steps: list) -> str | None:
     ``step_id`` is non-empty and unique across the list; ``task`` is non-empty;
     ``status`` is one of the four ``StepStatus`` values; ``depends_on`` is a
     list of non-empty ids that all exist **in this same list** and never name
-    the step itself. Cross-step safety rules (dispatched/done immutability,
-    child-key retention) are enforced by ``taskflow_update_steps``, which owns
-    the previous step list and therefore cannot live here.
+    the step itself. Each step has at most :data:`MAX_STEP_INDEGREE`
+    prerequisites, and the longest dependency chain has at most
+    :data:`MAX_DEPENDENCY_CHAIN_DEPTH` steps. Cross-step safety rules
+    (dispatched/done immutability, child-key retention) are enforced by
+    ``taskflow_update_steps``, which owns the previous step list and therefore
+    cannot live here.
     """
     if not isinstance(steps, list):
         return "Error: steps must be a list of step objects"
@@ -882,6 +893,23 @@ def validate_steps_list(steps: list) -> str | None:
     cycle = _find_dependency_cycle(steps)
     if cycle is not None:
         return f"Error: dependency cycle: {' -> '.join(cycle)}"
+
+    for step in steps:
+        step_id = str(step["step_id"]).strip()
+        deps = step.get("depends_on") or []
+        if len(deps) > MAX_STEP_INDEGREE:
+            return (
+                f"Error: step '{step_id}' has {len(deps)} dependencies "
+                f"(max {MAX_STEP_INDEGREE}). Merge or reorder steps to reduce fan-in."
+            )
+
+    chain_depth = _max_chain_depth(steps)
+    if chain_depth > MAX_DEPENDENCY_CHAIN_DEPTH:
+        return (
+            f"Error: dependency chain depth {chain_depth} exceeds max "
+            f"{MAX_DEPENDENCY_CHAIN_DEPTH}. Parallelize steps (widen the DAG "
+            "instead of deepening it)."
+        )
     return None
 
 
@@ -921,3 +949,33 @@ def _find_dependency_cycle(steps: list) -> list[str] | None:
             if found is not None:
                 return found
     return None
+
+
+def _max_chain_depth(steps: list) -> int:
+    """Return the longest dependency chain length in steps (not edges).
+
+    A chain ``s1 -> s2 -> s3`` (each depending on the previous) has depth 3;
+    an isolated step has depth 1. The graph is acyclic by the time this runs,
+    but ``visiting`` still guards against a cycle so a future caller cannot
+    turn a malformed graph into infinite recursion.
+    """
+    graph: dict[str, list[str]] = {
+        str(step["step_id"]).strip(): [str(dep).strip() for dep in step.get("depends_on") or []]
+        for step in steps
+    }
+    memo: dict[str, int] = {}
+    visiting: set[str] = set()
+
+    def _depth(node: str) -> int:
+        if node in memo:
+            return memo[node]
+        if node in visiting:
+            # Defensive only: validate_steps_list rejects cycles before this.
+            return 0
+        visiting.add(node)
+        result = 1 + max((_depth(dep) for dep in graph.get(node, ())), default=0)
+        visiting.discard(node)
+        memo[node] = result
+        return result
+
+    return max((_depth(node) for node in graph), default=0)
