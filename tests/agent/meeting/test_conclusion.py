@@ -1,4 +1,4 @@
-"""阶段 4: meeting conclusion → TaskFlow plan and dispatch."""
+"""phase 4: meeting conclusion → TaskFlow plan and dispatch."""
 
 from __future__ import annotations
 

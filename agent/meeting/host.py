@@ -1,4 +1,4 @@
-"""The meeting HOST profile (plan §2.1 / §2.2 / §9, 阶段 2).
+"""The meeting HOST profile (plan §2.1 / §2.2 / §9, phase 2).
 
 The host coordinates; it never does the participants' work. Its tool surface
 is stripped to coordination-only tools (plan: "file/terminal/browser/code-intel

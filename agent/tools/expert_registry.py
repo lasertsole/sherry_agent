@@ -51,7 +51,7 @@ class ExpertConfig:
     functional_role: str | None = None
     depth: str | None = None
     skills: list[str] = field(default_factory=list)
-    #: Per-expert MCP server names (阶段 2 loads them into the child tools).
+    #: Per-expert MCP server names (phase 2 loads them into the child tools).
     mcp_servers: list[str] = field(default_factory=list)
     tools_allow: list[str] = field(default_factory=list)
     step_timeout_seconds: float | None = None

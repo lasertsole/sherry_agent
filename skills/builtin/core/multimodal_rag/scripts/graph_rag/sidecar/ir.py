@@ -36,13 +36,13 @@ from typing import Any
 
 @dataclass
 class IRPosition:
-    """Block-level position. See spec §八.
+    """Block-level position. See spec §8.
 
     ``type`` values: ``"paraid"`` (docx) / ``"bbox"`` (pdf) /
     ``"heading"`` (md) / ``"absolute"`` (text).
 
     ``origin`` is meaningful only for ``type="bbox"`` and acts as a
-    per-position override of ``IRDoc.bbox_attributes.origin`` (spec §八).
+    per-position override of ``IRDoc.bbox_attributes.origin`` (spec §8).
     Leave ``None`` to inherit the document-level origin; set explicitly
     (e.g. ``"LEFTTOP"`` / ``"LEFTBOTTOM"``) when this position's
     coordinate system differs from the document default — used by the
@@ -71,7 +71,7 @@ class IRPosition:
 
 @dataclass
 class IRTable:
-    """Spec §五. ``rows`` (preferred) or ``html`` describes the body.
+    """Spec §5. ``rows`` (preferred) or ``html`` describes the body.
 
     The writer renders ``{{TBL:placeholder_key}}`` in IRBlock.content_template
     as ``<table id="tb-..." format="json|html">body</table>``; ``format``
@@ -94,7 +94,7 @@ class IRTable:
     # A grid supplied for an HTML table is rendered to a (span-less) ``<thead>``
     # by the writer as a fallback.
     table_header: list[list[str]] | str | None = None
-    # Spec §五 ``self_ref``: optional pointer into the engine's raw output
+    # Spec §5 ``self_ref``: optional pointer into the engine's raw output
     # (e.g. Docling JSON Pointer ``#/tables/2``). Empty string ⇒ writer
     # omits the field. Used for traceability back to ``.docling_raw/``.
     self_ref: str = ""
@@ -126,7 +126,7 @@ class IRTable:
 
 @dataclass
 class IRDrawing:
-    """Spec §四. ``asset_ref`` points to an :class:`AssetSpec` in IRDoc."""
+    """Spec §4. ``asset_ref`` points to an :class:`AssetSpec` in IRDoc."""
 
     placeholder_key: str
     asset_ref: str
@@ -134,7 +134,7 @@ class IRDrawing:
     caption: str = ""
     footnotes: list[str] = field(default_factory=list)
     src: str = ""
-    # Spec §四 ``self_ref``: optional pointer into the engine's raw output
+    # Spec §4 ``self_ref``: optional pointer into the engine's raw output
     # (e.g. Docling JSON Pointer ``#/pictures/3``). Empty string ⇒ writer
     # omits the field. Used for traceability back to ``.docling_raw/``.
     self_ref: str = ""
@@ -151,7 +151,7 @@ class IRDrawing:
 
 @dataclass
 class IREquation:
-    """Spec §六. ``is_block=False`` ⇒ inline; not allocated an id, not written
+    """Spec §6. ``is_block=False`` ⇒ inline; not allocated an id, not written
     to ``equations.json``; rendered as ``<equation format="latex">…</equation>``
     in block text.
     """
@@ -161,7 +161,7 @@ class IREquation:
     is_block: bool = True
     caption: str = ""
     footnotes: list[str] = field(default_factory=list)
-    # Spec §六 ``self_ref``: optional pointer into the engine's raw output
+    # Spec §6 ``self_ref``: optional pointer into the engine's raw output
     # (e.g. Docling JSON Pointer ``#/texts/15``). Empty string ⇒ writer
     # omits the field. Only meaningful when ``is_block=True``; inline
     # equations never enter ``equations.json``.

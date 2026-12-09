@@ -1,4 +1,4 @@
-"""Boot-time meeting recovery (plan §3.2, 阶段 3).
+"""Boot-time meeting recovery (plan §3.2, phase 3).
 
 On process restart any meeting still ``in_progress`` or ``waiting_user`` cannot
 resume its in-memory loop (participants/selector live in the old process), so it

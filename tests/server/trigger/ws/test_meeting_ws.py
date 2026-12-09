@@ -1,4 +1,4 @@
-"""阶段 5: meeting WS frames and fail-open emission seam."""
+"""phase 5: meeting WS frames and fail-open emission seam."""
 
 from __future__ import annotations
 

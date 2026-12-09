@@ -1,4 +1,4 @@
-"""阶段 2: interrupt classification, local rollback and the host gate."""
+"""phase 2: interrupt classification, local rollback and the host gate."""
 
 from __future__ import annotations
 

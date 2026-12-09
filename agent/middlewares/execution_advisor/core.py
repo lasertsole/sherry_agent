@@ -130,11 +130,11 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         #: main tool list at import would run every tool builder for nothing.
         self._tool_availability: tuple[bool, bool] | None = None
         self._tools_by_name: dict[str, Any] | None = None
-        #: 内存变量：None=未探测；False=本图构建内不出现 code-intel 文案。
+        #: In-memory only: None=unprobed; False=no code-intel wording in this graph build.
         self._code_intel_ready: bool | None = None
 
     def _code_intel_hint(self) -> str:
-        """researcher/executor code-intel 提示；不可用时返回空串（内存缓存，绝不持久化）。"""
+        """Code-intel hint for researcher/executor; empty string when unavailable (in-memory cache, never persisted)."""
         if self._code_intel_ready is None:
             try:
                 from agent.middlewares.subagent_grep_nudge.availability import (
@@ -142,7 +142,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
                 )
 
                 self._code_intel_ready = code_intel_ready()
-            except Exception:  # noqa: BLE001 - 文案增强不得影响闸门
+            except Exception:  # noqa: BLE001 - wording enhancement must not affect the gate
                 self._code_intel_ready = False
         if not self._code_intel_ready:
             return ""

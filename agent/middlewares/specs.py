@@ -128,7 +128,7 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
-    #: 子代理角色是否有 code-intel 工具（reviewer 没有 → 提示闸门静默）。
+    #: Whether the child role has code-intel tools (reviewer does not → hint gate is silent).
     code_intel_available: bool = True
 
 

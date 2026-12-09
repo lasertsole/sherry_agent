@@ -1,4 +1,4 @@
-"""阶段 3: discussion compaction and boot auto-adjourn."""
+"""phase 3: discussion compaction and boot auto-adjourn."""
 
 from __future__ import annotations
 

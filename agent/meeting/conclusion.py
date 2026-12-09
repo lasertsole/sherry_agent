@@ -1,4 +1,4 @@
-"""Meeting conclusion → TaskFlow plan (plan §5.1, 阶段 4).
+"""Meeting conclusion → TaskFlow plan (plan §5.1, phase 4).
 
 The host's structured conclusion (:class:`MeetingConclusion`) is turned into a
 TaskFlow-shaped plan: each :class:`MeetingStepSpec` maps to a step id, task,

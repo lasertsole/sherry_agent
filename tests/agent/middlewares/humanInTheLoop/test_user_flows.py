@@ -1,7 +1,8 @@
-"""UC-01 ~ UC-16 — 用户操作模拟回归（封闭：无网络 / 无真实 LLM / 无 GGUF）。
+"""UC-01 ~ UC-16 — simulated user-operation regressions (hermetic: no network / no real LLM / no GGUF).
 
-场景清单见 tests/REGRESSION_PLAN.md §3。每个 UC 模拟一条真实用户操作路径，
-组合多个组件（存储 / cron / HITL / 多模态 / 总线 / 中间件钩子），验证端到端行为。
+The scenario list is in tests/REGRESSION_PLAN.md §3. Each UC simulates one real
+user-operation path, combining multiple components (storage / cron / HITL /
+multimodal / bus / middleware hooks) to verify end-to-end behaviour.
 """
 
 from __future__ import annotations

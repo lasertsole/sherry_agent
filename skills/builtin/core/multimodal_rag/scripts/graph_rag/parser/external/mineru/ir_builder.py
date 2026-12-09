@@ -5,7 +5,7 @@ Input contract: a ``*.mineru_raw/`` directory containing at least
 ``middle.json``, ``full.md``, ``layout.pdf``) are kept as-is; this builder
 only reads the content list and image asset bytes.
 
-Conversion rules (informed by spec §3-§六):
+Conversion rules (informed by spec §3-§6):
 
 - ``text`` items with ``text_level>0`` and ``title`` / ``section_header``
   start a NEW block. The heading text is rendered with a markdown ``#``

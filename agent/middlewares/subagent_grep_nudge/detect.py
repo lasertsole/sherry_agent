@@ -1,15 +1,16 @@
-"""grep/rg 文件搜索段识别（子代理 grep 提示使用）。
+"""Recognize grep/rg file-search segments (used by the child grep nudge).
 
-只认"对文件做文本搜索"的段：段首是 grep/egrep/fgrep/rg，且不是被管道喂入的
-输出过滤段（`cmd | grep`）。任何不可判定的形状（裸 &、未闭合引号、$() 词内
-出现）一律返回空列表——宁可不提示，也不误提示。
+Only counts segments that "text-search files": the segment starts with
+grep/egrep/fgrep/rg and is not a piped-in output filter (`cmd | grep`). Any
+indeterminate shape (bare &, unclosed quote, `$()` inside a word) returns an
+empty list — better to skip a hint than to send a wrong one.
 """
 
 from __future__ import annotations
 
 import re
 
-#: 任一调用即视为该子代理"已接触 code-intel"（仅用于观测/测试，不改变提示节奏）。
+#: Any call counts as this child having "touched code-intel" (observation/test only; does not change hint cadence).
 CODE_INTEL_TOOL_NAMES: frozenset[str] = frozenset(
     {
         "explore",
@@ -39,16 +40,18 @@ _NORMAL = "normal"
 _SINGLE = "in-single"
 _DOUBLE = "in-double"
 
-# `_walk` 的每行：(段原文, 前置分隔符, 该段词列表)。
+# Each `_walk` row: (raw segment, preceding separator, that segment's word list).
 _Row = tuple[str, str, list[str]]
 
 
 def _walk(text: str) -> list[_Row] | None:
-    """共用引号感知扫描器：不可判定形状返回 None。
+    """Shared quote-aware scanner: returns None for indeterminate shapes.
 
-    状态 normal / in-single / in-double；normal 与 in-double 下反斜杠吞掉下一个
-    字符（原件保留，不 unescape）。分隔符 && / || / ; / | / 换行仅在 normal 下
-    生效；裸 & 仅当紧邻 >（重定向）时并入词，否则整条命令不可判定。
+    States normal / in-single / in-double; in normal and in-double a backslash
+    swallows the next character (kept verbatim, not unescaped). Separators
+    && / || / ; / | / newline only take effect in normal; a bare & is merged
+    into the word only when adjacent to > (redirection), otherwise the whole
+    command is indeterminate.
     """
     rows: list[_Row] = []
     seg: list[str] = []
@@ -60,7 +63,7 @@ def _walk(text: str) -> list[_Row] | None:
     size = len(text)
 
     def finish() -> None:
-        """收尾当前段：先收词，再连同前置分隔符存档，最后重置缓冲。"""
+        """Finish the current segment: collect the word, archive it with the preceding separator, then reset buffers."""
         if word:
             words.append("".join(word))
             word.clear()
@@ -119,7 +122,7 @@ def _walk(text: str) -> list[_Row] | None:
                 i += 1
             continue
         if ch == "$" and i + 1 < size and text[i + 1] == "(":
-            return None  # $() 子 Shell：段内词不可判定
+            return None  # $() subshell: words in this segment are indeterminate
         if ch.isspace():
             if word:
                 words.append("".join(word))
@@ -137,11 +140,11 @@ def _walk(text: str) -> list[_Row] | None:
                 i += 2
                 continue
             if (i > 0 and text[i - 1] == ">") or (i + 1 < size and text[i + 1] == ">"):
-                seg.append(ch)  # >&1 / &> 重定向，并入词
+                seg.append(ch)  # >&1 / &> redirection: merge into the word
                 word.append(ch)
                 i += 1
                 continue
-            return None  # 裸 &（后台）：不可判定
+            return None  # bare & (background): indeterminate
         if ch == "|":
             if i + 1 < size and text[i + 1] == "|":
                 finish()
@@ -162,13 +165,13 @@ def _walk(text: str) -> list[_Row] | None:
         i += 1
 
     if state != _NORMAL:
-        return None  # 未闭合引号
+        return None  # unclosed quote
     finish()
     return rows
 
 
 def _split_segments(command: str) -> list[tuple[str, str]] | None:
-    """按 Shell 分隔符切段，返回 (段文本, 前置分隔符)；不可判定时返回 None。"""
+    """Split the command on shell separators into (segment text, preceding separator); None if indeterminate."""
     rows = _walk(command)
     if rows is None:
         return None
@@ -176,7 +179,7 @@ def _split_segments(command: str) -> list[tuple[str, str]] | None:
 
 
 def _scan_words(text: str) -> list[str] | None:
-    """引号感知地切出单词（保留引号与反斜杠原件）；不可判定时返回 None。"""
+    """Split into words, quote-aware (quotes and backslashes kept verbatim); None if indeterminate."""
     rows = _walk(text)
     if rows is None or len(rows) != 1:
         return None
@@ -184,14 +187,14 @@ def _scan_words(text: str) -> list[str] | None:
 
 
 def grep_search_segments(command: str, *, include_rg: bool = True) -> list[str]:
-    """返回命令中"对文件做文本搜索"的 grep/rg 段（原文本，供提示引用）。"""
+    """Return the "text-search files" grep/rg segments in a command (raw text, for hint quoting)."""
     segments = _split_segments(command)
     if segments is None:
         return []
     hits: list[str] = []
     for text, prev_op in segments:
         if prev_op == "|":
-            continue  # 输出过滤（cmd | grep），不是代码搜索
+            continue  # output filter (cmd | grep), not a code search
         words = _scan_words(text)
         if not words:
             continue

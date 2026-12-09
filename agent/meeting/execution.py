@@ -1,4 +1,4 @@
-"""Meeting conclusion → TaskFlow execution (plan §5.2, 阶段 4).
+"""Meeting conclusion → TaskFlow execution (plan §5.2, phase 4).
 
 Turns a :class:`MeetingConclusion` into a real TaskFlow flow and dispatches it
 through the existing expert-panel machinery. All TaskFlow calls go through an

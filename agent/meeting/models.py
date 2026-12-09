@@ -74,7 +74,7 @@ class MeetingParticipant(BaseModel):
 class MeetingPhase(BaseModel):
     """One phase of the selector's execution plan (business-ordered).
 
-    ``status`` is 阶段 2's local-rollback marker: a scope change marks affected
+    ``status`` is phase 2's local-rollback marker: a scope change marks affected
     phases ``needs_rediscussion`` so the selector re-plans them instead of
     treating them as done.
     """

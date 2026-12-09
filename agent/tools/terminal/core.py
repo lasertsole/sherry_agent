@@ -232,7 +232,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         """The sandbox's write surface for this call: the session's project root.
 
         Same source as :meth:`_resolve_cwd`, so the command's cwd and its
-        writable面 are always the same directory — a project bound outside the
+        write surface is always the same directory — a project bound outside the
         repository is writable (it used to be EROFS), and the repository is NOT
         writable for a session bound elsewhere (it used to be, which made
         ``terminal`` a way around the external-path gate).

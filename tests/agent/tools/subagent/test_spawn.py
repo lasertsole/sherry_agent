@@ -443,7 +443,7 @@ class TestMaterializeAttachments:
 
 
 class TestSpawnSubagentDirect:
-    """端到端测试 spawn_subagent_direct 主流程（mock 重依赖）"""
+    """End-to-end test of the spawn_subagent_direct main flow (heavy deps mocked)"""
 
     @pytest.fixture(autouse=True)
     def _cleanup_registry(self):
