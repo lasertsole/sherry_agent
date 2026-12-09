@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import tomllib
 from pathlib import Path
 
@@ -82,11 +83,19 @@ def test_the_qq_sdk_is_bundled_for_frozen_channels():
 
 def test_the_wasmtime_native_library_is_bundled_for_frozen_plugins():
     # wasmtime resolves its native library through ctypes at import time. The
-    # freezer cannot infer that path from static imports, so "collect-all" is
-    # the only thing that puts _libwasmtime.* into _internal.
+    # freezer cannot infer that path from static imports; "collect-all" alone
+    # copies only the Python modules, so the binary needs an explicit arg.
     module = _load_build_backend()
 
     assert "wasmtime" in module.COLLECT_ALL
+
+    args = module.wasmtime_binary_args()
+    assert args
+    for flag, payload in zip(args[::2], args[1::2], strict=True):
+        source, dest = payload.rsplit(os.pathsep, 1)
+        assert flag == "--add-binary"
+        assert Path(source).name.startswith("_libwasmtime.") or Path(source).name == "_wasmtime.dll"
+        assert dest == f"wasmtime/{Path(source).parent.name}"
 
 
 def test_a_missing_version_falls_back_to_a_placeholder(tmp_path: Path, monkeypatch):

@@ -58,10 +58,9 @@ DATA = (
 
 #: Packages whose data files PyInstaller's built-in hooks miss. ``botpy`` is the
 #: QQ channel SDK imported lazily by ``plugins/channels/qq``; a frozen process
-#: cannot install it at runtime, so it must be collected here. ``wasmtime`` loads
-#: its native library (``linux-aarch64/_libwasmtime.so`` and the per-OS peers)
-#: through ctypes at import time — the freezer cannot see that path statically,
-#: and 0.1.16's first frozen tree died on the missing .so.
+#: cannot install it at runtime, so it must be collected here. ``wasmtime`` is
+#: also listed so its package data is copied, but its native library needs the
+#: explicit ``--add-binary`` below — see :func:`wasmtime_binary_args`.
 COLLECT_ALL = (
     "robyn",
     "sniffio",
@@ -137,6 +136,37 @@ def add_data_args(data: tuple[tuple[str, str], ...] = DATA, *, root: Path = ROOT
     return args
 
 
+def wasmtime_binary_args() -> list[str]:
+    """PyInstaller ``--add-binary`` args for wasmtime's ctypes-loaded library.
+
+    ``wasmtime._ffi`` builds the library path at runtime as
+    ``<package>/<sys.platform>-<machine>/<libname>`` and loads it with
+    ``cdll.LoadLibrary``. ``--collect-all wasmtime`` copies the Python modules
+    but not that native payload (observed on 0.1.16: the frozen backend died on
+    ``linux-aarch64/_libwasmtime.so``), so pin it explicitly.
+    """
+    try:
+        import wasmtime
+    except ImportError as exc:  # pragma: no cover - the build env depends on it
+        raise RuntimeError("wasmtime is required to build the backend tree") from exc
+
+    package_dir = Path(wasmtime.__file__).resolve().parent
+    libs = sorted(
+        path
+        for path in package_dir.rglob("*")
+        if path.is_file()
+        and (path.name.startswith("_libwasmtime.") or path.name == "_wasmtime.dll")
+    )
+    if not libs:
+        raise RuntimeError(f"no wasmtime native library found under {package_dir}")
+
+    args: list[str] = []
+    for lib in libs:
+        dest = Path("wasmtime") / lib.parent.relative_to(package_dir)
+        args += ["--add-binary", f"{lib}{os.pathsep}{dest}"]
+    return args
+
+
 def installer_version() -> str:
     """The version the Tauri installer reports — ``tauri.conf.json``'s ``version``.
 
@@ -195,6 +225,7 @@ def main() -> int:
         "WARN",
     ]
     args += add_data_args()
+    args += wasmtime_binary_args()
     for package in COLLECT_ALL:
         args += ["--collect-all", package]
     for package in COLLECT_SUBMODULES:

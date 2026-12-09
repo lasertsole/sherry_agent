@@ -193,7 +193,10 @@ jobs:
           import sys
 
           tree = pathlib.Path("client/src-tauri/sherry-backend/_internal")
-          hits = sorted(p for p in tree.rglob("_libwasmtime.*"))
+          hits = sorted(
+              p for p in tree.rglob("*")
+              if p.is_file() and (p.name.startswith("_libwasmtime.") or p.name == "_wasmtime.dll")
+          )
           print(f"wasmtime native library entries: {len(hits)}")
           for hit in hits[:5]:
               print(" ", hit.relative_to(tree))
