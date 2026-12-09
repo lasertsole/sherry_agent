@@ -3,7 +3,7 @@
 - 建档日期：2026-12-07
 - 状态：**待执行**
 - 前置：
-  - `计划_Gate语义化命名_GateD痕迹清理_20261207.md`（Gate 改名 + Gate D 清理必须先完成——本计划引用的 `evidence_reconciliation` 等语义化名称需要先落地；Gate E（goal_satisfaction）改名后将被本计划吸收，改名计划中 Gate E 的命名保留但标注"将被 Gate C 吸收"）
+  - ~~`计划_Gate语义化命名_GateD痕迹清理_20261207.md`~~（已完成并删除，提交 `ed60641f`：语义化名称 `evidence_reconciliation` / `goal_satisfaction` 等已落地；符号 `_evidence_gate`→`_evidence_reconciliation_gate`、`_goal_gate`→`_goal_satisfaction_gate`、`_EvidenceGateOutcome`→`_EvidenceReconciliationOutcome`，本计划引用新符号名；Gate E 的 `goal_satisfaction` 保留，待本计划吸收）
   - `计划_证据门纠正_主动对账_20261207.md`（CompletionJudge 吸收四项检查 + StepJudge 删除 + 所有 subagent 提交 handoff 必须先完成——本计划的四项检查逻辑和 handoff 提取机制依赖该计划落地）
 - 目标：Gate C（evidence_reconciliation）从"检查 evidence ledger 有无 FAIL/stale/broken"改为**两阶段门**——Phase 1 确定性四项检查 + 回归重放；Phase 2 LLM 目标判断（吸收 Gate E）。Gate E（goal_satisfaction）合并进 Gate C 后删除
 - 非目标：不改 CompletionJudge（spawn 级，前置计划已覆盖）；不改 Gate A / Gate B（DAG 完整性 / 未解决步骤，不变）
@@ -332,7 +332,7 @@ evidence ledger 的**写入方**（terminal/python_repl/wasm/文件编辑/stale 
 
 | 文件 | 改动 |
 |---|---|
-| `agent/tools/taskflow/tools/taskflow_finish.py` | `_evidence_reconciliation_gate` 重写为两阶段：Phase 1 确定性四项检查 + 回归重放；Phase 2 LLM 目标判断（吸收 Gate E 的 `_goal_gate` 逻辑）；移除 `collect_evidence_summary` 和 `reverify_flow_evidence` 调用；移除独立的 `_goal_gate` 函数 |
+| `agent/tools/taskflow/tools/taskflow_finish.py` | `_evidence_reconciliation_gate` 重写为两阶段：Phase 1 确定性四项检查 + 回归重放；Phase 2 LLM 目标判断（吸收 Gate E 的 `_goal_satisfaction_gate` 逻辑）；移除 `collect_evidence_summary` 和 `reverify_flow_evidence` 调用；移除独立的 `_goal_satisfaction_gate` 函数 |
 | `agent/tools/taskflow/evidence_collector.py` | 新增 flow 级聚合函数：`aggregate_flow_handoff(steps)` + `replay_verification_commands(success_steps, session_keys, project_root)` + `format_phase1_results()`（Phase 1 结果格式化为 Phase 2 LLM prompt 文本） |
 | `agent/tools/pub_base/regression_gate.py` | `_safe_replay` 提取为可复用函数（命令来源改为 handoff/trajectory）；移除从 evidence ledger 读命令的逻辑；重放结果不再写回 evidence ledger |
 | `config/features/agent_side/goal_gate.py` | **删除**——配置合并到 Gate C 配置（`GOAL_GATE["enabled"]` / `["min_steps"]` / `["max_result_chars"]` 迁移到 evidence_reconciliation 配置） |
@@ -343,7 +343,7 @@ evidence ledger 的**写入方**（terminal/python_repl/wasm/文件编辑/stale 
 | 文件 | 理由 |
 |---|---|
 | `config/features/agent_side/goal_gate.py` | 配置合并到 Gate C |
-| `agent/tools/taskflow/tools/taskflow_finish.py::_goal_gate` 函数 | 逻辑合并进 `_evidence_reconciliation_gate` Phase 2 |
+| `agent/tools/taskflow/tools/taskflow_finish.py::_goal_satisfaction_gate` 函数 | 逻辑合并进 `_evidence_reconciliation_gate` Phase 2 |
 | Gate E（goal_satisfaction）全部引用 | 代码、文档、wiki 中 Gate E 的引用更新为"Gate C Phase 2" |
 
 ### 不修改
