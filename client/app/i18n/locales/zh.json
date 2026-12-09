@@ -1058,7 +1058,7 @@
     "capabilities": "能力声明",
     "noCapabilities": "未声明能力（纯函数）",
     "testRun": "测试运行",
-    "argsPlaceholder": "JSON 参数，例如 {\"msg\": \"hi\"}",
+    "argsPlaceholder": "JSON 参数，例如 msg: hi",
     "running": "运行中…",
     "run": "运行",
     "invalidArgs": "参数必须是合法 JSON",

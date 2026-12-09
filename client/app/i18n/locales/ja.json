@@ -1058,7 +1058,7 @@
     "capabilities": "ケーパビリティ",
     "noCapabilities": "ケーパビリティ未宣言（純関数）",
     "testRun": "テスト実行",
-    "argsPlaceholder": "JSON 引数（例: {\"msg\": \"hi\"}）",
+    "argsPlaceholder": "JSON 引数（例: msg: hi）",
     "running": "実行中…",
     "run": "実行",
     "invalidArgs": "引数は有効な JSON である必要があります",

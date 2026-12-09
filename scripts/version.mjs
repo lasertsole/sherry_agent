@@ -95,14 +95,16 @@ function withCargoVersion(text, version) {
 }
 
 function lockVersion(text, name) {
-  const pattern = new RegExp(`^name = "${escapeRegExp(name)}"\\nversion = "([^"]+)"`, 'm');
+  // Windows checkouts may rewrite Cargo.lock to CRLF (core.autocrlf=true).
+  const pattern = new RegExp(`^name = "${escapeRegExp(name)}"\\r?\\nversion = "([^"]+)"`, 'm');
   const match = text.match(pattern);
   if (!match) die(`Cargo.lock has no package named ${name}`);
   return match[1];
 }
 
 function withLockVersion(text, name, version) {
-  const pattern = new RegExp(`(^name = "${escapeRegExp(name)}"\\nversion = ")[^"]+(")`, 'm');
+  // Keep the matched line ending intact so a CRLF checkout stays byte-stable.
+  const pattern = new RegExp(`(^name = "${escapeRegExp(name)}"\\r?\\nversion = ")[^"]+(")`, 'm');
   if (!pattern.test(text)) die(`Cargo.lock has no package named ${name}`);
   return text.replace(pattern, `$1${version}$2`);
 }
