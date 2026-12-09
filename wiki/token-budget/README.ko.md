@@ -22,7 +22,7 @@ USD 상한(`StateKey.TOKEN_BUDGET_USD_CAP`)을 **선택적으로 활성화**하�
 - `PUT /sessions/budget`으로 상한 설정(`null` 해제, `0` 무제한). 턴 실행 중
   변경은 `TOKEN_BUDGET_CAP_PENDING`에 PARK되고 턴 경계에서 promote됩니다
   (thinking/model 제어와 동일).
-- `GET /sessions/budget`은 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...턴 필드}`을
+- `GET /sessions/budget`은 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...턴 필드}`을
   반환합니다. `cap`은 다음 턴에 실제로 적용되는 상한(상속된 기본값 포함),
   `session_cap`은 세션 자체의 선택(`null` = 설정한 적 없음, `0` = 명시적 무제한),
   `inherited`는 `default_cap`을 상속 중인지 여부입니다.
@@ -70,9 +70,17 @@ USD 상한(`StateKey.TOKEN_BUDGET_USD_CAP`)을 **선택적으로 활성화**하�
 
 ## 💵 USD 하드 상한
 
+USD 차원은 **기본적으로 꺼져** 있으며 두 단계의 활성화가 필요합니다:
+`sherry.jsonc`의 앱 수준 마스터 스위치 `TOKEN_BUDGET_USD_ENABLED`
+(메뉴 → 시스템 설정 → 앱 구성, 이후 백엔드 재시작)와 세션 단위 상한입니다.
+스위치가 꺼진 동안은 세션이 무엇을 저장했든 USD 차단이 작동하지 않아
+기본 설치는 token 전용 동작을 유지합니다. `GET /sessions/budget`은
+`usd_enabled: false`와 꺼진 `usd_cap`을 보고하며, 저장값은
+`session_usd_cap`에 남아 스위치를 다시 켤 때 복원됩니다.
+
 `StateKey.TOKEN_BUDGET_USD_CAP`은 누적 추정 비용(`TOKEN_BUDGET_COST`)에 대한
-선택적 **세션 단위** 상한입니다. 선택 활성화이며 앱 설정 기본값은 없습니다:
-`null`/`0`은 USD 차단 없음, `>0`은 그 달러액으로 상한을 둡니다.
+선택적 **세션 단위** 상한입니다. 스위치가 켜진 경우 `null`/`0`은 USD 차단 없음,
+`>0`은 그 달러액으로 상한을 둡니다.
 `TOKEN_BUDGET_COST >= usd_cap`이 되면 `TokenBudget`은
 `[SYSTEM] USD budget exhausted` 메시지로 다음 모델 호출을 차단하고
 `TOKEN_BUDGET_USD_LIMITED`를 래치합니다(초기화, 상한 변경, promote 시 해제).

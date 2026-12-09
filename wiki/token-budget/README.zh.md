@@ -21,7 +21,7 @@ model call，不再请求 provider。该 turn 以“请总结”的提示结束�
 - `PUT /sessions/budget` 设置上限（`null` 清除，`0` 表示不限）。turn 运行中
   的修改会 PARK 到 `TOKEN_BUDGET_CAP_PENDING`，在 turn 边界 promote——与
   thinking/model 控件相同。
-- `GET /sessions/budget` 返回 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn 字段}`：
+- `GET /sessions/budget` 返回 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn 字段}`：
   `cap` 是下一回合真正生效的上限（含继承来的默认值），`session_cap` 是会话自己的
   选择（`null` 表示从未设置，`0` 表示显式不限），`inherited` 表示是否正在使用
   `default_cap`。
@@ -66,8 +66,14 @@ model call，不再请求 provider。该 turn 以“请总结”的提示结束�
 
 ## 💵 USD 硬上限
 
+USD 维度**默认关闭**，需要两级启用：应用级总开关 `sherry.jsonc` 里的
+`TOKEN_BUDGET_USD_ENABLED`（菜单 → 系统设置 → 应用配置，然后重启后端）以及
+会话级上限。开关关闭时，无论会话存了什么值都不执行 USD 熔断——未动过的安装
+保持纯 token 行为，`GET /sessions/budget` 报告 `usd_enabled: false` 且
+`usd_cap` 显示为关闭（存储值保留在 `session_usd_cap`，供开关重新打开时恢复）。
+
 `StateKey.TOKEN_BUDGET_USD_CAP` 是可选的**会话级**累计估算花费
-（`TOKEN_BUDGET_COST`）上限。它是选择启用的——没有应用配置默认值：`null`/`0`
+（`TOKEN_BUDGET_COST`）上限。在开关开启的前提下，`null`/`0`
 表示不启用 USD 熔断，`>0` 则以该美元数封顶。当
 `TOKEN_BUDGET_COST >= usd_cap` 时，`TokenBudget` 用
 `[SYSTEM] USD budget exhausted` 消息短路下一次 model call，并锁存

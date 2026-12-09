@@ -95,9 +95,26 @@ def default_turn_cap() -> int:
         return 0
 
 
+@lru_cache(maxsize=1)
+def usd_cap_enabled() -> bool:
+    """Whether the USD-cap dimension is enabled at the APP level.
+
+    OFF by default: an untouched install never enforces a USD cap even if a
+    session carries one. The operator flips it in System Config → App Config;
+    like the other token-budget defaults it is cached per process (sherry.jsonc
+    applies after a restart).
+    """
+    try:
+        from config.sherry_settings import load_sherry_settings
+
+        return bool(load_sherry_settings().get("TOKEN_BUDGET_USD_ENABLED", False))
+    except Exception:  # noqa: BLE001 - a broken setting must never block a model call
+        return False
+
+
 def clear_default_token_cap_cache() -> None:
     """Forget the cached defaults (tests, and any future live-reload path)."""
-    for function in (default_token_cap, default_turn_cap):
+    for function in (default_token_cap, default_turn_cap, usd_cap_enabled):
         clear = getattr(function, "cache_clear", None)
         if callable(clear):
             clear()
@@ -122,10 +139,14 @@ def effective_cap(session_id: str) -> int:
 def effective_usd_cap(session_id: str) -> float:
     """The USD cap in force for one session (0 = no USD cap).
 
-    Unlike the token cap there is no app-config USD default: a USD cap is an
-    explicit per-session safety fence, opt-in through ``PUT /sessions/budget``.
-    An absent/0 value is a pure pass-through for the USD dimension.
+    TWO conditions must hold: the app-level switch (``TOKEN_BUDGET_USD_ENABLED``
+    in sherry.jsonc, OFF by default) AND a session cap set through
+    ``PUT /sessions/budget``. With the switch off this returns 0, so every USD
+    check is a pass-through no matter what the session stored — an untouched
+    install keeps the token-only behaviour.
     """
+    if not usd_cap_enabled():
+        return 0.0
     raw = _read_state(session_id, StateKey.TOKEN_BUDGET_USD_CAP, None)
     if raw is None:
         return 0.0

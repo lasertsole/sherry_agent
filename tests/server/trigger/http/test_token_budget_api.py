@@ -83,6 +83,9 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     monkeypatch.setattr(
         "server.service.input_queue_service.get_default_queue", lambda: _FakeQueue()
     )
+    # App-level USD switch on so the session USD cap is enforced/reported.
+    monkeypatch.setattr(budget_core, "usd_cap_enabled", lambda: True)
+    monkeypatch.setattr("server.service.token_budget_service.usd_cap_enabled", lambda: True)
     budget_core.reset_budget_notice(SESSION)
     return mem, db
 

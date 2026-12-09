@@ -975,6 +975,8 @@ export interface TokenBudgetState {
   cost: number;
   limited: boolean;
   pending: boolean;
+  /** App-level master switch for the USD cap (System Config → App Config). */
+  usd_enabled: boolean;
   /** The USD cap enforced on the next turn; null = no USD cap. */
   usd_cap: number | null;
   /** The session's OWN USD cap: null/0 = off, >0 = cap. */
@@ -1023,6 +1025,7 @@ function toTokenBudgetState(res: Partial<TokenBudgetState> | null): TokenBudgetS
     cost: Number(res?.cost ?? 0),
     limited: res?.limited === true,
     pending: res?.pending === true,
+    usd_enabled: res?.usd_enabled === true,
     usd_cap: typeof usdCap === 'number' ? usdCap : null,
     session_usd_cap: typeof sessionUsdCap === 'number' ? sessionUsdCap : null,
     usd_limited: res?.usd_limited === true,

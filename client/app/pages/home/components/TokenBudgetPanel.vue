@@ -74,7 +74,8 @@
           class="h-1.5" />
 
         <!-- USD hard cap: an optional safety fence on estimated spend, layered
-             on top of the token cap (whichever is reached first wins). -->
+             on top of the token cap (whichever is reached first wins). The
+             whole dimension is gated by the app-level master switch. -->
         <div class="flex flex-col gap-1 border-t border-gray-100 dark:border-gray-800 pt-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
@@ -91,34 +92,42 @@
                 severity="danger" />
             </span>
           </div>
-          <div class="flex items-center gap-2">
-            <ToggleSwitch
-              v-model="usdUnlimited"
-              :aria-label="t('budget.usdUnlimited')" />
-            <span class="text-xs text-gray-600 dark:text-gray-300">{{ t('budget.usdUnlimited') }}</span>
-          </div>
-          <div
-            v-if="!usdUnlimited"
-            class="flex flex-col gap-1">
-            <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('budget.usdCap') }}</label>
-            <InputNumber
-              v-model="usdCapInput"
-              :min="0"
-              :min-fraction-digits="2"
-              :max-fraction-digits="4"
-              :use-grouping="false"
-              class="w-full"
-              :placeholder="t('budget.usdCapPlaceholder')" />
-            <small class="text-xs text-gray-400">{{ t('budget.usdCapHint') }}</small>
-          </div>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-            <span>{{ t('budget.usdUsed', { used: formatCost(state?.cost ?? 0), cap: usdCapLabel }) }}</span>
-          </div>
-          <ProgressBar
-            v-if="state?.usd_cap"
-            :value="usdPercent"
-            :show-value="false"
-            class="h-1.5" />
+          <template v-if="state?.usd_enabled">
+            <div class="flex items-center gap-2">
+              <ToggleSwitch
+                v-model="usdUnlimited"
+                :aria-label="t('budget.usdUnlimited')" />
+              <span class="text-xs text-gray-600 dark:text-gray-300">{{ t('budget.usdUnlimited') }}</span>
+            </div>
+            <div
+              v-if="!usdUnlimited"
+              class="flex flex-col gap-1">
+              <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('budget.usdCap') }}</label>
+              <InputNumber
+                v-model="usdCapInput"
+                :min="0"
+                :min-fraction-digits="2"
+                :max-fraction-digits="4"
+                :use-grouping="false"
+                class="w-full"
+                :placeholder="t('budget.usdCapPlaceholder')" />
+              <small class="text-xs text-gray-400">{{ t('budget.usdCapHint') }}</small>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+              <span>{{ t('budget.usdUsed', { used: formatCost(state?.cost ?? 0), cap: usdCapLabel }) }}</span>
+            </div>
+            <ProgressBar
+              v-if="state?.usd_cap"
+              :value="usdPercent"
+              :show-value="false"
+              class="h-1.5" />
+          </template>
+          <small
+            v-else
+            class="text-xs text-gray-400 dark:text-gray-500"
+            data-test="usd-disabled-hint">
+            {{ t('budget.usdDisabledHint') }}
+          </small>
         </div>
       </div>
 
@@ -386,14 +395,21 @@ const saveCap = async () => {
       cap = value;
     }
   }
-  let usdCap = 0;
-  if (!usdUnlimited.value) {
-    const value = usdCapInput.value;
-    if (value === null || value <= 0) {
-      usdUnlimited.value = true;
-    } else {
-      usdCap = value;
+  // Only write the USD cap when the app-level switch is on. While off the
+  // field is hidden and we must NOT send 0 — that would erase a stored cap the
+  // user may want back after re-enabling the switch.
+  let usdCapArg: number | null | undefined;
+  if (state.value?.usd_enabled) {
+    let usdCap = 0;
+    if (!usdUnlimited.value) {
+      const value = usdCapInput.value;
+      if (value === null || value <= 0) {
+        usdUnlimited.value = true;
+      } else {
+        usdCap = value;
+      }
     }
+    usdCapArg = usdCap;
   }
   let turnCap = 0;
   if (!turnUnlimited.value) {
@@ -410,7 +426,7 @@ const saveCap = async () => {
   busy.value = true;
   loadError.value = '';
   try {
-    await setTokenBudgetCap(sessionId, cap, turnCap, usdCap);
+    await setTokenBudgetCap(sessionId, cap, turnCap, usdCapArg);
     await load();
   } catch (e) {
     logUtil.e('[TokenBudgetPanel] Failed to save budget:', e);
@@ -459,6 +475,7 @@ onMounted(() => {
       "usdCap": "USD 上限",
       "usdCapPlaceholder": "例如 5.00",
       "usdCapHint": "按估算费用计算，跨回合累计；与 Token 上限二者谁先达到即先生效。0 或留空即不限制。",
+      "usdDisabledHint": "USD 费用上限未启用：请到「菜单 → 系统设置 → 应用配置」开启「启用 USD 费用上限」并重启后端后即可在此设置。",
       "usdUsed": "已用 {used} / {cap}",
       "unlimited": "不限制",
       "unlimitedShort": "不限制",
@@ -505,6 +522,7 @@ onMounted(() => {
       "usdCap": "USD cap",
       "usdCapPlaceholder": "e.g. 5.00",
       "usdCapHint": "Based on estimated cost, accumulated across turns; whichever of the USD and token caps is hit first wins. 0 or empty means unlimited.",
+      "usdDisabledHint": "USD spend cap is disabled. Enable “Enable USD spend cap” under Menu → System Config → App Config and restart the backend to set it here.",
       "usdUsed": "Used {used} / {cap}",
       "unlimited": "Unlimited",
       "unlimitedShort": "Unlimited",
@@ -551,6 +569,7 @@ onMounted(() => {
       "usdCap": "USD 上限",
       "usdCapPlaceholder": "例: 5.00",
       "usdCapHint": "推定費用に基づきターンをまたって累積します。USD 上限と Token 上限のどちらかに先に達した方が適用されます。0 または空欄で無制限。",
+      "usdDisabledHint": "USD 費用上限は無効です。「メニュー → システム設定 → アプリ構成」の「USD 費用上限を有効化」をオンにしてバックエンドを再起動すると、ここで設定できます。",
       "usdUsed": "使用済み {used} / {cap}",
       "unlimited": "無制限",
       "unlimitedShort": "無制限",
@@ -597,6 +616,7 @@ onMounted(() => {
       "usdCap": "USD 상한",
       "usdCapPlaceholder": "예: 5.00",
       "usdCapHint": "예상 비용을 기준으로 턴마다 누적합니다. USD 상한과 Token 상한 중 먼저 도달하는 쪽이 적용됩니다. 0 또는 비우면 무제한입니다.",
+      "usdDisabledHint": "USD 비용 상한이 꺼져 있습니다. 「메뉴 → 시스템 설정 → 앱 구성」에서 「USD 비용 상한 활성화」를 켜고 백엔드를 재시작하면 여기에서 설정할 수 있습니다.",
       "usdUsed": "사용 {used} / {cap}",
       "unlimited": "무제한",
       "unlimitedShort": "무제한",

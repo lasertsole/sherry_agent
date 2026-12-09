@@ -844,6 +844,7 @@ const sherryHasChanges = computed(() =>
 const SHERRY_ENTRY_SLUGS: Record<string, string> = {
   TOOL_CALL_TIMEOUT_MINUTES: 'toolCallTimeout',
   TOKEN_BUDGET_DEFAULT_CAP: 'tokenBudgetDefaultCap',
+  TOKEN_BUDGET_USD_ENABLED: 'tokenBudgetUsdEnabled',
   LOG_LEVEL: 'logLevel',
   project_dir: 'projectDir',
   WORKSPACE_TEMPLATE_LANG: 'workspaceTemplateLang',
@@ -1338,6 +1339,10 @@ onBeforeUnmount(onHide);
             "label": "默认 Token 上限",
             "hint": "新建或未单独设置的会话继承此上限；0 表示不限制。会话自己的设置优先。"
           },
+          "tokenBudgetUsdEnabled": {
+            "label": "启用 USD 费用上限",
+            "hint": "总开关，默认关闭。开启并重启后端后，会话「Token 预算」面板里的 USD 上限才会生效并熔断估算费用；关闭时即使会话设了上限也不生效。"
+          },
           "logLevel": {
             "label": "日志级别",
             "hint": "控制台与信息日志的输出级别：TRACE / DEBUG / INFO / SUCCESS / WARNING / ERROR / CRITICAL。"
@@ -1648,6 +1653,10 @@ onBeforeUnmount(onHide);
           "tokenBudgetDefaultCap": {
             "label": "Default token cap",
             "hint": "Conversations with no cap of their own inherit this. 0 means unlimited; a conversation’s own setting wins."
+          },
+          "tokenBudgetUsdEnabled": {
+            "label": "Enable USD spend cap",
+            "hint": "Master switch, OFF by default. After enabling and restarting the backend, a session’s USD cap in the Token Budget panel fences its estimated cost; while off, a stored cap has no effect."
           },
           "logLevel": {
             "label": "Log level",
@@ -1975,6 +1984,10 @@ onBeforeUnmount(onHide);
             "label": "既定の Token 上限",
             "hint": "独自の上限を設定していないセッションはこの値を使います。0 は無制限。セッション側の設定が優先されます。"
           },
+          "tokenBudgetUsdEnabled": {
+            "label": "USD 費用上限を有効化",
+            "hint": "マスタースイッチ、既定はオフ。有効化してバックエンドを再起動すると、セッションの「Token 予算」パネルの USD 上限が推定費用を上限で停止します。オフの間は設定済みの上限も無効です。"
+          },
           "logLevel": {
             "label": "ログ レベル",
             "hint": "コンソールと情報ログの出力レベル: TRACE / DEBUG / INFO / SUCCESS / WARNING / ERROR / CRITICAL。"
@@ -2300,6 +2313,10 @@ onBeforeUnmount(onHide);
           "tokenBudgetDefaultCap": {
             "label": "기본 Token 상한",
             "hint": "자체 상한이 없는 세션이 이 값을 따릅니다. 0 은 무제한이며, 세션 설정이 우선합니다."
+          },
+          "tokenBudgetUsdEnabled": {
+            "label": "USD 비용 상한 활성화",
+            "hint": "마스터 스위치, 기본은 꺼짐. 활성화하고 백엔드를 재시작하면 세션의 「Token 예산」 패널 USD 상한이 예상 비용을 차단합니다. 꺼진 동안은 저장된 상한도 적용되지 않습니다."
           },
           "logLevel": {
             "label": "로그 수준",

@@ -45,6 +45,9 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     mem, db = _FakeRegister(), _FakeRegister()
     monkeypatch.setattr(budget_core, "state_register_mem", mem)
     monkeypatch.setattr(budget_core, "state_register_db", db)
+    # USD tests need the app-level switch on; with no session USD cap set the
+    # token tests are unaffected by it.
+    monkeypatch.setattr(budget_core, "usd_cap_enabled", lambda: True)
     budget_core.reset_budget_notice(SESSION)
     return mem, db
 
@@ -633,6 +636,31 @@ async def test_token_cap_wins_when_both_reached(registers, events):
 
     assert "Token budget exhausted" in result.content
     assert called == []
+
+
+@pytest.mark.asyncio
+async def test_app_switch_off_disables_usd_cap_even_with_a_session_cap(
+    registers, events, monkeypatch: pytest.MonkeyPatch
+):
+    """With TOKEN_BUDGET_USD_ENABLED off, a stored session cap is inert."""
+    mem, _db = registers
+    monkeypatch.setattr(budget_core, "usd_cap_enabled", lambda: False)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 0.01)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_COST, 5.0)
+    assert budget_core.effective_usd_cap(SESSION) == 0.0
+
+    called: list[bool] = []
+
+    async def handler(_request):
+        called.append(True)
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 1.0})
+
+    result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
+
+    assert as_any(result).content == "ok", "USD cap is off: no budget message"
+    assert called == [True]
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is None
+    assert all(event[2].get("scope") != "usd" for event in events)
 
 
 @pytest.mark.asyncio

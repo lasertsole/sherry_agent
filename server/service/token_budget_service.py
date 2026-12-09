@@ -15,7 +15,11 @@ parked cap is promoted at the turn boundary.
 
 from typing import Any
 
-from agent.middlewares.token_budget import default_token_cap, default_turn_cap
+from agent.middlewares.token_budget import (
+    default_token_cap,
+    default_turn_cap,
+    usd_cap_enabled,
+)
 from config.features import MODEL_PRICING
 from pub.func.validator import is_safe_session_id
 from runtime import StateKey
@@ -38,10 +42,14 @@ def get_token_budget_state(session_id: str) -> dict[str, Any]:
       ``None`` = never set (inherits), ``0`` = explicitly unlimited, ``>0`` = a cap.
     * ``default_cap`` / ``default_turn_cap`` — the app-config defaults.
     * ``used`` / ``cost`` / ``limited`` — SESSION totals (main + children).
-    * ``usd_cap`` — the USD cap enforced on the next turn, ``None`` when off.
-      ``session_usd_cap`` is the session's OWN value (``None``/``0`` = off);
-      ``usd_limited`` is its exhausted latch; ``usd_pending`` reports a parked
-      change; ``usd_warn_threshold`` is the shared fraction for the warning.
+    * ``usd_enabled`` — the APP-level master switch (``TOKEN_BUDGET_USD_ENABLED``,
+      OFF by default). While off, ``usd_cap``/``usd_limited`` report as off even
+      if the session stored a cap; ``session_usd_cap`` keeps that stored value.
+    * ``usd_cap`` — the USD cap ENFORCED on the next turn (gated by the switch),
+      ``None`` when off. ``session_usd_cap`` is the session's OWN value
+      (``None``/``0`` = off); ``usd_limited`` is its gated exhausted latch;
+      ``usd_pending`` reports a parked change; ``usd_warn_threshold`` is the
+      shared fraction for the warning.
     * ``turn_used`` / ``turn_main_used`` / ``turn_child_used`` / ``turn_cost`` /
       ``turn_limited`` — the CURRENT turn's totals (main + all descendants).
     * ``pending`` / ``turn_pending`` report parked token-cap changes.
@@ -70,6 +78,7 @@ def get_token_budget_state(session_id: str) -> dict[str, Any]:
     )
     live_usd_cap = kv.read_value(session_id, StateKey.TOKEN_BUDGET_USD_CAP)
     session_usd_cap = usd_parked_value if usd_parked else live_usd_cap
+    usd_enabled = usd_cap_enabled()
     usd_limited = bool(kv.read_value(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED) or False)
     turn_used = kv.read_value(session_id, StateKey.TOKEN_BUDGET_TURN_USED) or 0
     turn_main_used = kv.read_value(session_id, StateKey.TOKEN_BUDGET_TURN_MAIN_USED) or 0
@@ -86,9 +95,13 @@ def get_token_budget_state(session_id: str) -> dict[str, Any]:
         "cost": round(float(cost), 6),
         "limited": limited,
         "pending": parked,
-        "usd_cap": float(session_usd_cap) if session_usd_cap else None,
+        # effective USD fields are gated by the app-level switch so the panel
+        # shows no active USD fence until the operator enables it; the session's
+        # OWN value is still reported so it survives a switch-off/on.
+        "usd_enabled": usd_enabled,
+        "usd_cap": float(session_usd_cap) if usd_enabled and session_usd_cap else None,
         "session_usd_cap": float(session_usd_cap) if session_usd_cap is not None else None,
-        "usd_limited": usd_limited,
+        "usd_limited": usd_enabled and usd_limited,
         "usd_pending": usd_parked,
         "usd_warn_threshold": float(MODEL_PRICING["budget_warn_threshold"]),
         "turn_cap": effective_turn if effective_turn > 0 else None,

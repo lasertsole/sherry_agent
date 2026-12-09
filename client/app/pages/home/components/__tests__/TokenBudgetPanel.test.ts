@@ -60,6 +60,7 @@ const state = {
   cost: 0.1234,
   limited: false,
   pending: false,
+  usd_enabled: true,
   usd_cap: null,
   session_usd_cap: null,
   usd_limited: false,
@@ -249,5 +250,23 @@ describe('TokenBudgetPanel', () => {
     const wrapper = await mountPanel();
 
     expect(wrapper.text()).toContain('费用已达上限');
+  });
+
+  it('hides the USD controls and does not write a USD cap while the app switch is off', async () => {
+    budgetApi.fetchTokenBudget.mockResolvedValue({
+      ...state,
+      usd_enabled: false,
+      session_usd_cap: 3,
+      cost: 2.15
+    });
+    const wrapper = await mountPanel();
+    const vm = wrapper.vm as unknown as PanelVm;
+
+    expect(wrapper.find('[data-test="usd-disabled-hint"]').exists()).toBe(true);
+    expect(wrapper.text()).toContain('系统设置');
+
+    await vm.saveCap();
+    // No 4th argument: a stored session USD cap must not be erased while off.
+    expect(budgetApi.setTokenBudgetCap).toHaveBeenCalledWith('s1', 1_000_000, 0, undefined);
   });
 });

@@ -22,7 +22,7 @@ USD 上限（`StateKey.TOKEN_BUDGET_USD_CAP`）を** opted-in で有効化**す�
 - `PUT /sessions/budget` で上限を設定（`null` で解除、`0` は無制限）。ターン
   実行中の変更は `TOKEN_BUDGET_CAP_PENDING` に PARK され、ターン境界で
   promote されます（thinking/model コントロールと同じ）。
-- `GET /sessions/budget` は `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn フィールド}`
+- `GET /sessions/budget` は `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn フィールド}`
   を返します。`cap` は次のターンに実際に適用される上限（継承した既定値を含む）、
   `session_cap` はセッション自身の選択（`null` は未設定、`0` は明示的な無制限）、
   `inherited` は `default_cap` を継承しているかどうかです。
@@ -65,14 +65,22 @@ key/value エディタでも扱えます。既存ファイルに表がなけれ�
 4. 最後に表の `_default`（表自体が使えない場合は `input $0.5/M` /
    `output $1.5/M`）。
 
-既定では上限は token のみで判定し、推定値は表示のみで熔断には使われません。
+既定では上限は token のみで判定し、推定値は表示のみで停止判定には使われません。
 USD 上限を有効化したセッションは異なります（下記参照）。
 
 ## 💵 USD ハード上限
 
+USD 次元は**既定でオフ**で、2 段の有効化が必要です：`sherry.jsonc` のアプリ級
+マスタースイッチ `TOKEN_BUDGET_USD_ENABLED`（メニュー → システム設定 →
+アプリ構成、その後バックエンド再起動）と、セッション単位の上限です。
+スイッチがオフの間はセッションが何を保存していても USD 停止は働かず、
+未変更のインストールは token のみの動作を保ちます。`GET /sessions/budget` は
+`usd_enabled: false` と `usd_cap` オフを返し、保存値は
+`session_usd_cap` に残ってスイッチを再オンしたときに復元されます。
+
 `StateKey.TOKEN_BUDGET_USD_CAP` は累積推定コスト（`TOKEN_BUDGET_COST`）に
-対する任意の**セッション単位**上限です。opt-in で、アプリ設定の既定値は
-ありません：`null`/`0` は USD 熔断なし、`>0` はその米ドル額で上限をかけます。
+対する任意の**セッション単位**上限です。スイッチがオンのとき、`null`/`0`
+は USD 上限なし、`>0` はその米ドル額で上限をかけます。
 `TOKEN_BUDGET_COST >= usd_cap` になると `TokenBudget` は
 `[SYSTEM] USD budget exhausted` メッセージで次のモデル呼び出しを短絡し、
 `TOKEN_BUDGET_USD_LIMITED` をラッチします（リセット、上限変更、promote 時に解除）。

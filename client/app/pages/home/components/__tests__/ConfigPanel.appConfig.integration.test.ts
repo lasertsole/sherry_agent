@@ -12,6 +12,7 @@ const sherryState = vi.hoisted(() => ({
   entries: [
     { key: 'TOOL_CALL_TIMEOUT_MINUTES', value: '9', default: '5', value_edited: false },
     { key: 'TOKEN_BUDGET_DEFAULT_CAP', value: '0', default: '0', value_edited: false },
+    { key: 'TOKEN_BUDGET_USD_ENABLED', value: 'false', default: 'false', value_edited: false },
     { key: 'LOG_LEVEL', value: 'DEBUG', default: 'INFO', value_edited: false },
     { key: 'heartbeat.enabled', value: 'true', default: 'false', value_edited: false },
     // A key the panel does not know yet: raw-key label, no hint.
@@ -81,6 +82,10 @@ describe('ConfigPanel App Config tab', () => {
     expect(cap.text()).toContain('默认 Token 上限');
     expect(cap.text()).toContain('0 表示不限制');
 
+    const usdSwitch = wrapper.get('[data-test="sherry-entry-TOKEN_BUDGET_USD_ENABLED"]');
+    expect(usdSwitch.text()).toContain('启用 USD 费用上限');
+    expect(usdSwitch.text()).toContain('总开关，默认关闭');
+
     const logLevel = wrapper.get('[data-test="sherry-entry-LOG_LEVEL"]');
     expect(logLevel.text()).toContain('日志级别');
     expect(logLevel.text()).toContain('TRACE / DEBUG');
@@ -102,6 +107,7 @@ describe('ConfigPanel App Config tab', () => {
     expect(valueOf('LOG_LEVEL')).toBe('INFO');
     expect(valueOf('heartbeat.enabled')).toBe('false');
     expect(valueOf('TOKEN_BUDGET_DEFAULT_CAP')).toBe('0');
+    expect(valueOf('TOKEN_BUDGET_USD_ENABLED')).toBe('false');
     // Already at its default: the entry's value did not change.
     expect(valueOf('FUTURE_KEY')).toBe('x');
   });

@@ -142,8 +142,12 @@ return a terminal `AIMessage` WITHOUT calling the provider (the turn ends with a
 summary request); whichever cap is reached first wins. After a normal response
 it accumulates the provider-reported `usage_metadata` into `TOKEN_BUDGET_USED`
 (exact) and `TOKEN_BUDGET_COST` (estimated USD), dual-written to the mem + DB
-registers so a restart does not lose the counters. The USD cap is opt-in with no
-app-config default (`null`/`0` = off) and latches `TOKEN_BUDGET_USD_LIMITED`.
+registers so a restart does not lose the counters. The USD cap is a TWO-level
+opt-in: the app-level master switch `TOKEN_BUDGET_USD_ENABLED` (`sherry.jsonc`,
+default `false`) must be turned on in the UI (Menu → System Config → App Config)
+and the backend restarted, AND a session USD cap must be set. With the switch OFF
+`effective_usd_cap()` returns `0` and every USD check is a pass-through regardless
+of any stored session cap. When tripped it latches `TOKEN_BUDGET_USD_LIMITED`.
 Both caps' park twins (`TOKEN_BUDGET_CAP_PENDING`, `TOKEN_BUDGET_USD_CAP_PENDING`)
 use the same busy → park / turn-end promote rule as the thinking/model controls;
 `POST /sessions/budget/reset` clears USED/COST/LIMITED (token and USD) and the
@@ -205,14 +209,19 @@ existing `.models` gains it on import). Lookup order is provider-returned cost
 table → the local litellm cache (`src/data/litellm_prices.json`, gitignored,
 refreshed by `scripts/sync_litellm_prices.py`) → the table's `_default`
 (`config/features/infra_side/model_pricing.py::resolve_model_pricing`). By
-default the cap uses tokens only and the cost is an estimate for display — but
-a session that opts into `TOKEN_BUDGET_USD_CAP` makes that estimate drive a hard
-fence too. `ChildTokenBudget` attributes a child's cost to the ROOT parent, so
+default the cap uses tokens only and the cost is an estimate for display. The
+USD dimension is **OFF by default** and needs TWO opt-ins: the app-level master
+switch `TOKEN_BUDGET_USD_ENABLED` in `sherry.jsonc` (System Config → App Config,
+then restart — `usd_cap_enabled()` in core caches it per process) AND a session
+cap `TOKEN_BUDGET_USD_CAP`. With the switch off, `effective_usd_cap()` returns 0
+so every USD check is a pass-through; `session_usd_cap` still reports the stored
+value so it survives a switch-off/on. Only with both on does the estimate drive a
+hard fence. `ChildTokenBudget` attributes a child's cost to the ROOT parent, so
 nested subagents are covered by the parent's USD cap. A `budget_warning` event
 fires once per dimension at `MODEL_PRICING["budget_warn_threshold"]` (0.80) and
 a `budget_limited` event fires once when a cap is first reached; both are
 best-effort WS pushes, and the USD events carry `scope: "usd"`. Warning latches
 (`_WARNED`, `_USD_WARNED`, `_TURN_WARNED`) are per-dimension and cleared by
 `reset_budget_notice`. `GET /sessions/budget` reports
-`{cap, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited,
-usd_pending, usd_warn_threshold}`.
+`{cap, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap,
+usd_limited, usd_pending, usd_warn_threshold}`.

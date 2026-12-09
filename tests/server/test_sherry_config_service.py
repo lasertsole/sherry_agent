@@ -17,6 +17,9 @@ SAMPLE = """// app settings
   // default per-turn cap (0 = unlimited)
   "TOKEN_BUDGET_DEFAULT_TURN_CAP": 0,
 
+  // master switch for the per-session USD hard cap (off by default)
+  "TOKEN_BUDGET_USD_ENABLED": false,
+
   "LOG_LEVEL": "INFO",
 
   "project_dir": "",

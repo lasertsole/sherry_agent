@@ -23,7 +23,7 @@ short-circuits the call. See [USD hard cap](#-usd-hard-cap) below.
   A change made while a turn is running is PARKED
   (`TOKEN_BUDGET_CAP_PENDING`) and promoted at the turn boundary, exactly like
   the thinking/model controls.
-- `GET /sessions/budget` returns `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn fields}`:
+- `GET /sessions/budget` returns `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_enabled, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...turn fields}`:
   `cap` is what is ENFORCED next turn (an inherited default included),
   `session_cap` is the session's own choice (`null` = it never set one, `0` =
   explicitly unlimited), and `inherited` says whether `default_cap` applies.
@@ -73,9 +73,17 @@ not enforce anything. A session that opts into a USD cap changes that (below).
 
 ## 💵 USD hard cap
 
+The USD dimension is **OFF by default** and needs TWO opt-ins: the app-level
+master switch `TOKEN_BUDGET_USD_ENABLED` in `sherry.jsonc` (System Config → App
+Config, then restart the backend) AND a per-session cap. With the switch off,
+no USD cap is enforced no matter what a session stored — an untouched install
+keeps the token-only behaviour, and `GET /sessions/budget` reports
+`usd_enabled: false` with `usd_cap` shown as off (the stored value is kept in
+`session_usd_cap` for when the switch is turned back on).
+
 `StateKey.TOKEN_BUDGET_USD_CAP` is an optional SESSION cap on the accumulated
-estimated cost (`TOKEN_BUDGET_COST`). It is opt-in — there is no app-config
-default: `null`/`0` means no USD fence, `>0` caps the spend in USD. When
+estimated cost (`TOKEN_BUDGET_COST`). Given the switch is on, `null`/`0` means
+no USD fence and `>0` caps the spend in USD. When
 `TOKEN_BUDGET_COST >= usd_cap`, `TokenBudget` short-circuits the next model call
 with a `[SYSTEM] USD budget exhausted` message and latches
 `TOKEN_BUDGET_USD_LIMITED` (cleared on reset, on a cap change, or at promotion).
