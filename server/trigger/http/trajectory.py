@@ -8,7 +8,7 @@ stream's frame projector; this route is how a pane reads a turn's timeline back:
 from loguru import logger
 from pub.func.validator import is_safe_session_id
 
-from server.service.trajectory_store import get_trajectory_store
+from server.service.stream.trajectory import get_trajectory_store
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request as _bad_request
 from server.trigger.http.helpers import ok as _ok

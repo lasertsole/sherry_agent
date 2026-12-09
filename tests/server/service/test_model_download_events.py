@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from server.service import model_download_events as events
+from server.service.models import download_events as events
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
 

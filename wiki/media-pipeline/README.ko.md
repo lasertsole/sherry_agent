@@ -67,7 +67,7 @@ PNG 후보가 들어가는 한 JPEG로 바꾸지 않으므로 일반 경로에�
 
 ### 🔌 연결 지점
 
-- `server/service/messages.py::_get_content_list`는 `data:` URL을 만들기 전에 `image_base64_list`와 `image_bytes_list`를 압축합니다.
+- `server/service/stream/messages.py::_get_content_list`는 `data:` URL을 만들기 전에 `image_base64_list`와 `image_bytes_list`를 압축합니다.
 - `agent/middlewares/media_pipeline/tool_media.py::_image_block`은 스크린샷을 삽입하기 전에 압축합니다.
 - `server/trigger/http/image.py::upload_image`는 HTTP 업로드를 디스크에 쓰기 전에 압축합니다.
 - `image_to_text` skill은 원격 이미지를 `safe_fetch`로 내려받아 ITTT 모델에 넘기며 압축 캐스케이드를 거치지 않습니다. 이전 `pub/func/media/image.py`의 다운로드/base64 헬퍼는 제거되었습니다——호출자가 없고, 생 `requests` 경로가 SSRF 표면이었습니다.

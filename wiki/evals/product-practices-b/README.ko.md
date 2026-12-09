@@ -4,7 +4,7 @@
 
 > 평가 하네스 관찰(external-bench / DeepSWE)과 프로덕트에서 실측한 실패 모드에서 승격한 4가지 fail-open 강화 사항입니다. A클래스와 달리 이는 가시성/가드레일입니다. 어느 것도 기존 게이트의 결정 경로를 바꾸지 않으며, 실패 시 no-op로 강등됩니다. 신뢰할 수 있는 출처: 각 절에 나열된 파일.
 
-## 1. PathGuard 거부 카운트 (`agent/middlewares/path_guard/core.py`, `server/service/turn_runner.py`)
+## 1. PathGuard 거부 카운트 (`agent/middlewares/path_guard/core.py`, `server/service/stream/turn_runner.py`)
 
 차단된 도구 호출은 일반 오류 `ToolMessage`를 반환하므로, 에이전트가 PathGuard 거부에 빠져 반복하면 이유가 보이지 않은 채 수백 번의 호출이 발생했습니다. PathGuard는 이제 동기 및 비동기 거부 분기 모두에서 **세션별 거부 카운트**(`record_denial` → `_PATH_DENIALS`)를 기록합니다. 횟수와 중복 제거된 거부 경로입니다. 턴 종료 시 `on_turn_finished`가 카운트를(한 번만) 드레인하여 제목이 `PathGuard 拒绝了写/读操作`인 일시적인 `system.notice` 카드를 횟수와 최대 5개 경로와 함께 푸시합니다. 이 알림은 기존 인라인 알림 스트립을 재사용하므로 새 소켓 프레임이나 토스트 핸들러는 추가되지 않았습니다. 세션 삭제 시 `clear_denials`를 호출하여 잔여물을 남기지 않습니다. 결정 경로는 변경되지 않습니다. 카운트는 가시성 용도로만 쓰이고, 빈 session id는 세지 않으며, 보고할 것이 없으면 드레인은 `None`을 반환합니다.
 

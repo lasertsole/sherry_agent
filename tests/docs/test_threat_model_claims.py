@@ -174,7 +174,7 @@ def test_every_mechanism_the_section_credits_is_actually_wired():
         "every memory write path (add / replace / flush) must screen through the scan"
     )
 
-    stream = pathlib.Path("server/service/stream_dispatch.py").read_text(encoding="utf-8")
+    stream = pathlib.Path("server/service/stream/dispatch.py").read_text(encoding="utf-8")
     assert "_think_scrubber.feed(" in stream and "_think_scrubber.take_reasoning()" in stream, (
         "the stream layer must both scrub the answer text and forward the recovered reasoning"
     )

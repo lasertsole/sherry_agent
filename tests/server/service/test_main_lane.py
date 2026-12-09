@@ -24,8 +24,8 @@ import runtime.lane.core as lane_core
 from runtime.lane.core import LaneManager, LaneType
 from agent.tools.subagent.registry.session_state import SessionState
 from server.queue.user_input_queue import UserInputQueue
-from server.service import input_queue_service as iqs
-from server.service.input_queue_service import (
+from server.service.stream import input_queue as iqs
+from server.service.stream.input_queue import (
     SubmitStatus,
     TurnExecutorRegistry,
     submit_user_input,

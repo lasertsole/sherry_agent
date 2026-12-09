@@ -18,9 +18,9 @@ from langchain_core.messages import HumanMessage
 from pub.types.message import MultiModalMessage
 
 from agent.state_port import InterruptMarkerWrite
-from server.service import messages as messages_module
-from server.service.messages import _ContinueTurn, _GenerateTurn
-from server.service.resumable_breakpoint import BreakpointStaleError
+from server.service.stream import messages as messages_module
+from server.service.stream.messages import _ContinueTurn, _GenerateTurn
+from server.service.interrupt.resumable import BreakpointStaleError
 
 pytestmark = pytest.mark.unit
 

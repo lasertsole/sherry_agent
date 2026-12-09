@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from server.service import model_test_service as service
+from server.service.models import test as service
 
 pytestmark = [pytest.mark.unit]
 
@@ -236,7 +236,7 @@ def test_the_route_serves_the_probe_result(monkeypatch):
     async def fake_test(group: str, params: dict[str, str]) -> dict:
         return {"supported": True, "ok": True, "latency_ms": 12, "detail": "pong", "model": "m"}
 
-    monkeypatch.setattr("server.service.model_test_service.test_model_group", fake_test)
+    monkeypatch.setattr("server.service.models.test.test_model_group", fake_test)
     monkeypatch.setattr("server.trigger.http.helpers.read_body", lambda request: request.body)
 
     response = asyncio.run(

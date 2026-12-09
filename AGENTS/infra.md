@@ -592,7 +592,7 @@ default is migrated to `200000` when the file is loaded
 (`models_settings._ensure_context_window_floor`); any other below-floor value is
 left for the boot gate to reject.
 
-Drift is refused, not merged: `server/service/env.py` treats the moved keys as
+Drift is refused, not merged: `server/service/config/env.py` treats the moved keys as
 `SPLIT_OUT_KEYS` (the two registries are the source of truth) — a legacy `.env`
 line is neither shown by `GET /env` nor accepted by `PUT /env` (the error names
 the file to edit). `GET/PUT /models-config` and `GET/PUT /network-config`
@@ -611,12 +611,12 @@ auxiliary) prefetches the same GGUFs the runtime would download lazily, with a
 live progress bar. `config/features/infra_side/model_downloads.py` (`MODEL_DOWNLOADS`)
 lists each family's files and their `model_weight` target; `models/downloader.py`
 does the HEAD size probe plus a streaming `.part` write and atomic replace;
-`server/service/model_downloads_service.py` runs one background worker per
+`server/service/models/downloads.py` runs one background worker per
 family (HEAD/no-Content-Length files report bytes rather than a bogus percent,
 an ITTT/VTTT GGUF already under `auxiliary_llm` is copied locally instead of
 re-downloaded) and `GET /model-downloads/status` / `POST /model-downloads/download`
 (family in the body) expose it. Live progress is PUSHED, not polled:
-`server/service/model_download_events.py` sends `model_download_updated` through
+`server/service/models/download_events.py` sends `model_download_updated` through
 `runtime/session/ws_push.py::broadcast_to_all` to every live socket (a download
 is process-level, not session state), throttled per family by
 `MODEL_DOWNLOADS["progress_push_interval_s"]` (0.25 s) with state transitions
@@ -626,7 +626,7 @@ reconnects, then applies frames; there is no polling interval. The code
 embedder publishes the same event with `kind: "code_embedder"` and keeps its own
 `/code-embedder/*` snapshot pair.
 
-## Per-Session Agent Config (`server/service/agent_config_service.py`)
+## Per-Session Agent Config (`server/service/config/agent.py`)
 
 The Preset Character panel (the Menu entry renamed from Preset; it sits immediately after the System Config entry, which leads the nine-grid, and the right
 sidebar's tab label — global and **Current session** alike — carries the same name) covers one JSON payload
@@ -1006,7 +1006,7 @@ each suite is the version-controlled reference (threshold + model id).
 - `tests/agent/tools/subagent/conftest.py` pollutes `sys.modules` globally — use stub-tolerant imports in cross-suite tests
 - `agent/core.py::init()` imports `skills` lazily and calls `build_skills_snapshot()` at assembly time (server boot); a process that never calls `init()` still gets a live disk scan from `scan_skills(use_cache=True)`
 - `Summarization` has both sync (`_apply_compression`) and async (`_aapply_compression`) paths — changes must cover both
-- the subagent registry, TaskFlow, todolist and evidence ledger share ONE SQLite file (`src/data/registry.db`, tables `subagent_runs`/`task_flows`/`todos`/`evidence_events`); `server/service/registry_migration.py` copies the legacy per-store DBs into it at boot (column-intersection, type-checked, `*.bak` backup, idempotent). Tests isolate through each store's `_DB_PATH`/`EvidenceLedger.LEDGER_PATH`
+- the subagent registry, TaskFlow, todolist and evidence ledger share ONE SQLite file (`src/data/registry.db`, tables `subagent_runs`/`task_flows`/`todos`/`evidence_events`); `server/service/session/registry_migration.py` copies the legacy per-store DBs into it at boot (column-intersection, type-checked, `*.bak` backup, idempotent). Tests isolate through each store's `_DB_PATH`/`EvidenceLedger.LEDGER_PATH`
 - the background-review jobs are split into `summarization/{memory_review,session_end_salvage,handoff_tree,skill_review_runner,ptc_compile,compression_todo}.py` with shared `background_scaffold.py` / `_common.py` and the `skill_review.py` gate; `background_reviews.py` is a re-export facade whose module proxy forwards attribute writes to those modules, preserving the historical test monkeypatch seams
 - `taskflow(action="resume")` and `taskflow(action="run_task")` both dispatch via `_dispatch.dispatch_child` — the seam is monkeypatchable
 - after_agent hooks run in REVERSE list order — first registered = last executed
@@ -1408,7 +1408,7 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   isolated workspaces no REGISTRY run owns (orphaned / expired-conflict past
   `SUBAGENT_ISOLATION["stale_workspace_ttl_days"]` / corrupted) plus a
   `git worktree prune` on their parents, and
-  `server/service/session_dir_sweep.py` removes `SESSIONS_DIR/<id>/` folders NO
+  `server/service/session/dir_sweep.py` removes `SESSIONS_DIR/<id>/` folders NO
   store references (messages / todos / taskflows / checkpoints all probed,
   fail-open per store; symlinks and folders younger than
   `SESSION_DIRS["min_dir_age_seconds"]` are skipped)

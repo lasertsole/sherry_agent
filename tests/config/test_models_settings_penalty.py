@@ -12,7 +12,7 @@ import json5
 import pytest
 
 from config import models_settings as ms
-from server.service import models_config as service
+from server.service.models import config as service
 
 pytestmark = [pytest.mark.unit]
 

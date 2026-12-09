@@ -7,7 +7,7 @@ INSIDE that environment. This module owns that bridge.
 
 Design rules (the measurement is only as honest as these):
 
-- the agent is the REAL main agent (``server.service.messages.async_generate``);
+- the agent is the REAL main agent (``server.service.stream.messages.async_generate``);
   only the ``terminal`` tool is replaced, by one that runs ``docker exec``;
 - the working tree is bind-mounted into the container at its own host path AND
   at the task's container working directory, so a file edited by ``write_file``
@@ -1139,8 +1139,8 @@ async def bind_external_session(
     await harness._bind_session(session_id, repo)
 
     from runtime.session.state_keys import StateKey
-    from server.service.agent_config_service import invalidate_session_prompt
-    from server.service.session_settings_service import _delete_value, _write_value
+    from server.service.config.agent import invalidate_session_prompt
+    from server.service.session.settings import _delete_value, _write_value
 
     payload = harness._coding_preset_payload()
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)

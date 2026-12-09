@@ -4,7 +4,7 @@
 
 > エージェントが両方の LLM に 200K コンテキストウィンドウの下限をどう強制するか: 共有の述語が 4 つの適用ポイントで例外を投げ（サーバー起動、グラフ構築、サブエージェントのスポーン、`.models` 書き込み）、フロントエンドはブロックする前に警告し、`GET /model-config` が現在の判定を公開します。
 
-事実の出典: `config/features/agent_side/token_guard.py`、`server/__main__.py`、`agent/core.py`、`agent/tools/subagent/spawn/core.py`、`server/service/env.py`、`server/trigger/http/model_config.py`、`client/app/composables/model-config.ts`、`client/app/composables/use-chat-stream.ts`、`client/app/pages/home/components/ConfigPanel.vue`、`server/service/models_config.py`、そして `.models`。本文書中のすべての行番号と定数は、そのコードに照らして検証済みです。
+事実の出典: `config/features/agent_side/token_guard.py`、`server/__main__.py`、`agent/core.py`、`agent/tools/subagent/spawn/core.py`、`server/service/config/env.py`、`server/trigger/http/model_config.py`、`client/app/composables/model-config.ts`、`client/app/composables/use-chat-stream.ts`、`client/app/pages/home/components/ConfigPanel.vue`、`server/service/models/config.py`、そして `.models`。本文書中のすべての行番号と定数は、そのコードに照らして検証済みです。
 
 ## 目次
 
@@ -78,7 +78,7 @@ from config.features import (
 | `TASKFLOW_LLM_MAX_TOKEN` | TaskFlow 決定モデルのウィンドウ（任意） | 未設定なら補助に従う。設定時は `>= 200000` | `200000` |
 | `COMPRESSION_LLM_MAX_TOKEN` | 圧縮モデルのウィンドウ（任意） | 未設定なら補助に従う。設定時は `>= 200000` | `200000` |
 
-両キーは設定書き込みの許可リスト `TOKEN_KEYS` にも登録されています（`server/service/models_config.py`。`.env` 自体はモデルキーを受け付けません）:
+両キーは設定書き込みの許可リスト `TOKEN_KEYS` にも登録されています（`server/service/models/config.py`。`.env` 自体はモデルキーを受け付けません）:
 
 ```python
 TOKEN_KEYS = frozenset({
@@ -172,7 +172,7 @@ cd client && pnpm test:unit -- modelConfig use-chat-stream.token ConfigPanel.tok
 | 起動ゲート | `server/__main__.py:95-100` | CRITICAL ログの後 `SystemExit(1)` |
 | 構築ゲート | `agent/core.py:124` | `built_agent()` が構築前に検証 |
 | スポーンゲート | `agent/tools/subagent/spawn/core.py:877` | 子 LLM 構築時に検証 |
-| 書き込みゲート | `server/service/models_config.py` | `write_models_config()` が書き込み前に拒否 |
+| 書き込みゲート | `server/service/models/config.py` | `write_models_config()` が書き込み前に拒否 |
 | API | `server/trigger/http/model_config.py` | `GET /model-config` |
 | フロントエンドキャッシュ | `client/app/composables/model-config.ts` | `fetchModelConfig`、`getModelConfigCached`、`invalidateModelConfigCache` |
 | フロントエンド警告 | `client/app/composables/use-chat-stream.ts:435` | 送信時の非ブロッキング toast |

@@ -26,7 +26,7 @@ import pytest
 
 from tests.server.conftest import http_response
 
-from server.service.skill_scan_model import ScanFinding, ScanResult, ScanStatus, Severity
+from server.service.skills.scan_model import ScanFinding, ScanResult, ScanStatus, Severity
 from server.trigger.http.skills import _shared
 from server.trigger.http.skills import lifecycle
 

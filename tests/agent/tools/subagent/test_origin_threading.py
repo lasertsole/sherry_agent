@@ -48,7 +48,7 @@ def _at():
 
 
 def _messages_mod():
-    from server.service import messages
+    from server.service.stream import messages as messages
 
     return messages
 

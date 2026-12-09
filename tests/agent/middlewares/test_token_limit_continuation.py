@@ -1,8 +1,8 @@
 """Token-limit detection / text-continuation / max-tokens-boost tests.
 
 Covers the three phases of the token-limit feature (plan doc retired; the
-implementation lives in server/service/stream_dispatch.py,
-server/service/messages.py and agent/middlewares/max_tokens_boost/core.py):
+implementation lives in server/service/stream/dispatch.py,
+server/service/stream/messages.py and agent/middlewares/max_tokens_boost/core.py):
 - Phase 1: finish_reason extraction into StreamTurn metadata + persistence
 - Phase 2: text continuation re-stream loop in _GenerateTurn
 - Phase 3: MaxTokensBoostMiddleware re-call with callback stripping
@@ -19,8 +19,8 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from agent.middlewares.max_tokens_boost import core as mtb
 from agent.middlewares.max_tokens_boost import MaxTokensBoostMiddleware
 from runtime import state_register_mem
-from server.service import messages as m
-from server.service.messages import _CONTINUATION_PROMPT, _MAX_CONTINUATION_RETRIES
+from server.service.stream import messages as m
+from server.service.stream.messages import _CONTINUATION_PROMPT, _MAX_CONTINUATION_RETRIES
 from pub.types.message import MultiModalMessage
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]

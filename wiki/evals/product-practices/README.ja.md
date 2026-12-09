@@ -24,7 +24,7 @@ step 子は `done` を報告してもファイル編集がまだ書き込み中�
 
 `functional_role="reviewer"` で spawn された reviewer は、task 末尾に番号付き PASS/FAIL の **ACCEPTANCE CHECKLIST** を受け取ります。規範的な文（must / should / shall / raise / reject / only / never / charset / return / error など）から抽出し、上限 20 件・重複排除・大小文字無視。`TASKFLOW_INFRA["reviewer_checklist_enabled"]`（既定オン）で制御。task テキストのみ変更——reviewer のモデル・ツール・隔離コンテキストは不変です。冪等：checklist ラベル済みの task は再追加しません（評価側 `set_reviewer_checklist` が優先）。抽出失敗は fail-open。
 
-## 6. Session 実行レポート（`pub/func/session_report/**`、`server/service/session_report_service.py`、`server/trigger/http/session_report.py`）
+## 6. Session 実行レポート（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 
 3 つの post-task アナライザーを評価側からプロダクト共通層へ移動——熱経路にフックを挿しません。
 

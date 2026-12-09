@@ -4,7 +4,7 @@
 
 > 四项从评测框架观察（external-bench / DeepSWE）与产品实测失败模式提炼的 fail-open 加固实践。与 A 类不同，这些是可观测性 / 防护栏：都不改变任何既有门禁的决策路径，失败时都降级为 no-op。权威来源：每节列出的文件。
 
-## 1. PathGuard 拒绝计数（`agent/middlewares/path_guard/core.py`、`server/service/turn_runner.py`）
+## 1. PathGuard 拒绝计数（`agent/middlewares/path_guard/core.py`、`server/service/stream/turn_runner.py`）
 
 被拦截的工具调用会返回普通错误 `ToolMessage`，因此 agent 在 PathGuard 拒绝上循环时会产生数百次调用而用户看不到原因。PathGuard 现在在同步与异步拒绝分支都记录**每会话拒绝计数**（`record_denial` → `_PATH_DENIALS`）：次数 + 去重后的被拒路径。回合结束时 `on_turn_finished` 抽取计数（一次性）并推送一个瞬时 `system.notice` 卡片，标题为「PathGuard 拒绝了写/读操作」，含次数与最多五条路径。该通知复用既有会话内通知条，因此没有新增 socket 帧或 toast 处理器。会话销毁时调用 `clear_denials`，不留残留。决策路径不变：计数仅用于可观测性，空 session id 不计数，无内容时抽取返回 `None`。
 

@@ -24,7 +24,7 @@ step 子进程可能报告 `done`，但文件编辑仍在写盘。此时完成 v
 
 TaskFlow step 中以 `functional_role="reviewer"` spawn 的 reviewer，现在会在 task 末尾收到编号的 PASS/FAIL **ACCEPTANCE CHECKLIST**，从规范性句子（must / should / shall / raise / reject / only / never / charset / return / error 等）提取，上限 20 条、去重、大小写不敏感。由 `TASKFLOW_INFRA["reviewer_checklist_enabled"]` 控制（默认开）。只改 task 文本——reviewer 的模型、工具与隔离上下文均不变。幂等：已含 checklist 标记的 task 不会重复追加（评测侧 `set_reviewer_checklist` 仍然优先）。提取失败 fail-open。
 
-## 6. Session 运行报告（`pub/func/session_report/**`、`server/service/session_report_service.py`、`server/trigger/http/session_report.py`）
+## 6. Session 运行报告（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 
 三个 post-task 分析器从评测侧迁移到产品共享层——不在热路径插桩：
 

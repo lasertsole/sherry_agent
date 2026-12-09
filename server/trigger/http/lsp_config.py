@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import asyncio
 
-from server.service import lsp_config_service
+from server.service.config import lsp as lsp_config_service
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, ok, read_body
 

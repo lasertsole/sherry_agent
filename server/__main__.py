@@ -243,7 +243,7 @@ def main() -> None:
         build_write_file_tool,
     )
     from runtime import hooks
-    from server.service.skill_scanner import build_reject_message, scan_skill
+    from server.service.skills.scanner import build_reject_message, scan_skill
 
     hooks.register(hooks.SCAN_SKILL, scan_skill)
     hooks.register(hooks.BUILD_REJECT_MESSAGE, build_reject_message)
@@ -255,7 +255,7 @@ def main() -> None:
     # One-time legacy -> shared-registry DB migration. Must run before any
     # store opens its database; the function is idempotent, backs up each
     # legacy file, and treats a failure as non-fatal.
-    from server.service.registry_migration import migrate_legacy_registry_dbs
+    from server.service.session.registry_migration import migrate_legacy_registry_dbs
 
     migrate_legacy_registry_dbs()
 
@@ -317,7 +317,7 @@ def main() -> None:
     # the shared checkpoint DB take a competing writer per turn (SQLITE_BUSY
     # turn failures) and let a concurrent commit land between the prune's
     # SELECT and DELETE. Fail-open: a locked DB never blocks startup.
-    from server.service.checkpoint_maintenance import clean_checkpoints_at_boot
+    from server.service.session.checkpoint import clean_checkpoints_at_boot
 
     asyncio.run(clean_checkpoints_at_boot())
 
@@ -325,7 +325,7 @@ def main() -> None:
     # queue rows all live in memory (or in a turn that died), so a restart
     # silently forgets them. Every step is fail-open and the scan is capped —
     # a broken session costs its own probe, never startup.
-    from server.service.boot_recovery import reconcile_at_boot
+    from server.service.interrupt.boot_recovery import reconcile_at_boot
 
     try:
         asyncio.run(reconcile_at_boot())

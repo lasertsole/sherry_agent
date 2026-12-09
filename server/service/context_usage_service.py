@@ -157,7 +157,7 @@ def _cache_hit_ratio(session_id: str) -> float | None:
 def _effective_window(session_id: str) -> int:
     """The session's actual main context window (profile override wins)."""
     try:
-        from server.service.session_settings_service import get_main_model_override
+        from server.service.session.settings import get_main_model_override
 
         override = get_main_model_override(session_id, mask_secrets=True) or {}
         raw = override.get("context_window")

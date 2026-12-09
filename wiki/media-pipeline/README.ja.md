@@ -67,7 +67,7 @@ PNG 候補が収まる限り JPEG に変換しないため、通常経路では�
 
 ### 🔌 接続点
 
-- `server/service/messages.py::_get_content_list` は `data:` URL を組み立てる前に `image_base64_list` と `image_bytes_list` を圧縮します。
+- `server/service/stream/messages.py::_get_content_list` は `data:` URL を組み立てる前に `image_base64_list` と `image_bytes_list` を圧縮します。
 - `agent/middlewares/media_pipeline/tool_media.py::_image_block` はスクリーンショットを埋め込む前に圧縮します。
 - `server/trigger/http/image.py::upload_image` は HTTP アップロードを書き込む前に圧縮します。
 - `image_to_text` skill はリモート画像を `safe_fetch` で取得して ITTT モデルへ渡し、圧縮カスケードは通りません。旧 `pub/func/media/image.py` のダウンロード/base64 ヘルパーは削除されました——呼び出し元がなく、生の `requests` 経路が SSRF 面でした。

@@ -12,7 +12,7 @@ import asyncio
 import pytest
 
 from server.service import browser_manager as bm
-from server.service import messages as service
+from server.service.stream import messages as service
 
 pytestmark = [pytest.mark.unit]
 

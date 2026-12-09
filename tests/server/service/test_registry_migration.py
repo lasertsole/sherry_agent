@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from server.service.registry_migration import migrate_legacy_registry_dbs
+from server.service.session.registry_migration import migrate_legacy_registry_dbs
 from config.path import resolve_registry_db_path
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]

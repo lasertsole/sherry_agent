@@ -29,14 +29,14 @@ from typing import Any, cast
 import pytest
 from robyn import WebSocketAdapter, WebSocketDisconnect
 
-import server.service.turn_runner as turn_runner
+import server.service.stream.turn_runner as turn_runner
 from agent.tools.subagent.registry import session_state
 from server.queue.user_input_queue import (
     MAX_ACTIVE_PER_SESSION,
     UserInputQueue,
     UserInputQueueStatus,
 )
-from server.service import input_queue_service as iqs
+from server.service.stream import input_queue as iqs
 
 pytestmark = pytest.mark.unit
 

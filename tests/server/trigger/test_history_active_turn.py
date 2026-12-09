@@ -50,7 +50,7 @@ def test_history_without_the_flag_stays_a_plain_row_list(monkeypatch: pytest.Mon
 
 def test_history_with_the_flag_returns_messages_and_active_turn(monkeypatch: pytest.MonkeyPatch):
     from context_engine.store import core as mem_core
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
     from server.trigger.http import messages as http_messages
 
     rows = [{"id": 1, "turn_num": 1}]
@@ -71,7 +71,7 @@ def test_history_with_the_flag_returns_messages_and_active_turn(monkeypatch: pyt
 
 
 def test_history_with_the_flag_and_no_running_turn(monkeypatch: pytest.MonkeyPatch):
-    from server.service import stream_dispatch
+    from server.service.stream import dispatch as stream_dispatch
     from server.trigger.http import messages as http_messages
 
     monkeypatch.setattr(http_messages, "_get_history_by_turn_page", lambda *args: [])

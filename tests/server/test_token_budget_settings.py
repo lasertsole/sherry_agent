@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from runtime import StateKey
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
 from server.service import token_budget_service as budget_service
 
 pytestmark = [pytest.mark.unit]
@@ -50,11 +50,9 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     monkeypatch.setattr(settings_kv, "state_register_db", db)
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
-        "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
+        "server.service.stream.input_queue._get_session_lock", lambda _sid: _null_lock(_sid)
     )
-    monkeypatch.setattr(
-        "server.service.input_queue_service.get_default_queue", lambda: _FakeQueue()
-    )
+    monkeypatch.setattr("server.service.stream.input_queue.get_default_queue", lambda: _FakeQueue())
     # App-level USD switch on for the USD tests; harmless to the token tests.
     monkeypatch.setattr(budget_service, "usd_cap_enabled", lambda: True)
     return mem, db

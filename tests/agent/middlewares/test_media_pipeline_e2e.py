@@ -36,7 +36,7 @@ from agent.tools.pub_base import artifact_store, path_utils, pdf_render
 from config.features import MEDIA_PIPELINE
 from pub.types.message import MultiModalMessage
 from runtime import state_register_mem
-from server.service.messages import _get_content_list
+from server.service.stream.messages import _get_content_list
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(180)]
 

@@ -12,7 +12,7 @@
 
 | Lane | 约束对象 | 默认并发 | 配置键 |
 | :--- | :--- | :--- | :--- |
-| `MAIN` | 主 Agent turn（`server/service/input_queue_service.py::_run_executor`） | `min(16, max(8, CPU))`，向上钳制到不低于 `SUBAGENT + BACKGROUND_REVIEW` → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
+| `MAIN` | 主 Agent turn（`server/service/stream/input_queue.py::_run_executor`） | `min(16, max(8, CPU))`，向上钳制到不低于 `SUBAGENT + BACKGROUND_REVIEW` → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
 | `SUBAGENT` | 子 Agent 执行（`spawn/core.py`、`control/steer.py`） | `8` | `LANE_SYSTEM["subagent_max_concurrent"]` |
 | `BACKGROUND_REVIEW` | 记忆评审 / 技能评审 / 压缩后 todo 更新（`agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py` 四处） | `4` | `LANE_SYSTEM["background_review_max_concurrent"]` |
 | `NESTED` | `sessions_send` 回复 turn（串行） | `1` | `LANE_SYSTEM["nested_max_concurrent"]` |
@@ -117,7 +117,7 @@ spawn ─► 负载闸（stop 期间暂缓）─► lane_slot(SUBAGENT) ─► P
 | `agent/tools/subagent/spawn/core.py` · `control/steer.py` | SUBAGENT lane 包装器 + PENDING → RUNNING 提升 |
 | `agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py` | 4 处 BACKGROUND_REVIEW lane 调用点 |
 | `agent/tools/subagent/tools/sessions_send.py` | 回复 turn 外层的 NESTED lane |
-| `server/service/input_queue_service.py` | `_run_executor` 外层的 MAIN lane |
+| `server/service/stream/input_queue.py` | `_run_executor` 外层的 MAIN lane |
 | `agent/tools/subagent/orphan/recovery.py` | PENDING 孤儿的 `pending_orphaned` 终结 |
 | `agent/tools/subagent/registry/state.py` | 重启遗留 PENDING 的恢复时 `pending_orphaned` 终结 |
 | `tests/runtime/lane/` · `tests/server/service/test_main_lane.py` · `tests/agent/tools/subagent/test_{spawn_lane_integration,kill_pending,steer_lane,sweeper_pending,sessions_yield_pending,registry_restore}.py` · `tests/server/trigger/http/test_lane_api.py` | Lane 测试套件 |

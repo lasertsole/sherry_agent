@@ -14,7 +14,7 @@ from loguru import logger
 
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, ok, read_body
-from server.service.session_project_service import (
+from server.service.session.project import (
     apply_project_choice_async,
     get_project_state,
 )

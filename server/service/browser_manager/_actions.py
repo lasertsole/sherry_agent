@@ -14,7 +14,7 @@ from typing import Any
 
 from loguru import logger
 
-from server.service.browser_cdp import CdpError
+from server.service.browser_manager.cdp import CdpError
 from ._base import BrowserPage, _BrowserManagerBase
 from ._js_templates import _DEEP_RESOLVE_JS, _ELEMENT_POINT_JS, _render_js
 

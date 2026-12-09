@@ -18,7 +18,7 @@ def _fake_runtime(monkeypatch):
     from types import SimpleNamespace
     import agent.tools.subagent.registry.queries as queries
     import agent.tools.terminal.bg_registry as bg
-    import server.service.turn_runner as turn_runner
+    import server.service.stream.turn_runner as turn_runner
 
     state = {"descendants": 1, "background": 1, "frozen": 0, "killed": []}
 

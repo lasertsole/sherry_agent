@@ -126,7 +126,7 @@ def test_code_intel_degraded_detection():
 import importlib.util
 from pathlib import Path
 
-_SVC_PATH = Path(__file__).parents[4] / "server" / "service" / "session_report_service.py"
+_SVC_PATH = Path(__file__).parents[4] / "server" / "service" / "session" / "report.py"
 _spec = importlib.util.spec_from_file_location("_session_report_service_under_test", _SVC_PATH)
 assert _spec is not None and _spec.loader is not None
 svc = importlib.util.module_from_spec(_spec)

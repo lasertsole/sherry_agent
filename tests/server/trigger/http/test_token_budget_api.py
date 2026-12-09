@@ -21,8 +21,8 @@ from langchain_core.messages import AIMessage
 from agent.middlewares.token_budget import core as budget_core
 from agent.middlewares.token_budget.core import TokenBudget
 from runtime import StateKey
-from server.service import session_settings_kv as settings_kv
-from server.service import session_settings_service as service
+from server.service.session import settings_kv as settings_kv
+from server.service.session import settings as service
 from server.trigger.http import session_settings as session_settings_http
 from tests.server.conftest import http_response
 
@@ -78,11 +78,9 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
     monkeypatch.setattr(budget_core, "state_register_db", db)
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: False)
     monkeypatch.setattr(
-        "server.service.input_queue_service._get_session_lock", lambda _sid: _null_lock(_sid)
+        "server.service.stream.input_queue._get_session_lock", lambda _sid: _null_lock(_sid)
     )
-    monkeypatch.setattr(
-        "server.service.input_queue_service.get_default_queue", lambda: _FakeQueue()
-    )
+    monkeypatch.setattr("server.service.stream.input_queue.get_default_queue", lambda: _FakeQueue())
     # App-level USD switch on so the session USD cap is enforced/reported.
     monkeypatch.setattr(budget_core, "usd_cap_enabled", lambda: True)
     monkeypatch.setattr("server.service.token_budget_service.usd_cap_enabled", lambda: True)

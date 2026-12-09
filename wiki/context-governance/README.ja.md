@@ -253,7 +253,7 @@ uv run --no-sync pytest tests/full/test_context_governance_e2e.py -v
 
 ## 🧹 クリアの意味論と限界
 
-- **`clear_session` はすべてを一度に消す。** `server/service/session_cleanup_service.py::purge_session` はセッションの MesMemory 行（`persisted_message_ids` ウォーターマークごと削除）、checkpointer 履歴、そして `SESSIONS_DIR/<session_id>/` フォルダ全体を削除する —— したがって **`evicted/` ファイルと `plans/` はセッションとともに削除される**（`config/path.py::session_plans_dir` が同じ丸ごと削除の契約を記している）。インメモリレジスタは最後にクリアされる。
+- **`clear_session` はすべてを一度に消す。** `server/service/session/cleanup.py::purge_session` はセッションの MesMemory 行（`persisted_message_ids` ウォーターマークごと削除）、checkpointer 履歴、そして `SESSIONS_DIR/<session_id>/` フォルダ全体を削除する —— したがって **`evicted/` ファイルと `plans/` はセッションとともに削除される**（`config/path.py::session_plans_dir` が同じ丸ごと削除の契約を記している）。インメモリレジスタは最後にクリアされる。
 - **退避はモデルビューの縮小であり、削除では決してない。** 本ページが縮めるすべてのペイロードは、MesMemory にアーカイブされるか、グラフ state に全文があるか（人間メッセージ）、ディスクの `evicted/` 下にある —— そしてすべてのプレビューがポインタを運ぶ。子自身の `evicted/` はセッション私有ツリーで読み書きに HITL が不要なため、そのプレビューも復元できる。フォールバックのハードクリップは退避失敗時のみ。
 - **`evicted/` ディレクトリはセッション所有だがガベージコレクションされない。** ファイルは `clear_session` まで生きる；メッセージ単位の TTL はない。巨大なツール結果の多い長寿セッションは `workspace/sessions/<session_id>/evicted/` にディスク使用を蓄積し得る。
 - **行ウィンドウで縮められないペイロードは文字数予算のプレビューにフォールバックする。** 行数が 10 以下だと 5 頭 / 5 末尾のウィンドウが重なり、原文を二度複製してしまう（改行のない本文が極端例）。フォールバックは各行を 2 048 文字、各側を 8 192 文字に制限するため、50 000 文字の 1 行でも約 4 300 文字のプレビューで退避される。`len(preview) >= len(text)` ガードは最終的な網として残る。

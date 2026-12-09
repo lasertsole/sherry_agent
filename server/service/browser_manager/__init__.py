@@ -40,11 +40,23 @@ from ._screencast import _BrowserScreencastMixin as _BrowserScreencastMixin
 from ._singleton import get_browser_manager as get_browser_manager
 from ._singleton import reset_browser_manager as reset_browser_manager
 from ._singleton import shutdown_browser_blocking as shutdown_browser_blocking
+from .cdp import (
+    CdpConnection as CdpConnection,
+    CdpError as CdpError,
+    LaunchedBrowser as LaunchedBrowser,
+    launch_browser as launch_browser,
+    resolve_executable as resolve_executable,
+)
 
 __all__ = [
     "BrowserManager",
     "BrowserPage",
+    "CdpConnection",
+    "CdpError",
+    "LaunchedBrowser",
     "get_browser_manager",
+    "launch_browser",
     "reset_browser_manager",
+    "resolve_executable",
     "shutdown_browser_blocking",
 ]

@@ -78,9 +78,9 @@ from runtime.session.relation_register import relation_register
 from runtime.session.state_register import state_register_mem
 from server.queue.user_input_queue import UserInputQueue, UserInputQueueStatus
 from server.service import auto_turn as at
-from server.service import input_queue_service as iqs
-from server.service import messages as messages_mod
-from server.service import turn_runner as tr
+from server.service.stream import input_queue as iqs
+from server.service.stream import messages as messages_mod
+from server.service.stream import turn_runner as tr
 
 # pytest-asyncio STRICT mode: every async test in this module is marked; the
 # timeout bounds each scenario so a regression fails instead of hanging.

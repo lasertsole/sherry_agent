@@ -1,6 +1,6 @@
 """Task 7 unit tests for the TurnRunner drain orchestrator.
 
-Contract under test (server/service/turn_runner.py, does not exist yet — RED):
+Contract under test (server/service/stream/turn_runner.py, does not exist yet — RED):
 
 - ``on_turn_finished(session_id, claim_row_id=None)``:
   1. marks the given CLAIMED row DELIVERED (best effort, never raises),
@@ -39,13 +39,13 @@ from loguru import logger
 from server.queue.user_input_queue import (
     UserInputQueue,
 )
-from server.service import input_queue_service as iqs
+from server.service.stream import input_queue as iqs
 
 pytestmark = pytest.mark.unit
 
 
 def _tr():
-    import server.service.turn_runner as turn_runner  # noqa: PLC0415
+    import server.service.stream.turn_runner as turn_runner  # noqa: PLC0415
 
     return turn_runner
 
@@ -253,7 +253,7 @@ async def test_on_turn_finished_no_path_guard_notice_when_clean(env, monkeypatch
 @pytest.mark.asyncio
 async def test_on_turn_finished_promotes_parked_control_choices(env, monkeypatch):
     """A mid-turn control change lands on the next turn (promoted at turn end)."""
-    from server.service import session_settings_service as settings
+    from server.service.session import settings as settings
 
     tr, store, registry = env.tr, env.store, env.registry
     monkeypatch.setattr(tr, "is_hitl_pending", lambda session_id: False)

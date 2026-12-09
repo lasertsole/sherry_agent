@@ -79,7 +79,7 @@ def test_copy_to_expert_route_maps_main_to_none(monkeypatch: pytest.MonkeyPatch)
 
 
 def test_scaffold_route_maps_service_errors_to_400(monkeypatch: pytest.MonkeyPatch) -> None:
-    from server.service.skill_scaffold_service import SkillScaffoldError
+    from server.service.skills.scaffold import SkillScaffoldError
 
     async def _scaffold(*_args):
         raise SkillScaffoldError("description is required")

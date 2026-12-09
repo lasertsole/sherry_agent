@@ -12,7 +12,7 @@
 
 | レーン | 制約対象 | 既定並行数 | 設定キー |
 | :--- | :--- | :--- | :--- |
-| `MAIN` | メインエージェントのターン（`server/service/input_queue_service.py::_run_executor`） | `min(16, max(8, CPU))`、`SUBAGENT + BACKGROUND_REVIEW` 以上へ切り上げ → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
+| `MAIN` | メインエージェントのターン（`server/service/stream/input_queue.py::_run_executor`） | `min(16, max(8, CPU))`、`SUBAGENT + BACKGROUND_REVIEW` 以上へ切り上げ → 12–16 | `LANE_SYSTEM["main_max_concurrent"]` |
 | `SUBAGENT` | 子エージェントの実行（`spawn/core.py`、`control/steer.py`） | `8` | `LANE_SYSTEM["subagent_max_concurrent"]` |
 | `BACKGROUND_REVIEW` | メモリレビュー / スキルレビュー / 圧縮後 todo 更新（`agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py` の 4 箇所） | `4` | `LANE_SYSTEM["background_review_max_concurrent"]` |
 | `NESTED` | `sessions_send` の返信ターン（直列） | `1` | `LANE_SYSTEM["nested_max_concurrent"]` |
@@ -117,7 +117,7 @@ PENDING run のレーン task がまだ存在する間、sweeper スキャンは
 | `agent/tools/subagent/spawn/core.py` · `control/steer.py` | SUBAGENT レーンラッパー + PENDING → RUNNING 昇格 |
 | `agent/middlewares/summarization/{memory_review,skill_review_runner,compression_todo,ptc_compile}.py` | BACKGROUND_REVIEW レーンの 4 呼び出し箇所 |
 | `agent/tools/subagent/tools/sessions_send.py` | 返信ターンを包む NESTED レーン |
-| `server/service/input_queue_service.py` | `_run_executor` を包む MAIN レーン |
+| `server/service/stream/input_queue.py` | `_run_executor` を包む MAIN レーン |
 | `agent/tools/subagent/orphan/recovery.py` | PENDING 孤児の `pending_orphaned` 確定 |
 | `agent/tools/subagent/registry/state.py` | 再起動残留 PENDING の復元時 `pending_orphaned` 確定 |
 | `tests/runtime/lane/` · `tests/server/service/test_main_lane.py` · `tests/agent/tools/subagent/test_{spawn_lane_integration,kill_pending,steer_lane,sweeper_pending,sessions_yield_pending,registry_restore}.py` · `tests/server/trigger/http/test_lane_api.py` | レーンテストスイート |

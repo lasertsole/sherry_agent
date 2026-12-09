@@ -102,7 +102,7 @@ Curator(`context_engine/curator/`)는 `skills/auto/` 스킬 라이브러리의 �
 **언제 실행되는가.** 두 게이트를 모두 통과할 때만 리뷰가 실행됩니다:
 
 - `should_run_now()`——활성화됨, 일시정지 아님, `last_run_at`이 유효 간격을 초과(`context_engine/curator/transitions.py:21-39`). 유효 간격은 `curator.interval_hours`(기본 168시간 / 7일, `config/sherry_settings.py:43`)이며, 클라이언트에서 `.curator_state`의 `auto_interval_days`로 1~5일로 덮어쓸 수 있습니다(`context_engine/curator/config.py:97-107`);
-- Agent 유휴 시간이 `curator.min_idle_hours`(기본 2) 이상(`context_engine/curator/orchestrator.py:108-115`). 모든 사용자 턴마다 이 유휴 타이머가 리셋됩니다(`server/service/messages.py:190`).
+- Agent 유휴 시간이 `curator.min_idle_hours`(기본 2) 이상(`context_engine/curator/orchestrator.py:108-115`). 모든 사용자 턴마다 이 유휴 타이머가 리셋됩니다(`server/service/stream/messages.py:190`).
 
 UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스레드에서 `run_curator_review()`를 호출합니다(`server/trigger/http/curator.py:129-160`). 아카이브는 바로 옆에 노출됩니다: `POST /curator/restore`(body `{"name": "<skill>"}` → `{success, message}`; 알 수 없는 이름 / bundled/hub 가림 / 대상 존재는 HTTP 400)와 `GET /curator/archived`(`{success, archived, count}`)이며, 둘 다 curator 계층 `restore_skill()` / `list_archived()`가 받칩니다(`server/trigger/http/curator.py:163-204`).
 

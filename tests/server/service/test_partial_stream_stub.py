@@ -13,7 +13,7 @@ import pytest
 from langchain_core.messages import AIMessageChunk
 
 from runtime import state_register_mem
-from server.service import messages as m
+from server.service.stream import messages as m
 from pub.types.message import MultiModalMessage
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]

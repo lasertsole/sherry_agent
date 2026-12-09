@@ -24,7 +24,7 @@ from config.features import MODEL_PRICING
 from pub.func.validator import is_safe_session_id
 from runtime import StateKey
 
-from server.service import session_settings_kv as kv
+from server.service.session import settings_kv as kv
 
 
 def get_token_budget_state(session_id: str) -> dict[str, Any]:

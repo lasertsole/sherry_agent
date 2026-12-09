@@ -10,7 +10,7 @@
 
 ## 决策
 
-`agent/trajectory_events.py` 作为 agent 侧事件生产者，经 `runtime.hooks` 落到 server 侧 `server/service/trajectory_store.py` 的轨迹账本：每回合一个 ledger，每次工具调用一行（start/end 合并），另有 turn/compact/error 事件。账本复用 SQLite 底座（WAL、按需保留、会话/启动清理）。CompletionJudge 的首轮判定可读取子会话账本来跳过冗余 judge 调用；前端通过推送而非轮询消费事件，断线重连走 `runtime/session/ws_push.py` 的补发机制。
+`agent/trajectory_events.py` 作为 agent 侧事件生产者，经 `runtime.hooks` 落到 server 侧 `server/service/stream/trajectory.py` 的轨迹账本：每回合一个 ledger，每次工具调用一行（start/end 合并），另有 turn/compact/error 事件。账本复用 SQLite 底座（WAL、按需保留、会话/启动清理）。CompletionJudge 的首轮判定可读取子会话账本来跳过冗余 judge 调用；前端通过推送而非轮询消费事件，断线重连走 `runtime/session/ws_push.py` 的补发机制。
 
 ## 后果
 

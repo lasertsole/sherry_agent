@@ -4,7 +4,7 @@
 
 > How the agent enforces a hard 200K context-window floor on both LLMs: one shared predicate raises at four enforcement points (server boot, graph build, subagent spawn, and the `.models` write), the frontend warns before it blocks, and `GET /model-config` exposes the live verdict.
 
-Source of truth: `config/features/agent_side/token_guard.py`, `server/__main__.py`, `agent/core.py`, `agent/tools/subagent/spawn/core.py`, `server/service/env.py`, `server/trigger/http/model_config.py`, `client/app/composables/model-config.ts`, `client/app/composables/use-chat-stream.ts`, `client/app/pages/home/components/ConfigPanel.vue`, `server/service/models_config.py`, plus `.models`. Every line number and constant in this document was verified against that code.
+Source of truth: `config/features/agent_side/token_guard.py`, `server/__main__.py`, `agent/core.py`, `agent/tools/subagent/spawn/core.py`, `server/service/config/env.py`, `server/trigger/http/model_config.py`, `client/app/composables/model-config.ts`, `client/app/composables/use-chat-stream.ts`, `client/app/pages/home/components/ConfigPanel.vue`, `server/service/models/config.py`, plus `.models`. Every line number and constant in this document was verified against that code.
 
 ## Table of Contents
 
@@ -78,7 +78,7 @@ from config.features import (
 | `TASKFLOW_LLM_MAX_TOKEN` | TaskFlow decision model window (optional) | unset = follows auxiliary; set `>= 200000` | `200000` |
 | `COMPRESSION_LLM_MAX_TOKEN` | Compression model window (optional) | unset = follows auxiliary; set `>= 200000` | `200000` |
 
-Both keys are also registered in the config-write allow-list `TOKEN_KEYS` (`server/service/models_config.py`; `.env` itself no longer accepts the model keys):
+Both keys are also registered in the config-write allow-list `TOKEN_KEYS` (`server/service/models/config.py`; `.env` itself no longer accepts the model keys):
 
 ```python
 TOKEN_KEYS = frozenset({
@@ -173,7 +173,7 @@ cd client && pnpm test:unit -- modelConfig use-chat-stream.token ConfigPanel.tok
 | Boot gate | `server/__main__.py:95-100` | Critical log then `SystemExit(1)` |
 | Build gate | `agent/core.py:124` | `built_agent()` validates before building |
 | Spawn gate | `agent/tools/subagent/spawn/core.py:877` | Child LLM construction validates |
-| Write gate | `server/service/models_config.py` | `write_models_config()` rejects before writing |
+| Write gate | `server/service/models/config.py` | `write_models_config()` rejects before writing |
 | API | `server/trigger/http/model_config.py` | `GET /model-config` |
 | Frontend cache | `client/app/composables/model-config.ts` | `fetchModelConfig`, `getModelConfigCached`, `invalidateModelConfigCache` |
 | Frontend warn | `client/app/composables/use-chat-stream.ts:435` | Non-blocking toast on send |

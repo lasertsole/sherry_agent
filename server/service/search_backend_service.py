@@ -11,7 +11,7 @@ from typing import Any
 from pub.func.validator import is_safe_session_id
 from runtime import StateKey
 
-from server.service import session_settings_kv as kv
+from server.service.session import settings_kv as kv
 
 #: Backend names the control accepts.
 _BACKENDS = ("tavily", "searxng")
@@ -27,7 +27,7 @@ def _search_env_view() -> dict[str, Any]:
     ``searxng`` / ``tavily_available`` fields report what THIS process loaded,
     which is how the panel can say "saved, restart to apply".
     """
-    from server.service.network_config import network_file_values
+    from server.service.config.network import network_file_values
 
     values = network_file_values()
     return {

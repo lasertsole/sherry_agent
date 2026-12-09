@@ -151,7 +151,7 @@ already fits, then a format-preserving re-encode (PNG optimize; JPEG quality
 80 → 60 → 40 → 20), a resize to the max edge, 75/50/25% downscale steps, and a
 hard JPEG-q20 ladder at 1000 → 200 px; when nothing fits it raises
 `ImageTooLargeError` and the caller falls back to its text/skill path. Three
-sites use it: `server/service/messages.py::_get_content_list` (WS/Tauri sends),
+sites use it: `server/service/stream/messages.py::_get_content_list` (WS/Tauri sends),
 `agent/middlewares/media_pipeline/tool_media.py::_image_block` (tool
 screenshots), and `server/trigger/http/image.py::upload_image` (browser-mode HTTP
 upload). The `image_to_text` skill downloads remote images through `safe_fetch`
@@ -365,7 +365,7 @@ Opt-in and OFF by default (`SHERRY_BROWSER_AGENT_ENABLED=1` + restart; the
 `.network`)). With the feature off no browser tool is registered, every
 `/browser/*` route answers 404 and no Chromium is ever spawned.
 
-**Server side** — `server/service/browser_cdp.py` is a thin CDP transport (one
+**Server side** — `server/service/browser_manager/cdp.py` is a thin CDP transport (one
 WebSocket, JSON-RPC ids, flat sessions, _droppable_ screencast events) plus the
 launcher: it probes `--no-sandbox` last (the first attempt is capped at 6 s so a
 host without user namespaces pays seconds, not the whole launch budget) and
@@ -547,7 +547,7 @@ the binary is still chosen only by the five-tier resolver, so a declaration
 cannot inject an arbitrary path. The LSP tools acquire servers in the session's
 PROJECT root (not the process cwd), which is the same key `pub_base/lsp_sync.py`
 and the finish-time diagnostics replay use. The HTTP face
-(`server/trigger/http/lsp_config.py` + `server/service/lsp_config_service.py`)
+(`server/trigger/http/lsp_config.py` + `server/service/config/lsp.py`)
 serves GET `/lsp/config`, GET/PUT/POST `/lsp/config/project` (POST = uploaded
 JSON text), DELETE `/lsp/config/project/language` and POST `/lsp/config/test`
 (a one-shot real `initialize` probe). The frontend is 系统配置 → LSP / 代码智能

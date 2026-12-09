@@ -46,7 +46,7 @@ async def model_test_handler(request):
     200 with ``ok: false`` and the reason in ``detail``: that IS the diagnosis.
     400 only for a malformed request (missing group / params).
     """
-    from server.service.model_test_service import test_model_group
+    from server.service.models.test import test_model_group
     from server.trigger.http.helpers import bad_request, ok, read_body
 
     body = read_body(request) or {}

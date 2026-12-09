@@ -69,9 +69,9 @@ from server.queue import UserInputQueue
 from pub.types.message import MultiModalMessage
 
 from server.service import auto_turn as at
-from server.service import input_queue_service as iqs
-from server.service import messages as messages_mod
-from server.service import turn_runner as tr
+from server.service.stream import input_queue as iqs
+from server.service.stream import messages as messages_mod
+from server.service.stream import turn_runner as tr
 
 # pytest-asyncio STRICT mode: every async test in this module is marked.
 pytestmark = [pytest.mark.asyncio, pytest.mark.integration]

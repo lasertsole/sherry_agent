@@ -21,7 +21,7 @@ from loguru import logger
 
 from channels import channel_manager
 from config.sherry_settings import get_sherry_setting
-from server.service.sherry_config import write_sherry_config
+from server.service.config.sherry import write_sherry_config
 from skills.builtin.core.heartbeat import heartbeat_service
 
 #: sherry.jsonc key holding the persisted choice.

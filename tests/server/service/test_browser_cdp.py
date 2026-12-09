@@ -14,7 +14,7 @@ import json
 import pytest
 import websockets
 
-from server.service import browser_cdp
+from server.service.browser_manager import cdp as browser_cdp
 
 pytestmark = [pytest.mark.unit]
 

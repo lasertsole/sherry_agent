@@ -615,7 +615,7 @@ async def _run(
     import agent.core  # noqa: F401
 
     # Pin the eval controls AFTER the workspace override and config hydration:
-    # importing server.service.messages too early would freeze WORKSPACE_DIR
+    # importing server.service.stream.messages too early would freeze WORKSPACE_DIR
     # onto the live persona directory, defeating the sandbox isolation.
     pin_eval_budget(resolve_eval_iteration_budget())
     pin_eval_temperature()

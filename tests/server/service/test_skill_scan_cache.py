@@ -1,5 +1,5 @@
 """Unit tests for the verdict-level, content-addressed disk cache in
-server/service/skill_scanner.py.
+server/service/skills/scanner.py.
 
 All scans are faked: ``_run_cli`` is patched and the CLI ``--version`` probe
 is stubbed (``shutil.which`` + ``subprocess.run``), so the real
@@ -18,8 +18,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import server.service.skill_scanner as ss
-from server.service.skill_scanner import (
+import server.service.skills.scanner as ss
+from server.service.skills.scanner import (
     ScanFinding,
     ScanResult,
     ScanStatus,
@@ -30,7 +30,7 @@ from server.service.skill_scanner import (
     scan_skill,
 )
 
-MODULE = "server.service.skill_scanner"
+MODULE = "server.service.skills.scanner"
 
 
 pytestmark = [pytest.mark.unit]

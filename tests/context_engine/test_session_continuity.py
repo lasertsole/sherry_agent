@@ -216,7 +216,7 @@ class TestClearSessionSave:
     async def test_clear_session_saves_state(self, continuity_dir, tmp_path, monkeypatch):
         """clear_session must persist the end state BEFORE deleting messages."""
         from context_engine import session_continuity
-        from server.service import session_cleanup_service as dao
+        from server.service.session import cleanup as dao
 
         calls: list[str] = []
         planning: list[str] = []

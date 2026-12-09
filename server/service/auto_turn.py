@@ -3,7 +3,7 @@
 `maybe_trigger_auto_turn` is a fire-and-forget entry point: it snapshots
 session idleness via `detect_state`, spawns the turn runner as a
 background asyncio task, and returns immediately — it NEVER awaits the turn
-lifecycle.  The turn itself consumes `server.service.messages.async_generate`
+lifecycle.  The turn itself consumes `server.service.stream.messages.async_generate`
 (an async generator) chunk-by-chunk and mirrors the WS frame contract of
 `_run_stream`.  Under the new queueing semantics user input arriving during
 an auto turn is queued (/9): the auto turn is never cancelled by user
@@ -35,8 +35,8 @@ from langchain_core.messages import HumanMessage
 from loguru import logger
 
 from server.utils.ws_helpers import send_ws_json
-from server.service.stream_driver import StreamDriver
-from server.service.trajectory_store import turn_scope
+from server.service.stream.driver import StreamDriver
+from server.service.stream.trajectory import turn_scope
 from agent.tools.subagent.announce.steering_queue import enqueue_steering
 from agent.tools.subagent.registry.session_keys import normalize_session_key
 from agent.tools.subagent.registry.session_state import (
@@ -51,8 +51,8 @@ from config.features import TODOLIST_INFRA
 from runtime.session.relation_register import relation_register
 from runtime.session.ws_push import broadcast_to_session
 from server.service import get_pending_interrupt
-from server.service.messages import async_generate
-from server.service.turn_runner import on_turn_finished
+from server.service.stream.messages import async_generate
+from server.service.stream.turn_runner import on_turn_finished
 from pub.types.message import MultiModalMessage
 
 
@@ -377,7 +377,7 @@ class _AutoTurnStreamDriver(StreamDriver):
         logger.error("auto_turn: turn failed for {}: {}", self.session_id, exc)
 
     def public_error(self, exc: Exception) -> str:
-        from server.service.stream_diag import public_error_text
+        from server.service.stream.diag import public_error_text
 
         return public_error_text(exc)
 

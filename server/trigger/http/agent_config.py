@@ -29,7 +29,7 @@ import asyncio
 
 from loguru import logger
 
-from server.service.agent_config_service import (
+from server.service.config.agent import (
     AgentConfigError,
     apply_agent_config_choice,
     get_agent_config_state,

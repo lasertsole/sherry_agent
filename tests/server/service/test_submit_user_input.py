@@ -36,8 +36,8 @@ from server.queue.user_input_queue import (
     UserInputQueue,
     UserInputQueueStatus,
 )
-from server.service import input_queue_service as iqs
-from server.service.input_queue_service import (
+from server.service.stream import input_queue as iqs
+from server.service.stream.input_queue import (
     Source,
     SubmitStatus,
     TurnExecutor,

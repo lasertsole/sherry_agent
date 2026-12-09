@@ -149,7 +149,7 @@ def _setup_subagent_alias():
             sys.modules[mod_name] = _make_stub(mod_name)
 
     # ``agent.core``'s graph-lease API: the real module is stubbed here, but
-    # the server's turn lifecycle (``server/service/messages.py``) calls
+    # the server's turn lifecycle (``server/service/stream/messages.py``) calls
     # ``hold_agent``/``release_agent`` around every turn. Bind faithful no-op
     # stand-ins so a stubbed-process turn behaves exactly as before the lease
     # existed (the lease semantics are pinned in
@@ -202,7 +202,7 @@ def _setup_subagent_alias():
     # to the MODULE and shadow the lambda below. Import the submodule FIRST so
     # later imports are no-ops and the function stand-in keeps the name.
     importlib.import_module("pub.func.build_agent_config")
-    # NOTE: signature must accept positional args — server/service/messages.py
+    # NOTE: signature must accept positional args — server/service/stream/messages.py
     # get_pending_interrupt() calls build_agent_config(session_id).
     setattr(sys.modules["pub.func"], "build_agent_config", lambda *a, **kw: {})
 

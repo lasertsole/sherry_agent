@@ -309,7 +309,7 @@ async def _build_graph(
     # DB take a competing writer per turn — ordinary concurrency turned into
     # SQLITE_BUSY turn failures, and a session committing a new checkpoint
     # mid-prune could have it deleted. The one global prune now runs at boot
-    # (``server.service.checkpoint_maintenance``).
+    # (``server.service.session.checkpoint``).
 
     main_llm = build_main_llm()
     auxiliary_llm = build_auxiliary_llm()

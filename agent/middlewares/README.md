@@ -572,7 +572,7 @@ Each handler call runs through a classify → act loop built on `pub/func/messag
 
 **Silent-degradation evaluation:** after a successful handler call the middleware runs `_evaluate_silent_degradation` on the result. It only applies during an auto-mode native attempt; the per-turn flag is cleared either way (a stale flag must never authorize a fallback for a later call in the same turn). When `main_llm_silent_degradation_detection` is enabled and the reply self-reports media blindness (`media_pipeline/degradation.py::detect_media_blindness`), every media family present in the request is cached `"unsupported"` for the serving model — so later turns skip the native probe instead of silently answering without the media.
 
-**Content-filter flag consumption:** the stream layer (`server/service/stream_dispatch.py`) sets `llm_content_filter_blocked` (explicit `finish_reason == "content_filter"`) or `llm_content_filter_terminated` (mid-stream safety cut). The middleware checks both flags after every handler call — on success or on a classified exception — clears them, and either re-binds to the fallback model or raises `ContentFilterError("Model declined to respond (safety refusal).")` when no candidate remains. `content_policy_blocked` never retries.
+**Content-filter flag consumption:** the stream layer (`server/service/stream/dispatch.py`) sets `llm_content_filter_blocked` (explicit `finish_reason == "content_filter"`) or `llm_content_filter_terminated` (mid-stream safety cut). The middleware checks both flags after every handler call — on success or on a classified exception — clears them, and either re-binds to the fallback model or raises `ContentFilterError("Model declined to respond (safety refusal).")` when no candidate remains. `content_policy_blocked` never retries.
 
 **Partial-stream stub consumption:** after a mid-stream network cut the stream layer sets `llm_partial_stream_stub` plus `llm_partial_stream_cause` (the preserved `FailoverReason` value, defaulting to `timeout`). The middleware consumes the flag after a successful handler call: the cut result is discarded and the handler is re-called once as a fresh attempt after backoff — never boosted with larger max_tokens. On stream turns (`is_stream_turn` flag) the re-call strips `request.config["callbacks"]` first and restores them in `finally` (the MaxTokensBoost strip → call → restore contract), so the already-streamed tokens are not duplicated. A timeout-classified cause bumps the stale streak. When the retry budget is exhausted, the middleware degrades gracefully and returns the current (partial) result.
 
@@ -646,7 +646,7 @@ and the IterationBudget is charged once per outer model call.
   `MAIN_LLM_OUTPUT_MAX_TOKEN` env / 8192 default with this middleware), so the
   layer-1 boost base already starts above the thinking-inflated output cap.
 - **Service-layer diagnostics:** on a stream failure,
-  `server/service/stream_diag.py` counts chunks/bytes and time-to-first-chunk
+  `server/service/stream/diag.py` counts chunks/bytes and time-to-first-chunk
   and appends the summary to the re-raised exception — complementary
   observability to the middleware-level recovery above.
 
@@ -739,7 +739,7 @@ the learned capability is cached for the process, so later off calls skip the
 failed rung. Variant builds fail open (env-default model) and variants are
 cached per state on the calling loop.
 
-The write path (`server/service/session_settings_service.py`) rejects changes
+The write path (`server/service/session/settings.py`) rejects changes
 while the session has a turn in progress (`detect_state` signals plus live
 input-queue rows, under the queue's per-session lock) so a running turn never
 switches model variants mid-flight.

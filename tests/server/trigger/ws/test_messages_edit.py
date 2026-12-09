@@ -72,7 +72,7 @@ def harness(monkeypatch):
 
     monkeypatch.setattr(shadow_git, "restore_to_turn", _restore)
 
-    from server.service import resumable_breakpoint
+    from server.service.interrupt import resumable as resumable_breakpoint
 
     monkeypatch.setattr(resumable_breakpoint, "clear_breakpoint", lambda _sid: None)
 

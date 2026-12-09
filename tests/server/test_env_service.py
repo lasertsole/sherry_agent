@@ -1,4 +1,4 @@
-"""Unit tests for ``server/service/env.py`` — split-out keys exclusion.
+"""Unit tests for ``server/service/config/env.py`` — split-out keys exclusion.
 
 Three key families have LEFT ``.env`` and must never surface through GET /env
 nor be writable through PUT /env, even if a legacy .env still carries them:
@@ -13,7 +13,7 @@ gateway / login) — and that file is tracked in git.
 
 import pytest
 
-from server.service.env import SPLIT_OUT_KEYS, read_env_file, write_env_file
+from server.service.config.env import SPLIT_OUT_KEYS, read_env_file, write_env_file
 
 SAMPLE_ENV = """SANDBOX_POLICY = required
 
@@ -38,7 +38,7 @@ pytestmark = [pytest.mark.unit]
 def env_file(tmp_path, monkeypatch):
     path = tmp_path / ".env"
     path.write_text(SAMPLE_ENV, encoding="utf-8")
-    monkeypatch.setattr("server.service.env.ENV_PATH", path)
+    monkeypatch.setattr("server.service.config.env.ENV_PATH", path)
     return path
 
 
@@ -98,7 +98,7 @@ class TestPanelOwnedKeys:
             write_env_file({"TAVILY_API_KEY": "tvly-new"})
 
     def test_env_file_values_still_returns_the_raw_file(self, env_file):
-        from server.service.env import env_file_values
+        from server.service.config.env import env_file_values
 
         values = env_file_values()
 
@@ -109,9 +109,9 @@ class TestPanelOwnedKeys:
         assert values["MAIN_LLM_PROVIDER"] == "openai"
 
     def test_env_file_values_yields_empty_without_a_file(self, tmp_path, monkeypatch):
-        from server.service.env import env_file_values
+        from server.service.config.env import env_file_values
 
-        monkeypatch.setattr("server.service.env.ENV_PATH", tmp_path / "missing.env")
+        monkeypatch.setattr("server.service.config.env.ENV_PATH", tmp_path / "missing.env")
 
         assert env_file_values() == {}
 
@@ -152,7 +152,7 @@ MAIN_LLM_PROVIDER = "openai"
     def test_read_env_file_hides_the_moved_families(self, tmp_path, monkeypatch):
         path = tmp_path / ".env"
         path.write_text(self.GROUPED_ENV, encoding="utf-8")
-        monkeypatch.setattr("server.service.env.ENV_PATH", path)
+        monkeypatch.setattr("server.service.config.env.ENV_PATH", path)
 
         names = [group["name"] for group in read_env_file()["groups"]]
         # Only the keys that still belong to .env are grouped; the legacy model

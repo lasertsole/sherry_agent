@@ -9,7 +9,7 @@ import pytest
 from agent.tools.subagent.registry import memory
 from agent.tools.subagent.registry import store_sqlite as registry_store
 from agent.tools.subagent.types.registry import ExecutionState, ExecutionStatus, SubagentRunRecord
-from server.service import session_cleanup_service as cleanup
+from server.service.session import cleanup as cleanup
 
 pytestmark = [pytest.mark.unit]
 
@@ -71,7 +71,7 @@ async def test_cascade_collects_all_generations_and_leaves_siblings(registry_db,
 async def test_boot_sweep_removes_orphan_trees_but_keeps_live_root_children(
     monkeypatch,
 ):
-    from server.service import orphan_session_sweep as sweep
+    from server.service.session import orphan_sweep as sweep
 
     good = _run("good", "agent:main:subagent:good", "agent:main:session:alive")
     orphan = _run("orphan", "agent:main:subagent:orphan", "agent:main:session:deleted")
@@ -163,7 +163,7 @@ async def test_purging_a_main_session_deletes_descendant_checkpoint_threads(
 
 @pytest.mark.asyncio
 async def test_boot_sweep_aborts_when_the_session_store_is_unreadable(monkeypatch):
-    from server.service import orphan_session_sweep as sweep
+    from server.service.session import orphan_sweep as sweep
 
     run = _run("orphan", "agent:main:subagent:orphan", "agent:main:session:deleted")
     removed: list[str] = []
@@ -184,7 +184,7 @@ async def test_boot_sweep_aborts_when_the_session_store_is_unreadable(monkeypatc
 @pytest.mark.asyncio
 async def test_boot_sweep_purges_orphan_evidence_rows(monkeypatch):
     from agent.tools.pub_base.evidence_ledger import EvidenceLedger
-    from server.service import orphan_session_sweep as sweep
+    from server.service.session import orphan_sweep as sweep
 
     run = _run("orphan", "agent:main:subagent:orphan", "agent:main:session:deleted")
     monkeypatch.setattr(sweep, "_known_main_sessions", lambda: {"alive"})

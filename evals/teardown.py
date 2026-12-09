@@ -62,7 +62,7 @@ async def quiesce_session(
 
     # 1) The main turn (a no-op when it already finished). Bounded internally.
     try:
-        from server.service.turn_runner import cancel_session_turn
+        from server.service.stream.turn_runner import cancel_session_turn
 
         await cancel_session_turn(session_id)
     except Exception:  # noqa: BLE001 - teardown must keep going

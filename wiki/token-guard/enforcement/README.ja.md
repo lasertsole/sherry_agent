@@ -15,7 +15,7 @@
 | 1 | `server/__main__.py` 起動ゲート | `logger.critical("STARTUP ABORTED: ...")` の後 `SystemExit(1)` | プロセス終了、何も提供しない |
 | 2 | `agent/core.py::built_agent()` | `TokenGuardError` が呼び出し元へ伝播（WebSocket エラーチャンク） | そのターンのグラフは構築されない |
 | 3 | `agent/tools/subagent/spawn/core.py` スポーン | `TokenGuardError` がスポーン呼び出しから外へ伝播 | 子エージェントは決して構築されない |
-| 4 | `server/service/models_config.py::write_models_config()` | ファイルに触れる前に `ValueError` | 保存拒否、`.models` は不変 |
+| 4 | `server/service/models/config.py::write_models_config()` | ファイルに触れる前に `ValueError` | 保存拒否、`.models` は不変 |
 
 ### 1. サーバー起動ゲート
 
@@ -61,7 +61,7 @@ assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
 assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 ```
 
-`TokenGuardError` は呼び出し元へ伝播し、`server/service/messages.py` がそれを WebSocket エラーチャンクとしてクライアントに提示します。
+`TokenGuardError` は呼び出し元へ伝播し、`server/service/stream/messages.py` がそれを WebSocket エラーチャンクとしてクライアントに提示します。
 
 ### 3. サブエージェントスポーンゲート
 
@@ -77,7 +77,7 @@ assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
 
 ### 4. 設定書き込みゲート
 
-`server/service/models_config.py`（`write_models_config()`）は、UI から 200K 未満の値を永続化できないようにします。モデルキーは `.models` に移り（`PUT /env` は受け付けません）、ゲートは型変換より先に走るため、非整数または下限未満の値はファイルに触れる前に `ValueError` を投げ、バックアップも書き込みも汚れません:
+`server/service/models/config.py`（`write_models_config()`）は、UI から 200K 未満の値を永続化できないようにします。モデルキーは `.models` に移り（`PUT /env` は受け付けません）、ゲートは型変換より先に走るため、非整数または下限未満の値はファイルに触れる前に `ValueError` を投げ、バックアップも書き込みも汚れません:
 
 ```python
 for key, value in changes.items():

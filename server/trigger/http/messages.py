@@ -110,7 +110,7 @@ async def get_history_by_turn_page(request):
     # turn's text snapshot. The snapshot carries the turn identity and the next
     # turn number so the client can route it to the right chat row.
     from context_engine.store.core import get_max_turn_num
-    from server.service.stream_dispatch import active_turn_snapshot
+    from server.service.stream.dispatch import active_turn_snapshot
 
     try:
         # Read on the event loop, NOT in a worker thread: the snapshot must be

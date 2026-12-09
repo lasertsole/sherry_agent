@@ -28,7 +28,7 @@ import skills.loader  # noqa: E402,F401
 _ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").exists())
 
 from runtime.session.state_keys import StateKey
-from server.service import agent_config_service as service
+from server.service.config import agent as service
 from server.trigger.http import agent_config as agent_config_http
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
@@ -81,7 +81,7 @@ class _FakeRegister:
 @pytest.fixture
 def registers(monkeypatch):
     """Swap both registers and keep the session idle unless a test says otherwise."""
-    import server.service.session_settings_kv as settings_kv
+    import server.service.session.settings_kv as settings_kv
 
     mem, db = _FakeRegister(), _FakeRegister()
     # Both tiers: the service's system-prompt invalidation walks them (a real-db
@@ -266,8 +266,8 @@ async def test_an_idle_session_writes_live_and_clears_the_parked_key(registers):
 
 @pytest.mark.asyncio
 async def test_a_busy_session_parks_the_choice_until_promotion(registers, monkeypatch):
-    import server.service.session_settings_kv as settings_kv
-    import server.service.session_settings_service as settings_service
+    import server.service.session.settings_kv as settings_kv
+    import server.service.session.settings as settings_service
 
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
     payload = {"subagent_models": {"researcher": {"model": "deepseek-chat"}}}
@@ -330,8 +330,8 @@ async def test_a_live_write_clears_the_cached_system_prompt(registers):
 @pytest.mark.asyncio
 async def test_a_parked_write_clears_it_at_promotion(registers, monkeypatch):
     """Mid-turn the cache must survive (the live key is still the old value)."""
-    import server.service.session_settings_kv as settings_kv
-    import server.service.session_settings_service as settings_service
+    import server.service.session.settings_kv as settings_kv
+    import server.service.session.settings as settings_service
 
     mem, db = registers
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)

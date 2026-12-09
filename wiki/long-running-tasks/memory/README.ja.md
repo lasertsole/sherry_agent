@@ -21,7 +21,7 @@
 
 `memory` ツールは `scope="main_only"` とタグ付けされているため、サブエージェントには決して見えません。
 
-**グラフ状態チェックポイントストア。** セッションの LangGraph 状態は `src/checkpoints/sqlite.db` にも永続化され、上記 2 層とは別です。グローバルな keep-latest 剪定は起動時に 1 回だけ実行され（`server/service/checkpoint_maintenance.py`）、`built_agent()` 呼び出しごとには行いません（毎ターン共有 DB に競合書き込みを作るため）。スレッド単位の剪定は child 解放と session purge で続きます。`auto_vacuum=0` では DELETE はページを解放するだけなので、保守処理が `PRAGMA freelist_count × page_size` を読み、解放領域が `_VACUUM_THRESHOLD_BYTES`（10 MB、`agent/checkpointer/thread_safe_checkpointer.py`）を超えるときだけ `VACUUM` します——フェイルオープン：VACUUM エラーはログのみで、剪定結果は有効です。
+**グラフ状態チェックポイントストア。** セッションの LangGraph 状態は `src/checkpoints/sqlite.db` にも永続化され、上記 2 層とは別です。グローバルな keep-latest 剪定は起動時に 1 回だけ実行され（`server/service/session/checkpoint.py`）、`built_agent()` 呼び出しごとには行いません（毎ターン共有 DB に競合書き込みを作るため）。スレッド単位の剪定は child 解放と session purge で続きます。`auto_vacuum=0` では DELETE はページを解放するだけなので、保守処理が `PRAGMA freelist_count × page_size` を読み、解放領域が `_VACUUM_THRESHOLD_BYTES`（10 MB、`agent/checkpointer/thread_safe_checkpointer.py`）を超えるときだけ `VACUUM` します——フェイルオープン：VACUUM エラーはログのみで、剪定結果は有効です。
 
 ## 🔎 意味検索と整理
 
@@ -73,7 +73,7 @@ others       -> "[{prefix}] {len} chars"
 
 ## 🔄 セッション継続性
 
-セッションがクリアされるとき、`context_engine/session_continuity.py` が終了状態を永続化し、次のセッションが継続性を提示できるようにします。`server/service/session_cleanup_service.py::purge_session` は削除の前に `auto_save_on_session_end(session_id)` を**ステップ 0** として呼びます（同関数のステップ 0）。この関数は：
+セッションがクリアされるとき、`context_engine/session_continuity.py` が終了状態を永続化し、次のセッションが継続性を提示できるようにします。`server/service/session/cleanup.py::purge_session` は削除の前に `auto_save_on_session_end(session_id)` を**ステップ 0** として呼びます（同関数のステップ 0）。この関数は：
 
 1. `runtime.session.relation_register` 経由で `channel_id`/`chat_id` を解決します（`_get_channel_chat_for_session`、`session_continuity.py:167`）。
 2. 直近 3 ターンを読み、最後の AI 返信を `_MAX_SUMMARY_CHARS = 500` に切り詰めます（`session_continuity.py:28`）。

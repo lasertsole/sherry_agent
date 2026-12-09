@@ -42,13 +42,21 @@ while IFS= read -r -d '' file; do
   lines=$(awk 'END { print NR }' "$file")
   [ "$lines" -gt "$max" ] || continue
 
-  if git diff --cached --diff-filter=A --name-only -z -- "$file" | grep -qz .; then
-    echo "ERROR: new file $file has $lines lines (max $max)" >&2
-    errors=$((errors + 1))
-  else
-    echo "WARN: $file has $lines lines (max $max) — consider splitting" >&2
-    warnings=$((warnings + 1))
-  fi
+  # A git mv is recorded as R (rename) in the full index, but a path-limited
+  # diff (or --diff-filter=A) cannot pair the two sides and mislabels the target
+  # as A. Read the rename-target set once from the unfiltered index instead.
+  status=$(git diff --cached --name-status | awk -v f="$file" '$2==f || ($1 ~ /^R/ && $3==f) {print $1; exit}')
+  case "$status" in
+    A*)
+      echo "ERROR: new file $file has $lines lines (max $max)" >&2
+      errors=$((errors + 1))
+      ;;
+    *)
+      # M / R (modified or moved) — grandfather rule: warn only.
+      echo "WARN: $file has $lines lines (max $max) — existing/moved file, not blocking" >&2
+      warnings=$((warnings + 1))
+      ;;
+  esac
 done < <(git diff --cached --name-only -z --diff-filter=ACMR)
 
 if [ "$warnings" -gt 0 ]; then

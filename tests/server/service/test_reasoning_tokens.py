@@ -17,8 +17,8 @@ from langchain_core.messages import AIMessage, AIMessageChunk, UsageMetadata
 
 from context_engine.store import core as store_core
 from context_engine.store.db import build_schema_v1
-from server.service import messages as m
-from server.service.stream_driver import StreamDriver
+from server.service.stream import messages as m
+from server.service.stream.driver import StreamDriver
 from pub.types.message import MultiModalMessage
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]

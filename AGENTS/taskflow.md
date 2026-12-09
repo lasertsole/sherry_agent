@@ -40,7 +40,7 @@ The completion gates (Tier 1 schema, StepJudge, CompletionJudge, the evidence le
       (429/rate-limit/timeout/connection) never degrade a model even when their
       text mentions `response_format`. The learned labels are visible and
       clearable in 系统配置 → 模型配置 (GET/DELETE
-      `/sherry-config/model-caps`, `server/service/model_caps_service.py`), so a
+      `/sherry-config/model-caps`, `server/service/models/caps.py`), so a
       provider that later accepts the default strategy can be retried without
       editing the JSON by hand. The runner retries from a clean checkpoint
       thread under ONE shared wall-clock budget)

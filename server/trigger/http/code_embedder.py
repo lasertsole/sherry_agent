@@ -1,6 +1,6 @@
 """HTTP surface for the optional code-intel embedder download/status."""
 
-from server.service import code_embedder_service as service
+from server.service.models import code_embedder as service
 from server.trigger.core import app
 
 

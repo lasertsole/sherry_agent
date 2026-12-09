@@ -1,4 +1,4 @@
-"""Interrupted marker writer (``server/service/interrupt_marker.py``).
+"""Interrupted marker writer (``server/service/interrupt/marker.py``).
 
 Covers the writer's contract against the
 production module:
@@ -48,7 +48,7 @@ from pydantic import Field
 import context_engine.store.core as mes_store_core
 from context_engine.store.db import build_schema_v1 as mes_build_schema
 from server.queue import UserInputQueue, UserInputQueueStatus
-from server.service.interrupt_marker import write_interrupted_marker
+from server.service.interrupt.marker import write_interrupted_marker
 
 pytestmark = [pytest.mark.unit, pytest.mark.asyncio, pytest.mark.timeout(60)]
 

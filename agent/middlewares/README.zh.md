@@ -580,7 +580,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 **静默降级评估：** 处理函数成功返回后，中间件对结果运行 `_evaluate_silent_degradation`。它只在 auto 模式原生尝试期间生效；无论是否命中，本回合标志都会被清除（过期标志绝不能为同一回合后续调用授权回退）。当 `main_llm_silent_degradation_detection` 开启、且回复自述无法感知媒体（`media_pipeline/degradation.py::detect_media_blindness`）时，请求中出现的每个媒体族都会针对实际服务的模型缓存为 `"unsupported"`——后续回合不再做原生探测，而不是在拿不到媒体的情况下静默作答。
 
-**内容过滤标志消费：** 流式层（`server/service/stream_dispatch.py`）会设置 `llm_content_filter_blocked`（显式 `finish_reason == "content_filter"`）或 `llm_content_filter_terminated`（流中安全拦截）。中间件在每次 handler 调用之后——无论成功还是已分类异常——检查这两个标志，清除它们，然后要么重新绑定到回退模型，要么在无候选可用时抛出 `ContentFilterError("Model declined to respond (safety refusal).")`。`content_policy_blocked` 永不重试。
+**内容过滤标志消费：** 流式层（`server/service/stream/dispatch.py`）会设置 `llm_content_filter_blocked`（显式 `finish_reason == "content_filter"`）或 `llm_content_filter_terminated`（流中安全拦截）。中间件在每次 handler 调用之后——无论成功还是已分类异常——检查这两个标志，清除它们，然后要么重新绑定到回退模型，要么在无候选可用时抛出 `ContentFilterError("Model declined to respond (safety refusal).")`。`content_policy_blocked` 永不重试。
 
 **部分流桩消费：** 流被网络中断切断后，流式层会设置 `llm_partial_stream_stub` 与 `llm_partial_stream_cause`（保留的 `FailoverReason` 值，默认 `timeout`）。中间件在成功的 handler 调用之后消费该标志：被切断的结果被丢弃，handler 在退避后以全新尝试重呼一次——绝不加大 max_tokens 提额。流式回合（`is_stream_turn` 标志）下，重呼前先剥离 `request.config["callbacks"]` 并在 `finally` 中恢复（MaxTokensBoost 的 strip → call → restore 契约），避免已流出的 token 重复输出。timeout 分类的原因会累加过期连击。重试预算耗尽时，中间件优雅降级并返回当前（部分）结果。
 
@@ -648,7 +648,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
   `models/LLMs/main_llm.py::apply_thinking_budget` 会预先把请求的 `max_tokens`
   膨胀为 `OUTPUT_MAX_TOKEN + 思考预算`（与本中间件共享 `MAIN_LLM_OUTPUT_MAX_TOKEN`
   环境变量 / 8192 默认值），因此第一层 boost base 已经从膨胀后的输出上限起步。
-- **服务层诊断：** 流失败时，`server/service/stream_diag.py` 统计块数/字节数与
+- **服务层诊断：** 流失败时，`server/service/stream/diag.py` 统计块数/字节数与
   首块耗时，并把摘要附加到重新抛出的异常上——是对上述中间件级恢复的补充观测。
 
 ### InvalidToolCallRepairMiddleware
@@ -724,7 +724,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
 以最低思考档（`low`）重试一次，并进程内缓存该已习得能力，后续关闭调用直接
 跳过失败档。变体构建失败开放（沿用环境默认模型），变体按状态缓存在调用循环上。
 
-写入路径（`server/service/session_settings_service.py`）在会话有回合进行中时
+写入路径（`server/service/session/settings.py`）在会话有回合进行中时
 拒绝修改（`detect_state` 信号 + 输入队列活跃行，持队列的会话锁），保证进行中
 的回合不会中途切换模型变体。
 

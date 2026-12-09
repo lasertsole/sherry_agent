@@ -22,7 +22,7 @@ import pytest
 
 from config.features.infra_side.browser_agent import _build_browser_agent
 from server.service import browser_manager as bm
-from server.service.browser_cdp import CdpError, LaunchedBrowser
+from server.service.browser_manager.cdp import CdpError, LaunchedBrowser
 
 pytestmark = [pytest.mark.unit]
 

@@ -1,4 +1,4 @@
-"""Unit tests for server/service/skill_scanner.py — SkillSpector wrapper.
+"""Unit tests for server/service/skills/scanner.py — SkillSpector wrapper.
 
 These tests stub the outermost functions (``_resolve_backend`` and the
 invocation subroutines) so that no external ``skillspector`` dependency is
@@ -19,7 +19,7 @@ from unittest.mock import patch, MagicMock
 
 import pytest
 
-from server.service.skill_scanner import (
+from server.service.skills.scanner import (
     ScanResult,
     ScanStatus,
     build_caution_warnings,
@@ -42,7 +42,7 @@ def _scanner_gate_open():
     """Immunity to ambient SKILL_SCANNER_ENABLED: tests control the gate via
     attribute patches; the runner sets the env var to 0, which would otherwise
     short-circuit _resolve_backend before patched backends are reached."""
-    with patch("server.service.skill_scanner._ENABLED_ENV", True):
+    with patch("server.service.skills.scanner._ENABLED_ENV", True):
         yield
 
 
@@ -68,7 +68,7 @@ def _scanned(rec: str, score: int = 30, findings=None, backend: str = "cli") -> 
 class TestBackendResolution:
     def test_cli_first_when_present(self):
         with patch(
-            "server.service.skill_scanner._probe_backend",
+            "server.service.skills.scanner._probe_backend",
             side_effect=lambda b: b == "cli",
         ) as probe:
             assert _resolve_backend() == "cli"
@@ -77,7 +77,7 @@ class TestBackendResolution:
 
     def test_python_fallback_when_cli_absent(self):
         with patch(
-            "server.service.skill_scanner._probe_backend",
+            "server.service.skills.scanner._probe_backend",
             side_effect=lambda b: b == "python",
         ) as probe:
             assert _resolve_backend() == "python"
@@ -86,28 +86,28 @@ class TestBackendResolution:
 
     def test_none_when_both_absent(self):
         with patch(
-            "server.service.skill_scanner._probe_backend",
+            "server.service.skills.scanner._probe_backend",
             return_value=False,
         ):
             assert _resolve_backend() is None
 
     def test_returns_none_when_disabled(self):
-        with patch("server.service.skill_scanner._ENABLED_ENV", False):
+        with patch("server.service.skills.scanner._ENABLED_ENV", False):
             # Explicitly bypass the auto-probing.
             assert _resolve_backend() is None
 
 
 class TestScanSkill:
     def test_missing_path_is_unavailable(self):
-        with patch("server.service.skill_scanner._resolve_backend", return_value=None):
+        with patch("server.service.skills.scanner._resolve_backend", return_value=None):
             result = scan_skill("definitely/not/a/real/path")
         assert result.is_unavailable
 
     def test_file_path_lifts_to_parent_dir(self, tmp_path):
         skill_md = _file_skill_dir(tmp_path)
         with (
-            patch("server.service.skill_scanner._resolve_backend", return_value="cli"),
-            patch("server.service.skill_scanner._run_cli") as run_cli,
+            patch("server.service.skills.scanner._resolve_backend", return_value="cli"),
+            patch("server.service.skills.scanner._run_cli") as run_cli,
         ):
             run_cli.return_value = _scanned("SAFE", score=5)
             result = scan_skill(str(skill_md))
@@ -122,8 +122,8 @@ class TestScanSkill:
         skill_dir.mkdir(parents=True)
         (skill_dir / "SKILL.md").write_text("content", encoding="utf-8")
         with (
-            patch("server.service.skill_scanner._resolve_backend", return_value="cli"),
-            patch("server.service.skill_scanner._run_cli") as run_cli,
+            patch("server.service.skills.scanner._resolve_backend", return_value="cli"),
+            patch("server.service.skills.scanner._run_cli") as run_cli,
         ):
             run_cli.return_value = _scanned("CAUTION", score=40)
             scan_skill(str(skill_dir))
@@ -132,7 +132,7 @@ class TestScanSkill:
 
     def test_unavailable_when_no_backend(self, tmp_path):
         skill_md = _file_skill_dir(tmp_path)
-        with patch("server.service.skill_scanner._resolve_backend", return_value=None):
+        with patch("server.service.skills.scanner._resolve_backend", return_value=None):
             result = scan_skill(skill_md)
         assert result.is_unavailable
         assert result.backend is None
@@ -140,8 +140,8 @@ class TestScanSkill:
     def test_cli_backend_selected(self, tmp_path):
         skill_md = _file_skill_dir(tmp_path)
         with (
-            patch("server.service.skill_scanner._resolve_backend", return_value="cli"),
-            patch("server.service.skill_scanner._run_cli") as run_cli,
+            patch("server.service.skills.scanner._resolve_backend", return_value="cli"),
+            patch("server.service.skills.scanner._run_cli") as run_cli,
         ):
             run_cli.return_value = _scanned("SAFE")
             result = scan_skill(skill_md)
@@ -150,8 +150,8 @@ class TestScanSkill:
     def test_python_backend_selected(self, tmp_path):
         skill_md = _file_skill_dir(tmp_path)
         with (
-            patch("server.service.skill_scanner._resolve_backend", return_value="python"),
-            patch("server.service.skill_scanner._run_python_api") as run_py,
+            patch("server.service.skills.scanner._resolve_backend", return_value="python"),
+            patch("server.service.skills.scanner._run_python_api") as run_py,
         ):
             run_py.return_value = _scanned("SAFE", backend="python")
             result = scan_skill(skill_md)
@@ -164,11 +164,11 @@ class TestCliSubprocess:
         proc = MagicMock(returncode=0, stdout=payload, stderr="")
         with (
             patch(
-                "server.service.skill_scanner._probe_backend",
+                "server.service.skills.scanner._probe_backend",
                 lambda b: b == "cli",
             ),
-            patch("server.service.skill_scanner.shutil.which", return_value="/x/skillspector"),
-            patch("server.service.skill_scanner.subprocess.run", return_value=proc) as run,
+            patch("server.service.skills.scanner.shutil.which", return_value="/x/skillspector"),
+            patch("server.service.skills.scanner.subprocess.run", return_value=proc) as run,
         ):
             result = scan_skill(tmp_path)
         run.assert_called_once()
@@ -182,11 +182,11 @@ class TestCliSubprocess:
         proc = MagicMock(returncode=1, stdout=payload, stderr="")
         with (
             patch(
-                "server.service.skill_scanner._probe_backend",
+                "server.service.skills.scanner._probe_backend",
                 lambda b: b == "cli",
             ),
-            patch("server.service.skill_scanner.shutil.which", return_value="/x/skillspector"),
-            patch("server.service.skill_scanner.subprocess.run", return_value=proc),
+            patch("server.service.skills.scanner.shutil.which", return_value="/x/skillspector"),
+            patch("server.service.skills.scanner.subprocess.run", return_value=proc),
         ):
             result = scan_skill(tmp_path)
         assert result.is_do_not_install
@@ -197,16 +197,16 @@ class TestCliSubprocess:
         proc_err = MagicMock(returncode=2, stdout="", stderr="boom")
         with (
             patch(
-                "server.service.skill_scanner._probe_backend",
+                "server.service.skills.scanner._probe_backend",
                 lambda b: b == "cli",
             ),
-            patch("server.service.skill_scanner.shutil.which", return_value="/x/skillspector"),
+            patch("server.service.skills.scanner.shutil.which", return_value="/x/skillspector"),
             patch(
-                "server.service.skill_scanner.subprocess.run",
+                "server.service.skills.scanner.subprocess.run",
                 return_value=proc_err,
             ) as run,
             patch(
-                "server.service.skill_scanner._run_python_api",
+                "server.service.skills.scanner._run_python_api",
             ) as run_py,
         ):
             run_py.return_value = _scanned("SAFE", score=0, backend="python")
@@ -219,10 +219,10 @@ class TestCliSubprocess:
     def test_no_cli_binary_returns_unavailable(self, tmp_path):
         with (
             patch(
-                "server.service.skill_scanner._probe_backend",
+                "server.service.skills.scanner._probe_backend",
                 lambda b: b == "cli",
             ),
-            patch("server.service.skill_scanner.shutil.which", return_value=None),
+            patch("server.service.skills.scanner.shutil.which", return_value=None),
         ):
             result = scan_skill(tmp_path)
         assert result.is_unavailable
@@ -232,12 +232,12 @@ class TestCliSubprocess:
 
         with (
             patch(
-                "server.service.skill_scanner._probe_backend",
+                "server.service.skills.scanner._probe_backend",
                 lambda b: b == "cli",
             ),
-            patch("server.service.skill_scanner.shutil.which", return_value="/x/skillspector"),
+            patch("server.service.skills.scanner.shutil.which", return_value="/x/skillspector"),
             patch(
-                "server.service.skill_scanner.subprocess.run",
+                "server.service.skills.scanner.subprocess.run",
                 side_effect=real_subprocess.TimeoutExpired(cmd=["skillspector"], timeout=1),
             ),
         ):
@@ -447,14 +447,14 @@ class TestLlmEnv:
         # SKILL_SCANNER_LLM defaults to OFF. _LLM_ENABLED_ENV is read once at
         # import time, so the flag's effect is pinned via the module constant
         # (an env-only setenv cannot rebind it).
-        monkeypatch.setattr("server.service.skill_scan_backend._LLM_ENABLED_ENV", False)
+        monkeypatch.setattr("server.service.skills.scan_backend._LLM_ENABLED_ENV", False)
         monkeypatch.setenv("AUXILIARY_LLM_API_BASE", "https://api.example.com/v1")
         monkeypatch.setenv("AUXILIARY_LLM_API_KEY", "sk-test")
         assert _llm_env() == {}
 
     def test_flag_on_with_creds_forwards_env(self, monkeypatch):
         _scrub_llm_env(monkeypatch)
-        monkeypatch.setattr("server.service.skill_scan_backend._LLM_ENABLED_ENV", True)
+        monkeypatch.setattr("server.service.skills.scan_backend._LLM_ENABLED_ENV", True)
         monkeypatch.setenv("SKILL_SCANNER_LLM", "1")
         monkeypatch.setenv("AUXILIARY_LLM_API_BASE", "https://api.example.com/v1")
         monkeypatch.setenv("AUXILIARY_LLM_API_KEY", "sk-test")
@@ -468,7 +468,7 @@ class TestLlmEnv:
 
     def test_flag_on_without_creds_returns_empty(self, monkeypatch):
         _scrub_llm_env(monkeypatch)
-        monkeypatch.setattr("server.service.skill_scan_backend._LLM_ENABLED_ENV", True)
+        monkeypatch.setattr("server.service.skills.scan_backend._LLM_ENABLED_ENV", True)
         monkeypatch.setenv("SKILL_SCANNER_LLM", "1")
         assert _llm_env() == {}
 

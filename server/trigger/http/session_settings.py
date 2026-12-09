@@ -53,7 +53,7 @@ import asyncio
 
 from loguru import logger
 
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_custom_thinking_mapping,
     apply_main_model_choice,
     apply_thinking_choice,
@@ -62,11 +62,11 @@ from server.service.session_settings_service import (
     get_thinking_state,
     session_turn_active,
 )
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_search_backend_choice,
     get_search_backend_state,
 )
-from server.service.session_settings_service import (
+from server.service.session.settings import (
     apply_token_budget_choice,
     apply_turn_token_budget_choice,
     apply_usd_budget_choice,

@@ -1,6 +1,6 @@
 """Clear-session tests for the planning stores.
 
-``server.service.session_cleanup_service.purge_session`` purges "every trace of a
+``server.service.session.cleanup.purge_session`` purges "every trace of a
 session": the
 message store, the checkpointer, the session folder, the session's todo /
 task-flow rows (since session isolation) and the session's private
@@ -50,7 +50,7 @@ def _isolate_dao(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     async def _noop(session_id: str) -> None:
         return None
 
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
     from agent.middlewares.summarization import background_reviews as review_mod
 
     async def _noop_salvage(session_id: str) -> bool:
@@ -70,7 +70,7 @@ async def test_clear_session_purges_only_that_sessions_planning_rows(
 ):
     from agent.tools.taskflow.registry import store_sqlite as flow_store
     from agent.tools.todolist.registry import store_sqlite as todo_store
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_store(monkeypatch, todo_store, "todos.db", tmp_path)
     _isolate_store(monkeypatch, flow_store, "taskflow_registry.db", tmp_path)
@@ -97,7 +97,7 @@ async def test_clear_session_purges_session_private_plan_knowledge(
     from agent.tools.todolist.knowledge import knowledge_store as store_mod
     from agent.tools.todolist.knowledge import ownership as knowledge_ownership
     from agent.tools.todolist.knowledge.identity import resolve_plan_identity
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
 
@@ -143,7 +143,7 @@ async def test_clear_session_rejects_unsafe_session_id(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, evil_sid: str
 ):
     """A traversal session_id must never reach ``shutil.rmtree``."""
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
 
@@ -163,7 +163,7 @@ async def test_clear_session_offloads_the_store_delete(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """The bulk message-store DELETE is blocking SQLite: it must run off-loop."""
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
 
@@ -190,7 +190,7 @@ async def test_clear_session_purges_only_that_sessions_evidence_rows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     from agent.tools.pub_base.evidence_ledger import EvidenceLedger
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
     monkeypatch.setattr(EvidenceLedger, "LEDGER_PATH", str(tmp_path / "evidence.db"))
@@ -206,7 +206,7 @@ async def test_clear_session_purges_only_that_sessions_evidence_rows(
 @pytest.mark.asyncio
 async def test_clear_session_purges_read_licenses(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     from agent.tools.pub_base import read_state
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
     first, shared = tmp_path / "sess-1.py", tmp_path / "shared.py"
@@ -236,7 +236,7 @@ async def test_evidence_purge_failure_does_not_block_session_cleanup(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     from agent.tools.pub_base.evidence_ledger import EvidenceLedger
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
 
@@ -252,7 +252,7 @@ async def test_evidence_purge_failure_does_not_block_session_cleanup(
 async def test_purge_session_schedules_salvage_before_destroying_stores(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
     from server.service import side_chat_service
 
     _isolate_dao(monkeypatch, tmp_path)
@@ -285,7 +285,7 @@ async def test_purge_clears_path_guard_denial_tally(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """B-class #9A: deleting a session drops its process-local denial tally."""
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
     from agent.middlewares.path_guard import clear_denials, drain_denials, record_denial
 
     _isolate_dao(monkeypatch, tmp_path)
@@ -303,7 +303,7 @@ async def test_purge_clears_path_guard_denial_tally(
 async def test_salvage_failure_does_not_block_the_purge(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
 
     _isolate_dao(monkeypatch, tmp_path)
     called: list[str] = []
@@ -329,7 +329,7 @@ async def test_purge_clears_reminder_catalog_throttle_state(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A deleted session must not leave its reminder throttle dict behind."""
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
     from agent.middlewares.reminder_catalog.core import _THROTTLE_STATE
 
     _isolate_dao(monkeypatch, tmp_path)
@@ -347,7 +347,7 @@ async def test_purge_closes_browser_pages_for_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     """A deleted session releases its Chromium pages immediately, not after idle sweep."""
-    from server.service import session_cleanup_service as dao
+    from server.service.session import cleanup as dao
     from server.service import browser_manager as bm
 
     _isolate_dao(monkeypatch, tmp_path)

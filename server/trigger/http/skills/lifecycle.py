@@ -10,7 +10,7 @@ from server.trigger.http.helpers import read_body
 from loguru import logger
 from skills.loader import parse_frontmatter
 from config import PLUGIN_SKILLS_DIR, expert_plugin_skills_dir
-from server.service.skill_scanner import (
+from server.service.skills.scanner import (
     ScanResult,
     build_caution_warnings,
     build_reject_message,

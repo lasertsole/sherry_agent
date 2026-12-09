@@ -21,7 +21,7 @@
 
 `memory` 도구는 `scope="main_only"`로 태그되어 서브에이전트는 절대 볼 수 없습니다.
 
-**그래프 상태 체크포인트 저장소.** 세션의 LangGraph 상태는 `src/checkpoints/sqlite.db`에도 영속화되며, 위 두 계층과 별개입니다. 전역 keep-latest 정리는 부팅 시 한 번만 실행되고(`server/service/checkpoint_maintenance.py`), `built_agent()` 호출마다 수행하지 않습니다(매 턴 공유 DB에 경쟁 쓰기를 만들기 때문). 스레드별 정리는 child 해제와 session purge에서 계속됩니다. `auto_vacuum=0`에서는 DELETE가 페이지만 해제하므로, 유지보수 패스가 `PRAGMA freelist_count × page_size`를 읽고 해제 공간이 `_VACUUM_THRESHOLD_BYTES`(10 MB, `agent/checkpointer/thread_safe_checkpointer.py`)를 넘을 때만 `VACUUM`합니다 — 페일오픈: VACUUM 오류는 로그만 남고 정리 결과는 유지됩니다.
+**그래프 상태 체크포인트 저장소.** 세션의 LangGraph 상태는 `src/checkpoints/sqlite.db`에도 영속화되며, 위 두 계층과 별개입니다. 전역 keep-latest 정리는 부팅 시 한 번만 실행되고(`server/service/session/checkpoint.py`), `built_agent()` 호출마다 수행하지 않습니다(매 턴 공유 DB에 경쟁 쓰기를 만들기 때문). 스레드별 정리는 child 해제와 session purge에서 계속됩니다. `auto_vacuum=0`에서는 DELETE가 페이지만 해제하므로, 유지보수 패스가 `PRAGMA freelist_count × page_size`를 읽고 해제 공간이 `_VACUUM_THRESHOLD_BYTES`(10 MB, `agent/checkpointer/thread_safe_checkpointer.py`)를 넘을 때만 `VACUUM`합니다 — 페일오픈: VACUUM 오류는 로그만 남고 정리 결과는 유지됩니다.
 
 ## 🔎 의미 검색과 정리
 
@@ -73,7 +73,7 @@ others       -> "[{prefix}] {len} chars"
 
 ## 🔄 세션 연속성
 
-세션이 정리될 때, `context_engine/session_continuity.py`가 종료 상태를 영속화하여 다음 세션이 연속성을 제시할 수 있게 합니다. `server/service/session_cleanup_service.py::purge_session`은 삭제 전에 `auto_save_on_session_end(session_id)`를 **0단계**로 호출합니다(같은 함수의 0단계). 이 함수는:
+세션이 정리될 때, `context_engine/session_continuity.py`가 종료 상태를 영속화하여 다음 세션이 연속성을 제시할 수 있게 합니다. `server/service/session/cleanup.py::purge_session`은 삭제 전에 `auto_save_on_session_end(session_id)`를 **0단계**로 호출합니다(같은 함수의 0단계). 이 함수는:
 
 1. `runtime.session.relation_register`를 통해 `channel_id`/`chat_id`를 해석합니다(`_get_channel_chat_for_session`, `session_continuity.py:167`).
 2. 최근 3턴을 읽고 마지막 AI 응답을 `_MAX_SUMMARY_CHARS = 500`으로 자릅니다(`session_continuity.py:28`).

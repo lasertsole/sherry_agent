@@ -123,7 +123,7 @@ async def test_teams_unknown_host_context_404(registries):
 
 
 async def test_team_session_bind_get_unbind(registries):
-    from server.service.team_session_service import (
+    from server.service.session.team_binding import (
         bind_team_session,
         get_team_session,
         unbind_team_session,
@@ -152,7 +152,7 @@ async def test_team_session_bind_get_unbind(registries):
 
 
 async def test_bind_rejects_unsafe_session_id(registries):
-    from server.service.team_session_service import bind_team_session
+    from server.service.session.team_binding import bind_team_session
 
     with pytest.raises(ValueError, match="invalid session_id"):
         bind_team_session("../escape", "web")

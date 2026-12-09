@@ -253,8 +253,8 @@ for r in results:
 |------|------|------|
 | `agent/middlewares/message_persistence/`（`MessagePersistenceMiddleware`） | `add_messages`、`add_messages_sync`、`filter_persisted_message_ids`、`mark_message_ids_persisted`、`is_message_persisted` | 每个模型边界都把新产生的 human/ai 消息增量落库到 MesMemory（human 在当轮首个边界、AI 在产出后），工具结果则在工具返回时落库；持久水位 `persisted_message_ids` 使落库在状态累积与进程重启下都只写一次。压缩路径不再做任何持久化 —— `compaction_persistence.py` 已删除；`system_prompt_injection`（`@dynamic_prompt` 中间件）只注入系统提示词（`wrap_model_call`/`awrap_model_call`）；记忆复盘由 `summarization/background_reviews.py` 在压缩时调度；技能评审则在计划于回合边界完成时运行。详见 `agent/middlewares/README.md`。 |
 | `agent/tools/message_search.py` → `message_search` 工具 | `get_db`、`search_messages`、`get_turns_by_turn_num_scope` | 跨会话回忆工具：FTS5 搜索（limit 50）→ 按匹配取轮次范围 → LLM 会话摘要；无 query 时改为返回最近会话的元数据 |
-| `server/service/messages.py` | `get_session_ids`、`get_history_by_turn_page`，以及（来自 `context_engine.curator` 的）`reset_idle_for_seconds` | 面向客户端的会话列表（顶层会话 + 派生标题）、分页历史，以及每次用户回合重置 curator 空闲计时 |
-| `server/service/session_cleanup_service.py` | `delete_messages_by_session` | 「清空会话」操作 |
+| `server/service/stream/messages.py` | `get_session_ids`、`get_history_by_turn_page`，以及（来自 `context_engine.curator` 的）`reset_idle_for_seconds` | 面向客户端的会话列表（顶层会话 + 派生标题）、分页历史，以及每次用户回合重置 curator 空闲计时 |
+| `server/service/session/cleanup.py` | `delete_messages_by_session` | 「清空会话」操作 |
 | `server/trigger/http/stats.py` | `get_db`（来自 `context_engine.store.db`） | 基于 messages 表的使用统计 |
 | `server/__main__.py` | `context_engine.curator.init()` | 显式启动 curator 后台守护线程（导入包本身无副作用） |
 
@@ -265,7 +265,7 @@ for r in results:
 `context_engine/curator/` 是一个**后台技能维护编排器** —— 与消息存储无关。经验证的行为摘要：
 
 - **范围**：只作用于 `skills/auto/` 下的 Agent 自建技能；绝不触碰内置技能
-- **触发**：服务入口调用 `context_engine.curator.init()` 启动守护线程（`curator-timer`），每 3600 秒调用一次 `maybe_run_curator()`；仅当 `should_run_now()` 为真（已启用、未暂停、`interval_hours` 已到期）且 Agent 空闲足够久（`min_idle_hours`）时才执行。每次用户回合都会调用 `reset_idle_for_seconds()`（`server/service/messages.py`）
+- **触发**：服务入口调用 `context_engine.curator.init()` 启动守护线程（`curator-timer`），每 3600 秒调用一次 `maybe_run_curator()`；仅当 `should_run_now()` 为真（已启用、未暂停、`interval_hours` 已到期）且 Agent 空闲足够久（`min_idle_hours`）时才执行。每次用户回合都会调用 `reset_idle_for_seconds()`（`server/service/stream/messages.py`）
 - **生命周期**：`active → stale`（`stale_after_days`，默认 30 天无活动）；超过 `archive_after_days`（默认 90 天）的技能会归档到 `skills/.archive/` 并标记为 `archived`（可用 `curator restore <name>` 恢复）；处于 stale 窗口内但从未使用过的技能会被重新激活。被 pinned 的技能跳过所有流转。合并源（带 `ABSORBED_INTO` 标记）与被剪枝技能走同一归档——Curator 的任何移除都不是硬删除
 - **LLM 合并**（通过 `sherry.jsonc` 的 `curator.consolidate` 配置，默认开启）：将重叠的窄技能合并为 LLM 生成的 umbrella 技能
 - **状态与报告**：运行状态存于 `skills/.curator_state`；报告位于 `logs/curator/{timestamp}/`（`run.json` + `REPORT.md`）
