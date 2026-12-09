@@ -13,7 +13,6 @@
 - **능력 봉쇄(역할 허용 목록)**: 전문화된 자식(`researcher` / `executor` / `reviewer` / `librarian`)은 허용 목록의 역할만 spawn할 수 있습니다——**자기 역할**에 더해 executor는 **읽기 전용** `researcher` / `librarian`도 spawn할 수 있고(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 지금까지 read-only researcher는 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 고용할 수 있었습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오고 부모 역할은 관여하지 않기 때문입니다. 같은 역할 = 같은 allow-list라서 승격 경로가 사라집니다. `MAIN`과 `general`(inherit = 모든 도구)은 무제한이며, 교차 역할 요청은 **거부**되고 오류 문구가 해법(`functional_role="<부모 역할>"`)을 알려줍니다(조용히 바뀌지 않습니다). `functional_role`이 런타임 `sessions_spawn` 도구에도 노출되어 같은 역할 fan-out이 표현 가능해졌습니다.
 - **`sessions_spawn`가 타임아웃을 노출**: `run_timeout_seconds` 필드를 추가했습니다(전역 기본값과 나란히 있는 모델 자신의 레버). 도구는 모델이 넘긴 값을 **거부하지 않고** `[run_timeout_min_seconds, run_timeout_max_seconds]`(600초 .. 7200초)로 clamp합니다——60초라는 "짧게" 의도는 10분 하한에, 99999는 2시간 상한에 안착합니다——`None`/비양수는 "미설정"(전역 기본값 사용)입니다. 내부 호출자(TaskFlow dispatch, `delegate_task`)는 clamp를 우회하고 자체 경계를 유지합니다.
 - **신규 `sessions_messages` 도구**: `session_key`로 자식 세션의 checkpoint 트랜스크립트를 읽습니다(여덟 번째 런타임 도구). 타임아웃/kill 상황을 위한 것입니다——`Status: timed out`이고 `Result:`가 없으면 호출자는 아무것도 얻지 못했지만, 자식의 checkpoint에는 실행한 모든 도구 호출이 남아 있습니다. 출력은 token 예산화(총 4 000, 메시지당 500)되고 `spawned_by`/run의 완료 소유자로 인가되므로, 그 자식을 spawn한 세션만 읽을 수 있습니다.
-- **신규 `max_total_spawns_per_session` (50)**: 세션 단위 누적 spawn 예산 (`registry/spawn_budget.py`, registry의 다른 라이브 뷰와 같은 프로세스 내 메모리). `max_children_per_agent` (5)는 동시에 실행되는 자식 수를, 이 항목은 "하나 끝내고 다음 시작"의 무한 반복 — 막힌 오케스트레이터가 빠지는 형태 — 을 제한합니다. `register_run`에서 카운트(등록에 도달한 spawn), spawn admission 게이트에서 검사, 세션 정리 시 삭제되며 프로세스 재시작 시 초기화됩니다.
 
 ## 업데이트 노트 (2026-09-05)
 
@@ -66,7 +65,6 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │   (* 와일드카드 지원)
   │     ├── depth = 부모 깊이 + 1, max_spawn_depth(2) 이하
   │     ├── 활성 자식 에이전트 수 < max_children_per_agent(5)
-  │     ├── 누적 spawn 수 < max_total_spawns_per_session(50)
   │     └── 런타임 격리: 런타임을 넘나드는 spawn은 거부됨
   │
   ├── 2. 소유권 및 능력 해석 (Ownership & Capability Resolution)
@@ -966,7 +964,6 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `max_spawn_depth` | 2 | 최대 중첩 깊이 (하드 상한 2, 초과 불가) |
 | `max_concurrent` | 8 | 폐기된 레거시 전역 상한; SUBAGENT lane이 초과 spawn을 `PENDING`으로 대기시키고 forbidden을 반환하지 않음 |
 | `max_children_per_agent` | 5 | 에이전트별 최대 동시 자식 수 |
-| `max_total_spawns_per_session` | 50 | 요청 세션 하나가 누적으로 시작할 수 있는 spawn 수 (메모리 내; admission에서 검사, `register_run`에서 카운트, 세션 정리 시 삭제) |
 | `run_timeout_seconds` | 600.0 | 자식 에이전트 실행 타임아웃 (기본 10분; 0 = 타임아웃 없음, sweeper의 2시간 stale 감지가 바깥 안전망) |
 | `run_timeout_min_seconds` | 600.0 | `sessions_spawn` 도구가 모델 입력 타임아웃을 clamp하는 하한 |
 | `run_timeout_max_seconds` | 7200.0 | 같은 clamp의 상한(2시간) |

@@ -13,7 +13,6 @@
 - **能力遏制（角色白名单）**：专用子代理（`researcher` / `executor` / `reviewer` / `librarian`）只能 spawn 白名单允许的角色——**自己的角色**，外加 executor 可额外派生**只读**的 `researcher` / `librarian`（先调研后写入），且 researcher 与 librarian 可以互相派生。此前只读的 researcher 在 ORCHESTRATOR 深度可以雇一个可写的 executor 干活，因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，父代理的角色从不参与。同角色 = 同一 allow-list，升级路径就此消失；`MAIN` 与 `general`（inherit = 全部工具）不受限制，跨角色请求被**拒绝**并在错误文本里给出修法（`functional_role="<父角色>"`），绝不静默改角色。`functional_role` 现在也暴露在运行时 `sessions_spawn` 工具上，同角色 fan-out 才可表达。
 - **`sessions_spawn` 暴露超时**：新增 `run_timeout_seconds` 字段（模型自己的旋钮，与全局默认并存）。工具把模型传入的值 **clamp** 到 `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）而不是拒绝——想要 60 秒的"短"意图落在 10 分钟下限，99999 落在 2 小时上限——`None`/非正值表示"未设"（走全局默认）。内部调用方（TaskFlow dispatch、`delegate_task`）绕过 clamp，保留自己的边界。
 - **新增 `sessions_messages` 工具**：按 `session_key` 读取子会话的 checkpoint 转录（第八个运行时工具）。它服务于超时/被 kill 的场景——`Status: timed out` 且没有 `Result:` 时调用方此前一无所获，而子代理的 checkpoint 里仍留着它调过的每一次工具调用。输出有 token 预算（总计 4 000、每条 500），并按 `spawned_by` / run 的完成归属鉴权：只有 spawn 该子代理的会话能读。
-- **新增 `max_total_spawns_per_session`（50）**：按会话累计的 spawn 预算（`registry/spawn_budget.py`，与 registry 其余内存视图一样为进程内状态）。`max_children_per_agent`（5）限制的是同时运行的孩子数；这一项限制的是"完成一个再开一个"无限重复——卡住的编排器正是这样打转的。计数发生在 `register_run`（走到注册即算一次 spawn），检查在 spawn 准入闸门，会话被清除时随之丢弃；进程重启后清零。
 
 ## 更新记录（2026-09-05）
 
@@ -65,7 +64,6 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     ├── target_policy：agent_id 必须在 allow_agents 白名单内（支持 * 通配）
   │     ├── depth = 父深度 + 1，不得超过 max_spawn_depth（2）
   │     ├── 活跃子 Agent 数 < max_children_per_agent（5）
-  │     ├── 累计 spawn 数 < max_total_spawns_per_session（50）
   │     └── 运行时隔离：跨运行时 spawn 会被拒绝
   │
   ├── 2. 所有权与能力解析（Ownership & Capability Resolution）
@@ -962,7 +960,6 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `max_spawn_depth` | 2 | 最大嵌套深度（硬上限 2，不可超过） |
 | `max_concurrent` | 8 | 已废弃的旧全局上限；SUBAGENT lane 现在把超限 spawn 以 `PENDING` 排队而非返回 forbidden |
 | `max_children_per_agent` | 5 | 每 Agent 最大并发子 Agent 数 |
-| `max_total_spawns_per_session` | 50 | 单个请求会话可累计发起的 spawn 数（内存态；准入时检查，`register_run` 时计数，会话清除时丢弃） |
 | `run_timeout_seconds` | 600.0 | 子 Agent 执行超时（默认 10 分钟；0 = 无超时，sweeper 的 2 小时 stale 检测仍是外层兜底） |
 | `run_timeout_min_seconds` | 600.0 | `sessions_spawn` 工具对模型所传超时值 clamp 的下限 |
 | `run_timeout_max_seconds` | 7200.0 | 同一 clamp 的上限（2 小时） |

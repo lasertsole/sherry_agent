@@ -26,7 +26,6 @@
   on the runtime `sessions_spawn` tool so a same-role fan-out is expressible.
 - **`sessions_spawn` exposes the timeout**: a `run_timeout_seconds` field (the model's own lever, next to the global default). The tool CLAMPS a model-provided value into `[run_timeout_min_seconds, run_timeout_max_seconds]` (600 s .. 7200 s) instead of rejecting it — a request for 60 s keeps the "short" intent at the 10-minute floor, 99999 lands at 2 h — and `None`/non-positive means "unset" (the global default applies). Internal callers (TaskFlow dispatch, `delegate_task`) bypass the clamp and keep their own bounds.
 - **New `sessions_messages` tool**: read a child session's checkpoint transcript by its `session_key` (the eighth runtime tool). It exists for the timeout/kill case — `Status: timed out` with no `Result:` used to leave the caller with nothing, while the child's checkpoint still held every tool call it made. The value is token-budgeted (4 000 tokens total, 500 per message) and gated on `spawned_by` / the run's completion owner, so only the session that spawned a child can read it.
-- **New `max_total_spawns_per_session` (50)**: a per-session LIFETIME spawn budget (`registry/spawn_budget.py`, in-memory like the rest of the live registry). `max_children_per_agent` (5) bounds children running AT A TIME; this bounds "finish one child, start the next" repeating forever — the shape a stuck orchestrator loops on. Counted in `register_run` (a spawn that reached registration), checked in the spawn admission gate, dropped when the session is purged; a process restart starts clean.
 
 ## Update Notes (2026-09-05)
 
@@ -78,7 +77,6 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     ├── target_policy: agent_id in allow_agents whitelist (wildcard *)
   │     ├── depth = parent_depth + 1, must be ≤ max_spawn_depth (2)
   │     ├── active children < max_children_per_agent (5)
-  │     ├── total spawns < max_total_spawns_per_session (50)
   │     └── runtime isolation: cross-runtime spawn rejected
   │
   ├── 2. Ownership & Capability Resolution
@@ -993,7 +991,6 @@ All configuration is managed via `SubagentConfig` (Pydantic model, singleton —
 | `max_spawn_depth` | 2 | Maximum nesting depth (hard cap 2, cannot exceed) |
 | `max_concurrent` | 8 | Deprecated legacy global cap; the SUBAGENT lane now queues over-limit spawns as `PENDING` instead of returning forbidden |
 | `max_children_per_agent` | 5 | Max concurrent children per agent |
-| `max_total_spawns_per_session` | 50 | Lifetime spawns one requesting session may start (in-memory; checked at admission, counted at `register_run`, dropped on session purge) |
 | `run_timeout_seconds` | 600.0 | Child agent execution timeout (default 10 min; 0 = no timeout, and the sweeper's 2 h stale detection stays the outer net) |
 | `run_timeout_min_seconds` | 600.0 | Floor the `sessions_spawn` tool clamps a model-provided timeout to |
 | `run_timeout_max_seconds` | 7200.0 | Ceiling for the same clamp (2 h) |

@@ -199,18 +199,7 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # pragma: no cover - cleanup must never break the turn
         logger.warning(f"Failed to close browser pages for {session_id}: {e}")
 
-    # (3.6) The session's sub-agent spawn budget (in-memory, keyed by the
-    # prefixed main-session key). Dropped with the session so a re-created id
-    # starts from a clean budget.
-    try:
-        from agent.tools.subagent.registry.session_keys import denormalize_session_key
-        from agent.tools.subagent.registry.spawn_budget import reset_spawn_count
-
-        reset_spawn_count(denormalize_session_key(session_id))
-    except Exception as e:
-        logger.warning(f"Failed to reset the subagent spawn budget for {session_id}: {e}")
-
-    # (3.7) Module-level per-session dicts (audit M18): guardrail / interaction
+    # (3.6) Module-level per-session dicts (audit M18): guardrail / interaction
     # locks and the shadow-git turn bookkeeping are keyed by session id and had
     # no other pruning path; a long-lived server would retain one entry per
     # session ever used. Fail-open per module.
@@ -229,7 +218,7 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:
         logger.warning(f"Failed to clear module-level session state for {session_id}: {e}")
 
-    # (3.8) Read-before-write licenses: process-local entries for this session
+    # (3.7) Read-before-write licenses: process-local entries for this session
     # must not outlive the session. The SQLite rows are purged in step (7.5).
     try:
         from agent.tools.pub_base.read_state import forget_session

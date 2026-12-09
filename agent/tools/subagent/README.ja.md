@@ -13,7 +13,6 @@
 - **能力の封じ込め（ロール許可リスト）**：特化した子（`researcher` / `executor` / `reviewer` / `librarian`）は許可リストのロールしか spawn できません——**自分のロール**に加え、executor は**読み取り専用**の `researcher` / `librarian` も spawn でき（書く前の調査）、researcher と librarian は互いを spawn できます。これまで read-only の researcher は ORCHESTRATOR 深度で書き込み可能な executor を雇えました——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来て、父のロールは関与しないためです。同じロール = 同じ allow-list で昇格経路が消えます。`MAIN` と `general`（inherit = 全ツール）は無制限のままで、クロスロール要求は**拒否**され、エラー文が直し方（`functional_role="<父ロール>"`）を示します（黙って付け替えることはありません）。`functional_role` はランタイムの `sessions_spawn` ツールにも公開され、同ロールの fan-out が表現可能になりました。
 - **`sessions_spawn` がタイムアウトを公開**：`run_timeout_seconds` フィールドを追加（グローバル既定と並ぶ、モデル自身のレバー）。ツールはモデルが渡した値を**拒否せず** `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）に clamp します——60 秒という「短く」の意図は 10 分の下限に、99999 は 2 時間の上限に落ち着く——`None`／非正値は「未設定」（グローバル既定を使う）です。内部呼び出し側（TaskFlow dispatch、`delegate_task`）は clamp を迂回し、独自の境界を保ちます。
 - **新規 `sessions_messages` ツール**：`session_key` で子セッションの checkpoint トランスクリプトを読む（8 番目のランタイムツール）。タイムアウト／kill の場面向けです——`Status: timed out` で `Result:` が無いとき、呼び出し側は何も得られませんでしたが、子エージェントの checkpoint には実行したすべてのツール呼び出しが残っています。出力は token 予算化（合計 4 000、1 メッセージ 500）され、`spawned_by`／run の完了オーナーで認可されるため、その子を spawn したセッションだけが読めます。
-- **新規 `max_total_spawns_per_session`（50）**：セッション単位の累積 spawn バジェット（`registry/spawn_budget.py`。registry の他のライブビューと同じくプロセス内メモリ）。`max_children_per_agent`（5）が同時に走る子の数、こちらは「1つ終えたら次を起動」の無限繰り返し——詰まったオーケストレーターが陥る形——を制限します。`register_run` でカウント（登録に到達した spawn が対象）、spawn の admission ゲートで検査、セッション破棄で削除され、プロセス再起動でクリアされます。
 
 ## 更新ノート（2026-09-05）
 
@@ -66,7 +65,6 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │   （* ワイルドカード対応）
   │     ├── depth = 親の深さ + 1、max_spawn_depth（2）以下
   │     ├── アクティブな子エージェント数 < max_children_per_agent（5）
-  │     ├── 累積 spawn 数 < max_total_spawns_per_session（50）
   │     └── ランタイム分離：ランタイムをまたぐ spawn は拒否
   │
   ├── 2. 所有権と能力の解決（Ownership & Capability Resolution）
@@ -971,7 +969,6 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `max_spawn_depth` | 2 | 最大ネスト深さ（ハード上限 2、超過不可） |
 | `max_concurrent` | 8 | 非推奨の旧グローバル上限。SUBAGENT lane が超過 spawn を `PENDING` としてキューに入れ、forbidden を返さなくなりました |
 | `max_children_per_agent` | 5 | エージェントあたりの最大同時子数 |
-| `max_total_spawns_per_session` | 50 | 1つの要求セッションが累積で開始できる spawn 数（メモリ内; admission で検査、`register_run` でカウント、セッション破棄で削除） |
 | `run_timeout_seconds` | 600.0 | 子エージェント実行タイムアウト（デフォルト 10 分; 0 = タイムアウトなし、sweeper の 2 時間 stale 検出が外側の安全網） |
 | `run_timeout_min_seconds` | 600.0 | `sessions_spawn` ツールがモデル入力のタイムアウトを clamp する下限 |
 | `run_timeout_max_seconds` | 7200.0 | 同じ clamp の上限（2 時間） |

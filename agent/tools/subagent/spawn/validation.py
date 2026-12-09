@@ -16,13 +16,11 @@ from ..types.capability import SubagentSessionRole
 from ..types.functional_role import FunctionalRole
 from ..roles import RoleDefinition
 from ..registry import queries
-from ..registry.spawn_budget import total_spawns
 from ..capabilities import can_spawn_children
 from .depth import (
     get_subagent_depth,
     validate_spawn_depth,
     validate_concurrent_children,
-    validate_total_spawns,
 )
 from .target_policy import validate_target_policy
 from .inherited_tool_policy import DEFAULT_SUBAGENT_BLOCKED_TOOLS
@@ -189,11 +187,6 @@ def _validate_spawn_request(
     if not allowed:
         return child_depth, SpawnResult(status="forbidden", error=reason)
 
-    # Lifetime budget: the concurrent cap bounds children running AT A TIME,
-    # this bounds "finish one, start the next" repeating without end.
-    allowed, reason = validate_total_spawns(total_spawns(requester_session_key))
-    if not allowed:
-        return child_depth, SpawnResult(status="forbidden", error=reason)
     return child_depth, None
 
 
