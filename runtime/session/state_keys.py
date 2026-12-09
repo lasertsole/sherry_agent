@@ -28,6 +28,15 @@ class StateKey(StrEnum):
     TOKEN_BUDGET_COST = "token_budget_cost"
     TOKEN_BUDGET_LIMITED = "token_budget_limited"
 
+    # Optional SESSION-level USD hard cap, layered on top of the token cap.
+    # COST (already accumulated above) drives this cap, so a runaway turn on an
+    # expensive model is fenced even while its token count is still low. The
+    # same park/promote twin and exhausted latch as the token cap: absent/0 =
+    # no USD cap; PENDING parks a mid-turn change; LIMITED fires once.
+    TOKEN_BUDGET_USD_CAP = "token_budget_usd_cap"
+    TOKEN_BUDGET_USD_CAP_PENDING = "token_budget_usd_cap_pending"
+    TOKEN_BUDGET_USD_LIMITED = "token_budget_usd_limited"
+
     # Per-TURN token budget, counted across the main agent AND every descendant
     # subagent. TURN_CAP is optional (absent/0 = unlimited); TURN_ID is minted at
     # before_agent; TURN_USED/MAIN_USED/CHILD_USED/COST reset each turn.

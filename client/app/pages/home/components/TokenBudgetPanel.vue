@@ -72,6 +72,54 @@
           :value="percent"
           :show-value="false"
           class="h-1.5" />
+
+        <!-- USD hard cap: an optional safety fence on estimated spend, layered
+             on top of the token cap (whichever is reached first wins). -->
+        <div class="flex flex-col gap-1 border-t border-gray-100 dark:border-gray-800 pt-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-gray-600 dark:text-gray-300">
+              {{ t('budget.usdTitle') }}
+            </span>
+            <span class="flex items-center gap-1">
+              <Tag
+                v-if="state?.usd_pending"
+                :value="t('budget.usdPending')"
+                severity="warn" />
+              <Tag
+                v-if="state?.usd_limited"
+                :value="t('budget.usdLimited')"
+                severity="danger" />
+            </span>
+          </div>
+          <div class="flex items-center gap-2">
+            <ToggleSwitch
+              v-model="usdUnlimited"
+              :aria-label="t('budget.usdUnlimited')" />
+            <span class="text-xs text-gray-600 dark:text-gray-300">{{ t('budget.usdUnlimited') }}</span>
+          </div>
+          <div
+            v-if="!usdUnlimited"
+            class="flex flex-col gap-1">
+            <label class="text-xs text-gray-500 dark:text-gray-400">{{ t('budget.usdCap') }}</label>
+            <InputNumber
+              v-model="usdCapInput"
+              :min="0"
+              :min-fraction-digits="2"
+              :max-fraction-digits="4"
+              :use-grouping="false"
+              class="w-full"
+              :placeholder="t('budget.usdCapPlaceholder')" />
+            <small class="text-xs text-gray-400">{{ t('budget.usdCapHint') }}</small>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+            <span>{{ t('budget.usdUsed', { used: formatCost(state?.cost ?? 0), cap: usdCapLabel }) }}</span>
+          </div>
+          <ProgressBar
+            v-if="state?.usd_cap"
+            :value="usdPercent"
+            :show-value="false"
+            class="h-1.5" />
+        </div>
       </div>
 
       <div class="flex flex-col gap-3 rounded-lg border border-gray-100 dark:border-gray-800 p-3">
@@ -194,6 +242,12 @@ const loadError = ref('');
 
 /** The cap the panel loaded, used to enable the Save button only on a real edit. */
 const original = ref<{ unlimited: boolean; cap: number | null }>({ unlimited: true, cap: null });
+const usdUnlimited = ref(true);
+const usdCapInput = ref<number | null>(null);
+const originalUsd = ref<{ unlimited: boolean; cap: number | null }>({
+  unlimited: true,
+  cap: null
+});
 const turnUnlimited = ref(true);
 const turnCapInput = ref<number | null>(null);
 const originalTurn = ref<{ unlimited: boolean; cap: number | null }>({
@@ -211,6 +265,16 @@ const percent = computed(() => {
   return Math.min(100, Math.round(((state.value?.used ?? 0) / cap) * 100));
 });
 
+const usdCapLabel = computed(() =>
+  state.value?.usd_cap && state.value.usd_cap > 0 ? formatCost(state.value.usd_cap) : t('budget.usdUnlimitedShort')
+);
+
+const usdPercent = computed(() => {
+  const cap = state.value?.usd_cap ?? 0;
+  if (cap <= 0) return 0;
+  return Math.min(100, Math.round(((state.value?.cost ?? 0) / cap) * 100));
+});
+
 const turnCapLabel = computed(() =>
   state.value?.turn_cap && state.value.turn_cap > 0 ? formatTokens(state.value.turn_cap) : t('budget.unlimitedShort')
 );
@@ -225,6 +289,8 @@ const dirty = computed(
   () =>
     unlimited.value !== original.value.unlimited ||
     (!unlimited.value && capInput.value !== original.value.cap) ||
+    usdUnlimited.value !== originalUsd.value.unlimited ||
+    (!usdUnlimited.value && usdCapInput.value !== originalUsd.value.cap) ||
     turnUnlimited.value !== originalTurn.value.unlimited ||
     (!turnUnlimited.value && turnCapInput.value !== originalTurn.value.cap)
 );
@@ -260,6 +326,12 @@ const applyState = (next: TokenBudgetState) => {
   unlimited.value = isUnlimited;
   capInput.value = isUnlimited ? null : (own ?? next.cap);
   original.value = { unlimited: isUnlimited, cap: capInput.value };
+
+  const ownUsd = next.session_usd_cap;
+  const usdIsUnlimited = !ownUsd || ownUsd <= 0;
+  usdUnlimited.value = usdIsUnlimited;
+  usdCapInput.value = usdIsUnlimited ? null : ownUsd;
+  originalUsd.value = { unlimited: usdIsUnlimited, cap: usdCapInput.value };
 
   const ownTurn = next.session_turn_cap;
   const turnIsUnlimited = ownTurn === 0 || (ownTurn === null && next.turn_cap === null);
@@ -314,6 +386,15 @@ const saveCap = async () => {
       cap = value;
     }
   }
+  let usdCap = 0;
+  if (!usdUnlimited.value) {
+    const value = usdCapInput.value;
+    if (value === null || value <= 0) {
+      usdUnlimited.value = true;
+    } else {
+      usdCap = value;
+    }
+  }
   let turnCap = 0;
   if (!turnUnlimited.value) {
     const value = turnCapInput.value;
@@ -329,7 +410,7 @@ const saveCap = async () => {
   busy.value = true;
   loadError.value = '';
   try {
-    await setTokenBudgetCap(sessionId, cap, turnCap);
+    await setTokenBudgetCap(sessionId, cap, turnCap, usdCap);
     await load();
   } catch (e) {
     logUtil.e('[TokenBudgetPanel] Failed to save budget:', e);
@@ -370,6 +451,15 @@ onMounted(() => {
       "title": "当前会话 Token 预算",
       "pending": "下一回合生效",
       "limited": "已达上限",
+      "usdTitle": "USD 费用上限（可选）",
+      "usdPending": "下回合生效",
+      "usdLimited": "费用已达上限",
+      "usdUnlimited": "不限制费用",
+      "usdUnlimitedShort": "不限制",
+      "usdCap": "USD 上限",
+      "usdCapPlaceholder": "例如 5.00",
+      "usdCapHint": "按估算费用计算，跨回合累计；与 Token 上限二者谁先达到即先生效。0 或留空即不限制。",
+      "usdUsed": "已用 {used} / {cap}",
       "unlimited": "不限制",
       "unlimitedShort": "不限制",
       "cap": "Token 上限",
@@ -407,6 +497,15 @@ onMounted(() => {
       "title": "Current session token budget",
       "pending": "Applies next turn",
       "limited": "Limit reached",
+      "usdTitle": "USD spend cap (optional)",
+      "usdPending": "Applies next turn",
+      "usdLimited": "Spend limit reached",
+      "usdUnlimited": "Unlimited spend",
+      "usdUnlimitedShort": "Unlimited",
+      "usdCap": "USD cap",
+      "usdCapPlaceholder": "e.g. 5.00",
+      "usdCapHint": "Based on estimated cost, accumulated across turns; whichever of the USD and token caps is hit first wins. 0 or empty means unlimited.",
+      "usdUsed": "Used {used} / {cap}",
       "unlimited": "Unlimited",
       "unlimitedShort": "Unlimited",
       "cap": "Token cap",
@@ -444,6 +543,15 @@ onMounted(() => {
       "title": "現在のセッションの Token 予算",
       "pending": "次のターンから適用",
       "limited": "上限に到達",
+      "usdTitle": "USD 費用上限（任意）",
+      "usdPending": "次のターンから適用",
+      "usdLimited": "費用が上限に到達",
+      "usdUnlimited": "費用を制限しない",
+      "usdUnlimitedShort": "無制限",
+      "usdCap": "USD 上限",
+      "usdCapPlaceholder": "例: 5.00",
+      "usdCapHint": "推定費用に基づきターンをまたって累積します。USD 上限と Token 上限のどちらかに先に達した方が適用されます。0 または空欄で無制限。",
+      "usdUsed": "使用済み {used} / {cap}",
       "unlimited": "無制限",
       "unlimitedShort": "無制限",
       "cap": "Token 上限",
@@ -481,6 +589,15 @@ onMounted(() => {
       "title": "현재 세션 Token 예산",
       "pending": "다음 턴부터 적용",
       "limited": "한도 도달",
+      "usdTitle": "USD 비용 상한 (선택)",
+      "usdPending": "다음 턴부터 적용",
+      "usdLimited": "비용 한도 도달",
+      "usdUnlimited": "비용 무제한",
+      "usdUnlimitedShort": "무제한",
+      "usdCap": "USD 상한",
+      "usdCapPlaceholder": "예: 5.00",
+      "usdCapHint": "예상 비용을 기준으로 턴마다 누적합니다. USD 상한과 Token 상한 중 먼저 도달하는 쪽이 적용됩니다. 0 또는 비우면 무제한입니다.",
+      "usdUsed": "사용 {used} / {cap}",
       "unlimited": "무제한",
       "unlimitedShort": "무제한",
       "cap": "Token 상한",

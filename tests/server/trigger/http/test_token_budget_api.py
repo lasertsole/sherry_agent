@@ -208,3 +208,65 @@ def test_a_per_turn_cap_is_saved_and_reported(registers):
     )
     assert after.status_code == 200, after.description
     assert '"turn_cap": 400' in after.description
+
+
+def test_usd_cap_is_saved_reported_and_cleared(registers):
+    mem, _db = registers
+
+    put = http_response(
+        session_settings_http.put_budget_handler(
+            _FakeRequest(body={"session_id": SESSION, "usd_cap": 5.0})
+        )
+    )
+    assert put.status_code == 200, put.description
+    assert '"usd_cap": 5.0' in put.description
+    assert '"usd_pending": false' in put.description
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) == 5.0
+
+    after = http_response(
+        session_settings_http.get_budget_handler(_FakeRequest(query_params={"session_id": SESSION}))
+    )
+    assert after.status_code == 200, after.description
+    assert '"usd_cap": 5.0' in after.description
+    assert '"usd_warn_threshold": 0.8' in after.description
+
+    cleared = http_response(
+        session_settings_http.put_budget_handler(
+            _FakeRequest(body={"session_id": SESSION, "usd_cap": None})
+        )
+    )
+    assert cleared.status_code == 200, cleared.description
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP) is None
+
+
+def test_put_budget_requires_at_least_one_cap(registers):
+    put = http_response(
+        session_settings_http.put_budget_handler(_FakeRequest(body={"session_id": SESSION}))
+    )
+    assert put.status_code == 400, put.description
+
+
+def test_usd_cap_drives_middleware_and_is_reported(registers):
+    """PUT sets a USD cap; accumulated cost trips it and GET reports the latch."""
+    mem, _db = registers
+    put = http_response(
+        session_settings_http.put_budget_handler(
+            _FakeRequest(body={"session_id": SESSION, "usd_cap": 0.015})
+        )
+    )
+    assert put.status_code == 200, put.description
+
+    calls: list[tuple[int, int]] = []
+    asyncio.run(_call((100, 50), calls))  # cost 0.01
+    asyncio.run(_call((100, 50), calls))  # cost 0.02 -> USD limited
+
+    after = http_response(
+        session_settings_http.get_budget_handler(_FakeRequest(query_params={"session_id": SESSION}))
+    )
+    assert after.status_code == 200, after.description
+    assert '"usd_limited": true' in after.description
+    assert '"cost": 0.02' in after.description
+
+    stopped = asyncio.run(_call((10, 10), calls))
+    assert isinstance(stopped, AIMessage) and "USD budget exhausted" in stopped.content
+    assert len(calls) == 2

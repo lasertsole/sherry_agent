@@ -975,6 +975,16 @@ export interface TokenBudgetState {
   cost: number;
   limited: boolean;
   pending: boolean;
+  /** The USD cap enforced on the next turn; null = no USD cap. */
+  usd_cap: number | null;
+  /** The session's OWN USD cap: null/0 = off, >0 = cap. */
+  session_usd_cap: number | null;
+  /** True once accumulated USD cost reached the cap. */
+  usd_limited: boolean;
+  /** A mid-turn USD-cap change was parked for the next turn. */
+  usd_pending: boolean;
+  /** Fraction of the USD cap at which the warning fires (0-1). */
+  usd_warn_threshold: number;
   /** The per-turn cap enforced on the current/next turn; null = unlimited. */
   turn_cap: number | null;
   /** The session's OWN per-turn cap: null = inherits, 0 = explicitly unlimited. */
@@ -1000,6 +1010,8 @@ export interface TokenBudgetState {
 function toTokenBudgetState(res: Partial<TokenBudgetState> | null): TokenBudgetState {
   const cap = res?.cap;
   const sessionCap = res?.session_cap;
+  const usdCap = res?.usd_cap;
+  const sessionUsdCap = res?.session_usd_cap;
   const turnCap = res?.turn_cap;
   const sessionTurnCap = res?.session_turn_cap;
   return {
@@ -1011,6 +1023,11 @@ function toTokenBudgetState(res: Partial<TokenBudgetState> | null): TokenBudgetS
     cost: Number(res?.cost ?? 0),
     limited: res?.limited === true,
     pending: res?.pending === true,
+    usd_cap: typeof usdCap === 'number' ? usdCap : null,
+    session_usd_cap: typeof sessionUsdCap === 'number' ? sessionUsdCap : null,
+    usd_limited: res?.usd_limited === true,
+    usd_pending: res?.usd_pending === true,
+    usd_warn_threshold: Number(res?.usd_warn_threshold ?? 0.8),
     turn_cap: typeof turnCap === 'number' ? turnCap : null,
     session_turn_cap: typeof sessionTurnCap === 'number' ? sessionTurnCap : null,
     default_turn_cap: Number(res?.default_turn_cap ?? 0),
@@ -1045,20 +1062,31 @@ export async function fetchTokenBudget(sessionId: string): Promise<TokenBudgetSt
  * @param sessionId Session whose caps should change.
  * @param cap New session-wide cap in tokens, or null for the inherited default.
  * @param turnCap New per-turn cap in tokens, or null for the inherited default.
+ * @param usdCap New session-wide USD cap, or null/0 to turn it off.
  */
 export async function setTokenBudgetCap(
   sessionId: string,
   cap: number | null,
-  turnCap?: number | null
-): Promise<{ pending: boolean; turn_pending: boolean }> {
+  turnCap?: number | null,
+  usdCap?: number | null
+): Promise<{ pending: boolean; turn_pending: boolean; usd_pending: boolean }> {
   const body: Record<string, unknown> = { session_id: sessionId, cap };
   if (turnCap !== undefined) body.turn_cap = turnCap;
-  const res = await fetchApiPayload<{ pending?: boolean; turn_pending?: boolean }>({
+  if (usdCap !== undefined) body.usd_cap = usdCap;
+  const res = await fetchApiPayload<{
+    pending?: boolean;
+    turn_pending?: boolean;
+    usd_pending?: boolean;
+  }>({
     url: '/sessions/budget',
     opts: body,
     method: 'put'
   });
-  return { pending: res.pending === true, turn_pending: res.turn_pending === true };
+  return {
+    pending: res.pending === true,
+    turn_pending: res.turn_pending === true,
+    usd_pending: res.usd_pending === true
+  };
 }
 
 /**

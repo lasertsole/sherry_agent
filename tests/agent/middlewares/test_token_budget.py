@@ -537,3 +537,139 @@ async def test_grandchild_is_cut_off_by_the_root_turn_cap(registers):
     assert "Turn token budget exhausted" in result.content
     assert called == []
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_TURN_LIMITED) is True
+
+
+# ── USD hard cap ──────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_usd_cap_short_circuits_when_cost_reached(registers, events):
+    """A USD cap fences a session even with token headroom left."""
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 0.05)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_COST, 0.05)
+    called: list[bool] = []
+
+    async def handler(_request):
+        called.append(True)
+        return _ai(input_tokens=1, output_tokens=1)
+
+    result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
+
+    assert isinstance(result, AIMessage)
+    assert "USD budget exhausted" in result.content
+    assert called == []
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is True
+    limited = [event for event in events if event[1] == BUDGET_LIMITED_EVENT]
+    assert limited and limited[0][2]["scope"] == "usd"
+
+
+@pytest.mark.asyncio
+async def test_usd_warning_fires_once_at_threshold(registers, events):
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 1.0)
+
+    async def handler(_request):
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 0.40})
+
+    budget = TokenBudget()
+    await budget.awrap_model_call(_request(), as_any(handler))
+    await budget.awrap_model_call(_request(), as_any(handler))
+
+    warnings = [event for event in events if event[1] == BUDGET_WARNING_EVENT]
+    assert len(warnings) == 1
+    assert warnings[0][2]["scope"] == "usd"
+    assert warnings[0][2]["usd_cap"] == 1.0
+
+
+@pytest.mark.asyncio
+async def test_usd_cap_limited_fires_once(registers, events):
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 0.5)
+
+    async def handler(_request):
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 0.30})
+
+    budget = TokenBudget()
+    await budget.awrap_model_call(_request(), as_any(handler))  # cost 0.30
+    await budget.awrap_model_call(_request(), as_any(handler))  # cost 0.60 -> limited
+
+    limited = [event for event in events if event[1] == BUDGET_LIMITED_EVENT]
+    assert len(limited) == 1
+    assert limited[0][2]["scope"] == "usd"
+
+
+@pytest.mark.asyncio
+async def test_no_usd_cap_leaves_behavior_unchanged(registers, events):
+    """Only a token cap set: no USD events and no USD latch."""
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_CAP, 1000)
+
+    async def handler(_request):
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 0.50})
+
+    budget = TokenBudget()
+    await budget.awrap_model_call(_request(), as_any(handler))
+
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is None
+    assert all(event[2].get("scope") != "usd" for event in events)
+
+
+@pytest.mark.asyncio
+async def test_token_cap_wins_when_both_reached(registers, events):
+    """Both caps exhausted: pre-call reports the token cap (checked first)."""
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_CAP, 1000)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USED, 1000)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 0.05)
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_COST, 0.05)
+    called: list[bool] = []
+
+    async def handler(_request):
+        called.append(True)
+        return _ai(input_tokens=1, output_tokens=1)
+
+    result = await TokenBudget().awrap_model_call(_request(), as_any(handler))
+
+    assert "Token budget exhausted" in result.content
+    assert called == []
+
+
+@pytest.mark.asyncio
+async def test_child_usd_cost_is_attributed_and_fenced(registers, events):
+    """A child's cost adds to the root's USD cap and can short-circuit it."""
+    mem, _db = registers
+    mem.set_state(SESSION, StateKey.TOKEN_BUDGET_USD_CAP, 0.05)
+    mem.set_state(
+        CHILD,
+        StateKey.TOKEN_BUDGET_PARENT,
+        {"session_id": SESSION, "turn_id": "turn-usd"},
+    )
+
+    async def handler(_request):
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 0.03})
+
+    child = ChildTokenBudget()
+    await child.awrap_model_call(
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler)
+    )
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_COST) == pytest.approx(0.03)
+
+    # Second call pushes cost to 0.06 -> post-call trips the cap latch.
+    await child.awrap_model_call(
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler)
+    )
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USD_LIMITED) is True
+
+    # Third call is short-circuited before reaching the model.
+    called: list[bool] = []
+
+    async def handler2(_request):
+        called.append(True)
+        return _ai(input_tokens=10, output_tokens=20, usage_extra={"cost": 10})
+
+    result = await child.awrap_model_call(
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler2)
+    )
+    assert "USD budget exhausted" in result.content
+    assert called == []

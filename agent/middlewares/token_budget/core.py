@@ -1,18 +1,21 @@
 """Per-session token budget cap.
 
-The client sets an optional cap (``PUT /sessions/budget``). This middleware:
+The client sets optional caps (``PUT /sessions/budget``). This middleware:
 
 * short-circuits a model call with a terminal ``AIMessage`` once the session's
-  accumulated usage has reached the cap;
+  accumulated usage has reached EITHER the token cap or the optional USD cap;
 * accumulates every model response's provider-reported token usage across
   turns (``TOKEN_BUDGET_USED``), plus an ESTIMATED cost (``TOKEN_BUDGET_COST``)
   from, in order: provider-returned cost, the user's ``.models`` price table,
   the local litellm cache, the table's ``_default``;
 * pushes ``budget_warning`` at the configured threshold and ``budget_limited``
-  once, when the cap is first reached.
+  once, for each dimension when its cap is first reached.
 
-An absent/0 cap is a pure pass-through. Token counts are provider-reported and
-therefore exact; cost is an estimate and never drives the cap.
+An absent/0 cap is a pure pass-through for either dimension. Token counts are
+provider-reported and therefore exact; USD cost is an estimate, but a session
+that opts into a USD cap is fenced by it (a runaway turn on an expensive model
+must be stoppable even while its token count is still low). Both caps use the
+same ``budget_warn_threshold``; whichever reaches its cap first short-circuits.
 """
 
 from __future__ import annotations
@@ -50,13 +53,17 @@ _BUDGET_LOCK = threading.Lock()
 
 #: Sessions already warned at the threshold (process-local; reset by the API).
 _WARNED: set[str] = set()
+#: Sessions already warned about the USD-cap threshold (own latch so a token
+#: warning and a USD warning can each fire once per cap).
+_USD_WARNED: set[str] = set()
 #: (session, turn_id) pairs already warned about the per-turn threshold.
 _TURN_WARNED: set[tuple[str, str]] = set()
 
 
 def reset_budget_notice(session_id: str) -> None:
-    """Forget the warning latch so a reset budget can warn again."""
+    """Forget every warning latch so a reset budget can warn again."""
     _WARNED.discard(session_id)
+    _USD_WARNED.discard(session_id)
     for key in tuple(_TURN_WARNED):
         if key[0] == session_id:
             _TURN_WARNED.discard(key)
@@ -110,6 +117,22 @@ def effective_cap(session_id: str) -> int:
         return max(0, int(raw or 0))
     except (TypeError, ValueError):
         return 0
+
+
+def effective_usd_cap(session_id: str) -> float:
+    """The USD cap in force for one session (0 = no USD cap).
+
+    Unlike the token cap there is no app-config USD default: a USD cap is an
+    explicit per-session safety fence, opt-in through ``PUT /sessions/budget``.
+    An absent/0 value is a pure pass-through for the USD dimension.
+    """
+    raw = _read_state(session_id, StateKey.TOKEN_BUDGET_USD_CAP, None)
+    if raw is None:
+        return 0.0
+    try:
+        return max(0.0, float(raw or 0))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def effective_turn_cap(session_id: str) -> int:
@@ -334,6 +357,25 @@ class TokenBudget(BeforeAgentHooksMixin, AgentMiddleware):
                     "session controls."
                 )
             )
+        usd_cap = effective_usd_cap(session_id)
+        if usd_cap > 0:
+            cost = float(_read_state(session_id, StateKey.TOKEN_BUDGET_COST, 0.0) or 0.0)
+            if cost >= usd_cap:
+                if not bool(_read_state(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED, False)):
+                    _write_state(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+                    _notify(
+                        session_id,
+                        BUDGET_LIMITED_EVENT,
+                        {"scope": "usd", "cost": round(cost, 6), "usd_cap": usd_cap},
+                    )
+                return AIMessage(
+                    content=(
+                        f"[SYSTEM] USD budget exhausted (${cost:.4f}/${usd_cap:.4f}). "
+                        "Stop calling tools and provide a concise summary of what was "
+                        "accomplished. The operator can reset or raise the budget in the "
+                        "session controls."
+                    )
+                )
         turn_cap = effective_turn_cap(session_id)
         turn_used = int(_read_state(session_id, StateKey.TOKEN_BUDGET_TURN_USED, 0) or 0)
         if turn_cap > 0 and turn_used >= turn_cap:
@@ -422,6 +464,34 @@ class TokenBudget(BeforeAgentHooksMixin, AgentMiddleware):
                                 "scope": "session",
                                 "used": used,
                                 "cap": cap,
+                                "threshold": MODEL_PRICING["budget_warn_threshold"],
+                            },
+                        )
+
+            usd_cap = effective_usd_cap(session_id)
+            if usd_cap > 0:
+                usd_limited = bool(
+                    _read_state(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED, False)
+                )
+                if cost >= usd_cap:
+                    if not usd_limited:
+                        _write_state(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+                        _notify(
+                            session_id,
+                            BUDGET_LIMITED_EVENT,
+                            {"scope": "usd", "cost": round(cost, 6), "usd_cap": usd_cap},
+                        )
+                else:
+                    threshold = float(usd_cap) * float(MODEL_PRICING["budget_warn_threshold"])
+                    if cost >= threshold and session_id not in _USD_WARNED:
+                        _USD_WARNED.add(session_id)
+                        _notify(
+                            session_id,
+                            BUDGET_WARNING_EVENT,
+                            {
+                                "scope": "usd",
+                                "cost": round(cost, 6),
+                                "usd_cap": usd_cap,
                                 "threshold": MODEL_PRICING["budget_warn_threshold"],
                             },
                         )
@@ -553,6 +623,24 @@ class ChildTokenBudget(AgentMiddleware):
                     "concise summary of what was accomplished."
                 )
             )
+        usd_cap = effective_usd_cap(parent)
+        if usd_cap > 0:
+            cost = float(_read_state(parent, StateKey.TOKEN_BUDGET_COST, 0.0) or 0.0)
+            if cost >= usd_cap:
+                if not bool(_read_state(parent, StateKey.TOKEN_BUDGET_USD_LIMITED, False)):
+                    _write_state(parent, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+                    _notify(
+                        parent,
+                        BUDGET_LIMITED_EVENT,
+                        {"scope": "usd", "cost": round(cost, 6), "usd_cap": usd_cap},
+                    )
+                return AIMessage(
+                    content=(
+                        f"[SYSTEM] USD budget exhausted (${cost:.4f}/${usd_cap:.4f}, "
+                        "main agent + subagents). Stop calling tools and provide a "
+                        "concise summary of what was accomplished."
+                    )
+                )
         if ChildTokenBudget._same_turn(parent, turn_id):
             turn_cap = effective_turn_cap(parent)
             turn_used = int(_read_state(parent, StateKey.TOKEN_BUDGET_TURN_USED, 0) or 0)
@@ -690,6 +778,32 @@ class ChildTokenBudget(AgentMiddleware):
                                 "scope": "session",
                                 "used": used,
                                 "cap": cap,
+                                "threshold": MODEL_PRICING["budget_warn_threshold"],
+                            },
+                        )
+
+            usd_cap = effective_usd_cap(parent)
+            if usd_cap > 0:
+                usd_limited = bool(_read_state(parent, StateKey.TOKEN_BUDGET_USD_LIMITED, False))
+                if cost >= usd_cap:
+                    if not usd_limited:
+                        _write_state(parent, StateKey.TOKEN_BUDGET_USD_LIMITED, True)
+                        _notify(
+                            parent,
+                            BUDGET_LIMITED_EVENT,
+                            {"scope": "usd", "cost": round(cost, 6), "usd_cap": usd_cap},
+                        )
+                else:
+                    threshold = float(usd_cap) * float(MODEL_PRICING["budget_warn_threshold"])
+                    if cost >= threshold and parent not in _USD_WARNED:
+                        _USD_WARNED.add(parent)
+                        _notify(
+                            parent,
+                            BUDGET_WARNING_EVENT,
+                            {
+                                "scope": "usd",
+                                "cost": round(cost, 6),
+                                "usd_cap": usd_cap,
                                 "threshold": MODEL_PRICING["budget_warn_threshold"],
                             },
                         )

@@ -42,6 +42,7 @@ SETTINGS_KEYS: tuple[tuple[StateKey, StateKey], ...] = (
     (StateKey.SEARCH_BACKEND, StateKey.SEARCH_BACKEND_PENDING),
     (StateKey.CUSTOM_THINKING_MAPPING, StateKey.CUSTOM_THINKING_MAPPING_PENDING),
     (StateKey.TOKEN_BUDGET_CAP, StateKey.TOKEN_BUDGET_CAP_PENDING),
+    (StateKey.TOKEN_BUDGET_USD_CAP, StateKey.TOKEN_BUDGET_USD_CAP_PENDING),
     (StateKey.TOKEN_BUDGET_TURN_CAP, StateKey.TOKEN_BUDGET_TURN_CAP_PENDING),
     # 预设角色 → 高级: experience learning + the two iteration ceilings. Flow
     # replay compilation is global-only, so it never appears in this payload.
@@ -159,6 +160,12 @@ def promote_pending_settings_sync(session_id: str) -> list[str]:
             # otherwise a session that was raised into headroom would keep
             # reporting ``limited: true`` (and never warn again).
             delete_value(session_id, StateKey.TOKEN_BUDGET_LIMITED)
+            from agent.middlewares.token_budget import reset_budget_notice
+
+            reset_budget_notice(session_id)
+        if live_key == StateKey.TOKEN_BUDGET_USD_CAP:
+            # A promoted USD cap starts a fresh latch, same as the token cap.
+            delete_value(session_id, StateKey.TOKEN_BUDGET_USD_LIMITED)
             from agent.middlewares.token_budget import reset_budget_notice
 
             reset_budget_notice(session_id)

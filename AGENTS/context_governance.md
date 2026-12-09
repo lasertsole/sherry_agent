@@ -131,19 +131,23 @@ nothing. A `BaseChatModel` wrapper mounted at every client build point — `main
 
 ## Session Token Budget (`agent/middlewares/token_budget/`)
 
-A session can carry an optional token CAP (`PUT /sessions/budget`,
-`StateKey.TOKEN_BUDGET_CAP`; `null` clears it, `0` means unlimited). The cap is
+A session can carry two optional SESSION caps — a token CAP
+(`StateKey.TOKEN_BUDGET_CAP`) and a USD cap (`StateKey.TOKEN_BUDGET_USD_CAP`) —
+plus a per-turn token cap; all are set through `PUT /sessions/budget`. A cap is
 optional and absent by default, so the middleware is a pure pass-through until
 someone sets one. `TokenBudget` sits beside `IterationBudget` in the main chain
-(always on, not gateable): `wrap_model_call` / `awrap_model_call` first check the
-cap and, once `TOKEN_BUDGET_USED >= cap`, return a terminal `AIMessage` WITHOUT
-calling the provider (the turn ends with a summary request). After a normal
-response it accumulates the provider-reported `usage_metadata` into
-`TOKEN_BUDGET_USED` (exact) and `TOKEN_BUDGET_COST` (estimated USD), dual-written
-to the mem + DB registers so a restart does not lose the counters. The cap/park
-twin (`TOKEN_BUDGET_CAP_PENDING`) uses the same busy → park / turn-end promote
-rule as the thinking/model controls; `POST /sessions/budget/reset` clears
-USED/COST/LIMITED and the per-turn counters but keeps both caps. The UI is a SESSION-scoped right-sidebar tab
+(always on, not gateable): `wrap_model_call` / `awrap_model_call` check BOTH
+session caps and, once `TOKEN_BUDGET_USED >= cap` OR `TOKEN_BUDGET_COST >= usd_cap`,
+return a terminal `AIMessage` WITHOUT calling the provider (the turn ends with a
+summary request); whichever cap is reached first wins. After a normal response
+it accumulates the provider-reported `usage_metadata` into `TOKEN_BUDGET_USED`
+(exact) and `TOKEN_BUDGET_COST` (estimated USD), dual-written to the mem + DB
+registers so a restart does not lose the counters. The USD cap is opt-in with no
+app-config default (`null`/`0` = off) and latches `TOKEN_BUDGET_USD_LIMITED`.
+Both caps' park twins (`TOKEN_BUDGET_CAP_PENDING`, `TOKEN_BUDGET_USD_CAP_PENDING`)
+use the same busy → park / turn-end promote rule as the thinking/model controls;
+`POST /sessions/budget/reset` clears USED/COST/LIMITED (token and USD) and the
+per-turn counters but keeps all caps. The UI is a SESSION-scoped right-sidebar tab
 (`tokenBudget`, `client/app/pages/home/components/TokenBudgetPanel.vue`): the cap
 belongs to one conversation, so it is NOT a System Config tab any more. It is opened
 from the context-ring popover's footer entry (`ContextUsageButton.vue` →
@@ -161,7 +165,8 @@ values after a restart). `apply_token_budget_choice(None)` clears the session's
 override (back to inheriting); `0` is the explicit-unlimited choice the panel's
 toggle / an emptied cap field writes. `GET /sessions/budget` reports
 `{cap (enforced), session_cap (own choice), default_cap, inherited, used, cost,
-limited, pending}` so the panel can say where the cap comes from. The response
+limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending,
+usd_warn_threshold}` so the panel can say where each cap comes from. The response
 also carries the per-turn fields below.
 
 **Per-turn budget (main + subagents)**: `TOKEN_BUDGET_TURN_CAP` is an optional
@@ -199,9 +204,15 @@ existing `.models` gains it on import). Lookup order is provider-returned cost
 (OpenRouter-style `usage.cost` / `prompt_cost` + `completion_cost`) → the user
 table → the local litellm cache (`src/data/litellm_prices.json`, gitignored,
 refreshed by `scripts/sync_litellm_prices.py`) → the table's `_default`
-(`config/features/infra_side/model_pricing.py::resolve_model_pricing`). The cap
-uses tokens only; the cost is an estimate for display/warnings. A warning event
-(`budget_warning`) fires once at `MODEL_PRICING["budget_warn_threshold"]` (0.80)
-and a `budget_limited` event fires once when the cap is first reached; both are
-best-effort WS pushes. `GET /sessions/budget` reports
-`{cap, used, cost, limited, pending}`.
+(`config/features/infra_side/model_pricing.py::resolve_model_pricing`). By
+default the cap uses tokens only and the cost is an estimate for display — but
+a session that opts into `TOKEN_BUDGET_USD_CAP` makes that estimate drive a hard
+fence too. `ChildTokenBudget` attributes a child's cost to the ROOT parent, so
+nested subagents are covered by the parent's USD cap. A `budget_warning` event
+fires once per dimension at `MODEL_PRICING["budget_warn_threshold"]` (0.80) and
+a `budget_limited` event fires once when a cap is first reached; both are
+best-effort WS pushes, and the USD events carry `scope: "usd"`. Warning latches
+(`_WARNED`, `_USD_WARNED`, `_TURN_WARNED`) are per-dimension and cleared by
+`reset_budget_notice`. `GET /sessions/budget` reports
+`{cap, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited,
+usd_pending, usd_warn_threshold}`.

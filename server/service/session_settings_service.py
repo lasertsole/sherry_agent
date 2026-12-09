@@ -104,10 +104,12 @@ from server.service.thinking_mode_service import (
 from server.service.token_budget_service import (
     apply_token_budget_choice,
     apply_turn_token_budget_choice,
+    apply_usd_budget_choice,
     get_token_budget_state,
     reset_token_budget,
     write_budget_cap,
     write_budget_turn_cap,
+    write_budget_usd_cap,
 )
 
 #: Historical underscore spelling of the shared seam. Kept as module globals so
@@ -136,6 +138,7 @@ _validate_custom_mapping = validate_custom_mapping
 
 _write_budget_cap = write_budget_cap
 _write_budget_turn_cap = write_budget_turn_cap
+_write_budget_usd_cap = write_budget_usd_cap
 
 LEGACY_ALIASES = (
     "_read_value",
@@ -156,6 +159,7 @@ LEGACY_ALIASES = (
     "_validate_custom_mapping",
     "_write_budget_cap",
     "_write_budget_turn_cap",
+    "_write_budget_usd_cap",
 )
 
 __all__ = [
@@ -166,6 +170,7 @@ __all__ = [
     "apply_thinking_choice",
     "apply_token_budget_choice",
     "apply_turn_token_budget_choice",
+    "apply_usd_budget_choice",
     "clear_custom_thinking_mapping",
     "clear_thinking_value",
     "get_custom_thinking_mapping",

@@ -12,14 +12,17 @@
 
 미들웨어는 `IterationBudget` 옆에 있으며 항상 켜져 있고(비활성화 불가),
 상한이 없으면 완전한 pass-through입니다. token 수는 provider의
-`usage_metadata`에서 오므로 정확하고, 비용은 추정값입니다.
+`usage_metadata`에서 오므로 정확하고, 비용은 추정값입니다. 다만 세션이
+USD 상한(`StateKey.TOKEN_BUDGET_USD_CAP`)을 **선택적으로 활성화**하면
+추정값도 하드 상한으로 작동합니다. token 상한과 USD 상한 중 먼저 도달하는
+쪽이 호출을 차단합니다. 아래 [USD 하드 상한](#-usd-하드-상한) 참조.
 
 ## ⚙️ 설정
 
 - `PUT /sessions/budget`으로 상한 설정(`null` 해제, `0` 무제한). 턴 실행 중
   변경은 `TOKEN_BUDGET_CAP_PENDING`에 PARK되고 턴 경계에서 promote됩니다
   (thinking/model 제어와 동일).
-- `GET /sessions/budget`은 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending}`을
+- `GET /sessions/budget`은 `{cap, session_cap, default_cap, inherited, used, cost, limited, pending, usd_cap, session_usd_cap, usd_limited, usd_pending, usd_warn_threshold, ...턴 필드}`을
   반환합니다. `cap`은 다음 턴에 실제로 적용되는 상한(상속된 기본값 포함),
   `session_cap`은 세션 자체의 선택(`null` = 설정한 적 없음, `0` = 명시적 무제한),
   `inherited`는 `default_cap`을 상속 중인지 여부입니다.
@@ -29,7 +32,8 @@
   되돌립니다. 이 값은 모델 호출 경로에 있으므로 프로세스당 한 번만 읽습니다
   (파일은 재시작 후 적용).
 - `POST /sessions/budget/reset`은 `TOKEN_BUDGET_USED` /
-  `TOKEN_BUDGET_COST` / `TOKEN_BUDGET_LIMITED`를 지우고 상한은 유지.
+  `TOKEN_BUDGET_COST` / `TOKEN_BUDGET_LIMITED` / `TOKEN_BUDGET_USD_LIMITED`를
+  지우고 상한은 유지.
 - `TOKEN_BUDGET_USED` / `TOKEN_BUDGET_COST`는 턴을 넘어 누적되고 mem + DB
   레지스터에 이중 기록됩니다. 턴별 iteration budget으로는 초기화되지 않습니다.
   `clear_session`은 다른 session state와 함께 삭제합니다.
@@ -61,7 +65,28 @@
 4. 마지막으로 표의 `_default`(표 자체를 쓸 수 없으면 `input $0.5/M` /
    `output $1.5/M`).
 
-상한은 token만 기준으로 하며 이 추정값에 의존하지 않습니다.
+기본적으로 상한은 token만 기준으로 하며 추정값은 표시용일 뿐 차단에는 쓰이지
+않습니다. USD 상한을 활성화한 세션은 다릅니다(아래 참조).
+
+## 💵 USD 하드 상한
+
+`StateKey.TOKEN_BUDGET_USD_CAP`은 누적 추정 비용(`TOKEN_BUDGET_COST`)에 대한
+선택적 **세션 단위** 상한입니다. 선택 활성화이며 앱 설정 기본값은 없습니다:
+`null`/`0`은 USD 차단 없음, `>0`은 그 달러액으로 상한을 둡니다.
+`TOKEN_BUDGET_COST >= usd_cap`이 되면 `TokenBudget`은
+`[SYSTEM] USD budget exhausted` 메시지로 다음 모델 호출을 차단하고
+`TOKEN_BUDGET_USD_LIMITED`를 래치합니다(초기화, 상한 변경, promote 시 해제).
+동일한 `budget_warn_threshold`(0.80)가 USD 차원에도 한 번 `budget_warning`
+WS 프레임을 보내며, warning 래치는 차원별로 독립입니다. token 상한과 USD
+상한은 서로 독립이며 먼저 도달하는 쪽이 적용됩니다. `ChildTokenBudget`은
+자식의 비용을 루트 부모 세션에 합산하므로 중첩된 서브에이전트도 부모의 USD
+상한 대상입니다.
+
+`PUT /sessions/budget`은 `cap` / `turn_cap`과 함께 `usd_cap`
+(`float | null | 0`)을 받습니다. 턴 중 변경은 `TOKEN_BUDGET_USD_CAP_PENDING`에
+PARK되고 턴 경계에서 promote됩니다. `GET`은 `usd_cap`, `session_usd_cap`,
+`usd_limited`, `usd_pending`, `usd_warn_threshold`를 반환합니다. Token 예산
+패널은 USD 상한을 전용 진행 바와 래치 태그가 있는 두 번째 축으로 편집합니다.
 
 ## 🧮 턴당 예산(메인 + 서브에이전트)
 
@@ -87,7 +112,7 @@ session의 `used/cost`에도 모든 자손이 포함됩니다.
 | Method | Path | Body / query |
 | :--- | :--- | :--- |
 | `GET` | `/sessions/budget` | `?session_id=<sid>` |
-| `PUT` | `/sessions/budget` | `{session_id, cap?: int \| null, turn_cap?: int \| null}` |
+| `PUT` | `/sessions/budget` | `{session_id, cap?: int \| null, usd_cap?: float \| null, turn_cap?: int \| null}` |
 | `POST` | `/sessions/budget/reset` | `{session_id}` |
 
 ## 🧪 테스트
