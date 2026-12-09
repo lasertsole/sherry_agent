@@ -1058,7 +1058,7 @@
     "capabilities": "Capabilities",
     "noCapabilities": "No capabilities declared (pure function)",
     "testRun": "Test run",
-    "argsPlaceholder": "JSON arguments, e.g. {\"msg\": \"hi\"}",
+    "argsPlaceholder": "JSON arguments, e.g. msg: hi",
     "running": "Running…",
     "run": "Run",
     "invalidArgs": "Arguments must be valid JSON",

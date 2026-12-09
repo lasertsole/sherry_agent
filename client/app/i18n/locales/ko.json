@@ -1058,7 +1058,7 @@
     "capabilities": "기능",
     "noCapabilities": "선언된 기능 없음(순수 함수)",
     "testRun": "테스트 실행",
-    "argsPlaceholder": "JSON 인수(예: {\"msg\": \"hi\"})",
+    "argsPlaceholder": "JSON 인수(예: msg: hi)",
     "running": "실행 중…",
     "run": "실행",
     "invalidArgs": "인수는 유효한 JSON이어야 합니다",
