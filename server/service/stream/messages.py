@@ -13,6 +13,7 @@ from runtime import state_register_mem
 from context_engine import get_session_ids
 from pub.types.message import MultiModalMessage
 from runtime.session.state_keys import StateKey
+from runtime.session.project_dir import read_project_dir_durable
 from pub.func import build_agent_config, is_url
 from context_engine.curator import reset_idle_for_seconds
 from agent.middlewares.heartbeat_staleness.core import HeartbeatTimeoutError
@@ -1018,8 +1019,23 @@ def get_session_list() -> list[dict[str, Any]]:
     Side chats are ordinary sessions here: closing their right-sidebar panel
     keeps them, so the list is how the user finds and reopens one. Deleting the
     parent still cascades the child purge.
+
+    Each row also carries ``projectDir`` — the session's bound project root, or
+    an empty string when unbound — so the client can group the flat list by
+    project. The durable read is mem-backed after boot priming; a broken mirror
+    must never hide the whole session list.
     """
-    return get_session_ids()
+    sessions = get_session_ids()
+    for session in sessions:
+        try:
+            directory = read_project_dir_durable(session.get("session_id"))
+        except Exception:  # noqa: BLE001 - list must survive a single bad binding
+            logger.debug(
+                "project_dir lookup failed for {}", session.get("session_id"), exc_info=True
+            )
+            directory = None
+        session["projectDir"] = str(directory) if directory is not None else ""
+    return sessions
 
 
 """End session list retrieval logic"""

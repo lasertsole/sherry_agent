@@ -251,7 +251,14 @@
     "selectAll": "전체 선택",
     "pin": "상단 고정",
     "unpin": "고정 해제",
-    "pinnedLabel": "고정됨"
+    "pinnedLabel": "고정됨",
+    "timeJustNow": "방금",
+    "timeMinutesAgo": "{count}분 전",
+    "timeHoursAgo": "{count}시간 전",
+    "timeDaysAgo": "{count}일 전",
+    "ungrouped": "그룹 없음",
+    "pinned": "고정됨",
+    "batchMode": "여러 개 선택"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}초 전",

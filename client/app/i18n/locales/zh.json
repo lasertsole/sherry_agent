@@ -251,7 +251,14 @@
     "selectAll": "全选",
     "pin": "置顶",
     "unpin": "取消置顶",
-    "pinnedLabel": "已置顶"
+    "pinnedLabel": "已置顶",
+    "timeJustNow": "刚刚",
+    "timeMinutesAgo": "{count}分钟前",
+    "timeHoursAgo": "{count}小时前",
+    "timeDaysAgo": "{count}天前",
+    "ungrouped": "未分组项目",
+    "pinned": "已置顶",
+    "batchMode": "批量选择"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

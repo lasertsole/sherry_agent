@@ -95,33 +95,50 @@ function mountSidebar() {
 }
 
 describe('RightSidebar.vue — functional groups (S6)', () => {
-  it('renders three group tabs; the strip shows only the active group', async () => {
+  /**
+   * The group buttons and search now live inside the merged picker popover.
+   * @param wrapper The mounted sidebar.
+   */
+  async function openPicker(wrapper: ReturnType<typeof mountSidebar>) {
+    await wrapper.get('[data-test="panel-picker"]').trigger('click');
+    await nextTick();
+    expect(wrapper.find('[data-test="panel-picker-menu"]').exists()).toBe(true);
+  }
+
+  it('renders three group tabs in the picker; the strip shows only the active group', async () => {
     const wrapper = mountSidebar();
-    const groups = wrapper.findAll('[data-test^="group-"]');
-    expect(groups.map(g => g.attributes('data-test'))).toEqual(['group-session', 'group-tools', 'group-config']);
     // Default group = session: sideChat tab visible, browser/logs hidden.
     expect(wrapper.find('[data-test="tab-sideChat"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="tab-browser"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(false);
 
+    await openPicker(wrapper);
+    const groups = wrapper.findAll('[data-test^="group-"]');
+    expect(groups.map(g => g.attributes('data-test'))).toEqual(['group-session', 'group-tools', 'group-config']);
+
     await wrapper.get('[data-test="group-tools"]').trigger('click');
     expect(api.activeGroup).toBe('tools');
+    // Picking a group closes the popover.
+    expect(wrapper.find('[data-test="panel-picker-menu"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="tab-browser"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="tab-sideChat"]').exists()).toBe(false);
     await nextTick();
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(false);
 
     // Switching back keeps the other groups' tabs (never destroyed).
+    await openPicker(wrapper);
     await wrapper.get('[data-test="group-config"]').trigger('click');
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(true);
     expect(api.tabs).toHaveLength(3);
   });
 
-  it('searching a panel opens it and switches to its group', async () => {
+  it('searching a panel opens it, clears the query and closes the picker', async () => {
     const wrapper = mountSidebar();
+    await openPicker(wrapper);
     const input = wrapper.get('[data-test="panel-search"]');
     await input.setValue('浏览器');
 
+    expect(wrapper.find('[data-test="group-tools"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="search-result-browser"]').exists()).toBe(true);
     await wrapper.get('[data-test="search-result-browser"]').trigger('click');
     expect(api.openTab).toHaveBeenCalledWith('browser');
@@ -129,12 +146,17 @@ describe('RightSidebar.vue — functional groups (S6)', () => {
     api.activeGroup = groupOfKind('browser');
     await nextTick();
     expect(api.activeGroup).toBe('tools');
-    expect((input.element as HTMLInputElement).value).toBe('');
+    expect(wrapper.find('[data-test="panel-picker-menu"]').exists()).toBe(false);
+    // The old input was unmounted with the popover; reopen to verify the query
+    // was cleared for the NEXT browse, not just hidden.
+    await openPicker(wrapper);
+    expect((wrapper.get('[data-test="panel-search"]').element as HTMLInputElement).value).toBe('');
   });
 
-  it('a blank query shows no search results', async () => {
+  it('a blank query shows the group buttons instead of results', async () => {
     const wrapper = mountSidebar();
-    await wrapper.get('[data-test="panel-search"]').setValue('');
+    await openPicker(wrapper);
+    expect(wrapper.find('[data-test="panel-groups"]').exists()).toBe(true);
     expect(wrapper.find('[data-test^="search-result-"]').exists()).toBe(false);
     expect(api.searchPanels).not.toHaveBeenCalled();
   });

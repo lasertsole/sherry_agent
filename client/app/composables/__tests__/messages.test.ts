@@ -74,6 +74,20 @@ describe('getSessionList', () => {
     expect(rows[0].lastTime).toBe('20260105120500');
   });
 
+  it('maps the projectDir binding used for sidebar grouping', async () => {
+    stubFetchApi([
+      {
+        session_id: 's1',
+        created_time: '20260101090000',
+        last_time: '20260105120500',
+        title: '长期会话',
+        projectDir: '/work/sherry_agent'
+      }
+    ]);
+    const rows = await getSessionList();
+    expect(rows[0].projectDir).toBe('/work/sherry_agent');
+  });
+
   it('falls back to last_time when an older backend omits created_time', async () => {
     stubFetchApi([{ session_id: 's1', last_time: '20260105120500', title: '旧后端' }]);
     const rows = await getSessionList();

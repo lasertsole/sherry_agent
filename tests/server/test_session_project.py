@@ -579,3 +579,50 @@ def test_turn_runner_promotes_a_parked_choice(monkeypatch):
     _asyncio.run(turn_runner.on_turn_finished(SESSION))
 
     assert promoted == [SESSION], "the parked directory is promoted at the turn boundary"
+
+
+# ---------------------------------------------------------------------------
+# Session list: the sidebar groups rows by this binding
+# ---------------------------------------------------------------------------
+
+
+def test_session_list_exposes_the_bound_project_dir(project: Path, monkeypatch):
+    import server.service.stream.messages as messages
+    from runtime.session.project_dir import write_project_dir
+
+    other = "sess-project-2"
+    state_register_mem.clear_session(other)
+    write_project_dir(SESSION, project, pending=False)
+
+    rows = [
+        {"session_id": SESSION, "last_time": "2", "title": "Bound"},
+        {"session_id": other, "last_time": "1", "title": "Unbound"},
+    ]
+    monkeypatch.setattr(messages, "get_session_ids", lambda: list(rows))
+    state_register_mem.clear_session(other)
+
+    listed = messages.get_session_list()
+
+    assert listed[0]["projectDir"] == str(project.resolve())
+    assert listed[1]["projectDir"] == ""
+    assert listed[0]["session_id"] == SESSION
+
+    state_register_mem.clear_session(SESSION)
+    state_register_mem.clear_session(other)
+
+
+def test_session_list_survives_a_broken_project_dir_lookup(monkeypatch):
+    import server.service.stream.messages as messages
+
+    monkeypatch.setattr(
+        messages,
+        "get_session_ids",
+        lambda: [{"session_id": SESSION, "last_time": "1", "title": "x"}],
+    )
+
+    def _broken(_sid):
+        raise RuntimeError("mirror is down")
+
+    monkeypatch.setattr(messages, "read_project_dir_durable", _broken)
+
+    assert messages.get_session_list()[0]["projectDir"] == ""

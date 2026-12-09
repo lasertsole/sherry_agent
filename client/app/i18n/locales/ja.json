@@ -251,7 +251,14 @@
     "selectAll": "すべて選択",
     "pin": "トップに固定",
     "unpin": "固定を解除",
-    "pinnedLabel": "固定済み"
+    "pinnedLabel": "固定済み",
+    "timeJustNow": "たった今",
+    "timeMinutesAgo": "{count}分前",
+    "timeHoursAgo": "{count}時間前",
+    "timeDaysAgo": "{count}日前",
+    "ungrouped": "未グループ",
+    "pinned": "固定済み",
+    "batchMode": "複数選択"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

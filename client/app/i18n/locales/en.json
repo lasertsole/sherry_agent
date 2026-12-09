@@ -251,7 +251,14 @@
     "selectAll": "Select All",
     "pin": "Pin to top",
     "unpin": "Unpin",
-    "pinnedLabel": "Pinned"
+    "pinnedLabel": "Pinned",
+    "timeJustNow": "just now",
+    "timeMinutesAgo": "{count}m ago",
+    "timeHoursAgo": "{count}h ago",
+    "timeDaysAgo": "{count}d ago",
+    "ungrouped": "Ungrouped",
+    "pinned": "Pinned",
+    "batchMode": "Select multiple"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}s ago",

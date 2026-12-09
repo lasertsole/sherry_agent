@@ -78,59 +78,88 @@
             :class="store.maximized ? 'pi pi-window-minimize' : 'pi pi-window-maximize'"
             class="text-xs"></i>
         </button>
-        <!-- Functional panel groups (S6): 26 flat kinds are hard to scan, so they
-             are browsed three at a time. Icon + short label stay legible in the
-             narrow sidebar; search below reaches every panel across all groups. -->
-        <div
-          class="flex shrink-0 items-center gap-0.5"
-          data-test="panel-groups">
-          <button
-            v-for="[key, def] in GROUP_ENTRIES"
-            :key="key"
-            type="button"
-            class="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs transition-colors"
-            :class="
-              key === store.activeGroup
-                ? 'bg-theme-main/10 font-medium text-theme-main'
-                : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
-            "
-            :data-test="`group-${key}`"
-            :title="t(`rightSidebar.group.${key}`)"
-            @click="setGroup(key)">
-            <i
-              :class="def.icon"
-              class="text-xs" />
-            <span>{{ t(`rightSidebar.group.${key}`) }}</span>
-          </button>
-        </div>
-        <!-- Panel search (S6): matches localized labels across every group; a
-             pick opens that panel, which also switches to its functional group. -->
-        <div
-          class="relative shrink-0"
-          data-test="panel-search-wrap">
-          <input
-            v-model="searchQuery"
-            type="text"
-            class="h-6 w-20 rounded-md border border-solid border-gray-200 bg-transparent px-2 text-xs outline-none focus:border-theme-main dark:border-gray-700"
-            :placeholder="t('rightSidebar.searchPanel')"
-            data-test="panel-search" />
-          <div
-            v-if="searchResults.length > 0"
-            class="absolute left-0 top-7 z-20 w-40 rounded-md border border-solid border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-[#2a2a36]">
+        <!-- Panel picker: the three functional group buttons and the cross-group
+             search share one popover (RecentClosedTabsMenu's pattern). The
+             trigger shows the current group, saving ~120px of strip width for
+             the tab scroll area on narrow sidebars. -->
+        <ToolbarPopover
+          ref="panelPickerRef"
+          placement="down"
+          align="start"
+          class="shrink-0">
+          <template #trigger="{ toggle }">
             <button
-              v-for="result in searchResults"
-              :key="result.kind"
               type="button"
-              class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-xs hover:bg-gray-100 dark:hover:bg-gray-700"
-              :data-test="`search-result-${result.kind}`"
-              @click="selectPanel(result.kind)">
-              <i
-                :class="PANEL_GROUPS[result.group].icon"
-                class="text-gray-400" />
-              <span class="truncate">{{ result.label }}</span>
+              class="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-100 hover:text-theme-main dark:text-gray-400 dark:hover:bg-gray-800"
+              :class="store.activeGroup !== undefined ? 'bg-theme-main/10 font-medium text-theme-main' : ''"
+              data-test="panel-picker"
+              :title="t('rightSidebar.panelPicker')"
+              :aria-label="t('rightSidebar.panelPicker')"
+              @click="toggle">
+              <i class="pi pi-table text-xs" />
+              <span>{{ t(`rightSidebar.group.${store.activeGroup ?? 'session'}`) }}</span>
+              <i class="pi pi-chevron-down text-[10px] opacity-60" />
             </button>
+          </template>
+
+          <div
+            class="w-56"
+            data-test="panel-picker-menu">
+            <input
+              ref="pickerSearchRef"
+              v-model="searchQuery"
+              type="text"
+              class="h-7 w-full rounded-md border border-solid border-gray-200 bg-transparent px-2 text-xs outline-none focus:border-theme-main dark:border-gray-700"
+              :placeholder="t('rightSidebar.searchPanel')"
+              data-test="panel-search" />
+            <!-- A non-blank query replaces the group buttons with cross-group hits. -->
+            <div
+              v-if="searchResults.length > 0"
+              class="mt-1 max-h-48 overflow-y-auto">
+              <button
+                v-for="result in searchResults"
+                :key="result.kind"
+                type="button"
+                class="flex w-full items-center gap-1 rounded px-2 py-1 text-left text-xs hover:bg-gray-100 dark:hover:bg-gray-700"
+                :data-test="`search-result-${result.kind}`"
+                @click="
+                  selectPanel(result.kind);
+                  panelPickerRef?.close();
+                ">
+                <i
+                  :class="PANEL_GROUPS[result.group].icon"
+                  class="text-gray-400" />
+                <span class="truncate">{{ result.label }}</span>
+              </button>
+            </div>
+            <div
+              v-else
+              class="mt-1 flex items-center gap-0.5"
+              data-test="panel-groups">
+              <button
+                v-for="[key, def] in GROUP_ENTRIES"
+                :key="key"
+                type="button"
+                class="flex h-7 flex-1 items-center justify-center gap-1 rounded-md px-1.5 text-xs transition-colors"
+                :class="
+                  key === store.activeGroup
+                    ? 'bg-theme-main/10 font-medium text-theme-main'
+                    : 'text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800'
+                "
+                :data-test="`group-${key}`"
+                :title="t(`rightSidebar.group.${key}`)"
+                @click="
+                  setGroup(key);
+                  panelPickerRef?.close();
+                ">
+                <i
+                  :class="def.icon"
+                  class="text-xs" />
+                <span class="truncate">{{ t(`rightSidebar.group.${key}`) }}</span>
+              </button>
+            </div>
           </div>
-        </div>
+        </ToolbarPopover>
         <div
           class="flex shrink-0 items-center gap-0.5 rounded-full border border-solid border-gray-200/80 bg-gray-100/80 p-0.5 dark:border-gray-700/80 dark:bg-gray-800/80"
           data-test="scope-tabs">
@@ -242,7 +271,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
 import type { Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
@@ -261,6 +290,7 @@ import { middleMinWidth } from '@/common/layout';
 import { TITLEBAR_HEIGHT } from '@/common/titlebar';
 import { isTauriRuntime } from '~/utils/project-directory';
 import RecentClosedTabsMenu from './RecentClosedTabsMenu.vue';
+import ToolbarPopover from './ToolbarPopover.vue';
 
 /** The session the main area shows (the recent-tabs menu filters by it). */
 const props = withDefaults(defineProps<{ sessionId?: string; extraWidth?: number }>(), { extraWidth: 0 });
@@ -339,6 +369,15 @@ interface PanelSearchResult {
 }
 /** Current search box text. */
 const searchQuery = ref('');
+/** The merged group/search popover and its input (focused on open). */
+const panelPickerRef = ref<InstanceType<typeof ToolbarPopover> | null>(null);
+const pickerSearchRef = ref<HTMLInputElement | null>(null);
+watch(
+  () => Boolean(panelPickerRef.value?.open),
+  isOpen => {
+    if (isOpen) void nextTick(() => pickerSearchRef.value?.focus());
+  }
+);
 /** Cross-group matches for the current query; empty while the box is blank. */
 const searchResults = computed<PanelSearchResult[]>(() => {
   if (!searchQuery.value.trim()) return [];
@@ -611,6 +650,7 @@ onBeforeUnmount(() => {
         "config": "配置"
       },
       "searchPanel": "搜索面板...",
+      "panelPicker": "面板",
       "scopes": {
         "session": "当前会话",
         "global": "全局"
@@ -659,6 +699,7 @@ onBeforeUnmount(() => {
         "config": "Config"
       },
       "searchPanel": "Search panels...",
+      "panelPicker": "Panels",
       "scopes": {
         "session": "This session",
         "global": "Global"
@@ -707,6 +748,7 @@ onBeforeUnmount(() => {
         "config": "設定"
       },
       "searchPanel": "パネルを検索...",
+      "panelPicker": "パネル",
       "scopes": {
         "session": "現在のセッション",
         "global": "グローバル"
@@ -755,6 +797,7 @@ onBeforeUnmount(() => {
         "config": "설정"
       },
       "searchPanel": "패널 검색...",
+      "panelPicker": "패널",
       "scopes": {
         "session": "현재 세션",
         "global": "전역"

@@ -302,9 +302,11 @@ def test_session_list_includes_side_chats(monkeypatch) -> None:
         {"session_id": "child-1", "last_time": "2", "title": "Side"},
     ]
     monkeypatch.setattr(messages, "get_session_ids", lambda: rows)
+    monkeypatch.setattr(messages, "read_project_dir_durable", lambda _sid: None)
 
-    # A retained side chat is reachable after its panel closes.
-    assert messages.get_session_list() == rows
+    # A retained side chat is reachable after its panel closes; every row now
+    # also carries the project binding used by the sidebar's group headers.
+    assert messages.get_session_list() == [{**row, "projectDir": ""} for row in rows]
 
 
 # ── creation idempotency (design concept #27) ────────────────────────────────

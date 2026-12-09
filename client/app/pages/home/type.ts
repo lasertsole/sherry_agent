@@ -27,6 +27,9 @@ export interface SessionRecord {
   /** Meeting topic / id when `type === 'meeting'`. */
   meetingTopic?: string;
   meetingId?: string;
+  /** Bound project directory from `GET /sessions`; empty when unbound.
+   *  The sidebar groups rows by this value (leaf directory name as the label). */
+  projectDir?: string;
 }
 
 /** Toolbar tool */

@@ -20,6 +20,8 @@ interface SessionListRow {
   /** Last activity = newest message (YYYYMMDDHHmmss). */
   last_time: string;
   title: string;
+  /** Bound project root; empty string when the session has no binding. */
+  projectDir?: string;
 }
 
 /**
@@ -322,7 +324,8 @@ export async function getSessionList(): Promise<SessionRecord[]> {
       // backend that only sent `last_time`; in that case fall back to it so
       // the list never regresses to a blank label.
       createTime: row.created_time || row.last_time,
-      lastTime: row.last_time
+      lastTime: row.last_time,
+      projectDir: row.projectDir || ''
     }));
   } catch {
     // Return an empty list when the request fails, to avoid blocking the session list from loading
