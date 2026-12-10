@@ -188,6 +188,7 @@ class StateKey(StrEnum):
     SUMMARIZATION_SKIP_LLM = "summarization_skip_llm"
     SUMMARIZATION_FORCE_RECOVERY = "summarization_force_recovery"
     SUMMARIZATION_COMPACT_REQUESTED = "summarization_compact_requested"
+    SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT = "summarization_last_assistant_completed_at"
 
     SKILL_REVIEW_LOCK = "skill_review_lock"
     SKILL_REVIEW_FIRED = "skill_review_fired"

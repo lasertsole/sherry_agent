@@ -14,6 +14,7 @@ existing sanitizer and persistence watermark stay satisfied.
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 from langchain_core.messages import BaseMessage, ToolMessage
@@ -27,6 +28,8 @@ _KEEP_RECENT = SUMMARIZATION["microcompact_keep_recent_tool_results"]
 _MIN_SAVINGS = SUMMARIZATION["microcompact_min_token_savings"]
 _THRESHOLD_RATIO = SUMMARIZATION["microcompact_threshold_ratio"]
 _BUFFER_TOKENS = SUMMARIZATION["microcompact_buffer_tokens"]
+# ZCode parity: session-idle time trigger. ``0`` disables the time branch.
+_IDLE_THRESHOLD_SECONDS = SUMMARIZATION["microcompact_idle_threshold_minutes"] * 60
 
 _MEDIA_BLOCK_TYPES = frozenset(
     {
@@ -77,12 +80,39 @@ def _is_cleared(content) -> bool:
     return False
 
 
+def resolve_time_based_trigger(
+    *,
+    last_assistant_completed_at: float | None,
+    now: float | None = None,
+) -> bool:
+    """ZCode parity: trigger when the SESSION has been idle past the threshold.
+
+    Pure function — no counter, no module state. ``last_assistant_completed_at``
+    is the per-session timestamp of the last completed assistant turn (kept in
+    state_register, NOT on the shared middleware instance). ``None`` means no
+    assistant turn has completed yet (first turn), so it never triggers.
+    """
+    if _IDLE_THRESHOLD_SECONDS <= 0:
+        return False
+    if last_assistant_completed_at is None:
+        return False
+    current = now if now is not None else time.time()
+    return (current - last_assistant_completed_at) > _IDLE_THRESHOLD_SECONDS
+
+
 def resolve_microcompact_trigger(
     messages: list[BaseMessage],
     *,
     auto_compact_threshold: int,
+    last_assistant_completed_at: float | None = None,
 ) -> str | None:
-    """``"token_pressure"`` / ``None`` (the only reachable trigger)."""
+    """``"time_based"`` / ``"token_pressure"`` / ``None`` (mutually exclusive).
+
+    ZCode parity: the session-idle check has priority over token pressure. Both
+    triggers feed the SAME clearing function (``maybe_local_microcompact``).
+    """
+    if resolve_time_based_trigger(last_assistant_completed_at=last_assistant_completed_at):
+        return "time_based"
     if auto_compact_threshold <= 0:
         return None
     threshold = min(
@@ -99,12 +129,22 @@ def maybe_local_microcompact(
     *,
     auto_compact_threshold: int,
     tools_by_name: dict[str, Any] | None = None,
+    last_assistant_completed_at: float | None = None,
 ) -> tuple[list[BaseMessage], int]:
-    """Return ``(messages, saved_tokens)``; a no-op returns the original list."""
+    """Return ``(messages, saved_tokens)``; a no-op returns the original list.
+
+    Both ZCode triggers (session-idle time, token pressure) share this clearing
+    function. ``last_assistant_completed_at`` is the per-session completion
+    timestamp; when omitted only the token-pressure branch can fire.
+    """
     if not SUMMARIZATION["microcompact_enabled"] or not messages:
         return messages, 0
     if (
-        resolve_microcompact_trigger(messages, auto_compact_threshold=auto_compact_threshold)
+        resolve_microcompact_trigger(
+            messages,
+            auto_compact_threshold=auto_compact_threshold,
+            last_assistant_completed_at=last_assistant_completed_at,
+        )
         is None
     ):
         return messages, 0

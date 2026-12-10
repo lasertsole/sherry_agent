@@ -107,7 +107,7 @@ content が**リスト**の場合はブロック単位で数え、リスト全�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保持予算（`_calculate_preserve_budget`）と overflow 予算（`_usable_budget`）がこれを使うため、明示した出力上限を超えて予約しません。未設定なら reserve は `0` で、旧式はバイト単位で不変です。
 
 ### Microcompact
-`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。トリガー：60 分のアイドル（プロセス内の完了時計）または token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
+`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。2 つの排他トリガー（ZCode 同等）: **time_based** — 最後の assistant 完了から `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)` を超えてアイドル（タイムスタンプは session ごとに `state_register` の `SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT` に保存、モデル呼び出し成功のたびに更新、`0` で無効化）; または **token_pressure** — token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。両方該当時は時間トリガーが優先。どちらも同じクリア関数を使い、metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
 
 ### ユーザー主導の圧縮
 メインツール `compact_now` が `SUMMARIZATION_COMPACT_REQUESTED` を書き込みます。次のモデル呼び出しの T2 ディスパッチが trigger `USER` で 1 回圧縮し、anti-thrash を迂回して `{trigger: user_requested, phase: standalone_turn}` を記録します。ツールであり（ユーザーの要求時にモデルが呼ぶ）、クライアントの `/compact` コマンドではありません。
@@ -186,6 +186,7 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/models/test_provider_max_output.py` | 15 | provider フィールド対応、Responses 下限、8K 業務下限、未知 gateway のスキップ |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有効ウィンドウ、保持/可用予算、圧力帯、reserve クランプ |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/アイドルトリガー、直近保持、メディア/クリア済みスキップ、最小節約、キルスイッチ |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | アイドル優先、注入可能クロック、冪等な共通クリア、session 別スタンプ、モジュール状態なし |
 | `tests/agent/tools/test_compact_now.py` | 4 | キュー用フラグ、セッションなし拒否、T2 USER ディスパッチ |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER が期待する phase+reason を導出；未知トリガーはフォールバック |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）と `_finish_forced_recovery`（T4/T5）が旧フィールドを保ち phase/reason を追加 |

@@ -106,7 +106,7 @@ content가 **리스트**이면 블록 단위로 세고, 리스트 전체를 JSON
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. 보존 예산(`_calculate_preserve_budget`)과 overflow 예산(`_usable_budget`)이 이를 사용하므로 명시적 출력 상한을 초과 예약하지 않습니다. 미설정이면 reserve는 `0`이고 기존 공식은 바이트 단위로 동일합니다.
 
 ### Microcompact
-`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 트리거: 60분 유휴(프로세스 내부 완료 시계) 또는 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. metadata에서 `compactable`을 선언한 오래된 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
+`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 상호 배타적인 두 트리거(ZCode 동등): **time_based** — 마지막 assistant 완료 후 `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)`를 넘게 유휴(타임스탬프는 session별 `state_register`의 `SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`에 저장, 모델 호출 성공 때마다 갱신, `0`이면 비활성); 또는 **token_pressure** — token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. 둘 다 해당하면 시간 트리거가 우선합니다. 둘 다 같은 정리 함수를 쓰며, metadata에서 `compactable`을 선언한 오래된 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
 
 ### 사용자 요청 압축
 메인 도구 `compact_now`가 `SUMMARIZATION_COMPACT_REQUESTED`를 기록합니다. 다음 모델 호출의 T2 디스패치가 trigger `USER`로 한 번 압축하고 anti-thrash를 우회하며 `{trigger: user_requested, phase: standalone_turn}`을 기록합니다. 도구이며(사용자가 요청할 때 모델이 호출), 클라이언트 `/compact` 명령이 아닙니다.
@@ -185,6 +185,7 @@ session 모델 profile은 `context_window`(클라이언트 descriptor의 십진 
 | `tests/models/test_provider_max_output.py` | 15 | provider 필드 매핑, Responses 하한, 8K 업무 하한, 알 수 없는 gateway 건너뛰기 |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 유효 윈도우, 보존/가용 예산, 압력대, reserve 클램프 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/유휴 트리거, 최근 유지, 미디어/정리됨 건너뛰기, 최소 절감, 킬 스위치 |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | 유휴 우선순위, 주입 가능 시계, 멱등 공통 정리, session별 스탬프, 모듈 상태 없음 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 큐 플래그, 세션 없음 거부, T2 USER 디스패치 |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER가 기대하는 phase+reason 도출; 알 수 없는 트리거는 폴백 |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`(T1/T2/T3/USER)와 `_finish_forced_recovery`(T4/T5)가 기존 필드를 유지하고 phase/reason 추가 |

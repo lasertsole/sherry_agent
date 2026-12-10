@@ -105,7 +105,7 @@ A content **list** is counted block by block, never by JSON-serializing the whol
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. The preserve budget (`_calculate_preserve_budget`) and the overflow budget (`_usable_budget`) use it, so an explicit output cap is never over-committed. Unset keeps reserve `0` and the legacy formulas byte-identical.
 
 ### Microcompact
-`microcompact.py` runs at the end of `_run_non_llm_strategies`. Trigger: 60-minute idle (process-local completion clock) or tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. It replaces OLD results whose tool metadata declares `compactable` with `[Old tool result content cleared]`, keeping the newest 5 messages, skipping media/already-cleared results, and discarding a pass that saves < 256 tokens. It is LLM-free and keeps the `ToolMessage` pairing fields.
+`microcompact.py` runs at the end of `_run_non_llm_strategies`. Two mutually-exclusive triggers (ZCode parity): **time_based** — the session has been idle > `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)` since the last completed assistant turn, stamped per-session in `state_register` (`SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`, written after every successful model call; `0` disables this branch); or **token_pressure** — tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. Time wins when both fire. Both use the same clearing function: OLD results whose tool metadata declares `compactable` become `[Old tool result content cleared]`, the newest 5 messages stay, media/already-cleared results are skipped, and a pass saving < 256 tokens is discarded. LLM-free; `ToolMessage` pairing fields survive.
 
 ### User-requested compaction
 The `compact_now` main tool queues `SUMMARIZATION_COMPACT_REQUESTED`; the next model call's T2 dispatch runs one compaction with trigger `USER`, bypasses anti-thrash and records `{trigger: user_requested, phase: standalone_turn}`. It is a tool (the model calls it when the user asks), not a client `/compact` command.
@@ -184,6 +184,7 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `tests/models/test_provider_max_output.py` | 15 | provider field mapping, Responses floor, 8K business floor, unknown-gateway skip |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | effective window, preserve/usable budgets, pressure bands, reserve clamp |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/idle triggers, keep-recent, media/cleared skips, min savings, kill switch |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | idle trigger priority, injectable clock, idempotent shared clearing, per-session stamp, no module state |
 | `tests/agent/tools/test_compact_now.py` | 4 | queue flags, no-session refusal, T2 USER dispatch |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER derive the expected phase+reason; unknown trigger falls back |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact` (T1/T2/T3/USER) and `_finish_forced_recovery` (T4/T5) events keep legacy fields and add phase/reason |

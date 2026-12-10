@@ -8,6 +8,7 @@ T3 post-response re-check and the T4/T5 forced-recovery ring.
 # share the route tables and token estimators; splitting the triggers from the
 # dispatch they drive would scatter one cohesive routing unit across modules.
 
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any, NamedTuple, cast
 
@@ -51,6 +52,7 @@ from .phase import CompactReason, derive_phase_reason
 from .compression import _restore_recent_files
 from .state_aliases import (
     _COOLDOWN_ROUNDS_KEY,
+    _LAST_ASSISTANT_COMPLETED_KEY,
     _OVERFLOW_RETRIES_KEY,
     _TURN_ATTEMPTS_KEY,
 )
@@ -794,6 +796,18 @@ class OverflowMixin:
         request = await self._aapply_compression(request, session_id)
         return self._finish_forced_recovery(request, session_id, error_class, state)
 
+    @staticmethod
+    def _note_assistant_completed(session_id: str) -> None:
+        """Stamp the per-session assistant-completion time (ZCode Layer microcompact).
+
+        Called after EVERY successful model call. The summarization middleware
+        is a process-level shared instance, so this timestamp lives in the
+        session-scoped state_register — never on ``self`` — to avoid cross-session
+        contamination. Only a successful response counts; a failed/re-raised
+        call never reaches here.
+        """
+        state_register_mem.set_state(session_id, _LAST_ASSISTANT_COMPLETED_KEY, time.time())
+
     def _execute_with_recovery(
         self,
         request: ModelRequest[ContextT],
@@ -823,6 +837,7 @@ class OverflowMixin:
         while True:
             try:
                 response = handler(request)
+                self._note_assistant_completed(session_id)
                 return response
             except Exception as exc:  # noqa: BLE001 - classify, then re-raise
                 # NOT BaseException: CancelledError must propagate untouched
@@ -866,6 +881,7 @@ class OverflowMixin:
         while True:
             try:
                 response = await handler(request)
+                self._note_assistant_completed(session_id)
                 return response
             except Exception as exc:  # noqa: BLE001 - classify, then re-raise
                 # NOT BaseException: CancelledError must propagate untouched

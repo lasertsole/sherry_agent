@@ -39,7 +39,12 @@ from runtime import StateKey, state_register_mem
 from .compaction_lock import CompactionLock, CompactionLockError
 from .media_offload import offload_inline_media
 from .microcompact import maybe_local_microcompact
-from .state_aliases import _LAST_USER_QUESTION_KEY, _PREVIOUS_FILE_OPS_KEY, _SKIP_LLM_KEY
+from .state_aliases import (
+    _LAST_ASSISTANT_COMPLETED_KEY,
+    _LAST_USER_QUESTION_KEY,
+    _PREVIOUS_FILE_OPS_KEY,
+    _SKIP_LLM_KEY,
+)
 from .thresholds import resolve_compression_threshold, resolve_truncate_threshold
 from .summarization_components import MessageTruncator, OrphanPairRepairer, find_tool_name
 from .summary_doc import SummaryDoc
@@ -763,6 +768,9 @@ class CompressionMixin:
             current,
             auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2,
             tools_by_name=tools_by_name,
+            last_assistant_completed_at=state_register_mem.get_state(
+                session_id, _LAST_ASSISTANT_COMPLETED_KEY, None
+            ),
         )
         total_reduced += reduced
         if reduced > 0:

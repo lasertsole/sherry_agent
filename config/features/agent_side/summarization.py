@@ -84,6 +84,7 @@ class SummarizationConfig(TypedDict):
     microcompact_min_token_savings: int
     microcompact_threshold_ratio: float
     microcompact_buffer_tokens: int
+    microcompact_idle_threshold_minutes: int
 
 
 SUMMARIZATION: SummarizationConfig = {
@@ -155,6 +156,8 @@ SUMMARIZATION: SummarizationConfig = {
     "microcompact_min_token_savings": 256,
     "microcompact_threshold_ratio": 0.9,
     "microcompact_buffer_tokens": 2_000,
+    # ZCode parity: session-idle time trigger. 0 disables the time branch.
+    "microcompact_idle_threshold_minutes": 60,
 }
 
 

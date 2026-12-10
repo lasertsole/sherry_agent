@@ -104,7 +104,7 @@ content 为**列表**时逐块计数，绝不再 JSON 序列化整份列表：�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保留预算（`_calculate_preserve_budget`）与 overflow 预算（`_usable_budget`）都使用它，因此显式 output 上限不会被过度占用。未配置时 reserve 为 `0`，旧公式逐字节不变。
 
 ### Microcompact
-`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。触发：空闲 60 分钟（进程内完成时钟）或 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。它把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
+`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。两个互斥触发（对齐 ZCode）：**time_based** —— 会话距上次 assistant 完成已空闲超过 `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)`，该时间戳按 session 存在 `state_register`（`SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`，每次模型调用成功后写入；设为 `0` 关闭此分支）；或 **token_pressure** —— token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。两者同时满足时时间触发优先。两者共用同一清除函数：把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
 
 ### 用户主动压缩
 主代理工具 `compact_now` 写入 `SUMMARIZATION_COMPACT_REQUESTED`；下一次模型调用的 T2 分发以 trigger `USER` 执行一次压缩，绕过 anti-thrash，并记录 `{trigger: user_requested, phase: standalone_turn}`。它是工具（用户要求时由模型调用），不是客户端 `/compact` 命令。
@@ -183,6 +183,7 @@ session 模型 profile 可以声明 `context_window`（客户端 descriptor 中�
 | `tests/models/test_provider_max_output.py` | 15 | provider 字段映射、Responses 下限、8K 业务下限、未知 gateway 跳过 |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有效窗口、保留/可用预算、压力带、reserve 截断 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/空闲触发、保留最近、媒体/已清理跳过、最小节省、总开关 |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | 空闲触发优先级、可注入时钟、幂等共用清除、按 session 时间戳、无模块状态 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 排队标志、无会话拒绝、T2 USER 分发 |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER 推导正确的 phase+reason；未知 trigger 回落 |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）与 `_finish_forced_recovery`（T4/T5）事件保留旧字段并追加 phase/reason |
