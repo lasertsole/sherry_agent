@@ -41,6 +41,9 @@ class SearchQuery:
     #: ``True`` lets the pattern match ACROSS lines (rg ``-U``; the walk scans
     #: the whole file text instead of line by line).
     multiline: bool = False
+    #: When set, only this file is scanned (the caller passed a file path);
+    #: ``root`` stays its parent so display paths and the rg cwd are unchanged.
+    single_file: Path | None = None
 
 
 @dataclass(slots=True)

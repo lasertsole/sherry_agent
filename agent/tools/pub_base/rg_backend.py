@@ -276,7 +276,11 @@ def rg_search(query: Any, state: Any, *, binary: str, output_mode: str = "conten
     # global match budget instead of the page size.
     per_file_cap = state.max_matches if output_mode == "count" else page_cap
     args.extend(["-m", str(per_file_cap)])
-    args.extend(["--", query.pattern, "."])
+    # A single-file search runs rg against that one path (its parent is the
+    # cwd), not ".". A basename --glob would also match same-named files in
+    # nested directories, which is exactly what a file-path search must not do.
+    target = "." if query.single_file is None else os.path.relpath(query.single_file, query.root)
+    args.extend(["--", query.pattern, target])
 
     budget = float(TOOLS_TIMEOUTS["file_tools_search_time_budget_s"])
     matches, stop_reason = _run_ripgrep(args, query.root, budget)

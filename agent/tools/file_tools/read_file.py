@@ -73,6 +73,9 @@ from langchain_core.callbacks import CallbackManagerForToolRun
 _READ_DEFAULT_LIMIT = TOOLS_TIMEOUTS["file_tools_read_default_limit"]
 _READ_MAX_LIMIT = TOOLS_TIMEOUTS["file_tools_read_max_limit"]
 
+#: Entries shown for a directory read; the listing says when it was cut.
+_DIRECTORY_LIST_LIMIT = 200
+
 #: Token budget for one response, and how much of it a page may spend. The
 #: ratios mirror ``token_truncation`` (CJK ≈ 2 chars/token, ASCII ≈ 4), so the
 #: same budget costs the same context in every language; a budget of 0 (or
@@ -520,6 +523,37 @@ class ReadFileTool(BaseTool):
             )
         return content
 
+    def _directory_listing(self, directory: Path, root: Path) -> str:
+        """Return a bounded listing for a directory path.
+
+        Directories sort first, then files, both case-insensitively; each
+        directory name keeps a trailing ``/`` the model can recognize. The cap
+        keeps one huge checkout from flooding the context — ``truncated`` says
+        the rest exists.
+        """
+        try:
+            entries = sorted(
+                directory.iterdir(), key=lambda entry: (not entry.is_dir(), entry.name.lower())
+            )
+        except OSError as exc:
+            return json.dumps(
+                {"error": f"Cannot list directory: {safe_error_detail(exc)}"}, ensure_ascii=False
+            )
+        names = [
+            f"{entry.name}/" if entry.is_dir() else entry.name
+            for entry in entries[:_DIRECTORY_LIST_LIMIT]
+        ]
+        return json.dumps(
+            {
+                "path": display_path(directory, root),
+                "type": "directory",
+                "entries": names,
+                "count": len(entries),
+                "truncated": len(entries) > _DIRECTORY_LIST_LIMIT,
+            },
+            ensure_ascii=False,
+        )
+
     def _core(
         self,
         file_path: str,
@@ -540,10 +574,10 @@ class ReadFileTool(BaseTool):
                 {"error": f"File not found: {display_path(resolved, root)}"}, ensure_ascii=False
             )
         if resolved.is_dir():
-            return json.dumps(
-                {"error": f"Path is a directory: {display_path(resolved, root)}"},
-                ensure_ascii=False,
-            )
+            # A directory read answers with its listing instead of a bare error:
+            # the model asked for the path and a "Path is a directory" refusal
+            # only costs another tool turn (``ls`` / ``find``).
+            return self._directory_listing(resolved, root)
 
         suffix = resolved.suffix.lower()
         if suffix == ".pdf" or suffix in IMAGE_EXTENSIONS:

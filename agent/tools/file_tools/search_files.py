@@ -81,7 +81,12 @@ def _search_content(query: SearchQuery, state: ScanState, output_mode: str = "co
     # keys them (display_path of the RESOLVED path), so both engines agree.
     count_paths: list[str] = []
 
-    for dirpath, filenames in bounded_walk(query.root, state):
+    if query.single_file is not None:
+        walk = [(query.single_file.parent, [query.single_file.name])]
+    else:
+        walk = bounded_walk(query.root, state)
+
+    for dirpath, filenames in walk:
         for fname in sorted(filenames):
             if state.expired():
                 state.note_budget()
@@ -191,6 +196,10 @@ def _search_files(query: SearchQuery, state: ScanState) -> dict:
 
 # ── LangChain tool ───────────────────────────────────────────────────────
 
+#: Context lines a content match may show; the schema clamps to this instead of
+#: rejecting a larger number (a rejected value costs the model a whole turn).
+_MAX_CONTEXT_LINES = 5
+
 
 #: The ``type`` filter: a language name expands to filename globs BOTH engines
 #: apply identically (the rg engine gets them as ``--glob`` includes, so no
@@ -272,8 +281,9 @@ class SearchFilesInput(BaseModel):
     context: int = Field(
         default=0,
         ge=0,
-        le=5,
-        description="Lines of context around content matches (default: 0, max: 5)",
+        description=(
+            "Lines of context around content matches (default: 0; values above 5 are clamped to 5)"
+        ),
     )
     session_id: SessionId = ""
 
@@ -345,18 +355,29 @@ class SearchFilesTool(BaseTool):
 
         if not resolved.exists():
             return tool_error(f"Path not found: {display_path(resolved, root)}")
-        if not resolved.is_dir():
-            return json.dumps(
-                {"error": f"Path is not a directory: {display_path(resolved, root)}"},
-                ensure_ascii=False,
-            )
+        # A FILE path means "search inside this file": scan its parent with the
+        # file name as the only include, so both engines agree and display paths
+        # stay the bare file name. A file-name search needs a directory.
+        single_file: Path | None = None
+        if resolved.is_file():
+            if target == "files":
+                return tool_error(
+                    "target='files' searches file names inside a directory; pass the parent "
+                    "directory, or use target='content' to search inside this file."
+                )
+            single_file = resolved
+            resolved = resolved.parent
+        elif not resolved.is_dir():
+            return tool_error(f"Path is not a directory: {display_path(resolved, root)}")
+
+        context = min(context, _MAX_CONTEXT_LINES)
 
         if target != "files" and output_mode not in ("content", "count"):
             return tool_error(
                 f"Unknown output_mode {output_mode!r}: expected 'content' or 'count'."
             )
         include_globs: tuple[str, ...] = ()
-        if target != "files":
+        if target != "files" and single_file is None:
             globs: list[str] = []
             if file_glob:
                 globs.append(file_glob)
@@ -375,7 +396,7 @@ class SearchFilesTool(BaseTool):
         query = (
             SearchQuery(pattern, resolved)
             if target == "files"
-            else SearchQuery(pattern, resolved, include_globs, context, multiline)
+            else SearchQuery(pattern, resolved, include_globs, context, multiline, single_file)
         )
 
         result = self._engine(query, target, state, output_mode)
