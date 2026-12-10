@@ -47,7 +47,7 @@
                 ? 'text-red-500'
                 : totalLength > MAX_CHARS * 0.9
                   ? 'text-orange-500'
-                  : 'text-gray-400'
+                  : 'text-gray-400 dark:text-gray-500'
             ]">
             {{ totalLength }} / {{ MAX_CHARS }}
           </span>
@@ -57,7 +57,7 @@
         <div class="flex flex-col gap-2">
           <div class="font-semibold text-sm">
             <code class="text-gray-700 dark:text-gray-300">{{ activeSectionTitle }}</code>
-            <span class="ml-2 text-xs text-gray-400">({{ activeTasks.length }})</span>
+            <span class="ml-2 text-xs text-gray-400 dark:text-gray-500">({{ activeTasks.length }})</span>
           </div>
 
           <div
@@ -107,7 +107,7 @@
         <div class="flex flex-col gap-2">
           <div class="font-semibold text-sm">
             <code class="text-gray-500 dark:text-gray-400">{{ completedSectionTitle }}</code>
-            <span class="ml-2 text-xs text-gray-400">({{ completedTasks.length }})</span>
+            <span class="ml-2 text-xs text-gray-400 dark:text-gray-500">({{ completedTasks.length }})</span>
           </div>
 
           <div

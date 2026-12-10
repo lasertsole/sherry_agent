@@ -29,7 +29,7 @@
           </label>
           <span
             v-if="expertStore.experts.length === 0"
-            class="text-xs text-gray-400"
+            class="text-xs text-gray-400 dark:text-gray-500"
             >{{ t('meetings.noExperts') }}</span
           >
         </div>

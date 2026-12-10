@@ -69,7 +69,7 @@
       v-if="!isNew"
       class="mt-6 pt-4 border-t">
       <h4 class="font-medium mb-2">{{ t('teams.bindTitle') }}</h4>
-      <p class="text-xs text-gray-500 mb-2">{{ t('teams.bindHint') }}</p>
+      <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">{{ t('teams.bindHint') }}</p>
       <div class="flex gap-2">
         <InputText
           v-model="bindSessionId"

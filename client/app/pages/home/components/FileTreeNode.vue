@@ -12,11 +12,11 @@
       @dragstart="onDragStart">
       <i
         v-if="node.type === 'dir'"
-        class="pi pi-angle-right text-[0.6rem] text-gray-400 transition-transform"
+        class="pi pi-angle-right text-[0.6rem] text-gray-400 dark:text-gray-500 transition-transform"
         :class="{ 'rotate-180': node.expanded }"></i>
       <i
         v-else
-        class="pi pi-file text-gray-400"></i>
+        class="pi pi-file text-gray-400 dark:text-gray-500"></i>
       <i
         v-if="node.type === 'dir'"
         class="pi"

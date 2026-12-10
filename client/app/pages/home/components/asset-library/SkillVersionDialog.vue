@@ -6,7 +6,7 @@
     :style="{ width: '420px' }"
     data-test="skill-version-dialog">
     <div class="flex flex-col gap-3">
-      <p class="m-0 text-xs text-gray-500">{{ skill?.name }}</p>
+      <p class="m-0 text-xs text-gray-500 dark:text-gray-400">{{ skill?.name }}</p>
       <label class="flex flex-col gap-1 text-xs">
         {{ t('assetLibrary.newVersion') }}
         <input

@@ -1,7 +1,8 @@
 <template>
-  <div class="flex flex-col gap-4" data-test="desktop-settings">
-    <section
-      class="flex flex-col gap-2 rounded-lg border border-solid border-gray-200 p-4 dark:border-gray-700">
+  <div
+    class="flex flex-col gap-4"
+    data-test="desktop-settings">
+    <section class="flex flex-col gap-2 rounded-lg border border-solid border-gray-200 p-4 dark:border-gray-700">
       <label class="text-sm font-medium text-[#111827] dark:text-[#E5E7EB]">
         {{ t('config.desktop.closeBehavior') }}
       </label>
@@ -14,7 +15,7 @@
         class="w-64 text-sm"
         data-test="desktop-close-behavior"
         @change="save" />
-      <p class="m-0 text-xs text-gray-400">
+      <p class="m-0 text-xs text-gray-400 dark:text-gray-500">
         {{ t('config.desktop.closeBehaviorHint') }}
       </p>
       <p
@@ -39,8 +40,11 @@
  */
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+// `getAppFlag` / `setAppFlag` are Nuxt auto-imports. `isTauri` is NOT: nested
+// `app/composables/bridge/*` modules are outside Nuxt's composables scan, so it
+// keeps an explicit value import (the only allowed exception to the rule).
+// eslint-disable-next-line @typescript-eslint/no-restricted-imports
 import { isTauri } from '~/composables/bridge/transport';
-import { getAppFlag, setAppFlag } from '~/composables/use-app-flags';
 
 const { t } = useI18n();
 

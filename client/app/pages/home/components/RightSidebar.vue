@@ -128,7 +128,7 @@
                 ">
                 <i
                   :class="PANEL_GROUPS[result.group].icon"
-                  class="text-gray-400" />
+                  class="text-gray-400 dark:text-gray-500" />
                 <span class="truncate">{{ result.label }}</span>
               </button>
             </div>

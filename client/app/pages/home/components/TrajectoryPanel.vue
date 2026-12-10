@@ -94,7 +94,7 @@
         @keydown.enter.exact.prevent="nextMatch"
         @keydown.enter.shift.prevent="previousMatch"
         @keydown.esc.prevent="closeSearch" />
-      <span class="shrink-0 text-xs text-gray-400">{{ matchLabel }}</span>
+      <span class="shrink-0 text-xs text-gray-400 dark:text-gray-500">{{ matchLabel }}</span>
       <Button
         icon="pi pi-chevron-up"
         size="small"
@@ -125,7 +125,7 @@
     </div>
     <p
       v-else-if="!sid"
-      class="m-0 py-8 text-center text-sm text-gray-400">
+      class="m-0 py-8 text-center text-sm text-gray-400 dark:text-gray-500">
       {{ t('trajectoryPanel.noSession') }}
     </p>
     <p
@@ -135,7 +135,7 @@
     </p>
     <p
       v-else-if="!events.length"
-      class="m-0 py-8 text-center text-sm text-gray-400">
+      class="m-0 py-8 text-center text-sm text-gray-400 dark:text-gray-500">
       {{ t('trajectoryPanel.empty') }}
     </p>
 
@@ -187,13 +187,15 @@
             <span class="shrink-0 font-medium text-gray-700 dark:text-gray-200">
               {{ event.kind === 'tool_start' ? String(event.payload.tool_name ?? event.summary) : event.kind }}
             </span>
-            <span class="min-w-0 flex-1 truncate font-mono text-gray-400">{{ previewOf(event) }}</span>
+            <span class="min-w-0 flex-1 truncate font-mono text-gray-400 dark:text-gray-500">{{
+              previewOf(event)
+            }}</span>
             <span
               v-if="event.kind === 'tool_start' && event.payload.duration_ms != null"
-              class="shrink-0 tabular-nums text-gray-400">
+              class="shrink-0 tabular-nums text-gray-400 dark:text-gray-500">
               {{ formatDuration(Number(event.payload.duration_ms)) }}
             </span>
-            <span class="shrink-0 text-gray-400">{{ formatClock(event.ts) }}</span>
+            <span class="shrink-0 text-gray-400 dark:text-gray-500">{{ formatClock(event.ts) }}</span>
             <span
               :class="[
                 'pi pi-chevron-down shrink-0 text-[10px] transition-transform',
@@ -206,12 +208,13 @@
             class="flex flex-col gap-2 border-t border-solid border-gray-100 px-2 py-2 dark:border-gray-800">
             <template v-if="event.kind === 'tool_start'">
               <div v-if="hasArgs(event)">
-                <div class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500">
+                <div
+                  class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
                   <span>{{ t('trajectoryPanel.args') }}</span>
                   <button
                     type="button"
                     :class="copiedId === event.event_id ? 'pi pi-check' : 'pi pi-copy'"
-                    class="text-gray-400"
+                    class="text-gray-400 dark:text-gray-500"
                     :aria-label="t('trajectoryPanel.copy')"
                     @click.stop="copy(prettyJson(event.payload.args), event.event_id)" />
                 </div>
@@ -220,12 +223,13 @@
                   >{{ prettyJson(event.payload.args) }}</pre>
               </div>
               <div v-if="event.payload.result !== undefined && event.payload.result !== null">
-                <div class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500">
+                <div
+                  class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
                   <span>{{ t('trajectoryPanel.result') }}</span>
                   <button
                     type="button"
                     :class="copiedId === event.event_id ? 'pi pi-check' : 'pi pi-copy'"
-                    class="text-gray-400"
+                    class="text-gray-400 dark:text-gray-500"
                     :aria-label="t('trajectoryPanel.copy')"
                     @click.stop="copy(String(event.payload.result), event.event_id)" />
                 </div>
@@ -235,12 +239,13 @@
               </div>
             </template>
             <template v-else>
-              <div class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500">
+              <div
+                class="mb-1 flex items-center justify-between text-xs font-semibold text-gray-500 dark:text-gray-400">
                 <span>{{ t('trajectoryPanel.payload') }}</span>
                 <button
                   type="button"
                   :class="copiedId === event.event_id ? 'pi pi-check' : 'pi pi-copy'"
-                  class="text-gray-400"
+                  class="text-gray-400 dark:text-gray-500"
                   :aria-label="t('trajectoryPanel.copy')"
                   @click.stop="copy(prettyJson(event.payload), event.event_id)" />
               </div>

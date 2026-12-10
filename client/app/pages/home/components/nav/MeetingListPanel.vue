@@ -27,7 +27,7 @@
       </div>
       <div
         v-else-if="store.meetings.length === 0"
-        class="text-center py-4 text-gray-400"
+        class="text-center py-4 text-gray-400 dark:text-gray-500"
         data-test="meeting-empty">
         {{ t('meetings.empty') }}
       </div>

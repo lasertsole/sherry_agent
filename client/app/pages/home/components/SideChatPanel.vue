@@ -34,7 +34,7 @@
           <template v-if="isQuestion">
             <!-- Batch mode: every question in its own card, submitted together. -->
             <template v-if="isMultiQuestion">
-              <div class="text-xs text-gray-400">{{ t('hitl.multiHint') }}</div>
+              <div class="text-xs text-gray-400 dark:text-gray-500">{{ t('hitl.multiHint') }}</div>
               <div
                 v-for="(q, qi) in questionList"
                 :key="qi"
@@ -62,7 +62,7 @@
                     <span class="text-sm font-medium">{{ option.label }}</span>
                     <span
                       v-if="option.description"
-                      class="ml-2 text-xs text-gray-400">
+                      class="ml-2 text-xs text-gray-400 dark:text-gray-500">
                       {{ option.description }}
                     </span>
                     <pre
@@ -123,7 +123,7 @@
                   <span class="text-sm font-medium">{{ option.label }}</span>
                   <span
                     v-if="option.description"
-                    class="ml-2 text-xs text-gray-400">
+                    class="ml-2 text-xs text-gray-400 dark:text-gray-500">
                     {{ option.description }}
                   </span>
                   <pre
@@ -183,7 +183,7 @@
           <!-- any other tool: generic approval -->
           <template v-else>
             <div class="text-sm font-semibold">{{ t('hitl.title') }}</div>
-            <div class="text-sm text-gray-500">
+            <div class="text-sm text-gray-500 dark:text-gray-400">
               {{ t('hitl.tool') }}: <span class="font-bold">{{ hitlRequest.tool_name }}</span>
             </div>
             <div

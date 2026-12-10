@@ -23,7 +23,7 @@
       v-if="open"
       class="flex flex-col gap-2 rounded border border-gray-200 p-2 dark:border-gray-700">
       <p
-        class="text-gray-400"
+        class="text-gray-400 dark:text-gray-500"
         data-test="thinking-custom-hint">
         {{ t('thinkingCustom.hint') }}
       </p>
@@ -71,7 +71,7 @@
             :placeholder="t('thinkingCustom.budgetPlaceholder')"
             :data-test="`thinking-custom-budget-${level}`"
             @update:model-value="value => setLevelBudget(level, String(value ?? ''))" />
-          <label class="flex shrink-0 items-center gap-1 text-gray-400">
+          <label class="flex shrink-0 items-center gap-1 text-gray-400 dark:text-gray-500">
             <input
               type="checkbox"
               :checked="draft.level_map[level] === null"
@@ -105,7 +105,7 @@
         </span>
         <span
           v-else-if="justSaved"
-          class="text-gray-400"
+          class="text-gray-400 dark:text-gray-500"
           data-test="thinking-custom-saved">
           {{ t('thinkingCustom.saved') }}
         </span>

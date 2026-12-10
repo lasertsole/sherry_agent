@@ -129,7 +129,7 @@
               {{ ref.name }}
             </span>
             <span class="min-w-0 flex-1 truncate text-xs text-theme-main">{{ row.commit.subject }}</span>
-            <span class="shrink-0 font-mono text-[10px] text-gray-400">{{ row.commit.short }}</span>
+            <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">{{ row.commit.short }}</span>
           </div>
 
           <!-- The drawer of the clicked row: the commit's metadata, then the
@@ -170,7 +170,7 @@
             <template v-else>
               <div
                 v-if="commitFiles.length === 0"
-                class="text-gray-400"
+                class="text-gray-400 dark:text-gray-500"
                 data-test="git-files-empty">
                 {{ t('gitGraph.noFiles') }}
               </div>

@@ -365,7 +365,7 @@ const tavilyStatusText = computed(() => {
 const tavilyStatusIcon = computed(() => {
   const inFile = state.value?.env?.tavily_key_present === true;
   const active = state.value?.tavily_available === true;
-  if (!inFile) return 'pi-times-circle text-gray-400';
+  if (!inFile) return 'pi-times-circle text-gray-400 dark:text-gray-500';
   return active ? 'pi-check-circle text-green-500' : 'pi-clock text-amber-500';
 });
 

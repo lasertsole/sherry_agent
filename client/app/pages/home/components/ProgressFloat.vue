@@ -20,7 +20,7 @@
       :aria-expanded="expanded"
       @click="expanded = !expanded">
       <i
-        :class="['pi pi-chart-line text-[11px]', hasPlan ? 'text-theme-main' : 'text-gray-400']"
+        :class="['pi pi-chart-line text-[11px]', hasPlan ? 'text-theme-main' : 'text-gray-400 dark:text-gray-500']"
         aria-hidden="true"></i>
       <span
         data-test="progress-float-summary"
@@ -34,7 +34,7 @@
         {{ doneChipLabel }}
       </span>
       <i
-        :class="['pi text-[10px] text-gray-400', expanded ? 'pi-chevron-up' : 'pi-chevron-down']"
+        :class="['pi text-[10px] text-gray-400 dark:text-gray-500', expanded ? 'pi-chevron-up' : 'pi-chevron-down']"
         aria-hidden="true"></i>
     </button>
 
@@ -84,7 +84,7 @@
           </span>
           <span
             v-if="todo.flow_id"
-            class="shrink-0 text-[10px] text-gray-400">
+            class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">
             {{ todo.flow_id }}
           </span>
         </li>
@@ -124,7 +124,7 @@
               :class="['min-w-0 flex-1 truncate', isTerminal(step.status) ? 'text-gray-400 dark:text-gray-500' : '']">
               {{ step.task }}
             </span>
-            <span class="shrink-0 text-[10px] text-gray-400">{{ step.step_id }}</span>
+            <span class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{{ step.step_id }}</span>
           </li>
         </ul>
       </section>
@@ -248,9 +248,9 @@ function todoIcon(status: string): string {
       return 'pi-times-circle text-red-500';
     case 'skipped':
     case 'cancelled':
-      return 'pi-minus-circle text-gray-400';
+      return 'pi-minus-circle text-gray-400 dark:text-gray-500';
     default:
-      return 'pi-circle text-gray-400';
+      return 'pi-circle text-gray-400 dark:text-gray-500';
   }
 }
 </script>

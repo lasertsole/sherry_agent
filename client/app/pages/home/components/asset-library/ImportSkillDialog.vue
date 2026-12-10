@@ -8,7 +8,7 @@
     <div class="flex flex-col gap-3">
       <p
         v-if="skills.length === 0"
-        class="m-0 text-xs text-gray-500"
+        class="m-0 text-xs text-gray-500 dark:text-gray-400"
         data-test="import-empty">
         {{ t('assetLibrary.empty') }}
       </p>
@@ -22,7 +22,7 @@
           :value="skill.name"
           :data-test="`import-skill-${skill.name}`" />
         <span class="truncate">{{ skill.name }}</span>
-        <span class="ml-auto shrink-0 text-gray-500">v{{ skill.version }}</span>
+        <span class="ml-auto shrink-0 text-gray-500 dark:text-gray-400">v{{ skill.version }}</span>
       </label>
       <label class="flex flex-col gap-1 text-xs">
         {{ t('assetLibrary.targetExpert') }}

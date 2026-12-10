@@ -63,7 +63,7 @@
             </div>
             <div
               v-else
-              class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400"
+              class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400 dark:text-gray-500"
               :style="{ aspectRatio: String(backgroundAspect) }">
               <i class="pi pi-image mr-2" />
               <span class="text-sm">{{ t('config.background.title') }}</span>
@@ -80,7 +80,7 @@
                 <!-- filelabel shows the browser-native "No file chosen" when no file is selected by default;
                        replaced with localized text: file selected → show the file name; background already set → prompt that a background exists; otherwise → prompt to choose an image -->
                 <template #filelabel="{ files }">
-                  <span class="text-xs text-gray-400">
+                  <span class="text-xs text-gray-400 dark:text-gray-500">
                     {{ fileLabelText(Array.isArray(files) ? files : []) }}
                   </span>
                 </template>
@@ -93,7 +93,7 @@
               class="flex flex-col gap-2">
               <label class="text-sm font-medium text-[#111827] dark:text-[#E5E7EB]">
                 {{ t('config.background.opacity') }}
-                <span class="ml-1 text-xs text-gray-400">({{ backgroundOpacityValue }})</span>
+                <span class="ml-1 text-xs text-gray-400 dark:text-gray-500">({{ backgroundOpacityValue }})</span>
               </label>
               <Slider
                 v-model="backgroundOpacityValue"
@@ -101,7 +101,7 @@
                 :max="100"
                 :step="5"
                 class="w-full" />
-              <p class="m-0 text-xs text-gray-400">
+              <p class="m-0 text-xs text-gray-400 dark:text-gray-500">
                 {{ t('config.background.opacityHint') }}
               </p>
             </div>
@@ -131,7 +131,7 @@
                   <p class="m-0 mt-1 text-xs text-gray-500 dark:text-gray-400">
                     {{ t('config.codeEmbedder.hint') }}
                   </p>
-                  <p class="m-0 mt-1 text-xs text-gray-400">
+                  <p class="m-0 mt-1 text-xs text-gray-400 dark:text-gray-500">
                     {{ codeEmbedder?.profile ?? 'jina-embeddings-v2-base-code' }} ·
                     {{ formatCodeEmbedderSize(codeEmbedder?.size_bytes ?? 641517466) }} ·
                     {{ codeEmbedder?.license ?? 'Apache-2.0' }}
@@ -170,7 +170,7 @@
                     class="h-full rounded-full bg-sky-500 transition-[width] duration-300"
                     :style="{ width: `${codeEmbedder?.percent ?? 0}%` }" />
                 </div>
-                <p class="m-0 text-[11px] text-gray-400">
+                <p class="m-0 text-[11px] text-gray-400 dark:text-gray-500">
                   {{ codeEmbedder?.percent ?? 0 }}% ·
                   {{ formatCodeEmbedderSize(codeEmbedder?.downloaded_bytes ?? 0) }} /
                   {{ formatCodeEmbedderSize(codeEmbedder?.total_bytes ?? 0) }}
@@ -205,7 +205,7 @@
             </div>
 
             <template v-else-if="modelTabGroups.length === 0">
-              <p class="m-0 text-sm text-gray-400">{{ t('config.env.noModelGroups') }}</p>
+              <p class="m-0 text-sm text-gray-400 dark:text-gray-500">{{ t('config.env.noModelGroups') }}</p>
             </template>
 
             <template v-else>
@@ -320,7 +320,7 @@
                   <span class="text-xs font-medium text-gray-700 dark:text-gray-200">
                     {{ sherryEntryLabel(entry.key) }}
                   </span>
-                  <span class="font-mono text-[0.65rem] text-gray-400">{{ entry.key }}</span>
+                  <span class="font-mono text-[0.65rem] text-gray-400 dark:text-gray-500">{{ entry.key }}</span>
                 </div>
                 <span
                   v-if="sherryEntryHint(entry.key)"

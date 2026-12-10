@@ -219,7 +219,7 @@
             </template>
             <div
               v-else
-              class="flex items-center justify-center h-full text-sm text-gray-400">
+              class="flex items-center justify-center h-full text-sm text-gray-400 dark:text-gray-500">
               {{ t('logs.empty') }}
             </div>
           </div>
@@ -343,7 +343,7 @@
             </template>
             <div
               v-else
-              class="flex items-center justify-center h-full text-sm text-gray-400">
+              class="flex items-center justify-center h-full text-sm text-gray-400 dark:text-gray-500">
               {{ t('logs.empty') }}
             </div>
           </div>

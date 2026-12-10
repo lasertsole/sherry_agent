@@ -113,7 +113,7 @@ const sizeLine = computed(() =>
       class="h-2" />
     <p
       v-if="packState === 'running' || packInstalled"
-      class="m-0 text-xs text-gray-400">
+      class="m-0 text-xs text-gray-400 dark:text-gray-500">
       {{ sizeLine }} · {{ percent }}%
       <span v-if="packInstalled">{{ t('config.cuda.installedHint') }}</span>
     </p>

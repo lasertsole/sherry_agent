@@ -19,7 +19,7 @@
       {{ loadError }}
     </p>
     <template v-else>
-      <div class="flex items-start gap-1 text-gray-400">
+      <div class="flex items-start gap-1 text-gray-400 dark:text-gray-500">
         <i class="pi pi-info-circle mt-0.5 shrink-0" />
         <span data-test="extraction-scope-hint">
           {{ scope === 'session' ? t('advanced.sessionHint') : t('advanced.globalHint') }}
@@ -31,10 +31,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t('advanced.skillExtraction.name') }}</span>
-          <span class="text-gray-400">{{ t('advanced.skillExtraction.description') }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t('advanced.skillExtraction.description') }}</span>
           <span
             v-if="scope === 'session'"
-            class="text-[11px] text-gray-400">
+            class="text-[11px] text-gray-400 dark:text-gray-500">
             {{ overridden('skill_extraction_enabled') ? t('advanced.overridden') : t('advanced.inherited') }}
           </span>
         </div>
@@ -51,10 +51,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t('advanced.flowExtraction.name') }}</span>
-          <span class="text-gray-400">{{ t('advanced.flowExtraction.description') }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t('advanced.flowExtraction.description') }}</span>
           <span
             v-if="scope === 'session'"
-            class="flex items-center gap-1 text-[11px] text-gray-400"
+            class="flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500"
             data-test="extraction-flow-global-only">
             <i class="pi pi-lock text-[10px]" />
             {{ t('advanced.flowExtraction.globalOnly') }}
@@ -80,10 +80,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t(`advanced.${field.i18n}.name`) }}</span>
-          <span class="text-gray-400">{{ t(`advanced.${field.i18n}.description`) }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t(`advanced.${field.i18n}.description`) }}</span>
           <span
             v-if="scope === 'session'"
-            class="text-[11px] text-gray-400">
+            class="text-[11px] text-gray-400 dark:text-gray-500">
             {{
               overridden(field.key)
                 ? t('advanced.overridden')

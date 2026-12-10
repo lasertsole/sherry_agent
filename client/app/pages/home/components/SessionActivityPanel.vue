@@ -12,13 +12,13 @@
         <i :class="['pi text-[9px]', open.taskflow ? 'pi-chevron-down' : 'pi-chevron-right']" />
         <i class="pi pi-chart-line text-[11px] text-theme-main" />
         <span>{{ t('sessionActivity.taskflow') }}</span>
-        <span class="text-[10px] text-gray-400">({{ flows.length }})</span>
+        <span class="text-[10px] text-gray-400 dark:text-gray-500">({{ flows.length }})</span>
         <span
           class="ml-auto rounded px-1.5 py-0.5 text-[10px]"
           :class="
             taskflow.totals.total > 0
               ? 'bg-theme-main/10 text-theme-main'
-              : 'bg-gray-100 text-gray-400 dark:bg-gray-800'
+              : 'bg-gray-100 text-gray-400 dark:text-gray-500 dark:bg-gray-800'
           ">
           {{ taskflow.totals.done }}/{{ taskflow.totals.total }}
         </span>
@@ -41,7 +41,9 @@
             <span class="min-w-0 flex-1 truncate text-[11px] text-gray-600 dark:text-gray-300">
               {{ flow.description || flow.flow_id }}
             </span>
-            <span class="shrink-0 font-mono text-[10px] text-gray-400"> {{ flow.done }}/{{ flow.total }} </span>
+            <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
+              {{ flow.done }}/{{ flow.total }}
+            </span>
           </div>
           <div class="h-1 w-full overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
             <div
@@ -69,7 +71,7 @@
         <i :class="['pi text-[9px]', open.subagents ? 'pi-chevron-down' : 'pi-chevron-right']" />
         <i class="pi pi-android text-[11px] text-theme-main" />
         <span>{{ t('sessionActivity.subagents') }}</span>
-        <span class="text-[10px] text-gray-400">({{ activeRuns.length }})</span>
+        <span class="text-[10px] text-gray-400 dark:text-gray-500">({{ activeRuns.length }})</span>
       </button>
       <div
         v-if="open.subagents"
@@ -90,8 +92,8 @@
           @click="openActivity(run.run_id)">
           <i :class="['shrink-0 text-[11px]', statusIcon(run)]" />
           <span class="min-w-0 flex-1 truncate text-left text-[11px]">{{ runLabel(run) }}</span>
-          <span class="shrink-0 text-[10px] text-gray-400">{{ roleLabel(run) }}</span>
-          <span class="shrink-0 font-mono text-[10px] text-gray-400">
+          <span class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{{ roleLabel(run) }}</span>
+          <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
             {{ formatElapsed(run.execution?.started_at, now) }}
           </span>
         </button>
@@ -108,7 +110,7 @@
         <i :class="['pi text-[9px]', open.tools ? 'pi-chevron-down' : 'pi-chevron-right']" />
         <i class="pi pi-bolt text-[11px] text-theme-main" />
         <span>{{ t('sessionActivity.tools') }}</span>
-        <span class="text-[10px] text-gray-400">({{ commands.length }})</span>
+        <span class="text-[10px] text-gray-400 dark:text-gray-500">({{ commands.length }})</span>
       </button>
       <div
         v-if="open.tools"
@@ -126,7 +128,7 @@
           :data-test="`session-activity-tool-${command.id}`">
           <i class="pi pi-spin pi-spinner shrink-0 text-[10px] text-theme-main" />
           <span class="min-w-0 flex-1 truncate font-mono">{{ command.summary }}</span>
-          <span class="shrink-0 font-mono text-[10px] text-gray-400">
+          <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
             {{ formatElapsed(command.startedAtMs, now) }}
           </span>
         </div>
@@ -191,7 +193,7 @@ const statusIcon = (run: SubagentRun): string => {
   const status = String(run.execution?.status ?? '').toUpperCase();
   if (status === 'RUNNING') return 'pi pi-spin pi-spinner text-theme-main';
   if (status === 'INTERRUPTED') return 'pi pi-pause-circle text-amber-500 dark:text-amber-400';
-  return 'pi pi-clock text-gray-400';
+  return 'pi pi-clock text-gray-400 dark:text-gray-500';
 };
 
 /** Open the full TaskFlow board tab. */

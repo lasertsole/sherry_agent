@@ -27,7 +27,7 @@
 
     <div
       v-if="!target"
-      class="flex items-center justify-center py-8 text-xs text-gray-400">
+      class="flex items-center justify-center py-8 text-xs text-gray-400 dark:text-gray-500">
       {{ t('gitDiff.empty') }}
     </div>
 
@@ -47,13 +47,13 @@
           {{ diff?.path && diff.status === 'R' ? `${diff.old_path} → ${diff.path}` : target.path }}
         </span>
         <span
-          class="ml-auto shrink-0 font-mono text-gray-400"
+          class="ml-auto shrink-0 font-mono text-gray-400 dark:text-gray-500"
           data-test="git-diff-commit">
           {{ target.short }}
         </span>
         <button
           type="button"
-          class="shrink-0 rounded px-1.5 py-0.5 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
+          class="shrink-0 rounded px-1.5 py-0.5 text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
           :title="t('gitDiff.refresh')"
           data-test="git-diff-refresh"
           @click="load">
@@ -90,7 +90,7 @@
              row); ONE full-width column for an added or deleted file. -->
         <table class="w-full border-collapse font-mono text-[11px] leading-4">
           <thead v-if="twoSides">
-            <tr class="text-gray-400">
+            <tr class="text-gray-400 dark:text-gray-500">
               <th
                 class="w-10 border-b border-solid border-gray-100 px-1 py-0.5 text-right font-normal dark:border-gray-800">
                 #
@@ -114,7 +114,7 @@
               :data-test="`git-diff-row-${index}`">
               <template v-if="twoSides">
                 <td
-                  class="w-10 select-none px-1 text-right align-top text-gray-400"
+                  class="w-10 select-none px-1 text-right align-top text-gray-400 dark:text-gray-500"
                   :class="cellClass(row.left)">
                   {{ row.left?.n ?? '' }}
                 </td>
@@ -124,7 +124,7 @@
                   {{ row.left?.text ?? '' }}
                 </td>
                 <td
-                  class="w-10 select-none border-l border-solid border-gray-100 px-1 text-right align-top text-gray-400 dark:border-gray-800"
+                  class="w-10 select-none border-l border-solid border-gray-100 px-1 text-right align-top text-gray-400 dark:text-gray-500 dark:border-gray-800"
                   :class="cellClass(row.right)">
                   {{ row.right?.n ?? '' }}
                 </td>
@@ -136,7 +136,7 @@
               </template>
               <template v-else>
                 <td
-                  class="w-10 select-none px-1 text-right align-top text-gray-400"
+                  class="w-10 select-none px-1 text-right align-top text-gray-400 dark:text-gray-500"
                   :class="cellClass(singleSide)">
                   {{ singleSide?.n ?? '' }}
                 </td>
@@ -152,13 +152,13 @@
         </table>
         <p
           v-if="diff?.truncated"
-          class="m-0 px-3 py-1 text-[11px] text-gray-400"
+          class="m-0 px-3 py-1 text-[11px] text-gray-400 dark:text-gray-500"
           data-test="git-diff-truncated">
           {{ t('gitDiff.truncated', { count: rows.length }) }}
         </p>
         <p
           v-if="rows.length === 0 && !diff?.binary"
-          class="m-0 px-3 py-1 text-[11px] text-gray-400"
+          class="m-0 px-3 py-1 text-[11px] text-gray-400 dark:text-gray-500"
           data-test="git-diff-no-changes">
           {{ t('gitDiff.noChanges') }}
         </p>

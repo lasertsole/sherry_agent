@@ -12,14 +12,14 @@
         :aria-label="collapsed ? t('config.llm.expand') : t('config.llm.collapse')"
         @click="collapsed = !collapsed">
         <i
-          :class="['pi text-xs text-gray-400', collapsed ? 'pi-chevron-right' : 'pi-chevron-down']"
+          :class="['pi text-xs text-gray-400 dark:text-gray-500', collapsed ? 'pi-chevron-right' : 'pi-chevron-down']"
           aria-hidden="true"></i>
         <span class="truncate text-xs font-semibold text-gray-500 dark:text-gray-400">{{ groupTitle }}</span>
       </button>
       <button
         v-if="groupHelpKey"
         type="button"
-        class="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-solid border-gray-300 !p-0 text-[10px] leading-none text-gray-400 transition-colors hover:border-theme-main hover:text-theme-main dark:border-gray-600"
+        class="flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border border-solid border-gray-300 !p-0 text-[10px] leading-none text-gray-400 dark:text-gray-500 transition-colors hover:border-theme-main hover:text-theme-main dark:border-gray-600"
         data-test="model-group-help"
         :aria-label="t('config.llm.groupHelpLabel', { group: groupTitle })"
         :aria-expanded="helpOpen"
@@ -260,7 +260,7 @@
                 class="h-full rounded-full bg-sky-500 transition-[width] duration-300"
                 :style="{ width: `${localDownload.percent}%` }" />
             </div>
-            <p class="m-0 text-[11px] text-gray-400">
+            <p class="m-0 text-[11px] text-gray-400 dark:text-gray-500">
               {{ localDownload.percent }}% · {{ formatDownloadSize(localDownload.downloaded_bytes) }} /
               {{ formatDownloadSize(localDownload.total_bytes) }} · {{ localDownload.files_done }}/{{
                 localDownload.file_count

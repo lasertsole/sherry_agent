@@ -72,7 +72,7 @@
         </span>
       </div>
       <small class="text-xs text-gray-400 dark:text-gray-500">{{ t('safetyFilter.rulesHint') }}</small>
-      <small class="font-mono text-[0.7rem] text-gray-400">{{ rulesPath }}</small>
+      <small class="font-mono text-[0.7rem] text-gray-400 dark:text-gray-500">{{ rulesPath }}</small>
       <Textarea
         v-model="rulesText"
         class="w-full font-mono text-xs"
@@ -88,7 +88,7 @@
           :loading="saving"
           data-test="safety-rules-save"
           v-debounce:click.500="saveRules" />
-        <span class="text-xs text-gray-400">{{ t('safetyFilter.rulesFormat') }}</span>
+        <span class="text-xs text-gray-400 dark:text-gray-500">{{ t('safetyFilter.rulesFormat') }}</span>
       </div>
     </section>
 
@@ -125,12 +125,12 @@
           class="flex items-center gap-2 rounded px-1 py-1 text-xs">
           <span class="shrink-0 rounded bg-red-500/15 px-1.5 py-0.5 text-[0.65rem] text-red-500">{{ hit.action }}</span>
           <span class="min-w-0 flex-1 truncate font-mono">{{ hit.pattern }}</span>
-          <span class="shrink-0 truncate text-gray-400">{{ hit.matched_text }}</span>
+          <span class="shrink-0 truncate text-gray-400 dark:text-gray-500">{{ hit.matched_text }}</span>
         </li>
       </ul>
       <small
         v-else-if="tested"
-        class="text-xs text-gray-400"
+        class="text-xs text-gray-400 dark:text-gray-500"
         data-test="safety-test-empty">
         {{ t('safetyFilter.testEmpty') }}
       </small>
@@ -160,14 +160,16 @@
           v-for="(event, index) in logEvents"
           :key="index"
           class="flex items-center gap-2 rounded px-1 py-1 text-xs text-gray-600 dark:text-gray-300">
-          <span class="shrink-0 font-mono text-[0.65rem] text-gray-400">{{ formatTime(event.at) }}</span>
+          <span class="shrink-0 font-mono text-[0.65rem] text-gray-400 dark:text-gray-500">{{
+            formatTime(event.at)
+          }}</span>
           <span class="shrink-0 rounded bg-gray-500/15 px-1.5 py-0.5 text-[0.65rem]">{{ event.layer }}</span>
           <span class="min-w-0 flex-1 truncate">{{ event.message }}</span>
         </li>
       </ul>
       <small
         v-else
-        class="text-xs text-gray-400">
+        class="text-xs text-gray-400 dark:text-gray-500">
         {{ t('safetyFilter.logEmpty') }}
       </small>
     </section>

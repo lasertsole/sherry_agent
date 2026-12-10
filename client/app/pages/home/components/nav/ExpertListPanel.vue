@@ -26,7 +26,7 @@
       </div>
       <div
         v-else-if="filteredExperts.length === 0"
-        class="text-center py-4 text-gray-400"
+        class="text-center py-4 text-gray-400 dark:text-gray-500"
         data-test="expert-empty">
         {{ keyword ? t('experts.noMatch') : t('experts.empty') }}
       </div>

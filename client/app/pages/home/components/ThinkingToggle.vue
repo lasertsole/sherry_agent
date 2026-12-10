@@ -43,7 +43,7 @@
       :aria-label="t('thinkingToggle.a11y')"
       :title="t('thinkingToggle.a11y')"
       @click="cycleMobile">
-      <i :class="['brain-icon text-sm', active ? 'text-theme-main' : 'text-gray-400']"></i>
+      <i :class="['brain-icon text-sm', active ? 'text-theme-main' : 'text-gray-400 dark:text-gray-500']"></i>
     </button>
   </div>
 </template>

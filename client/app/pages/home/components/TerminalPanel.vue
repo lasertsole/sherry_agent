@@ -51,7 +51,7 @@
         class="mb-2"
         :data-test="`terminal-entry-${index}`">
         <div class="flex items-baseline gap-1 text-theme-main">
-          <span class="select-none text-gray-400">$</span>
+          <span class="select-none text-gray-400 dark:text-gray-500">$</span>
           <span class="whitespace-pre-wrap break-words">{{ entry.command }}</span>
         </div>
         <pre
@@ -76,7 +76,7 @@
          tool is a separate surface with its own approval gate. -->
     <div
       class="flex shrink-0 items-center gap-2 border-t border-solid border-gray-100 px-2 py-1.5 dark:border-gray-800">
-      <span class="select-none text-gray-400">$</span>
+      <span class="select-none text-gray-400 dark:text-gray-500">$</span>
       <input
         v-model="command"
         type="text"

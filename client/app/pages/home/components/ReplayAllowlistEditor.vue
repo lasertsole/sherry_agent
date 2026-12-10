@@ -154,7 +154,7 @@ onMounted(load);
         {{ entry }}
         <button
           type="button"
-          class="flex items-center border-0 bg-transparent p-0 text-gray-400 hover:text-red-500"
+          class="flex items-center border-0 bg-transparent p-0 text-gray-400 dark:text-gray-500 hover:text-red-500"
           :aria-label="t('config.sherry.allowlist.remove')"
           @click="removeEntry(entry)">
           <i class="pi pi-times text-[10px]" />
@@ -163,7 +163,7 @@ onMounted(load);
     </div>
     <p
       v-else-if="!loading"
-      class="m-0 text-xs text-gray-400"
+      class="m-0 text-xs text-gray-400 dark:text-gray-500"
       data-test="replay-allowlist-empty">
       {{ t('config.sherry.allowlist.empty') }}
     </p>

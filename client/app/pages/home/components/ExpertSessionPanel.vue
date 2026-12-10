@@ -8,7 +8,7 @@
       {{ t('expertSession.title') }}：{{ expertName }}
     </h3>
     <p
-      class="text-xs text-gray-500 mb-4"
+      class="text-xs text-gray-500 dark:text-gray-400 mb-4"
       data-test="expert-session-panel-source">
       {{ t('expertSession.sourceHint') }}
     </p>
@@ -28,7 +28,7 @@
           data-test="expert-session-meeting-message" />
         <p
           v-if="meetingMessages.length === 0"
-          class="text-xs text-gray-400"
+          class="text-xs text-gray-400 dark:text-gray-500"
           data-test="expert-session-meeting-empty">
           {{ t('expertSession.noMeetingTranscript') }}
         </p>
@@ -39,7 +39,7 @@
       <h4 class="text-sm font-medium mb-2">{{ t('expertSession.workSessions') }}</h4>
       <p
         v-if="runs.length === 0"
-        class="text-xs text-gray-400"
+        class="text-xs text-gray-400 dark:text-gray-500"
         data-test="expert-session-work-empty">
         {{ t('expertSession.noWorkSession') }}
       </p>
@@ -55,7 +55,9 @@
           data-test="expert-session-run"
           @click="selectRun(run.run_id)">
           <span class="block truncate text-sm">{{ run.label || run.task }}</span>
-          <span class="block text-xs text-gray-400">{{ run.execution.status }} · {{ run.run_id }}</span>
+          <span class="block text-xs text-gray-400 dark:text-gray-500"
+            >{{ run.execution.status }} · {{ run.run_id }}</span
+          >
         </button>
 
         <div
@@ -64,7 +66,7 @@
           data-test="expert-session-chat">
           <p
             v-if="history.chatStatus.value === 'loading'"
-            class="text-xs text-gray-400"
+            class="text-xs text-gray-400 dark:text-gray-500"
             data-test="expert-session-chat-loading">
             {{ t('expertSession.loadingChat') }}
           </p>
@@ -82,7 +84,7 @@
           </p>
           <p
             v-else-if="history.chatStatus.value === 'empty'"
-            class="text-xs text-gray-400"
+            class="text-xs text-gray-400 dark:text-gray-500"
             data-test="expert-session-chat-empty">
             {{ t('expertSession.emptyChat') }}
           </p>

@@ -46,7 +46,7 @@
           :class="
             item.id === nav.activeId
               ? 'bg-theme-main/10 text-theme-main'
-              : 'text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
+              : 'text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'
           "
           :aria-pressed="item.id === nav.activeId"
           :title="t(item.labelKey)"

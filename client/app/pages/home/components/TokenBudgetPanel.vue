@@ -6,7 +6,7 @@
 
     <div
       v-if="!sessionId"
-      class="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-sm text-gray-400">
+      class="rounded-lg border border-dashed border-gray-300 dark:border-gray-700 p-4 text-sm text-gray-400 dark:text-gray-500">
       {{ t('budget.noSession') }}
     </div>
 
@@ -59,7 +59,7 @@
             :use-grouping="false"
             class="w-full"
             :placeholder="t('budget.capPlaceholder')" />
-          <small class="text-xs text-gray-400">{{ t('budget.capHint') }}</small>
+          <small class="text-xs text-gray-400 dark:text-gray-500">{{ t('budget.capHint') }}</small>
         </div>
 
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
@@ -111,7 +111,7 @@
                 :use-grouping="false"
                 class="w-full"
                 :placeholder="t('budget.usdCapPlaceholder')" />
-              <small class="text-xs text-gray-400">{{ t('budget.usdCapHint') }}</small>
+              <small class="text-xs text-gray-400 dark:text-gray-500">{{ t('budget.usdCapHint') }}</small>
             </div>
             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
               <span>{{ t('budget.usdUsed', { used: formatCost(state?.cost ?? 0), cap: usdCapLabel }) }}</span>
@@ -177,7 +177,7 @@
             :use-grouping="false"
             class="w-full"
             :placeholder="t('budget.capPlaceholder')" />
-          <small class="text-xs text-gray-400">{{ t('budget.turnCapHint') }}</small>
+          <small class="text-xs text-gray-400 dark:text-gray-500">{{ t('budget.turnCapHint') }}</small>
         </div>
 
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">

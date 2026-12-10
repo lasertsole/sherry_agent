@@ -68,7 +68,7 @@
           <!-- Project / pinned header (collapsible) -->
           <div
             v-if="entry.row.kind === 'header'"
-            class="flex h-7 cursor-pointer select-none items-center gap-1 px-2 text-xs text-gray-500"
+            class="flex h-7 cursor-pointer select-none items-center gap-1 px-2 text-xs text-gray-500 dark:text-gray-400"
             :data-test="`session-group-${entry.row.name}`"
             role="button"
             tabindex="0"
@@ -80,7 +80,7 @@
               :class="entry.row.collapsed ? 'pi pi-chevron-right' : 'pi pi-chevron-down'"
               class="text-[10px]" />
             <span class="min-w-0 flex-1 truncate">{{ entry.row.name }}</span>
-            <span class="shrink-0 text-gray-400">{{ entry.row.count }}</span>
+            <span class="shrink-0 text-gray-400 dark:text-gray-500">{{ entry.row.count }}</span>
           </div>
           <!-- Single-line session row -->
           <div
