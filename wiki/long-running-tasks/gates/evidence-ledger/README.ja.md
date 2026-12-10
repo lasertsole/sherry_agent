@@ -208,7 +208,7 @@ def derive_evidence_state(records, index):
 
 ### レベル 1: ステップごと（CompletionJudge——この台帳は読まない）
 
-廃止された step judge は証跡台帳を読まなくなりました。CompletionJudge が統一完了ゲートです：`evidence_collector.py::verify_step_evidence` を通じて決定的な handoff 事実確認と四项チェック（宣言ファイル、データソース宣言、`expected_evidence_chain` カバー、`allowed_paths` 境界）を実行し、この台帳を消費する代わりにそれを行います。硬い矛盾なら LLM を呼ばずに `FAILED` とフィードバックを直接返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます（`done` は通過、`failed` は `COMPLETION_JUDGE["max_retries"]` まで再試行、欠落 / `continue` / `drifted` は `on_judge_error` に従う）。この台帳は下記 Gate C の `evidence_reconciliation` の決定的入力として残ります——レベル 3 を参照。
+廃止された step judge は証跡台帳を読まなくなりました。CompletionJudge が統一完了ゲートです：`evidence_collector.py::verify_step_evidence` を通じて決定的な handoff 事実確認と4 つのチェック（宣言ファイル、データソース宣言、`expected_evidence_chain` カバー、`allowed_paths` 境界）を実行し、この台帳を消費する代わりにそれを行います。硬い矛盾なら LLM を呼ばずに `FAILED` とフィードバックを直接返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます（`done` は通過、`failed` は `COMPLETION_JUDGE["max_retries"]` まで再試行、欠落 / `continue` / `drifted` は `on_judge_error` に従う）。この台帳は下記 Gate C の `evidence_reconciliation` の決定的入力として残ります——レベル 3 を参照。
 
 ### レベル 2: サブエージェントごと（completion judge + drain gate）
 

@@ -39,7 +39,7 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 
 ### Tier 2 — CompletionJudge（統一完了ゲート）
 
-CompletionJudge は今やすべてのサブエージェントの統一完了ゲートです。古い `judge_step_result` / `step_judge.py` のステップ単位 LLM は削除されました。まず決定的な handoff 事実確認と四项チェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。それ以外では temperature 0 の補助 LLM が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます：
+CompletionJudge は今やすべてのサブエージェントの統一完了ゲートです。古い `judge_step_result` / `step_judge.py` のステップ単位 LLM は削除されました。まず決定的な handoff 事実確認と4 つのチェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。それ以外では temperature 0 の補助 LLM が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます：
 
 | 判定 | 効果 |
 | :--- | :--- |

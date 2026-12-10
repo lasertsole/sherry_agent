@@ -218,7 +218,7 @@
 
 ### ステップレベル: CompletionJudge + 有界リトライ
 
-独立したステップ単位 LLM 判定器（`agent/tools/taskflow/step_judge.py`）は削除されました。CompletionJudge が今やすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と四项チェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行し、その後 temperature 0 の補助 LLM が意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。基準を持つステップ（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）に対してのみ起動し、`run.completion.judge_verdict` / `judge_feedback` を読みます。
+独立したステップ単位 LLM 判定器（`agent/tools/taskflow/step_judge.py`）は削除されました。CompletionJudge が今やすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と4 つのチェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行し、その後 temperature 0 の補助 LLM が意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。基準を持つステップ（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）に対してのみ起動し、`run.completion.judge_verdict` / `judge_feedback` を読みます。
 
 - `failed` は共有の `_retry` シームでステップを再ディスパッチし、`with_judge_feedback`（`## Previous Attempt Feedback`）で判定器のフィードバックを注入します。ステップの `retry_count` が `COMPLETION_JUDGE["max_retries"]`（既定 2）未満の間だけ続きます。
 - 欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`；`pass` は旧版のフェイルオープン）に従い、判定器の理由とともにステップをブロックします。
