@@ -128,6 +128,9 @@ from .agent_side import (
     ToolsTimeoutsConfig as ToolsTimeoutsConfig,
     assert_max_token_valid as assert_max_token_valid,
     assert_max_output_valid as assert_max_output_valid,
+    assert_agent_windows_valid as assert_agent_windows_valid,
+    assert_main_dominates_subagents as assert_main_dominates_subagents,
+    main_window_caps as main_window_caps,
 )
 from config.model_capabilities import get_declared_capability as get_declared_capability
 from .infra_side import (

@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import os
 import threading
 from typing import TYPE_CHECKING, Any, cast
 
@@ -24,10 +23,8 @@ from agent.checkpointer import build_async_sqlite_checkpointer
 from models.LLMs.main_llm import build_fallback_chain
 from models.LLMs.main_llm import max_tokens as main_llm_max_tokens
 from config.features import (
-    LLM_CLIENT_DEFAULTS,
     SUMMARIZATION,
-    assert_max_output_valid,
-    assert_max_token_valid,
+    assert_agent_windows_valid,
 )
 from agent.tools import memory_store, build_main_tools
 from .checkpointer.thread_safe_checkpointer import ThreadSafeAsyncSqliteSaver
@@ -234,32 +231,10 @@ def _assert_max_token() -> None:
     Even if the server booted with a valid .env, a mid-run edit that drops a
     configured value below its floor still refuses to build the graph.
     TokenGuardError propagates to the caller (server/service/messages.py
-    surfaces it as a WS error chunk).
+    surfaces it as a WS error chunk). Covers EVERY role family (the subagent
+    roles included) and requires the main agent's windows to be the largest.
     """
-    _main_raw = os.getenv("MAIN_LLM_MAX_TOKEN", "").strip()
-    _aux_raw = os.getenv("AUXILIARY_LLM_MAX_TOKEN", "").strip()
-    _main_val = int(_main_raw) if _main_raw else None
-    _aux_val = int(_aux_raw) if _aux_raw else LLM_CLIENT_DEFAULTS["aux_remote_max_tokens"]
-    _main_out_raw = os.getenv("MAIN_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    _aux_out_raw = os.getenv("AUXILIARY_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
-    assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
-    assert_max_output_valid(
-        "MAIN_LLM_MAX_OUTPUT_TOKEN", int(_main_out_raw) if _main_out_raw else None
-    )
-    assert_max_output_valid(
-        "AUXILIARY_LLM_MAX_OUTPUT_TOKEN", int(_aux_out_raw) if _aux_out_raw else None
-    )
-    # The two optional families are validated only when set: an unset family
-    # follows the auxiliary model, whose own check already ran above.
-    for _key in ("TASKFLOW_LLM_MAX_TOKEN", "COMPRESSION_LLM_MAX_TOKEN"):
-        _raw = os.getenv(_key, "").strip()
-        if _raw:
-            assert_max_token_valid(_key, int(_raw))
-    for _key in ("TASKFLOW_LLM_MAX_OUTPUT_TOKEN", "COMPRESSION_LLM_MAX_OUTPUT_TOKEN"):
-        _raw = os.getenv(_key, "").strip()
-        if _raw:
-            assert_max_output_valid(_key, int(_raw))
+    assert_agent_windows_valid()
 
 
 def _build_middlewares(

@@ -577,7 +577,15 @@ timeout / retries / per-provider max-output), and `*_MODEL_LOCAL=true` reuses
 the auxiliary GGUF — there is no second local model to download. A configured
 `*_MAX_TOKEN` must be >= 200000 (200K) and `*_MAX_OUTPUT_TOKEN` empty or
 >= 8192 (8K): the save path refuses a smaller value and the boot/runtime gates
-abort, exactly like the main/auxiliary keys. The Model Config tab renders every
+abort, exactly like the main/auxiliary keys. ALL EIGHT role families share these
+floors: `_CONTEXT_WINDOW_KEYS` migrates the legacy 131072 value for every key,
+and `config.features.assert_agent_windows_valid()` is the one boot/runtime/spawn
+gate — every SET role key is checked, and no subagent role may exceed the main
+agent's context or output window (an unset family follows auxiliary, whose own
+check owns it; an unset main output means the provider default, so there is
+nothing explicit to compare). The expert spawn override
+(`context_window_override` / `max_output_tokens_override`) is CLAMPED to the
+main agent's windows with a warning instead of failing the spawn. The Model Config tab renders every
 family as a model-profile card (the internal families' local entry reports the
 aux family's download progress, the per-role families' reports the main
 model's; the Test button probes the role families too), and an empty role

@@ -222,7 +222,10 @@ Operating consequences we accept and state plainly:
 
 ## Operations
 
-**Boot checks.** The 200K context floor refuses to start (both LLMs); the gateway
+**Boot checks.** The 200K context floor refuses to start. It covers every role
+family (the subagent roles included), and the main agent's context/output
+windows must be the largest: a subagent role configured larger refuses startup,
+and an expert spawn override is clamped to the main agent's windows. The gateway
 mints a per-boot token, so a page open across a restart reconnects only after a
 reload; secrets belong in ``.env`` (env vars only — the config files are not a
 secret store).

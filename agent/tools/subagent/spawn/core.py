@@ -403,6 +403,45 @@ def _stamp_taskflow_context(
         state_register_mem.set_state(child_session_key, StateKey.STEP_ID, step_id)
 
 
+def _clamp_expert_windows(
+    expert_id: str | None,
+    max_output_tokens: int | None,
+    context_window: int | None,
+) -> tuple[int | None, int | None]:
+    """Clamp an expert's window overrides to the main agent's caps.
+
+    A spawn must never hand a child a window larger than its parent's. The
+    expert override is runtime configuration, so clamp (with a warning) rather
+    than refuse the spawn — the child still runs, inside the main budget.
+    """
+    if not expert_id:
+        return max_output_tokens, context_window
+    from config.features import main_window_caps
+
+    main_context, main_output = main_window_caps()
+    if context_window is not None and main_context is not None and context_window > main_context:
+        logger.warning(
+            "Expert {} context_window={} exceeds main agent's={}; clamping to main",
+            expert_id,
+            context_window,
+            main_context,
+        )
+        context_window = main_context
+    if (
+        max_output_tokens is not None
+        and main_output is not None
+        and max_output_tokens > main_output
+    ):
+        logger.warning(
+            "Expert {} max_output={} exceeds main agent's={}; clamping to main",
+            expert_id,
+            max_output_tokens,
+            main_output,
+        )
+        max_output_tokens = main_output
+    return max_output_tokens, context_window
+
+
 def _stamp_expert_context(
     child_session_key: str,
     expert_id: str | None,
@@ -415,6 +454,10 @@ def _stamp_expert_context(
     if not expert_id:
         return
     from runtime import StateKey, state_register_mem
+
+    max_output_tokens, context_window = _clamp_expert_windows(
+        expert_id, max_output_tokens, context_window
+    )
 
     state_register_mem.set_state(child_session_key, StateKey.EXPERT_ID, expert_id)
     overrides = {

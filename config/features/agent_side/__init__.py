@@ -183,8 +183,11 @@ from .completion_judge import (
 from .token_guard import (
     MIN_REQUIRED_MAX_TOKEN as MIN_REQUIRED_MAX_TOKEN,
     TokenGuardError as TokenGuardError,
+    assert_agent_windows_valid as assert_agent_windows_valid,
+    assert_main_dominates_subagents as assert_main_dominates_subagents,
     assert_max_output_valid as assert_max_output_valid,
     assert_max_token_valid as assert_max_token_valid,
+    main_window_caps as main_window_caps,
 )
 from .code_intel import (
     CodeIntelConfig as CodeIntelConfig,
