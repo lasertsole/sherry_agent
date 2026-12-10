@@ -4,7 +4,7 @@
 - 状态：**待执行**
 - 前置：
   - ~~`计划_Gate语义化命名_GateD痕迹清理_20261207.md`~~（已完成并删除，提交 `ed60641f`：语义化名称 `evidence_reconciliation` / `goal_satisfaction` 等已落地；符号 `_evidence_gate`→`_evidence_reconciliation_gate`、`_goal_gate`→`_goal_satisfaction_gate`、`_EvidenceGateOutcome`→`_EvidenceReconciliationOutcome`，本计划引用新符号名；Gate E 的 `goal_satisfaction` 保留，待本计划吸收）
-  - `计划_证据门纠正_主动对账_20261207.md`（CompletionJudge 吸收四项检查 + StepJudge 删除 + 所有 subagent 提交 handoff 必须先完成——本计划的四项检查逻辑和 handoff 提取机制依赖该计划落地）
+  - `计划_证据门纠正_CompletionJudge四项检查_GateC主动对账_StepJudge删除_20261207.md`（CompletionJudge 吸收四项检查 + StepJudge 删除 + 所有 subagent 提交 handoff 必须先完成——本计划的四项检查逻辑和 handoff 提取机制依赖该计划落地）
 - 目标：Gate C（evidence_reconciliation）从"检查 evidence ledger 有无 FAIL/stale/broken"改为**两阶段门**——Phase 1 确定性四项检查 + 回归重放；Phase 2 LLM 目标判断（吸收 Gate E）。Gate E（goal_satisfaction）合并进 Gate C 后删除
 - 非目标：不改 CompletionJudge（spawn 级，前置计划已覆盖）；不改 Gate A / Gate B（DAG 完整性 / 未解决步骤，不变）
 

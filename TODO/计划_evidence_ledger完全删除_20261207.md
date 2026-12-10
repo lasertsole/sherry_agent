@@ -4,7 +4,7 @@
 - 状态：**待执行**
 - 前置：
   - ~~`计划_Gate语义化命名_GateD痕迹清理_20261207.md`~~（已完成并删除，提交 `ed60641f`：Gate 语义化命名已落地）
-  - `计划_证据门纠正_主动对账_20261207.md`（CompletionJudge 吸收四项检查 + StepJudge 删除 + 所有 subagent 提交 handoff）
+  - `计划_证据门纠正_CompletionJudge四项检查_GateC主动对账_StepJudge删除_20261207.md`（CompletionJudge 吸收四项检查 + StepJudge 删除 + 所有 subagent 提交 handoff）
   - `计划_GateC改造_flow级CompletionJudge_20261207.md`（Gate C 不再读 evidence ledger + 吸收 Gate E）
 - 目标：在所有验证门不再读 evidence ledger 后，完全删除 evidence ledger 的写入、存储、配置和残留引用——trajectory store + shadow git + handoff 三源已覆盖全部信息
 - 非目标：不删除 trajectory store（工具调用记录）；不删除 shadow git（文件变更记录）；不删除 handoff（子 agent 自报）

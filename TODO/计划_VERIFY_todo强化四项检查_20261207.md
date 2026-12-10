@@ -4,7 +4,7 @@
 - 状态：**待执行**
 - 前置：
   - ~~`计划_Gate语义化命名_GateD痕迹清理_20261207.md`~~（已完成并删除，提交 `ed60641f`：Gate 语义化命名已落地）
-  - `计划_证据门纠正_主动对账_20261207.md`（CompletionJudge 吸收四项检查 + 所有 subagent 提交 handoff）
+  - `计划_证据门纠正_CompletionJudge四项检查_GateC主动对账_StepJudge删除_20261207.md`（CompletionJudge 吸收四项检查 + 所有 subagent 提交 handoff）
   - `计划_GateC改造_flow级CompletionJudge_20261207.md`（Gate C 两阶段门，四项检查逻辑可复用）
   - `计划_evidence_ledger完全删除_20261207.md`（SubagentCompletionDrainMiddleware 移除验证逻辑后，VERIFY todo 接管 todolist 级验证职责）
 - 目标：VERIFY todo 从"纯 prompt 级指令"强化为"系统计算四项检查 + reviewer LLM 验收判断"——成为 todolist 级的 Gate C 等价物
