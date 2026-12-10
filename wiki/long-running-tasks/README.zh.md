@@ -77,7 +77,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 
 - `taskflow(action="plan")` 自动生成的 id 现在是**稳定**的：`plan-<sha256(session_id + goal)[:10]>`；同一 session 重复规划同一 goal 会返回已有的**非终态** flow，作为幂等成功，不再创建第二个。终态 flow 仍返回错误（换一个 id，或用后继 flow）。种子包含 session id，因为 `flow_id` 是全局主键而归属于 session。创建后它会**自动派发所有初始 ready step**（无依赖的兄弟分支）；`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为，单个 spawn 失败是 fail-open（该 step 留 `ready`）。打印的 plan 显示派发后的状态。
 - `taskflow(action="resume")` 的 auto-dispatch 会扫描**整个 flow**，不只本次解锁的下游：`newly_ready ∪ all_ready` 作为一个有界并发波次派发。这样一直 ready 但没被点名的兄弟分支也会启动；`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）可限制回只派发本次解锁集。已派发 step 会被过滤并在 flow 锁内重新确认，因此扩大扫描不会重复 spawn。
-- `taskflow(action="complete_step")` 是**主代理执行路径**：主代理自己完成一个 READY 步骤时（例如本机所有子代理命令都被拒绝），用它记录结果并标记 `executor="main"`，先校验步骤的 `response_schema`，只有成功才解锁依赖。已派发的步骤会被拒绝（由 resume 负责），StepJudge 不运行——它的 RETRY 判定会重新派发给子代理。flow 级 finish 门禁照常生效。
+- `taskflow(action="complete_step")` 是**主代理执行路径**：主代理自己完成一个 READY 步骤时（例如本机所有子代理命令都被拒绝），用它记录结果并标记 `executor="main"`，先校验步骤的 `response_schema`，只有成功才解锁依赖。已派发的步骤会被拒绝（由 resume 负责），CompletionJudge 的判定不在这里消费——它的 `failed` 判定会重新派发给子代理。flow 级 finish 门禁照常生效。
 - TaskFlow board reminder 按「模型需要做什么」区分 ready 工作：带持久化 `last_spawn_error` 的 step 显示为 `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`；普通 ready 只计数（`pending auto-dispatch: N step(s)`），因为下一波自动派发会启动它。blocked step 会计数并列出 `block_reason`（若因 DAG 依赖受阻则附加 `waiting on upstream: <dep>`），`next:` 提示也带状态。只有存在 spawn 失败或需要决策的 blocked step（有 `block_reason`；仅等待上游是运行中的正常状态）时，cooldown 才缩短到 `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`（1）；否则保持正常 5 轮，`only_if_changed` 仍会抑制逐字节相同的 board。任一波自动派发被关闭时，ready 又归模型处理，旧的 `ready_to_dispatch` / `parallelize` 文案恢复。
 - `taskflow(action="create")` 对重复的**非终态** `flow_id` 返回幂等成功（revision + status）；终态 flow 或属于其他 session 的 id 仍返回错误。
 - 手动 `taskflow(action="dispatch")`、plan 的初始 ready 波次，以及 `taskflow(action="resume")` 的 auto-dispatch wave 共用 `_dispatch.flow_dispatch_lock(flow_id)`：完整的 read → validate → spawn → persist 序列按 flow 串行化，wave 拿到锁后会重新确认每个 step 仍为 `ready`。锁是**进程内**的（单后端进程、TaskFlow 工具 main-only）；多进程部署需要 DB lease。
@@ -90,7 +90,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 - `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `REVIEWER_LLM_*` / `LIBRARIAN_LLM_*` 是可选的按功能角色家族。配置了家族（provider 或 api_base，或 `MODEL_LOCAL=true`，复用主模型的本地 GGUF）时，该角色的所有子代理都用它；**留空**则沿用角色定义自身的层级（内置角色声明 `model_tier: auxiliary`），因此不动这些新键行为完全不变。
 - 子代理选模型优先级：会话的按角色模型 profile → 具名 model override → **已配置**的角色家族 → 角色模型层级 → 深度角色。输出上限解析与持久化的结构化输出降级键都镜像这一顺序；spawn 日志和一条 `subagent_model` trajectory 事件会记录实际模型与来源（`role_profile` / `model_override` / `role_family` / `tier_*` / `depth_*`）。
 - `GET /sherry-config/model-roles` 返回每个 judge/角色的 `{family, configured, local, source, effective_provider, effective_model, max_output_tokens}`。模型配置面板把四个角色家族渲染成普通的模型 profile 卡片（含连通性测试），并显示「沿用角色默认层级」徽章和生效模型行。
-- 异构 judge：StepJudge 用 `TASKFLOW_LLM_*`（未配置回退辅助模型），完成 judge 用 `AUXILIARY_LLM_*`（没有 CJ_LLM 家族），executor 用其角色家族或层级。让 judge 与 executor 使用不同家族可减少同源盲点（同一模型在同类输入上一起犯错）；不做强制，留空时继承关系与之前完全一致。
+- 异构 judge：CompletionJudge 用 `AUXILIARY_LLM_*`（没有 CJ_LLM 家族），可选的自评用 `TASKFLOW_LLM_*`（未配置回退辅助模型），executor 用其角色家族或层级。让 judge 与 executor 使用不同家族可减少同源盲点（同一模型在同类输入上一起犯错）；不做强制，留空时继承关系与之前完全一致。
 
 ## ⚙️ 配置注册表
 
@@ -98,13 +98,13 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 
 | 部分 | 内容 |
 | :--- | :--- |
-| `config/features/agent_side/` | **62** 个 Agent 侧配置模块（中间件、工具、LLM 客户端、记忆、TaskFlow、工具并行安全） |
+| `config/features/agent_side/` | **61** 个 Agent 侧配置模块（中间件、工具、LLM 客户端、记忆、TaskFlow、工具并行安全） |
 | `config/features/infra_side/` | **33** 个基础设施侧配置模块（服务端、登录、队列、技能、上下文引擎、运行时、联网搜索、模型定价、本地模型下载、本地模型 daemon、日志保留、WS 限流） |
 | `config/features/_env.py` | 唯一的共享环境辅助函数 |
 
 每个模块定义一个 `class XxxConfig(TypedDict)` 以及一个模块级常量 `XXX: XxxConfig = {…}`。感知环境的模块定义一个构建函数 `def _build_xxx(env: Mapping[str, str] | None = None) -> XxxConfig`，它读取 `env or os.environ`，并在导入时物化常量。环境辅助函数是 `_env_int(name, default, env)`（`config/features/_env.py:9`），它接受 `1/true/yes/on` 与 `0/false/no/off/""`，并且从不抛异常。
 
-该注册表当前包含 **95 个 feature 对象——Agent 侧 62 + 基础设施侧 33——通过各包的 `__init__.py` 重新导出，并由 `config/features/__init__.py` 汇总，因此消费方可以从单一位置导入其中一半或整个注册表。消费方代码直接导入常量并索引它（例如 `ITERATION_BUDGET["default_max_iterations"]`）；不存在 `get_feature`/`load_feature` 访问器。`config/__init__.py:38-39` 从 `GATEWAY` 派生出 `API_HOST`/`API_PORT`。
+该注册表当前包含 **94 个 feature 对象——Agent 侧 61 + 基础设施侧 33——通过各包的 `__init__.py` 重新导出，并由 `config/features/__init__.py` 汇总，因此消费方可以从单一位置导入其中一半或整个注册表。消费方代码直接导入常量并索引它（例如 `ITERATION_BUDGET["default_max_iterations"]`）；不存在 `get_feature`/`load_feature` 访问器。`config/__init__.py:38-39` 从 `GATEWAY` 派生出 `API_HOST`/`API_PORT`。
 
 与本文档最相关的常量：
 
@@ -234,7 +234,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `classify_failure` / `should_retry_failure` | `agent/tools/taskflow/tools/_retry.py:56,103` | 失败分类 |
 | `plan_settled_retries` / `persist_retry_actions` | `agent/tools/taskflow/tools/_retry.py:218,273` | wait_all 重试规划/持久化 |
 | `_backflow_shared_memory` | `agent/middlewares/subagent_completion_drain/core.py:93` | 记忆回流对账 |
-| `judge_step_result` | `agent/tools/taskflow/step_judge.py:142` | 步骤级 pass/retry/block 判定 |
+| `judge_completion` | `agent/tools/subagent/spawn/completion_judge.py` | 统一 subagent 完成门（确定性事实核实 + 辅助 LLM `done` / `continue`） |
 | `collect_evidence_summary` | `agent/tools/taskflow/evidence_collector.py:22` | 判别器提示词证据摘要 |
 | `apply_graph_wrappers` | `agent/wrapper/registry.py:69` | 可插拔图包装链 |
 
@@ -270,9 +270,9 @@ TaskFlow 测试位于 `tests/agent/tools/taskflow/`（四十八个 `unit` 测试
 | `test_deadline.py` | `deadline_hours`、摘要渲染、sweeper 过期 |
 | `test_idle_detection.py` | active/stale 等待状态、sweeper 标记、存活子 Agent 跳过 |
 | `test_retry_policy.py` | 策略校验、失败分类、重新派发、耗尽 |
-| `test_validation.py` | 标准存储、判别器判定（`pass`/`retry`/`block`）、覆盖、失败开放 |
-| `test_step_judge.py` | StepJudge 响应解析、判定归并、失败开放降级为 `pass`、提示词组装 |
-| `test_resume_with_judge.py` | `taskflow(action="resume")` + 判别器：pass/retry/block、重试反馈注入、预算耗尽、失败开放 |
+| `test_validation.py` | 标准存储、判别器判定（`done`/`failed`）、覆盖、失败开放 |
+| `test_completion_judge.py` | CompletionJudge 响应解析、硬矛盾 FAILED、失败开放降级为 `done`、提示词组装 |
+| `test_resume_with_judge.py` | `taskflow(action="resume")` + 判别器：done/failed、重试反馈注入、预算耗尽、on_judge_error |
 | `test_evidence_collector.py` | 面向判别器提示词渲染证据摘要；staleness 由更晚的 `stale` 行推导 |
 | `test_finish_gate.py` | 完成门 dag_completeness / unresolved_steps / evidence_reconciliation：DAG 完整性、blocked 步骤、失败/stale 证据 |
 | `test_chain_smoke.py` | 判别器 → 重试反馈 → goal loop → 完成门的集成冒烟（stub 辅助 LLM） |
@@ -300,7 +300,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 - **压缩前落盘处于潜伏状态。** `Summarization` 的生产实例（主 Agent 与子 Agent）未传入 `memory_store` / `llm_factory`，因此在某个调用点接线之前落盘不会运行；代码已实现并有测试，但目前不生效。
 - **连续性依赖渠道。** `build_continuity_prompt` 同时需要 channel id 与 chat id，因此没有渠道绑定的会话拿不到连续性区块。存储是磁盘上按 key 划分的 JSON，而不是数据库。
 - **三处重复的活动 flow 扫描。** `prompt_builder._build_taskflow_block`、`summarization._get_taskflow_context_sync` 与 `session_continuity._get_active_taskflow_ids_sync` 各自独立实现了同一查询；必须保持同步。
-- **注册表规模是 95。** 配置注册表包含 95 个 feature 对象（Agent 侧 62 + 基础设施侧 33）；基础设施侧契约测试覆盖其中 21 个（GATEWAY 加 20 个数据驱动用例），遗漏了 `DESKTOP_AGENT`、`MODEL_PRICING`、`HTTP_CLIENT` 与 `FILE_BROWSER`、`TRAJECTORY`、`SESSION_DIRS`、`WEB_SEARCH_CONFIG`、`MODEL_DOWNLOADS`、`LOCAL_DAEMONS`、`LOGS`、`WS_RATE_LIMIT` 和 `WASM_PLUGINS`（其默认值由专门的测试或各 feature 自己的测试套件覆盖）。
+- **注册表规模是 94。** 配置注册表包含 94 个 feature 对象（Agent 侧 61 + 基础设施侧 33）；基础设施侧契约测试覆盖其中 21 个（GATEWAY 加 20 个数据驱动用例），遗漏了 `DESKTOP_AGENT`、`MODEL_PRICING`、`HTTP_CLIENT` 与 `FILE_BROWSER`、`TRAJECTORY`、`SESSION_DIRS`、`WEB_SEARCH_CONFIG`、`MODEL_DOWNLOADS`、`LOCAL_DAEMONS`、`LOGS`、`WS_RATE_LIMIT` 和 `WASM_PLUGINS`（其默认值由专门的测试或各 feature 自己的测试套件覆盖）。
 - **包导出缺口。** `agent/tools/taskflow/__init__.py` 只重新导出十一个名字；`taskflow(action="dispatch")` 与 `taskflow(action="wait_all")` 可通过 `build_taskflow_tools()` 获取，但被包 `__all__` 遗漏。
 - **TaskFlow 区块仅限 LLM 提示词。** LLM 失败时使用的确定性回退摘要不包含 `## Current TaskFlow State`。
 - **Token 记账由调用方提供。** 只有当 `taskflow(action="resume")` 收到 `token_usage` 字典时才计算成本；未提供时注入的步骤贡献零 token 与零成本。

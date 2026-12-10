@@ -191,7 +191,7 @@ async def test_scoped_execution_returns_ptc_output_without_building_react(monkey
     async def _release(*_args, **_kwargs) -> None:
         return None
 
-    async def _finalize(run, outcome, result_text, handoff=None) -> None:
+    async def _finalize(run, outcome, result_text, handoff=None, judge_result=None) -> None:
         finalized.append((run, outcome, result_text, handoff))
 
     async def _no_build(**_kwargs):
@@ -230,12 +230,12 @@ async def test_scoped_execution_injects_progress_before_react(monkeypatch) -> No
         return _Agent()
 
     async def _goal(*_args, **_kwargs):
-        return "react answer", None
+        return "react answer", None, None
 
     async def _release(*_args, **_kwargs) -> None:
         return None
 
-    async def _finalize(run, outcome, result_text, handoff=None) -> None:
+    async def _finalize(run, outcome, result_text, handoff=None, judge_result=None) -> None:
         finalized.append((outcome, result_text, handoff))
 
     monkeypatch.setattr(core, "_try_ptc_prefill", _prefill)

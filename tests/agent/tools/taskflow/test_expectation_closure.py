@@ -1,6 +1,6 @@
 """Expectation→actual closure: schema tier, declared outcome, bindings, compat.
 
-Covers the mechanisms added on top of the pre-existing StepJudge tier:
+Covers the mechanisms added on top of the CompletionJudge tier:
 
 * Tier 1 — ``response_schema`` on a step: the result is parsed/validated and the
   verdict is recorded (``structured_result`` + ``schema_validated``); a failure
@@ -25,10 +25,10 @@ from typing import Any
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
 from agent.tools.taskflow.tools._shared import (
     build_task_with_bindings,
     new_step,
@@ -72,21 +72,17 @@ def _recording_dispatch(keys: list[str], calls: list[dict[str, Any]] | None = No
 
 
 def _forbid_judge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fail loudly if the judge is reached (Tier 1 failure must not call it)."""
+    """Fail loudly if the opt-in self-eval judge is reached on a Tier 1 failure."""
 
-    async def _boom(**_kwargs: Any) -> JudgeResult:
+    async def _boom(**_kwargs: Any):
         raise AssertionError("judge must not be called for a Tier 1 failure")
 
-    monkeypatch.setattr(resume_module, "judge_step_result", _boom)
+    monkeypatch.setattr(resume_module, "judge_step_self_eval", _boom)
 
 
-def _patch_judge(monkeypatch: pytest.MonkeyPatch, verdict: StepVerdict, reason: str = "judged"):
-    """Answer every judge call with one fixed verdict."""
-
-    async def _judge(**_kwargs: Any) -> JudgeResult:
-        return JudgeResult(verdict, reason, "")
-
-    monkeypatch.setattr(resume_module, "judge_step_result", _judge)
+def _seed_judge_verdict(seed_child_verdict, child_key: str, verdict: str, reason: str) -> None:
+    """Seed a child run whose persisted verdict resume will consume."""
+    seed_child_verdict(child_key, verdict, feedback=reason)
 
 
 async def _seed(
@@ -204,9 +200,16 @@ async def test_schema_failure_without_budget_fails_and_keeps_dependents_blocked(
 
 
 @pytest.mark.asyncio
-async def test_schema_pass_still_runs_the_judge(isolated_db, monkeypatch):
+async def test_schema_pass_still_consumes_the_judge_verdict(
+    isolated_db, monkeypatch, seed_child_verdict
+):
     # A structurally valid result can still be semantically poor.
-    _patch_judge(monkeypatch, StepVerdict.RETRY, "only one of three files inspected")
+    _seed_judge_verdict(
+        seed_child_verdict,
+        "child-1",
+        CompletionVerdict.FAILED.value,
+        "only one of three files inspected",
+    )
     monkeypatch.setattr(dispatch_module, "dispatch_child", _recording_dispatch(["child-2"]))
 
     step = new_step(
@@ -230,9 +233,9 @@ async def test_schema_pass_still_runs_the_judge(isolated_db, monkeypatch):
     flow = await _flow("flow-schema-judge")
     refreshed = _step_by_id(flow, "step-1")
     assert _result_for(flow, "child-1")["schema_validated"] is True
-    # Judge RETRY re-dispatched (the step keeps its retry budget).
+    # Judge FAILED re-dispatched (the step keeps its retry budget).
     assert refreshed["child_session_key"] == "child-2"
-    assert "judge: RETRY" in out
+    assert "judge: FAILED RETRY" in out
     assert "judge_criteria: every file inspected" in out
 
 

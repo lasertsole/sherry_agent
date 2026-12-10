@@ -4,7 +4,7 @@
 
 > [장기 실행 작업](../README.ko.md)의 일부：실행 중인 TaskFlow를 중단, 묵시적 정지, 저품질 단계, 반복 계획, 작업 사실 누락으로부터 지키는 다섯 가지 선택적 메커니즘。WorkMode식 장기 작업 체계의 **하위 메커니즘**을 빌려 오되 3계층 조직은 복제하지 않습니다。전문가 패널 모드가 "누가 하는가"에 답한다면, 이는 "어떻게 신뢰할 수 있게 하는가"에 답합니다.
 
-**코드 진실 원천：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/step_judge.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。아래의 모든 상수와 코드 경로는 대조되었습니다。
+**코드 진실 원천：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/self_eval.py`、`agent/tools/taskflow/clip.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。아래의 모든 상수와 코드 경로는 대조되었습니다。
 
 ## 다섯 메커니즘 개요
 
@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | 의도 분류 입력 라우팅 | 실행 중 사용자 메시지가 작업을 무조건 중단 | `agent/middlewares/task_intent_router/`의 before-agent 미들웨어 | 활성 flow만；fail-open |
 | 워치독 + 데드락 감지 | 정지·공전하는 flow를 아무도 발견하지 못함 | `agent/tools/taskflow/watchdog.py`，하위 에이전트 sweeper가 검사 | 경고만, flow를 변경하지 않음 |
-| 점수 기반 자기 평가 재실행 | 이진 judge에 품질 구배와 재시도 상한이 없음 | `step_judge.py::judge_step_self_eval` ＋ resume 소비 | 단계별 opt-in（`self_evaluate`） |
+| 점수 기반 자기 평가 재실행 | 이진 완료 판정에 품질 구배와 재시도 상한이 없음 | `self_eval.py::judge_step_self_eval` ＋ resume 소비 | 단계별 opt-in（`self_evaluate`） |
 | 계획 템플릿 재사용 | 같은 분해를 매번 처음부터 다시 만듦 | `agent/tools/taskflow/template_store.py`、`taskflow` 액션 | opt-in 액션 |
 | plan/environment 이중 파일 | 작업 사실（경로／스택／제약／자격 증명 참조）이 대화에 흩어짐 | flow `state["environment"]` → 자식 시스템 프롬프트 | 비면 프롬프트 불변 |
 
@@ -54,7 +54,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 
 ## 3. 점수 기반 자기 평가 재실행
 
-`StepJudge`의 기본 경로는 불변입니다：이진 `PASS` / `RETRY` / `BLOCK` / `UNKNOWN` 판정이며 `UNKNOWN`（judge 불가）은 fail-closed입니다。그 위에 `step_judge.py::judge_step_self_eval`이 `self_evaluate: true` 단계에 **선택적 점수 경로**를 추가합니다：
+독립적인 단계 판정기는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다(의미 판정 `done` / `continue`, 하드 팩트 모순은 결정적 검사가 `FAILED`를 직접 반환). 그 위에 `self_eval.py::judge_step_self_eval`이 `self_evaluate: true` 단계에 **선택적 점수 경로**를 추가합니다——이는 유계 보조 LLM 품질 점수이며 완료 판정이 아닙니다：
 
 - 엄격한 reviewer LLM이 step의 `judge_criteria` / `validation_criteria`에 대해 1〜10으로 채점하고 `{"score", "reason", "feedback"}`를 반환。
 - 점수 ≥ `self_eval_min_score`（기본 7）→ step은 `DONE`。
@@ -62,7 +62,7 @@ TaskFlow 실행 중 새 사용자 메시지는 먼저 `agent/middlewares/task_in
 - 예산 소진 → `forced_pass: true`로 step을 `DONE` 처리해 주관적 채점이 무한 루프되지 않게 함。
 - judge 불가시는 `score=None`을 반환하고 설정된 `on_judge_error` 전략을 따릅니다——조용히 통과시키지 않습니다。
 
-세 step 필드（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）는 `run_task`의 `TaskflowStepInput` 스키마와 `_OPTIONAL_STEP_FIELDS` 허용 목록에 있습니다。`self_evaluate`가 없는 step은 원래 이진 judge 경로를 그대로 따릅니다。
+세 step 필드（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）는 `run_task`의 `TaskflowStepInput` 스키마와 `_OPTIONAL_STEP_FIELDS` 허용 목록에 있습니다。`self_evaluate`가 없는 step은 CompletionJudge의 이진 완료 경로（`done` / `failed`）를 따르며, 점수 경로가 그 판정을 대체하지 않습니다。
 
 ---
 

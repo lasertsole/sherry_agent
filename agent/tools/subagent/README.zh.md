@@ -524,11 +524,11 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 | 层 | 门禁 | 需要的输入 | 失败开放行为 |
 |-------|------|----------------|--------------------|
 | 子运行 | 完成判别器 + goal loop（`agent/tools/subagent/spawn/completion_judge.py`） | 任务与子代理最新回复；预算 `COMPLETION_JUDGE["goal_max_turns"]`（默认 5） | 判别器报错 → `done` |
-| 步骤 | 步骤判别器（`agent/tools/taskflow/step_judge.py`） | 步骤的 `validation_criteria`（无标准则不调用判别器） | 模型报错 / 无法解析 → `pass` |
+| 步骤 | CompletionJudge 统一门（`spawn/completion_judge.py`）+ 确定性 `verify_step_evidence` | 带判据步骤的 `run.completion.judge_verdict` / `judge_feedback` | 缺失 / `continue` / `drifted` → `on_judge_error`（默认 `block`） |
 | 流程 | `taskflow(action="finish")` 门 dag_completeness / unresolved_steps / evidence_reconciliation | DAG 状态与流程证据 | 账本不可读 / 验证器报错 → 放行 |
 | 父回合 | 完成 drain 程序化门控（`SubagentCompletionDrainMiddleware`） | 会话的验证证据 | 查询不可用 → 不门控 |
 
-完成判别器在每次 spawn 时运行；`goal_max_turns` 是它唯一的预算旋钮（预算为 1 时子代理保持单轮）。步骤判别器同样对每个携带标准的步骤运行——`validation_criteria` 是它的输入，而不是开关——且 `taskflow(action="finish")` 要求证据门全部通过后流程才能到达 DONE。
+CompletionJudge 在每次 spawn 时运行；`goal_max_turns` 是它唯一的预算旋钮（预算为 1 时子代理保持单轮）。对每个携带判据的步骤，`taskflow(action="resume")` 消费 `run.completion.judge_verdict` / `judge_feedback`（`done` 通过，`failed` 重试，缺失 / `continue` / `drifted` 按 `on_judge_error` 处理）；`validation_criteria` 是输入而不是开关——且 `taskflow(action="finish")` 要求证据门全部通过后流程才能到达 DONE。
 
 ### 7. 附件系统
 

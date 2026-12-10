@@ -4,7 +4,7 @@
 
 > The design-level companion to the [Subagent System README](../../agent/tools/subagent/README.md). That document is the runtime and API reference — spawn pipeline phases, registry state machines, announce delivery, tool schemas, and the full configuration table. This page states the design invariants behind the role model, the spawn-privilege guards, and the four-layer completion gate stack, and names the failure modes each layer accepts.
 
-Source of truth: `agent/tools/subagent/**` (`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/step_judge.py` and `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `config/features/agent_side/`. Every statement below was verified against that code.
+Source of truth: `agent/tools/subagent/**` (`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/evidence_collector.py`, `agent/tools/taskflow/self_eval.py` and `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `config/features/agent_side/`. Every statement below was verified against that code.
 
 ## Table of Contents
 
@@ -209,11 +209,11 @@ Four gates stack from the child run outward. All four are on by default; `COMPLE
 | # | Layer | Gate | Input it needs | Fail-open behavior |
 |---|-------|------|----------------|--------------------|
 | 1 | Child run | completion judge + goal loop (`spawn/completion_judge.py`) | task, latest response, evidence summary; budget `goal_max_turns` (default `5`) | model error / unparseable → `done` |
-| 2 | Step | TaskFlow step judge (`agent/tools/taskflow/step_judge.py`) | the step's `judge_criteria` (legacy `validation_criteria`; absent → no judge call) | model error / unparseable → `pass` |
+| 2 | Step | CompletionJudge's unified completion gate (`spawn/completion_judge.py`) + deterministic handoff fact-check (`evidence_collector.py::verify_step_evidence`) | the step's `judge_criteria` / `validation_criteria` (criteria-bearing steps read `run.completion.judge_verdict` / `judge_feedback`) | judge missing / `continue` / `drifted` → `COMPLETION_JUDGE["on_judge_error"]` (`block` by default); model returns `failed` → defensive fallback to `done` |
 | 3 | Flow | `taskflow(action="finish")` gates dag_completeness / unresolved_steps / evidence_reconciliation (`agent/tools/taskflow/tools/taskflow_finish.py`) | DAG state and flow evidence | unreadable ledger → pass |
 | 4 | Parent turn | completion-drain programmatic gate (`agent/middlewares/subagent_completion_drain/`) | the session's verification-evidence summary | lookup failure → gate skipped |
 
-**Layer 2 — step judge.** After `taskflow(action="resume")` injects a child result, a step that carries `judge_criteria` (or legacy `validation_criteria`) is judged `PASS` / `RETRY` / `BLOCK`. A `RETRY` re-dispatches the step with the judge's feedback while the step's retry count is below `STEP_JUDGE["max_retries"]` (default `2`); exhausting the budget blocks the step. Criteria are the judge's input, not a switch — a step without them is never sent to the judge.
+**Layer 2 — CompletionJudge.** There is no separate step-level LLM judge any more. CompletionJudge is the single completion gate for every subagent: it performs deterministic handoff fact-checking plus four checks (`evidence_collector.py::verify_step_evidence` — declared files against shadow-git dirty paths, declared data sources against trajectory tool calls, `expected_evidence_chain` coverage, and `allowed_paths` edit bounds / unexpected side effects), then an optional auxiliary-LLM semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model that emits it is defensively coerced to `done`). A hard factual contradiction returns `FAILED` with feedback **without calling the LLM**. After `taskflow(action="resume")` injects a child result, a criteria-bearing step reads `run.completion.judge_verdict` / `judge_feedback`: `done` passes; `failed` re-dispatches with the feedback while the retry count is below `COMPLETION_JUDGE["max_retries"]` (default `2`), exhausting the budget blocks the step; missing / `continue` / `drifted` follow `COMPLETION_JUDGE["on_judge_error"]` (`block` by default). CompletionJudge does **not** consume the evidence ledger — that reconciliation belongs to Gate C.
 
 **Layer 3 — flow gates.** `taskflow(action="finish")` refuses the `DONE` transition until `dag_completeness` sees every step `done` or `blocked`, `unresolved_steps` sees no blocked steps, and `evidence_reconciliation` sees no `FAIL` or `[stale]` flow evidence (plus the opt-in `goal_satisfaction` judge for a described flow of `GOAL_GATE["min_steps"]` steps or more).
 
@@ -221,13 +221,13 @@ Four gates stack from the child run outward. All four are on by default; `COMPLE
 
 **Restart semantics.** No task survives a restart, so a RUNNING run restored from disk is terminalized as a TIMEOUT with `pause_reason=process_restart` (leaving it RUNNING made every liveness reader believe the child was alive), and every persisted monotonic timestamp is rebased onto the restore point — a value from the previous process can read as hours old or as a future time, which silently disabled each expiry check. Its delivery stays PENDING and the sweeper's undelivered scan announces it, so the owning step learns instead of staying DISPATCHED. Killing a run that is INTERRUPTED releases its per-session guard state here too: there is no live child agent whose `finally` would do it.
 
-A parsed negative verdict always blocks: fail-open covers model errors, unparseable output, and unavailable lookups, never a real `RETRY`, `BLOCK`, or failing evidence row. The gate-internals (breaker thresholds, announce retries, the evidence ledger) are detailed in the [Loop Prevention README](../loop-prevention/README.md) and the [Long-Running Tasks README](../long-running-tasks/README.md).
+A parsed negative verdict always blocks: fail-open covers model errors, unparseable output, and unavailable lookups, never a real `failed` verdict or a failing evidence row. The gate-internals (breaker thresholds, announce retries, the evidence ledger) are detailed in the [Loop Prevention README](../loop-prevention/README.md) and the [Long-Running Tasks README](../long-running-tasks/README.md).
 
 ## 🔗 Relationships to Other Subsystems
 
 | Subsystem | What crosses this boundary | Details |
 |-----------|---------------------------|---------|
-| TaskFlow engine | step dispatch, `judge_criteria`, `aggregate_deps`, finish gates dag_completeness / unresolved_steps / evidence_reconciliation (+ goal_satisfaction) | [Long-Running Tasks](../long-running-tasks/README.md) |
+| TaskFlow engine | step dispatch, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, finish gates dag_completeness / unresolved_steps / evidence_reconciliation (+ goal_satisfaction) | [Long-Running Tasks](../long-running-tasks/README.md) |
 | Loop prevention | completion gates, judge budgets, drain and announce retry behavior | [Loop Prevention](../loop-prevention/README.md) |
 | Context engine | only the completion carrier is persisted to MesMemory; child transcripts stay checkpoint-only | [Context Engine README](../../context_engine/README.md) |
 | Runtime lanes | the `SUBAGENT` lane bounds concurrent child runs; over-limit spawns queue as `PENDING` | [Loop Prevention](../loop-prevention/README.md) |
@@ -244,7 +244,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 | `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal-loop turn budget, including the first turn |
 | per-spawn `goal_max_turns` | `sessions_spawn` parameter | `None` → configured value | overrides the budget for one spawn |
 | per-spawn `run_timeout_seconds` | `sessions_spawn` parameter / `SubagentConfig.run_timeout_seconds` | `600` s | wall-clock ceiling for the run AND its subtree: frozen on the run, descendants capped by the parent's remaining budget (1 s fail-fast floor); a non-OK parent cascade-kills its live descendants |
-| `max_retries` | `config/features/agent_side/step_judge.py` | `2` | `RETRY` verdicts before the step is blocked |
+| `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | `FAILED` verdicts retried by TaskFlow resume before the step is blocked |
 | `default_functional_role` | `SubagentConfig` | `"general"` | fallback when neither a hint nor an `agent_id` match resolves |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | workspace directory holding optional role overrides |
 | `max_spawn_depth` | `SubagentConfig` | `2` | depth at which the role flips to `LEAF` (hard cap `2`) |
@@ -263,13 +263,13 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 | Functional-role containment | `tests/agent/tools/subagent/test_spawn_role_containment.py` |
 | Completion judge and drain | `tests/agent/tools/subagent/test_completion_judge.py`, `tests/agent/tools/subagent/test_completion_drain.py` |
 | Parent-turn gate | `tests/agent/middlewares/test_completion_drain_gate.py` |
-| Step judge | `tests/agent/tools/taskflow/test_step_judge.py`, `tests/agent/tools/taskflow/test_resume_with_judge.py` |
+| Completion judge / step evidence | `tests/agent/tools/subagent/test_completion_judge.py`, `tests/agent/tools/taskflow/test_evidence_collector.py`, `tests/agent/tools/taskflow/test_resume_with_judge.py` |
 | Finish gates | `tests/agent/tools/taskflow/test_finish_gate.py` |
 | Synthesis aggregation | `tests/agent/tools/taskflow/test_synthesize.py`, `tests/agent/tools/taskflow/test_synthesize_e2e.py` |
 
 ## ⚠️ Limitations
 
-- Every judge is fail-open by design: an unreachable or unparseable judge finalizes `done` / `pass`. Availability wins over strictness — a wedged judge must never trap a run.
+- The CompletionJudge is fail-open by design inside the judge: an unreachable or unparseable model finalizes `done`. At the TaskFlow step gate, a missing / `continue` / `drifted` verdict follows `COMPLETION_JUDGE["on_judge_error"]` (`block` by default), and only a deterministic hard contradiction yields `failed`. Availability of the model call wins over strictness — a wedged judge must never trap a run.
 - `goal_max_turns` of `1` makes the child single-turn; the completion judge is not called for that spawn.
 - The call-time privilege guard backs `sessions_spawn`; `sessions_yield` relies on assembly-time stripping alone.
 - The parent-turn gate reasons over a text evidence summary and its `FAIL` / `[stale]` markers, not over a structured ledger.

@@ -65,7 +65,7 @@ blocked ──(依赖满足)──▶ ready ──(派发)──▶ dispatched �
 
 | 状态 | 含义 | 由谁设置 |
 | :--- | :--- | :--- |
-| `blocked` | 子 Agent 无法推进：至少有一个 `depends_on` 尚未 `done`（不生成子 Agent），**或**该步骤的结果未被证明（`step_outcome="blocked"` / StepJudge BLOCK）；下游保持 blocked | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
+| `blocked` | 子 Agent 无法推进：至少有一个 `depends_on` 尚未 `done`（不生成子 Agent），**或**该步骤的结果未被证明（`step_outcome="blocked"` / CompletionJudge 的 `failed` 判定）；下游保持 blocked | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
 | `ready` | 所有依赖已满足，等待派发 | 注册时，或恢复后的 `unlock_dependents` |
 | `dispatched` | 已派发一个分离的子会话；记录 `child_session_key` 与 `dispatched_at` | `taskflow(action="run_task")` / `taskflow(action="dispatch")` |
 | `done` | 已由 `taskflow(action="resume")` 注入结果 | `taskflow(action="resume")` |
@@ -90,7 +90,7 @@ blocked ──(依赖满足)──▶ ready ──(派发)──▶ dispatched �
 | `taskflow(action="dispatch")` | 全有或全无地批量派发多个就绪步骤 |
 | `taskflow(action="update_steps")` | 全量替换 steps 列表（增/删/重排/改 task 或 depends_on；dispatched/done 安全规则；孤儿 child 警告） |
 | `taskflow(action="wait_all")` | 按 flow 范围有界轮询，等待已派发步骤落定（对带策略的落定步骤自动重试） |
-| `taskflow(action="resume")` | 幂等地注入子结果、解锁后继步骤、聚合 token（感知失败重试 + 步骤判别器） |
+| `taskflow(action="resume")` | 幂等地注入子结果、解锁后继步骤、聚合 token（感知失败重试 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 带上原因把 flow 置为 `waiting` |
 | `taskflow_inspect(action="summary")` | 只读回读（也是冲突后的重读手段） |
 | `taskflow_inspect(action="progress")` | 人类可读的进度/完成度报告 |
@@ -120,7 +120,7 @@ async def taskflow_run_task(
 
 步骤可在 `taskflow(action="run_task")` 上设置 `aggregate_deps=true`（存为步骤的 `aggregate_deps` 字段）以启用依赖结果聚合。派发时 `_shared.build_task_with_dep_results(step, steps, results)` 会在任务文本后追加一个 `## Upstream Results` 区块：按 `depends_on` 顺序，为每个依赖生成一个 `### <dep_id>` 段落，并用依赖的 `child_session_key` 在 flow 的 `{child_session_key, result, result_hash}` 记录中查找其结果。没有记录结果的依赖会写入 `no result recorded` 占位符，而不是抛错。
 
-该标志为**可选加入（opt-in）**：不设置时，派发的任务与旧有纯文本逐字节一致，且已存储的 `step["task"]` 永不被改写。每条重派路径都会从稳定的依赖结果重新推导聚合，因此批量派发、StepJudge 重试以及重试策略路径（`taskflow(action="resume")` + `taskflow(action="wait_all")`）都会复现相同的聚合文本。
+该标志为**可选加入（opt-in）**：不设置时，派发的任务与旧有纯文本逐字节一致，且已存储的 `step["task"]` 永不被改写。每条重派路径都会从稳定的依赖结果重新推导聚合，因此批量派发、CompletionJudge 的 `failed` 重试以及重试策略路径（`taskflow(action="resume")` + `taskflow(action="wait_all")`）都会复现相同的聚合文本。
 
 ### 更新——`taskflow(action="update_steps")` 全量替换
 
@@ -281,7 +281,7 @@ async def taskflow_run_task(
 ) -> str
 ```
 
-`taskflow(action="run_task")` 会把去空白后非空的 `validation_criteria` 存到步骤上（`blocked` 与 `dispatched` 两条写入路径都如此）；恢复时，携带标准的步骤由辅助 LLM 步骤判别器（`agent/tools/taskflow/step_judge.py`，`pass` / `retry` / `block`，fail-open）审查。整条门的栈——失败分类器、Tier 1 schema 门、判别器的预算与证据感知提示词、`step_outcome` 优先级，以及 `done` 到底是什么含义——统一记录在[判断门](../gates/README.zh.md)。
+`taskflow(action="run_task")` 会把去空白后非空的 `validation_criteria` 存到步骤上（`blocked` 与 `dispatched` 两条写入路径都如此）；恢复时，携带标准的步骤消费 CompletionJudge 判定（`run.completion.judge_verdict` / `judge_feedback`）：`done` 通过，`failed` 按 `COMPLETION_JUDGE["max_retries"]` 重试，缺失 / `continue` / `drifted` 按 `COMPLETION_JUDGE["on_judge_error"]` 处理。不再有独立的步骤级 LLM 判官。整条门的栈——失败分类器、Tier 1 schema 门、确定性 `verify_step_evidence` 检查、`step_outcome` 优先级，以及 `done` 到底是什么含义——统一记录在[判断门](../gates/README.zh.md)。
 
 
 ## 📊 进度报告

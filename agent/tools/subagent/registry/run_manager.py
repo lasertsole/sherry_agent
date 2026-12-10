@@ -186,6 +186,8 @@ def complete_run(
     outcome: RunOutcome,
     result_text: str | None = None,
     handoff: dict | None = None,
+    judge_verdict: str | None = None,
+    judge_feedback: str | None = None,
 ) -> SubagentRunRecord | None:
     """Mark a run as TERMINAL (memory + SQLite) with the given outcome and optional result text.
 
@@ -220,6 +222,8 @@ def complete_run(
                 update={
                     "result_text": cap_frozen_result_text(result_text, caps.stored_bytes),
                     "handoff": handoff,
+                    "judge_verdict": judge_verdict,
+                    "judge_feedback": judge_feedback,
                     "captured_at": time.monotonic(),
                 }
             ),

@@ -80,6 +80,10 @@ class CompletionState(BaseModel):
     #: at most ``TRANSCRIPT_TAIL_MAX_MESSAGES`` messages with per-message text
     #: capped, so the registry row stays small.
     transcript_tail: list[dict[str, Any]] = Field(default_factory=list)
+    #: CompletionJudge outcome consumed by TaskFlow resume instead of the
+    #: deleted StepJudge. ``None`` means no judge ran (goal loop disabled).
+    judge_verdict: str | None = None
+    judge_feedback: str | None = None
     captured_at: float | None = None
 
 

@@ -207,9 +207,9 @@ This string is what the gates and judges parse — they search for the literal s
 
 ## Consumers — Three Gating Levels
 
-### Level 1: Per-step (TaskFlow step judge)
+### Level 1: Per-step (CompletionJudge — does not read this ledger)
 
-When `taskflow(action="resume")` dispatches a step with acceptance criteria, it calls `judge_step_result()` with `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)`. The step judge's prompt includes a `## Verification Evidence` section containing the summary (or `"(none recorded)"`). The judge uses this to decide PASS / RETRY / BLOCK.
+The retired step judge no longer reads the evidence ledger. CompletionJudge is now the unified completion gate: it runs deterministic handoff fact checks and four checks through `evidence_collector.py::verify_step_evidence` (declared files, declared data sources, `expected_evidence_chain` coverage, `allowed_paths` bounds) instead of consuming this ledger, and returns `FAILED` with feedback on a hard contradiction without an LLM call. For a criteria-bearing step, `taskflow(action="resume")` reads `run.completion.judge_verdict` / `judge_feedback` (`done` passes, `failed` retries up to `COMPLETION_JUDGE["max_retries"]`, missing / `continue` / `drifted` follows `on_judge_error`). This ledger remains the deterministic input to Gate C's `evidence_reconciliation` below — see Level 3.
 
 ### Level 2: Per-subagent (completion judge + drain gate)
 

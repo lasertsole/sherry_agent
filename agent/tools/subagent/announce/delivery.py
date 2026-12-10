@@ -48,7 +48,7 @@ _MIRROR_MAX = SUBAGENT_INFRA["delivery_mirror_max"]
 #:
 #: The resume runs BEFORE the human-facing delivery, so its post-resume step
 #: state is the only place the delivery layer can learn that an otherwise-OK
-#: child's step was BLOCKED (StepJudge BLOCK / caller-declared blocked). The
+#: child's step was BLOCKED (CompletionJudge FAILED / caller-declared blocked). The
 #: notice, the third-path marker and the internal injection all read it, so the
 #: three channels agree instead of one saying "completed successfully".
 #: Process-local and bounded; an entry is dropped once delivery settles.
@@ -231,7 +231,8 @@ def _resolve_builder_status(run: SubagentRunRecord) -> str:
     ``ok → completed`` and ``killed by user_stop → interrupted`` are the two
     distinct terminal stories the parent must see. A run whose result reached
     its TaskFlow step but the step ended BLOCKED (budget-exhausted goal loop or
-    a StepJudge BLOCK) is ``blocked`` — not completed and not failed: the work
+    a CompletionJudge FAILED verdict) is ``blocked`` — not completed and not
+    failed: the work
     is preserved but its completion was never proven.
     """
     outcome = run.execution.outcome

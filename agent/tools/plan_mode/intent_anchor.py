@@ -3,7 +3,7 @@
 Why this exists
 ---------------
 The todo list is the agent's working plan, but a todo row is a *task*, not an
-*intent*: "patch step_judge.py" survives even when the user's goal was "make
+*intent*: "patch completion_judge.py" survives even when the user's goal was "make
 judge outage fail closed". The original goal/scope lived only as free text in
 ``workspace/sessions/<id>/plans/plan-<revision>.md``, which the model had to
 re-read on demand — drift was therefore invisible to both the per-turn context

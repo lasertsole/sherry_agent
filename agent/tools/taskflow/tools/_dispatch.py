@@ -62,6 +62,8 @@ async def dispatch_child(
     step_skills_whitelist: list[str] | None = None,
     step_goal_max_turns: int | None = None,
     environment: dict | None = None,
+    expected_evidence_chain: list[dict] | None = None,
+    allowed_paths: list[str] | None = None,
     expert_id: str | None = None,
     expert_iteration_budget: int | None = None,
     expert_max_output_tokens: int | None = None,
@@ -115,6 +117,10 @@ async def dispatch_child(
                     task = augment_task_with_checklist(task, clauses)
         except Exception:  # noqa: BLE001 - a bad extraction must not block dispatch
             logger.debug("taskflow reviewer checklist extraction failed", exc_info=True)
+
+    from ._evidence_prepend import prepend_evidence_chain
+
+    task = prepend_evidence_chain(task, expected_evidence_chain, allowed_paths)
 
     result = await spawn_subagent_direct(
         task=task,

@@ -206,9 +206,9 @@ def derive_evidence_state(records, index):
 
 ## 컨슈머 — 3개의 게이팅 레벨
 
-### 레벨 1: 스텝별(TaskFlow step judge)
+### 레벨 1: 스텝별(CompletionJudge——이 원장을 읽지 않음)
 
-`taskflow(action="resume")`이 acceptance criteria를 가진 스텝을 디스패치할 때, `judge_step_result()`에 `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)`를 전달합니다. step judge의 프롬프트에는 `## Verification Evidence` 섹션이 포함되어 요약(또는 `"(none recorded)"`)이 표시됩니다. judge는 이를 사용하여 PASS / RETRY / BLOCK을 결정합니다.
+폐지된 step judge는 더 이상 증거 원장을 읽지 않습니다. CompletionJudge가 통합 완료 게이트입니다: 이 원장을 소비하는 대신 `evidence_collector.py::verify_step_evidence`를 통해 결정적 handoff 사실 확인과 네 가지 검사(선언 파일, 데이터 출처 선언, `expected_evidence_chain` 커버리지, `allowed_paths` 경계)를 수행하며, 하드 모순이면 LLM 없이 `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다(`done` 통과, `failed`는 `COMPLETION_JUDGE["max_retries"]`까지 재시도, 누락 / `continue` / `drifted`는 `on_judge_error` 따름). 이 원장은 아래 Gate C의 `evidence_reconciliation` 결정적 입력으로 남습니다——레벨 3 참조.
 
 ### 레벨 2: 서브에이전트별(completion judge + drain gate)
 

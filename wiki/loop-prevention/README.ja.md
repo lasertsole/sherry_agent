@@ -214,17 +214,17 @@
 
 ## 🚦 完了ゲート：有界リトライと検証済み完了
 
-ループは*早すぎる完了*や*上限のないリトライ*からも生まれます。四つの品質ゲートがその隙間を埋め、TaskFlow とサブエージェントのライフサイクルに載ります。いずれも fail-open で、判定器の欠如や読めないプローブが進行を妨げることはありません。
+ループは*早すぎる完了*や*上限のないリトライ*からも生まれます。四つの品質ゲートがその隙間を埋め、TaskFlow とサブエージェントのライフサイクルに載ります。判定器のモデル障害は内部で `done` へフェイルオープンしますが、TaskFlow ステップゲートでの欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従うため、本当の否定結果は進行を妨げます。
 
-### ステップレベル: `StepJudge` + 有界リトライ
+### ステップレベル: CompletionJudge + 有界リトライ
 
-`agent/tools/taskflow/step_judge.py` は温度 0 の補助 LLM 判定器で、ディスパッチ済みステップの結果を `validation_criteria` に照らして審査し、`pass` / `retry` / `block` を返します。ステップが基準を持つ場合（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）にのみ起動するため、通常のステップが判定呼び出しのコストを払うことはありません。
+独立したステップ単位 LLM 判定器（`agent/tools/taskflow/step_judge.py`）は削除されました。CompletionJudge が今やすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と四项チェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行し、その後 temperature 0 の補助 LLM が意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。基準を持つステップ（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）に対してのみ起動し、`run.completion.judge_verdict` / `judge_feedback` を読みます。
 
-- `retry` は共有の `_retry` シームを通じてステップを再ディスパッチし、ステップ自身の `retry_count` 予算（`STEP_JUDGE["max_retries"]`、既定 2）を再利用して、判定器の指針を `with_judge_feedback`（`## Previous Attempt Feedback`）で代替タスクに注入します。予算を使い切るとステップは `blocked` になります。
-- `block` は判定器の理由とともにステップを `blocked` にします。
-- Fail-open：モデルエラーや応答が解析不能な場合は `pass` に縮退します。
+- `failed` は共有の `_retry` シームでステップを再ディスパッチし、`with_judge_feedback`（`## Previous Attempt Feedback`）で判定器のフィードバックを注入します。ステップの `retry_count` が `COMPLETION_JUDGE["max_retries"]`（既定 2）未満の間だけ続きます。
+- 欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`；`pass` は旧版のフェイルオープン）に従い、判定器の理由とともにステップをブロックします。
+- モデルエラーやパース不能な応答は判定器内部で `done` へフェイルオープンします。CompletionJudge は証跡台帳を消費しません（Gate C が照合します）。
 
-`STEP_JUDGE`：`max_retries=2`、`max_result_chars=8000`、`evidence_aware=True`。
+`COMPLETION_JUDGE`：`enabled=True`、`goal_max_turns=5`、`fact_check=True`、`max_retries=2`、`max_result_chars=8000`、`on_judge_error="block"`。
 
 ### サブエージェントレベル: 完了判定器 + goal loop 予算
 

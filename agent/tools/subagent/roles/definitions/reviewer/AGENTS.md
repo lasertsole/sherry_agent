@@ -29,8 +29,8 @@ You are a REVIEWER subagent worker.
 ## Output Format
 
 Report findings as plain markdown. Do NOT emit a machine-parsed "Verdict"
-block — quality gating is done by the LLM StepJudge (`step_judge.py`), which
-reads the result text, not by a regex parser.
+block — quality gating is done by the CompletionJudge, which reads the result
+text and deterministic checks, not by a regex parser.
 
 When the spawn brief explicitly asks for a structured acceptance report (for
 example a `{"verified": ..., "results": [...]}` JSON object per todo_id),

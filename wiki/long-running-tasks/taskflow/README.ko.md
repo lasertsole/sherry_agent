@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus, StepStatus 열거형, TERMINAL_STATUSES, TABLE_NAME
 
-├── step_judge.py            # StepJudge — 보조 LLM pass/retry/block 판정기
+├── self_eval.py             # 옵트인 1–10 점수 자기 평가(완료 판정기 아님)
 
-├── evidence_collector.py    # 판정 프롬프트용 세션/플로우 evidence 요약 렌더링
+├── evidence_collector.py    # 결정적 handoff 사실 확인 + evidence 요약
 
 ├── registry/
 
@@ -703,7 +703,7 @@ DAG 필드는 완전히 `state_json` 내에 존재(DB 마이그레이션 불필�
 
 
 
-플래그는 단계에 저장되므로 `taskflow(action="dispatch")`, StepJudge 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
+플래그는 단계에 저장되므로 `taskflow(action="dispatch")`, CompletionJudge의 `failed` 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
 
 
 

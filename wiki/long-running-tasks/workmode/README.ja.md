@@ -4,7 +4,7 @@
 
 > [長時間実行タスク](../README.ja.md)の一部：実行中の TaskFlow を、中断・サイレント停止・低品質ステップ・繰り返し計画・タスク事実の欠落から守る、五つの任意メカニズム。WorkMode 式長タスク体系の**サブメカニズム**を借用し、三層組織は複製しません。エキスパートパネルモードが「誰が行うか」を答えるのに対し、これらは「どう信頼して行うか」を答えます。
 
-**コードの真実源：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/step_judge.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。以下の定数とコードパスはすべて照合済みです。
+**コードの真実源：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/self_eval.py`、`agent/tools/taskflow/clip.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。以下の定数とコードパスはすべて照合済みです。
 
 ## 五つのメカニズム一覧
 
@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | 意図分類による入力ルーティング | 実行中のユーザーメッセージがタスクを盲目に中断する | `agent/middlewares/task_intent_router/` の before-agent ミドルウェア | アクティブな flow のみ；fail-open |
 | ウォッチドッグとデッドロック検出 | 停止・空転する flow が誰にも気づかれない | `agent/tools/taskflow/watchdog.py`、サブエージェント sweeper が走査 | 警告のみ、flow を変更しない |
-| 採点による自己評価リドゥ | 二値 judge に品質勾配と再試行上限がない | `step_judge.py::judge_step_self_eval` ＋ resume 側 | ステップ単位で opt-in（`self_evaluate`） |
+| 採点による自己評価リドゥ | 二値の完了判定に品質勾配と再試行上限がない | `self_eval.py::judge_step_self_eval` ＋ resume 側 | ステップ単位で opt-in（`self_evaluate`） |
 | 計画テンプレート再利用 | 同じ分解を毎回ゼロから作り直す | `agent/tools/taskflow/template_store.py`、`taskflow` アクション | opt-in アクション |
 | plan/environment 二ファイル | タスク事実（パス／スタック／制約／資格情報参照）が会話に散在 | flow `state["environment"]` → 子のシステムプロンプト | 空ならプロンプト不変 |
 
@@ -54,7 +54,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 
 ## 3. 採点による自己評価リドゥ
 
-`StepJudge` の既定経路は不変です：二値の `PASS` / `RETRY` / `BLOCK` / `UNKNOWN` 裁定で、`UNKNOWN`（judge 不能使用）は fail-closed です。その上に、`step_judge.py::judge_step_self_eval` が `self_evaluate: true` のステップに**任意の採点経路**を追加します：
+独立したステップ判定器は削除されました。CompletionJudge が今やすべてのサブエージェントの統一完了ゲートです（意味判定 `done` / `continue`、硬い事実矛盾は決定的チェックが `FAILED` を直接返す）。その上に、`self_eval.py::judge_step_self_eval` が `self_evaluate: true` のステップに**任意の採点経路**を追加します——これは有界な補助 LLM の品質スコアであり、完了判定ではありません：
 
 - 厳格な reviewer LLM が step の `judge_criteria` / `validation_criteria` に対して 1〜10 で採点し、`{"score", "reason", "feedback"}` を返します。
 - スコア ≥ `self_eval_min_score`（既定 7）→ step は `DONE`。
@@ -62,7 +62,7 @@ TaskFlow の実行中、新しいユーザーメッセージはまず `agent/mid
 - 予算切れ → `forced_pass: true` として step を `DONE` にし、主観的採点が無限ループしないようにします。
 - judge 不能使用は `score=None` を返し、設定された `on_judge_error` 戦略に従います——黙って通過させることはありません。
 
-三つの step フィールド（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）は `run_task` の `TaskflowStepInput` スキーマと `_OPTIONAL_STEP_FIELDS` ホワイトリストにあります。`self_evaluate` のない step は元の二値 judge 経路をそのまま通ります。
+三つの step フィールド（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）は `run_task` の `TaskflowStepInput` スキーマと `_OPTIONAL_STEP_FIELDS` ホワイトリストにあります。`self_evaluate` のない step は CompletionJudge の二値完了経路（`done` / `failed`）を通り、採点経路がその判定を置き換えることはありません。
 
 ---
 

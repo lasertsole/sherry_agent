@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus、StepStatus 列挙型、TERMINAL_STATUSES、TABLE_NAME
 
-├── step_judge.py            # StepJudge — 補助 LLM の pass/retry/block 判定器
+├── self_eval.py             # オプトイン 1〜10 採点自評価（完了判定器ではない）
 
-├── evidence_collector.py    # 判定プロンプト用のセッション/フロー evidence 要約を描画
+├── evidence_collector.py    # 決定的 handoff 事実確認 + evidence 要約
 
 ├── registry/
 
@@ -703,7 +703,7 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-フラグはステップに保存されるため、`taskflow(action="dispatch")`、StepJudge リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
+フラグはステップに保存されるため、`taskflow(action="dispatch")`、CompletionJudge の `failed` リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
 
 
 

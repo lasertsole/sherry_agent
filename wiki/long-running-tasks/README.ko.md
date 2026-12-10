@@ -77,7 +77,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 
 - `taskflow(action="plan")`이 자동 생성하는 id가 이제 **안정적**입니다: `plan-<sha256(session_id + goal)[:10]>`. 같은 세션에서 같은 goal을 다시 계획하면 기존 **비터미널** 플로우를 멱등 성공으로 반환하고 두 번째 플로우를 만들지 않습니다. 터미널 플로우는 여전히 오류입니다(다른 id 또는 후속 플로우 사용). `flow_id`는 전역 기본 키이고 소유권은 세션 단위이므로 seed에 session id를 포함합니다. 생성 후 **모든 초기 ready step**을 자동 dispatch합니다(의존성 없는 형제들). `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있고, 개별 spawn 실패는 fail-open(해당 step은 `ready` 유지)입니다. 출력되는 plan은 dispatch 이후 상태를 보여줍니다.
 - `taskflow(action="resume")`의 auto-dispatch는 **플로우 전체**를 스캔합니다(이번에 unlock한 하류만이 아님): `newly_ready ∪ all_ready`를 하나의 제한된 동시 wave로 dispatch합니다. 이로써 예전부터 ready였지만 이름이 지정되지 않은 형제 브랜치도 시작됩니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)로 이번 unlock 집합만으로 제한할 수 있습니다. 이미 dispatched된 step은 걸러지고 플로우 락 안에서 다시 확인되므로 이중 spawn은 없습니다.
-- `taskflow(action="complete_step")`은 **메인 실행자 경로**입니다: 메인 에이전트가 READY 단계를 직접 수행했을 때(예: 모든 자식 명령이 거부되는 호스트), 결과를 `executor="main"`으로 기록하고 단계의 `response_schema`를 먼저 검증하며, 성공할 때만 의존 단계를 unlock합니다. dispatched 단계는 거부되며(resume 담당) StepJudge는 실행되지 않습니다——RETRY 판정은 자식 재dispatch이기 때문입니다. 플로우 수준 finish 게이트는 그대로 적용됩니다.
+- `taskflow(action="complete_step")`은 **메인 실행자 경로**입니다: 메인 에이전트가 READY 단계를 직접 수행했을 때(예: 모든 자식 명령이 거부되는 호스트), 결과를 `executor="main"`으로 기록하고 단계의 `response_schema`를 먼저 검증하며, 성공할 때만 의존 단계를 unlock합니다. dispatched 단계는 거부되며(resume 담당) CompletionJudge 판정은 여기서 소비되지 않습니다——`failed` 판정은 자식 재dispatch이기 때문입니다. 플로우 수준 finish 게이트는 그대로 적용됩니다.
 - TaskFlow board reminder는 ready 작업을 "모델이 무엇을 해야 하는가"로 구분합니다. 영속화된 `last_spawn_error`가 있는 step은 `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`로 나열하고, 일반 ready는 `pending auto-dispatch: N step(s)`로 개수만 표시합니다(다음 자동 wave가 시작함). blocked step은 개수와 `block_reason`을 보여 주고(DAG 의존이 원인이면 `waiting on upstream: <dep>` 추가), `next:` 힌트에도 상태가 붙습니다. cooldown이 `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`(1)로 짧아지는 것은 spawn 실패 또는 결정이 필요한 blocked step(`block_reason` 기록됨. 상류 대기만이면 실행 중 정상 상태)이 있을 때뿐입니다. 그 외에는 평소 5턴이며 `only_if_changed`는 동일한 board의 재주입을 계속 억제합니다. 자동 dispatch wave 중 하나라도 꺼져 있으면 ready는 다시 모델 담당이 되어 기존 `ready_to_dispatch` / `parallelize` 문구가 돌아옵니다.
 - `taskflow(action="create")`는 중복된 **비터미널** `flow_id`를 멱등 성공(revision + status)으로 반환합니다. 터미널 플로우나 다른 세션이 소유한 id는 계속 오류입니다.
 - 수동 `taskflow(action="dispatch")`, plan의 초기 ready wave, `taskflow(action="resume")`의 auto-dispatch wave는 `_dispatch.flow_dispatch_lock(flow_id)`를 공유합니다: read → validate → spawn → persist 전체를 플로우 단위로 직렬화하고, wave는 락 획득 후 각 step이 여전히 `ready`인지 다시 확인합니다. 락은 **프로세스 로컬**입니다(단일 백엔드 프로세스, TaskFlow는 main-only). 다중 프로세스 배포에는 DB lease가 필요합니다.
@@ -90,7 +90,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 - `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `REVIEWER_LLM_*` / `LIBRARIAN_LLM_*`는 기능 역할별 옵트인 패밀리입니다. 패밀리를 설정하면(provider 또는 api_base, 또는 `MODEL_LOCAL=true`로 MAIN 모델의 로컬 GGUF 재사용) 해당 역할의 모든 자식 에이전트가 그 패밀리를 쓰고, **비어 있으면** 역할 정의 자체의 티어(내장 역할은 `model_tier: auxiliary`)를 유지합니다. 따라서 새 키를 건드리지 않으면 동작이 그대로입니다.
 - 자식 모델 우선순위는 세션의 역할별 모델 profile → 이름 지정 model override → **설정된** 역할 패밀리 → 역할 모델 티어 → depth 역할입니다. 출력 상한 해석과 영속화되는 구조화 출력 열화 키도 이 순서를 반영하며, spawn 로그와 1개의 `subagent_model` trajectory 이벤트가 실제 모델과 출처(`role_profile` / `model_override` / `role_family` / `tier_*` / `depth_*`)를 기록합니다.
 - `GET /sherry-config/model-roles`는 각 judge/역할의 `{family, configured, local, source, effective_provider, effective_model, max_output_tokens}`를 반환합니다. 모델 설정 탭은 네 역할 패밀리를 일반 모델 profile 카드로 렌더링하고(연결 테스트 포함) "역할 기본 티어 유지" 배지와 유효 모델 줄을 보여 줍니다.
-- 이기종 judge: StepJudge는 `TASKFLOW_LLM_*`(미설정 시 보조), 완료 judge는 `AUXILIARY_LLM_*`(CJ_LLM 패밀리 없음), 실행자는 역할 패밀리 또는 티어를 씁니다. judge를 실행자와 다른 패밀리로 두면 동일 원인의 맹점(같은 모델이 같은 입력에서 같은 방식으로 틀림)을 줄일 수 있습니다. 강제는 없으며, 비어 있으면 상속 관계는 이전과 같습니다.
+- 이기종 judge: CompletionJudge는 `AUXILIARY_LLM_*`(CJ_LLM 패밀리 없음), 옵트인 1–10 자기 평가는 `TASKFLOW_LLM_*`(미설정 시 보조), 실행자는 역할 패밀리 또는 티어를 씁니다. judge를 실행자와 다른 패밀리로 두면 동일 원인의 맹점(같은 모델이 같은 입력에서 같은 방식으로 틀림)을 줄일 수 있습니다. 강제는 없으며, 비어 있으면 상속 관계는 이전과 같습니다.
 
 ## ⚙️ 설정 레지스트리
 
@@ -98,13 +98,13 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 
 | 부분 | 내용 |
 | :--- | :--- |
-| `config/features/agent_side/` | **62**개 에이전트 측 설정 모듈(미들웨어, 도구, LLM 클라이언트, 메모리, TaskFlow, 도구 병렬 안전) |
+| `config/features/agent_side/` | **61**개 에이전트 측 설정 모듈(미들웨어, 도구, LLM 클라이언트, 메모리, TaskFlow, 도구 병렬 안전) |
 | `config/features/infra_side/` | **33**개 인프라 측 설정 모듈(서버, 로그인, 큐, 스킬, 컨텍스트 엔진, 런타임, 웹 검색, 모델 가격, 로컬 모델 다운로드, 로컬 모델 daemon, 로그 보존, WS 속도 제한) |
 | `config/features/_env.py` | 유일한 공유 환경 헬퍼 |
 
 각 모듈은 `class XxxConfig(TypedDict)`와 모듈 수준 상수 `XXX: XxxConfig = {…}`를 정의합니다. 환경 인식 모듈은 빌더 `def _build_xxx(env: Mapping[str, str] | None = None) -> XxxConfig`를 정의하고 `env or os.environ`을 읽어 임포트 시 상수를 구체화합니다. 환경 헬퍼는 `_env_int(name, default, env)`(`config/features/_env.py:9`)이며, `1/true/yes/on`과 `0/false/no/off/""`를 받아들이고 예외를 던지지 않습니다.
 
-레지스트리는 현재 **95개 feature 객체를 보유합니다 — 에이전트 측 62 + 인프라 측 33 — 각 패키지 `__init__.py`를 통해 재수출되고 `config/features/__init__.py`가 집계하므로, 소비자는 절반 또는 전체 레지스트리를 한 곳에서 임포트할 수 있습니다. 소비 코드는 상수를 임포트해 직접 인덱싱합니다(예: `ITERATION_BUDGET["default_max_iterations"]`). `get_feature`/`load_feature` 접근자는 없습니다. `config/__init__.py:38-39`는 `GATEWAY`에서 `API_HOST`/`API_PORT`를 파생합니다.
+레지스트리는 현재 **94개 feature 객체를 보유합니다 — 에이전트 측 61 + 인프라 측 33 — 각 패키지 `__init__.py`를 통해 재수출되고 `config/features/__init__.py`가 집계하므로, 소비자는 절반 또는 전체 레지스트리를 한 곳에서 임포트할 수 있습니다. 소비 코드는 상수를 임포트해 직접 인덱싱합니다(예: `ITERATION_BUDGET["default_max_iterations"]`). `get_feature`/`load_feature` 접근자는 없습니다. `config/__init__.py:38-39`는 `GATEWAY`에서 `API_HOST`/`API_PORT`를 파생합니다.
 
 이 문서와 가장 관련 있는 상수:
 
@@ -234,7 +234,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | `classify_failure` / `should_retry_failure` | `agent/tools/taskflow/tools/_retry.py:56,103` | 실패 분류 |
 | `plan_settled_retries` / `persist_retry_actions` | `agent/tools/taskflow/tools/_retry.py:218,273` | wait_all 재시도 계획/영속화 |
 | `_backflow_shared_memory` | `agent/middlewares/subagent_completion_drain/core.py:93` | 메모리 역류 조정 |
-| `judge_step_result` | `agent/tools/taskflow/step_judge.py:142` | 단계별 pass/retry/block 판정 |
+| `judge_completion` | `agent/tools/subagent/spawn/completion_judge.py` | 통합 서브에이전트 완료 게이트(결정적 사실 확인 + 보조 LLM `done` / `continue`) |
 | `collect_evidence_summary` | `agent/tools/taskflow/evidence_collector.py:22` | 판정 프롬프트용 evidence 요약 |
 | `apply_graph_wrappers` | `agent/wrapper/registry.py:69` | 플러그 가능한 그래프 래퍼 체인 |
 
@@ -270,9 +270,9 @@ TaskFlow 스위트는 `tests/agent/tools/taskflow/`에 있습니다(48개 `unit`
 | `test_deadline.py` | `deadline_hours`, 요약 렌더링, sweeper 만료 |
 | `test_idle_detection.py` | active/stale 대기 상태, sweeper 마커, 살아있는 자식 건너뛰기 |
 | `test_retry_policy.py` | 정책 검증, 실패 분류, 재디스패치, 소진 |
-| `test_validation.py` | 기준 저장, 판정기 판정(`pass`/`retry`/`block`), 덮어쓰기, 페일오픈 |
-| `test_step_judge.py` | StepJudge 응답 파싱, 판정 정규화, `pass`로의 페일오픈, 프롬프트 조립 |
-| `test_resume_with_judge.py` | `taskflow(action="resume")` + 판정기: pass/retry/block, 재시도 피드백 주입, 예산 소진, 페일오픈 |
+| `test_validation.py` | 기준 저장, 판정기 판정(`done`/`failed`), 덮어쓰기, 페일오픈 |
+| `test_completion_judge.py` | CompletionJudge 응답 파싱, 하드 모순 FAILED, `done`으로의 페일오픈, 프롬프트 조립 |
+| `test_resume_with_judge.py` | `taskflow(action="resume")` + 판정기: done/failed, 재시도 피드백 주입, 예산 소진, on_judge_error |
 | `test_evidence_collector.py` | 판정 프롬프트용 evidence 요약 렌더링; staleness는 이후 `stale` 행에서 파생 |
 | `test_finish_gate.py` | 완료 게이트 dag_completeness / unresolved_steps / evidence_reconciliation: DAG 완전성, blocked 단계, 실패/stale evidence |
 | `test_chain_smoke.py` | 판정기 → 재시도 피드백 → goal loop → 완료 게이트 통합 스모크(stub 보조 LLM) |
@@ -299,7 +299,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 - **유휴 감지는 권고용입니다.** sweeper는 `stale_detected_at` / `stale_child_session_key`를 `wait_json`에 찍지만 오래된 `waiting` flow를 자동 실패시키지 않습니다. 사람이나 모델이 마커에 따라 조치해야 합니다.
 - **연속성은 채널 의존입니다.** `build_continuity_prompt`는 channel id와 chat id를 모두 요구하므로, 채널 바인딩이 없는 세션은 연속성 블록을 받지 못합니다. 저장소는 디스크의 키별 JSON이며 데이터베이스가 아닙니다.
 - **활성 flow 스캔이 3중 중복입니다.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, `session_continuity._get_active_taskflow_ids_sync`가 같은 쿼리를 독립적으로 구현합니다. 동기화를 유지해야 합니다.
-- **레지스트리 규모는 95입니다.** 설정 레지스트리는 95개 feature 객체(에이전트 측 62 + 인프라 측 33)를 보유합니다. 인프라 측 계약 테스트는 그중 21개(GATEWAY + 20개 데이터 기반 케이스)를 커버하고 `DESKTOP_AGENT`, `MODEL_PRICING`, `HTTP_CLIENT`, `FILE_BROWSER`, `TRAJECTORY`, `SESSION_DIRS`, `WEB_SEARCH_CONFIG`, `MODEL_DOWNLOADS`, `LOCAL_DAEMONS`, `LOGS`, `WS_RATE_LIMIT`, `WASM_PLUGINS`를 빠뜨립니다(기본값은 전용 테스트 또는 각 feature의 테스트 스위트가 커버합니다).
+- **레지스트리 규모는 94입니다.** 설정 레지스트리는 94개 feature 객체(에이전트 측 61 + 인프라 측 33)를 보유합니다. 인프라 측 계약 테스트는 그중 21개(GATEWAY + 20개 데이터 기반 케이스)를 커버하고 `DESKTOP_AGENT`, `MODEL_PRICING`, `HTTP_CLIENT`, `FILE_BROWSER`, `TRAJECTORY`, `SESSION_DIRS`, `WEB_SEARCH_CONFIG`, `MODEL_DOWNLOADS`, `LOCAL_DAEMONS`, `LOGS`, `WS_RATE_LIMIT`, `WASM_PLUGINS`를 빠뜨립니다(기본값은 전용 테스트 또는 각 feature의 테스트 스위트가 커버합니다).
 - **패키지 재수출 누락.** `agent/tools/taskflow/__init__.py`는 11개 이름만 재수출합니다. `taskflow(action="dispatch")`와 `taskflow(action="wait_all")`은 `build_taskflow_tools()`로 도달할 수 있지만 패키지 `__all__`에서 빠져 있습니다.
 - **TaskFlow 블록은 LLM 프롬프트 전용입니다.** LLM 실패 시 사용하는 결정론적 폴백 요약에는 `## Current TaskFlow State`가 없습니다.
 - **토큰 회계는 호출자 제공입니다.** 비용은 `taskflow(action="resume")`가 `token_usage` 딕셔너리를 받을 때만 계산됩니다. 없이 주입된 단계는 토큰 0, 비용 0에 기여합니다.

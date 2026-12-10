@@ -110,6 +110,8 @@ async def complete_subagent_run(
     result_text: str | None = None,
     expected_generation: int | None = None,
     handoff: dict | None = None,
+    judge_verdict: str | None = None,
+    judge_feedback: str | None = None,
 ) -> SubagentRunRecord | None:
     """Complete a sub-agent run with the given outcome, guarded by generation and kill reconciliation.
 
@@ -159,7 +161,14 @@ async def complete_subagent_run(
         if run.kill_reconciliation is not None and run.kill_reconciliation.reconciled:
             set_run(run)
 
-        updated = _complete_run(run_id, outcome, result_text, handoff)
+        updated = _complete_run(
+            run_id,
+            outcome,
+            result_text,
+            handoff,
+            judge_verdict,
+            judge_feedback,
+        )
         if updated is None:
             return None
 

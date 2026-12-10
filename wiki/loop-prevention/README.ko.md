@@ -213,17 +213,17 @@
 
 ## 🚦 완료 게이트: 유계 재시도와 검증된 완료
 
-루프는 *너무 이른 완료*나 *상한 없는 재시도*에서도 생깁니다. 네 개의 품질 게이트가 그 틈을 메우며 TaskFlow와 서브에이전트 수명주기에 올라탑니다. 모두 fail-open이라 판정기 부재나 읽을 수 없는 프로브가 진행을 막지 않습니다.
+루프는 *너무 이른 완료*나 *상한 없는 재시도*에서도 생깁니다. 네 개의 품질 게이트가 그 틈을 메우며 TaskFlow와 서브에이전트 수명주기에 올라탑니다. 판정기 모델 장애는 내부에서 `done`으로 페일오픈하지만, TaskFlow 단계 게이트의 누락 / `continue` / `drifted` 판정은 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`)를 따르므로 실제 부정 결과는 진행을 막습니다.
 
-### 단계 수준: `StepJudge` + 유계 재시도
+### 단계 수준: CompletionJudge + 유계 재시도
 
-`agent/tools/taskflow/step_judge.py`는 온도 0의 보조 LLM 판정기로, 디스패치된 단계의 결과를 `validation_criteria`에 비추어 심사하고 `pass` / `retry` / `block`을 반환합니다. 단계가 기준을 가질 때(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)만 작동하므로 평범한 단계가 판정 호출 비용을 치르지 않습니다.
+독립적인 단계 단위 LLM 판정기(`agent/tools/taskflow/step_judge.py`)는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다: 먼저 결정적 handoff 사실 확인과 네 가지 검사(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향)를 수행한 뒤 temperature 0 보조 LLM이 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 단계(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)에만 작동하며 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다.
 
-- `retry`는 공유 `_retry` 시임을 통해 단계를 재디스패치하며, 단계 자체의 `retry_count` 예산(`STEP_JUDGE["max_retries"]`, 기본 2)을 재사용하고 판정기의 지침을 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 대체 작업에 주입합니다. 예산이 소진되면 단계는 `blocked`가 됩니다.
-- `block`은 판정기의 이유와 함께 단계를 `blocked`로 표시합니다.
-- Fail-open: 모델 오류, 파싱 불가 응답은 `pass`로 저하됩니다.
+- `failed`는 공유 `_retry` 시임으로 단계를 재디스패치하고 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 판정기 피드백을 주입합니다. 단계의 `retry_count`가 `COMPLETION_JUDGE["max_retries"]`(기본 2) 미만인 동안만 계속됩니다.
+- 누락 / `continue` / `drifted` 판정은 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`; `pass`는 구버전 페일오픈)를 따라 판정기의 이유와 함께 단계를 차단합니다.
+- 모델 오류나 파싱 불가 응답은 판정기 내부에서 `done`으로 페일오픈합니다. CompletionJudge는 증거 원장을 소비하지 않습니다(Gate C가 대조합니다).
 
-`STEP_JUDGE`: `max_retries=2`, `max_result_chars=8000`, `evidence_aware=True`.
+`COMPLETION_JUDGE`: `enabled=True`, `goal_max_turns=5`, `fact_check=True`, `max_retries=2`, `max_result_chars=8000`, `on_judge_error="block"`.
 
 ### 서브에이전트 수준: 완료 판정기 + goal loop 예산
 

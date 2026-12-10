@@ -35,7 +35,6 @@ def test_every_judge_and_role_has_a_row(values):
     rows = _rows()
 
     assert set(rows) == {
-        "step_judge",
         "completion_judge",
         "executor",
         "researcher",
@@ -107,16 +106,6 @@ def test_the_completion_judge_is_the_auxiliary_family(values):
     assert row["family"] == "AUXILIARY_LLM"
     assert row["source"] == "auxiliary"
     assert row["effective_model"] == "chat"
-
-
-def test_the_step_judge_follows_auxiliary_when_taskflow_is_empty(values):
-    values.update({"AUXILIARY_LLM_API_NAME": "aux-model"})
-
-    row = _rows()["step_judge"]
-
-    assert row["family"] == "TASKFLOW_LLM"
-    assert row["source"] == "auxiliary"
-    assert row["effective_model"] == "aux-model"
 
 
 def test_the_route_answers_the_service_shape(monkeypatch):

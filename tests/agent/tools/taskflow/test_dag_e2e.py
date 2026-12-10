@@ -40,9 +40,9 @@ from pathlib import Path
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
 
 _SESSION = "sess-1"
 
@@ -53,7 +53,6 @@ dispatch_mod = sys.modules["agent.tools.taskflow.tools._dispatch"]
 wait_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_wait_all")
 create_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_create")
 summary_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_summary")
-resume_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_resume")
 
 pytestmark = [pytest.mark.unit]
 
@@ -488,24 +487,13 @@ def test_dag_e2e_progress_report_tracks_unlock(isolated_db: Path, monkeypatch: p
 
 
 def test_dag_e2e_validation_criteria_echo_and_summary(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
-    """Criteria are stored, judged, and shown in summary."""
+    """Criteria are stored, judged via the child's verdict, and shown in summary."""
     criteria = "output must contain PASS and must not contain ERROR"
     fake = _RecordingDispatch(CHILD_A)
     monkeypatch.setattr(dispatch_mod, "dispatch_child", fake)
-
-    async def _judge_pass(
-        step_task: str,
-        criteria: str | None,
-        result_text: str,
-        evidence_summary: str | None = None,
-        structured_result: dict | None = None,
-    ) -> JudgeResult:
-        return JudgeResult(StepVerdict.PASS, "criteria met", "")
-
-    monkeypatch.setattr(resume_mod, "judge_step_result", _judge_pass)
-    monkeypatch.setattr(resume_mod, "collect_evidence_summary", lambda **_: None)
+    seed_child_verdict(CHILD_A, CompletionVerdict.DONE.value, feedback="criteria met")
     tools = {t.name: t for t in build_legacy_taskflow_tools()}
 
     async def scenario() -> None:

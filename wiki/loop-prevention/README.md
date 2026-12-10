@@ -218,28 +218,40 @@ Manual reset: delete `src/data/boot_lifecycle.json`, or simply exit cleanly once
 
 A loop can also come from *finishing too early* or from *retrying without a
 bound*. Four quality gates close that gap, mounted on the TaskFlow and
-subagent lifecycles; every one of them is fail-open, so a missing judge or an
-unreadable probe never blocks progress.
+subagent lifecycles. A judge model outage fails open to `done`, while a
+missing / `continue` / `drifted` verdict at the TaskFlow step gate follows
+`COMPLETION_JUDGE["on_judge_error"]` (`block` by default), so a real negative
+result still blocks progress.
 
-### Step level: `StepJudge` + bounded retry
+### Step level: CompletionJudge + bounded retry
 
-`agent/tools/taskflow/step_judge.py` is a TaskFlow-decision-LLM (`TASKFLOW_LLM_*`,
-auxiliary fallback unless configured) discriminator at
-temperature 0 that reviews a dispatched step's result against its
-`validation_criteria` and returns `pass` / `retry` / `block`. It engages only
-when the step carries criteria (set by `taskflow(action="run_task")` or
-`taskflow(action="resume")`), so a plain step never pays for a judge call.
+The independent step-level LLM judge (`agent/tools/taskflow/step_judge.py`) was
+deleted. CompletionJudge is now the single completion gate for every subagent:
+it runs deterministic handoff fact checks and four checks
+(`evidence_collector.py::verify_step_evidence` — declared files against
+shadow-git dirty paths, declared data sources against trajectory tool calls,
+`expected_evidence_chain` coverage, and `allowed_paths` edit bounds /
+unexpected side effects), then an auxiliary LLM at temperature 0 returns a
+semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model
+that emits it is defensively coerced to `done`). A hard factual contradiction
+returns `FAILED` with feedback **without calling the LLM**. It engages for
+criteria-bearing steps (set by `taskflow(action="run_task")` or
+`taskflow(action="resume")`), which read `run.completion.judge_verdict` /
+`judge_feedback`.
 
-- `retry` re-dispatches the step through the shared `_retry` seam, reusing the
-  step's own `retry_count` budget (`STEP_JUDGE["max_retries"]`, default 2) and
-  injecting the judge's guidance into the replacement task via
-  `with_judge_feedback` (`## Previous Attempt Feedback`). An exhausted budget
-  marks the step `blocked`.
-- `block` marks the step `blocked` with the judge's reason.
-- Fail-open: a model error or an unparseable response degrades to `pass`.
+- `failed` re-dispatches the step through the shared `_retry` seam with the
+  judge's feedback injected via `with_judge_feedback`
+  (`## Previous Attempt Feedback`), while the step's `retry_count` is below
+  `COMPLETION_JUDGE["max_retries"]` (default 2). An exhausted budget marks the
+  step `blocked`.
+- A missing / `continue` / `drifted` verdict follows
+  `COMPLETION_JUDGE["on_judge_error"]` (`block` by default; `pass` is the legacy
+  fail-open), blocking the step with the judge's reason.
+- A model error or unparseable response fails open to `done` inside the judge;
+  CompletionJudge does not consume the evidence ledger (Gate C reconciles it).
 
-`STEP_JUDGE`: `max_retries=2`, `max_result_chars=8000`,
-`evidence_aware=True`.
+`COMPLETION_JUDGE`: `enabled=True`, `goal_max_turns=5`, `fact_check=True`,
+`max_retries=2`, `max_result_chars=8000`, `on_judge_error="block"`.
 
 ### Subagent level: completion judge + goal-loop budget
 

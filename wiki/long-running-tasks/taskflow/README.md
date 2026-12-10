@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus, StepStatus enums, TERMINAL_STATUSES, TABLE_NAME
 
-├── step_judge.py            # StepJudge — auxiliary-LLM pass/retry/block discriminator
+├── self_eval.py             # Opt-in 1–10 scored self-evaluation (not a completion judge)
 
-├── evidence_collector.py    # Session/flow evidence summary rendered for judge prompts
+├── evidence_collector.py    # Deterministic handoff fact-check + evidence summary
 
 ├── registry/
 
@@ -729,7 +729,7 @@ recorded result yields a `no result recorded` placeholder.
 
 
 
-The flag is stored on the step, so `taskflow(action="dispatch")`, the StepJudge retry and
+The flag is stored on the step, so `taskflow(action="dispatch")`, the CompletionJudge `failed` retry and
 
 the retry-policy paths re-derive the aggregation without rewriting the stored
 

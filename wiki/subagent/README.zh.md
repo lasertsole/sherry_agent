@@ -4,7 +4,7 @@
 
 > 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md) 的设计层姊妹篇。后者是运行时与 API 参考——spawn 流水线各阶段、注册表状态机、announce 投递、工具 schema 与完整配置表。本页阐述角色模型、spawn 权限守卫与四层完成门禁背后的设计不变量，并逐层说明各自接受的失败模式。
 
-事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/step_judge.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
+事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
 
@@ -203,11 +203,11 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | # | 层 | 门禁 | 所需输入 | 失败开放行为 |
 |---|----|------|----------|--------------|
 | 1 | 子运行 | 完成判别器 + goal loop（`spawn/completion_judge.py`） | 任务、最新回复、证据摘要；预算 `goal_max_turns`（默认 `5`） | 模型错误 / 无法解析 → `done` |
-| 2 | 步骤 | TaskFlow 步骤判别器（`agent/tools/taskflow/step_judge.py`） | 步骤的 `judge_criteria`（或旧 `validation_criteria`）（缺失 → 不调用判官） | 模型错误 / 无法解析 → `pass` |
+| 2 | 步骤 | CompletionJudge 统一完成门（`spawn/completion_judge.py`）+ 确定性 handoff 事实核实（`evidence_collector.py::verify_step_evidence`） | 步骤的 `judge_criteria` / `validation_criteria`（带判据的步骤读取 `run.completion.judge_verdict` / `judge_feedback`） | 判定缺失 / `continue` / `drifted` → `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）；模型返回 `failed` → 防御性回退为 `done` |
 | 3 | 流程 | `taskflow(action="finish")` 门禁 dag_completeness / unresolved_steps / evidence_reconciliation（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状态与 flow 证据 | 账本不可读 → 放行 |
 | 4 | 父回合 | 完成 drain 程序化门禁（`agent/middlewares/subagent_completion_drain/`） | 会话的验证证据摘要 | 查询失败 → 跳过门禁 |
 
-**第 2 层——步骤判官。** `taskflow(action="resume")` 注入子结果后，携带 `judge_criteria`（或旧 `validation_criteria`） 的步骤会被判定 `PASS` / `RETRY` / `BLOCK`。`RETRY` 会在步骤重试计数低于 `STEP_JUDGE["max_retries"]`（默认 `2`）时带着判官反馈重新派发该步骤；预算耗尽则阻塞该步骤。判据是判官的输入而非开关——没有判据的步骤永远不会送到判官面前。
+**第 2 层——CompletionJudge。** 不再有独立的步骤级 LLM 判官。CompletionJudge 是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响），再给出可选的辅助 LLM 语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。`taskflow(action="resume")` 注入子结果后，带判据的步骤读取 `run.completion.judge_verdict` / `judge_feedback`：`done` 通过；`failed` 带反馈重新派发，直到重试次数达到 `COMPLETION_JUDGE["max_retries"]`（默认 `2`）则阻塞该步骤；缺失 / `continue` / `drifted` 按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理。CompletionJudge **不**消费证据账本——对账属于 Gate C。
 
 **第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的 goal_satisfaction 目标判定，仅当带 `description` 的 flow 步骤数达到 `GOAL_GATE["min_steps"]` 时运行）。
 
@@ -215,13 +215,13 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 **重启语义。** 没有任何任务能跨重启存活，所以从磁盘恢复的 RUNNING run 会以 TIMEOUT 终态化并带 `pause_reason=process_restart`（继续留着 RUNNING 会让每个活性读者以为子代理还活着），并且所有持久化单调时间戳都会重基准到恢复点——上个进程写的值可能读成数小时前或未来，从而静默关掉每个过期判定。它的交付保持 PENDING，由 sweeper 的未交付扫描补发公告，拥有该 step 的 flow 因此能得知结果而不是停在 DISPATCHED。kill 一个 INTERRUPTED 的 run 同样会在这里释放它的会话级守卫状态：已经没有活着的子代理让它的 `finally` 去做这件事。
 
-解析出的否定判定始终拦截：失败开放覆盖模型错误、无法解析的输出与不可用的查询，绝不覆盖真正的 `RETRY`、`BLOCK` 或失败证据行。门禁内部细节（熔断阈值、announce 重试、证据账本）见[失控循环防护 README](../loop-prevention/README.zh.md) 与[长期任务 README](../long-running-tasks/README.zh.md)。
+解析出的否定判定始终拦截：失败开放覆盖模型错误、无法解析的输出与不可用的查询，绝不覆盖真正的 `failed` 判定或失败证据行。门禁内部细节（熔断阈值、announce 重试、证据账本）见[失控循环防护 README](../loop-prevention/README.zh.md) 与[长期任务 README](../long-running-tasks/README.zh.md)。
 
 ## 🔗 与其它子系统的关系
 
 | 子系统 | 跨越该边界的内容 | 详情 |
 |--------|------------------|------|
-| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [长期任务](../long-running-tasks/README.zh.md) |
+| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [长期任务](../long-running-tasks/README.zh.md) |
 | 失控循环防护 | 完成门禁、判官预算、drain 与 announce 重试行为 | [失控循环防护](../loop-prevention/README.zh.md) |
 | 上下文引擎 | 只有完成载体写入 MesMemory；子对话仅存在 checkpoint | [Context Engine README](../../context_engine/README.zh.md) |
 | 运行时车道 | `SUBAGENT` 车道限制并发的子运行；超限 spawn 以 `PENDING` 排队 | [失控循环防护](../loop-prevention/README.zh.md) |
@@ -238,7 +238,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 轮次预算，含第一轮 |
 | 每次 spawn 的 `goal_max_turns` | `sessions_spawn` 参数 | `None` → 配置值 | 覆盖单次 spawn 的预算 |
 | 每次 spawn 的 `run_timeout_seconds` | `sessions_spawn` 参数 / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 该 run **及其子树**的墙钟上限：冻结在 run 上，后代被父级剩余预算封顶（1 秒快速失败下限）；父 run 非 OK 结束时级联 kill 存活的子孙 |
-| `max_retries` | `config/features/agent_side/step_judge.py` | `2` | 步骤被阻塞前允许的 `RETRY` 次数 |
+| `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume 在阻塞步骤前重试 `FAILED` 判定的次数 |
 | `default_functional_role` | `SubagentConfig` | `"general"` | 提示与 `agent_id` 匹配都失败时的回退角色 |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | 存放可选角色覆盖的工作区目录 |
 | `max_spawn_depth` | `SubagentConfig` | `2` | 角色翻转为 `LEAF` 的深度（硬上限 `2`） |
@@ -257,13 +257,13 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | 功能角色遏制 | `tests/agent/tools/subagent/test_spawn_role_containment.py` |
 | 完成判别器与 drain | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/subagent/test_completion_drain.py` |
 | 父回合门禁 | `tests/agent/middlewares/test_completion_drain_gate.py` |
-| 步骤判官 | `tests/agent/tools/taskflow/test_step_judge.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
+| 完成判别器 / 步骤证据 | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/taskflow/test_evidence_collector.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
 | 流程门禁 | `tests/agent/tools/taskflow/test_finish_gate.py` |
 | 合成聚合 | `tests/agent/tools/taskflow/test_synthesize.py`、`tests/agent/tools/taskflow/test_synthesize_e2e.py` |
 
 ## ⚠️ 局限
 
-- 每个判官都按设计失败开放：不可达或无法解析的判官以 `done` / `pass` 终结。可用性优先于严格性——卡死的判官绝不能困住一次运行。
+- CompletionJudge 在判别器内部按设计失败开放：不可达或无法解析的模型以 `done` 终结。在 TaskFlow 步骤门，缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理，只有确定性硬矛盾才产生 `failed`。模型调用的可用性优先于严格性——卡死的判官绝不能困住一次运行。
 - `goal_max_turns` 为 `1` 时子代理单轮运行，该次 spawn 不调用完成判别器。
 - 调用期权限守卫为 `sessions_spawn` 兜底；`sessions_yield` 仅靠组装期剥离。
 - 父回合门禁依据文本证据摘要及其 `FAIL` / `[stale]` 标记推理，而非结构化账本。

@@ -243,7 +243,7 @@ def test_completion_judge_continue_when_aligned():
 
 def test_completion_judge_acceptance_passed():
     """_build_completion_prompt renders acceptance clauses when provided."""
-    prompt = _build_completion_prompt(_TASK, "output", None, ["must reject", "only loader"])
+    prompt = _build_completion_prompt(_TASK, "output", None, None, ["must reject", "only loader"])
     assert "## Acceptance Criteria (assess alignment)" in prompt
     assert "1. must reject" in prompt
     assert "2. only loader" in prompt
@@ -323,7 +323,15 @@ def _install_goal_deps(
     async def _fake_build(**_: object) -> _FakeChildAgent:
         return child
 
-    async def _fake_complete(run_id, outcome, result_text, expected_generation=None, handoff=None):
+    async def _fake_complete(
+        run_id,
+        outcome,
+        result_text,
+        expected_generation=None,
+        handoff=None,
+        judge_verdict=None,
+        judge_feedback=None,
+    ):
         captured.append((run_id, outcome, result_text, handoff))
 
     async def _noop(*_: object, **__: object) -> None:

@@ -190,6 +190,56 @@ def _isolated_child_dispatch(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, 
 
 
 @pytest.fixture()
+def seed_child_verdict():
+    """Seed a TERMINAL child run carrying a persisted CompletionJudge verdict.
+
+    TaskFlow resume no longer runs a judge of its own: criteria-bearing steps
+    read ``completion.judge_verdict`` / ``judge_feedback`` from the child run.
+    This fixture installs such a run under the child session key and removes it
+    afterwards, so tests can decide the verdict without an LLM or the goal loop.
+    """
+    from agent.tools.subagent.registry import memory as run_memory
+    from agent.tools.subagent.types.registry import (
+        CompletionState,
+        ExecutionState,
+        ExecutionStatus,
+        SubagentRunRecord,
+    )
+
+    created: list[str] = []
+
+    def _seed(
+        child_key: str,
+        verdict: str | None = None,
+        feedback: str = "",
+        *,
+        result_text: str | None = None,
+        handoff: dict | None = None,
+    ) -> SubagentRunRecord:
+        run = SubagentRunRecord(
+            run_id=f"seed-verdict-{child_key}",
+            child_session_key=child_key,
+            requester_session_key="agent:main:session:seed-verdict",
+            task="seeded task",
+            execution=ExecutionState(status=ExecutionStatus.TERMINAL),
+            completion=CompletionState(
+                required=True,
+                result_text=result_text,
+                handoff=handoff,
+                judge_verdict=verdict,
+                judge_feedback=feedback or None,
+            ),
+        )
+        run_memory.set_run(run)
+        created.append(run.run_id)
+        return run
+
+    yield _seed
+    for run_id in created:
+        run_memory.delete(run_id)
+
+
+@pytest.fixture()
 def real_child_dispatch(monkeypatch: pytest.MonkeyPatch):
     """Opt out of ``_isolated_child_dispatch`` for spawn-chain smoke tests.
 

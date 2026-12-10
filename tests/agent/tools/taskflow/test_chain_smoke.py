@@ -1,14 +1,14 @@
-"""Integrated smoke: StepJudge -> retry feedback -> Goal Loop -> Finish Gate.
+"""Integrated smoke: CompletionJudge -> retry feedback -> Goal Loop -> Finish Gate.
 
 One hermetic file drives the whole new quality-gate chain with a **stub
 auxiliary LLM** (never the network):
 
 * ``test_taskflow_judge_chain_and_finish_gate_smoke`` walks the real TaskFlow
-  tools -- a step judge RETRY re-dispatches the step with the judge's feedback
-  injected into the replacement task, a PASS then marks it done -- and then
-  exercises each finish gate's reject and pass branch (``dag_completeness``
-  pending, ``unresolved_steps`` blocked, ``evidence_reconciliation``
-  failing/stale evidence).
+  tools -- a child's persisted CompletionJudge FAILED verdict re-dispatches the
+  step with the judge's feedback injected into the replacement task, a DONE
+  then marks it done -- and then exercises each finish gate's reject and pass
+  branch (``dag_completeness`` pending, ``unresolved_steps`` blocked,
+  ``evidence_reconciliation`` failing/stale evidence).
 * ``test_goal_loop_smoke`` drives ``_execute_subagent`` through two turns: the
   completion judge says CONTINUE (its continuation prompt becomes the next
   human turn) and then DONE, so the loop ends with the second turn's output.
@@ -25,8 +25,8 @@ from pathlib import Path
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
-from agent.tools.taskflow import step_judge
 from agent.tools.taskflow.registry import store_sqlite
 from agent.tools.pub_base.evidence_ledger import EvidenceLedger
 from config.features import TASKFLOW_INFRA
@@ -61,10 +61,10 @@ class _ScriptedLLM:
 class _ScriptedLLMFactory:
     """``build_auxiliary_llm`` stand-in: the Nth judge call gets the Nth script.
 
-    Each ``judge_step_result`` / ``judge_completion`` invocation builds exactly
-    one LLM and invokes it once, so advancing the script per build makes the
-    sequence deterministic across separate judge calls. ``llms`` is the
-    judge-invocation ledger -- its length is the number of judge calls made.
+    Each ``judge_completion`` invocation builds exactly one LLM and invokes it
+    once, so advancing the script per build makes the sequence deterministic
+    across separate judge calls. ``llms`` is the judge-invocation ledger --
+    its length is the number of judge calls made.
     """
 
     def __init__(self, contents: list[str]) -> None:
@@ -112,10 +112,13 @@ def _reset_ledger() -> None:
 
 @pytest.mark.asyncio
 async def test_taskflow_judge_chain_and_finish_gate_smoke(
-    isolated_db: Path, ledger: EvidenceLedger, monkeypatch: pytest.MonkeyPatch
+    isolated_db: Path,
+    ledger: EvidenceLedger,
+    monkeypatch: pytest.MonkeyPatch,
+    seed_child_verdict,
 ):
-    # Given the real tool family, a recording dispatch seam, and a stub LLM that
-    # answers the step judge with RETRY first and PASS second.
+    # Given the real tool family, a recording dispatch seam, and child runs whose
+    # persisted CompletionJudge verdicts are FAILED first and DONE second.
     # This smoke deliberately walks several rejected finishes (evidence, stale
     # evidence) before the successful one; raise the real-failure budget so the
     # independent finish loop cannot auto-fail it mid-script.
@@ -126,13 +129,16 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
         "dispatch_child",
         _key_dispatch(["agent:main:subagent:c1", "agent:main:subagent:c2"], dispatches),
     )
-    judge_llm = _ScriptedLLMFactory(
-        [
-            '{"verdict": "retry", "reason": "missing token", "feedback": "emit the PASS token"}',
-            '{"verdict": "pass", "reason": "criteria met"}',
-        ]
+    seed_child_verdict(
+        "agent:main:subagent:c1",
+        CompletionVerdict.FAILED.value,
+        feedback="emit the PASS token",
     )
-    monkeypatch.setattr(step_judge, "build_taskflow_llm", judge_llm)
+    seed_child_verdict(
+        "agent:main:subagent:c2",
+        CompletionVerdict.DONE.value,
+        feedback="criteria met",
+    )
 
     criteria = "output must contain PASS"
     tools = _tools()
@@ -150,21 +156,20 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
     assert out.startswith("Error: Cannot finish"), out
     assert "not done/blocked" in out, out
 
-    # When the first result is judged RETRY: the step is re-dispatched and the
-    # judge's feedback rides along on the replacement task.
+    # When the first result carries a FAILED verdict: the step is re-dispatched
+    # and the judge's feedback rides along on the replacement task.
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=SESSION,
         flow_id=FLOW,
         child_session_key="agent:main:subagent:c1",
         result="no token",
     )
-    assert "judge: RETRY (1/2)" in out, out
+    assert "judge: FAILED RETRY (1/2)" in out, out
     assert len(dispatches) == 2
     assert "## Previous Attempt Feedback" in dispatches[1], dispatches[1]
     assert "emit the PASS token" in dispatches[1], dispatches[1]
-    assert len(judge_llm.llms) == 1, "exactly one judge call for the first result"
 
-    # When the replacement result is judged PASS: the step is done.
+    # When the replacement result carries a DONE verdict: the step is done.
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=SESSION,
         flow_id=FLOW,
@@ -172,7 +177,6 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
         result="PASS token present",
     )
     assert "judge: PASS criteria met" in out, out
-    assert len(judge_llm.llms) == 2, "two judge calls total"
     flow = await store_sqlite.get_flow(FLOW, SESSION)
     assert flow is not None
     assert flow["state"]["steps"][0]["status"] == "done"
@@ -231,11 +235,10 @@ async def test_taskflow_judge_chain_and_finish_gate_smoke(
 
 @pytest.mark.asyncio
 async def test_goal_loop_smoke(monkeypatch: pytest.MonkeyPatch):
-    # Lazy imports keep the subagent machinery out of the StepJudge test above.
+    # Lazy imports keep the subagent machinery out of the TaskFlow test above.
     import agent.tools.subagent.registry.lifecycle as lifecycle
     import agent.tools.subagent.spawn.completion_judge as completion_judge
     import agent.tools.subagent.spawn.core as spawn_core
-    import agent.tools.taskflow.evidence_collector as evidence_collector
     from agent.tools.subagent.types.registry import RunOutcomeStatus, SubagentRunRecord
 
     class _Msg:
@@ -259,9 +262,15 @@ async def test_goal_loop_smoke(monkeypatch: pytest.MonkeyPatch):
         return child
 
     async def _fake_complete(
-        run_id, outcome, result_text, expected_generation=None, handoff=None
+        run_id,
+        outcome,
+        result_text,
+        expected_generation=None,
+        handoff=None,
+        judge_verdict=None,
+        judge_feedback=None,
     ) -> None:
-        completed.append((run_id, outcome, result_text))
+        completed.append((run_id, outcome, result_text, judge_verdict, judge_feedback))
 
     async def _noop(*_: object, **__: object) -> None:
         return None
@@ -270,7 +279,6 @@ async def test_goal_loop_smoke(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(lifecycle, "complete_subagent_run", _fake_complete)
     monkeypatch.setattr(spawn_core, "fire_progress_hook", _noop)
     monkeypatch.setattr(spawn_core, "fire_ended_hook", _noop)
-    monkeypatch.setattr(evidence_collector, "collect_evidence_summary", lambda **_: None)
     # The subagent conftest's pub.func stub can shadow build_agent_config in a
     # whole-suite run; pin the seam when the stub is present.
     pub_func = sys.modules.get("pub.func")
@@ -310,3 +318,6 @@ async def test_goal_loop_smoke(monkeypatch: pytest.MonkeyPatch):
     assert completed[0][1].status == RunOutcomeStatus.OK
     assert completed[0][1].error is None
     assert completed[0][2] == "turn-2 output"
+    # The final verdict is persisted on the run for TaskFlow resume to consume.
+    assert completed[0][3] == CompletionVerdict.DONE.value
+    assert completed[0][4] == "deliverable present"

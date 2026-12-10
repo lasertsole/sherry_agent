@@ -77,7 +77,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 
 - `taskflow(action="plan")` の自動生成 id は**安定**になりました：`plan-<sha256(session_id + goal)[:10]>`。同じセッションで同じ goal を再計画すると、既存の**非終端**フローを冪等成功として返し、2 つ目を作りません。終端フローは引き続きエラーです（別 id か後継フローを使います）。`flow_id` はグローバル主キーで所有はセッション単位のため、seed に session id を含めます。作成後は**初期 ready step をすべて自動 dispatch** します（依存のない兄弟）。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（既定 true）で従来の「レビューしてから dispatch」に戻せ、個々の spawn 失敗は fail-open（その step は `ready` のまま）です。表示される plan は dispatch 後の状態です。
 - `taskflow(action="resume")` の auto-dispatch は**フロー全体**を走査します（今回 unlock した下流だけではありません）：`newly_ready ∪ all_ready` を 1 つの有界並列 wave で dispatch します。これにより、以前から ready なのに名前を挙げられていなかった兄弟ブランチも起動します。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（既定 true）で今回 unlock した集合だけに制限できます。既に dispatched の step は除外され、フローロック内で再確認されるため二重 spawn はしません。
-- `taskflow(action="complete_step")` は**メイン実行者の経路**です: メインエージェントが READY ステップを自分で実行した場合(例えばすべての子コマンドが拒否されるホスト)、結果を `executor="main"` として記録し、ステップの `response_schema` を先に検証し、成功時のみ依存を unlock します。dispatched のステップは拒否され(resume の担当)、StepJudge は実行されません——RETRY 判定は子への再 dispatch になるためです。フロー水準の finish ゲートはそのまま適用されます。
+- `taskflow(action="complete_step")` は**メイン実行者の経路**です: メインエージェントが READY ステップを自分で実行した場合(例えばすべての子コマンドが拒否されるホスト)、結果を `executor="main"` として記録し、ステップの `response_schema` を先に検証し、成功時のみ依存を unlock します。dispatched のステップは拒否され(resume の担当)、CompletionJudge の判定はここでは消費されません——`failed` 判定は子への再 dispatch になるためです。フロー水準の finish ゲートはそのまま適用されます。
 - TaskFlow board reminder は ready の作業を「モデルが何をすべきか」で分けます。永続化された `last_spawn_error` を持つ step は `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])` として列挙し、通常の ready は `pending auto-dispatch: N step(s)` と数えるだけです（次の自動 wave が起動します）。blocked step は件数と `block_reason` を表示し（DAG 依存が原因なら `waiting on upstream: <dep>` を付記）、`next:` ヒントにも状態が付きます。cooldown が `TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"]`（1）に短縮されるのは、spawn 失敗または判断が必要な blocked step（`block_reason` が記録済み。上流待ちだけなら実行中の正常状態）がある間だけです。それ以外は通常の 5 ターンで、`only_if_changed` は同一 board の再注入を引き続き抑制します。どちらかの自動 dispatch wave が無効な場合、ready は再びモデルの担当となり、従来の `ready_to_dispatch` / `parallelize` 文言が戻ります。
 - `taskflow(action="create")` は重複した**非終端** `flow_id` を冪等成功（revision + status）として返します。終端フロー、または他セッション所有の id はエラーのままです。
 - 手動 `taskflow(action="dispatch")`、plan の初期 ready wave、`taskflow(action="resume")` の auto-dispatch wave は `_dispatch.flow_dispatch_lock(flow_id)` を共有します：read → validate → spawn → persist の全体をフロー単位で直列化し、wave はロック取得後に各 step がまだ `ready` か再確認します。ロックは**プロセス内**です（単一バックエンド、TaskFlow は main-only）。マルチプロセス配置では DB lease が必要です。
@@ -90,7 +90,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 - `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `REVIEWER_LLM_*` / `LIBRARIAN_LLM_*` は機能役割ごとのオプトインなファミリです。設定したファミリ（provider か api_base、または `MODEL_LOCAL=true` で MAIN モデルのローカル GGUF を再利用）はその役割の全子エージェントに適用され、**空**のファミリは役割定義自身のティア（同梱ロールは `model_tier: auxiliary`）を維持します。したがって新しいキーに触れなければ挙動は変わりません。
 - 子エージェントのモデル選択順は、セッションの役割別モデル profile → 名前付き model override → **設定済み**の役割ファミリ → 役割のモデルティア → depth ロールです。出力上限の解決と永続化される構造化出力の劣化キーもこの順序を反映し、spawn ログと 1 件の `subagent_model` trajectory イベントが実際のモデルと取得元（`role_profile` / `model_override` / `role_family` / `tier_*` / `depth_*`）を記録します。
 - `GET /sherry-config/model-roles` は各 judge/役割の `{family, configured, local, source, effective_provider, effective_model, max_output_tokens}` を返します。モデル設定タブは 4 つの役割ファミリを通常のモデル profile カードとして表示し（接続テストも可）、「役割の既定ティアを維持」バッジと有効モデル行を出します。
-- 異種 judge：StepJudge は `TASKFLOW_LLM_*`（未設定なら補助）、完了 judge は `AUXILIARY_LLM_*`（CJ_LLM ファミリはありません）、実行者は役割ファミリまたはティアです。judge を実行者と別ファミリにすると同源の盲点（同じモデルが同じ入力で同じように誤る）を減らせます。強制はなく、空設定なら継承関係は従来どおりです。
+- 異種 judge：CompletionJudge は `AUXILIARY_LLM_*`（CJ_LLM ファミリはありません）、オプトインの 1〜10 自評価は `TASKFLOW_LLM_*`（未設定なら補助）、実行者は役割ファミリまたはティアです。judge を実行者と別ファミリにすると同源の盲点（同じモデルが同じ入力で同じように誤る）を減らせます。強制はなく、空設定なら継承関係は従来どおりです。
 
 ## ⚙️ 設定レジストリ
 
@@ -98,13 +98,13 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 
 | 部分 | 内容 |
 | :--- | :--- |
-| `config/features/agent_side/` | **62** 個のエージェント側設定モジュール（ミドルウェア、ツール、LLM クライアント、メモリ、TaskFlow、ツール並列安全） |
+| `config/features/agent_side/` | **61** 個のエージェント側設定モジュール（ミドルウェア、ツール、LLM クライアント、メモリ、TaskFlow、ツール並列安全） |
 | `config/features/infra_side/` | **33** 個のインフラ側設定モジュール（サーバー、ログイン、キュー、スキル、コンテキストエンジン、ランタイム、ウェブ検索、モデル価格、ローカルモデルのダウンロード、ローカルモデル daemon、ログ保持、WS レート制限） |
 | `config/features/_env.py` | 唯一の共有環境ヘルパー |
 
 各モジュールは `class XxxConfig(TypedDict)` とモジュールレベルの定数 `XXX: XxxConfig = {…}` を定義します。環境対応モジュールはビルダー `def _build_xxx(env: Mapping[str, str] | None = None) -> XxxConfig` を定義し、`env or os.environ` を読んでインポート時に定数を具体化します。環境ヘルパーは `_env_int(name, default, env)`（`config/features/_env.py:9`）で、`1/true/yes/on` と `0/false/no/off/""` を受け付け、決して例外を投げません。
 
-レジストリは現在 **95 個の feature オブジェクトを保持します——エージェント側 62 + インフラ側 33——各パッケージの `__init__.py` を通じて再エクスポートされ、`config/features/__init__.py` が集約するため、消費側は片方の半分またはレジストリ全体を 1 か所からインポートできます。消費側コードは定数をインポートして直接インデックスします（例：`ITERATION_BUDGET["default_max_iterations"]`）。`get_feature`/`load_feature` アクセサは存在しません。`config/__init__.py:38-39` は `GATEWAY` から `API_HOST`/`API_PORT` を導出します。
+レジストリは現在 **94 個の feature オブジェクトを保持します——エージェント側 61 + インフラ側 33——各パッケージの `__init__.py` を通じて再エクスポートされ、`config/features/__init__.py` が集約するため、消費側は片方の半分またはレジストリ全体を 1 か所からインポートできます。消費側コードは定数をインポートして直接インデックスします（例：`ITERATION_BUDGET["default_max_iterations"]`）。`get_feature`/`load_feature` アクセサは存在しません。`config/__init__.py:38-39` は `GATEWAY` から `API_HOST`/`API_PORT` を導出します。
 
 本文書に最も関係する定数：
 
@@ -234,7 +234,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | `classify_failure` / `should_retry_failure` | `agent/tools/taskflow/tools/_retry.py:56,103` | 失敗分類 |
 | `plan_settled_retries` / `persist_retry_actions` | `agent/tools/taskflow/tools/_retry.py:218,273` | wait_all 再試行の計画/永続化 |
 | `_backflow_shared_memory` | `agent/middlewares/subagent_completion_drain/core.py:93` | メモリ還流の照合 |
-| `judge_step_result` | `agent/tools/taskflow/step_judge.py:142` | ステップ単位の pass/retry/block 判定 |
+| `judge_completion` | `agent/tools/subagent/spawn/completion_judge.py` | 統一サブエージェント完了ゲート（決定的事実確認 + 補助 LLM `done` / `continue`） |
 | `collect_evidence_summary` | `agent/tools/taskflow/evidence_collector.py:22` | 判定プロンプト用 evidence 要約 |
 | `apply_graph_wrappers` | `agent/wrapper/registry.py:69` | プラグ可能なグラフラッパーチェーン |
 
@@ -270,9 +270,9 @@ TaskFlow スイートは `tests/agent/tools/taskflow/` にあります（48 個�
 | `test_deadline.py` | `deadline_hours`、要約描画、sweeper 失効 |
 | `test_idle_detection.py` | active/stale 待機状態、sweeper マーカー、生存子スキップ |
 | `test_retry_policy.py` | ポリシー検証、失敗分類、再ディスパッチ、枯渇 |
-| `test_validation.py` | 基準の保存、判定器の判定（`pass`/`retry`/`block`）、上書き、フェイルオープン |
-| `test_step_judge.py` | StepJudge 応答解析、判定の正規化、`pass` へのフェイルオープン、プロンプト組立 |
-| `test_resume_with_judge.py` | `taskflow(action="resume")` + 判定器：pass/retry/block、再試行フィードバック注入、予算枯渇、フェイルオープン |
+| `test_validation.py` | 基準の保存、判定器の判定（`done`/`failed`）、上書き、フェイルオープン |
+| `test_completion_judge.py` | CompletionJudge 応答解析、硬矛盾 FAILED、`done` へのフェイルオープン、プロンプト組立 |
+| `test_resume_with_judge.py` | `taskflow(action="resume")` + 判定器：done/failed、再試行フィードバック注入、予算枯渇、on_judge_error |
 | `test_evidence_collector.py` | 判定プロンプト用 evidence 要約の描画；staleness は後続の `stale` 行から導出 |
 | `test_finish_gate.py` | 完了ゲート dag_completeness / unresolved_steps / evidence_reconciliation：DAG 完全性、blocked ステップ、失敗/stale evidence |
 | `test_chain_smoke.py` | 判定器 → 再試行フィードバック → goal loop → 完了ゲートの統合スモーク（stub 補助 LLM） |
@@ -299,7 +299,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 - **アイドル検出は助言的。** sweeper は `stale_detected_at` / `stale_child_session_key` を `wait_json` に刻みますが、古い `waiting` flow を自動で失敗させることはありません。人間かモデルがマーカーに基づいて行動する必要があります。
 - **継続性はチャネル依存。** `build_continuity_prompt` は channel id と chat id の両方を必要とするため、チャネルバインディングのないセッションは継続性ブロックを受け取りません。ストレージはディスク上のキー別 JSON であり、データベースではありません。
 - **アクティブ flow スキャンが 3 重複。** `prompt_builder._build_taskflow_block`、`summarization._get_taskflow_context_sync`、`session_continuity._get_active_taskflow_ids_sync` が同じクエリを独立実装しています；同期を保つ必要があります。
-- **レジストリ規模は 95。** 設定レジストリは 95 個の feature オブジェクト（エージェント側 62 + インフラ側 33）を保持します；インフラ側の契約テストはそのうち 21 個（GATEWAY + 20 のデータ駆動ケース）をカバーし、`DESKTOP_AGENT`、`MODEL_PRICING`、`HTTP_CLIENT`、`FILE_BROWSER`、`TRAJECTORY`、`SESSION_DIRS`、`WEB_SEARCH_CONFIG`、`MODEL_DOWNLOADS`、`LOCAL_DAEMONS`、`LOGS`、`WS_RATE_LIMIT`、`WASM_PLUGINS` を省いています（既定値は専用のテストまたは各 feature のテストスイートがカバーします）。
+- **レジストリ規模は 94。** 設定レジストリは 94 個の feature オブジェクト（エージェント側 61 + インフラ側 33）を保持します；インフラ側の契約テストはそのうち 21 個（GATEWAY + 20 のデータ駆動ケース）をカバーし、`DESKTOP_AGENT`、`MODEL_PRICING`、`HTTP_CLIENT`、`FILE_BROWSER`、`TRAJECTORY`、`SESSION_DIRS`、`WEB_SEARCH_CONFIG`、`MODEL_DOWNLOADS`、`LOCAL_DAEMONS`、`LOGS`、`WS_RATE_LIMIT`、`WASM_PLUGINS` を省いています（既定値は専用のテストまたは各 feature のテストスイートがカバーします）。
 - **パッケージ再エクスポートの欠落。** `agent/tools/taskflow/__init__.py` は 11 個の名前しか再エクスポートしません；`taskflow(action="dispatch")` と `taskflow(action="wait_all")` は `build_taskflow_tools()` 経由で到達できますが、パッケージ `__all__` から漏れています。
 - **TaskFlow ブロックは LLM プロンプト専用。** LLM 失敗時に使われる決定論的フォールバック要約は `## Current TaskFlow State` を含みません。
 - **トークン会計は呼び出し側提供。** コストは `taskflow(action="resume")` が `token_usage` 辞書を受け取ったときだけ計算されます；無しで注入されたステップはゼロトークン・ゼロコストに貢献します。

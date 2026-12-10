@@ -18,10 +18,11 @@ import pytest
 
 import importlib
 
-from agent.tools.taskflow import build_legacy_taskflow_tools, step_judge
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
+from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import (
+from agent.tools.taskflow.self_eval import (
     SelfEvalResult,
     judge_step_self_eval,
     _parse_self_eval_response,
@@ -35,6 +36,7 @@ pytestmark = [pytest.mark.unit]
 # Import the MODULES (package attributes are @tool StructuredTool objects).
 dispatch_module = importlib.import_module("agent.tools.taskflow.tools._dispatch")
 resume_module = importlib.import_module("agent.tools.taskflow.tools.taskflow_resume")
+self_eval_module = importlib.import_module("agent.tools.taskflow.self_eval")
 
 
 def _tools() -> dict:
@@ -55,17 +57,18 @@ def _patch_self_eval(monkeypatch, scores) -> list[dict]:
     sequence = list(scores)
     seen: list[dict] = []
 
-    async def _fake(
-        step_task, criteria, result_text, evidence_summary=None, structured_result=None
-    ):
+    async def _fake(step_task, criteria, result_text, verification=None, structured_result=None):
         seen.append({"task": step_task, "criteria": criteria, "result": result_text})
         value = sequence.pop(0) if sequence else 0
         if isinstance(value, SelfEvalResult):
             return value
         return SelfEvalResult(int(value), "scored", "do better")
 
+    async def _no_verification(_step):
+        return None
+
     monkeypatch.setattr(resume_module, "judge_step_self_eval", _fake)
-    monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
+    monkeypatch.setattr(resume_module, "_verification_for_step", _no_verification)
     return seen
 
 
@@ -103,7 +106,7 @@ async def test_self_eval_llm_call(monkeypatch: pytest.MonkeyPatch):
             recorder.append(messages)
             return Response()
 
-    monkeypatch.setattr(step_judge, "build_taskflow_llm", lambda temperature=None: LLM())
+    monkeypatch.setattr(self_eval_module, "build_taskflow_llm", lambda temperature=None: LLM())
     result = await judge_step_self_eval("task", "criteria", "result text")
     assert result.score == 8
     system_prompt = recorder[0][0]["content"].lower()
@@ -115,7 +118,7 @@ async def test_self_eval_llm_outage(monkeypatch: pytest.MonkeyPatch):
     def boom(temperature=None):
         raise RuntimeError("provider down")
 
-    monkeypatch.setattr(step_judge, "build_taskflow_llm", boom)
+    monkeypatch.setattr(self_eval_module, "build_taskflow_llm", boom)
     result = await judge_step_self_eval("task", "criteria", "result")
     assert result.score is None
 
@@ -224,25 +227,18 @@ async def test_outage_blocks_by_default(isolated_db: Path, monkeypatch: pytest.M
 
 
 @pytest.mark.asyncio
-async def test_default_binary_judge_untouched(isolated_db: Path, monkeypatch: pytest.MonkeyPatch):
-    """A step WITHOUT self_evaluate still uses judge_step_result (binary)."""
+async def test_default_binary_judge_untouched(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
+):
+    """A step WITHOUT self_evaluate consumes the child's persisted verdict."""
     monkeypatch.setattr(
         dispatch_module, "dispatch_child", _key_dispatch(["agent:main:subagent:child-1"])
     )
-
-    async def binary_judge(*a, **k):
-        return __import__(
-            "agent.tools.taskflow.step_judge", fromlist=["JudgeResult", "StepVerdict"]
-        ).JudgeResult(
-            __import__(
-                "agent.tools.taskflow.step_judge", fromlist=["StepVerdict"]
-            ).StepVerdict.PASS,
-            "binary pass",
-            "",
-        )
-
-    monkeypatch.setattr(resume_module, "judge_step_result", binary_judge)
-    monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
+    seed_child_verdict(
+        "agent:main:subagent:child-1",
+        CompletionVerdict.DONE.value,
+        feedback="binary pass",
+    )
     tools = _tools()
     await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-bin", description="bin"

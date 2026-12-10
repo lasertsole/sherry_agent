@@ -2,16 +2,16 @@
 
 [English](README.md) · [中文](README.zh.md) · [한국어](README.ko.md) · **日本語**
 
-> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、補助 LLM の StepJudge、`taskflow(action="finish")` の dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — と、それらの優先順位。
+> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、CompletionJudge（廃止されたステップ判定器を置き換える統一完了ゲート）、`taskflow(action="finish")` の dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — と、それらの優先順位。
 
 申告は事実ではありません。子サブエージェントが「完了しました」と言っても、意味があるかどうかを決めるのはエンジンです。境界ごとに二つのレベルで判定します：
 
 | レベル | 問い | ゲート |
 | :--- | :--- | :--- |
-| **ステップ**（`taskflow(action="resume")`） | この結果は呼び出し側の要求を満たしたか？ | 宣言された `step_outcome` → Tier 1 スキーマ → 失敗分類器 → Tier 2 StepJudge |
+| **ステップ**（`taskflow(action="resume")`） | この結果は呼び出し側の要求を満たしたか？ | 宣言された `step_outcome` → Tier 1 スキーマ → 失敗分類器 → Tier 2 CompletionJudge |
 | **フロー**（`taskflow(action="finish")`） | この DAG は本当に完成したか？ | A DAG 完全性 → B 未解決ステップ → C エビデンス → E 目標判定 |
 
-**ソースコード:** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/taskflow/step_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/step_judge.py`、`config/features/agent_side/goal_gate.py`。以下の定数・判定・拒否文言はすべてこのコードに対して検証済みです。
+**ソースコード:** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/subagent/spawn/completion_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/completion_judge.py`、`config/features/agent_side/goal_gate.py`。以下の定数・判定・拒否文言はすべてこのコードに対して検証済みです。
 
 ## 優先順位（覚えるべき唯一の規則）
 
@@ -37,23 +37,23 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 - **形は生成時にも拘束されます。** ステップが `response_schema` を宣言すると、子エージェントは LangChain の `response_format` 付きで構築されます（生の schema は `AutoStrategy` に解決され、プロバイダーが対応していればネイティブな構造化出力、なければ構造化出力ツール呼び出しになります）。明らかな不一致はこの検証器ではなくモデルの側で止まり、schema 本文は子の system prompt にプロンプトレベルのフォールバックとして残り、この Tier 1 チェックは第二の網として残ります — プロバイダーのエッジケースや構造化出力ツールを呼ばないモデルは、ここで捕まります。`sessions_spawn` は同じ `output_schema` フィールドを公開するので、ツール駆動の子も同様に拘束できます。構造化出力が拒否されると**段階的に降格**します：レベル 0（既定）は schema を LangChain に渡し、その戦略を名指す 400 でレベル 1（子が自分で `response_format={"type":"json_object"}` を送り、schema はプロンプトに残して結果をローカル検証）へ、さらに失敗するとレベル 2（レベル 1 + 思考オフ）へ下がります。段階は `(provider, model)` ごとに `src/data/subagent_model_caps.json` へ永続化され、再試行クロックを持ちます。24 時間 → 48 時間 → 7 日で 1 段階戻り、spawn 成功時にその下位レベルが確定します。一時的な 429 / レート制限 / タイムアウト / 接続エラーでは降格しません。システム設定 → モデル設定で一覧表示・消去できます。
 - **一致**は `structured_result` + `schema_validated=true` を保存し、Tier 2 へ進みます。構造だけで内容が正しいことは決して証明されません — これが第二層の存在理由そのものです。
 
-### Tier 2 — 意味論（補助 LLM）
+### Tier 2 — CompletionJudge（統一完了ゲート）
 
-ステップに `judge_criteria`（または旧フィールド `validation_criteria`）があると、`judge_step_result`（`step_judge.py`、temperature 0）が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、三つの判定のいずれかを返します：
+CompletionJudge は今やすべてのサブエージェントの統一完了ゲートです。古い `judge_step_result` / `step_judge.py` のステップ単位 LLM は削除されました。まず決定的な handoff 事実確認と四项チェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。それ以外では temperature 0 の補助 LLM が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます：
 
 | 判定 | 効果 |
 | :--- | :--- |
-| **`pass`** | ステップを `done` にし、依存先を解放します |
-| **`retry`** | 共有の `_retry` シームで再ディスパッチし、ステップ自身の `retry_count` 予算（`STEP_JUDGE["max_retries"]`、既定 2）を再利用、判定器の指針を `## Previous Attempt Feedback` として代替タスクに付加します（`with_judge_feedback`）。予算を使い切るとステップは `blocked` になります |
-| **`block`** | 判定器の理由付きでステップを `blocked` にします（呼び出し側の判断：修正・その枝の取消・再計画） |
+| **`done`** | ステップを `done` にし、依存先を解放します |
+| **`failed`** | 共有の `_retry` シームで再ディスパッチし、判定器の `judge_feedback` を `## Previous Attempt Feedback` として代替タスクに付加します（`with_judge_feedback`）。`retry_count` が `COMPLETION_JUDGE["max_retries"]`（既定 2）に達するまで続き、予算を使い切るとステップは `blocked` になります |
+| **`continue` / `drifted` / 欠落** | `COMPLETION_JUDGE["on_judge_error"]` に従います（既定 `block`；`pass` は旧版のフェイルオープン）——ブロックされたステップは判定器の理由を記録し、呼び出し側が修正・その枝の取消・再計画を行います |
 
 挙動を変える細部：
 
-- **エビデンス要約が同乗します。** `STEP_JUDGE["evidence_aware"]`（既定オン）なら、プロンプトはそのフローの `collect_evidence_summary` を運びます — 子が記録した検証行と、そこから導出される陳腐性です（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照）。
-- **常にフェイルオープン。** モデルエラーやパース不能な応答は `pass` に降格します：到達不能な判定器が進行を妨げることはありません。代償は明示的で、判定はベストエフォートであり、基準の充足がハード保証になることはありません。
-- **確定したステップだけ。** 判定器はステップが実際に確定したときに走ります（`redispatched_key is None`）。リトライポリシーで再ディスパッチされたステップは基準を保持したまま、最終の resume で判定されます。
+- **決定的チェックが先に走ります。** `verify_step_evidence` は handoff 宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響を照合します。これらはモデル意見ではなく事実です。CompletionJudge は証跡台帳を**消費しません** — その人間可読なトレイルは Gate C の照合専用です（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照）。
+- **モデルエラー時だけフェイルオープン。** モデルエラーやパース不能な応答は判定器内部で `done` に降格します。ステップゲートでは欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従い、決定的な硬い矛盾だけが `failed` を生みます。
+- **確定したステップだけ。** ゲート判定はステップが実際に確定したときに消費されます（`redispatched_key is None`）。リトライポリシーで再ディスパッチされたステップは基準を保持したまま、最終の resume で判定されます。
 - **`taskflow(action="resume")` に `validation_criteria` を渡すと**その呼び出しの保存値を**上書き**します — 子が実際に何をしたかに基づいて締めたり正したりするためです。
-- **結果テキストの予算。** `STEP_JUDGE["max_result_chars"]`（8000）が判定プロンプトの見る範囲を定めます。
+- **結果テキストの予算。** `COMPLETION_JUDGE["max_result_chars"]`（8000）が判定プロンプトの見る範囲を定めます。
 
 ### そして：`done` は「設定されたゲートを通過した」という意味
 
@@ -76,7 +76,7 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 
 このページが持つのは TaskFlow のゲートです。「申告は事実ではない」という規則は他所でも繰り返され、それぞれの場所に記録されています：
 
-- **[エビデンス台帳](../gates/evidence-ledger/README.ja.md)** — 記録された検証トレイル。その要約は `evidence_reconciliation` の入力であり、StepJudge プロンプトのエビデンス節でもあります。
+- **[エビデンス台帳](../gates/evidence-ledger/README.ja.md)** — 記録された検証トレイル。その要約は `evidence_reconciliation` の入力です。CompletionJudge はそれを消費せず、決定的チェックは `verify_step_evidence` を通じて行います。
 - **[サブエージェント完了ゲート](../../subagent/README.ja.md)** — 子レベルの層：CompletionJudge ゴールループ（DONE / CONTINUE、`COMPLETION_JUDGE["goal_max_turns"]` で有界。子の台帳が通過済みで陳腐化していない行を示すときは最初の呼び出しをスキップ）と完了 drain のプログラム的ゲート（`SubagentCompletionDrainMiddleware`、親側）。
 - **[TodoList 強制層](../todolist/enforcement/README.ja.md)** — 計画側：E1–E7 強制層（ターン終了時の継続ゲートとその予算を含む）。
 - **ループ防止** — [wiki/loop-prevention](../../loop-prevention/README.ja.md) が各ガードの高度マトリクス（ターン／ステップ／サブエージェント／パイプライン）と層ごとのフェイルオープン方針をまとめています。
@@ -85,13 +85,13 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 
 | ノブ | 既定 | 効果 |
 | :--- | :--- | :--- |
-| `STEP_JUDGE["max_retries"]` | 2 | 判定器が費やせる `retry` 判定数（ステップ自身の `retry_count` 予算） |
-| `STEP_JUDGE["max_result_chars"]` | 8000 | 判定プロンプトの結果テキスト窓 |
-| `STEP_JUDGE["evidence_aware"]` | True | エビデンス要約を判定プロンプトに含めるか |
+| `COMPLETION_JUDGE["max_retries"]` | 2 | TaskFlow resume がステップをブロックする前に `failed` 判定を再試行する回数 |
+| `COMPLETION_JUDGE["max_result_chars"]` | 8000 | 判定プロンプトの結果テキスト窓 |
+| `COMPLETION_JUDGE["on_judge_error"]` | `block` | 欠落 / `continue` / `drifted` 判定を resume がどう扱うか（`pass` = 旧版のフェイルオープン） |
 | `GOAL_GATE["enabled"]` | True | goal_satisfaction のマスタースイッチ |
 | `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction が走る最小フロー規模 |
 | `GOAL_GATE["max_result_chars"]` | 4000 | 目標判定プロンプトの結果ごとの窓 |
 
 ## テスト
 
-`tests/agent/tools/taskflow/` がこの層を固定します：`test_validation.py`（基準の保存、判定、上書き、フェイルオープン）、`test_step_judge.py`（解析、判定の正規化、プロンプト組み立て）、`test_resume_with_judge.py`（resume と判定：pass / retry / block、リトライフィードバック注入、予算枯渇）、`test_finish_gate.py`（ゲート dag_completeness / unresolved_steps / evidence_reconciliation）、`test_retry_policy.py`（分類と再ディスパッチ）、`test_expectation_closure.py`（期待→実績の閉ループ規則）、`test_chain_smoke.py`（判定 → リトライフィードバック → ゴールループ → 完了ゲートをスタブ補助 LLM に対して通すスモーク）。
+`tests/agent/tools/taskflow/` がこの層を固定します：`test_validation.py`（基準の保存、判定、上書き、フェイルオープン）、`test_evidence_collector.py`（決定的 handoff / データソース / カバー / 境界チェック）、`test_completion_judge.py`（判定解析、硬矛盾 FAILED、プロンプト組み立て）、`test_resume_with_judge.py`（resume と判定：done / failed、リトライフィードバック注入、予算枯渇）、`test_finish_gate.py`（ゲート dag_completeness / unresolved_steps / evidence_reconciliation）、`test_retry_policy.py`（分類と再ディスパッチ）、`test_expectation_closure.py`（期待→実績の閉ループ規則）、`test_chain_smoke.py`（判定 → リトライフィードバック → ゴールループ → 完了ゲートをスタブ補助 LLM に対して通すスモーク）。

@@ -2,16 +2,16 @@
 
 **English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the auxiliary-LLM StepJudge, and `taskflow(action="finish")`'s dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — plus the precedence between them.
+> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the CompletionJudge (the unified gate that replaced the retired step judge), and `taskflow(action="finish")`'s dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — plus the precedence between them.
 
 A claim is not a fact. A child subagent says "done"; the engine has to decide whether that means anything. Two levels of decision, one per boundary:
 
 | Level | Question | Gates |
 | :--- | :--- | :--- |
-| **Step** (`taskflow(action="resume")`) | Did this result satisfy what the caller asked for? | declared `step_outcome` → Tier 1 schema → failure classifier → Tier 2 StepJudge |
+| **Step** (`taskflow(action="resume")`) | Did this result satisfy what the caller asked for? | declared `step_outcome` → Tier 1 schema → failure classifier → Tier 2 CompletionJudge |
 | **Flow** (`taskflow(action="finish")`) | Is this DAG actually finished? | A DAG completeness → B unresolved steps → C evidence → E goal judge |
 
-**Source of truth:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/taskflow/step_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/step_judge.py`, `config/features/agent_side/goal_gate.py`. Every constant, verdict and rejection text below was verified against that code.
+**Source of truth:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/goal_gate.py`. Every constant, verdict and rejection text below was verified against that code.
 
 ## Precedence (the one rule to remember)
 
@@ -37,23 +37,23 @@ When the step declares `response_schema`, the result is parsed (`structured_resu
 - **The shape is also enforced at generation time.** When a step declares `response_schema`, the child agent is built with LangChain's `response_format` (a raw schema resolves to `AutoStrategy`: the provider's native structured output where supported, else a structured-output tool call), so obvious misses are stopped at the model instead of at this validator. The schema text stays in the child's system prompt as the prompt-level fallback, and this Tier-1 check stays as the second net — a provider edge case or a model that never calls the structured-output tool still gets caught here. `sessions_spawn` exposes the same `output_schema` field, so a tool-driven child can be constrained the same way. A rejected structured-output request DEGRADES instead of failing: level 0 (default) hands the schema to LangChain; a 400 naming the strategy escalates to level 1 (the child sends `response_format={"type":"json_object"}` itself, keeps the schema in its prompt, and the result is validated locally); a further error escalates to level 2 (level 1 plus thinking OFF). The rung is persisted per `(provider, model)` in `src/data/subagent_model_caps.json` with a re-probe clock: it decays one rung after 24 h → 48 h → 7 d, a successful spawn commits the decayed rung, and transient 429/rate-limit/timeout/connection errors never degrade a model. Menu → System Config → Model Config lists and clears the labels.
 - **A pass** stores `structured_result` + `schema_validated=true` and continues to Tier 2. Structure alone never proves the content is right — that is the whole reason the second tier exists.
 
-### Tier 2 — semantics (TaskFlow decision LLM)
+### Tier 2 — CompletionJudge (unified completion gate)
 
-With `judge_criteria` (or the legacy `validation_criteria`) on the step, `judge_step_result` (`step_judge.py`, temperature 0) reviews the result — the validated `structured_result` when there is one, else the result text — and returns one of three verdicts:
+CompletionJudge is now the single completion gate for every subagent; the old `judge_step_result` / `step_judge.py` step-level LLM is gone. It first runs deterministic handoff fact checks and four checks (`evidence_collector.py::verify_step_evidence` — declared files against shadow-git dirty paths, declared data sources against trajectory tool calls, `expected_evidence_chain` coverage, and `allowed_paths` edit bounds / unexpected side effects). A hard factual contradiction returns `FAILED` with feedback **without calling the LLM**. Otherwise an auxiliary LLM at temperature 0 reviews the result — the validated `structured_result` when there is one, else the result text — and returns a semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model that emits it is defensively coerced to `done`). For a criteria-bearing step, `taskflow(action="resume")` reads `run.completion.judge_verdict` / `judge_feedback`:
 
 | Verdict | Effect |
 | :--- | :--- |
-| **`pass`** | the step is marked `done` and its dependents unlock |
-| **`retry`** | the step is re-dispatched through the shared `_retry` seam, reusing the step's own `retry_count` budget (`STEP_JUDGE["max_retries"]`, default 2), with the judge's guidance appended to the replacement task as `## Previous Attempt Feedback` (`with_judge_feedback`). An exhausted budget marks the step `blocked` |
-| **`block`** | the step is marked `blocked` with the judge's reason (a decision for the caller: fix, cancel that branch, or replan) |
+| **`done`** | the step is marked `done` and its dependents unlock |
+| **`failed`** | the step is re-dispatched through the shared `_retry` seam with the judge's `judge_feedback` appended as `## Previous Attempt Feedback` (`with_judge_feedback`), while its `retry_count` is below `COMPLETION_JUDGE["max_retries"]` (default 2); an exhausted budget marks the step `blocked` |
+| **`continue` / `drifted` / missing** | follows `COMPLETION_JUDGE["on_judge_error"]` (`block` by default; `pass` is the legacy fail-open) — a blocked step records the judge's reason for the caller to fix, cancel that branch, or replan |
 
 Details that change behaviour:
 
-- **The evidence summary rides along.** With `STEP_JUDGE["evidence_aware"]` (default on) the prompt carries `collect_evidence_summary` for the flow — the child's recorded verification rows and their derived staleness (see [Evidence Ledger](../gates/evidence-ledger/README.md)).
-- **Fail-open, always.** A model error or an unparseable response degrades to `pass`: an unreachable judge never blocks progress. The trade is explicit — the verdict is best-effort, so criteria compliance is never a hard guarantee.
-- **Settled steps only.** The judge runs when the step is actually settled (`redispatched_key is None`); a step re-dispatched under the retry policy keeps its criteria stored and is judged on the eventual resume.
+- **Deterministic checks come first.** `verify_step_evidence` checks handoff-declared files against shadow-git dirty paths, declared data sources against trajectory tool calls, `expected_evidence_chain` coverage, and `allowed_paths` edit bounds / unexpected side effects; these are facts, not model opinions. CompletionJudge does **not** consume the evidence ledger — that human-readable trail is reserved for Gate C's reconciliation (see [Evidence Ledger](../gates/evidence-ledger/README.md)).
+- **Fail-open on model error only.** A model error or an unparseable response degrades to `done` inside the judge. At the step gate a missing / `continue` / `drifted` verdict follows `COMPLETION_JUDGE["on_judge_error"]` (`block` by default); only a deterministic hard contradiction yields `failed`.
+- **Settled steps only.** The gate verdict is consumed when the step is actually settled (`redispatched_key is None`); a step re-dispatched under the retry policy keeps its criteria stored and is judged on the eventual resume.
 - **Passing `validation_criteria` to `taskflow(action="resume")` overrides** the stored value for that call — e.g. to tighten or correct it based on what the child actually did.
-- **Result-text budget.** `STEP_JUDGE["max_result_chars"]` (8000) bounds what the judge prompt sees.
+- **Result-text budget.** `COMPLETION_JUDGE["max_result_chars"]` (8000) bounds what the judge prompt sees.
 
 ### Then: `done` means "the configured gates passed"
 
@@ -76,7 +76,7 @@ A step's `done` never means "the work is right" by itself. With **no** expectati
 
 This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs elsewhere, documented where it lives:
 
-- **[Evidence Ledger](../gates/evidence-ledger/README.md)** — the recorded verification trail; its summary is `evidence_reconciliation`'s input *and* the StepJudge prompt's evidence section.
+- **[Evidence Ledger](../gates/evidence-ledger/README.md)** — the recorded verification trail; its summary is `evidence_reconciliation`'s input. CompletionJudge does not consume it — its deterministic checks run through `verify_step_evidence` instead.
 - **[Subagent completion gates](../../subagent/README.md)** — the per-child layers: the CompletionJudge goal loop (DONE / CONTINUE, bounded by `COMPLETION_JUDGE["goal_max_turns"]`, with the first call skipped when the child's ledger already shows a passing non-stale row) and the completion-drain programmatic gate (`SubagentCompletionDrainMiddleware`, parent-side).
 - **[TodoList Enforcement](../todolist/enforcement/README.md)** — the plan side: the E1–E7 enforcement layers, including the turn-end continuation gate and its budget.
 - **Loop prevention** — [wiki/loop-prevention](../../loop-prevention/README.md) collects the guards' altitude matrix (turn / step / subagent / pipeline) with the fail-open policy per layer.
@@ -85,13 +85,13 @@ This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs 
 
 | Knob | Default | Effect |
 | :--- | :--- | :--- |
-| `STEP_JUDGE["max_retries"]` | 2 | `retry` verdicts the judge may spend (the step's own `retry_count` budget) |
-| `STEP_JUDGE["max_result_chars"]` | 8000 | result-text window in the judge prompt |
-| `STEP_JUDGE["evidence_aware"]` | True | include the evidence summary in the judge prompt |
+| `COMPLETION_JUDGE["max_retries"]` | 2 | `failed` verdicts retried by TaskFlow resume before the step is blocked |
+| `COMPLETION_JUDGE["max_result_chars"]` | 8000 | result-text window in the judge prompt |
+| `COMPLETION_JUDGE["on_judge_error"]` | `block` | how resume treats a missing / `continue` / `drifted` verdict (`pass` = legacy fail-open) |
 | `GOAL_GATE["enabled"]` | True | master switch for goal_satisfaction |
 | `GOAL_GATE["min_steps"]` | 3 | smallest flow goal_satisfaction runs for |
 | `GOAL_GATE["max_result_chars"]` | 4000 | per-result window in the goal judge's prompt |
 
 ## Testing
 
-`tests/agent/tools/taskflow/` pins the layer: `test_validation.py` (criteria storage, verdicts, override, fail-open), `test_step_judge.py` (parsing, verdict coercion, prompt assembly), `test_resume_with_judge.py` (resume + judge: pass / retry / block, retry-feedback injection, budget exhaustion), `test_finish_gate.py` (gates dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py` (classification + re-dispatch), `test_expectation_closure.py` (the expectation→actual closure rules) and `test_chain_smoke.py` (judge → retry feedback → goal loop → finish gate against a stub auxiliary LLM).
+`tests/agent/tools/taskflow/` pins the layer: `test_validation.py` (criteria storage, verdicts, override, fail-open), `test_evidence_collector.py` (deterministic handoff / data-source / coverage / boundary checks), `test_completion_judge.py` (verdict parsing, hard-contradiction FAILED, prompt assembly), `test_resume_with_judge.py` (resume + judge: done / failed, retry-feedback injection, budget exhaustion), `test_finish_gate.py` (gates dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py` (classification + re-dispatch), `test_expectation_closure.py` (the expectation→actual closure rules) and `test_chain_smoke.py` (judge → retry feedback → goal loop → finish gate against a stub auxiliary LLM).

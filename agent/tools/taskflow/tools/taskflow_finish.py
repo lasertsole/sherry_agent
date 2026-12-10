@@ -28,6 +28,7 @@ from ..progress_push import push_taskflow_progress
 from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError
 from config.features import GOAL_GATE, TASKFLOW_INFRA
 from agent.tools.pub_base import SessionId
+from agent.tools.pub_base.evidence_ledger import EvidenceLedger
 from ._shared import (
     conflict_error,
     detached_child_keys,
@@ -143,7 +144,7 @@ class _EvidenceReconciliationOutcome(NamedTuple):
 async def _evidence_reconciliation_gate(
     flow: dict, steps: list[dict]
 ) -> _EvidenceReconciliationOutcome:
-    """Judge the flow's aggregated evidence; no evidence rows means pass.
+    """Reconcile handoff claims against evidence, then check evidence state.
 
     The gate reads ONE flow's rows by ``flow_id``. A step child is stamped at
     spawn; during this finish call the creator session is temporarily stamped
@@ -165,6 +166,7 @@ async def _evidence_reconciliation_gate(
     flow_id = str(flow.get("flow_id") or "")
     keys = [str(step.get("child_session_key") or "") for step in steps]
     keys.append(creator_key)
+    evidence_rows: list[dict] = []
 
     previous_flow_id = ""
     if creator_key and flow_id:
@@ -201,6 +203,10 @@ async def _evidence_reconciliation_gate(
                 # the creator) is the only way to see evidence that still exists;
                 # it never widens to the whole session beyond those keys.
                 evidence = collect_evidence_summary(session_keys=keys)
+            evidence_rows = EvidenceLedger.read_for_flow(flow_id)
+            if not evidence_rows:
+                grouped = EvidenceLedger.read_for_keys(keys)
+                evidence_rows = [row for key in keys for row in grouped.get(key, [])]
         except Exception as exc:  # noqa: BLE001 - unavailable is recorded, not ignored
             detail = f"{type(exc).__name__}: {exc}"[:300]
             logger.warning("TaskFlow evidence gate unavailable (rejecting the finish): {}", detail)
@@ -220,6 +226,44 @@ async def _evidence_reconciliation_gate(
                 state_register_mem.set_state(creator_key, StateKey.FLOW_ID, previous_flow_id)
             else:
                 state_register_mem.delete_state(creator_key, StateKey.FLOW_ID)
+
+    # Deterministic handoff <-> evidence reconciliation. A claim that a
+    # verification command passed while the ledger records FAIL is a hard
+    # contradiction; a claim with no matching row is only a warning (command
+    # spellings differ), preserving "no evidence = pass" for silent children.
+    from agent.tools.subagent.registry.queries import get_run_by_child_session_key
+
+    from ..evidence_collector import (
+        find_matching_evidence,
+        verification_claims_from_handoff,
+    )
+
+    claims: list[str] = []
+    for step in steps:
+        child_key = str(step.get("child_session_key") or "")
+        run = get_run_by_child_session_key(child_key) if child_key else None
+        handoff = run.completion.handoff if run is not None else None
+        claims.extend(verification_claims_from_handoff(handoff))
+    contradictions: list[str] = []
+    unverified: list[str] = []
+    for claim in claims:
+        matched = find_matching_evidence(claim, evidence_rows)
+        if matched is None:
+            unverified.append(claim)
+        elif str(matched.get("status") or "") == "failed":
+            contradictions.append(
+                f"handoff claims '{claim}' passed but evidence shows FAIL: "
+                f"`{matched.get('command') or ''}`"
+            )
+    if unverified:
+        logger.warning("TaskFlow finish: unverified handoff claims: {}", unverified)
+    if contradictions:
+        return _EvidenceReconciliationOutcome(
+            error=(
+                "Error: Finish gate rejected: handoff contradicts evidence:\n"
+                + "\n".join(contradictions)
+            )
+        )
 
     if not evidence:
         return _EvidenceReconciliationOutcome()

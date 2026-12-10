@@ -1,19 +1,16 @@
-"""LLM-based completion judge for subagent runs (goal loop).
+"""Completion judge for subagent runs: deterministic facts + LLM semantics.
 
-Inspired by hermes-agent's goal loop: after a subagent's turn, an auxiliary LLM
-evaluates whether the work is truly done. A CONTINUE verdict carries a
-continuation prompt that is injected as the subagent's next human turn, and the
-run continues until the judge returns DONE or the turn budget is spent.
+This judge replaces the old StepJudge. It evaluates every spawned subagent
+BEFORE ``complete_subagent_run()`` finalizes it, using:
 
-Unlike the TaskFlow step judge (``agent/tools/taskflow/step_judge.py``), which
-judges one step result AFTER ``taskflow_resume`` injects it, this judge
-evaluates the whole subagent run BEFORE ``complete_subagent_run()`` finalizes it.
+- deterministic handoff fact checks (shadow git + trajectory) produced by
+  ``agent.tools.taskflow.evidence_collector.verify_step_evidence``;
+- the step's validation criteria when present;
+- an auxiliary LLM at temperature 0 for the semantic verdict.
 
-Design principles:
-- Fail-open: any judge failure (model error, unparseable response) degrades to
-  DONE so a subagent is never trapped in the goal loop by the judge itself.
-- Auxiliary LLM at temperature 0 for deterministic verdicts.
-- Evidence-aware: the judge is shown the verification-evidence summary.
+A hard factual contradiction yields FAILED with reusable feedback. Model and
+parse failures still fail open to DONE so a judge outage cannot trap a child in
+the goal loop.
 """
 
 from __future__ import annotations
@@ -26,9 +23,23 @@ from typing import Any, NamedTuple
 import json_repair
 from loguru import logger
 
-from models import build_auxiliary_llm
+from models import build_auxiliary_llm as _build_auxiliary_llm_default
 
 from pub.func.message.text_limits import MAX_INLINE_TEXT_CHARS
+
+# Keep the module-level name so tests can patch either this symbol or the one
+# on ``models``. Resolve it at call time: conftest stubs installed after this
+# module was first imported must not fall through to the real local model.
+build_auxiliary_llm = _build_auxiliary_llm_default
+
+
+def _resolve_auxiliary_llm_factory():
+    """Return the active auxiliary-LLM factory, honouring late monkeypatches."""
+    from models import build_auxiliary_llm as models_factory
+
+    if build_auxiliary_llm is not _build_auxiliary_llm_default:
+        return build_auxiliary_llm
+    return models_factory
 
 
 class CompletionVerdict(StrEnum):
@@ -37,6 +48,9 @@ class CompletionVerdict(StrEnum):
     DONE = "done"
     CONTINUE = "continue"
     DRIFTED = "drifted"
+    #: A deterministic fact check contradicted the handoff. TaskFlow resume
+    #: turns this into a retried step instead of a penalty-free success.
+    FAILED = "failed"
 
 
 class CompletionJudgeResult(NamedTuple):
@@ -48,6 +62,8 @@ class CompletionJudgeResult(NamedTuple):
     # Only populated on DRIFTED: a one-paragraph directive that refocuses the
     # subagent on the original task and its acceptance criteria.
     drift_correction: str = ""
+    # Populated on FAILED: deterministic facts TaskFlow can feed to a retry.
+    feedback: str = ""
 
 
 COMPLETION_JUDGE_SYSTEM_PROMPT = """\
@@ -56,7 +72,8 @@ completed its assigned task. You receive:
 
 1. The task description (what was asked of the subagent)
 2. The subagent's most recent response (what it produced)
-3. Verification evidence status (test/lint/build pass-fail if available)
+3. The handoff's self-reported steps and the deterministic verification results
+4. Validation criteria when the step declared them
 
 Decide one of three verdicts:
 
@@ -75,7 +92,11 @@ DRIFTED — the recent work is UNRELATED to the original task:
 - The agent is working on something that does not serve the original task
 - The agent has veered off into refactoring/fixing unrelated code
 - Preparatory work (reading files, understanding code) is ALIGNED, not DRIFTED
-- When acceptance criteria are shown, compare against them explicitly
+- When validation criteria are shown, compare against them explicitly
+
+Do NOT return FAILED: hard factual contradictions are decided deterministically
+before you are called. Weigh advisory gaps yourself, but never claim a missing
+verification was present.
 
 Reply ONLY with a single JSON object on one line:
 {"verdict": "done", "reason": "<one sentence>"}
@@ -83,7 +104,9 @@ Reply ONLY with a single JSON object on one line:
 {"verdict": "drifted", "reason": "<one sentence>", "drift_correction": "<one paragraph: tell the subagent to refocus on the original task>"}
 """
 
-_VERDICT_PATTERN = re.compile(r'"(?:verdict)"\s*:\s*"(done|continue|drifted)"', re.IGNORECASE)
+_VERDICT_PATTERN = re.compile(
+    r'"(?:verdict)"\s*:\s*"(done|continue|drifted|failed)"', re.IGNORECASE
+)
 
 # Truncate the child's answer so a pathologically long one cannot blow the judge's context window.
 _MAX_RESPONSE_CHARS = MAX_INLINE_TEXT_CHARS
@@ -143,18 +166,21 @@ def _clip_response_for_judge(text: str, limit: int) -> str:
 def _build_completion_prompt(
     task_text: str,
     last_response: str,
-    evidence_summary: str | None,
+    verification: dict | None = None,
+    criteria: list[str] | None = None,
     acceptance: list[str] | None = None,
 ) -> str:
     """Build the user prompt for the completion judge."""
+    from agent.tools.taskflow.evidence_collector import format_verification_for_prompt
+
     parts = [f"## Task\n{task_text}", f"## Subagent Response\n{last_response}"]
-    if evidence_summary:
-        parts.append(f"## Verification Evidence\n{evidence_summary}")
-    else:
-        parts.append("## Verification Evidence\n(none recorded)")
+    if criteria:
+        items = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(criteria))
+        parts.append(f"## Validation Criteria\n{items}")
     if acceptance:
-        items = "\n".join(f"{i + 1}. {a}" for i, a in enumerate(acceptance))
+        items = "\n".join(f"{i + 1}. {item}" for i, item in enumerate(acceptance))
         parts.append(f"## Acceptance Criteria (assess alignment)\n{items}")
+    parts.append(format_verification_for_prompt(verification))
     parts.append("## Your Verdict")
     return "\n\n".join(parts)
 
@@ -202,7 +228,11 @@ def _parse_completion_response(raw: str) -> CompletionJudgeResult:
                 else ""
             )
             return CompletionJudgeResult(
-                verdict, str(data.get("reason") or ""), continuation, drift_correction
+                verdict,
+                str(data.get("reason") or ""),
+                continuation,
+                drift_correction,
+                str(data.get("feedback") or "") if verdict is CompletionVerdict.FAILED else "",
             )
 
     match = _VERDICT_PATTERN.search(raw)
@@ -218,26 +248,40 @@ def _parse_completion_response(raw: str) -> CompletionJudgeResult:
 async def judge_completion(
     task_text: str,
     last_response: str,
-    evidence_summary: str | None = None,
     max_chars: int | None = None,
+    verification: dict | None = None,
+    criteria: list[str] | None = None,
     acceptance: list[str] | None = None,
 ) -> CompletionJudgeResult:
     """Judge whether a subagent run is complete.
 
-    Fail-open: any error (model failure, unparseable output) degrades to DONE so
-    the judge can never trap a subagent in a goal loop. ``max_chars`` follows
-    the run's serving-model output budget; ``None`` keeps the inline default.
-    ``acceptance`` are the task's normative clauses, shown to the judge so it
-    can distinguish aligned work from drift.
+    Hard contradictions from ``verification`` are decided before the LLM call:
+    they produce FAILED with feedback for TaskFlow's retry path. Soft gaps are
+    shown to the model as advisory context. Model/parse failures fail open to
+    DONE so a judge outage cannot trap a child in the goal loop.
     """
+    hard_failures = list((verification or {}).get("hard_failures") or [])
+    if hard_failures:
+        feedback = "Handoff contradicts verified facts:\n" + "\n".join(
+            f"- {failure}" for failure in hard_failures
+        )
+        return CompletionJudgeResult(
+            CompletionVerdict.FAILED,
+            "handoff fact check failed",
+            "",
+            "",
+            feedback,
+        )
+
     prompt = _build_completion_prompt(
         task_text,
         _clip_response_for_judge(last_response or "", max_chars or _MAX_RESPONSE_CHARS),
-        evidence_summary,
+        verification,
+        criteria,
         acceptance,
     )
     try:
-        llm = build_auxiliary_llm(temperature=0)
+        llm = _resolve_auxiliary_llm_factory()(temperature=0)
         response = await llm.ainvoke(
             [
                 {"role": "system", "content": COMPLETION_JUDGE_SYSTEM_PROMPT},
@@ -245,7 +289,14 @@ async def judge_completion(
             ]
         )
         raw = response.content if hasattr(response, "content") else str(response)
-        return _parse_completion_response(str(raw))
+        result = _parse_completion_response(str(raw))
+        # Defensive: the model prompt forbids FAILED, but a repaired response
+        # could still emit it. Only deterministic checks may issue FAILED.
+        if result.verdict is CompletionVerdict.FAILED:
+            return result._replace(
+                verdict=CompletionVerdict.DONE, reason="judge ignored FAILED ban"
+            )
+        return result
     except Exception as exc:  # noqa: BLE001 - the fail-open boundary of this judge
         logger.warning("CompletionJudge failed, failing open as DONE: {}", exc)
         return CompletionJudgeResult(CompletionVerdict.DONE, f"judge error (fail-open): {exc}", "")

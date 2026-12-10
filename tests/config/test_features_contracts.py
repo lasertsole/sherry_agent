@@ -235,6 +235,10 @@ BROWSER_AGENT_ROWS: list[tuple[str, object, type]] = [
 COMPLETION_JUDGE_ROWS: list[tuple[str, object, type]] = [
     ("enabled", True, bool),
     ("goal_max_turns", 5, int),
+    ("fact_check", True, bool),
+    ("max_retries", 2, int),
+    ("max_result_chars", 8000, int),
+    ("on_judge_error", "block", str),
 ]
 
 TASKFLOW_INFRA_ROWS: list[tuple[str, object, type]] = [

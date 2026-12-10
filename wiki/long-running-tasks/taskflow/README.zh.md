@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus、StepStatus 枚举，TERMINAL_STATUSES，TABLE_NAME
 
-├── step_judge.py            # StepJudge —— 辅助 LLM 判别器（pass/retry/block）
+├── self_eval.py             # 可选 1–10 打分自评（不是完成判官）
 
-├── evidence_collector.py    # 为判别器提示词渲染会话/流证据摘要
+├── evidence_collector.py    # 确定性 handoff 事实核实 + 证据摘要
 
 ├── registry/
 
@@ -703,7 +703,7 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-该标志存储在步骤上，因此 `taskflow(action="dispatch")`、StepJudge 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
+该标志存储在步骤上，因此 `taskflow(action="dispatch")`、CompletionJudge 的 `failed` 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
 
 
 

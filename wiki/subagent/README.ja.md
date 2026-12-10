@@ -4,7 +4,7 @@
 
 > 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md) の設計レイヤの姉妹編です。後者はランタイムと API のリファレンス——spawn パイプラインの各フェーズ、レジストリ状態機械、announce 配信、ツール schema、完全な設定表——です。本ページはロールモデル、spawn 権限ガード、四層の完了ゲートスタックの背後にある設計不変条件を述べ、各層が受け入れる失敗モードを明示します。
 
-事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/step_judge.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
+事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
 
@@ -210,11 +210,11 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 | # | 層 | ゲート | 必要な入力 | フェイルオープン時の挙動 |
 |---|----|--------|------------|--------------------------|
 | 1 | 子実行 | 完了判定器 + goal loop（`spawn/completion_judge.py`） | タスク、最新応答、証跡サマリ；予算 `goal_max_turns`（既定 `5`） | モデルエラー / 解析不能 → `done` |
-| 2 | ステップ | TaskFlow ステップ判定器（`agent/tools/taskflow/step_judge.py`） | ステップの `judge_criteria`（旧 `validation_criteria`）（無ければ判定器を呼ばない） | モデルエラー / 解析不能 → `pass` |
+| 2 | ステップ | CompletionJudge の統一完了ゲート（`spawn/completion_judge.py`）+ 決定的 handoff 事実確認（`evidence_collector.py::verify_step_evidence`） | ステップの `judge_criteria` / `validation_criteria`（基準を持つステップは `run.completion.judge_verdict` / `judge_feedback` を読む） | 判定欠落 / `continue` / `drifted` → `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）；モデルが `failed` を返しても防御的に `done` へフォールバック |
 | 3 | フロー | `taskflow(action="finish")` のゲート dag_completeness / unresolved_steps / evidence_reconciliation（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状態とフロー証跡 | 台帳が読めない → 通す |
 | 4 | 親ターン | 完了 drain のプログラム的ゲート（`agent/middlewares/subagent_completion_drain/`） | セッションの検証証跡サマリ | 参照失敗 → ゲートを省略 |
 
-**第 2 層——ステップ判定器。** `taskflow(action="resume")` が子結果を注入した後、`judge_criteria`（旧 `validation_criteria`） を持つステップは `PASS` / `RETRY` / `BLOCK` と判定されます。`RETRY` はステップのリトライ回数が `STEP_JUDGE["max_retries"]`（既定 `2`）未満なら判定器のフィードバック付きで再ディスパッチし、予算を使い切るとステップをブロックします。判定基準は判定器の入力でありスイッチではありません——基準を持たないステップが判定器に送られることはありません。
+**第 2 層——CompletionJudge。** 独立したステップ単位の LLM 判定器はもう存在しません。CompletionJudge はすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と四项チェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を行い、その後オプションの補助 LLM による意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を出します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。`taskflow(action="resume")` が子結果を注入した後、基準を持つステップは `run.completion.judge_verdict` / `judge_feedback` を読みます：`done` は通過、`failed` はフィードバック付きで再ディスパッチし、リトライ回数が `COMPLETION_JUDGE["max_retries"]`（既定 `2`）に達するとブロック、欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従います。CompletionJudge は証跡台帳を**消費しません**——その照合は Gate C の役割です。
 
 **第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `GOAL_GATE["min_steps"]` 以上のときだけ走るオプトインの goal_satisfaction 目標判定）。
 
@@ -222,13 +222,13 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 **再起動の意味論。** 再起動を越えて生き残るタスクは無いため、ディスクから復元された RUNNING run は `pause_reason=process_restart` 付きの TIMEOUT として終端化されます（RUNNING のままにすると、すべての生存判定が子を生きていると信じます）。また、永続化された単調タイムスタンプは復元点へ再基準化されます——前のプロセスの値は数時間前にも未来にも読め、各期限判定を静かに無効化していたためです。配信は PENDING のまま残り、sweeper の未配信走査が告知するので、所有する step は DISPATCHED のまま留まらず結果を知ります。INTERRUPTED の run を kill した場合も、ここでセッション単位のガード状態を解放します：`finally` でそれを行う生きた子エージェントはもう存在しません。
 
-解析された否定的判定は常にブロックします：フェイルオープンが覆うのはモデルエラー、解析不能な出力、利用不能な参照であり、実際の `RETRY`、`BLOCK`、失敗した証跡行ではありません。ゲート内部の詳細（ブレーカー閾値、announce 再試行、証跡台帳）は[暴走ループ防止 README](../loop-prevention/README.ja.md) と[長期タスク README](../long-running-tasks/README.ja.md) にあります。
+解析された否定的判定は常にブロックします：フェイルオープンが覆うのはモデルエラー、解析不能な出力、利用不能な参照であり、実際の `failed` 判定や失敗した証跡行ではありません。ゲート内部の詳細（ブレーカー閾値、announce 再試行、証跡台帳）は[暴走ループ防止 README](../loop-prevention/README.ja.md) と[長期タスク README](../long-running-tasks/README.ja.md) にあります。
 
 ## 🔗 他サブシステムとの関係
 
 | サブシステム | この境界を越えるもの | 詳細 |
 |--------------|----------------------|------|
-| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [長期タスク](../long-running-tasks/README.ja.md) |
+| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [長期タスク](../long-running-tasks/README.ja.md) |
 | 暴走ループ防止 | 完了ゲート、判定器予算、drain と announce の再試行挙動 | [暴走ループ防止](../loop-prevention/README.ja.md) |
 | コンテキストエンジン | MesMemory に永続化されるのは完了キャリアのみ；子のトランスクリプトは checkpoint のみ | [Context Engine README](../../context_engine/README.ja.md) |
 | ランタイムレーン | `SUBAGENT` レーンが同時子実行を制限；超過 spawn は `PENDING` で待機 | [暴走ループ防止](../loop-prevention/README.ja.md) |
@@ -245,7 +245,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 | `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop のターン予算（最初のターンを含む） |
 | spawn ごとの `goal_max_turns` | `sessions_spawn` パラメータ | `None` → 設定値 | 単一 spawn の予算を上書き |
 | spawn ごとの `run_timeout_seconds` | `sessions_spawn` パラメータ / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 実行**とそのサブツリー**のウォールクロック上限：実行に凍結され、子孫は親の残り予算で上限化（1 秒の即時失敗フロア）；OK 以外で終わった親は生存中の子孫をカスケード kill |
-| `max_retries` | `config/features/agent_side/step_judge.py` | `2` | ステップがブロックされるまでの `RETRY` 回数 |
+| `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume がステップをブロックする前に `FAILED` 判定を再試行する回数 |
 | `default_functional_role` | `SubagentConfig` | `"general"` | ヒントも `agent_id` 一致も解決しない場合のフォールバック |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | 任意のロール上書きを置くワークスペースディレクトリ |
 | `max_spawn_depth` | `SubagentConfig` | `2` | ロールが `LEAF` に反転する深度（ハード上限 `2`） |
@@ -264,13 +264,13 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 | 機能ロールの封じ込め | `tests/agent/tools/subagent/test_spawn_role_containment.py` |
 | 完了判定器と drain | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/subagent/test_completion_drain.py` |
 | 親ターンゲート | `tests/agent/middlewares/test_completion_drain_gate.py` |
-| ステップ判定器 | `tests/agent/tools/taskflow/test_step_judge.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
+| 完了判定器 / ステップ証跡 | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/taskflow/test_evidence_collector.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
 | フローゲート | `tests/agent/tools/taskflow/test_finish_gate.py` |
 | 合成集約 | `tests/agent/tools/taskflow/test_synthesize.py`、`tests/agent/tools/taskflow/test_synthesize_e2e.py` |
 
 ## ⚠️ 限界
 
-- すべての判定器は設計上フェイルオープンです：到達不能または解析不能な判定器は `done` / `pass` として確定します。可用性が厳格さに優先します——詰まった判定器が実行を閉じ込めてはなりません。
+- CompletionJudge は判定器内部で設計上フェイルオープンです：到達不能または解析不能なモデルは `done` として確定します。TaskFlow のステップゲートでは、判定の欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従い、決定的な硬い矛盾だけが `failed` を生みます。モデル呼び出しの可用性が厳格さに優先します——詰まった判定器が実行を閉じ込めてはなりません。
 - `goal_max_turns` が `1` の子は単一ターンとなり、その spawn では完了判定器が呼ばれません。
 - 呼び出し時の権限ガードが支えるのは `sessions_spawn` です；`sessions_yield` は組み立て時の剥がしのみに依存します。
 - 親ターンゲートは構造化台帳ではなく、テキストの証跡サマリとその `FAIL` / `[stale]` マーカーに基づいて推論します。

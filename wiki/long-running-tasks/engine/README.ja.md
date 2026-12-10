@@ -65,7 +65,7 @@ blocked ──(依存満足)──▶ ready ──(ディスパッチ)──▶ 
 
 | ステータス | 意味 | 設定主体 |
 | :--- | :--- | :--- |
-| `blocked` | 子が進めない：少なくとも 1 つの `depends_on` が `done` でない（子は生成されない）、**または** step の結果が証明されていない（`step_outcome="blocked"` / StepJudge BLOCK）。下流は blocked のまま | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
+| `blocked` | 子が進めない：少なくとも 1 つの `depends_on` が `done` でない（子は生成されない）、**または** step の結果が証明されていない（`step_outcome="blocked"` / CompletionJudge の `failed` 判定）。下流は blocked のまま | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
 | `ready` | すべての依存が満たされ、ディスパッチ待ち | 登録時、または再開後の `unlock_dependents` |
 | `dispatched` | 分離された子セッションが生成され、`child_session_key` と `dispatched_at` を記録 | `taskflow(action="run_task")` / `taskflow(action="dispatch")` |
 | `done` | `taskflow(action="resume")` によって結果が注入された | `taskflow(action="resume")` |
@@ -90,7 +90,7 @@ blocked ──(依存満足)──▶ ready ──(ディスパッチ)──▶ 
 | `taskflow(action="dispatch")` | 複数の準備完了ステップをオール・オア・ナッシングで一括ディスパッチ |
 | `taskflow(action="update_steps")` | steps リストを全置換（追加/削除/並べ替え/task・depends_on の書き換え；dispatched/done の安全規則；孤児 child 警告） |
 | `taskflow(action="wait_all")` | flow スコープの有界ポーリングでディスパッチ済みステップの確定を待つ（ポリシー付き確定ステップを自動再試行） |
-| `taskflow(action="resume")` | 子の結果を冪等に注入し、後続をアンロックし、トークンを集計（失敗認識の再試行 + ステップ判定器） |
+| `taskflow(action="resume")` | 子の結果を冪等に注入し、後続をアンロックし、トークンを集計（失敗認識の再試行 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 理由付きで flow を `waiting` に停める |
 | `taskflow_inspect(action="summary")` | 読み取り専用の再読込（競合後の再読込にも使う） |
 | `taskflow_inspect(action="progress")` | 人間可読な進捗/完了レポート |
@@ -120,7 +120,7 @@ async def taskflow_run_task(
 
 ステップは `taskflow(action="run_task")` で `aggregate_deps=true` を指定（ステップの `aggregate_deps` フィールドとして保存）して依存結果の集約を有効化できます。ディスパッチ時に `_shared.build_task_with_dep_results(step, steps, results)` がタスク本文へ `## Upstream Results` ブロックを追記します。`depends_on` 順に依存ごとの `### <dep_id>` セクションを生成し、依存の `child_session_key` を flow の `{child_session_key, result, result_hash}` レコードに照合して結果を取得します。記録済み結果のない依存は例外ではなく `no result recorded` プレースホルダを出力します。
 
-このフラグは **オプトイン**です。指定しなければディスパッチされるタスクは従来のプレーンテキストとバイト単位で同一で、保存済みの `step["task"]` は決して書き換えられません。すべての再ディスパッチ経路は安定した依存結果から集約を再導出するため、一括ディスパッチ、StepJudge リトライ、再試行ポリシー経路（`taskflow(action="resume")` + `taskflow(action="wait_all")`）はいずれも同じ集約テキストを再現します。
+このフラグは **オプトイン**です。指定しなければディスパッチされるタスクは従来のプレーンテキストとバイト単位で同一で、保存済みの `step["task"]` は決して書き換えられません。すべての再ディスパッチ経路は安定した依存結果から集約を再導出するため、一括ディスパッチ、CompletionJudge の `failed` リトライ、再試行ポリシー経路（`taskflow(action="resume")` + `taskflow(action="wait_all")`）はいずれも同じ集約テキストを再現します。
 
 ### 更新——`taskflow(action="update_steps")` の全置換
 
@@ -281,7 +281,7 @@ async def taskflow_run_task(
 ) -> str
 ```
 
-`taskflow(action="run_task")` は空白除去後に非空の `validation_criteria` をステップへ保存します（`blocked` と `dispatched` の両書き込み経路）。再開時、基準を持つステップは補助 LLM のステップ判定器（`agent/tools/taskflow/step_judge.py`、`pass` / `retry` / `block`、フェイルオープン）が審査します。ゲートのスタック全体——失敗分類器、Tier 1 スキーマゲート、判定器の予算とエビデンスを考慮したプロンプト、`step_outcome` の優先順位、そして `done` が実際に意味するもの——は[判定ゲート](../gates/README.ja.md)にまとめています。
+`taskflow(action="run_task")` は空白除去後に非空の `validation_criteria` をステップへ保存します（`blocked` と `dispatched` の両書き込み経路）。再開時、基準を持つステップは CompletionJudge 判定を消費します（`run.completion.judge_verdict` / `judge_feedback`）：`done` は通過、`failed` は `COMPLETION_JUDGE["max_retries"]` まで再試行、欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]` に従います。独立したステップ単位 LLM 判定器はもうありません。ゲートのスタック全体——失敗分類器、Tier 1 スキーマゲート、決定的 `verify_step_evidence` チェック、`step_outcome` の優先順位、そして `done` が実際に意味するもの——は[判定ゲート](../gates/README.ja.md)にまとめています。
 
 
 ## 📊 進捗レポート

@@ -2,10 +2,11 @@
 
 Exercises ``_shared.build_task_with_dep_results`` through the REAL tools:
 taskflow_run_task's immediate dispatch, taskflow_dispatch's batch path, the
-StepJudge RETRY re-dispatch and the retry-policy re-dispatch paths
+CompletionJudge FAILED re-dispatch and the retry-policy re-dispatch paths
 (taskflow_resume + taskflow_wait_all). The dispatch seam
-(``_dispatch.dispatch_child``), the StepJudge and wait_all's registry seam are
-monkeypatched; the real spawn pipeline and LLM are never touched.
+(``_dispatch.dispatch_child``), the child run's persisted judge verdict and
+wait_all's registry seam are faked; the real spawn pipeline and LLM are never
+touched.
 
 Regression invariant: without ``aggregate_deps`` the dispatched task text is
 byte-identical to the legacy plain task (the aggregation is opt-in only), and
@@ -22,10 +23,10 @@ from pathlib import Path
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
 
 pytestmark = [pytest.mark.unit]
 
@@ -35,7 +36,6 @@ _CRITERIA = "output must contain PASS"
 _HEADER = "## Upstream Results"
 
 dispatch_module = sys.modules["agent.tools.taskflow.tools._dispatch"]
-resume_module = sys.modules["agent.tools.taskflow.tools.taskflow_resume"]
 wait_module = importlib.import_module("agent.tools.taskflow.tools.taskflow_wait_all")
 
 
@@ -207,28 +207,19 @@ async def test_default_off_dispatch_is_unchanged(isolated_db: Path, monkeypatch)
 
 
 # ---------------------------------------------------------------------------
-# StepJudge RETRY: the replacement child re-derives the SAME aggregation
+# CompletionJudge FAILED: the replacement child re-derives the SAME aggregation
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_step_judge_retry_reproduces_aggregation(isolated_db: Path, monkeypatch):
-    # Given a dispatched synthesis step whose judge returns RETRY
+async def test_completion_judge_failed_reproduces_aggregation(
+    isolated_db: Path, monkeypatch, seed_child_verdict
+):
+    # Given a dispatched synthesis step whose child persisted a FAILED verdict
     dep, record = _done_dep("step-1", "child-1", "FINDINGS-XYZ")
     fake = _DispatchRecorder("child-2", "child-3")
     monkeypatch.setattr(dispatch_module, "dispatch_child", fake)
-
-    async def _retry_judge(
-        step_task: str,
-        criteria: str | None,
-        result_text: str,
-        evidence_summary=None,
-        structured_result: dict | None = None,
-    ) -> JudgeResult:
-        return JudgeResult(StepVerdict.RETRY, "missing PASS", "emit the PASS token")
-
-    monkeypatch.setattr(resume_module, "judge_step_result", _retry_judge)
-    monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
+    seed_child_verdict("child-2", CompletionVerdict.FAILED.value, feedback="emit the PASS token")
 
     await _seed("flow-1", [dep], [record])
     await tool_coroutine(_tools()["taskflow_run_task"])(
@@ -250,7 +241,7 @@ async def test_step_judge_retry_reproduces_aggregation(isolated_db: Path, monkey
     )
 
     # Then the replacement task carries the same upstream result + the feedback...
-    assert "judge: RETRY" in out, out
+    assert "judge: FAILED RETRY" in out, out
     assert len(fake.calls) == 2
     assert "FINDINGS-XYZ" in fake.calls[1]
     assert _HEADER in fake.calls[1]

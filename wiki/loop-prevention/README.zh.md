@@ -210,17 +210,17 @@
 
 ## 🚦 完成门控：有界重试与已验证完成
 
-循环也可能来自*过早完成*或*无界重试*。四道质量门控补上了这个缺口，挂在 TaskFlow 与子 Agent 生命周期上；它们全部 fail-open，因此判别器缺失或探针不可读永远不会阻塞进展。
+循环也可能来自*过早完成*或*无界重试*。四道质量门控补上了这个缺口，挂在 TaskFlow 与子 Agent 生命周期上。判别器模型出错时在内部失败开放为 `done`，而 TaskFlow 步骤门上缺失 / `continue` / `drifted` 的判定按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理，因此真正的否定结果仍会阻塞进展。
 
-### 步骤级：`StepJudge` + 有界重试
+### 步骤级：CompletionJudge + 有界重试
 
-`agent/tools/taskflow/step_judge.py` 是一个温度 0 的辅助 LLM 判别器，按步骤的 `validation_criteria` 审查已派发步骤的结果，返回 `pass` / `retry` / `block`。仅当步骤携带验收标准（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置）时才启动，因此普通步骤不会为一次判别调用付费。
+独立的步骤级 LLM 判官（`agent/tools/taskflow/step_judge.py`）已删除。CompletionJudge 现在是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响），再由温度 0 的辅助 LLM 返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。它只对带判据的步骤启动（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置），这些步骤读取 `run.completion.judge_verdict` / `judge_feedback`。
 
-- `retry` 通过共享的 `_retry` 缝重新派发该步骤，复用步骤自身的 `retry_count` 预算（`STEP_JUDGE["max_retries"]`，默认 2），并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）把判别器的指引注入替换任务。预算耗尽则该步骤标记为 `blocked`。
-- `block` 以判别器的理由把该步骤标记为 `blocked`。
-- Fail-open：模型错误或响应无法解析时降级为 `pass`。
+- `failed` 通过共享的 `_retry` 缝重新派发该步骤，并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）注入判别器的反馈，直到步骤的 `retry_count` 达到 `COMPLETION_JUDGE["max_retries"]`（默认 2）；预算耗尽则把步骤标记为 `blocked`。
+- 缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]` 处理（默认 `block`；`pass` 是旧版 fail-open），以判别器的理由阻塞该步骤。
+- 模型出错或响应无法解析时，在判别器内部失败开放为 `done`；CompletionJudge 不消费证据账本（由 Gate C 对账）。
 
-`STEP_JUDGE`：`max_retries=2`、`max_result_chars=8000`、`evidence_aware=True`。
+`COMPLETION_JUDGE`：`enabled=True`、`goal_max_turns=5`、`fact_check=True`、`max_retries=2`、`max_result_chars=8000`、`on_judge_error="block"`。
 
 ### 子 Agent 级：完成判别器 + goal loop 预算
 

@@ -17,12 +17,13 @@ from typing import Any
 from langchain_core.tools import tool
 from loguru import logger
 
-from config.features import STEP_JUDGE, TASKFLOW_INFRA
+from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
+from agent.tools.subagent.registry.queries import get_run_by_child_session_key
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.subagent.swarm.collector import validate_structured_output
 from ..config import StepOutcome, StepStatus, TaskFlowStatus
-from ..evidence_collector import collect_evidence_summary
 from ..registry import store_sqlite
-from ..step_judge import StepVerdict, judge_step_result, judge_step_self_eval
+from ..self_eval import judge_step_self_eval
 from ..step_state import set_step_status
 from ._retry import (
     apply_redispatch,
@@ -81,6 +82,32 @@ def _self_eval_max_retries(step: dict) -> int:
         return min(20, max(0, int(raw)))
     except (TypeError, ValueError):
         return _SELF_EVAL_DEFAULT_MAX_RETRIES
+
+
+async def _verification_for_step(step: dict) -> dict | None:
+    """Recompute handoff fact checks for the opt-in self-eval path (fail-open)."""
+    if not COMPLETION_JUDGE["fact_check"]:
+        return None
+    child_key = str(step.get("child_session_key") or "")
+    if not child_key:
+        return None
+    try:
+        from config.path import resolve_default_project_dir
+
+        from ..evidence_collector import verify_step_evidence
+
+        run = get_run_by_child_session_key(child_key)
+        handoff = run.completion.handoff if run is not None else None
+        return await verify_step_evidence(
+            handoff,
+            step.get("expected_evidence_chain"),
+            step.get("allowed_paths"),
+            child_key,
+            resolve_default_project_dir(),
+        )
+    except Exception:
+        logger.debug("TaskFlow self-eval verification unavailable", exc_info=True)
+        return None
 
 
 async def _approve_and_redispatch(
@@ -564,15 +591,13 @@ async def taskflow_resume(
                 step_task=str(step.get("task") or ""),
                 criteria=judge_criteria_text or stored_criteria,
                 result_text=result,
-                evidence_summary=collect_evidence_summary(
-                    session_key=str(step.get("child_session_key") or "")
-                ),
+                verification=await _verification_for_step(step),
                 structured_result=parsed_result if schema_validated else None,
             )
             step["self_eval_score"] = self_eval.score
             if self_eval.score is None:
                 # An outage is never a passing score — treat like judge UNKNOWN.
-                if str(STEP_JUDGE.get("on_judge_error", "block")).lower() == "pass":
+                if str(COMPLETION_JUDGE.get("on_judge_error", "block")).lower() == "pass":
                     set_step_status(step, StepStatus.DONE)
                     judge_text = (
                         f"\n  judge: PASS (fail-open, self-eval unavailable): {self_eval.reason}"
@@ -632,17 +657,20 @@ async def taskflow_resume(
                     f"after {step_retry_count(step)} retries (max_retries={max_retries})"
                 )
         elif judge_criteria_text or stored_criteria:
-            judge_result = await judge_step_result(
-                step_task=str(step.get("task") or ""),
-                criteria=judge_criteria_text or stored_criteria,
-                result_text=result,
-                evidence_summary=collect_evidence_summary(
-                    session_key=str(step.get("child_session_key") or "")
-                ),
-                structured_result=parsed_result if schema_validated else None,
-            )
-            if judge_result.verdict == StepVerdict.RETRY:
-                if step_retry_count(step) < STEP_JUDGE["max_retries"]:
+            # StepJudge is gone: the child CompletionJudge already ran at spawn
+            # completion. Resume only consumes its persisted verdict/feedback.
+            child_key = str(step.get("child_session_key") or "")
+            run = get_run_by_child_session_key(child_key)
+            completion = run.completion if run is not None else None
+            raw_verdict = str(getattr(completion, "judge_verdict", None) or "").strip().lower()
+            judge_reason = str(getattr(completion, "judge_feedback", None) or "").strip()
+            judge_text = ""
+            feedback = judge_reason or "CompletionJudge reported a verified handoff contradiction"
+            if raw_verdict == CompletionVerdict.FAILED.value:
+                feedback = (
+                    judge_reason or "CompletionJudge reported a verified handoff contradiction"
+                )
+                if step_retry_count(step) < COMPLETION_JUDGE["max_retries"]:
                     requester_key = requester_key_for_retry(state, session_id)
                     try:
                         redispatched_key = await spawn_replacement(
@@ -653,7 +681,7 @@ async def taskflow_resume(
                                     steps,
                                     results,
                                 ),
-                                judge_result.feedback,
+                                feedback,
                             ),
                             requester_key,
                             **step_spawn_kwargs(step, flow_id=flow_id),
@@ -662,65 +690,52 @@ async def taskflow_resume(
                         set_step_status(
                             step,
                             StepStatus.BLOCKED,
-                            block_reason=f"StepJudge RETRY re-dispatch failed: {exc}",
+                            block_reason=f"CompletionJudge FAILED re-dispatch failed: {exc}",
                         )
                         judge_text = (
-                            f"\n  judge: RETRY re-dispatch failed ({type(exc).__name__}: {exc})"
+                            f"\n  judge: FAILED re-dispatch failed ({type(exc).__name__}: {exc})"
                         )
                     else:
                         retry_count_after = step_retry_count(step) + 1
                         apply_redispatch(step, redispatched_key, retry_count_after)
-                        step["judge_feedback"] = judge_result.feedback
+                        step["judge_feedback"] = feedback
                         judge_text = (
-                            f"\n  judge: RETRY ({retry_count_after}/"
-                            f"{STEP_JUDGE['max_retries']}), "
-                            f"child_session_key={redispatched_key}: {judge_result.reason}"
+                            f"\n  judge: FAILED RETRY ({retry_count_after}/"
+                            f"{COMPLETION_JUDGE['max_retries']}), "
+                            f"child_session_key={redispatched_key}: {feedback}"
                         )
                 else:
                     set_step_status(
                         step,
                         StepStatus.BLOCKED,
                         block_reason=(
-                            f"StepJudge RETRY budget exhausted (retry_count="
-                            f"{step_retry_count(step)}, max_retries={STEP_JUDGE['max_retries']}): "
-                            f"{judge_result.reason}"
+                            f"CompletionJudge FAILED retry budget exhausted (retry_count="
+                            f"{step_retry_count(step)}, max_retries={COMPLETION_JUDGE['max_retries']}): "
+                            f"{feedback}"
                         ),
                     )
-                    judge_text = f"\n  judge: BLOCKED retry budget exhausted: {judge_result.reason}"
-            elif judge_result.verdict == StepVerdict.BLOCK:
-                set_step_status(
-                    step,
-                    StepStatus.BLOCKED,
-                    block_reason=f"StepJudge blocked: {judge_result.reason}",
-                )
-                judge_text = f"\n  judge: BLOCKED {judge_result.reason}"
-            elif judge_result.verdict == StepVerdict.UNKNOWN:
-                # The judge itself failed (provider outage / unparseable output).
-                # A judge outage must never masquerade as a model-issued PASS:
-                # marking the step DONE would unlock dependents on an UNVERIFIED
-                # result. Safe default keeps the step non-terminal and visible;
-                # the legacy fail-open behaviour is opt-in via config.
-                if str(STEP_JUDGE.get("on_judge_error", "block")).lower() == "pass":
+                    judge_text = f"\n  judge: BLOCKED retry budget exhausted: {feedback}"
+            elif raw_verdict == CompletionVerdict.DONE.value:
+                set_step_status(step, StepStatus.DONE)
+                judge_text = f"\n  judge: PASS {judge_reason}"
+            else:
+                # CONTINUE/DRIFTED should have been settled in the goal loop; a
+                # missing verdict means the judge never ran. Treat it as an
+                # outage, never as a free PASS.
+                if str(COMPLETION_JUDGE.get("on_judge_error", "block")).lower() == "pass":
                     logger.warning(
-                        "TaskFlow step {}: judge unavailable, failing open to DONE by config",
+                        "TaskFlow step {}: CompletionJudge unavailable, failing open by config",
                         step_id,
                     )
                     set_step_status(step, StepStatus.DONE)
-                    judge_text = (
-                        f"\n  judge: PASS (fail-open, judge unavailable): {judge_result.reason}"
-                    )
+                    judge_text = f"\n  judge: PASS (fail-open, judge unavailable): {judge_reason}"
                 else:
                     set_step_status(
                         step,
                         StepStatus.BLOCKED,
-                        block_reason=f"StepJudge unavailable (unverified): {judge_result.reason}",
+                        block_reason=f"CompletionJudge unavailable (unverified): {judge_reason}",
                     )
-                    judge_text = (
-                        f"\n  judge: BLOCKED (unverified, judge outage): {judge_result.reason}"
-                    )
-            else:
-                set_step_status(step, StepStatus.DONE)
-                judge_text = f"\n  judge: PASS {judge_result.reason}"
+                    judge_text = f"\n  judge: BLOCKED (unverified, judge outage): {judge_reason}"
         else:
             set_step_status(step, StepStatus.DONE)
     newly_ready: list[str] = []

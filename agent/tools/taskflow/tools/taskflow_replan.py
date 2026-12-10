@@ -55,7 +55,9 @@ Return ONLY a JSON array of the new steps that should replace the non-done \
 part, in dependency order:
 
 [{"step_id": "step-3", "task": "...", "depends_on": ["step-1"], \
-"judge_criteria": "optional acceptance criteria", "response_schema": {optional JSON schema}}]
+"judge_criteria": "optional acceptance criteria", "response_schema": {optional JSON schema}, \
+"expected_evidence_chain": [{"id": "verify", "type": "verification", "target": "pytest -q", "depends_on": null}], \
+"allowed_paths": ["optional/project-relative-files-or-dirs"]}]
 
 Rules:
 * ``step_id`` must be unique. Reuse the id of a step you are replacing when it \
@@ -254,6 +256,18 @@ async def _taskflow_replan_async(
         ]
         if unknown:
             return f"Error: replanned step '{step_id}' depends on unknown step(s): {unknown}"
+        raw_chain = entry.get("expected_evidence_chain")
+        chain = (
+            [node for node in raw_chain if isinstance(node, dict)]
+            if isinstance(raw_chain, list)
+            else None
+        )
+        raw_allowed = entry.get("allowed_paths")
+        allowed_paths = (
+            [path.strip() for path in raw_allowed if isinstance(path, str) and path.strip()]
+            if isinstance(raw_allowed, list)
+            else None
+        )
         step = new_step(
             step_id,
             str(entry.get("task")).strip(),
@@ -261,6 +275,8 @@ async def _taskflow_replan_async(
             status=StepStatus.BLOCKED if deps else StepStatus.READY,
             response_schema=entry.get("response_schema"),
             judge_criteria=entry.get("judge_criteria"),
+            expected_evidence_chain=chain or None,
+            allowed_paths=allowed_paths or None,
         )
         new_steps.append(step)
 

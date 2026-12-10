@@ -538,7 +538,8 @@ Two OPTIONAL internal families are configured here too, both system-level (they
 are deliberately NOT part of the per-session agent config):
 
 - `TASKFLOW_LLM_*` — the TaskFlow decision model. It serves the four internal
-  calls `taskflow(action="plan")` / `taskflow(action="replan")` / `step_judge` / `taskflow(action="finish")`
+  calls `taskflow(action="plan")` / `taskflow(action="replan")` / the opt-in
+  1–10 `self_eval.judge_step_self_eval` / `taskflow(action="finish")`
   (temperature 0). Non-taskflow callers stay on auxiliary: the subagent
   completion judge, the spawn/steer branches and the skill review.
 - `COMPRESSION_LLM_*` — the summarization middleware's own model: the LLM
@@ -564,9 +565,9 @@ are deliberately NOT part of the per-session agent config):
   recorded as one `subagent_model` trajectory event, and
   `GET /sherry-config/model-roles` answers every judge/role's
   `{family, configured, local, source, effective_provider, effective_model,
-  max_output_tokens}` for the panel's inheritance labels. StepJudge stays on
-  `TASKFLOW_LLM_*`; the completion judge reuses `AUXILIARY_LLM_*` (no CJ_LLM
-  family) — making those two a different family from the executor is the
+  max_output_tokens}` for the panel's inheritance labels. The opt-in self-eval
+  stays on `TASKFLOW_LLM_*`; the CompletionJudge reuses `AUXILIARY_LLM_*` (no
+  CJ_LLM family) — making the judge a different family from the executor is the
   heterogeneous-judge setup, and the Model Config tab says so.
 
 Both are built by `models/LLMs/family_llm.py::build_family_llm` (exposed as
@@ -863,9 +864,9 @@ Four process-level lanes, each an `asyncio.Semaphore` + active/queued counters, 
 
 | File                          | Contents                                                                                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config/features/agent_side/` | 62 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, step_judge, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, ...) |
+| `config/features/agent_side/` | 61 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, ...) |
 | `config/features/infra_side/` | 33 per-object TypedDicts (gateway, auth, bus, http_upload, retry_backoff, server_http, ws_stream, input_queue, heartbeat, cron, skill_scanner, mes_memory, curator, web_search, model_pricing, model_downloads, local_daemons, ...)                         |
-| `config/features/__init__.py` | Aggregator — all 95 TypedDicts + instances re-exported                                                                                                                                                                      |
+| `config/features/__init__.py` | Aggregator — all 94 TypedDicts + instances re-exported                                                                                                                                                                      |
 | `config/path.py`              | All filesystem paths (ROOT_DIR, SKILLS_DIR, WORKSPACE_DIR, ...)                                                                                                                                                             |
 | `config/schema.py`            | Pydantic Config (SHERRY_ env prefix, mostly unused at runtime)                                                                                                                                                              |
 | `config/sherry_settings.py`   | sherry.jsonc loader (TOOL_CALL_TIMEOUT_MINUTES, LOG_LEVEL, curator._; LangSmith moved to `.network` / `config/network_settings.py`)                                                                                                                                          |
@@ -1271,7 +1272,7 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   The AI still supervises the exceptions — judge BLOCK, failures,
   planning and the final finish — instead of driving every step. A blocked step
   reaches every channel as `blocked`: `_try_auto_resume_taskflow` reads the
-  post-resume step state, remembers a StepJudge BLOCK / caller-declared blocked
+  post-resume step state, remembers a CompletionJudge `failed` / caller-declared blocked
   verdict, and the completion notice, third-path marker
   (`[subagent:{name} blocked]`) and sub→sub internal injection all use it (a
   BUDGET_EXHAUSTED goal loop maps there directly). The plan-continuation gate

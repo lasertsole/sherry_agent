@@ -29,7 +29,6 @@ __all__ = ["read_model_roles"]
 #: (role id, family prefix, fallback source). ``completion_judge`` reuses the
 #: auxiliary family by design (there is no CJ_LLM_* family).
 _ROLE_ROWS: tuple[tuple[str, str, str], ...] = (
-    ("step_judge", "TASKFLOW_LLM", "auxiliary"),
     ("completion_judge", "AUXILIARY_LLM", "auxiliary"),
     ("executor", "EXECUTOR_LLM", "role"),
     ("researcher", "RESEARCHER_LLM", "role"),

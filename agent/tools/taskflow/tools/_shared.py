@@ -265,6 +265,8 @@ _OPTIONAL_STEP_FIELDS: tuple[str, ...] = (
     "judge_criteria",  # semantic acceptance criteria for the LLM judge
     "judge_model",  # model override for that judge
     "validation_criteria",  # legacy text criteria (still judged when present)
+    "expected_evidence_chain",  # causal evidence contract checked by CompletionJudge
+    "allowed_paths",  # modification boundary checked by CompletionJudge
     # Execution metadata:
     "functional_role",  # sub-agent specialization
     "step_model",  # child model override
@@ -889,6 +891,56 @@ def validate_steps_list(steps: list) -> str | None:
             for dep in file_deps:
                 if not isinstance(dep, str) or not dep.strip():
                     return f"Error: step '{step_id}' has an invalid file_deps entry"
+        if "allowed_paths" in step:
+            allowed_paths = step["allowed_paths"]
+            if not isinstance(allowed_paths, list):
+                return f"Error: step '{step_id}' allowed_paths must be a list"
+            for path in allowed_paths:
+                if not isinstance(path, str) or not path.strip():
+                    return f"Error: step '{step_id}' has an invalid allowed_paths entry"
+        if "expected_evidence_chain" in step:
+            chain = step["expected_evidence_chain"]
+            if not isinstance(chain, list):
+                return f"Error: step '{step_id}' expected_evidence_chain must be a list"
+            chain_ids: set[str] = set()
+            allowed_types = {"data_source", "file_modification", "verification"}
+            for node_index, node in enumerate(chain):
+                if not isinstance(node, dict):
+                    return (
+                        f"Error: step '{step_id}' expected_evidence_chain[{node_index}] "
+                        "must be an object"
+                    )
+                node_id = str(node.get("id") or "").strip()
+                node_type = str(node.get("type") or "").strip()
+                target = str(node.get("target") or "").strip()
+                if not node_id:
+                    return (
+                        f"Error: step '{step_id}' expected_evidence_chain[{node_index}].id "
+                        "is required"
+                    )
+                if node_id in chain_ids:
+                    return f"Error: step '{step_id}' has duplicate evidence-chain id '{node_id}'"
+                chain_ids.add(node_id)
+                if node_type not in allowed_types:
+                    return (
+                        f"Error: step '{step_id}' evidence-chain node '{node_id}' has invalid "
+                        f"type {node_type!r}"
+                    )
+                if not target:
+                    return (
+                        f"Error: step '{step_id}' evidence-chain node '{node_id}' target "
+                        "is required"
+                    )
+            for node in chain:
+                depends_on = node.get("depends_on")
+                if depends_on is None:
+                    continue
+                dep_id = str(depends_on).strip()
+                if dep_id not in chain_ids:
+                    return (
+                        f"Error: step '{step_id}' evidence-chain node '{node.get('id')}' "
+                        f"depends_on unknown id '{dep_id}'"
+                    )
     for step in steps:
         step_id = str(step["step_id"]).strip()
         for dep in step.get("depends_on") or []:

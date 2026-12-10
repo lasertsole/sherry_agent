@@ -1,4 +1,9 @@
-"""taskflow_resume StepJudge integration + dispatch feedback injection."""
+"""taskflow_resume CompletionJudge-verdict integration + dispatch feedback injection.
+
+StepJudge is gone: a criteria-bearing step now consumes the verdict the child's
+CompletionJudge persisted at spawn completion (``completion.judge_verdict`` /
+``judge_feedback``). These tests seed that record directly.
+"""
 
 from __future__ import annotations
 from agent.tools.taskflow.tools._shared import tool_coroutine
@@ -8,13 +13,14 @@ from pathlib import Path
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
 
 _SESSION = "sess-1"
 _CRITERIA = "output must contain PASS and must not contain ERROR"
+_CHILD_1 = "agent:main:subagent:child-1"
 
 pytestmark = [pytest.mark.unit]
 
@@ -42,27 +48,11 @@ def _key_dispatch(keys: list[str], calls: list | None = None):
     return _dispatch
 
 
-def _patch_judge(
-    monkeypatch: pytest.MonkeyPatch,
-    verdict: StepVerdict,
-    *,
-    reason: str = "judged",
-    feedback: str = "",
-    seen_criteria: list | None = None,
-) -> None:
-    async def _fake(
-        step_task: str,
-        criteria: str | None,
-        result_text: str,
-        evidence_summary: str | None = None,
-        structured_result: dict | None = None,
-    ) -> JudgeResult:
-        if seen_criteria is not None:
-            seen_criteria.append((step_task, criteria, result_text))
-        return JudgeResult(verdict, reason, feedback)
-
-    monkeypatch.setattr(resume_module, "judge_step_result", _fake)
-    monkeypatch.setattr(resume_module, "collect_evidence_summary", lambda **_: None)
+def _seed_verdict(
+    seed_child_verdict, *, verdict=None, reason="judged", feedback="", child=_CHILD_1
+):
+    """Seed the child run whose persisted verdict resume will consume."""
+    seed_child_verdict(child, verdict, feedback=feedback or reason)
 
 
 async def _create_dispatched(tools: dict, flow_id: str, task: str = "write report") -> None:
@@ -82,21 +72,20 @@ async def _flow(flow_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# PASS -> done (legacy DONE semantics), dependents unlocked
+# DONE -> done (legacy PASS semantics), dependents unlocked
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_pass_marks_step_done_and_unlocks_dependents(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+async def test_done_marks_step_done_and_unlocks_dependents(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    seen: list = []
-    _patch_judge(monkeypatch, StepVerdict.PASS, reason="criteria met", seen_criteria=seen)
+    _seed_verdict(seed_child_verdict, verdict=CompletionVerdict.DONE.value, reason="criteria met")
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
     await tool_coroutine(tools["taskflow_run_task"])(
@@ -107,7 +96,7 @@ async def test_pass_marks_step_done_and_unlocks_dependents(
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="PASS token present",
     )
 
@@ -115,7 +104,6 @@ async def test_pass_marks_step_done_and_unlocks_dependents(
     assert "needs validation" not in out
     assert "⚠" not in out
     assert "unlocked=[step-2]" in out, out
-    assert seen[0][1] == _CRITERIA
 
     flow = await _flow("flow-1")
     # Two writes: the resume itself, then the failed-spawn marker for the
@@ -123,28 +111,29 @@ async def test_pass_marks_step_done_and_unlocks_dependents(
     # dispatch cannot spawn — the board must be able to name it as retryable).
     assert flow["expected_revision"] == before["expected_revision"] + 2
     assert flow["state"]["steps"][0]["status"] == StepStatus.DONE
+    assert flow["state"]["steps"][0]["validation_criteria"] == _CRITERIA
     assert flow["state"]["steps"][1]["status"] == StepStatus.READY
     assert flow["state"]["steps"][1].get("last_spawn_error")
 
 
 # ---------------------------------------------------------------------------
-# RETRY within budget -> re-dispatch via the existing _retry helpers
+# FAILED within budget -> re-dispatch via the existing _retry helpers
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_retry_redispatches_and_persists_feedback(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+async def test_failed_redispatches_and_persists_feedback(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     calls: list = []
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1", "agent:main:subagent:child-2"], calls),
+        _key_dispatch([_CHILD_1, "agent:main:subagent:child-2"], calls),
     )
-    _patch_judge(
-        monkeypatch,
-        StepVerdict.RETRY,
+    _seed_verdict(
+        seed_child_verdict,
+        verdict=CompletionVerdict.FAILED.value,
         reason="missing PASS token",
         feedback="emit the PASS token",
     )
@@ -155,11 +144,11 @@ async def test_retry_redispatches_and_persists_feedback(
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="no token",
     )
 
-    assert "judge: RETRY (1/2)" in out, out
+    assert "judge: FAILED RETRY (1/2)" in out, out
     assert len(calls) == 2  # run_task spawn + judge re-dispatch
     # The in-place re-dispatch must carry the judge's guidance: a step marked
     # DISPATCHED never goes through taskflow_dispatch again, so this is the only
@@ -178,26 +167,31 @@ async def test_retry_redispatches_and_persists_feedback(
 
 
 # ---------------------------------------------------------------------------
-# RETRY with the budget exhausted -> BLOCKED (fail-open to human review)
+# FAILED with the budget exhausted -> BLOCKED (fail-open to human review)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_retry_budget_exhausted_blocks_step(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+async def test_failed_budget_exhausted_blocks_step(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    _patch_judge(monkeypatch, StepVerdict.RETRY, reason="still wrong", feedback="try again")
+    _seed_verdict(
+        seed_child_verdict,
+        verdict=CompletionVerdict.FAILED.value,
+        reason="still wrong",
+        feedback="try again",
+    )
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
     flow = await _flow("flow-1")
     state = dict(flow["state"])
-    state["steps"][0]["retry_count"] = 2  # equal to STEP_JUDGE["max_retries"]
+    state["steps"][0]["retry_count"] = 2  # equal to COMPLETION_JUDGE["max_retries"]
     await store_sqlite.update_flow(
         "flow-1", flow["expected_revision"], session_id=_SESSION, state=state
     )
@@ -205,7 +199,7 @@ async def test_retry_budget_exhausted_blocks_step(
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="still no token",
     )
 
@@ -216,18 +210,20 @@ async def test_retry_budget_exhausted_blocks_step(
 
 
 # ---------------------------------------------------------------------------
-# BLOCK -> step blocked with a reason, persisted
+# Missing verdict (judge outage) -> blocked with a reason, persisted
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_block_marks_step_blocked(isolated_db: Path, monkeypatch: pytest.MonkeyPatch):
+async def test_missing_verdict_blocks_step(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
+):
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    _patch_judge(monkeypatch, StepVerdict.BLOCK, reason="dependency missing")
+    _seed_verdict(seed_child_verdict, verdict=None, reason="dependency missing")
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
@@ -235,38 +231,75 @@ async def test_block_marks_step_blocked(isolated_db: Path, monkeypatch: pytest.M
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="cannot proceed",
     )
 
-    assert "judge: BLOCKED dependency missing" in out, out
+    assert "judge: BLOCKED (unverified, judge outage)" in out, out
     flow = await _flow("flow-1")
     assert flow["expected_revision"] == before["expected_revision"] + 1
     step = flow["state"]["steps"][0]
     assert step["status"] == StepStatus.BLOCKED
-    assert step["block_reason"].startswith("StepJudge blocked:")
+    assert "unverified" in step["block_reason"]
 
 
 # ---------------------------------------------------------------------------
-# fail-open: judge unavailable -> PASS -> step done
+# CONTINUE/DRIFTED leftover verdict -> treated as an outage
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_judge_failure_fails_open_to_done(isolated_db: Path, monkeypatch: pytest.MonkeyPatch):
+async def test_unsettled_verdict_blocks_like_an_outage(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
+):
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    _patch_judge(monkeypatch, StepVerdict.PASS, reason="judge error (fail-open): boom")
+    _seed_verdict(
+        seed_child_verdict, verdict=CompletionVerdict.CONTINUE.value, reason="tests not run"
+    )
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
+        result="partial",
+    )
+
+    assert "judge: BLOCKED (unverified, judge outage)" in out, out
+    assert (await _flow("flow-1"))["state"]["steps"][0]["status"] == StepStatus.BLOCKED
+
+
+# ---------------------------------------------------------------------------
+# Judge outage already failed open inside the goal loop: DONE is persisted
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_judge_failure_fails_open_to_done(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
+):
+    monkeypatch.setattr(
+        dispatch_module,
+        "dispatch_child",
+        _key_dispatch([_CHILD_1]),
+    )
+    _seed_verdict(
+        seed_child_verdict,
+        verdict=CompletionVerdict.DONE.value,
+        reason="judge error (fail-open): boom",
+    )
+    tools = _tools()
+    await _create_dispatched(tools, "flow-1")
+
+    out = await tool_coroutine(tools["taskflow_resume"])(
+        session_id=_SESSION,
+        flow_id="flow-1",
+        child_session_key=_CHILD_1,
         result="whatever",
     )
 
@@ -276,7 +309,7 @@ async def test_judge_failure_fails_open_to_done(isolated_db: Path, monkeypatch: 
 
 
 # ---------------------------------------------------------------------------
-# no criteria -> judge is never consulted (legacy path preserved)
+# no criteria -> no verdict is consulted (legacy path preserved)
 # ---------------------------------------------------------------------------
 
 
@@ -285,13 +318,8 @@ async def test_no_criteria_skips_judge(isolated_db: Path, monkeypatch: pytest.Mo
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-
-    async def _boom(*args, **kwargs):
-        raise AssertionError("judge must not run without validation_criteria")
-
-    monkeypatch.setattr(resume_module, "judge_step_result", _boom)
     tools = _tools()
     await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="compat probe"
@@ -303,7 +331,7 @@ async def test_no_criteria_skips_judge(isolated_db: Path, monkeypatch: pytest.Mo
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="plain result",
     )
 
@@ -312,6 +340,7 @@ async def test_no_criteria_skips_judge(isolated_db: Path, monkeypatch: pytest.Mo
     assert "judge:" not in out
     step = (await _flow("flow-1"))["state"]["steps"][0]
     assert step["status"] == StepStatus.DONE
+    assert "judge_feedback" not in step
 
 
 # ---------------------------------------------------------------------------
@@ -363,21 +392,21 @@ async def test_dispatch_injects_and_clears_judge_feedback(
 
 
 # ---------------------------------------------------------------------------
-# UNKNOWN (judge outage) must not masquerade as PASS
+# Missing verdict (judge outage) must not masquerade as PASS
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_unknown_judge_blocks_step_and_keeps_dependents_locked(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+async def test_missing_verdict_blocks_and_keeps_dependents_locked(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     """Default: judge outage -> BLOCKED, never DONE -> no dependent unlock."""
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    _patch_judge(monkeypatch, StepVerdict.UNKNOWN, reason="judge error (outage): timeout")
+    _seed_verdict(seed_child_verdict, verdict=None, reason="judge error (outage): timeout")
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
     await tool_coroutine(tools["taskflow_run_task"])(
@@ -387,7 +416,7 @@ async def test_unknown_judge_blocks_step_and_keeps_dependents_locked(
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="unverified result",
     )
 
@@ -400,24 +429,24 @@ async def test_unknown_judge_blocks_step_and_keeps_dependents_locked(
 
 
 @pytest.mark.asyncio
-async def test_unknown_judge_fails_open_when_configured(
-    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+async def test_missing_verdict_fails_open_when_configured(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     """Legacy fail-open is preserved when explicitly opted in via config."""
     monkeypatch.setattr(
         dispatch_module,
         "dispatch_child",
-        _key_dispatch(["agent:main:subagent:child-1"]),
+        _key_dispatch([_CHILD_1]),
     )
-    _patch_judge(monkeypatch, StepVerdict.UNKNOWN, reason="judge error (outage): timeout")
-    monkeypatch.setitem(resume_module.STEP_JUDGE, "on_judge_error", "pass")
+    _seed_verdict(seed_child_verdict, verdict=None, reason="judge error (outage): timeout")
+    monkeypatch.setitem(resume_module.COMPLETION_JUDGE, "on_judge_error", "pass")
     tools = _tools()
     await _create_dispatched(tools, "flow-1")
 
     out = await tool_coroutine(tools["taskflow_resume"])(
         session_id=_SESSION,
         flow_id="flow-1",
-        child_session_key="agent:main:subagent:child-1",
+        child_session_key=_CHILD_1,
         result="unverified result",
     )
 

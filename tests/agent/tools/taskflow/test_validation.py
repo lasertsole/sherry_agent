@@ -1,10 +1,10 @@
 """Step result validation criteria plumbing.
 
 ``taskflow_run_task`` accepts natural-language ``validation_criteria`` and
-stores them on the step. ``taskflow_resume`` judges the injected result against
-those criteria with the auxiliary-LLM :mod:`step_judge` (PASS -> done, RETRY ->
-re-dispatch, BLOCK -> blocked). ``taskflow_summary`` surfaces the criteria so
-the verdict stays visible.
+stores them on the step. ``taskflow_resume`` consumes the persisted
+CompletionJudge verdict (DONE -> done, FAILED -> re-dispatch/block, missing ->
+block per ``on_judge_error``). ``taskflow_summary`` surfaces the criteria so the
+verdict stays visible.
 
 Backward compatibility is pinned: without criteria, every response keeps its
 legacy shape, no ``validation_criteria`` key is written to the step, and the
@@ -19,10 +19,10 @@ import sys
 
 import pytest
 
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
-from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
 from agent.tools.taskflow.tools._shared import step_status
 
 _SESSION = "sess-1"
@@ -30,7 +30,6 @@ _SESSION = "sess-1"
 pytestmark = [pytest.mark.unit]
 
 taskflow_dispatch_module = sys.modules["agent.tools.taskflow.tools._dispatch"]
-taskflow_resume_module = sys.modules["agent.tools.taskflow.tools.taskflow_resume"]
 
 _CRITERIA = "output must contain PASS and must not contain ERROR"
 
@@ -51,18 +50,9 @@ def _tools() -> dict:
     return {t.name: t for t in build_legacy_taskflow_tools()}
 
 
-def _patch_judge_pass(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def _judge(
-        step_task: str,
-        criteria: str | None,
-        result_text: str,
-        evidence_summary: str | None = None,
-        structured_result: dict | None = None,
-    ) -> JudgeResult:
-        return JudgeResult(StepVerdict.PASS, "criteria met", "")
-
-    monkeypatch.setattr(taskflow_resume_module, "judge_step_result", _judge)
-    monkeypatch.setattr(taskflow_resume_module, "collect_evidence_summary", lambda **_: None)
+def _seed_judge_done(seed_child_verdict, child_key: str = "agent:main:subagent:child-1") -> None:
+    """Seed the child run whose persisted DONE verdict resume will consume."""
+    seed_child_verdict(child_key, CompletionVerdict.DONE.value, feedback="criteria met")
 
 
 # ---------------------------------------------------------------------------
@@ -134,12 +124,12 @@ async def test_run_task_stores_validation_criteria_on_blocked_step(
 
 @pytest.mark.asyncio
 async def test_resume_judges_criteria_pass_and_marks_done(
-    isolated_db, monkeypatch: pytest.MonkeyPatch
+    isolated_db, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     monkeypatch.setattr(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
-    _patch_judge_pass(monkeypatch)
+    _seed_judge_done(seed_child_verdict)
     tools = _tools()
     await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="resume probe"
@@ -169,12 +159,12 @@ async def test_resume_judges_criteria_pass_and_marks_done(
 
 @pytest.mark.asyncio
 async def test_resume_accepts_criteria_param_for_dispatch_without_criteria(
-    isolated_db, monkeypatch: pytest.MonkeyPatch
+    isolated_db, monkeypatch: pytest.MonkeyPatch, seed_child_verdict
 ):
     monkeypatch.setattr(
         taskflow_dispatch_module, "dispatch_child", _fake_dispatch("agent:main:subagent:child-1")
     )
-    _patch_judge_pass(monkeypatch)
+    _seed_judge_done(seed_child_verdict)
     tools = _tools()
     await tool_coroutine(tools["taskflow_create"])(
         session_id=_SESSION, flow_id="flow-1", description="late criteria probe"

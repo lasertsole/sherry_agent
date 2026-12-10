@@ -50,6 +50,8 @@ async def taskflow_run_task(
     expected_params: dict | None = None,
     input_bindings: dict | None = None,
     file_deps: list[str] | None = None,
+    expected_evidence_chain: list[dict] | None = None,
+    allowed_paths: list[str] | None = None,
     judge_criteria: str | None = None,
     self_evaluate: bool | None = None,
     self_eval_min_score: int | None = None,
@@ -156,6 +158,8 @@ async def taskflow_run_task(
         "expected_params": expected_params,
         "input_bindings": input_bindings,
         "file_deps": file_deps,
+        "expected_evidence_chain": expected_evidence_chain,
+        "allowed_paths": allowed_paths,
         "judge_criteria": (judge_criteria or "").strip() or None,
         "self_evaluate": self_evaluate if self_evaluate is not None else None,
         "self_eval_min_score": self_eval_min_score,
@@ -190,6 +194,9 @@ async def taskflow_run_task(
             f"pending=[{','.join(pending)}], revision={blocked['expected_revision']}"
         )
 
+    from ._evidence_prepend import evidence_chain_from_step
+
+    expected_chain, allowed_paths = evidence_chain_from_step(candidate)
     child_session_key = await _dispatch.dispatch_child(
         task=build_task_with_bindings(
             build_task_with_dep_results(candidate, steps, results), candidate, steps, results
@@ -202,6 +209,8 @@ async def taskflow_run_task(
         step_timeout_seconds=step_timeout_seconds,
         flow_id=flow_id,
         step_id=step_id,
+        expected_evidence_chain=expected_chain,
+        allowed_paths=allowed_paths,
     )
     dispatched_at = time.time()
 

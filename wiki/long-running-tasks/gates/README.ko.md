@@ -2,16 +2,16 @@
 
 [English](README.md) · [中文](README.zh.md) · **한국어** · [日本語](README.ja.md)
 
-> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, 보조 LLM인 StepJudge, `taskflow(action="finish")`의 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — 그리고 그들 사이의 우선순위.
+> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, CompletionJudge(폐지된 스텝 판정기를 대체하는 통합 완료 게이트), `taskflow(action="finish")`의 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — 그리고 그들 사이의 우선순위.
 
 주장은 사실이 아닙니다. 자식 서브에이전트가 "완료했습니다"라고 말해도, 그것이 의미가 있는지 판단하는 것은 엔진입니다. 경계마다 한 번씩, 두 층위로 판정합니다:
 
 | 층위 | 질문 | 게이트 |
 | :--- | :--- | :--- |
-| **스텝**(`taskflow(action="resume")`) | 이 결과가 호출자의 요구를 충족했는가? | 선언된 `step_outcome` → Tier 1 스키마 → 실패 분류기 → Tier 2 StepJudge |
+| **스텝**(`taskflow(action="resume")`) | 이 결과가 호출자의 요구를 충족했는가? | 선언된 `step_outcome` → Tier 1 스키마 → 실패 분류기 → Tier 2 CompletionJudge |
 | **플로우**(`taskflow(action="finish")`) | 이 DAG가 실제로 끝났는가? | A DAG 완전성 → B 미해결 스텝 → C 증거 → E 목표 판정 |
 
-**소스 코드:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/taskflow/step_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/step_judge.py`, `config/features/agent_side/goal_gate.py`. 아래의 모든 상수·판정·거부 문구는 이 코드와 대조해 검증했습니다.
+**소스 코드:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/goal_gate.py`. 아래의 모든 상수·판정·거부 문구는 이 코드와 대조해 검증했습니다.
 
 ## 우선순위 (기억할 단 하나의 규칙)
 
@@ -37,23 +37,23 @@ Tier 1 스키마 검증이**먼저 실행되며**(아래 참조), `schema_valida
 - **형태는 생성 시점에도 강제됩니다.** 스텝이 `response_schema`를 선언하면 자식 에이전트는 LangChain의 `response_format`과 함께 만들어집니다(원시 schema는 `AutoStrategy`로 해석되어, 공급자가 지원하면 네이티브 구조화 출력, 아니면 구조화 출력 도구 호출). 그래서 뚜렷한 불일치는 이 검증기가 아니라 모델 단계에서 멈춥니다. schema 본문은 자식의 system prompt에 프롬프트 수준 폴백으로 남고, 이 Tier 1 검사는 두 번째 그물로 남습니다 — 공급자 가장자리 사례나 구조화 출력 도구를 호출하지 않는 모델은 여기서 잡힙니다. `sessions_spawn`은 같은 `output_schema` 필드를 노출하므로 도구 기반 자식도 같은 방식으로 구속됩니다. 구조화 출력이 거부되면 **단계적으로 강등**됩니다: 레벨 0(기본)은 schema를 LangChain에 넘기고, 그 전략을 지목하는 400이 오면 레벨 1(자식이 직접 `response_format={"type":"json_object"}`를 보내고 schema는 프롬프트에 남기며 결과를 로컬 검증)로, 다시 실패하면 레벨 2(레벨 1 + 사고 끔)로 내려갑니다. 단계는 `(provider, model)`별로 `src/data/subagent_model_caps.json`에 영속화되며 재시도 시계를 가집니다. 24시간 → 48시간 → 7일 후 한 단계 내려가고, spawn 성공 시 그 하위 레벨이 확정됩니다. 일시적인 429 / 레이트 리밋 / 타임아웃 / 연결 오류는 강등을 유발하지 않습니다. 시스템 설정 → 모델 설정에서 목록을 보고 지울 수 있습니다.
 - **일치**는 `structured_result` + `schema_validated=true`를 저장하고 Tier 2로 넘어갑니다. 구조만으로 내용이 옳다는 것이 증명되지 않습니다 — 그것이 두 번째 층이 존재하는 이유입니다.
 
-### Tier 2 — 의미론(보조 LLM)
+### Tier 2 — CompletionJudge(통합 완료 게이트)
 
-스텝에 `judge_criteria`(또는 레거시 `validation_criteria`)가 있으면 `judge_step_result`(`step_judge.py`, temperature 0)가 결과를 심사하고(검증된 `structured_result`가 있으면 그것, 아니면 결과 텍스트) 세 가지 판정 중 하나를 돌려줍니다:
+CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트입니다. 옛 `judge_step_result` / `step_judge.py` 스텝 단위 LLM은 삭제되었습니다. 먼저 결정적 handoff 사실 확인과 네 가지 검사(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향)를 수행합니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 그 외에는 temperature 0 보조 LLM이 결과를 심사하고(검증된 `structured_result`가 있으면 그것, 아니면 결과 텍스트) 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다:
 
 | 판정 | 효과 |
 | :--- | :--- |
-| **`pass`** | 스텝을 `done`으로 만들고 의존 스텝을 해제합니다 |
-| **`retry`** | 공유 `_retry` 시임으로 재디스패치하고, 스텝 자신의 `retry_count` 예산(`STEP_JUDGE["max_retries"]`, 기본 2)을 재사용하며, 판정기의 지침을 `## Previous Attempt Feedback`으로 대체 작업에 덧붙입니다(`with_judge_feedback`). 예산이 소진되면 스텝은 `blocked`가 됩니다 |
-| **`block`** | 판정기의 이유와 함께 스텝을 `blocked`로 만듭니다(호출자의 결정: 수정·그 가지 취소·재계획) |
+| **`done`** | 스텝을 `done`으로 만들고 의존 스텝을 해제합니다 |
+| **`failed`** | 공유 `_retry` 시임으로 재디스패치하고 판정기의 `judge_feedback`을 `## Previous Attempt Feedback`으로 대체 작업에 덧붙입니다(`with_judge_feedback`). `retry_count`가 `COMPLETION_JUDGE["max_retries"]`(기본 2)에 도달할 때까지 계속되며, 예산이 소진되면 스텝은 `blocked`가 됩니다 |
+| **`continue` / `drifted` / 누락** | `COMPLETION_JUDGE["on_judge_error"]`를 따릅니다(기본 `block`; `pass`는 구버전 페일오픈)——차단된 스텝은 판정기의 이유를 기록해 호출자가 수정·그 가지 취소·재계획을 하도록 합니다 |
 
 동작을 바꾸는 세부사항:
 
-- **증거 요약이 동승합니다.** `STEP_JUDGE["evidence_aware"]`(기본 켜짐)이면 프롬프트가 그 플로우의 `collect_evidence_summary`를 싣습니다 — 자식이 기록한 검증 행과 거기서 파생된 스테일 여부입니다([증거 원장](../gates/evidence-ledger/README.ko.md) 참조).
-- **항상 페일오픈.** 모델 오류나 파싱 불가능한 응답은 `pass`로 강등됩니다: 도달할 수 없는 판정기가 진행을 막지 않습니다. 대가는 명시적입니다 — 판정은 최선의 노력이며, 기준 충족은 결코 하드 보장이 아닙니다.
-- **확정된 스텝만.** 판정기는 스텝이 실제로 확정되었을 때 돕니다(`redispatched_key is None`). 재시도 정책으로 재디스패치된 스텝은 기준을 보존한 채 최종 resume에서 판정됩니다.
+- **결정적 검사가 먼저 실행됩니다.** `verify_step_evidence`는 handoff 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향을 대조합니다. 이는 모델 의견이 아닌 사실입니다. CompletionJudge는 증거 원장을**소비하지 않습니다** — 그 사람이 읽는 트레일은 Gate C 대조 전용입니다([증거 원장](../gates/evidence-ledger/README.ko.md) 참조).
+- **모델 오류 시에만 페일오픈.** 모델 오류나 파싱 불가능한 응답은 판정기 내부에서 `done`으로 강등됩니다. 스텝 게이트에서는 누락 / `continue` / `drifted` 판정이 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`)를 따르고, 결정적 하드 모순만이 `failed`를 만듭니다.
+- **확정된 스텝만.** 게이트 판정은 스텝이 실제로 확정되었을 때 소비됩니다(`redispatched_key is None`). 재시도 정책으로 재디스패치된 스텝은 기준을 보존한 채 최종 resume에서 판정됩니다.
 - **`taskflow(action="resume")`에 `validation_criteria`를 넘기면** 그 호출의 저장값을 **덮어씁니다** — 자식이 실제로 한 일에 따라 기준을 조이거나 바로잡기 위해서입니다.
-- **결과 텍스트 예산.** `STEP_JUDGE["max_result_chars"]`(8000)가 판정 프롬프트가 보는 범위를 정합니다.
+- **결과 텍스트 예산.** `COMPLETION_JUDGE["max_result_chars"]`(8000)가 판정 프롬프트가 보는 범위를 정합니다。
 
 ### 그리고: `done`은 "설정된 게이트를 통과했다"는 뜻
 
@@ -76,7 +76,7 @@ Tier 1 스키마 검증이**먼저 실행되며**(아래 참조), `schema_valida
 
 이 페이지가 소유하는 것은 TaskFlow의 게이트입니다. "주장은 사실이 아니다"라는 규칙은 다른 곳에서도 반복되며, 각자 있는 자리에 기록되어 있습니다:
 
-- **[증거 원장](../gates/evidence-ledger/README.ko.md)** — 기록된 검증 트레일. 그 요약은 `evidence_reconciliation`의 입력이자 StepJudge 프롬프트의 증거 절입니다.
+- **[증거 원장](../gates/evidence-ledger/README.ko.md)** — 기록된 검증 트레일. 그 요약은 `evidence_reconciliation`의 입력입니다. CompletionJudge는 그것을 소비하지 않으며, 결정적 검사는 `verify_step_evidence`를 통해 실행됩니다.
 - **[서브에이전트 완료 게이트](../../subagent/README.ko.md)** — 자식 층위의 두 겹: CompletionJudge 목표 루프(DONE / CONTINUE, `COMPLETION_JUDGE["goal_max_turns"]`로 유계; 자식의 원장이 통과·비스테일 행을 보이면 첫 호출을 건너뜀)와 완료 drain의 프로그램 게이트(`SubagentCompletionDrainMiddleware`, 부모 측).
 - **[TodoList 강제 계층](../todolist/enforcement/README.ko.md)** — 계획 측: E1–E7 강제 계층(턴 종료 연속 게이트와 그 예산 포함).
 - **루프 방지** — [wiki/loop-prevention](../../loop-prevention/README.ko.md)가 가드들의 고도 매트릭스(턴 / 스텝 / 서브에이전트 / 파이프라인)와 계층별 페일오픈 정책을 모아 둡니다.
@@ -85,13 +85,13 @@ Tier 1 스키마 검증이**먼저 실행되며**(아래 참조), `schema_valida
 
 | 노브 | 기본값 | 효과 |
 | :--- | :--- | :--- |
-| `STEP_JUDGE["max_retries"]` | 2 | 판정기가 쓸 수 있는 `retry` 판정 수(스텝 자신의 `retry_count` 예산) |
-| `STEP_JUDGE["max_result_chars"]` | 8000 | 판정 프롬프트의 결과 텍스트 창 |
-| `STEP_JUDGE["evidence_aware"]` | True | 증거 요약을 판정 프롬프트에 넣을지 |
+| `COMPLETION_JUDGE["max_retries"]` | 2 | TaskFlow resume가 스텝을 차단하기 전 `failed` 판정을 재시도하는 횟수 |
+| `COMPLETION_JUDGE["max_result_chars"]` | 8000 | 판정 프롬프트의 결과 텍스트 창 |
+| `COMPLETION_JUDGE["on_judge_error"]` | `block` | 누락 / `continue` / `drifted` 판정을 resume가 어떻게 다루는지(`pass` = 구버전 페일오픈) |
 | `GOAL_GATE["enabled"]` | True | goal_satisfaction의 마스터 스위치 |
 | `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction가 도는 최소 플로우 규모 |
 | `GOAL_GATE["max_result_chars"]` | 4000 | 목표 판정 프롬프트의 결과별 창 |
 
 ## 테스트
 
-`tests/agent/tools/taskflow/`가 이 계층을 고정합니다: `test_validation.py`(기준 저장, 판정, 덮어쓰기, 페일오픈), `test_step_judge.py`(파싱, 판정 정규화, 프롬프트 조립), `test_resume_with_judge.py`(resume + 판정: pass / retry / block, 재시도 피드백 주입, 예산 소진), `test_finish_gate.py`(게이트 dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py`(분류 + 재디스패치), `test_expectation_closure.py`(기대→실제 폐루프 규칙), `test_chain_smoke.py`(판정 → 재시도 피드백 → 목표 루프 → 완료 게이트를 스텁 보조 LLM에 대해 통과시키는 스모크).
+`tests/agent/tools/taskflow/`가 이 계층을 고정합니다: `test_validation.py`(기준 저장, 판정, 덮어쓰기, 페일오픈), `test_evidence_collector.py`(결정적 handoff / 데이터 출처 / 커버리지 / 경계 검사), `test_completion_judge.py`(판정 파싱, 하드 모순 FAILED, 프롬프트 조립), `test_resume_with_judge.py`(resume + 판정: done / failed, 재시도 피드백 주입, 예산 소진), `test_finish_gate.py`(게이트 dag_completeness / unresolved_steps / evidence_reconciliation), `test_retry_policy.py`(분류 + 재디스패치), `test_expectation_closure.py`(기대→실제 폐루프 규칙), `test_chain_smoke.py`(판정 → 재시도 피드백 → 목표 루프 → 완료 게이트를 스텁 보조 LLM에 대해 통과시키는 스모크).

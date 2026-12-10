@@ -229,12 +229,12 @@ class TestIntentAnchor:
                 "revision": "r1",
             },
         )
-        _seed_todos(prompt_env, [_todo("Patch step_judge")])
+        _seed_todos(prompt_env, [_todo("Patch completion_judge")])
 
         prompt = _reminder("sess-anchor", "todo_block")
 
         assert "Intent Anchor" in prompt
-        assert prompt.index("Intent Anchor") < prompt.index("Patch step_judge")
+        assert prompt.index("Intent Anchor") < prompt.index("Patch completion_judge")
         assert "Make judge outage fail closed" in prompt
         assert "Must-NOT-have: no fail-open by default" in prompt
         assert "Accept: blocked status asserted" in prompt
