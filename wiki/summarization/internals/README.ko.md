@@ -29,7 +29,7 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 `_apply_compression`(compression.py:85; 비동기 쌍둥이 compression.py:98)은 다음 순서로 실행됩니다:
 
 1. **복구 컨텍스트 캡처**(`_capture_recovery_context`, compression.py:363): 마지막 사용자 요청(≤ 800자)과 파일 작업 래칫 — `read`/`write` 계열 도구 호출에서 경로를 추출하고(summary_generation.py:390), 이전 라운드의 집합과 병합(읽은 것은 기억되고, 수정된 파일이 읽기 전용으로 강등되는 일은 없음).
-2. **비 LLM 전략**(`_run_non_llm_strategies`, compression.py:314): `중복 제거 → 프루닝 → 타깃 트렁케이트 → 도구 인자 트렁케이트`(상세는 [트렁케이트 트랙](#-트렁케이트-트랙-예산-트렁케이션과-ttl-모듈)). 이것들은 공짜입니다 — 모델 호출 없음.
+2. **비 LLM 전략**(`_run_non_llm_strategies`, compression.py:575): `프루닝 → 타깃 트렁케이트 → 도구 인자 트렁케이트`(상세는 [트렁케이트 트랙](#-트렁케이트-트랙-예산-트렁케이션과-ttl-모듈)). 이것들은 공짜입니다 — 모델 호출 없음.
 3. **LLM 사용 여부 결정**:
 
    ```

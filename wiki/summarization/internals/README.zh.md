@@ -29,7 +29,7 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 `_apply_compression`（compression.py:85；异步孪生 compression.py:98）按顺序执行：
 
 1. **捕获恢复上下文**（`_capture_recovery_context`，compression.py:363）：最后一条用户请求（≤ 800 字符）与文件操作棘轮 —— 从 `read`/`write` 族工具调用中提取路径（summary_generation.py:390），与上一轮的集合合并（读过的会记住，改过的文件绝不会被降级为只读）。
-2. **非 LLM 策略**（`_run_non_llm_strategies`，compression.py:314）：`去重 → 修剪 → 定向截断 → 工具参数截断`（细节见 [截断轨道](#-截断轨道预算截断与-ttl-模块)）。这些是免费的 —— 不调模型。
+2. **非 LLM 策略**（`_run_non_llm_strategies`，compression.py:575）：`修剪 → 定向截断 → 工具参数截断`（细节见 [截断轨道](#-截断轨道预算截断与-ttl-模块)）。这些是免费的 —— 不调模型。
 3. **是否用 LLM 的决策**：
 
    ```

@@ -13,7 +13,7 @@ adapter, and lets the model clearly see the args were cut.
 Style parity:
   - ``target_truncation.py``: returns ``(new_list, freed_tokens)``;
     head/tail via ``CONTENT_HEAD_RATIO`` / ``CONTENT_TAIL_RATIO``.
-  - ``dedup_tool_outputs``: ``protected_tools`` parameter.
+  - ``tool_output_prune.py``: ``protected_tools`` parameter.
   - ``find_truncatable_tool_results``: ``skip_recent`` (most recent
     messages never touched).
 """

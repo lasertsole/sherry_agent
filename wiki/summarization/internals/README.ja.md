@@ -29,7 +29,7 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 `_apply_compression`（compression.py:85; 非同期ツイン compression.py:98）は次の順で実行されます:
 
 1. **復帰コンテキストの捕捉**（`_capture_recovery_context`、compression.py:363）: 最後のユーザー要求（≤ 800 文字）とファイル操作ラチェット —— `read`/`write` 系ツール呼び出しからパスを抽出し（summary_generation.py:390）、前回分の集合とマージ（読んだものは記憶され、変更されたファイルが読み取り専用に格下げされることはない）。
-2. **非 LLM 戦略**（`_run_non_llm_strategies`、compression.py:314）: `重複排除 → プルーン → ターゲット切り詰め → ツール引数切り詰め`（詳細は [切り詰めトラック](#-切り詰めトラック予算切り詰めとttlモジュール)）。これらはタダです —— モデル呼び出しなし。
+2. **非 LLM 戦略**（`_run_non_llm_strategies`、compression.py:575）: `プルーン → ターゲット切り詰め → ツール引数切り詰め`（詳細は [切り詰めトラック](#-切り詰めトラック予算切り詰めとttlモジュール)）。これらはタダです —— モデル呼び出しなし。
 3. **LLM を使うかの判定**:
 
    ```

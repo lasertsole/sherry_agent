@@ -29,7 +29,7 @@ The TTL registry itself (`record_first_seen` / `select_expired` / `truncate_expi
 `_apply_compression` (compression.py:85; async twin compression.py:98) runs, in order:
 
 1. **Capture recovery context** (`_capture_recovery_context`, compression.py:363): the last user request (≤ 800 chars) and the file-operations ratchet — paths extracted from `read`/`write`-family tool calls (summary_generation.py:390), merged with the previous round's set (reads are remembered, modified files are never downgraded to read-only).
-2. **Non-LLM strategies** (`_run_non_llm_strategies`, compression.py:314): `dedup → prune → target truncate → tool-args truncate` (details in the [truncate track](#-the-truncate-track-budget-truncation--the-ttl-module)). These are free — no model call.
+2. **Non-LLM strategies** (`_run_non_llm_strategies`, compression.py:575): `prune → target truncate → tool-args truncate` (details in the [truncate track](#-the-truncate-track-budget-truncation--the-ttl-module)). These are free — no model call.
 3. **LLM-or-not decision**:
 
    ```

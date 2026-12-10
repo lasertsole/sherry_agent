@@ -50,6 +50,8 @@ def test_note_read_persists_one_license_row(tmp_path: Path):
     assert rows[0]["revision"] == "mtime:1:size:10"
     assert rows[0]["encoding"] == "utf-8"
     assert rows[0]["source"] == "read"
+    assert rows[0]["content_sha256"] == ""
+    assert rows[0]["read_at"] == 0
     assert rows[0]["updated_at"] > 0
 
 
@@ -62,6 +64,52 @@ def test_note_read_upserts_the_latest_revision(tmp_path: Path):
     rows = _rows()
     assert len(rows) == 1
     assert rows[0]["revision"] == "mtime:2:size:10"
+
+
+def test_hash_and_read_time_survive_an_ram_restart(tmp_path: Path):
+    path = tmp_path / "a.py"
+
+    read_state.note_read(SESSION, path, "mtime:1:size:10", content_sha256="abc123", read_at=1234.5)
+
+    rows = _rows()
+    assert rows[0]["content_sha256"] == "abc123"
+    assert rows[0]["read_at"] == 1234.5
+    read_state.forget_all()
+    restored = not_none(read_state.licensed(SESSION, path))
+    assert restored.content_sha256 == "abc123"
+    assert restored.read_at == 1234.5
+
+
+def test_a_legacy_license_table_is_migrated_without_losing_rows(tmp_path: Path):
+    db = tmp_path / "licenses.db"
+    with sqlite3.connect(str(db)) as conn:
+        conn.execute(
+            "CREATE TABLE read_licenses ("
+            "session_id TEXT NOT NULL, path TEXT NOT NULL, revision TEXT NOT NULL, "
+            "encoding TEXT NOT NULL DEFAULT 'utf-8', source TEXT NOT NULL DEFAULT 'read', "
+            "updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, path)) WITHOUT ROWID"
+        )
+        conn.execute(
+            "INSERT INTO read_licenses "
+            "(session_id, path, revision, encoding, source, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (SESSION, "/legacy/a.py", "mtime:1:size:1", "utf-8", "read", 1),
+        )
+    read_state._initialized_paths.discard(str(db.resolve()))
+
+    legacy = not_none(read_state.licensed(SESSION, Path("/legacy/a.py")))
+    assert legacy.revision == "mtime:1:size:1"
+    assert legacy.content_sha256 == ""
+
+    with read_state._db() as conn:
+        cols = {str(row["name"]) for row in conn.execute("PRAGMA table_info(read_licenses)")}
+    assert {"content_sha256", "read_at"} <= cols
+
+    read_state.note_read(
+        SESSION, Path("/legacy/a.py"), "mtime:2:size:1", content_sha256="deadbeef", read_at=99.0
+    )
+    read_state.forget_all()
+    assert not_none(read_state.licensed(SESSION, Path("/legacy/a.py"))).content_sha256 == "deadbeef"
 
 
 def test_note_overwrite_records_overwrite_source(tmp_path: Path):

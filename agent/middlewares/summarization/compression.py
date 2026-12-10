@@ -30,7 +30,6 @@ from loguru import logger
 from config.features import SUMMARIZATION
 from pub.func.message.target_truncation import target_truncate_tool_outputs
 from pub.func.message.tool_args_truncate import truncate_tool_args
-from pub.func.message.tool_output_dedup import dedup_tool_outputs
 from pub.func.message.tool_output_prune import prune_tool_outputs
 from pub.func.message.turn_utils import split_into_turns, split_turn
 from runtime import StateKey, state_register_mem
@@ -582,11 +581,6 @@ class CompressionMixin:
         tools_by_name = tools_by_name or {}
         current = list(messages)
         total_reduced = 0
-
-        current, reduced = dedup_tool_outputs(current, set(PROTECTED_TOOLS))
-        total_reduced += reduced
-        if reduced > 0:
-            logger.debug("Dedup reduced ~{} tokens, session={}", reduced, session_id)
 
         current, reduced = prune_tool_outputs(
             current,

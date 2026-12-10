@@ -28,6 +28,12 @@ restart no longer forgets CAS protection. Every database operation is
 fail-open: an unreadable table degrades to the old in-memory behaviour (a
 re-read is required), never to a blocked tool call. Eviction drops protection,
 never grants it.
+
+Each license also records the SHA-256 of the bytes that were read and the read
+timestamp. ``read_file`` uses the hash to answer a re-read of an unchanged file
+with a pointer (a ``touch`` must not hide behind ``mtime:size``), and the
+summarization layer uses ``read_at`` to choose which files to restore after a
+compaction (ZCode's ``ReadFileState`` fields).
 """
 
 from __future__ import annotations
@@ -72,11 +78,18 @@ class FileLicense:
     license a later write, but only a READ means the file's content is sitting
     in the conversation — which is what ``read_file``'s re-read stub keys on
     (a file the session merely wrote is still returned on request).
+
+    ``content_sha256`` hashes the bytes of the complete read (empty when the
+    license came from a write or from an in-place edit, whose content the
+    session does not hold in full). ``read_at`` orders the recent-file restore
+    after a compaction. Both survive the SQLite mirror.
     """
 
     revision: str
     encoding: str = "utf-8"
     source: str = "read"
+    content_sha256: str = ""
+    read_at: float = 0.0
 
 
 #: Upper bound on remembered licenses (one per session and resolved path). A
@@ -98,14 +111,34 @@ _LICENSE_TTL_DAYS = 30
 _LICENSE_DB_PATH: str = str(resolve_registry_db_path())
 
 _LICENSE_SCHEMA = """CREATE TABLE IF NOT EXISTS read_licenses (
-    session_id TEXT NOT NULL,
-    path       TEXT NOT NULL,
-    revision   TEXT NOT NULL,
-    encoding   TEXT NOT NULL DEFAULT 'utf-8',
-    source     TEXT NOT NULL DEFAULT 'read',
+    session_id     TEXT NOT NULL,
+    path           TEXT NOT NULL,
+    revision       TEXT NOT NULL,
+    encoding       TEXT NOT NULL DEFAULT 'utf-8',
+    source         TEXT NOT NULL DEFAULT 'read',
+    content_sha256 TEXT NOT NULL DEFAULT '',
+    read_at        REAL NOT NULL DEFAULT 0,
     updated_at INTEGER NOT NULL DEFAULT (strftime('%s','now') * 1000),
     PRIMARY KEY (session_id, path)
 ) WITHOUT ROWID;"""
+
+#: Columns added after the table was first shipped. Existing registry.db files
+#: keep their licenses (and their CAS protection): ALTER them in place instead
+#: of dropping/recreating the table.
+_LICENSE_ADDED_COLUMNS = (
+    ("content_sha256", "TEXT NOT NULL DEFAULT ''"),
+    ("read_at", "REAL NOT NULL DEFAULT 0"),
+)
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Add post-1.0 license columns to an older ``read_licenses`` table."""
+    present = {str(row["name"]) for row in conn.execute("PRAGMA table_info(read_licenses)")}
+    for name, ddl in _LICENSE_ADDED_COLUMNS:
+        if name not in present:
+            conn.execute(f"ALTER TABLE read_licenses ADD COLUMN {name} {ddl}")
+    conn.commit()
+
 
 _init_lock = threading.Lock()
 _initialized_paths: set[str] = set()
@@ -139,6 +172,7 @@ def _db() -> Iterator[sqlite3.Connection]:
                 if key not in _initialized_paths:
                     conn.execute("PRAGMA journal_mode=WAL")
                     conn.executescript(_LICENSE_SCHEMA)
+                    _ensure_columns(conn)
                     _initialized_paths.add(key)
         yield conn
     finally:
@@ -146,19 +180,35 @@ def _db() -> Iterator[sqlite3.Connection]:
 
 
 def _persist_upsert(
-    session_id: str, path_str: str, revision: str, encoding: str, source: str
+    session_id: str,
+    path_str: str,
+    revision: str,
+    encoding: str,
+    source: str,
+    content_sha256: str = "",
+    read_at: float = 0.0,
 ) -> None:
     """Upsert one license into the shared SQLite table (fail-open)."""
     try:
         with _db() as conn:
             conn.execute(
                 "INSERT INTO read_licenses "
-                "(session_id, path, revision, encoding, source, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
+                "(session_id, path, revision, encoding, source, content_sha256, read_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (session_id, path) DO UPDATE SET "
                 "revision=excluded.revision, encoding=excluded.encoding, "
-                "source=excluded.source, updated_at=excluded.updated_at",
-                (session_id, path_str, revision, encoding, source, int(time.time() * 1000)),
+                "source=excluded.source, content_sha256=excluded.content_sha256, "
+                "read_at=excluded.read_at, updated_at=excluded.updated_at",
+                (
+                    session_id,
+                    path_str,
+                    revision,
+                    encoding,
+                    source,
+                    content_sha256,
+                    read_at,
+                    int(time.time() * 1000),
+                ),
             )
             conn.commit()
     except Exception:  # noqa: BLE001 - persistence must never block a tool call
@@ -192,16 +242,30 @@ def _key(session_id: str, path: Path) -> tuple[str, str]:
     return (session_id, str(path))
 
 
-def _store(session_id: str, path: Path, revision: str, encoding: str, source: str) -> None:
+def _store(
+    session_id: str,
+    path: Path,
+    revision: str,
+    encoding: str,
+    source: str,
+    content_sha256: str = "",
+    read_at: float = 0.0,
+) -> None:
     key = _key(session_id, path)
     evicted: list[tuple[str, str]] = []
     with _LOCK:
-        _LICENSES[key] = FileLicense(revision=revision, encoding=encoding, source=source)
+        _LICENSES[key] = FileLicense(
+            revision=revision,
+            encoding=encoding,
+            source=source,
+            content_sha256=content_sha256,
+            read_at=read_at,
+        )
         _LICENSES.move_to_end(key)
         while len(_LICENSES) > _MAX_LICENSES:
             evicted.append(_LICENSES.popitem(last=False)[0])
     # SQLite owns its own concurrency control; never hold _LOCK during I/O.
-    _persist_upsert(session_id, str(path), revision, encoding, source)
+    _persist_upsert(session_id, str(path), revision, encoding, source, content_sha256, read_at)
     # An evicted license must stay evicted. Without deleting its row, the next
     # licensed() call would hydrate it straight back and quietly defeat the
     # LRU cap (and keep protecting a file whose read context was dropped).
@@ -209,9 +273,22 @@ def _store(session_id: str, path: Path, revision: str, encoding: str, source: st
         _persist_delete(evicted_session, evicted_path)
 
 
-def note_read(session_id: str, path: Path, revision: str, encoding: str = "utf-8") -> None:
-    """Record that *session_id* has read the whole of *path* at *revision*."""
-    _store(session_id, path, revision, encoding, "read")
+def note_read(
+    session_id: str,
+    path: Path,
+    revision: str,
+    encoding: str = "utf-8",
+    *,
+    content_sha256: str = "",
+    read_at: float = 0.0,
+) -> None:
+    """Record that *session_id* has read the whole of *path* at *revision*.
+
+    ``content_sha256`` is the hash of the bytes actually read; it lets
+    ``read_file`` recognise a touched-but-unchanged file. ``read_at`` orders
+    the post-compaction recent-file restore (Layer 3).
+    """
+    _store(session_id, path, revision, encoding, "read", content_sha256, read_at)
 
 
 def note_overwrite(session_id: str, path: Path, revision: str, encoding: str = "utf-8") -> None:
@@ -230,18 +307,24 @@ def note_edit(session_id: str, path: Path, revision: str) -> None:
     key = _key(session_id, path)
     encoding: str | None = None
     source: str | None = None
+    read_at = 0.0
     with _LOCK:
         existing = _LICENSES.get(key)
         if existing is not None:
+            # The session patched the file itself: its old hash describes
+            # content that no longer exists, so drop it and require a fresh
+            # full read before any unchanged-stub answer is possible.
             _LICENSES[key] = FileLicense(
                 revision=revision,
                 encoding=existing.encoding,
                 source=existing.source,
+                content_sha256="",
+                read_at=existing.read_at,
             )
             _LICENSES.move_to_end(key)
-            encoding, source = existing.encoding, existing.source
+            encoding, source, read_at = existing.encoding, existing.source, existing.read_at
     if encoding is not None and source is not None:
-        _persist_upsert(session_id, str(path), revision, encoding, source)
+        _persist_upsert(session_id, str(path), revision, encoding, source, "", read_at)
 
 
 def _ensure_hydrated(session_id: str) -> None:
@@ -253,7 +336,8 @@ def _ensure_hydrated(session_id: str) -> None:
         try:
             with _db() as conn:
                 rows = conn.execute(
-                    "SELECT path, revision, encoding, source FROM read_licenses WHERE session_id=?",
+                    "SELECT path, revision, encoding, source, content_sha256, read_at "
+                    "FROM read_licenses WHERE session_id=?",
                     (session_id,),
                 ).fetchall()
             with _LOCK:
@@ -266,6 +350,8 @@ def _ensure_hydrated(session_id: str) -> None:
                             revision=row["revision"],
                             encoding=row["encoding"],
                             source=row["source"],
+                            content_sha256=row["content_sha256"] or "",
+                            read_at=float(row["read_at"] or 0),
                         )
         except Exception:  # noqa: BLE001 - fail open to the in-memory registry
             logger.debug("read_state: license hydrate failed for {}", session_id)

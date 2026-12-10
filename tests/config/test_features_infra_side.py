@@ -176,10 +176,7 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
         "MESSAGE_PIPELINE",
         fs.MESSAGE_PIPELINE,
         fs.MessagePipelineConfig,
-        {
-            "slice_last_turn_token_max": 6000,
-            "tool_output_dedup_default_protected_tools": frozenset(),
-        },
+        {"slice_last_turn_token_max": 6000},
     ),
     (
         "PERIODIC_BACKOFF",
@@ -405,9 +402,6 @@ class TestCollectionFieldTypes:
         assert isinstance(fs.SERVER_HTTP["skills_skip_dirs"], frozenset)
         assert isinstance(fs.SERVER_HTTP["skills_skip_suffixes"], frozenset)
         assert isinstance(fs.SERVER_HTTP["env_split_out_keys"], frozenset)
-        assert isinstance(
-            fs.MESSAGE_PIPELINE["tool_output_dedup_default_protected_tools"], frozenset
-        )
 
     def test_frozenset_members(self) -> None:
         assert fs.SERVER_HTTP["knowledge_graph_allowed_ext"] == frozenset(
@@ -422,7 +416,6 @@ class TestCollectionFieldTypes:
         assert fs.SERVER_HTTP["env_split_out_keys"] == frozenset(
             {"TOOL_CALL_TIMEOUT_MINUTES", "LOG_LEVEL", "WORKSPACE_TEMPLATE_LANG"}
         )
-        assert fs.MESSAGE_PIPELINE["tool_output_dedup_default_protected_tools"] == frozenset()
 
     def test_tuples_are_tuples(self) -> None:
         assert isinstance(fs.SERVER_HTTP["subagent_public_fields"], tuple)

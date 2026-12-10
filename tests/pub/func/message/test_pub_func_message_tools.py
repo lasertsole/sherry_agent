@@ -5,8 +5,6 @@ summarization redesign:
 
 - TestTurnUtils         (4 cases): split_into_turns correct splitting,
                                    splitting inside a turn
-- TestToolOutputDedup   (6 cases): keep latest duplicate, protected_tools
-                                   skipped, signature grouping
 - TestToolOutputPrune   (5 cases): protect-window logic, summary stop,
                                    minimum-reduction gate
 - TestTargetTruncation  (5 cases): largest-first ordering, stop at target,
@@ -36,14 +34,11 @@ from langchain_core.messages import (
     ToolMessage,
 )
 
-from pub.func.estimate_tokens import estimate_text_tokens
 from pub.func.message.target_truncation import target_truncate_tool_outputs
 from pub.func.message.tool_args_truncate import truncate_tool_args
-from pub.func.message.tool_output_dedup import dedup_tool_outputs
 from pub.func.message.tool_output_prune import prune_tool_outputs
 from pub.func.message.turn_utils import split_into_turns, split_turn
 
-DEDUP_PLACEHOLDER = "[Duplicated call to search - output cleared, see latest result]"
 PRUNE_MARKER = "[Old tool result content cleared]"
 
 
@@ -139,91 +134,6 @@ class TestTurnUtils:
         turns = split_into_turns([h1, carrier, AIMessage(content="a")])
 
         assert len(turns) == 2, "the carrier keeps its own turn"
-
-
-# --- TestToolOutputDedup ---
-
-
-class TestToolOutputDedup:
-    def test_duplicate_calls_keep_latest_output(self):
-        messages = [
-            HumanMessage(content="q"),
-            _ai_with_call("c1", "search", {"q": "x"}),
-            ToolMessage(content="x" * 1000, tool_call_id="c1"),
-            _ai_with_call("c2", "search", {"q": "x"}),
-            ToolMessage(content="y" * 1000, tool_call_id="c2"),
-        ]
-        result, tokens_reduced = dedup_tool_outputs(messages)
-        assert result[2].content == DEDUP_PLACEHOLDER
-        assert result[4].content == "y" * 1000
-        assert tokens_reduced == estimate_text_tokens("x" * 1000) - estimate_text_tokens(
-            DEDUP_PLACEHOLDER
-        )
-
-    def test_no_duplicates_returns_unchanged(self):
-        messages = [
-            HumanMessage(content="q"),
-            _ai_with_call("c1", "search", {"q": "x"}),
-            ToolMessage(content="x" * 1000, tool_call_id="c1"),
-            _ai_with_call("c2", "search", {"q": "different"}),
-            ToolMessage(content="z" * 1000, tool_call_id="c2"),
-        ]
-        result, tokens_reduced = dedup_tool_outputs(messages)
-        assert tokens_reduced == 0
-        assert [m.content for m in result] == [m.content for m in messages]
-
-    def test_empty_messages_list(self):
-        assert dedup_tool_outputs([]) == ([], 0)
-
-    def test_protected_tools_skipped(self):
-        messages = [
-            HumanMessage(content="q"),
-            _ai_with_call("m1", "memory", {"q": "x"}),
-            ToolMessage(content="x" * 1000, tool_call_id="m1"),
-            _ai_with_call("m2", "memory", {"q": "x"}),
-            ToolMessage(content="y" * 1000, tool_call_id="m2"),
-        ]
-        result, tokens_reduced = dedup_tool_outputs(messages, protected_tools={"memory"})
-        assert tokens_reduced == 0
-        assert result[2].content == "x" * 1000
-        assert result[4].content == "y" * 1000
-
-    def test_signature_grouping_by_name_and_args(self):
-        # Same args but different tool names: not duplicates.
-        diff_name = [
-            _ai_with_call("c1", "search", {"q": "x"}),
-            ToolMessage(content="x" * 1000, tool_call_id="c1"),
-            _ai_with_call("c2", "fetch", {"q": "x"}),
-            ToolMessage(content="z" * 1000, tool_call_id="c2"),
-        ]
-        result, tokens_reduced = dedup_tool_outputs(diff_name)
-        assert tokens_reduced == 0
-        assert result[1].content == "x" * 1000
-        assert result[3].content == "z" * 1000
-        # Same name but different args: not duplicates.
-        diff_args = [
-            _ai_with_call("c1", "search", {"q": "x"}),
-            ToolMessage(content="x" * 1000, tool_call_id="c1"),
-            _ai_with_call("c2", "search", {"q": "y"}),
-            ToolMessage(content="z" * 1000, tool_call_id="c2"),
-        ]
-        result, tokens_reduced = dedup_tool_outputs(diff_args)
-        assert tokens_reduced == 0
-        assert result[1].content == "x" * 1000
-        assert result[3].content == "z" * 1000
-
-    def test_original_list_not_mutated(self):
-        first_output = ToolMessage(content="x" * 1000, tool_call_id="c1")
-        messages = [
-            _ai_with_call("c1", "search", {"q": "x"}),
-            first_output,
-            _ai_with_call("c2", "search", {"q": "x"}),
-            ToolMessage(content="y" * 1000, tool_call_id="c2"),
-        ]
-        result, _ = dedup_tool_outputs(messages)
-        assert result is not messages
-        assert messages[1].content == "x" * 1000
-        assert result[1].content == DEDUP_PLACEHOLDER
 
 
 # --- TestToolOutputPrune ---
