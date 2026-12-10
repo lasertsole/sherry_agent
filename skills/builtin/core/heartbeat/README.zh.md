@@ -37,7 +37,7 @@ Heartbeat 提供一个**轻量级定时轮询机制**，让 Agent 在空闲期�
 | [`scripts/base.py`](scripts/base.py) | `HeartbeatService` 类：asyncio 循环、LLM 决策（`_decide`）、tick 流水线；模块级 `heartbeat_service` 单例 |
 | [`scripts/core.py`](scripts/core.py) | HEARTBEAT.md 管理：`ensure_heartbeat_file_exists`、`add_task_to_heartbeat`、`list_active_tasks`、`list_completed_tasks`、`move_task_to_completed`、`remove_tasks_from_completed` / `clear_completed_tasks` |
 | [`scripts/evaluate.py`](scripts/evaluate.py) | `evaluate_response()`：通知门控，判断结果是否值得推送 |
-| [`server/service/heartbeat.py`](../../../../server/service/heartbeat.py) | 集成层：`process_heartbeat_task`（执行 Agent）、`process_heartbeat_notify`（渠道投递）、文件读写辅助函数 |
+| [`server/service/lifecycle/heartbeat.py`](../../../../server/service/lifecycle/heartbeat.py) | 集成层：`process_heartbeat_task`（执行 Agent）、`process_heartbeat_notify`（渠道投递）、文件读写辅助函数 |
 | [`server/trigger/channels/core.py`](../../../../server/trigger/channels/core.py) | 绑定 `on_execute` / `on_notify`，并在渠道管理器的事件循环上启动服务 |
 
 ---
@@ -248,7 +248,7 @@ heartbeat_service.stop()  # 置 _running = False 并取消 asyncio 任务
 |------|--------|------|
 | `interval_s` | `30 * 60`（1800 秒） | 两次 tick 的间隔秒数；循环**先 sleep 再 tick**，因此首次检查发生在 `start()` 后一个完整间隔。同时是失败退避的基准间隔 |
 | 失败退避 | `factor=2.0`、上限 `7200 秒`、`5` 次后停止 | 硬编码的 `PeriodicBackoff` 参数（`HeartbeatService.__init__`，`runtime/process/periodic_backoff.py`）；连续 tick 失败会把 sleep 拉长至最多 2 小时，之后服务停止直到重启 |
-| `enabled` | `True` | 为 `False` 时，`start()` 记录 "Heartbeat disabled" 并直接返回。「心跳」面板的全局开关通过 `PUT /heartbeat/status`（`server/service/heartbeat_control.py`）写这个值：选择会持久化到 `sherry.jsonc` 的 `heartbeat.enabled`，开机时读取，并立即作用于运行中的服务。**仓库默认值是 `false`**——定时心跳是选用功能，全新安装不会自己唤醒 Agent，除非在面板上打开 |
+| `enabled` | `True` | 为 `False` 时，`start()` 记录 "Heartbeat disabled" 并直接返回。「心跳」面板的全局开关通过 `PUT /heartbeat/status`（`server/service/lifecycle/heartbeat_control.py`）写这个值：选择会持久化到 `sherry.jsonc` 的 `heartbeat.enabled`，开机时读取，并立即作用于运行中的服务。**仓库默认值是 `false`**——定时心跳是选用功能，全新安装不会自己唤醒 Agent，除非在面板上打开 |
 | `timezone` | `None` | 传给 `current_time_str()`，用于决策提示词中的 "Current Time" 行 |
 | `on_execute` / `on_notify` | `None` | 异步回调；未设置时跳过执行 / 投递 |
 | `HEARTBEAT_PATH` | `workspace/HEARTBEAT.md` | 定义于 `config/path.py` |

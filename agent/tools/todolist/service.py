@@ -693,7 +693,7 @@ def _sync_intent_anchor(session_id: str, todos: list[dict]) -> None:
 async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
     """Sync anchor lifecycle, then best-effort ``todo_updated`` WS frame.
 
-    Mirrors ``server/service/heartbeat.py``: an absent websocket or a failed
+    Mirrors ``server/service/lifecycle/heartbeat.py``: an absent websocket or a failed
     send is logged and swallowed so it cannot break the persistence path.
     """
     _sync_intent_anchor(session_id, todos)

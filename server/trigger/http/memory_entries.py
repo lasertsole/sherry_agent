@@ -7,7 +7,7 @@ compatibility; these routes are the CRUD surface the panel uses.
 from loguru import logger
 
 from context_engine.store.memory_entry_repository import ARCHIVE_REASONS
-from server.service.memory_entries import (
+from server.service.memory.entries import (
     archive_memory_entry,
     consolidation_status,
     create_memory_entry,

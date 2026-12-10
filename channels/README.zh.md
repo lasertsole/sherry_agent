@@ -125,7 +125,7 @@ channels/
 - `allow_from`：允许的发件人 ID；`"*"` 允许所有；空列表会以 `SystemExit` 中止启动
 - `msg_format`：`"plain"`（默认）或 `"markdown"`
 - `receiver`：主动（心跳）投递的默认 `chat_id`
-- `heartbeat`：为 `true` 时，心跳服务将代理输出发送到该通道的 `receiver`（见 `server/service/heartbeat.py` 的 `process_heartbeat_notify()`）
+- `heartbeat`：为 `true` 时，心跳服务将代理输出发送到该通道的 `receiver`（见 `server/service/lifecycle/heartbeat.py` 的 `process_heartbeat_notify()`）
 - `cron`：存在于默认配置文件中，但 channels 包不会读取它
 
 ## 使用方法
@@ -240,4 +240,4 @@ class MyChannel(BaseChannel):
 
 **出站（总线路径）：** 任何调用 `bus.publish_outbound()` 的消息都会被唯一出站消费者 `_dispatch_outbound()` 接收，并路由到 `msg.channel` 指定的通道；若注册了出站消费者，它仅对该目标通道先行执行。
 
-**主动推送（心跳）：** 当通道配置段为 `"heartbeat": true` 且其插件配置定义了 `receiver` 时，心跳服务（`server/service/heartbeat.py`）通过 `channel.send()` 将代理输出投递到该会话。
+**主动推送（心跳）：** 当通道配置段为 `"heartbeat": true` 且其插件配置定义了 `receiver` 时，心跳服务（`server/service/lifecycle/heartbeat.py`）通过 `channel.send()` 将代理输出投递到该会话。

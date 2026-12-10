@@ -2,7 +2,7 @@
 
 Three modules previously carried a private ``_send_ws`` with the same
 contract — ``server/trigger/ws/messages.py``, ``server/service/turn_runner.py``
-and ``server/service/auto_turn.py``:
+and ``server/service/lifecycle/auto_turn.py``:
 
 - a ``None`` socket is skipped (frames are skippable — the socket may be gone
   at any moment, delivery must never break the turn),

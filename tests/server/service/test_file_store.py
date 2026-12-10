@@ -241,7 +241,7 @@ class TestServiceWiring:
             workplace_service.write_system_prompt_file({"BAD.md": "x"})
 
     def test_heartbeat_read_write_roundtrip(self, tmp_path, monkeypatch):
-        from server.service import heartbeat as heartbeat_service
+        from server.service.lifecycle import heartbeat as heartbeat_service
 
         hb = tmp_path / "HEARTBEAT.md"
         monkeypatch.setattr(heartbeat_service, "HEARTBEAT_PATH", hb)
@@ -253,7 +253,7 @@ class TestServiceWiring:
         }
 
     def test_heartbeat_length_budget_counts_task_text_only(self, tmp_path, monkeypatch):
-        from server.service import heartbeat as heartbeat_service
+        from server.service.lifecycle import heartbeat as heartbeat_service
 
         hb = tmp_path / "HEARTBEAT.md"
         monkeypatch.setattr(heartbeat_service, "HEARTBEAT_PATH", hb)

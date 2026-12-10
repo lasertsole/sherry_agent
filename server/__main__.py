@@ -260,7 +260,7 @@ def main() -> None:
     # Idempotent: registration is last-writer-wins.
     from runtime import hooks
 
-    from server.service import auto_turn as auto_turn_service
+    from server.service.lifecycle import auto_turn as auto_turn_service
     from server.trigger.ws import messages as ws_messages
 
     hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, auto_turn_service.maybe_trigger_auto_turn)

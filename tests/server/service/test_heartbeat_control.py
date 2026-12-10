@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from server.service import heartbeat_control
+from server.service.lifecycle import heartbeat_control
 from server.trigger.http import heartbeat as heartbeat_http
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]

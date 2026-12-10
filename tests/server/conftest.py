@@ -40,7 +40,7 @@ def http_response(coro: Any) -> HandlerResponse:
 @pytest.fixture(autouse=True)
 def _auto_turn_module_hook() -> Iterator[None]:
     """Register the real auto-turn module as the runtime hook (server assembled)."""
-    from server.service import auto_turn as auto_turn_module
+    from server.service.lifecycle import auto_turn as auto_turn_module
 
     hooks.register(hooks.AUTO_TURN_MODULE, lambda: auto_turn_module)
     yield

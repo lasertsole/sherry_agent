@@ -2,7 +2,7 @@ from loguru import logger
 from server.trigger.core import app
 from server.trigger.http.helpers import bad_request, read_body
 from server.service import read_heartbeat_file, write_heartbeat_file
-from server.service.heartbeat_control import get_heartbeat_status, set_heartbeat_enabled
+from server.service.lifecycle.heartbeat_control import get_heartbeat_status, set_heartbeat_enabled
 
 
 @app.get("/heartbeat")

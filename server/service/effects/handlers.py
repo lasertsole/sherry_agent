@@ -83,7 +83,7 @@ async def handle_auto_turn(payload: dict) -> EffectResult:
     if not session_key or not content:
         return EffectResult(abandon=True)
     metadata = payload.get("metadata")
-    from server.service.auto_turn import AutoTurnOutcome, maybe_trigger_auto_turn
+    from server.service.lifecycle.auto_turn import AutoTurnOutcome, maybe_trigger_auto_turn
 
     injection = HumanMessage(
         content=content,

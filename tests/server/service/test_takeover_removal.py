@@ -30,7 +30,7 @@ pytestmark = pytest.mark.unit
 
 
 def _mod():
-    from server.service import auto_turn
+    from server.service.lifecycle import auto_turn
 
     return auto_turn
 

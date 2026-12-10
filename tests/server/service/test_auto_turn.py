@@ -1,4 +1,4 @@
-"""Unit tests for server/service/auto_turn.py (Task 8: idle auto-turn trigger)."""
+"""Unit tests for server/service/lifecycle/auto_turn.py (Task 8: idle auto-turn trigger)."""
 
 import asyncio
 import json
@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 
 
 def _mod():
-    from server.service import auto_turn
+    from server.service.lifecycle import auto_turn
 
     return auto_turn
 

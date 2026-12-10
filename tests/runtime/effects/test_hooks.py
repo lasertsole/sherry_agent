@@ -21,7 +21,7 @@ import agent.middlewares.todo_continuation.core as cont_core
 import agent.tools.subagent.announce.delivery as delivery
 import runtime.effects.config as effects_config
 import runtime.effects.intent_log as intent_log
-import server.service.auto_turn as auto_turn
+import server.service.lifecycle.auto_turn as auto_turn
 from server.service.effects.handlers import (
     handle_auto_turn,
     handle_completion_notice,

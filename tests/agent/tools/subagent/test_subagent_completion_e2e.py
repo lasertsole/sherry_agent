@@ -68,7 +68,7 @@ from runtime.session.state_register import state_register_mem
 from server.queue import UserInputQueue
 from pub.types.message import MultiModalMessage
 
-from server.service import auto_turn as at
+from server.service.lifecycle import auto_turn as at
 from server.service.stream import input_queue as iqs
 from server.service.stream import messages as messages_mod
 from server.service.stream import turn_runner as tr

@@ -196,7 +196,7 @@ class TestDoneAndInterrupt:
         assert driver.logged_interrupt is True
 
     def test_auto_turn_driver_keeps_null_defaults_and_sets_hitl_flag(self):
-        from server.service import auto_turn
+        from server.service.lifecycle import auto_turn
         from agent.tools.subagent.registry.session_state import (
             is_hitl_pending,
             set_hitl_pending,
@@ -288,7 +288,7 @@ class TestSiteWiring:
             assert asyncio.run(driver.check_interrupt()) is None
 
     def test_auto_turn_driver_check_interrupt_resolves_auto_turn_global(self):
-        from server.service import auto_turn
+        from server.service.lifecycle import auto_turn
 
         driver = auto_turn._AutoTurnStreamDriver("s1", websocket=None)
 

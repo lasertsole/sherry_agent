@@ -125,7 +125,7 @@ Credentials in `plugins/channels/qq/config.json` (actual content):
 - `allow_from`: allowed sender IDs; `"*"` allows all; an empty list aborts startup with `SystemExit`
 - `msg_format`: `"plain"` (default) or `"markdown"`
 - `receiver`: default `chat_id` for proactive (heartbeat) delivery
-- `heartbeat`: when `true`, the heartbeat service sends agent output to the channel's `receiver` (see `process_heartbeat_notify()` in `server/service/heartbeat.py`)
+- `heartbeat`: when `true`, the heartbeat service sends agent output to the channel's `receiver` (see `process_heartbeat_notify()` in `server/service/lifecycle/heartbeat.py`)
 - `cron`: present in the default config file, but not read by the channels package
 
 ## Usage
@@ -240,4 +240,4 @@ At server boot, `server/__main__.py` imports `server.trigger`, which imports `se
 
 **Outbound (bus path):** anything that calls `bus.publish_outbound()` is picked up by `_dispatch_outbound()` — the sole outbound consumer — and routed to the channel named in `msg.channel`; when an outbound consumer is registered, it runs first for that target channel only.
 
-**Proactive (heartbeat):** when a channel section has `"heartbeat": true` and its plugin config defines a `receiver`, the heartbeat service (`server/service/heartbeat.py`) delivers agent output to that chat via `channel.send()`.
+**Proactive (heartbeat):** when a channel section has `"heartbeat": true` and its plugin config defines a `receiver`, the heartbeat service (`server/service/lifecycle/heartbeat.py`) delivers agent output to that chat via `channel.send()`.

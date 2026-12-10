@@ -25,7 +25,7 @@ from langchain_core.messages import AIMessage
 from langgraph.graph.state import CompiledStateGraph
 
 from agent.tools.message_search import _run_semantic_search
-from server.service import heartbeat as heartbeat_service
+from server.service.lifecycle import heartbeat as heartbeat_service
 
 pytestmark = [pytest.mark.unit]
 

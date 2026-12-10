@@ -37,7 +37,7 @@ Heartbeat provides a **lightweight polling mechanism** that enables the Agent to
 | [`scripts/base.py`](scripts/base.py) | `HeartbeatService` class: asyncio loop, LLM decision (`_decide`), tick pipeline; module-level `heartbeat_service` singleton |
 | [`scripts/core.py`](scripts/core.py) | HEARTBEAT.md management: `ensure_heartbeat_file_exists`, `add_task_to_heartbeat`, `list_active_tasks`, `list_completed_tasks`, `move_task_to_completed`, `remove_tasks_from_completed` / `clear_completed_tasks` |
 | [`scripts/evaluate.py`](scripts/evaluate.py) | `evaluate_response()`: notification gate deciding whether a result is worth delivering |
-| [`server/service/heartbeat.py`](../../../../server/service/heartbeat.py) | Integration: `process_heartbeat_task` (execution agent), `process_heartbeat_notify` (channel delivery), file read/write helpers |
+| [`server/service/lifecycle/heartbeat.py`](../../../../server/service/lifecycle/heartbeat.py) | Integration: `process_heartbeat_task` (execution agent), `process_heartbeat_notify` (channel delivery), file read/write helpers |
 | [`server/trigger/channels/core.py`](../../../../server/trigger/channels/core.py) | Wires `on_execute` / `on_notify` and starts the service on the channel manager's event loop |
 
 ---
@@ -248,7 +248,7 @@ heartbeat_service.stop()  # sets _running = False and cancels the asyncio task
 |-----------|---------|-------------|
 | `interval_s` | `30 * 60` (1800 s) | Seconds between ticks; the loop sleeps **before** each tick, so the first check happens one interval after `start()`. Also the base interval of the failure backoff |
 | Failure backoff | `factor=2.0`, cap `7200 s`, stop after `5` | Hardcoded `PeriodicBackoff` parameters (`HeartbeatService.__init__`, `runtime/process/periodic_backoff.py`); consecutive tick failures stretch the sleep up to 2 h, then the service stops until restart |
-| `enabled` | `True` | When `False`, `start()` logs "Heartbeat disabled" and does nothing. The 心跳 panel's global switch writes it through `PUT /heartbeat/status` (`server/service/heartbeat_control.py`): the choice is persisted to `sherry.jsonc` as `heartbeat.enabled`, adopted by the boot path, and applied to the running service immediately. The **shipped setting defaults to `false`** — the periodic heartbeat is opt-in, so a fresh install never wakes the agent until the switch is turned on |
+| `enabled` | `True` | When `False`, `start()` logs "Heartbeat disabled" and does nothing. The 心跳 panel's global switch writes it through `PUT /heartbeat/status` (`server/service/lifecycle/heartbeat_control.py`): the choice is persisted to `sherry.jsonc` as `heartbeat.enabled`, adopted by the boot path, and applied to the running service immediately. The **shipped setting defaults to `false`** — the periodic heartbeat is opt-in, so a fresh install never wakes the agent until the switch is turned on |
 | `timezone` | `None` | Passed to `current_time_str()` for the "Current Time" line of the decision prompt |
 | `on_execute` / `on_notify` | `None` | Async callbacks; execution / delivery are skipped when unset |
 | `HEARTBEAT_PATH` | `workspace/HEARTBEAT.md` | Defined in `config/path.py` |
