@@ -1,0 +1,126 @@
+/**
+ * Session sidebar: view mode (workspace/timeline), expand/collapse all, sort.
+ *
+ * Mounts the real panel with the backend and Dexie reads mocked; the PrimeVue
+ * stubs are the shared set so the new SelectButton controls resolve.
+ */
+import 'fake-indexeddb/auto';
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createPinia, setActivePinia } from 'pinia';
+import { flushPromises, mount } from '@vue/test-utils';
+import SessionListPanel from '../SessionListPanel.vue';
+import { primevueStub } from '../../../__tests__/primevue-stub';
+
+const rows = vi.hoisted(() => [
+  // a: old but most recently active; b: newest creation, older activity;
+  // c: middle creation, oldest activity.
+  { id: 'a', title: 'A', createTime: '20260101090000', lastTime: '20260105090000' },
+  { id: 'b', title: 'B', createTime: '20260103090000', lastTime: '20260104090000' },
+  { id: 'c', title: 'C', createTime: '20260102090000', lastTime: '20260102090000' }
+]);
+
+vi.mock('@/composables/messages', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  // Auto-imported by the panel; resolve to the fixture synchronously.
+  getSessionList: async () => rows
+}));
+vi.mock('@/composables/bridge/session', () => ({
+  listSideChatLinks: async () => [],
+  listSideChatChildren: async () => []
+}));
+vi.mock('@/pages/home/components/session-character', () => ({
+  ensureSessionCharacter: vi.fn()
+}));
+vi.mock('@/composables/db', async importOriginal => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  readCachedSessionMetaList: async () => [],
+  readSessionTitleOverrides: async () => new Map<string, string>()
+}));
+
+const stubs = {
+  ...primevueStub,
+  HistoryItem: {
+    name: 'HistoryItem',
+    props: ['historyRecord'],
+    template: '<div class="hi" :data-sid="historyRecord.id" />'
+  },
+  AddToExpertDialog: { template: '<div />' },
+  ContextMenu: { template: '<div />', methods: { show() {} } }
+};
+
+async function mountPanel() {
+  const wrapper = mount(SessionListPanel, { global: { stubs } });
+  await flushPromises();
+  return wrapper;
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setActivePinia(createPinia());
+});
+
+describe('SessionListPanel view mode', () => {
+  it('defaults to the grouped workspace view', async () => {
+    const wrapper = await mountPanel();
+    expect(wrapper.findAll('[data-test^="session-group-"]')).toHaveLength(1);
+    expect(wrapper.get('[data-test="session-group-未分组项目"]').exists()).toBe(true);
+  });
+
+  it('timeline mode renders one flat list without group headers', async () => {
+    const wrapper = await mountPanel();
+    await wrapper.get('[data-test="session-view-mode"] [data-value="timeline"]').trigger('click');
+
+    expect(wrapper.findAll('[data-test^="session-group-"]')).toHaveLength(0);
+    expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toEqual(['a', 'b', 'c']);
+    expect(localStorage.getItem('sherry:session-view-mode')).toBe('timeline');
+  });
+
+  it('restores the persisted view mode', async () => {
+    localStorage.setItem('sherry:session-view-mode', 'timeline');
+    const wrapper = await mountPanel();
+    expect(wrapper.findAll('[data-test^="session-group-"]')).toHaveLength(0);
+  });
+});
+
+describe('SessionListPanel collapse all / expand all', () => {
+  it('collapses and re-expands every group', async () => {
+    const wrapper = await mountPanel();
+    const header = () => wrapper.get('[data-test="session-group-未分组项目"]');
+    expect(header().attributes('aria-expanded')).toBe('true');
+
+    await wrapper.get('[data-test="session-collapse-all"]').trigger('click');
+    expect(header().attributes('aria-expanded')).toBe('false');
+    expect(wrapper.findAll('.hi')).toHaveLength(0);
+
+    await wrapper.get('[data-test="session-expand-all"]').trigger('click');
+    expect(header().attributes('aria-expanded')).toBe('true');
+    expect(wrapper.findAll('.hi')).toHaveLength(3);
+    expect(JSON.parse(localStorage.getItem('sherry:session-groups:collapsed') || '[]')).toEqual([]);
+  });
+
+  it('hides the group-wide buttons in timeline mode', async () => {
+    const wrapper = await mountPanel();
+    await wrapper.get('[data-test="session-view-mode"] [data-value="timeline"]').trigger('click');
+    expect(wrapper.find('[data-test="session-collapse-all"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="session-expand-all"]').exists()).toBe(false);
+  });
+});
+
+describe('SessionListPanel sort', () => {
+  it('orders by last activity by default and by creation when asked', async () => {
+    const wrapper = await mountPanel();
+    const rowIds = () => wrapper.findAll('.hi').map(item => item.attributes('data-sid'));
+    expect(rowIds()).toEqual(['a', 'b', 'c']);
+
+    await wrapper.get('[data-test="session-sort-by"] [data-value="created"]').trigger('click');
+    expect(rowIds()).toEqual(['b', 'c', 'a']);
+    expect(localStorage.getItem('sherry:session-sort-by')).toBe('created');
+  });
+
+  it('restores the persisted sort mode', async () => {
+    localStorage.setItem('sherry:session-sort-by', 'created');
+    const wrapper = await mountPanel();
+    expect(wrapper.findAll('.hi').map(item => item.attributes('data-sid'))).toEqual(['b', 'c', 'a']);
+  });
+});

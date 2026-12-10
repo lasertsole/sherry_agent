@@ -19,6 +19,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import sidPage from '@/pages/home/index/[sid].vue';
+import { primevueStub } from './primevue-stub';
 
 const NARROW_SEL = '[class*="@max-[500px]:hidden!"]';
 
@@ -65,19 +66,6 @@ vi.mock('@/composables/requestApi', () => ({
   ensureGatewayToken: async () => null,
   withGatewayToken: (url: string) => url
 }));
-
-const primevueStub = {
-  Checkbox: {
-    name: 'Checkbox',
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<button class="cb" @click="$emit(\'update:modelValue\', !modelValue)">C</button>'
-  },
-  Button: { props: ['label'], template: '<button class="btn"><slot /><span>{{ label }}</span></button>' },
-  Menu: { template: '<div class="mnu"></div>', methods: { toggle() {} } },
-  ToggleSwitch: { template: '<span class="ts"></span>' },
-  ChatInputBox: { template: '<div class="cib"></div>' }
-};
 
 describe('composer toolbar thinning (integration, backend mocked)', () => {
   it('marks exactly the four optional controls, leaving the two anchors alone', async () => {

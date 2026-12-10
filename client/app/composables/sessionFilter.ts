@@ -157,15 +157,17 @@ export interface SessionGroup<T> {
  * Only the leaf directory name is shown (ZCode-style workspace label), while
  * the full path is kept so two projects with the same leaf name stay distinct
  * buckets. Sessions without a binding go to the caller-supplied "ungrouped"
- * bucket, and each bucket is sorted newest activity first.
+ * bucket, and each bucket is sorted newest first by the requested key.
  *
  * @param list Sessions in display order.
  * @param ungroupedLabel Localized label for sessions with no project binding.
- * @returns Project buckets, each sorted newest activity first.
+ * @param sortBy ``'updated'`` (default) sorts by last activity, ``'created'``
+ *   by creation time.
+ * @returns Project buckets, each sorted newest first.
  */
 export function groupSessionsByProject<
   T extends { id: string; projectDir?: string; createTime: string; lastTime?: string }
->(list: T[], ungroupedLabel: string): Array<SessionGroup<T>> {
+>(list: T[], ungroupedLabel: string, sortBy: 'updated' | 'created' = 'updated'): Array<SessionGroup<T>> {
   const groups = new Map<string, SessionGroup<T>>();
   for (const session of list) {
     const projectDir = (session.projectDir || '').trim();
@@ -182,10 +184,12 @@ export function groupSessionsByProject<
     }
     group.sessions.push(session);
   }
-  const activity = (session: T): number =>
-    parseSessionCreateTime(session.lastTime || session.createTime)?.valueOf() ?? 0;
+  const sortKey = (session: T): number =>
+    parseSessionCreateTime(
+      sortBy === 'created' ? session.createTime : session.lastTime || session.createTime
+    )?.valueOf() ?? 0;
   return Array.from(groups.values()).map(group => ({
     ...group,
-    sessions: [...group.sessions].sort((a, b) => activity(b) - activity(a))
+    sessions: [...group.sessions].sort((a, b) => sortKey(b) - sortKey(a))
   }));
 }

@@ -258,7 +258,13 @@
     "timeDaysAgo": "{count}일 전",
     "ungrouped": "그룹 없음",
     "pinned": "고정됨",
-    "batchMode": "여러 개 선택"
+    "batchMode": "여러 개 선택",
+    "viewWorkspace": "프로젝트",
+    "viewTimeline": "타임라인",
+    "expandAll": "모두 펼치기",
+    "collapseAll": "모두 접기",
+    "sortByUpdated": "업데이트순",
+    "sortByCreated": "생성순"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}초 전",

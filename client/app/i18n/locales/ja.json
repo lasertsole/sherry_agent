@@ -258,7 +258,13 @@
     "timeDaysAgo": "{count}日前",
     "ungrouped": "未グループ",
     "pinned": "固定済み",
-    "batchMode": "複数選択"
+    "batchMode": "複数選択",
+    "viewWorkspace": "プロジェクト",
+    "viewTimeline": "タイムライン",
+    "expandAll": "すべて展開",
+    "collapseAll": "すべて折りたたむ",
+    "sortByUpdated": "更新順",
+    "sortByCreated": "作成順"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

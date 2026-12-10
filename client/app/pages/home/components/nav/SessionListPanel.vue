@@ -9,6 +9,48 @@
       class="mb-3"
       @click="handleCreateSession"
       size="small" />
+    <!-- View mode + sort: workspace keeps the project grouping, timeline is a
+         flat list; sort picks the timestamp both modes order by. The two
+         group-wide buttons only exist in workspace (timeline has no headers). -->
+    <div class="mb-2 flex flex-wrap items-center gap-1">
+      <SelectButton
+        v-model="viewMode"
+        :options="viewModeOptions"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        size="small"
+        data-test="session-view-mode" />
+      <Button
+        v-if="viewMode === 'workspace'"
+        icon="pi pi-angle-double-down"
+        :title="t('history.expandAll')"
+        :aria-label="t('history.expandAll')"
+        size="small"
+        text
+        severity="secondary"
+        data-test="session-expand-all"
+        @click="expandAllGroups" />
+      <Button
+        v-if="viewMode === 'workspace'"
+        icon="pi pi-angle-double-up"
+        :title="t('history.collapseAll')"
+        :aria-label="t('history.collapseAll')"
+        size="small"
+        text
+        severity="secondary"
+        data-test="session-collapse-all"
+        @click="collapseAllGroups" />
+      <SelectButton
+        v-model="sortBy"
+        :options="sortOptions"
+        option-label="label"
+        option-value="value"
+        :allow-empty="false"
+        size="small"
+        class="ml-auto"
+        data-test="session-sort-by" />
+    </div>
     <!-- Filter toggle -->
     <div
       class="flex items-center mb-2 cursor-pointer select-none text-xs text-[#868686]"
@@ -254,6 +296,10 @@ const PINNED_KEY = '__pinned__';
 
 /** Collapsed group keys (the pinned section uses its reserved key). */
 const COLLAPSED_KEY = 'sherry:session-groups:collapsed';
+const VIEW_MODE_KEY = 'sherry:session-view-mode';
+const SORT_BY_KEY = 'sherry:session-sort-by';
+type SessionViewMode = 'workspace' | 'timeline';
+type SessionSortBy = 'updated' | 'created';
 const collapsedGroups = ref<Set<string>>(new Set());
 try {
   const stored = JSON.parse(localStorage.getItem(COLLAPSED_KEY) || '[]');
@@ -261,16 +307,75 @@ try {
 } catch {
   // A corrupt preference must never block the sidebar.
 }
-function toggleGroup(key: string): void {
-  const next = new Set(collapsedGroups.value);
-  if (next.has(key)) next.delete(key);
-  else next.add(key);
+
+/** View mode: project grouping (workspace) or one flat list (timeline). */
+const viewMode = ref<SessionViewMode>('workspace');
+/** Timestamp both modes order by: last activity or creation. */
+const sortBy = ref<SessionSortBy>('updated');
+const viewModeOptions = computed(() => [
+  { label: t('history.viewWorkspace'), value: 'workspace' },
+  { label: t('history.viewTimeline'), value: 'timeline' }
+]);
+const sortOptions = computed(() => [
+  { label: t('history.sortByUpdated'), value: 'updated' },
+  { label: t('history.sortByCreated'), value: 'created' }
+]);
+
+/**
+ * Read a persisted enum preference, ignoring missing/corrupt values.
+ * @param key
+ * @param allowed
+ */
+function readStoredPreference<T extends string>(key: string, allowed: readonly T[]): T | null {
+  try {
+    const stored = localStorage.getItem(key);
+    return stored && (allowed as readonly string[]).includes(stored) ? (stored as T) : null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Persist an enum preference; private mode must not break the control.
+ * @param key
+ * @param value
+ */
+function writeStoredPreference(key: string, value: string): void {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Private mode / disabled storage: the choice still applies in memory.
+  }
+}
+watch(viewMode, value => writeStoredPreference(VIEW_MODE_KEY, value));
+watch(sortBy, value => writeStoredPreference(SORT_BY_KEY, value));
+
+function persistCollapsed(next: Set<string>): void {
   collapsedGroups.value = next;
   try {
     localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
   } catch {
     // Private mode / disabled storage: the session still works in memory.
   }
+}
+function toggleGroup(key: string): void {
+  const next = new Set(collapsedGroups.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  persistCollapsed(next);
+}
+/**
+ * The stable collapse key a group header uses (see buildGroupedSessionRows).
+ * @param group
+ */
+function groupKeyOf(group: SessionGroup<SessionRecord>): string {
+  return group.projectDir || `name:${group.name}`;
+}
+function collapseAllGroups(): void {
+  const keys = sessionGroups.value.filter(group => group.projectDir !== PINNED_KEY && group.name).map(groupKeyOf);
+  persistCollapsed(new Set(keys));
+}
+function expandAllGroups(): void {
+  persistCollapsed(new Set());
 }
 
 function openSessionMenu(event: MouseEvent, id: string): void {
@@ -307,16 +412,35 @@ function openSessionMenu(event: MouseEvent, id: string): void {
 const showSessionFilters = ref(false);
 const searchKeyword = ref('');
 
+/**
+ * The timestamp a row is ordered by under the current sort mode.
+ * @param session
+ */
+function sortKeyOf(session: SessionRecord): number {
+  const raw = sortBy.value === 'created' ? session.createTime : session.lastTime || session.createTime;
+  return parseSessionCreateTime(raw)?.valueOf() ?? 0;
+}
+
 const filteredHistoryList = computed(() =>
-  sortPinnedFirst(filterSessions(historyList.value, searchKeyword.value), pinnedSessions.ids)
+  sortPinnedFirst(
+    [...filterSessions(historyList.value, searchKeyword.value)].sort((a, b) => sortKeyOf(b) - sortKeyOf(a)),
+    pinnedSessions.ids
+  )
 );
 
 const sessionGroups = computed<Array<SessionGroup<SessionRecord>>>(() => {
   const pinned = filteredHistoryList.value.filter(s => pinnedSessions.has(s.id));
   const unpinned = filteredHistoryList.value.filter(s => !pinnedSessions.has(s.id));
-  const groups = groupSessionsByProject(unpinned, t('history.ungrouped'));
-  if (pinned.length === 0) return groups;
-  return [{ name: t('history.pinned'), projectDir: PINNED_KEY, sessions: pinned }, ...groups];
+  const pinnedGroup: Array<SessionGroup<SessionRecord>> = pinned.length
+    ? [{ name: t('history.pinned'), projectDir: PINNED_KEY, sessions: pinned }]
+    : [];
+  if (viewMode.value === 'timeline') {
+    // Flat list: the empty group name makes the row builder skip its header.
+    return unpinned.length
+      ? [...pinnedGroup, { name: '', projectDir: '__timeline__', sessions: unpinned }]
+      : pinnedGroup;
+  }
+  return [...pinnedGroup, ...groupSessionsByProject(unpinned, t('history.ungrouped'), sortBy.value)];
 });
 
 const sessionsScrollRef = useTemplateRef<HTMLDivElement>('sessionsScrollRef');
@@ -617,7 +741,13 @@ const doBatchDeleteSessions = async () => {
 };
 
 ensureSessionCharacter('default');
-onMounted(() => loadSessionList());
+onMounted(() => {
+  const storedView = readStoredPreference(VIEW_MODE_KEY, ['workspace', 'timeline'] as const);
+  if (storedView) viewMode.value = storedView;
+  const storedSort = readStoredPreference(SORT_BY_KEY, ['updated', 'created'] as const);
+  if (storedSort) sortBy.value = storedSort;
+  void loadSessionList();
+});
 
 const activeSessionId = computed(() => {
   const sid = route.params.sid;

@@ -55,6 +55,20 @@ describe('buildGroupedSessionRows', () => {
     expect(rows.map(row => row.key)).toEqual(['g-/work/sherry_agent', 'g-name:Ungrouped', 's-s3']);
     expect(rows[0]).toMatchObject({ collapsed: true });
   });
+
+  it('collapses the ungrouped bucket by its stable group key', () => {
+    const rows = buildGroupedSessionRows(groups, key => key === 'name:Ungrouped');
+    expect(rows.map(row => row.key)).toEqual(['g-/work/sherry_agent', 's-s1', 's-s2', 'g-name:Ungrouped']);
+    expect(rows[3]).toMatchObject({ kind: 'header', collapsed: true });
+  });
+
+  it('a headerless group contributes only its sessions', () => {
+    const rows = buildGroupedSessionRows(
+      [{ name: '', projectDir: '__timeline__', sessions: [session('s1'), session('s2')] }],
+      () => true
+    );
+    expect(rows.map(row => row.key)).toEqual(['s-s1', 's-s2']);
+  });
 });
 
 type ListVm = {

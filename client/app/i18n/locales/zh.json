@@ -258,7 +258,13 @@
     "timeDaysAgo": "{count}天前",
     "ungrouped": "未分组项目",
     "pinned": "已置顶",
-    "batchMode": "批量选择"
+    "batchMode": "批量选择",
+    "viewWorkspace": "项目",
+    "viewTimeline": "时间线",
+    "expandAll": "展开全部",
+    "collapseAll": "收起全部",
+    "sortByUpdated": "按更新",
+    "sortByCreated": "按创建"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

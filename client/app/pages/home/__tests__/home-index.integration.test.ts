@@ -18,6 +18,7 @@ import {
 } from '@/common/floating-window';
 import { TITLEBAR_HEIGHT } from '@/common/titlebar';
 import type { SubagentRun } from '@/composables/bridge';
+import { primevueStub } from './primevue-stub';
 
 // This mock is scoped to this file: only here does the mounted home page graph
 // reach the log panel's onMounted, which installs the console capture.
@@ -61,37 +62,6 @@ vi.mock('@/composables/db', async importOriginal => {
     clearDraftSession: async () => {}
   };
 });
-
-const primevueStub = {
-  Checkbox: {
-    name: 'Checkbox',
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<button class="cb" @click="$emit(\'update:modelValue\', !modelValue)">C</button>'
-  },
-  // `title` / `icon` are passed through so the toolbar rows can be identified
-  // by their accessible label (the real PrimeVue Button renders both).
-  Button: {
-    props: ['label', 'title', 'ariaLabel', 'icon'],
-    emits: ['click'],
-    // Clicks are forwarded like PrimeVue's Button: toolbar switches are only
-    // testable through the real interaction, not through their titles.
-    template:
-      '<button class="btn" :title="title || ariaLabel" @click="$emit(\'click\')"><i :class="icon"></i><slot /><span>{{ label }}</span></button>'
-  },
-  Menu: { template: '<div class="mnu"></div>', methods: { toggle() {} } },
-  ToggleSwitch: { template: '<span class="ts"></span>' },
-  // The Ctrl+K palette (only its visibility is exercised here; its own suite
-  // covers the rows). Rendering the slot only when open keeps the shell markup
-  // unchanged for the other cases.
-  Dialog: { props: ['visible'], template: '<div class="dlg" v-if="visible"><slot /></div>' },
-  InputText: {
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<input class="it" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
-  },
-  ChatInputBox: { template: '<div class="cib"></div>' }
-};
 
 // SessionSidebar loads sessions asynchronously through getSessionList() ->
 // fetchApi('/sessions'); the server answers with a bare array (see messages.ts

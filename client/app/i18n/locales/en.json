@@ -258,7 +258,13 @@
     "timeDaysAgo": "{count}d ago",
     "ungrouped": "Ungrouped",
     "pinned": "Pinned",
-    "batchMode": "Select multiple"
+    "batchMode": "Select multiple",
+    "viewWorkspace": "Projects",
+    "viewTimeline": "Timeline",
+    "expandAll": "Expand all",
+    "collapseAll": "Collapse all",
+    "sortByUpdated": "By updated",
+    "sortByCreated": "By created"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}s ago",

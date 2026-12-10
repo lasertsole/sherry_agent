@@ -14,6 +14,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
 import sidPage from '@/pages/home/index/[sid].vue';
+import { primevueStub } from './primevue-stub';
 
 const socket = vi.hoisted(() => ({
   handlers: null as Record<string, (payload: unknown) => void> | null,
@@ -96,24 +97,6 @@ vi.mock('@/composables/requestApi', () => ({
   ensureGatewayToken: async () => null,
   withGatewayToken: (url: string) => url
 }));
-
-const primevueStub = {
-  Checkbox: {
-    name: 'Checkbox',
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<button class="cb" @click="$emit(\'update:modelValue\', !modelValue)">C</button>'
-  },
-  Button: {
-    name: 'Button',
-    props: ['label', 'disabled'],
-    emits: ['click'],
-    template: '<button class="btn" :disabled="disabled" @click="$emit(\'click\')">{{ label }}</button>'
-  },
-  Menu: { template: '<div class="mnu"></div>', methods: { toggle() {} } },
-  ToggleSwitch: { template: '<span class="ts"></span>' },
-  ChatInputBox: { template: '<div class="cib"></div>' }
-};
 
 /** A batch payload: two questions, preview on the first option, annotation off on the second. */
 function batchRequest() {
