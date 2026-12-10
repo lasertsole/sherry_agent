@@ -224,7 +224,9 @@
     "editCompacted": "该消息已超出可编辑范围（历史已被压缩）",
     "editNotLatest": "只能编辑最新一条用户消息",
     "editRollbackSkipped": "文件未回滚：该轮没有文件快照或未绑定项目目录",
-    "forkFailed": "创建分支失败，请重试"
+    "forkFailed": "创建分支失败，请重试",
+    "projectDirBlockedTitle": "无法切换项目目录",
+    "projectDirBlockedDetail": "当前会话有进行中的待办清单或任务流。请先完成或取消，再切换目录。"
   },
   "connection": {
     "offline": "网络已断开",

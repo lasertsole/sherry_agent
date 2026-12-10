@@ -224,7 +224,9 @@
     "editCompacted": "This message is outside the editable range (its history was compacted)",
     "editNotLatest": "Only the latest user message can be edited",
     "editRollbackSkipped": "Files were not rolled back: no snapshot for this turn or no project directory",
-    "forkFailed": "Could not create the branch — try again"
+    "forkFailed": "Could not create the branch — try again",
+    "projectDirBlockedTitle": "Cannot switch project directory",
+    "projectDirBlockedDetail": "This session has an active todolist or taskflow. Complete or cancel it first."
   },
   "connection": {
     "offline": "Network offline",

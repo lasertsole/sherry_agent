@@ -82,6 +82,10 @@ def _isolated_register(monkeypatch):
     import runtime
 
     monkeypatch.setattr(runtime, "state_register_db", _InMemoryRegisterDB())
+    # The active-plan probe is part of the PUT path now: keep it off the real
+    # plan SQLite files (individual tests override these seams when needed).
+    monkeypatch.setattr("agent.tools.taskflow.registry.get_active_flows_sync", lambda _sid: [])
+    monkeypatch.setattr("agent.tools.todolist.registry.get_todos", _todos([]))
     for sid in (SESSION, "sess-project-2"):
         state_register_mem.clear_session(sid)
     yield
@@ -626,3 +630,143 @@ def test_session_list_survives_a_broken_project_dir_lookup(monkeypatch):
     monkeypatch.setattr(messages, "read_project_dir_durable", _broken)
 
     assert messages.get_session_list()[0]["projectDir"] == ""
+
+
+# ---------------------------------------------------------------------------
+# Active-plan guard — a plan owns the root across turns, so no rebind at all
+# ---------------------------------------------------------------------------
+
+
+def _flow(status: str = "running") -> list[dict]:
+    return [{"flow_id": "flow-guard", "status": status}]
+
+
+def _todos(rows: list[dict]):
+    async def _read(_sid):
+        return rows
+
+    return _read
+
+
+class TestActivePlanGuard:
+    @pytest.fixture(autouse=True)
+    def _empty_plan_stores(self, monkeypatch):
+        """Keep the probes off the real SQLite files by default."""
+        monkeypatch.setattr("agent.tools.taskflow.registry.get_active_flows_sync", lambda _sid: [])
+        monkeypatch.setattr("agent.tools.todolist.registry.get_todos", _todos([]))
+
+    @pytest.mark.asyncio
+    async def test_probe_detects_an_active_flow(self, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.taskflow.registry.get_active_flows_sync", lambda _sid: _flow()
+        )
+
+        assert await svc._has_active_plan(SESSION) is True
+
+    @pytest.mark.asyncio
+    async def test_probe_detects_a_pending_work_todo(self, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.todolist.registry.get_todos",
+            _todos([{"content": "write code", "status": "pending", "metadata": {}}]),
+        )
+
+        assert await svc._has_active_plan(SESSION) is True
+
+    @pytest.mark.asyncio
+    async def test_probe_detects_an_in_progress_work_todo(self, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.todolist.registry.get_todos",
+            _todos([{"content": "write code", "status": "in_progress", "metadata": {}}]),
+        )
+
+        assert await svc._has_active_plan(SESSION) is True
+
+    @pytest.mark.asyncio
+    async def test_a_verify_only_todo_is_not_a_blocker(self, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.todolist.registry.get_todos",
+            _todos(
+                [
+                    {"content": "review", "status": "pending", "metadata": {"kind": "verify"}},
+                    {"content": "done", "status": "completed", "metadata": {}},
+                ]
+            ),
+        )
+
+        assert await svc._has_active_plan(SESSION) is False
+
+    @pytest.mark.asyncio
+    async def test_a_broken_plan_store_fails_open(self, monkeypatch):
+        def _boom(_sid):
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr("agent.tools.taskflow.registry.get_active_flows_sync", _boom)
+
+        assert await svc._has_active_plan(SESSION) is False
+
+    def test_put_returns_409_for_an_active_flow(self, project: Path, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.taskflow.registry.get_active_flows_sync", lambda _sid: _flow()
+        )
+
+        resp = _call(
+            project_api.put_project_directory_handler,
+            _FakeRequest(payload={"session_id": SESSION, "directory": str(project)}),
+        )
+
+        assert resp.status_code == 409
+        body = _payload(resp)
+        assert body["error"] == "active_plan"
+        assert "active" in body["message"]
+        assert svc.get_project_state(SESSION).directory is None, "nothing was written"
+
+    def test_put_returns_409_for_an_active_todo(self, project: Path, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.todolist.registry.get_todos",
+            _todos([{"content": "x", "status": "pending", "metadata": {}}]),
+        )
+
+        resp = _call(
+            project_api.put_project_directory_handler,
+            _FakeRequest(payload={"session_id": SESSION, "directory": str(project)}),
+        )
+
+        assert resp.status_code == 409
+        assert _payload(resp)["error"] == "active_plan"
+
+    def test_put_blocks_clearing_the_directory_too(self, project: Path, monkeypatch):
+        svc.apply_project_choice(SESSION, str(project))
+        monkeypatch.setattr(
+            "agent.tools.taskflow.registry.get_active_flows_sync", lambda _sid: _flow()
+        )
+
+        resp = _call(
+            project_api.put_project_directory_handler,
+            _FakeRequest(payload={"session_id": SESSION, "directory": None}),
+        )
+
+        assert resp.status_code == 409
+        assert svc.get_project_state(SESSION).directory == str(project.resolve())
+
+    def test_put_allows_a_switch_with_only_a_verify_todo(self, project: Path, monkeypatch):
+        monkeypatch.setattr(
+            "agent.tools.todolist.registry.get_todos",
+            _todos([{"content": "review", "status": "pending", "metadata": {"kind": "verify"}}]),
+        )
+
+        resp = _call(
+            project_api.put_project_directory_handler,
+            _FakeRequest(payload={"session_id": SESSION, "directory": str(project)}),
+        )
+
+        assert resp.status_code == 200
+        assert _payload(resp)["directory"] == str(project.resolve())
+
+    def test_no_active_plan_allows_a_switch(self, project: Path):
+        resp = _call(
+            project_api.put_project_directory_handler,
+            _FakeRequest(payload={"session_id": SESSION, "directory": str(project)}),
+        )
+
+        assert resp.status_code == 200
+        assert _payload(resp)["directory"] == str(project.resolve())

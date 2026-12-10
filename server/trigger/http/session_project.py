@@ -13,8 +13,9 @@ import asyncio
 from loguru import logger
 
 from server.trigger.core import app
-from server.trigger.http.helpers import bad_request, ok, read_body
+from server.trigger.http.helpers import bad_request, ok, read_body, to_text_response
 from server.service.session.project import (
+    ActivePlanError,
     apply_project_choice_async,
     get_project_state,
 )
@@ -71,6 +72,14 @@ async def put_project_directory_handler(request):
         return bad_request("'directory' must be a string or null")
     try:
         state = await apply_project_choice_async(session_id, requested)
+    except ActivePlanError:
+        # 409 is the authoritative verdict: a plan owns this session's root
+        # across turns, so neither a live switch nor a parked one is safe.
+        logger.info("Project dir blocked: session={} reason=active plan", session_id)
+        return to_text_response(
+            409,
+            {"error": "active_plan", "message": ActivePlanError.message},
+        )
     except ValueError as exc:
         # Validation messages name the user's own input (or the session id);
         # they carry no internals.
