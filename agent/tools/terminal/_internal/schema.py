@@ -14,10 +14,12 @@ from .constants import TERMINAL_MAX_TIMEOUT, TERMINAL_TIMEOUT
 class SafeShellInput(BaseModel):
     """The LLM-facing terminal schema.
 
-    ``commands`` reproduces ``langchain_community``'s ``ShellInput`` verbatim —
-    the field text and the ``str -> [str]`` before-validator, which the HITL
-    layer relies on reading ``args.get("commands")`` — because the model sees
-    this schema and that package is archived.
+    ``commands`` keeps ``langchain_community``'s ``ShellInput`` field text and
+    its ``str -> [str]`` normalization — the HITL layer reads
+    ``args.get("commands")`` — because the model sees this schema and that
+    package is archived. One deliberate divergence: a missing value is no
+    longer wrapped as ``[None]`` (upstream did, producing two opaque union
+    errors), and a ``command`` key is accepted as an alias.
     ``tests/agent/tools/test_tool_schema_goldens.py`` freezes the surface.
 
     The validator keeps upstream's warning text on purpose: three test modules
@@ -35,11 +37,21 @@ class SafeShellInput(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def _validate_commands(cls, values: Any) -> Any:
-        """Wrap a bare string into a one-element list (upstream semantics)."""
+        """Normalize the command payload: ``command`` alias + ``str -> [str]``.
+
+        Upstream's validator wrapped ANY non-list value, so a missing field
+        became ``[None]`` and the model saw two union-variant errors at once
+        (``commands.str`` / ``commands.list[str]``) with no mention that
+        ``commands`` was simply absent — and a ``command`` key (the common
+        shell-tool spelling) was silently dropped. Strings are still normalized
+        to a one-element list; an absent/None value is left to pydantic's own
+        ``Field required`` / type error, which names the field.
+        """
         if isinstance(values, dict):
-            commands = values.get("commands")
-            if not isinstance(commands, list):
-                values["commands"] = [commands]
+            if "commands" not in values and "command" in values:
+                values["commands"] = values.pop("command")
+            if isinstance(values.get("commands"), str):
+                values["commands"] = [values["commands"]]
             warnings.warn("The shell tool has no safeguards by default. Use at your own risk.")
         return values
 

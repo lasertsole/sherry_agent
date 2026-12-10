@@ -155,7 +155,7 @@ class TestTerminalBlacklist:
 def test_shell_input_validator_normalizes_str_to_list(monkeypatch):
     # # PRESERVE — the local SafeShellInput reproduces the archived
     # langchain_community ShellInput validator (model_validator(mode="before")):
-    # any non-list ``commands`` becomes a single-element list; an already-list
+    # a string ``commands`` becomes a single-element list; an already-list
     # value is kept as-is (no splitting).
     assert SafeShellInput(commands="ls -la").commands == ["ls -la"]
     assert SafeShellInput(commands=["ls -la"]).commands == ["ls -la"]  # list stays intact
@@ -171,6 +171,26 @@ def test_shell_input_validator_normalizes_str_to_list(monkeypatch):
     tool = build_terminal_tool()
     tool.invoke({"commands": "ls -la"})
     assert captured == [["ls -la"]], "str input must be normalized to a list before _run"
+
+
+def test_shell_input_validator_accepts_the_command_alias():
+    """``command`` is the common shell-tool spelling; map it instead of ignoring it."""
+    assert SafeShellInput(command="ls -la").commands == ["ls -la"]
+    assert SafeShellInput(command=["ls", "pwd"]).commands == ["ls", "pwd"]
+    # ``commands`` wins when both are present.
+    assert SafeShellInput(commands="pwd", command="ls").commands == ["pwd"]
+
+
+def test_shell_input_missing_commands_reports_the_field_not_none():
+    """A missing field must not be wrapped as ``[None]`` (two opaque union errors)."""
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError) as excinfo:
+        SafeShellInput()
+    text = str(excinfo.value)
+    assert "commands" in text
+    assert "Field required" in text
+    assert "[None]" not in text
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -264,14 +264,19 @@ priority high）。todolist service が各変更（`replace`/`add`/`patch`/`remo
 
 メインは読み取り専用 `reviewer` を spawn し、`child_session_key` を
 `subagent_id` に patch して待つ。遷移バリアは reviewer の終了と全 work todo の
-終局を要求し、直接 cancel は reviewer 予算切れか計画全体の cancel のときだけ許す。
+終局を要求し、直接 cancel は exhausted-verify フラグが立っているとき（再 spawn
+予算切れ、または reviewer が一度も結び付いていない）か計画全体の cancel のときだけ許す。
 `PlanContinuationEnforcer` は「verify pending + reviewer running」を待機として
 扱い（注入せず、完了通知で再開）、reviewer 終了または registry が終局なら報告読取を
 駆動し、`TODOLIST_INFRA["max_verify_respawns"]`（2）回の再 spawn 後に
 `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` を注入して「自分で検証して verify を
-cancel（未検証として記録）」の降級を許す。失敗報告は指名された todo_id だけを
-証拠付きで再オープンし、通過済みは completed のまま。cancelled verify は skill 抽出を
-阻止する（`_detect_todo_all_complete`）。
+cancel（未検証として記録）」の降級を許す。再 spawn 予算では捉えられない形には別の
+脱出経路がある：reviewer が一度も結び付かない検証のみのターンが
+`TODOLIST_INFRA["verify_no_reviewer_turns"]`（2）回続くと（brief がサブエージェントを
+禁止、spawn 不可など）、`[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]` を注入して
+同じ cancel 脱出を開き、計画が永久に開いたままにならない。失敗報告は指名された
+todo_id だけを証拠付きで再オープンし、通過済みは completed のまま。cancelled verify は
+skill 抽出を阻止する（`_detect_todo_all_complete`）。
 
 ## 📊 優先順位マトリクス
 

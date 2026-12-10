@@ -1249,6 +1249,72 @@ async def test_a_missing_reviewer_asks_for_the_spawn(
 
 
 @pytest.mark.asyncio
+async def test_no_reviewer_escape_after_the_configured_turns(
+    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
+) -> None:
+    """A verify todo that never gets a reviewer must not loop forever.
+
+    The re-spawn budget cannot fire when nothing was ever spawned, so the
+    "subagents are forbidden/unavailable" shape needs its own bounded escape:
+    verify yourself, then cancel (recorded as NOT verified).
+    """
+    calls = _stub_verify(monkeypatch, state="none")
+    _patch_todos(monkeypatch, [_todo("done work", "completed"), _verify_todo()])
+
+    enforcer = tc.PlanContinuationEnforcer()
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert len(spy_auto_turn) == 1
+    assert "No reviewer is linked yet" in spy_auto_turn[0][1].content
+    assert calls["set"] == []
+    assert st.verify_no_reviewer_turns(_SID) == 1
+
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert len(spy_auto_turn) == 2
+    body = spy_auto_turn[1][1].content
+    assert "[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]" in body
+    assert "Do not spawn one now" in body
+    assert calls["set"] == [True]
+    assert st.verify_no_reviewer_turns(_SID) == 2
+
+
+@pytest.mark.asyncio
+async def test_a_linked_reviewer_resets_the_no_reviewer_streak(
+    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
+) -> None:
+    _stub_verify(monkeypatch, state="none")
+    _patch_todos(monkeypatch, [_todo("done work", "completed"), _verify_todo()])
+    enforcer = tc.PlanContinuationEnforcer()
+
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert st.verify_no_reviewer_turns(_SID) == 1
+
+    _stub_verify(monkeypatch, state="running")
+    _patch_todos(
+        monkeypatch,
+        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
+    )
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert st.verify_no_reviewer_turns(_SID) == 0
+
+
+@pytest.mark.asyncio
+async def test_reopened_work_resets_the_no_reviewer_streak(
+    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
+) -> None:
+    """Re-opening a work todo starts a new phase: the streak must not carry over."""
+    _stub_verify(monkeypatch, state="none")
+    _patch_todos(monkeypatch, [_todo("done work", "completed"), _verify_todo()])
+    enforcer = tc.PlanContinuationEnforcer()
+
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert st.verify_no_reviewer_turns(_SID) == 1
+
+    _patch_todos(monkeypatch, [_todo("reopened", "pending"), _verify_todo()])
+    await enforcer.aafter_agent(as_any(as_state(_state))())
+    assert st.verify_no_reviewer_turns(_SID) == 0
+
+
+@pytest.mark.asyncio
 async def test_the_respawn_budget_offers_the_exhausted_escape(
     monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
 ) -> None:

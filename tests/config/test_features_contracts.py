@@ -286,6 +286,7 @@ TODOLIST_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("max_continuation_turns", 15, int),
     ("verify_todo_enabled", True, bool),
     ("max_verify_respawns", 2, int),
+    ("verify_no_reviewer_turns", 2, int),
     ("verify_settle_wait_s", 30.0, float),
 ]
 

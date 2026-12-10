@@ -57,5 +57,6 @@ def test_verify_todo_budgets_and_position_offset_are_positive() -> None:
     """Verification is inserted with a finite respawn and settle budget."""
     assert TODOLIST_INFRA["verify_todo_enabled"] is True
     assert TODOLIST_INFRA["max_verify_respawns"] > 0
+    assert TODOLIST_INFRA["verify_no_reviewer_turns"] > 0
     assert TODOLIST_INFRA["verify_settle_wait_s"] > 0
     assert TODOLIST_INFRA["position_shift_offset"] > 0

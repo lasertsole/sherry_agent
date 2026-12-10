@@ -263,14 +263,19 @@ kill하고, `:subagent:`/`:swarm:` 세션에는 삽입하지 않는다. 모델�
 
 메인은 읽기 전용 `reviewer`를 spawn하고 `child_session_key`를 `subagent_id`에
 patch한 뒤 기다린다. 전환 배리어는 reviewer 종료와 모든 work todo의 종국을
-요구하며, 직접 cancel은 reviewer 예산 소진이나 계획 전체 cancel일 때만 허용한다.
+요구하며, 직접 cancel은 exhausted-verify 플래그가 설정된 경우(재spawn 예산 소진,
+또는 reviewer가 한 번도 연결되지 않음)나 계획 전체 cancel일 때만 허용한다.
 `PlanContinuationEnforcer`는 "verify pending + reviewer running"을 대기로 보고
 (주입하지 않고 완료 통지로 재개), reviewer가 끝났거나 registry가 종국이면 보고서
 읽기를 구동하며, `TODOLIST_INFRA["max_verify_respawns"]`(2)회 재spawn 후
 `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`를 주입해 "직접 검증하고 verify를
-cancel(미검증으로 기록)"하는 저하 경로를 제공한다. 실패 보고는 지목된 todo_id만
-증거와 함께 다시 열고, 통과한 todo는 completed로 유지한다. cancelled verify는
-skill 추출을 막는다(`_detect_todo_all_complete`).
+cancel(미검증으로 기록)"하는 저하 경로를 제공한다. 재spawn 예산이 볼 수 없는
+형태에는 별도의 탈출구가 있다: reviewer가 한 번도 연결되지 않은 verify 전용 턴이
+`TODOLIST_INFRA["verify_no_reviewer_turns"]`(2)회 이어지면(brief가 서브에이전트를
+금지하거나 spawn을 쓸 수 없는 경우), `[SYSTEM DIRECTIVE: VERIFY WITHOUT A
+REVIEWER]`를 주입하고 같은 cancel 탈출구를 열어 계획이 영원히 열린 채 남지 않는다.
+실패 보고는 지목된 todo_id만 증거와 함께 다시 열고, 통과한 todo는 completed로
+유지한다. cancelled verify는 skill 추출을 막는다(`_detect_todo_all_complete`).
 
 ## 📊 우선순위 매트릭스
 

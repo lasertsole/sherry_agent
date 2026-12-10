@@ -259,12 +259,17 @@ service 在每次变更（`replace`/`add`/`patch`/`remove`）后维护它：保�
 
 主代理 spawn 只读 `reviewer`，把 `child_session_key` patch 进 verify 的
 `subagent_id`，然后等待。转换屏障要求 reviewer 已结束且所有 work todo 都终态；
-直接 cancel 只允许在 reviewer 预算耗尽或整个计划被取消时。`PlanContinuationEnforcer`
+直接 cancel 只在 exhausted-verify 标志已置位（重派预算用尽，或始终没有 reviewer）
+或整个计划被取消时允许。`PlanContinuationEnforcer`
 把“verify pending + reviewer running”判为等待（不注入，completion notice 恢复会话）；
 reviewer 结束或 registry 已终态时驱动读取报告；重派达到
 `TODOLIST_INFRA["max_verify_respawns"]`（2）次后注入
 `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`，允许降级为“自己跑检查并 cancel
-verify（记录为未验收）”。失败报告只回退被点名的 todo_id 并带证据，通过的保持
+verify（记录为未验收）”。重派预算看不到的形态另有逃生门：连续
+`TODOLIST_INFRA["verify_no_reviewer_turns"]`（2）个只有 verify 的回合始终没有绑定
+reviewer（任务禁止 subagent、spawn 不可用）时，门禁注入
+`[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]` 并开放同一个 cancel 逃生门，计划不会
+永远悬空。失败报告只回退被点名的 todo_id 并带证据，通过的保持
 completed；cancelled verify 会阻止 skill 抽取（`_detect_todo_all_complete`）。
 
 ## 📊 优先级矩阵

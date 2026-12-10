@@ -304,13 +304,19 @@ stripped from `replace`. Evidence travels in the model-writable `notes` field.
 The main agent spawns a read-only `reviewer`, patches its `child_session_key`
 into `subagent_id`, and waits. The transition barrier refuses completion until
 that reviewer has finished and every work todo is terminal; a direct cancel is
-refused unless the reviewer budget is exhausted or the whole plan was cancelled.
+refused unless the exhausted-verify flag is set (re-spawn budget spent, or no
+reviewer ever linked) or the whole plan was cancelled.
 `PlanContinuationEnforcer` treats "verify pending + reviewer running" as a wait
 (no directive; the completion notice resumes the session), drives the report
 read when the reviewer is finished or its registry run is terminal, and after
 `TODOLIST_INFRA["max_verify_respawns"]` (2) re-spawns injects
 `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` with the degraded escape (run the
-checks yourself, cancel verify, record NOT verified). A failed report re-opens
+checks yourself, cancel verify, record NOT verified). A second trigger covers
+the shape the re-spawn budget cannot see: when no reviewer is ever linked across
+`TODOLIST_INFRA["verify_no_reviewer_turns"]` (2) verify-only turns (the brief
+forbids subagents, spawning is unavailable), the gate injects
+`[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]` and opens the same cancel escape,
+so the plan cannot stay open forever. A failed report re-opens
 only the named todo_ids with their evidence; passed todos stay completed. A
 cancelled verify blocks skill extraction (`_detect_todo_all_complete`).
 

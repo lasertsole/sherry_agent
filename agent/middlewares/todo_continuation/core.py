@@ -275,6 +275,26 @@ report. Do not spawn another reviewer.
 
 {todo_status}"""
 
+#: Injected once when the verify todo stayed unlinked across several verify-only
+#: turns. The re-spawn escape above cannot fire in this shape (nothing was ever
+#: spawned), so a session whose brief forbids subagents — or one where spawning
+#: is unavailable — would otherwise loop on "spawn a reviewer" until the
+#: continuation cap, leaving the plan permanently open.
+_VERIFY_NO_REVIEWER_PROMPT = """[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]
+
+The system [VERIFY] todo is the only remaining item, and no reviewer subagent
+has been linked across the whole verification phase — subagents are unavailable
+or were not allowed in this session. Do not spawn one now.
+
+- Run the plan's acceptance checks yourself now (terminal / python_repl) and fix
+  what fails.
+- Then patch the verify todo to cancelled. The transition barrier allows this
+  escape once this directive has been delivered.
+- The plan will be recorded as NOT verified: state the checks you ran and their
+  output, and do not claim acceptance passed.
+
+{todo_status}"""
+
 #: Process-local reminder throttle: session_id -> fingerprint of the completed
 #: plan that already received the reminder. A changed plan gets a new reminder.
 _reminded_plans: dict[str, str] = {}
@@ -725,11 +745,39 @@ class PlanContinuationEnforcer(AgentMiddleware):
                         # silent so the model can close the plan (or cancel it).
                         return None
                     verify_state = todo_service.verify_subagent_state(verify_todo)
+                    if verify_state != "none":
+                        # A reviewer is linked (live or finished): the no-reviewer
+                        # streak is over.
+                        st.reset_verify_no_reviewer_turns(session_id)
                     if verify_state == "running":
                         # A reviewer is live: nothing to drive. Its completion
                         # notice resumes the session; the liveness read treats a
                         # terminal/missing run as finished on a later turn.
                         return None
+                    if verify_state == "none":
+                        # No reviewer was ever linked. The directive below asks
+                        # for one; when that cannot happen (the session's brief
+                        # forbids subagents, the spawn tool is unavailable, the
+                        # subagent lane stays full) the plan could never pass its
+                        # own gate. Offer the same bounded escape the re-spawn
+                        # path has: verify yourself, then cancel (recorded as NOT
+                        # verified) instead of looping until the continuation cap.
+                        tries = st.record_verify_no_reviewer_turn(session_id)
+                        if tries >= int(TODOLIST_INFRA["verify_no_reviewer_turns"]):
+                            logger.info(
+                                "plan continuation: verify has no reviewer after {} turn(s) "
+                                "for session {}; offering the self-verification escape",
+                                tries,
+                                session_id,
+                            )
+                            if await self._inject(
+                                session_id,
+                                _VERIFY_NO_REVIEWER_PROMPT.format(
+                                    todo_status=_build_status_block(todos)
+                                ),
+                            ):
+                                await todo_service.set_verify_budget_exhausted(session_id, True)
+                            return None
                     # Reviewer finished (report available): before the model
                     # completes verify, let in-flight step children flush their
                     # edits. A step can report done while its write is still in
@@ -762,6 +810,9 @@ class PlanContinuationEnforcer(AgentMiddleware):
                         ):
                             await todo_service.set_verify_budget_exhausted(session_id, True)
                         return None
+                else:
+                    # Work is open again: the verification phase has not started.
+                    st.reset_verify_no_reviewer_turns(session_id)
 
             # The plan = todos + the board's open flows; one snapshot drives the
             # progress check, the stagnation streak and the directive.
