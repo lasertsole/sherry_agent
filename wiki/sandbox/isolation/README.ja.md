@@ -96,6 +96,8 @@ bwrap
 
 **連結後**の文字列をマッチすることに意味があります: 要素単位の完全一致ブラックリストでは、各要素を単独で見れば無害に見える `["echo ok", "rm -rf /"]` を見逃します。マッチすると `ToolException("Blocked: unsafe command.")` を送出し、`handle_tool_error=True` を経由してエラーのツール結果として表面化します。このゲートは `sandbox` の値にかかわらず常に動きます。`python_repl` には対応する正規表現がなく、代わりにラッパースクリプトがビルトインを制限します。
 
+**プロジェクト級 rg ゲート (terminal のみ)。** セッションがプロジェクトに明示的にバインドされている場合 (`project_dir_source(session_id) == "session"` — `current_project_dir()` は常にリポジトリルートにフォールバックするため判定に使えません)、`_inject_project_rg()` がセッション専用 shim ディレクトリ `SESSIONS_DIR/<sid>/bin` を `PATH` の先頭に追加し、解決済み ripgrep バイナリを `rg` として公開します。`_check_grep_blocked()` は `_check_hitl_danger` の後に動き、単独の `grep` / `egrep` / `fgrep`(行頭または `|`、`&&`、`||`、`;` の後)が `resolve_rg()` でバイナリが見つかった時に `rg` への案内を含む `ToolException` を送ります。`rg` と `git grep` はブロックされません。プロジェクトバインドや rg バイナリが無い場合、または検索が失敗した場合は両チェックとも fail-open し、grep がフォールバックとして残ります。
+
 **機密ファイルゲート (`_SENSITIVE_FILE_PATTERNS`)。** `_run` と `_arun` の両方で、`_check_sensitive_file_access(cmd_str)` は `_check_dangerous` の**後**、**どの生成よりも前**に実行されます: 6つのコンパイル済みパターンのいずれかが連結後のコマンド文字列にマッチすると `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)を送出し — 子プロセスは決して生成されません — モデルを `read_file`(外部パスは人間の承認を通る)へ誘導します:
 
 | パターン | 対象 |

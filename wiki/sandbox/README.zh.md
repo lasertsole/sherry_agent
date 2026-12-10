@@ -167,6 +167,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 | `tests/agent/tools/pub_base/test_sandbox_bwrap.py` / `test_sandbox_seatbelt.py` | argv / profile 构造（含读遮蔽挂载）、探测缓存（子进程全部 mock），以及 1 条可选的真实 bwrap 读遮蔽冒烟测试 |
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 配置解析 / 钳制 / 回退、launcher payload 保真（引号、`%`、换行）、launcher 源码的分层存在性守卫、探测缓存；以及在 Windows 上真实覆盖 stdout/stderr/退出码/cwd/环境变量传递、进程上限、内存上限、kill-on-close、AppContainer 写入/读取围堵、网络开关与关闭 AppContainer 的回退 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | 工具层守卫（危险命令 / 敏感文件正则）、query-only schema、启动形态、受限内建屏障、启动前拒绝自省 |
+| `tests/agent/tools/test_terminal_rg_injection.py` | 项目级 rg PATH shim（`SESSIONS_DIR/<sid>/bin/rg`）与独立 grep 拦截（rg 可用且会话绑定项目时）；`rg` / `git grep` 与 fail-open 路径仍放行 |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST 守卫：正常代码通过；dunder 属性 / 字面量 `str.format` 的 dunder 字段 / `__builtins__` / 语法错误带行号拒绝 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 外部路径流程、三道结构门、符号链接环处理、虚拟路径回显 |
 | `tests/agent/tools/file_tools/test_path_hardening.py` / `test_virtual_paths.py` / `test_search_containment.py` / `test_search_bounds.py` | 经 `O_NOFOLLOW` 拒绝符号链接 / TOCTOU、虚拟路径、搜索结果 containment、扫描边界 |

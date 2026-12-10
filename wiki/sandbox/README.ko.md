@@ -166,6 +166,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 제한 토큰 + Job Object만 사�
 | `tests/agent/tools/pub_base/test_sandbox_bwrap.py` / `test_sandbox_seatbelt.py` | argv / profile 구성(리드 실드 마운트 포함), 프로브 캐싱 (서브프로세스 전부 mock), 선택 실행되는 실제 bwrap 리드 실드 스모크 테스트 |
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 설정 파싱 / 클램프 / 폴백, launcher 페이로드 충실성(따옴표, `%`, 개행), launcher 소스의 계층 존재 가드, 프로브 캐싱. 또한 Windows에서 stdout/stderr/종료 코드/cwd/환경 변수 전달, 프로세스 상한, 메모리 상한, kill-on-close, AppContainer 쓰기/읽기 봉쇄, 네트워크 스위치, AppContainer 비활성 폴백을 실제 검증 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | 도구 계층 가드(위험 명령 / 민감 파일 정규식), query-only 스키마, 생성 형태, 제한 빌트인 방벽, 시작 전 내성 거부 |
+| `tests/agent/tools/test_terminal_rg_injection.py` | 프로젝트 수준 rg PATH shim (`SESSIONS_DIR/<sid>/bin/rg`) 및 독립 grep 차단(rg 사용 가능 + 세션 프로젝트 바인딩 시). `rg` / `git grep` 및 fail-open 경로는 계속 허용 |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST 가드: 일반 코드 통과, dunder 속성 / 리터럴 `str.format`의 dunder 필드 / `__builtins__` / 구문 오류는 줄 번호와 함께 거부 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 외부 경로 흐름, 세 개의 구조적 게이트, 심볼릭 링크 루프 처리, 가상 경로 렌더링 |
 | `tests/agent/tools/file_tools/test_path_hardening.py` / `test_virtual_paths.py` / `test_search_containment.py` / `test_search_bounds.py` | `O_NOFOLLOW`를 통한 심볼릭 링크 / TOCTOU 거부, 가상 경로, 검색 결과 컨테인먼트, 스캔 경계 |

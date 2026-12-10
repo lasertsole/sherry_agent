@@ -97,6 +97,8 @@ Each layer fails open independently — a failed AppContainer profile/creation f
 
 Matching the **joined** string matters: an element-exact blacklist would let `["echo ok", "rm -rf /"]` slip through because each element looks harmless alone. On a match the tool raises `ToolException("Blocked: unsafe command.")`, surfaced as an error tool result via `handle_tool_error=True`. The gate runs regardless of the `sandbox` flag. `python_repl` has no equivalent regex; its wrapper script restricts builtins instead.
 
+**Project-rg gate (terminal only).** In a session with an explicit project binding (`project_dir_source(session_id) == "session"` — `current_project_dir()` always falls back to the repo root, so it cannot answer this), `_inject_project_rg()` prepends a per-session shim dir `SESSIONS_DIR/<sid>/bin` to `PATH`, exposing the resolved ripgrep binary as `rg`. `_check_grep_blocked()` then runs after `_check_hitl_danger`: a standalone `grep` / `egrep` / `fgrep` (line start or after `|`, `&&`, `||`, `;`) raises `ToolException` with an `rg` guidance message when `resolve_rg()` finds a binary. `rg` and `git grep` are never blocked; without a project binding or rg binary (or on any lookup error) both checks fail open, so grep stays usable as the fallback.
+
 **Sensitive-file gate (`_SENSITIVE_FILE_PATTERNS`).** In both `_run` and `_arun`, `_check_sensitive_file_access(cmd_str)` runs **after** `_check_dangerous` and **before any spawn**: when any of the six compiled patterns matches the joined command string it raises `ToolException("Blocked: sensitive file access. …")` (`_SENSITIVE_FILE_MESSAGE`) — no child process is ever created — and the message routes the model to `read_file`, whose external paths go through human approval:
 
 | Pattern | Catches |

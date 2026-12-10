@@ -96,6 +96,8 @@ bwrap
 
 **연결된** 문자열을 매칭하는 것이 중요합니다: 요소 단위 정확 매칭 블랙리스트는 각 요소가 따로 보면 무해해 보이는 `["echo ok", "rm -rf /"]`를 놓칩니다. 걸리면 `ToolException("Blocked: unsafe command.")`을 던지고, `handle_tool_error=True`를 통해 오류 도구 결과로 표면화됩니다. 이 게이트는 `sandbox` 값과 무관하게 항상 작동합니다. `python_repl`에는 대응하는 정규식이 없고, 대신 래퍼 스크립트가 빌트인을 제한합니다.
 
+**프로젝트 수준 rg 게이트 (terminal 전용).** 세션이 프로젝트에 명시적으로 바인딩되면 (`project_dir_source(session_id) == "session"` — `current_project_dir()`는 항상 저장소 루트로 폴백하므로 판별에 쓸 수 없습니다) `_inject_project_rg()`가 세션 전용 shim 디렉터리 `SESSIONS_DIR/<sid>/bin`를 `PATH` 앞에 추가해 해결된 ripgrep 바이너리를 `rg`로 노출합니다. `_check_grep_blocked()`는 `_check_hitl_danger` 이후에 실행되며, 독립적인 `grep` / `egrep` / `fgrep`(행 시작 또는 `|`, `&&`, `||`, `;` 뒤)이 `resolve_rg()`에서 바이너리를 찾았을 때 `rg` 안내가 담긴 `ToolException`을 던집니다. `rg`와 `git grep`은 차단되지 않습니다. 프로젝트 바인딩이나 rg 바이너리가 없거나 조회가 실패하면 두 검사 모두 fail-open하여 grep이 폴백으로 남습니다.
+
 **민감 파일 게이트 (`_SENSITIVE_FILE_PATTERNS`).** `_run`과 `_arun` 두 경로 모두에서 `_check_sensitive_file_access(cmd_str)`가 `_check_dangerous` **이후**, **어떤 생성보다도 이전**에 실행됩니다: 컴파일된 6개 패턴 중 하나라도 연결된 명령 문자열에 매칭되면 `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)을 던지고 — 자식 프로세스는 결코 생성되지 않습니다 — 모델을 `read_file`(외부 경로는 사람 승인을 거침)로 안내합니다:
 
 | 패턴 | 대상 |
