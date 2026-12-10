@@ -52,7 +52,7 @@ Unlike the entity-extraction call site, the surrounding path invokes
 the cleaner with ``keep_cite_tag=True``: parser-internal ``refid`` is
 removed but the ``<cite type="…">…</cite>`` wrapper is preserved so the
 VLM/LLM can still tell a reference label apart from inline prose
-(e.g. ``<cite type="table">表1</cite>`` makes it obvious the visible
+(e.g. ``<cite type="table">表1</cite>`` makes it obvious the visible  # noqa: non-en-comment
 text "表1" denotes another table elsewhere in the document, rather
 than appearing as an ordinary noun phrase).  Note this only affects
 ``drawings.json`` / ``equations.json`` surroundings — ``tables.json``

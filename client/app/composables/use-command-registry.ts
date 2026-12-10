@@ -4,7 +4,7 @@ import { computed, ref, type ComputedRef } from 'vue';
  * The app's command registry (the Ctrl+K palette's data model).
  *
  * Two sources, mirroring how the shell already registers commands:
- * * **static** — the 菜单 grid, the toolbox entries and "New chat", registered
+ * * **static** — the Menu grid, the toolbox entries and "New chat", registered
  *   once by the home shell (`pages/home/commands.ts`);
  * * **dynamic** — the skill index and the recent sessions, refreshed every time
  *   the palette opens (they change while the app runs).

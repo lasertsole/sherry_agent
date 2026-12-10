@@ -3,7 +3,7 @@
     class="flex h-full min-h-0 flex-col gap-3 p-4"
     data-test="session-preset-panel">
     <!-- The session's preset, read-only: which one it was created with, then that
-         preset's content in the same four tabs the 预设 panel edits. Nothing here
+         preset's content in the same four tabs the preset panel edits. Nothing here
          can be selected or switched — creation is the only place a preset is
          chosen. -->
     <header class="flex flex-col gap-0.5">
@@ -38,8 +38,8 @@
       </p>
       <TabView class="session-preset-preview">
         <!-- Agent models tab (FIRST: the session's own model pair is what this viewer is
-             opened for): 主代理 mirrored read-only from the session-model control,
-             子代理 editable — a change parks until the next turn. -->
+             opened for): main agent mirrored read-only from the session-model control,
+             subagent models editable — a change parks until the next turn. -->
         <TabPanel
           v-if="payload"
           value="agentSubagents"
@@ -180,13 +180,13 @@
             >{{ payload?.content[item.file] || t('personaPreset.empty') }}</pre>
         </TabPanel>
         <!-- The SESSION's own agent config, in the same tabs the Presets & Role
-             panel edits: skills are read-only here (change them in 菜单-预设角色),
+             panel edits: skills are read-only here (change them in Menu → Preset Roles),
              while the model pickers are EDITABLE — a choice lands on the main
              agent's next turn through the same park/promote path as the
              main-model switch. Built-in tools and the middleware chain are not
              configurable at all. -->
         <!-- Skills tab: which skill index entries the SESSION keeps in its system
-             prompt (read-only here — the 预设 panel edits it). -->
+             prompt (read-only here — the preset panel edits it). -->
         <TabPanel
           v-if="payload"
           value="agentSkills"
@@ -427,7 +427,7 @@ const boundPresetMissing = ref(false);
 
 /**
  * The header label: the bound preset's name (stored at binding time, so a deleted
- * preset still reads right), or 未选择 ("nothing selected") for a session that has no binding.
+ * preset still reads right), or Nothing selected ("nothing selected") for a session that has no binding.
  */
 const boundName = computed(() => (binding.value ? binding.value.preset_name : t('personaPreset.unbound')));
 

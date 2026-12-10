@@ -3,7 +3,7 @@ import { headerTools, toolboxTools } from './config';
 import { buildHomeToolbarCommands, type HomeToolbarContext } from './dialogs';
 
 /**
- * The palette's STATIC commands: everything the 菜单 grid and the toolbox can
+ * The palette's STATIC commands: everything the Menu grid and the toolbox can
  * open, plus "New chat".
  *
  * The grid is the source of truth for labels, icons and events — the palette

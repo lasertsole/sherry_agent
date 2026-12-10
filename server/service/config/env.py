@@ -146,7 +146,7 @@ def read_env_file() -> dict:
 def env_file_values() -> dict[str, str]:
     """Every ``KEY=value`` pair in ``.env`` — hidden-from-the-panel keys included.
 
-    This is the read side of the panels that OWN a hidden prefix (the 模型联网
+    This is the read side of the panels that OWN a hidden prefix (the Model Network
     tab edits the Tavily key and the SearXNG connection from the file itself,
     because ``GET /env`` deliberately withholds them). A missing or unreadable
     file yields an empty mapping rather than raising: the panel renders its

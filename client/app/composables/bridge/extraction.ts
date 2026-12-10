@@ -1,5 +1,5 @@
 /**
- * Extraction-settings bridge (预设角色 → 高级).
+ * Extraction-settings bridge (Preset Roles → Advanced).
  *
  * Four user-facing values in two scopes:
  *

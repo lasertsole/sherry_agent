@@ -8,7 +8,7 @@ Contract:
 - ``{"directory": null}`` clears the binding back to the process default;
 - a rejected value leaves the stored state untouched;
 - the prompt block names the effective root, and marks an unbound session with
-  the 未绑定项目目录 warning instead of silently pointing at the checkout.
+  the Unbound project directory warning instead of silently pointing at the checkout.
 
 The register is redirected at the durable tier (``state_register_db``) so the
 tests never touch the real ``state_register.db``; mem is cleared around each.

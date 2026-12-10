@@ -1,4 +1,4 @@
-"""Engine façade and role methods (prototype ``src/core/engine.py``)."""
+"""Engine facade and role methods (prototype ``src/core/engine.py``)."""
 
 from __future__ import annotations
 

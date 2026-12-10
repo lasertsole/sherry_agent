@@ -24,7 +24,7 @@ export function fallbackNoticeText(
 ): string {
   const t = resolveRuntimeT();
   // The breaker notices get their own one-liners: the generic template reads
-  // "Tavily 无法使用…已切换到 X", which is not what a cooldown is saying.
+  // "Tavily unavailable… switched to X", which is not what a cooldown is saying.
   if (reason === 'searxng_cooldown_opened' || reason === 'searxng_cooldown_recovered') {
     const key = reason === 'searxng_cooldown_opened' ? 'searchFallback.cooldown' : 'searchFallback.recovered';
     if (!t) return message || reason;

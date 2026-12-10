@@ -1,4 +1,4 @@
-"""Local-model download descriptors for the 模型配置 prefetch buttons.
+"""Local-model download descriptors for the Model Config prefetch buttons.
 
 Each entry is an env-config group that has a built-in local entry. The service
 streams every missing file into the exact path the runtime resolver expects, so
@@ -24,7 +24,7 @@ class LocalModelFile(TypedDict):
 
 
 class LocalModelSpec(TypedDict):
-    """The files behind one 模型配置 local entry."""
+    """The files behind one Model Config local entry."""
 
     label: str
     files: tuple[LocalModelFile, ...]

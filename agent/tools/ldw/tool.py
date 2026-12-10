@@ -151,7 +151,7 @@ class WorkflowReplayTool(BaseTool):
                 ensure_ascii=False,
             )
         if action == "compile":
-            # 预设角色 → 高级: flow replay compilation is global-only. Refuse a
+            # Preset Roles → Advanced: flow replay compilation is global-only. Refuse a
             # manual compile while it is off; an existing script still replays.
             from runtime.session.extraction import flow_extraction_enabled
 

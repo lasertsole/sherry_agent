@@ -5,7 +5,7 @@ import { DEFAULT_CACHED_CHARACTER } from '../db';
 
 /**
  * The character snapshot mapping: a preset that names nobody (Pure) must stay
- * nameless — substituting the built-in persona here showed the 橘雪莉 / 远野汉娜 pair with
+ * nameless — substituting the built-in persona here showed the shipped persona pair with
  * their photos in a session the user had configured otherwise.
  */
 describe('use-session-lifecycle character mapping', () => {

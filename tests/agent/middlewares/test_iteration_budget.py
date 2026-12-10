@@ -170,7 +170,7 @@ class TestIterationBudget:
         assert IterationBudget._USED_KEY == "iteration_budget_used"
 
     def test_cap_resolver_sets_this_turns_ceiling(self, fresh_state_register):
-        """The 高级 iteration limit replaces the static cap per session."""
+        """The Advanced iteration limit replaces the static cap per session."""
         from agent.middlewares.iteration_budget import IterationBudget
 
         ib = IterationBudget(max_iterations=5, cap_resolver=lambda sid: 2 if sid == "s1" else 5)

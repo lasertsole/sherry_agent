@@ -47,7 +47,7 @@ export function formatToolDuration(durationMs: number | null | undefined): strin
  *
  * `sessionFilter.parseSessionCreateTime()` already accepts both shapes for
  * date filtering; the display formatter must too, otherwise every local
- * placeholder renders as "创建时间：" with a blank tail.
+ * placeholder renders as "Created: " with a blank tail.
  *
  * @param timeStr Compact 14-digit or `YYYY-MM-DD HH:mm` string
  * @param format The desired output format, e.g. 'YYYY-MM-DD HH:mm:ss'

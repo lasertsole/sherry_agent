@@ -137,7 +137,7 @@ describe('NewSessionPresetDialog', () => {
       'new-session-preset-option-sherry',
       'new-session-preset-option-user:7'
     ]);
-    // The default preset is preselected, so the 创建会话 ("Create session") button is immediately actionable.
+    // The default preset is preselected, so the "Create session" button is immediately actionable.
     expect(rows[1]!.find('i.pi-check').exists()).toBe(true);
     expect(buttonByText(wrapper, '创建会话').attributes('disabled')).toBeUndefined();
   });
@@ -217,7 +217,7 @@ describe('NewSessionPresetDialog', () => {
       userName: '',
       userAvatar: ''
     });
-    // …and the session pins no skill list: 纯净 and 橘雪莉 share one tool surface.
+    // …and the session pins no skill list: the Pure preset and the default persona share one tool surface.
     const sessionId = (db.cacheSessionPreset.mock.calls[0]![0] as { session_id: string }).session_id;
     expect(agentBridge.setAgentConfig).toHaveBeenCalledWith(sessionId, {});
     // No built-in pins a main model: the apply writes "follow the env config".

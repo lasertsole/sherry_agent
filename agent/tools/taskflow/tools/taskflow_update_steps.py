@@ -226,7 +226,7 @@ async def taskflow_update_steps(
     validation_error = validate_steps_list(steps)
     if validation_error is not None:
         # The two DAG resource guards are ToolExceptions so the agent gets a
-        # tool-call error it can classify (入度过宽 vs 深度过深) instead of a
+        # tool-call error it can classify (too wide vs too deep) instead of a
         # generic validation string. The merged taskflow tool catches this at
         # its boundary and renders the message without crashing the turn.
         if INDEGREE_TOO_WIDE in validation_error or DEPTH_TOO_DEEP in validation_error:

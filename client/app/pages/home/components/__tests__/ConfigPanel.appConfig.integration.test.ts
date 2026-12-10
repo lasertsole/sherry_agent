@@ -1,6 +1,6 @@
 /**
  * The App Config tab (sherry.jsonc): every entry explains itself, and the
- * 重置为默认值 button fills the form with the registry defaults.
+ * Reset to Default button fills the form with the registry defaults.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';

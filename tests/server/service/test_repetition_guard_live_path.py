@@ -77,13 +77,13 @@ def _repetitive_script() -> list:
     """A model response that degenerates into a repeated phrase.
 
     Mirrors the phrase-repetition case proven in the unit tests
-    ("我来帮你" repeated 8x -> phrase detector fires for > 5 repeats).
+    ("let me help you" repeated 8x -> phrase detector fires for > 5 repeats).
 
     The repetitive content is emitted as the FIRST content chunk so the
     wrapper's accumulated ``call_text`` stays a pure repeated phrase.  The
     phrase detector looks for a *contiguous* back-to-back run of a short
-    phrase with no delimiter, so any non-repeating prefix (e.g. "好的，我来
-    帮助你。") would break continuity and mask the pattern.  A real token
+    phrase with no delimiter, so any non-repeating prefix (e.g. "okay, let me
+    help you") would break continuity and mask the pattern.  A real token
     stream typically emits the loop text first, then jams; this is the
     realistic degenerate case.
 

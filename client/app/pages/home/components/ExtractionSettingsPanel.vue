@@ -1,5 +1,5 @@
 <template>
-  <!-- The 预设角色 → 高级 tab body: one shared component for both entries.
+  <!-- The Preset Roles → Advanced tab body: one shared component for both entries.
        scope="global" edits the app-wide sherry.jsonc values (applies at once);
        scope="session" edits this session's overrides (parked until the next
        turn), with flow replay compilation read-only because it is a global

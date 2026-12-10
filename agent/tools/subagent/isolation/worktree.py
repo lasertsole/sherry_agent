@@ -8,7 +8,7 @@ keeps secrets and bulk out of the history it creates).
 
 Measured facts this module is built around (see the plan's evidence table):
 
-- an empty repository cannot host a worktree (``fatal: 无效引用：HEAD``), hence
+- an empty repository cannot host a worktree (``fatal: invalid reference: HEAD``), hence
   the mandatory baseline commit;
 - ``git stash create`` captures MODIFIED files but NOT untracked ones, so the
   manifest is scanned from the resulting tree after materialization;

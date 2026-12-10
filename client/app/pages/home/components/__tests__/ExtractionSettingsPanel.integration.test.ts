@@ -1,5 +1,5 @@
 /**
- * The 预设角色 → 高级 tab body.
+ * The Preset Roles → Advanced tab body.
  *
  * Both scopes render the same four rows; the contract is where they differ:
  * flow replay compilation is read-only in a session (the lock hint is visible

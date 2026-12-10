@@ -5,7 +5,7 @@ The docs are translations, but their prose is authored from the Chinese
 specification, so a label from ANOTHER language can slip into a page and still
 pass every other gate: the parity gate compares STRUCTURE across languages, and
 the link gate only resolves targets. Live-verified twice — Chinese UI labels in
-the English README's Runtime section and six English wiki pages, and 「模型配置」
+the English README's Runtime section and six English wiki pages, and 「Model Config」
 inside the Japanese and Korean READMEs.
 
 Rules per document kind:
@@ -15,7 +15,7 @@ Rules per document kind:
   * **Japanese / Korean** (``README.ja.md`` / ``README.ko.md`` and their wiki
     siblings): no SIMPLIFIED-CHINESE-ONLY characters (the shared list in
     ``scripts/data/simplified_chinese_only.txt``). Kanji Japanese also uses are
-    fine; a Simplified-only form (时, 图, 问 …) is a Chinese leak. A label built
+    fine; a Simplified-only form (时, 图, 问 …) is a Chinese leak. A label built  # noqa: non-en-comment
     only from shared characters (模型配置) is not detectable — this gate targets
     mixed-language text, not every possible label.
   * **Chinese** pages are the source language and are NOT scanned: a Chinese

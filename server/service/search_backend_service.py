@@ -2,7 +2,7 @@
 
 ``StateKey.SEARCH_BACKEND`` holds ``"tavily"`` / ``"searxng"``; absent = the
 availability-aware global default, resolved per call by the search tool. The
-read model also exposes the .network file values, because the 模型联网 panel owns
+read model also exposes the .network file values, because the Model Network panel owns
 those keys and they are withheld from ``GET /env`` / ``GET /network-config``.
 """
 
@@ -18,7 +18,7 @@ _BACKENDS = ("tavily", "searxng")
 
 
 def _search_env_view() -> dict[str, Any]:
-    """The .network file as the 模型联网 panel edits it.
+    """The .network file as the Model Network panel edits it.
 
     Those keys live in ``.network`` (they moved out of ``.env``) and are
     WITHHELD from ``GET /env`` / ``GET /network-config`` (a dedicated panel owns
@@ -51,7 +51,7 @@ def get_search_backend_state(session_id: str) -> dict[str, Any]:
     lands next turn. ``effective`` is what the running tool serves from now,
     i.e. the availability-aware resolution over the LIVE keys.
 
-    An EMPTY session id is legal — 模型联网 is a settings tab and opens with no
+    An EMPTY session id is legal — Model Network is a settings tab and opens with no
     session too; it then answers the availability + default view (no explicit
     choice to report), which is what the panel's per-provider rows need.
     """

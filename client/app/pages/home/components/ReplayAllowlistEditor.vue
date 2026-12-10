@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * The replay-gate allowlist editor (系统配置 → 应用配置).
+ * The replay-gate allowlist editor (System Config → App Config).
  *
  * The finish-time regression gate re-runs a flow's recorded verification
  * commands, but only for a recognized verifier toolchain (five are built in).

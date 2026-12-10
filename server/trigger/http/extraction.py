@@ -1,4 +1,4 @@
-"""Global + per-session extraction settings (预设角色 → 高级).
+"""Global + per-session extraction settings (Preset Roles → Advanced).
 
 GET /sessions/extraction?session_id=<sid>
     -> {"success": true, "global": {...}, "session": {...}, "effective": {...},

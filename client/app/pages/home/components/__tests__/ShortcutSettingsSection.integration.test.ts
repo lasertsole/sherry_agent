@@ -1,5 +1,5 @@
 /**
- * The shortcut-bindings tab of 系统设置: lists every binding with its live chord,
+ * The shortcut-bindings tab of System Settings: lists every binding with its live chord,
  * records a new one on demand, refuses a conflict, and restores defaults.
  *
  * The REAL `use-shortcuts` module runs here over fake-indexeddb (no stubs), so

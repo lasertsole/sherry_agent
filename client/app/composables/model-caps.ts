@@ -1,5 +1,5 @@
 /**
- * The structured-output degradation panel's API bridge (系统配置 → 模型配置).
+ * The structured-output degradation panel's API bridge (System Config → Model Config).
  *
  * One row per (provider, model) whose schema-bound subagents had to fall back
  * to a weaker structured-output strategy. The backend persists the level and

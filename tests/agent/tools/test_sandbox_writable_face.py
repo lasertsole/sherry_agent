@@ -1,7 +1,7 @@
 """The sandbox's WRITE surface is the session's project dir + its own session tree.
 
 P1 of the bypass-defense plan. The sandbox is the only write barrier terminal /
-python_repl / ptc have, and its writable面 used to be the hardcoded ROOT_DIR —
+python_repl / ptc have, and its writable surface used to be the hardcoded ROOT_DIR —
 which both refused a project bound outside the repository (functional bug) and
 granted write access to all of the checkout (a way around the external-path
 gate). These tests pin the new contract at each layer:

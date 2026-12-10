@@ -268,7 +268,7 @@ class TestMemoryNotCached:
 
 
 class TestSessionSkillSelection:
-    """The session's 预设-技能 selection drives the ``<available_skills>`` index.
+    """The session's preset skills selection drives the ``<available_skills>`` index.
 
     The seam under test: ``build_system_prompt`` must hand the session's own
     names to ``get_skills_text`` with ``exact=True`` (an explicit empty list

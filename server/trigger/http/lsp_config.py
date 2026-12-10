@@ -1,4 +1,4 @@
-"""LSP configuration HTTP face (系统配置 → LSP tab).
+"""LSP configuration HTTP face (System Config → LSP tab).
 
     GET    /lsp/config?session_id=…            merged builtin+skill+project view
     GET    /lsp/config/project?session_id=…    the project layer for the editor

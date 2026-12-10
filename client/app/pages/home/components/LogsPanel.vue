@@ -109,7 +109,7 @@
 
 <template>
   <!-- Right-sidebar tab body: mounted and unmounted with the tab, which drives the
-       subscription lifecycle (the inner 前端/后端 tabs stay here; the sidebar owns
+       subscription lifecycle (the inner frontend/backend tabs stay here; the sidebar owns
        only the outer tab strip). -->
   <div class="flex flex-col h-full min-h-0">
     <TabView

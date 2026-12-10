@@ -1,6 +1,6 @@
-"""Effective extraction settings — 经验学习 / 流程复用编译 / iteration ceilings.
+"""Effective extraction settings — experience learning / flow-reuse compilation / iteration ceilings.
 
-One user-facing surface (预设角色 → 高级) controls four values, at two scopes:
+One user-facing surface (Preset Roles → Advanced) controls four values, at two scopes:
 
 * **global** — ``sherry.jsonc``'s ``extraction`` group, edited live through
   ``PUT /extraction/global``. This is the app-wide value every session

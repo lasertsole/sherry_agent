@@ -401,7 +401,7 @@ def ensure_models_config_file() -> None:
 
     An EXISTING file also gains the two optional internal families
     (``TASKFLOW_LLM_*`` / ``COMPRESSION_LLM_*``) when it has none of their
-    keys: they shipped after most files were created, and the 模型配置 panel
+    keys: they shipped after most files were created, and the Model Config panel
     only renders keys the file contains. The append is additive — a family
     that is already (even partially) present is left untouched, and an
     unparseable file is never rewritten.

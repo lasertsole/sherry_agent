@@ -1,4 +1,4 @@
-"""Per-role subagent models (预设-子代理模型): requester config → child LLM.
+"""Per-role subagent models (preset subagent models): requester config → child LLM.
 
 Two seams: ``resolve_role_model_profile`` reads the requester session's
 ``AGENT_CONFIG["subagent_models"]`` (mem-only, fail-open), and

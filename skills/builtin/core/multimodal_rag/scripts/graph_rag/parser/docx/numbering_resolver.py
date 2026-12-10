@@ -227,7 +227,7 @@ class NumberingResolver:
             para_element: lxml Element for <w:p>
 
         Returns:
-            Rendered label string (e.g., "1.1", "a)", "第一章") or empty string
+            Rendered label string (e.g., "1.1", "a)", "chapter 1") or empty string
         """
         try:
             pPr = para_element.find(f"{{{NSMAP['w']}}}pPr")

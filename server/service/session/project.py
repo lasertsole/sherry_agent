@@ -45,7 +45,7 @@ class ProjectDirState:
     """One session's project-directory view.
 
     ``directory`` is the session's own binding (``None`` = unbound, the UI's
-    "未绑定" state); ``effective`` is where the tools actually resolve — the
+    "Unbound" state); ``effective`` is where the tools actually resolve — the
     binding when present, otherwise the process default. ``pending`` carries the
     parked choice while a turn is in flight.
     """

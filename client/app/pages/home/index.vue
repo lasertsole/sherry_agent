@@ -228,7 +228,7 @@
               <div class="hidden md:flex justify-end items-center flex-1 gap-3">
                 <!-- Notification entry: 🔔 bell icon + red badge with the unread/merged
                  count. It lives on the RIGHT now — among the tools, where the rest of
-                 the shell's entries are; clicking opens the notification TAB (全局)
+                 the shell's entries are; clicking opens the notification TAB (Global)
                  and clears the badge. -->
                 <div class="relative flex items-center @max-[300px]:hidden!">
                   <Button
@@ -245,7 +245,7 @@
                   </span>
                 </div>
                 <!-- Session preset (icon-only): opens the preset VIEW as a right-sidebar
-                 tab in the 当前会话 group (no popup — the tab survives outside clicks
+                 tab in the Current session group (no popup — the tab survives outside clicks
                  and resizes with the panel). -->
                 <SessionPresetButton
                   v-if="currentSessionId"
@@ -273,7 +273,7 @@
                   data-test="toolbox-button"
                   @click="isToolboxOpen = true" />
                 <!-- Theme switch: the one app-wide toggle left in the bar (the
-                 interface language lives in the 菜单 grid's first entry, where a
+                 interface language lives in the Menu grid's first entry, where a
                  user who cannot read the current UI will actually find it). It is
                  the first control to go when the column gets narrow — the wrapper
                  is a span because ModeSwitch's root is a fragment. -->
@@ -389,7 +389,7 @@
          shell so every entry point (left sidebar, chat empty state, toolbar
          command) shares one dialog and one creation path. -->
     <NewSessionPresetDialog v-model:visible="newSession.dialogOpen" />
-    <!-- First-run tour. 跳过 hands the user the ordinary preset dialog. -->
+    <!-- First-run tour. Skip hands the user the ordinary preset dialog. -->
     <OnboardingDialog
       v-model:visible="onboardingVisible"
       @skip="newSession.openDialog()" />
@@ -1025,7 +1025,7 @@ watch(
 const commandPaletteOpen = ref(false);
 
 // The shell owns the global commands the palette / shortcuts drive. The chords
-// themselves come from the shortcut table (rebindable in 菜单 → 系统设置), so
+// themselves come from the shortcut table (rebindable in Menu → System Settings), so
 // these are plain actions registered by id.
 const openCommandPalette = (): void => {
   commandPaletteOpen.value = true;

@@ -3,7 +3,7 @@
 Import surface: the three middlewares the main chain registers, the rule
 scanner the HTTP endpoints drive, and the streaming guard the stream path
 uses. ``SAFETY_FILTER["enabled"]`` is false by default, so importing this
-package costs nothing until the 直播安全 switch is on.
+package costs nothing until the Live Safety switch is on.
 """
 
 from .config import llm_moderation_active, safety_enabled, safety_filter_config

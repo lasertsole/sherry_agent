@@ -325,7 +325,7 @@ function selectionRoleLabel(role?: string): string {
 }
 
 /**
- * The "添加到当前会话" (add to this conversation) item inside the side panel re-quotes into this panel's composer.
+ * The "Add to current conversation" (add to this conversation) item inside the side panel re-quotes into this panel's composer.
  * @param payload
  */
 function onSelectionAdd(payload: SelectionPayload): void {

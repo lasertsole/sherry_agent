@@ -3,8 +3,8 @@
 # pyright: reportUnusedParameter=false
 """Simulate whether ``maybe_run_curator`` actually triggers curator maintenance.
 
-Answers the user's question: "到了时间是否真会触发curator技能维护？" (Does the
-curator skill maintenance actually trigger when the scheduled time arrives?)
+Answers the user's question: does the curator skill maintenance actually trigger
+when the scheduled time arrives?
 
 We verify the FULL trigger path (``maybe_run_curator``), not just ``should_run_now``:
 - ``maybe_run_curator`` must call ``should_run_now()`` (time + enabled + paused gate)

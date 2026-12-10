@@ -1,7 +1,7 @@
 """``.models`` migration: an existing file gains the optional internal families.
 
 The two families (``TASKFLOW_LLM_*`` / ``COMPRESSION_LLM_*``) shipped after
-most ``.models`` files were created, and the 模型配置 panel renders only keys the
+most ``.models`` files were created, and the Model Config panel renders only keys the
 file contains — so an existing file must gain the block or the cards never
 appear. The append is additive and one-shot.
 """

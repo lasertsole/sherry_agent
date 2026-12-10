@@ -1,6 +1,6 @@
 """Effective model per judge / subagent role (the Model Config inheritance labels).
 
-The 模型配置 panel edits model families, but a family's EMPTY form does not mean
+The Model Config panel edits model families, but a family's EMPTY form does not mean
 "unconfigured": the backend quietly inherits another model. This service answers
 the question the form cannot — *which model will this role actually run on, and
 why* — without building a client or spending a token.

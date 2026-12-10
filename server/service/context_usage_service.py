@@ -275,7 +275,7 @@ def _message_payload(message: Any) -> dict[str, Any]:
 
     Reasoning rides along too: a thinking model's chain-of-thought arrives under
     ``additional_kwargs["reasoning_content"]`` (the same field the persistence
-    layer reads for the chat's collapsible 思考过程 block), and WITHOUT it an AI
+    layer reads for the chat's collapsible Thinking block), and WITHOUT it an AI
     row that only thought and called a tool looks empty in the viewer.
     """
     raw_text = _message_text(getattr(message, "content", ""))

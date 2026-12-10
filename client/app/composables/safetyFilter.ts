@@ -1,5 +1,5 @@
 /**
- * The 直播安全 settings tab's backend calls (keyword rules + the filter log).
+ * The Live Safety settings tab's backend calls (keyword rules + the filter log).
  *
  * Lives directly under app/composables (not bridge/) so the Nuxt auto-import
  * scanner registers it: the settings panel calls these without an import.
@@ -75,7 +75,7 @@ export async function writeSafetyRules(
 }
 
 /**
- * Scan a piece of text against the loaded rules (the tab's 测试 button).
+ * Scan a piece of text against the loaded rules (the tab's Test button).
  * @param text Sample text.
  * @param scope Whether to test the input or the output rules.
  */

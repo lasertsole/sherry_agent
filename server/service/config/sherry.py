@@ -113,7 +113,7 @@ def read_sherry_config() -> dict:
             {
                 "key": key,
                 "value": _display(typed),
-                # The registry default, so the panel's 重置为默认值 button does
+                # The registry default, so the panel's Reset to Default button does
                 # not have to hardcode a second copy of it.
                 "default": _display(SHERRY_SETTING_DEFAULTS[key]),
                 "value_edited": False,

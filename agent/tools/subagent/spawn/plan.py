@@ -125,7 +125,7 @@ def resolve_role_model_profile(
 ) -> dict[str, str] | None:
     """The requester session's model profile for one functional role, or ``None``.
 
-    The 预设-子代理模型 tab stores ``AGENT_CONFIG["subagent_models"]`` as
+    The preset subagent models tab stores ``AGENT_CONFIG["subagent_models"]`` as
     ``{role: {model, provider?, api_key?, base_url?}}`` (written by
     ``PUT /sessions/agent_config``); a role WITHOUT an entry follows its
     ``model_tier`` as before. Mem-only (the spawn runs on the agent loop) and

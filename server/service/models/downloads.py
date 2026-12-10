@@ -1,4 +1,4 @@
-"""Background prefetch for the local models shown in the 模型配置 panel.
+"""Background prefetch for the local models shown in the Model Config panel.
 
 The runtime resolvers download lazily when a model is first built; this service
 lets the panel start the same download ahead of time and watch real byte

@@ -88,7 +88,7 @@ describe('persona catalogue', () => {
     expect(entries.map(entry => entry.id)).toEqual(['pure', 'sherry']);
     expect(entries.every(entry => entry.builtin)).toBe(true);
     expect(entries.map(entry => entryName(entry, t))).toEqual(['纯净', '橘雪莉']);
-    // Only the default carries the 默认 badge ("Default"); Pure reads 内置 ("Built-in").
+    // Only the default carries the "Default" badge; Pure reads "Built-in".
     expect(entries.map(entry => t(entry.badgeKey ?? ''))).toEqual(['内置', '默认']);
   });
 

@@ -79,7 +79,7 @@ class TestSplitOutKeysExclusion:
 
 
 class TestPanelOwnedKeys:
-    """A DEDICATED panel owns the search keys (the 模型联网 tab).
+    """A DEDICATED panel owns the search keys (the Model Network tab).
 
     They live in ``.network`` now: withheld from GET /env, rejected by PUT /env,
     written through PUT /network-config, and read back through
@@ -121,7 +121,7 @@ class TestGroupOrder:
 
     The order comes from ``SERVER_HTTP["env_group_prefixes"]`` (a tuple, not the
     .env block order). The model families no longer live in .env, but the tuple
-    still drives the 模型配置 tab's merge (the .models / .network payloads use
+    still drives the Model Config tab's merge (the .models / .network payloads use
     the same table), so the canonical positions stay pinned here.
     """
 

@@ -57,12 +57,8 @@ describe('ChatBox.vue: edit + continue entry points', () => {
     const buttons = wrapper.findAll('[data-test="chat-edit-message"]');
     expect(buttons).toHaveLength(1);
     // The single pencil belongs to the newer row.
-    expect(
-      wrapper.find('[data-message-id="42"] [data-test="chat-edit-message"]').exists()
-    ).toBe(true);
-    expect(
-      wrapper.find('[data-message-id="41"] [data-test="chat-edit-message"]').exists()
-    ).toBe(false);
+    expect(wrapper.find('[data-message-id="42"] [data-test="chat-edit-message"]').exists()).toBe(true);
+    expect(wrapper.find('[data-message-id="41"] [data-test="chat-edit-message"]').exists()).toBe(false);
   });
 
   it('lets an internal carrier be newer without stealing the edit slot', () => {
@@ -78,12 +74,8 @@ describe('ChatBox.vue: edit + continue entry points', () => {
     });
     const wrapper = mount(ChatBox, { props: { messages: [user, notice] } });
 
-    expect(
-      wrapper.find('[data-message-id="44"] [data-test="chat-edit-message"]').exists()
-    ).toBe(false);
-    expect(
-      wrapper.find('[data-message-id="41"] [data-test="chat-edit-message"]').exists()
-    ).toBe(true);
+    expect(wrapper.find('[data-message-id="44"] [data-test="chat-edit-message"]').exists()).toBe(false);
+    expect(wrapper.find('[data-message-id="41"] [data-test="chat-edit-message"]').exists()).toBe(true);
   });
 
   it('offers 继续生成 on an interrupted tail answer and emits the turn', async () => {
@@ -140,7 +132,7 @@ describe('ChatBox.vue (integration, backend mocked)', () => {
         messages: [base({ id: 1, role: CHAT_ROLE.AI, content: '**bold** world' })]
       }
     });
-    // No character name on the prop → the neutral default label (adapted from the 橘雪莉 character:
+    // No character name on the prop → the neutral default label (adapted from the shipped persona:
     // the persona name must never stand in for a nameless preset).
     expect(wrapper.text()).toContain('雪莉');
     expect(wrapper.text()).toContain('world');
@@ -178,7 +170,7 @@ describe('ChatBox.vue (integration, backend mocked)', () => {
     const wrapper = mount(ChatBox, {
       props: { messages: [base({ id: 1, role: CHAT_ROLE.USER, content: 'hi' })] }
     });
-    // The row's role marker is the stable contract (a text assert on 我 — the zh role marker — alone
+    // The row's role marker is the stable contract (a text assert on the zh role marker — alone
     // matches almost any Chinese string on the page).
     expect(wrapper.find('[data-message-role="human"]').exists()).toBe(true);
   });
@@ -494,7 +486,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
 
     const card = wrapper.find('.background-task-card');
     expect(card.exists()).toBe(true);
-    // The per-origin label names the source (zh stub: 项目目录切换 "directory switched", not 后台任务 "background task")
+    // The per-origin label names the source (zh stub: Project directory switched "directory switched", not Background tasks "background task")
     expect(wrapper.text()).toContain('项目目录切换');
     expect(wrapper.text()).not.toContain('后台任务');
     // Collapsed by default; expanding shows the verbatim notice
@@ -535,7 +527,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
 
     const card = wrapper.find('.background-task-card');
     expect(card.exists()).toBe(true);
-    // The per-origin label names the source (zh stub: 项目目录切换 "directory switched", not 后台任务 "background task")
+    // The per-origin label names the source (zh stub: Project directory switched "directory switched", not Background tasks "background task")
     expect(wrapper.text()).toContain('项目目录切换');
     expect(wrapper.text()).not.toContain('后台任务');
     // Collapsed by default; expanding shows the verbatim notice
@@ -569,7 +561,7 @@ describe('ChatBox background-task system card (integration, backend mocked)', ()
   ])('labels the neutral card with its own source (%s)', (origin, label) => {
     // Every injector tags its rows with an origin, and the card names that
     // source instead of the generic background-task label. The generic-origin
-    // card (系统消息 — "System message") collapses by default exactly like the tagged ones.
+    // card (System message — "System message") collapses by default exactly like the tagged ones.
     const wrapper = mount(ChatBox, {
       props: { messages: [base({ id: 24, content: '门控正文', origin })] }
     });

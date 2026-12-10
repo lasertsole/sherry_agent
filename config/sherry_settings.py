@@ -111,7 +111,7 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     "mcp.servers": {},
     # Live-stream safety filter (keyword rules + optional LLM moderation).
     # OFF by default: an untouched install behaves exactly as before. These are
-    # read LIVE (the 系统配置 → 直播安全 tab flips them from a switch), not only
+    # read LIVE (the System Config → Live Safety tab flips them from a switch), not only
     # at boot.
     "safety_filter.enabled": False,
     "safety_filter.llm_moderation_mode": "off",
@@ -122,7 +122,7 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     # default: the periodic heartbeat is opt-in, and the boot path reads this
     # value, so a session that never touches the switch never wakes the agent.
     "heartbeat.enabled": False,
-    # User-facing extraction switches (预设角色 → 高级). These are the GLOBAL
+    # User-facing extraction switches (Preset Roles → Advanced). These are the GLOBAL
     # values a session inherits; the session may override experience learning
     # and the two iteration ceilings, while flow replay compilation is
     # global-only (a session cannot override it). Defaults keep every
@@ -148,7 +148,7 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     # sherry.jsonc stays complete; the per-event hook LISTS are read by
     # ``load_sherry_hooks`` (they are lists of objects, not scalars).
     "hooks.enabled": False,
-    # Browser debug capture (系统配置 → 应用配置): console / uncaught exceptions /
+    # Browser debug capture (System Config → App Config): console / uncaught exceptions /
     # failed requests for the agent's live browser page. The browser feature is
     # itself opt-in; this switch only controls the passive CDP domains.
     "browser.debug_capture": True,

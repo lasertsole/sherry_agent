@@ -520,7 +520,7 @@ async def run_taskflow_fallback(
         from runtime.session.extraction import flow_extraction_enabled
 
         if not flow_extraction_enabled(session_id):
-            # 预设角色 → 高级: the repair loop recompiles the LDW artifact, so it
+            # Preset Roles → Advanced: the repair loop recompiles the LDW artifact, so it
             # is flow-extraction work. Skip it silently while the switch is off;
             # the TaskFlow outcome itself is unaffected.
             repair_error = "flow_extraction_disabled"

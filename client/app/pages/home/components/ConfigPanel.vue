@@ -252,7 +252,7 @@
                       spellcheck="false" />
                   </div>
                   <!-- Non-model keys save on their own (the model groups carry
-                         their own 保存/应用 inside the panel). -->
+                         their own Save/Apply inside the panel). -->
                   <div class="mt-1 flex justify-start">
                     <Button
                       :label="t('config.save')"
@@ -424,8 +424,8 @@
     <!-- Footer: pinned to the panel's bottom-right (the tab body above it is what
          scrolls), and only the background / sherry tabs use it — every env item
          saves or applies on its own inside its own group card and the language
-         list applies on click. (角色配置 moved to the 预设 panel together with
-         the persona presets; Token 预算 became a session tab opened from the
+         list applies on click. (Role Config moved to the preset panel together with
+         the persona presets; Token Budget became a session tab opened from the
          context ring, because the cap is per conversation; the memory limits
          moved into the Memory panel.)
          Keyed by the tab VALUE, not its index: every tab here owns its own save
@@ -883,7 +883,7 @@ const sherryAtDefaults = computed(() =>
   sherryEntries.value.every(entry => entry.default === undefined || entry.value === entry.default)
 );
 
-/** Fill the form with the registry defaults; the footer's 保存 still writes them. */
+/** Fill the form with the registry defaults; the footer's Save still writes them. */
 const resetSherryDefaults = (): void => {
   for (const entry of sherryEntries.value) {
     if (entry.default !== undefined) entry.value = entry.default;

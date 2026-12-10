@@ -11,7 +11,7 @@ version: 2
 # Keep ignore / groups / commit-message / labels complete on every entry:
 # there is no cross-entry inheritance, and YAML anchors are not used here.
 updates:
-  # ── 后端 Python (uv) → dev ────────────────────────────
+  # ── Backend Python (uv) → dev ────────────────────────────
   - package-ecosystem: "uv"
     directory: "/"
     target-branch: "dev"
@@ -19,7 +19,7 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
-    # 仅忽略「上游永不会发布修复」的依赖；版本精确锁定，升级会重新触发评估。
+    # Only ignore dependencies upstream will never fix; versions are pinned exactly, so an upgrade re-triggers evaluation.
     ignore:
       - dependency-name: "accelerate"
         versions: ["=1.14.0"]
@@ -55,7 +55,7 @@ updates:
       - "dependencies"
       - "backend"
 
-  # ── 前端 npm (pnpm) → dev ─────────────────────────────
+  # ── Frontend npm (pnpm) → dev ─────────────────────────────
   - package-ecosystem: "npm"
     directory: "/client"
     target-branch: "dev"
@@ -64,8 +64,8 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     ignore:
-      # Nuxt/Vue 生态的 minor/major 升级手动评估；
-      # patch（含安全补丁）仍会自动提 PR。
+      # Nuxt/Vue ecosystem minor/major upgrades are evaluated manually;
+      # patches (including security fixes) still open PRs automatically.
       - dependency-name: "nuxt"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
       - dependency-name: "@nuxt/*"
@@ -105,7 +105,7 @@ updates:
       - "dependencies"
       - "frontend"
 
-  # ── GitHub Actions 版本 → dev ─────────────────────────
+  # ── GitHub Actions versions → dev ─────────────────────────
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "dev"

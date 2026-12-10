@@ -144,7 +144,7 @@ async def _compile_ptc_scripts(
     never rolls the skill back. The compiler returns source; this function
     validates the filename and writes it through ``skill_manage``.
 
-    ``session_id`` is the main session whose 预设角色 → 高级 settings decide
+    ``session_id`` is the main session whose Preset Roles → Advanced settings decide
     whether flow replay compilation happens at all. The check is fail-open
     (a settings read that raises keeps the historical compile), and it sits
     BEFORE the owning-skill work so a disabled switch costs no scanning.

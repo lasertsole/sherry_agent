@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-2 pl-2">
     <!-- Collapsed picker: the trigger names the current model; the option list
-         (跟随模型配置 + the env-config MAIN_LLM profiles) opens on click. The
+         (Follow model config + the env-config MAIN_LLM profiles) opens on click. The
          control's own name is the list header, so the toolbar row stays narrow.
          Switching is allowed at any moment — a mid-turn choice is parked
          (clock icon) and lands on the next turn. -->
@@ -124,7 +124,7 @@ const currentModel = computed(() => {
 
 /**
  * Trigger text: the model name only — the toolbar row is tight, so the
- * The "跟随模型配置" (follow model config) wording lives in the menu entry instead. Long names are cut
+ * The "Follow model config" (follow model config) wording lives in the menu entry instead. Long names are cut
  * short; the full name stays in the title/aria text.
  */
 const displayLabel = computed(() =>

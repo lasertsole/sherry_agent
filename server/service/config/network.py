@@ -8,10 +8,10 @@ SearXNG search backends, the browser agent's switches) and ``sherry.jsonc``
 
 The file is a JSON5 object of flat ``"KEY": value,`` lines, so edits are applied
 line-wise and comments / ordering survive. Reads answer the SAME grouped shape
-``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the 模型配置 tab
+``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the Model Config tab
 renders the browser / tracing groups with the same cards it already uses for
 ``.env`` groups. The search keys (``TAVILY_`` / ``SEARXNG_``) stay WITHHELD from
-that payload: the 模型联网 tab owns them, reads them from
+that payload: the Model Network tab owns them, reads them from
 ``GET /sessions/search_backend`` and writes them HERE (through
 ``PUT /network-config``). Writes stay allowed for them.
 """
@@ -40,7 +40,7 @@ _COMMENT_RE = re.compile(r"^\s*//")
 
 
 def _hidden_from_panel(key: str) -> bool:
-    """Whether another panel owns this key (the 模型联网 tab does)."""
+    """Whether another panel owns this key (the Model Network tab does)."""
     return key.startswith(PANEL_HIDDEN_PREFIXES)
 
 
@@ -109,7 +109,7 @@ def read_network_config() -> dict:
 def network_file_values() -> dict[str, str]:
     """Every ``"KEY": value`` pair in ``.network`` — hidden keys included.
 
-    This is the file view the 模型联网 panel edits (it owns the withheld search
+    This is the file view the Model Network panel edits (it owns the withheld search
     keys and reads them from ``GET /sessions/search_backend``): the values a
     save would produce and what the next boot reads. A missing or unreadable
     file yields an empty mapping rather than raising — the panel renders its

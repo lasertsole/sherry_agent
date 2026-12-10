@@ -56,7 +56,7 @@ export function useSessionSelection(deps: SessionSelectionDeps) {
   }
 
   /**
-   * "添加到当前会话" (add to this conversation): insert the selected text as a quote chip at the caret.
+   * "Add to current conversation" (add to this conversation): insert the selected text as a quote chip at the caret.
    * @param payload The quoted selection.
    */
   function onSelectionAdd(payload: SelectionPayload): void {
@@ -65,7 +65,7 @@ export function useSessionSelection(deps: SessionSelectionDeps) {
   }
 
   /**
-   * "在辅助会话中提问" (ask in a side session): create a normal session derived
+   * "Ask in a side session" (ask in a side session): create a normal session derived
    * from this one (same preset binding and character snapshot, no subagent
    * semantics) and hand it the quoted text.
    * @param payload The quoted selection.

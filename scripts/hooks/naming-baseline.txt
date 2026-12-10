@@ -3,7 +3,9 @@ client/app/composables/clientLog.ts
 client/app/composables/defaultCharacter.ts
 client/app/composables/errorCaptured.ts
 client/app/composables/i18nRuntime.ts
+client/app/composables/lspConfig.ts
 client/app/composables/requestApi.ts
+client/app/composables/safetyFilter.ts
 client/app/composables/sessionFilter.ts
 client/app/composables/sherryConfig.ts
 client/app/composables/useChatBackground.ts

@@ -11,7 +11,7 @@ arrived). Results are synthetic and deterministic:
 
 Run:  python scripts/dev/mock_searxng.py [port]   (default 8888)
 
-NOT part of the product: a throwaway for the 模型联网 verification, hence the
+NOT part of the product: a throwaway for the Model Network verification, hence the
 ``scripts/dev/`` home. Keep it tiny.
 """
 

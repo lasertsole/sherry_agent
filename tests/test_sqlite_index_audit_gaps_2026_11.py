@@ -1,4 +1,4 @@
-"""2026-11-23 "补齐 4 处缺失索引" plan regressions (EXPLAIN QUERY PLAN).
+"""2026-11-23 "add 4 missing indexes" plan regressions (EXPLAIN QUERY PLAN).
 
 Locks the four medium-severity gaps fixed by that plan:
 

@@ -2,7 +2,7 @@
 
 The host coordinates; it never does the participants' work. Its tool surface
 is stripped to coordination-only tools (plan: "file/terminal/browser/code-intel
-全禁"). This module owns the allow-list and the phase allow-list gate that
+fully banned"). This module owns the allow-list and the phase allow-list gate that
 keeps the host from speaking on a participant's turn.
 
 The gate is a pure function over the selector's execution plan, so it is testable

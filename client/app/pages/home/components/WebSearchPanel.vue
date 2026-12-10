@@ -2,7 +2,7 @@
   <!-- Right-sidebar tab body: the single editing surface for web search
        (backend choice per session + both providers' configuration). The keys it
        owns — TAVILY_API_KEY and the SEARXNG_* group — live in the gitignored
-       .network file and are WITHHELD from the 模型配置 tab, so this panel reads
+       .network file and are WITHHELD from the Model Config tab, so this panel reads
        them from the search state payload and writes them through
        PUT /network-config. Mounted/unmounted with its tab. -->
   <div class="flex flex-col gap-3 h-full min-h-0 p-4 min-w-[280px]">

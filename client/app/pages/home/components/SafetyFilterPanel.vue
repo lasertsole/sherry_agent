@@ -1,5 +1,5 @@
 <template>
-  <!-- 系统配置 → 直播安全. Everything here applies LIVE (the backend reads
+  <!-- System Config → Live Safety. Everything here applies LIVE (the backend reads
        sherry.jsonc through an mtime cache), so the switches need no restart. -->
   <div class="flex flex-col gap-4 min-w-[280px]">
     <p
@@ -183,7 +183,7 @@ import { useI18n } from 'vue-i18n';
 import type { SafetyLogEvent, SafetyRule, SafetyTestHit } from '~/composables/safetyFilter';
 
 /**
- * The live-stream safety tab (系统配置 → 直播安全).
+ * The live-stream safety tab (System Config → Live Safety).
  *
  * Two halves with different storage: the switches are `sherry.jsonc` keys (saved
  * through the App Config writer, read live by the backend), the keyword RULES are

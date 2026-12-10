@@ -1,6 +1,6 @@
 <template>
-  <!-- Shortcut bindings (菜单 → 系统设置 → 快捷键). Every row shows the chord in
-       force, a 重绑 button that captures the next key press, and a reset once the
+  <!-- Shortcut bindings (Menu → System Settings → Shortcuts). Every row shows the chord in
+       force, a rebind button that captures the next key press, and a reset once the
        user has overridden it. Overrides live in Dexie and apply immediately. -->
   <div class="flex flex-col gap-4">
     <p class="m-0 text-xs text-gray-500 dark:text-gray-400">
@@ -111,7 +111,7 @@ const currentKeys = (id: string): KeyCombo =>
  */
 const hasOverride = (id: string): boolean => Boolean(shortcuts.overrides[id]);
 
-/** Whether any override exists (drives 全部恢复默认). */
+/** Whether any override exists (drives Restore all defaults). */
 const hasAnyOverride = computed(() => Object.keys(shortcuts.overrides).length > 0);
 
 /**

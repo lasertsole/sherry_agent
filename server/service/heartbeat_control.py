@@ -2,7 +2,7 @@
 
 The heartbeat service is a process-wide singleton started on the channel
 manager's event loop at boot. This module is the control surface the UI's
-心跳 panel uses: it reports the live state and flips the scheduler on or off
+Heartbeat panel uses: it reports the live state and flips the scheduler on or off
 immediately, while persisting the choice to ``sherry.jsonc``
 (``heartbeat.enabled``) so the next boot honours it.
 

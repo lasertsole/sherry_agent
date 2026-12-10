@@ -250,7 +250,7 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
 
 
 def test_model_download_families() -> None:
-    """Every 模型配置 local entry has a download family, and each file names a model_weight target."""
+    """Every Model Config local entry has a download family, and each file names a model_weight target."""
     assert set(fs.MODEL_DOWNLOADS["models"]) == {
         "AUXILIARY_LLM",
         "ITTT",
@@ -503,7 +503,7 @@ class TestLaneConfig:
 class TestWebSearchBuilder:
     """``WEB_SEARCH_CONFIG`` is env-sourced; verify defaults and injection.
 
-    The instance URL and the backend default come from the ``.env`` the 模型联网
+    The instance URL and the backend default come from the ``.env`` the Model Network
     panel writes, so the contract test builds it from an injected mapping instead
     of asserting the process environment's snapshot (which differs between a
     developer's machine and CI).

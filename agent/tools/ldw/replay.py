@@ -371,7 +371,7 @@ async def replay_plan(
 
         meta = load_ldw_script(plan_key)
         if meta is None:
-            # 预设角色 → 高级: flow replay compilation is global-only. An
+            # Preset Roles → Advanced: flow replay compilation is global-only. An
             # EXISTING script still replays (the switch governs compilation,
             # not playback); a missing one is not compiled while it is off.
             from runtime.session.extraction import flow_extraction_enabled

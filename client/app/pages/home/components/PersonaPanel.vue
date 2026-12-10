@@ -25,8 +25,8 @@
             v-model:activeIndex="activeTab"
             class="flex min-h-0 min-w-[420px] flex-1 flex-col">
             <!-- FIRST tab: the role config (who the AI plays, who the user plays).
-                 Part of the preset: 保存预设 stores the names + avatars with the
-                 persona files, and 应用 writes the composed ROLE.md so the role
+                 Part of the preset: Save preset stores the names + avatars with the
+                 persona files, and Apply writes the composed ROLE.md so the role
                  statement reaches the system prompt. -->
             <TabPanel
               value="role"
@@ -391,7 +391,7 @@
         <span class="text-sm font-semibold">{{ t('config.persona.preset.title') }}</span>
         <div class="flex max-h-[60vh] min-h-0 flex-1 flex-col gap-1 overflow-y-auto md:max-h-none">
           <!-- Virtual read-only entries: the built-in personas (no delete button,
-               not Dexie rows) — 纯净 (full rules, no persona) and 橘雪莉 (the
+               not Dexie rows) — the Pure preset (full rules, no persona) and the default persona (the
                full persona with the shipped character). -->
           <div
             v-for="builtin in BUILTIN_PRESETS"

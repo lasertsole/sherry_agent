@@ -59,7 +59,7 @@ export function useSessionLifecycle(chatMessages: Ref<MessageItem[]>) {
     // Only a MISSING field (undefined, an old row) falls back to the built-in
     // character. An explicitly EMPTY name or avatar is a preset decision — the
     // The Pure preset names nobody and shows the neutral placeholder — so it must
-    // survive as-is: substituting 橘雪莉/远野汉娜 (the shipped character names) here displayed a persona the
+    // survive as-is: substituting the shipped character names here displayed a persona the
     // user never chose (the chat's own generic labels and the placeholder
     // silhouette cover the empty case).
     characterInfo.value = snap

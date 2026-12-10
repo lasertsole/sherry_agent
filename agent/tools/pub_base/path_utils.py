@@ -39,7 +39,7 @@ def _reject_traversal_input(file_path: str) -> None:
 
     Rejects ``~``-prefixed input and any ``..`` path *component*. Component
     matching (``Path(...).parts``) is deliberate: a substring test would
-    false-positive on legitimate names such as ``foo..bar`` or ``配置..md``.
+    false-positive on legitimate names such as ``foo..bar`` or ``config..md``.
     The reference applies its ``~`` test to a slash-prefixed virtual path, so
     that branch is dead code there; here it runs on the raw input instead.
     """
@@ -316,7 +316,7 @@ _ALLOWLIST_KEY = StateKey.EXTERNAL_PATH_ALLOWLIST
 def _extract_session_id(run_manager) -> str:
     """Session id from a tool's run manager (empty when unavailable).
 
-    Thin façade over the shared resolver (``tool_utils.extract_session_id``):
+    Thin facade over the shared resolver (``tool_utils.extract_session_id``):
     callers must treat empty as fail-closed (no HITL approval possible).
     """
     from .tool_utils import extract_session_id

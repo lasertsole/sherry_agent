@@ -611,7 +611,7 @@ def build_system_prompt(
     # None). caller_scope="main": the main agent sees every skill except those
     # frontmatter-scoped "subagent_only".
     #
-    # The session's own selection (预设-技能 tab → AGENT_CONFIG["skills"]) is the
+    # The session's own selection (preset skills tab → AGENT_CONFIG["skills"]) is the
     # second source, and it is EXACT: a session that unchecked everything gets an
     # empty index, not every skill back. An explicit argument outranks it (the
     # caller knows best), and `None` on both sides keeps today's behaviour.

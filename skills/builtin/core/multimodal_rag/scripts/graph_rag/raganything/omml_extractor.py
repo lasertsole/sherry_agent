@@ -80,7 +80,7 @@ _NARY_OPERATORS: dict[str, str] = {
 
 # A small mapping of Unicode math symbols Word likes to use in m:t runs.
 # The set is intentionally minimal; anything not in the table is passed
-# through unchanged so that ``\alpha`` and ``α`` both remain searchable.
+# through unchanged so that ``\alpha`` and its Greek letter both remain searchable.
 _SYMBOL_TO_LATEX: dict[str, str] = {
     "\u00b1": r"\pm",
     "\u00d7": r"\times",

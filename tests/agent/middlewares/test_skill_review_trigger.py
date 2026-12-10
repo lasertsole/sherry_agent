@@ -142,7 +142,7 @@ async def test_plan_completion_forks_extraction(patched, sid):
 
 @pytest.mark.asyncio
 async def test_experience_learning_off_never_forks(patched, sid, monkeypatch):
-    """预设角色 → 高级: the user switch gates the plan-completion extraction."""
+    """Preset Roles → Advanced: the user switch gates the plan-completion extraction."""
     import agent.middlewares.summarization.skill_review_runner as runner_mod
 
     patched["set_todos"]([_todo("a"), _todo("b")])

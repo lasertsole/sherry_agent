@@ -1,14 +1,14 @@
 """File-change approval gate: auto_edit is silent, the ask-once reminder is opt-in.
 
 Contract under test (2026-10-09, the user's call): under the default access
-mode ("自动编辑" / auto_edit) a file change NEVER raises an approval card — the
+mode ("automatic edit" / auto_edit) a file change NEVER raises an approval card — the
 agent edits, and only dangerous or uncertain calls ask. What remains here:
 
 * the default config runs ``write_file`` without any interrupt;
 * ``first_call_confirmation_enabled=True`` restores an optional ask-once
   reminder: the first use of a listed tool per session asks, an approval is
   remembered, a rejection is not;
-* "变更前确认" / confirm_all asks on EVERY change regardless of that flag
+* "confirm before change" / confirm_all asks on EVERY change regardless of that flag
   (pinned in ``test_hitl_confirm_all_mode.py``);
 * YOLO bypasses; tools outside the list are untouched; a turn with no operator
   in scope (cron / heartbeat / subagent carrier) is left to its existing

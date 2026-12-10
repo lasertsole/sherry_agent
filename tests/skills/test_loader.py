@@ -188,7 +188,7 @@ class TestScanSkillsBehavior:
     def test_skills_catalog_lists_active_visible_skills_with_the_builtin_flag(
         self, skills_tree, monkeypatch
     ):
-        """The 技能 tab's source: only what the index can contain, + the 第三方 split."""
+        """The Skills tab's source: only what the index can contain, + the third-party split."""
         state_file = skills_tree / "skills_state.json"
         state_file.write_text(json.dumps({"uploaded_one": {"active": True}}), encoding="utf-8")
         monkeypatch.setattr(loader_mod, "read_skills_snapshot", lambda: None)

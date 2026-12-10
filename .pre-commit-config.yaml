@@ -108,7 +108,7 @@ repos:
         exclude: ^skills/
         stages: [pre-commit]
 
-  # ---- naming convention guard (part2 item 九) ----------------------------
+  # ---- naming convention guard (part2 item 9) ----------------------------
   # Layer 1 of the naming matrix: file name formats (.py snake_case, .ts
   # kebab-case, .vue PascalCase). Layer 2 lives in ruff (N rules) and eslint
   # (@typescript-eslint/naming-convention).
@@ -169,6 +169,17 @@ repos:
         pass_filenames: false
         require_serial: true
         files: ^client/(app/i18n/locales/.*\.json|app/.*\.vue)$
+        stages: [pre-commit]
+      # Phase 4: comment language — any Unicode LETTER outside ASCII in a
+      # comment/docstring (py #/""", ts/vue //, /* */, <!-- -->, config #) fails.
+      # String literals stay out of scope (keyword lists, prompts, fixtures).
+      # No files/types filter: .env has no pre-commit type, so the hook always
+      # runs and the script's own suffix/name dispatch decides what to scan.
+      - id: no-non-english-comments
+        name: no non-English in comments (py/ts/vue/yml/toml/env/sh)
+        entry: uv run --no-sync python scripts/checks/check_no_chinese_comments.py
+        language: system
+        pass_filenames: false
         stages: [pre-commit]
 
   # ---- commit message: commitlint (Angular convention) --------------------

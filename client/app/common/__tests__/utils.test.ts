@@ -29,7 +29,7 @@ describe('formatCompactTimeString', () => {
     // Regression guard: brand-new empty sessions / side-chat children are cached
     // locally as `YYYY-MM-DD HH:mm` before the backend has a message row. The
     // display formatter used to accept only 14-digit compact strings, so these
-    // sessions rendered as "创建时间：" with a blank tail.
+    // sessions rendered as "Created: " with a blank tail.
     expect(formatCompactTimeString('2026-11-29 23:22')).toBe('2026-11-29 23:22');
   });
 

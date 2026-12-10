@@ -607,7 +607,7 @@ async def maybe_trigger_skill_review(session_id: str) -> None:
         return
     if os.getenv("SHERRY_LOCAL_EVAL_SANDBOX_POLICY") == "off":
         return
-    # 预设角色 → 高级: experience learning may be off globally or overridden
+    # Preset Roles → Advanced: experience learning may be off globally or overridden
     # off for this session. Checked before the completion detector (which
     # consumes the once-per-cycle flag), so a disabled pass never marks the
     # plan as extracted — turning the switch back on extracts it later.

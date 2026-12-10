@@ -3,7 +3,7 @@
        tab label and the close button), so the mount drives the load. -->
   <div class="flex flex-col gap-3 h-full min-h-0 p-4 min-w-[280px]">
     <div class="contents">
-      <!-- Target tabs (记忆 / 用户画像 / 系统事实). A plain button row keeps the
+      <!-- Target tabs (Memory / User Profile / System Facts). A plain button row keeps the
            list mounted across targets instead of one TabPanel tree per target. -->
       <div class="flex shrink-0 gap-1 border-b border-gray-200 dark:border-gray-700">
         <button

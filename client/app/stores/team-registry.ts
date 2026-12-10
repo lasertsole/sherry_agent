@@ -122,7 +122,7 @@ export const useTeamRegistryStore = defineStore('team-registry', () => {
 
   /**
    * Read the team currently bound to a session. Returns null for an unbound or
-   * stale binding; the caller decides whether to show "未绑定" or "绑定已失效".
+   * stale binding; the caller decides whether to show "Unbound" or "binding expired".
    * @param sessionId
    * @returns The active binding, or null when unbound.
    */

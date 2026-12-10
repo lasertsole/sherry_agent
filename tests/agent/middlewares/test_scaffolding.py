@@ -230,7 +230,7 @@ class TestActualChainCompliance:
         assert budget.max_iterations == expected
 
     def test_the_subagent_ceiling_caps_the_role_limit(self, monkeypatch):
-        """预设角色 → 高级's sub ceiling is a CAP, resolved from the MAIN session."""
+        """Preset Roles → Advanced's sub ceiling is a CAP, resolved from the MAIN session."""
         seen: list[str] = []
 
         def _effective(session_id: str) -> dict:

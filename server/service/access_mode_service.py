@@ -5,7 +5,7 @@ Four modes — the ZCode-shaped ladder of "how much this session may do":
   - ``plan`` — plan mode (Plan-Then-Execute): read-only tools only until the
     user approves the plan the agent submits. It is derived from the session's
     plan status, so an agent that entered plan mode with ``enter_plan_mode``
-    (or the user pinning 计划模式 from this control) reports it here;
+    (or the user pinning Plan Mode from this control) reports it here;
   - ``confirm_all`` — strict: every command and every file change asks, no
     matter how ordinary (``hitl:session_confirm_all``);
   - ``auto_edit`` (default) — edits go through the normal gates: the agent edits
@@ -25,7 +25,7 @@ separately: a session that answered a card that way reports (and switches back
 to) ``full_access`` — and ``plan`` is derived the same way from the plan status
 (``StateKey.PLAN_STATUS``), so the control is a VIEW of state the rest of the
 system already owns. Switching to any other mode resets the plan status, so a
-user who leaves 计划模式 cancels the planning flow.
+user who leaves Plan Mode cancels the planning flow.
 """
 
 from agent.middlewares.humanInTheLoop.approval import (

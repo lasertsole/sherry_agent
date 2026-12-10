@@ -260,7 +260,7 @@ class _LikeStrategy(_SearchStrategy):
     def search(self, req: _SearchRequest) -> list[dict[str, Any]]:
         # Short / mixed CJK query: trigram cannot match tokens with
         # <3 CJK chars. Fall back to LIKE substring search.
-        # For multi-token OR queries (e.g. "广西 OR 桂林 OR 漓江"),
+        # For multi-token OR queries (e.g. "广西 OR 桂林 OR 漓江"),  # noqa: non-en-comment
         # build one LIKE condition per non-operator token so each term
         # is matched independently (#20494).
         raw_query = req.query.strip('"').strip()
@@ -309,8 +309,8 @@ class _LikeStrategy(_SearchStrategy):
 class _FtsStrategy(_SearchStrategy):
     def matches(self, query: str) -> bool:
         # CJK queries bypass the unicode61 FTS5 table.  The default tokenizer
-        # splits CJK characters into individual tokens, so "大别山项目" becomes
-        # "大 AND 别 AND 山 AND 项 AND 目" — producing false positives and
+        # splits CJK characters into individual tokens, so "大别山项目" becomes  # noqa: non-en-comment
+        # "大 AND 别 AND 山 AND 项 AND 目" — producing false positives and  # noqa: non-en-comment
         # missing exact phrase matches.
         return not contains_cjk(query)
 

@@ -52,7 +52,7 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         Maximum number of model calls allowed in a single turn. Default **50**
         (the built-in fallback; the main and child chains pass their own).
     cap_resolver : Callable[[str], int] | None
-        Optional per-session ceiling resolver (预设角色 → 高级's iteration
+        Optional per-session ceiling resolver (Preset Roles → Advanced's iteration
         limit). ``before_agent`` asks it for the turn's cap and stores that
         value beside the counter, so one process-level middleware instance can
         serve sessions with different limits; the constructor's static

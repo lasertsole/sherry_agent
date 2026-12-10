@@ -681,7 +681,7 @@ class _BrowserInteractionMixin(_BrowserActionHelpersMixin):
         }
 
     async def reload(self, session_id: str, page_id: str | None = None) -> dict[str, Any]:
-        """Reload a page and wait for the new load (the panel's 刷新)."""
+        """Reload a page and wait for the new load (the panel's Refresh)."""
         page = self.page_for(session_id, page_id)
         async with page.nav_lock:
             await self._require_transport().call(

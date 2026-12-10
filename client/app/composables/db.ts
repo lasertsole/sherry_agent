@@ -281,7 +281,7 @@ export interface PresetCharacter {
  * Purely local bookkeeping — the persona itself is frozen into the session's
  * prompt snapshot at its first build, so this row only powers the display (the
  * top-bar preset button). A session created before the binding existed has no
- * row and reads as "未选择" (nothing selected).
+ * row and reads as "Nothing selected" (nothing selected).
  */
 export interface SessionPresetBinding {
   /** Session id (primary key) */

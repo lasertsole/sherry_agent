@@ -1,10 +1,10 @@
 """The USER's own terminal: one command in, its output out.
 
-This is the 终端 panel of the toolbox — a console the operator types into, not
+This is the Terminal panel of the toolbox — a console the operator types into, not
 the agent's ``terminal`` tool. The differences are deliberate:
 
 * **cwd** is the session's project directory (``current_project_dir``, the same
-  resolver every tool and path check uses — the selected 工作目录 wins, otherwise
+  resolver every tool and path check uses — the selected working directory wins, otherwise
   the process default), so a user working in a project runs commands there;
 * **no approval gate and no sandbox wrapper**: the operator IS the approver, and
   wrapping their shell in the agent's sandbox backend would break interactive

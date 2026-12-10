@@ -50,7 +50,7 @@ export interface PresetEntry {
  *   shipped character).
  *
  * The `sherry` ID is kept as-is: sessions already bound to this built-in store
- * it in their current-session preset binding; only its LABEL changed to 橘雪莉.
+ * it in their current-session preset binding; only its LABEL changed to the default persona name.
  */
 export const BUILTIN_PRESETS: ReadonlyArray<{
   id: BuiltinPresetId;

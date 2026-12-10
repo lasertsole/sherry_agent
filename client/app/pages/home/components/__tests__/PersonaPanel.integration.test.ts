@@ -385,7 +385,7 @@ describe('PersonaPanel role tab', () => {
 
     const wrapper = await mountPanel();
 
-    // The inputs stay empty (their placeholder shows); substituting the shipped 橘雪莉/远野汉娜 names
+    // The inputs stay empty (their placeholder shows); substituting the shipped persona names
     // here made the panel disagree with the preset it had just applied.
     expect((wrapper.get('[data-test="persona-role-ai-name"]').element as HTMLInputElement).value).toBe('');
     expect((wrapper.get('[data-test="persona-role-user-name"]').element as HTMLInputElement).value).toBe('');

@@ -254,12 +254,12 @@ const cacheHitLabel = computed(() => {
   return typeof ratio === 'number' ? `${(ratio * 100).toFixed(1)}%` : '—';
 });
 
-/** Unit the panel counts in: 万/만 (10 000) in CJK, k (1 000) in English. */
+/** Unit the panel counts in: the CJK ten-thousand unit (10 000), k (1 000) in English. */
 const tokenUnit = computed(() => t('contextUsage.tokenUnit'));
 const tokenScale = computed(() => Number(t('contextUsage.tokenUnitScale')) || 10_000);
 
 /**
- * Token count in the locale's own unit (万 / 만 / k), the unit the panel reads in.
+ * Token count in the locale's own unit, the unit the panel reads in.
  *
  * A part that is not empty must never read as "0.0" of a unit — the one-decimal
  * figure would state that nothing is in the window — so a value below the unit's

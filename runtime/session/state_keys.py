@@ -116,7 +116,7 @@ class StateKey(StrEnum):
     # at external-bench session binding; read by prompt_builder fail-open.
     WORKSPACE_SKIP_SKILLS = "skip_skills_in_prompt"
 
-    # Per-session EXTRACTION overrides (预设角色 → 高级): experience learning and
+    # Per-session EXTRACTION overrides (Preset Roles → Advanced): experience learning and
     # the two iteration ceilings. Only explicitly overridden fields are stored;
     # absent = inherit the global sherry.jsonc ``extraction`` value. Flow replay
     # compilation is GLOBAL-ONLY and never stored here (a session payload naming

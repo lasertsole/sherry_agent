@@ -498,7 +498,7 @@ def test_a_registry_error_in_the_outcome_read_does_not_flip_the_state(
 async def test_concurrent_adds_leave_exactly_one_verify():
     """Two overlapping ``todo(action="add")`` calls must not insert two [VERIFY] rows.
 
-    Regression for the GIC run ("系统插入了重复的 [VERIFY]"): normalization is
+    Regression for the GIC run ("the system inserted a duplicate [VERIFY]"): normalization is
     a read-then-insert, so two mutations interleaved between the read and the
     insert each appended their own verify todo.
     """

@@ -1,4 +1,4 @@
-"""Streaming download helpers used by the 模型配置 local-model prefetch."""
+"""Streaming download helpers used by the Model Config local-model prefetch."""
 
 from __future__ import annotations
 

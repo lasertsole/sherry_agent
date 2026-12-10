@@ -608,7 +608,7 @@ export function useChatStream(deps: ChatStreamDeps) {
   /**
    * `ws:resumable`: the turn that just ended (Stop or heartbeat timeout) left a
    * pure-text answer the backend can continue. Marks the tail AI row of the
-   * streaming turn so its 继续生成 button appears.
+   * streaming turn so its Continue generation button appears.
    *
    * The terminal frame is emitted BEFORE the page's done/stopped handling, so
    * `streamingTurn` still names the row. A flag for another session (another

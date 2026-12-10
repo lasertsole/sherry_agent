@@ -83,7 +83,7 @@ async def test_missing_session_fails_closed() -> None:
 
 @pytest.mark.asyncio
 async def test_compile_is_refused_when_flow_extraction_is_off(monkeypatch) -> None:
-    """预设角色 → 高级: the flow switch blocks LDW compilation, not future replays."""
+    """Preset Roles → Advanced: the flow switch blocks LDW compilation, not future replays."""
     monkeypatch.setattr(
         tool_mod,
         "resolve_session_plan_identity",

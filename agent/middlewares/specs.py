@@ -243,7 +243,7 @@ def _build_child_summarization(ctx: ChildBuildContext) -> Summarization:
 
 
 def _main_iteration_cap(session_id: str) -> int:
-    """The session's effective main-agent ceiling (预设角色 → 高级).
+    """The session's effective main-agent ceiling (Preset Roles → Advanced).
 
     Imported lazily: the resolver runs once per turn, not at chain build, so
     the settings module (and the config file it reads) stays off the import

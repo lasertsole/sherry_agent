@@ -59,7 +59,7 @@ def build_web_search_config(env: Mapping[str, str] | None = None) -> WebSearchCo
     """Build the settings, reading the environment at call time.
 
     Env-sourced like the browser feature's switches: the instance URL and the
-    default backend come from the ``.env`` (written by the 模型联网 panel), and
+    default backend come from the ``.env`` (written by the Model Network panel), and
     an unavailable-name default degrades to ``"tavily"`` rather than shipping an
     unknown backend name into the resolver.
     """

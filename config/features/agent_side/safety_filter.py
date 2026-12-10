@@ -7,7 +7,7 @@ is FALSE by default, so an untouched install is byte-for-byte the old behaviour.
 
 Editable values (``enabled`` / ``keyword_file`` / ``llm_moderation_*``) live in
 ``sherry.jsonc`` as ``safety_filter.*`` and are read LIVE (mtime-cached), not at
-import time: the 系统配置 → 直播安全 tab flips them from a switch, and a switch
+import time: the System Config → Live Safety tab flips them from a switch, and a switch
 that needs a backend restart is not a switch.
 """
 

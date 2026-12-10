@@ -2,7 +2,7 @@
 
 The semantic layer is OFF by default. Merely having the ONNX/tokenizer files on
 disk is not enough: ``models/embed_model/code/core.py`` requires the opt-in
-marker written here after a successful download. The 模型配置 panel uses these
+marker written here after a successful download. The Model Config panel uses these
 endpoints to start the 612 MB download in a background thread and receives live
 progress as ``model_download_updated`` WebSocket frames.
 """

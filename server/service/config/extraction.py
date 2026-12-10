@@ -1,4 +1,4 @@
-"""Global + per-session extraction settings (预设角色 → 高级).
+"""Global + per-session extraction settings (Preset Roles → Advanced).
 
 Four user-facing values, two scopes:
 

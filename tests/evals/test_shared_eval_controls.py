@@ -279,7 +279,7 @@ def test_force_experience_extraction_measures_production(monkeypatch):
     Measured 2026-11-27: the review runner records a snapshot hash when it
     SKIPS a non-generalizable task (nothing written), so a hash-only report
     called a no-op pass "produced" — and pest's real skill write was reported as
-    "未观测".
+    "unobserved".
     """
     import agent.middlewares.summarization.skill_review as skill_review
     import agent.middlewares.summarization.skill_review_runner as runner

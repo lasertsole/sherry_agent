@@ -409,7 +409,7 @@ const statusText = computed(() => {
 
 const badgeClass = computed(() => (!data.value || loading.value ? 'bg-gray-300 dark:bg-gray-600' : 'bg-emerald-500'));
 
-/** Window in the locale's unit — the usage ring's own scale (万 / k / 万 / 만). */
+/** Window in the locale's unit — the usage ring's own scale. */
 
 const formattedWindow = computed<string>(() => formatTokens(data.value?.window ?? 0));
 

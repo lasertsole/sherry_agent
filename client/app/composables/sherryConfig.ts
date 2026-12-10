@@ -1,7 +1,7 @@
 export interface SherryEntry {
   key: string;
   value: string;
-  /** The registry default (the App Config panel's 重置为默认值 restores this). */
+  /** The registry default (the App Config panel's Reset to Default restores this). */
   default?: string;
   value_edited: boolean;
 }

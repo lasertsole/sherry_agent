@@ -32,7 +32,7 @@ Policy
 
 Residual risk, stated: a local *process* can always read the token from its own
 environment or bootstrap one; defending against local processes was never the
-audit's threat model (``任意网站可通过浏览器驱动 API``), and this closes that.
+audit's threat model (``any website can drive the browser API``), and this closes that.
 """
 
 from __future__ import annotations

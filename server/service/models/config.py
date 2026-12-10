@@ -8,7 +8,7 @@ selection.
 
 The file is a JSON5 object of flat ``"KEY": value,`` lines, so edits are applied
 line-wise and comments / ordering survive. Reads answer the SAME grouped shape
-``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the 模型配置 tab
+``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the Model Config tab
 renders the model families with the same cards and the model-profile manager.
 """
 

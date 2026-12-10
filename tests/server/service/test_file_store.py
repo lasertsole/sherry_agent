@@ -170,7 +170,7 @@ class TestServiceWiring:
     def test_workplace_refuses_agents_md_on_the_editor_api(self, tmp_path, monkeypatch):
         """AGENTS.md is not user-editable; only the preset-creation write accepts it.
 
-        The persona panel no longer exposes the 运行守则 tab, so the ordinary
+        The persona panel no longer exposes the operating rules tab, so the ordinary
         PUT/PATCH routes must refuse the core file while creation can still seed it.
         """
         from server.service import workplace as workplace_service
@@ -189,7 +189,7 @@ class TestServiceWiring:
         assert "AGENTS.md" in workplace_service.read_system_prompt_file()
 
     def test_workplace_accepts_the_full_agents_template(self, tmp_path, monkeypatch):
-        """The shipped 运行守则 is >2K chars; the old cap rejected every full preset."""
+        """The shipped operating rules is >2K chars; the old cap rejected every full preset."""
         from server.service import workplace as workplace_service
 
         template = (
@@ -215,7 +215,7 @@ class TestServiceWiring:
         assert not (tmp_path / "HACK.md").exists()
 
     def test_workplace_accepts_empty_persona_content(self, tmp_path, monkeypatch):
-        """Clearing a persona file is legal (the 编程助手 built-in ships an empty soul /
+        """Clearing a persona file is legal (the coding assistant built-in ships an empty soul /
         user profile): the file is emptied and simply drops out of the prompt."""
         from server.service import workplace as workplace_service
 

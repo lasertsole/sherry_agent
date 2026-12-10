@@ -409,7 +409,7 @@ class RepetitionGuardWrapper:
     def _extract_session_id(input_: Any, config: Any) -> str:
         """Session id from the input dict, ``Command.resume`` or the config.
 
-        Thin façade over the shared resolver (``tool_utils.extract_session_id``)
+        Thin facade over the shared resolver (``tool_utils.extract_session_id``)
         with the wrapper's stricter contract: missing -> ``RuntimeError``.
         """
         from agent.tools.pub_base.tool_utils import extract_session_id

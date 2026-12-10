@@ -3,7 +3,7 @@
 Which backend serves a call is resolved per call:
 
 1. the session's explicit choice (``StateKey.SEARCH_BACKEND``, set from the
-   客户端 模型联网 panel through ``PUT /sessions/search_backend``);
+   the client-side Model Network panel through ``PUT /sessions/search_backend``);
 2. else the global default (``WEB_SEARCH_CONFIG["default_backend"]``);
 3. else availability: a default whose provider is not configured switches to the
    other one when THAT is configured. Only "neither is configured" leaves the

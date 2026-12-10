@@ -1,7 +1,7 @@
 """Small streaming-download helpers for local model prefetch.
 
 The code embedder has its own ONNX downloader; this module is the generic
-counterpart used by the 模型配置 local-model download buttons (GGUF/residual
+counterpart used by the Model Config local-model download buttons (GGUF/residual
 files). It streams to ``<dest>.part`` and atomically replaces the target so a
 crashed download never leaves a truncated model file behind.
 """

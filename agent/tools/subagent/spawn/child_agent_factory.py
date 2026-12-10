@@ -201,7 +201,7 @@ def _build_child_middlewares(
     other role keeps the standard worker budget.
 
     ``session_id`` is the CHILD session key; the main session behind it is what
-    carries the user's 预设角色 → 高级 sub-agent ceiling. The effective value is
+    carries the user's Preset Roles → Advanced sub-agent ceiling. The effective value is
     a CAP (``min(role limit, ceiling)``), so the default 90 leaves a worker's 60
     and an executor's 90 exactly as they were.
     """
@@ -417,7 +417,7 @@ def _select_child_llm(
 ):
     """Pick the child's LLM, in precedence order.
 
-    *model_profile* (the requester session's per-role model, 预设-子代理模型) wins:
+    *model_profile* (the requester session's per-role model, preset subagent models) wins:
     it is a full profile descriptor, so the child can run on another provider /
     key entirely. A build failure logs and falls through to the next step. Then
     *model_override* (resolved by name), then a CONFIGURED per-role family
@@ -707,7 +707,7 @@ async def _build_child_agent(
     ``output_schema`` is given.
 
     The LLM selection logic is:
-      - *model_profile* (the requester session's per-role model, 预设-子代理模型) wins:
+      - *model_profile* (the requester session's per-role model, preset subagent models) wins:
         it is a full profile descriptor, so the child can run on another provider /
         key entirely. A build failure logs and falls through to the tier.
       - If *model_override* is provided, attempt to resolve it by name; on failure fall through.

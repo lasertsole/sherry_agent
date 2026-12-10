@@ -717,7 +717,7 @@ const selectedFile = ref<SkillFileNode | null>(null);
 
 // A tab switch changes WHICH kind of skill the list shows; the previous tab's
 // selection must not keep the detail pane occupied (the right side used to keep
-// rendering the old builtin skill after switching to 自动/第三方). The field set
+// rendering the old builtin skill after switching to automatic/third-party). The field set
 // mirrors selectSkill's own reset.
 watch(activeCategory, () => {
   selectedSkill.value = null;
