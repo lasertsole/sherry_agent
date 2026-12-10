@@ -177,22 +177,22 @@ def scan_high_risk_keywords(text: str, keywords: Iterable[str]) -> KeywordHit | 
 def validate_keyword(keyword: str | None) -> str | None:
     """Return ``None`` when *keyword* is usable, else the refusal message.
 
-    Length is counted in Unicode characters (Python's ``len``): ``密码`` is 2
-    and refused, ``银行卡`` is 3 and accepted — a two-character keyword would
-    match nearly every Chinese sentence.
+    Length is counted in Unicode characters (Python's ``len``): ``ab`` is 2
+    and refused, ``abc`` is 3 and accepted — a two-character keyword would
+    match far too much text.
     """
     cleaned = str(keyword or "").strip()
     minimum = int(HIGH_RISK_GUARD["min_keyword_chars"])
     maximum = int(HIGH_RISK_GUARD["max_keyword_chars"])
     if not cleaned:
-        return "关键字不能为空 / keyword must not be empty"
+        return "Keyword must not be empty"
     if len(cleaned) < minimum:
         return (
-            f"关键字长度不能小于 {minimum} 个字符（当前 {len(cleaned)} 个字符）。"
-            f"过短的关键字会误拦大量正常操作。 / keyword must be at least {minimum} characters"
+            f"Keyword must be at least {minimum} characters (got {len(cleaned)}). "
+            "Short keywords over-match normal operations."
         )
     if len(cleaned) > maximum:
-        return f"关键字长度不能超过 {maximum} 个字符 / keyword must be at most {maximum} characters"
+        return f"Keyword must be at most {maximum} characters"
     return None
 
 

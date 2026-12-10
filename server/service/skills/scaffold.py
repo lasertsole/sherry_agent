@@ -24,10 +24,11 @@ _SYSTEM_PROMPT = """You are a skill skeleton generator. Write ONE complete SKILL
 
 Requirements:
 1. Start with YAML frontmatter containing exactly: name (kebab-case), description (one line), scope (all/main_only/subagent_only).
-2. Body sections in this order: ## 概述, ## 使用场景, ## 注意事项, ## 示例.
-3. Give 3-5 bullets under 使用场景 and 2-3 bullets under 注意事项.
-4. The 示例 section is one short usage example, not code that implements the skill.
+2. Body sections in this order: ## Overview, ## Use Cases, ## Caveats, ## Example.
+3. Give 3-5 bullets under Use Cases and 2-3 bullets under Caveats.
+4. The Example section is one short usage example, not code that implements the skill.
 5. Do not add other sections, commentary, markdown fences, or file paths.
+6. Write the whole file in English.
 """
 
 _FALLBACK = """---
@@ -36,25 +37,25 @@ description: {description}
 scope: all
 ---
 
-## 概述
+## Overview
 
-{name} 用于：**{description}**。以下内容是起点，请按实际任务补充步骤、命令与验证方式。
+{name} is for: **{description}**. The content below is a starting point; fill in the steps, commands and verification for the actual task.
 
-## 使用场景
+## Use Cases
 
-- 用户明确要求处理与「{description}」相关的任务时。
-- 任务反复出现同类步骤，值得沉淀为可复用流程时。
-- 已有流程存在容易遗漏的注意事项时。
+- The user explicitly asks for a task related to "{description}".
+- The same kind of steps keep recurring and are worth turning into a reusable workflow.
+- The existing workflow has caveats that are easy to miss.
 
-## 注意事项
+## Caveats
 
-- 先确认输入与目标，再执行有副作用的步骤。
-- 完成后重新读取结果验证，而不是仅凭命令退出码判断。
-- 若描述与现场情况冲突，以用户当前要求为准。
+- Confirm the input and goal before running steps with side effects.
+- Re-read the result to verify afterwards; do not rely on the exit code alone.
+- If the description conflicts with the actual situation, follow the user's current request.
 
-## 示例
+## Example
 
-用户提供「{description}」类任务 → 按本技能列出的步骤执行，并在结束时给出验证结果。
+The user provides a "{description}" task → follow the steps in this skill and report the verification result at the end.
 """
 
 
@@ -103,7 +104,7 @@ async def _generate_with_llm(name: str, description: str, llm: Any) -> str | Non
             ]
         )
         text = _strip_fences(str(getattr(response, "content", response) or ""))
-        if text and "## 概述" in text:
+        if text and "## Overview" in text:
             return _normalize_frontmatter(text, name, description)
     except Exception as exc:  # noqa: BLE001 - the wizard must degrade, not 500
         logger.warning("skill scaffold LLM unavailable, using template: {}", exc)

@@ -28,7 +28,7 @@ async def test_fallback_skeleton_is_complete(skill_roots) -> None:
 
     content = (global_auto / result["name"] / "SKILL.md").read_text(encoding="utf-8")
     assert result["name"] == "code-review-helper"
-    for section in ("## 概述", "## 使用场景", "## 注意事项", "## 示例"):
+    for section in ("## Overview", "## Use Cases", "## Caveats", "## Example"):
         assert section in content
     assert "scope: all" in content
     assert (global_auto / result["name"] / "references" / "README.md").is_file()
