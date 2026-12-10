@@ -11,6 +11,7 @@ behaviour. The multi-strategy pipeline belongs beside them.
 
 import asyncio
 import re
+import time
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -29,6 +30,7 @@ from loguru import logger
 
 from config.features import SUMMARIZATION
 from pub.func.message.target_truncation import target_truncate_tool_outputs
+from pub.func.message.token_truncation import truncate_by_tokens
 from pub.func.message.tool_args_truncate import truncate_tool_args
 from pub.func.message.tool_output_prune import prune_tool_outputs
 from pub.func.message.turn_utils import split_into_turns, split_turn
@@ -51,10 +53,125 @@ from .summary_generation import (
     _labeled_file_ops,
 )
 
+# ZCode parity (Layer 3): restore the most recently touched files after a
+# compaction. Budgets are in TOKENS (not chars) so a CJK session gets the same
+# real budget as an English one — ``estimate_text_tokens`` is the shared meter.
 _POST_COMPACT_MAX_FILES = 5
-_POST_COMPACT_MAX_FILE_CHARS = 20_000
-_POST_COMPACT_MAX_TOTAL_CHARS = 200_000
-_FILE_TOOL_NAMES = frozenset({"read_file", "write_file", "patch_file"})
+_POST_COMPACT_MAX_FILE_TOKENS = 5_000
+_POST_COMPACT_MAX_TOTAL_TOKENS = 50_000
+# FileLicense.source values that qualify as "recently read/written". ``note_edit``
+# keeps the originating source, so an edited file still carries read/overwrite.
+_RESTORE_SOURCE_TOOLS = frozenset({"read", "overwrite"})
+# Tools whose tool_calls name a file path — used to recover candidates whose
+# license was revoked by ``_invalidate_compressed_read_licenses``.
+_RESTORE_FILE_TOOLS = frozenset({"read_file", "write_file", "patch_file"})
+# Persona / instruction files are injected into the system prompt already;
+# re-injecting their disk content post-compaction wastes the budget.
+_RESTORE_EXCLUDED_BASENAMES = frozenset(
+    {"MEMORY.md", "USER.md", "FACTS.md", "AGENTS.md", "SOUL.md", "ROLE.md"}
+)
+# Binary/media files have no text to restore (read_file uses a vision/PDF path).
+_RESTORE_EXCLUDED_SUFFIXES = frozenset(
+    {".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif"}
+)
+
+
+def _restore_excluded_paths(session_id: str) -> set[str]:
+    """Absolute paths that must not be re-injected (plan / persona files)."""
+    excluded: set[str] = set()
+    try:
+        from config.path import WORKSPACE_DIR, session_plans_dir
+
+        plans_dir = session_plans_dir(session_id)
+        if plans_dir is not None:
+            excluded.add(str(plans_dir.resolve()))
+        # Persona files live under the workspace root (and its template seed).
+        for root in (WORKSPACE_DIR, WORKSPACE_DIR / "template"):
+            for name in _RESTORE_EXCLUDED_BASENAMES:
+                excluded.add(str((root / name).resolve()))
+    except Exception:  # noqa: BLE001, S110 — fail-open: exclusion is best-effort
+        pass
+    return excluded
+
+
+def _is_excluded_restore_path(path: str, excluded: set[str], preserved: set[str]) -> bool:
+    """True when *path* is a plan/persona file or is already in the preserved tail."""
+    p = Path(path)
+    if p.name in _RESTORE_EXCLUDED_BASENAMES:
+        return True
+    if p.suffix.lower() in _RESTORE_EXCLUDED_SUFFIXES:
+        return True
+    resolved = str(p.resolve())
+    if resolved in excluded or resolved in preserved:
+        return True
+    # A path inside the session plan directory is excluded even if the file has
+    # a different basename (e.g. task-*.json plans).
+    return any(
+        resolved == d or resolved.startswith(d + "/") for d in excluded if d.endswith("plans")
+    )
+
+
+def _preserved_file_paths(messages: Sequence[BaseMessage]) -> set[str]:
+    """Resolve file paths already visible in the preserved tail of *messages*."""
+    paths: set[str] = set()
+    for message in messages:
+        for tool_call in getattr(message, "tool_calls", None) or []:
+            if tool_call.get("name") not in _RESTORE_FILE_TOOLS:
+                continue
+            for key in ("file_path", "path"):
+                value = (tool_call.get("args") or {}).get(key)
+                if isinstance(value, str) and value:
+                    try:
+                        paths.add(str(Path(value).resolve()))
+                    except OSError:
+                        paths.add(value)
+    return paths
+
+
+def _candidate_restore_paths(
+    original_messages: Sequence[BaseMessage],
+    session_id: str,
+    root_sid: str,
+) -> list[tuple[str, str]]:
+    """Recent ``(path, encoding)`` pairs, newest first, from read_state + tool_calls.
+
+    ``read_state`` is the single source of truth (ZCode's ReadFileState parity).
+    ``original_messages`` is consulted ONLY as a recovery channel: compression
+    revokes licenses for reads it summarizes away, so a file read before the cut
+    may have no license left even though its content is exactly what Layer 3
+    should restore. Paths are de-duplicated; read_state order wins. The codec
+    rides along from the license so a UTF-16 file is decoded — and later
+    licensed for write — in its own encoding, not silently turned into UTF-8.
+    """
+    from agent.tools.pub_base import recent_read_licenses
+
+    candidates: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for path, license_entry in recent_read_licenses(
+        {root_sid, session_id}, sources=_RESTORE_SOURCE_TOOLS
+    ):
+        resolved = str(Path(path).resolve())
+        if resolved not in seen:
+            seen.add(resolved)
+            candidates.append((resolved, license_entry.encoding or "utf-8"))
+    # Recovery channel: walk the PRE-compact transcript so already-revoked reads
+    # are not lost. Newer messages come later, so iterate in reverse.
+    for message in reversed(original_messages):
+        for tool_call in getattr(message, "tool_calls", None) or []:
+            if tool_call.get("name") not in _RESTORE_FILE_TOOLS:
+                continue
+            for key in ("file_path", "path"):
+                value = (tool_call.get("args") or {}).get(key)
+                if not isinstance(value, str) or not value:
+                    continue
+                try:
+                    resolved = str(Path(value).resolve())
+                except OSError:
+                    resolved = value
+                if resolved not in seen:
+                    seen.add(resolved)
+                    candidates.append((resolved, "utf-8"))
+    return candidates
 
 
 def _restore_recent_files(
@@ -62,44 +179,62 @@ def _restore_recent_files(
     original_messages: Sequence[BaseMessage],
     session_id: str,
 ) -> list[BaseMessage]:
-    """Re-read recently touched files from disk and inject as a system-reminder."""
+    """Re-read the most recently touched files from disk after compaction.
+
+    ZCode parity (Layer 3): pick the 5 most recent files from ``read_state``,
+    skip plan/MEMORY/instruction files and files still visible in the preserved
+    tail, re-read FRESH content from disk, cap each at 5K tokens and the total
+    at 50K tokens, inject as one internal HumanMessage, then refresh the
+    read_state entries so the next compaction sees the fresh read.
+    """
     try:
-        # Tracking writes to the ROOT session id (children resolve to their main
-        # session), so reads must use the same key — otherwise a child's own
-        # compression sees an empty list even though its reads were recorded.
         from runtime.session.extraction import root_session_id
 
         root_sid = root_session_id(session_id)
-        from runtime import state_register_mem as _srm
-
-        raw_paths = _srm.get_state(root_sid, "_recent_file_paths", [])
-        if not isinstance(raw_paths, list):
-            raw_paths = []
-        file_paths: list[str] = []
-        seen: set[str] = set()
-        for p in reversed(raw_paths):
-            ps = str(p)
-            if ps not in seen:
-                seen.add(ps)
-                file_paths.append(ps)
-            if len(file_paths) >= _POST_COMPACT_MAX_FILES:
-                break
-        if not file_paths:
+        candidates = _candidate_restore_paths(original_messages, session_id, root_sid)
+        if not candidates:
             return final_messages
+
+        excluded = _restore_excluded_paths(root_sid)
+        preserved = _preserved_file_paths(final_messages)
+
+        import hashlib
+
+        from agent.tools.pub_base import decode_text, note_read, revision_id
+        from pub.func.estimate_tokens import estimate_text_tokens
+
         restore_blocks: list[str] = []
-        total_chars = 0
-        for fpath in file_paths:
+        total_tokens = 0
+        for fpath, encoding in candidates:
+            if len(restore_blocks) >= _POST_COMPACT_MAX_FILES:
+                break
+            if _is_excluded_restore_path(fpath, excluded, preserved):
+                continue
             try:
                 p = Path(fpath)
                 if not p.is_file():
                     continue
-                content = p.read_text(encoding="utf-8", errors="replace")
-                if len(content) > _POST_COMPACT_MAX_FILE_CHARS:
-                    content = content[:_POST_COMPACT_MAX_FILE_CHARS] + "\n... (truncated)"
-                if total_chars + len(content) > _POST_COMPACT_MAX_TOTAL_CHARS:
+                data = p.read_bytes()
+                content = decode_text(data, encoding)
+                tokens = estimate_text_tokens(content)
+                if tokens > _POST_COMPACT_MAX_FILE_TOKENS:
+                    content = truncate_by_tokens(content, _POST_COMPACT_MAX_FILE_TOKENS)
+                    tokens = estimate_text_tokens(content)
+                if total_tokens + tokens > _POST_COMPACT_MAX_TOTAL_TOKENS:
                     break
                 restore_blocks.append(f"### {fpath}\n```\n{content}\n```")
-                total_chars += len(content)
+                total_tokens += tokens
+                # Refresh the license with the FRESH content so a post-restore
+                # write is licensed against what was just injected — keeping the
+                # file's own codec (a UTF-16 file stays UTF-16 on a later write).
+                note_read(
+                    session_id,
+                    p,
+                    revision_id(p.stat()),
+                    encoding=encoding,
+                    content_sha256=hashlib.sha256(data).hexdigest(),
+                    read_at=time.time(),
+                )
             except OSError:
                 continue
         if not restore_blocks:
@@ -111,6 +246,12 @@ def _restore_recent_files(
         restore_msg = HumanMessage(
             content=restore_text,
             metadata={"internal": True, "compress_exclude": True},
+        )
+        logger.debug(
+            "post-compact file restore: {} files, ~{} tokens, session={}",
+            len(restore_blocks),
+            total_tokens,
+            session_id,
         )
         return [restore_msg, *final_messages]
     except Exception:

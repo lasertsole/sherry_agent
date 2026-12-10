@@ -42,7 +42,7 @@ import sqlite3
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -62,6 +62,7 @@ __all__ = [
     "note_read",
     "purge_read_licenses",
     "purge_stale_read_licenses",
+    "recent_read_licenses",
 ]
 
 
@@ -366,6 +367,34 @@ def licensed(session_id: str, path: Path) -> FileLicense | None:
         if entry is not None:
             _LICENSES.move_to_end(key)
     return entry
+
+
+def recent_read_licenses(
+    session_ids: Collection[str],
+    *,
+    sources: Collection[str] | None = None,
+) -> list[tuple[str, FileLicense]]:
+    """Licenses for *session_ids* ordered by ``read_at`` descending (Layer 3).
+
+    Used by the post-compaction file restore to pick the files the session most
+    recently read/wrote. Every id is hydrated from SQLite first so a license
+    written by an earlier process is not invisible here, and the snapshot is
+    taken under ``_LOCK`` so a concurrent ``note_read`` cannot corrupt it.
+
+    ``sources`` filters by :attr:`FileLicense.source` (``read`` / ``overwrite``);
+    ``None`` keeps every source. Fail-open by construction: an unreadable DB
+    degrades to the in-memory registry.
+    """
+    for sid in session_ids:
+        _ensure_hydrated(sid)
+    with _LOCK:
+        entries = [
+            (path, license_entry)
+            for (sid, path), license_entry in _LICENSES.items()
+            if sid in session_ids and (sources is None or license_entry.source in sources)
+        ]
+    entries.sort(key=lambda item: item[1].read_at, reverse=True)
+    return entries
 
 
 def forget_session(session_id: str) -> None:

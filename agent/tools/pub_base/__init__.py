@@ -38,6 +38,7 @@ from .read_state import (
     note_edit,
     note_overwrite,
     note_read,
+    recent_read_licenses,
 )
 from .path_lock import active_path_locks, path_lock, path_read_lock, path_write_lock
 from .file_lock import (
@@ -113,6 +114,7 @@ __all__ = [
     "note_edit",
     "note_overwrite",
     "note_read",
+    "recent_read_licenses",
     "active_path_locks",
     "path_lock",
     "path_read_lock",

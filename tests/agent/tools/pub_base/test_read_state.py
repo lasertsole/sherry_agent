@@ -288,3 +288,52 @@ def test_forget_all_clears_memory_and_hydration_markers(tmp_path: Path):
 
     assert read_state._LICENSES == {}
     assert read_state._HYDRATED_SESSIONS == set()
+
+
+def test_recent_read_licenses_orders_by_read_at_desc(tmp_path: Path):
+    old, new = tmp_path / "old.py", tmp_path / "new.py"
+    read_state.note_read(SESSION, old, "rev", read_at=10.0)
+    read_state.note_read(SESSION, new, "rev", read_at=20.0)
+
+    result = read_state.recent_read_licenses({SESSION})
+
+    assert [path for path, _ in result] == [str(new), str(old)]
+
+
+def test_recent_read_licenses_filters_sources(tmp_path: Path):
+    read_file, written = tmp_path / "read.py", tmp_path / "written.py"
+    read_state.note_read(SESSION, read_file, "rev", read_at=5.0)
+    read_state.note_overwrite(SESSION, written, "rev")
+
+    all_paths = {path for path, _ in read_state.recent_read_licenses({SESSION})}
+    read_only = {path for path, _ in read_state.recent_read_licenses({SESSION}, sources={"read"})}
+
+    assert all_paths == {str(read_file), str(written)}
+    assert read_only == {str(read_file)}
+
+
+def test_recent_read_licenses_hydrates_from_sqlite(tmp_path: Path):
+    path = tmp_path / "persisted.py"
+    with read_state._db() as conn:
+        conn.execute(
+            "INSERT INTO read_licenses "
+            "(session_id, path, revision, encoding, source, content_sha256, read_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (SESSION, str(path), "rev", "utf-8", "read", "abc", 42.0),
+        )
+        conn.commit()
+    read_state.forget_all()
+
+    result = read_state.recent_read_licenses({SESSION})
+
+    assert result == [(str(path), read_state.FileLicense("rev", "utf-8", "read", "abc", 42.0))]
+
+
+def test_recent_read_licenses_scopes_multiple_sessions(tmp_path: Path):
+    mine, other = tmp_path / "mine.py", tmp_path / "other.py"
+    read_state.note_read(SESSION, mine, "rev", read_at=3.0)
+    read_state.note_read(OTHER_SESSION, other, "rev", read_at=99.0)
+
+    result = read_state.recent_read_licenses({SESSION})
+
+    assert [path for path, _ in result] == [str(mine)]

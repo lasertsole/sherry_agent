@@ -59,7 +59,7 @@ from __future__ import annotations
 
 import asyncio
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
@@ -98,42 +98,6 @@ __all__ = ["ContextEvictionMiddleware"]
 
 _READ_FILE_TOOL = "read_file"
 _SESSION_ID_ERROR = "ContextEvictionMiddleware: session_id is required"
-
-_FILE_TOOL_NAMES = frozenset({"read_file", "write_file", "patch_file"})
-
-
-def _track_file_path(session_id: str, tool_call: Mapping[str, Any]) -> None:
-    """Record file paths touched by file tools into the ROOT session's state_register.
-
-    These survive compression (unlike message-scoped ToolMessage objects) and
-    are read by ``_restore_recent_files`` in compression.py to re-inject file
-    contents after compaction. This middleware runs on BOTH main and child
-    pipelines, so a child's file reads are recorded too — written against the
-    root session id so the main agent's compression can see them. Fail-open:
-    never breaks the tool call.
-    """
-    try:
-        name = str(tool_call.get("name", "") or "")
-        if name not in _FILE_TOOL_NAMES:
-            return
-        args = tool_call.get("args", {}) or {}
-        fpath = args.get("path") or args.get("file_path")
-        if not fpath:
-            return
-        from runtime.session.extraction import root_session_id
-
-        root_sid = root_session_id(session_id)
-        from runtime import state_register_mem as _srm
-
-        existing = _srm.get_state(root_sid, "_recent_file_paths", []) or []
-        fp_str = str(fpath)
-        if fp_str not in existing:
-            existing.append(fp_str)
-            if len(existing) > 20:
-                existing = existing[-20:]
-            _srm.set_state(root_sid, "_recent_file_paths", existing)
-    except Exception:  # noqa: S110 — fail-open on purpose: never break a tool call
-        pass
 
 
 def _rewrite_tool_messages(value: Any, rewrite: Callable[[ToolMessage], ToolMessage]) -> Any:
@@ -259,7 +223,6 @@ class ContextEvictionMiddleware(AgentMiddleware):
                 response = _rewrite_tool_messages(
                     response, lambda message: self._maybe_evict(message, session_id)
                 )
-                _track_file_path(session_id, request.tool_call)
         # Wrapping runs LAST and independently of eviction: the model must read
         # the fence around whatever it is finally shown (a preview included), and
         # a missing session id must not silently remove the injection boundary.

@@ -26,10 +26,10 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 
 ## 🔁 圧縮トラック：`_apply_compression` の内部
 
-`_apply_compression`（compression.py:85; 非同期ツイン compression.py:98）は次の順で実行されます:
+`_apply_compression`（compression.py:458; 非同期ツイン compression.py:471）は次の順で実行されます:
 
-1. **復帰コンテキストの捕捉**（`_capture_recovery_context`、compression.py:363）: 最後のユーザー要求（≤ 800 文字）とファイル操作ラチェット —— `read`/`write` 系ツール呼び出しからパスを抽出し（summary_generation.py:390）、前回分の集合とマージ（読んだものは記憶され、変更されたファイルが読み取り専用に格下げされることはない）。
-2. **非 LLM 戦略**（`_run_non_llm_strategies`、compression.py:575）: `プルーン → ターゲット切り詰め → ツール引数切り詰め`（詳細は [切り詰めトラック](#-切り詰めトラック予算切り詰めとttlモジュール)）。これらはタダです —— モデル呼び出しなし。
+1. **復帰コンテキストの捕捉**（`_capture_recovery_context`、compression.py:777）: 最後のユーザー要求（≤ 800 文字）とファイル操作ラチェット —— `read`/`write` 系ツール呼び出しからパスを抽出し（summary_generation.py:449）、前回分の集合とマージ（読んだものは記憶され、変更されたファイルが読み取り専用に格下げされることはない）。
+2. **非 LLM 戦略**（`_run_non_llm_strategies`、compression.py:715）: `プルーン → ターゲット切り詰め → ツール引数切り詰め`（詳細は [切り詰めトラック](#-切り詰めトラック予算切り詰めとttlモジュール)）。これらはタダです —— モデル呼び出しなし。
 3. **LLM を使うかの判定**:
 
    ```
@@ -40,10 +40,11 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
    ```
 
    非 LLM での縮小が最初の機会を得ます; 履歴がまだ保持予算の 2 倍を超えるとき（またはガバナが LLM 要約を無効化しているとき、または非 LLM 戦略が何も減らせなかったとき）にのみ、補助 LLM に金を払います。
-4. **アグレッシブ・バックストップ**（`_aggressive_truncate`、compression.py:360）: 結果が*それでも*大きすぎる場合、`AGGRESSIVE_TRUNCATE_TOKENS (250)` 文字を超えるすべての `ToolMessage` がマーカー付きでハードカットされます —— 同じ上限を超えるすべてのツール呼び出し引数 JSON も同様です（先頭のみ、`PROTECTED_TOOLS` は免除、`{"_truncated_args": ...}` に置き換え）。
-5. **要約の自己切り詰め**（`_truncate_summary_messages`、compression.py:417）: `SUMMARY_TOTAL_MAX_TOKENS (4 000)` 文字を超える既存の要約メッセージ（`lc_source == "summarization"`）は、先頭 30% / 末尾 30% に再切り詰めされます（`_truncate_content`、compression.py:414）。
-6. **復帰コンテキストの注入**（`_inject_recovery_context`、compression.py:379）: 捕捉したファイル操作ラチェットが要約の `## Relevant Files` セクションに書き込まれ、チェックポイントが常に最新の読み取り/変更ファイルマップを運ぶようにします。
-7. **帳簿記録**（`_record_compression`、thrash.py:117）し、最後に `request.override(messages=..., system_message=...)`。
+4. **アグレッシブ・バックストップ**（`_aggressive_truncate`、compression.py:774）: 結果が*それでも*大きすぎる場合、`AGGRESSIVE_TRUNCATE_TOKENS (250)` 文字を超えるすべての `ToolMessage` がマーカー付きでハードカットされます —— 同じ上限を超えるすべてのツール呼び出し引数 JSON も同様です（先頭のみ、`PROTECTED_TOOLS` は免除、`{"_truncated_args": ...}` に置き換え）。
+5. **要約の自己切り詰め**（`_truncate_summary_messages`、compression.py:831）: `SUMMARY_TOTAL_MAX_TOKENS (4 000)` 文字を超える既存の要約メッセージ（`lc_source == "summarization"`）は、先頭 30% / 末尾 30% に再切り詰めされます（`_truncate_content`、compression.py:828）。
+6. **復帰コンテキストの注入**（`_inject_recovery_context`、compression.py:793）: 捕捉したファイル操作ラチェットが要約の `## Relevant Files` セクションに書き込まれ、チェックポイントが常に最新の読み取り/変更ファイルマップを運ぶようにします。
+7. **圧縮後のファイル復元**（`_restore_recent_files`、compression.py:175）: ZCode Layer 3 と同等。`read_state`（Layer 1 の SHA-256 重複排除と同じ `FileLicense` レジストリ、`read_at` 順。子セッションはルート id で解決）から最近読み書きした 5 ファイルを選び、圧縮前に license が取り消された読み取りを補うため圧縮前トランスクリプトを復元チャネルとして使います。plan / MEMORY / persona ファイルと保存済み末尾にまだ見えるファイルは除外。各ファイルはディスクから**新鮮に読み直し**、1 ファイル `_POST_COMPACT_MAX_FILE_TOKENS (5 000)`、合計 `_POST_COMPACT_MAX_TOTAL_TOKENS (50 000)` を上限として 1 本の内部 `HumanMessage` に注入し、新しいハッシュ/タイムスタンプで license を更新します。fail-open: 例外が起きればトランスクリプトはそのまま返ります。
+8. **帳簿記録**（`_record_compression`、thrash.py:126）し、最後に `request.override(messages=..., system_message=...)`。
 
 ### 💾 圧縮時バックグラウンドレビュー
 
@@ -51,7 +52,7 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 
 **圧縮時メモリレビュー**（`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`）: メッセージを実際に破棄する圧縮のたびにメモリレビュー（`_execute_memory_review`）がディスパッチされ、渡されるのはまさにその破棄スライス。**cache_warm** 方式で走ります——そのターンが使ったモデル構成に原文のまま、セッションのシステムプロンプトとツール面も添えて送るため、プレフィックス切断がそのままプレフィックスキャッシュ命中になります（`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` のときは折り畳み）。BACKGROUND_REVIEW レーン上で fire-and-forget でディスパッチされ、モデル呼び出しをブロックしません；レビューロックが保持されている間、圧縮はディスパッチを完全にスキップします（キューイングなし）。スキルレビューはこの経路にはありません——プラン完了時に `PlanContinuationEnforcer.aafter_agent` から fork します（単発の `skill_review_fired` フラグは完了サイクルごとに 1 回の抽出を保証）。
 
-**カットポイント選択**（`_determine_cutoff`、compression.py:277）: 履歴をターンに分割し、**最新から逆方向**に歩きながら保持予算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`、compression.py:70）に照らして累積します; 丸ごと入らないターンはターン途中で割られることがあります。`_adjust_for_orphan_pairs`（compression.py:311）がカットポイントを逆に歩き、`ToolMessage` が `AIMessage` のツール呼び出しから分離する状態がなくなるまで調整します。最終ターン比率ゲートが発火しない限り（最後のユーザーターン ≥ 全トークンの `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`、wrap 入口の `_plan_model_call` で呼び出し）、カットポイントが最後の `HumanMessage` を超えることはありません。
+**カットポイント選択**（`_determine_cutoff`、compression.py:671）: 履歴をターンに分割し、**最新から逆方向**に歩きながら保持予算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`、compression.py:443）に照らして累積します; 丸ごと入らないターンはターン途中で割られることがあります。`_adjust_for_orphan_pairs`（compression.py:705）がカットポイントを逆に歩き、`ToolMessage` が `AIMessage` のツール呼び出しから分離する状態がなくなるまで調整します。最終ターン比率ゲートが発火しない限り（最後のユーザーターン ≥ 全トークンの `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`、wrap 入口の `_plan_model_call` で呼び出し）、カットポイントが最後の `HumanMessage` を超えることはありません。
 
 すべての失敗モードは fail-open です: `_apply_compression` が例外を投げてもログに記録されるだけで、元のリクエストがそのまま進行します —— 壊れた圧縮がターンを壊すことはありません。
 
@@ -162,7 +163,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 | オーバーフロー再試行（T4/T5 共有） | `summarization_overflow_retries` | `MAX_OVERFLOW_RETRIES = 3` | 両エラークラスが共有しターンごとにリセット; 成功した強制ステップのたびに増加; 枯渇 → 元のプロバイダエラーが伝播 |
 | セッション総圧縮数 | `summarization_compression_count` | `MAX_TOTAL_COMPRESSION_ATTEMPTS = 5` | `_should_skip_compression`（thrash.py:110）が True を返す —— 主動圧縮は完全停止 |
 | 連続無効回数 | `summarization_compression_ineffective` | `INEFFECTIVE_THRESHOLD = 2` | `skip_llm` を設定 —— 非 LLM 戦略のみ |
-| 有効性判定 | （`_record_compression`、thrash.py:117） | メッセージ数減少**または**トークン削減 ≥ `MIN_EFFECTIVENESS_PCT (0.05)` | 成功した非 LLM 戦略（`dedup`/`prune`/`truncate`/`fallback`/`aggressive`）が `skip_llm` を再び解除 |
+| 有効性判定 | （`_record_compression`、thrash.py:126） | メッセージ数減少**または**トークン削減 ≥ `MIN_EFFECTIVENESS_PCT (0.05)` | 成功した非 LLM 戦略（`dedup`/`prune`/`truncate`/`fallback`/`aggressive`）が `skip_llm` を再び解除 |
 | 劣化リカバリ予算 | `summarization_recovery_attempts` | `MAX_RECOVERY_ATTEMPTS = 2` | 劣化モニタが発動する強制リカバリの上限 |
 
 **劣化モニタ**（`_monitor_degradation`、thrash.py:131）: この呼び出しで実際に圧縮が起きたときのみ参照されます（`_compaction_just_happened` フラグ）。モデルの応答にテキストがなければカウンタが増え、`DEGRADATION_NO_TEXT_THRESHOLD (3)` 回連続の空応答 —— かつ `summarization_recovery_attempts < 2` の間 —— で `force_recovery` を設定し、無効連続記録とセッション圧縮カウントをクリアします。空でない応答はすべてカウンタをリセットします。これは「圧縮 → モデルが混乱 → 空の出力 → 再圧縮」の病的ループを捉えます。相互作用に注意: force フラグは wrap 入口（`core.py::_plan_model_call`）で `_should_skip_compression` **より先に**読まれ、スキップゲートはカウンタをリセットして進むことでそのフラグを消費します（thrash.py:110–115）—— リカバリ圧縮は正確に一度だけ実行されます。
