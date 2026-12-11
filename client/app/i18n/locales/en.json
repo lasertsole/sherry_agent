@@ -893,7 +893,14 @@
     "experts": "Experts",
     "meetings": "Meetings",
     "assets": "Asset Library",
-    "teams": "Teams"
+    "teams": "Teams",
+    "superagent": "Superagent"
+  },
+  "experimental": {
+    "title": "Experimental Feature",
+    "message": "{feature} is an experimental feature. It may be unstable or change significantly in future updates.",
+    "continue": "Continue anyway",
+    "cancel": "Cancel"
   },
   "experts": {
     "create": "New expert",

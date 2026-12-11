@@ -893,7 +893,14 @@
     "experts": "专家库",
     "meetings": "会议",
     "assets": "资产库",
-    "teams": "专家团"
+    "teams": "专家团",
+    "superagent": "超级代理"
+  },
+  "experimental": {
+    "title": "实验性功能",
+    "message": "{feature} 是实验性功能，可能不稳定或在未来更新中发生重大变化。",
+    "continue": "仍要使用",
+    "cancel": "取消"
   },
   "experts": {
     "create": "新建专家",

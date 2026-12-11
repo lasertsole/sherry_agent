@@ -231,12 +231,14 @@ describe('home/index.vue (integration, backend mocked)', () => {
     expect(wrapper.findComponent(ModeSwitch).exists()).toBe(true);
     // The nav row draws real SVG glyphs, not font-backed PrimeIcons placeholders.
     // `files` is opened from the toolbar's folder button; `experts`/`teams` were
-    // merged into the asset library, so three registry items render here.
+    // merged into the asset library, so four registry items render here
+    // (chat, meetings, assets, superagent).
     const navButtons = wrapper.findAll('[data-test="nav-icons"] button');
-    expect(navButtons.length).toBe(3);
+    expect(navButtons.length).toBe(4);
     expect(wrapper.find('[data-test="nav-files"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="nav-tasks"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="nav-assets"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="nav-superagent"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="nav-experts"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="nav-teams"]').exists()).toBe(false);
     expect(wrapper.findAll('[data-test="nav-icons"] button svg').length).toBe(navButtons.length);

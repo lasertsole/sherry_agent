@@ -52,8 +52,17 @@
           :title="t(item.labelKey)"
           :aria-label="t(item.labelKey)"
           :data-test="`nav-${item.id}`"
-          @click="nav.activate(item.id)">
+          @click="onNavActivate(item)">
           <NavIcon :icon="item.icon" />
+          <!-- Experimental functions wear a small flask so the marker explains
+               the confirmation dialog before the first click. -->
+          <span
+            v-if="item.experimental"
+            class="absolute -bottom-0.5 -right-0.5 text-[9px] text-amber-500"
+            data-test="nav-experimental"
+            aria-hidden="true">
+            <i class="pi pi-flask" />
+          </span>
           <span
             v-if="item.badge && item.badge() > 0"
             class="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] leading-4 text-center"
@@ -76,6 +85,30 @@
         </KeepAlive>
       </div>
     </div>
+    <!-- Experimental-feature confirmation: the first activation of a marked item
+         asks before swapping the column; the acknowledgement persists per item. -->
+    <Dialog
+      v-model:visible="showExperimentalDialog"
+      modal
+      :header="t('experimental.title')"
+      :style="{ width: '26rem' }"
+      data-test="experimental-dialog">
+      <p class="m-0 text-sm leading-relaxed">
+        {{ t('experimental.message', { feature: pendingExperimentalLabel }) }}
+      </p>
+      <template #footer>
+        <Button
+          :label="t('experimental.cancel')"
+          severity="secondary"
+          text
+          data-test="experimental-cancel"
+          @click="cancelExperimental" />
+        <Button
+          :label="t('experimental.continue')"
+          data-test="experimental-continue"
+          @click="confirmExperimental" />
+      </template>
+    </Dialog>
   </div>
 </template>
 
@@ -93,7 +126,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { RIGHT_SIDEBAR_MIN_WIDTH, useRightSidebarStore } from '@/stores/right-sidebar';
 import { useSidebarWidthStore } from '@/stores/sidebar-width';
-import { useNavStore } from '@/stores/nav';
+import { useNavStore, type NavItem } from '@/stores/nav';
 import NavIcon from './nav/NavIcon.vue';
 import NotImplementedPanel from '@/components/NotImplementedPanel.vue';
 
@@ -103,6 +136,59 @@ const nav = useNavStore();
 // button, not from a left-rail icon. Keep `files` in the registry (so the
 // toolbar can activate it and FilesPanel still renders) but hide its icon.
 const visibleNavItems = computed(() => nav.items.filter(item => item.id !== 'files'));
+
+/** Experimental confirmation dialog + the item whose activation is waiting. */
+const showExperimentalDialog = ref(false);
+const pendingNavId = ref<string | null>(null);
+const pendingExperimentalLabel = computed(() => {
+  const item = nav.items.find(candidate => candidate.id === pendingNavId.value);
+  return item ? t(item.labelKey) : '';
+});
+
+/**
+ * Whether the user already accepted an experimental item's warning.
+ * A disabled/corrupt localStorage (private mode) reports NOT acknowledged, so
+ * the dialog shows once per page load instead of silently skipping it.
+ * @param id
+ */
+function experimentalAcknowledged(id: string): boolean {
+  try {
+    return localStorage.getItem(`experimental:${id}:dismissed`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function onNavActivate(item: NavItem): void {
+  if (item.experimental && !experimentalAcknowledged(item.id)) {
+    pendingNavId.value = item.id;
+    showExperimentalDialog.value = true;
+    return;
+  }
+  nav.activate(item.id);
+}
+
+function closeExperimentalDialog(): void {
+  showExperimentalDialog.value = false;
+  pendingNavId.value = null;
+}
+
+function confirmExperimental(): void {
+  if (pendingNavId.value) {
+    try {
+      localStorage.setItem(`experimental:${pendingNavId.value}:dismissed`, '1');
+    } catch {
+      // Private mode: the acknowledgement lasts for this page load only.
+    }
+    nav.activate(pendingNavId.value);
+  }
+  closeExperimentalDialog();
+}
+
+function cancelExperimental(): void {
+  closeExperimentalDialog();
+}
+
 const collapsed = defineModel<boolean>('collapsed', { default: false });
 const currentSessionId = defineModel<string | undefined>('currentSessionId');
 const props = withDefaults(defineProps<{ extraWidth?: number }>(), { extraWidth: 0 });

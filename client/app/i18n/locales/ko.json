@@ -893,7 +893,14 @@
     "experts": "전문가",
     "meetings": "회의",
     "assets": "자산 라이브러리",
-    "teams": "전문가 팀"
+    "teams": "전문가 팀",
+    "superagent": "슈퍼에이전트"
+  },
+  "experimental": {
+    "title": "실험적 기능",
+    "message": "{feature}은(는) 실험적 기능입니다. 불안정하거나 향후 업데이트에서 크게 변경될 수 있습니다.",
+    "continue": "그래도 사용",
+    "cancel": "취소"
   },
   "experts": {
     "create": "전문가 추가",

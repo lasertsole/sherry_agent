@@ -18,9 +18,11 @@ describe('stores/nav — left sidebar registry', () => {
 
   it('registers the built-in items and defaults to chat', () => {
     const store = useNavStore();
-    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'meetings', 'assets']);
+    expect(store.items.map(i => i.id)).toEqual(['chat', 'files', 'meetings', 'assets', 'superagent']);
     expect(store.activeId).toBe('chat');
     expect(store.activeItem?.id).toBe('chat');
+    // The flask/confirmation gate is driven purely by this flag.
+    expect(store.items.filter(i => i.experimental).map(i => i.id)).toEqual(['meetings', 'superagent']);
   });
 
   it('resets a persisted id that no longer exists to chat', () => {

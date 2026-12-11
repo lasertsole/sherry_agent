@@ -1,6 +1,6 @@
 <template>
   <!-- Inline SVG glyphs for the left sidebar's nav row. The previous PrimeIcons
-       font classes rendered as tofu boxes on some desktop builds, so the six
+       font classes rendered as tofu boxes on some desktop builds, so the
        built-in items draw their own strokes here and never depend on a font
        file. Unknown/future nav items keep the PrimeIcons fallback. -->
   <svg
@@ -120,6 +120,18 @@
     aria-hidden="true">
     <path d="m21 8-9-5-9 5v8l9 5 9-5V8z" />
     <path d="m3 8 9 5 9-5M12 13v8" />
+  </svg>
+  <svg
+    v-else-if="icon === 'pi-bolt'"
+    class="h-4 w-4"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true">
+    <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
   </svg>
   <i
     v-else
