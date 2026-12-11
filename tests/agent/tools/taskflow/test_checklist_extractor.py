@@ -1,4 +1,4 @@
-"""Reviewer acceptance-checklist extraction and dispatch injection."""
+"""Acceptance-checklist extraction and role-independent dispatch injection."""
 
 from __future__ import annotations
 
@@ -99,9 +99,11 @@ def _stub_spawn(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.mark.asyncio
-async def test_dispatch_appends_checklist_for_reviewer(monkeypatch, real_child_dispatch):
+async def test_dispatch_appends_checklist_for_researcher(real_child_dispatch):
     task = "Fix parser. It must handle BOM. Reject empty charset."
-    key = await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="reviewer")
+    key = await _dispatch.dispatch_child(
+        task, "agent:main:session:s1", functional_role="researcher"
+    )
 
     assert key == "agent:main:subagent:child-1"
     spawned_task = _fake_spawn.calls[0]["task"]  # type: ignore[attr-defined]
@@ -112,17 +114,20 @@ async def test_dispatch_appends_checklist_for_reviewer(monkeypatch, real_child_d
 
 
 @pytest.mark.asyncio
-async def test_dispatch_no_checklist_for_executor(real_child_dispatch):
+async def test_dispatch_appends_checklist_for_executor(real_child_dispatch):
     task = "Fix parser. It must handle BOM."
     await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="executor")
 
-    assert _fake_spawn.calls[0]["task"] == task  # type: ignore[attr-defined]
+    spawned_task = _fake_spawn.calls[0]["task"]  # type: ignore[attr-defined]
+    assert spawned_task.startswith(task)
+    assert ACCEPTANCE_CHECKLIST_LABEL in spawned_task
+    assert "1. It must handle BOM" in spawned_task
 
 
 @pytest.mark.asyncio
 async def test_dispatch_no_checklist_when_no_normative_clauses(real_child_dispatch):
     task = "Refactor the module for readability"
-    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="reviewer")
+    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="executor")
 
     assert _fake_spawn.calls[0]["task"] == task  # type: ignore[attr-defined]
 
@@ -131,7 +136,7 @@ async def test_dispatch_no_checklist_when_no_normative_clauses(real_child_dispat
 async def test_dispatch_checklist_disabled(monkeypatch, real_child_dispatch):
     monkeypatch.setitem(TASKFLOW_INFRA, "reviewer_checklist_enabled", False)
     task = "Fix parser. It must handle BOM."
-    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="reviewer")
+    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="executor")
 
     assert _fake_spawn.calls[0]["task"] == task  # type: ignore[attr-defined]
 
@@ -139,6 +144,6 @@ async def test_dispatch_checklist_disabled(monkeypatch, real_child_dispatch):
 @pytest.mark.asyncio
 async def test_dispatch_no_duplicate_when_task_already_has_checklist(real_child_dispatch):
     task = "Fix parser. It must handle BOM.\n\nACCEPTANCE CHECKLIST — existing:\n1. foo"
-    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="reviewer")
+    await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="executor")
 
     assert _fake_spawn.calls[0]["task"] == task  # type: ignore[attr-defined]

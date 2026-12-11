@@ -100,7 +100,7 @@ class TestAgentWindowsGate:
 
     @pytest.mark.parametrize(
         "prefix",
-        ["EXECUTOR_LLM", "RESEARCHER_LLM", "REVIEWER_LLM", "LIBRARIAN_LLM"],
+        ["EXECUTOR_LLM", "RESEARCHER_LLM", "LIBRARIAN_LLM"],
     )
     def test_every_subagent_role_gets_the_200k_floor(self, prefix):
         env = {**self._valid_base(), f"{prefix}_MAX_TOKEN": "100000"}
@@ -116,14 +116,14 @@ class TestAgentWindowsGate:
         env = {
             **self._valid_base(),
             "MAIN_LLM_MAX_OUTPUT_TOKEN": "8192",
-            "REVIEWER_LLM_MAX_OUTPUT_TOKEN": "16384",
+            "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "16384",
         }
         with pytest.raises(TokenGuardError, match="must not exceed"):
             assert_agent_windows_valid(env)
 
     def test_an_unset_main_output_leaves_role_outputs_uncompared(self):
         # No explicit main cap: the provider default applies, nothing to compare.
-        env = {**self._valid_base(), "REVIEWER_LLM_MAX_OUTPUT_TOKEN": "16384"}
+        env = {**self._valid_base(), "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "16384"}
         assert_agent_windows_valid(env)
 
     def test_a_non_integer_value_is_refused(self):

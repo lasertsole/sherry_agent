@@ -96,13 +96,14 @@ async def dispatch_child(
         except Exception:  # noqa: BLE001 - best-effort injection
             logger.debug("taskflow environment read failed for flow {}", flow_id, exc_info=True)
 
-    # Reviewer subagents get a numbered PASS/FAIL acceptance checklist extracted
-    # from normative sentences in the task, so the self-check is clause-by-clause
-    # instead of free-form prose. Fail-open: extraction errors leave the task
-    # text untouched; only the reviewer role is affected. The eval-side wrapper
-    # checks for the ACCEPTANCE CHECKLIST label and skips its own injection when
-    # we have already added one (eval checklist stays authoritative).
-    if functional_role == "reviewer" and task:
+    # Child tasks get a numbered PASS/FAIL acceptance checklist extracted from
+    # normative sentences, so the self-check is clause-by-clause instead of
+    # free-form prose. Role-independent: the former reviewer-only gate is gone
+    # with the reviewer role — every TaskFlow child can carry acceptance clauses.
+    # Fail-open: extraction errors leave the task text untouched. The eval-side
+    # wrapper checks for the ACCEPTANCE CHECKLIST label and skips its own
+    # injection when we have already added one (eval checklist stays authoritative).
+    if task:
         try:
             from config.features import TASKFLOW_INFRA
 
@@ -117,7 +118,7 @@ async def dispatch_child(
                     clauses = extract_acceptance_checklist(task)
                     task = augment_task_with_checklist(task, clauses)
         except Exception:  # noqa: BLE001 - a bad extraction must not block dispatch
-            logger.debug("taskflow reviewer checklist extraction failed", exc_info=True)
+            logger.debug("taskflow acceptance checklist extraction failed", exc_info=True)
 
     from ._evidence_prepend import prepend_evidence_chain
 

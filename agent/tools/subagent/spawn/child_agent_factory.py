@@ -246,8 +246,7 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
-            # reviewer is outside CODE_INTEL_ROLES: the nudge must stay silent
-            # for a role that has no code-intel tools to point at.
+            # The nudge must stay silent for a role with no code-intel tools.
             code_intel_available=functional_role in CODE_INTEL_ROLES,
         )
     )
@@ -325,8 +324,8 @@ def _assemble_child_tools(
     # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
     # and the write roles executor/general): they are injected here, after the
     # role policy, and never added to _MAIN_TOOLS_BUILDERS, so the main agent
-    # and the remaining roles (reviewer) cannot see them. The read-only/write
-    # distinction lives in the role prompt, not in the injected tool set.
+    # and the main agent cannot see them. The read-only/write distinction lives
+    # in the role prompt, not in the injected tool set.
     final_tools = list(filtered_tools)
     if functional_role in CODE_INTEL_ROLES:
         from agent.tools.code_intel import build_code_intel_tools

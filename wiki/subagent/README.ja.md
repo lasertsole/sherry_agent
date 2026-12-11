@@ -70,7 +70,6 @@
 | `general` | 既定 worker；恒等ロール（パッケージ定義は決して読み込まれない） | 深度ロール | 全ツール + ast-grep `ast_grep_search`、`ast_grep_rewrite` |
 | `researcher` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 | `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn できる唯一のロール | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 読み取り専用の diff・品質監査 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 | `librarian` | 読み取り専用の外部コードベース検索：サードパーティリポジトリの clone・索引・検索 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 
 **ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`researcher` と `librarian` の二つのコード検索ロールに与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じくこの二つのロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。`lsp_rename` と `lsp_format` は既定でプレビューのみ、`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
@@ -94,7 +93,7 @@
 
 **ツールポリシー。** ロールの `tools` リストは許可リストになり、許可リスト自体が既に制限しているため既定の拒否リストは空になります。spawn ごとの `extra_tools` はその許可リストに合流し、両者はいずれも無条件の `main_only` メタデータゲートと明示的な拒否リストの対象のままです。
 
-**スキル可視性。** 特化ロールのツールには `caller_scope` の隣に `metadata["caller_role"]` が付きます。識別ロール GENERAL には付かないため、既定の委譲経路はロール導入前の全表示を保ちます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのロールが含まれないスキルを隠します。`roles` のないスキルは全ロールに可視で、メインエージェントはチェックを完全に省略します。`skill_view` は対象の SKILL.md を直接読むため同じ `roles` ゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（他の全ロールには可視）、`bugfix-contract` は executor + reviewer のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
+**スキル可視性。** 特化ロールのツールには `caller_scope` の隣に `metadata["caller_role"]` が付きます。識別ロール GENERAL には付かないため、既定の委譲経路はロール導入前の全表示を保ちます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのロールが含まれないスキルを隠します。`roles` のないスキルは全ロールに可視で、メインエージェントはチェックを完全に省略します。`skill_view` は対象の SKILL.md を直接読むため同じ `roles` ゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（他の全ロールには可視）、`bugfix-contract` は executor のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
 
 ## 🔒 spawn 権限ガード
 
@@ -110,7 +109,7 @@
 
 呼び出し時のガードは `sessions_spawn`（昇格経路）をツール側とランタイム spawn ラッパーの両方で支えます。`sessions_yield` は組み立て時の剥がしのみで保護されます。
 
-**機能ロールの封じ込め（3 つ目・直交するゲート）。** 深度は子が spawn を*行えるか*を決め、封じ込めはそれ*が spawn できるロール*を決めます。`_check_role_containment`（`spawn/core.py`）は要求元自身の run レコードだけを見て（単一ホップ。祖先チェーンは辿りません）、`SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）を参照します：エントリが無いロールは「同じロールのみ」で、`reviewer` はそのままです。`MAIN`（run レコード無し）と `general`（`tools: inherit` = 全ツール）は無制限として短絡します——特化ロールの許可リストはすべてその部分集合だからです。拡張エントリは 2 種類あります：`executor` は書く前の調査のため**読み取り専用**の `researcher` / `librarian` を追加で spawn でき、2 つの研究ロールは自分のロールに加えて互いを spawn できます。多段の安全性はチェーン走査ではなく単一ホップの不変条件に依ります：許可される**親以外の子は必ず読み取り専用**なので、書き込みロールは書き込みロールにしか、読み取り専用ロールは読み取り専用ロールにしか到達せず、書き込み能力へ戻る経路は存在しません。将来サイクルを成すエントリ（例：`researcher → executor`）を足すと、穴を開けるのではなく不変条件テストで失敗します。
+**機能ロールの封じ込め（3 つ目・直交するゲート）。** 深度は子が spawn を*行えるか*を決め、封じ込めはそれ*が spawn できるロール*を決めます。`_check_role_containment`（`spawn/core.py`）は要求元自身の run レコードだけを見て（単一ホップ。祖先チェーンは辿りません）、`SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）を参照します：エントリが無いロールは「同じロールのみ」です。`MAIN`（run レコード無し）と `general`（`tools: inherit` = 全ツール）は無制限として短絡します——特化ロールの許可リストはすべてその部分集合だからです。拡張エントリは 2 種類あります：`executor` は書く前の調査のため**読み取り専用**の `researcher` / `librarian` を追加で spawn でき、2 つの研究ロールは自分のロールに加えて互いを spawn できます。多段の安全性はチェーン走査ではなく単一ホップの不変条件に依ります：許可される**親以外の子は必ず読み取り専用**なので、書き込みロールは書き込みロールにしか、読み取り専用ロールは読み取り専用ロールにしか到達せず、書き込み能力へ戻る経路は存在しません。将来サイクルを成すエントリ（例：`researcher → executor`）を足すと、穴を開けるのではなく不変条件テストで失敗します。
 
 ## 🧩 ストラテジ表とガード付き状態遷移
 

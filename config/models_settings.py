@@ -114,7 +114,7 @@ MODEL_SETTING_DEFAULTS: dict[str, Any] = {
     "COMPRESSION_LLM_FREQUENCY_PENALTY": "",
     "COMPRESSION_LLM_PRESENCE_PENALTY": "",
     # Per-role subagent models: a configured family serves every child of that
-    # functional role (executor / researcher / reviewer / librarian); an empty
+    # functional role (executor / researcher / librarian); an empty
     # family keeps the role's own model tier (the shipped definitions use
     # AUXILIARY_LLM_*), so an existing deployment is unchanged.
     "EXECUTOR_LLM_MODEL_LOCAL": False,
@@ -135,15 +135,6 @@ MODEL_SETTING_DEFAULTS: dict[str, Any] = {
     "RESEARCHER_LLM_MAX_OUTPUT_TOKEN": "",
     "RESEARCHER_LLM_FREQUENCY_PENALTY": "",
     "RESEARCHER_LLM_PRESENCE_PENALTY": "",
-    "REVIEWER_LLM_MODEL_LOCAL": False,
-    "REVIEWER_LLM_PROVIDER": "",
-    "REVIEWER_LLM_API_NAME": "",
-    "REVIEWER_LLM_API_BASE": "",
-    "REVIEWER_LLM_API_KEY": "",
-    "REVIEWER_LLM_MAX_TOKEN": 200000,
-    "REVIEWER_LLM_MAX_OUTPUT_TOKEN": "",
-    "REVIEWER_LLM_FREQUENCY_PENALTY": "",
-    "REVIEWER_LLM_PRESENCE_PENALTY": "",
     "LIBRARIAN_LLM_MODEL_LOCAL": False,
     "LIBRARIAN_LLM_PROVIDER": "",
     "LIBRARIAN_LLM_API_NAME": "",
@@ -219,7 +210,6 @@ _PENALTY_PREFIXES: tuple[str, ...] = (
     "COMPRESSION_LLM",
     "EXECUTOR_LLM",
     "RESEARCHER_LLM",
-    "REVIEWER_LLM",
     "LIBRARIAN_LLM",
 )
 _PENALTY_KEYS = frozenset(
@@ -244,8 +234,6 @@ _INT_KEYS = frozenset(
         "EXECUTOR_LLM_MAX_OUTPUT_TOKEN",
         "RESEARCHER_LLM_MAX_TOKEN",
         "RESEARCHER_LLM_MAX_OUTPUT_TOKEN",
-        "REVIEWER_LLM_MAX_TOKEN",
-        "REVIEWER_LLM_MAX_OUTPUT_TOKEN",
         "LIBRARIAN_LLM_MAX_TOKEN",
         "LIBRARIAN_LLM_MAX_OUTPUT_TOKEN",
         "SKILL_SCANNER_ENABLED",
@@ -263,7 +251,6 @@ _MAX_OUTPUT_KEYS = frozenset(
         "COMPRESSION_LLM_MAX_OUTPUT_TOKEN",
         "EXECUTOR_LLM_MAX_OUTPUT_TOKEN",
         "RESEARCHER_LLM_MAX_OUTPUT_TOKEN",
-        "REVIEWER_LLM_MAX_OUTPUT_TOKEN",
         "LIBRARIAN_LLM_MAX_OUTPUT_TOKEN",
     }
 )
@@ -275,7 +262,6 @@ _BOOL_KEYS = frozenset(
         "COMPRESSION_LLM_MODEL_LOCAL",
         "EXECUTOR_LLM_MODEL_LOCAL",
         "RESEARCHER_LLM_MODEL_LOCAL",
-        "REVIEWER_LLM_MODEL_LOCAL",
         "LIBRARIAN_LLM_MODEL_LOCAL",
         "ITTT_MODEL_LOCAL",
         "VTTT_MODEL_LOCAL",
@@ -439,7 +425,6 @@ _CONTEXT_WINDOW_KEYS: tuple[str, ...] = (
     "COMPRESSION_LLM_MAX_TOKEN",
     "EXECUTOR_LLM_MAX_TOKEN",
     "RESEARCHER_LLM_MAX_TOKEN",
-    "REVIEWER_LLM_MAX_TOKEN",
     "LIBRARIAN_LLM_MAX_TOKEN",
 )
 

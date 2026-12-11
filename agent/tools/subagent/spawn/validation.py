@@ -85,8 +85,7 @@ def _check_role_containment(
     spawn read-only researcher / librarian children before it writes, and the
     two research roles may spawn each other (or their own role). The map only
     ever permits READ-ONLY extras, so no write-capable escalation path opens,
-    and a role ABSENT from the map keeps the legacy same-role-only rule (a
-    reviewer still cannot hire a researcher).
+    and a role ABSENT from the map keeps the legacy same-role-only rule.
 
     Returns the refusal text, or ``None`` when the spawn is allowed.
     """

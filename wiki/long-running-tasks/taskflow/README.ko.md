@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **기대 파라미터**는 단계에 저장되어 resume에서 적용됩니다: `response_schema`(spawn 계층에는 `output_schema`로 전달), `judge_criteria` / `judge_model`, `expected_params`, `input_bindings`.
 
-- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / reviewer / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
+- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
 
 - 주지 않은 필드는 단계에 기록되지 않습니다. 이것이 "기대가 없는 플로우는 폐루프 도입 전과 바이트 단위로 동일"한 이유입니다.
 

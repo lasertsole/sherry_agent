@@ -15,7 +15,7 @@
   worktree. Before this the field existed only on the build-time class, so the whole isolation
   feature was unreachable from the model side.
 - **Capability containment (role allow-list)**: a specialized child (`researcher` /
-  `executor` / `reviewer` / `librarian`) may only spawn the roles its allow-list permits —
+  `executor` / `librarian`) may only spawn the roles its allow-list permits —
   its OWN role plus, for an executor, the read-only `researcher` / `librarian`
   (research before writing), and the two research roles for each other. Until this existed a read-only researcher at ORCHESTRATOR depth could hire
   a write-capable executor, because a child's tools come from the full main set filtered by
@@ -208,7 +208,7 @@ The Registry is the state hub of the entire system, managing the lifecycle of al
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}` (swarm: `agent:{agentId}:swarm:{group}:{uuid}`) |
 | | `requester_session_key` | Parent session key |
 | **Spawn Params** | `depth` / `role` | Nesting depth; MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | Functional role (GENERAL / RESEARCHER / EXECUTOR / REVIEWER / LIBRARIAN); defaults to GENERAL |
+| | `functional_role` | Functional role (GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN); defaults to GENERAL |
 | | `generation` | Version counter across steer/restart cycles |
 | **Ownership** | `controller_session_key` | Session allowed to control (kill/steer/send) |
 | | `completion_owner_session_key` | Session key that owns completion delivery |
@@ -508,7 +508,6 @@ Scope → tool mapping (runtime enforcement): `subagent:spawn` → `sessions_spa
 | `general` | Default worker; inherits every tool and the depth-based LLM | `inherit` | (all tools) + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
 | `researcher` | Read-only codebase/web research on a cheaper model | `auxiliary` | `read_file`, `terminal`, `web` + code-intel `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `share_finding`, `peers_findings` |
 | `executor` | Write-capable implementation and command execution; may also spawn read-only `researcher` / `librarian` children | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `claim_scope`, `share_finding`, `peers_findings` |
-| `reviewer` | Read-only diff/quality audit | `auxiliary` | `read_file`, `terminal` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `share_finding`, `peers_findings` |
 | `librarian` | Read-only external codebase retrieval on a cheaper model | `auxiliary` | `read_file`, `terminal`, `web` + code-intel `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `share_finding`, `peers_findings` |
 
 **ast-grep is universal; code-intel is not.** Every functional role (including `general`) additionally receives the ast-grep structural search/rewrite tools `ast_grep_search` and `ast_grep_rewrite` — a core capability mirroring oh-my-openagent's globally registered ast-grep server. The tree-sitter code-intel tools `explore` / `callers` / `callees` / `impact` / `semantic_code_search` go to the two code-intel roles, `researcher` and `librarian`, because they need the symbol index; `semantic_code_search` is the embedding-backed concept search over that index. The LSP tools `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` reach the same two roles for the same reason: they need a running language server, which the child starts lazily and stops when idle. `lsp_rename` and `lsp_format` preview by default, `lsp_diagnostics` waits for the asynchronous diagnostics notification, and `lsp_status` reports availability without starting anything. The `execute_code` tool (Programmatic Tool Calling) is executor-only: the executor role receives it, and no other functional role does.
@@ -523,7 +522,7 @@ Scope → tool mapping (runtime enforcement): `subagent:spawn` → `sessions_spa
 
 **Tool policy.** A role's `tools` list becomes an allow-list (the default deny-list is cleared). Per-spawn `extra_tools` join that allow-list; both are still subject to the unconditional `main_only` metadata gate and any explicit deny-list.
 
-**Capability containment.** A specialized role (`researcher` / `executor` / `reviewer` / `librarian`) may only spawn roles on its allow-list (`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`): its **own** role, plus — for an executor — the read-only `researcher` / `librarian` (research before writing), and the two research roles for each other. An absent entry means same-role only, which reviewer keeps. Without containment a read-only researcher at ORCHESTRATOR depth could spawn a write-capable executor and have the writing done on its behalf — a child's tools are the child's own role's, never a subset of the parent's. `MAIN` (no run record) and `general` (inherit = every tool) are unrestricted, since every specialized allow-list is a subset of theirs. A disallowed role is refused (never silently re-roled) with the allowed set and the way out named in the message: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` Two invariants keep the map safe, both pinned by tests: every entry keeps the parent role, and every permitted non-parent child is READ-ONLY — that single-hop rule makes multi-hop safe without ancestor-chain traversal, because a write role reaches only write roles and a read-only role only read-only roles.
+**Capability containment.** A specialized role (`researcher` / `executor` / `librarian`) may only spawn roles on its allow-list (`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`): its **own** role, plus — for an executor — the read-only `researcher` / `librarian` (research before writing), and the two research roles for each other. An absent entry means same-role only. Without containment a read-only researcher at ORCHESTRATOR depth could spawn a write-capable executor and have the writing done on its behalf — a child's tools are the child's own role's, never a subset of the parent's. `MAIN` (no run record) and `general` (inherit = every tool) are unrestricted, since every specialized allow-list is a subset of theirs. A disallowed role is refused (never silently re-roled) with the allowed set and the way out named in the message: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` Two invariants keep the map safe, both pinned by tests: every entry keeps the parent role, and every permitted non-parent child is READ-ONLY — that single-hop rule makes multi-hop safe without ancestor-chain traversal, because a write role reaches only write roles and a read-only role only read-only roles.
 
 **`sessions_spawn` parameters:** `functional_role` (str | None, default None) and `extra_tools` (list[str] | None, default None); `goal_max_turns` overrides the goal-loop budget. The runtime tool the model calls carries `functional_role`, `run_timeout_seconds`, `isolation` and `output_schema`; the remaining fields here are the build-time class's.
 
@@ -535,7 +534,7 @@ The two role axes are **orthogonal** and compose on every spawn:
 
 | Axis | Source | Drives |
 |------|--------|--------|
-| **Functional role** (`general` / `researcher` / `executor` / `reviewer` / `librarian`) | explicit `functional_role` hint, `agent_id` match, then `default_functional_role` | child LLM, tool allow-list, system-prompt content |
+| **Functional role** (`general` / `researcher` / `executor` / `librarian`) | explicit `functional_role` hint, `agent_id` match, then `default_functional_role` | child LLM, tool allow-list, system-prompt content |
 | **Depth role** (`MAIN` / `ORCHESTRATOR` / `LEAF`) | nesting depth (`resolve_subagent_capabilities`) | spawn permission, control scope |
 
 **Spawn privilege is depth-gated.** `sessions_spawn` / `sessions_yield` belong to MAIN and ORCHESTRATOR only: the Phase 8.6 intersection in `spawn/core.py` strips them from every role for which `can_spawn_children` is false, and `spawn/privilege.py` re-validates at call time — a leaked tool instance still refuses with a `forbidden` result instead of escalating.
@@ -660,7 +659,7 @@ All eight tools are built by builders in `tools/`. `build_subagent_runtime_tools
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | File attachments (name, content, encoding, mount_path) |
 | `goal_max_turns` | int\|None | None | Goal-loop turn budget override (None uses `COMPLETION_JUDGE["goal_max_turns"]`, default 5) |
-| `functional_role` | str\|None | None | Functional specialization (general / researcher / executor / reviewer / librarian); None keeps depth-based behavior |
+| `functional_role` | str\|None | None | Functional specialization (general / researcher / executor / librarian); None keeps depth-based behavior |
 | `extra_tools` | list[str]\|None | None | Extra tool names attached on top of the role allow-list |
 | `run_timeout_seconds` | float\|None | None | Wall-clock timeout for this spawn (seconds). Default 600, clamped to [600, 7200]; a non-positive value means "unset" (global default) |
 | `isolation` | bool | False | Run the child in a private git worktree of the project and merge its changes back on completion (see `wiki/file-safety/README.md`). IGNORED when the caller's cwd is already inside an isolated worktree — the child reuses that tree |
@@ -674,7 +673,7 @@ Returns: `Subagent spawned: status={status}, run_id={id}, session_key={key}, tas
 | `reason` | str\|None | None | Why the agent is yielding |
 | `timeout_seconds` | float | 300.0 | Max seconds to block awaiting children |
 
-**Blocks the current tool call** on an `asyncio.Event` until all children have settled (`wake_yield_if_all_children_settled()`) or the timeout expires. The parent is woken by the announce/cleanup flow when the last child completes. While it waits, a `subagent_wait` frame (`pending` count + `waited_s` + `waited_children` — up to five rows of child key / status / task / running `age_s`) is pushed to the session's sockets every 15 s, so a long park never looks like a hung turn AND the operator can see which child holds it (measured 2026-11-30: a 323 s reviewer wait; 2026-12-07: a 600 s wait that reported only `pending: 2` after the children had already finished the useful work — an external driver's idle timeout must not end the drive, and a bare count is not actionable).
+**Blocks the current tool call** on an `asyncio.Event` until all children have settled (`wake_yield_if_all_children_settled()`) or the timeout expires. The parent is woken by the announce/cleanup flow when the last child completes. While it waits, a `subagent_wait` frame (`pending` count + `waited_s` + `waited_children` — up to five rows of child key / status / task / running `age_s`) is pushed to the session's sockets every 15 s, so a long park never looks like a hung turn AND the operator can see which child holds it (measured 2026-11-30: a 323 s wait; 2026-12-07: a 600 s wait that reported only `pending: 2` after the children had already finished the useful work — an external driver's idle timeout must not end the drive, and a bare count is not actionable).
 
 #### sessions_send — Bidirectional Communication
 

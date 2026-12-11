@@ -105,12 +105,17 @@ class TestSpawnFunctionalRole:
         assert "write_file" in run.inherited_tool_allow
         assert "sessions_spawn" not in run.inherited_tool_allow
 
-    def test_reviewer_whitelist_is_read_only(self, _leaf_depth, _captured_lane):
-        asyncio.run(_spawn(_captured_lane, functional_role_hint="reviewer"))
+    def test_librarian_whitelist_is_read_only(self, _leaf_depth, _captured_lane):
+        asyncio.run(_spawn(_captured_lane, functional_role_hint="librarian"))
         run = _captured_lane[-1]["run"]
         assert run.inherited_tool_allow == [
             "read_file",
+            "search_files",
             "terminal",
+            "web",
+            "message_search",
+            "skill_view",
+            "skill_list",
             "share_finding",
             "peers_findings",
         ]

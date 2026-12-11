@@ -128,7 +128,7 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
-    #: Whether the child role has code-intel tools (reviewer does not → hint gate is silent).
+    #: Whether the child role has code-intel tools (hint gate is silent without them).
     code_intel_available: bool = True
 
 

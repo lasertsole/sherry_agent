@@ -22,7 +22,6 @@ ROLE_TOKEN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("COMPRESSION_LLM", "compression"),
     ("EXECUTOR_LLM", "executor"),
     ("RESEARCHER_LLM", "researcher"),
-    ("REVIEWER_LLM", "reviewer"),
     ("LIBRARIAN_LLM", "librarian"),
 )
 

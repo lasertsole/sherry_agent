@@ -20,9 +20,9 @@ Memory 的字符上限（2200 / 1375 / 1375）现在通过 `_weighted_char_count
 
 step 子进程可能报告 `done`，但文件编辑仍在写盘。此时完成 verify 会产生假完成。当 reviewer 已完成且有 step 子进程在飞时，门禁等待最多 `verify_settle_wait_s`（默认 30 秒；评测用 180 秒）让其 settle。超时则在 verify 指令追加 `[WARNING: SUB-TASKS STILL RUNNING]`——完成绝不阻塞，但模型会被告知补丁可能不完整。流程读取失败降级为"已 settle"（fail-open）。
 
-## 5. Reviewer 验收清单（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
+## 5. 验收清单（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 
-TaskFlow step 中以 `functional_role="reviewer"` spawn 的 reviewer，现在会在 task 末尾收到编号的 PASS/FAIL **ACCEPTANCE CHECKLIST**，从规范性句子（must / should / shall / raise / reject / only / never / charset / return / error 等）提取，上限 20 条、去重、大小写不敏感。由 `TASKFLOW_INFRA["reviewer_checklist_enabled"]` 控制（默认开）。只改 task 文本——reviewer 的模型、工具与隔离上下文均不变。幂等：已含 checklist 标记的 task 不会重复追加（评测侧 `set_reviewer_checklist` 仍然优先）。提取失败 fail-open。
+TaskFlow step 中 spawn 的子代理，现在会在 task 末尾收到编号的 PASS/FAIL **ACCEPTANCE CHECKLIST**，从规范性句子（must / should / shall / raise / reject / only / never / charset / return / error 等）提取，上限 20 条、去重、大小写不敏感。由 `TASKFLOW_INFRA["reviewer_checklist_enabled"]` 控制（默认开）。只改 task 文本——子代理的模型、工具与隔离上下文均不变。幂等：已含 checklist 标记的 task 不会重复追加（评测侧 `set_reviewer_checklist` 仍然优先）。提取失败 fail-open。
 
 ## 6. Session 运行报告（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 

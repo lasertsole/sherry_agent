@@ -8,7 +8,7 @@ escalation path without producing "crippled" children the way a tool
 intersection would.
 
 The rule is now table-driven (``SPAWN_ALLOWED_CHILD_ROLES``): an ABSENT entry
-still means same-role only (reviewer), an EXECUTOR entry adds the read-only
+still means same-role only (the legacy rule), an EXECUTOR entry adds the read-only
 researcher and librarian roles so an executor can research before it writes,
 and the two research roles are mutually spawnable (plus same-role fan-out).
 Containment guards WRITE capability, so permitting read-only extras cannot
@@ -80,12 +80,9 @@ class TestContainmentMatrix:
             # A read-only parent can never reach a write role (the original hole).
             (FunctionalRole.RESEARCHER, FunctionalRole.EXECUTOR),
             (FunctionalRole.RESEARCHER, FunctionalRole.GENERAL),
-            (FunctionalRole.RESEARCHER, FunctionalRole.REVIEWER),
             # An executor's widening covers READ-ONLY roles only: general is an
-            # escalation (every tool) and reviewer is semantically off-limits.
+            # escalation (every tool).
             (FunctionalRole.EXECUTOR, FunctionalRole.GENERAL),
-            (FunctionalRole.EXECUTOR, FunctionalRole.REVIEWER),
-            (FunctionalRole.REVIEWER, FunctionalRole.EXECUTOR),
             (FunctionalRole.LIBRARIAN, FunctionalRole.EXECUTOR),
         ],
     )
@@ -290,7 +287,7 @@ class TestRuntimeToolExposesTheRole:
 
         assert "functional_role" in props
         description = props["functional_role"]["description"]
-        for role in ("general", "researcher", "executor", "reviewer", "librarian"):
+        for role in ("general", "researcher", "executor", "librarian"):
             assert role in description
         assert "own role" in description
         assert "executor may also spawn researcher" in description
@@ -375,8 +372,7 @@ class TestSpawnAllowedMapInvariants:
                 continue  # unrestricted by design; never reads the map
             if role not in SPAWN_ALLOWED_CHILD_ROLES:
                 assert role not in SPAWN_ALLOWED_CHILD_ROLES.get(role, frozenset())
-        # Executor plus the two mutually-spawnable research roles are widened;
-        # the reviewer stays same-role only.
+        # Executor plus the two mutually-spawnable research roles are widened.
         assert set(SPAWN_ALLOWED_CHILD_ROLES) == {
             FunctionalRole.EXECUTOR,
             FunctionalRole.RESEARCHER,

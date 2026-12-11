@@ -96,8 +96,8 @@ then verifies them instead of trusting the prompt:
   (`orchestration_compliant`, plus each task's own `orchestration_gate`).
 - **Acceptance checklist** — the task text's decidable clauses (normative
   keywords such as *must* / *raise* / *reject* / *only* / *charset*) become a
-  numbered checklist in the prompt, and the gate appends it to every
-  `sessions_spawn(functional_role="reviewer")` task, so the verifier answers
+  numbered checklist in the prompt, and the gate appends it to every child
+  `sessions_spawn` task, so the child answers
   PASS/FAIL per clause instead of agreeing with the plan.
 - **Plan continuation** — the production auto-turn trigger is a server hook, so
   the harness drives the continuation itself: after each turn it reads the

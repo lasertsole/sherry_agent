@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` デフォルト 0.0 → 600.0（10 分）**：子エージェントが時間的に無制限に走ることはなくなりました。`spawn` と `steer` は再び子の `ainvoke` を `asyncio.wait_for` で包み、followup のタイムアウト検査も有効です（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）。sweeper の 2 時間 stale 検出は外側の安全網として残ります。呼び出し側は `sessions_spawn(run_timeout_seconds=...)` で spawn ごとに上書きでき、`0` は従来どおり「タイムアウトなし」です。
 - **ランタイム `sessions_spawn` ツールに `isolation` を追加**（同じ掃除で、それが守る「一段だけ」ルールも文書化）：モデルは隔離 git worktree を要求でき、cwd がすでに隔離ワークスペース内にある spawn は worktree の worktree を切らずにそのツリーを再利用します。従来このフィールドは build-time クラスにしかなく、隔離機能全体がモデル側から到達不能でした。
-- **能力の封じ込め（ロール許可リスト）**：特化した子（`researcher` / `executor` / `reviewer` / `librarian`）は許可リストのロールしか spawn できません——**自分のロール**に加え、executor は**読み取り専用**の `researcher` / `librarian` も spawn でき（書く前の調査）、researcher と librarian は互いを spawn できます。これまで read-only の researcher は ORCHESTRATOR 深度で書き込み可能な executor を雇えました——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来て、父のロールは関与しないためです。同じロール = 同じ allow-list で昇格経路が消えます。`MAIN` と `general`（inherit = 全ツール）は無制限のままで、クロスロール要求は**拒否**され、エラー文が直し方（`functional_role="<父ロール>"`）を示します（黙って付け替えることはありません）。`functional_role` はランタイムの `sessions_spawn` ツールにも公開され、同ロールの fan-out が表現可能になりました。
+- **能力の封じ込め（ロール許可リスト）**：特化した子（`researcher` / `executor` / `librarian`）は許可リストのロールしか spawn できません——**自分のロール**に加え、executor は**読み取り専用**の `researcher` / `librarian` も spawn でき（書く前の調査）、researcher と librarian は互いを spawn できます。これまで read-only の researcher は ORCHESTRATOR 深度で書き込み可能な executor を雇えました——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来て、父のロールは関与しないためです。同じロール = 同じ allow-list で昇格経路が消えます。`MAIN` と `general`（inherit = 全ツール）は無制限のままで、クロスロール要求は**拒否**され、エラー文が直し方（`functional_role="<父ロール>"`）を示します（黙って付け替えることはありません）。`functional_role` はランタイムの `sessions_spawn` ツールにも公開され、同ロールの fan-out が表現可能になりました。
 - **`sessions_spawn` がタイムアウトを公開**：`run_timeout_seconds` フィールドを追加（グローバル既定と並ぶ、モデル自身のレバー）。ツールはモデルが渡した値を**拒否せず** `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）に clamp します——60 秒という「短く」の意図は 10 分の下限に、99999 は 2 時間の上限に落ち着く——`None`／非正値は「未設定」（グローバル既定を使う）です。内部呼び出し側（TaskFlow dispatch、`delegate_task`）は clamp を迂回し、独自の境界を保ちます。
 - **新規 `sessions_messages` ツール**：`session_key` で子セッションの checkpoint トランスクリプトを読む（8 番目のランタイムツール）。タイムアウト／kill の場面向けです——`Status: timed out` で `Result:` が無いとき、呼び出し側は何も得られませんでしたが、子エージェントの checkpoint には実行したすべてのツール呼び出しが残っています。出力は token 予算化（合計 4 000、1 メッセージ 500）され、`spawned_by`／run の完了オーナーで認可されるため、その子を spawn したセッションだけが読めます。
 
@@ -194,7 +194,7 @@ Registry はシステム全体の状態ハブであり、すべての子エー�
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}`（swarm は `agent:{agentId}:swarm:{group}:{uuid}`） |
 | | `requester_session_key` | 親セッションキー |
 | **Spawn パラメータ** | `depth` / `role` | ネスト深さ。MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 機能ロール（GENERAL / RESEARCHER / EXECUTOR / REVIEWER / LIBRARIAN）。既定は GENERAL |
+| | `functional_role` | 機能ロール（GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN）。既定は GENERAL |
 | | `generation` | steer/再起動をまたぐバージョンカウンタ |
 | **所有権** | `controller_session_key` | 制御（kill/steer/send）を許可されたセッションキー |
 | | `completion_owner_session_key` | 完了配信を所有するセッションキー |
@@ -493,7 +493,6 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 | `general` | 既定ワーカー。全ツールと depth ベースの LLM を継承 | `inherit` | （全ツール）+ ast-grep `ast_grep_search`、`ast_grep_rewrite` |
 | `researcher` | 読み取り専用のコードベース/Web 調査。より安価なモデル | `auxiliary` | `read_file`、`terminal`、`web` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 | `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn 可能 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 読み取り専用の diff/品質監査 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 | `librarian` | 読み取り専用の外部コードベース検索。より安価なモデル | `auxiliary` | `read_file`、`terminal`、`web` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 
 **ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。これは oh-my-openagent のグローバル登録 ast-grep サーバーに対応する中核機能です。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`researcher` と `librarian` の二つのコード検索ロールに与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じくこの二つのロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。`lsp_rename` と `lsp_format` は既定でプレビューのみ、`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
@@ -508,7 +507,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 **ツールポリシー。** ロールの `tools` 一覧は allow-list になります（既定の deny-list はクリア）。spawn ごとの `extra_tools` はその allow-list に加わりますが、どちらも無条件の `main_only` メタデータゲートと明示 deny-list の対象です。
 
-**能力の封じ込め。** 特化ロール（`researcher` / `executor` / `reviewer` / `librarian`）は許可リスト（`SPAWN_ALLOWED_CHILD_ROLES`、`types/functional_role.py`）のロールだけを spawn できます：**自分のロール**、加えて executor は**読み取り専用**の `researcher` / `librarian`（書く前の調査）、さらに researcher と librarian は互いを spawn できます。エントリが無いロールは従来どおり「同じロールのみ」で、reviewer はそのままです。これがないと、read-only の researcher が ORCHESTRATOR 深度で書き込み可能な executor を spawn し、代わりに書かせられてしまいます——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来るのであって、父のロールで絞られることはありません。`MAIN`（run レコード無し）と `general`（inherit = 全ツール）は無制限です——特化ロールの allow-list はその部分集合だからです。許可されないロールは拒否され（決して黙って付け替えられません）、エラー文が許可集合と出口の両方を示します：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 安全性は 2 つの不変条件（テストで固定）で保たれます：各エントリは親ロール自身を含むこと、許可される**親以外の子は必ず読み取り専用**であること。この単一ホップの規則により、祖先チェーン走査なしで多段も安全です——書き込みロールは書き込みロールにしか到達せず、読み取り専用ロールは同種にしか派生できません。
+**能力の封じ込め。** 特化ロール（`researcher` / `executor` / `librarian`）は許可リスト（`SPAWN_ALLOWED_CHILD_ROLES`、`types/functional_role.py`）のロールだけを spawn できます：**自分のロール**、加えて executor は**読み取り専用**の `researcher` / `librarian`（書く前の調査）、さらに researcher と librarian は互いを spawn できます。エントリが無いロールは従来どおり「同じロールのみ」です。これがないと、read-only の researcher が ORCHESTRATOR 深度で書き込み可能な executor を spawn し、代わりに書かせられてしまいます——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来るのであって、父のロールで絞られることはありません。`MAIN`（run レコード無し）と `general`（inherit = 全ツール）は無制限です——特化ロールの allow-list はその部分集合だからです。許可されないロールは拒否され（決して黙って付け替えられません）、エラー文が許可集合と出口の両方を示します：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 安全性は 2 つの不変条件（テストで固定）で保たれます：各エントリは親ロール自身を含むこと、許可される**親以外の子は必ず読み取り専用**であること。この単一ホップの規則により、祖先チェーン走査なしで多段も安全です——書き込みロールは書き込みロールにしか到達せず、読み取り専用ロールは同種にしか派生できません。
 
 **`sessions_spawn` パラメータ：** `functional_role`（str | None、既定 None）と `extra_tools`（list[str] | None、既定 None）；`goal_max_turns` は goal loop 予算を上書きします。モデルが呼ぶランタイムツールが持つのは `functional_role`・`run_timeout_seconds`・`isolation`・`output_schema` で、ここに挙げた残りは build-time クラスのものです。
 
@@ -520,7 +519,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 | 軸 | 由来 | 司るもの |
 |------|--------|--------|
-| **機能ロール**（`general` / `researcher` / `executor` / `reviewer` / `librarian`） | 明示 `functional_role` ヒント、`agent_id` 一致、次に `default_functional_role` | 子 LLM、ツール allow-list、システムプロンプト内容 |
+| **機能ロール**（`general` / `researcher` / `executor` / `librarian`） | 明示 `functional_role` ヒント、`agent_id` 一致、次に `default_functional_role` | 子 LLM、ツール allow-list、システムプロンプト内容 |
 | **深度ロール**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | ネスト深度（`resolve_subagent_capabilities`） | spawn 権限、control scope |
 
 **spawn 権限は深度ロールでゲートされます。** `sessions_spawn` / `sessions_yield` は MAIN と ORCHESTRATOR にのみ属します：`spawn/core.py` の Phase 8.6 交差が `can_spawn_children` が false の全ロールからこれらを剥がし、`spawn/privilege.py` が呼び出し時に再検証します——ツールインスタンスが漏れても `forbidden` を返すだけで昇格しません。
@@ -646,7 +645,7 @@ followup/core.py — sweeper_interval_seconds × 2（既定 120 秒）周期の�
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | ファイル添付（name, content, encoding, mount_path） |
 | `goal_max_turns` | int\|None | None | goal loop ターン予算の上書き（None は `COMPLETION_JUDGE["goal_max_turns"]`、既定 5） |
-| `functional_role` | str\|None | None | 機能特化（general / researcher / executor / reviewer / librarian）。None は depth ベースの挙動を維持 |
+| `functional_role` | str\|None | None | 機能特化（general / researcher / executor / librarian）。None は depth ベースの挙動を維持 |
 | `extra_tools` | list[str]\|None | None | ロールの allow-list に追加で付与するツール名 |
 | `run_timeout_seconds` | float\|None | None | この spawn の wall-clock タイムアウト（秒）。既定 600、clamp で [600, 7200]；非正値は「未設定」（グローバル既定） |
 | `isolation` | bool | False | 子をプロジェクトのプライベート git worktree で動かし、完了時に変更をマージし戻す（`wiki/file-safety/README.ja.md` 参照）。呼び出し元の cwd がすでに隔離ワークスペース内なら**無視**され、子はそのツリーを再利用する |
@@ -660,7 +659,7 @@ followup/core.py — sweeper_interval_seconds × 2（既定 120 秒）周期の�
 | `reason` | str\|None | None | yield の理由 |
 | `timeout_seconds` | float | 300.0 | 子の完了を待機する最大ブロック秒数 |
 
-**現在のツール呼び出しをブロック**し、全子が settle（`wake_yield_if_all_children_settled()`）するかタイムアウトまで `asyncio.Event` で待機します。最後の子が完了すると announce/cleanup フローによって親が起こされます。待機中は 15 秒ごとに `subagent_wait` フレーム（`pending` 件数 + `waited_s` + `waited_children`：最大 5 行、子キー／状態／タスク／稼働 `age_s`）をセッションのソケットへ送ります——長時間の待機がハングに見えないうえ、どの子がターンを握っているかも分かります（実測 2026-11-30：reviewer を 323 秒待つ間に外部ドライバのアイドルタイムアウトが駆動を止めました。2026-12-07：600 秒・40 フレームが `pending: 2` だけを報せ、当の子は既に有用な作業を終えていました——件数だけでは行動できません）。
+**現在のツール呼び出しをブロック**し、全子が settle（`wake_yield_if_all_children_settled()`）するかタイムアウトまで `asyncio.Event` で待機します。最後の子が完了すると announce/cleanup フローによって親が起こされます。待機中は 15 秒ごとに `subagent_wait` フレーム（`pending` 件数 + `waited_s` + `waited_children`：最大 5 行、子キー／状態／タスク／稼働 `age_s`）をセッションのソケットへ送ります——長時間の待機がハングに見えないうえ、どの子がターンを握っているかも分かります（実測 2026-11-30：323 秒待つ間に外部ドライバのアイドルタイムアウトが駆動を止めました。2026-12-07：600 秒・40 フレームが `pending: 2` だけを報せ、当の子は既に有用な作業を終えていました——件数だけでは行動できません）。
 
 #### sessions_send — 双方向通信
 

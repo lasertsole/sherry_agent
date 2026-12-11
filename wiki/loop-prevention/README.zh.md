@@ -257,20 +257,7 @@ service 在每次变更（`replace`/`add`/`patch`/`remove`）后维护它：保�
 工具 schema 没有 `metadata` 字段，store 只通过系统专用参数写该列，`replace` 抄入的
 模板行会被精确剥离。证据写在模型可写的 `notes` 字段。
 
-主代理 spawn 只读 `reviewer`，把 `child_session_key` patch 进 verify 的
-`subagent_id`，然后等待。转换屏障要求 reviewer 已结束且所有 work todo 都终态；
-直接 cancel 只在 exhausted-verify 标志已置位（重派预算用尽，或始终没有 reviewer）
-或整个计划被取消时允许。`PlanContinuationEnforcer`
-把“verify pending + reviewer running”判为等待（不注入，completion notice 恢复会话）；
-reviewer 结束或 registry 已终态时驱动读取报告；重派达到
-`TODOLIST_INFRA["max_verify_respawns"]`（2）次后注入
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`，允许降级为“自己跑检查并 cancel
-verify（记录为未验收）”。重派预算看不到的形态另有逃生门：连续
-`TODOLIST_INFRA["verify_no_reviewer_turns"]`（2）个只有 verify 的回合始终没有绑定
-reviewer（任务禁止 subagent、spawn 不可用）时，门禁注入
-`[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]` 并开放同一个 cancel 逃生门，计划不会
-永远悬空。失败报告只回退被点名的 todo_id 并带证据，通过的保持
-completed；cancelled verify 会阻止 skill 抽取（`_detect_todo_all_complete`）。
+verify todo 的验收由调用方**自行完成**——不再为它 spawn 或等待任何 reviewer 子代理。完成门槛要求所有 work todo 都已终态、Phase 1 事实核对已把执行者 handoff 与 evidence ledger 逐条对账（核实到的矛盾会阻断完成），且 Intent Anchor（目标 / 必须 / 禁止）未发生漂移；直接 cancel 仅在整计划被取消时才允许。在只有 verify 的回合，`PlanContinuationEnforcer` 注入自验证指令，要求调用方逐项跑验收检查、在报告中给出 `intent_match` + `intent_deviations`，并带证据回退重开失败或偏离的 todo——不再有重派预算，也没有「无 reviewer」逃生指令。仍在飞行的 TaskFlow 子步骤会通过 `TODOLIST_INFRA["verify_settle_wait_s"]` 等待落定（不会阻断完成；未落定时注入告警）。失败的验收由调用方回退重开对应 todo；通过的保持 completed。cancelled verify 仍会阻止 skill 抽取（`_detect_todo_all_complete`）。
 
 ## 📊 优先级矩阵
 

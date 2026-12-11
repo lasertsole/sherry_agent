@@ -54,7 +54,7 @@ class SessionsSpawnSchema(BaseModel):
         default=None,
         description="Functional specialization of the subagent worker. "
         "general=full access, researcher=read-only search, "
-        "executor=write+run, reviewer=read-only audit, "
+        "executor=write+run, "
         "librarian=read-only external codebase retrieval. "
         "A specialized caller may spawn its own role; an executor may also spawn "
         "researcher and librarian children for read-only research before writing, "

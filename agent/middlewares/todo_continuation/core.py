@@ -219,32 +219,33 @@ Only when you can point at the proof may you finish and summarize.
 """
 
 #: Verify-todo guidance appended to a continuation when the system [VERIFY]
-#: todo is the only remaining item. The report schema is part of the spawn
-#: brief the main agent writes; the tool layer never parses the report.
+#: todo is the only remaining item. Verification is performed by the caller
+#: directly — no reviewer subagent is spawned or awaited. The tool layer keeps
+#: the objective gates (Phase 1 fact check, intent drift, open work); the model
+#: supplies the hands-on acceptance evidence.
 _VERIFY_DIRECTIVE = """
 [VERIFY TODO]
-The only remaining item is the system [VERIFY] todo. Acceptance is independent:
-- If no reviewer is linked yet: read every work todo's acceptance criteria, then
-  spawn sessions_spawn(functional_role="reviewer") with a brief that lists each
-  todo_id + its criteria + the exact command(s). Require this JSON report:
-  {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  Patch the returned child_session_key into this todo's subagent_id.
-  ADDITIONALLY, include the Intent Anchor (Goal / Must-have / Must-NOT-have /
-  Accept) from your todo reminder in the brief. If the report also carries
-  "intent_match": false or "intent_deviations", treat those as failures too.
-- If a reviewer finished: read its report (the completion notice / sessions_messages).
-  For every passed=false todo_id, patch that todo back to pending and put the
-  evidence in its notes. Do not rewrite the whole list; passed todos stay completed.
-  If the report is unreadable, spawn a new reviewer (the gate allows a bounded number
-  of re-spawns before the exhausted escape).
-  ADDITIONALLY, for every "intent_deviations" entry in the report, re-open that
-  todo and put the deviation in its notes; when "intent_match" is false with no
-  entries, re-open the work todos. Do not rewrite the whole list.
-- Only a {"verified": true} report may complete this todo; the transition barrier
-  requires a linked, finished reviewer.
-  ADDITIONALLY, if the intent no longer fits the approved plan, call
-  enter_plan_mode(replan=True) first — or amend_intent(goal, reason) when your
-  earlier reading of the intent was wrong.
+The only remaining item is the system [VERIFY] todo. Verify the work YOURSELF —
+no reviewer subagent is spawned for it.
+
+- Phase 1 (automatic, already run at the completion barrier): the system
+  reconciled every executor handoff against the evidence ledger and checked the
+  Intent Anchor (Goal / Must-have / Must-NOT-have / Accept). Verified
+  contradictions block completion and are reported to you; re-open and fix the
+  affected todos before verifying again.
+- Phase 2 (you): for every work todo, run its acceptance command(s) yourself
+  through terminal, read the changed files (read_file / git diff), and confirm
+  each Intent Anchor criterion. A ticked checkbox is not proof — real command
+  output is.
+- For every todo that fails, patch it back to pending and put the evidence in
+  its notes; passed todos stay completed. If a todo deviates from the Intent
+  Anchor, re-open it and note the deviation. If the work no longer fits the
+  approved intent, call enter_plan_mode(replan=True) — or amend_intent(goal,
+  reason) when your earlier reading of the intent was wrong.
+- Only when every check passes may you complete this todo; state the commands
+  you ran and their output in the completion notes. If you genuinely cannot
+  verify, cancel the whole plan (every work todo cancelled) — a cancelled
+  verify is recorded as NOT verified.
 """
 
 #: Appended to the verify directive when in-flight step children did not settle
@@ -259,41 +260,6 @@ action='wait_all' then 'resume') or re-check the work — a completion now may
 miss their final changes. If they are genuinely abandoned, cancel those steps
 first and note it in the verify evidence.
 """
-
-#: Injected once when the reviewer link was re-spawned past its budget. The main
-#: agent may cancel the verify todo and run the acceptance checks itself — a
-#: degraded close instead of a permanently stuck plan.
-_VERIFY_EXHAUSTED_PROMPT = """[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]
-
-The verify todo's reviewer was re-spawned past its budget without a readable
-report. Do not spawn another reviewer.
-
-- Run the acceptance checks yourself now (terminal/python_repl) and fix what fails.
-- Then patch the verify todo to cancelled (you may also cancel it first and run the
-  checks — the transition barrier allows this escape while the flag is set).
-- The plan will be recorded as NOT verified; do not claim acceptance passed.
-
-{todo_status}"""
-
-#: Injected once when the verify todo stayed unlinked across several verify-only
-#: turns. The re-spawn escape above cannot fire in this shape (nothing was ever
-#: spawned), so a session whose brief forbids subagents — or one where spawning
-#: is unavailable — would otherwise loop on "spawn a reviewer" until the
-#: continuation cap, leaving the plan permanently open.
-_VERIFY_NO_REVIEWER_PROMPT = """[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]
-
-The system [VERIFY] todo is the only remaining item, and no reviewer subagent
-has been linked across the whole verification phase — subagents are unavailable
-or were not allowed in this session. Do not spawn one now.
-
-- Run the plan's acceptance checks yourself now (terminal / python_repl) and fix
-  what fails.
-- Then patch the verify todo to cancelled. The transition barrier allows this
-  escape once this directive has been delivered.
-- The plan will be recorded as NOT verified: state the checks you ran and their
-  output, and do not claim acceptance passed.
-
-{todo_status}"""
 
 #: Process-local reminder throttle: session_id -> fingerprint of the completed
 #: plan that already received the reminder. A changed plan gets a new reminder.
@@ -531,25 +497,9 @@ def _build_status_block(todos: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _build_verify_block(verify: dict, state: str, *, settle_timed_out: bool = False) -> str:
-    """The verify-specific continuation text (or "" when not the only item)."""
-    if state == "running":
-        return ""
+def _build_verify_block(verify: dict, *, settle_timed_out: bool = False) -> str:
+    """The self-verification continuation text for the lone [VERIFY] todo."""
     lines = [_VERIFY_DIRECTIVE.rstrip()]
-    if state == "none":
-        lines.append("No reviewer is linked yet: spawn one and patch its child_session_key.")
-    elif state == "finished":
-        lines.append("A reviewer finished: read its report and act on it.")
-    elif state == "failed":
-        # The linked reviewer run did not end with an OK verdict
-        # (budget_exhausted / timeout / killed / error). Its report is partial;
-        # treating it as a pass is what let a verify todo be completed on a
-        # half-finished review.
-        lines.append(
-            "The reviewer run did NOT finish successfully (no OK verdict): its report is "
-            "partial and must not be treated as a pass. Fix the issues and re-run the "
-            "reviewer, or cancel this verify todo with the reason."
-        )
     if settle_timed_out:
         lines.append(_VERIFY_SETTLE_WARNING.rstrip())
     return "\n".join(lines)
@@ -712,9 +662,12 @@ class PlanContinuationEnforcer(AgentMiddleware):
                 st.reset(session_id)
                 return None
 
-            # Verify-todo state machine (P2): the system [VERIFY] todo is the
-            # only remaining item. A running reviewer is a WAIT, not work — the
-            # turn must end so the completion notice can resume the session.
+            # Verify-todo phase (P2): the system [VERIFY] todo is the only
+            # remaining item. Verification is performed by the caller itself —
+            # no reviewer subagent is spawned or awaited. Before the model
+            # claims a clean finish, let in-flight step children flush their
+            # edits (a step can report done while its write is still in flight).
+            # Bounded wait; on timeout warn but never wedge completion.
             from agent.tools.todolist import service as todo_service
 
             verify_todo = next(
@@ -727,7 +680,6 @@ class PlanContinuationEnforcer(AgentMiddleware):
                 None,
             )
             verify_only = False
-            verify_state = "none"
             verify_settle_timed_out = False
             if verify_todo is not None:
                 flow_rows = _flow_rows(flows)
@@ -740,50 +692,7 @@ class PlanContinuationEnforcer(AgentMiddleware):
                 )
                 if not work_incomplete:
                     verify_only = True
-                    if todo_service.verify_budget_exhausted(session_id):
-                        # The exhausted directive was already delivered; stay
-                        # silent so the model can close the plan (or cancel it).
-                        return None
-                    verify_state = todo_service.verify_subagent_state(verify_todo)
-                    if verify_state != "none":
-                        # A reviewer is linked (live or finished): the no-reviewer
-                        # streak is over.
-                        st.reset_verify_no_reviewer_turns(session_id)
-                    if verify_state == "running":
-                        # A reviewer is live: nothing to drive. Its completion
-                        # notice resumes the session; the liveness read treats a
-                        # terminal/missing run as finished on a later turn.
-                        return None
-                    if verify_state == "none":
-                        # No reviewer was ever linked. The directive below asks
-                        # for one; when that cannot happen (the session's brief
-                        # forbids subagents, the spawn tool is unavailable, the
-                        # subagent lane stays full) the plan could never pass its
-                        # own gate. Offer the same bounded escape the re-spawn
-                        # path has: verify yourself, then cancel (recorded as NOT
-                        # verified) instead of looping until the continuation cap.
-                        tries = st.record_verify_no_reviewer_turn(session_id)
-                        if tries >= int(TODOLIST_INFRA["verify_no_reviewer_turns"]):
-                            logger.info(
-                                "plan continuation: verify has no reviewer after {} turn(s) "
-                                "for session {}; offering the self-verification escape",
-                                tries,
-                                session_id,
-                            )
-                            if await self._inject(
-                                session_id,
-                                _VERIFY_NO_REVIEWER_PROMPT.format(
-                                    todo_status=_build_status_block(todos)
-                                ),
-                            ):
-                                await todo_service.set_verify_budget_exhausted(session_id, True)
-                            return None
-                    # Reviewer finished (report available): before the model
-                    # completes verify, let in-flight step children flush their
-                    # edits. A step can report done while its write is still in
-                    # flight; completing in that window yields a false finish.
-                    # Bounded wait; on timeout warn but never wedge completion.
-                    if verify_state == "finished" and _has_in_flight_steps(flows):
+                    if _has_in_flight_steps(flows):
                         settled = await _wait_for_step_settle(
                             session_id, TODOLIST_INFRA["verify_settle_wait_s"]
                         )
@@ -794,25 +703,6 @@ class PlanContinuationEnforcer(AgentMiddleware):
                             "completed" if settled else "timed out",
                             TODOLIST_INFRA["verify_settle_wait_s"],
                         )
-                    respawns = todo_service.verify_respawns(verify_todo)
-                    if verify_state == "finished" and respawns >= int(
-                        TODOLIST_INFRA["max_verify_respawns"]
-                    ):
-                        logger.info(
-                            "plan continuation: verify reviewer re-spawned {}x for session {}; "
-                            "offering the exhausted escape",
-                            respawns,
-                            session_id,
-                        )
-                        if await self._inject(
-                            session_id,
-                            _VERIFY_EXHAUSTED_PROMPT.format(todo_status=_build_status_block(todos)),
-                        ):
-                            await todo_service.set_verify_budget_exhausted(session_id, True)
-                        return None
-                else:
-                    # Work is open again: the verification phase has not started.
-                    st.reset_verify_no_reviewer_turns(session_id)
 
             # The plan = todos + the board's open flows; one snapshot drives the
             # progress check, the stagnation streak and the directive.
@@ -966,7 +856,7 @@ class PlanContinuationEnforcer(AgentMiddleware):
             )
             if verify_only and verify_todo is not None:
                 prompt += "\n\n" + _build_verify_block(
-                    verify_todo, verify_state, settle_timed_out=verify_settle_timed_out
+                    verify_todo, settle_timed_out=verify_settle_timed_out
                 )
             elif verify_settle_timed_out:
                 # In-flight step children outlived the settle window but still

@@ -144,7 +144,6 @@ class TestA1WhitelistIntersection:
                     *_EXECUTOR_COORDINATION_TOOLS,
                 ],
             ),
-            ("reviewer", ["read_file", "terminal", *_COORDINATION_TOOLS]),
             (
                 "librarian",
                 [
@@ -186,7 +185,7 @@ class TestA1WhitelistIntersection:
             "sessions_send",
         ]
 
-    @pytest.mark.parametrize("hint", ["researcher", "executor", "reviewer", "librarian"])
+    @pytest.mark.parametrize("hint", ["researcher", "executor", "librarian"])
     def test_builtin_roles_orchestrator_keep_spawn(self, monkeypatch, _captured_lane, hint):
         monkeypatch.setattr(get_config(), "max_spawn_depth", 2)
 

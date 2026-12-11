@@ -57,14 +57,6 @@ class TodoListInfraConfig(TypedDict):
     #: acceptance check altogether (measured on a DeepSWE task whose one-line
     #: plan ended the turn with the verify never inserted).
     verify_todo_enabled: bool
-    #: How many reviewer links a verify todo may replace before the gate offers
-    #: the exhausted escape (cancel + verify yourself).
-    max_verify_respawns: int
-    #: Verify-only turns allowed with NO reviewer ever linked before the gate
-    #: offers the self-verification escape (cancel + run the checks yourself).
-    #: Covers a session whose brief forbids subagents, or one where spawning is
-    #: unavailable — the respawn budget never fires because nothing was spawned.
-    verify_no_reviewer_turns: int
     #: Max seconds to wait at verify completion for in-flight TaskFlow step
     #: children to settle (their edits may still be writing to disk after the
     #: step reports done). Bounded: a child that never settles gets a warning
@@ -94,7 +86,5 @@ TODOLIST_INFRA: TodoListInfraConfig = {
     # loop this ceiling exists for.
     "max_continuation_turns": 15,
     "verify_todo_enabled": True,
-    "max_verify_respawns": 2,
-    "verify_no_reviewer_turns": 2,
     "verify_settle_wait_s": 30.0,
 }

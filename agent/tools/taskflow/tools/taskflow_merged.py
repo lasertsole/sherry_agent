@@ -299,7 +299,7 @@ class TaskflowStepInput(BaseModel):
     )
     functional_role: str | None = Field(
         default=None,
-        description="Child role: researcher / executor / reviewer / librarian / general.",
+        description="Child role: researcher / executor / librarian / general.",
     )
     step_model: str | None = Field(
         default=None, description="Optional child model override (run_task)."

@@ -22,7 +22,7 @@ ITERATION_BUDGET: IterationBudgetConfig = {
     "main_agent_max_iterations": 180,
     "worker_max_iterations": 60,
     # The executor is the write-capable worker: it needs more room than a plain
-    # researcher/reviewer's 60-call ceiling, but stays below the main agent's
-    # 180 so a runaway child cannot outlive its parent's turn.
+    # researcher's 60-call ceiling, but stays below the main agent's 180 so a
+    # runaway child cannot outlive its parent's turn.
     "executor_max_iterations": 90,
 }

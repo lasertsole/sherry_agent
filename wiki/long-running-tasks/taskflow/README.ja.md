@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **期待パラメータ** はステップに保存され resume で効きます：`response_schema`（spawn 層には `output_schema` として渡されます）、`judge_criteria` / `judge_model`、`expected_params`、`input_bindings`。
 
-- **実行メタ情報** は子へ引き継がれます：`functional_role`（researcher / executor / reviewer / librarian / general）、`step_model`、`step_timeout_seconds`。`priority` はディスパッチ順のヒントです。
+- **実行メタ情報** は子へ引き継がれます：`functional_role`（researcher / executor / librarian / general）、`step_model`、`step_timeout_seconds`。`priority` はディスパッチ順のヒントです。
 
 - 指定しなかったフィールドはステップに書かれません。これが「期待を持たないフローは閉ループ導入前とバイト単位で同じ」である理由です。
 

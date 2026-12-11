@@ -70,7 +70,6 @@
 | `general` | 默认 worker；恒等角色（其包内定义永不被加载） | 深度角色 | 全部工具 + ast-grep `ast_grep_search`、`ast_grep_rewrite` |
 | `researcher` | 只读的代码库与网络调研 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 | `executor` | 可写实现与命令执行；唯一可额外派生只读 `researcher` / `librarian` 子代理的角色 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 只读的 diff 与质量审计 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 | `librarian` | 只读的外部代码库检索：clone、建索引并搜索第三方仓库 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 
 **ast-grep 是通用能力，代码智能不是。** 每个功能角色（包括 `general`）都会额外获得 ast-grep 结构化搜索/重写工具 `ast_grep_search`、`ast_grep_rewrite`。tree-sitter 代码智能工具 `explore` / `callers` / `callees` / `impact` / `semantic_code_search` 归 `researcher` 与 `librarian` 这两个代码检索角色所有，因为它们需要符号索引；`semantic_code_search` 是基于该索引的 embedding 概念搜索。LSP 工具 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 同样归这两个角色：它们需要运行中的语言服务器，由子代理按需惰性启动、空闲时自动关停。`lsp_rename` 与 `lsp_format` 默认仅预览，`lsp_diagnostics` 会等待异步诊断通知，`lsp_status` 只报告可用性、不启动任何服务器。`execute_code` 工具（程序化工具调用）仅 executor 角色可用：只有 executor 会获得它，其它功能角色都不会。
@@ -94,7 +93,7 @@
 
 **工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。
 
-**技能可见性。** 专化角色的工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`；身份角色 GENERAL 不盖戳，因此默认委托路径保持加入角色概念前的完整视野。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前角色的技能；未标 `roles` 的技能对所有角色可见，主代理完全跳过该检查。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（其他角色可见），`bugfix-contract` 仅 executor + reviewer，多媒体链与 `code_wiki` 保持全可见。
+**技能可见性。** 专化角色的工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`；身份角色 GENERAL 不盖戳，因此默认委托路径保持加入角色概念前的完整视野。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前角色的技能；未标 `roles` 的技能对所有角色可见，主代理完全跳过该检查。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（其他角色可见），`bugfix-contract` 仅 executor，多媒体链与 `code_wiki` 保持全可见。
 
 ## 🔒 spawn 权限守卫
 
@@ -110,7 +109,7 @@
 
 调用期守卫为 `sessions_spawn`（提权路径）兜底，工具与运行时 spawn 包装器都接入了它。`sessions_yield` 仅由组装期剥离保护。
 
-**功能角色遏制（第三道、正交的门）。** 深度决定子代理*能否* spawn；遏制决定它*能 spawn 哪个角色*。`_check_role_containment`（`spawn/core.py`）只读调用方自己的运行记录——单跳，绝不回溯祖先链——再查 `SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）：缺席条目意为「只同角色」，即 `reviewer` 保持的行为；`MAIN`（无运行记录）与 `general`（`tools: inherit` = 全部工具）直接短路为不受限，因为任何专用角色的白名单都已是它们的子集。放宽条目有两类：`executor` 可额外派生**只读**的 `researcher` / `librarian`，以便先调研后写入；两个研究角色除自身角色外还可互相派生。多层安全靠单跳不变量而非链遍历：允许的**非父角色子项必须只读**，于是写角色只能到达写角色、只读角色只能到达只读角色——没有任何路径回到写能力；未来若加入会成环的条目（例如 `researcher → executor`），会在不变量测试上失败，而不是开出一个洞。
+**功能角色遏制（第三道、正交的门）。** 深度决定子代理*能否* spawn；遏制决定它*能 spawn 哪个角色*。`_check_role_containment`（`spawn/core.py`）只读调用方自己的运行记录——单跳，绝不回溯祖先链——再查 `SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）：缺席条目意为「只同角色」；`MAIN`（无运行记录）与 `general`（`tools: inherit` = 全部工具）直接短路为不受限，因为任何专用角色的白名单都已是它们的子集。放宽条目有两类：`executor` 可额外派生**只读**的 `researcher` / `librarian`，以便先调研后写入；两个研究角色除自身角色外还可互相派生。多层安全靠单跳不变量而非链遍历：允许的**非父角色子项必须只读**，于是写角色只能到达写角色、只读角色只能到达只读角色——没有任何路径回到写能力；未来若加入会成环的条目（例如 `researcher → executor`），会在不变量测试上失败，而不是开出一个洞。
 
 ## 🧩 策略表与受守卫的状态转换
 

@@ -61,16 +61,12 @@
 - VerifyTodo（系统自动）：任何非空计划的末尾都会有一个 SYSTEM [VERIFY] todo——没有最小工作项数量要求，单步计划同样要验证。
   到达它时不要自己内联跑验收：
   1. 读取每个 work todo 的验收标准。
-  2. 用 sessions_spawn(functional_role="reviewer") 派只读 reviewer；brief 里列出每个
-     todo_id + 验收标准 + 要跑的命令，并要求返回 JSON：
-     {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 把返回的 child_session_key 用 todo action=patch 写进 verify todo 的 subagent_id。
-     转换屏障会在该 reviewer 结束前拒绝完成 verify。
-  4. 收到 {"verified": false} 时，只把 failed=true 的 todo_id 用 patch 标回 pending，把
-     evidence 写进对应 todo 的 notes，修完再跑 reviewer；通过的 todo 保持 completed，
-     不要重写整张列表。
-  5. 只有 {"verified": true} 才能完成 verify todo。若报告不可读，重新派 reviewer；达到
-     重派上限后，门会提供“自己跑验收并 cancel verify”的降级收尾。
+  2. 自行验收——不派发 reviewer 子代理。完成门槛检查：所有 work todo 均为终态、
+     Phase 1 事实核对（handoff 与 evidence ledger 一致）、意图锚点未漂移。
+  3. 验收失败时，只把对应 todo 带着 evidence 重开（写进 notes），修复后重新验收；
+     通过的 todo 保持 completed，不要重写整张列表。
+  4. 只有在整计划取消时才可直接 cancel verify todo，不得用它绕过失败的验收。
+  5. 只有上述检查全部通过，才把 verify todo 标记为 completed。
 
 ### 反模式（BLOCKING）
 

@@ -65,8 +65,8 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
   用量按工具计数并汇报（`orchestration_compliant`，外加每题自己的
   `orchestration_gate`）。
 - **验收清单** —— 任务文本里可判定的条款（*must* / *raise* / *reject* / *only* / *charset*
-  等规范性关键词）会变成带编号的清单写进提示词，门禁还会把清单追加到每个
-  `sessions_spawn(functional_role="reviewer")` 的任务里，让验收按条给 PASS/FAIL，而不是
+  等规范性关键词）会变成带编号的清单写进提示词，门禁还会把清单追加到每个子代理的
+  `sessions_spawn` 任务里，让子代理按条给 PASS/FAIL，而不是
   “读一遍计划表示同意”。
 - **计划续跑** —— 生产环境的自动续跑触发器是 server 的 hook，所以 harness 自己驱动：每轮结束
   读沙箱里**本 session** 的计划注册表（注册表由整次 run 的每道题共用，不按 session 过滤

@@ -451,7 +451,6 @@ class TestSpecializedChildrenReachTheBoard:
             ("executor", {"claim_scope", "share_finding", "peers_findings"}),
             ("researcher", {"share_finding", "peers_findings"}),
             ("librarian", {"share_finding", "peers_findings"}),
-            ("reviewer", {"share_finding", "peers_findings"}),
         ],
     )
     def test_every_specialized_role_names_the_coordination_tools(
@@ -473,7 +472,6 @@ class TestSpecializedChildrenReachTheBoard:
             ("executor", {"claim_scope", "share_finding", "peers_findings"}),
             ("researcher", {"share_finding", "peers_findings"}),
             ("librarian", {"share_finding", "peers_findings"}),
-            ("reviewer", {"share_finding", "peers_findings"}),
         ],
     )
     def test_a_child_face_keeps_them_when_enabled(self, role: str, expected: set[str], features):

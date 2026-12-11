@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **期望参数** 会写入步骤并在 resume 时生效：`response_schema`（同时作为 `output_schema` 交给 spawn 层）、`judge_criteria` / `judge_model`、`expected_params`、`input_bindings`。
 
-- **执行元信息** 随行下发：`functional_role`（researcher / executor / reviewer / librarian / general）、`step_model`、`step_timeout_seconds`；`priority` 是派发排序提示。
+- **执行元信息** 随行下发：`functional_role`（researcher / executor / librarian / general）、`step_model`、`step_timeout_seconds`；`priority` 是派发排序提示。
 
 - 未给出的字段不会写进步骤，这也正是"没有期望的流与闭环前格式逐字节一致"的原因。
 

@@ -261,21 +261,7 @@ kill하고, `:subagent:`/`:swarm:` 세션에는 삽입하지 않는다. 모델�
 시스템 전용 인자로만 그 컬럼을 쓰며, `replace`에 복사된 템플릿 줄은 정확히
 제거한다. 증거는 모델이 쓸 수 있는 `notes` 필드에 들어간다.
 
-메인은 읽기 전용 `reviewer`를 spawn하고 `child_session_key`를 `subagent_id`에
-patch한 뒤 기다린다. 전환 배리어는 reviewer 종료와 모든 work todo의 종국을
-요구하며, 직접 cancel은 exhausted-verify 플래그가 설정된 경우(재spawn 예산 소진,
-또는 reviewer가 한 번도 연결되지 않음)나 계획 전체 cancel일 때만 허용한다.
-`PlanContinuationEnforcer`는 "verify pending + reviewer running"을 대기로 보고
-(주입하지 않고 완료 통지로 재개), reviewer가 끝났거나 registry가 종국이면 보고서
-읽기를 구동하며, `TODOLIST_INFRA["max_verify_respawns"]`(2)회 재spawn 후
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`를 주입해 "직접 검증하고 verify를
-cancel(미검증으로 기록)"하는 저하 경로를 제공한다. 재spawn 예산이 볼 수 없는
-형태에는 별도의 탈출구가 있다: reviewer가 한 번도 연결되지 않은 verify 전용 턴이
-`TODOLIST_INFRA["verify_no_reviewer_turns"]`(2)회 이어지면(brief가 서브에이전트를
-금지하거나 spawn을 쓸 수 없는 경우), `[SYSTEM DIRECTIVE: VERIFY WITHOUT A
-REVIEWER]`를 주입하고 같은 cancel 탈출구를 열어 계획이 영원히 열린 채 남지 않는다.
-실패 보고는 지목된 todo_id만 증거와 함께 다시 열고, 통과한 todo는 completed로
-유지한다. cancelled verify는 skill 추출을 막는다(`_detect_todo_all_complete`).
+verify todo의 인수 검증은 호출자가 **직접** 수행한다. 이 todo에 reviewer 서브에이전트는 spawn되지도 않고 대기되지도 않는다. 완료 관문은 모든 work todo가 종국인 것, Phase 1 사실 대조로 실행 에이전트 handoff와 evidence ledger가 대조된 것(확인된 모순은 완료를 차단), Intent Anchor(목표/필수/금지)가 이탈하지 않은 것을 요구한다. 직접 cancel은 계획 전체가 취소된 경우에만 허용된다. verify 전용 턴에서는 `PlanContinuationEnforcer`가 자체 검증 지시를 주입해 호출자에게 각 인수 검사 실행, `intent_match` + `intent_deviations` 보고, 실패하거나 이탈한 todo의 증거 첨부 재오픈을 요구한다——재spawn 예산도 "reviewer 없음" 탈출 지시도 없다. 진행 중인 TaskFlow 단계 자식은 `TODOLIST_INFRA["verify_settle_wait_s"]` 동안 안정되기를 기다린다(완료를 차단하지 않으며, 아직 안정되지 않았으면 경고를 주입). 인수 실패는 호출자가 해당 todo를 다시 열어 되돌린다. 통과한 todo는 completed로 유지된다. cancelled verify는 여전히 skill 추출을 막는다(`_detect_todo_all_complete`).
 
 ## 📊 우선순위 매트릭스
 

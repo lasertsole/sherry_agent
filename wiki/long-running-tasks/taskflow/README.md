@@ -386,7 +386,7 @@ Registers a step on the flow and dispatches it to a detached child subagent. Ste
 
 - **Expectation parameters** are stored on the step and enforced at resume: `response_schema` (also passed to the spawn layer as the child's `output_schema`), `judge_criteria` / `judge_model`, `expected_params`, `input_bindings`.
 
-- **Execution metadata** rides along to the child: `functional_role` (researcher / executor / reviewer / librarian / general), `step_model`, `step_timeout_seconds`; `priority` is a dispatch-ordering hint.
+- **Execution metadata** rides along to the child: `functional_role` (researcher / executor / librarian / general), `step_model`, `step_timeout_seconds`; `priority` is a dispatch-ordering hint.
 
 - A field that is omitted stays absent on the step, which is what keeps a flow without expectations byte-identical to the pre-closure format.
 

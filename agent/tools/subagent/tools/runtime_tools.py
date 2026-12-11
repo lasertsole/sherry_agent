@@ -73,7 +73,7 @@ async def sessions_spawn_runtime_tool(
         Field(
             description="Functional specialization of the child: general (full "
             "access), researcher (read-only search), executor (write + run), "
-            "reviewer (read-only audit), librarian (read-only external-codebase "
+            "librarian (read-only external-codebase "
             "retrieval). Omit for the default. A specialized caller may spawn "
             "its own role; an executor may also spawn researcher and librarian "
             "children for read-only research before writing, and a researcher "

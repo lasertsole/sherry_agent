@@ -313,24 +313,21 @@ cannot forge it — the tool schema has no `metadata` field, the store only writ
 that column through a system-only argument, and a copied template line is
 stripped from `replace`. Evidence travels in the model-writable `notes` field.
 
-The main agent spawns a read-only `reviewer`, patches its `child_session_key`
-into `subagent_id`, and waits. The transition barrier refuses completion until
-that reviewer has finished and every work todo is terminal; a direct cancel is
-refused unless the exhausted-verify flag is set (re-spawn budget spent, or no
-reviewer ever linked) or the whole plan was cancelled.
-`PlanContinuationEnforcer` treats "verify pending + reviewer running" as a wait
-(no directive; the completion notice resumes the session), drives the report
-read when the reviewer is finished or its registry run is terminal, and after
-`TODOLIST_INFRA["max_verify_respawns"]` (2) re-spawns injects
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` with the degraded escape (run the
-checks yourself, cancel verify, record NOT verified). A second trigger covers
-the shape the re-spawn budget cannot see: when no reviewer is ever linked across
-`TODOLIST_INFRA["verify_no_reviewer_turns"]` (2) verify-only turns (the brief
-forbids subagents, spawning is unavailable), the gate injects
-`[SYSTEM DIRECTIVE: VERIFY WITHOUT A REVIEWER]` and opens the same cancel escape,
-so the plan cannot stay open forever. A failed report re-opens
-only the named todo_ids with their evidence; passed todos stay completed. A
-cancelled verify blocks skill extraction (`_detect_todo_all_complete`).
+The caller verifies the plan's acceptance checks directly — no reviewer
+subagent is spawned or awaited for the verify todo. The completion barrier
+refuses completion until every work todo is terminal, the Phase 1 fact check has
+reconciled every executor handoff against the evidence ledger (a verified
+contradiction blocks completion), and the Intent Anchor (Goal / Must-have /
+Must-NOT-have) has not drifted; a direct cancel is allowed only when the whole
+plan is cancelled. On a verify-only turn `PlanContinuationEnforcer` injects the
+self-verification directive, asking the caller to run each acceptance check,
+state `intent_match` + `intent_deviations` in the report, and re-open any failed
+or deviating todo with its evidence — there is no re-spawn budget and no
+no-reviewer escape directive. In-flight TaskFlow step children are still waited
+on via `TODOLIST_INFRA["verify_settle_wait_s"]` (completion is not blocked; a
+warning is injected if they have not settled). A failed acceptance is rolled
+back by the caller re-opening the affected todo; passed todos stay completed. A
+cancelled verify still blocks skill extraction (`_detect_todo_all_complete`).
 
 ## 📊 Precedence Matrix
 

@@ -37,7 +37,7 @@ class TestBuiltinDefinitions:
     def test_all_roles_load(self):
         defs = load_all_role_definitions()
         assert set(defs) == set(FunctionalRole)
-        assert len(defs) == 5
+        assert len(defs) == 4
 
     def test_researcher_frontmatter_parsed(self):
         definition = load_role_definition(FunctionalRole.RESEARCHER)
@@ -82,11 +82,6 @@ class TestBuiltinDefinitions:
             "share_finding",
             "peers_findings",
         ]
-
-    def test_reviewer_prompt_body_returned(self):
-        definition = load_role_definition(FunctionalRole.REVIEWER)
-        assert definition is not None
-        assert "REVIEWER subagent worker" in definition.prompt_body
 
     def test_librarian_frontmatter_parsed(self):
         definition = load_role_definition(FunctionalRole.LIBRARIAN)
@@ -141,17 +136,6 @@ class TestFailOpen:
         )
         monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
         assert load_role_definition(FunctionalRole.EXECUTOR) is None
-
-    def test_invalid_model_tier_falls_back_to_inherit(self, monkeypatch, tmp_path):
-        _write_override(
-            tmp_path,
-            "reviewer",
-            "---\nname: reviewer\ndescription: x\nmodel_tier: gigantic\ntools:\n  - read_file\n---\nbody\n",
-        )
-        monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
-        definition = load_role_definition(FunctionalRole.REVIEWER)
-        assert definition is not None
-        assert definition.model_tier == "inherit"
 
 
 class TestWorkspaceOverride:
@@ -227,5 +211,5 @@ class TestRoleBodiesDoNotOwnTheDepthRole:
     def test_the_executor_body_keeps_its_other_exclusions(self):
         body = (get_roles_dir() / "executor" / "AGENTS.md").read_text(encoding="utf-8")
 
-        assert "use researcher" in body and "use reviewer" in body
+        assert "use researcher" in body
         assert "Do NOT spawn" not in body

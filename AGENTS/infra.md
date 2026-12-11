@@ -546,7 +546,7 @@ are deliberately NOT part of the per-session agent config):
   summary (`_create_summary` / `_acreate_summary`). It does NOT serve memory
   review (the MAIN model, cache-warm by design) or the skill review (the
   auxiliary model).
-- `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `REVIEWER_LLM_*` / `LIBRARIAN_LLM_*` —
+- `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` —
   one family per functional subagent role. A CONFIGURED family (provider or
   api_base, or `MODEL_LOCAL=true`) serves every child of that role and outranks
   the role's `model_tier`; an EMPTY family changes nothing — the shipped role

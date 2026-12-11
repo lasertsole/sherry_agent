@@ -184,7 +184,7 @@ async def test_the_replacement_inherits_every_spawn_knob(
         "flow-b",
         _step(
             response_schema=_SCHEMA,
-            functional_role="reviewer",
+            functional_role="executor",
             step_model="deepseek-flash",
             step_timeout_seconds=1800.0,
         ),
@@ -201,7 +201,7 @@ async def test_the_replacement_inherits_every_spawn_knob(
 
     call = recorder.last
     assert call["output_schema"] == _SCHEMA, "the child must see the schema it must satisfy"
-    assert call["functional_role"] == "reviewer"
+    assert call["functional_role"] == "executor"
     assert call["step_model"] == "deepseek-flash"
     assert call["step_timeout_seconds"] == 1800.0
     assert call["requester"] == "agent:main:session:sess-gate"

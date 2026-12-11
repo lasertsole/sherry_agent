@@ -218,7 +218,6 @@ class TestActualChainCompliance:
             (FunctionalRole.EXECUTOR, 90),
             (FunctionalRole.GENERAL, 60),
             (FunctionalRole.RESEARCHER, 60),
-            (FunctionalRole.REVIEWER, 60),
             (FunctionalRole.LIBRARIAN, 60),
         ],
     )

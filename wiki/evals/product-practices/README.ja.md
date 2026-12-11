@@ -20,9 +20,9 @@ Memory の文字上限（2200 / 1375 / 1375）は `_weighted_char_count` によ�
 
 step 子は `done` を報告してもファイル編集がまだ書き込み中の場合があります。その瞬間に verify を完了すると偽の完了になります。reviewer が完了し step 子が在飛の場合、ゲートは `verify_settle_wait_s`（既定 30 秒、評価では 180 秒）まで settle を待ちます。タイムアウト時は verify 指令に `[WARNING: SUB-TASKS STILL RUNNING]` を追加——完了はブロックせず、パッチが不完全な可能性をモデルに伝えます。フロー読み取り失敗は「settle 済み」に降格（fail-open）。
 
-## 5. Reviewer 受け入れチェックリスト（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
+## 5. 受け入れチェックリスト（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 
-`functional_role="reviewer"` で spawn された reviewer は、task 末尾に番号付き PASS/FAIL の **ACCEPTANCE CHECKLIST** を受け取ります。規範的な文（must / should / shall / raise / reject / only / never / charset / return / error など）から抽出し、上限 20 件・重複排除・大小文字無視。`TASKFLOW_INFRA["reviewer_checklist_enabled"]`（既定オン）で制御。task テキストのみ変更——reviewer のモデル・ツール・隔離コンテキストは不変です。冪等：checklist ラベル済みの task は再追加しません（評価側 `set_reviewer_checklist` が優先）。抽出失敗は fail-open。
+TaskFlow step で spawn された子エージェントは、task 末尾に番号付き PASS/FAIL の **ACCEPTANCE CHECKLIST** を受け取ります。規範的な文（must / should / shall / raise / reject / only / never / charset / return / error など）から抽出し、上限 20 件・重複排除・大小文字無視。`TASKFLOW_INFRA["reviewer_checklist_enabled"]`（既定オン）で制御。task テキストのみ変更——子エージェントのモデル・ツール・隔離コンテキストは不変です。冪等：checklist ラベル済みの task は再追加しません（評価側 `set_reviewer_checklist` が優先）。抽出失敗は fail-open。
 
 ## 6. Session 実行レポート（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 

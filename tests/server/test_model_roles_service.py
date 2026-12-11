@@ -38,7 +38,6 @@ def test_every_judge_and_role_has_a_row(values):
         "completion_judge",
         "executor",
         "researcher",
-        "reviewer",
         "librarian",
     }
 
@@ -76,13 +75,13 @@ def test_a_configured_role_family_reports_itself(values):
 def test_a_local_role_family_reports_the_main_model(values):
     values.update(
         {
-            "REVIEWER_LLM_MODEL_LOCAL": "true",
+            "EXECUTOR_LLM_MODEL_LOCAL": "true",
             "MAIN_LLM_PROVIDER": "zhipu",
             "MAIN_LLM_NAME": "glm-5",
         }
     )
 
-    row = _rows()["reviewer"]
+    row = _rows()["executor"]
 
     assert row["local"] is True
     assert row["source"] == "local"

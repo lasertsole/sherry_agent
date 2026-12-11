@@ -20,9 +20,9 @@ The plan-text stagnation check cannot see a model that keeps editing todos while
 
 A step child can report `done` while its file edits are still flushing. Completing verify in that window yields a false finish. When the reviewer is finished and step children are in flight, the gate waits up to `verify_settle_wait_s` (default 30 s; eval used 180 s) for them to settle. On timeout it appends `[WARNING: SUB-TASKS STILL RUNNING]` to the verify directive — completion is never blocked, but the model is told the patch may be incomplete. A broken flow read degrades to "settled" (fail-open).
 
-## 5. Reviewer acceptance checklist (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
+## 5. Acceptance checklist (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
 
-A reviewer spawned for a TaskFlow step with `functional_role="reviewer"` now gets a numbered PASS/FAIL **ACCEPTANCE CHECKLIST** appended to its task, extracted from normative sentences (must / should / shall / raise / reject / only / never / charset / return / error …), capped at 20 clauses, de-duplicated, case-insensitive. Gated by `TASKFLOW_INFRA["reviewer_checklist_enabled"]` (default on). Only the task text changes — reviewer model, tools and isolated context are untouched. Idempotent: a task already carrying the checklist label is never appended twice (the eval-side `set_reviewer_checklist` stays authoritative). Extraction errors fail open.
+A child spawned for a TaskFlow step now gets a numbered PASS/FAIL **ACCEPTANCE CHECKLIST** appended to its task, extracted from normative sentences (must / should / shall / raise / reject / only / never / charset / return / error …), capped at 20 clauses, de-duplicated, case-insensitive. Gated by `TASKFLOW_INFRA["reviewer_checklist_enabled"]` (default on). Only the task text changes — the child's model, tools and isolated context are untouched. Idempotent: a task already carrying the checklist label is never appended twice (the eval-side `set_reviewer_checklist` stays authoritative). Extraction errors fail open.
 
 ## 6. Session run report (`pub/func/session_report/**`, `server/service/session/report.py`, `server/trigger/http/session_report.py`)
 

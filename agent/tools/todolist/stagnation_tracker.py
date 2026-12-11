@@ -48,11 +48,6 @@ _turns_since_todowrite: dict[str, int] = {}
 #: message — or a subagent-completion turn, which is a new event, not a
 #: continuation — resets it back to zero.
 _continuation_turns: dict[str, int] = {}
-#: Consecutive verify-only turns where the system [VERIFY] todo has NO reviewer
-#: linked. ``max_verify_respawns`` cannot see this shape (nothing was ever
-#: spawned), so this counter drives the "verify yourself and cancel" escape.
-#: Reset when a reviewer appears, work re-opens, or the plan itself resets.
-_verify_no_reviewer_turns: dict[str, int] = {}
 #: Set once the cap is reached: the enforcer stops injecting until a real user
 #: message resets the session. Without it the stop directive's own turn would
 #: be seen as "plan still incomplete" and get another directive.
@@ -181,29 +176,9 @@ def reset_continuation_turns(session_id: str) -> None:
 
     Deliberately does NOT touch the stagnation/recovery state: the model may
     still be in the same stall, and the user's message does not prove progress.
-    The verify-no-reviewer streak is plan-phase state, not turn-type state: a
-    user message that leaves the verify todo alone does not reset it (the escape
-    must stay bounded even then). It clears with the plan (``reset``) or when a
-    reviewer is linked / work re-opens.
     """
     _continuation_turns.pop(session_id, None)
     _stopped.pop(session_id, None)
-
-
-def record_verify_no_reviewer_turn(session_id: str) -> int:
-    """Count one verify-only turn with no reviewer linked; return the streak."""
-    _verify_no_reviewer_turns[session_id] = _verify_no_reviewer_turns.get(session_id, 0) + 1
-    return _verify_no_reviewer_turns[session_id]
-
-
-def verify_no_reviewer_turns(session_id: str) -> int:
-    """Consecutive verify-only turns without a linked reviewer."""
-    return _verify_no_reviewer_turns.get(session_id, 0)
-
-
-def reset_verify_no_reviewer_turns(session_id: str) -> None:
-    """Clear the verify-no-reviewer streak (reviewer linked / work re-opened)."""
-    _verify_no_reviewer_turns.pop(session_id, None)
 
 
 def should_enter_recovery(session_id: str) -> bool:
@@ -245,7 +220,6 @@ def reset(session_id: str) -> None:
     _recovery_attempts.pop(session_id, None)
     _turns_since_todowrite.pop(session_id, None)
     _continuation_turns.pop(session_id, None)
-    _verify_no_reviewer_turns.pop(session_id, None)
     _stopped.pop(session_id, None)
 
 

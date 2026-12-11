@@ -137,7 +137,7 @@ def test_a_reviewer_spawn_gets_the_checklist_exactly_once(monkeypatch):
     monkeypatch.setattr(
         external_bench, "_REVIEWER_CHECKLIST", ("item one", "item two"), raising=False
     )
-    args = {"task": "verify the change", "functional_role": "reviewer"}
+    args = {"task": "verify the change", "functional_role": "executor"}
 
     assert external_bench._augment_reviewer_task(args) is True
     assert "ACCEPTANCE CHECKLIST" in args["task"]

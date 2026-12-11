@@ -282,11 +282,6 @@ class StateKey(StrEnum):
     #: dropped a flow root and auto-cancelled the orphaned flow(s).
     TODO_REFERENCE_WARNING = "todo_reference_warning"
 
-    #: Set by the continuation gate when the verify todo's reviewer was
-    #: re-spawned past its budget: the main agent may then cancel the verify
-    #: todo and run the acceptance checks itself (a degraded but closable plan).
-    VERIFY_BUDGET_EXHAUSTED = "verify_budget_exhausted"
-
     # Expert-team mode (opt-in): a session bound to a team carries its host's
     # coordination persona here so build_system_prompt can append a stable
     # "## Expert Team Host" block. Absent = Mode 1 (no block, zero behaviour

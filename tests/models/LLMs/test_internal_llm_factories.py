@@ -118,7 +118,7 @@ def test_lazy_exports_are_available_from_the_models_package():
 def _clean_role_family_env(monkeypatch: pytest.MonkeyPatch):
     """Drop the hydrated role-family values so each test states its own config."""
     for key in MODEL_SETTING_KEYS:
-        if key.split("_", 1)[0] in {"EXECUTOR", "RESEARCHER", "REVIEWER", "LIBRARIAN"}:
+        if key.split("_", 1)[0] in {"EXECUTOR", "RESEARCHER", "LIBRARIAN"}:
             monkeypatch.delenv(key, raising=False)
     yield
 
@@ -157,12 +157,12 @@ def test_local_role_family_reuses_the_main_branch(monkeypatch):
 def test_a_configured_role_family_builds_a_remote_client(monkeypatch):
     from models.LLMs.role_llm import build_role_llm
 
-    monkeypatch.setenv("REVIEWER_LLM_PROVIDER", "openai")
-    monkeypatch.setenv("REVIEWER_LLM_API_NAME", "gpt-4o-mini")
-    monkeypatch.setenv("REVIEWER_LLM_API_BASE", "https://example.invalid/v1")
-    monkeypatch.setenv("REVIEWER_LLM_API_KEY", "sk-test")
-    monkeypatch.setenv("REVIEWER_LLM_MAX_TOKEN", "200000")
-    monkeypatch.setenv("REVIEWER_LLM_MAX_OUTPUT_TOKEN", "8192")
+    monkeypatch.setenv("EXECUTOR_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("EXECUTOR_LLM_API_NAME", "gpt-4o-mini")
+    monkeypatch.setenv("EXECUTOR_LLM_API_BASE", "https://example.invalid/v1")
+    monkeypatch.setenv("EXECUTOR_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("EXECUTOR_LLM_MAX_TOKEN", "200000")
+    monkeypatch.setenv("EXECUTOR_LLM_MAX_OUTPUT_TOKEN", "8192")
     captured: dict[str, object] = {}
 
     def _fake_init(**kwargs):
@@ -171,7 +171,7 @@ def test_a_configured_role_family_builds_a_remote_client(monkeypatch):
 
     monkeypatch.setattr("langchain.chat_models.init_chat_model", _fake_init)
 
-    model = build_role_llm("reviewer", temperature=0)
+    model = build_role_llm("executor", temperature=0)
 
     assert isinstance(model, NormalizingChatModel)
     assert captured["model_provider"] == "openai"

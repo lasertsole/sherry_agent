@@ -360,12 +360,8 @@ def test_main_chain_excludes_nudge(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_role_flag_passed() -> None:
-    reviewer = [
-        mw for mw in _child_chain(FunctionalRole.REVIEWER) if isinstance(mw, SubagentGrepNudge)
-    ]
     researcher = [
         mw for mw in _child_chain(FunctionalRole.RESEARCHER) if isinstance(mw, SubagentGrepNudge)
     ]
 
-    assert len(reviewer) == 1 and reviewer[0]._role_ok is False
     assert len(researcher) == 1 and researcher[0]._role_ok is True

@@ -77,8 +77,8 @@ DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 �
   `orchestration_gate`)로 보고됩니다.
 - **수용 체크리스트** — 작업 텍스트의 판정 가능한 조항(*must* / *raise* / *reject* /
   *only* / *charset* 등 규범 키워드)을 번호 체크리스트로 만들어 프롬프트에 넣고,
-  게이트가 모든 `sessions_spawn(functional_role="reviewer")` 작업에도 덧붙입니다.
-  그래서 검증은 계획에 동의하는 것이 아니라 조항별 PASS/FAIL이 됩니다.
+  게이트가 모든 자식 `sessions_spawn` 작업에도 덧붙입니다.
+  그래서 자식은 계획에 동의하는 것이 아니라 조항별 PASS/FAIL로 응답합니다.
 - **계획 계속 실행** — 프로덕션의 자동 턴 트리거는 서버 hook이므로 harness가 직접
   구동합니다. 매 턴 후 샌드박스 계획 registry를 **이 세션으로 한정해** 읽어(registry는 한
   번의 run에 속한 모든 작업이 공유하므로 범위 없이 읽으면 앞 작업의 미완료 계획이 다음

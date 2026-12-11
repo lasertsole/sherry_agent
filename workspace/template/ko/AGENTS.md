@@ -62,17 +62,14 @@
 - VerifyTodo(자동): 비어 있지 않은 모든 계획은 끝에 SYSTEM [VERIFY] todo를 가진다——최소 작업 항목 수는 없으며, 1개짜리 계획도 검증된다.
   도달했을 때 검증을 직접 인라인 실행하지 않는다:
   1. 각 work todo의 인수 기준을 읽는다.
-  2. sessions_spawn(functional_role="reviewer")로 읽기 전용 reviewer를 spawn하고, brief에
-     각 todo_id + 인수 기준 + 실행할 명령을 나열하며 다음 JSON 보고를 요구한다:
-     {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 반환된 child_session_key를 todo action=patch로 verify todo의 subagent_id에 기록한다.
-     전환 배리어는 해당 reviewer가 끝나기 전까지 verify 완료를 거부한다.
-  4. {"verified": false}이면 failed=true인 todo_id만 pending으로 되돌리고, evidence를 각
-     todo의 notes에 넣은 뒤 수정하고 reviewer를 다시 실행한다. 통과한 todo는 completed로
-     유지하며 목록 전체를 다시 쓰지 않는다.
-  5. {"verified": true}만 verify todo를 완료할 수 있다. 보고를 읽을 수 없으면 reviewer를
-     다시 spawn한다. 재spawn 한도에 도달하면 게이트가 "직접 검증하고 verify를 cancel"하는
-     저하 종료를 제공한다.
+  2. 직접 검증합니다 — reviewer 하위 에이전트를 spawn하지 않습니다. 완료 배리어는 모든 work
+     todo가 종료 상태인지, Phase 1 사실 대조(handoff와 evidence ledger 일치)가 성립하는지,
+     Intent Anchor가 드리프트하지 않았는지 확인합니다.
+  3. 검증에 실패하면 실패한 todo만 evidence를 담아(notes에 기록) 다시 열고, 수정한 뒤
+     재검증합니다. 통과한 todo는 completed로 유지하며 목록 전체를 다시 쓰지 않습니다.
+  4. verify todo의 직접 cancel은 전체 계획을 취소할 때만 허용됩니다. 검증 실패의
+     탈출구로 써서는 안 됩니다.
+  5. 위 검증이 모두 통과한 뒤에만 verify todo를 completed로 표시합니다.
 
 ### 안티패턴 (BLOCKING)
 

@@ -131,18 +131,20 @@ class TestWriteRolesGetCodeIntel:
         assert SEMANTIC_NAMES <= names
 
 
-class TestOtherRolesHaveNoCodeIntel:
-    def test_reviewer_child_has_no_code_intel(self, _wiring: dict) -> None:
+class TestReadOnlyRoleGetsCodeIntel:
+    def test_librarian_child_gets_code_intel(self, _wiring: dict) -> None:
+        # The reviewer role was removed; the read-only librarian is its closest
+        # legal replacement and, like every remaining role, receives code intel.
         _build(
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal"],
             tool_deny=[],
-            functional_role=_role("reviewer"),
+            functional_role=_role("librarian"),
             model_tier="auxiliary",
         )
         names = _tool_names(_wiring)
-        assert not (CODE_INTEL_NAMES & names)
-        assert not (SEMANTIC_NAMES & names)
+        assert CODE_INTEL_NAMES <= names
+        assert SEMANTIC_NAMES <= names
 
 
 def _researcher():

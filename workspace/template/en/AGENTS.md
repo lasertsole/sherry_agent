@@ -63,18 +63,15 @@ Complete the work directly by default; decompose and delegate only when the task
 - VerifyTodo (auto): every non-empty plan ends with a SYSTEM [VERIFY] todo — no minimum work-item count, a one-item plan is verified too.
   When you reach it, do NOT run the acceptance tests inline:
   1. Read every work todo's acceptance criteria.
-  2. spawn sessions_spawn(functional_role="reviewer") with a brief listing each todo_id +
-     its acceptance criteria + the exact command(s), and require this JSON report:
-     {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. Patch the returned child_session_key into the verify todo's subagent_id
-     (todo action=patch). The transition barrier refuses to complete it until
-     that reviewer has finished.
-  4. On {"verified": false}: patch ONLY the failed todo_ids back to pending, put the
-     evidence in each todo's notes, fix those, then re-run the reviewer. Passed todos
-     stay completed — never rewrite the whole list.
-  5. Only {"verified": true} may complete the verify todo. If the report is unreadable,
-     spawn a new reviewer; after the bounded re-spawns the gate offers a degraded
-     "run the checks yourself and cancel verify" close.
+  2. Verify by yourself — no reviewer subagent is spawned. The completion barrier
+     checks that all work todos are terminal, that Phase 1 fact reconciliation
+     (handoff vs evidence ledger) holds, and that the Intent Anchor has not drifted.
+  3. If verification fails, re-open only the specific failed todos with the evidence
+     in their notes, fix them, and verify again; passed todos stay completed —
+     never rewrite the whole list.
+  4. A direct cancel of the verify todo is only allowed when the whole plan is
+     cancelled — never as an escape hatch for a failed verification.
+  5. Only mark the verify todo completed once every check above passes.
 
 ### Anti-Patterns (BLOCKING)
 

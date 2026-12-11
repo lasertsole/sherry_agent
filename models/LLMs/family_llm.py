@@ -2,7 +2,7 @@
 
 ``TASKFLOW_LLM_*`` (TaskFlow decision calls), ``COMPRESSION_LLM_*`` (the
 summarization middleware's own model) and the per-role subagent families
-(``EXECUTOR_LLM_*`` / ``RESEARCHER_LLM_*`` / ``REVIEWER_LLM_*`` /
+(``EXECUTOR_LLM_*`` / ``RESEARCHER_LLM_*`` /
 ``LIBRARIAN_LLM_*``) follow the same three-way rule:
 
 1. ``<PREFIX>_MODEL_LOCAL=true`` → the fallback family's local branch. Decision

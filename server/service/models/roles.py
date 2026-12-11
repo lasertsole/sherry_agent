@@ -32,7 +32,6 @@ _ROLE_ROWS: tuple[tuple[str, str, str], ...] = (
     ("completion_judge", "AUXILIARY_LLM", "auxiliary"),
     ("executor", "EXECUTOR_LLM", "role"),
     ("researcher", "RESEARCHER_LLM", "role"),
-    ("reviewer", "REVIEWER_LLM", "role"),
     ("librarian", "LIBRARIAN_LLM", "role"),
 )
 

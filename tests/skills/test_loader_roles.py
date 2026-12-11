@@ -113,9 +113,10 @@ class TestGetSkillsTextRoles:
 
 class TestSkillsCatalogRoles:
     def test_catalog_honours_the_role(self, role_skills_dir):
-        names = {entry["name"] for entry in skills_catalog(caller_role="reviewer")}
+        assert "reviewer" not in loader_module._SKILL_ROLES
+        names = {entry["name"] for entry in skills_catalog(caller_role="executor")}
         assert "untagged" in names
-        assert "exec_only" not in names
+        assert "exec_only" in names
         assert "research_pair" not in names
 
     def test_catalog_without_a_role_lists_everything(self, role_skills_dir):
