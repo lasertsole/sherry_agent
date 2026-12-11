@@ -966,3 +966,51 @@ def test_the_halt_threshold_comes_from_config():
     out = precheck(mw, sess, "T", {"a": 1}, "c1")
     assert "halted" in str(out.content).lower()
     assert gs.halt_decision == HALT
+
+
+# --------------------------------------------------------------------------- interception trace
+def test_guardrail_event_records_trajectory_and_counter(monkeypatch):
+    events = []
+
+    def _record(session_id, kind, payload):
+        events.append((session_id, kind, payload))
+
+    class _FakeReg:
+        def __init__(self):
+            self.data = {}
+
+        def get_state(self, sid, key, default=None):
+            return self.data.get((sid, key), default)
+
+        def set_state(self, sid, key, value):
+            self.data[(sid, key)] = value
+            return True
+
+    monkeypatch.setattr("agent.trajectory_events.record_trajectory_event", _record)
+    monkeypatch.setattr(mod, "state_register_mem", _FakeReg())
+
+    mod._record_guardrail_event("sess-guard", BLOCK, "terminal", "ping_pong")
+
+    assert len(events) == 1
+    sid, kind, payload = events[0]
+    assert sid == "sess-guard" and kind == "guardrail"
+    assert payload == {"action": "block", "tool_name": "terminal", "reason": "ping_pong"}
+    assert mod.state_register_mem.get_state("sess-guard", "_guardrail_block_terminal") == 1
+
+
+def test_guardrail_event_skips_allow(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        "agent.trajectory_events.record_trajectory_event",
+        lambda *a, **k: events.append(a),
+    )
+    mod._record_guardrail_event("sess-guard", ALLOW, "terminal", "none")
+    assert events == []
+
+
+def test_guardrail_event_is_fail_open(monkeypatch):
+    def _boom(*_a, **_k):
+        raise RuntimeError("recorder down")
+
+    monkeypatch.setattr("agent.trajectory_events.record_trajectory_event", _boom)
+    mod._record_guardrail_event("sess-guard", HALT, "terminal", "loop")

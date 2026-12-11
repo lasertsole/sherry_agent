@@ -417,6 +417,7 @@ def _run_one(task: str, run_root: Path) -> dict[str, Any]:
         "duration_s": 0.0,
         "tool_calls": 0,
         "tokens": {},
+        "runtime_trace": {},
         "experience_extraction": {},
         "changed_paths": [],
         "test_edits": [],
@@ -461,6 +462,7 @@ def _run_one(task: str, run_root: Path) -> dict[str, Any]:
         result["tool_calls"] = int(drive.get("tool_calls") or 0)
         result["tool_names"] = tool_names
         result["tokens"] = payload.get("tokens") or {}
+        result["runtime_trace"] = payload.get("runtime_trace") or {}
         result["experience_extraction"] = payload.get("experience_extraction") or {}
         result["orchestration_gate"] = payload.get("orchestration_gate") or {}
         # The container report's rule: compliance = the agent CALLED both

@@ -27,6 +27,16 @@ class StateKey(StrEnum):
     TOKEN_BUDGET_USED = "token_budget_used"
     TOKEN_BUDGET_COST = "token_budget_cost"
     TOKEN_BUDGET_LIMITED = "token_budget_limited"
+    # Runtime-trace breakdown, accumulated per session (main AND each child)
+    # for the evals report. TOKEN_BUDGET_USED above is deliberately the
+    # input+output TOTAL (budget caps depend on that contract) and TOKEN_BUDGET_COST
+    # is rolled up to the root parent for children; these four keys are a
+    # separate, non-enforcing breakdown so a report can attribute tokens to the
+    # agent that actually spent them. Absent = 0; never read by a cap.
+    TOKEN_BUDGET_INPUT_USED = "token_budget_input_used"
+    TOKEN_BUDGET_OUTPUT_USED = "token_budget_output_used"
+    TOKEN_BUDGET_CACHE_READ = "token_budget_cache_read"
+    TOKEN_BUDGET_CACHE_WRITE = "token_budget_cache_write"
 
     # Optional SESSION-level USD hard cap, layered on top of the token cap.
     # COST (already accumulated above) drives this cap, so a runaway turn on an

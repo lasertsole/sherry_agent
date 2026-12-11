@@ -157,6 +157,63 @@ def _inject_project_rg(env: dict[str, str], session_id: str) -> dict[str, str]:
     return env
 
 
+# ── Interception trace (evals runtime_trace) ──────────────────────────────
+# Each blocked command writes a fail-open trajectory event plus a counting key
+# so evals can report "which guard fired how often" per agent. Observability
+# only: a broken recorder must never turn a blocked command into an allowed one.
+
+#: (kind → first matching pattern name) for the literal regex guard groups.
+_INTERCEPTION_PATTERNS: dict[str, tuple[tuple[str, re.Pattern], ...]] = {
+    "dangerous_command": (
+        ("rm_recursive", re.compile(r"rm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r|-[a-z]*r)", re.I)),
+        ("mkfs", re.compile(r"mkfs", re.I)),
+        ("shutdown", re.compile(r"shutdown", re.I)),
+        ("reboot", re.compile(r"reboot", re.I)),
+    ),
+    "hitl_danger": (
+        ("git_reset_hard", re.compile(r"git\s+reset\s+--hard", re.I)),
+        ("git_checkout_dot", re.compile(r"git\s+checkout\s+(HEAD\s+)?(--\s*)?\.", re.I)),
+        ("git_restore_dot", re.compile(r"git\s+restore\s+(\--staged\s+)?\.", re.I)),
+        ("git_clean_fd", re.compile(r"git\s+clean\s+-[a-z]*fd", re.I)),
+    ),
+    "sensitive_file": (
+        ("etc_passwd", re.compile(r"/etc/(passwd|shadow|sudoers)", re.I)),
+        ("dotenv", re.compile(r"\.env\b", re.I)),
+        ("ssh_dir", re.compile(r"\.ssh/", re.I)),
+        ("aws_dir", re.compile(r"\.aws/", re.I)),
+    ),
+}
+
+
+def _match_interception_pattern(kind: str, joined: str) -> str:
+    """First pattern name matching *joined* for *kind*, else ``"unknown"``."""
+    for name, pattern in _INTERCEPTION_PATTERNS.get(kind, ()):
+        if pattern.search(joined):
+            return name
+    return "unknown"
+
+
+def _record_interception(session_id: str, kind: str, joined: str) -> None:
+    """Fail-open trace of one blocked command (trajectory + counter key)."""
+    try:
+        pattern = _match_interception_pattern(kind, joined)
+        from agent.trajectory_events import record_trajectory_event
+
+        record_trajectory_event(
+            session_id,
+            "interception",
+            {"kind": kind, "matched_pattern": pattern, "command_snippet": joined[:200]},
+        )
+        if session_id:
+            from runtime import state_register_mem
+
+            key = f"_interception_{kind}_{pattern}"
+            current = int(state_register_mem.get_state(session_id, key, 0) or 0)
+            state_register_mem.set_state(session_id, key, current + 1)
+    except Exception:  # noqa: BLE001 - observability must not change the block
+        logger.debug("terminal interception trace failed (fail-open)", exc_info=True)
+
+
 # Match grep as a COMMAND (start of the string or after a pipe/&&/||/;), not as
 # part of another command such as `git grep` or `echo grep`. Only standalone
 # grep is blocked; `git grep` is an intentional git subcommand and stays usable.
@@ -259,19 +316,21 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         return commands
 
     @staticmethod
-    def _check_dangerous(joined: str) -> None:
+    def _check_dangerous(joined: str, session_id: str = "") -> None:
         """Raise on a dangerous command (regex over the joined string)."""
         if DANGEROUS_COMMAND_REGEX.search(joined):
+            _record_interception(session_id, "dangerous_command", joined)
             raise ToolException(_BLOCKED_MESSAGE)
 
     @staticmethod
-    def _check_hitl_danger(joined: str) -> None:
+    def _check_hitl_danger(joined: str, session_id: str = "") -> None:
         """Block commands that discard uncommitted work (git reset --hard etc.)."""
         if _HITL_DANGER_REGEX.search(joined):
+            _record_interception(session_id, "hitl_danger", joined)
             raise ToolException(_HITL_DANGER_MESSAGE)
 
     @staticmethod
-    def _check_sensitive_file_access(joined: str) -> None:
+    def _check_sensitive_file_access(joined: str, session_id: str = "") -> None:
         """Raise when the command string tries to read a sensitive file.
 
         Runs after :meth:`_check_dangerous` and before any spawn. This is a
@@ -281,6 +340,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         """
         for pattern in _SENSITIVE_FILE_PATTERNS:
             if pattern.search(joined):
+                _record_interception(session_id, "sensitive_file", joined)
                 raise ToolException(_SENSITIVE_FILE_MESSAGE)
 
     @staticmethod
@@ -303,6 +363,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 return
         except Exception:  # noqa: BLE001 - fail-open
             return
+        _record_interception(session_id, "grep_blocked", joined)
         raise ToolException(_GREP_BLOCKED_MESSAGE)
 
     @staticmethod
@@ -560,10 +621,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         effective_timeout = _resolve_timeout(timeout)
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
-        self._check_dangerous(cmd_str)
-        self._check_hitl_danger(cmd_str)
-        self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
+        self._check_dangerous(cmd_str, bound_session)
+        self._check_hitl_danger(cmd_str, bound_session)
+        self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
@@ -864,10 +925,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         effective_timeout = _resolve_timeout(timeout)
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
-        self._check_dangerous(cmd_str)
-        self._check_hitl_danger(cmd_str)
-        self._check_sensitive_file_access(cmd_str)
         bound_session = resolve_tool_session_id(session_id, run_manager)
+        self._check_dangerous(cmd_str, bound_session)
+        self._check_hitl_danger(cmd_str, bound_session)
+        self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)

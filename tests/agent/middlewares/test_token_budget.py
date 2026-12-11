@@ -701,3 +701,49 @@ async def test_child_usd_cost_is_attributed_and_fenced(registers, events):
     )
     assert "USD budget exhausted" in result.content
     assert called == []
+
+
+@pytest.mark.asyncio
+async def test_main_trace_keys_accumulate_input_output_and_cache(registers, events):
+    """The eval trace keys break down tokens on the calling session itself."""
+    mem, _db = registers
+
+    async def handler(_request):
+        return _ai(
+            input_tokens=100,
+            output_tokens=50,
+            usage_extra={
+                "input_token_details": {"cache_read": 60, "cache_creation": 20},
+            },
+        )
+
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 150  # total unchanged
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_INPUT_USED) == 100
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_OUTPUT_USED) == 50
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_CACHE_READ) == 60
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_CACHE_WRITE) == 20
+
+
+@pytest.mark.asyncio
+async def test_child_trace_keys_stay_on_child_not_parent(registers, events):
+    """Budget rolls up to the parent, trace breakdown stays on the child."""
+    mem, _db = registers
+    mem.set_state(
+        CHILD,
+        StateKey.TOKEN_BUDGET_PARENT,
+        {"session_id": SESSION, "turn_id": "turn-1"},
+    )
+
+    async def handler(_request):
+        return _ai(input_tokens=200, output_tokens=100)
+
+    await ChildTokenBudget().awrap_model_call(
+        as_any(SimpleNamespace)(state={"session_id": CHILD}), as_any(handler)
+    )
+    # Budget rollup still on parent (contract unchanged).
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_USED) == 300
+    # Trace keys live on the child so evals can attribute per-agent spend.
+    assert mem.get_state(CHILD, StateKey.TOKEN_BUDGET_INPUT_USED) == 200
+    assert mem.get_state(CHILD, StateKey.TOKEN_BUDGET_OUTPUT_USED) == 100
+    assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_INPUT_USED) is None

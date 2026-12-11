@@ -17,7 +17,7 @@
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + 视觉增量（JS-evaluate 打开；报告带 vision-model 证据） | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu 任务容器，TERMINAL-FIRST（按计划降级 VNC）；vm_* 状态评估器原生判分 | `evals/osworld/suite.py` |
 
-共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
+共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。`runtime_trace.py` 增加按 agent 拆分的明细：DeepSWE 本地 worker 收集每个 agent 的 token 输入/输出、缓存读/写、迭代次数、费用、工具频率、压缩、拦截与 guardrail 决策，写入 `report.json["runtime_trace"]`（主 agent、每个后代子 agent 及聚合块），所有读取均 fail-open。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
 | 编码能力 | 自建编码任务与内置提示词 arm | `evals/coding_capability/` |
 | 外部基准 | 桥接的编码基准与 harness 适配器 | `evals/` |
 
@@ -27,7 +27,7 @@
 - 区分 **harness** 结果与 **模型** 结果：provider 错误、测试补丁未应用或超时都不是“修复失败”。
 - 记录 **arm**（中性提示词、编码模板、delegation-pressure）、模型、git 版本和完整命令。
 - 干净 diff 是判定的一部分：`tests/` 下的改动或破坏 PASS_TO_PASS 都不算成功，即使目标测试通过。
-- 只覆盖主 session 的 token/cost 数字必须注明；目前并非每份报告都聚合子 session 用量。
+- 只覆盖主 session 的 token/cost 数字必须注明；带 `runtime_trace` 的报告会按 agent 拆分子 session，并在 `aggregate` 块汇总它们及缓存命中率。
 
 ## 运行
 

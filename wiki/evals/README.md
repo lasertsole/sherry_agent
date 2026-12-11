@@ -26,8 +26,12 @@ projects, and two report analyzers (`context_analyzer`, `code_intel_tracker`).
 Those two are thin adapters over the product layer's `pub.func.session_report`
 analyzers — shared algorithms, eval-only report shapes — and token folding
 delegates to the product's `session_tokens()`; there is no second copy of the
-tracking code. Every suite is dataset-optional by contract: a missing
-dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
+tracking code. `runtime_trace.py` adds a per-agent breakdown: the DeepSWE local
+worker collects each agent's token input/output, cache reads/writes, iterations,
+cost, tool frequency, compressions, interceptions and guardrail decisions into
+`report.json["runtime_trace"]` (main agent, every descendant subagent, and an
+aggregate). Every read is fail-open. Every suite is dataset-optional by contract:
+a missing dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
 | Coding capability | Self-designed coding tasks and the shipped prompt arms | `evals/coding_capability/` |
 | External benches | Bridged coding benchmarks and harness adapters | `evals/` |
 
@@ -41,8 +45,9 @@ dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
   the model, the git revision and the exact command.
 - A clean diff is part of the verdict: a change under `tests/` or a broken
   PASS_TO_PASS is not a success, even when the target test passes.
-- Token and cost figures that cover only the main session must say so; child
-  session usage is currently not aggregated by every report.
+- Token and cost figures that cover only the main session must say so; where a
+  report carries `runtime_trace`, child sessions are broken out per agent and
+  the `aggregate` block sums them with a cache-hit rate.
 
 ## Running
 
