@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish` は DONE への遷移を 4 つのチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** フローの証跡に `FAIL` も `[stale]` 行もない；**E** オプトインの目標判定（フローのステップ数が `GOAL_GATE["min_steps"]`（3）以上のときのみ）。すべてのゲートはフェイルオープンで、拒否理由と目標ゲートの契約は[判定ゲート](../gates/README.ja.md)にまとめています。
+`finish` は DONE への遷移を複数のチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** `evidence_reconciliation`——Phase 1 は `FAIL` / `[stale]` の証跡行を拒否し、Phase 2 はオプトインの目標判定（旧 Gate E を吸収）で、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときのみ走ります。すべてのゲートはフェイルオープンで、拒否理由と Phase 2 の契約は[判定ゲート](../gates/README.ja.md)にまとめています。
 
 
 

@@ -87,9 +87,9 @@ from .subagent_infra import (
     SubagentInfraConfig as SubagentInfraConfig,
     SUBAGENT_INFRA as SUBAGENT_INFRA,
 )
-from .goal_gate import (
-    GoalGateConfig as GoalGateConfig,
-    GOAL_GATE as GOAL_GATE,
+from .evidence_reconciliation import (
+    EvidenceReconciliationConfig as EvidenceReconciliationConfig,
+    EVIDENCE_RECONCILIATION as EVIDENCE_RECONCILIATION,
 )
 from .taskflow_infra import (
     TaskFlowInfraConfig as TaskFlowInfraConfig,

@@ -2,7 +2,7 @@
 
 **English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the CompletionJudge (the unified gate that replaced the retired step judge), and `taskflow(action="finish")`'s dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — plus the precedence between them.
+> Part of [Long-Running Tasks](../README.md): every gate between "a result came back" and "this step / flow is done" — the caller's declared outcome, the Tier 1 schema gate, the failure classifier, the CompletionJudge (the unified gate that replaced the retired step judge), and `taskflow(action="finish")`'s dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 — plus the precedence between them.
 
 A claim is not a fact. A child subagent says "done"; the engine has to decide whether that means anything. Two levels of decision, one per boundary:
 
@@ -11,7 +11,7 @@ A claim is not a fact. A child subagent says "done"; the engine has to decide wh
 | **Step** (`taskflow(action="resume")`) | Did this result satisfy what the caller asked for? | declared `step_outcome` → Tier 1 schema → failure classifier → Tier 2 CompletionJudge |
 | **Flow** (`taskflow(action="finish")`) | Is this DAG actually finished? | A DAG completeness → B unresolved steps → C evidence → E goal judge |
 
-**Source of truth:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/goal_gate.py`. Every constant, verdict and rejection text below was verified against that code.
+**Source of truth:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/evidence_reconciliation.py`. Every constant, verdict and rejection text below was verified against that code.
 
 ## Precedence (the one rule to remember)
 
@@ -70,7 +70,7 @@ A step's `done` never means "the work is right" by itself. With **no** expectati
 | **C — evidence** | the flow's evidence carries no `FAIL`, no `[broken]` and no `[stale]` row (see [Evidence Ledger](../gates/evidence-ledger/README.md)) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — goal judge** | an auxiliary model judges whether the collected results satisfy the flow's `description` | a rejection that names `taskflow(action="replan")` |
 
-`goal_satisfaction` and the regression replay are **fail-open**: a model error or an unparseable verdict passes rather than blocking a finish. `evidence_reconciliation`'s evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. `goal_satisfaction` runs only for a flow with a `description` and at least `GOAL_GATE["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `GOAL_GATE["enabled"]` is its master switch and `GOAL_GATE["max_result_chars"]` (4000) bounds each result handed to it.
+`evidence_reconciliation Phase 2` and the regression replay are **fail-open**: a model error or an unparseable verdict passes rather than blocking a finish. `evidence_reconciliation`'s evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. `evidence_reconciliation Phase 2` runs only for a flow with a `description` and at least `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `EVIDENCE_RECONCILIATION["enabled"]` is its master switch and `EVIDENCE_RECONCILIATION["max_result_chars"]` (4000) bounds each result handed to it.
 
 ## Neighbouring gates (other pages, same idea)
 
@@ -88,9 +88,9 @@ This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs 
 | `COMPLETION_JUDGE["max_retries"]` | 2 | `failed` verdicts retried by TaskFlow resume before the step is blocked |
 | `COMPLETION_JUDGE["max_result_chars"]` | 8000 | result-text window in the judge prompt |
 | `COMPLETION_JUDGE["on_judge_error"]` | `block` | how resume treats a missing / `continue` / `drifted` verdict (`pass` = legacy fail-open) |
-| `GOAL_GATE["enabled"]` | True | master switch for goal_satisfaction |
-| `GOAL_GATE["min_steps"]` | 3 | smallest flow goal_satisfaction runs for |
-| `GOAL_GATE["max_result_chars"]` | 4000 | per-result window in the goal judge's prompt |
+| `EVIDENCE_RECONCILIATION["enabled"]` | True | master switch for evidence_reconciliation Phase 2 |
+| `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | smallest flow evidence_reconciliation Phase 2 runs for |
+| `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | per-result window in the goal judge's prompt |
 
 ## Testing
 

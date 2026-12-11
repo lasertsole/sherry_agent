@@ -4,7 +4,7 @@
 - 状态：**后续升级**（待 `计划_GateC改造_flow级CompletionJudge` 落地后再执行）
 - 前置：
   - `计划_证据门纠正_主动对账_20261207.md`（CompletionJudge 第一级 + handoff 统一）
-  - `计划_GateC改造_flow级CompletionJudge_20261207.md`（Gate C 两阶段门 + 吸收 Gate E）
+  - ~~`计划_GateC改造_flow级CompletionJudge_20261207.md`~~（已完成并删除：Gate C 两阶段门 + 吸收 Gate E 为 Phase 2，配置 `GOAL_GATE`→`EVIDENCE_RECONCILIATION`）
 - 目标：Gate C Phase 2 从"LLM 看预计算结果做判断"升级为"spawn 验证 agent 用工具实际核对"。30 轮预算 + 耗尽后 1 轮强制收尾（拦截工具调用逼 agent 直接给结论）+ structured output 拿结构化报告
 - 非目标：不改 CompletionJudge（spawn 级保持第一级预计算 + LLM，每 subagent spawn agent 成本 hold 不住）
 

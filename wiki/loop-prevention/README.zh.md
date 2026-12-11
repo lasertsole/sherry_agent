@@ -242,7 +242,7 @@
 | **B — 无阻塞步骤** | 没有步骤是 `blocked` | `step(s) are blocked` |
 | **C — 流程证据** | 流程证据中没有 `FAIL`、也没有 `[stale]` 行 | `failing verification evidence` / `stale evidence` |
 
-每道门都是 fail-open：账本不可读会放行，而不是阻塞完成。可选的第四道 **goal_satisfaction** 用辅助模型判断收集到的结果是否满足 flow 的 `description`——仅当 flow 的步骤数达到 `GOAL_GATE["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
+每道门都是 fail-open：账本不可读会放行，而不是阻塞完成。可选的第四道 **evidence_reconciliation Phase 2** 用辅助模型判断收集到的结果是否满足 flow 的 `description`——仅当 flow 的步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
 
 ### 管线级：完成 drain 程序化门控
 

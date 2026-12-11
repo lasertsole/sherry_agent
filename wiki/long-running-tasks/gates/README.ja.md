@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文](README.zh.md) · [한국어](README.ko.md) · **日本語**
 
-> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、CompletionJudge（廃止されたステップ判定器を置き換える統一完了ゲート）、`taskflow(action="finish")` の dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — と、それらの優先順位。
+> [長時間タスク](../README.ja.md)の一部：「結果が返ってきた」から「このステップ／フローは完了」までのすべてのゲート — 呼び出し側が宣言する結末、Tier 1 スキーマゲート、失敗分類器、CompletionJudge（廃止されたステップ判定器を置き換える統一完了ゲート）、`taskflow(action="finish")` の dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 — と、それらの優先順位。
 
 申告は事実ではありません。子サブエージェントが「完了しました」と言っても、意味があるかどうかを決めるのはエンジンです。境界ごとに二つのレベルで判定します：
 
@@ -11,7 +11,7 @@
 | **ステップ**（`taskflow(action="resume")`） | この結果は呼び出し側の要求を満たしたか？ | 宣言された `step_outcome` → Tier 1 スキーマ → 失敗分類器 → Tier 2 CompletionJudge |
 | **フロー**（`taskflow(action="finish")`） | この DAG は本当に完成したか？ | A DAG 完全性 → B 未解決ステップ → C エビデンス → E 目標判定 |
 
-**ソースコード:** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/subagent/spawn/completion_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/completion_judge.py`、`config/features/agent_side/goal_gate.py`。以下の定数・判定・拒否文言はすべてこのコードに対して検証済みです。
+**ソースコード:** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/subagent/spawn/completion_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/completion_judge.py`、`config/features/agent_side/evidence_reconciliation.py`。以下の定数・判定・拒否文言はすべてこのコードに対して検証済みです。
 
 ## 優先順位（覚えるべき唯一の規則）
 
@@ -70,7 +70,7 @@ CompletionJudge は今やすべてのサブエージェントの統一完了ゲ�
 | **C — エビデンス** | フローのエビデンスに `FAIL`、`[broken]`、`[stale]` 行が無い（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 目標判定** | 収集された結果がフローの `description` を満たすかを補助モデルが判定 | `taskflow(action="replan")` を名指しする拒否 |
 
-`goal_satisfaction` と回帰リプレイは**フェイルオープン**です：モデルエラーやパース不能な判定は完了を妨げず通過させます。`evidence_reconciliation` の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。`goal_satisfaction` は `description` を持ち、ステップ数が `GOAL_GATE["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`GOAL_GATE["enabled"]` はそのマスタースイッチ、`GOAL_GATE["max_result_chars"]`（4000）は渡される各結果の窓です。
+`evidence_reconciliation Phase 2` と回帰リプレイは**フェイルオープン**です：モデルエラーやパース不能な判定は完了を妨げず通過させます。`evidence_reconciliation` の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。`evidence_reconciliation Phase 2` は `description` を持ち、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`EVIDENCE_RECONCILIATION["enabled"]` はそのマスタースイッチ、`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）は渡される各結果の窓です。
 
 ## 隣接するゲート（別ページ、同じ考え方）
 
@@ -88,9 +88,9 @@ CompletionJudge は今やすべてのサブエージェントの統一完了ゲ�
 | `COMPLETION_JUDGE["max_retries"]` | 2 | TaskFlow resume がステップをブロックする前に `failed` 判定を再試行する回数 |
 | `COMPLETION_JUDGE["max_result_chars"]` | 8000 | 判定プロンプトの結果テキスト窓 |
 | `COMPLETION_JUDGE["on_judge_error"]` | `block` | 欠落 / `continue` / `drifted` 判定を resume がどう扱うか（`pass` = 旧版のフェイルオープン） |
-| `GOAL_GATE["enabled"]` | True | goal_satisfaction のマスタースイッチ |
-| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction が走る最小フロー規模 |
-| `GOAL_GATE["max_result_chars"]` | 4000 | 目標判定プロンプトの結果ごとの窓 |
+| `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2 のマスタースイッチ |
+| `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2 が走る最小フロー規模 |
+| `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 目標判定プロンプトの結果ごとの窓 |
 
 ## テスト
 

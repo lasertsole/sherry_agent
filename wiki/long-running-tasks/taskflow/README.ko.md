@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish`는 DONE 전환을 네 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** 플로우 증거에 `FAIL`도 `[stale]` 행도 없음; **E** 옵트인 목표 판정(플로우 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만). 모든 게이트는 페일오픈이며, 거부 문구와 목표 게이트의 계약은 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
+`finish`는 DONE 전환을 여러 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** `evidence_reconciliation`——Phase 1은 `FAIL`/`[stale]` 증거 행을 거부하고 Phase 2는 옵트인 목표 판정(구 Gate E를 흡수)으로 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행됩니다. 모든 게이트는 페일오픈이며, 거부 문구와 Phase 2 계약은 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
 
 
 

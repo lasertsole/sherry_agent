@@ -621,7 +621,7 @@ Terminal transitions. `finish` records a `summary`, `fail` records a `failure_re
 
 
 
-`finish` gates the DONE transition on four checks, in order — **A** every step is `done` or `blocked`; **B** no unresolved step remains (a `failed`, `skipped`, `cancelled` or `blocked` step is reported by id with its recorded reason); **C** the flow's evidence carries no `FAIL` and no `[stale]` row; **E** the opt-in goal judge, for a flow of `GOAL_GATE["min_steps"]` (3) steps or more. Every gate is fail-open; the reject reasons and the goal gate's contract are documented in [Judgement Gates](../gates/README.md).
+`finish` gates the DONE transition on checks, in order — **A** every step is `done` or `blocked`; **B** no unresolved step remains (a `failed`, `skipped`, `cancelled` or `blocked` step is reported by id with its recorded reason); **C** `evidence_reconciliation` — Phase 1 rejects `FAIL`/`[stale]` evidence rows and Phase 2 is the opt-in goal judge (the absorbed former Gate E) for a flow of `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps or more. Every gate is fail-open; the reject reasons and the Phase 2 contract are documented in [Judgement Gates](../gates/README.md).
 
 
 

@@ -175,7 +175,7 @@ Worker returns result
   → NOT done: any gate fails → re-dispatch or fix
 ```
 
-This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction cover the flow level.
+This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 cover the flow level.
 
 ### E6: Delegation Routing — Todo & Subagent Linkage ★
 

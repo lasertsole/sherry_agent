@@ -546,7 +546,7 @@ Completion gates layer from the child run through the step to the flow, and all 
 |-------|------|----------------|--------------------|
 | Child run | completion judge + goal loop (`agent/tools/subagent/spawn/completion_judge.py`) | the task and the child's latest response; budget `COMPLETION_JUDGE["goal_max_turns"]` (default 5) | judge error → `done` |
 | Step | CompletionJudge unified gate (`spawn/completion_judge.py`) + deterministic `verify_step_evidence` | `run.completion.judge_verdict` / `judge_feedback` for criteria-bearing steps | missing / `continue` / `drifted` → `on_judge_error` (`block` default) |
-| Flow | `taskflow(action="finish")` gates dag_completeness / unresolved_steps / evidence_reconciliation (+ the opt-in goal_satisfaction judge) | DAG state and the flow's evidence | unreadable ledger / judge error → pass |
+| Flow | `taskflow(action="finish")` gates dag_completeness / unresolved_steps / evidence_reconciliation (+ the opt-in evidence_reconciliation Phase 2 judge) | DAG state and the flow's evidence | unreadable ledger / judge error → pass |
 | Parent turn | completion-drain programmatic gate (`SubagentCompletionDrainMiddleware`) | the session's verification evidence | unavailable lookup → no gate |
 
 The CompletionJudge runs on every spawn; `goal_max_turns` is its only budget knob (a budget of 1 keeps the child single-turn). For every criteria-bearing step, `taskflow(action="resume")` consumes `run.completion.judge_verdict` / `judge_feedback` (`done` passes, `failed` retries, missing / `continue` / `drifted` follows `on_judge_error`); `validation_criteria` is an input, not a switch — and `taskflow(action="finish")` requires the evidence gates to pass before a flow can reach DONE.

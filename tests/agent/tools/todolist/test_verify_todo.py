@@ -304,6 +304,42 @@ async def test_verify_completion_needs_a_finished_reviewer(monkeypatch: pytest.M
 
 
 @pytest.mark.asyncio
+async def test_verify_completion_rejected_on_phase1_ledger_contradiction(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A Phase 1 handoff↔ledger contradiction blocks verify completion even
+    when the reviewer has finished — the code-level Gate C-equivalent barrier."""
+    from agent.tools.todolist import verify_gate
+
+    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
+    monkeypatch.setattr(
+        verify_gate,
+        "compute_verify_checks",
+        lambda _sid, _todos: {
+            "executor_keys": ["child-a"],
+            "claims": ["ran pytest -q"],
+            "evidence_rows": 1,
+            "hard_failures": ["executor claims pytest passed but evidence shows FAIL"],
+            "unverified": [],
+            "summary": "",
+        },
+    )
+    await _call(todos=[{"content": "a"}, {"content": "b"}])
+    rows = await _rows()
+    verify = _verify_row(rows)
+    for todo in rows:
+        if not todo_service.is_verify_todo(todo):
+            await _call(action="patch", todo_id=todo["todo_id"], status="completed")
+    await _call(action="patch", todo_id=verify["todo_id"], subagent_id="reviewer-1")
+
+    with pytest.raises(todo_service.TodoStoreError, match="Phase 1 fact check"):
+        await tool_coroutine(_tool())(
+            action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
+        )
+    assert _verify_row(await _rows())["status"] != "completed"
+
+
+@pytest.mark.asyncio
 async def test_verify_cancellation_is_guarded(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
     await _call(todos=[{"content": "a"}, {"content": "b"}])

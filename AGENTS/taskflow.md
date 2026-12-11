@@ -2,7 +2,7 @@
 
 Part of [AGENTS.md](../AGENTS.md) index.
 
-The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, goal_satisfaction), the TaskFlow state-machine guards and the child handoff are the tail of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
+The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, evidence_reconciliation Phase 2), the TaskFlow state-machine guards and the child handoff are the tail of the original `## Architecture` block, verbatim; the overview and middleware chain stay in [AGENTS/middleware.md](middleware.md#architecture).
 
 ```
   completion gates (all always-on; ``evidence_reconciliation``'s evidence READ is the one
@@ -106,8 +106,8 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       finish. An UNREADABLE collector is not treated as empty: the finish
       is rejected and the reason is recorded in the flow state as
       `evidence_unavailable` (an empty-but-readable ledger still passes). Then
-      ``goal_satisfaction``'s goal judge (only for a flow with a description and
-      at least GOAL_GATE["min_steps"] = 3 steps)
+      ``evidence_reconciliation Phase 2``'s goal judge (only for a flow with a description and
+      at least EVIDENCE_RECONCILIATION["min_steps"] = 3 steps)
     · TaskFlow state-machine guards — `validate_steps_list` refuses a
       `depends_on` CYCLE at create/update time (depth-first over the
       already-validated id graph, so an A→B→A plan cannot pin a flow until the
@@ -190,7 +190,7 @@ Callers use the `taskflow` tool actions: `create` / `update_steps` / `plan` / `a
 
 ## Onboarding — internal architecture
 
-Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), the CompletionJudge unified gate and goal loop, the SQLite evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, goal_satisfaction, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
+Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), the CompletionJudge unified gate and goal loop, the SQLite evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, evidence_reconciliation Phase 2, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
 
 ## Onboarding — invariants
 

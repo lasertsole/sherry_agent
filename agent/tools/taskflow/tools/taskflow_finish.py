@@ -5,16 +5,19 @@ The finish path is gated before the DONE transition:
 * ``dag_completeness`` — every step is ``done`` or ``blocked`` (none may
   still be ``ready``/``dispatched``).
 * ``unresolved_steps`` — a ``blocked`` step needs intervention, not a completion record.
-* ``evidence_reconciliation`` — flow-scoped evidence must be free of failing/stale rows.
-* ``goal_satisfaction`` — the goal judge, only for a flow carrying a
-  ``description`` (``_goal_satisfaction_gate``).
+* ``evidence_reconciliation`` — a two-phase, flow-scoped gate:
+  - Phase 1 (always): reconcile each step child's handoff verification claims
+    against the evidence ledger, replay verification commands, and reject on
+    FAIL/broken/stale rows or a direct contradiction.
+  - Phase 2 (opt-in): the LLM goal judgment — the former standalone
+    ``goal_satisfaction`` (Gate E), now absorbed here and given Phase 1's
+    verified facts so it judges the results against the goal in context.
 
-``goal_satisfaction`` and the regression replay are fail-open: a broken judge
-or an optional probe must never pin a flow open. ``evidence_reconciliation``'s
-evidence READ is different: if the collector is unavailable, the finish is
-rejected and the reason is recorded in the flow state as ``evidence_unavailable``
-— an unverifiable completion must not silently pass. A flow with no evidence
-rows at all still passes (nothing was recorded to contradict the completion).
+Both phases fail open on infrastructure/model errors: a broken judge or replay
+probe must never pin a flow open. Phase 1's ledger READ is different in one
+respect: if the collector is unavailable the finish is rejected and the reason
+is recorded as ``evidence_unavailable`` — an unverifiable completion must not
+silently pass. A flow with no evidence rows at all still passes.
 """
 
 from typing import NamedTuple
@@ -26,7 +29,7 @@ from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..progress_push import push_taskflow_progress
 from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError
-from config.features import GOAL_GATE, TASKFLOW_INFRA
+from config.features import EVIDENCE_RECONCILIATION, TASKFLOW_INFRA
 from agent.tools.pub_base import SessionId
 from agent.tools.pub_base.evidence_ledger import EvidenceLedger
 from ._shared import (
@@ -44,7 +47,7 @@ from ._shared import (
 _PENDING_STATUSES = (StepStatus.READY.value, StepStatus.DISPATCHED.value)
 
 
-async def _goal_satisfaction_gate(flow: dict) -> str | None:
+async def _goal_satisfaction_gate(flow: dict, phase1_text: str = "") -> str | None:
     """``goal_satisfaction``: does the result set satisfy the original goal?
 
     The preceding gates prove the DAG is finished and the evidence is clean;
@@ -55,24 +58,29 @@ async def _goal_satisfaction_gate(flow: dict) -> str | None:
     fail-open — a judge error passes, because a broken judge must never pin a
     flow open.
 
+    ``phase1_text`` carries Gate C Phase 1's ledger reconciliation result so
+    this judge (the absorbed Gate E) can weigh verified facts instead of
+    judging step results in a vacuum. It is appended to the user prompt as a
+    "Fact-Check Results (Phase 1)" section.
+
     Returns ``None`` to pass, else the rejection text (which names
     ``taskflow_replan`` so the model knows the next move).
     """
-    if not GOAL_GATE["enabled"]:
+    if not EVIDENCE_RECONCILIATION["enabled"]:
         return None
     state = dict(flow.get("state") or {})
     goal = str(state.get("description") or flow.get("description") or "").strip()
     if not goal:
         return None  # no stated goal -> nothing to check (behaviour unchanged)
     steps = [step for step in (state.get("steps") or []) if isinstance(step, dict)]
-    if len(steps) < int(GOAL_GATE["min_steps"]):
+    if len(steps) < int(EVIDENCE_RECONCILIATION["min_steps"]):
         # A small flow's work is already judged at the child level (the
         # CompletionJudge reviews every spawn); a flow-level second verdict on
         # one or two steps is the overlap with the child-level CompletionJudge.
         logger.debug(
-            "TaskFlow goal gate skipped: {} step(s) < min_steps={}",
+            "Gate C Phase 2 skipped: {} step(s) < min_steps={}",
             len(steps),
-            GOAL_GATE["min_steps"],
+            EVIDENCE_RECONCILIATION["min_steps"],
         )
         return None
 
@@ -86,12 +94,15 @@ async def _goal_satisfaction_gate(flow: dict) -> str | None:
 
     joined = "\n---\n".join(
         f"[{record.get('step_id') or record.get('child_session_key') or 'step'}] "
-        f"{str(record.get('result'))[: int(GOAL_GATE['max_result_chars'])]}"
+        f"{str(record.get('result'))[: int(EVIDENCE_RECONCILIATION['max_result_chars'])]}"
         for record in results
     )
+    fact_section = f"\n{phase1_text}\n" if phase1_text.strip() else ""
     prompt = (
-        f"Goal:\n{goal}\n\nStep results:\n{joined}\n\n"
-        "Does the collected work satisfy the goal? Answer with exactly one line: "
+        f"Goal:\n{goal}\n\nStep results:\n{joined}\n"
+        f"{fact_section}\n"
+        "Does the collected work satisfy the goal, given the verified facts above? "
+        "Answer with exactly one line: "
         "'GOAL_MET: <one-line reason>' or 'GOAL_NOT_MET: <what is missing>'."
     )
     try:
@@ -109,13 +120,13 @@ async def _goal_satisfaction_gate(flow: dict) -> str | None:
         )
         raw = str(response.content if hasattr(response, "content") else response).strip()
     except Exception as exc:  # noqa: BLE001 - fail-open boundary of this gate
-        logger.warning("TaskFlow goal gate skipped (judge error, failing open): {}", exc)
+        logger.warning("Gate C Phase 2 skipped (judge error, failing open): {}", exc)
         return None
 
     upper = raw.upper()
     if "GOAL_NOT_MET" in upper:
         reason = raw.split(":", 1)[1].strip() if ":" in raw else raw
-        logger.info("TaskFlow goal gate rejected the finish: {}", reason[:200])
+        logger.info("Gate C Phase 2 rejected the finish: {}", reason[:200])
         return (
             f"Error: Cannot finish: the goal is not met ({reason}). "
             "Re-plan the remaining work with taskflow(action='replan'), or finish the missing "
@@ -126,6 +137,9 @@ async def _goal_satisfaction_gate(flow: dict) -> str | None:
 
 _GOAL_GATE_SYSTEM_PROMPT = (
     "You verify whether a set of completed step results satisfies the stated goal. "
+    "You also see Phase 1 fact-check results — use them to ground your judgment: "
+    "a verified contradiction is decisive, while advisory warnings (chain gaps, "
+    "unverified claims, unexpected changes) are context, not automatic failures. "
     "Be strict about missing deliverables, but do not invent requirements that were "
     "never asked for. Answer with exactly one line: 'GOAL_MET: <reason>' or "
     "'GOAL_NOT_MET: <what is missing>'."
@@ -286,6 +300,25 @@ async def _evidence_reconciliation_gate(
                 f"verification):\n{evidence}\nRe-run verification commands before finishing."
             )
         )
+
+    # Phase 2 — the absorbed Gate E goal judgment, now grounded in Phase 1's
+    # ledger reconciliation instead of judging step results in a vacuum.
+    phase1_lines = [
+        "## Fact-Check Results (Phase 1)",
+        f"- Evidence rows: {len(evidence_rows)}",
+        f"- Handoff verification claims checked: {len(claims)}",
+        f"- Verified contradictions: {len(contradictions)}",
+        f"- Unverified claims (advisory): {len(unverified)}",
+    ]
+    if evidence:
+        phase1_lines.append(f"- Ledger summary:\n{evidence}")
+    for contradiction in contradictions[:3]:
+        phase1_lines.append(f"  - contradiction: {contradiction}")
+    for claim in unverified[:3]:
+        phase1_lines.append(f"  - unverified: {claim}")
+    goal_error = await _goal_satisfaction_gate(flow, "\n".join(phase1_lines))
+    if goal_error is not None:
+        return _EvidenceReconciliationOutcome(error=goal_error)
     return _EvidenceReconciliationOutcome()
 
 
@@ -518,9 +551,10 @@ async def taskflow_finish(
             f"{[step.get('block_reason', 'unknown') for step in blocked]}"
         )
 
-    # ``evidence_reconciliation`` — the flow's aggregated evidence must be free
-    # of failing/stale rows. An unreadable ledger is recorded on the flow and
-    # rejects; a merely empty one passes (nothing contradicted the completion).
+    # ``evidence_reconciliation`` — the two-phase gate. Phase 1 reconciles the
+    # ledger; Phase 2 (the absorbed goal judge) runs inside it, grounded in
+    # Phase 1's facts. An unreadable ledger is recorded on the flow and rejects;
+    # a merely empty one passes (nothing contradicted the completion).
     evidence_outcome = await _evidence_reconciliation_gate(flow, steps)
     if evidence_outcome.unavailable:
         state["evidence_unavailable"] = evidence_outcome.unavailable
@@ -528,14 +562,6 @@ async def taskflow_finish(
         state.pop("evidence_unavailable", None)
     if evidence_outcome.error is not None:
         return await _reject(evidence_outcome.error)
-
-    # ``goal_satisfaction`` — the goal judge (opt-in: a flow with a description).
-    # The preceding gates prove the machinery finished; this is the only gate
-    # that reads the results against what the user actually asked for.
-    goal_error = await _goal_satisfaction_gate(flow)
-    if goal_error is not None:
-        return await _reject(goal_error)
-
     if summary:
         state["summary"] = summary
 

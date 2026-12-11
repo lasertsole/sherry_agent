@@ -3,7 +3,7 @@
 - 建档日期：2026-12-09
 - 状态：**后续升级**（待 `计划_VERIFY_todo强化四项检查` 和 `计划_GateC_Phase2升级_验证agent` 落地后执行）
 - 前置：
-  - `计划_VERIFY_todo强化四项检查_20261207.md`（VERIFY todo 四项检查 + Phase 1/Phase 2 结构）
+  - ~~`计划_VERIFY_todo强化四项检查_20261207.md`~~（已完成并删除：VERIFY todo Phase 1 handoff↔evidence ledger 对账 + Phase 2 reviewer 结构）
   - `计划_GateC_Phase2升级_验证agent_20261209.md`（验证 agent spawn + structured output + 强制收尾轮）
 - 目标：VERIFY todo 根据是否有文件改动自动决定校验强度——有改动 = 强制 spawn 验证 agent；无改动 = 回退到 main agent 自行判断
 

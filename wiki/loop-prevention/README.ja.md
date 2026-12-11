@@ -246,7 +246,7 @@
 | **B — ブロックなし** | どのステップも `blocked` でない | `step(s) are blocked` |
 | **C — フロー証跡** | フローの証跡に `FAIL` も `[stale]` 行もない | `failing verification evidence` / `stale evidence` |
 
-すべてのゲートは fail-open です：読めない台帳は完了を妨げず通過させます。オプトインの第 4 チェック **goal_satisfaction** は、収集された結果がフローの `description` を満たすかを補助モデルに問います——フローのステップ数が `GOAL_GATE["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
+すべてのゲートは fail-open です：読めない台帳は完了を妨げず通過させます。オプトインの第 4 チェック **evidence_reconciliation Phase 2** は、収集された結果がフローの `description` を満たすかを補助モデルに問います——フローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
 
 ### パイプラインレベル: 完了 drain のプログラム的ゲート
 

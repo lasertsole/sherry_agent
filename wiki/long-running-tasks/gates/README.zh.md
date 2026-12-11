@@ -2,7 +2,7 @@
 
 [English](README.md) · **中文** · [한국어](README.ko.md) · [日本語](README.ja.md)
 
-> [长任务](../README.zh.md)的一部分：从"结果回来了"到"这个步骤/流程算完成"之间的每一道门——调用方声明的结局、Tier 1 schema 门、失败分类器、CompletionJudge（取代已删除 step 判官的统一完成门），以及 `taskflow(action="finish")` 的 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction——以及它们之间的优先级。
+> [长任务](../README.zh.md)的一部分：从"结果回来了"到"这个步骤/流程算完成"之间的每一道门——调用方声明的结局、Tier 1 schema 门、失败分类器、CompletionJudge（取代已删除 step 判官的统一完成门），以及 `taskflow(action="finish")` 的 dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2——以及它们之间的优先级。
 
 声明不等于事实。子代理说"做完了"，引擎必须判断这句话有没有含义。两个层级、每个边界一次判定：
 
@@ -11,7 +11,7 @@
 | **步骤**（`taskflow(action="resume")`） | 这个结果满足调用方要求了吗？ | 声明的 `step_outcome` → Tier 1 schema → 失败分类器 → Tier 2 CompletionJudge |
 | **流程**（`taskflow(action="finish")`） | 这个 DAG 真的完成了吗？ | A DAG 完整性 → B 未决步骤 → C 证据 → E 目标判别 |
 
-**代码来源：** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/subagent/spawn/completion_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/completion_judge.py`、`config/features/agent_side/goal_gate.py`。以下每个常量、判定与拒绝文本都逐条对照该代码核验过。
+**代码来源：** `agent/tools/taskflow/tools/taskflow_resume.py`、`agent/tools/taskflow/tools/taskflow_finish.py`、`agent/tools/taskflow/tools/_retry.py`、`agent/tools/subagent/spawn/completion_judge.py`、`agent/tools/taskflow/evidence_collector.py`、`config/features/agent_side/completion_judge.py`、`config/features/agent_side/evidence_reconciliation.py`。以下每个常量、判定与拒绝文本都逐条对照该代码核验过。
 
 ## 优先级（唯一需要记住的规则）
 
@@ -70,7 +70,7 @@ CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step
 | **C — 证据** | 流程证据中没有 `FAIL`、没有 `[broken]`、也没有 `[stale]` 行（见[证据账本](../gates/evidence-ledger/README.zh.md)） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 目标判别** | 辅助模型判断收集到的结果是否满足流程的 `description` | 拒绝文本会点名 `taskflow(action="replan")` |
 
-`goal_satisfaction` 与回归重放是 **fail-open**：模型出错或判定无法解析都放行，而不是阻塞完成。`evidence_reconciliation` 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。`goal_satisfaction` 只在流程有 `description` 且步骤数达到 `GOAL_GATE["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`GOAL_GATE["enabled"]` 是它的总开关，`GOAL_GATE["max_result_chars"]`（4000）限定交给它的每个结果。
+`evidence_reconciliation Phase 2` 与回归重放是 **fail-open**：模型出错或判定无法解析都放行，而不是阻塞完成。`evidence_reconciliation` 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。`evidence_reconciliation Phase 2` 只在流程有 `description` 且步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`EVIDENCE_RECONCILIATION["enabled"]` 是它的总开关，`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）限定交给它的每个结果。
 
 ## 相邻的门（在别的页面，同一个思路）
 
@@ -88,9 +88,9 @@ CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step
 | `COMPLETION_JUDGE["max_retries"]` | 2 | TaskFlow resume 在阻塞步骤前重试 `failed` 判定的次数 |
 | `COMPLETION_JUDGE["max_result_chars"]` | 8000 | 判别提示词中的结果文本窗口 |
 | `COMPLETION_JUDGE["on_judge_error"]` | `block` | resume 如何处理缺失 / `continue` / `drifted` 判定（`pass` = 旧版 fail-open） |
-| `GOAL_GATE["enabled"]` | True | goal_satisfaction 的总开关 |
-| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction 生效的最小流程规模 |
-| `GOAL_GATE["max_result_chars"]` | 4000 | 目标判别提示词中每个结果的窗口 |
+| `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2 的总开关 |
+| `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2 生效的最小流程规模 |
+| `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 目标判别提示词中每个结果的窗口 |
 
 ## 测试
 

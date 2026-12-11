@@ -201,7 +201,7 @@ The compiled graph is wrapped by the **`agent/wrapper/`** package, which owns th
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | completion %, breakdown, next steps, est. remaining |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | budget report, or set confirmation |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | this session's board (`active` / `all` / status name) |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction, fail-open) |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | terminal `done` (dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2, fail-open) |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | remaining steps regenerated from the goal + done results + failure reason (done/in-flight kept, downstream of a changed step re-blocked, ≤ 3 replans) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | a new flow decomposed into dependency-ordered steps; initial ready siblings are auto-dispatched |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | terminal `failed` |

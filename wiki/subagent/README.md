@@ -39,7 +39,7 @@ Completion is then verified by four always-on layers, ordered from the single ch
 2. **`general` is the identity role.** With no functional-role hint, spawn behavior is unchanged: no definition is loaded, and the depth role supplies the LLM tier.
 3. **Spawn privilege is depth-gated twice** — at assembly time (tool-policy intersection) and at call time (a permission check inside the tool itself).
 4. **Role spawning is allow-listed per hop, never chain-walked.** A specialized parent may spawn its own role plus the read-only extras its `SPAWN_ALLOWED_CHILD_ROLES` entry lists; the invariant is single-hop (no permitted non-parent child may be write-capable), which is what makes multi-hop safe without ancestor traversal.
-5. **Completion gates are on by default.** `COMPLETION_JUDGE["enabled"]` and `GOAL_GATE["enabled"]` are master switches; when on, only budgets and criteria are inputs.
+5. **Completion gates are on by default.** `COMPLETION_JUDGE["enabled"]` and `EVIDENCE_RECONCILIATION["enabled"]` are master switches; when on, only budgets and criteria are inputs.
 6. **Fail-open means model error, unparseable output, or an unavailable lookup — never a negative verdict.** A parsed `RETRY`, `BLOCK`, or failing evidence row still blocks.
 7. **Child context is isolated.** A child starts from its own empty message list; the parent transcript is never inherited, and there is no mode that changes this.
 8. **Completion carriers are claims, not verified results.** The parent turn receives the child's report as a claim; when the session has no passing evidence, the drain gate appends a mandatory-verification message.
@@ -204,7 +204,7 @@ while the main agent keeps its flat 4000.
 
 ## 🚦 Layered Completion Gates
 
-Four gates stack from the child run outward. All four are on by default; `COMPLETION_JUDGE["enabled"]` and `GOAL_GATE["enabled"]` can disable the judge and goal gate respectively, while budgets and criteria remain the normal inputs.
+Four gates stack from the child run outward. All four are on by default; `COMPLETION_JUDGE["enabled"]` and `EVIDENCE_RECONCILIATION["enabled"]` can disable the judge and goal gate respectively, while budgets and criteria remain the normal inputs.
 
 | # | Layer | Gate | Input it needs | Fail-open behavior |
 |---|-------|------|----------------|--------------------|
@@ -215,7 +215,7 @@ Four gates stack from the child run outward. All four are on by default; `COMPLE
 
 **Layer 2 — CompletionJudge.** There is no separate step-level LLM judge any more. CompletionJudge is the single completion gate for every subagent: it performs deterministic handoff fact-checking plus four checks (`evidence_collector.py::verify_step_evidence` — declared files against shadow-git dirty paths, declared data sources against trajectory tool calls, `expected_evidence_chain` coverage, and `allowed_paths` edit bounds / unexpected side effects), then an optional auxiliary-LLM semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model that emits it is defensively coerced to `done`). A hard factual contradiction returns `FAILED` with feedback **without calling the LLM**. After `taskflow(action="resume")` injects a child result, a criteria-bearing step reads `run.completion.judge_verdict` / `judge_feedback`: `done` passes; `failed` re-dispatches with the feedback while the retry count is below `COMPLETION_JUDGE["max_retries"]` (default `2`), exhausting the budget blocks the step; missing / `continue` / `drifted` follow `COMPLETION_JUDGE["on_judge_error"]` (`block` by default). CompletionJudge does **not** consume the evidence ledger — that reconciliation belongs to Gate C.
 
-**Layer 3 — flow gates.** `taskflow(action="finish")` refuses the `DONE` transition until `dag_completeness` sees every step `done` or `blocked`, `unresolved_steps` sees no blocked steps, and `evidence_reconciliation` sees no `FAIL` or `[stale]` flow evidence (plus the opt-in `goal_satisfaction` judge for a described flow of `GOAL_GATE["min_steps"]` steps or more).
+**Layer 3 — flow gates.** `taskflow(action="finish")` refuses the `DONE` transition until `dag_completeness` sees every step `done` or `blocked`, `unresolved_steps` sees no blocked steps, and `evidence_reconciliation` sees no `FAIL` or `[stale]` flow evidence (plus the opt-in `evidence_reconciliation Phase 2` judge for a described flow of `EVIDENCE_RECONCILIATION["min_steps"]` steps or more).
 
 **Layer 4 — parent-turn gate.** When the drain injects queued completion carriers, it also checks the parent session's evidence. The carriers are injected verbatim; if the session has no passing evidence, a mandatory-verification message is appended after them. The check is unconditional — no configuration disables it — and it is fail-open only when the evidence lookup itself is unavailable. It reads the same invalidation marks the flow gates do: a `[stale]` or `[broken]` row is not a pass, so a child whose work a later write invalidated cannot drain as if it were verified.
 
@@ -227,7 +227,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 
 | Subsystem | What crosses this boundary | Details |
 |-----------|---------------------------|---------|
-| TaskFlow engine | step dispatch, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, finish gates dag_completeness / unresolved_steps / evidence_reconciliation (+ goal_satisfaction) | [Long-Running Tasks](../long-running-tasks/README.md) |
+| TaskFlow engine | step dispatch, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, finish gates dag_completeness / unresolved_steps / evidence_reconciliation (+ evidence_reconciliation Phase 2) | [Long-Running Tasks](../long-running-tasks/README.md) |
 | Loop prevention | completion gates, judge budgets, drain and announce retry behavior | [Loop Prevention](../loop-prevention/README.md) |
 | Context engine | only the completion carrier is persisted to MesMemory; child transcripts stay checkpoint-only | [Context Engine README](../../context_engine/README.md) |
 | Runtime lanes | the `SUBAGENT` lane bounds concurrent child runs; over-limit spawns queue as `PENDING` | [Loop Prevention](../loop-prevention/README.md) |

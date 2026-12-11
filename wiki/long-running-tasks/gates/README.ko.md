@@ -2,7 +2,7 @@
 
 [English](README.md) · [中文](README.zh.md) · **한국어** · [日本語](README.ja.md)
 
-> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, CompletionJudge(폐지된 스텝 판정기를 대체하는 통합 완료 게이트), `taskflow(action="finish")`의 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction — 그리고 그들 사이의 우선순위.
+> [장시간 작업](../README.ko.md)의 일부: "결과가 돌아왔다"에서 "이 스텝/플로우는 완료"까지의 모든 게이트 — 호출자가 선언한 결말, Tier 1 스키마 게이트, 실패 분류기, CompletionJudge(폐지된 스텝 판정기를 대체하는 통합 완료 게이트), `taskflow(action="finish")`의 dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 — 그리고 그들 사이의 우선순위.
 
 주장은 사실이 아닙니다. 자식 서브에이전트가 "완료했습니다"라고 말해도, 그것이 의미가 있는지 판단하는 것은 엔진입니다. 경계마다 한 번씩, 두 층위로 판정합니다:
 
@@ -11,7 +11,7 @@
 | **스텝**(`taskflow(action="resume")`) | 이 결과가 호출자의 요구를 충족했는가? | 선언된 `step_outcome` → Tier 1 스키마 → 실패 분류기 → Tier 2 CompletionJudge |
 | **플로우**(`taskflow(action="finish")`) | 이 DAG가 실제로 끝났는가? | A DAG 완전성 → B 미해결 스텝 → C 증거 → E 목표 판정 |
 
-**소스 코드:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/goal_gate.py`. 아래의 모든 상수·판정·거부 문구는 이 코드와 대조해 검증했습니다.
+**소스 코드:** `agent/tools/taskflow/tools/taskflow_resume.py`, `agent/tools/taskflow/tools/taskflow_finish.py`, `agent/tools/taskflow/tools/_retry.py`, `agent/tools/subagent/spawn/completion_judge.py`, `agent/tools/taskflow/evidence_collector.py`, `config/features/agent_side/completion_judge.py`, `config/features/agent_side/evidence_reconciliation.py`. 아래의 모든 상수·판정·거부 문구는 이 코드와 대조해 검증했습니다.
 
 ## 우선순위 (기억할 단 하나의 규칙)
 
@@ -70,7 +70,7 @@ CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트�
 | **C — 증거** | 플로우 증거에 `FAIL`, `[broken]`, `[stale]` 행이 없음([증거 원장](../gates/evidence-ledger/README.ko.md) 참조) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
 | **E — 목표 판정** | 수집된 결과가 플로우의 `description`을 충족하는지 보조 모델이 판정 | `taskflow(action="replan")`을 지목하는 거부 |
 
-`goal_satisfaction`와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱 불가능한 판정은 완료를 막지 않고 통과시킵니다. `evidence_reconciliation`의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. `goal_satisfaction`는 `description`이 있고 스텝 수가 `GOAL_GATE["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `GOAL_GATE["enabled"]`가 마스터 스위치이고 `GOAL_GATE["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
+`evidence_reconciliation Phase 2`와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱 불가능한 판정은 완료를 막지 않고 통과시킵니다. `evidence_reconciliation`의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. `evidence_reconciliation Phase 2`는 `description`이 있고 스텝 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `EVIDENCE_RECONCILIATION["enabled"]`가 마스터 스위치이고 `EVIDENCE_RECONCILIATION["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
 
 ## 이웃 게이트 (다른 페이지, 같은 생각)
 
@@ -88,9 +88,9 @@ CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트�
 | `COMPLETION_JUDGE["max_retries"]` | 2 | TaskFlow resume가 스텝을 차단하기 전 `failed` 판정을 재시도하는 횟수 |
 | `COMPLETION_JUDGE["max_result_chars"]` | 8000 | 판정 프롬프트의 결과 텍스트 창 |
 | `COMPLETION_JUDGE["on_judge_error"]` | `block` | 누락 / `continue` / `drifted` 판정을 resume가 어떻게 다루는지(`pass` = 구버전 페일오픈) |
-| `GOAL_GATE["enabled"]` | True | goal_satisfaction의 마스터 스위치 |
-| `GOAL_GATE["min_steps"]` | 3 | goal_satisfaction가 도는 최소 플로우 규모 |
-| `GOAL_GATE["max_result_chars"]` | 4000 | 목표 판정 프롬프트의 결과별 창 |
+| `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2의 마스터 스위치 |
+| `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2가 도는 최소 플로우 규모 |
+| `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 목표 판정 프롬프트의 결과별 창 |
 
 ## 테스트
 

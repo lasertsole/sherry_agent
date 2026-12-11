@@ -311,8 +311,8 @@ async def test_replan_keeps_in_flight_steps(isolated_db, planner):
 def _flow_with_results(description: str = "ship it", *, steps: int = 3) -> dict:
     """A judged flow: a description, results, and enough steps for ``goal_satisfaction``.
 
-    ``GOAL_GATE["min_steps"]`` skips the judge below that size — the small-flow
-    case is pinned separately.
+    ``EVIDENCE_RECONCILIATION["min_steps"]`` skips the judge below that size — the
+    small-flow case is pinned separately.
     """
     return {
         "flow_id": "f",
@@ -369,10 +369,28 @@ async def test_goal_gate_skips_a_flow_without_a_description(planner):
 
 @pytest.mark.asyncio
 async def test_goal_gate_honours_the_switch(monkeypatch, planner):
-    monkeypatch.setitem(finish_mod.GOAL_GATE, "enabled", False)
+    monkeypatch.setitem(finish_mod.EVIDENCE_RECONCILIATION, "enabled", False)
     planner("GOAL_NOT_MET: nope")
 
     assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_injects_phase1_facts_into_the_prompt(planner):
+    """The absorbed Gate E judges results in the light of Phase 1's ledger facts."""
+    llm = planner("GOAL_MET: verified facts confirm the goal")
+    phase1 = (
+        "## Fact-Check Results (Phase 1)\n"
+        "- Evidence rows: 2\n"
+        "- Verified contradictions: 0\n"
+        "- Unverified claims (advisory): 1"
+    )
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results(), phase1) is None
+    user_prompt = llm.prompts[-1][-1]["content"]
+    assert "Fact-Check Results (Phase 1)" in user_prompt
+    assert "Evidence rows: 2" in user_prompt
+    assert "given the verified facts above" in user_prompt
 
 
 # ---------------------------------------------------------------------------
