@@ -109,6 +109,10 @@ content が**リスト**の場合はブロック単位で数え、リスト全�
 ### Microcompact
 `microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。2 つの排他トリガー（ZCode 同等）: **time_based** — 最後の assistant 完了から `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)` を超えてアイドル（タイムスタンプは session ごとに `state_register` の `SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT` に保存、モデル呼び出し成功のたびに更新、`0` で無効化）; または **token_pressure** — token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。両方該当時は時間トリガーが優先。どちらも同じクリア関数を使い、metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
 
+T2 に第 2 の独立した idle エントリが追加されました。以前は `microcompact.py` の `time_based` クリアは完全なトークン圧力圧縮パイプライン内でしか動かず、セッションがアイドルでもトークンがしきい値未満の場合は事実上のデッドコードでした。新しい `_idle_microcompact` / `_aidle_microcompact` は 2 つの T2 経路にフックされます: `_before_call_dispatch` / `_abefore_call_dispatch` の末尾（トークン圧力の 4-route 判定と legacy trigger 判定の両方が戻った後。そのためしきい値超過のターンは完全な圧縮経路を通り、idle クリアが重なることはありません）と、`_CALL_GATED` 分岐（anti-thrash のクールダウンやターンあたりの上限で主動圧縮が抑制される場合）です。idle クリアは LLM を呼ばず anti-thrash の帳簿記録もしない純粋なローカル処理なので、gated 経路でも実行されます。`_CALL_SKIP` 経路は明示的なユーザースキップのため除外されます。
+
+このヘルパーは `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)` で idle を判定し、`tools_by_name=self._tools_by_name(request)`、`auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2`、`last_assistant_completed_at=<per-session stamp>` を渡して `maybe_local_microcompact` を呼びます。古い compactable なツール結果を marker に置き換えるだけで、LLM 呼び出しも要約境界の追加もありません。`saved <= 0` なら元の request を返します。`tools_by_name` の渡し方は必須です — 渡さないと `_is_compactable` がすべての結果をスキップし `saved` が常に 0 になる（no-op）ためです。成功時は `request.override(messages=updated)` を返します。system prompt と直近 5 件のメッセージはバイト単位で不変なので、marker に変わった古い結果の部分を除きプレフィックスキャッシュは維持されます。`MICROCOMPACT_IDLE_THRESHOLD_MINUTES` は `60` のまま（`0` にするとこの分岐を無効化）、`_LAST_ASSISTANT_COMPLETED_KEY` は `overflow.py` がモデル呼び出し成功のたびに `time.time()` で書き込みます。
+
 ### ユーザー主導の圧縮
 メインツール `compact_now` が `SUMMARIZATION_COMPACT_REQUESTED` を書き込みます。次のモデル呼び出しの T2 ディスパッチが trigger `USER` で 1 回圧縮し、anti-thrash を迂回して `{trigger: user_requested, phase: standalone_turn}` を記録します。ツールであり（ユーザーの要求時にモデルが呼ぶ）、クライアントの `/compact` コマンドではありません。
 
@@ -187,6 +191,7 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有効ウィンドウ、保持/可用予算、圧力帯、reserve クランプ |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/アイドルトリガー、直近保持、メディア/クリア済みスキップ、最小節約、キルスイッチ |
 | `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | アイドル優先、注入可能クロック、冪等な共通クリア、session 別スタンプ、モジュール状態なし |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 アイドル入口、gated 経路、LLM なし、プレフィックスキャッシュ、重ね合わせ防止 |
 | `tests/agent/tools/test_compact_now.py` | 4 | キュー用フラグ、セッションなし拒否、T2 USER ディスパッチ |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER が期待する phase+reason を導出；未知トリガーはフォールバック |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）と `_finish_forced_recovery`（T4/T5）が旧フィールドを保ち phase/reason を追加 |

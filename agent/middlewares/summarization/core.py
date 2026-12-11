@@ -48,6 +48,7 @@ from .state_aliases import (
     _COOLDOWN_ROUNDS_KEY,
     _DEGRADATION_NO_TEXT_KEY as _DEGRADATION_NO_TEXT_KEY,
     _FORCE_RECOVERY_KEY,
+    _LAST_ASSISTANT_COMPLETED_KEY,
     _LAST_STRATEGY_KEY as _LAST_STRATEGY_KEY,
     _LAST_USER_QUESTION_KEY as _LAST_USER_QUESTION_KEY,
     _OVERFLOW_RETRIES_KEY as _OVERFLOW_RETRIES_KEY,
@@ -521,7 +522,11 @@ class Summarization(
             # compaction — that is a length/token mandate, not pressure
             # recovery — so this path goes straight to the compact executor.
             return self._execute_compact(request, ROUTE_COMPACT_ONLY, session_id, trigger="T2")
-        return request
+        # Token pressure and explicit triggers are handled above (each returns).
+        # With no compaction due, clear OLD tool results if the session has
+        # been idle past the threshold. Idle microcompact is local-only (no
+        # LLM, no summary boundary) so it never stacks with a full compaction.
+        return self._idle_microcompact(request, session_id)
 
     async def _abefore_call_dispatch(
         self, request: ModelRequest[ContextT], session_id: str
@@ -541,7 +546,47 @@ class Summarization(
             return await self._aexecute_compact(
                 request, ROUTE_COMPACT_ONLY, session_id, trigger="T2"
             )
-        return request
+        return await self._aidle_microcompact(request, session_id)
+
+    def _idle_microcompact(
+        self, request: ModelRequest[ContextT], session_id: str
+    ) -> ModelRequest[ContextT]:
+        """Clear OLD tool results when the session is idle past the threshold.
+
+        A standalone, LOCAL-only cleanup: no LLM summary, no summary boundary,
+        no file restore and no anti-thrash bookkeeping. Only compactable tool
+        results older than the most-recent window become markers, so the system
+        prompt and recent messages stay byte-identical for the prefix cache.
+        A no-op (not idle, nothing to clear, or too few tokens saved) returns
+        the request unchanged.
+        """
+        from .microcompact import maybe_local_microcompact, resolve_time_based_trigger
+
+        last = state_register_mem.get_state(session_id, _LAST_ASSISTANT_COMPLETED_KEY, None)
+        if not resolve_time_based_trigger(last_assistant_completed_at=last):
+            return request
+        threshold = self._calculate_preserve_budget(session_id) * 2
+        updated, saved = maybe_local_microcompact(
+            list(request.messages),
+            auto_compact_threshold=threshold,
+            tools_by_name=self._tools_by_name(request),
+            last_assistant_completed_at=last,
+        )
+        if saved <= 0:
+            return request
+        logger.info(
+            "Idle microcompact cleared ~{} tokens (session idle > {}min), session={}",
+            saved,
+            SUMMARIZATION["microcompact_idle_threshold_minutes"],
+            session_id,
+        )
+        return request.override(messages=updated)
+
+    async def _aidle_microcompact(
+        self, request: ModelRequest[ContextT], session_id: str
+    ) -> ModelRequest[ContextT]:
+        """Async twin — microcompact is pure sync work, no I/O."""
+        return self._idle_microcompact(request, session_id)
 
     # ------------------------------------------------------------------
     # wrap_model_call (sync)
@@ -565,6 +610,11 @@ class Summarization(
 
         if plan == self._CALL_GATED:
             request = self._refresh_system_prompt_if_needed(request, session_id)
+            # The anti-thrash gate suppressed the PROACTIVE compaction, but an
+            # idle session still needs its OLD tool results cleared. This is a
+            # local-only cleanup with no anti-thrash bookkeeping, so it is safe
+            # on the gated path (SKIP still means the user opted out entirely).
+            request = self._idle_microcompact(request, session_id)
             response = self._execute_with_recovery(request, handler, session_id)
             self._monitor_degradation(response, session_id)
             # T3 post-response re-check. Gate path: T2 did NOT
@@ -625,6 +675,8 @@ class Summarization(
 
         if plan == self._CALL_GATED:
             request = self._refresh_system_prompt_if_needed(request, session_id)
+            # See the sync twin: idle microcompact is local-only and safe here.
+            request = await self._aidle_microcompact(request, session_id)
             response = await self._aexecute_with_recovery(request, handler, session_id)
             self._monitor_degradation(response, session_id)
             # T3 post-response re-check; see the sync twin.

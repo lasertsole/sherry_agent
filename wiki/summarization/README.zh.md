@@ -106,6 +106,10 @@ content 为**列表**时逐块计数，绝不再 JSON 序列化整份列表：�
 ### Microcompact
 `microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。两个互斥触发（对齐 ZCode）：**time_based** —— 会话距上次 assistant 完成已空闲超过 `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)`，该时间戳按 session 存在 `state_register`（`SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`，每次模型调用成功后写入；设为 `0` 关闭此分支）；或 **token_pressure** —— token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。两者同时满足时时间触发优先。两者共用同一清除函数：把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
 
+T2 中新增了第二个独立入口。此前 `microcompact.py` 的 `time_based` 清理只能在完整的 token 压力压缩管道内运行，因此在会话已空闲、token 却未超阈值时，它实际上是死代码。新的 `_idle_microcompact` / `_aidle_microcompact` 挂在两条 T2 路径上：`_before_call_dispatch` / `_abefore_call_dispatch` 的末尾（在 token 压力 4-route 判断与 legacy trigger 判断都返回之后，因此超阈值回合走完整压缩、不会叠加 idle 清理），以及 `_CALL_GATED` 分支（anti-thrash 冷却或每回合上限抑制主动压缩时）。由于 idle 清理是纯本地操作、不调 LLM、也不做 anti-thrash 记账，gated 路径仍会执行；`_CALL_SKIP` 路径不执行，因为那是用户主动跳过压缩。
+
+该 helper 通过 `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)` 判定 idle，并以 `tools_by_name=self._tools_by_name(request)`、`auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2` 与 `last_assistant_completed_at=<per-session stamp>` 调用 `maybe_local_microcompact`。它只把旧的可压缩工具结果替换为 marker —— 不调 LLM、不加摘要边界 —— 并在 `saved <= 0` 时返回原 request。必须传 `tools_by_name`：否则 `_is_compactable` 会跳过所有结果、`saved` 恒为 0（no-op）；成功时返回 `request.override(messages=updated)`。system prompt 与最近 5 条消息保持逐字节不变，因此前缀缓存除那部分变成 marker 的旧结果外依然有效。`MICROCOMPACT_IDLE_THRESHOLD_MINUTES` 仍为 `60`（设为 `0` 可禁用此分支），`_LAST_ASSISTANT_COMPLETED_KEY` 由 `overflow.py` 在每次模型调用成功后用 `time.time()` 写入。
+
 ### 用户主动压缩
 主代理工具 `compact_now` 写入 `SUMMARIZATION_COMPACT_REQUESTED`；下一次模型调用的 T2 分发以 trigger `USER` 执行一次压缩，绕过 anti-thrash，并记录 `{trigger: user_requested, phase: standalone_turn}`。它是工具（用户要求时由模型调用），不是客户端 `/compact` 命令。
 
@@ -184,6 +188,7 @@ session 模型 profile 可以声明 `context_window`（客户端 descriptor 中�
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有效窗口、保留/可用预算、压力带、reserve 截断 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/空闲触发、保留最近、媒体/已清理跳过、最小节省、总开关 |
 | `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | 空闲触发优先级、可注入时钟、幂等共用清除、按 session 时间戳、无模块状态 |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 空闲入口、gated 路径、无 LLM、前缀缓存、防叠加 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 排队标志、无会话拒绝、T2 USER 分发 |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER 推导正确的 phase+reason；未知 trigger 回落 |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）与 `_finish_forced_recovery`（T4/T5）事件保留旧字段并追加 phase/reason |
