@@ -20,8 +20,7 @@ This module makes the intent a first-class, SYSTEM-OWNED session value:
 * it is rendered into the per-turn ``todo_block`` reminder
   (``workspace.prompt_builder._build_todo_block``), so the intent rides INTO
   the context together with the todo list — including after a compression;
-* it is handed to the reviewer as part of the verify brief and checked again
-  by ``plan_drifted()`` before the verify todo may complete.
+* it is checked again by ``plan_drifted()`` before the verify todo may complete.
 
 The plan file remains the full-detail source of truth; this anchor is its
 compact, hash-bound view. ``revision`` IS ``sha256(plan)[:16]`` — if the file
@@ -178,9 +177,9 @@ def plan_drifted(session_id: str) -> bool:
     """True when the approved plan file no longer hashes to the anchored revision.
 
     Legacy sessions with no anchor fail OPEN (no gate) — they predate this
-    mechanism. A missing/unreadable file is also not treated as drift: the
-    reviewer still checks the intent, but a deleted plan file must not strand
-    an otherwise verifiable todo.
+    mechanism. A missing/unreadable file is also not treated as drift: intent
+    is checked by the completion barrier via other means, but a deleted plan
+    file must not strand an otherwise verifiable todo.
     """
     anchor = read_intent_anchor(session_id)
     if not anchor:

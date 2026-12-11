@@ -284,8 +284,8 @@ Your plan is NOT finished. Open items:
 {checklist}
 
 Finish them now — including the system [VERIFY] acceptance checks — close the
-TaskFlow flow with taskflow(action="finish"), then summarize. The [VERIFY]
-reviewer must answer EVERY acceptance item above with PASS/FAIL and evidence.
+TaskFlow flow with taskflow(action="finish"), then summarize. Verify EVERY
+acceptance item above yourself with PASS/FAIL and evidence.
 Do not ask questions."""
 
 #: Injected instead when the flow still has DISPATCHED/READY steps: the work is

@@ -240,7 +240,7 @@ async def sessions_yield_runtime_tool(
     try:
         # The wait is chunked so a long park keeps reporting progress: children
         # run detached and an external driver's idle timeout must not read the
-        # silence as a hung turn (measured 2026-11-30: a 323 s reviewer wait).
+        # silence as a hung turn (measured 2026-11-30: a 323 s child wait).
         while True:
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:

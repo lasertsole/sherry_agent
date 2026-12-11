@@ -35,7 +35,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import TODOLIST_INFRA
-from runtime import StateKey, state_register_mem
+from runtime import StateKey, state_register_db, state_register_mem
 from runtime.session.ws_push import broadcast_to_session
 
 from .config import (
@@ -699,8 +699,6 @@ class TodoService:
             session_id, await store.get_todos(session_id), inherited=old_verify
         )
         if plan_ref:
-            from runtime import state_register_db
-
             # SQLite write on an async path: keep the (sub-millisecond but
             # fsync-bound) statement off the event loop.
             await asyncio.to_thread(
@@ -770,8 +768,6 @@ class TodoService:
                 field="after_todo_id",
             )
         if plan_ref:
-            from runtime import state_register_db
-
             await asyncio.to_thread(
                 state_register_db.set_state,
                 session_id,

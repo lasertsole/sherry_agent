@@ -1,7 +1,7 @@
 """VERIFY todo Phase 1 — system-computed handoff ↔ evidence-ledger reconciliation.
 
 The SYSTEM verify todo is the todolist-level counterpart of TaskFlow's Gate C.
-Before a reviewer's acceptance verdict may close the plan, Phase 1 reconciles
+Before the caller's self-verification may close the plan, Phase 1 reconciles
 what each executor claimed in its handoff against the evidence ledger (the same
 facts Gate C uses at flow level):
 
@@ -14,9 +14,9 @@ facts Gate C uses at flow level):
 
 Phase 1 is computed synchronously (no subagent spawn) at the verify-completion
 barrier. Hard failures reject completion so the model must re-open and fix the
-affected todos; advisory results (unverified claims) are surfaced to the
-reviewer as grounded context. The evidence ledger is a fact source here and is
-never deleted by this module.
+affected todos; advisory results (unverified claims) are surfaced to the caller
+as grounded context. The evidence ledger is a fact source here and is never
+deleted by this module.
 """
 
 from __future__ import annotations
@@ -117,7 +117,7 @@ def compute_verify_checks(session_id: str, todos: list[dict]) -> dict[str, Any]:
 
 
 def format_verify_checks_for_prompt(checks: dict[str, Any]) -> str:
-    """Render Phase 1 results as the fact-check section of the reviewer brief."""
+    """Render Phase 1 results as the fact-check section of the verify context."""
     lines = [
         "## Fact-Check Results (Phase 1, system-computed)",
         f"- Executor handoffs checked: {len(checks.get('executor_keys') or [])}",

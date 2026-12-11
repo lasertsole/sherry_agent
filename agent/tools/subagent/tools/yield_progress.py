@@ -2,7 +2,7 @@
 
 The wait can legitimately last minutes (children run detached), and a SILENT
 socket made an external driver's 60 s recv timeout end the drive while the agent
-was merely waiting (measured 2026-11-30: a 323 s reviewer wait). Both the
+was merely waiting (measured 2026-11-30: a 323 s child wait). Both the
 runtime-injected tool (the one the main agent actually registers) and the
 build-time ``SessionsYieldTool`` share this helper, so a future builder swap
 cannot silently drop the frames again.

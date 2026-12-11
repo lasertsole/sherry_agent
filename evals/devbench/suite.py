@@ -290,8 +290,8 @@ async def run_task(
         container.prepare()
         container.connect()
         await external_bench.bind_external_session(session_id, container.host_workdir)
-        # Same reviewer contract as deepswe: extract decidable clauses from the
-        # task text so the reviewer answers PASS/FAIL per item instead of
+        # Same acceptance contract as deepswe: extract decidable clauses from the
+        # task text so the child answers PASS/FAIL per item instead of
         # agreeing with the plan. No clauses -> checklist left unset (no-op).
         problem = str(record.get("problem_statement") or "")
         clauses = acceptance_checklist(problem)

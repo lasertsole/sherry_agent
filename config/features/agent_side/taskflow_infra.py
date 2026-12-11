@@ -74,7 +74,7 @@ class TaskFlowInfraConfig(TypedDict):
     deadlock_tool_fail_count: int
     deadlock_judge_fail_count: int
     deadlock_no_progress_s: float
-    #: Reviewer subagents get a numbered PASS/FAIL acceptance checklist extracted
+    #: Child subagents get a numbered PASS/FAIL acceptance checklist extracted
     #: from normative sentences in their task when this is on. Fail-open: a bad
     #: extraction just leaves the task text unchanged.
     reviewer_checklist_enabled: bool

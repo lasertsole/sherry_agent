@@ -1,6 +1,6 @@
-"""Extract an acceptance checklist from a reviewer task's normative clauses.
+"""Extract an acceptance checklist from a child task's normative clauses.
 
-Reviewers spawned for a TaskFlow step otherwise get the raw task text and write
+Children spawned for a TaskFlow step otherwise get the raw task text and write
 free-form prose. Turning explicit normative sentences ("must ...", "raise ...",
 "reject ...") into a numbered PASS/FAIL checklist makes the self-check answerable
 clause by clause instead of "read the plan and agree with it" (measured: a run
