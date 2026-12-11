@@ -214,7 +214,7 @@
 
 ### 步骤级：CompletionJudge + 有界重试
 
-独立的步骤级 LLM 判官（`agent/tools/taskflow/step_judge.py`）已删除。CompletionJudge 现在是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响），再由温度 0 的辅助 LLM 返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。它只对带判据的步骤启动（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置），这些步骤读取 `run.completion.judge_verdict` / `judge_feedback`。
+独立的步骤级 LLM 判官（`agent/tools/taskflow/step_judge.py`）已删除。CompletionJudge 现在是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`failed_branches` vs trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 边界，含 `project_root` 外部 terminal 写入的提示），再由温度 0 的辅助 LLM 返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。它只对带判据的步骤启动（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置），这些步骤读取 `run.completion.judge_verdict` / `judge_feedback`。
 
 - `failed` 通过共享的 `_retry` 缝重新派发该步骤，并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）注入判别器的反馈，直到步骤的 `retry_count` 达到 `COMPLETION_JUDGE["max_retries"]`（默认 2）；预算耗尽则把步骤标记为 `blocked`。
 - 缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]` 处理（默认 `block`；`pass` 是旧版 fail-open），以判别器的理由阻塞该步骤。

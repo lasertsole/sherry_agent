@@ -46,8 +46,10 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       thread under ONE shared wall-clock budget)
     · CompletionJudge step gate — every subagent's unified gate
       (spawn/completion_judge.py): deterministic handoff fact-check +
-      verify_step_evidence four checks, then auxiliary-LLM done / continue
-      (model "failed" coerced to done). taskflow(action="resume") reads
+      verify_step_evidence checks 1 / 1b / 2 / 3 / 4 (1b failed-branch and
+      check-4 external-write findings are advisory, never hard failures),
+      then auxiliary-LLM done / continue (model "failed" coerced to done).
+      taskflow(action="resume") reads
       run.completion.judge_verdict / judge_feedback for criteria-bearing steps:
       done passes, failed retries within COMPLETION_JUDGE["max_retries"],
       missing / continue / drifted follows on_judge_error; a caller-declared

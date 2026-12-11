@@ -227,11 +227,12 @@ result still blocks progress.
 
 The independent step-level LLM judge (`agent/tools/taskflow/step_judge.py`) was
 deleted. CompletionJudge is now the single completion gate for every subagent:
-it runs deterministic handoff fact checks and four checks
+it runs deterministic handoff fact checks
 (`evidence_collector.py::verify_step_evidence` — declared files against
 shadow-git dirty paths, declared data sources against trajectory tool calls,
-`expected_evidence_chain` coverage, and `allowed_paths` edit bounds /
-unexpected side effects), then an auxiliary LLM at temperature 0 returns a
+`failed_branches` against trajectory tool args, `expected_evidence_chain`
+coverage, and `allowed_paths` bounds including advisory terminal writes
+outside `project_root`), then an auxiliary LLM at temperature 0 returns a
 semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model
 that emits it is defensively coerced to `done`). A hard factual contradiction
 returns `FAILED` with feedback **without calling the LLM**. It engages for

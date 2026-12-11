@@ -39,7 +39,7 @@ Tier 1 スキーマ検証が**先に走り**（下記参照）、`schema_validat
 
 ### Tier 2 — CompletionJudge（統一完了ゲート）
 
-CompletionJudge は今やすべてのサブエージェントの統一完了ゲートです。古い `judge_step_result` / `step_judge.py` のステップ単位 LLM は削除されました。まず決定的な handoff 事実確認と4 つのチェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を実行します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。それ以外では temperature 0 の補助 LLM が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます：
+CompletionJudge は今やすべてのサブエージェントの統一完了ゲートです。古い `judge_step_result` / `step_judge.py` のステップ単位 LLM は削除されました。まず決定的な handoff 事実確認（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`failed_branches` と trajectory のツール引数、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響（`project_root` 外への terminal 書き込みを含む））を実行します。明示的な矛盾だけがハード失敗です。失敗ブランチと想定外影響は判定器への参考情報です。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。それ以外では temperature 0 の補助 LLM が結果を審査し（検証済みの `structured_result` があればそれ、なければ結果テキスト）、意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます：
 
 | 判定 | 効果 |
 | :--- | :--- |
@@ -49,7 +49,7 @@ CompletionJudge は今やすべてのサブエージェントの統一完了ゲ�
 
 挙動を変える細部：
 
-- **決定的チェックが先に走ります。** `verify_step_evidence` は handoff 宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響を照合します。これらはモデル意見ではなく事実です。CompletionJudge は証跡台帳を**消費しません** — その人間可読なトレイルは Gate C の照合専用です（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照）。
+- **決定的チェックが先に走ります。** `verify_step_evidence` は handoff 宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`failed_branches` と trajectory のツール引数、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響（`project_root` 外への terminal 書き込みを含む）を照合します。これらはモデル意見ではなく事実です。`1b_failed_branches` / `external_write` は参考情報で、`hard_failures` には入りません。CompletionJudge は証跡台帳を**消費しません** — その人間可読なトレイルは Gate C の照合専用です（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照）。
 - **モデルエラー時だけフェイルオープン。** モデルエラーやパース不能な応答は判定器内部で `done` に降格します。ステップゲートでは欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従い、決定的な硬い矛盾だけが `failed` を生みます。
 - **確定したステップだけ。** ゲート判定はステップが実際に確定したときに消費されます（`redispatched_key is None`）。リトライポリシーで再ディスパッチされたステップは基準を保持したまま、最終の resume で判定されます。
 - **`taskflow(action="resume")` に `validation_criteria` を渡すと**その呼び出しの保存値を**上書き**します — 子が実際に何をしたかに基づいて締めたり正したりするためです。

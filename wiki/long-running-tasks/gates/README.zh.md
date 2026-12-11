@@ -39,7 +39,7 @@ Tier 1 schema 校验**先跑**（见下文），产出 `schema_validated`。该�
 
 ### Tier 2 — CompletionJudge（统一完成门）
 
-CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step_result` / `step_judge.py` 步骤级 LLM 已删除。它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。否则由 temperature 0 的辅助 LLM 审阅结果——有已校验的 `structured_result` 就用它，否则用结果文本——返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`：
+CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step_result` / `step_judge.py` 步骤级 LLM 已删除。它先做确定性的 handoff 事实核实（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`failed_branches` vs trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响，含 terminal 写入 `project_root` 外部路径）。只有显式矛盾才是硬失败；失败分支和预期外影响仅作判别参考。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。否则由 temperature 0 的辅助 LLM 审阅结果——有已校验的 `structured_result` 就用它，否则用结果文本——返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`：
 
 | 判定 | 效果 |
 | :--- | :--- |
@@ -49,7 +49,7 @@ CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step
 
 会改变行为的细节：
 
-- **确定性检查先行。** `verify_step_evidence` 核对 handoff 声明文件与 shadow git dirty_paths、数据来源声明与 trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响；这些是事实，不是模型意见。CompletionJudge **不**消费证据账本——那份人类可读的轨迹专供 Gate C 对账使用（见[证据账本](../gates/evidence-ledger/README.zh.md)）。
+- **确定性检查先行。** `verify_step_evidence` 核对 handoff 声明文件与 shadow git dirty_paths、数据来源声明与 trajectory 工具调用、`failed_branches` 与 trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响（含 terminal 写入 `project_root` 外部路径）；这些是事实，不是模型意见。`1b_failed_branches` / `external_write` 只作提示，不进入 `hard_failures`。CompletionJudge **不**消费证据账本——那份人类可读的轨迹专供 Gate C 对账使用（见[证据账本](../gates/evidence-ledger/README.zh.md)）。
 - **仅模型出错才 fail-open。** 模型出错或响应无法解析时，在判别器内部降级为 `done`。在步骤门，缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理；只有确定性硬矛盾才产生 `failed`。
 - **只判已结算的步骤。** 门判定在步骤确实结算时被消费（`redispatched_key is None`）；按重试策略重新派发过的步骤保留其标准存储，在最终那次 resume 时才被判定。
 - **给 `taskflow(action="resume")` 传 `validation_criteria` 会覆盖**当次调用用的存储值——例如依据子代理实际做了什么来收紧或纠正它。

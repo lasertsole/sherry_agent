@@ -9,7 +9,10 @@ import pytest
 from agent.tools.pub_base.evidence_ledger import EvidenceLedger
 from agent.tools.taskflow import evidence_collector
 from agent.tools.taskflow.evidence_collector import (
+    _detect_external_writes,
+    _extract_branch_keywords,
     _normalize_success_steps,
+    _verify_failed_branches,
     collect_evidence_summary,
     extract_file_claims,
     extract_source_claims,
@@ -233,6 +236,137 @@ class TestFindMatchingEvidence:
         assert find_matching_evidence("pytest -q", rows) is None
 
 
+class TestFailedBranchesVerification:
+    def test_keywords_come_from_module_and_framework_names(self):
+        assert _extract_branch_keywords("tried using subprocess.Popen with shell=True") == [
+            "subprocess",
+            "popen",
+        ]
+        assert _extract_branch_keywords("attempted regex approach") == ["regex"]
+        assert _extract_branch_keywords("gave up") == []
+
+    def test_verified_when_keyword_appears_in_trajectory_args(self):
+        results = _verify_failed_branches(
+            [{"branch": "tried subprocess.Popen", "failure_reason": "permission denied"}],
+            [{"tool_name": "terminal", "args": {"commands": "subprocess.Popen(x)"}}],
+        )
+
+        assert results[0]["status"] == "verified"
+        assert "subprocess" in results[0]["matched_keywords"]
+
+    def test_unverifiable_when_no_matching_tool_call(self):
+        results = _verify_failed_branches(
+            [{"branch": "tried pytest", "failure_reason": "no runner"}],
+            [{"tool_name": "terminal", "args": {"commands": "echo hello"}}],
+        )
+
+        assert results == [
+            {
+                "branch": "tried pytest",
+                "status": "unverifiable",
+                "note": "no trajectory evidence for: pytest",
+            }
+        ]
+
+    def test_no_keywords_is_flagged_without_being_silent(self):
+        results = _verify_failed_branches([{"branch": "gave up"}], [])
+
+        assert results[0]["status"] == "unverifiable"
+        assert results[0]["note"] == "no searchable keywords in description"
+
+    def test_mixed_branches_are_reported_individually(self):
+        results = _verify_failed_branches(
+            [
+                {"branch": "tried subprocess.Popen"},
+                {"branch": "tried pytest"},
+                {"branch": "tried regex"},
+            ],
+            [
+                {"tool_name": "terminal", "args": {"commands": "pytest -q"}},
+                {"tool_name": "terminal", "args": {"commands": "grep -P pattern"}},
+            ],
+        )
+
+        assert [item["status"] for item in results] == [
+            "unverifiable",
+            "verified",
+            "verified",
+        ]
+
+    def test_empty_branches_are_empty(self):
+        assert _verify_failed_branches([], [{"tool_name": "terminal"}]) == []
+
+
+class TestExternalWriteDetection:
+    def test_detects_redirect_copy_and_tee_outside_root(self, tmp_path):
+        root = tmp_path / "project"
+        calls = [
+            {"tool_name": "terminal", "args": {"commands": "echo x > /etc/passwd"}},
+            {
+                "tool_name": "terminal",
+                "args": {"commands": "cp file.py /external/outside/file.py"},
+            },
+            {"tool_name": "terminal", "args": {"commands": "cat file | tee /external/log"}},
+        ]
+
+        impacts = [item["impact"] for item in _detect_external_writes(calls, root)]
+
+        assert len(impacts) == 3
+        assert any("/etc/passwd" in impact for impact in impacts)
+        assert any("/external/outside/file.py" in impact for impact in impacts)
+        assert any("/external/log" in impact for impact in impacts)
+
+    def test_relative_parent_path_is_flagged_when_root_is_outside_tmp(self):
+        calls = [{"tool_name": "terminal", "args": {"commands": "cp file.py ../outside/file.py"}}]
+
+        impacts = [item["impact"] for item in _detect_external_writes(calls, Path("/project"))]
+
+        assert any("../outside/file.py" in impact for impact in impacts)
+
+    def test_ignores_inside_root_temp_and_non_terminal_calls(self, tmp_path):
+        root = tmp_path / "project"
+        calls = [
+            {
+                "tool_name": "terminal",
+                "args": {"commands": f"echo x > {root / 'local.txt'}"},
+            },
+            {"tool_name": "terminal", "args": {"commands": "echo x > /tmp/scratch"}},
+            {"tool_name": "write_file", "args": {"path": "/etc/passwd"}},
+        ]
+
+        assert _detect_external_writes(calls, root) == []
+
+    def test_commands_list_and_command_alias_are_supported(self, tmp_path):
+        root = tmp_path / "project"
+        calls = [
+            {
+                "tool_name": "terminal",
+                "args": {"commands": ["echo ok", "echo bad > /external/a"]},
+            },
+            {
+                "tool_name": "terminal",
+                "args": {"command": "echo bad > /external/b"},
+            },
+        ]
+
+        impacts = [item["impact"] for item in _detect_external_writes(calls, root)]
+
+        assert any("/external/a" in impact for impact in impacts)
+        assert any("/external/b" in impact for impact in impacts)
+
+    def test_python_open_write_is_detected(self, tmp_path):
+        calls = [
+            {
+                "tool_name": "terminal",
+                "args": {"commands": "python -c \"open('/external/x', 'w')\""},
+            }
+        ]
+
+        impacts = [item["impact"] for item in _detect_external_writes(calls, tmp_path)]
+
+        assert any("/external/x" in impact for impact in impacts)
+
+
 class TestFormatVerificationForPrompt:
     def test_missing_verification_uses_not_available(self):
         text = format_verification_for_prompt(None)
@@ -264,14 +398,48 @@ class TestFormatVerificationForPrompt:
         assert "covered: 1" in text
         assert "gaps: 1" in text
 
+    def test_renders_failed_branch_block_with_advisory_marker(self):
+        verification = {
+            "checks": {
+                "1b_failed_branches": [
+                    {
+                        "branch": "tried subprocess",
+                        "status": "verified",
+                        "matched_keywords": "subprocess",
+                    },
+                    {
+                        "branch": "tried pytest",
+                        "status": "unverifiable",
+                        "note": "no trajectory evidence for: pytest",
+                    },
+                ]
+            }
+        }
+
+        text = format_verification_for_prompt(verification)
+
+        assert "Check 1b - failed branches evidence" in text
+        assert "[verified] tried subprocess" in text
+        assert "[UNVERIFIABLE] tried pytest" in text
+
 
 class TestVerifyStepEvidence:
     async def _verify(
-        self, monkeypatch, *, handoff, chain=None, allowed=None, dirty=None, calls=None
+        self,
+        monkeypatch,
+        *,
+        handoff,
+        chain=None,
+        allowed=None,
+        dirty=None,
+        calls=None,
+        root=None,
     ):
         monkeypatch.setattr(evidence_collector, "dirty_paths", lambda _root: list(dirty or []))
         monkeypatch.setattr(evidence_collector, "_read_tool_calls", _calls(calls or []))
-        return await verify_step_evidence(handoff, chain, allowed, "child-session", Path("."))
+        return await verify_step_evidence(
+            handoff, chain, allowed, "child-session", root or Path(".")
+        )
 
     @pytest.mark.asyncio
     async def test_all_four_checks_pass_with_backing_evidence(self, monkeypatch):
@@ -348,6 +516,38 @@ class TestVerifyStepEvidence:
             {"note": "allowed_paths not declared; boundary check skipped"}
         ]
         assert result["success_steps"] == []
+
+    @pytest.mark.asyncio
+    async def test_unverifiable_failed_branch_is_not_a_hard_failure(self, monkeypatch):
+        handoff = {"failed_branches": [{"branch": "tried pytest", "failure_reason": "no runner"}]}
+
+        result = await self._verify(
+            monkeypatch,
+            handoff=handoff,
+            calls=[{"tool_name": "terminal", "args": {"commands": "echo hi"}}],
+        )
+
+        assert result["checks"]["1b_failed_branches"][0]["status"] == "unverifiable"
+        assert result["hard_failures"] == []
+
+    @pytest.mark.asyncio
+    async def test_external_write_warning_does_not_become_a_hard_failure(
+        self, monkeypatch, tmp_path
+    ):
+        calls = [{"tool_name": "terminal", "args": {"commands": "echo x > /etc/passwd"}}]
+
+        result = await self._verify(monkeypatch, handoff=None, calls=calls, root=tmp_path)
+
+        check_4 = result["checks"]["4_unexpected_impact"]
+        assert any(item["status"] == "external_write" for item in check_4)
+        assert result["hard_failures"] == []
+
+    @pytest.mark.asyncio
+    async def test_no_failed_branches_yields_empty_check_1b(self, monkeypatch):
+        result = await self._verify(monkeypatch, handoff=None)
+
+        assert result["checks"]["1b_failed_branches"] == []
+        assert result["hard_failures"] == []
 
 
 def _calls(events):

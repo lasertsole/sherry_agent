@@ -989,6 +989,12 @@ class StreamTurn:
                 {
                     "type": "tool_start",
                     "content": tool_name,
+                    # The trajectory projects tool_start/tool_result into ONE row
+                    # keyed by tool call id. Without this id the start event was
+                    # keyed by the tool NAME while the result was keyed by the
+                    # call id, so the two never merged and the persisted row
+                    # kept the first chunk's empty args forever.
+                    "tool_id": eff_tool_id,
                     "args": _get_pending_args(self.session_id, tool_id),
                 }
             )

@@ -208,7 +208,7 @@ def derive_evidence_state(records, index):
 
 ### 层级 1：per-step（CompletionJudge——不读取本账本）
 
-已删除的 step judge 不再读取证据账本。CompletionJudge 现在是统一完成门：它通过 `evidence_collector.py::verify_step_evidence` 做确定性的 handoff 事实核实与四项检查（声明文件、数据来源声明、`expected_evidence_chain` 覆盖、`allowed_paths` 边界），而不是消费本账本；遇到硬矛盾直接返回 `FAILED` + 反馈，不调用 LLM。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`（`done` 通过，`failed` 按 `COMPLETION_JUDGE["max_retries"]` 重试，缺失 / `continue` / `drifted` 按 `on_judge_error` 处理）。本账本仍是下文 Gate C 的 `evidence_reconciliation` 的确定性输入——见层级 3。
+已删除的 step judge 不再读取证据账本。CompletionJudge 现在是统一完成门：它通过 `evidence_collector.py::verify_step_evidence` 做确定性的 handoff 事实核实（声明文件、数据来源声明、`failed_branches` 的工具参数证据、`expected_evidence_chain` 覆盖、`allowed_paths` 边界，含 terminal 写入 `project_root` 外部的提示），而不是消费本账本；遇到硬矛盾直接返回 `FAILED` + 反馈，不调用 LLM。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`（`done` 通过，`failed` 按 `COMPLETION_JUDGE["max_retries"]` 重试，缺失 / `continue` / `drifted` 按 `on_judge_error` 处理）。本账本仍是下文 Gate C 的 `evidence_reconciliation` 的确定性输入——见层级 3。
 
 ### 层级 2：per-subagent（completion judge + drain gate）
 

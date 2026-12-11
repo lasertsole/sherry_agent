@@ -57,6 +57,35 @@ _RISKY_CALL_PATTERN = re.compile(
     r"\bnpm\s+(?:install|uninstall)\b|\byarn\s+add\b)",
     re.IGNORECASE,
 )
+_FAILED_BRANCH_KEYWORD_EXTRACTION = re.compile(
+    r"\b("
+    r"subprocess|Popen|os\.system|os\.popen|"
+    r"pytest|unittest|jest|vitest|mocha|"
+    r"regex|re\.compile|re\.match|re\.search|re|"
+    r"requests|urllib|http|api|"
+    r"shlex|markupsafe|flask|"
+    r"open|write|read|"
+    r"git|pip|npm|cargo|"
+    r"json|yaml|toml|config|"
+    r"ast|parser|visitor|node|"
+    r"sql|execute|query|cursor|"
+    r"render|template|markup|"
+    r"[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*"
+    r")",
+    re.IGNORECASE,
+)
+_EXTERNAL_PATH_FRAGMENT = r"(?P<path>/[^\s\"']+|\.\./[^\s\"']+|[A-Za-z]:[\\/][^\s\"']+)"
+_EXTERNAL_WRITE_PATTERNS = (
+    re.compile(r">>?\s*[\"']?" + _EXTERNAL_PATH_FRAGMENT),
+    re.compile(r"\b(?:cp|mv)\b.*\s+[\"']?" + _EXTERNAL_PATH_FRAGMENT),
+    re.compile(r"\btee\s+[\"']?" + _EXTERNAL_PATH_FRAGMENT),
+    re.compile(r"""open\s*\(\s*["'](?P<path>/[^"']+|\.\./[^"']+)["'][^)]*["']w"""),
+)
+_EXCLUDE_PREFIXES = ("/tmp/", "/var/tmp/", "/dev/")
+# A child often describes an approach by its intent ("regex") while the tool
+# call shows the concrete flag ("grep -P"). Keep the alias list tiny and
+# explicit so it cannot turn generic prose into false evidence.
+_FAILED_BRANCH_ALIASES = {"regex": ("grep -p", "pcre")}
 
 
 def _stringify(value: Any) -> str:
@@ -295,6 +324,152 @@ def _is_risky_call(call: dict[str, Any]) -> bool:
     return bool(_RISKY_CALL_PATTERN.search(rendered))
 
 
+def _extract_branch_keywords(desc: str) -> list[str]:
+    """Searchable keywords from a claimed failed branch.
+
+    ``tried subprocess.Popen with shell=True`` → ``["subprocess", "popen"]``;
+    capped so one verbose handoff cannot dominate the comparison text.
+    """
+    if not desc:
+        return []
+    seen: set[str] = set()
+    keywords: list[str] = []
+    for match in _FAILED_BRANCH_KEYWORD_EXTRACTION.findall(str(desc)):
+        keyword = match.lower()
+        if len(keyword) >= 3 and keyword not in seen:
+            seen.add(keyword)
+            keywords.append(keyword)
+    return keywords[:5]
+
+
+def _verify_failed_branches(
+    failed_branches: list[dict[str, Any]],
+    tool_calls: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """Cross-check claimed failed branches against trajectory tool args.
+
+    A branch is ``verified`` when at least one extracted keyword appears in a
+    tool call's args; otherwise it is ``unverifiable``. Unverifiable is an
+    advisory signal (a child may have reasoned about a path without calling a
+    tool) — it is never a hard contradiction.
+    """
+    if not failed_branches:
+        return []
+    trajectory_text = " ".join(_stringify(call.get("args")).lower() for call in tool_calls)
+    results: list[dict[str, str]] = []
+    for branch in failed_branches:
+        if not isinstance(branch, dict):
+            continue
+        desc = str(branch.get("branch") or branch.get("description") or "")[:200]
+        reason = str(branch.get("failure_reason") or "")[:200]
+        keywords = _extract_branch_keywords(f"{desc} {reason}")
+        if not keywords:
+            results.append(
+                {
+                    "branch": desc[:80],
+                    "status": "unverifiable",
+                    "note": "no searchable keywords in description",
+                }
+            )
+            continue
+        matched = [
+            keyword
+            for keyword in keywords
+            if keyword in trajectory_text
+            or any(alias in trajectory_text for alias in _FAILED_BRANCH_ALIASES.get(keyword, ()))
+        ]
+        if matched:
+            results.append(
+                {
+                    "branch": desc[:80],
+                    "status": "verified",
+                    "matched_keywords": ", ".join(matched[:3]),
+                }
+            )
+        else:
+            results.append(
+                {
+                    "branch": desc[:80],
+                    "status": "unverifiable",
+                    "note": f"no trajectory evidence for: {', '.join(keywords[:3])}",
+                }
+            )
+    return results
+
+
+def _detect_external_writes(
+    tool_calls: list[dict[str, Any]],
+    project_root: Path | None,
+) -> list[dict[str, str]]:
+    """Terminal commands that write outside ``project_root`` (advisory).
+
+    File tools are already confined by path resolution; terminal is not when
+    the sandbox is off. Relative paths are resolved against ``project_root``,
+    so ``> local.txt`` stays inside the boundary while ``> ../outside`` does
+    not. Temp/dev paths are excluded — they are not project changes.
+    """
+    if project_root is None:
+        return []
+    root = project_root.resolve()
+    results: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for call in tool_calls:
+        if str(call.get("tool_name") or "") != "terminal":
+            continue
+        args = call.get("args")
+        if isinstance(args, dict):
+            raw = args.get("commands") or args.get("command") or args.get("cmd") or ""
+        else:
+            raw = args
+        commands = [str(item) for item in raw] if isinstance(raw, list) else [str(raw or "")]
+        for command in commands:
+            if not command.strip():
+                continue
+            for pattern in _EXTERNAL_WRITE_PATTERNS:
+                for match in pattern.finditer(command):
+                    path_str = str(match.group("path") or "").strip()
+                    if not path_str:
+                        continue
+                    clip = command[:80]
+                    key = (path_str, clip)
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    candidate = Path(path_str).expanduser()
+                    try:
+                        resolved = (
+                            candidate.resolve()
+                            if candidate.is_absolute()
+                            else (root / candidate).resolve()
+                        )
+                    except OSError:
+                        results.append(
+                            {
+                                "impact": f"possible external write: {path_str} (in: {clip})",
+                                "status": "external_write",
+                            }
+                        )
+                        continue
+                    resolved_str = str(resolved)
+                    if any(
+                        resolved_str == ex.rstrip("/") or resolved_str.startswith(ex)
+                        for ex in _EXCLUDE_PREFIXES
+                    ):
+                        continue
+                    try:
+                        resolved.relative_to(root)
+                        continue
+                    except ValueError:
+                        pass
+                    results.append(
+                        {
+                            "impact": f"external write: {path_str} (in: {clip})",
+                            "status": "external_write",
+                        }
+                    )
+    return results
+
+
 def _verify_success_path_claims(
     success_steps: list[str],
     actual_dirty: set[str],
@@ -398,6 +573,7 @@ def _verify_unexpected_impact(
     expected_files: set[str],
     allowed_paths: list[str] | None,
     tool_calls: list[dict[str, Any]],
+    project_root: Path | None = None,
 ) -> list[dict[str, str]]:
     """Check 4: changes/calls outside the declared contract (advisory)."""
     allowed = set(allowed_paths or [])
@@ -412,6 +588,7 @@ def _verify_unexpected_impact(
             results.append(
                 {"impact": f"risky call {call.get('tool_name') or 'tool'}", "status": "warning"}
             )
+    results.extend(_detect_external_writes(tool_calls, project_root))
     return results
 
 
@@ -422,11 +599,12 @@ async def verify_step_evidence(
     child_session_key: str,
     project_root: Path | None,
 ) -> dict[str, Any]:
-    """Run the four deterministic checks used by CompletionJudge.
+    """Run the deterministic handoff checks used by CompletionJudge.
 
     ``hard_failures`` contains only explicit contradictions (claimed
     file/verification/source not found, or a change outside ``allowed_paths``);
-    advisory gaps stay in the per-check sections for the LLM to judge.
+    failed-branch and unexpected-impact signals stay advisory in their own
+    check sections for the LLM to judge.
     """
     success_steps = (
         _normalize_success_steps(handoff.get("success_steps")) if isinstance(handoff, dict) else []
@@ -436,6 +614,12 @@ async def verify_step_evidence(
 
     chain = [node for node in (expected_evidence_chain or []) if isinstance(node, dict)]
     check_1 = _verify_success_path_claims(success_steps, actual_dirty, tool_calls)
+    failed_branches = (handoff or {}).get("failed_branches") if isinstance(handoff, dict) else None
+    check_1b = (
+        _verify_failed_branches(failed_branches, tool_calls)
+        if isinstance(failed_branches, list)
+        else []
+    )
     check_2 = (
         _verify_evidence_chain(chain, success_steps, actual_dirty, tool_calls)
         if chain
@@ -453,7 +637,9 @@ async def verify_step_evidence(
         for node in chain
         if node.get("type") == "file_modification" and node.get("target")
     }
-    check_4 = _verify_unexpected_impact(actual_dirty, chain_targets, allowed_paths, tool_calls)
+    check_4 = _verify_unexpected_impact(
+        actual_dirty, chain_targets, allowed_paths, tool_calls, project_root
+    )
 
     hard_failures = [
         str(item.get("claim") or item.get("file") or "unknown")
@@ -464,6 +650,7 @@ async def verify_step_evidence(
         "hard_failures": hard_failures,
         "checks": {
             "1_evidence_match": check_1,
+            "1b_failed_branches": check_1b,
             "2_chain_completeness": check_2,
             "3_boundary": check_3,
             "4_unexpected_impact": check_4,
@@ -474,7 +661,7 @@ async def verify_step_evidence(
 
 
 def format_verification_for_prompt(verification: dict | None) -> str:
-    """Render the four checks as the CompletionJudge prompt section."""
+    """Render the deterministic checks as the CompletionJudge prompt section."""
     if not verification:
         return "## Verification Results\n(not available)"
     checks = verification.get("checks") or {}
@@ -483,6 +670,13 @@ def format_verification_for_prompt(verification: dict | None) -> str:
     lines.append(f"Hard contradictions: {len(hard)}")
     for failure in hard:
         lines.append(f"  - {failure}")
+    failed_branches = checks.get("1b_failed_branches") or []
+    if failed_branches:
+        lines.append("\nCheck 1b - failed branches evidence:")
+        for item in failed_branches[:10]:
+            icon = "verified" if item.get("status") == "verified" else "UNVERIFIABLE"
+            note = item.get("matched_keywords") or item.get("note") or ""
+            lines.append(f"  [{icon}] {item.get('branch', '')} ({note})")
     for label, title in (
         ("1_evidence_match", "Check 1 - success-path evidence"),
         ("2_chain_completeness", "Check 2 - evidence-chain coverage"),

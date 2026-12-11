@@ -208,7 +208,7 @@ def derive_evidence_state(records, index):
 
 ### 레벨 1: 스텝별(CompletionJudge——이 원장을 읽지 않음)
 
-폐지된 step judge는 더 이상 증거 원장을 읽지 않습니다. CompletionJudge가 통합 완료 게이트입니다: 이 원장을 소비하는 대신 `evidence_collector.py::verify_step_evidence`를 통해 결정적 handoff 사실 확인과 네 가지 검사(선언 파일, 데이터 출처 선언, `expected_evidence_chain` 커버리지, `allowed_paths` 경계)를 수행하며, 하드 모순이면 LLM 없이 `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다(`done` 통과, `failed`는 `COMPLETION_JUDGE["max_retries"]`까지 재시도, 누락 / `continue` / `drifted`는 `on_judge_error` 따름). 이 원장은 아래 Gate C의 `evidence_reconciliation` 결정적 입력으로 남습니다——레벨 3 참조.
+폐지된 step judge는 더 이상 증거 원장을 읽지 않습니다. CompletionJudge가 통합 완료 게이트입니다: 이 원장을 소비하는 대신 `evidence_collector.py::verify_step_evidence`를 통해 결정적 handoff 사실 확인(선언 파일, 데이터 출처 선언, `failed_branches` 도구 인자 증거, `expected_evidence_chain` 커버리지, `allowed_paths` 경계(`project_root` 외부 terminal 쓰기 참고 정보 포함))을 수행하며, 하드 모순이면 LLM 없이 `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다(`done` 통과, `failed`는 `COMPLETION_JUDGE["max_retries"]`까지 재시도, 누락 / `continue` / `drifted`는 `on_judge_error` 따름). 이 원장은 아래 Gate C의 `evidence_reconciliation` 결정적 입력으로 남습니다——레벨 3 참조.
 
 ### 레벨 2: 서브에이전트별(completion judge + drain gate)
 

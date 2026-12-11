@@ -217,7 +217,7 @@
 
 ### 단계 수준: CompletionJudge + 유계 재시도
 
-독립적인 단계 단위 LLM 판정기(`agent/tools/taskflow/step_judge.py`)는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다: 먼저 결정적 handoff 사실 확인과 네 가지 검사(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향)를 수행한 뒤 temperature 0 보조 LLM이 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 단계(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)에만 작동하며 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다.
+독립적인 단계 단위 LLM 판정기(`agent/tools/taskflow/step_judge.py`)는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다: 먼저 결정적 handoff 사실 확인(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `failed_branches` vs trajectory 도구 인자, `expected_evidence_chain` 커버리지, `allowed_paths` 경계(`project_root` 외부 terminal 쓰기 참고 정보 포함))를 수행한 뒤 temperature 0 보조 LLM이 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 단계(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)에만 작동하며 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다.
 
 - `failed`는 공유 `_retry` 시임으로 단계를 재디스패치하고 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 판정기 피드백을 주입합니다. 단계의 `retry_count`가 `COMPLETION_JUDGE["max_retries"]`(기본 2) 미만인 동안만 계속됩니다.
 - 누락 / `continue` / `drifted` 판정은 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`; `pass`는 구버전 페일오픈)를 따라 판정기의 이유와 함께 단계를 차단합니다.
