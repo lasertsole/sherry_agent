@@ -3,20 +3,17 @@
 import asyncio
 from collections.abc import Sequence
 from typing import Any
-from langchain.agents import create_agent
 from langchain_core.messages import BaseMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
+from agent.fork import ForkToolGate, fork_agent
 from config.features import MEMORY_TOOL, BACKGROUND_REVIEW_CONFIG
 from pub.func import sanitize_tool_use_result_pairing
 from runtime import state_register_mem
-from runtime.lane import LaneType, lane_slot
 from ._common import _msg_to_text, _render_prompt_facts
 from .background_scaffold import (
-    StateSchema,
     _BACKGROUND_REVIEW_MEMORY_LOCK_KEY,
     _BACKGROUND_REVIEW_TASKS,
-    _BackgroundReviewLimitTool,
     _background_reviews_locked,
     _build_session_model,
     _session_tool_face,
@@ -144,66 +141,6 @@ def schedule_memory_review(session_id: str, messages_to_summarize: Sequence[Base
     return True
 
 
-def _build_memory_review_agent(
-    model: Any,
-    system_prompt: str,
-    tools: Sequence[BaseTool],
-    *,
-    allowed_metadata_key: str | None = None,
-    max_turns: int = 90,
-):
-    """Build one memory-review fork from CAPTURED model/prompt/tool inputs.
-
-    Split from :func:`_create_memory_review_agent` so the session-end salvage
-    can build its agents from values snapshotted before the session is purged.
-    The fork has no checkpointer; its result messages never reach the main graph.
-    ``allowed_metadata_key`` is the session-end ``memory``-only gate; the
-    compression review leaves it ``None`` and keeps the broader background-review allowlist.
-    ``max_turns`` bounds the iteration budget (15 for consolidation, 90 for a
-    review).
-    """
-    from agent.middlewares import IterationBudget, ToolCallNormalize, ToolGuardrails
-
-    return create_agent(
-        model=model,
-        state_schema=StateSchema,
-        system_prompt=system_prompt,
-        middleware=[
-            _BackgroundReviewLimitTool(allowed_metadata_key=allowed_metadata_key),
-            ToolCallNormalize(),
-            ToolGuardrails(),
-            IterationBudget(max(1, int(max_turns))),
-        ],
-        tools=list(tools),
-    )
-
-
-async def _create_memory_review_agent(session_id: str, system_prompt: str, *, max_turns: int = 90):
-    """The memory review's agent: the MAIN model the turn ran on.
-
-    Cache-warm on purpose. The compaction cut is a PREFIX cut
-    (``messages_to_summarize = current_messages[:cutoff]``), so the discarded
-    segment sits immediately after the system prompt in the request the main
-    model just served. A review request built as
-    ``[tools][system prompt][discarded messages][review instruction]`` therefore
-    reproduces that prefix exactly, and the provider serves it from its prefix
-    cache: the review reads the REAL discarded text (no digest folding) while
-    paying cache-read prices for it, and only the instruction is fresh input.
-
-    Everything that is part of the prefix is reproduced: the model
-    configuration the turn used (``_build_session_model`` — the session's
-    override and thinking variant, or the env default), the session's assembled
-    system prompt, the session's own tool face and order. The background-review gate still
-    applies — the review may only EXECUTE the tools carrying ``background_review: True``.
-    """
-    return _build_memory_review_agent(
-        _build_session_model(session_id),
-        system_prompt,
-        _session_tool_face(session_id),
-        max_turns=max_turns,
-    )
-
-
 def _memory_review_messages(session_id: str, messages: list[BaseMessage]) -> list[BaseMessage]:
     """The messages the review sends, per ``BACKGROUND_REVIEW_CONFIG["memory_review_mode"]``.
 
@@ -245,12 +182,16 @@ def _cache_hit_tokens(message: Any) -> int | None:
 
 
 async def _invoke_memory_review(
-    agent: Any,
+    model: Any,
+    tools: Sequence[BaseTool],
     session_id: str,
+    system_prompt: str,
     messages: Sequence[BaseMessage],
     prompt_template: str,
     *,
     origin_session: str | None = None,
+    max_turns: int = 90,
+    tool_gate: ForkToolGate | None = None,
 ) -> Any:
     """Invoke one memory-review fork under the BACKGROUND_REVIEW lane.
 
@@ -260,23 +201,30 @@ async def _invoke_memory_review(
     written memory entry is stamped with — the salvage passes the REAL session
     id while its state key stays derived. ``prompt_template`` may contain the
     FACTS placeholders rendered by :func:`_render_prompt_facts`.
+
+    The build inputs are explicit (model / tool face / iteration budget / gate)
+    because the session-end salvage runs from values snapshotted BEFORE the
+    session is purged. ``tool_gate`` defaults to the legacy background-review
+    metadata rule.
     """
     sanitized = sanitize_tool_use_result_pairing(list(messages))
-    review_state: dict[str, Any] = {"session_id": session_id}
-    if origin_session:
-        review_state["memory_origin_session"] = origin_session
-    async with lane_slot(LaneType.BACKGROUND_REVIEW):
-        res = await agent.ainvoke(
-            input={
-                **review_state,
-                "messages": [
-                    *sanitized,
-                    HumanMessage(content=_render_prompt_facts(prompt_template)),
-                ],
-            }
-        )
-    reply = res["messages"][-1]
-    cache_read = _cache_hit_tokens(reply)
+    result = await fork_agent(
+        mode="light",
+        session_id=session_id,
+        system_prompt=system_prompt,
+        model=model,
+        tools=tools,
+        tool_gate=tool_gate if tool_gate is not None else ForkToolGate(),
+        max_iterations=max_turns,
+        lane="background_review",
+        messages=[
+            *sanitized,
+            HumanMessage(content=_render_prompt_facts(prompt_template)),
+        ],
+        state_extras={"memory_origin_session": origin_session} if origin_session else None,
+    )
+    reply = result.last_message
+    cache_read = _cache_hit_tokens(reply) if reply is not None else None
     logger.info(
         "memory review done: session={} prefix_served_from_cache={}",
         session_id,
@@ -305,8 +253,14 @@ async def _execute_memory_review(
     state_register_mem.set_state(session_id, _BACKGROUND_REVIEW_MEMORY_LOCK_KEY, True)
     try:
         prepared = _memory_review_messages(session_id, messages)
-        agent = await _create_memory_review_agent(session_id, system_prompt)
-        await _invoke_memory_review(agent, session_id, prepared, _MEMORY_REVIEW_PROMPT)
+        await _invoke_memory_review(
+            _build_session_model(session_id),
+            _session_tool_face(session_id),
+            session_id,
+            system_prompt,
+            prepared,
+            _MEMORY_REVIEW_PROMPT,
+        )
     finally:
         state_register_mem.set_state(session_id, _BACKGROUND_REVIEW_MEMORY_LOCK_KEY, False)
     # Consolidation runs AFTER the extraction pass (newly rescued entries are
@@ -395,19 +349,16 @@ async def run_memory_consolidation(
     from agent.middlewares.system_prompt.core import _get_and_reload_system_prompt
 
     prompt_text = system_prompt or _get_and_reload_system_prompt(session_id)
-    agent = _build_memory_review_agent(
-        _build_session_model(session_id),
-        prompt_text,
-        _memory_only_tool_face(),
-        max_turns=max(1, int(max_turns)),
-    )
     prompt = _MEMORY_CONSOLIDATION_PROMPT.replace("{entries_block}", listing)
     invoke = _invoke_memory_review(
-        agent,
+        _build_session_model(session_id),
+        _memory_only_tool_face(),
         session_id,
+        prompt_text,
         [],
         prompt,
         origin_session=origin_session or session_id,
+        max_turns=max(1, int(max_turns)),
     )
     if timeout_s is not None and timeout_s > 0:
         reply = await asyncio.wait_for(invoke, timeout=float(timeout_s))

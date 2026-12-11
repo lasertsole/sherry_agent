@@ -56,9 +56,8 @@ def test_llm_pass_runs_when_due(store: MemoryStore, monkeypatch: pytest.MonkeyPa
     captured: dict[str, object] = {}
 
     monkeypatch.setattr(reviews, "_build_session_model", lambda _sid: object())
-    monkeypatch.setattr(reviews, "_build_memory_review_agent", lambda *a, **k: object())
 
-    async def _invoke(agent, session_id, messages, prompt, **kwargs):
+    async def _invoke(model, tools, session_id, system_prompt, messages, prompt, **kwargs):
         captured["prompt"] = prompt
         captured["session"] = session_id
         return HumanMessage(content="Nothing to consolidate.")

@@ -8,10 +8,10 @@ from langchain_core.tools import BaseTool
 from loguru import logger
 from config.features import BACKGROUND_REVIEW_CONFIG
 from runtime import state_register_mem
+from agent.fork import ForkToolGate
 from .background_scaffold import _build_session_model, _session_tool_face
 from .memory_review import (
     _MEMORY_REVIEW_PROMPT,
-    _build_memory_review_agent,
     _invoke_memory_review,
     _memory_only_tool_face,
     run_memory_consolidation,
@@ -130,20 +130,17 @@ async def _run_session_end_wave(
     """Run one detached review wave under its own derived session key."""
     derived_session_id = f"{session_id}{_SESSION_END_REVIEW_SESSION_SUFFIX}:{wave}"
     try:
-        agent = _build_memory_review_agent(
-            model,
-            system_prompt,
-            tools,
-            allowed_metadata_key="background_review_memory",
-        )
         timeout = max(1.0, float(BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]))
         await asyncio.wait_for(
             _invoke_memory_review(
-                agent,
+                model,
+                tools,
                 derived_session_id,
+                system_prompt,
                 messages,
                 prompt_template,
                 origin_session=session_id,
+                tool_gate=ForkToolGate(allowed_metadata_key="background_review_memory"),
             ),
             timeout=timeout,
         )

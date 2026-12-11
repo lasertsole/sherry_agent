@@ -4,21 +4,13 @@ import asyncio
 import json
 from collections.abc import Sequence
 from typing import Any
-from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
+from agent.fork import DEFAULT_MAX_ITERATIONS, ForkToolGate, fork_agent
 from config.features import SUMMARIZATION
 from runtime import StateKey, state_register_mem
-from runtime.lane import LaneType, lane_slot
 from ._common import _render_discarded_text
-from .background_scaffold import _create_background_review_agent
-
-
-class _CompressionTodoInput(InputAgentState):
-    """Compression-todo graph input: the base messages plus the derived session id."""
-
-    session_id: str
 
 
 # Post-compression todo reconciliation. The Summarization middleware fires this
@@ -164,22 +156,23 @@ async def update_todos_from_compaction(session_id: str, discarded_messages: Sequ
         context = _COMPRESSION_TODO_CONTEXT_TEMPLATE.replace(
             "{discarded_text}", discarded_text
         ).replace("{todos}", json.dumps(todos, ensure_ascii=False, indent=2))
-        async with lane_slot(LaneType.BACKGROUND_REVIEW):
-            agent = await _create_background_review_agent(
-                _COMPRESSION_TODO_PROMPT,
-                allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY,
-                tools=[_build_main_session_todowrite(session_id)],
-            )
-            todo_input: _CompressionTodoInput = {
-                "session_id": derived_session_id,
-                "messages": [HumanMessage(content=context)],
-            }
-            res = await agent.ainvoke(input=todo_input)
-        last = res["messages"][-1]
+        from models import build_main_llm
+
+        result = await fork_agent(
+            mode="light",
+            session_id=derived_session_id,
+            system_prompt=_COMPRESSION_TODO_PROMPT,
+            model=build_main_llm(),
+            tools=[_build_main_session_todowrite(session_id)],
+            tool_gate=ForkToolGate(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY),
+            max_iterations=DEFAULT_MAX_ITERATIONS,
+            lane="background_review",
+            messages=[HumanMessage(content=context)],
+        )
         logger.debug(
-            "compression todo update res: type={} chars={}",
-            type(last).__name__,
-            len(str(getattr(last, "content", ""))),
+            "compression todo update res: mode={} chars={}",
+            result.fork_mode,
+            len(result.result_text or ""),
         )
     except Exception:
         logger.exception("compression todo update failed (fail-open) for {}", session_id)

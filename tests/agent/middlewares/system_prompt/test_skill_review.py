@@ -23,6 +23,7 @@ import pytest
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import HumanMessage
 
+from agent.fork import ForkResult
 from agent.middlewares.system_prompt import core as ce_core
 from agent.middlewares.summarization import background_reviews as review_mod
 from agent.middlewares.summarization.background_reviews import (
@@ -351,18 +352,18 @@ class TestBuildPlanContext:
 # ---------------------------------------------------------------------------
 
 
-class _CapturingAgent:
-    def __init__(self, sink: list[str]) -> None:
-        self._sink = sink
+def _capturing_fork(sink: list[str]):
+    async def _fork(**kwargs):
+        sink.append(kwargs["messages"][-1].content)
+        return ForkResult(
+            session_id=str(kwargs["session_id"]), result_text="extracted", fork_mode="light"
+        )
 
-    async def ainvoke(self, input):
-        self._sink.append(input["messages"][-1].content)
-        return {"messages": [HumanMessage("extracted")]}
+    return _fork
 
 
-class _FailingAgent:
-    async def ainvoke(self, input):
-        raise RuntimeError("llm down")
+async def _failing_fork(**_kwargs):
+    raise RuntimeError("llm down")
 
 
 class TestRunPlanExtraction:
@@ -372,13 +373,10 @@ class TestRunPlanExtraction:
     async def test_injects_plan_context_and_renders_both_parts(self, monkeypatch, prompt_stub):
         prompts: list[str] = []
 
-        async def _create_skill_review_agent(system_prompt):
-            return _CapturingAgent(prompts)
-
         monkeypatch.setattr(
             review_mod, "_build_plan_context", lambda session_id: {"plan_name": "p"}
         )
-        monkeypatch.setattr(review_mod, "_create_skill_review_agent", _create_skill_review_agent)
+        monkeypatch.setattr(review_mod, "fork_agent", _capturing_fork(prompts))
         monkeypatch.setattr(review_mod, "state_register_mem", _FakeStateRegister())
         monkeypatch.setattr(review_mod, "state_register_db", _FakeStateRegister())
 
@@ -393,14 +391,11 @@ class TestRunPlanExtraction:
 
     @pytest.mark.asyncio
     async def test_agent_failure_is_swallowed_and_lock_released(self, monkeypatch, prompt_stub):
-        async def _create_skill_review_agent(system_prompt):
-            return _FailingAgent()
-
         fake_state = _FakeStateRegister()
         monkeypatch.setattr(
             review_mod, "_build_plan_context", lambda session_id: {"plan_name": "p"}
         )
-        monkeypatch.setattr(review_mod, "_create_skill_review_agent", _create_skill_review_agent)
+        monkeypatch.setattr(review_mod, "fork_agent", _failing_fork)
         monkeypatch.setattr(review_mod, "state_register_mem", fake_state)
         fake_db = _FakeStateRegister()
         monkeypatch.setattr(review_mod, "state_register_db", fake_db)
@@ -416,11 +411,8 @@ class TestRunPlanExtraction:
     async def test_no_plan_context_skips_the_agent(self, monkeypatch, prompt_stub):
         prompts: list[str] = []
 
-        async def _create_skill_review_agent(system_prompt):
-            return _CapturingAgent(prompts)
-
         monkeypatch.setattr(review_mod, "_build_plan_context", lambda session_id: {})
-        monkeypatch.setattr(review_mod, "_create_skill_review_agent", _create_skill_review_agent)
+        monkeypatch.setattr(review_mod, "fork_agent", _capturing_fork(prompts))
         monkeypatch.setattr(review_mod, "state_register_mem", _FakeStateRegister())
         monkeypatch.setattr(review_mod, "state_register_db", _FakeStateRegister())
 

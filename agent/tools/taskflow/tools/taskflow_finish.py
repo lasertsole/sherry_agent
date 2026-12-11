@@ -20,7 +20,7 @@ is recorded as ``evidence_unavailable`` — an unverifiable completion must not
 silently pass. A flow with no evidence rows at all still passes.
 """
 
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 from langchain_core.tools import tool
 from loguru import logger
@@ -47,16 +47,19 @@ from ._shared import (
 _PENDING_STATUSES = (StepStatus.READY.value, StepStatus.DISPATCHED.value)
 
 
-async def _goal_satisfaction_gate(flow: dict, phase1_text: str = "") -> str | None:
+async def _goal_satisfaction_gate(
+    flow: dict, phase1_text: str = "", session_id: str = ""
+) -> str | None:
     """``goal_satisfaction``: does the result set satisfy the original goal?
 
     The preceding gates prove the DAG is finished and the evidence is clean;
-    none of them reads the RESULTS against the goal the user stated. This gate asks an
-    auxiliary model that one question, so a flow whose steps all "passed" their
-    own criteria cannot close while the goal is unmet. Opt-in by construction:
-    it runs only when the flow carries a ``description`` (the goal), and it is
-    fail-open — a judge error passes, because a broken judge must never pin a
-    flow open.
+    none of them reads the RESULTS against the goal the user stated. This gate asks a
+    light fork (the unified ``agent/fork.py``: the taskflow model plus a
+    read-only verification tool face) that one question, so a flow whose steps
+    all "passed" their own criteria cannot close while the goal is unmet.
+    Opt-in by construction: it runs only when the flow carries a
+    ``description`` (the goal), and it is fail-open — a judge error passes,
+    because a broken judge must never pin a flow open.
 
     ``phase1_text`` carries Gate C Phase 1's ledger reconciliation result so
     this judge (the absorbed Gate E) can weigh verified facts instead of
@@ -109,19 +112,39 @@ async def _goal_satisfaction_gate(flow: dict, phase1_text: str = "") -> str | No
         # Imported at call time (like the other decision-model call sites): the
         # constructor seam stays patchable and no model client is built at import.
         # lazy re-export resolved through models/__init__.__getattr__
+        from agent.fork import ForkToolGate, fork_agent
         from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
-        llm = build_taskflow_llm(temperature=0)
-        response = await llm.ainvoke(
-            [
-                {"role": "system", "content": _GOAL_GATE_SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ]
+        # The fork's middleware require a non-empty state identity. A finish
+        # call normally carries the caller's session; a direct gate call (tests,
+        # internal) falls back to a flow-scoped key, cleared afterwards so the
+        # guardrail/iteration state cannot accumulate.
+        run_session_id = session_id or f"taskflow-gate-c2:{flow.get('flow_id') or 'flow'}"
+        result = await fork_agent(
+            mode="light",
+            session_id=run_session_id,
+            system_prompt=_GOAL_GATE_SYSTEM_PROMPT,
+            task=prompt,
+            model=build_taskflow_llm(temperature=0),
+            tools=_gate_c_phase2_tool_face(),
+            tool_gate=ForkToolGate(allowed_tool_names=set(_GATE_C_PHASE2_TOOL_NAMES)),
+            max_iterations=10,
+            lane="background_review",
         )
-        raw = str(response.content if hasattr(response, "content") else response).strip()
+        raw = str(result.result_text or "").strip()
     except Exception as exc:  # noqa: BLE001 - fail-open boundary of this gate
         logger.warning("Gate C Phase 2 skipped (judge error, failing open): {}", exc)
         return None
+    finally:
+        if not session_id:
+            try:
+                from runtime import state_register_mem
+
+                state_register_mem.clear_session(
+                    f"taskflow-gate-c2:{flow.get('flow_id') or 'flow'}"
+                )
+            except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
+                logger.debug("Gate C Phase 2: state cleanup skipped: {}", exc)
 
     upper = raw.upper()
     if "GOAL_NOT_MET" in upper:
@@ -140,10 +163,34 @@ _GOAL_GATE_SYSTEM_PROMPT = (
     "You also see Phase 1 fact-check results — use them to ground your judgment: "
     "a verified contradiction is decisive, while advisory warnings (chain gaps, "
     "unverified claims, unexpected changes) are context, not automatic failures. "
-    "Be strict about missing deliverables, but do not invent requirements that were "
-    "never asked for. Answer with exactly one line: 'GOAL_MET: <reason>' or "
-    "'GOAL_NOT_MET: <what is missing>'."
+    "You may read files and run verification commands to check a claim before "
+    "judging. Be strict about missing deliverables, but do not invent requirements "
+    "that were never asked for. Answer with exactly one line: 'GOAL_MET: <reason>' "
+    "or 'GOAL_NOT_MET: <what is missing>'."
 )
+
+#: The read-only verification face the Phase 2 judgment may execute. Terminal is
+#: included so the judge can re-run the flow's own verification; every checked
+#: call still passes ToolGuardrails, and the iteration budget is small (10).
+_GATE_C_PHASE2_TOOL_NAMES = (
+    "read_file",
+    "search_files",
+    "terminal",
+    "explore",
+    "callers",
+    "callees",
+    "impact",
+    "path",
+)
+
+
+def _gate_c_phase2_tool_face() -> list[Any]:
+    """The Phase 2 fork's tool list, in the main face's order."""
+    from agent import get_agent_tools
+
+    return [
+        tool for tool in get_agent_tools() if getattr(tool, "name", "") in _GATE_C_PHASE2_TOOL_NAMES
+    ]
 
 
 class _EvidenceReconciliationOutcome(NamedTuple):
@@ -156,7 +203,7 @@ class _EvidenceReconciliationOutcome(NamedTuple):
 
 
 async def _evidence_reconciliation_gate(
-    flow: dict, steps: list[dict]
+    flow: dict, steps: list[dict], session_id: str = ""
 ) -> _EvidenceReconciliationOutcome:
     """Reconcile handoff claims against evidence, then check evidence state.
 
@@ -316,7 +363,7 @@ async def _evidence_reconciliation_gate(
         phase1_lines.append(f"  - contradiction: {contradiction}")
     for claim in unverified[:3]:
         phase1_lines.append(f"  - unverified: {claim}")
-    goal_error = await _goal_satisfaction_gate(flow, "\n".join(phase1_lines))
+    goal_error = await _goal_satisfaction_gate(flow, "\n".join(phase1_lines), session_id=session_id)
     if goal_error is not None:
         return _EvidenceReconciliationOutcome(error=goal_error)
     return _EvidenceReconciliationOutcome()
@@ -555,7 +602,7 @@ async def taskflow_finish(
     # ledger; Phase 2 (the absorbed goal judge) runs inside it, grounded in
     # Phase 1's facts. An unreadable ledger is recorded on the flow and rejects;
     # a merely empty one passes (nothing contradicted the completion).
-    evidence_outcome = await _evidence_reconciliation_gate(flow, steps)
+    evidence_outcome = await _evidence_reconciliation_gate(flow, steps, session_id=session_id)
     if evidence_outcome.unavailable:
         state["evidence_unavailable"] = evidence_outcome.unavailable
     else:

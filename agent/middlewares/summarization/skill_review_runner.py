@@ -7,11 +7,11 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any
-from langchain.agents import create_agent
 from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
+from agent.fork import DEFAULT_MAX_ITERATIONS, fork_agent
 from config.features import BACKGROUND_REVIEW_CONFIG
 from runtime import StateKey, state_register_db, state_register_mem
 from runtime.lane import LaneType, lane_slot
@@ -25,10 +25,8 @@ from .skill_review import (
 )
 from ._common import _msg_to_text
 from .background_scaffold import (
-    StateSchema,
     _BACKGROUND_REVIEW_TASKS,
     _SKILL_REVIEW_LOCK_KEY,
-    _get_iteration_budget,
 )
 from .handoff_tree import _build_plan_context, _compact_aggregate
 from .ptc_compile import _compile_ptc_scripts
@@ -277,36 +275,6 @@ def _detect_todo_all_complete(session_id: str) -> bool:
     return _plan_snapshot_hash(todos) != stored
 
 
-async def _create_skill_review_agent(system_prompt: str):
-    """The skill-review fork: auxiliary model, explicit skill tool binding.
-
-    NOT ``_create_background_review_agent``: the memory review keeps the main model (it reads
-    a conversation), while this pass consumes structured plan evidence and runs
-    a template-driven skill review — the same shape the step / completion judges
-    already run on the auxiliary model, at a fraction of the cost and with no
-    chance of crowding the main window. The system prompt is kept: the skills
-    index in it decides patch-vs-create.
-
-    The tool face is bound to exactly the skill tools the prompt drives. This
-    pass must not write knowledge or facts: those outputs were retired from the
-    plan-completion path, and the bound list is the barrier.
-    """
-    from agent.middlewares import ToolCallNormalize, ToolGuardrails
-    from models import build_auxiliary_llm
-
-    return create_agent(
-        model=build_auxiliary_llm(temperature=0),
-        state_schema=StateSchema,
-        system_prompt=system_prompt,
-        middleware=[
-            ToolCallNormalize(),
-            ToolGuardrails(),
-            _get_iteration_budget(),
-        ],
-        tools=_skill_review_tool_face(),
-    )
-
-
 #: The skill tools the skill-review pass drives. Knowledge and memory are
 #: deliberately absent: this pass only updates the skill library.
 _SKILL_REVIEW_TOOL_NAMES = ("skill_list", "skill_view", "skill_manage")
@@ -484,6 +452,7 @@ async def _run_skill_review(session_id: str) -> None:
             reset_current_write_origin,
             set_current_write_origin,
         )
+        from models import build_auxiliary_llm
 
         context = _build_plan_context(session_id)
         if not context:
@@ -528,19 +497,23 @@ async def _run_skill_review(session_id: str) -> None:
             prompt = _SKILL_REVIEW_PROMPT.replace(
                 "{plan_context}", json.dumps(prompt_context, ensure_ascii=False, indent=2)
             )
-            async with lane_slot(LaneType.BACKGROUND_REVIEW):
-                agent = await _create_skill_review_agent(system_prompt)
-                token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
-                try:
-                    review_input: _SkillReviewInput = {
-                        "session_id": session_id,
-                        "messages": [HumanMessage(content=prompt)],
-                    }
-                    res = await agent.ainvoke(input=review_input)
-                finally:
-                    reset_current_write_origin(token)
+            token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
+            try:
+                result = await fork_agent(
+                    mode="light",
+                    session_id=session_id,
+                    system_prompt=system_prompt,
+                    model=build_auxiliary_llm(temperature=0),
+                    tools=_skill_review_tool_face(),
+                    tool_gate=None,
+                    max_iterations=DEFAULT_MAX_ITERATIONS,
+                    lane="background_review",
+                    messages=[HumanMessage(content=prompt)],
+                )
+                text = result.result_text
+            finally:
+                reset_current_write_origin(token)
 
-            text = _last_ai_text(res)
             logger.debug("skill review attempt {}/{} result_len={}", attempt, attempts, len(text))
             after = snapshot_auto_skills()
             judgement = await judge_skill_update(

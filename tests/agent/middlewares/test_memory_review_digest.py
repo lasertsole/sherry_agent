@@ -23,6 +23,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
 import agent.middlewares.summarization.background_reviews as review_mod
+from agent.fork import ForkResult, ForkToolGate
 from agent.middlewares.summarization.digest import (
     DIGEST_ASSISTANT_MAX,
     DIGEST_TAIL,
@@ -146,25 +147,25 @@ def test_the_folded_input_is_far_smaller_than_the_raw_history():
 # ── the review's own wiring ────────────────────────────────────────────────
 
 
-def _descriptor(monkeypatch, config):
-    """Patch the seam: a published model descriptor + a fake create_agent."""
+def _descriptor(monkeypatch, config, tools: list | None = None):
+    """Patch the seam: a published model descriptor + the process tool face."""
     monkeypatch.setattr(
         "agent.middlewares.thinking_control.core.current_session_model_config",
         lambda session_id: config,
     )
     calls: dict = {}
 
-    def _create_agent(**kwargs):
+    def _build_agent(**kwargs):
         calls["agent_kwargs"] = kwargs
         return object()
 
-    monkeypatch.setattr(review_mod, "create_agent", _create_agent)
-    monkeypatch.setattr("agent.get_agent_tools", lambda: [])
+    monkeypatch.setattr("agent.fork.create_agent", _build_agent)
+    monkeypatch.setattr("agent.get_agent_tools", lambda: list(tools or []))
     return calls
 
 
 @pytest.mark.asyncio
-async def test_the_review_agent_rebuilds_the_turns_model_config(monkeypatch):
+async def test_the_review_model_rebuilds_the_turns_config(monkeypatch):
     """Cache-warm: the same provider/model/thinking/temperature = same body."""
     import models
 
@@ -175,7 +176,7 @@ async def test_the_review_agent_rebuilds_the_turns_model_config(monkeypatch):
         "build_main_llm_for_profile",
         lambda **kwargs: profile_kwargs.update(kwargs) or sentinel,
     )
-    calls = _descriptor(
+    _descriptor(
         monkeypatch,
         {
             "override": {"provider": "openai", "model": "gpt-x", "api_key": "k", "base_url": "u"},
@@ -184,8 +185,9 @@ async def test_the_review_agent_rebuilds_the_turns_model_config(monkeypatch):
         },
     )
 
-    await review_mod._create_memory_review_agent("sess-x", "sys")
+    built = review_mod._build_session_model("sess-x")
 
+    assert built is sentinel
     assert profile_kwargs == {
         "provider": "openai",
         "model": "gpt-x",
@@ -195,12 +197,10 @@ async def test_the_review_agent_rebuilds_the_turns_model_config(monkeypatch):
         "custom_mapping": None,
         "thinking_level": "high",
     }
-    assert calls["agent_kwargs"]["model"] is sentinel
-    assert calls["agent_kwargs"]["system_prompt"] == "sys"
 
 
 @pytest.mark.asyncio
-async def test_the_review_agent_rebuilds_the_env_default_config(monkeypatch):
+async def test_the_review_model_rebuilds_the_env_default_config(monkeypatch):
     """A session with no model override still carries thinking/temperature."""
     import models
 
@@ -209,33 +209,31 @@ async def test_the_review_agent_rebuilds_the_env_default_config(monkeypatch):
     monkeypatch.setattr(
         models, "build_main_llm", lambda **kwargs: env_kwargs.update(kwargs) or sentinel
     )
-    calls = _descriptor(
+    _descriptor(
         monkeypatch,
         {"override": None, "thinking_kwargs": {"thinking": False}, "temperature": 0.8},
     )
 
-    await review_mod._create_memory_review_agent("sess-y", "sys")
+    built = review_mod._build_session_model("sess-y")
 
+    assert built is sentinel
     assert env_kwargs == {"temperature": 0.8, "custom_mapping": None, "thinking": False}
-    assert calls["agent_kwargs"]["model"] is sentinel
 
 
 @pytest.mark.asyncio
-async def test_the_review_agent_without_a_descriptor_builds_the_env_default(monkeypatch):
+async def test_the_review_model_without_a_descriptor_builds_the_env_default(monkeypatch):
     """No main-chain call yet in this process: plain env-default model."""
     import models
 
     sentinel = object()
     monkeypatch.setattr(models, "build_main_llm", lambda *args, **kwargs: sentinel)
-    calls = _descriptor(monkeypatch, None)
+    _descriptor(monkeypatch, None)
 
-    await review_mod._create_memory_review_agent("sess-z", "sys")
-
-    assert calls["agent_kwargs"]["model"] is sentinel
+    assert review_mod._build_session_model("sess-z") is sentinel
 
 
 @pytest.mark.asyncio
-async def test_the_review_agent_binds_the_process_wide_tool_face(monkeypatch):
+async def test_the_review_binds_the_process_wide_tool_face(monkeypatch):
     """The tool block is part of the cached prefix: same tools, same order."""
     import models
 
@@ -244,16 +242,34 @@ async def test_the_review_agent_binds_the_process_wide_tool_face(monkeypatch):
             self.name = name
 
     monkeypatch.setattr(models, "build_main_llm", lambda *args, **kwargs: object())
-    calls = _descriptor(monkeypatch, None)
-    monkeypatch.setattr(
-        "agent.get_agent_tools",
-        lambda: [_Tool("a"), _Tool("b"), _Tool("c")],
-    )
+    _descriptor(monkeypatch, None, tools=[_Tool("a"), _Tool("b"), _Tool("c")])
 
-    await review_mod._create_memory_review_agent("sess-t", "sys")
-
-    names = [tool.name for tool in calls["agent_kwargs"]["tools"]]
+    names = [tool.name for tool in review_mod._session_tool_face("sess-t")]
     assert names == ["a", "b", "c"], "the process-wide face, in the same order"
+
+
+@pytest.mark.asyncio
+async def test_the_review_fork_receives_the_rebuilt_model_face_and_prompt(monkeypatch):
+    """The construction that used to live in ``_create_memory_review_agent``."""
+    import models
+
+    sentinel = object()
+    monkeypatch.setattr(models, "build_main_llm", lambda *args, **kwargs: sentinel)
+    _descriptor(monkeypatch, None, tools=[])
+    captured: dict = {}
+
+    async def _fork(**kwargs):
+        captured.update(kwargs)
+        return ForkResult(session_id="sess-w", result_text="ok", fork_mode="light")
+
+    monkeypatch.setattr(review_mod, "fork_agent", _fork)
+
+    await review_mod._execute_memory_review("sess-w", "sys", [HumanMessage("hi")])
+
+    assert captured["model"] is sentinel
+    assert captured["system_prompt"] == "sys"
+    assert captured["max_iterations"] == 90
+    assert isinstance(captured["tool_gate"], ForkToolGate)
 
 
 @pytest.mark.asyncio
@@ -339,12 +355,12 @@ def test_the_background_review_gate_refuses_the_skill_tools():
             self.name = name
             self.metadata = metadata or {}
 
-    gate = review_mod._BackgroundReviewLimitTool()
+    gate = ForkToolGate()
     from agent.tools.memory import build_memory_tool
 
-    assert gate._is_allowed(build_memory_tool()) is True
+    assert gate._is_allowed(build_memory_tool(), "memory") is True
     for name in ("skill_manage", "skill_list", "skill_view"):
-        assert gate._is_allowed(_Tool(name)) is False, name
+        assert gate._is_allowed(_Tool(name), name) is False, name
 
 
 @pytest.mark.asyncio
@@ -352,15 +368,11 @@ async def test_cache_warm_sends_the_discarded_messages_verbatim(monkeypatch):
     """The default: the slice IS the main model's prefix, so it goes as-is."""
     captured: dict = {}
 
-    class _CapturingAgent:
-        async def ainvoke(self, input: dict, config=None) -> dict:  # noqa: ARG002
-            captured["messages"] = list(input["messages"])
-            return {"messages": [AIMessage(content="ok")]}
+    async def _fork(**kwargs):
+        captured["messages"] = list(kwargs["messages"])
+        return ForkResult(session_id="", result_text="ok", fork_mode="light")
 
-    async def _factory(session_id: str, system_prompt: str) -> _CapturingAgent:
-        return _CapturingAgent()
-
-    monkeypatch.setattr(review_mod, "_create_memory_review_agent", _factory)
+    monkeypatch.setattr(review_mod, "fork_agent", _fork)
     monkeypatch.setitem(review_mod.BACKGROUND_REVIEW_CONFIG, "memory_review_mode", "cache_warm")
     discarded = _history(50)
 
@@ -376,15 +388,11 @@ async def test_cache_warm_sends_the_discarded_messages_verbatim(monkeypatch):
 async def test_the_digest_mode_folds_the_history_before_the_agent(monkeypatch):
     captured: dict = {}
 
-    class _CapturingAgent:
-        async def ainvoke(self, input: dict, config=None) -> dict:  # noqa: ARG002
-            captured["messages"] = list(input["messages"])
-            return {"messages": [AIMessage(content="ok")]}
+    async def _fork(**kwargs):
+        captured["messages"] = list(kwargs["messages"])
+        return ForkResult(session_id="", result_text="ok", fork_mode="light")
 
-    async def _factory(session_id: str, system_prompt: str) -> _CapturingAgent:
-        return _CapturingAgent()
-
-    monkeypatch.setattr(review_mod, "_create_memory_review_agent", _factory)
+    monkeypatch.setattr(review_mod, "fork_agent", _fork)
     monkeypatch.setitem(review_mod.BACKGROUND_REVIEW_CONFIG, "memory_review_mode", "digest")
     session_id = "mr-" + uuid.uuid4().hex[:8]
 

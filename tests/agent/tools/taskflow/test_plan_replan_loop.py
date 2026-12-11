@@ -4,9 +4,11 @@ from __future__ import annotations
 from agent.tools.taskflow.tools._shared import tool_coroutine
 
 import json
-from types import SimpleNamespace
 
 import pytest
+from pydantic import PrivateAttr
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
@@ -24,16 +26,29 @@ pytestmark = [pytest.mark.unit]
 _SESSION = "sess-loop"
 
 
-class _FakeLLM:
-    """One-shot planner: ``ainvoke`` returns a scripted answer."""
+class _FakeLLM(GenericFakeChatModel):
+    """Scripted chat model: one answer per call, with prompt capture.
+
+    The gate now runs the taskflow model inside a light fork (``create_agent``),
+    so the fake must be a real chat model: it skips tool binding (scripted
+    answers only) and records every prompt for assertions.
+    """
+
+    _prompts: list[list] = PrivateAttr(default_factory=list)
 
     def __init__(self, answer: str) -> None:
-        self.answer = answer
-        self.prompts: list[list[dict]] = []
+        super().__init__(messages=iter([AIMessage(content=answer) for _ in range(64)]))
 
-    async def ainvoke(self, messages, **_kwargs):
-        self.prompts.append(messages)
-        return SimpleNamespace(content=self.answer)
+    @property
+    def prompts(self) -> list[list]:
+        return self._prompts
+
+    def bind_tools(self, tools, **kwargs):  # type: ignore[override]
+        return self
+
+    async def ainvoke(self, messages, config=None, **kwargs):
+        self._prompts.append(messages)
+        return await super().ainvoke(messages, config=config, **kwargs)
 
 
 @pytest.fixture()
@@ -387,7 +402,8 @@ async def test_goal_gate_injects_phase1_facts_into_the_prompt(planner):
     )
 
     assert await finish_mod._goal_satisfaction_gate(_flow_with_results(), phase1) is None
-    user_prompt = llm.prompts[-1][-1]["content"]
+    # The fork's graph sends a message list; the last entry is the user prompt.
+    user_prompt = str(llm.prompts[-1][-1].content)
     assert "Fact-Check Results (Phase 1)" in user_prompt
     assert "Evidence rows: 2" in user_prompt
     assert "given the verified facts above" in user_prompt

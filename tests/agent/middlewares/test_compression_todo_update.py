@@ -10,7 +10,7 @@ Covers:
 - fail-open behavior (runner errors never reach the compression result and
   always release the lock),
 - prompt content (discarded slice + current todos + replacement rules),
-- ``_BackgroundReviewLimitTool(allowed_metadata_key=...)`` metadata gate (and the legacy
+- ``ForkToolGate(allowed_metadata_key=...)`` metadata gate (and the legacy
   ``nudge`` metadata rule non-regression),
 - full-fork isolation (derived session key, main-session-bound ``todo``
   shim, no checkpointer / message leakage).
@@ -37,12 +37,12 @@ from langgraph.prebuilt.tool_node import InjectedState
 from pydantic import BaseModel
 
 import agent.middlewares.summarization.background_reviews as review_mod
+from agent.fork import ForkResult, ForkToolGate
 from agent.middlewares.summarization.background_reviews import (
     _COMPRESSION_TODO_LOCK_KEY,
     _COMPRESSION_TODO_METADATA_KEY,
     _COMPRESSION_TODO_SESSION_SUFFIX,
     _COMPRESSION_TODO_TASKS,
-    _BackgroundReviewLimitTool,
     schedule_compression_todo_update,
     update_todos_from_compaction,
 )
@@ -309,20 +309,14 @@ class TestReentrancyLock:
         started = asyncio.Event()
         release = asyncio.Event()
 
-        class _BlockingAgent:
-            async def ainvoke(self, input: Any) -> dict:  # noqa: ARG002
-                started.set()
-                await release.wait()
-                return {"messages": [AIMessage("ok")]}
+        async def _fork(**kwargs: Any) -> ForkResult:
+            started.set()
+            await release.wait()
+            return ForkResult(
+                session_id=str(kwargs["session_id"]), result_text="ok", fork_mode="light"
+            )
 
-        async def _create(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
-            return _BlockingAgent()
-
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _create)
+        monkeypatch.setattr(review_mod, "fork_agent", _fork)
         _patch_todos(monkeypatch, [{"content": "ship", "status": "pending"}])
 
         assert schedule_compression_todo_update("sess-reentry", [HumanMessage("a")]) is True
@@ -501,18 +495,19 @@ class TestUpdateTodosFromCompaction:
     ) -> None:
         captured_system: list[str] = []
         captured_kwargs: list[dict] = []
-        agent = _CapturingAgent()
+        captured_messages: list[list] = []
 
-        async def _create(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
-            captured_system.append(system_prompt)
-            captured_kwargs.append({"allowed_metadata_key": allowed_metadata_key, "tools": tools})
-            return agent
+        async def _fork(**kwargs: Any) -> ForkResult:
+            captured_system.append(str(kwargs["system_prompt"]))
+            captured_kwargs.append(
+                {"tool_gate": kwargs.get("tool_gate"), "tools": kwargs.get("tools")}
+            )
+            captured_messages.append(list(kwargs["messages"]))
+            return ForkResult(
+                session_id=str(kwargs["session_id"]), result_text="ok", fork_mode="light"
+            )
 
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _create)
+        monkeypatch.setattr(review_mod, "fork_agent", _fork)
         todos = [
             {
                 "content": "ship feature",
@@ -534,7 +529,7 @@ class TestUpdateTodosFromCompaction:
 
         assert captured_system
         system_prompt = captured_system[0]
-        human_content = agent.inputs[0]["messages"][-1].content
+        human_content = captured_messages[0][-1].content
         combined = f"{system_prompt}\n{human_content}"
 
         assert "ship feature" in combined
@@ -548,7 +543,9 @@ class TestUpdateTodosFromCompaction:
         assert "ACTUAL progress" in combined
         assert "completed" in combined
         assert "cancelled" in combined
-        assert captured_kwargs[0]["allowed_metadata_key"] == _COMPRESSION_TODO_METADATA_KEY
+        gate = captured_kwargs[0]["tool_gate"]
+        assert isinstance(gate, ForkToolGate)
+        assert gate._allowed_metadata_key == _COMPRESSION_TODO_METADATA_KEY
         fork_tools = captured_kwargs[0]["tools"]
         assert [t.name for t in fork_tools] == ["todo"]
         assert fork_tools[0].metadata.get("todo_update") is True
@@ -559,17 +556,16 @@ class TestUpdateTodosFromCompaction:
         self, monkeypatch: pytest.MonkeyPatch, fake_nudge_state: _FakeStateRegister
     ) -> None:
         captured_system: list[str] = []
-        agent = _CapturingAgent()
+        captured_messages: list[list] = []
 
-        async def _create(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
-            captured_system.append(system_prompt)
-            return agent
+        async def _fork(**kwargs: Any) -> ForkResult:
+            captured_system.append(str(kwargs["system_prompt"]))
+            captured_messages.append(list(kwargs["messages"]))
+            return ForkResult(
+                session_id=str(kwargs["session_id"]), result_text="ok", fork_mode="light"
+            )
 
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _create)
+        monkeypatch.setattr(review_mod, "fork_agent", _fork)
         ref = "workspace/sessions/sess-prompt/plans/scoped.md"
         _patch_todos(
             monkeypatch,
@@ -578,21 +574,17 @@ class TestUpdateTodosFromCompaction:
 
         await update_todos_from_compaction("sess-prompt", [HumanMessage("done")])
 
-        combined = f"{captured_system[0]}\n{agent.inputs[0]['messages'][-1].content}"
+        combined = f"{captured_system[0]}\n{captured_messages[0][-1].content}"
         assert ref in combined
 
     @pytest.mark.asyncio
     async def test_agent_error_is_swallowed_and_lock_released(
         self, monkeypatch: pytest.MonkeyPatch, fake_nudge_state: _FakeStateRegister
     ) -> None:
-        async def _boom(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
+        async def _boom(**_kwargs: Any) -> ForkResult:
             raise RuntimeError("llm down")
 
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _boom)
+        monkeypatch.setattr(review_mod, "fork_agent", _boom)
         _patch_todos(monkeypatch, [{"content": "ship", "status": "pending"}])
 
         await update_todos_from_compaction("sess-fail", [HumanMessage("hello")])
@@ -605,15 +597,11 @@ class TestUpdateTodosFromCompaction:
     ) -> None:
         called: list[str] = []
 
-        async def _create(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
+        async def _fork(**_kwargs: Any) -> ForkResult:
             called.append("create")
-            return _CapturingAgent()
+            return ForkResult(session_id="", result_text="ok", fork_mode="light")
 
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _create)
+        monkeypatch.setattr(review_mod, "fork_agent", _fork)
         _patch_todos(monkeypatch, [])
 
         await update_todos_from_compaction("sess-empty", [HumanMessage("hello")])
@@ -627,14 +615,10 @@ class TestCompressionResultUnaffectedByTodoFailure:
     async def test_failing_todo_agent_never_breaks_compression(
         self, monkeypatch: pytest.MonkeyPatch, fake_nudge_state: _FakeStateRegister, sid: str
     ) -> None:
-        async def _boom(
-            system_prompt: str,
-            allowed_metadata_key: str | None = None,
-            tools: list | None = None,
-        ) -> Any:
+        async def _boom(**_kwargs: Any) -> ForkResult:
             raise RuntimeError("llm down")
 
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", _boom)
+        monkeypatch.setattr(review_mod, "fork_agent", _boom)
         _patch_todos(monkeypatch, [{"content": "ship", "status": "pending"}])
 
         messages = _large_history()
@@ -649,7 +633,7 @@ class TestCompressionResultUnaffectedByTodoFailure:
 
 
 # ---------------------------------------------------------------------------
-# _BackgroundReviewLimitTool metadata-key gate
+# ForkToolGate metadata-key gate
 # ---------------------------------------------------------------------------
 
 
@@ -677,7 +661,7 @@ class TestBackgroundReviewLimitToolMetadataKey:
     @pytest.mark.asyncio
     async def test_real_todo_passes_the_gate(self) -> None:
         tools = {t.name: t for t in build_todolist_tools()}
-        gate = _BackgroundReviewLimitTool(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
+        gate = ForkToolGate(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
         handled: list[str] = []
 
         async def handler(request: Any) -> ToolMessage:
@@ -692,7 +676,7 @@ class TestBackgroundReviewLimitToolMetadataKey:
 
     @pytest.mark.asyncio
     async def test_untagged_and_wrongly_tagged_tools_are_denied(self) -> None:
-        gate = _BackgroundReviewLimitTool(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
+        gate = ForkToolGate(allowed_metadata_key=_COMPRESSION_TODO_METADATA_KEY)
         handled: list[str] = []
 
         async def handler(request: Any) -> ToolMessage:
@@ -715,7 +699,7 @@ class TestBackgroundReviewLimitToolMetadataKey:
 
     @pytest.mark.asyncio
     async def test_nudge_metadata_rule_unchanged_when_no_key(self) -> None:
-        gate = _BackgroundReviewLimitTool()
+        gate = ForkToolGate()
         handled: list[str] = []
 
         async def handler(request: Any) -> ToolMessage:
@@ -735,16 +719,13 @@ class TestBackgroundReviewLimitToolMetadataKey:
 
     def test_is_background_review_allowed_static_metadata_rule(self) -> None:
         assert (
-            _BackgroundReviewLimitTool._is_background_review_allowed(
+            ForkToolGate._is_background_review_allowed(
                 SimpleNamespace(metadata={"background_review": True})
             )
             is True
         )
-        assert (
-            _BackgroundReviewLimitTool._is_background_review_allowed(SimpleNamespace(metadata={}))
-            is False
-        )
-        assert _BackgroundReviewLimitTool._is_background_review_allowed(None) is False
+        assert ForkToolGate._is_background_review_allowed(SimpleNamespace(metadata={})) is False
+        assert ForkToolGate._is_background_review_allowed(None) is False
 
 
 # ---------------------------------------------------------------------------

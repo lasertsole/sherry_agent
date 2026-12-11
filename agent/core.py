@@ -311,8 +311,8 @@ async def _build_graph(
     )
 
     # ``main_llm.bind`` is typed as a binding-or-runnable union; ``create_agent``
-    # takes the chat model (its runtime contract) — same seam as
-    # ``background_scaffold._create_background_review_agent``.
+    # takes the chat model (its runtime contract) — same seam as the fork
+    # builder in ``agent/fork.py``.
     bound_model = cast("BaseChatModel", main_llm.bind(temperature=temperature))
     compiled = create_agent(
         model=bound_model,

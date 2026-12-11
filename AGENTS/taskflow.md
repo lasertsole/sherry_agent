@@ -107,7 +107,12 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       is rejected and the reason is recorded in the flow state as
       `evidence_unavailable` (an empty-but-readable ledger still passes). Then
       ``evidence_reconciliation Phase 2``'s goal judge (only for a flow with a description and
-      at least EVIDENCE_RECONCILIATION["min_steps"] = 3 steps)
+      at least EVIDENCE_RECONCILIATION["min_steps"] = 3 steps): a light fork
+      (`agent/fork.py::fork_agent`, the taskflow model + a read-only
+      verification face — read_file / search_files / terminal / code-intel —
+      gated by `ForkToolGate`, 10 iterations, BACKGROUND_REVIEW lane) so the
+      verdict can check a claim instead of judging a text summary alone; any
+      judge error still fails open
     · TaskFlow state-machine guards — `validate_steps_list` refuses a
       `depends_on` CYCLE at create/update time (depth-first over the
       already-validated id graph, so an A→B→A plan cannot pin a flow until the

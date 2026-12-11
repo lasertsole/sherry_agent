@@ -13,6 +13,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 import agent.middlewares.summarization.background_reviews as review_mod
 import agent.tools.memory as memory_module
+from agent.fork import ForkToolGate
 from agent.tools.memory import MemoryStore
 from config.features import BACKGROUND_REVIEW_CONFIG
 
@@ -333,20 +334,28 @@ async def test_failed_first_wave_keeps_the_captured_prompt_for_wave_two(
 async def test_wave_uses_a_derived_session_key_and_clears_it(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    built: list[dict[str, Any]] = []
     register = _FakeRegister()
-
-    def _build(*args, **kwargs):
-        built.append({"args": args, "kwargs": kwargs})
-        return _FakeAgent([], 1)
 
     seen: dict[str, Any] = {}
 
-    async def _invoke(_agent, _session_id, _messages, _prompt, *, origin_session=None):
+    async def _invoke(
+        _model,
+        _tools,
+        session_id,
+        _system_prompt,
+        _messages,
+        _prompt,
+        *,
+        origin_session=None,
+        tool_gate=None,
+        max_turns=90,
+    ):
+        seen["session_id"] = session_id
         seen["origin_session"] = origin_session
+        seen["tool_gate"] = tool_gate
+        seen["max_turns"] = max_turns
         return AIMessage(content="ok")
 
-    monkeypatch.setattr(review_mod, "_build_memory_review_agent", _build)
     monkeypatch.setattr(review_mod, "_invoke_memory_review", _invoke)
     monkeypatch.setattr(review_mod, "state_register_mem", register)
 
@@ -361,7 +370,10 @@ async def test_wave_uses_a_derived_session_key_and_clears_it(
     )
 
     assert ok is True
-    assert built[0]["kwargs"]["allowed_metadata_key"] == "background_review_memory"
+    assert seen["session_id"] == "sess-derived::session-end-salvage:1"
+    gate = seen["tool_gate"]
+    assert isinstance(gate, ForkToolGate)
+    assert gate._allowed_metadata_key == "background_review_memory"
     assert seen["origin_session"] == "sess-derived"
     assert register.cleared == ["sess-derived::session-end-salvage:1"]
 
@@ -381,16 +393,24 @@ async def test_run_session_end_salvage_writes_both_waves_to_memory(
     calls: list[dict[str, Any]] = []
     wave_number = {"value": 0}
 
-    def _build(*args, **kwargs):
+    async def _invoke(
+        _model,
+        _tools,
+        _session_id,
+        _system_prompt,
+        _messages,
+        _prompt,
+        *,
+        origin_session=None,
+        tool_gate=None,
+        max_turns=90,
+    ):
         wave_number["value"] += 1
-        return _FakeAgent(calls, wave_number["value"])
-
-    async def _invoke(agent, _session_id, messages, _prompt, *, origin_session=None):
         wave = wave_number["value"]
+        calls.append({"wave": wave})
         memory_module.memory_store.add("user", f"wave-{wave}-fact", origin_session=origin_session)
-        return await agent.ainvoke({})
+        return AIMessage(content=f"wave-{wave}")
 
-    monkeypatch.setattr(review_mod, "_build_memory_review_agent", _build)
     monkeypatch.setattr(review_mod, "_invoke_memory_review", _invoke)
     monkeypatch.setattr(
         review_mod,
