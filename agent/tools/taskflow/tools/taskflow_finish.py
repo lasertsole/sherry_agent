@@ -130,6 +130,7 @@ async def _goal_satisfaction_gate(
             tool_gate=ForkToolGate(allowed_tool_names=set(_GATE_C_PHASE2_TOOL_NAMES)),
             max_iterations=10,
             lane="background_review",
+            sandbox=True,
         )
         raw = str(result.result_text or "").strip()
     except Exception as exc:  # noqa: BLE001 - fail-open boundary of this gate

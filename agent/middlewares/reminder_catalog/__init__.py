@@ -12,6 +12,7 @@ registers keeps working exactly as before.
 from .core import (
     ReminderChannel as ReminderChannel,
     ReminderSource as ReminderSource,
+    always_active as always_active,
     clear_session as clear_session,
     register as register,
     registered_sources as registered_sources,
@@ -19,7 +20,8 @@ from .core import (
 )
 from .dynamic import (
     DynamicReminderMiddleware as DynamicReminderMiddleware,
-    capture_reminder_snapshot as capture_reminder_snapshot,
+    build_reminder_snapshot as build_reminder_snapshot,
+    commit_reminder_snapshot as commit_reminder_snapshot,
     reset_session as reset_session,
 )
 from .sources import register_default_sources as _register_default_sources
@@ -28,9 +30,11 @@ _register_default_sources()
 
 __all__ = [
     "DynamicReminderMiddleware",
-    "capture_reminder_snapshot",
+    "build_reminder_snapshot",
+    "commit_reminder_snapshot",
     "ReminderChannel",
     "ReminderSource",
+    "always_active",
     "clear_session",
     "register",
     "registered_sources",

@@ -88,6 +88,12 @@ def _build_todo_block(session_id: str) -> str:
         todos = _read_todos_sync(session_id)
         if not todos:
             return ""
+        # A finished plan is not "your working plan" any more. The DB rows stay
+        # for skill review / VERIFY bookkeeping, but advertising a completed
+        # list every turn (and after every compression) makes the model re-read
+        # and sometimes re-open it. Render nothing once every todo is terminal.
+        if all(todo.get("status") in {"completed", "cancelled"} for todo in todos):
+            return ""
         # The approved plan's INTENT rides with the working plan: without this,
         # the model sees only tasks ("patch completion_judge.py") and can drift away
         # from the goal ("judge outage must fail closed") unnoticed. Read is

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Literal, override
 
 from langchain.agents import create_agent
@@ -43,6 +44,7 @@ from loguru import logger
 __all__ = [
     "ForkMode",
     "ForkResult",
+    "ForkSandboxGate",
     "ForkStateSchema",
     "ForkToolGate",
     "build_fork_agent",
@@ -153,6 +155,91 @@ class ForkToolGate(AgentMiddleware):
         return metadata.get(self._allowed_metadata_key) is True
 
 
+class ForkSandboxGate(AgentMiddleware):
+    """Force sandbox constraints on a verification fork running in a worktree.
+
+    - ``terminal``: rewrite ``sandbox=True`` (the agent cannot turn it off) and
+      fail closed when no sandbox backend exists.
+    - ``patch_file``: blocked (a fork may only create NEW test files).
+    - ``write_file``: only new files inside the worktree.
+    - ``read_file``: only inside the worktree (external paths would raise HITL,
+      which hangs in the background lane).
+    - other tools: pass through (code_intel follows the derived session's
+      project_dir = worktree).
+    """
+
+    def __init__(self, worktree_dir: Any, venv_dir: Any = None) -> None:
+        super().__init__()
+        self._worktree = Path(worktree_dir).resolve()
+        self._venv_dir = Path(venv_dir) if venv_dir is not None else None
+
+    def _inside(self, file_path: str) -> bool:
+        p = Path(file_path)
+        resolved = (self._worktree / p).resolve() if not p.is_absolute() else p.resolve()
+        try:
+            resolved.relative_to(self._worktree)
+            return True
+        except ValueError:
+            return False
+
+    @override
+    async def awrap_tool_call(
+        self,
+        request: ToolCallRequest,
+        handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Any]],
+    ) -> ToolMessage | Any:
+        tool_name: str = request.tool_call.get("name", "")
+        args = dict(request.tool_call.get("args", {}) or {})
+
+        def _err(msg: str) -> ToolMessage:
+            return ToolMessage(
+                content=msg,
+                tool_call_id=request.tool_call.get("id", ""),
+                name=tool_name,
+                status="error",
+            )
+
+        if tool_name == "terminal":
+            if not args.get("sandbox", False):
+                args["sandbox"] = True
+                request = request.override(tool_call={**request.tool_call, "args": args})
+            from agent.tools.pub_base.sandbox import get_backend, read_policy
+
+            if get_backend(read_policy()) is None:
+                return _err(
+                    "Sandbox is required for terminal in a verification fork, but no "
+                    "sandbox backend is available. Use read_file for read-only verification."
+                )
+            return await handler(request)
+
+        if tool_name == "patch_file":
+            return _err(
+                "patch_file is blocked in a verification fork — only new test files "
+                "may be created with write_file."
+            )
+
+        if tool_name in ("write_file", "read_file"):
+            fp = str(args.get("file_path") or args.get("path") or "")
+            if fp and not self._inside(fp):
+                verb = "write" if tool_name == "write_file" else "read"
+                return _err(
+                    f"{tool_name} is restricted to the worktree directory "
+                    f"({self._worktree}); cannot {verb} {fp}."
+                )
+            if tool_name == "write_file" and fp:
+                target = (
+                    (self._worktree / fp).resolve()
+                    if not Path(fp).is_absolute()
+                    else Path(fp).resolve()
+                )
+                if target.exists():
+                    return _err(
+                        f"Cannot modify existing file {fp} in a verification fork — "
+                        "only new test files are allowed."
+                    )
+        return await handler(request)
+
+
 def build_fork_agent(
     *,
     model: Any,
@@ -160,6 +247,7 @@ def build_fork_agent(
     tools: Sequence[BaseTool],
     tool_gate: ForkToolGate | None = None,
     max_iterations: int = DEFAULT_MAX_ITERATIONS,
+    extra_middleware: Sequence[Any] | None = None,
 ) -> Any:
     """Build one fork agent (the family's ONLY ``create_agent`` call).
 
@@ -178,6 +266,8 @@ def build_fork_agent(
             IterationBudget(max(1, int(max_iterations))),
         ]
     )
+    if extra_middleware:
+        middleware.extend(extra_middleware)
     return create_agent(
         model=model,
         state_schema=ForkStateSchema,
@@ -201,6 +291,7 @@ async def fork_agent(
     messages: list[BaseMessage] | None = None,
     state_extras: dict[str, Any] | None = None,
     fork_turn_num: int | None = None,
+    sandbox: bool = False,
 ) -> ForkResult:
     """Run a light fork, or build a heavy fork's inherited context.
 
@@ -223,6 +314,11 @@ async def fork_agent(
             ``memory_origin_session``).
         fork_turn_num: Heavy only — the branch cut (user-turn ordinal);
             ``None`` cuts at the last completed answer.
+        sandbox: Light only — run the fork in an isolated worktree cut from the
+            project's shadow snapshot, with terminal forced to sandboxed and
+            file writes restricted to new files inside the worktree. Falls
+            back to an unsandboxed fork when no snapshot/store is available
+            (fail-open); a missing sandbox backend fails terminal closed.
 
     Returns:
         ``ForkResult``; ``messages`` is populated for heavy mode only.
@@ -247,20 +343,85 @@ async def fork_agent(
 
         tools = get_agent_tools()
     input_messages = messages if messages is not None else [HumanMessage(content=task)]
+
+    worktree_dir: Path | None = None
+    sandbox_gate: ForkSandboxGate | None = None
+    drift_reminder: Any | None = None
+    run_session_id = session_id
+    if sandbox:
+        # Fail-open: without a shadow snapshot we still run the verification,
+        # just without the worktree sandbox (Phase 1 remains the safety net).
+        from agent.tools.pub_base.path_utils import session_workspace_root
+        from agent.tools.pub_base.shadow_git import (
+            take_snapshot,
+            worktree_add,
+            worktree_remove,
+        )
+        from runtime.session.project_dir import write_project_dir
+
+        project_root = session_workspace_root(session_id)
+        if project_root is None:
+            logger.warning("fork sandbox: no project_root; running unsandboxed")
+        else:
+            base_sha = (
+                take_snapshot(Path(project_root), "fork-baseline", session_id=session_id) or ""
+            )
+            worktree_dir = worktree_add(Path(project_root), session_id=session_id)
+            if worktree_dir is None:
+                logger.warning("fork sandbox: worktree creation failed; running unsandboxed")
+            else:
+                run_session_id = f"{session_id}::fork-verify"
+                # All workspace-rooted tools now see the worktree.
+                write_project_dir(run_session_id, worktree_dir)
+                from runtime.session.worktree import register_worktree_session
+
+                register_worktree_session(
+                    run_session_id,
+                    source_root=str(project_root),
+                    base_sha=base_sha,
+                    worktree_dir=str(worktree_dir),
+                )
+                venv = Path(project_root) / ".venv"
+                sandbox_gate = ForkSandboxGate(
+                    worktree_dir, venv_dir=venv if venv.is_dir() else None
+                )
+                from agent.middlewares.worktree_drift import WorktreeDriftReminder
+
+                drift_reminder = WorktreeDriftReminder()
+                logger.info("fork sandbox: worktree at {}", worktree_dir)
+
+    sandbox_middleware = [gate for gate in (sandbox_gate, drift_reminder) if gate is not None]
     agent = build_fork_agent(
         model=model,
         system_prompt=system_prompt,
         tools=tools,
         tool_gate=tool_gate,
         max_iterations=max_iterations,
+        extra_middleware=sandbox_middleware or None,
     )
-    input_state: dict[str, Any] = {"session_id": session_id}
+    input_state: dict[str, Any] = {"session_id": run_session_id}
     if state_extras:
         input_state.update(state_extras)
     input_state["messages"] = input_messages
-    result_text, last_message = await _run_in_lane(agent, input_state, lane)
+    try:
+        result_text, last_message = await _run_in_lane(agent, input_state, lane)
+    finally:
+        if worktree_dir is not None:
+            from agent.tools.pub_base.shadow_git import (
+                clear_session_state,
+                worktree_remove,
+            )
+
+            worktree_remove(worktree_dir)
+            try:
+                clear_session_state(run_session_id)
+                from runtime.session.worktree import clear_worktree_session
+
+                clear_worktree_session(run_session_id)
+            except Exception:  # noqa: BLE001 - cleanup is best-effort
+                logger.debug("fork sandbox: state cleanup skipped for {}", run_session_id)
     return ForkResult(
-        session_id=session_id,
+        session_id=run_session_id,
         result_text=result_text,
         fork_mode="light",
         last_message=last_message,

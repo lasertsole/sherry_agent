@@ -63,6 +63,7 @@ async def test_async_builder_is_awaited_by_the_catalog(monkeypatch: pytest.Monke
         source_id="async_test",
         channel=core.ReminderChannel.CURRENT_TURN,
         builder=_builder,
+        is_active=core.always_active,
         budget_chars=100,
         priority=99,
     )

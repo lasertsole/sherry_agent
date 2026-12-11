@@ -107,6 +107,10 @@ from .reminder_catalog import (
     ReminderCatalogConfig as ReminderCatalogConfig,
     REMINDER_CATALOG as REMINDER_CATALOG,
 )
+from .worktree_drift import (
+    WorktreeDriftConfig as WorktreeDriftConfig,
+    WORKTREE_DRIFT as WORKTREE_DRIFT,
+)
 from .tools_timeouts import (
     ToolsTimeoutsConfig as ToolsTimeoutsConfig,
     TOOLS_TIMEOUTS as TOOLS_TIMEOUTS,

@@ -333,36 +333,34 @@ def _invalidate_compressed_read_licenses(
 
 def _insert_reminder_snapshot(
     final_messages: list[BaseMessage],
-    messages_to_summarize: Sequence[BaseMessage],
-    preserved: Sequence[BaseMessage],
-) -> list[BaseMessage]:
-    """Preserve the last pre-cutoff reminders between the summary and the tail.
+    session_id: str,
+) -> tuple[list[BaseMessage], dict[str, str]]:
+    """Rebuild LIVE reminders between the summary pair and the preserved tail.
 
-    Lazy-imported so the reminder catalogue (which registers default sources on
-    import) is never pulled into compression at module load, and fail-open so a
-    broken capture is simply "no snapshot" — compression always completes. The
-    caller runs this AFTER aggressive/summary truncation so the snapshot cannot
-    be clipped; it is small (one reminder per non-transient source) and goes
-    between the two summary messages and the preserved tail.
+    Replaces the old "copy the last pre-cutoff reminder" approach: the snapshot
+    is now rebuilt from current state (so a todo marked done during the window
+    is not re-injected as pending). The returned hashes are committed by the
+    caller AFTER ``_persist_system_prompt`` (which resets the throttle); doing
+    it here would be wiped by that reset.
 
-    Returns ``final_messages`` unchanged when the summarization branch did not
-    run (no ``final_messages[:2]`` summary pair to anchor to) or no reminder was
-    captured.
+    Fail-open: a broken rebuild is simply "no snapshot" — compression always
+    completes. Returns ``(final_messages, {})`` when the summarization branch
+    did not run (no ``final_messages[:2]`` summary pair to anchor to).
     """
     if len(final_messages) < 2:
-        return final_messages
+        return final_messages, {}
     try:
-        from agent.middlewares.reminder_catalog import capture_reminder_snapshot
+        from agent.middlewares.reminder_catalog import build_reminder_snapshot
 
-        snapshot = capture_reminder_snapshot(messages_to_summarize, preserved)
+        snapshot, hashes = build_reminder_snapshot(session_id, {"messages": final_messages})
     except Exception:  # noqa: BLE001 - fail-open: a snapshot must never block compression
         logger.debug("compression: reminder snapshot unavailable; continuing without it")
-        return final_messages
+        return final_messages, {}
     if not snapshot:
-        return final_messages
+        return final_messages, {}
     # summary pair = final_messages[:2]; preserved tail follows it. Inserting
     # here keeps the timeline summary → snapshot → newer preserved reminders.
-    return [*final_messages[:2], *snapshot, *final_messages[2:]]
+    return [*final_messages[:2], *snapshot, *final_messages[2:]], hashes
 
 
 class CompressionMixin:
@@ -548,10 +546,9 @@ class CompressionMixin:
 
         # Snapshot goes in AFTER truncation (never clipped), before recovery
         # context rewrites the summary's file section. See helper for fail-open.
+        snapshot_hashes: dict[str, str] = {}
         if snapshot_window is not None:
-            final_messages = _insert_reminder_snapshot(
-                final_messages, snapshot_window[0], snapshot_window[1]
-            )
+            final_messages, snapshot_hashes = _insert_reminder_snapshot(final_messages, session_id)
 
         if recovery_ctx:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
@@ -567,6 +564,12 @@ class CompressionMixin:
         if self._need_update_system_prompt:
             system_prompt = self._rebuild_system_prompt(session_id)
             self._persist_system_prompt(session_id, system_prompt)
+            # persist resets the reminder throttle; re-anchor the rebuilt
+            # snapshot so the next user turn does not re-inject the same text.
+            if snapshot_hashes:
+                from agent.middlewares.reminder_catalog import commit_reminder_snapshot
+
+                commit_reminder_snapshot(session_id, snapshot_hashes)
 
         override_kwargs: dict[str, Any] = {
             "messages": cast("list[AnyMessage]", final_messages),
@@ -643,10 +646,9 @@ class CompressionMixin:
         final_messages = self._truncate_summary_messages(final_messages)
 
         # Snapshot after truncation, before recovery context (sync twin parity).
+        snapshot_hashes: dict[str, str] = {}
         if snapshot_window is not None:
-            final_messages = _insert_reminder_snapshot(
-                final_messages, snapshot_window[0], snapshot_window[1]
-            )
+            final_messages, snapshot_hashes = _insert_reminder_snapshot(final_messages, session_id)
 
         if recovery_ctx:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
@@ -666,6 +668,12 @@ class CompressionMixin:
         if self._need_update_system_prompt:
             system_prompt = await asyncio.to_thread(self._rebuild_system_prompt, session_id)
             await asyncio.to_thread(self._persist_system_prompt, session_id, system_prompt)
+            # persist resets the reminder throttle; re-anchor the rebuilt
+            # snapshot so the next user turn does not re-inject the same text.
+            if snapshot_hashes:
+                from agent.middlewares.reminder_catalog import commit_reminder_snapshot
+
+                commit_reminder_snapshot(session_id, snapshot_hashes)
 
         override_kwargs: dict[str, Any] = {
             "messages": cast("list[AnyMessage]", final_messages),

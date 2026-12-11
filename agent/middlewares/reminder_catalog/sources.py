@@ -34,11 +34,12 @@ from workspace.prompt_builder import (
     _build_project_instructions_block,
     _build_taskflow_block,
     _build_todo_block,
+    _read_todos_sync,
     auto_dispatch_waves_enabled,
     taskflow_attention,
 )
 
-from .core import ReminderChannel, ReminderSource, register
+from .core import ReminderChannel, ReminderSource, always_active, register
 
 __all__ = ["register_default_sources"]
 
@@ -184,6 +185,80 @@ def _lsp_diagnostics_builder(session_id: str, _state: Mapping[str, Any]) -> str 
     return "\n".join(lines)
 
 
+# ── is_active predicates ────────────────────────────────────────────────────
+# A predicate answers "does this source still steer the agent this turn?". It
+# runs BEFORE the builder (cheap gate). Fail-open: any read error means "active"
+# so a broken predicate never silently suppresses a reminder; the builder still
+# decides the actual content.
+
+
+def _todo_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        todos = _read_todos_sync(session_id)
+        return any(todo.get("status") not in {"completed", "cancelled"} for todo in todos)
+    except Exception:  # noqa: BLE001 - fail-open
+        return True
+
+
+def _taskflow_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from workspace.prompt_builder import _resolve_provider
+
+        provider = _resolve_provider("get_active_flows")
+        return bool(provider and provider.get_active_flows(session_id))
+    except Exception:  # noqa: BLE001 - fail-open
+        return True
+
+
+def _boulder_active(_session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from workspace.prompt_builder import _BOULDER_PATH, _ACTIVE_WORK_STATUSES
+
+        if not _BOULDER_PATH.exists():
+            return False
+        import json
+
+        boulder = json.loads(_BOULDER_PATH.read_text(encoding="utf-8"))
+        works = boulder.get("works") if isinstance(boulder, dict) else None
+        if not isinstance(works, dict):
+            return False
+        return any(
+            isinstance(w, dict) and w.get("status") in _ACTIVE_WORK_STATUSES for w in works.values()
+        )
+    except Exception:  # noqa: BLE001 - fail-open
+        return True
+
+
+def _plan_mode_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        status = state_register_mem.get_state(session_id, StateKey.PLAN_STATUS, None)
+        if not isinstance(status, str) or not status:
+            status = state_register_db.get_state(session_id, StateKey.PLAN_STATUS, None)
+        return isinstance(status, str) and bool(status)
+    except Exception:  # noqa: BLE001 - fail-open
+        return True
+
+
+def _project_dir_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from runtime.session.project_dir import project_dir_source
+
+        return project_dir_source(session_id) == "session"
+    except Exception:  # noqa: BLE001 - fail-open
+        return True
+
+
+def _worktree_drift_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from agent.middlewares.worktree_drift import worktree_drift
+
+        return worktree_drift(session_id) is not None
+    except Exception:  # noqa: BLE001 - fail-open
+        return False  # advisory source: no drift when the detector is unavailable
+
+
 #: The board's normal throttle when nothing needs a model decision.
 _TASKFLOW_IDLE_COOLDOWN = 5
 
@@ -216,6 +291,7 @@ def register_default_sources() -> None:
             source_id="plan_mode_block",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_plan_mode_block),
+            is_active=_plan_mode_active,
             budget_chars=2000,
             priority=85,
             only_if_changed=True,
@@ -226,6 +302,7 @@ def register_default_sources() -> None:
             source_id="todo_block",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_todo_block),
+            is_active=_todo_active,
             budget_chars=1500,
             priority=80,
             # The todo list is the agent's working plan: never throttled, and
@@ -238,6 +315,7 @@ def register_default_sources() -> None:
             source_id="taskflow_status",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_taskflow_block),
+            is_active=_taskflow_active,
             budget_chars=2000,
             priority=75,
             # A steered board is worth a nudge, but not every single turn: at
@@ -253,6 +331,7 @@ def register_default_sources() -> None:
             source_id="boulder_status",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_boulder_block),
+            is_active=_boulder_active,
             budget_chars=1000,
             priority=70,
             cooldown_turns=5,
@@ -264,6 +343,7 @@ def register_default_sources() -> None:
             source_id="continuity_context",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_continuity_block),
+            is_active=always_active,
             budget_chars=1000,
             priority=65,
             only_if_changed=True,
@@ -277,6 +357,7 @@ def register_default_sources() -> None:
             source_id="project_dir_notice",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_project_dir_block),
+            is_active=_project_dir_active,
             budget_chars=500,
             priority=60,
             only_if_changed=True,
@@ -287,6 +368,7 @@ def register_default_sources() -> None:
             source_id="project_instructions",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_as_builder(_build_project_instructions_block),
+            is_active=always_active,
             budget_chars=8000,
             priority=62,
             only_if_changed=True,
@@ -305,6 +387,7 @@ def register_default_sources() -> None:
             source_id="lsp_diagnostics",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_lsp_diagnostics_builder,
+            is_active=always_active,
             budget_chars=3000,
             priority=84,
             transient=True,
@@ -318,6 +401,7 @@ def register_default_sources() -> None:
             source_id="memory_recall",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_memory_recall_builder,
+            is_active=always_active,
             budget_chars=4000,
             priority=88,
             cooldown_turns=3,
@@ -331,8 +415,38 @@ def register_default_sources() -> None:
             source_id="current_time",
             channel=ReminderChannel.CURRENT_TURN,
             builder=_local_time_builder,
+            is_active=always_active,
             budget_chars=120,
             priority=10,
             transient=True,
         )
     )
+
+
+async def _worktree_drift_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
+    """Warn a worktree-backed agent that its base is behind the latest snapshot."""
+    import asyncio
+
+    from agent.middlewares.worktree_drift import format_worktree_drift, worktree_drift
+
+    drift = await asyncio.to_thread(worktree_drift, session_id)
+    if drift is None:
+        return None
+    return format_worktree_drift(drift)
+
+
+# Worktree drift (async builder): only a session actually running in a stale
+# worktree pays for the git check (the is_active predicate does the same check
+# first — both are fail-open). Cooldown 5 user turns, content-change gated.
+register(
+    ReminderSource(
+        source_id="worktree_drift",
+        channel=ReminderChannel.CURRENT_TURN,
+        builder=_worktree_drift_builder,
+        is_active=_worktree_drift_active,
+        budget_chars=1500,
+        priority=78,
+        cooldown_turns=5,
+        only_if_changed=True,
+    )
+)

@@ -15,7 +15,8 @@ an unreadable register costs a reminder, never a turn.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+import inspect
+from collections.abc import Mapping
 from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
@@ -30,13 +31,20 @@ from pub.func.message.system_reminder import (
 )
 
 from .core import (
+    _content_hash,
+    _THROTTLE_STATE,
     aresolve_injections,
     clear_session,
     registered_sources,
+    resolve_injections,
     transient_source_ids,
 )
 
-__all__ = ["DynamicReminderMiddleware", "capture_reminder_snapshot"]
+__all__ = [
+    "DynamicReminderMiddleware",
+    "build_reminder_snapshot",
+    "commit_reminder_snapshot",
+]
 
 #: ``{session_id: turn_count}`` — the monotonic per-session turn counter the
 #: cooldowns are measured in. One increment per injected-or-attempted turn
@@ -184,95 +192,67 @@ class DynamicReminderMiddleware(AgentMiddleware):
         return None
 
 
-def capture_reminder_snapshot(messages: Sequence[Any], preserved: Sequence[Any]) -> list[Any]:
-    """Capture the last non-transient reminder per source from a cutoff window.
+def build_reminder_snapshot(
+    session_id: str,
+    state: Mapping[str, Any],
+) -> tuple[list[HumanMessage], dict[str, str]]:
+    """Rebuild every active source from LIVE state at compression time.
 
-    Called by compression just after it replaces the cutoff window with a
-    summary pair. Without this, every ``<system-reminder>`` that lived inside
-    the window (todo block, TaskFlow board, plan mode, …) disappears with it —
-    the model keeps executing the remaining turn with no state anchor and drifts.
+    Same registry, budgets and priority as the normal resolution, but the
+    cooldown and only-if-changed gates are deliberately bypassed: the old
+    copies may have been compressed away, so every active source must re-anchor
+    NOW. Transient and async builders are skipped (re-derived next turn anyway).
+    The throttle state is NOT touched — the compression flow's reset_session
+    would wipe it; :func:`commit_reminder_snapshot` records it afterwards.
 
-    The snapshot is the version AT COMPRESSION TIME, not live state. It is
-    deliberately inserted between the summary pair and the preserved tail so
-    the model sees a timeline: summary ("we did X") → snapshot ("plan was
-    A/B/C then") → preserved reminders (newer, closer to the tail). Preserved
-    reminders are never removed — they are newer and carry stronger attention.
-
-    Dedup: per source, if the snapshot content is byte-identical to the OLDEST
-    preserved reminder for that source, the snapshot is pure redundancy — the
-    preserved copy already bridges the summary to the live state — so it is
-    dropped. Compare to the OLDEST (not newest) so a state that changed and
-    changed back is not mistaken for "no change".
-
-    Transient sources (current_time, lsp_diagnostics, project_instructions) are
-    never captured: they are re-derived each turn and a stale time/notice would
-    mislead. Failure is fail-open — an empty list just means no snapshot.
-
-    :param messages: The cutoff window being summarized.
-    :param preserved: Messages kept after the cutoff.
-    :returns: Captured reminder messages in their original order (highest
-        injection priority last, matching delivery order).
+    Returns ``(messages, hashes)`` where ``hashes`` maps each kept source id to
+    its content hash (budget-dropped sources are not recorded).
     """
     try:
+        injections = resolve_injections(session_id, state, current_turn=0, bypass_throttle=True)
+        sources = registered_sources()
         transient_ids = transient_source_ids()
-
-        # 1. Last reminder per non-transient source in the cutoff window.
-        latest_by_origin: dict[str, Any] = {}
-        for msg in messages:
-            if not is_system_reminder(msg):
+        messages: list[HumanMessage] = []
+        hashes: dict[str, str] = {}
+        # resolve_injections returns high→low priority; reverse for delivery so
+        # the highest-priority view lands last (matching the live injection).
+        for source_id, content in reversed(list(injections.items())):
+            if source_id in transient_ids:
                 continue
-            meta = getattr(msg, "metadata", None) or {}
-            origin = meta.get("origin")
-            if origin is None or origin in transient_ids:
+            source = sources.get(source_id)
+            if source is None or inspect.iscoroutinefunction(source.builder):
                 continue
-            latest_by_origin[origin] = msg
-
-        if not latest_by_origin:
-            return []
-
-        # 2. Oldest preserved reminder per source (the first after the summary).
-        oldest_preserved_by_origin: dict[str, Any] = {}
-        for msg in preserved:
-            if not is_system_reminder(msg):
-                continue
-            meta = getattr(msg, "metadata", None) or {}
-            origin = meta.get("origin")
-            if origin is None or origin in transient_ids:
-                continue
-            if origin not in oldest_preserved_by_origin:
-                oldest_preserved_by_origin[origin] = msg
-
-        def _content(msg: Any) -> str:
-            value = getattr(msg, "content", "")
-            return value if isinstance(value, str) else str(value)
-
-        # 3. Skip a snapshot whose content equals the oldest preserved copy.
-        skipped: set[str] = set()
-        for origin, snapshot_msg in latest_by_origin.items():
-            oldest = oldest_preserved_by_origin.get(origin)
-            if oldest is not None and _content(snapshot_msg) == _content(oldest):
-                skipped.add(origin)
-
-        # 4. Re-emit the LAST message per surviving source, in original order.
-        result: list[Any] = []
-        emitted: set[str] = set()
-        for msg in messages:
-            if not is_system_reminder(msg):
-                continue
-            origin = (getattr(msg, "metadata", None) or {}).get("origin")
-            if (
-                origin is None
-                or origin in emitted
-                or origin in skipped
-                or latest_by_origin.get(origin) is not msg
-            ):
-                continue
-            result.append(msg)
-            emitted.add(origin)
-        return result
+            messages.append(
+                HumanMessage(
+                    content=wrap_reminder(source_id, content),
+                    metadata=system_reminder_metadata(
+                        source_id,
+                        compress_exclude=source.compress_exclude,
+                    ),
+                )
+            )
+            hashes[source_id] = _content_hash(content)
+        return messages, hashes
     except Exception:  # noqa: BLE001 - compression must never fail on a snapshot
-        logger.debug("capture_reminder_snapshot failed; continuing without snapshot")
-        return []
+        logger.debug("build_reminder_snapshot failed; continuing without snapshot")
+        return [], {}
+
+
+def commit_reminder_snapshot(session_id: str, hashes: Mapping[str, str]) -> None:
+    """Record a rebuilt snapshot as 'shown' AFTER the compression reset.
+
+    Called after ``_persist_system_prompt`` (which triggers ``reset_session``).
+    Writes ``{"turn": 0, "hash": h}`` per source so on the next user turn
+    (turn=1): identical content is not re-injected; changed content on a
+    cooldown=0 source injects immediately; changed content on a cooldown=N
+    source waits out the cooldown counted from the compression boundary.
+    """
+    try:
+        slot = _THROTTLE_STATE.setdefault(session_id, {})
+        for source_id, digest in hashes.items():
+            slot[source_id] = {"turn": 0, "hash": digest}
+    except Exception:  # noqa: BLE001 - advisory bookkeeping
+        logger.debug("commit_reminder_snapshot failed (fail-open)")
 
 
 def reset_session(session_id: str) -> None:

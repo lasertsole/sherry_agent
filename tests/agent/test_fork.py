@@ -270,3 +270,203 @@ async def _direct_run(agent: Any, input_state: dict[str, Any], lane: str) -> tup
     res = await agent.ainvoke(input=input_state)
     reply = res["messages"][-1]
     return reply.content, reply
+
+
+# ── ForkSandboxGate: worktree sandbox constraints ──────────────────────────
+
+
+class _GateReq:
+    """Minimal ToolCallRequest stand-in with the immutable override() API."""
+
+    def __init__(self, name: str, args: dict[str, object] | None = None) -> None:
+        self.tool_call = {
+            "name": name,
+            "args": args or {},
+            "id": "c1",
+            "type": "tool_call",
+        }
+
+    def override(self, **changes: object) -> _GateReq:
+        result = _GateReq.__new__(_GateReq)
+        for key, value in vars(self).items():
+            setattr(result, key, value)
+        for key, value in changes.items():
+            setattr(result, key, value)
+        return result
+
+
+@pytest.fixture()
+def sandbox_gate(tmp_path):
+    return fork_mod.ForkSandboxGate(tmp_path)
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_rejects_patch_file(sandbox_gate):
+    async def _handler(_request):  # pragma: no cover
+        raise AssertionError("handler must not run")
+
+    result = await sandbox_gate.awrap_tool_call(_GateReq("patch_file"), _handler)
+    assert result.status == "error"
+    assert "patch_file is blocked" in result.content
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_rejects_write_to_existing_file(sandbox_gate, tmp_path):
+    (tmp_path / "existing.py").write_text("x")
+    seen = []
+
+    async def _handler(request):
+        seen.append(request)
+        return "ok"
+
+    result = await sandbox_gate.awrap_tool_call(
+        _GateReq("write_file", {"file_path": "existing.py"}), _handler
+    )
+    assert result.status == "error"
+    assert "Cannot modify existing file" in result.content
+    assert seen == []
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_allows_new_file_in_worktree(sandbox_gate):
+    seen = []
+
+    async def _handler(request):
+        seen.append(request)
+        return "ok"
+
+    result = await sandbox_gate.awrap_tool_call(
+        _GateReq("write_file", {"file_path": "test_new.py"}), _handler
+    )
+    assert result == "ok"
+    assert len(seen) == 1
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_rejects_outside_read(sandbox_gate):
+    async def _handler(_request):  # pragma: no cover
+        raise AssertionError("handler must not run")
+
+    result = await sandbox_gate.awrap_tool_call(
+        _GateReq("read_file", {"file_path": "../outside.py"}), _handler
+    )
+    assert result.status == "error"
+    assert "restricted to the worktree" in result.content
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_forces_terminal_sandbox(monkeypatch, sandbox_gate):
+    import agent.tools.pub_base.sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "get_backend", lambda _policy: object())
+    seen = []
+
+    async def _handler(request):
+        seen.append(request)
+        return "ok"
+
+    result = await sandbox_gate.awrap_tool_call(
+        _GateReq("terminal", {"command": "pytest", "sandbox": False}), _handler
+    )
+    assert result == "ok"
+    assert seen[0].tool_call["args"]["sandbox"] is True
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_terminal_fails_closed_without_backend(monkeypatch, sandbox_gate):
+    import agent.tools.pub_base.sandbox as sandbox_mod
+
+    monkeypatch.setattr(sandbox_mod, "get_backend", lambda _policy: None)
+
+    async def _handler(_request):  # pragma: no cover
+        raise AssertionError("handler must not run")
+
+    result = await sandbox_gate.awrap_tool_call(
+        _GateReq("terminal", {"command": "pytest"}), _handler
+    )
+    assert result.status == "error"
+    assert "no sandbox backend is available" in result.content
+
+
+@pytest.mark.asyncio
+async def test_sandbox_gate_passes_other_tools(sandbox_gate):
+    seen = []
+
+    async def _handler(request):
+        seen.append(request)
+        return "ok"
+
+    result = await sandbox_gate.awrap_tool_call(_GateReq("code_intel", {"query": "x"}), _handler)
+    assert result == "ok"
+    assert len(seen) == 1
+
+
+# ── fork_agent(sandbox=True): worktree lifecycle ───────────────────────────
+
+
+@pytest.mark.asyncio
+async def test_sandbox_fork_falls_back_when_no_project_root(monkeypatch):
+    from agent.tools.pub_base import path_utils
+
+    monkeypatch.setattr(path_utils, "session_workspace_root", lambda _sid: None)
+    called = {}
+
+    def _build(**kwargs):
+        called.update(kwargs)
+        return _FakeAgent("ok")
+
+    monkeypatch.setattr(fork_mod, "build_fork_agent", _build)
+    result = await fork_mod.fork_agent(
+        mode="light",
+        session_id="s1",
+        task="verify",
+        model=_ScriptedModel(messages=iter([AIMessage(content="x")])),
+        sandbox=True,
+    )
+    # No gate when there is no worktree; session id unchanged.
+    assert called["extra_middleware"] is None
+    assert result.session_id == "s1"
+    assert result.result_text == "ok"
+
+
+@pytest.mark.asyncio
+async def test_sandbox_fork_creates_gate_registers_and_cleans_up(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from agent.tools.pub_base import path_utils, shadow_git
+    from runtime.session import project_dir
+
+    monkeypatch.setattr(path_utils, "session_workspace_root", lambda _sid: tmp_path)
+    monkeypatch.setattr(shadow_git, "take_snapshot", lambda *_a, **_k: "sha")
+    wt_dir = tmp_path / "worktree"
+    wt_dir.mkdir()
+    monkeypatch.setattr(shadow_git, "worktree_add", lambda *_a, **_k: wt_dir)
+    removed: list[Path] = []
+    monkeypatch.setattr(shadow_git, "worktree_remove", lambda d: removed.append(d))
+    cleared: list[str] = []
+    monkeypatch.setattr(shadow_git, "clear_session_state", lambda sid: cleared.append(sid) or 1)
+    written: list[tuple[str, object]] = []
+    monkeypatch.setattr(
+        project_dir, "write_project_dir", lambda sid, d, **_k: written.append((sid, d))
+    )
+    called = {}
+
+    def _build(**kwargs):
+        called.update(kwargs)
+        return _FakeAgent("verified")
+
+    monkeypatch.setattr(fork_mod, "build_fork_agent", _build)
+    result = await fork_mod.fork_agent(
+        mode="light",
+        session_id="s1",
+        task="verify",
+        model=_ScriptedModel(messages=iter([AIMessage(content="x")])),
+        sandbox=True,
+    )
+    assert written == [("s1::fork-verify", wt_dir)]
+    gate_list = called["extra_middleware"]
+    assert gate_list is not None and isinstance(gate_list[0], fork_mod.ForkSandboxGate)
+    assert result.session_id == "s1::fork-verify"
+    assert result.result_text == "verified"
+    assert removed == [wt_dir]
+    assert cleared == ["s1::fork-verify"]

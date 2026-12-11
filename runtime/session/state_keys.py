@@ -152,6 +152,12 @@ class StateKey(StrEnum):
     # Deliberately NOT named "workspace_dir": WORKSPACE_DIR is the persona
     # directory (config/path.py), and the two must not be confused.
     PROJECT_DIR = "project_dir"
+    # Worktree session registry (fork verification sandboxes): the source root,
+    # the base sha a worktree was cut from, and the worktree dir itself. Read by
+    # the worktree-drift reminder to warn a stale fork/subagent.
+    WORKTREE_SOURCE = "worktree_source"
+    WORKTREE_BASE_SHA = "worktree_base_sha"
+    WORKTREE_DIR = "worktree_dir"
     # Directory choice made mid-turn: parked so the in-flight turn keeps reading
     # the old root; promoted at the turn boundary (same twin pattern as LLM_*).
     PROJECT_DIR_PENDING = "project_dir_pending"

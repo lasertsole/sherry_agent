@@ -42,6 +42,7 @@ __all__ = [
     "aresolve_injections",
     "resolve_injections",
     "transient_source_ids",
+    "always_active",
 ]
 
 
@@ -73,6 +74,10 @@ class ReminderSource:
         either); ``None``/blank means "nothing to say this turn". Async builders
         are awaited by ``aresolve_injections`` (the production path) and skipped
         by the sync path.
+    :param is_active: REQUIRED predicate ``(session_id, state) -> bool``. When
+        False, the source has nothing actionable and its builder is not run —
+        forcing every author to answer "when does this reminder still steer the
+        agent?". Use :func:`always_active` when the builder itself decides.
     :param budget_chars: Per-source cap; longer text is clipped with an ellipsis.
     :param priority: Higher wins under the total budget; 100 = must keep.
     :param cooldown_turns: Inject at most once per N turns (0 = no cooldown).
@@ -94,6 +99,7 @@ class ReminderSource:
     source_id: str
     channel: ReminderChannel
     builder: Callable[[str, Mapping[str, Any]], str | None | Awaitable[str | None]]
+    is_active: Callable[[str, Mapping[str, Any]], bool]
     budget_chars: int = 2000
     priority: int = 50
     cooldown_turns: int | Callable[[str, Mapping[str, Any]], int] = REMINDER_CATALOG[
@@ -136,6 +142,20 @@ def registered_sources() -> dict[str, ReminderSource]:
 def transient_source_ids() -> frozenset[str]:
     """Source ids whose reminders must not persist beyond their injection turn."""
     return frozenset(src.source_id for src in _SOURCES.values() if src.transient)
+
+
+def always_active(_session_id: str, _state: Mapping[str, Any]) -> bool:
+    """Predicate for sources whose builder itself decides whether to say anything."""
+    return True
+
+
+def _safe_is_active(source: ReminderSource, session_id: str, state: Mapping[str, Any]) -> bool:
+    """Evaluate a source's activity predicate, fail-open (a broken predicate is active)."""
+    try:
+        return bool(source.is_active(session_id, state))
+    except Exception:  # noqa: BLE001 - one broken predicate must not kill the layer
+        logger.exception("reminder_catalog: is_active failed for {}", source.source_id)
+        return True
 
 
 def _content_hash(text: str) -> str:
@@ -188,8 +208,15 @@ def _apply_budget(
     candidates: list[tuple[ReminderSource, str]],
     session_id: str,
     current_turn: int,
+    *,
+    record: bool = True,
 ) -> dict[str, str]:
-    """Sort by priority, spend the total budget, and record what was kept."""
+    """Sort by priority, spend the total budget, and record what was kept.
+
+    ``record=False`` is for the compression snapshot: the content is rebuilt
+    from live state, but writing it to the throttle here would be wiped by the
+    following ``reset_session`` anyway (the caller commits it afterwards).
+    """
     candidates.sort(key=lambda item: -item[0].priority)
     result: dict[str, str] = {}
     total = 0
@@ -204,10 +231,11 @@ def _apply_budget(
             continue
         result[source.source_id] = content
         total += len(content)
-        _THROTTLE_STATE.setdefault(session_id, {})[source.source_id] = {
-            "turn": current_turn,
-            "hash": _content_hash(content),
-        }
+        if record:
+            _THROTTLE_STATE.setdefault(session_id, {})[source.source_id] = {
+                "turn": current_turn,
+                "hash": _content_hash(content),
+            }
     return result
 
 
@@ -216,6 +244,7 @@ def resolve_injections(
     state: Mapping[str, Any],
     *,
     current_turn: int,
+    bypass_throttle: bool = False,
 ) -> dict[str, str]:
     """Resolve every source for one model call (sync sources only).
 
@@ -232,12 +261,15 @@ def resolve_injections(
     session_state = _THROTTLE_STATE.get(session_id, {})
     candidates: list[tuple[ReminderSource, str]] = []
     for source in _SOURCES.values():
-        shown = session_state.get(source.source_id, {})
-        # "Never shown" is always due, so do not run a live cooldown resolver
-        # (which may read the TaskFlow store) on the first eligible turn.
-        cooldown_turns = _cooldown_for(source, session_id, state) if shown else 0
-        if not _is_due(shown, current_turn, cooldown_turns):
+        if not _safe_is_active(source, session_id, state):
             continue
+        shown = session_state.get(source.source_id, {})
+        if not bypass_throttle:
+            # "Never shown" is always due, so do not run a live cooldown resolver
+            # (which may read the TaskFlow store) on the first eligible turn.
+            cooldown_turns = _cooldown_for(source, session_id, state) if shown else 0
+            if not _is_due(shown, current_turn, cooldown_turns):
+                continue
         if inspect.iscoroutinefunction(source.builder):
             logger.debug(
                 "reminder_catalog: async builder {} skipped on sync path (expected)",
@@ -260,8 +292,8 @@ def resolve_injections(
                 source.source_id,
             )
             continue
-        _accept_candidate(source, content, shown, candidates)
-    return _apply_budget(candidates, session_id, current_turn)
+        _accept_candidate(source, content, {} if bypass_throttle else shown, candidates)
+    return _apply_budget(candidates, session_id, current_turn, record=not bypass_throttle)
 
 
 async def aresolve_injections(
@@ -276,6 +308,8 @@ async def aresolve_injections(
     session_state = _THROTTLE_STATE.get(session_id, {})
     candidates: list[tuple[ReminderSource, str]] = []
     for source in _SOURCES.values():
+        if not _safe_is_active(source, session_id, state):
+            continue
         shown = session_state.get(source.source_id, {})
         # "Never shown" is always due, so do not run a live cooldown resolver
         # (which may read the TaskFlow store) on the first eligible turn.

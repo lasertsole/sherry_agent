@@ -25,21 +25,25 @@ The todo list has one extra guard: `PlanContinuationEnforcer` (renamed from `Tod
 
 ## 📋 Registered Sources
 
-The catalogue registers nine sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
+The catalogue registers eleven sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
 
 | Source (`source_id`) | Priority | Budget (chars) | Cooldown | Transient | Injects |
 |---|---|---|---|---|---|
 | `memory_recall` | 88 | 4 000 | 3 turns | No | Semantic memory hits relevant to the current request (only while the switch is on) |
 | `plan_mode_block` | 85 | 2 000 | 0 — every turn | No | Plan-mode status / directive (whether the agent is in plan mode) |
-| `todo_block` | 80 | 1 500 | 0 — every turn | No | The agent's current todo / working plan list |
+| `todo_block` | 80 | 1 500 | 0 — every turn | No | The agent's current todo / working plan list (rendered only while a todo is unfinished) |
 | `taskflow_status` | 75 | 2 000 | 5 turns | No | TaskFlow board state (steered board) |
+| `worktree_drift` | 78 | 1 500 | 5 turns | No | Warn a worktree-backed agent when its base is behind the latest snapshot (async builder) |
 | `boulder_status` | 70 | 1 000 | 5 turns | No | Boulder / active-work pointer |
 | `continuity_context` | 65 | 1 000 | 0 — every turn | No | Carry-over continuity context across turns |
 | `project_instructions` | 62 | 8 000 | 0 — every turn | Yes | The project's `AGENTS.md` (fallback `CLAUDE.md`) |
 | `project_dir_notice` | 60 | 500 | 0 — every turn | No | Working directory notice |
+| `lsp_diagnostics` | 84 | 3 000 | 0 — every turn | Yes | Language-server errors on files edited this session (one-shot per generation) |
 | `current_time` | 10 | 120 | 0 — every turn | Yes | Local wall clock in English: date, weekday, seconds, UTC offset |
 
 **How to read the frequency.** `cooldown_turns = 0` means *eligible every turn* — the source re-injects whenever its content changed since the last injection; a source whose content rarely changes (like `project_instructions`) injects rarely despite being eligible every turn, while one that changes often (like `todo_block`) injects most turns. `current_time` is the exception: its content carries seconds and `only_if_changed` is off, so it is present every turn. `cooldown_turns = 5` (TaskFlow board, boulder) means *at most once every 5 turns*, and only then if the content also moved; a board that did not change is silent for 5 turns even if it would otherwise be eligible. The throttle bookkeeping advances only for sources actually injected, so a suppressed source does not "consume" its cooldown.
+
+**Compression snapshot (rebuild, not copy).** The old approach copied the last pre-cutoff reminder out of the compressed window, so a todo marked done DURING the window came back as pending. Now `build_reminder_snapshot()` re-runs every active source against LIVE state at compression time (bypassing cooldown and change gates, skipping transient/async sources) and inserts the rebuilt reminder between the summary pair and the preserved tail. After `_persist_system_prompt` (which resets the throttle), `commit_reminder_snapshot()` records each source as `turn=0` + its content hash, so the next user turn does not re-inject identical content and the cooldown is counted from the compression boundary. Both helpers are fail-open.
 
 **Compression filtering.** Each source declares `compress_exclude` (default `True`); `DynamicReminderMiddleware` stamps it into the message metadata and `_filter_summary_messages` drops those reminders before the summary prompt is built. The live views are re-derived every turn, so a pre-compression snapshot is noise; `continuity_context` is the only source that sets `compress_exclude=False` and is serialized as `[Continuity]`. Reminders injected before the tag existed carry no key and keep the legacy behavior. Real user turns are identified by `pub.func.message.classify.is_user_message` (`metadata.origin == "user"`, fail-closed), so an injected HumanMessage is never labelled `[User]` in a summary.
 
@@ -48,6 +52,7 @@ The catalogue registers nine sources (`agent/middlewares/reminder_catalog/source
 **Injection gate chain.** A source must pass every check below, in order, to be injected on a given turn (`resolve_injections` in `core.py` + the middleware gate in `dynamic.py`):
 
 1. **Catalog enabled** — `REMINDER_CATALOG["enabled"]` is `True`; if off, nothing injects.
+1. **`is_active` predicate** — a required `(session_id, state) -> bool` on every source; when False the builder is not run at all (e.g. `todo_block` is inactive once every todo is `completed`/`cancelled`, `worktree_drift` only when the session actually runs in a stale worktree).
 2. **First model call of the turn** — the middleware fires only when the last message is a genuine (non-injected) `HumanMessage`; a mid-turn tool-loop call and a resumed turn that already carries the block are skipped (`_already_injected_this_turn`).
 3. **Cooldown elapsed** — if `cooldown_turns > 0` and the source was previously injected, at least N turns must have passed since; a never-injected source passes immediately (not cooling down from turn 0).
 4. **Builder returns content** — the builder runs; `None`, blank, or an exception skips the source (fail-open — one broken source never kills the layer).

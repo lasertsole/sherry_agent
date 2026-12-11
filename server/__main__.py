@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -291,6 +292,18 @@ def main() -> None:
     from server.service.session.checkpoint import clean_checkpoints_at_boot
 
     asyncio.run(clean_checkpoints_at_boot())
+
+    # Fork worktree recovery: prune stale registrations and remove orphan
+    # sherry-fork-* dirs left by a fork that died before its finally block.
+    # Fail-open like the other boot sweeps: a broken git never blocks startup.
+    from agent.tools.pub_base.worktree import worktree_orphan_dirs, worktree_prune
+
+    try:
+        worktree_prune()
+        for _orphan in worktree_orphan_dirs():
+            shutil.rmtree(_orphan, ignore_errors=True)
+    except Exception:
+        logger.exception("fork worktree recovery failed; starting anyway")
 
     # Boot reconciliation: HITL-pending flags, dangling tool calls and CLAIMED
     # queue rows all live in memory (or in a turn that died), so a restart
