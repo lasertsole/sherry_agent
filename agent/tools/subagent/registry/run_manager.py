@@ -57,6 +57,7 @@ def register_run(
     completion_owner_session_key: str | None = None,
     spawned_by: str | None = None,
     spawned_cwd: str | None = None,
+    writable_dirs: list[str] | None = None,
     expects_completion_message: bool = True,
     wake_on_descendant_settle: bool = False,
 ) -> SubagentRunRecord:
@@ -107,6 +108,7 @@ def register_run(
         inherited_tool_allow=inherited_tool_allow or [],
         inherited_tool_deny=inherited_tool_deny or [],
         scopes=scopes or [],
+        writable_dirs=list(writable_dirs or []),
         output_schema=output_schema,
         step_id=step_id,
         flow_id=flow_id,

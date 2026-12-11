@@ -19,6 +19,7 @@
 - [줄 선택자, 검색 모드, 쓰기 시 포맷](#-줄-선택자-검색-모드-쓰기-시-포맷)
 - [Shadow git 체크포인트](#-shadow-git-체크포인트-기존-git-준비-게이트-제거)
 - [격리 서브에이전트 워크스페이스 (git worktree)](#-격리-서브에이전트-워크스페이스-git-worktree)
+- [서브에이전트 쓰기 범위 (`writable_dirs`)](#-서브에이전트-쓰기-범위-writable_dirs)
 - [대안과 실측](#%EF%B8%8F-대안과-실측)
 - [리소스 파일과 인코딩](#%EF%B8%8F-리소스-파일과-인코딩)
 - [경계](#-경계)
@@ -165,6 +166,12 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 전용 역할도 이 보드를 쓸 수 있습니다. 네 기능 역할 정의가 모두 도구를 목록에 명시합니다. 그 목록은 허용 목록이므로, 적혀 있지 않은 도구는 메인 에이전트 설정과 무관하게 자식에게 보이지 않기 때문입니다. 유일한 작성자인 executor가 세 도구를 모두 명시하고(경로를 클레임할 수 있는 유일한 역할입니다), researcher·reviewer·librarian은 공유/읽기 쌍만 명시하므로 읽기 전용 역할이 쓰기 의도를 표현하지 않습니다. 보드가 켜져 있을 때만 자식의 도구 면에 나타나며, 두 스위치가 꺼져 있으면 자식이 보는 것은 이전과 정확히 같습니다.
 
+## 🔒 서브에이전트 쓰기 범위 (`writable_dirs`)
+
+`sessions_spawn(writable_dirs=[...])`은 자식 실행 레코드에 디렉터리 허용 목록을 고정합니다. 모든 쓰기 경로——`write_file`, `patch_file`(단일 파일 및 다중 파일 patch), 그리고 `terminal`(`> `, `cp`, `mv`, `tee`)——은 `session_id`로 호출자를 확인하고 파일 시스템에 닿기 **전에** 목록 밖 대상을 거부하며, 부모에게 범위 완화를 요청하도록 `ToolException`으로 에이전트에 알립니다. 읽기는 제한되지 않으며, OS 샌드박스가 켜져 있으면 여전히 실제 장벽입니다. 이는 `sandbox=False`에서도 동작하는 애플리케이션 수준의 보완입니다.
+
+하위 에이전트는 같은 집합 또는 그 부분 집합만 요청할 수 있고(`validate_writable_dirs`), 중복된 중첩 항목은 거부되며, 첫 계층이 `project_root` 밖 디렉터리를 요청하면 HITL을 거칩니다(운영자가 없는 턴은 fail-closed). 범위는 모델이 위조할 수 있는 도구 인자가 아니라 `session_id`로 실행 레코드에서 조회됩니다. 실패하거나 종료된 자식도 handoff를 생성합니다. `build_fallback_handoff`가 `writable_dirs` 제약을 `failed_branches`에 기록하고 `build_continuation_task`가 이전 자식의 `success_steps` / `failed_branches`를 후속 에이전트에 전달해 재탐색을 막습니다. TaskFlow 단계는 디스패치 시 `allowed_paths`를 이 범위로 매핑합니다.
+
 ## ⚖️ 대안과 실측
 
 **행 해시 편집(omo의 hashline)**은 구현하지 않았습니다: 파일 전체 CAS보다 정밀하지만——편집이 건드린 줄만 비교합니다——read 도구 자체의 출력 형식을 바꿔야 하고, 위의 4개 계층이 이미 그것이 겨냥한 조용한 손실 실패를 없앴습니다.
@@ -233,6 +240,8 @@ str_replace 모드는 그대로입니다(`patch`가 비어 있으면 기존 경�
 
 patch 모드: `test_patch_parser.py`(헤더, hunk, 경로/상한 거부)와 `test_patch_file_patch_mode.py`(add/update/delete/move, 다중 hunk, 거부 시 무변경, 부분 커밋 중단, UTF-16, 훅).
 
+쓰기 범위: `tests/agent/tools/subagent/test_writable_dirs.py`가 부분 집합/중복 허용 게이트, `check_writable_dir`와 terminal의 `cp`/`mv`/리다이렉트/tee 차단, 프롬프트 지시, 폴백 handoff / 연속 계약을 고정합니다.
+
 `tests/agent/tools/file_tools/`가 쓰기 경로를 고정합니다: `test_atomic_write.py`(원자성, 심볼릭 링크 거부, 두 CAS 계층, 잔여 청소), `test_file_write_concurrency.py`(병렬 패치, 찢어진 읽기 부재), `test_file_lock_cross_process.py`(실제 프로세스 둘, `kill -9` 해제), `test_read_before_write.py`(라이선스 매트릭스, 재시작 영속성 포함), `tests/agent/tools/pub_base/test_read_state.py`(SQLite upsert, 지연 하이드레이션, 축출, 정리, 오래된 행 스캔), `tests/agent/middlewares/test_license_invalidation.py`(압축이 버린 읽기의 라이선스를 삭제함). `tests/agent/tools/subagent/test_workspace_isolation.py`는 더러운 베이스라인, auto-init 거부 목록, 물질화(링크·복사·미추적 파일), 외부 경로 면제, 병합 CAS, 충돌, 심볼릭 링크 건너뛰기, 인터페이스 변경 보고, 부모 루트 단위 직렬화를 고정합니다; `tests/agent/tools/code_intel/test_symbol_diff.py`는 심볼 비교기(이름 변경 짝짓기, 그룹 규칙, 생성/삭제, 오류 경로)를 고정합니다.
 
 ## 🗺️ 파일 지도
@@ -247,6 +256,9 @@ patch 모드: `test_patch_parser.py`(헤더, hunk, 경로/상한 거부)와 `tes
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar, `file_write_lock`, `FileBusyError` |
 | `agent/tools/pub_base/read_state.py` | 읽기 우선 라이선스 레지스트리, `registry.db`에 영속화 |
 | `agent/tools/pub_base/shadow_git.py` | 공유 shadow store + 프로젝트별 ref, 자동 스냅샷, 복원, 이력 읽기 |
+| `agent/tools/pub_base/path_utils.py` | `writable_dirs` 범위 조회(`session_writable_dirs`) 및 쓰기 전 `check_writable_dir` |
+| `agent/tools/subagent/spawn/validation.py` | `validate_writable_dirs` 부분 집합/중복 허용 게이트 |
+| `agent/tools/subagent/spawn/handoff.py` | 실패 실행 폴백 handoff + `build_continuation_task` |
 | `agent/tools/subagent/isolation/worktree.py` | 더러운 베이스라인, auto-init과 거부 목록, worktree 수명주기 |
 | `agent/tools/subagent/isolation/materialize.py` | 무시·미추적 경로 물질화 |
 | `agent/tools/subagent/isolation/tree.py` | 워크스페이스 worktree, 매니페스트, 폐기 |

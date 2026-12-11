@@ -109,3 +109,38 @@ _SENSITIVE_FILE_PATTERNS = [
     re.compile(r"\b(?:cat|head|tail)\s+.*?~/.ssh/", re.IGNORECASE),
     re.compile(r"\b(?:cat|head|tail)\s+.*?~/.aws/", re.IGNORECASE),
 ]
+
+
+# ── Subagent writable_dirs: external-write detection ────────────────
+#
+# The OS sandbox restricts shell writes only when it is enabled. The
+# application-level writable_dirs scope complements it (and substitutes for it
+# when sandbox=OFF). These regexes catch the common shell write idioms so a
+# redirected / copied / moved target outside the child's frozen scope is
+# rejected BEFORE the command runs. This is a MITIGATION, not a barrier (variables,
+# heredocs and program-internal writes bypass literal patterns); the OS sandbox
+# and the post-run shadow-git evidence ledger remain the real guards.
+_EXTERNAL_WRITE_PATTERNS = [
+    # redirection: ``> path`` / ``>> path`` / ``2> path`` / ``&> path``
+    re.compile(r"(?:^|[^0-9])(?:[0-9]?>>?|&>>?)\s*['\"]?([^\s'\"|;&<>]+)"),
+    # cp / mv / install <src...> <dest>  (last non-flag token is the destination)
+    re.compile(r"\b(?:cp|mv|install)\s+(?:-[A-Za-z0-9]+\s+)*\S+\s+['\"]?([^\s'\"|;&<>]+)\s*$"),
+    # tee path
+    re.compile(r"\btee\s+(?:-[A-Za-z0-9]*\s+)*['\"]?([^\s'\"|;&<>]+)"),
+]
+
+# Paths that are always safe to write (temp, device, null) and are NOT subject
+# to the writable_dirs scope check — they are scratch, not project mutations.
+_EXTERNAL_WRITE_EXCLUDE_PREFIXES = (
+    "/tmp/",
+    "/var/tmp/",
+    "/dev/",
+    "/proc/",
+    "/sys/",
+)
+
+WRITABLE_DIRS_WRITE_MESSAGE = (
+    "Command writes to a path outside your writable directories. "
+    "Use a path within your allowed directories, or tell the parent agent so it "
+    "can spawn a separate child with the needed access."
+)

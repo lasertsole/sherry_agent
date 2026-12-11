@@ -41,6 +41,7 @@ from agent.tools.pub_base import (
     note_edit,
     read_bytes_no_follow,
     resolve_tool_path,
+    check_writable_dir,
     revision_id,
     safe_error_detail,
     sniff_text_encoding,
@@ -178,6 +179,19 @@ def _error_text(error: str | None) -> str:
     return error
 
 
+def _writable_scope_error(path: Path, session_id: str) -> str | None:
+    """Preflight-facing wrapper: the scope refusal as a message, or ``None``.
+
+    ``check_writable_dir`` raises ``ToolException`` (the single-file contract);
+    preflight collects refusals instead of raising, so translate it here.
+    """
+    try:
+        check_writable_dir(path, session_id, "apply a patch")
+    except Exception as exc:  # noqa: BLE001 - ToolException carries the message
+        return str(exc)
+    return None
+
+
 def _read_text(path: Path) -> tuple[str | None, str | None, str]:
     """Read a text file: ``(content, encoding, error)`` (encoding None = binary)."""
     raw, _stat = read_bytes_no_follow(path)
@@ -209,6 +223,10 @@ def preflight_patch(operations: list[PatchOperation], session_id: str) -> Prefli
         )
         if error is not None or path is None:
             refuse(f"{operation.kind} {operation.path}: {_error_text(error)}")
+            continue
+        scope_error = _writable_scope_error(path, session_id)
+        if scope_error is not None:
+            refuse(f"{operation.kind} {operation.path}: {scope_error}")
             continue
         if root is None:
             root = path.parent
@@ -291,6 +309,12 @@ def preflight_patch(operations: list[PatchOperation], session_id: str) -> Prefli
             )
             if error is not None or destination is None:
                 refuse(f"move {operation.path}: {_error_text(error)}")
+                continue
+            dest_scope_error = _writable_scope_error(destination, session_id)
+            if dest_scope_error is not None:
+                refuse(
+                    f"move {operation.path}: destination {operation.dest_path}: {dest_scope_error}"
+                )
                 continue
             if (destination in simulated and simulated[destination] is not None) or (
                 destination not in simulated and (destination.exists() or destination.is_symlink())

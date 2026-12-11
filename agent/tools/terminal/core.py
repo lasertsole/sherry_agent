@@ -79,6 +79,9 @@ from ._internal.constants import (
     _HITL_DANGER_REGEX,
     _SENSITIVE_FILE_MESSAGE,
     _SENSITIVE_FILE_PATTERNS as _SENSITIVE_FILE_PATTERNS,
+    _EXTERNAL_WRITE_PATTERNS as _EXTERNAL_WRITE_PATTERNS,
+    _EXTERNAL_WRITE_EXCLUDE_PREFIXES as _EXTERNAL_WRITE_EXCLUDE_PREFIXES,
+    WRITABLE_DIRS_WRITE_MESSAGE as _WRITABLE_DIRS_MESSAGE,
 )
 from ._internal.evidence import _record_shell_writes as _record_shell_writes
 from ._internal.persistent_cwd import _terminal_state_files as _terminal_state_files
@@ -367,6 +370,63 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         raise ToolException(_GREP_BLOCKED_MESSAGE)
 
     @staticmethod
+    def _check_writable_dir_violation(joined: str, session_id: str) -> None:
+        """Reject shell writes outside the caller's frozen writable_dirs.
+
+        Covers the common redirect / cp / mv / tee idioms via literal regex —
+        a mitigation (not a barrier) that applies even when the OS sandbox is
+        OFF. The scope is looked up from the session's run record by the shared
+        helper; a main agent / legacy child has no scope and is unaffected.
+        """
+        from agent.tools.pub_base.path_utils import (
+            is_writable_subpath,
+            normalize_writable_dir,
+            session_writable_dirs,
+        )
+
+        writable_dirs = session_writable_dirs(session_id)
+        if not writable_dirs:
+            return
+        try:
+            from runtime.session.project_dir import current_project_dir
+
+            project_root = current_project_dir(session_id)
+        except Exception:  # noqa: BLE001 - no root means no meaningful scope
+            return
+        for pattern in _EXTERNAL_WRITE_PATTERNS:
+            for match in pattern.finditer(joined):
+                target = match.group(match.lastindex or 0)
+                if not target or target in {"/dev/null", "/dev/stdout", "/dev/stderr"}:
+                    continue
+                try:
+                    target_path = Path(target).expanduser()
+                    # Shell relative paths resolve against the command's cwd,
+                    # which is the session project root — not the Sherry
+                    # process cwd. Resolve there so in-scope relative writes
+                    # are not falsely rejected.
+                    resolved = (
+                        target_path.resolve()
+                        if target_path.is_absolute()
+                        else (project_root / target_path).resolve()
+                    )
+                except (OSError, ValueError):
+                    continue
+                resolved_str = str(resolved)
+                if any(resolved_str.startswith(ex) for ex in _EXTERNAL_WRITE_EXCLUDE_PREFIXES):
+                    continue
+                if any(
+                    is_writable_subpath(resolved, normalize_writable_dir(d, project_root))
+                    for d in writable_dirs
+                ):
+                    continue  # inside an allowed dir
+                _record_interception(session_id, "writable_dirs_violation", joined)
+                shown = ", ".join(str(d) for d in writable_dirs)
+                raise ToolException(
+                    f"Command writes to '{target}' which is outside your writable "
+                    f"directories ({shown}). {_WRITABLE_DIRS_MESSAGE}"
+                )
+
+    @staticmethod
     def _record_verification(
         command: str, result: str, run_manager: Any, *, sandboxed: bool | None = None
     ) -> str:
@@ -626,6 +686,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_hitl_danger(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
+        self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
         # A command can write (`echo > file`, cp, mv) without the file tools;
@@ -930,6 +991,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_hitl_danger(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
+        self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
         # Same fail-open snapshot as the sync path.

@@ -181,6 +181,10 @@ class SubagentRunRecord(BaseModel):
     inherited_tool_deny: list[str] = Field(default_factory=list)
     inherited_tool_policy_version: int = 1
     scopes: list[str] = Field(default_factory=list)
+    #: Directories this run may write, frozen at spawn (relative to project
+    #: root or absolute). Empty = inherit the requester's scope / project root.
+    #: File and shell write paths read this to reject out-of-scope writes.
+    writable_dirs: list[str] = Field(default_factory=list)
     spawned_by: str | None = None
     spawned_cwd: str | None = None
 

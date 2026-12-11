@@ -127,3 +127,81 @@ def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
             return text
 
     return None
+
+
+def build_fallback_handoff(
+    *,
+    task: str,
+    writable_dirs: list[str] | None,
+    reason: str,
+    interrupted: bool = False,
+) -> dict:
+    """Synthesize a handoff for a run that ended without producing one.
+
+    A killed / timed-out / errored child may never reach its handoff JSON. The
+    parent still needs the experience: at minimum, which writes were blocked by
+    the writable_dirs scope (so a re-spawn with a wider scope knows what tried
+    and failed) and the original task for context. Always returns a dict in the
+    same five-field shape as a parsed handoff.
+    """
+    understanding = task[:300] if task else ""
+    if interrupted:
+        understanding = f"(incomplete — agent was interrupted) {understanding}".strip()
+    failed: list[dict] = []
+    if writable_dirs:
+        failed.append(
+            {
+                "branch": "writable_dirs constraint",
+                "failure_reason": (
+                    f"Run ended ({reason}) with writes confined to "
+                    f"writable_dirs={writable_dirs}. Any rejected write targets "
+                    "should be handled by a re-spawn with the needed scope."
+                ),
+            }
+        )
+    return {
+        "task_understanding": understanding,
+        "discovered_hard_constraints": [],
+        "locked_decisions": [],
+        "failed_branches": failed,
+        "success_steps": [],
+    }
+
+
+def build_continuation_task(prev_handoff: dict | None, new_task: str) -> str:
+    """Inject a previous child's handoff into a replacement child's task.
+
+    ``success_steps`` become "already done — do NOT re-do"; ``failed_branches``
+    become "blocked/failed — do NOT retry". The replacement starts from where
+    the previous child left off instead of repeating its exploration. A missing
+    or malformed handoff returns the task unchanged.
+    """
+    if not prev_handoff or not isinstance(prev_handoff, dict):
+        return new_task
+    lines: list[str] = [new_task, "", "## Previous Child Context"]
+
+    success = prev_handoff.get("success_steps") or []
+    if isinstance(success, list) and success:
+        lines.append("Already done (do NOT re-do):")
+        for step in success[:10]:
+            desc = step.get("step") if isinstance(step, dict) else str(step)
+            if desc:
+                lines.append(f"  - {desc}")
+
+    failed = prev_handoff.get("failed_branches") or []
+    if isinstance(failed, list) and failed:
+        lines.append("\nBlocked/failed approaches (do NOT retry):")
+        for branch in failed[:5]:
+            if isinstance(branch, dict):
+                lines.append(
+                    f"  - {branch.get('branch', '?')}: {branch.get('failure_reason', '?')}"
+                )
+            else:
+                lines.append(f"  - {branch}")
+
+    lines.append("\nContinue from where the previous child left off.")
+    return "\n".join(lines)
+
+
+# Backwards/plan-compatible alias.
+_build_continuation_task = build_continuation_task

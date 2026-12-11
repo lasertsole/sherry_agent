@@ -50,6 +50,7 @@ from agent.tools.pub_base import (
     read_bytes_no_follow,
     sniff_text_encoding,
     resolve_tool_path,
+    check_writable_dir,
     revision_id,
     safe_error_detail,
 )
@@ -181,6 +182,9 @@ class PatchFileTool(BaseTool):
         root, resolved, error = resolve_tool_path(file_path, session_id, "patch file", mode="write")
         if error is not None or resolved is None or root is None:
             return error or tool_error("Could not resolve the path")
+        # Scope gate: reject patches outside the calling subagent's frozen
+        # writable_dirs before any read/modify/write cycle.
+        check_writable_dir(resolved, session_id, "patch file")
 
         # One shadow snapshot before the first patch of this turn (fail-open).
         ensure_checkpoint(

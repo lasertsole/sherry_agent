@@ -210,6 +210,7 @@ async def spawn_replacement(
     step_goal_max_turns: int | None = None,
     expected_evidence_chain: list[dict] | None = None,
     allowed_paths: list[str] | None = None,
+    prior_handoff: dict | None = None,
 ) -> str:
     """Spawn the step's replacement child through the shared dispatch seam.
 
@@ -236,6 +237,7 @@ async def spawn_replacement(
         step_goal_max_turns=step_goal_max_turns,
         expected_evidence_chain=expected_evidence_chain,
         allowed_paths=allowed_paths,
+        prior_handoff=prior_handoff,
     )
 
 

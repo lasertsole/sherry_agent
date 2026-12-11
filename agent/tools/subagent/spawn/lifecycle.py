@@ -41,7 +41,7 @@ from .child_agent_factory import (
     _effective_child_deny,
     _is_structured_output_rejection,
 )
-from .handoff import _extract_handoff_json, _extract_result_text
+from .handoff import _extract_handoff_json, _extract_result_text, build_fallback_handoff
 from .ptc_prefill import _try_ptc_prefill
 
 # Acceptance checklist extracted from the task at spawn time. Stored in the
@@ -1086,14 +1086,44 @@ async def _execute_subagent_scoped(
         outcome = RunOutcome(
             status=RunOutcomeStatus.TIMEOUT, error=f"Subagent timed out after {timeout_seconds}s"
         )
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="timeout",
+                interrupted=True,
+            )
     except asyncio.CancelledError:
         await asyncio.shield(reset_child_provider_client(child_agent))
         outcome = RunOutcome(status=RunOutcomeStatus.KILLED, error="Subagent was killed")
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="killed",
+                interrupted=True,
+            )
     except Exception as e:
         outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error=str(e))
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason=f"error: {str(e)[:160]}",
+            )
 
     # --- Lifecycle cleanup (always runs, even on cancellation) ---
     finally:
+        # Even an agent that finished "OK" but never emitted a parseable JSON
+        # block gets a minimal handoff: the parent's continuation path relies on
+        # a dict always being present to avoid re-exploring a settled run.
+        if handoff is None and outcome.status is not RunOutcomeStatus.OK:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason=f"incomplete: {outcome.status.value}",
+                interrupted=True,
+            )
         await seams.release_child_resources(run, child_agent)
         await seams.finalize_child_run(run, outcome, result_text, handoff, judge_result)
         await _kill_descendants_after_failure(run, outcome)

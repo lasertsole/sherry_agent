@@ -71,6 +71,13 @@ class SessionsSpawnSchema(BaseModel):
         description="Optional absolute working directory for the subagent. "
         "Omit to inherit the caller's project directory (the default).",
     )
+    writable_dirs: list[str] | None = Field(
+        default=None,
+        description="Directories the subagent is allowed to WRITE to (project-relative "
+        "or absolute). Write attempts outside these directories are rejected. "
+        "Omit to inherit the caller's scope. A child may only narrow, never widen, "
+        "the scope it inherited.",
+    )
     isolation: bool = Field(
         default=False,
         description="Run the subagent in a private COPY of the project directory and "
@@ -157,6 +164,7 @@ class SessionsSpawnTool(BaseTool):
             functional_role_hint=kwargs.get("functional_role"),
             extra_tools=kwargs.get("extra_tools"),
             isolation=kwargs.get("isolation", False),
+            writable_dirs=kwargs.get("writable_dirs"),
             run_timeout_seconds=clamp_run_timeout_seconds(kwargs.get("run_timeout_seconds")),
             output_schema=kwargs.get("output_schema"),
         )

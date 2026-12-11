@@ -24,6 +24,10 @@ from .depth import (
 )
 from .target_policy import validate_target_policy
 from .inherited_tool_policy import DEFAULT_SUBAGENT_BLOCKED_TOOLS
+from agent.tools.pub_base.path_utils import (
+    is_writable_subpath,
+    normalize_writable_dir,
+)
 
 # Only alphanumeric, underscore and hyphen allowed — prevents path/injection attacks via agent_id
 _VALID_AGENT_ID = re.compile(r"^[a-zA-Z0-9_-]+$")
@@ -188,6 +192,76 @@ def _validate_spawn_request(
         return child_depth, SpawnResult(status="forbidden", error=reason)
 
     return child_depth, None
+
+
+def validate_writable_dirs(
+    writable_dirs: list[str],
+    requester_writable_dirs: list[str],
+    is_main_agent: bool,
+    project_root: Any,
+) -> tuple[bool, str]:
+    """Validate a child's requested write scope against its requester's.
+
+    Rules:
+    - Empty request inherits the requester's scope (always allowed).
+    - No entry may be a redundant subdirectory of another entry in the same
+      list (the parent already covers it).
+    - A main agent may request any directory; external ones are handled by a
+      separate HITL gate in the caller.
+    - A subagent may only request directories inside its own frozen scope.
+
+    ``project_root`` is a ``Path``; typed as ``Any`` to keep this module's
+    imports light. Returns ``(allowed, refusal_reason)``.
+    """
+    from pathlib import Path
+
+    root = Path(project_root)
+    if not writable_dirs:
+        return True, ""
+
+    normalized = [normalize_writable_dir(d, root) for d in writable_dirs]
+    # Rule 1: reject redundant nested entries (wastes a scope slot).
+    for i, a in enumerate(normalized):
+        for j, b in enumerate(normalized):
+            if i != j and is_writable_subpath(b, a):
+                return False, (
+                    f"writable_dirs entry '{writable_dirs[j]}' is inside "
+                    f"'{writable_dirs[i]}' — the parent already covers it. "
+                    "Remove the redundant subdirectory to avoid wasting a scope slot."
+                )
+
+    if is_main_agent:
+        return True, ""
+
+    # Rule 2: descendant must stay inside the requester's frozen scope.
+    requester_set = [normalize_writable_dir(d, root) for d in requester_writable_dirs]
+    if not requester_set:
+        # A legacy parent with no recorded scope cannot grant a narrowed one —
+        # it is itself unrestricted, so any explicit request would widen an
+        # implicit boundary. Refuse rather than silently grant.
+        return False, (
+            f"writable_dirs {writable_dirs} cannot be granted: the parent agent "
+            "has no writable scope recorded. Ask the parent to spawn a child "
+            "with an explicit writable_dirs scope first."
+        )
+    for raw, directory in zip(writable_dirs, normalized):
+        if not any(is_writable_subpath(directory, parent) for parent in requester_set):
+            return False, (
+                f"writable_dirs contains '{raw}' which is outside the parent "
+                f"agent's writable scope {requester_writable_dirs}. "
+                "Request the parent agent to spawn a child with the needed scope."
+            )
+    return True, ""
+
+
+def external_writable_dirs(writable_dirs: list[str], project_root: Any) -> list[str]:
+    """Return the subset of *writable_dirs* that escapes *project_root*."""
+    from pathlib import Path
+
+    root = Path(project_root).resolve()
+    return [
+        d for d in writable_dirs if not is_writable_subpath(normalize_writable_dir(d, root), root)
+    ]
 
 
 def _resolve_child_tool_policy(

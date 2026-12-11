@@ -64,6 +64,7 @@ async def dispatch_child(
     environment: dict | None = None,
     expected_evidence_chain: list[dict] | None = None,
     allowed_paths: list[str] | None = None,
+    prior_handoff: dict | None = None,
     expert_id: str | None = None,
     expert_iteration_budget: int | None = None,
     expert_max_output_tokens: int | None = None,
@@ -122,6 +123,13 @@ async def dispatch_child(
 
     task = prepend_evidence_chain(task, expected_evidence_chain, allowed_paths)
 
+    # Continuation: a replacement child inherits the previous child's reusable
+    # steps and blocked branches so it does not re-explore a settled run.
+    if prior_handoff:
+        from agent.tools.subagent.spawn.handoff import build_continuation_task
+
+        task = build_continuation_task(prior_handoff, task)
+
     result = await spawn_subagent_direct(
         task=task,
         requester_session_key=requester_session_key,
@@ -138,6 +146,7 @@ async def dispatch_child(
         skills_whitelist=step_skills_whitelist,
         goal_max_turns=step_goal_max_turns,
         environment=environment,
+        writable_dirs=list(allowed_paths) if allowed_paths else None,
         expert_id=expert_id,
         iteration_budget=expert_iteration_budget,
         max_output_tokens_override=expert_max_output_tokens,

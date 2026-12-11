@@ -685,6 +685,9 @@ async def taskflow_resume(
                             ),
                             requester_key,
                             **step_spawn_kwargs(step, flow_id=flow_id),
+                            prior_handoff=getattr(completion, "handoff", None)
+                            if completion is not None
+                            else None,
                         )
                     except Exception as exc:  # tool boundary: block instead of raising
                         set_step_status(

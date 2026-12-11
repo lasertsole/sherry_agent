@@ -200,18 +200,21 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
         '"reason": "<why>"}],\n'
         '  "failed_branches": [{"branch": "<what you tried>", '
         '"failure_reason": "<why it failed>"}],\n'
-        '  "success_steps": [{"step": "<a DIRECT step to completion>", '
+        '  "success_steps": [{"step": "<a step that produced a concrete result>", '
         '"tool": "<tool used, if any>", "params": "<key parameters>", '
         '"outcome": "<what it produced>"}]\n'
         "}\n"
         "```\n"
         "Rules for the handoff: fill only what YOU encountered in THIS layer — "
         "do NOT include child subagents' data. Empty lists stay empty "
-        "(``[]``). `failed_branches` lists abandoned approaches/directions; "
-        "`success_steps` lists ONLY the minimal ordered steps that led straight "
-        "to completion (exclude exploration, debugging and abandoned branches; "
-        "empty when the task failed). Do NOT add depth/agent_label/children/"
-        "outcome: the system injects those.\n\n"
+        "(``[]``). `failed_branches` lists abandoned approaches/directions, "
+        "including writes rejected for being outside your writable directories; "
+        "`success_steps` lists every step that produced a concrete result — "
+        "reads, writes, tests and analysis. Include exploration that produced "
+        "understanding. Exclude only abandoned approaches (those go in "
+        "`failed_branches`). It is NOT empty when the task failed: even a failed "
+        "run has steps the next agent can skip. Do NOT add depth/agent_label/"
+        "children/outcome: the system injects those.\n\n"
         "Then provide the summary:\n"
         "```\n"
         "## Task Result\n"
@@ -401,4 +404,25 @@ def build_active_subagents_section(
         "Use `sessions_steer` to redirect a subagent.\n"
     )
 
+    return "\n".join(lines)
+
+
+def writable_dirs_directive(writable_dirs: list[str]) -> str:
+    """Render the write-scope block for a child's system prompt.
+
+    Empty scope means "inherit / unrestricted" (legacy behavior), so no
+    directive is emitted. Otherwise every allowed directory is listed with an
+    explicit warning that out-of-scope writes are rejected and how to escalate.
+    """
+    if not writable_dirs:
+        return ""
+    lines = ["", "## Writable Directories", "You may ONLY modify files within these directories:"]
+    for d in writable_dirs:
+        lines.append(f"  - {d}")
+    lines.append(
+        "Any modification outside these directories will be REJECTED before it "
+        "reaches the filesystem. If you need to modify files outside this scope, "
+        "record the blocked path in your handoff's failed_branches and tell the "
+        "parent agent so it can spawn a separate child with the needed access."
+    )
     return "\n".join(lines)
