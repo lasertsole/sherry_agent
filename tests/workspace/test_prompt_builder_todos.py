@@ -250,6 +250,16 @@ class TestIntentAnchor:
         assert "## Current Todo List" in prompt
         assert "Intent Anchor" not in prompt
 
+    def test_all_terminal_todos_render_nothing(self, prompt_env):
+        _seed_todos(
+            prompt_env,
+            [_todo("done", status="completed"), _todo("dropped", status="cancelled")],
+        )
+
+        prompt = _reminder("sess-all-terminal", "todo_block")
+
+        assert prompt == ""
+
 
 class TestBoulderBlock:
     def test_active_boulder_renders_plan_and_remaining_count(self, prompt_env):
