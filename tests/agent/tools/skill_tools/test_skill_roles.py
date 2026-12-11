@@ -142,7 +142,7 @@ class TestSkillManageRolesValidation:
         return f"---\nname: probe\ndescription: d\n{frontmatter}---\n\nBody."
 
     def test_valid_roles_accepted(self):
-        assert _validate_frontmatter(self._content("roles: [executor, reviewer]\n")) is None
+        assert _validate_frontmatter(self._content("roles: [executor, librarian]\n")) is None
         assert _validate_frontmatter(self._content("roles: []\n")) is None
         assert _validate_frontmatter(self._content("")) is None
 
