@@ -2,13 +2,17 @@
 
 Two consumers share this module:
 
-* The legacy evidence summary (``collect_evidence_summary``) still feeds the
-  flow-level regression gate and a few diagnostics.
+* ``collect_evidence_summary`` feeds the LEDGER side of the completion gates:
+  Gate C Phase 1 reconciles each step's handoff against the ledger rows (next
+  to replay and FAIL / broken / stale rejection), and
+  ``SubagentCompletionDrainMiddleware`` runs the same summary as its final
+  programmatic check. The ledger is a live fact source there — not a legacy
+  log, and nothing in this module removes it.
 * The CompletionJudge uses ``verify_step_evidence`` to compare what a child
   CLAIMED (its handoff) against what actually happened (shadow-git dirty paths
   and the per-session trajectory). The evidence ledger is deliberately NOT a
-  source here: Gate C owns ledger reconciliation, CompletionJudge owns factual
-  verification against the filesystem and tool-call history.
+  source there: the judge owns factual verification against the filesystem and
+  tool-call history, while ledger reconciliation stays the gates' Phase 1.
 """
 
 from __future__ import annotations
