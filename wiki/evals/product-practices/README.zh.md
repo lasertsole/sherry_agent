@@ -18,7 +18,7 @@ Memory 的字符上限（2200 / 1375 / 1375）现在通过 `_weighted_char_count
 
 ## 4. Verify 完成前的 settle 等待（`config/features/agent_side/todolist_infra.py`、`agent/middlewares/todo_continuation/core.py`）
 
-step 子进程可能报告 `done`，但文件编辑仍在写盘。此时完成 verify 会产生假完成。当 reviewer 已完成且有 step 子进程在飞时，门禁等待最多 `verify_settle_wait_s`（默认 30 秒；评测用 180 秒）让其 settle。超时则在 verify 指令追加 `[WARNING: SUB-TASKS STILL RUNNING]`——完成绝不阻塞，但模型会被告知补丁可能不完整。流程读取失败降级为"已 settle"（fail-open）。
+step 子进程可能报告 `done`，但文件编辑仍在写盘。此时完成 verify 会产生假完成。当调用方收尾验收且有 step 子进程在飞时，门禁等待最多 `verify_settle_wait_s`（默认 30 秒；评测用 180 秒）让其 settle。超时则在 verify 指令追加 `[WARNING: SUB-TASKS STILL RUNNING]`——完成绝不阻塞，但模型会被告知补丁可能不完整。流程读取失败降级为"已 settle"（fail-open）。
 
 ## 5. 验收清单（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 

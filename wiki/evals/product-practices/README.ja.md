@@ -18,7 +18,7 @@ Memory の文字上限（2200 / 1375 / 1375）は `_weighted_char_count` によ�
 
 ## 4. Verify 完了前の settle 待機（`config/features/agent_side/todolist_infra.py`、`agent/middlewares/todo_continuation/core.py`）
 
-step 子は `done` を報告してもファイル編集がまだ書き込み中の場合があります。その瞬間に verify を完了すると偽の完了になります。reviewer が完了し step 子が在飛の場合、ゲートは `verify_settle_wait_s`（既定 30 秒、評価では 180 秒）まで settle を待ちます。タイムアウト時は verify 指令に `[WARNING: SUB-TASKS STILL RUNNING]` を追加——完了はブロックせず、パッチが不完全な可能性をモデルに伝えます。フロー読み取り失敗は「settle 済み」に降格（fail-open）。
+step 子は `done` を報告してもファイル編集がまだ書き込み中の場合があります。その瞬間に verify を完了すると偽の完了になります。呼び出し側が検証を締める際に step 子が在飛の場合、ゲートは `verify_settle_wait_s`（既定 30 秒、評価では 180 秒）まで settle を待ちます。タイムアウト時は verify 指令に `[WARNING: SUB-TASKS STILL RUNNING]` を追加——完了はブロックせず、パッチが不完全な可能性をモデルに伝えます。フロー読み取り失敗は「settle 済み」に降格（fail-open）。
 
 ## 5. 受け入れチェックリスト（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 

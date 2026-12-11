@@ -18,7 +18,7 @@ Memory 문자 상한(2200 / 1375 / 1375)은 `_weighted_char_count`를 통해 CJK
 
 ## 4. Verify 완료 전 settle 대기 (`config/features/agent_side/todolist_infra.py`, `agent/middlewares/todo_continuation/core.py`)
 
-step 자식은 `done`을 보고했지만 파일 편집이 아직 디스크에 기록 중일 수 있습니다. 그 순간 verify를 완료하면 거짓 완료가 됩니다. reviewer가 완료하고 step 자식이 비행 중일 때 게이트는 `verify_settle_wait_s`(기본 30초, 평가에서는 180초)까지 settle을 기다립니다. 타임아웃 시 verify 지시문에 `[WARNING: SUB-TASKS STILL RUNNING]` 추가 — 완료는 차단하지 않으면서 패치가 불완전할 수 있음을 모델에 알립니다. 플로우 읽기 실패는 "settle 완료"로 강등(fail-open).
+step 자식은 `done`을 보고했지만 파일 편집이 아직 디스크에 기록 중일 수 있습니다. 그 순간 verify를 완료하면 거짓 완료가 됩니다. 호출자가 검증을 마무리할 때 step 자식이 비행 중이면 게이트는 `verify_settle_wait_s`(기본 30초, 평가에서는 180초)까지 settle을 기다립니다. 타임아웃 시 verify 지시문에 `[WARNING: SUB-TASKS STILL RUNNING]` 추가 — 완료는 차단하지 않으면서 패치가 불완전할 수 있음을 모델에 알립니다. 플로우 읽기 실패는 "settle 완료"로 강등(fail-open).
 
 ## 5. 수용 체크리스트 (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
 

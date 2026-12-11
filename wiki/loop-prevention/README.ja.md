@@ -257,7 +257,7 @@
 空でない計画はすべて末尾に 1 つの SYSTEM `[VERIFY]` todo を持つ——work todo の
 最小件数はなく、1 件だけの計画も検証される（`metadata.kind="verify"`、常に最後、
 priority high）。todolist service が各変更（`replace`/`add`/`patch`/`remove`）後に
-維持する：末尾を保ち、work todo が 1 件も残らないときだけ削除して reviewer を kill し、
+維持する：末尾を保ち、work todo が 1 件も残らないときだけ削除し、
 `:subagent:`/`:swarm:` セッションには挿入しない。モデルは偽造できない——ツール schema に `metadata` はなく、store は
 システム専用引数でのみその列を書き、`replace` にコピーされたテンプレート行は
 正確に剥がす。証拠はモデルが書ける `notes` フィールドに入る。

@@ -18,7 +18,7 @@ The plan-text stagnation check cannot see a model that keeps editing todos while
 
 ## 4. Verify-completion settle wait (`config/features/agent_side/todolist_infra.py`, `agent/middlewares/todo_continuation/core.py`)
 
-A step child can report `done` while its file edits are still flushing. Completing verify in that window yields a false finish. When the reviewer is finished and step children are in flight, the gate waits up to `verify_settle_wait_s` (default 30 s; eval used 180 s) for them to settle. On timeout it appends `[WARNING: SUB-TASKS STILL RUNNING]` to the verify directive — completion is never blocked, but the model is told the patch may be incomplete. A broken flow read degrades to "settled" (fail-open).
+A step child can report `done` while its file edits are still flushing. Completing verify in that window yields a false finish. When the caller closes verification and step children are in flight, the gate waits up to `verify_settle_wait_s` (default 30 s; eval used 180 s) for them to settle. On timeout it appends `[WARNING: SUB-TASKS STILL RUNNING]` to the verify directive — completion is never blocked, but the model is told the patch may be incomplete. A broken flow read degrades to "settled" (fail-open).
 
 ## 5. Acceptance checklist (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
 
