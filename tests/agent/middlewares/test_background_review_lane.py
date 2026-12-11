@@ -96,6 +96,19 @@ def _fake_builder(tracker: ReviewTracker):
     return build
 
 
+def _hermetic_review_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the model/tool seams the fork would otherwise build.
+
+    These tests measure LANE semantics; the model and tool face come from the
+    session (and from the process-wide registry in production), which the
+    hermetic subagent conftest replaces with None — ``fork_agent`` requires a
+    real model, so the fake builder + these stand-ins keep the run hermetic.
+    """
+    monkeypatch.setattr(review_mod, "_build_session_model", lambda _sid: object())
+    monkeypatch.setattr(review_mod, "_session_tool_face", lambda _sid: [])
+    monkeypatch.setattr("models.build_auxiliary_llm", lambda **_kw: object())
+
+
 @pytest.fixture(autouse=True)
 def _isolated_lanes(monkeypatch: pytest.MonkeyPatch) -> Iterator[LaneManager]:
     fresh = LaneManager()
@@ -114,6 +127,7 @@ class TestBackgroundReviewLaneCap:
         lane = _isolated_lanes.get_lane(LaneType.BACKGROUND_REVIEW)
         tracker = ReviewTracker()
         monkeypatch.setattr(review_mod, "build_fork_agent", _fake_builder(tracker))
+        _hermetic_review_inputs(monkeypatch)
 
         tasks = [
             asyncio.create_task(review_mod._execute_memory_review(f"s{i}", "sys", []))
@@ -141,6 +155,8 @@ class TestBackgroundReviewLaneCap:
         tracker = ReviewTracker()
         monkeypatch.setattr(review_mod, "build_fork_agent", _fake_builder(tracker))
         monkeypatch.setattr(review_mod, "_build_plan_context", lambda session_id: {"plan": "x"})
+        _hermetic_review_inputs(monkeypatch)
+        monkeypatch.setattr(review_mod, "_skill_review_tool_face", lambda: [])
 
         memory_task = asyncio.create_task(review_mod._execute_memory_review("s1", "sys", []))
         await _wait_until(lambda: lane.active_count == 1)

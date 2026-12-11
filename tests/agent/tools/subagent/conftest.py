@@ -207,8 +207,12 @@ def _setup_subagent_alias():
     setattr(sys.modules["pub.func"], "build_agent_config", lambda *a, **kw: {})
 
     models_pkg = sys.modules["models"]
-    setattr(models_pkg, "build_main_llm", lambda: None)
-    setattr(models_pkg, "build_auxiliary_llm", lambda: None)
+    # Accept the real builders' keyword arguments (``temperature``,
+    # ``thinking_kwargs`` …): the fork/background-review call sites build the
+    # model BEFORE their patched run seam, so a zero-arg lambda would make them
+    # raise TypeError in every test this stub module is collected into.
+    setattr(models_pkg, "build_main_llm", lambda *a, **kw: None)
+    setattr(models_pkg, "build_auxiliary_llm", lambda *a, **kw: None)
 
     setattr(
         sys.modules["agent.checkpointer"],
