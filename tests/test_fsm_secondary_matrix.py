@@ -76,6 +76,7 @@ def test_triage_recurrence_transition(matrix_recorder):
 
 
 def report_until_triage(triage: KanbanTriage) -> TriageStatus:
+    result = TriageStatus.BLOCKED
     for _ in range(2):
         result = triage.report_task_failure("task", "session")
     return result

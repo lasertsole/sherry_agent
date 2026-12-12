@@ -11,9 +11,8 @@ from __future__ import annotations
 
 import json
 import os
-from dataclasses import dataclass, field
 from collections.abc import Iterable
-from itertools import product
+from dataclasses import dataclass, field
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -30,13 +29,13 @@ def states(values: Iterable[str]) -> list[str]:
 def pairs(values: Iterable[str]) -> list[tuple[str, str]]:
     """Return S x S, including self loops."""
     universe = states(values)
-    return list(product(universe, repeat=2))
+    return [(frm, to) for frm in universe for to in universe]
 
 
 def triples(values: Iterable[str]) -> list[tuple[str, str, str]]:
     """Return S x S x S, including self loops."""
     universe = states(values)
-    return list(product(universe, repeat=3))
+    return [(previous, frm, to) for previous in universe for frm in universe for to in universe]
 
 
 def _key(fsm: str, lane: str | None) -> str:
