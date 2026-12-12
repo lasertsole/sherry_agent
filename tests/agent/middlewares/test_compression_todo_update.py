@@ -656,7 +656,7 @@ class TestBackgroundReviewLimitToolMetadataKey:
 
         assert list(tools) == ["todo"]
         assert as_any(tools["todo"].metadata).get("todo_update") is True
-        assert as_any(tools["todo"].metadata).get("scope") == "main_only"
+        assert as_any(tools["todo"].metadata).get("scope") == "both"
 
     @pytest.mark.asyncio
     async def test_real_todo_passes_the_gate(self) -> None:
