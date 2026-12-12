@@ -180,8 +180,14 @@ def _accumulate_pending_args(session_id: str, tool_id: str | None, raw_args) -> 
         try:
             parsed = json.loads(joined)
         except Exception as exc:
-            logger.warning(
-                "stream: dropped malformed tool args session={} tool_id={}: {}",
+            # A partial JSON fragment is the NORMAL streaming shape: the first
+            # chunks of every tool call fail to parse until the closing brace
+            # arrives, and the final value is either the completed buffer here
+            # or the authoritative dict branch above. Logging that at WARNING
+            # emitted ~20k lines in one five-minute eval run (measured
+            # 2026-12-13) and drowned real warnings in 6 MB of noise.
+            logger.debug(
+                "stream: pending tool args fragment not yet valid JSON session={} tool_id={}: {}",
                 session_id,
                 tool_id,
                 exc,

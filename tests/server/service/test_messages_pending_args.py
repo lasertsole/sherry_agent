@@ -142,3 +142,36 @@ def test_accumulate_semantics_unchanged():
     # dict always supersedes an earlier partial string).
     _accumulate_pending_args("sess-A", "tool-1", '{"path":')
     assert _get_pending_args("sess-A", "tool-1") == {"path": "/tmp/g.txt"}
+
+
+def test_partial_fragments_are_not_logged_at_warning():
+    """Streamed fragments are EXPECTED to be invalid JSON until the buffer
+    completes; they must not flood the warning channel.
+
+    Measured 2026-12-13 (DeepSWE run): one five-minute turn emitted 19,859
+    WARNING lines (6 MB) for ordinary partial fragments, drowning real
+    warnings while the accumulated args parsed correctly at the close.
+    """
+    from loguru import logger
+
+    records: list = []
+    sink = logger.add(records.append, level="DEBUG", format="{message}")
+    try:
+        for fragment in (
+            '{"pa',
+            'th":',
+            ' "/tmp/f',
+            '.txt"}',
+        ):
+            _accumulate_pending_args("sess-quiet", "tool-quiet", fragment)
+    finally:
+        logger.remove(sink)
+
+    assert _get_pending_args("sess-quiet", "tool-quiet") == {"path": "/tmp/f.txt"}
+    noise = [
+        record
+        for record in records
+        if record.record["level"].name in {"WARNING", "ERROR"}
+        and "pending tool args fragment" in record.record["message"]
+    ]
+    assert noise == [], [entry.record["message"] for entry in noise]
