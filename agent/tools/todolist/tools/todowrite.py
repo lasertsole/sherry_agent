@@ -108,8 +108,9 @@ class TodoWriteInput(BaseModel):
     subagent_id: str | None = Field(
         default=None,
         description=(
-            "patch field: link a subagent child_session_key to this todo. Required on "
-            "the system verify todo before it can complete."
+            "patch field: link a subagent child_session_key to a work todo. "
+            "The system verify todo is completed by the caller's own verification, "
+            "not by a subagent link."
         ),
     )
     plan_ref: str | None = Field(default=None, description="add field: session plan file path.")

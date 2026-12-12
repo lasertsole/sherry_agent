@@ -17,6 +17,7 @@ from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -310,6 +311,77 @@ async def test_verify_completion_rejected_on_phase1_ledger_contradiction(
             action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
         )
     assert _verify_row(await _rows())["status"] != "completed"
+
+
+def _force_shadow_fork(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make every work plan look changed to the forced VERIFY Phase 2."""
+    monkeypatch.setattr(
+        "agent.tools.pub_base.path_utils.session_workspace_root", lambda _sid: Path("/repo")
+    )
+    paths = ["agent/example.py", "tests/test_example.py"]
+    monkeypatch.setattr(
+        "agent.tools.pub_base.shadow_git.dirty_paths", lambda _root, **_kwargs: list(paths)
+    )
+    return paths
+
+
+@pytest.mark.asyncio
+async def test_forced_verify_fail_reopens_only_named_todo(monkeypatch: pytest.MonkeyPatch):
+    """A forced fork FAIL reopens the named work todo before rejecting verify."""
+    from agent.tools.todolist import verify_gate
+
+    changed = _force_shadow_fork(monkeypatch)
+    seen: list[list[str]] = []
+
+    await _call(todos=[{"content": "a"}, {"content": "b"}, {"content": "c"}])
+    rows = await _rows()
+    work = {t["content"]: t for t in rows if not todo_service.is_verify_todo(t)}
+    verify = _verify_row(rows)
+    for todo in work.values():
+        await _call(action="patch", todo_id=todo["todo_id"], status="completed")
+
+    # The fork names only "b" (by todo_id) as broken.
+    async def _fake_fork(_sid, _todos, _phase1, paths):  # noqa: F811 - per-case verdict
+        seen.append(list(paths))
+        return {
+            "verdict": "FAIL",
+            "failed": [str(work["b"]["todo_id"])],
+            "reason": "pytest -q failed in b",
+        }
+
+    monkeypatch.setattr(verify_gate, "_fork_verify_todos", _fake_fork)
+    with pytest.raises(todo_service.TodoStoreError, match="forced light-fork verification"):
+        await tool_coroutine(_tool())(
+            action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
+        )
+
+    assert seen == [changed]
+    by_content = {t["content"]: t for t in await _rows()}
+    assert by_content["a"]["status"] == "completed"
+    assert by_content["c"]["status"] == "completed"
+    assert by_content["b"]["status"] == "pending"
+    assert "pytest -q failed in b" in by_content["b"]["notes"]
+    assert _verify_row(await _rows())["status"] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_forced_verify_pass_allows_completion(monkeypatch: pytest.MonkeyPatch):
+    """With dirty paths and an explicit PASS, the verify barrier completes."""
+    from agent.tools.todolist import verify_gate
+
+    _force_shadow_fork(monkeypatch)
+
+    async def _fake_fork(_sid, _todos, _phase1, _paths):
+        return {"verdict": "PASS", "failed": [], "reason": "all checks green"}
+
+    monkeypatch.setattr(verify_gate, "_fork_verify_todos", _fake_fork)
+    await _call(todos=[{"content": "a"}])
+    rows = await _rows()
+    verify = _verify_row(rows)
+    await _call(action="patch", todo_id=rows[0]["todo_id"], status="completed")
+    await _call(action="patch", todo_id=verify["todo_id"], status="completed")
+
+    assert _verify_row(await _rows())["status"] == "completed"
 
 
 @pytest.mark.asyncio

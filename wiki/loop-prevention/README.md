@@ -337,6 +337,13 @@ warning is injected if they have not settled). A failed acceptance is rolled
 back by the caller re-opening the affected todo; passed todos stay completed. A
 cancelled verify still blocks skill extraction (`_detect_todo_all_complete`).
 
+When `dirty_paths(...)` reports changed paths at that barrier, `_assert_transition_allowed`
+additionally runs a bounded `fork_agent(mode="light")` on the Gate C read-only
+face with `TODOLIST_INFRA["verify_fork_max_turns"] = 30` turns. It fails open on
+errors or an ambiguous verdict; an explicit `VERIFY_FAIL` reopens only the named
+`failed_todos` and keeps verify pending. A plan with no changed paths keeps the
+caller's prompt-level self-check unchanged.
+
 ## 📊 Precedence Matrix
 
 | Guard | Altitude | State home | Reset when |

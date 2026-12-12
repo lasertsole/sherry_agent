@@ -114,6 +114,19 @@ def _hermetic_decision_llms(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("models.build_taskflow_llm", _unreachable("taskflow model"))
 
 
+@pytest.fixture(autouse=True)
+def _no_shadow_changes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep todolist tests from triggering the forced VERIFY fork.
+
+    The repository checkout is dirty during development (temp dirs, release
+    assets), so an unpatched ``dirty_paths`` would make every verify-completion
+    test fork. Feature tests override this fixture per case.
+    """
+    from agent.tools.pub_base import shadow_git
+
+    monkeypatch.setattr(shadow_git, "dirty_paths", lambda *_args, **_kwargs: [])
+
+
 @pytest.fixture()
 def build_main_tools_real() -> Callable[[], list]:
     """Call build_main_tools, robust against the unit-test stub regime.

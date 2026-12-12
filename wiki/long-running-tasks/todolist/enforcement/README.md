@@ -148,6 +148,13 @@ that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` /
 continuation says so, and completing the verify on such a run does not unlock
 skill extraction (an absent outcome or registry row stays fail-open).
 
+If `dirty_paths(...)` reports changed paths at that barrier, `_assert_transition_allowed`
+also runs a bounded `fork_agent(mode="light")` on the Gate C read-only tool face
+with `TODOLIST_INFRA["verify_fork_max_turns"] = 30` turns. Fork errors and
+ambiguous verdicts fail open; an explicit `VERIFY_FAIL` reopens only the named
+`failed_todos` and keeps verify pending. Without changed paths the caller's
+prompt-level self-check is unchanged.
+
 The machine gate in `_assert_transition_allowed` runs `plan_drifted()` BEFORE
 the verify todo may complete: the plan file must still hash to the revision the
 anchor was written for, otherwise completion is refused and the agent must

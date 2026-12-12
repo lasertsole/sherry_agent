@@ -58,3 +58,8 @@ def test_verify_todo_budget_and_position_offset_are_positive() -> None:
     assert TODOLIST_INFRA["verify_todo_enabled"] is True
     assert TODOLIST_INFRA["verify_settle_wait_s"] > 0
     assert TODOLIST_INFRA["position_shift_offset"] > 0
+
+
+def test_verify_fork_has_a_bounded_iteration_budget() -> None:
+    """The shadow-git-triggered fork cannot run unbounded."""
+    assert TODOLIST_INFRA["verify_fork_max_turns"] == 30

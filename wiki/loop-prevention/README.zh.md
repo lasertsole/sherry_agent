@@ -259,6 +259,12 @@ service 在每次变更（`replace`/`add`/`patch`/`remove`）后维护它：保�
 
 verify todo 的验收由调用方**自行完成**——不再为它 spawn 或等待任何 reviewer 子代理。完成门槛要求所有 work todo 都已终态、Phase 1 事实核对已把执行者 handoff 与 evidence ledger 逐条对账（核实到的矛盾会阻断完成），且 Intent Anchor（目标 / 必须 / 禁止）未发生漂移；直接 cancel 仅在整计划被取消时才允许。在只有 verify 的回合，`PlanContinuationEnforcer` 注入自验证指令，要求调用方逐项跑验收检查、在报告中给出 `intent_match` + `intent_deviations`，并带证据回退重开失败或偏离的 todo——不再有重派预算，也没有「无 reviewer」逃生指令。仍在飞行的 TaskFlow 子步骤会通过 `TODOLIST_INFRA["verify_settle_wait_s"]` 等待落定（不会阻断完成；未落定时注入告警）。失败的验收由调用方回退重开对应 todo；通过的保持 completed。cancelled verify 仍会阻止 skill 抽取（`_detect_todo_all_complete`）。
 
+若该门槛处 `dirty_paths(...)` 报告存在改动，`_assert_transition_allowed`
+还会用 Gate C 的只读工具面运行一次有界的 `fork_agent(mode="light")`，预算为
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 轮。异常或结论不明确时 fail-open；
+显式 `VERIFY_FAIL` 只重开 `failed_todos` 指定的 todo，verify 保持 pending。没有改动
+的计划仍沿用调用方提示词级自检。
+
 ## 📊 优先级矩阵
 
 | 护栏 | 高度 | 状态所在 | 重置时机 |

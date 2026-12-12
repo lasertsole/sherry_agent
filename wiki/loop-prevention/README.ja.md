@@ -264,6 +264,13 @@ priority high）。todolist service が各変更（`replace`/`add`/`patch`/`remo
 
 verify todo の受け入れ検証は呼び出し側が**自分で**行う。この todo に対して reviewer サブエージェントは spawn も待機もされない。完了ゲートは、全 work todo が終局であること、Phase 1 の事実照合で実行エージェントの handoff と evidence ledger が照合済みであること（確認済みの矛盾は完了をブロック）、Intent Anchor（目標 / 必須 / 禁止）が逸脱していないことを要求する。直接 cancel は計画全体がキャンセルされた場合にのみ許される。verify のみのターンでは `PlanContinuationEnforcer` が自検証ディレクティブを注入し、呼び出し側に各受け入れチェックの実行、`intent_match` + `intent_deviations` の報告、および失敗・逸脱した todo の証拠付き再オープンを求める——再 spawn 予算も「reviewer なし」の脱出指令もない。実行中の TaskFlow ステップ子エージェントは `TODOLIST_INFRA["verify_settle_wait_s"]` で落ち着くのを待つ（完了はブロックせず、まだ落ち着いていなければ警告を注入）。受け入れ失敗は呼び出し側が該当 todo を再オープンして戻す。通過済みは completed のまま。cancelled verify は skill 抽出を阻止する（`_detect_todo_all_complete`）。
 
+このゲートで `dirty_paths(...)` が変更済みパスを報告すると、`_assert_transition_allowed`
+は Gate C の読み取り専用ツール面を使い、有界な `fork_agent(mode="light")` を
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 輪で追加実行します。例外や明確でない
+verdict は fail-open です。明示的な `VERIFY_FAIL` は `failed_todos` に挙げられた todo
+だけを再オープンし、verify は pending のままです。変更がなければ呼び出し側の
+プロンプト級セルフチェックは変わりません。
+
 ## 📊 優先順位マトリクス
 
 | ガード | 高さ | 状態の住処 | リセットのタイミング |

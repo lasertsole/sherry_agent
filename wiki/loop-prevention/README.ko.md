@@ -263,6 +263,13 @@ priority high). todolist service가 각 변경(`replace`/`add`/`patch`/`remove`)
 
 verify todo의 인수 검증은 호출자가 **직접** 수행한다. 이 todo에 reviewer 서브에이전트는 spawn되지도 않고 대기되지도 않는다. 완료 관문은 모든 work todo가 종국인 것, Phase 1 사실 대조로 실행 에이전트 handoff와 evidence ledger가 대조된 것(확인된 모순은 완료를 차단), Intent Anchor(목표/필수/금지)가 이탈하지 않은 것을 요구한다. 직접 cancel은 계획 전체가 취소된 경우에만 허용된다. verify 전용 턴에서는 `PlanContinuationEnforcer`가 자체 검증 지시를 주입해 호출자에게 각 인수 검사 실행, `intent_match` + `intent_deviations` 보고, 실패하거나 이탈한 todo의 증거 첨부 재오픈을 요구한다——재spawn 예산도 "reviewer 없음" 탈출 지시도 없다. 진행 중인 TaskFlow 단계 자식은 `TODOLIST_INFRA["verify_settle_wait_s"]` 동안 안정되기를 기다린다(완료를 차단하지 않으며, 아직 안정되지 않았으면 경고를 주입). 인수 실패는 호출자가 해당 todo를 다시 열어 되돌린다. 통과한 todo는 completed로 유지된다. cancelled verify는 여전히 skill 추출을 막는다(`_detect_todo_all_complete`).
 
+이 관문에서 `dirty_paths(...)`가 변경 경로를 보고하면 `_assert_transition_allowed`는
+Gate C의 읽기 전용 도구 면으로 유계 `fork_agent(mode="light")`를 추가 실행하며,
+예산은 `TODOLIST_INFRA["verify_fork_max_turns"] = 30`회입니다. 오류나 불명확한
+verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정된 todo만
+다시 열며 verify는 pending으로 유지됩니다. 변경이 없으면 호출자의 프롬프트 수준
+자체 검증은 그대로입니다.
+
 ## 📊 우선순위 매트릭스
 
 | 가드 | 고도 | 상태의 집 | 리셋 시점 |

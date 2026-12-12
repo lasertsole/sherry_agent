@@ -6,8 +6,9 @@ Owns three behaviors the store does not:
   an unknown ``delegation`` collapses to ``self`` before persistence.
 * **Transition barrier** — a todo may only be marked ``completed`` once the
   work it points at is actually finished: a linked subagent run must no longer
-  be live, and a linked TaskFlow step must be ``done``. Plain todos (no links)
-  are never blocked.
+  be live, and a linked TaskFlow step must be ``done``. The SYSTEM verify todo
+  may additionally require a bounded read-only light fork when shadow git
+  reports changed paths. Plain todos (no links) are never blocked.
 * **Local action semantics** — patch/remove/reattach/add resolve a stable
   ``todo_id``, preserve reference fields, and turn a stale id into
   ``TodoIdNotFoundError`` carrying the current valid list. Removing a flow's
@@ -425,6 +426,46 @@ async def _read_taskflow_step_status(
     return None, f"TaskFlow step '{step_id}' not found in flow '{flow_id}'"
 
 
+def _failed_todo_matches(todo: dict, failed_id: object) -> bool:
+    """Match a fork's failed-todo identifier without touching the verify row."""
+    token = str(failed_id or "").strip().lstrip("#")
+    if not token:
+        return False
+    todo_id = str(todo.get("todo_id") or "").strip()
+    if todo_id and token == todo_id:
+        return True
+    content = str(todo.get("content") or "").strip()
+    return bool(content and token in content)
+
+
+async def _reopen_failed_todos(
+    session_id: str,
+    todos: list[dict],
+    failed: list[object],
+    reason: str,
+) -> list[int]:
+    """Reopen work todos named by a forced VERIFY FAIL; return stable ids.
+
+    Best-effort by design: the completion is rejected regardless, so an
+    unmatched id is reported in the error text and the caller can patch it
+    manually. Notes accumulate instead of overwriting the caller's evidence.
+    """
+    reopened: list[int] = []
+    note = f"VERIFY fork FAIL: {reason}"
+    for todo in todos:
+        if is_verify_todo(todo) or not any(_failed_todo_matches(todo, item) for item in failed):
+            continue
+        todo_id = int(todo["todo_id"])
+        old_notes = str(todo.get("notes") or "").strip()
+        merged = f"{old_notes}\n{note}" if old_notes and note not in old_notes else note
+        updated = await store.patch_todo_by_id(session_id, todo_id, status="pending", notes=merged)
+        if updated is not None:
+            reopened.append(todo_id)
+    if reopened:
+        await _push_todo_update(session_id, await store.get_todos(session_id))
+    return reopened
+
+
 async def _assert_transition_allowed(
     todo: dict,
     session_id: str,
@@ -440,6 +481,8 @@ async def _assert_transition_allowed(
 
     - ``completed`` requires every work todo already terminal; verification
       itself is performed by the caller (no reviewer subagent is spawned);
+    - with changed shadow-git paths, ``completed`` additionally runs a bounded
+      read-only light fork; an explicit FAIL reopens the named work todos;
     - ``cancelled`` is allowed only when the whole plan was cancelled;
       otherwise the model could skip acceptance.
 
@@ -481,6 +524,32 @@ async def _assert_transition_allowed(
                 raise TodoStoreError(
                     f"Cannot complete the verify todo: work todos are still open: {ids}. "
                     "Re-open/fix the failed ones first; verify is the last step."
+                )
+
+            # Phase 2 (forced only when shadow git reports file changes): the
+            # same read-only light fork Gate C uses. It is an upgrade layer —
+            # an infrastructure error fails open here; an explicit FAIL reopens
+            # the named work todos and blocks the completion write.
+            from agent.tools.todolist.verify_gate import on_verify_todo_triggered
+
+            try:
+                forced = await on_verify_todo_triggered(session_id, current, phase1)
+            except Exception as exc:  # noqa: BLE001 - fork must never pin a plan open
+                logger.warning("VERIFY forced check failed (fail-open): {}", exc)
+                forced = None
+            if forced is not None and str(forced.get("verdict") or "").upper() == "FAIL":
+                failed = list(forced.get("failed") or [])
+                reason = str(forced.get("reason") or "no reason given")
+                reopened = await _reopen_failed_todos(session_id, current, failed, reason)
+                detail = (
+                    f" Re-opened todo ids: {', '.join(str(i) for i in reopened)}."
+                    if reopened
+                    else ""
+                )
+                raise TodoStoreError(
+                    "Cannot complete the verify todo: forced light-fork verification "
+                    f"returned FAIL: {reason}.{detail} "
+                    "Fix the named todos and verify again."
                 )
             return
         if target_status == "cancelled":

@@ -290,6 +290,7 @@ TODOLIST_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("max_continuation_turns", 15, int),
     ("verify_todo_enabled", True, bool),
     ("verify_settle_wait_s", 30.0, float),
+    ("verify_fork_max_turns", 30, int),
 ]
 
 TOOLS_TIMEOUTS_ROWS: list[tuple[str, object, type]] = [
