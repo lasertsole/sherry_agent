@@ -201,7 +201,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | 完了率、内訳、次のステップ、残り推定 |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | 予算レポート、または設定確認 |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | このセッションのボード（`active` / `all` / ステータス名） |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 終端 `done`（4 ゲート、フェイルオープン） |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 終端 `done`（4 ゲート；evidence_reconciliation の Phase 1 台帳読み取りは不可読なら `evidence_unavailable` でハード拒否、リプレイと Phase 2 フォークはフェイルオープン） |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 目標 + 完了済み結果 + 失敗理由から**未完了**ステップを再生成（完了/実行中は保持、変更ステップの下流は blocked に戻る、1 フロー ≤ 3 回） |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 目標を依存順の新フローに分解。初期 ready の兄弟 step は自動ディスパッチ |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 終端 `failed` |

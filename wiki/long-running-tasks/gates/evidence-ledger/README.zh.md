@@ -225,7 +225,9 @@ TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该
 | 摘要包含 `"FAIL"` | 拒绝："failing verification evidence" |
 | 摘要包含 `"[broken]"` | 拒绝："confirmed regression (a re-verified command now fails)" |
 | 摘要包含 `"[stale]"` | 拒绝："stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| 否则（或无 evidence / collector 出错） | 通过 |
+| 无 evidence（账本为空且可读） | 通过 |
+| collector / 账本不可读 | 拒绝："验证证据账本不可用"——记录为 `evidence_unavailable` |
+| 其他 | 通过 |
 
 门控顺序：A（DAG 完整性）→ B（无未决 step）→ C（evidence）→ E（只读轻 fork 目标判别）。
 

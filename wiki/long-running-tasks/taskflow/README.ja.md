@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish` は DONE への遷移を複数のチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** `evidence_reconciliation`——Phase 1 は `FAIL` / `[stale]` の証跡行を拒否し、Phase 2 はオプトインの目標判定（旧 Gate E を吸収）で、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときのみ走ります。すべてのゲートはフェイルオープンで、拒否理由と Phase 2 の契約は[判定ゲート](../gates/README.ja.md)にまとめています。
+`finish` は DONE への遷移を複数のチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** `evidence_reconciliation`——Phase 1 は handoff と台帳の矛盾および `FAIL` / `[broken]` / `[stale]` 行を決定的に拒否し、台帳が読めない場合は `evidence_unavailable` でハード拒否します（空で読める台帳のみ通過）。Phase 2 はオプトインの目標判定（旧 Gate E を吸収）で、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときのみ走ります。リプレイと Phase 2 はフェイルオープンですが、Phase 1 の証跡読み取りは例外です。拒否理由と Phase 2 の契約は[判定ゲート](../gates/README.ja.md)にまとめています。
 
 
 

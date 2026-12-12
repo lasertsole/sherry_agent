@@ -90,11 +90,12 @@ revision (`sha256(plan)[:16]`).
   provider prefix cache is untouched.
 * **What checks it** — the verify gate (see
   [todolist enforcement](../long-running-tasks/todolist/enforcement/README.md))
-  asks the reviewer to compare the work against the anchor and adds
-  `intent_match` / `intent_deviations` to its report. Before the verify todo
-  may complete, `plan_drifted()` re-hashes the plan file: if it changed after
-  approval without a replan, completion is refused and the agent must call
-  `enter_plan_mode(replan=True)`.
+  has the CALLER compare the work against the anchor and include
+  `intent_match` / `intent_deviations` in its acceptance report, while the
+  system-computed Phase 1 fact-check reconciles handoffs against the evidence
+  ledger. Before the verify todo may complete, `plan_drifted()` re-hashes the
+  plan file: if it changed after approval without a replan, completion is
+  refused and the agent must call `enter_plan_mode(replan=True)`.
 * **Controlled amendment** — `amend_intent(goal, reason)` lets the model correct
   a misread goal directly (reason is mandatory and audited), without a HITL or
   reviewer round-trip. It keeps `revision` / `source_ref` unchanged, so a

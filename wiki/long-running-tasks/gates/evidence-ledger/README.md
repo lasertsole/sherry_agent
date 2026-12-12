@@ -226,7 +226,9 @@ Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow
 | Summary contains `"FAIL"` | Rejected: "failing verification evidence" |
 | Summary contains `"[broken]"` | Rejected: "confirmed regression (a re-verified command now fails)" |
 | Summary contains `"[stale]"` | Rejected: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| Otherwise (or no evidence / collector error) | Passed |
+| No evidence (empty, readable ledger) | Passed |
+| Collector / ledger unreadable | Rejected: "the verification evidence ledger is unavailable" — recorded as `evidence_unavailable` |
+| Otherwise | Passed |
 
 Gate order: A (DAG completeness) → B (no unresolved steps) → C (evidence) → E (read-only light-fork goal judge).
 

@@ -225,7 +225,9 @@ TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だ
 | サマリーに `"FAIL"` が含まれる | 拒否: "failing verification evidence" |
 | サマリーに `"[broken]"` が含まれる | 拒否: "confirmed regression (a re-verified command now fails)" |
 | サマリーに `"[stale]"` が含まれる | 拒否: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| それ以外（またはエビデンスなし / collector エラー） | 通過 |
+| エビデンスなし（空で読める台帳） | 通過 |
+| collector / 台帳が読めない | 拒否：「検証エビデンス台帳を利用できない」— `evidence_unavailable` として記録 |
+| それ以外 | 通過 |
 
 ゲート順序: A（DAG 完全性）→ B（未解決ステップなし）→ C（エビデンス）→ E（読み取り専用ライトフォークによるゴール判定）。
 

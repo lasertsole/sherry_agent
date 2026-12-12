@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish` 按顺序用多道检查把守 DONE 转换——**A** 每个步骤都是 `done` 或 `blocked`；**B** 不留未决步骤（`failed`、`skipped`、`cancelled`、`blocked` 的步骤按 id 附原因报出）；**C** `evidence_reconciliation`——Phase 1 拒绝 `FAIL`/`[stale]` 证据行，Phase 2 是可选的目标准判（吸收自原 Gate E），流程步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）及以上时才运行。每道门都 fail-open；拒绝文本与 Phase 2 契约记录在[判断门](../gates/README.zh.md)。
+`finish` 按顺序用多道检查把守 DONE 转换——**A** 每个步骤都是 `done` 或 `blocked`；**B** 不留未决步骤（`failed`、`skipped`、`cancelled`、`blocked` 的步骤按 id 附原因报出）；**C** `evidence_reconciliation`——Phase 1 确定性地拒绝 handoff/账本矛盾与 `FAIL`/`[broken]`/`[stale]` 行，账本不可读时以 `evidence_unavailable` 硬拒绝（仅空且可读的账本通过）；Phase 2 是可选的目标准判（吸收自原 Gate E），流程步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）及以上时才运行。重放探针与 Phase 2 为 fail-open（无明确 verdict / fork 异常放行），但 Phase 1 证据读取不是；拒绝文本与 Phase 2 契约记录在[判断门](../gates/README.zh.md)。
 
 
 

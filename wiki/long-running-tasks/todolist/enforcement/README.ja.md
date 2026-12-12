@@ -122,7 +122,7 @@ for todo in validated:
         )
 ```
 
-**verify todo 契約 + インテントドリフトゲート**（システム所有の `[VERIFY]` todo、MAIN エージェントのみ）。空でない計画には末尾に 1 つの verify todo だけが付与されます。完了は、結び付いた reviewer が終了済みであることと、すべての work todo が終端であることが条件です。OK 以外の結末で終わった実行（`budget_exhausted` / `timeout` / `killed` / `error`）は finished ではなく **failed** として扱われます——レポートは部分的なもので、継続プロンプトがそう明示し、その実行の上で verify を完了してもスキル抽出は解錠されません（outcome や run が見つからない場合は fail-open）。reviewer の構造化レポート（`{"verified": bool, "results": [...]}`）は、失敗した todo を証拠と修正提案付きで再オープンします。brief に承認済み計画の**インテントアンカー**が含まれる場合、reviewer は追加で `intent_match` / `intent_deviations` を報告します——元スキーマへの追加であり、旧 reviewer も互換です。
+**verify todo 契約 + インテントドリフトゲート**（システム所有の `[VERIFY]` todo、MAIN エージェントのみ）。空でない計画には末尾に 1 つの verify todo だけが付与されます。完了には全 work todo の終端、Phase 1 のシステム事実照合（handoff と evidence ledger の対照）成功、計画未ドリフトが必要です。検証は呼び出し側が行い（reviewer サブエージェントは起動せず）、`intent_match` / `intent_deviations` を報告し、逸脱した todo を証拠と修正提案付きで再オープンします。OK 以外の結末で終わった実行（`budget_exhausted` / `timeout` / `killed` / `error`）は finished ではなく **failed** として扱われます——レポートは部分的なもので、継続プロンプトがそう明示し、その実行の上で verify を完了してもスキル抽出は解錠されません（outcome や run が見つからない場合は fail-open）。
 
 `_assert_transition_allowed` のマシンゲートは verify todo 完了**前**に `plan_drifted()` を走らせます。計画ファイルがアンカー書き込み時のリビジョンにハッシュ一致していなければ完了を拒否し、replan を要求します。アンカー自体は毎ターンの todo リマインダーに搭載され（システムプロンプトにはない）、todo リストが消えると `_push_todo_update` が消去するため、古い意図が次のタスクに漏れません。[計画モード §インテントアンカー](../../../plan-mode/README.ja.md#インテントアンカー--承認された計画の意図をファイルではなく保持する) を参照。
 

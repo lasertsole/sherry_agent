@@ -201,7 +201,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | 完成度 %、分解、后续步骤、预计剩余 |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | 预算报告，或设置确认 |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | 本会话面板（`active` / `all` / 状态名） |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 终态 `done`（四道门、失败开放） |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 终态 `done`（四道门；evidence_reconciliation 的 Phase 1 账本读取不可读时硬拒绝 `evidence_unavailable`，重放与 Phase 2 fork 为 fail-open） |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 用目标 + 已完成结果 + 失败原因重新生成**未完成**步骤（已完成/在跑的保留，被改步骤的下游重新 blocked，每流程 ≤ 3 次） |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 把一个目标分解成依赖有序的新流程；初始 ready 兄弟 step 会自动派发 |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 终态 `failed` |

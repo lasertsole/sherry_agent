@@ -74,7 +74,7 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 
 `_create_summary` / `_acreate_summary`（summary_generation.py:710 / summary_generation.py:758）：
 
-1. **序列化**（`_serialize_for_summary`，summary_generation.py:207）：每条消息变成一行带标签的文本 —— `[User]:`（≤ 2 000 字符）、`[Assistant]:`（≤ 2 000 字符）、`[Assistant tool call]: name(args: > 500 chars → head 300 + tail 150 + omission marker)`、`[Tool result|Tool error] (id):`（> 2 000 字符 → 保留 1 800 + 省略标记）。
+1. **序列化**（`_serialize_for_summary`，summary_generation.py:207）：每条消息变成一行带标签的文本 —— `[User]:`（≤ 2 000 字符）、`[Assistant]:`（≤ 2 000 字符）、`[Assistant tool call]: name(args: > 500 chars → head 300 + tail 150 + omission marker)`、`[Tool result|Tool error] (id):` —— 主 agent 会话最多保留 2 000 字符（> 2 000 → 保留 1 800 + 省略标记）；`:subagent:` / `:swarm:` 会话只保留单行 80 字符片段（`_CHILD_TOOL_RESULT_SNIPPET_CHARS = 80`），因为步骤进度已镜像在其独立 todo 列表中。
 2. **链上之前的检查点**（`_extract_previous_doc` / `_extract_previous_summary`）：找到最新的 `additional_kwargs["lc_source"] == "summarization"` 的 `AIMessage`，优先读取其结构化 `summary_doc` 载荷（渲染回 Markdown 供 `<prior-summary>` 使用）；没有该载荷的消息 —— 存量会话，或回退到 free-form 的一轮 —— 仍按 `<summary>…</summary>` 正文解析。存在上一份 Doc 时，提示词变为 `conversation + <prior-summary-json> + _SUMMARY_PROMPT_UPDATE_STRUCTURED`；旧 Markdown 照常经 `<prior-summary>` 注入；升级后的第一轮压缩即输出新的 `SummaryDoc`（无需迁移）。
 3. **结构化输出**（`summary_doc.py::SummaryDoc`）：辅助模型经 `with_structured_output(SummaryDoc, method="json_mode")` 包装。当前配置的 `glm-5.3-flash` 端点忽略函数调用 schema（默认 method 返回自由文本，被 Pydantic 解析器拒绝 —— 已实测），因此 `json_mode` 是主档；解析/校验失败退化为原始调用 + `json_repair`（`_sync_json_repair_doc` / `_async_json_repair_doc`）；再失败则以旧的 free-form Markdown 提示词作为最后的 LLM 档，静态回退仍是最终保险。
 4. **调用**辅助模型，带 `config={"metadata": {"lc_source": "summarization"}}`，让下游工具链能识别摘要调用。

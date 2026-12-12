@@ -223,7 +223,6 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 | `librarian` | 있음 | 있음 | 있음 |
 | `general` | 있음 | 있음 | 있음 |
 | `executor` | 있음 | 있음 | 있음 |
-| `reviewer` | 없음 | 없음 | 있음 |
 
 네 대상 역할은 동일한 도구를 주입받고 차이는 프롬프트뿐입니다. `CODE_INTEL_WRITE_ROLES`(`executor`, `general`)는 `dry_run=false` / `write=true`를 전달해 이름 변경이나 포맷을 적용할 수 있습니다. `researcher` / `librarian`은 절대 적용하지 않도록 지시됩니다. 가벼운 조회는 쓰기 역할이 직접 하고, 무거운 다단계 조사는 spawn한 `researcher`에 맡깁니다. 단일 홉 spawn allow-list는 그대로입니다(code-intel은 로컬 분석이며 자식을 spawn하지 않음).
 
@@ -279,7 +278,7 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 - **ast-grep의 첫 사용은 바이너리를 다운로드합니다.** 프로비저닝 경로는 60초 타임아웃으로 유계되고 체크섬 불일치면 설치를 거부합니다. 오프라인이거나 자산이 없는 플랫폼에서는 설치 힌트를 대신 반환합니다.
 - **LSP 서버는 무겁습니다.** 관리자는 동시 3개로 제한하고 300초 유휴 후 회수하며 가장 오래 사용되지 않은 서버를 내보냅니다. 어떤 언어의 첫 요청은 서버 시작 비용을 지불하고, 서버가 창 안에 아무것도 발행하지 않으면 `lsp_diagnostics`가 `timed_out`을 반환할 수 있습니다.
 - **이 호스트의 LSP 커버리지는 부분적입니다.** 발견 가능한 것은 `python`과 `typescript`뿐입니다. `rust`는 해석되지만 툴체인 구성 요소 없이는 시작할 수 없고, 나머지 7개 언어는 설치가 필요합니다. 자동 설치는 기본적으로 꺼져 있어 서버 부재가 패키지 관리자 실행을 유발하지 않습니다.
-- **librarian의 도구 면은 `read_file` / `terminal` / `web`에 code-intel 제품군을 더한 것입니다.** 여기에는 `search_files`가 포함되지 않습니다 —— 해당 빌더가 `_MAIN_TOOLS_BUILDERS`에 없으므로, 외부 저장소 키워드 검색은 `terminal`(rg/grep)과 `explore`로 수행합니다.
+- **librarian의 도구 면은 `read_file` / `search_files` / `terminal` / `web`에 code-intel 제품군을 더한 것입니다.** `search_files`는 `_MAIN_TOOLS_BUILDERS`에 있는 메인 도구이며 librarian / researcher가 허용 목록에 포함합니다.
 - **쓰기는 설계상 2단계입니다.** `ast_grep_rewrite`, `lsp_rename`, `lsp_format`은 명시적으로 요청받았을 때만 씁니다. 미리보기가 안전한 기본이며, 적용된 편집도 포함 검사를 받습니다.
 
 ## 🗺️ 테스트 맵

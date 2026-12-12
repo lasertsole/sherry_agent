@@ -223,7 +223,6 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 | `librarian` | あり | あり | あり |
 | `general` | あり | あり | あり |
 | `executor` | あり | あり | あり |
-| `reviewer` | なし | なし | あり |
 
 4 つの対象ロールは同じツールを注入され、違いはプロンプトだけです。`CODE_INTEL_WRITE_ROLES`（`executor`、`general`）は `dry_run=false` / `write=true` を渡してリネームや整形を適用できます。`researcher` / `librarian` は決して適用しないよう指示されます。軽い検索は書き込みロールが直接行い、重い多段調査は spawn した `researcher` に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
 
@@ -279,7 +278,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 - **ast-grep の初回使用はバイナリをダウンロードします。** プロビジョニング経路は 60 秒のタイムアウトで有界され、チェックサム不一致ならインストールを拒否します。オフラインやアセットのないプラットフォームではインストールヒントを返します。
 - **LSP サーバーは重量級です。** マネージャは同時 3 に制限し、300 秒のアイドル後に回収し、最も長く使われていないサーバーを追い出します。ある言語の最初の要求はサーバー起動コストを払い、サーバーがウィンドウ内に何も発行しなければ `lsp_diagnostics` は `timed_out` を返すことがあります。
 - **本ホストの LSP カバレッジは部分的です。** 発見できるのは `python` と `typescript` だけです。`rust` は解決できますがツールチェーン部品なしでは起動できず、残る 7 言語はインストールが必要です。自動インストールは既定で無効なので、サーバー欠如がパッケージマネージャ実行を引き起こすことはありません。
-- **librarian のツール面は `read_file` / `terminal` / `web` と code-intel スイートです。** ここに `search_files` は含まれません —— そのビルダーは `_MAIN_TOOLS_BUILDERS` にないため、外部リポジトリのキーワード検索は `terminal`（rg/grep）と `explore` で行います。
+- **librarian のツール面は `read_file` / `search_files` / `terminal` / `web` と code-intel スイートです。** `search_files` は `_MAIN_TOOLS_BUILDERS` にある主ツールで、librarian / researcher が許可リストに名指ししています。
 - **書き込みは設計上 2 段階です。** `ast_grep_rewrite`、`lsp_rename`、`lsp_format` は明示的に要求されたときだけ書き込みます。プレビューが安全な既定であり、適用された編集も封じ込め検証を受けます。
 
 ## 🗺️ テストマップ

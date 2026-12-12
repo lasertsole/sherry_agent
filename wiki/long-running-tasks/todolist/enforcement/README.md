@@ -138,17 +138,15 @@ for todo in validated:
 
 **Verify todo contract + intent drift gate** (system-owned `[VERIFY]` todo,
 MAIN-agent-only). Every non-empty plan gets exactly one verify todo, pinned to
-the tail; its completion is gated by a linked, finished reviewer and by every
-work todo already being terminal. A run that ended WITHOUT an OK verdict
-(`budget_exhausted` / `timeout` / `killed` / `error`) is surfaced as **failed**,
-not finished: its report is partial, the continuation says so, and completing
-the verify on such a run does not unlock skill extraction (an absent outcome or
-registry row stays fail-open). The reviewer's structured report
-(`{"verified": bool, "results": [...]}`) drives failed todos back open with
-evidence and a suggested fix. When the brief carries the approved plan's
-**Intent Anchor**, the reviewer additionally reports `intent_match` /
-`intent_deviations` — additive to the original schema, so legacy reviewers stay
-compatible.
+the tail; its completion requires every work todo terminal, Phase 1
+system-computed fact reconciliation (executor handoffs vs evidence ledger) to
+pass, and no plan drift. The CALLER self-verifies — no reviewer subagent is
+spawned — reports `intent_match` / `intent_deviations` in its acceptance
+report, and reopens deviating todos with evidence and a suggested fix. A run
+that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` /
+`error`) is surfaced as **failed**, not finished: its report is partial, the
+continuation says so, and completing the verify on such a run does not unlock
+skill extraction (an absent outcome or registry row stays fail-open).
 
 The machine gate in `_assert_transition_allowed` runs `plan_drifted()` BEFORE
 the verify todo may complete: the plan file must still hash to the revision the

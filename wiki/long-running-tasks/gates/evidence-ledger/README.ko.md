@@ -225,7 +225,9 @@ TaskFlow가 DONE으로 전환되기 전, evidence_reconciliation는 `flow_id`만
 | 요약에 `"FAIL"` 포함 | 거부: "failing verification evidence" |
 | 요약에 `"[broken]"` 포함 | 거부: "confirmed regression (a re-verified command now fails)" |
 | 요약에 `"[stale]"` 포함 | 거부: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| 그 외(또는 에비던스 없음 / collector 에러) | 통과 |
+| 에비던스 없음(비어 있고 읽을 수 있는 원장) | 통과 |
+| collector / 원장을 읽을 수 없음 | 거부: "검증 에비던스 원장을 사용할 수 없음" — `evidence_unavailable`로 기록 |
+| 그 외 | 통과 |
 
 게이트 순서: A(DAG 완전성) → B(미해결 스텝 없음) → C(에비던스) → E(읽기 전용 라이트 포크 목표 판정).
 

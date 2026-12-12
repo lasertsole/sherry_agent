@@ -201,7 +201,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | `taskflow_inspect(action="progress")` | `(flow_id, session_id)` | 완료율, 내역, 다음 단계, 예상 남은 시간 |
 | `taskflow(action="budget")` | `(flow_id, action="query", token_budget=None, expected_revision=None, session_id)` | 예산 보고서, 또는 설정 확인 |
 | `taskflow_inspect(action="list")` | `(status_filter="active", session_id)` | 이 세션의 보드(`active` / `all` / 상태 이름) |
-| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 종단 `done`(4개 게이트, 페일오픈) |
+| `taskflow(action="finish")` | `(flow_id, summary="", expected_revision=None, session_id)` | 종단 `done`(4개 게이트; evidence_reconciliation Phase 1 원장 읽기는 불가독 시 `evidence_unavailable`로 하드 거부, 리플레이·Phase 2 포크는 페일오픈) |
 | `taskflow(action="replan")` | `(flow_id, reason="", blocked_step_id=None, keep_done=True, session_id)` | 목표 + 완료 결과 + 실패 사유로 **미완료** 단계 재생성(완료/실행 중은 유지, 변경된 단계의 하류는 blocked로 복귀, 플로우당 ≤ 3회) |
 | `taskflow(action="plan")` | `(goal, flow_id="", context=None, max_steps=8, session_id)` | 목표를 의존성 순서의 새 플로우로 분해; 초기 ready 형제 step은 자동 dispatch |
 | `taskflow(action="fail")` | `(flow_id, reason="", expected_revision=None, session_id)` | 종단 `failed` |

@@ -246,7 +246,6 @@ Search self-heals the index, embeds the query, ranks every stored chunk by pure-
 | `librarian` | yes | yes | yes |
 | `general` | yes | yes | yes |
 | `executor` | yes | yes | yes |
-| `reviewer` | no | no | yes |
 
 The four eligible roles share the same injected tools; the difference is prompt-only. `CODE_INTEL_WRITE_ROLES` (`executor`, `general`) may pass `dry_run=false` / `write=true` to apply a rename or formatting edit; `researcher` / `librarian` are told never to. Lightweight lookups should be done directly by a write role; a heavy multi-step investigation still belongs in a spawned `researcher`. The single-hop spawn allow-list is untouched because code-intel tools are local analysis and never spawn a child.
 
