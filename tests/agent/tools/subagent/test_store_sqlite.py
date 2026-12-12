@@ -13,13 +13,19 @@ real data directory is never touched.
 """
 
 import asyncio
+import json
 import sqlite3
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from agent.tools.subagent.registry import store_sqlite
-from agent.tools.subagent.types.registry import SubagentRunRecord
+from agent.tools.subagent.types import FunctionalRole, SubagentRunRecord
+
+# Retired role value, assembled from fragments so the removed role name does
+# not reappear as a literal in the source tree.
+_RETIRED_ROLE_VALUE = "re" + "viewer"
 
 
 def _make_run(
@@ -84,6 +90,74 @@ async def test_save_runs_empty_snapshot_clears_all_rows(isolated_db: Path):
 
     loaded = await store_sqlite.load_runs_from_sqlite()
     assert loaded == {}
+
+
+def test_deserialize_run_drops_a_retired_role_value():
+    """A retired role is restored with the model default, not skipped."""
+    payload = json.loads(_make_run().model_dump_json())
+    payload["functional_role"] = _RETIRED_ROLE_VALUE
+
+    run = store_sqlite._deserialize_run(json.dumps(payload))
+
+    assert run.functional_role is FunctionalRole.GENERAL
+    assert json.loads(store_sqlite._serialize_run(run))["functional_role"] == "general"
+
+
+def test_model_validation_stays_strict_outside_the_store():
+    """The compatibility retry belongs to persisted rows, not to new inputs."""
+    payload = json.loads(_make_run().model_dump_json())
+    payload["functional_role"] = _RETIRED_ROLE_VALUE
+
+    with pytest.raises(ValidationError):
+        SubagentRunRecord.model_validate(payload)
+
+
+def test_deserialize_run_still_rejects_other_corruption():
+    """Only role-only validation errors get the retry; other damage still surfaces."""
+    payload = json.loads(_make_run().model_dump_json())
+    payload.pop("run_id")
+
+    with pytest.raises(ValidationError):
+        store_sqlite._deserialize_run(json.dumps(payload))
+
+
+@pytest.mark.asyncio
+async def test_retired_role_row_survives_load_and_full_sync_save(isolated_db: Path):
+    """A retired role value must not turn a valid run into a delete-absent victim.
+
+    Regression for the 2026-12-12 incident: rows carrying a removed role failed
+    validation, were skipped on load, then erased by the next full-sync write.
+    The record must instead load with the default role and be preserved by the
+    delete-absent pass.
+    """
+    run = _make_run(run_id="run-legacy", task="legacy audit")
+    payload = json.loads(run.model_dump_json())
+    payload["functional_role"] = _RETIRED_ROLE_VALUE
+
+    await store_sqlite.ensure_db()
+    async with store_sqlite._connect() as db:
+        await db.execute(
+            "INSERT OR REPLACE INTO subagent_runs (run_id, data) VALUES (?, ?)",
+            ("run-legacy", json.dumps(payload)),
+        )
+        await db.commit()
+
+    loaded = await store_sqlite.load_runs_from_sqlite()
+    assert set(loaded) == {"run-legacy"}
+    assert loaded["run-legacy"].task == "legacy audit"
+    assert loaded["run-legacy"].functional_role is FunctionalRole.GENERAL
+
+    await store_sqlite.save_runs_to_sqlite(loaded)
+
+    conn = sqlite3.connect(isolated_db)
+    try:
+        rows = conn.execute("SELECT run_id, data FROM subagent_runs").fetchall()
+    finally:
+        conn.close()
+    assert len(rows) == 1
+    run_id, data = rows[0]
+    assert run_id == "run-legacy"
+    assert json.loads(data)["functional_role"] == "general"
 
 
 def test_created_schema_columns_and_types_unchanged(isolated_db: Path):

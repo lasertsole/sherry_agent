@@ -22,6 +22,7 @@ import sqlite3
 import threading
 
 from loguru import logger
+from pydantic import ValidationError
 
 from agent.tools.pub_base.sqlite_store import (
     BaseSQLiteRepository,
@@ -80,8 +81,33 @@ def _serialize_run(run: SubagentRunRecord) -> str:
 
 
 def _deserialize_run(data: str) -> SubagentRunRecord:
-    """Deserialize a JSON string back into a SubagentRunRecord."""
-    return SubagentRunRecord.model_validate_json(data)
+    """Deserialize a JSON string back into a SubagentRunRecord.
+
+    A functional role can be retired while old rows still carry its value.
+    Those rows must not be skipped: a skipped row is erased by the next
+    full-sync delete-absent pass. When the ONLY validation failure is
+    ``functional_role``, retry without that field so the model default
+    (GENERAL) applies. No retired role name is hard-coded here — every value
+    that is no longer in the enum is handled identically. Other corruption
+    still raises and follows the caller's warning/skip path.
+    """
+    try:
+        return SubagentRunRecord.model_validate_json(data)
+    except ValidationError as exc:
+        errors = exc.errors()
+        if not errors or any(error.get("loc", ())[:1] != ("functional_role",) for error in errors):
+            raise
+        payload = json.loads(data)
+        if not isinstance(payload, dict) or "functional_role" not in payload:
+            raise
+        stale_role = payload.pop("functional_role")
+        logger.warning(
+            "Dropping unsupported functional_role {!r} in subagent run {}; "
+            "restoring with the default role",
+            stale_role,
+            payload.get("run_id"),
+        )
+        return SubagentRunRecord.model_validate(payload)
 
 
 class _SubagentRegistryRepository(BaseSQLiteRepository):
