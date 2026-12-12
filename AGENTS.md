@@ -15,6 +15,11 @@ uv run --no-sync python tests/run_tests_split.py     # CI test gate (3-process; 
 uv run --no-sync pytest tests/perf -q -s             # hot-path perf guards: prints each measured growth ratio
 uv run --no-sync pytest tests/ -m "not llm_e2e" --cov=agent --cov=server --cov=context_engine \
   --cov=pub --cov=runtime --cov=workspace --cov-report=term-missing   # coverage report (single process; use run_tests_split.py -- --cov-append for the gate grouping)
+uv run --no-sync pytest -q -m fsm tests/agent/tools tests/checks/test_check_fsm_coverage.py  # backend tool FSM matrices
+uv run --no-sync pytest -q -m fsm tests/test_fsm_secondary_matrix.py  # backend secondary FSM matrices (separate process)
+uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matrix.py  # backend queue FSM matrix (separate process)
+cd client && pnpm run test:fsm  # frontend FSM matrices
+uv run --no-sync python scripts/checks/check_fsm_coverage.py  # FSM coverage ratchet gate (--update re-baselines deliberately)
 uv run --no-sync python scripts/check_docs_parity.py # four-language README parity gate
 uv run --no-sync python scripts/check_doc_links.py   # Markdown dead-link + anchor gate
 uv run --no-sync python scripts/check_doc_language.py # docs carry their own language (en: no CJK; ja/ko: no Simplified-only)
