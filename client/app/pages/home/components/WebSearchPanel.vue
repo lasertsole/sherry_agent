@@ -197,11 +197,12 @@
               v-debounce:click.500="saveSearxng" />
           </div>
         </div>
-        <span
+        <div
           v-else
-          class="text-xs text-gray-400 dark:text-gray-500">
-          {{ t('webSearch.searxng.collapsedHint') }}
-        </span>
+          class="truncate text-xs text-gray-400 dark:text-gray-500"
+          data-test="web-search-searxng-summary">
+          {{ searxngSummary }}
+        </div>
       </section>
 
       <!-- ── Section 3: Tavily (global, .env; the key is write-only) ─────── -->
@@ -307,8 +308,8 @@ const saving = ref(false);
 /** A backend-choice write is in flight (the rows' radio turns into a spinner). */
 const backendBusy = ref(false);
 const saveState = ref<'idle' | 'saved' | 'failed'>('idle');
-/** The SearXNG card starts collapsed; a configured instance opens it. */
-const searxngOpen = ref(false);
+/** The SearXNG card starts expanded so first-time users see the actual fields. */
+const searxngOpen = ref(true);
 /** The .env file view has been copied into the form (once per session). */
 const formAdopted = ref(false);
 
@@ -388,6 +389,9 @@ const runtimeDiffers = computed(() => {
   );
 });
 
+/** Collapsed-state summary: the configured URL, or an explicit not-configured hint. */
+const searxngSummary = computed(() => form.value.url.trim() || t('webSearch.searxng.notConfigured'));
+
 /**
  * Copy the FILE view of the search keys into the editable form. Runs once per
  * session (a later re-read — a save's refresh included — must not clobber a
@@ -404,9 +408,6 @@ function adoptEnvView(view: SearchBackendState['env']): void {
   };
   original.value = { ...form.value };
   formAdopted.value = true;
-  // A configured instance is the reason to look at this panel at all — show its
-  // form immediately instead of hiding it behind a collapsed section.
-  if (form.value.url.trim()) searxngOpen.value = true;
 }
 
 /**
@@ -500,9 +501,11 @@ onMounted(() => {
 });
 
 // Session switches reuse the tab (it lives in the shell, not the page): re-read
-// for the session now on screen, and let the new file view refill the form.
+// for the session now on screen, let the new file view refill the form, and
+// reveal the fields again instead of carrying over a previous collapse.
 watch(sessionId, sid => {
   formAdopted.value = false;
+  searxngOpen.value = true;
   if (sid) void store.hydrate(sid);
 });
 
@@ -561,6 +564,7 @@ watch(
         "expand": "展开",
         "collapse": "收起",
         "collapsedHint": "展开以配置自托管 SearXNG 实例（写入 .env）",
+        "notConfigured": "未配置自托管 SearXNG 实例",
         "url": "实例地址",
         "proxy": "代理",
         "engines": "搜索引擎",
@@ -617,6 +621,7 @@ watch(
         "expand": "Expand",
         "collapse": "Collapse",
         "collapsedHint": "Expand to configure a self-hosted SearXNG instance (written to .env)",
+        "notConfigured": "No self-hosted SearXNG instance configured",
         "url": "Instance URL",
         "proxy": "Proxy",
         "engines": "Engines",
@@ -673,6 +678,7 @@ watch(
         "expand": "展開",
         "collapse": "折りたたむ",
         "collapsedHint": "展開してセルフホストの SearXNG インスタンスを設定（.env に書き込み）",
+        "notConfigured": "セルフホストの SearXNG インスタンスは未設定",
         "url": "インスタンス URL",
         "proxy": "プロキシ",
         "engines": "検索エンジン",
@@ -729,6 +735,7 @@ watch(
         "expand": "펼치기",
         "collapse": "접기",
         "collapsedHint": "펼쳐서 자체 호스팅 SearXNG 인스턴스를 설정하세요 (.env에 기록)",
+        "notConfigured": "자체 호스팅 SearXNG 인스턴스가 설정되지 않았습니다",
         "url": "인스턴스 주소",
         "proxy": "프록시",
         "engines": "검색 엔진",

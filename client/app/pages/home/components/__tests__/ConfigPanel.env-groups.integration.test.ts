@@ -13,6 +13,7 @@ import { setActivePinia } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import type { EnvConfigPayload, EnvGroup } from '@/composables/env';
 import { emit } from '~/composables/mitt';
+import { useRightSidebarStore } from '@/stores/right-sidebar';
 import ConfigPanel from '@/pages/home/components/ConfigPanel.vue';
 
 const envState = vi.hoisted(() => {
@@ -80,7 +81,12 @@ const primevueStubs = {
   },
   FileUpload: { name: 'FileUpload', template: '<div class="fu"><slot name="filelabel" :files="[]" /></div>' },
   Divider: { name: 'Divider', template: '<div class="dv"></div>' },
-  Button: { name: 'Button', props: ['label'], template: '<button class="btn">{{ label }}</button>' },
+  Button: {
+    name: 'Button',
+    props: ['label'],
+    emits: ['click'],
+    template: '<button class="btn" @click="$emit(\'click\', $event)">{{ label }}</button>'
+  },
   Slider: { name: 'Slider', props: ['modelValue'], template: '<div class="sl"></div>' },
   Skeleton: { name: 'Skeleton', template: '<div class="sk"></div>' },
   TokenBudgetPanel: { name: 'TokenBudgetPanel', props: ['sessionId'], template: '<div class="tbp"></div>' }
@@ -115,6 +121,18 @@ describe('ConfigPanel env groups', () => {
     // No model-profile manager inside a plain group.
     expect(wrapper.findAll('[data-test="model-profile-SHERRY_BROWSER"]')).toHaveLength(0);
     expect(wrapper.find('[data-test="env-group-SHERRY_BROWSER"]').exists()).toBe(false);
+  });
+
+  it('keeps a web-search configuration entry in Model Config and jumps to its panel', async () => {
+    const wrapper = await mountEnvTab();
+    const sidebar = useRightSidebarStore();
+    const openTab = vi.spyOn(sidebar, 'openTab');
+
+    const hint = wrapper.get('[data-test="config-search-provider-hint"]');
+    expect(hint.text()).toContain('联网面板');
+    await hint.get('[data-test="config-open-web-search"]').trigger('click');
+
+    expect(openTab).toHaveBeenCalledWith('webSearch');
   });
 
   it('still gives a model group its profile manager', async () => {

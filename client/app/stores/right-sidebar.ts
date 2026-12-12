@@ -599,6 +599,36 @@ export const useRightSidebarStore = defineStore(
     }
 
     /**
+     * Move an open tab one slot left/right inside its own functional group.
+     * Tabs of the other groups keep their absolute positions, so the strip's
+     * group filter still shows the new order without reshuffling hidden tabs.
+     * @param id Tab id to move.
+     * @param direction `-1` left, `1` right.
+     */
+    function moveTab(id: string, direction: -1 | 1): void {
+      const moving = tabs.value.find(tab => tab.id === id);
+      if (!moving) return;
+      const group = groupOfKind(moving.kind);
+      const groupIds = tabs.value.filter(tab => groupOfKind(tab.kind) === group).map(tab => tab.id);
+      const index = groupIds.indexOf(id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= groupIds.length) return;
+
+      const reordered = [...groupIds];
+      const swapped = reordered[index]!;
+      reordered[index] = reordered[target]!;
+      reordered[target] = swapped;
+      const byId = new Map(tabs.value.map(tab => [tab.id, tab]));
+      const groupIdSet = new Set(groupIds);
+      let cursor = 0;
+      tabs.value = tabs.value.map(tab => {
+        if (!groupIdSet.has(tab.id)) return tab;
+        const nextId = reordered[cursor++];
+        return nextId ? (byId.get(nextId) ?? tab) : tab;
+      });
+    }
+
+    /**
      * Close a tab; the neighbour to its right (else the left) becomes active,
      * and the last tab closing leaves no active tab (the empty state shows).
      * @param id Tab id.
@@ -777,6 +807,7 @@ export const useRightSidebarStore = defineStore(
       setActiveSession,
       setActiveScope,
       activateTab,
+      moveTab,
       closeTab,
       rememberClosed,
       recentClosedFor,

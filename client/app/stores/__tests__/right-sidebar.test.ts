@@ -198,6 +198,25 @@ describe('stores/right-sidebar', () => {
     expect(store.activeTabId).toBe(logs);
   });
 
+  it('moveTab() reorders only within the tab own functional group', () => {
+    const store = useRightSidebarStore();
+    const logs = store.openTab('logs');
+    const stats = store.openTab('stats');
+    const context = store.openTab('contextViewer');
+    const preset = store.openTab('sessionPreset');
+
+    store.moveTab(stats, -1);
+    expect(store.tabs.map(t => t.id)).toEqual([stats, logs, context, preset]);
+
+    store.moveTab(context, 1);
+    expect(store.tabs.map(t => t.id)).toEqual([stats, logs, preset, context]);
+
+    // Boundary moves are no-ops (no wrap-around).
+    store.moveTab(stats, -1);
+    store.moveTab(context, 1);
+    expect(store.tabs.map(t => t.id)).toEqual([stats, logs, preset, context]);
+  });
+
   it('openTab() re-expands and re-widens when it reuses a tab', () => {
     const store = useRightSidebarStore();
     // The widened width is still clamped to the viewport (happy-dom's window).

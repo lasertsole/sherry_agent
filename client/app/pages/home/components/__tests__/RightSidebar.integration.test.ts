@@ -26,6 +26,7 @@ let sidebarApi: {
   tabsInScope: (scope: 'session' | 'global') => Array<{ id: string; kind: string; scope: string }>;
   setActiveScope: (scope: 'session' | 'global') => void;
   activateTab: ReturnType<typeof vi.fn>;
+  moveTab: ReturnType<typeof vi.fn>;
   closeTab: ReturnType<typeof vi.fn>;
   recentClosedFor: (
     scope: 'session' | 'global',
@@ -69,6 +70,7 @@ beforeEach(() => {
       sidebarApi.activeScope = scope;
     }),
     activateTab: vi.fn(),
+    moveTab: vi.fn(),
     closeTab: vi.fn(),
     recentClosedFor: () => [],
     reopenClosed: vi.fn()

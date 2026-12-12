@@ -119,8 +119,33 @@ describe('WebSearchPanel.vue (integration, store + env mocked)', () => {
     expect(wrapper.find('[data-test="web-search-backend-searxng"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="web-search-tavily-status"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="web-search-none-configured"]').exists()).toBe(false);
-    // A configured instance opens its own form (the URL is the reason to look).
+    // The form is visible by default (the URL is no longer a precondition).
     expect(wrapper.find('[data-test="web-search-searxng-form"]').exists()).toBe(true);
+  });
+
+  it('opens the SearXNG form on first use even without a configured URL', async () => {
+    const wrapper = await mountPanel(
+      {
+        tavily_available: true,
+        searxng: { configured: false, url: '', engines: '', categories: '', proxy: '', verify_tls: true }
+      },
+      { searxng_url: '' }
+    );
+
+    expect(wrapper.find('[data-test="web-search-searxng-form"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="web-search-searxng-url"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="web-search-searxng-summary"]').exists()).toBe(false);
+  });
+
+  it('summarizes the configured URL when collapsed and says so when none is set', async () => {
+    const configured = await mountPanel();
+    await configured.find('[data-test="web-search-searxng-toggle"]').trigger('click');
+    expect(configured.find('[data-test="web-search-searxng-form"]').exists()).toBe(false);
+    expect(configured.get('[data-test="web-search-searxng-summary"]').text()).toBe('http://localhost:8888');
+
+    const empty = await mountPanel({}, { searxng_url: '' });
+    await empty.find('[data-test="web-search-searxng-toggle"]').trigger('click');
+    expect(empty.get('[data-test="web-search-searxng-summary"]').text()).toContain('未配置');
   });
 
   it('fills the SearXNG form from the state payload', async () => {

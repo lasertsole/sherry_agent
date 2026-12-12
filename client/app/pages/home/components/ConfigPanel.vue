@@ -119,6 +119,24 @@
               {{ t('config.env.restartHint') }}
             </p>
 
+            <!-- TAVILY_/SEARXNG_ keys are withheld from this tab by the backend:
+                 keep a permanent pointer to the one editing surface instead of
+                 waiting for empty groups that can never appear here. -->
+            <div
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-solid border-sky-100 bg-sky-50/60 px-3 py-2 dark:border-sky-900/50 dark:bg-sky-950/30"
+              data-test="config-search-provider-hint">
+              <p class="m-0 text-xs leading-relaxed text-sky-800 dark:text-sky-300">
+                {{ t('config.env.searchConfigHint') }}
+              </p>
+              <Button
+                :label="t('config.env.openWebSearchPanel')"
+                icon="pi pi-arrow-right"
+                size="small"
+                text
+                data-test="config-open-web-search"
+                @click="openWebSearchPanel" />
+            </div>
+
             <!-- Optional code-intel embedder: OFF until the operator downloads it here. -->
             <div
               class="flex flex-col gap-2 rounded-lg border border-gray-100 dark:border-gray-800 p-3"
@@ -477,12 +495,19 @@ import SafetyFilterPanel from './SafetyFilterPanel.vue';
 import LspConfigSection from './LspConfigSection.vue';
 import type { SherryEntry } from '@/composables/sherryConfig';
 import { useChatBackgroundStore } from '~/stores/chat-background';
+import { useRightSidebarStore } from '~/stores/right-sidebar';
 import { logUtil } from '~/utils/log';
 
 /** Global chat-area background singleton: setBackground updates the reactive state and persists it synchronously, taking effect immediately after save */
 const chatBackgroundStore = useChatBackgroundStore();
 const { backgroundOpacity } = storeToRefs(chatBackgroundStore);
 const setBackground = chatBackgroundStore.setBackground;
+
+/** The web-search settings live in their own right-sidebar tab; jump straight there from Model Config. */
+const rightSidebar = useRightSidebarStore();
+const openWebSearchPanel = (): void => {
+  rightSidebar.openTab('webSearch');
+};
 
 const { t } = useI18n({ useScope: 'local' });
 
@@ -1324,6 +1349,8 @@ onBeforeUnmount(onHide);
         "restartHint": "修改 API Key 等敏感配置后，需重启后端服务才能生效。",
         "noEnvFile": "未找到 .env 文件。",
         "noModelGroups": "暂无模型配置项。",
+        "searchConfigHint": "SearXNG 和 Tavily 搜索配置在联网面板中编辑；这些密钥不会显示在此处。",
+        "openWebSearchPanel": "打开联网面板",
         "maxTokenError": "{key} 必须 >= 200000 (200K)，当前值不满足要求，无法保存。",
         "maxTokenHint": "必须 >= 200000 (200K)，否则 Agent 将拒绝启动。"
       },
@@ -1639,6 +1666,8 @@ onBeforeUnmount(onHide);
         "restartHint": "After changing sensitive values (e.g. API keys), restart the backend service for the changes to take effect.",
         "noEnvFile": "No .env file found.",
         "noModelGroups": "No model settings.",
+        "searchConfigHint": "SearXNG and Tavily settings are edited in the web-search panel; their keys are not shown here.",
+        "openWebSearchPanel": "Open web-search panel",
         "maxTokenError": "{key} must be >= 200000 (200K); current value does not meet the requirement, cannot save.",
         "maxTokenHint": "Must be >= 200000 (200K), otherwise the agent will refuse to start."
       },
@@ -1969,6 +1998,8 @@ onBeforeUnmount(onHide);
         "restartHint": "APIキーなどの機密設定を変更した場合、反映にはバックエンドの再起動が必要です。",
         "noEnvFile": ".env ファイルが見つかりません。",
         "noModelGroups": "モデル設定はありません。",
+        "searchConfigHint": "SearXNG と Tavily の検索設定は Web 検索パネルで編集します。ここではキーを表示しません。",
+        "openWebSearchPanel": "Web 検索パネルを開く",
         "maxTokenError": "{key} は 200000 (200K) 以上である必要があります。現在の値は要件を満たしていません。保存できません。",
         "maxTokenHint": "200000 (200K) 以上である必要があります。そうでない場合、エージェントは起動を拒否します。"
       },
@@ -2299,6 +2330,8 @@ onBeforeUnmount(onHide);
         "restartHint": "API 키 등 민감한 설정을 변경한 경우, 적용하려면 백엔드를 재시작해야 합니다.",
         "noEnvFile": ".env 파일을 찾을 수 없습니다.",
         "noModelGroups": "모델 설정이 없습니다.",
+        "searchConfigHint": "SearXNG 및 Tavily 검색 설정은 웹 검색 패널에서 편집합니다. 여기서는 키가 표시되지 않습니다.",
+        "openWebSearchPanel": "웹 검색 패널 열기",
         "maxTokenError": "{key}는 200000 (200K) 이상이어야 합니다. 현재 값이 요구사항을 충족하지 않아 저장할 수 없습니다.",
         "maxTokenHint": "200000 (200K) 이상이어야 합니다. 그렇지 않으면 에이전트가 시작을 거부합니다."
       },
