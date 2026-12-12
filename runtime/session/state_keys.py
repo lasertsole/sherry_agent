@@ -27,6 +27,16 @@ class StateKey(StrEnum):
     TOKEN_BUDGET_USED = "token_budget_used"
     TOKEN_BUDGET_COST = "token_budget_cost"
     TOKEN_BUDGET_LIMITED = "token_budget_limited"
+    # Runtime-trace breakdown, accumulated per session (main AND each child)
+    # for the evals report. TOKEN_BUDGET_USED above is deliberately the
+    # input+output TOTAL (budget caps depend on that contract) and TOKEN_BUDGET_COST
+    # is rolled up to the root parent for children; these four keys are a
+    # separate, non-enforcing breakdown so a report can attribute tokens to the
+    # agent that actually spent them. Absent = 0; never read by a cap.
+    TOKEN_BUDGET_INPUT_USED = "token_budget_input_used"
+    TOKEN_BUDGET_OUTPUT_USED = "token_budget_output_used"
+    TOKEN_BUDGET_CACHE_READ = "token_budget_cache_read"
+    TOKEN_BUDGET_CACHE_WRITE = "token_budget_cache_write"
 
     # Optional SESSION-level USD hard cap, layered on top of the token cap.
     # COST (already accumulated above) drives this cap, so a runaway turn on an
@@ -116,7 +126,7 @@ class StateKey(StrEnum):
     # at external-bench session binding; read by prompt_builder fail-open.
     WORKSPACE_SKIP_SKILLS = "skip_skills_in_prompt"
 
-    # Per-session EXTRACTION overrides (预设角色 → 高级): experience learning and
+    # Per-session EXTRACTION overrides (Preset Roles → Advanced): experience learning and
     # the two iteration ceilings. Only explicitly overridden fields are stored;
     # absent = inherit the global sherry.jsonc ``extraction`` value. Flow replay
     # compilation is GLOBAL-ONLY and never stored here (a session payload naming
@@ -142,6 +152,12 @@ class StateKey(StrEnum):
     # Deliberately NOT named "workspace_dir": WORKSPACE_DIR is the persona
     # directory (config/path.py), and the two must not be confused.
     PROJECT_DIR = "project_dir"
+    # Worktree session registry (fork verification sandboxes): the source root,
+    # the base sha a worktree was cut from, and the worktree dir itself. Read by
+    # the worktree-drift reminder to warn a stale fork/subagent.
+    WORKTREE_SOURCE = "worktree_source"
+    WORKTREE_BASE_SHA = "worktree_base_sha"
+    WORKTREE_DIR = "worktree_dir"
     # Directory choice made mid-turn: parked so the in-flight turn keeps reading
     # the old root; promoted at the turn boundary (same twin pattern as LLM_*).
     PROJECT_DIR_PENDING = "project_dir_pending"
@@ -188,6 +204,7 @@ class StateKey(StrEnum):
     SUMMARIZATION_SKIP_LLM = "summarization_skip_llm"
     SUMMARIZATION_FORCE_RECOVERY = "summarization_force_recovery"
     SUMMARIZATION_COMPACT_REQUESTED = "summarization_compact_requested"
+    SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT = "summarization_last_assistant_completed_at"
 
     SKILL_REVIEW_LOCK = "skill_review_lock"
     SKILL_REVIEW_FIRED = "skill_review_fired"
@@ -264,11 +281,6 @@ class StateKey(StrEnum):
     #: Transient model-facing warning produced by a full todo replacement that
     #: dropped a flow root and auto-cancelled the orphaned flow(s).
     TODO_REFERENCE_WARNING = "todo_reference_warning"
-
-    #: Set by the continuation gate when the verify todo's reviewer was
-    #: re-spawned past its budget: the main agent may then cancel the verify
-    #: todo and run the acceptance checks itself (a degraded but closable plan).
-    VERIFY_BUDGET_EXHAUSTED = "verify_budget_exhausted"
 
     # Expert-team mode (opt-in): a session bound to a team carries its host's
     # coordination persona here so build_system_prompt can append a stable

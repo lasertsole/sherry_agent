@@ -17,9 +17,9 @@ import re
 
 import pytest
 
-from agent.tools.taskflow.step_judge import _clip_for_judge
+from agent.tools.taskflow.self_eval import _clip_for_judge
 from agent.tools.taskflow.tools._shared import build_task_with_dep_results
-from config.features import STEP_JUDGE, TASKFLOW_INFRA
+from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
 
 pytestmark = [pytest.mark.unit]
 
@@ -125,7 +125,7 @@ def test_the_judge_clip_is_still_bounded_and_keeps_the_tail() -> None:
 
     clipped = _clip_for_judge(text)
 
-    assert len(clipped) == int(STEP_JUDGE["max_result_chars"])
+    assert len(clipped) == int(COMPLETION_JUDGE["max_result_chars"])
     assert clipped.startswith("HEAD")
     assert clipped.endswith("FINAL")
     assert "middle omitted for the judge" in clipped

@@ -19,7 +19,7 @@ Two design rules run through every guard below:
 |---|---|---|
 | **Text death loop** (one model call) | Same sentence / character run streamed forever | Per-family sampling penalty (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (worker) + `RepetitionGuardWrapper` (main-agent stream) |
 | **Tool pathology loop** (one turn) | Same failing tool call, ping-pong pairs, argument churn | `ToolGuardrails`: 5 pathologies → WARN → BLOCK → HALT, with recovery mode |
-| **Unbounded turn** | Model calls never stop | `IterationBudget` (180 main / 90 executor / 60 other workers; model calls only — tool results are free) |
+| **Unbounded turn** | Model calls never stop | `IterationBudget` (180 main / 120 executor / 90 other workers; model calls only — tool results are free) |
 | **Truncation retry spiral** | A `max_tokens`-truncated tool call executes as garbage → error → the model re-issues it, burning iterations | `MaxTokensBoostMiddleware`: bounded in-middleware re-call (3 retries, capped boost, +0 budget) |
 | **Overflow retry spiral** | An oversized context is rejected → compression fires → the compacted context still overflows → the provider errors again | `Summarization`: no-LLM overflow tail clip first, then the existing overflow route, then forced recovery |
 | **Stuck turn** | No progress for minutes (hung tool, wedged loop) | `HeartbeatStaleness` watchdog → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@ Details that matter:
 
 ### Turn level: `IterationBudget`
 
-Counts **model calls** per turn, one unit each. A tool-call pair costs exactly one unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Main agent 180, the executor subagent 90, other worker agents 60 (base default 50). An exhausted model call returns a terminal AIMessage **instead of calling the model**, so a tool call already requested by the last budgeted AIMessage still runs and its pair stays intact. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every turn.
+Counts **model calls** per turn, one unit each. A tool-call pair costs exactly one unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Main agent 180, the executor subagent 120, other worker agents 90 (base default 50; main/sub ceilings cannot be set below their 180/120 defaults). An exhausted model call returns a terminal AIMessage **instead of calling the model**, so a tool call already requested by the last budgeted AIMessage still runs and its pair stays intact. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every turn.
 
 ### Turn level: `ExecutionAdvisorGate` (main agent only)
 
@@ -218,28 +218,41 @@ Manual reset: delete `src/data/boot_lifecycle.json`, or simply exit cleanly once
 
 A loop can also come from *finishing too early* or from *retrying without a
 bound*. Four quality gates close that gap, mounted on the TaskFlow and
-subagent lifecycles; every one of them is fail-open, so a missing judge or an
-unreadable probe never blocks progress.
+subagent lifecycles. A judge model outage fails open to `done`, while a
+missing / `continue` / `drifted` verdict at the TaskFlow step gate follows
+`COMPLETION_JUDGE["on_judge_error"]` (`block` by default), so a real negative
+result still blocks progress.
 
-### Step level: `StepJudge` + bounded retry
+### Step level: CompletionJudge + bounded retry
 
-`agent/tools/taskflow/step_judge.py` is a TaskFlow-decision-LLM (`TASKFLOW_LLM_*`,
-auxiliary fallback unless configured) discriminator at
-temperature 0 that reviews a dispatched step's result against its
-`validation_criteria` and returns `pass` / `retry` / `block`. It engages only
-when the step carries criteria (set by `taskflow(action="run_task")` or
-`taskflow(action="resume")`), so a plain step never pays for a judge call.
+The independent step-level LLM judge (`agent/tools/taskflow/step_judge.py`) was
+deleted. CompletionJudge is now the single completion gate for every subagent:
+it runs deterministic handoff fact checks
+(`evidence_collector.py::verify_step_evidence` — declared files against
+shadow-git dirty paths, declared data sources against trajectory tool calls,
+`failed_branches` against trajectory tool args, `expected_evidence_chain`
+coverage, and `allowed_paths` bounds including advisory terminal writes
+outside `project_root`), then an auxiliary LLM at temperature 0 returns a
+semantic verdict (`done` / `continue`; the prompt forbids `failed`, and a model
+that emits it is defensively coerced to `done`). A hard factual contradiction
+returns `FAILED` with feedback **without calling the LLM**. It engages for
+criteria-bearing steps (set by `taskflow(action="run_task")` or
+`taskflow(action="resume")`), which read `run.completion.judge_verdict` /
+`judge_feedback`.
 
-- `retry` re-dispatches the step through the shared `_retry` seam, reusing the
-  step's own `retry_count` budget (`STEP_JUDGE["max_retries"]`, default 2) and
-  injecting the judge's guidance into the replacement task via
-  `with_judge_feedback` (`## Previous Attempt Feedback`). An exhausted budget
-  marks the step `blocked`.
-- `block` marks the step `blocked` with the judge's reason.
-- Fail-open: a model error or an unparseable response degrades to `pass`.
+- `failed` re-dispatches the step through the shared `_retry` seam with the
+  judge's feedback injected via `with_judge_feedback`
+  (`## Previous Attempt Feedback`), while the step's `retry_count` is below
+  `COMPLETION_JUDGE["max_retries"]` (default 2). An exhausted budget marks the
+  step `blocked`.
+- A missing / `continue` / `drifted` verdict follows
+  `COMPLETION_JUDGE["on_judge_error"]` (`block` by default; `pass` is the legacy
+  fail-open), blocking the step with the judge's reason.
+- A model error or unparseable response fails open to `done` inside the judge;
+  CompletionJudge does not consume the evidence ledger (Gate C reconciles it).
 
-`STEP_JUDGE`: `max_retries=2`, `max_result_chars=8000`,
-`evidence_aware=True`.
+`COMPLETION_JUDGE`: `enabled=True`, `goal_max_turns=5`, `fact_check=True`,
+`max_retries=2`, `max_result_chars=8000`, `on_judge_error="block"`.
 
 ### Subagent level: completion judge + goal-loop budget
 
@@ -272,10 +285,17 @@ the loop here is the gate that reads it:
 | **B — no blocked steps** | no step is `blocked` | `step(s) are blocked` |
 | **C — flow evidence** | the flow's evidence has no `FAIL` and no `[stale]` row | `failing verification evidence` / `stale evidence` |
 
-Every gate is fail-open: an unreadable ledger passes rather than blocking a
-finish. An opt-in fourth check, **goal_satisfaction**, asks the TaskFlow decision model (`TASKFLOW_LLM_*`, auxiliary fallback) whether the
-collected results satisfy the flow's `description` — it runs only for a flow of
-`GOAL_GATE["min_steps"]` (3) steps or more, because a smaller flow's work is
+The fork, replay and goal verdict are fail-open: a fork/model error or a verdict
+with no explicit PASS/FAIL passes rather than blocking a finish. The Phase 1
+evidence READ is the exception: an unreadable collector is recorded as
+`evidence_unavailable` and rejects the finish. An opt-in fourth check,
+**evidence_reconciliation Phase 2**, runs a bounded read-only light fork
+(inheriting the caller's system prompt with a verification appendix,
+`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10) to check whether the collected
+results satisfy the flow's `description`; it accepts JSON
+`{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the legacy
+`GOAL_MET:` / `GOAL_NOT_MET:` line and runs only for a flow of
+`EVIDENCE_RECONCILIATION["min_steps"]` (3) steps or more, because a smaller flow's work is
 already judged at the child level.
 
 ### Pipeline level: completion-drain programmatic gate
@@ -295,24 +315,34 @@ Every non-empty plan ends with one SYSTEM `[VERIFY]` todo — there is NO
 minimum work-item count, so a one-item plan is verified too
 (`metadata.kind="verify"`, last position, priority high). The todolist service
 inserts it after every mutation (`replace`/`add`/`patch`/`remove`), keeps it
-last, removes it (and kills its reviewer) only when the plan has no work item
-left, and never inserts one for a `:subagent:`/`:swarm:` session. The model
+last, removes it only when the plan has no work item left, and never inserts
+one for a `:subagent:`/`:swarm:` session. The model
 cannot forge it — the tool schema has no `metadata` field, the store only writes
 that column through a system-only argument, and a copied template line is
 stripped from `replace`. Evidence travels in the model-writable `notes` field.
 
-The main agent spawns a read-only `reviewer`, patches its `child_session_key`
-into `subagent_id`, and waits. The transition barrier refuses completion until
-that reviewer has finished and every work todo is terminal; a direct cancel is
-refused unless the reviewer budget is exhausted or the whole plan was cancelled.
-`PlanContinuationEnforcer` treats "verify pending + reviewer running" as a wait
-(no directive; the completion notice resumes the session), drives the report
-read when the reviewer is finished or its registry run is terminal, and after
-`TODOLIST_INFRA["max_verify_respawns"]` (2) re-spawns injects
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` with the degraded escape (run the
-checks yourself, cancel verify, record NOT verified). A failed report re-opens
-only the named todo_ids with their evidence; passed todos stay completed. A
-cancelled verify blocks skill extraction (`_detect_todo_all_complete`).
+The caller verifies the plan's acceptance checks directly — no reviewer
+subagent is spawned or awaited for the verify todo. The completion barrier
+refuses completion until every work todo is terminal, the Phase 1 fact check has
+reconciled every executor handoff against the evidence ledger (a verified
+contradiction blocks completion), and the Intent Anchor (Goal / Must-have /
+Must-NOT-have) has not drifted; a direct cancel is allowed only when the whole
+plan is cancelled. On a verify-only turn `PlanContinuationEnforcer` injects the
+self-verification directive, asking the caller to run each acceptance check,
+state `intent_match` + `intent_deviations` in the report, and re-open any failed
+or deviating todo with its evidence — there is no re-spawn budget and no
+no-reviewer escape directive. In-flight TaskFlow step children are still waited
+on via `TODOLIST_INFRA["verify_settle_wait_s"]` (completion is not blocked; a
+warning is injected if they have not settled). A failed acceptance is rolled
+back by the caller re-opening the affected todo; passed todos stay completed. A
+cancelled verify still blocks skill extraction (`_detect_todo_all_complete`).
+
+When `dirty_paths(...)` reports changed paths at that barrier, `_assert_transition_allowed`
+additionally runs a bounded `fork_agent(mode="light")` on the Gate C read-only
+face with `TODOLIST_INFRA["verify_fork_max_turns"] = 30` turns. It fails open on
+errors or an ambiguous verdict; an explicit `VERIFY_FAIL` reopens only the named
+`failed_todos` and keeps verify pending. A plan with no changed paths keeps the
+caller's prompt-level self-check unchanged.
 
 ## 📊 Precedence Matrix
 
@@ -334,7 +364,7 @@ Within a turn, the turn guards are orthogonal and fire in parallel: `OutputRepet
 
 ## 🛠️ Configuration & Usage
 
-- **All thresholds are code defaults** (dataclass / constructor parameters); there are intentionally no env vars for them. Notably, `config/schema.py`'s `max_tool_iterations = 40` is *not* consumed by the middleware (budgets are passed explicitly: 180 / 90 / 60), and `HeartbeatConfig.interval_s = 1800` matches the heartbeat service default but the service is constructed with defaults.
+- **All thresholds are code defaults** (dataclass / constructor parameters); there are intentionally no env vars for them. Notably, `config/schema.py`'s `max_tool_iterations = 40` is *not* consumed by the middleware (budgets are passed explicitly: 180 (main) / 120 (executor) / 90 (other workers)), and `HeartbeatConfig.interval_s = 1800` matches the heartbeat service default but the service is constructed with defaults.
 - `TOOL_CALL_TIMEOUT_MINUTES` (default 5 in `sherry.jsonc`) is currently **documentation-only**: no code consumes it. The active per-tool bounds are constants (web search 15s; terminal and python REPL share one 120s default). Do not rely on it as a loop bound.
 - Workers get `OutputRepetitionGuard` as middleware; the main agent is wrapped by `RepetitionGuardWrapper` (middleware hooks do not see raw stream chunks).
 - `MaxTokensBoostMiddleware` is the one guard with an env knob: `MAIN_LLM_OUTPUT_MAX_TOKEN` (default 8192) sets the boost base read at import time; the cap (32768) and retry count (3) are code constants.

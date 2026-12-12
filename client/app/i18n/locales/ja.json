@@ -224,7 +224,9 @@
     "editCompacted": "このメッセージは編集可能な範囲外です（履歴が圧縮されました）",
     "editNotLatest": "最新のユーザーメッセージのみ編集できます",
     "editRollbackSkipped": "ファイルは巻き戻されませんでした：このターンのスナップショットがないか、プロジェクトディレクトリが未設定です",
-    "forkFailed": "ブランチの作成に失敗しました。もう一度お試しください"
+    "forkFailed": "ブランチの作成に失敗しました。もう一度お試しください",
+    "projectDirBlockedTitle": "プロジェクトディレクトリを切り替えできません",
+    "projectDirBlockedDetail": "このセッションには進行中のやることリストまたはタスクフローがあります。完了またはキャンセルしてから切り替えてください。"
   },
   "connection": {
     "offline": "ネットワークが切断されました",
@@ -258,7 +260,13 @@
     "timeDaysAgo": "{count}日前",
     "ungrouped": "未グループ",
     "pinned": "固定済み",
-    "batchMode": "複数選択"
+    "batchMode": "複数選択",
+    "viewWorkspace": "プロジェクト",
+    "viewTimeline": "タイムライン",
+    "expandAll": "すべて展開",
+    "collapseAll": "すべて折りたたむ",
+    "sortByUpdated": "更新順",
+    "sortByCreated": "作成順"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",
@@ -885,7 +893,14 @@
     "experts": "専門家",
     "meetings": "会議",
     "assets": "アセットライブラリ",
-    "teams": "専門家チーム"
+    "teams": "専門家チーム",
+    "superagent": "スーパーエージェント"
+  },
+  "experimental": {
+    "title": "実験的機能",
+    "message": "{feature}は実験的機能です。不安定な場合や、今後のアップデートで大幅に変更される可能性があります。",
+    "continue": "それでも使用する",
+    "cancel": "キャンセル"
   },
   "experts": {
     "create": "専門家を追加",

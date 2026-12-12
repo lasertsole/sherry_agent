@@ -125,7 +125,7 @@ channels/
 - `allow_from`: 許可された送信者 ID。`"*"` はすべて許可。空のリストは `SystemExit` で起動を中断
 - `msg_format`: `"plain"`（デフォルト）または `"markdown"`
 - `receiver`: プロアクティブ（ハートビート）配信のデフォルト `chat_id`
-- `heartbeat`: `true` の場合、ハートビートサービスがエージェントの出力をこのチャネルの `receiver` へ送信（`server/service/heartbeat.py` の `process_heartbeat_notify()` を参照）
+- `heartbeat`: `true` の場合、ハートビートサービスがエージェントの出力をこのチャネルの `receiver` へ送信（`server/service/lifecycle/heartbeat.py` の `process_heartbeat_notify()` を参照）
 - `cron`: デフォルト設定ファイルに存在しますが、channels パッケージは読み取りません
 
 ## 使用法
@@ -240,4 +240,4 @@ class MyChannel(BaseChannel):
 
 **アウトバウンド（バス経路）:** `bus.publish_outbound()` を呼び出したメッセージは唯一のアウトバウンドコンシューマ `_dispatch_outbound()` が拾い、`msg.channel` で指定されたチャネルへルーティングします。アウトバウンドコンシューマが登録されている場合は、その対象チャネルに対してのみ先に実行されます。
 
-**プロアクティブ（ハートビート）:** チャネルセクションが `"heartbeat": true` で、そのプラグイン設定に `receiver` が定義されている場合、ハートビートサービス（`server/service/heartbeat.py`）が `channel.send()` でエージェントの出力をそのチャットへ配信します。
+**プロアクティブ（ハートビート）:** チャネルセクションが `"heartbeat": true` で、そのプラグイン設定に `receiver` が定義されている場合、ハートビートサービス（`server/service/lifecycle/heartbeat.py`）が `channel.send()` でエージェントの出力をそのチャットへ配信します。

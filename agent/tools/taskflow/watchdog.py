@@ -20,7 +20,7 @@ Fail-open contract
 ------------------
 Detection NEVER mutates a flow. ``scan_tasks`` only emits ``WatchdogAlert``
 records; ``notify_alerts`` turns them into best-effort ``system.notice`` cards
-("系统检测到任务可能陷入循环" / stale heartbeat). It is the agent/user who
+("possible task loop" / stale heartbeat). It is the agent/user who
 decides to cancel or continue. Every IO error degrades to "no alerts" for that
 item — a detection hiccup can never break the sweeper that hosts it.
 
@@ -60,11 +60,11 @@ class WatchdogAlert:
 
     def notice_title(self) -> str:
         return {
-            STALE_HEARTBEAT: "任务心跳停滞",
-            TOOL_FAILURE_LOOP: "疑似工具重试循环",
-            JUDGE_RETRY_LOOP: "疑似判定重试循环",
-            NO_PROGRESS: "任务长时间无进展",
-        }.get(self.kind, "任务 watchdog 提醒")
+            STALE_HEARTBEAT: "Task heartbeat stalled",
+            TOOL_FAILURE_LOOP: "Suspected tool retry loop",
+            JUDGE_RETRY_LOOP: "Suspected judge retry loop",
+            NO_PROGRESS: "Task stalled (no progress)",
+        }.get(self.kind, "Task watchdog alert")
 
 
 def _status_of(flow: dict) -> str:
@@ -214,7 +214,10 @@ async def notify_alerts(alerts: list[WatchdogAlert]) -> int:
             await push_system_notice(
                 alert.session_id,
                 title=alert.notice_title(),
-                content=f"{alert.detail} 系统检测到任务可能陷入循环；请决定取消或继续。",
+                content=(
+                    f"{alert.detail} The system detected a possible task loop; "
+                    "decide whether to cancel or continue."
+                ),
                 level="warning",
                 source="taskflow:watchdog",
             )

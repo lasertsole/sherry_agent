@@ -101,7 +101,7 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
         task="report the status",
         response_schema=_SCHEMA,
         retry_policy={"max_retries": 2, "retry_delay_seconds": 0.0, "retry_on": []},
-        functional_role="reviewer",
+        functional_role="executor",
         step_model="deepseek-flash",
         step_timeout_seconds=1800.0,
     )
@@ -141,7 +141,7 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
     assert replacement["model_override"] == "deepseek-flash"
     assert replacement["timeout_seconds"] == 1800.0
 
-    # And the replacement's own run record carries the reviewer role the step
+    # And the replacement's own run record carries the executor role the step
     # declared (the whitelist/prompt half of the functional-role contract).
     from agent.tools.subagent.registry.queries import get_run_by_child_session_key
 
@@ -151,7 +151,7 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
     assert retry_key != child_key, "the step now points at the replacement"
     run = get_run_by_child_session_key(retry_key)
     assert run is not None, "the replacement has its own run record"
-    assert str(getattr(run, "functional_role", "")) in ("reviewer", "FunctionalRole.REVIEWER")
+    assert str(getattr(run, "functional_role", "")) in ("executor", "FunctionalRole.EXECUTOR")
 
     # When the replacement reports a conforming result
     out = await _resume(

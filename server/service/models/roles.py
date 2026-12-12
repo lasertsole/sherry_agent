@@ -1,6 +1,6 @@
 """Effective model per judge / subagent role (the Model Config inheritance labels).
 
-The 模型配置 panel edits model families, but a family's EMPTY form does not mean
+The Model Config panel edits model families, but a family's EMPTY form does not mean
 "unconfigured": the backend quietly inherits another model. This service answers
 the question the form cannot — *which model will this role actually run on, and
 why* — without building a client or spending a token.
@@ -29,11 +29,9 @@ __all__ = ["read_model_roles"]
 #: (role id, family prefix, fallback source). ``completion_judge`` reuses the
 #: auxiliary family by design (there is no CJ_LLM_* family).
 _ROLE_ROWS: tuple[tuple[str, str, str], ...] = (
-    ("step_judge", "TASKFLOW_LLM", "auxiliary"),
     ("completion_judge", "AUXILIARY_LLM", "auxiliary"),
     ("executor", "EXECUTOR_LLM", "role"),
     ("researcher", "RESEARCHER_LLM", "role"),
-    ("reviewer", "REVIEWER_LLM", "role"),
     ("librarian", "LIBRARIAN_LLM", "role"),
 )
 

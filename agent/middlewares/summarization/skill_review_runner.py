@@ -7,11 +7,11 @@ import os
 import time
 from dataclasses import dataclass
 from typing import Any
-from langchain.agents import create_agent
 from langchain.agents.middleware.types import InputAgentState
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 from loguru import logger
+from agent.fork import DEFAULT_MAX_ITERATIONS, fork_agent
 from config.features import BACKGROUND_REVIEW_CONFIG
 from runtime import StateKey, state_register_db, state_register_mem
 from runtime.lane import LaneType, lane_slot
@@ -25,10 +25,8 @@ from .skill_review import (
 )
 from ._common import _msg_to_text
 from .background_scaffold import (
-    StateSchema,
     _BACKGROUND_REVIEW_TASKS,
     _SKILL_REVIEW_LOCK_KEY,
-    _get_iteration_budget,
 )
 from .handoff_tree import _build_plan_context, _compact_aggregate
 from .ptc_compile import _compile_ptc_scripts
@@ -80,8 +78,8 @@ Map them explicitly:
 5. The skill name MUST be class-level. Never use plan_key, step_id, a PR number,
    an error string, a feature codename, or a session artifact. When the
    procedure only applies to particular subagent roles, also declare
-   `roles: [executor]` (a subset of general / researcher / executor / reviewer /
-   librarian); omitting `roles` keeps the skill visible to every role.
+   `roles: [executor]` (a subset of general / researcher / executor / librarian);
+   omitting `roles` keeps the skill visible to every role.
 6. `when_to_use` is required on every created or patched skill. It must name the
    concrete situations that should trigger loading the skill.
 7. Do NOT capture environment setup failures, transient errors, negative claims
@@ -197,29 +195,6 @@ def _plan_snapshot_hash(todos: list[dict]) -> str:
     ).hexdigest()[:16]
 
 
-def _verify_reviewer_outcome(todo: dict) -> str | None:
-    """The linked reviewer run's outcome value, or ``None`` when unknown.
-
-    Fail-open: a missing run (never registered / already swept) or a registry
-    error reads as ``None`` and leaves the legacy behaviour untouched.
-    """
-    child_key = str(todo.get("subagent_id") or "").strip()
-    if not child_key:
-        return None
-    try:
-        from agent.tools.subagent.registry import get_run_by_child_session_key
-
-        run = get_run_by_child_session_key(child_key)
-    except Exception:  # noqa: BLE001 - the detector must never break a turn
-        return None
-    if run is None:
-        return None
-    outcome = getattr(getattr(run, "execution", None), "outcome", None)
-    status = getattr(outcome, "status", None)
-    value = str(getattr(status, "value", status) or "").strip().lower()
-    return value or None
-
-
 def _detect_todo_all_complete(session_id: str) -> bool:
     """Whether the plan is complete AND its current content is not extracted yet.
 
@@ -251,22 +226,13 @@ def _detect_todo_all_complete(session_id: str) -> bool:
         state_register_db.set_state(session_id, _SKILL_REVIEW_FIRED_KEY, False)
         return False
 
-    # A cancelled verify means acceptance was deliberately skipped (the
-    # reviewer budget was exhausted, or the whole plan was abandoned). Never
-    # extract/upgrade a skill from a plan that did not pass acceptance. Only the
-    # LATEST verify counts: an old cancelled plan must not poison a later,
-    # properly verified one in the same session.
+    # A cancelled verify means acceptance was deliberately skipped (the whole
+    # plan was abandoned). Never extract/upgrade a skill from a plan that did
+    # not pass acceptance. Only the LATEST verify counts: an old cancelled plan
+    # must not poison a later, properly verified one in the same session.
     verifies = [t for t in todos if (t.get("metadata") or {}).get("kind") == "verify"]
     if verifies and verifies[-1].get("status") == "cancelled":
         return False
-    # The same hazard from the other side: the model COMPLETED the verify todo
-    # on a report from a reviewer run that never ended with an OK verdict
-    # (budget_exhausted / timeout / killed / error). Extracting a skill from
-    # such a plan teaches from an unaccepted result.
-    if verifies and verifies[-1].get("status") == "completed":
-        reviewer_outcome = _verify_reviewer_outcome(verifies[-1])
-        if reviewer_outcome is not None and reviewer_outcome != "ok":
-            return False
 
     already_fired = state_register_db.get_state(session_id, _SKILL_REVIEW_FIRED_KEY, False)
     if not already_fired:
@@ -275,36 +241,6 @@ def _detect_todo_all_complete(session_id: str) -> bool:
 
     stored = state_register_db.get_state(session_id, _SKILL_REVIEW_SNAPSHOT_HASH_KEY, "") or ""
     return _plan_snapshot_hash(todos) != stored
-
-
-async def _create_skill_review_agent(system_prompt: str):
-    """The skill-review fork: auxiliary model, explicit skill tool binding.
-
-    NOT ``_create_background_review_agent``: the memory review keeps the main model (it reads
-    a conversation), while this pass consumes structured plan evidence and runs
-    a template-driven skill review — the same shape the step / completion judges
-    already run on the auxiliary model, at a fraction of the cost and with no
-    chance of crowding the main window. The system prompt is kept: the skills
-    index in it decides patch-vs-create.
-
-    The tool face is bound to exactly the skill tools the prompt drives. This
-    pass must not write knowledge or facts: those outputs were retired from the
-    plan-completion path, and the bound list is the barrier.
-    """
-    from agent.middlewares import ToolCallNormalize, ToolGuardrails
-    from models import build_auxiliary_llm
-
-    return create_agent(
-        model=build_auxiliary_llm(temperature=0),
-        state_schema=StateSchema,
-        system_prompt=system_prompt,
-        middleware=[
-            ToolCallNormalize(),
-            ToolGuardrails(),
-            _get_iteration_budget(),
-        ],
-        tools=_skill_review_tool_face(),
-    )
 
 
 #: The skill tools the skill-review pass drives. Knowledge and memory are
@@ -484,6 +420,7 @@ async def _run_skill_review(session_id: str) -> None:
             reset_current_write_origin,
             set_current_write_origin,
         )
+        from models import build_auxiliary_llm
 
         context = _build_plan_context(session_id)
         if not context:
@@ -528,19 +465,23 @@ async def _run_skill_review(session_id: str) -> None:
             prompt = _SKILL_REVIEW_PROMPT.replace(
                 "{plan_context}", json.dumps(prompt_context, ensure_ascii=False, indent=2)
             )
-            async with lane_slot(LaneType.BACKGROUND_REVIEW):
-                agent = await _create_skill_review_agent(system_prompt)
-                token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
-                try:
-                    review_input: _SkillReviewInput = {
-                        "session_id": session_id,
-                        "messages": [HumanMessage(content=prompt)],
-                    }
-                    res = await agent.ainvoke(input=review_input)
-                finally:
-                    reset_current_write_origin(token)
+            token = set_current_write_origin(BACKGROUND_REVIEW_ORIGIN)
+            try:
+                result = await fork_agent(
+                    mode="light",
+                    session_id=session_id,
+                    system_prompt=system_prompt,
+                    model=build_auxiliary_llm(temperature=0),
+                    tools=_skill_review_tool_face(),
+                    tool_gate=None,
+                    max_iterations=DEFAULT_MAX_ITERATIONS,
+                    lane="background_review",
+                    messages=[HumanMessage(content=prompt)],
+                )
+                text = result.result_text
+            finally:
+                reset_current_write_origin(token)
 
-            text = _last_ai_text(res)
             logger.debug("skill review attempt {}/{} result_len={}", attempt, attempts, len(text))
             after = snapshot_auto_skills()
             judgement = await judge_skill_update(
@@ -607,7 +548,7 @@ async def maybe_trigger_skill_review(session_id: str) -> None:
         return
     if os.getenv("SHERRY_LOCAL_EVAL_SANDBOX_POLICY") == "off":
         return
-    # 预设角色 → 高级: experience learning may be off globally or overridden
+    # Preset Roles → Advanced: experience learning may be off globally or overridden
     # off for this session. Checked before the completion detector (which
     # consumes the once-per-cycle flag), so a disabled pass never marks the
     # plan as extracted — turning the switch back on extracts it later.

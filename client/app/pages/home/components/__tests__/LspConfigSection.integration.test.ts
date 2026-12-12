@@ -1,5 +1,5 @@
 /**
- * 系统配置 → LSP / 代码智能: the merged read, the project-layer editor,
+ * System Config → LSP / Code Intel: the merged read, the project-layer editor,
  * save/delete/test calls and the upload input's presence.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -73,7 +73,14 @@ beforeEach(() => {
     if (url.startsWith('/lsp/config/project') && params.method === 'delete') return { success: true };
     if (url.startsWith('/lsp/config/project') && params.method === 'post') return { success: true };
     if (url.startsWith('/lsp/config/project') && params.method === 'get') {
-      return { success: true, root: '/proj', path: '/proj/.sherry/lsp.json', exists: true, ...CONFIG.project, errors: [] };
+      return {
+        success: true,
+        root: '/proj',
+        path: '/proj/.sherry/lsp.json',
+        exists: true,
+        ...CONFIG.project,
+        errors: []
+      };
     }
     if (url.startsWith('/lsp/config/test')) {
       return { success: true, ok: true, language: 'elixir', message: 'initialized' };
@@ -113,9 +120,7 @@ describe('LspConfigSection', () => {
     expect(wrapper.find('[data-test="lsp-global-elixir"]').exists()).toBe(false);
     const rows = wrapper.findAll('[data-test="lsp-project-row"]');
     expect(rows).toHaveLength(1);
-    expect((wrapper.find('[data-test="lsp-row-command"]').element as HTMLInputElement).value).toBe(
-      'elixir-ls'
-    );
+    expect((wrapper.find('[data-test="lsp-row-command"]').element as HTMLInputElement).value).toBe('elixir-ls');
   });
 
   it('saves the edited project layer', async () => {
@@ -147,10 +152,7 @@ describe('LspConfigSection', () => {
     await flushPromises();
 
     const put = calls.find(call => call.method === 'put');
-    expect((put?.opts as any)?.servers.haskell.command).toEqual([
-      'haskell-language-server',
-      '--lsp'
-    ]);
+    expect((put?.opts as any)?.servers.haskell.command).toEqual(['haskell-language-server', '--lsp']);
   });
 
   it('tests one server through the backend probe', async () => {

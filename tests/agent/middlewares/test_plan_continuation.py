@@ -1140,13 +1140,13 @@ async def test_an_absent_auto_turn_channel_still_extracts(
 
 
 # ============================================================================
-# (h) the SYSTEM verify todo: wait, drive, and the exhausted escape
+# (h) the SYSTEM verify todo: caller self-verification
 # ============================================================================
 
 
 def _verify_todo(status: str = "pending", **extra: Any) -> dict:
     return {
-        "content": "[VERIFY] run acceptance with a reviewer",
+        "content": "[VERIFY] verify the plan yourself",
         "status": status,
         "priority": "high",
         "metadata": {"kind": "verify", "auto_inserted": True},
@@ -1154,127 +1154,33 @@ def _verify_todo(status: str = "pending", **extra: Any) -> dict:
     }
 
 
-def _stub_verify(
-    monkeypatch: pytest.MonkeyPatch,
-    *,
-    state: str,
-    respawns: int = 0,
-    exhausted: bool = False,
-) -> dict[str, Any]:
-    """Stub the service seams the gate reads for a verify todo."""
-    from agent.tools.todolist import service as todo_service
-
-    calls: dict[str, Any] = {"set": [], "exhausted": exhausted}
-    monkeypatch.setattr(todo_service, "is_verify_todo", lambda todo: bool(todo.get("metadata")))
-    monkeypatch.setattr(todo_service, "verify_subagent_state", lambda _todo: state)
-    monkeypatch.setattr(todo_service, "verify_respawns", lambda _todo: respawns)
-    monkeypatch.setattr(
-        todo_service, "verify_budget_exhausted", lambda _sid: bool(calls["exhausted"])
-    )
-
-    async def _set(_sid: str, value: bool) -> None:
-        calls["set"].append(value)
-        calls["exhausted"] = value
-
-    monkeypatch.setattr(todo_service, "set_verify_budget_exhausted", _set)
-    return calls
-
-
 @pytest.mark.asyncio
-async def test_a_running_reviewer_is_a_wait_not_a_continuation(
+async def test_a_verify_only_plan_gets_the_self_verification_directive(
     monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
 ) -> None:
-    _stub_verify(monkeypatch, state="running")
-    _patch_todos(
-        monkeypatch,
-        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
-    )
-
-    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
-
-    assert spy_auto_turn == []
-
-
-@pytest.mark.asyncio
-async def test_a_finished_reviewer_drives_the_report_read(
-    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
-) -> None:
-    _stub_verify(monkeypatch, state="finished")
-    _patch_todos(
-        monkeypatch,
-        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
-    )
-
-    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
-
-    assert len(spy_auto_turn) == 1
-    prompt = spy_auto_turn[0][1].content
-    assert _CONTINUATION_MARKER in prompt
-    assert "[VERIFY TODO]" in prompt
-    assert "read its report" in prompt
-
-
-@pytest.mark.asyncio
-async def test_a_failed_reviewer_is_reported_as_not_passed(
-    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
-) -> None:
-    """A run that ended without an OK verdict must not read as an approval."""
-    _stub_verify(monkeypatch, state="failed")
-    _patch_todos(
-        monkeypatch,
-        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-1")],
-    )
-
-    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
-
-    assert len(spy_auto_turn) == 1
-    prompt = spy_auto_turn[0][1].content
-    assert _CONTINUATION_MARKER in prompt
-    assert "did NOT finish successfully" in prompt
-    assert "must not be treated as a pass" in prompt
-    assert "A reviewer finished: read its report and act on it." not in prompt
-
-
-@pytest.mark.asyncio
-async def test_a_missing_reviewer_asks_for_the_spawn(
-    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
-) -> None:
-    _stub_verify(monkeypatch, state="none")
+    """No reviewer is spawned or awaited: the [VERIFY] todo is self-verified."""
     _patch_todos(monkeypatch, [_todo("done work", "completed"), _verify_todo()])
 
     await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
-    assert "No reviewer is linked yet" in spy_auto_turn[0][1].content
+    prompt = spy_auto_turn[0][1].content
+    assert "[VERIFY TODO]" in prompt
+    assert "YOURSELF" in prompt
+    assert "functional_role" not in prompt
+    assert "sessions_spawn" not in prompt
 
 
 @pytest.mark.asyncio
-async def test_the_respawn_budget_offers_the_exhausted_escape(
+async def test_verify_with_open_work_gets_the_ordinary_continuation(
     monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
 ) -> None:
-    calls = _stub_verify(monkeypatch, state="finished", respawns=2)
-    _patch_todos(
-        monkeypatch,
-        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-2")],
-    )
+    """The self-verification directive is only for a verify-only remainder."""
+    _patch_todos(monkeypatch, [_todo("open work", "pending"), _verify_todo()])
 
     await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
 
     assert len(spy_auto_turn) == 1
-    assert "[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]" in spy_auto_turn[0][1].content
-    assert calls["set"] == [True]
-
-
-@pytest.mark.asyncio
-async def test_the_exhausted_flag_latches_the_gate_silent(
-    monkeypatch: pytest.MonkeyPatch, spy_auto_turn: list
-) -> None:
-    _stub_verify(monkeypatch, state="finished", respawns=2, exhausted=True)
-    _patch_todos(
-        monkeypatch,
-        [_todo("done work", "completed"), _verify_todo(subagent_id="reviewer-2")],
-    )
-
-    await tc.PlanContinuationEnforcer().aafter_agent(as_any(as_state(_state))())
-
-    assert spy_auto_turn == []
+    prompt = spy_auto_turn[0][1].content
+    assert _CONTINUATION_MARKER in prompt
+    assert "[VERIFY TODO]" not in prompt

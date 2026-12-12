@@ -105,7 +105,7 @@ def test_service_reports_the_env_default_an_unset_control_follows(registers, mon
 
     The client used to hardcode "off" for a null ``enabled``, so a session whose
     env (MAIN_LLM_ENABLE_THINKING=true) still thought showed a switch reading
-    关闭 while reasoning streamed — the reported bug.
+    Off while reasoning streamed — the reported bug.
     """
     from models.LLMs import main_llm as main_llm_module
 

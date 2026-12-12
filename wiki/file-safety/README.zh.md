@@ -19,6 +19,7 @@
 - [行选择器、搜索模式与写时格式化](#-行选择器搜索模式与写时格式化)
 - [Shadow git 快照](#-shadow-git-快照原-git-就绪门已移除)
 - [隔离子代理工作区（git worktree）](#-隔离子代理工作区git-worktree)
+- [子代理写范围（`writable_dirs`）](#-子代理写范围writable_dirs)
 - [备选方案与实测](#%EF%B8%8F-备选方案与实测)
 - [资源文件与编码](#%EF%B8%8F-资源文件与编码)
 - [边界](#-边界)
@@ -163,7 +164,13 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 两个开关都关闭时，`build_main_tools()` 与不含此特性的构建**逐字节相同**，`GET /agent/catalog` 也不会列出 coordination 分组：默认工具面、其 token 成本与所有预设 payload 均不变。
 
-专用角色也能用这块板：四个功能角色定义都在工具清单里指名了它，因为这样的清单是白名单——没有指名的工具无论主代理怎么配置，子代理都看不到。唯一会写的 executor 指名全部三件（它是唯一会认领路径的角色）；researcher、reviewer、librarian 只指名共享/读取那一对，因此只读角色不会表达写入意图。它们只在板开启时出现在子代理的工具面上，两个开关都关闭时，子代理看到的与之前完全一致。
+专用角色也能用这块板：三个功能角色定义都在工具清单里指名了它，因为这样的清单是白名单——没有指名的工具无论主代理怎么配置，子代理都看不到。唯一会写的 executor 指名全部三件（它是唯一会认领路径的角色）；researcher、librarian 只指名共享/读取那一对，因此只读角色不会表达写入意图。它们只在板开启时出现在子代理的工具面上，两个开关都关闭时，子代理看到的与之前完全一致。
+
+## 🔒 子代理写范围（`writable_dirs`）
+
+`sessions_spawn(writable_dirs=[...])` 在子代理运行记录上冻结一份目录白名单。每条写路径——`write_file`、`patch_file`（单文件与多文件 patch）以及 `terminal`（`> `、`cp`、`mv`、`tee`）——都按 `session_id` 解析调用方，并在触及文件系统**之前**拒绝白名单外的目标，以 `ToolException` 告知代理去请求父代理放宽范围。读取从不受限；启用时 OS 沙箱仍是真正的屏障：这是应用层的补充，在 `sandbox=False` 时同样生效。
+
+后代只能请求相同集合或其子集（`validate_writable_dirs`）；冗余的嵌套目录会被拒绝，第一层请求 `project_root` 之外的目录需经 HITL（无操作者的回合直接失败关闭）。该范围绝不是模型可以伪造的工具参数——它按 `session_id` 从运行记录中查得。失败或被杀的子代理仍会产出 handoff：`build_fallback_handoff` 把 `writable_dirs` 约束记入 `failed_branches`，`build_continuation_task` 把前一个子代理的 `success_steps` / `failed_branches` 喂给替换者，使其不必重复探索。TaskFlow 步骤在派发时把其 `allowed_paths` 映射到此范围。
 
 ## ⚖️ 备选方案与实测
 
@@ -226,6 +233,8 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 patch 模式：`test_patch_parser.py`（头部、hunk、路径/上限拒绝）与 `test_patch_file_patch_mode.py`（add/update/delete/move、多 hunk、拒绝时零改动、部分提交停止、UTF-16、hooks）。
 
+写范围：`tests/agent/tools/subagent/test_writable_dirs.py` 钉住子集/冗余准入门、`check_writable_dir` 与 terminal 的 `cp`/`mv`/重定向/tee 拦截、提示词指令，以及兜底 handoff / 续派契约。
+
 `tests/agent/tools/file_tools/` 钉住写路径：`test_atomic_write.py`（原子性、软链拒绝、两层 CAS、残留清扫）、`test_file_write_concurrency.py`（并发补丁、无撕裂读）、`test_file_lock_cross_process.py`（两个真实进程、`kill -9` 释放）、`test_read_before_write.py`（许可证矩阵，含重启持久化）、`tests/agent/tools/pub_base/test_read_state.py`（SQLite upsert、惰性 hydrate、淘汰、清理与过期扫描）、`tests/agent/middlewares/test_license_invalidation.py`（压缩会清掉它丢弃的那些读取的许可证）。`tests/agent/tools/subagent/test_workspace_isolation.py` 钉住脏基线、auto-init 的拒入清单、物化（软链、复制、未跟踪文件）、外部路径豁免、合并 CAS、冲突、软链跳过、接口变更报告与按父根串行化；`tests/agent/tools/code_intel/test_symbol_diff.py` 钉住符号比较器（改名配对、分组规则、创建/删除、错误路径）。
 
 ## 🗺️ 文件地图
@@ -240,6 +249,9 @@ patch 模式：`test_patch_parser.py`（头部、hunk、路径/上限拒绝）�
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecar、`file_write_lock`、`FileBusyError` |
 | `agent/tools/pub_base/read_state.py` | 先读后写许可证注册表，持久化到 `registry.db` |
 | `agent/tools/pub_base/shadow_git.py` | 共享 shadow store + 每项目 ref、自动快照、恢复与快照历史读取 |
+| `agent/tools/pub_base/path_utils.py` | `writable_dirs` 范围查询（`session_writable_dirs`）与写前 `check_writable_dir` |
+| `agent/tools/subagent/spawn/validation.py` | `validate_writable_dirs` 子集/冗余准入校验 |
+| `agent/tools/subagent/spawn/handoff.py` | 失败运行兜底 handoff + `build_continuation_task` |
 | `agent/tools/subagent/isolation/worktree.py` | 脏基线、auto-init 与拒入清单、worktree 生命周期 |
 | `agent/tools/subagent/isolation/materialize.py` | 忽略/未跟踪路径物化 |
 | `agent/tools/subagent/isolation/tree.py` | 工作区 worktree、清单、销毁 |

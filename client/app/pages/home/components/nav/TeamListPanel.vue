@@ -20,7 +20,7 @@
       </div>
       <div
         v-else-if="store.teams.length === 0"
-        class="text-center py-4 text-gray-400"
+        class="text-center py-4 text-gray-400 dark:text-gray-500"
         data-test="team-empty">
         {{ t('teams.empty') }}
       </div>

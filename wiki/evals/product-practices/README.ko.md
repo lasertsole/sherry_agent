@@ -18,11 +18,11 @@ Memory 문자 상한(2200 / 1375 / 1375)은 `_weighted_char_count`를 통해 CJK
 
 ## 4. Verify 완료 전 settle 대기 (`config/features/agent_side/todolist_infra.py`, `agent/middlewares/todo_continuation/core.py`)
 
-step 자식은 `done`을 보고했지만 파일 편집이 아직 디스크에 기록 중일 수 있습니다. 그 순간 verify를 완료하면 거짓 완료가 됩니다. reviewer가 완료하고 step 자식이 비행 중일 때 게이트는 `verify_settle_wait_s`(기본 30초, 평가에서는 180초)까지 settle을 기다립니다. 타임아웃 시 verify 지시문에 `[WARNING: SUB-TASKS STILL RUNNING]` 추가 — 완료는 차단하지 않으면서 패치가 불완전할 수 있음을 모델에 알립니다. 플로우 읽기 실패는 "settle 완료"로 강등(fail-open).
+step 자식은 `done`을 보고했지만 파일 편집이 아직 디스크에 기록 중일 수 있습니다. 그 순간 verify를 완료하면 거짓 완료가 됩니다. 호출자가 검증을 마무리할 때 step 자식이 비행 중이면 게이트는 `verify_settle_wait_s`(기본 30초, 평가에서는 180초)까지 settle을 기다립니다. 타임아웃 시 verify 지시문에 `[WARNING: SUB-TASKS STILL RUNNING]` 추가 — 완료는 차단하지 않으면서 패치가 불완전할 수 있음을 모델에 알립니다. 플로우 읽기 실패는 "settle 완료"로 강등(fail-open).
 
-## 5. Reviewer 수용 체크리스트 (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
+## 5. 수용 체크리스트 (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
 
-`functional_role="reviewer"`로 spawn된 reviewer는 task 끝에 번호가 매겨진 PASS/FAIL **ACCEPTANCE CHECKLIST**를 받습니다. 규범 문장(must / should / shall / raise / reject / only / never / charset / return / error 등)에서 추출, 상한 20개·중복 제거·대소문자 무시. `TASKFLOW_INFRA["reviewer_checklist_enabled"]`(기본 켜짐)로 제어. task 텍스트만 변경 — reviewer의 모델·도구·격리 컨텍스트는 불변. 멱등: 체크리스트 라벨이 있는 task는 재추가하지 않음(평가側 `set_reviewer_checklist`가 우선). 추출 실패는 fail-open.
+TaskFlow step에 spawn된 자식은 task 끝에 번호가 매겨진 PASS/FAIL **ACCEPTANCE CHECKLIST**를 받습니다. 규범 문장(must / should / shall / raise / reject / only / never / charset / return / error 등)에서 추출, 상한 20개·중복 제거·대소문자 무시. `TASKFLOW_INFRA["reviewer_checklist_enabled"]`(기본 켜짐)로 제어. task 텍스트만 변경 — 자식의 모델·도구·격리 컨텍스트는 불변. 멱등: 체크리스트 라벨이 있는 task는 재추가하지 않음(평가側 `set_reviewer_checklist`가 우선). 추출 실패는 fail-open.
 
 ## 6. Session 실행 보고서 (`pub/func/session_report/**`, `server/service/session/report.py`, `server/trigger/http/session_report.py`)
 

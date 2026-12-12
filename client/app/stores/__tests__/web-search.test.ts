@@ -198,7 +198,7 @@ describe('stores/web-search', () => {
       'SearXNG 连续失败，已暂停使用（约 60 秒后自动恢复）'
     );
     expect(fallbackNoticeText('searxng', 'searxng_cooldown_recovered', 'raw')).toBe('SearXNG 冷却结束，已恢复使用');
-    // The generic "Tavily 无法使用…已切换到 X" template must never wrap a
+    // The generic "Tavily unavailable… switched to X" template must never wrap a
     // breaker reason — without the dedicated keys the frame message wins.
     i18nRuntime.resolveRuntimeT.mockReturnValue((key: string) => key);
     expect(fallbackNoticeText('searxng', 'searxng_cooldown_opened', '原始消息', 60)).toBe('原始消息');

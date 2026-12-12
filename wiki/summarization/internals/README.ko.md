@@ -26,10 +26,10 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 
 ## 🔁 컴팩트 트랙: `_apply_compression` 내부
 
-`_apply_compression`(compression.py:85; 비동기 쌍둥이 compression.py:98)은 다음 순서로 실행됩니다:
+`_apply_compression`(compression.py:458; 비동기 쌍둥이 compression.py:471)은 다음 순서로 실행됩니다:
 
-1. **복구 컨텍스트 캡처**(`_capture_recovery_context`, compression.py:363): 마지막 사용자 요청(≤ 800자)과 파일 작업 래칫 — `read`/`write` 계열 도구 호출에서 경로를 추출하고(summary_generation.py:390), 이전 라운드의 집합과 병합(읽은 것은 기억되고, 수정된 파일이 읽기 전용으로 강등되는 일은 없음).
-2. **비 LLM 전략**(`_run_non_llm_strategies`, compression.py:314): `중복 제거 → 프루닝 → 타깃 트렁케이트 → 도구 인자 트렁케이트`(상세는 [트렁케이트 트랙](#-트렁케이트-트랙-예산-트렁케이션과-ttl-모듈)). 이것들은 공짜입니다 — 모델 호출 없음.
+1. **복구 컨텍스트 캡처**(`_capture_recovery_context`, compression.py:777): 마지막 사용자 요청(≤ 800자)과 파일 작업 래칫 — `read`/`write` 계열 도구 호출에서 경로를 추출하고(summary_generation.py:449), 이전 라운드의 집합과 병합(읽은 것은 기억되고, 수정된 파일이 읽기 전용으로 강등되는 일은 없음).
+2. **비 LLM 전략**(`_run_non_llm_strategies`, compression.py:715): `프루닝 → 타깃 트렁케이트 → 도구 인자 트렁케이트`(상세는 [트렁케이트 트랙](#-트렁케이트-트랙-예산-트렁케이션과-ttl-모듈)). 이것들은 공짜입니다 — 모델 호출 없음.
 3. **LLM 사용 여부 결정**:
 
    ```
@@ -40,10 +40,11 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
    ```
 
    비 LLM 축소가 첫 기회를 얻습니다; 히스토리가 여전히 보존 예산의 두 배를 넘을 때(또는 거버너가 LLM 요약을 비활성했거나, 비 LLM 전략이 아무것도 줄이지 못했을 때)에만 보조 LLM을 씁니다.
-4. **공격적 백스톱**(`_aggressive_truncate`, compression.py:360): 결과가 *그래도* 너무 크면, `AGGRESSIVE_TRUNCATE_TOKENS (250)`자를 넘는 모든 `ToolMessage`가 마커와 함께 하드 컷됩니다 — 같은 상한을 넘는 모든 도구 호출 인자 JSON도 마찬가지입니다(머리만, `PROTECTED_TOOLS` 면제, `{"_truncated_args": ...}`로 대체).
-5. **요약 자체 절단**(`_truncate_summary_messages`, compression.py:417): `SUMMARY_TOTAL_MAX_TOKENS (4 000)`자를 넘는 기존 요약 메시지(`lc_source == "summarization"`)는 머리 30% / 꼬리 30%로 재절단됩니다(`_truncate_content`, compression.py:414).
-6. **복구 주입**(`_inject_recovery_context`, compression.py:379): 캡처한 파일 작업 래칫이 요약의 `## Relevant Files` 섹션으로 재작성되어, 체크포인트가 항상 최신 읽기/수정 파일 맵을 품도록 합니다.
-7. **장부 기록**(`_record_compression`, thrash.py:117), 마지막으로 `request.override(messages=..., system_message=...)`.
+4. **공격적 백스톱**(`_aggressive_truncate`, compression.py:774): 결과가 *그래도* 너무 크면, `AGGRESSIVE_TRUNCATE_TOKENS (250)`자를 넘는 모든 `ToolMessage`가 마커와 함께 하드 컷됩니다 — 같은 상한을 넘는 모든 도구 호출 인자 JSON도 마찬가지입니다(머리만, `PROTECTED_TOOLS` 면제, `{"_truncated_args": ...}`로 대체).
+5. **요약 자체 절단**(`_truncate_summary_messages`, compression.py:831): `SUMMARY_TOTAL_MAX_TOKENS (4 000)`자를 넘는 기존 요약 메시지(`lc_source == "summarization"`)는 머리 30% / 꼬리 30%로 재절단됩니다(`_truncate_content`, compression.py:828).
+6. **복구 주입**(`_inject_recovery_context`, compression.py:793): 캡처한 파일 작업 래칫이 요약의 `## Relevant Files` 섹션으로 재작성되어, 체크포인트가 항상 최신 읽기/수정 파일 맵을 품도록 합니다.
+7. **압축 후 파일 복원**(`_restore_recent_files`, compression.py:175): ZCode Layer 3와 동등. `read_state`(Layer 1의 SHA-256 중복 제거와 같은 `FileLicense` 레지스트리, `read_at` 순. 하위 세션은 루트 id로 해석)에서 최근 읽기/쓰기한 5개 파일을 고르고, 압축이 license를 취소한 읽기를 보충하기 위해 압축 전 트랜스크립트를 복구 채널로 사용합니다. plan / MEMORY / persona 파일과 보존된 꼬리에 아직 보이는 파일은 제외합니다. 각 파일은 디스크에서 **새로 읽고**, 파일당 `_POST_COMPACT_MAX_FILE_TOKENS (5 000)`, 전체 `_POST_COMPACT_MAX_TOTAL_TOKENS (50 000)` 상한으로 하나의 내부 `HumanMessage`에 주입한 뒤 새 해시/타임스탬프로 license를 갱신합니다. fail-open: 오류가 나면 트랜스크립트를 그대로 반환합니다.
+8. **장부 기록**(`_record_compression`, thrash.py:126), 마지막으로 `request.override(messages=..., system_message=...)`.
 
 ### 💾 압축 시점 백그라운드 리뷰
 
@@ -51,7 +52,7 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 
 **압축 시점 메모리 리뷰**(`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`): 메시지를 실제로 버리는 압축마다 메모리 리뷰(`_execute_memory_review`)가 디스패치되며, 넘겨받는 것은 바로 그 버려질 슬라이스입니다. **cache_warm** 방식으로 실행됩니다——해당 턴이 사용한 모델 구성에 원문 그대로, 세션의 시스템 프롬프트와 도구 면을 갖춰 보내므로 프리픽스 절단이 그대로 프리픽스 캐시 적중이 됩니다(`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"`면 접음). BACKGROUND_REVIEW 레인에서 fire-and-forget으로 디스패치되어 모델 호출을 막지 않습니다; 리뷰 락이 잡혀 있는 동안 압축은 디스패치를 완전히 건너뜁니다(큐잉 없음). 스킬 리뷰는 이 경로에 없습니다——플랜 완료 시 `PlanContinuationEnforcer.aafter_agent`에서 fork합니다(단발 `skill_review_fired` 플래그는 완료 사이클당 1회 추출을 보장).
 
-**절단점 선택**(`_determine_cutoff`, compression.py:277): 히스토리를 턴으로 쪼개고, **최신에서 거꾸로** 걸으며 보존 예산 `clamp(window × 0.25, 2 000, 15 000)`(`_calculate_preserve_budget`, compression.py:70)에 맞춰 누적합니다; 통째로 안 들어가는 턴은 턴 중간에서 쪼개질 수 있습니다. `_adjust_for_orphan_pairs`(compression.py:311)가 절단점을 거꾸로 걸어 `ToolMessage`가 `AIMessage` 도구 호출과 떨어지는 경우가 없도록 합니다. 마지막 턴 비율 게이트가 발동하지 않는 한(마지막 사용자 턴 ≥ 전체 토큰의 `LAST_TURN_RATIO_THRESHOLD (0.5)` — `_check_last_turn_ratio`, wrap 진입의 `_plan_model_call`에서 호출), 절단점은 마지막 `HumanMessage`를 넘지 않습니다.
+**절단점 선택**(`_determine_cutoff`, compression.py:671): 히스토리를 턴으로 쪼개고, **최신에서 거꾸로** 걸으며 보존 예산 `clamp(window × 0.25, 2 000, 15 000)`(`_calculate_preserve_budget`, compression.py:443)에 맞춰 누적합니다; 통째로 안 들어가는 턴은 턴 중간에서 쪼개질 수 있습니다. `_adjust_for_orphan_pairs`(compression.py:705)가 절단점을 거꾸로 걸어 `ToolMessage`가 `AIMessage` 도구 호출과 떨어지는 경우가 없도록 합니다. 마지막 턴 비율 게이트가 발동하지 않는 한(마지막 사용자 턴 ≥ 전체 토큰의 `LAST_TURN_RATIO_THRESHOLD (0.5)` — `_check_last_turn_ratio`, wrap 진입의 `_plan_model_call`에서 호출), 절단점은 마지막 `HumanMessage`를 넘지 않습니다.
 
 모든 실패 모드는 fail-open입니다: `_apply_compression`이 예외를 던지면 로그만 남기고 원본 요청이 그대로 진행됩니다 — 깨진 압축이 턴을 망치는 일은 없습니다.
 
@@ -73,7 +74,7 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 
 `_create_summary` / `_acreate_summary`(summary_generation.py:710 / summary_generation.py:758):
 
-1. **직렬화**(`_serialize_for_summary`, summary_generation.py:207): 각 메시지가 태그 붙은 한 줄로 변합니다 — `[User]:`(≤ 2 000자), `[Assistant]:`(≤ 2 000자), `[Assistant tool call]: name(args: > 500 chars → head 300 + tail 150 + omission marker)`, `[Tool result|Tool error] (id):`(> 2 000자 → 1 800자 보존 + 생략 마커).
+1. **직렬화**(`_serialize_for_summary`, summary_generation.py:207): 각 메시지가 태그 붙은 한 줄로 변합니다 — `[User]:`(≤ 2 000자), `[Assistant]:`(≤ 2 000자), `[Assistant tool call]: name(args: > 500 chars → head 300 + tail 150 + omission marker)`, `[Tool result|Tool error] (id):` — 메인 에이전트 세션은 최대 2 000자 유지(> 2 000 → 1 800자 + 생략 마커), `:subagent:` / `:swarm:` 세션은 한 줄 80자 스니펫만 유지(`_CHILD_TOOL_RESULT_SNIPPET_CHARS = 80`; 단계 진행은 자체 todo 목록에 미러링되기 때문).
 2. **이전 체크포인트 체이닝**(`_extract_previous_doc` / `_extract_previous_summary`): `additional_kwargs["lc_source"] == "summarization"`인 가장 최신 `AIMessage`를 찾아 먼저 구조화 `summary_doc` 페이로드로 읽습니다(`<prior-summary>`용으로 Markdown 재렌더링). 페이로드가 없는 메시지 — 레거시 세션, 또는 free-form으로 폴백한 회차 — 는 기존대로 `<summary>…</summary>` 본문에서 파싱합니다. 이전 Doc이 있으면 프롬프트가 `conversation + <prior-summary-json> + _SUMMARY_PROMPT_UPDATE_STRUCTURED`가 됩니다. 레거시 Markdown은 `<prior-summary>`로 그대로 주입되며, 업그레이드 후 첫 압축 라운드가 곧바로 새 `SummaryDoc`을 출력합니다(마이그레이션 불필요).
 3. **구조화 출력**(`summary_doc.py::SummaryDoc`): 보조 모델은 `with_structured_output(SummaryDoc, method="json_mode")`로 래핑됩니다. 설정된 `glm-5.3-flash` 엔드포인트는 함수 호출 스키마를 무시하므로(기본 method는 자유 텍스트를 반환해 Pydantic 파서가 거부 — 실측 완료) `json_mode`가 주 티어입니다. 파싱/검증 실패는 원시 호출 + `json_repair`(`_sync_json_repair_doc` / `_async_json_repair_doc`)로 강등되고, 그것도 실패하면 레거시 free-form Markdown 프롬프트가 마지막 LLM 티어이며 정적 폴백이 최종 가드입니다.
 4. **호출**은 보조 모델에 `config={"metadata": {"lc_source": "summarization"}}`로 수행되어, 다운스트림 도구 체인이 요약 호출을 식별할 수 있게 합니다.
@@ -162,7 +163,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 | 오버플로 재시도 (T4/T5 공유) | `summarization_overflow_retries` | `MAX_OVERFLOW_RETRIES = 3` | 두 에러 클래스가 공유하며 턴마다 리셋; 성공한 강제 단계마다 증가; 소진 → 원본 프로바이더 에러 전파 |
 | 세션 총 압축 | `summarization_compression_count` | `MAX_TOTAL_COMPRESSION_ATTEMPTS = 5` | `_should_skip_compression`(thrash.py:110)이 True 반환 — 선제 압축 완전 정지 |
 | 연속 무효 | `summarization_compression_ineffective` | `INEFFECTIVE_THRESHOLD = 2` | `skip_llm` 설정 — 비 LLM 전략만 |
-| 유효성 판정 | (`_record_compression`, thrash.py:117) | 메시지 수 감소 **또는** 토큰 축소 ≥ `MIN_EFFECTIVENESS_PCT (0.05)` | 성공한 비 LLM 전략(`dedup`/`prune`/`truncate`/`fallback`/`aggressive`)이 `skip_llm`을 다시 해제 |
+| 유효성 판정 | (`_record_compression`, thrash.py:126) | 메시지 수 감소 **또는** 토큰 축소 ≥ `MIN_EFFECTIVENESS_PCT (0.05)` | 성공한 비 LLM 전략(`dedup`/`prune`/`truncate`/`fallback`/`aggressive`)이 `skip_llm`을 다시 해제 |
 | 성능 저하 복구 예산 | `summarization_recovery_attempts` | `MAX_RECOVERY_ATTEMPTS = 2` | 성능 저하 모니터가 시작하는 강제 복구의 상한 |
 
 **성능 저하 모니터**(`_monitor_degradation`, thrash.py:131): 이번 호출에서 실제로 압축이 일어났을 때만 consult됩니다(`_compaction_just_happened` 플래그). 모델 응답에 텍스트가 없으면 카운터가 증가하고; `DEGRADATION_NO_TEXT_THRESHOLD (3)`회 연속 빈 응답 — 그리고 `summarization_recovery_attempts < 2`인 동안 — `force_recovery`를 설정하고 무효 연속 기록과 세션 압축 카운트를 지웁니다. 비어 있지 않은 응답은 카운터를 리셋합니다. 이것은 "압축 → 모델 혼란 → 빈 출력 → 재압축"의 병적 루프를 잡습니다. 상호작용에 주의: force 플래그는 wrap 진입(`core.py::_plan_model_call`)에서 `_should_skip_compression` **보다 먼저** 읽히고, 스킵 게이트는 카운터를 리셋하고 진행하며 그 플래그를 소비합니다(thrash.py:110–115) — 복구 압축은 정확히 한 번 실행됩니다.

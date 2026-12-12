@@ -224,7 +224,9 @@
     "editCompacted": "该消息已超出可编辑范围（历史已被压缩）",
     "editNotLatest": "只能编辑最新一条用户消息",
     "editRollbackSkipped": "文件未回滚：该轮没有文件快照或未绑定项目目录",
-    "forkFailed": "创建分支失败，请重试"
+    "forkFailed": "创建分支失败，请重试",
+    "projectDirBlockedTitle": "无法切换项目目录",
+    "projectDirBlockedDetail": "当前会话有进行中的待办清单或任务流。请先完成或取消，再切换目录。"
   },
   "connection": {
     "offline": "网络已断开",
@@ -258,7 +260,13 @@
     "timeDaysAgo": "{count}天前",
     "ungrouped": "未分组项目",
     "pinned": "已置顶",
-    "batchMode": "批量选择"
+    "batchMode": "批量选择",
+    "viewWorkspace": "项目",
+    "viewTimeline": "时间线",
+    "expandAll": "展开全部",
+    "collapseAll": "收起全部",
+    "sortByUpdated": "按更新",
+    "sortByCreated": "按创建"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",
@@ -885,7 +893,14 @@
     "experts": "专家库",
     "meetings": "会议",
     "assets": "资产库",
-    "teams": "专家团"
+    "teams": "专家团",
+    "superagent": "超级代理"
+  },
+  "experimental": {
+    "title": "实验性功能",
+    "message": "{feature} 是实验性功能，可能不稳定或在未来更新中发生重大变化。",
+    "continue": "仍要使用",
+    "cancel": "取消"
   },
   "experts": {
     "create": "新建专家",

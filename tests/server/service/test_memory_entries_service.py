@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 import agent.tools.memory as memory_module
-import server.service.memory_entries as service
+import server.service.memory.entries as service
 from context_engine.store.memory_entry_repository import MemoryEntryRepository
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]

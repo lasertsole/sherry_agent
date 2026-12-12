@@ -27,6 +27,9 @@ export interface NavItem {
   badge?: () => number;
   /** Minimum left-column width this item needs (default 280) */
   minWidth?: number;
+  /** Experimental items show a flask marker and ask for confirmation on first
+   * use (the shell remembers the acknowledgement in localStorage). */
+  experimental?: boolean;
 }
 
 /** Build the two built-in items. Async components keep the shell bundle small. */
@@ -55,7 +58,9 @@ function builtinItems(): NavItem[] {
       labelKey: 'nav.meetings',
       component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/MeetingListPanel.vue'))),
       scope: 'global',
-      badge: () => useMeetingStore().activeCount
+      badge: () => useMeetingStore().activeCount,
+      // Meetings are still being shaped; the shell asks before the first use.
+      experimental: true
     },
     {
       id: 'assets',
@@ -66,6 +71,16 @@ function builtinItems(): NavItem[] {
       // `experts` / `teams` nav items.
       component: markRaw(defineAsyncComponent(() => import('@/pages/home/components/nav/AssetLibraryPanel.vue'))),
       scope: 'global'
+    },
+    {
+      // The Superagent console was URL-only; the nav entry is the discoverable
+      // way in. It is still experimental (the shell asks before the first use).
+      id: 'superagent',
+      icon: 'pi-bolt',
+      labelKey: 'nav.superagent',
+      component: markRaw(defineAsyncComponent(() => import('@/pages/superagent/index.vue'))),
+      scope: 'global',
+      experimental: true
     }
   ];
 }

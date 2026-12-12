@@ -17,10 +17,10 @@ This action is the explicit main-executor path. The gates it keeps:
 * the flow-level finish gates (DAG completeness, evidence, goal judge) still
   apply unchanged.
 
-The StepJudge is deliberately NOT run here: its RETRY verdict re-dispatches to
-a child, which is exactly the path this action exists to avoid. The completion
-is recorded with ``executor="main"`` so reports and audits can tell an
-attested-by-main step from a child-verified one.
+No separate step-level judge remains here: a CompletionJudge FAILED verdict
+would re-dispatch to a child, which is exactly the path this action exists to
+avoid. The completion is recorded with ``executor="main"`` so reports and audits
+can tell an attested-by-main step from a child-verified one.
 """
 
 import json

@@ -88,8 +88,14 @@ def _build_todo_block(session_id: str) -> str:
         todos = _read_todos_sync(session_id)
         if not todos:
             return ""
+        # A finished plan is not "your working plan" any more. The DB rows stay
+        # for skill review / VERIFY bookkeeping, but advertising a completed
+        # list every turn (and after every compression) makes the model re-read
+        # and sometimes re-open it. Render nothing once every todo is terminal.
+        if all(todo.get("status") in {"completed", "cancelled"} for todo in todos):
+            return ""
         # The approved plan's INTENT rides with the working plan: without this,
-        # the model sees only tasks ("patch step_judge.py") and can drift away
+        # the model sees only tasks ("patch completion_judge.py") and can drift away
         # from the goal ("judge outage must fail closed") unnoticed. Read is
         # guarded separately so a broken anchor never drops the todo list.
         anchor_text = ""
@@ -377,7 +383,7 @@ def _blocked_needs_decision(step: dict, statuses: dict[str, str]) -> bool:
 
     Dependency-blocked steps are the normal mid-run state of every downstream
     step; treating them as an attention signal would re-inject the board every
-    turn. A recorded ``block_reason`` (StepJudge BLOCK / a caller-declared
+    turn. A recorded ``block_reason`` (CompletionJudge FAILED / a caller-declared
     blocked outcome) or blocked-with-no-dependencies is a real decision.
     """
     if str(step.get("block_reason") or "").strip():
@@ -611,7 +617,7 @@ def build_system_prompt(
     # None). caller_scope="main": the main agent sees every skill except those
     # frontmatter-scoped "subagent_only".
     #
-    # The session's own selection (预设-技能 tab → AGENT_CONFIG["skills"]) is the
+    # The session's own selection (preset skills tab → AGENT_CONFIG["skills"]) is the
     # second source, and it is EXACT: a session that unchecked everything gets an
     # empty index, not every skill back. An explicit argument outranks it (the
     # caller knows best), and `None` on both sides keeps today's behaviour.

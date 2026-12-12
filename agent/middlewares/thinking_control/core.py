@@ -45,7 +45,7 @@ Design notes
       tool-loop step.
     * Disable ladder: gateways whose server default is thinking ON need an
       explicit disable payload; ALWAYS-THINK models (glm-5 series) reject it
-      with a "不支持关闭思考" 400. On that rejection the off request is retried
+      with a "thinking cannot be disabled" 400. On that rejection the off request is retried
       once with the minimum thinking level ("low") and the learned capability
       is cached, so later off calls skip the failed rung. The retry keeps the
       session's model override.

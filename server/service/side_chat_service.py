@@ -17,10 +17,15 @@ import uuid
 from typing import Any
 
 from loguru import logger
-from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.messages import BaseMessage, HumanMessage
 
 from pub.func.validator import is_safe_session_id
 from pub.func.estimate_tokens import estimate_text_tokens
+from pub.func.message.fork_context import (
+    completed_history as _completed_history,
+    history_up_to_turn as _history_up_to_turn,
+    mark_inherited as _mark_inherited,
+)
 from runtime import StateKey
 from server.DAO import side_chat_store
 
@@ -32,6 +37,12 @@ __all__ = [
     "get_context_for_turn",
     "list_session_links",
     "purge_side_chat_children",
+    # Compatibility seam: the fork-context helpers moved to
+    # ``pub/func/message/fork_context.py`` (shared with agent/fork.py); the
+    # historical private names stay importable from this module.
+    "_completed_history",
+    "_history_up_to_turn",
+    "_mark_inherited",
 ]
 
 #: Model-only context budget; the parent transcript is trimmed from the OLDEST
@@ -178,74 +189,6 @@ def _copy_parent_session_settings(parent_session_id: str, child_session_id: str)
     return copied
 
 
-def _mark_inherited(message: BaseMessage) -> BaseMessage:
-    """Mark one copied parent message as model-only side-chat context."""
-    kwargs = dict(getattr(message, "additional_kwargs", None) or {})
-    kwargs["side_chat_context"] = True
-    return message.model_copy(update={"additional_kwargs": kwargs})
-
-
-def _completed_history(messages: list[BaseMessage]) -> list[BaseMessage]:
-    """Cut a parent transcript at its last completed assistant answer.
-
-    A parent caught mid-tool (a pending HITL approval or an interrupted run)
-    leaves a trailing AIMessage whose tool calls have no results; copying that
-    into the child would make its first turn execute the parent's unfinished
-    call. The last call-less assistant message is the stable fork boundary.
-    """
-    for index in range(len(messages) - 1, -1, -1):
-        message = messages[index]
-        if isinstance(message, AIMessage) and not getattr(message, "tool_calls", None):
-            return list(messages[: index + 1])
-    return []
-
-
-def _history_up_to_turn(messages: list[BaseMessage], turn_num: int | None) -> list[BaseMessage]:
-    """Cut a parent transcript at a fork point.
-
-    ``turn_num is None`` keeps the legacy side-chat rule (the last completed,
-    call-less assistant answer). ``turn_num=N`` cuts after the Nth USER turn's
-    last call-less assistant answer — the branch fork point.
-
-    Turn boundaries are counted over non-internal ``HumanMessage``s: reminder
-    blocks and workspace notices are injected humans that belong to the turn
-    they precede, and the client's ``turn_num`` (which the fork button sends)
-    never counts them.
-
-    Returns ``[]`` when turn N is not in the transcript (compacted away); the
-    caller then falls back to the bounded text snapshot. A turn whose answer was
-    still mid-tool when it was cut off has no safe assistant boundary, so the
-    fork stops at the turn's FIRST message: replaying the parent's dangling tool
-    call would make the child's first turn execute it.
-    """
-    if turn_num is None:
-        return _completed_history(messages)
-
-    human_count = 0
-    turn_start: int | None = None
-    turn_end = len(messages)
-    for index, message in enumerate(messages):
-        if message.type != "human":
-            continue
-        metadata = getattr(message, "metadata", None) or {}
-        if metadata.get("internal") is True:
-            continue
-        human_count += 1
-        if human_count == turn_num:
-            turn_start = index
-        elif human_count == turn_num + 1:
-            turn_end = index
-            break
-    if turn_start is None:
-        return []
-
-    for offset in range(turn_end - turn_start - 1, -1, -1):
-        message = messages[turn_start + offset]
-        if isinstance(message, AIMessage) and not getattr(message, "tool_calls", None):
-            return list(messages[: turn_start + offset + 1])
-    return list(messages[:turn_start])
-
-
 async def get_checkpoint_fork_for_turn(session_id: str) -> list[BaseMessage] | None:
     """The parent's checkpoint messages for a forked side chat's FIRST turn.
 
@@ -273,19 +216,21 @@ async def get_checkpoint_fork_for_turn(session_id: str) -> list[BaseMessage] | N
     parent_messages: list[BaseMessage] = []
     if parent_session_id:
         try:
-            from agent.state_port import read_messages
+            from agent.fork import fork_agent
 
-            parent_messages = _history_up_to_turn(
-                list(await read_messages(parent_session_id)),
-                int(fork_turn_num) if fork_turn_num is not None else None,
+            fork = await fork_agent(
+                mode="heavy",
+                session_id=parent_session_id,
+                fork_turn_num=int(fork_turn_num) if fork_turn_num is not None else None,
             )
+            parent_messages = list(fork.messages or [])
         except Exception as exc:  # noqa: BLE001 - fall back to the text snapshot
             logger.warning(
                 "side chat: parent checkpoint read failed for {}: {}", parent_session_id, exc
             )
     if parent_messages:
         return [
-            *(_mark_inherited(message) for message in parent_messages),
+            *parent_messages,
             HumanMessage(
                 content=_CHECKPOINT_BOUNDARY,
                 additional_kwargs={"side_chat_context": True},

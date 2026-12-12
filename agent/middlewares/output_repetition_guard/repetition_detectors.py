@@ -50,7 +50,7 @@ def normalize_for_hash(content: str) -> str:
     (e.g. ``"Okay, I'll handle it."``, ``"Okay I'll handle it"``, ``"Okay, I'll handle it"``)
     all produce the same hash:
 
-    1. **NFKC normalization** — full-width → half-width (``Ａ`` → ``A``)
+    1. **NFKC normalization** — full-width → half-width (a full-width A becomes ASCII A)
     2. **Whitespace removal** — all spaces, tabs, newlines stripped
     3. **Punctuation removal** — all non-word characters removed
 

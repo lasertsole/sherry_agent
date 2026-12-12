@@ -204,7 +204,7 @@ export function routeAgentFrame(event: MessageEvent, ctx: AgentFrameContext): vo
     },
     stopped: data => {
       // `resumable` is set when the interrupted answer is a PURE-TEXT one (no
-      // dangling tool calls): the chat row then offers 继续生成.
+      // dangling tool calls): the chat row then offers Continue generation.
       if (data.resumable === true) {
         emit('ws:resumable', { sessionId: data.session_id ?? ctx.sessionId });
       }

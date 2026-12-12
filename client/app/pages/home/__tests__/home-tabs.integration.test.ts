@@ -3,6 +3,7 @@ import { mount, flushPromises } from '@vue/test-utils';
 import { reactive, ref } from 'vue';
 import homeIndex from '@/pages/home/index.vue';
 import ModeSwitch from '@/pages/home/components/ModeSwitch.vue';
+import { primevueStub } from './primevue-stub';
 
 // The shared setup shim exposes the UI store as a plain reactive object, but
 // Pinia's real storeToRefs only surfaces ref/reactive entries — so
@@ -101,29 +102,6 @@ vi.mock('@/composables/requestApi', () => ({
   withGatewayToken: (url: string) => url
 }));
 
-const primevueStub = {
-  Checkbox: {
-    name: 'Checkbox',
-    props: ['modelValue'],
-    emits: ['update:modelValue'],
-    template: '<button class="cb" @click="$emit(\'update:modelValue\', !modelValue)">C</button>'
-  },
-  Button: {
-    name: 'Button',
-    props: ['label', 'icon', 'title', 'ariaLabel', 'variant'],
-    emits: ['click'],
-    template: '<button class="btn" :title="title" @click="$emit(\'click\')"><slot />{{ label }}</button>'
-  },
-  Menu: { template: '<div class="mnu"></div>', methods: { toggle() {} } },
-  ToggleSwitch: { template: '<span class="ts"></span>' },
-  ChatInputBox: { template: '<div class="cib"></div>' },
-  Dialog: {
-    name: 'Dialog',
-    props: ['visible'],
-    template: '<div class="dlg" v-if="visible"><slot /></div>'
-  }
-};
-
 function mountHome() {
   return mount(homeIndex, { global: { stubs: primevueStub } });
 }
@@ -178,7 +156,7 @@ describe('home/index.vue toolbar registry (integration, backend mocked)', () => 
 
     const right = wrapper.get('[data-test="toolbar-right"]');
     expect(right.findComponent(ModeSwitch).exists()).toBe(true);
-    // The interface language left the toolbar for the 菜单 grid's first entry, so
+    // The interface language left the toolbar for the Menu grid's first entry, so
     // the toolbar keeps exactly one app-wide switch.
     expect(right.find('[data-test="toolbar-locale"]').exists()).toBe(false);
     // The sidebar keeps no copy of the switch.

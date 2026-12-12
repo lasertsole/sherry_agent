@@ -24,6 +24,7 @@ from tests.agent.tools._helpers import not_none
 from tests.agent.tools._helpers import tool_core
 from tests.agent.tools._helpers import loads_json
 
+import os
 import re
 
 import pytest
@@ -329,3 +330,56 @@ class TestUnchangedStub:
 
         assert out.get("unchanged") is None
         assert "1|alpha" in out["content"]
+
+    def test_a_touch_still_stubs_because_the_content_hash_matches(self, project):
+        target = project / "notes.txt"
+        target.write_text("alpha\n", "utf-8")
+        _read(SESSION, "notes.txt")
+        stat = target.stat()
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+
+        out = _read(SESSION, "notes.txt")
+
+        # mtime moved, so the fast revision check misses; SHA-256 settles it.
+        assert out.get("unchanged") is True
+
+    def test_same_mtime_and_size_but_new_content_returns_the_new_content(self, project):
+        target = project / "notes.txt"
+        target.write_text("alpha\n", "utf-8")
+        first = _read(SESSION, "notes.txt")
+        stat = target.stat()
+        # Same byte length AND the original mtime: the old mtime:size gate
+        # would have answered with the stub over different content.
+        target.write_text("bravo\n", "utf-8")
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+        out = _read(SESSION, "notes.txt")
+
+        assert "1|alpha" in first["content"]
+        assert out.get("unchanged") is None
+        assert "1|bravo" in out["content"]
+
+    def test_the_hash_survives_a_restart(self, project, monkeypatch):
+        monkeypatch.setattr(read_state, "_LICENSE_DB_PATH", str(project / "license.db"))
+        target = project / "notes.txt"
+        target.write_text("alpha\n", "utf-8")
+        _read(SESSION, "notes.txt")
+        stat = target.stat()
+        os.utime(target, ns=(stat.st_atime_ns, stat.st_mtime_ns + 10_000_000_000))
+        read_state.forget_all()  # RAM gone, SQLite mirror still there
+
+        out = _read(SESSION, "notes.txt")
+
+        assert out.get("unchanged") is True
+
+    def test_a_utf16_file_is_stubbed_from_its_raw_bytes(self, project):
+        target = project / "wide.txt"
+        target.write_bytes("alpha\n".encode("utf-16"))
+
+        first = _read(SESSION, "wide.txt")
+        second = _read(SESSION, "wide.txt")
+
+        assert "1|alpha" in first["content"]
+        # The hash covers the bytes on disk, not a UTF-8 re-encoding of the
+        # decoded text, so the codec cannot split two reads of one file.
+        assert second.get("unchanged") is True

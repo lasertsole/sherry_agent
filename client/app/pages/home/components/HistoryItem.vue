@@ -16,7 +16,7 @@
     <!-- Session type icon (S5): chat default, team, meeting. -->
     <i
       :class="typeIcon"
-      class="shrink-0 text-[10px] text-gray-400"
+      class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500"
       :title="typeLabel"
       :aria-label="typeLabel"
       data-test="session-type-icon" />
@@ -54,7 +54,7 @@
       :title="t('history.pinnedLabel')"
       :aria-label="t('history.pinnedLabel')" />
     <span
-      class="shrink-0 text-[10px] text-gray-400"
+      class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500"
       data-test="session-relative-time"
       :title="formattedCreateTime"
       >{{ relativeTime }}</span

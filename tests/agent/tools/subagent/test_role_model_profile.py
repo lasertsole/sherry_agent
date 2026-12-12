@@ -1,4 +1,4 @@
-"""Per-role subagent models (预设-子代理模型): requester config → child LLM.
+"""Per-role subagent models (preset subagent models): requester config → child LLM.
 
 Two seams: ``resolve_role_model_profile`` reads the requester session's
 ``AGENT_CONFIG["subagent_models"]`` (mem-only, fail-open), and
@@ -202,7 +202,7 @@ def test_a_role_profile_passes_its_own_output_cap_to_the_builder(
     assert calls[0]["max_output_tokens"] == 16384
 
 
-def test_the_executor_child_gets_the_90_iteration_budget(
+def test_the_executor_child_gets_the_120_iteration_budget(
     wiring: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from agent.middlewares.iteration_budget import IterationBudget
@@ -219,7 +219,7 @@ def test_the_executor_child_gets_the_90_iteration_budget(
     )
 
     budget = next(mw for mw in wiring["middleware"] if isinstance(mw, IterationBudget))
-    assert budget.max_iterations == 90
+    assert budget.max_iterations == 120
 
 
 def test_without_a_profile_the_role_tier_still_decides(

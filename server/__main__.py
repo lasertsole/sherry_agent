@@ -1,5 +1,6 @@
 import asyncio
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -105,6 +106,35 @@ def _install_shutdown_handlers() -> None:
             logger.debug("shutdown: could not install handler for {}", sig)
 
 
+def _warn_on_low_iteration_budgets() -> None:
+    """Surface a below-default iteration ceiling at boot (fail-open).
+
+    Every reader clamps to the field's default-based floor; this check only
+    makes a hand-edited ``sherry.jsonc`` visible in the log instead of letting
+    the clamp look like a silent settings change.
+    """
+    try:
+        from config.sherry_settings import load_sherry_settings
+        from runtime.session.extraction import min_iterations_for
+
+        settings = load_sherry_settings()
+    except Exception:  # noqa: BLE001 - a boot warning must never block startup
+        logger.debug("iteration budget startup check skipped", exc_info=True)
+        return
+    for field in ("iteration_budget_main", "iteration_budget_sub"):
+        try:
+            value = int(settings.get(f"extraction.{field}"))
+        except (TypeError, ValueError):
+            continue
+        floor = min_iterations_for(field)
+        if value < floor:
+            logger.warning(
+                "extraction.{} is below its default {}; reads clamp to the default",
+                field,
+                floor,
+            )
+
+
 def main() -> None:
     """Boot and serve (the packaged desktop entry calls this too)."""
     # Provider registry injection: config.schema must not import models, so the
@@ -150,8 +180,7 @@ def main() -> None:
     # misconfigured .env can never serve a crippled agent.
     from config.features import (
         LLM_CLIENT_DEFAULTS,
-        assert_max_output_valid,
-        assert_max_token_valid,
+        assert_agent_windows_valid,
     )
 
     _main_raw = os.getenv("MAIN_LLM_MAX_TOKEN", "").strip()
@@ -176,39 +205,11 @@ def main() -> None:
     from config.path import SHERRY_DESKTOP
 
     _desktop = SHERRY_DESKTOP
-    _main_out_raw = os.getenv("MAIN_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    _aux_out_raw = os.getenv("AUXILIARY_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    # Optional independent families: only a SET value is validated — an unset
-    # family follows AUXILIARY_LLM (whose own gates run above).
-    _optional_token_keys = ("TASKFLOW_LLM_MAX_TOKEN", "COMPRESSION_LLM_MAX_TOKEN")
-    _optional_output_keys = (
-        "TASKFLOW_LLM_MAX_OUTPUT_TOKEN",
-        "COMPRESSION_LLM_MAX_OUTPUT_TOKEN",
-    )
+    # The helper validates EVERY role family (200K context floor, 8K output
+    # floor) and requires the main agent's windows to be the largest; it
+    # reproduces the unset-auxiliary fallback the comment above describes.
     try:
-        _main_out = int(_main_out_raw) if _main_out_raw else None
-        _aux_out = int(_aux_out_raw) if _aux_out_raw else None
-        _optional_tokens = {
-            key: int(raw) for key in _optional_token_keys if (raw := os.getenv(key, "").strip())
-        }
-        _optional_outputs = {
-            key: int(raw) for key in _optional_output_keys if (raw := os.getenv(key, "").strip())
-        }
-    except ValueError as exc:
-        logger.critical(
-            "STARTUP ABORTED: MAX_TOKEN / MAX_OUTPUT_TOKEN values must be integers or empty ({})",
-            exc,
-        )
-        raise SystemExit(1) from exc
-    try:
-        assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
-        assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
-        assert_max_output_valid("MAIN_LLM_MAX_OUTPUT_TOKEN", _main_out)
-        assert_max_output_valid("AUXILIARY_LLM_MAX_OUTPUT_TOKEN", _aux_out)
-        for _key, _value in _optional_tokens.items():
-            assert_max_token_valid(_key, _value)
-        for _key, _value in _optional_outputs.items():
-            assert_max_output_valid(_key, _value)
+        assert_agent_windows_valid()
     except Exception as e:
         if _desktop and _unconfigured:
             logger.warning(
@@ -220,6 +221,8 @@ def main() -> None:
         else:
             logger.critical("STARTUP ABORTED: {}", e)
             raise SystemExit(1) from e
+
+    _warn_on_low_iteration_budgets()
 
     # Explicit agent-core initialization: skills snapshot + memory store +
     # main tools. Moved out of agent.core import time so tests/tooling can
@@ -289,7 +292,7 @@ def main() -> None:
     # Idempotent: registration is last-writer-wins.
     from runtime import hooks
 
-    from server.service import auto_turn as auto_turn_service
+    from server.service.lifecycle import auto_turn as auto_turn_service
     from server.trigger.ws import messages as ws_messages
 
     hooks.register(hooks.MAYBE_TRIGGER_AUTO_TURN, auto_turn_service.maybe_trigger_auto_turn)
@@ -320,6 +323,18 @@ def main() -> None:
     from server.service.session.checkpoint import clean_checkpoints_at_boot
 
     asyncio.run(clean_checkpoints_at_boot())
+
+    # Fork worktree recovery: prune stale registrations and remove orphan
+    # sherry-fork-* dirs left by a fork that died before its finally block.
+    # Fail-open like the other boot sweeps: a broken git never blocks startup.
+    from agent.tools.pub_base.worktree import worktree_orphan_dirs, worktree_prune
+
+    try:
+        worktree_prune()
+        for _orphan in worktree_orphan_dirs():
+            shutil.rmtree(_orphan, ignore_errors=True)
+    except Exception:
+        logger.exception("fork worktree recovery failed; starting anyway")
 
     # Boot reconciliation: HITL-pending flags, dangling tool calls and CLAIMED
     # queue rows all live in memory (or in a turn that died), so a restart

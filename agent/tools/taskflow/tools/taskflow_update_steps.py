@@ -28,7 +28,7 @@ fail fast, and a mismatch returns the latest revision for re-read + retry.
 from collections.abc import Callable
 from typing import Any
 
-from langchain_core.tools import tool
+from langchain_core.tools import ToolException, tool
 
 from ..config import StepStatus
 from ..registry import store_sqlite
@@ -36,6 +36,8 @@ from ..progress_push import push_taskflow_progress
 from ..registry.store_sqlite import FlowConflictError, FlowNotFoundError
 from agent.tools.pub_base import SessionId
 from ._shared import (
+    DEPTH_TOO_DEEP,
+    INDEGREE_TOO_WIDE,
     conflict_error,
     is_terminal,
     not_found_error,
@@ -223,6 +225,12 @@ async def taskflow_update_steps(
         return "Error: flow_id is required"
     validation_error = validate_steps_list(steps)
     if validation_error is not None:
+        # The two DAG resource guards are ToolExceptions so the agent gets a
+        # tool-call error it can classify (too wide vs too deep) instead of a
+        # generic validation string. The merged taskflow tool catches this at
+        # its boundary and renders the message without crashing the turn.
+        if INDEGREE_TOO_WIDE in validation_error or DEPTH_TOO_DEEP in validation_error:
+            raise ToolException(validation_error.removeprefix("Error: "))
         return validation_error
 
     flow = await store_sqlite.get_flow(flow_id, session_id)

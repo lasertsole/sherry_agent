@@ -18,7 +18,7 @@
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + 비전 델타(JS-evaluate 활성, vision-model 증거 보고) | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu 작업 컨테이너, TERMINAL-FIRST(계획에 따라 VNC 강등). vm_* 상태 평가 네이티브 판정 | `evals/osworld/suite.py` |
 
-공유 기반은 `evals/shared/`: 데이터셋 해석, 배치+재개, 통합 보고서(계획의 token/문맥 적중률/code-intel 요약 포함), compose를 포함한 컨테이너 수명주기, 두 개의 보고서 분석기(`context_analyzer`, `code_intel_tracker`). 이 둘은 제품 계층 `pub.func.session_report` 분석기의 얇은 어댑터로, 알고리즘은 공유하되 eval 보고서 형식은 유지합니다. token 집계는 제품의 `session_tokens()`에 위임하며 추적 코드의 중복은 없습니다. 모든 스위트는 계약상 데이터 옵션：데이터셋·컨테이너 런타임·키 부재는 큰 소리로 SKIP(exit 3), 조용한 통과는 없습니다.
+공유 기반은 `evals/shared/`: 데이터셋 해석, 배치+재개, 통합 보고서(계획의 token/문맥 적중률/code-intel 요약 포함), compose를 포함한 컨테이너 수명주기, 두 개의 보고서 분석기(`context_analyzer`, `code_intel_tracker`). 이 둘은 제품 계층 `pub.func.session_report` 분석기의 얇은 어댑터로, 알고리즘은 공유하되 eval 보고서 형식은 유지합니다. token 집계는 제품의 `session_tokens()`에 위임하며 추적 코드의 중복은 없습니다. `runtime_trace.py`는 에이전트별 내역을 추가합니다: DeepSWE 로컬 워커가 각 에이전트의 token 입력/출력, 캐시 읽기/쓰기, 반복 횟수, 비용, 도구 빈도, 압축, 차단, 가드레일 판정을 수집해 `report.json["runtime_trace"]`(메인, 모든 하위 에이전트, 집계)에 기록합니다. 모든 읽기는 fail-open입니다. 모든 스위트는 계약상 데이터 옵션：데이터셋·컨테이너 런타임·키 부재는 큰 소리로 SKIP(exit 3), 조용한 통과는 없습니다.
 | 코딩 능력 | 자체 설계한 코딩 과제와 내장 프롬프트 arm | `evals/coding_capability/` |
 | 외부 벤치 | 브리지된 코딩 벤치마크와 harness 어댑터 | `evals/` |
 
@@ -31,8 +31,9 @@
   git revision, 정확한 명령을 기록합니다.
 - 깨끗한 diff도 판정의 일부입니다. `tests/` 아래 변경이나 PASS_TO_PASS 파괴는 대상
   테스트가 통과해도 성공이 아닙니다.
-- 메인 session만 포함한 token/cost는 그렇다고 명시해야 합니다. 자식 session 사용량은
-  현재 모든 리포트에서 집계되지 않습니다.
+- 메인 session만 포함한 token/cost는 그렇다고 명시해야 합니다. `runtime_trace`가 있는
+  보고서는 자식 session을 에이전트별로 구분하고 `aggregate` 블록에서 합산하며
+  캐시 적중률을 함께 표시합니다.
 
 ## 실행
 
@@ -72,12 +73,13 @@ DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 �
   그래프를 호출하고 `runtime.context`는 비어 있으며, `thread_id`는 체크포인터용 정수 해시일
   뿐 session id가 아닙니다. 앞 작업의 계획이 다음 작업을 풀어주지 않으며, 읽기 전용
   `todo`는 계획으로 치지 않습니다. 자식 에이전트는 집계만 되고 게이트 대상이 아닙니다
-  (`todo`/`taskflow`가 없기 때문). 사용량은 도구별로 집계되어 `orchestration_compliant`(및 작업별
+  (세션 로컬 `todo`는 있을 수 있지만 `taskflow`는 없기 때문). 사용량은 도구별로 집계되어
+  `orchestration_compliant`(및 작업별
   `orchestration_gate`)로 보고됩니다.
 - **수용 체크리스트** — 작업 텍스트의 판정 가능한 조항(*must* / *raise* / *reject* /
   *only* / *charset* 등 규범 키워드)을 번호 체크리스트로 만들어 프롬프트에 넣고,
-  게이트가 모든 `sessions_spawn(functional_role="reviewer")` 작업에도 덧붙입니다.
-  그래서 검증은 계획에 동의하는 것이 아니라 조항별 PASS/FAIL이 됩니다.
+  게이트가 모든 자식 `sessions_spawn` 작업에도 덧붙입니다.
+  그래서 자식은 계획에 동의하는 것이 아니라 조항별 PASS/FAIL로 응답합니다.
 - **계획 계속 실행** — 프로덕션의 자동 턴 트리거는 서버 hook이므로 harness가 직접
   구동합니다. 매 턴 후 샌드박스 계획 registry를 **이 세션으로 한정해** 읽어(registry는 한
   번의 run에 속한 모든 작업이 공유하므로 범위 없이 읽으면 앞 작업의 미완료 계획이 다음

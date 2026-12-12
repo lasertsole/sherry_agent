@@ -301,6 +301,7 @@ function toggleInsertMenu(event: Event): void {
  * matching picker. The ordering matters: opening the picker from inside the
  * click that hides the Popover used to race the overlay, which swallowed the
  * panel's first click — hide first, await one tick, then open.
+ * @param kind
  */
 async function closeMenuAndOpenTrigger(kind: 'skill' | 'slash'): Promise<void> {
   insertMenuRef.value?.hide?.();
@@ -365,7 +366,7 @@ function inputFunc(event: Event): void {
 /**
  * The composer's shortcut dispatch.
  *
- * The chords come from the shortcut table (rebindable in 菜单 → 系统设置), so
+ * The chords come from the shortcut table (rebindable in Menu → System Settings), so
  * the element carries ONE handler instead of compile-time key modifiers: a
  * chord that matches is applied and its default prevented; everything else
  * falls through to the browser (typing, Shift+Enter's newline, caret movement

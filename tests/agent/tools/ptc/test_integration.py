@@ -2,7 +2,7 @@
 
 Hermetic: the child agent construction is intercepted at ``create_agent`` and
 the checkpointer/model seams, mirroring the established librarian-role tests.
-The role grid covers all five functional roles plus the main tool registry.
+The role grid covers all four functional roles plus the main tool registry.
 """
 
 from __future__ import annotations
@@ -27,7 +27,6 @@ pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 _MAIN_AGENT_ROLES = (
     FunctionalRole.GENERAL,
     FunctionalRole.RESEARCHER,
-    FunctionalRole.REVIEWER,
     FunctionalRole.LIBRARIAN,
 )
 

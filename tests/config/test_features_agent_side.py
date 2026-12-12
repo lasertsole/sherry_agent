@@ -27,7 +27,6 @@ from config.features.agent_side import (
     BACKGROUND_REVIEW_CONFIG,
     REASONING_BUDGET,
     REPETITION_GUARD,
-    STEP_JUDGE,
     SUBAGENT_INFRA,
     SUBAGENT_ISOLATION,
     SubagentIsolationConfig,
@@ -59,7 +58,6 @@ from config.features.agent_side import (
     PtcConfig,
     ReasoningBudgetConfig,
     RepetitionGuardConfig,
-    StepJudgeConfig,
     SubagentInfraConfig,
     SummarizationConfig,
     TaskFlowInfraConfig,
@@ -101,7 +99,6 @@ INSTANCE_TYPED_DICT_PAIRS = [
     (MODEL_BACKEND, ModelBackendConfig),
     (TOOL_RESULT_EVICTION, ToolResultEvictionConfig),
     (EVIDENCE_LEDGER, EvidenceLedgerConfig),
-    (STEP_JUDGE, StepJudgeConfig),
     (COMPLETION_JUDGE, CompletionJudgeConfig),
     (PTC, PtcConfig),
     (LDW, LdwConfig),
@@ -150,8 +147,8 @@ SPOT_DEFAULTS = [
     (TOOL_GUARDRAILS, "result_repetition_block_after", 6),
     (ITERATION_BUDGET, "default_max_iterations", 50),
     (ITERATION_BUDGET, "main_agent_max_iterations", 180),
-    (ITERATION_BUDGET, "worker_max_iterations", 60),
-    (ITERATION_BUDGET, "executor_max_iterations", 90),
+    (ITERATION_BUDGET, "worker_max_iterations", 90),
+    (ITERATION_BUDGET, "executor_max_iterations", 120),
     (EXECUTION_ADVISOR, "enabled", True),
     (EXECUTION_ADVISOR, "plan_nudge_after", 5),
     (EXECUTION_ADVISOR, "todo_count_escalate_after", 7),
@@ -279,10 +276,12 @@ SPOT_DEFAULTS = [
             "format": ["ruff format", "prettier", "black"],
         },
     ),
-    (STEP_JUDGE, "max_retries", 2),
-    (STEP_JUDGE, "max_result_chars", 8000),
-    (STEP_JUDGE, "evidence_aware", True),
+    (COMPLETION_JUDGE, "enabled", True),
     (COMPLETION_JUDGE, "goal_max_turns", 5),
+    (COMPLETION_JUDGE, "fact_check", True),
+    (COMPLETION_JUDGE, "max_retries", 2),
+    (COMPLETION_JUDGE, "max_result_chars", 8000),
+    (COMPLETION_JUDGE, "on_judge_error", "block"),
     (PTC, "ptc_timeout_seconds", 120),
     (PTC, "ptc_max_tool_calls", 50),
     (PTC, "ptc_max_stdout_bytes", 50_000),
@@ -379,3 +378,13 @@ def test_list_field_types():
     assert transient == [5000, 10000, 20000]
     assert compaction == [1000, 2000, 4000, 8000]
     assert prune_dirs == ["proc", "sys", "dev"]
+
+
+def test_completion_judge_safe_defaults():
+    """The CompletionJudge replaces the deleted step judge; its fail-closed
+    policy, retry budget and prompt budget keep a judge outage non-terminal."""
+    assert COMPLETION_JUDGE["on_judge_error"] in ("block", "pass")
+    assert COMPLETION_JUDGE["on_judge_error"] == "block"
+    assert COMPLETION_JUDGE["max_retries"] > 0
+    assert 0 < COMPLETION_JUDGE["max_result_chars"] <= 100_000
+    assert COMPLETION_JUDGE["fact_check"] is True

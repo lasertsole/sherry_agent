@@ -1,7 +1,7 @@
 """TaskFlow decision LLM (``TASKFLOW_LLM_*``).
 
 Serves the four TaskFlow-internal calls: ``taskflow_plan`` /
-``taskflow_replan`` / ``step_judge`` / ``taskflow_finish``. An unconfigured
+``taskflow_replan`` / ``completion_judge`` / ``taskflow_finish``. An unconfigured
 family falls back to the auxiliary model, so an existing deployment sees no
 change. See :mod:`models.LLMs.family_llm` for the three-way rule.
 """

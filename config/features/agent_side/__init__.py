@@ -87,9 +87,9 @@ from .subagent_infra import (
     SubagentInfraConfig as SubagentInfraConfig,
     SUBAGENT_INFRA as SUBAGENT_INFRA,
 )
-from .goal_gate import (
-    GoalGateConfig as GoalGateConfig,
-    GOAL_GATE as GOAL_GATE,
+from .evidence_reconciliation import (
+    EvidenceReconciliationConfig as EvidenceReconciliationConfig,
+    EVIDENCE_RECONCILIATION as EVIDENCE_RECONCILIATION,
 )
 from .taskflow_infra import (
     TaskFlowInfraConfig as TaskFlowInfraConfig,
@@ -106,6 +106,10 @@ from .terminal_bg import (
 from .reminder_catalog import (
     ReminderCatalogConfig as ReminderCatalogConfig,
     REMINDER_CATALOG as REMINDER_CATALOG,
+)
+from .worktree_drift import (
+    WorktreeDriftConfig as WorktreeDriftConfig,
+    WORKTREE_DRIFT as WORKTREE_DRIFT,
 )
 from .tools_timeouts import (
     ToolsTimeoutsConfig as ToolsTimeoutsConfig,
@@ -164,10 +168,6 @@ from .evidence_cross_session import (
     EVIDENCE_CROSS_SESSION_STALENESS as EVIDENCE_CROSS_SESSION_STALENESS,
     EVIDENCE_REGRESSION_GATE as EVIDENCE_REGRESSION_GATE,
 )
-from .step_judge import (
-    StepJudgeConfig as StepJudgeConfig,
-    STEP_JUDGE as STEP_JUDGE,
-)
 from .anthropic_cache import (
     AnthropicCacheConfig as AnthropicCacheConfig,
     ANTHROPIC_CACHE as ANTHROPIC_CACHE,
@@ -183,8 +183,11 @@ from .completion_judge import (
 from .token_guard import (
     MIN_REQUIRED_MAX_TOKEN as MIN_REQUIRED_MAX_TOKEN,
     TokenGuardError as TokenGuardError,
+    assert_agent_windows_valid as assert_agent_windows_valid,
+    assert_main_dominates_subagents as assert_main_dominates_subagents,
     assert_max_output_valid as assert_max_output_valid,
     assert_max_token_valid as assert_max_token_valid,
+    main_window_caps as main_window_caps,
 )
 from .code_intel import (
     CodeIntelConfig as CodeIntelConfig,

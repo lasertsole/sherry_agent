@@ -120,6 +120,15 @@ class TestRunSg:
         assert result["ok"] is False
         assert "boom" in result["error"]
 
+    def test_exit_one_is_no_match_not_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``sg run`` exits 1 for zero matches (grep semantics), not for failure."""
+        binary = _fake_binary(tmp_path, "#!/bin/sh\nexit 1\n")
+        result = runner._run_sg(str(binary), ["run"], 5000, str(tmp_path))
+        assert result["ok"] is True
+        assert result["records"] == []
+
     def test_timeout_is_error_and_reaps_the_grandchild(self, tmp_path: Path) -> None:
         """The shape that stalled a whole test group: a shell wrapping a child.
 
@@ -194,6 +203,21 @@ class TestSearchTool:
         assert "error" in payload
         assert payload["count"] == 0
 
+    def test_zero_matches_is_an_empty_result(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """No match must not surface as an error (the model would retry blindly)."""
+        project = _fixture_project(tmp_path)
+        binary = _fake_binary(tmp_path, "#!/bin/sh\nexit 1\n")
+        monkeypatch.setenv("SHERRY_SG_ROOT", str(project))
+        monkeypatch.setattr(runner, "_ensure_binary", lambda: str(binary))
+
+        payload = json.loads(
+            runner.AstGrepSearchTool()._run(pattern="print($A)", language="python", paths=["."])
+        )
+        assert "error" not in payload
+        assert payload == {"matches": [], "count": 0, "truncated": False}
+
 
 class TestRewriteTool:
     def test_dry_run_does_not_modify_files(
@@ -257,6 +281,23 @@ class TestRewriteTool:
         )
         assert payload["applied"] is True
         assert payload["count"] == 3
+
+    def test_no_match_preview_is_an_empty_change_list(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rewrite preview with zero matches is not a tool failure either."""
+        project = _fixture_project(tmp_path)
+        binary = _fake_binary(tmp_path, "#!/bin/sh\nexit 1\n")
+        monkeypatch.setenv("SHERRY_SG_ROOT", str(project))
+        monkeypatch.setattr(runner, "_ensure_binary", lambda: str(binary))
+
+        payload = json.loads(
+            runner.AstGrepRewriteTool()._run(
+                pattern="print($A)", rewrite="logger.info($A)", language="python", paths=["."]
+            )
+        )
+        assert "error" not in payload
+        assert payload == {"changes": [], "applied": False, "count": 0}
 
 
 class TestPathSafety:

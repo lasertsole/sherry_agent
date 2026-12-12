@@ -190,4 +190,22 @@ describe('groupSessionsByProject', () => {
     expect(groups[0]!.name).toBe('tools');
     expect(groups[0]!.sessions.map(s => s.id)).toEqual(['b-20260602090000', 'a-20260601090000']);
   });
+
+  it('orders by creation time when the created sort is requested', () => {
+    const withActivity = (id: string, createTime: string, lastTime: string) => ({
+      ...makeSession(id, createTime),
+      projectDir: '/work/p',
+      lastTime
+    });
+    const groups = groupSessionsByProject(
+      [
+        // Older session that was active most recently, vs a newer quiet one.
+        withActivity('older', '20260101090000', '20260701090000'),
+        withActivity('newer', '20260601090000', '20260602090000')
+      ],
+      'Ungrouped',
+      'created'
+    );
+    expect(groups[0]!.sessions.map(s => s.id)).toEqual(['newer-20260601090000', 'older-20260101090000']);
+  });
 });

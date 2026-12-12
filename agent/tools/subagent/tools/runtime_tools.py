@@ -73,7 +73,7 @@ async def sessions_spawn_runtime_tool(
         Field(
             description="Functional specialization of the child: general (full "
             "access), researcher (read-only search), executor (write + run), "
-            "reviewer (read-only audit), librarian (read-only external-codebase "
+            "librarian (read-only external-codebase "
             "retrieval). Omit for the default. A specialized caller may spawn "
             "its own role; an executor may also spawn researcher and librarian "
             "children for read-only research before writing, and a researcher "
@@ -240,7 +240,7 @@ async def sessions_yield_runtime_tool(
     try:
         # The wait is chunked so a long park keeps reporting progress: children
         # run detached and an external driver's idle timeout must not read the
-        # silence as a hung turn (measured 2026-11-30: a 323 s reviewer wait).
+        # silence as a hung turn (measured 2026-11-30: a 323 s child wait).
         while True:
             remaining = timeout_seconds - (time.monotonic() - started)
             if remaining <= 0:

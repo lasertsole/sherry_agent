@@ -1,0 +1,380 @@
+{
+  "AgentSocketReconnect": {
+    "events": {
+      "covered": 10
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 7
+    },
+    "transitions": {
+      "covered": 10
+    }
+  },
+  "AssignmentStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 3
+    },
+    "transitions": {
+      "covered": 2
+    }
+  },
+  "BackendStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 27
+    },
+    "states": {
+      "covered": 3
+    },
+    "transitions": {
+      "covered": 9
+    }
+  },
+  "BgStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 7
+    },
+    "transitions": {
+      "covered": 0
+    }
+  },
+  "DeliveryStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 343
+    },
+    "states": {
+      "covered": 7
+    },
+    "transitions": {
+      "covered": 49
+    }
+  },
+  "DownloadState": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 0
+    }
+  },
+  "ExecutionStatus": {
+    "events": {
+      "covered": 16
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 11
+    }
+  },
+  "HitlLifecycle": {
+    "events": {
+      "covered": 7
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 3
+    }
+  },
+  "MeetingFlowStage": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 5
+    },
+    "transitions": {
+      "covered": 0
+    }
+  },
+  "MeetingStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 64
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 16
+    }
+  },
+  "PLAN_STATUS": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 16
+    }
+  },
+  "PendingInjectionStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 8
+    },
+    "states": {
+      "covered": 2
+    },
+    "transitions": {
+      "covered": 4
+    }
+  },
+  "SettleWakeState": {
+    "events": {
+      "covered": 16
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 8
+    }
+  },
+  "StepStatus[central]": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 343
+    },
+    "states": {
+      "covered": 7
+    },
+    "transitions": {
+      "covered": 49
+    }
+  },
+  "StepStatus[update_steps]": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 343
+    },
+    "states": {
+      "covered": 7
+    },
+    "transitions": {
+      "covered": 49
+    }
+  },
+  "SwarmRunState": {
+    "events": {
+      "covered": 12
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 10
+    }
+  },
+  "TaskFlowStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 125
+    },
+    "states": {
+      "covered": 5
+    },
+    "transitions": {
+      "covered": 25
+    }
+  },
+  "TodoState": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 27
+    },
+    "states": {
+      "covered": 3
+    },
+    "transitions": {
+      "covered": 9
+    }
+  },
+  "TodoStatus[verify]": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 64
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 16
+    }
+  },
+  "TodoStatus[work]": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 64
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 16
+    }
+  },
+  "TriageStatus": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 5
+    },
+    "transitions": {
+      "covered": 0
+    }
+  },
+  "TriageStatus[recurrence]": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 1
+    },
+    "transitions": {
+      "covered": 1
+    }
+  },
+  "UserInputQueueStatus": {
+    "events": {
+      "covered": 35
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 5
+    },
+    "transitions": {
+      "covered": 13
+    }
+  },
+  "VoiceState": {
+    "events": {
+      "covered": 0
+    },
+    "pairs": {
+      "covered": 27
+    },
+    "states": {
+      "covered": 3
+    },
+    "transitions": {
+      "covered": 9
+    }
+  },
+  "WsConnectionLifecycle": {
+    "events": {
+      "covered": 25
+    },
+    "pairs": {
+      "covered": 125
+    },
+    "states": {
+      "covered": 5
+    },
+    "transitions": {
+      "covered": 25
+    }
+  },
+  "retryStatus": {
+    "events": {
+      "covered": 9
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 3
+    },
+    "transitions": {
+      "covered": 9
+    }
+  },
+  "toolStatus": {
+    "events": {
+      "covered": 20
+    },
+    "pairs": {
+      "covered": 0
+    },
+    "states": {
+      "covered": 4
+    },
+    "transitions": {
+      "covered": 14
+    }
+  }
+}

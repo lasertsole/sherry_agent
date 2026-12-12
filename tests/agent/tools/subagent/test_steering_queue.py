@@ -7,7 +7,7 @@ Covers the MUST-DO behaviors from the task spec:
 3. Idempotent enqueue: duplicate run_id never duplicates in memory or SQLite
 4. Per-session isolation + session-key normalization (announce prefix ↔ bare id)
 5. drain reports per-item mark_consumed outcome honestly (consumed=False stays visible)
-6. enqueue_steering = memory append + SQLite persist in ONE call (caller 零分心)
+6. enqueue_steering = memory append + SQLite persist in ONE call (caller zero distraction)
 
 Known API gap (documented, NOT fixed here — Task 3 file is frozen):
     PendingInjection has no message-level completion-status field

@@ -1,5 +1,5 @@
 /**
- * 高危防护 panel: keyword registry + executed-operation ledger.
+ * High-Risk Guard panel: keyword registry + executed-operation ledger.
  *
  * The panel is a thin view over one snapshot endpoint; every mutation routes
  * through the same `fetchApi` seam the real bridge helpers use.
@@ -57,7 +57,6 @@ beforeEach(() => {
   routes.writeOk = true;
   routes.message = '';
   api.fetchApi.mockReset().mockImplementation(async (params: { url: string; method?: string }) => {
-    const url = String(params.url);
     if (params.method === 'get') return routes.snapshot;
     if (params.method === 'delete') return { success: true };
     if (!routes.writeOk) return { success: false, message: routes.message };
@@ -76,8 +75,7 @@ const stubs = {
     name: 'InputText',
     props: ['modelValue'],
     emits: ['update:modelValue'],
-    template:
-      '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+    template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
   },
   Tag: { name: 'Tag', props: ['value', 'severity'], template: '<span class="tag">{{ value }}</span>' },
   Divider: { name: 'Divider', template: '<hr />' }
@@ -101,9 +99,7 @@ describe('HighRiskGuardPanel', () => {
     const wrapper = mountPanel();
     await flushPromises();
 
-    expect(String(api.fetchApi.mock.calls[0]?.[0]?.url)).toBe(
-      '/sessions/sess-1/high-risk-keywords'
-    );
+    expect(String(api.fetchApi.mock.calls[0]?.[0]?.url)).toBe('/sessions/sess-1/high-risk-keywords');
     expect(wrapper.text()).toContain('rm -rf');
     expect(wrapper.text()).toContain('deploy_prod');
     expect(wrapper.text()).toContain('mcp__stripe__charge');

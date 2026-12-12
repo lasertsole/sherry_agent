@@ -2,8 +2,8 @@
 
 ``build_todolist_tools`` mirrors ``build_taskflow_tools``: it tags the tool with
 ``handle_tool_error=True`` (business errors become readable text) and a complete
-metadata contract (``scope=main_only`` so the subagent tool-policy drops the
-family, matching the todolist skill's scope). It additionally injects the
+metadata contract (``scope=both`` so a subagent can plan its own work with a
+session-local todo list). It additionally injects the
 ``_TODOWRITE_FORMAT_RULES`` block into the ``todo`` description — the description
 is part of the prompt, so the format/granularity/delegation rules reach the model
 on every turn without a separate system-prompt edit.
@@ -86,7 +86,7 @@ def build_todolist_tools() -> list[BaseTool]:
     todo.handle_tool_error = True
     todo.metadata = {
         **(todo.metadata or {}),
-        "scope": "main_only",
+        "scope": "both",
         "concurrent_safe": False,
         "compactable": False,
         "prune_summary": "todo",

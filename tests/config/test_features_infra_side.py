@@ -176,10 +176,7 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
         "MESSAGE_PIPELINE",
         fs.MESSAGE_PIPELINE,
         fs.MessagePipelineConfig,
-        {
-            "slice_last_turn_token_max": 6000,
-            "tool_output_dedup_default_protected_tools": frozenset(),
-        },
+        {"slice_last_turn_token_max": 6000},
     ),
     (
         "PERIODIC_BACKOFF",
@@ -250,7 +247,7 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
 
 
 def test_model_download_families() -> None:
-    """Every 模型配置 local entry has a download family, and each file names a model_weight target."""
+    """Every Model Config local entry has a download family, and each file names a model_weight target."""
     assert set(fs.MODEL_DOWNLOADS["models"]) == {
         "AUXILIARY_LLM",
         "ITTT",
@@ -405,9 +402,6 @@ class TestCollectionFieldTypes:
         assert isinstance(fs.SERVER_HTTP["skills_skip_dirs"], frozenset)
         assert isinstance(fs.SERVER_HTTP["skills_skip_suffixes"], frozenset)
         assert isinstance(fs.SERVER_HTTP["env_split_out_keys"], frozenset)
-        assert isinstance(
-            fs.MESSAGE_PIPELINE["tool_output_dedup_default_protected_tools"], frozenset
-        )
 
     def test_frozenset_members(self) -> None:
         assert fs.SERVER_HTTP["knowledge_graph_allowed_ext"] == frozenset(
@@ -422,7 +416,6 @@ class TestCollectionFieldTypes:
         assert fs.SERVER_HTTP["env_split_out_keys"] == frozenset(
             {"TOOL_CALL_TIMEOUT_MINUTES", "LOG_LEVEL", "WORKSPACE_TEMPLATE_LANG"}
         )
-        assert fs.MESSAGE_PIPELINE["tool_output_dedup_default_protected_tools"] == frozenset()
 
     def test_tuples_are_tuples(self) -> None:
         assert isinstance(fs.SERVER_HTTP["subagent_public_fields"], tuple)
@@ -503,7 +496,7 @@ class TestLaneConfig:
 class TestWebSearchBuilder:
     """``WEB_SEARCH_CONFIG`` is env-sourced; verify defaults and injection.
 
-    The instance URL and the backend default come from the ``.env`` the 模型联网
+    The instance URL and the backend default come from the ``.env`` the Model Network
     panel writes, so the contract test builds it from an injected mapping instead
     of asserting the process environment's snapshot (which differs between a
     developer's machine and CI).

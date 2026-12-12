@@ -34,7 +34,9 @@
             <span class="text-[11px] font-medium text-gray-500 dark:text-gray-400">
               {{ t('subagentActivity.turn', { id: shortTurn(turn.turnId) }) }}
             </span>
-            <span class="font-mono text-[10px] text-gray-400">{{ formatClock(turn.events[0]!.ts) }}</span>
+            <span class="font-mono text-[10px] text-gray-400 dark:text-gray-500">{{
+              formatClock(turn.events[0]!.ts)
+            }}</span>
           </div>
           <div
             v-for="event in turn.events"
@@ -46,7 +48,7 @@
               :class="[
                 'pi mt-0.5 shrink-0 text-[10px]',
                 eventIcon(event),
-                event.is_error ? 'text-red-500' : 'text-gray-400'
+                event.is_error ? 'text-red-500' : 'text-gray-400 dark:text-gray-500'
               ]" />
             <div class="flex min-w-0 flex-1 flex-col gap-0.5">
               <div class="flex items-baseline gap-2">
@@ -57,7 +59,7 @@
                 </span>
                 <span
                   v-if="event.payload.duration_ms != null"
-                  class="shrink-0 font-mono text-[10px] text-gray-400">
+                  class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
                   {{ formatToolDuration(Number(event.payload.duration_ms)) }}
                 </span>
                 <span
@@ -68,13 +70,13 @@
               </div>
               <span
                 v-if="rowPreview(event)"
-                class="truncate font-mono text-[10px] text-gray-400"
+                class="truncate font-mono text-[10px] text-gray-400 dark:text-gray-500"
                 :title="rowPreview(event)">
                 {{ rowPreview(event) }}
               </span>
               <span
                 v-if="event.kind === 'turn_end' && event.payload.total_ms != null"
-                class="font-mono text-[10px] text-gray-400">
+                class="font-mono text-[10px] text-gray-400 dark:text-gray-500">
                 {{ t('subagentActivity.turnTotal', { duration: formatDuration(Number(event.payload.total_ms)) }) }}
               </span>
             </div>

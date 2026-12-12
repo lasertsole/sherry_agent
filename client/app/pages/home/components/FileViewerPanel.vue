@@ -2,7 +2,7 @@
   <div class="flex h-full min-h-0 flex-col">
     <div
       class="flex shrink-0 items-center gap-2 border-b border-solid border-gray-100 px-3 py-2 text-xs dark:border-gray-800">
-      <i class="pi pi-file text-gray-400"></i>
+      <i class="pi pi-file text-gray-400 dark:text-gray-500"></i>
       <span class="truncate font-mono text-gray-500 dark:text-gray-400">{{ pathLabel }}</span>
     </div>
 

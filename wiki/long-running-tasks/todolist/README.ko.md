@@ -42,7 +42,7 @@
 | 범위      | 단일 세션, 경량                                              | 크로스 세션, 영구적                                                                      |
 | 상태      | todo의 content/status/priority/category/delegation           | step의 depends_on/status/child_session_key/results                                       |
 | 영속화    | `registry.db` (`todos` 테이블)                                       | `registry.db` (`task_flows` 테이블) + flow `state_json`                                               |
-| 주입 방식 | 시스템 프롬프트 블록 (압축 후 매번 재구축, 자연적 압축 면역) | 도구 반환 텍스트 (`taskflow_inspect(action="summary")` 재읽기)                                             |
+| 주입 방식 | live state에서 매 턴 생성하는 `todo_block` system-reminder (압축 시 스냅샷 + 리셋) | 도구 반환 텍스트 (`taskflow_inspect(action="summary")` 재읽기)                                             |
 | 주요 책임 | 계획, 가시성, 규율 강제 (E1–E7)                              | 의존성 충족, 블록/언록, 병렬 디스패치, 유계 대기, 결과 주입                              |
 | 스케줄링  | 아니오                                                       | 예 (`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`) |
 
@@ -223,11 +223,11 @@ async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> 
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
+        t.metadata = {"scope": "both"}
         if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
     todo.description += _TODOWRITE_FORMAT_RULES  # E2 형식 규칙
     return list(_TODOLIST_TOOLS)
@@ -322,7 +322,7 @@ blocked (의존성이 모두 done이 아님; run_task는 등록만, spawn 없음
 
 ## 압축 보호 레이어
 
-`build_system_prompt()`는 컨텍스트 압축 후 `Summarization` 미들웨어에 의해 재호출됩니다. 여기서 현재 todos + boulder 상태를 주입하면 압축에 자연적으로 면역됩니다.
+현재 todos + boulder 상태는 캐시된 system prompt에 박히지 않고 `DynamicReminderMiddleware`가 매 턴 `todo_block` / `boulder` system-reminder로 주입합니다. 압축 시 live 스냅샷을 기록하고 reminder catalog 해시 상태를 리셋하므로, 다음 턴은 오래된 블록을 재생하지 않고 SQLite에서 다시 앵커링합니다.
 
 ### 주입 내용
 
@@ -386,7 +386,7 @@ def _build_todo_block(session_id: str) -> str:
 | omo의 5층                     | 본 접근 방식                                       |
 | ----------------------------- | -------------------------------------------------- |
 | Prune 보호 리스트             | 불필요 (todos가 시스템 프롬프트 내)                |
-| 압축 전 스냅샷 + 압축 후 복원 | 불필요 (시스템 프롬프트가 매번 DB에서 재구축)      |
+| 압축 전 스냅샷 + 압축 후 복원 | reminder catalog가 담당 (`build_reminder_snapshot` + `reset_session`), system prompt 아님 |
 | 8세그먼트 압축 컨텍스트 주입  | 불필요 (todos가 대화 기록에 없음)                  |
 | 60s 압축 보호 창              | 불필요 (보호할 계속 주입기 없음)                   |
 | 계속 강제기                   | 필요, after_agent 미들웨어로 간소화 (E3)           |

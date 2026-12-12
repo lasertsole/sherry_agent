@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:unit": "vitest run --exclude '**/*.integration.test.ts'",
     "test:integration": "vitest run integration.test.ts",
+    "test:fsm": "vitest run fsm.transitions.test.ts fsm.lifecycle.test.ts --coverage.enabled=false",
     "test:watch": "vitest",
     "test:e2e:packaged": "node e2e/packaged/run.mjs",
     "test:e2e:packaged:spike": "node e2e/packaged/run.mjs --spike",

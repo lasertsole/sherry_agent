@@ -43,7 +43,9 @@ Return ONLY a JSON array of steps, in an order where dependencies come first:
 
 [{"step_id": "step-1", "task": "...", "depends_on": [], \
 "judge_criteria": "optional acceptance criteria", "response_schema": {optional JSON schema}, \
-"skills": ["optional", "skill-names"], "file_deps": ["optional/project-relative-files"]}]
+"skills": ["optional", "skill-names"], "file_deps": ["optional/project-relative-files"], \
+"expected_evidence_chain": [{"id": "fetch-spec", "type": "data_source", "target": "https://...", "description": "why", "expected_output": "what", "depends_on": null}], \
+"allowed_paths": ["optional/project-relative-files-or-dirs"]}]
 
 Rules:
 * ``step_id`` values are unique and stable ("step-1", "step-2", ...).
@@ -61,6 +63,14 @@ dispatched, so the task text itself should stay focused on the deliverable.
 list the project-relative source files its verification depends on. The \
 finish-time regression gate replays this step's verification first when one \
 of those files was written by another step.
+* Add ``expected_evidence_chain`` as a CAUSAL chain, not a flat checklist: \
+every node needs ``id``, ``type`` (``data_source`` / ``file_modification`` / \
+``verification``) and ``target``; ``depends_on`` names the preceding node id \
+or is null for the chain head. The child sees this contract at dispatch time, \
+and CompletionJudge checks its coverage and boundary against real tool calls.
+* Add ``allowed_paths`` to declare the files/directories the child may modify. \
+Changes outside this boundary are hard failures. Omit the field only when the \
+step legitimately has no filesystem scope.
 * PARALLELIZE: ``depends_on`` is for REAL data dependencies only (a step that \
 consumes another step's output). Steps that can be done independently MUST be \
 siblings with the same shallow dependency set — sibling branches are \
@@ -114,6 +124,18 @@ def _parse_plan(raw: str) -> list[dict]:
             if isinstance(raw_file_deps, list)
             else None
         )
+        raw_chain = entry.get("expected_evidence_chain")
+        chain = (
+            [node for node in raw_chain if isinstance(node, dict)]
+            if isinstance(raw_chain, list)
+            else None
+        )
+        raw_allowed = entry.get("allowed_paths")
+        allowed_paths = (
+            [path.strip() for path in raw_allowed if isinstance(path, str) and path.strip()]
+            if isinstance(raw_allowed, list)
+            else None
+        )
         plan.append(
             {
                 "step_id": step_id,
@@ -126,6 +148,8 @@ def _parse_plan(raw: str) -> list[dict]:
                 "skills": entry.get("skills"),
                 # Project-relative files this step's verification depends on.
                 "file_deps": file_deps or None,
+                "expected_evidence_chain": chain or None,
+                "allowed_paths": allowed_paths or None,
             }
         )
     if not plan:

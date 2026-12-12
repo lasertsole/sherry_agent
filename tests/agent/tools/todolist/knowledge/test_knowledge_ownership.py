@@ -20,6 +20,7 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
 from langchain_core.tools import BaseTool
 
+from agent.fork import ForkResult
 from agent.middlewares.summarization import background_reviews as review_mod
 from agent.middlewares.summarization.background_reviews import StateSchema
 from agent.tools.todolist.knowledge import build_knowledge_tools, identity, ownership
@@ -328,13 +329,11 @@ class TestNudgeSessionIdSupply:
     ):
         captured: list[dict[str, Any]] = []
 
-        class _RecordingAgent:
-            async def ainvoke(self, input: Any = None, config: Any = None) -> Any:
-                captured.append(dict(input))
-                return {"messages": []}
-
-        async def _create(system_prompt: str):
-            return _RecordingAgent()
+        async def _fork(**kwargs: Any):
+            captured.append(dict(kwargs))
+            return ForkResult(
+                session_id=str(kwargs["session_id"]), result_text="", fork_mode="light"
+            )
 
         async def _judge(*_args: Any, **_kwargs: Any) -> Any:
             return SimpleNamespace(
@@ -352,7 +351,9 @@ class TestNudgeSessionIdSupply:
         monkeypatch.setattr(
             review_mod, "_build_plan_context", lambda session_id: {"plan_name": "p"}
         )
-        monkeypatch.setattr(review_mod, "_create_skill_review_agent", _create)
+        monkeypatch.setattr(review_mod, "fork_agent", _fork)
+        # The aux model is built at the call site now (before the fork seam).
+        monkeypatch.setattr("models.build_auxiliary_llm", lambda **_kw: object())
         monkeypatch.setattr(
             "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
             lambda session_id: "sys",
@@ -370,7 +371,7 @@ class TestNudgeSessionIdSupply:
     async def test_nudge_style_agent_write_succeeds_with_injected_session(
         self, sources: _Sources, knowledge_root: Path
     ):
-        """Same construction as ``_create_background_review_agent`` (StateSchema + tools)."""
+        """Same construction as ``fork_agent``/``build_fork_agent`` (StateSchema + tools)."""
         _associate_state(sources, "sess-nudge", "extract-plan")
 
         class _ToolCallingFakeModel(GenericFakeChatModel):

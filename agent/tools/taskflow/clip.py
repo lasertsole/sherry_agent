@@ -1,7 +1,7 @@
 """Shared head+tail clipping for TaskFlow prompt budgets.
 
 One implementation, two consumers: the step judge's result view
-(``step_judge._clip_for_judge``) and the ``aggregate_deps`` synthesis prompt
+(``self_eval._clip_for_judge``) and the ``aggregate_deps`` synthesis prompt
 (``tools/_shared.build_task_with_dep_results``). Both need the END of a long
 report — the verdict / the final implementation plan lives there — so the middle
 is dropped behind a visible marker instead of keeping a head slice.

@@ -17,7 +17,7 @@
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + 视觉增量（JS-evaluate 打开；报告带 vision-model 证据） | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu 任务容器，TERMINAL-FIRST（按计划降级 VNC）；vm_* 状态评估器原生判分 | `evals/osworld/suite.py` |
 
-共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
+共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。`runtime_trace.py` 增加按 agent 拆分的明细：DeepSWE 本地 worker 收集每个 agent 的 token 输入/输出、缓存读/写、迭代次数、费用、工具频率、压缩、拦截与 guardrail 决策，写入 `report.json["runtime_trace"]`（主 agent、每个后代子 agent 及聚合块），所有读取均 fail-open。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
 | 编码能力 | 自建编码任务与内置提示词 arm | `evals/coding_capability/` |
 | 外部基准 | 桥接的编码基准与 harness 适配器 | `evals/` |
 
@@ -27,7 +27,7 @@
 - 区分 **harness** 结果与 **模型** 结果：provider 错误、测试补丁未应用或超时都不是“修复失败”。
 - 记录 **arm**（中性提示词、编码模板、delegation-pressure）、模型、git 版本和完整命令。
 - 干净 diff 是判定的一部分：`tests/` 下的改动或破坏 PASS_TO_PASS 都不算成功，即使目标测试通过。
-- 只覆盖主 session 的 token/cost 数字必须注明；目前并非每份报告都聚合子 session 用量。
+- 只覆盖主 session 的 token/cost 数字必须注明；带 `runtime_trace` 的报告会按 agent 拆分子 session，并在 `aggregate` 块汇总它们及缓存命中率。
 
 ## 运行
 
@@ -61,12 +61,12 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
   分桶**（一个 suite 在同一进程里跑完全部题目）：session 从**图 state** 解析——产品调用图时
   只带 `input={"session_id": …}`，`runtime.context` 恒为空，而 `thread_id` 是 checkpoint 用的
   整数哈希、不是 session id。前面题目的规划不会解锁后面的题，只读的
-  `todo` 也不算规划；子代理由 agent 只计数、不受门禁约束（它没有 `todo`/`taskflow`）。
+  `todo` 也不算规划；子代理只计数、不受该门禁约束（它可能有会话内 `todo`，但没有 `taskflow`）。
   用量按工具计数并汇报（`orchestration_compliant`，外加每题自己的
   `orchestration_gate`）。
 - **验收清单** —— 任务文本里可判定的条款（*must* / *raise* / *reject* / *only* / *charset*
-  等规范性关键词）会变成带编号的清单写进提示词，门禁还会把清单追加到每个
-  `sessions_spawn(functional_role="reviewer")` 的任务里，让验收按条给 PASS/FAIL，而不是
+  等规范性关键词）会变成带编号的清单写进提示词，门禁还会把清单追加到每个子代理的
+  `sessions_spawn` 任务里，让子代理按条给 PASS/FAIL，而不是
   “读一遍计划表示同意”。
 - **计划续跑** —— 生产环境的自动续跑触发器是 server 的 hook，所以 harness 自己驱动：每轮结束
   读沙箱里**本 session** 的计划注册表（注册表由整次 run 的每道题共用，不按 session 过滤

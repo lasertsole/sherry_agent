@@ -1,6 +1,6 @@
 """Tests for the global heartbeat switch (service + HTTP boundary).
 
-The switch is the 心跳 panel's toggle: flipping it must (a) persist the choice
+The switch is the Heartbeat panel's toggle: flipping it must (a) persist the choice
 to ``sherry.jsonc`` so the next boot honours it and (b) start/stop the live
 scheduler immediately, on the loop the service owns. A switch that only did one
 of the two would either look applied while the loop kept firing, or silently
@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from server.service import heartbeat_control
+from server.service.lifecycle import heartbeat_control
 from server.trigger.http import heartbeat as heartbeat_http
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]

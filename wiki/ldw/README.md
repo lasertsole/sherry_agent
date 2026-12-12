@@ -78,7 +78,7 @@ When an LDW run fails and `LDW["auto_degrade_enabled"]` is on, the adapter rebui
 
 1. Create a new `ldw-<first 8 chars of plan_key>-<8-char uuid>` TaskFlow flow with `resumed_from=<origin>` when the origin still exists.
 2. Seed every non-None LDW result as a DONE step with a synthetic `ldw-journal:<flow>:<step>` child key and result record; only failed or unfinished steps stay ready/blocked.
-3. Dispatch ready steps through normal TaskFlow, so retry policies, the schema gate, the StepJudge, and child completion all behave exactly as in normal execution.
+3. Dispatch ready steps through normal TaskFlow, so retry policies, the schema gate, the CompletionJudge, and child completion all behave exactly as in normal execution.
 4. Poll with `taskflow_wait_all`, then inject each settled child with `taskflow_resume`. A timed-out or killed child is declared a failure; `auto_dispatch` starts the next wave.
 5. Finish a fully done flow. A rejected finish or unfinished work is terminalized (fail or cancel) instead of leaving an active orphan flow.
 6. Write successful TaskFlow results back to the LDW journal using the same prompt/agent_type/model/schema keys, so the next LDW replay of that variant is zero-call.

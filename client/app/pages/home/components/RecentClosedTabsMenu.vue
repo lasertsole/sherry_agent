@@ -59,7 +59,7 @@
           @click="reopen(entry)">
           <i
             :class="entryIcon(entry.kind)"
-            class="shrink-0 text-[11px] text-gray-400"></i>
+            class="shrink-0 text-[11px] text-gray-400 dark:text-gray-500"></i>
           <span class="truncate">{{ entryLabel(entry) }}</span>
         </button>
       </div>

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+import ast
 import sys
 import os
 from pathlib import Path
@@ -149,6 +150,27 @@ def _resolve_session_cwd(run_manager: Any, session_id: str = "") -> str | None:
     return str(bound) if bound is not None else None
 
 
+def _import_refusal(source: str) -> str | None:
+    """Return the model-readable refusal when *source* imports anything.
+
+    The restricted builtins omit ``__import__``, so an import fails inside the
+    child with an opaque ``ImportError('__import__ not found')`` — the model
+    kept retrying it as if the tool were broken. Refuse it before the spawn and
+    name the tools that CAN reach modules (the terminal runs a real shell).
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None  # validate_restricted_code reports syntax errors by line
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            return (
+                "Error: python_repl runs with restricted builtins and cannot import modules. "
+                "Use the terminal tool (shell / rg) or the file tools instead."
+            )
+    return None
+
+
 def _run_with_timeout(
     command: str,
     timeout: int,
@@ -188,6 +210,9 @@ def _run_with_timeout(
         validate_restricted_code(command, label="python_repl")
     except ValueError as exc:
         return f"Error: {exc}", False
+    refusal = _import_refusal(command)
+    if refusal is not None:
+        return refusal, False
 
     safe_repr = repr(command)
     script = _REPL_WRAPPER.format(command_repr=safe_repr)

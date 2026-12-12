@@ -1,8 +1,8 @@
 """Code Intel / LSP access by functional role.
 
-The tool FACE is shared by the four CODE_INTEL_ROLES (researcher, librarian,
-executor, general); reviewer stays out. The read-only/write difference is
-prompt-only. These tests pin both halves plus the spawn allow-list invariant.
+The tool FACE is shared by all four functional roles (researcher, librarian,
+executor, general). The read-only/write difference is prompt-only. These tests
+pin both halves plus the spawn allow-list invariant.
 """
 
 from __future__ import annotations
@@ -62,14 +62,6 @@ def test_research_roles_are_unchanged(role, monkeypatch):
     assert "execute_code" not in names
 
 
-def test_reviewer_still_has_no_code_intel(monkeypatch):
-    names = _tool_names(FunctionalRole.REVIEWER, monkeypatch)
-
-    assert not (CODE_INTEL_NAMES & names)
-    assert not (LSP_NAMES & names)
-    assert {"ast_grep_search", "ast_grep_rewrite"} <= names
-
-
 def test_role_sets_and_spawn_allow_list_are_consistent():
     assert CODE_INTEL_ROLES == {
         FunctionalRole.RESEARCHER,
@@ -85,7 +77,6 @@ def test_role_sets_and_spawn_allow_list_are_consistent():
         FunctionalRole.RESEARCHER,
         FunctionalRole.LIBRARIAN,
     }
-    assert FunctionalRole.REVIEWER not in CODE_INTEL_ROLES
 
 
 @pytest.mark.parametrize("role", [FunctionalRole.EXECUTOR, FunctionalRole.GENERAL])

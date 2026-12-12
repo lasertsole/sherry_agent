@@ -19,7 +19,7 @@
 |---|---|---|
 | **文字死亡循环**（单次模型调用） | 同一句话 / 同一串字符被永远流式输出 | 按模型族的采样惩罚（`frequency_penalty` / `presence_penalty`）→ `OutputRepetitionGuard`（worker）+ `RepetitionGuardWrapper`（主 Agent 流式层） |
 | **工具病理循环**（单回合） | 同一个失败的工具调用、乒乓配对、参数翻新 | `ToolGuardrails`：5 种病理 → WARN → BLOCK → HALT，带恢复模式 |
-| **无界回合** | 模型调用永不停止 | `IterationBudget`（主 Agent 180 次 / 执行者 90 次 / 其他 worker 60 次；只计模型调用，工具结果免费） |
+| **无界回合** | 模型调用永不停止 | `IterationBudget`（主 Agent 180 次 / 执行者 120 次 / 其他 worker 90 次；只计模型调用，工具结果免费） |
 | **截断重试螺旋** | 被 `max_tokens` 截断的工具调用以垃圾参数执行 → 报错 → 模型重发，白白烧迭代 | `MaxTokensBoostMiddleware`：middleware 内有界重呼（3 次重试、提升封顶、预算 +0） |
 | **溢出重试螺旋** | 超长上下文被拒绝 → 压缩触发 → 压缩后的上下文仍然溢出 → 提供商再次报错 | `Summarization`：先做不调 LLM 的溢出尾部裁剪，再走既有溢出路由，最后强制恢复 |
 | **卡死回合** | 连续数分钟毫无进展（工具挂起、循环楔死） | `HeartbeatStaleness` 看门狗 → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@
 
 ### 回合级：`IterationBudget`
 
-每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 180 次，执行者（executor）90 次，其他 worker Agent 60 次（基础默认 50）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）每回合重置。
+每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 180 次，执行者（executor）120 次，其他 worker Agent 90 次（基础默认 50；主/子上限不得低于各自的 180/120 默认值）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）每回合重置。
 
 ### 回合级：`ExecutionAdvisorGate`（仅主 Agent）
 
@@ -210,17 +210,17 @@
 
 ## 🚦 完成门控：有界重试与已验证完成
 
-循环也可能来自*过早完成*或*无界重试*。四道质量门控补上了这个缺口，挂在 TaskFlow 与子 Agent 生命周期上；它们全部 fail-open，因此判别器缺失或探针不可读永远不会阻塞进展。
+循环也可能来自*过早完成*或*无界重试*。四道质量门控补上了这个缺口，挂在 TaskFlow 与子 Agent 生命周期上。判别器模型出错时在内部失败开放为 `done`，而 TaskFlow 步骤门上缺失 / `continue` / `drifted` 的判定按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理，因此真正的否定结果仍会阻塞进展。
 
-### 步骤级：`StepJudge` + 有界重试
+### 步骤级：CompletionJudge + 有界重试
 
-`agent/tools/taskflow/step_judge.py` 是一个温度 0 的辅助 LLM 判别器，按步骤的 `validation_criteria` 审查已派发步骤的结果，返回 `pass` / `retry` / `block`。仅当步骤携带验收标准（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置）时才启动，因此普通步骤不会为一次判别调用付费。
+独立的步骤级 LLM 判官（`agent/tools/taskflow/step_judge.py`）已删除。CompletionJudge 现在是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`failed_branches` vs trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 边界，含 `project_root` 外部 terminal 写入的提示），再由温度 0 的辅助 LLM 返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。它只对带判据的步骤启动（由 `taskflow(action="run_task")` 或 `taskflow(action="resume")` 设置），这些步骤读取 `run.completion.judge_verdict` / `judge_feedback`。
 
-- `retry` 通过共享的 `_retry` 缝重新派发该步骤，复用步骤自身的 `retry_count` 预算（`STEP_JUDGE["max_retries"]`，默认 2），并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）把判别器的指引注入替换任务。预算耗尽则该步骤标记为 `blocked`。
-- `block` 以判别器的理由把该步骤标记为 `blocked`。
-- Fail-open：模型错误或响应无法解析时降级为 `pass`。
+- `failed` 通过共享的 `_retry` 缝重新派发该步骤，并通过 `with_judge_feedback`（`## Previous Attempt Feedback`）注入判别器的反馈，直到步骤的 `retry_count` 达到 `COMPLETION_JUDGE["max_retries"]`（默认 2）；预算耗尽则把步骤标记为 `blocked`。
+- 缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]` 处理（默认 `block`；`pass` 是旧版 fail-open），以判别器的理由阻塞该步骤。
+- 模型出错或响应无法解析时，在判别器内部失败开放为 `done`；CompletionJudge 不消费证据账本（由 Gate C 对账）。
 
-`STEP_JUDGE`：`max_retries=2`、`max_result_chars=8000`、`evidence_aware=True`。
+`COMPLETION_JUDGE`：`enabled=True`、`goal_max_turns=5`、`fact_check=True`、`max_retries=2`、`max_result_chars=8000`、`on_judge_error="block"`。
 
 ### 子 Agent 级：完成判别器 + goal loop 预算
 
@@ -242,7 +242,7 @@
 | **B — 无阻塞步骤** | 没有步骤是 `blocked` | `step(s) are blocked` |
 | **C — 流程证据** | 流程证据中没有 `FAIL`、也没有 `[stale]` 行 | `failing verification evidence` / `stale evidence` |
 
-每道门都是 fail-open：账本不可读会放行，而不是阻塞完成。可选的第四道 **goal_satisfaction** 用辅助模型判断收集到的结果是否满足 flow 的 `description`——仅当 flow 的步骤数达到 `GOAL_GATE["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
+fork、回归重放与目标判定都是 fail-open：fork/模型出错或没有明确 PASS/FAIL 的判定都会放行，而不是阻塞完成。Phase 1 的证据**读取**是例外：collector 不可读会记录为 `evidence_unavailable` 并拒绝完成。可选的第四道 **evidence_reconciliation Phase 2** 运行有界只读轻 fork（继承调用方 system prompt 并追加验证要求，`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10）核对收集到的结果是否满足 flow 的 `description`；它接受 `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 或旧版 `GOAL_MET:` / `GOAL_NOT_MET:` 单行，仅当 flow 的步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
 
 ### 管线级：完成 drain 程序化门控
 
@@ -253,19 +253,17 @@
 任何非空计划的末尾都会有一个 SYSTEM `[VERIFY]` todo——没有最小工作项数量要求，
 单步计划同样要验证（`metadata.kind="verify"`、始终最后、priority high）。todolist
 service 在每次变更（`replace`/`add`/`patch`/`remove`）后维护它：保持末尾；只有计划里
-一个 work todo 都不剩时才移除它并 kill 其 reviewer；`:subagent:`/`:swarm:` 会话永不插入。模型无法伪造——
+一个 work todo 都不剩时才移除它；`:subagent:`/`:swarm:` 会话永不插入。模型无法伪造——
 工具 schema 没有 `metadata` 字段，store 只通过系统专用参数写该列，`replace` 抄入的
 模板行会被精确剥离。证据写在模型可写的 `notes` 字段。
 
-主代理 spawn 只读 `reviewer`，把 `child_session_key` patch 进 verify 的
-`subagent_id`，然后等待。转换屏障要求 reviewer 已结束且所有 work todo 都终态；
-直接 cancel 只允许在 reviewer 预算耗尽或整个计划被取消时。`PlanContinuationEnforcer`
-把“verify pending + reviewer running”判为等待（不注入，completion notice 恢复会话）；
-reviewer 结束或 registry 已终态时驱动读取报告；重派达到
-`TODOLIST_INFRA["max_verify_respawns"]`（2）次后注入
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`，允许降级为“自己跑检查并 cancel
-verify（记录为未验收）”。失败报告只回退被点名的 todo_id 并带证据，通过的保持
-completed；cancelled verify 会阻止 skill 抽取（`_detect_todo_all_complete`）。
+verify todo 的验收由调用方**自行完成**——不再为它 spawn 或等待任何 reviewer 子代理。完成门槛要求所有 work todo 都已终态、Phase 1 事实核对已把执行者 handoff 与 evidence ledger 逐条对账（核实到的矛盾会阻断完成），且 Intent Anchor（目标 / 必须 / 禁止）未发生漂移；直接 cancel 仅在整计划被取消时才允许。在只有 verify 的回合，`PlanContinuationEnforcer` 注入自验证指令，要求调用方逐项跑验收检查、在报告中给出 `intent_match` + `intent_deviations`，并带证据回退重开失败或偏离的 todo——不再有重派预算，也没有「无 reviewer」逃生指令。仍在飞行的 TaskFlow 子步骤会通过 `TODOLIST_INFRA["verify_settle_wait_s"]` 等待落定（不会阻断完成；未落定时注入告警）。失败的验收由调用方回退重开对应 todo；通过的保持 completed。cancelled verify 仍会阻止 skill 抽取（`_detect_todo_all_complete`）。
+
+若该门槛处 `dirty_paths(...)` 报告存在改动，`_assert_transition_allowed`
+还会用 Gate C 的只读工具面运行一次有界的 `fork_agent(mode="light")`，预算为
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 轮。异常或结论不明确时 fail-open；
+显式 `VERIFY_FAIL` 只重开 `failed_todos` 指定的 todo，verify 保持 pending。没有改动
+的计划仍沿用调用方提示词级自检。
 
 ## 📊 优先级矩阵
 
@@ -287,7 +285,7 @@ completed；cancelled verify 会阻止 skill 抽取（`_detect_todo_all_complete
 
 ## 🛠️ 配置与使用
 
-- **所有阈值都是代码默认值**（dataclass / 构造函数参数）；有意不为它们提供环境变量。值得注意的是，`config/schema.py` 的 `max_tool_iterations = 40` *并未*被中间件消费（预算是显式传入的：180 / 90 / 60），`HeartbeatConfig.interval_s = 1800` 与心跳服务默认值一致但服务是以默认参数构造的。
+- **所有阈值都是代码默认值**（dataclass / 构造函数参数）；有意不为它们提供环境变量。值得注意的是，`config/schema.py` 的 `max_tool_iterations = 40` *并未*被中间件消费（预算是显式传入的：main 180 / executor 120 / 其他 worker 90），`HeartbeatConfig.interval_s = 1800` 与心跳服务默认值一致但服务是以默认参数构造的。
 - `TOOL_CALL_TIMEOUT_MINUTES`（`sherry.jsonc` 中默认 5）目前**只存在于文档里**：没有任何代码消费它。实际生效的每工具边界是常量（web search 15s；terminal 与 python REPL 共用同一个 120s 默认值）。不要把它当作循环边界。
 - Worker 以中间件形式获得 `OutputRepetitionGuard`；主 Agent 由 `RepetitionGuardWrapper` 包裹（中间件钩子看不到原始流式 chunk）。
 - `MaxTokensBoostMiddleware` 是唯一带环境变量旋钮的护栏：`MAIN_LLM_OUTPUT_MAX_TOKEN`（默认 8192）在导入时读取作为提升基数；上限（32768）与重试次数（3）为代码常量。

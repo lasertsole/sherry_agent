@@ -10,6 +10,8 @@ tools:
   - message_search
   - skill_view
   - skill_list
+  # Session-local planning (a child gets its own todo list):
+  - todo
   # Coordination (opt-in; absent unless COORDINATION enables it). A
   # read-only role never claims a path — it shares and reads findings.
   - share_finding

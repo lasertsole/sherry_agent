@@ -206,9 +206,9 @@ def derive_evidence_state(records, index):
 
 ## コンシューマー — 3つのゲーティングレベル
 
-### レベル 1: ステップごと（TaskFlow step judge）
+### レベル 1: ステップごと（CompletionJudge——この台帳は読まない）
 
-`taskflow(action="resume")` が acceptance criteria を持つステップをディスパッチするとき、`judge_step_result()` に `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)` を渡します。step judge のプロンプトには `## Verification Evidence` セクションが含まれ、サマリー（または `"(none recorded)"`）が表示されます。judge はこれを使って PASS / RETRY / BLOCK を決定します。
+廃止された step judge は証跡台帳を読まなくなりました。CompletionJudge が統一完了ゲートです：`evidence_collector.py::verify_step_evidence` を通じて決定的な handoff 事実確認（宣言ファイル、データソース宣言、`failed_branches` のツール引数証跡、`expected_evidence_chain` カバー、`allowed_paths` 境界（`project_root` 外への terminal 書き込みの参考情報を含む））を実行し、この台帳を消費する代わりにそれを行います。硬い矛盾なら LLM を呼ばずに `FAILED` とフィードバックを直接返します。基準を持つステップでは `taskflow(action="resume")` が `run.completion.judge_verdict` / `judge_feedback` を読みます（`done` は通過、`failed` は `COMPLETION_JUDGE["max_retries"]` まで再試行、欠落 / `continue` / `drifted` は `on_judge_error` に従う）。この台帳は下記 Gate C の `evidence_reconciliation` の決定的入力として残ります——レベル 3 を参照。
 
 ### レベル 2: サブエージェントごと（completion judge + drain gate）
 
@@ -225,15 +225,17 @@ TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だ
 | サマリーに `"FAIL"` が含まれる | 拒否: "failing verification evidence" |
 | サマリーに `"[broken]"` が含まれる | 拒否: "confirmed regression (a re-verified command now fails)" |
 | サマリーに `"[stale]"` が含まれる | 拒否: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| それ以外（またはエビデンスなし / collector エラー） | 通過 |
+| エビデンスなし（空で読める台帳） | 通過 |
+| collector / 台帳が読めない | 拒否：「検証エビデンス台帳を利用できない」— `evidence_unavailable` として記録 |
+| それ以外 | 通過 |
 
-ゲート順序: A（DAG 完全性）→ B（未解決ステップなし）→ C（エビデンス）→ E（ゴール judge）。
+ゲート順序: A（DAG 完全性）→ B（未解決ステップなし）→ C（エビデンス）→ E（読み取り専用ライトフォークによるゴール判定）。
 
 ---
 
 ## 設計原則
 
-1. **いたるところで fail-open。** すべてのレコーダーは自身のエラーを飲み込む。すべてのゲートは collector エラー時に「通過/非違反」を返す。壊れた台帳は完了をブロックしたりサブエージェントを閉じ込めることはない。
+1. **プローブ境界では fail-open。** すべてのレコーダーは自身のエラーを飲み込み、回帰リプレイと Phase 2 フォークはエラー時に「通過/非違反」を返す。Phase 1 の証跡**読み取り**は意図した例外で、読めない collector は `evidence_unavailable` として完了を拒否する。
 2. **不変イベント行 + 読み取り時導出。** 記録済みの行は UPDATE されない。古さは読み取り時に行情報から計算される。保持期間は古い行を DELETE することがある（age/セッション/全体上限）が、履歴を書き換えない。reader は残存する行順序から鮮度を計算する。
 3. **パス参照、コンテンツではない。** 台帳はコマンド文字列と出力スニペット（500文字）を記録し、ファイル内容は記録しない。*何を検証したか*と*通過したか*を記録し、*ファイルに何が含まれていたか*は記録しない。
 4. **自動記録は常時オン、2 つの派生層はスイッチ可能。** 分類にマッチするすべての terminal/python_repl 呼び出しが行を書き、すべてのファイル編集が書き込み側セッションをマークします（オン/オフスイッチなし）。クロスセッションのブロードキャスト（`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`）と finish 時の再検証（`EVIDENCE_REGRESSION_GATE["enabled"]`）がゲートされた層で、既定は両方オンです。オフにすると台帳スキーマを変えずに従来の動作へ戻ります。

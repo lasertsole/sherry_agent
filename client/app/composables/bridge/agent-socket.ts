@@ -254,7 +254,7 @@ class SessionAgentSocket implements AgentSocket {
   }
 
   /**
-   * Continue the session's interrupted answer (the chat row's 继续生成 button).
+   * Continue the session's interrupted answer (the chat row's Continue generation button).
    * The backend validates the breakpoint and answers `continue_generation_ack`
    * first; only an `ok` ack is followed by chunks.
    */

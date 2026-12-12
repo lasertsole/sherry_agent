@@ -1,4 +1,4 @@
-"""The agent-controllable browser, HTTP face (工具箱 → 浏览器, CDP mode).
+"""The agent-controllable browser, HTTP face (Toolbox → Browser, CDP mode).
 
 Endpoints:
     GET  /browser/status

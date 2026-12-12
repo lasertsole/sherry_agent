@@ -28,6 +28,7 @@ from typing import Any
 import pytest
 
 import agent.middlewares.summarization.background_reviews as review_mod
+from agent.fork import ForkResult
 from agent.tools.todolist.registry import store_sqlite as todo_store
 
 pytestmark = [pytest.mark.unit]
@@ -142,7 +143,7 @@ async def test_plan_completion_forks_extraction(patched, sid):
 
 @pytest.mark.asyncio
 async def test_experience_learning_off_never_forks(patched, sid, monkeypatch):
-    """预设角色 → 高级: the user switch gates the plan-completion extraction."""
+    """Preset Roles → Advanced: the user switch gates the plan-completion extraction."""
     import agent.middlewares.summarization.skill_review_runner as runner_mod
 
     patched["set_todos"]([_todo("a"), _todo("b")])
@@ -274,7 +275,7 @@ async def test_the_feature_switch_off_stops_the_fork(patched, sid, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_the_extraction_agent_runs_on_the_auxiliary_model(monkeypatch):
+async def test_the_extraction_fork_runs_on_the_auxiliary_model(base, sid, monkeypatch, fake_db):
     calls: dict[str, Any] = {}
 
     class _Aux:
@@ -284,25 +285,32 @@ async def test_the_extraction_agent_runs_on_the_auxiliary_model(monkeypatch):
         calls["temperature"] = temperature
         return _Aux()
 
-    def _build_main_llm(*args: Any, **kwargs: Any):  # pragma: no cover - must not run
-        raise AssertionError("skill review must not build the main model")
-
-    def _create_agent(**kwargs: Any):
-        calls["agent_kwargs"] = kwargs
-        return object()
-
     import models
 
+    captured: dict[str, Any] = {}
+
+    async def _fork(**kwargs: Any):
+        captured.update(kwargs)
+        return ForkResult(session_id=str(kwargs["session_id"]), result_text="ok", fork_mode="light")
+
     monkeypatch.setattr(models, "build_auxiliary_llm", _build_auxiliary_llm)
-    monkeypatch.setattr(review_mod, "create_agent", _create_agent)
-    monkeypatch.setattr("agent.get_agent_tools", lambda: [])
+    monkeypatch.setattr(review_mod, "fork_agent", _fork)
+    monkeypatch.setattr(
+        review_mod,
+        "_build_plan_context",
+        lambda session_id: {"todos": [_todo("a"), _todo("b")]},
+    )
+    monkeypatch.setattr(
+        "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
+        lambda session_id: "sys-prompt",
+    )
 
-    await review_mod._create_skill_review_agent("sys-prompt")
+    await review_mod._run_skill_review(sid)
 
-    assert isinstance(calls["agent_kwargs"]["model"], _Aux)
+    assert isinstance(captured["model"], _Aux)
     assert calls["temperature"] == 0
-    assert calls["agent_kwargs"]["system_prompt"] == "sys-prompt"
-    assert _build_main_llm is not None  # documented: never called
+    assert captured["system_prompt"] == "sys-prompt"
+    assert captured["tool_gate"] is None, "the bound list is the barrier"
 
 
 @pytest.mark.asyncio
@@ -323,25 +331,26 @@ async def test_the_extraction_agent_binds_only_the_extraction_tools(monkeypatch)
         _Tool("terminal"),
     ]
     calls: dict[str, Any] = {}
-    import models
+    import agent.fork as fork_mod
 
-    monkeypatch.setattr(models, "build_auxiliary_llm", lambda **kwargs: object())
-    monkeypatch.setattr(
-        review_mod, "create_agent", lambda **kwargs: calls.update(kwargs) or object()
-    )
     monkeypatch.setattr("agent.get_agent_tools", lambda: face)
+    monkeypatch.setattr(fork_mod, "create_agent", lambda **kwargs: calls.update(kwargs) or object())
 
-    await review_mod._create_skill_review_agent("sys")
+    fork_mod.build_fork_agent(
+        model=object(),
+        system_prompt="sys",
+        tools=review_mod._skill_review_tool_face(),
+        tool_gate=None,
+        max_iterations=90,
+    )
 
     assert [tool.name for tool in calls["tools"]] == [
         "skill_list",
         "skill_view",
         "skill_manage",
     ]
-    # No tag-based gate anymore: the bound list already excludes everything else.
-    assert review_mod._BackgroundReviewLimitTool not in [
-        type(entry) for entry in calls["middleware"]
-    ]
+    # No tag-based gate: the bound list already excludes everything else.
+    assert not any(isinstance(entry, fork_mod.ForkToolGate) for entry in calls["middleware"])
 
 
 @pytest.mark.asyncio
@@ -350,17 +359,16 @@ async def test_the_fork_receives_no_conversation_history(base, sid, monkeypatch)
 
     captured: dict[str, Any] = {}
 
-    class _FakeAgent:
-        async def ainvoke(self, input: dict[str, Any], config: Any = None) -> dict[str, Any]:
-            captured["input"] = input
-            return {"messages": [HumanMessage(content="done")]}
-
-    async def _fake_agent(system_prompt: str) -> _FakeAgent:
-        captured["system_prompt"] = system_prompt
-        return _FakeAgent()
+    async def _fake_fork(**kwargs: Any):
+        captured["messages"] = list(kwargs["messages"])
+        captured["session_id"] = kwargs["session_id"]
+        captured["system_prompt"] = kwargs["system_prompt"]
+        return ForkResult(
+            session_id=str(kwargs["session_id"]), result_text="done", fork_mode="light"
+        )
 
     todos = [_todo("a"), _todo("b")]
-    monkeypatch.setattr(review_mod, "_create_skill_review_agent", _fake_agent)
+    monkeypatch.setattr(review_mod, "fork_agent", _fake_fork)
     monkeypatch.setattr(review_mod, "_build_plan_context", lambda session_id: {"todos": todos})
     monkeypatch.setattr(
         "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
@@ -369,18 +377,16 @@ async def test_the_fork_receives_no_conversation_history(base, sid, monkeypatch)
 
     await review_mod._run_skill_review(sid)
 
-    messages = captured["input"]["messages"]
+    messages = captured["messages"]
     assert len(messages) == 1
     assert isinstance(messages[0], HumanMessage)
     assert "plan_context" not in messages[0].content  # rendered, not a placeholder
-    assert captured["input"]["session_id"] == sid
+    assert captured["session_id"] == sid
     assert captured["system_prompt"] == "sys-prompt"
 
 
 @pytest.mark.asyncio
 async def test_a_successful_pass_stores_the_fingerprint(base, sid, monkeypatch, fake_db):
-    from langchain_core.messages import HumanMessage
-
     todos = [_todo("a"), _todo("b")]
     monkeypatch.setattr(
         review_mod,
@@ -388,14 +394,10 @@ async def test_a_successful_pass_stores_the_fingerprint(base, sid, monkeypatch, 
         lambda session_id: {"todos": todos, "plan_name": "p", "plan_path": "", "plan_content": ""},
     )
 
-    class _FakeAgent:
-        async def ainvoke(self, input: dict[str, Any], config: Any = None) -> dict[str, Any]:
-            return {"messages": [HumanMessage(content="ok")]}
+    async def _fake_fork(**kwargs: Any):
+        return ForkResult(session_id=str(kwargs["session_id"]), result_text="ok", fork_mode="light")
 
-    async def _fake_agent(system_prompt: str) -> _FakeAgent:
-        return _FakeAgent()
-
-    monkeypatch.setattr(review_mod, "_create_skill_review_agent", _fake_agent)
+    monkeypatch.setattr(review_mod, "fork_agent", _fake_fork)
     monkeypatch.setattr(
         "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
         lambda session_id: "sys-prompt",
@@ -412,14 +414,10 @@ async def test_a_failed_pass_stores_no_fingerprint(base, sid, monkeypatch, fake_
     todos = [_todo("a")]
     monkeypatch.setattr(review_mod, "_build_plan_context", lambda session_id: {"todos": todos})
 
-    class _BrokenAgent:
-        async def ainvoke(self, input: dict[str, Any], config: Any = None) -> dict[str, Any]:
-            raise RuntimeError("aux model exploded")
+    async def _broken_fork(**_kwargs: Any):
+        raise RuntimeError("aux model exploded")
 
-    async def _fake_agent(system_prompt: str) -> _BrokenAgent:
-        return _BrokenAgent()
-
-    monkeypatch.setattr(review_mod, "_create_skill_review_agent", _fake_agent)
+    monkeypatch.setattr(review_mod, "fork_agent", _broken_fork)
     monkeypatch.setattr(
         "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
         lambda session_id: "sys-prompt",

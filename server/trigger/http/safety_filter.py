@@ -1,4 +1,4 @@
-"""The 直播安全 settings tab's backend: keyword rules + the filter log.
+"""The Live Safety settings tab's backend: keyword rules + the filter log.
 
     GET  /safety-filter/rules
         -> {"path", "exists", "count", "rules": [{pattern, type, action,
@@ -18,7 +18,7 @@
         Body {"text": "...", "scope": "input"|"output"}
         -> {"hits": [{pattern, matched_text, action, scope}]}
 
-        The tab's 「测试」 button: which rules a piece of text would hit, without
+        The tab's "Test" button: which rules a piece of text would hit, without
         filtering anything.
 
     GET  /safety-filter/log?session_id=<sid>&limit=50

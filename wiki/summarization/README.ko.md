@@ -4,7 +4,7 @@
 
 > 에이전트가 긴 대화를 모델의 컨텍스트 윈도우 안에 유지하는 방법: 다섯 개의 트리거 지점이 전체 라이프사이클(턴 시작 전, 모든 모델 호출 전, 모든 모델 응답 후, 프로바이더 오버플로 에러 시)을 감시하고, 순수 함수형 4-경로 라우터가 가장 저렴한 수리책을 고르며(큰 도구 결과와 과도하게 큰 도구 호출 인자를 먼저 잘라내고, 강제될 때만 AI 압축), 안티-스래싱 가드가 압축이 통제 없이 불어나는 일을 원천 차단합니다.
 
-사실상의 기준(source of truth): `agent/middlewares/summarization/core.py`, `agent/middlewares/summarization/compression.py`, `agent/middlewares/summarization/overflow.py`, `agent/middlewares/summarization/summary_generation.py`, `agent/middlewares/summarization/thrash.py`, `agent/middlewares/summarization/state_aliases.py`, `agent/middlewares/summarization/plan_context.py`, `pub/func/message/overflow_router.py`, `pub/func/message/tool_result_ttl.py`, `pub/func/message/llm_error_classifier.py`, `pub/func/estimate_tokens.py`, `pub/func/message/tool_output_dedup.py`, `pub/func/message/tool_output_prune.py`, `pub/func/message/target_truncation.py`, `pub/func/message/tool_args_truncate.py`, `pub/func/message/turn_utils.py`, `config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`, 그리고 두 등록 지점 `agent/core.py`와 `agent/tools/subagent/spawn/core.py`. 이 문서의 모든 줄 번호와 상수는 해당 코드와 대조하여 검증했습니다.
+사실상의 기준(source of truth): `agent/middlewares/summarization/core.py`, `agent/middlewares/summarization/compression.py`, `agent/middlewares/summarization/overflow.py`, `agent/middlewares/summarization/summary_generation.py`, `agent/middlewares/summarization/thrash.py`, `agent/middlewares/summarization/state_aliases.py`, `agent/middlewares/summarization/plan_context.py`, `pub/func/message/overflow_router.py`, `pub/func/message/tool_result_ttl.py`, `pub/func/message/llm_error_classifier.py`, `pub/func/estimate_tokens.py`, `pub/func/message/tool_output_prune.py`, `pub/func/message/target_truncation.py`, `pub/func/message/tool_args_truncate.py`, `pub/func/message/turn_utils.py`, `config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`, 그리고 두 등록 지점 `agent/core.py`와 `agent/tools/subagent/spawn/core.py`. 이 문서의 모든 줄 번호와 상수는 해당 코드와 대조하여 검증했습니다.
 
 ## 목차
 
@@ -76,6 +76,8 @@ HumanMessage를 `[User]`로 표시합니다 — `metadata.origin == "user"`에 �
 검사를 사용하므로 주입 캐리어가 요약의 Goal이나 최신 사용자 요청이 될 수
 없습니다.
 
+도구 결과는 제한된 발췌만 유지합니다. 메인 에이전트 세션은 최대 2000자(1800자 + 잘림 표식)를 유지하고, `:subagent:` / `:swarm:` 세션은 단계 진행이 자체 todo 목록에 미러링되므로 한 줄 80자 요약만 유지합니다. `_create_summary()`와 `_acreate_summary()`는 `session_id`를 `_serialize_for_summary`로 전달합니다. handoff 필드와 `SummaryDoc.success_steps` / `failed_branches`는 todo 목록이 다루지 않는 정보이므로 변경되지 않습니다.
+
 ## 🪙 토큰 추정 (토크나이저 없음)
 
 `pub/func/estimate_tokens.py`(230행)는 의도적으로 토크나이저 없이 결정론적으로 동작하며, 3단계 폴백을 가집니다:
@@ -106,7 +108,11 @@ content가 **리스트**이면 블록 단위로 세고, 리스트 전체를 JSON
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. 보존 예산(`_calculate_preserve_budget`)과 overflow 예산(`_usable_budget`)이 이를 사용하므로 명시적 출력 상한을 초과 예약하지 않습니다. 미설정이면 reserve는 `0`이고 기존 공식은 바이트 단위로 동일합니다.
 
 ### Microcompact
-`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 트리거: 60분 유휴(프로세스 내부 완료 시계) 또는 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. metadata에서 `compactable`을 선언한 오래된 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
+`microcompact.py`는 `_run_non_llm_strategies` 끝에서 실행됩니다. 상호 배타적인 두 트리거(ZCode 동등): **time_based** — 마지막 assistant 완료 후 `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)`를 넘게 유휴(타임스탬프는 session별 `state_register`의 `SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`에 저장, 모델 호출 성공 때마다 갱신, `0`이면 비활성); 또는 **token_pressure** — token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. 둘 다 해당하면 시간 트리거가 우선합니다. 둘 다 같은 정리 함수를 쓰며, metadata에서 `compactable`을 선언한 오래된 도구 결과를 `[Old tool result content cleared]`로 바꾸고, 최근 5개 메시지는 유지하며, 미디어/이미 정리된 결과는 건너뛰고, 절감이 256 token 미만이면 그 회차를 버립니다. LLM 호출이 없고 `ToolMessage` 페어링 필드는 유지합니다.
+
+T2에 두 번째 독립 유휴 진입점이 추가되었습니다. 이전에는 `microcompact.py`의 `time_based` 정리는 전체 토큰 압력 압축 파이프라인 안에서만 실행되어, 세션이 유휴 상태여도 토큰이 임계값 미만이면 사실상 데드 코드였습니다. 새로운 `_idle_microcompact` / `_aidle_microcompact` 헬퍼는 두 T2 경로에 연결됩니다: `_before_call_dispatch` / `_abefore_call_dispatch`의 끝(토큰 압력 4-route 판정과 legacy trigger 판정이 모두 반환된 뒤이므로, 임계값 초과 턴은 전체 압축 경로를 타고 유휴 정리가 겹치지 않습니다)과 `_CALL_GATED` 분기(anti-thrash 쿨다운이나 턴당 상한이 선제 압축을 억제할 때)입니다. 유휴 정리는 LLM을 호출하지 않고 anti-thrash 장부 기록도 하지 않는 순수 로컬 작업이므로 gated 경로에서도 실행됩니다. `_CALL_SKIP` 경로는 사용자가 명시적으로 건너뛴 경우이므로 제외됩니다.
+
+헬퍼는 `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)`로 유휴를 판정하고, `tools_by_name=self._tools_by_name(request)`, `auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2`, `last_assistant_completed_at=<per-session stamp>`를 전달해 `maybe_local_microcompact`를 호출합니다. 오래된 compactable 도구 결과만 marker로 바꾸며 LLM 호출도 요약 경계 추가도 없습니다. `saved <= 0`이면 원래 request를 반환합니다. `tools_by_name` 전달은 필수입니다 — 넘기지 않으면 `_is_compactable`이 모든 결과를 건너뛰어 `saved`가 항상 0이 됩니다(no-op); 성공 시 `request.override(messages=updated)`를 반환합니다. system prompt와 최근 5개 메시지는 바이트 단위로 동일하게 유지되므로, marker로 바뀐 오래된 결과 구간을 제외하고 접두사 캐시가 살아 있습니다. `MICROCOMPACT_IDLE_THRESHOLD_MINUTES`는 `60`으로 유지되며(`0`으로 설정하면 이 분기를 비활성화), `_LAST_ASSISTANT_COMPLETED_KEY`는 `overflow.py`가 모델 호출 성공 때마다 `time.time()`로 기록합니다.
 
 ### 사용자 요청 압축
 메인 도구 `compact_now`가 `SUMMARIZATION_COMPACT_REQUESTED`를 기록합니다. 다음 모델 호출의 T2 디스패치가 trigger `USER`로 한 번 압축하고 anti-thrash를 우회하며 `{trigger: user_requested, phase: standalone_turn}`을 기록합니다. 도구이며(사용자가 요청할 때 모델이 호출), 클라이언트 `/compact` 명령이 아닙니다.
@@ -185,11 +191,13 @@ session 모델 profile은 `context_window`(클라이언트 descriptor의 십진 
 | `tests/models/test_provider_max_output.py` | 15 | provider 필드 매핑, Responses 하한, 8K 업무 하한, 알 수 없는 gateway 건너뛰기 |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 유효 윈도우, 보존/가용 예산, 압력대, reserve 클램프 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/유휴 트리거, 최근 유지, 미디어/정리됨 건너뛰기, 최소 절감, 킬 스위치 |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | 유휴 우선순위, 주입 가능 시계, 멱등 공통 정리, session별 스탬프, 모듈 상태 없음 |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 유휴 진입점, gated 경로, LLM 없음, 접두사 캐시, 중첩 방지 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 큐 플래그, 세션 없음 거부, T2 USER 디스패치 |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER가 기대하는 phase+reason 도출; 알 수 없는 트리거는 폴백 |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`(T1/T2/T3/USER)와 `_finish_forced_recovery`(T4/T5)가 기존 필드를 유지하고 phase/reason 추가 |
 | `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window`가 예산을 구동; compact 이벤트 reason=model_downshift; override 없으면 context_limit |
-| `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 중복 제거 / 프루닝 / 타깃 트렁케이트 / 턴 유틸리티에 도구 인자 트렁케이트 추가: 머리+꼬리 형식, 작은 인자 스킵, 확보량 클램프, 보호 도구, 최근 스킵, 페어링 및 무변경 |
+| `tests/pub/func/message/test_pub_func_message_tools.py` | 26 | 프루닝 / 타깃 트렁케이트 / 턴 유틸리티에 도구 인자 트렁케이트 추가: 머리+꼬리 형식, 작은 인자 스킵, 확보량 클램프, 보호 도구, 최근 스킵, 페어링 및 무변경 |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file 복구 가능 슬라이스: 원본 경로 + 1-based 이어읽기 offset 안내, 행 스킵 없음, 절대 페이지 번호, 일반 마커 바이트 동일, 보호 / 예산 내 / 폴백 경로 |
 | `tests/config/test_num_contract.py` | 46 | 상수 계약 (워치독 `CONTRACT_NAMES`가 문서화된 모든 노브 커버) |
 | `tests/pub/func/message/test_overflow_clip.py` | 21 | P1-2 순수 클립: 꼬리 배치 감지, max_remove/min_keep/enabled 게이트, 토큰 목표, 마커 보존(P0-2 포인터, P2-4 안내), no-op 멱등성, 페어링 불변식 |
@@ -203,7 +211,7 @@ session 모델 profile은 `context_window`(클라이언트 descriptor의 십진 
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1: 계획 활성 판정(state/todo 소스, 전체 완료 게이트, fail-open), 최초/업데이트 프롬프트 양 경로 주입, 체인 압축을 넘는 노트 상속/추가/cap/클리어, latest request 그대로 + 퇴출 포인터, 다중 메시지 연속 발송 |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6개 엔드투엔드 시나리오 + 3개 오버플로 카운터 회귀 테스트 × 2 등록 순서, 정적 폴백 압축, 제로 네트워크 |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | 등록 계약(테스트 고정 윈도우): `MAIN_LLM_MAX_TOKEN = 65 536` → 트리거 임계값 `52 428`; 저토큰 통과 |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | 레거시 딥 스위트: 절단점/예산, FIFO 상한, 폴백, 프루닝/중복 제거/타깃 트렁케이트, 성능 저하 |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | 레거시 딥 스위트: 절단점/예산, FIFO 상한, 폴백, 프루닝/타깃 트렁케이트, 성능 저하 |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | 전체 그래프 밀폐 e2e: 실제 `create_agent` 체인 (주 모델 캡처 스텁, 보조 모델 실패 스텁)이 정적 폴백 경로를 유도; 제로 네트워크, 윈도우 32 000 (축소), MAIN_LLM 설정 누락 시 스킵 |
 | `tests/agent/middlewares/message_persistence/` | 31 | 경계 + 도구 반환 증분 플러시: 각 메시지 정확히 1회, 경계 넘어 중복 없음, 영속 워터마크로 재시작 리플레이 시 행 수 불변, 동기 + 비동기 훅, session_id 부재 시 건너뜀, HITL 거부 페어 재장착, 필터 의미론; 추가로 T1/T2/T3 압축 경로의 제로 쓰기 증명과 요약 쌍(양쪽 절반)의 제로 쓰기 증명 |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | 압축 시점 백그라운드 리뷰 디스패치: memory review + skill review이 compact 경로에서 발화, 컷 없는 압축은 아무것도 디스패치하지 않음 |

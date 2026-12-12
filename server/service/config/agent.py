@@ -1,4 +1,4 @@
-"""Per-session agent configuration — 预设 的两栏（子代理模型 / 技能）。
+"""Per-session agent configuration — the preset's two columns (subagent models / skills)。
 
 One JSON payload under ``StateKey.AGENT_CONFIG`` (parked twin
 ``AGENT_CONFIG_PENDING`` for a mid-turn write, promoted by the same

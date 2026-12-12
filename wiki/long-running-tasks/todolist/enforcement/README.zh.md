@@ -76,7 +76,7 @@ turn 结束后如果有未完成 todo，系统自动注入续作消息把 LLM �
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -136,7 +136,13 @@ for todo in validated:
         )
 ```
 
-**Verify todo 契约 + 意图漂移门禁**（系统自有的 `[VERIFY]` todo，仅 MAIN agent）。每个非空计划恰好获得一个置于末尾的 verify todo；它的完成以已绑定且已结束的 reviewer、以及所有 work todo 已终态为门禁。未以 OK 结论结束的运行（`budget_exhausted` / `timeout` / `killed` / `error`）被标记为 **failed** 而不是 finished：它的报告是局部的，续作提示会明说，且在这种运行上完成 verify 不会解锁经验抽取（缺 outcome 或查不到 run 时保持 fail-open）。reviewer 的结构化报告（`{"verified": bool, "results": [...]}`）驱动失败的 todo 带着证据与修复建议重新打开。当 brief 携带已批准计划的**意图锚点**时，reviewer 额外报告 `intent_match` / `intent_deviations`——这是对原 schema 的追加，旧 reviewer 依然兼容。
+**Verify todo 契约 + 意图漂移门禁**（系统自有的 `[VERIFY]` todo，仅 MAIN agent）。每个非空计划恰好获得一个置于末尾的 verify todo；其完成要求所有 work todo 终态、Phase 1 系统事实核对（执行者 handoff 对账证据账本）通过且计划未漂移。由调用方自行验收（不派发 reviewer 子代理），在验收报告中给出 `intent_match` / `intent_deviations`，并带着证据与修复建议回退偏离的 todo。未以 OK 结论结束的运行（`budget_exhausted` / `timeout` / `killed` / `error`）被标记为 **failed** 而不是 finished：它的报告是局部的，续作提示会明说，且在这种运行上完成 verify 不会解锁经验抽取（缺 outcome 或查不到 run 时保持 fail-open）。
+
+若该门槛处 `dirty_paths(...)` 报告存在改动，`_assert_transition_allowed`
+还会用 Gate C 的只读工具面运行一次有界的 `fork_agent(mode="light")`，预算为
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 轮。fork 异常或结论不明确一律
+fail-open；显式 `VERIFY_FAIL` 只重开 `failed_todos` 指定的 todo，verify 保持
+pending。无改动时，调用方提示词级自检不变。
 
 `_assert_transition_allowed` 中的机器门禁在 verify todo 完成**之前**运行 `plan_drifted()`：计划文件必须仍哈希到锚点写入时的修订号，否则拒绝完成并要求 replan。锚点本身随每轮 todo reminder 注入（不在系统提示词中），并在 todo 列表消失时由 `_push_todo_update` 清除，因此旧意图不会泄漏到下一个任务。见 [计划模式 §意图锚点](../../../plan-mode/README.zh.md#意图锚点被批准计划的意图而不只是它的文件)。
 
@@ -153,7 +159,7 @@ Worker 返回 → DoneClaim → AdversarialVerify（5 gates）→ FullyDone / NO
   Gate 5: Cleanup（清理临时资源）
 ```
 
-这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction 四道门覆盖。
+这是提示词中的 orchestrator 教条，不是运行时验证器：不存在 `verifier.py`。运行时门是证据驱动的 `SubagentCompletionDrainMiddleware`，在子代理完成后注入 `[GATE] Completion blocked: verification evidence missing or failing`；flow 级由 TaskFlow finish 的 dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 四道门覆盖。
 
 ### E6: 委派路由 ★
 

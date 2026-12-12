@@ -42,7 +42,7 @@
 | Scope       | Single session, lightweight                                             | Cross-session, durable                                                                    |
 | State       | todo `content/status/priority/category/delegation`                      | step `depends_on/status/child_session_key/results`                                        |
 | Persistence | `registry.db` (`todos` table)                                              | `registry.db` (`task_flows` table) + flow `state_json`                                                |
-| Injection   | System prompt block (rebuilt after every compression, naturally immune) | Tool return text (`taskflow_inspect(action="summary")` re-read)                                             |
+| Injection   | Per-turn `todo_block` system-reminder from live state (snapshot + reset across compression) | Tool return text (`taskflow_inspect(action="summary")` re-read)                                             |
 | Main duty   | Planning, visibility, discipline enforcement (E1–E7)                    | Dependency satisfaction, block/unlock, parallel dispatch, bounded wait, result injection  |
 | Scheduling? | No                                                                      | Yes (`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`) |
 
@@ -247,11 +247,11 @@ async def todo(
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
+        t.metadata = {"scope": "both"}
         if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
     todo.description += _TODOWRITE_FORMAT_RULES  # E2 format rules
     return list(_TODOLIST_TOOLS)
@@ -340,7 +340,7 @@ blocked (deps not all done; run_task only registers, no spawn)
 
 ## Compression Protection Layer
 
-The `build_system_prompt()` is re-called by the `Summarization` middleware after every context compression. Injecting current todos + boulder state here is naturally immune to compression.
+Current todos + boulder state are injected every turn as `todo_block` / `boulder` reminders by `DynamicReminderMiddleware`, not baked into the cached system prompt. Compression takes a live snapshot and resets the catalog hash state, so the next turn re-anchors from SQLite instead of replaying a stale block.
 
 ### Injection Content
 
@@ -409,7 +409,7 @@ verify gate that checks it.
 | omo's 5 layers                                      | This approach                                                           |
 | --------------------------------------------------- | ----------------------------------------------------------------------- |
 | Prune protection list                               | Not needed (todos in the per-turn reminder block)                                     |
-| Pre-compression snapshot + post-compression restore | Not needed (system prompt rebuilt from DB each time)                    |
+| Pre-compression snapshot + post-compression restore | Present in the reminder catalog (`build_reminder_snapshot` + `reset_session`), not in the system prompt |
 | 8-segment compression context injection             | Not needed (todos not in conversation history)                          |
 | 60s compression protection window                   | Not needed (no continuation injector to protect)                        |
 | Continuation enforcer                               | Needed, simplified to after_agent middleware (E3)                       |

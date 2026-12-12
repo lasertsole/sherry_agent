@@ -449,7 +449,7 @@
               </div>
               <div
                 v-if="currentSkills.length === 0"
-                class="text-sm text-gray-400 px-3 py-2">
+                class="text-sm text-gray-400 dark:text-gray-500 px-3 py-2">
                 {{ t('skills.empty') }}
               </div>
             </div>
@@ -512,7 +512,7 @@
                   </div>
                   <div
                     v-if="!skillTree.length"
-                    class="text-sm text-gray-400 px-3 py-2">
+                    class="text-sm text-gray-400 dark:text-gray-500 px-3 py-2">
                     {{ t('skills.noFiles') }}
                   </div>
                 </div>
@@ -525,7 +525,7 @@
             </template>
             <div
               v-else
-              class="flex items-center justify-center h-full text-sm text-gray-400">
+              class="flex items-center justify-center h-full text-sm text-gray-400 dark:text-gray-500">
               {{ t('skills.selectHint') }}
             </div>
           </div>
@@ -717,7 +717,7 @@ const selectedFile = ref<SkillFileNode | null>(null);
 
 // A tab switch changes WHICH kind of skill the list shows; the previous tab's
 // selection must not keep the detail pane occupied (the right side used to keep
-// rendering the old builtin skill after switching to 自动/第三方). The field set
+// rendering the old builtin skill after switching to automatic/third-party). The field set
 // mirrors selectSkill's own reset.
 watch(activeCategory, () => {
   selectedSkill.value = null;

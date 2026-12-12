@@ -44,7 +44,7 @@ SETTINGS_KEYS: tuple[tuple[StateKey, StateKey], ...] = (
     (StateKey.TOKEN_BUDGET_CAP, StateKey.TOKEN_BUDGET_CAP_PENDING),
     (StateKey.TOKEN_BUDGET_USD_CAP, StateKey.TOKEN_BUDGET_USD_CAP_PENDING),
     (StateKey.TOKEN_BUDGET_TURN_CAP, StateKey.TOKEN_BUDGET_TURN_CAP_PENDING),
-    # 预设角色 → 高级: experience learning + the two iteration ceilings. Flow
+    # Preset Roles → Advanced: experience learning + the two iteration ceilings. Flow
     # replay compilation is global-only, so it never appears in this payload.
     (StateKey.EXTRACTION, StateKey.EXTRACTION_PENDING),
 )
@@ -109,7 +109,7 @@ async def session_turn_active(session_id: str) -> bool:
 
     ``GET /sessions/turn_state`` serves this: the composer uses it as a watchdog,
     so a client that missed the turn's terminal frame (socket swapped, frame
-    dropped) still learns the turn is over instead of showing 停止 for ever.
+    dropped) still learns the turn is over instead of showing Stop for ever.
     """
     from agent.tools.subagent.registry.session_state import normalize_session_key
     from server.queue.user_input_queue import UserInputQueueStatus

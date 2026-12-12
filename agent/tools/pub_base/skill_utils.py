@@ -132,7 +132,7 @@ def normalize_skill_scope(raw: Any) -> str:
 #: Allowed values for the ``roles:`` frontmatter field — the names of
 #: ``agent.tools.subagent.types.functional_role.FunctionalRole``. Kept as a
 #: plain set so the loader can duplicate it without importing agent code.
-VALID_SKILL_ROLES = frozenset({"general", "researcher", "executor", "reviewer", "librarian"})
+VALID_SKILL_ROLES = frozenset({"general", "researcher", "executor", "librarian"})
 
 
 def normalize_skill_roles(raw: Any) -> list[str] | None:

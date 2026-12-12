@@ -4,7 +4,7 @@
 
 > How the agent keeps long conversations inside the model's context window: five trigger points watch the whole lifecycle (before the turn, before every model call, after every model response, and on provider overflow errors), a pure 4-route router picks the cheapest fix (truncate big tool results and oversized tool-call args first, AI-compact only when forced), and anti-thrash guards make sure compression can never spiral.
 
-Source of truth: `agent/middlewares/summarization/core.py`, `agent/middlewares/summarization/compression.py`, `agent/middlewares/summarization/overflow.py`, `agent/middlewares/summarization/summary_generation.py`, `agent/middlewares/summarization/thrash.py`, `agent/middlewares/summarization/state_aliases.py`, `agent/middlewares/summarization/plan_context.py`, `pub/func/message/overflow_router.py`, `pub/func/message/tool_result_ttl.py`, `pub/func/message/llm_error_classifier.py`, `pub/func/estimate_tokens.py`, `pub/func/message/tool_output_dedup.py`, `pub/func/message/tool_output_prune.py`, `pub/func/message/target_truncation.py`, `pub/func/message/tool_args_truncate.py`, `pub/func/message/turn_utils.py`, `config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`, plus the two registration sites `agent/core.py` and `agent/tools/subagent/spawn/core.py`. Every line number and constant in this document was verified against that code.
+Source of truth: `agent/middlewares/summarization/core.py`, `agent/middlewares/summarization/compression.py`, `agent/middlewares/summarization/overflow.py`, `agent/middlewares/summarization/summary_generation.py`, `agent/middlewares/summarization/thrash.py`, `agent/middlewares/summarization/state_aliases.py`, `agent/middlewares/summarization/plan_context.py`, `pub/func/message/overflow_router.py`, `pub/func/message/tool_result_ttl.py`, `pub/func/message/llm_error_classifier.py`, `pub/func/estimate_tokens.py`, `pub/func/message/tool_output_prune.py`, `pub/func/message/target_truncation.py`, `pub/func/message/tool_args_truncate.py`, `pub/func/message/turn_utils.py`, `config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`, plus the two registration sites `agent/core.py` and `agent/tools/subagent/spawn/core.py`. Every line number and constant in this document was verified against that code.
 
 ## Table of Contents
 
@@ -75,6 +75,13 @@ cron result) is `[System notice]`. The static fallback and
 `_latest_human_eviction_ref` use the same test, so an injected carrier can
 never become the summary's Goal or the latest user request.
 
+Tool results use a bounded excerpt: a main-agent session keeps up to 2000 chars
+(1800 plus a truncation marker), while a `:subagent:` / `:swarm:` session keeps
+a one-line 80-char snippet because its step progress is mirrored in its own
+todo list. `_create_summary()` and `_acreate_summary()` pass `session_id` into
+`_serialize_for_summary`; the handoff fields and `SummaryDoc.success_steps` /
+`failed_branches` are unchanged, since the todo list does not cover them.
+
 ## 🪙 Token Estimation (No Tokenizer)
 
 `pub/func/estimate_tokens.py` (230 lines) is deliberately tokenizer-free and deterministic, with a three-tier fallback:
@@ -105,7 +112,11 @@ A content **list** is counted block by block, never by JSON-serializing the whol
 `_effective_context_window()` = `ctx - min(max_output, ctx)`. The preserve budget (`_calculate_preserve_budget`) and the overflow budget (`_usable_budget`) use it, so an explicit output cap is never over-committed. Unset keeps reserve `0` and the legacy formulas byte-identical.
 
 ### Microcompact
-`microcompact.py` runs at the end of `_run_non_llm_strategies`. Trigger: 60-minute idle (process-local completion clock) or tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. It replaces OLD results whose tool metadata declares `compactable` with `[Old tool result content cleared]`, keeping the newest 5 messages, skipping media/already-cleared results, and discarding a pass that saves < 256 tokens. It is LLM-free and keeps the `ToolMessage` pairing fields.
+`microcompact.py` runs at the end of `_run_non_llm_strategies`. Two mutually-exclusive triggers (ZCode parity): **time_based** — the session has been idle > `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)` since the last completed assistant turn, stamped per-session in `state_register` (`SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`, written after every successful model call; `0` disables this branch); or **token_pressure** — tokens >= `min(auto_threshold * 0.9, auto_threshold - 2000)`. Time wins when both fire. Both use the same clearing function: OLD results whose tool metadata declares `compactable` become `[Old tool result content cleared]`, the newest 5 messages stay, media/already-cleared results are skipped, and a pass saving < 256 tokens is discarded. LLM-free; `ToolMessage` pairing fields survive.
+
+A second, independent idle entry now exists in T2. Previously `time_based` clearing in `microcompact.py` could only run inside the full token-pressure compression pipeline, so on an idle session still under the token threshold it was effectively dead code. The new `_idle_microcompact` / `_aidle_microcompact` helpers are hooked at two T2 paths: the tail of `_before_call_dispatch` / `_abefore_call_dispatch`, after both the token-pressure 4-route decision and the legacy trigger check have returned — so an over-threshold turn takes the full compression path and never stacks idle clearing on top — and the `_CALL_GATED` branch, where anti-thrash cooldown or the per-turn cap suppresses proactive compaction. Because idle clearing is pure local work that calls no LLM and does no anti-thrash bookkeeping, it still runs while gated; the `_CALL_SKIP` path is excluded because that is an explicit user skip.
+
+The helper decides idle via `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)` and calls `maybe_local_microcompact` with `tools_by_name=self._tools_by_name(request)`, `auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2` and `last_assistant_completed_at=<per-session stamp>`. It only swaps old compactable tool results for the marker — no LLM call, no summary boundary — and returns the original request when `saved <= 0`. Passing `tools_by_name` is mandatory: without it `_is_compactable` skips every result and `saved` is always 0 (a no-op); success returns `request.override(messages=updated)`. The system prompt and the newest 5 messages stay byte-identical, so the prefix cache survives except for the part covering those older results that became markers. `MICROCOMPACT_IDLE_THRESHOLD_MINUTES` remains `60` (set `0` to disable this branch), and `_LAST_ASSISTANT_COMPLETED_KEY` is stamped with `time.time()` by `overflow.py` after every successful model call.
 
 ### User-requested compaction
 The `compact_now` main tool queues `SUMMARIZATION_COMPACT_REQUESTED`; the next model call's T2 dispatch runs one compaction with trigger `USER`, bypasses anti-thrash and records `{trigger: user_requested, phase: standalone_turn}`. It is a tool (the model calls it when the user asks), not a client `/compact` command.
@@ -184,11 +195,13 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `tests/models/test_provider_max_output.py` | 15 | provider field mapping, Responses floor, 8K business floor, unknown-gateway skip |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | effective window, preserve/usable budgets, pressure bands, reserve clamp |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/idle triggers, keep-recent, media/cleared skips, min savings, kill switch |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | idle trigger priority, injectable clock, idempotent shared clearing, per-session stamp, no module state |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 idle entry, gated path, no-LLM, prefix cache, anti-stacking |
 | `tests/agent/tools/test_compact_now.py` | 4 | queue flags, no-session refusal, T2 USER dispatch |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER derive the expected phase+reason; unknown trigger falls back |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact` (T1/T2/T3/USER) and `_finish_forced_recovery` (T4/T5) events keep legacy fields and add phase/reason |
 | `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` drives the budget; compact event reason=model_downshift; no override keeps context_limit |
-| `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | dedup / prune / target-truncate / turn-utils plus tool-args truncation: head+tail format, small-args skip, freed clamp, protected tools, skip-recent, pairing & no-mutation |
+| `tests/pub/func/message/test_pub_func_message_tools.py` | 26 | prune / target-truncate / turn-utils plus tool-args truncation: head+tail format, small-args skip, freed clamp, protected tools, skip-recent, pairing & no-mutation |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file recoverable slice: original path + 1-based offset notice, no line skip, absolute page numbering, byte-identical generic marker, protected / under-budget / fallback paths |
 | `tests/config/test_num_contract.py` | 46 | Constants contract (watchdog `CONTRACT_NAMES` covers all documented knobs) |
 | `tests/pub/func/message/test_overflow_clip.py` | 21 | P1-2 pure clip: trailing-batch detection, max_remove/min_keep/enabled gates, token target, marker preservation (P0-2 pointer, P2-4 notice), no-op idempotency, pairing invariant |
@@ -202,7 +215,7 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1: plan-active detection (state/todo refs, all-done gate, fail-open), prompt injection on first/update paths, notes inherit/append/cap/clear across chained compressions, verbatim latest request + eviction pointer, multi-message burst |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6 end-to-end scenarios + 3 overflow-counter regression tests × 2 registration orders, static-fallback compaction, zero network |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | Registration contract (test-pinned window): `MAIN_LLM_MAX_TOKEN = 65 536` → trigger threshold `52 428`; low-token pass-through |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | Legacy deep suite: cutoff/budget, FIFO caps, fallback, prune/dedup/target-truncate, degradation |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | Legacy deep suite: cutoff/budget, FIFO caps, fallback, prune/target-truncate, degradation |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | Full-graph hermetic e2e: real `create_agent` chain (capturing stub main, failing stub auxiliary) drives the static-fallback path; zero network, scaled-down window 32 000, skips when MAIN_LLM config is missing |
 | `tests/agent/middlewares/message_persistence/` | 31 | Per-boundary flush (+ tool return): each message exactly once, no duplicate across boundaries, restart replay via the persistent watermark, sync + async hooks, missing-session_id skip, HITL denial re-pairing, filter semantics; plus T1/T2/T3 compactions proving zero store writes and the summary pair (both halves) proving zero writes |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | Compression-time background-review dispatch: memory review + skill review fire from the compact path; no-cut compactions dispatch nothing |

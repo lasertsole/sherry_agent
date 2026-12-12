@@ -306,7 +306,7 @@ class TestAutoTurnHitlFlag:
     """A headless auto turn that interrupts must mark the session pending."""
 
     def test_the_driver_overrides_the_no_op(self, monkeypatch):
-        from server.service import auto_turn
+        from server.service.lifecycle import auto_turn
         from agent.tools.subagent.registry import session_state
 
         flagged: list[tuple[str, bool]] = []

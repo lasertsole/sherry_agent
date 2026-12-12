@@ -4,7 +4,7 @@
 
 > エージェントが長い会話をモデルのコンテキストウィンドウの中に収め続ける仕組み: 5つのトリガーポイントがライフサイクル全体（ターン開始前、すべてのモデル呼び出し前、すべてのモデル応答後、プロバイダのオーバーフローエラー時）を監視し、純粋関数型の4ルートルーターが最も安価な修復手段を選び（まず大きいツール結果と過大なツール呼び出し引数を切り詰め、強制されたときだけ AI 圧縮）、アンチスラッシングガードが圧縮の暴走を構造的に防ぎます。
 
-一次情報: `agent/middlewares/summarization/core.py`、`agent/middlewares/summarization/compression.py`、`agent/middlewares/summarization/overflow.py`、`agent/middlewares/summarization/summary_generation.py`、`agent/middlewares/summarization/thrash.py`、`agent/middlewares/summarization/state_aliases.py`、`agent/middlewares/summarization/plan_context.py`、`pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/llm_error_classifier.py`、`pub/func/estimate_tokens.py`、`pub/func/message/tool_output_dedup.py`、`pub/func/message/tool_output_prune.py`、`pub/func/message/target_truncation.py`、`pub/func/message/tool_args_truncate.py`、`pub/func/message/turn_utils.py`、`config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`、および 2 つの登録箇所 `agent/core.py` と `agent/tools/subagent/spawn/core.py`。本文書の行番号と定数はすべてこのコードと突き合わせて検証済みです。
+一次情報: `agent/middlewares/summarization/core.py`、`agent/middlewares/summarization/compression.py`、`agent/middlewares/summarization/overflow.py`、`agent/middlewares/summarization/summary_generation.py`、`agent/middlewares/summarization/thrash.py`、`agent/middlewares/summarization/state_aliases.py`、`agent/middlewares/summarization/plan_context.py`、`pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/llm_error_classifier.py`、`pub/func/estimate_tokens.py`、`pub/func/message/tool_output_prune.py`、`pub/func/message/target_truncation.py`、`pub/func/message/tool_args_truncate.py`、`pub/func/message/turn_utils.py`、`config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`、および 2 つの登録箇所 `agent/core.py` と `agent/tools/subagent/spawn/core.py`。本文書の行番号と定数はすべてこのコードと突き合わせて検証済みです。
 
 ## 目次
 
@@ -77,6 +77,8 @@ HumanMessage を `[User]` とラベルします — `metadata.origin == "user"` 
 検査を使うため、注入キャリアが要約の Goal や最新ユーザー要求になることは
 ありません。
 
+ツール結果は上限付きの抜粋だけを保持します。メインエージェント セッションは最大 2000 文字（1800 文字 + 切り詰めマーカー）を保持し、`:subagent:` / `:swarm:` セッションはステップ進捗が自身の todo リストにミラーされるため 1 行 80 文字の抜粋だけを保持します。`_create_summary()` と `_acreate_summary()` は `session_id` を `_serialize_for_summary` に渡します。handoff フィールドと `SummaryDoc.success_steps` / `failed_branches` は todo リストが扱わない情報なので変更しません。
+
 ## 🪙 トークン推定（トークナイザなし）
 
 `pub/func/estimate_tokens.py`（230 行）は意図的にトークナイザを使わず、決定論的に動作し、3 段階のフォールバックを持ちます:
@@ -107,7 +109,11 @@ content が**リスト**の場合はブロック単位で数え、リスト全�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保持予算（`_calculate_preserve_budget`）と overflow 予算（`_usable_budget`）がこれを使うため、明示した出力上限を超えて予約しません。未設定なら reserve は `0` で、旧式はバイト単位で不変です。
 
 ### Microcompact
-`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。トリガー：60 分のアイドル（プロセス内の完了時計）または token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
+`microcompact.py` は `_run_non_llm_strategies` の末尾で実行されます。2 つの排他トリガー（ZCode 同等）: **time_based** — 最後の assistant 完了から `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)` を超えてアイドル（タイムスタンプは session ごとに `state_register` の `SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT` に保存、モデル呼び出し成功のたびに更新、`0` で無効化）; または **token_pressure** — token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。両方該当時は時間トリガーが優先。どちらも同じクリア関数を使い、metadata で `compactable` を宣言した古いツール結果を `[Old tool result content cleared]` に置き換え、直近 5 メッセージを残し、メディア/既にクリア済みの結果を除外し、節約が 256 token 未満ならその回を破棄します。LLM 呼び出しはなく、`ToolMessage` のペアリング項目は保持します。
+
+T2 に第 2 の独立した idle エントリが追加されました。以前は `microcompact.py` の `time_based` クリアは完全なトークン圧力圧縮パイプライン内でしか動かず、セッションがアイドルでもトークンがしきい値未満の場合は事実上のデッドコードでした。新しい `_idle_microcompact` / `_aidle_microcompact` は 2 つの T2 経路にフックされます: `_before_call_dispatch` / `_abefore_call_dispatch` の末尾（トークン圧力の 4-route 判定と legacy trigger 判定の両方が戻った後。そのためしきい値超過のターンは完全な圧縮経路を通り、idle クリアが重なることはありません）と、`_CALL_GATED` 分岐（anti-thrash のクールダウンやターンあたりの上限で主動圧縮が抑制される場合）です。idle クリアは LLM を呼ばず anti-thrash の帳簿記録もしない純粋なローカル処理なので、gated 経路でも実行されます。`_CALL_SKIP` 経路は明示的なユーザースキップのため除外されます。
+
+このヘルパーは `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)` で idle を判定し、`tools_by_name=self._tools_by_name(request)`、`auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2`、`last_assistant_completed_at=<per-session stamp>` を渡して `maybe_local_microcompact` を呼びます。古い compactable なツール結果を marker に置き換えるだけで、LLM 呼び出しも要約境界の追加もありません。`saved <= 0` なら元の request を返します。`tools_by_name` の渡し方は必須です — 渡さないと `_is_compactable` がすべての結果をスキップし `saved` が常に 0 になる（no-op）ためです。成功時は `request.override(messages=updated)` を返します。system prompt と直近 5 件のメッセージはバイト単位で不変なので、marker に変わった古い結果の部分を除きプレフィックスキャッシュは維持されます。`MICROCOMPACT_IDLE_THRESHOLD_MINUTES` は `60` のまま（`0` にするとこの分岐を無効化）、`_LAST_ASSISTANT_COMPLETED_KEY` は `overflow.py` がモデル呼び出し成功のたびに `time.time()` で書き込みます。
 
 ### ユーザー主導の圧縮
 メインツール `compact_now` が `SUMMARIZATION_COMPACT_REQUESTED` を書き込みます。次のモデル呼び出しの T2 ディスパッチが trigger `USER` で 1 回圧縮し、anti-thrash を迂回して `{trigger: user_requested, phase: standalone_turn}` を記録します。ツールであり（ユーザーの要求時にモデルが呼ぶ）、クライアントの `/compact` コマンドではありません。
@@ -186,11 +192,13 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/models/test_provider_max_output.py` | 15 | provider フィールド対応、Responses 下限、8K 業務下限、未知 gateway のスキップ |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有効ウィンドウ、保持/可用予算、圧力帯、reserve クランプ |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/アイドルトリガー、直近保持、メディア/クリア済みスキップ、最小節約、キルスイッチ |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | アイドル優先、注入可能クロック、冪等な共通クリア、session 別スタンプ、モジュール状態なし |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 アイドル入口、gated 経路、LLM なし、プレフィックスキャッシュ、重ね合わせ防止 |
 | `tests/agent/tools/test_compact_now.py` | 4 | キュー用フラグ、セッションなし拒否、T2 USER ディスパッチ |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER が期待する phase+reason を導出；未知トリガーはフォールバック |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）と `_finish_forced_recovery`（T4/T5）が旧フィールドを保ち phase/reason を追加 |
 | `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` が予算を駆動；compact イベント reason=model_downshift；override 無しは context_limit |
-| `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 重複排除 / プルーン / ターゲット切り詰め / ターンユーティリティ、さらにツール引数切り詰め: 先頭+末尾形式、小さい引数のスキップ、解放量のクランプ、保護対象ツール、直近スキップ、ペアリングと無ミューテーション |
+| `tests/pub/func/message/test_pub_func_message_tools.py` | 26 | プルーン / ターゲット切り詰め / ターンユーティリティ、さらにツール引数切り詰め: 先頭+末尾形式、小さい引数のスキップ、解放量のクランプ、保護対象ツール、直近スキップ、ペアリングと無ミューテーション |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file の復元可能スライス: 元パス + 1-based 継続 offset 通知、行スキップなし、ページ番号の絶対性、汎用マーカーのバイト一致、保護 / 予算内 / フォールバック経路 |
 | `tests/config/test_num_contract.py` | 46 | 定数契約（ウォッチドッグ `CONTRACT_NAMES` が文書化済みの全ノブをカバー） |
 | `tests/pub/func/message/test_overflow_clip.py` | 21 | P1-2 純クリップ: 末尾バッチ検出、max_remove/min_keep/enabled ゲート、トークン目標、マーカー保持（P0-2 ポインタ、P2-4 通知）、no-op 冪等性、ペアリング不変量 |
@@ -204,7 +212,7 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1: 計画アクティブ判定（state/todo ソース、全完了ゲート、fail-open）、初回/更新プロンプト両経路への注入、チェーン圧縮を跨ぐノートの継承/追記/cap/クリア、latest request 逐字 + 退避ポインタ、複数メッセージ連投 |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6 つのエンドツーエンドシナリオ + 3 つのオーバーフローカウンタ回帰テスト × 2 登録順、静的フォールバック圧縮、ゼロネットワーク |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | 登録契約（テスト固定ウィンドウ）: `MAIN_LLM_MAX_TOKEN = 65 536` → トリガー閾値 `52 428`; 低トークン通過 |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | レガシー深層スイート: カットポイント/予算、FIFO 上限、フォールバック、プルーン/重複排除/ターゲット切り詰め、劣化 |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | レガシー深層スイート: カットポイント/予算、FIFO 上限、フォールバック、プルーン/ターゲット切り詰め、劣化 |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | フルグラフ密閉 e2e: 実 `create_agent` チェーン（主モデルはキャプチャスタブ、補助モデルは失敗スタブ）が静的フォールバック経路を駆動; ゼロネットワーク、ウィンドウ 32 000（縮小）、MAIN_LLM 設定欠落時はスキップ |
 | `tests/agent/middlewares/message_persistence/` | 31 | 境界 + ツール返却の増分フラッシュ: 各メッセージちょうど 1 回、境界をまたいで重複なし、永続ウォーターマークによる再起動リプレイで行数不増、同期 + 非同期フック、session_id 欠落スキップ、HITL 拒否ペアの再装着、フィルタ意味論; さらに T1/T2/T3 圧縮経路のゼロ書き込み証明と、要約ペア（両半分）のゼロ書き込み証明 |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | 圧縮時バックグラウンドレビュー ディスパッチ: memory review + skill review が compact 経路から発火、カットなし圧縮は何もディスパッチしない |

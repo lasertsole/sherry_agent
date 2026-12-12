@@ -1,7 +1,7 @@
 """Unit tests for the wrong-language-labels gate.
 
 The gate exists because the docs are authored from the Chinese spec: a UI label
-(模型配置, 继续生成) can slip into an English sentence, and Simplified-Chinese
+(Model Config, Continue generation) can slip into an English sentence, and Simplified-Chinese
 text can slip into a Japanese or Korean page, while every other gate passes (the
 parity gate compares structure, the link gate resolves targets). These tests
 prove it fails those leaks in PROSE, stays silent for everything that is not
@@ -67,7 +67,7 @@ class TestEnglishProseFindings:
 
 class TestJapaneseKoreanProseFindings:
     def test_simplified_only_characters_in_a_japanese_page_fail(self, gate: ModuleType) -> None:
-        # 这个/们 are Simplified-only; a Japanese page never uses them.
+        # 这个/们 are Simplified-only; a Japanese page never uses them.  # noqa: non-en-comment
         findings = _scan(gate, "この機能は这个です。\n", "ja")
 
         assert [f.run for f in findings] == ["这个"]
@@ -80,18 +80,18 @@ class TestJapaneseKoreanProseFindings:
         assert [f.run for f in findings] == ["设置"]
 
     def test_kanji_shared_with_japanese_is_clean(self, gate: ModuleType) -> None:
-        # 設定 / 画面 / 実行 / 保存 are Japanese shinjitai, not Simplified-only.
+        # 設定 / 画面 / 実行 / 保存 are Japanese shinjitai, not Simplified-only.  # noqa: non-en-comment
         assert _scan(gate, "設定画面で実行して保存します。\n", "ja") == []
 
     def test_shared_simplified_forms_are_clean(self, gate: ModuleType) -> None:
-        # 体/国/数/条/后/万/号 are absent from the list on purpose: they are
-        # ordinary Japanese words (体, 国, 数, 条, 皇后, 万歳, 番号).
+        # 体/国/数/条/后/万/号 are absent from the list on purpose: they are  # noqa: non-en-comment
+        # ordinary Japanese words (体, 国, 数, 条, 皇后, 万歳, 番号).  # noqa: non-en-comment
         assert _scan(gate, "体と国の数、条項、皇后、万歳、番号。\n", "ja") == []
 
     def test_a_label_built_only_from_shared_characters_is_not_detectable(
         self, gate: ModuleType
     ) -> None:
-        # The documented limit: 模型配置 is all shared characters, so a ja/ko page
+        # The documented limit: 模型配置 is all shared characters, so a ja/ko page  # noqa: non-en-comment
         # carrying it slips through. Mixed-language prose is what this catches.
         assert _scan(gate, "模型配置 パネル\n", "ja") == []
 

@@ -62,17 +62,15 @@
 - VerifyTodo（自動）：空でない計画はすべて末尾に SYSTEM [VERIFY] todo を持つ——最小件数の要件はなく、1 件の計画も検証される。
   到達しても検証を自分でインライン実行しない：
   1. 各 work todo の受け入れ条件を読む。
-  2. sessions_spawn(functional_role="reviewer") で読み取り専用 reviewer を spawn し、brief に
-     各 todo_id + 受け入れ条件 + 実行コマンドを列挙し、次の JSON 報告を要求する：
-     {"verified": bool, "results": [{"todo_id": N, "passed": bool, "evidence": "...", "suggested_fix": "..."}]}
-  3. 返された child_session_key を todo action=patch で verify todo の subagent_id に書く。
-     遷移バリアはその reviewer が終了するまで verify の完了を拒否する。
-  4. {"verified": false} のときは failed=true の todo_id だけを pending に戻し、evidence を
-     各 todo の notes に入れて修正し、再度 reviewer を実行する。通過した todo は completed の
-     まま維持し、リスト全体を書き換えない。
-  5. {"verified": true} のみが verify todo を完了できる。報告が読めない場合は reviewer を
-     再 spawn する。再 spawn の上限後は「自分で検証して verify を cancel する」降級クローズを
-     ゲートが提示する。
+  2. 自分で検証します——reviewer 子エージェントは spawn しません。完了バリアは、
+     すべての work todo が端末状態であること、Phase 1 の事実照合（handoff と evidence
+     ledger の一致）、Intent Anchor のドリフトがないことを確認します。
+  3. 検証に失敗した場合は、失敗した todo だけを evidence を付けて（notes に書いて）
+     再オープンし、修正してから再度検証します。通過した todo は completed のまま維持し、
+     リスト全体を書き換えません。
+  4. verify todo の直接 cancel は、計画全体を取り消す場合にのみ許可されます。
+     検証失敗の逃げ道として使ってはいけません。
+  5. 上記のチェックがすべて通過した場合にのみ、verify todo を completed にします。
 
 ### アンチパターン（BLOCKING）
 

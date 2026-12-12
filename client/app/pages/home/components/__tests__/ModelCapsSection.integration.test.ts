@@ -1,5 +1,5 @@
 /**
- * System Config → 模型配置: the structured-output degradation panel.
+ * System Config → Model Config: the structured-output degradation panel.
  *
  * The list is read-only from the backend's perspective; clearing a row forces
  * the next spawn to retry the default structured-output strategy. The test

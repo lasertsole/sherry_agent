@@ -52,6 +52,7 @@ def _error_payload(error: str) -> dict[str, Any]:
         },
         "tokens": {},
         "agent_config": {},
+        "runtime_trace": {},
     }
 
 
@@ -158,12 +159,16 @@ def main() -> int:
             try:
                 drive = await harness._drive(args.session_id, prompt, progress=progress)
                 tokens.update(await harness._session_tokens(args.session_id))
+                from evals.shared.runtime_trace import collect_runtime_trace
+
+                runtime_trace = await collect_runtime_trace(args.session_id)
                 final = {
                     "drive": drive,
                     "tokens": tokens,
                     "agent_config": payload,
                     "orchestration_gate": external_bench.orchestration_state(args.session_id),
                     "experience_extraction": extraction,
+                    "runtime_trace": runtime_trace,
                 }
                 # Persist immediately: a late cancellation must not lose the turn.
                 _write(output, final)

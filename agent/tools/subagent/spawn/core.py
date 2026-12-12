@@ -43,6 +43,7 @@ from ..roles import load_role_definition
 from ..registry import register_run as register_run
 from ..registry import get_run as get_run
 from ..registry import mark_run_running as mark_run_running
+from runtime.session.project_dir import current_project_dir
 from ..registry.reconciliation import resolve_run_orphan_reason
 from ..capabilities import resolve_subagent_capabilities
 from ..output_caps import resolve_child_max_output_tokens, resolve_subagent_output_caps
@@ -91,6 +92,8 @@ from .validation import (
     _resolve_functional_role,
     _check_role_containment,
     _resolve_child_tool_policy,
+    validate_writable_dirs,
+    external_writable_dirs,
 )
 from .isolation import (
     _ISOLATION_PROMPT_NOTE,
@@ -334,6 +337,15 @@ def _assemble_child_prompts(
     if persona_prompt:
         system_prompt = f"{system_prompt}\n\n## Expert Persona\n\n{persona_prompt.strip()}"
 
+    # A child is told its frozen write scope up front. The directive is derived
+    # from the run record (not from a model-supplied argument), so the prompt
+    # and the enforcement layer cannot drift apart.
+    from .system_prompt import writable_dirs_directive
+
+    writable_directive = writable_dirs_directive(run.writable_dirs)
+    if writable_directive:
+        system_prompt = f"{system_prompt}\n{writable_directive}"
+
     # Append attachment-aware and schema-constraint suffixes to the system prompt
     if attachment_prompt_suffix:
         system_prompt = f"{system_prompt}\n{attachment_prompt_suffix}"
@@ -403,6 +415,45 @@ def _stamp_taskflow_context(
         state_register_mem.set_state(child_session_key, StateKey.STEP_ID, step_id)
 
 
+def _clamp_expert_windows(
+    expert_id: str | None,
+    max_output_tokens: int | None,
+    context_window: int | None,
+) -> tuple[int | None, int | None]:
+    """Clamp an expert's window overrides to the main agent's caps.
+
+    A spawn must never hand a child a window larger than its parent's. The
+    expert override is runtime configuration, so clamp (with a warning) rather
+    than refuse the spawn — the child still runs, inside the main budget.
+    """
+    if not expert_id:
+        return max_output_tokens, context_window
+    from config.features import main_window_caps
+
+    main_context, main_output = main_window_caps()
+    if context_window is not None and main_context is not None and context_window > main_context:
+        logger.warning(
+            "Expert {} context_window={} exceeds main agent's={}; clamping to main",
+            expert_id,
+            context_window,
+            main_context,
+        )
+        context_window = main_context
+    if (
+        max_output_tokens is not None
+        and main_output is not None
+        and max_output_tokens > main_output
+    ):
+        logger.warning(
+            "Expert {} max_output={} exceeds main agent's={}; clamping to main",
+            expert_id,
+            max_output_tokens,
+            main_output,
+        )
+        max_output_tokens = main_output
+    return max_output_tokens, context_window
+
+
 def _stamp_expert_context(
     child_session_key: str,
     expert_id: str | None,
@@ -415,6 +466,10 @@ def _stamp_expert_context(
     if not expert_id:
         return
     from runtime import StateKey, state_register_mem
+
+    max_output_tokens, context_window = _clamp_expert_windows(
+        expert_id, max_output_tokens, context_window
+    )
 
     state_register_mem.set_state(child_session_key, StateKey.EXPERT_ID, expert_id)
     overrides = {
@@ -498,6 +553,71 @@ async def spawn_subagent_direct(
     return await _spawn_subagent(request)
 
 
+async def _confirm_external_writable_dirs(
+    external_dirs: list[str], requester_session_key: str
+) -> SpawnResult | None:
+    """Ask the operator before a MAIN agent grants out-of-project write access.
+
+    Reuses the HITL ``interrupt`` transport. Headless turns (an explicit empty
+    operator scope) fail closed: without anyone to answer, external access is
+    refused rather than silently granted. A missing transport / malformed reply
+    is likewise a refusal. Returns ``None`` on approval, a refusal SpawnResult
+    otherwise.
+    """
+    from agent.middlewares.humanInTheLoop.approval_scope import no_operator_in_scope
+    from agent.middlewares.humanInTheLoop.types import (
+        ActionRequest,
+        HITLRequest,
+        ReviewConfig,
+        interrupt,
+    )
+
+    shown = ", ".join(external_dirs)
+    if no_operator_in_scope():
+        return SpawnResult(
+            status="forbidden",
+            error=(
+                f"External writable_dirs ({shown}) require operator approval, but this "
+                "turn has no operator available. Re-spawn in a user-driven turn or "
+                "use directories inside the project."
+            ),
+        )
+    try:
+        action_request = ActionRequest(
+            name="sessions_spawn",
+            args={"writable_dirs": external_dirs},
+            description=(f"Allow the subagent to WRITE outside the project in: {shown}?"),
+        )
+        review_config = ReviewConfig(
+            action_name="sessions_spawn",
+            allowed_decisions=["approve", "reject"],
+        )
+        request = HITLRequest(
+            action_requests=[action_request],
+            review_configs=[review_config],
+        )
+    except Exception:  # noqa: BLE001 - schema drift must fail closed, not widen
+        return SpawnResult(status="error", error=f"Could not build approval request for {shown}")
+    try:
+        response = interrupt(request)
+    except Exception:  # noqa: BLE001 - no transport / cancelled = no approval
+        return SpawnResult(
+            status="forbidden", error=f"External writable_dirs ({shown}) were not approved"
+        )
+    decisions = dict(response or {}).get("decisions", [])
+    decision_type = ""
+    if decisions:
+        first = decisions[0]
+        decision_type = (
+            first.get("type", "") if isinstance(first, dict) else getattr(first, "type", "")
+        )
+    if decision_type not in {"approve", "approve_dir", "yolo"}:
+        return SpawnResult(
+            status="forbidden", error=f"User denied external write access to {shown}"
+        )
+    return None
+
+
 async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     """The orchestration behind :func:`spawn_subagent_direct` (one request in)."""
     task = request.task
@@ -509,6 +629,7 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     cleanup = request.cleanup
     attachments = request.attachments
     cwd = request.cwd
+    writable_dirs = request.writable_dirs or []
     completion_owner_key = request.completion_owner_key
     expects_completion_message = request.expects_completion_message
     run_timeout_seconds = request.run_timeout_seconds
@@ -543,6 +664,40 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
             requester_session_key,
         )
         return refusal
+
+    # --- Phase 2.5: writable_dirs admission gate ---
+    # The requester's frozen scope defines what a descendant may narrow. No run
+    # record for the requester = main agent (unrestricted, but external dirs
+    # need an operator confirmation below).
+    from ..registry import get_run_by_child_session_key as _get_requester_run
+
+    requester_run = _get_requester_run(requester_session_key)
+    is_main_agent = requester_run is None
+    requester_writable_dirs = (
+        list(getattr(requester_run, "writable_dirs", None) or []) if requester_run else []
+    )
+    project_root = cwd or current_project_dir(requester_session_key)
+    allowed, scope_reason = validate_writable_dirs(
+        writable_dirs, requester_writable_dirs, is_main_agent, project_root
+    )
+    if not allowed:
+        logger.warning(
+            "spawn refused: writable_dirs ({}) requester={}", scope_reason, requester_session_key
+        )
+        return SpawnResult(status="forbidden", error=scope_reason)
+
+    # A main agent may name directories outside the project. Only the FIRST
+    # layer (main → child) asks the operator; descendants were already confined
+    # to an in-scope subset above, so no prompt is needed for them.
+    if is_main_agent and writable_dirs:
+        external = external_writable_dirs(writable_dirs, project_root)
+        if external:
+            hitl_refusal = await _confirm_external_writable_dirs(external, requester_session_key)
+            if hitl_refusal is not None:
+                return hitl_refusal
+            from agent.tools.pub_base.path_utils import add_writable_dirs_allowlist
+
+            add_writable_dirs_allowlist(external, requester_session_key)
 
     normalized_task_name = normalize_subagent_task_name(task_name)
 
@@ -705,6 +860,7 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         completion_owner_session_key=ownership.completion_requester_session_key,
         spawned_by=requester_session_key,
         spawned_cwd=cwd,
+        writable_dirs=writable_dirs,
         expects_completion_message=expects_completion_message,
         wake_on_descendant_settle=True,  # auto-resume parent when child tree settles
     )

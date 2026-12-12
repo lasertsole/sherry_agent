@@ -10,6 +10,7 @@ import pytest
 from langchain_core.messages import AIMessage
 
 import agent.middlewares.summarization.background_reviews as reviews
+from agent.fork import ForkResult
 from agent.middlewares.summarization.skill_review import SkillJudgement, SkillTreeSnapshot
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -61,17 +62,14 @@ def loop_env(monkeypatch):
     judgements: list[SkillJudgement] = []
     payloads: list[str] = []
 
-    class _Agent:
-        def __init__(self, payload: str):
-            self.payload = payload
-
-        async def ainvoke(self, input, **_kwargs):
-            prompts.append(input["messages"][-1].content)
-            return {"messages": [AIMessage(content=self.payload)]}
-
-    async def _create(_system_prompt: str):
+    async def _fork(**kwargs):
         index = min(len(payloads) - 1, len(prompts))
-        return _Agent(payloads[index])
+        prompts.append(kwargs["messages"][-1].content)
+        return ForkResult(
+            session_id=str(kwargs["session_id"]),
+            result_text=payloads[index],
+            fork_mode="light",
+        )
 
     async def _judge(*_args, **_kwargs):
         return judgements.pop(0)
@@ -87,7 +85,7 @@ def loop_env(monkeypatch):
         "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
         lambda _sid: "sys",
     )
-    monkeypatch.setattr(reviews, "_create_skill_review_agent", _create)
+    monkeypatch.setattr(reviews, "fork_agent", _fork)
     monkeypatch.setattr(reviews, "judge_skill_update", _judge)
 
     # The task-level pre-check is its own unit (below); the loop tests always

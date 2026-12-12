@@ -76,7 +76,7 @@ The most critical enforcement layer: **does not rely on model self-discipline**.
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -138,17 +138,22 @@ for todo in validated:
 
 **Verify todo contract + intent drift gate** (system-owned `[VERIFY]` todo,
 MAIN-agent-only). Every non-empty plan gets exactly one verify todo, pinned to
-the tail; its completion is gated by a linked, finished reviewer and by every
-work todo already being terminal. A run that ended WITHOUT an OK verdict
-(`budget_exhausted` / `timeout` / `killed` / `error`) is surfaced as **failed**,
-not finished: its report is partial, the continuation says so, and completing
-the verify on such a run does not unlock skill extraction (an absent outcome or
-registry row stays fail-open). The reviewer's structured report
-(`{"verified": bool, "results": [...]}`) drives failed todos back open with
-evidence and a suggested fix. When the brief carries the approved plan's
-**Intent Anchor**, the reviewer additionally reports `intent_match` /
-`intent_deviations` — additive to the original schema, so legacy reviewers stay
-compatible.
+the tail; its completion requires every work todo terminal, Phase 1
+system-computed fact reconciliation (executor handoffs vs evidence ledger) to
+pass, and no plan drift. The CALLER self-verifies — no reviewer subagent is
+spawned — reports `intent_match` / `intent_deviations` in its acceptance
+report, and reopens deviating todos with evidence and a suggested fix. A run
+that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` /
+`error`) is surfaced as **failed**, not finished: its report is partial, the
+continuation says so, and completing the verify on such a run does not unlock
+skill extraction (an absent outcome or registry row stays fail-open).
+
+If `dirty_paths(...)` reports changed paths at that barrier, `_assert_transition_allowed`
+also runs a bounded `fork_agent(mode="light")` on the Gate C read-only tool face
+with `TODOLIST_INFRA["verify_fork_max_turns"] = 30` turns. Fork errors and
+ambiguous verdicts fail open; an explicit `VERIFY_FAIL` reopens only the named
+`failed_todos` and keeps verify pending. Without changed paths the caller's
+prompt-level self-check is unchanged.
 
 The machine gate in `_assert_transition_allowed` runs `plan_drifted()` BEFORE
 the verify todo may complete: the plan file must still hash to the revision the
@@ -175,7 +180,7 @@ Worker returns result
   → NOT done: any gate fails → re-dispatch or fix
 ```
 
-This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / goal_satisfaction cover the flow level.
+This is orchestrator doctrine in the prompt, not a runtime verifier: there is no `verifier.py`. The runtime gate is the evidence-based `SubagentCompletionDrainMiddleware`, which injects `[GATE] Completion blocked: verification evidence missing or failing` after a child completion; TaskFlow finish gates dag_completeness / unresolved_steps / evidence_reconciliation / evidence_reconciliation Phase 2 cover the flow level.
 
 ### E6: Delegation Routing — Todo & Subagent Linkage ★
 
@@ -232,6 +237,6 @@ Solves "model won't proactively call planning tools". Dual-mode design:
 3. E7b only runs in `before_model` (E3's `after_agent` continuation won't trigger E7b).
 4. `_is_system_directive()` filters E3/E7 injected messages (no false trigger) — E7 injections carry `metadata={"origin": "task_intent", "internal": true}`, so the store and the filter positively identify them as internal (never a real user request; excluded from session titles and from user-request extraction).
 5. E3 has backoff cooldown (limits frequency even if mis-triggered).
-6. Post-compression re-arm (clears armed flag; E1 system prompt simultaneously rebuilt).
+6. Post-compression re-arm (clears armed flag; reminder hashes reset so the live todo block is rebuilt next turn).
 
 **Files**: `agent/middlewares/task_intent/core.py` (~160 lines) + `agent/core.py` (~2 lines registration).

@@ -4,7 +4,7 @@ Three sites drive an ``async_generate``-style chunk stream and forward the
 same WS frame contract — the agent WS handler's ``_run_stream``
 (``server/trigger/ws/messages.py``), the queue executor's
 ``WsTurnExecutor._drive`` (``server/service/turn_runner.py``) and the idle
-auto-turn's ``_drive_turn`` (``server/service/auto_turn.py``):
+auto-turn's ``_drive_turn`` (``server/service/lifecycle/auto_turn.py``):
 
     consume stream → forward ``chunk`` frames (``meta`` captured aside) →
     post-stream HITL-interrupt / done detection → ``stopped`` on cancel /

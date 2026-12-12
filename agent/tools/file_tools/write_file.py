@@ -52,6 +52,7 @@ from agent.tools.pub_base import (
     note_overwrite,
     read_bytes_no_follow,
     resolve_tool_path,
+    check_writable_dir,
     safe_error_detail,
     sniff_text_encoding,
 )
@@ -205,6 +206,10 @@ class FormattedWriteFileTool(BaseTool):
         root, resolved, error = resolve_tool_path(file_path, session_id, "write file", mode="write")
         if error is not None or resolved is None or root is None:
             return error or tool_error("Could not resolve the path")
+        # Scope gate: reject writes outside the calling subagent's frozen
+        # writable_dirs BEFORE any filesystem access. Raises ToolException,
+        # which handle_tool_error=True surfaces as an actionable tool error.
+        check_writable_dir(resolved, session_id, "write file")
 
         # Take one shadow snapshot before the first write of this turn. It is
         # fail-open: a broken shadow store never blocks the write.

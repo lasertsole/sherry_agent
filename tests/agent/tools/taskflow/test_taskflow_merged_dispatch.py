@@ -463,3 +463,24 @@ async def test_create_summary_progress_budget_finish_lifecycle(isolated_db: Path
 
     finished = await _invoke(flow, action="finish", flow_id="merged-lifecycle")
     assert "TaskFlow finished" in finished
+
+
+@pytest.mark.asyncio
+async def test_merged_tool_renders_dag_tool_exception_as_readable_text():
+    """A DAG guard must be a tool-call error, never an uncaught crash."""
+    tool = _tools_by_name()["taskflow"]
+    steps = [
+        {
+            "step_id": f"s{index}",
+            "task": f"do s{index}",
+            "depends_on": [f"s{index - 1}"] if index > 1 else [],
+            "status": "ready",
+        }
+        for index in range(1, 22)
+    ]
+
+    out = await _invoke(tool, action="update_steps", flow_id="flow-merged", steps=steps)
+
+    assert "ToolException" in out
+    assert "DEPTH_TOO_DEEP" in out
+    assert "深度过深" in out

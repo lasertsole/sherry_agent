@@ -51,7 +51,7 @@ from server.service.skills.scanner import scan_skill  # noqa: F401
 from context_engine.curator import init as init_curator  # noqa: F401
 from skills.builtin.core.cron.scripts import init as init_cron  # noqa: F401
 from server.trigger import app, init as init_trigger  # noqa: F401
-from server.service import auto_turn as auto_turn_service  # noqa: F401
+from server.service.lifecycle import auto_turn as auto_turn_service  # noqa: F401
 from server.trigger.ws import messages as ws_messages  # noqa: F401
 from server.service.browser_manager import get_browser_manager  # noqa: F401
 from server.service.session.checkpoint import clean_checkpoints_at_boot  # noqa: F401

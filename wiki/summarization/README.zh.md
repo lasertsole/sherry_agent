@@ -4,7 +4,7 @@
 
 > Agent 如何让长对话保持在模型的上下文窗口之内：五个触发点覆盖整个生命周期（回合开始前、每次模型调用前、每次模型响应后、以及 provider 溢出报错时），一个纯函数式的四路路由选择最省钱的修复手段（先截断超大工具输出和超大的工具调用参数，实在不行才让 AI 压缩历史），防抖护栏保证压缩永远不会失控打转。
 
-事实来源：`agent/middlewares/summarization/core.py`、`agent/middlewares/summarization/compression.py`、`agent/middlewares/summarization/overflow.py`、`agent/middlewares/summarization/summary_generation.py`、`agent/middlewares/summarization/thrash.py`、`agent/middlewares/summarization/state_aliases.py`、`agent/middlewares/summarization/plan_context.py`、`pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/llm_error_classifier.py`、`pub/func/estimate_tokens.py`、`pub/func/message/tool_output_dedup.py`、`pub/func/message/tool_output_prune.py`、`pub/func/message/target_truncation.py`、`pub/func/message/tool_args_truncate.py`、`pub/func/message/turn_utils.py`、`config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`，外加两处注册点 `agent/core.py` 和 `agent/tools/subagent/spawn/core.py`。本文档中的每一处行号与常量都已对照这些代码逐一核实。
+事实来源：`agent/middlewares/summarization/core.py`、`agent/middlewares/summarization/compression.py`、`agent/middlewares/summarization/overflow.py`、`agent/middlewares/summarization/summary_generation.py`、`agent/middlewares/summarization/thrash.py`、`agent/middlewares/summarization/state_aliases.py`、`agent/middlewares/summarization/plan_context.py`、`pub/func/message/overflow_router.py`、`pub/func/message/tool_result_ttl.py`、`pub/func/message/llm_error_classifier.py`、`pub/func/estimate_tokens.py`、`pub/func/message/tool_output_prune.py`、`pub/func/message/target_truncation.py`、`pub/func/message/tool_args_truncate.py`、`pub/func/message/turn_utils.py`、`config/features/agent_side/summarization.py`, `agent/middlewares/summarization/microcompact.py`, `agent/tools/compact_now.py`, `models/LLMs/provider_max_output.py`，外加两处注册点 `agent/core.py` 和 `agent/tools/subagent/spawn/core.py`。本文档中的每一处行号与常量都已对照这些代码逐一核实。
 
 ## 目录
 
@@ -74,6 +74,8 @@ fail-closed 检查。保留下来的 `compress_exclude=False` reminder 标为
 静态 fallback 和 `_latest_human_eviction_ref` 使用同一个检查，所以注入载体
 永远不会成为摘要的 Goal 或最新用户请求。
 
+工具结果按上限保留摘录：主 agent 会话最多保留 2000 字符（1800 字符 + 截断标记）；`:subagent:` / `:swarm:` 会话只保留单行 80 字符摘要，因为步骤进度已镜像在其独立 todo 列表中。`_create_summary()` 与 `_acreate_summary()` 会把 `session_id` 传入 `_serialize_for_summary`；handoff 字段以及 `SummaryDoc.success_steps` / `failed_branches` 不变，因为 todo 列表不覆盖这些信息。
+
 ## 🪙 Token 估算（无分词器）
 
 `pub/func/estimate_tokens.py`（230 行）刻意不依赖分词器、完全确定，并提供三层降级：
@@ -104,7 +106,11 @@ content 为**列表**时逐块计数，绝不再 JSON 序列化整份列表：�
 `_effective_context_window()` = `ctx - min(max_output, ctx)`。保留预算（`_calculate_preserve_budget`）与 overflow 预算（`_usable_budget`）都使用它，因此显式 output 上限不会被过度占用。未配置时 reserve 为 `0`，旧公式逐字节不变。
 
 ### Microcompact
-`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。触发：空闲 60 分钟（进程内完成时钟）或 token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。它把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
+`microcompact.py` 在 `_run_non_llm_strategies` 末尾运行。两个互斥触发（对齐 ZCode）：**time_based** —— 会话距上次 assistant 完成已空闲超过 `MICROCOMPACT_IDLE_THRESHOLD_MINUTES (60)`，该时间戳按 session 存在 `state_register`（`SUMMARIZATION_LAST_ASSISTANT_COMPLETED_AT`，每次模型调用成功后写入；设为 `0` 关闭此分支）；或 **token_pressure** —— token >= `min(auto_threshold * 0.9, auto_threshold - 2000)`。两者同时满足时时间触发优先。两者共用同一清除函数：把 metadata 声明 `compactable` 的旧工具结果替换为 `[Old tool result content cleared]`，保留最近 5 条消息，跳过媒体/已清理结果，节省不足 256 token 则放弃本次。无 LLM 调用，并保留 `ToolMessage` 配对字段。
+
+T2 中新增了第二个独立入口。此前 `microcompact.py` 的 `time_based` 清理只能在完整的 token 压力压缩管道内运行，因此在会话已空闲、token 却未超阈值时，它实际上是死代码。新的 `_idle_microcompact` / `_aidle_microcompact` 挂在两条 T2 路径上：`_before_call_dispatch` / `_abefore_call_dispatch` 的末尾（在 token 压力 4-route 判断与 legacy trigger 判断都返回之后，因此超阈值回合走完整压缩、不会叠加 idle 清理），以及 `_CALL_GATED` 分支（anti-thrash 冷却或每回合上限抑制主动压缩时）。由于 idle 清理是纯本地操作、不调 LLM、也不做 anti-thrash 记账，gated 路径仍会执行；`_CALL_SKIP` 路径不执行，因为那是用户主动跳过压缩。
+
+该 helper 通过 `resolve_time_based_trigger(last_assistant_completed_at=<per-session stamp>)` 判定 idle，并以 `tools_by_name=self._tools_by_name(request)`、`auto_compact_threshold=self._calculate_preserve_budget(session_id) * 2` 与 `last_assistant_completed_at=<per-session stamp>` 调用 `maybe_local_microcompact`。它只把旧的可压缩工具结果替换为 marker —— 不调 LLM、不加摘要边界 —— 并在 `saved <= 0` 时返回原 request。必须传 `tools_by_name`：否则 `_is_compactable` 会跳过所有结果、`saved` 恒为 0（no-op）；成功时返回 `request.override(messages=updated)`。system prompt 与最近 5 条消息保持逐字节不变，因此前缀缓存除那部分变成 marker 的旧结果外依然有效。`MICROCOMPACT_IDLE_THRESHOLD_MINUTES` 仍为 `60`（设为 `0` 可禁用此分支），`_LAST_ASSISTANT_COMPLETED_KEY` 由 `overflow.py` 在每次模型调用成功后用 `time.time()` 写入。
 
 ### 用户主动压缩
 主代理工具 `compact_now` 写入 `SUMMARIZATION_COMPACT_REQUESTED`；下一次模型调用的 T2 分发以 trigger `USER` 执行一次压缩，绕过 anti-thrash，并记录 `{trigger: user_requested, phase: standalone_turn}`。它是工具（用户要求时由模型调用），不是客户端 `/compact` 命令。
@@ -183,11 +189,13 @@ session 模型 profile 可以声明 `context_window`（客户端 descriptor 中�
 | `tests/models/test_provider_max_output.py` | 15 | provider 字段映射、Responses 下限、8K 业务下限、未知 gateway 跳过 |
 | `tests/agent/middlewares/test_preserve_budget_with_output_reserve.py` | 5 | 有效窗口、保留/可用预算、压力带、reserve 截断 |
 | `tests/agent/middlewares/test_microcompact.py` | 7 | token/空闲触发、保留最近、媒体/已清理跳过、最小节省、总开关 |
+| `tests/agent/middlewares/test_microcompact_time_trigger.py` | 12 | 空闲触发优先级、可注入时钟、幂等共用清除、按 session 时间戳、无模块状态 |
+| `tests/agent/middlewares/test_idle_microcompact_entry.py` | 12 | T2 空闲入口、gated 路径、无 LLM、前缀缓存、防叠加 |
 | `tests/agent/tools/test_compact_now.py` | 4 | 排队标志、无会话拒绝、T2 USER 分发 |
 | `tests/agent/middlewares/test_phase.py` | 9 | T1-T5/USER 推导正确的 phase+reason；未知 trigger 回落 |
 | `tests/agent/middlewares/test_trajectory_phase.py` | 6 | `_finish_compact`（T1/T2/T3/USER）与 `_finish_forced_recovery`（T4/T5）事件保留旧字段并追加 phase/reason |
 | `tests/agent/middlewares/test_model_downshift.py` | 4 | session `context_window` 驱动预算；compact 事件 reason=model_downshift；无 override 保持 context_limit |
-| `tests/pub/func/message/test_pub_func_message_tools.py` | 29 | 去重 / 修剪 / 定向截断 / 回合工具，外加工具参数截断：头+尾格式、小参数跳过、释放量钳制、受保护工具、跳过最近消息、配对与无变异 |
+| `tests/pub/func/message/test_pub_func_message_tools.py` | 26 | 修剪 / 定向截断 / 回合工具，外加工具参数截断：头+尾格式、小参数跳过、释放量钳制、受保护工具、跳过最近消息、配对与无变异 |
 | `tests/pub/func/message/test_read_file_slice.py` | 12 | read_file 可找回切片：原路径 + 1-based 续读 offset 通知、不跳行、页码绝对定位、通用标记逐字节一致、受保护 / 未超预算 / 回退路径 |
 | `tests/config/test_num_contract.py` | 46 | 常量契约（看门狗 `CONTRACT_NAMES` 覆盖全部文档化旋钮） |
 | `tests/pub/func/message/test_overflow_clip.py` | 21 | P1-2 纯裁剪：尾部批次检测、max_remove/min_keep/enabled 闸门、token 目标、标记保留（P0-2 指针、P2-4 通知）、no-op 幂等、配对不变量 |
@@ -201,7 +209,7 @@ session 模型 profile 可以声明 `context_window`（客户端 descriptor 中�
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1：计划活跃判定（state/todo 来源、全完成门、fail-open）、首摘/更新两条提示词路径注入、跨链式压缩的注意事项继承/追加/cap/清空、latest request 逐字 + 驱逐指针、多消息连发 |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6 个端到端场景 + 3 个溢出计数器回归测试 × 2 种注册顺序、静态回退压缩、零网络 |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | 注册契约（测试固定窗口）：`MAIN_LLM_MAX_TOKEN = 65 536` → 触发阈值 `52 428`；低 token 直通 |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | 遗留深度套件：切点/预算、FIFO 上限、回退、修剪/去重/定向截断、退化 |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | 遗留深度套件：切点/预算、FIFO 上限、回退、修剪/定向截断、退化 |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | 全图封闭式 e2e：真实 `create_agent` 链（主模型为捕获桩、辅助模型为失败桩）驱动静态回退摘要路径；零网络，窗口 32 000（按比例缩小），缺少 MAIN_LLM 配置时跳过 |
 | `tests/agent/middlewares/message_persistence/` | 31 | 边界 + 工具返回增量落库：每条消息恰好一次、跨边界不重复、重启重放靠持久水位不增行、同步 + 异步钩子、缺 session_id 跳过、HITL 拒绝配对重挂、过滤语义；另有 T1/T2/T3 压缩路径零写库证明，以及摘要对（两条）零写库证明 |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | 压缩时后台评审派发：memory review + skill review 从 compact 路径触发；无切点压缩不派发 |

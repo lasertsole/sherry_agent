@@ -4,7 +4,7 @@
          separate controls), so they sit in their own tighter row. -->
     <div class="flex items-center gap-0.5">
       <!-- Collapsed picker for both modes: the trigger shows only the current
-           selection (开启/关闭, or 低/高/最高); clicking opens the list. Switching
+           selection (On/Off, or Low/High/Max); clicking opens the list. Switching
            is allowed at any moment — a mid-turn choice is parked (clock icon) and
            lands on the next turn.
            The brain glyph is the Button's own content (not a sibling): PrimeVue
@@ -43,7 +43,7 @@
       :aria-label="t('thinkingToggle.a11y')"
       :title="t('thinkingToggle.a11y')"
       @click="cycleMobile">
-      <i :class="['brain-icon text-sm', active ? 'text-theme-main' : 'text-gray-400']"></i>
+      <i :class="['brain-icon text-sm', active ? 'text-theme-main' : 'text-gray-400 dark:text-gray-500']"></i>
     </button>
   </div>
 </template>

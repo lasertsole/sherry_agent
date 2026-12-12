@@ -46,6 +46,42 @@ class TestRoleSpecificPrompt:
         assert "## Role Instructions" not in prompt
 
 
+class TestTaskTrackingGuidance:
+    """Every built-in child role gets the todo checklist guidance by default."""
+
+    @pytest.mark.parametrize(
+        "role",
+        [
+            FunctionalRole.GENERAL,
+            FunctionalRole.EXECUTOR,
+            FunctionalRole.RESEARCHER,
+            FunctionalRole.LIBRARIAN,
+        ],
+    )
+    def test_all_roles_get_task_tracking(self, role):
+        prompt = build_subagent_system_prompt(
+            SubagentSessionRole.LEAF, "Do X", functional_role=role
+        )
+        assert "## Task Tracking" in prompt
+        assert "use the `todo` tool to create a checklist" in prompt
+        assert "survives context compression" in prompt
+        assert "read your todo list to recover what remains" in prompt
+        assert "For simple single-step tasks" in prompt
+
+    def test_guidance_sits_after_task_and_before_rules(self):
+        prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X")
+        assert (
+            prompt.index("## Your Task")
+            < prompt.index("## Task Tracking")
+            < prompt.index("## Rules")
+        )
+
+    def test_guidance_can_be_suppressed_for_a_tool_denied_child(self):
+        prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X", has_todo_tool=False)
+        assert "## Task Tracking" not in prompt
+        assert "todo" not in prompt
+
+
 class TestResearchRoleSpawning:
     """Non-leaf research roles get spawn guidance; leaves get neither section nor tool."""
 

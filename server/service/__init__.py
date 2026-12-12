@@ -1,4 +1,4 @@
-from .heartbeat import (
+from .lifecycle.heartbeat import (
     process_heartbeat_task as process_heartbeat_task,
     process_heartbeat_notify as process_heartbeat_notify,
     read_heartbeat_file as read_heartbeat_file,
@@ -47,4 +47,7 @@ from server.service.config.network import (
     read_network_config as read_network_config,
     write_network_config as write_network_config,
 )
-from .memory import read_memory_files as read_memory_files, write_memory_files as write_memory_files
+from .memory.files import (
+    read_memory_files as read_memory_files,
+    write_memory_files as write_memory_files,
+)

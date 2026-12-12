@@ -1,0 +1,87 @@
+# FSM coverage ratchet: semantic state/transition/pair coverage may only increase.
+#
+# pytest-cov / V8 coverage measure executed code, not `(from, to)` paths, so the
+# matrix suites emit structured shards in temp/fsm-coverage. This workflow runs
+# the backend groups in isolated processes to avoid conftest collisions, adds
+# the frontend matrix, then aggregates the shards and checks the baseline via
+# scripts/checks/check_fsm_coverage.py.
+
+name: FSM coverage ratchet
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: fsm-coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ratchet:
+    name: FSM matrix coverage may only increase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Prepare FSM coverage shards
+        run: rm -rf temp/fsm-coverage && mkdir -p temp/fsm-coverage
+
+      - name: Run backend tool FSM matrix suites
+        run: >
+          uv run --no-sync pytest -q -m fsm
+          tests/agent/tools/taskflow/test_step_status_matrix.py
+          tests/agent/tools/taskflow/test_flow_status_matrix.py
+          tests/agent/tools/todolist/test_state_transition_matrix.py
+          tests/agent/tools/subagent/test_delivery_status_matrix.py
+          tests/agent/tools/subagent/test_settle_wake_matrix.py
+          tests/agent/tools/subagent/test_pending_injection_matrix.py
+          tests/agent/tools/subagent/test_execution_status_matrix.py
+          tests/agent/tools/subagent/test_swarm_status_matrix.py
+          tests/checks/test_check_fsm_coverage.py
+
+      - name: Run backend secondary FSM matrix suite
+        run: uv run --no-sync pytest -q -m fsm tests/test_fsm_secondary_matrix.py
+
+      - name: Run backend server FSM matrix suite
+        run: uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matrix.py
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend FSM matrix suites
+        working-directory: client
+        run: pnpm run test:fsm
+
+      - name: Ratchet FSM coverage
+        run: uv run --no-sync python scripts/checks/check_fsm_coverage.py

@@ -1,5 +1,5 @@
 <template>
-  <!-- The 预设角色 → 高级 tab body: one shared component for both entries.
+  <!-- The Preset Roles → Advanced tab body: one shared component for both entries.
        scope="global" edits the app-wide sherry.jsonc values (applies at once);
        scope="session" edits this session's overrides (parked until the next
        turn), with flow replay compilation read-only because it is a global
@@ -19,7 +19,7 @@
       {{ loadError }}
     </p>
     <template v-else>
-      <div class="flex items-start gap-1 text-gray-400">
+      <div class="flex items-start gap-1 text-gray-400 dark:text-gray-500">
         <i class="pi pi-info-circle mt-0.5 shrink-0" />
         <span data-test="extraction-scope-hint">
           {{ scope === 'session' ? t('advanced.sessionHint') : t('advanced.globalHint') }}
@@ -31,10 +31,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t('advanced.skillExtraction.name') }}</span>
-          <span class="text-gray-400">{{ t('advanced.skillExtraction.description') }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t('advanced.skillExtraction.description') }}</span>
           <span
             v-if="scope === 'session'"
-            class="text-[11px] text-gray-400">
+            class="text-[11px] text-gray-400 dark:text-gray-500">
             {{ overridden('skill_extraction_enabled') ? t('advanced.overridden') : t('advanced.inherited') }}
           </span>
         </div>
@@ -51,10 +51,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t('advanced.flowExtraction.name') }}</span>
-          <span class="text-gray-400">{{ t('advanced.flowExtraction.description') }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t('advanced.flowExtraction.description') }}</span>
           <span
             v-if="scope === 'session'"
-            class="flex items-center gap-1 text-[11px] text-gray-400"
+            class="flex items-center gap-1 text-[11px] text-gray-400 dark:text-gray-500"
             data-test="extraction-flow-global-only">
             <i class="pi pi-lock text-[10px]" />
             {{ t('advanced.flowExtraction.globalOnly') }}
@@ -80,10 +80,10 @@
         class="flex items-start justify-between gap-3 rounded-lg border border-solid border-gray-light px-3 py-2 dark:border-[#555]">
         <div class="flex min-w-0 flex-col gap-1">
           <span class="text-sm font-medium text-theme-main">{{ t(`advanced.${field.i18n}.name`) }}</span>
-          <span class="text-gray-400">{{ t(`advanced.${field.i18n}.description`) }}</span>
+          <span class="text-gray-400 dark:text-gray-500">{{ t(`advanced.${field.i18n}.description`) }}</span>
           <span
             v-if="scope === 'session'"
-            class="text-[11px] text-gray-400">
+            class="text-[11px] text-gray-400 dark:text-gray-500">
             {{
               overridden(field.key)
                 ? t('advanced.overridden')
@@ -94,7 +94,7 @@
         <input
           v-model.number="draft[field.draft]"
           type="number"
-          :min="bounds.min_iterations"
+          :min="field.key === 'iteration_budget_main' ? bounds.min_iterations_main : bounds.min_iterations_sub"
           :max="bounds.max_iterations"
           step="1"
           :disabled="saving"
@@ -181,12 +181,19 @@ const loading = ref(true);
 const saving = ref(false);
 const loadError = ref('');
 const state = ref<ExtractionState | null>(null);
-const draft = ref<Draft>({ skill: true, flow: true, main: 180, sub: 90 });
+const draft = ref<Draft>({ skill: true, flow: true, main: 180, sub: 120 });
 
 /** The effective flow value a session shows read-only (parent + global applied). */
 const effectiveFlow = computed<boolean>(() => state.value?.effective.flow_extraction_enabled === true);
 
-const bounds = computed<ExtractionBounds>(() => state.value?.bounds ?? { min_iterations: 1, max_iterations: 1000 });
+const bounds = computed<ExtractionBounds>(
+  () =>
+    state.value?.bounds ?? {
+      min_iterations_main: 180,
+      min_iterations_sub: 120,
+      max_iterations: 1000
+    }
+);
 
 /**
  * The global value a session-scoped field inherits (for the inline hint).
@@ -220,8 +227,12 @@ const hasOverrides = computed<boolean>(() => {
 const validationError = computed<string>(() => {
   const main = Number(draft.value.main);
   const sub = Number(draft.value.sub);
-  const { min_iterations: min, max_iterations: max } = bounds.value;
-  for (const value of [main, sub]) {
+  const { min_iterations_main: mainFloor, min_iterations_sub: subFloor, max_iterations: max } = bounds.value;
+  const budgets: Array<[number, number]> = [
+    [main, mainFloor],
+    [sub, subFloor]
+  ];
+  for (const [value, min] of budgets) {
     if (!Number.isInteger(value) || value < min || value > max) {
       return t('advanced.invalidBudget', { min, max });
     }

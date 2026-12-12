@@ -43,7 +43,7 @@
 承認はステータスを `ready` に変えるだけではありません。`exit_plan_mode` は計画の `## Goal` / `## Scope`（`Must-have`、`Must-NOT-have`）/ `accept:` 項目をコンパクトな**インテントアンカー**に解析し、`StateKey.PLAN_INTENT_ANCHOR` としてセッション状態レジスタに二重書きします。アンカーはモデルと検証器が照合できる計画の意図であり、承認リビジョン（`sha256(plan)[:16]`）にハッシュで結び付いています。
 
 * **搭載場所** — `workspace/prompt_builder.py::_build_todo_block` がアンカーを毎ターンの todo リマインダー先頭に描画します。作業計画と一緒にモデルへ届き、圧縮後も残り、ブロック全体（todo 単位ではなく）でハッシュ重複排除されます。システムプロンプトには**含まれない**ため、provider のプレフィックスキャッシュには影響しません。
-* **チェック主体** — verify ゲート（[todolist enforcement](../long-running-tasks/todolist/enforcement/README.md) 参照）が reviewer にアンカーとの照合を求め、レポートに `intent_match` / `intent_deviations` を追加します。verify todo 完了前に `plan_drifted()` が計画ファイルを再ハッシュし、承認後に replan なしで変更されていれば完了を拒否し、`enter_plan_mode(replan=True)` を要求します。
+* **チェック主体** — verify ゲート（[todolist enforcement](../long-running-tasks/todolist/enforcement/README.md) 参照）は呼び出し側にアンカーとの照合と `intent_match` / `intent_deviations` の報告を求め、システムの Phase 1 事実照合が handoff と evidence ledger を対照します。verify todo 完了前に `plan_drifted()` が計画ファイルを再ハッシュし、承認後に replan なしで変更されていれば完了を拒否し、`enter_plan_mode(replan=True)` を要求します。
 * **制御された修正** — `amend_intent(goal, reason)` でモデルは誤読した目標を直接修正できます（reason は必須で監査記録に残る）。HITL や reviewer の再確認は不要です。`revision` / `source_ref` は不変なので、修正後の意図が計画ドリフトと誤認されることはありません。
 * **ライフサイクル** — アンカーは**1 つの** todo リストに属します。そのリストがクリアされるか、すべての todo が `completed`/`cancelled` になると、todo サービスがアンカーを消去し、古い意図が次のタスクに漏れるのを防ぎます。verify todo を含むいずれかの todo がアクティブな間はアンカーは保持されます。
 

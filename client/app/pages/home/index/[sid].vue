@@ -116,7 +116,7 @@
             </Transition>
             <!-- Queue list: one row per message the backend has enqueued for this busy session
               (browser WS mode). Each row shows its position, its text (editable before delivery),
-              立刻 (interrupt the running turn and deliver this one next) and cancel. Hidden while a
+              now (interrupt the running turn and deliver this one next) and cancel. Hidden while a
               HITL decision occupies the input slot — a decision is what unblocks the session. -->
             <Transition name="reconn-fade">
               <QueuedMessageBar

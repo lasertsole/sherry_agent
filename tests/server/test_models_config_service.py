@@ -1,7 +1,7 @@
 """Unit tests for ``server/service/models/config.py`` — the ``.models`` file.
 
 The model configuration left ``.env`` for its own gitignored JSON5 file; the
-service answers the same grouped shape GET /env uses (so the 模型配置 tab renders
+service answers the same grouped shape GET /env uses (so the Model Config tab renders
 it unchanged) and writes line-wise, preserving comments and the 200K floor.
 """
 

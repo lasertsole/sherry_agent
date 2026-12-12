@@ -19,7 +19,7 @@
 |---|---|---|
 | **텍스트 데스 루프** (모델 호출 1회) | 같은 문장 / 같은 문자열이 영원히 스트리밍됨 | 모델 패밀리별 샘플링 페널티 (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (워커) + `RepetitionGuardWrapper` (메인 에이전트 스트림) |
 | **도구 병리 루프** (턴 1회) | 같은 실패 도구 호출, 핑퐁 쌍, 인자 갱신 | `ToolGuardrails`: 5가지 병리 → WARN → BLOCK → HALT, 복구 모드 포함 |
-| **무한 턴** | 모델 호출이 끝나지 않음 | `IterationBudget` (메인 180 / executor 90 / 기타 워커 60, 모델 호출만 — 도구 결과는 무료) |
+| **무한 턴** | 모델 호출이 끝나지 않음 | `IterationBudget` (메인 180 / executor 120 / 기타 워커 90, 모델 호출만 — 도구 결과는 무료) |
 | **잘림 재시도 나선** | `max_tokens`로 잘린 도구 호출이 쓰레기 인수로 실행 → 오류 → 모델이 재발행하며 반복을 태움 | `MaxTokensBoostMiddleware`: 미들웨어 내 유한 재호출(3회 재시도, 부스트 상한, 예산 +0) |
 | **오버플로 재시도 나선** | 과대한 컨텍스트가 거부됨 → 압축 실행 → 압축된 컨텍스트도 여전히 오버플로 → 프로바이더가 다시 오류 | `Summarization`: LLM 없는 오버플로 테일 클립을 먼저, 그다음 기존 라우트, 마지막으로 강제 복구 |
 | **멈춘 턴** | 수 분간 진행 없음 (도구 행, 끼인 루프) | `HeartbeatStaleness` 와치독 → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@
 
 ### 턴 수준: `IterationBudget`
 
-턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 180, executor 서브에이전트는 90, 그 외 워커 에이전트는 60 (기본값 50). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다.
+턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 180, executor 서브에이전트는 120, 그 외 워커 에이전트는 90 (기본값 50; 메인/서브 상한은 각각 180/120 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다.
 
 ### 턴 수준: `ExecutionAdvisorGate`(메인 에이전트 전용)
 
@@ -213,17 +213,17 @@
 
 ## 🚦 완료 게이트: 유계 재시도와 검증된 완료
 
-루프는 *너무 이른 완료*나 *상한 없는 재시도*에서도 생깁니다. 네 개의 품질 게이트가 그 틈을 메우며 TaskFlow와 서브에이전트 수명주기에 올라탑니다. 모두 fail-open이라 판정기 부재나 읽을 수 없는 프로브가 진행을 막지 않습니다.
+루프는 *너무 이른 완료*나 *상한 없는 재시도*에서도 생깁니다. 네 개의 품질 게이트가 그 틈을 메우며 TaskFlow와 서브에이전트 수명주기에 올라탑니다. 판정기 모델 장애는 내부에서 `done`으로 페일오픈하지만, TaskFlow 단계 게이트의 누락 / `continue` / `drifted` 판정은 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`)를 따르므로 실제 부정 결과는 진행을 막습니다.
 
-### 단계 수준: `StepJudge` + 유계 재시도
+### 단계 수준: CompletionJudge + 유계 재시도
 
-`agent/tools/taskflow/step_judge.py`는 온도 0의 보조 LLM 판정기로, 디스패치된 단계의 결과를 `validation_criteria`에 비추어 심사하고 `pass` / `retry` / `block`을 반환합니다. 단계가 기준을 가질 때(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)만 작동하므로 평범한 단계가 판정 호출 비용을 치르지 않습니다.
+독립적인 단계 단위 LLM 판정기(`agent/tools/taskflow/step_judge.py`)는 삭제되었습니다. CompletionJudge가 이제 모든 서브에이전트의 통합 완료 게이트입니다: 먼저 결정적 handoff 사실 확인(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `failed_branches` vs trajectory 도구 인자, `expected_evidence_chain` 커버리지, `allowed_paths` 경계(`project_root` 외부 terminal 쓰기 참고 정보 포함))를 수행한 뒤 temperature 0 보조 LLM이 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 기준이 있는 단계(`taskflow(action="run_task")` 또는 `taskflow(action="resume")`가 설정)에만 작동하며 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다.
 
-- `retry`는 공유 `_retry` 시임을 통해 단계를 재디스패치하며, 단계 자체의 `retry_count` 예산(`STEP_JUDGE["max_retries"]`, 기본 2)을 재사용하고 판정기의 지침을 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 대체 작업에 주입합니다. 예산이 소진되면 단계는 `blocked`가 됩니다.
-- `block`은 판정기의 이유와 함께 단계를 `blocked`로 표시합니다.
-- Fail-open: 모델 오류, 파싱 불가 응답은 `pass`로 저하됩니다.
+- `failed`는 공유 `_retry` 시임으로 단계를 재디스패치하고 `with_judge_feedback`(`## Previous Attempt Feedback`)으로 판정기 피드백을 주입합니다. 단계의 `retry_count`가 `COMPLETION_JUDGE["max_retries"]`(기본 2) 미만인 동안만 계속됩니다.
+- 누락 / `continue` / `drifted` 판정은 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`; `pass`는 구버전 페일오픈)를 따라 판정기의 이유와 함께 단계를 차단합니다.
+- 모델 오류나 파싱 불가 응답은 판정기 내부에서 `done`으로 페일오픈합니다. CompletionJudge는 증거 원장을 소비하지 않습니다(Gate C가 대조합니다).
 
-`STEP_JUDGE`: `max_retries=2`, `max_result_chars=8000`, `evidence_aware=True`.
+`COMPLETION_JUDGE`: `enabled=True`, `goal_max_turns=5`, `fact_check=True`, `max_retries=2`, `max_result_chars=8000`, `on_judge_error="block"`.
 
 ### 서브에이전트 수준: 완료 판정기 + goal loop 예산
 
@@ -245,7 +245,7 @@
 | **B — 차단 없음** | 어떤 단계도 `blocked`가 아님 | `step(s) are blocked` |
 | **C — 흐름 증거** | 흐름 증거에 `FAIL`도 `[stale]` 행도 없음 | `failing verification evidence` / `stale evidence` |
 
-모든 게이트는 fail-open입니다: 읽을 수 없는 원장은 완료를 막지 않고 통과시킵니다. 옵트인 네 번째 검사 **goal_satisfaction**는 수집된 결과가 흐름의 `description`을 충족하는지 보조 모델에 묻습니다——흐름의 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만 실행되며, 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
+포크, 회귀 재실행, 목표 판정은 fail-open입니다: 포크／모델 오류나 명시적 PASS/FAIL이 없는 판정은 완료를 막지 않고 통과시킵니다. Phase 1의 증거 **읽기**는 예외로, 읽을 수 없는 collector는 `evidence_unavailable`로 기록되며 완료를 거부합니다. 옵트인 네 번째 검사 **evidence_reconciliation Phase 2**는 유계 읽기 전용 라이트 포크(호출자의 system prompt를 검증 부록과 함께 상속, `EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10)로 수집 결과가 흐름의 `description`을 충족하는지 확인합니다; `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 또는 구형 `GOAL_MET:` / `GOAL_NOT_MET:` 한 줄을 받으며, 흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행되고 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
 
 ### 파이프라인 수준: 완료 drain 프로그램 게이트
 
@@ -256,21 +256,19 @@
 비어 있지 않은 모든 계획은 끝에 SYSTEM `[VERIFY]` todo를 가진다——최소 작업 항목
 수는 없으며, 1개짜리 계획도 검증된다(`metadata.kind="verify"`, 항상 마지막,
 priority high). todolist service가 각 변경(`replace`/`add`/`patch`/`remove`) 후
-유지한다: 마지막을 보장하고, work todo가 하나도 남지 않았을 때만 제거하며 reviewer를
-kill하고, `:subagent:`/`:swarm:` 세션에는 삽입하지 않는다. 모델은 위조할 수 없다——도구 schema에 `metadata`가 없고, store는
+유지한다: 마지막을 보장하고, work todo가 하나도 남지 않았을 때만 제거하며,
+`:subagent:`/`:swarm:` 세션에는 삽입하지 않는다. 모델은 위조할 수 없다——도구 schema에 `metadata`가 없고, store는
 시스템 전용 인자로만 그 컬럼을 쓰며, `replace`에 복사된 템플릿 줄은 정확히
 제거한다. 증거는 모델이 쓸 수 있는 `notes` 필드에 들어간다.
 
-메인은 읽기 전용 `reviewer`를 spawn하고 `child_session_key`를 `subagent_id`에
-patch한 뒤 기다린다. 전환 배리어는 reviewer 종료와 모든 work todo의 종국을
-요구하며, 직접 cancel은 reviewer 예산 소진이나 계획 전체 cancel일 때만 허용한다.
-`PlanContinuationEnforcer`는 "verify pending + reviewer running"을 대기로 보고
-(주입하지 않고 완료 통지로 재개), reviewer가 끝났거나 registry가 종국이면 보고서
-읽기를 구동하며, `TODOLIST_INFRA["max_verify_respawns"]`(2)회 재spawn 후
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]`를 주입해 "직접 검증하고 verify를
-cancel(미검증으로 기록)"하는 저하 경로를 제공한다. 실패 보고는 지목된 todo_id만
-증거와 함께 다시 열고, 통과한 todo는 completed로 유지한다. cancelled verify는
-skill 추출을 막는다(`_detect_todo_all_complete`).
+verify todo의 인수 검증은 호출자가 **직접** 수행한다. 이 todo에 reviewer 서브에이전트는 spawn되지도 않고 대기되지도 않는다. 완료 관문은 모든 work todo가 종국인 것, Phase 1 사실 대조로 실행 에이전트 handoff와 evidence ledger가 대조된 것(확인된 모순은 완료를 차단), Intent Anchor(목표/필수/금지)가 이탈하지 않은 것을 요구한다. 직접 cancel은 계획 전체가 취소된 경우에만 허용된다. verify 전용 턴에서는 `PlanContinuationEnforcer`가 자체 검증 지시를 주입해 호출자에게 각 인수 검사 실행, `intent_match` + `intent_deviations` 보고, 실패하거나 이탈한 todo의 증거 첨부 재오픈을 요구한다——재spawn 예산도 "reviewer 없음" 탈출 지시도 없다. 진행 중인 TaskFlow 단계 자식은 `TODOLIST_INFRA["verify_settle_wait_s"]` 동안 안정되기를 기다린다(완료를 차단하지 않으며, 아직 안정되지 않았으면 경고를 주입). 인수 실패는 호출자가 해당 todo를 다시 열어 되돌린다. 통과한 todo는 completed로 유지된다. cancelled verify는 여전히 skill 추출을 막는다(`_detect_todo_all_complete`).
+
+이 관문에서 `dirty_paths(...)`가 변경 경로를 보고하면 `_assert_transition_allowed`는
+Gate C의 읽기 전용 도구 면으로 유계 `fork_agent(mode="light")`를 추가 실행하며,
+예산은 `TODOLIST_INFRA["verify_fork_max_turns"] = 30`회입니다. 오류나 불명확한
+verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정된 todo만
+다시 열며 verify는 pending으로 유지됩니다. 변경이 없으면 호출자의 프롬프트 수준
+자체 검증은 그대로입니다.
 
 ## 📊 우선순위 매트릭스
 
@@ -292,7 +290,7 @@ skill 추출을 막는다(`_detect_todo_all_complete`).
 
 ## 🛠️ 설정과 사용법
 
-- **모든 임계값은 코드 기본값입니다** (dataclass / 생성자 파라미터); 환경 변수는 의도적으로 두지 않았습니다. 특히 `config/schema.py`의 `max_tool_iterations = 40`은 미들웨어가 소비하지 *않고*(예산은 명시적으로 전달됨: 180 / 90 / 60), `HeartbeatConfig.interval_s = 1800`은 하트비트 서비스 기본값과 일치하지만 서비스는 기본값으로 생성됩니다.
+- **모든 임계값은 코드 기본값입니다** (dataclass / 생성자 파라미터); 환경 변수는 의도적으로 두지 않았습니다. 특히 `config/schema.py`의 `max_tool_iterations = 40`은 미들웨어가 소비하지 *않고*(예산은 명시적으로 전달됨: 메인 180 / executor 120 / 기타 워커 90), `HeartbeatConfig.interval_s = 1800`은 하트비트 서비스 기본값과 일치하지만 서비스는 기본값으로 생성됩니다.
 - `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` 기본 5)는 현재 **문서 전용**입니다: 이를 소비하는 코드가 없습니다. 실제로 활성인 도구별 상한은 상수입니다(웹 검색 15s, 터미널과 python REPL은 동일한 120s 기본값 공유). 이것을 루프 경계로 삼지 마세요.
 - 워커는 미들웨어로 `OutputRepetitionGuard`를 받고; 메인 에이전트는 `RepetitionGuardWrapper`로 래핑됩니다(미들웨어 훅은 원시 스트림 청크를 볼 수 없음).
 - `MaxTokensBoostMiddleware`는 환경 변수 노브를 가진 유일한 가드입니다: `MAIN_LLM_OUTPUT_MAX_TOKEN`(기본 8192)이 임포트 시 읽혀 부스트 base가 됩니다; 상한(32768)과 재시도 횟수(3)는 코드 상수입니다.

@@ -221,6 +221,7 @@ class TestMessagesMode:
         starts = [f for f in frames if f["type"] == "tool_start"]
         assert len(starts) == 1  # repeat_flag suppresses duplicate tool starts
         assert starts[0]["content"] == "bash"
+        assert starts[0]["tool_id"] == "t1"  # start/result share the trajectory upsert key
         assert starts[0]["args"] == {}  # tool_start fires on the first (empty-args) chunk
         # the streamed fragments accumulated into the stash by tool_result time
         results = [f for f in frames if f["type"] == "tool_result"]

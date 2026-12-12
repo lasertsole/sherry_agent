@@ -119,11 +119,11 @@ The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock an
      idempotent). The existing sweepers stay in place as the fallback.
 
      Spawns are ROLE-CONTAINED: a specialized child (researcher / executor /
-     reviewer / librarian) may only spawn roles on its allow-list
+     librarian) may only spawn roles on its allow-list
      (`SPAWN_ALLOWED_CHILD_ROLES`, types/functional_role.py) — its own role,
      plus, for an executor, the READ-ONLY researcher / librarian, and the two
-     research roles for each other. An absent entry means same-role only
-     (reviewer), MAIN and general stay unrestricted, and the allow-list only
+     research roles for each other. An absent entry means same-role only,
+     MAIN and general stay unrestricted, and the allow-list only
      ever adds read-only roles — that single-hop rule is what keeps multi-hop
      safe (a write role reaches only write roles), so a read-only researcher
      still cannot hire a write-capable executor. The refusal names the allowed
@@ -160,6 +160,7 @@ External callers must go through `agent/tools/subagent/__init__.py`: `spawn_suba
 
 ## Onboarding — invariants
 
+- Every built-in child prompt carries `## Task Tracking` after `## Your Task`: 2+ step work uses the session-local `todo` list, which survives compaction because it lives in SQLite; `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller. The live todo reminder itself remains main-only (`DynamicReminderMiddleware` / `PlanContinuationEnforcer` are not in the child profile).
 - The spawn timeout is a SUBTREE budget: a descendant is capped by its parent's remaining wall clock, with a 1 s fail-fast floor. A depth ladder triples the default per level above the leaf.
 - A parent ending non-OK cascade-kills live descendants; no live child may remain to occupy a SUBAGENT lane.
 - Role containment only ever adds READ-ONLY roles (researcher/librarian) to an executor's allow-list; a write role can never reach a write role through two hops.

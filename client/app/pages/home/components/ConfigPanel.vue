@@ -63,7 +63,7 @@
             </div>
             <div
               v-else
-              class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400"
+              class="w-full rounded-lg border border-dashed border-gray-300 dark:border-gray-600 flex items-center justify-center text-gray-400 dark:text-gray-500"
               :style="{ aspectRatio: String(backgroundAspect) }">
               <i class="pi pi-image mr-2" />
               <span class="text-sm">{{ t('config.background.title') }}</span>
@@ -80,7 +80,7 @@
                 <!-- filelabel shows the browser-native "No file chosen" when no file is selected by default;
                        replaced with localized text: file selected → show the file name; background already set → prompt that a background exists; otherwise → prompt to choose an image -->
                 <template #filelabel="{ files }">
-                  <span class="text-xs text-gray-400">
+                  <span class="text-xs text-gray-400 dark:text-gray-500">
                     {{ fileLabelText(Array.isArray(files) ? files : []) }}
                   </span>
                 </template>
@@ -93,7 +93,7 @@
               class="flex flex-col gap-2">
               <label class="text-sm font-medium text-[#111827] dark:text-[#E5E7EB]">
                 {{ t('config.background.opacity') }}
-                <span class="ml-1 text-xs text-gray-400">({{ backgroundOpacityValue }})</span>
+                <span class="ml-1 text-xs text-gray-400 dark:text-gray-500">({{ backgroundOpacityValue }})</span>
               </label>
               <Slider
                 v-model="backgroundOpacityValue"
@@ -101,7 +101,7 @@
                 :max="100"
                 :step="5"
                 class="w-full" />
-              <p class="m-0 text-xs text-gray-400">
+              <p class="m-0 text-xs text-gray-400 dark:text-gray-500">
                 {{ t('config.background.opacityHint') }}
               </p>
             </div>
@@ -119,6 +119,24 @@
               {{ t('config.env.restartHint') }}
             </p>
 
+            <!-- TAVILY_/SEARXNG_ keys are withheld from this tab by the backend:
+                 keep a permanent pointer to the one editing surface instead of
+                 waiting for empty groups that can never appear here. -->
+            <div
+              class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-solid border-sky-100 bg-sky-50/60 px-3 py-2 dark:border-sky-900/50 dark:bg-sky-950/30"
+              data-test="config-search-provider-hint">
+              <p class="m-0 text-xs leading-relaxed text-sky-800 dark:text-sky-300">
+                {{ t('config.env.searchConfigHint') }}
+              </p>
+              <Button
+                :label="t('config.env.openWebSearchPanel')"
+                icon="pi pi-arrow-right"
+                size="small"
+                text
+                data-test="config-open-web-search"
+                @click="openWebSearchPanel" />
+            </div>
+
             <!-- Optional code-intel embedder: OFF until the operator downloads it here. -->
             <div
               class="flex flex-col gap-2 rounded-lg border border-gray-100 dark:border-gray-800 p-3"
@@ -131,7 +149,7 @@
                   <p class="m-0 mt-1 text-xs text-gray-500 dark:text-gray-400">
                     {{ t('config.codeEmbedder.hint') }}
                   </p>
-                  <p class="m-0 mt-1 text-xs text-gray-400">
+                  <p class="m-0 mt-1 text-xs text-gray-400 dark:text-gray-500">
                     {{ codeEmbedder?.profile ?? 'jina-embeddings-v2-base-code' }} ·
                     {{ formatCodeEmbedderSize(codeEmbedder?.size_bytes ?? 641517466) }} ·
                     {{ codeEmbedder?.license ?? 'Apache-2.0' }}
@@ -170,7 +188,7 @@
                     class="h-full rounded-full bg-sky-500 transition-[width] duration-300"
                     :style="{ width: `${codeEmbedder?.percent ?? 0}%` }" />
                 </div>
-                <p class="m-0 text-[11px] text-gray-400">
+                <p class="m-0 text-[11px] text-gray-400 dark:text-gray-500">
                   {{ codeEmbedder?.percent ?? 0 }}% ·
                   {{ formatCodeEmbedderSize(codeEmbedder?.downloaded_bytes ?? 0) }} /
                   {{ formatCodeEmbedderSize(codeEmbedder?.total_bytes ?? 0) }}
@@ -205,7 +223,7 @@
             </div>
 
             <template v-else-if="modelTabGroups.length === 0">
-              <p class="m-0 text-sm text-gray-400">{{ t('config.env.noModelGroups') }}</p>
+              <p class="m-0 text-sm text-gray-400 dark:text-gray-500">{{ t('config.env.noModelGroups') }}</p>
             </template>
 
             <template v-else>
@@ -252,7 +270,7 @@
                       spellcheck="false" />
                   </div>
                   <!-- Non-model keys save on their own (the model groups carry
-                         their own 保存/应用 inside the panel). -->
+                         their own Save/Apply inside the panel). -->
                   <div class="mt-1 flex justify-start">
                     <Button
                       :label="t('config.save')"
@@ -320,7 +338,7 @@
                   <span class="text-xs font-medium text-gray-700 dark:text-gray-200">
                     {{ sherryEntryLabel(entry.key) }}
                   </span>
-                  <span class="font-mono text-[0.65rem] text-gray-400">{{ entry.key }}</span>
+                  <span class="font-mono text-[0.65rem] text-gray-400 dark:text-gray-500">{{ entry.key }}</span>
                 </div>
                 <span
                   v-if="sherryEntryHint(entry.key)"
@@ -424,8 +442,8 @@
     <!-- Footer: pinned to the panel's bottom-right (the tab body above it is what
          scrolls), and only the background / sherry tabs use it — every env item
          saves or applies on its own inside its own group card and the language
-         list applies on click. (角色配置 moved to the 预设 panel together with
-         the persona presets; Token 预算 became a session tab opened from the
+         list applies on click. (Role Config moved to the preset panel together with
+         the persona presets; Token Budget became a session tab opened from the
          context ring, because the cap is per conversation; the memory limits
          moved into the Memory panel.)
          Keyed by the tab VALUE, not its index: every tab here owns its own save
@@ -477,12 +495,19 @@ import SafetyFilterPanel from './SafetyFilterPanel.vue';
 import LspConfigSection from './LspConfigSection.vue';
 import type { SherryEntry } from '@/composables/sherryConfig';
 import { useChatBackgroundStore } from '~/stores/chat-background';
+import { useRightSidebarStore } from '~/stores/right-sidebar';
 import { logUtil } from '~/utils/log';
 
 /** Global chat-area background singleton: setBackground updates the reactive state and persists it synchronously, taking effect immediately after save */
 const chatBackgroundStore = useChatBackgroundStore();
 const { backgroundOpacity } = storeToRefs(chatBackgroundStore);
 const setBackground = chatBackgroundStore.setBackground;
+
+/** The web-search settings live in their own right-sidebar tab; jump straight there from Model Config. */
+const rightSidebar = useRightSidebarStore();
+const openWebSearchPanel = (): void => {
+  rightSidebar.openTab('webSearch');
+};
 
 const { t } = useI18n({ useScope: 'local' });
 
@@ -883,7 +908,7 @@ const sherryAtDefaults = computed(() =>
   sherryEntries.value.every(entry => entry.default === undefined || entry.value === entry.default)
 );
 
-/** Fill the form with the registry defaults; the footer's 保存 still writes them. */
+/** Fill the form with the registry defaults; the footer's Save still writes them. */
 const resetSherryDefaults = (): void => {
   for (const entry of sherryEntries.value) {
     if (entry.default !== undefined) entry.value = entry.default;
@@ -1324,6 +1349,8 @@ onBeforeUnmount(onHide);
         "restartHint": "修改 API Key 等敏感配置后，需重启后端服务才能生效。",
         "noEnvFile": "未找到 .env 文件。",
         "noModelGroups": "暂无模型配置项。",
+        "searchConfigHint": "SearXNG 和 Tavily 搜索配置在「菜单 → 模型联网」中编辑；这些密钥不会显示在此处。",
+        "openWebSearchPanel": "打开模型联网",
         "maxTokenError": "{key} 必须 >= 200000 (200K)，当前值不满足要求，无法保存。",
         "maxTokenHint": "必须 >= 200000 (200K)，否则 Agent 将拒绝启动。"
       },
@@ -1639,6 +1666,8 @@ onBeforeUnmount(onHide);
         "restartHint": "After changing sensitive values (e.g. API keys), restart the backend service for the changes to take effect.",
         "noEnvFile": "No .env file found.",
         "noModelGroups": "No model settings.",
+        "searchConfigHint": "SearXNG and Tavily settings are edited under Menu → Web Search; their keys are not shown here.",
+        "openWebSearchPanel": "Open Web Search",
         "maxTokenError": "{key} must be >= 200000 (200K); current value does not meet the requirement, cannot save.",
         "maxTokenHint": "Must be >= 200000 (200K), otherwise the agent will refuse to start."
       },
@@ -1969,6 +1998,8 @@ onBeforeUnmount(onHide);
         "restartHint": "APIキーなどの機密設定を変更した場合、反映にはバックエンドの再起動が必要です。",
         "noEnvFile": ".env ファイルが見つかりません。",
         "noModelGroups": "モデル設定はありません。",
+        "searchConfigHint": "SearXNG と Tavily の検索設定は「メニュー → モデル検索」で編集します。ここではキーを表示しません。",
+        "openWebSearchPanel": "モデル検索を開く",
         "maxTokenError": "{key} は 200000 (200K) 以上である必要があります。現在の値は要件を満たしていません。保存できません。",
         "maxTokenHint": "200000 (200K) 以上である必要があります。そうでない場合、エージェントは起動を拒否します。"
       },
@@ -2299,6 +2330,8 @@ onBeforeUnmount(onHide);
         "restartHint": "API 키 등 민감한 설정을 변경한 경우, 적용하려면 백엔드를 재시작해야 합니다.",
         "noEnvFile": ".env 파일을 찾을 수 없습니다.",
         "noModelGroups": "모델 설정이 없습니다.",
+        "searchConfigHint": "SearXNG 및 Tavily 검색 설정은 '메뉴 → 모델 검색'에서 편집합니다. 여기서는 키가 표시되지 않습니다.",
+        "openWebSearchPanel": "모델 검색 열기",
         "maxTokenError": "{key}는 200000 (200K) 이상이어야 합니다. 현재 값이 요구사항을 충족하지 않아 저장할 수 없습니다.",
         "maxTokenHint": "200000 (200K) 이상이어야 합니다. 그렇지 않으면 에이전트가 시작을 거부합니다."
       },

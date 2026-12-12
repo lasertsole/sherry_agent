@@ -19,6 +19,7 @@ Source of truth: `agent/tools/pub_base/atomic_write.py`, `agent/tools/pub_base/p
 - [Line selectors, search modes and the write-time format](#-line-selectors-search-modes-and-the-write-time-format)
 - [Shadow git checkpoints](#-shadow-git-checkpoints-the-git-readiness-gate-is-gone)
 - [Isolated subagent workspaces (git worktrees)](#-isolated-subagent-workspaces-git-worktrees)
+- [Subagent write scope (`writable_dirs`)](#-subagent-write-scope-writable_dirs)
 - [Alternatives, measured](#%EF%B8%8F-alternatives-measured)
 - [Resource files & encodings](#%EF%B8%8F-resource-files--encodings)
 - [Boundaries](#-boundaries)
@@ -186,7 +187,13 @@ With both switches off, `build_main_tools()` is byte-identical to a build
 without this feature and `GET /agent/catalog` lists no coordination group: the
 default tool face, its token cost and every preset payload are unchanged.
 
-The specialized roles can use the board too: all four functional role definitions name its tools in their tool lists, because such a list is an allow-list — a tool it does not name is invisible to the child however the main agent is configured. The executor, the only writer, names all three (it is the only role that claims a path); researcher, reviewer and librarian name the sharing/reading pair, so a read-only role never expresses write intent. They appear in a child's face only while the board is enabled, so with both switches off a child sees exactly what it did before.
+The specialized roles can use the board too: all three functional role definitions name its tools in their tool lists, because such a list is an allow-list — a tool it does not name is invisible to the child however the main agent is configured. The executor, the only writer, names all three (it is the only role that claims a path); researcher and librarian name the sharing/reading pair, so a read-only role never expresses write intent. They appear in a child's face only while the board is enabled, so with both switches off a child sees exactly what it did before.
+
+## 🔒 Subagent write scope (`writable_dirs`)
+
+`sessions_spawn(writable_dirs=[...])` freezes a directory allow-list on a child run record. Every write path — `write_file`, `patch_file` (single-file and multi-file patch), and `terminal` (`> `, `cp`, `mv`, `tee`) — resolves the caller by `session_id` and rejects a target outside that list **before** touching the filesystem, as a `ToolException` telling the agent to ask its parent for a wider scope. Reads are never restricted, and the OS sandbox stays the real barrier when enabled: this is the application-level complement that also works with `sandbox=False`.
+
+A descendant may only request the same set or a subset (`validate_writable_dirs`); a redundant nested entry is rejected, and the first layer asking for a directory outside `project_root` goes through HITL (headless turns fail closed). The scope is never a tool argument the model can fake — it is looked up from the run record by `session_id`. A child that fails or is killed still gets a handoff: `build_fallback_handoff` records the `writable_dirs` constraint in `failed_branches`, and `build_continuation_task` feeds the previous child's `success_steps` / `failed_branches` to a replacement so it does not re-explore. TaskFlow steps map their `allowed_paths` to this scope at dispatch.
 
 ## ⚖️ Alternatives, measured
 
@@ -272,6 +279,8 @@ Selector/search/format coverage: `test_line_selector.py` (parser + tool integrat
 
 Patch mode: `test_patch_parser.py` (headers, hunks, path/caps refusals) and `test_patch_file_patch_mode.py` (add/update/delete/move, multi-hunk, preflight refusals with no disk change, partial-commit stop, UTF-16, hooks). 
 
+Write scope: `tests/agent/tools/subagent/test_writable_dirs.py` pins the subset/redundancy admission gate, `check_writable_dir` and the terminal `cp`/`mv`/redirect/tee interception, the prompt directive, and the fallback-handoff / continuation contract. 
+
 `tests/agent/tools/file_tools/` pins the write path: `test_atomic_write.py` (atomicity, symlink refusal, both CAS layers, the sweep), `test_file_write_concurrency.py` (parallel patches, torn-read freedom), `test_file_lock_cross_process.py` (two real processes, `kill -9` release), `test_read_before_write.py` (the license matrix, including restart persistence), `tests/agent/tools/pub_base/test_read_state.py` (SQLite upsert, lazy hydration, eviction, purge and stale sweep), `tests/agent/middlewares/test_license_invalidation.py` (compression drops the license of the reads it discards). `tests/agent/tools/subagent/test_workspace_isolation.py` pins the dirty baseline, the auto-init deny list, the materialization (links, copies, untracked files), the external-path exemption, the merge CAS, conflicts, symlink skipping, the interface-change report and the per-root serialization; `tests/agent/tools/code_intel/test_symbol_diff.py` pins the symbol comparator (rename pairing, the group rule, creation/deletion, the error paths); `tests/server/test_project_files.py` pins the web browser's boundary plus the unbound-session and sherry-credential refusals.
 
 ## 🗺️ File Map
@@ -286,6 +295,9 @@ Patch mode: `test_patch_parser.py` (headers, hunks, path/caps refusals) and `tes
 | `agent/tools/pub_base/file_lock.py` | `flock` sidecars, `file_write_lock`, `FileBusyError` |
 | `agent/tools/pub_base/read_state.py` | The read-before-write license registry, persisted in `registry.db` |
 | `agent/tools/pub_base/shadow_git.py` | Shared shadow store with per-project refs, auto snapshots and internal restore |
+| `agent/tools/pub_base/path_utils.py` | `writable_dirs` scope lookup (`session_writable_dirs`) and pre-write `check_writable_dir` |
+| `agent/tools/subagent/spawn/validation.py` | `validate_writable_dirs` subset / redundancy admission gate |
+| `agent/tools/subagent/spawn/handoff.py` | Failed-run fallback handoff + `build_continuation_task` |
 | `agent/tools/subagent/isolation/worktree.py` | Dirty baseline, auto-init + deny list, worktree lifecycle |
 | `agent/tools/subagent/isolation/materialize.py` | Ignored / untracked path materialization |
 | `agent/tools/subagent/isolation/tree.py` | Workspace worktree, manifest, discard |

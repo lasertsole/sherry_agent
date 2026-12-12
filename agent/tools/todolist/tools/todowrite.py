@@ -101,15 +101,16 @@ class TodoWriteInput(BaseModel):
     notes: str | None = Field(
         default=None,
         description=(
-            "patch field: free-text evidence attached to this todo (e.g. a reviewer's "
-            "failure output). Never overwrites content."
+            "patch field: free-text evidence attached to this todo (e.g. a failed "
+            "verification check's output). Never overwrites content."
         ),
     )
     subagent_id: str | None = Field(
         default=None,
         description=(
-            "patch field: link a subagent child_session_key to this todo. Required on "
-            "the system verify todo before it can complete."
+            "patch field: link a subagent child_session_key to a work todo. "
+            "The system verify todo is completed by the caller's own verification, "
+            "not by a subagent link."
         ),
     )
     plan_ref: str | None = Field(default=None, description="add field: session plan file path.")
@@ -285,8 +286,8 @@ async def todo(
 
     EVERY non-empty plan ends with a SYSTEM [VERIFY] todo (no minimum work-item
     count — a one-item plan is verified too). Do not create or copy one yourself:
-    reach it, spawn a reviewer, patch the reviewer's child key into its
-    subagent_id, then re-open only the todos the reviewer marks failed.
+    verify the work YOURSELF (no reviewer subagent is spawned) and complete it;
+    re-open only the todos that fail verification.
 
     DAG scheduling is NOT done here. Declare dependencies with
     taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]); the blocked/ready/

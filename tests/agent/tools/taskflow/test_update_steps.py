@@ -21,6 +21,7 @@ import importlib
 from pathlib import Path
 
 import pytest
+from langchain_core.tools import ToolException
 
 from agent.tools.taskflow import build_legacy_taskflow_tools
 from agent.tools.taskflow.config import INITIAL_REVISION, StepStatus, TaskFlowStatus
@@ -589,3 +590,34 @@ async def test_a_skipped_step_still_cannot_jump_to_done(isolated_db: Path):
     assert "reopened with status=ready" in out
     steps = await _stored_steps()
     assert steps[0]["status"] == "skipped"
+
+
+# ---------------------------------------------------------------------------
+# (j) DAG resource guards surface as classified ToolExceptions
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_fan_in_guard_raises_a_classified_tool_exception(isolated_db: Path):
+    steps = [_step(f"dep-{index}") for index in range(11)]
+    steps.append(_step("join", depends_on=[step["step_id"] for step in steps]))
+
+    with pytest.raises(ToolException) as exc:
+        await _update(steps)
+
+    assert "INDEGREE_TOO_WIDE" in str(exc.value)
+    assert "入度过宽" in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_chain_depth_guard_raises_a_classified_tool_exception(isolated_db: Path):
+    steps = [
+        _step(f"s{index}", depends_on=[f"s{index - 1}"] if index > 1 else [])
+        for index in range(1, 22)
+    ]
+
+    with pytest.raises(ToolException) as exc:
+        await _update(steps)
+
+    assert "DEPTH_TOO_DEEP" in str(exc.value)
+    assert "深度过深" in str(exc.value)

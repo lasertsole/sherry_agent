@@ -56,6 +56,38 @@ async def test_tool_start_and_end_merge_into_one_row(store):
 
 
 @pytest.mark.asyncio
+async def test_tool_result_args_replace_the_empty_streamed_start_args(store):
+    """The first streamed chunk has no args; the result frame is authoritative."""
+    await store.append(
+        "s1",
+        "t1",
+        "tool_start",
+        {"type": "tool_start", "content": "terminal", "tool_id": "c1", "args": {}},
+        seq=2,
+    )
+    await store.append(
+        "s1",
+        "t1",
+        "tool_end",
+        {
+            "type": "tool_result",
+            "tool_id": "c1",
+            "tool_name": "terminal",
+            "content": "done",
+            "args": {"commands": "echo x > /etc/passwd"},
+            "duration_ms": 5,
+            "error": False,
+        },
+        seq=3,
+    )
+
+    events = await store.read("s1", turn_id="t1")
+
+    assert len(events) == 1
+    assert events[0]["payload"]["args"] == {"commands": "echo x > /etc/passwd"}
+
+
+@pytest.mark.asyncio
 async def test_retry_transitions_keep_one_row_each(store):
     """scheduled → succeeded are separate transitions, not one refined event."""
     for status in ("scheduled", "succeeded"):

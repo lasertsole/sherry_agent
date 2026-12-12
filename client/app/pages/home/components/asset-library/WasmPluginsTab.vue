@@ -41,7 +41,7 @@
         <span class="pi pi-box text-xs" />
         <div class="min-w-0 flex-1">
           <div class="text-xs font-medium truncate">{{ plugin.name }}</div>
-          <div class="text-[10px] text-gray-500 truncate">
+          <div class="text-[10px] text-gray-500 dark:text-gray-400 truncate">
             {{ plugin.version || '—' }} · {{ plugin.language || 'wasm' }} · {{ plugin.description || '' }}
           </div>
         </div>
@@ -81,7 +81,7 @@
 
       <div
         v-if="filtered.length === 0"
-        class="px-2 py-6 text-center text-xs text-gray-500"
+        class="px-2 py-6 text-center text-xs text-gray-500 dark:text-gray-400"
         data-test="wasm-plugin-empty">
         {{ t('wasmPlugins.empty') }}
       </div>

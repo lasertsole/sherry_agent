@@ -7,7 +7,7 @@ Two declarative layers extend it without touching code:
   plugins roots). A skill only DECLARES a server; the binary is still resolved
   by the existing five-tier ``resolver`` and never shipped by the skill.
 * **project** — ``<project>/.sherry/lsp.json``, editable/uploadable from the
-  系统配置 → LSP tab. Precedence: project > skill > builtin, whole-spec
+  System Config → LSP tab. Precedence: project > skill > builtin, whole-spec
   replacement (no half-merged field sets).
 
 Every declaration is validated before it can reach ``subprocess``: a bare

@@ -46,24 +46,26 @@ from ._common import (
     _render_facts_context,
     _render_prompt_facts,
 )
+from agent.fork import (
+    ForkResult,
+    ForkToolGate,
+    build_fork_agent,
+    build_fork_messages,
+    fork_agent,
+)
 from .background_scaffold import (
     StateSchema,
     _BACKGROUND_REVIEW_MEMORY_LOCK_KEY,
     _BACKGROUND_REVIEW_TASKS,
-    _BackgroundReviewLimitTool,
     _SKILL_REVIEW_LOCK_KEY,
     _background_reviews_locked,
     _build_session_model,
-    _create_background_review_agent,
-    _get_iteration_budget,
     _session_tool_face,
 )
 from .memory_review import (
     _MEMORY_CONSOLIDATION_PROMPT,
     _MEMORY_REVIEW_PROMPT,
-    _build_memory_review_agent,
     _cache_hit_tokens,
-    _create_memory_review_agent,
     _execute_memory_review,
     _format_entry_created,
     _invoke_memory_review,
@@ -132,7 +134,6 @@ from .skill_review_runner import (
     _SKILL_REVIEW_SNAPSHOT_HASH_KEY,
     _SKILL_REVIEW_TOOL_NAMES,
     _clear_skill_review_failed,
-    _create_skill_review_agent,
     _detect_todo_all_complete,
     _extract_no_op_reason,
     _judge_task_generalizability,
@@ -160,6 +161,8 @@ from .compression_todo import (
 import sys as _sys
 import types as _types
 
+import agent.fork as _fork_mod
+
 from . import (
     _common as _common_mod,
     background_scaffold as _scaffold_mod,
@@ -180,6 +183,7 @@ _OWNER_MODULES = (
     _ptc_compile_mod,
     _skill_runner_mod,
     _compression_todo_mod,
+    _fork_mod,
 )
 #: Names that belong to the facade itself, never forwarded.
 _SHIM_INTERNALS = frozenset({"__all__", "_OWNER_MODULES", "_SHIM_INTERNALS"})

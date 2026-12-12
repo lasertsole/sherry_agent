@@ -43,7 +43,7 @@
 승인은 상태를 `ready`로 바꾸는 것 이상입니다. `exit_plan_mode`는 계획의 `## Goal` / `## Scope`(`Must-have`, `Must-NOT-have`) / `accept:` 항목을 간결한 **인텐트 앵커**로 파싱해 `StateKey.PLAN_INTENT_ANCHOR` 아래 세션 상태 레지스터에 이중 기록합니다. 앵커는 모델과 검증자가 대조할 수 있는 계획의 의도이며, 승인 리비전(`sha256(plan)[:16]`)에 해시로 결속됩니다.
 
 * **실리는 곳** — `workspace/prompt_builder.py::_build_todo_block`이 앵커를 매 턴 todo 리마인더 맨 위에 렌더링합니다. 따라서 작업 계획과 함께 모델에게 전달되고, 압축 후에도 남으며, 블록 전체로(todo 단위가 아닌) 해시 중복 제거됩니다. 시스템 프롬프트에는 **포함되지 않으므로** provider 프리픽스 캐시에 영향을 주지 않습니다.
-* **검사 주체** — verify 게이트([todolist enforcement](../long-running-tasks/todolist/enforcement/README.md) 참조)가 reviewer에게 앵커와의 대조를 요구하고 보고서에 `intent_match` / `intent_deviations`를 추가합니다. verify todo 완료 전 `plan_drifted()`가 계획 파일을 다시 해싱하여, 승인 후 replan 없이 변경되었으면 완료를 거부하고 `enter_plan_mode(replan=True)`를 요구합니다.
+* **검사 주체** — verify 게이트([todolist enforcement](../long-running-tasks/todolist/enforcement/README.md) 참조)는 호출자가 앵커와 대조하고 인수 보고서에 `intent_match` / `intent_deviations`를 기록하도록 하며, 시스템 Phase 1 사실 대조가 handoff와 evidence ledger를 대조합니다. verify todo 완료 전 `plan_drifted()`가 계획 파일을 다시 해싱하여, 승인 후 replan 없이 변경되었으면 완료를 거부하고 `enter_plan_mode(replan=True)`를 요구합니다.
 * **통제된 수정** — `amend_intent(goal, reason)`로 모델이 오해한 목표를 직접 수정할 수 있습니다(reason은 필수이며 감사 기록에 남음). HITL이나 reviewer 재검증은 필요 없습니다. `revision` / `source_ref`는 그대로 유지되므로 수정된 의도가 계획 드리프트로 오인되지 않습니다.
 * **라이프사이클** — 앵커는 **하나의** todo 목록에 속합니다. 해당 목록이 비워지거나 모든 todo가 `completed`/`cancelled`가 되면 todo 서비스가 앵커를 삭제하여 오래된 의도가 다음 작업으로 새지 않게 합니다. verify todo를 포함해 todo가 하나라도 활성 상태이면 앵커는 유지됩니다.
 

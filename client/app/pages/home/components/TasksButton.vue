@@ -48,7 +48,7 @@
               <span class="flex min-w-0 flex-1 flex-col">
                 <span class="flex min-w-0 items-baseline gap-1.5">
                   <span class="min-w-0 flex-1 truncate text-left">{{ runLabel(run) }}</span>
-                  <span class="shrink-0 text-[10px] text-gray-400">{{ roleLabel(run) }}</span>
+                  <span class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{{ roleLabel(run) }}</span>
                 </span>
                 <span
                   v-if="taskSummary(run)"
@@ -94,7 +94,7 @@
               @click="openRun(run.run_id)">
               <i :class="['shrink-0 text-[11px]', outcomeIcon(run)]" />
               <span class="min-w-0 flex-1 truncate text-left">{{ runLabel(run) }}</span>
-              <span class="shrink-0 text-[10px] text-gray-400">{{ statusLabel(run) }}</span>
+              <span class="shrink-0 text-[10px] text-gray-400 dark:text-gray-500">{{ statusLabel(run) }}</span>
               <span class="shrink-0 font-mono">{{ ago(run.execution?.ended_at) }}</span>
             </button>
           </li>
@@ -309,8 +309,8 @@ const statusIcon = (run: SubagentRun): string => {
   const status = String(run.execution?.status ?? '').toUpperCase();
   if (status === 'RUNNING') return 'pi pi-spin pi-spinner text-theme-main';
   if (status === 'INTERRUPTED') return 'pi pi-pause-circle text-amber-500 dark:text-amber-400';
-  if (status === 'PENDING') return 'pi pi-clock text-gray-400';
-  return 'pi pi-question-circle text-gray-400';
+  if (status === 'PENDING') return 'pi pi-clock text-gray-400 dark:text-gray-500';
+  return 'pi pi-question-circle text-gray-400 dark:text-gray-500';
 };
 
 /**
@@ -322,7 +322,7 @@ const outcomeIcon = (run: SubagentRun): string => {
   if (outcome === 'OK') return 'pi pi-check-circle text-emerald-500';
   if (outcome === 'ERROR' || outcome === 'KILLED') return 'pi pi-times-circle text-red-500';
   if (outcome === 'TIMEOUT') return 'pi pi-clock text-amber-500 dark:text-amber-400';
-  return 'pi pi-flag text-gray-400';
+  return 'pi pi-flag text-gray-400 dark:text-gray-500';
 };
 
 /**

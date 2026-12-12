@@ -341,7 +341,7 @@ class TestInternalRepetitionStream:
         assert _has_warning(out)
 
     def test_phrase_repetition_detected(self, fresh_state):
-        # "我来帮你" (let me help you) repeated 8 times -> phrase detector fires (> 5 repeats)
+        # The "let me help you" phrase repeated 8 times -> phrase detector fires (> 5 repeats)
         content = "我来帮你" * 8
         chunks = [msg_chunk(content)]
         wrapper = RepetitionGuardWrapper(MockAgent(stream_chunks=chunks))

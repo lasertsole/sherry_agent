@@ -2,7 +2,10 @@
   <div class="flex h-full min-h-0 flex-col gap-3 overflow-auto p-4 text-sm min-w-[280px]">
     <!-- Status -->
     <div class="flex items-center gap-2">
-      <i :class="auth.authEnabled ? 'pi pi-shield text-emerald-500' : 'pi pi-shield text-gray-400'"></i>
+      <i
+        :class="
+          auth.authEnabled ? 'pi pi-shield text-emerald-500' : 'pi pi-shield text-gray-400 dark:text-gray-500'
+        "></i>
       <span data-test="auth-status">
         {{ auth.authEnabled ? t('auth.account.statusOn') : t('auth.account.statusOff') }}
       </span>

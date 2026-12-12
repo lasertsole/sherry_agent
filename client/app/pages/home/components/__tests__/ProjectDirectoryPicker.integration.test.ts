@@ -17,7 +17,8 @@ import { useProjectDirectoryStore } from '@/stores/project-directory';
 
 const bridge = vi.hoisted(() => ({
   fetchProjectDirectory: vi.fn(),
-  setProjectDirectory: vi.fn()
+  setProjectDirectory: vi.fn(),
+  ProjectSwitchBlockedError: class ProjectSwitchBlockedError extends Error {}
 }));
 
 vi.mock('~/composables/bridge/session', () => bridge);

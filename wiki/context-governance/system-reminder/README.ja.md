@@ -25,21 +25,25 @@ todo リストにはもう 1 つの防護があります: `PlanContinuationEnfor
 
 ## 📋 登録ソース
 
-カタログは 9 個のソースを登録します（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。すべて同じチャネル（`CURRENT_TURN`）に乗り、`current_time` と `memory_recall` を除き、すべて `only_if_changed=True` を持ちます——前回注入と**バイト同一**のペイロードは、クールダウンが過ぎていても再注入**されません**。カタログは**1 ターンにつき 1 回のみ、最初のモデル呼び出しで**解決されます（最後のメッセージが本物のユーザーメッセージのとき）。再開ターンがユーザーメッセージより前に既にブロックを持っていれば再注入をスキップします。
+カタログは 11 個のソースを登録します（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。すべて同じチャネル（`CURRENT_TURN`）に乗り、ほとんどが `only_if_changed=True` を持ちます——前回注入と**バイト同一**のペイロードは、クールダウンが過ぎていても再注入**されません**。`current_time` は意図的にこの仕組みを使いません（時計は進む必要があるため）し、`memory_recall` は現在のリクエストからヒットを毎回再導出します。カタログは**1 ターンにつき 1 回のみ、最初のモデル呼び出しで**解決されます（最後のメッセージが本物のユーザーメッセージのとき）。再開ターンがユーザーメッセージより前に既にブロックを持っていれば再注入をスキップします。
 
 | ソース（`source_id`） | 優先度 | 予算（文字） | クールダウン | Transient | 注入内容 |
 |---|---|---|---|---|
 | `memory_recall` | 88 | 4 000 | 3 ターン | No | 現在のリクエストに関連する意味メモリのヒット（スイッチがオンのときのみ） |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 毎ターン | No | プランモード状態 / 指示（エージェントがプランモード中か） |
-| `todo_block` | 80 | 1 500 | 0 —— 毎ターン | No | エージェントの現在の todo / 作業プランリスト |
+| `todo_block` | 80 | 1 500 | 0 —— 毎ターン | No | エージェントの現在の todo / 作業プランリスト（未完了の todo がある場合のみレンダリング） |
 | `taskflow_status` | 75 | 2 000 | 5 ターン | No | TaskFlow ボード状態（ステア済みボード） |
+| `worktree_drift` | 78 | 1 500 | 5 ターン | No | worktree 上で動作するエージェントの基準が最新スナップショットより古い場合に警告（非同期 builder） |
 | `boulder_status` | 70 | 1 000 | 5 ターン | No | Boulder / アクティブ作業ポインタ |
 | `continuity_context` | 65 | 1 000 | 0 —— 毎ターン | No | ターン間の継続コンテキスト |
 | `project_instructions` | 62 | 8 000 | 0 —— 毎ターン | Yes | プロジェクトの `AGENTS.md`（フォールバック `CLAUDE.md`） |
 | `project_dir_notice` | 60 | 500 | 0 —— 毎ターン | No | 作業ディレクトリ通知 |
+| `lsp_diagnostics` | 84 | 3 000 | 0 —— 毎ターン | Yes | このセッションで編集したファイルの言語サーバー診断エラー（生成ごとに一度だけ） |
 | `current_time` | 10 | 120 | 0 —— 毎ターン | Yes | ローカル時計（英語、日付・曜日・秒・UTC オフセット） |
 
 **頻度の読み方。** `cooldown_turns = 0` は*毎ターン対象*——前回注入から内容が変化すれば再注入されます; 内容がめったに変わらないソース（`project_instructions` など）は毎ターン対象でも注入はまれで、頻繁に変わるソース（`todo_block` など）はほとんどのターンで注入されます。`cooldown_turns = 5`（TaskFlow ボード、boulder）は*最大でも 5 ターンに 1 回*、かつ内容も変化したときのみ。変化していないボードは対象であっても 5 ターン沈黙します。スロットル管理状態は実際に注入されたソースだけ進み、抑制されたソースはクールダウンを「無駄に消費」しません。`current_time` は例外です: 内容に秒を含み `only_if_changed` をオフにしているため、毎ターン現れます。
+
+**圧縮スナップショット（コピーではなく再構築）。** 以前の方式では、圧縮対象ウィンドウから直前のリマインダーを複製していたため、その間に完了した todo が未完了として戻ってきました。現在は `build_reminder_snapshot()` が圧縮時に **live state** に対して有効な各ソースを再実行し（クールダウンと変更ゲートをバイパスし、transient / 非同期ソースはスキップ）、再構築したリマインダーを要約ペアと保持された末尾の間に挿入します。`_persist_system_prompt` がスロットルをリセットした後、`commit_reminder_snapshot()` が各ソースを `turn=0` とその内容ハッシュとして記録するため、次のユーザーターンでは同一内容が再注入されず、クールダウンも圧縮境界から数え直されます。どちらのヘルパーも fail-open です。
 
 **圧縮フィルタ。** 各 source は `compress_exclude`（デフォルト `True`）を宣言し、`DynamicReminderMiddleware` がそれをメッセージ metadata に刻み、`_filter_summary_messages` が要約 prompt を組み立てる前にそれらの reminder を落とします。live view は毎ターン再派生されるため、圧縮前のスナップショットはノイズです。`continuity_context` だけが `compress_exclude=False` を設定し、`[Continuity]` としてシリアライズされます。タグ導入前に注入された古い reminder はキーを持たず、従来の挙動を保ちます。実際のユーザーターンは `pub.func.message.classify.is_user_message`（`metadata.origin == "user"`、fail-closed）で判定されるため、注入された HumanMessage が要約で `[User]` とラベルされることはありません。
 
@@ -48,11 +52,12 @@ todo リストにはもう 1 つの防護があります: `PlanContinuationEnfor
 **注入ゲートチェーン。** ソースが特定のターンに注入されるには、以下のチェックを順番にすべて通過する必要があります（`core.py` の `resolve_injections` + `dynamic.py` のミドルウェアゲート）:
 
 1. **カタログ有効** —— `REMINDER_CATALOG["enabled"]` が `True`; オフなら何も注入されません。
-2. **ターンの最初のモデル呼び出し** —— ミドルウェアは最後のメッセージが本物の（注入されていない）`HumanMessage` のときのみ発火; ターン内のツールループ呼び出しと、既にブロックを持つ resumed ターンはスキップされます（`_already_injected_this_turn`）。
-3. **クールダウン経過** —— `cooldown_turns > 0` かつソースが以前注入済みの場合、前回注入から少なくとも N ターン経過が必要; 未注入のソースは即座に通過します（turn 0 から冷却しません）。
-4. **builder が内容を返す** —— builder が実行; `None`・空・例外はスキップ（fail-open——壊れた 1 ソースが層全体を殺すことはない）。
-5. **内容が変化** —— `only_if_changed=True` の場合、内容の SHA-256 ハッシュを最後の注入ハッシュと比較; 同一内容はスキップ。
-6. **総予算** —— 生き残った候補は優先度降順で並べ替え; 収まるまで最低優先度のソースを丸ごと落とします（`REMINDER_CATALOG["total_budget_chars"]` = 30 000）。落とされたソースは表示済みと**みなされず**、次ターンも対象のままです。
+2. **`is_active` 述語** —— すべてのソースに必須の `(session_id, state) -> bool`。`False` の場合は builder を実行しません（例: すべての todo が `completed`/`cancelled` になったら `todo_block` は非アクティブ、`worktree_drift` はセッションが実際に古い worktree 上で動作している場合のみアクティブ）。
+3. **ターンの最初のモデル呼び出し** —— ミドルウェアは最後のメッセージが本物の（注入されていない）`HumanMessage` のときのみ発火; ターン内のツールループ呼び出しと、既にブロックを持つ resumed ターンはスキップされます（`_already_injected_this_turn`）。
+4. **クールダウン経過** —— `cooldown_turns > 0` かつソースが以前注入済みの場合、前回注入から少なくとも N ターン経過が必要; 未注入のソースは即座に通過します（turn 0 から冷却しません）。
+5. **builder が内容を返す** —— builder が実行; `None`・空・例外はスキップ（fail-open——壊れた 1 ソースが層全体を殺すことはない）。
+6. **内容が変化** —— `only_if_changed=True` の場合、内容の SHA-256 ハッシュを最後の注入ハッシュと比較; 同一内容はスキップ。
+7. **総予算** —— 生き残った候補は優先度降順で並べ替え; 収まるまで最低優先度のソースを丸ごと落とします（`REMINDER_CATALOG["total_budget_chars"]` = 30 000）。落とされたソースは表示済みと**みなされず**、次ターンも対象のままです。
 
 **優先度が予算順序。** `resolve_injections` は優先度降順で並べます; `REMINDER_CATALOG["total_budget_chars"]`（30 000）上限の下、最低優先度のソースを丸ごと落とし（途中で切ることはしない）、残りが収まるまで繰り返します。配信は保持セットを反転させ、最高優先度のビュー（プランモード、次に todo リスト）をブロック末尾、ターンのユーザーメッセージの直前に置きます——ライブ状態が先、リクエストが後。
 

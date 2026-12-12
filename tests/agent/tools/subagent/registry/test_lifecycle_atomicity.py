@@ -59,7 +59,14 @@ class TestCompletionAtomicity:
         def _set_run(run: SubagentRunRecord) -> None:
             runs[run.run_id] = run
 
-        def _complete(run_id, _outcome, _result_text, _handoff):
+        def _complete(
+            run_id,
+            _outcome,
+            _result_text,
+            _handoff,
+            _judge_verdict=None,
+            _judge_feedback=None,
+        ):
             updated = runs[run_id].model_copy(
                 update={"execution": ExecutionState(status=ExecutionStatus.TERMINAL)}
             )

@@ -1,5 +1,5 @@
 /**
- * The LSP configuration tab's API bridge (系统配置 → LSP / 代码智能).
+ * The LSP configuration tab's API bridge (System Config → LSP / Code Intel).
  *
  * Session-scoped: the backend resolves the same project root the LSP tools use,
  * so the project layer edited here is the file those tools merge.
@@ -50,7 +50,10 @@ export interface LspTestResult {
   message?: string;
 }
 
-/** Read the merged builtin + skill + project view for one session. */
+/**
+ * Read the merged builtin + skill + project view for one session.
+ * @param sessionId
+ */
 export async function readLspConfig(sessionId: string): Promise<LspConfigPayload> {
   const query = new URLSearchParams({ session_id: sessionId, _ts: String(Date.now()) });
   const res = await fetchApi<LspConfigPayload>({
@@ -61,7 +64,11 @@ export async function readLspConfig(sessionId: string): Promise<LspConfigPayload
   return res;
 }
 
-/** Validate and store the project layer. */
+/**
+ * Validate and store the project layer.
+ * @param sessionId
+ * @param payload
+ */
 export async function writeLspProject(
   sessionId: string,
   payload: LspProjectPayload
@@ -74,7 +81,11 @@ export async function writeLspProject(
   return { success: res?.success === true, message: res?.message };
 }
 
-/** Validate and store an uploaded lsp.json text. */
+/**
+ * Validate and store an uploaded lsp.json text.
+ * @param sessionId
+ * @param content
+ */
 export async function uploadLspProject(
   sessionId: string,
   content: string
@@ -87,7 +98,11 @@ export async function uploadLspProject(
   return { success: res?.success === true, message: res?.message };
 }
 
-/** Remove one language from the project layer (builtin/skill entries are never touched). */
+/**
+ * Remove one language from the project layer (builtin/skill entries are never touched).
+ * @param sessionId
+ * @param language
+ */
 export async function deleteLspLanguage(
   sessionId: string,
   language: string
@@ -100,7 +115,11 @@ export async function deleteLspLanguage(
   return { success: res?.success === true, message: res?.message };
 }
 
-/** Resolve the binary and complete a real initialize handshake. */
+/**
+ * Resolve the binary and complete a real initialize handshake.
+ * @param sessionId
+ * @param language
+ */
 export async function testLspServer(sessionId: string, language: string): Promise<LspTestResult> {
   const res = await fetchApi<LspTestResult>({
     url: '/lsp/config/test',

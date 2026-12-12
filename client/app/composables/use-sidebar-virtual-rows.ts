@@ -78,17 +78,28 @@ export type SessionListVirtualRow = SessionGroupHeaderVirtualRow | SessionItemVi
  * sessions. Group headers participate in virtualization so a collapsed group
  * costs exactly one row, and stable keys keep measurements across re-fetches.
  *
+ * A group with an EMPTY name is a headerless bucket (the timeline view's flat
+ * list): it contributes its sessions and nothing else. The collapsed lookup
+ * uses the same stable ``groupKey`` the header toggles, so the ungrouped bucket
+ * (projectDir ``''``) collapses like every other group.
+ *
  * @param groups Project buckets in display order.
- * @param isCollapsed Lookup for the group's collapsed state.
+ * @param isCollapsed Lookup for the group's collapsed state (by group key).
  * @returns A flat list of header and (when expanded) session rows.
  */
 export const buildGroupedSessionRows = (
   groups: Array<SessionGroup<SessionRecord>>,
-  isCollapsed: (projectDir: string) => boolean
+  isCollapsed: (groupKey: string) => boolean
 ): SessionListVirtualRow[] =>
   groups.flatMap(group => {
-    const collapsed = isCollapsed(group.projectDir);
     const groupKey = group.projectDir || `name:${group.name}`;
+    const sessionRows = group.sessions.map((item): SessionItemVirtualRow => ({
+      kind: 'session',
+      key: `s-${item.id}`,
+      item
+    }));
+    if (!group.name) return sessionRows;
+    const collapsed = isCollapsed(groupKey);
     const header: SessionGroupHeaderVirtualRow = {
       kind: 'header',
       key: `g-${groupKey}`,
@@ -98,10 +109,7 @@ export const buildGroupedSessionRows = (
       collapsed
     };
     if (collapsed) return [header];
-    return [
-      header,
-      ...group.sessions.map((item): SessionItemVirtualRow => ({ kind: 'session', key: `s-${item.id}`, item }))
-    ];
+    return [header, ...sessionRows];
   });
 
 /**

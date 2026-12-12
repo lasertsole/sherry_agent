@@ -65,7 +65,7 @@ blocked ──(deps satisfied)──▶ ready ──(dispatch)──▶ dispatch
 
 | Status | Meaning | Set by |
 | :--- | :--- | :--- |
-| `blocked` | no child can proceed: at least one `depends_on` id is not `done` (no child spawned), **or** the step's result was never proven (`step_outcome="blocked"` / a StepJudge BLOCK); dependents stay blocked | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
+| `blocked` | no child can proceed: at least one `depends_on` id is not `done` (no child spawned), **or** the step's result was never proven (`step_outcome="blocked"` / a CompletionJudge `failed` verdict); dependents stay blocked | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
 | `ready` | all dependencies satisfied, awaiting dispatch | registration, or `unlock_dependents` after a resume |
 | `dispatched` | a detached child session was spawned; `child_session_key` + `dispatched_at` recorded | `taskflow(action="run_task")` / `taskflow(action="dispatch")` |
 | `done` | a result was injected by `taskflow(action="resume")` | `taskflow(action="resume")` |
@@ -90,7 +90,7 @@ The model-facing family is three grouped dispatchers (`taskflow`, `taskflow`, `t
 | `taskflow(action="dispatch")` | Batch-dispatch several ready steps all-or-nothing |
 | `taskflow(action="update_steps")` | Full-replace the steps list (add/remove/reorder/rewrite task or depends_on; dispatched/done safety rules; orphan-child warning) |
 | `taskflow(action="wait_all")` | Flow-scoped bounded poll for dispatched steps to settle (auto-retries settled steps with a policy) |
-| `taskflow(action="resume")` | Idempotently inject a child result, unlock dependents, aggregate tokens (failure-aware retry + step judge) |
+| `taskflow(action="resume")` | Idempotently inject a child result, unlock dependents, aggregate tokens (failure-aware retry + CompletionJudge verdict) |
 | `taskflow(action="set_waiting")` | Park the flow in `waiting` with a reason |
 | `taskflow_inspect(action="summary")` | Read-only re-read (also the post-conflict re-read) |
 | `taskflow_inspect(action="progress")` | Human-readable progress/completion report |
@@ -130,7 +130,7 @@ records, in `depends_on` order. A dependency with no recorded result contributes
 The flag is **opt-in**: without it the dispatched task is byte-identical to the
 legacy plain task, and the stored `step["task"]` is never rewritten. Every
 re-dispatch path re-derives the aggregation from the stable dependency results,
-so a batch dispatch, a StepJudge retry, and the retry-policy paths
+so a batch dispatch, a CompletionJudge `failed` retry, and the retry-policy paths
 (`taskflow(action="resume")` + `taskflow(action="wait_all")`) all reproduce the same aggregated text.
 
 ### Update — `taskflow(action="update_steps")` full replacement
@@ -292,7 +292,7 @@ async def taskflow_run_task(
 ) -> str
 ```
 
-`taskflow(action="run_task")` stores a stripped non-empty `validation_criteria` on the step (both the `blocked` and the `dispatched` write paths); at resume time a criteria-bearing step is judged by the TaskFlow decision LLM's step judge (`TASKFLOW_LLM_*`, auxiliary fallback unless configured; `agent/tools/taskflow/step_judge.py`, `pass` / `retry` / `block`, fail-open). The whole gate stack — the failure classifier, the Tier 1 schema gate, the judge's budget and evidence-aware prompt, `step_outcome` precedence, and what `done` really means — is documented in [Judgement Gates](../gates/README.md).
+`taskflow(action="run_task")` stores a stripped non-empty `validation_criteria` on the step (both the `blocked` and the `dispatched` write paths); at resume time a criteria-bearing step consumes the CompletionJudge verdict (`run.completion.judge_verdict` / `judge_feedback`): `done` passes, `failed` retries up to `COMPLETION_JUDGE["max_retries"]`, and missing / `continue` / `drifted` follows `COMPLETION_JUDGE["on_judge_error"]`. There is no separate step-level LLM judge. The whole gate stack — the failure classifier, the Tier 1 schema gate, deterministic `verify_step_evidence` checks, `step_outcome` precedence, and what `done` really means — is documented in [Judgement Gates](../gates/README.md).
 
 
 ## 📊 Progress Report
@@ -372,7 +372,7 @@ The schema carries an `updated_at` REAL column (every `update_flow` and `create_
 | **TodoList** | `session_id` is the table's primary-key prefix — the family was already session-scoped | `agent/tools/todolist/registry/store_sqlite.py` |
 | **Knowledge (retired)** | The model-facing `knowledge` tool and `build_knowledge_tools` are no longer registered; only internal `KnowledgeStore` audit/repair reads and writes remain. | `agent/tools/todolist/knowledge/identity.py` |
 
-**Subagent boundary.** Both remaining families are tagged `metadata["scope"] = "main_only"` by their builders (`build_taskflow_tools`, `build_todolist_tools`). `apply_tool_policy` (`agent/tools/subagent/spawn/inherited_tool_policy.py`) drops `main_only` tools **first and unconditionally** — before any allow/deny list and non-overridably by ORCHESTRATOR unblocking — so a spawned child never receives a `taskflow_*` or `todo`/`todo` tool. The same tag pattern already covered `memory`, `skill_manage`, `sessions_kill` and `sessions_steer`. `tests/agent/tools/taskflow/test_taskflow_tools.py` locks the real-toolset assertion, and `tests/agent/tools/subagent/test_max_tokens_boost_wiring.py` locks it at the `_build_child_agent` boundary.
+**Subagent boundary.** TaskFlow is still tagged `metadata["scope"] = "main_only"` by `build_taskflow_tools`. `apply_tool_policy` (`agent/tools/subagent/spawn/inherited_tool_policy.py`) drops `main_only` tools **first and unconditionally** — before any allow/deny list and non-overridably by ORCHESTRATOR unblocking — so a spawned child never receives a `taskflow_*` tool. `todo` is now tagged `scope=both` by `build_todolist_tools`, so it survives that gate and is available to a child whose role allow-list names it (or to `general` through inheritance), backed by the child's own session. `memory`, `skill_manage`, `sessions_kill` and `sessions_steer` remain `main_only`. `tests/agent/tools/taskflow/test_taskflow_tools.py` locks the TaskFlow assertion, and `tests/agent/tools/subagent/test_inherited_tool_policy.py` locks `todo` surviving the policy.
 
 **Cross-session refusal.** A foreign `flow_id` collision on `taskflow(action="create")` reports existence without leaking the revision, and a mutation attempt against another session's flow returns the same "not found" text as an unknown id. `tests/agent/tools/taskflow/test_store_sqlite.py`, `test_taskflow_tools.py`, `test_dag_e2e.py` and `tests/server/service/test_session_cleanup_service.py` cover the read/list/update/purge paths.
 

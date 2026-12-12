@@ -4,7 +4,7 @@
 
 > 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md) の設計レイヤの姉妹編です。後者はランタイムと API のリファレンス——spawn パイプラインの各フェーズ、レジストリ状態機械、announce 配信、ツール schema、完全な設定表——です。本ページはロールモデル、spawn 権限ガード、四層の完了ゲートスタックの背後にある設計不変条件を述べ、各層が受け入れる失敗モードを明示します。
 
-事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/step_judge.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
+事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
 
@@ -35,7 +35,7 @@
 
 ### 🧱 不変条件
 
-完了ゲートは既定で有効で、`COMPLETION_JUDGE["enabled"]` と `GOAL_GATE["enabled"]` がマスタースイッチです。
+完了ゲートは既定で有効で、`COMPLETION_JUDGE["enabled"]` と `EVIDENCE_RECONCILIATION["enabled"]` がマスタースイッチです。
 
 1. **二つの軸は決して融合しない。** 機能ロールが spawn 権限を与えることはなく、深度ロールがツール許可リストやプロンプトを変えることもありません。すべての spawn で両者が合成されます。
 2. **`general` は恒等ロール。** 機能ロールのヒントがなければ spawn 挙動は不変です：定義は読み込まれず、LLM ティアは深度ロールが供給します。
@@ -68,12 +68,11 @@
 | ロール | 用途 | 有効 LLM ティア | ロールのツールセット |
 |--------|------|------------------|----------------------|
 | `general` | 既定 worker；恒等ロール（パッケージ定義は決して読み込まれない） | 深度ロール | 全ツール + ast-grep `ast_grep_search`、`ast_grep_rewrite` |
-| `researcher` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
-| `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn できる唯一のロール | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 読み取り専用の diff・品質監査 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
-| `librarian` | 読み取り専用の外部コードベース検索：サードパーティリポジトリの clone・索引・検索 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
+| `researcher` | 読み取り専用のコードベース・Web 調査 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list`、`todo` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
+| `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn できる唯一のロール | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code`、`todo` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
+| `librarian` | 読み取り専用の外部コードベース検索：サードパーティリポジトリの clone・索引・検索 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list`、`todo` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
 
-**ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`researcher` と `librarian` の二つのコード検索ロールに与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じくこの二つのロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。`lsp_rename` と `lsp_format` は既定でプレビューのみ、`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
+**ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`CODE_INTEL_ROLES` の 4 ロール（`researcher` / `librarian` / `executor` / `general`）に与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じ 4 ロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。読み取り専用ロールはプレビューのみ、書き込みロールは rename/format を適用できます。`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
 
 ### 🛡️ フェイルオープンローダー
 
@@ -90,11 +89,11 @@
               └─► 深度ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）
 ```
 
-**システムプロンプト。** `general` 以外のロール（または非空のロール説明/本文）は `## Your Role` に `{ROLE}` 特化行を加え、定義本文を運ぶ `## Role Instructions` 節を追記します。
+**システムプロンプト。** `general` 以外のロール（または非空のロール説明/本文）は `## Your Role` に `{ROLE}` 特化行を加え、定義本文を運ぶ `## Role Instructions` 節を追記します。すべての組み込みロールは `## Your Task` の後、`## Rules` の前に `## Task Tracking` 節も受け取ります。2 ステップ以上の作業では `todo` でチェックリストを作り、完了した項目を `done` にし、圧縮後はリストを読み直して進捗を復元します。`SubagentPromptContext(has_todo_tool=False)` を指定するとツールを持たない呼び出し元ではこの節を抑制できます。
 
-**ツールポリシー。** ロールの `tools` リストは許可リストになり、許可リスト自体が既に制限しているため既定の拒否リストは空になります。spawn ごとの `extra_tools` はその許可リストに合流し、両者はいずれも無条件の `main_only` メタデータゲートと明示的な拒否リストの対象のままです。
+**ツールポリシー。** ロールの `tools` リストは許可リストになり、許可リスト自体が既に制限しているため既定の拒否リストは空になります。spawn ごとの `extra_tools` はその許可リストに合流し、両者はいずれも無条件の `main_only` メタデータゲートと明示的な拒否リストの対象のままです。`todo` は `scope=both` とタグ付けされるため、これを列挙する特化ロール（および継承で得る `general`）はセッションローカルな todo リストを持ちます。
 
-**スキル可視性。** 特化ロールのツールには `caller_scope` の隣に `metadata["caller_role"]` が付きます。識別ロール GENERAL には付かないため、既定の委譲経路はロール導入前の全表示を保ちます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのロールが含まれないスキルを隠します。`roles` のないスキルは全ロールに可視で、メインエージェントはチェックを完全に省略します。`skill_view` は対象の SKILL.md を直接読むため同じ `roles` ゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（他の全ロールには可視）、`bugfix-contract` は executor + reviewer のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
+**スキル可視性。** 特化ロールのツールには `caller_scope` の隣に `metadata["caller_role"]` が付きます。識別ロール GENERAL には付かないため、既定の委譲経路はロール導入前の全表示を保ちます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのロールが含まれないスキルを隠します。`roles` のないスキルは全ロールに可視で、メインエージェントはチェックを完全に省略します。`skill_view` は対象の SKILL.md を直接読むため同じ `roles` ゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（他の全ロールには可視）、`bugfix-contract` は executor のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
 
 ## 🔒 spawn 権限ガード
 
@@ -110,7 +109,7 @@
 
 呼び出し時のガードは `sessions_spawn`（昇格経路）をツール側とランタイム spawn ラッパーの両方で支えます。`sessions_yield` は組み立て時の剥がしのみで保護されます。
 
-**機能ロールの封じ込め（3 つ目・直交するゲート）。** 深度は子が spawn を*行えるか*を決め、封じ込めはそれ*が spawn できるロール*を決めます。`_check_role_containment`（`spawn/core.py`）は要求元自身の run レコードだけを見て（単一ホップ。祖先チェーンは辿りません）、`SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）を参照します：エントリが無いロールは「同じロールのみ」で、`reviewer` はそのままです。`MAIN`（run レコード無し）と `general`（`tools: inherit` = 全ツール）は無制限として短絡します——特化ロールの許可リストはすべてその部分集合だからです。拡張エントリは 2 種類あります：`executor` は書く前の調査のため**読み取り専用**の `researcher` / `librarian` を追加で spawn でき、2 つの研究ロールは自分のロールに加えて互いを spawn できます。多段の安全性はチェーン走査ではなく単一ホップの不変条件に依ります：許可される**親以外の子は必ず読み取り専用**なので、書き込みロールは書き込みロールにしか、読み取り専用ロールは読み取り専用ロールにしか到達せず、書き込み能力へ戻る経路は存在しません。将来サイクルを成すエントリ（例：`researcher → executor`）を足すと、穴を開けるのではなく不変条件テストで失敗します。
+**機能ロールの封じ込め（3 つ目・直交するゲート）。** 深度は子が spawn を*行えるか*を決め、封じ込めはそれ*が spawn できるロール*を決めます。`_check_role_containment`（`spawn/core.py`）は要求元自身の run レコードだけを見て（単一ホップ。祖先チェーンは辿りません）、`SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）を参照します：エントリが無いロールは「同じロールのみ」です。`MAIN`（run レコード無し）と `general`（`tools: inherit` = 全ツール）は無制限として短絡します——特化ロールの許可リストはすべてその部分集合だからです。拡張エントリは 2 種類あります：`executor` は書く前の調査のため**読み取り専用**の `researcher` / `librarian` を追加で spawn でき、2 つの研究ロールは自分のロールに加えて互いを spawn できます。多段の安全性はチェーン走査ではなく単一ホップの不変条件に依ります：許可される**親以外の子は必ず読み取り専用**なので、書き込みロールは書き込みロールにしか、読み取り専用ロールは読み取り専用ロールにしか到達せず、書き込み能力へ戻る経路は存在しません。将来サイクルを成すエントリ（例：`researcher → executor`）を足すと、穴を開けるのではなく不変条件テストで失敗します。
 
 ## 🧩 ストラテジ表とガード付き状態遷移
 
@@ -203,32 +202,32 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 ## 🚦 階層化された完了ゲート
 
-完了ゲートは既定で有効で、`COMPLETION_JUDGE["enabled"]` と `GOAL_GATE["enabled"]` で判定器と目標ゲートを無効化できます。
+完了ゲートは既定で有効で、`COMPLETION_JUDGE["enabled"]` と `EVIDENCE_RECONCILIATION["enabled"]` で判定器と目標ゲートを無効化できます。
 
-四つのゲートが子実行から外側へ積まれます。四つとも既定で有効です。`COMPLETION_JUDGE["enabled"]` と `GOAL_GATE["enabled"]` で判定器と目標ゲートを無効化できますが、通常の入力は予算と判定基準です。
+四つのゲートが子実行から外側へ積まれます。四つとも既定で有効です。`COMPLETION_JUDGE["enabled"]` と `EVIDENCE_RECONCILIATION["enabled"]` で判定器と目標ゲートを無効化できますが、通常の入力は予算と判定基準です。
 
 | # | 層 | ゲート | 必要な入力 | フェイルオープン時の挙動 |
 |---|----|--------|------------|--------------------------|
 | 1 | 子実行 | 完了判定器 + goal loop（`spawn/completion_judge.py`） | タスク、最新応答、証跡サマリ；予算 `goal_max_turns`（既定 `5`） | モデルエラー / 解析不能 → `done` |
-| 2 | ステップ | TaskFlow ステップ判定器（`agent/tools/taskflow/step_judge.py`） | ステップの `judge_criteria`（旧 `validation_criteria`）（無ければ判定器を呼ばない） | モデルエラー / 解析不能 → `pass` |
+| 2 | ステップ | CompletionJudge の統一完了ゲート（`spawn/completion_judge.py`）+ 決定的 handoff 事実確認（`evidence_collector.py::verify_step_evidence`） | ステップの `judge_criteria` / `validation_criteria`（基準を持つステップは `run.completion.judge_verdict` / `judge_feedback` を読む） | 判定欠落 / `continue` / `drifted` → `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）；モデルが `failed` を返しても防御的に `done` へフォールバック |
 | 3 | フロー | `taskflow(action="finish")` のゲート dag_completeness / unresolved_steps / evidence_reconciliation（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状態とフロー証跡 | 台帳が読めない → 通す |
 | 4 | 親ターン | 完了 drain のプログラム的ゲート（`agent/middlewares/subagent_completion_drain/`） | セッションの検証証跡サマリ | 参照失敗 → ゲートを省略 |
 
-**第 2 層——ステップ判定器。** `taskflow(action="resume")` が子結果を注入した後、`judge_criteria`（旧 `validation_criteria`） を持つステップは `PASS` / `RETRY` / `BLOCK` と判定されます。`RETRY` はステップのリトライ回数が `STEP_JUDGE["max_retries"]`（既定 `2`）未満なら判定器のフィードバック付きで再ディスパッチし、予算を使い切るとステップをブロックします。判定基準は判定器の入力でありスイッチではありません——基準を持たないステップが判定器に送られることはありません。
+**第 2 層——CompletionJudge。** 独立したステップ単位の LLM 判定器はもう存在しません。CompletionJudge はすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と4 つのチェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を行い、その後オプションの補助 LLM による意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を出します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。`taskflow(action="resume")` が子結果を注入した後、基準を持つステップは `run.completion.judge_verdict` / `judge_feedback` を読みます：`done` は通過、`failed` はフィードバック付きで再ディスパッチし、リトライ回数が `COMPLETION_JUDGE["max_retries"]`（既定 `2`）に達するとブロック、欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従います。CompletionJudge は証跡台帳を**消費しません**——その照合は Gate C の役割です。
 
-**第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `GOAL_GATE["min_steps"]` 以上のときだけ走るオプトインの goal_satisfaction 目標判定）。
+**第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]` 以上のときだけ走るオプトインの読み取り専用ライトフォークによる evidence_reconciliation Phase 2 確認）。
 
 **第 4 層——親ターンゲート。** drain が待機中の完了キャリアを注入するとき、親セッションの証跡も検査します。キャリアはそのまま注入され、セッションに合格証跡が無ければ検証必須メッセージがその後ろに追記されます。この検査は無条件で——どの設定でも無効化できず——証跡参照自体が利用不能なときにのみフェイルオープンします。読むのはフローゲートと同じ無効化マークです：`[stale]` や `[broken]` の行は合格ではなく、後続の書き込みで無効化された子の作業を検証済みとして drain することはできません。
 
 **再起動の意味論。** 再起動を越えて生き残るタスクは無いため、ディスクから復元された RUNNING run は `pause_reason=process_restart` 付きの TIMEOUT として終端化されます（RUNNING のままにすると、すべての生存判定が子を生きていると信じます）。また、永続化された単調タイムスタンプは復元点へ再基準化されます——前のプロセスの値は数時間前にも未来にも読め、各期限判定を静かに無効化していたためです。配信は PENDING のまま残り、sweeper の未配信走査が告知するので、所有する step は DISPATCHED のまま留まらず結果を知ります。INTERRUPTED の run を kill した場合も、ここでセッション単位のガード状態を解放します：`finally` でそれを行う生きた子エージェントはもう存在しません。
 
-解析された否定的判定は常にブロックします：フェイルオープンが覆うのはモデルエラー、解析不能な出力、利用不能な参照であり、実際の `RETRY`、`BLOCK`、失敗した証跡行ではありません。ゲート内部の詳細（ブレーカー閾値、announce 再試行、証跡台帳）は[暴走ループ防止 README](../loop-prevention/README.ja.md) と[長期タスク README](../long-running-tasks/README.ja.md) にあります。
+解析された否定的判定は常にブロックします：フェイルオープンが覆うのはモデルエラー、解析不能な出力、利用不能な参照であり、実際の `failed` 判定や失敗した証跡行ではありません。ゲート内部の詳細（ブレーカー閾値、announce 再試行、証跡台帳）は[暴走ループ防止 README](../loop-prevention/README.ja.md) と[長期タスク README](../long-running-tasks/README.ja.md) にあります。
 
 ## 🔗 他サブシステムとの関係
 
 | サブシステム | この境界を越えるもの | 詳細 |
 |--------------|----------------------|------|
-| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [長期タスク](../long-running-tasks/README.ja.md) |
+| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ 読み取り専用ライトフォーク evidence_reconciliation Phase 2） | [長期タスク](../long-running-tasks/README.ja.md) |
 | 暴走ループ防止 | 完了ゲート、判定器予算、drain と announce の再試行挙動 | [暴走ループ防止](../loop-prevention/README.ja.md) |
 | コンテキストエンジン | MesMemory に永続化されるのは完了キャリアのみ；子のトランスクリプトは checkpoint のみ | [Context Engine README](../../context_engine/README.ja.md) |
 | ランタイムレーン | `SUBAGENT` レーンが同時子実行を制限；超過 spawn は `PENDING` で待機 | [暴走ループ防止](../loop-prevention/README.ja.md) |
@@ -245,14 +244,14 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 | `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop のターン予算（最初のターンを含む） |
 | spawn ごとの `goal_max_turns` | `sessions_spawn` パラメータ | `None` → 設定値 | 単一 spawn の予算を上書き |
 | spawn ごとの `run_timeout_seconds` | `sessions_spawn` パラメータ / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 実行**とそのサブツリー**のウォールクロック上限：実行に凍結され、子孫は親の残り予算で上限化（1 秒の即時失敗フロア）；OK 以外で終わった親は生存中の子孫をカスケード kill |
-| `max_retries` | `config/features/agent_side/step_judge.py` | `2` | ステップがブロックされるまでの `RETRY` 回数 |
+| `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume がステップをブロックする前に `FAILED` 判定を再試行する回数 |
 | `default_functional_role` | `SubagentConfig` | `"general"` | ヒントも `agent_id` 一致も解決しない場合のフォールバック |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | 任意のロール上書きを置くワークスペースディレクトリ |
 | `max_spawn_depth` | `SubagentConfig` | `2` | ロールが `LEAF` に反転する深度（ハード上限 `2`） |
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format のコマンド群 | 検証証跡として自動記録されるコマンド |
 | `result_text_caps` | `agent/tools/subagent/output_caps.py` | 旧値 | 設定された serving model の出力予算 `W` により、保存/配信/要約/判定/読み戻しの上限を `W/8000` で拡大縮小します。未設定なら旧値のままです |
 | `role_profile_max_output` | `AGENT_CONFIG.subagent_models[role].max_output_tokens` | `8192` | ロール モデル プロファイル自身の出力上限（10 進文字列、最低 8K）。子エージェントのリクエストと結果テキスト上限の両方に使われ、MAIN 環境予算とは独立です |
-| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `90` | executor 子エージェントのターンごとのモデル呼び出し予算（ツール結果は無料）。他のサブエージェント ロールは `worker_max_iterations=60` のままです |
+| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `120` | executor 子エージェントのターンごとのモデル呼び出し予算（ツール結果は無料）。他のサブエージェント ロールは `worker_max_iterations=90` のままです。`iteration_budget_sub` は既定値 120 で、実効上限を制限します |
 
 ## 🗺️ テストマップ
 
@@ -264,13 +263,13 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 | 機能ロールの封じ込め | `tests/agent/tools/subagent/test_spawn_role_containment.py` |
 | 完了判定器と drain | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/subagent/test_completion_drain.py` |
 | 親ターンゲート | `tests/agent/middlewares/test_completion_drain_gate.py` |
-| ステップ判定器 | `tests/agent/tools/taskflow/test_step_judge.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
+| 完了判定器 / ステップ証跡 | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/taskflow/test_evidence_collector.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
 | フローゲート | `tests/agent/tools/taskflow/test_finish_gate.py` |
 | 合成集約 | `tests/agent/tools/taskflow/test_synthesize.py`、`tests/agent/tools/taskflow/test_synthesize_e2e.py` |
 
 ## ⚠️ 限界
 
-- すべての判定器は設計上フェイルオープンです：到達不能または解析不能な判定器は `done` / `pass` として確定します。可用性が厳格さに優先します——詰まった判定器が実行を閉じ込めてはなりません。
+- CompletionJudge は判定器内部で設計上フェイルオープンです：到達不能または解析不能なモデルは `done` として確定します。TaskFlow のステップゲートでは、判定の欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従い、決定的な硬い矛盾だけが `failed` を生みます。モデル呼び出しの可用性が厳格さに優先します——詰まった判定器が実行を閉じ込めてはなりません。
 - `goal_max_turns` が `1` の子は単一ターンとなり、その spawn では完了判定器が呼ばれません。
 - 呼び出し時の権限ガードが支えるのは `sessions_spawn` です；`sessions_yield` は組み立て時の剥がしのみに依存します。
 - 親ターンゲートは構造化台帳ではなく、テキストの証跡サマリとその `FAIL` / `[stale]` マーカーに基づいて推論します。

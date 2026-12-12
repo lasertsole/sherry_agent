@@ -20,7 +20,7 @@ export function useChatCardExpansion() {
   /**
    * Set of LONG message ids whose full text is shown (collapsed by default).
    * A settled answer past the size cap renders a head preview plus an
-   * The 展开全文 (expand full text) control: one multi-thousand-line row starves the page (measured:
+   * The Expand full text (expand full text) control: one multi-thousand-line row starves the page (measured:
    * menus, timers and fetches frozen for tens of seconds), and the same
    * collapse idiom already protects the tool cards and thinking blocks.
    */

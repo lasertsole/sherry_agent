@@ -2,7 +2,7 @@
 
 The service is a thin, bounded wrapper over a shell spawn, so these tests pin the
 contract the panel depends on: the command runs in the SESSION'S project
-directory (the selected 工作目录, not the checkout), a non-zero exit code is a
+directory (the selected working directory, not the checkout), a non-zero exit code is a
 normal answer, a wedged command is killed and reported, and the environment is
 scrubbed before the child sees it.
 """

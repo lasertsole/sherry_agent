@@ -62,7 +62,7 @@ turn 종료 후 미완료 todo가 있으면 시스템이 자동으로 계속 메
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -122,7 +122,14 @@ for todo in validated:
         )
 ```
 
-**verify todo 계약 + 인텐트 드리프트 게이트**(시스템 소유 `[VERIFY]` todo, MAIN 에이전트 전용). 비어 있지 않은 모든 계획에는 꼬리에 verify todo가 하나만 붙습니다. 완료는 연결된 reviewer가 종료되었고 모든 work todo가 종료 상태여야 통과합니다. OK가 아닌 결말로 끝난 실행(`budget_exhausted` / `timeout` / `killed` / `error`)은 finished가 아니라 **failed**로 표시됩니다 — 보고서는 부분적이며, 계속 프롬프트가 그렇게 밝히고, 그런 실행 위에서 verify를 완료해도 스킬 추출이 열리지 않습니다(outcome이나 run이 없으면 fail-open). reviewer의 구조화된 보고서(`{"verified": bool, "results": [...]}`)는 실패한 todo를 근거와 수정 제안과 함께 다시 엽니다. brief에 승인된 계획의 **인텐트 앵커**가 있으면 reviewer는 추가로 `intent_match` / `intent_deviations`를 보고합니다 — 원래 스키마에 추가된 것이므로 기존 reviewer도 호환됩니다.
+**verify todo 계약 + 인텐트 드리프트 게이트**(시스템 소유 `[VERIFY]` todo, MAIN 에이전트 전용). 비어 있지 않은 모든 계획에는 꼬리에 verify todo가 하나만 붙습니다. 완료는 모든 work todo 종료, Phase 1 시스템 사실 대조(handoff↔evidence ledger) 통과, 계획 비표류가 조건입니다. 검증은 호출자가 직접 수행하며(reviewer 서브에이전트 없음) `intent_match` / `intent_deviations`를 보고하고 이탈 todo를 근거와 수정 제안과 함께 다시 엽니다. OK가 아닌 결말로 끝난 실행(`budget_exhausted` / `timeout` / `killed` / `error`)은 finished가 아니라 **failed**로 표시됩니다 — 보고서는 부분적이며, 계속 프롬프트가 그렇게 밝히고, 그런 실행 위에서 verify를 완료해도 스킬 추출이 열리지 않습니다(outcome이나 run이 없으면 fail-open).
+
+이 게이트에서 `dirty_paths(...)`가 변경 경로를 보고하면 `_assert_transition_allowed`는
+Gate C의 읽기 전용 도구 면으로 유계 `fork_agent(mode="light")`를 추가 실행하며,
+예산은 `TODOLIST_INFRA["verify_fork_max_turns"] = 30`회입니다. fork 오류나 불명확한
+verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정된 todo만
+다시 열며 verify는 pending으로 유지됩니다. 변경이 없으면 호출자의 프롬프트 수준
+-self 검증은 그대로입니다.
 
 `_assert_transition_allowed`의 머신 게이트는 verify todo 완료 **전에** `plan_drifted()`를 실행합니다. 계획 파일이 앵커 기록 시점의 리비전으로 해싱되지 않으면 완료를 거부하고 replan을 요구합니다. 앵커 자체는 매 턴 todo 리마인더에 실리고(시스템 프롬프트에는 없음), todo 목록이 사라지면 `_push_todo_update`가 삭제하므로 오래된 의도가 다음 작업으로 새지 않습니다. [플랜 모드 §인텐트 앵커](../../../plan-mode/README.ko.md#인텐트-앵커--승인된-계획의-파일이-아닌-의도를-보관)를 참조하세요.
 
@@ -141,7 +148,7 @@ Worker 반환 → DoneClaim → AdversarialVerify (5 gates) → FullyDone / NOT 
   Gate 5: Cleanup (임시 리소스 정리)
 ```
 
-**구현**: `verifier.py`(~80줄) + `subagent_completion_drain/core.py` 확장(~15줄, subagent 완료 후 완료 검증 리마인더 추가).
+**구현**: `verifier.py`는 없습니다. 이는 프롬프트상의 교리이며, 런타임 게이트는 `SubagentCompletionDrainMiddleware`(`subagent_completion_drain/core.py` 확장, subagent 완료 후 검증 리마인더 추가)입니다.
 
 ### E6: 위임 라우팅 ★
 

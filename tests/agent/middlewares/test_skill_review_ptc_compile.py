@@ -110,7 +110,7 @@ async def test_disabled_flag_writes_nothing(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_flow_extraction_off_writes_nothing(monkeypatch) -> None:
-    """The 高级 flow switch disables compilation even with PTC prefill enabled.
+    """The Advanced flow switch disables compilation even with PTC prefill enabled.
 
     PTC compilation is flow-extraction work, so the user-facing switch gates it
     BEFORE any owning-skill scan or compiler call. The gate is read from the

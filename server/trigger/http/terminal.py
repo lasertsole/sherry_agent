@@ -1,11 +1,11 @@
-"""The USER's terminal panel endpoints (toolbox → 终端).
+"""The USER's terminal panel endpoints (toolbox → Terminal).
 
 Endpoints:
     GET  /terminal/info?session_id=<sid>
         -> {"success": true, "cwd": "/abs/path", "shell": "/bin/sh"}
 
         What the panel's prompt shows: the directory commands run in — the
-        session's project directory (the selected 工作目录 wins, else the process
+        session's project directory (the selected working directory wins, else the process
         default), never a per-request choice.
 
     POST /terminal/run  {"session_id": "...", "command": "ls -la"}

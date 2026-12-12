@@ -21,6 +21,7 @@ from agent.middlewares.reminder_catalog import (
     DynamicReminderMiddleware,
     ReminderChannel,
     ReminderSource,
+    always_active,
     clear_session,
     register,
     resolve_injections,
@@ -42,6 +43,7 @@ def _isolated_catalog(monkeypatch):
         "alpha": ReminderSource(
             source_id="alpha",
             channel=ReminderChannel.CURRENT_TURN,
+            is_active=always_active,
             builder=lambda sid, state: state.get("alpha_text"),
             priority=90,
             budget_chars=100,
@@ -49,6 +51,7 @@ def _isolated_catalog(monkeypatch):
         "beta": ReminderSource(
             source_id="beta",
             channel=ReminderChannel.CURRENT_TURN,
+            is_active=always_active,
             builder=lambda sid, state: state.get("beta_text"),
             priority=10,
             budget_chars=100,
@@ -57,6 +60,7 @@ def _isolated_catalog(monkeypatch):
         "gamma": ReminderSource(
             source_id="gamma",
             channel=ReminderChannel.CURRENT_TURN,
+            is_active=always_active,
             builder=lambda sid, state: state.get("gamma_text"),
             priority=50,
             budget_chars=100,
@@ -65,6 +69,7 @@ def _isolated_catalog(monkeypatch):
         "delta": ReminderSource(
             source_id="delta",
             channel=ReminderChannel.CURRENT_TURN,
+            is_active=always_active,
             builder=lambda sid, state: state.get("delta_text"),
             priority=40,
             budget_chars=100,
@@ -74,6 +79,7 @@ def _isolated_catalog(monkeypatch):
         "epsilon": ReminderSource(
             source_id="epsilon",
             channel=ReminderChannel.CURRENT_TURN,
+            is_active=always_active,
             builder=lambda sid, state: state.get("epsilon_text"),
             priority=60,
             budget_chars=100,
@@ -99,6 +105,7 @@ class TestResolution:
             ReminderSource(
                 source_id="boom",
                 channel=ReminderChannel.CURRENT_TURN,
+                is_active=always_active,
                 builder=lambda sid, state: (_ for _ in ()).throw(RuntimeError("x")),
             )
         )
@@ -218,6 +225,7 @@ class TestRegistration:
                     source_id="future",
                     channel=ReminderChannel.MID_TURN_EVENT,
                     builder=lambda sid, state: "x",
+                    is_active=always_active,
                 )
             )
 

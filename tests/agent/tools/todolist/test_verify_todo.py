@@ -5,10 +5,10 @@ conftest); this module turns the feature back on and covers the contract:
 
 - one verify todo, always last, for EVERY non-empty MAIN-agent plan;
 - a model cannot forge it (metadata is system-only) or copy it into replace;
-- completion requires a linked, finished reviewer and no open work;
-- cancellation is guarded (reviewer-budget escape or a fully abandoned plan);
-- a shrinking plan removes it and kills the linked reviewer;
-- failure rollback re-opens only the todos the reviewer named, with notes.
+- completion requires no reviewer link: only no open work plus clean Phase 1 facts;
+- cancellation is guarded (only when the whole plan was abandoned);
+- a shrinking plan drops the verify once no work remains;
+- failure rollback re-opens only the todos the caller named, with notes.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from agent.tools.taskflow.tools._shared import tool_coroutine
 import asyncio
 import json
 import sys
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
 
@@ -58,10 +58,6 @@ def _verify_on(monkeypatch: pytest.MonkeyPatch, isolated_db):
     monkeypatch.setattr(_TODOWRITE_MODULE, "_reminded_sessions", set())
     fake_db = _FakeStateDB()
     monkeypatch.setattr(todo_service, "state_register_db", fake_db)
-    # State flags are process-global; clear the one this module writes.
-    from runtime import state_register_mem
-
-    state_register_mem.delete_state(_SID, "verify_budget_exhausted")
     return fake_db
 
 
@@ -209,30 +205,18 @@ async def test_shrinking_to_zero_work_todos_removes_the_verify():
     rows = await _rows()
     verify = _verify_row(rows)
 
-    killed: list[str] = []
+    # ONE work todo left still needs the acceptance check (threshold is 1).
+    # With a single unlinked item the verify's wording drops the parallel
+    # supplement (the conditional wording follows the shrinking plan).
+    await _call(action="remove", todo_id=rows[0]["todo_id"])
+    rows = await _rows()
+    assert [t["content"] for t in rows] == ["b", todo_service._VERIFY_BASE_BY_LANG["en"]]
 
-    async def _kill(todo: dict, session_id: str) -> None:
-        killed.append(str(todo.get("subagent_id") or ""))
-
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(todo_service, "_kill_verify_subagent", _kill)
-    try:
-        # ONE work todo left still needs the acceptance check (threshold is 1).
-        # With a single unlinked item the verify's wording drops the parallel
-        # supplement (the conditional wording follows the shrinking plan).
-        await _call(action="remove", todo_id=rows[0]["todo_id"])
-        rows = await _rows()
-        assert [t["content"] for t in rows] == ["b", todo_service._VERIFY_BASE_BY_LANG["en"]]
-        assert killed == []
-
-        survivor = next(t for t in rows if t["content"] == "b")
-        await _call(action="remove", todo_id=survivor["todo_id"])
-    finally:
-        monkeypatch.undo()
+    survivor = next(t for t in rows if t["content"] == "b")
+    await _call(action="remove", todo_id=survivor["todo_id"])
 
     rows = await _rows()
     assert rows == []
-    assert killed == [""]
     assert verify["todo_id"] not in {t["todo_id"] for t in rows}
 
 
@@ -240,8 +224,7 @@ async def test_shrinking_to_zero_work_todos_removes_the_verify():
 
 
 @pytest.mark.asyncio
-async def test_completed_verify_does_not_block_a_new_plan(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
+async def test_completed_verify_does_not_block_a_new_plan():
     await _call(todos=[{"content": "a"}, {"content": "b"}])
     rows = await _rows()
     verify = _verify_row(rows)
@@ -249,7 +232,7 @@ async def test_completed_verify_does_not_block_a_new_plan(monkeypatch: pytest.Mo
         if todo_service.is_verify_todo(todo):
             continue
         await _call(action="patch", todo_id=todo["todo_id"], status="completed")
-    await _call(action="patch", todo_id=verify["todo_id"], subagent_id="reviewer-1")
+    # The caller verifies itself: no reviewer link is attached to the verify.
     await _call(action="patch", todo_id=verify["todo_id"], status="completed")
 
     # A new plan (active work) gets its own verify; the completed one stays.
@@ -277,9 +260,45 @@ async def test_a_subagent_session_never_gets_a_verify_todo():
 
 
 @pytest.mark.asyncio
-async def test_verify_completion_needs_a_finished_reviewer(monkeypatch: pytest.MonkeyPatch):
-    running = {"value": True}
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: running["value"])
+async def test_verify_completion_needs_all_work_terminal():
+    """No reviewer link is required — only that every work todo is terminal."""
+    await _call(todos=[{"content": "a"}, {"content": "b"}])
+    rows = await _rows()
+    verify = _verify_row(rows)
+
+    with pytest.raises(todo_service.TodoStoreError, match="work todos are still open"):
+        await tool_coroutine(_tool())(
+            action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
+        )
+
+    for todo in rows:
+        if not todo_service.is_verify_todo(todo):
+            await _call(action="patch", todo_id=todo["todo_id"], status="completed")
+    # No subagent_id / reviewer link: the caller verified the work itself.
+    await _call(action="patch", todo_id=verify["todo_id"], status="completed")
+    assert _verify_row(await _rows())["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_verify_completion_rejected_on_phase1_ledger_contradiction(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """A Phase 1 handoff↔ledger contradiction blocks verify completion —
+    the code-level Gate C-equivalent barrier for caller self-verification."""
+    from agent.tools.todolist import verify_gate
+
+    monkeypatch.setattr(
+        verify_gate,
+        "compute_verify_checks",
+        lambda _sid, _todos: {
+            "executor_keys": ["child-a"],
+            "claims": ["ran pytest -q"],
+            "evidence_rows": 1,
+            "hard_failures": ["executor claims pytest passed but evidence shows FAIL"],
+            "unverified": [],
+            "summary": "",
+        },
+    )
     await _call(todos=[{"content": "a"}, {"content": "b"}])
     rows = await _rows()
     verify = _verify_row(rows)
@@ -287,25 +306,86 @@ async def test_verify_completion_needs_a_finished_reviewer(monkeypatch: pytest.M
         if not todo_service.is_verify_todo(todo):
             await _call(action="patch", todo_id=todo["todo_id"], status="completed")
 
-    with pytest.raises(todo_service.TodoStoreError, match="no reviewer subagent is linked"):
+    with pytest.raises(todo_service.TodoStoreError, match="Phase 1 fact check"):
+        await tool_coroutine(_tool())(
+            action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
+        )
+    assert _verify_row(await _rows())["status"] != "completed"
+
+
+def _force_shadow_fork(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Make every work plan look changed to the forced VERIFY Phase 2."""
+    monkeypatch.setattr(
+        "agent.tools.pub_base.path_utils.session_workspace_root", lambda _sid: Path("/repo")
+    )
+    paths = ["agent/example.py", "tests/test_example.py"]
+    monkeypatch.setattr(
+        "agent.tools.pub_base.shadow_git.dirty_paths", lambda _root, **_kwargs: list(paths)
+    )
+    return paths
+
+
+@pytest.mark.asyncio
+async def test_forced_verify_fail_reopens_only_named_todo(monkeypatch: pytest.MonkeyPatch):
+    """A forced fork FAIL reopens the named work todo before rejecting verify."""
+    from agent.tools.todolist import verify_gate
+
+    changed = _force_shadow_fork(monkeypatch)
+    seen: list[list[str]] = []
+
+    await _call(todos=[{"content": "a"}, {"content": "b"}, {"content": "c"}])
+    rows = await _rows()
+    work = {t["content"]: t for t in rows if not todo_service.is_verify_todo(t)}
+    verify = _verify_row(rows)
+    for todo in work.values():
+        await _call(action="patch", todo_id=todo["todo_id"], status="completed")
+
+    # The fork names only "b" (by todo_id) as broken.
+    async def _fake_fork(_sid, _todos, _phase1, paths):  # noqa: F811 - per-case verdict
+        seen.append(list(paths))
+        return {
+            "verdict": "FAIL",
+            "failed": [str(work["b"]["todo_id"])],
+            "reason": "pytest -q failed in b",
+        }
+
+    monkeypatch.setattr(verify_gate, "_fork_verify_todos", _fake_fork)
+    with pytest.raises(todo_service.TodoStoreError, match="forced light-fork verification"):
         await tool_coroutine(_tool())(
             action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
         )
 
-    await _call(action="patch", todo_id=verify["todo_id"], subagent_id="reviewer-1")
-    with pytest.raises(todo_service.TodoStoreError, match="still running"):
-        await tool_coroutine(_tool())(
-            action="patch", todo_id=verify["todo_id"], status="completed", session_id=_SID
-        )
+    assert seen == [changed]
+    by_content = {t["content"]: t for t in await _rows()}
+    assert by_content["a"]["status"] == "completed"
+    assert by_content["c"]["status"] == "completed"
+    assert by_content["b"]["status"] == "pending"
+    assert "pytest -q failed in b" in by_content["b"]["notes"]
+    assert _verify_row(await _rows())["status"] == "pending"
 
-    running["value"] = False
+
+@pytest.mark.asyncio
+async def test_forced_verify_pass_allows_completion(monkeypatch: pytest.MonkeyPatch):
+    """With dirty paths and an explicit PASS, the verify barrier completes."""
+    from agent.tools.todolist import verify_gate
+
+    _force_shadow_fork(monkeypatch)
+
+    async def _fake_fork(_sid, _todos, _phase1, _paths):
+        return {"verdict": "PASS", "failed": [], "reason": "all checks green"}
+
+    monkeypatch.setattr(verify_gate, "_fork_verify_todos", _fake_fork)
+    await _call(todos=[{"content": "a"}])
+    rows = await _rows()
+    verify = _verify_row(rows)
+    await _call(action="patch", todo_id=rows[0]["todo_id"], status="completed")
     await _call(action="patch", todo_id=verify["todo_id"], status="completed")
+
     assert _verify_row(await _rows())["status"] == "completed"
 
 
 @pytest.mark.asyncio
-async def test_verify_cancellation_is_guarded(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
+async def test_verify_cancellation_is_guarded():
     await _call(todos=[{"content": "a"}, {"content": "b"}])
     verify = _verify_row(await _rows())
 
@@ -314,7 +394,7 @@ async def test_verify_cancellation_is_guarded(monkeypatch: pytest.MonkeyPatch):
             action="patch", todo_id=verify["todo_id"], status="cancelled", session_id=_SID
         )
 
-    # The barrier's second escape: every work todo cancelled (plan abandoned).
+    # The only escape: every work todo cancelled (the whole plan abandoned).
     rows = await _rows()
     abandoned = [
         {**todo, "status": "cancelled"} if not todo_service.is_verify_todo(todo) else todo
@@ -323,30 +403,6 @@ async def test_verify_cancellation_is_guarded(monkeypatch: pytest.MonkeyPatch):
     await todo_service._assert_transition_allowed(
         verify, _SID, target_status="cancelled", todos=abandoned
     )
-
-
-@pytest.mark.asyncio
-async def test_the_exhausted_flag_allows_verify_cancellation(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
-    await _call(todos=[{"content": "a"}, {"content": "b"}])
-    verify = _verify_row(await _rows())
-
-    await todo_service.set_verify_budget_exhausted(_SID, True)
-    assert await asyncio.to_thread(
-        todo_service.state_register_db.get_state, _SID, "verify_budget_exhausted", False
-    )
-    await _call(action="patch", todo_id=verify["todo_id"], status="cancelled")
-
-    row = _verify_row(await _rows())
-    assert row["status"] == "cancelled"
-    assert row["metadata"].get("cancelled_reason") == "budget_exhausted"
-    assert not await asyncio.to_thread(
-        todo_service.state_register_db.get_state, _SID, "verify_budget_exhausted", False
-    )
-    # The marker prevents normalization from appending a fresh verify on the
-    # next mutation while the abandoned work is still pending.
-    await _call(action="add", content="c")
-    assert len([t for t in await _rows() if todo_service.is_verify_todo(t)]) == 1
 
 
 @pytest.mark.asyncio
@@ -363,10 +419,7 @@ async def test_the_verify_todo_cannot_be_removed():
 
 
 @pytest.mark.asyncio
-async def test_failure_rollback_reopens_only_the_named_todo_and_keeps_notes(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _sid: False)
+async def test_failure_rollback_reopens_only_the_named_todo_and_keeps_notes():
     await _call(
         todos=[
             {"content": "a"},
@@ -379,7 +432,7 @@ async def test_failure_rollback_reopens_only_the_named_todo_and_keeps_notes(
     for todo in work.values():
         await _call(action="patch", todo_id=todo["todo_id"], status="completed")
 
-    # A reviewer report names only "b" as failed.
+    # The caller's acceptance run names only "b" as failed.
     await _call(
         action="patch",
         todo_id=work["b"]["todo_id"],
@@ -435,70 +488,11 @@ async def test_the_wording_follows_a_growing_plan():
     assert (await _rows())[-1]["content"] == _VERIFY
 
 
-# ── reviewer run outcome → verify state (a non-OK run is FAILED, not finished) ──
-
-
-def _fake_run(outcome: object, *, live: bool = False):
-    execution = SimpleNamespace(outcome=SimpleNamespace(status=outcome))
-    return SimpleNamespace(execution=execution, live=live)
-
-
-@pytest.mark.parametrize("outcome", ["error", "timeout", "killed", "budget_exhausted", "unknown"])
-def test_a_non_ok_reviewer_run_reads_as_failed(monkeypatch: pytest.MonkeyPatch, outcome: str):
-    monkeypatch.setattr(
-        todo_service, "_get_run_by_child_session_key", lambda _key: _fake_run(outcome)
-    )
-    monkeypatch.setattr(todo_service, "_is_live_unended_run", lambda _run: False)
-
-    assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "failed"
-
-
-@pytest.mark.parametrize("outcome", ["ok", None])
-def test_an_ok_or_unknown_reviewer_run_stays_finished(
-    monkeypatch: pytest.MonkeyPatch, outcome: str | None
-):
-    run = _fake_run(outcome) if outcome is not None else SimpleNamespace(execution=None)
-    monkeypatch.setattr(todo_service, "_get_run_by_child_session_key", lambda _key: run)
-    monkeypatch.setattr(todo_service, "_is_live_unended_run", lambda _run: False)
-
-    assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "finished"
-
-
-def test_a_missing_run_keeps_the_legacy_reading(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(todo_service, "_get_run_by_child_session_key", lambda _key: None)
-
-    assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "finished"
-    assert todo_service.verify_subagent_state({}) == "none"
-
-
-def test_a_live_reviewer_is_running_whatever_its_stored_outcome(monkeypatch: pytest.MonkeyPatch):
-    monkeypatch.setattr(
-        todo_service, "_get_run_by_child_session_key", lambda _key: _fake_run("ok", live=True)
-    )
-    monkeypatch.setattr(todo_service, "_is_live_unended_run", lambda _run: True)
-
-    assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "running"
-
-
-def test_a_registry_error_in_the_outcome_read_does_not_flip_the_state(
-    monkeypatch: pytest.MonkeyPatch,
-):
-    """The liveness read answers "not running"; the extra outcome read fails open."""
-
-    def _boom(_key: str):
-        raise RuntimeError("registry unavailable")
-
-    monkeypatch.setattr(todo_service, "_is_subagent_running", lambda _key: False)
-    monkeypatch.setattr(todo_service, "_get_run_by_child_session_key", _boom)
-
-    assert todo_service.verify_subagent_state({"subagent_id": "reviewer-1"}) == "finished"
-
-
 @pytest.mark.asyncio
 async def test_concurrent_adds_leave_exactly_one_verify():
     """Two overlapping ``todo(action="add")`` calls must not insert two [VERIFY] rows.
 
-    Regression for the GIC run ("系统插入了重复的 [VERIFY]"): normalization is
+    Regression for the GIC run ("the system inserted a duplicate [VERIFY]"): normalization is
     a read-then-insert, so two mutations interleaved between the read and the
     insert each appended their own verify todo.
     """

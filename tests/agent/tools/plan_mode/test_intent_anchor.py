@@ -22,12 +22,12 @@ PLAN = """## Goal
 Make judge outage fail closed instead of silently passing.
 
 ## Scope
-- Must-have: StepJudge returns UNKNOWN on provider error
+- Must-have: CompletionJudge returns no verdict on provider error
 - Must-have: taskflow_resume blocks the step
 - Must-NOT-have: no fail-open by default
 
 ## Steps
-1. Add StepVerdict.UNKNOWN — depends on: none — accept: outage yields UNKNOWN
+1. Add missing-verdict handling — depends on: none — accept: outage yields no verdict
 2. Wire the resume gate — depends on: 1 — accept: blocked status asserted
 
 ## Verification
@@ -69,11 +69,11 @@ class TestParse:
         assert anchor_mod.revision_of(PLAN) == revision
         assert anchor["goal"] == "Make judge outage fail closed instead of silently passing."
         assert anchor["must_have"] == [
-            "StepJudge returns UNKNOWN on provider error",
+            "CompletionJudge returns no verdict on provider error",
             "taskflow_resume blocks the step",
         ]
         assert anchor["must_not_have"] == ["no fail-open by default"]
-        assert any("outage yields UNKNOWN" in item for item in anchor["acceptance"])
+        assert any("outage yields no verdict" in item for item in anchor["acceptance"])
         assert any("overall: pytest" in item for item in anchor["acceptance"])
         assert anchor["revision"] == revision
         assert anchor["source_ref"] == "/tmp/plan.md"
@@ -94,7 +94,7 @@ class TestFormat:
 
         assert "Intent Anchor" in text
         assert "Make judge outage fail closed" in text
-        assert "Must-have: StepJudge returns UNKNOWN" in text
+        assert "Must-have: CompletionJudge returns no verdict" in text
         assert "Must-NOT-have: no fail-open by default" in text
         assert "Accept:" in text
         assert "enter_plan_mode(replan=True)" in text

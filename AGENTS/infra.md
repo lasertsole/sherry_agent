@@ -15,7 +15,7 @@ gate calls it, and every read is fail-open.
 | `skill_extraction_enabled` | 经验学习 / Experience Learning | yes | override | `True` |
 | `flow_extraction_enabled` | 流程复用编译 / Flow Replay Compilation | yes | **read-only** | `True` |
 | `iteration_budget_main` | 主智能体迭代上限 | yes | override | 180 |
-| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 90 (a cap) |
+| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 120 (a cap; floor 120) |
 
 - **Global** lives in `sherry.jsonc`'s `extraction` group (`extraction.*` dotted
   keys registered in `config/sherry_settings.py`), is read LIVE on each call and
@@ -30,7 +30,9 @@ gate calls it, and every read is fail-open.
   keeps inheriting later global changes.
 - Resolution is session → global → default. `skill_extraction_enabled=False`
   forces flow off (parent-off forces child-off); `iteration_budget_sub` is
-  clamped to `iteration_budget_main`, and both to 1..1000.
+  clamped to `iteration_budget_main`. Each ceiling has a default-based floor
+  (180 main / 120 sub) and a 1000 ceiling; a lower hand-edited value is clamped
+  on read and warned at startup.
 - Gates: `maybe_trigger_skill_review` checks `skill_extraction_enabled` BEFORE
   the completion detector (a disabled pass never marks the plan extracted);
   `_compile_ptc_scripts`, `workflow_replay(action="compile")`,
@@ -41,8 +43,8 @@ gate calls it, and every read is fail-open.
   turn's cap beside the counter in `before_agent`, so one process-level instance
   serves sessions with different ceilings. A child's role limit is
   `min(role_limit, iteration_budget_sub)` resolved from the child session's ROOT
-  main session (`root_session_id`); the 180/90 defaults reproduce the previous
-  180 / 60-90 limits exactly.
+  main session (`root_session_id`); the 180/120 defaults yield 90 for worker
+  roles and 120 for the executor.
 - UI: `ExtractionSettingsPanel.vue` is the LAST tab of both the global persona
   panel (`PersonaPanel.vue`) and the session preset panel
   (`SessionPresetPanel.vue`); the session entry renders the flow row locked with
@@ -538,14 +540,15 @@ Two OPTIONAL internal families are configured here too, both system-level (they
 are deliberately NOT part of the per-session agent config):
 
 - `TASKFLOW_LLM_*` — the TaskFlow decision model. It serves the four internal
-  calls `taskflow(action="plan")` / `taskflow(action="replan")` / `step_judge` / `taskflow(action="finish")`
+  calls `taskflow(action="plan")` / `taskflow(action="replan")` / the opt-in
+  1–10 `self_eval.judge_step_self_eval` / `taskflow(action="finish")`
   (temperature 0). Non-taskflow callers stay on auxiliary: the subagent
   completion judge, the spawn/steer branches and the skill review.
 - `COMPRESSION_LLM_*` — the summarization middleware's own model: the LLM
   summary (`_create_summary` / `_acreate_summary`). It does NOT serve memory
   review (the MAIN model, cache-warm by design) or the skill review (the
   auxiliary model).
-- `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `REVIEWER_LLM_*` / `LIBRARIAN_LLM_*` —
+- `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` —
   one family per functional subagent role. A CONFIGURED family (provider or
   api_base, or `MODEL_LOCAL=true`) serves every child of that role and outranks
   the role's `model_tier`; an EMPTY family changes nothing — the shipped role
@@ -564,9 +567,9 @@ are deliberately NOT part of the per-session agent config):
   recorded as one `subagent_model` trajectory event, and
   `GET /sherry-config/model-roles` answers every judge/role's
   `{family, configured, local, source, effective_provider, effective_model,
-  max_output_tokens}` for the panel's inheritance labels. StepJudge stays on
-  `TASKFLOW_LLM_*`; the completion judge reuses `AUXILIARY_LLM_*` (no CJ_LLM
-  family) — making those two a different family from the executor is the
+  max_output_tokens}` for the panel's inheritance labels. The opt-in self-eval
+  stays on `TASKFLOW_LLM_*`; the CompletionJudge reuses `AUXILIARY_LLM_*` (no
+  CJ_LLM family) — making the judge a different family from the executor is the
   heterogeneous-judge setup, and the Model Config tab says so.
 
 Both are built by `models/LLMs/family_llm.py::build_family_llm` (exposed as
@@ -577,7 +580,15 @@ timeout / retries / per-provider max-output), and `*_MODEL_LOCAL=true` reuses
 the auxiliary GGUF — there is no second local model to download. A configured
 `*_MAX_TOKEN` must be >= 200000 (200K) and `*_MAX_OUTPUT_TOKEN` empty or
 >= 8192 (8K): the save path refuses a smaller value and the boot/runtime gates
-abort, exactly like the main/auxiliary keys. The Model Config tab renders every
+abort, exactly like the main/auxiliary keys. ALL EIGHT role families share these
+floors: `_CONTEXT_WINDOW_KEYS` migrates the legacy 131072 value for every key,
+and `config.features.assert_agent_windows_valid()` is the one boot/runtime/spawn
+gate — every SET role key is checked, and no subagent role may exceed the main
+agent's context or output window (an unset family follows auxiliary, whose own
+check owns it; an unset main output means the provider default, so there is
+nothing explicit to compare). The expert spawn override
+(`context_window_override` / `max_output_tokens_override`) is CLAMPED to the
+main agent's windows with a warning instead of failing the spawn. The Model Config tab renders every
 family as a model-profile card (the internal families' local entry reports the
 aux family's download progress, the per-role families' reports the main
 model's; the Test button probes the role families too), and an empty role
@@ -855,7 +866,7 @@ Four process-level lanes, each an `asyncio.Semaphore` + active/queued counters, 
 
 | File                          | Contents                                                                                                                                                                                                                    |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config/features/agent_side/` | 62 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, step_judge, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, ...) |
+| `config/features/agent_side/` | 62 per-object TypedDicts (summarization, guardrails, tool_result_eviction, iteration, execution_advisor, taskflow_infra, todolist_infra, tools_timeouts, completion_judge, evidence_ledger, evidence_cross_session, evidence_regression_gate, subagent_isolation, tool_parallel, image_gen, high_risk_guard, worktree_drift, ...) |
 | `config/features/infra_side/` | 33 per-object TypedDicts (gateway, auth, bus, http_upload, retry_backoff, server_http, ws_stream, input_queue, heartbeat, cron, skill_scanner, mes_memory, curator, web_search, model_pricing, model_downloads, local_daemons, ...)                         |
 | `config/features/__init__.py` | Aggregator — all 95 TypedDicts + instances re-exported                                                                                                                                                                      |
 | `config/path.py`              | All filesystem paths (ROOT_DIR, SKILLS_DIR, WORKSPACE_DIR, ...)                                                                                                                                                             |
@@ -1152,8 +1163,8 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   definitions name the tools — a child would otherwise never see them however
   the main agent is configured (pinned by `tests/agent/tools/test_coordination.py`).
   The executor, the only writer, names all three (it is the only role that
-  claims a path); `researcher` / `reviewer` / `librarian` name only the
-  sharing/reading pair, so a read-only role never expresses write intent. Both
+  claims a path); `researcher` / `librarian` name only the sharing/reading
+  pair, so a read-only role never expresses write intent. Both
   switches off ⇒ `build_main_tools()`, the child tool face and
   `GET /agent/catalog` are byte-identical to a build without the feature.
 - **The SUBAGENT lane sits behind a load gate**
@@ -1206,7 +1217,7 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
 - An opt-in `sessions_spawn(isolation=True)` gives a child its own GIT WORKTREE of the project (`agent/tools/subagent/isolation/`), cut from a dirty baseline (`git stash create`, so uncommitted edits are visible; untracked files are copied in, ignored paths materialized as links/copies per `SUBAGENT_ISOLATION`, and a non-repository project is auto-initialized with a deny-listed baseline commit) whose changed files merge back at announce time under a per-root `flock` with the same revision CAS — conflicts are reported by path and left untouched, symlinks/ignored caches never merge, and every merged code file is symbol-diffed before it is written so the completion reply carries an **Interface changes** section (renamed/added/removed functions, methods, classes — `agent/tools/code_intel/symbol_diff.py`, gated by `SUBAGENT_ISOLATION["interface_diff_enabled"]`, fail-open and capped; the diff ALSO reports `changed:` entries for a surviving name whose parameter/return shape moved, and surfaces module-level `variable` symbols — both are opt-in to this diff, so the code index still lists only functions/methods/classes), the section then names `affected importers` from a READ-ONLY reverse lookup over the code index's `import_edges` (`code_intel/indexer.py::importers_of_names`; a missing index answers empty and the merge NEVER builds one) and those files are marked stale in the parent's evidence ledger alongside the merged paths (a pure import user has no write to match otherwise), with an optional `EVIDENCE_REGRESSION_GATE["merge_reverify_enabled"]` (default OFF, `merge_reverify_max_commands` 5) replaying the parent's passed commands that cover them; it is ONE LEVEL: the runtime `sessions_spawn` tool carries `isolation`, and a spawn whose cwd already sits inside an isolated worktree reuses that tree (`isolation=True` is ignored there, info-logged, never refused — a child of the isolated ORCHESTRATOR works in the same tree, and its changes ride that one merge back; the check is a path test against `isolated_workspaces_dir()`, not a git probe); the docs page is `wiki/file-safety/README.md`. A workspace no live run owns is cleaned by the stale-workspace sweep (`agent/tools/subagent/isolation/sweep.py`, every sweeper cycle and once at boot; conflict keeps expire after `SUBAGENT_ISOLATION` `stale_workspace_ttl_days`).
 - a revert never touches the conversation: it appends one `<revert>user had revert editing …</revert>` AIMessage per revert (an `aupdate_state` write the persistence layer mirrors into the store), and the agent reads what was undone on its next turn.
 - the todo-continuation middleware is named `PlanContinuationEnforcer` (it supervises the plan = todos + TaskFlow flows), and `message.metadata["origin"]` stays `"todo_continuation"` (historical rows keep resolving). Preset payloads no longer switch a middleware off, so the old `agent_switch._RENAMED_MIDDLEWARES` alias map is gone with the switch itself. Its turn-end hook also counts turns without a `todo` (`stagnation_tracker.record_turn` / `record_todo`, threshold `TODOLIST_INFRA["todo_write_nudge_turns"]` = 10) and APPENDS a `[REMINDER: TODO TRACKING]` nudge to the continuation directive once it is crossed — the one shape the snapshot-based stagnation check cannot see (an agent advancing TaskFlow clears the streak while the todo list rots). Recovery mode carries its own todo guidance, so the nudge stays out of that branch. The same blind spot (a plan edited just enough to keep the snapshot moving) is bounded by the continuation budget: `TODOLIST_INFRA["max_continuation_turns"]` (15) confirmed deliveries → one stop directive + a session latch that only a turn the gate did NOT inject clears. A completed plan (no incomplete todo, no open flow) earns ONE `[SYSTEM DIRECTIVE: FINAL VERIFICATION CHECK]` auto-turn before the gate treats it as done: the paranoid prompt asks the agent to re-read the diff, actually run the tests/typecheck/lint and launch user-facing changes. It is a PROMPT, not a gate (no evidence query, no HITL, no schema); a process-local fingerprint throttles it to once per completed plan, a changed plan re-arms it, a refused delivery is retried, and a TaskFlow session skips it (its finish gates own verification). A MISSING auto-turn trigger (headless / the eval harness) is not a refusal: the reminder can never be delivered there, so the gate falls through to the skill-review fork rather than stranding a finished plan behind an undeliverable prompt.
-- the plan's acceptance is a SYSTEM verify todo (`metadata.kind="verify"`): `_normalize_verify` (service, MAIN-agent only) keeps exactly one as the tail of every non-empty plan (no minimum work-item count), appends it through the store's system-only metadata channel (the model-facing todo schema has no `metadata` field, so it cannot forge one), strips a copied template on `replace`, and removes it (killing its reviewer) when the plan shrinks. `_assert_transition_allowed` refuses to complete it without a linked, finished reviewer and every work todo terminal; a direct cancel is limited to the exhausted-verify flag or a fully cancelled plan. `PlanContinuationEnforcer` treats "verify pending + reviewer running" as a wait (no directive), drives the report read once the reviewer is finished, and treats a run that ended WITHOUT an OK verdict (`budget_exhausted` / `timeout` / `killed` / `error`, and the explicit `unknown`) as `failed` — its report is partial and the directive says so instead of reading it as a pass. After `TODOLIST_INFRA["max_verify_respawns"]` (2) it injects `[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` so the main agent can run the checks itself and cancel (recorded as NOT verified). Failure evidence rides in the model-writable `notes` column; a cancelled verify blocks skill extraction (`_detect_todo_all_complete`), and so does the latest verify being COMPLETED on a non-OK reviewer run (an absent outcome/run stays fail-open).
+- the plan's acceptance is a SYSTEM verify todo (`metadata.kind="verify"`): `_normalize_verify` (service, MAIN-agent only) keeps exactly one as the tail of every non-empty plan (no minimum work-item count), appends it through the store's system-only metadata channel (the model-facing todo schema has no `metadata` field, so it cannot forge one), strips a copied template on `replace`, and removes it when the plan shrinks. Verification is performed by the CALLER — no reviewer subagent is spawned. `_assert_transition_allowed` refuses to complete it until every work todo is terminal, Phase 1 fact reconciliation passes (`verify_gate.compute_verify_checks`: executor handoffs reconciled against the evidence ledger) and the approved plan has not drifted (`intent_anchor.plan_drifted`); a direct cancel is limited to a fully cancelled plan. On a verify-only turn `PlanContinuationEnforcer` injects a self-verification directive that names `intent_match` / `intent_deviations` (no spawn, no report read, no re-spawn budget). TaskFlow step children still get a bounded settle wait (`TODOLIST_INFRA["verify_settle_wait_s"]`, 30 s) before the verify may close. When `dirty_paths(session_workspace_root(session_id))` reports changed paths, Phase 2 calls `verify_gate.maybe_force_verification`: a bounded `fork_agent(mode="light")` on Gate C's read-only tool face with `TODOLIST_INFRA["verify_fork_max_turns"]` (30) turns. Errors and ambiguous verdicts fail open; an explicit `VERIFY_FAIL` reopens only the named `failed_todos` and keeps verify pending. Failure evidence rides in the model-writable `notes` column; a cancelled verify blocks skill extraction (`_detect_todo_all_complete`).
 - todo identity is `todo_id`, not `position`: each row gets a per-session monotonic id, the system reminder renders it as `#N`, and `todo` actions `patch` / `add(after_todo_id=…)` / `remove` / `reattach` / `list_orphans` address it. `replace` is still the default full-list rewrite and reissues every id (it reads `MAX(todo_id)` before DELETE, so an old id can never silently point at a new row); local actions preserve `flow_id` / `step_id` / `plan_ref`. A missing id raises `TodoIdNotFoundError` and the tool answers with the current valid list. The store creates the current schema (`todo_id INTEGER NOT NULL`, unique `(session_id, todo_id)` index); `position` is display order only and insertion shifts it via `TODOLIST_INFRA["position_shift_offset"]`. The two verify columns (`metadata`, `notes`) are converged onto an older file once per process by a guarded additive ALTER, so existing rows survive; no other old-table backfill exists.
 - Todo↔TaskFlow reference integrity is enforced at four points: (1) a full `todo` replacement that drops a flow's GC-root todo runs `compensate_orphaned_flows` immediately (`TODOLIST_INFRA["orphan_flow_on_drop"]`: `cancel` default, `refuse` rejects the rewrite, `sweep_only` leaves it to the sweep), kills the flow's live detached children (fail-open) and the tool result carries a `[REFERENCE INTEGRITY]` warning; (2) one session-scoped sweep follows the replacement with the CONFIGURED grace window (a just-completed root on its way to `taskflow(action="finish")` is not collected; the targeted compensation already handled the dropped flows); (3) `taskflow(action="create")` / `taskflow(action="plan")` answer a similar active same-session flow with a reuse-or-`ack_dup=True` warning (normalized substring or Jaccard > 0.7; `resumed_from` skips it; a terminal flow never counts); (4) a terminal flow notifies its root at once — `completed` on finish, `cancelled` on fail/cancel — while the sweeper's delayed cancel remains the backstop. All four are fail-open; both notification helpers update only non-terminal rows (idempotent).
 - the `<system-reminder>` layer's contract lives in `pub/func/message/system_reminder.py` (`provenance="reminder_catalog"` + `internal=True` + the source id as `origin`), mirroring the workspace-notice leaf so the scanners that walk human messages can skip both: `split_into_turns` (a reminder is not a turn boundary), HITL's headless-turn check and the summarizer's serializer (`[System notice]` / `system`, never `[User]`). Wrapping escapes nested tags — todo text is user-influenced. Each source also declares `compress_exclude` (default True; `continuity_context` opts out with False): the injector stamps it into the message metadata and `_filter_summary_messages` drops those reminders before the summary prompt, so a stale live-view snapshot never reaches the summarizer. `is_user_message` (`pub/func/message/classify.py`, a positive fail-closed `metadata.origin == "user"` test) is the one user-content check used by the summarizer's serializer, static fallback and latest-eviction-pointer paths.
@@ -1263,7 +1274,7 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   The AI still supervises the exceptions — judge BLOCK, failures,
   planning and the final finish — instead of driving every step. A blocked step
   reaches every channel as `blocked`: `_try_auto_resume_taskflow` reads the
-  post-resume step state, remembers a StepJudge BLOCK / caller-declared blocked
+  post-resume step state, remembers a CompletionJudge `failed` / caller-declared blocked
   verdict, and the completion notice, third-path marker
   (`[subagent:{name} blocked]`) and sub→sub internal injection all use it (a
   BUDGET_EXHAUSTED goal loop maps there directly). The plan-continuation gate
@@ -1273,9 +1284,14 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   regenerates a flow's REMAINING steps from the goal, the done results and the
   failure reason (transitively invalidated steps go back to `blocked`; bounded by
   `REPLAN_MAX` replans per flow), and `taskflow(action="finish")`
-  gained **``goal_satisfaction``** (`_goal_satisfaction_gate`): with a flow description present, an auxiliary
-  model judges whether the collected results actually satisfy the goal (fail-open;
-  a rejection names `taskflow(action="replan")`).
+  gained **``evidence_reconciliation Phase 2``** (`_goal_satisfaction_gate`): with a flow description present, a bounded
+  read-only light fork (`agent/fork.py::fork_agent`) checks whether the collected
+  results actually satisfy the goal with the taskflow model + a read-only tool
+  face, inheriting the caller's system prompt with a fixed verification appendix
+  (dedicated fallback when unresolvable). It accepts JSON
+  `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the legacy
+  `GOAL_MET:` / `GOAL_NOT_MET:` line; a fork error or no explicit verdict is
+  fail-open, and a rejection names `taskflow(action="replan")`.
 - TaskFlow dispatch is **serialized per flow** and planning is idempotent:
   `_dispatch.flow_dispatch_lock(flow_id)` (process-local, keyed by loop + flow)
   wraps the manual `taskflow(action="dispatch")` read → validate → spawn → persist body,

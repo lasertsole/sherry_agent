@@ -26,7 +26,7 @@
             {{ statusLabel(run) }}
           </span>
           <span
-            class="shrink-0 font-mono text-[11px] text-gray-400"
+            class="shrink-0 font-mono text-[11px] text-gray-400 dark:text-gray-500"
             data-test="subagent-activity-elapsed"
             :title="t('subagentActivity.elapsed')">
             {{ elapsedText }}

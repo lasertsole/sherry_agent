@@ -26,6 +26,7 @@ let sidebarApi: {
   tabsInScope: (scope: 'session' | 'global') => Array<{ id: string; kind: string; scope: string }>;
   setActiveScope: (scope: 'session' | 'global') => void;
   activateTab: ReturnType<typeof vi.fn>;
+  moveTab: ReturnType<typeof vi.fn>;
   closeTab: ReturnType<typeof vi.fn>;
   recentClosedFor: (
     scope: 'session' | 'global',
@@ -69,6 +70,7 @@ beforeEach(() => {
       sidebarApi.activeScope = scope;
     }),
     activateTab: vi.fn(),
+    moveTab: vi.fn(),
     closeTab: vi.fn(),
     recentClosedFor: () => [],
     reopenClosed: vi.fn()
@@ -240,7 +242,7 @@ describe('RightSidebar.vue (integration, store mocked)', () => {
     sidebarApi.activeScope = 'session';
     const wrapper = mountSidebar();
 
-    // Two tabs of one kind read `浏览器 1` / `浏览器 2` ("Browser 1" / "Browser 2"); a lone tab keeps the
+    // Two tabs of one kind read `Browser 1` / `Browser 2` ("Browser 1" / "Browser 2"); a lone tab keeps the
     // plain name (no pointless suffix).
     expect(wrapper.findAll('button.group').map(b => b.text())).toEqual(['浏览器 1', '浏览器 2', '终端']);
   });

@@ -8,12 +8,12 @@ from __future__ import annotations
 
 import pytest
 
-from agent.tools.taskflow.step_judge import _clip_for_judge
-from config.features import STEP_JUDGE
+from agent.tools.taskflow.self_eval import _clip_for_judge
+from config.features import COMPLETION_JUDGE
 
 pytestmark = [pytest.mark.unit]
 
-_BUDGET = int(STEP_JUDGE["max_result_chars"])
+_BUDGET = int(COMPLETION_JUDGE["max_result_chars"])
 
 
 def test_a_short_result_is_unchanged() -> None:

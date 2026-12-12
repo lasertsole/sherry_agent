@@ -11,7 +11,7 @@ import pytest
 import agent.tools.subagent.registry.lifecycle as lifecycle
 import agent.tools.subagent.spawn.completion_judge as completion_judge
 import agent.tools.subagent.spawn.core as spawn_core
-import agent.tools.taskflow.evidence_collector as evidence_collector
+import agent.tools.subagent.spawn.lifecycle as spawn_lifecycle
 from agent.tools.subagent.spawn.completion_judge import (
     CompletionJudgeResult,
     CompletionVerdict,
@@ -54,12 +54,9 @@ def _install_deps(
     monkeypatch: pytest.MonkeyPatch,
     child: _FakeChildAgent,
     *,
-    evidence: str | None = None,
+    verification: dict | None = None,
 ) -> list:
-    """Patch the child builder, completion seam, hooks, and evidence collector.
-
-    ``evidence`` is what the child session's ledger reports (``None`` = empty).
-    """
+    """Patch the child builder, completion seam, hooks, and fact checks."""
     captured: list = []
 
     async def _fake_build(**_: object) -> _FakeChildAgent:
@@ -71,8 +68,13 @@ def _install_deps(
         result_text,
         expected_generation: int | None = None,
         handoff: dict | None = None,
+        judge_verdict: str | None = None,
+        judge_feedback: str | None = None,
     ) -> None:
         captured.append((run_id, outcome, result_text, handoff))
+
+    async def _fake_verification(*_: object, **__: object) -> dict | None:
+        return verification
 
     async def _noop(*_: object, **__: object) -> None:
         return None
@@ -81,7 +83,7 @@ def _install_deps(
     monkeypatch.setattr(lifecycle, "complete_subagent_run", _fake_complete)
     monkeypatch.setattr(spawn_core, "fire_progress_hook", _noop)
     monkeypatch.setattr(spawn_core, "fire_ended_hook", _noop)
-    monkeypatch.setattr(evidence_collector, "collect_evidence_summary", lambda **_: evidence)
+    monkeypatch.setattr(spawn_lifecycle, "_verification_for_run", _fake_verification)
     # The subagent conftest's pub.func stub is clobbered in whole-suite runs
     # (build_agent_config resolves to the module, not a callable); pin the seam.
     pub_func = sys.modules.get("pub.func")
@@ -97,7 +99,9 @@ def _install_judge(monkeypatch: pytest.MonkeyPatch, decisions: list[CompletionJu
     async def _fake(
         task_text: str,
         last_response: str,
-        evidence_summary: str | None = None,
+        verification: dict | None = None,
+        criteria: list[str] | None = None,
+        acceptance: list[str] | None = None,
         **_: object,
     ):
         recorded.append((task_text, last_response))
@@ -105,6 +109,16 @@ def _install_judge(monkeypatch: pytest.MonkeyPatch, decisions: list[CompletionJu
 
     monkeypatch.setattr(completion_judge, "judge_completion", _fake)
     return recorded
+
+
+def _verification(*, hard_failure: bool = False, evidence_match: bool = True) -> dict:
+    """Build the deterministic verification payload consumed by CompletionJudge."""
+    return {
+        "hard_failures": ["claimed file x is missing"] if hard_failure else [],
+        "checks": {
+            "1_evidence_match": ([{"claim": "file x", "status": "ok"}] if evidence_match else [])
+        },
+    }
 
 
 def _done() -> CompletionJudgeResult:
@@ -115,8 +129,8 @@ def _continue(prompt: str = "keep going") -> CompletionJudgeResult:
     return CompletionJudgeResult(CompletionVerdict.CONTINUE, "more work", prompt)
 
 
-async def _run_goal(monkeypatch, run, child, *, goal_max_turns=5, evidence=None) -> list:
-    captured = _install_deps(monkeypatch, child, evidence=evidence)
+async def _run_goal(monkeypatch, run, child, *, goal_max_turns=5, verification=None) -> list:
+    captured = _install_deps(monkeypatch, child, verification=verification)
     await spawn_core._execute_subagent(
         run=run,
         system_prompt="sys",
@@ -147,7 +161,7 @@ async def test_goal_loop_done_on_first_turn(monkeypatch: pytest.MonkeyPatch):
 async def test_goal_loop_skips_the_judge_when_the_first_turn_is_self_evident(
     monkeypatch: pytest.MonkeyPatch,
 ):
-    """A passing ledger row + a real result: the judge adds nothing."""
+    """Verified claims + a real result: the judge adds nothing."""
     run = _make_run()
     child = _FakeChildAgent(["turn-1 output"])
 
@@ -155,7 +169,7 @@ async def test_goal_loop_skips_the_judge_when_the_first_turn_is_self_evident(
         raise AssertionError("judge must not run when the first turn carries passing evidence")
 
     monkeypatch.setattr(completion_judge, "judge_completion", _boom)
-    captured = await _run_goal(monkeypatch, run, child, evidence="  [pass] terminal: `pytest -q`")
+    captured = await _run_goal(monkeypatch, run, child, verification=_verification())
 
     assert len(child.inputs) == 1
     assert captured[0][1].error is None
@@ -164,14 +178,12 @@ async def test_goal_loop_skips_the_judge_when_the_first_turn_is_self_evident(
 
 @pytest.mark.asyncio
 async def test_the_evidence_shortcut_needs_a_clean_pass(monkeypatch: pytest.MonkeyPatch):
-    """FAIL / stale / no-evidence / empty answer all fall back to judging."""
-    assert spawn_core._first_turn_self_evident("done", "  [pass] terminal: `pytest -q`")
+    """Only verified claims, not free text, can skip the first judge call."""
+    assert spawn_core._first_turn_self_evident("done", _verification())
     assert not spawn_core._first_turn_self_evident("done", None)
-    assert not spawn_core._first_turn_self_evident("done", "  [?] terminal: `ls`")
-    assert not spawn_core._first_turn_self_evident("done", "  [FAIL] terminal: `pytest -q`")
-    assert not spawn_core._first_turn_self_evident("done", "  [pass] terminal: `pytest -q` [stale]")
-    assert not spawn_core._first_turn_self_evident("", "  [pass] terminal: `pytest -q`")
-    assert not spawn_core._first_turn_self_evident(None, "  [pass] terminal: `pytest -q`")
+    assert not spawn_core._first_turn_self_evident("done", _verification(evidence_match=False))
+    assert not spawn_core._first_turn_self_evident("done", _verification(hard_failure=True))
+    assert not spawn_core._first_turn_self_evident("", _verification())
 
 
 @pytest.mark.asyncio
@@ -180,7 +192,9 @@ async def test_a_failing_first_turn_still_goes_to_the_judge(monkeypatch: pytest.
     child = _FakeChildAgent(["turn-1 output", "turn-2 output"])
     recorded = _install_judge(monkeypatch, [_continue("fix it"), _done()])
 
-    captured = await _run_goal(monkeypatch, run, child, evidence="  [FAIL] terminal: `pytest -q`")
+    captured = await _run_goal(
+        monkeypatch, run, child, verification=_verification(hard_failure=True)
+    )
 
     assert len(recorded) == 2
     assert captured[0][2] == "turn-2 output"

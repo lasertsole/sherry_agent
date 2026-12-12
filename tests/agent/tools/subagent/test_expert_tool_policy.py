@@ -49,14 +49,14 @@ def test_expert_system_prompt_carries_private_skills_only() -> None:
         SubagentPromptContext(
             role=SubagentSessionRole.LEAF,
             task="review code",
-            functional_role=FunctionalRole.REVIEWER,
-            expert_id="reviewer",
+            functional_role=FunctionalRole.GENERAL,
+            expert_id="private-expert",
             available_skills="<available_skills><skill>private-skill</skill></available_skills>",
         )
     )
 
     assert "## Expert Isolation" in prompt
-    assert "Expert ID: reviewer" in prompt
+    assert "Expert ID: private-expert" in prompt
     assert "private-skill" in prompt
     assert "Do not inherit the parent agent" in prompt
 

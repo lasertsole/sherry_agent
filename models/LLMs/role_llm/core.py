@@ -29,7 +29,6 @@ __all__ = [
 ROLE_LLM_FAMILIES: dict[str, str] = {
     "executor": "EXECUTOR_LLM",
     "researcher": "RESEARCHER_LLM",
-    "reviewer": "REVIEWER_LLM",
     "librarian": "LIBRARIAN_LLM",
 }
 

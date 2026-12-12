@@ -630,7 +630,7 @@ async def move_todo_to_tail(session_id: str, todo_id: int) -> dict | None:
     """Move one todo to the end of the display order without changing its id.
 
     Used by the verify invariant: the verify todo must stay last while keeping
-    its stable todo_id (and therefore its reviewer link).
+    its stable todo_id.
     """
     await ensure_db()
     async with _connect() as db:

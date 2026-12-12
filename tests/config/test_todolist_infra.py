@@ -53,9 +53,13 @@ def test_orphan_flow_policy_is_one_of_the_documented_modes() -> None:
     assert TODOLIST_INFRA["trigger_sweep_after_replace"] is True
 
 
-def test_verify_todo_budgets_and_position_offset_are_positive() -> None:
-    """Verification is inserted with a finite respawn and settle budget."""
+def test_verify_todo_budget_and_position_offset_are_positive() -> None:
+    """Verification is inserted with a finite settle budget."""
     assert TODOLIST_INFRA["verify_todo_enabled"] is True
-    assert TODOLIST_INFRA["max_verify_respawns"] > 0
     assert TODOLIST_INFRA["verify_settle_wait_s"] > 0
     assert TODOLIST_INFRA["position_shift_offset"] > 0
+
+
+def test_verify_fork_has_a_bounded_iteration_budget() -> None:
+    """The shadow-git-triggered fork cannot run unbounded."""
+    assert TODOLIST_INFRA["verify_fork_max_turns"] == 30

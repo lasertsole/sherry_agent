@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` 默认 0.0 → 600.0（10 分钟）**：子代理不再在时间上无限运行。`spawn` 与 `steer` 重新用 `asyncio.wait_for` 包裹子代理的 `ainvoke`，followup 超时检查重新生效（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）；sweeper 的 2 小时 stale 检测仍是外层兜底。调用方依旧可以通过 `sessions_spawn(run_timeout_seconds=...)` 逐次覆盖，`0` 仍然表示"无超时"。
 - **运行时 `sessions_spawn` 工具补上 `isolation`**（同一轮也把它现在守护的"只做一层"规则落了地）：模型可以请求隔离的 git worktree，而 cwd 已在某个隔离工作区内的 spawn 会复用那棵树，而不是切出"worktree 的 worktree"。此前该字段只存在于 build-time 类，整套隔离功能在模型侧都不可达。
-- **能力遏制（角色白名单）**：专用子代理（`researcher` / `executor` / `reviewer` / `librarian`）只能 spawn 白名单允许的角色——**自己的角色**，外加 executor 可额外派生**只读**的 `researcher` / `librarian`（先调研后写入），且 researcher 与 librarian 可以互相派生。此前只读的 researcher 在 ORCHESTRATOR 深度可以雇一个可写的 executor 干活，因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，父代理的角色从不参与。同角色 = 同一 allow-list，升级路径就此消失；`MAIN` 与 `general`（inherit = 全部工具）不受限制，跨角色请求被**拒绝**并在错误文本里给出修法（`functional_role="<父角色>"`），绝不静默改角色。`functional_role` 现在也暴露在运行时 `sessions_spawn` 工具上，同角色 fan-out 才可表达。
+- **能力遏制（角色白名单）**：专用子代理（`researcher` / `executor` / `librarian`）只能 spawn 白名单允许的角色——**自己的角色**，外加 executor 可额外派生**只读**的 `researcher` / `librarian`（先调研后写入），且 researcher 与 librarian 可以互相派生。此前只读的 researcher 在 ORCHESTRATOR 深度可以雇一个可写的 executor 干活，因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，父代理的角色从不参与。同角色 = 同一 allow-list，升级路径就此消失；`MAIN` 与 `general`（inherit = 全部工具）不受限制，跨角色请求被**拒绝**并在错误文本里给出修法（`functional_role="<父角色>"`），绝不静默改角色。`functional_role` 现在也暴露在运行时 `sessions_spawn` 工具上，同角色 fan-out 才可表达。
 - **`sessions_spawn` 暴露超时**：新增 `run_timeout_seconds` 字段（模型自己的旋钮，与全局默认并存）。工具把模型传入的值 **clamp** 到 `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）而不是拒绝——想要 60 秒的"短"意图落在 10 分钟下限，99999 落在 2 小时上限——`None`/非正值表示"未设"（走全局默认）。内部调用方（TaskFlow dispatch、`delegate_task`）绕过 clamp，保留自己的边界。
 - **新增 `sessions_messages` 工具**：按 `session_key` 读取子会话的 checkpoint 转录（第八个运行时工具）。它服务于超时/被 kill 的场景——`Status: timed out` 且没有 `Result:` 时调用方此前一无所获，而子代理的 checkpoint 里仍留着它调过的每一次工具调用。输出有 token 预算（总计 4 000、每条 500），并按 `spawned_by` / run 的完成归属鉴权：只有 spawn 该子代理的会话能读。
 
@@ -129,7 +129,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     └── create_agent() 组装十层中间件：
   │           ├── Summarization(model=<辅助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(执行者 90 / 其他 60) — 最大迭代次数
+  │           ├── IterationBudget(执行者 120 / 其他 90) — 最大迭代次数
   │           ├── ToolGuardrails()         — 工具安全护栏
   │           ├── OutputRepetitionGuard()  — 输出重复抑制
   │           ├── MaxTokensBoostMiddleware() — 工具调用被截断时以提升的 max_tokens
@@ -192,7 +192,7 @@ Registry 是整个系统的状态中枢，管理所有子 Agent 运行记录的�
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}`（swarm 为 `agent:{agentId}:swarm:{group}:{uuid}`） |
 | | `requester_session_key` | 父会话键 |
 | **Spawn 参数** | `depth` / `role` | 嵌套深度；MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 功能角色（GENERAL / RESEARCHER / EXECUTOR / REVIEWER / LIBRARIAN）；默认 GENERAL |
+| | `functional_role` | 功能角色（GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN）；默认 GENERAL |
 | | `generation` | 跨 steer/重启的版本计数器 |
 | **所有权** | `controller_session_key` | 有权控制（kill/steer/send）的会话键 |
 | | `completion_owner_session_key` | 拥有完成交付权的会话键 |
@@ -487,7 +487,6 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 | `general` | 默认 worker；继承全部工具与基于 depth 的 LLM | `inherit` | （全部工具）+ ast-grep `ast_grep_search`、`ast_grep_rewrite` |
 | `researcher` | 只读的代码库/网络研究，使用更便宜的模型 | `auxiliary` | `read_file`、`terminal`、`web` + 代码智能 `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 | `executor` | 可写入的实现与命令执行；可额外派生只读的 `researcher` / `librarian` 子代理 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 只读的 diff/质量审计 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 | `librarian` | 只读的外部代码库检索，使用更便宜的模型 | `auxiliary` | `read_file`、`terminal`、`web` + 代码智能 `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 
 **ast-grep 是通用能力，代码智能不是。** 每个功能角色（包括 `general`）都会额外获得 ast-grep 结构化搜索/重写工具 `ast_grep_search`、`ast_grep_rewrite` —— 这是对标 oh-my-openagent 全局注册 ast-grep 服务器的核心能力。tree-sitter 代码智能工具 `explore` / `callers` / `callees` / `impact` / `semantic_code_search` 归 `researcher` 与 `librarian` 这两个代码检索角色所有，因为它们需要符号索引；`semantic_code_search` 是基于该索引的 embedding 概念搜索。LSP 工具 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 同样归这两个角色：它们需要运行中的语言服务器，由子代理按需惰性启动、空闲时自动关停。`lsp_rename` 与 `lsp_format` 默认仅预览，`lsp_diagnostics` 会等待异步诊断通知，`lsp_status` 只报告可用性、不启动任何服务器。`execute_code` 工具（程序化工具调用）仅 executor 角色可用：只有 executor 会获得它，其它功能角色都不会。
@@ -500,9 +499,9 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 **系统提示词。** 非 `general` 角色会注入一行 `<ROLE>` 专业化说明，以及携带定义正文的 `## Role Instructions` 段落。
 
-**工具策略。** 角色的 `tools` 列表成为 allow-list（默认 deny-list 被清空）。每次 spawn 的 `extra_tools` 会并入该 allow-list；两者仍受无条件的 `main_only` 元数据门与显式 deny-list 约束。
+**工具策略。** 角色的 `tools` 列表成为 allow-list（默认 deny-list 被清空）。每次 spawn 的 `extra_tools` 会并入该 allow-list；两者仍受无条件的 `main_only` 元数据门与显式 deny-list 约束。`todo` 工具标记为 `scope=both`，因此列有该工具的特化角色（以及通过继承获得它的 `general`）会拿到会话内独立的 todo 列表。
 
-**能力遏制。** 专用角色（`researcher` / `executor` / `reviewer` / `librarian`）只能 spawn 白名单（`SPAWN_ALLOWED_CHILD_ROLES`，`types/functional_role.py`）内的角色：**自己的角色**；executor 可额外派生**只读**的 `researcher` / `librarian`——让 executor 能先调研再写；researcher 与 librarian 之间可以互相派生。缺席的条目仍是「只同角色」（reviewer 保持该规则）。没有这条约束时，只读的 researcher 在 ORCHESTRATOR 深度可以 spawn 一个可写文件的 executor 替它写——因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，从不按父代理的过滤。`MAIN`（无 run 记录）与 `general`（inherit = 全部工具）不受限制——任何专用角色的 allow-list 都是它们的子集。不被允许的角色会被拒绝（绝不静默改角色），错误文本同时列出允许集合与出路：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 两条不变量由测试钉死：每个条目必须保留父角色本身，允许的**非父角色子项必须是只读角色**——这条单跳规则让多层派生无需祖先链遍历即安全：写角色只能到达写角色，只读角色只能派生自己那一类。
+**能力遏制。** 专用角色（`researcher` / `executor` / `librarian`）只能 spawn 白名单（`SPAWN_ALLOWED_CHILD_ROLES`，`types/functional_role.py`）内的角色：**自己的角色**；executor 可额外派生**只读**的 `researcher` / `librarian`——让 executor 能先调研再写；researcher 与 librarian 之间可以互相派生。缺席的条目仍是「只同角色」。没有这条约束时，只读的 researcher 在 ORCHESTRATOR 深度可以 spawn 一个可写文件的 executor 替它写——因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，从不按父代理的过滤。`MAIN`（无 run 记录）与 `general`（inherit = 全部工具）不受限制——任何专用角色的 allow-list 都是它们的子集。不被允许的角色会被拒绝（绝不静默改角色），错误文本同时列出允许集合与出路：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 两条不变量由测试钉死：每个条目必须保留父角色本身，允许的**非父角色子项必须是只读角色**——这条单跳规则让多层派生无需祖先链遍历即安全：写角色只能到达写角色，只读角色只能派生自己那一类。
 
 **`sessions_spawn` 参数：** `functional_role`（str | None，默认 None）与 `extra_tools`（list[str] | None，默认 None）；`goal_max_turns` 覆盖 goal loop 预算。模型实际调用的运行时工具携带 `functional_role`、`run_timeout_seconds`、`isolation` 与 `output_schema`；此处其余字段属于 build-time 类。
 
@@ -514,7 +513,7 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 | 轴 | 来源 | 决定 |
 |------|--------|--------|
-| **功能角色**（`general` / `researcher` / `executor` / `reviewer` / `librarian`） | 显式 `functional_role` 提示、`agent_id` 匹配，然后是 `default_functional_role` | 子 LLM、工具 allow-list、系统提示词内容 |
+| **功能角色**（`general` / `researcher` / `executor` / `librarian`） | 显式 `functional_role` 提示、`agent_id` 匹配，然后是 `default_functional_role` | 子 LLM、工具 allow-list、系统提示词内容 |
 | **深度角色**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | 嵌套深度（`resolve_subagent_capabilities`） | spawn 权限、control scope |
 
 **spawn 权限由深度角色把守。** `sessions_spawn` / `sessions_yield` 只归 MAIN 与 ORCHESTRATOR：`spawn/core.py` 的 Phase 8.6 交叉会把它们从所有 `can_spawn_children` 为 false 的角色的工具集中剥掉，`spawn/privilege.py` 再在调用期校验——即使工具实例泄漏，也只会返回 `forbidden` 而不会越权。
@@ -524,11 +523,11 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 | 层 | 门禁 | 需要的输入 | 失败开放行为 |
 |-------|------|----------------|--------------------|
 | 子运行 | 完成判别器 + goal loop（`agent/tools/subagent/spawn/completion_judge.py`） | 任务与子代理最新回复；预算 `COMPLETION_JUDGE["goal_max_turns"]`（默认 5） | 判别器报错 → `done` |
-| 步骤 | 步骤判别器（`agent/tools/taskflow/step_judge.py`） | 步骤的 `validation_criteria`（无标准则不调用判别器） | 模型报错 / 无法解析 → `pass` |
+| 步骤 | CompletionJudge 统一门（`spawn/completion_judge.py`）+ 确定性 `verify_step_evidence` | 带判据步骤的 `run.completion.judge_verdict` / `judge_feedback` | 缺失 / `continue` / `drifted` → `on_judge_error`（默认 `block`） |
 | 流程 | `taskflow(action="finish")` 门 dag_completeness / unresolved_steps / evidence_reconciliation | DAG 状态与流程证据 | 账本不可读 / 验证器报错 → 放行 |
 | 父回合 | 完成 drain 程序化门控（`SubagentCompletionDrainMiddleware`） | 会话的验证证据 | 查询不可用 → 不门控 |
 
-完成判别器在每次 spawn 时运行；`goal_max_turns` 是它唯一的预算旋钮（预算为 1 时子代理保持单轮）。步骤判别器同样对每个携带标准的步骤运行——`validation_criteria` 是它的输入，而不是开关——且 `taskflow(action="finish")` 要求证据门全部通过后流程才能到达 DONE。
+CompletionJudge 在每次 spawn 时运行；`goal_max_turns` 是它唯一的预算旋钮（预算为 1 时子代理保持单轮）。对每个携带判据的步骤，`taskflow(action="resume")` 消费 `run.completion.judge_verdict` / `judge_feedback`（`done` 通过，`failed` 重试，缺失 / `continue` / `drifted` 按 `on_judge_error` 处理）；`validation_criteria` 是输入而不是开关——且 `taskflow(action="finish")` 要求证据门全部通过后流程才能到达 DONE。
 
 ### 7. 附件系统
 
@@ -637,7 +636,7 @@ followup/core.py — 以 sweeper_interval_seconds × 2（默认 120 秒）为周
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | 文件附件（name, content, encoding, mount_path） |
 | `goal_max_turns` | int\|None | None | goal loop 轮次预算覆盖（None 时用 `COMPLETION_JUDGE["goal_max_turns"]`，默认 5） |
-| `functional_role` | str\|None | None | 功能专业化（general / researcher / executor / reviewer / librarian）；None 保持基于 depth 的行为 |
+| `functional_role` | str\|None | None | 功能专业化（general / researcher / executor / librarian）；None 保持基于 depth 的行为 |
 | `extra_tools` | list[str]\|None | None | 在角色 allow-list 之上附加的工具名 |
 | `run_timeout_seconds` | float\|None | None | 本次 spawn 的墙钟超时（秒）。默认 600，clamp 到 [600, 7200]；非正值表示"未设"（走全局默认） |
 | `isolation` | bool | False | 让子代理在项目的一份私有 git worktree 里工作，完成时把改动合并回来（见 `wiki/file-safety/README.zh.md`）。当调用方的 cwd 已在隔离工作区内时**被忽略**——子代理复用那棵树 |
@@ -651,7 +650,7 @@ followup/core.py — 以 sweeper_interval_seconds × 2（默认 120 秒）为周
 | `reason` | str\|None | None | yield 原因 |
 | `timeout_seconds` | float | 300.0 | 等待子 Agent 的最大阻塞秒数 |
 
-**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。等待期间每 15 秒向会话的 socket 推送一帧 `subagent_wait`（`pending` 数量 + `waited_s` + `waited_children`：最多 5 行，含子会话 key、状态、任务与已运行 `age_s`），长等待不会被误读为卡死，而且运维能看出是哪个子代理占着回合（实测 2026-11-30：等 reviewer 323 秒时外部驱动的空闲超时误停了驱动；2026-12-07：等了 600 秒、四十帧只有 `pending: 2`，而此时子代理早已做完有用工作——空计数无法据以行动）。
+**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。等待期间每 15 秒向会话的 socket 推送一帧 `subagent_wait`（`pending` 数量 + `waited_s` + `waited_children`：最多 5 行，含子会话 key、状态、任务与已运行 `age_s`），长等待不会被误读为卡死，而且运维能看出是哪个子代理占着回合（实测 2026-11-30：等待 323 秒时外部驱动的空闲超时误停了驱动；2026-12-07：等了 600 秒、四十帧只有 `pending: 2`，而此时子代理早已做完有用工作——空计数无法据以行动）。
 
 #### sessions_send — 双向通信
 

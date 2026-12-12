@@ -1,4 +1,4 @@
-"""Agent catalogue + per-session agent config (预设 的子代理模型 / 技能 两栏).
+"""Agent catalogue + per-session agent config (the preset's subagent models / Skills columns).
 
 The built-in tool set and the middleware chain are build-time contracts: every
 main tool is always available and every registered middleware always runs, so

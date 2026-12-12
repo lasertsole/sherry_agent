@@ -1,4 +1,4 @@
-"""Agent catalogue + per-session agent config (预设 的子代理模型 / 技能 两栏).
+"""Agent catalogue + per-session agent config (the preset's subagent models / Skills columns).
 
 GET /agent/catalog
     -> {"success": true,
@@ -7,7 +7,7 @@ GET /agent/catalog
        The two lists the preset panel renders. The client NEVER hardcodes role
        or skill names: this endpoint is the single source. ``skills`` carries
        the ACTIVE skills the index can contain (an inactive uploaded skill is
-       toggled in 菜单-技能). The built-in tool set and the middleware chain are
+       toggled in Menu → Skills). The built-in tool set and the middleware chain are
        NOT configurable — every tool is always available and every middleware
        always runs — so there is no tools / middlewares list.
 

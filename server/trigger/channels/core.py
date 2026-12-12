@@ -414,7 +414,7 @@ def _run() -> None:
     # Start heartbeat service unless the Heartbeat panel's switch turned it off
     # (the persisted value is adopted here so a disabled heartbeat stays off
     # across restarts, not just for the session that toggled it).
-    from server.service.heartbeat_control import apply_persisted_heartbeat_setting
+    from server.service.lifecycle.heartbeat_control import apply_persisted_heartbeat_setting
 
     apply_persisted_heartbeat_setting()
     asyncio.run_coroutine_threadsafe(heartbeat_service.start(), event_loop)

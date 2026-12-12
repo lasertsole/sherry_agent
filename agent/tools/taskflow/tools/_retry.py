@@ -208,6 +208,9 @@ async def spawn_replacement(
     step_persona: str | None = None,
     step_skills_whitelist: list[str] | None = None,
     step_goal_max_turns: int | None = None,
+    expected_evidence_chain: list[dict] | None = None,
+    allowed_paths: list[str] | None = None,
+    prior_handoff: dict | None = None,
 ) -> str:
     """Spawn the step's replacement child through the shared dispatch seam.
 
@@ -232,6 +235,9 @@ async def spawn_replacement(
         step_persona=step_persona,
         step_skills_whitelist=step_skills_whitelist,
         step_goal_max_turns=step_goal_max_turns,
+        expected_evidence_chain=expected_evidence_chain,
+        allowed_paths=allowed_paths,
+        prior_handoff=prior_handoff,
     )
 
 
@@ -239,7 +245,8 @@ def step_spawn_kwargs(step: dict, *, flow_id: str | None = None) -> dict:
     """The spawn configuration a replacement child inherits from its step.
 
     One helper for both retry paths in ``taskflow_resume`` (schema-failure and
-    StepJudge RETRY), so the two can never drift on what a replacement keeps.
+    CompletionJudge FAILED), so the two can never drift on what a replacement
+    keeps.
     The TaskFlow context rides along too: a replacement child must still stamp
     its evidence with the flow it is executing.
     """
@@ -265,6 +272,13 @@ def step_spawn_kwargs(step: dict, *, flow_id: str | None = None) -> dict:
         value = step.get(step_key)
         if value is not None:
             kwargs[spawn_key] = value
+    from ._evidence_prepend import evidence_chain_from_step
+
+    chain, allowed = evidence_chain_from_step(step)
+    if chain:
+        kwargs["expected_evidence_chain"] = chain
+    if allowed:
+        kwargs["allowed_paths"] = allowed
     # A step approved after a high-risk bubble carries its approval; an
     # ordinary step omits the key entirely so existing dispatch seams (and
     # their callers) keep their exact keyword set.

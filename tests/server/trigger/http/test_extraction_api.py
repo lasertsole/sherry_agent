@@ -88,7 +88,7 @@ def registers(monkeypatch: pytest.MonkeyPatch) -> tuple[_FakeRegister, _FakeRegi
             "extraction.skill_extraction_enabled": True,
             "extraction.flow_extraction_enabled": True,
             "extraction.iteration_budget_main": 180,
-            "extraction.iteration_budget_sub": 90,
+            "extraction.iteration_budget_sub": 120,
         },
     )
     return mem, db
@@ -100,7 +100,9 @@ def test_global_endpoint_reports_the_shipped_defaults(registers) -> None:
     assert '"skill_extraction_enabled": true' in response.description
     assert '"flow_extraction_enabled": true' in response.description
     assert '"iteration_budget_main": 180' in response.description
-    assert '"iteration_budget_sub": 90' in response.description
+    assert '"iteration_budget_sub": 120' in response.description
+    assert '"min_iterations_main": 180' in response.description
+    assert '"min_iterations_sub": 120' in response.description
 
 
 def test_session_override_lands_live_and_is_effective(registers) -> None:
@@ -112,8 +114,8 @@ def test_session_override_lands_live_and_is_effective(registers) -> None:
                     "session_id": SESSION,
                     "overrides": {
                         "skill_extraction_enabled": False,
-                        "iteration_budget_main": 100,
-                        "iteration_budget_sub": 200,
+                        "iteration_budget_main": 200,
+                        "iteration_budget_sub": 250,
                     },
                 }
             )
@@ -123,9 +125,9 @@ def test_session_override_lands_live_and_is_effective(registers) -> None:
     assert '"pending": true' not in put.description
     stored = mem.get_state(SESSION, StateKey.EXTRACTION)
     assert stored["skill_extraction_enabled"] is False
-    assert stored["iteration_budget_main"] == 100
+    assert stored["iteration_budget_main"] == 200
     # The child ceiling is clamped to the main one.
-    assert stored["iteration_budget_sub"] == 100
+    assert stored["iteration_budget_sub"] == 200
     # Parent off forces flow off in the effective view.
     assert extraction.effective_extraction_config(SESSION)["flow_extraction_enabled"] is False
 
@@ -211,8 +213,8 @@ def test_global_write_goes_through_the_typed_config_writer(registers, monkeypatc
                     "values": {
                         "skill_extraction_enabled": False,
                         "flow_extraction_enabled": True,
-                        "iteration_budget_main": 120,
-                        "iteration_budget_sub": 60,
+                        "iteration_budget_main": 200,
+                        "iteration_budget_sub": 150,
                     }
                 }
             )
@@ -222,34 +224,34 @@ def test_global_write_goes_through_the_typed_config_writer(registers, monkeypatc
     assert recorded == {
         "extraction.skill_extraction_enabled": False,
         "extraction.flow_extraction_enabled": True,
-        "extraction.iteration_budget_main": 120,
-        "extraction.iteration_budget_sub": 60,
+        "extraction.iteration_budget_main": 200,
+        "extraction.iteration_budget_sub": 150,
     }
 
 
 def test_iteration_budget_reads_the_session_ceiling(registers, monkeypatch) -> None:
     mem, _db = registers
+    # A legacy below-default override is clamped to the registered floor.
     mem.set_state(SESSION, StateKey.EXTRACTION, {"iteration_budget_main": 2})
     budget = IterationBudget(
         max_iterations=180,
         cap_resolver=lambda sid: extraction.effective_extraction_config(sid)[
             "iteration_budget_main"
         ],
+        floor=180,
     )
     import agent.middlewares.iteration_budget.core as budget_core
 
     monkeypatch.setattr(budget_core, "state_register_mem", mem)
     budget._before_agent_impl(cast(AgentState, {"session_id": SESSION}))
-    assert mem.get_state(SESSION, StateKey.ITERATION_BUDGET) == 2
+    assert mem.get_state(SESSION, StateKey.ITERATION_BUDGET) == 180
     assert budget._consume(SESSION) is True
-    assert budget._consume(SESSION) is True
-    assert budget._consume(SESSION) is False
 
 
 def test_the_service_state_marks_a_parked_choice(registers, monkeypatch) -> None:
     mem, _db = registers
-    mem.set_state(SESSION, StateKey.EXTRACTION_PENDING, {"value": {"iteration_budget_main": 33}})
+    mem.set_state(SESSION, StateKey.EXTRACTION_PENDING, {"value": {"iteration_budget_main": 200}})
     state = extraction_service.get_extraction_state(SESSION)
     assert state["pending"] is True
-    assert state["session"] == {"iteration_budget_main": 33}
-    assert state["effective"]["iteration_budget_main"] == 33
+    assert state["session"] == {"iteration_budget_main": 200}
+    assert state["effective"]["iteration_budget_main"] == 200

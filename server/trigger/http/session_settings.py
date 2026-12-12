@@ -9,7 +9,7 @@ The client's chat toolbar calls:
             "pending": bool}
            null fields = the user never made an explicit choice; the
            MAIN_LLM_ENABLE_THINKING env default applies. "levels" marks an
-           always-think model whose control is a 低/高/最高 selector, and it
+           always-think model whose control is a Low/High/Max selector, and it
            follows the session's model override when one is set. The
            enabled/level fields describe the EFFECTIVE next-turn choice;
            ``pending`` reports that a mid-turn selection is parked and only
@@ -214,7 +214,7 @@ async def put_session_model_handler(request):
 async def get_search_backend_handler(request):
     """Return the session's web-search backend choice and provider availability.
 
-    ``session_id`` may be empty: the 模型联网 panel is a settings tab and opens
+    ``session_id`` may be empty: the Model Network panel is a settings tab and opens
     without a session, which still needs the availability + default view.
     """
     query = request.query_params or {}

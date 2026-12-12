@@ -7,7 +7,6 @@ structured-output degradation ladder's effect on the build, and the child's
 session-level context binding.
 """
 
-import os
 from typing import Any
 
 from langchain_core.runnables import RunnableConfig
@@ -201,9 +200,9 @@ def _build_child_middlewares(
     other role keeps the standard worker budget.
 
     ``session_id`` is the CHILD session key; the main session behind it is what
-    carries the user's 预设角色 → 高级 sub-agent ceiling. The effective value is
-    a CAP (``min(role limit, ceiling)``), so the default 90 leaves a worker's 60
-    and an executor's 90 exactly as they were.
+    carries the user's Preset Roles → Advanced sub-agent ceiling. The effective value is
+    a CAP (``min(role limit, ceiling)``), so the default 120 leaves a worker's
+    90 and an executor's 120 exactly as they are.
     """
     from agent.middlewares.specs import ChildBuildContext, build_child_middlewares
     from config.features import ITERATION_BUDGET
@@ -247,39 +246,22 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
-            # reviewer is outside CODE_INTEL_ROLES: the nudge must stay silent
-            # for a role that has no code-intel tools to point at.
+            # The nudge must stay silent for a role with no code-intel tools.
             code_intel_available=functional_role in CODE_INTEL_ROLES,
         )
     )
 
 
 def _assert_child_token_floor() -> None:
-    """Subagent spawn bypasses ``built_agent()``, so validate the 200K floor here.
+    """Subagent spawn bypasses ``built_agent()``, so validate the windows here.
 
     Child LLM construction would otherwise inherit the floor implicitly — this
-    is the same guard the main agent applies.
+    is the same guard the main agent applies: every role family meets the 200K
+    context / 8K output floors, and no subagent role exceeds the main agent.
     """
-    from config.features import (
-        LLM_CLIENT_DEFAULTS,
-        assert_max_output_valid,
-        assert_max_token_valid,
-    )
+    from config.features import assert_agent_windows_valid
 
-    _main_raw = os.getenv("MAIN_LLM_MAX_TOKEN", "").strip()
-    _aux_raw = os.getenv("AUXILIARY_LLM_MAX_TOKEN", "").strip()
-    _main_val = int(_main_raw) if _main_raw else None
-    _aux_val = int(_aux_raw) if _aux_raw else LLM_CLIENT_DEFAULTS["aux_remote_max_tokens"]
-    _main_out_raw = os.getenv("MAIN_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    _aux_out_raw = os.getenv("AUXILIARY_LLM_MAX_OUTPUT_TOKEN", "").strip()
-    assert_max_token_valid("MAIN_LLM_MAX_TOKEN", _main_val)
-    assert_max_token_valid("AUXILIARY_LLM_MAX_TOKEN", _aux_val)
-    assert_max_output_valid(
-        "MAIN_LLM_MAX_OUTPUT_TOKEN", int(_main_out_raw) if _main_out_raw else None
-    )
-    assert_max_output_valid(
-        "AUXILIARY_LLM_MAX_OUTPUT_TOKEN", int(_aux_out_raw) if _aux_out_raw else None
-    )
+    assert_agent_windows_valid()
 
 
 def _assemble_child_tools(
@@ -342,8 +324,8 @@ def _assemble_child_tools(
     # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
     # and the write roles executor/general): they are injected here, after the
     # role policy, and never added to _MAIN_TOOLS_BUILDERS, so the main agent
-    # and the remaining roles (reviewer) cannot see them. The read-only/write
-    # distinction lives in the role prompt, not in the injected tool set.
+    # and the main agent cannot see them. The read-only/write distinction lives
+    # in the role prompt, not in the injected tool set.
     final_tools = list(filtered_tools)
     if functional_role in CODE_INTEL_ROLES:
         from agent.tools.code_intel import build_code_intel_tools
@@ -417,7 +399,7 @@ def _select_child_llm(
 ):
     """Pick the child's LLM, in precedence order.
 
-    *model_profile* (the requester session's per-role model, 预设-子代理模型) wins:
+    *model_profile* (the requester session's per-role model, preset subagent models) wins:
     it is a full profile descriptor, so the child can run on another provider /
     key entirely. A build failure logs and falls through to the next step. Then
     *model_override* (resolved by name), then a CONFIGURED per-role family
@@ -707,7 +689,7 @@ async def _build_child_agent(
     ``output_schema`` is given.
 
     The LLM selection logic is:
-      - *model_profile* (the requester session's per-role model, 预设-子代理模型) wins:
+      - *model_profile* (the requester session's per-role model, preset subagent models) wins:
         it is a full profile descriptor, so the child can run on another provider /
         key entirely. A build failure logs and falls through to the tier.
       - If *model_override* is provided, attempt to resolve it by name; on failure fall through.

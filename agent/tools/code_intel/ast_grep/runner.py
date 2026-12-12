@@ -271,6 +271,12 @@ def _run_sg(binary: str, args: list[str], timeout_ms: int, cwd: str) -> dict[str
         except json.JSONDecodeError:
             continue
 
+    if returncode == 1 and not records and not (stderr or "").strip():
+        # ``sg run`` follows grep's convention: exit 1 means "no match", not a
+        # failure (an invalid pattern is exit 8 with stderr text). Treating it
+        # as an error made every zero-hit search look broken and sent the model
+        # chasing tool failures instead of accepting an empty result.
+        return {"ok": True, "records": [], "stdout": stdout or "", "stderr": ""}
     if returncode != 0 and not records:
         return {
             "ok": False,

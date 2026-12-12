@@ -101,6 +101,7 @@ markers = [
     "module: single module, may touch DB",
     "system: full system",
     "regression: regression tests",
+    "fsm: finite state machine matrix coverage tests",
     "llm_e2e: real LLM API tests (costs tokens)",
     "perf: timing guards (growth ratios, run with -s to see the numbers)",
 ]
@@ -216,7 +217,7 @@ ignore = [
     # this registry, not the hook, is what must shrink.
     # channels/, plugins/, runtime/, models/ and agent/ were removed on
     # 2026-12-08 (zero diagnostics); tests/ is the last product-level blind
-    # spot and has a separate burn-down plan (TODO/计划_测试类型债清理_20261208.md).
+    # spot and has a separate burn-down plan (TODO/plan_test_type_debt_cleanup_20261208.md).
     "skills",
     "docs",
     "vendor",

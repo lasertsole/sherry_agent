@@ -1,6 +1,6 @@
 /**
- * The first-run tour: four steps, 跳过 handing over the ordinary preset dialog,
- * and 开始使用 creating the session from the chosen preset. Both exits record
+ * The first-run tour: four steps, Skip handing over the ordinary preset dialog,
+ * and "Start using" creating the session from the chosen preset. Both exits record
  * the persistent flag, which is what keeps the tour from reopening on every
  * visit.
  */

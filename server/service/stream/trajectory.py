@@ -158,15 +158,19 @@ def _payload(kind: str, frame: dict[str, Any]) -> tuple[str, bool, dict[str, Any
         )
     if kind == "tool_end":
         is_error = bool(frame.get("error"))
-        return (
-            str(frame.get("tool_name") or "tool"),
-            is_error,
-            {
-                "result": frame.get("content", ""),
-                "duration_ms": frame.get("duration_ms"),
-                "error": is_error,
-            },
-        )
+        payload: dict[str, Any] = {
+            "result": frame.get("content", ""),
+            "duration_ms": frame.get("duration_ms"),
+            "error": is_error,
+        }
+        # tool_start fires on the first streamed chunk, before the arguments
+        # have been assembled, so its ``args`` is often {}. The tool_result
+        # frame carries the complete args; record them here so the upsert's
+        # json_patch replaces the empty stub instead of leaving downstream
+        # fact-checkers with no command text to match against.
+        if frame.get("args"):
+            payload["args"] = frame["args"]
+        return (str(frame.get("tool_name") or "tool"), is_error, payload)
     return (kind, False, dict(frame))
 
 

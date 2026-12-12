@@ -1,4 +1,4 @@
-"""HTTP surface for local-model prefetch progress (模型配置 local entries)."""
+"""HTTP surface for local-model prefetch progress (Model Config local entries)."""
 
 from server.service.models import downloads as service
 from server.trigger.core import app

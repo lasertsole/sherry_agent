@@ -19,6 +19,7 @@ import time
 import pytest
 
 from agent.tools.subagent.registry import memory as run_memory
+from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.subagent.types.registry import (
     CompletionState,
     ExecutionState,
@@ -48,6 +49,8 @@ def _record(
     result_text: str | None,
     outcome: RunOutcomeStatus | None = None,
     started_at: float | None = None,
+    judge_verdict: str | None = None,
+    judge_feedback: str | None = None,
 ) -> SubagentRunRecord:
     return SubagentRunRecord(
         run_id=f"run-{tag}",
@@ -59,7 +62,12 @@ def _record(
             started_at=started_at if started_at is not None else time.monotonic(),
             outcome=RunOutcome(status=outcome) if outcome is not None else None,
         ),
-        completion=CompletionState(required=True, result_text=result_text),
+        completion=CompletionState(
+            required=True,
+            result_text=result_text,
+            judge_verdict=judge_verdict,
+            judge_feedback=judge_feedback,
+        ),
     )
 
 
@@ -273,13 +281,9 @@ async def test_no_run_record_keeps_the_legacy_path(isolated_db):
 
 
 @pytest.mark.asyncio
-async def test_redeclaring_the_same_result_as_success_rejudges_it(
-    isolated_db, run_registry, monkeypatch
-):
+async def test_redeclaring_the_same_result_as_success_rejudges_it(isolated_db, run_registry):
     """The delivery auto-resume records the stored text as BLOCKED; the agent must
-    be able to re-declare that SAME text as a success so the judge sees it."""
-    from agent.tools.taskflow.step_judge import JudgeResult, StepVerdict
-
+    be able to re-declare that SAME text as a success so its verdict is consumed."""
     key = _run_key("redeclare")
     run_registry(
         _record(
@@ -287,6 +291,8 @@ async def test_redeclaring_the_same_result_as_success_rejudges_it(
             status=ExecutionStatus.TERMINAL,
             result_text=_LONG,
             outcome=RunOutcomeStatus.BUDGET_EXHAUSTED,
+            judge_verdict=CompletionVerdict.DONE.value,
+            judge_feedback="full report judged",
         )
     )
     await _seed_flow("flow-src-redeclare", key, judge_criteria="the full report")
@@ -300,24 +306,12 @@ async def test_redeclaring_the_same_result_as_success_rejudges_it(
     assert "Error" not in blocked, blocked
     assert await _step_status("flow-src-redeclare") == "blocked"
 
-    seen: dict = {}
-
-    async def _judge(**kwargs):
-        seen["result_text"] = kwargs["result_text"]
-        return JudgeResult(StepVerdict.PASS, "full report judged", "")
-
-    import sys
-
-    # The package attribute is the decorated TOOL; the module lives in sys.modules.
-    resume_mod = sys.modules["agent.tools.taskflow.tools.taskflow_resume"]
-    monkeypatch.setattr(resume_mod, "judge_step_result", _judge)
-
     out = await tool_coroutine(taskflow_resume)(
         session_id=_SESSION, flow_id="flow-src-redeclare", child_session_key=key
     )
 
     assert "already resumed" not in out, out
-    assert seen.get("result_text") == _LONG, "the judge must see the stored report"
+    assert "judge: PASS full report judged" in out, out
     assert await _step_status("flow-src-redeclare") == "done"
 
 

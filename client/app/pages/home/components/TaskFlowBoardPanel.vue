@@ -49,7 +49,7 @@
             :class="flowStatusClass(flow.status)">
             {{ flow.status }}
           </span>
-          <span class="shrink-0 font-mono text-[10px] text-gray-400">
+          <span class="shrink-0 font-mono text-[10px] text-gray-400 dark:text-gray-500">
             {{ t('taskBoard.steps', { done: flow.done, total: flow.total }) }}
           </span>
         </div>
@@ -79,7 +79,7 @@
                   :class="['pi text-[10px]', statusIcon(step.status)]"
                   :data-test="`taskboard-step-icon-${step.step_id}`"
                   aria-hidden="true" />
-                <span class="truncate font-mono text-[10px] text-gray-400">{{ step.step_id }}</span>
+                <span class="truncate font-mono text-[10px] text-gray-400 dark:text-gray-500">{{ step.step_id }}</span>
               </div>
               <span
                 class="break-words text-[11px] text-gray-700 dark:text-gray-200"
@@ -159,8 +159,8 @@ const statusIcon = (status: string): string => {
   if (status === 'done') return 'pi-check-circle text-emerald-500';
   if (status === 'failed') return 'pi-times-circle text-red-500';
   if (status === 'ready') return 'pi-circle text-blue-500';
-  if (status === 'blocked') return 'pi-lock text-gray-400';
-  return 'pi-minus-circle text-gray-400';
+  if (status === 'blocked') return 'pi-lock text-gray-400 dark:text-gray-500';
+  return 'pi-minus-circle text-gray-400 dark:text-gray-500';
 };
 
 /**

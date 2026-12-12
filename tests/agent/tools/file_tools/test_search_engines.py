@@ -212,3 +212,23 @@ def test_a_repository_wide_search_completes_inside_the_budget(monkeypatch):
     assert "scan_stop_reason" not in result, result
     assert "truncated" not in result, result
     assert elapsed < 300.0, f"a repo-wide scan took {elapsed:.1f}s"
+
+
+class TestSingleFileSearch:
+    def test_both_engines_restrict_to_the_passed_file(self, monkeypatch, virtual_root):
+        """A file path scans exactly that file in ripgrep AND the Python walk.
+
+        A basename include-glob would also match same-named files under nested
+        directories; the root-level ``beta.txt`` must not pull in ``pkg/beta.txt``.
+        """
+        (virtual_root / "pkg" / "beta.txt").write_text("needle\n", encoding="utf-8")
+        target = virtual_root / "beta.txt"
+
+        with_rg = _search(pattern="needle", path=str(target))
+        assert {match["path"] for match in with_rg["matches"]} == {"/beta.txt"}
+        assert [match["line_number"] for match in with_rg["matches"]] == [1, 2]
+
+        _use_python_only(monkeypatch)
+        walk = _search(pattern="needle", path=str(target))
+        assert {match["path"] for match in walk["matches"]} == {"/beta.txt"}
+        assert [match["line_number"] for match in walk["matches"]] == [1, 2]

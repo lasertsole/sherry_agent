@@ -138,8 +138,8 @@ MIN_CALIBRATION_MARGIN = 1.15
 # its inline code spans and link targets; the heading prose around them can be
 # rewritten freely. Markers are canonicalized as a SORTED tuple because a
 # translation may reorder the code spans *inside* one heading to match its own
-# word order (en "singleton `cron` in `core.py`" -> zh "`core.py` 中的 `cron`
-# 单例") without that being a heading reorder. The document-level sequence of
+# word order (en "singleton `cron` in `core.py`" -> zh "the singleton `cron` in `core.py`"
+# singleton") without that being a heading reorder. The document-level sequence of
 # fingerprint-bearing headings must then match across languages; the first
 # position where it does not is direct evidence a heading was shuffled even
 # though the heading level sequence still passes. Marker-less headings carry no
@@ -161,7 +161,7 @@ _PATH_TOKEN_TRAILING = ".,;:)]}"
 # translations x 21 groups), counting missing code-span/path tokens per section:
 #   0 missing:  1139 sections
 #   1 missing:    80 sections — mostly legitimate: localized placeholder text
-#                 (``--tmpfs<path>`` -> ``--tmpfs<路径>``), full-width
+#                 (``--tmpfs<path>`` -> ``--tmpfs<path>``), full-width
 #                 punctuation, or an expression restated in prose.
 #   >=2 missing:  20 sections — every one traced to a real content omission and
 #                 repaired (a stale paragraph, a dropped bullet, a dropped file

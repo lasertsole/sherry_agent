@@ -59,7 +59,7 @@ def resolve_tool_session_id(session_id: str, run_manager: Any) -> str:
 def extract_session_id(*sources: Any, require: bool = False) -> str:
     """Resolve a session id from any of the shapes a session id travels in.
 
-    The ONE implementation behind two façades that used to duplicate this logic:
+    The ONE implementation behind two facades that used to duplicate this logic:
 
     * ``path_utils._extract_session_id(run_manager)`` — the tool path (reads the
       runnable config), empty string when absent (fail-closed: no session id

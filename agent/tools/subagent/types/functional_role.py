@@ -14,14 +14,12 @@ class FunctionalRole(StrEnum):
     RESEARCHER: read-only, codebase/web search, cheaper model.
     EXECUTOR: write-capable, code execution; a non-leaf executor may also spawn
         same-role executors and read-only researcher / librarian children.
-    REVIEWER: read-only review worker for diff audit.
     LIBRARIAN: read-only external codebase retrieval (clone/index/search).
     """
 
     GENERAL = "general"
     RESEARCHER = "researcher"
     EXECUTOR = "executor"
-    REVIEWER = "reviewer"
     LIBRARIAN = "librarian"
 
 
@@ -57,7 +55,7 @@ PTC_ROLES: frozenset[FunctionalRole] = frozenset({FunctionalRole.EXECUTOR})
 
 #: The roles a specialized parent may spawn, per parent role.
 #:
-#: An ABSENT key means "same role only" — the legacy rule, now only reviewer.
+#: An ABSENT key means "same role only" — the legacy rule.
 #: MAIN (no run record) and GENERAL (``tools: inherit`` = every tool) never read
 #: this map: they short-circuit in ``spawn/core.py::_check_role_containment``
 #: because every specialized whitelist is already a subset of theirs.

@@ -20,7 +20,6 @@ from typing import Any, cast
 
 import asyncio
 import json
-import os
 import sys
 import unittest.mock
 
@@ -537,35 +536,33 @@ def test_introspection_helpers_removed_from_builtins():
 
 
 # ---------------------------------------------------------------------------
-# Anti-hang: a backgrounded grandchild must not hold the tool
+# Child-process safety: import refusal and the bounded timeout reap
 # ---------------------------------------------------------------------------
 
 
-class TestGrandchildDoesNotHang:
-    @pytest.mark.integration
-    @pytest.mark.skipif(not hasattr(os, "fork"), reason="POSIX job control only")
+class TestChildProcessSafety:
     @pytest.mark.timeout(30)
-    def test_a_backgrounded_grandchild_returns_immediately(self):
-        """The child backgrounds a grandchild that outlives it.
+    def test_an_import_is_refused_before_any_spawn(self, monkeypatch: pytest.MonkeyPatch):
+        """Imports cannot work under the restricted builtins.
 
-        With pipes this blocked: ``communicate()`` waits for EOF, and the
-        grandchild inherited the write end, so the call would hang until the
-        grandchild exited. stdout is a FILE now, so only the direct child's exit
-        matters — the tool returns while the grandchild still sleeps.
+        The child used to fail with ``ImportError('__import__ not found')``,
+        which reads as a broken tool; the call must now be refused up front with
+        a message naming the tools that can do the job, without spawning.
         """
-        import time
+        calls = _install_fake_popen(monkeypatch)
 
         from agent.tools.python_repl import build_python_repl_tool
 
         tool = build_python_repl_tool()
-        started = time.monotonic()
         result = tool._run(
-            "import os; os.system('sleep 3 & echo quick')", sandbox=False, session_id="s-repl-hang"
+            "import os; os.system('sleep 3 & echo quick')",
+            sandbox=False,
+            session_id="s-repl-import",
         )
-        elapsed = time.monotonic() - started
 
-        assert "quick" in result
-        assert elapsed < 2.5, f"the call must not wait for the grandchild (took {elapsed:.1f}s)"
+        assert "cannot import modules" in result
+        assert "terminal" in result
+        assert calls == [], "the refusal must happen before spawning a child"
 
     def test_the_timeout_path_reaps_instead_of_draining(self, monkeypatch):
         """A timeout must use the bounded reap, never an unbounded communicate()."""

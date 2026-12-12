@@ -7,6 +7,9 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from pydantic import PrivateAttr
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage
 
 from agent.tools.taskflow.config import StepStatus
 from agent.tools.taskflow.registry import store_sqlite
@@ -24,16 +27,29 @@ pytestmark = [pytest.mark.unit]
 _SESSION = "sess-loop"
 
 
-class _FakeLLM:
-    """One-shot planner: ``ainvoke`` returns a scripted answer."""
+class _FakeLLM(GenericFakeChatModel):
+    """Scripted chat model: one answer per call, with prompt capture.
+
+    The gate now runs the taskflow model inside a light fork (``create_agent``),
+    so the fake must be a real chat model: it skips tool binding (scripted
+    answers only) and records every prompt for assertions.
+    """
+
+    _prompts: list[list] = PrivateAttr(default_factory=list)
 
     def __init__(self, answer: str) -> None:
-        self.answer = answer
-        self.prompts: list[list[dict]] = []
+        super().__init__(messages=iter([AIMessage(content=answer) for _ in range(64)]))
 
-    async def ainvoke(self, messages, **_kwargs):
-        self.prompts.append(messages)
-        return SimpleNamespace(content=self.answer)
+    @property
+    def prompts(self) -> list[list]:
+        return self._prompts
+
+    def bind_tools(self, tools, **kwargs):  # type: ignore[override]
+        return self
+
+    async def ainvoke(self, messages, config=None, **kwargs):
+        self._prompts.append(messages)
+        return await super().ainvoke(messages, config=config, **kwargs)
 
 
 @pytest.fixture()
@@ -42,6 +58,33 @@ def planner(monkeypatch):
         llm = _FakeLLM(answer if isinstance(answer, str) else json.dumps(answer))
         monkeypatch.setattr("models.build_taskflow_llm", lambda **_kw: llm)
         return llm
+
+    return _install
+
+
+@pytest.fixture(autouse=True)
+def _stable_caller_system_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep Gate C Phase 2 prompt inheritance deterministic in unit tests."""
+    monkeypatch.setattr(
+        "agent.middlewares.system_prompt.core._get_and_reload_system_prompt",
+        lambda _session_id: "CALLER SYSTEM PROMPT",
+    )
+
+
+@pytest.fixture()
+def fork_verdict(monkeypatch: pytest.MonkeyPatch):
+    """Stub the fork itself and capture the exact kwargs passed by the gate."""
+
+    def _install(answer: str) -> list[dict]:
+        calls: list[dict] = []
+
+        async def _fake_fork(**kwargs) -> SimpleNamespace:
+            calls.append(kwargs)
+            return SimpleNamespace(result_text=answer)
+
+        monkeypatch.setattr("models.build_taskflow_llm", lambda **_kw: object())
+        monkeypatch.setattr("agent.fork.fork_agent", _fake_fork)
+        return calls
 
     return _install
 
@@ -311,8 +354,8 @@ async def test_replan_keeps_in_flight_steps(isolated_db, planner):
 def _flow_with_results(description: str = "ship it", *, steps: int = 3) -> dict:
     """A judged flow: a description, results, and enough steps for ``goal_satisfaction``.
 
-    ``GOAL_GATE["min_steps"]`` skips the judge below that size — the small-flow
-    case is pinned separately.
+    ``EVIDENCE_RECONCILIATION["min_steps"]`` skips the judge below that size — the
+    small-flow case is pinned separately.
     """
     return {
         "flow_id": "f",
@@ -347,7 +390,7 @@ async def test_goal_gate_fails_open_on_a_judge_error(monkeypatch):
     def _boom(**_kwargs):
         raise RuntimeError("model down")
 
-    monkeypatch.setattr("models.build_auxiliary_llm", _boom)
+    monkeypatch.setattr("models.build_taskflow_llm", _boom)
 
     assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
 
@@ -369,8 +412,133 @@ async def test_goal_gate_skips_a_flow_without_a_description(planner):
 
 @pytest.mark.asyncio
 async def test_goal_gate_honours_the_switch(monkeypatch, planner):
-    monkeypatch.setitem(finish_mod.GOAL_GATE, "enabled", False)
+    monkeypatch.setitem(finish_mod.EVIDENCE_RECONCILIATION, "enabled", False)
     planner("GOAL_NOT_MET: nope")
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_injects_phase1_facts_into_the_prompt(planner):
+    """The absorbed Gate E judges results in the light of Phase 1's ledger facts."""
+    llm = planner("GOAL_MET: verified facts confirm the goal")
+    phase1 = (
+        "## Fact-Check Results (Phase 1)\n"
+        "- Evidence rows: 2\n"
+        "- Verified contradictions: 0\n"
+        "- Unverified claims (advisory): 1"
+    )
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results(), phase1) is None
+    # The fork's graph sends a message list; the last entry is the user prompt.
+    user_prompt = str(llm.prompts[-1][-1].content)
+    assert "Fact-Check Results (Phase 1)" in user_prompt
+    assert "Evidence rows: 2" in user_prompt
+    assert "given the verified facts above" in user_prompt
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_inherits_caller_prompt_and_configured_budget(fork_verdict, monkeypatch):
+    """Phase 2 keeps the provider prefix cache and reads its budget from config."""
+    monkeypatch.setitem(finish_mod.EVIDENCE_RECONCILIATION, "fork_max_turns", 7)
+    calls = fork_verdict("GOAL_MET: ok")
+
+    assert (
+        await finish_mod._goal_satisfaction_gate(_flow_with_results(), session_id="sess-caller")
+        is None
+    )
+    assert len(calls) == 1
+    kwargs = calls[0]
+    assert kwargs["session_id"] == "sess-caller"
+    assert kwargs["system_prompt"].startswith("CALLER SYSTEM PROMPT")
+    assert "TaskFlow Gate C Phase 2 verification" in kwargs["system_prompt"]
+    assert kwargs["max_iterations"] == 7
+    assert kwargs["sandbox"] is True
+    assert "terminal" in kwargs["tool_gate"]._allowed_names
+    assert "write_file" not in kwargs["tool_gate"]._allowed_names
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_falls_back_when_caller_prompt_is_unavailable(fork_verdict, monkeypatch):
+    def _boom(_session_id: str) -> str:
+        raise RuntimeError("prompt store down")
+
+    monkeypatch.setattr("agent.middlewares.system_prompt.core._get_and_reload_system_prompt", _boom)
+    calls = fork_verdict("GOAL_MET: ok")
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
+    assert calls[0]["system_prompt"] == finish_mod._GOAL_GATE_SYSTEM_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_accepts_json_pass(fork_verdict):
+    fork_verdict(json.dumps({"verdict": "PASS", "reason": "all shipped"}))
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_rejects_json_fail_with_failed_steps(fork_verdict):
+    fork_verdict(
+        json.dumps(
+            {
+                "verdict": "FAIL",
+                "reason": "appendix missing",
+                "failed_steps": ["step-2"],
+            }
+        )
+    )
+
+    result = await finish_mod._goal_satisfaction_gate(_flow_with_results())
+
+    assert result is not None
+    assert "appendix missing" in result
+    assert "step-2" in result
+    assert "taskflow(action='replan')" in result
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_accepts_fenced_json_fail(fork_verdict):
+    fork_verdict('```json\n{"verdict": "FAIL", "reason": "tests failed", "failed_steps": []}\n```')
+
+    result = await finish_mod._goal_satisfaction_gate(_flow_with_results())
+
+    assert result is not None and "tests failed" in result
+
+
+@pytest.mark.parametrize(
+    ("answer", "rejected"),
+    [
+        ("GOAL_MET: legacy answer", False),
+        ("GOAL_NOT_MET: legacy gap", True),
+    ],
+)
+@pytest.mark.asyncio
+async def test_goal_gate_keeps_legacy_text_verdicts(fork_verdict, answer, rejected):
+    fork_verdict(answer)
+
+    result = await finish_mod._goal_satisfaction_gate(_flow_with_results())
+
+    assert (result is not None) is rejected
+    if rejected:
+        assert "legacy gap" in result
+
+
+@pytest.mark.parametrize("answer", ["", "no verdict here", '{"verdict":"UNKNOWN"}'])
+@pytest.mark.asyncio
+async def test_goal_gate_fails_open_without_an_explicit_verdict(fork_verdict, answer):
+    fork_verdict(answer)
+
+    assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
+
+
+@pytest.mark.asyncio
+async def test_goal_gate_fails_open_when_the_fork_raises(monkeypatch):
+    async def _boom(**_kwargs):
+        raise RuntimeError("fork crashed")
+
+    monkeypatch.setattr("models.build_taskflow_llm", lambda **_kw: object())
+    monkeypatch.setattr("agent.fork.fork_agent", _boom)
 
     assert await finish_mod._goal_satisfaction_gate(_flow_with_results()) is None
 

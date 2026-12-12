@@ -269,6 +269,14 @@ class TaskflowStepInput(BaseModel):
         default=None,
         description="Project-relative source files whose changes should trigger re-verification of this step.",
     )
+    expected_evidence_chain: list[dict] | None = Field(
+        default=None,
+        description="Causal evidence contract (id/type/target/depends_on) verified by CompletionJudge.",
+    )
+    allowed_paths: list[str] | None = Field(
+        default=None,
+        description="Files/directories this step's child may modify; violations are hard failures.",
+    )
     judge_criteria: str | None = Field(
         default=None, description="Semantic acceptance criteria for the step judge (Tier 2)."
     )
@@ -291,7 +299,7 @@ class TaskflowStepInput(BaseModel):
     )
     functional_role: str | None = Field(
         default=None,
-        description="Child role: researcher / executor / reviewer / librarian / general.",
+        description="Child role: researcher / executor / librarian / general.",
     )
     step_model: str | None = Field(
         default=None, description="Optional child model override (run_task)."

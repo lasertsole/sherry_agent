@@ -1,5 +1,5 @@
 """
-Chinese (中文) prompt templates for multimodal content processing.
+Chinese prompt templates for multimodal content processing.
 
 Provides Chinese-language prompt templates as an alternative to the default
 English templates.  Users can activate these at process level by calling

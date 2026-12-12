@@ -157,6 +157,33 @@ async def test_finish_rejected_when_evidence_failed(isolated_db: Path, ledger: E
 
 
 @pytest.mark.asyncio
+async def test_phase1_failure_rejects_without_calling_phase2_fork(
+    isolated_db: Path, ledger: EvidenceLedger, monkeypatch: pytest.MonkeyPatch
+):
+    """A hard Phase 1 failure must short-circuit before the light fork runs."""
+    called: list[dict] = []
+
+    async def _unexpected_fork(**kwargs: object) -> None:
+        called.append(kwargs)
+        raise AssertionError("Phase 2 fork must not run after a Phase 1 rejection")
+
+    monkeypatch.setattr("agent.fork.fork_agent", _unexpected_fork)
+    await _seed_flow(
+        [
+            _step("s1", "done", child_session_key=CHILD_A),
+            _step("s2", "done"),
+            _step("s3", "done"),
+        ]
+    )
+    ledger.for_session(CHILD_A).append(kind="test", command="pytest -q", status="failed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "failing verification evidence" in out
+    assert called == []
+
+
+@pytest.mark.asyncio
 async def test_finish_rejected_when_evidence_stale(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     ledger.for_session(CHILD_A).append(kind="test", command="pytest foo.py", status="passed")
@@ -352,6 +379,78 @@ async def test_the_fallback_still_lets_a_clean_flow_finish(
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     state_register_mem.clear_session(CHILD_A)
     ledger.for_session(CHILD_A).append(kind="test", command="pytest new.py", status="passed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "TaskFlow finished" in out
+
+
+# ---------------------------------------------------------------------------
+# Gate C: handoff verification claims ↔ evidence ledger reconciliation
+# ---------------------------------------------------------------------------
+
+_HANDOFF_WITH_PASS_CLAIM = {"success_steps": ["ran pytest -q"]}
+
+
+@pytest.mark.asyncio
+async def test_gate_c_rejects_a_pass_claim_that_contradicts_failed_evidence(
+    isolated_db: Path, ledger: EvidenceLedger, seed_child_verdict
+):
+    """A child claiming a verification passed while the ledger records FAIL is
+    a hard contradiction — the finish is rejected even though the step is done."""
+    await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
+    seed_child_verdict(CHILD_A, handoff=_HANDOFF_WITH_PASS_CLAIM)
+    ledger.for_session(CHILD_A).append(
+        kind="test", command="pytest -q", status="failed", flow_id=FLOW
+    )
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "Finish gate rejected: handoff contradicts evidence" in out
+    assert "pytest -q" in out
+    assert "TaskFlow finished" not in out
+
+
+@pytest.mark.asyncio
+async def test_gate_c_unverified_claim_passes_with_only_a_warning(
+    isolated_db: Path, ledger: EvidenceLedger, seed_child_verdict, monkeypatch
+):
+    """No matching evidence row is advisory: command spellings differ, so a
+    claim with no evidence stays a warning rather than a hard rejection."""
+    await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
+    seed_child_verdict(CHILD_A, handoff=_HANDOFF_WITH_PASS_CLAIM)
+
+    # loguru owns its own stderr sink, so observe the gate's warning at the
+    # logging call site instead of relying on caplog/capsys.
+    import sys
+
+    # The package re-exports the @tool object under the module's name, so the
+    # real module must be resolved through sys.modules.
+    finish_mod = sys.modules["agent.tools.taskflow.tools.taskflow_finish"]
+
+    warnings: list[str] = []
+    real_warning = finish_mod.logger.warning
+
+    def _spy(message, *args, **kwargs):
+        warnings.append(str(message))
+        return real_warning(message, *args, **kwargs)
+
+    monkeypatch.setattr(finish_mod.logger, "warning", _spy)
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "TaskFlow finished" in out
+    assert any("unverified handoff claims" in message for message in warnings)
+
+
+@pytest.mark.asyncio
+async def test_gate_c_passes_when_the_child_emitted_no_handoff(
+    isolated_db: Path, ledger: EvidenceLedger, seed_child_verdict
+):
+    """A silent child (no handoff block) contributes no claims: preserve the
+    long-standing 'no evidence = pass' contract."""
+    await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
+    seed_child_verdict(CHILD_A, handoff=None)
 
     out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 

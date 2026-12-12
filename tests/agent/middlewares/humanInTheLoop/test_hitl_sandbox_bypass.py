@@ -605,7 +605,7 @@ class TestBackgroundScopeGuard:
     def test_heartbeat_tools_stamped_background_scope(self):
         # heartbeat.py builds its tools at MODULE level; every instance must be
         # stamped metadata["caller_scope"] = "background" after the build calls.
-        import server.service.heartbeat as hb
+        import server.service.lifecycle.heartbeat as hb
 
         assert len(hb.tools) >= 1
         for tool_obj in hb.tools:

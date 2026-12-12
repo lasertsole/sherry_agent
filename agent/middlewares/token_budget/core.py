@@ -318,6 +318,38 @@ def _cost_delta(ai_msg: AIMessage, usage: dict, input_tokens: int, output_tokens
     ) / 1_000_000
 
 
+def _accumulate_trace(
+    session_id: str,
+    input_tokens: int,
+    output_tokens: int,
+    ai_msg: AIMessage,
+    usage: dict,
+) -> None:
+    """Accumulate the per-session runtime-trace breakdown used by evals.
+
+    ``TOKEN_BUDGET_USED`` stays the input+output TOTAL (the budget cap contract)
+    and ``TOKEN_BUDGET_COST`` may be rolled up to a parent for children; these
+    four counters are a separate, non-enforcing attribution recorded on the
+    session that actually made the model call. Dual-written (mem + DB) via
+    ``_write_state`` so the eval worker — a separate process reading the same
+    DB — can see them. Fail-open: a bad cache detail must never break a call.
+
+    CALLER MUST hold ``_BUDGET_LOCK`` (non-reentrant): both ``_post_call`` sites
+    call this inside their read-modify-write lock. Do not acquire it here.
+    """
+    cache_read, cache_write, _ = _cache_tokens(ai_msg, usage)
+    for key, delta in (
+        (StateKey.TOKEN_BUDGET_INPUT_USED, input_tokens),
+        (StateKey.TOKEN_BUDGET_OUTPUT_USED, output_tokens),
+        (StateKey.TOKEN_BUDGET_CACHE_READ, cache_read),
+        (StateKey.TOKEN_BUDGET_CACHE_WRITE, cache_write),
+    ):
+        if delta <= 0:
+            continue
+        current = int(_read_state(session_id, key, 0) or 0)
+        _write_state(session_id, key, current + delta)
+
+
 def _notify(session_id: str, event: str, content: dict[str, Any]) -> None:
     """Best-effort WS push; a missing loop/socket is a no-op."""
     try:
@@ -453,6 +485,7 @@ class TokenBudget(BeforeAgentHooksMixin, AgentMiddleware):
             used = int(_read_state(session_id, StateKey.TOKEN_BUDGET_USED, 0) or 0) + total
             cost = float(_read_state(session_id, StateKey.TOKEN_BUDGET_COST, 0.0) or 0.0)
             cost += cost_delta
+            _accumulate_trace(session_id, input_tokens, output_tokens, ai_msg, usage)
             turn_used = (
                 int(_read_state(session_id, StateKey.TOKEN_BUDGET_TURN_USED, 0) or 0) + total
             )
@@ -721,6 +754,9 @@ class ChildTokenBudget(AgentMiddleware):
             cost = float(_read_state(parent, StateKey.TOKEN_BUDGET_COST, 0.0) or 0.0) + cost_delta
             _write_state(parent, StateKey.TOKEN_BUDGET_USED, used)
             _write_state(parent, StateKey.TOKEN_BUDGET_COST, round(cost, 6))
+            # Trace breakdown stays on the CHILD session so evals can attribute
+            # tokens to this agent; budget rollup above still goes to the parent.
+            _accumulate_trace(_session_id(state), input_tokens, output_tokens, ai_msg, usage)
             same_turn = ChildTokenBudget._same_turn(parent, turn_id)
             if same_turn:
                 turn_used = (

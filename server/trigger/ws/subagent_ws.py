@@ -1,6 +1,6 @@
 """Real-time sub-agent run streaming over WebSocket.
 
-The client's "后台任务" (background tasks) tab shows a live list of the
+The client's "Background tasks" (background tasks) tab shows a live list of the
 sub-agents spawned by a session. This module provides an event-driven push
 channel: it registers sub-agent lifecycle hooks (spawned / ended) so that
 whenever the sub-agent system creates or finishes a run, the serialized run

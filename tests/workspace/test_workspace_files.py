@@ -1,10 +1,10 @@
 """Persona file set invariants — the role statement file (``ROLE.md``).
 
-The role statement ("你将扮演… / 用户将扮演…") is a persona file exactly like
+The role statement ("You will play… / The user will play…") is a persona file exactly like
 SOUL.md: declared in ``ALL_SYSTEM_FILE_NAMES`` so it enters the frozen
 per-session prompt snapshot, shipped as a template in every language so a fresh
 checkout has a sensible default, and editable through the persona API so the
-预设 panel can apply it.
+Preset panel can apply it.
 """
 
 import pytest
@@ -95,7 +95,7 @@ def test_role_statement_reaches_the_system_prompt(tmp_path, monkeypatch):
 
 
 def test_emptied_persona_file_drops_out_of_the_prompt(tmp_path, monkeypatch):
-    """An EMPTY persona file contributes nothing (the 编程助手 built-in ships an
+    """An EMPTY persona file contributes nothing (the coding assistant built-in ships an
     empty soul / user profile: a plain assistant, no role-play).
 
     Distinct from a missing file: the file exists and is legitimately blank, so

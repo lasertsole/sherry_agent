@@ -338,9 +338,9 @@ class MemoryWriteApprovalHandler(ToolApprovalHandler):
 class FirstCallConfirmationHandler(ToolApprovalHandler):
     """File-change gate for the two access modes that concern it.
 
-    * ``confirm_all`` ("变更前确认") — EVERY change asks, ignoring any
+    * ``confirm_all`` ("confirm before change") — EVERY change asks, ignoring any
       remembered confirmation and the ask-once flag below.
-    * ``auto_edit`` ("自动编辑", the default) — the agent edits, and NOTHING
+    * ``auto_edit`` ("automatic edit", the default) — the agent edits, and NOTHING
       here asks. That is the mode's meaning (the user's call): a file edit is
       licensed by the read-before-write license, the external-path card and
       `PathGuard`, not by a per-session prompt.

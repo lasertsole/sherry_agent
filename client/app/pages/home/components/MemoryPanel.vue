@@ -3,7 +3,7 @@
        tab label and the close button), so the mount drives the load. -->
   <div class="flex flex-col gap-3 h-full min-h-0 p-4 min-w-[280px]">
     <div class="contents">
-      <!-- Target tabs (记忆 / 用户画像 / 系统事实). A plain button row keeps the
+      <!-- Target tabs (Memory / User Profile / System Facts). A plain button row keeps the
            list mounted across targets instead of one TabPanel tree per target. -->
       <div class="flex shrink-0 gap-1 border-b border-gray-200 dark:border-gray-700">
         <button
@@ -18,7 +18,7 @@
           "
           @click="switchTarget(tab.value)">
           {{ t(tab.i18nKey) }}
-          <span class="text-xs text-gray-400">({{ stats?.targets[tab.value]?.count ?? 0 }})</span>
+          <span class="text-xs text-gray-400 dark:text-gray-500">({{ stats?.targets[tab.value]?.count ?? 0 }})</span>
         </button>
       </div>
 
@@ -38,7 +38,7 @@
             class="h-full rounded-full bg-theme-main transition-[width] duration-300"
             :style="{ width: `${targetStats.percent}%` }" />
         </div>
-        <div class="flex items-center gap-2 text-xs text-gray-400">
+        <div class="flex items-center gap-2 text-xs text-gray-400 dark:text-gray-500">
           <span>{{ t('memoryPanel.stats.archived', { n: targetStats.archived }) }}</span>
           <span>·</span>
           <span>{{ t('memoryPanel.stats.avgUsage', { n: targetStats.avg_usage.toFixed(1) }) }}</span>
@@ -119,7 +119,9 @@
                 :max="3650"
                 :use-grouping="false"
                 class="w-full" />
-              <span class="text-[11px] text-gray-400">{{ t('memorySettings.maxUnusedDaysHint') }}</span>
+              <span class="text-[11px] text-gray-400 dark:text-gray-500">{{
+                t('memorySettings.maxUnusedDaysHint')
+              }}</span>
             </div>
           </div>
 
@@ -156,7 +158,9 @@
                   class="w-full" />
               </div>
             </div>
-            <span class="text-[11px] text-gray-400">{{ t('memorySettings.semanticRecallHint') }}</span>
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">{{
+              t('memorySettings.semanticRecallHint')
+            }}</span>
           </div>
 
           <div class="flex flex-wrap items-center gap-2">
@@ -248,21 +252,21 @@
               :value="reasonLabel(entry)"
               severity="warning"
               class="text-[10px]" />
-            <span class="text-[11px] text-gray-400">
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">
               #{{ entry.id }} · {{ t('memoryPanel.entry.usage', { n: entry.usage_count }) }}
             </span>
-            <span class="text-[11px] text-gray-400">
+            <span class="text-[11px] text-gray-400 dark:text-gray-500">
               · {{ t('memoryPanel.entry.created', { date: formatDate(entry.created_at) }) }}
             </span>
             <span
               v-if="entry.last_used"
-              class="text-[11px] text-gray-400">
+              class="text-[11px] text-gray-400 dark:text-gray-500">
               · {{ t('memoryPanel.entry.lastUsed', { date: formatDate(entry.last_used) }) }}
             </span>
           </div>
           <div
             v-if="entry.origin_session"
-            class="truncate text-[10px] text-gray-400"
+            class="truncate text-[10px] text-gray-400 dark:text-gray-500"
             :title="entry.origin_session">
             {{ t('memoryPanel.entry.origin', { sid: entry.origin_session }) }}
           </div>
@@ -499,7 +503,7 @@ function formatDate(ms: number | null): string {
 function percentClass(percent: number): string {
   if (percent >= 90) return 'text-red-500';
   if (percent >= 70) return 'text-orange-500';
-  return 'text-gray-400';
+  return 'text-gray-400 dark:text-gray-500';
 }
 
 async function load(reset = true) {

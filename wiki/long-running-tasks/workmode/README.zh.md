@@ -4,7 +4,7 @@
 
 > 属于[长任务](../README.zh.md)的一部分：五个可选机制，加固运行中的 TaskFlow，抵御中途打断、静默卡死、低质量步骤、重复规划与任务事实缺失。它们借鉴 WorkMode 式长任务体系的**子机制**，而不复制其三层组织；专家团模式回答"谁来做"，这些机制回答"怎么可靠地做"。
 
-**代码真源：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/step_judge.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。下面的每个常量与代码路径都经过核对。
+**代码真源：** `agent/middlewares/task_intent_router/`、`agent/tools/taskflow/watchdog.py`、`agent/tools/taskflow/self_eval.py`、`agent/tools/taskflow/clip.py`、`agent/tools/taskflow/template_store.py`、`agent/tools/taskflow/tools/`、`agent/tools/subagent/spawn/system_prompt.py`、`config/features/agent_side/taskflow_infra.py`、`config/path.py`。下面的每个常量与代码路径都经过核对。
 
 ## 五个机制一览
 
@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | 意图分类输入路由 | 长任务中途的用户消息不应盲目打断任务 | `agent/middlewares/task_intent_router/` 的 before-agent 中间件 | 仅有活跃 flow 时启用；fail-open |
 | 看门狗 + 死循环检测 | 卡死或空转的 flow 无人发现 | `agent/tools/taskflow/watchdog.py`，由子代理注册表 sweeper 扫描 | 只告警，不改 flow 状态 |
-| 打分自评重做循环 | 二值 judge 没有质量梯度与重试上限 | `step_judge.py::judge_step_self_eval` + resume 消费 | 逐步 opt-in（`self_evaluate`） |
+| 打分自评重做循环 | 二值完成判定没有质量梯度与重试上限 | `self_eval.py::judge_step_self_eval` + resume 消费 | 逐步 opt-in（`self_evaluate`） |
 | 计划模板复用 | 同类任务每次都从零重新分解 | `agent/tools/taskflow/template_store.py`、`taskflow` action | opt-in action |
 | plan/environment 双文件 | 任务事实（路径/技术栈/约束/凭证引用）散落在对话里 | flow `state["environment"]` → 子代理系统提示词 | 空 = 提示词不变 |
 
@@ -54,7 +54,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 
 ## 3. 打分自评重做循环
 
-`StepJudge` 的默认路径不变：二值 `PASS` / `RETRY` / `BLOCK` / `UNKNOWN` 裁决，`UNKNOWN`（judge 不可用）fail-closed。在此之上，`step_judge.py::judge_step_self_eval` 为声明了 `self_evaluate: true` 的 step 增加**可选打分路径**：
+独立的步骤判官已删除；CompletionJudge 现在是所有 subagent 的统一完成门（语义结果 `done` / `continue`，硬事实矛盾由确定性检查直接返回 `FAILED`）。在此之上，`self_eval.py::judge_step_self_eval` 为声明了 `self_evaluate: true` 的 step 增加**可选打分路径**——这是有界的辅助 LLM 质量分数，绝不是完成判定：
 
 - 严格的 reviewer LLM 按 step 的 `judge_criteria` / `validation_criteria` 打 1–10 分，返回 `{"score", "reason", "feedback"}`。
 - 分数 ≥ `self_eval_min_score`（默认 7）→ step `DONE`。
@@ -62,7 +62,7 @@ TaskFlow 运行时，新用户消息先由 `agent/middlewares/task_intent_router
 - 预算耗尽 → `forced_pass: true` 并把 step 标为 `DONE`，主观打分永远不会无限循环。
 - judge 不可用返回 `score=None`，遵循配置的 `on_judge_error` 策略——绝不静默通过。
 
-三个 step 字段（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）在 `run_task` 的 `TaskflowStepInput` schema 与 `_OPTIONAL_STEP_FIELDS` 白名单中。未声明 `self_evaluate` 的 step 走原有二值 judge 路径，完全不变。
+三个 step 字段（`self_evaluate`、`self_eval_min_score`、`self_eval_max_retries`）在 `run_task` 的 `TaskflowStepInput` schema 与 `_OPTIONAL_STEP_FIELDS` 白名单中。未声明 `self_evaluate` 的 step 走 CompletionJudge 的二值完成路径（`done` / `failed`）；打分路径绝不取代该判定。
 
 ---
 

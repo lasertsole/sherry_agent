@@ -1,6 +1,6 @@
 <template>
   <!-- First-run onboarding: welcome → pick a preset → core controls → start.
-       Not dismissable by mask/Esc: the last step (or 跳过) is what records the
+       Not dismissable by mask/Esc: the last step (or Skip) is what records the
        persistent `onboarding_completed` flag, so a stray click cannot silently
        drop the user into an empty UI. -->
   <Dialog
@@ -148,7 +148,7 @@ import { ensureSessionCharacter } from '~/pages/home/components/SessionSidebar.v
 import { logUtil } from '~/utils/log';
 
 /**
- * First-run onboarding (4 steps). The LAST step (or 跳过) creates the session
+ * First-run onboarding (4 steps). The LAST step (or Skip) creates the session
  * from the chosen preset and records the persistent flag, so the flow never
  * reappears on a later visit.
  *

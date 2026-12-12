@@ -41,7 +41,7 @@ from .child_agent_factory import (
     _effective_child_deny,
     _is_structured_output_rejection,
 )
-from .handoff import _extract_handoff_json, _extract_result_text
+from .handoff import _extract_handoff_json, _extract_result_text, build_fallback_handoff
 from .ptc_prefill import _try_ptc_prefill
 
 # Acceptance checklist extracted from the task at spawn time. Stored in the
@@ -153,7 +153,7 @@ class ExecutionSeams:
     build_child_agent: Callable[..., Awaitable[Any]]
     try_ptc_prefill: Callable[..., Awaitable[tuple[dict[str, Any] | None, str | None]]]
     bind_child_run_context: Callable[[SubagentRunRecord], RunnableConfig]
-    run_goal_loop: Callable[..., Awaitable[tuple[str | None, RunOutcome | None]]]
+    run_goal_loop: Callable[..., Awaitable[tuple[str | None, RunOutcome | None, Any]]]
     release_child_resources: Callable[..., Awaitable[None]]
     finalize_child_run: Callable[..., Awaitable[None]]
 
@@ -575,6 +575,7 @@ async def _finalize_child_run(
     outcome: RunOutcome,
     result_text: str | None,
     handoff: dict | None = None,
+    judge_result: Any | None = None,
 ) -> None:
     """Grace period (failures only), then complete the run and fire the hooks."""
     if outcome.status in (RunOutcomeStatus.ERROR, RunOutcomeStatus.TIMEOUT):
@@ -607,12 +608,24 @@ async def _finalize_child_run(
 
     from ..registry.lifecycle import complete_subagent_run
 
+    judge_verdict = None
+    judge_feedback = None
+    if judge_result is not None:
+        judge_verdict = str(getattr(judge_result, "verdict", "") or "") or None
+        judge_feedback = (
+            str(getattr(judge_result, "feedback", "") or "")
+            or str(getattr(judge_result, "reason", "") or "")
+            or None
+        )
+
     await complete_subagent_run(
         run.run_id,
         outcome,
         result_text,
         expected_generation=run.generation,
         handoff=handoff,
+        judge_verdict=judge_verdict,
+        judge_feedback=judge_feedback,
     )
 
     try:
@@ -664,65 +677,130 @@ async def _execute_subagent(
         )
 
 
+def _lookup_step_context(
+    run: SubagentRunRecord,
+) -> tuple[list[dict] | None, list[str] | None, list[str] | None]:
+    """Resolve TaskFlow chain/boundary/criteria for a spawned step (fail-open)."""
+    if not run.flow_id or not run.step_id:
+        return None, None, None
+    try:
+        from agent.tools.taskflow.registry.store_sqlite import get_flow_sync
+
+        flow = get_flow_sync(run.flow_id, run.requester_session_key)
+        steps = ((flow or {}).get("state") or {}).get("steps") or []
+        step = next(
+            (
+                item
+                for item in steps
+                if isinstance(item, dict) and str(item.get("step_id") or "") == run.step_id
+            ),
+            None,
+        )
+        if step is None:
+            return None, None, None
+        chain = [
+            node for node in (step.get("expected_evidence_chain") or []) if isinstance(node, dict)
+        ]
+        allowed = [
+            str(path).strip() for path in (step.get("allowed_paths") or []) if str(path).strip()
+        ]
+        raw_criteria = step.get("judge_criteria") or step.get("validation_criteria")
+        criteria = [str(raw_criteria).strip()] if str(raw_criteria or "").strip() else None
+        return chain or None, allowed or None, criteria
+    except Exception:
+        logger.debug(
+            "CompletionJudge: TaskFlow context lookup failed for run {}",
+            run.run_id,
+            exc_info=True,
+        )
+        return None, None, None
+
+
+async def _verification_for_run(
+    run: SubagentRunRecord,
+    handoff: dict | None,
+    chain: list[dict] | None,
+    allowed: list[str] | None,
+) -> dict | None:
+    """Run the four deterministic checks when fact_check is enabled."""
+    from config.features import COMPLETION_JUDGE
+
+    if not COMPLETION_JUDGE["fact_check"]:
+        return None
+    try:
+        from config.path import resolve_default_project_dir
+
+        from agent.tools.taskflow.evidence_collector import verify_step_evidence
+
+        return await verify_step_evidence(
+            handoff,
+            chain,
+            allowed,
+            run.child_session_key,
+            resolve_default_project_dir(),
+        )
+    except Exception:
+        logger.debug(
+            "CompletionJudge: verification failed open for run {}",
+            run.run_id,
+            exc_info=True,
+        )
+        return None
+
+
 async def _run_goal_loop(
     run: SubagentRunRecord,
     user_message: str,
     result_text: str | None,
     invoke: Any,
     goal_max_turns: int,
-) -> tuple[str | None, RunOutcome | None]:
-    """Review each turn with the completion judge until DONE or budget spent.
+) -> tuple[str | None, RunOutcome | None, Any]:
+    """Review each turn until DONE/FAILED or the goal-loop budget is spent.
 
-    CONTINUE injects the judge's continuation prompt as the next human turn.
-    DRIFTED injects a correction directive that refocuses the child on the
-    original task and its acceptance criteria; three drifts report the run as
-    BUDGET_EXHAUSTED with ``task_drift_3_times``. Fail-open (judge errors =>
-    DONE) so it cannot trap the subagent. Returns the latest result text and an
-    outcome only when the budget ran out or the child kept drifting.
-
-    The judge's FIRST call is skipped when the child's opening turn already
-    cleared the bar on its own: a non-empty result plus at least one passing,
-    non-stale evidence row in the child's ledger (``_first_turn_self_evident``).
-    The point: a simple spawn should not pay an auxiliary LLM call for a verdict
-    the ledger already carries.
+    The judge now consumes handoff fact checks plus step criteria. FAILED is a
+    deterministic contradiction and is returned immediately for TaskFlow resume
+    to retry; CONTINUE/DRIFTED still inject a follow-up turn.
     """
-    from agent.tools.taskflow.evidence_collector import collect_evidence_summary
-
-    from .completion_judge import CompletionVerdict, judge_completion
+    from .completion_judge import CompletionJudgeResult, CompletionVerdict, judge_completion
 
     turns_used = 1
     drift_count = 0
     acceptance = _read_acceptance(run.child_session_key)
+    chain, allowed, criteria = _lookup_step_context(run)
     while True:
-        evidence_summary = collect_evidence_summary(session_key=run.child_session_key)
-        if turns_used == 1 and _first_turn_self_evident(result_text, evidence_summary):
+        handoff = _extract_handoff_json(result_text)
+        verification = await _verification_for_run(run, handoff, chain, allowed)
+        if turns_used == 1 and _first_turn_self_evident(result_text, verification):
             logger.debug(
-                "CompletionJudge skipped for run {}: first turn carries passing evidence",
+                "CompletionJudge skipped for run {}: first turn carries verified evidence",
                 run.run_id,
             )
-            return result_text, None
+            self_evident = CompletionJudgeResult(
+                CompletionVerdict.DONE, "first turn self-evident", ""
+            )
+            return result_text, None, self_evident
         judge_result = await judge_completion(
             task_text=user_message,
             last_response=result_text or "",
-            evidence_summary=evidence_summary,
             max_chars=resolve_subagent_output_caps(run.max_output_tokens).judge_chars,
+            verification=verification,
+            criteria=criteria,
             acceptance=acceptance,
         )
-        if judge_result.verdict == CompletionVerdict.DONE:
-            return result_text, None
+        if judge_result.verdict in (CompletionVerdict.DONE, CompletionVerdict.FAILED):
+            return result_text, None, judge_result
         if judge_result.verdict == CompletionVerdict.DRIFTED:
-            # Drift is checked BEFORE the turn-budget guard: a child that has
-            # veered off task near the budget limit must still be reported as
-            # drift, not silently finished as a plain budget exhaustion.
             drift_count += 1
             if drift_count >= _MAX_DRIFT_CORRECTIONS:
                 logger.warning("Subagent {} drifted {} times", run.run_id, drift_count)
-                return result_text, RunOutcome(
-                    status=RunOutcomeStatus.BUDGET_EXHAUSTED,
-                    error=f"task_drift_{drift_count}_times",
+                return (
+                    result_text,
+                    RunOutcome(
+                        status=RunOutcomeStatus.BUDGET_EXHAUSTED,
+                        error=f"task_drift_{drift_count}_times",
+                    ),
+                    judge_result,
                 )
-            # The judge supplies a tailored correction when it can; fall back
-            # to quoting the task + acceptance criteria when it omits one.
             correction = judge_result.drift_correction.strip() or _DRIFT_CORRECTION_PROMPT.format(
                 task=user_message,
                 acceptance=(
@@ -744,12 +822,16 @@ async def _run_goal_loop(
             turns_used += 1
             continue
         if turns_used >= goal_max_turns:
-            return result_text, RunOutcome(
-                status=RunOutcomeStatus.BUDGET_EXHAUSTED,
-                error="goal_loop_budget_exhausted",
+            return (
+                result_text,
+                RunOutcome(
+                    status=RunOutcomeStatus.BUDGET_EXHAUSTED,
+                    error="goal_loop_budget_exhausted",
+                ),
+                judge_result,
             )
         if not judge_result.continuation_prompt.strip():
-            return result_text, None
+            return result_text, None, judge_result
         from langchain_core.messages import HumanMessage
 
         agent_result = await invoke([HumanMessage(content=judge_result.continuation_prompt)])
@@ -757,24 +839,17 @@ async def _run_goal_loop(
         turns_used += 1
 
 
-def _first_turn_self_evident(result_text: str | None, evidence_summary: str | None) -> bool:
-    """True when the opening turn needs no judge: result + passing evidence.
-
-    The summary format is the evidence collector's (``[pass]`` / ``[FAIL]`` /
-    ``?`` per row, `` [stale]`` / `` [broken]`` suffixed): a pass exists, nothing
-    failed, nothing went stale, and no command was re-verified as broken. Any
-    read failure returns False — the shortcut must never suppress a judge on
-    incomplete information (fail towards judging).
-    """
-    if not (result_text or "").strip():
+def _first_turn_self_evident(result_text: str | None, verification: dict | None) -> bool:
+    """True when the opening turn needs no judge: result + verified claims."""
+    if not (result_text or "").strip() or not verification:
         return False
-    if not evidence_summary or "[pass]" not in evidence_summary:
+    if verification.get("hard_failures"):
         return False
-    return (
-        "FAIL" not in evidence_summary
-        and "[stale]" not in evidence_summary
-        and "[broken]" not in evidence_summary
-    )
+    try:
+        check_1 = (verification.get("checks") or {}).get("1_evidence_match")
+    except AttributeError:
+        return False
+    return bool(check_1)
 
 
 async def _execute_subagent_scoped(
@@ -798,9 +873,10 @@ async def _execute_subagent_scoped(
       1. Computes the effective tool deny-list from inherited policy + scope gaps.
       2. Builds a child LangGraph agent with filtered tools and role-appropriate LLM.
       3. Invokes the agent with the assembled messages under a wall-clock timeout.
-      4. (goal loop) Reviews each turn with the completion judge; CONTINUE injects a
-         continuation prompt and runs another turn until DONE or the budget is spent.
-         Runs for every spawn whose budget exceeds one turn.
+      4. (goal loop) Reviews each turn with the completion judge; CONTINUE or
+         DRIFTED injects guidance and runs another turn until DONE, deterministic
+         FAILED, or the budget is spent. Runs for every spawn whose budget
+         exceeds one turn.
       5. Validates structured output (if an output_schema was provided).
       6. On failure (timeout / kill / error), applies a configurable grace period
          to allow in-flight completion messages to arrive before finalizing.
@@ -824,6 +900,7 @@ async def _execute_subagent_scoped(
     # Optimistic default — overridden by the appropriate exception handler below
     result_text: str | None = None
     handoff: dict | None = None
+    judge_result: Any = None
     outcome = RunOutcome(status=RunOutcomeStatus.OK)
     # Bound before the try so the cleanup below can always see it, even when
     # _build_child_agent itself raised (e.g. a missing required middleware).
@@ -967,7 +1044,7 @@ async def _execute_subagent_scoped(
                 )
             goal_max_turns = 1
         if goal_max_turns > 1:
-            result_text, budget_outcome = await seams.run_goal_loop(
+            result_text, budget_outcome, judge_result = await seams.run_goal_loop(
                 run, user_message, result_text, _invoke, goal_max_turns
             )
             if budget_outcome is not None:
@@ -1009,16 +1086,46 @@ async def _execute_subagent_scoped(
         outcome = RunOutcome(
             status=RunOutcomeStatus.TIMEOUT, error=f"Subagent timed out after {timeout_seconds}s"
         )
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="timeout",
+                interrupted=True,
+            )
     except asyncio.CancelledError:
         await asyncio.shield(reset_child_provider_client(child_agent))
         outcome = RunOutcome(status=RunOutcomeStatus.KILLED, error="Subagent was killed")
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="killed",
+                interrupted=True,
+            )
     except Exception as e:
         outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error=str(e))
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason=f"error: {str(e)[:160]}",
+            )
 
     # --- Lifecycle cleanup (always runs, even on cancellation) ---
     finally:
+        # Even an agent that finished "OK" but never emitted a parseable JSON
+        # block gets a minimal handoff: the parent's continuation path relies on
+        # a dict always being present to avoid re-exploring a settled run.
+        if handoff is None and outcome.status is not RunOutcomeStatus.OK:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason=f"incomplete: {outcome.status.value}",
+                interrupted=True,
+            )
         await seams.release_child_resources(run, child_agent)
-        await seams.finalize_child_run(run, outcome, result_text, handoff)
+        await seams.finalize_child_run(run, outcome, result_text, handoff, judge_result)
         await _kill_descendants_after_failure(run, outcome)
 
 

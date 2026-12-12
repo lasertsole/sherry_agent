@@ -21,7 +21,7 @@ TASKFLOW_CALL_SITES = (
     "agent/tools/taskflow/tools/taskflow_plan.py",
     "agent/tools/taskflow/tools/taskflow_replan.py",
     "agent/tools/taskflow/tools/taskflow_finish.py",
-    "agent/tools/taskflow/step_judge.py",
+    "agent/tools/taskflow/self_eval.py",
 )
 
 NON_TASKFLOW_CALL_SITES = (

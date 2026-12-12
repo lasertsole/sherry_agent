@@ -25,8 +25,8 @@
             v-model:activeIndex="activeTab"
             class="flex min-h-0 min-w-[420px] flex-1 flex-col">
             <!-- FIRST tab: the role config (who the AI plays, who the user plays).
-                 Part of the preset: 保存预设 stores the names + avatars with the
-                 persona files, and 应用 writes the composed ROLE.md so the role
+                 Part of the preset: Save preset stores the names + avatars with the
+                 persona files, and Apply writes the composed ROLE.md so the role
                  statement reaches the system prompt. -->
             <TabPanel
               value="role"
@@ -73,7 +73,7 @@
                           :auto="false"
                           @select="onAssistAvatarSelect">
                           <template #filelabel="{ files }">
-                            <span class="text-xs text-gray-400">
+                            <span class="text-xs text-gray-400 dark:text-gray-500">
                               {{ avatarFileLabel(Array.isArray(files) ? files : []) }}
                             </span>
                           </template>
@@ -119,7 +119,7 @@
                           :auto="false"
                           @select="onUserAvatarSelect">
                           <template #filelabel="{ files }">
-                            <span class="text-xs text-gray-400">
+                            <span class="text-xs text-gray-400 dark:text-gray-500">
                               {{ avatarFileLabel(Array.isArray(files) ? files : []) }}
                             </span>
                           </template>
@@ -164,7 +164,7 @@
                           ? 'text-red-500'
                           : (editContent[tab.key]?.length ?? 0) > MAX_CHARS * 0.9
                             ? 'text-orange-500'
-                            : 'text-gray-400'
+                            : 'text-gray-400 dark:text-gray-500'
                       ]">
                       {{ editContent[tab.key]?.length ?? 0 }} / {{ MAX_CHARS }}
                     </span>
@@ -230,9 +230,11 @@
                       <div class="min-w-0">
                         <div class="truncate text-sm text-theme-main">
                           {{ t(`config.agent.role.${role.role}`) }}
-                          <span class="ml-1 font-mono text-[11px] text-gray-400">{{ role.role }}</span>
+                          <span class="ml-1 font-mono text-[11px] text-gray-400 dark:text-gray-500">{{
+                            role.role
+                          }}</span>
                         </div>
-                        <div class="truncate text-xs text-gray-400">
+                        <div class="truncate text-xs text-gray-400 dark:text-gray-500">
                           {{
                             role.model_tier
                               ? t('config.agent.subagents.tier', { tier: role.model_tier })
@@ -251,7 +253,7 @@
                           @update:model-value="value => setRoleModel(role.role, value)" />
                         <label
                           v-if="agentRoleModelId(role.role) !== FOLLOW_TIER_ID"
-                          class="flex items-center justify-between gap-1 text-[11px] text-gray-400">
+                          class="flex items-center justify-between gap-1 text-[11px] text-gray-400 dark:text-gray-500">
                           <span>{{ t('config.agent.subagents.maxOutput') }}</span>
                           <input
                             type="number"
@@ -286,7 +288,7 @@
                     {{ t('config.agent.skills.hint') }}
                   </span>
                   <div class="flex shrink-0 items-center gap-2">
-                    <span class="text-xs text-gray-400">
+                    <span class="text-xs text-gray-400 dark:text-gray-500">
                       {{
                         t('config.agent.skills.count', {
                           selected: agentEnabledSkills.length,
@@ -329,7 +331,7 @@
                 <div class="min-h-0 min-w-0 flex-1 overflow-y-auto pr-1">
                   <div
                     v-if="agentVisibleSkills.length === 0"
-                    class="px-3 py-1 text-xs text-gray-400"
+                    class="px-3 py-1 text-xs text-gray-400 dark:text-gray-500"
                     data-test="agent-skills-empty">
                     {{ t('config.agent.skills.empty') }}
                   </div>
@@ -347,11 +349,12 @@
                       @update:model-value="toggleSkill(skill.name)" />
                     <i
                       v-if="skill.required === true"
-                      class="pi pi-lock text-[9px] text-gray-400" />
+                      class="pi pi-lock text-[9px] text-gray-400 dark:text-gray-500" />
                     <span
                       class="font-mono"
                       :class="{
-                        'text-gray-400 line-through': skill.required !== true && !agentSkillSelected(skill.name)
+                        'text-gray-400 dark:text-gray-500 line-through':
+                          skill.required !== true && !agentSkillSelected(skill.name)
                       }"
                       :data-test="skill.required === true ? `agent-skill-locked-${skill.name}` : undefined">
                       {{ skill.name }}
@@ -388,7 +391,7 @@
         <span class="text-sm font-semibold">{{ t('config.persona.preset.title') }}</span>
         <div class="flex max-h-[60vh] min-h-0 flex-1 flex-col gap-1 overflow-y-auto md:max-h-none">
           <!-- Virtual read-only entries: the built-in personas (no delete button,
-               not Dexie rows) — 纯净 (full rules, no persona) and 橘雪莉 (the
+               not Dexie rows) — the Pure preset (full rules, no persona) and the default persona (the
                full persona with the shipped character). -->
           <div
             v-for="builtin in BUILTIN_PRESETS"
@@ -410,7 +413,7 @@
           </div>
           <div
             v-if="presets.length === 0"
-            class="px-3 py-1 text-xs text-gray-400">
+            class="px-3 py-1 text-xs text-gray-400 dark:text-gray-500">
             {{ t('config.persona.preset.emptyList') }}
           </div>
           <div

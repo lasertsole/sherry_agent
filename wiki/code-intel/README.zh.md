@@ -220,7 +220,6 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | `librarian` | 有 | 有 | 有 |
 | `general` | 有 | 有 | 有 |
 | `executor` | 有 | 有 | 有 |
-| `reviewer` | 无 | 无 | 有 |
 
 四个有资格的角色注入完全相同的工具，区别只在提示词。`CODE_INTEL_WRITE_ROLES`（`executor`、`general`）可以传 `dry_run=false` / `write=true` 应用重命名或格式化；`researcher` / `librarian` 被要求永不应用。写角色应直接做轻量检索，重调查仍交给 spawn 的 `researcher`。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
 

@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus, StepStatus enums, TERMINAL_STATUSES, TABLE_NAME
 
-├── step_judge.py            # StepJudge — auxiliary-LLM pass/retry/block discriminator
+├── self_eval.py             # Opt-in 1–10 scored self-evaluation (not a completion judge)
 
-├── evidence_collector.py    # Session/flow evidence summary rendered for judge prompts
+├── evidence_collector.py    # Deterministic handoff fact-check + evidence summary
 
 ├── registry/
 
@@ -386,7 +386,7 @@ Registers a step on the flow and dispatches it to a detached child subagent. Ste
 
 - **Expectation parameters** are stored on the step and enforced at resume: `response_schema` (also passed to the spawn layer as the child's `output_schema`), `judge_criteria` / `judge_model`, `expected_params`, `input_bindings`.
 
-- **Execution metadata** rides along to the child: `functional_role` (researcher / executor / reviewer / librarian / general), `step_model`, `step_timeout_seconds`; `priority` is a dispatch-ordering hint.
+- **Execution metadata** rides along to the child: `functional_role` (researcher / executor / librarian / general), `step_model`, `step_timeout_seconds`; `priority` is a dispatch-ordering hint.
 
 - A field that is omitted stays absent on the step, which is what keeps a flow without expectations byte-identical to the pre-closure format.
 
@@ -621,7 +621,7 @@ Terminal transitions. `finish` records a `summary`, `fail` records a `failure_re
 
 
 
-`finish` gates the DONE transition on four checks, in order — **A** every step is `done` or `blocked`; **B** no unresolved step remains (a `failed`, `skipped`, `cancelled` or `blocked` step is reported by id with its recorded reason); **C** the flow's evidence carries no `FAIL` and no `[stale]` row; **E** the opt-in goal judge, for a flow of `GOAL_GATE["min_steps"]` (3) steps or more. Every gate is fail-open; the reject reasons and the goal gate's contract are documented in [Judgement Gates](../gates/README.md).
+`finish` gates the DONE transition on checks, in order — **A** every step is `done` or `blocked`; **B** no unresolved step remains (a `failed`, `skipped`, `cancelled` or `blocked` step is reported by id with its recorded reason); **C** `evidence_reconciliation` — Phase 1 deterministically rejects handoff/ledger contradictions and `FAIL` / `[broken]` / `[stale]` rows, and hard-rejects an unreadable ledger as `evidence_unavailable` (only an empty, readable ledger passes); Phase 2 is the opt-in goal judge (the absorbed former Gate E) for a flow of `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps or more. The replay probe and Phase 2 fail open (no explicit verdict / fork error passes), but the Phase 1 evidence READ does not; the reject reasons and the Phase 2 contract are documented in [Judgement Gates](../gates/README.md).
 
 
 
@@ -729,7 +729,7 @@ recorded result yields a `no result recorded` placeholder.
 
 
 
-The flag is stored on the step, so `taskflow(action="dispatch")`, the StepJudge retry and
+The flag is stored on the step, so `taskflow(action="dispatch")`, the CompletionJudge `failed` retry and
 
 the retry-policy paths re-derive the aggregation without rewriting the stored
 

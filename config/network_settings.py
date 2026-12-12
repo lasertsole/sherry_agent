@@ -2,7 +2,7 @@
 
 These settings used to live elsewhere: the Tavily + SearXNG web-search backends
 and the browser agent's switches came from the ``.env`` environment file (the
-模型联网 / 模型配置 panels wrote them through ``PUT /env``), and the LangSmith
+Model Network / Model Config panels wrote them through ``PUT /env``), and the LangSmith
 tracing settings lived in ``sherry.jsonc``. They are stored in ``.network``
 (``APP_HOME``, i.e. the repository root — or the app-data directory under
 ``SHERRY_HOME``) as JSON5 (comments + trailing commas allowed) and read through

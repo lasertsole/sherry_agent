@@ -207,9 +207,9 @@ This string is what the gates and judges parse — they search for the literal s
 
 ## Consumers — Three Gating Levels
 
-### Level 1: Per-step (TaskFlow step judge)
+### Level 1: Per-step (CompletionJudge — does not read this ledger)
 
-When `taskflow(action="resume")` dispatches a step with acceptance criteria, it calls `judge_step_result()` with `evidence_summary=collect_evidence_summary(session_key=step.child_session_key)`. The step judge's prompt includes a `## Verification Evidence` section containing the summary (or `"(none recorded)"`). The judge uses this to decide PASS / RETRY / BLOCK.
+The retired step judge no longer reads the evidence ledger. CompletionJudge is now the unified completion gate: it runs deterministic handoff fact checks through `evidence_collector.py::verify_step_evidence` (declared files, declared data sources, `failed_branches` tool-arg evidence, `expected_evidence_chain` coverage, `allowed_paths` bounds including advisory terminal writes outside `project_root`) instead of consuming this ledger, and returns `FAILED` with feedback on a hard contradiction without an LLM call. For a criteria-bearing step, `taskflow(action="resume")` reads `run.completion.judge_verdict` / `judge_feedback` (`done` passes, `failed` retries up to `COMPLETION_JUDGE["max_retries"]`, missing / `continue` / `drifted` follows `on_judge_error`). This ledger remains the deterministic input to Gate C's `evidence_reconciliation` below — see Level 3.
 
 ### Level 2: Per-subagent (completion judge + drain gate)
 
@@ -226,15 +226,17 @@ Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow
 | Summary contains `"FAIL"` | Rejected: "failing verification evidence" |
 | Summary contains `"[broken]"` | Rejected: "confirmed regression (a re-verified command now fails)" |
 | Summary contains `"[stale]"` | Rejected: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
-| Otherwise (or no evidence / collector error) | Passed |
+| No evidence (empty, readable ledger) | Passed |
+| Collector / ledger unreadable | Rejected: "the verification evidence ledger is unavailable" — recorded as `evidence_unavailable` |
+| Otherwise | Passed |
 
-Gate order: A (DAG completeness) → B (no unresolved steps) → C (evidence) → E (goal judge).
+Gate order: A (DAG completeness) → B (no unresolved steps) → C (evidence) → E (read-only light-fork goal judge).
 
 ---
 
 ## Design Principles
 
-1. **Fail-open everywhere.** Every recorder swallows its own errors. Every gate returns "pass / not-violated" on collector failure. A broken ledger can never block a finish or trap a subagent.
+1. **Fail-open at the probe boundary.** Every recorder swallows its own errors. The regression replay and the Phase 2 fork return "pass / not-violated" on error; the Phase 1 evidence READ is the deliberate exception — an unreadable collector rejects the finish with `evidence_unavailable`.
 2. **Immutable event rows + read-time derivation.** A recorded row is never UPDATEd. Staleness is computed at read time from the ordering of rows. Retention may DELETE old rows (age/session/global caps), but it never rewrites history; readers always compute freshness from the surviving sequence.
 3. **Path references, not content.** The ledger records command strings and output snippets (500 chars), not file contents. It records *what was verified* and *whether it passed*, not *what the file contained*.
 4. **Auto-recording is always on; the two derived layers are switchable.** Every terminal/python_repl call that matches the taxonomy gets a row and every file edit marks the writer's own session, with no on/off switch. Cross-session broadcast (`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`) and finish-time replay (`EVIDENCE_REGRESSION_GATE["enabled"]`) are the gated layers, both default on; disabling them restores the previous behaviour without changing the ledger schema.

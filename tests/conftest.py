@@ -283,6 +283,20 @@ def _close_aiosqlite_connections_at_teardown(monkeypatch):
             )
 
 
+@pytest.fixture(scope="session")
+def matrix_recorder():
+    """One FSM coverage recorder per pytest process.
+
+    ``tests/run_tests_split.py`` starts isolated processes, so each process
+    writes its own shard at session end and the CI aggregator merges them.
+    """
+    from tests.support.fsm_matrix import MatrixRecorder
+
+    recorder = MatrixRecorder()
+    yield recorder
+    recorder.write_shard()
+
+
 def _executor_worker_threads() -> set[threading.Thread]:
     """Threads owned by a ThreadPoolExecutor, which cannot hang the exit.
 

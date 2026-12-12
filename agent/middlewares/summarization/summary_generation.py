@@ -49,6 +49,13 @@ SUMMARY_TOTAL_MAX_TOKENS = SUMMARIZATION["summary_total_max_tokens"]
 CONTENT_HEAD_RATIO = SUMMARIZATION["content_head_ratio"]
 CONTENT_TAIL_RATIO = SUMMARIZATION["content_tail_ratio"]
 
+# A main-agent tool result keeps a long excerpt because it may be the only
+# record of executed commands. A child's step progress is also mirrored in its
+# own todo list, so its summary only needs a one-line snippet.
+_SUMMARY_TOOL_RESULT_MAX_CHARS = 2000
+_SUMMARY_TOOL_RESULT_KEEP_CHARS = 1800
+_CHILD_TOOL_RESULT_SNIPPET_CHARS = 80
+
 
 _STRUCTURED_OUTPUT_METHOD = "json_mode"
 
@@ -227,7 +234,12 @@ _SUMMARY_PROMPT_UPDATE_STRUCTURED = (
 )
 
 
-def _serialize_for_summary(messages: Sequence[BaseMessage]) -> str:
+def _is_child_session(session_id: str) -> bool:
+    """Match the middleware profile seam for subagent/swarm sessions."""
+    return ":subagent:" in session_id or ":swarm:" in session_id
+
+
+def _serialize_for_summary(messages: Sequence[BaseMessage], *, session_id: str = "") -> str:
     lines: list[str] = []
     for msg in messages:
         content = msg.content if isinstance(msg.content, str) else str(msg.content)
@@ -266,8 +278,14 @@ def _serialize_for_summary(messages: Sequence[BaseMessage]) -> str:
             tc_id = getattr(msg, "tool_call_id", "")
             status = getattr(msg, "status", "")
             output = content
-            if len(output) > 2000:
-                output = output[:1800] + f"...[truncated {len(output) - 1800} chars]..."
+            if _is_child_session(session_id):
+                limit = _CHILD_TOOL_RESULT_SNIPPET_CHARS
+                keep = limit
+            else:
+                limit = _SUMMARY_TOOL_RESULT_MAX_CHARS
+                keep = _SUMMARY_TOOL_RESULT_KEEP_CHARS
+            if len(output) > limit:
+                output = output[:keep] + f"...[truncated {len(output) - keep} chars]..."
             if status == "error":
                 lines.append(f"[Tool error] ({tc_id}): {output}")
             else:
@@ -781,7 +799,7 @@ class SummaryGenerationMixin:
         previous_doc = self._extract_previous_doc(messages_to_summarize)
         previous_summary = self._extract_previous_summary(messages_to_summarize)
         filtered = _filter_summary_messages(messages_to_summarize)
-        serialized = _serialize_for_summary(filtered)
+        serialized = _serialize_for_summary(filtered, session_id=session_id)
         if not serialized.strip():
             return "No previous conversation history."
 
@@ -832,7 +850,7 @@ class SummaryGenerationMixin:
         previous_doc = self._extract_previous_doc(messages_to_summarize)
         previous_summary = self._extract_previous_summary(messages_to_summarize)
         filtered = _filter_summary_messages(messages_to_summarize)
-        serialized = _serialize_for_summary(filtered)
+        serialized = _serialize_for_summary(filtered, session_id=session_id)
         if not serialized.strip():
             return "No previous conversation history."
 

@@ -114,7 +114,7 @@
           <!-- Loading -->
           <div
             v-if="loading"
-            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400">
+            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400 dark:text-gray-500">
             <i class="pi pi-spin pi-spinner text-3xl" />
             <span class="text-sm">{{ t('extend.empty') }}</span>
           </div>
@@ -122,7 +122,7 @@
           <!-- Empty state: no channels -->
           <div
             v-else-if="channels.length === 0"
-            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400">
+            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400 dark:text-gray-500">
             <i class="pi pi-link text-3xl" />
             <span class="text-sm">{{ t('extend.empty') }}</span>
             <span class="text-xs">{{ t('extend.channelHint') }}</span>
@@ -150,7 +150,7 @@
                 <div
                   v-else
                   class="w-12 h-12 rounded-lg bg-gray-100 dark:bg-gray-800 flex items-center justify-center">
-                  <i class="pi pi-link text-2xl text-gray-400" />
+                  <i class="pi pi-link text-2xl text-gray-400 dark:text-gray-500" />
                 </div>
                 <span
                   class="absolute -top-1 -right-1 w-3 h-3 rounded-full border-2 border-white dark:border-gray-900"
@@ -217,7 +217,7 @@
               </span>
               <span
                 v-if="server.command"
-                class="min-w-0 truncate font-mono text-xs text-gray-400"
+                class="min-w-0 truncate font-mono text-xs text-gray-400 dark:text-gray-500"
                 >{{ server.command }}</span
               >
               <span
@@ -229,7 +229,7 @@
           </div>
           <div
             v-else-if="mcpLoaded && !mcpLoading"
-            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400">
+            class="flex flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 dark:border-gray-600 py-16 text-gray-400 dark:text-gray-500">
             <i class="pi pi-plug text-3xl" />
             <span class="text-sm">{{ t('extend.empty') }}</span>
             <span class="text-xs">{{ t('extend.mcpHint') }}</span>
@@ -240,7 +240,7 @@
             <p class="m-0 text-xs text-gray-500 dark:text-gray-400">
               {{ t('extend.mcp.dropHint', { dir: userDir }) }}
             </p>
-            <p class="m-0 text-xs text-gray-400">
+            <p class="m-0 text-xs text-gray-400 dark:text-gray-500">
               {{ t('extend.mcp.shapeHint') }}
             </p>
             <div

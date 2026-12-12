@@ -733,9 +733,9 @@ const LONG_MESSAGE_PREVIEW_LINES = 60;
 interface BubbleView {
   /** The markdown source this render shows. */
   text: string;
-  /** Streaming tail-only preview (shows the 流式 "streaming" hint line). */
+  /** Streaming tail-only preview (shows the streaming "streaming" hint line). */
   truncated: boolean;
-  /** Settled long answer shown collapsed (shows the 展开全文 "expand" button). */
+  /** Settled long answer shown collapsed (shows the Expand full text "expand" button). */
   collapsed: boolean;
   /** Total character count (symbols and spaces included), for the expand label. */
   chars: number;

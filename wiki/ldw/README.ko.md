@@ -78,7 +78,7 @@ LDW 실행이 실패하고 `LDW["auto_degrade_enabled"]`가 켜져 있으면 어
 
 1. 새 `ldw-<plan_key 앞 8자>-<8자 uuid>` TaskFlow flow를 만들고, 원본 flow가 아직 있으면 `resumed_from=<origin>`을 붙입니다.
 2. None이 아닌 모든 LDW 결과를 DONE step으로 미리 넣고 합성 `ldw-journal:<flow>:<step>` child key와 결과 레코드를 붙입니다. 실패했거나 끝나지 않은 step만 ready/blocked로 남습니다.
-3. ready step을 정상 TaskFlow로 dispatch하므로 retry policy, schema gate, StepJudge, child 완료 의미가 일반 실행과 완전히 같습니다.
+3. ready step을 정상 TaskFlow로 dispatch하므로 retry policy, schema gate, CompletionJudge, child 완료 의미가 일반 실행과 완전히 같습니다.
 4. `taskflow_wait_all`로 폴링한 뒤 settled child마다 `taskflow_resume`을 호출합니다. 타임아웃되거나 kill된 child는 failure로 선언됩니다. `auto_dispatch`가 다음 물결을 시작합니다.
 5. 모두 완료된 flow는 정상 finish합니다. finish가 거부되거나 미완료 작업이 있으면 flow를 종결(fail 또는 cancel)해 활성 고아 flow를 남기지 않습니다.
 6. 같은 prompt/agent_type/model/schema key로 TaskFlow 성공 결과를 LDW journal에 다시 기록하므로, 그 변형의 다음 LDW 리플레이는 0회 호출입니다.

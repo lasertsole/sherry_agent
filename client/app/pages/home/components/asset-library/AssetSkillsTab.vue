@@ -46,7 +46,7 @@
       data-test="asset-skill-list">
       <p
         v-if="!loading && filtered.length === 0"
-        class="text-xs text-gray-500"
+        class="text-xs text-gray-500 dark:text-gray-400"
         data-test="asset-skill-empty">
         {{ t('assetLibrary.empty') }}
       </p>
@@ -93,7 +93,7 @@
             data-test="asset-skill-close"
             @click="detail = null" />
         </div>
-        <p class="m-0 mb-1 text-gray-500">
+        <p class="m-0 mb-1 text-gray-500 dark:text-gray-400">
           {{ t('assetLibrary.version') }}: v{{ detail.version }} · {{ t('assetLibrary.versionHistory') }}:
           {{ detail.version_history.length }}
         </p>
@@ -101,7 +101,7 @@
       </template>
       <p
         v-else
-        class="m-0 text-gray-400">
+        class="m-0 text-gray-400 dark:text-gray-500">
         {{ t('assetLibrary.skillDetail') }}
       </p>
     </div>

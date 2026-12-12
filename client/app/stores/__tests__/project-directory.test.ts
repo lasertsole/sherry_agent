@@ -14,10 +14,14 @@ import { useProjectDirectoryStore } from '../project-directory';
 
 const bridge = vi.hoisted(() => ({
   fetchProjectDirectory: vi.fn(),
-  setProjectDirectory: vi.fn()
+  setProjectDirectory: vi.fn(),
+  ProjectSwitchBlockedError: class ProjectSwitchBlockedError extends Error {}
 }));
 
 vi.mock('~/composables/bridge/session', () => bridge);
+
+const toast = vi.hoisted(() => ({ toastWarn: vi.fn() }));
+vi.mock('~/composables/toast', () => toast);
 
 const state = (dir: string | null, pending: string | null = null) => ({
   directory: dir,
@@ -31,6 +35,7 @@ describe('stores/project-directory', () => {
     setActivePinia(createTestingPinia({ stubActions: false }));
     bridge.fetchProjectDirectory.mockReset();
     bridge.setProjectDirectory.mockReset();
+    toast.toastWarn.mockReset();
   });
 
   it('defaults to unbound before any read', () => {
@@ -102,6 +107,20 @@ describe('stores/project-directory', () => {
     expect(store.stateFor('sid-1').directory).toBe('/p/a');
     expect(store.stateFor('sid-1').pendingDirectory).toBeNull();
     expect(store.stateFor('sid-1').error).toContain('does not exist');
+  });
+
+  it('an active-plan rejection warns and keeps the old directory', async () => {
+    const store = useProjectDirectoryStore();
+    bridge.fetchProjectDirectory.mockResolvedValueOnce(state('/p/a'));
+    await store.hydrate('sid-1');
+    bridge.setProjectDirectory.mockRejectedValueOnce(new bridge.ProjectSwitchBlockedError('blocked by the server'));
+
+    await store.select('sid-1', '/p/b');
+
+    expect(store.stateFor('sid-1').directory).toBe('/p/a');
+    expect(store.stateFor('sid-1').pendingDirectory).toBeNull();
+    expect(toast.toastWarn).toHaveBeenCalledTimes(1);
+    expect(store.stateFor('sid-1').error).toContain('projectDirBlockedDetail');
   });
 
   it('clearError()/fail() drive the popover message', () => {

@@ -9,6 +9,9 @@
  * @module bridge/session
  */
 import type { HistoryMessage } from '~/types/backend/HistoryMessage';
+// Explicit import (instead of the Nuxt auto-import) so the 409 branch can be
+// mocked in unit tests; it is the same module the rest of the bridge imports.
+import { fetchApiRaw } from '../requestApi';
 import { invokeNative } from './transport';
 
 /**
@@ -832,30 +835,68 @@ export async function fetchProjectDirectory(sessionId: string): Promise<ProjectD
   };
 }
 
+/** The backend refused the switch because a plan owns this session's root. */
+export class ProjectSwitchBlockedError extends Error {
+  readonly code = 'active_plan';
+  readonly status = 409;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProjectSwitchBlockedError';
+  }
+}
+
 /**
  * Bind (or clear, with ``null``) the session's project directory.
  *
  * While a turn is in flight the choice is parked and lands on the next turn;
  * the response reports ``pending`` so the control can show the clock icon.
+ * While a *plan* (todolist / taskflow) is active the switch is refused by the
+ * backend with 409 — the remaining steps would otherwise run against a new
+ * root. The raw transport is deliberate: the standard JSON bridge collapses
+ * non-2xx answers into a generic toast plus ``null``, losing both the status
+ * and the server's public-safe explanation.
  *
  * @param sessionId Session whose binding should be written.
  * @param directory Absolute path, or null to unbind.
+ * @returns The applied state, flagged ``pending`` when parked for the next turn.
  */
 export async function setProjectDirectory(
   sessionId: string,
   directory: string | null
 ): Promise<{ ok: boolean; state: ProjectDirectoryState; pending: boolean }> {
-  const res = await fetchApiPayload<{
+  const response = await fetchApiRaw({
+    url: '/sessions/project',
+    method: 'put',
+    contentType: 'application/json',
+    body: JSON.stringify({ session_id: sessionId, directory })
+  });
+
+  let res: {
     ok?: boolean;
     directory?: string | null;
     effective?: string;
     source?: string;
     pending?: boolean;
-  }>({
-    url: '/sessions/project',
-    opts: { session_id: sessionId, directory },
-    method: 'put'
-  });
+    error?: string;
+    message?: string;
+  };
+  try {
+    res = (await response.json()) as typeof res;
+  } catch {
+    if (response.status === 409) {
+      throw new ProjectSwitchBlockedError('A todolist or taskflow is active.');
+    }
+    throw new Error(`Project directory switch failed: HTTP ${response.status}`);
+  }
+
+  if (response.status === 409) {
+    throw new ProjectSwitchBlockedError(res.message || 'A todolist or taskflow is active.');
+  }
+  if (!response.ok) {
+    throw new Error(res.message || `Project directory switch failed: HTTP ${response.status}`);
+  }
+
   return {
     ok: res.ok !== false,
     pending: res.pending === true,

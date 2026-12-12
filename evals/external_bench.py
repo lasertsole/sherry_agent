@@ -907,16 +907,17 @@ _GATE_INSTALLED = False
 _BRIDGE_HOLDER: dict[str, Any] = {"bridge": None}
 
 
-#: Acceptance clauses every reviewer spawn must answer (set per eval run).
+#: Acceptance clauses every child spawn must answer (set per eval run).
+#: Role-independent: the former reviewer-only role no longer exists.
 _REVIEWER_CHECKLIST: tuple[str, ...] = ()
 _REVIEWER_LABEL = "ACCEPTANCE CHECKLIST"
 
 
 def set_reviewer_checklist(items: list[str] | tuple[str, ...]) -> None:
-    """Install the clause list a reviewer spawn must answer pass/fail.
+    """Install the clause list a child spawn must answer pass/fail.
 
     The clause list comes from the TASK TEXT (see ``deepswe.suite``); injecting
-    it into the reviewer's own task makes the self-check answerable instead of
+    it into the child's own task makes the self-check answerable instead of
     "read the plan and agree with it" (a measured run passed its verify while
     missing an explicitly stated media-type rule).
     """
@@ -925,7 +926,7 @@ def set_reviewer_checklist(items: list[str] | tuple[str, ...]) -> None:
 
 
 def _augment_reviewer_task(args: dict[str, Any]) -> bool:
-    """Append the checklist to one reviewer spawn; True when injected."""
+    """Append the checklist to one child spawn; True when injected."""
     if not _REVIEWER_CHECKLIST:
         return False
     task = str(args.get("task") or "")
@@ -1081,10 +1082,10 @@ def install_orchestration_gate() -> dict[str, dict[str, int]]:
         args = (call or {}).get("args") or {}
         session_id = _runtime_session_id(tool_runtime)
         state = _gate_bucket(session_id)
-        if name == "sessions_spawn" and str(args.get("functional_role") or "") == "reviewer":
-            # A reviewer spawn carries the task text's acceptance clauses, so its
+        if name == "sessions_spawn":
+            # Any child spawn carries the task text's acceptance clauses, so its
             # report can be answered per item instead of "looks fine". This also
-            # applies to a child that spawns its own reviewer.
+            # applies to a child that spawns its own children.
             if _augment_reviewer_task(args):
                 state["reviewer_checklist_injected"] += 1
         # The mandate is the MAIN agent's: a child agent has neither `todo`

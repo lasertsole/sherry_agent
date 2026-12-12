@@ -142,10 +142,10 @@ describe('ContextUsageButton.vue (integration, store mocked)', () => {
 
     const text = wrapper.text();
     expect(text).toContain('上下文容量');
-    // 万 units for both sides of the ratio, plus the percentage.
+    // Ten-thousand units for both sides of the ratio, plus the percentage.
     expect(text).toContain('3.2万 / 12.8万');
     expect(text).toContain('25.0%');
-    // Legend rows: label + the part's own occupancy in 万 + its share of the prompt.
+    // Legend rows: label + the part's own occupancy in ten-thousand units + its share of the prompt.
     expect(text).toContain('消息');
     expect(text).toContain('系统提示词');
     expect(text).toContain('技能索引');
@@ -160,7 +160,7 @@ describe('ContextUsageButton.vue (integration, store mocked)', () => {
 
   it('shows each part\u2019s own 万 even before the first reported prompt', async () => {
     // A fresh session reported no prompt yet: the tool list still occupies the
-    // window, so the rows carry their 万 (and a dash instead of a bogus 0.0%).
+    // window, so the rows carry their ten-thousand-unit figure (and a dash instead of a bogus 0.0%).
     usageApi.usage = usage({ window: 128_000, total: 0, system: 11_000, skills: 3_000, tools: 8_000, messages: 0 });
     const wrapper = mountButton(0);
 
@@ -176,7 +176,7 @@ describe('ContextUsageButton.vue (integration, store mocked)', () => {
   });
 
   it('never renders a part that holds tokens as 0万', async () => {
-    // Under one decimal of 万 the figure would read as "nothing here" — say so
+    // Under one decimal of a ten-thousand unit the figure would read as "nothing here" — say so
     // instead, while a genuinely empty part stays a plain 0.
     usageApi.usage = usage({ window: 128_000, total: 5_000, system: 300, skills: 0, tools: 4_700, messages: 0 });
     const wrapper = mountButton(0);
@@ -191,8 +191,8 @@ describe('ContextUsageButton.vue (integration, store mocked)', () => {
   });
 
   it('counts in the locale\u2019s own unit', async () => {
-    // 万 is a CJK ten-thousand unit: English reads the same numbers in k, and
-    // Korean writes 만. Same accounting, per-locale unit + scale.
+    // The CJK ten-thousand unit: English reads the same numbers in k, and
+    // Korean uses its own glyph. Same accounting, per-locale unit + scale.
     usageApi.usage = usage({
       window: 128_000,
       total: 32_000,

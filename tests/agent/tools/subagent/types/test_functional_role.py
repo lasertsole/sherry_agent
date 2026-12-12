@@ -17,11 +17,10 @@ class TestFunctionalRoleEnum:
         assert FunctionalRole.GENERAL == "general"
         assert FunctionalRole.RESEARCHER == "researcher"
         assert FunctionalRole.EXECUTOR == "executor"
-        assert FunctionalRole.REVIEWER == "reviewer"
         assert FunctionalRole.LIBRARIAN == "librarian"
 
-    def test_five_members(self):
-        assert len(FunctionalRole) == 5
+    def test_four_members(self):
+        assert len(FunctionalRole) == 4
 
     def test_value_lookup(self):
         assert FunctionalRole("researcher") is FunctionalRole.RESEARCHER
@@ -44,9 +43,6 @@ class TestCodeIntelRoles:
 
     def test_write_roles_are_the_executor_and_general(self):
         assert CODE_INTEL_WRITE_ROLES == {FunctionalRole.EXECUTOR, FunctionalRole.GENERAL}
-
-    def test_reviewer_stays_out(self):
-        assert FunctionalRole.REVIEWER not in CODE_INTEL_ROLES
 
 
 class TestRunRecordFunctionalRole:
@@ -75,7 +71,7 @@ class TestRunRecordFunctionalRole:
             child_session_key="agent:main:subagent:x",
             requester_session_key="agent:main:session:p",
             task="t",
-            functional_role=FunctionalRole.REVIEWER,
+            functional_role=FunctionalRole.EXECUTOR,
         )
         restored = SubagentRunRecord.model_validate(run.model_dump())
-        assert restored.functional_role is FunctionalRole.REVIEWER
+        assert restored.functional_role is FunctionalRole.EXECUTOR

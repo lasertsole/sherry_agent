@@ -42,7 +42,7 @@
 | スコープ         | 単一セッション、軽量                                             | クロスセッション、永続的                                                                    |
 | 状態             | todo の content/status/priority/category/delegation              | step の depends_on/status/child_session_key/results                                         |
 | 永続化           | `registry.db`（`todos` テーブル）                                   | `registry.db`（`task_flows` テーブル）+ flow `state_json`                                                  |
-| 注入方式         | システムプロンプトブロック（毎回圧縮後に再構築、天然で圧縮免疫） | ツール戻り値テキスト（`taskflow_inspect(action="summary")` で再読取）                                         |
+| 注入方式         | live state から毎ターン生成する `todo_block` system-reminder（圧縮時にスナップショット + リセット） | ツール戻り値テキスト（`taskflow_inspect(action="summary")` で再読取）                                         |
 | 主な責務         | 計画、可視性、規律強制（E1–E7）                                  | 依存関係充足、ブロック/アンロック、並行ディスパッチ、有界待機、結果注入                     |
 | スケジューリング | なし                                                             | あり（`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`） |
 
@@ -223,11 +223,11 @@ async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> 
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
+        t.metadata = {"scope": "both"}
         if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
     todo.description += _TODOWRITE_FORMAT_RULES  # E2 フォーマットルール
     return list(_TODOLIST_TOOLS)
@@ -322,7 +322,7 @@ blocked（依存がすべて done ではない；run_task は登録のみ、spaw
 
 ## 圧縮保護レイヤー
 
-`build_system_prompt()` はコンテキスト圧縮後に `Summarization` ミドルウェアで再呼び出しされます。ここで現在の todos + boulder 状態を注入することで、圧縮に対して天然で免疫を持ちます。
+現在の todos + boulder 状態はキャッシュ対象の system prompt に焼き込まず、`DynamicReminderMiddleware` が毎ターン `todo_block` / `boulder` system-reminder として注入します。圧縮時には live スナップショットを記録して reminder catalog のハッシュ状態をリセットするため、次のターンは古いブロックを再生せず SQLite から再アンカーします。
 
 ### 注入コンテンツ
 
@@ -386,7 +386,7 @@ def _build_todo_block(session_id: str) -> str:
 | omo の5層                           | 本アプローチ                                            |
 | ----------------------------------- | ------------------------------------------------------- |
 | Prune 保護リスト                    | 不要（todos はシステムプロンプト内）                    |
-| 圧縮前スナップショット + 圧縮後復元 | 不要（システムプロンプトは毎回 DB から再構築）          |
+| 圧縮前スナップショット + 圧縮後復元 | reminder catalog が担当（`build_reminder_snapshot` + `reset_session`）、system prompt ではない |
 | 8セグメント圧縮コンテキスト注入     | 不要（todos は会話履歴にない）                          |
 | 60s 圧縮保護ウィンドウ              | 不要（保護すべき継続注入器がない）                      |
 | 継続強制器                          | 必要、after_agent ミドルウェアに簡略化（E3）            |

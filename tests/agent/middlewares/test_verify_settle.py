@@ -98,13 +98,13 @@ def test_settle_timeout_config_exists():
 
 
 def test_verify_block_appends_warning_on_settle_timeout():
-    block = tc._build_verify_block({"status": "pending"}, "finished", settle_timed_out=True)
+    block = tc._build_verify_block({"status": "pending"}, settle_timed_out=True)
     assert _SETTLE_WARNING_MARKER in block
-    assert "read its report" in block  # original directive preserved
+    assert "YOURSELF" in block  # the self-verification directive is preserved
 
 
 def test_verify_block_no_warning_when_settled():
-    block = tc._build_verify_block({"status": "pending"}, "finished")
+    block = tc._build_verify_block({"status": "pending"})
     assert _SETTLE_WARNING_MARKER not in block
 
 
@@ -157,7 +157,6 @@ def _verify_work(monkeypatch: pytest.MonkeyPatch) -> None:
                 "flow_id": None,
                 "step_id": None,
                 "metadata": {"kind": "verify", "auto_inserted": True},
-                "subagent_id": "reviewer-1",
             },
         ],
     )
@@ -165,13 +164,10 @@ def _verify_work(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(flow_store, "get_active_flows_sync", lambda sid: [])
     monkeypatch.setattr(todo_service, "is_verify_todo", lambda todo: bool(todo.get("metadata")))
-    monkeypatch.setattr(todo_service, "verify_subagent_state", lambda _todo: "finished")
-    monkeypatch.setattr(todo_service, "verify_respawns", lambda _todo: 0)
-    monkeypatch.setattr(todo_service, "verify_budget_exhausted", lambda _sid: False)
 
 
 @pytest.mark.asyncio
-async def test_finished_reviewer_with_settle_timeout_warns(spy_auto_turn, monkeypatch):
+async def test_verify_with_settle_timeout_warns(spy_auto_turn, monkeypatch):
     # The verify-only condition holds (flow rows empty), but the settle check
     # sees an in-flight child that never settles within the window.
     monkeypatch.setattr(tc, "_has_in_flight_steps", lambda flows: True)

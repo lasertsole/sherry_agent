@@ -1,6 +1,6 @@
 <template>
   <!-- Icon-only (like its top-bar neighbours). Clicking opens the session's
-       preset VIEW in the right sidebar's 当前会话 group — there is no popup here:
+       preset VIEW in the right sidebar's Current session group — there is no popup here:
        the panel is a tab, so it survives outside clicks and resizes like any
        other tool. The title names the preset, and at a squeezed column the
        button hides with the other optional controls. -->

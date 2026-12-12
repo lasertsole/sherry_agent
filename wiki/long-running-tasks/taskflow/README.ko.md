@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus, StepStatus 열거형, TERMINAL_STATUSES, TABLE_NAME
 
-├── step_judge.py            # StepJudge — 보조 LLM pass/retry/block 판정기
+├── self_eval.py             # 옵트인 1–10 점수 자기 평가(완료 판정기 아님)
 
-├── evidence_collector.py    # 판정 프롬프트용 세션/플로우 evidence 요약 렌더링
+├── evidence_collector.py    # 결정적 handoff 사실 확인 + evidence 요약
 
 ├── registry/
 
@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **기대 파라미터**는 단계에 저장되어 resume에서 적용됩니다: `response_schema`(spawn 계층에는 `output_schema`로 전달), `judge_criteria` / `judge_model`, `expected_params`, `input_bindings`.
 
-- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / reviewer / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
+- **실행 메타데이터**는 자식에게 전달됩니다: `functional_role`(researcher / executor / librarian / general), `step_model`, `step_timeout_seconds`. `priority`는 디스패치 순서 힌트입니다.
 
 - 주지 않은 필드는 단계에 기록되지 않습니다. 이것이 "기대가 없는 플로우는 폐루프 도입 전과 바이트 단위로 동일"한 이유입니다.
 
@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish`는 DONE 전환을 네 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** 플로우 증거에 `FAIL`도 `[stale]` 행도 없음; **E** 옵트인 목표 판정(플로우 단계 수가 `GOAL_GATE["min_steps"]`(3) 이상일 때만). 모든 게이트는 페일오픈이며, 거부 문구와 목표 게이트의 계약은 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
+`finish`는 DONE 전환을 여러 검사로 순서대로 지킵니다——**A** 모든 단계가 `done` 또는 `blocked`; **B** 미해결 단계를 남기지 않음(`failed`·`skipped`·`cancelled`·`blocked`는 id와 기록된 이유와 함께 보고); **C** `evidence_reconciliation`——Phase 1은 handoff/원장 모순과 `FAIL`/`[broken]`/`[stale]` 행을 결정적으로 거부하고, 원장 불가독 시 `evidence_unavailable`로 하드 거부합니다(비어 있고 읽을 수 있는 원장만 통과). Phase 2는 옵트인 목표 판정(구 Gate E를 흡수)으로 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행됩니다. 리플레이와 Phase 2는 페일오픈이지만 Phase 1 증거 읽기는 예외입니다. 거부 문구와 Phase 2 계약은 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
 
 
 
@@ -703,7 +703,7 @@ DAG 필드는 완전히 `state_json` 내에 존재(DB 마이그레이션 불필�
 
 
 
-플래그는 단계에 저장되므로 `taskflow(action="dispatch")`, StepJudge 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
+플래그는 단계에 저장되므로 `taskflow(action="dispatch")`, CompletionJudge의 `failed` 재시도, 재시도 정책 경로가 저장된 `task`를 재작성하지 않고 집계를 다시 도출합니다. 기본값(`aggregate_deps` 없음 또는 false)은 디스패치 텍스트를 변경하지 않습니다.
 
 
 

@@ -1,4 +1,4 @@
-"""CompletionJudge parsing, fail-open, and prompt assembly."""
+"""CompletionJudge parsing, fail-open, deterministic FAILED and prompt assembly."""
 
 from __future__ import annotations
 
@@ -73,6 +73,22 @@ async def test_judge_parses_continue_with_prompt(monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.asyncio
+async def test_judge_parses_drift_with_correction(monkeypatch: pytest.MonkeyPatch):
+    recorder: list = []
+    _install_llm(
+        monkeypatch,
+        '{"verdict": "drifted", "reason": "unrelated refactor", '
+        '"drift_correction": "return to the original task"}',
+        recorder,
+    )
+
+    result = await judge_completion("do X", "refactored other module")
+
+    assert result.verdict == CompletionVerdict.DRIFTED
+    assert result.drift_correction == "return to the original task"
+
+
+@pytest.mark.asyncio
 async def test_judge_tolerates_malformed_json_via_json_repair(monkeypatch: pytest.MonkeyPatch):
     recorder: list = []
     _install_llm(monkeypatch, '{"verdict": "continue", "reason": "broken",', recorder)
@@ -107,24 +123,77 @@ async def test_judge_fails_open_on_unparseable_response(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
-async def test_judge_accepts_missing_evidence_summary(monkeypatch: pytest.MonkeyPatch):
+async def test_judge_renders_missing_verification_as_not_available(monkeypatch: pytest.MonkeyPatch):
     recorder: list = []
     _install_llm(monkeypatch, '{"verdict": "done", "reason": "ok"}', recorder)
 
-    result = await judge_completion("do X", "done", evidence_summary=None)
+    result = await judge_completion("do X", "done", verification=None)
 
     assert result.verdict == CompletionVerdict.DONE
-    assert "(none recorded)" in _user_prompt(recorder)
+    prompt = _user_prompt(recorder)
+    assert "## Verification Results" in prompt
+    assert "(not available)" in prompt
+    assert "(none recorded)" not in prompt
+    assert "## Verification Evidence" not in prompt
 
 
 @pytest.mark.asyncio
-async def test_judge_includes_evidence_summary_when_supplied(monkeypatch: pytest.MonkeyPatch):
+async def test_judge_includes_verification_results_when_supplied(monkeypatch: pytest.MonkeyPatch):
     recorder: list = []
     _install_llm(monkeypatch, '{"verdict": "done", "reason": "ok"}', recorder)
 
-    await judge_completion("do X", "done", evidence_summary="[pass] test: `pytest`")
+    await judge_completion(
+        "do X",
+        "done",
+        verification={
+            "hard_failures": [],
+            "checks": {"1_evidence_match": [{"claim": "file x.py", "status": "ok"}]},
+        },
+    )
 
-    assert "[pass] test: `pytest`" in _user_prompt(recorder)
+    prompt = _user_prompt(recorder)
+    assert "## Verification Results" in prompt
+    assert "Check 1 - success-path evidence" in prompt
+    assert "file x.py" in prompt
+
+
+@pytest.mark.asyncio
+async def test_hard_failure_returns_failed_without_calling_the_llm(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    def _build(temperature: float | None = None):
+        raise AssertionError("hard contradictions are decided before the LLM is called")
+
+    monkeypatch.setattr(completion_judge, "build_auxiliary_llm", _build)
+
+    result = await judge_completion(
+        "do X",
+        "claim everything passed",
+        verification={"hard_failures": ["file x.py", "verify pytest -q"]},
+    )
+
+    assert result.verdict == CompletionVerdict.FAILED
+    assert result.reason == "handoff fact check failed"
+    assert "file x.py" in result.feedback
+    assert "verify pytest -q" in result.feedback
+    assert "Handoff contradicts verified facts" in result.feedback
+
+
+@pytest.mark.asyncio
+async def test_failed_is_parsed_with_feedback(monkeypatch: pytest.MonkeyPatch):
+    recorder: list = []
+    _install_llm(
+        monkeypatch,
+        '{"verdict": "failed", "reason": "fact check", "feedback": "the file is missing"}',
+        recorder,
+    )
+
+    result = await judge_completion("do X", "response")
+
+    # Only deterministic checks may issue FAILED; a repaired model response is
+    # coerced back to DONE so an LLM can never fabricate a hard contradiction.
+    assert result.verdict == CompletionVerdict.DONE
+    assert "FAILED ban" in result.reason
 
 
 @pytest.mark.asyncio
@@ -159,6 +228,7 @@ async def test_judge_response_shape_is_named_tuple(monkeypatch: pytest.MonkeyPat
     result = await judge_completion("do X", "done")
 
     assert isinstance(result, CompletionJudgeResult)
+    assert result.feedback == ""
 
 
 def _structured_verdict(items: int = 10, evidence_chars: int = 900) -> str:
@@ -201,7 +271,7 @@ async def test_a_large_structured_verdict_reaches_the_judge_as_valid_json(
     await judge_completion("verify T1-T10", verdict, max_chars=8000)
 
     prompt = recorder[0].calls[0][1]["content"]
-    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Evidence", 1)[0]
+    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Results", 1)[0]
     parsed = json.loads(body)  # VALID, not a half-object
     assert [item["todo_id"] for item in parsed["results"]] == [
         f"T{index}" for index in range(1, 11)
@@ -222,5 +292,5 @@ async def test_prose_is_still_prefix_sliced(monkeypatch: pytest.MonkeyPatch):
     await judge_completion("do X", "Y" * 20000, max_chars=8000)
 
     prompt = recorder[0].calls[0][1]["content"]
-    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Evidence", 1)[0]
+    body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Results", 1)[0]
     assert body == "Y" * 8000

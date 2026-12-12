@@ -30,12 +30,12 @@
     </p>
     <p
       v-else-if="loading"
-      class="m-0 text-xs text-gray-400">
+      class="m-0 text-xs text-gray-400 dark:text-gray-500">
       {{ t('config.modelCaps.loading') }}
     </p>
     <p
       v-else-if="entries.length === 0"
-      class="m-0 text-xs text-gray-400">
+      class="m-0 text-xs text-gray-400 dark:text-gray-500">
       {{ t('config.modelCaps.empty') }}
     </p>
 
@@ -58,7 +58,7 @@
         </p>
         <p
           v-if="entry.reason"
-          class="m-0 mt-1 break-words text-[11px] text-gray-400">
+          class="m-0 mt-1 break-words text-[11px] text-gray-400 dark:text-gray-500">
           {{ entry.reason }}
         </p>
       </div>

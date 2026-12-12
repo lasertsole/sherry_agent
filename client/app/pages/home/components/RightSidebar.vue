@@ -59,11 +59,11 @@
       <div
         class="shrink-0 flex items-center gap-2 px-3 h-15 box-border border-b border-solid border-gray-light dark:border-gray-dark">
         <!-- Recently closed tabs: the down arrow is the LEFTMOST control in the
-             strip; its menu offers the same two groups (当前会话 / 全局). A closed
+             strip; its menu offers the same two groups (Current session / Global). A closed
              side chat restores in place with its retained history. -->
         <RecentClosedTabsMenu :session-id="sessionId" />
         <!-- Maximize / restore, LEFT of the group pills: the panel fills the whole
-             viewport so a wide editor (模型配置, 预设, 技能) does not have to be read
+             viewport so a wide editor (Model Config, preset, Skills) does not have to be read
              through its narrow column; the same button restores the previous
              layout (nothing else is mutated — the panel becomes a fixed overlay). -->
         <button
@@ -128,7 +128,7 @@
                 ">
                 <i
                   :class="PANEL_GROUPS[result.group].icon"
-                  class="text-gray-400" />
+                  class="text-gray-400 dark:text-gray-500" />
                 <span class="truncate">{{ result.label }}</span>
               </button>
             </div>
@@ -156,6 +156,73 @@
                   :class="def.icon"
                   class="text-xs" />
                 <span class="truncate">{{ t(`rightSidebar.group.${key}`) }}</span>
+              </button>
+            </div>
+          </div>
+        </ToolbarPopover>
+        <!-- Tab arrangement: the strip shows one functional group at a time,
+             so this popover is the overview of EVERY open tab and the explicit
+             reorder control — no drag target has to be discovered. -->
+        <ToolbarPopover
+          placement="down"
+          align="start"
+          class="shrink-0">
+          <template #trigger="{ toggle }">
+            <button
+              type="button"
+              class="flex h-6 w-6 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-theme-main dark:text-gray-400 dark:hover:bg-gray-800"
+              data-test="tab-arrange"
+              :title="t('rightSidebar.arrangeTabs')"
+              :aria-label="t('rightSidebar.arrangeTabs')"
+              @click="toggle">
+              <i class="pi pi-sort text-xs" />
+            </button>
+          </template>
+
+          <div
+            class="w-72"
+            data-test="tab-arrange-menu">
+            <p class="m-0 mb-1 text-[11px] text-gray-400 dark:text-gray-500">
+              {{ t('rightSidebar.arrangeTabsHint') }}
+            </p>
+            <div
+              v-if="arrangeEntries.length === 0"
+              class="px-2 py-2 text-xs text-gray-400 dark:text-gray-500"
+              data-test="tab-arrange-empty">
+              {{ t('rightSidebar.scopeEmpty') }}
+            </div>
+            <div
+              v-for="entry in arrangeEntries"
+              :key="entry.tab.id"
+              class="flex items-center gap-1 rounded px-1 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-700"
+              :data-test="`arrange-tab-${entry.tab.id}`">
+              <button
+                type="button"
+                class="min-w-0 flex-1 truncate rounded px-1 py-0.5 text-left text-xs"
+                :data-test="`arrange-tab-activate-${entry.tab.id}`"
+                @click="store.activateTab(entry.tab.id)">
+                <span class="mr-1 text-[10px] text-gray-400 dark:text-gray-500">
+                  {{ t(`rightSidebar.group.${entry.group}`) }}
+                </span>
+                <span>{{ tabLabel(entry.tab) }}</span>
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-200 disabled:opacity-30 dark:hover:bg-gray-600"
+                :disabled="!entry.canMoveLeft"
+                :aria-label="t('rightSidebar.moveTabLeft')"
+                :data-test="`arrange-tab-left-${entry.tab.id}`"
+                @click="store.moveTab(entry.tab.id, -1)">
+                <i class="pi pi-arrow-left text-[10px]" />
+              </button>
+              <button
+                type="button"
+                class="flex h-5 w-5 shrink-0 items-center justify-center rounded text-gray-500 hover:bg-gray-200 disabled:opacity-30 dark:hover:bg-gray-600"
+                :disabled="!entry.canMoveRight"
+                :aria-label="t('rightSidebar.moveTabRight')"
+                :data-test="`arrange-tab-right-${entry.tab.id}`"
+                @click="store.moveTab(entry.tab.id, 1)">
+                <i class="pi pi-arrow-right text-[10px]" />
               </button>
             </div>
           </div>
@@ -276,6 +343,7 @@ import type { Component } from 'vue';
 import { useI18n } from 'vue-i18n';
 import {
   PANEL_GROUPS,
+  groupOfKind,
   RIGHT_SIDEBAR_PANEL_MIN_HEIGHT,
   RIGHT_SIDEBAR_PANEL_MIN_WIDTH,
   type PanelGroup,
@@ -352,6 +420,25 @@ const GROUP_ENTRIES = Object.entries(PANEL_GROUPS) as Array<
  * working unchanged — the group feature is additive.
  */
 const stripTabs = computed<RightSidebarTab[]>(() => store.groupTabs ?? store.tabsInScope(store.activeScope));
+
+/**
+ * All open tabs for the arrange popover, including ones hidden by the active
+ * functional group. Move buttons are enabled only inside the tab's own group.
+ */
+const arrangeEntries = computed(() => {
+  const all = store.tabs ?? [];
+  return all.map(tab => {
+    const group = groupOfKind(tab.kind);
+    const groupIds = all.filter(candidate => groupOfKind(candidate.kind) === group).map(candidate => candidate.id);
+    const position = groupIds.indexOf(tab.id);
+    return {
+      tab,
+      group,
+      canMoveLeft: position > 0,
+      canMoveRight: position >= 0 && position < groupIds.length - 1
+    };
+  });
+});
 
 /**
  * Switch the visible functional group (no-op against doubles without the API).
@@ -651,6 +738,10 @@ onBeforeUnmount(() => {
       },
       "searchPanel": "搜索面板...",
       "panelPicker": "面板",
+      "arrangeTabs": "排列标签页",
+      "arrangeTabsHint": "列出全部已打开的标签页；箭头在同一功能组内左移或右移。",
+      "moveTabLeft": "左移标签页",
+      "moveTabRight": "右移标签页",
       "scopes": {
         "session": "当前会话",
         "global": "全局"
@@ -700,6 +791,10 @@ onBeforeUnmount(() => {
       },
       "searchPanel": "Search panels...",
       "panelPicker": "Panels",
+      "arrangeTabs": "Arrange tabs",
+      "arrangeTabsHint": "Lists every open tab; arrows move it left/right within its own functional group.",
+      "moveTabLeft": "Move tab left",
+      "moveTabRight": "Move tab right",
       "scopes": {
         "session": "This session",
         "global": "Global"
@@ -749,6 +844,10 @@ onBeforeUnmount(() => {
       },
       "searchPanel": "パネルを検索...",
       "panelPicker": "パネル",
+      "arrangeTabs": "タブを並べ替え",
+      "arrangeTabsHint": "開いているすべてのタブを表示します。矢印で同じ機能グループ内を左右に移動できます。",
+      "moveTabLeft": "タブを左へ移動",
+      "moveTabRight": "タブを右へ移動",
       "scopes": {
         "session": "現在のセッション",
         "global": "グローバル"
@@ -798,6 +897,10 @@ onBeforeUnmount(() => {
       },
       "searchPanel": "패널 검색...",
       "panelPicker": "패널",
+      "arrangeTabs": "탭 정렬",
+      "arrangeTabsHint": "열려 있는 모든 탭을 표시합니다. 화살표로 같은 기능 그룹 안에서 좌우로 이동할 수 있습니다.",
+      "moveTabLeft": "탭 왼쪽으로 이동",
+      "moveTabRight": "탭 오른쪽으로 이동",
       "scopes": {
         "session": "현재 세션",
         "global": "전역"

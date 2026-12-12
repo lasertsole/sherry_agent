@@ -3,7 +3,8 @@ import type { ProjectDirectoryState } from '~/composables/bridge/session';
 // The store needs a stable module specifier so tests can vi.mock the bridge;
 // the unimport injection is compile-time and leaves bare symbols unmockable.
 // eslint-disable-next-line @typescript-eslint/no-restricted-imports
-import { fetchProjectDirectory, setProjectDirectory } from '~/composables/bridge/session';
+import { fetchProjectDirectory, ProjectSwitchBlockedError, setProjectDirectory } from '~/composables/bridge/session';
+import { safeT } from '~/utils/i18n';
 
 /** One session's project-directory view (absent until the first read). */
 export interface ProjectDirectoryEntry extends ProjectDirectoryState {
@@ -81,6 +82,19 @@ export const useProjectDirectoryStore = defineStore('projectDirectory', () => {
       const applied = await setProjectDirectory(sessionId, directory);
       _write(sessionId, { ...applied.state, error: applied.ok ? null : previous.error });
     } catch (e) {
+      // The `code` check keeps this robust against bridge mocks that only
+      // supply the function exports (Vitest rejects missing module exports).
+      const blocked =
+        (typeof ProjectSwitchBlockedError === 'function' && e instanceof ProjectSwitchBlockedError) ||
+        (e instanceof Error && (e as Error & { code?: string }).code === 'active_plan');
+      if (blocked) {
+        // One warn toast per rejected attempt; the same text also stays in
+        // the chip popover so the reason survives after the toast disappears.
+        const detail = safeT('errors.projectDirBlockedDetail');
+        toastWarn(safeT('errors.projectDirBlockedTitle'), detail);
+        _write(sessionId, { ...previous, error: detail });
+        return;
+      }
       _write(sessionId, {
         ...previous,
         error: e instanceof Error ? e.message : String(e)

@@ -14,7 +14,9 @@
         type="button"
         class="px-2 py-1 rounded text-sm transition-colors"
         :class="
-          activeTab === tab.id ? 'bg-theme-main text-white' : 'text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800'
+          activeTab === tab.id
+            ? 'bg-theme-main text-white'
+            : 'text-gray-500 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800'
         "
         :data-test="`asset-tab-${tab.id}`"
         :aria-label="t(tab.labelKey)"

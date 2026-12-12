@@ -445,7 +445,7 @@ class TestChineseTrigramFTS5:
         """Mixed Chinese+English query should route based on CJK detection."""
         results = _patched_search("Python 内存管理", populate_chinese_data)
         assert len(results) >= 1
-        # The content "Python 的内存管理机制是怎样的" ("how does Python manage memory") should match
+        # The mixed CJK+English query (glossed "how does Python manage memory") should match
         assert any("内存管理" in r["snippet"] for r in results)
 
     def test_tool_content_included(self, populate_chinese_data):
@@ -589,7 +589,7 @@ class TestJsonEncodedContent:
     """The FTS5 index stores content as-is (including JSON encoding).
 
     This means messages store json.dumps(content, ensure_ascii=False), so
-    content = '\"大别山项目\"' (with JSON-embedded quotes). FTS5 indexes
+    content = '\"大别山项目\"' (with JSON-embedded quotes). FTS5 indexes  # noqa: non-en-comment
     the raw string including those JSON artifacts. This test verifies that
     search still works despite the extra characters.
     """

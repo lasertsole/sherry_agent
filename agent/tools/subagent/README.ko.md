@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` 기본값 0.0 → 600.0 (10분)**: 자식이 시간적으로 무제한 실행되지 않습니다. `spawn`과 `steer`는 다시 자식의 `ainvoke`를 `asyncio.wait_for`로 감싸고 followup 타임아웃 검사도 활성화됩니다 (`TimeoutError` → `RunOutcomeStatus.TIMEOUT`). sweeper의 2시간 stale 감지는 바깥 안전망으로 남습니다. 호출자는 `sessions_spawn(run_timeout_seconds=...)`로 spawn별 재정의할 수 있고 `0`은 여전히 "타임아웃 없음"입니다.
 - **런타임 `sessions_spawn` 도구에 `isolation` 추가** (같은 정리에서 그것이 지키는 "한 단계만" 규칙도 문서화): 모델이 격리 git worktree를 요청할 수 있고, cwd가 이미 격리 워크스페이스 안에 있는 spawn은 worktree의 worktree를 만들지 않고 그 트리를 재사용합니다. 이전에는 이 필드가 build-time 클래스에만 있어 격리 기능 전체가 모델 쪽에서 도달 불가능했습니다.
-- **능력 봉쇄(역할 허용 목록)**: 전문화된 자식(`researcher` / `executor` / `reviewer` / `librarian`)은 허용 목록의 역할만 spawn할 수 있습니다——**자기 역할**에 더해 executor는 **읽기 전용** `researcher` / `librarian`도 spawn할 수 있고(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 지금까지 read-only researcher는 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 고용할 수 있었습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오고 부모 역할은 관여하지 않기 때문입니다. 같은 역할 = 같은 allow-list라서 승격 경로가 사라집니다. `MAIN`과 `general`(inherit = 모든 도구)은 무제한이며, 교차 역할 요청은 **거부**되고 오류 문구가 해법(`functional_role="<부모 역할>"`)을 알려줍니다(조용히 바뀌지 않습니다). `functional_role`이 런타임 `sessions_spawn` 도구에도 노출되어 같은 역할 fan-out이 표현 가능해졌습니다.
+- **능력 봉쇄(역할 허용 목록)**: 전문화된 자식(`researcher` / `executor` / `librarian`)은 허용 목록의 역할만 spawn할 수 있습니다——**자기 역할**에 더해 executor는 **읽기 전용** `researcher` / `librarian`도 spawn할 수 있고(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 지금까지 read-only researcher는 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 고용할 수 있었습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오고 부모 역할은 관여하지 않기 때문입니다. 같은 역할 = 같은 allow-list라서 승격 경로가 사라집니다. `MAIN`과 `general`(inherit = 모든 도구)은 무제한이며, 교차 역할 요청은 **거부**되고 오류 문구가 해법(`functional_role="<부모 역할>"`)을 알려줍니다(조용히 바뀌지 않습니다). `functional_role`이 런타임 `sessions_spawn` 도구에도 노출되어 같은 역할 fan-out이 표현 가능해졌습니다.
 - **`sessions_spawn`가 타임아웃을 노출**: `run_timeout_seconds` 필드를 추가했습니다(전역 기본값과 나란히 있는 모델 자신의 레버). 도구는 모델이 넘긴 값을 **거부하지 않고** `[run_timeout_min_seconds, run_timeout_max_seconds]`(600초 .. 7200초)로 clamp합니다——60초라는 "짧게" 의도는 10분 하한에, 99999는 2시간 상한에 안착합니다——`None`/비양수는 "미설정"(전역 기본값 사용)입니다. 내부 호출자(TaskFlow dispatch, `delegate_task`)는 clamp를 우회하고 자체 경계를 유지합니다.
 - **신규 `sessions_messages` 도구**: `session_key`로 자식 세션의 checkpoint 트랜스크립트를 읽습니다(여덟 번째 런타임 도구). 타임아웃/kill 상황을 위한 것입니다——`Status: timed out`이고 `Result:`가 없으면 호출자는 아무것도 얻지 못했지만, 자식의 checkpoint에는 실행한 모든 도구 호출이 남아 있습니다. 출력은 token 예산화(총 4 000, 메시지당 500)되고 `spawned_by`/run의 완료 소유자로 인가되므로, 그 자식을 spawn한 세션만 읽을 수 있습니다.
 
@@ -131,7 +131,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     └── create_agent()로 10겹의 미들웨어 구성:
   │           ├── Summarization(model=<보조 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 90 / 기타 60) — 최대 반복 횟수
+  │           ├── IterationBudget(executor 120 / 기타 90) — 최대 반복 횟수
   │           ├── ToolGuardrails()         — 도구 안전 가드레일
   │           ├── OutputRepetitionGuard()  — 출력 반복 억제
   │           ├── MaxTokensBoostMiddleware() — 도구 호출 잘림 시 max_tokens를 높여
@@ -194,7 +194,7 @@ Registry는 시스템 전체의 상태 허브로, 모든 자식 에이전트 런
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}` (swarm: `agent:{agentId}:swarm:{group}:{uuid}`) |
 | | `requester_session_key` | 부모 세션 키 |
 | **Spawn 파라미터** | `depth` / `role` | 중첩 깊이. MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 기능 역할(GENERAL / RESEARCHER / EXECUTOR / REVIEWER / LIBRARIAN); 기본 GENERAL |
+| | `functional_role` | 기능 역할(GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN); 기본 GENERAL |
 | | `generation` | steer/재시작을 넘는 버전 카운터 |
 | **소유권** | `controller_session_key` | 제어(kill/steer/send)를 허가받은 세션 키 |
 | | `completion_owner_session_key` | 완료 전달을 소유하는 세션 키 |
@@ -489,7 +489,6 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 | `general` | 기본 워커. 모든 도구와 depth 기반 LLM 상속 | `inherit` | (모든 도구) + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
 | `researcher` | 읽기 전용 코드베이스/웹 조사. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 | `executor` | 쓰기 가능한 구현과 명령 실행. 읽기 전용 `researcher` / `librarian`을 추가로 spawn 가능 | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `claim_scope`, `share_finding`, `peers_findings` |
-| `reviewer` | 읽기 전용 diff/품질 감사 | `auxiliary` | `read_file`, `terminal` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 | `librarian` | 읽기 전용 외부 코드베이스 검색. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
 
 **ast-grep은 전 역할 공통, 코드 인텔리전스는 아니다.** 모든 기능 역할(`general` 포함)은 ast-grep 구조 검색/재작성 도구 `ast_grep_search`, `ast_grep_rewrite`도 함께 받습니다. 이는 oh-my-openagent의 전역 등록 ast-grep 서버에 대응하는 핵심 기능입니다. tree-sitter 코드 인텔리전스 `explore` / `callers` / `callees` / `impact` / `semantic_code_search`는 심볼 인덱스가 필요하므로 `researcher`와 `librarian` 두 코드 검색 역할에 주어집니다(`semantic_code_search`는 그 인덱스에 대한 임베딩 기반 개념 검색입니다). LSP 도구 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 역시 같은 이유로 이 두 역할에 주어지며, 실행 중인 언어 서버가 필요하여 하위 에이전트가 필요할 때 지연 시작하고 유휴 시 자동 종료합니다. `lsp_rename`과 `lsp_format`은 기본적으로 미리보기만 하고, `lsp_diagnostics`는 비동기 진단 알림을 기다리며, `lsp_status`는 아무것도 시작하지 않고 가용성만 보고합니다. `execute_code` 도구(프로그래매틱 도구 호출)는 executor 전용이며, executor 역할만 받고 다른 기능 역할은 받지 않습니다.
@@ -502,9 +501,9 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 **시스템 프롬프트.** 비-`general` 역할은 `<ROLE>` 전문화 줄과 정의 본문을 담는 `## Role Instructions` 섹션을 주입합니다.
 
-**도구 정책.** 역할의 `tools` 목록은 allow-list가 됩니다(기본 deny-list는 비워짐). spawn별 `extra_tools`는 그 allow-list에 합류하지만, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 deny-list의 적용을 받습니다.
+**도구 정책.** 역할의 `tools` 목록은 allow-list가 됩니다(기본 deny-list는 비워짐). spawn별 `extra_tools`는 그 allow-list에 합류하지만, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 deny-list의 적용을 받습니다. `todo` 도구는 `scope=both`로 태그되므로, 이 도구를 나열한 전문 역할(및 상속으로 얻는 `general`)은 세션 로컬 todo 목록을 갖습니다.
 
-**능력 봉쇄.** 전문화 역할(`researcher` / `executor` / `reviewer` / `librarian`)은 허용 목록(`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`)의 역할만 spawn할 수 있습니다: **자기 역할**, 그리고 executor는 **읽기 전용** `researcher` / `librarian`(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 항목이 없는 역할은 종전대로 ‘같은 역할만’이며, reviewer는 그대로입니다. 이 규칙이 없으면 read-only researcher가 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 spawn해 대신 쓰게 할 수 있습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오며, 부모 역할로 걸러지지 않습니다. `MAIN`(run 레코드 없음)과 `general`(inherit = 모든 도구)은 무제한입니다——전문화 역할의 allow-list는 그 부분집합이기 때문입니다. 허용되지 않는 역할은 거부되며(결코 조용히 바뀌지 않습니다) 오류 문구가 허용 집합과 출구를 함께 알려줍니다: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 안전성은 테스트로 고정된 두 불변식이 지킵니다: 모든 항목은 부모 역할 자신을 포함하고, 허용되는 **부모 이외의 자식은 반드시 읽기 전용**입니다. 이 단일 홉 규칙 덕분에 조상 체인 순회 없이 다단계도 안전합니다——쓰기 역할은 쓰기 역할에만, 읽기 전용 역할은 같은 종류에만 도달합니다.
+**능력 봉쇄.** 전문화 역할(`researcher` / `executor` / `librarian`)은 허용 목록(`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`)의 역할만 spawn할 수 있습니다: **자기 역할**, 그리고 executor는 **읽기 전용** `researcher` / `librarian`(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 항목이 없는 역할은 종전대로 ‘같은 역할만’입니다. 이 규칙이 없으면 read-only researcher가 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 spawn해 대신 쓰게 할 수 있습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오며, 부모 역할로 걸러지지 않습니다. `MAIN`(run 레코드 없음)과 `general`(inherit = 모든 도구)은 무제한입니다——전문화 역할의 allow-list는 그 부분집합이기 때문입니다. 허용되지 않는 역할은 거부되며(결코 조용히 바뀌지 않습니다) 오류 문구가 허용 집합과 출구를 함께 알려줍니다: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 안전성은 테스트로 고정된 두 불변식이 지킵니다: 모든 항목은 부모 역할 자신을 포함하고, 허용되는 **부모 이외의 자식은 반드시 읽기 전용**입니다. 이 단일 홉 규칙 덕분에 조상 체인 순회 없이 다단계도 안전합니다——쓰기 역할은 쓰기 역할에만, 읽기 전용 역할은 같은 종류에만 도달합니다.
 
 **`sessions_spawn` 매개변수:** `functional_role`(str | None, 기본 None)와 `extra_tools`(list[str] | None, 기본 None); `goal_max_turns`는 goal loop 예산을 덮어씁니다. 모델이 호출하는 런타임 도구가 가진 것은 `functional_role`·`run_timeout_seconds`·`isolation`·`output_schema`이며, 여기 나머지는 build-time 클래스의 것입니다.
 
@@ -516,7 +515,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 | 축 | 출처 | 담당 |
 |------|--------|--------|
-| **기능 역할**(`general` / `researcher` / `executor` / `reviewer` / `librarian`) | 명시적 `functional_role` 힌트, `agent_id` 매칭, 다음 `default_functional_role` | 자식 LLM, 도구 allow-list, 시스템 프롬프트 내용 |
+| **기능 역할**(`general` / `researcher` / `executor` / `librarian`) | 명시적 `functional_role` 힌트, `agent_id` 매칭, 다음 `default_functional_role` | 자식 LLM, 도구 allow-list, 시스템 프롬프트 내용 |
 | **depth 역할**(`MAIN` / `ORCHESTRATOR` / `LEAF`) | 중첩 깊이(`resolve_subagent_capabilities`) | spawn 권한, control scope |
 
 **spawn 권한은 depth 역할로 게이트됩니다.** `sessions_spawn` / `sessions_yield`는 MAIN과 ORCHESTRATOR에만 속합니다: `spawn/core.py`의 Phase 8.6 교차가 `can_spawn_children`이 false인 모든 역할에서 이들을 제거하고, `spawn/privilege.py`가 호출 시점에 재검증합니다 — 도구 인스턴스가 새더라도 `forbidden`을 반환할 뿐 권한 상승은 없습니다.
@@ -526,11 +525,11 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 | 계층 | 게이트 | 필요한 입력 | 페일오픈 동작 |
 |-------|------|----------------|--------------------|
 | 자식 실행 | 완료 판정기 + goal loop(`agent/tools/subagent/spawn/completion_judge.py`) | 태스크와 자식의 최신 응답; 예산 `COMPLETION_JUDGE["goal_max_turns"]`(기본 5) | 판정기 오류 → `done` |
-| 단계 | 단계 판정기(`agent/tools/taskflow/step_judge.py`) | 단계의 `validation_criteria`(기준 없음 → 판정 호출 없음) | 모델 오류 / 파싱 불가 → `pass` |
+| 단계 | CompletionJudge 통합 게이트(`spawn/completion_judge.py`) + 결정적 `verify_step_evidence` | 기준이 있는 단계의 `run.completion.judge_verdict` / `judge_feedback` | 누락 / `continue` / `drifted` → `on_judge_error`(기본 `block`) |
 | 플로우 | `taskflow(action="finish")` 게이트 dag_completeness / unresolved_steps / evidence_reconciliation | DAG 상태와 플로우 evidence | 원장을 읽을 수 없음 / 검증기 오류 → 통과 |
 | 부모 턴 | 완료 drain 프로그램 게이트(`SubagentCompletionDrainMiddleware`) | 세션의 검증 evidence | 조회 불가 → 게이트 없음 |
 
-완료 판정기는 모든 spawn에서 실행됩니다; `goal_max_turns`가 유일한 예산 노브입니다(예산이 1이면 자식은 단일 턴). 단계 판정기 역시 기준을 가진 모든 단계에서 실행됩니다 — `validation_criteria`는 스위치가 아니라 입력입니다 — 그리고 `taskflow(action="finish")`는 플로우가 DONE에 도달하기 전에 evidence 게이트 통과를 요구합니다.
+CompletionJudge는 모든 spawn에서 실행됩니다; `goal_max_turns`가 유일한 예산 노브입니다(예산이 1이면 자식은 단일 턴). 기준이 있는 단계에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 소비합니다(`done` 통과, `failed` 재시도, 누락 / `continue` / `drifted`는 `on_judge_error` 따름); `validation_criteria`는 스위치가 아니라 입력입니다 — 그리고 `taskflow(action="finish")`는 플로우가 DONE에 도달하기 전에 evidence 게이트 통과를 요구합니다.
 
 ### 7. 첨부 파일 시스템
 
@@ -641,7 +640,7 @@ followup/core.py — sweeper_interval_seconds × 2(기본 120초) 주기 루프
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | 파일 첨부 (name, content, encoding, mount_path) |
 | `goal_max_turns` | int\|None | None | goal loop 턴 예산 덮어쓰기(None이면 `COMPLETION_JUDGE["goal_max_turns"]`, 기본 5) |
-| `functional_role` | str\|None | None | 기능 전문화(general / researcher / executor / reviewer / librarian); None이면 depth 기반 동작 유지 |
+| `functional_role` | str\|None | None | 기능 전문화(general / researcher / executor / librarian); None이면 depth 기반 동작 유지 |
 | `extra_tools` | list[str]\|None | None | 역할 allow-list 위에 추가로 붙는 도구 이름 |
 | `run_timeout_seconds` | float\|None | None | 이 spawn의 wall-clock 타임아웃(초). 기본 600, clamp로 [600, 7200]; 비양수는 "미설정"(전역 기본값) |
 | `isolation` | bool | False | 자식을 프로젝트의 전용 git worktree에서 실행하고 완료 시 변경을 병합합니다(`wiki/file-safety/README.ko.md` 참조). 호출자 cwd가 이미 격리 워크스페이스 안이면 **무시**되고 자식은 그 트리를 재사용합니다 |
@@ -655,7 +654,7 @@ followup/core.py — sweeper_interval_seconds × 2(기본 120초) 주기 루프
 | `reason` | str\|None | None | yield 사유 |
 | `timeout_seconds` | float | 300.0 | 자식 완료 대기 최대 블로킹 초 |
 
-**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다. 대기 중에는 15초마다 `subagent_wait` 프레임(`pending` 수 + `waited_s` + `waited_children`: 최대 5행, 자식 키/상태/작업/실행 `age_s`)을 세션 소켓으로 보냅니다——긴 대기가 멈춘 것처럼 보이지 않음은 물론 어떤 자식이 턴을 붙잡고 있는지도 보입니다(실측 2026-11-30: reviewer를 323초 기다리는 동안 외부 드라이버의 유휴 타임아웃이 구동을 중단했습니다. 2026-12-07: 600초·40프레임이 `pending: 2`만 알렸고 그 자식들은 이미 유용한 작업을 끝낸 상태였습니다——숫자만으로는 행동할 수 없습니다).
+**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다. 대기 중에는 15초마다 `subagent_wait` 프레임(`pending` 수 + `waited_s` + `waited_children`: 최대 5행, 자식 키/상태/작업/실행 `age_s`)을 세션 소켓으로 보냅니다——긴 대기가 멈춘 것처럼 보이지 않음은 물론 어떤 자식이 턴을 붙잡고 있는지도 보입니다(실측 2026-11-30: 323초 기다리는 동안 외부 드라이버의 유휴 타임아웃이 구동을 중단했습니다. 2026-12-07: 600초·40프레임이 `pending: 2`만 알렸고 그 자식들은 이미 유용한 작업을 끝낸 상태였습니다——숫자만으로는 행동할 수 없습니다).
 
 #### sessions_send — 양방향 통신
 

@@ -10,6 +10,8 @@ from .path_utils import (
     safe_error_detail,
     _extract_session_id,
     resolve_tool_path,
+    check_writable_dir,
+    session_writable_dirs,
     enforce_self_path_policy,
     _open_no_follow,
     PathOutOfBoundsError,
@@ -38,6 +40,7 @@ from .read_state import (
     note_edit,
     note_overwrite,
     note_read,
+    recent_read_licenses,
 )
 from .path_lock import active_path_locks, path_lock, path_read_lock, path_write_lock
 from .file_lock import (
@@ -90,6 +93,8 @@ __all__ = [
     "safe_error_detail",
     "_extract_session_id",
     "resolve_tool_path",
+    "check_writable_dir",
+    "session_writable_dirs",
     "enforce_self_path_policy",
     "resolve_tool_session_id",
     "_open_no_follow",
@@ -113,6 +118,7 @@ __all__ = [
     "note_edit",
     "note_overwrite",
     "note_read",
+    "recent_read_licenses",
     "active_path_locks",
     "path_lock",
     "path_read_lock",

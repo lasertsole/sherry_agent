@@ -16,7 +16,7 @@ Reporting discipline, enforced here:
   points ``SHERRY_WORKSPACE_DIR`` at a throwaway directory, writes its own
   neutral ``AGENTS.md`` plus empty ``SOUL.md`` / ``USER.md`` / ``ROLE.md``, and
   scans the ASSEMBLED system prompt for persona markers;
-- the agent configuration is the built-in 编码助手 preset's skill set, derived
+- the agent configuration is the built-in coding assistant preset's skill set, derived
   from the live skill catalogue at run time (the required skills plus the coding
   skill set; tools and the middleware chain are build-time contracts now) — the
   persona files of that preset are NOT reused, because its shipped
@@ -104,7 +104,7 @@ _EMPTY_PERSONA_FILES = ("SOUL.md", "USER.md", "ROLE.md")
 
 #: Which persona files the CURRENT process seeded (recorded as report evidence).
 #: ``neutral`` = the capability baseline's standalone rules; ``coding`` = the
-#: shipped 编码助手/编程助手 preset's rules template, i.e. that preset's SYSTEM
+#: shipped coding assistant/coding assistant preset's rules template, i.e. that preset's SYSTEM
 #: PROMPT (the thing an arm may deliberately be testing).
 _PERSONA_MODE = "neutral"
 _PERSONA_TEMPLATE_LANG = "zh"
@@ -284,7 +284,7 @@ def _seed_persona(workspace: Path, *, persona: str = "neutral", template_lang: s
     no persona and no template copy: ``workspace/template/`` carries the shipped
     persona (and its task-management guidance), which a neutral arm must not carry.
 
-    ``persona="coding"`` writes the shipped 编码助手 preset's SYSTEM PROMPT
+    ``persona="coding"`` writes the shipped coding assistant preset's SYSTEM PROMPT
     instead: its ``AGENTS.md`` template (the operating rules, including the
     task-management guidance) with SOUL / USER / ROLE empty — exactly the files
     that preset applies. Only the rules file is copied; the template directory's

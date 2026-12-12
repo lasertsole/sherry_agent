@@ -3,7 +3,7 @@
     class="flex h-full min-h-0 flex-col gap-3 p-4"
     data-test="session-preset-panel">
     <!-- The session's preset, read-only: which one it was created with, then that
-         preset's content in the same four tabs the 预设 panel edits. Nothing here
+         preset's content in the same four tabs the preset panel edits. Nothing here
          can be selected or switched — creation is the only place a preset is
          chosen. -->
     <header class="flex flex-col gap-0.5">
@@ -32,14 +32,14 @@
       </div>
       <p
         v-else
-        class="m-0 text-xs text-gray-400"
+        class="m-0 text-xs text-gray-400 dark:text-gray-500"
         data-test="session-preset-unavailable">
         {{ unavailableHint }}
       </p>
       <TabView class="session-preset-preview">
         <!-- Agent models tab (FIRST: the session's own model pair is what this viewer is
-             opened for): 主代理 mirrored read-only from the session-model control,
-             子代理 editable — a change parks until the next turn. -->
+             opened for): main agent mirrored read-only from the session-model control,
+             subagent models editable — a change parks until the next turn. -->
         <TabPanel
           v-if="payload"
           value="agentSubagents"
@@ -64,7 +64,7 @@
               </button>
             </div>
             <template v-if="modelScope === 'main'">
-              <div class="mb-2 flex items-center gap-2 text-gray-400">
+              <div class="mb-2 flex items-center gap-2 text-gray-400 dark:text-gray-500">
                 <span>{{ t('config.agent.models.mainHint') }}</span>
                 <span
                   v-if="sessionModel.isPending(sessionId)"
@@ -90,7 +90,7 @@
               </div>
             </template>
             <template v-else>
-              <div class="mb-2 flex items-center gap-2 text-gray-400">
+              <div class="mb-2 flex items-center gap-2 text-gray-400 dark:text-gray-500">
                 <span>{{ t('config.agent.subagents.sessionHint') }}</span>
                 <span
                   v-if="agentStore.isPending(sessionId)"
@@ -107,9 +107,9 @@
                 <div class="min-w-0">
                   <div class="truncate text-theme-main">
                     {{ t(`config.agent.role.${role.role}`) }}
-                    <span class="ml-1 font-mono text-[11px] text-gray-400">{{ role.role }}</span>
+                    <span class="ml-1 font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ role.role }}</span>
                   </div>
-                  <div class="truncate text-gray-400">
+                  <div class="truncate text-gray-400 dark:text-gray-500">
                     {{
                       role.model_tier
                         ? t('config.agent.subagents.tier', { tier: role.model_tier })
@@ -128,7 +128,7 @@
                     @update:model-value="value => setRoleModel(role.role, value)" />
                   <label
                     v-if="roleModelId(role.role) !== FOLLOW_TIER_ID"
-                    class="flex items-center justify-between gap-1 text-[11px] text-gray-400">
+                    class="flex items-center justify-between gap-1 text-[11px] text-gray-400 dark:text-gray-500">
                     <span>{{ t('config.agent.subagents.maxOutput') }}</span>
                     <input
                       type="number"
@@ -157,13 +157,13 @@
           <div class="flex flex-col gap-1 text-xs">
             <div class="flex gap-1.5">
               <span class="text-gray-500 dark:text-gray-400">{{ t('config.role.assistant') }}</span>
-              <span :class="payload.character.aiName ? '' : 'text-gray-400'">
+              <span :class="payload.character.aiName ? '' : 'text-gray-400 dark:text-gray-500'">
                 {{ payload.character.aiName || t('personaPreset.empty') }}
               </span>
             </div>
             <div class="flex gap-1.5">
               <span class="text-gray-500 dark:text-gray-400">{{ t('config.role.userRole') }}</span>
-              <span :class="payload.character.userName ? '' : 'text-gray-400'">
+              <span :class="payload.character.userName ? '' : 'text-gray-400 dark:text-gray-500'">
                 {{ payload.character.userName || t('personaPreset.empty') }}
               </span>
             </div>
@@ -180,13 +180,13 @@
             >{{ payload?.content[item.file] || t('personaPreset.empty') }}</pre>
         </TabPanel>
         <!-- The SESSION's own agent config, in the same tabs the Presets & Role
-             panel edits: skills are read-only here (change them in 菜单-预设角色),
+             panel edits: skills are read-only here (change them in Menu → Preset Roles),
              while the model pickers are EDITABLE — a choice lands on the main
              agent's next turn through the same park/promote path as the
              main-model switch. Built-in tools and the middleware chain are not
              configurable at all. -->
         <!-- Skills tab: which skill index entries the SESSION keeps in its system
-             prompt (read-only here — the 预设 panel edits it). -->
+             prompt (read-only here — the preset panel edits it). -->
         <TabPanel
           v-if="payload"
           value="agentSkills"
@@ -195,8 +195,8 @@
             class="min-h-0 min-w-0 overflow-y-auto text-xs"
             data-test="session-preset-skills-tab">
             <div class="mb-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-              <span class="min-w-0 flex-1 text-gray-400">{{ t('config.agent.readonlyHint') }}</span>
-              <span class="shrink-0 text-gray-400">
+              <span class="min-w-0 flex-1 text-gray-400 dark:text-gray-500">{{ t('config.agent.readonlyHint') }}</span>
+              <span class="shrink-0 text-gray-400 dark:text-gray-500">
                 {{
                   t('config.agent.skills.count', {
                     selected: sessionEnabledSkills.length,
@@ -223,7 +223,7 @@
             </div>
             <div
               v-if="visibleSkills.length === 0"
-              class="px-3 py-1 text-gray-400"
+              class="px-3 py-1 text-gray-400 dark:text-gray-500"
               data-test="session-preset-skills-empty">
               {{ t('config.agent.skills.empty') }}
             </div>
@@ -427,7 +427,7 @@ const boundPresetMissing = ref(false);
 
 /**
  * The header label: the bound preset's name (stored at binding time, so a deleted
- * preset still reads right), or 未选择 ("nothing selected") for a session that has no binding.
+ * preset still reads right), or Nothing selected ("nothing selected") for a session that has no binding.
  */
 const boundName = computed(() => (binding.value ? binding.value.preset_name : t('personaPreset.unbound')));
 

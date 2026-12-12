@@ -182,6 +182,7 @@ class TestLibrarianSpawnE2E:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             "share_finding",
             "peers_findings",
         ]

@@ -178,7 +178,9 @@ The toolbar keeps ONE app-wide switch — the theme toggle, immediately left of 
 
 ### Left Column: the Navigation Registry (`client/app/stores/nav.ts`)
 
-The left column's body is no longer a `sidebarBody: 'sessions' | 'files'` binary — it is a `NavItem[]` registry (id / icon / labelKey / component / scope, optional `badge()` and `minWidth`), persisted as `activeId`. `SessionSidebar.vue` renders the icon row from `items` and mounts `activeItem.component` inside `<KeepAlive :max="5">`, so a new feature registers its panel instead of editing the store and the shell.
+The left column's body is no longer a `sidebarBody: 'sessions' | 'files'` binary — it is a `NavItem[]` registry (id / icon / labelKey / component / scope, optional `badge()`, `minWidth` and `experimental`), persisted as `activeId`. `SessionSidebar.vue` renders the icon row from `items` and mounts `activeItem.component` inside `<KeepAlive :max="5">`, so a new feature registers its panel instead of editing the store and the shell.
+
+- **`experimental: true` gates the first activation.** The item wears a small amber flask and `SessionSidebar.onNavActivate` opens the shared confirmation dialog (`experimental.title/message/continue/cancel`, four locales) instead of switching panels; "continue" writes `experimental:<id>:dismissed` to localStorage and activates. `meetings` and `superagent` are the current experimental entries (the Superagent console was URL-only before it joined the registry).
 
 - **`component` is optional on purpose.** An item registered before its panel exists renders `components/NotImplementedPanel.vue` (S7: "not yet implemented / coming soon", four locales) instead of an empty column; swapping in the real component is a one-line change that leaves id / icon / label / scope untouched.
 - **`chat` and `files` are imported synchronously, the rest stays lazy.** `defineAsyncComponent` never commits a render without a Suspense boundary, so an async default panel leaves the nav body empty under happy-dom; only panels the integration suite does not assert on may stay async.

@@ -5,7 +5,7 @@ the submitted plan is approved), ``confirm_all`` (strict — every command and
 every file change asks), ``auto_edit`` (default — the normal approval gates) and
 ``full_access`` (the session's HITL bypass-all flag). The strict and bypass flags
 are two ends of one setting and clear each other, and any non-plan mode resets
-the plan status so leaving 计划模式 cancels the planning flow. All of it lives in
+the plan status so leaving Plan Mode cancels the planning flow. All of it lives in
 the session state register the approval pipeline reads on every tool call.
 """
 

@@ -143,17 +143,17 @@ def _seed_mcp_folder() -> None:
         readme = MCP_SERVERS_DIR / "README.md"
         if not readme.exists():
             readme.write_text(
-                "# MCP 服务器投放文件夹\n\n"
-                "把 MCP server 配置放进本文件夹，重启后端后自动加载。支持两种形态：\n\n"
-                "1. 扁平文件：`<名字>.json` —— 文件本身就是 server spec，例如\n"
+                "# MCP Server Drop Folder\n\n"
+                "Place MCP server configs in this folder; the backend loads them after a restart. Two shapes are supported:\n\n"
+                "1. Flat file: `<name>.json` — the file itself is the server spec, e.g.\n"
                 "   `{\n"
                 '     "command": "npx",\n'
                 '     "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]\n'
                 "   }\n"
-                "2. 自包含子目录：`<名字>/config.json` —— server 脚本可以和配置放在一起，\n"
-                '   配置里的 `$here/` 指向该子目录本身，例如 `"args": ["$here/server.py"]`。\n\n'
-                "同名时用户配置覆盖内置默认。单个配置解析失败只跳过该项，不影响其它 server。\n"
-                "安全提示：只投放你信任的 MCP server（它们的命令在本机执行）。",
+                "2. Self-contained subdirectory: `<name>/config.json` — the server script can live next to the config,\n"
+                '   where `$here/` in the config points at that subdirectory, e.g. `"args": ["$here/server.py"]`.\n\n'
+                "User configs override built-in defaults on name collision. A single config that fails to parse is skipped without affecting other servers.\n"
+                "Security: only drop MCP servers you trust (their commands run on this machine).",
                 encoding="utf-8",
             )
     except OSError:

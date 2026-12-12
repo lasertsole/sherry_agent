@@ -17,7 +17,7 @@ _real_init_cache: dict[str, object] = {}
 
 # ``agent.middlewares`` re-exports resolved lazily from their concrete modules.
 # Production code imports these names from the *package* at call time
-# (``summarization/background_reviews.py::_create_background_review_agent``, ``spawn/core.py::_build_child_agent``)
+# (``agent/fork.py::build_fork_agent``, ``spawn/core.py::_build_child_agent``)
 # and hands them to ``create_agent``. A previous no-op ``lambda: None`` binding
 # here made the package lie: ``create_agent`` received ``None`` middleware
 # entries and crashed with ``AttributeError: type object 'NoneType' has no
@@ -207,8 +207,12 @@ def _setup_subagent_alias():
     setattr(sys.modules["pub.func"], "build_agent_config", lambda *a, **kw: {})
 
     models_pkg = sys.modules["models"]
-    setattr(models_pkg, "build_main_llm", lambda: None)
-    setattr(models_pkg, "build_auxiliary_llm", lambda: None)
+    # Accept the real builders' keyword arguments (``temperature``,
+    # ``thinking_kwargs`` …): the fork/background-review call sites build the
+    # model BEFORE their patched run seam, so a zero-arg lambda would make them
+    # raise TypeError in every test this stub module is collected into.
+    setattr(models_pkg, "build_main_llm", lambda *a, **kw: None)
+    setattr(models_pkg, "build_auxiliary_llm", lambda *a, **kw: None)
 
     setattr(
         sys.modules["agent.checkpointer"],

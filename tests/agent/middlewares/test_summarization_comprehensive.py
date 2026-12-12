@@ -799,6 +799,26 @@ class TestSummarizationCore:
         # 3000 chars → keep 1800 + "...[truncated 1200 chars]...".
         assert "...[truncated 1200 chars]..." in out
 
+    @pytest.mark.parametrize(
+        "session_id",
+        ["agent:main:subagent:abc", "agent:main:swarm:abc"],
+    )
+    def test_child_tool_result_is_a_one_line_snippet(self, session_id):
+        serialize = mget("_serialize_for_summary")
+        out = serialize(
+            [ToolMessage(content="0123456789" * 20, tool_call_id="call_child")],
+            session_id=session_id,
+        )
+        assert "0123456789" * 8 in out
+        assert "...[truncated 120 chars]..." in out
+        assert "0123456789" * 9 not in out
+
+    def test_main_tool_result_budget_is_unchanged_without_session_id(self):
+        serialize = mget("_serialize_for_summary")
+        out = serialize([ToolMessage(content="x" * 2500, tool_call_id="call_main")])
+        assert "x" * 1800 in out
+        assert "...[truncated 700 chars]..." in out
+
     def test_serialize_error_status_and_join(self):
         serialize = mget("_serialize_for_summary")
         out = serialize(
@@ -862,7 +882,6 @@ class TestSummarizationCore:
 # Shared markers and message builders for the middleware groups
 # ======================================================================
 
-DEDUP_MARKER_FMT = "[Duplicated call to {name} - output cleared, see latest result]"
 PRUNE_MARKER = "[Old tool result content cleared]"
 PREEMPTIVE_MARKER_FMT = "...[omitted {omitted} chars]..."
 AGGRESSIVE_MARKER_FMT = "...[aggressively truncated, {omitted} chars omitted]"
@@ -925,51 +944,8 @@ def _summary_tags():
 
 
 class TestSummarizationCompression:
-    """Multi-strategy pipeline (dedup -> prune -> target -> aggressive),
+    """Multi-strategy pipeline (prune -> target -> aggressive),
     apply_compression modes, recovery context and degradation (PART2 s13)."""
-
-    # ---- tool output dedup ------------------------------------------------
-
-    def _dup_pair_msgs(self, args1, args2, out1=4000, out2=4000):
-        return [
-            HumanMessage(content="q1"),
-            _ai_with_call("t8-d1", "search", args1),
-            _tool("a" * out1, "t8-d1"),
-            _ai_with_call("t8-d2", "search", args2),
-            _tool("b" * out2, "t8-d2"),
-            HumanMessage(content="q2"),
-            AIMessage(content="done"),
-        ]
-
-    def test_dedup_marks_repeated_call(self, sid):
-        mw = make_middleware()
-        msgs = self._dup_pair_msgs({"q": "same"}, {"q": "same"})
-        # §9.7: _run_non_llm_strategies(messages, session_id) -> (messages, int)
-        result, _ = mw._run_non_llm_strategies(msgs, sid)
-        assert result != msgs
-        assert DEDUP_MARKER_FMT.format(name="search") in [
-            m.content for m in result if isinstance(m.content, str)
-        ]
-
-    def test_dedup_keeps_unique_output(self, sid):
-        mw = make_middleware()
-        msgs = self._dup_pair_msgs({"q": "q1"}, {"q": "q2"})
-        result, _ = mw._run_non_llm_strategies(msgs, sid)
-        assert result != msgs
-        assert DEDUP_MARKER_FMT.format(name="search") not in [
-            m.content for m in result if isinstance(m.content, str)
-        ]
-
-    def test_dedup_budget_ok_skips_strategies(self, sid):
-        # §9.7 WINS (intent conflict): dedup marks ANY older duplicate whose
-        # output is longer than the ~64-char placeholder — no budget gate.
-        mw = make_middleware()
-        msgs = self._dup_pair_msgs({"q": "same"}, {"q": "same"}, out1=100, out2=100)
-        result, _ = mw._run_non_llm_strategies(msgs, sid)
-        assert result != msgs
-        assert DEDUP_MARKER_FMT.format(name="search") in [
-            m.content for m in result if isinstance(m.content, str)
-        ]
 
     # ---- prune --------------------------------------------------------------
 
@@ -1112,17 +1088,14 @@ class TestSummarizationCompression:
         assert len(result.messages) < len(msgs)
 
     def test_apply_compression_non_llm_sufficient_strategy(self, sid):
-        mw = make_middleware(main_llm_context_window=8000, trigger=[("tokens", 500)])
-        msgs = self._dup_pair_msgs({"q": "same"}, {"q": "same"})
+        mw = make_middleware(main_llm_context_window=40000, trigger=[("tokens", 500)])
+        msgs = _history(turns=2, out_chars=4000)
         req = make_request(msgs, session_id=sid)
-        result = mw._apply_compression(req, sid)
+        mw._apply_compression(req, sid)
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
         # §9.7 WINS: the gentle-strategy branch keeps "non_llm" (there is no
         # separate "non_llm_sufficient" strategy value).
         assert state_register_mem.get_state(sid, mget("_LAST_STRATEGY_KEY")) == "non_llm"
-        assert DEDUP_MARKER_FMT.format(name="search") in [
-            m.content for m in result.messages if isinstance(m.content, str)
-        ]
 
     def test_apply_compression_skip_llm_fallback(self, sid):
         mw = make_middleware(main_llm_context_window=8000, trigger=[("tokens", 500)])
@@ -1857,9 +1830,9 @@ class TestSummarizationAsync:
 
         assert mw.wrap_model_call(req, as_any(handler)) == "WRAP-SENTINEL"
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) == 1
-        assert DEDUP_MARKER_FMT.format(name="search") in [
-            m.content for m in captured[0] if isinstance(m.content, str)
-        ]
+        # The compressed messages are what the handler sees; the non-LLM
+        # strategies (prune / target truncate) do the shrinking now.
+        assert captured and len(captured[0]) == len(msgs)
 
     def test_wrap_model_call_idempotent_noop_on_second_pass(self, sid):
         mw = make_middleware(main_llm_context_window=40000)

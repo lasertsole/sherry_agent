@@ -77,7 +77,7 @@ from pub.func.build_agent_config import build_agent_config
 from runtime.session.relation_register import relation_register
 from runtime.session.state_register import state_register_mem
 from server.queue.user_input_queue import UserInputQueue, UserInputQueueStatus
-from server.service import auto_turn as at
+from server.service.lifecycle import auto_turn as at
 from server.service.stream import input_queue as iqs
 from server.service.stream import messages as messages_mod
 from server.service.stream import turn_runner as tr

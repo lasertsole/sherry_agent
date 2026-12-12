@@ -109,9 +109,9 @@ class InputSafetyFilter(AgentMiddleware):
             action="block" if blocked else "warn",
             rule_count=len(hits),
             message=(
-                f"输入命中 {len(blocked)} 条拦截规则，已拦截"
+                f"Input matched {len(blocked)} block rules, blocked"
                 if blocked
-                else f"输入命中 {len(hits)} 条安全规则（已放行）"
+                else f"Input matched {len(hits)} safety rules (allowed)"
             ),
             snippet=str(message.content)[:50],
         )
@@ -194,7 +194,7 @@ class LLMModerationMiddleware(AgentMiddleware):
                     layer="llm_moderation",
                     action="block",
                     rule_count=1,
-                    message=f"LLM 审核不可用（always 模式），已拦截：{reason}"[:200],
+                    message=f"LLM moderation unavailable (always mode), blocked: {reason}"[:200],
                     snippet=text[:50],
                 )
                 return AIMessage(content=settings["safe_refusal_message"])
@@ -208,7 +208,7 @@ class LLMModerationMiddleware(AgentMiddleware):
             layer="llm_moderation",
             action="block",
             rule_count=1,
-            message=f"LLM 审核判定为不安全，已拦截：{reason}"[:200],
+            message=f"LLM moderation flagged unsafe, blocked: {reason}"[:200],
             snippet=text[:50],
         )
         return AIMessage(content=settings["safe_refusal_message"])
@@ -242,12 +242,12 @@ class OutputSafetyFilter(AgentMiddleware):
             action="block" if blocked else ("replace" if content != message.content else "warn"),
             rule_count=len(hits),
             message=(
-                f"输出命中 {len(blocked)} 条拦截规则，已整体替换"
+                f"Output matched {len(blocked)} block rules, replaced entirely"
                 if blocked
                 else (
-                    "输出部分内容已按规则替换"
+                    "Output partially replaced per safety rules"
                     if content != message.content
-                    else f"输出命中 {len(hits)} 条安全规则（已放行）"
+                    else f"Output matched {len(hits)} safety rules (allowed)"
                 )
             ),
             snippet=message.content[:50],

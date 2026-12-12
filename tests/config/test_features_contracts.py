@@ -235,6 +235,10 @@ BROWSER_AGENT_ROWS: list[tuple[str, object, type]] = [
 COMPLETION_JUDGE_ROWS: list[tuple[str, object, type]] = [
     ("enabled", True, bool),
     ("goal_max_turns", 5, int),
+    ("fact_check", True, bool),
+    ("max_retries", 2, int),
+    ("max_result_chars", 8000, int),
+    ("on_judge_error", "block", str),
 ]
 
 TASKFLOW_INFRA_ROWS: list[tuple[str, object, type]] = [
@@ -285,8 +289,8 @@ TODOLIST_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("continuation_self_idle_poll_s", 0.5, float),
     ("max_continuation_turns", 15, int),
     ("verify_todo_enabled", True, bool),
-    ("max_verify_respawns", 2, int),
     ("verify_settle_wait_s", 30.0, float),
+    ("verify_fork_max_turns", 30, int),
 ]
 
 TOOLS_TIMEOUTS_ROWS: list[tuple[str, object, type]] = [

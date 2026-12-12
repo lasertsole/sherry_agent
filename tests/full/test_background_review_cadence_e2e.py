@@ -434,32 +434,15 @@ class _Sandbox:
 
     def instrument(self, recorder: _ReviewRecorder) -> None:
         monkeypatch = self.monkeypatch
-        original_create = review_mod._create_background_review_agent
-        original_review_create = review_mod._create_memory_review_agent
-        original_plan_create = review_mod._create_skill_review_agent
+        # One construction for every background review: wrap the shared fork
+        # builder so every run (todo / memory / skill) is recorded, whatever
+        # model and tool face its call site chose.
+        original_build = review_mod.build_fork_agent
 
-        async def recording_create(system_prompt, allowed_metadata_key=None, tools=None):
-            inner = await original_create(
-                system_prompt, allowed_metadata_key=allowed_metadata_key, tools=tools
-            )
-            return _RecordingAgent(inner, recorder)
+        def recording_build(**kwargs):
+            return _RecordingAgent(original_build(**kwargs), recorder)
 
-        async def recording_review_create(session_id, system_prompt):
-            inner = await original_review_create(session_id, system_prompt)
-            return _RecordingAgent(inner, recorder)
-
-        async def recording_plan_create(system_prompt):
-            inner = await original_plan_create(system_prompt)
-            return _RecordingAgent(inner, recorder)
-
-        # Three seams: the compression-todo fork keeps the main model, the
-        # memory review rebuilds the session's main-model configuration
-        # (cache-warm), and the skill review builds its own (auxiliary) agent.
-        monkeypatch.setattr(review_mod, "_create_background_review_agent", recording_create)
-        monkeypatch.setattr(review_mod, "_create_memory_review_agent", recording_review_create)
-        # The extraction fork builds its own agent (auxiliary model) — the seam
-        # the recorder has to wrap to see its runs.
-        monkeypatch.setattr(review_mod, "_create_skill_review_agent", recording_plan_create)
+        monkeypatch.setattr(review_mod, "build_fork_agent", recording_build)
 
         async def _generalizable(_context):
             # The cadence suite counts review-agent calls; the task-level

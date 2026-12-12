@@ -128,7 +128,7 @@ class ChildBuildContext:
     iteration_limit: int
     summary_total_max_tokens: int
     compression_threshold: int
-    #: Whether the child role has code-intel tools (reviewer does not → hint gate is silent).
+    #: Whether the child role has code-intel tools (hint gate is silent without them).
     code_intel_available: bool = True
 
 
@@ -243,7 +243,7 @@ def _build_child_summarization(ctx: ChildBuildContext) -> Summarization:
 
 
 def _main_iteration_cap(session_id: str) -> int:
-    """The session's effective main-agent ceiling (预设角色 → 高级).
+    """The session's effective main-agent ceiling (Preset Roles → Advanced).
 
     Imported lazily: the resolver runs once per turn, not at chain build, so
     the settings module (and the config file it reads) stays off the import
@@ -256,7 +256,9 @@ def _main_iteration_cap(session_id: str) -> int:
 
 def _build_main_iteration_budget(_ctx: MainBuildContext) -> IterationBudget:
     return IterationBudget(
-        ITERATION_BUDGET["main_agent_max_iterations"], cap_resolver=_main_iteration_cap
+        ITERATION_BUDGET["main_agent_max_iterations"],
+        cap_resolver=_main_iteration_cap,
+        floor=ITERATION_BUDGET["main_agent_max_iterations"],
     )
 
 
@@ -265,7 +267,7 @@ def _build_child_iteration_budget(ctx: ChildBuildContext) -> IterationBudget:
     # ceiling into ``iteration_limit`` (min of the two), so the instance is
     # static here — a child agent is built per spawn, not shared across
     # sessions.
-    return IterationBudget(ctx.iteration_limit)
+    return IterationBudget(ctx.iteration_limit, floor=ITERATION_BUDGET["worker_max_iterations"])
 
 
 def _build_main_thinking_control(ctx: MainBuildContext) -> ThinkingControlMiddleware:

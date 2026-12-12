@@ -47,12 +47,12 @@
               :key="`global-${entry.language}`"
               class="border-t border-gray-100 dark:border-gray-800"
               :data-test="`lsp-global-${entry.language}`">
-              <td class="py-1 pr-2 font-mono">{{ entry.language }}</td>
-              <td class="py-1 pr-2 font-mono">{{ entry.command.join(' ') }}</td>
-              <td class="py-1 pr-2 font-mono">{{ entry.extensions.join(' ') }}</td>
-              <td class="py-1 pr-2 text-gray-400">{{ entry.source }}</td>
+              <td class="py-1 pr-2 font-mono dark:text-gray-300">{{ entry.language }}</td>
+              <td class="py-1 pr-2 font-mono dark:text-gray-300">{{ entry.command.join(' ') }}</td>
+              <td class="py-1 pr-2 font-mono dark:text-gray-300">{{ entry.extensions.join(' ') }}</td>
+              <td class="py-1 pr-2 text-gray-400 dark:text-gray-500">{{ entry.source }}</td>
               <td class="py-1">
-                <span :class="entry.installed ? 'text-emerald-500' : 'text-gray-400'">
+                <span :class="entry.installed ? 'text-emerald-500' : 'text-gray-400 dark:text-gray-500'">
                   {{ entry.installed ? `● ${t('lspConfig.installed')}` : `○ ${t('lspConfig.notInstalled')}` }}
                 </span>
               </td>
@@ -103,7 +103,7 @@
 
       <p
         v-if="!rows.length"
-        class="m-0 text-xs text-gray-400"
+        class="m-0 text-xs text-gray-400 dark:text-gray-500"
         data-test="lsp-project-empty">
         {{ t('lspConfig.empty') }}
       </p>

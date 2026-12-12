@@ -224,7 +224,9 @@
     "editCompacted": "이 메시지는 편집 가능한 범위를 벗어났습니다(기록이 압축됨)",
     "editNotLatest": "최신 사용자 메시지만 편집할 수 있습니다",
     "editRollbackSkipped": "파일이 되돌려지지 않았습니다: 이 턴의 스냅숏이 없거나 프로젝트 디렉터리가 없습니다",
-    "forkFailed": "분기 생성에 실패했습니다. 다시 시도하세요"
+    "forkFailed": "분기 생성에 실패했습니다. 다시 시도하세요",
+    "projectDirBlockedTitle": "프로젝트 디렉터리를 전환할 수 없습니다",
+    "projectDirBlockedDetail": "이 세션에 진행 중인 할 일 목록 또는 작업 흐름이 있습니다. 완료하거나 취소한 후 전환하세요."
   },
   "connection": {
     "offline": "네트워크 연결 끊김",
@@ -258,7 +260,13 @@
     "timeDaysAgo": "{count}일 전",
     "ungrouped": "그룹 없음",
     "pinned": "고정됨",
-    "batchMode": "여러 개 선택"
+    "batchMode": "여러 개 선택",
+    "viewWorkspace": "프로젝트",
+    "viewTimeline": "타임라인",
+    "expandAll": "모두 펼치기",
+    "collapseAll": "모두 접기",
+    "sortByUpdated": "업데이트순",
+    "sortByCreated": "생성순"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}초 전",
@@ -885,7 +893,14 @@
     "experts": "전문가",
     "meetings": "회의",
     "assets": "자산 라이브러리",
-    "teams": "전문가 팀"
+    "teams": "전문가 팀",
+    "superagent": "슈퍼에이전트"
+  },
+  "experimental": {
+    "title": "실험적 기능",
+    "message": "{feature}은(는) 실험적 기능입니다. 불안정하거나 향후 업데이트에서 크게 변경될 수 있습니다.",
+    "continue": "그래도 사용",
+    "cancel": "취소"
   },
   "experts": {
     "create": "전문가 추가",

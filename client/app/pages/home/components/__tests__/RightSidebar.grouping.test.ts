@@ -27,6 +27,7 @@ let api: {
   maximized: boolean;
   openTab: ReturnType<typeof vi.fn>;
   activateTab: ReturnType<typeof vi.fn>;
+  moveTab: ReturnType<typeof vi.fn>;
   closeTab: ReturnType<typeof vi.fn>;
   tabsInScope: (scope: 'session' | 'global') => FakeTab[];
   groupTabs: FakeTab[];
@@ -56,6 +57,7 @@ beforeEach(() => {
     maximized: ref(false),
     openTab: vi.fn((kind: RightSidebarPanelKind) => `opened-${kind}`),
     activateTab: vi.fn(),
+    moveTab: vi.fn(),
     closeTab: vi.fn(),
     tabsInScope: (scope: 'session' | 'global') => api.tabs.filter(tab => tab.scope === scope),
     groupTabs: computed(() => api.tabs.filter(tab => groupOfKind(tab.kind) === api.activeGroup)),
@@ -130,6 +132,25 @@ describe('RightSidebar.vue — functional groups (S6)', () => {
     await wrapper.get('[data-test="group-config"]').trigger('click');
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(true);
     expect(api.tabs).toHaveLength(3);
+  });
+
+  it('lists every open tab in the arrange menu and exposes group-local move buttons', async () => {
+    // Two config tabs make an in-group move possible; every other group has
+    // one tab here, so those rows' arrows must stay disabled.
+    api.tabs.push({ id: 'logs-2', kind: 'logs', scope: 'global' });
+    const wrapper = mountSidebar();
+    await wrapper.get('[data-test="tab-arrange"]').trigger('click');
+    await nextTick();
+
+    expect(wrapper.find('[data-test="arrange-tab-sideChat-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="arrange-tab-browser-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="arrange-tab-logs-1"]').exists()).toBe(true);
+    expect(wrapper.find('[data-test="arrange-tab-logs-2"]').exists()).toBe(true);
+
+    const firstLeft = wrapper.get('[data-test="arrange-tab-left-sideChat-1"]');
+    expect(firstLeft.attributes('disabled')).toBeDefined();
+    await wrapper.get('[data-test="arrange-tab-left-logs-2"]').trigger('click');
+    expect(api.moveTab).toHaveBeenCalledWith('logs-2', -1);
   });
 
   it('searching a panel opens it, clears the query and closes the picker', async () => {

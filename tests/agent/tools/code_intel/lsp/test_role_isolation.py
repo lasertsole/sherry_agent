@@ -137,14 +137,16 @@ class TestWriteRolesGetLsp:
         assert AST_GREP_NAMES <= names
 
 
-class TestOtherRolesHaveNoLsp:
-    def test_reviewer_child_has_no_lsp(self, _wiring: dict) -> None:
+class TestReadOnlyRoleGetsLsp:
+    def test_librarian_child_gets_lsp(self, _wiring: dict) -> None:
+        # The reviewer role was removed; the read-only librarian is its closest
+        # legal replacement and, like every remaining role, receives the LSP tools.
         _build(
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal"],
             tool_deny=[],
-            functional_role=_role("reviewer"),
+            functional_role=_role("librarian"),
             model_tier="auxiliary",
         )
-        assert not (LSP_NAMES & _tool_names(_wiring))
+        assert LSP_NAMES <= _tool_names(_wiring)
         assert AST_GREP_NAMES <= _tool_names(_wiring)

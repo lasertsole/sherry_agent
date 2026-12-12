@@ -367,7 +367,7 @@ class TestFourLanguageRules:
             "fix the bug",  # EN
             "修复这个bug",  # ZH
             "バグを修正して",  # JA (kanji)
-            "リファクタリングして",  # JA (katakana, matches the リファクタ prefix)
+            "リファクタリングして",  # JA (katakana, matches the refactor keyword prefix)
             "実装をお願いします",  # JA
             "버그 수정해줘",  # KO
             "테스트 추가해줘",  # KO
@@ -401,7 +401,7 @@ class TestFourLanguageRules:
 # LLM fallback (first arming only, uncertain window only, fail-open)
 # ============================================================================
 
-#: 22 chars: the old LLM-fallback window — request phrasing ("して"), no keyword.
+#: 22 chars: the old LLM-fallback window — Japanese request phrasing, no keyword.
 _UNCERTAIN = "この表示、なんとかしてほしいなと思ってます"
 
 

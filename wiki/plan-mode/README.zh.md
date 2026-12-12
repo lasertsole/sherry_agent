@@ -43,7 +43,7 @@
 批准不只是把状态翻到 `ready`。`exit_plan_mode` 会把计划的 `## Goal` / `## Scope`（`Must-have`、`Must-NOT-have`）/ `accept:` 条目解析成紧凑的**意图锚点**，双写到会话状态寄存器的 `StateKey.PLAN_INTENT_ANCHOR` 下。锚点是模型和验证器可检查的计划意图形式，并通过哈希绑定到批准的修订号（`sha256(plan)[:16]`）。
 
 * **搭载位置** —— `workspace/prompt_builder.py::_build_todo_block` 把锚点渲染在每轮 todo 提醒的顶部。因此它随工作计划一起到达模型、压缩后不丢，并作为整块（非逐条 todo）做哈希去重。它**不在**系统提示词中，因此不触碰 provider 前缀缓存。
-* **谁来检查** —— verify 门禁（见 [todolist enforcement](../long-running-tasks/todolist/enforcement/README.md)）要求 reviewer 对照锚点检查工作，并在报告中增加 `intent_match` / `intent_deviations`。verify todo 完成前，`plan_drifted()` 会重新哈希计划文件：若批准后未经 replan 就改动，则拒绝完成，Agent 必须调用 `enter_plan_mode(replan=True)`。
+* **谁来检查** —— verify 门禁（见 [todolist enforcement](../long-running-tasks/todolist/enforcement/README.md)）要求调用方对照锚点检查工作并在验收报告中给出 `intent_match` / `intent_deviations`，同时由系统 Phase 1 事实核对对账 handoff 与证据账本。verify todo 完成前，`plan_drifted()` 会重新哈希计划文件：若批准后未经 replan 就改动，则拒绝完成，Agent 必须调用 `enter_plan_mode(replan=True)`。
 * **受控修订** —— `amend_intent(goal, reason)` 允许模型直接纠正误读的目标（reason 必填且留痕），无需 HITL 或 reviewer 复核。它保持 `revision` / `source_ref` 不变，因此纠正后的意图不会被误判为计划漂移。
 * **生命周期** —— 锚点属于**一个** todo 列表。当该列表被清空或所有 todo 进入 `completed`/`cancelled` 时，todo 服务会清除锚点，避免旧意图泄漏到下一个任务。只要还有任意 todo（含 verify todo）处于活动态，锚点就保留。
 

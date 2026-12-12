@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus、StepStatus 枚举，TERMINAL_STATUSES，TABLE_NAME
 
-├── step_judge.py            # StepJudge —— 辅助 LLM 判别器（pass/retry/block）
+├── self_eval.py             # 可选 1–10 打分自评（不是完成判官）
 
-├── evidence_collector.py    # 为判别器提示词渲染会话/流证据摘要
+├── evidence_collector.py    # 确定性 handoff 事实核实 + 证据摘要
 
 ├── registry/
 
@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **期望参数** 会写入步骤并在 resume 时生效：`response_schema`（同时作为 `output_schema` 交给 spawn 层）、`judge_criteria` / `judge_model`、`expected_params`、`input_bindings`。
 
-- **执行元信息** 随行下发：`functional_role`（researcher / executor / reviewer / librarian / general）、`step_model`、`step_timeout_seconds`；`priority` 是派发排序提示。
+- **执行元信息** 随行下发：`functional_role`（researcher / executor / librarian / general）、`step_model`、`step_timeout_seconds`；`priority` 是派发排序提示。
 
 - 未给出的字段不会写进步骤，这也正是"没有期望的流与闭环前格式逐字节一致"的原因。
 
@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish` 按顺序用四项检查把守 DONE 转换——**A** 每个步骤都是 `done` 或 `blocked`；**B** 不留未决步骤（`failed`、`skipped`、`cancelled`、`blocked` 的步骤按 id 附原因报出）；**C** 流程证据中没有 `FAIL`、也没有 `[stale]` 行；**E** 可选的目标准入门（流程步骤数达到 `GOAL_GATE["min_steps"]`（3）及以上）。每道门都 fail-open；拒绝文本与目标门的契约记录在[判断门](../gates/README.zh.md)。
+`finish` 按顺序用多道检查把守 DONE 转换——**A** 每个步骤都是 `done` 或 `blocked`；**B** 不留未决步骤（`failed`、`skipped`、`cancelled`、`blocked` 的步骤按 id 附原因报出）；**C** `evidence_reconciliation`——Phase 1 确定性地拒绝 handoff/账本矛盾与 `FAIL`/`[broken]`/`[stale]` 行，账本不可读时以 `evidence_unavailable` 硬拒绝（仅空且可读的账本通过）；Phase 2 是可选的目标准判（吸收自原 Gate E），流程步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）及以上时才运行。重放探针与 Phase 2 为 fail-open（无明确 verdict / fork 异常放行），但 Phase 1 证据读取不是；拒绝文本与 Phase 2 契约记录在[判断门](../gates/README.zh.md)。
 
 
 
@@ -703,7 +703,7 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-该标志存储在步骤上，因此 `taskflow(action="dispatch")`、StepJudge 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
+该标志存储在步骤上，因此 `taskflow(action="dispatch")`、CompletionJudge 的 `failed` 重试与重试策略路径都会重新推导聚合，而不会改写已存储的 `task`。默认（`aggregate_deps` 缺省或为 false）保持派发文本不变。
 
 
 

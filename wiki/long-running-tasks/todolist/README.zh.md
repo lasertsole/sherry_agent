@@ -42,7 +42,7 @@
 | 作用范围 | 单个 session，轻量                                  | 跨 session，durable                                                                       |
 | 状态内容 | todo 的 content/status/priority/category/delegation | step 的 depends_on/status/child_session_key/results                                       |
 | 持久化   | `registry.db`（`todos` 表）                                | `registry.db`（`task_flows` 表）+ flow `state_json`                                                |
-| 注入方式 | 系统提示词 block（每次压缩后重建，天然免疫压缩）    | 工具返回文本（`taskflow_inspect(action="summary")` 回读）                                                   |
+| 注入方式 | 每轮由 live state 生成 `todo_block` system-reminder（压缩时快照 + 重置） | 工具返回文本（`taskflow_inspect(action="summary")` 回读）                                                   |
 | 主要职责 | 计划、可见性、纪律强制（E1–E7）                     | 依赖满足、阻塞/解锁、并行派发、有界等待、结果注入                                         |
 | 是否调度 | 否                                                  | 是（`taskflow(action="run_task")` / `taskflow(action="dispatch")` / `taskflow(action="wait_all")` / `taskflow(action="resume")`） |
 
@@ -225,11 +225,11 @@ async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> 
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
+        t.metadata = {"scope": "both"}
         if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
     todo.description += _TODOWRITE_FORMAT_RULES  # E2 格式规则
     return list(_TODOLIST_TOOLS)
@@ -324,7 +324,7 @@ blocked (依赖未全部 done；run_task 只登记、不派发)
 
 ## 压缩保护层
 
-`build_system_prompt()` 在每次上下文压缩后被 `Summarization` 中间件重新调用。在这里注入当前 todos + boulder 状态，天然免疫压缩。
+当前 todos + boulder 状态由 `DynamicReminderMiddleware` 每轮以 `todo_block` / `boulder` system-reminder 注入，并未写进带前缀缓存的 system prompt。压缩时会记录 live 快照并重置 reminder catalog 的哈希状态，下一轮从 SQLite 重新锚定，而不是回放过期块。
 
 ### 注入内容
 
@@ -388,7 +388,7 @@ def _build_todo_block(session_id: str) -> str:
 | omo 的 5 层             | 本方案                                           |
 | ----------------------- | ------------------------------------------------ |
 | Prune 保护列表          | 不需要（todos 在每轮 reminder 块中）              |
-| 压缩前快照 + 压缩后恢复 | 不需要（system prompt 每次从 DB 重建）           |
+| 压缩前快照 + 压缩后恢复 | 由 reminder catalog 实现（`build_reminder_snapshot` + `reset_session`），不在 system prompt 中 |
 | 8 段式压缩上下文注入    | 不需要（todos 不在对话历史中）                   |
 | 60s 压缩保护窗口        | 不需要（无续作注入器需要保护）                   |
 | 续作强制器              | 需要，简化为 after_agent 中间件（E3）            |

@@ -6,7 +6,7 @@
 
     <div
       v-if="!sessionId"
-      class="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-400 dark:border-gray-700">
+      class="rounded-lg border border-dashed border-gray-300 p-4 text-sm text-gray-400 dark:text-gray-500 dark:border-gray-700">
       {{ t('highRiskGuard.noSession') }}
     </div>
 
@@ -57,7 +57,7 @@
 
       <div
         v-if="keywords.length === 0"
-        class="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-400 dark:border-gray-700">
+        class="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-400 dark:text-gray-500 dark:border-gray-700">
         {{ t('highRiskGuard.empty') }}
       </div>
       <div
@@ -102,7 +102,7 @@
           </div>
           <div
             v-if="entry.executed && entry.result_summary"
-            class="mt-1 break-all text-xs text-gray-400">
+            class="mt-1 break-all text-xs text-gray-400 dark:text-gray-500">
             {{ t('highRiskGuard.summary') }}: {{ entry.result_summary }}
           </div>
         </div>
@@ -116,7 +116,7 @@
       </span>
       <div
         v-if="ops.length === 0"
-        class="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-400 dark:border-gray-700">
+        class="rounded-lg border border-dashed border-gray-300 p-4 text-center text-sm text-gray-400 dark:text-gray-500 dark:border-gray-700">
         {{ t('highRiskGuard.noOps') }}
       </div>
       <div
@@ -138,7 +138,7 @@
               @click="removeOp(op.id)" />
           </div>
           <div class="mt-1 break-all font-mono text-xs text-gray-500 dark:text-gray-400">{{ op.args_preview }}</div>
-          <div class="mt-1 break-all text-xs text-gray-400">
+          <div class="mt-1 break-all text-xs text-gray-400 dark:text-gray-500">
             {{ formatTime(op.executed_at) }} · {{ op.result_summary }}
           </div>
         </div>

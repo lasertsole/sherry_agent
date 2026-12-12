@@ -42,7 +42,7 @@ CARRIER_META = {
 
 
 def _at():
-    from server.service import auto_turn
+    from server.service.lifecycle import auto_turn
 
     return auto_turn
 

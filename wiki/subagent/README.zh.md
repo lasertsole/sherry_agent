@@ -4,7 +4,7 @@
 
 > 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md) 的设计层姊妹篇。后者是运行时与 API 参考——spawn 流水线各阶段、注册表状态机、announce 投递、工具 schema 与完整配置表。本页阐述角色模型、spawn 权限守卫与四层完成门禁背后的设计不变量，并逐层说明各自接受的失败模式。
 
-事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/step_judge.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
+事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
 
@@ -35,7 +35,7 @@
 
 ### 🧱 不变量
 
-完成门禁默认开启；`COMPLETION_JUDGE["enabled"]` 与 `GOAL_GATE["enabled"]` 是总开关。
+完成门禁默认开启；`COMPLETION_JUDGE["enabled"]` 与 `EVIDENCE_RECONCILIATION["enabled"]` 是总开关。
 
 1. **两条轴永不合并。** 功能角色不能授予 spawn 权限，深度角色也不能改变工具白名单或提示词。每次 spawn 都是两者的组合。
 2. **`general` 是恒等角色。** 不传功能角色提示时，spawn 行为不变：不加载任何定义，LLM 档位由深度角色决定。
@@ -68,12 +68,11 @@
 | 角色 | 用途 | 生效 LLM 档位 | 角色工具集 |
 |------|------|----------------|------------|
 | `general` | 默认 worker；恒等角色（其包内定义永不被加载） | 深度角色 | 全部工具 + ast-grep `ast_grep_search`、`ast_grep_rewrite` |
-| `researcher` | 只读的代码库与网络调研 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
-| `executor` | 可写实现与命令执行；唯一可额外派生只读 `researcher` / `librarian` 子代理的角色 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `reviewer` | 只读的 diff 与质量审计 | `auxiliary` | `read_file`、`terminal` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
-| `librarian` | 只读的外部代码库检索：clone、建索引并搜索第三方仓库 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
+| `researcher` | 只读的代码库与网络调研 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list`、`todo` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
+| `executor` | 可写实现与命令执行；唯一可额外派生只读 `researcher` / `librarian` 子代理的角色 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code`、`todo` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
+| `librarian` | 只读的外部代码库检索：clone、建索引并搜索第三方仓库 | `auxiliary` | `read_file`、`search_files`、`terminal`、`web`、`message_search`、`skill_view`、`skill_list`、`todo` + 代码智能 `explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
 
-**ast-grep 是通用能力，代码智能不是。** 每个功能角色（包括 `general`）都会额外获得 ast-grep 结构化搜索/重写工具 `ast_grep_search`、`ast_grep_rewrite`。tree-sitter 代码智能工具 `explore` / `callers` / `callees` / `impact` / `semantic_code_search` 归 `researcher` 与 `librarian` 这两个代码检索角色所有，因为它们需要符号索引；`semantic_code_search` 是基于该索引的 embedding 概念搜索。LSP 工具 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 同样归这两个角色：它们需要运行中的语言服务器，由子代理按需惰性启动、空闲时自动关停。`lsp_rename` 与 `lsp_format` 默认仅预览，`lsp_diagnostics` 会等待异步诊断通知，`lsp_status` 只报告可用性、不启动任何服务器。`execute_code` 工具（程序化工具调用）仅 executor 角色可用：只有 executor 会获得它，其它功能角色都不会。
+**ast-grep 是通用能力，代码智能不是。** 每个功能角色（包括 `general`）都会额外获得 ast-grep 结构化搜索/重写工具 `ast_grep_search`、`ast_grep_rewrite`。tree-sitter 代码智能工具 `explore` / `callers` / `callees` / `impact` / `semantic_code_search` 归 `CODE_INTEL_ROLES` 四个角色（`researcher` / `librarian` / `executor` / `general`）所有，因为它们需要符号索引；`semantic_code_search` 是基于该索引的 embedding 概念搜索。LSP 工具 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 同样给这四个角色：它们需要运行中的语言服务器，由子代理按需惰性启动、空闲时自动关停。只读角色保持预览，写角色可应用 rename/format。`lsp_diagnostics` 会等待异步诊断通知，`lsp_status` 只报告可用性、不启动任何服务器。`execute_code` 工具（程序化工具调用）仅 executor 角色可用：只有 executor 会获得它，其它功能角色都不会。
 
 ### 🛡️ 失败开放加载器
 
@@ -90,11 +89,11 @@
               └─► 深度角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）
 ```
 
-**系统提示词。** 非 `general` 角色（或任何非空角色描述/正文）会在 `## Your Role` 中加入 `{ROLE}` 特化行，并追加携带定义正文的 `## Role Instructions` 段落。
+**系统提示词。** 非 `general` 角色（或任何非空角色描述/正文）会在 `## Your Role` 中加入 `{ROLE}` 特化行，并追加携带定义正文的 `## Role Instructions` 段落。所有内置角色还会在 `## Your Task` 之后、`## Rules` 之前收到 `## Task Tracking`：多步骤（2+）任务用 `todo` 建清单、完成后标记 `done`，压缩后重新读取清单恢复进度。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭该段落。
 
-**工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。
+**工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。`todo` 标记为 `scope=both`，因此列有该工具的特化角色（以及通过继承获得它的 `general`）会拿到会话内独立的 todo 列表。
 
-**技能可见性。** 专化角色的工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`；身份角色 GENERAL 不盖戳，因此默认委托路径保持加入角色概念前的完整视野。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前角色的技能；未标 `roles` 的技能对所有角色可见，主代理完全跳过该检查。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（其他角色可见），`bugfix-contract` 仅 executor + reviewer，多媒体链与 `code_wiki` 保持全可见。
+**技能可见性。** 专化角色的工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`；身份角色 GENERAL 不盖戳，因此默认委托路径保持加入角色概念前的完整视野。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前角色的技能；未标 `roles` 的技能对所有角色可见，主代理完全跳过该检查。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（其他角色可见），`bugfix-contract` 仅 executor，多媒体链与 `code_wiki` 保持全可见。
 
 ## 🔒 spawn 权限守卫
 
@@ -110,7 +109,7 @@
 
 调用期守卫为 `sessions_spawn`（提权路径）兜底，工具与运行时 spawn 包装器都接入了它。`sessions_yield` 仅由组装期剥离保护。
 
-**功能角色遏制（第三道、正交的门）。** 深度决定子代理*能否* spawn；遏制决定它*能 spawn 哪个角色*。`_check_role_containment`（`spawn/core.py`）只读调用方自己的运行记录——单跳，绝不回溯祖先链——再查 `SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）：缺席条目意为「只同角色」，即 `reviewer` 保持的行为；`MAIN`（无运行记录）与 `general`（`tools: inherit` = 全部工具）直接短路为不受限，因为任何专用角色的白名单都已是它们的子集。放宽条目有两类：`executor` 可额外派生**只读**的 `researcher` / `librarian`，以便先调研后写入；两个研究角色除自身角色外还可互相派生。多层安全靠单跳不变量而非链遍历：允许的**非父角色子项必须只读**，于是写角色只能到达写角色、只读角色只能到达只读角色——没有任何路径回到写能力；未来若加入会成环的条目（例如 `researcher → executor`），会在不变量测试上失败，而不是开出一个洞。
+**功能角色遏制（第三道、正交的门）。** 深度决定子代理*能否* spawn；遏制决定它*能 spawn 哪个角色*。`_check_role_containment`（`spawn/core.py`）只读调用方自己的运行记录——单跳，绝不回溯祖先链——再查 `SPAWN_ALLOWED_CHILD_ROLES`（`types/functional_role.py`）：缺席条目意为「只同角色」；`MAIN`（无运行记录）与 `general`（`tools: inherit` = 全部工具）直接短路为不受限，因为任何专用角色的白名单都已是它们的子集。放宽条目有两类：`executor` 可额外派生**只读**的 `researcher` / `librarian`，以便先调研后写入；两个研究角色除自身角色外还可互相派生。多层安全靠单跳不变量而非链遍历：允许的**非父角色子项必须只读**，于是写角色只能到达写角色、只读角色只能到达只读角色——没有任何路径回到写能力；未来若加入会成环的条目（例如 `researcher → executor`），会在不变量测试上失败，而不是开出一个洞。
 
 ## 🧩 策略表与受守卫的状态转换
 
@@ -196,32 +195,32 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 ## 🚦 分层完成门禁
 
-完成门禁默认开启；`COMPLETION_JUDGE["enabled"]` 与 `GOAL_GATE["enabled"]` 可分别关闭判官与目标门。
+完成门禁默认开启；`COMPLETION_JUDGE["enabled"]` 与 `EVIDENCE_RECONCILIATION["enabled"]` 可分别关闭判官与目标门。
 
 四道门从子运行向外层叠。四道全部恒开；输入只有预算与判据。
 
 | # | 层 | 门禁 | 所需输入 | 失败开放行为 |
 |---|----|------|----------|--------------|
 | 1 | 子运行 | 完成判别器 + goal loop（`spawn/completion_judge.py`） | 任务、最新回复、证据摘要；预算 `goal_max_turns`（默认 `5`） | 模型错误 / 无法解析 → `done` |
-| 2 | 步骤 | TaskFlow 步骤判别器（`agent/tools/taskflow/step_judge.py`） | 步骤的 `judge_criteria`（或旧 `validation_criteria`）（缺失 → 不调用判官） | 模型错误 / 无法解析 → `pass` |
+| 2 | 步骤 | CompletionJudge 统一完成门（`spawn/completion_judge.py`）+ 确定性 handoff 事实核实（`evidence_collector.py::verify_step_evidence`） | 步骤的 `judge_criteria` / `validation_criteria`（带判据的步骤读取 `run.completion.judge_verdict` / `judge_feedback`） | 判定缺失 / `continue` / `drifted` → `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）；模型返回 `failed` → 防御性回退为 `done` |
 | 3 | 流程 | `taskflow(action="finish")` 门禁 dag_completeness / unresolved_steps / evidence_reconciliation（`agent/tools/taskflow/tools/taskflow_finish.py`） | DAG 状态与 flow 证据 | 账本不可读 → 放行 |
 | 4 | 父回合 | 完成 drain 程序化门禁（`agent/middlewares/subagent_completion_drain/`） | 会话的验证证据摘要 | 查询失败 → 跳过门禁 |
 
-**第 2 层——步骤判官。** `taskflow(action="resume")` 注入子结果后，携带 `judge_criteria`（或旧 `validation_criteria`） 的步骤会被判定 `PASS` / `RETRY` / `BLOCK`。`RETRY` 会在步骤重试计数低于 `STEP_JUDGE["max_retries"]`（默认 `2`）时带着判官反馈重新派发该步骤；预算耗尽则阻塞该步骤。判据是判官的输入而非开关——没有判据的步骤永远不会送到判官面前。
+**第 2 层——CompletionJudge。** 不再有独立的步骤级 LLM 判官。CompletionJudge 是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响），再给出可选的辅助 LLM 语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。`taskflow(action="resume")` 注入子结果后，带判据的步骤读取 `run.completion.judge_verdict` / `judge_feedback`：`done` 通过；`failed` 带反馈重新派发，直到重试次数达到 `COMPLETION_JUDGE["max_retries"]`（默认 `2`）则阻塞该步骤；缺失 / `continue` / `drifted` 按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理。CompletionJudge **不**消费证据账本——对账属于 Gate C。
 
-**第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的 goal_satisfaction 目标判定，仅当带 `description` 的 flow 步骤数达到 `GOAL_GATE["min_steps"]` 时运行）。
+**第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的只读轻 fork `evidence_reconciliation Phase 2` 核对，仅当带 `description` 的 flow 步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]` 时运行）。
 
 **第 4 层——父回合门禁。** drain 注入排队的完成载体时，也会检查父会话的证据。载体原样注入；若会话没有通过证据，则在其后追加一条强制验证消息。该检查无条件执行——没有任何配置能关闭它——只有当证据查询本身不可用时才失败开放。它读的是与 flow 门相同的失效标记：`[stale]` 或 `[broken]` 的行不算通过，因此被后续写入作废的子代理不能当作已验证完成来 drain。
 
 **重启语义。** 没有任何任务能跨重启存活，所以从磁盘恢复的 RUNNING run 会以 TIMEOUT 终态化并带 `pause_reason=process_restart`（继续留着 RUNNING 会让每个活性读者以为子代理还活着），并且所有持久化单调时间戳都会重基准到恢复点——上个进程写的值可能读成数小时前或未来，从而静默关掉每个过期判定。它的交付保持 PENDING，由 sweeper 的未交付扫描补发公告，拥有该 step 的 flow 因此能得知结果而不是停在 DISPATCHED。kill 一个 INTERRUPTED 的 run 同样会在这里释放它的会话级守卫状态：已经没有活着的子代理让它的 `finally` 去做这件事。
 
-解析出的否定判定始终拦截：失败开放覆盖模型错误、无法解析的输出与不可用的查询，绝不覆盖真正的 `RETRY`、`BLOCK` 或失败证据行。门禁内部细节（熔断阈值、announce 重试、证据账本）见[失控循环防护 README](../loop-prevention/README.zh.md) 与[长期任务 README](../long-running-tasks/README.zh.md)。
+解析出的否定判定始终拦截：失败开放覆盖模型错误、无法解析的输出与不可用的查询，绝不覆盖真正的 `failed` 判定或失败证据行。门禁内部细节（熔断阈值、announce 重试、证据账本）见[失控循环防护 README](../loop-prevention/README.zh.md) 与[长期任务 README](../long-running-tasks/README.zh.md)。
 
 ## 🔗 与其它子系统的关系
 
 | 子系统 | 跨越该边界的内容 | 详情 |
 |--------|------------------|------|
-| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ goal_satisfaction） | [长期任务](../long-running-tasks/README.zh.md) |
+| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ 只读轻 fork evidence_reconciliation Phase 2） | [长期任务](../long-running-tasks/README.zh.md) |
 | 失控循环防护 | 完成门禁、判官预算、drain 与 announce 重试行为 | [失控循环防护](../loop-prevention/README.zh.md) |
 | 上下文引擎 | 只有完成载体写入 MesMemory；子对话仅存在 checkpoint | [Context Engine README](../../context_engine/README.zh.md) |
 | 运行时车道 | `SUBAGENT` 车道限制并发的子运行；超限 spawn 以 `PENDING` 排队 | [失控循环防护](../loop-prevention/README.zh.md) |
@@ -238,14 +237,14 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 轮次预算，含第一轮 |
 | 每次 spawn 的 `goal_max_turns` | `sessions_spawn` 参数 | `None` → 配置值 | 覆盖单次 spawn 的预算 |
 | 每次 spawn 的 `run_timeout_seconds` | `sessions_spawn` 参数 / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 该 run **及其子树**的墙钟上限：冻结在 run 上，后代被父级剩余预算封顶（1 秒快速失败下限）；父 run 非 OK 结束时级联 kill 存活的子孙 |
-| `max_retries` | `config/features/agent_side/step_judge.py` | `2` | 步骤被阻塞前允许的 `RETRY` 次数 |
+| `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume 在阻塞步骤前重试 `FAILED` 判定的次数 |
 | `default_functional_role` | `SubagentConfig` | `"general"` | 提示与 `agent_id` 匹配都失败时的回退角色 |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | 存放可选角色覆盖的工作区目录 |
 | `max_spawn_depth` | `SubagentConfig` | `2` | 角色翻转为 `LEAF` 的深度（硬上限 `2`） |
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format 命令族 | 自动记入验证证据的命令 |
 | `result_text_caps` | `agent/tools/subagent/output_caps.py` | 原值 | 已配置的 serving model 输出预算 `W` 会把存储/投递/摘要/判别器/回读上限按 `W/8000` 缩放；未设置保持原值 |
 | `role_profile_max_output` | `AGENT_CONFIG.subagent_models[role].max_output_tokens` | `8192` | 角色模型 profile 自己的输出上限（十进制字符串，最低 8K）；同时驱动子代理请求和结果文本上限，与 MAIN 环境预算无关 |
-| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `90` | 执行者子代理的每回合模型调用预算（工具结果免费）；其他子代理角色保持 `worker_max_iterations=60` |
+| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `120` | 执行者子代理的每回合模型调用预算（工具结果免费）；其他子代理角色保持 `worker_max_iterations=90`；`iteration_budget_sub` 默认 120，并钳制最终上限 |
 
 ## 🗺️ 测试地图
 
@@ -257,13 +256,13 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | 功能角色遏制 | `tests/agent/tools/subagent/test_spawn_role_containment.py` |
 | 完成判别器与 drain | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/subagent/test_completion_drain.py` |
 | 父回合门禁 | `tests/agent/middlewares/test_completion_drain_gate.py` |
-| 步骤判官 | `tests/agent/tools/taskflow/test_step_judge.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
+| 完成判别器 / 步骤证据 | `tests/agent/tools/subagent/test_completion_judge.py`、`tests/agent/tools/taskflow/test_evidence_collector.py`、`tests/agent/tools/taskflow/test_resume_with_judge.py` |
 | 流程门禁 | `tests/agent/tools/taskflow/test_finish_gate.py` |
 | 合成聚合 | `tests/agent/tools/taskflow/test_synthesize.py`、`tests/agent/tools/taskflow/test_synthesize_e2e.py` |
 
 ## ⚠️ 局限
 
-- 每个判官都按设计失败开放：不可达或无法解析的判官以 `done` / `pass` 终结。可用性优先于严格性——卡死的判官绝不能困住一次运行。
+- CompletionJudge 在判别器内部按设计失败开放：不可达或无法解析的模型以 `done` 终结。在 TaskFlow 步骤门，缺失 / `continue` / `drifted` 判定按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理，只有确定性硬矛盾才产生 `failed`。模型调用的可用性优先于严格性——卡死的判官绝不能困住一次运行。
 - `goal_max_turns` 为 `1` 时子代理单轮运行，该次 spawn 不调用完成判别器。
 - 调用期权限守卫为 `sessions_spawn` 兜底；`sessions_yield` 仅靠组装期剥离。
 - 父回合门禁依据文本证据摘要及其 `FAIL` / `[stale]` 标记推理，而非结构化账本。

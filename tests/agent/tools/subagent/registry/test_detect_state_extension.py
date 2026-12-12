@@ -16,7 +16,7 @@ New signals (both must yield NON-idle busy results):
    graph is suspended awaiting ``hitl_response``.
 
 2. ``auto_turn_inflight`` — membership of the module-level
-   ``server.service.auto_turn._INFLIGHT`` dict (bare id -> runner task,
+   ``server.service.lifecycle.auto_turn._INFLIGHT`` dict (bare id -> runner task,
    "live" = present AND not done, same shape as the ws_task signal).
    Narrows the TOCTOU window: the answering flag is only set at
    messages.py:273 AFTER the heavy ``built_agent(force_rebuild=True)``
@@ -29,7 +29,7 @@ change (guardrail G5) — asserted by the "existing signals still win" and
 
 All signal sources are faked/controlled per test — no real WS server, no
 robyn, no LLM. The one real-wiring test imports
-``server.service.auto_turn`` directly (proven hermetic by
+``server.service.lifecycle.auto_turn`` directly (proven hermetic by
 tests/server/service/test_auto_turn.py) to prove the runtime hook resolves to
 it; the companion test proves an unregistered hook degrades to not-live.
 """
@@ -89,7 +89,7 @@ def _clean_hitl_registry():
 
 
 class FakeAutoTurnModule:
-    """Stand-in for server.service.auto_turn exposing the _INFLIGHT shape."""
+    """Stand-in for server.service.lifecycle.auto_turn exposing the _INFLIGHT shape."""
 
     def __init__(self) -> None:
         self._INFLIGHT: dict[str, object] = {}
@@ -164,7 +164,7 @@ class TestAutoTurnInflightSignal:
     def test_real_auto_turn_module_wiring(self, active_tasks, state_register):
         """The runtime hook resolves to the REAL auto_turn module (the
         fake-module tests above prove precedence; this one proves wiring)."""
-        from server.service import auto_turn as real_auto_turn
+        from server.service.lifecycle import auto_turn as real_auto_turn
 
         hooks.register(hooks.AUTO_TURN_MODULE, lambda: real_auto_turn)
         # Duck-typed fake: the state probe only calls .done() on this task.

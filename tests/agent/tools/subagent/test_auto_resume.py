@@ -1,6 +1,6 @@
 """TaskFlow auto-resume: an announce resumes the flow that dispatched the child.
 
-The loop-closure half of the announce pipeline (plan: TaskFlow 循环闭环, 方案一):
+The loop-closure half of the announce pipeline (plan: TaskFlow closed loop, option 1):
 a child spawned by a TaskFlow step has its result injected back into the flow
 before the human-facing announcement goes out — and the flow's own
 ``auto_dispatch`` then starts the wave it just unlocked. Fail-open in both

@@ -1,5 +1,5 @@
 /**
- * 系统配置 → 直播安全: the master switch, the LLM review (off without a model),
+ * System Config → Live Safety: the master switch, the LLM review (off without a model),
  * the keyword-rules editor and the recent-events list.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';

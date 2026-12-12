@@ -21,7 +21,7 @@
         @error="onFaviconError($event)" />
       <i
         v-else
-        class="pi pi-globe mt-0.5 text-[10px] text-gray-400"></i>
+        class="pi pi-globe mt-0.5 text-[10px] text-gray-400 dark:text-gray-500"></i>
       <span class="min-w-0 flex-1">
         <span class="block truncate font-mono text-gray-700 dark:text-gray-200">{{ visit.url }}</span>
         <span

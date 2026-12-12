@@ -3,7 +3,7 @@
 The Tavily / SearXNG search backends, the browser agent's switches and the
 LangSmith tracing settings left ``.env`` / ``sherry.jsonc`` for one gitignored
 JSON5 file. The service: shows the browser / tracing groups in the panel's
-grouped shape, WITHHOLDS the search keys (the 模型联网 tab owns them and reads
+grouped shape, WITHHOLDS the search keys (the Model Network tab owns them and reads
 them from its state payload), and accepts the panel's writes to all of them.
 """
 

@@ -35,9 +35,9 @@ def policy_capture(monkeypatch):
 
 
 def test_a_specialized_role_is_passed_to_the_policy(policy_capture):
-    caf._assemble_child_tools(None, None, None, None, FunctionalRole.REVIEWER, "sess")
+    caf._assemble_child_tools(None, None, None, None, FunctionalRole.RESEARCHER, "sess")
 
-    assert policy_capture["role"] == "reviewer"
+    assert policy_capture["role"] == "researcher"
 
 
 def test_the_identity_role_passes_no_role(policy_capture):

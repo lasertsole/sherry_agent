@@ -92,9 +92,9 @@ agent/tools/taskflow/
 
 ├── config.py                # TaskFlowStatus、StepStatus 列挙型、TERMINAL_STATUSES、TABLE_NAME
 
-├── step_judge.py            # StepJudge — 補助 LLM の pass/retry/block 判定器
+├── self_eval.py             # オプトイン 1〜10 採点自評価（完了判定器ではない）
 
-├── evidence_collector.py    # 判定プロンプト用のセッション/フロー evidence 要約を描画
+├── evidence_collector.py    # 決定的 handoff 事実確認 + evidence 要約
 
 ├── registry/
 
@@ -386,7 +386,7 @@ async def taskflow(action="run_task",
 
 - **期待パラメータ** はステップに保存され resume で効きます：`response_schema`（spawn 層には `output_schema` として渡されます）、`judge_criteria` / `judge_model`、`expected_params`、`input_bindings`。
 
-- **実行メタ情報** は子へ引き継がれます：`functional_role`（researcher / executor / reviewer / librarian / general）、`step_model`、`step_timeout_seconds`。`priority` はディスパッチ順のヒントです。
+- **実行メタ情報** は子へ引き継がれます：`functional_role`（researcher / executor / librarian / general）、`step_model`、`step_timeout_seconds`。`priority` はディスパッチ順のヒントです。
 
 - 指定しなかったフィールドはステップに書かれません。これが「期待を持たないフローは閉ループ導入前とバイト単位で同じ」である理由です。
 
@@ -613,7 +613,7 @@ async def taskflow(action="cancel", flow_id: str, reason: str = "", expected_rev
 
 
 
-`finish` は DONE への遷移を 4 つのチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** フローの証跡に `FAIL` も `[stale]` 行もない；**E** オプトインの目標判定（フローのステップ数が `GOAL_GATE["min_steps"]`（3）以上のときのみ）。すべてのゲートはフェイルオープンで、拒否理由と目標ゲートの契約は[判定ゲート](../gates/README.ja.md)にまとめています。
+`finish` は DONE への遷移を複数のチェックで順に守ります——**A** すべてのステップが `done` か `blocked`；**B** 未解決ステップを残さない（`failed`・`skipped`・`cancelled`・`blocked` は id と記録された理由つきで報告）；**C** `evidence_reconciliation`——Phase 1 は handoff と台帳の矛盾および `FAIL` / `[broken]` / `[stale]` 行を決定的に拒否し、台帳が読めない場合は `evidence_unavailable` でハード拒否します（空で読める台帳のみ通過）。Phase 2 はオプトインの目標判定（旧 Gate E を吸収）で、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときのみ走ります。リプレイと Phase 2 はフェイルオープンですが、Phase 1 の証跡読み取りは例外です。拒否理由と Phase 2 の契約は[判定ゲート](../gates/README.ja.md)にまとめています。
 
 
 
@@ -703,7 +703,7 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-フラグはステップに保存されるため、`taskflow(action="dispatch")`、StepJudge リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
+フラグはステップに保存されるため、`taskflow(action="dispatch")`、CompletionJudge の `failed` リトライ、再試行ポリシー経路はいずれも保存済み `task` を書き換えずに集約を再導出します。既定（`aggregate_deps` が無い、または false）ではディスパッチ本文は変更されません。
 
 
 

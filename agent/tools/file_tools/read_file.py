@@ -24,14 +24,16 @@ licenses ``write_file`` to overwrite exactly this revision of the file — see
 descriptor's ``fstat``, so it describes the bytes actually read; a partial read
 licenses nothing, and a file that changes afterwards makes the license stale,
 which is what refuses the overwrite. A re-read of a file this session already
-read IN FULL (the license exists) and that has not changed answers with a
-pointer instead of the content — read a range (offset >= 2) to force content.
+read IN FULL (the license exists) and whose bytes are unchanged (SHA-256, so a
+touch or a same-length rewrite is judged by content) answers with a pointer
+instead of the content — read a range (offset >= 2) to force content.
 """
 
 import base64
 import hashlib
 import json
 import os
+import time
 from pathlib import Path
 
 from loguru import logger
@@ -72,6 +74,9 @@ from langchain_core.callbacks import CallbackManagerForToolRun
 #: and the pager both used to hardcode 500/2000).
 _READ_DEFAULT_LIMIT = TOOLS_TIMEOUTS["file_tools_read_default_limit"]
 _READ_MAX_LIMIT = TOOLS_TIMEOUTS["file_tools_read_max_limit"]
+
+#: Entries shown for a directory read; the listing says when it was cut.
+_DIRECTORY_LIST_LIMIT = 200
 
 #: Token budget for one response, and how much of it a page may spend. The
 #: ratios mirror ``token_truncation`` (CJK ≈ 2 chars/token, ASCII ≈ 4), so the
@@ -208,14 +213,19 @@ def _unchanged_since_last_read(
     resolved: Path,
     offset: int,
     read_stat: os.stat_result,
+    content_sha256: str,
 ) -> bool:
     """True when this session already holds exactly these bytes in context.
 
     Only a from-the-start read can be stubbed (``offset == 1``) and only off a
     license — and a license exists only for a COMPLETE prior read, so a
     truncated or ranged first read never stubs. The revision comes from the
-    descriptor whose bytes were just read, so the comparison describes exactly
-    that content.
+    descriptor whose bytes were just read. The SHA-256 of those bytes is the
+    authority: a ``touch`` must not hide a changed file, and an equal
+    ``mtime:size`` must not hide changed CONTENT. The hash is already computed
+    from the bytes this call read, so comparing it is not an extra disk pass;
+    ``mtime:size`` only serves as the fallback for legacy licenses that have
+    no hash stored.
     """
     if offset != 1 or not session_id:
         return False
@@ -225,6 +235,12 @@ def _unchanged_since_last_read(
         # content is not something it read (and a caller asking to read a file
         # it just wrote gets the content, not a pointer).
         return False
+    if license_entry.content_sha256:
+        # A real hash beats `mtime:size`: a same-length rewrite can keep both
+        # the mtime and the size while changing every byte.
+        return bool(content_sha256) and license_entry.content_sha256 == content_sha256
+    # Legacy license (or one earned by an in-place edit): no hash to compare,
+    # so the old revision check is all the evidence we have.
     return license_entry.revision == revision_id(read_stat)
 
 
@@ -520,6 +536,37 @@ class ReadFileTool(BaseTool):
             )
         return content
 
+    def _directory_listing(self, directory: Path, root: Path) -> str:
+        """Return a bounded listing for a directory path.
+
+        Directories sort first, then files, both case-insensitively; each
+        directory name keeps a trailing ``/`` the model can recognize. The cap
+        keeps one huge checkout from flooding the context — ``truncated`` says
+        the rest exists.
+        """
+        try:
+            entries = sorted(
+                directory.iterdir(), key=lambda entry: (not entry.is_dir(), entry.name.lower())
+            )
+        except OSError as exc:
+            return json.dumps(
+                {"error": f"Cannot list directory: {safe_error_detail(exc)}"}, ensure_ascii=False
+            )
+        names = [
+            f"{entry.name}/" if entry.is_dir() else entry.name
+            for entry in entries[:_DIRECTORY_LIST_LIMIT]
+        ]
+        return json.dumps(
+            {
+                "path": display_path(directory, root),
+                "type": "directory",
+                "entries": names,
+                "count": len(entries),
+                "truncated": len(entries) > _DIRECTORY_LIST_LIMIT,
+            },
+            ensure_ascii=False,
+        )
+
     def _core(
         self,
         file_path: str,
@@ -540,10 +587,10 @@ class ReadFileTool(BaseTool):
                 {"error": f"File not found: {display_path(resolved, root)}"}, ensure_ascii=False
             )
         if resolved.is_dir():
-            return json.dumps(
-                {"error": f"Path is a directory: {display_path(resolved, root)}"},
-                ensure_ascii=False,
-            )
+            # A directory read answers with its listing instead of a bare error:
+            # the model asked for the path and a "Path is a directory" refusal
+            # only costs another tool turn (``ls`` / ``find``).
+            return self._directory_listing(resolved, root)
 
         suffix = resolved.suffix.lower()
         if suffix == ".pdf" or suffix in IMAGE_EXTENSIONS:
@@ -920,7 +967,11 @@ class ReadFileTool(BaseTool):
         offset = max(1, min(offset, total_lines + 1))
         limit = max(1, min(limit, _READ_MAX_LIMIT))
 
-        if _unchanged_since_last_read(session_id, resolved, offset, read_stat):
+        # Hash the bytes actually read (not a re-encode of ``raw``): the
+        # comparison in `_unchanged_since_last_read` must describe the same
+        # content regardless of the file's codec (UTF-8 vs UTF-16 BOM).
+        content_sha256 = hashlib.sha256(data).hexdigest()
+        if _unchanged_since_last_read(session_id, resolved, offset, read_stat, content_sha256):
             return json.dumps(
                 {
                     "content": _UNCHANGED_STUB,
@@ -952,7 +1003,14 @@ class ReadFileTool(BaseTool):
             # The whole file is in this response: license an overwrite of this
             # revision (a partial read licenses nothing). The codec rides along,
             # so a later write keeps the file's own encoding.
-            note_read(session_id, resolved, revision_id(read_stat), encoding=encoding)
+            note_read(
+                session_id,
+                resolved,
+                revision_id(read_stat),
+                encoding=encoding,
+                content_sha256=content_sha256,
+                read_at=time.time(),
+            )
 
         target_tokens, _ = _page_budget_limits()
         result: dict[str, object] = {

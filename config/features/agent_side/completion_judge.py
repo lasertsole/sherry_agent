@@ -1,23 +1,26 @@
 """Subagent completion-judge / goal-loop configuration.
 
-The completion judge is an auxiliary-LLM discriminator that reviews a spawned
-subagent's latest response against its task and returns DONE / CONTINUE. A
-CONTINUE verdict injects the judge's continuation prompt and the subagent runs
-another turn (goal loop) up to ``goal_max_turns`` turns. It is fail-open: an
-unreachable judge degrades to DONE, so it can never trap a subagent in the loop.
+The completion judge combines deterministic handoff fact checks with an
+auxiliary-LLM semantic verdict. Hard factual contradictions yield FAILED with
+feedback before the LLM is called; otherwise the judge returns DONE, CONTINUE
+or DRIFTED. A CONTINUE or DRIFTED verdict injects the judge's guidance and the
+subagent runs another turn (goal loop) up to ``goal_max_turns`` turns. A model
+or parse failure is fail-open to DONE, so a judge outage cannot trap a child in
+the loop.
 
-``enabled`` is the master switch: with it
-off, neither the goal loop nor a single judge call happens, whatever
-``goal_max_turns`` a caller passes — ``goal_max_turns=1`` was the old implicit
-workaround and a caller could raise it back on.
+``enabled`` is the master switch: with it off, neither the goal loop nor a
+single judge call happens, whatever ``goal_max_turns`` a caller passes —
+``goal_max_turns=1`` was the old implicit workaround and a caller could raise
+it back on.
 
 One judge call is skipped even while enabled: a first turn that produced a
-result AND left at least one passing, non-stale evidence row in the child's
-ledger. The judge could only restate what the ledger already proves, so a
-simple spawn ("read this file") no longer pays a judge call for it.
+result AND left the deterministic verification with no hard contradictions and
+at least one success-path evidence check. The judge could only restate what
+those checks already prove, so a simple spawn ("read this file") no longer pays
+for it.
 """
 
-from typing import TypedDict
+from typing import Literal, TypedDict
 
 
 class CompletionJudgeConfig(TypedDict):
@@ -29,8 +32,24 @@ class CompletionJudgeConfig(TypedDict):
     goal_max_turns: int
     """Goal-loop turn budget (including the first turn) before it is exhausted."""
 
+    fact_check: bool
+    """Whether handoff claims are verified against shadow git and trajectory."""
+
+    max_retries: int
+    """Maximum FAILED verdicts retried by TaskFlow resume."""
+
+    max_result_chars: int
+    """Result-text limit handed to the judge prompt."""
+
+    on_judge_error: Literal["block", "pass"]
+    """How resume treats a judge outage: block (safe default) or pass (legacy)."""
+
 
 COMPLETION_JUDGE: CompletionJudgeConfig = {
     "enabled": True,
     "goal_max_turns": 5,
+    "fact_check": True,
+    "max_retries": 2,
+    "max_result_chars": 8000,
+    "on_judge_error": "block",
 }

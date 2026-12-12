@@ -12,7 +12,7 @@ no functional gain. New callers should construct the request directly.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from typing import Any, Literal
 
 __all__ = ["SpawnRequest"]
@@ -70,6 +70,11 @@ class SpawnRequest:
     iteration_budget: int | None = None
     max_output_tokens_override: int | None = None
     context_window_override: int | None = None
+    #: Directories this child may write (relative to the project root or
+    #: absolute). Frozen onto the run record at spawn; empty = inherit the
+    #: requester's scope (backward compat). Writes outside are rejected before
+    #: they reach the filesystem. A descendant may only narrow this set.
+    writable_dirs: list[str] = field(default_factory=list)
 
     @classmethod
     def from_legacy(cls, **kwargs: Any) -> SpawnRequest:

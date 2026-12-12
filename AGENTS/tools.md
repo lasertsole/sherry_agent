@@ -500,7 +500,7 @@ The tool name is `path`; the tool set is `scope=code_intel` and never joins
 `CODE_INTEL_ROLES` (`agent/tools/subagent/types/functional_role.py`) is the
 single source of the tool face and its prompt section: **researcher, librarian,
 executor and general** get the tree-sitter suite plus the nine LSP tools
-(`lsp_hover` is the addition); reviewer and the main agent do not. The four share ONE injected set — the role
+(`lsp_hover` is the addition); the main agent does not. The four share ONE injected set — the role
 branch is prompt-only: `CODE_INTEL_WRITE_ROLES` (executor/general) may pass
 `dry_run=false` / `write=true` to apply a rename or formatting edit, while the
 read-only roles are told to stay in preview mode (the tool defaults remain
@@ -619,7 +619,7 @@ target `SKILL.md` directly.
   while a symlink resolving back inside — or a symlinked root itself — stays
   allowed.
 - `roles` is ORTHOGONAL: a list of functional-role names (general / researcher /
-  executor / reviewer / librarian). Absent = every role (the backward-compatible
+  executor / librarian). Absent = every role (the backward-compatible
   default); present = only the listed roles may see the skill.
   `skill_manage._validate_frontmatter` refuses a non-list value or an unknown
   role name; the loader's all-invalid fallback reads as absent (fail-open
@@ -634,8 +634,8 @@ target `SKILL.md` directly.
   the same filter. `agent.tools.pub_base.skill_utils.skill_visible_to` and the
   loader's duplicated `_skill_visible_to` are kept in lockstep.
 - Builtins tagged today: `multimodal_rag` and `llm_wiki`
-  (`[general, researcher, reviewer, librarian]` — every role except the
-  executor), `bugfix-contract` (`[executor, reviewer]`). The multimedia chain
+  (`[general, researcher, librarian]` — every role except the executor),
+  `bugfix-contract` (`[executor]`). The multimedia chain
   and `code_wiki` stay untagged (all-visible) on purpose. The skill-review
   prompt tells new skills to declare `roles` when the procedure is role-specific.
 - `scope` is assigned DELIBERATELY by that same review prompt: omitted by

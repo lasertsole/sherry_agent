@@ -90,7 +90,7 @@
     // Per-turn model-call ceilings for the main agent and its subagents.
     // A child role's own (lower) limit still wins; this value is a cap.
     "iteration_budget_main": 180,
-    "iteration_budget_sub": 90
+    "iteration_budget_sub": 120
   },
 
   // LangSmith tracing lives in .network now (LANGSMITH_* keys): it is network-service

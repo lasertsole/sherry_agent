@@ -411,7 +411,7 @@ describe('SessionPresetButton', () => {
     await flushPromises();
 
     expect(bridge.readSystemPromptTemplate).toHaveBeenLastCalledWith('en');
-    // And the panel's own labels follow the locale (the viewer's tab is 预设角色, "Presets & Role").
+    // And the panel's own labels follow the locale (the viewer's tab is Preset Roles, "Presets & Role").
     expect(wrapper.get('[data-test="session-preset-panel"]').text()).toContain('Presets & Role');
   });
 });

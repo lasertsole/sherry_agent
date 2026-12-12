@@ -62,6 +62,15 @@ def test_package_dependency_graph_is_acyclic():
         _walk(module)
 
 
+def test_child_profile_has_no_todo_reminder_or_continuation():
+    """The todo live view is a main-agent contract; children keep only their own todo tool."""
+    specs = importlib.import_module("agent.middlewares.specs")
+    child_names = {spec.name for spec in specs.MIDDLEWARE_SPECS if spec.child is not None}
+    assert "DynamicReminderMiddleware" not in child_names
+    assert "PlanContinuationEnforcer" not in child_names
+    assert "Summarization" in child_names
+
+
 def test_composition_root_reexports_moved_surface():
     core = importlib.import_module("agent.middlewares.summarization.core")
     for name in (

@@ -149,7 +149,7 @@ middleware = [
             ("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO)),
         ],
     ),
-    IterationBudget(执行者 ? 90 : 60),
+    IterationBudget(执行者 ? 120 : 90),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
     MediaBudgetProjectionMiddleware(),
@@ -280,7 +280,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/iteration_budget/core.py` · **类：** `IterationBudget(AgentMiddleware)`
 **钩子：** `before_agent` / `abefore_agent`、`wrap_model_call` / `awrap_model_call`
 
-对**一个回合内模型调用次数**的硬上限。一次工具调用对只计 1 次：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。构造函数：`__init__(max_iterations: int = 50)`；主 Agent 注册 `IterationBudget(180)`，执行者（executor）注册 `IterationBudget(90)`，其他 worker Agent 注册 `IterationBudget(60)`。
+对**一个回合内模型调用次数**的硬上限。一次工具调用对只计 1 次：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。构造函数：`__init__(max_iterations: int = 50, *, floor: int = 1)`；主 Agent 注册 `IterationBudget(180, floor=180)`，执行者（executor）注册 `IterationBudget(120, floor=90)`，其他 worker Agent 注册 `IterationBudget(90, floor=90)`。
 
 - `before_agent` 在 `state_register_mem` 中重置计数器：`iteration_budget = max_iterations`、`iteration_budget_used = 0`。
 - `wrap_model_call` 每次模型调用消耗 1；预算耗尽时直接返回终止 `AIMessage`，**不再调用模型**。
@@ -605,12 +605,12 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 - **不再持久化：** 压缩路径不向 MesMemory 写任何内容。消息持久化在每个模型边界由 `MessagePersistenceMiddleware` 完成；原先 `compaction_persistence.py` 的被丢弃前缀落库及其 `_persist_discarded_messages_sync` / `_apersist_discarded_messages` 调用点均已删除。
 - **压缩时记忆复盘：** `schedule_memory_review`（`summarization/background_reviews.py`）每次压缩只派发**记忆复盘**，交给它的是**即将被丢弃**的那段——要留的事实正在那里。默认 `cache_warm` 模式下 `_execute_memory_review` 把这段**原文**发在"本轮刚用过的"模型配置上（`_build_session_model`：会话的模型覆盖与思考变体，或环境默认），并复刻会话自己的系统提示词与工具面。压缩切点是**前缀切点**，因此 `[工具][系统提示词][被丢弃消息][复盘指令]` 恰好复现主模型刚服务过的请求前缀——提供商从前缀缓存作答，复盘读到真实原文、只按缓存读价付费，唯一的新增输入就是那条指令。`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` 则先折叠（`digest_history`：最近 24 条原文、更早的每条一行截断），供缓存不友好或复盘窗口较小的部署使用。两道防爆仍然成立：复盘恰好运行在上下文最满时——它只拿被丢弃段（绝不拿整段对话），且绝不阻塞本轮。它以 fire-and-forget 任务在 BACKGROUND_REVIEW 车道上运行；评审锁被持有时压缩完全跳过派发。技能评审不在这条路径上（改为计划完成时 fork，见下）。
 
-**后台评审子 Agent**（`summarization/background_reviews.py`，由压缩管线调度）：独立的 `create_agent` 实例，两条通道各有不同的触发点、模型与工具屏障：
+**后台评审子 Agent**（`agent/fork.py`，由压缩管线调度）：全部由同一个 `build_fork_agent` 构建、由 `fork_agent` 在 BACKGROUND_REVIEW lane 中运行；两条通道各有不同的触发点、模型与工具屏障：
 
-- `_MEMORY_REVIEW_PROMPT`（记忆复盘）：由压缩管线触发，跑在**按本轮配置重建的主模型**上（`_build_session_model`，即上面的 cache_warm 接缝），工具面为会话的完整面；其图携带 `[_BackgroundReviewLimitTool(), ToolCallNormalize(), ToolGuardrails(), IterationBudget(90)]`，`_BackgroundReviewLimitTool` 拒绝一切元数据缺少 `background_review: true` 的工具，因此复盘**只能执行**带标记的那组（`memory`、`question`、计划模式）。完整工具面是为了前缀缓存一致，门控才是执行屏障。技能三件套**刻意不打标记**——复盘不可能做技能评审。
-- `_SKILL_REVIEW_PROMPT`（技能评审）：由**计划完成**钩子触发（`PlanContinuationEnforcer.aafter_agent` → `maybe_trigger_skill_review`），用**辅助模型**（`_create_skill_review_agent`，`temperature=0`），**不带对话**。工具面只绑定 `skill_list` / `skill_view` / `skill_manage`；knowledge 与 memory 不在其中。它先快照 `skills/auto`，运行评审，再由运行时 judge（`skill_review.judge_skill_update`）检查 grounded / reusable / trigger / quality；失败会恢复快照并带反馈重试，耗尽后记录失败标记且不推进成功指纹。不写 knowledge、不写 FACTS；`handoff-tree.json` 保留为原始审计文件。
+- `_MEMORY_REVIEW_PROMPT`（记忆复盘）：由压缩管线触发，跑在**按本轮配置重建的主模型**上（`_build_session_model`，即上面的 cache_warm 接缝），工具面为会话的完整面；其图携带 `[ForkToolGate(), ToolCallNormalize(), ToolGuardrails(), IterationBudget(90)]`，`ForkToolGate` 拒绝一切元数据缺少 `background_review: true` 的工具，因此复盘**只能执行**带标记的那组（`memory`、`question`、计划模式）。完整工具面是为了前缀缓存一致，门控才是执行屏障。技能三件套**刻意不打标记**——复盘不可能做技能评审。
+- `_SKILL_REVIEW_PROMPT`（技能评审）：由**计划完成**钩子触发（`PlanContinuationEnforcer.aafter_agent` → `maybe_trigger_skill_review`），用**辅助模型**（在 `build_auxiliary_llm(temperature=0)` 上的轻 fork），**不带对话**。工具面只绑定 `skill_list` / `skill_view` / `skill_manage`；knowledge 与 memory 不在其中。它先快照 `skills/auto`，运行评审，再由运行时 judge（`skill_review.judge_skill_update`）检查 grounded / reusable / trigger / quality；失败会恢复快照并带反馈重试，耗尽后记录失败标记且不推进成功指纹。不写 knowledge、不写 FACTS；`handoff-tree.json` 保留为原始审计文件。
 - **技能评审去重：** `_detect_todo_all_complete` 在全部 todo 为 `completed`/`cancelled` 且计划的**快照指纹**（`_plan_snapshot_hash`：id + content + status + plan_ref）与上次**成功**评审后存于 `skill_review_snapshot_hash` 的指纹不同时触发——因此就地修改已完成的 todo 会重新评审、计划未变则跳过、失败的一轮会在下次完成轮重试。前置门控：`BACKGROUND_REVIEW_CONFIG["skill_review_enabled"]`、`skill_review_lock`、以及必须有运行中的事件循环。
-- **压缩后待办更新：** 当 `compression_todo_update_enabled`（默认开启）且本次压缩确实丢弃了消息时，异步路径会 fire-and-forget 一个专用后台评审 agent（`_COMPRESSION_TODO_PROMPT`）：其图运行在派生会话键（`<id>::compression-todo`，因此 `IterationBudget` / `ToolGuardrails` 状态绝不会碰到主会话）下，工具集只有一个带 metadata 标记的 `todo` 垫片（`todo_update: True`，经 `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")` 放行）且绑定主会话。它根据被丢弃的对话片段核对会话待办列表——把实际完成的条目标为 `completed` / `cancelled`，把有据可查的新工作加为 `pending`，并用 `todo` 写回**完整**列表。它绝不阻塞或影响压缩；每会话 `compression_todo_update_lock` 防重入，同步路径仅在已有事件循环时调度。
+- **压缩后待办更新：** 当 `compression_todo_update_enabled`（默认开启）且本次压缩确实丢弃了消息时，异步路径会 fire-and-forget 一个专用后台评审 agent（`_COMPRESSION_TODO_PROMPT`）：其图运行在派生会话键（`<id>::compression-todo`，因此 `IterationBudget` / `ToolGuardrails` 状态绝不会碰到主会话）下，工具集只有一个带 metadata 标记的 `todo` 垫片（`todo_update: True`，经 `ForkToolGate(allowed_metadata_key="todo_update")` 放行）且绑定主会话。它根据被丢弃的对话片段核对会话待办列表——把实际完成的条目标为 `completed` / `cancelled`，把有据可查的新工作加为 `pending`，并用 `todo` 写回**完整**列表。它绝不阻塞或影响压缩；每会话 `compression_todo_update_lock` 防重入，同步路径仅在已有事件循环时调度。
 
 ▶️ 完整文档：[wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
@@ -818,7 +818,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
 
 | 模块                      | 旋钮                                                                                                                                                                                                            |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iteration_budget.py`     | `main_agent_max_iterations=180`、`executor_max_iterations=90`、`worker_max_iterations=60`、`default_max_iterations=50`                                                                                           |
+| `iteration_budget.py`     | `main_agent_max_iterations=180`、`executor_max_iterations=120`、`worker_max_iterations=90`、`default_max_iterations=50`                                                                                         |
 | `media_pipeline.py`       | `main_llm_native_multimodal="auto"`（`"true"` / `"false"` / `"auto"`；其它值走 fail-safe 技能路径）、`main_llm_silent_degradation_detection=True`、`max_media_bytes=20 MiB`、`multimodal_temp_retention_days=7` |
 | `summarization.py`        | `compression_trigger_ratio=0.80`，以及 `Summarization` 与 `summarization/background_reviews.py` 读取的保留/尝试/冷却/阈值常量                                                                                               |
 | `tool_result_eviction.py` | `enabled=True`、`evict_threshold_chars=20 000`、预览头尾各 5 行、`human_evict_enabled=True`、`human_evict_threshold_chars=200 000`                                                                              |
@@ -876,7 +876,7 @@ agent = create_agent(
 
 | 中间件                     | 参数                              | 默认值                                                                                        | 实际注册值                                              |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `IterationBudget`          | `max_iterations`                  | `50`                                                                                          | `90`（主）/ `60`（worker）                              |
+| `IterationBudget`          | `max_iterations`, `floor`          | `50`, `1`                                                                                    | `180`（主，floor `180`）/ `120`（executor，floor `90`）/ `90`（worker，floor `90`） |
 | `Summarization`            | `need_update_system_prompt`       | `False`                                                                                       | `True`（主）                                            |
 | `Summarization`            | `model`                           | 必填                                                                                          | `auxiliary_llm`                                         |
 | `Summarization`            | `main_llm_context_window`         | 必填                                                                                          | `main_llm_max_tokens`                                   |

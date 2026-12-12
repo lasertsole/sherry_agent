@@ -14,6 +14,7 @@ from agent.middlewares.reminder_catalog import sources
 from agent.middlewares.reminder_catalog.core import (
     ReminderChannel,
     ReminderSource,
+    always_active,
     clear_session,
     resolve_injections,
 )
@@ -181,6 +182,7 @@ def test_a_callable_cooldown_is_evaluated_per_turn(monkeypatch):
         source_id="dynamic",
         channel=ReminderChannel.CURRENT_TURN,
         builder=lambda _sid, state: state["text"],
+        is_active=always_active,
         cooldown_turns=lambda _sid, state: state["cooldown"],
     )
     monkeypatch.setattr(core_mod, "_SOURCES", {"dynamic": source})
@@ -215,6 +217,7 @@ def test_a_broken_cooldown_resolver_does_not_suppress_the_source(monkeypatch):
         source_id="broken-cooldown",
         channel=ReminderChannel.CURRENT_TURN,
         builder=lambda _sid, _state: "X",
+        is_active=always_active,
         cooldown_turns=_boom,
     )
     monkeypatch.setattr(core_mod, "_SOURCES", {"broken-cooldown": source})

@@ -18,6 +18,14 @@ from config.path import resolve_default_project_dir
 from runtime.session.project_dir import current_project_dir
 from runtime.session.state_keys import StateKey
 
+#: Actionable refusal shared by write_file / patch_file / terminal when a write
+#: escapes the calling subagent's frozen ``writable_dirs`` scope.
+WRITABLE_DIRS_HINT = (
+    "You can only modify files within these directories. If you need to write "
+    "outside this scope, tell the parent agent so it can spawn a separate child "
+    "with the needed access."
+)
+
 
 class PathOutOfBoundsError(ValueError):
     """Raised when a resolved path escapes ROOT_DIR.
@@ -39,7 +47,8 @@ def _reject_traversal_input(file_path: str) -> None:
 
     Rejects ``~``-prefixed input and any ``..`` path *component*. Component
     matching (``Path(...).parts``) is deliberate: a substring test would
-    false-positive on legitimate names such as ``foo..bar`` or ``配置..md``.
+    false-positive on legitimate names such as ``foo..bar`` or a CJK filename
+    containing ``..``.
     The reference applies its ``~`` test to a slash-prefixed virtual path, so
     that branch is dead code there; here it runs on the raw input instead.
     """
@@ -316,7 +325,7 @@ _ALLOWLIST_KEY = StateKey.EXTERNAL_PATH_ALLOWLIST
 def _extract_session_id(run_manager) -> str:
     """Session id from a tool's run manager (empty when unavailable).
 
-    Thin façade over the shared resolver (``tool_utils.extract_session_id``):
+    Thin facade over the shared resolver (``tool_utils.extract_session_id``):
     callers must treat empty as fail-closed (no HITL approval possible).
     """
     from .tool_utils import extract_session_id
@@ -861,3 +870,106 @@ def resolve_external_path(
 
     # 6. Main session — trigger HITL interrupt
     return _external_access_hitl(resolved, project_root, session_id, action_desc)
+
+
+# ── Subagent writable_dirs scope ────────────────────────────────────
+#
+# A subagent's spawn request freezes a list of writable directories onto its
+# run record. Every write path resolves the caller's session to that record and
+# checks the target before touching the filesystem. These helpers are shared by
+# validation.py (subset admission), write_file / patch_file and terminal. The
+# tools never accept a writable_dirs argument from the model: the scope comes
+# only from the run record, so a child cannot widen its own boundary by passing
+# an empty list.
+
+
+def normalize_writable_dir(d: str, project_root: Path) -> Path:
+    """Resolve a writable_dirs entry to a normalized absolute path."""
+    p = Path(d).expanduser()
+    if p.is_absolute():
+        return p.resolve()
+    return (project_root / p).resolve()
+
+
+def is_writable_subpath(child: Path, parent: Path) -> bool:
+    """True when *child* is inside *parent* (or equal), both already resolved."""
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def session_writable_dirs(session_id: str | None) -> list[str]:
+    """The frozen writable_dirs for a session, or ``[]`` when unrestricted.
+
+    Main-agent sessions have no run record → no application-level write scope
+    (existing path HITL still applies). Lookup is fail-open: a broken/absent
+    registry must never block a tool from working.
+    """
+    if not session_id:
+        return []
+    try:
+        from agent.tools.subagent.registry import get_run_by_child_session_key
+
+        run = get_run_by_child_session_key(session_id)
+        if run is None:
+            return []
+        dirs = getattr(run, "writable_dirs", None) or []
+        return list(dirs)
+    except Exception:  # noqa: BLE001 - fail-open
+        return []
+
+
+def check_writable_dir(
+    resolved: Path,
+    session_id: str | None,
+    action_desc: str = "write file",
+) -> None:
+    """Reject a resolved write target outside the caller's writable_dirs.
+
+    Raises :class:`ToolException` with an actionable message so the calling
+    agent can adjust (ask the parent to spawn a child with the needed scope).
+    Empty scope (main agent / legacy child) is unrestricted for backward
+    compatibility. This is the application-level complement to the OS sandbox:
+    it also applies when the sandbox is off.
+    """
+    from langchain_core.tools import ToolException
+
+    writable_dirs = session_writable_dirs(session_id)
+    if not writable_dirs:
+        return
+    try:
+        project_root = current_project_dir(session_id)
+    except Exception:  # noqa: BLE001 - no root means no meaningful scope check
+        return
+    resolved = resolved.resolve()
+    for entry in writable_dirs:
+        if is_writable_subpath(resolved, normalize_writable_dir(entry, project_root)):
+            return
+    shown = ", ".join(str(d) for d in writable_dirs)
+    raise ToolException(
+        f"Write rejected: '{resolved}' is outside your writable directories ({shown}). "
+        f"{WRITABLE_DIRS_HINT}"
+    )
+
+
+def add_writable_dirs_allowlist(dirs: list[str], session_id: str) -> None:
+    """Record operator-approved external writable_dirs in the session allowlist.
+
+    Called after HITL approval at the first spawn layer so the child inherits
+    the approval through the existing ``resolve_external_path`` gate
+    (``_check_allowlist`` consults the requester session too). Directory mode
+    covers the directory and every descendant. Fail-open: a state failure must
+    never block the spawn after the operator already said yes.
+    """
+    if not dirs or not session_id:
+        return
+    try:
+        for entry in dirs:
+            resolved = Path(entry).expanduser()
+            if not resolved.is_absolute():
+                continue
+            _add_to_allowlist(resolved.resolve(), session_id, mode="dir")
+    except Exception:  # noqa: BLE001 - approval already granted; never re-block
+        logger.warning("failed to record writable_dirs allowlist for {}", session_id, exc_info=True)

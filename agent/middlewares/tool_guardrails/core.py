@@ -28,6 +28,27 @@ from agent.tools.pub_base.high_risk_gate import (
 )
 
 
+def _record_guardrail_event(
+    session_id: str, action: GuardrailAction, tool_name: str, reason: str
+) -> None:
+    """Fail-open trace of one guardrail decision (trajectory + counter key)."""
+    if action == GuardrailAction.ALLOW:
+        return
+    try:
+        from agent.trajectory_events import record_trajectory_event
+
+        record_trajectory_event(
+            session_id,
+            "guardrail",
+            {"action": action.value, "tool_name": tool_name, "reason": reason},
+        )
+        key = f"_guardrail_{action.value}_{tool_name}"
+        current = int(state_register_mem.get_state(session_id, key, 0) or 0)
+        state_register_mem.set_state(session_id, key, current + 1)
+    except Exception:  # noqa: BLE001 - observability must not change the decision
+        logger.debug("guardrail event trace failed (fail-open)", exc_info=True)
+
+
 class GuardrailAction(StrEnum):
     ALLOW = "allow"
     WARN = "warn"
@@ -856,6 +877,9 @@ class ToolGuardrails(AgentMiddleware):
         )
         self._save_state(session_id, gs)
 
+        reason = gs.last_pathology[0] if gs.last_pathology is not None else "repetition"
+        _record_guardrail_event(session_id, action, tool_name, reason)
+
         if action == GuardrailAction.HALT:
             logger.error("ToolGuardrails HALT: session={} tool={}", session_id, tool_name)
             if gs.recovery_mode:
@@ -973,6 +997,7 @@ class ToolGuardrails(AgentMiddleware):
         gs = self._get_state(session_id)
 
         if gs.halt_decision is not None:
+            _record_guardrail_event(session_id, GuardrailAction.HALT, tool_name, "previous halt")
             return ToolMessage(
                 content=self._halt_message(tool_name, "previous halt"),
                 tool_call_id=request.tool_call.get("id", ""),
@@ -983,6 +1008,9 @@ class ToolGuardrails(AgentMiddleware):
         if gs.blocked_signatures:
             args_digest = args_hash(request.tool_call.get("args", {}) or {})
             if signature(tool_name, args_digest) in gs.blocked_signatures:
+                _record_guardrail_event(
+                    session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
+                )
                 return ToolMessage(
                     content=self._block_message(tool_name, "repeated identical call", 0, 0),
                     tool_call_id=request.tool_call.get("id", ""),
@@ -1006,12 +1034,18 @@ class ToolGuardrails(AgentMiddleware):
             gs.blocked_tool_repeats[tool_name] = repeats
             if repeats >= self.config.blocked_tool_halt_after:
                 gs.halt_decision = GuardrailAction.HALT
+                _record_guardrail_event(
+                    session_id, GuardrailAction.HALT, tool_name, "repeated calls to a blocked tool"
+                )
                 return ToolMessage(
                     content=self._halt_message(tool_name, "repeated calls to a blocked tool"),
                     tool_call_id=request.tool_call.get("id", ""),
                     name=tool_name,
                     status="error",
                 )
+            _record_guardrail_event(
+                session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
+            )
             return ToolMessage(
                 content=self._block_message(tool_name, "previously blocked", 0, 0),
                 tool_call_id=request.tool_call.get("id", ""),

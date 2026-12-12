@@ -65,7 +65,7 @@ blocked ──(의존 충족)──▶ ready ──(디스패치)──▶ dispa
 
 | 상태 | 의미 | 설정 주체 |
 | :--- | :--- | :--- |
-| `blocked` | 자식이 진행할 수 없음: 최소 하나의 `depends_on`이 `done`이 아님(자식 생성 없음), **또는** 결과가 증명되지 않음(`step_outcome="blocked"` / StepJudge BLOCK). 하류는 blocked 유지 | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
+| `blocked` | 자식이 진행할 수 없음: 최소 하나의 `depends_on`이 `done`이 아님(자식 생성 없음), **또는** 결과가 증명되지 않음(`step_outcome="blocked"` / CompletionJudge `failed` 판정). 하류는 blocked 유지 | `taskflow(action="run_task")` / `taskflow(action="resume")` / `taskflow(action="update_steps")` |
 | `ready` | 모든 의존이 충족되어 디스패치 대기 | 등록 시, 또는 재개 후 `unlock_dependents` |
 | `dispatched` | 분리된 자식 세션이 생성됨; `child_session_key`와 `dispatched_at` 기록 | `taskflow(action="run_task")` / `taskflow(action="dispatch")` |
 | `done` | `taskflow(action="resume")`가 결과를 주입함 | `taskflow(action="resume")` |
@@ -90,7 +90,7 @@ blocked ──(의존 충족)──▶ ready ──(디스패치)──▶ dispa
 | `taskflow(action="dispatch")` | 여러 준비된 단계를 전부 아니면 전무로 일괄 디스패치 |
 | `taskflow(action="update_steps")` | 단계 목록 전체 교체(추가/삭제/재정렬/task·depends_on 재작성; dispatched/done 안전 규칙; 고아 child 경고) |
 | `taskflow(action="wait_all")` | flow 범위 유계 폴링으로 디스패치된 단계의 정착을 대기(정책 단계 자동 재시도) |
-| `taskflow(action="resume")` | 자식 결과를 멱등하게 주입하고 후속 단계를 언락하며 토큰을 집계(실패 인식 재시도 + 단계 판정기) |
+| `taskflow(action="resume")` | 자식 결과를 멱등하게 주입하고 후속 단계를 언락하며 토큰을 집계(실패 인식 재시도 + CompletionJudge 판정) |
 | `taskflow(action="set_waiting")` | 이유와 함께 flow를 `waiting`으로 파킹 |
 | `taskflow_inspect(action="summary")` | 읽기 전용 재조회(충돌 후 재조회에도 사용) |
 | `taskflow_inspect(action="progress")` | 사람이 읽을 수 있는 진행/완료 보고서 |
@@ -120,7 +120,7 @@ async def taskflow_run_task(
 
 단계는 `taskflow(action="run_task")`에서 `aggregate_deps=true`를 지정(단계의 `aggregate_deps` 필드로 저장)해 의존성 결과 집계를 켤 수 있습니다. 디스패치 시 `_shared.build_task_with_dep_results(step, steps, results)`가 작업 텍스트 뒤에 `## Upstream Results` 블록을 덧붙입니다. `depends_on` 순서로 의존성마다 `### <dep_id>` 섹션을 만들고, 의존성의 `child_session_key`를 flow의 `{child_session_key, result, result_hash}` 레코드와 대조해 결과를 찾습니다. 기록된 결과가 없는 의존성은 예외 대신 `no result recorded` 자리표시자를 넣습니다.
 
-이 플래그는 **옵트인**입니다. 지정하지 않으면 디스패치되는 작업은 기존 일반 텍스트와 바이트 단위로 동일하며, 저장된 `step["task"]`는 절대 재작성되지 않습니다. 모든 재디스패치 경로가 안정적인 의존성 결과에서 집계를 다시 도출하므로, 배치 디스패치·StepJudge 재시도·재시도 정책 경로(`taskflow(action="resume")` + `taskflow(action="wait_all")`)가 모두 같은 집계 텍스트를 재현합니다.
+이 플래그는 **옵트인**입니다. 지정하지 않으면 디스패치되는 작업은 기존 일반 텍스트와 바이트 단위로 동일하며, 저장된 `step["task"]`는 절대 재작성되지 않습니다. 모든 재디스패치 경로가 안정적인 의존성 결과에서 집계를 다시 도출하므로, 배치 디스패치·CompletionJudge의 `failed` 재시도·재시도 정책 경로(`taskflow(action="resume")` + `taskflow(action="wait_all")`)가 모두 같은 집계 텍스트를 재현합니다.
 
 ### 업데이트 — `taskflow(action="update_steps")` 전체 교체
 
@@ -281,7 +281,7 @@ async def taskflow_run_task(
 ) -> str
 ```
 
-`taskflow(action="run_task")`는 공백을 제거한 뒤 비어 있지 않은 `validation_criteria`를 단계에 저장합니다(`blocked`와 `dispatched` 두 쓰기 경로 모두). 재개 시점에 기준을 가진 단계는 보조 LLM 스텝 판정기(`agent/tools/taskflow/step_judge.py`, `pass` / `retry` / `block`, 페일오픈)가 심사합니다. 게이트 스택 전체——실패 분류기, Tier 1 스키마 게이트, 판정기의 예산과 증거 인식 프롬프트, `step_outcome` 우선순위, 그리고 `done`이 실제로 뜻하는 것——는 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
+`taskflow(action="run_task")`는 공백을 제거한 뒤 비어 있지 않은 `validation_criteria`를 단계에 저장합니다(`blocked`와 `dispatched` 두 쓰기 경로 모두). 재개 시점에 기준을 가진 단계는 CompletionJudge 판정을 소비합니다(`run.completion.judge_verdict` / `judge_feedback`): `done`은 통과, `failed`는 `COMPLETION_JUDGE["max_retries"]`까지 재시도, 누락 / `continue` / `drifted`는 `COMPLETION_JUDGE["on_judge_error"]`를 따릅니다. 독립적인 단계 단위 LLM 판정기는 더 이상 없습니다. 게이트 스택 전체——실패 분류기, Tier 1 스키마 게이트, 결정적 `verify_step_evidence` 검사, `step_outcome` 우선순위, 그리고 `done`이 실제로 뜻하는 것——는 [판정 게이트](../gates/README.ko.md)에 정리되어 있습니다.
 
 
 ## 📊 진행 보고서
@@ -361,7 +361,7 @@ flow-2  | waiting | Wait for the upstream review              | 1/3   | agent:ma
 | **TodoList** | `session_id`가 테이블의 기본키 접두사 — 처음부터 세션 범위 | `agent/tools/todolist/registry/store_sqlite.py` |
 | **Knowledge (retired)** | The model-facing `knowledge` tool and `build_knowledge_tools` are no longer registered; only internal `KnowledgeStore` audit/repair reads and writes remain. | `agent/tools/todolist/knowledge/identity.py` |
 
-**서브에이전트 경계.** 남은 두 패밀리 모두 빌더(`build_taskflow_tools`, `build_todolist_tools`)가 `metadata["scope"] = "main_only"`를 부여합니다. `apply_tool_policy`(`agent/tools/subagent/spawn/inherited_tool_policy.py`)는 `main_only` 도구를 **가장 먼저 무조건** 제거합니다 — allow/deny 목록보다 앞서며 ORCHESTRATOR 해제로도 덮어쓸 수 없습니다 — 따라서 스폰된 자식 에이전트는 `taskflow_*`, `todo`/`todo`, `knowledge` 도구를 절대 받지 않습니다. 같은 태그 패턴은 이미 `memory`, `skill_manage`, `sessions_kill`, `sessions_steer`를 포괄했습니다. 실제 도구 세트 단언은 `tests/agent/tools/taskflow/test_taskflow_tools.py`, `_build_child_agent` 경계는 `tests/agent/tools/subagent/test_max_tokens_boost_wiring.py`가 고정합니다.
+**서브에이전트 경계.** TaskFlow는 여전히 `build_taskflow_tools`가 `metadata["scope"] = "main_only"`를 부여합니다. `apply_tool_policy`(`agent/tools/subagent/spawn/inherited_tool_policy.py`)는 `main_only` 도구를 **가장 먼저 무조건** 제거합니다 — allow/deny 목록보다 앞서며 ORCHESTRATOR 해제로도 덮어쓸 수 없습니다 — 따라서 스폰된 자식 에이전트는 `taskflow_*` 도구를 절대 받지 않습니다. `todo`는 이제 `build_todolist_tools`가 `scope=both`로 태그하므로 이 게이트를 통과하며, 역할 허용 목록에 이름이 있거나(또는 상속으로 얻는 `general`) 자식 자신의 세션에 기반한 todo 목록을 사용할 수 있습니다. `memory`, `skill_manage`, `sessions_kill`, `sessions_steer`는 여전히 `main_only`입니다. TaskFlow 단언은 `tests/agent/tools/taskflow/test_taskflow_tools.py`, `todo`의 정책 통과는 `tests/agent/tools/subagent/test_inherited_tool_policy.py`가 고정합니다.
 
 **세션 간 거부.** `taskflow(action="create")`에서 다른 세션이 사용 중인 `flow_id`와 충돌하면 존재만 알리고 리비전은 누출하지 않습니다; 다른 세션의 flow에 대한 변경은 알 수 없는 id와 같은 "not found" 텍스트를 반환합니다. 읽기/목록/업데이트/퍼지 경로는 `tests/agent/tools/taskflow/test_store_sqlite.py`, `test_taskflow_tools.py`, `test_dag_e2e.py`, `tests/server/service/test_session_cleanup_service.py`가 포괄합니다.
 

@@ -63,6 +63,12 @@ __all__ = [
     "shadow_store",
     "shadow_store_root",
     "take_snapshot",
+    # Worktree helpers live in agent.tools.pub_base.worktree (this module was
+    # already >1k lines); re-exported here so callers can import from either.
+    "worktree_add",
+    "worktree_remove",
+    "worktree_prune",
+    "worktree_orphan_dirs",
 ]
 
 _COMMIT_MSG_PREFIX = "sherry|"
@@ -1340,3 +1346,14 @@ class WorkspaceMemento:
         """Refuse a token minted for another workspace (fail closed, no git)."""
         if token.project_root != self._root:
             raise ValueError(f"snapshot token belongs to {token.project_root}, not {self._root}")
+
+
+# Re-export the worktree helpers defined in the sibling module. Kept here so
+# existing/future callers can use `from ...shadow_git import worktree_*` as the
+# design doc specifies, without growing this already-oversized module further.
+from agent.tools.pub_base.worktree import (  # noqa: E402
+    worktree_add as worktree_add,
+    worktree_orphan_dirs as worktree_orphan_dirs,
+    worktree_prune as worktree_prune,
+    worktree_remove as worktree_remove,
+)

@@ -6,8 +6,9 @@ Owns three behaviors the store does not:
   an unknown ``delegation`` collapses to ``self`` before persistence.
 * **Transition barrier** — a todo may only be marked ``completed`` once the
   work it points at is actually finished: a linked subagent run must no longer
-  be live, and a linked TaskFlow step must be ``done``. Plain todos (no links)
-  are never blocked.
+  be live, and a linked TaskFlow step must be ``done``. The SYSTEM verify todo
+  may additionally require a bounded read-only light fork when shadow git
+  reports changed paths. Plain todos (no links) are never blocked.
 * **Local action semantics** — patch/remove/reattach/add resolve a stable
   ``todo_id``, preserve reference fields, and turn a stale id into
   ``TodoIdNotFoundError`` carrying the current valid list. Removing a flow's
@@ -35,7 +36,7 @@ from typing import Any
 from loguru import logger
 
 from config.features import TODOLIST_INFRA
-from runtime import StateKey, state_register_db, state_register_mem
+from runtime import StateKey, state_register_db, state_register_mem  # noqa: F401
 from runtime.session.ws_push import broadcast_to_session
 
 from .config import (
@@ -126,33 +127,38 @@ _PLAN_REF_STATE_KEY = StateKey.PLAN_REF
 #: when the plan has room for it (see ``_verify_content``).
 _VERIFY_BASE_BY_LANG: dict[str, str] = {
     "en": (
-        "[VERIFY] Run the plan's acceptance checks with a reviewer subagent: spawn "
-        'sessions_spawn(functional_role="reviewer"), patch this todo\'s subagent_id '
-        "with the returned child_session_key, then re-open only the todos it reports "
-        "as failed. Also check the Intent Anchor (goal / must-have / must-NOT-have): "
-        "require intent_match + intent_deviations in the report and re-open any "
-        "deviating todo."
+        "[VERIFY] Verify the plan's acceptance checks YOURSELF — no reviewer subagent "
+        "is spawned for this todo. Re-open only the todos that fail verification. "
+        "Check the Intent Anchor (goal / must-have / must-NOT-have): state "
+        "intent_match + intent_deviations in your acceptance report and re-open any "
+        "deviating todo. Phase 1 fact-checking (executor handoffs reconciled against "
+        "the evidence ledger) runs automatically at the completion barrier: a verified "
+        "contradiction blocks completion before your verdict. Include those verified "
+        "facts in your acceptance report."
     ),
     "zh": (
-        "[VERIFY] 用 reviewer 子代理对整套计划跑验收：spawn "
-        'sessions_spawn(functional_role="reviewer")，把返回的 child_session_key '
-        "写进本 todo 的 subagent_id，然后只把报告为失败的 todo 回退重开。"
-        "同时对照 Intent Anchor（目标 / 必须 / 禁止）检查：要求报告给出 "
+        "[VERIFY] 请自行对整套计划做验收，本 todo 不会派发 reviewer 子代理。"
+        "只把验收失败的 todo 回退重开。"
+        "同时对照 Intent Anchor（目标 / 必须 / 禁止）检查：在验收报告中给出 "
         "intent_match + intent_deviations，并回退重开所有偏离意图的 todo。"
+        "完成门槛会自动运行 Phase 1 事实核对（执行者 handoff 与 evidence ledger 对账）："
+        "核实到的矛盾会在你给出判定前阻断完成。请把这些核实事实纳入验收报告。"
     ),
     "ja": (
-        "[VERIFY] reviewer サブエージェントで計画全体の受け入れ検証を行う："
-        'sessions_spawn(functional_role="reviewer") を実行し、返された '
-        "child_session_key をこの todo の subagent_id に書き、失敗と報告された "
-        "todo だけを再オープンする。Intent Anchor（目標/必須/禁止）との照合も行い、"
-        "intent_match と intent_deviations の報告を要求し、逸脱した todo を再オープンする。"
+        "[VERIFY] 計画全体の受け入れ検証は自分で行う。この todo では reviewer "
+        "サブエージェントは起動されない。検証に失敗した todo だけを再オープンする。"
+        "Intent Anchor（目標/必須/禁止）との照合も行い、受け入れ報告に "
+        "intent_match と intent_deviations を記載し、逸脱した todo を再オープンする。"
+        "完了ゲートでは Phase 1 の事実照合（実行エージェントの handoff と evidence ledger の照合）が自動実行され、"
+        "確認済みの矛盾は判定前に完了をブロックする。確認済みの事実を受け入れ報告に含めること。"
     ),
     "ko": (
-        "[VERIFY] reviewer 서브에이전트로 계획 전체의 인수 검증을 실행한다: "
-        'sessions_spawn(functional_role="reviewer")를 호출하고 반환된 '
-        "child_session_key를 이 todo의 subagent_id에 기록한 뒤, 실패로 보고된 "
-        "todo만 다시 연다. Intent Anchor(목표/필수/금지)와도 대조하여 "
-        "intent_match 및 intent_deviations 보고를 요구하고, 이탈한 todo를 다시 연다."
+        "[VERIFY] 계획 전체의 인수 검증은 직접 수행한다. 이 todo에서는 reviewer "
+        "서브에이전트가 생성되지 않는다. 검증에 실패한 todo만 다시 연다. "
+        "Intent Anchor(목표/필수/금지)와도 대조하여 인수 보고서에 "
+        "intent_match 및 intent_deviations를 기록하고, 이탈한 todo를 다시 연다. "
+        "완료 관문에서 Phase 1 사실 대조(실행 에이전트 handoff와 evidence ledger 대조)가 자동 실행되며, "
+        "확인된 모순은 판단 전에 완료를 차단한다. 확인된 사실을 인수 보고서에 포함할 것."
     ),
 }
 #: The parallel-taskflow supplement: appended only for plans where the verify
@@ -243,70 +249,6 @@ def is_verify_todo(todo: dict) -> bool:
     return isinstance(metadata, dict) and str(metadata.get("kind") or "") == "verify"
 
 
-#: Terminal run outcomes that are NOT a passing review. ``ok`` is the only
-#: success; an absent outcome (legacy/partial records) stays ``finished`` so the
-#: fail-open default is unchanged.
-_VERIFY_FAILED_OUTCOMES = frozenset({"error", "timeout", "killed", "budget_exhausted", "unknown"})
-
-
-def _reviewer_outcome(child_session_key: str) -> str | None:
-    """The linked reviewer run's terminal outcome value, or ``None`` when unknown."""
-    try:
-        run = _get_run_by_child_session_key(child_session_key)
-    except Exception as exc:  # noqa: BLE001 - a registry failure must not change the state
-        logger.warning(
-            "reviewer outcome lookup failed for {}; treating as unknown: {}", child_session_key, exc
-        )
-        return None
-    if run is None:
-        return None
-    outcome = getattr(getattr(run, "execution", None), "outcome", None)
-    status = getattr(outcome, "status", None)
-    value = str(getattr(status, "value", status) or "").strip().lower()
-    return value or None
-
-
-def verify_subagent_state(todo: dict) -> str:
-    """``none`` | ``running`` | ``finished`` | ``failed`` for a verify todo.
-
-    ``failed`` means the linked reviewer run is over but did NOT end with an OK
-    verdict (budget_exhausted / timeout / killed / error, plus the explicit
-    ``unknown`` status). Its report is partial and must not be read as a pass;
-    an ABSENT outcome (missing run / legacy record) keeps the legacy
-    ``finished`` reading (fail-open).
-    """
-    subagent_id = str(todo.get("subagent_id") or "").strip()
-    if not subagent_id:
-        return "none"
-    if _is_subagent_running(subagent_id):
-        return "running"
-    outcome = _reviewer_outcome(subagent_id)
-    if outcome is not None and outcome in _VERIFY_FAILED_OUTCOMES:
-        return "failed"
-    return "finished"
-
-
-def verify_budget_exhausted(session_id: str) -> bool:
-    """Public read of the exhausted-verify escape flag (used by the gate)."""
-    return _read_verify_budget_flag(session_id)
-
-
-async def set_verify_budget_exhausted(session_id: str, value: bool) -> None:
-    """Public write of the exhausted-verify escape flag (used by the gate)."""
-    await _set_verify_budget_flag(session_id, value)
-
-
-def verify_respawns(todo: dict) -> int:
-    """How many times this verify todo's reviewer link was replaced."""
-    metadata = todo.get("metadata")
-    if not isinstance(metadata, dict):
-        return 0
-    try:
-        return max(0, int(metadata.get("verify_respawns") or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
 def _verify_enabled(session_id: str) -> bool:
     """Normalization is a MAIN-agent contract: children never grow a verify todo."""
     if not bool(TODOLIST_INFRA.get("verify_todo_enabled", True)):
@@ -323,61 +265,6 @@ def _work_todos(todos: list[dict]) -> list[dict]:
     return [t for t in todos if not is_verify_todo(t) and t.get("status") != "cancelled"]
 
 
-def _read_verify_budget_flag(session_id: str) -> bool:
-    """The exhausted-verify escape hatch (mem first, durable mirror second)."""
-    try:
-        if state_register_mem.get_state(session_id, StateKey.VERIFY_BUDGET_EXHAUSTED, False):
-            return True
-        return bool(
-            state_register_db.get_state(session_id, StateKey.VERIFY_BUDGET_EXHAUSTED, False)
-        )
-    except Exception as exc:  # noqa: BLE001 - a broken register must not block a transition
-        logger.warning(
-            "verify-budget flag read failed for {}; defaulting to False: {}", session_id, exc
-        )
-        return False
-
-
-async def _set_verify_budget_flag(session_id: str, value: bool) -> None:
-    """Dual-write the exhausted flag; a failed durable mirror is logged only."""
-    try:
-        state_register_mem.set_state(session_id, StateKey.VERIFY_BUDGET_EXHAUSTED, value)
-    except Exception:  # noqa: BLE001
-        logger.debug("verify flag: mem write failed", exc_info=True)
-    try:
-        await asyncio.to_thread(
-            state_register_db.set_state, session_id, StateKey.VERIFY_BUDGET_EXHAUSTED, value
-        )
-    except Exception:  # noqa: BLE001
-        logger.debug("verify flag: db write failed", exc_info=True)
-
-
-async def _kill_verify_subagent(todo: dict, session_id: str) -> None:
-    """Kill the reviewer linked to a verify todo that is being removed/cancelled.
-
-    Injectable seam: tests substitute this module-level reference. Fail-open —
-    an orphaned reviewer must not block the todo mutation.
-    """
-    subagent_id = str(todo.get("subagent_id") or "").strip()
-    if not subagent_id:
-        return
-    try:
-        run = _get_run_by_child_session_key(subagent_id)
-        if run is None or not _is_live_unended_run(run):
-            return
-        from agent.tools.subagent.control.kill import kill_subagent_run_with_cascade
-        from agent.tools.subagent.spawn.privilege import resolve_caller_session_key
-
-        await kill_subagent_run_with_cascade(
-            run.run_id,
-            reason="verify_todo_removed",
-            cascade=True,
-            requester_session_key=resolve_caller_session_key(session_id),
-        )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("verify todo: failed to kill reviewer {}: {}", subagent_id, exc)
-
-
 async def _normalize_verify(
     session_id: str, todos: list[dict], *, inherited: dict | None = None
 ) -> list[dict]:
@@ -386,8 +273,8 @@ async def _normalize_verify(
     No minimum work-item count: the acceptance check is unconditional, so a
     single-item plan is verified too (that was the measured gap). Idempotent
     and MAIN-agent-only. ``inherited`` is the active verify captured before a
-    full replacement: its reviewer link survives the rewrite (the row itself
-    cannot, because replace deletes every row).
+    full replacement: its notes survive the rewrite (the row itself cannot,
+    because replace deletes every row).
     """
     if not _verify_enabled(session_id):
         return todos
@@ -403,13 +290,9 @@ async def _normalize_verify(
     )
     if not work:
         # An EMPTY plan (or one whose work is all cancelled) has nothing to
-        # verify: drop the active verify and any reviewer still attached to it.
-        # This is the only remaining structural guard — the acceptance step
-        # itself is unconditional.
-        if inherited is not None:
-            await _kill_verify_subagent(inherited, session_id)
+        # verify: drop the active verify. This is the only remaining structural
+        # guard — the acceptance step itself is unconditional.
         for todo in active:
-            await _kill_verify_subagent(todo, session_id)
             await store.remove_todo_by_id(session_id, int(todo["todo_id"]))
         return await store.get_todos(session_id) if active else todos
 
@@ -429,14 +312,10 @@ async def _normalize_verify(
         }
         metadata = dict(_VERIFY_METADATA)
         if inherited is not None:
-            if inherited.get("subagent_id"):
-                payload["subagent_id"] = inherited["subagent_id"]
             if inherited.get("notes"):
                 payload["notes"] = inherited["notes"]
             metadata.update(inherited.get("metadata") or {})
             metadata.update(_VERIFY_METADATA)
-        # A fresh verify starts with no inherited exhausted escape.
-        await _set_verify_budget_flag(session_id, False)
         await store.add_todo(session_id, payload, system_metadata=metadata)
         return await store.get_todos(session_id)
 
@@ -445,7 +324,6 @@ async def _normalize_verify(
         for todo in active:
             if todo.get("todo_id") == keep.get("todo_id"):
                 continue
-            await _kill_verify_subagent(todo, session_id)
             await store.remove_todo_by_id(session_id, int(todo["todo_id"]))
         active = [keep]
 
@@ -454,7 +332,7 @@ async def _normalize_verify(
     # supplement is conditional (warranted when another todo carries a TaskFlow
     # link or the plan has ≥ 2 work items), and that condition can flip AFTER
     # the row was first inserted — a plan that grows from one item to three
-    # must start telling the reviewer to fan out. Only system-owned wording is
+    # must start telling the caller to fan out. Only system-owned wording is
     # ever rewritten (both variants are ours to pick between).
     desired = _verify_content(todos)
     current = str(verify.get("content") or "")
@@ -548,6 +426,46 @@ async def _read_taskflow_step_status(
     return None, f"TaskFlow step '{step_id}' not found in flow '{flow_id}'"
 
 
+def _failed_todo_matches(todo: dict, failed_id: object) -> bool:
+    """Match a fork's failed-todo identifier without touching the verify row."""
+    token = str(failed_id or "").strip().lstrip("#")
+    if not token:
+        return False
+    todo_id = str(todo.get("todo_id") or "").strip()
+    if todo_id and token == todo_id:
+        return True
+    content = str(todo.get("content") or "").strip()
+    return bool(content and token in content)
+
+
+async def _reopen_failed_todos(
+    session_id: str,
+    todos: list[dict],
+    failed: list[object],
+    reason: str,
+) -> list[int]:
+    """Reopen work todos named by a forced VERIFY FAIL; return stable ids.
+
+    Best-effort by design: the completion is rejected regardless, so an
+    unmatched id is reported in the error text and the caller can patch it
+    manually. Notes accumulate instead of overwriting the caller's evidence.
+    """
+    reopened: list[int] = []
+    note = f"VERIFY fork FAIL: {reason}"
+    for todo in todos:
+        if is_verify_todo(todo) or not any(_failed_todo_matches(todo, item) for item in failed):
+            continue
+        todo_id = int(todo["todo_id"])
+        old_notes = str(todo.get("notes") or "").strip()
+        merged = f"{old_notes}\n{note}" if old_notes and note not in old_notes else note
+        updated = await store.patch_todo_by_id(session_id, todo_id, status="pending", notes=merged)
+        if updated is not None:
+            reopened.append(todo_id)
+    if reopened:
+        await _push_todo_update(session_id, await store.get_todos(session_id))
+    return reopened
+
+
 async def _assert_transition_allowed(
     todo: dict,
     session_id: str,
@@ -561,10 +479,12 @@ async def _assert_transition_allowed(
     must no longer be live, and a linked TaskFlow step must be ``done``. The
     SYSTEM verify todo adds its own contract:
 
-    - ``completed`` requires a linked reviewer (``subagent_id``), a finished
-      reviewer run, and every work todo already terminal;
-    - ``cancelled`` is allowed only by the exhausted-verify escape flag or when
-      the whole plan was cancelled; otherwise the model could skip acceptance.
+    - ``completed`` requires every work todo already terminal; verification
+      itself is performed by the caller (no reviewer subagent is spawned);
+    - with changed shadow-git paths, ``completed`` additionally runs a bounded
+      read-only light fork; an explicit FAIL reopens the named work todos;
+    - ``cancelled`` is allowed only when the whole plan was cancelled;
+      otherwise the model could skip acceptance.
 
     Plain todos carry neither link and are therefore never blocked.
     """
@@ -572,17 +492,20 @@ async def _assert_transition_allowed(
         current = todos if todos is not None else await store.get_todos(session_id)
         work = [t for t in current if not is_verify_todo(t)]
         if target_status == "completed":
-            subagent_id = str(todo.get("subagent_id") or "").strip()
-            if not subagent_id:
+            # Phase 1 (system-computed): reconcile every executor's handoff
+            # verification claims against the evidence ledger. A verified
+            # contradiction (claim passed but ledger FAIL, or a failing row)
+            # is the todolist-level equivalent of Gate C's hard rejection —
+            # the model must re-open and fix the offending todos first.
+            from agent.tools.todolist.verify_gate import compute_verify_checks
+
+            phase1 = compute_verify_checks(session_id, current)
+            if phase1["hard_failures"]:
                 raise TodoStoreError(
-                    "Cannot complete the verify todo: no reviewer subagent is linked. "
-                    "Spawn sessions_spawn(functional_role='reviewer'), then patch this todo's "
-                    "subagent_id with the returned child_session_key."
-                )
-            if _is_subagent_running(subagent_id):
-                raise TodoStoreError(
-                    f"Cannot complete the verify todo: reviewer {subagent_id} is still "
-                    "running. Wait for it to finish first."
+                    "Cannot complete the verify todo: Phase 1 fact check found "
+                    "contradictions between executor handoffs and the evidence ledger:\n"
+                    + "\n".join(f"  - {failure}" for failure in phase1["hard_failures"])
+                    + "\nRe-open and fix the affected todos, then verify again."
                 )
             # Machine check for intent drift: the approved plan file must still
             # hash to the revision the anchor was written for. A model can edit
@@ -602,17 +525,39 @@ async def _assert_transition_allowed(
                     f"Cannot complete the verify todo: work todos are still open: {ids}. "
                     "Re-open/fix the failed ones first; verify is the last step."
                 )
+
+            # Phase 2 (forced only when shadow git reports file changes): the
+            # same read-only light fork Gate C uses. It is an upgrade layer —
+            # an infrastructure error fails open here; an explicit FAIL reopens
+            # the named work todos and blocks the completion write.
+            from agent.tools.todolist.verify_gate import on_verify_todo_triggered
+
+            try:
+                forced = await on_verify_todo_triggered(session_id, current, phase1)
+            except Exception as exc:  # noqa: BLE001 - fork must never pin a plan open
+                logger.warning("VERIFY forced check failed (fail-open): {}", exc)
+                forced = None
+            if forced is not None and str(forced.get("verdict") or "").upper() == "FAIL":
+                failed = list(forced.get("failed") or [])
+                reason = str(forced.get("reason") or "no reason given")
+                reopened = await _reopen_failed_todos(session_id, current, failed, reason)
+                detail = (
+                    f" Re-opened todo ids: {', '.join(str(i) for i in reopened)}."
+                    if reopened
+                    else ""
+                )
+                raise TodoStoreError(
+                    "Cannot complete the verify todo: forced light-fork verification "
+                    f"returned FAIL: {reason}.{detail} "
+                    "Fix the named todos and verify again."
+                )
             return
         if target_status == "cancelled":
-            if _read_verify_budget_flag(session_id):
-                # The caller records the exhausted-escape marker and clears the
-                # flag after the row is written; clearing here would lose it.
-                return
             if all(t.get("status") == "cancelled" for t in work):
                 return
             raise TodoStoreError(
-                "The verify todo cannot be cancelled directly; complete it via the "
-                "reviewer, or cancel the whole plan (every work todo cancelled)."
+                "The verify todo cannot be cancelled directly; verify it yourself "
+                "and complete it, or cancel the whole plan (every work todo cancelled)."
             )
         return
 
@@ -693,7 +638,7 @@ def _sync_intent_anchor(session_id: str, todos: list[dict]) -> None:
 async def _push_todo_update(session_id: str, todos: list[dict]) -> None:
     """Sync anchor lifecycle, then best-effort ``todo_updated`` WS frame.
 
-    Mirrors ``server/service/heartbeat.py``: an absent websocket or a failed
+    Mirrors ``server/service/lifecycle/heartbeat.py``: an absent websocket or a failed
     send is logged and swallowed so it cannot break the persistence path.
     """
     _sync_intent_anchor(session_id, todos)
@@ -823,12 +768,13 @@ class TodoService:
             session_id, await store.get_todos(session_id), inherited=old_verify
         )
         if plan_ref:
-            from runtime import state_register_db
+            import runtime
 
             # SQLite write on an async path: keep the (sub-millisecond but
-            # fsync-bound) statement off the event loop.
+            # fsync-bound) statement off the event loop. Read through the module
+            # so a monkeypatched runtime.state_register_db is honoured.
             await asyncio.to_thread(
-                state_register_db.set_state, session_id, _PLAN_REF_STATE_KEY, plan_ref
+                runtime.state_register_db.set_state, session_id, _PLAN_REF_STATE_KEY, plan_ref
             )
         await _push_todo_update(session_id, latest)
         if TODOLIST_INFRA.get("trigger_sweep_after_replace", True):
@@ -894,10 +840,10 @@ class TodoService:
                 field="after_todo_id",
             )
         if plan_ref:
-            from runtime import state_register_db
+            import runtime
 
             await asyncio.to_thread(
-                state_register_db.set_state,
+                runtime.state_register_db.set_state,
                 session_id,
                 _PLAN_REF_STATE_KEY,
                 plan_ref,
@@ -921,8 +867,8 @@ class TodoService:
     ) -> dict:
         """Patch one todo by its stable id; reference fields stay untouched.
 
-        ``notes`` is model-writable evidence; ``subagent_id`` links a reviewer to
-        the verify todo (a changed link counts as a re-spawn).
+        ``notes`` is model-writable evidence. The verify todo is completed by the
+        caller after self-verification; it has no reviewer link to maintain.
         """
         if content is not None and not str(content).strip():
             raise TodoStoreError("Cannot patch todo: content must be a non-empty string")
@@ -935,24 +881,12 @@ class TodoService:
             raise TodoIdNotFoundError(todo_id, await store.get_todos(session_id))
 
         verify = is_verify_todo(todo)
-        metadata: dict | None = None
         if verify and status in {"completed", "cancelled"}:
             await _assert_transition_allowed(todo, session_id, target_status=str(status))
-            if status == "cancelled" and _read_verify_budget_flag(session_id):
-                # Remember WHY acceptance was skipped so normalization does not
-                # immediately append a fresh verify for an abandoned plan.
-                metadata = dict(todo.get("metadata") or {})
-                metadata["cancelled_reason"] = "budget_exhausted"
         elif status == "completed":
             await _assert_transition_allowed(
                 todo, session_id, todos=await store.get_todos(session_id)
             )
-
-        if verify and subagent_id is not None:
-            previous = str(todo.get("subagent_id") or "").strip()
-            if previous and previous != subagent_id:
-                metadata = dict(metadata or todo.get("metadata") or {})
-                metadata["verify_respawns"] = verify_respawns(todo) + 1
 
         updated = await store.patch_todo_by_id(
             session_id,
@@ -963,14 +897,9 @@ class TodoService:
             category=normalized_category,
             subagent_id=subagent_id,
             notes=notes,
-            metadata=metadata,
         )
         if updated is None:
             raise TodoIdNotFoundError(todo_id, await store.get_todos(session_id))
-        if verify and status in {"completed", "cancelled"}:
-            await _set_verify_budget_flag(session_id, False)
-        if verify and status == "cancelled":
-            await _kill_verify_subagent(updated, session_id)
         latest = await _normalize_verify(session_id, await store.get_todos(session_id))
         await _push_todo_update(session_id, latest)
         return updated
@@ -989,8 +918,8 @@ class TodoService:
             raise TodoIdNotFoundError(todo_id, await store.get_todos(session_id))
         if is_verify_todo(existing):
             raise TodoStoreError(
-                "The system verify todo cannot be removed. Complete it via its reviewer, "
-                "or cancel the whole plan and cancel it instead."
+                "The system verify todo cannot be removed. Verify it yourself and "
+                "complete it, or cancel the whole plan and cancel it instead."
             )
         removed = await store.remove_todo_by_id(session_id, todo_id)
         if removed is None:
@@ -1085,10 +1014,6 @@ __all__ = [
     "_plan_is_gone",
     "_sync_intent_anchor",
     "is_verify_todo",
-    "set_verify_budget_exhausted",
-    "verify_budget_exhausted",
-    "verify_respawns",
-    "verify_subagent_state",
     "_assert_transition_allowed",
     "_compensate_removed_flow",
     "_push_todo_update",

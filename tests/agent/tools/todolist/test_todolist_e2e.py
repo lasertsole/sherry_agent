@@ -617,9 +617,10 @@ class TestTodolistFullPipeline:
         assert (done / len(todos)) * 100 == 100
 
         prompt = _build_prompt(sid)
+        # All todos reached a terminal status: the plan is over, so the live
+        # reminder layer stays quiet even though the DB rows stay for review.
         todo_block = _block_text(prompt, "## Current Todo List")
-        assert todo_block.count("[●]") == 3
-        assert "[○]" not in todo_block and "[◐]" not in todo_block
+        assert todo_block == ""
         assert (
             _build_status_block(todos) == "[Status: 3/3 completed, 0 remaining]\nRemaining tasks:"
         )

@@ -1,4 +1,4 @@
-"""Subagent task survival + drift guard (2026-11-23 意图锚钉与漂移门 plan).
+"""Subagent task survival + drift guard (2026-11-23 intent anchor and drift gate plan).
 
 Locks the three-line-of-defence design:
 
@@ -11,7 +11,7 @@ Locks the three-line-of-defence design:
 3. the completion judge can return DRIFTED, which injects a correction that
    refocuses the child, and three drifts report ``task_drift_3_times``.
 
-The plan's "修 10" (opening ``need_update_system_prompt`` for children) is
+The plan's "fix 10" (opening ``need_update_system_prompt`` for children) is
 deliberately NOT applied: a child's system prompt is outside the compressed
 message list, and that flag would rebuild it through the MAIN agent's builder,
 replacing the child prompt. ``test_child_prompt_survives_compression_without_flag``
@@ -243,7 +243,7 @@ def test_completion_judge_continue_when_aligned():
 
 def test_completion_judge_acceptance_passed():
     """_build_completion_prompt renders acceptance clauses when provided."""
-    prompt = _build_completion_prompt(_TASK, "output", None, ["must reject", "only loader"])
+    prompt = _build_completion_prompt(_TASK, "output", None, None, ["must reject", "only loader"])
     assert "## Acceptance Criteria (assess alignment)" in prompt
     assert "1. must reject" in prompt
     assert "2. only loader" in prompt
@@ -323,7 +323,15 @@ def _install_goal_deps(
     async def _fake_build(**_: object) -> _FakeChildAgent:
         return child
 
-    async def _fake_complete(run_id, outcome, result_text, expected_generation=None, handoff=None):
+    async def _fake_complete(
+        run_id,
+        outcome,
+        result_text,
+        expected_generation=None,
+        handoff=None,
+        judge_verdict=None,
+        judge_feedback=None,
+    ):
         captured.append((run_id, outcome, result_text, handoff))
 
     async def _noop(*_: object, **__: object) -> None:

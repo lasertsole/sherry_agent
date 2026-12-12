@@ -1,4 +1,4 @@
-"""``GET/PUT /sessions/search_backend``: the 模型联网 panel's per-session choice.
+"""``GET/PUT /sessions/search_backend``: the Model Network panel's per-session choice.
 
 The HTTP boundary drives the service through ``asyncio.to_thread`` (sync SQLite
 off the event loop); the choice is parked mid-turn under the twin pending key

@@ -4,7 +4,7 @@
 
 > Part of [Long-Running Tasks](../README.md): five opt-in mechanisms that harden a running TaskFlow against interruption, silent stalls, low-quality steps, repeated planning, and missing task facts. They borrow the *sub-mechanisms* of a WorkMode-style long-task system without copying its three-layer organization; the expert-panel mode answers "who does the work", these answer "how it is done reliably".
 
-**Source of truth:** `agent/middlewares/task_intent_router/`, `agent/tools/taskflow/watchdog.py`, `agent/tools/taskflow/step_judge.py`, `agent/tools/taskflow/template_store.py`, `agent/tools/taskflow/tools/`, `agent/tools/subagent/spawn/system_prompt.py`, `config/features/agent_side/taskflow_infra.py`, `config/path.py`. Every constant and code path below was verified against that source.
+**Source of truth:** `agent/middlewares/task_intent_router/`, `agent/tools/taskflow/watchdog.py`, `agent/tools/taskflow/self_eval.py`, `agent/tools/taskflow/clip.py`, `agent/tools/taskflow/template_store.py`, `agent/tools/taskflow/tools/`, `agent/tools/subagent/spawn/system_prompt.py`, `config/features/agent_side/taskflow_infra.py`, `config/path.py`. Every constant and code path below was verified against that source.
 
 ## The five mechanisms at a glance
 
@@ -12,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | Intent-classified input routing | A user message mid-flow must not blindly interrupt the task | `agent/middlewares/task_intent_router/` before-agent middleware | Active flows only; fail-open |
 | Watchdog + deadlock detection | A flow that stalls or loops without progress goes unnoticed | `agent/tools/taskflow/watchdog.py`, swept by the subagent registry sweeper | Warnings only, never mutates a flow |
-| Scored self-evaluation loop | A binary pass/retry judge gives no quality gradient or retry ceiling | `step_judge.py::judge_step_self_eval` + resume consumer | Opt-in per step (`self_evaluate`) |
+| Scored self-evaluation loop | A binary completion verdict gives no quality gradient or retry ceiling | `self_eval.py::judge_step_self_eval` + resume consumer | Opt-in per step (`self_evaluate`) |
 | Plan template reuse | Re-planning the same decomposition from scratch every time | `agent/tools/taskflow/template_store.py`, `taskflow` actions | Opt-in actions |
 | Plan / environment dual-file | Task facts (paths, stack, constraints, credential refs) scatter across the conversation | flow `state["environment"]` → child system prompt | Empty = no prompt change |
 
@@ -54,7 +54,7 @@ All thresholds live in `config/features/agent_side/taskflow_infra.py`. Setting a
 
 ## 3. Scored self-evaluation loop
 
-`StepJudge`'s default is unchanged: a binary `PASS` / `RETRY` / `BLOCK` / `UNKNOWN` verdict, with `UNKNOWN` (judge outage) failing closed. On top of it, `step_judge.py::judge_step_self_eval` adds an **opt-in scored path** for a step declared with `self_evaluate: true`:
+The independent step judge was deleted; CompletionJudge is now the unified completion gate for every subagent (semantic `done` / `continue`, with hard factual contradictions returning `FAILED` deterministically). On top of that gate, `self_eval.py::judge_step_self_eval` adds an **opt-in scored path** for a step declared with `self_evaluate: true` — this is a bounded auxiliary-LLM quality score, never a completion verdict:
 
 - A strict reviewer LLM scores 1–10 against the step's `judge_criteria` / `validation_criteria`, returning `{"score", "reason", "feedback"}`.
 - Score ≥ `self_eval_min_score` (default 7) → step `DONE`.
@@ -62,7 +62,7 @@ All thresholds live in `config/features/agent_side/taskflow_infra.py`. Setting a
 - Budget exhausted → `forced_pass: true` and the step is marked `DONE`, so a subjective judge can never loop forever.
 - A judge outage returns `score=None` and follows the configured `on_judge_error` policy — it never becomes a silent pass.
 
-The three step fields (`self_evaluate`, `self_eval_min_score`, `self_eval_max_retries`) are in the `run_task` `TaskflowStepInput` schema and the `_OPTIONAL_STEP_FIELDS` whitelist. A step without `self_evaluate` takes the original binary judge path, unchanged.
+The three step fields (`self_evaluate`, `self_eval_min_score`, `self_eval_max_retries`) are in the `run_task` `TaskflowStepInput` schema and the `_OPTIONAL_STEP_FIELDS` whitelist. A step without `self_evaluate` takes the CompletionJudge binary completion path (`done` / `failed`); the scored path never replaces that decision.
 
 ---
 

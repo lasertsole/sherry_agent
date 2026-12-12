@@ -1,6 +1,6 @@
 """Read-only views over the session agent config (``StateKey.AGENT_CONFIG``).
 
-The payload itself is written by ``PUT /sessions/agent_config`` (服务端
+The payload itself is written by ``PUT /sessions/agent_config`` (server-side
 ``server/service/agent_config_service.py``) and read on hot paths by
 :mod:`workspace.prompt_builder` (the ``<available_skills>`` index). That caller
 lives in ``workspace/**``, which import-linter keeps away from ``agent/**`` — so
@@ -24,7 +24,7 @@ def session_skill_names(session_id: str | None) -> list[str] | None:
 
     ``None`` (unset session, no ``skills`` key, malformed payload, broken
     register) means every skill keeps entering the prompt index — the
-    behaviour of every session that never touched 预设-技能. An EXPLICIT list —
+    behaviour of every session that never touched preset skills. An EXPLICIT list —
     including an empty one, which selects no skill at all — is authoritative.
     """
     if not session_id:

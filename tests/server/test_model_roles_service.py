@@ -35,11 +35,9 @@ def test_every_judge_and_role_has_a_row(values):
     rows = _rows()
 
     assert set(rows) == {
-        "step_judge",
         "completion_judge",
         "executor",
         "researcher",
-        "reviewer",
         "librarian",
     }
 
@@ -77,13 +75,13 @@ def test_a_configured_role_family_reports_itself(values):
 def test_a_local_role_family_reports_the_main_model(values):
     values.update(
         {
-            "REVIEWER_LLM_MODEL_LOCAL": "true",
+            "EXECUTOR_LLM_MODEL_LOCAL": "true",
             "MAIN_LLM_PROVIDER": "zhipu",
             "MAIN_LLM_NAME": "glm-5",
         }
     )
 
-    row = _rows()["reviewer"]
+    row = _rows()["executor"]
 
     assert row["local"] is True
     assert row["source"] == "local"
@@ -107,16 +105,6 @@ def test_the_completion_judge_is_the_auxiliary_family(values):
     assert row["family"] == "AUXILIARY_LLM"
     assert row["source"] == "auxiliary"
     assert row["effective_model"] == "chat"
-
-
-def test_the_step_judge_follows_auxiliary_when_taskflow_is_empty(values):
-    values.update({"AUXILIARY_LLM_API_NAME": "aux-model"})
-
-    row = _rows()["step_judge"]
-
-    assert row["family"] == "TASKFLOW_LLM"
-    assert row["source"] == "auxiliary"
-    assert row["effective_model"] == "aux-model"
 
 
 def test_the_route_answers_the_service_shape(monkeypatch):

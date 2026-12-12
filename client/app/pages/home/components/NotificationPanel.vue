@@ -9,7 +9,7 @@
     <div class="min-h-0 flex-1 overflow-y-auto">
       <div
         v-if="store.list.length === 0"
-        class="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-gray-400"
+        class="flex h-full flex-col items-center justify-center gap-2 text-center text-sm text-gray-400 dark:text-gray-500"
         data-test="notification-empty">
         <i class="pi pi-bell text-2xl opacity-60" />
         <span>{{ t('notification.empty') }}</span>
@@ -39,7 +39,7 @@
             <p class="mt-1 whitespace-pre-wrap break-all text-sm text-gray-800 dark:text-gray-200">
               {{ item.content }}
             </p>
-            <p class="mt-1 text-xs text-gray-400">
+            <p class="mt-1 text-xs text-gray-400 dark:text-gray-500">
               {{ item.time }}
             </p>
           </div>

@@ -1,6 +1,6 @@
 """Live safety-filter configuration (``sherry.jsonc`` ``safety_filter.*``).
 
-Read on every hook through an mtime-cached snapshot: the 系统配置 → 直播安全 tab
+Read on every hook through an mtime-cached snapshot: the System Config → Live Safety tab
 writes those keys from a switch, and a settings switch that waits for a backend
 restart is not a switch. The cache costs one ``stat`` per call in the steady
 state, and the keyword rules file has its own mtime cache in :mod:`rules`.
@@ -73,7 +73,7 @@ def llm_moderation_active() -> bool:
 
     Three conditions, all required: the master switch, a non-``off`` mode, and a
     configured review model. An empty model keeps the review off whatever the
-    mode says — the 直播安全 tab's switch is disabled until one is typed.
+    mode says — the Live Safety tab's switch is disabled until one is typed.
     """
     settings = _settings()
     if not settings.get("enabled"):

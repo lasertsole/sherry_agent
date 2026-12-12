@@ -125,7 +125,7 @@ channels/
 - `allow_from`: 허용된 발신자 ID. `"*"`는 모두 허용. 빈 목록은 `SystemExit`로 시작을 중단
 - `msg_format`: `"plain"`(기본값) 또는 `"markdown"`
 - `receiver`: 능동적(하트비트) 전송의 기본 `chat_id`
-- `heartbeat`: `true`이면 하트비트 서비스가 에이전트 출력을 이 채널의 `receiver`로 전송 (`server/service/heartbeat.py`의 `process_heartbeat_notify()` 참조)
+- `heartbeat`: `true`이면 하트비트 서비스가 에이전트 출력을 이 채널의 `receiver`로 전송 (`server/service/lifecycle/heartbeat.py`의 `process_heartbeat_notify()` 참조)
 - `cron`: 기본 설정 파일에 존재하지만 channels 패키지는 읽지 않습니다
 
 ## 사용법
@@ -240,4 +240,4 @@ class MyChannel(BaseChannel):
 
 **아웃바운드 (버스 경로):** `bus.publish_outbound()`를 호출한 메시지는 유일한 아웃바운드 소비자 `_dispatch_outbound()`가 받아 `msg.channel`에 지정된 채널로 라우팅합니다. 아웃바운드 소비자가 등록되어 있으면 해당 대상 채널에 대해서만 먼저 실행됩니다.
 
-**능동 전송 (하트비트):** 채널 섹션이 `"heartbeat": true`이고 해당 플러그인 설정에 `receiver`가 정의되어 있으면, 하트비트 서비스(`server/service/heartbeat.py`)가 `channel.send()`로 에이전트 출력을 해당 채팅에 전달합니다.
+**능동 전송 (하트비트):** 채널 섹션이 `"heartbeat": true`이고 해당 플러그인 설정에 `receiver`가 정의되어 있으면, 하트비트 서비스(`server/service/lifecycle/heartbeat.py`)가 `channel.send()`로 에이전트 출력을 해당 채팅에 전달합니다.

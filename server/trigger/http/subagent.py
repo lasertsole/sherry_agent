@@ -1,6 +1,6 @@
 """HTTP endpoint for exposing sub-agent run records to the client UI.
 
-The client's "后台任务" (background tasks) tab shows a live list of the
+The client's "Background tasks" (background tasks) tab shows a live list of the
 sub-agents spawned by a session, pulled from the sub-agent registry via the
 read-only query wrappers. It also supports deleting a run's entire subtree
 (root + all descendants), purging both the in-memory registry and SQLite.

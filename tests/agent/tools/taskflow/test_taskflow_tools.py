@@ -563,9 +563,8 @@ async def test_unknown_flow_errors(isolated_db: Path):
 _OTHER_SESSION = "sess-other"
 
 
-def test_subagent_policy_drops_main_only_planning_families(build_main_tools_real):
-    """The real main toolset carries taskflow/todolist; a subagent policy pass
-    drops every main-only planning family."""
+def test_subagent_policy_drops_taskflow_but_keeps_todo(build_main_tools_real):
+    """Taskflow is main-only; todo now survives the subagent policy pass."""
     from agent.tools.subagent.spawn.inherited_tool_policy import apply_tool_policy
 
     tools = build_main_tools_real()
@@ -582,7 +581,7 @@ def test_subagent_policy_drops_main_only_planning_families(build_main_tools_real
     kept = {t.name for t in apply_tool_policy(tools, None, None)}
 
     assert not any(name.startswith("taskflow_") for name in kept), sorted(kept)
-    assert "todo" not in kept and "todo" not in kept
+    assert "todo" in kept
 
 
 @pytest.mark.asyncio

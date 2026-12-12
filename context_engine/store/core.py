@@ -1080,7 +1080,7 @@ def get_session_ids() -> list[dict]:
     its message rows. ``created_time`` is therefore ``MIN(timestamp)`` (the
     first message of the session) and ``last_time`` is ``MAX(timestamp)``
     (the latest activity). Both use the same ``YYYYMMDDHHmmss`` format. The
-    client renders ``created_time`` as the "创建时间" label and keeps
+    client renders ``created_time`` as the "Created" label and keeps
     ``last_time`` for activity sorting/display, so renaming a session long
     after it started no longer rewrites its creation time.
     """
@@ -1125,7 +1125,7 @@ def get_session_ids() -> list[dict]:
         # injections (task_intent / cron) are excluded, so a carrier never
         # becomes the session title. A session whose only human rows are
         # internal gets an empty title, which the client renders as an i18n
-        # placeholder (e.g. 新会话, "New chat") instead of leaking the raw session_id.
+        # placeholder (e.g. New chat, "New chat") instead of leaking the raw session_id.
         result.append(
             {
                 "session_id": str(row["session_id"]),

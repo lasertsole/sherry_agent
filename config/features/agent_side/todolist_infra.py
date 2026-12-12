@@ -57,15 +57,17 @@ class TodoListInfraConfig(TypedDict):
     #: acceptance check altogether (measured on a DeepSWE task whose one-line
     #: plan ended the turn with the verify never inserted).
     verify_todo_enabled: bool
-    #: How many reviewer links a verify todo may replace before the gate offers
-    #: the exhausted escape (cancel + verify yourself).
-    max_verify_respawns: int
     #: Max seconds to wait at verify completion for in-flight TaskFlow step
     #: children to settle (their edits may still be writing to disk after the
     #: step reports done). Bounded: a child that never settles gets a warning
     #: injected instead of blocking completion forever. Eval uses 180 s; the
     #: product keeps 30 s — children normally flush in a few seconds.
     verify_settle_wait_s: float
+    #: Iteration budget for the optional read-only light fork that re-checks a
+    #: plan when shadow-git reports file changes at the verify barrier. Kept
+    #: separate from Gate C's smaller flow-level budget (10) because a todo
+    #: list can aggregate several work items.
+    verify_fork_max_turns: int
 
 
 TODOLIST_INFRA: TodoListInfraConfig = {
@@ -89,6 +91,6 @@ TODOLIST_INFRA: TodoListInfraConfig = {
     # loop this ceiling exists for.
     "max_continuation_turns": 15,
     "verify_todo_enabled": True,
-    "max_verify_respawns": 2,
     "verify_settle_wait_s": 30.0,
+    "verify_fork_max_turns": 30,
 }

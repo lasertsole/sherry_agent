@@ -8,7 +8,7 @@ selection.
 
 The file is a JSON5 object of flat ``"KEY": value,`` lines, so edits are applied
 line-wise and comments / ordering survive. Reads answer the SAME grouped shape
-``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the 模型配置 tab
+``GET /env`` uses — ``{groups: [{name, kind, entries}]}`` — so the Model Config tab
 renders the model families with the same cards and the model-profile manager.
 """
 
@@ -40,7 +40,6 @@ TOKEN_KEYS = frozenset(
         "COMPRESSION_LLM_MAX_TOKEN",
         "EXECUTOR_LLM_MAX_TOKEN",
         "RESEARCHER_LLM_MAX_TOKEN",
-        "REVIEWER_LLM_MAX_TOKEN",
         "LIBRARIAN_LLM_MAX_TOKEN",
     }
 )
@@ -55,7 +54,6 @@ MAX_OUTPUT_KEYS = frozenset(
         "COMPRESSION_LLM_MAX_OUTPUT_TOKEN",
         "EXECUTOR_LLM_MAX_OUTPUT_TOKEN",
         "RESEARCHER_LLM_MAX_OUTPUT_TOKEN",
-        "REVIEWER_LLM_MAX_OUTPUT_TOKEN",
         "LIBRARIAN_LLM_MAX_OUTPUT_TOKEN",
     }
 )
@@ -70,7 +68,6 @@ _OUTPUT_WINDOW_KEYS: dict[str, str] = {
     "COMPRESSION_LLM_MAX_OUTPUT_TOKEN": "COMPRESSION_LLM_MAX_TOKEN",
     "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "EXECUTOR_LLM_MAX_TOKEN",
     "RESEARCHER_LLM_MAX_OUTPUT_TOKEN": "RESEARCHER_LLM_MAX_TOKEN",
-    "REVIEWER_LLM_MAX_OUTPUT_TOKEN": "REVIEWER_LLM_MAX_TOKEN",
     "LIBRARIAN_LLM_MAX_OUTPUT_TOKEN": "LIBRARIAN_LLM_MAX_TOKEN",
 }
 

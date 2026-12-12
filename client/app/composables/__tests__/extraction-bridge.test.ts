@@ -22,7 +22,7 @@ const GLOBAL = {
   skill_extraction_enabled: true,
   flow_extraction_enabled: true,
   iteration_budget_main: 180,
-  iteration_budget_sub: 90
+  iteration_budget_sub: 120
 };
 
 describe('extraction bridge', () => {
@@ -38,7 +38,7 @@ describe('extraction bridge', () => {
       effective: { ...GLOBAL, skill_extraction_enabled: false, flow_extraction_enabled: false },
       pending: true,
       defaults: GLOBAL,
-      bounds: { min_iterations: 1, max_iterations: 1000 }
+      bounds: { min_iterations_main: 180, min_iterations_sub: 120, max_iterations: 1000 }
     });
 
     const state = await fetchExtractionState('sid-1');
@@ -51,6 +51,8 @@ describe('extraction bridge', () => {
     expect(state.session).toEqual({ skill_extraction_enabled: false });
     expect(state.effective.flow_extraction_enabled).toBe(false);
     expect(state.pending).toBe(true);
+    expect(state.bounds.min_iterations_main).toBe(180);
+    expect(state.bounds.min_iterations_sub).toBe(120);
     expect(state.bounds.max_iterations).toBe(1000);
   });
 
@@ -78,7 +80,7 @@ describe('extraction bridge', () => {
       success: true,
       global: GLOBAL,
       defaults: GLOBAL,
-      bounds: { min_iterations: 1, max_iterations: 1000 }
+      bounds: { min_iterations_main: 180, min_iterations_sub: 120, max_iterations: 1000 }
     });
 
     const state = await fetchGlobalExtraction();

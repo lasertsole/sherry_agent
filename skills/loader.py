@@ -107,7 +107,7 @@ def _normalize_scope(raw: Any) -> str:
 # Functional-role values for the ``roles:`` frontmatter field. Canonical
 # implementation: agent/tools/pub_base/skill_utils.py (VALID_SKILL_ROLES).
 # Duplicated for the same import-cycle reason as _SKILL_SCOPES.
-_SKILL_ROLES = ("general", "researcher", "executor", "reviewer", "librarian")
+_SKILL_ROLES = ("general", "researcher", "executor", "librarian")
 
 
 def _normalize_roles(raw: Any) -> list[str] | None:
@@ -364,12 +364,12 @@ def skills_catalog(
     caller_role: str | None = None,
     expert_id: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The skills the 技能 tab lists: ``[{name, description, builtin, required}, ...]``.
+    """The skills the Skills tab lists: ``[{name, description, builtin, required}, ...]``.
 
     Only what the index can actually contain: skills VISIBLE to *caller_scope*
     (and *caller_role*, when given) and currently active (an inactive uploaded
-    skill is toggled in 菜单-技能, and listing it here would let a preset select
-    something the index never shows). ``builtin`` is the 第三方 split —
+    skill is toggled in Menu → Skills, and listing it here would let a preset select
+    something the index never shows). ``builtin`` is the third-party split —
     everything outside ``skills/plugins/`` — and ``required`` mirrors
     :data:`REQUIRED_SKILLS`.
 
@@ -422,7 +422,7 @@ def get_skills_text(
         invisible to main (see the ``scope:`` frontmatter field; default "all"
         makes them visible to both).
     :param exact: when True the list is AUTHORITATIVE — an empty list selects no
-        skill at all. The session's own selection (预设-技能 tab) is exact: it
+        skill at all. The session's own selection (preset skills tab) is exact: it
         may legitimately hold every skill unchecked. When False (the historical
         contract) an empty/absent list means "every visible skill", which the
         delegate path relies on for its own empty fallback.

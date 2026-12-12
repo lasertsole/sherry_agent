@@ -10,7 +10,9 @@
           data-test="wasm-plugin-detail-name">
           {{ plugin.name }}
         </div>
-        <div class="text-xs text-gray-500">{{ plugin.version || '—' }} · {{ plugin.language || 'wasm' }}</div>
+        <div class="text-xs text-gray-500 dark:text-gray-400">
+          {{ plugin.version || '—' }} · {{ plugin.language || 'wasm' }}
+        </div>
       </div>
       <button
         type="button"
@@ -41,7 +43,7 @@
       </template>
       <span
         v-if="!hasCapabilities"
-        class="text-[10px] text-gray-400"
+        class="text-[10px] text-gray-400 dark:text-gray-500"
         data-test="wasm-plugin-detail-no-capabilities">
         {{ t('wasmPlugins.noCapabilities') }}
       </span>

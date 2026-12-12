@@ -19,7 +19,7 @@
 |---|---|---|
 | **テキストデスループ** (モデル呼び出し 1 回) | 同じ文 / 同じ文字列が永遠にストリーミングされる | モデルファミリー別サンプリングペナルティ (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (ワーカー) + `RepetitionGuardWrapper` (メインエージェントのストリーム) |
 | **ツール病理ループ** (ターン 1 回) | 同じ失敗するツール呼び出し、ピンポンペア、引数の改変 | `ToolGuardrails`: 5 種類の病理 → WARN → BLOCK → HALT、リカバリモード付き |
-| **無限ターン** | モデル呼び出しが止まらない | `IterationBudget` (メイン 180 / executor 90 / その他ワーカー 60、モデル呼び出しのみ — ツール結果は無料) |
+| **無限ターン** | モデル呼び出しが止まらない | `IterationBudget` (メイン 180 / executor 120 / その他ワーカー 90、モデル呼び出しのみ — ツール結果は無料) |
 | **切断リトライスパイラル** | `max_tokens` で切断されたツール呼び出しがゴミ引数のまま実行 → エラー → モデルが再発行し、反復回数を無駄に焼く | `MaxTokensBoostMiddleware`: ミドルウェア内の有界再呼び出し(3 リトライ、ブースト上限、予算 +0) |
 | **オーバーフロー再試行スパイラル** | 過大なコンテキストが拒否される → 圧縮が走る → 圧縮後のコンテキストもまだオーバーフローする → プロバイダが再びエラーを返す | `Summarization`: LLM なしのオーバーフロー・テールクリップを最初に、次に既存ルート、最後に強制リカバリ |
 | **スタックしたターン** | 数分間まったく進まない (ハングしたツール、挟まったループ) | `HeartbeatStaleness` ウォッチドッグ → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@
 
 ### ターンレベル: `IterationBudget`
 
-ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 180、executor サブエージェントは 90、その他のワーカーエージェントは 60 (ベースデフォルト 50)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。
+ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 180、executor サブエージェントは 120、その他のワーカーエージェントは 90 (ベースデフォルト 50; メイン/サブの上限はそれぞれ 180/120 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。
 
 ### ターンレベル: `ExecutionAdvisorGate`（メインエージェント専用）
 
@@ -214,17 +214,17 @@
 
 ## 🚦 完了ゲート：有界リトライと検証済み完了
 
-ループは*早すぎる完了*や*上限のないリトライ*からも生まれます。四つの品質ゲートがその隙間を埋め、TaskFlow とサブエージェントのライフサイクルに載ります。いずれも fail-open で、判定器の欠如や読めないプローブが進行を妨げることはありません。
+ループは*早すぎる完了*や*上限のないリトライ*からも生まれます。四つの品質ゲートがその隙間を埋め、TaskFlow とサブエージェントのライフサイクルに載ります。判定器のモデル障害は内部で `done` へフェイルオープンしますが、TaskFlow ステップゲートでの欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従うため、本当の否定結果は進行を妨げます。
 
-### ステップレベル: `StepJudge` + 有界リトライ
+### ステップレベル: CompletionJudge + 有界リトライ
 
-`agent/tools/taskflow/step_judge.py` は温度 0 の補助 LLM 判定器で、ディスパッチ済みステップの結果を `validation_criteria` に照らして審査し、`pass` / `retry` / `block` を返します。ステップが基準を持つ場合（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）にのみ起動するため、通常のステップが判定呼び出しのコストを払うことはありません。
+独立したステップ単位 LLM 判定器（`agent/tools/taskflow/step_judge.py`）は削除されました。CompletionJudge が今やすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`failed_branches` と trajectory のツール引数、`expected_evidence_chain` のカバー、`allowed_paths` の境界（`project_root` 外への terminal 書き込みの参考情報を含む））を実行し、その後 temperature 0 の補助 LLM が意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を返します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。基準を持つステップ（`taskflow(action="run_task")` または `taskflow(action="resume")` が設定）に対してのみ起動し、`run.completion.judge_verdict` / `judge_feedback` を読みます。
 
-- `retry` は共有の `_retry` シームを通じてステップを再ディスパッチし、ステップ自身の `retry_count` 予算（`STEP_JUDGE["max_retries"]`、既定 2）を再利用して、判定器の指針を `with_judge_feedback`（`## Previous Attempt Feedback`）で代替タスクに注入します。予算を使い切るとステップは `blocked` になります。
-- `block` は判定器の理由とともにステップを `blocked` にします。
-- Fail-open：モデルエラーや応答が解析不能な場合は `pass` に縮退します。
+- `failed` は共有の `_retry` シームでステップを再ディスパッチし、`with_judge_feedback`（`## Previous Attempt Feedback`）で判定器のフィードバックを注入します。ステップの `retry_count` が `COMPLETION_JUDGE["max_retries"]`（既定 2）未満の間だけ続きます。
+- 欠落 / `continue` / `drifted` 判定は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`；`pass` は旧版のフェイルオープン）に従い、判定器の理由とともにステップをブロックします。
+- モデルエラーやパース不能な応答は判定器内部で `done` へフェイルオープンします。CompletionJudge は証跡台帳を消費しません（Gate C が照合します）。
 
-`STEP_JUDGE`：`max_retries=2`、`max_result_chars=8000`、`evidence_aware=True`。
+`COMPLETION_JUDGE`：`enabled=True`、`goal_max_turns=5`、`fact_check=True`、`max_retries=2`、`max_result_chars=8000`、`on_judge_error="block"`。
 
 ### サブエージェントレベル: 完了判定器 + goal loop 予算
 
@@ -246,7 +246,7 @@
 | **B — ブロックなし** | どのステップも `blocked` でない | `step(s) are blocked` |
 | **C — フロー証跡** | フローの証跡に `FAIL` も `[stale]` 行もない | `failing verification evidence` / `stale evidence` |
 
-すべてのゲートは fail-open です：読めない台帳は完了を妨げず通過させます。オプトインの第 4 チェック **goal_satisfaction** は、収集された結果がフローの `description` を満たすかを補助モデルに問います——フローのステップ数が `GOAL_GATE["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
+フォーク、回帰リプレイ、目標判定は fail-open です：フォーク／モデルエラーや明示的な PASS/FAIL がない判定は完了を妨げず通過させます。Phase 1 の証跡**読み取り**は例外で、読めない collector は `evidence_unavailable` として記録され完了を拒否します。オプトインの第 4 チェック **evidence_reconciliation Phase 2** は、有界な読み取り専用ライトフォーク（呼び出し元の system prompt を検証付録付きで継承、`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10）で収集結果がフローの `description` を満たすかを確認します；`{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` または旧形式の `GOAL_MET:` / `GOAL_NOT_MET:` 1 行を受け付け、フローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
 
 ### パイプラインレベル: 完了 drain のプログラム的ゲート
 
@@ -257,21 +257,19 @@
 空でない計画はすべて末尾に 1 つの SYSTEM `[VERIFY]` todo を持つ——work todo の
 最小件数はなく、1 件だけの計画も検証される（`metadata.kind="verify"`、常に最後、
 priority high）。todolist service が各変更（`replace`/`add`/`patch`/`remove`）後に
-維持する：末尾を保ち、work todo が 1 件も残らないときだけ削除して reviewer を kill し、
+維持する：末尾を保ち、work todo が 1 件も残らないときだけ削除し、
 `:subagent:`/`:swarm:` セッションには挿入しない。モデルは偽造できない——ツール schema に `metadata` はなく、store は
 システム専用引数でのみその列を書き、`replace` にコピーされたテンプレート行は
 正確に剥がす。証拠はモデルが書ける `notes` フィールドに入る。
 
-メインは読み取り専用 `reviewer` を spawn し、`child_session_key` を
-`subagent_id` に patch して待つ。遷移バリアは reviewer の終了と全 work todo の
-終局を要求し、直接 cancel は reviewer 予算切れか計画全体の cancel のときだけ許す。
-`PlanContinuationEnforcer` は「verify pending + reviewer running」を待機として
-扱い（注入せず、完了通知で再開）、reviewer 終了または registry が終局なら報告読取を
-駆動し、`TODOLIST_INFRA["max_verify_respawns"]`（2）回の再 spawn 後に
-`[SYSTEM DIRECTIVE: VERIFY BUDGET EXHAUSTED]` を注入して「自分で検証して verify を
-cancel（未検証として記録）」の降級を許す。失敗報告は指名された todo_id だけを
-証拠付きで再オープンし、通過済みは completed のまま。cancelled verify は skill 抽出を
-阻止する（`_detect_todo_all_complete`）。
+verify todo の受け入れ検証は呼び出し側が**自分で**行う。この todo に対して reviewer サブエージェントは spawn も待機もされない。完了ゲートは、全 work todo が終局であること、Phase 1 の事実照合で実行エージェントの handoff と evidence ledger が照合済みであること（確認済みの矛盾は完了をブロック）、Intent Anchor（目標 / 必須 / 禁止）が逸脱していないことを要求する。直接 cancel は計画全体がキャンセルされた場合にのみ許される。verify のみのターンでは `PlanContinuationEnforcer` が自検証ディレクティブを注入し、呼び出し側に各受け入れチェックの実行、`intent_match` + `intent_deviations` の報告、および失敗・逸脱した todo の証拠付き再オープンを求める——再 spawn 予算も「reviewer なし」の脱出指令もない。実行中の TaskFlow ステップ子エージェントは `TODOLIST_INFRA["verify_settle_wait_s"]` で落ち着くのを待つ（完了はブロックせず、まだ落ち着いていなければ警告を注入）。受け入れ失敗は呼び出し側が該当 todo を再オープンして戻す。通過済みは completed のまま。cancelled verify は skill 抽出を阻止する（`_detect_todo_all_complete`）。
+
+このゲートで `dirty_paths(...)` が変更済みパスを報告すると、`_assert_transition_allowed`
+は Gate C の読み取り専用ツール面を使い、有界な `fork_agent(mode="light")` を
+`TODOLIST_INFRA["verify_fork_max_turns"] = 30` 輪で追加実行します。例外や明確でない
+verdict は fail-open です。明示的な `VERIFY_FAIL` は `failed_todos` に挙げられた todo
+だけを再オープンし、verify は pending のままです。変更がなければ呼び出し側の
+プロンプト級セルフチェックは変わりません。
 
 ## 📊 優先順位マトリクス
 
@@ -293,7 +291,7 @@ cancel（未検証として記録）」の降級を許す。失敗報告は指�
 
 ## 🛠️ 設定と使い方
 
-- **すべてのしきい値はコードのデフォルト値です** (dataclass / コンストラクタパラメータ)。意図的に環境変数は用意していません。注目点として、`config/schema.py` の `max_tool_iterations = 40` はミドルウェアには*消費されず*(予算は明示的に渡されます: 180 / 90 / 60)、`HeartbeatConfig.interval_s = 1800` はハートビートサービスのデフォルトと一致しますが、サービスはデフォルト値で構築されます。
+- **すべてのしきい値はコードのデフォルト値です** (dataclass / コンストラクタパラメータ)。意図的に環境変数は用意していません。注目点として、`config/schema.py` の `max_tool_iterations = 40` はミドルウェアには*消費されず*（予算は明示的に渡されます: メイン 180 / executor 120 / その他のワーカー 90）、`HeartbeatConfig.interval_s = 1800` はハートビートサービスのデフォルトと一致しますが、サービスはデフォルト値で構築されます。
 - `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` でデフォルト 5) は現在**ドキュメント専用**です: これを消費するコードはありません。実際に有効なツール別の上限は定数です(web 検索 15s、ターミナルと python REPL は同じ 120s の既定値を共有)。これをループ境界として当てにしないでください。
 - ワーカーはミドルウェアとして `OutputRepetitionGuard` を受け取り、メインエージェントは `RepetitionGuardWrapper` でラップされます(ミドルウェアフックは生のストリームチャンクを見えません)。
 - `MaxTokensBoostMiddleware` は環境変数ノブを持つ唯一のガードです: `MAIN_LLM_OUTPUT_MAX_TOKEN`(デフォルト 8192)がインポート時に読まれブーストの base になります; 上限(32768)とリトライ回数(3)はコード定数です。
