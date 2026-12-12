@@ -37,6 +37,7 @@ let api: {
   setWidth: ReturnType<typeof vi.fn>;
   fitToViewport: ReturnType<typeof vi.fn>;
   setActiveScope: ReturnType<typeof vi.fn>;
+  setActiveGroup: ReturnType<typeof vi.fn>;
   toggleMaximized: ReturnType<typeof vi.fn>;
 };
 
@@ -48,6 +49,7 @@ beforeEach(() => {
     tabs: ref<FakeTab[]>([
       { id: 'sideChat-1', kind: 'sideChat', scope: 'session' },
       { id: 'browser-1', kind: 'browser', scope: 'session' },
+      { id: 'webSearch-1', kind: 'webSearch', scope: 'global' },
       { id: 'logs-1', kind: 'logs', scope: 'global' }
     ]),
     activeTabId: ref<string | null>(null),
@@ -60,7 +62,9 @@ beforeEach(() => {
     moveTab: vi.fn(),
     closeTab: vi.fn(),
     tabsInScope: (scope: 'session' | 'global') => api.tabs.filter(tab => tab.scope === scope),
-    groupTabs: computed(() => api.tabs.filter(tab => groupOfKind(tab.kind) === api.activeGroup)),
+    groupTabs: computed(() =>
+      api.tabs.filter(tab => groupOfKind(tab.kind) === api.activeGroup && tab.scope === api.activeScope)
+    ),
     searchPanels: vi.fn((query: string, translate: (key: string) => string) => {
       if (!query.trim()) return [];
       const labels: Record<string, string> = {
@@ -76,7 +80,12 @@ beforeEach(() => {
     reopenClosed: vi.fn(),
     setWidth: vi.fn(),
     fitToViewport: vi.fn(),
-    setActiveScope: vi.fn(),
+    setActiveScope: vi.fn((scope: 'session' | 'global') => {
+      api.activeScope = scope;
+    }),
+    setActiveGroup: vi.fn((group: PanelGroup) => {
+      api.activeGroup = group;
+    }),
     toggleMaximized: vi.fn()
   }) as unknown as typeof api;
   vi.stubGlobal('useRightSidebarStore', () => api);
@@ -107,11 +116,12 @@ describe('RightSidebar.vue — functional groups (S6)', () => {
     expect(wrapper.find('[data-test="panel-picker-menu"]').exists()).toBe(true);
   }
 
-  it('renders three group tabs in the picker; the strip shows only the active group', async () => {
+  it('renders three group tabs in the picker; the strip honors group AND scope', async () => {
     const wrapper = mountSidebar();
-    // Default group = session: sideChat tab visible, browser/logs hidden.
+    // Default: session scope + session group. Global webSearch/logs stay hidden.
     expect(wrapper.find('[data-test="tab-sideChat"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="tab-browser"]').exists()).toBe(false);
+    expect(wrapper.find('[data-test="tab-webSearch"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(false);
 
     await openPicker(wrapper);
@@ -124,14 +134,17 @@ describe('RightSidebar.vue — functional groups (S6)', () => {
     expect(wrapper.find('[data-test="panel-picker-menu"]').exists()).toBe(false);
     expect(wrapper.find('[data-test="tab-browser"]').exists()).toBe(true);
     expect(wrapper.find('[data-test="tab-sideChat"]').exists()).toBe(false);
-    await nextTick();
-    expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(false);
+    // Same functional group, but webSearch is global — still hidden here.
+    expect(wrapper.find('[data-test="tab-webSearch"]').exists()).toBe(false);
 
-    // Switching back keeps the other groups' tabs (never destroyed).
     await openPicker(wrapper);
     await wrapper.get('[data-test="group-config"]').trigger('click');
+    expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(false);
+    // Switching scope reveals the global tabs without destroying hidden ones.
+    await wrapper.get('[data-test="scope-tab-global"]').trigger('click');
+    expect(api.activeScope).toBe('global');
     expect(wrapper.find('[data-test="tab-logs"]').exists()).toBe(true);
-    expect(api.tabs).toHaveLength(3);
+    expect(api.tabs).toHaveLength(4);
   });
 
   it('lists every open tab in the arrange menu and exposes group-local move buttons', async () => {

@@ -445,7 +445,10 @@ const arrangeEntries = computed(() => {
  * @param group
  */
 function setGroup(group: PanelGroup): void {
-  if (store.activeGroup !== undefined) store.activeGroup = group;
+  // The real store also reselects a tab that is visible in the new group AND
+  // the current session/global scope; older doubles just expose activeGroup.
+  if (store.setActiveGroup) store.setActiveGroup(group);
+  else if (store.activeGroup !== undefined) store.activeGroup = group;
 }
 
 /** A search hit: the panel kind, its localized label, and its functional group. */
@@ -546,9 +549,13 @@ const PANEL_MIN_HEIGHT = RIGHT_SIDEBAR_PANEL_MIN_HEIGHT;
 /** The active tab, or null (no tabs / stale id / a tab of another session). */
 const activeTab = computed(() => {
   const tab = store.tabs.find(candidate => candidate.id === store.activeTabId) ?? null;
-  if (tab && tab.scope === 'session' && tab.sessionId !== undefined && tab.sessionId !== store.activeSessionId) {
+  if (!tab) return null;
+  if (tab.scope === 'session' && tab.sessionId !== undefined && tab.sessionId !== store.activeSessionId) {
     return null;
   }
+  // Never render a body from a tab the strip is currently hiding: the group
+  // pills and the scope pills are independent filters.
+  if (!stripTabs.value.some(candidate => candidate.id === tab.id)) return null;
   return tab;
 });
 

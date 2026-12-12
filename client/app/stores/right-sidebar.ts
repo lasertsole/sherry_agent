@@ -546,6 +546,18 @@ export const useRightSidebarStore = defineStore(
     }
 
     /**
+     * Tabs the strip may render: the active functional group AND the active
+     * session/global scope. The group pills and the scope pills are separate
+     * filters — selecting "Tools" while on "This session" must not surface the
+     * global tools (web search, extensions) and vice versa.
+     * @param group Functional group to show.
+     * @param scope Session/global scope to show.
+     */
+    function tabsInGroupAndScope(group: PanelGroup, scope: RightSidebarScope): RightSidebarTab[] {
+      return tabsInScope(scope).filter(tab => groupOfKind(tab.kind) === group);
+    }
+
+    /**
      * Switch the session whose This-session tab group is shown.
      *
      * GLOBAL tabs are shared and stay active. When the group on screen is the
@@ -576,10 +588,27 @@ export const useRightSidebarStore = defineStore(
      */
     function setActiveScope(scope: RightSidebarScope): void {
       activeScope.value = scope;
-      const visible = tabsInScope(scope);
+      const visible = tabsInGroupAndScope(activeGroup.value, scope);
       const active = visible.find(tab => tab.id === activeTabId.value);
       if (active) return;
       const remembered = scope === 'session' ? (lastActiveSessionTab.value[activeSessionId.value] ?? null) : null;
+      const next = (remembered ? visible.find(tab => tab.id === remembered) : undefined) ?? visible[0];
+      activeTabId.value = next?.id ?? null;
+    }
+
+    /**
+     * Show a functional group without crossing the session/global boundary.
+     * The first tab of the group that is visible in the current scope becomes
+     * active (an empty group shows the empty state instead).
+     * @param group Functional group to show.
+     */
+    function setActiveGroup(group: PanelGroup): void {
+      activeGroup.value = group;
+      const visible = tabsInGroupAndScope(group, activeScope.value);
+      const active = visible.find(tab => tab.id === activeTabId.value);
+      if (active) return;
+      const remembered =
+        activeScope.value === 'session' ? (lastActiveSessionTab.value[activeSessionId.value] ?? null) : null;
       const next = (remembered ? visible.find(tab => tab.id === remembered) : undefined) ?? visible[0];
       activeTabId.value = next?.id ?? null;
     }
@@ -761,8 +790,8 @@ export const useRightSidebarStore = defineStore(
       if (activeSessionId.value === sessionId) activeSessionId.value = '';
     }
 
-    /** Tabs in the current functional group (S6); the strip renders these. */
-    const groupTabs = computed(() => tabs.value.filter(tab => groupOfKind(tab.kind) === activeGroup.value));
+    /** Tabs in the current functional group AND scope (S6); the strip renders these. */
+    const groupTabs = computed(() => tabsInGroupAndScope(activeGroup.value, activeScope.value));
 
     /**
      * Search all panels by localized label. The component supplies `t`.
@@ -806,6 +835,7 @@ export const useRightSidebarStore = defineStore(
       tabsInScope,
       setActiveSession,
       setActiveScope,
+      setActiveGroup,
       activateTab,
       moveTab,
       closeTab,

@@ -10,7 +10,6 @@ import {
   RIGHT_SIDEBAR_WIDE_PANEL_WIDTH,
   clampSidebarWidth,
   groupOfKind,
-  type PanelGroup,
   type RightSidebarPanelKind,
   type RightSidebarTab,
   useRightSidebarStore
@@ -158,7 +157,9 @@ describe('stores/right-sidebar', () => {
     expect(store.activeTabId).toBe(logs);
     expect(store.tabsInScope('global').map(tab => tab.id)).toEqual([logs]);
 
-    // Returning to the session group restores that session's own last tab.
+    // Returning to the session group (both the scope pill and the functional
+    // group) restores that session's own last tab.
+    store.activeGroup = 'session';
     store.setActiveScope('session');
     expect(store.activeTabId).toBe(fileA);
     store.setActiveSession('s2');
@@ -525,20 +526,47 @@ describe('stores/right-sidebar: panel groups (S6)', () => {
     expect(store.activeGroup).toBe('session');
   });
 
-  it('groupTabs only returns tabs of the active group', () => {
+  it('groupTabs returns only the active group AND the active scope', () => {
     const store = useRightSidebarStore();
-    store.openTab('sideChat'); // session group
-    store.openTab('browser'); // tools group
-    store.openTab('logs'); // config group
+    store.setActiveSession('s1');
+    store.openTab('sideChat', { parentSessionId: 's1' }); // session group / session scope
+    store.openTab('browser'); // tools group / session scope
+    store.openTab('webSearch'); // tools group / global scope
+    store.openTab('logs'); // config group / global scope
 
+    store.activeScope = 'session';
     store.activeGroup = 'session';
-    expect(store.groupTabs.every(tab => groupOfKind(tab.kind) === 'session')).toBe(true);
-    expect(store.groupTabs.map(tab => tab.kind)).toContain('sideChat');
+    expect(store.groupTabs.map(tab => tab.kind)).toEqual(['sideChat']);
 
-    store.activeGroup = 'tools' as PanelGroup;
+    store.activeGroup = 'tools';
+    // The global web-search tab must NOT leak into "This session".
     expect(store.groupTabs.map(tab => tab.kind)).toEqual(['browser']);
-    // Other groups' tabs are hidden, not lost.
-    expect(store.tabs).toHaveLength(3);
+
+    store.activeScope = 'global';
+    expect(store.groupTabs.map(tab => tab.kind)).toEqual(['webSearch']);
+
+    store.activeGroup = 'config';
+    expect(store.groupTabs.map(tab => tab.kind)).toEqual(['logs']);
+    // Hidden tabs stay in the store, only the strip filter changes.
+    expect(store.tabs).toHaveLength(4);
+  });
+
+  it('setActiveScope and setActiveGroup keep the selection inside both filters', () => {
+    const store = useRightSidebarStore();
+    store.setActiveSession('s1');
+    const browserId = store.openTab('browser'); // session / tools
+    const webSearchId = store.openTab('webSearch'); // global / tools
+    store.activeGroup = 'tools';
+
+    store.setActiveScope('global');
+    expect(store.activeTabId).toBe(webSearchId);
+    store.setActiveScope('session');
+    expect(store.activeTabId).toBe(browserId);
+
+    store.setActiveGroup('config');
+    // No config tab exists in the session scope, so nothing is selected.
+    expect(store.activeTabId).toBeNull();
+    expect(store.activeGroup).toBe('config');
   });
 
   it('searchPanels matches localized labels across all groups', () => {
