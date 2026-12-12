@@ -132,7 +132,7 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     "extraction.skill_extraction_enabled": True,
     "extraction.flow_extraction_enabled": True,
     "extraction.iteration_budget_main": 180,
-    "extraction.iteration_budget_sub": 90,
+    "extraction.iteration_budget_sub": 120,
     # LangSmith tracing moved to the .network file (LANGSMITH_* keys) — it is a
     # network service, and that file is gitignored while this one is tracked.
     "curator.enabled": True,

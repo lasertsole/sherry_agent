@@ -15,7 +15,7 @@ gate calls it, and every read is fail-open.
 | `skill_extraction_enabled` | 经验学习 / Experience Learning | yes | override | `True` |
 | `flow_extraction_enabled` | 流程复用编译 / Flow Replay Compilation | yes | **read-only** | `True` |
 | `iteration_budget_main` | 主智能体迭代上限 | yes | override | 180 |
-| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 90 (a cap) |
+| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 120 (a cap; floor 120) |
 
 - **Global** lives in `sherry.jsonc`'s `extraction` group (`extraction.*` dotted
   keys registered in `config/sherry_settings.py`), is read LIVE on each call and
@@ -30,7 +30,9 @@ gate calls it, and every read is fail-open.
   keeps inheriting later global changes.
 - Resolution is session → global → default. `skill_extraction_enabled=False`
   forces flow off (parent-off forces child-off); `iteration_budget_sub` is
-  clamped to `iteration_budget_main`, and both to 1..1000.
+  clamped to `iteration_budget_main`. Each ceiling has a default-based floor
+  (180 main / 120 sub) and a 1000 ceiling; a lower hand-edited value is clamped
+  on read and warned at startup.
 - Gates: `maybe_trigger_skill_review` checks `skill_extraction_enabled` BEFORE
   the completion detector (a disabled pass never marks the plan extracted);
   `_compile_ptc_scripts`, `workflow_replay(action="compile")`,
@@ -41,8 +43,8 @@ gate calls it, and every read is fail-open.
   turn's cap beside the counter in `before_agent`, so one process-level instance
   serves sessions with different ceilings. A child's role limit is
   `min(role_limit, iteration_budget_sub)` resolved from the child session's ROOT
-  main session (`root_session_id`); the 180/90 defaults reproduce the previous
-  180 / 60-90 limits exactly.
+  main session (`root_session_id`); the 180/120 defaults yield 90 for worker
+  roles and 120 for the executor.
 - UI: `ExtractionSettingsPanel.vue` is the LAST tab of both the global persona
   panel (`PersonaPanel.vue`) and the session preset panel
   (`SessionPresetPanel.vue`); the session entry renders the flow row locked with

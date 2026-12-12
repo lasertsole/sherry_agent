@@ -94,7 +94,7 @@
         <input
           v-model.number="draft[field.draft]"
           type="number"
-          :min="bounds.min_iterations"
+          :min="field.key === 'iteration_budget_main' ? bounds.min_iterations_main : bounds.min_iterations_sub"
           :max="bounds.max_iterations"
           step="1"
           :disabled="saving"
@@ -181,12 +181,19 @@ const loading = ref(true);
 const saving = ref(false);
 const loadError = ref('');
 const state = ref<ExtractionState | null>(null);
-const draft = ref<Draft>({ skill: true, flow: true, main: 180, sub: 90 });
+const draft = ref<Draft>({ skill: true, flow: true, main: 180, sub: 120 });
 
 /** The effective flow value a session shows read-only (parent + global applied). */
 const effectiveFlow = computed<boolean>(() => state.value?.effective.flow_extraction_enabled === true);
 
-const bounds = computed<ExtractionBounds>(() => state.value?.bounds ?? { min_iterations: 1, max_iterations: 1000 });
+const bounds = computed<ExtractionBounds>(
+  () =>
+    state.value?.bounds ?? {
+      min_iterations_main: 180,
+      min_iterations_sub: 120,
+      max_iterations: 1000
+    }
+);
 
 /**
  * The global value a session-scoped field inherits (for the inline hint).
@@ -220,8 +227,12 @@ const hasOverrides = computed<boolean>(() => {
 const validationError = computed<string>(() => {
   const main = Number(draft.value.main);
   const sub = Number(draft.value.sub);
-  const { min_iterations: min, max_iterations: max } = bounds.value;
-  for (const value of [main, sub]) {
+  const { min_iterations_main: mainFloor, min_iterations_sub: subFloor, max_iterations: max } = bounds.value;
+  const budgets: Array<[number, number]> = [
+    [main, mainFloor],
+    [sub, subFloor]
+  ];
+  for (const [value, min] of budgets) {
     if (!Number.isInteger(value) || value < min || value > max) {
       return t('advanced.invalidBudget', { min, max });
     }

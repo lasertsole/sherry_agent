@@ -52,6 +52,7 @@ class TestBuiltinDefinitions:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             # Coordination tools are opt-in at RUNTIME (the builder returns []
             # unless COORDINATION enables them); the whitelist names them so a
             # specialized child reaches the board when it is on. A read-only
@@ -74,6 +75,7 @@ class TestBuiltinDefinitions:
             "patch_file",
             "terminal",
             "python_repl",
+            "todo",
             # Coordination tools are opt-in at RUNTIME (the builder returns []
             # unless COORDINATION enables them); the whitelist names them so a
             # specialized child reaches the board when it is on. The executor is
@@ -101,6 +103,7 @@ class TestBuiltinDefinitions:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             # Coordination (opt-in at runtime; named here so the child reaches
             # the board when COORDINATION enables it). Read-only roles share and
             # read findings; only the executor claims a path.

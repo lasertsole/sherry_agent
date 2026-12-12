@@ -78,7 +78,8 @@ The agent runs for real, so the harness states its rules and then verifies them:
   counters are bucketed PER SESSION — one suite drives every task in one
   process, so an earlier task's planning never unlocks a later task — and a
   read-only `todo` is not planning. A child agent is counted but never
-  gated (it has no `todo`/`taskflow`). Each task's own numbers land in
+  gated (the gate applies to the main agent; a child may now have a session-local
+  `todo`, but never `taskflow`). Each task's own numbers land in
   `orchestration_gate`; `orchestration.gate` is the run-wide total.
 - The task text's decidable clauses become a numbered acceptance checklist in
   the prompt, and the gate appends it to every child `sessions_spawn` task,

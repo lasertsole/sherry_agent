@@ -202,12 +202,23 @@ class TestIterationBudget:
             ib._before_agent_impl(as_state({"session_id": "s1"}))
             assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 3
 
-    def test_a_nonpositive_resolution_keeps_the_static_cap(self, fresh_state_register):
+    def test_constructor_and_resolver_are_clamped_to_the_floor(self, fresh_state_register):
         from agent.middlewares.iteration_budget import IterationBudget
 
-        ib = IterationBudget(max_iterations=4, cap_resolver=lambda _sid: 0)
+        ib = IterationBudget(max_iterations=2, cap_resolver=lambda _sid: 3, floor=5)
+        assert ib.max_iterations == 5
         with patch(
             "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
             ib._before_agent_impl(as_state({"session_id": "s1"}))
-            assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 4
+            assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 5
+
+    def test_a_nonpositive_resolution_is_clamped_to_the_floor(self, fresh_state_register):
+        from agent.middlewares.iteration_budget import IterationBudget
+
+        ib = IterationBudget(max_iterations=4, cap_resolver=lambda _sid: 0, floor=2)
+        with patch(
+            "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
+        ):
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
+            assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 2

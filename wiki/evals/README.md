@@ -91,8 +91,9 @@ then verifies them instead of trusting the prompt:
   with `input={"session_id": …}` and `runtime.context` stays empty, while
   `thread_id` is the checkpointer's integer hash and NOT a session id. An
   earlier task's planning never unlocks a later task, a read-only `todo` is
-  not planning, and a child agent is counted but never gated (it has no
-  `todo`/`taskflow`). Usage is counted per tool and reported
+  not planning, and a child agent is counted but never gated (the harness gate
+  applies to the main agent; children may now have a session-local `todo`, but
+  never `taskflow`). Usage is counted per tool and reported
   (`orchestration_compliant`, plus each task's own `orchestration_gate`).
 - **Acceptance checklist** — the task text's decidable clauses (normative
   keywords such as *must* / *raise* / *reject* / *only* / *charset*) become a

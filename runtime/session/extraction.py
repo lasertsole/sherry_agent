@@ -43,15 +43,16 @@ __all__ = [
     "flow_extraction_enabled",
     "global_extraction_config",
     "merge_extraction_values",
+    "min_iterations_for",
     "normalize_session_overrides",
     "root_session_id",
     "sanitize_extraction_values",
     "session_extraction_overrides",
 ]
 
-#: Positive integer bounds for either iteration ceiling. A ceiling of 0 (or a
-#: negative value) would stop the agent before its first model call, so the
-#: floor is 1; the ceiling is a sanity bound far above any real budget.
+#: Absolute technical bounds. The USER-facing floor is higher and per-field:
+#: see :func:`min_iterations_for`. A ceiling of 0 would stop the agent before
+#: its first model call; the max is a sanity bound far above any real budget.
 EXTRACTION_MIN_ITERATIONS: Final[int] = 1
 EXTRACTION_MAX_ITERATIONS: Final[int] = 1_000
 
@@ -70,8 +71,8 @@ SESSION_FIELDS: Final[tuple[str, ...]] = (
 )
 
 #: The built-in defaults, derived from the sherry.jsonc registry so the two
-#: cannot drift. 180 = the main agent's model-call ceiling; 90 = the executor's
-#: (a worker's own 60 still wins, because the sub value is a CAP).
+#: cannot drift. 180 = the main agent's model-call ceiling; 120 = the executor's
+#: new budget (a worker's own 90 still wins, because the sub value is a CAP).
 EXTRACTION_DEFAULTS: Final[dict[str, Any]] = {
     "skill_extraction_enabled": bool(
         SHERRY_SETTING_DEFAULTS["extraction.skill_extraction_enabled"]
@@ -86,13 +87,35 @@ class ExtractionSettingsError(ValueError):
     """A rejected values payload — the HTTP layer turns it into a 400."""
 
 
-def _clamp_iterations(value: Any, fallback: int) -> int:
-    """Coerce one ceiling into ``[MIN, MAX]``; a bad value keeps *fallback*."""
+def min_iterations_for(key: str) -> int:
+    """The user-facing floor for one iteration ceiling.
+
+    The main floor is the main agent's registered default; the sub floor is the
+    built-in ``iteration_budget_sub`` default. Both are read from config at
+    call time so changing a default never leaves a stale hard-coded floor in
+    the sanitizer, the resolver or the UI bounds.
+    """
+    from config.features import ITERATION_BUDGET
+
+    if "main" in key:
+        return int(ITERATION_BUDGET["main_agent_max_iterations"])
+    return int(SHERRY_SETTING_DEFAULTS["extraction.iteration_budget_sub"])
+
+
+def _clamp_iterations(value: Any, fallback: int, *, key: str = "") -> int:
+    """Coerce one ceiling into ``[floor, MAX]``; a bad value keeps *fallback*.
+
+    With no *key* the absolute technical floor applies (internal callers that
+    only need a positive integer). User-facing keys carry their default-based
+    floor so a hand-edited ``sherry.jsonc`` cannot set a lower ceiling.
+    """
+    floor = min_iterations_for(key) if key else EXTRACTION_MIN_ITERATIONS
+    ceiling = min(EXTRACTION_MAX_ITERATIONS, max(floor, fallback))
     try:
         number = int(value)
     except (TypeError, ValueError):
-        return fallback
-    return max(EXTRACTION_MIN_ITERATIONS, min(EXTRACTION_MAX_ITERATIONS, number))
+        return ceiling
+    return max(floor, min(EXTRACTION_MAX_ITERATIONS, number))
 
 
 def global_extraction_config() -> dict[str, Any]:
@@ -109,11 +132,13 @@ def global_extraction_config() -> dict[str, Any]:
     main = _clamp_iterations(
         settings.get("extraction.iteration_budget_main"),
         EXTRACTION_DEFAULTS["iteration_budget_main"],
+        key="iteration_budget_main",
     )
     sub = min(
         _clamp_iterations(
             settings.get("extraction.iteration_budget_sub"),
             EXTRACTION_DEFAULTS["iteration_budget_sub"],
+            key="iteration_budget_sub",
         ),
         main,
     )
@@ -190,11 +215,13 @@ def merge_extraction_values(
     main = _clamp_iterations(
         overrides.get("iteration_budget_main", global_values["iteration_budget_main"]),
         global_values["iteration_budget_main"],
+        key="iteration_budget_main",
     )
     sub = min(
         _clamp_iterations(
             overrides.get("iteration_budget_sub", global_values["iteration_budget_sub"]),
             global_values["iteration_budget_sub"],
+            key="iteration_budget_sub",
         ),
         main,
     )
@@ -261,9 +288,10 @@ def sanitize_extraction_values(values: object, *, scope: str) -> dict[str, Any]:
             continue
         if isinstance(raw, bool) or not isinstance(raw, int):
             raise ExtractionSettingsError(f"{key} must be an integer")
-        if not EXTRACTION_MIN_ITERATIONS <= raw <= EXTRACTION_MAX_ITERATIONS:
+        floor = min_iterations_for(key)
+        if not floor <= raw <= EXTRACTION_MAX_ITERATIONS:
             raise ExtractionSettingsError(
-                f"{key} must be between {EXTRACTION_MIN_ITERATIONS} and {EXTRACTION_MAX_ITERATIONS}"
+                f"{key} must be between {floor} (default) and {EXTRACTION_MAX_ITERATIONS}"
             )
         cleaned[key] = raw
 

@@ -131,7 +131,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     └── create_agent()로 10겹의 미들웨어 구성:
   │           ├── Summarization(model=<보조 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 90 / 기타 60) — 최대 반복 횟수
+  │           ├── IterationBudget(executor 120 / 기타 90) — 최대 반복 횟수
   │           ├── ToolGuardrails()         — 도구 안전 가드레일
   │           ├── OutputRepetitionGuard()  — 출력 반복 억제
   │           ├── MaxTokensBoostMiddleware() — 도구 호출 잘림 시 max_tokens를 높여
@@ -501,7 +501,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 **시스템 프롬프트.** 비-`general` 역할은 `<ROLE>` 전문화 줄과 정의 본문을 담는 `## Role Instructions` 섹션을 주입합니다.
 
-**도구 정책.** 역할의 `tools` 목록은 allow-list가 됩니다(기본 deny-list는 비워짐). spawn별 `extra_tools`는 그 allow-list에 합류하지만, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 deny-list의 적용을 받습니다.
+**도구 정책.** 역할의 `tools` 목록은 allow-list가 됩니다(기본 deny-list는 비워짐). spawn별 `extra_tools`는 그 allow-list에 합류하지만, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 deny-list의 적용을 받습니다. `todo` 도구는 `scope=both`로 태그되므로, 이 도구를 나열한 전문 역할(및 상속으로 얻는 `general`)은 세션 로컬 todo 목록을 갖습니다.
 
 **능력 봉쇄.** 전문화 역할(`researcher` / `executor` / `librarian`)은 허용 목록(`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`)의 역할만 spawn할 수 있습니다: **자기 역할**, 그리고 executor는 **읽기 전용** `researcher` / `librarian`(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 항목이 없는 역할은 종전대로 ‘같은 역할만’입니다. 이 규칙이 없으면 read-only researcher가 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 spawn해 대신 쓰게 할 수 있습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오며, 부모 역할로 걸러지지 않습니다. `MAIN`(run 레코드 없음)과 `general`(inherit = 모든 도구)은 무제한입니다——전문화 역할의 allow-list는 그 부분집합이기 때문입니다. 허용되지 않는 역할은 거부되며(결코 조용히 바뀌지 않습니다) 오류 문구가 허용 집합과 출구를 함께 알려줍니다: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 안전성은 테스트로 고정된 두 불변식이 지킵니다: 모든 항목은 부모 역할 자신을 포함하고, 허용되는 **부모 이외의 자식은 반드시 읽기 전용**입니다. 이 단일 홉 규칙 덕분에 조상 체인 순회 없이 다단계도 안전합니다——쓰기 역할은 쓰기 역할에만, 읽기 전용 역할은 같은 종류에만 도달합니다.
 

@@ -89,7 +89,7 @@ per-role model profile (own max_output_tokens, default 8192)
 
 **System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body.
 
-**Tool policy.** A role's `tools` list becomes an allow-list, and the default deny-list is cleared because the allow-list already restricts. Per-spawn `extra_tools` join that allow-list; both remain subject to the unconditional `main_only` metadata drop and to any explicit deny-list.
+**Tool policy.** A role's `tools` list becomes an allow-list, and the default deny-list is cleared because the allow-list already restricts. Per-spawn `extra_tools` join that allow-list; both remain subject to the unconditional `main_only` metadata drop and to any explicit deny-list. `todo` is tagged `scope=both`, so a specialized role that lists it (and `general` through inheritance) gets a session-local todo list.
 
 **Skill visibility.** A specialized role's tools are stamped with `metadata["caller_role"]` next to `caller_scope`; the identity GENERAL role stays unstamped, so the default delegation path keeps the pre-role full view. `skill_list` and `skill_view` hide a skill whose frontmatter `roles: [...]` omits the role; a skill without `roles` is visible to every role, and the main agent skips the check entirely. `skill_view` reads the target SKILL.md directly, so the same `roles` gate is applied there; the delegate `load_skills` validation uses the identical filter. Builtin tags: `multimodal_rag` / `llm_wiki` are hidden from the executor (visible to every other role), `bugfix-contract` is executor-only, and the multimedia chain + `code_wiki` stay all-visible.
 
@@ -250,7 +250,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format families | commands auto-recorded as verification evidence |
 | `result_text_caps` | `agent/tools/subagent/output_caps.py` | legacy values | scales the stored/delivery/summary/judge/transcript caps by `W/8000` for a configured serving-model output budget `W`; unset keeps the legacy values |
 | `role_profile_max_output` | `AGENT_CONFIG.subagent_models[role].max_output_tokens` | `8192` | the role profile's own output cap (decimal string, min 8K); drives both the child request and its result-text caps, independent of the MAIN env budget |
-| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `90` | per-turn model-call budget for the executor child (tool results are free); other subagent roles keep `worker_max_iterations=60` |
+| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `120` | per-turn model-call budget for the executor child (tool results are free); other subagent roles keep `worker_max_iterations=90`; `iteration_budget_sub` defaults to 120 and clamps the effective cap |
 
 ## 🗺️ Test Map
 

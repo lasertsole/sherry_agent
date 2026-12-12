@@ -61,7 +61,7 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
   分桶**（一个 suite 在同一进程里跑完全部题目）：session 从**图 state** 解析——产品调用图时
   只带 `input={"session_id": …}`，`runtime.context` 恒为空，而 `thread_id` 是 checkpoint 用的
   整数哈希、不是 session id。前面题目的规划不会解锁后面的题，只读的
-  `todo` 也不算规划；子代理由 agent 只计数、不受门禁约束（它没有 `todo`/`taskflow`）。
+  `todo` 也不算规划；子代理只计数、不受该门禁约束（它可能有会话内 `todo`，但没有 `taskflow`）。
   用量按工具计数并汇报（`orchestration_compliant`，外加每题自己的
   `orchestration_gate`）。
 - **验收清单** —— 任务文本里可判定的条款（*must* / *raise* / *reject* / *only* / *charset*

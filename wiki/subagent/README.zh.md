@@ -91,7 +91,7 @@
 
 **系统提示词。** 非 `general` 角色（或任何非空角色描述/正文）会在 `## Your Role` 中加入 `{ROLE}` 特化行，并追加携带定义正文的 `## Role Instructions` 段落。
 
-**工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。
+**工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。`todo` 标记为 `scope=both`，因此列有该工具的特化角色（以及通过继承获得它的 `general`）会拿到会话内独立的 todo 列表。
 
 **技能可见性。** 专化角色的工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`；身份角色 GENERAL 不盖戳，因此默认委托路径保持加入角色概念前的完整视野。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前角色的技能；未标 `roles` 的技能对所有角色可见，主代理完全跳过该检查。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（其他角色可见），`bugfix-contract` 仅 executor，多媒体链与 `code_wiki` 保持全可见。
 
@@ -244,7 +244,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format 命令族 | 自动记入验证证据的命令 |
 | `result_text_caps` | `agent/tools/subagent/output_caps.py` | 原值 | 已配置的 serving model 输出预算 `W` 会把存储/投递/摘要/判别器/回读上限按 `W/8000` 缩放；未设置保持原值 |
 | `role_profile_max_output` | `AGENT_CONFIG.subagent_models[role].max_output_tokens` | `8192` | 角色模型 profile 自己的输出上限（十进制字符串，最低 8K）；同时驱动子代理请求和结果文本上限，与 MAIN 环境预算无关 |
-| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `90` | 执行者子代理的每回合模型调用预算（工具结果免费）；其他子代理角色保持 `worker_max_iterations=60` |
+| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `120` | 执行者子代理的每回合模型调用预算（工具结果免费）；其他子代理角色保持 `worker_max_iterations=90`；`iteration_budget_sub` 默认 120，并钳制最终上限 |
 
 ## 🗺️ 测试地图
 

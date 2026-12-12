@@ -57,6 +57,11 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         value beside the counter, so one process-level middleware instance can
         serve sessions with different limits; the constructor's static
         ``max_iterations`` remains the fallback for a resolver miss or error.
+    floor : int
+        Minimum accepted cap. The constructor value, the resolver result and a
+        stored per-turn cap below this are raised to the floor, so a stale
+        setting cannot undercut the role's default budget. Default ``1`` keeps
+        standalone uses (tests / forks) compatible.
     """
 
     _BUDGET_KEY = StateKey.ITERATION_BUDGET
@@ -66,9 +71,23 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         self,
         max_iterations: int = ITERATION_BUDGET["default_max_iterations"],
         cap_resolver: Callable[[str], int] | None = None,
+        *,
+        floor: int = 1,
     ):
         super().__init__()
-        self.max_iterations = max_iterations
+        self._floor = max(1, int(floor))
+        try:
+            static_cap = int(max_iterations)
+        except (TypeError, ValueError):
+            static_cap = self._floor
+        if static_cap < self._floor:
+            logger.warning(
+                "IterationBudget: max_iterations={} < floor={}; clamped to floor",
+                max_iterations,
+                self._floor,
+            )
+            static_cap = self._floor
+        self.max_iterations = static_cap
         self._cap_resolver = cap_resolver
 
     def _resolve_cap(self, session_id: str) -> int:
@@ -84,12 +103,22 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
                 self.max_iterations,
             )
             return self.max_iterations
-        return resolved if resolved >= 1 else self.max_iterations
+        if resolved < self._floor:
+            logger.warning(
+                "IterationBudget: resolved cap {} < floor {} for session {}; clamped",
+                resolved,
+                self._floor,
+                session_id,
+            )
+            return self._floor
+        return resolved
 
     def _turn_cap(self, session_id: str) -> int:
         """The cap ``before_agent`` stored for the current turn."""
         value = state_register_mem.get_state(session_id, self._BUDGET_KEY, self.max_iterations)
-        return int(value) if isinstance(value, int) and value >= 1 else self.max_iterations
+        if isinstance(value, int) and value >= self._floor:
+            return value
+        return self.max_iterations
 
     def _get_session_id(self, state: AgentState) -> str:
         return require_session_id(state, "IterationBudget: session_id is required")

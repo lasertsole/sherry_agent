@@ -149,7 +149,7 @@ middleware = [
             ("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO)),
         ],
     ),
-    IterationBudget(执行者 ? 90 : 60),
+    IterationBudget(执行者 ? 120 : 90),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
     MediaBudgetProjectionMiddleware(),
@@ -280,7 +280,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/iteration_budget/core.py` · **类：** `IterationBudget(AgentMiddleware)`
 **钩子：** `before_agent` / `abefore_agent`、`wrap_model_call` / `awrap_model_call`
 
-对**一个回合内模型调用次数**的硬上限。一次工具调用对只计 1 次：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。构造函数：`__init__(max_iterations: int = 50)`；主 Agent 注册 `IterationBudget(180)`，执行者（executor）注册 `IterationBudget(90)`，其他 worker Agent 注册 `IterationBudget(60)`。
+对**一个回合内模型调用次数**的硬上限。一次工具调用对只计 1 次：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。构造函数：`__init__(max_iterations: int = 50, *, floor: int = 1)`；主 Agent 注册 `IterationBudget(180, floor=180)`，执行者（executor）注册 `IterationBudget(120, floor=90)`，其他 worker Agent 注册 `IterationBudget(90, floor=90)`。
 
 - `before_agent` 在 `state_register_mem` 中重置计数器：`iteration_budget = max_iterations`、`iteration_budget_used = 0`。
 - `wrap_model_call` 每次模型调用消耗 1；预算耗尽时直接返回终止 `AIMessage`，**不再调用模型**。
@@ -818,7 +818,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
 
 | 模块                      | 旋钮                                                                                                                                                                                                            |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iteration_budget.py`     | `main_agent_max_iterations=180`、`executor_max_iterations=90`、`worker_max_iterations=60`、`default_max_iterations=50`                                                                                           |
+| `iteration_budget.py`     | `main_agent_max_iterations=180`、`executor_max_iterations=120`、`worker_max_iterations=90`、`default_max_iterations=50`                                                                                         |
 | `media_pipeline.py`       | `main_llm_native_multimodal="auto"`（`"true"` / `"false"` / `"auto"`；其它值走 fail-safe 技能路径）、`main_llm_silent_degradation_detection=True`、`max_media_bytes=20 MiB`、`multimodal_temp_retention_days=7` |
 | `summarization.py`        | `compression_trigger_ratio=0.80`，以及 `Summarization` 与 `summarization/background_reviews.py` 读取的保留/尝试/冷却/阈值常量                                                                                               |
 | `tool_result_eviction.py` | `enabled=True`、`evict_threshold_chars=20 000`、预览头尾各 5 行、`human_evict_enabled=True`、`human_evict_threshold_chars=200 000`                                                                              |
@@ -876,7 +876,7 @@ agent = create_agent(
 
 | 中间件                     | 参数                              | 默认值                                                                                        | 实际注册值                                              |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `IterationBudget`          | `max_iterations`                  | `50`                                                                                          | `90`（主）/ `60`（worker）                              |
+| `IterationBudget`          | `max_iterations`, `floor`          | `50`, `1`                                                                                    | `180`（主，floor `180`）/ `120`（executor，floor `90`）/ `90`（worker，floor `90`） |
 | `Summarization`            | `need_update_system_prompt`       | `False`                                                                                       | `True`（主）                                            |
 | `Summarization`            | `model`                           | 必填                                                                                          | `auxiliary_llm`                                         |
 | `Summarization`            | `main_llm_context_window`         | 必填                                                                                          | `main_llm_max_tokens`                                   |

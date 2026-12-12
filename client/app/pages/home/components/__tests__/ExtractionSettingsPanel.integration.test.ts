@@ -24,7 +24,7 @@ const GLOBAL = {
   skill_extraction_enabled: true,
   flow_extraction_enabled: true,
   iteration_budget_main: 180,
-  iteration_budget_sub: 90
+  iteration_budget_sub: 120
 };
 
 /**
@@ -41,7 +41,7 @@ function sessionState(overrides: Record<string, unknown> = {}, pending = false) 
     effective,
     pending,
     defaults: GLOBAL,
-    bounds: { min_iterations: 1, max_iterations: 1000 }
+    bounds: { min_iterations_main: 180, min_iterations_sub: 120, max_iterations: 1000 }
   };
 }
 
@@ -86,7 +86,7 @@ describe('ExtractionSettingsPanel', () => {
     bridge.fetchGlobalExtraction.mockResolvedValue({
       global: GLOBAL,
       defaults: GLOBAL,
-      bounds: { min_iterations: 1, max_iterations: 1000 }
+      bounds: { min_iterations_main: 180, min_iterations_sub: 120, max_iterations: 1000 }
     });
     bridge.saveSessionExtraction.mockImplementation(async (_sid: string, overrides: Record<string, unknown>) => {
       const state = sessionState(overrides);
@@ -128,18 +128,27 @@ describe('ExtractionSettingsPanel', () => {
     const text = wrapper.text();
     expect(text).toContain('本会话已覆盖');
     // The untouched child ceiling still shows the value it inherits.
-    expect(text).toContain('继承自全局（90）');
+    expect(text).toContain('继承自全局（120）');
   });
 
   it('rejects a child ceiling above the main one', async () => {
     const wrapper = await mountPanel('session');
 
-    await wrapper.get('[data-test="extraction-main-input"]').setValue(10);
-    await wrapper.get('[data-test="extraction-sub-input"]').setValue(50);
+    await wrapper.get('[data-test="extraction-main-input"]').setValue(180);
+    await wrapper.get('[data-test="extraction-sub-input"]').setValue(200);
 
     expect(wrapper.find('[data-test="extraction-validation-error"]').text()).toContain('子智能体上限不应高于主智能体');
     expect((wrapper.get('[data-test="extraction-save"]').element as HTMLButtonElement).disabled).toBe(true);
     expect(bridge.saveSessionExtraction).not.toHaveBeenCalled();
+  });
+
+  it('rejects a child ceiling below the shipped default', async () => {
+    const wrapper = await mountPanel('session');
+
+    await wrapper.get('[data-test="extraction-sub-input"]').setValue(119);
+
+    expect(wrapper.find('[data-test="extraction-validation-error"]').text()).toContain('120 到 1000');
+    expect((wrapper.get('[data-test="extraction-save"]').element as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('resets every session override', async () => {
@@ -163,7 +172,7 @@ describe('ExtractionSettingsPanel', () => {
       skill_extraction_enabled: false,
       flow_extraction_enabled: false,
       iteration_budget_main: 180,
-      iteration_budget_sub: 90
+      iteration_budget_sub: 120
     });
   });
 

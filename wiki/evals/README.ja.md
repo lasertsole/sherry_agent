@@ -75,7 +75,7 @@ DeepSWE は実際のメインエージェントを動かすため、harness は�
   解決します：製品は `input={"session_id": …}` でグラフを呼び、`runtime.context` は空のまま、
   `thread_id` はチェックポインタ用の整数ハッシュで session id ではありません。前のタスクの
   計画が次のタスクを解錠することはなく、読み取り専用の `todo` は計画と見なしません。子エージェントは集計
-  のみでゲート対象外です（`todo`/`taskflow` を持たないため）。使用量はツール別に
+  のみでゲート対象外です（セッションローカルな `todo` を持つことはありますが、`taskflow` は持たないため）。使用量はツール別に
   集計され、`orchestration_compliant`（およびタスクごとの `orchestration_gate`）として
   報告されます。
 - **受け入れチェックリスト** — タスク文の判定可能な条項（*must* / *raise* / *reject* /

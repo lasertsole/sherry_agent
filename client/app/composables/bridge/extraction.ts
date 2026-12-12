@@ -37,7 +37,10 @@ export type ExtractionOverrides = Partial<Omit<ExtractionValues, 'flow_extractio
 
 /** Iteration-ceiling bounds, shared with the backend sanitizer. */
 export interface ExtractionBounds {
-  min_iterations: number;
+  /** Main-agent ceiling cannot go below the main agent's default budget. */
+  min_iterations_main: number;
+  /** Sub-agent ceiling cannot go below the sub default budget. */
+  min_iterations_sub: number;
   max_iterations: number;
 }
 

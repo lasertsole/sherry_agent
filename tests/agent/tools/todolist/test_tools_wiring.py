@@ -4,7 +4,7 @@ Covers acceptance checks:
 1. ``build_main_tools()`` exposes ``todo`` and the two merged TaskFlow tools
    (``taskflow`` + ``taskflow_inspect``).
 2. the single tool carries ``handle_tool_error=True`` and a complete metadata
-   contract (``scope=main_only``, mixed read/write).
+   contract (``scope=both``, mixed read/write).
 3. ``todo(action="read")`` returns the JSON list, or ``"No todos found."`` when empty.
 4. the builder appends the ``_TODOWRITE_FORMAT_RULES`` block to the ``todo``
    description, exactly once (idempotent across repeated builds).
@@ -52,7 +52,7 @@ def test_builder_returns_one_tool_with_metadata_and_handle_tool_error():
     assert [t.name for t in tools] == ["todo"]
     for tool in tools:
         assert tool.handle_tool_error is True, f"{tool.name} missing handle_tool_error"
-        assert meta(tool).get("scope") == "main_only", f"{tool.name} scope mismatch"
+        assert meta(tool).get("scope") == "both", f"{tool.name} scope mismatch"
 
 
 def test_metadata_declares_idempotency_and_preserves_todo_update():
@@ -72,7 +72,7 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
     }
     assert meta(todo)["todo_update"] is True
     expected = {
-        "scope": "main_only",
+        "scope": "both",
         "idempotent": False,
         "side_effect_scope": "session",
         "todo_update": True,

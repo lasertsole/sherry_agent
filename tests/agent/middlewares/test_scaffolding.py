@@ -215,10 +215,10 @@ class TestActualChainCompliance:
     @pytest.mark.parametrize(
         ("role", "expected"),
         [
-            (FunctionalRole.EXECUTOR, 90),
-            (FunctionalRole.GENERAL, 60),
-            (FunctionalRole.RESEARCHER, 60),
-            (FunctionalRole.LIBRARIAN, 60),
+            (FunctionalRole.EXECUTOR, 120),
+            (FunctionalRole.GENERAL, 90),
+            (FunctionalRole.RESEARCHER, 90),
+            (FunctionalRole.LIBRARIAN, 90),
         ],
     )
     def test_only_the_executor_gets_the_larger_iteration_budget(self, role, expected):
@@ -234,7 +234,7 @@ class TestActualChainCompliance:
 
         def _effective(session_id: str) -> dict:
             seen.append(session_id)
-            return {"iteration_budget_sub": 25}
+            return {"iteration_budget_sub": 100}
 
         monkeypatch.setattr("runtime.session.extraction.effective_extraction_config", _effective)
         middleware = _real_subagent_chain(
@@ -242,18 +242,18 @@ class TestActualChainCompliance:
         )
 
         budget = next(mw for mw in middleware if isinstance(mw, IterationBudget))
-        assert budget.max_iterations == 25
+        assert budget.max_iterations == 100
         # The child key was resolved to the main session, which owns the setting.
         assert seen == ["main-1"]
 
     @pytest.mark.parametrize(
         ("role", "expected"),
-        [(FunctionalRole.EXECUTOR, 90), (FunctionalRole.GENERAL, 60)],
+        [(FunctionalRole.EXECUTOR, 120), (FunctionalRole.GENERAL, 90)],
     )
     def test_the_default_ceiling_keeps_each_role_limit(self, monkeypatch, role, expected):
         monkeypatch.setattr(
             "runtime.session.extraction.effective_extraction_config",
-            lambda _sid: {"iteration_budget_sub": 90},
+            lambda _sid: {"iteration_budget_sub": 120},
         )
         middleware = _real_subagent_chain(role, session_id="agent:main:subagent:x")
 
@@ -270,7 +270,7 @@ class TestActualChainCompliance:
         )
 
         budget = next(mw for mw in middleware if isinstance(mw, IterationBudget))
-        assert budget.max_iterations == 90
+        assert budget.max_iterations == 120
 
     def test_compression_llm_is_injected_into_summarization(self):
         """The compression family feeds the summarizer's own model (C1)."""

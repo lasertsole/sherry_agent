@@ -131,7 +131,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     └── create_agent() で 10 層のミドルウェアを構成：
   │           ├── Summarization(model=<補助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 90 / 他 60) — 最大反復回数
+  │           ├── IterationBudget(executor 120 / 他 90) — 最大反復回数
   │           ├── ToolGuardrails()         — ツール安全ガードレール
   │           ├── OutputRepetitionGuard()  — 出力反復抑制
   │           ├── MaxTokensBoostMiddleware() — ツール呼び出し切断時に max_tokens を
@@ -505,7 +505,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 **システムプロンプト。** 非 `general` ロールは `<ROLE>` の特化行と、定義本文を運ぶ `## Role Instructions` セクションを注入します。
 
-**ツールポリシー。** ロールの `tools` 一覧は allow-list になります（既定の deny-list はクリア）。spawn ごとの `extra_tools` はその allow-list に加わりますが、どちらも無条件の `main_only` メタデータゲートと明示 deny-list の対象です。
+**ツールポリシー。** ロールの `tools` 一覧は allow-list になります（既定の deny-list はクリア）。spawn ごとの `extra_tools` はその allow-list に加わりますが、どちらも無条件の `main_only` メタデータゲートと明示 deny-list の対象です。`todo` ツールは `scope=both` とタグ付けされるため、これを列挙する特化ロール（および継承で得る `general`）はセッションローカルな todo リストを持ちます。
 
 **能力の封じ込め。** 特化ロール（`researcher` / `executor` / `librarian`）は許可リスト（`SPAWN_ALLOWED_CHILD_ROLES`、`types/functional_role.py`）のロールだけを spawn できます：**自分のロール**、加えて executor は**読み取り専用**の `researcher` / `librarian`（書く前の調査）、さらに researcher と librarian は互いを spawn できます。エントリが無いロールは従来どおり「同じロールのみ」です。これがないと、read-only の researcher が ORCHESTRATOR 深度で書き込み可能な executor を spawn し、代わりに書かせられてしまいます——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来るのであって、父のロールで絞られることはありません。`MAIN`（run レコード無し）と `general`（inherit = 全ツール）は無制限です——特化ロールの allow-list はその部分集合だからです。許可されないロールは拒否され（決して黙って付け替えられません）、エラー文が許可集合と出口の両方を示します：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 安全性は 2 つの不変条件（テストで固定）で保たれます：各エントリは親ロール自身を含むこと、許可される**親以外の子は必ず読み取り専用**であること。この単一ホップの規則により、祖先チェーン走査なしで多段も安全です——書き込みロールは書き込みロールにしか到達せず、読み取り専用ロールは同種にしか派生できません。
 

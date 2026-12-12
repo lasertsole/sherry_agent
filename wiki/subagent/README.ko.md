@@ -91,7 +91,7 @@
 
 **시스템 프롬프트.** `general`이 아닌 역할(또는 비어 있지 않은 역할 설명/본문)은 `## Your Role`에 `{ROLE}` 특수화 줄을 더하고 정의 본문을 담은 `## Role Instructions` 절을 덧붙입니다.
 
-**도구 정책.** 역할의 `tools` 목록은 허용 목록이 되고, 허용 목록 자체가 이미 제한하므로 기본 거부 목록은 비워집니다. spawn별 `extra_tools`는 그 허용 목록에 합류하며, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 거부 목록의 적용을 계속 받습니다.
+**도구 정책.** 역할의 `tools` 목록은 허용 목록이 되고, 허용 목록 자체가 이미 제한하므로 기본 거부 목록은 비워집니다. spawn별 `extra_tools`는 그 허용 목록에 합류하며, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 거부 목록의 적용을 계속 받습니다. `todo`는 `scope=both`로 태그되므로, 이 도구를 나열한 전문 역할(및 상속으로 얻는 `general`)은 세션 로컬 todo 목록을 갖습니다.
 
 **스킬 가시성.** 특화 역할의 도구에는 `caller_scope` 옆에 `metadata["caller_role"]`이 찍힙니다. 정체성 역할 GENERAL에는 찍히지 않으므로 기본 위임 경로는 역할 도입 이전의 전체 보기를 유지합니다. `skill_list`와 `skill_view`는 frontmatter `roles: [...]`에 해당 역할이 없는 스킬을 숨깁니다. `roles`가 없는 스킬은 모든 역할에 보이고, 메인 에이전트는 검사를 완전히 건너뜁니다. `skill_view`는 대상 SKILL.md를 직접 읽으므로 같은 `roles` 게이트를 적용하고, delegate의 `load_skills` 검증도 동일한 필터를 씁니다. 내장 태그: `multimodal_rag` / `llm_wiki`는 executor에서 숨겨지고(다른 모든 역할에는 보임), `bugfix-contract`는 executor 전용이며, 멀티미디어 체인과 `code_wiki`는 전체 공개를 유지합니다.
 
@@ -252,7 +252,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format 명령군 | 검증 증거로 자동 기록되는 명령 |
 | `result_text_caps` | `agent/tools/subagent/output_caps.py` | 기존 값 | 설정된 serving model 출력 예산 `W`에 따라 저장/전달/요약/판정/읽기 상한을 `W/8000`으로 조정합니다. 미설정 시 기존 값 유지 |
 | `role_profile_max_output` | `AGENT_CONFIG.subagent_models[role].max_output_tokens` | `8192` | 역할 모델 프로필 자체의 출력 상한(10진 문자열, 최소 8K)입니다. 자식 요청과 결과 텍스트 상한 모두에 사용되며 MAIN 환경 예산과 무관합니다 |
-| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `90` | executor 자식의 턴당 모델 호출 예산(도구 결과는 무료)입니다. 다른 서브에이전트 역할은 `worker_max_iterations=60`을 유지합니다 |
+| `executor_max_iterations` | `config/features/agent_side/iteration_budget.py` | `120` | executor 자식의 턴당 모델 호출 예산(도구 결과는 무료)입니다. 다른 서브에이전트 역할은 `worker_max_iterations=90`을 유지합니다. `iteration_budget_sub`는 기본값 120이며 실효 상한을 제한합니다 |
 
 ## 🗺️ 테스트 맵
 

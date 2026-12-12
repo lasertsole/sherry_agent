@@ -73,7 +73,8 @@ DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 �
   그래프를 호출하고 `runtime.context`는 비어 있으며, `thread_id`는 체크포인터용 정수 해시일
   뿐 session id가 아닙니다. 앞 작업의 계획이 다음 작업을 풀어주지 않으며, 읽기 전용
   `todo`는 계획으로 치지 않습니다. 자식 에이전트는 집계만 되고 게이트 대상이 아닙니다
-  (`todo`/`taskflow`가 없기 때문). 사용량은 도구별로 집계되어 `orchestration_compliant`(및 작업별
+  (세션 로컬 `todo`는 있을 수 있지만 `taskflow`는 없기 때문). 사용량은 도구별로 집계되어
+  `orchestration_compliant`(및 작업별
   `orchestration_gate`)로 보고됩니다.
 - **수용 체크리스트** — 작업 텍스트의 판정 가능한 조항(*must* / *raise* / *reject* /
   *only* / *charset* 등 규범 키워드)을 번호 체크리스트로 만들어 프롬프트에 넣고,

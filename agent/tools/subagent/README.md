@@ -142,7 +142,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     └── create_agent() with ten middlewares:
   │           ├── Summarization(model=<aux LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 90 / others 60) — max iteration count
+  │           ├── IterationBudget(executor 120 / others 90) — max iteration count
   │           ├── ChildTokenBudget()       — child token budget
   │           ├── ToolGuardrails()         — tool safety guardrails
   │           ├── ToolResourceLockMiddleware() — per-session tool resource locks
@@ -520,7 +520,7 @@ Scope → tool mapping (runtime enforcement): `subagent:spawn` → `sessions_spa
 
 **System prompt.** A non-`general` role injects a `<ROLE>` specialization line and a `## Role Instructions` section carrying the definition body.
 
-**Tool policy.** A role's `tools` list becomes an allow-list (the default deny-list is cleared). Per-spawn `extra_tools` join that allow-list; both are still subject to the unconditional `main_only` metadata gate and any explicit deny-list.
+**Tool policy.** A role's `tools` list becomes an allow-list (the default deny-list is cleared). Per-spawn `extra_tools` join that allow-list; both are still subject to the unconditional `main_only` metadata gate and any explicit deny-list. The `todo` tool is tagged `scope=both`, so a specialized role that lists it (and `general` through inheritance) gets a session-local todo list.
 
 **Capability containment.** A specialized role (`researcher` / `executor` / `librarian`) may only spawn roles on its allow-list (`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`): its **own** role, plus — for an executor — the read-only `researcher` / `librarian` (research before writing), and the two research roles for each other. An absent entry means same-role only. Without containment a read-only researcher at ORCHESTRATOR depth could spawn a write-capable executor and have the writing done on its behalf — a child's tools are the child's own role's, never a subset of the parent's. `MAIN` (no run record) and `general` (inherit = every tool) are unrestricted, since every specialized allow-list is a subset of theirs. A disallowed role is refused (never silently re-roled) with the allowed set and the way out named in the message: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` Two invariants keep the map safe, both pinned by tests: every entry keeps the parent role, and every permitted non-parent child is READ-ONLY — that single-hop rule makes multi-hop safe without ancestor-chain traversal, because a write role reaches only write roles and a read-only role only read-only roles.
 

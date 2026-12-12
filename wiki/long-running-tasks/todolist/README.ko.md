@@ -223,11 +223,11 @@ async def todo(session_id: Annotated[str, InjectedState("session_id")] = "") -> 
 def build_todolist_tools() -> list[BaseTool]:
     for t in _TODOLIST_TOOLS:
         t.handle_tool_error = True
-        t.metadata = {"scope": "main_only"}
+        t.metadata = {"scope": "both"}
         if t.name == "todo":
             # add/remove are not repeat-safe; the other actions are.
             t.metadata["idempotent_actions"] = (
-                "replace", "patch", "reattach", "list_orphans",
+                "replace", "patch", "reattach", "list_orphans", "read",
             )
     todo.description += _TODOWRITE_FORMAT_RULES  # E2 형식 규칙
     return list(_TODOLIST_TOOLS)

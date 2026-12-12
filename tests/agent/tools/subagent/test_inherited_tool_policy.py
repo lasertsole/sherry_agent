@@ -52,6 +52,15 @@ class TestSlimmedDefaultDenylist:
             assert name not in DEFAULT_SUBAGENT_BLOCKED_TOOLS
 
 
+class TestTodoScope:
+    def test_todo_survives_the_subagent_policy(self):
+        """The session-planning tool is no longer main-only."""
+        from agent.tools.todolist.tools import build_todolist_tools
+
+        result = apply_tool_policy(build_todolist_tools(), [], None)
+        assert [tool.name for tool in result] == ["todo"]
+
+
 class TestNoneVsEmptyDenySemantics:
     def test_none_deny_triggers_fallback(self):
         """tool_deny=None means "no policy provided" → fallback applies."""

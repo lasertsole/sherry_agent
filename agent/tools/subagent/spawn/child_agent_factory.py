@@ -201,8 +201,8 @@ def _build_child_middlewares(
 
     ``session_id`` is the CHILD session key; the main session behind it is what
     carries the user's Preset Roles → Advanced sub-agent ceiling. The effective value is
-    a CAP (``min(role limit, ceiling)``), so the default 90 leaves a worker's 60
-    and an executor's 90 exactly as they were.
+    a CAP (``min(role limit, ceiling)``), so the default 120 leaves a worker's
+    90 and an executor's 120 exactly as they are.
     """
     from agent.middlewares.specs import ChildBuildContext, build_child_middlewares
     from config.features import ITERATION_BUDGET

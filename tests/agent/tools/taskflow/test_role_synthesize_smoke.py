@@ -165,6 +165,7 @@ def test_role_driven_spawn_chain_smoke(_captured_lane, _wiring, monkeypatch):
         "message_search",
         "skill_view",
         "skill_list",
+        "todo",
         "share_finding",
         "peers_findings",
         "python_repl",

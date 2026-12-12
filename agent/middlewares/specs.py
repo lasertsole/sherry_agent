@@ -256,7 +256,9 @@ def _main_iteration_cap(session_id: str) -> int:
 
 def _build_main_iteration_budget(_ctx: MainBuildContext) -> IterationBudget:
     return IterationBudget(
-        ITERATION_BUDGET["main_agent_max_iterations"], cap_resolver=_main_iteration_cap
+        ITERATION_BUDGET["main_agent_max_iterations"],
+        cap_resolver=_main_iteration_cap,
+        floor=ITERATION_BUDGET["main_agent_max_iterations"],
     )
 
 
@@ -265,7 +267,7 @@ def _build_child_iteration_budget(ctx: ChildBuildContext) -> IterationBudget:
     # ceiling into ``iteration_limit`` (min of the two), so the instance is
     # static here — a child agent is built per spawn, not shared across
     # sessions.
-    return IterationBudget(ctx.iteration_limit)
+    return IterationBudget(ctx.iteration_limit, floor=ITERATION_BUDGET["worker_max_iterations"])
 
 
 def _build_main_thinking_control(ctx: MainBuildContext) -> ThinkingControlMiddleware:

@@ -106,6 +106,35 @@ def _install_shutdown_handlers() -> None:
             logger.debug("shutdown: could not install handler for {}", sig)
 
 
+def _warn_on_low_iteration_budgets() -> None:
+    """Surface a below-default iteration ceiling at boot (fail-open).
+
+    Every reader clamps to the field's default-based floor; this check only
+    makes a hand-edited ``sherry.jsonc`` visible in the log instead of letting
+    the clamp look like a silent settings change.
+    """
+    try:
+        from config.sherry_settings import load_sherry_settings
+        from runtime.session.extraction import min_iterations_for
+
+        settings = load_sherry_settings()
+    except Exception:  # noqa: BLE001 - a boot warning must never block startup
+        logger.debug("iteration budget startup check skipped", exc_info=True)
+        return
+    for field in ("iteration_budget_main", "iteration_budget_sub"):
+        try:
+            value = int(settings.get(f"extraction.{field}"))
+        except (TypeError, ValueError):
+            continue
+        floor = min_iterations_for(field)
+        if value < floor:
+            logger.warning(
+                "extraction.{} is below its default {}; reads clamp to the default",
+                field,
+                floor,
+            )
+
+
 def main() -> None:
     """Boot and serve (the packaged desktop entry calls this too)."""
     # Provider registry injection: config.schema must not import models, so the
@@ -192,6 +221,8 @@ def main() -> None:
         else:
             logger.critical("STARTUP ABORTED: {}", e)
             raise SystemExit(1) from e
+
+    _warn_on_low_iteration_budgets()
 
     # Explicit agent-core initialization: skills snapshot + memory store +
     # main tools. Moved out of agent.core import time so tests/tooling can

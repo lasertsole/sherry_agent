@@ -31,11 +31,11 @@ from runtime import StateKey
 from runtime.session.extraction import (
     EXTRACTION_DEFAULTS,
     EXTRACTION_MAX_ITERATIONS,
-    EXTRACTION_MIN_ITERATIONS,
     GLOBAL_FIELDS,
     ExtractionSettingsError,
     global_extraction_config,
     merge_extraction_values,
+    min_iterations_for,
     normalize_session_overrides,
     sanitize_extraction_values,
 )
@@ -49,9 +49,14 @@ __all__ = [
 
 
 def _bounds() -> dict[str, int]:
-    """The iteration-ceiling bounds the UI renders (one source with the sanitizer)."""
+    """Per-field iteration bounds the UI renders (one source with the sanitizer).
+
+    A user cannot set either ceiling below its registered default, so main and
+    sub have different floors rather than one absolute ``1``.
+    """
     return {
-        "min_iterations": EXTRACTION_MIN_ITERATIONS,
+        "min_iterations_main": min_iterations_for("iteration_budget_main"),
+        "min_iterations_sub": min_iterations_for("iteration_budget_sub"),
         "max_iterations": EXTRACTION_MAX_ITERATIONS,
     }
 

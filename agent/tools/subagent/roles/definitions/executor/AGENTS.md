@@ -8,6 +8,8 @@ tools:
   - patch_file
   - terminal
   - python_repl
+  # Session-local planning (a child gets its own todo list):
+  - todo
   # Coordination (opt-in; absent from the face unless COORDINATION enables it):
   # declare your write intent, and share/read FAIL/FACT/PATCH notes. The
   # executor is the only role that claims paths — it is the only writer.

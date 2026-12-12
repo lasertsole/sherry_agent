@@ -71,6 +71,7 @@ class TestSpawnFunctionalRole:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             "share_finding",
             "peers_findings",
         ]
@@ -89,6 +90,7 @@ class TestSpawnFunctionalRole:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             "share_finding",
             "peers_findings",
         ]
@@ -103,6 +105,7 @@ class TestSpawnFunctionalRole:
         run = _captured_lane[-1]["run"]
         assert run.functional_role is FunctionalRole.EXECUTOR
         assert "write_file" in run.inherited_tool_allow
+        assert "todo" in run.inherited_tool_allow
         assert "sessions_spawn" not in run.inherited_tool_allow
 
     def test_librarian_whitelist_is_read_only(self, _leaf_depth, _captured_lane):
@@ -116,6 +119,7 @@ class TestSpawnFunctionalRole:
             "message_search",
             "skill_view",
             "skill_list",
+            "todo",
             "share_finding",
             "peers_findings",
         ]
