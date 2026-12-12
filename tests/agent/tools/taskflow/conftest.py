@@ -257,21 +257,25 @@ def real_child_dispatch(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def _hermetic_auxiliary_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No hermetic taskflow test may reach the network through ``goal_satisfaction``.
+def _hermetic_decision_llms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No hermetic taskflow test may reach the network through a decision model.
 
-    ``_goal_satisfaction_gate`` (and the nudge forks) import ``models.build_auxiliary_llm``
-    at call time; a test that wants a verdict patches that seam itself and its
-    patch wins. Everything else fails open exactly like an unreachable judge —
-    without this, a described flow in a unit test would call the live provider
-    (observed: the goal judge rejecting finishes once the aux provider came
-    back up, i.e. a test that only ever passed because the provider was down).
+    Both the gate forks and the nudge forks import their model builder at call
+    time: Phase 2 uses ``models.build_taskflow_llm`` while older helpers use
+    ``models.build_auxiliary_llm``. A test that wants a verdict patches the
+    matching seam itself and its patch wins. Everything else fails open exactly
+    like an unreachable judge — without this, a described flow in a unit test
+    could call the live provider.
     """
 
-    def _unreachable(*_args: object, **_kwargs: object) -> object:
-        raise RuntimeError("auxiliary model is stubbed in hermetic taskflow tests")
+    def _unreachable(name: str) -> Callable[..., object]:
+        def _factory(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError(f"{name} is stubbed in hermetic taskflow tests")
 
-    monkeypatch.setattr("models.build_auxiliary_llm", _unreachable)
+        return _factory
+
+    monkeypatch.setattr("models.build_auxiliary_llm", _unreachable("auxiliary model"))
+    monkeypatch.setattr("models.build_taskflow_llm", _unreachable("taskflow model"))
 
 
 @pytest.fixture()

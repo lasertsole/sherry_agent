@@ -246,7 +246,7 @@
 | **B — ブロックなし** | どのステップも `blocked` でない | `step(s) are blocked` |
 | **C — フロー証跡** | フローの証跡に `FAIL` も `[stale]` 行もない | `failing verification evidence` / `stale evidence` |
 
-すべてのゲートは fail-open です：読めない台帳は完了を妨げず通過させます。オプトインの第 4 チェック **evidence_reconciliation Phase 2** は、収集された結果がフローの `description` を満たすかを補助モデルに問います——フローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
+フォーク、回帰リプレイ、目標判定は fail-open です：フォーク／モデルエラーや明示的な PASS/FAIL がない判定は完了を妨げず通過させます。Phase 1 の証跡**読み取り**は例外で、読めない collector は `evidence_unavailable` として記録され完了を拒否します。オプトインの第 4 チェック **evidence_reconciliation Phase 2** は、有界な読み取り専用ライトフォーク（呼び出し元の system prompt を検証付録付きで継承、`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10）で収集結果がフローの `description` を満たすかを確認します；`{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` または旧形式の `GOAL_MET:` / `GOAL_NOT_MET:` 1 行を受け付け、フローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上のときだけ実行され、それ未満のフローは子レベルの判定に委ねられます。
 
 ### パイプラインレベル: 完了 drain のプログラム的ゲート
 

@@ -216,7 +216,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 
 **2계층——CompletionJudge.** 독립적인 단계 단위 LLM 판정기는 더 이상 없습니다. CompletionJudge는 모든 서브에이전트의 통합 완료 게이트입니다: 먼저 결정적 handoff 사실 확인과 네 가지 검사(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향)를 수행한 뒤, 선택적 보조 LLM 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. `taskflow(action="resume")`이 자식 결과를 주입한 뒤, 기준이 있는 단계는 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다: `done`은 통과, `failed`는 피드백과 함께 재디스패치하여 재시도 횟수가 `COMPLETION_JUDGE["max_retries"]`(기본 `2`)에 도달하면 차단, 누락 / `continue` / `drifted`는 `COMPLETION_JUDGE["on_judge_error"]`(기본 `block`)를 따릅니다. CompletionJudge는 증거 원장을**소비하지 않습니다**——그 대조는 Gate C의 몫입니다.
 
-**3계층——흐름 게이트.** `taskflow(action="finish")`는 다음을 모두 만족할 때까지 `DONE` 전환을 거부합니다: dag_completeness가 모든 단계를 `done` 또는 `blocked`로 보고, unresolved_steps가 차단된 단계를 보지 않고, evidence_reconciliation이 `FAIL`이나 `[stale]` 흐름 증거를 보지 않습니다(그리고 `description`이 있는 흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]` 이상일 때만 도는 옵트인 evidence_reconciliation Phase 2 목표 판정).
+**3계층——흐름 게이트.** `taskflow(action="finish")`는 다음을 모두 만족할 때까지 `DONE` 전환을 거부합니다: dag_completeness가 모든 단계를 `done` 또는 `blocked`로 보고, unresolved_steps가 차단된 단계를 보지 않고, evidence_reconciliation이 `FAIL`이나 `[stale]` 흐름 증거를 보지 않습니다(그리고 `description`이 있는 흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]` 이상일 때만 도는 옵트인 읽기 전용 라이트 포크 evidence_reconciliation Phase 2 확인).
 
 **4계층——부모 턴 게이트.** drain이 대기 중인 완료 캐리어를 주입할 때 부모 세션의 증거도 검사합니다. 캐리어는 그대로 주입되고, 세션에 통과 증거가 없으면 필수 검증 메시지가 그 뒤에 덧붙습니다. 이 검사는 무조건적이며——어떤 설정으로도 끌 수 없고——증거 조회 자체가 이용 불가능할 때만 페일오픈합니다.읽는 표시는 flow 게이트와 같습니다: `[stale]` 또는 `[broken]` 행은 통과가 아니므로, 이후 쓰기로 무효화된 자식의 작업을 검증된 것처럼 drain할 수 없습니다.
 
@@ -228,7 +228,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 
 | 하위 시스템 | 이 경계를 넘는 것 | 세부 |
 |-------------|-------------------|------|
-| TaskFlow 엔진 | 단계 디스패치, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, 흐름 게이트 dag_completeness / unresolved_steps / evidence_reconciliation(+ evidence_reconciliation Phase 2) | [장기 실행 작업](../long-running-tasks/README.ko.md) |
+| TaskFlow 엔진 | 단계 디스패치, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, 흐름 게이트 dag_completeness / unresolved_steps / evidence_reconciliation(+ 읽기 전용 라이트 포크 evidence_reconciliation Phase 2) | [장기 실행 작업](../long-running-tasks/README.ko.md) |
 | 런어웨이 루프 방지 | 완료 게이트, 판정기 예산, drain과 announce 재시도 동작 | [런어웨이 루프 방지](../loop-prevention/README.ko.md) |
 | 컨텍스트 엔진 | MesMemory에 영속되는 것은 완료 캐리어뿐; 자식 트랜스크립트는 checkpoint에만 존재 | [Context Engine README](../../context_engine/README.ko.md) |
 | 런타임 레인 | `SUBAGENT` 레인이 동시 자식 실행을 제한; 초과 spawn은 `PENDING`으로 대기 | [런어웨이 루프 방지](../loop-prevention/README.ko.md) |

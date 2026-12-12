@@ -9,9 +9,9 @@ The finish path is gated before the DONE transition:
   - Phase 1 (always): reconcile each step child's handoff verification claims
     against the evidence ledger, replay verification commands, and reject on
     FAIL/broken/stale rows or a direct contradiction.
-  - Phase 2 (opt-in): the LLM goal judgment — the former standalone
+  - Phase 2 (opt-in): a read-only light fork — the former standalone
     ``goal_satisfaction`` (Gate E), now absorbed here and given Phase 1's
-    verified facts so it judges the results against the goal in context.
+    verified facts so it checks the results against the goal in context.
 
 Both phases fail open on infrastructure/model errors: a broken judge or replay
 probe must never pin a flow open. Phase 1's ledger READ is different in one
@@ -20,6 +20,7 @@ is recorded as ``evidence_unavailable`` — an unverifiable completion must not
 silently pass. A flow with no evidence rows at all still passes.
 """
 
+import json
 from typing import Any, NamedTuple
 
 from langchain_core.tools import tool
@@ -105,8 +106,11 @@ async def _goal_satisfaction_gate(
         f"Goal:\n{goal}\n\nStep results:\n{joined}\n"
         f"{fact_section}\n"
         "Does the collected work satisfy the goal, given the verified facts above? "
-        "Answer with exactly one line: "
-        "'GOAL_MET: <one-line reason>' or 'GOAL_NOT_MET: <what is missing>'."
+        "Verify any claim with the available read-only tools before deciding. "
+        "Return either one JSON object "
+        '\'{"verdict":"PASS"|"FAIL","reason":"...","failed_steps":[...]}\' '
+        "or exactly one line: 'GOAL_MET: <one-line reason>' or "
+        "'GOAL_NOT_MET: <what is missing>'."
     )
     try:
         # Imported at call time (like the other decision-model call sites): the
@@ -120,15 +124,16 @@ async def _goal_satisfaction_gate(
         # internal) falls back to a flow-scoped key, cleared afterwards so the
         # guardrail/iteration state cannot accumulate.
         run_session_id = session_id or f"taskflow-gate-c2:{flow.get('flow_id') or 'flow'}"
+        system_prompt = _resolve_gate_c_system_prompt(run_session_id)
         result = await fork_agent(
             mode="light",
             session_id=run_session_id,
-            system_prompt=_GOAL_GATE_SYSTEM_PROMPT,
+            system_prompt=system_prompt,
             task=prompt,
             model=build_taskflow_llm(temperature=0),
             tools=_gate_c_phase2_tool_face(),
             tool_gate=ForkToolGate(allowed_tool_names=set(_GATE_C_PHASE2_TOOL_NAMES)),
-            max_iterations=10,
+            max_iterations=max(1, int(EVIDENCE_RECONCILIATION["fork_max_turns"])),
             lane="background_review",
             sandbox=True,
         )
@@ -147,15 +152,16 @@ async def _goal_satisfaction_gate(
             except Exception as exc:  # noqa: BLE001 - cleanup is best-effort
                 logger.debug("Gate C Phase 2: state cleanup skipped: {}", exc)
 
-    upper = raw.upper()
-    if "GOAL_NOT_MET" in upper:
-        reason = raw.split(":", 1)[1].strip() if ":" in raw else raw
+    verdict, reason = _parse_gate_c_verdict(raw)
+    if verdict == "FAIL":
         logger.info("Gate C Phase 2 rejected the finish: {}", reason[:200])
         return (
             f"Error: Cannot finish: the goal is not met ({reason}). "
             "Re-plan the remaining work with taskflow(action='replan'), or finish the missing "
             "steps and try again."
         )
+    # PASS, an unrecognized verdict and an empty answer all fail open: Phase 1
+    # is the deterministic safety gate; the fork is the verification upgrade.
     return None
 
 
@@ -169,6 +175,84 @@ _GOAL_GATE_SYSTEM_PROMPT = (
     "that were never asked for. Answer with exactly one line: 'GOAL_MET: <reason>' "
     "or 'GOAL_NOT_MET: <what is missing>'."
 )
+
+#: Appended to the CALLER's system prompt so the fork keeps the provider prefix
+#: cache instead of replacing it with a gate-only prompt. The fallback prompt
+#: above is used only when the caller prompt cannot be resolved.
+_GATE_C_PHASE2_VERIFICATION_APPENDIX = (
+    "\n\nTaskFlow Gate C Phase 2 verification: "
+    "When asked whether collected step results satisfy a goal, use the available "
+    "read-only tools to check the claim before answering. Treat Phase 1 "
+    "fact-check facts as ground truth: verified contradictions are decisive; "
+    "advisory warnings are context, not automatic failures. "
+    "Prefer one JSON object: "
+    '{"verdict":"PASS"|"FAIL","reason":"<one sentence>","failed_steps":["step-id"]}. '
+    "A legacy one-line answer — 'GOAL_MET: <reason>' or 'GOAL_NOT_MET: <what is missing>' "
+    "— is also accepted. Do not invent requirements beyond the stated goal."
+)
+
+
+def _resolve_gate_c_system_prompt(session_id: str) -> str:
+    """Reuse the caller's system prompt, with a fixed verification appendix.
+
+    The prefix is byte-identical to the caller's cached prompt whenever it can
+    be resolved, which preserves the provider's prompt-cache hit. A resolution
+    failure is not a gate failure: the dedicated fallback prompt keeps the old
+    behaviour.
+    """
+    try:
+        from agent.middlewares.system_prompt.core import _get_and_reload_system_prompt
+
+        caller_prompt = str(_get_and_reload_system_prompt(session_id) or "").strip()
+    except Exception as exc:  # noqa: BLE001 - prompt lookup is best-effort
+        logger.debug("Gate C Phase 2: caller system prompt unavailable: {}", exc)
+        return _GOAL_GATE_SYSTEM_PROMPT
+    if not caller_prompt:
+        return _GOAL_GATE_SYSTEM_PROMPT
+    return f"{caller_prompt}{_GATE_C_PHASE2_VERIFICATION_APPENDIX}"
+
+
+def _parse_gate_c_verdict(raw: str) -> tuple[str | None, str]:
+    """Parse PASS/FAIL from a JSON verdict or the legacy text contract.
+
+    ``(None, ...)`` means "no explicit verdict": the fork is an upgrade layer,
+    so an ambiguous or missing verdict fails open. Phase 1 remains the gate that
+    rejects hard evidence failures and contradictions.
+    """
+    text = str(raw or "").strip()
+    if not text:
+        return None, ""
+
+    data: Any = None
+    start, end = text.find("{"), text.rfind("}")
+    if start >= 0 and end > start:
+        try:
+            data = json.loads(text[start : end + 1])
+        except (json.JSONDecodeError, TypeError, ValueError):
+            data = None
+    if isinstance(data, dict):
+        verdict = str(data.get("verdict") or "").strip().upper()
+        reason = str(data.get("reason") or "").strip()
+        failed = data.get("failed_steps") or []
+        if not isinstance(failed, list | tuple):
+            failed = [failed]
+        details = ", ".join(str(item) for item in failed if str(item).strip())
+        reason = f"{reason} (failed_steps: {details})" if details else reason
+        if verdict in {"FAIL", "GOAL_NOT_MET", "NOT_MET"}:
+            return "FAIL", reason or "no reason given"
+        if verdict in {"PASS", "GOAL_MET", "MET"}:
+            return "PASS", reason
+        return None, ""
+
+    upper = text.upper()
+    if "GOAL_NOT_MET" in upper:
+        reason = text.split(":", 1)[1].strip() if ":" in text else text
+        return "FAIL", reason or "no reason given"
+    if "GOAL_MET" in upper:
+        reason = text.split(":", 1)[1].strip() if ":" in text else text
+        return "PASS", reason
+    return None, ""
+
 
 #: The read-only verification face the Phase 2 judgment may execute. Terminal is
 #: included so the judge can re-run the flow's own verification; every checked

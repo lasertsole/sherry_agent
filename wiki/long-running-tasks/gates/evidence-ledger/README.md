@@ -228,13 +228,13 @@ Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow
 | Summary contains `"[stale]"` | Rejected: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
 | Otherwise (or no evidence / collector error) | Passed |
 
-Gate order: A (DAG completeness) → B (no unresolved steps) → C (evidence) → E (goal judge).
+Gate order: A (DAG completeness) → B (no unresolved steps) → C (evidence) → E (read-only light-fork goal judge).
 
 ---
 
 ## Design Principles
 
-1. **Fail-open everywhere.** Every recorder swallows its own errors. Every gate returns "pass / not-violated" on collector failure. A broken ledger can never block a finish or trap a subagent.
+1. **Fail-open at the probe boundary.** Every recorder swallows its own errors. The regression replay and the Phase 2 fork return "pass / not-violated" on error; the Phase 1 evidence READ is the deliberate exception — an unreadable collector rejects the finish with `evidence_unavailable`.
 2. **Immutable event rows + read-time derivation.** A recorded row is never UPDATEd. Staleness is computed at read time from the ordering of rows. Retention may DELETE old rows (age/session/global caps), but it never rewrites history; readers always compute freshness from the surviving sequence.
 3. **Path references, not content.** The ledger records command strings and output snippets (500 chars), not file contents. It records *what was verified* and *whether it passed*, not *what the file contained*.
 4. **Auto-recording is always on; the two derived layers are switchable.** Every terminal/python_repl call that matches the taxonomy gets a row and every file edit marks the writer's own session, with no on/off switch. Cross-session broadcast (`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`) and finish-time replay (`EVIDENCE_REGRESSION_GATE["enabled"]`) are the gated layers, both default on; disabling them restores the previous behaviour without changing the ledger schema.

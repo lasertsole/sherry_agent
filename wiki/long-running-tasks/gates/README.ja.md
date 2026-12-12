@@ -68,9 +68,9 @@ CompletionJudge は今やすべてのサブエージェントの統一完了ゲ�
 | **A — DAG 完全性** | すべてのステップが `done` または `blocked` | `step(s) not done/blocked` |
 | **B — 未解決ステップなし** | `failed`・`skipped`・`cancelled`・`blocked` のステップが無い | 該当ステップを id で示し、記録された理由を添える |
 | **C — エビデンス** | フローのエビデンスに `FAIL`、`[broken]`、`[stale]` 行が無い（[エビデンス台帳](../gates/evidence-ledger/README.ja.md)参照） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
-| **E — 目標判定** | 収集された結果がフローの `description` を満たすかを補助モデルが判定 | `taskflow(action="replan")` を名指しする拒否 |
+| **E — 目標判定** | 有界な読み取り専用ライトフォークが、収集結果がフローの `description` を満たすかを確認 | `taskflow(action="replan")` を名指しする拒否 |
 
-`evidence_reconciliation Phase 2` と回帰リプレイは**フェイルオープン**です：モデルエラーやパース不能な判定は完了を妨げず通過させます。`evidence_reconciliation` の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。`evidence_reconciliation Phase 2` は `description` を持ち、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`EVIDENCE_RECONCILIATION["enabled"]` はそのマスタースイッチ、`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）は渡される各結果の窓です。
+`evidence_reconciliation Phase 2` と回帰リプレイは**フェイルオープン**です：フォーク／モデルエラー、パース不能な判定、明示的な verdict がない場合も完了を妨げず通過させます。Phase 2 は呼び出し元の system prompt を固定検証付録付きで継承し（解決できない場合は専用フォールバック prompt を使用）、`{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` または旧形式の `GOAL_MET:` / `GOAL_NOT_MET:` 1 行を受け付けます。`EVIDENCE_RECONCILIATION["fork_max_turns"]`（10）がフォークの反復上限です。`evidence_reconciliation` の証跡**読み取り**は異なります：読めない collector はフロー state に `evidence_unavailable` として記録され、完了を**拒否**します — 検証できない完了を通しません。本当に**空**の台帳は通過します。`evidence_reconciliation Phase 2` は `description` を持ち、ステップ数が `EVIDENCE_RECONCILIATION["min_steps"]`（3）以上の場合にのみ走ります — 1〜2 ステップのフローは子レベルの[完了判定器](../../subagent/README.ja.md)がすでに覆っており、同じ仕事への二つ目の判定はまさにその重複だからです。`EVIDENCE_RECONCILIATION["enabled"]` はそのマスタースイッチ、`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）は渡される各結果の窓です。
 
 ## 隣接するゲート（別ページ、同じ考え方）
 
@@ -91,6 +91,7 @@ CompletionJudge は今やすべてのサブエージェントの統一完了ゲ�
 | `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2 のマスタースイッチ |
 | `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2 が走る最小フロー規模 |
 | `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 目標判定プロンプトの結果ごとの窓 |
+| `EVIDENCE_RECONCILIATION["fork_max_turns"]` | 10 | 読み取り専用ライトフォークの反復上限 |
 
 ## テスト
 

@@ -157,6 +157,33 @@ async def test_finish_rejected_when_evidence_failed(isolated_db: Path, ledger: E
 
 
 @pytest.mark.asyncio
+async def test_phase1_failure_rejects_without_calling_phase2_fork(
+    isolated_db: Path, ledger: EvidenceLedger, monkeypatch: pytest.MonkeyPatch
+):
+    """A hard Phase 1 failure must short-circuit before the light fork runs."""
+    called: list[dict] = []
+
+    async def _unexpected_fork(**kwargs: object) -> None:
+        called.append(kwargs)
+        raise AssertionError("Phase 2 fork must not run after a Phase 1 rejection")
+
+    monkeypatch.setattr("agent.fork.fork_agent", _unexpected_fork)
+    await _seed_flow(
+        [
+            _step("s1", "done", child_session_key=CHILD_A),
+            _step("s2", "done"),
+            _step("s3", "done"),
+        ]
+    )
+    ledger.for_session(CHILD_A).append(kind="test", command="pytest -q", status="failed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "failing verification evidence" in out
+    assert called == []
+
+
+@pytest.mark.asyncio
 async def test_finish_rejected_when_evidence_stale(isolated_db: Path, ledger: EvidenceLedger):
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     ledger.for_session(CHILD_A).append(kind="test", command="pytest foo.py", status="passed")

@@ -112,9 +112,14 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       at least EVIDENCE_RECONCILIATION["min_steps"] = 3 steps): a light fork
       (`agent/fork.py::fork_agent`, the taskflow model + a read-only
       verification face — read_file / search_files / terminal / code-intel —
-      gated by `ForkToolGate`, 10 iterations, BACKGROUND_REVIEW lane) so the
-      verdict can check a claim instead of judging a text summary alone; any
-      judge error still fails open
+      gated by `ForkToolGate`, `EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10 iterations,
+      BACKGROUND_REVIEW lane, sandbox) so the verdict can check a claim instead
+      of judging a text summary alone. It inherits the caller's system prompt
+      with a fixed verification appendix (dedicated fallback prompt when
+      unresolvable) and accepts either JSON
+      `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the
+      legacy `GOAL_MET:` / `GOAL_NOT_MET:` line; no explicit verdict, a fork
+      error or an unparseable answer still fails open
     · TaskFlow state-machine guards — `validate_steps_list` refuses a
       `depends_on` CYCLE at create/update time (depth-first over the
       already-validated id graph, so an A→B→A plan cannot pin a flow until the

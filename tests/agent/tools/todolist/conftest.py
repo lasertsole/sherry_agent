@@ -95,21 +95,23 @@ def isolated_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _hermetic_auxiliary_llm(monkeypatch: pytest.MonkeyPatch) -> None:
-    """No hermetic taskflow test may reach the network through ``goal_satisfaction``.
+def _hermetic_decision_llms(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No hermetic todolist test may reach the network through a decision model.
 
-    ``_goal_satisfaction_gate`` (and the nudge forks) import ``models.build_auxiliary_llm``
-    at call time; a test that wants a verdict patches that seam itself and its
-    patch wins. Everything else fails open exactly like an unreachable judge —
-    without this, a described flow in a unit test would call the live provider
-    (observed: the goal judge rejecting finishes once the aux provider came
-    back up, i.e. a test that only ever passed because the provider was down).
+    The shared taskflow gate fixtures apply here too when the suites run in the
+    same process. Phase 2 uses ``models.build_taskflow_llm`` while older helpers
+    use ``models.build_auxiliary_llm``; stub both so a missing per-test patch
+    fails open instead of calling the live provider.
     """
 
-    def _unreachable(*_args: object, **_kwargs: object) -> object:
-        raise RuntimeError("auxiliary model is stubbed in hermetic taskflow tests")
+    def _unreachable(name: str) -> Callable[..., object]:
+        def _factory(*_args: object, **_kwargs: object) -> object:
+            raise RuntimeError(f"{name} is stubbed in hermetic todolist tests")
 
-    monkeypatch.setattr("models.build_auxiliary_llm", _unreachable)
+        return _factory
+
+    monkeypatch.setattr("models.build_auxiliary_llm", _unreachable("auxiliary model"))
+    monkeypatch.setattr("models.build_taskflow_llm", _unreachable("taskflow model"))
 
 
 @pytest.fixture()

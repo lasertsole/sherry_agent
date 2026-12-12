@@ -245,7 +245,7 @@
 | **B — 차단 없음** | 어떤 단계도 `blocked`가 아님 | `step(s) are blocked` |
 | **C — 흐름 증거** | 흐름 증거에 `FAIL`도 `[stale]` 행도 없음 | `failing verification evidence` / `stale evidence` |
 
-모든 게이트는 fail-open입니다: 읽을 수 없는 원장은 완료를 막지 않고 통과시킵니다. 옵트인 네 번째 검사 **evidence_reconciliation Phase 2**는 수집된 결과가 흐름의 `description`을 충족하는지 보조 모델에 묻습니다——흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행되며, 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
+포크, 회귀 재실행, 목표 판정은 fail-open입니다: 포크／모델 오류나 명시적 PASS/FAIL이 없는 판정은 완료를 막지 않고 통과시킵니다. Phase 1의 증거 **읽기**는 예외로, 읽을 수 없는 collector는 `evidence_unavailable`로 기록되며 완료를 거부합니다. 옵트인 네 번째 검사 **evidence_reconciliation Phase 2**는 유계 읽기 전용 라이트 포크(호출자의 system prompt를 검증 부록과 함께 상속, `EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10)로 수집 결과가 흐름의 `description`을 충족하는지 확인합니다; `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 또는 구형 `GOAL_MET:` / `GOAL_NOT_MET:` 한 줄을 받으며, 흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상일 때만 실행되고 그보다 작은 흐름은 자식 수준 판정에 맡깁니다.
 
 ### 파이프라인 수준: 완료 drain 프로그램 게이트
 

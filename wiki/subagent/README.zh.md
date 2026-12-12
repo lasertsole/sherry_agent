@@ -208,7 +208,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 **第 2 层——CompletionJudge。** 不再有独立的步骤级 LLM 判官。CompletionJudge 是所有 subagent 的统一完成门：它先做确定性的 handoff 事实核实与四项检查（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响），再给出可选的辅助 LLM 语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。`taskflow(action="resume")` 注入子结果后，带判据的步骤读取 `run.completion.judge_verdict` / `judge_feedback`：`done` 通过；`failed` 带反馈重新派发，直到重试次数达到 `COMPLETION_JUDGE["max_retries"]`（默认 `2`）则阻塞该步骤；缺失 / `continue` / `drifted` 按 `COMPLETION_JUDGE["on_judge_error"]`（默认 `block`）处理。CompletionJudge **不**消费证据账本——对账属于 Gate C。
 
-**第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的 evidence_reconciliation Phase 2 目标判定，仅当带 `description` 的 flow 步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]` 时运行）。
+**第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的只读轻 fork `evidence_reconciliation Phase 2` 核对，仅当带 `description` 的 flow 步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]` 时运行）。
 
 **第 4 层——父回合门禁。** drain 注入排队的完成载体时，也会检查父会话的证据。载体原样注入；若会话没有通过证据，则在其后追加一条强制验证消息。该检查无条件执行——没有任何配置能关闭它——只有当证据查询本身不可用时才失败开放。它读的是与 flow 门相同的失效标记：`[stale]` 或 `[broken]` 的行不算通过，因此被后续写入作废的子代理不能当作已验证完成来 drain。
 
@@ -220,7 +220,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 | 子系统 | 跨越该边界的内容 | 详情 |
 |--------|------------------|------|
-| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ evidence_reconciliation Phase 2） | [长期任务](../long-running-tasks/README.zh.md) |
+| TaskFlow 引擎 | 步骤派发、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ 只读轻 fork evidence_reconciliation Phase 2） | [长期任务](../long-running-tasks/README.zh.md) |
 | 失控循环防护 | 完成门禁、判官预算、drain 与 announce 重试行为 | [失控循环防护](../loop-prevention/README.zh.md) |
 | 上下文引擎 | 只有完成载体写入 MesMemory；子对话仅存在 checkpoint | [Context Engine README](../../context_engine/README.zh.md) |
 | 运行时车道 | `SUBAGENT` 车道限制并发的子运行；超限 spawn 以 `PENDING` 排队 | [失控循环防护](../loop-prevention/README.zh.md) |

@@ -285,9 +285,16 @@ the loop here is the gate that reads it:
 | **B — no blocked steps** | no step is `blocked` | `step(s) are blocked` |
 | **C — flow evidence** | the flow's evidence has no `FAIL` and no `[stale]` row | `failing verification evidence` / `stale evidence` |
 
-Every gate is fail-open: an unreadable ledger passes rather than blocking a
-finish. An opt-in fourth check, **evidence_reconciliation Phase 2**, asks the TaskFlow decision model (`TASKFLOW_LLM_*`, auxiliary fallback) whether the
-collected results satisfy the flow's `description` — it runs only for a flow of
+The fork, replay and goal verdict are fail-open: a fork/model error or a verdict
+with no explicit PASS/FAIL passes rather than blocking a finish. The Phase 1
+evidence READ is the exception: an unreadable collector is recorded as
+`evidence_unavailable` and rejects the finish. An opt-in fourth check,
+**evidence_reconciliation Phase 2**, runs a bounded read-only light fork
+(inheriting the caller's system prompt with a verification appendix,
+`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10) to check whether the collected
+results satisfy the flow's `description`; it accepts JSON
+`{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the legacy
+`GOAL_MET:` / `GOAL_NOT_MET:` line and runs only for a flow of
 `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps or more, because a smaller flow's work is
 already judged at the child level.
 

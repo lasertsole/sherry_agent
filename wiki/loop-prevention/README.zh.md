@@ -242,7 +242,7 @@
 | **B — 无阻塞步骤** | 没有步骤是 `blocked` | `step(s) are blocked` |
 | **C — 流程证据** | 流程证据中没有 `FAIL`、也没有 `[stale]` 行 | `failing verification evidence` / `stale evidence` |
 
-每道门都是 fail-open：账本不可读会放行，而不是阻塞完成。可选的第四道 **evidence_reconciliation Phase 2** 用辅助模型判断收集到的结果是否满足 flow 的 `description`——仅当 flow 的步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
+fork、回归重放与目标判定都是 fail-open：fork/模型出错或没有明确 PASS/FAIL 的判定都会放行，而不是阻塞完成。Phase 1 的证据**读取**是例外：collector 不可读会记录为 `evidence_unavailable` 并拒绝完成。可选的第四道 **evidence_reconciliation Phase 2** 运行有界只读轻 fork（继承调用方 system prompt 并追加验证要求，`EVIDENCE_RECONCILIATION["fork_max_turns"]` = 10）核对收集到的结果是否满足 flow 的 `description`；它接受 `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 或旧版 `GOAL_MET:` / `GOAL_NOT_MET:` 单行，仅当 flow 的步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行，更小的 flow 由子级判定负责。
 
 ### 管线级：完成 drain 程序化门控
 

@@ -1284,9 +1284,14 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   regenerates a flow's REMAINING steps from the goal, the done results and the
   failure reason (transitively invalidated steps go back to `blocked`; bounded by
   `REPLAN_MAX` replans per flow), and `taskflow(action="finish")`
-  gained **``evidence_reconciliation Phase 2``** (`_phase2_goal_judgment`): with a flow description present, an auxiliary
-  model judges whether the collected results actually satisfy the goal (fail-open;
-  a rejection names `taskflow(action="replan")`).
+  gained **``evidence_reconciliation Phase 2``** (`_goal_satisfaction_gate`): with a flow description present, a bounded
+  read-only light fork (`agent/fork.py::fork_agent`) checks whether the collected
+  results actually satisfy the goal with the taskflow model + a read-only tool
+  face, inheriting the caller's system prompt with a fixed verification appendix
+  (dedicated fallback when unresolvable). It accepts JSON
+  `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the legacy
+  `GOAL_MET:` / `GOAL_NOT_MET:` line; a fork error or no explicit verdict is
+  fail-open, and a rejection names `taskflow(action="replan")`.
 - TaskFlow dispatch is **serialized per flow** and planning is idempotent:
   `_dispatch.flow_dispatch_lock(flow_id)` (process-local, keyed by loop + flow)
   wraps the manual `taskflow(action="dispatch")` read → validate → spawn → persist body,

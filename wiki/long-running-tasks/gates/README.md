@@ -68,9 +68,9 @@ A step's `done` never means "the work is right" by itself. With **no** expectati
 | **A — DAG completeness** | every step is `done` or `blocked` | `step(s) not done/blocked` |
 | **B — no unresolved steps** | no step is `failed`, `skipped`, `cancelled` or `blocked` | the offending steps by id, each with its recorded reason |
 | **C — evidence** | the flow's evidence carries no `FAIL`, no `[broken]` and no `[stale]` row (see [Evidence Ledger](../gates/evidence-ledger/README.md)) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
-| **E — goal judge** | an auxiliary model judges whether the collected results satisfy the flow's `description` | a rejection that names `taskflow(action="replan")` |
+| **E — goal judge** | a bounded read-only light fork checks whether the collected results satisfy the flow's `description` | a rejection that names `taskflow(action="replan")` |
 
-`evidence_reconciliation Phase 2` and the regression replay are **fail-open**: a model error or an unparseable verdict passes rather than blocking a finish. `evidence_reconciliation`'s evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. `evidence_reconciliation Phase 2` runs only for a flow with a `description` and at least `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `EVIDENCE_RECONCILIATION["enabled"]` is its master switch and `EVIDENCE_RECONCILIATION["max_result_chars"]` (4000) bounds each result handed to it.
+`evidence_reconciliation Phase 2` and the regression replay are **fail-open**: a fork/model error, an unparseable verdict or a missing explicit verdict passes rather than blocking a finish. Phase 2 inherits the caller's system prompt with a fixed verification appendix (a dedicated fallback prompt is used when the caller prompt cannot be resolved) and accepts either `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` or the legacy `GOAL_MET:` / `GOAL_NOT_MET:` line; `EVIDENCE_RECONCILIATION["fork_max_turns"]` (10) bounds the fork. `evidence_reconciliation`'s evidence READ is different : an unreadable collector is recorded in the flow state as `evidence_unavailable` and REJECTS the finish, so an unverifiable completion cannot slip through; a genuinely EMPTY ledger still passes. `evidence_reconciliation Phase 2` runs only for a flow with a `description` and at least `EVIDENCE_RECONCILIATION["min_steps"]` (3) steps — a one- or two-step flow is already covered by the child-level [completion judge](../../subagent/README.md), and a second verdict on the same work is that overlap; `EVIDENCE_RECONCILIATION["enabled"]` is its master switch and `EVIDENCE_RECONCILIATION["max_result_chars"]` (4000) bounds each result handed to it.
 
 ## Neighbouring gates (other pages, same idea)
 
@@ -91,6 +91,7 @@ This page owns the TaskFlow gates. The same "a claim is not a fact" rule recurs 
 | `EVIDENCE_RECONCILIATION["enabled"]` | True | master switch for evidence_reconciliation Phase 2 |
 | `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | smallest flow evidence_reconciliation Phase 2 runs for |
 | `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | per-result window in the goal judge's prompt |
+| `EVIDENCE_RECONCILIATION["fork_max_turns"]` | 10 | iteration ceiling of the read-only light fork |
 
 ## Testing
 

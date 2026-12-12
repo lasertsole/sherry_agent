@@ -31,3 +31,8 @@ def test_result_truncation_budget_is_positive_and_bounded():
     """Each step excerpt handed to the judge must be usable but prompt-sized."""
     limit = EVIDENCE_RECONCILIATION["max_result_chars"]
     assert 0 < limit <= 100_000
+
+
+def test_fork_has_a_bounded_iteration_budget():
+    """The read-only verification fork's only budget is its iteration ceiling."""
+    assert EVIDENCE_RECONCILIATION["fork_max_turns"] == 10

@@ -68,9 +68,9 @@ CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step
 | **A — DAG 完整性** | 每个步骤都是 `done` 或 `blocked` | `step(s) not done/blocked` |
 | **B — 无未决步骤** | 没有步骤是 `failed`、`skipped`、`cancelled` 或 `blocked` | 按 id 列出违规步骤，各自附上记录的理由 |
 | **C — 证据** | 流程证据中没有 `FAIL`、没有 `[broken]`、也没有 `[stale]` 行（见[证据账本](../gates/evidence-ledger/README.zh.md)） | `failing verification evidence` / `confirmed regression` / `stale evidence` |
-| **E — 目标判别** | 辅助模型判断收集到的结果是否满足流程的 `description` | 拒绝文本会点名 `taskflow(action="replan")` |
+| **E — 目标判别** | 有界只读轻 fork 核对收集到的结果是否满足流程的 `description` | 拒绝文本会点名 `taskflow(action="replan")` |
 
-`evidence_reconciliation Phase 2` 与回归重放是 **fail-open**：模型出错或判定无法解析都放行，而不是阻塞完成。`evidence_reconciliation` 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。`evidence_reconciliation Phase 2` 只在流程有 `description` 且步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`EVIDENCE_RECONCILIATION["enabled"]` 是它的总开关，`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）限定交给它的每个结果。
+`evidence_reconciliation Phase 2` 与回归重放是 **fail-open**：fork/模型出错、判定无法解析或没有明确 verdict 都放行，而不是阻塞完成。Phase 2 继承调用方 system prompt 并追加固定验证要求（调用方 prompt 取不到时回退到专用提示词），接受 `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 或旧版 `GOAL_MET:` / `GOAL_NOT_MET:` 单行；`EVIDENCE_RECONCILIATION["fork_max_turns"]`（10）约束 fork 的迭代数。`evidence_reconciliation` 的证据**读取**不同：collector 不可读时会在流程 state 里记录 `evidence_unavailable` 并**拒绝**完成，无法验证的收口不会溜过去；真正**为空**的账本仍然放行。`evidence_reconciliation Phase 2` 只在流程有 `description` 且步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]`（3）时才运行——一两步的流程已由子级[完成判别器](../../subagent/README.zh.md)覆盖，再对同一份工作给出第二个判定正是那处重叠；`EVIDENCE_RECONCILIATION["enabled"]` 是它的总开关，`EVIDENCE_RECONCILIATION["max_result_chars"]`（4000）限定交给它的每个结果。
 
 ## 相邻的门（在别的页面，同一个思路）
 
@@ -91,6 +91,7 @@ CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step
 | `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2 的总开关 |
 | `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2 生效的最小流程规模 |
 | `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 目标判别提示词中每个结果的窗口 |
+| `EVIDENCE_RECONCILIATION["fork_max_turns"]` | 10 | 只读轻 fork 的迭代上限 |
 
 ## 测试
 

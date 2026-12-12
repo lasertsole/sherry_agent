@@ -215,7 +215,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 **第 2 層——CompletionJudge。** 独立したステップ単位の LLM 判定器はもう存在しません。CompletionJudge はすべてのサブエージェントの統一完了ゲートです：まず決定的な handoff 事実確認と4 つのチェック（`evidence_collector.py::verify_step_evidence`：宣言ファイルと shadow git の dirty_paths、データソース宣言と trajectory のツール呼び出し、`expected_evidence_chain` のカバー、`allowed_paths` の編集境界と想定外の影響）を行い、その後オプションの補助 LLM による意味判定（`done` / `continue`；プロンプトは `failed` を禁止し、モデルが返しても防御的に `done` へ強制）を出します。硬い事実矛盾は **LLM を呼ばずに** `FAILED` とフィードバックを直接返します。`taskflow(action="resume")` が子結果を注入した後、基準を持つステップは `run.completion.judge_verdict` / `judge_feedback` を読みます：`done` は通過、`failed` はフィードバック付きで再ディスパッチし、リトライ回数が `COMPLETION_JUDGE["max_retries"]`（既定 `2`）に達するとブロック、欠落 / `continue` / `drifted` は `COMPLETION_JUDGE["on_judge_error"]`（既定 `block`）に従います。CompletionJudge は証跡台帳を**消費しません**——その照合は Gate C の役割です。
 
-**第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]` 以上のときだけ走るオプトインの evidence_reconciliation Phase 2 目標判定）。
+**第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]` 以上のときだけ走るオプトインの読み取り専用ライトフォークによる evidence_reconciliation Phase 2 確認）。
 
 **第 4 層——親ターンゲート。** drain が待機中の完了キャリアを注入するとき、親セッションの証跡も検査します。キャリアはそのまま注入され、セッションに合格証跡が無ければ検証必須メッセージがその後ろに追記されます。この検査は無条件で——どの設定でも無効化できず——証跡参照自体が利用不能なときにのみフェイルオープンします。読むのはフローゲートと同じ無効化マークです：`[stale]` や `[broken]` の行は合格ではなく、後続の書き込みで無効化された子の作業を検証済みとして drain することはできません。
 
@@ -227,7 +227,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 | サブシステム | この境界を越えるもの | 詳細 |
 |--------------|----------------------|------|
-| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ evidence_reconciliation Phase 2） | [長期タスク](../long-running-tasks/README.ja.md) |
+| TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ 読み取り専用ライトフォーク evidence_reconciliation Phase 2） | [長期タスク](../long-running-tasks/README.ja.md) |
 | 暴走ループ防止 | 完了ゲート、判定器予算、drain と announce の再試行挙動 | [暴走ループ防止](../loop-prevention/README.ja.md) |
 | コンテキストエンジン | MesMemory に永続化されるのは完了キャリアのみ；子のトランスクリプトは checkpoint のみ | [Context Engine README](../../context_engine/README.ja.md) |
 | ランタイムレーン | `SUBAGENT` レーンが同時子実行を制限；超過 spawn は `PENDING` で待機 | [暴走ループ防止](../loop-prevention/README.ja.md) |

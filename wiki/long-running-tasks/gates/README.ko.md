@@ -68,9 +68,9 @@ CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트�
 | **A — DAG 완전성** | 모든 스텝이 `done` 또는 `blocked` | `step(s) not done/blocked` |
 | **B — 미해결 스텝 없음** | `failed`·`skipped`·`cancelled`·`blocked` 스텝이 없음 | 해당 스텝을 id로 지목하고 기록된 이유를 함께 제시 |
 | **C — 증거** | 플로우 증거에 `FAIL`, `[broken]`, `[stale]` 행이 없음([증거 원장](../gates/evidence-ledger/README.ko.md) 참조) | `failing verification evidence` / `confirmed regression` / `stale evidence` |
-| **E — 목표 판정** | 수집된 결과가 플로우의 `description`을 충족하는지 보조 모델이 판정 | `taskflow(action="replan")`을 지목하는 거부 |
+| **E — 목표 판정** | 유계 읽기 전용 라이트 포크가 수집 결과가 플로우의 `description`을 충족하는지 확인 | `taskflow(action="replan")`을 지목하는 거부 |
 
-`evidence_reconciliation Phase 2`와 회귀 재실행은 **페일오픈**입니다: 모델 오류나 파싱 불가능한 판정은 완료를 막지 않고 통과시킵니다. `evidence_reconciliation`의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. `evidence_reconciliation Phase 2`는 `description`이 있고 스텝 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `EVIDENCE_RECONCILIATION["enabled"]`가 마스터 스위치이고 `EVIDENCE_RECONCILIATION["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
+`evidence_reconciliation Phase 2`와 회귀 재실행은 **페일오픈**입니다: 포크／모델 오류, 파싱 불가능한 판정, 명시적 verdict가 없는 경우도 완료를 막지 않고 통과시킵니다. Phase 2는 호출자의 system prompt를 고정 검증 부록과 함께 상속하고(해결할 수 없으면 전용 폴백 prompt 사용), `{"verdict":"PASS"|"FAIL","reason":...,"failed_steps":[...]}` 또는 구형 `GOAL_MET:` / `GOAL_NOT_MET:` 한 줄을 받습니다. `EVIDENCE_RECONCILIATION["fork_max_turns"]`(10)가 포크의 반복 상한입니다. `evidence_reconciliation`의 증거 **읽기**는 다릅니다: 읽을 수 없는 collector는 플로우 state에 `evidence_unavailable`로 기록되며 완료를 **거부**합니다 — 검증할 수 없는 완료를 통과시키지 않습니다. 정말로 **비어 있는** 원장은 통과합니다. `evidence_reconciliation Phase 2`는 `description`이 있고 스텝 수가 `EVIDENCE_RECONCILIATION["min_steps"]`(3) 이상인 플로우에서만 돕니다 — 한두 스텝짜리 플로우는 자식 층위 [완료 판정기](../../subagent/README.ko.md)가 이미 덮고 있고, 같은 작업에 두 번째 판정을 얹는 것이 바로 그 중복이기 때문입니다. `EVIDENCE_RECONCILIATION["enabled"]`가 마스터 스위치이고 `EVIDENCE_RECONCILIATION["max_result_chars"]`(4000)가 넘겨지는 각 결과의 창입니다.
 
 ## 이웃 게이트 (다른 페이지, 같은 생각)
 
@@ -91,6 +91,7 @@ CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트�
 | `EVIDENCE_RECONCILIATION["enabled"]` | True | evidence_reconciliation Phase 2의 마스터 스위치 |
 | `EVIDENCE_RECONCILIATION["min_steps"]` | 3 | evidence_reconciliation Phase 2가 도는 최소 플로우 규모 |
 | `EVIDENCE_RECONCILIATION["max_result_chars"]` | 4000 | 목표 판정 프롬프트의 결과별 창 |
+| `EVIDENCE_RECONCILIATION["fork_max_turns"]` | 10 | 읽기 전용 라이트 포크의 반복 상한 |
 
 ## 테스트
 

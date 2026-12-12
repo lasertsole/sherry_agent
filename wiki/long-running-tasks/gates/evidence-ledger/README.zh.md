@@ -227,13 +227,13 @@ TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该
 | 摘要包含 `"[stale]"` | 拒绝："stale evidence (code changed since last verification), re-run verification commands before finishing" |
 | 否则（或无 evidence / collector 出错） | 通过 |
 
-门控顺序：A（DAG 完整性）→ B（无未决 step）→ C（evidence）→ E（目标 judge）。
+门控顺序：A（DAG 完整性）→ B（无未决 step）→ C（evidence）→ E（只读轻 fork 目标判别）。
 
 ---
 
 ## 设计原则
 
-1. **处处 fail-open。** 每个记录器吞掉自己的异常。每个门控在 collector 出错时返回"通过/未违反"。坏掉的账本永远不会阻塞完成或困住子代理。
+1. **探针边界 fail-open。** 每个记录器吞掉自己的异常；回归重放与 Phase 2 fork 出错时返回"通过/未违反"。Phase 1 证据**读取**是刻意保留的例外：collector 不可读时会以 `evidence_unavailable` 拒绝完成。
 2. **不可变事件行 + 读取时推导。** 已记录的行从不 UPDATE。过期在读取时从行的顺序计算。保留期可能删除旧行（age/会话/全局上限），但从不改写历史；reader 始终从幸存的行序列计算新鲜度。
 3. **路径引用，不是内容。** 账本记录命令字符串和输出摘要（500 字符），不记录文件内容。它记录*验证了什么*和*是否通过*，不是*文件里有什么*。
 4. **自动记录始终开启，两个派生层可开关。** 每条匹配分类法的 terminal/python_repl 调用都写一行，每次文件编辑都标记写入方自己的 session，没有 on/off 开关。跨 session 广播（`EVIDENCE_CROSS_SESSION_STALENESS["enabled"]`）与 finish 时重验（`EVIDENCE_REGRESSION_GATE["enabled"]`）是受门控的层，默认都开启；关闭它们即恢复原行为，且不改变账本 schema。
