@@ -122,8 +122,11 @@ def _warn_on_low_iteration_budgets() -> None:
         logger.debug("iteration budget startup check skipped", exc_info=True)
         return
     for field in ("iteration_budget_main", "iteration_budget_sub"):
+        raw = settings.get(f"extraction.{field}")
+        if raw is None:
+            continue
         try:
-            value = int(settings.get(f"extraction.{field}"))
+            value = int(raw)
         except (TypeError, ValueError):
             continue
         floor = min_iterations_for(field)
