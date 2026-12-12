@@ -129,7 +129,7 @@ describe('ConfigPanel env groups', () => {
     const openTab = vi.spyOn(sidebar, 'openTab');
 
     const hint = wrapper.get('[data-test="config-search-provider-hint"]');
-    expect(hint.text()).toContain('联网面板');
+    expect(hint.text()).toContain('菜单 → 模型联网');
     await hint.get('[data-test="config-open-web-search"]').trigger('click');
 
     expect(openTab).toHaveBeenCalledWith('webSearch');
