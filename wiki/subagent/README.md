@@ -87,7 +87,7 @@ per-role model profile (own max_output_tokens, default 8192)
               └─► depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM)
 ```
 
-**System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body.
+**System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body. Every built-in role also gets `## Task Tracking` after `## Your Task` and before `## Rules`: use `todo` for 2+ step tasks, mark items `done`, and read the list back after compression. `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller.
 
 **Tool policy.** A role's `tools` list becomes an allow-list, and the default deny-list is cleared because the allow-list already restricts. Per-spawn `extra_tools` join that allow-list; both remain subject to the unconditional `main_only` metadata drop and to any explicit deny-list. `todo` is tagged `scope=both`, so a specialized role that lists it (and `general` through inheritance) gets a session-local todo list.
 

@@ -89,7 +89,7 @@
               └─► 깊이 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM)
 ```
 
-**시스템 프롬프트.** `general`이 아닌 역할(또는 비어 있지 않은 역할 설명/본문)은 `## Your Role`에 `{ROLE}` 특수화 줄을 더하고 정의 본문을 담은 `## Role Instructions` 절을 덧붙입니다.
+**시스템 프롬프트.** `general`이 아닌 역할(또는 비어 있지 않은 역할 설명/본문)은 `## Your Role`에 `{ROLE}` 특수화 줄을 더하고 정의 본문을 담은 `## Role Instructions` 절을 덧붙입니다. 모든 내장 역할은 `## Your Task` 뒤, `## Rules` 앞에 `## Task Tracking` 절도 받습니다: 2단계 이상 작업은 `todo`로 체크리스트를 만들고 완료 시 `done`으로 표시하며, 압축 후에는 목록을 다시 읽어 진행 상황을 복구합니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 해당 절을 끌 수 있습니다.
 
 **도구 정책.** 역할의 `tools` 목록은 허용 목록이 되고, 허용 목록 자체가 이미 제한하므로 기본 거부 목록은 비워집니다. spawn별 `extra_tools`는 그 허용 목록에 합류하며, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 거부 목록의 적용을 계속 받습니다. `todo`는 `scope=both`로 태그되므로, 이 도구를 나열한 전문 역할(및 상속으로 얻는 `general`)은 세션 로컬 todo 목록을 갖습니다.
 

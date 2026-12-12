@@ -75,6 +75,13 @@ cron result) is `[System notice]`. The static fallback and
 `_latest_human_eviction_ref` use the same test, so an injected carrier can
 never become the summary's Goal or the latest user request.
 
+Tool results use a bounded excerpt: a main-agent session keeps up to 2000 chars
+(1800 plus a truncation marker), while a `:subagent:` / `:swarm:` session keeps
+a one-line 80-char snippet because its step progress is mirrored in its own
+todo list. `_create_summary()` and `_acreate_summary()` pass `session_id` into
+`_serialize_for_summary`; the handoff fields and `SummaryDoc.success_steps` /
+`failed_branches` are unchanged, since the todo list does not cover them.
+
 ## 🪙 Token Estimation (No Tokenizer)
 
 `pub/func/estimate_tokens.py` (230 lines) is deliberately tokenizer-free and deterministic, with a three-tier fallback:

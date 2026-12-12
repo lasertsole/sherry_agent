@@ -799,6 +799,26 @@ class TestSummarizationCore:
         # 3000 chars → keep 1800 + "...[truncated 1200 chars]...".
         assert "...[truncated 1200 chars]..." in out
 
+    @pytest.mark.parametrize(
+        "session_id",
+        ["agent:main:subagent:abc", "agent:main:swarm:abc"],
+    )
+    def test_child_tool_result_is_a_one_line_snippet(self, session_id):
+        serialize = mget("_serialize_for_summary")
+        out = serialize(
+            [ToolMessage(content="0123456789" * 20, tool_call_id="call_child")],
+            session_id=session_id,
+        )
+        assert "0123456789" * 8 in out
+        assert "...[truncated 120 chars]..." in out
+        assert "0123456789" * 9 not in out
+
+    def test_main_tool_result_budget_is_unchanged_without_session_id(self):
+        serialize = mget("_serialize_for_summary")
+        out = serialize([ToolMessage(content="x" * 2500, tool_call_id="call_main")])
+        assert "x" * 1800 in out
+        assert "...[truncated 700 chars]..." in out
+
     def test_serialize_error_status_and_join(self):
         serialize = mget("_serialize_for_summary")
         out = serialize(

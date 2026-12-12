@@ -50,6 +50,10 @@ class SubagentPromptContext:
     #: persona/skill tree instead of the parent agent's dynamic context.
     expert_id: str | None = None
     available_skills: str = ""
+    #: Every built-in child role currently receives the ``todo`` tool
+    #: (``scope=both`` plus role allow-lists). A future tool-denied caller can
+    #: set this to False to suppress the checklist guidance.
+    has_todo_tool: bool = True
 
 
 def _render_environment_section(environment: dict[str, Any] | None) -> str:
@@ -74,6 +78,24 @@ def _render_environment_section(environment: dict[str, Any] | None) -> str:
             "resolve them through the approved credential tool when actually needed."
         )
     return "\n".join(lines)
+
+
+def _render_todolist_guidance(has_todo_tool: bool) -> str:
+    """Guide a child to keep multi-step progress in its own todo list.
+
+    The checklist lives in SQLite and survives context compression, so a child
+    can recover unfinished work by reading it after its history is compacted.
+    """
+    if not has_todo_tool:
+        return ""
+    return (
+        "## Task Tracking\n"
+        "If this task has multiple steps (2+), use the `todo` tool to create a checklist "
+        "before starting work. Mark each item as `done` when completed. "
+        "This checklist survives context compression — if your context is summarized, "
+        "read your todo list to recover what remains.\n"
+        "For simple single-step tasks (read one file, answer a question), skip the todo list."
+    )
 
 
 def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str:
@@ -161,6 +183,10 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     environment_section = _render_environment_section(ctx.environment)
     if environment_section:
         sections.append(environment_section)
+
+    todo_guidance = _render_todolist_guidance(ctx.has_todo_tool)
+    if todo_guidance:
+        sections.append(todo_guidance)
 
     # Section 2: Rules
     rules = [

@@ -77,6 +77,8 @@ HumanMessage を `[User]` とラベルします — `metadata.origin == "user"` 
 検査を使うため、注入キャリアが要約の Goal や最新ユーザー要求になることは
 ありません。
 
+ツール結果は上限付きの抜粋だけを保持します。メインエージェント セッションは最大 2000 文字（1800 文字 + 切り詰めマーカー）を保持し、`:subagent:` / `:swarm:` セッションはステップ進捗が自身の todo リストにミラーされるため 1 行 80 文字の抜粋だけを保持します。`_create_summary()` と `_acreate_summary()` は `session_id` を `_serialize_for_summary` に渡します。handoff フィールドと `SummaryDoc.success_steps` / `failed_branches` は todo リストが扱わない情報なので変更しません。
+
 ## 🪙 トークン推定（トークナイザなし）
 
 `pub/func/estimate_tokens.py`（230 行）は意図的にトークナイザを使わず、決定論的に動作し、3 段階のフォールバックを持ちます:

@@ -76,6 +76,8 @@ HumanMessage를 `[User]`로 표시합니다 — `metadata.origin == "user"`에 �
 검사를 사용하므로 주입 캐리어가 요약의 Goal이나 최신 사용자 요청이 될 수
 없습니다.
 
+도구 결과는 제한된 발췌만 유지합니다. 메인 에이전트 세션은 최대 2000자(1800자 + 잘림 표식)를 유지하고, `:subagent:` / `:swarm:` 세션은 단계 진행이 자체 todo 목록에 미러링되므로 한 줄 80자 요약만 유지합니다. `_create_summary()`와 `_acreate_summary()`는 `session_id`를 `_serialize_for_summary`로 전달합니다. handoff 필드와 `SummaryDoc.success_steps` / `failed_branches`는 todo 목록이 다루지 않는 정보이므로 변경되지 않습니다.
+
 ## 🪙 토큰 추정 (토크나이저 없음)
 
 `pub/func/estimate_tokens.py`(230행)는 의도적으로 토크나이저 없이 결정론적으로 동작하며, 3단계 폴백을 가집니다:

@@ -160,6 +160,7 @@ External callers must go through `agent/tools/subagent/__init__.py`: `spawn_suba
 
 ## Onboarding — invariants
 
+- Every built-in child prompt carries `## Task Tracking` after `## Your Task`: 2+ step work uses the session-local `todo` list, which survives compaction because it lives in SQLite; `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller. The live todo reminder itself remains main-only (`DynamicReminderMiddleware` / `PlanContinuationEnforcer` are not in the child profile).
 - The spawn timeout is a SUBTREE budget: a descendant is capped by its parent's remaining wall clock, with a 1 s fail-fast floor. A depth ladder triples the default per level above the leaf.
 - A parent ending non-OK cascade-kills live descendants; no live child may remain to occupy a SUBAGENT lane.
 - Role containment only ever adds READ-ONLY roles (researcher/librarian) to an executor's allow-list; a write role can never reach a write role through two hops.

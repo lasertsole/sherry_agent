@@ -74,6 +74,8 @@ fail-closed 检查。保留下来的 `compress_exclude=False` reminder 标为
 静态 fallback 和 `_latest_human_eviction_ref` 使用同一个检查，所以注入载体
 永远不会成为摘要的 Goal 或最新用户请求。
 
+工具结果按上限保留摘录：主 agent 会话最多保留 2000 字符（1800 字符 + 截断标记）；`:subagent:` / `:swarm:` 会话只保留单行 80 字符摘要，因为步骤进度已镜像在其独立 todo 列表中。`_create_summary()` 与 `_acreate_summary()` 会把 `session_id` 传入 `_serialize_for_summary`；handoff 字段以及 `SummaryDoc.success_steps` / `failed_branches` 不变，因为 todo 列表不覆盖这些信息。
+
 ## 🪙 Token 估算（无分词器）
 
 `pub/func/estimate_tokens.py`（230 行）刻意不依赖分词器、完全确定，并提供三层降级：

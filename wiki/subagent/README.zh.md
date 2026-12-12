@@ -89,7 +89,7 @@
               └─► 深度角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）
 ```
 
-**系统提示词。** 非 `general` 角色（或任何非空角色描述/正文）会在 `## Your Role` 中加入 `{ROLE}` 特化行，并追加携带定义正文的 `## Role Instructions` 段落。
+**系统提示词。** 非 `general` 角色（或任何非空角色描述/正文）会在 `## Your Role` 中加入 `{ROLE}` 特化行，并追加携带定义正文的 `## Role Instructions` 段落。所有内置角色还会在 `## Your Task` 之后、`## Rules` 之前收到 `## Task Tracking`：多步骤（2+）任务用 `todo` 建清单、完成后标记 `done`，压缩后重新读取清单恢复进度。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭该段落。
 
 **工具策略。** 角色的 `tools` 列表成为白名单，默认拒绝列表随之清空，因为白名单本身已在做限制。每次 spawn 的 `extra_tools` 并入该白名单；两者都仍受无条件的 `main_only` 元数据门与任何显式拒绝列表约束。`todo` 标记为 `scope=both`，因此列有该工具的特化角色（以及通过继承获得它的 `general`）会拿到会话内独立的 todo 列表。
 

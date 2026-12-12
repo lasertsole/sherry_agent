@@ -76,7 +76,7 @@ The most critical enforcement layer: **does not rely on model self-discipline**.
 
 ```
 turn ends (no tool_call, agent loop exits)
-  → Summarization.aafter_agent (rebuild system prompt with latest todos)
+  → Summarization.aafter_agent (reset reminder hashes; live todo block rebuilt next turn)
   → TodoContinuationEnforcer.aafter_agent
       → is_abort_error? → skip
       → a turn the gate did not inject (user message / subagent completion)?
@@ -232,6 +232,6 @@ Solves "model won't proactively call planning tools". Dual-mode design:
 3. E7b only runs in `before_model` (E3's `after_agent` continuation won't trigger E7b).
 4. `_is_system_directive()` filters E3/E7 injected messages (no false trigger) — E7 injections carry `metadata={"origin": "task_intent", "internal": true}`, so the store and the filter positively identify them as internal (never a real user request; excluded from session titles and from user-request extraction).
 5. E3 has backoff cooldown (limits frequency even if mis-triggered).
-6. Post-compression re-arm (clears armed flag; E1 system prompt simultaneously rebuilt).
+6. Post-compression re-arm (clears armed flag; reminder hashes reset so the live todo block is rebuilt next turn).
 
 **Files**: `agent/middlewares/task_intent/core.py` (~160 lines) + `agent/core.py` (~2 lines registration).
