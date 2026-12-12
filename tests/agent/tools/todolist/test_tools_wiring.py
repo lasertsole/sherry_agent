@@ -93,7 +93,7 @@ def test_metadata_declares_idempotency_and_preserves_todo_update():
     # it on the module-level singleton), so the declared contract is compared
     # exactly while those schema defaults are merely allowed on top.
     extras = set(meta(todo)) - set(expected)
-    assert extras <= {"destructive", "delegation_pressure", "high_risk"}, extras
+    assert extras <= {"caller_scope", "destructive", "delegation_pressure", "high_risk"}, extras
     assert {key: meta(todo)[key] for key in expected} == expected
 
 
