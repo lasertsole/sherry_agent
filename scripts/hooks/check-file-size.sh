@@ -27,7 +27,8 @@ is_excluded() {
 errors=0
 warnings=0
 
-while IFS= read -r -d '' file; do
+while IFS= read -r file; do
+  [ -n "$file" ] || continue
   case "$file" in
     *.py) max=$py_max ;;
     *.vue) max=$vue_max ;;
@@ -57,7 +58,7 @@ while IFS= read -r -d '' file; do
       warnings=$((warnings + 1))
       ;;
   esac
-done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+done <<< "$(git diff --cached --name-only --diff-filter=ACMR)"
 
 if [ "$warnings" -gt 0 ]; then
   echo "($warnings warning(s) — existing files over the threshold, not blocking)" >&2
