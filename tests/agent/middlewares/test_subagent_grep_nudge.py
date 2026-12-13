@@ -1,8 +1,13 @@
-"""Tests for the child-only, advisory SubagentGrepNudge middleware.
+"""Tests for the advisory grep nudge (child AND main chains).
 
 The detector must be conservative (only real file-search segments), and the
 nudge must stay advisory: the terminal call runs unchanged, the tool result is
 only decorated, and every availability decision lives in instance memory.
+
+Child chains get the code-intel wording; the MAIN chain runs the same
+middleware with ``include_code_intel=False``: its hint names ONLY the
+ripgrep-backed ``search_files`` (the main agent has no code-intel tools) and
+stays silent when ripgrep cannot be resolved.
 """
 
 from __future__ import annotations
@@ -30,6 +35,7 @@ from runtime import state_register_mem
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 _SUFFIX = "[code-intel nudge]"
+_MAIN_SUFFIX = "[search nudge]"
 
 
 @pytest.fixture(autouse=True)
@@ -346,7 +352,10 @@ def test_child_chain_includes_nudge_last() -> None:
     assert "ExecutionAdvisorGate" not in names
 
 
-def test_main_chain_excludes_nudge(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_chain_includes_nudge_with_search_only_hint(
+    sid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The main chain runs the SAME middleware, but only ever suggests search_files."""
     monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "0")
     chain = agent_core._build_middlewares(
         fallback_chain=None,
@@ -356,7 +365,32 @@ def test_main_chain_excludes_nudge(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     names = [type(mw).__name__ for mw in chain]
-    assert "SubagentGrepNudge" not in names
+    assert names[-1] == "SubagentGrepNudge"
+    nudge = chain[-1]
+    assert isinstance(nudge, SubagentGrepNudge)
+    assert nudge._include_code_intel is False
+
+    out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
+
+    assert isinstance(out, ToolMessage)
+    assert _MAIN_SUFFIX in out.content
+    assert _SUFFIX not in out.content
+    assert "search_files(pattern=" in out.content
+    for forbidden in ("explore", "callers", "callees", "ast_grep_search", "lsp_"):
+        assert forbidden not in out.content, forbidden
+
+
+def test_main_mode_is_silent_when_ripgrep_is_missing(
+    sid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no rg backend there is nothing to point search_files at: no hint."""
+    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
+    out = SubagentGrepNudge(include_code_intel=False).wrap_tool_call(
+        _request("terminal", session_id=sid), _handler(_message())
+    )
+
+    assert isinstance(out, ToolMessage)
+    assert out.content == "raw output"
 
 
 def test_role_flag_passed() -> None:
@@ -365,3 +399,4 @@ def test_role_flag_passed() -> None:
     ]
 
     assert len(researcher) == 1 and researcher[0]._role_ok is True
+    assert researcher[0]._include_code_intel is True

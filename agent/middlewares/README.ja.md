@@ -126,8 +126,11 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=False),
 ]
-# ExecutionAdvisorGate is appended when EXECUTION_ADVISOR["enabled"] is on.
+# ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
+# EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
+# the main chain it hints only the ripgrep-backed search_files (no code-intel).
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # コンパイル済みグラフは apply_graph_wrappers() がラップする（内側 → 外側）：
 # RepetitionGuardWrapper、次に ContextLimitGuardWrapper。

@@ -564,19 +564,25 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
     ),
 )
 
-# Subagent advisory and the conditionally appended main-agent gate: the
-# child-only grep nudge, task-intent router and execution advisor.
+# Subagent advisory and the conditionally appended main-agent gate: the grep
+# nudge (BOTH chains), the task-intent router and the execution advisor.
 SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
-    # Child-only ADVISORY middleware (never blocks): every shell text-search
-    # result gains a short code-intel hint. The main agent is excluded by
-    # design — its terminal calls feed ExecutionAdvisorGate, whose messages
-    # name the code-intel tools researcher subagents carry. Position 12 is the
-    # child chain's innermost slot; this class implements only wrap_tool_call,
-    # so InvalidToolCallRepairMiddleware remains the innermost wrap_model_call
-    # layer.
+    # ADVISORY middleware (never blocks): every shell text-search result gains a
+    # short hint. Children see the code-intel hint (explore/callers/... plus
+    # search_files when ripgrep resolves); the MAIN chain gets the same
+    # middleware with `include_code_intel=False`, whose hint names ONLY the
+    # ripgrep-backed `search_files` (the main agent has no code-intel tools) and
+    # stays silent when ripgrep cannot be resolved. Position 12 is the child
+    # chain's innermost slot and 32 the main chain's; this class implements only
+    # wrap_tool_call, so InvalidToolCallRepairMiddleware remains the innermost
+    # wrap_model_call layer.
     MiddlewareSpec(
         name="SubagentGrepNudge",
         cls=SubagentGrepNudge,
+        main=ProfileBinding(
+            32,
+            lambda _ctx: SubagentGrepNudge(include_code_intel=False),
+        ),
         child=ProfileBinding(
             12,
             lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),

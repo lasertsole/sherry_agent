@@ -28,21 +28,47 @@ from .detect import CODE_INTEL_TOOL_NAMES, _scan_words, grep_search_segments
 
 
 class SubagentGrepNudge(AgentMiddleware):
-    """Child-only advisory: every shell text search result gains a code-intel hint."""
+    """Advisory grep→dedicated-search hint, on BOTH chains.
 
-    def __init__(self, *, code_intel_available: bool = True) -> None:
+    * child chains: the hint names the code-intel tools (explore/callers/...)
+      and, when ripgrep resolves, ``search_files``.
+    * the MAIN chain (``include_code_intel=False``): the hint names ONLY
+      ``search_files`` — the main agent has no code-intel tools, so suggesting
+      them there would be noise. The hint is gated on ripgrep being resolvable.
+
+    Advisory in both modes: the terminal call runs unchanged and the hint is
+    appended to its result; grep is never blocked.
+    """
+
+    def __init__(
+        self, *, code_intel_available: bool = True, include_code_intel: bool = True
+    ) -> None:
         super().__init__()
         self._enabled = bool(SUBAGENT_GREP_NUDGE["enabled"])
         self._warn_on_rg = bool(SUBAGENT_GREP_NUDGE["warn_on_rg"])
-        self._role_ok = bool(code_intel_available)
-        #: In-memory only: None=unprobed; False=silent for this child (never persisted).
+        self._include_code_intel = bool(include_code_intel)
+        self._role_ok = bool(code_intel_available) if include_code_intel else True
+        #: In-memory only: None=unprobed; False=silent for this instance (never persisted).
         self._ready: bool | None = None
         self._nudges = 0
 
     def _is_ready(self) -> bool:
         if self._ready is None:
-            self._ready = self._role_ok and code_intel_ready()
+            if self._include_code_intel:
+                self._ready = self._role_ok and code_intel_ready()
+            else:
+                self._ready = self._search_files_ready()
         return self._ready
+
+    @staticmethod
+    def _search_files_ready() -> bool:
+        """The main-chain gate: is there a ripgrep backend to point `search_files` at?"""
+        try:
+            from agent.tools.pub_base.rg_resolver import resolve_rg
+
+            return bool(resolve_rg())
+        except Exception:  # noqa: BLE001 - the probe must never lose the hint on an error
+            return False
 
     @staticmethod
     def _commands_text(args: dict[str, Any]) -> str:
@@ -86,7 +112,9 @@ class SubagentGrepNudge(AgentMiddleware):
         )
         logger.debug("SubagentGrepNudge: hint appended for {}", segments[0][:120])
         # Return the result unchanged; only append a hint at the end — never blocking.
-        return _append_tool_result_suffix(response, _nudge_suffix(segments[0]))
+        return _append_tool_result_suffix(
+            response, _nudge_suffix(segments[0], include_code_intel=self._include_code_intel)
+        )
 
     @override
     def wrap_tool_call(
@@ -123,8 +151,19 @@ def _extract_pattern(segment: str) -> str:
     return ""
 
 
-def _nudge_suffix(segment: str) -> str:
-    """Assemble a short hint based on the pattern shape (~4 lines fixed, never blocking)."""
+def _nudge_suffix(segment: str, *, include_code_intel: bool = True) -> str:
+    """Assemble a short hint based on the pattern shape (~4 lines fixed, never blocking).
+
+    ``include_code_intel=False`` is the MAIN-chain wording: the main agent has no
+    code-intel tools, so the hint names only the ripgrep-backed ``search_files``.
+    """
+    if not include_code_intel:
+        return (
+            "\n\n[search nudge] Shell text search detected; use the dedicated search tool "
+            "instead of shell grep:\n"
+            "- `search_files(pattern=...)` — ripgrep plain-text search (respects ignore "
+            "rules, faster than a shell walk)"
+        )
     parts = [
         "\n\n[code-intel nudge] Shell text search detected; code-intelligence tools are available:"
     ]

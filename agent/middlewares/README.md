@@ -126,8 +126,11 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=False),
 ]
-# ExecutionAdvisorGate is appended when EXECUTION_ADVISOR["enabled"] is on.
+# ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
+# EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
+# the main chain it hints only the ripgrep-backed search_files (no code-intel).
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)

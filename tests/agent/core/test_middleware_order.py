@@ -53,6 +53,7 @@ EXPECTED_ORDER = [
     "InvalidToolCallRepairMiddleware",
     "TaskIntentRouterMiddleware",
     "ExecutionAdvisorGate",
+    "SubagentGrepNudge",
 ]
 
 #: Child-chain order (``_build_child_middlewares``). Leaner by design — no
@@ -100,8 +101,10 @@ def test_execution_advisor_gate_is_conditionally_appended(
     )
 
     names = [type(mw).__name__ for mw in chain]
-    assert names == EXPECTED_ORDER[:-1]
+    assert names == [name for name in EXPECTED_ORDER if name != "ExecutionAdvisorGate"]
     assert "ExecutionAdvisorGate" not in names
+    # The grep nudge is unconditional and stays LAST in the assembled chain.
+    assert names[-1] == "SubagentGrepNudge"
 
 
 class _Checkpointer:
