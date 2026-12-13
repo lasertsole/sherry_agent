@@ -221,18 +221,25 @@ def _bug_type(error_text: str) -> str:
 
 
 def load_handoffs(session_id: str, db_path: Path | None = None) -> list[dict[str, Any]]:
-    """Handoff payloads of runs requested by the session (registry DB)."""
+    """Handoff payloads of runs requested by the session (registry DB).
+
+    The registry stores the prefixed controller key
+    (``agent:main:session:<id>``) while callers hold the bare id, so both forms
+    are queried.
+    """
     path = Path(db_path or (SRC_DIR / "data" / "registry.db"))
     if not path.is_file():
         return []
+    keys = (session_id, f"agent:main:session:{session_id}")
     handoffs: list[dict[str, Any]] = []
     try:
         connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
             cursor = connection.execute(
-                "SELECT data FROM subagent_runs WHERE requester_session_key = ? "
-                "OR child_session_key = ?",
-                (session_id, session_id),
+                "SELECT data FROM subagent_runs WHERE "
+                "json_extract(data, '$.requester_session_key') IN (?, ?) OR "
+                "json_extract(data, '$.child_session_key') IN (?, ?)",
+                (*keys, *keys),
             )
             for (raw,) in cursor:
                 try:
@@ -257,29 +264,37 @@ def load_handoffs(session_id: str, db_path: Path | None = None) -> list[dict[str
 
 
 def resolve_project_dir(session_id: str, db_path: Path | None = None) -> Path | None:
-    """The session's bound project directory, when one is recorded."""
+    """The session's bound project directory, else the configured process default.
+
+    The default only counts when it is NOT the repository root: an unconfigured
+    process works in the checkout, and reporting the checkout's dirty paths as
+    the session's would be noise.
+    """
     path = Path(db_path or (SRC_DIR / "data" / "state_register.db"))
-    if not path.is_file():
-        return None
-    try:
-        connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    if path.is_file():
         try:
-            row = connection.execute(
-                "SELECT value FROM states WHERE session_id = ? AND key = ?",
-                (session_id, str(StateKey.PROJECT_DIR)),
-            ).fetchone()
-        finally:
-            connection.close()
-    except sqlite3.Error:
-        return None
-    if not row:
-        return None
+            connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+            try:
+                row = connection.execute(
+                    "SELECT value FROM states WHERE session_id = ? AND key = ?",
+                    (session_id, str(StateKey.PROJECT_DIR)),
+                ).fetchone()
+            finally:
+                connection.close()
+            if row:
+                value = json.loads(row[0])
+                text = str(value or "").strip()
+                if text:
+                    return Path(text)
+        except (sqlite3.Error, TypeError, ValueError):
+            pass
     try:
-        value = json.loads(row[0])
-    except (TypeError, ValueError):
+        from config.path import ROOT_DIR, resolve_default_project_dir
+
+        fallback = resolve_default_project_dir()
+        return fallback if fallback != ROOT_DIR else None
+    except Exception:  # noqa: BLE001 - trace output is advisory
         return None
-    text = str(value or "").strip()
-    return Path(text) if text else None
 
 
 def dirty_paths_for(project_dir: Path | None) -> list[str]:

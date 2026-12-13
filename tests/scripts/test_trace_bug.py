@@ -93,6 +93,33 @@ def test_load_logs_keeps_own_context_and_mentions_only(tmp_path: Path):
     assert [record["message"] for record in records] == ["own line", "spawned for s1"]
 
 
+def test_load_handoffs_accepts_the_prefixed_requester(tmp_path: Path):
+    db = tmp_path / "registry.db"
+    connection = sqlite3.connect(db)
+    try:
+        connection.execute("CREATE TABLE subagent_runs (run_id TEXT, data TEXT)")
+        connection.execute(
+            "INSERT INTO subagent_runs VALUES (?, ?)",
+            (
+                "r1",
+                json.dumps(
+                    {
+                        "run_id": "r1",
+                        "requester_session_key": "agent:main:session:s1",
+                        "completion": {"handoff": {"success_steps": ["a"]}},
+                    }
+                ),
+            ),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    handoffs = trace_bug.load_handoffs("s1", db)
+
+    assert handoffs[0]["handoff"] == {"success_steps": ["a"]}
+
+
 def test_report_counts_compactions_and_classifies_writable_dirs():
     entries = trace_bug.merge_timeline(
         [
