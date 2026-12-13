@@ -373,9 +373,10 @@ def register_default_sources() -> None:
             priority=62,
             only_if_changed=True,
             # 8 k of semi-stable AGENTS.md content: inject it on the turn it
-            # changed (directory switch / first turn / post-compaction), then
-            # strip it from the message list on later turns. The model reads it
-            # once; keeping it resident would waste every subsequent context.
+            # changed (directory switch / first turn / post-compaction) and skip
+            # it on later turns via only_if_changed. The old copy stays in the
+            # transcript (removing it would invalidate the prompt-cache prefix)
+            # until a compaction.
             transient=True,
         )
     )
@@ -408,8 +409,9 @@ def register_default_sources() -> None:
         )
     )
     # Local wall-clock time: always injected, always last in the budget order.
-    # ``transient`` strips yesterday's copy from the transcript, so exactly one
-    # current line rides the context instead of accumulating one per turn.
+    # ``transient`` keeps it out of compression snapshots only; it is never
+    # stripped from the transcript (that would invalidate the prompt-cache
+    # prefix), so one tiny line per turn accumulates until a compaction.
     register(
         ReminderSource(
             source_id="current_time",

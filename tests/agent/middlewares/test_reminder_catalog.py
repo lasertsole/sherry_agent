@@ -406,8 +406,8 @@ class TestMiddleware:
         assert dynamic_mod._TURN_COUNTS["s-catalog"] == 2, "only real user turns count"
 
     @pytest.mark.asyncio
-    async def test_a_transient_reminder_is_stripped_on_the_next_turn(self):
-        """A transient source's reminder must not persist beyond its injection turn."""
+    async def test_a_transient_reminder_is_never_removed_on_the_next_turn(self):
+        """History is append-only: stripping an old reminder breaks the cache prefix."""
         mw = DynamicReminderMiddleware()
 
         out1 = await mw.abefore_model(
@@ -422,11 +422,9 @@ class TestMiddleware:
             if isinstance(m, HumanMessage)
             and (getattr(m, "metadata", None) or {}).get("origin") == "delta"
         )
-        assert as_any(old_delta.content).startswith('<system-reminder source="delta">')
 
-        # The previous turn's reminder sits before the prior answer, then the
-        # new user message starts the next turn. The content is unchanged, so
-        # the source is not re-injected, but the old reminder must be stripped.
+        # Content unchanged -> nothing to inject. The old reminder must stay in
+        # the transcript (removing it would shift every later message).
         out2 = await mw.abefore_model(
             as_state(
                 {
@@ -440,16 +438,11 @@ class TestMiddleware:
                 }
             )
         )
-        assert out2 is not None, "must rewrite to strip the old transient reminder"
-        assert not any(
-            isinstance(m, HumanMessage)
-            and (getattr(m, "metadata", None) or {}).get("origin") == "delta"
-            for m in out2["messages"]
-        )
+        assert out2 is None, "no injections means no rewrite"
 
     @pytest.mark.asyncio
-    async def test_empty_injections_still_rewrite_to_strip_transient_reminders(self):
-        """The early return must not skip cleanup when old transient reminders exist."""
+    async def test_empty_injections_leave_the_transcript_untouched(self):
+        """An old transient reminder is not a reason to rewrite the message list."""
         mw = DynamicReminderMiddleware()
         old_delta = HumanMessage(
             content=wrap_reminder("delta", "stale content"),
@@ -457,20 +450,17 @@ class TestMiddleware:
         )
 
         out = await mw.abefore_model(
-            as_any(as_state(self))._state(
-                old_delta,
-                HumanMessage(content="first"),
-                AIMessage(content="answer"),
-                HumanMessage(content="next turn"),
+            as_state(
+                self._state(
+                    old_delta,
+                    HumanMessage(content="first"),
+                    AIMessage(content="answer"),
+                    HumanMessage(content="next turn"),
+                )
             )
         )
 
-        assert out is not None
-        assert not any(
-            isinstance(m, HumanMessage)
-            and (getattr(m, "metadata", None) or {}).get("origin") == "delta"
-            for m in out["messages"]
-        ), "the stale transient reminder was stripped"
+        assert out is None
 
     @pytest.mark.asyncio
     async def test_empty_injections_with_no_transient_reminder_is_a_noop(self):
@@ -483,8 +473,8 @@ class TestMiddleware:
         )
 
     @pytest.mark.asyncio
-    async def test_a_transient_reminder_is_replaced_when_content_changes(self):
-        """A changed transient source replaces the old reminder, not duplicates it."""
+    async def test_a_changed_transient_source_appends_without_rewriting_history(self):
+        """A changed value appends a new reminder; earlier messages keep their place."""
         mw = DynamicReminderMiddleware()
 
         out1 = await mw.abefore_model(
@@ -520,8 +510,13 @@ class TestMiddleware:
             if isinstance(m, HumanMessage)
             and (getattr(m, "metadata", None) or {}).get("origin") == "delta"
         ]
-        assert len(delta_msgs) == 1
-        assert "D2" in delta_msgs[0].content
+        assert len(delta_msgs) == 2, "the old reminder stays; the new value is appended"
+        assert "D1" in delta_msgs[0].content
+        assert "D2" in delta_msgs[1].content
+        # Prefix preservation: the old reminder and every message after it keep
+        # their identity and order (this is what keeps the provider cache warm).
+        assert out2["messages"][1] is old_delta
+        assert out2["messages"][-1].content == "second"
 
     @pytest.mark.asyncio
     async def test_a_broken_registry_is_fail_open(self, monkeypatch: pytest.MonkeyPatch):

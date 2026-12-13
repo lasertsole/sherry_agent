@@ -77,14 +77,6 @@ def _already_injected_this_turn(messages: list[Any]) -> bool:
     return False
 
 
-def _is_transient_reminder(msg: Any, transient_ids: frozenset[str]) -> bool:
-    """True when *msg* is a reminder for a transient source."""
-    if not transient_ids or not is_system_reminder(msg):
-        return False
-    meta = getattr(msg, "metadata", None) or {}
-    return meta.get("origin") in transient_ids
-
-
 class DynamicReminderMiddleware(AgentMiddleware):
     """Inject the live ``<system-reminder>`` layer once per turn."""
 
@@ -115,7 +107,6 @@ class DynamicReminderMiddleware(AgentMiddleware):
             turn = _TURN_COUNTS.get(session_id, 0) + 1
             _TURN_COUNTS[session_id] = turn
 
-            transient_ids = transient_source_ids()
             sources = registered_sources()
             injections = await aresolve_injections(session_id, state, current_turn=turn)
 
@@ -138,19 +129,16 @@ class DynamicReminderMiddleware(AgentMiddleware):
                 for source_id, content in reversed(list(injections.items()))
             ]
 
-            # Strip reminders from transient sources that were injected on an
-            # earlier turn. Without this, an only_if_changed source
-            # (project_instructions: 8 k of AGENTS.md) would ride every turn's
-            # context through the messages[:-1] re-emit.
-            tail = messages[:-1]
-            stripped = False
-            if transient_ids:
-                filtered = [msg for msg in tail if not _is_transient_reminder(msg, transient_ids)]
-                stripped = len(filtered) < len(tail)
-                tail = filtered
-
-            if not injections and not stripped:
+            if not injections:
                 return None
+            # Append-only by design. Removing an old reminder shifts every
+            # later message and invalidates the provider's prompt-cache prefix
+            # from there on (measured on DeepSWE: stripping one current_time
+            # reminder at index 68 dropped cache_read 84,992 -> 45,312 while
+            # the prompt grew). Old reminders stay in place and a compaction
+            # clears them deliberately; the per-turn cost is a few dozen
+            # tokens of current_time.
+            tail = messages[:-1]
 
             logger.debug(
                 "DynamicReminderMiddleware: injecting {} reminder(s) for session {} (turn {}): {}",

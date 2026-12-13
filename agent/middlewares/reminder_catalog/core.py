@@ -86,10 +86,12 @@ class ReminderSource:
         is waiting for dispatch).
     :param only_if_changed: Skip when the rendered text is identical to the last
         text this session injected for the source.
-    :param transient: When True, the reminder is stripped from the message list
-        on turns it is not re-resolved, so it only occupies context on the turn
-        its content changed (and the first turn after a compaction). Use for
-        large, semi-stable payloads (project_instructions).
+    :param transient: When True, the reminder is excluded from the compression
+        snapshot (it is re-derived from live state) and is not re-injected when
+        its content is unchanged. It is NEVER removed from the live transcript:
+        deleting an earlier message shifts the list and invalidates the
+        provider's prompt-cache prefix. Use for large, semi-stable payloads
+        (project_instructions); a compaction clears the old copies.
     :param compress_exclude: When True, a summarization pass drops this
         reminder before feeding the messages to the summarizer. Reminders are
         re-derived from live state every turn, so an old snapshot is noise in a
