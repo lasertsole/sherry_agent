@@ -172,16 +172,26 @@ def merge_timeline(
             text += f" summary={row['summary'][:300]}"
         entries.append(TimelineEntry(row["ts"], "trajectory", text, row))
     for record in logs:
-        text = f"{record['level']} {record['name']}: {record['message']}"
+        # One log message can embed a whole child report; keep the timeline
+        # readable while `raw["message"]` still holds the full text for
+        # --bug-pattern matching.
+        text = f"{record['level']} {record['name']}: {record['message'][:800]}"
         entries.append(TimelineEntry(record["ts"], "log", text, record))
     entries.sort(key=lambda entry: (entry.ts, 0 if entry.source == "trajectory" else 1))
     return entries
 
 
+def _search_text(entry: TimelineEntry) -> str:
+    """The text a --bug-pattern is matched against (full, not display-clipped)."""
+    if entry.source == "log":
+        return f"{entry.raw.get('level', '')} {entry.raw.get('name', '')}: {entry.raw.get('message', '')}"
+    return entry.text
+
+
 def _first_bug_index(entries: list[TimelineEntry], pattern: re.Pattern[str] | None) -> int:
     if pattern is not None:
         for index, entry in enumerate(entries):
-            if pattern.search(entry.text):
+            if pattern.search(_search_text(entry)):
                 return index
         return -1
     # Prefer an ERROR log line: it carries the tool's message/stack, whereas the
