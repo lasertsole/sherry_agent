@@ -60,20 +60,32 @@ async def _invoke_handler(handler: BaseTool, **kwargs: Any) -> Any:
 
     The Tavily branch is a class-based tool (no ``coroutine`` attribute, custom
     ``_arun``); the SearXNG/unavailable/fetch branches are ``@tool``
-    ``StructuredTool`` instances (``coroutine`` with a strict signature).
-    Filtering by signature keeps the injected ``session_id`` from reaching a
-    handler that never declared it.
+    ``StructuredTool`` instances. Two call shapes exist:
+
+    * an async tool exposes ``coroutine`` — call it directly with the filtered
+      kwargs (this is the historical fast path);
+    * a SYNCHRONOUS tool (the "neither backend configured" answer, and any
+      sync ``@tool`` branch) has no coroutine. Calling its ``_arun`` directly
+      raised ``StructuredTool._arun() missing 1 required keyword-only argument:
+      'config'`` on LangChain 1.3 — ``ainvoke`` is the API that owns the config
+      wiring, so use it and keep the schema-filtered payload.
     """
     handler_coroutine = getattr(handler, "coroutine", None)
     # Both shapes are awaitable at runtime; BaseTool._arun's own annotation is
     # loose (it may report the sync body), so the seam is typed ``Any``.
-    target: Any = handler_coroutine if callable(handler_coroutine) else handler._arun
-    parameters = inspect.signature(target).parameters
-    accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
-    payload = {
-        name: value for name, value in kwargs.items() if accepts_kwargs or name in parameters
-    }
-    return await target(**payload)
+    if callable(handler_coroutine):
+        target: Any = handler_coroutine
+        parameters = inspect.signature(target).parameters
+        accepts_kwargs = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+        payload = {
+            name: value for name, value in kwargs.items() if accepts_kwargs or name in parameters
+        }
+        return await target(**payload)
+
+    schema = getattr(handler, "args_schema", None)
+    schema_fields = set(getattr(schema, "model_fields", {}) or {})
+    payload = {name: value for name, value in kwargs.items() if name in schema_fields}
+    return await handler.ainvoke(payload)
 
 
 class WebToolMerged(BaseTool):

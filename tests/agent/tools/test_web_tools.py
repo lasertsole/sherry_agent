@@ -64,6 +64,25 @@ def test_search_delegates_with_the_injected_session_id() -> None:
     assert result == "searched:python cdp:sess-1"
 
 
+def test_a_synchronous_handler_is_invoked_through_ainvoke() -> None:
+    """The "no backend configured" answer is a SYNC ``@tool``.
+
+    Calling its ``_arun`` directly raised ``missing ... 'config'`` on
+    LangChain 1.3; the merged tool must still return the handler's message.
+    """
+
+    @tool("fake_sync_search")
+    def _sync_search(query: str) -> str:
+        """Answer synchronously, like the unavailable-backend stub."""
+        return f"sync:{query}"
+
+    merged = WebToolMerged(search_handler=_sync_search, fetch_handler=_fake_fetch)
+
+    result = asyncio.run(merged._arun(action="search", query="x", session_id="ignored"))
+
+    assert result == "sync:x"
+
+
 def test_fetch_delegates_with_the_url() -> None:
     result = asyncio.run(_merged()._arun(action="fetch", url="https://example.com"))
     assert result == "fetched:https://example.com"
