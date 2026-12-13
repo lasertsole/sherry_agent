@@ -352,10 +352,10 @@ def test_child_chain_includes_nudge_last() -> None:
     assert "ExecutionAdvisorGate" not in names
 
 
-def test_main_chain_includes_nudge_with_search_only_hint(
+def test_main_chain_includes_nudge_with_rg_only_hint(
     sid: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The main chain runs the SAME middleware, but only ever suggests search_files."""
+    """The main chain runs the SAME middleware, but only ever suggests terminal `rg`."""
     monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "0")
     chain = agent_core._build_middlewares(
         fallback_chain=None,
@@ -375,7 +375,9 @@ def test_main_chain_includes_nudge_with_search_only_hint(
     assert isinstance(out, ToolMessage)
     assert _MAIN_SUFFIX in out.content
     assert _SUFFIX not in out.content
-    assert "search_files(pattern=" in out.content
+    assert "rg -n" in out.content, out.content
+    # The main agent has no code-intel tools, and the nudge is terminal-rg-only.
+    assert "search_files" not in out.content
     for forbidden in ("explore", "callers", "callees", "ast_grep_search", "lsp_"):
         assert forbidden not in out.content, forbidden
 
@@ -383,7 +385,7 @@ def test_main_chain_includes_nudge_with_search_only_hint(
 def test_main_mode_is_silent_when_ripgrep_is_missing(
     sid: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With no rg backend there is nothing to point search_files at: no hint."""
+    """With no rg backend there is no command to suggest: no hint."""
     monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
     out = SubagentGrepNudge(include_code_intel=False).wrap_tool_call(
         _request("terminal", session_id=sid), _handler(_message())

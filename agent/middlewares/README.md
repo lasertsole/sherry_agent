@@ -130,7 +130,8 @@ middleware = [
 ]
 # ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
 # EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
-# the main chain it hints only the ripgrep-backed search_files (no code-intel).
+# the main chain it hints only the command-line `rg` (terminal ripgrep instead
+# of grep; no search_files, no code-intel).
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)

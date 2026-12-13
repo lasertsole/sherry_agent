@@ -130,7 +130,8 @@ middleware = [
 ]
 # ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
 # EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
-# the main chain it hints only the ripgrep-backed search_files (no code-intel).
+# the main chain it hints only the command-line `rg` (terminal ripgrep instead
+# of grep; no search_files, no code-intel).
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 编译后的图再交给 apply_graph_wrappers() 包装（由内到外）：
 # RepetitionGuardWrapper，然后是 ContextLimitGuardWrapper。

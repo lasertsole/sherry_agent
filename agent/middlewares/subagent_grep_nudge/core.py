@@ -32,9 +32,10 @@ class SubagentGrepNudge(AgentMiddleware):
 
     * child chains: the hint names the code-intel tools (explore/callers/...)
       and, when ripgrep resolves, ``search_files``.
-    * the MAIN chain (``include_code_intel=False``): the hint names ONLY
-      ``search_files`` — the main agent has no code-intel tools, so suggesting
-      them there would be noise. The hint is gated on ripgrep being resolvable.
+    * the MAIN chain (``include_code_intel=False``): the hint names ONLY the
+      command-line ``rg`` (terminal ``rg`` instead of ``grep``) — the main
+      agent has no code-intel tools, and it runs shell searches itself. Gated
+      on ripgrep being resolvable (on PATH, else its absolute resolved path).
 
     Advisory in both modes: the terminal call runs unchanged and the hint is
     appended to its result; grep is never blocked.
@@ -57,18 +58,13 @@ class SubagentGrepNudge(AgentMiddleware):
             if self._include_code_intel:
                 self._ready = self._role_ok and code_intel_ready()
             else:
-                self._ready = self._search_files_ready()
+                self._ready = self._ripgrep_ready()
         return self._ready
 
     @staticmethod
-    def _search_files_ready() -> bool:
-        """The main-chain gate: is there a ripgrep backend to point `search_files` at?"""
-        try:
-            from agent.tools.pub_base.rg_resolver import resolve_rg
-
-            return bool(resolve_rg())
-        except Exception:  # noqa: BLE001 - the probe must never lose the hint on an error
-            return False
+    def _ripgrep_ready() -> bool:
+        """The main-chain gate: is there a ripgrep binary to point shell searches at?"""
+        return _rg_invocation() is not None
 
     @staticmethod
     def _commands_text(args: dict[str, Any]) -> str:
@@ -151,18 +147,50 @@ def _extract_pattern(segment: str) -> str:
     return ""
 
 
+def _rg_invocation() -> str | None:
+    """The `rg` token the main-chain hint should quote.
+
+    ``rg`` when the resolved binary is the one PATH resolves to (the normal
+    case under ``uv run``), else the absolute resolved path (a server started
+    from the venv interpreter without its bin on PATH). ``None`` when no
+    ripgrep backend resolves at all — the hint is then suppressed.
+    """
+    import os
+    import shutil
+
+    try:
+        from agent.tools.pub_base.rg_resolver import resolve_rg
+
+        resolved = resolve_rg()
+    except Exception:  # noqa: BLE001 - a probe failure means "no hint", never a crash
+        return None
+    if not resolved:
+        return None
+    which = shutil.which("rg")
+    if which:
+        try:
+            if os.path.samefile(which, resolved):
+                return "rg"
+        except OSError:
+            pass
+    return str(resolved)
+
+
 def _nudge_suffix(segment: str, *, include_code_intel: bool = True) -> str:
     """Assemble a short hint based on the pattern shape (~4 lines fixed, never blocking).
 
     ``include_code_intel=False`` is the MAIN-chain wording: the main agent has no
-    code-intel tools, so the hint names only the ripgrep-backed ``search_files``.
+    code-intel tools, so the hint names only the command-line ``rg`` (terminal
+    ripgrep instead of shell grep), never ``search_files`` or code-intel tools.
     """
     if not include_code_intel:
+        command = _rg_invocation()
+        if not command:
+            return ""
         return (
-            "\n\n[search nudge] Shell text search detected; use the dedicated search tool "
-            "instead of shell grep:\n"
-            "- `search_files(pattern=...)` — ripgrep plain-text search (respects ignore "
-            "rules, faster than a shell walk)"
+            "\n\n[search nudge] Shell text search detected; use ripgrep instead of grep:\n"
+            f'- `{command} -n "<pattern>" <path>` — recursive, respects .gitignore '
+            '(`-g "*.py"` to filter by glob)'
         )
     parts = [
         "\n\n[code-intel nudge] Shell text search detected; code-intelligence tools are available:"
