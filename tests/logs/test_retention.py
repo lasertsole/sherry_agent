@@ -17,9 +17,27 @@ from pathlib import Path
 import pytest
 
 from config.features import LOGS
-from logs.logger import _clean_expired_logs, _enforce_total_size
+from logs.logger import _clean_expired_logs, _ensure_log_dirs, _enforce_total_size
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(30)]
+
+
+def test_log_dir_creation_is_race_safe(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A concurrent creator must not make init_logger crash on FileExistsError."""
+    seen: list[bool | None] = []
+    real_makedirs = os.makedirs
+
+    def _record(path, *args, **kwargs):
+        seen.append(kwargs.get("exist_ok"))
+        return real_makedirs(path, *args, **kwargs)
+
+    monkeypatch.setattr("logs.logger.os.makedirs", _record)
+
+    _ensure_log_dirs(tmp_path)
+    _ensure_log_dirs(tmp_path)  # second call: the dirs already exist
+
+    assert seen == [True] * 10
+    assert (tmp_path / "json").is_dir()
 
 
 def _make_tree(base: Path, *names: str, age_s: float = 0.0, size: int = 10) -> list[Path]:

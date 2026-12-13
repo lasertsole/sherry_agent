@@ -117,6 +117,17 @@ def _resolve_level() -> str:
     return raw if raw in valid else "INFO"
 
 
+def _ensure_log_dirs(log_dir: Path) -> None:
+    """Create the per-type log directories, safe under a concurrent creator.
+
+    The split runner starts parallel pytest groups and a test may import
+    ``server.__main__`` next to the live backend; a check-then-create race made
+    one of them crash with ``FileExistsError``. ``exist_ok`` is the contract.
+    """
+    for name in ("", "info", "error", "all", "json"):
+        os.makedirs(log_dir / name if name else log_dir, exist_ok=True)
+
+
 def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
     """Initialize the global logging configuration."""
     # Create per-type log sub-directories: info/, error/, all/ (everything) and
@@ -126,9 +137,7 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
     error_dir = log_dir / "error"
     all_dir = log_dir / "all"
     json_dir = log_dir / "json"
-    for d in (log_dir, info_dir, error_dir, all_dir, json_dir):
-        if not os.path.exists(d):
-            os.makedirs(d)
+    _ensure_log_dirs(log_dir)
 
     # 0. Delete expired logs (walk each per-type sub-directory recursively),
     #    then enforce the total-size cap, then start the periodic sweeper so a
