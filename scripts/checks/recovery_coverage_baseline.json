@@ -1,0 +1,131 @@
+{
+  "cells": {
+    "backend.checkpoint.unreadable_boot_skip": {
+      "covered": 1,
+      "expected": "boot recovery skips the session instead of crashing",
+      "fault": "checkpoint probe cannot open the database",
+      "layer": "backend"
+    },
+    "backend.db.corrupt_checkpoint_quarantine": {
+      "covered": 1,
+      "expected": "quarantine the bytes and recreate a working checkpointer",
+      "fault": "truncated/corrupt checkpoints/sqlite.db",
+      "layer": "backend"
+    },
+    "backend.db.corrupt_mes_memory_quarantine": {
+      "covered": 1,
+      "expected": "quarantine the bytes and rebuild the schema",
+      "fault": "truncated/corrupt mes_memory.db",
+      "layer": "backend"
+    },
+    "backend.disk.enospc_atomic_write": {
+      "covered": 1,
+      "expected": "raise and keep the target bytes + no temp file",
+      "fault": "ENOSPC while fsyncing the atomic temp file",
+      "layer": "backend"
+    },
+    "backend.ldw.corrupt_journal_fallback": {
+      "covered": 1,
+      "expected": "fall back to the in-memory journal and degrade, never raise",
+      "fault": "corrupt LDW journal DB",
+      "layer": "backend"
+    },
+    "backend.process.kill9_mid_turn_resume": {
+      "covered": 1,
+      "expected": "restart heals the checkpoint and writes the interrupt marker",
+      "fault": "worker SIGKILL with a dangling tool call",
+      "layer": "backend"
+    },
+    "backend.provider.stall_reset_client": {
+      "covered": 1,
+      "expected": "reset_async_client is called before the next turn",
+      "fault": "provider timeout/stall leaves a dead keep-alive client",
+      "layer": "backend"
+    },
+    "frontend.appflag.corrupt_mirror_fallback": {
+      "covered": 1,
+      "expected": "ignore the mirror and read the Dexie row",
+      "fault": "corrupt JSON in the localStorage mirror of an app flag",
+      "layer": "frontend"
+    },
+    "frontend.db.draft_read_fail_open": {
+      "covered": 1,
+      "expected": "committed server history still renders",
+      "fault": "Dexie readDraftTurns() rejects (blocked/corrupt IndexedDB)",
+      "layer": "frontend"
+    },
+    "frontend.db.history_cache_read_fail_open": {
+      "covered": 1,
+      "expected": "history still resolves from the server",
+      "fault": "Dexie cache read rejects (blocked/quota/corrupt)",
+      "layer": "frontend"
+    },
+    "frontend.db.history_cache_write_fail_open": {
+      "covered": 1,
+      "expected": "return the fetched rows instead of only the empty cache",
+      "fault": "Dexie cache write rejects after a successful fetch",
+      "layer": "frontend"
+    },
+    "frontend.db.session_meta_read_fail_open": {
+      "covered": 1,
+      "expected": "fall back to the authoritative server session ids",
+      "fault": "Dexie readCachedSessionMetaList() rejects",
+      "layer": "frontend"
+    },
+    "frontend.store.persist_corrupt_hydration": {
+      "covered": 1,
+      "expected": "hydrate defaults and keep the store usable",
+      "fault": "corrupt JSON in a persisted store key",
+      "layer": "frontend"
+    },
+    "frontend.store.persist_write_failure": {
+      "covered": 1,
+      "expected": "store state updates and the action never throws",
+      "fault": "localStorage.setItem throws (quota / privacy mode)",
+      "layer": "frontend"
+    },
+    "frontend.tauri.backend_restart_invoke": {
+      "covered": 1,
+      "expected": "restart_backend is invoked and reported as requested",
+      "fault": "managed backend process must be restartable from the UI",
+      "layer": "frontend"
+    },
+    "frontend.upload.cache_fail_open": {
+      "covered": 1,
+      "expected": "the upload still succeeds with one network attempt",
+      "fault": "every Dexie upload-cache operation rejects",
+      "layer": "frontend"
+    },
+    "frontend.upload.resume_after_reload": {
+      "covered": 1,
+      "expected": "resume from /upload/status instead of beginning a new upload",
+      "fault": "reload left an upload row in status=uploading with an upload_id",
+      "layer": "frontend"
+    },
+    "frontend.ws.auth_close_no_reconnect": {
+      "covered": 1,
+      "expected": "emit auth:session-lost and do not reconnect",
+      "fault": "WebSocket closed with an auth/policy code (4401/4403/1008)",
+      "layer": "frontend"
+    },
+    "frontend.ws.constructor_failure_reconnect": {
+      "covered": 1,
+      "expected": "no throw to the caller; the reconnect timer retries",
+      "fault": "new WebSocket() throws (blocked / no network stack)",
+      "layer": "frontend"
+    },
+    "frontend.ws.onerror_reconnect": {
+      "covered": 1,
+      "expected": "a fresh socket is created by the backoff timer",
+      "fault": "WebSocket error event before close",
+      "layer": "frontend"
+    },
+    "frontend.ws.send_while_connecting": {
+      "covered": 1,
+      "expected": "exactly one frame is sent after open",
+      "fault": "send() before the WebSocket reaches OPEN",
+      "layer": "frontend"
+    }
+  },
+  "schema": 1
+}

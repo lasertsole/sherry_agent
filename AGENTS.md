@@ -20,6 +20,7 @@ uv run --no-sync pytest -q -m fsm tests/test_fsm_secondary_matrix.py  # backend 
 uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matrix.py  # backend queue FSM matrix (separate process)
 cd client && pnpm run test:fsm  # frontend FSM matrices
 uv run --no-sync python scripts/checks/check_fsm_coverage.py  # FSM coverage ratchet gate (--update re-baselines deliberately)
+uv run --no-sync python scripts/checks/check_recovery_coverage.py  # failure-recovery ratchet gate; shards come from `pytest -m recovery tests/recovery` + `cd client && pnpm run test:recovery` (clear temp/recovery-coverage first; --update re-baselines deliberately)
 uv run --no-sync python scripts/check_docs_parity.py # four-language README parity gate
 uv run --no-sync python scripts/check_doc_links.py   # Markdown dead-link + anchor gate
 uv run --no-sync python scripts/check_doc_language.py # docs carry their own language (en: no CJK; ja/ko: no Simplified-only)
