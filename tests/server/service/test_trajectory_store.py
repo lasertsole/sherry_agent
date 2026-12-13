@@ -88,6 +88,41 @@ async def test_tool_result_args_replace_the_empty_streamed_start_args(store):
 
 
 @pytest.mark.asyncio
+async def test_tool_end_does_not_overwrite_the_start_name(store):
+    """A batched turn can deliver a sibling's stale tool_name on the end frame.
+
+    The start frame is keyed to the call id, so its name is authoritative; the
+    end frame only contributes result/args/duration/is_error.
+    """
+    await store.append(
+        "s1",
+        "t1",
+        "tool_start",
+        {"type": "tool_start", "content": "skill_view", "tool_id": "c1", "args": {"name": "x"}},
+        seq=2,
+    )
+    await store.append(
+        "s1",
+        "t1",
+        "tool_end",
+        {
+            "type": "tool_result",
+            "tool_id": "c1",
+            "tool_name": "terminal",
+            "content": "skill body",
+            "error": False,
+        },
+        seq=3,
+    )
+
+    events = await store.read("s1", turn_id="t1")
+
+    assert len(events) == 1
+    assert events[0]["summary"] == "skill_view"
+    assert events[0]["payload"]["tool_name"] == "skill_view"
+
+
+@pytest.mark.asyncio
 async def test_retry_transitions_keep_one_row_each(store):
     """scheduled → succeeded are separate transitions, not one refined event."""
     for status in ("scheduled", "succeeded"):
@@ -103,6 +138,24 @@ async def test_retry_transitions_keep_one_row_each(store):
 
     assert len(events) == 2, events
     assert {event["payload"]["status"] for event in events} == {"scheduled", "succeeded"}
+
+
+@pytest.mark.asyncio
+async def test_discrete_events_in_one_turn_do_not_overwrite_each_other(store):
+    """A turn can produce several guardrail/gate events; each gets its own row."""
+    for seq, action in ((1, "warn"), (2, "block"), (3, "halt")):
+        await store.append(
+            "s1",
+            "t1",
+            "guardrail",
+            {"type": "guardrail", "action": action, "tool_name": "read_file"},
+            seq=seq,
+        )
+
+    events = await store.read("s1", turn_id="t1")
+
+    assert len(events) == 3, events
+    assert [event["payload"]["action"] for event in events] == ["warn", "block", "halt"]
 
 
 @pytest.mark.asyncio

@@ -135,8 +135,8 @@ async def _connect(db_path: Path) -> AsyncIterator[aiosqlite.Connection]:
         await db.close()
 
 
-def _event_id(session_id: str, turn_id: str, kind: str, frame: dict[str, Any]) -> str:
-    """Deterministic upsert key: one row per tool call, one per other event kind."""
+def _event_id(session_id: str, turn_id: str, kind: str, frame: dict[str, Any], seq: int = 0) -> str:
+    """Deterministic upsert key: one row per tool call, one per discrete event."""
     if kind in ("tool_start", "tool_end"):
         call_id = frame.get("tool_id") or frame.get("content") or "unknown"
         return f"{session_id}:{turn_id}:tool:{call_id}"
@@ -145,7 +145,12 @@ def _event_id(session_id: str, turn_id: str, kind: str, frame: dict[str, Any]) -
         # exhausted), not one event that gets refined: the attempt + status key
         # keeps each transition readable instead of the last one overwriting it.
         return f"{session_id}:{turn_id}:model_retry:{frame.get('attempt')}:{frame.get('status')}"
-    return f"{session_id}:{turn_id}:{kind}"
+    # Every other event is DISCRETE (a guardrail warn/block/halt, a gate
+    # rejection, a compact): several can happen in one turn. Keying by kind
+    # alone made each one overwrite its predecessor, so only the first survived
+    # in the ledger — exactly the events a bug trace needs. The per-turn
+    # sequence is already unique (the recorder mints it).
+    return f"{session_id}:{turn_id}:{kind}:{seq}"
 
 
 def _payload(kind: str, frame: dict[str, Any]) -> tuple[str, bool, dict[str, Any]]:
@@ -241,7 +246,7 @@ class TrajectoryStore:
             json.dumps(payload, ensure_ascii=False, default=str),
             int(TRAJECTORY["payload_max_chars"]),
         )
-        event_id = _event_id(session_id, turn_id, kind, frame)
+        event_id = _event_id(session_id, turn_id, kind, frame, seq)
         summary_text = _clip(summary, int(TRAJECTORY["result_clip_chars"]))
         ts = datetime.now().isoformat(timespec="milliseconds")
         try:
@@ -258,7 +263,12 @@ class TrajectoryStore:
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(event_id) DO UPDATE SET
                         is_error = excluded.is_error,
-                        summary = excluded.summary,
+                        -- Keep the tool NAME recorded by tool_start. A batched
+                        -- turn overwrites the shared CURRENT_TOOL_NAME state
+                        -- before the earlier call's tool_end frame is emitted,
+                        -- so the end frame's tool_name can belong to a sibling
+                        -- call; the start frame is the one keyed to this id.
+                        summary = COALESCE(NULLIF(trajectory_events.summary, ''), excluded.summary),
                         payload_json = json_patch(
                             COALESCE(trajectory_events.payload_json, '{}'),
                             COALESCE(excluded.payload_json, '{}')
