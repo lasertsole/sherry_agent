@@ -80,6 +80,8 @@ def test_load_logs_keeps_own_context_and_mentions_only(tmp_path: Path):
                 _log_line("other", "unrelated", ts=3.0),
                 _log_line("other", "spawned for s1", ts=4.0),
                 _log_line("other", "spawned for s9", ts=5.0),
+                # A PREFIX of the queried id must not leak into this timeline.
+                _log_line("s1x", "own line of s1x", ts=6.0),
             ]
         )
         + "\n",

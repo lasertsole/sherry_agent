@@ -104,10 +104,16 @@ def load_trajectory(session_id: str, db_path: Path | None = None) -> list[dict[s
 
 
 def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Loguru JSON records for the session (its own context + mentions)."""
+    """Loguru JSON records for the session (its own context + exact mentions).
+
+    The mention test is TOKEN-anchored: a session id can be a prefix of another
+    (``stage-3d-bughunt`` vs ``stage-3d-bughunt3``), and a plain substring test
+    pulled the other session's lines into the timeline.
+    """
     base = Path(log_dir or LOG_DIR) / "json"
     if not base.is_dir():
         return []
+    token = re.compile(rf"(?<![\w-]){re.escape(session_id)}(?![\w-])")
     records: list[dict[str, Any]] = []
     for path in sorted(base.glob("json_*.log")):
         try:
@@ -125,9 +131,14 @@ def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, An
                     continue
                 record = payload.get("record") or {}
                 extra = record.get("extra") or {}
-                if extra.get("session_id") not in (None, session_id) and session_id not in str(
-                    record.get("message") or ""
-                ):
+                record_session = extra.get("session_id")
+                if record_session == session_id:
+                    pass
+                elif record_session in (None, "") and token.search(line):
+                    pass
+                elif token.search(str(record.get("message") or "")):
+                    pass
+                else:
                     continue
                 time_info = record.get("time") or {}
                 level = (record.get("level") or {}).get("name", "")
