@@ -395,6 +395,27 @@ def test_main_mode_is_silent_when_ripgrep_is_missing(
     assert out.content == "raw output"
 
 
+def test_main_mode_never_hints_an_rg_call(sid: str) -> None:
+    """The main hint says "use rg"; an rg call must not receive it."""
+    out = SubagentGrepNudge(include_code_intel=False).wrap_tool_call(
+        _request("terminal", commands='rg -n "DecodingError" httpx/ | head -20', session_id=sid),
+        _handler(_message("hits")),
+    )
+
+    assert isinstance(out, ToolMessage)
+    assert out.content == "hits"
+
+
+def test_child_mode_still_hints_an_rg_call(sid: str) -> None:
+    out = SubagentGrepNudge().wrap_tool_call(
+        _request("terminal", commands="rg -n foo src/", session_id=sid),
+        _handler(_message("hits")),
+    )
+
+    assert isinstance(out, ToolMessage)
+    assert _SUFFIX in out.content
+
+
 def test_role_flag_passed() -> None:
     researcher = [
         mw for mw in _child_chain(FunctionalRole.RESEARCHER) if isinstance(mw, SubagentGrepNudge)

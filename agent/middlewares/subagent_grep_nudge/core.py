@@ -89,9 +89,14 @@ class SubagentGrepNudge(AgentMiddleware):
             return response
         if name != "terminal":
             return response
+        # ``warn_on_rg`` is a child-chain knob: there rg still deserves the
+        # code-intel hint. The main chain's hint IS "use rg", so flagging an rg
+        # call would tell the model to do what it just did (observed in DeepSWE:
+        # the rg run right after the first nudge was answered with the hint,
+        # and the next call fell back to grep).
         segments = grep_search_segments(
             self._commands_text(request.tool_call.get("args", {}) or {}),
-            include_rg=self._warn_on_rg,
+            include_rg=self._warn_on_rg and self._include_code_intel,
         )
         if not segments:
             return response
