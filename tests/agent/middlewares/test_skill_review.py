@@ -11,7 +11,11 @@ from langchain_core.messages import AIMessage
 
 import agent.middlewares.summarization.background_reviews as reviews
 from agent.fork import ForkResult
-from agent.middlewares.summarization.skill_review import SkillJudgement, SkillTreeSnapshot
+from agent.middlewares.summarization.skill_review import (
+    SkillJudgement,
+    SkillTreeSnapshot,
+    produced_skill_names,
+)
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
@@ -254,6 +258,52 @@ async def test_a_compile_failure_does_not_fail_the_skill_review(loop_env, monkey
 
     assert loop_env["restores"] == []
     assert loop_env["db"].get_state("s-compile-fail", reviews._SKILL_REVIEW_SNAPSHOT_HASH_KEY)
+
+
+def test_produced_skill_names_ignore_deletions_and_sidecars():
+    before = SkillTreeSnapshot(
+        files={
+            "gone/SKILL.md": b"old",
+            "demo/SKILL.md": b"old",
+            ".usage.json": b"{}",
+        }
+    )
+    after = SkillTreeSnapshot(
+        files={
+            "demo/SKILL.md": b"new",
+            "demo/references/usage.md": b"note",
+            ".usage.json": b"{}",
+        }
+    )
+
+    assert produced_skill_names(before, after) == ["demo"]
+
+
+@pytest.mark.asyncio
+async def test_a_passing_review_queues_the_new_skill_notice(loop_env, monkeypatch):
+    snapshots = iter(
+        [
+            SkillTreeSnapshot(),
+            SkillTreeSnapshot(files={"demo/SKILL.md": b"---\nname: demo\n---\n"}),
+        ]
+    )
+    monkeypatch.setattr(reviews, "snapshot_auto_skills", lambda: next(snapshots))
+
+    async def _compile(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(reviews, "_compile_ptc_scripts", _compile)
+    queued: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(
+        "agent.middlewares.summarization.skill_review_runner.queue_skill_notice",
+        lambda session_id, names: queued.append((session_id, list(names))),
+    )
+    loop_env["payloads"].append('{"status":"updated","skills":["demo"],"reason":"ok"}')
+    loop_env["judgements"].append(_pass())
+
+    await reviews._run_skill_review("s-notice")
+
+    assert queued == [("s-notice", ["demo"])]
 
 
 # ── task-level generalizability pre-check ────────────────────────────────────

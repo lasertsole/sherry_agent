@@ -106,6 +106,7 @@ EXPECTED_VALUES: dict[str, str] = {
     "SKILL_REVIEW_FAILED_HASH": "skill_review_failed_hash",
     "SKILL_REVIEW_FAILED_AT": "skill_review_failed_at",
     "SKILL_REVIEW_OUTCOME": "skill_review_outcome",
+    "SKILL_REVIEW_NOTICE": "skill_review_notice",
     "BACKGROUND_REVIEW_MEMORY_LOCK": "background_review_memory_lock",
     "COMPRESSION_TODO_UPDATE_LOCK": "compression_todo_update_lock",
     "PLAN_REF": "plan_ref",

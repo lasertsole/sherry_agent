@@ -211,7 +211,31 @@ class TestRegistration:
 
         # LSP errors are one-shot per diagnostic generation: a later turn must
         # not re-read a stale snapshot of a file the agent may have fixed.
-        assert transient == {"project_instructions", "current_time", "lsp_diagnostics"}
+        assert transient == {
+            "project_instructions",
+            "current_time",
+            "lsp_diagnostics",
+            "skill_review_notice",
+        }
+
+    def test_the_skill_notice_names_the_skill_and_is_consumed_once(self, monkeypatch):
+        from agent.middlewares.reminder_catalog import sources as sources_mod
+
+        pending = ["demo-skill"]
+
+        def _pop(_session_id: str) -> list[str]:
+            names = list(pending)
+            pending.clear()
+            return names
+
+        monkeypatch.setattr("runtime.session.skill_notice.pop_skill_notice", _pop)
+
+        first = sources_mod._skill_notice_builder("s-notice", {})
+        assert first is not None
+        assert "`demo-skill`" in first
+        assert "skill_view" in first
+        assert "skill_manage" in first
+        assert sources_mod._skill_notice_builder("s-notice", {}) is None
 
     def test_transient_source_ids_reads_the_live_registry(self, _isolated_catalog):
         from agent.middlewares.reminder_catalog.core import transient_source_ids

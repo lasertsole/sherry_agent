@@ -16,11 +16,13 @@ from config.features import BACKGROUND_REVIEW_CONFIG
 from runtime import StateKey, state_register_db, state_register_mem
 from runtime.lane import LaneType, lane_slot
 from runtime.session.extraction import effective_extraction_config
+from runtime.session.skill_notice import queue_skill_notice
 from .skill_review import (
     _strip_json,
     _is_telemetry_path,
     changed_skill_paths,
     judge_skill_update,
+    produced_skill_names,
     restore_auto_skills,
     snapshot_auto_skills,
 )
@@ -542,6 +544,14 @@ async def _run_skill_review(session_id: str) -> None:
                 state_register_db.set_state(
                     session_id, _SKILL_REVIEW_SNAPSHOT_HASH_KEY, snapshot_hash
                 )
+                # The session system prompt stays cached (prefix cache), so the
+                # new index entry cannot reach this session on its own. Queue a
+                # one-shot notice for the next user turn instead.
+                if changed:
+                    try:
+                        queue_skill_notice(session_id, produced_skill_names(before, after))
+                    except Exception:  # noqa: BLE001 - notice is advisory
+                        logger.debug("skill review: notice queue failed", exc_info=True)
                 # PTC compilation is a separate, best-effort phase: it must
                 # never turn an accepted skill update into a failed review.
                 try:

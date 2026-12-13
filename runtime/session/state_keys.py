@@ -222,6 +222,12 @@ class StateKey(StrEnum):
     #: no_plan_context / cooldown / skipped_non_generalizable / produced /
     #: no_op / failed. Never a gate; only an observation.
     SKILL_REVIEW_OUTCOME = "skill_review_outcome"
+    #: Pending one-shot notice for the NEXT user turn of this session:
+    #: ``{"names": ["<skill>", ...], "at": <epoch>}``. Written when a skill-review
+    #: pass produces/updates skills (the cached system prompt cannot carry the
+    #: new index entry); the reminder catalogue pops it into a transient
+    #: ``<system-reminder>``.
+    SKILL_REVIEW_NOTICE = "skill_review_notice"
     BACKGROUND_REVIEW_MEMORY_LOCK = "background_review_memory_lock"
     COMPRESSION_TODO_UPDATE_LOCK = "compression_todo_update_lock"
     PLAN_REF = "plan_ref"

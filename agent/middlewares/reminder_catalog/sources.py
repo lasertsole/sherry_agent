@@ -259,6 +259,43 @@ def _worktree_drift_active(session_id: str, _state: Mapping[str, Any]) -> bool:
         return False  # advisory source: no drift when the detector is unavailable
 
 
+def _skill_notice_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from runtime.session.skill_notice import pending_skill_notice
+
+        return bool(pending_skill_notice(session_id))
+    except Exception:  # noqa: BLE001 - a notice is advisory
+        return False
+
+
+def _skill_notice_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
+    """Announce skills the plan-completion review just produced or updated.
+
+    The session system prompt is cached for the provider prefix cache, so a new
+    ``skills/auto`` entry cannot enter its ``<available_skills>`` index this
+    turn. This one-shot reminder closes that gap: it names the skill(s), points
+    at ``skill_view``, and asks for ``skill_manage`` when the user says the
+    finished task missed the mark or needs adjusting.
+    """
+    from runtime.session.skill_notice import pop_skill_notice
+
+    names = pop_skill_notice(session_id)
+    if not names:
+        return None
+    listed = ", ".join(f"`{name}`" for name in names)
+    if len(names) == 1:
+        lead = f"A reusable skill was just extracted from the completed task: {listed}."
+        target = "that skill"
+    else:
+        lead = f"Reusable skills were just extracted from the completed task: {listed}."
+        target = "those skills"
+    return (
+        f"[NEW SKILL] {lead} Review it with the skill_view tool. "
+        f"If the user says the completed task did not meet their requirements, or asks "
+        f"for adjustments, update {target} with skill_manage so it stays in sync."
+    )
+
+
 #: The board's normal throttle when nothing needs a model decision.
 _TASKFLOW_IDLE_COOLDOWN = 5
 
@@ -406,6 +443,22 @@ def register_default_sources() -> None:
             budget_chars=4000,
             priority=88,
             cooldown_turns=3,
+        )
+    )
+    # A skill the plan-completion review just produced/updated: one-shot, the
+    # builder consumes the pending notice. High priority — it is the only path
+    # that makes the new skill's existence visible in this session (the cached
+    # system prompt cannot carry it).
+    register(
+        ReminderSource(
+            source_id="skill_review_notice",
+            channel=ReminderChannel.CURRENT_TURN,
+            builder=_skill_notice_builder,
+            is_active=_skill_notice_active,
+            budget_chars=800,
+            priority=95,
+            cooldown_turns=0,
+            transient=True,
         )
     )
     # Local wall-clock time: always injected, always last in the budget order.

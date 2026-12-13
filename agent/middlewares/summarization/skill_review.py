@@ -31,6 +31,7 @@ __all__ = [
     "SkillTreeSnapshot",
     "changed_skill_paths",
     "describe_skill_changes",
+    "produced_skill_names",
     "judge_skill_update",
     "restore_auto_skills",
     "snapshot_auto_skills",
@@ -119,6 +120,31 @@ def changed_skill_paths(
     """Relative paths whose bytes were created, changed, or deleted."""
     names = set(before.files) | set(after.files)
     return {name for name in names if before.files.get(name) != after.files.get(name)}
+
+
+def produced_skill_names(
+    before: SkillTreeSnapshot,
+    after: SkillTreeSnapshot,
+) -> list[str]:
+    """Skill directory names that the review created or updated.
+
+    ``changed_skill_paths`` also reports deleted files and usage sidecars; a
+    next-turn notice must name only skills that exist AFTER the review (a
+    deleted skill is not "available"). A skill is a top-level directory under
+    ``skills/auto`` carrying a ``SKILL.md``, so a changed reference file still
+    reports its owning skill.
+    """
+    names: set[str] = set()
+    for name in changed_skill_paths(before, after):
+        if _is_telemetry_path(name) or name not in after.files:
+            continue
+        parts = name.split("/", 1)
+        if len(parts) != 2:
+            continue
+        skill_dir = parts[0]
+        if f"{skill_dir}/SKILL.md" in after.files:
+            names.add(skill_dir)
+    return sorted(names)
 
 
 def describe_skill_changes(
