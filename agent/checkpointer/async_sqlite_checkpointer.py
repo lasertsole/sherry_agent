@@ -1,5 +1,9 @@
-import aiosqlite
+import sqlite3
+import time
 from pathlib import Path
+
+import aiosqlite
+from loguru import logger
 from config import SRC_DIR
 from pub.func import rand_str_to_int
 from agent.checkpointer.pragmas import connect_with_busy_timeout
@@ -8,22 +12,51 @@ from agent.checkpointer.thread_safe_checkpointer import (
 )
 
 
+def _quarantine_corrupt_checkpoint(path: Path) -> Path:
+    """Move a corrupt checkpoint DB (and WAL sidecars) aside; keep the bytes."""
+    target = path.with_name(f"{path.name}.corrupt-{int(time.time())}")
+    for suffix in ("", "-wal", "-shm"):
+        source = Path(f"{path}{suffix}")
+        if source.exists():
+            source.replace(Path(f"{target}{suffix}"))
+    return target
+
+
+async def _open_checkpointer(path: Path) -> aiosqlite.Connection:
+    conn = await connect_with_busy_timeout(path)
+    try:
+        # busy_timeout first: WAL is inherited from the database header, but the
+        # timeout is per connection, and every other module opens its own.
+        await conn.execute("PRAGMA journal_mode = WAL")
+        await conn.execute("PRAGMA foreign_keys = ON")
+        await conn.execute("PRAGMA cache_size=-64000")
+    except BaseException:
+        await conn.close()
+        raise
+    return conn
+
+
 # Create async sqlite checkpointer
 async def build_async_sqlite_checkpointer() -> ThreadSafeAsyncSqliteSaver:
     checkpoints_dir: Path = (SRC_DIR / "checkpoints").resolve()
     checkpoints_dir.mkdir(parents=True, exist_ok=True)
     sqlite_file_path: Path = checkpoints_dir / "sqlite.db"
 
-    # busy_timeout first: WAL is inherited from the database header, but the
-    # timeout is per connection, and every other module opens its own.
-    conn: aiosqlite.Connection = await connect_with_busy_timeout(sqlite_file_path)
-    await conn.execute("PRAGMA journal_mode = WAL")
-    await conn.execute("PRAGMA foreign_keys = ON")
-    await conn.execute("PRAGMA cache_size=-64000")
-
-    checkpointer = ThreadSafeAsyncSqliteSaver(conn)
-
-    return checkpointer
+    try:
+        conn = await _open_checkpointer(sqlite_file_path)
+    except sqlite3.DatabaseError as exc:
+        # A truncated/corrupt checkpoint DB must not take the backend down: keep
+        # the bytes aside (never delete them) and start a fresh store. The loss
+        # is logged; the next boot sees a valid database.
+        quarantined = _quarantine_corrupt_checkpoint(sqlite_file_path)
+        logger.error(
+            "checkpointer: corrupt database at {} ({}) quarantined to {}; recreating",
+            sqlite_file_path,
+            exc,
+            quarantined,
+        )
+        conn = await _open_checkpointer(sqlite_file_path)
+    return ThreadSafeAsyncSqliteSaver(conn)
 
 
 # Delete all chat records for a given session_id

@@ -150,7 +150,25 @@ def _is_locked_error(exc: sqlite3.OperationalError) -> bool:
     return "locked" in msg or "busy" in msg
 
 
+def _is_corruption_error(exc: sqlite3.DatabaseError) -> bool:
+    msg = str(exc).lower()
+    return "not a database" in msg or "malformed" in msg or "file is encrypted" in msg
+
+
+def _quarantine_corrupt_db(path: Path) -> Path:
+    """Move a corrupt MesMemory DB (and WAL sidecars) aside; keep the bytes."""
+    import time
+
+    target = path.with_name(f"{path.name}.corrupt-{int(time.time())}")
+    for suffix in ("", "-wal", "-shm"):
+        source = Path(f"{path}{suffix}")
+        if source.exists():
+            source.replace(Path(f"{target}{suffix}"))
+    return target
+
+
 def _connect_with_retry() -> sqlite3.Connection:
+    quarantined = False
     for attempt in range(1, _CONNECT_ATTEMPTS + 1):
         db: sqlite3.Connection | None = None
         try:
@@ -183,6 +201,23 @@ def _connect_with_retry() -> sqlite3.Connection:
                 _RETRY_DELAY_S * attempt,
             )
             time.sleep(_RETRY_DELAY_S * attempt)
+        except sqlite3.DatabaseError as exc:
+            if not _is_corruption_error(exc) or quarantined:
+                raise
+            quarantined = True
+            if db is not None:
+                try:
+                    db.close()
+                except sqlite3.Error:  # noqa: S110
+                    pass
+            target = _quarantine_corrupt_db(_db_path)
+            logger.error(
+                "mes_memory: corrupt database at {} ({}) quarantined to {}; recreating",
+                _db_path,
+                exc,
+                target,
+            )
+            continue
     raise sqlite3.OperationalError("database is locked")
 
 

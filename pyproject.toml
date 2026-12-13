@@ -102,6 +102,7 @@ markers = [
     "system: full system",
     "regression: regression tests",
     "fsm: finite state machine matrix coverage tests",
+    "recovery: failure-recovery matrix tests",
     "llm_e2e: real LLM API tests (costs tokens)",
     "perf: timing guards (growth ratios, run with -s to see the numbers)",
 ]
