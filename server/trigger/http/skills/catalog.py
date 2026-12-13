@@ -15,7 +15,7 @@ from server.trigger.http.skills._shared import (
 
 def _requested_expert_id(request) -> str | None:
     params = getattr(request, "query_params", None) or {}
-    return resolve_expert_id(params.get("expert_id"))
+    return resolve_expert_id(params.get("expert_id", None))
 
 
 @app.get("/skills")
@@ -63,6 +63,22 @@ async def read_skill_handler(request, path_params):
         return {"error": str(exc)}, {}, 400
 
     skill_path = path_params["skill_path"]
+    full_path = None
+    if skill_path.startswith("skills/pip/"):
+        # Virtual location of a skill shipped inside an installed pip package:
+        # map ./skills/pip/<app>/… back to site-packages/cli_anything/<app>/skills/…
+        # (read-only; the app segment is a single literal, never a path).
+        from skills.loader import pip_skill_dirs
+
+        parts = skill_path.split("/")
+        app = parts[2] if len(parts) > 2 else ""
+        rest = "/".join(parts[3:]) or "SKILL.md"
+        skill_dir = next((d for d in pip_skill_dirs() if d.parent.name == app), None)
+        if skill_dir is not None and app not in (".", ".."):
+            candidate = (skill_dir / rest).resolve()
+            root = skill_dir.resolve()
+            if candidate.is_file() and candidate.is_relative_to(root):
+                full_path = candidate
     # Path-traversal guard: resolve and confine to the app roots before touching
     # the filesystem — `skill_path` is a URL wildcard, so a raw join would allow
     # `../../.env`. Both roots count (a packaged build keeps builtin skills in
@@ -75,13 +91,13 @@ async def read_skill_handler(request, path_params):
         if skill_path.startswith("skills/auto/") or skill_path.startswith("skills/plugins/"):
             candidates.insert(0, expert_root / skill_path[len("skills/") :])
         roots = (*roots, expert_root.resolve())
-    full_path = None
-    for candidate in candidates:
-        resolved = candidate.resolve()
-        if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in roots):
-            continue
-        full_path = resolved
-        break
+    if full_path is None:
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if not resolved.is_file() or not any(resolved.is_relative_to(root) for root in roots):
+                continue
+            full_path = resolved
+            break
     if full_path is None:
         logger.warning(f"Skill file not found: {skill_path}")
         return {"error": "Skill file not found"}, {}, 404

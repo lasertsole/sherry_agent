@@ -73,6 +73,9 @@ SERVER_HTTP: ServerHttpConfig = {
         "builtin": "builtin",
         "auto": "auto",
         "plugins": "third_party",
+        # CLI-Anything's SKILL.md ships inside site-packages; the virtual
+        # ./skills/pip/<app>/ location presents it as an installed skill.
+        "pip": "third_party",
     },
     "skills_skip_dirs": frozenset({"__pycache__", ".git", ".venv", "node_modules"}),
     "skills_skip_suffixes": frozenset({".pyc", ".pyo"}),

@@ -68,8 +68,55 @@ def _read_skills_state(state_file: Path | None = None) -> dict[str, dict[str, bo
 
 
 def _is_third_party(location: str) -> bool:
-    """Return True if the skill location is under skills/plugins/."""
-    return Path(location).parts[:2] == ("skills", "plugins")
+    """Return True for installed (plugins/) and pip-provided skills."""
+    return Path(location).parts[:2] in (("skills", "plugins"), ("skills", "pip"))
+
+
+def pip_skill_dirs() -> tuple[Path, ...]:
+    """Skill directories shipped inside installed ``cli_anything`` packages.
+
+    ``pip install cli-anything-<app>`` puts the skill at
+    ``site-packages/cli_anything/<app>/skills/SKILL.md``. These are scanned as
+    read-only pip skills (never copied into the repo). A frozen build has no
+    pip site-packages, so the tuple is empty there — the feature is for source
+    runs / venvs. ``SHERRY_PIP_SKILLS=0`` disables the scan (operators who do
+    not want installed packages injecting prompt text; tests set it).
+    """
+    import os
+    import site as _site
+
+    if os.environ.get("SHERRY_PIP_SKILLS", "1").strip().lower() in (
+        "0",
+        "false",
+        "no",
+        "off",
+    ):
+        return ()
+
+    bases: list[str] = []
+    try:
+        bases.extend(_site.getsitepackages())
+    except Exception:  # noqa: BLE001, S110 - a broken site module means no pip skills
+        pass
+    try:
+        bases.append(_site.getusersitepackages())
+    except Exception:  # noqa: BLE001, S110 - same
+        pass
+    dirs: list[Path] = []
+    for base in bases:
+        root = Path(base)
+        if not root.is_dir():
+            continue
+        for skill_md in sorted(root.glob("cli_anything/*/skills/SKILL.md")):
+            if skill_md.is_file():
+                dirs.append(skill_md.parent)
+    return tuple(dict.fromkeys(dirs))
+
+
+def _skill_source(location: str) -> str:
+    """The on-disk category of a skill location (builtin/auto/plugins/pip)."""
+    parts = location.strip("./").split("/")
+    return parts[1] if len(parts) > 1 and parts[0] == "skills" else "other"
 
 
 def read_skills_snapshot() -> list[dict[str, str]] | None:
@@ -183,6 +230,28 @@ def _feature_off_skill_names() -> set[str]:
     return hidden
 
 
+def _skill_entry(
+    skill_file: Path,
+    *,
+    location: str,
+    active: bool,
+) -> dict[str, Any]:
+    """Build one catalogue entry from a SKILL.md (the ONE parser both scans use)."""
+    content = skill_file.read_text(encoding="utf-8")
+    meta = parse_frontmatter(content)
+    return {
+        "name": str(meta.get("name", skill_file.parent.name)),
+        "description": str(meta.get("description", "")),
+        "when_to_use": str(meta.get("when_to_use", "") or "").strip(),
+        "when_not_to_use": str(meta.get("when_not_to_use", "") or "").strip(),
+        "location": location,
+        "scope": _normalize_scope(meta.get("scope")),
+        "roles": _normalize_roles(meta.get("roles")),
+        "active": active,
+        "source": _skill_source(location),
+    }
+
+
 def scan_skills(use_cache: bool = True, expert_id: str | None = None) -> list[dict[str, Any]]:
     """Scan builtin + auto + plugins skills for one agent context.
 
@@ -233,14 +302,6 @@ def scan_skills(use_cache: bool = True, expert_id: str | None = None) -> list[di
             content = skill_file.read_text(encoding="utf-8")
             meta = parse_frontmatter(content)
             name = str(meta.get("name", skill_file.parent.name))
-            desc = str(meta.get("description", ""))
-            # Trigger / exclusion signals (optional — a skill without them
-            # renders exactly as before). Written by the skill review and
-            # the curator for skills they create; see ``get_skills_text``.
-            when_to_use = str(meta.get("when_to_use", "") or "").strip()
-            when_not_to_use = str(meta.get("when_not_to_use", "") or "").strip()
-            scope = _normalize_scope(meta.get("scope"))
-            roles = _normalize_roles(meta.get("roles"))
             # Relative to the HOME the tree lives in (``root.parent`` is
             # ``skills/``), so both trees report the checkout shape —
             # ``./skills/builtin/...`` / ``./skills/auto/...`` /
@@ -264,17 +325,32 @@ def scan_skills(use_cache: bool = True, expert_id: str | None = None) -> list[di
                 active = True
 
             skills.append(
-                {
-                    "name": name,
-                    "description": desc,
-                    "when_to_use": when_to_use,
-                    "when_not_to_use": when_not_to_use,
-                    "location": location,
-                    "scope": scope,
-                    "roles": roles,
-                    "active": active,
-                }
+                _skill_entry(
+                    skill_file,
+                    location=location,
+                    active=active,
+                )
             )
+
+    # Installed CLI-Anything packages: discovered in site-packages, never
+    # copied into the repo. Active by default (the operator installed the
+    # package); a same-named repo skill (builtin/auto/plugins) wins.
+    if expert_id is None:
+        existing_names = {skill["name"] for skill in skills}
+        for skill_dir in pip_skill_dirs():
+            try:
+                entry = _skill_entry(
+                    skill_dir / "SKILL.md",
+                    location=f"./skills/pip/{skill_dir.parent.name}/SKILL.md",
+                    active=True,
+                )
+            except OSError as exc:
+                logger.warning("Ignoring unreadable pip skill {}: {}", skill_dir, exc)
+                continue
+            if entry["name"] in existing_names:
+                continue
+            skills.append(entry)
+            existing_names.add(entry["name"])
 
     hidden = _feature_off_skill_names()
     if hidden:

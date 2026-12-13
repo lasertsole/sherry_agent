@@ -22,6 +22,17 @@ from unittest.mock import patch
 logger = logging.getLogger(__name__)
 
 
+@pytest.fixture(autouse=True)
+def _disable_pip_skill_discovery(monkeypatch):
+    """Keep the dev venv's pip-installed skills out of the test catalogue.
+
+    The test environment may have ``cli-anything-*`` installed; without this
+    every exact skill-set assertion would depend on the developer's venv.
+    Tests that exercise the scan opt back in by patching ``pip_skill_dirs``.
+    """
+    monkeypatch.setenv("SHERRY_PIP_SKILLS", "0")
+
+
 @pytest.fixture
 def unit_test_config():
     """Patch ROOT_DIR and AUTO_SKILLS_DIR to temp directories for isolated tests."""

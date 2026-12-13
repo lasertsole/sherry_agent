@@ -4,6 +4,7 @@ from loguru import logger
 from typing import Any
 from config import SKILLS_DIR, USER_SKILLS_DIR, is_allowed_skill_path
 from config.features import TOOLS_TIMEOUTS
+from skills.loader import pip_skill_dirs
 from pydantic import BaseModel, Field
 from typing import override
 from langchain_core.tools import BaseTool
@@ -107,6 +108,7 @@ def _skill_view(
                 ensure_ascii=False,
             )
 
+        pip_roots: tuple[Path, ...] = ()
         if expert_id:
             from config import expert_skills_dir
 
@@ -117,7 +119,10 @@ def _skill_view(
             # A packaged build keeps learned/uploads OUTSIDE the code root
             # (USER_SKILLS_DIR = APP_HOME/skills); viewing only SKILLS_DIR made
             # those skills unreadable even though the loader indexes them.
-            roots = tuple(dict.fromkeys((SKILLS_DIR, USER_SKILLS_DIR)))
+            # Installed CLI-Anything packages ship SKILL.md in site-packages:
+            # read-only roots, scanned like the rest (never under the allowlist).
+            pip_roots = pip_skill_dirs()
+            roots = tuple(dict.fromkeys((SKILLS_DIR, USER_SKILLS_DIR, *pip_roots)))
 
         skill_dir = None
         skill_md = None
@@ -152,7 +157,9 @@ def _skill_view(
 
             # Strategy 2: recursive by directory name + frontmatter name
             for found_skill_md in iter_skill_index_files(root, "SKILL.md"):
-                if not is_allowed_skill_path(found_skill_md, root):
+                # site-packages pip skills are read-only roots outside the repo
+                # allowlist; the allowlist still guards the repo trees.
+                if root not in pip_roots and not is_allowed_skill_path(found_skill_md, root):
                     continue
                 if expert_id and root == SKILLS_DIR:
                     if found_skill_md.relative_to(root).parts[0] != "builtin":
@@ -436,7 +443,9 @@ def _skill_view(
             linked_files["scripts"] = script_files
 
         try:
-            if expert_id and roots[-1] in skill_md.parents:
+            if any(root in skill_md.parents for root in pip_roots):
+                rel_path = f"skills/pip/{skill_md.parent.parent.name}/{skill_md.name}"
+            elif expert_id and roots[-1] in skill_md.parents:
                 rel_path = f"skills/{skill_md.relative_to(roots[-1]).as_posix()}"
             else:
                 rel_path = str(skill_md.relative_to(SKILLS_DIR))

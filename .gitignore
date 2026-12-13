@@ -139,3 +139,9 @@ htmlcov/
 /Netor.Madorin.Runtime/
 /agentskills-runtime/
 /LinkSense/
+
+# Agent-generated game projects (e.g. CLI-Anything / Godot) — runtime output,
+# never Sherry source. Keep the patterns DIRECTORY-scoped: a global `*.gd` or
+# `*.tscn` rule would hide future first-party fixtures.
+/stage_game/
+/godot_project/
