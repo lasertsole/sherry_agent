@@ -778,11 +778,21 @@ def _external_access_hitl(
     resolved: Path, project_root: Path, session_id: str, action_desc: str
 ) -> Path:
     """Ask the operator about one external path and apply the decision."""
+    # Forks and other unattended runs set an explicit empty operator scope:
+    # nobody can answer the card, so refuse instead of suspending forever.
+    from agent.middlewares.humanInTheLoop.approval_scope import no_operator_in_scope
+
+    if no_operator_in_scope():
+        raise PathOutOfBoundsError(
+            f"External path access needs operator approval, and this is an "
+            f"unattended run with nobody present: {resolved}"
+        )
+
     from langgraph.types import interrupt
 
     hitl_response = interrupt(_external_access_prompt(resolved, project_root, action_desc))
 
-    decisions = hitl_response.get("decisions", [])
+    decisions: list[dict[str, Any]] = hitl_response.get("decisions", [])
     if not decisions:
         raise PathOutOfBoundsError(f"External access denied (no decision): {resolved}")
     return _apply_external_decision(resolved, session_id, decisions[0])

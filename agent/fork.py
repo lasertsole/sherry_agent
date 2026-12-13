@@ -452,15 +452,25 @@ async def build_fork_messages(
 async def _run_in_lane(
     agent: Any, input_state: dict[str, Any], lane: LaneName
 ) -> tuple[str, BaseMessage | None]:
-    """Invoke the fork agent under the requested lane; return (text, last message)."""
+    """Invoke the fork agent under the requested lane; return (text, last message).
+
+    The fork runs with an explicit EMPTY operator scope: it is unattended, so a
+    tool that would suspend for human approval must refuse instead. Without
+    this, the VERIFY light fork interrupted on an external path and the whole
+    Phase 2 verdict was lost to the fail-open boundary.
+    """
+    from agent.middlewares.humanInTheLoop.approval_scope import operator_scope
+
     if lane == "main":
-        result = await agent.ainvoke(input=input_state)
+        with operator_scope(None):
+            result = await agent.ainvoke(input=input_state)
     else:
         from runtime.lane import LaneType, lane_slot
 
         lane_type = LaneType.SUBAGENT if lane == "subagent" else LaneType.BACKGROUND_REVIEW
         async with lane_slot(lane_type):
-            result = await agent.ainvoke(input=input_state)
+            with operator_scope(None):
+                result = await agent.ainvoke(input=input_state)
 
     result_messages = result.get("messages", []) if isinstance(result, dict) else []
     last_message: BaseMessage | None = None

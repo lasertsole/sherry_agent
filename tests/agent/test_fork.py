@@ -470,3 +470,23 @@ async def test_sandbox_fork_creates_gate_registers_and_cleans_up(monkeypatch, tm
     assert result.result_text == "verified"
     assert removed == [wt_dir]
     assert cleared == ["s1::fork-verify"]
+
+
+@pytest.mark.asyncio
+async def test_run_in_lane_declares_no_operator() -> None:
+    """A fork is unattended: approval-gated tools must refuse, never suspend."""
+    from agent.fork import _run_in_lane
+    from agent.middlewares.humanInTheLoop.approval_scope import no_operator_in_scope
+
+    seen: dict[str, bool] = {}
+
+    class _Agent:
+        async def ainvoke(self, input: object) -> dict[str, object]:
+            seen["inside"] = no_operator_in_scope()
+            return {"messages": []}
+
+    await _run_in_lane(_Agent(), {}, "main")
+
+    assert seen["inside"] is True
+    # The scope is a context manager: it must not leak past the fork run.
+    assert no_operator_in_scope() is False

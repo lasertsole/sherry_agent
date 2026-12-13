@@ -451,6 +451,18 @@ class TestSessionProjectDirIsNeverExternal:
         assert resolved == Path(unrelated)
         assert len(mock_interrupt.calls) == 1
 
+    def test_unattended_operator_refuses_instead_of_interrupting(
+        self, tmp_path, clean_state, mock_interrupt
+    ):
+        """A fork (explicit empty operator scope) must never suspend for approval."""
+        from agent.middlewares.humanInTheLoop.approval_scope import operator_scope
+
+        unrelated = _external(tmp_path, "elsewhere.txt")
+        with operator_scope(None):
+            with pytest.raises(PathOutOfBoundsError):
+                resolve_external_path(unrelated, session_id="s1")
+        assert mock_interrupt.calls == []
+
     def test_prompt_names_the_session_root(self, tmp_path, clean_state, mock_interrupt):
         project = tmp_path.resolve() / "proj"
         project.mkdir()
