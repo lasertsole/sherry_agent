@@ -25,10 +25,11 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 
 ## 📋 已注册来源
 
-目录注册了十一个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
+目录注册了十二个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
 
 | 来源（`source_id`） | 优先级 | 预算（字符） | 冷却 | Transient | 注入内容 |
 |---|---|---|---|---|
+| `skill_review_notice` | 95 | 800 | 0 —— 一次性 | Yes | 计划完成审查刚刚产出/更新的技能（仅下个用户轮次；提示 `skill_view` / `skill_manage`） |
 | `memory_recall` | 88 | 4 000 | 3 轮 | No | 与当前请求相关的语义记忆命中（仅开关开启时） |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 每轮 | No | 计划模式状态/指令（agent 是否处于计划模式） |
 | `todo_block` | 80 | 1 500 | 0 —— 每轮 | No | agent 当前的 todo / 工作计划列表（仅在存在未完成 todo 时渲染） |

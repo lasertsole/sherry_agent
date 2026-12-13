@@ -25,10 +25,11 @@ The todo list has one extra guard: `PlanContinuationEnforcer` (renamed from `Tod
 
 ## 📋 Registered Sources
 
-The catalogue registers eleven sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
+The catalogue registers twelve sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
 
 | Source (`source_id`) | Priority | Budget (chars) | Cooldown | Transient | Injects |
 |---|---|---|---|---|---|
+| `skill_review_notice` | 95 | 800 | 0 — one-shot | Yes | A skill the plan-completion review just produced or updated (next user turn only; points at `skill_view` / `skill_manage`) |
 | `memory_recall` | 88 | 4 000 | 3 turns | No | Semantic memory hits relevant to the current request (only while the switch is on) |
 | `plan_mode_block` | 85 | 2 000 | 0 — every turn | No | Plan-mode status / directive (whether the agent is in plan mode) |
 | `todo_block` | 80 | 1 500 | 0 — every turn | No | The agent's current todo / working plan list (rendered only while a todo is unfinished) |

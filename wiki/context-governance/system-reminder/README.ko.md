@@ -25,10 +25,11 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 
 ## 📋 등록 소스
 
-카탈로그는 11개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
+카탈로그는 12개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
 
 | 소스(`source_id`) | 우선순위 | 예산(문자) | 쿨다운 | Transient | 주입 내용 |
 |---|---|---|---|---|
+| `skill_review_notice` | 95 | 800 | 0 —— 1회성 | Yes | 플랜 완료 리뷰가 방금 생성/갱신한 스킬(다음 사용자 턴에만, `skill_view` / `skill_manage` 안내) |
 | `memory_recall` | 88 | 4 000 | 3 턴 | No | 현재 요청과 관련된 의미 기억 히트(스위치가 켜져 있을 때만) |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 매 턴 | No | 플랜 모드 상태 / 지시(에이전트가 플랜 모드 중인지) |
 | `todo_block` | 80 | 1 500 | 0 —— 매 턴 | No | 에이전트의 현재 todo / 작업 플랜 목록(미완료 todo가 있을 때만 렌더링) |
