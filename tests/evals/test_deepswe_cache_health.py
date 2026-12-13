@@ -1,0 +1,179 @@
+"""Unit tests for the DeepSWE per-task cache-health metric.
+
+The DB is a minimal ``messages`` table (no agent code involved): the analyzer
+must separate dilution from real prefix loss, and attribute a break to
+compression / an injection turn / nothing observable.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from evals.deepswe import cache_health
+
+pytestmark = [pytest.mark.unit]
+
+_SID = "evals-deepswe-task-abc123"
+
+
+@pytest.fixture
+def db(tmp_path: Path) -> Path:
+    path = tmp_path / "mes_memory.db"
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE messages ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT, ts_ms INTEGER, session_id TEXT, "
+        "role TEXT, turn_num INTEGER, input_tokens INTEGER, cache_read_tokens INTEGER, "
+        "origin TEXT, content TEXT, compacted INTEGER DEFAULT 0, "
+        "compaction_checkpoint_id TEXT)"
+    )
+    con.commit()
+    con.close()
+    return path
+
+
+def _add(
+    db: Path,
+    turn: int,
+    *,
+    inp: int | None,
+    cache: int | None,
+    role: str = "ai",
+    session: str = _SID,
+    origin: str | None = None,
+    content: str = "{}",
+    compacted: int = 0,
+    checkpoint: str | None = None,
+    ts: int | None = None,
+) -> None:
+    con = sqlite3.connect(db)
+    con.execute(
+        "INSERT INTO messages (ts_ms, session_id, role, turn_num, input_tokens, "
+        "cache_read_tokens, origin, content, compacted, compaction_checkpoint_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            ts if ts is not None else turn * 1000,
+            session,
+            role,
+            turn,
+            inp,
+            cache,
+            origin,
+            content,
+            compacted,
+            checkpoint,
+        ),
+    )
+    con.commit()
+    con.close()
+
+
+def test_dilution_is_not_a_prefix_break(db: Path) -> None:
+    _add(db, 1, inp=21_000, cache=20_500)
+    _add(db, 2, inp=26_000, cache=21_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["available"] is True
+    assert health["prefix_breaks"] == 0
+    assert health["dilution_drops"] == 1
+    assert health["min_rate"] == pytest.approx(21_000 / 26_000, abs=1e-4)
+
+
+def test_prefix_break_without_markers_is_unexplained(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["unexplained_breaks"] == 1
+    assert health["compression_breaks"] == 0
+    assert health["breaks"][0]["cause"] == "unexplained"
+    assert health["breaks"][0]["prefix_kept"] == pytest.approx(45_000 / 85_000, abs=1e-4)
+
+
+def test_compaction_marker_attributes_the_break(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(db, 1, role="human", inp=None, cache=None, compacted=1, checkpoint="cp-1")
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["compression_breaks"] == 1
+    assert health["breaks"][0]["cause"] == "compression"
+
+
+def test_injection_turn_attributes_the_break(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(db, 2, role="human", inp=None, cache=None, origin="taskflow_status")
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["injection_breaks"] == 1
+    assert health["breaks"][0]["cause"] == "injection"
+
+
+def test_plan_continuation_text_attributes_the_break(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(
+        db,
+        2,
+        role="human",
+        inp=None,
+        cache=None,
+        origin="user",
+        content="[SYSTEM DIRECTIVE: PLAN CONTINUATION]\nYour plan is NOT finished.",
+    )
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["injection_breaks"] == 1
+
+
+def test_other_sessions_are_ignored(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000, session="someone-else")
+    _add(db, 3, inp=87_000, cache=86_000, session="someone-else")
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["turns"] == 1
+    assert health["prefix_breaks"] == 0
+
+
+def test_missing_db_is_unavailable(tmp_path: Path) -> None:
+    health = cache_health.analyze(tmp_path / "nope.db", _SID)
+
+    assert health["available"] is False
+    assert "no sandbox" in health["reason"]
+
+
+def test_missing_token_columns_is_unavailable(tmp_path: Path) -> None:
+    path = tmp_path / "old.db"
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE messages (id INTEGER PRIMARY KEY, role TEXT, content TEXT)")
+    con.commit()
+    con.close()
+
+    health = cache_health.analyze(path, _SID)
+
+    assert health["available"] is False
+    assert "token columns" in health["reason"]
+
+
+def test_summary_line_is_stable(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+
+    line = cache_health.summary_line(cache_health.analyze(db, _SID))
+
+    assert line.startswith("cache: min_rate=0.523")
+    assert "prefix_breaks=1" in line
+    assert "unexplained=1" in line

@@ -1,0 +1,197 @@
+"""Per-task prompt-cache health from the sandbox MesMemory store.
+
+DeepSWE runs report a per-turn cache hit rate (``cache_read_tokens /
+input_tokens``). Two different things move that number:
+
+* **dilution** — a large block was appended at the end of the transcript
+  (taskflow board, todo block, subagent completion, continuation directive).
+  The cached prefix is intact: this turn's ``cache_read_tokens`` is about the
+  previous turn's whole prompt, so only the divisor grew. Not a regression.
+* **prefix loss** — ``cache_read_tokens`` fell below the previous prompt size,
+  so the provider stopped matching part of the prefix. That is the expensive
+  event: every token after the divergence is re-billed at full price.
+
+Compression is the designed cause of prefix loss, but it is not the only one.
+This module separates the two and, for non-compression losses, records whether
+the turn carried injected reminder/notice cargo (the continuation-turn shape)
+or nothing observable at all.
+
+The suite calls :func:`analyze` once per task. It is read-only and best-effort:
+a missing DB/column returns ``{"available": False, "reason": ...}`` instead of
+failing a run.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+#: A previous prompt this small says nothing about cache behaviour (first turns
+#: legitimately start uncached).
+_MIN_PREV_INPUT = 8_000
+#: Below this share of the previous prompt, the prefix was really rewritten.
+_PREFIX_KEPT_MIN = 0.85
+#: A rate drop this large with an intact prefix is dilution worth reporting.
+_DILUTION_RATE_DELTA = 0.05
+#: Injected reminder/notice carriers observed at continuation-turn breaks.
+_INJECTION_ORIGINS = frozenset(
+    {
+        "current_time",
+        "taskflow_status",
+        "todo_block",
+        "quality_gate",
+        "subagent_completion",
+        "git_head",
+        "task_intent",
+        "task_intent_router",
+        "execution_advisor",
+        "project_dir_notice",
+    }
+)
+
+
+def _has_columns(con: sqlite3.Connection, table: str, wanted: set[str]) -> bool:
+    cols = {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+    return wanted <= cols
+
+
+def _window(
+    con: sqlite3.Connection, session_id: str, after: int, upto: int
+) -> list[dict[str, Any]]:
+    rows = con.execute(
+        "SELECT turn_num, role, origin, content, compacted, compaction_checkpoint_id "
+        "FROM messages WHERE session_id = ? AND turn_num > ? AND turn_num <= ?",
+        (session_id, after, upto),
+    ).fetchall()
+    return [
+        {
+            "turn": int(row[0]),
+            "role": str(row[1] or ""),
+            "origin": str(row[2] or ""),
+            "content": str(row[3] or ""),
+            "compacted": bool(row[4]),
+            "checkpoint": row[5],
+        }
+        for row in rows
+    ]
+
+
+def _compacted_up_to(con: sqlite3.Connection, session_id: str, upto: int) -> bool:
+    """A compaction boundary at or before *upto* (its marker rows sit older)."""
+    row = con.execute(
+        "SELECT 1 FROM messages WHERE session_id = ? AND turn_num <= ? "
+        "AND (compacted = 1 OR compaction_checkpoint_id IS NOT NULL) LIMIT 1",
+        (session_id, upto),
+    ).fetchone()
+    return row is not None
+
+
+def _cause(rows: list[dict[str, Any]], *, compacted: bool) -> str:
+    """``compression`` / ``injection`` / ``unexplained`` for a break window."""
+    if compacted:
+        return "compression"
+    for row in rows:
+        if row["origin"] in _INJECTION_ORIGINS:
+            return "injection"
+        if "PLAN CONTINUATION" in row["content"]:
+            return "injection"
+    return "unexplained"
+
+
+def analyze(db_path: str | Path, session_id: str) -> dict[str, Any]:
+    """Per-turn cache series + classified drops for one eval session."""
+    path = Path(db_path)
+    if not path.is_file():
+        return {"available": False, "reason": "no sandbox MesMemory DB"}
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    except sqlite3.Error as exc:
+        return {"available": False, "reason": f"open failed: {exc}"}
+    try:
+        if not _has_columns(
+            con, "messages", {"session_id", "role", "turn_num", "input_tokens", "cache_read_tokens"}
+        ):
+            return {"available": False, "reason": "messages lacks token columns"}
+        rows = con.execute(
+            "SELECT turn_num, input_tokens, cache_read_tokens, ts_ms FROM messages "
+            "WHERE session_id = ? AND role = 'ai' ORDER BY ts_ms, id",
+            (session_id,),
+        ).fetchall()
+        series = [
+            {
+                "turn": int(turn),
+                "rate": float(cache) / float(inp),
+                "input": int(inp),
+                "cache": int(cache),
+                "ts": int(ts or 0),
+            }
+            for turn, inp, cache, ts in rows
+            if inp and cache is not None and int(inp) > 0
+        ]
+        breaks: list[dict[str, Any]] = []
+        dilution = 0
+        for prev, cur in zip(series, series[1:], strict=False):
+            if prev["input"] < _MIN_PREV_INPUT:
+                continue
+            prefix_kept = cur["cache"] / prev["input"]
+            rate_drop = prev["rate"] - cur["rate"]
+            if prefix_kept < _PREFIX_KEPT_MIN:
+                breaks.append(
+                    {
+                        "prev_turn": prev["turn"],
+                        "turn": cur["turn"],
+                        "rate_before": round(prev["rate"], 4),
+                        "rate_after": round(cur["rate"], 4),
+                        "prefix_kept": round(prefix_kept, 4),
+                        "input_before": prev["input"],
+                        "input_after": cur["input"],
+                        "cause": _cause(
+                            _window(con, session_id, prev["turn"], cur["turn"]),
+                            compacted=_compacted_up_to(con, session_id, cur["turn"]),
+                        ),
+                    }
+                )
+            elif rate_drop >= _DILUTION_RATE_DELTA:
+                dilution += 1
+    finally:
+        con.close()
+
+    by_cause = {"compression": 0, "injection": 0, "unexplained": 0}
+    for item in breaks:
+        by_cause[item["cause"]] = by_cause.get(item["cause"], 0) + 1
+    largest = max(
+        breaks,
+        key=lambda item: item["input_before"] * (1 - item["prefix_kept"]),
+        default=None,
+    )
+    return {
+        "available": True,
+        "turns": len(series),
+        "min_rate": round(min((item["rate"] for item in series), default=0.0), 4),
+        "last_rate": round(series[-1]["rate"], 4) if series else None,
+        "prefix_breaks": len(breaks),
+        "compression_breaks": by_cause["compression"],
+        "injection_breaks": by_cause["injection"],
+        "unexplained_breaks": by_cause["unexplained"],
+        "dilution_drops": dilution,
+        "largest_break": largest,
+        "breaks": breaks[:20],
+    }
+
+
+def summary_line(health: dict[str, Any]) -> str:
+    """One-line log form for the suite's per-task line."""
+    if not health.get("available"):
+        return f"cache: unavailable ({health.get('reason', '')})"
+    return (
+        f"cache: min_rate={health['min_rate']:.3f} "
+        f"prefix_breaks={health['prefix_breaks']} "
+        f"(compression={health['compression_breaks']} "
+        f"injection={health['injection_breaks']} "
+        f"unexplained={health['unexplained_breaks']}) "
+        f"dilution={health['dilution_drops']}"
+    )
+
+
+__all__ = ["analyze", "summary_line"]

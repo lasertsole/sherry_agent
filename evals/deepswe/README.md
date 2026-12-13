@@ -97,6 +97,13 @@ The agent runs for real, so the harness states its rules and then verifies them:
   are never started and are reported as `not_run` (a 429 or a timeout never
   trips this). `aggregate` then carries `attempted`/`not_run` and
   `resolve_rate_all` beside the valid-run `resolve_rate`.
+- Prompt-cache health is a standing per-task metric (`cache_health`). It reads
+  the sandbox MesMemory store and separates *dilution* (a large appended block
+  lowered `cache_read/input` while the cached prefix stayed intact) from
+  *prefix breaks* (`cache_read_tokens` below 85% of the previous prompt), then
+  attributes each break to compression / an injection turn / unexplained.
+  Compression is the designed cause, so only `non_compression_breaks` counts as
+  a regression; the console line and `eval_report.json` carry both.
 
 ## Verified locally (2026-11-01)
 

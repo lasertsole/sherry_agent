@@ -52,7 +52,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evals import external_bench  # noqa: E402
-from evals.deepswe import instances  # noqa: E402
+from evals.deepswe import cache_health, instances  # noqa: E402
 from evals.deepswe.instances import Task  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
@@ -721,7 +721,8 @@ async def _run(
                 f"reward={result['reward']} duration={result['duration_s']}s "
                 f"tool_calls={result['tool_calls']} tokens={result['tokens']} "
                 f"todolist={result['todolist_calls']} taskflow={result['taskflow_calls']} "
-                f"orchestration={_compliance_label(result['orchestration_compliant'])}",
+                f"orchestration={_compliance_label(result['orchestration_compliant'])} "
+                f"{cache_health.summary_line(result.get('cache_health') or {})}",
                 flush=True,
             )
     except Exception:  # noqa: BLE001 — a setup bug is a harness failure, not a zero
@@ -777,6 +778,7 @@ async def _run(
             **_orchestration_task_lists(results),
         },
         "experience_extraction": _experience_extraction_summary(results),
+        "cache_health": _cache_health_summary(results),
         "aggregate": _aggregate(results, started),
         "tasks": results,
     }
@@ -897,6 +899,7 @@ def _not_run_result(
         "changed_paths": [],
         "reply": "",
         "tokens": {},
+        "cache_health": {"available": False, "reason": "not run"},
         "gold_self_check": "checked" if gold_checked else "skipped",
         "experience_extraction": {
             "enabled": experience_extraction,
@@ -1101,6 +1104,13 @@ async def _run_task(
         result["error"] = drive["error"]
         result["reply"] = drive["text"][:2000]
         result["tokens"] = await harness._session_tokens(session_id)
+        # Standing metric: prompt-cache health of this task's session. Prefix
+        # loss NOT caused by compression is the signal (see cache_health.py);
+        # dilution from appended blocks is counted separately and is expected.
+        result["cache_health"] = cache_health.analyze(
+            results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db",
+            session_id,
+        )
 
         # A step child that finished just as the last turn ended may still be
         # writing its edits; wait (bounded) for in-flight steps to settle so the
@@ -1406,6 +1416,34 @@ def _experience_extraction_summary(results: list[dict[str, Any]]) -> dict[str, A
             "`fired` the product's once-per-plan flag (a forced pass sets it before the "
             "call), and `produced` means the pass actually changed the auto-skill tree "
             "(a non-generalizable skip records a snapshot hash but writes nothing)"
+        ),
+    }
+
+
+def _cache_health_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run-wide cache health: non-compression prefix loss is the headline."""
+    health = [result.get("cache_health") or {} for result in results]
+    breaks = sum(int(item.get("prefix_breaks") or 0) for item in health)
+    compression = sum(int(item.get("compression_breaks") or 0) for item in health)
+    injection = sum(int(item.get("injection_breaks") or 0) for item in health)
+    unexplained = sum(int(item.get("unexplained_breaks") or 0) for item in health)
+    return {
+        "tasks_with_breaks": [
+            result["id"]
+            for result, item in zip(results, health, strict=False)
+            if int(item.get("prefix_breaks") or 0) > 0
+        ],
+        "prefix_breaks": breaks,
+        "compression_breaks": compression,
+        "injection_breaks": injection,
+        "unexplained_breaks": unexplained,
+        "non_compression_breaks": injection + unexplained,
+        "dilution_drops": sum(int(item.get("dilution_drops") or 0) for item in health),
+        "policy": (
+            "prefix break = cache_read_tokens below 85% of the previous prompt; "
+            "compression is the designed cause, so only injection/unexplained "
+            "breaks are regressions. Dilution = a large appended block lowered "
+            "the rate while the cached prefix stayed intact."
         ),
     }
 
