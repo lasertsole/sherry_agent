@@ -135,7 +135,7 @@ def test_dry_run_cli_with_local_task_tree(tmp_path: Path):
     assert "dry-run ok: demo-task" in completed.stdout
 
 
-def test_l1_ids_are_unique_and_experience_extraction_is_l1_only():
+def test_l1_ids_are_unique_and_every_task_may_extract():
     from evals.deepswe import suite
 
     assert len(suite.L1_TASK_IDS) == 12
@@ -145,9 +145,11 @@ def test_l1_ids_are_unique_and_experience_extraction_is_l1_only():
 
     assert suite.is_l1_task(suite.L1_TASK_IDS[0]) is True
     assert suite.is_l1_task("some-l2-task") is False
+    # Extraction is no longer restricted to the L1 slice.
     assert suite.resolve_experience_extraction(suite.L1_TASK_IDS[0], True) is True
     assert suite.resolve_experience_extraction(suite.L1_TASK_IDS[0], False) is False
-    assert suite.resolve_experience_extraction("some-l2-task", True) is False
+    assert suite.resolve_experience_extraction("some-l2-task", True) is True
+    assert suite.resolve_experience_extraction("some-l2-task", False) is False
 
 
 def test_l1_cli_selects_only_the_12_task_set(tmp_path: Path):

@@ -78,7 +78,7 @@ def experience_extraction_evidence(session_id: str) -> dict[str, object]:
     gates.
     """
     if not session_id:
-        return {"fired": False, "snapshot_hash": ""}
+        return {"fired": False, "snapshot_hash": "", "outcome": ""}
     try:
         from runtime import state_register_db, state_register_mem
         from runtime.session.state_keys import StateKey
@@ -92,9 +92,10 @@ def experience_extraction_evidence(session_id: str) -> dict[str, object]:
         return {
             "fired": bool(_read(StateKey.SKILL_REVIEW_FIRED, False)),
             "snapshot_hash": str(_read(StateKey.SKILL_REVIEW_SNAPSHOT_HASH, "") or ""),
+            "outcome": str(_read(StateKey.SKILL_REVIEW_OUTCOME, "") or ""),
         }
     except Exception:  # noqa: BLE001 - an eval report must never crash on telemetry
-        return {"fired": False, "snapshot_hash": ""}
+        return {"fired": False, "snapshot_hash": "", "outcome": ""}
 
 
 async def force_experience_extraction(session_id: str) -> dict[str, object]:
@@ -113,7 +114,7 @@ async def force_experience_extraction(session_id: str) -> dict[str, object]:
     reported in ``produced_paths``.
     """
     if not session_id:
-        return {"fired": False, "snapshot_hash": "", "produced": False}
+        return {"fired": False, "snapshot_hash": "", "outcome": "", "produced": False}
     produced_paths: list[str] = []
     before: object = None
     try:
@@ -136,11 +137,18 @@ async def force_experience_extraction(session_id: str) -> dict[str, object]:
     if before is not None:
         try:
             from agent.middlewares.summarization.skill_review import (
+                _is_telemetry_path,
                 changed_skill_paths,
                 snapshot_auto_skills,
             )
 
-            produced_paths = sorted(changed_skill_paths(before, snapshot_auto_skills()))
+            # Usage-sidecar churn is not a skill edit; the judge ignores it, so
+            # `produced` must not report it as one.
+            produced_paths = sorted(
+                path
+                for path in changed_skill_paths(before, snapshot_auto_skills())
+                if not _is_telemetry_path(path)
+            )
         except Exception:  # noqa: BLE001 - telemetry only
             produced_paths = []
     return {

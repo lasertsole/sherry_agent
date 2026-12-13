@@ -65,7 +65,7 @@ def seam(tmp_path, monkeypatch):
     monkeypatch.setattr("evals.coding_capability.suite._bind_session", _bind)
     monkeypatch.setattr(
         "evals.coding_capability.suite._coding_preset_payload",
-        lambda: {"skills": ["code-wiki"]},
+        lambda skills_extra=(): {"skills": ["code-wiki"]},
     )
     # Unique per test: the in-memory register is process-global and a reused id
     # would carry the previous test's flag.

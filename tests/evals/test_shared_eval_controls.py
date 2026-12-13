@@ -186,8 +186,13 @@ def test_experience_extraction_evidence_reads_mem_first(monkeypatch):
     assert experience_extraction_evidence("evals-deepswe-l1") == {
         "fired": True,
         "snapshot_hash": "abc",
+        "outcome": "",
     }
-    assert experience_extraction_evidence("") == {"fired": False, "snapshot_hash": ""}
+    assert experience_extraction_evidence("") == {
+        "fired": False,
+        "snapshot_hash": "",
+        "outcome": "",
+    }
 
 
 def test_force_experience_extraction_runs_product_pass_and_marks_fired(monkeypatch):
@@ -225,6 +230,7 @@ def test_force_experience_extraction_runs_product_pass_and_marks_fired(monkeypat
     assert evidence == {
         "fired": True,
         "snapshot_hash": "forced-hash",
+        "outcome": "",
         "produced": False,
         "produced_paths": [],
     }
@@ -258,6 +264,7 @@ def test_force_experience_extraction_fails_open(monkeypatch):
     assert asyncio.run(force_experience_extraction("evals-deepswe-l1")) == {
         "fired": True,
         "snapshot_hash": "",
+        "outcome": "",
         "produced": False,
         "produced_paths": [],
     }
@@ -269,6 +276,7 @@ def test_force_experience_extraction_skips_empty_session():
     assert asyncio.run(force_experience_extraction("")) == {
         "fired": False,
         "snapshot_hash": "",
+        "outcome": "",
         "produced": False,
     }
 
@@ -337,7 +345,9 @@ def test_bind_external_session_grants_yolo(monkeypatch, tmp_path: Path):
         return None
 
     monkeypatch.setattr(harness, "_bind_session", _fake_bind, raising=False)
-    monkeypatch.setattr(harness, "_coding_preset_payload", lambda: {"skills": []}, raising=False)
+    monkeypatch.setattr(
+        harness, "_coding_preset_payload", lambda skills_extra=(): {"skills": []}, raising=False
+    )
     monkeypatch.setattr(
         "server.service.config.agent.invalidate_session_prompt",
         _fake_invalidate,

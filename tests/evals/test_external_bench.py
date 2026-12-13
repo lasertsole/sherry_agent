@@ -396,7 +396,9 @@ async def test_bind_external_session_accepts_the_skills_only_payload(
         return None
 
     monkeypatch.setattr(harness, "_bind_session", _bind)
-    monkeypatch.setattr(harness, "_coding_preset_payload", lambda: {"skills": ["code-wiki"]})
+    monkeypatch.setattr(
+        harness, "_coding_preset_payload", lambda skills_extra=(): {"skills": ["code-wiki"]}
+    )
     monkeypatch.setattr(agent_config_service, "invalidate_session_prompt", lambda _sid: None)
     monkeypatch.setattr(
         session_settings_service, "_write_value", lambda _sid, key, value: written.update(value)
@@ -429,7 +431,9 @@ async def test_bind_external_session_writes_the_slim_prompt_flag(
         return None
 
     monkeypatch.setattr(harness, "_bind_session", _bind)
-    monkeypatch.setattr(harness, "_coding_preset_payload", lambda: {"skills": ["code-wiki"]})
+    monkeypatch.setattr(
+        harness, "_coding_preset_payload", lambda skills_extra=(): {"skills": ["code-wiki"]}
+    )
     monkeypatch.setattr(agent_config_service, "invalidate_session_prompt", lambda _sid: None)
     monkeypatch.setattr(
         session_settings_service,
@@ -448,3 +452,17 @@ async def test_bind_external_session_writes_the_slim_prompt_flag(
         assert writes[-1] == (StateKey.WORKSPACE_SKIP_SKILLS, True)
     else:
         assert flag_writes == []
+
+
+def test_coding_preset_payload_unions_extra_skills(monkeypatch: pytest.MonkeyPatch):
+    """A skill-eval reuse arm must be able to name the skill it extracted."""
+    from evals.coding_capability import suite as harness
+
+    monkeypatch.setattr(
+        "skills.loader.skills_catalog",
+        lambda *args, **kwargs: [{"name": "code-wiki"}, {"name": "learned-x"}],
+    )
+
+    payload = harness._coding_preset_payload(["learned-x"])
+
+    assert payload == {"skills": ["code-wiki", "learned-x"]}

@@ -383,3 +383,25 @@ def test_the_review_prompt_decides_scope_visibility():
     assert "scope: main_only" in prompt
     assert "scope: subagent_only" in prompt
     assert "OMIT it by default" in prompt
+
+
+@pytest.mark.asyncio
+async def test_outcome_records_a_missing_plan_context(loop_env, monkeypatch):
+    """The eval telemetry must distinguish "no plan" from "produced nothing"."""
+    monkeypatch.setattr(reviews, "_build_plan_context", lambda _sid: {})
+
+    await reviews._run_skill_review("s-outcome")
+
+    assert loop_env["db"].get_state("s-outcome", "skill_review_outcome") == "no_plan_context"
+
+
+@pytest.mark.asyncio
+async def test_outcome_records_a_non_generalizable_skip(loop_env, monkeypatch):
+    async def _not_generalizable(_context):
+        return reviews._GeneralizabilityVerdict(False, "one-off task")
+
+    monkeypatch.setattr(reviews, "_judge_task_generalizability", _not_generalizable)
+
+    await reviews._run_skill_review("s-skip")
+
+    assert loop_env["db"].get_state("s-skip", "skill_review_outcome") == "skipped_non_generalizable"

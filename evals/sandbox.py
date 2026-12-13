@@ -47,11 +47,21 @@ _STORE_MODULES: tuple[str, ...] = (
 class EvalSandbox:
     """Redirect runtime persistence + (optionally) child tool policy."""
 
-    def __init__(self, results_dir: Path, *, restrict_child_tools: bool = False) -> None:
+    def __init__(
+        self,
+        results_dir: Path,
+        *,
+        restrict_child_tools: bool = False,
+        skills_dir: Path | None = None,
+    ) -> None:
         self.root = results_dir / "sandbox"
         self.workspace = self.root / "workspace"
         self.src = self.root / "src"
-        self.auto_skills_dir = self.root / "skills" / "auto"
+        # ``skills_dir`` is the writable+readable skills tree for this suite:
+        # ``<skills_dir>/auto/...``. A shared directory across runs makes
+        # extracted skills reusable; the default keeps each run isolated.
+        self.skills_dir = Path(skills_dir) if skills_dir is not None else self.root / "skills"
+        self.auto_skills_dir = self.skills_dir / "auto"
         self.knowledge_plans_dir = self.workspace / "knowledge" / "plans"
         self.restrict_child_tools = restrict_child_tools
         self._originals: dict[object, dict[str, Any]] = {}
@@ -114,7 +124,7 @@ class EvalSandbox:
         self._set(agent_tools, "build_main_tools", safe_build_main_tools)
 
     def _redirect_skills_and_knowledge(self) -> None:
-        """Redirect auto-skill + plan-knowledge writes into the sandbox.
+        """Redirect auto-skill + plan-knowledge writes AND reads into the sandbox.
 
         Additive isolation for suites that exercise the skill review.
         ``skill_manage`` and the skill-usage / skill-utils helpers bind
@@ -122,9 +132,15 @@ class EvalSandbox:
         binds ``config.path.PLAN_KNOWLEDGE_DIR``; each owning module is patched
         directly so every write lands under this run's directory.
 
+        The READ side matters too when a suite wants to reuse what it wrote:
+        ``skills.loader`` scans ``USER_SKILLS_DIR`` and returns its on-disk
+        snapshot cache, and ``skill_view`` searches the same roots. Patching
+        them makes ``<skills_dir>/auto/<name>/SKILL.md`` appear in the prompt
+        index and in ``skill_view``; the snapshot cache is disabled so the
+        repo's stale snapshot cannot hide it.
+
         ``build_skills_snapshot`` is neutralized because it rewrites the tracked
-        ``skills/skills_snapshot.json`` in the real repo (the loader keeps
-        reading the real skill roots); the snapshot is irrelevant to evals.
+        ``skills/skills_snapshot.json`` in the real repo.
         """
         self.auto_skills_dir.mkdir(parents=True, exist_ok=True)
         for module_name in (
@@ -142,6 +158,21 @@ class EvalSandbox:
 
         skills_pkg = importlib.import_module("skills")
         self._set(skills_pkg, "build_skills_snapshot", lambda: None)
+
+        # Read side: the loader keeps the shipped ``SKILLS_DIR`` (builtin) and
+        # adds this run's writable tree; the snapshot cache must not answer from
+        # the repo file.
+        try:
+            loader = importlib.import_module("skills.loader")
+            self._set(loader, "USER_SKILLS_DIR", self.skills_dir)
+            self._set(loader, "read_skills_snapshot", lambda: None)
+        except ImportError:
+            pass
+        try:
+            skill_view = importlib.import_module("agent.tools.skill_tools.skill_view")
+            self._set(skill_view, "USER_SKILLS_DIR", self.skills_dir)
+        except ImportError:
+            pass
 
         self.knowledge_plans_dir.mkdir(parents=True, exist_ok=True)
         knowledge_store = importlib.import_module("agent.tools.todolist.knowledge.knowledge_store")

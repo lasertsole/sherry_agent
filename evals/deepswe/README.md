@@ -110,6 +110,26 @@ The agent runs for real, so the harness states its rules and then verifies them:
   attributes each break to compression / an injection turn / unexplained.
   Compression is the designed cause, so only `non_compression_breaks` counts as
   a regression; the console line and `eval_report.json` carry both.
+- Experience extraction is ON for every task by default
+  (`--no-experience-extraction` opts out). `experience_extraction.outcome`
+  records what happened: `produced`, `no_op`, `skipped_non_generalizable`,
+  `no_plan_context`, `cooldown` or `failed`; `produced_paths` lists the skill
+  files that changed (usage-sidecar churn is excluded).
+- `--skill-eval` runs a per-task A/B: baseline -> forced extraction -> a second
+  run of the SAME task whose session selection names the extracted skills. The
+  report's `skill_eval` block carries the auxiliary-judge accuracy scores
+  (`skill_created`/`grounded_in_run`/`reusable`/`quality`), whether the reuse
+  session's prompt actually indexed the skill (`skill_loaded`), and the deltas
+  (`turns_saved` = baseline AI calls - reuse AI calls, `tool_calls_saved`,
+  `duration_saved`, `f2p_passed_delta`). Turns are MAIN-session model calls;
+  subagent calls are not included. This doubles a task's runtime.
+- `--skills-root <dir>` points the sandbox's readable+writable skill tree at a
+  shared directory (`<dir>/auto/...`), so a later invocation sees the skills an
+  earlier one extracted. Without it each run is isolated under
+  `<results>/sandbox/skills`. For a cross-run check: run once with
+  `--skills-root X --skill-eval`, then again with the same `X` plus
+  `--no-experience-extraction` (warm start) and compare the baseline metrics and
+  `skills_before`.
 
 ## Verified locally (2026-11-01)
 

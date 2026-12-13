@@ -45,6 +45,7 @@ import time
 import traceback
 import uuid
 from pathlib import Path
+from collections.abc import Sequence
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -82,9 +83,8 @@ _EVAL_CHILD_RUN_TIMEOUT_MULTIPLIER = 1.0
 _EVAL_CHILD_RUN_TIMEOUT_ENV = "SHERRY_EVAL_CHILD_RUN_TIMEOUT_S"
 
 #: L1 regression set (plan 2026-11-23): 12 tasks, all five languages, a mix of
-#: baselined and untested tasks. This is the ONLY set that may opt into
-#: experience extraction; L2/full runs deliberately keep the historical path so
-#: the two arms stay comparable.
+#: baselined and untested tasks. Used by ``--l1`` for a cheap slice; experience
+#: extraction is no longer restricted to it.
 L1_TASK_IDS: tuple[str, ...] = (
     "actionlint-action-pinning-lint",
     "bandit-interprocedural-taint-checks",
@@ -108,8 +108,13 @@ def is_l1_task(task_id: str) -> bool:
 
 
 def resolve_experience_extraction(task_id: str, requested: bool) -> bool:
-    """Only L1 tasks may enable the extraction arm, even if the flag is set."""
-    return bool(requested and is_l1_task(task_id))
+    """Every task may run the extraction arm; the caller owns the switch.
+
+    The task id is kept in the signature so the call sites and older reports
+    stay uniform; extraction no longer depends on the L1 slice.
+    """
+    del task_id
+    return bool(requested)
 
 
 def _eval_child_run_timeout_s() -> float:
@@ -431,6 +436,7 @@ def main() -> None:
     wanted: list[str] = []
     flags: set[str] = set()
     n_tasks: int | None = None
+    skills_root_arg = ""
     timeout = _DEFAULT_TIMEOUT_S
     index = 0
     while index < len(args):
@@ -443,6 +449,14 @@ def main() -> None:
             continue
         if arg.startswith("--n-tasks="):
             n_tasks = int(arg.split("=", 1)[1])
+        elif arg == "--skills-root":
+            if index + 1 >= len(args):
+                raise SystemExit("--skills-root needs a value")
+            skills_root_arg = args[index + 1]
+            index += 2
+            continue
+        elif arg.startswith("--skills-root="):
+            skills_root_arg = arg.split("=", 1)[1]
         elif arg == "--timeout":
             if index + 1 >= len(args):
                 raise SystemExit("--timeout needs a value")
@@ -460,6 +474,8 @@ def main() -> None:
             "--preflight-only",
             "--l1",
             "--experience-extraction",
+            "--no-experience-extraction",
+            "--skill-eval",
         }:
             flags.add(arg)
         elif arg.startswith("--"):
@@ -509,20 +525,24 @@ def main() -> None:
         print(f"[evals] {exc}", flush=True)
         raise SystemExit(2) from exc
 
-    experience_extraction = "--experience-extraction" in flags
+    # Extraction is ON for every task by default. --experience-extraction is a
+    # compatibility alias; --no-experience-extraction opts out.
+    experience_extraction = "--no-experience-extraction" not in flags
+    skill_eval = "--skill-eval" in flags
+    if skill_eval and not experience_extraction:
+        raise SystemExit(
+            "--skill-eval needs extraction (drop --no-experience-extraction): the "
+            "A/B arm measures what extraction produced"
+        )
+    skills_root = Path(skills_root_arg).expanduser() if skills_root_arg else None
     if experience_extraction:
-        l1_ids = [task.task_id for task in selected if is_l1_task(task.task_id)]
-        if not l1_ids:
-            raise SystemExit(
-                "--experience-extraction only applies to the 12-task L1 set; "
-                "no L1 task was selected"
-            )
-        skipped = [task.task_id for task in selected if task.task_id not in _L1_TASK_ID_SET]
         print(
-            f"[evals] experience extraction enabled for {len(l1_ids)} L1 task(s)"
-            + (f"; skipped for {len(skipped)} non-L1 task(s)" if skipped else ""),
+            f"[evals] experience extraction enabled for {len(selected)} task(s)"
+            + (f" (skills root: {skills_root})" if skills_root else ""),
             flush=True,
         )
+    if skill_eval:
+        print("[evals] skill-eval A/B protocol enabled (baseline -> extract -> reuse)", flush=True)
 
     print(f"[evals] DeepSWE tasks: {len(tasks)} at {task_root} (commit {commit})", flush=True)
     if "--dry-run" in flags:
@@ -566,6 +586,8 @@ async def _run(
     update_baseline: bool,
     preflight_only: bool = False,
     experience_extraction: bool = False,
+    skill_eval: bool = False,
+    skills_root: Path | None = None,
 ) -> int:
     run_id = external_bench.run_id_now()
     results_dir = REPO_ROOT / "evals" / "results" / "deepswe" / run_id
@@ -631,12 +653,13 @@ async def _run(
     from evals.coding_capability import suite as harness
     from evals.sandbox import EvalSandbox
 
-    sandbox = EvalSandbox(results_dir)
+    sandbox = EvalSandbox(results_dir, skills_dir=skills_root)
     sandbox.apply()
     os.environ["SANDBOX_POLICY"] = "auto"
     started = time.monotonic()
     last_payload: dict[str, Any] = {}
     results: list[dict[str, Any]] = []
+    skill_eval_rows: dict[str, dict[str, Any]] = {}
     try:
         harness._seed_persona(eval_workspace)
         _append_agents_note(eval_workspace)
@@ -702,17 +725,30 @@ async def _run(
                     flush=True,
                 )
                 break
-            result, payload = await _run_task(
-                task,
-                verifier_image,
-                results_dir,
-                timeout=timeout,
-                keep_workdirs=keep_workdirs,
-                gold_checked=not skip_self_check,
-                experience_extraction=resolve_experience_extraction(
-                    task.task_id, experience_extraction
-                ),
-            )
+            if skill_eval:
+                result, payload, eval_row = await _run_skill_eval(
+                    task,
+                    verifier_image,
+                    results_dir,
+                    timeout=timeout,
+                    keep_workdirs=keep_workdirs,
+                    gold_checked=not skip_self_check,
+                    experience_extraction=experience_extraction,
+                    auto_skills_dir=sandbox.auto_skills_dir,
+                )
+                skill_eval_rows[task.task_id] = eval_row
+            else:
+                result, payload = await _run_task(
+                    task,
+                    verifier_image,
+                    results_dir,
+                    timeout=timeout,
+                    keep_workdirs=keep_workdirs,
+                    gold_checked=not skip_self_check,
+                    experience_extraction=resolve_experience_extraction(
+                        task.task_id, experience_extraction
+                    ),
+                )
             last_payload = payload or last_payload
             results.append(result)
             abort.observe(result)
@@ -779,6 +815,7 @@ async def _run(
         },
         "experience_extraction": _experience_extraction_summary(results),
         "cache_health": _cache_health_summary(results),
+        "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
         "aggregate": _aggregate(results, started),
         "tasks": results,
     }
@@ -923,10 +960,14 @@ async def _run_task(
     keep_workdirs: bool,
     gold_checked: bool,
     experience_extraction: bool = False,
+    attempt_label: str = "",
+    skills_extra: Sequence[str] = (),
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     from evals.coding_capability import suite as harness
 
-    task_root = _work_root(results_dir) / task.task_id
+    # The skill-eval reuse pass must not overwrite the baseline's artifacts.
+    suffix = f"-{attempt_label}" if attempt_label else ""
+    task_root = _work_root(results_dir) / f"{task.task_id}{suffix}"
     host_workdir = task_root / "workspace"
     container = ""
     payload: dict[str, Any] = {}
@@ -989,7 +1030,9 @@ async def _run_task(
             container_workdir="/app" if os.name == "nt" else None,
         )
         external_bench.install_terminal_bridge(bridge)
-        payload = await external_bench.bind_external_session(session_id, host_workdir)
+        payload = await external_bench.bind_external_session(
+            session_id, host_workdir, skills_extra=skills_extra
+        )
         if experience_extraction:
             from evals.shared.eval_session import set_session_experience_extraction
 
@@ -1104,6 +1147,12 @@ async def _run_task(
         result["error"] = drive["error"]
         result["reply"] = drive["text"][:2000]
         result["tokens"] = await harness._session_tokens(session_id)
+        from evals.deepswe.skill_eval import session_ai_calls
+
+        result["ai_calls"] = session_ai_calls(
+            results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db",
+            session_id,
+        )
         # Standing metric: prompt-cache health of this task's session. Prefix
         # loss NOT caused by compression is the signal (see cache_health.py);
         # dilution from appended blocks is counted separately and is expected.
@@ -1130,7 +1179,7 @@ async def _run_task(
             result["experience_extraction"]["attempted"] = True
 
         patch = _agent_patch(host_workdir, task.base_commit)
-        patch_path = results_dir / f"patch-{task.task_id}.patch"
+        patch_path = results_dir / f"patch-{task.task_id}{suffix}.patch"
         patch_path.write_text(patch, encoding="utf-8", newline="\n")
         result["patch_path"] = str(patch_path)
         result["patch_bytes"] = len(patch.encode("utf-8"))
@@ -1151,7 +1200,7 @@ async def _run_task(
                 flush=True,
             )
 
-        grade_dir = results_dir / "verifier" / task.task_id
+        grade_dir = results_dir / "verifier" / f"{task.task_id}{suffix}"
         reward, resolved, output = _grade(task, verifier_image, patch, grade_dir)
         result["verifier_output_path"] = str(grade_dir / "verifier-output.txt")
         result["reward"] = reward
@@ -1196,6 +1245,124 @@ async def _run_task(
 
 
 # ── Verifier bridge ─────────────────────────────────────────────────────────
+
+
+async def _run_skill_eval(
+    task: Task,
+    verifier_image: str,
+    results_dir: Path,
+    *,
+    timeout: float,
+    keep_workdirs: bool,
+    gold_checked: bool,
+    experience_extraction: bool,
+    auto_skills_dir: Path,
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Baseline run -> forced extraction -> reuse run, with the A/B metrics.
+
+    Only the baseline row enters ``results`` (aggregate/resolve rates stay
+    comparable with a normal run); the reuse row and the accuracy judgement live
+    in the report's ``skill_eval`` block.
+    """
+    from evals.deepswe import skill_eval as se
+
+    db_path = results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db"
+    skills_before = se.auto_skill_names(auto_skills_dir)
+    baseline, payload = await _run_task(
+        task,
+        verifier_image,
+        results_dir,
+        timeout=timeout,
+        keep_workdirs=keep_workdirs,
+        gold_checked=gold_checked,
+        experience_extraction=experience_extraction,
+        attempt_label="",
+    )
+    extraction = baseline.get("experience_extraction") or {}
+    produced_paths = list(extraction.get("produced_paths") or [])
+    names = se.produced_skill_names(produced_paths, auto_skills_dir)
+    skills_after = se.auto_skill_names(auto_skills_dir)
+
+    baseline_metrics = se.attempt_metrics(baseline, db_path)
+    reuse_metrics: dict[str, Any] | None = None
+    reuse_delta: dict[str, Any] | None = None
+    skill_loaded: bool | None = None
+    if names:
+        # A fresh session/container with the extracted skills named in the
+        # EXACT session selection; no forced extraction in this arm.
+        reuse_row, _ = await _run_task(
+            task,
+            verifier_image,
+            results_dir,
+            timeout=timeout,
+            keep_workdirs=keep_workdirs,
+            gold_checked=False,
+            experience_extraction=False,
+            attempt_label="reuse",
+            skills_extra=tuple(names),
+        )
+        reuse_metrics = se.attempt_metrics(reuse_row, db_path)
+        reuse_delta = se.delta(baseline_metrics, reuse_metrics)
+        skill_loaded = se.skill_in_prompt(str(reuse_metrics.get("session_id") or ""), names)
+
+    patch = ""
+    patch_path = Path(str(baseline.get("patch_path") or ""))
+    if patch_path.is_file():
+        try:
+            patch = patch_path.read_text(encoding="utf-8", errors="replace")[:8000]
+        except OSError:
+            patch = ""
+    context = se.render_accuracy_context(
+        instruction=str(task.instruction),
+        checklist=list(baseline.get("acceptance_checklist") or []),
+        baseline=baseline,
+        patch=patch,
+        reference=se.reference_solution_text(task.task_dir),
+    )
+    accuracy = await se.judge_accuracy(
+        context=context, auto_dir=auto_skills_dir, produced_paths=produced_paths
+    )
+    row = {
+        "outcome": str(extraction.get("outcome") or ""),
+        "produced_paths": produced_paths,
+        "produced_skill_names": names,
+        "skills_before": skills_before,
+        "skills_after": skills_after,
+        "baseline": baseline_metrics,
+        "reuse": reuse_metrics,
+        "delta": reuse_delta,
+        "skill_loaded": skill_loaded,
+        "skill_consulted_calls": (
+            int(reuse_metrics.get("skill_tool_calls") or 0) if reuse_metrics else 0
+        ),
+        "accuracy": accuracy,
+    }
+    return baseline, payload, row
+
+
+def _skill_eval_report(
+    enabled: bool,
+    rows: dict[str, dict[str, Any]],
+    skills_dir: Path,
+) -> dict[str, Any]:
+    """The report's skill-eval block (always present, disabled when not requested)."""
+    if not enabled:
+        return {
+            "enabled": False,
+            "protocol": "",
+            "skills_root": str(skills_dir),
+            "tasks": {},
+            "summary": {},
+        }
+    from evals.deepswe import skill_eval as se
+
+    return {
+        "enabled": True,
+        "protocol": "ab",
+        "skills_root": str(skills_dir),
+        "tasks": rows,
+        "summary": se.summary(rows),
+    }
 
 
 def _grade(

@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from loguru import logger
 from typing import Any
-from config import SKILLS_DIR, is_allowed_skill_path
+from config import SKILLS_DIR, USER_SKILLS_DIR, is_allowed_skill_path
 from config.features import TOOLS_TIMEOUTS
 from pydantic import BaseModel, Field
 from typing import override
@@ -98,7 +98,7 @@ def _skill_view(
                 ensure_ascii=False,
             )
 
-        if not SKILLS_DIR.exists():
+        if not SKILLS_DIR.exists() and not USER_SKILLS_DIR.exists():
             return json.dumps(
                 {
                     "success": False,
@@ -114,7 +114,10 @@ def _skill_view(
             expert_root.mkdir(parents=True, exist_ok=True)
             roots = (SKILLS_DIR, expert_root)
         else:
-            roots = (SKILLS_DIR,)
+            # A packaged build keeps learned/uploads OUTSIDE the code root
+            # (USER_SKILLS_DIR = APP_HOME/skills); viewing only SKILLS_DIR made
+            # those skills unreadable even though the loader indexes them.
+            roots = tuple(dict.fromkeys((SKILLS_DIR, USER_SKILLS_DIR)))
 
         skill_dir = None
         skill_md = None

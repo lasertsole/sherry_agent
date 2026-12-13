@@ -218,6 +218,10 @@ class StateKey(StrEnum):
     #: can retry after the cooldown without pretending the plan was extracted.
     SKILL_REVIEW_FAILED_HASH = "skill_review_failed_hash"
     SKILL_REVIEW_FAILED_AT = "skill_review_failed_at"
+    #: Terminal outcome of the last skill-review pass, for eval telemetry:
+    #: no_plan_context / cooldown / skipped_non_generalizable / produced /
+    #: no_op / failed. Never a gate; only an observation.
+    SKILL_REVIEW_OUTCOME = "skill_review_outcome"
     BACKGROUND_REVIEW_MEMORY_LOCK = "background_review_memory_lock"
     COMPRESSION_TODO_UPDATE_LOCK = "compression_todo_update_lock"
     PLAN_REF = "plan_ref"

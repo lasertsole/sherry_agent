@@ -37,6 +37,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -1290,6 +1291,7 @@ async def bind_external_session(
     repo: Path,
     *,
     append_note: str = "",
+    skills_extra: Sequence[str] = (),
 ) -> dict[str, Any]:
     """Bind the session, grant approvals, and install the coding skill set.
 
@@ -1310,7 +1312,7 @@ async def bind_external_session(
     from server.service.config.agent import invalidate_session_prompt
     from server.service.session.settings import _delete_value, _write_value
 
-    payload = harness._coding_preset_payload()
+    payload = harness._coding_preset_payload(skills_extra)
     _write_value(session_id, StateKey.AGENT_CONFIG, payload)
     _delete_value(session_id, StateKey.AGENT_CONFIG_PENDING)
     # Eval-only slim prompt: the skill index is dead weight for a benchmark run

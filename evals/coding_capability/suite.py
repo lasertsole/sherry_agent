@@ -46,7 +46,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -501,18 +501,22 @@ async def _bind_session(session_id: str, repo: Path) -> None:
     invalidate_session_prompt(session_id)
 
 
-def _coding_preset_payload() -> dict[str, Any]:
+def _coding_preset_payload(skills_extra: Sequence[str] = ()) -> dict[str, Any]:
     """The coding assistant's session agent block: the coding skill set only.
 
     Mirrors ``client/app/composables/persona-catalog.ts::builtinAgentConfig`` for
     the ``coding`` preset. Tools and the middleware chain are build-time
     contracts since the preset tool/middleware config was dropped (every main
     tool always runs), so ``skills`` is the only field left to shape.
+
+    ``skills_extra`` lets a skill-evaluation arm add skills extracted earlier in
+    the same run: the session selection is an EXACT whitelist, so a newly
+    learned skill is invisible without being named here.
     """
     from skills.loader import REQUIRED_SKILLS, skills_catalog
 
     available = {entry["name"] for entry in skills_catalog()}
-    wanted = set(REQUIRED_SKILLS) | {"bugfix-contract", "code-wiki"}
+    wanted = set(REQUIRED_SKILLS) | {"bugfix-contract", "code-wiki"} | set(skills_extra)
     return {"skills": sorted(wanted & available)}
 
 

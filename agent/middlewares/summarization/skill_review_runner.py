@@ -18,6 +18,7 @@ from runtime.lane import LaneType, lane_slot
 from runtime.session.extraction import effective_extraction_config
 from .skill_review import (
     _strip_json,
+    _is_telemetry_path,
     changed_skill_paths,
     judge_skill_update,
     restore_auto_skills,
@@ -413,6 +414,9 @@ async def _run_skill_review(session_id: str) -> None:
     marker and leaves the plan eligible for a later retry after the cooldown.
     """
     state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, True)
+    # Terminal outcome for eval telemetry. Every exit path overwrites it; the
+    # finally block persists whatever was reached (never a gate).
+    outcome = "failed"
     try:
         from agent.middlewares.system_prompt.core import _get_and_reload_system_prompt
         from agent.tools.pub_base.skill_provenance import (
@@ -424,11 +428,13 @@ async def _run_skill_review(session_id: str) -> None:
 
         context = _build_plan_context(session_id)
         if not context:
+            outcome = "no_plan_context"
             logger.debug("skill review: no plan context for session {}", session_id)
             return
 
         snapshot_hash = _plan_snapshot_hash(list(context.get("todos") or []))
         if _skill_review_failure_active(session_id, snapshot_hash):
+            outcome = "cooldown"
             logger.debug("skill review: skill-review failure cooldown active for {}", session_id)
             return
 
@@ -438,6 +444,7 @@ async def _run_skill_review(session_id: str) -> None:
         # every turn (the existing fingerprint gate reads this key).
         verdict = await _judge_task_generalizability(context)
         if not verdict.should_extract:
+            outcome = "skipped_non_generalizable"
             logger.info(
                 "skill review: skipped for {} — task judged non-generalizable: {}",
                 session_id,
@@ -506,6 +513,12 @@ async def _run_skill_review(session_id: str) -> None:
                 judgement.feedback,
             )
             if judgement.passed:
+                changed = {
+                    name
+                    for name in changed_skill_paths(before, after)
+                    if not _is_telemetry_path(name)
+                }
+                outcome = "produced" if changed else "no_op"
                 _clear_skill_review_failed(session_id)
                 state_register_db.set_state(
                     session_id, _SKILL_REVIEW_SNAPSHOT_HASH_KEY, snapshot_hash
@@ -528,8 +541,13 @@ async def _run_skill_review(session_id: str) -> None:
         )
         _mark_skill_review_failed(session_id, snapshot_hash)
     except Exception:
+        outcome = "failed"
         logger.exception("skill review failed (fail-open) for {}", session_id)
     finally:
+        try:
+            state_register_db.set_state(session_id, StateKey.SKILL_REVIEW_OUTCOME, outcome)
+        except Exception:  # noqa: BLE001 - telemetry must never mask the pass
+            logger.debug("skill review: outcome write failed for {}", session_id)
         state_register_mem.set_state(session_id, _SKILL_REVIEW_LOCK_KEY, False)
 
 
