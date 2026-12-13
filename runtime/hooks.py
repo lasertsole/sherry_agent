@@ -74,6 +74,13 @@ Hook contracts (registration sites must provide these signatures; the
     agent-side PTC synthesis can consume tool/todo evidence without importing
     ``server/**``. Missing hook -> synthesis returns no steps (fail-open).
 
+``TOOL_CALL_OBSERVED`` (``"tool_call_observed"``)
+    ``(session_id, tool_name, args, metadata, error, duration_ms) -> None``:
+    observe one completed tool call at the SafeToolNode chokepoint (main,
+    descendants and light forks all pass through it). Registered by eval
+    harnesses that need cross-agent tool accounting; missing hook -> no-op.
+    SafeToolNode is fail-open around the observer.
+
 ``TRAJECTORY_EVENT_PUSH`` (``"trajectory_event_push"``)
     ``(session_id: str, event: dict) -> None``: deliver one just-persisted
     trajectory event to that session's live WS subscribers
@@ -121,6 +128,7 @@ __all__ = [
     "RECORD_TRAJECTORY_EVENT",
     "SCAN_SKILL",
     "TRAJECTORY_EVENT_PUSH",
+    "TOOL_CALL_OBSERVED",
     "WS_ACTIVE_TASKS",
     "WS_PUSH",
     "clear",
@@ -142,6 +150,13 @@ BUILD_REJECT_MESSAGE = "build_reject_message"
 BUILD_BACKGROUND_AGENT_TOOLS = "build_background_agent_tools"
 BROWSER_MANAGER = "browser_manager"
 TRAJECTORY_EVENT_PUSH = "trajectory_event_push"
+#: ``(session_id, tool_name, args, metadata, error, duration_ms) -> None``:
+#: observe ONE completed tool call at the SafeToolNode chokepoint (main agent,
+#: every descendant, and light forks all pass through it). Registered by eval
+#: harnesses that need cross-agent tool accounting; missing hook -> no-op and
+#: no behaviour change. The observer must never raise; SafeToolNode is
+#: fail-open around it.
+TOOL_CALL_OBSERVED = "tool_call_observed"
 
 _registry: dict[str, Callable[..., Any]] = {}
 

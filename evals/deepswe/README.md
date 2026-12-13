@@ -103,6 +103,16 @@ The agent runs for real, so the harness states its rules and then verifies them:
   are never started and are reported as `not_run` (a 429 or a timeout never
   trips this). `aggregate` then carries `attempted`/`not_run` and
   `resolve_rate_all` beside the valid-run `resolve_rate`.
+- `exploration` is a standing per-task metric over the MAIN agent and every
+  descendant run: `aggregate.exploration_rate` (read-only investigation calls /
+  all tool calls), `exploration_share` (excluding orchestration), `first_edit`
+  (`exploration_before`, `calls_before`), per-agent `main`/`subagents` and
+  `by_tool`. Source is `tool_node_ledger`: the `TOOL_CALL_OBSERVED` hook on
+  SafeToolNode sees main, step children, nested children and forks — child tool
+  calls never reach the trajectory ledger (they bypass the WS stream). Shell
+  calls are classified per command segment (edit > verification > exploration >
+  other). `source: "trajectory_main_only"` + `partial: true` means the observer
+  was unavailable and only the main session's trajectory could be read.
 - Prompt-cache health is a standing per-task metric (`cache_health`). It reads
   the sandbox MesMemory store and separates *dilution* (a large appended block
   lowered `cache_read/input` while the cached prefix stayed intact) from
@@ -121,8 +131,10 @@ The agent runs for real, so the harness states its rules and then verifies them:
   (`skill_created`/`grounded_in_run`/`reusable`/`quality`), whether the reuse
   session's prompt actually indexed the skill (`skill_loaded`), and the deltas
   (`turns_saved` = baseline AI calls - reuse AI calls, `tool_calls_saved`,
-  `duration_saved`, `f2p_passed_delta`). Turns are MAIN-session model calls;
-  subagent calls are not included. This doubles a task's runtime.
+  `duration_saved`, `f2p_passed_delta`, `exploration_rate_delta`, and each
+  arm's `exploration_calls`/`exploration_rate`). Turns are MAIN-session model
+  calls; subagent tool calls are covered by `exploration`, not by the turn
+  count. This doubles a task's runtime.
 - `--skills-root <dir>` points the sandbox's readable+writable skill tree at a
   shared directory (`<dir>/auto/...`), so a later invocation sees the skills an
   earlier one extracted. Without it each run is isolated under

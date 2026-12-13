@@ -53,7 +53,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evals import external_bench  # noqa: E402
-from evals.deepswe import cache_health, instances  # noqa: E402
+from evals.deepswe import cache_health, exploration, instances  # noqa: E402
 from evals.deepswe.instances import Task  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
@@ -569,6 +569,8 @@ def main() -> None:
                 update_baseline="--update-baseline" in flags,
                 preflight_only="--preflight-only" in flags,
                 experience_extraction=experience_extraction,
+                skill_eval=skill_eval,
+                skills_root=skills_root,
             )
         )
     )
@@ -655,6 +657,9 @@ async def _run(
 
     sandbox = EvalSandbox(results_dir, skills_dir=skills_root)
     sandbox.apply()
+    from evals.shared.tool_ledger import ToolCallLedger, install as install_tool_ledger
+
+    install_tool_ledger(ToolCallLedger())
     os.environ["SANDBOX_POLICY"] = "auto"
     started = time.monotonic()
     last_payload: dict[str, Any] = {}
@@ -758,13 +763,17 @@ async def _run(
                 f"tool_calls={result['tool_calls']} tokens={result['tokens']} "
                 f"todolist={result['todolist_calls']} taskflow={result['taskflow_calls']} "
                 f"orchestration={_compliance_label(result['orchestration_compliant'])} "
-                f"{cache_health.summary_line(result.get('cache_health') or {})}",
+                f"{cache_health.summary_line(result.get('cache_health') or {})} "
+                f"{exploration.summary_line(result.get('exploration') or {})}",
                 flush=True,
             )
     except Exception:  # noqa: BLE001 — a setup bug is a harness failure, not a zero
         traceback.print_exc()
         return 2
     finally:
+        from evals.shared.tool_ledger import uninstall as uninstall_tool_ledger
+
+        uninstall_tool_ledger()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
         if not keep_workdirs:
@@ -815,6 +824,7 @@ async def _run(
         },
         "experience_extraction": _experience_extraction_summary(results),
         "cache_health": _cache_health_summary(results),
+        "exploration": exploration.summary(results),
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
         "aggregate": _aggregate(results, started),
         "tasks": results,
@@ -937,6 +947,7 @@ def _not_run_result(
         "reply": "",
         "tokens": {},
         "cache_health": {"available": False, "reason": "not run"},
+        "exploration": {"available": False, "reason": "not run", "partial": False},
         "gold_self_check": "checked" if gold_checked else "skipped",
         "experience_extraction": {
             "enabled": experience_extraction,
@@ -1160,6 +1171,7 @@ async def _run_task(
             results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db",
             session_id,
         )
+        result["exploration"] = await exploration.analyze_task(session_id)
 
         # A step child that finished just as the last turn ended may still be
         # writing its edits; wait (bounded) for in-flight steps to settle so the

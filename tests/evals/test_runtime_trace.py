@@ -147,3 +147,19 @@ def _async_events(events: list[dict[str, Any]]):
         return events
 
     return _read
+
+
+def test_collect_runtime_trace_normalizes_the_root_key(
+    registers: _FakeRegister, monkeypatch: pytest.MonkeyPatch
+):
+    """The registry stores ``agent:main:session:<id>``; a bare id finds no children."""
+    seen: list[str] = []
+    monkeypatch.setattr(rt, "_read_events", _async_events([]))
+    monkeypatch.setattr(
+        "agent.tools.subagent.registry.queries.list_descendant_runs",
+        lambda key: seen.append(key) or [],
+    )
+
+    asyncio.run(rt.collect_runtime_trace("main"))
+
+    assert seen == ["agent:main:session:main"]

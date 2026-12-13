@@ -142,8 +142,10 @@ async def collect_runtime_trace(main_session_id: str) -> dict[str, Any]:
     subagent_traces: list[dict[str, Any]] = []
     try:
         from agent.tools.subagent.registry.queries import list_descendant_runs
+        from agent.tools.subagent.registry.session_keys import denormalize_session_key
 
-        for run in list_descendant_runs(main_session_id):
+        # The registry stores PREFIXED main keys; a bare id returns no children.
+        for run in list_descendant_runs(denormalize_session_key(main_session_id)):
             child_key = str(run.child_session_key or "")
             if not child_key:
                 continue

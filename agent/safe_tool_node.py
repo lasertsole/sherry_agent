@@ -11,6 +11,7 @@ concurrently. Different paths never wait for each other.
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 from langchain_core.messages import ToolMessage
@@ -195,8 +196,77 @@ def _enforce_batch_size_limit(outputs: list[Any], session_id: str) -> list[Any]:
     return result
 
 
+def _tool_output_is_error(output: Any) -> bool:
+    """True when a tool result says it errored (ToolMessage status or Command tail)."""
+    from langgraph.types import Command
+
+    if isinstance(output, Command):
+        update = output.update
+        if isinstance(update, dict):
+            messages = update.get("messages")
+            if isinstance(messages, list):
+                return any(_tool_output_is_error(item) for item in messages)
+        return False
+    return str(getattr(output, "status", "") or "") == "error"
+
+
 class SafeToolNode(ToolNode):
     """ToolNode with a file-aware batch order; all other behaviour is inherited."""
+
+    def _observe(
+        self, call: Any, tool_runtime: ToolRuntime[Any, Any], started: float, *, error: bool
+    ) -> None:
+        """Notify a process-level observer about one completed tool call.
+
+        Fail-open and no-op unless an eval harness registered the hook. Lives
+        here because SafeToolNode is the one chokepoint every agent (main,
+        descendants, forks) passes through; child tool calls never reach the
+        server's stream projection.
+        """
+        try:
+            from runtime import hooks
+
+            observe = hooks.resolve(hooks.TOOL_CALL_OBSERVED)
+            if observe is None:
+                return
+            name = str(call.get("name") or "")
+            tool = self.tools_by_name.get(name)
+            metadata = getattr(tool, "metadata", None)
+            session_id = _session_id(
+                getattr(tool_runtime, "config", None) or {},
+                tool_runtime,
+                getattr(tool_runtime, "state", None),
+            )
+            observe(
+                session_id,
+                name,
+                dict(call.get("args") or {}),
+                dict(metadata) if isinstance(metadata, dict) else {},
+                bool(error),
+                (time.monotonic() - started) * 1000.0,
+            )
+        except Exception:  # noqa: BLE001 - observation must never break the call
+            logger.debug("SafeToolNode: tool observation failed (fail-open)", exc_info=True)
+
+    async def _arun_one(self, call: Any, input_type: Any, tool_runtime: Any) -> Any:
+        started = time.monotonic()
+        try:
+            output = await super()._arun_one(call, input_type, tool_runtime)
+        except BaseException:
+            self._observe(call, tool_runtime, started, error=True)
+            raise
+        self._observe(call, tool_runtime, started, error=_tool_output_is_error(output))
+        return output
+
+    def _run_one(self, call: Any, input_type: Any, tool_runtime: Any) -> Any:
+        started = time.monotonic()
+        try:
+            output = super()._run_one(call, input_type, tool_runtime)
+        except BaseException:
+            self._observe(call, tool_runtime, started, error=True)
+            raise
+        self._observe(call, tool_runtime, started, error=_tool_output_is_error(output))
+        return output
 
     async def _afunc(self, input: Any, config: RunnableConfig, runtime: Runtime) -> Any:
         tool_calls, input_type = self._parse_input(input)

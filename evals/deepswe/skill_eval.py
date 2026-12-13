@@ -74,6 +74,8 @@ def attempt_metrics(row: dict[str, Any], db_path: Path) -> dict[str, Any]:
     """The comparable numbers for one attempt (baseline or reuse)."""
     reward = row.get("reward_detail") or {}
     tool_names = row.get("tool_names") or {}
+    exploration = row.get("exploration") or {}
+    aggregate = exploration.get("aggregate") or {}
     return {
         "session_id": row.get("session_id", ""),
         "ai_calls": session_ai_calls(db_path, str(row.get("session_id") or "")),
@@ -84,6 +86,9 @@ def attempt_metrics(row: dict[str, Any], db_path: Path) -> dict[str, Any]:
         "resolved": bool(row.get("resolved")),
         "f2p_passed": reward.get("f2p_passed"),
         "f2p_total": reward.get("f2p_total"),
+        "exploration_calls": aggregate.get("exploration"),
+        "exploration_rate": aggregate.get("exploration_rate"),
+        "exploration_share": aggregate.get("exploration_share"),
         "skill_tool_calls": sum(
             int(count)
             for name, count in tool_names.items()
@@ -102,6 +107,8 @@ def delta(baseline: dict[str, Any], reuse: dict[str, Any]) -> dict[str, Any]:
         return left - right
 
     f2p_before, f2p_after = baseline.get("f2p_passed"), reuse.get("f2p_passed")
+    rate_before = baseline.get("exploration_rate")
+    rate_after = reuse.get("exploration_rate")
     return {
         "turns_saved": _sub("ai_calls"),
         "tool_calls_saved": _sub("tool_calls"),
@@ -109,6 +116,11 @@ def delta(baseline: dict[str, Any], reuse: dict[str, Any]) -> dict[str, Any]:
         "f2p_passed_delta": (
             (f2p_after - f2p_before)
             if isinstance(f2p_before, int) and isinstance(f2p_after, int)
+            else None
+        ),
+        "exploration_rate_delta": (
+            (rate_after - rate_before)
+            if isinstance(rate_before, (int, float)) and isinstance(rate_after, (int, float))
             else None
         ),
     }

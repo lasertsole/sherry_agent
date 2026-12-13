@@ -61,14 +61,27 @@ def test_auto_and_produced_skill_names(tmp_path: Path) -> None:
 
 
 def test_delta_reports_savings_and_f2p_gain() -> None:
-    baseline = {"ai_calls": 20, "tool_calls": 30, "duration_s": 100.0, "f2p_passed": 2}
-    reuse = {"ai_calls": 12, "tool_calls": 25, "duration_s": 80.0, "f2p_passed": 3}
+    baseline = {
+        "ai_calls": 20,
+        "tool_calls": 30,
+        "duration_s": 100.0,
+        "f2p_passed": 2,
+        "exploration_rate": 0.5,
+    }
+    reuse = {
+        "ai_calls": 12,
+        "tool_calls": 25,
+        "duration_s": 80.0,
+        "f2p_passed": 3,
+        "exploration_rate": 0.25,
+    }
 
     assert skill_eval.delta(baseline, reuse) == {
         "turns_saved": 8,
         "tool_calls_saved": 5,
         "duration_saved": 20.0,
         "f2p_passed_delta": 1,
+        "exploration_rate_delta": -0.25,
     }
 
 
@@ -134,6 +147,7 @@ async def test_run_skill_eval_runs_baseline_then_reuse(tmp_path: Path, monkeypat
                 "tokens": {},
                 "patch_path": "",
                 "acceptance_checklist": ["one"],
+                "exploration": {"aggregate": {"exploration_rate": 0.4 if reuse else 0.5}},
                 "experience_extraction": (
                     {} if reuse else {"produced_paths": ["learned-x/SKILL.md"]}
                 ),
@@ -176,6 +190,7 @@ async def test_run_skill_eval_runs_baseline_then_reuse(tmp_path: Path, monkeypat
         "tool_calls_saved": 4,
         "duration_saved": 40.0,
         "f2p_passed_delta": 1,
+        "exploration_rate_delta": pytest.approx(-0.1),
     }
     assert row["accuracy"]["quality"] == 8
 
