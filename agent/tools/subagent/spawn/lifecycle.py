@@ -951,6 +951,13 @@ async def _execute_subagent_scoped(
         # against the original task, not against a compacted paraphrase.
         _store_acceptance(run.child_session_key, user_message)
 
+        # Bind the child's session context BEFORE building the agent: the tool
+        # assembly reads StateKey.REQUESTER_SESSION_KEY to inherit the root
+        # session's full-access sandbox choice. Binding after the build (the old
+        # order) left that key unset at stamp time, so every child command was
+        # refused on hosts with no OS sandbox backend.
+        agent_config = seams.bind_child_run_context(run)
+
         while True:
             # Build the child LangGraph agent with scoped tools
             child_agent = await seams.build_child_agent(
@@ -973,8 +980,6 @@ async def _execute_subagent_scoped(
             # origin=user makes the task summarize as `[User]` (2000 chars)
             # instead of `[System notice]` (500 chars) when history is compacted.
             messages = [HumanMessage(content=user_message, metadata={"origin": "user"})]
-
-            agent_config = seams.bind_child_run_context(run)
 
             # Invoke the child agent under the wall-clock timeout (0 disables it).
             # ``_invoke`` is reused by goal-loop continuation turns: the same

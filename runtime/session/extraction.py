@@ -305,13 +305,31 @@ def sanitize_extraction_values(values: object, *, scope: str) -> dict[str, Any]:
 def root_session_id(session_id: str) -> str:
     """The MAIN session a (possibly nested) child session belongs to.
 
-    Child keys are ``agent:<main-id>:subagent:<uuid>`` / ``agent:<main-id>:swarm:…``
-    (see ``agent.tools.subagent.registry.session_keys``). A bare id is already
-    the root, so it is returned unchanged.
+    Child keys are ``agent:<agent-id>:subagent:<uuid>`` / ``agent:<agent-id>:swarm:…``
+    and the middle segment is the AGENT id ("main"), not the root session id —
+    so the key itself cannot be split to recover the requester. The spawn path
+    stores the requester on the child's state (``StateKey.REQUESTER_SESSION_KEY``);
+    walk that chain instead (a nested child's requester is its parent's key),
+    with a cycle guard. A bare id is already the root and reads no requester.
+
+    A key with no recorded requester falls back to the legacy split for
+    older/out-of-band children.
     """
     sid = (session_id or "").strip()
-    if sid.startswith("agent:"):
-        parts = sid.split(":")
+    current = sid
+    seen: set[str] = set()
+    while current and current not in seen:
+        seen.add(current)
+        requester = str(
+            state_register_mem.get_state(current, StateKey.REQUESTER_SESSION_KEY, "") or ""
+        ).strip()
+        if not requester:
+            break
+        current = requester
+    if current.startswith("agent:"):
+        parts = current.split(":")
         if len(parts) >= 4 and parts[2] in ("subagent", "swarm"):
+            # Legacy shape (the middle segment is an agent id, so this is only a
+            # last-resort guess for a child with no recorded requester).
             return parts[1]
-    return sid
+    return current

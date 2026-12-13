@@ -21,19 +21,53 @@ from runtime.session.state_keys import StateKey
 pytestmark = [pytest.mark.unit]
 
 
-def _patch_register(monkeypatch: pytest.MonkeyPatch, *, full_access: set[str]) -> None:
-    """Answer the yolo flag for the named main sessions."""
+def _patch_register(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    full_access: set[str],
+    requesters: dict[str, str] | None = None,
+) -> None:
+    """Answer the yolo flag and the child→requester chain."""
+    chain = requesters or {}
 
     def _get_state(session_id: str, key: str, default: object = None) -> object:
         if key == StateKey.HITL_SESSION_YOLO:
             return session_id in full_access
+        if key == StateKey.REQUESTER_SESSION_KEY:
+            return chain.get(session_id, default)
         return default
 
     monkeypatch.setattr("runtime.state_register_mem.get_state", _get_state)
 
 
 class TestInheritedOperator:
+    def test_walks_the_recorded_requester_to_the_root_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The child key carries the AGENT id ("main"), not the session id."""
+        child = "agent:main:subagent:abc"
+        _patch_register(
+            monkeypatch,
+            full_access={"stage-3d-bughunt"},
+            requesters={child: "stage-3d-bughunt"},
+        )
+
+        assert child_agent_factory.inherited_sandbox_operator(child) is True
+
+    def test_a_nested_child_walks_the_whole_chain(self, monkeypatch: pytest.MonkeyPatch):
+        parent = "agent:main:subagent:parent"
+        child = "agent:main:subagent:child"
+        _patch_register(
+            monkeypatch,
+            full_access={"root-session"},
+            requesters={child: parent, parent: "root-session"},
+        )
+
+        assert child_agent_factory.inherited_sandbox_operator(child) is True
+
     def test_reads_the_root_main_session_flag(self, monkeypatch: pytest.MonkeyPatch):
+        # Legacy child without a recorded requester: the string split is the
+        # last-resort fallback.
         _patch_register(monkeypatch, full_access={"main"})
 
         assert child_agent_factory.inherited_sandbox_operator("agent:main:subagent:abc") is True
