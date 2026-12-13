@@ -506,7 +506,7 @@ def start_agent_container(
         f"network={network or 'default'}) …",
         flush=True,
     )
-    return create_container(
+    container = create_container(
         image,
         name,
         # On Windows the container only has the task path; the POSIX design
@@ -516,6 +516,57 @@ def start_agent_container(
         network=network,
         env=env,
     )
+    try:
+        _inject_ripgrep(container)
+    except Exception as exc:  # noqa: BLE001 - harness tooling must not fail a run
+        print(f"[evals] ripgrep injection failed: {exc}", flush=True)
+    return container
+
+
+def _inject_ripgrep(container: str) -> None:
+    """Best-effort: put the host ripgrep on the task container's PATH.
+
+    Task images are minimal and ship no ``rg``. Production terminals run on the
+    host, where ripgrep resolves, so Sherry's shell-search hint points at it; a
+    container without rg makes every hint unactionable and reads as a model
+    preference failure rather than a missing tool. The host binary is static,
+    so a copy works for the same architecture. ``SHERRY_EVAL_INJECT_RG=0``
+    keeps a pristine container for comparisons.
+    """
+    if os.environ.get("SHERRY_EVAL_INJECT_RG", "1").strip().lower() in {
+        "0",
+        "false",
+        "no",
+        "off",
+    }:
+        return
+    rg = shutil.which("rg")
+    if not rg:
+        try:
+            from agent.tools.pub_base.rg_resolver import resolve_rg
+
+            rg = resolve_rg()
+        except Exception:  # noqa: BLE001 - tooling probe, never fatal
+            rg = None
+    if not rg:
+        return
+    target = "/usr/local/bin/rg"
+    copied = _docker(["cp", rg, f"{container}:{target}"], timeout=120.0)
+    if not copied.ok:
+        print(f"[evals] ripgrep injection skipped: {copied.output[-300:]}", flush=True)
+        return
+    verified = _docker(["exec", container, target, "--version"], timeout=60.0)
+    if verified.ok:
+        first = verified.output.strip().splitlines()
+        print(
+            f"[evals] ripgrep available in the task container ({first[0] if first else 'ok'})",
+            flush=True,
+        )
+        return
+    # A copy that cannot run (arch/libc mismatch) would answer every exec with
+    # the same error; remove it and continue with grep-only.
+    _docker(["exec", container, "rm", "-f", target], timeout=60.0)
+    print(f"[evals] ripgrep injection ignored: {verified.output[-300:]}", flush=True)
 
 
 # ── The terminal bridge ─────────────────────────────────────────────────────

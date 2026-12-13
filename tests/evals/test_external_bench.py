@@ -196,6 +196,55 @@ def test_create_container_command_shape(monkeypatch: pytest.MonkeyPatch):
     assert "--network" in args and "none" in args
 
 
+def test_inject_ripgrep_copies_and_verifies(monkeypatch: pytest.MonkeyPatch):
+    calls: list[list[str]] = []
+
+    def fake_docker(args: list[str], *, timeout: float = 120.0) -> external_bench.CommandResult:
+        calls.append(args)
+        if args[0] == "exec" and args[-1] == "--version":
+            return external_bench.CommandResult(0, "ripgrep 15.2.0 (rev e89fff89ac)\n")
+        return external_bench.CommandResult(0, "")
+
+    monkeypatch.setattr(external_bench, "_docker", fake_docker)
+    monkeypatch.setattr(
+        external_bench.shutil, "which", lambda name: "/host/bin/rg" if name == "rg" else None
+    )
+
+    external_bench._inject_ripgrep("cid")
+
+    assert calls[0] == ["cp", "/host/bin/rg", "cid:/usr/local/bin/rg"]
+    assert calls[1] == ["exec", "cid", "/usr/local/bin/rg", "--version"]
+
+
+def test_inject_ripgrep_removes_a_broken_copy(monkeypatch: pytest.MonkeyPatch):
+    calls: list[list[str]] = []
+
+    def fake_docker(args: list[str], *, timeout: float = 120.0) -> external_bench.CommandResult:
+        calls.append(args)
+        if args[0] == "exec" and args[-1] == "--version":
+            return external_bench.CommandResult(126, "cannot execute binary file")
+        return external_bench.CommandResult(0, "")
+
+    monkeypatch.setattr(external_bench, "_docker", fake_docker)
+    monkeypatch.setattr(external_bench.shutil, "which", lambda name: "/host/bin/rg")
+
+    external_bench._inject_ripgrep("cid")
+
+    assert calls[-1] == ["exec", "cid", "rm", "-f", "/usr/local/bin/rg"]
+
+
+def test_inject_ripgrep_can_be_disabled(monkeypatch: pytest.MonkeyPatch):
+    calls: list[list[str]] = []
+    monkeypatch.setattr(
+        external_bench, "_docker", lambda args, *, timeout=120.0: calls.append(args)
+    )
+    monkeypatch.setenv("SHERRY_EVAL_INJECT_RG", "0")
+
+    external_bench._inject_ripgrep("cid")
+
+    assert calls == []
+
+
 def _fake_docker(tmp_path: Path) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
