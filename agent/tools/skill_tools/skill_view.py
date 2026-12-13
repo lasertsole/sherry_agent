@@ -99,7 +99,8 @@ def _skill_view(
                 ensure_ascii=False,
             )
 
-        if not SKILLS_DIR.exists() and not USER_SKILLS_DIR.exists():
+        pip_roots: tuple[Path, ...] = () if expert_id else pip_skill_dirs()
+        if not SKILLS_DIR.exists() and not USER_SKILLS_DIR.exists() and not pip_roots:
             return json.dumps(
                 {
                     "success": False,
@@ -108,7 +109,6 @@ def _skill_view(
                 ensure_ascii=False,
             )
 
-        pip_roots: tuple[Path, ...] = ()
         if expert_id:
             from config import expert_skills_dir
 
@@ -121,7 +121,6 @@ def _skill_view(
             # those skills unreadable even though the loader indexes them.
             # Installed CLI-Anything packages ship SKILL.md in site-packages:
             # read-only roots, scanned like the rest (never under the allowlist).
-            pip_roots = pip_skill_dirs()
             roots = tuple(dict.fromkeys((SKILLS_DIR, USER_SKILLS_DIR, *pip_roots)))
 
         skill_dir = None
