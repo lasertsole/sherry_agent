@@ -11,6 +11,12 @@ from ._manager import BrowserManager
 
 _MANAGER_LOCK = threading.Lock()
 
+#: Process-wide singleton state. This variable lives next to its accessors so
+#: ``global _manager`` in the functions below resolves to this module. It used
+#: to sit in ``_manager.py`` while the accessors moved here, which made every
+#: accessor call raise ``NameError`` (regression from commit 14fe595a).
+_manager: BrowserManager | None = None
+
 
 def get_browser_manager() -> BrowserManager:
     """The process-wide manager (created on first use; lazy launch on first op).

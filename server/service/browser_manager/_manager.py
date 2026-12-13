@@ -130,9 +130,3 @@ class BrowserManager(
         if self._transport is None or not self._transport.connected:
             raise CdpError("the browser is not running — the feature may be disabled")
         return self._transport
-
-
-# ------------------------------------------------------------------ singleton
-
-_manager: BrowserManager | None = None
-#: Guards the first construction (see get_browser_manager).
