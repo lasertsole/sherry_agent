@@ -53,6 +53,7 @@ class EvalSandbox:
         *,
         restrict_child_tools: bool = False,
         skills_dir: Path | None = None,
+        knowledge_dir: Path | None = None,
     ) -> None:
         self.root = results_dir / "sandbox"
         self.workspace = self.root / "workspace"
@@ -62,7 +63,11 @@ class EvalSandbox:
         # extracted skills reusable; the default keeps each run isolated.
         self.skills_dir = Path(skills_dir) if skills_dir is not None else self.root / "skills"
         self.auto_skills_dir = self.skills_dir / "auto"
-        self.knowledge_plans_dir = self.workspace / "knowledge" / "plans"
+        self.knowledge_plans_dir = (
+            Path(knowledge_dir)
+            if knowledge_dir is not None
+            else self.workspace / "knowledge" / "plans"
+        )
         self.restrict_child_tools = restrict_child_tools
         self._originals: dict[object, dict[str, Any]] = {}
         self._applied = False

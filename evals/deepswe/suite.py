@@ -53,7 +53,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evals import external_bench  # noqa: E402
-from evals.deepswe import cache_health, diagnostics, exploration, instances  # noqa: E402
+from evals.deepswe import cache_health, diagnostics, exploration, instances, reuse_judge  # noqa: E402
 from evals.deepswe.instances import Task  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
@@ -437,6 +437,7 @@ def main() -> None:
     flags: set[str] = set()
     n_tasks: int | None = None
     skills_root_arg = ""
+    experience_root_arg = ""
     timeout = _DEFAULT_TIMEOUT_S
     index = 0
     while index < len(args):
@@ -457,6 +458,14 @@ def main() -> None:
             continue
         elif arg.startswith("--skills-root="):
             skills_root_arg = arg.split("=", 1)[1]
+        elif arg == "--experience-root":
+            if index + 1 >= len(args):
+                raise SystemExit("--experience-root needs a value")
+            experience_root_arg = args[index + 1]
+            index += 2
+            continue
+        elif arg.startswith("--experience-root="):
+            experience_root_arg = arg.split("=", 1)[1]
         elif arg == "--timeout":
             if index + 1 >= len(args):
                 raise SystemExit("--timeout needs a value")
@@ -535,6 +544,9 @@ def main() -> None:
             "A/B arm measures what extraction produced"
         )
     skills_root = Path(skills_root_arg).expanduser() if skills_root_arg else None
+    experience_root = Path(experience_root_arg).expanduser() if experience_root_arg else None
+    if experience_root is not None and skills_root is None:
+        skills_root = experience_root / "skills"
     if experience_extraction:
         print(
             f"[evals] experience extraction enabled for {len(selected)} task(s)"
@@ -571,6 +583,7 @@ def main() -> None:
                 experience_extraction=experience_extraction,
                 skill_eval=skill_eval,
                 skills_root=skills_root,
+                experience_root=experience_root,
             )
         )
     )
@@ -590,6 +603,7 @@ async def _run(
     experience_extraction: bool = False,
     skill_eval: bool = False,
     skills_root: Path | None = None,
+    experience_root: Path | None = None,
 ) -> int:
     run_id = external_bench.run_id_now()
     results_dir = REPO_ROOT / "evals" / "results" / "deepswe" / run_id
@@ -655,8 +669,20 @@ async def _run(
     from evals.coding_capability import suite as harness
     from evals.sandbox import EvalSandbox
 
-    sandbox = EvalSandbox(results_dir, skills_dir=skills_root)
+    sandbox = EvalSandbox(
+        results_dir,
+        skills_dir=skills_root,
+        knowledge_dir=(experience_root / "knowledge" / "plans") if experience_root else None,
+    )
     sandbox.apply()
+    from config.features import LDW, PTC
+
+    ptc_previous = bool(PTC["ptc_prefill_enabled"])
+    if skill_eval:
+        PTC["ptc_prefill_enabled"] = True
+    ldw_journal_previous = str(LDW["journal_path"])
+    if experience_root is not None:
+        LDW["journal_path"] = str(experience_root / "workflow_runs.db")
     from evals.shared.event_ledger import EventLedger, install as install_event_ledger
     from evals.shared.tool_ledger import ToolCallLedger, install as install_tool_ledger
 
@@ -780,6 +806,8 @@ async def _run(
 
         uninstall_event_ledger()
         uninstall_tool_ledger()
+        PTC["ptc_prefill_enabled"] = ptc_previous
+        LDW["journal_path"] = ldw_journal_previous
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
         if not keep_workdirs:
@@ -831,7 +859,10 @@ async def _run(
         "experience_extraction": _experience_extraction_summary(results),
         "cache_health": _cache_health_summary(results),
         "exploration": exploration.summary(results),
-        "diagnostics": diagnostics.summary(results),
+        "diagnostics": {
+            **diagnostics.summary(results),
+            "reuse": reuse_judge.summary([r.get("diagnostics") or {} for r in results]),
+        },
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
         "aggregate": _aggregate(results, started),
         "tasks": results,
@@ -1252,6 +1283,23 @@ async def _run_task(
             # Never produced a verdict about the agent: neither compliant nor a
             # violation (the old False painted it as a prompt violation).
             result["orchestration_compliant"] = None
+        diag = result.get("diagnostics")
+        if isinstance(diag, dict):
+            experience = diag.get("experience") or {}
+            if reuse_judge.applicable(experience):
+                diag["reuse"] = await reuse_judge.judge_reuse(
+                    task=str(task.instruction),
+                    checklist=list(result.get("acceptance_checklist") or []),
+                    experience=experience,
+                    outcome={
+                        "resolved": result.get("resolved"),
+                        "reward": result.get("reward_detail"),
+                        "tool_calls": result.get("tool_calls"),
+                        "ai_calls": result.get("ai_calls"),
+                    },
+                )
+            else:
+                diag["reuse"] = {"applicable": False, "reason": "no learned experience"}
         result["duration_s"] = round(time.monotonic() - started, 1)
         del output
     except Exception as exc:  # noqa: BLE001 — a harness error is reported as such

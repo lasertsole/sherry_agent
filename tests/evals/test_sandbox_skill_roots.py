@@ -80,3 +80,12 @@ def test_sandbox_redirects_ldw_paths(tmp_path: Path) -> None:
     assert ldw_replay.SRC_DIR == original_src
     assert ldw_replay.PLAN_KNOWLEDGE_DIR == original_plans
     assert ldw_scripts.AUTO_SKILLS_DIR == original_auto
+
+
+def test_sandbox_accepts_a_shared_knowledge_dir(tmp_path: Path) -> None:
+    from evals.sandbox import EvalSandbox
+
+    knowledge = tmp_path / "experience" / "knowledge" / "plans"
+    sandbox = EvalSandbox(tmp_path / "results", knowledge_dir=knowledge)
+
+    assert sandbox.knowledge_plans_dir == knowledge

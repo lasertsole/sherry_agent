@@ -147,6 +147,12 @@ The agent runs for real, so the harness states its rules and then verifies them:
   arm's `exploration_calls`/`exploration_rate`). Turns are MAIN-session model
   calls; subagent tool calls are covered by `exploration`, not by the turn
   count. This doubles a task's runtime.
+- `--experience-root <dir>` makes the EXPERIENCE arm persist across runs:
+  `<dir>/skills` (learned skills, PTC and LDW scripts), `<dir>/knowledge/plans`
+  (LDW replay counters and plan knowledge) and `<dir>/workflow_runs.db` (the LDW
+  journal). Repeated runs of the same plan then reach LDW's `min_replays`.
+  `--skill-eval` also pins `PTC["ptc_prefill_enabled"]=True` for that arm so PTC
+  compile/prefill has data (restored afterwards); normal runs report it disabled.
 - `--skills-root <dir>` points the sandbox's readable+writable skill tree at a
   shared directory (`<dir>/auto/...`), so a later invocation sees the skills an
   earlier one extracted. Without it each run is isolated under
