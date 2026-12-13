@@ -112,6 +112,14 @@ class TestTimeoutConfig:
             == "60 700"
         )
 
+
+def test_an_empty_exception_still_names_the_error_type():
+    """A bare ``OSError()`` stringifies to nothing; the agent must still see why."""
+    from agent.tools.terminal.core import _error_detail
+
+    assert _error_detail(OSError()) == "OSError (no message)"
+    assert _error_detail(RuntimeError("boom")) == "boom"
+
     @pytest.mark.integration
     def test_invalid_env_values_keep_the_defaults(self):
         assert _run_env_probe({"TERMINAL_DEFAULT_TIMEOUT_SECONDS": "abc"}) == "120 600"

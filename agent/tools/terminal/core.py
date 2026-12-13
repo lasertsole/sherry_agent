@@ -93,6 +93,19 @@ from ._internal.spawn import _read_partial_stdout as _read_partial_stdout
 from ._internal.spawn import _resolve_timeout as _resolve_timeout
 
 
+def _error_detail(exc: BaseException) -> str:
+    """A human-readable error string; never an empty ``Error: ``.
+
+    Some OS-level failures (``OSError()`` with no args, a bare ``RuntimeError``)
+    stringify to nothing. The old ``f"Error: {e}"`` then reached the agent as a
+    contentless error, which it retried until ToolGuardrails blocked the tool
+    (measured 2026-12-14: a subagent could not run even ``echo hello`` and had
+    no clue why). Include the exception type so the next failure is diagnosable.
+    """
+    detail = str(exc).strip()
+    return detail or f"{type(exc).__name__} (no message)"
+
+
 def _child_env(session_id: str) -> dict[str, str]:
     """Scrubbed child environment, tagged with the session id.
 
@@ -613,8 +626,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             raise
         except Exception as e:
             discard_stdout_tmp(tmp_handle, tmp_path)
-            logger.debug("terminal command failed: {!r}", argv[:1], exc_info=True)
-            return f"Error: {e}"
+            logger.warning("terminal command failed: {!r}", argv[:1], exc_info=True)
+            return f"Error: {_error_detail(e)}"
 
     def _run_with_encoding(
         self,
@@ -875,8 +888,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             from .bg_registry import discard_background_output
 
             discard_background_output(task)
-            logger.debug("terminal background spawn failed", exc_info=True)
-            return f"Error: could not start the background command: {exc}"
+            logger.warning("terminal background spawn failed", exc_info=True)
+            return f"Error: could not start the background command: {_error_detail(exc)}"
         finally:
             handle.close()  # the child holds its own descriptor
 
@@ -1156,8 +1169,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             raise
         except Exception as e:
             discard_stdout_tmp(tmp_handle, tmp_path)
-            logger.debug("terminal: command dispatch failed", exc_info=True)
-            return self._record_verification(cmd_str, f"Error: {e}", run_manager)
+            logger.warning("terminal: command dispatch failed", exc_info=True)
+            return self._record_verification(cmd_str, f"Error: {_error_detail(e)}", run_manager)
 
 
 def build_terminal_tool() -> SafeShellTool:

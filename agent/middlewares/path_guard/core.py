@@ -322,11 +322,15 @@ def _session_id(request: ToolCallRequest) -> str:
 
 
 def _session_project_root(request: ToolCallRequest) -> Path | None:
-    """The calling session's project directory, or None when unknown.
+    """The session's effective project directory, or None for a state-less caller.
 
     The session id travels in the graph state (the same ``session_id`` every
-    path-aware tool injects); a state-less caller (tests, non-session graphs)
-    keeps the module ``ROOT_DIR`` boundary.
+    path-aware tool injects). An UNBOUND session still has an effective root —
+    ``SHERRY_PROJECT_DIR`` / ``sherry.jsonc project_dir`` — and returning None
+    here made relative command write targets resolve against ``ROOT_DIR``
+    (Sherry's checkout), so ``> project.godot`` was rejected as writing
+    Sherry's own source while the session legitimately worked in
+    ``stage_game_arena`` (measured 2026-12-14).
     """
     state = getattr(request, "state", None)
     session_id = state.get("session_id") if isinstance(state, dict) else None
@@ -334,7 +338,12 @@ def _session_project_root(request: ToolCallRequest) -> Path | None:
         return None
     from agent.tools.pub_base import session_workspace_root
 
-    return session_workspace_root(session_id)
+    bound = session_workspace_root(session_id)
+    if bound is not None:
+        return bound
+    from config.path import resolve_default_project_dir
+
+    return resolve_default_project_dir()
 
 
 class PathGuard(AgentMiddleware):

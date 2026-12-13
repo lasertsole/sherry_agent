@@ -273,3 +273,20 @@ async def test_built_agent_registers_path_guard_after_tool_call_normalize(
     assert names.index("ToolGuardrails") < names.index("PathGuard"), (
         f"PathGuard must sit inside ToolGuardrails so rejections are evaluated: {names}"
     )
+
+
+def test_an_unbound_session_uses_the_configured_project_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SHERRY_PROJECT_DIR (no per-session binding) is the screening boundary.
+
+    Regression: returning None made relative command write targets resolve
+    against ROOT_DIR, so ``> project.godot`` in an env-bound session was
+    rejected as writing Sherry's own source.
+    """
+    from agent.middlewares.path_guard import core as path_guard_core
+
+    monkeypatch.setattr("agent.tools.pub_base.session_workspace_root", lambda _sid: None)
+    monkeypatch.setattr("config.path.resolve_default_project_dir", lambda: tmp_path)
+
+    assert path_guard_core._session_project_root(_request("project.godot")) == tmp_path
