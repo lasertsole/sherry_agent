@@ -44,6 +44,7 @@ class ToolCallLedger:
 
     def __init__(self) -> None:
         self._calls: dict[str, list[dict[str, Any]]] = {}
+        self._models: dict[str, int] = {}
         self._lock = threading.Lock()
 
     def record(
@@ -67,6 +68,18 @@ class ToolCallLedger:
         with self._lock:
             self._calls.setdefault(str(session_id or ""), []).append(entry)
 
+    def record_model(self, session_id: str, used: int = 0, cap: int = 0) -> None:
+        """Count one model call for *session* (MODEL_CALL_OBSERVED target)."""
+        del used, cap
+        with self._lock:
+            key = str(session_id or "")
+            self._models[key] = self._models.get(key, 0) + 1
+
+    def model_calls(self, session_id: str) -> int:
+        """Model calls observed for *session*."""
+        with self._lock:
+            return int(self._models.get(str(session_id or ""), 0))
+
     def snapshot(self, session_id: str) -> list[dict[str, Any]]:
         """A copy of one session's calls (never raises)."""
         with self._lock:
@@ -81,7 +94,9 @@ class ToolCallLedger:
         """Drop the calls for the given sessions (memory bound per task)."""
         with self._lock:
             for session_id in session_ids:
-                self._calls.pop(str(session_id or ""), None)
+                key = str(session_id or "")
+                self._calls.pop(key, None)
+                self._models.pop(key, None)
 
 
 _ACTIVE: ToolCallLedger | None = None
@@ -95,6 +110,7 @@ def install(ledger: ToolCallLedger) -> ToolCallLedger:
         _previous_observer = hooks.resolve(hooks.TOOL_CALL_OBSERVED)
     _ACTIVE = ledger
     hooks.register(hooks.TOOL_CALL_OBSERVED, ledger.record)
+    hooks.register(hooks.MODEL_CALL_OBSERVED, ledger.record_model)
     return ledger
 
 
@@ -105,6 +121,7 @@ def uninstall() -> None:
         hooks.register(hooks.TOOL_CALL_OBSERVED, _previous_observer)
     else:
         hooks.unregister(hooks.TOOL_CALL_OBSERVED)
+    hooks.unregister(hooks.MODEL_CALL_OBSERVED)
     _previous_observer = None
     _ACTIVE = None
 

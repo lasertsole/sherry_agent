@@ -53,7 +53,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evals import external_bench  # noqa: E402
-from evals.deepswe import cache_health, exploration, instances  # noqa: E402
+from evals.deepswe import cache_health, diagnostics, exploration, instances  # noqa: E402
 from evals.deepswe.instances import Task  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
@@ -657,9 +657,11 @@ async def _run(
 
     sandbox = EvalSandbox(results_dir, skills_dir=skills_root)
     sandbox.apply()
+    from evals.shared.event_ledger import EventLedger, install as install_event_ledger
     from evals.shared.tool_ledger import ToolCallLedger, install as install_tool_ledger
 
     install_tool_ledger(ToolCallLedger())
+    install_event_ledger(EventLedger())
     os.environ["SANDBOX_POLICY"] = "auto"
     started = time.monotonic()
     last_payload: dict[str, Any] = {}
@@ -753,6 +755,7 @@ async def _run(
                     experience_extraction=resolve_experience_extraction(
                         task.task_id, experience_extraction
                     ),
+                    auto_skills_dir=sandbox.auto_skills_dir,
                 )
             last_payload = payload or last_payload
             results.append(result)
@@ -764,15 +767,18 @@ async def _run(
                 f"todolist={result['todolist_calls']} taskflow={result['taskflow_calls']} "
                 f"orchestration={_compliance_label(result['orchestration_compliant'])} "
                 f"{cache_health.summary_line(result.get('cache_health') or {})} "
-                f"{exploration.summary_line(result.get('exploration') or {})}",
+                f"{exploration.summary_line(result.get('exploration') or {})} "
+                f"{diagnostics.summary_line(result.get('diagnostics') or {})}",
                 flush=True,
             )
     except Exception:  # noqa: BLE001 — a setup bug is a harness failure, not a zero
         traceback.print_exc()
         return 2
     finally:
+        from evals.shared.event_ledger import uninstall as uninstall_event_ledger
         from evals.shared.tool_ledger import uninstall as uninstall_tool_ledger
 
+        uninstall_event_ledger()
         uninstall_tool_ledger()
         sandbox.restore()
         sandbox.close_aiosqlite_connections()
@@ -825,6 +831,7 @@ async def _run(
         "experience_extraction": _experience_extraction_summary(results),
         "cache_health": _cache_health_summary(results),
         "exploration": exploration.summary(results),
+        "diagnostics": diagnostics.summary(results),
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
         "aggregate": _aggregate(results, started),
         "tasks": results,
@@ -948,6 +955,7 @@ def _not_run_result(
         "tokens": {},
         "cache_health": {"available": False, "reason": "not run"},
         "exploration": {"available": False, "reason": "not run", "partial": False},
+        "diagnostics": {"available": False, "reason": "not run"},
         "gold_self_check": "checked" if gold_checked else "skipped",
         "experience_extraction": {
             "enabled": experience_extraction,
@@ -973,8 +981,12 @@ async def _run_task(
     experience_extraction: bool = False,
     attempt_label: str = "",
     skills_extra: Sequence[str] = (),
+    auto_skills_dir: Path | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     from evals.coding_capability import suite as harness
+    from evals.deepswe import skill_eval as _skill_eval
+
+    skills_before = _skill_eval.auto_skill_names(auto_skills_dir) if auto_skills_dir else []
 
     # The skill-eval reuse pass must not overwrite the baseline's artifacts.
     suffix = f"-{attempt_label}" if attempt_label else ""
@@ -1181,14 +1193,24 @@ async def _run_task(
             await asyncio.sleep(5.0)
 
         if experience_extraction:
-            # L1-only special handling: the eval harness forces the product's
-            # skill-review pass after the run, independent of the product's
-            # plan-completion hook. Product code is not modified.
+            # The eval harness forces the product's skill-review pass after the
+            # run, independent of the product's plan-completion hook.
             from evals.shared.eval_session import force_experience_extraction
 
             result["experience_extraction"].update(await force_experience_extraction(session_id))
             result["experience_extraction"]["forced"] = True
             result["experience_extraction"]["attempted"] = True
+        skills_after = _skill_eval.auto_skill_names(auto_skills_dir) if auto_skills_dir else []
+        result["diagnostics"] = diagnostics.analyze(
+            session_id,
+            cache_health=result.get("cache_health"),
+            exploration_result=result.get("exploration"),
+            extraction=result.get("experience_extraction"),
+            orchestration_gate=result.get("orchestration_gate"),
+            continuations=int(result.get("continuations") or 0),
+            skills_before=skills_before,
+            skills_after=skills_after,
+        )
 
         patch = _agent_patch(host_workdir, task.base_commit)
         patch_path = results_dir / f"patch-{task.task_id}{suffix}.patch"
@@ -1289,6 +1311,7 @@ async def _run_skill_eval(
         gold_checked=gold_checked,
         experience_extraction=experience_extraction,
         attempt_label="",
+        auto_skills_dir=auto_skills_dir,
     )
     extraction = baseline.get("experience_extraction") or {}
     produced_paths = list(extraction.get("produced_paths") or [])
@@ -1312,6 +1335,7 @@ async def _run_skill_eval(
             experience_extraction=False,
             attempt_label="reuse",
             skills_extra=tuple(names),
+            auto_skills_dir=auto_skills_dir,
         )
         reuse_metrics = se.attempt_metrics(reuse_row, db_path)
         reuse_delta = se.delta(baseline_metrics, reuse_metrics)

@@ -13,7 +13,7 @@ from typing import Any
 
 from loguru import logger
 
-__all__ = ["record_trajectory_event"]
+__all__ = ["record_experience_event", "record_gate_event", "record_trajectory_event"]
 
 
 def record_trajectory_event(session_id: str, kind: str, payload: dict[str, Any]) -> None:
@@ -31,3 +31,49 @@ def record_trajectory_event(session_id: str, kind: str, payload: dict[str, Any])
             kind,
             exc_info=True,
         )
+
+
+def _clip(value: Any, limit: int = 500) -> Any:
+    """Bound one payload value (strings clipped; containers JSON-rendered)."""
+    if isinstance(value, str):
+        return value if len(value) <= limit else value[: limit - 1] + "…"
+    if isinstance(value, (int, float, bool)) or value is None:
+        return value
+    text = str(value)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def record_gate_event(
+    session_id: str,
+    gate: str,
+    passed: bool,
+    reason: str = "",
+    **detail: Any,
+) -> None:
+    """Record one gate outcome (attempt/pass/fail + reason) for eval diagnostics."""
+    payload: dict[str, Any] = {
+        "gate": str(gate or ""),
+        "passed": bool(passed),
+        "reason": _clip(reason),
+    }
+    payload.update({str(key): _clip(value) for key, value in detail.items()})
+    record_trajectory_event(session_id, "gate", payload)
+
+
+def record_experience_event(
+    session_id: str,
+    system: str,
+    action: str,
+    ok: bool,
+    reason: str = "",
+    **detail: Any,
+) -> None:
+    """Record one experience-reuse outcome (PTC compile/prefill, LDW replay)."""
+    payload: dict[str, Any] = {
+        "system": str(system or ""),
+        "action": str(action or ""),
+        "ok": bool(ok),
+        "reason": _clip(reason),
+    }
+    payload.update({str(key): _clip(value) for key, value in detail.items()})
+    record_trajectory_event(session_id, "experience", payload)

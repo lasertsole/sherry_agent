@@ -55,3 +55,28 @@ def test_sandbox_defaults_to_a_per_run_skills_tree(tmp_path: Path) -> None:
 
     assert sandbox.skills_dir == tmp_path / "results" / "sandbox" / "skills"
     assert sandbox.auto_skills_dir == sandbox.skills_dir / "auto"
+
+
+def test_sandbox_redirects_ldw_paths(tmp_path: Path) -> None:
+    """LDW binds SRC_DIR/PLAN_KNOWLEDGE_DIR/AUTO_SKILLS_DIR by value; never the repo."""
+    import agent.tools.ldw.replay as ldw_replay
+    import agent.tools.ldw.scripts as ldw_scripts
+
+    from evals.sandbox import EvalSandbox
+
+    original_src = ldw_replay.SRC_DIR
+    original_plans = ldw_replay.PLAN_KNOWLEDGE_DIR
+    original_auto = ldw_scripts.AUTO_SKILLS_DIR
+    sandbox = EvalSandbox(tmp_path / "results")
+    try:
+        sandbox.apply()
+
+        assert ldw_replay.SRC_DIR == sandbox.src
+        assert ldw_replay.PLAN_KNOWLEDGE_DIR == sandbox.knowledge_plans_dir
+        assert ldw_scripts.AUTO_SKILLS_DIR == sandbox.auto_skills_dir
+    finally:
+        sandbox.restore()
+
+    assert ldw_replay.SRC_DIR == original_src
+    assert ldw_replay.PLAN_KNOWLEDGE_DIR == original_plans
+    assert ldw_scripts.AUTO_SKILLS_DIR == original_auto

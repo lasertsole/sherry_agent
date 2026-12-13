@@ -174,6 +174,18 @@ class EvalSandbox:
         except ImportError:
             pass
 
+        # LDW binds SRC_DIR / AUTO_SKILLS_DIR / PLAN_KNOWLEDGE_DIR by value at
+        # import: without these patches an eval would write the REAL repo journal
+        # and skills/auto tree.
+        try:
+            ldw_replay = importlib.import_module("agent.tools.ldw.replay")
+            ldw_scripts = importlib.import_module("agent.tools.ldw.scripts")
+            self._set(ldw_replay, "SRC_DIR", self.src)
+            self._set(ldw_replay, "PLAN_KNOWLEDGE_DIR", self.knowledge_plans_dir)
+            self._set(ldw_scripts, "AUTO_SKILLS_DIR", self.auto_skills_dir)
+        except ImportError:
+            pass
+
         self.knowledge_plans_dir.mkdir(parents=True, exist_ok=True)
         knowledge_store = importlib.import_module("agent.tools.todolist.knowledge.knowledge_store")
         self._set(knowledge_store, "_KNOWLEDGE_ROOT", self.knowledge_plans_dir)

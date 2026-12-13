@@ -138,6 +138,7 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         used += 1
         remaining = cap - used
         state_register_mem.set_state(session_id, self._USED_KEY, used)
+        self._observe_model_call(session_id, used, cap)
         logger.debug(
             "session_id {} consume {} times, {} remaining before halt", session_id, used, remaining
         )
@@ -148,6 +149,18 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
             remaining,
         )
         return True
+
+    @staticmethod
+    def _observe_model_call(session_id: str, used: int, cap: int) -> None:
+        """Notify the optional per-process model-call observer (fail-open)."""
+        try:
+            from runtime import hooks
+
+            observe = hooks.resolve(hooks.MODEL_CALL_OBSERVED)
+            if observe is not None:
+                observe(session_id, used, cap)
+        except Exception:  # noqa: BLE001 - observation must not break the budget
+            logger.debug("IterationBudget: model-call observation failed", exc_info=True)
 
     def _remaining(self, session_id: str) -> int:
         cap = self._turn_cap(session_id)

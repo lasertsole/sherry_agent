@@ -582,10 +582,20 @@ async def taskflow_finish(
     failure_limit = int(TASKFLOW_INFRA["finish_failure_limit"])
     protocol_limit = int(TASKFLOW_INFRA["finish_protocol_violation_limit"])
 
-    async def _reject(message: str) -> str:
+    async def _reject(message: str, *, gate: str = "taskflow_finish") -> str:
         """Count one real finish failure; auto-fail at the independent limit."""
         count = int(state.get("consecutive_failures") or 0) + 1
         state["consecutive_failures"] = count
+        from agent.trajectory_events import record_gate_event
+
+        record_gate_event(
+            session_id,
+            gate,
+            False,
+            message,
+            flow_id=flow_id,
+            consecutive_failures=count,
+        )
         if failure_limit > 0 and count >= failure_limit:
             return await _auto_fail_finish(
                 flow_id,
@@ -633,6 +643,17 @@ async def taskflow_finish(
             error = await _persist_finish_state(flow_id, revision, session_id, state)
             if error is not None:
                 return error
+            from agent.trajectory_events import record_gate_event
+
+            record_gate_event(
+                session_id,
+                "dag_completeness",
+                False,
+                f"{len(undispatched)} step(s) have not started (protocol violation "
+                f"{streak}/{protocol_limit or '∞'})",
+                flow_id=flow_id,
+                protocol_violation_streak=streak,
+            )
             return (
                 f"Error: Cannot finish: {len(undispatched)} step(s) have not started: "
                 f"{[step.get('step_id') for step in undispatched]}. Dispatch them first "
@@ -654,7 +675,8 @@ async def taskflow_finish(
             )
         return await _reject(
             f"Error: Cannot finish: {len(pending)} step(s) not done/blocked: "
-            f"{[step.get('step_id') for step in pending]}"
+            f"{[step.get('step_id') for step in pending]}",
+            gate="dag_completeness",
         )
 
     # ``unresolved_steps`` — an unresolved step (blocked / failed / skipped /
@@ -675,12 +697,14 @@ async def taskflow_finish(
         ]
         return await _reject(
             f"Error: Cannot finish: {len(failed)} step(s) unresolved: {details}. "
-            "Resume, retry or cancel them, or cancel the flow."
+            "Resume, retry or cancel them, or cancel the flow.",
+            gate="unresolved_steps",
         )
     if blocked:
         return await _reject(
             f"Error: Cannot finish: {len(blocked)} step(s) are blocked: "
-            f"{[step.get('block_reason', 'unknown') for step in blocked]}"
+            f"{[step.get('block_reason', 'unknown') for step in blocked]}",
+            gate="unresolved_steps",
         )
 
     # ``evidence_reconciliation`` — the two-phase gate. Phase 1 reconciles the
@@ -693,7 +717,7 @@ async def taskflow_finish(
     else:
         state.pop("evidence_unavailable", None)
     if evidence_outcome.error is not None:
-        return await _reject(evidence_outcome.error)
+        return await _reject(evidence_outcome.error, gate="evidence_reconciliation")
     if summary:
         state["summary"] = summary
 
@@ -716,6 +740,9 @@ async def taskflow_finish(
 
     await notify_flow_todos_completed(session_id, flow_id)
     await push_taskflow_progress(session_id)
+    from agent.trajectory_events import record_gate_event
+
+    record_gate_event(session_id, "taskflow_finish", True, "finished", flow_id=flow_id)
     return (
         f"TaskFlow finished: flow_id={flow_id}, revision={updated['expected_revision']}, "
         f"status={updated['status']}"

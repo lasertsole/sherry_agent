@@ -147,6 +147,21 @@ def compute_verify_checks(session_id: str, todos: list[dict]) -> dict[str, Any]:
         "evidence_rows": len(rows),
     }
     result["summary"] = format_verify_checks_for_prompt(result)
+    try:
+        from agent.trajectory_events import record_gate_event
+
+        record_gate_event(
+            session_id,
+            "verify_phase1",
+            not result["hard_failures"],
+            result["hard_failures"][0] if result["hard_failures"] else "phase 1 clean",
+            hard_failures=len(result["hard_failures"]),
+            unverified=len(result["unverified"]),
+            claims=len(result["claims"]),
+            evidence_rows=result["evidence_rows"],
+        )
+    except Exception:  # noqa: BLE001 - telemetry only
+        logger.debug("VERIFY Phase 1: gate event failed", exc_info=True)
     return result
 
 
@@ -320,13 +335,33 @@ async def _fork_verify_todos(
         raw = str(result.result_text or "").strip()
     except Exception as exc:  # noqa: BLE001 - fail-open boundary of Phase 2
         logger.warning("VERIFY todo fork failed (fail-open): {}", exc)
+        from agent.trajectory_events import record_gate_event
+
+        record_gate_event(
+            session_id,
+            "verify_phase2",
+            True,
+            f"fork error (fail-open): {exc}",
+            fail_open=True,
+        )
         return {
             "verdict": "PASS",
             "failed": [],
             "reason": f"fork error (fail-open): {exc}",
         }
 
-    return _parse_verify_verdict(raw)
+    verdict = _parse_verify_verdict(raw)
+    from agent.trajectory_events import record_gate_event
+
+    record_gate_event(
+        session_id,
+        "verify_phase2",
+        verdict.get("verdict") == "PASS",
+        str(verdict.get("reason") or ""),
+        failed_todos=len(verdict.get("failed") or []),
+        changed_paths=len(changed_paths),
+    )
+    return verdict
 
 
 async def maybe_force_verification(
@@ -341,6 +376,17 @@ async def maybe_force_verification(
     main-agent self-verification directive remains in force.
     """
     if phase1.get("hard_failures"):
+        try:
+            from agent.trajectory_events import record_gate_event
+
+            record_gate_event(
+                session_id,
+                "verify_phase2",
+                False,
+                "Phase 1 hard failure (fork skipped)",
+            )
+        except Exception:  # noqa: BLE001 - telemetry only
+            logger.debug("VERIFY Phase 2: gate event failed", exc_info=True)
         return {
             "verdict": "FAIL",
             "failed": [],

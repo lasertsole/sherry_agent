@@ -153,17 +153,29 @@ async def _compile_ptc_scripts(
     from agent.tools.ptc.scripts import script_filename
     from runtime.session.extraction import flow_extraction_enabled
 
+    def _event(action: str, ok: bool, reason: str, **detail: Any) -> None:
+        try:
+            from agent.trajectory_events import record_experience_event
+
+            record_experience_event(session_id, "ptc", action, ok, reason, **detail)
+        except Exception:  # noqa: BLE001 - telemetry only
+            logger.debug("PTC compile: event failed", exc_info=True)
+
     if not flow_extraction_enabled(session_id):
+        _event("compile", False, "flow_extraction_disabled")
         logger.debug("PTC compile: flow extraction is disabled for {}", session_id or "<global>")
         return
     if not PTC["ptc_prefill_enabled"]:
+        _event("compile", False, "ptc_prefill_disabled")
         return
     plan_key = str(context.get("plan_key") or "").strip()
     if not plan_key:
+        _event("compile", False, "no_plan_key")
         logger.debug("PTC compile: no plan_key, skipping")
         return
     owning = _owning_skill_after_review(before, after, review_text)
     if owning is None:
+        _event("compile", False, "no_changed_skill")
         logger.debug("PTC compile: no changed SKILL.md, skipping")
         return
     skill_name, skill_excerpt = owning
@@ -199,6 +211,7 @@ async def _compile_ptc_scripts(
             if step_id and str(step.get("tool") or "").strip():
                 groups.setdefault(step_id, []).append(step)
         if not groups:
+            _event("compile", False, "no_success_steps")
             logger.debug("PTC compile: no success_steps (handoff or trajectory), skipping")
             return
 
@@ -219,6 +232,7 @@ async def _compile_ptc_scripts(
         if path.parent.name == skill_name
     ]
     if len(same_name) > 1:
+        _event("compile", False, "ambiguous_owning_skill", skill=skill_name)
         logger.warning(
             "PTC compile: owning skill name {!r} is ambiguous ({}); skipping",
             skill_name,
@@ -229,9 +243,11 @@ async def _compile_ptc_scripts(
     for step_id, steps in sorted(groups.items()):
         filename = script_filename(plan_key, step_id)
         if filename is None:
+            _event("compile", False, "unsafe_step_id", step_id=step_id, plan_key=plan_key)
             logger.debug("PTC compile: unsafe step id {!r}, skipping", step_id)
             continue
         if await _step_evidence_hits_blocker(steps, session_id):
+            _event("compile", False, "high_risk_evidence", step_id=step_id, plan_key=plan_key)
             logger.info(
                 "PTC compile: step {} evidence matches a high-risk keyword; skipping", step_id
             )
@@ -242,6 +258,7 @@ async def _compile_ptc_scripts(
             if str(step.get("tool") or "").strip() in allowed_ptc
         }
         if not allowed:
+            _event("compile", False, "no_allowed_tool", step_id=step_id, plan_key=plan_key)
             logger.debug("PTC compile: step {} has no PTC-allowed tool, skipping", step_id)
             continue
         flow_id = next(
@@ -262,9 +279,18 @@ async def _compile_ptc_scripts(
                 allowed_tools=allowed,
             )
         if not code:
+            _event("compile", False, "compile_failed", step_id=step_id, plan_key=plan_key)
             continue
         result = _write_file(skill_name, f"scripts/{filename}", code)
         if not result.get("success"):
+            _event(
+                "compile",
+                False,
+                str(result.get("error") or "write_failed"),
+                step_id=step_id,
+                plan_key=plan_key,
+                skill=skill_name,
+            )
             logger.warning(
                 "PTC compile: cannot write {} into {}: {}",
                 filename,
@@ -272,4 +298,13 @@ async def _compile_ptc_scripts(
                 result.get("error"),
             )
         else:
+            _event(
+                "compile",
+                True,
+                "compiled",
+                step_id=step_id,
+                plan_key=plan_key,
+                skill=skill_name,
+                script=f"scripts/{filename}",
+            )
             logger.info("PTC compile: wrote {}/scripts/{}", skill_name, filename)

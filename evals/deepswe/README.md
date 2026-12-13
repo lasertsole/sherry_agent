@@ -113,6 +113,18 @@ The agent runs for real, so the harness states its rules and then verifies them:
   calls are classified per command segment (edit > verification > exploration >
   other). `source: "trajectory_main_only"` + `partial: true` means the observer
   was unavailable and only the main session's trajectory could be read.
+- `diagnostics` is the consolidated per-task report: `turns` (main/subagent model
+  calls from the IterationBudget observer, continuations, tool calls), `tools`
+  (the exploration classification), `search` (rg / non-pipe grep / pipe grep /
+  `search_files` / grep nudges / rg share), `gates` (orchestration counters +
+  every `gate` trajectory event with attempts/passed/failed and reasons +
+  completion-judge verdicts from the registry), and `experience` (skills
+  available/loaded/produced + outcome; PTC compile/prefill events; LDW replay
+  events with `disabled`/`below_min_replays`/`ok`/`degraded` status). Gate and
+  experience events are emitted by the product through
+  `record_gate_event`/`record_experience_event` and captured even outside a turn
+  scope by the eval event ledger. `limits` names what could not be observed
+  (PTC disabled, LDW threshold not reached, no ledger).
 - Prompt-cache health is a standing per-task metric (`cache_health`). It reads
   the sandbox MesMemory store and separates *dilution* (a large appended block
   lowered `cache_read/input` while the cached prefix stayed intact) from

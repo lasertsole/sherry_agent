@@ -170,6 +170,8 @@ async def _try_ptc_prefill(
         exit_code = int(result.get("exit_code") or 0)
     except (TypeError, ValueError):
         exit_code = -1
+    from agent.trajectory_events import record_experience_event
+
     success = (
         result.get("status") == "ok"
         and exit_code == 0
@@ -177,6 +179,7 @@ async def _try_ptc_prefill(
         and bool(calls_log)
         and all(isinstance(call, dict) and call.get("ok") is True for call in calls_log)
     )
+    schema_miss = False
     if success and output_schema:
         from ..swarm.collector import validate_structured_output
 
@@ -187,6 +190,7 @@ async def _try_ptc_prefill(
         except Exception as exc:  # noqa: BLE001 - schema parsing is fail-open
             valid, error = False, f"{type(exc).__name__}: {exc}"
         if not valid:
+            schema_miss = True
             logger.info("PTC prefill schema miss for run {}: {}", run.run_id, error)
             success = False
             calls_log = [
@@ -199,6 +203,17 @@ async def _try_ptc_prefill(
                 },
             ]
     if not success:
+        record_experience_event(
+            run.child_session_key,
+            "ptc",
+            "prefill",
+            False,
+            f"status={result.get('status')} exit={result.get('exit_code')} calls={len(calls_log)}",
+            run_id=run.run_id,
+            plan_key=identity.key,
+            script=str(path),
+            schema_miss=schema_miss,
+        )
         # All tool calls may have succeeded while the script still ended in a
         # non-ok status (empty stdout, timeout, budget, …). Give React one
         # synthetic failed entry so the progress names the real stop point.
@@ -223,6 +238,16 @@ async def _try_ptc_prefill(
         )
         return None, _render_ptc_progress(calls_log)
 
+    record_experience_event(
+        run.child_session_key,
+        "ptc",
+        "prefill",
+        True,
+        f"calls={len(calls_log)}",
+        run_id=run.run_id,
+        plan_key=identity.key,
+        script=str(path),
+    )
     logger.info(
         "PTC prefill succeeded for run {} via {} (calls={})",
         run.run_id,

@@ -347,7 +347,17 @@ async def replay_plan(
     the normal TaskFlow path. A missing script is compiled from the current
     TaskFlow DAG when possible, then retried once.
     """
+
+    def _event(action: str, ok: bool, reason: str, **detail: Any) -> None:
+        try:
+            from agent.trajectory_events import record_experience_event
+
+            record_experience_event(session_id, "ldw", action, ok, reason, **detail)
+        except Exception:  # noqa: BLE001 - telemetry only
+            logger.debug("LDW replay: event failed", exc_info=True)
+
     if not LDW["enabled"]:
+        _event("replay", False, "disabled")
         return {"status": "disabled", "plan_key": plan_key}
     sid = normalize_session_key(session_id)
     identity = resolve_session_plan_identity(sid)
@@ -357,11 +367,20 @@ async def replay_plan(
     if not plan_key:
         plan_key = identity.key if identity else ""
     if not plan_key:
+        _event("replay", False, "no_plan")
         return {"status": "no_plan", "plan_key": ""}
 
     async with _lock(plan_key):
         count = _increment_replay_count(plan_key)
         if not force and count < int(LDW["min_replays"]):
+            _event(
+                "replay",
+                False,
+                "below_min_replays",
+                plan_key=plan_key,
+                replay_count=count,
+                min_replays=int(LDW["min_replays"]),
+            )
             return {
                 "status": "taskflow",
                 "plan_key": plan_key,
@@ -377,6 +396,13 @@ async def replay_plan(
             from runtime.session.extraction import flow_extraction_enabled
 
             if not flow_extraction_enabled(sid):
+                _event(
+                    "replay",
+                    False,
+                    "flow_extraction_disabled",
+                    plan_key=plan_key,
+                    replay_count=count,
+                )
                 return {
                     "status": "flow_extraction_disabled",
                     "plan_key": plan_key,
@@ -385,17 +411,21 @@ async def replay_plan(
             items = resolve_plan_knowledge(sid, flow_id=flow_id)
             knowledge = next((item for item in items if item.get("plan_key") == plan_key), None)
             if knowledge is None:
+                _event("replay", False, "no_workflow", plan_key=plan_key, replay_count=count)
                 return {"status": "no_workflow", "plan_key": plan_key, "replay_count": count}
             try:
                 meta = compile_plan_to_workflow(knowledge)
             except ValueError as exc:
+                _event("compile", False, str(exc), plan_key=plan_key)
                 return {"status": "no_workflow", "plan_key": plan_key, "error": str(exc)}
             write_ldw_script(plan_key, meta)
+            _event("compile", True, "compiled_on_miss", plan_key=plan_key)
             meta = load_ldw_script(plan_key) or meta
         try:
             outcome = await _run_ldw(plan_key, meta, sid, variant_input)
         except Exception as exc:  # noqa: BLE001 - replay is fail-open
             logger.exception("LDW replay failed for {}", plan_key)
+            _event("replay", False, f"error: {exc}", plan_key=plan_key, replay_count=count)
             return {"status": "error", "plan_key": plan_key, "error": str(exc)}
         outcome["replay_count"] = count
         if outcome.get("status") == "partial" and "degraded" not in outcome and degrade is not None:
@@ -404,4 +434,16 @@ async def replay_plan(
             except Exception as exc:  # noqa: BLE001
                 logger.exception("LDW degradation failed for {}", plan_key)
                 outcome["degrade_error"] = str(exc)
+        degraded = outcome.get("degraded") or {}
+        _event(
+            "replay",
+            outcome.get("status") in {"ok", "degraded"},
+            str(outcome.get("status") or ""),
+            plan_key=plan_key,
+            replay_count=count,
+            failed_steps=len(outcome.get("failed_steps") or []),
+            degraded=bool(degraded),
+            repaired=bool(degraded.get("repaired")),
+            degrade_error=str(outcome.get("degrade_error") or ""),
+        )
         return outcome

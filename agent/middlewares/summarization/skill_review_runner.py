@@ -497,6 +497,25 @@ async def _run_skill_review(session_id: str) -> None:
                 after,
                 _extract_no_op_reason(text),
             )
+            try:
+                from agent.trajectory_events import record_gate_event
+
+                record_gate_event(
+                    session_id,
+                    "skill_review_judge",
+                    judgement.passed,
+                    judgement.feedback,
+                    attempt=attempt,
+                    attempts=attempts,
+                    verdict=judgement.verdict,
+                    grounded_in_run=judgement.grounded_in_run,
+                    reusable=judgement.reusable,
+                    trigger_quality=judgement.trigger_quality,
+                    quality=judgement.quality,
+                    scope_valid=judgement.scope_valid,
+                )
+            except Exception:  # noqa: BLE001 - telemetry only
+                logger.debug("skill-review: judge event failed", exc_info=True)
             logger.info(
                 "skill-review attempt {}/{}: pass={} verdict={} grounded={} "
                 "reusable={} trigger={} quality={} scope_valid={} changed={} reason={}",

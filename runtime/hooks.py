@@ -129,6 +129,7 @@ __all__ = [
     "SCAN_SKILL",
     "TRAJECTORY_EVENT_PUSH",
     "TOOL_CALL_OBSERVED",
+    "MODEL_CALL_OBSERVED",
     "WS_ACTIVE_TASKS",
     "WS_PUSH",
     "clear",
@@ -157,6 +158,12 @@ TRAJECTORY_EVENT_PUSH = "trajectory_event_push"
 #: no behaviour change. The observer must never raise; SafeToolNode is
 #: fail-open around it.
 TOOL_CALL_OBSERVED = "tool_call_observed"
+
+#: ``(session_id, used, cap) -> None``: observe ONE model call at the
+#: IterationBudget chokepoint (main, descendants, forks all charge here).
+#: Registered by eval harnesses that need per-agent turn counts; missing hook
+#: -> no-op. Fail-open around the call.
+MODEL_CALL_OBSERVED = "model_call_observed"
 
 _registry: dict[str, Callable[..., Any]] = {}
 
