@@ -15,6 +15,7 @@ import type { UploadMediaKind } from './upload';
 import {
   CHUNK_SIZE,
   MAX_CONCURRENT_FILES,
+  resumeUpload,
   runPool,
   uploadChunked,
   type FileUploadProgress,
@@ -71,6 +72,30 @@ export async function uploadWithCache(
       }
     } catch {
       // Cache read is an optimisation; a broken IndexedDB must not block sending.
+    }
+  }
+
+  // Resume a previously interrupted upload for the SAME bytes when the row
+  // still carries an upload_id (a reload/network loss left it 'uploading').
+  // A failed resume falls through to a fresh upload: the server may have
+  // expired the session.
+  if (hash && cachedRow?.status === 'uploading' && cachedRow.upload_id) {
+    try {
+      const url = await resumeUpload(cachedRow.upload_id, bytes, kind, contentType, onProgress);
+      if (cachedRow.id !== undefined) {
+        try {
+          await db.uploadCache.update(cachedRow.id, {
+            url,
+            status: 'completed',
+            created_at: Date.now()
+          });
+        } catch {
+          // fail-open: the upload succeeded, the journal is an optimisation
+        }
+      }
+      return url;
+    } catch {
+      // Fall through to a fresh begin; the old session is unusable.
     }
   }
 

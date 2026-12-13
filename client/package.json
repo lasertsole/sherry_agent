@@ -22,7 +22,8 @@
     "test:e2e:packaged:list": "node e2e/packaged/run.mjs --list",
     "test:e2e:packaged:mock": "python3 e2e/packaged/mock_llm.py --selftest",
     "dpdm": "dpdm 'app/**/*.{ts,mjs}' --circular --exit-code circular:1 --no-progress",
-    "build:desktop": "nuxt generate"
+    "build:desktop": "nuxt generate",
+    "test:recovery": "vitest run --config vitest.recovery.config.ts"
   },
   "dependencies": {
     "@antv/g2": "^5.4.8",

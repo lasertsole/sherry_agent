@@ -547,3 +547,56 @@ describe('postAgentStream', () => {
     expect(ws.sent.some(s => JSON.parse(s).type === 'stop')).toBe(true);
   });
 });
+
+// ── recovery matrix: history cache fail-open ────────────────────────────────
+import { cover as coverRecovery } from './helpers/recovery-coverage';
+
+describe('recovery: history cache is best-effort', () => {
+  const row = {
+    id: 1,
+    turn_num: 1,
+    session_id: 's1',
+    role: 'human',
+    content: 'hi',
+    timestamp: null,
+    tool_call_id: null,
+    tool_calls: null,
+    tool_status: null,
+    tool_name: null,
+    finish_reason: null,
+    reasoning: null,
+    reasoning_content: null,
+    images: null,
+    audios: null,
+    videos: null
+  } as unknown as CachedMessage;
+
+  it('falls back to the server when the cache read rejects', async () => {
+    stubFetchApi([row]);
+    mockDb.readCachedMessages.mockRejectedValueOnce(new Error('blocked'));
+    mockDb.cachedMaxTurnNum.mockRejectedValueOnce(new Error('blocked'));
+
+    const page = await get_history_by_turn_page('s1');
+
+    expect(page).toEqual([row]);
+    coverRecovery('frontend.db.history_cache_read_fail_open', {
+      layer: 'frontend',
+      fault: 'Dexie cache read rejects (blocked/quota/corrupt)',
+      expected: 'history still resolves from the server'
+    });
+  });
+
+  it('keeps freshly fetched rows when the cache write rejects', async () => {
+    stubFetchApi([row]);
+    mockDb.cacheMessages.mockRejectedValueOnce(new Error('quota exceeded'));
+
+    const page = await get_history_by_turn_page('s1');
+
+    expect(page).toEqual([row]);
+    coverRecovery('frontend.db.history_cache_write_fail_open', {
+      layer: 'frontend',
+      fault: 'Dexie cache write rejects after a successful fetch',
+      expected: 'return the fetched rows instead of only the empty cache'
+    });
+  });
+});

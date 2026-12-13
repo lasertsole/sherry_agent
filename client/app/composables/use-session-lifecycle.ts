@@ -176,7 +176,14 @@ export function useSessionLifecycle(chatMessages: Ref<MessageItem[]>) {
     // draft rows naturally appear after committed messages in same turn (see sorting at end), won't float before committed turns like old negative turn scheme.
     // And exact match with server/local collection by (session, turn, role, content) — if same logical message is already persisted (serverRowFor hit)
     // or already exists in local collection, skip this draft row to avoid duplicate rendering of drafts and real-time messages in same turn.
-    const drafts = await readDraftTurns(sessionId);
+    let drafts: Awaited<ReturnType<typeof readDraftTurns>> = [];
+    try {
+      drafts = await readDraftTurns(sessionId);
+    } catch (e) {
+      // Draft hydration is best-effort: a blocked/corrupt IndexedDB must not
+      // prevent the committed history from rendering.
+      logUtil.e('[session] draft hydration read failed:', sessionId, e);
+    }
     //
     // Draft 'Stale Turn' Judgment: If same turn_num already has 'server-persisted positive id row' in merged collection,
     // and contains a final AI result not in streaming (role=ai) — then this turn has been successfully persisted by server,

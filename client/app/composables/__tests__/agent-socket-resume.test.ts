@@ -213,3 +213,85 @@ describe('agent socket stream resume', () => {
     await expect(promise).rejects.toThrow();
   });
 });
+
+// ── recovery matrix: send-before-open + auth close ──────────────────────────
+import { cover as coverRecovery } from './helpers/recovery-coverage';
+
+describe('recovery: agent socket connection edges', () => {
+  it('queues a send issued while CONNECTING and flushes it once on open', () => {
+    const socket = acquireAgentSocket('s1');
+    const ws = FakeWebSocket.instances[0]!;
+    socket.send(generation('m-before-open'));
+    expect(ws.sent).toHaveLength(0);
+
+    ws.open();
+
+    expect(ws.sent).toHaveLength(1);
+    coverRecovery('frontend.ws.send_while_connecting', {
+      layer: 'frontend',
+      fault: 'send() before the WebSocket reaches OPEN',
+      expected: 'exactly one frame is sent after open'
+    });
+  });
+
+  it('stops reconnecting and announces session loss on an auth close', () => {
+    const lost: unknown[] = [];
+    const listener = (payload: unknown) => lost.push(payload);
+    on('auth:session-lost', listener);
+    try {
+      acquireAgentSocket('s1');
+      const ws = FakeWebSocket.instances[0]!;
+      ws.readyState = FakeWebSocket.CLOSED;
+      ws.onclose?.({ code: 4401 });
+
+      vi.advanceTimersByTime(60_000);
+      expect(FakeWebSocket.instances).toHaveLength(1);
+      expect(lost).toHaveLength(1);
+      coverRecovery('frontend.ws.auth_close_no_reconnect', {
+        layer: 'frontend',
+        fault: 'WebSocket closed with an auth/policy code (4401/4403/1008)',
+        expected: 'emit auth:session-lost and do not reconnect'
+      });
+    } finally {
+      off('auth:session-lost', listener);
+    }
+  });
+
+  it('schedules a reconnect when the WebSocket constructor throws', () => {
+    let constructions = 0;
+    class ThrowingWebSocket {
+      constructor() {
+        constructions += 1;
+        throw new Error('WebSocket is not available');
+      }
+    }
+    vi.stubGlobal('WebSocket', ThrowingWebSocket);
+
+    expect(() => acquireAgentSocket('s1')).not.toThrow();
+    expect(constructions).toBe(1);
+
+    // The failure is treated as a connection loss, so the fallback timer retries.
+    vi.advanceTimersByTime(5000);
+    expect(constructions).toBeGreaterThan(1);
+    coverRecovery('frontend.ws.constructor_failure_reconnect', {
+      layer: 'frontend',
+      fault: 'new WebSocket() throws (blocked / no network stack)',
+      expected: 'no throw to the caller; the reconnect timer retries'
+    });
+  });
+
+  it('schedules a reconnect on ws.onerror', () => {
+    acquireAgentSocket('s1');
+    const ws = FakeWebSocket.instances[0]!;
+    ws.onerror?.({});
+
+    vi.advanceTimersByTime(5000);
+
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    coverRecovery('frontend.ws.onerror_reconnect', {
+      layer: 'frontend',
+      fault: 'WebSocket error event before close',
+      expected: 'a fresh socket is created by the backoff timer'
+    });
+  });
+});

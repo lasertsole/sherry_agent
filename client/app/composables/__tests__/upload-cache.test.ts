@@ -90,3 +90,64 @@ describe('uploadWithCache', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
+
+// ── recovery matrix: upload cache + resume ──────────────────────────────────
+import { cover as coverRecovery } from './helpers/recovery-coverage';
+
+describe('recovery: upload cache is best-effort and resumable', () => {
+  it('uploads despite a broken IndexedDB cache', async () => {
+    vi.spyOn(db.uploadCache, 'where').mockImplementation(() => {
+      throw new Error('blocked');
+    });
+    vi.spyOn(db.uploadCache, 'add').mockRejectedValue(new Error('quota exceeded'));
+    vi.spyOn(db.uploadCache, 'update').mockRejectedValue(new Error('quota exceeded'));
+    const fetchMock = vi.fn().mockResolvedValue(okResponse({ success: true, url: 'http://x/i.png' }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const url = await uploadWithCache(new TextEncoder().encode('bytes'), 'image', 's1', 'image/png');
+
+    expect(url).toBe('http://x/i.png');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    coverRecovery('frontend.upload.cache_fail_open', {
+      layer: 'frontend',
+      fault: 'every Dexie upload-cache operation rejects',
+      expected: 'the upload still succeeds with one network attempt'
+    });
+  });
+
+  it('resumes an interrupted upload recorded in the cache', async () => {
+    const bytes = new TextEncoder().encode('resume me');
+    const hash = await sha256Hex(bytes);
+    await db.uploadCache.add({
+      sha256: hash,
+      url: '',
+      session_id: 's1',
+      created_at: Date.now(),
+      file_name: 'i.png',
+      total_chunks: 1,
+      upload_id: 'u1',
+      status: 'uploading'
+    } as never);
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/upload/status')) {
+        return okResponse({ ok: true, received_chunks: 1, total_chunks: 1 });
+      }
+      if (url.includes('/upload/complete')) {
+        return okResponse({ ok: true, url: 'http://x/resumed.png' });
+      }
+      throw new Error(`unexpected ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const url = await uploadWithCache(bytes, 'image', 's1', 'image/png');
+
+    expect(url).toBe('http://x/resumed.png');
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/upload/status'))).toBe(true);
+    coverRecovery('frontend.upload.resume_after_reload', {
+      layer: 'frontend',
+      fault: 'reload left an upload row in status=uploading with an upload_id',
+      expected: 'resume from /upload/status instead of beginning a new upload'
+    });
+  });
+});

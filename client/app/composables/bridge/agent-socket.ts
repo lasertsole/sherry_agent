@@ -381,6 +381,13 @@ class SessionAgentSocket implements AgentSocket {
     ws.onclose = (event: CloseEvent) => {
       if (this.socket !== ws) return;
       logUtil.e('[agent-socket] WebSocket closed (code=' + event.code + '), attempt=' + this.attempt);
+      // Auth/policy refusals are terminal: reconnecting only produces the same
+      // refusal and hides the real cause (the session/token is gone).
+      if (event.code === 4401 || event.code === 4403 || event.code === 1008) {
+        emit('auth:session-lost', undefined);
+        this.dispose();
+        return;
+      }
       this.handleConnectionLoss();
     };
   }

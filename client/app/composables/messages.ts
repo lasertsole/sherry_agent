@@ -128,12 +128,24 @@ async function fetchHistoryPage(
   turn_page_num: number,
   includeActiveTurn: boolean
 ): Promise<HistoryPageResult> {
-  const cached = await readCachedMessages(session_id);
+  // A blocked/corrupt/quota-exceeded IndexedDB must not make the session
+  // unopenable: cache reads are an optimisation, the server is authoritative.
+  let cached: CachedMessage[] = [];
+  try {
+    cached = await readCachedMessages(session_id);
+  } catch (e) {
+    logUtil.e('[messages] cache read failed, using server only:', session_id, e);
+  }
   // Use the max turn_num of the existing local cache as min_turn_num,
   // requesting from the server only the newer turns missing from the cache;
   // but the caller-provided min_turn_num takes precedence (usable to override the cache max,
   // e.g. to load earlier history or a specified range).
-  const cachedMinTurn = await cachedMaxTurnNum(session_id);
+  let cachedMinTurn = 0;
+  try {
+    cachedMinTurn = await cachedMaxTurnNum(session_id);
+  } catch (e) {
+    logUtil.e('[messages] cached max turn read failed, starting from the server:', session_id, e);
+  }
   // The server requires min_turn_num >= 1; when the cache is empty (no max turn), use the
   // caller-provided value, but still clamp it to >= 1 (0 would be rejected by the server's
   // Pydantic validation).
@@ -171,8 +183,13 @@ async function fetchHistoryPage(
       fetched = res.data || [];
     }
 
-    // Write to the cache (bulkPut deduplicates by the id primary key)
-    await cacheMessages(fetched);
+    // Write to the cache (bulkPut deduplicates by the id primary key). A
+    // failing write (quota/corrupt DB) must not discard the rows just fetched.
+    try {
+      await cacheMessages(fetched);
+    } catch (e) {
+      logUtil.e('[messages] cache write failed, returning server rows anyway:', session_id, e);
+    }
 
     return { messages: mergeDedup(cached, fetched), activeTurn };
   } catch (e) {

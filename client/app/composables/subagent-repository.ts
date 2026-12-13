@@ -135,7 +135,13 @@ export function fetchSessionRuns(sessionId: string): Promise<SubagentRun[]> {
  */
 export async function getExistingSessionIds(): Promise<Set<string>> {
   const sessions = await getSessionList();
-  const placeholders = await readCachedSessionMetaList();
+  let placeholders: Awaited<ReturnType<typeof readCachedSessionMetaList>>;
+  try {
+    placeholders = await readCachedSessionMetaList();
+  } catch {
+    // The cache is an optimisation; fall back to the server ids.
+    placeholders = [];
+  }
   const set = new Set<string>();
   for (const s of sessions) if (s.id) set.add(s.id);
   for (const p of placeholders) if (p.id) set.add(p.id);
