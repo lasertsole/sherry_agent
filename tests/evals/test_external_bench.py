@@ -145,6 +145,88 @@ def test_bridge_tool_replaces_terminal(monkeypatch: pytest.MonkeyPatch):
         core._tools = original
 
 
+class _PythonCapableBridge:
+    """Bridge double: reports a container interpreter and echoes exec commands."""
+
+    container = "cid"
+    host_workdir = "/tmp/eval/work"
+    container_workdir = "/tmp/eval/work"
+
+    def __init__(self, *, python: str | None = "python3") -> None:
+        self.python = python
+
+    def exec(self, command: str, *, timeout: float = 300.0) -> str:
+        if "command -v python" in command:
+            return f"PY={self.python or 'none'}\n"
+        return f"exec:{command}"
+
+    async def aexec(self, command: str, *, timeout: float = 300.0) -> str:
+        return f"aexec:{command}"
+
+
+def test_bridge_adds_a_container_python_repl(monkeypatch: pytest.MonkeyPatch):
+    """A container with Python gets a python_repl that runs THERE, not on the host."""
+    import agent.core as core
+    from agent.tools.terminal import SafeShellTool
+
+    original = core._tools
+    core._tools = [SafeShellTool()]
+    try:
+        external_bench.install_terminal_bridge(cast("Any", _PythonCapableBridge()))
+        tools = {tool.name: tool for tool in core.get_agent_tools()}
+
+        repl = tools["python_repl"]
+        assert cast("Any", repl.args_schema).__name__ == "PythonReplInput"
+        assert getattr(repl, "python_bin") == "python3"
+        metadata = repl.metadata or {}
+        assert metadata["side_effect_scope"] == "system"
+        assert "exec:python3 -c" in repl.invoke({"query": "print(1)"})
+    finally:
+        core._tools = original
+
+
+def test_bridge_removes_python_repl_when_the_container_has_none(monkeypatch: pytest.MonkeyPatch):
+    """No interpreter in the image: the host tool must not survive the swap."""
+    import agent.core as core
+    from agent.tools.terminal import SafeShellTool
+
+    original = core._tools
+    core._tools = [SafeShellTool()]
+    try:
+        external_bench.install_terminal_bridge(cast("Any", _PythonCapableBridge(python=None)))
+
+        assert "python_repl" not in [tool.name for tool in core.get_agent_tools()]
+    finally:
+        core._tools = original
+
+
+def test_child_tool_build_swaps_the_host_python_repl(monkeypatch: pytest.MonkeyPatch):
+    """Step children build their own list: a host python_repl would stay behind."""
+    from langchain_core.tools import BaseTool
+
+    import agent.tools as agent_tools
+    from agent.tools.terminal import SafeShellTool
+
+    class _HostRepl(BaseTool):
+        name: str = "python_repl"
+        description: str = "host tool"
+
+        def _run(self, query: str, **kwargs: object) -> str:
+            return "host"
+
+    monkeypatch.setattr(
+        agent_tools, "build_main_tools", lambda *args, **kwargs: [SafeShellTool(), _HostRepl()]
+    )
+    external_bench.install_terminal_bridge(cast("Any", _PythonCapableBridge()))
+
+    built = agent_tools.build_main_tools()
+    repl = next(tool for tool in built if tool.name == "python_repl")
+
+    assert not isinstance(repl, _HostRepl)
+    assert getattr(repl, "python_bin") == "python3"
+    assert cast("Any", repl.args_schema).__name__ == "PythonReplInput"
+
+
 def test_localize_instruction_maps_container_paths():
     host = Path("/tmp/eval/work")
 

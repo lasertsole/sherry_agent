@@ -48,10 +48,13 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 #: an external suite deletes its per-instance venvs).
 CACHE_ROOT = Path(os.environ.get("SHERRY_EVAL_CACHE", str(Path.home() / ".cache" / "sherry_evals")))
 
-#: Tools removed from the main agent for a container-backed arm. ``python_repl``
-#: and the background-terminal tools would execute on the HOST, not in the task
+#: Tools removed from the main agent for a container-backed arm. The
+#: background-terminal tools would execute on the HOST, not in the task
 #: container, and the web tools would hand the agent the internet the benchmark
 #: withholds. ``terminal`` is not here: it is REPLACED, not removed.
+#: ``python_repl`` stays listed so arms that never install the container bridge
+#: keep the host tool out; ``install_terminal_bridge`` adds a container-backed
+#: replacement when the image ships Python (and removes it when it does not).
 DISABLED_TOOLS = frozenset(
     {
         "python_repl",
@@ -770,12 +773,37 @@ def _resolve_terminal_timeout(requested: int | None, *, default: int, maximum: i
     return min(int(requested), maximum)
 
 
+def _container_python_binary(bridge: Any) -> str | None:
+    """``python`` / ``python3`` when the task container has an interpreter.
+
+    ``python_repl`` is disabled for container-backed arms because the product
+    tool runs the HOST interpreter; a container-backed replacement only makes
+    sense where the image ships Python (every Python-repo task does). Non-Python
+    images simply keep the tool off, exactly as before.
+    """
+    try:
+        probe = bridge.exec(
+            "command -v python >/dev/null 2>&1 && echo PY=python || "
+            "(command -v python3 >/dev/null 2>&1 && echo PY=python3 || echo PY=none)",
+            timeout=20,
+        )
+    except Exception:  # noqa: BLE001 - a probe failure means "no tool", never a crash
+        return None
+    for line in str(probe).splitlines():
+        value = line.strip()
+        if value.startswith("PY="):
+            binary = value[3:].strip()
+            return binary if binary in {"python", "python3"} else None
+    return None
+
+
 def install_terminal_bridge(bridge: DockerBridge) -> None:
     """Replace the main agent's ``terminal`` tool with the container bridge."""
     from langchain_core.tools import BaseTool
     from pydantic import ConfigDict, Field
 
     import agent.core as agent_core
+    from agent.tools.python_repl import PYTHON_REPL_TIMEOUT, PythonReplInput
     from agent.tools.terminal import (
         TERMINAL_MAX_TIMEOUT,
         TERMINAL_TIMEOUT,
@@ -825,9 +853,64 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
             del run_manager, sandbox, session_id, kwargs
             return await self.bridge.aexec(self._command(commands), timeout=self._timeout(timeout))
 
+    class DockerPythonReplTool(BaseTool):
+        """``python_repl`` whose code runs in the task container.
+
+        The product tool executes on the host with the host interpreter; in a
+        container arm that is the wrong environment (and a host-exec leak for
+        child agents). This one sends the snippet to the container's own
+        interpreter, so experiments see the task's dependencies and writes.
+        """
+
+        name: str = "python_repl"
+        # Same sentence the model has always seen (agent/tools/python_repl.py).
+        description: str = (
+            "A Python shell. Use this to execute python commands. Input should be a "
+            "valid python command. If you want to see the output of a value, you "
+            "should print it out with `print(...)`."
+        )
+        args_schema: Any = PythonReplInput
+        bridge: Any = Field(exclude=True)
+        python_bin: str = "python"
+        model_config = ConfigDict(arbitrary_types_allowed=True)
+
+        def _command(self, code: str) -> str:
+            return f"{self.python_bin} -c {shlex.quote(code)}"
+
+        def _run(
+            self,
+            query: str,
+            run_manager: Any = None,
+            sandbox: bool = True,
+            session_id: str = "",
+            **kwargs: Any,
+        ) -> str:
+            del run_manager, sandbox, session_id, kwargs
+            return self.bridge.exec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+
+        async def _arun(
+            self,
+            query: str,
+            run_manager: Any = None,
+            sandbox: bool = True,
+            session_id: str = "",
+            **kwargs: Any,
+        ) -> str:
+            del run_manager, sandbox, session_id, kwargs
+            return await self.bridge.aexec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+
     global _BRIDGE_HOLDER
     _BRIDGE_HOLDER["bridge"] = bridge
     _BRIDGE_HOLDER["terminal_cls"] = DockerTerminalTool
+    _BRIDGE_HOLDER["python_bin"] = _container_python_binary(bridge)
+    _BRIDGE_HOLDER["python_repl_cls"] = DockerPythonReplTool
+    if _BRIDGE_HOLDER["python_bin"]:
+        print(
+            f"[evals] python_repl runs in the task container ({_BRIDGE_HOLDER['python_bin']})",
+            flush=True,
+        )
+    else:
+        print("[evals] python_repl disabled: no interpreter in the task container", flush=True)
 
     def _swap(tool_list: list) -> list:
         """Replace the entry named ``terminal`` (append when absent)."""
@@ -837,17 +920,50 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
                     bridge=_BRIDGE_HOLDER["bridge"],
                     metadata={"idempotent": False, "side_effect_scope": "system"},
                 )
-                return tool_list
+                return _swap_python_repl(tool_list)
         tool_list.append(
             DockerTerminalTool(
                 bridge=_BRIDGE_HOLDER["bridge"],
                 metadata={"idempotent": False, "side_effect_scope": "system"},
             )
         )
-        return tool_list
+        return _swap_python_repl(tool_list)
 
     _swap(agent_core.get_agent_tools())
     _install_child_terminal_bridge(_swap)
+
+
+def _swap_python_repl(tool_list: list, bridge: Any = None) -> list:
+    """Replace (or append) ``python_repl`` with the container-backed tool.
+
+    ``None`` in the holder means the container has no interpreter: the host
+    tool is REMOVED, never left in place — running host Python against a task
+    tree would use the wrong environment.
+    """
+    cls = _BRIDGE_HOLDER.get("python_repl_cls")
+    python_bin = _BRIDGE_HOLDER.get("python_bin")
+    if cls is None or not python_bin:
+        tool_list[:] = [tool for tool in tool_list if getattr(tool, "name", "") != "python_repl"]
+        return tool_list
+    metadata = {
+        "scope": "both",
+        "concurrent_safe": False,
+        "compactable": True,
+        "prune_summary": "repl output",
+        "delegation_pressure": "count",
+        "idempotent": False,
+        "side_effect_scope": "system",
+        "high_risk": False,
+        "scan_keywords": True,
+    }
+    bound = bridge if bridge is not None else _BRIDGE_HOLDER["bridge"]
+    bridged = cls(bridge=bound, python_bin=python_bin, metadata=metadata)
+    for index, tool in enumerate(tool_list):
+        if getattr(tool, "name", "") == "python_repl":
+            tool_list[index] = bridged
+            return tool_list
+    tool_list.append(bridged)
+    return tool_list
 
 
 def _make_bridged_terminal(bridge: Any) -> Any:
@@ -896,9 +1012,9 @@ def _install_child_terminal_bridge(swap: Any) -> None:
         for index, tool in enumerate(built):
             if getattr(tool, "name", "") == "terminal":
                 built[index] = _make_bridged_terminal(child_bridge)
-                return built
+                return _swap_python_repl(built, child_bridge)
         built.append(_make_bridged_terminal(child_bridge))
-        return built
+        return _swap_python_repl(built, child_bridge)
 
     _bridged_build._terminal_bridge_patched = True  # type: ignore[attr-defined]
     agent_tools.build_main_tools = _bridged_build  # type: ignore[assignment]

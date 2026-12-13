@@ -92,6 +92,12 @@ The agent runs for real, so the harness states its rules and then verifies them:
 - `--timeout` is the budget of the WHOLE drive: every driven turn (first or
   continuation) draws from one deadline, a turn that would start with nothing
   left does not start, and the report carries `budget_s`/`deadline_hit`.
+- `python_repl` (which the host tool would run OUTSIDE the task container) is
+  replaced by a container-backed one whenever the image ships Python; the probe
+  runs once per task, and images without an interpreter keep the tool absent.
+  This matters on tasks whose fastest experiment path is a Python snippet:
+  without it a measured run used `write_file` + `python scratch.py` as its REPL
+  (89 rewrites of one scratch file, 2850 s, 558 tool calls).
 - A terminal provider error (`insufficient_balance`, `invalid_api_key`,
   401/402/403) stops the suite after TWO consecutive tasks: the remaining ones
   are never started and are reported as `not_run` (a 429 or a timeout never
