@@ -38,8 +38,23 @@ vi.mock('@/composables/db', async importOriginal => ({
   readSessionTitleOverrides: async () => new Map<string, string>()
 }));
 
+// Menu popup stub: renders the sort entries only while opened; toggle() flips
+// it, mirroring PrimeVue Menu's popup surface (same stub as the model picker's).
+const MenuStub = {
+  name: 'Menu',
+  props: ['model', 'popup'],
+  data: () => ({ opened: false }),
+  methods: {
+    toggle() {
+      this.opened = !this.opened;
+    }
+  },
+  template: `<div v-if="opened" class="menu-stub"><slot name="start" /><button v-for="i in model" :key="i.label" class="opt" @click="i.command()"><i v-if="i.icon" :class="i.icon"></i>{{ i.label }}</button></div>`
+};
+
 const stubs = {
   ...primevueStub,
+  Menu: MenuStub,
   HistoryItem: {
     name: 'HistoryItem',
     props: ['historyRecord'],
@@ -108,12 +123,24 @@ describe('SessionListPanel collapse all / expand all', () => {
 });
 
 describe('SessionListPanel sort', () => {
-  it('orders by last activity by default and by creation when asked', async () => {
+  it('opens a compact dropdown and orders by the chosen timestamp', async () => {
     const wrapper = await mountPanel();
     const rowIds = () => wrapper.findAll('.hi').map(item => item.attributes('data-sid'));
     expect(rowIds()).toEqual(['a', 'b', 'c']);
 
-    await wrapper.get('[data-test="session-sort-by"] [data-value="created"]').trigger('click');
+    // Closed until the sort glyph is clicked: the two-mode SelectButton is gone.
+    const trigger = wrapper.get('[data-test="session-sort-by"]');
+    expect(trigger.attributes('title')).toBe('排序');
+    expect(wrapper.find('.menu-stub').exists()).toBe(false);
+
+    await trigger.trigger('click');
+    const options = wrapper.findAll('.menu-stub .opt');
+    expect(options).toHaveLength(2);
+    // The active mode (updated) carries the check mark.
+    expect(options[0]!.find('.pi-check').exists()).toBe(true);
+    expect(options[1]!.find('.pi-check').exists()).toBe(false);
+
+    await options[1]!.trigger('click');
     expect(rowIds()).toEqual(['b', 'c', 'a']);
     expect(localStorage.getItem('sherry:session-sort-by')).toBe('created');
   });

@@ -41,15 +41,29 @@
         severity="secondary"
         data-test="session-collapse-all"
         @click="collapseAllGroups" />
-      <SelectButton
-        v-model="sortBy"
-        :options="sortOptions"
-        option-label="label"
-        option-value="value"
-        :allow-empty="false"
+      <!-- Sort is a compact glyph (ZCode parity): the two timestamp modes live
+           in a dropdown instead of a two-segment SelectButton, so the header
+           row stays narrow. The active mode carries the check icon. -->
+      <Button
+        icon="pi pi-sort-alt"
+        :title="t('history.sort')"
+        :aria-label="`${t('history.sort')}：${currentSortLabel}`"
         size="small"
+        text
+        severity="secondary"
         class="ml-auto"
-        data-test="session-sort-by" />
+        data-test="session-sort-by"
+        @click="toggleSortMenu" />
+      <Menu
+        ref="sortMenu"
+        :model="sortMenuItems"
+        popup>
+        <template #start>
+          <div class="px-3 pt-1 pb-2 text-xs font-medium text-gray-500 dark:text-gray-400 select-none">
+            {{ t('history.sort') }}
+          </div>
+        </template>
+      </Menu>
     </div>
     <!-- Filter toggle -->
     <div
@@ -316,10 +330,32 @@ const viewModeOptions = computed(() => [
   { label: t('history.viewWorkspace'), value: 'workspace' },
   { label: t('history.viewTimeline'), value: 'timeline' }
 ]);
-const sortOptions = computed(() => [
+const sortOptions = computed<Array<{ label: string; value: SessionSortBy }>>(() => [
   { label: t('history.sortByUpdated'), value: 'updated' },
   { label: t('history.sortByCreated'), value: 'created' }
 ]);
+/** Menu popup surface (`toggle(event)` is the only method this file uses). */
+const sortMenu = ref<{ toggle: (event: Event) => void } | null>(null);
+/** The label of the active sort mode, for the trigger's tooltip / a11y name. */
+const currentSortLabel = computed(() => sortOptions.value.find(option => option.value === sortBy.value)?.label ?? '');
+/** Dropdown entries: the active timestamp mode is check-marked. */
+const sortMenuItems = computed(() =>
+  sortOptions.value.map(option => ({
+    label: option.label,
+    icon: option.value === sortBy.value ? 'pi pi-check' : undefined,
+    command: () => {
+      sortBy.value = option.value;
+    }
+  }))
+);
+
+/**
+ * Open the sort dropdown anchored on the trigger.
+ * @param event Click event from the icon button.
+ */
+function toggleSortMenu(event: Event): void {
+  sortMenu.value?.toggle(event);
+}
 
 /**
  * Read a persisted enum preference, ignoring missing/corrupt values.

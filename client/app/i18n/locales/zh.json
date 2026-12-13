@@ -266,7 +266,8 @@
     "expandAll": "展开全部",
     "collapseAll": "收起全部",
     "sortByUpdated": "按更新",
-    "sortByCreated": "按创建"
+    "sortByCreated": "按创建",
+    "sort": "排序"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

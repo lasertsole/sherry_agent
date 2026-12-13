@@ -266,7 +266,8 @@
     "expandAll": "모두 펼치기",
     "collapseAll": "모두 접기",
     "sortByUpdated": "업데이트순",
-    "sortByCreated": "생성순"
+    "sortByCreated": "생성순",
+    "sort": "정렬"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}초 전",

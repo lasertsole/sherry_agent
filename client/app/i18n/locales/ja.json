@@ -266,7 +266,8 @@
     "expandAll": "すべて展開",
     "collapseAll": "すべて折りたたむ",
     "sortByUpdated": "更新順",
-    "sortByCreated": "作成順"
+    "sortByCreated": "作成順",
+    "sort": "並び替え"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec} 秒前",

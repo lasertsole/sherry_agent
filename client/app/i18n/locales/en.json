@@ -266,7 +266,8 @@
     "expandAll": "Expand all",
     "collapseAll": "Collapse all",
     "sortByUpdated": "By updated",
-    "sortByCreated": "By created"
+    "sortByCreated": "By created",
+    "sort": "Sort"
   },
   "sidebar": {
     "tasksAgoSeconds": "{sec}s ago",
