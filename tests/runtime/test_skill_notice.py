@@ -58,3 +58,16 @@ def test_an_empty_queue_is_a_no_op(registers):
     notice.queue_skill_notice("s1", ["  ", ""])
     assert notice.pending_skill_notice("s1") == []
     assert notice.pop_skill_notice("s1") == []
+
+
+def test_the_reminder_builder_reads_and_consumes_the_queue(registers):
+    from agent.middlewares.reminder_catalog.sources import _skill_notice_builder
+
+    notice.queue_skill_notice("s1", ["demo"])
+    text = _skill_notice_builder("s1", {})
+
+    assert text is not None
+    assert "`demo`" in text
+    assert "skill_view" in text
+    assert "skill_manage" in text
+    assert _skill_notice_builder("s1", {}) is None
