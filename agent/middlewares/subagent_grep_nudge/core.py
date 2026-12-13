@@ -89,6 +89,19 @@ class SubagentGrepNudge(AgentMiddleware):
             return response
         if name != "terminal":
             return response
+        # The host resolution that armed the hint says nothing about the shell
+        # the terminal actually runs in (DeepSWE containers have no ripgrep).
+        # One observed miss means the suggestion is not actionable here, so go
+        # quiet instead of repeating it on every later grep.
+        if not self._include_code_intel:
+            text = _first_text(response)
+            if text and _rg_missing(text):
+                self._ready = False
+                logger.info(
+                    "SubagentGrepNudge: rg is missing in the terminal environment; "
+                    "quiet for this session"
+                )
+                return response
         # ``warn_on_rg`` is a child-chain knob: there rg still deserves the
         # code-intel hint. The main chain's hint IS "use rg", so flagging an rg
         # call would tell the model to do what it just did (observed in DeepSWE:
@@ -179,6 +192,21 @@ def _rg_invocation() -> str | None:
         except OSError:
             pass
     return str(resolved)
+
+
+_RG_MISSING_MARKERS = (
+    "rg: command not found",  # bash/sh
+    "command not found: rg",  # zsh
+    'unknown command: "rg"',  # fish
+    "unknown command: rg",
+    "'rg' is not recognized",  # PowerShell
+)
+
+
+def _rg_missing(text: str) -> bool:
+    """True when a terminal result proves ``rg`` is not installed in that shell."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in _RG_MISSING_MARKERS)
 
 
 def _nudge_suffix(segment: str, *, include_code_intel: bool = True) -> str:

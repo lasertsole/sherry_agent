@@ -131,7 +131,9 @@ middleware = [
 # ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
 # EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
 # the main chain it hints only the command-line `rg` (terminal ripgrep instead
-# of grep; no search_files, no code-intel).
+# of grep; no search_files, no code-intel), and it goes silent for the rest of
+# the session once a terminal result reports `rg: command not found` (a
+# container or remote shell without ripgrep).
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)

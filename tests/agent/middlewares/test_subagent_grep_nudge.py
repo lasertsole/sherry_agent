@@ -416,6 +416,42 @@ def test_child_mode_still_hints_an_rg_call(sid: str) -> None:
     assert _SUFFIX in out.content
 
 
+def test_main_mode_quiets_after_terminal_reports_rg_missing(sid: str) -> None:
+    """A container/remote shell without rg must not keep receiving the rg hint."""
+    nudge = SubagentGrepNudge(include_code_intel=False)
+    missing = _message("/bin/bash: line 8: rg: command not found\n[sherry-eval] exit code: 127")
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", commands="rg -n foo src/", session_id=sid),
+        _handler(missing),
+    )
+
+    assert out is missing
+    assert nudge._ready is False
+
+    later = nudge.wrap_tool_call(
+        _request("terminal", session_id=sid), _handler(_message("grep hits"))
+    )
+    assert isinstance(later, ToolMessage)
+    assert later.content == "grep hits"
+
+
+def test_child_mode_ignores_terminal_rg_missing(sid: str) -> None:
+    """Child hints also name host-side tools, so a shell rg miss must not mute them."""
+    nudge = SubagentGrepNudge()
+    missing = _message("/bin/bash: line 8: rg: command not found")
+
+    nudge.wrap_tool_call(
+        _request("terminal", commands="rg -n foo src/", session_id=sid),
+        _handler(missing),
+    )
+
+    out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
+
+    assert isinstance(out, ToolMessage)
+    assert _SUFFIX in out.content
+
+
 def test_role_flag_passed() -> None:
     researcher = [
         mw for mw in _child_chain(FunctionalRole.RESEARCHER) if isinstance(mw, SubagentGrepNudge)

@@ -131,7 +131,9 @@ middleware = [
 # ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
 # EXECUTION_ADVISOR["enabled"] is on. The nudge is unconditional and LAST; on
 # the main chain it hints only the command-line `rg` (terminal ripgrep instead
-# of grep; no search_files, no code-intel).
+# of grep; no search_files, no code-intel), and it goes silent for the rest of
+# the session once a terminal result reports `rg: command not found` (a
+# container or remote shell without ripgrep).
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 컴파일된 그래프는 apply_graph_wrappers()가 래핑합니다 (안쪽 → 바깥쪽):
 # RepetitionGuardWrapper, 그다음 ContextLimitGuardWrapper.
