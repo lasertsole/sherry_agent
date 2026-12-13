@@ -71,3 +71,20 @@ def test_the_reminder_builder_reads_and_consumes_the_queue(registers):
     assert "skill_view" in text
     assert "skill_manage" in text
     assert _skill_notice_builder("s1", {}) is None
+
+
+def test_the_source_is_inactive_once_the_notice_is_consumed(registers):
+    from agent.middlewares.reminder_catalog.sources import (
+        _skill_notice_active,
+        _skill_notice_builder,
+    )
+
+    assert _skill_notice_active("s1", {}) is False
+    notice.queue_skill_notice("s1", ["demo"])
+    assert _skill_notice_active("s1", {}) is True
+
+    _skill_notice_builder("s1", {})
+
+    # One-shot: the pop leaves nothing pending, so the predicate is False for
+    # every later turn (the source is not re-resolved).
+    assert _skill_notice_active("s1", {}) is False
