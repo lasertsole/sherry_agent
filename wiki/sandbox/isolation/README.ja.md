@@ -81,41 +81,38 @@ bwrap
 
 **PTC はこのバックエンドを再利用します。** `execute_code`(プログラム的ツール呼び出し)は `sandbox` フラグを持たないため、どのポリシーでも `sandbox=True` 呼び出しと同様に振る舞います: 使えるバックエンドは `[sys.executable, script_path]` を包み、`SANDBOX_POLICY=required` でバックエンドが無い場合は spawn せずに `status: "sandbox_unavailable"` エンベロープを返し、`SANDBOX_POLICY=auto` でバックエンドが無い場合も spawn せず `status: "sandbox_unavailable"` を返します(PTC には HITL 経路がないため降格しません)。`off` のときだけサンドボックスなしで実行します。PTC は `allow_network=True` を渡すため、bwrap は `--unshare-all` の隣に `--share-net` を追加します：子は親の loopback RPC リスナーに到達する必要があり、書き込み/読み取りのサンドボックスは変わりません。Windows では同じフラグが `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` も抑制します: launcher が AppContainer に `internetClient` 能力を付与して子をリスナーに到達させますが、ファイル/読み取りの閉じ込めは変わりません。したがって `SHERRY_WIN_SANDBOX_BLOCK_NETWORK=1` でも Windows の PTC 子プロセスは外向きネットワークを保持します——これは意図した設計上のトレードオフであり、ファイアウォール回避ではありません。[PTC ページ](../../ptc/README.ja.md)を参照してください。
 
-### 3. 危険コマンドゲート (terminal のみ)
+**保護サブパスとネットワークポリシー。** 書き込み可能バインドの後に、`read_only_subpaths` は後続の `--ro-bind` で読み取り専用に再マウントされます（`.git/hooks`、`.git/config`、`.sherry`；`SANDBOX_PROTECTED_SUBPATHS` で追加可）。Seatbelt は書き込み許可ルールの後に `(deny file-write* (subpath ...))` を追加します。`SANDBOX_NETWORK=allow` は bwrap に `--share-net` を追加し、`deny` は bwrap のプライベートネットワーク名前空間を維持、Seatbelt に `(deny network*)` を追加、Windows に `block_network=true` を強制します。`inherit` は各バックエンドの既定を維持します（bwrap はネットワーク遮断、Seatbelt/Landlock は許可、Windows は `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` に従う）。Landlock にはネットワークフックがなく読み取り専用サブパスも差し引けないため、一度だけ警告を出し `supports_read_only_subpaths = False` を宣告します。Windows バックエンドも現在 `read_only_subpaths` を強制しません（一度だけ警告、能力フラグ False）。
 
-`DANGEROUS_COMMAND_REGEX` は6つの選択肢パターンからなるブラックリスト正規表現で、`" && "` で連結した完全なコマンド文字列に対して `re.IGNORECASE` でマッチし、どの生成よりも先に実行されます:
+### 3. Command interception gate (all execution paths)
 
-| # | パターンの意図 | 引っかかる例 |
-| :- | :------------- | :----------- |
-| 1 | `/` または `~` を狙う再帰/強制 `rm` | `rm -rf /`、`rm -fr ~` |
-| 2 | 再帰フラグ付きのすべての `rm` | `rm -r build/` |
-| 3 | `mkfs` | ファイルシステムのフォーマット |
-| 4 | `shutdown` | システムシャットダウン |
-| 5 | `reboot` | システム再起動 |
-| 6 | `|`、`&&`、`;` の後に `rm` / `shutdown` / `reboot` / `mkfs` | `echo ok && rm -rf /` のような連鎖バリアント |
+`SafeShellTool._run/_arun` は spawn 前に統一エンジン（`agent/security/command_interception/`）を呼び、メイン HITL の `ApprovalPipeline.check_command` が同じ結果を消費し、サブエージェント / PTC / LDW は terminal ツール経由で継承します。
 
-**連結後**の文字列をマッチすることに意味があります: 要素単位の完全一致ブラックリストでは、各要素を単独で見れば無害に見える `["echo ok", "rm -rf /"]` を見逃します。マッチすると `ToolException("Blocked: unsafe command.")` を送出し、`handle_tool_error=True` を経由してエラーのツール結果として表面化します。このゲートは `sandbox` の値にかかわらず常に動きます。`python_repl` には対応する正規表現がなく、代わりにラッパースクリプトがビルトインを制限します。
+- **パーサー**：クォート外の `&&` / `||` / `;` / `|` / 改行で POSIX 分割；`sudo` / `env` / `nohup` / `command` / `exec` / `time` のラッパー除去（深さ ≤ 8）；`sh|bash|zsh|dash|fish -c` と `cmd /c` の再帰（深さ ≤ 3、変種 ≤ 32）；リダイレクトトークンを保持。Windows は限定対応：cmd シェルでの `&` 分割、`powershell -Command` のリテラル再帰、`-EncodedCommand` を疑わしいと判定。`$()` / バッククォート / `eval` / ヒアドキュメント / ANSI-C クォート / `base64 -d | sh` は疑わしい構文として印付けし、完全解析はしません。
+- **Hardline**（全スコープ・全アクセスモード、上書き不可）：絶対/ルート対象または `--no-preserve-root` への force `rm`、`mkfs`、任意の引数順の `dd of=/dev/*`、`shutdown` / `reboot` / `halt` / `poweroff`、フォークボム、絶対ルートへの `chmod` / `chown`、ブロックデバイスへのリダイレクト、`sysctl -w`、`iptables -F` → ツール層で `ToolException("Blocked: unsafe command.")`、メイン経路の HITL は拒否。
+- **Critical**（メインは `PROMPT`、非メインは `FORBIDDEN`、`sandbox_operator` 継承時は例外）：再帰強制 `rm`、破壊的 git コマンド、シェルへのリモートパイプ、破壊的 SQL、publish、クラウドメタデータ/loopback 書込 SSRF、Windows の強制削除/URL 実行など。従来の 47 危険パターンはメイン経路で引き続きプロンプト（`pip install`、`rm -r` など）；未該当コマンドはサンドボックス優先 `ALLOW`。ローカルコマンドのクォート内文字（`git commit -m "explain rm -rf /"`）は hardline と誤判定しなくなりました。
+- **疑わしい構文**：メインは `PROMPT_USER`（SMART は自動承認不可）、非メインは `FORBIDDEN`；YOLO / 継承 `sandbox_operator` は hardline 以外を許可します。任意のユーザー級 JSON 規則（`SRC_DIR/data/command_rules.json`、`SHERRY_COMMAND_RULES_PATH`）はメインの通常プロンプトを強めたり解除したりできますが、hardline/critical/疑わしい構文は解除不可、`bypass_sandbox` は常に False です。
+- **既存 terminal チェックの互換**：`_check_dangerous` / `_check_hitl_danger` はエンジンの互換ラッパー（git 破壊的コマンドは従来どおり `_HITL_DANGER_MESSAGE`、hardline/再帰 rm 等は `Blocked: unsafe command.`）で、`DANGEROUS_COMMAND_REGEX` もテスト/patch 互換のためエクスポートされます。
 
-**プロジェクト級 rg ゲート (terminal のみ)。** セッションがプロジェクトに明示的にバインドされている場合 (`project_dir_source(session_id) == "session"` — `current_project_dir()` は常にリポジトリルートにフォールバックするため判定に使えません)、`_inject_project_rg()` がセッション専用 shim ディレクトリ `SESSIONS_DIR/<sid>/bin` を `PATH` の先頭に追加し、解決済み ripgrep バイナリを `rg` として公開します。`_check_grep_blocked()` は `_check_hitl_danger` の後に動き、単独の `grep` / `egrep` / `fgrep`(行頭または `|`、`&&`、`||`、`;` の後)が `resolve_rg()` でバイナリが見つかった時に `rg` への案内を含む `ToolException` を送ります。`rg` と `git grep` はブロックされません。プロジェクトバインドや rg バイナリが無い場合、または検索が失敗した場合は両チェックとも fail-open し、grep がフォールバックとして残ります。
+**Project-rg ゲート（terminal のみ）。** 明示的なプロジェクト結合セッション（`project_dir_source(session_id) == "session"`）では `_inject_project_rg()` がセッション別 shim ディレクトリ `SESSIONS_DIR/<sid>/bin` を `PATH` 先頭に追加し、`rg` として ripgrep バイナリを公開します。`_check_grep_blocked()` は `_check_command_policy` の後に実行され、`resolve_rg()` がバイナリを見つけた場合、単独の `grep` / `egrep` / `fgrep`（行頭または `|`、`&&`、`||`、`;` の後）に `rg` 案内を添えた `ToolException` を出します。`rg` と `git grep` はブロックされず、プロジェクト結合や rg が無い場合（および検索エラー時）は fail-open で grep がフォールバックとして使えます。
 
-**機密ファイルゲート (`_SENSITIVE_FILE_PATTERNS`)。** `_run` と `_arun` の両方で、`_check_sensitive_file_access(cmd_str)` は `_check_dangerous` の**後**、**どの生成よりも前**に実行されます: 6つのコンパイル済みパターンのいずれかが連結後のコマンド文字列にマッチすると `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)を送出し — 子プロセスは決して生成されません — モデルを `read_file`(外部パスは人間の承認を通る)へ誘導します:
+**機密ファイルゲート（`_SENSITIVE_FILE_PATTERNS`、terminal のみ）。** `_run` と `_arun` の両方で `_check_sensitive_file_access(cmd_str)` は `_check_command_policy` の**後**、spawn の**前**に実行され、6 つのコンパイル済み正規表現のいずれかが結合コマンド文字列に一致すると `ToolException("Blocked: sensitive file access. …")`（`_SENSITIVE_FILE_MESSAGE`）を送出し、子プロセスは作られず、モデルを外部パス承認を通る `read_file` に誘導します：
 
 | パターン | 対象 |
-| :------- | :--- |
-| `(cat\|head\|tail\|less\|more) … /etc/(passwd\|shadow\|sudoers)` | システムのクレデンシャルファイル |
+| :------ | :------ |
+| `(cat\|head\|tail\|less\|more) … /etc/(passwd\|shadow\|sudoers)` | システム資格情報ファイル |
 | `(cat\|head\|tail) … .env` | `.env` / `.env.*` の読み取り |
-| `cp … .ssh/` | SSH 素材のコピー持ち出し |
-| `curl … -d @… .env` | dotenv のアップロードによる持ち出し |
-| `(cat\|head\|tail) … ~/.ssh/`、`(cat\|head\|tail) … ~/.aws/` | ホーム配下のクレデンシャルストア |
+| `cp … .ssh/` | SSH 秘密鍵の持ち出し |
+| `curl … -d @… .env` | dotenv のアップロードによる漏洩 |
+| `(cat\|head\|tail) … ~/.ssh/`, `(cat\|head\|tail) … ~/.aws/` | ホームの資格情報 |
 
-**これは緩和であり、障壁ではありません。** `dd`、`sed`、`python -c "open(…)"`、`$(< file)`、シェル変数、グロブ、ヒアドキュメントはリテラル正規表現をすべて迂回できます — 本当の読み取り障壁は上記の L2 リードシールド([§2](#2-os-ネイティブサンドボックスバックエンド-l2))であり、承認済みの `sandbox=False` 呼び出しは設計どおりサンドボックス外です。正規表現は明白でよくある試行を止め、モデルを承認フローへ誘導するために存在します。
+**これは緩和層であり障壁ではありません。** `dd`、`sed`、`python -c "open(…)"`、`$(< file)`、シェル変数、glob、ヒアドキュメントはリテラル正規表現を回避します。実際の読み取り境界は上記 L2 リードシールド（[§2](#2-os-ネイティブサンドボックスバックエンド-l2)）で、承認済み `sandbox=False` 呼び出しは意図的にサンドボックス外です。正規表現は明白な試行を止めて承認フローへ誘導するためのものです。
 
 ### 4. 人間が承認するバイパス経路
 
 サーバー側の `sandbox=False` 呼び出しは意図的なバイパス要求です。モデルは送信できません(`terminal` / `python_repl` のスキーマに `sandbox` フィールドがない——2026-11-09 監査 H2)ため、この経路は内部/診断呼び出し元のためのものです。`HumanInTheLoop` ミドルウェアが動作していて YOLO でない**メインセッション**のグラフでは、`after_model` がその呼び出しを LangGraph の `interrupt()` の上に停めます:
 
 - インタラプトのペイロードは完全なツール呼び出し(ツール名、引数、コマンドまたは query)を示し、`allowed_decisions: ["approve", "reject"]` を含みます。
-- **承認**(`{"decisions": [{"type": "approve"}]}`): 元の引数のままで実行されます。環境は依然として洗浄され、cwd はプロジェクトルートに固定され、危険コマンド正規表現も依然として適用されます。承認されたバイパスはスマート承認と危険コマンドの再確認を省きます。人間がこの呼び出し全体を承認したからで、ハードラインのブラックリストはその前にすでに走っています。
+- **承認**(`{"decisions": [{"type": "approve"}]}`): 元の引数のままで実行されます。環境は依然として洗浄され、cwd はプロジェクトルートに固定され、コマンドインターセプトエンジンも依然として適用されます。承認されたバイパスはスマート承認と危険コマンドの再確認を省きます。人間がこの呼び出し全体を承認したからで、ハードラインのブラックリストはその前にすでに走っています。
 - **拒否**(または決定なし): 結果が内容 `User denied: <msg>. <BLOCKED_MESSAGE>` のエラー `ToolMessage` に置き換えられます。コマンドは決して実行されず、2つ目のインタラプトも発生しません。`GraphInterrupt` は飲み込まれずに再送出されます。
 - **YOLO モード**(`is_yolo_mode`: `config.yolo_mode`、または `ApprovalMode.OFF`、または環境変数 `SHERRY_YOLO_MODE` が `1` / `true` / `yes`): インタラプトを省き、直接実行します(環境洗浄は依然適用)。
 - **バックグラウンド / サブエージェントスコープ**: heartbeat と cron のツールには `caller_scope="background"` がスタンプされ、サブエージェントパイプラインは `caller_scope="subagent"` をスタンプします。それらのグラフには HITL ミドルウェアがないため、ツール層自体が `sandbox=False` を `ToolException` で強制拒否します。そこにインタラプトは存在せず、必要でもありません。

@@ -81,41 +81,38 @@ bwrap
 
 **PTC는 이 백엔드를 재사용합니다.** `execute_code`(프로그래매틱 도구 호출)는 `sandbox` 플래그가 없으므로 모든 정책에서 `sandbox=True` 호출처럼 동작합니다: 쓸 수 있는 백엔드는 `[sys.executable, script_path]`를 감싸고, `SANDBOX_POLICY=required`인데 백엔드가 없으면 spawn하지 않고 `status: "sandbox_unavailable"` 엔벨로프를 반환하며, `SANDBOX_POLICY=auto`에서 백엔드가 없어도 spawn하지 않고 `status: "sandbox_unavailable"`을 반환합니다(PTC에는 HITL 경로가 없어 강등하지 않습니다). `off`일 때만 샌드박스 없이 실행합니다. PTC는 `allow_network=True`를 넘기므로 bwrap은 `--unshare-all` 옆에 `--share-net`을 추가합니다: 자식이 부모의 loopback RPC 리스너에 도달해야 하며, 쓰기/읽기 샌드박스는 그대로입니다. Windows에서는 같은 플래그가 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`도 억제합니다: launcher가 AppContainer에 `internetClient` 능력을 부여해 자식을 리스너에 도달시키지만 파일/읽기 격리는 그대로입니다. 따라서 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK=1`이어도 Windows PTC 자식은 외부 네트워크를 유지합니다 — 이는 의도된 설계 트레이드오프이며 방화벽 우회가 아닙니다. [PTC 페이지](../../ptc/README.ko.md)를 보십시오.
 
-### 3. 위험 명령 게이트 (terminal 전용)
+**보호 하위 경로와 네트워크 정책.** 쓰기 바인드 뒤에 `read_only_subpaths`가 뒤따르는 `--ro-bind`로 읽기 전용 재마운트됩니다(`.git/hooks`, `.git/config`, `.sherry`; `SANDBOX_PROTECTED_SUBPATHS`로 추가 가능). Seatbelt는 쓰기 허용 규칙 뒤에 `(deny file-write* (subpath ...))`를 추가합니다. `SANDBOX_NETWORK=allow`는 bwrap에 `--share-net`을 추가하고, `deny`는 bwrap의 사설 네트워크 네임스페이스를 유지하며 Seatbelt에 `(deny network*)`를 추가하고 Windows에 `block_network=true`를 강제합니다. `inherit`은 각 백엔드 기본값을 유지합니다(bwrap은 차단, Seatbelt/Landlock은 허용, Windows는 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` 따름). Landlock은 네트워크 훅이 없고 읽기 전용 하위 경로를 뺄 수 없어 경고 한 번 후 `supports_read_only_subpaths = False`를 표시합니다. Windows 백엔드도 현재 `read_only_subpaths`를 강제하지 않습니다(경고 한 번, 기능 플래그 False).
 
-`DANGEROUS_COMMAND_REGEX`는 6개 대안 패턴의 블랙리스트 정규식이고, `" && "`로 연결한 전체 명령 문자열에 대해 `re.IGNORECASE`로 매칭하며, 어떤 생성보다 먼저 실행됩니다:
+### 3. Command interception gate (all execution paths)
 
-| # | 패턴 의도 | 걸리는 예 |
-| :- | :-------- | :-------- |
-| 1 | `/` 또는 `~`를 겨냥한 재귀/강제 `rm` | `rm -rf /`, `rm -fr ~` |
-| 2 | 재귀 플래그가 붙은 모든 `rm` | `rm -r build/` |
-| 3 | `mkfs` | 파일시스템 포맷 |
-| 4 | `shutdown` | 시스템 종료 |
-| 5 | `reboot` | 시스템 재부팅 |
-| 6 | `|`, `&&`, `;` 뒤에 `rm` / `shutdown` / `reboot` / `mkfs` | `echo ok && rm -rf /` 같은 연쇄 변형 |
+`SafeShellTool._run/_arun`은 spawn 전에 통합 엔진(`agent/security/command_interception/`)을 호출하고, 메인 HITL의 `ApprovalPipeline.check_command`가 같은 결과를 소비하며, 서브에이전트 / PTC / LDW는 terminal 도구를 통해 이를 상속합니다.
 
-**연결된** 문자열을 매칭하는 것이 중요합니다: 요소 단위 정확 매칭 블랙리스트는 각 요소가 따로 보면 무해해 보이는 `["echo ok", "rm -rf /"]`를 놓칩니다. 걸리면 `ToolException("Blocked: unsafe command.")`을 던지고, `handle_tool_error=True`를 통해 오류 도구 결과로 표면화됩니다. 이 게이트는 `sandbox` 값과 무관하게 항상 작동합니다. `python_repl`에는 대응하는 정규식이 없고, 대신 래퍼 스크립트가 빌트인을 제한합니다.
+- **파서**: 따옴표 밖 `&&` / `||` / `;` / `|` / 줄바꿈 기준 POSIX 분할; `sudo` / `env` / `nohup` / `command` / `exec` / `time` 래퍼 제거(깊이 ≤ 8); `sh|bash|zsh|dash|fish -c`와 `cmd /c` 재귀(깊이 ≤ 3, 변형 ≤ 32); 리다이렉션 토큰 유지. Windows는 제한 지원: cmd 셸에서 `&` 분할, `powershell -Command` 리터럴 재귀, `-EncodedCommand` 의심 표시. `$()` / 백틱 / `eval` / heredoc / ANSI-C 따옴표 / `base64 -d | sh`는 의심 구문으로 표시하며 완전히 해석하지는 않습니다.
+- **Hardline**(모든 스코프·모든 접근 모드, 재정의 불가): 절대/루트 대상 또는 `--no-preserve-root`에 대한 force `rm`, `mkfs`, 임의 인자 순서의 `dd of=/dev/*`, `shutdown` / `reboot` / `halt` / `poweroff`, 포크 폭탄, 절대 루트의 `chmod` / `chown`, 블록 장치 리다이렉션, `sysctl -w`, `iptables -F` → 도구 계층에서 `ToolException("Blocked: unsafe command.")`, 메인 경로 HITL은 거부.
+- **Critical**(메인은 `PROMPT`, 비메인은 `FORBIDDEN`, `sandbox_operator` 상속 시 예외): 재귀 강제 `rm`, 파괴적 git 명령, 셸로의 원격 파이프, 파괴적 SQL, publish, 클라우드 메타데이터/loopback 쓰기 SSRF, Windows 강제 삭제/URL 실행 등. 기존 47개 위험 패턴은 메인 경로에서 계속 승인을 요구하며(`pip install`, `rm -r` 등), 매칭되지 않은 명령은 샌드박스 우선 `ALLOW`를 유지합니다. 로컬 명령의 따옴표 내 텍스트(`git commit -m "explain rm -rf /"`)는 더 이상 hardline으로 오탐되지 않습니다.
+- **의심 구문**: 메인은 `PROMPT_USER`(SMART 자동 승인 불가), 비메인은 `FORBIDDEN`; YOLO / 상속된 `sandbox_operator`는 hardline 외에는 허용합니다. 선택적 사용자 JSON 규칙(`SRC_DIR/data/command_rules.json`, `SHERRY_COMMAND_RULES_PATH`)은 메인의 일반 prompt를 강화하거나 해제할 수 있지만 hardline/critical/의심 구문은 해제할 수 없고, `bypass_sandbox`는 항상 False입니다.
+- **기존 terminal 검사 호환**: `_check_dangerous` / `_check_hitl_danger`는 엔진의 호환 래퍼(git 파괴적 명령은 여전히 `_HITL_DANGER_MESSAGE`, hardline/재귀 rm 등은 `Blocked: unsafe command.`), `DANGEROUS_COMMAND_REGEX`도 테스트/patch 호환을 위해 계속 export됩니다.
 
-**프로젝트 수준 rg 게이트 (terminal 전용).** 세션이 프로젝트에 명시적으로 바인딩되면 (`project_dir_source(session_id) == "session"` — `current_project_dir()`는 항상 저장소 루트로 폴백하므로 판별에 쓸 수 없습니다) `_inject_project_rg()`가 세션 전용 shim 디렉터리 `SESSIONS_DIR/<sid>/bin`를 `PATH` 앞에 추가해 해결된 ripgrep 바이너리를 `rg`로 노출합니다. `_check_grep_blocked()`는 `_check_hitl_danger` 이후에 실행되며, 독립적인 `grep` / `egrep` / `fgrep`(행 시작 또는 `|`, `&&`, `||`, `;` 뒤)이 `resolve_rg()`에서 바이너리를 찾았을 때 `rg` 안내가 담긴 `ToolException`을 던집니다. `rg`와 `git grep`은 차단되지 않습니다. 프로젝트 바인딩이나 rg 바이너리가 없거나 조회가 실패하면 두 검사 모두 fail-open하여 grep이 폴백으로 남습니다.
+**Project-rg 게이트(terminal 전용).** 명시적 프로젝트 바인딩 세션(`project_dir_source(session_id) == "session"`)에서는 `_inject_project_rg()`가 세션별 shim 디렉터리 `SESSIONS_DIR/<sid>/bin`을 `PATH` 앞에 붙여 `rg`로 ripgrep 바이너리를 노출합니다. 이어서 `_check_grep_blocked()`가 `_check_command_policy` 뒤에 실행되어, `resolve_rg()`가 바이너리를 찾으면 독립 `grep` / `egrep` / `fgrep`(줄 시작 또는 `|`, `&&`, `||`, `;` 뒤)에 `rg` 안내가 담긴 `ToolException`을 발생시킵니다. `rg`와 `git grep`은 절대 차단되지 않으며, 프로젝트 바인딩/rg 부재(또는 조회 오류) 시 fail-open으로 grep이 폴백으로 동작합니다.
 
-**민감 파일 게이트 (`_SENSITIVE_FILE_PATTERNS`).** `_run`과 `_arun` 두 경로 모두에서 `_check_sensitive_file_access(cmd_str)`가 `_check_dangerous` **이후**, **어떤 생성보다도 이전**에 실행됩니다: 컴파일된 6개 패턴 중 하나라도 연결된 명령 문자열에 매칭되면 `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)을 던지고 — 자식 프로세스는 결코 생성되지 않습니다 — 모델을 `read_file`(외부 경로는 사람 승인을 거침)로 안내합니다:
+**민감 파일 게이트(`_SENSITIVE_FILE_PATTERNS`, terminal 전용).** `_run`과 `_arun` 모두에서 `_check_sensitive_file_access(cmd_str)`가 `_check_command_policy` **뒤**, spawn **앞**에 실행되며, 6개 컴파일 정규식 중 하나가 연결된 명령 문자열에 매칭되면 `ToolException("Blocked: sensitive file access. …")`(`_SENSITIVE_FILE_MESSAGE`)를 던지고 자식 프로세스를 만들지 않으며, 외부 경로 승인을 거치는 `read_file`로 모델을 유도합니다:
 
 | 패턴 | 대상 |
-| :--- | :--- |
+| :------ | :------ |
 | `(cat\|head\|tail\|less\|more) … /etc/(passwd\|shadow\|sudoers)` | 시스템 자격 증명 파일 |
 | `(cat\|head\|tail) … .env` | `.env` / `.env.*` 읽기 |
-| `cp … .ssh/` | SSH 자료 복사 유출 |
+| `cp … .ssh/` | SSH 키 복사 유출 |
 | `curl … -d @… .env` | dotenv 업로드 유출 |
-| `(cat\|head\|tail) … ~/.ssh/`, `(cat\|head\|tail) … ~/.aws/` | 홈 자격 증명 저장소 |
+| `(cat\|head\|tail) … ~/.ssh/`, `(cat\|head\|tail) … ~/.aws/` | 홈 자격 증명 |
 
-**이것은 완화이지 방벽이 아닙니다.** `dd`, `sed`, `python -c "open(…)"`, `$(< file)`, 셸 변수, 글롭은 모두 리터럴 정규식을 우회할 수 있습니다 — 진짜 읽기 방벽은 위의 L2 리드 실드이며, 승인된 `sandbox=False` 호출은 설계대로 샌드박스 밖입니다. 이 정규식은 뻔하고 흔한 시도를 막고 모델을 승인 흐름으로 유도하기 위해 존재합니다.
+**이것은 완화층이며 장벽이 아닙니다.** `dd`, `sed`, `python -c "open(…)"`, `$(< file)`, 셸 변수, glob, heredoc은 리터럴 정규식을 우회합니다 — 실제 읽기 경계는 위 L2 리드 실드([§2](#2-os-네이티브-샌드박스-백엔드-l2))이며, 승인된 `sandbox=False` 호출은 의도적으로 샌드박스 밖에서 실행됩니다. 정규식은 명백한 시도를 막고 승인 흐름으로 유도하기 위한 것입니다.
 
 ### 4. 사람이 승인하는 우회 통로
 
 서버 측 `sandbox=False` 호출은 의도적인 우회 요청입니다. 모델은 보낼 수 없습니다(`terminal` / `python_repl` 스키마에 `sandbox` 필드가 없음——2026-11-09 감사 H2). 따라서 이 경로는 내부/진단 호출자를 위한 것입니다. `HumanInTheLoop` 미들웨어가 실행 중이고 YOLO가 아닌 **메인 세션** 그래프에서는 `after_model`이 해당 호출을 LangGraph `interrupt()` 위에 세워 둡니다:
 
 - 인터럽트 페이로드는 전체 도구 호출(도구 이름, 인자, 명령 또는 query)을 보여주고 `allowed_decisions: ["approve", "reject"]`를 담습니다.
-- **승인**(`{"decisions": [{"type": "approve"}]}`): 원래 인자 그대로 실행됩니다. 환경은 여전히 세척되고, cwd는 프로젝트 루트로 고정되며, 위험 명령 정규식도 여전히 적용됩니다. 승인된 우회는 스마트 승인과 위험 명령 재확인을 건너뜁니다. 사람이 이번 호출 전체를 승인했기 때문이고, 하드라인 블랙리스트는 그 전에 이미 실행됐습니다.
+- **승인**(`{"decisions": [{"type": "approve"}]}`): 원래 인자 그대로 실행됩니다. 환경은 여전히 세척되고, cwd는 프로젝트 루트로 고정되며, 명령 차단 엔진도 여전히 적용됩니다. 승인된 우회는 스마트 승인과 위험 명령 재확인을 건너뜁니다. 사람이 이번 호출 전체를 승인했기 때문이고, 하드라인 블랙리스트는 그 전에 이미 실행됐습니다.
 - **거부**(또는 결정 없음): 결과가 내용이 `User denied: <msg>. <BLOCKED_MESSAGE>`인 오류 `ToolMessage`로 대체됩니다. 명령은 절대 실행되지 않고 두 번째 인터럽트도 발생하지 않습니다. `GraphInterrupt`는 삼켜지지 않고 다시 던져집니다.
 - **YOLO 모드**(`is_yolo_mode`: `config.yolo_mode`, 또는 `ApprovalMode.OFF`, 또는 환경 변수 `SHERRY_YOLO_MODE`가 `1` / `true` / `yes`): 인터럽트를 건너뛰고 바로 실행합니다(환경 세척은 여전히 적용).
 - **백그라운드 / 서브에이전트 범위**: heartbeat와 cron 도구는 `caller_scope="background"`로 스탬프되고, 서브에이전트 파이프라인은 `caller_scope="subagent"`로 스탬프합니다. 그 그래프에는 HITL 미들웨어가 없으므로 도구 계층이 직접 `sandbox=False`를 `ToolException`으로 강제 거부합니다. 거기에는 인터럽트가 없고, 필요하지도 않습니다.

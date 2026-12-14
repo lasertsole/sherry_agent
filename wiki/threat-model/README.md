@@ -10,7 +10,7 @@ OS-isolation detail.
 | # | Boundary | Crossing | Enforced by |
 |---|---|---|---|
 | 1 | User → agent | WebSocket turn | Gateway auth (Origin allowlist + per-boot token); with login protection on, the handshake also spends a single-use ticket minted over HTTP |
-| 2 | LLM → tool | Tool call | HITL approval gate, `agent/middlewares/humanInTheLoop/detection.py` shell blocklist |
+| 2 | LLM → tool | Tool call | HITL approval gate, unified command-interception engine `agent/security/command_interception/` (hardline all scopes + argv heuristics + user rules) |
 | 3 | Tool output → model context | Tool result | **Untrusted-output fence**, prompt-injection scanner, tool-result eviction |
 | 4 | Child agent → parent | Announce pipeline | Completion gates, `SubagentCompletionDrain` |
 | 5 | MCP server → agent process | Tool result | Untrusted-output fence (`mcp_` prefix rule, applied to every shipped MCP tool) |
@@ -40,7 +40,7 @@ OS-isolation detail.
 | Secret leakage into logs / tool output | **Redaction engine** on the log pipeline (always on, exception text included) and on leak-prone tool output, `scrub_env` for child processes | It removes what its patterns recognise, nothing more |
 | URL credential leakage | **URL redaction**: extra schemes, nested percent-encoding (depth 8), query and presigned parameters | — |
 | Path traversal | `PathGuard` + component-wise `O_NOFOLLOW` (`dir_fd` walking) | — |
-| Shell injection | `agent/middlewares/humanInTheLoop/detection.py` blocklist (12 hardline + 61 dangerous rules) | — |
+| Shell injection | Unified command-interception engine `agent/security/command_interception/` (quote-aware parser + argv heuristics + user JSON rules; 12 hardline + legacy dangerous patterns; hardline in every scope) | — |
 | Sandbox escape | `bwrap` / `seatbelt` | — |
 | Reasoning-block leakage into the stream | **Inline-CoT redirect**: the thinking is moved to the reasoning channel, not discarded | Models that emit no tags at all are unaffected by definition |
 | Terminal control sequences in captured output | **Sequence stripper** on both `terminal` spawn paths | — |
@@ -185,9 +185,9 @@ threat is actually reachable from:
 | Inbound responses | `server/trigger/security_headers.py` — `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` on every response, refused ones included | `script-src 'self'` and `object-src 'none'` are the layers that survive a client-side sanitizer bypass; `GATEWAY["csp"]` overrides the policy, the literal `disabled` omits it |
 | Outbound fetches | `pub/func/validator/public_url.py` (verdict) + `pub/func/validator/safe_fetch.py` (transport) | A target whose addresses are not *all* global is refused before a socket opens; the socket is then opened to the verified address itself (the hostname still travels in `Host`/SNI), so a second DNS answer cannot redirect the connection, and every redirect hop repeats the check |
 
-The shell is another path that a network guard cannot see: the HITL approval
-list (`agent/middlewares/humanInTheLoop/detection.py`) carries patterns for cloud
-metadata endpoints (the credential read whose body the model would summarize
+The shell is another path that a network guard cannot see: the unified
+command-interception engine (`agent/security/command_interception/`) carries
+patterns for cloud metadata endpoints (the credential read whose body the model would summarize
 back) and for written requests to loopback. A plain `curl http://127.0.0.1/…`
 read stays ungated on purpose — prompting for every local probe trains the
 operator to click through.

@@ -7,7 +7,7 @@ Sherry 防御什么、信任边界在哪里，以及同样重要的一点——�
 | # | 边界 | 跨越点 | 由谁强制 |
 |---|---|---|---|
 | 1 | 用户 → Agent | WebSocket 回合 | 网关鉴权（Origin 允许列表 + 每次启动的 token）；登录保护开启后，握手还需消耗一个经 HTTP 签发的单次票据 |
-| 2 | LLM → 工具 | 工具调用 | HITL 审批门、`agent/middlewares/humanInTheLoop/detection.py` 危险命令清单 |
+| 2 | LLM → 工具 | 工具调用 | HITL 审批门、统一命令拦截引擎 `agent/security/command_interception/`（hardline 全 scope + argv 启发式 + 用户规则） |
 | 3 | 工具输出 → 模型上下文 | 工具结果 | **不可信输出围栏**、Prompt 注入扫描器、工具结果驱逐 |
 | 4 | 子 Agent → 父 Agent | announce 管道 | 完成门禁、`SubagentCompletionDrain` |
 | 5 | MCP 服务器 → Agent 进程 | 工具结果 | 不可信输出围栏（`mcp_` 前缀规则，适用于所有已随包发布的 MCP 工具） |
@@ -37,7 +37,7 @@ Sherry 防御什么、信任边界在哪里，以及同样重要的一点——�
 | 密钥泄漏到日志 / 工具输出 | **脱敏引擎**：日志管线（始终开启，含异常文本）与易泄漏的工具输出；子进程用 `scrub_env` | 只能去掉它认得出的那些形状，仅此而已 |
 | URL 凭证泄漏 | **URL 脱敏**：更多协议、嵌套百分号解码（深度 8）、查询参数与预签名参数 | — |
 | 路径遍历 | `PathGuard` + 逐段 `O_NOFOLLOW`（`dir_fd` 遍历） | — |
-| Shell 注入 | `agent/middlewares/humanInTheLoop/detection.py` 清单（12 条 hardline + 61 条 dangerous） | — |
+| Shell 注入 | 统一命令拦截引擎 `agent/security/command_interception/`（引号感知解析 + argv 启发式 + 用户 JSON 规则；12 条 hardline + 旧 dangerous 模式；hardline 全 scope） | — |
 | 沙箱逃逸 | `bwrap` / `seatbelt` | — |
 | 推理块泄漏到流式输出 | **内联 CoT 重定向**：思考内容被搬到推理通道，而不是被丢弃 | 完全不输出标签的模型按定义不受影响 |
 | 终端输出中的控制序列 | **控制序列剥离**：`terminal` 两个 spawn 落点都施加 | — |
@@ -127,7 +127,7 @@ Sherry 防御什么、信任边界在哪里，以及同样重要的一点——�
 | 入站响应 | `server/trigger/security_headers.py`——每个响应（含被拒的响应）都带 `Content-Security-Policy`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy` | `script-src 'self'` 与 `object-src 'none'` 是客户端净化器被绕过之后仍然生效的那层；`GATEWAY["csp"]` 可覆盖策略，字面值 `disabled` 则不输出该头 |
 | 出站抓取 | `pub/func/validator/public_url.py`（判定）+ `pub/func/validator/safe_fetch.py`（传输） | 只要解析出的地址**不是全部**全局可达就在开 socket 之前拒绝；随后 socket 直接连到已校验的那个地址（主机名照旧走 `Host`/SNI），因此第二次 DNS 应答无法把连接引向别处；每次重定向逐跳重复这一检查 |
 
-shell 是网络守卫看不见的另一条路径：HITL 审批清单（`agent/middlewares/humanInTheLoop/detection.py`）带了云元数据端点（那种"读了凭据再由模型复述回来"的形状）与**带写入**的 loopback 请求两类模式。而普通的 `curl http://127.0.0.1/…` 读取刻意不拦——为每次本地探测弹审批会训练操作员无脑点过。
+shell 是网络守卫看不见的另一条路径：统一命令拦截引擎（`agent/security/command_interception/`）带了云元数据端点（那种"读了凭据再由模型复述回来"的形状）与**带写入**的 loopback 请求两类模式。而普通的 `curl http://127.0.0.1/…` 读取刻意不拦——为每次本地探测弹审批会训练操作员无脑点过。
 
 ## 安全策略
 

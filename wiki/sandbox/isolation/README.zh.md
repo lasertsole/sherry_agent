@@ -81,41 +81,38 @@ bwrap
 
 **PTC 复用这套后端。** `execute_code`（程序化工具调用）不暴露 `sandbox` 开关，因此在任何策略下都表现得像 `sandbox=True` 调用：后端可用时包装 `[sys.executable, script_path]`；`SANDBOX_POLICY=required` 且无后端时返回 `status: "sandbox_unavailable"` 信封且不派生子进程；`SANDBOX_POLICY=auto` 且无后端时同样返回 `status: "sandbox_unavailable"` 且不派生子进程（PTC 无 HITL 路径，因此拒绝降级）；只有 `off` 才无沙箱运行。PTC 传入 `allow_network=True`，bwrap 因此在 `--unshare-all` 旁加上 `--share-net`：子进程必须能连到父进程的 loopback RPC 监听，写/读沙箱不变。Windows 上同一标志还会抑制 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`：launcher 给 AppContainer 授予 `internetClient` 能力以便子进程连到该监听，文件/读隔离不变。因此即使设置 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK=1`，Windows 下的 PTC 子进程仍保留出站网络——这是有意的设计权衡，不是防火墙绕过。见 [PTC 页](../../ptc/README.zh.md)。
 
-### 3. 危险命令拦截（仅 terminal）
+**受保护子路径与网络策略。** 在可写绑定之后，`read_only_subpaths` 以更晚的 `--ro-bind` 重新挂载为只读（`.git/hooks`、`.git/config`、`.sherry`；`SANDBOX_PROTECTED_SUBPATHS` 可追加）。Seatbelt 在写允许规则之后追加 `(deny file-write* (subpath ...))`。`SANDBOX_NETWORK=allow` 在 bwrap 上加 `--share-net`；`deny` 保持 bwrap 的私有网络命名空间、在 Seatbelt 追加 `(deny network*)`、在 Windows 强制 `block_network=true`；`inherit` 维持各后端默认（bwrap 断网、Seatbelt/Landlock 联网、Windows 跟随 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`）。Landlock 没有网络钩子且无法回收只读子路径，只记一次 warning 并声明 `supports_read_only_subpaths = False`。Windows 后端当前也不强制执行 `read_only_subpaths`（一次 warning，能力标记 False）。
 
-`DANGEROUS_COMMAND_REGEX` 是含 6 个分支的黑名单正则，以 `re.IGNORECASE` 匹配用 `" && "` 拼接后的完整命令串，在任何子进程创建之前执行：
+### 3. Command interception gate (all execution paths)
 
-| # | 模式意图 | 命中示例 |
-| :- | :------- | :------- |
-| 1 | 递归/强制的 `rm` 指向 `/` 或 `~` | `rm -rf /`、`rm -fr ~` |
-| 2 | 任何递归 `rm` | `rm -r build/` |
-| 3 | `mkfs` | 文件系统格式化 |
-| 4 | `shutdown` | 关机 |
-| 5 | `reboot` | 重启 |
-| 6 | `|`、`&&` 或 `;` 后跟 `rm` / `shutdown` / `reboot` / `mkfs` | 链式变体，如 `echo ok && rm -rf /` |
+`SafeShellTool._run/_arun` 在 spawn 之前调用统一引擎（`agent/security/command_interception/`）；主链 HITL 的 `ApprovalPipeline.check_command` 消费同一结果，子代理 / PTC / LDW 经 terminal 工具自动继承。
 
-匹配**拼接后**的完整串很关键：按元素精确匹配的黑名单会放过 `["echo ok", "rm -rf /"]`，因为每个元素单独看都无害。命中即抛出 `ToolException("Blocked: unsafe command.")`，经 `handle_tool_error=True` 变成错误工具结果。该拦截与 `sandbox` 取值无关，始终执行。`python_repl` 没有对应的正则；它的包装脚本改用受限内建。
+- **解析器**：引号感知 POSIX 分段（`&&` / `||` / `;` / `|` / 换行）；去包装 `sudo` / `env` / `nohup` / `command` / `exec` / `time`（深度 ≤ 8）；`sh|bash|zsh|dash|fish -c` 与 `cmd /c` 递归（深度 ≤ 3、变体 ≤ 32）；保留重定向 token。Windows 窄支持：cmd 壳下 `&` 拆分、PowerShell `-Command` 字面递归、`-EncodedCommand` 判可疑。`$()`、反引号、`eval`、here-doc、ANSI-C 引号、`base64 -d | sh` 标记为可疑构造，不做完整语义解析。
+- **Hardline**（所有 scope 与访问模式，永不可覆盖）：force `rm` 作用于绝对/根目标或 `--no-preserve-root`、`mkfs`、任意参数顺序的 `dd of=/dev/*`、`shutdown` / `reboot` / `halt` / `poweroff`、fork bomb、绝对根上的 `chmod` / `chown`、块设备重定向、`sysctl -w`、`iptables -F` → 工具层 `ToolException("Blocked: unsafe command.")`，主链 HITL 直接拒绝。
+- **Critical**（主链 `PROMPT`；非主链 `FORBIDDEN`，继承 `sandbox_operator` 时例外）：递归强制 `rm`、破坏性 git 命令、远程管道进 shell、破坏性 SQL、publish、云元数据/loopback 写 SSRF、Windows 强制删除/URL 执行等。旧 47 条危险模式在主链仍弹审批（如 `pip install`、`rm -r`）；未命中命令维持沙箱优先 `ALLOW`。本地引号内文字（`git commit -m "explain rm -rf /"`）不再误报 hardline。
+- **可疑构造**：主链 `PROMPT_USER`（SMART 不可自动批准），非主链 `FORBIDDEN`；YOLO / 继承 `sandbox_operator` 除 hardline 外放行。可选用户级 JSON 规则（`SRC_DIR/data/command_rules.json`、`SHERRY_COMMAND_RULES_PATH`）可收紧或消除主链普通 prompt，但不可放开 hardline/critical/可疑；`bypass_sandbox` 恒为 False。
+- **保留旧 terminal 检查**：`_check_dangerous` / `_check_hitl_danger` 是引擎的兼容包装（git 破坏性命令仍抛 `_HITL_DANGER_MESSAGE`；hardline/递归 rm 等抛 `Blocked: unsafe command.`）；`DANGEROUS_COMMAND_REGEX` 继续导出供测试/patch 兼容。
 
-**项目级 rg 门禁（仅 terminal）。** 会话显式绑定项目时（`project_dir_source(session_id) == "session"`——`current_project_dir()` 总会回退到仓库根，无法用来判断），`_inject_project_rg()` 把会话专属 shim 目录 `SESSIONS_DIR/<sid>/bin` 加到 `PATH` 头部，把解析到的 ripgrep 二进制暴露成 `rg`。`_check_grep_blocked()` 在 `_check_hitl_danger` 之后执行：独立的 `grep` / `egrep` / `fgrep`（行首或 `|`、`&&`、`||`、`;` 之后）在 `resolve_rg()` 找到二进制时抛出带 `rg` 引导的 `ToolException`。`rg` 与 `git grep` 永不拦截；没有项目绑定、没有 rg 二进制或查询出错时两道检查都 fail-open，grep 仍是回退手段。
+**Project-rg 门禁（仅 terminal）。** 在显式项目绑定会话中（`project_dir_source(session_id) == "session"`），`_inject_project_rg()` 把每会话 shim 目录 `SESSIONS_DIR/<sid>/bin` 前置到 `PATH`，以 `rg` 暴露解析到的 ripgrep 二进制。随后 `_check_grep_blocked()` 在 `_check_command_policy` 之后运行：当 `resolve_rg()` 找到二进制时，独立的 `grep` / `egrep` / `fgrep`（行首或 `|`、`&&`、`||`、`;` 之后）抛带 `rg` 指引的 `ToolException`。`rg` 与 `git grep` 永不拦截；无项目绑定、无 rg 或查询异常时 fail-open，grep 仍可作回退。
 
-**敏感文件门禁（`_SENSITIVE_FILE_PATTERNS`）。** 在 `_run` 与 `_arun` 两条路径中，`_check_sensitive_file_access(cmd_str)` 都在 `_check_dangerous` **之后**、**任何子进程创建之前**执行：六条编译后的模式任意一条命中拼接后的命令串，就抛出 `ToolException("Blocked: sensitive file access. …")`（`_SENSITIVE_FILE_MESSAGE`）——绝不创建子进程——并提示模型改用 `read_file`（其外部路径会走人工审批）：
+**敏感文件门禁（`_SENSITIVE_FILE_PATTERNS`，仅 terminal）。** `_run` 与 `_arun` 中 `_check_sensitive_file_access(cmd_str)` 在 `_check_command_policy` **之后**、spawn **之前**运行：六条编译正则任一命中 joined 命令串就抛 `ToolException("Blocked: sensitive file access. …")`（`_SENSITIVE_FILE_MESSAGE`），绝不创建子进程，并引导模型改用 `read_file`（其外部路径走人工审批）：
 
-| 模式 | 拦截对象 |
-| :--- | :------- |
+| 模式 | 覆盖 |
+| :------ | :------ |
 | `(cat\|head\|tail\|less\|more) … /etc/(passwd\|shadow\|sudoers)` | 系统凭据文件 |
 | `(cat\|head\|tail) … .env` | `.env` / `.env.*` 读取 |
-| `cp … .ssh/` | 把 SSH 材料复制出去 |
-| `curl … -d @… .env` | 通过上传外泄 dotenv |
-| `(cat\|head\|tail) … ~/.ssh/`、`(cat\|head\|tail) … ~/.aws/` | 家目录凭据库 |
+| `cp … .ssh/` | 复制 SSH 材料 |
+| `curl … -d @… .env` | 上传泄漏 dotenv |
+| `(cat\|head\|tail) … ~/.ssh/`, `(cat\|head\|tail) … ~/.aws/` | 主目录凭据 |
 
-**这是缓解，不是屏障。** `dd`、`sed`、`python -c "open(…)"`、`$(< file)`、shell 变量、通配符与 heredoc（内联文档）都能绕过字面正则——真正的读屏障是上面的 L2 读遮蔽（[§2](#2-操作系统原生沙箱后端l2)）；而已批准的 `sandbox=False` 调用按设计就是无沙箱的。该正则用于拦住明显、常见的尝试，并把模型引导到审批流程。
+**这是缓解，不是屏障。** `dd`、`sed`、`python -c "open(…)"`、`$(< file)`、shell 变量、glob、heredoc 都能绕过字面正则——真正的读取屏障是上方 L2 读遮蔽（[§2](#2-操作系统原生沙箱后端l2)），而批准后的 `sandbox=False` 本就故意无沙箱。正则是为了拦住显而易见的常见尝试并引导到审批流。
 
 ### 4. 人工审批的绕过通道
 
 服务端 `sandbox=False` 的调用是主动绕过请求；模型无法发出（`terminal` / `python_repl` 的 schema 不含 `sandbox` 字段——2026-11-09 审计 H2），因此这条路径服务于内部/诊断调用方。在运行 `HumanInTheLoop` 中间件、且未开启 YOLO 的**主会话**图里，`after_model` 会把该调用停在 LangGraph 的 `interrupt()` 上：
 
 - 中断载荷展示完整工具调用（工具名、参数、命令或 query），`allowed_decisions: ["approve", "reject"]`。
-- **批准**（`{"decisions": [{"type": "approve"}]}`）：调用按原参数执行。环境变量仍然清洗、cwd 仍然钳制在项目根目录、危险命令正则仍然生效。已批准的绕过会跳过智能审批和危险命令的二次询问，因为人工批准的就是这一次完整调用；硬线黑名单在此之前已经跑过。
+- **批准**（`{"decisions": [{"type": "approve"}]}`）：调用按原参数执行。环境变量仍然清洗、cwd 仍然钳制在项目根目录、命令拦截引擎仍然生效。已批准的绕过会跳过智能审批和危险命令的二次询问，因为人工批准的就是这一次完整调用；硬线黑名单在此之前已经跑过。
 - **拒绝**（或没有决定）：结果被替换为内容为 `User denied: <msg>. <BLOCKED_MESSAGE>` 的错误 `ToolMessage`。命令绝不执行，也不会触发第二次中断。`GraphInterrupt` 会被重新抛出，绝不被吞掉。
 - **YOLO 模式**（`is_yolo_mode`：`config.yolo_mode`，或 `ApprovalMode.OFF`，或环境变量 `SHERRY_YOLO_MODE` 为 `1` / `true` / `yes`）：跳过中断，调用直接执行（环境变量清洗仍然生效）。
 - **后台 / 子代理作用域**：heartbeat 与 cron 工具被标记 `caller_scope="background"`；子代理管线标记 `caller_scope="subagent"`。那些图里没有 HITL 中间件，所以由工具层直接以 `ToolException` 硬拒 `sandbox=False`。那里不存在中断，也不需要。

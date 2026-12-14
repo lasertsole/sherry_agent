@@ -7,7 +7,7 @@ Sherry 가 무엇을 방어하고, 신뢰 경계가 어디에 있으며, 그리�
 | # | 경계 | 횡단 지점 | 강제 주체 |
 |---|---|---|---|
 | 1 | 사용자 → 에이전트 | WebSocket 턴 | 게이트웨이 인증(Origin 허용 목록 + 부팅별 token). 로그인 보호가 켜져 있으면 핸드셰이크가 HTTP로 발급되는 일회용 티켓도 소비합니다 |
-| 2 | LLM → 도구 | 도구 호출 | HITL 승인 게이트, `agent/middlewares/humanInTheLoop/detection.py` 위험 명령 목록 |
+| 2 | LLM → 도구 | 도구 호출 | HITL 승인 게이트, 통합 명령 차단 엔진 `agent/security/command_interception/`(모든 스코프 hardline + argv 휴리스틱 + 사용자 규칙) |
 | 3 | 도구 출력 → 모델 컨텍스트 | 도구 결과 | **신뢰 불가 출력 펜스**, Prompt 주입 스캐너, 도구 결과 축출 |
 | 4 | 하위 에이전트 → 상위 에이전트 | announce 파이프라인 | 완료 게이트, `SubagentCompletionDrain` |
 | 5 | MCP 서버 → 에이전트 프로세스 | 도구 결과 | 신뢰 불가 출력 펜스(`mcp_` 접두 규칙, 번들로 제공되는 모든 MCP 도구에 적용) |
@@ -37,7 +37,7 @@ Sherry 가 무엇을 방어하고, 신뢰 경계가 어디에 있으며, 그리�
 | 로그 / 도구 출력으로의 키 유출 | **마스킹 엔진**: 로그 경로(항상 켜짐, 예외 텍스트 포함)와 유출되기 쉬운 도구 출력, 자식 프로세스는 `scrub_env` | 규칙이 인식하는 형태만 지웁니다. 그 이상은 아닙니다 |
 | URL 자격 증명 유출 | **URL 마스킹**: 스킴 확대, 중첩 퍼센트 디코딩(깊이 8), 쿼리 및 서명 파라미터 | — |
 | 경로 탈출 | `PathGuard` + 구성 요소별 `O_NOFOLLOW`(`dir_fd` 순회) | — |
-| Shell 주입 | `agent/middlewares/humanInTheLoop/detection.py` 목록(hardline 12개 + dangerous 61개) | — |
+| Shell 주입 | 통합 명령 차단 엔진 `agent/security/command_interception/`(따옴표 고려 파서 + argv 휴리스틱 + 사용자 JSON 규칙; hardline 12개 + 기존 dangerous 패턴; hardline은 모든 스코프) | — |
 | 샌드박스 탈출 | `bwrap` / `seatbelt` | — |
 | 추론 블록의 스트림 유출 | **인라인 CoT 전환**: 사고 내용을 버리지 않고 추론 채널로 옮깁니다 | 태그를 아예 내보내지 않는 모델은 정의상 영향받지 않습니다 |
 | 터미널 출력의 제어 시퀀스 | **제어 시퀀스 제거**: `terminal` 의 두 spawn 지점 모두에 적용 | — |
@@ -129,7 +129,7 @@ Sherry 가 무엇을 방어하고, 신뢰 경계가 어디에 있으며, 그리�
 | 인바운드 응답 | `server/trigger/security_headers.py`——모든 응답(거부된 응답 포함)에 `Content-Security-Policy`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy` 를 붙입니다 | `script-src 'self'` 와 `object-src 'none'` 은 클라이언트 정화기가 뚫린 뒤에도 살아 있는 층입니다. `GATEWAY["csp"]` 로 정책을 바꾸고, 리터럴 `disabled` 로 헤더를 생략합니다 |
 | 아웃바운드 가져오기 | `pub/func/validator/public_url.py`(판정) + `pub/func/validator/safe_fetch.py`(전송) | 해석된 주소가 **모두** 전역이 아니면 socket 을 열기 전에 거부합니다. 그런 다음 socket 은 검증된 주소로 직접 연결하고(호스트 이름은 여전히 `Host`/SNI 로 전달), 두 번째 DNS 응답이 연결 대상을 바꿀 수 없습니다. 리디렉션은 홉마다 같은 검사를 반복합니다 |
 
-셸은 네트워크 가드가 볼 수 없는 또 다른 경로입니다. HITL 승인 목록(`agent/middlewares/humanInTheLoop/detection.py`)에는 클라우드 메타데이터 엔드포인트(읽은 자격 증명을 모델이 요약해 돌려주는 형태)와 **쓰기를 동반한** loopback 요청 패턴이 있습니다. 반면 평범한 `curl http://127.0.0.1/…` 읽기는 의도적으로 막지 않습니다——로컬 확인마다 승인을 요구하면 운영자가 습관적으로 통과시키게 됩니다.
+셸은 네트워크 가드가 볼 수 없는 또 다른 경로입니다. 통합 명령 차단 엔진(`agent/security/command_interception/`)에는 클라우드 메타데이터 엔드포인트(읽은 자격 증명을 모델이 요약해 돌려주는 형태)와 **쓰기를 동반한** loopback 요청 패턴이 있습니다. 반면 평범한 `curl http://127.0.0.1/…` 읽기는 의도적으로 막지 않습니다——로컬 확인마다 승인을 요구하면 운영자가 습관적으로 통과시키게 됩니다.
 
 ## 보안 정책
 

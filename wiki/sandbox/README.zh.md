@@ -64,7 +64,7 @@
 `SandboxBackend` 是所有后端实现的 ABC：
 
 - `probe() -> bool`：绝不抛异常；后端自己捕获探测异常并返回 `False`。
-- `wrap(cmd, env, writable_roots) -> (argv, env)`：返回包装后的 argv 与 env，以 list 形式直接 exec（不经 shell）。`writable_roots` 是该命令**唯一**的可写面（即调用会话的项目目录；`terminal` / `python_repl` 还会追加该会话自己的 `SESSIONS_DIR/<session_id>` 私有目录 —— plans、attachments、uploads、`evicted/` 预览与 scratch 文件；共享归一化函数会追加 `TEMP_DIR`，因为沙箱自身需要可写临时目录）。该参数**必填**，空列表抛 `ValueError` —— 给它默认值会让任何忘记传参的调用点悄悄退回「整个 `ROOT_DIR` 可写」，而那正是本契约要堵死的写绕过。
+- `wrap(cmd, env, writable_roots) -> (argv, env)`：返回包装后的 argv 与 env，以 list 形式直接 exec（不经 shell）。`writable_roots` 是该命令**唯一**的可写面（即调用会话的项目目录；`terminal` / `python_repl` 还会追加该会话自己的 `SESSIONS_DIR/<session_id>` 私有目录 —— plans、attachments、uploads、`evicted/` 预览与 scratch 文件；共享归一化函数会追加 `TEMP_DIR`，因为沙箱自身需要可写临时目录）。该参数**必填**，空列表抛 `ValueError` —— 给它默认值会让任何忘记传参的调用点悄悄退回「整个 `ROOT_DIR` 可写」，而那正是本契约要堵死的写绕过。 契约还接受加法式的 `read_only_subpaths` 与 `network_policy` 关键字参数（旧 `allow_network`/`wrap_backend` 调用保持兼容）。
 
 `get_backend(policy)` 的分发逻辑：
 
@@ -203,6 +203,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 | `tests/agent/tools/pub_base/test_sandbox_bwrap.py` / `test_sandbox_seatbelt.py` | argv / profile 构造（含读遮蔽挂载）、探测缓存（子进程全部 mock），以及 1 条可选的真实 bwrap 读遮蔽冒烟测试 |
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 配置解析 / 钳制 / 回退、launcher payload 保真（引号、`%`、换行）、launcher 源码的分层存在性守卫、探测缓存；以及在 Windows 上真实覆盖 stdout/stderr/退出码/cwd/环境变量传递、进程上限、内存上限、kill-on-close、AppContainer 写入/读取围堵、网络开关与关闭 AppContainer 的回退 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | 工具层守卫（危险命令 / 敏感文件正则）、query-only schema、启动形态、受限内建屏障、启动前拒绝自省 |
+| `tests/security/command_interception/` + `test_sandbox_readonly_network.py` | 统一命令拦截（解析/启发式/策略/规则/审计）与沙箱只读子路径/网络策略矩阵 |
 | `tests/agent/tools/test_terminal_rg_injection.py` | 项目级 rg PATH shim（`SESSIONS_DIR/<sid>/bin/rg`）与独立 grep 拦截（rg 可用且会话绑定项目时）；`rg` / `git grep` 与 fail-open 路径仍放行 |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST 守卫：正常代码通过；dunder 属性 / 字面量 `str.format` 的 dunder 字段 / `__builtins__` / 语法错误带行号拒绝 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 外部路径流程、三道结构门、符号链接环处理、虚拟路径回显 |
@@ -220,9 +221,10 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 - **bwrap 与 Seatbelt 的构造逻辑只做了单元测试，未在真实 Linux/macOS 机器上验证。** 后端源码的 docstring 明确写了这一点（"仅验证构造逻辑，未在 Linux/macOS 实机验证"）；所有后端测试都 mock 了 subprocess，读遮蔽另有 1 条可选的真实 bwrap 冒烟测试（探测失败即跳过）。可以信任包装出的 argv，但还不构成真实的隔离保证。
 - **Windows 上三层均已生效，但 shell 有一处刻意变化。** 每用户 AppContainer profile 给命令一个包 SID；launcher 在 `writable_roots` 上授予继承式写权限（新老文件都生效），并对 shell 与 venv 的基础解释器（读 `pyvenv.cfg` 的 `home`）授予读+执行，因此 venv 的 `python.exe` 仍可用。受限令牌移除全部特权，Job Object 限制进程/内存并在 launcher 死亡时杀掉整棵树，不授予 `internetClient` 能力即断网。真实端到端测试覆盖写/读围堵、网络开关、stdout/stderr/退出码、上限与 kill-on-close。**Git Bash（MSYS2）无法在 AppContainer 内启动**，因此受沙箱的 shell 是 `cmd.exe`——仅 POSIX 的语法（`;`、`$()`、`export`）在那里不可用；需要 Git Bash 就设 `SHERRY_WIN_SANDBOX_APPCONTAINER=0`（失去文件/网络围堵，保留受限令牌 + Job Object）。DACL 授权会持久留在被授权的根上（只有包 SID 获得读写），AppContainer profile 不会在运行期删除。
 - **敏感文件正则是缓解，不是屏障。** 它只匹配字面命令形态；`dd`、`sed`、`python -c "open(…)"`、`$(< file)`、变量与通配符都能绕过。后端存在时，真正的读屏障是操作系统读遮蔽。
-- **`python_repl` 没有对应的敏感文件正则。** terminal 专属门禁（[隔离 §3](isolation/README.zh.md#3-危险命令拦截仅-terminal)）不覆盖它；它的包装脚本限制内建（不含 `open`/`__import__`/`getattr`/`type`/`dir`/`vars`），并且 `pub_base/safe_exec.py` 会在子进程启动前拒绝 dunder 属性访问——这是一道不同且更窄的控制，读敏感环境仍需 OS 沙箱兜底。
+- **`python_repl` 没有对应的敏感文件正则。** terminal 专属门禁（[隔离 §3](isolation/README.zh.md#3-command-interception-gate-all-execution-paths)）不覆盖它；它的包装脚本限制内建（不含 `open`/`__import__`/`getattr`/`type`/`dir`/`vars`），并且 `pub_base/safe_exec.py` 会在子进程启动前拒绝 dunder 属性访问——这是一道不同且更窄的控制，读敏感环境仍需 OS 沙箱兜底。
 - **PTC 继承同一套后端的局限。** `execute_code` 在后端可用时用 L2 后端包装子进程，并静态拒绝自省逃逸（受限内建不含 `getattr`/`type`/`dir`/`vars`，且禁止 dunder 属性）；在 `SANDBOX_POLICY=auto` 且无可用后端时现在会**拒绝运行**（PTC 无 HITL 中间件，降级从来不是审批制的）——只有显式 `off` 才无沙箱运行；PTC 传入 `allow_network=True`，bwrap 因此在 `--unshare-all` 旁加上 `--share-net` 以保持 loopback RPC 桥可达；Windows 上同一标志会抑制 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`（AppContainer 获得 `internetClient`），因此即使该变量设为 `1`，PTC 子进程仍保留出站网络——文件/读隔离不变；`terminal` 与 `python_repl` 仍使用私有网络命名空间。PTC 的一次性 RPC token 及其 `/proc/<pid>/environ` 残余见 [PTC 页](../ptc/README.zh.md)。
+- **`SANDBOX_NETWORK=deny` 是尽力隔离，不是按主机防火墙。** bwrap 保持私有网络命名空间，Seatbelt 追加 `(deny network*)`，Windows 强制 `block_network=true`；Landlock 没有网络钩子，只记一次 warning 并保留宿主网络。`inherit`（默认）保持各后端既有行为；PTC 为 loopback RPC 桥保持 `allow_network=True`。
 - **降级路径在主路径上需审批，其余路径仅靠工具层。** `auto` + 无后端：主会话的 `terminal` / `python_repl` 先弹沙箱绕过卡再无沙箱执行；headless 回合自动拒绝；confirm-all 的卡片附带说明；YOLO 按设计绕过（激活时会记警告）。子代理链、后台图与 PTC 没有 HITL 中间件，因此在 `auto` 且无后端时会在启动前直接拒绝（`_deny_unsandboxed_degrade`）；只有显式 `off` 保留无沙箱路径。随包 `.env` 是 `auto`；需要硬保证请设 `required`，`SANDBOX_STRICT_BOOT=1` 还会拒绝启动。
 - **命令路径筛查是缓解层，不是屏障。** 它拒绝**字面点名**硬拒路径（凭据/系统文件、YOLO 拒绝名单）或经允许列表指向 sherry 自身目录树的命令，并按字面 `cd` 分段解析相对目标；`base64 -d | sh`、变量/运行时拼接仍天然绕过它。真正的边界是 OS 沙箱。
 - **环境变量清洗只看名字。** 存放在不含任何被拦截子串名字下（也不在拒绝名单里）的密钥会原样通过。没有值扫描，也没有动态密钥检测，这是有意为之。
-- **不宣称、也未配置任何网络隔离、seccomp 或 AppArmor profile。** 隔离能力就是 [隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2) 展示的 bwrap / Seatbelt 构造，外加 Windows 的 AppContainer + 受限令牌 + Job Object，仅此而已。`SHERRY_WIN_SANDBOX_BLOCK_NETWORK` 移除 AppContainer 的 `internetClient` 能力（无外网），不是按主机防火墙。
+- **不宣称、也未配置 seccomp/AppArmor profile 或按主机网络防火墙。** 隔离能力来自 [隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2) 的 bwrap / Seatbelt 构造、Windows 的 AppContainer + 受限令牌 + Job Object，以及上面的尽力式 `SANDBOX_NETWORK=deny` 开关。`SHERRY_WIN_SANDBOX_BLOCK_NETWORK` 移除 AppContainer 的 `internetClient` 能力；这些都不是按主机防火墙。

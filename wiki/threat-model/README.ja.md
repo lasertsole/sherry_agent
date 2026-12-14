@@ -7,7 +7,7 @@ Sherry が何を防御し、信頼境界がどこにあり、そして同じく�
 | # | 境界 | 横断点 | 強制するもの |
 |---|---|---|---|
 | 1 | ユーザー → エージェント | WebSocket ターン | ゲートウェイ認証（Origin 許可リスト + 起動ごとの token）。ログイン保護が有効なときは、ハンドシェイクが HTTP 経由で発行される単回チケットも消費します |
-| 2 | LLM → ツール | ツール呼び出し | HITL 承認ゲート、`agent/middlewares/humanInTheLoop/detection.py` の危険コマンド一覧 |
+| 2 | LLM → ツール | ツール呼び出し | HITL 承認ゲート、統一コマンドインターセプトエンジン `agent/security/command_interception/`（全スコープ hardline + argv ヒューリスティック + ユーザー規則） |
 | 3 | ツール出力 → モデル文脈 | ツール結果 | **信頼できない出力のフェンス**、Prompt インジェクションスキャナ、ツール結果の退避 |
 | 4 | 子エージェント → 親エージェント | announce パイプライン | 完了ゲート、`SubagentCompletionDrain` |
 | 5 | MCP サーバー → エージェントプロセス | ツール結果 | 信頼できない出力のフェンス（`mcp_` 前置きルール。同梱済みの全 MCP ツールに適用） |
@@ -37,7 +37,7 @@ Sherry が何を防御し、信頼境界がどこにあり、そして同じく�
 | ログ / ツール出力への鍵漏洩 | **マスキングエンジン**：ログ経路（常時有効、例外テキストを含む）と漏洩しやすいツール出力、子プロセスは `scrub_env` | 規則が認識できる形しか消せません。それ以上ではありません |
 | URL 資格情報の漏洩 | **URL マスキング**：対応スキームの拡大、ネストしたパーセントデコード（深さ 8）、クエリと署名パラメータ | — |
 | パス横断 | `PathGuard` + 構成要素ごとの `O_NOFOLLOW`（`dir_fd` 走査） | — |
-| Shell インジェクション | `agent/middlewares/humanInTheLoop/detection.py` の一覧（hardline 12 件 + dangerous 61 件） | — |
+| Shell インジェクション | 統一コマンドインターセプトエンジン `agent/security/command_interception/`（クォート考慮パーサー + argv ヒューリスティック + ユーザー JSON ルール；hardline 12 件 + 旧 dangerous パターン；hardline は全スコープ） | — |
 | サンドボックス脱出 | `bwrap` / `seatbelt` | — |
 | 推論ブロックのストリーム漏洩 | **インライン CoT の転送**：思考内容は破棄せず推論チャネルへ移します | そもそもタグを出さないモデルは定義上影響を受けません |
 | 端末出力中の制御シーケンス | **制御シーケンスの除去**：`terminal` の両方の spawn 箇所に適用 | — |
@@ -127,7 +127,7 @@ Sherry が何を防御し、信頼境界がどこにあり、そして同じく�
 | 受信のレスポンス | `server/trigger/security_headers.py`——すべてのレスポンス（拒否されたものも含む）に `Content-Security-Policy`、`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy` を付与 | `script-src 'self'` と `object-src 'none'` は、クライアント側サニタイザが破られた後でも効く層です。`GATEWAY["csp"]` でポリシーを差し替え、リテラル `disabled` でヘッダーを省略できます |
 | 送信の取得 | `pub/func/validator/public_url.py`（判定）+ `pub/func/validator/safe_fetch.py`（転送） | 解決されたアドレスが**すべて**グローバルでなければ socket を開く前に拒否します。その後 socket は検証済みのアドレスへ直接接続し（ホスト名は従来どおり `Host`/SNI で送られます）、二度目の DNS 応答で接続先を変えられません。リダイレクトはホップごとに同じ検査を繰り返します |
 
-シェルはネットワークガードから見えないもう一つの経路です。HITL 承認リスト（`agent/middlewares/humanInTheLoop/detection.py`）には、クラウドメタデータ端点（読み取った資格情報をモデルが要約して返してしまう形）と、**書き込みを伴う** loopback リクエストのパターンがあります。一方、通常の `curl http://127.0.0.1/…` の読み取りは意図的にゲートしません——ローカル調査のたびに承認を求めると、操作者が反射的に通すようになります。
+シェルはネットワークガードから見えないもう一つの経路です。統一コマンドインターセプトエンジン（`agent/security/command_interception/`）には、クラウドメタデータ端点（読み取った資格情報をモデルが要約して返してしまう形）と、**書き込みを伴う** loopback リクエストのパターンがあります。一方、通常の `curl http://127.0.0.1/…` の読み取りは意図的にゲートしません——ローカル調査のたびに承認を求めると、操作者が反射的に通すようになります。
 
 ## セキュリティポリシー
 
