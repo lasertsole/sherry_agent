@@ -136,7 +136,7 @@ class SmartApprovalResult(StrEnum):
 # Lazy langchain/langgraph imports — may fail due to version mismatches.
 # Stubs are provided so the module loads even without them.
 try:
-    from langchain.agents.middleware import AgentMiddleware, AgentState
+    from langchain.agents.middleware import AgentMiddleware, AgentState, hook_config
     from langchain.agents.middleware.human_in_the_loop import (
         Action,
         ActionRequest,
@@ -181,6 +181,14 @@ except ImportError:
 
     class _AgentMiddlewareStub:
         pass
+
+    def hook_config(*, can_jump_to: list[str] | None = None):
+        def _decorator(func):
+            if can_jump_to is not None:
+                func.__can_jump_to__ = can_jump_to  # type: ignore[attr-defined]
+            return func
+
+        return _decorator
 
     AgentMiddleware = _AgentMiddlewareStub
 

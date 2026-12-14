@@ -38,6 +38,7 @@ from .types import (
     InterruptOnConfig,
     override,
     interrupt,
+    hook_config,
 )
 from .approval import ApprovalPipeline, set_session_yolo
 from .approval_scope import operator_scope, resolve_turn_operator
@@ -398,6 +399,7 @@ class HumanInTheLoop(AgentMiddleware):
                 status="error",
             )
 
+    @hook_config(can_jump_to=["model"])
     def after_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         """Intercept tool calls after model output for HITL approval."""
         messages = state.get("messages", [])
@@ -439,13 +441,19 @@ class HumanInTheLoop(AgentMiddleware):
                 denied,
             )
         last_ai_msg.tool_calls = outcome.revised_tool_calls
-        return (
-            {"messages": [last_ai_msg, *outcome.artificial_tool_messages]}
-            if outcome.artificial_tool_messages
-            else None
-        )
+        if not outcome.artificial_tool_messages:
+            return None
+        update: dict[str, Any] = {"messages": [last_ai_msg, *outcome.artificial_tool_messages]}
+        # When every tool call was blocked there is nothing for the tools node
+        # to run, so without an explicit jump the graph would end the turn and
+        # the model would never see the refusal ToolMessages. Jump back to the
+        # model so it can react (e.g. revise the plan or explain the refusal).
+        if not outcome.revised_tool_calls:
+            update["jump_to"] = "model"
+        return update
 
     @override
+    @hook_config(can_jump_to=["model"])
     async def aafter_model(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
         return self.after_model(state, runtime)
 

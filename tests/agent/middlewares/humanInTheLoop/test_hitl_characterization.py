@@ -423,6 +423,35 @@ class TestHitlGraphFlow:
         content = denied[0].content
         assert "Hardline blocklist" in content
         assert BLOCKED_MESSAGE in content
+        # Regression: the refusal ToolMessage must reach the model so it can
+        # continue/close out the turn — not terminate the graph at END.
+        assert _ScriptedModel.calls == 2, "model must be called again after an all-blocked pass"
+        final_ai = [m for m in out["messages"] if isinstance(m, AIMessage)][-1]
+        assert final_ai.content == "Done (no further tool calls)."
+
+    def test_all_denied_mixed_tool_calls_jump_back_to_model(self):
+        # A pass where every tool call is swallowed (one hardline, one unknown
+        # tool gated into a denial) must also jump back rather than end.
+        graph, _hitl = _build_graph(
+            scripted_calls=[
+                {
+                    "name": "terminal",
+                    "args": {"command": "rm -rf /"},
+                    "id": "call_charz_all_blocked_a",
+                    "type": "tool_call",
+                },
+                {
+                    "name": "terminal",
+                    "args": {"command": "git status"},
+                    "id": "call_charz_all_blocked_b",
+                    "type": "tool_call",
+                },
+            ],
+            tools=[],
+        )
+        out, _config = _invoke(graph, "charz-all-blocked-1", "charz-all-blocked-1")
+        assert _ScriptedModel.calls == 2
+        assert len(_tool_messages(out)) >= 1
 
     def test_dangerous_command_yolo_off_persists_pending_interrupt(self):
         # # PRESERVE — core.py:311-348: a dangerous command with YOLO off raises
