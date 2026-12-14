@@ -81,6 +81,8 @@ def test_specs_match_real_tool_signatures_and_exclude_injected_state() -> None:
         ("commands", None),
         ("run_in_background", "False"),
         ("timeout", "None"),
+        ("network_access", "False"),
+        ("extra_writable_roots", "[]"),
     )
     # session_id is InjectedState — never surfaced in a stub signature.
     for spec in specs.values():

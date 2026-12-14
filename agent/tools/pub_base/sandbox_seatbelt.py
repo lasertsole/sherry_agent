@@ -165,6 +165,6 @@ class SeatbeltBackend(SandboxBackend):
         profile = self._build_profile(
             writable_roots,
             read_only_subpaths,
-            deny_network=network_policy is NetworkPolicy.DENY,
+            deny_network=network_policy in (NetworkPolicy.DENY, NetworkPolicy.ASK),
         )
         return ["sandbox-exec", "-p", profile, "--", *cmd], env

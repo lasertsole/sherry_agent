@@ -330,7 +330,7 @@ class LandlockBackend(SandboxBackend):
                 "({} requested); files inside writable roots stay writable",
                 [str(p) for p in read_only_subpaths],
             )
-        if network_policy is NetworkPolicy.DENY and not _WARNED_NETWORK_DENY:
+        if network_policy in (NetworkPolicy.DENY, NetworkPolicy.ASK) and not _WARNED_NETWORK_DENY:
             _WARNED_NETWORK_DENY = True
             logger.warning(
                 "landlock: SANDBOX_NETWORK=deny is not supported by the landlock backend; "

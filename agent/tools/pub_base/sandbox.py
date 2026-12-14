@@ -50,8 +50,10 @@ Notes:
 from __future__ import annotations
 
 
+import hashlib
 import importlib
 import inspect
+import json
 import os
 import platform
 from abc import ABC, abstractmethod
@@ -74,6 +76,13 @@ __all__ = [
     "parse_network_policy",
     "read_network_policy",
     "protected_subpaths_for",
+    "validate_extra_writable_roots",
+    "resolve_sandbox_grants",
+    "record_extra_roots_event",
+    "args_approval_digest",
+    "tool_command_text",
+    "record_sandbox_approval",
+    "consume_sandbox_approval",
     "wrap_backend",
     "register_sandbox_backend",
     "get_backend",
@@ -164,6 +173,7 @@ class NetworkPolicy(Enum):
     INHERIT = "inherit"  # preserve each backend's current default
     DENY = "deny"  # best-effort network isolation
     ALLOW = "allow"  # keep the host network namespace
+    ASK = "ask"  # deny by default; a network_access request needs approval
 
 
 def parse_network_policy(raw: str | None) -> NetworkPolicy:
@@ -177,14 +187,231 @@ def parse_network_policy(raw: str | None) -> NetworkPolicy:
         return NetworkPolicy.DENY
     if normalized == "allow":
         return NetworkPolicy.ALLOW
+    if normalized == "ask":
+        return NetworkPolicy.ASK
     raise ValueError(
-        f"Invalid SANDBOX_NETWORK value {raw!r}: expected one of 'inherit', 'deny', 'allow'"
+        f"Invalid SANDBOX_NETWORK value {raw!r}: expected one of 'inherit', 'deny', 'allow', 'ask'"
     )
 
 
 def read_network_policy() -> NetworkPolicy:
     """Read ``SANDBOX_NETWORK`` on every call (env is the source of truth)."""
     return parse_network_policy(os.getenv("SANDBOX_NETWORK"))
+
+
+MAX_EXTRA_WRITABLE_ROOTS = 3
+
+
+def _resolve_existing(path: Path) -> Path | None:
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return None
+
+
+def validate_extra_writable_roots(
+    roots: Sequence[str] | None,
+    *,
+    project_root: Path | None = None,
+) -> list[Path]:
+    """Validate per-call ``extra_writable_roots`` (fail-closed).
+
+    Rules: at most 3 entries; each an existing absolute directory; reject ``/``,
+    the user's home (or any ancestor of it), the sensitive read-deny paths
+    (exact/inside/ancestor), and anything inside a protected path / ``.git``.
+    Returns resolved, deduplicated paths; raises ``ValueError`` on any violation.
+    """
+    if roots is None:
+        return []
+    if not isinstance(roots, (list, tuple)):
+        raise ValueError("extra_writable_roots must be a list of absolute directory paths")
+    if len(roots) > MAX_EXTRA_WRITABLE_ROOTS:
+        raise ValueError(
+            f"extra_writable_roots allows at most {MAX_EXTRA_WRITABLE_ROOTS} directories"
+        )
+    sensitive: list[Path] = []
+    for raw_path in _sensitive_read_paths():
+        try:
+            resolved = Path(os.path.expanduser(str(raw_path))).resolve()
+        except (OSError, RuntimeError):
+            resolved = Path(os.path.expanduser(str(raw_path))).absolute()
+        sensitive.append(resolved)
+    try:
+        home = Path.home().resolve()
+    except (OSError, RuntimeError):
+        home = Path.home().absolute()
+    project = None
+    if project_root is not None:
+        project = _resolve_existing(Path(project_root))
+    out: list[Path] = []
+    for raw in roots:
+        if not isinstance(raw, str) or not raw.strip():
+            raise ValueError("extra_writable_roots entries must be non-empty absolute paths")
+        candidate = Path(raw.strip())
+        if not candidate.is_absolute():
+            raise ValueError(f"extra_writable_roots entry must be absolute: {raw!r}")
+        if not candidate.exists() or not candidate.is_dir():
+            raise ValueError(f"extra_writable_roots entry must be an existing directory: {raw!r}")
+        resolved = _resolve_existing(candidate)
+        if resolved is None:
+            raise ValueError(f"extra_writable_roots entry cannot be resolved: {raw!r}")
+        if resolved == resolved.anchor or resolved == Path("/"):
+            raise ValueError("extra_writable_roots may not grant the filesystem root")
+        if resolved == home or resolved in home.parents:
+            raise ValueError("extra_writable_roots may not grant the user's home directory")
+        for cred in sensitive:
+            if resolved == cred or resolved.is_relative_to(cred) or cred.is_relative_to(resolved):
+                raise ValueError(
+                    f"extra_writable_roots may not overlap the credential/sensitive tree: {raw!r}"
+                )
+        # A protected subpath (or .git internals) must never become an extra root.
+        parts = resolved.parts
+        if ".git" in parts:
+            raise ValueError(f"extra_writable_roots may not grant .git internals: {raw!r}")
+        if project is not None:
+            try:
+                rel = resolved.relative_to(project).as_posix()
+            except ValueError:
+                rel = ""
+            if rel == ".sherry" or rel.startswith(".sherry/") or rel == ".sherry":
+                raise ValueError(
+                    f"extra_writable_roots may not grant the protected .sherry tree: {raw!r}"
+                )
+        for protected in (".git/hooks", ".git/config", ".sherry"):
+            if resolved.as_posix().endswith("/" + protected):
+                raise ValueError(f"extra_writable_roots may not grant a protected path: {raw!r}")
+        if resolved not in out:
+            out.append(resolved)
+    return out
+
+
+def tool_command_text(tool_name: str, args: dict[str, Any]) -> str:
+    """Normalized command/query text used in approval digests (shared seam)."""
+    if tool_name == "terminal":
+        raw = args.get("commands", args.get("command", ""))
+        if isinstance(raw, list):
+            return " && ".join(str(part) for part in raw)
+        return str(raw or "")
+    if tool_name == "python_repl":
+        return str(args.get("query", "") or "")
+    return ""
+
+
+def args_approval_digest(
+    tool_name: str,
+    command_text: str,
+    *,
+    extra_writable_roots: Sequence[str] = (),
+) -> str:
+    """Stable digest for one-shot sandbox approvals (network / extra roots)."""
+    roots = [str(r).strip() for r in (extra_writable_roots or ())]
+    payload = json.dumps([tool_name, command_text, roots], separators=(",", ":"), sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def resolve_sandbox_grants(
+    *,
+    tool_name: str,
+    session_id: str,
+    command_text: str,
+    scope: str,
+    network_access: bool = False,
+    extra_writable_roots: Sequence[str] | None = None,
+    project_root: Path | None = None,
+) -> tuple[list[Path], NetworkPolicy]:
+    """Validate per-call grants and consume their one-shot HITL approvals.
+
+    Returns ``(extra_roots, effective_network_policy)``; raises ``ValueError``
+    (callers surface it as a tool error) when validation or approval fails.
+    """
+    policy = read_policy()
+    net = read_network_policy()
+    roots_raw = [str(r).strip() for r in (extra_writable_roots or ()) if str(r).strip()]
+    extra: list[Path] = []
+    if roots_raw:
+        if scope != "main":
+            raise ValueError(
+                f"Extra writable roots require main-session human approval; current scope={scope}"
+            )
+        if policy is SandboxPolicy.OFF:
+            raise ValueError("extra_writable_roots is not available when SANDBOX_POLICY=off")
+        extra = validate_extra_writable_roots(roots_raw, project_root=project_root)
+        digest = args_approval_digest(tool_name, command_text, extra_writable_roots=roots_raw)
+        if not consume_sandbox_approval(session_id, "extra_roots", digest):
+            raise ValueError(
+                "Extra writable roots require main-session human approval "
+                "(approve the request first)"
+            )
+    effective = net
+    if network_access:
+        if scope != "main":
+            raise ValueError(
+                "Network access approval requires main-session human approval; "
+                f"current scope={scope}"
+            )
+        if net is NetworkPolicy.DENY:
+            raise ValueError("Network access denied by SANDBOX_NETWORK=deny")
+        if net is NetworkPolicy.ALLOW or policy is SandboxPolicy.OFF:
+            pass
+        else:
+            digest = args_approval_digest(tool_name, command_text, extra_writable_roots=roots_raw)
+            if not consume_sandbox_approval(session_id, "network", digest):
+                raise ValueError(
+                    "Network access requires main-session human approval "
+                    "(approve the request first)"
+                )
+            effective = NetworkPolicy.ALLOW
+    return extra, effective
+
+
+def record_extra_roots_event(
+    session_id: str,
+    tool_name: str,
+    roots: Sequence[Path],
+    command_text: str = "",
+) -> None:
+    """Fail-open audit event for a granted per-call extra-writable-root request."""
+    if not session_id or not roots:
+        return
+    try:
+        from agent.trajectory_events import record_trajectory_event
+
+        record_trajectory_event(
+            session_id,
+            "sandbox_extra_roots",
+            {
+                "tool": tool_name,
+                "roots": [str(root) for root in roots],
+                "command": command_text[:200],
+            },
+        )
+    except Exception:  # noqa: BLE001 - observability must not break the call
+        from loguru import logger
+
+        logger.debug("sandbox_extra_roots audit failed (fail-open)", exc_info=True)
+
+
+def record_sandbox_approval(session_id: str, kind: str, digest: str) -> None:
+    """Record a one-shot HITL approval for ``kind`` (network / extra_roots)."""
+    if not session_id or not digest:
+        return
+    from runtime import state_register_mem
+
+    state_register_mem.set_state(session_id, f"sandbox:{kind}:approved:{digest}", True)
+
+
+def consume_sandbox_approval(session_id: str, kind: str, digest: str) -> bool:
+    """Consume one-shot approval; true only once for the exact digest."""
+    if not session_id or not digest:
+        return False
+    from runtime import state_register_mem
+
+    key = f"sandbox:{kind}:approved:{digest}"
+    value = state_register_mem.get_state(session_id, key, False)
+    if value:
+        state_register_mem.delete_state(session_id, key)
+        return True
+    return False
 
 
 #: Project-relative paths inside a writable root that stay read-only in the

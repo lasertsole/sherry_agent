@@ -60,6 +60,12 @@ def tool_specs_from_base_tools(tools: Any) -> list[ToolStub]:
         for field_name, field in fields.items():
             if field.is_required():
                 params.append((field_name, None))
+            elif field.default_factory is not None:
+                try:
+                    factory_default = field.default_factory()
+                except Exception:  # noqa: BLE001 - fall back to None literal
+                    factory_default = None
+                params.append((field_name, _default_source(factory_default)))
             else:
                 params.append((field_name, _default_source(field.default)))
         specs.append(ToolStub(name=str(name), params=tuple(params)))

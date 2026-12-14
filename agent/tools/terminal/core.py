@@ -39,6 +39,8 @@ from agent.tools.pub_base.sandbox import (
     protected_subpaths_for,
     read_network_policy,
     read_policy,
+    record_extra_roots_event,
+    resolve_sandbox_grants,
     with_own_session_root,
     wrap_backend,
 )
@@ -595,6 +597,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         cmd_str: str,
         env: dict[str, str],
         writable_roots: list[Path],
+        *,
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str] | None, dict[str, str]]:
         """Resolve the sandboxed argv for ``cmd_str`` (list-exec form).
 
@@ -605,9 +609,9 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         get_backend, wrapped here into a ToolException so
         handle_tool_error=True surfaces it as a tool error.
 
-        The first writable root is the session's project directory: protected
-        subpaths (``.git/hooks``, ``.git/config``, ``.sherry`` + env additions)
-        and the optional ``SANDBOX_NETWORK`` policy are resolved against it.
+        Protected subpaths (``.git/hooks``, ``.git/config``, ``.sherry`` +
+        env additions) are resolved for every writable root; ``network_policy``
+        overrides ``SANDBOX_NETWORK`` for one approved request.
         """
         policy = read_policy()
         if policy is SandboxPolicy.OFF:
@@ -623,13 +627,16 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 "(HITL-gated when an operator is in scope)"
             )
             return None, env
-        project_root = writable_roots[0] if writable_roots else Path(ROOT_DIR)
         try:
-            read_only = protected_subpaths_for(project_root)
-            network_policy = read_network_policy()
+            read_only: list[Path] = []
+            for root in writable_roots or [Path(ROOT_DIR)]:
+                for protected in protected_subpaths_for(root):
+                    if protected not in read_only:
+                        read_only.append(protected)
+            policy_now = network_policy if network_policy is not None else read_network_policy()
         except ValueError as exc:
             raise ToolException(str(exc)) from exc
-        effective_network = None if network_policy is NetworkPolicy.INHERIT else network_policy
+        effective_network = None if policy_now is NetworkPolicy.INHERIT else policy_now
         # List-exec form for the sandbox: the backend owns the shell choice,
         # because Windows' AppContainer cannot host Git Bash (MSYS2 needs
         # global named objects) — it answers cmd.exe while a POSIX host gets
@@ -641,6 +648,20 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             writable_roots,
             read_only_subpaths=read_only,
             network_policy=effective_network,
+        )
+
+    def _call_resolve_sandbox_argv(
+        self,
+        cmd_str: str,
+        env: dict[str, str],
+        writable_roots: list[Path],
+        network_policy: NetworkPolicy | None,
+    ) -> tuple[list[str] | None, dict[str, str]]:
+        """Call the resolver without the new keyword for legacy monkeypatch stubs."""
+        if network_policy is None:
+            return self._resolve_sandbox_argv(cmd_str, env, writable_roots)
+        return self._resolve_sandbox_argv(
+            cmd_str, env, writable_roots, network_policy=network_policy
         )
 
     # ── Sync execution paths ────────────────────────────────────────────────
@@ -830,6 +851,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         sandbox: bool = True,
         session_id: str = "",
         timeout: int | None = None,
+        network_access: bool = False,
+        extra_writable_roots: list[str] | None = None,
         _proxy_fallback: bool = False,
         **kwargs: Any,
     ) -> str:
@@ -844,6 +867,24 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
+        try:
+            extra_roots, effective_network = resolve_sandbox_grants(
+                tool_name="terminal",
+                session_id=bound_session,
+                command_text=cmd_str,
+                scope=str(self._tool_metadata().get("caller_scope", "main") or "main"),
+                network_access=network_access,
+                extra_writable_roots=extra_writable_roots,
+                project_root=Path(cwd),
+            )
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+        for extra_root in extra_roots:
+            if extra_root not in writable_roots:
+                writable_roots.append(extra_root)
+        if extra_roots:
+            record_extra_roots_event(bound_session, "terminal", extra_roots, cmd_str)
+        net_policy_arg = None if effective_network is NetworkPolicy.INHERIT else effective_network
         # A command can write (`echo > file`, cp, mv) without the file tools;
         # take the turn's shadow snapshot before it runs. Fail-open.
         ensure_checkpoint(bound_session, reason=f"before_write:terminal:{cmd_str[:120]}")
@@ -860,7 +901,9 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             spawn_str = (
                 cmd_str if os.name == "nt" else _wrap_persistent_shell(cmd_str, bound_session)
             )
-            argv, wrapped_env = self._resolve_sandbox_argv(spawn_str, env, writable_roots)
+            argv, wrapped_env = self._call_resolve_sandbox_argv(
+                spawn_str, env, writable_roots, net_policy_arg
+            )
             if argv is not None:
                 try:
                     return self._record_verification(
@@ -888,6 +931,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                             sandbox=sandbox,
                             session_id=session_id,
                             timeout=timeout,
+                            network_access=network_access,
+                            extra_writable_roots=extra_writable_roots,
                             _proxy_fallback=True,
                             **kwargs,
                         )
@@ -943,6 +988,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         *,
         sandbox: bool,
         writable_roots: list[Path],
+        network_policy: NetworkPolicy | None = None,
     ) -> str:
         """Spawn without waiting: register the task, return its id, notify on exit.
 
@@ -993,7 +1039,9 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             # The same shell ladder as the foreground path: sandbox backend,
             # then Git Bash, then the platform shell.
             argv, spawn_env = (
-                self._resolve_sandbox_argv(cmd_str, env, writable_roots) if sandbox else (None, env)
+                self._call_resolve_sandbox_argv(cmd_str, env, writable_roots, network_policy)
+                if sandbox
+                else (None, env)
             )
             if argv is not None:
                 proc = await asyncio.create_subprocess_exec(
@@ -1126,6 +1174,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         session_id: str = "",
         timeout: int | None = None,
         run_in_background: bool = False,
+        network_access: bool = False,
+        extra_writable_roots: list[str] | None = None,
         _proxy_fallback: bool = False,
         **kwargs: Any,
     ) -> str:
@@ -1148,6 +1198,24 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
+        try:
+            extra_roots, effective_network = resolve_sandbox_grants(
+                tool_name="terminal",
+                session_id=bound_session,
+                command_text=cmd_str,
+                scope=str(self._tool_metadata().get("caller_scope", "main") or "main"),
+                network_access=network_access,
+                extra_writable_roots=extra_writable_roots,
+                project_root=Path(cwd),
+            )
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+        for extra_root in extra_roots:
+            if extra_root not in writable_roots:
+                writable_roots.append(extra_root)
+        if extra_roots:
+            record_extra_roots_event(bound_session, "terminal", extra_roots, cmd_str)
+        net_policy_arg = None if effective_network is NetworkPolicy.INHERIT else effective_network
         # Same fail-open snapshot as the sync path.
         ensure_checkpoint(bound_session, reason=f"before_write:terminal:{cmd_str[:120]}")
 
@@ -1165,6 +1233,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 env,
                 sandbox=sandbox,
                 writable_roots=writable_roots,
+                network_policy=net_policy_arg,
             )
 
         argv: list[str] | None = None
@@ -1174,7 +1243,9 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             spawn_str = (
                 cmd_str if os.name == "nt" else _wrap_persistent_shell(cmd_str, bound_session)
             )
-            argv, spawn_env = self._resolve_sandbox_argv(spawn_str, env, writable_roots)
+            argv, spawn_env = self._call_resolve_sandbox_argv(
+                spawn_str, env, writable_roots, net_policy_arg
+            )
             ran_sandboxed = argv is not None
 
         proc = None
@@ -1304,6 +1375,8 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                     session_id=session_id,
                     timeout=timeout,
                     run_in_background=run_in_background,
+                    network_access=network_access,
+                    extra_writable_roots=extra_writable_roots,
                     _proxy_fallback=True,
                     **kwargs,
                 )

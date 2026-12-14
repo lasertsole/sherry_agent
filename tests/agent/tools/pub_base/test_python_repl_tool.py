@@ -146,14 +146,14 @@ def test_schema_is_query_only_and_hides_the_sandbox_switch():
     props = tool.tool_call_schema.model_json_schema()["properties"]
     # H2 (2026-11-09 audit): the sandbox is server-owned policy, so the model
     # sees only the code argument.
-    assert set(props) == {"query"}
+    assert set(props) == {"query", "network_access", "extra_writable_roots"}
 
 
 def test_class_level_tool_call_schema_access():
     # Plan acceptance one-liner (sandbox-hardening.md line 694) reads the
     # schema from the CLASS; the descriptor must support that too.
     props = TimedPythonREPLTool.tool_call_schema.model_json_schema()["properties"]
-    assert set(props) == {"query"}
+    assert set(props) == {"query", "network_access", "extra_writable_roots"}
 
 
 def test_schema_is_explicit_query_only_input():
@@ -161,7 +161,7 @@ def test_schema_is_explicit_query_only_input():
     from agent.tools.python_repl import PythonReplInput
 
     assert TimedPythonREPLTool.model_fields["args_schema"].default is PythonReplInput
-    assert set(PythonReplInput.model_fields) == {"query"}
+    assert set(PythonReplInput.model_fields) == {"query", "network_access", "extra_writable_roots"}
 
 
 # ---------------------------------------------------------------------------
@@ -806,3 +806,72 @@ def test_wrap_receives_protected_subpaths_and_network_policy(monkeypatch, tmp_pa
         (project / ".git" / "config").resolve(),
         (project / ".sherry").resolve(),
     }
+
+
+def test_python_repl_grants_pass_network_policy_and_extra_roots(monkeypatch, tmp_path):
+    from agent.tools.pub_base.sandbox import (
+        NetworkPolicy,
+        args_approval_digest,
+        record_sandbox_approval,
+    )
+
+    project = tmp_path / "proj"
+    (project / ".git" / "hooks").mkdir(parents=True)
+    extra = tmp_path / "extra"
+    extra.mkdir()
+    calls = _install_fake_popen(monkeypatch)
+
+    class _GrantBackend(_FakeBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last: dict[str, Any] = {}
+
+        def wrap(
+            self,
+            cmd,
+            env,
+            writable_roots=None,
+            *,
+            allow_network=False,
+            read_only_subpaths=(),
+            network_policy=None,
+        ):
+            self.last = {
+                "writable_roots": tuple(writable_roots or ()),
+                "network_policy": network_policy,
+                "read_only_subpaths": tuple(read_only_subpaths),
+            }
+            return super().wrap(cmd, env, writable_roots)
+
+    backend = _GrantBackend()
+    monkeypatch.setattr(python_repl, "get_backend", lambda policy: backend)
+    _set_policy(monkeypatch, SandboxPolicy.AUTO)
+    monkeypatch.setattr(python_repl, "_resolve_session_cwd", lambda *a, **k: str(project))
+    monkeypatch.setattr(python_repl, "ensure_checkpoint", lambda *a, **k: None)
+    monkeypatch.setattr(python_repl, "record_verification_evidence", lambda *a, **k: None)
+    import agent.tools.terminal as terminal
+
+    monkeypatch.setattr(terminal, "_record_shell_writes", lambda *a, **k: None)
+    monkeypatch.setenv("SANDBOX_NETWORK", "ask")
+    session = "s-py-grants"
+    args = {"query": "print(1)", "extra_writable_roots": [str(extra)]}
+    from agent.tools.pub_base.sandbox import tool_command_text
+
+    cmd_text = tool_command_text("python_repl", args)
+    digest = args_approval_digest("python_repl", cmd_text, extra_writable_roots=[str(extra)])
+    record_sandbox_approval(session, "network", digest)
+    record_sandbox_approval(session, "extra_roots", digest)
+
+    tool = build_python_repl_tool()
+    tool._run(
+        "print(1)",
+        sandbox=True,
+        session_id=session,
+        network_access=True,
+        extra_writable_roots=[str(extra)],
+    )
+
+    assert len(calls) == 1
+    assert backend.last["network_policy"] is NetworkPolicy.ALLOW
+    assert extra.resolve() in backend.last["writable_roots"]
+    assert (project / ".git" / "hooks").resolve() in backend.last["read_only_subpaths"]

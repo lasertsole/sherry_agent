@@ -76,3 +76,18 @@ class SafeShellInput(BaseModel):
             "Use a longer value for compilation, installation, or long builds."
         ),
     )
+    network_access: bool = Field(
+        default=False,
+        description=(
+            "Request network access for this command. Under SANDBOX_NETWORK=ask or "
+            "inherit this requires main-session human approval; deny rejects the "
+            "request and allow makes it redundant."
+        ),
+    )
+    extra_writable_roots: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Optional extra absolute directories to make writable for THIS call only "
+            "(max 3; requires main-session human approval; never persisted)."
+        ),
+    )

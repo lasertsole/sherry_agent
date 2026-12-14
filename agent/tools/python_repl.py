@@ -32,8 +32,8 @@ import json
 import textwrap
 import subprocess
 from loguru import logger
-from pydantic import BaseModel
-from langchain_core.tools import BaseTool
+from pydantic import BaseModel, Field
+from langchain_core.tools import BaseTool, ToolException
 from langchain_core.tools.base import ArgsSchema
 from langchain_core.callbacks import CallbackManagerForToolRun, AsyncCallbackManagerForToolRun
 
@@ -56,6 +56,8 @@ from agent.tools.pub_base.sandbox import (
     protected_subpaths_for,
     read_network_policy,
     read_policy,
+    record_extra_roots_event,
+    resolve_sandbox_grants,
     with_own_session_root,
     wrap_backend,
 )
@@ -184,6 +186,7 @@ def _run_with_timeout(
     session_id: str = "",
     proc_out: list[subprocess.Popen[str]] | None = None,
     images_out: list[str] | None = None,
+    network_policy: NetworkPolicy | None = None,
     **_kwargs: Any,
 ) -> tuple[str, bool]:
     """Execute Python code in a subprocess with timeout. Kill on timeout.
@@ -234,13 +237,17 @@ def _run_with_timeout(
                 # when no session is in scope.
                 roots = writable_roots or [Path(cwd or ROOT_DIR)]
                 try:
-                    read_only = protected_subpaths_for(roots[0])
-                    network_policy = read_network_policy()
+                    read_only: list[Path] = []
+                    for root in roots:
+                        for protected in protected_subpaths_for(root):
+                            if protected not in read_only:
+                                read_only.append(protected)
+                    policy_now = (
+                        network_policy if network_policy is not None else read_network_policy()
+                    )
                 except ValueError as exc:
                     return f"Error: {exc}", False
-                effective_network = (
-                    None if network_policy is NetworkPolicy.INHERIT else network_policy
-                )
+                effective_network = None if policy_now is NetworkPolicy.INHERIT else policy_now
                 argv, env = wrap_backend(
                     backend,
                     argv,
@@ -351,13 +358,29 @@ def _image_result(text: str, images: list[str], session_id: str) -> str | list[d
 
 
 class PythonReplInput(BaseModel):
-    """The LLM-facing schema: ``query`` only.
+    """The LLM-facing schema.
 
-    The sandbox switch is server-owned (H2 in the 2026-11-09 audit) — exposing
-    it let the model disable its own sandbox with no approval.
+    The ``sandbox`` switch stays server-owned (H2 in the 2026-11-09 audit).
+    Per-call ``network_access`` and ``extra_writable_roots`` are explicit
+    requests gated by the HITL approval flow (never direct sandbox control).
     """
 
     query: str
+    network_access: bool = Field(
+        default=False,
+        description=(
+            "Request network access for this call. Under SANDBOX_NETWORK=ask or "
+            "inherit this requires main-session human approval; deny rejects the "
+            "request and allow makes it redundant."
+        ),
+    )
+    extra_writable_roots: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Optional extra absolute directories to make writable for THIS call only "
+            "(max 3; requires main-session human approval; never persisted)."
+        ),
+    )
 
 
 class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
@@ -394,26 +417,48 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         run_manager: CallbackManagerForToolRun | None = None,
         sandbox: bool = True,
         session_id: SessionId = "",
+        network_access: bool = False,
+        extra_writable_roots: list[str] | None = None,
     ) -> str | list[dict[str, Any]]:
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         # Python can write files without the file tools; take the turn's shadow
         # snapshot first (fail-open).
+        bound_session = resolve_tool_session_id(session_id, run_manager)
         ensure_checkpoint(
-            resolve_tool_session_id(session_id, run_manager),
+            bound_session,
             reason=f"before_write:python_repl:{query[:120]}",
         )
         session_cwd = _resolve_session_cwd(run_manager, session_id)
-        bound_session = resolve_tool_session_id(session_id, run_manager)
+        try:
+            extra_roots, effective_network = resolve_sandbox_grants(
+                tool_name="python_repl",
+                session_id=bound_session,
+                command_text=query,
+                scope=str(self._tool_metadata().get("caller_scope", "main") or "main"),
+                network_access=network_access,
+                extra_writable_roots=extra_writable_roots,
+                project_root=Path(session_cwd or ROOT_DIR),
+            )
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+        roots = with_own_session_root([Path(session_cwd)], bound_session) if session_cwd else None
+        if extra_roots:
+            roots = list(roots or [Path(session_cwd or ROOT_DIR)])
+            for extra_root in extra_roots:
+                if extra_root not in roots:
+                    roots.append(extra_root)
+            record_extra_roots_event(bound_session, "python_repl", extra_roots, query)
         images: list[str] = []
         result, ran_sandboxed = _run_with_timeout(
             query,
             PYTHON_REPL_TIMEOUT,
             sandbox,
             session_cwd,
-            (with_own_session_root([Path(session_cwd)], bound_session) if session_cwd else None),
+            roots,
             session_id=bound_session,
             images_out=images,
+            network_policy=effective_network,
         )
         record_verification_evidence(
             query, result, _extract_session_id(run_manager), sandboxed=ran_sandboxed
@@ -432,18 +477,39 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         run_manager: AsyncCallbackManagerForToolRun | None = None,
         sandbox: bool = True,
         session_id: SessionId = "",
+        network_access: bool = False,
+        extra_writable_roots: list[str] | None = None,
     ) -> str | list[dict[str, Any]]:
         import asyncio
 
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         # Same fail-open snapshot as the sync path.
+        bound_session = resolve_tool_session_id(session_id, run_manager)
         ensure_checkpoint(
-            resolve_tool_session_id(session_id, run_manager),
+            bound_session,
             reason=f"before_write:python_repl:{query[:120]}",
         )
         session_cwd = _resolve_session_cwd(run_manager, session_id)
-        bound_session = resolve_tool_session_id(session_id, run_manager)
+        try:
+            extra_roots, effective_network = resolve_sandbox_grants(
+                tool_name="python_repl",
+                session_id=bound_session,
+                command_text=query,
+                scope=str(self._tool_metadata().get("caller_scope", "main") or "main"),
+                network_access=network_access,
+                extra_writable_roots=extra_writable_roots,
+                project_root=Path(session_cwd or ROOT_DIR),
+            )
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+        roots = with_own_session_root([Path(session_cwd)], bound_session) if session_cwd else None
+        if extra_roots:
+            roots = list(roots or [Path(session_cwd or ROOT_DIR)])
+            for extra_root in extra_roots:
+                if extra_root not in roots:
+                    roots.append(extra_root)
+            record_extra_roots_event(bound_session, "python_repl", extra_roots, query)
         proc_out: list[subprocess.Popen[str]] = []
         images: list[str] = []
         try:
@@ -453,13 +519,10 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
                 PYTHON_REPL_TIMEOUT,
                 sandbox,
                 session_cwd,
-                (
-                    with_own_session_root([Path(session_cwd)], bound_session)
-                    if session_cwd
-                    else None
-                ),
+                roots,
                 proc_out=proc_out,
                 images_out=images,
+                network_policy=effective_network,
             )
         except asyncio.CancelledError:
             # to_thread cannot cancel the blocking wait, so the child would

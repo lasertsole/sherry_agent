@@ -310,3 +310,41 @@ def test_a_relative_write_after_cd_into_sherry_is_still_rejected() -> None:
     reason = _screen_command_paths(command, ROOT_DIR, "s1")
 
     assert reason is not None and "sherry's own source" in reason
+
+
+class TestProtectedSubpathFallback:
+    """Static fallback: writes to .git/hooks, .git/config, .sherry are refused."""
+
+    def test_redirect_to_git_hooks_is_rejected(self, tmp_path: Path):
+        from agent.middlewares.path_guard.core import _screen_command_paths
+
+        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+        reason = _screen_command_paths("echo x > .git/hooks/pre-commit", tmp_path, "s1")
+        assert reason is not None and "protected" in reason
+
+    def test_append_to_git_config_is_rejected(self, tmp_path: Path):
+        from agent.middlewares.path_guard.core import _screen_command_paths
+
+        (tmp_path / ".git").mkdir()
+        (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+        reason = _screen_command_paths("printf x >> .git/config", tmp_path, "s1")
+        assert reason is not None and "protected" in reason
+
+    def test_tee_into_sherry_dir_is_rejected(self, tmp_path: Path):
+        from agent.middlewares.path_guard.core import _screen_command_paths
+
+        (tmp_path / ".sherry").mkdir()
+        reason = _screen_command_paths("echo x | tee .sherry/config.json", tmp_path, "s1")
+        assert reason is not None and "protected" in reason
+
+    def test_reads_and_git_metadata_writes_stay_allowed(self, tmp_path: Path):
+        from agent.middlewares.path_guard.core import _screen_command_paths
+
+        (tmp_path / ".git" / "hooks").mkdir(parents=True)
+        (tmp_path / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+        (tmp_path / ".sherry").mkdir()
+        assert _screen_command_paths("cat .git/config", tmp_path, "s1") is None
+        assert _screen_command_paths("echo x > .git/objects/tmp", tmp_path, "s1") is None
+        assert _screen_command_paths("git status", tmp_path, "s1") is None
+        assert _screen_command_paths("echo x > src/app.py", tmp_path, "s1") is None
+        assert _screen_command_paths("git config user.name test", tmp_path, "s1") is None

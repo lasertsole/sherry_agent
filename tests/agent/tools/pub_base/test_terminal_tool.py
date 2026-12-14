@@ -185,7 +185,13 @@ class TestSchemaPropagation:
         # switch is server-owned (2026-11-09 audit H2), so it is NOT part of it.
         props = SafeShellTool.tool_call_schema.model_json_schema()["properties"]
         assert "sandbox" not in props
-        assert set(props) == {"commands", "run_in_background", "timeout"}
+        assert set(props) == {
+            "commands",
+            "run_in_background",
+            "timeout",
+            "network_access",
+            "extra_writable_roots",
+        }
 
     def test_args_schema_is_the_local_safe_shell_input(self):
         # The schema is the repo's own model now (the archived ShellInput parent

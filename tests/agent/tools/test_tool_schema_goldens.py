@@ -79,6 +79,22 @@ TERMINAL_SCHEMA = {
             ),
             "title": "Timeout",
         },
+        "network_access": {
+            "default": False,
+            "description": (
+                "Request network access for this command. Under SANDBOX_NETWORK=ask or inherit this requires main-session human approval; deny rejects the request and allow makes it redundant."
+            ),
+            "title": "Network Access",
+            "type": "boolean",
+        },
+        "extra_writable_roots": {
+            "description": (
+                "Optional extra absolute directories to make writable for THIS call only (max 3; requires main-session human approval; never persisted)."
+            ),
+            "items": {"type": "string"},
+            "title": "Extra Writable Roots",
+            "type": "array",
+        },
     },
     "required": ["commands"],
     "title": "terminal",
@@ -91,7 +107,25 @@ PYTHON_REPL_SCHEMA = {
         "python command. If you want to see the output of a value, you should print it "
         "out with `print(...)`."
     ),
-    "properties": {"query": {"title": "Query", "type": "string"}},
+    "properties": {
+        "query": {"title": "Query", "type": "string"},
+        "network_access": {
+            "default": False,
+            "description": (
+                "Request network access for this call. Under SANDBOX_NETWORK=ask or inherit this requires main-session human approval; deny rejects the request and allow makes it redundant."
+            ),
+            "title": "Network Access",
+            "type": "boolean",
+        },
+        "extra_writable_roots": {
+            "description": (
+                "Optional extra absolute directories to make writable for THIS call only (max 3; requires main-session human approval; never persisted)."
+            ),
+            "items": {"type": "string"},
+            "title": "Extra Writable Roots",
+            "type": "array",
+        },
+    },
     "required": ["query"],
     "title": "python_repl",
     "type": "object",

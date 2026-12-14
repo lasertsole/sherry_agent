@@ -169,7 +169,7 @@ bwrap
 
 거부 시 `PathGuard`는 경고를 기록하고, 도구를 실행하지 않은 채 구조화된 오류 `ToolMessage`(`status="error"`, 원래 `tool_call_id`와 도구 이름 유지)를 반환합니다.
 
-**명령 문자열 스크리닝.** `terminal(commands=…)` / `python_repl(query=…)` 문자열도 하드 거부 바닥과 sherry 자체 읽기/쓰기 허용 목록에 대해 정적으로 검사됩니다. 명령은 `&&` / `||` / `;` / 줄바꿈으로 분할되고, 리터럴 `cd` 대상이 세그먼트별로 유효 프로젝트 루트를 갱신하며, 상대 대상은 그 루트 기준으로 해석됩니다——세션에 프로젝트 바인딩이 없으면 `resolve_default_project_dir()`(`SHERRY_PROJECT_DIR`)이 기본값입니다. 따라서 `cd other_repo && >> app/core.py`는 통과하지만 `cd <ROOT_DIR> && > app/core.py`는 여전히 거부됩니다. base64, 셸 변수, 런타임 연결 경로는 정적 스캔을 빠져나갈 수 있습니다. 경계는 여전히 OS 샌드박스입니다.
+**명령 문자열 스크리닝.** `terminal(commands=…)` / `python_repl(query=…)` 문자열도 하드 거부 바닥과 sherry 자체 읽기/쓰기 허용 목록에 대해 정적으로 검사됩니다. 명령은 `&&` / `||` / `;` / 줄바꿈으로 분할되고, 리터럴 `cd` 대상이 세그먼트별로 유효 프로젝트 루트를 갱신하며, 상대 대상은 그 루트 기준으로 해석됩니다——세션에 프로젝트 바인딩이 없으면 `resolve_default_project_dir()`(`SHERRY_PROJECT_DIR`)이 기본값입니다. 따라서 `cd other_repo && >> app/core.py`는 통과하지만 `cd <ROOT_DIR> && > app/core.py`는 여전히 거부됩니다. 또한 OS 샌드박스 off/강등 시 정적 폴백으로 `.git/hooks`, `.git/config`, `.sherry`(또는 `SANDBOX_PROTECTED_SUBPATHS` 추가분)로 해석되는 명령 쓰기 대상을 거부합니다. base64, 셸 변수, 런타임 연결 경로는 정적 스캔을 빠져나갈 수 있습니다. 경계는 여전히 OS 샌드박스입니다.
 
 **2차 방어선.** 네 개의 파일 도구는 자체 `resolve_project_path()` / `resolve_external_path()` 호출을 유지하며, 코드에 `# redundant: path_guard middleware handles this — kept as the second line of defense`로 표시되어 있습니다(`read_file`, `write_file`, `patch_file`, `search_files`). 미들웨어는 자체 검사를 잊은 도구를 걸러내는 바깥 스크린이고, 도구별 게이트가 계속 권위이며, 외부 경로는 여전히 사람 승인 흐름을 거칩니다. 미들웨어 측 세부 사항: [Middlewares README §PathGuard](../../../agent/middlewares/README.ko.md#pathguard).
 

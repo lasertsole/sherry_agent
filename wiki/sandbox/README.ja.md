@@ -132,12 +132,13 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 ```bash
 # .env またはシェル環境（terminal/python_repl の各サンドボックス呼び出しで読込）
-SANDBOX_NETWORK=inherit   # inherit | deny | allow（既定: inherit）
+SANDBOX_NETWORK=inherit   # inherit | deny | allow | ask（既定: inherit）
 ```
 
 - `inherit`（既定）：各バックエンドの従来動作を維持 — bwrap はネットワーク遮断（`--unshare-all` かつ `--share-net` なし）、Seatbelt/Landlock はホストネットワークのまま、Windows は `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` に従う。
 - `deny`：bwrap はプライベートネットワーク名前空間を維持（`--share-net` なし）；Seatbelt は `(deny network*)` を追加；Windows は AppContainer に `block_network=true` を強制；Landlock はネットワークフックがないため一度だけ警告を出し、ホストネットワークのままにします（明示的な能力制限）。
 - `allow`：bwrap は `--share-net` を追加；Seatbelt は不変；Windows は `internetClient` を維持；Landlock は不変。
+- `ask`：既定は `deny` と同様にネットワークを遮断；呼び出しごとの `network_access=true` はメインセッションの操作者に一度限りの承認を求めます（headless / サブエージェントは拒否）。承認時はその呼び出しだけ `ALLOW` を渡します。
 - PTC（`execute_code`）は loopback RPC ブリッジのため `allow_network=True` を維持し、このスイッチの対象外です。
 - サンドボックス内のネットワークコマンドが失敗し（`curl`/`wget`/git-remote の非ゼロ終了）、ポリシーが `deny` のとき、エラーテキスト末尾に `network disabled by SANDBOX_NETWORK=deny` を追加します。
 
@@ -148,7 +149,14 @@ SANDBOX_NETWORK=inherit   # inherit | deny | allow（既定: inherit）
 SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
 ```
 
-各書き込みルート内で読み取り専用に保つパス：`.git/hooks`、`.git/config`、`.sherry`（`.git` 全体は書き込み可能のままで、`git add` / `git commit` は引き続き動作します）。env 項目は既定リストに**追加**され、相対パスで `..` を含まず、解決後もプロジェクトルート内である必要があります（不正な項目は `ValueError`）。bwrap は後続の `--ro-bind` で再マウントし、Seatbelt は書き込み許可ルールの後に `(deny file-write* (subpath ...))` を追加します。Landlock（allowlist）と Windows バックエンドは許可済みルートから子パスを差し引けないため、一度だけ警告を出し `supports_read_only_subpaths = False` を宣告します。terminal、python_repl、PTC がそれぞれのプロジェクトルートを基準に渡します。
+各書き込みルート内で読み取り専用に保つパス：`.git/hooks`、`.git/config`、`.sherry`（`.git` 全体は書き込み可能のままで、`git add` / `git commit` は引き続き動作します）。env 項目は既定リストに**追加**され、相対パスで `..` を含まず、解決後もプロジェクトルート内である必要があります（不正な項目は `ValueError`）。bwrap は後続の `--ro-bind` で再マウントし、Seatbelt は書き込み許可ルールの後に `(deny file-write* (subpath ...))` を追加します。Landlock（allowlist）と Windows バックエンドは許可済みルートから子パスを差し引けないため、一度だけ警告を出し `supports_read_only_subpaths = False` を宣告します。terminal、python_repl、PTC がそれぞれのプロジェクトルートを基準に渡します。サンドボックス無効時・降級時の静的フォールバックとして、`PathGuard` も保護パスに解決されるコマンド書き込み先を拒否します。
+
+### Per-call sandbox requests (`network_access` / `extra_writable_roots`)
+
+`terminal` と `python_repl` はモデルに見える 2 つのリクエストフィールドを受け付けます（`sandbox` スイッチではありません）：
+
+- `network_access: bool = false`：`SANDBOX_NETWORK=ask` または `inherit` ではメインセッションの HITL 承認カード（一回限り）が必要です。`deny` は拒否、`allow` は冗長、headless/サブエージェントは fail-closed；承認時はその呼び出しにのみ `ALLOW` を渡します。
+- `extra_writable_roots: list[str] = []`：その呼び出しのみに使える既存の絶対ディレクトリ最大 3 個。HITL カードはコマンドと解決後の各パスを表示し、承認は一回限りで今回の `writable_roots` にマージされ（永続化されない）、`protected_subpaths_for` の検査も受けます。`/`、home および祖先、資格情報/読取拒否ツリー、`.git` 内部、保護パス、相対/存在しないパス、サブエージェント、`SANDBOX_POLICY=off` は拒否されます。
 
 ### Windows サンドボックスの上限(`SHERRY_WIN_SANDBOX_*`)
 
@@ -164,7 +172,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 制限付きトークン + Job Obj
 
 ### モデルに見えるもの
 
-モデルに見えるのは terminal の `commands` / `run_in_background` / `timeout` と python_repl の `query` だけで、`sandbox` フィールドはありません。スイッチはサーバー側呼び出し元のために `_run`/`_arun` に残り、デフォルトは `True` です。ツールはその後ポリシーを適用します: `required` は内部の `sandbox=False` を拒否し、サブエージェント/バックグラウンドスコープも拒否し、メインセッションだけが下の HITL カードを提供します。
+モデルに見えるのは terminal の `commands` / `run_in_background` / `timeout` / `network_access` / `extra_writable_roots` と python_repl の `query` / `network_access` / `extra_writable_roots` で、`sandbox` フィールドはありません。2 つのリクエストフィールドは呼び出しごとに承認される権限で、サンドボックススイッチではありません。スイッチはサーバー側呼び出し元のために `_run`/`_arun` に残り、デフォルトは `True` です。ツールはその後ポリシーを適用します: `required` は内部の `sandbox=False` を拒否し、サブエージェント/バックグラウンドスコープも拒否し、メインセッションだけが下の HITL カードを提供します。
 
 ### ユーザーが承認・拒否する方法
 

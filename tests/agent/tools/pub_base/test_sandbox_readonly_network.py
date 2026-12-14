@@ -39,6 +39,7 @@ pytestmark = [pytest.mark.module]
         ("inherit", NetworkPolicy.INHERIT),
         ("deny", NetworkPolicy.DENY),
         ("allow", NetworkPolicy.ALLOW),
+        ("ask", NetworkPolicy.ASK),
         ("  DENY ", NetworkPolicy.DENY),
         ("Allow", NetworkPolicy.ALLOW),
         (None, NetworkPolicy.INHERIT),
@@ -50,7 +51,7 @@ def test_parse_network_policy(raw, expected):
 
 def test_parse_network_policy_unknown_raises():
     with pytest.raises(ValueError, match="SANDBOX_NETWORK"):
-        parse_network_policy("ask")
+        parse_network_policy("bogus")
 
 
 def test_read_network_policy_reads_env_each_call(monkeypatch):
@@ -427,3 +428,29 @@ def test_ptc_passes_read_only_subpaths_but_keeps_its_rpc_network(tmp_path, monke
     assert call["allow_network"] is True
     assert call["network_policy"] is None
     assert (project / ".git" / "hooks").resolve() in call["read_only_subpaths"]
+
+
+def test_network_policy_ask_behaves_like_deny_at_backend_level(tmp_path):
+    bwrap, _ = bwrap_mod.BwrapBackend().wrap(
+        ["echo"], {}, [tmp_path], network_policy=NetworkPolicy.ASK
+    )
+    assert "--share-net" not in bwrap
+    seat = seatbelt_mod.SeatbeltBackend().wrap(
+        ["echo"], {}, [tmp_path], network_policy=NetworkPolicy.ASK
+    )[0][2]
+    assert "(deny network*)" in seat
+    captured = {}
+    import agent.tools.pub_base.sandbox_win as win_mod
+
+    orig = win_mod._launcher_payload
+    orig_build = win_mod.build_launcher_source
+    try:
+        win_mod._launcher_payload = lambda cmd, roots, config, *, block_network=False: (
+            captured.setdefault("block", block_network) or {"cmd": cmd}
+        )
+        win_mod.build_launcher_source = lambda payload: "launcher"
+        win_mod.WinSandboxBackend().wrap(["echo"], {}, [tmp_path], network_policy=NetworkPolicy.ASK)
+        assert captured["block"] is True
+    finally:
+        win_mod._launcher_payload = orig
+        win_mod.build_launcher_source = orig_build

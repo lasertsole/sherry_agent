@@ -133,12 +133,13 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 ```bash
 # .env 或 shell 环境（terminal/python_repl 每次沙箱调用时读取）
-SANDBOX_NETWORK=inherit   # inherit | deny | allow（默认 inherit）
+SANDBOX_NETWORK=inherit   # inherit | deny | allow | ask（默认 inherit）
 ```
 
 - `inherit`（默认）：保持各后端既有行为——bwrap 断网（`--unshare-all` 不传 `--share-net`），Seatbelt/Landlock 保持宿主网络，Windows 跟随 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`。
 - `deny`：bwrap 保持私有网络命名空间（不加 `--share-net`）；Seatbelt 追加 `(deny network*)`；Windows 对 AppContainer 强制 `block_network=true`；Landlock 没有网络钩子，只记一次 warning 并保持宿主网络（明确的能力限制）。
 - `allow`：bwrap 加 `--share-net`；Seatbelt 不变；Windows 保留 `internetClient`；Landlock 不变。
+- `ask`：默认按 `deny` 断网；逐次 `network_access=true` 请求会向主会话操作员弹一次性审批（headless 与子代理请求直接拒绝），批准后仅本次调用传 `ALLOW`。
 - PTC（`execute_code`）为 loopback RPC 桥保持 `allow_network=True`，不受此开关影响。
 - 沙箱内网络命令失败（`curl`/`wget`/git-remote 非零退出）且策略为 `deny` 时，错误文本末尾追加 `network disabled by SANDBOX_NETWORK=deny`。
 
@@ -149,7 +150,14 @@ SANDBOX_NETWORK=inherit   # inherit | deny | allow（默认 inherit）
 SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
 ```
 
-每个可写根内保持只读的路径：`.git/hooks`、`.git/config`、`.sherry`（整个 `.git` 不设只读，`git add` / `git commit` 仍可正常工作）。env 条目**追加**到默认列表，必须为相对路径、不含 `..`、解析后仍在项目根内（非法条目抛 `ValueError`）。bwrap 用更晚的 `--ro-bind` 覆盖挂载；Seatbelt 在可写 allow 规则之后追加 `(deny file-write* (subpath ...))`。Landlock（allowlist）与 Windows 后端无法从已授权根内扣除子路径：记一次 warning 并声明 `supports_read_only_subpaths = False`。terminal、python_repl 与 PTC 都会按各自项目根传入这些路径。
+每个可写根内保持只读的路径：`.git/hooks`、`.git/config`、`.sherry`（整个 `.git` 不设只读，`git add` / `git commit` 仍可正常工作）。env 条目**追加**到默认列表，必须为相对路径、不含 `..`、解析后仍在项目根内（非法条目抛 `ValueError`）。bwrap 用更晚的 `--ro-bind` 覆盖挂载；Seatbelt 在可写 allow 规则之后追加 `(deny file-write* (subpath ...))`。Landlock（allowlist）与 Windows 后端无法从已授权根内扣除子路径：记一次 warning 并声明 `supports_read_only_subpaths = False`。terminal、python_repl 与 PTC 都会按各自项目根传入这些路径。作为无沙箱/降级时的静态兜底，`PathGuard` 也会拒绝解析到这些受保护路径的命令写目标。
+
+### Per-call sandbox requests (`network_access` / `extra_writable_roots`)
+
+`terminal` 与 `python_repl` 都接受两个模型可见的请求字段（绝不是 `sandbox` 开关）：
+
+- `network_access: bool = false`：在 `SANDBOX_NETWORK=ask` 或 `inherit` 下需要主会话 HITL 审批卡（一次性）；`deny` 直接拒绝，`allow` 时冗余，headless/子代理 fail-closed；批准后仅本次调用向后台传 `ALLOW`。
+- `extra_writable_roots: list[str] = []`：最多 3 个仅本次调用生效的额外绝对已存在目录。HITL 卡展示命令与每个解析后的路径；审批一次性合并进本次 `writable_roots`（不持久化），并同样经过 `protected_subpaths_for` 保护。校验拒绝 `/`、home 及其祖先、凭据/读拒绝树、`.git` 内部、受保护路径、相对/不存在路径、子代理和 `SANDBOX_POLICY=off`。
 
 ### Windows 沙箱上限（`SHERRY_WIN_SANDBOX_*`）
 
@@ -165,7 +173,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 
 ### 模型看到什么
 
-模型看到的是 terminal 的 `commands` / `run_in_background` / `timeout` 与 python_repl 的 `query`——没有 `sandbox` 字段。开关仍留在 `_run`/`_arun` 上供服务端调用，默认 `True`；工具再按策略决定：`required` 拒绝内部 `sandbox=False`，子代理/后台作用域同样拒绝，主会话才提供下方的 HITL 审批卡。
+模型看到的是 terminal 的 `commands` / `run_in_background` / `timeout` / `network_access` / `extra_writable_roots` 与 python_repl 的 `query` / `network_access` / `extra_writable_roots`——没有 `sandbox` 字段；两个请求字段是按次经审批的授权，不是沙箱开关。开关仍留在 `_run`/`_arun` 上供服务端调用，默认 `True`；工具再按策略决定：`required` 拒绝内部 `sandbox=False`，子代理/后台作用域同样拒绝，主会话才提供下方的 HITL 审批卡。
 
 ### 用户如何批准或拒绝
 

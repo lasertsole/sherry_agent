@@ -132,12 +132,13 @@ Adds paths to the read-shield list of both OS backends (the defaults from [Isola
 
 ```bash
 # .env or shell environment (read on every sandboxed terminal/python_repl call)
-SANDBOX_NETWORK=inherit   # inherit | deny | allow (default: inherit)
+SANDBOX_NETWORK=inherit   # inherit | deny | allow | ask (default: inherit)
 ```
 
 - `inherit` (default): preserves each backend's historical behavior — bwrap denies the network (`--unshare-all` without `--share-net`), Seatbelt and Landlock leave the host network reachable, Windows follows `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`.
 - `deny`: bwrap keeps the private network namespace (no `--share-net`); Seatbelt appends `(deny network*)`; Windows forces `block_network=true` for the AppContainer; Landlock has no network hook and logs one warning while keeping the host network (capability limit, not silently enforced).
 - `allow`: bwrap adds `--share-net`; Seatbelt is unchanged; Windows keeps `internetClient`; Landlock is unchanged.
+- `ask`: network is denied by default (like `deny`); a per-call `network_access=true` request asks the main-session operator for one-shot approval (headless and subagent callers are rejected). An approved request passes `ALLOW` for that call only.
 - PTC (`execute_code`) keeps `allow_network=True` for its loopback RPC bridge and is not governed by this switch.
 - A failed sandboxed network command (`curl`/`wget`/git-remote, non-zero exit) gets `network disabled by SANDBOX_NETWORK=deny` appended to the error text when the policy is `deny`.
 
@@ -148,7 +149,14 @@ SANDBOX_NETWORK=inherit   # inherit | deny | allow (default: inherit)
 SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
 ```
 
-Inside each writable root the sandbox keeps these paths read-only: `.git/hooks`, `.git/config`, and `.sherry` (the whole `.git` stays writable so `git add` / `git commit` still work). Env entries are **appended** to the defaults and must be relative, contain no `..`, and resolve inside the project root (invalid entries raise `ValueError`). bwrap re-mounts them with a later `--ro-bind`; Seatbelt appends `(deny file-write* (subpath ...))` after the writable allows. Landlock (allowlist) and the Windows backend cannot subtract a path from an allowed root: they log one warning and advertise `supports_read_only_subpaths = False`. The protected paths are passed by terminal, python_repl and PTC against their project root.
+Inside each writable root the sandbox keeps these paths read-only: `.git/hooks`, `.git/config`, and `.sherry` (the whole `.git` stays writable so `git add` / `git commit` still work). Env entries are **appended** to the defaults and must be relative, contain no `..`, and resolve inside the project root (invalid entries raise `ValueError`). bwrap re-mounts them with a later `--ro-bind`; Seatbelt appends `(deny file-write* (subpath ...))` after the writable allows. Landlock (allowlist) and the Windows backend cannot subtract a path from an allowed root: they log one warning and advertise `supports_read_only_subpaths = False`. The protected paths are passed by terminal, python_repl and PTC against their project root. As a static fallback when the OS sandbox is off or degraded, `PathGuard` also rejects command-string write targets that resolve to these protected paths.
+
+### Per-call sandbox requests (`network_access` / `extra_writable_roots`)
+
+Both `terminal` and `python_repl` accept two model-visible request fields (never a `sandbox` switch):
+
+- `network_access: bool = false` — under `SANDBOX_NETWORK=ask` or `inherit`, requires a main-session HITL approval card (one-shot); `deny` rejects it, `allow` makes it redundant, headless/subagent callers fail closed. An approved call passes `ALLOW` to the backend for that call only.
+- `extra_writable_roots: list[str] = []` — up to 3 extra absolute existing directories for THIS call only. The HITL card shows the command and each resolved path; approval is one-shot and merged into this call's `writable_roots` (never persisted); the roots are also screened by `protected_subpaths_for`. Validation rejects `/`, the home directory and its ancestors, credential/read-deny trees, `.git` internals, protected paths, relative/missing paths, subagent callers and `SANDBOX_POLICY=off`.
 
 ### Windows sandbox limits (`SHERRY_WIN_SANDBOX_*`)
 
@@ -164,7 +172,7 @@ An unparseable value falls back to its default with one WARNING. The launcher re
 
 ### What the model sees
 
-The model sees `commands` / `run_in_background` / `timeout` (terminal) and `query` (python_repl) — no `sandbox` field. The switch remains on `_run`/`_arun` for server-side callers, defaults to `True`, and a forged `sandbox=false` argument from the model is discarded by schema validation. The tool then applies the policy: `required` denies an internal `sandbox=False`, subagent/background scope denies it, and the main session offers the HITL card below.
+The model sees `commands` / `run_in_background` / `timeout` / `network_access` / `extra_writable_roots` (terminal) and `query` / `network_access` / `extra_writable_roots` (python_repl) — no `sandbox` field. The two request fields are approval-gated per-call grants, not sandbox switches. The switch remains on `_run`/`_arun` for server-side callers, defaults to `True`, and a forged `sandbox=false` argument from the model is discarded by schema validation. The tool then applies the policy: `required` denies an internal `sandbox=False`, subagent/background scope denies it, and the main session offers the HITL card below.
 
 ### How a user approves or denies
 

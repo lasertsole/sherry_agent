@@ -660,11 +660,22 @@ class TestH2SandboxFlagIsNotModelVisible:
     def test_terminal_schema_exposes_no_sandbox_field(self):
         schema = build_terminal_tool().tool_call_schema.model_json_schema()
         assert "sandbox" not in schema["properties"]
-        assert set(schema["properties"]) == {"commands", "run_in_background", "timeout"}
+        assert set(schema["properties"]) == {
+            "commands",
+            "run_in_background",
+            "timeout",
+            "network_access",
+            "extra_writable_roots",
+        }
 
-    def test_python_repl_schema_is_query_only(self):
+    def test_python_repl_schema_exposes_no_sandbox_field(self):
         schema = build_python_repl_tool().tool_call_schema.model_json_schema()
-        assert set(schema["properties"]) == {"query"}
+        assert "sandbox" not in schema["properties"]
+        assert set(schema["properties"]) == {
+            "query",
+            "network_access",
+            "extra_writable_roots",
+        }
 
     def test_forged_sandbox_argument_is_dropped(self):
         term = build_terminal_tool()

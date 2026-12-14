@@ -132,12 +132,13 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 ```bash
 # .env 또는 셸 환경(terminal/python_repl의 각 샌드박스 호출에서 읽음)
-SANDBOX_NETWORK=inherit   # inherit | deny | allow(기본값: inherit)
+SANDBOX_NETWORK=inherit   # inherit | deny | allow | ask(기본값: inherit)
 ```
 
 - `inherit`(기본값): 각 백엔드의 기존 동작 유지 — bwrap은 네트워크 차단(`--unshare-all`, `--share-net` 없음), Seatbelt/Landlock은 호스트 네트워크 유지, Windows는 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`를 따름.
 - `deny`: bwrap은 사설 네트워크 네임스페이스 유지(`--share-net` 없음); Seatbelt는 `(deny network*)` 추가; Windows는 AppContainer에 `block_network=true` 강제; Landlock은 네트워크 훅이 없으므로 경고 한 번 후 호스트 네트워크 유지(명시적 능력 한계).
 - `allow`: bwrap은 `--share-net` 추가; Seatbelt는 그대로; Windows는 `internetClient` 유지; Landlock은 그대로.
+- `ask`: 기본은 `deny`처럼 네트워크를 차단하고, 호출별 `network_access=true` 요청은 메인 세션 운영자에게 일회성 승인을 요청합니다(headless/서브에이전트 거부). 승인되면 해당 호출에만 `ALLOW`를 전달합니다.
 - PTC(`execute_code`)는 loopback RPC 브리지를 위해 `allow_network=True`를 유지하며 이 스위치의 적용을 받지 않습니다.
 - 샌드박스 내 네트워크 명령이 실패하고(`curl`/`wget`/git-remote 비정상 종료) 정책이 `deny`이면 오류 텍스트 끝에 `network disabled by SANDBOX_NETWORK=deny`를 덧붙입니다.
 
@@ -148,7 +149,14 @@ SANDBOX_NETWORK=inherit   # inherit | deny | allow(기본값: inherit)
 SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
 ```
 
-각 쓰기 루트 안에서 읽기 전용으로 유지하는 경로: `.git/hooks`, `.git/config`, `.sherry`(`.git` 전체는 쓰기 가능한 채로 두어 `git add` / `git commit`이 계속 동작). env 항목은 기본 목록에 **추가**되며, 상대 경로이고 `..`를 포함하지 않으며 해석 후 프로젝트 루트 안이어야 합니다(잘못된 항목은 `ValueError`). bwrap은 뒤따르는 `--ro-bind`로 다시 마운트하고 Seatbelt는 쓰기 허용 규칙 뒤에 `(deny file-write* (subpath ...))`를 추가합니다. Landlock(allowlist)과 Windows 백엔드는 허용된 루트에서 하위 경로를 빼낼 수 없어 경고를 한 번 기록하고 `supports_read_only_subpaths = False`를 표시합니다. terminal, python_repl, PTC가 각자의 프로젝트 루트 기준으로 전달합니다.
+각 쓰기 루트 안에서 읽기 전용으로 유지하는 경로: `.git/hooks`, `.git/config`, `.sherry`(`.git` 전체는 쓰기 가능한 채로 두어 `git add` / `git commit`이 계속 동작). env 항목은 기본 목록에 **추가**되며, 상대 경로이고 `..`를 포함하지 않으며 해석 후 프로젝트 루트 안이어야 합니다(잘못된 항목은 `ValueError`). bwrap은 뒤따르는 `--ro-bind`로 다시 마운트하고 Seatbelt는 쓰기 허용 규칙 뒤에 `(deny file-write* (subpath ...))`를 추가합니다. Landlock(allowlist)과 Windows 백엔드는 허용된 루트에서 하위 경로를 빼낼 수 없어 경고를 한 번 기록하고 `supports_read_only_subpaths = False`를 표시합니다. terminal, python_repl, PTC가 각자의 프로젝트 루트 기준으로 전달합니다. 샌드박스 off/강등 시 정적 폴백으로 `PathGuard`도 보호 경로로 해석되는 명령 쓰기 대상을 거부합니다.
+
+### Per-call sandbox requests (`network_access` / `extra_writable_roots`)
+
+`terminal`과 `python_repl` 모두 모델에게 보이는 두 요청 필드를 받습니다(`sandbox` 스위치가 아님):
+
+- `network_access: bool = false`: `SANDBOX_NETWORK=ask` 또는 `inherit`에서는 메인 세션 HITL 승인 카드(일회성)가 필요합니다. `deny`는 거부, `allow`는 중복, headless/서브에이전트는 fail-closed; 승인 시 해당 호출에만 `ALLOW`를 전달합니다.
+- `extra_writable_roots: list[str] = []`: 해당 호출에만 쓰이는 기존 절대 디렉터리 최대 3개. HITL 카드는 명령과 해석된 각 경로를 표시하며, 승인은 일회성으로 이번 `writable_roots`에 합쳐지고(영속화되지 않음) `protected_subpaths_for` 검사도 받습니다. `/`, home 및 그 조상, 자격 증명/읽기 거부 트리, `.git` 내부, 보호 경로, 상대/없는 경로, 서브에이전트, `SANDBOX_POLICY=off`는 검증에서 거부됩니다.
 
 ### Windows 샌드박스 상한(`SHERRY_WIN_SANDBOX_*`)
 
@@ -164,7 +172,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 제한 토큰 + Job Object만 사�
 
 ### 모델이 보는 것
 
-모델이 보는 것은 terminal의 `commands` / `run_in_background` / `timeout`과 python_repl의 `query`뿐이며 `sandbox` 필드는 없습니다. 스위치는 서버 측 호출자를 위해 `_run`/`_arun`에 남아 있고 기본값은 `True`입니다. 도구는 이후 정책을 적용합니다: `required`는 내부 `sandbox=False`를 거부하고, 서브에이전트/백그라운드 범위도 거부하며, 메인 세션만 아래 HITL 카드를 제공합니다.
+모델이 보는 것은 terminal의 `commands` / `run_in_background` / `timeout` / `network_access` / `extra_writable_roots`와 python_repl의 `query` / `network_access` / `extra_writable_roots`이며 `sandbox` 필드는 없습니다. 두 요청 필드는 호출별 승인 게이트가 있는 권한이며 샌드박스 스위치가 아닙니다. 스위치는 서버 측 호출자를 위해 `_run`/`_arun`에 남아 있고 기본값은 `True`입니다. 도구는 이후 정책을 적용합니다: `required`는 내부 `sandbox=False`를 거부하고, 서브에이전트/백그라운드 범위도 거부하며, 메인 세션만 아래 HITL 카드를 제공합니다.
 
 ### 사용자가 승인하거나 거부하는 방법
 

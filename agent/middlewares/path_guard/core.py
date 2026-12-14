@@ -275,6 +275,35 @@ def _segment_cd_root(segment: str, current_root: Path | None) -> Path | None:
         return current_root
 
 
+def _protected_write_reason(target: Path, *roots: Path | None) -> str | None:
+    """Reject writes into the sandbox's protected subpaths (static fallback)."""
+    from agent.tools.pub_base.sandbox import protected_subpaths_for
+
+    checked: set[Path] = set()
+    for root in roots:
+        if root is None:
+            continue
+        try:
+            base = Path(root).resolve()
+        except (OSError, RuntimeError):
+            base = Path(root).absolute()
+        if base in checked:
+            continue
+        checked.add(base)
+        try:
+            protected_paths = protected_subpaths_for(base, strict=True)
+        except ValueError:
+            continue
+        for protected in protected_paths:
+            if target == protected or target.is_relative_to(protected):
+                try:
+                    rel = protected.relative_to(base).as_posix()
+                except ValueError:
+                    rel = str(protected)
+                return f"command writes a protected path ({rel})"
+    return None
+
+
 def _screen_command_paths(
     command: str, root: Path | None = None, session_id: str = ""
 ) -> str | None:
@@ -316,6 +345,9 @@ def _screen_command_paths(
                     return (
                         "command writes a path on the hard deny list (credentials / system files)"
                     )
+                protected_reason = _protected_write_reason(target, root, current_root)
+                if protected_reason is not None:
+                    return protected_reason
                 reason = classify_self_path(target, session_id, "write")
                 if reason is not None:
                     return reason

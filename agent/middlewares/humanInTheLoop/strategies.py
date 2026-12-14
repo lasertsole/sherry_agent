@@ -23,6 +23,17 @@ from loguru import logger
 
 from runtime import StateKey
 
+from agent.tools.pub_base.sandbox import (
+    NetworkPolicy,
+    SandboxPolicy,
+    args_approval_digest,
+    read_network_policy,
+    read_policy,
+    record_sandbox_approval,
+    tool_command_text,
+    validate_extra_writable_roots,
+)
+
 from .approval import is_confirm_all_mode, is_yolo_mode, set_session_yolo
 from .approval_scope import NO_OPERATOR_MESSAGE
 from .approval_store import ApprovalVerdict
@@ -58,6 +69,63 @@ def _deny_content(reason: str) -> str:
 
 def _auto_deny_content() -> str:
     return f"{NO_OPERATOR_MESSAGE} {BLOCKED_MESSAGE}"
+
+
+def _sandbox_grant_interrupt(
+    ctx: ApprovalContext,
+    tool_call: ToolCall,
+    tool_name: str,
+    description: str,
+) -> tuple[bool, str]:
+    """Ask the operator for a one-call sandbox grant (network / extra roots).
+
+    Returns ``(approved, deny_content)``.  ``GraphInterrupt`` is re-raised so
+    LangGraph persists the pending interrupt; any other failure fails closed.
+    """
+    if ctx.mw._turn_operator(ctx.state) is None:
+        return False, _auto_deny_content()
+    action_request = ActionRequest(
+        name=tool_name,
+        args=tool_call.get("args", {}),
+        description=description,
+    )
+    review_config = ReviewConfig(
+        action_name=tool_name,
+        allowed_decisions=["approve", "reject"],
+    )
+    try:
+        freeze_heartbeat(ctx.session_id)
+        response = interrupt(
+            HITLRequest(
+                action_requests=[action_request],
+                review_configs=[review_config],
+            )
+        )
+        unfreeze_heartbeat(ctx.session_id)
+        decisions = response.get("decisions", [])
+        decision_type = decisions[0]["type"] if decisions else ""
+        if decision_type == "approve":
+            return True, ""
+        message = (
+            (decisions[0].get("message") or "Rejected by user") if decisions else "No decision"
+        )
+        return False, f"User denied: {message}. {BLOCKED_MESSAGE}"
+    except GraphInterrupt:
+        raise
+    except Exception as exc:  # noqa: BLE001 - fail closed on approval failure
+        logger.error(
+            "HITL sandbox grant interrupt failed; tool={} blocked: {}",
+            tool_name,
+            exc,
+        )
+        return False, f"Approval interrupt failed. {BLOCKED_MESSAGE}"
+
+
+def _raw_extra_roots(args: dict[str, Any]) -> list[str]:
+    raw = args.get("extra_writable_roots") or []
+    if not isinstance(raw, (list, tuple)):
+        return []
+    return [str(entry).strip() for entry in raw if str(entry).strip()]
 
 
 @dataclass
@@ -108,6 +176,89 @@ class ToolApprovalHandler(ABC):
         ...
 
 
+class NetworkAccessApprovalHandler(ToolApprovalHandler):
+    """Per-call ``network_access`` request: ask the operator when policy needs it."""
+
+    def matches(self, tool_call: ToolCall, ctx: ApprovalContext) -> bool:
+        if tool_call.get("name", "") not in ("terminal", "python_repl"):
+            return False
+        return bool(tool_call.get("args", {}).get("network_access"))
+
+    def handle(self, tool_call: ToolCall, ctx: ApprovalContext) -> bool:
+        tool_name: str = tool_call.get("name", "")
+        args: dict[str, Any] = tool_call.get("args", {})
+        if read_policy() is SandboxPolicy.OFF:
+            return False
+        net = read_network_policy()
+        if net is NetworkPolicy.ALLOW:
+            return False
+        if net is NetworkPolicy.DENY:
+            ctx.outcome.deny(
+                tool_call,
+                tool_name,
+                f"Network access denied by SANDBOX_NETWORK=deny. {BLOCKED_MESSAGE}",
+            )
+            return True
+        command_text = tool_command_text(tool_name, args)
+        roots_raw = _raw_extra_roots(args)
+        digest = args_approval_digest(tool_name, command_text, extra_writable_roots=roots_raw)
+        if is_yolo_mode(ctx.mw.config, ctx.session_id):
+            record_sandbox_approval(ctx.session_id, "network", digest)
+            return False
+        description = (
+            "Network access approval: this call requests network access. "
+            f"Command: {command_text[:500]}"
+        )
+        approved, deny_reason = _sandbox_grant_interrupt(ctx, tool_call, tool_name, description)
+        if approved:
+            record_sandbox_approval(ctx.session_id, "network", digest)
+            return False
+        ctx.outcome.deny(tool_call, tool_name, deny_reason)
+        return True
+
+
+class ExtraWritableRootsApprovalHandler(ToolApprovalHandler):
+    """Per-call ``extra_writable_roots`` request: validate + show an approval card."""
+
+    def matches(self, tool_call: ToolCall, ctx: ApprovalContext) -> bool:
+        if tool_call.get("name", "") not in ("terminal", "python_repl"):
+            return False
+        return bool(_raw_extra_roots(tool_call.get("args", {})))
+
+    def handle(self, tool_call: ToolCall, ctx: ApprovalContext) -> bool:
+        tool_name: str = tool_call.get("name", "")
+        args: dict[str, Any] = tool_call.get("args", {})
+        if read_policy() is SandboxPolicy.OFF:
+            return False  # the tool layer rejects with the SANDBOX_POLICY=off message
+        roots_raw = _raw_extra_roots(args)
+        try:
+            validated = validate_extra_writable_roots(roots_raw)
+        except ValueError as exc:
+            ctx.outcome.deny(
+                tool_call,
+                tool_name,
+                f"Invalid extra_writable_roots: {exc}. {BLOCKED_MESSAGE}",
+            )
+            return True
+        command_text = tool_command_text(tool_name, args)
+        digest = args_approval_digest(tool_name, command_text, extra_writable_roots=roots_raw)
+        if is_yolo_mode(ctx.mw.config, ctx.session_id):
+            record_sandbox_approval(ctx.session_id, "extra_roots", digest)
+            return False
+        roots_lines = "\n".join(f"- {path}" for path in validated)
+        description = (
+            "Extra writable roots approval: this call requests temporary write access "
+            f"to:\n{roots_lines}\nCommand: {command_text[:400]}"
+        )
+        approved, deny_reason = _sandbox_grant_interrupt(ctx, tool_call, tool_name, description)
+        if approved:
+            record_sandbox_approval(ctx.session_id, "extra_roots", digest)
+            return False
+        ctx.outcome.deny(tool_call, tool_name, deny_reason)
+        return True
+
+
+@dataclass
 class TerminalApprovalHandler(ToolApprovalHandler):
     """Terminal tool: command approval pipeline (hardline/dangerous +
     sandbox-bypass + smart approval + dangerous-command interrupt)."""
@@ -732,6 +883,8 @@ class ApprovalHandlerRegistry:
     def __init__(self, handlers: Sequence[ToolApprovalHandler] | None = None):
         if handlers is None:
             handlers = (
+                NetworkAccessApprovalHandler(),
+                ExtraWritableRootsApprovalHandler(),
                 TerminalApprovalHandler(),
                 SandboxBypassApprovalHandler(),
                 MemoryWriteApprovalHandler(),

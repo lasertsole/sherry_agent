@@ -1146,7 +1146,7 @@ class WinSandboxBackend(SandboxBackend):
         policy_value = getattr(network_policy, "value", None)
         if policy_value == "allow":
             block_network = False
-        elif policy_value == "deny":
+        elif policy_value in ("deny", "ask"):
             block_network = True
         else:
             block_network = config.block_network and not allow_network

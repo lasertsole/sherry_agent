@@ -235,7 +235,7 @@ class BwrapBackend(SandboxBackend):
         """
         if network_policy is NetworkPolicy.ALLOW:
             allow_network = True
-        elif network_policy is NetworkPolicy.DENY:
+        elif network_policy in (NetworkPolicy.DENY, NetworkPolicy.ASK):
             allow_network = False
         argv: list[str] = [
             "bwrap",

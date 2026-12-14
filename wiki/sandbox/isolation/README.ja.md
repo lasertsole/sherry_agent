@@ -169,7 +169,7 @@ bwrap
 
 拒否時、`PathGuard` は警告を記録し、ツールを実行せずに構造化エラー `ToolMessage`(`status="error"`、元の `tool_call_id` とツール名を保持)を返します。
 
-**コマンド文字列のスクリーニング。** `terminal(commands=…)` / `python_repl(query=…)` の文字列も、ハード拒否フロアと sherry 自身の読み書き許可リストに対して静的に検査されます。コマンドは `&&` / `||` / `;` / 改行で分割され、リテラルな `cd` ターゲットがセグメントごとに有効プロジェクトルートを更新し、相対ターゲットはそのルートに対して解決されます——未バインドのセッションは `resolve_default_project_dir()`（`SHERRY_PROJECT_DIR`）を既定にします。そのため `cd other_repo && >> app/core.py` は通りますが、`cd <ROOT_DIR> && > app/core.py` は依然として拒否されます。base64、シェル変数、実行時連結パスは静的スキャンを抜けられます。境界は引き続き OS サンドボックスです。
+**コマンド文字列のスクリーニング。** `terminal(commands=…)` / `python_repl(query=…)` の文字列も、ハード拒否フロアと sherry 自身の読み書き許可リストに対して静的に検査されます。コマンドは `&&` / `||` / `;` / 改行で分割され、リテラルな `cd` ターゲットがセグメントごとに有効プロジェクトルートを更新し、相対ターゲットはそのルートに対して解決されます——未バインドのセッションは `resolve_default_project_dir()`（`SHERRY_PROJECT_DIR`）を既定にします。そのため `cd other_repo && >> app/core.py` は通りますが、`cd <ROOT_DIR> && > app/core.py` は依然として拒否されます。また OS サンドボックス無効/降級時の静的フォールバックとして、`.git/hooks`、`.git/config`、`.sherry`（または `SANDBOX_PROTECTED_SUBPATHS` 追加分）に解決されるコマンド書き込み先も拒否します。base64、シェル変数、実行時連結パスは静的スキャンを抜けられます。境界は引き続き OS サンドボックスです。
 
 **第二の防衛線。** 4つのファイルツールは自前の `resolve_project_path()` / `resolve_external_path()` 呼び出しを保持しており、コード上で `# redundant: path_guard middleware handles this — kept as the second line of defense` と注記されています(`read_file`、`write_file`、`patch_file`、`search_files`)。ミドルウェアは自前のチェックを忘れたツールを拾う外側のスクリーンであり、ツールごとのゲートが引き続き権威で、外部パスは従来どおり人間の承認フローを通ります。ミドルウェア側の詳細: [Middlewares README §PathGuard](../../../agent/middlewares/README.ja.md#pathguard)。
 
