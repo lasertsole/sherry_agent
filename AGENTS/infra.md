@@ -1014,7 +1014,10 @@ terminal tool.
 - **Parser**: quote-aware POSIX segmentation; wrappers `sudo/env/nohup/command/exec/time`
   (depth ≤8); `sh|bash|zsh|dash|fish -c` and `cmd /c` recursion (depth ≤3,
   variants ≤32); suspicious constructs (`$(...)`, backticks, `eval`, heredoc,
-  ANSI-C quoting, `base64 -d | sh`, PowerShell `-EncodedCommand`). Windows is
+  ANSI-C quoting, `base64 -d | sh`, PowerShell `-EncodedCommand`). Past the
+  32-segment cap the skipped raw text is kept as `truncated_tail`: the engine
+  adds `truncated_command` (PROMPT_USER on main / FORBIDDEN non-main) and runs
+  the legacy danger + hardline regex fallbacks on that tail only. Windows is
   narrow: cmd `&` splitting under a cmd shell, PowerShell `-Command` literal
   recursion. The parser is a mitigation, not a shell interpreter — the OS sandbox
   stays the boundary.

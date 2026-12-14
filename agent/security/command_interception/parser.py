@@ -50,6 +50,8 @@ class ParseResult:
     suspicious: tuple[str, ...] = ()
     parse_errors: tuple[str, ...] = ()
     truncated: bool = False
+    #: Raw text of segments skipped after the ``MAX_VARIANTS`` cap.
+    truncated_tail: str = ""
 
 
 def _basename(prog: str) -> str:
@@ -392,15 +394,17 @@ def _parse_into(
     suspicious: list[str],
     errors: list[str],
     truncated: list[bool],
+    tail_parts: list[str],
 ) -> None:
     for text in _scan_suspicious_text(raw):
         if text not in suspicious:
             suspicious.append(text)
 
     pairs = _split_cmd_segments(raw) if windows else _split_segments(raw, split_amp=split_amp)
-    for connector, seg_raw in pairs:
+    for pos, (connector, seg_raw) in enumerate(pairs):
         if len(segments) >= MAX_VARIANTS:
             truncated[0] = True
+            tail_parts.extend(pair_raw for _, pair_raw in pairs[pos:])
             break
         argv, parse_error = _tokenize(seg_raw, posix=not windows)
         if parse_error:
@@ -447,6 +451,7 @@ def _parse_into(
         if inner is not None:
             if len(segments) + 1 >= MAX_VARIANTS:
                 truncated[0] = True
+                tail_parts.append(inner)
                 segments.append(
                     Segment(
                         argv=words,
@@ -470,6 +475,7 @@ def _parse_into(
                     suspicious=suspicious,
                     errors=errors,
                     truncated=truncated,
+                    tail_parts=tail_parts,
                 )
                 if len(segments) > before:
                     # Inherit connector onto the first inner segment.
@@ -547,6 +553,7 @@ def parse_command(raw: str, *, platform: str = "posix", shell: str = "sh") -> Pa
     suspicious: list[str] = []
     errors: list[str] = []
     truncated = [False]
+    tail_parts: list[str] = []
     _parse_into(
         raw,
         windows=windows and split_amp,
@@ -559,7 +566,10 @@ def parse_command(raw: str, *, platform: str = "posix", shell: str = "sh") -> Pa
         suspicious=suspicious,
         errors=errors,
         truncated=truncated,
+        tail_parts=tail_parts,
     )
+    if len(segments) > MAX_VARIANTS:
+        tail_parts.extend(seg.raw for seg in segments[MAX_VARIANTS:])
     for extra in _detect_base64_pipe(segments):
         if extra not in suspicious:
             suspicious.append(extra)
@@ -569,4 +579,5 @@ def parse_command(raw: str, *, platform: str = "posix", shell: str = "sh") -> Pa
         suspicious=tuple(suspicious),
         parse_errors=tuple(errors),
         truncated=truncated[0] or len(segments) > MAX_VARIANTS,
+        truncated_tail=" && ".join(tail_parts),
     )

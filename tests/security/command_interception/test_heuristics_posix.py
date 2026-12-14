@@ -5,12 +5,14 @@ from __future__ import annotations
 import pytest
 
 from agent.security.command_interception import (
+    CommandContext,
     Decision,
     RiskTier,
     detect_dangerous_command,
     detect_hardline_command,
     evaluate_command,
 )
+from agent.security.command_interception.parser import MAX_VARIANTS, parse_command
 
 pytestmark = [pytest.mark.unit]
 
@@ -152,3 +154,67 @@ def test_suspicious_constructs_prompt_user(command, marker):
     assert result.decision == Decision.PROMPT_USER
     assert result.suspicious is True
     assert marker in result.reason
+
+
+def _over_limit(tail: str) -> str:
+    filler = " && ".join(f"echo {i}" for i in range(MAX_VARIANTS))
+    return f"{filler} && {tail}"
+
+
+def test_truncated_command_keeps_the_unparsed_tail_and_requires_confirmation():
+    raw = _over_limit("echo done")
+    parsed = parse_command(raw)
+    assert parsed.truncated is True
+    assert parsed.truncated_tail == "echo done"
+
+    result = evaluate_command(raw, CommandContext())
+    assert result.decision == Decision.PROMPT_USER
+    assert result.suspicious is True
+    assert "truncated_command" in {f.tag for f in result.findings}
+
+
+def test_truncated_command_still_detects_hidden_hardline():
+    raw = _over_limit("rm -rf /")
+    result = evaluate_command(raw, CommandContext())
+    assert result.decision == Decision.FORBIDDEN
+    assert result.risk == RiskTier.HARDLINE
+    assert detect_hardline_command(raw) is not None
+
+
+def test_truncated_command_still_matches_dangerous_regex_on_the_tail():
+    raw = _over_limit("git push --force origin main")
+    tags = {tag for _, tag in detect_dangerous_command(raw)}
+    assert "git_force_push" in tags
+
+    result = evaluate_command(raw, CommandContext(scope="subagent"))
+    assert result.decision == Decision.FORBIDDEN
+    assert "git_force_push" in {f.tag for f in result.findings}
+
+
+def test_truncated_command_catches_argv_only_heuristics_via_confirmation():
+    raw = _over_limit("rm --recursive --force build")
+    result = evaluate_command(raw, CommandContext())
+    assert result.decision == Decision.PROMPT_USER
+    assert "truncated_command" in {f.tag for f in result.findings}
+
+
+def test_truncated_command_does_not_rescan_quoted_prefix_as_hardline():
+    prefix = " && ".join(
+        hint
+        for hint in [
+            'git commit -m "docs: explain rm -rf / danger"',
+            *(f"echo {i}" for i in range(MAX_VARIANTS - 1)),
+        ]
+    )
+    raw = f"{prefix} && echo done"
+    result = evaluate_command(raw, CommandContext())
+    assert result.decision == Decision.PROMPT_USER
+    assert result.risk == RiskTier.CRITICAL
+
+
+def test_truncated_nested_shell_payload_is_scanned_for_hardline():
+    filler = " && ".join(f"echo {i}" for i in range(MAX_VARIANTS - 1))
+    raw = f"{filler} && bash -c 'rm -rf /'"
+    result = evaluate_command(raw, CommandContext())
+    assert result.decision == Decision.FORBIDDEN
+    assert result.risk == RiskTier.HARDLINE

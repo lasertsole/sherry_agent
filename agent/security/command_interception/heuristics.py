@@ -806,6 +806,36 @@ def evaluate_heuristics(parse: ParseResult, ctx: CommandContext) -> list[Finding
     _scan_remote_pipes(parse.segments, out)
     _scan_legacy(parse, ctx, out)
 
+    if parse.truncated:
+        tail = parse.truncated_tail
+        _add(
+            out,
+            tag="truncated_command",
+            risk=RiskTier.CRITICAL,
+            decision=Decision.PROMPT_USER,
+            reason="Command exceeded the parser segment limit; the unparsed tail needs confirmation",
+            segment=tail or parse.raw,
+            index=-1,
+            heuristic_id="truncated_command",
+        )
+        if tail:
+            seen_tags = {f.tag for f in out}
+            for pattern, tag in DANGEROUS_PATTERNS:
+                if tag in seen_tags or not pattern.search(tail):
+                    continue
+                risk = RiskTier.CRITICAL if tag in _CRITICAL_TAGS else RiskTier.NORMAL
+                _add(
+                    out,
+                    tag=tag,
+                    risk=risk,
+                    decision=Decision.PROMPT,
+                    reason=f"Dangerous pattern: {tag}",
+                    segment=tail,
+                    index=-1,
+                    heuristic_id=tag,
+                )
+                seen_tags.add(tag)
+
     # Fork bomb is a pure text signature; scan the raw command once.
     if _FORK_BOMB_RE.search(parse.raw):
         _add(
@@ -818,23 +848,28 @@ def evaluate_heuristics(parse: ParseResult, ctx: CommandContext) -> list[Finding
             index=0 if parse.segments else -1,
         )
 
-    # Parser failure fallback: run the legacy hardline-only regexes on the raw
-    # text so a malformed quote can never turn a catastrophic command into an
-    # allow.  This is a fail-safe second layer, not the primary detector.
-    if parse.parse_errors or not parse.segments:
-        for pattern in HARDLINE_PATTERNS:
-            if pattern.search(parse.raw):
-                _add(
-                    out,
-                    tag="hardline_fallback",
-                    risk=RiskTier.HARDLINE,
-                    decision=Decision.FORBIDDEN,
-                    reason=f"Hardline fallback:{pattern.pattern}",
-                    segment=parse.raw,
-                    index=-1,
-                    heuristic_id="hardline_fallback",
-                )
-                break
+    # Parser failure/truncation fallback: run the legacy hardline-only regexes
+    # on the unparsed text so a malformed quote or a segment past the parser
+    # cap can never turn a catastrophic command into an allow.  This is a
+    # fail-safe second layer, not the primary detector.
+    if parse.parse_errors or parse.truncated or not parse.segments:
+        fallback_text = (
+            parse.truncated_tail if parse.truncated and not parse.parse_errors else parse.raw
+        )
+        if fallback_text:
+            for pattern in HARDLINE_PATTERNS:
+                if pattern.search(fallback_text):
+                    _add(
+                        out,
+                        tag="hardline_fallback",
+                        risk=RiskTier.HARDLINE,
+                        decision=Decision.FORBIDDEN,
+                        reason=f"Hardline fallback:{pattern.pattern}",
+                        segment=fallback_text,
+                        index=-1,
+                        heuristic_id="hardline_fallback",
+                    )
+                    break
 
     # Deduplicate by (tag, segment_index), keeping the most severe risk.
     dedup: dict[tuple[str, int], Finding] = {}

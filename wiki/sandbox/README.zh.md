@@ -192,7 +192,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 
 统一命令拦截引擎（`agent/security/command_interception/`）为所有执行路径给出一条判定：`SafeShellTool._run/_arun` 在运行时调用，主链 HITL 审批管线消费同一结果，子代理 / PTC / LDW 经 terminal 工具自动继承。
 
-- **解析器**：引号感知的 POSIX 分段（未加引号的 `&&` / `||` / `;` / `|` / 换行）；去包装 `sudo` / `env` / `nohup` / `command` / `exec` / `time`（深度 ≤ 8）；`sh|bash|zsh|dash|fish -c` 与 `cmd /c` 递归（深度 ≤ 3、变体 ≤ 32）；保留重定向 token。Windows 做窄支持：cmd 壳下按 `&` 拆分、`powershell -Command` 字面递归、`-EncodedCommand` 判可疑。
+- **解析器**：引号感知的 POSIX 分段（未加引号的 `&&` / `||` / `;` / `|` / 换行）；去包装 `sudo` / `env` / `nohup` / `command` / `exec` / `time`（深度 ≤ 8）；`sh|bash|zsh|dash|fish -c` 与 `cmd /c` 递归（深度 ≤ 3、变体 ≤ 32）；超过 32 段上限时保留被跳过的尾部 `truncated_tail`；引擎追加 `truncated_command`（主链 `PROMPT_USER` / 非主链 `FORBIDDEN`），并只对尾部补跑旧危险模式与 hardline 正则兜底。保留重定向 token。Windows 做窄支持：cmd 壳下按 `&` 拆分、`powershell -Command` 字面递归、`-EncodedCommand` 判可疑。
 - **Hardline**（所有 scope、所有访问模式，永不可覆盖）：force `rm` 作用于绝对/根目标或 `--no-preserve-root`、`mkfs`、任意参数顺序的 `dd of=/dev/*`、`shutdown` / `reboot` / `halt` / `poweroff`、fork bomb、绝对根上的 `chmod` / `chown`、块设备重定向、`sysctl -w`、`iptables -F`。
 - **Critical**（主链 `PROMPT`；非主链 `FORBIDDEN`，继承 `sandbox_operator` 时例外）：递归强制 `rm`、破坏性 git 命令（`push --force` / `--force-with-lease` / `--delete`、`reset --hard`、`checkout -- .`、`restore .`、`clean -fd`）、远程管道进 shell、破坏性 SQL、publish、云元数据/loopback 写 SSRF、Windows 的 `del /f`、`rd /s /q`、`Remove-Item -Force`、URL 执行、`format` / `diskpart`。
 - **保留既有审批**：旧的 47 条危险模式（`pip install`、`rm -r`、docker/kubectl 等）在主链仍然弹审批；未命中命令维持沙箱优先的 `ALLOW`。本地命令引号内文字（`git commit -m "explain rm -rf /"`）不再误报 hardline。

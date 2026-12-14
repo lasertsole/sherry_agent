@@ -114,3 +114,9 @@ def test_fail_open_on_error(monkeypatch, project_bound):
 
     monkeypatch.setattr(rg_resolver_module, "resolve_rg", _boom)
     terminal.SafeShellTool._check_grep_blocked("grep -rn 'foo' .", _SID)
+
+
+def test_grep_in_truncated_long_command_is_still_blocked(project_bound, rg_available):
+    long_command = " && ".join(["echo x"] * 40) + " && grep -rn 'foo' ."
+    with pytest.raises(ToolException, match="rg"):
+        terminal.SafeShellTool._check_grep_blocked(long_command, _SID)
