@@ -273,7 +273,17 @@ completion records `turn_end` (total ms + TTFB), and agent-side producers
 Everything in the ledger is fail-open: a metrics write never breaks a turn.
 PTC's standalone-todolist synthesis reads the same ledger through
 `runtime.hooks.READ_TRAJECTORY` (also registered at server assembly), so
-`agent/**` stays free of `server/**` imports on the read path too.
+`agent/**` stays free of `server/**` imports on the read path too. The
+`tool_end` merge never overwrites the `tool_start` `summary` (a batched turn's
+end frame can carry a sibling's stale tool name), and discrete non-tool events
+get a per-turn `seq` suffix in their `event_id` so guardrail/gate rows in one
+turn do not collapse onto one row.
+
+`scripts/trace_bug.py <session_id> [--bug-pattern REGEX] [--limit N] [--json]`
+merges the ledger rows, session-filtered JSONL logs (token-boundary session
+match), handoff payloads from `subagent_runs` and the shadow-git dirty paths
+into one clipped timeline; `--bug-pattern` centers on the first match and
+`--json` emits the structured report. Tests: `tests/scripts/test_trace_bug.py`.
 
 The message store now carries the same identity: `messages.turn_id` (additive
 `TEXT` column + a partial `(session_id, turn_id)` index) is stamped by

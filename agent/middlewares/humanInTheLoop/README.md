@@ -167,7 +167,7 @@ The `HumanInTheLoop` class integrates into the agent lifecycle via four hooks:
 
 | Hook | Purpose |
 |---|---|
-| `after_model` / `aafter_model` | Intercept the LLM output. For each tool call: run command approval, write-gate checks, `interrupt_on` config checks, and plugin-escalated approval. Replaces tool calls with artificial `ToolMessage` results when blocked. |
+| `after_model` / `aafter_model` | Intercept the LLM output. For each tool call: run command approval, write-gate checks, `interrupt_on` config checks, and plugin-escalated approval. Replaces tool calls with artificial `ToolMessage` results when blocked; if every call in the pass is blocked, the return also sets `jump_to: "model"` (`@hook_config(can_jump_to=["model"])`) so the model gets a recovery call instead of the graph ending. |
 | `wrap_tool_call` | Check the interrupt flag before executing any tool. Returns an error `ToolMessage` if the session is interrupted. |
 | `awrap_tool_call` | Async variant of `wrap_tool_call`. |
 | `abefore_agent` / `before_agent` | Reset per-turn state (clear `turn_interrupted` flag). |

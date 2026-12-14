@@ -21,6 +21,7 @@ uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matri
 cd client && pnpm run test:fsm  # frontend FSM matrices
 uv run --no-sync python scripts/checks/check_fsm_coverage.py  # FSM coverage ratchet gate (--update re-baselines deliberately)
 uv run --no-sync python scripts/checks/check_recovery_coverage.py  # failure-recovery ratchet gate; shards come from `pytest -m recovery tests/recovery` + `cd client && pnpm run test:recovery` (clear temp/recovery-coverage first; --update re-baselines deliberately)
+uv run --no-sync python scripts/trace_bug.py <session_id> [--bug-pattern REGEX]  # merge the trajectory ledger, session logs, handoffs and shadow dirty paths
 uv run --no-sync python scripts/check_docs_parity.py # four-language README parity gate
 uv run --no-sync python scripts/check_doc_links.py   # Markdown dead-link + anchor gate
 uv run --no-sync python scripts/check_doc_language.py # docs carry their own language (en: no CJK; ja/ko: no Simplified-only)
@@ -63,7 +64,7 @@ cd client && pnpm test:e2e:packaged -- --app <deb-extracted>/usr/bin/ema-ai-agen
 | `runtime/lane/`                      | Process-level concurrency lanes (`Lane`/`LaneManager`/`lane_slot`/`LaneType`)                                                                                                        | `runtime/lane/core.py`                               |
 | `tests/`                             | Mirror-structured pytest suite (markers: unit/integration/module/system/regression/perf)                                                                                             | `tests/run_tests_split.py`                           |
 | `vendor/ldw/`                       | Vendored langchain-dynamic-workflow core (deepagents-free), consumed through `agent/tools/subagent/ldw_shim.py`; `_bootstrap.py` installs the minimal deepagents stub | `vendor/ldw/__init__.py` |
-| `skills/`                            | SKILL.md skill system (builtin/auto/plugins)                                                                                                                                         | `skills/loader.py::scan_skills()`                    |
+| `skills/`                            | SKILL.md skill system (builtin/auto/plugins + pip site-packages)                                                                                                                     | `skills/loader.py::scan_skills()`                    |
 | `wiki/`                              | Four-language subsystem docs (published to the GitHub Wiki)                                                                                                                                                         | `wiki/long-running-tasks/README.md`                  |
 | `wiki/context-governance/`           | Context governance docs (persistence, eviction, slices, overflow clip, summary filtering)                                                                                            | `wiki/context-governance/README.md`                  |
 | `scripts/`                           | Dev tooling (git hooks, maintenance scripts)                                                                                                                                         | `scripts/hooks/`                                     |

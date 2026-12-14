@@ -350,7 +350,8 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 - `..` 트래버설 컴포넌트(URL 디코드·백슬래시 정규화 완료 —— 공용 `has_traversal_component`)는 거부합니다;
 - `resolve_project_path()`가 받아들이는 값은 그대로 통과합니다;
 - `ROOT_DIR` 밖으로 해석되는 값은 하드 거부 바닥(YOLO 거부 목록 / `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`)에 걸리지 않는 한 통과합니다;
-- 그 밖의 외부 경로는 도구 자체의 `resolve_external_path()` HITL 흐름에 맡깁니다 —— 미들웨어는 승인도, 인자 재작성도, 인터럽트도 하지 않습니다. 도구가 실행 시 같은 게이트를 다시 돌기 때문에 여기서 개입하면 결정이 두 번 내려집니다.
+- 그 밖의 외부 경로는 도구 자체의 `resolve_external_path()` HITL 흐름에 맡깁니다 —— 미들웨어는 승인도, 인자 재작성도, 인터럽트도 하지 않습니다. 도구가 실행 시 같은 게이트를 다시 돌기 때문에 여기서 개입하면 결정이 두 번 내려집니다;
+- 셸 명령 문자열(`terminal` `commands` / `python_repl` `query`)은 별도 정적 스크리닝을 받습니다: 하드 거부 바닥과 sherry 자체 읽기/쓰기 허용 목록에 대조하며, 명령을 `&&` / `||` / `;` / 줄바꿈으로 분할하고 리터럴 `cd` 대상을 세그먼트별로 유효 루트에 반영하며, 상대 대상은 그 루트 기준으로 해석합니다(세션에 프로젝트 바인딩이 없으면 `resolve_default_project_dir()`, 즉 `SHERRY_PROJECT_DIR`이 기본값).
 
 거부 시 도구를 실행하지 않고 구조화된 오류 `ToolMessage`(`status="error"`, 원래 `tool_call_id` / 도구 이름 유지)를 반환합니다. 외부 경로 세부 사항: [wiki/sandbox/isolation/README.ko.md §5](../../wiki/sandbox/isolation/README.ko.md#5-외부-파일-경로-게이트파일-도구).
 
@@ -423,7 +424,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 **모듈:** `agent/middlewares/humanInTheLoop/core.py` · **클래스:** `HumanInTheLoop(AgentMiddleware)`
 **후크:** `before_agent` / `abefore_agent`, `after_model` / `aafter_model`, `wrap_tool_call` / `awrap_tool_call`
 
-메인 에이전트에는 `HumanInTheLoop(HITLConfig())`로 등록 — 모두 기본값, 즉 모드 `ApprovalMode.SMART`. 각 모델 응답 후에 도구 호출을 인터셉트하고, 정책이 요구하면 LangGraph 네이티브 `interrupt()`로 그래프를 일시 중단시켜 프런트엔드가 승인 다이얼로그를 렌더링하게 합니다. 거부된 호출은 오류 `ToolMessage`(`BLOCKED_MESSAGE`)로 대체되며, `GraphInterrupt`는 삼켜지지 않고 재발생됩니다.
+메인 에이전트에는 `HumanInTheLoop(HITLConfig())`로 등록 — 모두 기본값, 즉 모드 `ApprovalMode.SMART`. 각 모델 응답 후에 도구 호출을 인터셉트하고, 정책이 요구하면 LangGraph 네이티브 `interrupt()`로 그래프를 일시 중단시켜 프런트엔드가 승인 다이얼로그를 렌더링하게 합니다. 거부된 호출은 오류 `ToolMessage`(`BLOCKED_MESSAGE`)로 대체되며, `GraphInterrupt`는 삼켜지지 않고 재발생됩니다. 한 패스의 모든 도구 호출이 차단/거부되어 수정된 호출이 하나도 남지 않으면 반환값에 `jump_to: "model"`(`@hook_config(can_jump_to=["model"])`)도 설정되어, 모델이 거부 `ToolMessage`를 보고 그래프가 끝나는 대신 복구 호출을 받습니다.
 
 `after_model`에서 호출별 파이프라인:
 

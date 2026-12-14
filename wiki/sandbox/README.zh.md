@@ -28,7 +28,7 @@
 | **文件系统写入** | 子进程可以写到 agent 用户能写的任何地方 | L2 操作系统沙箱：Windows 用 AppContainer，Linux / macOS 用 bwrap / Seatbelt |
 | **文件系统读取** | 子进程可以读 `~/.ssh`、`.env`、各类凭据库 | L2 读遮蔽（敏感路径掩蔽，Linux / macOS；Windows 由 AppContainer 的包身份隔离）+ terminal 敏感文件正则 |
 | **文件工具路径参数** | 工具调用让 `read_file` 读取穿越路径或硬拒绝路径 | §5 外部路径门禁 + §6 三道结构门 + §7 `PathGuard`（外部路径仍走 HITL） |
-| **Shell 命令参数** | `terminal(commands=…)` / `python_repl(query=…)` 里点名凭据文件 —— 这些不是路径参数，路径门禁看不到 | §7 `PathGuard` 的命令筛查（只挡硬拒绝名单；其余外部路径交给 OS 沙箱） |
+| **Shell 命令参数** | `terminal(commands=…)` / `python_repl(query=…)` 里点名凭据文件 —— 这些不是路径参数，路径门禁看不到 | §7 `PathGuard` 的命令筛查（硬拒绝名单 + sherry 自身允许列表，并跟踪字面 `cd`；其余外部路径交给 OS 沙箱） |
 | **进程 / 会话作用域** | 子进程共享命名空间，且可能在父进程结束后存活 | L2 `--unshare-all`、`--die-with-parent`；Windows 用 Job Object（`ActiveProcessLimit`、`JobMemoryLimit`、`KILL_ON_JOB_CLOSE`） |
 | **主动绕过** | 服务端调用方请求 `sandbox=False` | 人工审批门（HITL）——处于 `full_access` 的会话跳过它；LLM schema 不再暴露该开关 |
 | **类自省逃逸** | `().__class__.__base__.__subclasses__()` 不经 `open`/`__import__` 就触达 `os`/`subprocess` | AST 守卫（`pub_base/safe_exec.py`）在子进程启动前拒绝 dunder 属性访问——包括通过**字面量 `str.format`/`format_map` 字段**到达 dunder（`"{0.__class__}".format(x)`）；非字面量模板仍允许，因为格式化只会返回字符串 |
@@ -187,6 +187,6 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 - **`python_repl` 没有对应的敏感文件正则。** terminal 专属门禁（[隔离 §3](isolation/README.zh.md#3-危险命令拦截仅-terminal)）不覆盖它；它的包装脚本限制内建（不含 `open`/`__import__`/`getattr`/`type`/`dir`/`vars`），并且 `pub_base/safe_exec.py` 会在子进程启动前拒绝 dunder 属性访问——这是一道不同且更窄的控制，读敏感环境仍需 OS 沙箱兜底。
 - **PTC 继承同一套后端的局限。** `execute_code` 在后端可用时用 L2 后端包装子进程，并静态拒绝自省逃逸（受限内建不含 `getattr`/`type`/`dir`/`vars`，且禁止 dunder 属性）；在 `SANDBOX_POLICY=auto` 且无可用后端时现在会**拒绝运行**（PTC 无 HITL 中间件，降级从来不是审批制的）——只有显式 `off` 才无沙箱运行；PTC 传入 `allow_network=True`，bwrap 因此在 `--unshare-all` 旁加上 `--share-net` 以保持 loopback RPC 桥可达；Windows 上同一标志会抑制 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`（AppContainer 获得 `internetClient`），因此即使该变量设为 `1`，PTC 子进程仍保留出站网络——文件/读隔离不变；`terminal` 与 `python_repl` 仍使用私有网络命名空间。PTC 的一次性 RPC token 及其 `/proc/<pid>/environ` 残余见 [PTC 页](../ptc/README.zh.md)。
 - **降级路径在主路径上需审批，其余路径仅靠工具层。** `auto` + 无后端：主会话的 `terminal` / `python_repl` 先弹沙箱绕过卡再无沙箱执行；headless 回合自动拒绝；confirm-all 的卡片附带说明；YOLO 按设计绕过（激活时会记警告）。子代理链、后台图与 PTC 没有 HITL 中间件，因此在 `auto` 且无后端时会在启动前直接拒绝（`_deny_unsandboxed_degrade`）；只有显式 `off` 保留无沙箱路径。随包 `.env` 是 `auto`；需要硬保证请设 `required`，`SANDBOX_STRICT_BOOT=1` 还会拒绝启动。
-- **命令路径筛查是缓解层，不是屏障。** 它只拒绝**字面点名**硬拒路径（凭据/系统文件、YOLO 拒绝名单）的命令，其余一律交给沙箱；`base64 -d | sh`、用碎片拼出的变量、以及 `cd` + 相对路径都天然绕过它。真正的边界是 OS 沙箱。
+- **命令路径筛查是缓解层，不是屏障。** 它拒绝**字面点名**硬拒路径（凭据/系统文件、YOLO 拒绝名单）或经允许列表指向 sherry 自身目录树的命令，并按字面 `cd` 分段解析相对目标；`base64 -d | sh`、变量/运行时拼接仍天然绕过它。真正的边界是 OS 沙箱。
 - **环境变量清洗只看名字。** 存放在不含任何被拦截子串名字下（也不在拒绝名单里）的密钥会原样通过。没有值扫描，也没有动态密钥检测，这是有意为之。
 - **不宣称、也未配置任何网络隔离、seccomp 或 AppArmor profile。** 隔离能力就是 [隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2) 展示的 bwrap / Seatbelt 构造，外加 Windows 的 AppContainer + 受限令牌 + Job Object，仅此而已。`SHERRY_WIN_SANDBOX_BLOCK_NETWORK` 移除 AppContainer 的 `internetClient` 能力（无外网），不是按主机防火墙。

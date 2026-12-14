@@ -1,7 +1,6 @@
 """System notices — in-chat transient cards that never touch persistence.
 
-The third message kind between the two existing ones (plan
-`TODO/plan_system_notice_20261112.md`):
+The third message kind between the two existing ones:
 
 | kind | persisted | in chat flow | seen by |
 |---|---|---|---|

@@ -91,6 +91,10 @@ fork 的结果消息只记录日志。任何内容都不会进入主图或其 ch
 - 两波都在 BACKGROUND_REVIEW 车道运行，各自使用派生的会话键（`<session_id>::session-end-salvage:1|2`），无 checkpointer；键在 `finally` 清理。`memory` 工具的 `background_review_memory` metadata 是执行门禁，因此第一波可以为了 cache-warm 复刻会话工具面，但删除后无法调用 `knowledge` 或 plan 工具。
 - 快照、提示词重建、超时、模型异常等所有失败都记录并吞掉。进程退出可能放弃未完成的后台复盘，这是立即删除的既定取舍。配置：`BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]` 与 `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]`（每波，默认 120 秒）。
 
+## 只读 pip 技能
+
+`scan_skills()` 还会发现安装在 Python 包里的技能：`pip_skill_dirs()` 扫描 `site.getsitepackages()` 与 `getusersitepackages()` 下的 `cli_anything/*/skills/SKILL.md`。它们从不复制进 `skills/`；条目标记 `source: "pip"` 与虚拟路径 `./skills/pip/<app>/SKILL.md`（分类 `third_party`），默认启用，同名仓库技能优先。`skill_view` 直接读取包内路径并返回虚拟 `path`；`GET /skills/skills/pip/<app>/SKILL.md` 用 app/rest 路径穿越校验解析同一虚拟位置。`SHERRY_PIP_SKILLS=0` 可关闭扫描。新安装的包要等下一次快照重建（启动或任意技能写入）才进入索引。测试：`tests/skills/test_pip_skills.py`。
+
 ## Curator（技能策展）
 
 **frontmatter 契约（索引就是触发器）。** `<available_skills>` 只渲染技能的 frontmatter —— 正文要加载后才读 —— 所以这些字段就是路由信号：`description`（能力概述）、`when_to_use`（**必填**：这些路径创建或修补的每个技能都要写，写明应该加载它的具体场景／用户意图）与 `when_not_to_use`（可选：排除条件与替代方案）。可选的 `roles: [...]` 可把技能限制给特定的子代理功能角色（省略则所有角色可见；主代理与身份角色 GENERAL 跳过该检查）。加载器用 CJK 感知的 token 预算（60 / 50 / 50 token）渲染这两个附加标签并做 XML 转义；前端技能 tooltip 展示同样三个字段。curator 还加了更窄的第二层：伞状技能的 frontmatter 覆盖整个技能，而每个 `##` 子能力段落以自己的一行 `**When to use:**` 开头（确有排除时才加 `**When NOT to use:**`），模型 `skill_view` 后即可选对段落。它的确定性回退写出同样的形状，从合并理由里启发式提取这些条件。

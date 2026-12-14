@@ -167,7 +167,7 @@ HumanInTheLoop
 
 | 훅 | 용도 |
 |---|---|
-| `after_model` / `aafter_model` | LLM 출력을 가로챕니다. 각 도구 호출에 대해: 명령 승인, 쓰기 게이트 검사, `interrupt_on` 설정 검사, 플러그인 에스컬레이션 승인을 실행합니다. 차단되었을 때 도구 호출을 인공 `ToolMessage` 결과로 대체합니다. |
+| `after_model` / `aafter_model` | LLM 출력을 가로챕니다. 각 도구 호출에 대해: 명령 승인, 쓰기 게이트 검사, `interrupt_on` 설정 검사, 플러그인 에스컬레이션 승인을 실행합니다. 차단되었을 때 도구 호출을 인공 `ToolMessage` 결과로 대체합니다. 해당 패스의 모든 호출이 차단되면 반환값에 `jump_to: "model"`(`@hook_config(can_jump_to=["model"])`)도 설정되어, 그래프 종료 대신 모델이 복구 호출을 받습니다. |
 | `wrap_tool_call` | 도구를 실행하기 전에 인터럽트 플래그를 확인합니다. 세션이 인터럽트되면 오류 `ToolMessage`를 반환합니다. |
 | `awrap_tool_call` | `wrap_tool_call`의 비동기 변형. |
 | `abefore_agent` / `before_agent` | 턴별 상태를 재설정합니다(`turn_interrupted` 플래그 해제). |

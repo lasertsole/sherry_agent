@@ -91,6 +91,10 @@ fork의 결과 메시지는 로그만 남깁니다. 메인 그래프나 그 chec
 - 두 파 모두 BACKGROUND_REVIEW 레인에서 파별 파생 세션 키(`<session_id>::session-end-salvage:1|2`)와 checkpointer 없이 실행됩니다. 키는 `finally`에서 정리됩니다. `memory` 도구의 `background_review_memory` metadata가 실행 게이트이므로 1파는 cache-warm을 위해 세션 도구 면을 재현할 수 있지만 삭제 후 `knowledge`나 plan 도구를 호출할 수는 없습니다.
 - 스냅샷, 프롬프트 재구축, 타임아웃, 모델 예외 등 모든 실패는 기록하고 삼킵니다. 프로세스 종료는 미완료 백그라운드 review를 포기할 수 있으며 이는 즉시 삭제의 수용된 트레이드오프입니다. 설정: `BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]`와 `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]`(파별, 기본 120초).
 
+## 읽기 전용 pip 스킬
+
+`scan_skills()`는 설치된 Python 패키지에 동봉된 스킬도 발견합니다: `pip_skill_dirs()`가 `site.getsitepackages()`와 `getusersitepackages()` 아래의 `cli_anything/*/skills/SKILL.md`를 스캔합니다. 이들은 `skills/`로 복사되지 않으며, 항목은 `source: "pip"`와 가상 위치 `./skills/pip/<app>/SKILL.md`(카테고리 `third_party`)를 가지며 기본 활성이고, 같은 이름의 저장소 스킬이 우선합니다. `skill_view`는 패키지 경로를 직접 읽고 가상 `path`를 반환합니다; `GET /skills/skills/pip/<app>/SKILL.md`는 같은 가상 위치를 app/rest 경로 탈출 검사와 함께 해석합니다. `SHERRY_PIP_SKILLS=0`으로 스캔을 비활성화할 수 있습니다. 새로 설치한 패키지는 다음 스냅샷 재구성(부팅 또는 임의의 스킬 쓰기) 후에 인덱스에 들어갑니다. 테스트: `tests/skills/test_pip_skills.py`.
+
 ## Curator(스킬 큐레이션)
 
 **frontmatter 계약(인덱스 자체가 트리거).** `<available_skills>`는 스킬의 frontmatter만 렌더합니다 — 본문은 로드 후에 읽힙니다 — 따라서 이 필드들이 라우팅 신호입니다: `description`(능력 요약), `when_to_use`(**필수**: 이 경로들이 만들거나 고치는 모든 스킬에, 그것을 로드해야 하는 구체적 시나리오/사용자 의도를 명시), `when_not_to_use`(선택: 제외 조건과 대안). 선택적 `roles: [...]`는 스킬을 특정 서브에이전트 기능 역할로 좁힙니다(생략하면 모든 역할에 보이며, 메인 에이전트와 정체성 역할 GENERAL은 검사를 건너뜀). 로더는 두 태그를 CJK 인식 토큰 예산(60 / 50 / 50 토큰)으로 렌더하고 XML 이스케이프합니다. 클라이언트 스킬 툴팁도 같은 세 필드를 보여줍니다. 큐레이터는 더 좁은 두 번째 층을 더합니다: 엄브렐라의 frontmatter가 스킬 전체를 덮고, 각 `##` 하위 능력 섹션이 자체 `**When to use:**` 줄로 시작합니다(실제 제외가 있을 때만 `**When NOT to use:**`도). 그래서 모델은 `skill_view` 후 올바른 섹션을 고를 수 있습니다. 결정적 폴백도 같은 모양을 쓰며 조건은 병합 이유에서 추출합니다.
@@ -119,6 +123,7 @@ UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스
 | 가드 | 보호 대상 |
 |---|---|
 | skill-review 도구 면 | `skill_list` / `skill_view` / `skill_manage`만 바인딩하며 knowledge/memory는 없습니다. |
+| skill-review 롤백 | 각 시도는 `skills/auto`를 스냅샷하며, judge가 거부하면 재시도 전에 그 스냅샷을 복원합니다. |
 | 백그라운드 리뷰 metadata 허용 목록(`metadata["background_review"]`, `_BackgroundReviewLimitTool` 기본 규칙) | memory review와 skill review는 background_review용으로 태그된 도구만 호출할 수 있습니다. 다른 모든 메인 도구는 오류 `ToolMessage`를 반환하고 실행되지 않습니다. |
 | 압축 metadata 허용 목록(`metadata["todo_update"] is True`, `_BackgroundReviewLimitTool(allowed_metadata_key="todo_update")`) | 압축 fork는 해당 metadata 마커가 붙은 `todo` 심만 허용합니다. |
 | 파생 세션 키 `<id>::compression-todo` | 압축 fork의 `IterationBudget` / `ToolGuardrails` / `ToolCallNormalize` 상태 키가 메인 세션과 충돌하지 않습니다. fork가 도는 동안 메인 세션은 `awrap_model_call` 중이기 때문입니다. `compression_todo_update_lock`만 의도적으로 메인 세션에 기록되어 교차 경로 재진입 조정자 역할을 합니다. |
@@ -140,7 +145,6 @@ UI에서는 `POST /curator/run`으로 강제 실행할 수 있으며, 워커 스
 | legacy plan knowledge | `workspace/knowledge/plans/<plan_key>/` | 폐기: 이전 `task-<n>.json` / `wave-<n>.json` / `plan-summary.json`은 디스크에 남지만 모델 대상 경로는 읽지도 쓰지도 않음 |
 | handoff audit | `workspace/knowledge/plans/<plan_key>/handoff-tree.json` | 리뷰 전에 쓰는 원본 handoff tree; prompt block 아님 |
 | 스킬 | `config.path.AUTO_SKILLS_DIR`(`skills/auto/`) | `SKILL.md`와 `references/` / `templates/` / `scripts/` 지원 파일; PTC는 `ptc__<plan_key>__<step_id>.py`, LDW는 `ldw__<plan_key>.py` |
-| 스킬 | `config.path.AUTO_SKILLS_DIR`(`skills/auto/`) | `SKILL.md`와 `references/`, `templates/`, `scripts/` 지원 파일 |
 | todos | `src/data/registry.db` (`todos` table)(`store_sqlite._DB_PATH`) | 세션 범위 목록, 전체 교체 쓰기 |
 
 ## 설정 스위치

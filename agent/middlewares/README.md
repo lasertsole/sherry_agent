@@ -340,7 +340,8 @@ Screening is deliberately conservative:
 - `..` traversal components (URL-decoded, backslash-normalized — the shared `has_traversal_component` predicate) are rejected;
 - a value `resolve_project_path()` accepts passes through untouched;
 - a value resolving outside `ROOT_DIR` is passed through **unless** it hits the hard-deny floor (the YOLO deny list / `/etc/passwd`, `/etc/shadow`, `/etc/sudoers`);
-- every other external path is left to the tool's own `resolve_external_path()` HITL flow — the middleware never approves, rewrites args, or raises an interrupt, because the tool re-runs the same gate during execution (intercepting here would decide twice).
+- every other external path is left to the tool's own `resolve_external_path()` HITL flow — the middleware never approves, rewrites args, or raises an interrupt, because the tool re-runs the same gate during execution (intercepting here would decide twice);
+- shell command strings (`terminal` `commands` / `python_repl` `query`) get their own static screen against the hard-deny floor and the sherry-self read/write allow-lists: the command is split on `&&` / `||` / `;` / newline, literal `cd` targets update the effective root per segment, and relative targets resolve against that root (an unbound session defaults to `resolve_default_project_dir()`, i.e. `SHERRY_PROJECT_DIR`).
 
 On a rejection the middleware returns a structured error `ToolMessage` (`status="error"`, the original `tool_call_id` / tool name) without executing the tool. Related external-path details: [wiki/sandbox/isolation/README.md §5](../../wiki/sandbox/isolation/README.md#5-external-file-path-gate-file-tools).
 
@@ -413,7 +414,7 @@ Watchdog for stuck turns. Registered in **both** the main agent and the worker a
 **Module:** `agent/middlewares/humanInTheLoop/core.py` · **Class:** `HumanInTheLoop(AgentMiddleware)`
 **Hooks:** `before_agent` / `abefore_agent`, `after_model` / `aafter_model`, `wrap_tool_call` / `awrap_tool_call`
 
-Registered in the main agent as `HumanInTheLoop(HITLConfig())` — all defaults, i.e. mode `ApprovalMode.SMART`. Intercepts tool calls after each model response and, where policy requires it, suspends the graph with the LangGraph-native `interrupt()` so the frontend can render an approval dialog. Denied calls are replaced with an error `ToolMessage` (`BLOCKED_MESSAGE`); the `GraphInterrupt` is re-raised, never swallowed.
+Registered in the main agent as `HumanInTheLoop(HITLConfig())` — all defaults, i.e. mode `ApprovalMode.SMART`. Intercepts tool calls after each model response and, where policy requires it, suspends the graph with the LangGraph-native `interrupt()` so the frontend can render an approval dialog. Denied calls are replaced with an error `ToolMessage` (`BLOCKED_MESSAGE`); the `GraphInterrupt` is re-raised, never swallowed. When every tool call in a pass is blocked/denied (no revised call left), the return also sets `jump_to: "model"` (`@hook_config(can_jump_to=["model"])`) so the model receives the refusal `ToolMessage`s and gets a recovery call instead of the graph ending.
 
 Per-call pipeline in `after_model`:
 

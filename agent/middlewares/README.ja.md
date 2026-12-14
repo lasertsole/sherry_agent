@@ -351,6 +351,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 - `resolve_project_path()` が受け入れる値はそのまま通します；
 - `ROOT_DIR` の外に解決される値は、ハード拒否フロア（YOLO 拒否リスト / `/etc/passwd`、`/etc/shadow`、`/etc/sudoers`）に当たらない限り通します；
 - それ以外の外部パスはツール自身の `resolve_external_path()` HITL フローに委ねます——ミドルウェアは承認・引数書き換え・インタラプトのいずれも行いません。ツールは実行時に同じゲートを再実行するため、ここで介入すると決定が二重になります。
+- シェルコマンド文字列（`terminal` の `commands` / `python_repl` の `query`）は別に静的スクリーニングされます：ハード拒否フロアと sherry 自身の読み書き許可リストに照らし、コマンドを `&&` / `||` / `;` / 改行で分割し、リテラルな `cd` ターゲットでセグメントごとに有効ルートを更新し、相対ターゲットはそのルートに対して解決します（未バインドのセッションは `resolve_default_project_dir()`、すなわち `SHERRY_PROJECT_DIR` を既定にします）。
 
 拒否時はツールを実行せず、構造化エラー `ToolMessage`（`status="error"`、元の `tool_call_id` / ツール名を保持）を返します。外部パスの詳細：[wiki/sandbox/isolation/README.ja.md §5](../../wiki/sandbox/isolation/README.ja.md#5-外部ファイルパスゲートファイルツール)。
 
@@ -423,7 +424,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 **モジュール：** `agent/middlewares/humanInTheLoop/core.py` · **クラス：** `HumanInTheLoop(AgentMiddleware)`
 **フック：** `before_agent` / `abefore_agent`、`after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-メインエージェントには `HumanInTheLoop(HITLConfig())` として登録 — すべてデフォルト、つまりモード `ApprovalMode.SMART`。各モデル応答の後にツール呼び出しをインターセプトし、ポリシーが要求する場合は LangGraph ネイティブの `interrupt()` でグラフを一時停止して、フロントエンドに承認ダイアログを表示させます。拒否された呼び出しはエラー `ToolMessage`（`BLOCKED_MESSAGE`）に置き換えられ、`GraphInterrupt` は握りつぶされずに再スローされます。
+メインエージェントには `HumanInTheLoop(HITLConfig())` として登録 — すべてデフォルト、つまりモード `ApprovalMode.SMART`。各モデル応答の後にツール呼び出しをインターセプトし、ポリシーが要求する場合は LangGraph ネイティブの `interrupt()` でグラフを一時停止して、フロントエンドに承認ダイアログを表示させます。拒否された呼び出しはエラー `ToolMessage`（`BLOCKED_MESSAGE`）に置き換えられ、`GraphInterrupt` は握りつぶされずに再スローされます。あるパスの全ツール呼び出しがブロック/拒否された（改訂後の呼び出しが残らない）場合、戻り値に `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`）も設定され、モデルは拒否 `ToolMessage` を受け取ってグラフ終了ではなく復旧用の呼び出しを得ます。
 
 `after_model` での呼び出しごとのパイプライン：
 

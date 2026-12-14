@@ -172,6 +172,8 @@ bwrap
 
 拒绝时 `PathGuard` 记录一条警告，并返回结构化错误 `ToolMessage`（`status="error"`，保留原 `tool_call_id` 与工具名），不执行工具。
 
+**命令字符串筛查。** `terminal(commands=…)` / `python_repl(query=…)` 的字符串同样会按硬拒绝下限与 sherry 自身的读/写允许列表做静态筛查：命令按 `&&` / `||` / `;` / 换行切分，字面 `cd` 目标会按段更新有效项目根目录，相对目标按该根目录解析——未绑定会话默认使用 `resolve_default_project_dir()`（`SHERRY_PROJECT_DIR`）。因此 `cd other_repo && >> app/core.py` 放行，而 `cd <ROOT_DIR> && > app/core.py` 仍被拒绝。base64、shell 变量和运行时拼接路径仍能绕开静态扫描；真正的边界仍是 OS 沙箱。
+
 **第二道防线。** 四个文件工具都保留自己的 `resolve_project_path()` / `resolve_external_path()` 调用，代码中标记为 `# redundant: path_guard middleware handles this — kept as the second line of defense`（`read_file`、`write_file`、`patch_file`、`search_files`）。中间件是外层筛选器，用于兜住可能忘记自检的工具；每工具门禁仍是权威，外部路径依旧走人工审批流程。中间件侧的细节见 [Middlewares README §PathGuard](../../../agent/middlewares/README.zh.md#pathguard)。
 
 ### 8. 工具结果与人类消息的体积治理

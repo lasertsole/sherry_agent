@@ -94,6 +94,19 @@ Before `purge_session` destroys a main session, `salvage_session_memory` snapsho
 - Both waves run under the BACKGROUND_REVIEW lane with per-wave derived session keys (`<session_id>::session-end-salvage:1|2`) and no checkpointer; the keys are cleared in `finally`. The `memory` tool's `background_review_memory` metadata is the execution gate, so the first wave can mirror the session tool face for cache-warm without being able to call `knowledge` or plan tools after the purge.
 - Every failure — snapshot, prompt rebuild, timeout, model error — is logged and swallowed. A process exit can abandon an unfinished background review; this is the accepted trade-off for immediate deletion. Config: `BACKGROUND_REVIEW_CONFIG["session_end_review_enabled"]` and `BACKGROUND_REVIEW_CONFIG["session_end_review_timeout_s"]` (per wave, default 120 s).
 
+## Read-only pip skills
+
+`scan_skills()` also discovers skills shipped inside installed Python packages:
+`pip_skill_dirs()` scans `site.getsitepackages()` and `getusersitepackages()` for
+`cli_anything/*/skills/SKILL.md`. They are never copied into `skills/`; entries
+carry `source: "pip"` and the virtual location `./skills/pip/<app>/SKILL.md`
+(category `third_party`), are active by default, and a same-name repo skill wins.
+`skill_view` reads the package path directly and returns the virtual `path`;
+`GET /skills/skills/pip/<app>/SKILL.md` resolves the same virtual location with
+app/rest traversal checks. `SHERRY_PIP_SKILLS=0` disables the scan. A newly
+installed package enters the index after the next snapshot rebuild (boot or any
+skill write). Tests: `tests/skills/test_pip_skills.py`.
+
 ## Curator (Skill Curation)
 
 **Frontmatter contract (the index IS the trigger).** `<available_skills>` renders only a skill's frontmatter — the body is read after loading — so those fields are the routing signal: `description` (capability summary), `when_to_use` (**required** on every skill these paths create or patch: the specific scenarios / user intents that should load it) and `when_not_to_use` (optional: exclusions and alternatives). An optional `roles: [...]` list narrows a skill to specific subagent functional roles (omitting it keeps the skill visible to every role; the main agent and the identity GENERAL role skip the check). The loader renders both extra tags with CJK-aware token budgets (60 / 50 / 50 tokens) and XML-escapes them; the client's skill tooltip shows the same three fields. The curator adds a second, narrower level: the umbrella's frontmatter covers the whole skill, and every `##` sub-capability section opens with its own `**When to use:**` line (plus `**When NOT to use:**` when there is a genuine exclusion), so the model can pick the right section after `skill_view`. Its deterministic fallback writes the same shape, extracting the conditions from the merge reasons.

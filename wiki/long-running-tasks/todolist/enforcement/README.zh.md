@@ -98,10 +98,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**续作预算**：`mark_injected`——每条指令在 trigger 接受后必经的唯一节点——同时给该 turn 计数，因此这个计数器就是真正投递成功的连续续作 turn 数（被 trigger 拒绝的指令不计入，下一轮 turn 结束时重试；恢复指令同样计入）。到 15 时，强制器发出最后一条 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令、给会话上锁，并保持静默，直到出现一个不是本强制器注入的 turn——真实用户消息，或子代理完成通知（那是新事件，不是续作）——才重置计数器与锁。这条上限覆盖停滞检测看不见的形态：模型每轮都微改计划（改一个状态、加一个 step）让快照一直在动，streak 永远不触发。
+**续作预算**：`mark_injected`——每条指令在 trigger 接受后必经的唯一节点——同时给该 turn 计数，因此这个计数器就是真正投递成功的连续续作 turn 数（被 trigger 拒绝的指令不计入，下一轮 turn 结束时重试；恢复指令同样计入）。到 15 时，强制器发出最后一条 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令、给会话上锁，并保持静默，直到出现一个不是本强制器注入的 turn——真实用户消息，或子代理完成通知（那是新事件，不是续作）——才重置计数器与锁。这条上限覆盖停滞检测看不见的形态：模型每轮都微改计划（改一个状态、加一个 step）让快照一直在动，streak 永远不触发。在运行中的 auto-turn 内触发的续作会通过 `_AUTO_TURN_CTX` 排在该在途任务之后串联执行，而不是返回 `already_pending`，因此收尾指令不会丢失。
 
 **最终校验提醒**：计划完成时（没有未完成 todo、也没有活跃 flow），门在把计划当作完成之前，花一个自动 turn 注入自查提示：重读 diff、真正跑测试/类型检查/lint、启动用户可见的改动。它是**提示而不是门**——不查证据、不阻塞。节流以已完成计划的指纹为键，agent 扩展计划后会得到新的提醒；投递被拒会重试。走 TaskFlow 的会话跳过它（由 flow 的 finish 门负责校验）。自动 turn 通道**不存在**（headless 运行、eval 框架）不算拒绝：那里提醒永远无法投递，因此门直接进入经验抽取分支，而不是把已完成的计划搁置在一条送不到的提示之后。
 

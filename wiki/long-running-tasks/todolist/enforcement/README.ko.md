@@ -84,10 +84,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**계속 예산**: `mark_injected` — 모든 지시가 trigger에 수락된 뒤 반드시 지나는 유일한 지점 — 은 그 turn도 세므로, 이 카운터는 실제로 전달된 연속 계속 turn 수 그 자체입니다 (trigger가 거부한 지시는 세지 않고 다음 turn 종료 때 재시도합니다. 복구 지시도 함께 셉니다). 15에 도달하면 강제기는 마지막 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 지시를 보내고 세션을 래치한 뒤, 이 강제기가 스스로 주입하지 않은 turn — 실제 사용자 메시지, 또는 subagent 완료 알림 (새 이벤트이지 계속이 아님) — 이 카운터와 래치를 리셋할 때까지 침묵합니다. 이 상한은 정체 감지가 볼 수 없는 형태(모델이 매번 계획을 조금씩 수정해 — 상태 하나를 바꾸고 step 하나를 추가해 — 스냅샷을 계속 움직여 streak이 발화하지 않는 경우)를 커버합니다.
+**계속 예산**: `mark_injected` — 모든 지시가 trigger에 수락된 뒤 반드시 지나는 유일한 지점 — 은 그 turn도 세므로, 이 카운터는 실제로 전달된 연속 계속 turn 수 그 자체입니다 (trigger가 거부한 지시는 세지 않고 다음 turn 종료 때 재시도합니다. 복구 지시도 함께 셉니다). 15에 도달하면 강제기는 마지막 `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 지시를 보내고 세션을 래치한 뒤, 이 강제기가 스스로 주입하지 않은 turn — 실제 사용자 메시지, 또는 subagent 완료 알림 (새 이벤트이지 계속이 아님) — 이 카운터와 래치를 리셋할 때까지 침묵합니다. 이 상한은 정체 감지가 볼 수 없는 형태(모델이 매번 계획을 조금씩 수정해 — 상태 하나를 바꾸고 step 하나를 추가해 — 스냅샷을 계속 움직여 streak이 발화하지 않는 경우)를 커버합니다. 실행 중인 auto-turn 안에서 발화한 계속은 `already_pending`을 반환하는 대신 `_AUTO_TURN_CTX`로 그 진행 중 태스크 뒤에 체인되어, 마무리 지시가 유실되지 않습니다.
 
 **최종 검증 리마인더**: 계획이 완료되었을 때(미완료 todo도, 열린 flow도 없음) 게이트는 계획을 완료로 처리하기 전에 한 번의 자동 turn으로 자체 점검 프롬프트를 보낸다. diff를 다시 읽고 테스트/타입 검사/lint를 실제로 실행하며, 사용자 대상 변경은 실행해 확인한다. 이것은 **게이트가 아니라 프롬프트**이며, 증거를 검사하거나 차단하지 않는다. 스로틀은 완료된 계획의 fingerprint를 키로 사용하므로, 계획을 확장하면 새 리마인더가 발송된다. 전달이 거부되면 재시도한다. TaskFlow 세션은 건너뛴다(flow의 finish 게이트가 검증을 담당한다). 자동 turn 채널이 **없는** 경우(headless 실행, eval 하네스)는 거부가 아니다 — 거기서는 리마인더가 결코 전달될 수 없으므로, 게이트는 완료된 계획을 전달 불가능한 프롬프트 뒤에 방치하지 않고 스킬 추출로 진행한다.
 

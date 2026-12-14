@@ -84,10 +84,12 @@ turn ends (no tool_call, agent loop exits)
                 TODOLIST_INFRA["continuation_self_idle_wait_s"] (30 s) for it to
                 finish, then fire
               → busy(hitl_pending/auto_turn_inflight)? → refused, dropped
+                (a continuation fired from inside an auto-turn instead chains
+                 behind that in-flight task via _AUTO_TURN_CTX)
       → user message inside that wait → still busy at the cap → drop → reset()
 ```
 
-**継続バジェット**：`mark_injected`——すべての指令が trigger に受理された後に必ず通る唯一の点——はその turn もカウントするため、このカウンタは実際に配信された連続継続 turn 数そのものです（trigger に拒否された指令はカウントされず、次の turn 終了時に再試行されます。リカバリ指令もカウント対象です）。15 に達すると、強制器は最後の `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令を送り、セッションをラッチして、この強制器自身が注入していない turn——実際のユーザーメッセージ、または subagent 完了通知（新しいイベントであり継続ではない）——がカウンタとラッチをリセットするまで沈黙します。この上限は停滞検出が見逃す形（モデルが毎回わずかに計画を編集し——ステータスを1つ変え、step を1つ追加し——スナップショットを動かし続けるため streak が発火しない）をカバーします。
+**継続バジェット**：`mark_injected`——すべての指令が trigger に受理された後に必ず通る唯一の点——はその turn もカウントするため、このカウンタは実際に配信された連続継続 turn 数そのものです（trigger に拒否された指令はカウントされず、次の turn 終了時に再試行されます。リカバリ指令もカウント対象です）。15 に達すると、強制器は最後の `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` 指令を送り、セッションをラッチして、この強制器自身が注入していない turn——実際のユーザーメッセージ、または subagent 完了通知（新しいイベントであり継続ではない）——がカウンタとラッチをリセットするまで沈黙します。この上限は停滞検出が見逃す形（モデルが毎回わずかに計画を編集し——ステータスを1つ変え、step を1つ追加し——スナップショットを動かし続けるため streak が発火しない）をカバーします。実行中の auto-turn 内から発火した継続は `already_pending` を返す代わりに `_AUTO_TURN_CTX` でその実行中タスクの後ろに連結されるため、締めくくり指令は失われません。
 
 **最終検証リマインダー**：計画が完了したとき（未完了 todo も開いている flow もない）、ゲートは計画を完了扱いにする前に 1 回の自動 turn で自己検証プロンプトを送る。diff を読み直し、テスト / 型チェック / lint を実際に実行し、ユーザー向けの変更は起動して確認する。これは**ゲートではなくプロンプト**で、証拠を検査せずブロックもしない。スロットルは完了した計画の fingerprint をキーにするため、計画を拡張すれば新しいリマインダーが届く。配信が拒否された場合は再試行する。TaskFlow のセッションはスキップする（flow の finish ゲートが検証を担う）。自動 turn チャネルが**存在しない**場合（headless 実行、eval ハーネス）は拒否とはみなさない——そこではリマインダーは決して届かないため、ゲートは完了済み計画を届かないプロンプトの後ろに取り残さず、スキル抽出へ進む。
 

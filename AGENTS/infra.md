@@ -43,8 +43,11 @@ gate calls it, and every read is fail-open.
   turn's cap beside the counter in `before_agent`, so one process-level instance
   serves sessions with different ceilings. A child's role limit is
   `min(role_limit, iteration_budget_sub)` resolved from the child session's ROOT
-  main session (`root_session_id`); the 180/120 defaults yield 90 for worker
-  roles and 120 for the executor.
+  main session (`root_session_id` walks the recorded `REQUESTER_SESSION_KEY`
+  chain — the child key's middle segment is the agent id, not the session id —
+  and `_bind_child_run_context` runs before tool assembly so the root session's
+  full-access choice is present when tools are built); the 180/120 defaults
+  yield 90 for worker roles and 120 for the executor.
 - UI: `ExtractionSettingsPanel.vue` is the LAST tab of both the global persona
   panel (`PersonaPanel.vue`) and the session preset panel
   (`SessionPresetPanel.vue`); the session entry renders the flow row locked with
@@ -1135,9 +1138,14 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   `query`) against the hard-deny floor AND the sherry-self policy — read-looking
   tokens against the read allow-list, extracted write targets (`>` / `>>` /
   `tee` / `truncate` / `shred` / `sed -i`) against the write allow-list, so
-  `cat .models` and `echo x > agent/core.py` are refused; base64, shell
-  variables and runtime-built paths escape that static scan, which is why the
-  file tools' gate and the OS sandbox remain the real ones. The read-surface whitelist
+  `cat .models` and `echo x > agent/core.py` are refused. Relative targets
+  resolve against the effective project root (an unbound session defaults to
+  `resolve_default_project_dir()`, i.e. `SHERRY_PROJECT_DIR`) and the command is
+  split on `&&` / `||` / `;` / newline with literal `cd` targets updating the
+  root per segment — `cd other_repo && >> app/core.py` passes while
+  `cd <ROOT_DIR> && > app/core.py` is still refused. base64, shell variables and
+  runtime-built paths escape that static scan, which is why the file tools'
+  gate and the OS sandbox remain the real ones. The read-surface whitelist
   (`SANDBOX_READ_ALLOWLIST`, system trees + `SANDBOX_READ_EXTRA`, else the whole
   fs is readable) is OFF until `scripts/sandbox_smoke.py` passes on a host whose
   sandbox actually runs — the bwrap/seatbelt constructions have never been

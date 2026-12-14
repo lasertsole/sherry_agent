@@ -167,7 +167,7 @@ HumanInTheLoop
 
 | 钩子 | 用途 |
 |---|---|
-| `after_model` / `aafter_model` | 拦截 LLM 输出。对每次工具调用：运行命令审批、写入门控检查、`interrupt_on` 配置检查和插件升级审批。被拦截的工具调用替换为人工的 `ToolMessage` 结果。 |
+| `after_model` / `aafter_model` | 拦截 LLM 输出。对每次工具调用：运行命令审批、写入门控检查、`interrupt_on` 配置检查和插件升级审批。被拦截的工具调用替换为人工的 `ToolMessage` 结果；若本次全部调用都被拦截，返回值还会设置 `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`），让模型获得恢复调用而非图直接结束。 |
 | `wrap_tool_call` | 在执行任何工具前检查中断标志。如果会话被中断，返回一个错误的 `ToolMessage`。 |
 | `awrap_tool_call` | `wrap_tool_call` 的异步变体。 |
 | `abefore_agent` / `before_agent` | 重置每轮状态（清除 `turn_interrupted` 标志）。 |

@@ -33,7 +33,7 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     The old auxiliary-LLM fallback for the 20-100 char request-phrasing window was
   │     removed by the over-engineering audit; a short JA/KO request with no keyword is
   │     no longer armed — the conservative direction, fail-open to "not a task")
-  │    → MessagePersistence → LLMRetry → Summarization → InvalidToolCallRepair → PlanContinuationEnforcer(E3; gates the plan = todos + open TaskFlow flows; delivered through the auto-turn trigger, which DEFERS past the ending turn's own `ws_task`/`answering` busy signals — up to `TODOLIST_INFRA["continuation_self_idle_wait_s"]` (30 s) — because the enforcer's hook runs while that stream is still draining; a directive still refused at the cap means a real user turn took over and is dropped. The client cannot stream that turn (it sends no `turn_started`), so `use-chat-stream.ts` refetches the newest turn page on its `done` — without that, the continuation ran but stayed invisible until a manual reload. The gate is BOUNDED by a consecutive-continuation ceiling: `mark_injected` counts every CONFIRMED delivery (a `busy`/`already_pending` answer from the trigger counts as none and is retried next turn end), and at `TODOLIST_INFRA["max_continuation_turns"]` (15) the gate delivers one final `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` directive and latches the session silent until a turn it did NOT inject — a real user message, or a subagent completion — resets the counter and the latch)
+  │    → MessagePersistence → LLMRetry → Summarization → InvalidToolCallRepair → PlanContinuationEnforcer(E3; gates the plan = todos + open TaskFlow flows; delivered through the auto-turn trigger, which DEFERS past the ending turn's own `ws_task`/`answering` busy signals — up to `TODOLIST_INFRA["continuation_self_idle_wait_s"]` (30 s) — because the enforcer's hook runs while that stream is still draining; a directive still refused at the cap means a real user turn took over and is dropped. The client cannot stream that turn (it sends no `turn_started`), so `use-chat-stream.ts` refetches the newest turn page on its `done` — without that, the continuation ran but stayed invisible until a manual reload. The gate is BOUNDED by a consecutive-continuation ceiling: `mark_injected` counts every CONFIRMED delivery (a `busy`/`already_pending` answer from the trigger counts as none and is retried next turn end, except that a continuation fired from inside a running auto-turn chains behind that in-flight task via `_AUTO_TURN_CTX`), and at `TODOLIST_INFRA["max_continuation_turns"]` (15) the gate delivers one final `[SYSTEM DIRECTIVE: CONTINUATION BUDGET EXHAUSTED]` directive and latches the session silent until a turn it did NOT inject — a real user message, or a subagent completion — resets the counter and the latch)
   │    (InvalidToolCallRepair is registered LAST = the innermost wrap_model_call
   │     layer, closest to the raw model call: a tool call whose `arguments` fail
   │     JSON parsing arrives as `AIMessage.invalid_tool_calls` with `tool_calls`
@@ -94,6 +94,10 @@ User message → Robyn WS → agent.core.built_agent() graph
   │     is also the first after_model hook — new human/ai/tool messages reach
   │     MesMemory before HITL rewrites denials or interrupts. HITL denials are the
   │     exception: its short-circuit bypasses the wrap layer and lands next boundary.
+  │     When every tool call of a pass is blocked/denied (no revised call left),
+  │     HITL's after_model returns the refusal ToolMessages plus `jump_to="model"`
+  │     (`@hook_config(can_jump_to=["model"])`) so the model gets a recovery call
+  │     instead of the graph ending.
   │     ContextEviction wraps outside MessagePersistence: the raw result is
   │     persisted first, then replaced by an evicted-head/tail preview before it
   │     reaches state; read_file results are sliced, never offloaded. A payload

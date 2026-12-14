@@ -94,6 +94,10 @@ the provider makes, for exercising the fallback end-to-end without a real
 instance (and without a Tavily key: point `SEARXNG_URL` at it and set
 `TAVILY_API_KEY` to a dummy to watch the downgrade fire).
 
+The merged `web` dispatcher invokes synchronous handlers through `ainvoke` —
+LangChain 1.3's `_arun` requires a keyword-only `config`, so the unavailable
+backend's configuration hint crashed instead of returning.
+
 ## GraphRAG Query Paths (`skills/builtin/core/multimodal_rag/scripts/graph_rag/path_search.py`)
 
 The vendored LightRAG retrieves entities/relations by vector similarity and leaves
@@ -610,6 +614,19 @@ every `skill_manage` write). `get_skills_text` renders the prompt block,
 `skill_list` reads the index live (`use_cache=False`), and `skill_view` reads the
 target `SKILL.md` directly.
 
+- `pip` skills: `pip_skill_dirs()` scans `site.getsitepackages()` and
+  `getusersitepackages()` for `cli_anything/*/skills/SKILL.md` (CLI-Anything
+  packages) and `scan_skills()` appends them read-only after the repo roots —
+  never copied into `skills/`. Entries carry `source: "pip"` (repo entries are
+  `builtin` / `auto` / `plugins`), the virtual location
+  `./skills/pip/<app>/SKILL.md`, and are active by default; a same-name repo
+  skill wins. `SHERRY_PIP_SKILLS=0` disables the scan (the test suite's autouse
+  fixture sets it). `skill_view` reads the package path directly and returns the
+  virtual `path`; `GET /skills/skills/pip/<app>/SKILL.md` resolves the same
+  virtual path with app/rest traversal checks; `skills_disk_to_category["pip"]
+  = "third_party"`. A newly installed package enters the index after the next
+  snapshot rebuild (boot or any skill write). Tests:
+  `tests/skills/test_pip_skills.py`.
 - `scope` (all / main_only / subagent_only) separates the main agent from
   subagents.
 - Discovery is root-contained AFTER resolution: `is_allowed_skill_path` resolves

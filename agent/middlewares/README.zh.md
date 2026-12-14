@@ -348,7 +348,8 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - 拒绝 `..` 穿越分量（先做 URL 解码与反斜杠规范化——复用 `has_traversal_component`）；
 - 能被 `resolve_project_path()` 接受的路径原样放行；
 - 解析到 `ROOT_DIR` 之外的值**除非**命中硬拒绝下限（YOLO 排除列表 / `/etc/passwd`、`/etc/shadow`、`/etc/sudoers`），否则放行；
-- 其余外部路径交给工具自身的 `resolve_external_path()` HITL 流程——中间件从不批准、不改写参数、不触发中断，因为工具在执行时还会再跑同一道门（在这里拦截等于做两次决定）。
+- 其余外部路径交给工具自身的 `resolve_external_path()` HITL 流程——中间件从不批准、不改写参数、不触发中断，因为工具在执行时还会再跑同一道门（在这里拦截等于做两次决定）；
+- 对 shell 命令字符串（`terminal` 的 `commands` / `python_repl` 的 `query`）另做静态筛查：按硬拒绝下限与 sherry 自身的读/写允许列表检查；命令按 `&&` / `||` / `;` / 换行切分，字面 `cd` 目标会按段更新有效根目录，相对目标按该根目录解析（未绑定会话默认使用 `resolve_default_project_dir()`，即 `SHERRY_PROJECT_DIR`）。
 
 拒绝时中间件返回结构化错误 `ToolMessage`（`status="error"`，保留原 `tool_call_id` / 工具名），不执行工具。外部路径的细节见 [wiki/sandbox/isolation/README.zh.md §5](../../wiki/sandbox/isolation/README.zh.md#5-外部文件路径门禁文件工具)。
 
@@ -421,7 +422,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/humanInTheLoop/core.py` · **类：** `HumanInTheLoop(AgentMiddleware)`
 **钩子：** `before_agent` / `abefore_agent`、`after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-在主 Agent 中以 `HumanInTheLoop(HITLConfig())` 注册——全部默认值，即模式 `ApprovalMode.SMART`。在每次模型响应后拦截工具调用，并在策略要求时用 LangGraph 原生 `interrupt()` 挂起图，让前端渲染审批对话框。被拒绝的调用替换为错误 `ToolMessage`（`BLOCKED_MESSAGE`）；`GraphInterrupt` 会被重新抛出，绝不吞掉。
+在主 Agent 中以 `HumanInTheLoop(HITLConfig())` 注册——全部默认值，即模式 `ApprovalMode.SMART`。在每次模型响应后拦截工具调用，并在策略要求时用 LangGraph 原生 `interrupt()` 挂起图，让前端渲染审批对话框。被拒绝的调用替换为错误 `ToolMessage`（`BLOCKED_MESSAGE`）；`GraphInterrupt` 会被重新抛出，绝不吞掉。当一次工具调用全部被拦截/拒绝（没有剩余修正后的调用）时，返回值还会带上 `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`），让模型看到拒绝 `ToolMessage` 并获得一次恢复调用，而不是图直接结束。
 
 `after_model` 中对每次工具调用的处理流水线：
 

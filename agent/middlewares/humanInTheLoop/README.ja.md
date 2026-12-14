@@ -167,7 +167,7 @@ HumanInTheLoop
 
 | フック | 目的 |
 |---|---|
-| `after_model` / `aafter_model` | LLM 出力を傍受します。各ツール呼び出しについて: コマンド承認、書き込みゲートチェック、`interrupt_on` 設定チェック、プラグインエスカレーション承認を実行します。ブロックされたとき、ツール呼び出しを人工的な `ToolMessage` 結果に置き換えます。 |
+| `after_model` / `aafter_model` | LLM 出力を傍受します。各ツール呼び出しについて: コマンド承認、書き込みゲートチェック、`interrupt_on` 設定チェック、プラグインエスカレーション承認を実行します。ブロックされたとき、ツール呼び出しを人工的な `ToolMessage` 結果に置き換えます。そのパスの全呼び出しがブロックされた場合は戻り値に `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`）も設定され、グラフ終了ではなくモデルが復旧呼び出しを受けます。 |
 | `wrap_tool_call` | ツールを実行する前に割り込みフラグを確認します。セッションが割り込みされた場合、エラー `ToolMessage` を返します。 |
 | `awrap_tool_call` | `wrap_tool_call` の非同期版。 |
 | `abefore_agent` / `before_agent` | ターンごとの状態をリセットします(`turn_interrupted` フラグをクリア)。 |
