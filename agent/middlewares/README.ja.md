@@ -424,7 +424,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 **モジュール：** `agent/middlewares/humanInTheLoop/core.py` · **クラス：** `HumanInTheLoop(AgentMiddleware)`
 **フック：** `before_agent` / `abefore_agent`、`after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-メインエージェントには `HumanInTheLoop(HITLConfig())` として登録 — すべてデフォルト、つまりモード `ApprovalMode.SMART`。各モデル応答の後にツール呼び出しをインターセプトし、ポリシーが要求する場合は LangGraph ネイティブの `interrupt()` でグラフを一時停止して、フロントエンドに承認ダイアログを表示させます。拒否された呼び出しはエラー `ToolMessage`（`BLOCKED_MESSAGE`）に置き換えられ、`GraphInterrupt` は握りつぶされずに再スローされます。あるパスの全ツール呼び出しがブロック/拒否された（改訂後の呼び出しが残らない）場合、戻り値に `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`）も設定され、モデルは拒否 `ToolMessage` を受け取ってグラフ終了ではなく復旧用の呼び出しを得ます。
+メインエージェントには `HumanInTheLoop(HITLConfig())` として登録 — すべてデフォルト、つまりモード `ApprovalMode.SMART`。各モデル応答の後にツール呼び出しをインターセプトし、ポリシーが要求する場合は LangGraph ネイティブの `interrupt()` でグラフを一時停止して、フロントエンドに承認ダイアログを表示させます。拒否された呼び出しはエラー `ToolMessage`（`BLOCKED_MESSAGE`）に置き換えられ、`GraphInterrupt` は握りつぶされずに再スローされます。あるパスの全ツール呼び出しがブロック/拒否された（改訂後の呼び出しが残らない）場合、戻り値に `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`）も設定され、モデルは拒否 `ToolMessage` を受け取ってグラフ終了ではなく復旧用の呼び出しを得ます。コマンドの hardline/dangerous 検知は `agent/security/command_interception` に委譲されます（argv 認識、hardline はツール層ですべてのスコープに適用、疑わしい構文は `PROMPT_USER` を返し SMART 承認は自動承認できません）。
 
 `after_model` での呼び出しごとのパイプライン：
 

@@ -422,7 +422,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/humanInTheLoop/core.py` · **类：** `HumanInTheLoop(AgentMiddleware)`
 **钩子：** `before_agent` / `abefore_agent`、`after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-在主 Agent 中以 `HumanInTheLoop(HITLConfig())` 注册——全部默认值，即模式 `ApprovalMode.SMART`。在每次模型响应后拦截工具调用，并在策略要求时用 LangGraph 原生 `interrupt()` 挂起图，让前端渲染审批对话框。被拒绝的调用替换为错误 `ToolMessage`（`BLOCKED_MESSAGE`）；`GraphInterrupt` 会被重新抛出，绝不吞掉。当一次工具调用全部被拦截/拒绝（没有剩余修正后的调用）时，返回值还会带上 `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`），让模型看到拒绝 `ToolMessage` 并获得一次恢复调用，而不是图直接结束。
+在主 Agent 中以 `HumanInTheLoop(HITLConfig())` 注册——全部默认值，即模式 `ApprovalMode.SMART`。在每次模型响应后拦截工具调用，并在策略要求时用 LangGraph 原生 `interrupt()` 挂起图，让前端渲染审批对话框。被拒绝的调用替换为错误 `ToolMessage`（`BLOCKED_MESSAGE`）；`GraphInterrupt` 会被重新抛出，绝不吞掉。当一次工具调用全部被拦截/拒绝（没有剩余修正后的调用）时，返回值还会带上 `jump_to: "model"`（`@hook_config(can_jump_to=["model"])`），让模型看到拒绝 `ToolMessage` 并获得一次恢复调用，而不是图直接结束。命令 hardline/dangerous 检测委托给 `agent/security/command_interception`（argv 化；hardline 在工具层对所有 scope 生效；可疑构造返回 `PROMPT_USER`，SMART 审批不能自动批准）。
 
 `after_model` 中对每次工具调用的处理流水线：
 

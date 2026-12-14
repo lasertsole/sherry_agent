@@ -6,7 +6,7 @@
 
 3つのツールがモデルにあなたのマシン上でのコード実行を許しています: `terminal`(シェルコマンド)、`python_repl`(子プロセス内の Python)、そして PTC の `execute_code`(RPC ブリッジ経由で実ツールを呼べる、子プロセス内のより長い Python スクリプト)です。幻覚やプロンプトインジェクションによる1つのコマンドが、環境変数から API キーを読み取ったり、プロジェクト外に書き込んだり、他のプロセスに触れたりできてしまいます。サンドボックス層はこの3つすべてを制限します。
 
-事実の基準(source of truth): `agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/`（core.py ファサード + `_internal/`）、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`。
+事実の基準(source of truth): `agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/`（core.py ファサード + `_internal/`）、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`、`agent/security/command_interception/`。
 
 ## 目次
 
@@ -17,6 +17,7 @@
   - [📊 優先順位マトリクス](isolation/README.ja.md#-優先順位マトリクス)
 - [実装とアーキテクチャ](#%EF%B8%8F-実装とアーキテクチャ)
 - [設定と使い方](#%EF%B8%8F-設定と使い方)
+- [コマンドインターセプトエンジン](#command-interception-engine)
 - [テスト](#-テスト)
 - [正直な制限事項](#%EF%B8%8F-正直な制限事項)
 
@@ -155,6 +156,19 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 制限付きトークン + Job Obj
 ### landlock フォールバック(Linux、bwrap なし)
 
 `agent/tools/pub_base/sandbox_landlock.py` は 2 つ目の Linux バックエンドです。bwrap が存在しない環境(スリムコンテナ、distroless イメージ)では、カーネルレベルの landlock LSM(Linux 5.13+)が外部バイナリなしでコマンドを制限します。ルールセットは**許可リスト**方式 — システムツリー(`/usr /bin /sbin /lib /lib64 /etc /opt /dev /proc /sys`)は読み取りのみ、呼び出し側の書き込みルートと `/dev/null` は読み書き可 — であり、`~/.ssh` などの認証情報ディレクトリは**初期状態で除外**されます(bwrap のマスクより強く、「ファイルシステム全体の読み取り」より厳格)。landlock は**呼び出しプロセス自身**しか制限できないため、`wrap()` はランチャー(`python -I -c <loader> -- <本体コマンド>`)を返します。ランチャーはルールを適用し(ctypes、システムコール 444-446、先に `PR_SET_NO_NEW_PRIVS`)、`execvp` で本体コマンドに交代します。初期化に失敗すると終了コード 126 — サンドボックスは**フェイルクローズ**です(`required` 下の bwrap 欠落と同じ)。凍結ビルドと x86_64/aarch64 以外のマシンは非対応を報告します。REFER(ABI v2)と TRUNCATE(ABI v3)はカーネルに応じて扱う権限が増えます。`probe()` は ABI 番号だけでは合格としません。ランチャー経由で実際に `/bin/true` をスモークテストし(bwrap の probe と同様)、結果をキャッシュします。ネスト/コンテナ環境では ABI が見えても `restrict_self` 後に `execve` が拒否されることがあるため(seccomp/`no_new_privs` の相互作用)、その場合は利用不可と報告し `AUTO` では縮退します。そのディストリのレイアウトに存在しない固定読み取りパス(usrmerge 下の `/lib64` など)はスキップされます。存在しないパスの許可リスト規則をスキップしてもアクセス範囲は広がりません。テスト:`tests/agent/tools/pub_base/test_sandbox_landlock.py`(probe/仕様/ファクトリ、スモークテスト成功と exec 拒否の両経路を含む。実際のシステムコール経路には 5.13+ カーネルが必要)。
+
+## Command Interception Engine
+
+単一の純粋エンジン（`agent/security/command_interception/`）が全実行経路のシェルコマンドを判定します：`SafeShellTool._run/_arun` が実行時に呼び、メイン HITL 承認パイプラインが同じ結果を消費し、サブエージェント / PTC / LDW は terminal ツール経由で継承します。
+
+- **パーサー**：クォート考慮の POSIX 分割（クォート外の `&&` / `||` / `;` / `|` / 改行）；`sudo` / `env` / `nohup` / `command` / `exec` / `time` のラッパー除去（深さ ≤ 8）；`sh|bash|zsh|dash|fish -c` と `cmd /c` の再帰（深さ ≤ 3、変種 ≤ 32）；リダイレクトトークンを保持。Windows は限定対応：cmd シェルでの `&` 分割、`powershell -Command` のリテラル再帰、`-EncodedCommand` を疑わしいと判定。
+- **Hardline**（全スコープ・全アクセスモード、上書き不可）：絶対/ルート対象または `--no-preserve-root` への force `rm`、`mkfs`、引数順によらない `dd of=/dev/*`、`shutdown` / `reboot` / `halt` / `poweroff`、フォークボム、絶対ルートへの `chmod` / `chown`、ブロックデバイスへのリダイレクト、`sysctl -w`、`iptables -F`。
+- **Critical**（メインは `PROMPT`、非メインは `FORBIDDEN`、`sandbox_operator` 継承時は例外）：再帰強制 `rm`、破壊的 git コマンド（`push --force` / `--force-with-lease` / `--delete`、`reset --hard`、`checkout -- .`、`restore .`、`clean -fd`）、シェルへのリモートパイプ、破壊的 SQL、publish、クラウドメタデータ/loopback 書込 SSRF、Windows の `del /f`、`rd /s /q`、`Remove-Item -Force`、URL 実行、`format` / `diskpart`。
+- **既存承認の維持**：旧 47 個の危険パターン（`pip install`、`rm -r`、docker/kubectl など）はメイン経路で引き続きプロンプトを出し、未該当コマンドはサンドボックス優先の `ALLOW` のままです。ローカルコマンドのクォート内テキスト（`git commit -m "explain rm -rf /"`）は hardline と誤判定しなくなりました。
+- **疑わしい構文**（`$(...)`、バッククォート、`eval`、ヒアドキュメント、ANSI-C クォート、`base64 -d | sh`、`-EncodedCommand`）：メインは `PROMPT_USER`（SMART 承認は自動承認不可）、非メインは `FORBIDDEN`；YOLO / 継承 `sandbox_operator` は hardline 以外を許可します。
+- **ユーザールール**：任意の `SRC_DIR/data/command_rules.json`（`SHERRY_COMMAND_RULES_PATH` 上書き）、schema v1、`alts` 付きプレフィックス規則と `allow` / `prompt` / `forbidden`、mtime キャッシュ；壊れたファイルはルール層のみ無効化します。プロジェクト規則は意図的に読みません（プロジェクト信頼モデルなし）。ユーザー `allow` はメインの通常プロンプトだけを解除でき、hardline / critical / 疑わしい構文は解除不可、OS サンドボックスも決して迂回しません——`bypass_sandbox` は設計上拒否し、OS サンドボックスが引き続き最終境界です。
+- **監査**：評価ごとに fail-open な `command_interception` trajectory イベント（`decision`、`risk`、`rule_id`、`heuristic_id`、`segment`、`scope`、`platform`、`source`）を記録できます。
+- **テスト**：`tests/security/command_interception/`（パーサー、ヒューリスティック、ポリシーマトリクス、ルール、Windows、監査、統合）と `tests/perf/test_command_interception_perf.py`；既存の HITL / terminal / subagent / PTC / LDW スイートは維持されます。
 
 ## 🧪 テスト
 

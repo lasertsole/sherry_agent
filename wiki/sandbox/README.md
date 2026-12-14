@@ -6,7 +6,7 @@
 
 Three tools let the model execute code on your machine: `terminal` (shell commands), `python_repl` (Python in a child process), and PTC's `execute_code` (a longer Python script in a child process that can call real tools over an RPC bridge). A hallucinated or prompt-injected command could read API keys from the environment, write outside the project, or touch other processes. The sandbox layer confines all three.
 
-Source of truth: `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/` (core.py facade + `_internal/`), `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`.
+Source of truth: `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/` (core.py facade + `_internal/`), `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`, `agent/security/command_interception/`.
 
 ## Table of Contents
 
@@ -17,6 +17,7 @@ Source of truth: `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sand
   - [📊 Precedence Matrix](isolation/README.md#-precedence-matrix)
 - [Implementation & Architecture](#%EF%B8%8F-implementation--architecture)
 - [Configuration & Usage](#%EF%B8%8F-configuration--usage)
+- [Command Interception Engine](#command-interception-engine)
 - [Testing](#-testing)
 - [Honesty & Limitations](#%EF%B8%8F-honesty--limitations)
 
@@ -155,6 +156,19 @@ The terminal approval card also offers **Allow for Session** only when the backe
 ### The landlock fallback (Linux, no bwrap)
 
 `agent/tools/pub_base/sandbox_landlock.py` is the second Linux backend: when bwrap is absent (slim containers, distroless images), the kernel-level landlock LSM (Linux 5.13+) restricts the command with no external binary. The ruleset is an ALLOW-LIST — read only on the system trees (`/usr /bin /sbin /lib /lib64 /etc /opt /dev /proc /sys`), read+write on the caller's writable roots and `/dev/null` — so `~/.ssh` and the other credential directories are denied by OMISSION (stronger than bwrap's mask, stricter than "whole filesystem read-only"). landlock can only restrict the CALLING process, so `wrap()` returns a launcher — `python -I -c <loader> -- <real command>` — that applies the rules (ctypes, syscall numbers 444-446, `PR_SET_NO_NEW_PRIVS` first) and `execvp`s the command; the rules ride one env var that the loader pops. An init failure exits 126: the sandbox fails CLOSED, like a missing bwrap under `required`. Frozen builds and non-x86_64/aarch64 machines report unsupported and keep the previous dispatch. REFER (ABI v2) and TRUNCATE (ABI v3) grow the handled set with the kernel. `probe()` does not stop at the ABI number: it smoke-tests a real `/bin/true` through the launcher (like the bwrap probe) and caches the result, because a nested/containerised host can expose the ABI yet deny `execve` after `restrict_self` (seccomp/`no_new_privs` interaction); in that case it reports unavailable and `AUTO` degrades. A fixed read path absent on this distro's layout (e.g. `/lib64` under usrmerge) is skipped — skipping an allow-list rule for a nonexistent path cannot widen access. Tests: `tests/agent/tools/pub_base/test_sandbox_landlock.py` (probe/spec/factory, including the smoke-test success and exec-denied paths; the real syscall path needs a 5.13+ kernel).
+
+## Command Interception Engine
+
+One pure engine (`agent/security/command_interception/`) decides shell commands for every execution path: `SafeShellTool._run/_arun` calls it at runtime, the HITL approval pipeline consumes the same result on the main chain, and subagent / PTC / LDW paths inherit it through the terminal tool.
+
+- **Parser:** quote-aware POSIX segmentation on unquoted `&&` / `||` / `;` / `|` / newline; wrappers `sudo` / `env` / `nohup` / `command` / `exec` / `time` (depth ≤ 8); `sh|bash|zsh|dash|fish -c` and `cmd /c` recursion (depth ≤ 3, ≤ 32 variants); redirection tokens kept. Windows gets narrow support: cmd `&` splitting under a cmd shell, `powershell -Command` literal recursion, `-EncodedCommand` flagged suspicious.
+- **Hardline** (every scope and access mode, never overridable): `rm` with force on an absolute/root target or `--no-preserve-root`, `mkfs`, `dd of=/dev/*` in any argument order, `shutdown` / `reboot` / `halt` / `poweroff`, fork bombs, `chmod` / `chown` on absolute roots, block-device redirections, `sysctl -w`, `iptables -F`.
+- **Critical** (main: `PROMPT`; non-main: `FORBIDDEN` unless `sandbox_operator` is inherited): recursive-force `rm`, git destructive commands (`push --force` / `--force-with-lease` / `--delete`, `reset --hard`, `checkout -- .`, `restore .`, `clean -fd`), remote pipe to a shell, destructive SQL, publish, cloud-metadata/loopback-write SSRF, Windows `del /f`, `rd /s /q`, `Remove-Item -Force`, URL execution, `format` / `diskpart`.
+- **Preserved approvals:** the legacy 47 dangerous patterns (`pip install`, `rm -r`, docker/kubectl, …) still prompt on the main chain; unmatched commands stay sandbox-first `ALLOW`. Quoted text in local commands (`git commit -m "explain rm -rf /"`) no longer false-positives hardline.
+- **Suspicious constructs** (`$(...)`, backticks, `eval`, heredoc, ANSI-C quoting, `base64 -d | sh`, `-EncodedCommand`): main `PROMPT_USER` (SMART approval cannot auto-approve), non-main `FORBIDDEN`; YOLO / inherited `sandbox_operator` still allows everything except hardline.
+- **User rules:** optional `SRC_DIR/data/command_rules.json` (`SHERRY_COMMAND_RULES_PATH` override), schema v1, prefix rules with `alts` and `allow` / `prompt` / `forbidden`, mtime-cached; a malformed file disables only the rule layer. Project rules are deliberately not read (no project-trust model). A user `allow` rule may lift a main-chain normal prompt, never hardline / critical / suspicious, and never bypasses the OS sandbox — `bypass_sandbox` is rejected by design and the OS sandbox stays authoritative.
+- **Audit:** each evaluated decision can emit a fail-open `command_interception` trajectory event (`decision`, `risk`, `rule_id`, `heuristic_id`, `segment`, `scope`, `platform`, `source`).
+- **Tests:** `tests/security/command_interception/` (parser, heuristics, policy matrix, rules, Windows, audit, integration) and `tests/perf/test_command_interception_perf.py`; the existing HITL / terminal / subagent / PTC / LDW suites remain green.
 
 ## 🧪 Testing
 

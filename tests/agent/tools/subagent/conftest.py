@@ -288,6 +288,9 @@ def _setup_subagent_alias():
         _real_loader = importlib.util.module_from_spec(_loader_spec)
         _loader_spec.loader.exec_module(_real_loader)
         setattr(_skills_loader, "parse_frontmatter", _real_loader.parse_frontmatter)
+        # `skill_view` imports pip_skill_dirs from the loader (pip-provided
+        # skills discovery); keep the stub's surface aligned with the real one.
+        setattr(_skills_loader, "pip_skill_dirs", _real_loader.pip_skill_dirs)
         # workspace/prompt_builder.py imports `REQUIRED_SKILLS` from the same
         # module. It is a static frozenset, so bind the real value: a later
         # suite in the same process must not see a partial stub.

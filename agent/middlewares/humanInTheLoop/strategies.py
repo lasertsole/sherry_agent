@@ -176,6 +176,7 @@ class TerminalApprovalHandler(ToolApprovalHandler):
             and mw.config.mode == ApprovalMode.SMART
             and not clawhub_tag
             and not confirm_all
+            and not result.requires_user
         ):
             smart = mw.approval.smart_approve(command)
             if smart == SmartApprovalResult.APPROVE:
@@ -199,7 +200,7 @@ class TerminalApprovalHandler(ToolApprovalHandler):
                     description += " (sandbox unavailable — runs unsandboxed)"
             else:
                 description = f"Dangerous command: {command}"
-            is_dangerous = bool(detect_dangerous_command(command))
+            is_dangerous = bool(detect_dangerous_command(command)) or result.requires_user
             is_confirm_all = confirm_all
             # Only an ordinary command that reached the card may write a session
             # cache. Dangerous commands, confirm-all and clawhub remote execution

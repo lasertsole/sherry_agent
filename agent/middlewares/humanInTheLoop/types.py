@@ -80,6 +80,9 @@ class ApprovalResult:
     decision: ApprovalDecision | None = None
     reason: str = ""
     pattern_key: str = ""
+    #: True for PROMPT_USER findings (e.g. suspicious shell constructs) that a
+    #: SMART LLM verdict must never auto-approve.
+    requires_user: bool = False
 
     @property
     def blocked(self) -> bool:

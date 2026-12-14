@@ -634,6 +634,20 @@ def resolve_approval_store_path() -> Path:
     return SRC_DIR / "data" / "approvals.json"
 
 
+def resolve_command_rules_path() -> Path:
+    """Return the user-level JSON command-rules path.
+
+    Sherry-owned runtime state (``SRC_DIR/data/command_rules.json``) with the
+    ``SHERRY_COMMAND_RULES_PATH`` override, mirroring the other ``SRC_DIR/data``
+    stores.  Project directories are never consulted: there is no project trust
+    model, so a cloned repository cannot authorize commands.
+    """
+    override = os.environ.get("SHERRY_COMMAND_RULES_PATH", "").strip()
+    if override:
+        return Path(override).expanduser()
+    return SRC_DIR / "data" / "command_rules.json"
+
+
 def resolve_high_risk_guard_path() -> Path:
     """Return the absolute high-risk guard SQLite path.
 

@@ -1003,6 +1003,49 @@ each suite is the version-controlled reference (threshold + model id).
 - **File naming**: snake_case enforced by pre-commit hook
 - **Line length**: 100 chars (ruff)
 
+## Command Interception (`agent/security/command_interception/`)
+
+`evaluate_command(command, ctx)` is the one pure engine for shell-command policy
+(no imports from middlewares/tools/server). `SafeShellTool._run/_arun` calls it at
+execution time; `HumanInTheLoop`'s `ApprovalPipeline.check_command` consumes the
+same result on the main chain; subagent / PTC / LDW inherit it through the
+terminal tool.
+
+- **Parser**: quote-aware POSIX segmentation; wrappers `sudo/env/nohup/command/exec/time`
+  (depth ≤8); `sh|bash|zsh|dash|fish -c` and `cmd /c` recursion (depth ≤3,
+  variants ≤32); suspicious constructs (`$(...)`, backticks, `eval`, heredoc,
+  ANSI-C quoting, `base64 -d | sh`, PowerShell `-EncodedCommand`). Windows is
+  narrow: cmd `&` splitting under a cmd shell, PowerShell `-Command` literal
+  recursion. The parser is a mitigation, not a shell interpreter — the OS sandbox
+  stays the boundary.
+- **Hardline**: FORBIDDEN in every scope and mode (never overridable): force `rm`
+  on absolute/root targets or `--no-preserve-root`, `mkfs`, `dd of=/dev/*` in any
+  argument order, `shutdown`/`reboot`/`halt`/`poweroff`, fork bombs, `chmod`/`chown`
+  on absolute roots, block-device redirects, `sysctl -w`, `iptables -F`.
+- **Severity**: CRITICAL findings (recursive-force rm, git destructive
+  push/reset/checkout/restore/clean, remote pipe to shell, destructive SQL,
+  publish, cloud-metadata/loopback-write SSRF, Windows force-delete/URL-exec)
+  prompt on the main chain and are FORBIDDEN for non-main callers (unless
+  `sandbox_operator` inherited). Preserved existing DANGEROUS patterns
+  (`pip install`, `rm -r`, docker/kubectl, …) still prompt on main; unmatched
+  commands stay sandbox-first ALLOW. Quoted local text (`git commit -m "explain
+  rm -rf /"`) no longer false-positives hardline.
+- **Suspicious**: PROMPT_USER on main (SMART cannot auto-approve), FORBIDDEN
+  non-main; YOLO/inherited operator still allows everything except hardline.
+- **User rules**: optional `SRC_DIR/data/command_rules.json` (override
+  `SHERRY_COMMAND_RULES_PATH`), schema v1 prefix rules with `alts` and
+  `allow|prompt|forbidden`, mtime-cached, malformed file disables only that layer.
+  No project rules (there is no project-trust model). `allow` may lift main-chain
+  normal prompts, never hardline/CRITICAL/suspicious, and never bypasses the OS
+  sandbox — `bypass_sandbox` is always False by design.
+- **Audit**: `audit.record_decision` writes a fail-open `command_interception`
+  trajectory event (`decision/risk/rule_id/heuristic_id/segment/scope/platform/source`).
+- **Compatibility**: `humanInTheLoop/detection.py` re-exports `HARDLINE_PATTERNS`,
+  `DANGEROUS_PATTERNS`, `detect_hardline_command`, `detect_dangerous_command`;
+  terminal keeps `DANGEROUS_COMMAND_REGEX` and the `_check_dangerous` /
+  `_check_hitl_danger` method names. Tests: `tests/security/command_interception/`,
+  `tests/perf/test_command_interception_perf.py`.
+
 ## Known Pitfalls
 
 - **`asyncio.run` is unusable in a server worker thread.** `server/__main__`

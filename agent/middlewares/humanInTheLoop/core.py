@@ -9,6 +9,7 @@ Delegates to:
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -89,6 +90,13 @@ class HumanInTheLoop(AgentMiddleware):
         self.kanban = KanbanTriage(self.config.kanban_recurrence_limit)
         self.pairing = PairingStore()
         self.slash_confirm = SlashConfirm(self.config)
+
+        # Partial-batch denials: the AI message keeps every tool_call so the
+        # provider sees valid tool_calls/ToolMessage pairing, while
+        # wrap_tool_call returns these refusal messages instead of executing
+        # the blocked calls.  Keyed by (session_id, tool_call_id).
+        self._denied_tool_messages: dict[tuple[str, str], ToolMessage] = {}
+        self._denied_lock = threading.Lock()
 
         self._interrupt_on: dict[str, InterruptOnConfig] = {}
         for tool_name, tool_config in self.config.interrupted_tools.items():
@@ -274,6 +282,17 @@ class HumanInTheLoop(AgentMiddleware):
     def _reset_turn_state(self, state: AgentState) -> None:
         session_id = self._session_id(state)
         self._set_state(session_id, HITL_TURN_INTERRUPTED_KEY, False)
+        with self._denied_lock:
+            for key in [k for k in self._denied_tool_messages if k[0] == session_id]:
+                self._denied_tool_messages.pop(key, None)
+
+    def _store_denied_tool_message(self, session_id: str, message: ToolMessage) -> None:
+        with self._denied_lock:
+            self._denied_tool_messages[(session_id, message.tool_call_id)] = message
+
+    def _pop_denied_tool_message(self, session_id: str, tool_call_id: str) -> ToolMessage | None:
+        with self._denied_lock:
+            return self._denied_tool_messages.pop((session_id, tool_call_id), None)
 
     @override
     def before_agent(self, state: AgentState, runtime: Runtime) -> dict[str, Any] | None:
@@ -440,17 +459,44 @@ class HumanInTheLoop(AgentMiddleware):
                 approved,
                 denied,
             )
-        last_ai_msg.tool_calls = outcome.revised_tool_calls
+        original_tool_calls = list(last_ai_msg.tool_calls)
         if not outcome.artificial_tool_messages:
+            last_ai_msg.tool_calls = outcome.revised_tool_calls
             return None
-        update: dict[str, Any] = {"messages": [last_ai_msg, *outcome.artificial_tool_messages]}
-        # When every tool call was blocked there is nothing for the tools node
-        # to run, so without an explicit jump the graph would end the turn and
-        # the model would never see the refusal ToolMessages. Jump back to the
-        # model so it can react (e.g. revise the plan or explain the refusal).
         if not outcome.revised_tool_calls:
-            update["jump_to"] = "model"
-        return update
+            # Every call in this pass was blocked. Keep the original tool_calls
+            # on the AI message: the refusal ToolMessages must remain valid
+            # responses to a preceding tool_calls entry (OpenAI/Anthropic reject
+            # orphan role=tool messages). jump_to="model" bypasses the tools
+            # node, so the blocked calls are never executed, and the model gets
+            # a recovery call that sees the refusals.
+            return {
+                "messages": [last_ai_msg, *outcome.artificial_tool_messages],
+                "jump_to": "model",
+            }
+        # Partial batch: some calls were approved (possibly edited), others
+        # blocked. Keep the AI message's tool_calls complete (original order,
+        # approved edits applied) so the tool node emits one ToolMessage per
+        # call and provider pairing stays valid; wrap_tool_call returns the
+        # stored refusal for blocked calls instead of executing them.
+        revised_by_id = {
+            call.get("id"): call for call in outcome.revised_tool_calls if call.get("id")
+        }
+        original_ids = {call.get("id") for call in original_tool_calls if call.get("id")}
+        merged: list[ToolCall] = []
+        for call in original_tool_calls:
+            merged.append(revised_by_id.get(call.get("id"), call))
+        for call in outcome.revised_tool_calls:
+            if call.get("id") not in original_ids:
+                merged.append(call)
+        last_ai_msg.tool_calls = merged
+        pending_artificial: list[ToolMessage] = []
+        for message in outcome.artificial_tool_messages:
+            if message.tool_call_id in original_ids:
+                self._store_denied_tool_message(ctx.session_id, message)
+            else:
+                pending_artificial.append(message)
+        return {"messages": [last_ai_msg, *pending_artificial]}
 
     @override
     @hook_config(can_jump_to=["model"])
@@ -464,6 +510,9 @@ class HumanInTheLoop(AgentMiddleware):
         handler: Callable[[ToolCallRequest], ToolMessage | Command[Any]],
     ) -> ToolMessage | Command[Any]:
         session_id = self._session_id(request.state)
+        denied = self._pop_denied_tool_message(session_id, str(request.tool_call.get("id", "")))
+        if denied is not None:
+            return denied
         if self.interrupt_mgr.is_interrupted(session_id):
             tool_name = request.tool_call.get("name", "unknown")
             self.interrupt_mgr.clear_interrupt(session_id)
@@ -483,6 +532,9 @@ class HumanInTheLoop(AgentMiddleware):
         handler: Callable[[ToolCallRequest], Awaitable[ToolMessage | Command[Any]]],
     ) -> ToolMessage | Command[Any]:
         session_id = self._session_id(request.state)
+        denied = self._pop_denied_tool_message(session_id, str(request.tool_call.get("id", "")))
+        if denied is not None:
+            return denied
         if self.interrupt_mgr.is_interrupted(session_id):
             tool_name = request.tool_call.get("name", "unknown")
             self.interrupt_mgr.clear_interrupt(session_id)

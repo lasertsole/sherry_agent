@@ -26,6 +26,7 @@ from langchain_core.tools import BaseTool, ToolException
 from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
+from agent.security.command_interception import CommandContext, Decision, RiskTier, evaluate_command
 from agent.security.terminal_output import strip_control_sequences
 from agent.tools.pub_base import _extract_session_id, resolve_tool_session_id
 from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
@@ -332,18 +333,123 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         return commands
 
     @staticmethod
+    def _default_command_context(session_id: str = "") -> CommandContext:
+        """Main-session context for direct static-guard calls."""
+        return CommandContext(
+            session_id=session_id,
+            scope="main",
+            platform="windows" if os.name == "nt" else "posix",
+            shell="sh",
+            approval_mode="smart",
+        )
+
+    def _command_context(self, session_id: str) -> CommandContext:
+        """Build the engine context for a tool execution.
+
+        Child tools carry ``caller_scope`` / ``sandbox_operator`` metadata from
+        the spawn tool policy; a main session may also carry the session YOLO /
+        confirm-all flags in the state register.
+        """
+        meta = self._tool_metadata()
+        scope = str(meta.get("caller_scope", "main") or "main")
+        inherited_yolo = bool(meta.get("sandbox_operator"))
+        approval_mode = "smart"
+        if inherited_yolo:
+            approval_mode = "off"
+        if os.environ.get("SHERRY_YOLO_MODE", "").strip().lower() in ("1", "true", "yes"):
+            approval_mode = "off"
+        if session_id and not inherited_yolo and approval_mode != "off":
+            try:
+                from runtime import state_register_mem
+                from runtime.session.state_keys import StateKey
+
+                if state_register_mem.get_state(session_id, StateKey.HITL_SESSION_YOLO, False):
+                    approval_mode = "off"
+                elif state_register_mem.get_state(
+                    session_id, StateKey.HITL_SESSION_CONFIRM_ALL, False
+                ):
+                    approval_mode = "confirm_all"
+            except Exception:  # noqa: BLE001 - context lookup is best-effort
+                logger.debug("terminal: command context state lookup failed", exc_info=True)
+        platform = "windows" if os.name == "nt" else "posix"
+        if platform == "windows":
+            shell = "git-bash" if resolve_windows_bash() else "cmd"
+        else:
+            shell = "sh"
+        try:
+            sandbox_policy = read_policy().value
+        except Exception:  # noqa: BLE001
+            sandbox_policy = "auto"
+        try:
+            from agent.tools.pub_base.sandbox import sandbox_effective
+
+            sandbox_available = bool(sandbox_effective(True))
+        except Exception:  # noqa: BLE001
+            sandbox_available = True
+        return CommandContext(
+            session_id=session_id,
+            scope=scope,
+            platform=platform,
+            shell=shell,
+            approval_mode=approval_mode,
+            sandbox_policy=sandbox_policy,
+            sandbox_available=sandbox_available,
+            inherited_yolo=inherited_yolo,
+        )
+
+    @staticmethod
+    def _terminal_block_tags() -> frozenset[str]:
+        return frozenset({"rm_recursive_force", "rm_recursive", "mkfs", "shutdown_reboot"})
+
+    @staticmethod
+    def _hitl_danger_tags() -> frozenset[str]:
+        return frozenset(
+            {
+                "git_reset_hard",
+                "git_checkout_discard_all",
+                "git_restore_dot",
+                "git_clean_fd",
+                "git_clean_force",
+            }
+        )
+
+    @staticmethod
     def _check_dangerous(joined: str, session_id: str = "") -> None:
-        """Raise on a dangerous command (regex over the joined string)."""
-        if DANGEROUS_COMMAND_REGEX.search(joined):
+        """Raise on a hardline or legacy terminal-blocked command (all scopes)."""
+        result = evaluate_command(joined, SafeShellTool._default_command_context(session_id))
+        tags = {f.tag for f in result.findings}
+        if result.risk == RiskTier.HARDLINE or tags & SafeShellTool._terminal_block_tags():
             _record_interception(session_id, "dangerous_command", joined)
             raise ToolException(_BLOCKED_MESSAGE)
 
     @staticmethod
     def _check_hitl_danger(joined: str, session_id: str = "") -> None:
-        """Block commands that discard uncommitted work (git reset --hard etc.)."""
-        if _HITL_DANGER_REGEX.search(joined):
+        """Block commands that discard uncommitted work (git reset --hard etc)."""
+        result = evaluate_command(joined, SafeShellTool._default_command_context(session_id))
+        tags = {f.tag for f in result.findings}
+        if tags & SafeShellTool._hitl_danger_tags() or _HITL_DANGER_REGEX.search(joined):
             _record_interception(session_id, "hitl_danger", joined)
             raise ToolException(_HITL_DANGER_MESSAGE)
+
+    def _check_command_policy(self, cmd_str: str, session_id: str) -> None:
+        """Single tool-layer command gate: hardline, legacy blocks, severity."""
+        result = evaluate_command(
+            cmd_str,
+            self._command_context(session_id),
+            record_audit=True,
+            source="terminal",
+        )
+        tags = {f.tag for f in result.findings}
+        if result.risk == RiskTier.HARDLINE or tags & self._terminal_block_tags():
+            _record_interception(session_id, "dangerous_command", cmd_str)
+            raise ToolException(_BLOCKED_MESSAGE)
+        if tags & self._hitl_danger_tags() or _HITL_DANGER_REGEX.search(cmd_str):
+            _record_interception(session_id, "hitl_danger", cmd_str)
+            raise ToolException(_HITL_DANGER_MESSAGE)
+        if result.decision == Decision.FORBIDDEN:
+            _record_interception(session_id, "command_forbidden", cmd_str)
+            detail = result.reason or "forbidden in this scope"
+            raise ToolException(f"Blocked: {detail}")
 
     @staticmethod
     def _check_sensitive_file_access(joined: str, session_id: str = "") -> None:
@@ -695,8 +801,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         bound_session = resolve_tool_session_id(session_id, run_manager)
-        self._check_dangerous(cmd_str, bound_session)
-        self._check_hitl_danger(cmd_str, bound_session)
+        self._check_command_policy(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
         self._check_writable_dir_violation(cmd_str, bound_session)
@@ -1000,8 +1105,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         bound_session = resolve_tool_session_id(session_id, run_manager)
-        self._check_dangerous(cmd_str, bound_session)
-        self._check_hitl_danger(cmd_str, bound_session)
+        self._check_command_policy(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
         self._check_grep_blocked(cmd_str, bound_session)
         self._check_writable_dir_violation(cmd_str, bound_session)

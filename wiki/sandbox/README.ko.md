@@ -6,7 +6,7 @@
 
 세 도구가 모델이 여러분의 머신에서 코드를 실행하게 합니다: `terminal`(셸 명령), `python_repl`(자식 프로세스 안의 Python), 그리고 PTC의 `execute_code`(RPC 브리지로 실제 도구를 호출할 수 있는, 자식 프로세스 안의 더 긴 Python 스크립트)입니다. 환각되거나 주입된 명령 하나가 환경 변수에서 API 키를 읽거나, 프로젝트 밖에 파일을 쓰거나, 다른 프로세스를 건드릴 수 있습니다. 샌드박스 계층은 이 세 가지를 모두 제한합니다.
 
-사실의 기준(source of truth): `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/`(core.py 파사드 + `_internal/`), `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`.
+사실의 기준(source of truth): `agent/tools/pub_base/env_scrub.py`, `agent/tools/pub_base/sandbox.py`, `agent/tools/pub_base/sandbox_bwrap.py`, `agent/tools/pub_base/sandbox_seatbelt.py`, `agent/tools/pub_base/sandbox_win.py`, `agent/tools/pub_base/shell_resolver.py`, `agent/tools/pub_base/path_utils.py`, `agent/tools/file_tools/`, `agent/tools/terminal/`(core.py 파사드 + `_internal/`), `agent/tools/python_repl.py`, `agent/tools/ptc/runner.py`, `agent/middlewares/humanInTheLoop/`, `agent/middlewares/path_guard/`, `agent/security/command_interception/`.
 
 ## 목차
 
@@ -17,6 +17,7 @@
   - [📊 우선순위 매트릭스](isolation/README.ko.md#-우선순위-매트릭스)
 - [구현과 아키텍처](#%EF%B8%8F-구현과-아키텍처)
 - [설정과 사용법](#%EF%B8%8F-설정과-사용법)
+- [명령 차단 엔진](#command-interception-engine)
 - [테스트](#-테스트)
 - [정직한 한계 고지](#%EF%B8%8F-정직한-한계-고지)
 
@@ -155,6 +156,19 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 제한 토큰 + Job Object만 사�
 ### landlock 폴백(Linux, bwrap 없음)
 
 `agent/tools/pub_base/sandbox_landlock.py`는 두 번째 Linux 백엔드입니다. bwrap이 없는 환경(슬림 컨테이너, distroless 이미지)에서는 커널 수준 landlock LSM(Linux 5.13+)이 외부 바이너리 없이 명령을 제한합니다. 규칙 집합은 **허용 목록** 방식 — 시스템 트리(`/usr /bin /sbin /lib /lib64 /etc /opt /dev /proc /sys`)는 읽기 전용, 호출자의 쓰기 루트와 `/dev/null`은 읽기+쓰기 — 이며, `~/.ssh` 같은 자격 증명 디렉터리는 **기본적으로 제외**됩니다(bwrap의 마스크보다 강하고, "파일 시스템 전체 읽기"보다 엄격). landlock은 **호출 프로세스 자신**만 제한할 수 있으므로 `wrap()`은 런처(`python -I -c <loader> -- <실제 명령>`)를 반환합니다. 런처는 규칙을 적용한 뒤(ctypes, 시스템 콜 444-446, 먼저 `PR_SET_NO_NEW_PRIVS`) `execvp`로 실제 명령을 실행합니다. 초기화 실패는 종료 코드 126 — 샌드박스는 **페일 클로즈**입니다(`required`에서 bwrap 누락과 동일).동결 빌드와 x86_64/aarch64가 아닌 머신은 미지원을 보고합니다. REFER(ABI v2)와 TRUNCATE(ABI v3)는 커널에 따라 처리 권한이 늘어납니다. `probe()`는 ABI 번호만으로 통과하지 않습니다. 런처를 통해 실제로 `/bin/true`를 스모크 테스트하고(bwrap의 probe와 동일) 결과를 캐시합니다. 중첩/컨테이너 환경에서는 ABI가 보여도 `restrict_self` 이후 `execve`가 거부될 수 있어(seccomp/`no_new_privs` 상호작용), 이 경우 사용 불가로 보고하고 `AUTO`에서는 축소됩니다. 해당 배포판 레이아웃에 없는 고정 읽기 경로(usrmerge 하의 `/lib64` 등)는 건너뜁니다. 존재하지 않는 경로의 허용 목록 규칙을 건너뛰어도 접근 범위는 넓어지지 않습니다. 테스트: `tests/agent/tools/pub_base/test_sandbox_landlock.py`(probe/사양/팩토리, 스모크 테스트 성공 및 exec 거부 경로 포함. 실제 시스템 콜 경로에는 5.13+ 커널 필요).
+
+## Command Interception Engine
+
+단일 순수 엔진(`agent/security/command_interception/`)이 모든 실행 경로의 셸 명령을 판정합니다: `SafeShellTool._run/_arun`이 런타임에 호출하고, 메인 HITL 승인 파이프라인이 같은 결과를 소비하며, 서브에이전트 / PTC / LDW는 terminal 도구를 통해 이를 상속합니다.
+
+- **파서**: 따옴표를 고려한 POSIX 분할(따옴표 밖 `&&` / `||` / `;` / `|` / 줄바꿈); `sudo` / `env` / `nohup` / `command` / `exec` / `time` 래퍼 제거(깊이 ≤ 8); `sh|bash|zsh|dash|fish -c`와 `cmd /c` 재귀(깊이 ≤ 3, 변형 ≤ 32); 리다이렉션 토큰 유지. Windows는 제한 지원: cmd 셸에서 `&` 분할, `powershell -Command` 리터럴 재귀, `-EncodedCommand`를 의심 표시.
+- **Hardline**(모든 스코프·모든 접근 모드, 재정의 불가): 절대/루트 대상 또는 `--no-preserve-root`에 대한 force `rm`, `mkfs`, 인자 순서와 무관한 `dd of=/dev/*`, `shutdown` / `reboot` / `halt` / `poweroff`, 포크 폭탄, 절대 루트의 `chmod` / `chown`, 블록 장치 리다이렉션, `sysctl -w`, `iptables -F`.
+- **Critical**(메인은 `PROMPT`, 비메인은 `FORBIDDEN`, `sandbox_operator` 상속 시 예외): 재귀 강제 `rm`, 파괴적 git 명령(`push --force` / `--force-with-lease` / `--delete`, `reset --hard`, `checkout -- .`, `restore .`, `clean -fd`), 셸로의 원격 파이프, 파괴적 SQL, publish, 클라우드 메타데이터/loopback 쓰기 SSRF, Windows의 `del /f`, `rd /s /q`, `Remove-Item -Force`, URL 실행, `format` / `diskpart`.
+- **기존 승인 유지**: 기존 47개 위험 패턴(`pip install`, `rm -r`, docker/kubectl 등)은 메인 경로에서 여전히 승인을 요구하며, 매칭되지 않은 명령은 샌드박스 우선 `ALLOW`를 유지합니다. 로컬 명령의 따옴표 내 텍스트(`git commit -m "explain rm -rf /"`)는 더 이상 hardline으로 오탐되지 않습니다.
+- **의심 구문**(`$(...)`, 백틱, `eval`, heredoc, ANSI-C 따옴표, `base64 -d | sh`, `-EncodedCommand`): 메인은 `PROMPT_USER`(SMART 승인은 자동 승인 불가), 비메인은 `FORBIDDEN`; YOLO / 상속된 `sandbox_operator`는 hardline 외에는 허용합니다.
+- **사용자 규칙**: 선택적 `SRC_DIR/data/command_rules.json`(`SHERRY_COMMAND_RULES_PATH` 재정의), schema v1, `alts`가 있는 prefix 규칙과 `allow` / `prompt` / `forbidden`, mtime 캐시; 손상된 파일은 규칙 계층만 비활성화합니다. 프로젝트 규칙은 의도적으로 읽지 않습니다(프로젝트 신뢰 모델 없음). 사용자 `allow` 규칙은 메인의 일반 prompt만 해제할 수 있고 hardline / critical / 의심 구문은 해제할 수 없으며 OS 샌드박스도 절대 우회하지 않습니다——`bypass_sandbox`는 설계상 거부되고 OS 샌드박스가 계속 최종 경계입니다.
+- **감사**: 평가할 때마다 fail-open `command_interception` trajectory 이벤트(`decision`, `risk`, `rule_id`, `heuristic_id`, `segment`, `scope`, `platform`, `source`)를 기록할 수 있습니다.
+- **테스트**: `tests/security/command_interception/`(파서, 휴리스틱, 정책 매트릭스, 규칙, Windows, 감사, 통합)와 `tests/perf/test_command_interception_perf.py`; 기존 HITL / terminal / subagent / PTC / LDW 스위트는 유지됩니다.
 
 ## 🧪 테스트
 

@@ -22,6 +22,7 @@ from .types import (
 from .approval_scope import current_operator
 from .approval_store import ApprovalVerdict, ToolApprovalStore
 from .detection import detect_hardline_command, detect_dangerous_command
+from agent.security.command_interception import CommandContext, evaluate_command
 
 # Use shared args_hash from middlewares.base
 from agent.middlewares.base import args_hash
@@ -183,6 +184,22 @@ class ApprovalPipeline:
             return scoped.strip()
         return session_id.strip() or "default"
 
+    def _command_context(self, session_id: str) -> CommandContext:
+        """Build the engine context for one HITL main-chain command check."""
+        if is_yolo_mode(self.config, session_id):
+            approval_mode = "off"
+        elif is_confirm_all_mode(self.config, session_id):
+            approval_mode = "confirm_all"
+        else:
+            approval_mode = self.config.mode.value
+        return CommandContext(
+            session_id=session_id,
+            scope="main",
+            platform="windows" if os.name == "nt" else "posix",
+            shell="sh",
+            approval_mode=approval_mode,
+        )
+
     def check_command(self, command: str, session_id: str) -> ApprovalResult:
         """Run the full approval pipeline on a command string.
 
@@ -259,7 +276,44 @@ class ApprovalPipeline:
         # Dangerous detection moves ahead of Layer 6: a dangerous command must
         # never be auto-approved by the session cache, even if its two-word
         # prefix was stored earlier (defence in depth with the write path).
+        engine_result = evaluate_command(
+            command,
+            self._command_context(session_id),
+            record_audit=True,
+            source="approval",
+        )
+        if engine_result.decision.value == "forbidden":
+            # Non-main critical/suspicious decisions cannot arise on the main
+            # HITL path; a user forbidden rule or a newly-discovered hardline
+            # does.  Treat it like a hardline deny so the reason is visible.
+            content = engine_result.reason or "Forbidden command"
+            reason = f"Hardline blocklist: {content}. {BLOCKED_MESSAGE}"
+            result = ApprovalResult(
+                approved=False,
+                decision=ApprovalDecision.DENY,
+                reason=reason,
+                pattern_key=engine_result.heuristic_id or engine_result.rule_id or "forbidden",
+            )
+            self._fire_hooks(session_id, result)
+            return result
+        if engine_result.decision.value == "prompt_user":
+            result = ApprovalResult(
+                approved=False,
+                decision=None,
+                reason=f"{engine_result.reason}. Requires human approval.",
+                pattern_key=engine_result.heuristic_id or engine_result.rule_id or "prompt_user",
+                requires_user=True,
+            )
+            self._fire_hooks(session_id, result)
+            return result
+
         dangerous = detect_dangerous_command(command)
+        if not dangerous:
+            dangerous = [
+                (f.heuristic_id, f.tag)
+                for f in engine_result.findings
+                if f.risk.value != "hardline"
+            ]
 
         # Layer 6: Session allowlist — SKIPPED for dangerous commands.
         if not dangerous:
@@ -284,6 +338,9 @@ class ApprovalPipeline:
             self._fire_hooks(session_id, result)
             return result
 
+        # Hardline findings are filtered out by detect_dangerous_command; if the
+        # engine result was FORBIDDEN it was returned above.  Keep the legacy
+        # reason wording/tags.
         return ApprovalResult(
             approved=False,
             decision=None,

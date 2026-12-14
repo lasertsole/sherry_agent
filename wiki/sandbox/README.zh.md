@@ -6,7 +6,7 @@
 
 三个工具让模型能在你的机器上执行代码：`terminal`（shell 命令）、`python_repl`（子进程中的 Python），以及 PTC 的 `execute_code`（子进程中一段更长的 Python 脚本，可经 RPC 桥调用真实工具）。一条幻觉或被注入的命令可能从环境变量里读走 API 密钥、把文件写到项目之外、或者触碰其他进程。沙箱层对这三类风险都有约束。
 
-事实来源：`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/`（core.py 门面 + `_internal/`）、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`。
+事实来源：`agent/tools/pub_base/env_scrub.py`、`agent/tools/pub_base/sandbox.py`、`agent/tools/pub_base/sandbox_bwrap.py`、`agent/tools/pub_base/sandbox_seatbelt.py`、`agent/tools/pub_base/sandbox_win.py`、`agent/tools/pub_base/shell_resolver.py`、`agent/tools/pub_base/path_utils.py`、`agent/tools/file_tools/`、`agent/tools/terminal/`（core.py 门面 + `_internal/`）、`agent/tools/python_repl.py`、`agent/tools/ptc/runner.py`、`agent/middlewares/humanInTheLoop/`、`agent/middlewares/path_guard/`、`agent/security/command_interception/`。
 
 ## 目录
 
@@ -17,6 +17,7 @@
   - [📊 优先级矩阵](isolation/README.zh.md#-优先级矩阵)
 - [实现与架构](#%EF%B8%8F-实现与架构)
 - [配置与使用](#%EF%B8%8F-配置与使用)
+- [命令拦截引擎](#command-interception-engine)
 - [测试](#-测试)
 - [诚实声明与局限](#%EF%B8%8F-诚实声明与局限)
 
@@ -156,6 +157,19 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 只用受限令牌 + Job Object，
 ### landlock 兜底（Linux，无 bwrap）
 
 `agent/tools/pub_base/sandbox_landlock.py` 是第二个 Linux 后端：bwrap 缺失时（精简容器、distroless 镜像），内核级 landlock LSM（Linux 5.13+）不需要任何外部二进制就能限制命令。规则是**允许清单**——系统树（`/usr /bin /sbin /lib /lib64 /etc /opt /dev /proc /sys`）只读，调用方的可写根与 `/dev/null` 可读写——因此 `~/.ssh` 等凭据目录被**默认排除**（比 bwrap 的遮挡更强，比"整个文件系统只读"更严格）。landlock 只能限制**调用进程自身**，所以 `wrap()` 返回一个启动器——`python -I -c <loader> -- <真实命令>`——先应用规则（ctypes，系统调用号 444-446，先 `PR_SET_NO_NEW_PRIVS`）再 `execvp` 真实命令；规则放在一个环境变量里，加载器会把它弹出。初始化失败以 126 退出：沙箱**失败即关闭**，与 `required` 下缺失 bwrap 一致。冻结构建与非 x86_64/aarch64 机器报告不支持，保持原派发。REFER（ABI v2）与 TRUNCATE（ABI v3）随内核扩展受控集合。`probe()` 不只看 ABI 号：它会通过启动器真实 smoke-test 执行一次 `/bin/true`（与 bwrap 的 probe 一致）并缓存结果——因为嵌套/容器化主机可能暴露了 ABI，却在 `restrict_self` 之后拒绝 `execve`（seccomp/`no_new_privs` 相互作用）；此时它如实报告不可用，`AUTO` 策略下降级。该发行版布局中不存在的固定只读路径（如 usrmerge 下的 `/lib64`）会被跳过——为不存在的路径跳过允许清单规则不会扩大访问面。测试：`tests/agent/tools/pub_base/test_sandbox_landlock.py`（probe/规则/工厂，含 smoke-test 成功与 exec 被拒两条路径；真实系统调用路径需要 5.13+ 内核）。
+
+## Command Interception Engine
+
+统一命令拦截引擎（`agent/security/command_interception/`）为所有执行路径给出一条判定：`SafeShellTool._run/_arun` 在运行时调用，主链 HITL 审批管线消费同一结果，子代理 / PTC / LDW 经 terminal 工具自动继承。
+
+- **解析器**：引号感知的 POSIX 分段（未加引号的 `&&` / `||` / `;` / `|` / 换行）；去包装 `sudo` / `env` / `nohup` / `command` / `exec` / `time`（深度 ≤ 8）；`sh|bash|zsh|dash|fish -c` 与 `cmd /c` 递归（深度 ≤ 3、变体 ≤ 32）；保留重定向 token。Windows 做窄支持：cmd 壳下按 `&` 拆分、`powershell -Command` 字面递归、`-EncodedCommand` 判可疑。
+- **Hardline**（所有 scope、所有访问模式，永不可覆盖）：force `rm` 作用于绝对/根目标或 `--no-preserve-root`、`mkfs`、任意参数顺序的 `dd of=/dev/*`、`shutdown` / `reboot` / `halt` / `poweroff`、fork bomb、绝对根上的 `chmod` / `chown`、块设备重定向、`sysctl -w`、`iptables -F`。
+- **Critical**（主链 `PROMPT`；非主链 `FORBIDDEN`，继承 `sandbox_operator` 时例外）：递归强制 `rm`、破坏性 git 命令（`push --force` / `--force-with-lease` / `--delete`、`reset --hard`、`checkout -- .`、`restore .`、`clean -fd`）、远程管道进 shell、破坏性 SQL、publish、云元数据/loopback 写 SSRF、Windows 的 `del /f`、`rd /s /q`、`Remove-Item -Force`、URL 执行、`format` / `diskpart`。
+- **保留既有审批**：旧的 47 条危险模式（`pip install`、`rm -r`、docker/kubectl 等）在主链仍然弹审批；未命中命令维持沙箱优先的 `ALLOW`。本地命令引号内文字（`git commit -m "explain rm -rf /"`）不再误报 hardline。
+- **可疑构造**（`$(...)`、反引号、`eval`、here-doc、ANSI-C 引号、`base64 -d | sh`、`-EncodedCommand`）：主链 `PROMPT_USER`（SMART 预审不能自动批准），非主链 `FORBIDDEN`；YOLO / 继承的 `sandbox_operator` 仍除 hardline 外放行。
+- **用户规则**：可选 `SRC_DIR/data/command_rules.json`（`SHERRY_COMMAND_RULES_PATH` 覆盖），schema v1，前缀规则支持 `alts` 与 `allow` / `prompt` / `forbidden`，按 mtime 缓存；坏文件只禁用规则层。刻意不读取项目规则（没有项目信任模型）。用户 `allow` 规则可消除主链普通 prompt，但不可放开 hardline / critical / 可疑，也绝不免除 OS 沙箱——`bypass_sandbox` 按设计拒绝，OS 沙箱仍是权威边界。
+- **审计**：每次判定可写入 fail-open 的 `command_interception` trajectory 事件（`decision`、`risk`、`rule_id`、`heuristic_id`、`segment`、`scope`、`platform`、`source`）。
+- **测试**：`tests/security/command_interception/`（解析器、启发式、策略矩阵、规则、Windows、审计、集成）与 `tests/perf/test_command_interception_perf.py`；既有 HITL / terminal / subagent / PTC / LDW 套件保持全绿。
 
 ## 🧪 测试
 

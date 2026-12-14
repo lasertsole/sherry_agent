@@ -667,3 +667,48 @@ class TestHandleToolErrorSemantics:
         out = built.invoke(payload)
         assert isinstance(out, str), "ToolException must be converted, not raised"
         assert "boom-characterization" in out
+
+
+def test_partial_batch_keeps_tool_call_pairing_valid():
+    """A mixed batch (one blocked, one approved) keeps every tool_call paired.
+
+    The blocked call runs through wrap_tool_call's refusal short-circuit while
+    the approved call executes; the state ends with a ToolMessage for every
+    tool_call id (OpenAI/Anthropic reject orphan role=tool messages).
+    """
+    graph, _hitl = _build_graph(
+        scripted_calls=[
+            {
+                "name": "terminal",
+                "args": {"command": "rm -rf /"},
+                "id": "call_mixed_blocked",
+                "type": "tool_call",
+            },
+            {
+                "name": "python_repl",
+                "args": {"query": "print(1)"},
+                "id": "call_mixed_approved",
+                "type": "tool_call",
+            },
+        ],
+        tools=[_fake_python_repl],
+    )
+    out, _config = _invoke(graph, "charz-mixed-1", "charz-mixed-1")
+
+    ai_with_calls = [m for m in out["messages"] if isinstance(m, AIMessage) and m.tool_calls]
+    assert ai_with_calls, "the original AI message must keep both tool calls"
+    call_ids = {c["id"] for c in ai_with_calls[0].tool_calls}
+    assert call_ids == {"call_mixed_blocked", "call_mixed_approved"}
+
+    tool_ids = {t.tool_call_id for t in _tool_messages(out)}
+    assert call_ids <= tool_ids, "every tool_call needs a matching ToolMessage"
+
+    sentinel = [m for m in _tool_messages(out) if m.content == _SENTINEL_REPL]
+    assert sentinel, "the approved call must still execute"
+    denied = [
+        m
+        for m in _tool_messages(out)
+        if m.tool_call_id == "call_mixed_blocked" and m.status == "error"
+    ]
+    assert denied and "Hardline" in denied[0].content
+    assert _ScriptedModel.calls == 2

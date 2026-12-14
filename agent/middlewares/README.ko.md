@@ -424,7 +424,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 **모듈:** `agent/middlewares/humanInTheLoop/core.py` · **클래스:** `HumanInTheLoop(AgentMiddleware)`
 **후크:** `before_agent` / `abefore_agent`, `after_model` / `aafter_model`, `wrap_tool_call` / `awrap_tool_call`
 
-메인 에이전트에는 `HumanInTheLoop(HITLConfig())`로 등록 — 모두 기본값, 즉 모드 `ApprovalMode.SMART`. 각 모델 응답 후에 도구 호출을 인터셉트하고, 정책이 요구하면 LangGraph 네이티브 `interrupt()`로 그래프를 일시 중단시켜 프런트엔드가 승인 다이얼로그를 렌더링하게 합니다. 거부된 호출은 오류 `ToolMessage`(`BLOCKED_MESSAGE`)로 대체되며, `GraphInterrupt`는 삼켜지지 않고 재발생됩니다. 한 패스의 모든 도구 호출이 차단/거부되어 수정된 호출이 하나도 남지 않으면 반환값에 `jump_to: "model"`(`@hook_config(can_jump_to=["model"])`)도 설정되어, 모델이 거부 `ToolMessage`를 보고 그래프가 끝나는 대신 복구 호출을 받습니다.
+메인 에이전트에는 `HumanInTheLoop(HITLConfig())`로 등록 — 모두 기본값, 즉 모드 `ApprovalMode.SMART`. 각 모델 응답 후에 도구 호출을 인터셉트하고, 정책이 요구하면 LangGraph 네이티브 `interrupt()`로 그래프를 일시 중단시켜 프런트엔드가 승인 다이얼로그를 렌더링하게 합니다. 거부된 호출은 오류 `ToolMessage`(`BLOCKED_MESSAGE`)로 대체되며, `GraphInterrupt`는 삼켜지지 않고 재발생됩니다. 한 패스의 모든 도구 호출이 차단/거부되어 수정된 호출이 하나도 남지 않으면 반환값에 `jump_to: "model"`(`@hook_config(can_jump_to=["model"])`)도 설정되어, 모델이 거부 `ToolMessage`를 보고 그래프가 끝나는 대신 복구 호출을 받습니다. 명령 hardline/dangerous 감지는 `agent/security/command_interception`에 위임됩니다(argv 인식, hardline은 도구 계층의 모든 스코프에 적용, 의심 구문은 `PROMPT_USER`를 반환하며 SMART 승인은 자동 승인할 수 없습니다).
 
 `after_model`에서 호출별 파이프라인:
 
