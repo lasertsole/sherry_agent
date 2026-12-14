@@ -41,10 +41,7 @@ pub fn download_cuda_pack(app: tauri::AppHandle) -> Result<(), String> {
     if !CudaPackDownloader::platform_supported() {
         return Err("the CUDA pack is only published for Linux".into());
     }
-    if !app
-        .state::<CudaPackDownloadState>()
-        .begin()
-    {
+    if !app.state::<CudaPackDownloadState>().begin() {
         tracing::info!("a CUDA pack download is already in flight; not starting another");
         return Ok(());
     }
@@ -59,7 +56,9 @@ pub fn download_cuda_pack(app: tauri::AppHandle) -> Result<(), String> {
         match downloader.ensure(&events) {
             Ok(dir) => {
                 tracing::info!(dir = %dir.display(), "CUDA pack installed");
-                handle.state::<CudaPackDownloadState>().finish("ready", None);
+                handle
+                    .state::<CudaPackDownloadState>()
+                    .finish("ready", None);
                 events.complete();
             }
             Err(error) => {
@@ -90,7 +89,9 @@ pub fn remove_cuda_pack(app: tauri::AppHandle) -> Result<(), String> {
 /// action after a pack download: torch resolves the CUDA libraries at import,
 /// so a running backend only picks the pack up on a fresh process).
 #[tauri::command]
-pub fn restart_backend(state: tauri::State<'_, crate::services::python_process::PythonProcessManager>) -> Result<(), String> {
+pub fn restart_backend(
+    state: tauri::State<'_, crate::services::python_process::PythonProcessManager>,
+) -> Result<(), String> {
     state.stop();
     state.start().map(|spawned| {
         tracing::info!(spawned, "Python backend restarted");

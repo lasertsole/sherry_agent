@@ -181,7 +181,10 @@ impl DownloadEvents for TauriCudaPackEvents {
     }
 
     fn failed(&self, error: &str) {
-        let _ = self.app.emit(EVENT_ERROR, serde_json::json!({ "error": error.to_string() }));
+        let _ = self.app.emit(
+            EVENT_ERROR,
+            serde_json::json!({ "error": error.to_string() }),
+        );
     }
 }
 
@@ -225,6 +228,7 @@ impl CudaPackDownloader {
     }
 
     /// The `VERSION` marker inside the installed pack, when it exists.
+    #[allow(dead_code)]
     pub fn stored_version(&self) -> Option<String> {
         std::fs::read_to_string(self.pack_dir().join("VERSION"))
             .ok()
@@ -235,6 +239,7 @@ impl CudaPackDownloader {
     /// Whether the pack is present AND belongs to this backend version.
     ///
     /// A pack with no shared libraries in it is a broken extract, not a pack.
+    #[allow(dead_code)]
     pub fn pack_ready(&self, backend_version: &str) -> bool {
         let version_ok = self
             .stored_version()
@@ -299,7 +304,11 @@ impl CudaPackDownloader {
 
         let content_total = response.content_length().unwrap_or(0);
         // A 206 body is the REMAINDER: the UI's progress counts whole bytes.
-        let total = if appended { existing + content_total } else { content_total };
+        let total = if appended {
+            existing + content_total
+        } else {
+            content_total
+        };
         let mut downloaded = existing;
         let mut file = std::fs::OpenOptions::new()
             .write(true)
@@ -329,7 +338,12 @@ impl CudaPackDownloader {
         file.flush()
             .map_err(|e| format!("download flush error: {e}"))?;
         events.progress(DownloadProgress::new(downloaded, total.max(downloaded)));
-        tracing::info!(downloaded, total, resumed_from = existing, "CUDA pack archive downloaded");
+        tracing::info!(
+            downloaded,
+            total,
+            resumed_from = existing,
+            "CUDA pack archive downloaded"
+        );
         Ok(downloaded)
     }
 
@@ -402,7 +416,8 @@ impl CudaPackDownloader {
         if !dir.exists() {
             return Ok(());
         }
-        std::fs::remove_dir_all(&dir).map_err(|e| format!("failed to remove {}: {e}", dir.display()))
+        std::fs::remove_dir_all(&dir)
+            .map_err(|e| format!("failed to remove {}: {e}", dir.display()))
     }
 
     /// Every directory under `pack_dir` that holds shared libraries.
@@ -492,11 +507,20 @@ mod tests {
 
         let pack = pack_scaffold(&home, "0.1.3");
         assert!(downloader.pack_ready("0.1.3"));
-        assert!(downloader.pack_ready("v0.1.3"), "a leading v is the same version");
-        assert!(!downloader.pack_ready("0.1.4"), "a foreign pack must not load");
+        assert!(
+            downloader.pack_ready("v0.1.3"),
+            "a leading v is the same version"
+        );
+        assert!(
+            !downloader.pack_ready("0.1.4"),
+            "a foreign pack must not load"
+        );
 
         std::fs::remove_file(pack.join("nvidia/cublas/lib/libcublas.so.12")).unwrap();
-        assert!(!downloader.pack_ready("0.1.3"), "an empty extract is not a pack");
+        assert!(
+            !downloader.pack_ready("0.1.3"),
+            "an empty extract is not a pack"
+        );
         let _ = std::fs::remove_dir_all(&home);
     }
 
@@ -518,6 +542,9 @@ mod tests {
     fn the_pack_is_linux_only() {
         // The release asset only exists for Linux; the other platforms answer
         // "not supported" before any download starts.
-        assert_eq!(CudaPackDownloader::platform_supported(), cfg!(target_os = "linux"));
+        assert_eq!(
+            CudaPackDownloader::platform_supported(),
+            cfg!(target_os = "linux")
+        );
     }
 }

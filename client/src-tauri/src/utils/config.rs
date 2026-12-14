@@ -31,8 +31,8 @@ impl AppConfig {
     /// - `VITE_API_BACK_URL` — Python backend base URL (shared with Nuxt frontend).
     /// - `BACKEND_TIMEOUT_SECS` — request timeout override.
     pub fn from_env() -> Self {
-        let python_backend_url = std::env::var("VITE_API_BACK_URL")
-            .unwrap_or_else(|_| DEFAULT_BACKEND_URL.to_string());
+        let python_backend_url =
+            std::env::var("VITE_API_BACK_URL").unwrap_or_else(|_| DEFAULT_BACKEND_URL.to_string());
 
         let python_backend_timeout_secs = std::env::var("BACKEND_TIMEOUT_SECS")
             .ok()
@@ -83,7 +83,8 @@ mod tests {
 
     #[test]
     fn config_deserializes_from_json() {
-        let json = r#"{"python_backend_url":"http://localhost:9000","python_backend_timeout_secs":60}"#;
+        let json =
+            r#"{"python_backend_url":"http://localhost:9000","python_backend_timeout_secs":60}"#;
         let config: AppConfig = serde_json::from_str(json).unwrap();
         assert_eq!(config.python_backend_url, "http://localhost:9000");
         assert_eq!(config.python_backend_timeout_secs, 60);

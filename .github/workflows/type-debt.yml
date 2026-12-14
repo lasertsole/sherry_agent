@@ -3,7 +3,7 @@
 #
 # The per-file basedpyright pre-push hook already blocks NEW diagnostics in the
 # files a push touches; this workflow is the whole-tree number that hook cannot
-# see (the baseline lives in src/data/type_debt.json). It is scheduled rather
+# see (the baseline lives in scripts/checks/type_debt_baseline.json). It is scheduled rather
 # than per-push because a full product-tree analysis costs ~10 minutes while a
 # pull request's feedback loop should stay fast — run it from the Actions tab
 # (workflow_dispatch) after a burn-down, or let the weekly run watch for drift.

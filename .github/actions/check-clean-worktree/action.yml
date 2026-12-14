@@ -1,0 +1,14 @@
+name: Check clean worktree
+description: Fail when a job leaves tracked changes or untracked files behind.
+runs:
+  using: composite
+  steps:
+    - name: Assert clean working tree
+      shell: bash
+      run: |
+        cd "${GITHUB_WORKSPACE:?}"
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "ERROR: the job left the working tree dirty:" >&2
+          git status --short >&2
+          exit 1
+        fi

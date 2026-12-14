@@ -317,11 +317,7 @@ mod tests {
 
     #[test]
     fn retryable_errors() {
-        assert!(AppError::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "x"
-        ))
-        .is_retryable());
+        assert!(AppError::Io(std::io::Error::other("x")).is_retryable());
         assert!(AppError::Channel("timeout".into()).is_retryable());
         assert!(AppError::Model("connection refused".into()).is_retryable());
         assert!(AppError::Database("locked".into()).is_retryable());
@@ -406,8 +402,7 @@ mod tests {
 
     #[test]
     fn serde_json_error_converts_to_config() {
-        let json_err: serde_json::Error =
-            serde_json::from_str::<String>("not json").unwrap_err();
+        let json_err: serde_json::Error = serde_json::from_str::<String>("not json").unwrap_err();
         let app_err: AppError = json_err.into();
         assert_eq!(app_err.code(), "CONFIG_ERROR");
     }

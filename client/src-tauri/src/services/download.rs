@@ -27,11 +27,9 @@ pub struct DownloadProgress {
 
 impl DownloadProgress {
     pub(crate) fn new(downloaded: u64, total: u64) -> Self {
-        let percent = if total > 0 {
-            ((downloaded.min(total) * 100) / total) as u8
-        } else {
-            0
-        };
+        let percent = (downloaded.min(total) * 100)
+            .checked_div(total)
+            .unwrap_or(0) as u8;
         Self {
             downloaded,
             total,
@@ -61,7 +59,7 @@ pub fn versions_match(stored: &str, current: &str) -> bool {
 }
 
 fn normalize_version(raw: &str) -> &str {
-    raw.trim().trim_start_matches(|c| c == 'v' || c == 'V')
+    raw.trim().trim_start_matches(['v', 'V'])
 }
 
 #[cfg(test)]

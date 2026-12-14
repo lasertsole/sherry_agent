@@ -2,7 +2,7 @@
 #
 # Feature verification gate — functional suites + regression gates in one command.
 #
-# Runs, in order:
+# Runs, in order (default):
 #   client · typecheck (vue-tsc)          type-level safety for the SPA
 #   client · unit tests                   pure logic + stores (vitest)
 #   client · integration tests            mounted SFCs (vitest)
@@ -16,6 +16,7 @@
 #   scripts/verify_feature.sh              # everything (a few minutes)
 #   scripts/verify_feature.sh --quick      # client-only (skips the ~3 min pytest gate)
 #   scripts/verify_feature.sh --backend-only
+#   scripts/verify_feature.sh --full       # every command in scripts/verify_steps.json full
 #
 # Exits non-zero when any step fails; prints a per-step summary with timings.
 
@@ -26,16 +27,18 @@ CLIENT_DIR="$ROOT_DIR/client"
 
 RUN_CLIENT=1
 RUN_BACKEND=1
+FULL=0
 for arg in "$@"; do
   case "$arg" in
     --quick) RUN_BACKEND=0 ;;
     --backend-only) RUN_CLIENT=0 ;;
+    --full) FULL=1 ;;
     -h | --help)
-      sed -n '2,25p' "$0"
+      sed -n '2,21p' "$0"
       exit 0
       ;;
     *)
-      echo "unknown option: $arg (try --quick / --backend-only / --help)" >&2
+      echo "unknown option: $arg (try --quick / --backend-only / --full / --help)" >&2
       exit 2
       ;;
   esac
@@ -65,22 +68,37 @@ run_step() {
   TIMINGS+=("$((SECONDS - start))s")
 }
 
-if [ "$RUN_CLIENT" = 1 ]; then
-  run_step "client · typecheck (vue-tsc)" "$CLIENT_DIR" pnpm run typecheck
-  run_step "client · unit tests" "$CLIENT_DIR" pnpm test:unit
-  run_step "client · integration tests" "$CLIENT_DIR" pnpm test:integration
-  run_step "client · circular deps (dpdm)" "$CLIENT_DIR" pnpm run dpdm
-fi
+if [ "$FULL" = 1 ]; then
+  mapfile -t FULL_STEPS < <(
+    cd "$ROOT_DIR" && uv run --no-sync python -c 'import json; data=json.load(open("scripts/verify_steps.json")); [print(s.get("cwd", ".") + "\t" + s["cmd"]) for s in data["full"]]'
+  )
+  for line in "${FULL_STEPS[@]}"; do
+    cwd="${line%%$'\t'*}"
+    cmd="${line#*$'\t'}"
+    step_dir="$ROOT_DIR"
+    if [ "$cwd" != "." ] && [ -n "$cwd" ]; then
+      step_dir="$ROOT_DIR/$cwd"
+    fi
+    run_step "${cwd} · ${cmd}" "$step_dir" bash -c "$cmd"
+  done
+else
+  if [ "$RUN_CLIENT" = 1 ]; then
+    run_step "client · typecheck (vue-tsc)" "$CLIENT_DIR" pnpm run typecheck
+    run_step "client · unit tests" "$CLIENT_DIR" pnpm test:unit
+    run_step "client · integration tests" "$CLIENT_DIR" pnpm test:integration
+    run_step "client · circular deps (dpdm)" "$CLIENT_DIR" pnpm run dpdm
+  fi
 
-if [ "$RUN_BACKEND" = 1 ]; then
-  run_step "repo · pytest gate (unit + integration + regression)" \
-    "$ROOT_DIR" uv run --no-sync python tests/run_tests_split.py
-  run_step "repo · docs parity (four languages)" \
-    "$ROOT_DIR" uv run --no-sync python scripts/check_docs_parity.py
-  run_step "repo · doc links" \
-    "$ROOT_DIR" uv run --no-sync python scripts/check_doc_links.py
-  run_step "repo · docs language (en/ja/ko)" \
-    "$ROOT_DIR" uv run --no-sync python scripts/check_doc_language.py
+  if [ "$RUN_BACKEND" = 1 ]; then
+    run_step "repo · pytest gate (unit + integration + regression)" \
+      "$ROOT_DIR" uv run --no-sync python tests/run_tests_split.py
+    run_step "repo · docs parity (four languages)" \
+      "$ROOT_DIR" uv run --no-sync python scripts/check_docs_parity.py
+    run_step "repo · doc links" \
+      "$ROOT_DIR" uv run --no-sync python scripts/check_doc_links.py
+    run_step "repo · docs language (en/ja/ko)" \
+      "$ROOT_DIR" uv run --no-sync python scripts/check_doc_language.py
+  fi
 fi
 
 echo ""

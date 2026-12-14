@@ -260,6 +260,8 @@ ignore = [
 
 # Dev/maintenance scripts print their report; that IS the deliverable
 "scripts/**" = ["T20", "D100", "D103"]
+# GitHub Actions helper scripts print their summary; same rationale.
+".github/scripts/**" = ["T20", "D100", "D103"]
 
 # The packaging helpers are the same kind of dev tooling (their progress output
 # IS the report)

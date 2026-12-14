@@ -27,13 +27,11 @@ pub(crate) static EXPLICIT_QUIT: std::sync::atomic::AtomicBool =
 /// Monotonic id of the newest `close-requested` emission. The fallback thread
 /// captures its ticket and hides the window only when no newer acknowledgement
 /// arrived — a stale fallback must not hide a window the user just reopened.
-pub(crate) static CLOSE_TICKET: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+pub(crate) static CLOSE_TICKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Highest ticket the frontend acknowledged (it answers as soon as its handler
 /// runs, BEFORE showing the dialog, so the fallback cannot steal a dialog).
-pub(crate) static CLOSE_ACKED: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+pub(crate) static CLOSE_ACKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {

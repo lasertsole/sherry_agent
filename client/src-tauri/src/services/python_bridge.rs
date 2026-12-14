@@ -12,8 +12,8 @@
 //! ```
 //! These are mapped to [`AppError::Backend`] and then to [`FrontendError`].
 
-use base64::Engine;
 use crate::utils::error::{AppError, AppResult};
+use base64::Engine;
 use futures_util::StreamExt;
 use reqwest::Client;
 use serde::de::DeserializeOwned;
@@ -155,114 +155,78 @@ impl PythonBridge {
         path: &str,
         query: &[(&str, &str)],
     ) -> AppResult<T> {
-        let resp = self
-            .client
-            .get(self.url(path))
-            .query(query)
-            .send()
-            .await?;
+        let resp = self.client.get(self.url(path)).query(query).send().await?;
 
         let resp = Self::check_response(resp).await?;
-        resp.json::<T>().await.map_err(|e| {
-            AppError::Backend(format!("failed to deserialize GET {path}: {e}"))
-        })
+        resp.json::<T>()
+            .await
+            .map_err(|e| AppError::Backend(format!("failed to deserialize GET {path}: {e}")))
     }
 
     /// `POST {path}` with a JSON body, returning deserialized JSON.
+    #[allow(dead_code)]
     pub async fn post_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
         body: &B,
     ) -> AppResult<T> {
-        let resp = self
-            .client
-            .post(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.post(self.url(path)).json(body).send().await?;
 
         let resp = Self::check_response(resp).await?;
-        resp.json::<T>().await.map_err(|e| {
-            AppError::Backend(format!("failed to deserialize POST {path}: {e}"))
-        })
+        resp.json::<T>()
+            .await
+            .map_err(|e| AppError::Backend(format!("failed to deserialize POST {path}: {e}")))
     }
 
     /// `PUT {path}` with a JSON body, returning deserialized JSON.
+    #[allow(dead_code)]
     pub async fn put_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
         body: &B,
     ) -> AppResult<T> {
-        let resp = self
-            .client
-            .put(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.put(self.url(path)).json(body).send().await?;
 
         let resp = Self::check_response(resp).await?;
-        resp.json::<T>().await.map_err(|e| {
-            AppError::Backend(format!("failed to deserialize PUT {path}: {e}"))
-        })
+        resp.json::<T>()
+            .await
+            .map_err(|e| AppError::Backend(format!("failed to deserialize PUT {path}: {e}")))
     }
 
     /// `PUT {path}` with a JSON body and no response body.
     pub async fn put_empty<B: Serialize>(&self, path: &str, body: &B) -> AppResult<()> {
-        let resp = self
-            .client
-            .put(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.put(self.url(path)).json(body).send().await?;
 
         Self::check_response(resp).await?;
         Ok(())
     }
 
     /// `PATCH {path}` with a JSON body, returning deserialized JSON.
+    #[allow(dead_code)]
     pub async fn patch_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
         body: &B,
     ) -> AppResult<T> {
-        let resp = self
-            .client
-            .patch(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.patch(self.url(path)).json(body).send().await?;
 
         let resp = Self::check_response(resp).await?;
-        resp.json::<T>().await.map_err(|e| {
-            AppError::Backend(format!("failed to deserialize PATCH {path}: {e}"))
-        })
+        resp.json::<T>()
+            .await
+            .map_err(|e| AppError::Backend(format!("failed to deserialize PATCH {path}: {e}")))
     }
 
     /// `PATCH {path}` with a JSON body and no response body.
     pub async fn patch_empty<B: Serialize>(&self, path: &str, body: &B) -> AppResult<()> {
-        let resp = self
-            .client
-            .patch(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.patch(self.url(path)).json(body).send().await?;
 
         Self::check_response(resp).await?;
         Ok(())
     }
 
     /// `DELETE {path}` with a JSON body. Returns `()` on success.
-    pub async fn delete_json<B: Serialize>(
-        &self,
-        path: &str,
-        body: &B,
-    ) -> AppResult<()> {
-        let resp = self
-            .client
-            .delete(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+    pub async fn delete_json<B: Serialize>(&self, path: &str, body: &B) -> AppResult<()> {
+        let resp = self.client.delete(self.url(path)).json(body).send().await?;
 
         Self::check_response(resp).await?;
         Ok(())
@@ -274,22 +238,20 @@ impl PythonBridge {
     /// forwarding them as Tauri events.
     ///
     /// Returns `Ok(reqwest::Response)` with the body not yet consumed.
+    #[allow(dead_code)]
     pub async fn post_sse(
         &self,
         path: &str,
         body: &serde_json::Value,
     ) -> AppResult<reqwest::Response> {
-        let resp = self
-            .client
-            .post(self.url(path))
-            .json(body)
-            .send()
-            .await?;
+        let resp = self.client.post(self.url(path)).json(body).send().await?;
 
         if !resp.status().is_success() {
             let status = resp.status();
             let text = resp.text().await.unwrap_or_default();
-            return Err(AppError::Backend(format!("SSE request failed: HTTP {status}: {text}")));
+            return Err(AppError::Backend(format!(
+                "SSE request failed: HTTP {status}: {text}"
+            )));
         }
 
         Ok(resp)
@@ -299,6 +261,7 @@ impl PythonBridge {
     ///
     /// The returned stream strips the SSE protocol framing (`data: ` prefix,
     /// double-newline delimiters) and yields raw content strings.
+    #[allow(dead_code)]
     pub async fn sse_lines(
         resp: reqwest::Response,
     ) -> AppResult<impl futures_util::Stream<Item = String>> {
@@ -349,7 +312,7 @@ impl PythonBridge {
         } else {
             self.base_url.clone()
         };
-        format!("{}", ws_base.trim_end_matches('/'))
+        ws_base.trim_end_matches('/').to_string()
     }
 
     /// Fetch the per-boot gateway token from the public bootstrap endpoint.
@@ -424,7 +387,9 @@ impl PythonBridge {
 
         match ws_result {
             Ok(Ok(())) => tracing::info!(session_id, "stop generation request sent via WebSocket"),
-            Ok(Err(e)) => tracing::warn!(session_id, error = %e, "stop request failed via WebSocket"),
+            Ok(Err(e)) => {
+                tracing::warn!(session_id, error = %e, "stop request failed via WebSocket")
+            }
             Err(_) => tracing::warn!(session_id, "stop request timed out via WebSocket"),
         }
     }
@@ -434,8 +399,9 @@ impl PythonBridge {
     async fn send_stop_ws(url: &str, session_id: &str) -> Result<(), String> {
         use futures_util::SinkExt;
 
-        let (mut socket, _) =
-            tokio_tungstenite::connect_async(url).await.map_err(|e| e.to_string())?;
+        let (mut socket, _) = tokio_tungstenite::connect_async(url)
+            .await
+            .map_err(|e| e.to_string())?;
         socket
             .send(tokio_tungstenite::tungstenite::Message::Text(
                 serde_json::json!({ "type": "stop", "session_id": session_id }).to_string(),
@@ -496,7 +462,9 @@ impl PythonBridge {
             .map_err(|e| AppError::Backend(format!("agent WS connect failed: {e}")))?;
 
         socket
-            .send(tokio_tungstenite::tungstenite::Message::Text(body.to_string()))
+            .send(tokio_tungstenite::tungstenite::Message::Text(
+                body.to_string(),
+            ))
             .await
             .map_err(|e| AppError::Backend(format!("agent WS send failed: {e}")))?;
 
@@ -514,7 +482,8 @@ impl PythonBridge {
                     match obj.get("event").and_then(|v| v.as_str()).unwrap_or("") {
                         "chunk" => {
                             let content = obj.get("content").and_then(|v| v.as_str()).unwrap_or("");
-                            let chunk_type = obj.get("type").and_then(|v| v.as_str()).unwrap_or("text");
+                            let chunk_type =
+                                obj.get("type").and_then(|v| v.as_str()).unwrap_or("text");
                             on_chunk(content, chunk_type);
                         }
                         "error" => {

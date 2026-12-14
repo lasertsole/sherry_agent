@@ -302,10 +302,14 @@ mod tests {
 
     #[test]
     fn chat_request_deserializes_image_path_list() {
-        let json = r#"{"session_id":"s1","image_path_list":["http://127.0.0.1:8080/images/abc.png"]}"#;
+        let json =
+            r#"{"session_id":"s1","image_path_list":["http://127.0.0.1:8080/images/abc.png"]}"#;
         let req: ChatRequest = serde_json::from_str(json).unwrap();
         assert_eq!(req.image_path_list.len(), 1);
-        assert_eq!(req.image_path_list[0], "http://127.0.0.1:8080/images/abc.png");
+        assert_eq!(
+            req.image_path_list[0],
+            "http://127.0.0.1:8080/images/abc.png"
+        );
     }
 
     #[test]

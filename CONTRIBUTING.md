@@ -81,7 +81,6 @@ expressed as files in this repository. A maintainer must configure them in
 |---|---|---|
 | Require a pull request | Enabled (no direct push to `main`) | Force review |
 | Required reviews | 0 while solo, 1+ once the team joins | Do not block solo work, enforce review for the team |
-| Required status checks | hermetic tests + docs + security | CI is a hard gate |
-| Require import-linter to pass | Enabled | Module boundaries are non-negotiable |
+| Required status checks | `CI required` | Single fail-closed aggregator over lint, hygiene, tests, docs, security, frontend, Windows and Rust jobs; see `.github/REQUIRED_CHECKS.md` |
 | Disallow force pushes | Enabled | Protect history |
 | Automatically delete merged branches | Enabled | Keep the branch list clean |

@@ -61,7 +61,10 @@ fn parse_smi_line(line: &str) -> Option<(Option<String>, Option<String>)> {
         return None;
     }
     let mut parts = line.splitn(2, ',');
-    let name = parts.next().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let name = parts
+        .next()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     let driver = parts
         .next()
         .map(|s| s.trim().to_string())
@@ -116,7 +119,9 @@ pub fn detect() -> CudaSupport {
         if let Some(driver) = probe_proc_driver() {
             return CudaSupport::supported(Some(driver), None);
         }
-        return CudaSupport::unsupported("未检测到 NVIDIA GPU 或驱动（nvidia-smi 不可用，且无内核模块记录）");
+        return CudaSupport::unsupported(
+            "未检测到 NVIDIA GPU 或驱动（nvidia-smi 不可用，且无内核模块记录）",
+        );
     }
 
     // Windows without nvidia-smi: no driver means no CUDA.

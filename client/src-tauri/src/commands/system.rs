@@ -85,9 +85,7 @@ pub fn system_info() -> AppInfo {
 /// - `healthy: false` with a descriptive `message` when something is wrong.
 ///
 #[tauri::command]
-pub async fn system_health(
-    bridge: tauri::State<'_, PythonBridge>,
-) -> Result<HealthStatus, ()> {
+pub async fn system_health(bridge: tauri::State<'_, PythonBridge>) -> Result<HealthStatus, ()> {
     // Ping the Python backend by requesting a lightweight endpoint.
     let status = match bridge
         .get_json::<serde_json::Value>("/system_prompt", &[])

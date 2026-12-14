@@ -112,7 +112,10 @@ impl PythonProcessManager {
     /// Returns `Ok(true)` if a new process was spawned,
     /// `Ok(false)` if one was already running.
     pub fn start(&self) -> Result<bool, String> {
-        let mut guard = self.child.lock().map_err(|e| format!("lock poisoned: {e}"))?;
+        let mut guard = self
+            .child
+            .lock()
+            .map_err(|e| format!("lock poisoned: {e}"))?;
 
         // Check if already running
         if let Some(ref mut child) = *guard {
@@ -150,7 +153,10 @@ impl PythonProcessManager {
                 #[cfg(target_os = "linux")]
                 if let Some(pack_dir) = cuda_pack_dir {
                     if cuda_pack_usable(exe, pack_dir) {
-                        let dirs = crate::services::cuda_pack_downloader::CudaPackDownloader::library_dirs(pack_dir);
+                        let dirs =
+                            crate::services::cuda_pack_downloader::CudaPackDownloader::library_dirs(
+                                pack_dir,
+                            );
                         match dynamic_loader_path() {
                             Some(loader) => {
                                 let lib_path = dirs
@@ -217,9 +223,7 @@ impl PythonProcessManager {
         mut command: Command,
         packaged: bool,
     ) -> Result<bool, String> {
-        command
-            .arg("--sherry-home")
-            .arg(&self.app_home);
+        command.arg("--sherry-home").arg(&self.app_home);
         if packaged {
             command.arg("--sherry-desktop");
         }
@@ -321,12 +325,15 @@ impl PythonProcessManager {
             }
             match child.wait() {
                 Ok(status) => tracing::info!(pid, %status, "Python backend stopped"),
-                Err(e) => tracing::error!(pid, error = %e, "failed to reap Python backend after kill"),
+                Err(e) => {
+                    tracing::error!(pid, error = %e, "failed to reap Python backend after kill")
+                }
             }
         }
     }
 
     /// Check whether the Python backend process is currently alive.
+    #[allow(dead_code)]
     pub fn is_running(&self) -> bool {
         let mut guard = match self.child.lock() {
             Ok(guard) => guard,
@@ -405,7 +412,10 @@ mod tests {
             PathBuf::from("/tmp"),
         );
         match &mgr.command {
-            BackendCommand::Packaged { exe: path, cuda_pack_dir } => {
+            BackendCommand::Packaged {
+                exe: path,
+                cuda_pack_dir,
+            } => {
                 assert_eq!(path, &exe);
                 assert_eq!(*cuda_pack_dir, None);
             }

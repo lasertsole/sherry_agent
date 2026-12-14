@@ -1,6 +1,6 @@
 # CI: hermetic test gate.
 #
-# Runs the repo's own 3-process split runner (tests/run_tests_split.py):
+# Runs the repo's own 5-process / 3-batch split runner (tests/run_tests_split.py):
 #   GROUP A = marker:unit, GROUP B = marker:integration+module+system, C = regression.
 # Real-LLM network tests (llm_e2e / tests/full) are excluded by design and
 # have a dedicated manually-dispatched workflow (llm-e2e.yml).
@@ -39,6 +39,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       docs: ${{ steps.filter.outputs.docs }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -60,6 +61,8 @@ jobs:
               - 'AGENTS.md'
               - 'AGENTS/**'
               - 'TODO/**'
+            rust:
+              - 'client/src-tauri/**'
 
   # Version drift guard: tauri.conf.json, Cargo.toml and Cargo.lock must agree.
   # Release tags are checked against this value in desktop-build.yml. See
@@ -74,6 +77,89 @@ jobs:
         with:
           node-version: 22
       - run: node scripts/version.mjs check
+
+  lint:
+    name: Ruff lint + format
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+      - name: Ruff check
+        run: uvx --from ruff==0.16.6 ruff check .
+      - name: Ruff format check
+        run: uvx --from ruff==0.16.6 ruff format --check .
+
+  hygiene:
+    name: Repo hygiene checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Check comment language
+        run: uv run --no-sync python scripts/checks/check_no_chinese_comments.py --all
+
+      - name: Scan vendored RAG trees for secrets and dangerous calls
+        run: uv run --no-sync python scripts/checks/check_vendored_security.py
+
+      - name: Check repository file boundaries
+        run: uv run --no-sync python scripts/checks/check_repo_boundaries.py
+
+      - name: Check verify_feature/CI command parity
+        run: uv run --no-sync python scripts/check_verify_parity.py
+
+      - name: Resolve changed file range
+        id: changed
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            BASE="HEAD~1"
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if git rev-parse --verify "${BASE}^{commit}" >/dev/null 2>&1; then
+            if git merge-base "$BASE" HEAD >/dev/null 2>&1; then
+              git diff --name-only --diff-filter=ACMR "$BASE...HEAD" > "$RUNNER_TEMP/changed-files.txt"
+            else
+              git diff --name-only --diff-filter=ACMR "$BASE" HEAD > "$RUNNER_TEMP/changed-files.txt"
+            fi
+          else
+            : > "$RUNNER_TEMP/changed-files.txt"
+          fi
+          cat "$RUNNER_TEMP/changed-files.txt"
+
+      - name: File naming convention (changed files)
+        run: |
+          mapfile -t files < <(grep -E '\.(py|ts|tsx|js|jsx|mjs|cjs|vue|scss|css)$' "$RUNNER_TEMP/changed-files.txt" || true)
+          if [ "${#files[@]}" -gt 0 ]; then
+            bash scripts/hooks/check-naming-convention.sh "${files[@]}"
+          fi
+
+      - name: File size limit (changed files)
+        env:
+          FILE_SIZE_BASE: ${{ steps.changed.outputs.base }}
+        run: bash scripts/hooks/check-file-size.sh
+
+      - name: Check clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
 
   test:
     name: Hermetic tests (split runner)
@@ -103,6 +189,10 @@ jobs:
 
       - name: Check server layer contract
         run: uv run --no-sync lint-imports
+
+      - name: Check clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
 
   docs-gate:
     name: Docs gates (parity + links)
@@ -225,3 +315,114 @@ jobs:
 
       - name: Detect unused exports/files (knip)
         run: pnpm exec knip --no-progress
+
+      - name: Check clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
+
+  client-windows:
+    name: Frontend typecheck + unit (Windows)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check frontend types (vue-tsc)
+        run: pnpm run typecheck
+
+      - name: Run unit tests
+        run: pnpm run test:unit
+
+  rust-checks:
+    name: Tauri rustfmt + clippy
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: client/src-tauri
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Build frontend dist for tauri-build
+        working-directory: client
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build:desktop
+
+      - name: rustfmt
+        run: cargo fmt --manifest-path client/src-tauri/Cargo.toml --all -- --check
+
+      - name: clippy
+        run: cargo clippy --manifest-path client/src-tauri/Cargo.toml --all-targets -- -D warnings
+
+  required:
+    name: CI required
+    if: ${{ always() }}
+    needs:
+      - changes
+      - version
+      - lint
+      - hygiene
+      - test
+      - docs-gate
+      - security-scan
+      - frontend-test
+      - client-windows
+      - rust-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require successful dependencies
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          EVENT_NAME: ${{ github.event_name }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          DOCS_CHANGED: ${{ needs.changes.outputs.docs }}
+          RUST_CHANGED: ${{ needs.changes.outputs.rust }}
+        run: python3 .github/scripts/check_ci_results.py
