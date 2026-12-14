@@ -30,6 +30,7 @@ import uuid
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+from contextvars import ContextVar
 
 from langchain_core.messages import HumanMessage
 from loguru import logger
@@ -71,6 +72,10 @@ class AutoTurnResult:
 
 _INFLIGHT: dict[str, asyncio.Task[None]] = {}  # bare id -> auto-turn runner task
 _INFLIGHT_LOCK = threading.Lock()  # NEVER held across await
+#: Sessions whose auto-turn runner spawned the CURRENT task (the consumer
+#: `_drive_turn` task inherits the context). A continuation hook fired from
+#: inside that turn must chain a follow-up instead of seeing ALREADY_PENDING.
+_AUTO_TURN_CTX: ContextVar[frozenset[str]] = ContextVar("sherry_auto_turn_ctx", default=frozenset())
 
 
 def get_websocket_by_session_id(session_id: str) -> Any:
@@ -163,6 +168,23 @@ async def _maybe_trigger_auto_turn_impl(bare: str, injection: HumanMessage) -> A
     with _INFLIGHT_LOCK:
         existing = _INFLIGHT.get(bare)
         if existing is not None and not existing.done():
+            if bare in _AUTO_TURN_CTX.get():
+                # The trigger came from INSIDE the running auto turn (the plan
+                # continuation hook at that turn's after_agent). Refusing with
+                # ALREADY_PENDING here stops the continuation chain after the
+                # first auto turn — measured 2026-12-14: a 13-todo plan ended
+                # with "refused (already_pending)" and never resumed. Chain a
+                # follow-up that starts once this task finishes.
+                async def _chained() -> None:
+                    try:
+                        await asyncio.wait({existing})
+                    except asyncio.CancelledError:
+                        return
+                    await _run_auto_turn(bare, injection, wait_for_idle=False)
+
+                task = asyncio.create_task(_chained())
+                _INFLIGHT[bare] = task
+                return AutoTurnResult(AutoTurnOutcome.TRIGGERED, bare, None)
             return AutoTurnResult(AutoTurnOutcome.ALREADY_PENDING, bare, None)
         task = asyncio.create_task(_run_auto_turn(bare, injection, wait_for_idle=st.busy))
         _INFLIGHT[bare] = task
@@ -245,6 +267,7 @@ async def _run_auto_turn(
             logger.exception("auto_turn: abandon enqueue failed for {}: {}", bare, exc)
 
     consumer: asyncio.Task[None] | None = None
+    ctx_token = _AUTO_TURN_CTX.set(_AUTO_TURN_CTX.get() | {bare})
     try:
         await asyncio.sleep(0)  # one yield: an already-received user frame can register first
         if wait_for_idle and not await _wait_for_self_idle(bare):
@@ -302,6 +325,7 @@ async def _run_auto_turn(
         elif (exc := consumer.exception()) is not None:
             logger.error("auto_turn: turn task crashed for {}: {!r}", bare, exc)
     finally:
+        _AUTO_TURN_CTX.reset(ctx_token)
         with _INFLIGHT_LOCK:
             if _INFLIGHT.get(bare) is asyncio.current_task():
                 _INFLIGHT.pop(bare, None)

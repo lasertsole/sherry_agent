@@ -290,3 +290,23 @@ def test_an_unbound_session_uses_the_configured_project_default(
     monkeypatch.setattr("config.path.resolve_default_project_dir", lambda: tmp_path)
 
     assert path_guard_core._session_project_root(_request("project.godot")) == tmp_path
+
+
+def test_a_relative_write_after_cd_to_another_repo_is_allowed() -> None:
+    """`cd repo && >> app/core.py` targets that repo, not Sherry's checkout."""
+    from agent.middlewares.path_guard.core import _screen_command_paths
+
+    command = (
+        "cd /home/honor/Desktop/project/global-intel-collector && cat /tmp/block.py >> app/core.py"
+    )
+
+    assert _screen_command_paths(command, ROOT_DIR, "s1") is None
+
+
+def test_a_relative_write_after_cd_into_sherry_is_still_rejected() -> None:
+    from agent.middlewares.path_guard.core import _screen_command_paths
+
+    command = f"cd {ROOT_DIR} && echo x > app/core.py"
+    reason = _screen_command_paths(command, ROOT_DIR, "s1")
+
+    assert reason is not None and "sherry's own source" in reason

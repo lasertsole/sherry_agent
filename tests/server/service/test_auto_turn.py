@@ -548,3 +548,40 @@ class TestContinuationGateEndToEnd:
             assert st.is_stopped(self.SID) is False
         finally:
             hooks.unregister(hooks.MAYBE_TRIGGER_AUTO_TURN)
+
+
+@pytest.mark.asyncio
+async def test_a_continuation_fired_inside_an_auto_turn_chains(monkeypatch):
+    """An auto turn's own after_agent continuation must not refuse itself.
+
+    Regression (2026-12-14): `_INFLIGHT[session]` is the running auto-turn task,
+    so the continuation hook it fires saw ALREADY_PENDING and the plan chain
+    stopped after the first auto turn (13 todos left, turn reported done).
+    """
+    at = _mod()
+    _fake_detect(monkeypatch, at, {"busy": False, "reason": "idle"})
+    monkeypatch.setattr(at, "get_pending_interrupt", _no_interrupt)
+    monkeypatch.setattr(at, "get_websocket_by_session_id", lambda sid: None)
+    monkeypatch.setattr(at, "enqueue_steering", _make_spy())
+    calls: list[str] = []
+    results: list[object] = []
+
+    async def fake_generate(session_id, multi_modal_message, is_stream=True, origin=None):
+        calls.append(multi_modal_message.text)
+        if len(calls) == 1:
+            results.append(await at.maybe_trigger_auto_turn(session_id, _injection("run-2")))
+        yield {"type": "text", "content": "work"}
+        yield {"type": "meta", "model_name": "fake", "input_tokens": 1, "output_tokens": 1}
+
+    monkeypatch.setattr(at, "async_generate", fake_generate)
+
+    first = await at.maybe_trigger_auto_turn("sess-chain", _injection("run-1"))
+    assert first.outcome == at.AutoTurnOutcome.TRIGGERED
+    for _ in range(300):
+        if len(calls) >= 2:
+            break
+        await asyncio.sleep(0.01)
+
+    assert len(calls) == 2, calls
+    assert results and getattr(results[0], "outcome") == at.AutoTurnOutcome.TRIGGERED
+    await _cancel_inflight(at)

@@ -243,6 +243,38 @@ def _bare_path_tokens(text: str) -> list[str]:
     return tokens
 
 
+#: Commands that start a new cwd scope. A pipe (``|``) does NOT change cwd.
+_SHELL_SEGMENT_RE = re.compile(r"(?:&&|\|\||;|\n)")
+_CD_TARGET_RE = re.compile(r"(?:^|\s)cd\s+(?:--\s+)?([^\s;&|]+)")
+
+
+def _command_segments(text: str) -> list[str]:
+    """Split a command string on cwd-changing shell separators."""
+    return [part for part in _SHELL_SEGMENT_RE.split(text) if part.strip()]
+
+
+def _segment_cd_root(segment: str, current_root: Path | None) -> Path | None:
+    """Resolve a literal ``cd <dir>`` in *segment* into the new root.
+
+    Variables/backticks cannot be resolved statically, so they leave the root
+    unchanged (fail-open to the previous behavior). The cd target itself is
+    not used for self-path screening; only the paths AFTER it are.
+    """
+    match = _CD_TARGET_RE.search(segment)
+    if match is None:
+        return current_root
+    raw = match.group(1).strip("\"'`")
+    if not raw or "$" in raw or "`" in raw:
+        return current_root
+    path = Path(os.path.expanduser(raw))
+    if not path.is_absolute():
+        path = (current_root if current_root is not None else ROOT_DIR) / path
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return current_root
+
+
 def _screen_command_paths(
     command: str, root: Path | None = None, session_id: str = ""
 ) -> str | None:
@@ -253,10 +285,11 @@ def _screen_command_paths(
     policy, extracted WRITE targets against the (narrower) WRITE policy — that
     is what catches both ``cat .models`` and ``echo x > agent/core.py``.
 
-    A MITIGATION, not a barrier: base64, shell variables, ``cd`` + relative
-    paths and runtime-built paths all hide a path from this scan, which is why
-    the file tools' policy (``resolve_tool_path``) is the real gate and the OS
-    sandbox is the backstop.
+    A MITIGATION, not a barrier: base64, shell variables and runtime-built
+    paths can still hide a path. A literal ``cd <dir>`` IS tracked now (split
+    on ``&&`` / ``||`` / ``;`` / newline): relative tokens after it resolve
+    against the cd target, so ``cd other_repo && cat x >> app/core.py`` is not
+    misread as writing ``sherry_agent/app/core.py`` (2026-12-14).
 
     The command is scanned first with the raw text and then with the shell
     quoting/escaping characters stripped, so ``cat '/etc/passwd'`` and
@@ -270,47 +303,54 @@ def _screen_command_paths(
     stripped = command.replace("\\", "").replace('"', "").replace("'", "")
     candidates.add(stripped)
     for text in candidates:
-        # 1. Write targets, by TOKEN (a bare relative path like ``agent/x.py``
-        #    has no leading slash, so the path regex below never sees it).
-        for token in _write_targets(text):
-            target = _external_target(token, root)
-            if target is None:
-                continue
-            if _is_hard_denied(target):
-                return "command writes a path on the hard deny list (credentials / system files)"
-            reason = classify_self_path(target, session_id, "write")
-            if reason is not None:
-                return reason
-        # 2. Bare path tokens (``.models``, ``src/data/auth.db``) that carry no
-        #    leading slash / dot-slash and therefore miss the regex below.
-        #    A relative token needs a real project root: without one the old
-        #    fallback resolved it against ROOT_DIR (the packaged app's own
-        #    install tree), which turned harmless inline code into "Sherry's own
-        #    source" (2026-11-30). Without a root only the hard floor applies.
-        for token in _bare_path_tokens(text):
-            target = _external_target(token, root if root is not None else ROOT_DIR)
-            if target is None:
-                continue
-            if _is_hard_denied(target):
-                return "command names a path on the hard deny list (credentials / system files)"
-            if root is None:
-                continue
-            reason = classify_self_path(target, session_id, "read")
-            if reason is not None:
-                return reason
-        # 3. Path-looking tokens: the system floor first, then the read policy.
-        for match in _COMMAND_PATH_RE.finditer(text):
-            value = match.group("path").rstrip("\"',;|&")
-            if not value or "://" in value:
-                continue
-            target = _external_target(value, root)
-            if target is None:
-                continue
-            if _is_hard_denied(target):
-                return "command names a path on the hard deny list (credentials / system files)"
-            reason = classify_self_path(target, session_id, "read")
-            if reason is not None:
-                return reason
+        current_root = root
+        for segment in _command_segments(text):
+            current_root = _segment_cd_root(segment, current_root)
+            # 1. Write targets, by TOKEN (a bare relative path like ``agent/x.py``
+            #    has no leading slash, so the path regex below never sees it).
+            for token in _write_targets(segment):
+                target = _external_target(token, current_root)
+                if target is None:
+                    continue
+                if _is_hard_denied(target):
+                    return (
+                        "command writes a path on the hard deny list (credentials / system files)"
+                    )
+                reason = classify_self_path(target, session_id, "write")
+                if reason is not None:
+                    return reason
+            # 2. Bare path tokens (``.models``, ``src/data/auth.db``) that carry no
+            #    leading slash / dot-slash and therefore miss the regex below.
+            #    A relative token needs a real project root: without one the old
+            #    fallback resolved it against ROOT_DIR (the packaged app's own
+            #    install tree), which turned harmless inline code into "Sherry's own
+            #    source" (2026-11-30). Without a root only the hard floor applies.
+            for token in _bare_path_tokens(segment):
+                target = _external_target(
+                    token, current_root if current_root is not None else ROOT_DIR
+                )
+                if target is None:
+                    continue
+                if _is_hard_denied(target):
+                    return "command names a path on the hard deny list (credentials / system files)"
+                if current_root is None:
+                    continue
+                reason = classify_self_path(target, session_id, "read")
+                if reason is not None:
+                    return reason
+            # 3. Path-looking tokens: the system floor first, then the read policy.
+            for match in _COMMAND_PATH_RE.finditer(segment):
+                value = match.group("path").rstrip("\"',;|&")
+                if not value or "://" in value:
+                    continue
+                target = _external_target(value, current_root)
+                if target is None:
+                    continue
+                if _is_hard_denied(target):
+                    return "command names a path on the hard deny list (credentials / system files)"
+                reason = classify_self_path(target, session_id, "read")
+                if reason is not None:
+                    return reason
     return None
 
 
