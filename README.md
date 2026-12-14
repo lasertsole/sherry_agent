@@ -8,7 +8,7 @@
 
 Sherry is not a one-off chatbot. She keeps a consistent character across conversations, remembers what matters to you, and can act on your computer when a task needs more than a reply.
 
-The default character, **Sherry (Tachibana Sherry)**, is a self-proclaimed girl detective: cheerful and energetic on the outside, calm and sharp at the core. You can keep her as she is, rewrite her persona, or create your own character with the **Presets & Role** panel.
+The default character, **Sherry (Tachibana Sherry)**, is cheerful and energetic on the outside, calm and sharp at the core. You can keep her as she is, rewrite her persona, or create your own character with the **Presets & Role** panel.
 
 The app runs on your machine. Conversations, memory and settings stay in your local app-data directory; only the model and web services you configure are contacted over the network.
 
