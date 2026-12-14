@@ -50,10 +50,14 @@ from agent.tools.pub_base.env_scrub import scrub_env
 from agent.tools.pub_base.process_reap import kill_process_tree
 from agent.tools.pub_base.stdout_fd import discard_stdout_tmp, open_stdout_tmp
 from agent.tools.pub_base.sandbox import (
+    NetworkPolicy,
     SandboxPolicy,
     get_backend,
+    protected_subpaths_for,
+    read_network_policy,
     read_policy,
     with_own_session_root,
+    wrap_backend,
 )
 from agent.tools.pub_base.sandbox_guard import SandboxGuardMixin
 from agent.tools.pub_base.schema_utils import class_or_instance_schema
@@ -229,7 +233,22 @@ def _run_with_timeout(
                 # same root the cwd came from), falling back to the process root
                 # when no session is in scope.
                 roots = writable_roots or [Path(cwd or ROOT_DIR)]
-                argv, env = backend.wrap(argv, env, roots)
+                try:
+                    read_only = protected_subpaths_for(roots[0])
+                    network_policy = read_network_policy()
+                except ValueError as exc:
+                    return f"Error: {exc}", False
+                effective_network = (
+                    None if network_policy is NetworkPolicy.INHERIT else network_policy
+                )
+                argv, env = wrap_backend(
+                    backend,
+                    argv,
+                    env,
+                    roots,
+                    read_only_subpaths=read_only,
+                    network_policy=effective_network,
+                )
                 ran_sandboxed = True
             else:
                 logger.info(

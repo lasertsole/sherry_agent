@@ -756,3 +756,53 @@ class TestEmitImage:
         assert isinstance(content, list)
         assert content[0]["text"].startswith("wired")
         assert content[1]["type"] == "image_url"
+
+
+def test_wrap_receives_protected_subpaths_and_network_policy(monkeypatch, tmp_path):
+    from agent.tools.pub_base.sandbox import NetworkPolicy
+
+    project = tmp_path / "proj"
+    (project / ".git" / "hooks").mkdir(parents=True)
+    (project / ".git" / "config").write_text("[core]\n", encoding="utf-8")
+    (project / ".sherry").mkdir()
+    calls = _install_fake_popen(monkeypatch)
+
+    class _RichBackend(_FakeBackend):
+        def __init__(self) -> None:
+            super().__init__()
+            self.last: dict[str, Any] = {}
+
+        def wrap(
+            self,
+            cmd,
+            env,
+            writable_roots=None,
+            *,
+            allow_network=False,
+            read_only_subpaths=(),
+            network_policy=None,
+        ):
+            self.last = {
+                "read_only_subpaths": tuple(read_only_subpaths),
+                "network_policy": network_policy,
+            }
+            return super().wrap(cmd, env, writable_roots)
+
+    backend = _RichBackend()
+    monkeypatch.setattr(python_repl, "get_backend", lambda policy: backend)
+    _set_policy(monkeypatch, SandboxPolicy.AUTO)
+    monkeypatch.setenv("SANDBOX_NETWORK", "deny")
+
+    result, ran_sandboxed = python_repl._run_with_timeout(
+        "print(1)", 5, sandbox=True, writable_roots=[project]
+    )
+
+    assert ran_sandboxed is True
+    assert result == "2\n"
+    assert len(calls) == 1
+    assert backend.last["network_policy"] is NetworkPolicy.DENY
+    assert set(backend.last["read_only_subpaths"]) == {
+        (project / ".git" / "hooks").resolve(),
+        (project / ".git" / "config").resolve(),
+        (project / ".sherry").resolve(),
+    }

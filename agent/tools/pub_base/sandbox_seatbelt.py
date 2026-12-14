@@ -12,7 +12,11 @@ from collections.abc import Sequence
 import os
 import shutil
 
-from agent.tools.pub_base.sandbox import SandboxBackend, _sensitive_read_paths
+from agent.tools.pub_base.sandbox import (
+    NetworkPolicy,
+    SandboxBackend,
+    _sensitive_read_paths,
+)
 from .sandbox import normalize_writable_roots
 
 #: ``.env`` / ``.env.*`` basenames, denied at any depth via an sbpl regex
@@ -88,6 +92,7 @@ class SeatbeltBackend(SandboxBackend):
     """
 
     _probe_result: bool | None = None
+    supports_read_only_subpaths = True
 
     def probe(self) -> bool:
         cls = type(self)
@@ -96,7 +101,12 @@ class SeatbeltBackend(SandboxBackend):
         return cls._probe_result
 
     @staticmethod
-    def _build_profile(writable_roots: Sequence[Path]) -> str:
+    def _build_profile(
+        writable_roots: Sequence[Path],
+        read_only_subpaths: Sequence[Path] = (),
+        *,
+        deny_network: bool = False,
+    ) -> str:
         """Build the sbpl profile string.
 
         Order is load-bearing: ``(deny file-write*)`` under ``(allow default)``
@@ -122,6 +132,15 @@ class SeatbeltBackend(SandboxBackend):
             '(allow file-write* (literal "/dev/null"))',
             '(allow file-write* (literal "/dev/tty"))',
         ]
+        # These rules must come AFTER the allow file-write* rules: SBPL is
+        # last-match-wins in this profile shape, so a later deny removes write
+        # access inside an otherwise-writable root.
+        if deny_network:
+            lines.append("(deny network*)")
+        lines += [
+            f"(deny file-write* (subpath {json.dumps(str(Path(path)))}))"
+            for path in read_only_subpaths
+        ]
         return "\n".join(lines)
 
     def wrap(
@@ -131,13 +150,21 @@ class SeatbeltBackend(SandboxBackend):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str], dict]:
         """Wrap cmd into a sandbox-exec invocation over the caller's roots.
 
         Only the caller's roots (plus TEMP_DIR) are re-opened for writing; the
         whole profile is "allow everything except file writes", so the write
-        surface IS the sandbox. ``allow_network`` is accepted for the shared
-        backend contract; this profile never restricted the network.
+        surface IS the sandbox. ``read_only_subpaths`` append deny rules after
+        the write allows. ``allow_network`` is accepted for the shared backend
+        contract and ignored; only an explicit ``network_policy=DENY`` adds
+        ``(deny network*)`` (inherit keeps the historical unrestricted network).
         """
-        profile = self._build_profile(writable_roots)
+        profile = self._build_profile(
+            writable_roots,
+            read_only_subpaths,
+            deny_network=network_policy is NetworkPolicy.DENY,
+        )
         return ["sandbox-exec", "-p", profile, "--", *cmd], env

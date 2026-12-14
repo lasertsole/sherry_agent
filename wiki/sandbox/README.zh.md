@@ -129,6 +129,28 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 向两个操作系统后端的读遮蔽清单追加路径（[隔离 §2](isolation/README.zh.md#2-操作系统原生沙箱后端l2) 中的默认清单始终包含）。该变量在每次 `wrap()` 调用时读取。
 
+### `SANDBOX_NETWORK`
+
+```bash
+# .env 或 shell 环境（terminal/python_repl 每次沙箱调用时读取）
+SANDBOX_NETWORK=inherit   # inherit | deny | allow（默认 inherit）
+```
+
+- `inherit`（默认）：保持各后端既有行为——bwrap 断网（`--unshare-all` 不传 `--share-net`），Seatbelt/Landlock 保持宿主网络，Windows 跟随 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`。
+- `deny`：bwrap 保持私有网络命名空间（不加 `--share-net`）；Seatbelt 追加 `(deny network*)`；Windows 对 AppContainer 强制 `block_network=true`；Landlock 没有网络钩子，只记一次 warning 并保持宿主网络（明确的能力限制）。
+- `allow`：bwrap 加 `--share-net`；Seatbelt 不变；Windows 保留 `internetClient`；Landlock 不变。
+- PTC（`execute_code`）为 loopback RPC 桥保持 `allow_network=True`，不受此开关影响。
+- 沙箱内网络命令失败（`curl`/`wget`/git-remote 非零退出）且策略为 `deny` 时，错误文本末尾追加 `network disabled by SANDBOX_NETWORK=deny`。
+
+### `SANDBOX_PROTECTED_SUBPATHS`
+
+```bash
+# 可选的额外项目相对路径（os.pathsep 分隔；默认路径始终受保护）
+SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
+```
+
+每个可写根内保持只读的路径：`.git/hooks`、`.git/config`、`.sherry`（整个 `.git` 不设只读，`git add` / `git commit` 仍可正常工作）。env 条目**追加**到默认列表，必须为相对路径、不含 `..`、解析后仍在项目根内（非法条目抛 `ValueError`）。bwrap 用更晚的 `--ro-bind` 覆盖挂载；Seatbelt 在可写 allow 规则之后追加 `(deny file-write* (subpath ...))`。Landlock（allowlist）与 Windows 后端无法从已授权根内扣除子路径：记一次 warning 并声明 `supports_read_only_subpaths = False`。terminal、python_repl 与 PTC 都会按各自项目根传入这些路径。
+
 ### Windows 沙箱上限（`SHERRY_WIN_SANDBOX_*`）
 
 ```bash

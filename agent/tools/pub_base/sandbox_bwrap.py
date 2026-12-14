@@ -35,6 +35,7 @@ from config.features import TOOLS_TIMEOUTS
 # below comes from the same module), so the old "local ABC shape if the import
 # fails" fallback was unreachable and is gone.
 from agent.tools.pub_base.sandbox import (  # noqa: E402
+    NetworkPolicy,
     SandboxBackend,
     _sensitive_read_paths,
     normalize_writable_roots,
@@ -188,6 +189,7 @@ class BwrapBackend(SandboxBackend):
     """Linux bubblewrap backend. bwrap does not accept an env dict; env vars are injected via --setenv."""
 
     _probe_cache: bool | None = None  # Class-level cache: probe only once per process lifetime
+    supports_read_only_subpaths = True
 
     def probe(self) -> bool:
         """Smoke-test bwrap availability; exceptions / non-zero return codes / timeouts all yield False, result cached at class level."""
@@ -214,19 +216,27 @@ class BwrapBackend(SandboxBackend):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str], dict]:
         """Wrap cmd into a bwrap argv; the env allowlist is injected via --setenv.
 
         The ONLY writable mounts are the caller's roots (plus TEMP_DIR, added by
         ``normalize_writable_roots``): everything else stays read-only under the
         ``--ro-bind / /`` base mount, so a command cannot write outside the
-        session's project directory.
+        session's project directory. ``read_only_subpaths`` re-mounts protected
+        paths inside a writable root read-only via a later ``--ro-bind``.
 
         ``allow_network=True`` adds ``--share-net`` beside ``--unshare-all``:
         PTC's child must reach the parent's loopback RPC listener, which a
         private network namespace makes unreachable. The write/read sandbox is
-        unchanged.
+        unchanged. An explicit ``network_policy`` (ALLOW/DENY) overrides the
+        ``allow_network`` default; INHERIT/None keeps the legacy behavior.
         """
+        if network_policy is NetworkPolicy.ALLOW:
+            allow_network = True
+        elif network_policy is NetworkPolicy.DENY:
+            allow_network = False
         argv: list[str] = [
             "bwrap",
             *_read_base_args(),
@@ -234,6 +244,8 @@ class BwrapBackend(SandboxBackend):
         for path in _writable_paths(writable_roots):
             argv += ["--bind", path, path]
         argv += _read_shield_args()
+        for sub in _read_only_args(read_only_subpaths):
+            argv += ["--ro-bind", sub, sub]
         argv += [
             "--tmpfs",
             "/tmp",
@@ -251,6 +263,22 @@ class BwrapBackend(SandboxBackend):
             argv += ["--setenv", key, str(value)]
         argv += ["--", *cmd]
         return argv, env
+
+
+def _read_only_args(paths: Sequence[Path]) -> list[str]:
+    """Resolved existing protected subpaths, deduplicated (bwrap needs sources)."""
+    out: list[str] = []
+    for path in paths:
+        try:
+            resolved = Path(path).resolve()
+        except (OSError, RuntimeError):
+            resolved = Path(path)
+        if not resolved.exists():
+            continue
+        text = str(resolved)
+        if text not in out:
+            out.append(text)
+    return out
 
 
 def _writable_paths(writable_roots: Sequence[Path]) -> list[str]:

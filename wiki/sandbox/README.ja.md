@@ -128,6 +128,28 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 両 OS バックエンドのリードシールドリストにパスを追加します([分離 §2](isolation/README.ja.md#2-os-ネイティブサンドボックスバックエンド-l2) の既定リストは常に含まれます)。この変数は `wrap()` 呼び出しごとに読み込まれます。
 
+### `SANDBOX_NETWORK`
+
+```bash
+# .env またはシェル環境（terminal/python_repl の各サンドボックス呼び出しで読込）
+SANDBOX_NETWORK=inherit   # inherit | deny | allow（既定: inherit）
+```
+
+- `inherit`（既定）：各バックエンドの従来動作を維持 — bwrap はネットワーク遮断（`--unshare-all` かつ `--share-net` なし）、Seatbelt/Landlock はホストネットワークのまま、Windows は `SHERRY_WIN_SANDBOX_BLOCK_NETWORK` に従う。
+- `deny`：bwrap はプライベートネットワーク名前空間を維持（`--share-net` なし）；Seatbelt は `(deny network*)` を追加；Windows は AppContainer に `block_network=true` を強制；Landlock はネットワークフックがないため一度だけ警告を出し、ホストネットワークのままにします（明示的な能力制限）。
+- `allow`：bwrap は `--share-net` を追加；Seatbelt は不変；Windows は `internetClient` を維持；Landlock は不変。
+- PTC（`execute_code`）は loopback RPC ブリッジのため `allow_network=True` を維持し、このスイッチの対象外です。
+- サンドボックス内のネットワークコマンドが失敗し（`curl`/`wget`/git-remote の非ゼロ終了）、ポリシーが `deny` のとき、エラーテキスト末尾に `network disabled by SANDBOX_NETWORK=deny` を追加します。
+
+### `SANDBOX_PROTECTED_SUBPATHS`
+
+```bash
+# 追加のプロジェクト相対パス（os.pathsep 区切り；既定パスは常に保護）
+SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
+```
+
+各書き込みルート内で読み取り専用に保つパス：`.git/hooks`、`.git/config`、`.sherry`（`.git` 全体は書き込み可能のままで、`git add` / `git commit` は引き続き動作します）。env 項目は既定リストに**追加**され、相対パスで `..` を含まず、解決後もプロジェクトルート内である必要があります（不正な項目は `ValueError`）。bwrap は後続の `--ro-bind` で再マウントし、Seatbelt は書き込み許可ルールの後に `(deny file-write* (subpath ...))` を追加します。Landlock（allowlist）と Windows バックエンドは許可済みルートから子パスを差し引けないため、一度だけ警告を出し `supports_read_only_subpaths = False` を宣告します。terminal、python_repl、PTC がそれぞれのプロジェクトルートを基準に渡します。
+
 ### Windows サンドボックスの上限(`SHERRY_WIN_SANDBOX_*`)
 
 ```bash

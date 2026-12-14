@@ -47,9 +47,16 @@ from loguru import logger
 
 from config.features import TOOLS_TIMEOUTS
 
-from agent.tools.pub_base.sandbox import SandboxBackend, normalize_writable_roots
+from agent.tools.pub_base.sandbox import (
+    NetworkPolicy,
+    SandboxBackend,
+    normalize_writable_roots,
+)
 
 __all__ = ["LandlockBackend"]
+
+_WARNED_READ_ONLY_SUBPATHS = False
+_WARNED_NETWORK_DENY = False
 
 #: landlock syscall numbers. x86_64 and aarch64 share the same table entries;
 #: other machines are unsupported (the probe answers False).
@@ -272,6 +279,7 @@ class LandlockBackend(SandboxBackend):
     # it reports "usable" and fail-closes every call with exit 126. Cached at
     # class level like the bwrap probe.
     _probe_cache: bool | None = None
+    supports_read_only_subpaths = False
 
     def probe(self) -> bool:
         """True only when a real command runs under the landlock launcher."""
@@ -303,13 +311,31 @@ class LandlockBackend(SandboxBackend):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str], dict]:
         """Wrap *cmd* in the landlock launcher (see the module docstring).
 
         ``allow_network`` is accepted for the shared contract and ignored:
-        landlock (ABI ≤ 3) has no network hook, so the host network namespace
-        is kept — the filesystem rules still apply.
+        the landlock backend (ABI ≤ 3 handled here) has no network hook, so the
+        host network namespace is kept. It also cannot subtract a read-only
+        path from an allowed writable root; both unsupported requests log one
+        warning and continue (the caller's capability flag says False).
         """
+        global _WARNED_READ_ONLY_SUBPATHS, _WARNED_NETWORK_DENY
+        if read_only_subpaths and not _WARNED_READ_ONLY_SUBPATHS:
+            _WARNED_READ_ONLY_SUBPATHS = True
+            logger.warning(
+                "landlock: read-only subpaths are not supported by the allowlist backend "
+                "({} requested); files inside writable roots stay writable",
+                [str(p) for p in read_only_subpaths],
+            )
+        if network_policy is NetworkPolicy.DENY and not _WARNED_NETWORK_DENY:
+            _WARNED_NETWORK_DENY = True
+            logger.warning(
+                "landlock: SANDBOX_NETWORK=deny is not supported by the landlock backend; "
+                "keeping the host network namespace"
+            )
         roots = normalize_writable_roots(writable_roots)
         abi = _probe_abi()
         if abi < 1:

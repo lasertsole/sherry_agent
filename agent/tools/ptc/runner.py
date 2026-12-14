@@ -42,7 +42,13 @@ from config.path import ROOT_DIR, TEMP_DIR
 from agent.tools.pub_base.env_scrub import scrub_env
 from agent.tools.pub_base.process_reap import kill_process_tree, reap_process
 from agent.tools.pub_base.safe_exec import validate_restricted_code
-from agent.tools.pub_base.sandbox import SandboxPolicy, get_backend, read_policy
+from agent.tools.pub_base.sandbox import (
+    SandboxPolicy,
+    get_backend,
+    protected_subpaths_for,
+    read_policy,
+    wrap_backend,
+)
 from agent.tools.pub_base.stdout_fd import discard_stdout_tmp, open_stdout_tmp
 
 from .builtins import render_allowed_modules, render_restricted_builtins
@@ -113,7 +119,19 @@ def _resolve_sandboxed_argv(
             "unsandboxed; install bubblewrap (Linux) / use macOS Seatbelt, or set "
             "SANDBOX_POLICY=off as a deliberate operator choice."
         )
-    return backend.wrap(argv, env, writable_roots, allow_network=allow_network)
+    try:
+        root = writable_roots[0] if writable_roots else Path(ROOT_DIR)
+        read_only = protected_subpaths_for(root)
+    except ValueError as exc:
+        raise PtcSandboxUnavailableError(str(exc)) from exc
+    return wrap_backend(
+        backend,
+        argv,
+        env,
+        writable_roots,
+        allow_network=allow_network,
+        read_only_subpaths=read_only,
+    )
 
 
 _SCRIPT_TEMPLATE = """\

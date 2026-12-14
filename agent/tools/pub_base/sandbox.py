@@ -47,13 +47,18 @@ Notes:
   so runtime changes and test monkeypatching take effect immediately.
 """
 
+from __future__ import annotations
+
+
 import importlib
+import inspect
 import os
 import platform
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
 from enum import Enum
 from pathlib import Path
+from typing import Any
 
 from loguru import logger
 
@@ -61,9 +66,15 @@ from config.path import SESSIONS_DIR, TEMP_DIR, is_safe_session_segment
 
 __all__ = [
     "SandboxPolicy",
+    "NetworkPolicy",
     "SandboxBackend",
+    "DEFAULT_PROTECTED_SUBPATHS",
     "parse_policy",
     "read_policy",
+    "parse_network_policy",
+    "read_network_policy",
+    "protected_subpaths_for",
+    "wrap_backend",
     "register_sandbox_backend",
     "get_backend",
     "sandbox_degraded",
@@ -147,8 +158,142 @@ def read_policy() -> SandboxPolicy:
     return parse_policy(os.getenv("SANDBOX_POLICY", "auto"))
 
 
+class NetworkPolicy(Enum):
+    """Three-state ``SANDBOX_NETWORK`` configuration."""
+
+    INHERIT = "inherit"  # preserve each backend's current default
+    DENY = "deny"  # best-effort network isolation
+    ALLOW = "allow"  # keep the host network namespace
+
+
+def parse_network_policy(raw: str | None) -> NetworkPolicy:
+    """Parse ``SANDBOX_NETWORK`` strictly; ``None`` -> INHERIT."""
+    if raw is None:
+        return NetworkPolicy.INHERIT
+    normalized = raw.strip().lower()
+    if normalized == "inherit":
+        return NetworkPolicy.INHERIT
+    if normalized == "deny":
+        return NetworkPolicy.DENY
+    if normalized == "allow":
+        return NetworkPolicy.ALLOW
+    raise ValueError(
+        f"Invalid SANDBOX_NETWORK value {raw!r}: expected one of 'inherit', 'deny', 'allow'"
+    )
+
+
+def read_network_policy() -> NetworkPolicy:
+    """Read ``SANDBOX_NETWORK`` on every call (env is the source of truth)."""
+    return parse_network_policy(os.getenv("SANDBOX_NETWORK"))
+
+
+#: Project-relative paths inside a writable root that stay read-only in the
+#: sandbox (privilege-escalation vectors: git hooks/config, Sherry project config).
+#: The whole ``.git`` is deliberately NOT protected — git add/commit/checkout
+#: need to write index/objects/refs.
+DEFAULT_PROTECTED_SUBPATHS: tuple[str, ...] = (".git/hooks", ".git/config", ".sherry")
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
+def protected_subpaths_for(root: Path, *, strict: bool = False) -> list[Path]:
+    """Resolve the read-only subpaths under *root*.
+
+    Defaults are always protected; ``SANDBOX_PROTECTED_SUBPATHS`` adds extra
+    project-relative entries (``os.pathsep``-separated). Entries must be
+    relative and contain no ``..`` component; an absolute, escaping, or
+    traversal env entry raises ``ValueError`` (fail loudly on a bad safety
+    setting). Missing paths are skipped unless ``strict=True`` (tests that
+    assert the resolved shape without creating files use strict mode).
+    """
+    try:
+        base = Path(root).resolve()
+    except (OSError, RuntimeError):
+        base = Path(root).absolute()
+    env_entries = [
+        entry.strip()
+        for entry in os.getenv("SANDBOX_PROTECTED_SUBPATHS", "").split(os.pathsep)
+        if entry.strip()
+    ]
+    entries = [*DEFAULT_PROTECTED_SUBPATHS, *env_entries]
+    out: list[Path] = []
+    for entry in entries:
+        candidate_rel = Path(entry)
+        is_env = entry in env_entries
+        if candidate_rel.is_absolute() or ".." in candidate_rel.parts:
+            if is_env:
+                raise ValueError(
+                    "SANDBOX_PROTECTED_SUBPATHS entries must be relative paths without '..': "
+                    f"{entry!r}"
+                )
+            logger.warning("ignoring unsafe default protected subpath {!r}", entry)
+            continue
+        candidate = base / candidate_rel
+        try:
+            resolved = candidate.resolve()
+        except (OSError, RuntimeError):
+            resolved = candidate
+        if not _is_within(resolved, base):
+            if is_env:
+                raise ValueError(
+                    f"SANDBOX_PROTECTED_SUBPATHS entry escapes the project root: {entry!r}"
+                )
+            logger.warning("ignoring protected subpath escaping project root: {!r}", entry)
+            continue
+        if not strict and not resolved.exists():
+            continue
+        if resolved not in out:
+            out.append(resolved)
+    return out
+
+
+def wrap_backend(
+    backend: SandboxBackend,
+    cmd: list[str],
+    env: dict,
+    writable_roots: Sequence[Path],
+    *,
+    read_only_subpaths: Sequence[Path] = (),
+    network_policy: NetworkPolicy | None = None,
+    allow_network: bool = False,
+) -> tuple[list[str], dict]:
+    """Call ``backend.wrap`` with the new options when the backend accepts them.
+
+    Keeps older/test backends whose ``wrap`` only accepts the legacy
+    ``allow_network`` keyword working unchanged; real backends implement the
+    full contract.
+    """
+    kwargs: dict[str, Any] = {}
+    if read_only_subpaths:
+        kwargs["read_only_subpaths"] = tuple(read_only_subpaths)
+    if network_policy is not None:
+        kwargs["network_policy"] = network_policy
+    if allow_network:
+        kwargs["allow_network"] = True
+    if not kwargs:
+        return backend.wrap(cmd, env, writable_roots)
+    try:
+        params = inspect.signature(backend.wrap).parameters
+        accepts_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        if not accepts_var_kw:
+            kwargs = {k: v for k, v in kwargs.items() if k in params}
+    except (TypeError, ValueError):
+        kwargs = {}
+    return backend.wrap(cmd, env, writable_roots, **kwargs)
+
+
 class SandboxBackend(ABC):
     """Contract for OS-native sandbox backends (bwrap / seatbelt / Windows)."""
+
+    #: Whether the backend can enforce ``read_only_subpaths``. Landlock
+    #: (allowlist) and the Windows backend currently cannot.
+    supports_read_only_subpaths: bool = False
 
     @abstractmethod
     def probe(self) -> bool:
@@ -167,6 +312,8 @@ class SandboxBackend(ABC):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str], dict]:
         """Wrap a command argv + environment for sandboxed execution.
 
@@ -183,6 +330,11 @@ class SandboxBackend(ABC):
         ``allow_network`` keeps the host network namespace for callers that
         must reach a parent-owned loopback socket (PTC's RPC bridge). It is
         opt-in and false by default; the write/read sandbox still applies.
+        ``network_policy`` (``SANDBOX_NETWORK`` explicit allow/deny) overrides
+        the backend default when supplied; ``None``/inherit keeps today's
+        behavior. ``read_only_subpaths`` are absolute paths that stay read-only
+        even inside a writable root (backends that cannot subtract from an
+        allowed root advertise ``supports_read_only_subpaths = False`` and warn).
 
         Returns the (wrapped argv, scrubbed env) tuple to be exec'd directly
         (list form, no shell).

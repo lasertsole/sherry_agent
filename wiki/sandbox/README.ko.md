@@ -128,6 +128,28 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 두 OS 백엔드의 리드 실드 목록에 경로를 추가합니다([격리 §2](isolation/README.ko.md#2-os-네이티브-샌드박스-백엔드-l2)의 기본 목록은 항상 포함). 이 변수는 `wrap()` 호출마다 읽힙니다.
 
+### `SANDBOX_NETWORK`
+
+```bash
+# .env 또는 셸 환경(terminal/python_repl의 각 샌드박스 호출에서 읽음)
+SANDBOX_NETWORK=inherit   # inherit | deny | allow(기본값: inherit)
+```
+
+- `inherit`(기본값): 각 백엔드의 기존 동작 유지 — bwrap은 네트워크 차단(`--unshare-all`, `--share-net` 없음), Seatbelt/Landlock은 호스트 네트워크 유지, Windows는 `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`를 따름.
+- `deny`: bwrap은 사설 네트워크 네임스페이스 유지(`--share-net` 없음); Seatbelt는 `(deny network*)` 추가; Windows는 AppContainer에 `block_network=true` 강제; Landlock은 네트워크 훅이 없으므로 경고 한 번 후 호스트 네트워크 유지(명시적 능력 한계).
+- `allow`: bwrap은 `--share-net` 추가; Seatbelt는 그대로; Windows는 `internetClient` 유지; Landlock은 그대로.
+- PTC(`execute_code`)는 loopback RPC 브리지를 위해 `allow_network=True`를 유지하며 이 스위치의 적용을 받지 않습니다.
+- 샌드박스 내 네트워크 명령이 실패하고(`curl`/`wget`/git-remote 비정상 종료) 정책이 `deny`이면 오류 텍스트 끝에 `network disabled by SANDBOX_NETWORK=deny`를 덧붙입니다.
+
+### `SANDBOX_PROTECTED_SUBPATHS`
+
+```bash
+# 추가 프로젝트 상대 경로(os.pathsep 구분; 기본 경로는 항상 보호)
+SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
+```
+
+각 쓰기 루트 안에서 읽기 전용으로 유지하는 경로: `.git/hooks`, `.git/config`, `.sherry`(`.git` 전체는 쓰기 가능한 채로 두어 `git add` / `git commit`이 계속 동작). env 항목은 기본 목록에 **추가**되며, 상대 경로이고 `..`를 포함하지 않으며 해석 후 프로젝트 루트 안이어야 합니다(잘못된 항목은 `ValueError`). bwrap은 뒤따르는 `--ro-bind`로 다시 마운트하고 Seatbelt는 쓰기 허용 규칙 뒤에 `(deny file-write* (subpath ...))`를 추가합니다. Landlock(allowlist)과 Windows 백엔드는 허용된 루트에서 하위 경로를 빼낼 수 없어 경고를 한 번 기록하고 `supports_read_only_subpaths = False`를 표시합니다. terminal, python_repl, PTC가 각자의 프로젝트 루트 기준으로 전달합니다.
+
 ### Windows 샌드박스 상한(`SHERRY_WIN_SANDBOX_*`)
 
 ```bash

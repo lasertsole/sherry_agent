@@ -50,7 +50,7 @@ from typing import Any
 
 from loguru import logger
 
-from .sandbox import SandboxBackend, normalize_writable_roots
+from .sandbox import NetworkPolicy, SandboxBackend, normalize_writable_roots
 from .shell_resolver import resolve_windows_bash
 
 __all__ = [
@@ -75,6 +75,7 @@ _DISABLE_MAX_PRIVILEGE = 0x0001
 
 #: One-shot warnings for a requested-but-unavailable capability.
 _WARNED_NETWORK_BLOCK = False
+_WARNED_READ_ONLY_SUBPATHS = False
 
 
 @dataclass(frozen=True)
@@ -1048,6 +1049,8 @@ sys.exit(int(exit_code.value))
 class WinSandboxBackend(SandboxBackend):
     """Windows backend: an AppContainer + restricted-token + Job-Object launcher."""
 
+    supports_read_only_subpaths = False
+
     def __init__(self) -> None:
         self._probe_cache: bool | None = None
 
@@ -1113,8 +1116,25 @@ class WinSandboxBackend(SandboxBackend):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: NetworkPolicy | None = None,
     ) -> tuple[list[str], dict]:
-        """Return the launcher command; the launcher applies the isolation."""
+        """Return the launcher command; the launcher applies the isolation.
+
+        Read-only subpaths are not enforced by the Windows AppContainer backend
+        yet: a non-empty request logs one warning and continues (capability
+        flag ``supports_read_only_subpaths = False``). ``network_policy``
+        (NetworkPolicy.ALLOW/DENY) overrides the legacy ``allow_network`` and
+        ``SHERRY_WIN_SANDBOX_BLOCK_NETWORK`` behavior when explicitly supplied.
+        """
+        global _WARNED_READ_ONLY_SUBPATHS
+        if read_only_subpaths and not _WARNED_READ_ONLY_SUBPATHS:
+            _WARNED_READ_ONLY_SUBPATHS = True
+            logger.warning(
+                "Windows sandbox: read-only subpaths are not enforced by this backend yet "
+                "({} requested); continuing without subpath protection",
+                [str(p) for p in read_only_subpaths],
+            )
         roots = normalize_writable_roots(writable_roots)
         config = read_win_config()
         # PTC (execute_code) passes allow_network=True because its child must
@@ -1123,7 +1143,13 @@ class WinSandboxBackend(SandboxBackend):
         # internetClient capability, while file/read confinement is unchanged.
         # Documented in wiki/sandbox + wiki/sandbox/isolation; the override is
         # locked by test_allow_network_suppresses_the_block_request.
-        block_network = config.block_network and not allow_network
+        policy_value = getattr(network_policy, "value", None)
+        if policy_value == "allow":
+            block_network = False
+        elif policy_value == "deny":
+            block_network = True
+        else:
+            block_network = config.block_network and not allow_network
         payload = _launcher_payload(cmd, roots, config, block_network=block_network)
         # The AppContainer child cannot write the user's %TEMP%; point the
         # command's temp at a granted root so tools that need scratch space

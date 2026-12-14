@@ -33,10 +33,14 @@ from agent.tools.pub_base.env_scrub import scrub_env, strip_proxy_env
 from agent.tools.pub_base.evidence_recorder import record_verification_evidence
 from agent.tools.pub_base.process_reap import akill_process_tree, kill_process_tree
 from agent.tools.pub_base.sandbox import (
+    NetworkPolicy,
     SandboxPolicy,
     get_backend,
+    protected_subpaths_for,
+    read_network_policy,
     read_policy,
     with_own_session_root,
+    wrap_backend,
 )
 from agent.tools.pub_base.sandbox_guard import SandboxGuardMixin
 from agent.tools.pub_base.schema_utils import class_or_instance_schema
@@ -105,6 +109,19 @@ def _error_detail(exc: BaseException) -> str:
     """
     detail = str(exc).strip()
     return detail or f"{type(exc).__name__} (no message)"
+
+
+def _with_network_deny_hint(output: str, *, sandboxed: bool) -> str:
+    """Append the SANDBOX_NETWORK=deny explanation to a sandboxed network failure."""
+    if not sandboxed:
+        return output
+    try:
+        if read_network_policy() is NetworkPolicy.DENY:
+            hint = "network disabled by SANDBOX_NETWORK=deny"
+            return output if hint in output else f"{output}\n{hint}"
+    except Exception:  # noqa: BLE001 - hint is advisory only
+        logger.debug("terminal: network policy hint lookup failed", exc_info=True)
+    return output
 
 
 def _child_env(session_id: str) -> dict[str, str]:
@@ -587,6 +604,10 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         silent). REQUIRED + unavailable raises RuntimeError inside
         get_backend, wrapped here into a ToolException so
         handle_tool_error=True surfaces it as a tool error.
+
+        The first writable root is the session's project directory: protected
+        subpaths (``.git/hooks``, ``.git/config``, ``.sherry`` + env additions)
+        and the optional ``SANDBOX_NETWORK`` policy are resolved against it.
         """
         policy = read_policy()
         if policy is SandboxPolicy.OFF:
@@ -602,11 +623,25 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
                 "(HITL-gated when an operator is in scope)"
             )
             return None, env
+        project_root = writable_roots[0] if writable_roots else Path(ROOT_DIR)
+        try:
+            read_only = protected_subpaths_for(project_root)
+            network_policy = read_network_policy()
+        except ValueError as exc:
+            raise ToolException(str(exc)) from exc
+        effective_network = None if network_policy is NetworkPolicy.INHERIT else network_policy
         # List-exec form for the sandbox: the backend owns the shell choice,
         # because Windows' AppContainer cannot host Git Bash (MSYS2 needs
         # global named objects) — it answers cmd.exe while a POSIX host gets
         # /bin/sh. Both are semantically identical to shell=True on that host.
-        return backend.wrap(backend.sandbox_shell(cmd_str), env, writable_roots)
+        return wrap_backend(
+            backend,
+            backend.sandbox_shell(cmd_str),
+            env,
+            writable_roots,
+            read_only_subpaths=read_only,
+            network_policy=effective_network,
+        )
 
     # ── Sync execution paths ────────────────────────────────────────────────
 
@@ -621,6 +656,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         session_id: str = "",
         timeout: int = TERMINAL_TIMEOUT,
         command_text: str = "",
+        sandboxed: bool = False,
     ) -> str:
         """Single sync spawn point: Popen with explicit encoding + timeout.
 
@@ -698,7 +734,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             if returncode != 0:
                 output = f"Exit code {returncode}\n{output}"
                 if _is_network_failure(command_text or argv, returncode):
-                    raise ToolException(output)
+                    raise ToolException(_with_network_deny_hint(output, sandboxed=sandboxed))
                 return output
             return output
         except subprocess.TimeoutExpired:
@@ -781,6 +817,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             session_id=session_id,
             timeout=timeout,
             command_text=command_text,
+            sandboxed=True,
         )
 
     # ── Tool entry points ───────────────────────────────────────────────────
@@ -1202,7 +1239,7 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             if returncode != 0:
                 output = f"Exit code {returncode}\n{output}"
                 if _is_network_failure(cmd_str, returncode):
-                    raise ToolException(output)
+                    raise ToolException(_with_network_deny_hint(output, sandboxed=ran_sandboxed))
                 return self._record_verification(
                     cmd_str,
                     output,

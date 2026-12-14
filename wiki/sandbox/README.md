@@ -128,6 +128,28 @@ SHERRY_DENY_READ_PATHS="~/.kube:~/.config/gcloud"
 
 Adds paths to the read-shield list of both OS backends (the defaults from [Isolation §2](isolation/README.md#2-os-native-sandbox-backends-l2) are always included). The variable is read on every `wrap()` call.
 
+### `SANDBOX_NETWORK`
+
+```bash
+# .env or shell environment (read on every sandboxed terminal/python_repl call)
+SANDBOX_NETWORK=inherit   # inherit | deny | allow (default: inherit)
+```
+
+- `inherit` (default): preserves each backend's historical behavior — bwrap denies the network (`--unshare-all` without `--share-net`), Seatbelt and Landlock leave the host network reachable, Windows follows `SHERRY_WIN_SANDBOX_BLOCK_NETWORK`.
+- `deny`: bwrap keeps the private network namespace (no `--share-net`); Seatbelt appends `(deny network*)`; Windows forces `block_network=true` for the AppContainer; Landlock has no network hook and logs one warning while keeping the host network (capability limit, not silently enforced).
+- `allow`: bwrap adds `--share-net`; Seatbelt is unchanged; Windows keeps `internetClient`; Landlock is unchanged.
+- PTC (`execute_code`) keeps `allow_network=True` for its loopback RPC bridge and is not governed by this switch.
+- A failed sandboxed network command (`curl`/`wget`/git-remote, non-zero exit) gets `network disabled by SANDBOX_NETWORK=deny` appended to the error text when the policy is `deny`.
+
+### `SANDBOX_PROTECTED_SUBPATHS`
+
+```bash
+# optional extra project-relative paths (os.pathsep-separated; defaults always protected)
+SANDBOX_PROTECTED_SUBPATHS=".git/objects/info"
+```
+
+Inside each writable root the sandbox keeps these paths read-only: `.git/hooks`, `.git/config`, and `.sherry` (the whole `.git` stays writable so `git add` / `git commit` still work). Env entries are **appended** to the defaults and must be relative, contain no `..`, and resolve inside the project root (invalid entries raise `ValueError`). bwrap re-mounts them with a later `--ro-bind`; Seatbelt appends `(deny file-write* (subpath ...))` after the writable allows. Landlock (allowlist) and the Windows backend cannot subtract a path from an allowed root: they log one warning and advertise `supports_read_only_subpaths = False`. The protected paths are passed by terminal, python_repl and PTC against their project root.
+
 ### Windows sandbox limits (`SHERRY_WIN_SANDBOX_*`)
 
 ```bash
