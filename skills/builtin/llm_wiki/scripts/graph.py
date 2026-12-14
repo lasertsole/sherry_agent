@@ -28,9 +28,13 @@ from loguru import logger
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
 _core = importlib.util.module_from_spec(_core_spec)
-sys.modules.setdefault("wiki_core", _core)
-_core_spec.loader.exec_module(_core)
+_registered = sys.modules.setdefault("wiki_core", _core)
+if _registered is not _core:
+    _core = _registered
+else:
+    _core_spec.loader.exec_module(_core)
 get_wiki_path = _core.get_wiki_path
+is_code_wiki_tree = _core.is_code_wiki_tree
 
 SCHEMA: tuple[str, ...] = (
     """
@@ -117,7 +121,12 @@ def _connect(db_path: Path) -> sqlite3.Connection:
 def _iter_markdown(wiki_root: Path) -> list[Path]:
     files: list[Path] = []
     for dirpath, dirnames, filenames in os.walk(wiki_root):
-        dirnames[:] = sorted(d for d in dirnames if d not in _EXCLUDED_DIRS)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _EXCLUDED_DIRS
+            and not is_code_wiki_tree(Path(dirpath) / d, wiki_root=wiki_root)
+        )
         for filename in sorted(filenames):
             if filename.endswith(".md"):
                 files.append(Path(dirpath) / filename)

@@ -146,8 +146,9 @@ child agent assembly (spawn/core.py)
 
 同一份索引还驱动
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index`——一个确定性的
-零 LLM 导出（README / architecture / modules / class diagram）。`sequences.md`
-仍由 LLM 生成，因为运行时调用流不在 AST 里。索引缺失或语言不支持时返回
+零 LLM 的人类可读结构 wiki（README、目录图、按目录分组的模块、architecture、
+class diagram、getting-started，以及 index/log/SCHEMA/frontmatter）。
+`sequences.md` 仍由 LLM 生成，因为运行时调用流不在 AST 里。索引缺失或语言不支持时返回
 `{"fallback": true, "reason": ...}`，由技能的 LLM 流程接管。
 
 

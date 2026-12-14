@@ -5,16 +5,19 @@
 > `llm_wiki` スキルの設計資料：明示的グラフ、マルチモーダル ingest、グラフ
 > アルゴリズムのクエリが、markdown ナレッジベースを変えずにどう共存するか。
 
-情報源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query}.py`、
+情報源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`、
 `skills/builtin/llm_wiki/SKILL.md`、
 `config/features/infra_side/skills_tooling.py`。
 
 ## markdown が唯一の情報源
 
 wiki は相互リンクされた markdown ファイルの集合のままです。グラフは**派生**
-です：`scripts/graph.py` が `src/data/wiki/.wiki_graph.db`（破棄可能、markdown
+です：`scripts/graph.py` が `wikis/llm-wiki/.wiki_graph.db`（破棄可能、markdown
 から再構築）に `wiki_nodes`、`wiki_edges`、`wiki_graph_meta` の 3 テーブルを
-書きます。`save_source`、`search_wiki`、`init_wiki`、`lint_wiki` のシグネチャは
+書きます。既定のルートは `APP_HOME/wikis/llm-wiki/` で、`init_wiki()` は旧
+`src/data/wiki/` の内容を移行し、スキャンは `.codewiki-state.json` を持つ
+code_wiki ツリーを除外します。`scripts/maintenance.py` が決定的な索引再構築、
+ログローテーション、完全性・陳腐化ページ検査を提供します。`save_source`、`search_wiki`、`init_wiki`、`lint_wiki` のシグネチャは
 不変（L1）で、グラフは追加レイヤーです。
 
 | 辺の来源 | `edge_type` | confidence |

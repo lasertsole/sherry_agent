@@ -148,8 +148,10 @@ BFS です——A から出辺を正向、B から入辺を反向——`code_int
 
 同じ索引が
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index`（決定的・
-LLM 呼び出しゼロの README / architecture / modules / class diagram エクスポート）
-を支えます。`sequences.md` は AST に実行時フローが無いため LLM 生成のままです。
+LLM 呼び出しゼロの、人間が読める構造 wiki（README、ディレクトリ構成、
+ディレクトリ別モジュール、architecture、class diagram、getting-started、
+index/log/SCHEMA/frontmatter）を支えます。`sequences.md` は AST に実行時フローが
+無いため LLM 生成のままです。
 索引が無い場合や未対応言語では `{"fallback": true, "reason": ...}` を返し、
 スキルの LLM 手順に切り替わります。
 

@@ -28,6 +28,7 @@ _search = _load_module("wiki_search", "search.py")
 _ingest = _load_module("wiki_ingest", "ingest.py")
 _graph = _load_module("wiki_graph", "graph.py")
 _graph_query = _load_module("wiki_graph_query", "graph_query.py")
+_maintenance = _load_module("wiki_maintenance", "maintenance.py")
 
 # Export contents from core
 get_wiki_path = _core.get_wiki_path
@@ -36,6 +37,15 @@ init_wiki = _core.init_wiki
 wiki_exists = _core.wiki_exists
 print_structure = _core.print_structure
 WIKI_STRUCTURE = _core.WIKI_STRUCTURE
+is_code_wiki_tree = _core.is_code_wiki_tree
+migrate_legacy_llm_wiki = _core.migrate_legacy_llm_wiki
+
+# Export contents from maintenance
+rebuild_index = _maintenance.rebuild_index
+rotate_log = _maintenance.rotate_log
+check_index_completeness = _maintenance.check_index_completeness
+stale_sources = _maintenance.stale_pages
+stale_pages = _maintenance.stale_pages
 
 # Export contents from search
 search_wiki = _search.search_wiki
@@ -61,6 +71,13 @@ __all__ = [
     "wiki_exists",
     "print_structure",
     "WIKI_STRUCTURE",
+    "is_code_wiki_tree",
+    "migrate_legacy_llm_wiki",
+    "rebuild_index",
+    "rotate_log",
+    "check_index_completeness",
+    "stale_sources",
+    "stale_pages",
     "search_wiki",
     "lint_wiki",
     "save_source",

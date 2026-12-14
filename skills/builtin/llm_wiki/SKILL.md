@@ -36,7 +36,9 @@ Use this skill when the user:
 
 ## Wiki Directory Structure
 
-All paths are computed dynamically by the scripts, based on `src/data/wiki/` under the project root.
+All paths are computed dynamically by the scripts: `APP_HOME/wikis/llm-wiki/` by default
+(`SHERRY_WIKI_DIR` or `SKILLS_TOOLING["llm_wiki_home"]` overrides it). Legacy
+`src/data/wiki/` content is migrated automatically by `init_wiki()`.
 
 ```json
 {
@@ -149,13 +151,13 @@ subgraph = query_graph("Apple and its suppliers")  # NL → nodes + 1-hop edges
 The graph is derived from the markdown: `[[wikilinks]]`, `[inline links](...)`
 and `` `code-span` `` mentions are EXTRACTED edges; `[[Target|INFERRED]]` and
 frontmatter `extracted_relations` carry the stated confidence. The DB lives at
-`src/data/wiki/.wiki_graph.db`; it is disposable and rebuilt from markdown.
+`wikis/llm-wiki/.wiki_graph.db`; it is disposable and rebuilt from markdown.
 `networkx` is optional — without it, communities degrade to connected components.
 
 ## Architecture: Three Layers
 
 ```
-src/data/wiki/
+wikis/llm-wiki/
 ├── SCHEMA.md           # Conventions, structure rules, domain config
 ├── index.md            # Sectioned content catalog with one-line summaries
 ├── log.md              # Chronological action log (append-only, rotated yearly)
@@ -186,6 +188,21 @@ src/data/wiki/
 | Run Python | `terminal` | Execute Python code (call the scripts; `python_repl` cannot import) |
 | Web search | `web(action="search")` | Search the web |
 | Search memory | `_message_search_tool` | Search past conversation history |
+
+## Mermaid Diagrams
+
+KB pages may contain Mermaid diagrams inside standard fenced code blocks.
+GitHub renders them natively. Follow these rules:
+
+- Use a 4-backtick outer fence when embedding Mermaid inside a page that also
+  contains other code blocks (avoids fence nesting issues).
+- Cap at ~50 nodes per diagram; split larger structures into sub-diagrams.
+- Quote node labels containing special characters: `A["Tool / Agent"]` not
+  `A[Tool / Agent]`.
+- Shape semantics: `[]` component, `[()]` storage, `{{}}` external service,
+  `(())` entry/terminal; `-->` sync, `-.->` async.
+
+`lint_wiki()` checks fence balance, node count, and unquoted slash labels.
 
 ## Resuming an Existing Wiki (CRITICAL — do this every session)
 

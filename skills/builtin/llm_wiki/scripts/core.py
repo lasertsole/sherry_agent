@@ -5,6 +5,8 @@ All paths are computed dynamically from the project root; no hardcoded absolute 
 
 import sys
 import json
+import os
+import shutil
 from pathlib import Path
 from loguru import logger
 
@@ -13,6 +15,9 @@ current_file = Path(__file__).resolve()
 project_root: Path = current_file.parents[4]
 if str(project_root) not in sys.path:
     sys.path.insert(0, str(project_root))
+
+from config.features import SKILLS_TOOLING
+from config.path import APP_HOME
 
 # ============================================================
 # Wiki directory structure definition (JSON format: saves tokens and is easy to parse)
@@ -35,15 +40,41 @@ WIKI_STRUCTURE = {
 }
 
 
-def get_wiki_path() -> Path:
-    """
-    Dynamically resolve the wiki root directory path.
-    Based on src/data/wiki/ under the project root.
+_LEGACY_SUBDIR = SKILLS_TOOLING["wiki_subdir"]
+_CODE_WIKI_MARKER = ".codewiki-state.json"
 
-    Returns:
-        Path: Path object for the wiki root directory
-    """
-    return project_root / "src" / "data" / "wiki"
+
+def get_wiki_path() -> Path:
+    """Resolve the llm_wiki root (APP_HOME/wikis/llm-wiki by default)."""
+    override = str(SKILLS_TOOLING.get("llm_wiki_home") or os.getenv("SHERRY_WIKI_DIR", "")).strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    return APP_HOME / "wikis" / "llm-wiki"
+
+
+def migrate_legacy_llm_wiki() -> dict:
+    """Move legacy src/data/wiki contents under the new wiki root."""
+    result = {"moved": [], "conflicts": [], "skipped": []}
+    new_root = get_wiki_path()
+    legacy_root = project_root / "src" / "data" / _LEGACY_SUBDIR
+    if not legacy_root.is_dir() or legacy_root.resolve() == new_root.resolve():
+        return result
+    new_root.mkdir(parents=True, exist_ok=True)
+    for child in sorted(legacy_root.iterdir()):
+        target = new_root / child.name
+        if target.exists():
+            result["conflicts"].append(str(child))
+            continue
+        try:
+            shutil.move(str(child), str(target))
+            result["moved"].append(str(target))
+        except Exception as exc:  # noqa: BLE001 - migration is best-effort
+            result["skipped"].append(f"{child}: {exc}")
+    try:
+        legacy_root.rmdir()
+    except OSError:
+        pass
+    return result
 
 
 def get_wiki_subdir(subdir: str) -> Path:
@@ -59,6 +90,30 @@ def get_wiki_subdir(subdir: str) -> Path:
     return get_wiki_path() / subdir
 
 
+def is_code_wiki_tree(path, wiki_root=None) -> bool:
+    """Return True when *path* sits inside a code_wiki export directory."""
+    candidate = Path(path)
+    root = wiki_root if wiki_root is not None else get_wiki_path()
+    try:
+        rel = candidate.resolve().relative_to(root.resolve())
+    except (ValueError, OSError):
+        return False
+    if not rel.parts:
+        return False
+    probe = candidate if candidate.is_dir() else candidate.parent
+    try:
+        probe = probe.resolve()
+        root_resolved = root.resolve()
+    except OSError:
+        return False
+    while True:
+        if (probe / _CODE_WIKI_MARKER).is_file():
+            return True
+        if probe == root_resolved or probe.parent == probe:
+            return False
+        probe = probe.parent
+
+
 def init_wiki() -> dict:
     """
     Initialize the wiki directory structure.
@@ -67,6 +122,7 @@ def init_wiki() -> dict:
     Returns:
         dict: Initialization result, containing created_dirs, created_files, errors
     """
+    migrate_legacy_llm_wiki()
     result = {"created_dirs": [], "created_files": [], "errors": []}
 
     wiki_root = get_wiki_path()

@@ -572,27 +572,33 @@ reminder keeps working). Wiki: `wiki/debug-loop/`.
 
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index(repo_name,
 db_path, index_truncated=...)` turns a code_intel SQLite DB into a
-deterministic, zero-LLM wiki (README/architecture/modules/class-diagram +
-state); `sequences.md` stays LLM-owned (runtime flow is not in an AST). It is an
-independent entry point — `init_repo_wiki` and the other path helpers are
-unchanged (C6) — and returns `{"fallback": True, "reason": ...}` for a
-missing/empty index or unsupported languages. Caps live in `SKILLS_TOOLING`
-(`code_wiki_export_*`). Three scope rules keep the output honest on a large
-repo: a capped index samples EVERY top-level directory instead of the first N
-ids; tests/, vendor/ and test files are excluded from the wiki (README/state
-report the excluded count); and `index_truncated=index.truncated` is threaded
-from the indexer so a time/file-cap partial build is labelled TRUNCATED instead
-of looking like full coverage. Community names use the deepest shared
-directory (`agent-tools-subagent`, `client-app-composables`), with
-`<top>-misc` for cross-directory communities.
+deterministic, zero-LLM human-readable structural wiki: README (tech stack,
+directory map, hub symbols), architecture, directory-grouped module pages,
+class diagram, getting-started, plus index/log/SCHEMA/frontmatter and state;
+`sequences.md` stays LLM-owned (runtime flow is not in an AST) and an optional
+LLM pass can deepen prose. Output defaults to `APP_HOME/wikis/code-wiki`
+(`SHERRY_CODE_WIKI_DIR` / `SKILLS_TOOLING["code_wiki_home"]` override) and
+`init_repo_wiki` / `export_wiki_from_index` migrate state-marked legacy
+`src/data/wiki` trees best-effort. It returns `{"fallback": True, "reason": ...}`
+for a missing/empty index or unsupported languages. Caps live in
+`SKILLS_TOOLING` (`code_wiki_export_*`); a capped index samples every top-level
+directory, tests/vendor/test files are excluded, and `index_truncated` labels a
+partial build. Modules are grouped by directory path (`grouping_engine:
+"directory"`), not networkx Louvain communities.
 
 ## LLM Wiki Graph Layer
 
 `skills/builtin/llm_wiki/` keeps markdown as the source of truth and adds a
-derived graph at `src/data/wiki/.wiki_graph.db` (`scripts/graph.py`): nodes for
-file stems and link targets, edges for `[[wikilinks]]` (`[[Target|INFERRED]]`
-carries the tag; a plain link is EXTRACTED), inline links, code-span mentions and
-optional frontmatter `extracted_relations`; `extracted_entities` adds nodes.
+derived graph at `wikis/llm-wiki/.wiki_graph.db` (`scripts/graph.py`, default
+wiki root `APP_HOME/wikis/llm-wiki`; `SHERRY_WIKI_DIR` overrides; legacy
+`src/data/wiki` migrates on `init_wiki()`): nodes for file stems and link targets,
+edges for `[[wikilinks]]` (`[[Target|INFERRED]]` carries the tag; a plain link is
+EXTRACTED), inline links, code-span mentions and optional frontmatter
+`extracted_relations`; `extracted_entities` adds nodes. Scans skip adjacent
+code_wiki trees carrying `.codewiki-state.json`; `scripts/maintenance.py` adds
+`rebuild_index`, `rotate_log`, `check_index_completeness`, `stale_pages`, and
+`lint_wiki` also reports `stale_pages`, `mermaid_issues`, `quality_signals`,
+`contradictions`, and `tag_audit`.
 `build_wiki_graph(force=False)` is incremental by file mtime, removes deleted
 files' nodes/edges, and never touches the existing `save_source`/`search_wiki`/
 `lint_wiki` signatures (L1). `scripts/graph_query.py` exposes `path` (undirected

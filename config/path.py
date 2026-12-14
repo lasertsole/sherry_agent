@@ -128,6 +128,7 @@ STATIC_DIR = APP_HOME / "static"
 TEMP_DIR = APP_HOME / "temp"
 
 MODELS_DIR = APP_HOME / "models"
+WIKIS_DIR = APP_HOME / "wikis"
 
 
 def _seed_mcp_folder() -> None:

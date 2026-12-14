@@ -148,9 +148,10 @@ TypeScript의 `Base`가 Python의 `Base`로 해석되는 일은 없습니다. 6�
 
 같은 인덱스가
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index`(결정적이고
-LLM 호출이 없는 README / architecture / modules / class diagram 내보내기)를
-구동합니다. `sequences.md`는 AST에 런타임 흐름이 없으므로 LLM 생성으로
-남습니다. 인덱스가 없거나 지원하지 않는 언어면
+LLM 호출이 없는 사람이 읽기 쉬운 구조 wiki(README, 디렉터리 구성,
+디렉터리별 모듈, architecture, class diagram, getting-started,
+index/log/SCHEMA/frontmatter)를 구동합니다. `sequences.md`는 AST에 런타임 흐름이
+없으므로 LLM 생성으로 남습니다. 인덱스가 없거나 지원하지 않는 언어면
 `{"fallback": true, "reason": ...}`를 반환하고 스킬의 LLM 절차로 넘어갑니다.
 
 

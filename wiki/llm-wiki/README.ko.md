@@ -5,15 +5,19 @@
 > `llm_wiki` 스킬의 설계 문서: 명시적 그래프, 멀티모달 ingest, 그래프 알고리즘
 > 쿼리가 markdown 지식 베이스를 바꾸지 않고 어떻게 공존하는지.
 
-정보 출처: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query}.py`,
+정보 출처: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`,
 `skills/builtin/llm_wiki/SKILL.md`,
 `config/features/infra_side/skills_tooling.py`.
 
 ## markdown이 유일한 정보 출처
 
 wiki는 상호 링크된 markdown 파일 집합 그대로입니다. 그래프는 **파생**됩니다:
-`scripts/graph.py`가 `src/data/wiki/.wiki_graph.db`(버려도 되고 markdown에서
+`scripts/graph.py`가 `wikis/llm-wiki/.wiki_graph.db`(버려도 되고 markdown에서
 재구축)에 `wiki_nodes`, `wiki_edges`, `wiki_graph_meta` 세 테이블을 씁니다.
+기본 루트는 `APP_HOME/wikis/llm-wiki/`이며, `init_wiki()`가 이전
+`src/data/wiki/` 내용을 이관하고 스캔은 `.codewiki-state.json`이 있는 code_wiki
+트리를 제외합니다. `scripts/maintenance.py`는 결정적 색인 재구축, 로그 로테이션,
+완전성·오래된 페이지 검사를 제공합니다.
 `save_source`, `search_wiki`, `init_wiki`, `lint_wiki`의 시그니처는 그대로이며(L1)
 그래프는 추가 계층입니다.
 

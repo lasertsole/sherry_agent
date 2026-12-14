@@ -28,7 +28,7 @@ Do NOT use this for:
 
 | Step | Action |
 |---|---|
-| 0 | **Try the deterministic export** from a code_intel index (no LLM); fall back to the procedure below only when it reports `fallback` |
+| 0 | **Build the structural wiki from the code_intel index** (zero LLM); optionally deepen with LLM prose in 0.5, or fall back to the procedure below only when it reports `fallback` |
 | 1 | Resolve target — local cwd, given path, or `git clone --depth 50 <url>` to a temp dir |
 | 2 | Scan structure — `ls`, `find -maxdepth 3`, manifest files, README |
 | 3 | Pick 8–10 modules to document |
@@ -44,14 +44,16 @@ Do NOT use this for:
 
 ## Procedure
 
-### 0. Prefer the deterministic export (code_intel index)
+### 0. Build the structural wiki from the code_intel index
 
 When the target repository is Python / TypeScript / TSX / JavaScript / Rust / Go,
 build (or refresh) its code_intel index and export the wiki from it. This path is
-deterministic, makes zero LLM calls, and produces `README.md`,
-`architecture.md`, `modules/*.md`, `diagrams/class-diagram.md` and
-`diagrams/sequences.md` from the symbol/edge tables. It also writes
-`.codewiki-state.json` with `"generator": "code_intel_export"`.
+deterministic, makes zero LLM calls, and produces the structural skeleton —
+directory map, module summaries, class diagram, and getting-started guide —
+in `README.md`, `getting-started.md`, `architecture.md`, `modules/*.md`,
+`diagrams/class-diagram.md`, `diagrams/sequences.md`, plus `index.md`, `log.md`,
+`SCHEMA.md`, and `.codewiki-state.json` with
+`"generator": "code_intel_export"`.
 
 ```python
 from pathlib import Path
@@ -79,8 +81,15 @@ An indexer timeout is NOT detectable from the DB alone, which is why
 `.codewiki-state.json` then say the wiki is partial instead of implying full
 coverage. For a large monorepo, rebuild with a larger
 `code_intel_index_timeout_s` or index the subsystem you actually need.
-Communities come from networkx Louvain when available; without networkx the
-exporter falls back to connected components and records `community_engine`.
+Modules are grouped by directory path (semantic names like `agent-tools`),
+recorded as `"grouping_engine": "directory"` in the state file.
+
+### 0.5 Deepen with LLM (optional)
+
+After the structural export, read the generated skeleton plus targeted source
+files and improve the key module pages with prose explanations. Keep the
+deterministic directory/module structure and frontmatter; do not invent symbols
+that are not in the code.
 
 ### 1. Resolve the target
 
@@ -110,10 +119,10 @@ REPO_SHA=$(git rev-parse HEAD 2>/dev/null || echo "uncommitted")
 REPO_NAME=$(basename "$PWD")
 ```
 
-Then set the output dir — inside this agent project, under `src/data/`:
+Then set the output dir — under `APP_HOME/wikis/code-wiki` (in a checkout that is `${SHERRY_HOME:-$REPO_ROOT}/wikis/code-wiki`):
 
 ```bash
-WIKI_ROOT="$REPO_ROOT/src/data/wiki"
+WIKI_ROOT="${WIKI_ROOT:-${SHERRY_HOME:-$REPO_ROOT}/wikis/code-wiki}"
 OUTPUT_DIR="$WIKI_ROOT/$REPO_NAME"
 mkdir -p "$OUTPUT_DIR/modules" "$OUTPUT_DIR/diagrams"
 ```
@@ -126,6 +135,7 @@ ls -la
 
 # Deeper tree, noise filtered
 find . -type d \
+  -not -path './wikis*' \
   -not -path './src/data/wiki*' \
   -not -path './wiki*' \
   -not -path './graphify-out*' \
@@ -141,7 +151,7 @@ find . -type d \
 
 Then read the relevant manifests (`package.json`, `pyproject.toml`, `setup.py`, `Cargo.toml`, `go.mod`, `pom.xml`, `build.gradle`) and the project README.
 
-The output tree MUST be pruned by every scan: `src/data/wiki/` (the generated wiki), root `wiki/`, and `graphify-out/`. If the documented repo is this agent project, those paths are inside the target; without the `-not -path` guards a rerun would document the previous wiki and nest it forever.
+The output tree MUST be pruned by every scan: `wikis/code-wiki/` (the generated wiki), legacy `src/data/wiki/` trees awaiting migration, root `wiki/`, and `graphify-out/`. If the documented repo is this agent project, those paths are inside the target; without the `-not -path` guards a rerun would document the previous wiki and nest it forever.
 
 
 ### 3. Pick modules to document
@@ -156,7 +166,7 @@ Cap initial pass at **8–10 modules**. Heuristics by language:
 
 Prioritize by: imported-from count, LOC, mentions in README / top-level docs.
 
-State the module list to the user before generating per-module docs on big repos. Never select the output tree (`$OUTPUT_DIR`, `src/data/wiki`, root `wiki/`, `graphify-out/`) as a module or a scan source.
+State the module list to the user before generating per-module docs on big repos. Never select the output tree (`$OUTPUT_DIR`, `wikis/code-wiki`, legacy `src/data/wiki`, root `wiki/`, `graphify-out/`) as a module or a scan source.
 
 ### 4. Write `README.md`
 
@@ -221,7 +231,7 @@ Only write this if the project is a library or API server. Document each public 
 State exactly what was generated and where:
 
 ```
-Generated wiki at src/data/wiki/<repo-name>/:
+Generated wiki at wikis/code-wiki/<repo-name>/:
   README.md                   project overview, module map
   architecture.md             system architecture + flowchart
   getting-started.md          setup, first run, workflows
@@ -236,7 +246,7 @@ Generated wiki at src/data/wiki/<repo-name>/:
 - Per-module docs: cap at 10 modules unless user expands scope
 - Per-file reads: prefer search for symbols + offset/limit over full reads
 - Skip vendored code (`vendor/`, `third_party/`, generated code, `_pb2.py`, `.min.js`)
-- Skip the output tree (`$OUTPUT_DIR` / `src/data/wiki`), root `wiki/`, and `graphify-out/` in every scan and module pick
+- Skip the output tree (`$OUTPUT_DIR` / `wikis/code-wiki` / legacy `src/data/wiki`), root `wiki/`, and `graphify-out/` in every scan and module pick
 
 ## Re-Run / Update
 
@@ -253,8 +263,8 @@ If `.codewiki-state.json` already exists at the target path:
 - **Restating code as prose.** A doc that paraphrases function signatures is worse than just linking to the function.
 - **Mermaid > 50 nodes** don't render legibly. Split them.
 - **Documenting tests, generated code, or vendored deps** as if they were product code. Skip them.
-- **Writing into the documented repo without asking.** Default output lives in this agent project at `src/data/wiki/`. Only write into the target repo when explicitly requested.
-- **Scanning the output tree.** A `find`/module pick that includes `src/data/wiki/`, root `wiki/`, or `graphify-out/` will document the previous wiki and nest it on every rerun. Always prune those paths.
+- **Writing into the documented repo without asking.** Default output lives in this agent project under `APP_HOME/wikis/code-wiki/`. Only write into the target repo when explicitly requested.
+- **Scanning the output tree.** A `find`/module pick that includes `wikis/code-wiki/`, legacy `src/data/wiki/`, root `wiki/`, or `graphify-out/` will document the previous wiki and nest it on every rerun. Always prune those paths.
 - **Mermaid special chars need quotes:** `A["Tool / Agent"]` not `A[Tool / Agent]`. `<br>` for line breaks inside a node.
 - **Nested code fences.** When writing markdown that contains a Mermaid block, use 4-backtick outer fences.
 - **classDiagram generics** render as `~T~` (e.g. `List~Tool~`), not `<T>`.

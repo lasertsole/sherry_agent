@@ -5,15 +5,18 @@
 > `llm_wiki` 技能的设计说明：显式图层、多模态 ingest 路径与图算法查询如何与
 > markdown 知识库并存，而不改变后者。
 
-事实来源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query}.py`、
+事实来源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`、
 `skills/builtin/llm_wiki/SKILL.md` 与
 `config/features/infra_side/skills_tooling.py`。
 
 ## markdown 仍是唯一事实来源
 
 wiki 仍是一组互相链接的 markdown 文件。图是**派生**的：`scripts/graph.py` 写入
-`src/data/wiki/.wiki_graph.db`（可丢弃、从 markdown 重建），包含三张表——
-`wiki_nodes`、`wiki_edges`、`wiki_graph_meta`。`save_source`、`search_wiki`、
+`wikis/llm-wiki/.wiki_graph.db`（可丢弃、从 markdown 重建），包含三张表——
+`wiki_nodes`、`wiki_edges`、`wiki_graph_meta`。默认根目录是
+`APP_HOME/wikis/llm-wiki/`；`init_wiki()` 会迁移旧的 `src/data/wiki/` 内容，
+扫描会跳过带 `.codewiki-state.json` 的 code_wiki 树。`scripts/maintenance.py`
+提供确定性的索引重建、日志轮转、完整性与过期页检查。`save_source`、`search_wiki`、
 `init_wiki` 与 `lint_wiki` 的签名不变（L1）；图层是附加层。
 
 | 边的来源 | `edge_type` | confidence |

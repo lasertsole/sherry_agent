@@ -17,6 +17,9 @@ class SkillsToolingConfig(TypedDict):
     video_max_duration_sec: float
     skill_creator_max_skill_name_length: int
     wiki_subdir: str
+    code_wiki_subdir: str
+    code_wiki_home: str
+    llm_wiki_home: str
     code_wiki_export_max_symbols: int
     code_wiki_export_max_modules: int
     code_wiki_export_max_diagram_nodes: int
@@ -36,6 +39,9 @@ SKILLS_TOOLING: SkillsToolingConfig = {
     "video_max_duration_sec": 60.0,
     "skill_creator_max_skill_name_length": 64,
     "wiki_subdir": "wiki",
+    "code_wiki_subdir": "code-wiki",
+    "code_wiki_home": "",
+    "llm_wiki_home": "",
     # Deterministic code_wiki export (code_intel SQLite → markdown).
     "code_wiki_export_max_symbols": 5000,
     "code_wiki_export_max_modules": 12,

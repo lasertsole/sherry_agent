@@ -70,6 +70,10 @@ def test_export_generates_the_full_document_tree(
     for name in (
         "README.md",
         "architecture.md",
+        "getting-started.md",
+        "index.md",
+        "log.md",
+        "SCHEMA.md",
         "diagrams/class-diagram.md",
         "diagrams/sequences.md",
         ".codewiki-state.json",
@@ -79,7 +83,7 @@ def test_export_generates_the_full_document_tree(
 
     readme = (output / "README.md").read_text(encoding="utf-8")
     assert "# demo" in readme
-    assert "Hub symbols" in readme
+    assert "Hub Symbols" in readme
     architecture = (output / "architecture.md").read_text(encoding="utf-8")
     assert "```mermaid" in architecture
     assert architecture.count("```") >= 2
@@ -138,17 +142,13 @@ def test_existing_path_management_is_unchanged(tmp_path: Path, monkeypatch: pyte
     assert core.list_modules("demo")[0]["name"] == "core"
 
 
-def test_module_names_use_the_deepest_half_covering_directory():
-    by_id = {
-        1: {"name": "a", "file_path": "agent/tools/subagent/x.py"},
-        2: {"name": "b", "file_path": "agent/tools/subagent/y.py"},
-        3: {"name": "c", "file_path": "agent/tools/subagent/z.py"},
-        4: {"name": "d", "file_path": "agent/other.py"},
-    }
+def test_directory_grouping_produces_semantic_names():
+    symbols = [{"id": index, "file_path": f"fleet/module_{index}.py"} for index in range(1, 13)]
 
-    name = core._module_name([1, 2, 3], by_id, set())
+    modules = core._group_by_directory(symbols, max_modules=12)
 
-    assert name == "agent-tools-subagent"
+    names = [name for name, _members in modules]
+    assert "fleet" in names
 
 
 def _capped_index_db(tmp_path: Path) -> Path:
@@ -201,7 +201,7 @@ def test_a_capped_index_samples_every_top_level_directory(
     assert result["symbols_capped"] is True
     readme = (tmp_path / "wiki" / "demo" / "README.md").read_text(encoding="utf-8")
     assert "3 of 9" in readme
-    assert "sampled across top-level directories" in readme
+    assert "(sampled)" in readme
 
 
 def test_a_truncated_index_build_is_labelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -212,7 +212,7 @@ def test_a_truncated_index_build_is_labelled(tmp_path: Path, monkeypatch: pytest
 
     assert result["index_truncated"] is True
     readme = (tmp_path / "wiki" / "demo" / "README.md").read_text(encoding="utf-8")
-    assert "TRUNCATED by the indexer" in readme
+    assert "truncated" in readme
     state = json.loads(
         (tmp_path / "wiki" / "demo" / ".codewiki-state.json").read_text(encoding="utf-8")
     )
@@ -249,7 +249,7 @@ def test_the_wiki_scope_excludes_tests_and_vendored_copies(
     assert result["excluded_symbols"] == 3
     assert result["symbols"] == 2
     readme = (tmp_path / "wiki" / "demo" / "README.md").read_text(encoding="utf-8")
-    assert "Scope: tests, vendor and test files excluded (3 symbols)" in readme
+    assert "Excluded (tests/vendor): 3 symbols" in readme
     module_text = "\n".join(
         path.read_text(encoding="utf-8")
         for path in (tmp_path / "wiki" / "demo" / "modules").glob("*.md")

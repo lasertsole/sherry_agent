@@ -5,8 +5,11 @@ All paths are computed dynamically from the project root; no hardcoded absolute 
 
 import sys
 import json
+import os
 import re
+import shutil
 import sqlite3
+import subprocess
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,19 +23,43 @@ if str(project_root) not in sys.path:
 
 
 from config.features import SKILLS_TOOLING
+from config.path import APP_HOME
 
-WIKI_SUBDIR = SKILLS_TOOLING["wiki_subdir"]  # placed under src/data/wiki/
+_LEGACY_SUBDIRS = (SKILLS_TOOLING["code_wiki_subdir"], SKILLS_TOOLING["wiki_subdir"])
 
 
 def get_wiki_path() -> Path:
-    """
-    Dynamically resolve the code_wiki output root directory.
-    Based on src/data/wiki/ under the project root.
+    """Resolve the code_wiki output root (APP_HOME/wikis/code-wiki by default)."""
+    override = str(
+        SKILLS_TOOLING.get("code_wiki_home") or os.getenv("SHERRY_CODE_WIKI_DIR", "")
+    ).strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    return APP_HOME / "wikis" / "code-wiki"
 
-    Returns:
-        Path: Path object for the wiki root directory
-    """
-    return project_root / "src" / "data" / WIKI_SUBDIR
+
+def migrate_legacy_code_wiki() -> dict:
+    """Move state-marked legacy code_wiki directories under the new root."""
+    result = {"moved": [], "conflicts": [], "skipped": []}
+    new_root = get_wiki_path()
+    for subdir in _LEGACY_SUBDIRS:
+        legacy_root = project_root / "src" / "data" / subdir
+        if not legacy_root.is_dir():
+            continue
+        for child in sorted(legacy_root.iterdir()):
+            if not child.is_dir() or not (child / ".codewiki-state.json").is_file():
+                continue
+            target = new_root / child.name
+            if target.exists():
+                result["conflicts"].append(str(child))
+                continue
+            try:
+                new_root.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(child), str(target))
+                result["moved"].append(str(target))
+            except Exception as exc:  # noqa: BLE001 - migration is best-effort
+                result["skipped"].append(f"{child}: {exc}")
+    return result
 
 
 def get_repo_wiki_path(repo_name: str) -> Path:
@@ -68,6 +95,7 @@ def init_repo_wiki(repo_name: str) -> dict:
     Returns:
         dict: Creation result, containing created_dirs, created_files, errors
     """
+    migrate_legacy_code_wiki()
     result = {"created_dirs": [], "created_files": [], "errors": []}
 
     try:
@@ -343,95 +371,546 @@ def _load_index(db_path: Path) -> dict | None:
         conn.close()
 
 
-def _connected_components(node_ids: set[int], edges: list[tuple[int, int]]) -> list[list[int]]:
-    adjacency: dict[int, set[int]] = {node: set() for node in node_ids}
-    for src, dst in edges:
-        if src in node_ids and dst in node_ids and src != dst:
-            adjacency[src].add(dst)
-            adjacency[dst].add(src)
-    seen: set[int] = set()
-    parts: list[list[int]] = []
-    for node in sorted(node_ids):
-        if node in seen:
-            continue
-        stack = [node]
-        members: list[int] = []
-        while stack:
-            current = stack.pop()
-            if current in seen:
-                continue
-            seen.add(current)
-            members.append(current)
-            stack.extend(sorted(adjacency[current] - seen))
-        members.sort()
-        parts.append(members)
-    return parts
+def _top_dir(file_path: str) -> str:
+    idx = file_path.find("/")
+    return file_path[:idx] if idx > 0 else "(root)"
 
 
-def _partition_symbols(
-    symbols: list[dict], edges: list[tuple[int, int, str]]
-) -> tuple[list[list[int]], str]:
-    """Partition symbols into Louvain communities (or connected components)."""
-    node_ids = {int(symbol["id"]) for symbol in symbols}
-    pairs = [(src, dst) for src, dst, _label in edges if src in node_ids and dst in node_ids]
-    try:
-        import networkx as nx
-
-        graph = nx.Graph()
-        graph.add_nodes_from(sorted(node_ids))
-        graph.add_edges_from(sorted(set(pairs)))
-        parts = [
-            sorted(int(node) for node in part)
-            for part in nx.community.louvain_communities(graph, seed=0)
-        ]
-        engine = "networkx"
-    except Exception:  # noqa: BLE001 - a missing/old networkx degrades, never fails
-        parts = _connected_components(node_ids, pairs)
-        engine = "components"
-    parts.sort(key=lambda part: (-len(part), part[0] if part else 0))
-    return parts, engine
+def _two_dir(file_path: str) -> str:
+    parts = file_path.split("/")
+    if len(parts) >= 3:
+        return "/".join(parts[:2])
+    return _top_dir(file_path)
 
 
-def _module_name(members: list[int], by_id: dict[int, dict], used: set[str]) -> str:
-    """Name a community from the directory its members share most specifically.
+def _group_by_directory(symbols: list[dict], max_modules: int) -> list[tuple[str, list[int]]]:
+    """Group symbols by directory path for human-readable module names."""
+    threshold = max(5, len(symbols) // max_modules)
+    top_groups: dict[str, list[int]] = {}
+    for symbol in symbols:
+        key = _top_dir(symbol["file_path"])
+        top_groups.setdefault(key, []).append(int(symbol["id"]))
 
-    The old rule used only the first path component, so every community in
-    ``agent/`` became ``agent`` (then ``agent-2``, ``agent-3``, ...). Name from
-    the DEEPEST directory prefix that still covers at least half the members:
-    a subagent community becomes ``agent-tools-subagent``, a composables
-    community ``client-app-composables``.
-    """
-    files = [by_id[node]["file_path"] for node in members]
-    threshold = 1 if len(files) == 1 else max(2, len(files) // 2)
-    prefixes: Counter[str] = Counter()
-    for path in files:
-        dirs = path.split("/")[:-1]
-        for depth in range(1, min(len(dirs), 4) + 1):
-            prefixes["/".join(dirs[:depth])] += 1
-    eligible = [
-        (prefix.count("/") + 1, count, prefix)
-        for prefix, count in prefixes.items()
-        if count >= threshold
-    ]
-    if eligible:
-        _depth, _count, label = max(eligible, key=lambda item: (item[0], item[1], item[2]))
-    else:
-        top_levels = Counter(path.split("/", 1)[0] for path in files)
-        if top_levels:
-            # No directory covers half the community: label it as the dominant
-            # top-level area's cross-cutting remainder instead of a random
-            # function name (``agent-misc``, not ``getattr``).
-            label = f"{top_levels.most_common(1)[0][0]}-misc"
+    by_id = {int(symbol["id"]): symbol for symbol in symbols}
+    modules: list[tuple[str, list[int]]] = []
+    misc: list[int] = []
+    for top, ids in sorted(top_groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+        if len(ids) > threshold:
+            sub_groups: dict[str, list[int]] = {}
+            for sid in ids:
+                symbol = by_id[sid]
+                key = _two_dir(symbol["file_path"])
+                sub_groups.setdefault(key, []).append(sid)
+            for sub, sub_ids in sorted(sub_groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+                if len(sub_ids) < 3:
+                    misc.extend(sub_ids)
+                else:
+                    modules.append((_slug(sub.replace("/", "-"), "module"), sub_ids))
+        elif len(ids) < 3:
+            misc.extend(ids)
         else:
-            label = by_id[members[0]]["name"]
-    base = _slug(label.replace("/", "-"), "module")
-    slug = base
-    suffix = 2
-    while slug in used:
-        slug = f"{base}-{suffix}"
-        suffix += 1
-    used.add(slug)
-    return slug
+            modules.append((_slug(top, "module"), ids))
+
+    if misc:
+        modules.append(("misc", sorted(misc)))
+
+    if len(modules) > max_modules:
+        modules.sort(key=lambda kv: (-len(kv[1]), kv[0]))
+        kept = modules[: max_modules - 1]
+        merged_misc = []
+        for _name, ids in modules[max_modules - 1 :]:
+            merged_misc.extend(ids)
+        kept.append(("misc", sorted(merged_misc)))
+        modules = kept
+
+    modules.sort(key=lambda kv: (-len(kv[1]), kv[0]))
+    return modules
+
+
+def _extract_manifest(repo_path: str) -> dict:
+    """Extract tech stack and entry-point commands from manifest files."""
+    root = Path(repo_path) if repo_path else Path(".")
+    manifest: dict = {"languages": [], "entry_points": [], "commands": [], "dependencies": []}
+    pyproject = root / "pyproject.toml"
+    if pyproject.is_file():
+        manifest["languages"].append("Python")
+        manifest["commands"].append("`uv run python -m server` — start backend")
+        manifest["commands"].append("`uv run pytest tests/ -q` — run tests")
+    package_json = root / "client" / "package.json"
+    if package_json.is_file():
+        manifest["languages"].append("TypeScript")
+        try:
+            data = json.loads(package_json.read_text(encoding="utf-8"))
+            deps = data.get("dependencies", {})
+            if "nuxt" in deps:
+                manifest["dependencies"].append("Nuxt")
+            if "vue" in deps:
+                manifest["dependencies"].append("Vue")
+            if "tauri" in str(data.get("devDependencies", {})):
+                manifest["dependencies"].append("Tauri")
+        except Exception:  # noqa: BLE001 - malformed manifest is non-fatal
+            pass
+        manifest["commands"].append("`cd client && pnpm dev` — start frontend dev server")
+        manifest["commands"].append("`cd client && pnpm test` — run frontend tests")
+    if (root / "Dockerfile").is_file():
+        manifest["dependencies"].append("Docker")
+    return manifest
+
+
+def _page_frontmatter(
+    *,
+    title: str,
+    page_type: str,
+    date: str,
+    tags: list[str],
+    sources: list[str],
+    source_sha: str,
+    index_truncated: bool,
+) -> str:
+    """Render YAML frontmatter matching the llm_wiki page contract."""
+    tag_list = ", ".join(json.dumps(tag, ensure_ascii=False) for tag in tags)
+    source_list = ", ".join(json.dumps(source, ensure_ascii=False) for source in sources)
+    lines = [
+        "---",
+        f"title: {json.dumps(title, ensure_ascii=False)}",
+        f"type: {page_type}",
+        f"created: {date}",
+        f"updated: {date}",
+        f"tags: [{tag_list}]",
+        f"sources: [{source_list}]",
+        f"source_sha: {json.dumps(source_sha, ensure_ascii=False)}",
+        f"index_truncated: {'true' if index_truncated else 'false'}",
+        "---",
+        "",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _module_sources(members: list[int], by_id: dict[int, dict]) -> list[str]:
+    """Return the sorted source files referenced by a module's members."""
+    return sorted({str(by_id[node]["file_path"]) for node in members})
+
+
+def _source_metadata(db_path: Path) -> tuple[str, str]:
+    """Infer the source tree path and git SHA for the indexed repository."""
+    parent = db_path.parent
+    source_path = parent.parent if parent.name in {"codeintel", ".codeintel"} else parent
+    try:
+        resolved = str(source_path.resolve())
+    except OSError:
+        resolved = str(source_path)
+    sha = "uncommitted"
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed git binary, list argv
+            ["git", "-C", resolved, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            sha = result.stdout.strip()
+    except Exception:  # noqa: BLE001 - git metadata is best-effort
+        pass
+    return resolved, sha
+
+
+def _write_index(
+    repo_name: str,
+    *,
+    modules: list[tuple[str, list[int]]],
+    by_id: dict[int, dict],
+    degree: Counter[int],
+    generated_at: str,
+    source_sha: str,
+    index_truncated: bool = False,
+) -> Path:
+    date = generated_at[:10]
+    lines = [
+        f"# {repo_name} — Index",
+        "",
+        "## Overview",
+        "",
+        "- [[README]] — Project overview, tech stack and directory map",
+        "- [[getting-started]] — Setup and commands",
+        "- [[architecture]] — Architecture and module dependency graph",
+        "- [[class-diagram]] — Class diagram",
+        "- [[sequences]] — Sequence diagrams",
+        "",
+        "## Modules",
+        "",
+    ]
+    for name, members in modules:
+        top = sorted(members, key=lambda node: (-degree[node], by_id[node]["name"]))[:3]
+        key_syms = ", ".join(f"`{by_id[node]['name']}`" for node in top)
+        suffix = (
+            f" — {len(members)} symbols ({key_syms})" if key_syms else f" — {len(members)} symbols"
+        )
+        lines.append(f"- [[{name}]]{suffix}")
+    lines.append("")
+    frontmatter = _page_frontmatter(
+        title=f"{repo_name} — Index",
+        page_type="index",
+        date=date,
+        tags=["index"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return write_doc(repo_name, "index.md", frontmatter + "\n".join(lines))
+
+
+def _append_log(
+    repo_name: str,
+    *,
+    generated_at: str,
+    source_sha: str,
+    module_count: int,
+    symbol_count: int,
+    index_truncated: bool = False,
+) -> Path:
+    date = generated_at[:10]
+    existing = read_doc(repo_name, "log.md")
+    if existing is None:
+        existing = f"# {repo_name} Export Log\n\n"
+    entry = (
+        f"## [{date}] export — {repo_name}\n\n"
+        f"- generated_at: {generated_at}\n"
+        f"- source_sha: {source_sha}\n"
+        f"- modules: {module_count}\n"
+        f"- symbols: {symbol_count}\n"
+        f"- index_truncated: {str(index_truncated).lower()}\n\n"
+    )
+    return write_doc(repo_name, "log.md", existing.rstrip() + "\n\n" + entry)
+
+
+def _write_schema(repo_name: str) -> Path:
+    date = datetime.now(UTC).date().isoformat()
+    lines = [
+        f"# {repo_name} Wiki Schema",
+        "",
+        "This directory is a deterministic code_wiki export plus optional LLM prose.",
+        "",
+        "## Pages",
+        "",
+        "- Overview: `README.md`, `getting-started.md`",
+        "- Architecture: `architecture.md`",
+        "- Modules: `modules/<module>.md`",
+        "- Diagrams: `diagrams/class-diagram.md`, `diagrams/sequences.md`",
+        "",
+        "## Frontmatter",
+        "",
+        "Pages carry `title`, `type`, `created`, `updated`, `tags`, `sources`,",
+        "`source_sha`, and `index_truncated`.",
+        "",
+        "## Link Syntax",
+        "",
+        "Use double-bracket wikilinks between exported pages.",
+        "",
+    ]
+    frontmatter = _page_frontmatter(
+        title=f"{repo_name} Wiki Schema",
+        page_type="schema",
+        date=date,
+        tags=["schema"],
+        sources=[],
+        source_sha="",
+        index_truncated=False,
+    )
+    return write_doc(repo_name, "SCHEMA.md", frontmatter + "\n".join(lines))
+
+
+def _build_readme(
+    repo_name,
+    repo_path,
+    index,
+    symbols,
+    modules,
+    degree,
+    by_id,
+    generated_at,
+    index_truncated,
+    source_sha,
+) -> str:
+    date = generated_at[:10]
+    languages = sorted({str(s["language"]) for s in symbols})
+    manifest = _extract_manifest(repo_path)
+    lines = [f"# {repo_name}", ""]
+    if manifest["languages"] or manifest["dependencies"]:
+        lines += ["## Tech Stack", ""]
+        if manifest["languages"]:
+            lines.append(f"- Languages: {', '.join(manifest['languages'])}")
+        if manifest["dependencies"]:
+            lines.append(f"- Frameworks: {', '.join(manifest['dependencies'])}")
+        lines.append("")
+    if manifest["commands"]:
+        lines += ["## Quick Start", ""]
+        for cmd in manifest["commands"]:
+            lines.append(f"- {cmd}")
+        lines.append("")
+    lines += ["## Index Summary", ""]
+    shown_files = len({s["file_path"] for s in symbols})
+    if index["symbols_capped"]:
+        lines.append(f"- Symbols: {len(symbols)} of {index['total_symbols']} (sampled)")
+    else:
+        lines.append(f"- Symbols: {len(symbols)}")
+    lines.append(f"- Files: {shown_files}")
+    lines.append(f"- Languages: {', '.join(languages)}")
+    if index["excluded_symbols"]:
+        lines.append(f"- Excluded (tests/vendor): {index['excluded_symbols']} symbols")
+    if index_truncated:
+        lines.append("- **WARNING: Index build was truncated; coverage may be incomplete.**")
+    lines.append("")
+    # Directory structure
+    lines += ["## Directory Structure", ""]
+    dir_counts: Counter[str] = Counter()
+    dir_files: dict[str, set[str]] = {}
+    for s in symbols:
+        d = _top_dir(s["file_path"])
+        dir_counts[d] += 1
+        dir_files.setdefault(d, set()).add(s["file_path"])
+    lines += ["| Directory | Symbols | Files |", "| --- | --- | --- |"]
+    for d in sorted(dir_counts, key=lambda k: (-dir_counts[k], k)):
+        lines.append(f"| `{d}/` | {dir_counts[d]} | {len(dir_files[d])} |")
+    lines.append("")
+    # Hub symbols
+    god = sorted(by_id, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
+    if god:
+        lines += [
+            "## Hub Symbols",
+            "",
+            "| Symbol | Kind | File | Degree |",
+            "| --- | --- | --- | --- |",
+        ]
+        for node in god:
+            s = by_id[node]
+            lines.append(f"| `{s['name']}` | {s['kind']} | `{s['file_path']}` | {degree[node]} |")
+        lines.append("")
+    # Modules
+    lines += ["## Modules", "", "| Module | Symbols | Key symbols |", "| --- | --- | --- |"]
+    for name, members in modules:
+        top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:3]
+        key_syms = ", ".join(f"`{by_id[n]['name']}`" for n in top)
+        lines.append(f"| [{name}](modules/{name}.md) | {len(members)} | {key_syms} |")
+    lines.append("")
+    lines += [
+        "See [[architecture]] for the dependency diagram and [[getting-started]] for setup.",
+        "",
+    ]
+    fm = _page_frontmatter(
+        title=f"{repo_name} — Overview",
+        page_type="overview",
+        date=date,
+        tags=["overview"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return fm + "\n".join(lines) + "\n"
+
+
+def _build_architecture(
+    modules, edges, module_of, by_id, degree, date, source_sha, index_truncated
+) -> str:
+    dep_counts: Counter[tuple[str, str]] = Counter()
+    for src, dst, _label in edges:
+        ms = module_of.get(src)
+        md = module_of.get(dst)
+        if ms and md and ms != md:
+            dep_counts[(ms, md)] += 1
+    module_names = [name for name, _ in modules]
+    lines = [
+        "# Architecture",
+        "",
+        "Module-level dependency graph (import/call edges > 5).",
+        "",
+        "```mermaid",
+        "flowchart TD",
+    ]
+    for name in module_names:
+        lines.append(f'  {_mermaid_id(name)}["{name}"]')
+    for (src_mod, dst_mod), count in sorted(dep_counts.items()):
+        if count >= 5:
+            lines.append(f"  {_mermaid_id(src_mod)} -->|{count}| {_mermaid_id(dst_mod)}")
+    lines += ["```", "", "## Module pages", ""]
+    for name in module_names:
+        lines.append(f"- [[{name}]]")
+    lines += ["", "See [[README]] · [[class-diagram]] · [[getting-started]].", ""]
+    fm = _page_frontmatter(
+        title="Architecture",
+        page_type="architecture",
+        date=date,
+        tags=["architecture"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return fm + "\n".join(lines) + "\n"
+
+
+def _build_module_page(
+    name, members, edges, module_of, degree, by_id, date, source_sha, index_truncated, sibling
+) -> str:
+    files = sorted({by_id[n]["file_path"] for n in members})
+    classes = sorted({by_id[n]["name"] for n in members if by_id[n]["kind"] == "class"})
+    lines = [
+        f"# Module: {name}",
+        "",
+        f"Related: [[README]] · [[architecture]] · [[getting-started]] · [[{sibling}]]",
+        "",
+        f"**{len(members)} symbol(s)** across **{len(files)} file(s)**.",
+        "",
+    ]
+    top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
+    if top:
+        lines += [
+            "## Key Symbols",
+            "",
+            "| Symbol | Kind | File | Degree |",
+            "| --- | --- | --- | --- |",
+        ]
+        for node in top:
+            s = by_id[node]
+            lines.append(f"| `{s['name']}` | {s['kind']} | `{s['file_path']}` | {degree[node]} |")
+        lines.append("")
+    if classes:
+        lines += ["## Classes", ""]
+        for cls in classes[:15]:
+            lines.append(f"- `{cls}`")
+        lines.append("")
+    lines += ["## Files", ""]
+    file_groups: dict[str, list[str]] = {}
+    for fpath in files:
+        subdir = "/".join(fpath.split("/")[:-1]) or "(root)"
+        file_groups.setdefault(subdir, []).append(fpath.split("/")[-1])
+    for subdir in sorted(file_groups):
+        lines.append(f"**{subdir}/** ({len(file_groups[subdir])} files)")
+        for fname in sorted(file_groups[subdir])[:10]:
+            lines.append(f"- `{fname}`")
+        if len(file_groups[subdir]) > 10:
+            lines.append(f"- ... and {len(file_groups[subdir]) - 10} more")
+        lines.append("")
+    inbound: set[str] = set()
+    outbound: set[str] = set()
+    for src, dst, _label in edges:
+        ms = module_of.get(src)
+        md = module_of.get(dst)
+        if ms == name and md and md != name:
+            outbound.add(md)
+        if md == name and ms and ms != name:
+            inbound.add(ms)
+    if inbound or outbound:
+        lines += ["## Dependencies", ""]
+        if outbound:
+            lines.append(f"**Depends on**: {', '.join(sorted(outbound))}")
+        if inbound:
+            lines.append(f"**Depended by**: {', '.join(sorted(inbound))}")
+        lines.append("")
+    fm = _page_frontmatter(
+        title=f"Module: {name}",
+        page_type="module",
+        date=date,
+        tags=["module"],
+        sources=_module_sources(members, by_id),
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return fm + "\n".join(lines) + "\n"
+
+
+def _build_class_diagram(
+    inherits, mixins, scoped_names, degree, by_id, edge_cap, date, source_sha, index_truncated
+) -> str:
+    name_to_file: dict[str, str] = {
+        s["name"]: s["file_path"] for s in by_id.values() if s["kind"] == "class"
+    }
+    seen_pairs: set[tuple[str, str]] = set()
+    filtered_inherits = []
+    for child, parent in inherits:
+        if child in scoped_names and parent in scoped_names and (child, parent) not in seen_pairs:
+            seen_pairs.add((child, parent))
+            filtered_inherits.append((child, parent))
+    filtered_mixins = []
+    for host, mixin in mixins:
+        if host in scoped_names and mixin in scoped_names and (host, mixin) not in seen_pairs:
+            seen_pairs.add((host, mixin))
+            filtered_mixins.append((host, mixin))
+    all_classes: set[str] = set()
+    for child, parent in filtered_inherits:
+        all_classes.update([child, parent])
+    for host, mixin in filtered_mixins:
+        all_classes.update([host, mixin])
+    drawn = 0
+    lines = ["# Class Diagram", "", "```mermaid", "classDiagram"]
+    for cls in sorted(all_classes)[:edge_cap]:
+        fpath = name_to_file.get(cls, "?")
+        lines.append(f"  class {_mermaid_id(cls)}")
+        lines.append(f"  %% {cls}: {fpath}")
+    for child, parent in filtered_inherits:
+        if drawn >= edge_cap:
+            break
+        lines.append(f"  {_mermaid_id(parent)} <|-- {_mermaid_id(child)}")
+        drawn += 1
+    for host, mixin in filtered_mixins:
+        if drawn >= edge_cap:
+            break
+        lines.append(f"  {_mermaid_id(mixin)} <|.. {_mermaid_id(host)}")
+        drawn += 1
+    lines.append("```")
+    if drawn == 0:
+        lines = [
+            "# Class Diagram",
+            "",
+            "No resolved inheritance or mixin edges among indexed symbols.",
+        ]
+    lines += ["", "Related: [[architecture]] · [[README]] · [[getting-started]].", ""]
+    fm = _page_frontmatter(
+        title="Class Diagram",
+        page_type="diagram",
+        date=date,
+        tags=["diagram"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return fm + "\n".join(lines) + "\n"
+
+
+def _build_getting_started(repo_path, date, source_sha, index_truncated) -> str:
+    manifest = _extract_manifest(repo_path)
+    lines = ["# Getting Started", ""]
+    if manifest["commands"]:
+        lines += ["## Commands", ""]
+        for cmd in manifest["commands"]:
+            lines.append(f"- {cmd}")
+        lines.append("")
+    root = Path(repo_path) if repo_path else Path(".")
+    env_example = root / ".env.example"
+    if env_example.is_file():
+        lines += [
+            "## Environment",
+            "",
+            "Copy `.env.example` to `.env` and fill in the values.",
+            "",
+        ]
+    else:
+        lines += [
+            "## Environment",
+            "",
+            "No `.env.example` found. Check the project README for required env vars.",
+            "",
+        ]
+    lines += ["See [[README]] for the tech stack and directory structure.", ""]
+    fm = _page_frontmatter(
+        title="Getting Started",
+        page_type="getting-started",
+        date=date,
+        tags=["getting-started"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
+    return fm + "\n".join(lines) + "\n"
 
 
 def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: bool = False) -> dict:
@@ -449,6 +928,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     on its own. The wiki labels the run partial so a timeout is never mistaken
     for full repo coverage.
     """
+    migrate_legacy_code_wiki()
     path = Path(db_path)
     if not path.is_file():
         return {"fallback": True, "reason": "index_not_found", "db_path": str(path)}
@@ -464,6 +944,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
             "languages": sorted(languages),
         }
 
+    source_path, source_sha = _source_metadata(path)
     by_id = {int(symbol["id"]): symbol for symbol in symbols}
     degree: Counter[int] = Counter()
     for src, dst, _label in index["edges"]:
@@ -471,211 +952,134 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
             degree[src] += 1
             degree[dst] += 1
 
-    parts, engine = _partition_symbols(symbols, index["edges"])
-    parts = parts[: int(SKILLS_TOOLING["code_wiki_export_max_modules"])]
-    used_names: set[str] = set()
-    modules = [(_module_name(part, by_id, used_names), part) for part in parts if part]
+    max_modules = int(SKILLS_TOOLING["code_wiki_export_max_modules"])
+    modules = _group_by_directory(symbols, max_modules)
     module_of: dict[int, str] = {}
     for name, members in modules:
         for node in members:
             module_of[node] = name
 
     generated_at = datetime.now(UTC).isoformat(timespec="seconds")
+    date = generated_at[:10]
+    scoped_names = {s["name"] for s in symbols}
     files: list[str] = []
+    module_names = [name for name, _ in modules]
 
-    # ---- README -------------------------------------------------------
-    god = sorted((node for node in by_id), key=lambda node: (-degree[node], by_id[node]["name"]))[
-        :10
-    ]
-    shown_files = len({symbol["file_path"] for symbol in symbols})
-    if index["symbols_capped"]:
-        symbol_line = (
-            f"- Symbols: {len(symbols)} of {index['total_symbols']} "
-            "(sampled across top-level directories)"
-        )
-    else:
-        symbol_line = f"- Symbols: {len(symbols)}"
-    readme = [
-        f"# {repo_name}",
-        "",
-        f"Generated deterministically from the code_intel index on {generated_at} (no LLM pass).",
-        "",
-        "## Index summary",
-        "",
-        f"- Files: {shown_files}",
-        symbol_line,
-        f"- Edges: {len(index['edges'])} "
-        f"(calls {sum(1 for _, _, label in index['edges'] if label == 'calls')} / "
-        f"imports {sum(1 for _, _, label in index['edges'] if label == 'imports')} / "
-        f"inherits {sum(1 for _, _, label in index['edges'] if label == 'inherits')} / "
-        f"mixins {sum(1 for _, _, label in index['edges'] if label == 'mixes_in')})",
-        f"- Languages: {', '.join(sorted(languages))}",
-        f"- Community engine: {engine}",
-    ]
-    if index["excluded_symbols"]:
-        readme.append(
-            f"- Scope: tests, vendor and test files excluded ({index['excluded_symbols']} symbols)"
-        )
-    if index["symbols_capped"]:
-        readme.append(
-            f"- Coverage: partial by design; the in-scope index holds {index['total_files']} files / "
-            f"{index['total_symbols']} symbols and this wiki samples {len(symbols)}"
-        )
-    if index_truncated:
-        readme.append(
-            "- **Index build: TRUNCATED by the indexer (timeout/file cap); "
-            "modules may be missing — rebuild with a larger budget before trusting coverage.**"
-        )
-    readme += [
-        "",
-        "## Hub symbols (by resolved degree)",
-        "",
-        "| Symbol | Kind | File | Degree |",
-        "| --- | --- | --- | --- |",
-    ]
-    for node in god:
-        symbol = by_id[node]
-        readme.append(
-            f"| `{symbol['name']}` | {symbol['kind']} | `{symbol['file_path']}` | {degree[node]} |"
-        )
-    readme += [
-        "",
-        "## Modules",
-        "",
-        "| Module | Symbols | Top symbols | Documentation |",
-        "| --- | --- | --- | --- |",
-    ]
-    for name, members in modules:
-        top = sorted(members, key=lambda node: (-degree[node], by_id[node]["name"]))[:3]
-        readme.append(
-            f"| {name} | {len(members)} | "
-            f"{', '.join('`' + by_id[node]['name'] + '`' for node in top)} | "
-            f"[modules/{name}.md](modules/{name}.md) |"
-        )
-    files.append(str(write_doc(repo_name, "README.md", "\n".join(readme) + "\n")))
-
-    # ---- architecture -------------------------------------------------
-    node_cap = int(SKILLS_TOOLING["code_wiki_export_max_diagram_nodes"])
-    included: set[int] = set()
-    diagram_modules: list[tuple[str, list[int]]] = []
-    for name, members in modules:
-        top = sorted(members, key=lambda node: (-degree[node], by_id[node]["name"]))
-        selected = [node for node in top if node not in included]
-        selected = selected[: max(1, min(6, node_cap - len(included)))]
-        if not selected:
-            continue
-        included.update(selected)
-        diagram_modules.append((name, selected))
-        if len(included) >= node_cap:
-            break
-
-    arch = [
-        "# Architecture",
-        "",
-        f"Generated from the code_intel index ({engine} communities). "
-        f"Node count is capped at {node_cap}.",
-        "",
-        "```mermaid",
-        "flowchart LR",
-    ]
-    for name, members in diagram_modules:
-        arch.append(f'  subgraph {_mermaid_id("m_" + name)}["{name}"]')
-        for node in members:
-            symbol = by_id[node]
-            label = f"{symbol['name']} ({symbol['kind']})".replace('"', "'")
-            arch.append(f'    s{node}["{label}"]')
-        arch.append("  end")
-    arch_edges: set[tuple[int, int, str]] = set()
-    for src, dst, label in index["edges"]:
-        if src not in included or dst not in included or module_of.get(src) == module_of.get(dst):
-            continue
-        key = (src, dst, label)
-        if key in arch_edges:
-            continue
-        arch_edges.add(key)
-        arch.append(f"  s{src} -->|{label}| s{dst}")
-    arch += ["```", ""]
-    files.append(str(write_doc(repo_name, "architecture.md", "\n".join(arch))))
-
-    # ---- per-module docs ----------------------------------------------
-    for name, members in modules:
-        lines = [
-            f"# Module: {name}",
-            "",
-            f"{len(members)} symbol(s) in this community.",
-            "",
-            "| Symbol | Kind | File | Line | Degree |",
-            "| --- | --- | --- | --- | --- |",
-        ]
-        for node in sorted(members, key=lambda node: (-degree[node], by_id[node]["name"])):
-            symbol = by_id[node]
-            lines.append(
-                f"| `{symbol['name']}` | {symbol['kind']} | `{symbol['file_path']}` | "
-                f"{symbol['line_start']} | {degree[node]} |"
-            )
-        cross: list[tuple[int, int, str]] = []
-        seen_cross: set[tuple[int, int, str]] = set()
-        for src, dst, label in index["edges"]:
-            if src not in members or dst not in by_id or module_of.get(dst) in (None, name):
-                continue
-            key = (src, dst, label)
-            if key in seen_cross:
-                continue
-            seen_cross.add(key)
-            cross.append((src, dst, label))
-            if len(cross) >= 50:
-                break
-        if cross:
-            lines += ["", "## Cross-module edges", ""]
-            for src, dst, label in cross:
-                lines.append(f"- `{by_id[src]['name']}` → `{by_id[dst]['name']}` ({label})")
-        files.append(str(write_doc(repo_name, f"modules/{name}.md", "\n".join(lines) + "\n")))
-
-    # ---- class diagram ------------------------------------------------
-    class_lines = ["# Class Diagram", "", "```mermaid", "classDiagram"]
-    edge_cap = int(SKILLS_TOOLING["code_wiki_export_max_class_edges"])
-    drawn = 0
-    for child, parent in index["inherits"]:
-        if drawn >= edge_cap:
-            break
-        class_lines.append(f"  {_mermaid_id(parent)} <|-- {_mermaid_id(child)}")
-        drawn += 1
-    for host, mixin in index["mixins"]:
-        if drawn >= edge_cap:
-            break
-        class_lines.append(f"  {_mermaid_id(mixin)} <|.. {_mermaid_id(host)}")
-        drawn += 1
-    class_lines.append("```")
-    if drawn == 0:
-        class_lines = [
-            "# Class Diagram",
-            "",
-            "No resolved inheritance or mixin edges were found in the index.",
-        ]
     files.append(
-        str(write_doc(repo_name, "diagrams/class-diagram.md", "\n".join(class_lines) + "\n"))
+        str(
+            write_doc(
+                repo_name,
+                "README.md",
+                _build_readme(
+                    repo_name,
+                    source_path,
+                    index,
+                    symbols,
+                    modules,
+                    degree,
+                    by_id,
+                    generated_at,
+                    index_truncated,
+                    source_sha,
+                ),
+            )
+        )
     )
-
-    # ---- sequences (LLM-owned) ----------------------------------------
+    files.append(
+        str(
+            write_doc(
+                repo_name,
+                "architecture.md",
+                _build_architecture(
+                    modules,
+                    index["edges"],
+                    module_of,
+                    by_id,
+                    degree,
+                    date,
+                    source_sha,
+                    index_truncated,
+                ),
+            )
+        )
+    )
+    for name, members in modules:
+        sibling = next((other for other in module_names if other != name), "README")
+        files.append(
+            str(
+                write_doc(
+                    repo_name,
+                    f"modules/{name}.md",
+                    _build_module_page(
+                        name,
+                        members,
+                        index["edges"],
+                        module_of,
+                        degree,
+                        by_id,
+                        date,
+                        source_sha,
+                        index_truncated,
+                        sibling,
+                    ),
+                )
+            )
+        )
+    files.append(
+        str(
+            write_doc(
+                repo_name,
+                "diagrams/class-diagram.md",
+                _build_class_diagram(
+                    index["inherits"],
+                    index["mixins"],
+                    scoped_names,
+                    degree,
+                    by_id,
+                    int(SKILLS_TOOLING["code_wiki_export_max_class_edges"]),
+                    date,
+                    source_sha,
+                    index_truncated,
+                ),
+            )
+        )
+    )
+    seq_fm = _page_frontmatter(
+        title="Sequence Diagrams",
+        page_type="diagram",
+        date=date,
+        tags=["diagram"],
+        sources=[],
+        source_sha=source_sha,
+        index_truncated=index_truncated,
+    )
     files.append(
         str(
             write_doc(
                 repo_name,
                 "diagrams/sequences.md",
-                "# Sequence Diagrams\n\n"
-                "Runtime call flow is not representable from a static AST index. This file is\n"
-                "intentionally generated by the LLM-driven code_wiki path (trace the entry\n"
-                "point with `explore`/`callees`, then write the `sequenceDiagram`).\n",
+                seq_fm + "# Sequence Diagrams\n\n"
+                "Runtime call flow is not representable from a static AST index.\n\n"
+                "Related: [[architecture]] · [[README]] · [[getting-started]].\n",
             )
         )
     )
-
-    # ---- state --------------------------------------------------------
+    files.append(
+        str(
+            write_doc(
+                repo_name,
+                "getting-started.md",
+                _build_getting_started(source_path, date, source_sha, index_truncated),
+            )
+        )
+    )
     state = {
         "repo_name": repo_name,
         "generated_at": generated_at,
         "generator": "code_intel_export",
         "source_db": str(path),
+        "source_path": source_path,
+        "source_sha": source_sha,
         "symbols": len(symbols),
         "total_symbols": index["total_symbols"],
         "total_files": index["total_files"],
@@ -683,8 +1087,8 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
         "excluded_symbols": index["excluded_symbols"],
         "index_truncated": bool(index_truncated),
         "edges": len(index["edges"]),
-        "community_engine": engine,
-        "modules_documented": [name for name, _members in modules],
+        "grouping_engine": "directory",
+        "modules_documented": module_names,
     }
     files.append(
         str(
@@ -695,6 +1099,32 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
             )
         )
     )
+    files.append(
+        str(
+            _write_index(
+                repo_name,
+                modules=modules,
+                by_id=by_id,
+                degree=degree,
+                generated_at=generated_at,
+                source_sha=source_sha,
+                index_truncated=index_truncated,
+            )
+        )
+    )
+    files.append(
+        str(
+            _append_log(
+                repo_name,
+                generated_at=generated_at,
+                source_sha=source_sha,
+                module_count=len(modules),
+                symbol_count=len(symbols),
+                index_truncated=index_truncated,
+            )
+        )
+    )
+    files.append(str(_write_schema(repo_name)))
 
     logger.debug("code_wiki: exported {} files for '{}' from {}", len(files), repo_name, path)
     return {
@@ -702,6 +1132,8 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
         "generator": "code_intel_export",
         "repo_name": repo_name,
         "db_path": str(path),
+        "source_path": source_path,
+        "source_sha": source_sha,
         "symbols": len(symbols),
         "total_symbols": index["total_symbols"],
         "total_files": index["total_files"],
@@ -709,7 +1141,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
         "excluded_symbols": index["excluded_symbols"],
         "index_truncated": bool(index_truncated),
         "edges": len(index["edges"]),
-        "modules": [name for name, _members in modules],
-        "community_engine": engine,
+        "modules": module_names,
+        "grouping_engine": "directory",
         "files": files,
     }

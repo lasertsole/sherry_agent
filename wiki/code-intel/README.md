@@ -171,8 +171,10 @@ looks one symbol up.
 
 The same index feeds
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index`, a
-deterministic zero-LLM export (README / architecture / modules / class diagram).
-`sequences.md` stays LLM-generated because runtime flow is not in an AST. A
+deterministic zero-LLM human-readable structural wiki (README, directory map,
+directory-grouped modules, architecture, class diagram, getting-started, plus
+index/log/SCHEMA/frontmatter). `sequences.md` stays LLM-generated because runtime
+flow is not in an AST. A
 missing index or an unsupported language returns
 `{"fallback": true, "reason": ...}` so the skill's LLM procedure takes over.
 

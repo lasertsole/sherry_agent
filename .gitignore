@@ -42,6 +42,7 @@ models/embed_model/code/tokenizer/
 # Shared shadow-git store (APP_HOME/checkpoints/store); in a checkout APP_HOME
 # is the repo root, so this runtime directory is anchored here.
 /checkpoints/
+/wikis/
 cron_jobs.json
 skills/.curator_state
 skills/.archive

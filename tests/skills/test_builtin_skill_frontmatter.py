@@ -55,8 +55,9 @@ def test_every_builtin_skill_has_trigger_and_exclusion_fields() -> None:
 def test_code_wiki_prunes_its_output_tree_from_every_scan() -> None:
     text = (BUILTIN / "code_wiki" / "SKILL.md").read_text(encoding="utf-8")
 
-    assert "src/data/wiki" in text
+    assert "wikis/code-wiki" in text
     assert "src/data/wikis" not in text
+    assert "-not -path './wikis*'" in text
     assert "-not -path './src/data/wiki*'" in text
     assert "-not -path './wiki*'" in text
     assert "-not -path './graphify-out*'" in text
