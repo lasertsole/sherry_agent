@@ -394,6 +394,9 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm run build:desktop
 
+      - name: Create placeholder bundled-backend resource directory
+        run: mkdir -p client/src-tauri/sherry-backend
+
       - name: rustfmt
         run: cargo fmt --manifest-path client/src-tauri/Cargo.toml --all -- --check
 

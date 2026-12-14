@@ -108,8 +108,17 @@ def test_git_range_and_binary_file(
     run("commit", "-q", "-m", "large binary")
     head = run("rev-parse", "HEAD").strip()
 
-    assert blob_size.changed_files(repo, base, head) == ["asset.bin"]
-    assert blob_size.collect_blobs(repo, base, head) == [("asset.bin", 512001)]
+    (repo / "TODO").mkdir()
+    (repo / "TODO" / "中文计划.md").write_text("plan\n", encoding="utf-8")
+    run("add", "TODO/中文计划.md")
+    run("commit", "-q", "-m", "unicode path")
+    head = run("rev-parse", "HEAD").strip()
+
+    assert blob_size.changed_files(repo, base, head) == ["TODO/中文计划.md", "asset.bin"]
+    assert blob_size.collect_blobs(repo, base, head) == [
+        ("TODO/中文计划.md", 5),
+        ("asset.bin", 512001),
+    ]
     allowlist = tmp_path / "allowlist.txt"
     allowlist.write_text("# empty\n", encoding="utf-8")
     rc = blob_size.main(

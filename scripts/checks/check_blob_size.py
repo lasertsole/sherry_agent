@@ -94,8 +94,10 @@ def _has_commit(root: Path, ref: str) -> bool:
 
 def changed_files(root: Path, base: str, head: str) -> list[str]:
     """Return added/copied/modified/renamed paths between two commits."""
-    output = _git(root, "diff", "--name-only", "--diff-filter=ACMR", base, head, "--")
-    return [line for line in output.splitlines() if line]
+    # -z disables core.quotePath: non-ASCII paths stay literal instead of
+    # octal-escaped, so "HEAD:<path>" works for TODO/Chinese-name files too.
+    output = _git(root, "diff", "-z", "--name-only", "--diff-filter=ACMR", base, head, "--")
+    return [path for path in output.split("\0") if path]
 
 
 def collect_blobs(root: Path, base: str, head: str) -> list[tuple[str, int]]:

@@ -62,6 +62,11 @@ EXEMPTIONS: tuple[dict[str, str], ...] = (
         "contains": "python3 .github/scripts/check_ci_results.py",
         "reason": "GitHub Actions needs-map aggregation",
     },
+    {
+        "cwd": ".",
+        "contains": "mkdir -p client/src-tauri/sherry-backend",
+        "reason": "placeholder resource directory for check-only Tauri builds",
+    },
 )
 
 
