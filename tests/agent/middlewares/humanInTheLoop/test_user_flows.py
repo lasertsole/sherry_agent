@@ -73,6 +73,7 @@ def _run(coro):
 
 
 class TestUC01ChatPersistence:
+    @pytest.mark.scenario("UC-01")
     def test_send_reply_reload_history(self, store_db):
         _run(store_core.add_messages("uc01", [HumanMessage(content="你好，介绍一下自己")]))
         _run(store_core.add_messages("uc01", [AIMessage(content="我是 Sherry")]))
@@ -87,6 +88,7 @@ class TestUC01ChatPersistence:
         assert len(history[0]["timestamp"]) == 14
         assert "ts_ms" not in history[0]
 
+    @pytest.mark.scenario("UC-02")
     def test_turn_numbers_increment_per_call(self, store_db):
         for i in range(3):
             _run(store_core.add_messages("uc01b", [HumanMessage(content=f"m{i}")]))
@@ -100,6 +102,7 @@ class TestUC01ChatPersistence:
 
 
 class TestUC02SessionList:
+    @pytest.mark.scenario("UC-03")
     def test_order_title_and_subagent_exclusion(self, store_db):
         _run(store_core.add_messages("agent:main:subagent:xyz", [HumanMessage(content="内部")]))
         _run(store_core.add_messages("sess_early", [HumanMessage(content="早上的会话")]))
@@ -122,6 +125,7 @@ class TestUC02SessionList:
 
 
 class TestUC03ClearSession:
+    @pytest.mark.scenario("UC-04")
     def test_delete_removes_history_and_listing(self, store_db):
         _run(store_core.add_messages("uc03", [HumanMessage(content="x")]))
         assert store_core.get_session_ids() != []
@@ -139,6 +143,7 @@ class TestUC03ClearSession:
 
 
 class TestUC04HistoryPaging:
+    @pytest.mark.scenario("UC-05")
     def test_five_turns_three_pages(self, store_db):
         for i in range(5):
             _run(store_core.add_messages("uc04", [HumanMessage(content=f"m{i}")]))
@@ -154,6 +159,7 @@ class TestUC04HistoryPaging:
         all_turns = [r["turn_num"] for r in (*p1, *p2, *p3)]
         assert all_turns == [5, 4, 3, 2, 1]
 
+    @pytest.mark.scenario("UC-06")
     def test_min_turn_num_clamps(self, store_db):
         for i in range(4):
             _run(store_core.add_messages("uc04b", [HumanMessage(content=f"m{i}")]))
@@ -169,6 +175,7 @@ class TestUC04HistoryPaging:
 
 
 class TestUC05SearchFlow:
+    @pytest.mark.scenario("UC-07")
     def test_persist_then_search(self, store_db, monkeypatch):
         from context_engine import core as ce
 
@@ -187,6 +194,7 @@ class TestUC05SearchFlow:
         assert len(hits) == 1
         assert hits[0]["session_id"] == "uc05"
 
+    @pytest.mark.scenario("UC-08")
     def test_pathological_query_bounded(self, store_db, monkeypatch):
         from context_engine import core as ce, search_messages
 
@@ -201,6 +209,7 @@ class TestUC05SearchFlow:
         assert isinstance(results, list)
         assert elapsed < 1.5, f"上限未生效：{elapsed:.2f}s"
 
+    @pytest.mark.scenario("UC-09")
     def test_special_chars_never_raise(self, store_db, monkeypatch):
         from context_engine import core as ce, search_messages
 
@@ -224,18 +233,22 @@ class TestUC06HitlApproval:
 
         return ApprovalPipeline(HITLConfig(), lambda *a, **k: None)
 
+    @pytest.mark.scenario("UC-10")
     def test_hardline_command_denied(self, pipeline):
         res = pipeline.check_command("rm -rf /", "uc06")
         assert res.approved is False
 
+    @pytest.mark.scenario("UC-11")
     def test_normal_command_approved(self, pipeline):
         res = pipeline.check_command("ls -la", "uc06")
         assert res.approved is True
 
+    @pytest.mark.scenario("UC-12")
     def test_dangerous_command_escalates(self, pipeline):
         res = pipeline.check_command("DROP TABLE users", "uc06")
         assert res.approved is False  # escalated to human approval (decision None)
 
+    @pytest.mark.scenario("UC-13")
     def test_yolo_bypasses_dangerous_but_not_hardline(self):
         from agent.middlewares.humanInTheLoop.approval import ApprovalPipeline
         from agent.middlewares.humanInTheLoop.types import HITLConfig
@@ -244,6 +257,7 @@ class TestUC06HitlApproval:
         assert pipe.check_command("DROP TABLE users", "uc06y").approved is True
         assert pipe.check_command("rm -rf /", "uc06y").approved is False, "hardline 先于 YOLO"
 
+    @pytest.mark.scenario("UC-14")
     def test_deny_rules_layer(self):
         from agent.middlewares.humanInTheLoop.approval import ApprovalPipeline
         from agent.middlewares.humanInTheLoop.types import HITLConfig
@@ -308,6 +322,7 @@ def cron_svc(tmp_path, monkeypatch):
 
 
 class TestUC07CronUserOps:
+    @pytest.mark.scenario("UC-15")
     def test_add_run_remove_flow(self, cron_svc):
         svc, ran = cron_svc.svc, cron_svc.ran
         job = cron_svc._add("uc07_job")
@@ -319,6 +334,7 @@ class TestUC07CronUserOps:
         assert svc.remove_job("uc07_job") == "removed"
         assert svc.get_job("uc07_job") is None
 
+    @pytest.mark.scenario("UC-16")
     def test_remove_protected_system_job_refused(self, cron_svc):
         from skills.builtin.core.cron.scripts.types import (
             CronJob,

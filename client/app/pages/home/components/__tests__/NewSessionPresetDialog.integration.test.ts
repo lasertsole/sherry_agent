@@ -1,12 +1,12 @@
 /**
- * The mandatory new-session dialog: a session is created only after a preset is
- * chosen and applied, so this suite pins the two halves of that contract — the
- * catalogue it offers (Full first, preselected) and the creation sequence
- * (apply → bind → character snapshot → placeholder → navigate).
+ * The new-session dialog: only SAVED presets are offered (the two built-ins are
+ * gone), and with none saved it auto-creates a default session. This suite pins
+ * the catalogue it offers and the creation sequence (apply → bind → character
+ * snapshot → placeholder → navigate) for both the picked and implicit-default
+ * paths.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { mount, flushPromises } from '@vue/test-utils';
-import { reactive } from 'vue';
 import NewSessionPresetDialog from '@/pages/home/components/NewSessionPresetDialog.vue';
 import type { PersonaPreset } from '@/composables/db';
 
@@ -121,7 +121,7 @@ describe('NewSessionPresetDialog', () => {
     vi.clearAllMocks();
   });
 
-  it('lists the two built-ins with 橘雪莉 preselected', async () => {
+  it('lists only saved presets (no built-ins), with the first preselected', async () => {
     db.presets.push({
       id: 7,
       name: '我的预设',
@@ -132,37 +132,32 @@ describe('NewSessionPresetDialog', () => {
     const { wrapper } = await mountDialog();
 
     const rows = wrapper.findAll('[data-test^="new-session-preset-option-"]');
-    expect(rows.map(row => row.attributes('data-test'))).toEqual([
-      'new-session-preset-option-pure',
-      'new-session-preset-option-sherry',
-      'new-session-preset-option-user:7'
-    ]);
-    // The default preset is preselected, so the "Create session" button is immediately actionable.
-    expect(rows[1]!.find('i.pi-check').exists()).toBe(true);
+    expect(rows.map(row => row.attributes('data-test'))).toEqual(['new-session-preset-option-user:7']);
+    // The only saved preset is preselected, so "Create session" is immediately actionable.
+    expect(rows[0]!.find('i.pi-check').exists()).toBe(true);
     expect(buttonByText(wrapper, '创建会话').attributes('disabled')).toBeUndefined();
   });
 
-  it('applies the chosen preset, binds and creates the session, then announces it', async () => {
+  it('applies the chosen saved preset, binds and creates the session, then announces it', async () => {
+    db.presets.push({
+      id: 7,
+      name: '我的预设',
+      content: { 'AGENTS.md': 'A', 'SOUL.md': 'S', 'USER.md': 'U' },
+      createdAt: 0,
+      updatedAt: 0
+    });
     const { wrapper, written } = await mountDialog();
 
-    await wrapper.get('[data-test="new-session-preset-option-sherry"]').trigger('click');
+    await wrapper.get('[data-test="new-session-preset-option-user:7"]').trigger('click');
     await buttonByText(wrapper, '创建会话').trigger('click');
     // The confirm button is debounced (v-debounce:click.500).
     await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
 
-    // 1. The preset was applied (files written + verified) …
-    expect(written['AGENTS.md']).toBe(TEMPLATE['AGENTS.md']);
-    expect(written['SOUL.md']).toBe(TEMPLATE['SOUL.md']);
-    // The full preset ships no USER profile.
-    expect(written['USER.md']).toBe('');
-    expect(written['ROLE.md']).toBe('# ROLE.md\n\n你将扮演橘雪莉。\n用户将扮演远野汉娜。\n');
-    expect(db.cacheCharacter).toHaveBeenCalledWith({
-      session_id: '__global__',
-      aiName: '橘雪莉',
-      aiAvatar: '/avatar/assistant.jpg',
-      userName: '远野汉娜',
-      userAvatar: '/avatar/user.jpg'
-    });
+    // 1. The saved preset's files were applied (written + verified) …
+    //    loadPresetPayload reads stored content straight through.
+    expect(written['AGENTS.md']).toBe('A');
+    expect(written['SOUL.md']).toBe('S');
+    expect(written['USER.md']).toBe('U');
 
     // 2. … the binding, the character snapshot and the placeholder were created
     //    for the SAME session id …
@@ -170,8 +165,8 @@ describe('NewSessionPresetDialog', () => {
     expect(sessionId).toBeTruthy();
     expect(db.cacheSessionPreset).toHaveBeenCalledWith({
       session_id: sessionId,
-      preset_id: 'sherry',
-      preset_name: '橘雪莉'
+      preset_id: 'user:7',
+      preset_name: '我的预设'
     });
     expect(sidebar.ensureSessionCharacter).toHaveBeenCalledWith(sessionId);
     expect((db.cacheSessionMeta.mock.calls[0]![0] as { id: string }).id).toBe(sessionId);
@@ -182,56 +177,74 @@ describe('NewSessionPresetDialog', () => {
     expect(wrapper.emitted('update:visible')?.at(-1)).toEqual([false]);
   });
 
-  it('applies 纯净 with the full rules and no persona', async () => {
-    // Its agent block is derived from the backend catalogue, so the dialog needs
-    // one: the store stub carries the skill list a real response would.
-    vi.stubGlobal('useAgentConfigStore', () =>
-      reactive({
-        catalog: {
-          subagent_roles: [],
-          skills: [{ name: 'image_to_text', builtin: true, required: true }]
-        },
-        loadCatalog: async () => {}
-      })
-    );
-    const { wrapper, written } = await mountDialog();
-    // The write IS the read-back here: every file legitimately lands empty.
-    bridge.readSystemPrompt.mockImplementation(async () => ({ ...TEMPLATE, ...written }));
+  it('auto-creates a default session when no saved preset exists', async () => {
+    const { written } = await mountDialog();
 
-    await wrapper.get('[data-test="new-session-preset-option-pure"]').trigger('click');
-    await buttonByText(wrapper, '创建会话').trigger('click');
-    // Debounced confirm.
     await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
 
-    // Rules match Full; only the persona files and the role statement stay empty.
-    expect(written).toEqual({
-      'AGENTS.md': TEMPLATE['AGENTS.md'],
-      'SOUL.md': '',
-      'USER.md': '',
-      'ROLE.md': ''
-    });
-    expect(db.cacheCharacter).toHaveBeenCalledWith({
-      session_id: '__global__',
-      aiName: '',
-      aiAvatar: '',
-      userName: '',
-      userAvatar: ''
-    });
-    // …and the session pins no skill list: the Pure preset and the default persona share one tool surface.
+    // The implicit default is the built-in sherry persona (full rules + character).
+    expect(written['AGENTS.md']).toBe(TEMPLATE['AGENTS.md']);
+    expect(written['SOUL.md']).toBe(TEMPLATE['SOUL.md']);
+    expect(written['USER.md']).toBe('');
     const sessionId = (db.cacheSessionPreset.mock.calls[0]![0] as { session_id: string }).session_id;
-    expect(agentBridge.setAgentConfig).toHaveBeenCalledWith(sessionId, {});
-    // No built-in pins a main model: the apply writes "follow the env config".
-    expect(sessionBridge.setSessionModel).toHaveBeenCalledWith(sessionId, null);
     expect(db.cacheSessionPreset).toHaveBeenCalledWith({
       session_id: sessionId,
-      preset_id: 'pure',
-      preset_name: '纯净'
+      preset_id: 'sherry',
+      preset_name: '橘雪莉'
+    });
+    expect(router.push).toHaveBeenCalledWith(`/home/${sessionId}`);
+  });
+
+  it('lists multiple saved presets and applies the one the user picks', async () => {
+    db.presets.push(
+      {
+        id: 7,
+        name: '预设 A',
+        content: { 'AGENTS.md': 'A', 'SOUL.md': 'SA', 'USER.md': 'UA' },
+        createdAt: 0,
+        updatedAt: 0
+      },
+      {
+        id: 8,
+        name: '预设 B',
+        content: { 'AGENTS.md': 'B', 'SOUL.md': 'SB', 'USER.md': 'UB' },
+        createdAt: 1,
+        updatedAt: 1
+      }
+    );
+    const { wrapper, written } = await mountDialog();
+
+    const rows = wrapper.findAll('[data-test^="new-session-preset-option-"]');
+    expect(rows.map(row => row.attributes('data-test'))).toEqual([
+      'new-session-preset-option-user:7',
+      'new-session-preset-option-user:8'
+    ]);
+    expect(rows[0]!.find('i.pi-check').exists()).toBe(true);
+
+    await wrapper.get('[data-test="new-session-preset-option-user:8"]').trigger('click');
+    await buttonByText(wrapper, '创建会话').trigger('click');
+    await vi.waitFor(() => expect(db.cacheSessionPreset).toHaveBeenCalled());
+
+    expect(written['AGENTS.md']).toBe('B');
+    const sessionId = (db.cacheSessionPreset.mock.calls[0]![0] as { session_id: string }).session_id;
+    expect(db.cacheSessionPreset).toHaveBeenCalledWith({
+      session_id: sessionId,
+      preset_id: 'user:8',
+      preset_name: '预设 B'
     });
   });
 
   it('keeps the dialog open when the apply cannot be verified', async () => {
+    // With a saved preset the dialog waits for an explicit create; no auto path fires.
+    db.presets.push({
+      id: 7,
+      name: '我的预设',
+      content: { 'AGENTS.md': 'A', 'SOUL.md': 'S', 'USER.md': 'U' },
+      createdAt: 0,
+      updatedAt: 0
+    });
     const { wrapper } = await mountDialog();
-    // The read-back does not match what was written → the apply fails.
+    // The saved preset's write is made to read back differently → the apply fails.
     bridge.readSystemPrompt.mockResolvedValue({ 'AGENTS.md': 'something else' });
 
     await buttonByText(wrapper, '创建会话').trigger('click');

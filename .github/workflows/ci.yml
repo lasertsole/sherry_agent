@@ -126,6 +126,9 @@ jobs:
       - name: Check verify_feature/CI command parity
         run: uv run --no-sync python scripts/check_verify_parity.py
 
+      - name: Assertion coverage ratchet (tests must assert)
+        run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
+
       - name: Resolve changed file range
         id: changed
         run: |

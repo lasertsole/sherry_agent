@@ -1,0 +1,159 @@
+{
+  "schema": 1,
+  "modules": {
+    "agent/checkpointer": {
+      "path": "agent/checkpointer",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Session checkpoint read/write; corrupt or unreadable state must fail open.",
+      "evidence": {
+        "perf": ["estimate_text_tokens"],
+        "recovery": ["backend.checkpoint.unreadable_boot_skip", "backend.db.corrupt_checkpoint_quarantine"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "agent/middlewares/context_eviction": {
+      "path": "agent/middlewares/context_eviction",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Context ring eviction; every prompt-size decision runs through it.",
+      "evidence": {
+        "perf": ["estimate_text_tokens"],
+        "recovery": ["backend.db.corrupt_mes_memory_quarantine"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "agent/middlewares/summarization": {
+      "path": "agent/middlewares/summarization",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Turn summarization under context pressure; provider stalls must not wedge the turn.",
+      "evidence": {
+        "perf": ["estimate_text_tokens"],
+        "recovery": ["backend.provider.stall_reset_client"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "agent/tools/subagent": {
+      "path": "agent/tools/subagent",
+      "tier": "P0",
+      "weight": 3.5,
+      "note": "Subagent tree lifecycle and descendant lookup; BFS frontier must stay linear.",
+      "evidence": {
+        "perf": ["list_descendant_runs"],
+        "recovery": ["backend.process.kill9_mid_turn_resume"],
+        "fsm": ["SwarmRunState", "ExecutionStatus", "DeliveryStatus", "SettleWakeState"]
+      }
+    },
+    "agent/tools/taskflow": {
+      "path": "agent/tools/taskflow",
+      "tier": "P0",
+      "weight": 3.5,
+      "note": "DAG step store and status summary; the store round-trip is on every step transition.",
+      "evidence": {
+        "perf": ["flow state json round-trip + steps_summary"],
+        "recovery": ["backend.ldw.corrupt_journal_fallback"],
+        "fsm": ["TaskFlowStatus", "StepStatus[central]"]
+      }
+    },
+    "runtime/lane": {
+      "path": "runtime/lane",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Dispatch lane acquire/release; every dispatch point pays this cost.",
+      "evidence": {
+        "perf": ["get_context_usage"],
+        "recovery": ["frontend.ws.send_while_connecting"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "server/service/stream": {
+      "path": "server/service/stream",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Stream projection and per-turn trajectory ledger; reconnect paths must recover.",
+      "evidence": {
+        "perf": ["get_context_usage"],
+        "recovery": ["frontend.ws.onerror_reconnect", "frontend.ws.auth_close_no_reconnect"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "context_engine": {
+      "path": "context_engine",
+      "tier": "P0",
+      "weight": 3.0,
+      "note": "Message persistence and context assembly; disk pressure must not lose a turn.",
+      "evidence": {
+        "perf": ["estimate_json_tokens (tool schemas)"],
+        "recovery": ["backend.disk.enospc_atomic_write"],
+        "fsm": ["BackendStatus"]
+      }
+    },
+    "pub/func/estimate_tokens": {
+      "path": "pub/func/estimate_tokens",
+      "tier": "P1",
+      "weight": 2.0,
+      "note": "Token estimation primitives shared by eviction and budget accounting.",
+      "evidence": {
+        "perf": ["estimate_text_tokens", "estimate_json_tokens (tool schemas)"],
+        "recovery": ["backend.disk.enospc_atomic_write"],
+        "fsm": []
+      }
+    },
+    "pub/func/message": {
+      "path": "pub/func/message",
+      "tier": "P1",
+      "weight": 2.0,
+      "note": "Message turn slicing and shape normalization.",
+      "evidence": {
+        "perf": ["split_into_turns"],
+        "recovery": ["backend.db.corrupt_mes_memory_quarantine"],
+        "fsm": []
+      }
+    },
+    "server/service/context_usage_service.py": {
+      "path": "server/service/context_usage_service.py",
+      "tier": "P1",
+      "weight": 2.0,
+      "note": "Context-usage accounting behind the toolbar ring.",
+      "evidence": {
+        "perf": ["get_context_usage"],
+        "recovery": ["frontend.db.session_meta_read_fail_open"],
+        "fsm": []
+      }
+    },
+    "agent/security": {
+      "path": "agent/security",
+      "tier": "P1",
+      "weight": 2.5,
+      "note": "Prompt-injection and tool-argument guards.",
+      "evidence": {
+        "perf": [],
+        "recovery": ["backend.process.kill9_mid_turn_resume"],
+        "fsm": []
+      }
+    },
+    "agent/tools/high_risk_guard.py": {
+      "path": "agent/tools/high_risk_guard.py",
+      "tier": "P1",
+      "weight": 2.5,
+      "note": "High-risk operation keyword table and execution ledger.",
+      "evidence": {
+        "perf": [],
+        "recovery": ["frontend.store.persist_write_failure"],
+        "fsm": []
+      }
+    },
+    "runtime/session": {
+      "path": "runtime/session",
+      "tier": "P1",
+      "weight": 1.5,
+      "note": "Session lifecycle and interrupt plumbing.",
+      "evidence": {
+        "perf": [],
+        "recovery": ["frontend.ws.constructor_failure_reconnect"],
+        "fsm": []
+      }
+    }
+  }
+}

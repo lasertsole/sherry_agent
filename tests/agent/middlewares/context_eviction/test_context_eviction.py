@@ -183,6 +183,12 @@ def _boundary_state(session_id: str, response: ToolMessage) -> dict:
 class TestThreeStateSplit:
     @pytest.mark.parametrize("sync", [False, True], ids=["async", "sync"])
     @pytest.mark.asyncio
+    @pytest.mark.boundary(
+        "boundary.oversize.large_output_eviction",
+        category="oversize",
+        layer="backend",
+        expected="large output evicted with bound",
+    )
     async def test_state_preview_mesmemory_full_disk_full(
         self, isolated_db, isolated_sessions, sid, sync
     ):

@@ -30,7 +30,7 @@ async def test_cas_transition_matrix(frm, to, isolated_db, matrix_recorder):
         status=to,
     )
     assert moved["status"] == to
-    matrix_recorder.record("TaskFlowStatus", frm, to)
+    matrix_recorder.record("TaskFlowStatus", frm, to, event="cas_update")
 
 
 @pytest.mark.asyncio
@@ -51,7 +51,7 @@ async def test_cas_pair_matrix(s0, s1, s2, isolated_db, matrix_recorder):
         status=s2,
     )
     assert moved["status"] == s2
-    matrix_recorder.record("TaskFlowStatus", s1, s2, previous=s0)
+    matrix_recorder.record("TaskFlowStatus", s1, s2, previous=s0, event="cas_update")
 
 
 def test_matrix_is_complete(matrix_recorder):
@@ -60,4 +60,5 @@ def test_matrix_is_complete(matrix_recorder):
         expected_states=STATES,
         expected_transitions=list(product(STATES, repeat=2)),
         expected_pairs=list(product(STATES, repeat=3)),
+        expected_events=[(frm, "cas_update", to) for frm, to in product(STATES, repeat=2)],
     )

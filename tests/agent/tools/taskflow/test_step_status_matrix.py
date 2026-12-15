@@ -61,7 +61,9 @@ def test_central_guard_transition_matrix(frm, to, matrix_recorder):
     else:
         with pytest.raises(InvalidStepTransitionError):
             set_step_status(step, StepStatus(to))
-    matrix_recorder.record("StepStatus", frm, to, lane="central", accepted=allowed)
+    matrix_recorder.record(
+        "StepStatus", frm, to, lane="central", accepted=allowed, event="set_status"
+    )
 
 
 @pytest.mark.parametrize(("s0", "s1", "s2"), product(STATES, repeat=3))
@@ -73,7 +75,9 @@ def test_central_guard_pair_matrix(s0, s1, s2, matrix_recorder):
     else:
         with pytest.raises(InvalidStepTransitionError):
             set_step_status(step, StepStatus(s2))
-    matrix_recorder.record("StepStatus", s1, s2, previous=s0, lane="central", accepted=allowed)
+    matrix_recorder.record(
+        "StepStatus", s1, s2, previous=s0, lane="central", accepted=allowed, event="set_status"
+    )
 
 
 @pytest.mark.parametrize(("frm", "to"), product(STATES, repeat=2))
@@ -85,7 +89,9 @@ def test_update_steps_guard_transition_matrix(frm, to, matrix_recorder):
     assert (error is None) is allowed
     if allowed:
         assert merged is not None and merged[0]["status"] == to
-    matrix_recorder.record("StepStatus", frm, to, lane="update_steps", accepted=allowed)
+    matrix_recorder.record(
+        "StepStatus", frm, to, lane="update_steps", accepted=allowed, event="merge_steps"
+    )
 
 
 @pytest.mark.parametrize(("s0", "s1", "s2"), product(STATES, repeat=3))
@@ -97,17 +103,27 @@ def test_update_steps_guard_pair_matrix(s0, s1, s2, matrix_recorder):
     assert (error is None) is allowed
     if allowed:
         assert merged is not None and merged[0]["status"] == s2
-    matrix_recorder.record("StepStatus", s1, s2, previous=s0, lane="update_steps", accepted=allowed)
+    matrix_recorder.record(
+        "StepStatus",
+        s1,
+        s2,
+        previous=s0,
+        lane="update_steps",
+        accepted=allowed,
+        event="merge_steps",
+    )
 
 
 def test_matrix_is_exhaustive(matrix_recorder):
     expected = list(product(STATES, repeat=2))
     expected_pairs = list(product(STATES, repeat=3))
+    lane_events = {"central": "set_status", "update_steps": "merge_steps"}
     for lane in ("central", "update_steps"):
         matrix_recorder.assert_covered(
             "StepStatus",
             expected_states=STATES,
             expected_transitions=expected,
             expected_pairs=expected_pairs,
+            expected_events=[(frm, lane_events[lane], to) for frm, to in expected],
             lane=lane,
         )

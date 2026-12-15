@@ -59,6 +59,12 @@ class _FakeCell:
 
 
 @pytest.mark.asyncio
+@pytest.mark.combination(
+    "tenant.single_member",
+    kind="tenant",
+    layer="backend",
+    expected="single-member cell isolates its credentials",
+)
 async def test_login_proxy_and_auth_token_is_never_forwarded(tmp_path: Path):
     cell = _FakeCell()
     cell_server = TestServer(cell.app)
@@ -325,6 +331,12 @@ def test_login_limiter_uses_the_forwarded_address_only_when_trusted(tmp_path: Pa
 
 
 @pytest.mark.asyncio
+@pytest.mark.combination(
+    "tenant.multi_member",
+    kind="tenant",
+    layer="backend",
+    expected="two users share a cell with independent credentials",
+)
 async def test_two_users_share_one_cell_with_independent_credentials(tmp_path: Path):
     cell = _FakeCell("team-a")
     cell_server = TestServer(cell.app)
@@ -368,6 +380,12 @@ async def test_two_users_share_one_cell_with_independent_credentials(tmp_path: P
 
 
 @pytest.mark.asyncio
+@pytest.mark.combination(
+    "tenant.stale_active_cookie",
+    kind="tenant",
+    layer="backend",
+    expected="switching active cells re-routes the stale cookie",
+)
 async def test_a_user_switches_between_authorized_cells(tmp_path: Path):
     cell_a = _FakeCell("team-a")
     cell_b = _FakeCell("team-b")

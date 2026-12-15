@@ -39,6 +39,8 @@ models/embed_model/code/tokenizer/
 /src/
 # root temp/ — scratch/evidence dir, root only (cf. /workspace/ below)
 /temp/
+# mutmut 3.x generated sandbox (copies sources/tests into ./mutants)
+/mutants/
 # Shared shadow-git store (APP_HOME/checkpoints/store); in a checkout APP_HOME
 # is the repo root, so this runtime directory is anchored here.
 /checkpoints/

@@ -807,7 +807,7 @@
     "unbound": "Not chosen",
     "applyFailed": "Applying the preset failed — check the logs and retry",
     "create": "Create session",
-    "selectHint": "Creating a session requires choosing a preset. The persona and prompt are fixed once the session starts, so later preset changes do not affect existing sessions.",
+    "selectHint": "Optionally pick one of your saved presets to start; with none saved, the default persona is used. The persona and prompt are fixed once the session starts, so later preset changes do not affect existing sessions.",
     "selectTitle": "Choose a preset",
     "currentWithName": "Session preset & role: {name}",
     "contentTitle": "Preset content",

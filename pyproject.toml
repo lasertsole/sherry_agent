@@ -68,8 +68,13 @@ evals = [
     "ragas>=0.4.3",
 ]
 
+mutation = [
+    "mutmut>=3.3",
+]
+
 dev = [
     "basedpyright>=1.40.0",
+    "hypothesis>=6.100",
     "pre-commit>=4.6.2",
     "pytest>=9.0.3",
     "pytest-asyncio>=1.4.0",
@@ -105,6 +110,10 @@ markers = [
     "recovery: failure-recovery matrix tests",
     "llm_e2e: real LLM API tests (costs tokens)",
     "perf: timing guards (growth ratios, run with -s to see the numbers)",
+    "scenario: end-to-end user scenario tests",
+    "boundary: boundary and edge-value tests",
+    "combination: combinatorial / interaction tests",
+    "property: property-based tests",
 ]
 
 [tool.coverage.run]
@@ -463,3 +472,16 @@ forbidden_modules = [
 ]
 allow_indirect_imports = true
 ignore_imports = ["agent.wrapper.* -> agent.wrapper.*"]
+
+[tool.mutmut]
+# mutmut 3.10 renamed ``paths_to_mutate`` to ``source_paths``; keep the modern
+# key so a nightly run does not emit a deprecation warning into the gate log.
+source_paths = ["agent/tools/taskflow/", "runtime/lane/"]
+# mutmut 3.10 collects stats with its own fork server; without an explicit
+# selection it copies every test into `mutants/` and fails on unrelated imports.
+pytest_add_cli_args_test_selection = [
+    "tests/agent/tools/taskflow/",
+    "tests/runtime/lane/",
+]
+# Kept for older mutmut 3.x releases that still honor a custom runner.
+runner = "python scripts/checks/mutation_runner.py"

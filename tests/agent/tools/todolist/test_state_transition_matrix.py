@@ -66,14 +66,16 @@ def verify_seams(monkeypatch):
 async def test_work_lane_transition_matrix(frm, to, matrix_recorder):
     allowed = await _assert(_todo(frm, verify=False), to, verify=False)
     assert allowed
-    matrix_recorder.record("TodoStatus", frm, to, lane="work", accepted=True)
+    matrix_recorder.record("TodoStatus", frm, to, lane="work", accepted=True, event="set_status")
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(("s0", "s1", "s2"), product(STATES, repeat=3))
 async def test_work_lane_pair_matrix(s0, s1, s2, matrix_recorder):
     assert await _assert(_todo(s1, verify=False), s2, verify=False)
-    matrix_recorder.record("TodoStatus", s1, s2, previous=s0, lane="work", accepted=True)
+    matrix_recorder.record(
+        "TodoStatus", s1, s2, previous=s0, lane="work", accepted=True, event="set_status"
+    )
 
 
 @pytest.mark.asyncio
@@ -81,7 +83,7 @@ async def test_work_lane_pair_matrix(s0, s1, s2, matrix_recorder):
 async def test_verify_lane_transition_matrix(frm, to, verify_seams, matrix_recorder):
     allowed = await _assert(_todo(frm, verify=True), to, verify=True)
     assert allowed == _verify_allowed(to)
-    matrix_recorder.record("TodoStatus", frm, to, lane="verify", accepted=allowed)
+    matrix_recorder.record("TodoStatus", frm, to, lane="verify", accepted=allowed, event="verify")
 
 
 @pytest.mark.asyncio
@@ -89,15 +91,19 @@ async def test_verify_lane_transition_matrix(frm, to, verify_seams, matrix_recor
 async def test_verify_lane_pair_matrix(s0, s1, s2, verify_seams, matrix_recorder):
     allowed = await _assert(_todo(s1, verify=True), s2, verify=True)
     assert allowed == _verify_allowed(s2)
-    matrix_recorder.record("TodoStatus", s1, s2, previous=s0, lane="verify", accepted=allowed)
+    matrix_recorder.record(
+        "TodoStatus", s1, s2, previous=s0, lane="verify", accepted=allowed, event="verify"
+    )
 
 
 @pytest.mark.parametrize("lane", ["work", "verify"])
 def test_matrices_are_complete(lane, matrix_recorder):
+    event = "set_status" if lane == "work" else "verify"
     matrix_recorder.assert_covered(
         "TodoStatus",
         lane=lane,
         expected_states=STATES,
         expected_transitions=list(product(STATES, repeat=2)),
         expected_pairs=list(product(STATES, repeat=3)),
+        expected_events=[(frm, event, to) for frm, to in product(STATES, repeat=2)],
     )

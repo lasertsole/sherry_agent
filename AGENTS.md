@@ -21,6 +21,17 @@ uv run --no-sync pytest -q -m fsm tests/server/queue/test_user_input_queue_matri
 cd client && pnpm run test:fsm  # frontend FSM matrices
 uv run --no-sync python scripts/checks/check_fsm_coverage.py  # FSM coverage ratchet gate (--update re-baselines deliberately)
 uv run --no-sync python scripts/checks/check_recovery_coverage.py  # failure-recovery ratchet gate; shards come from `pytest -m recovery tests/recovery` + `cd client && pnpm run test:recovery` (clear temp/recovery-coverage first; --update re-baselines deliberately)
+uv run --no-sync python scripts/checks/check_assertion_coverage.py  # tests-must-assert ratchet (CI step)
+uv run --no-sync pytest -q -m scenario tests/agent/middlewares/humanInTheLoop/test_user_flows.py tests/skills/builtin/core/test_edge_cases.py  # backend scenario shards
+cd client && pnpm run test:scenario  # frontend scenario shards
+uv run --no-sync python scripts/checks/check_scenario_coverage.py  # scenario ratchet gate (nightly workflow: scenario-coverage.yml)
+uv run --no-sync pytest -q -m "boundary or property"  # boundary + hypothesis property shards
+uv run --no-sync python scripts/checks/check_boundary_coverage.py  # boundary ratchet gate (nightly workflow: boundary-coverage.yml)
+uv run --no-sync pytest -q -m combination  # config/tenant/data/db-state combination shards
+uv run --no-sync python scripts/checks/check_combination_coverage.py  # combination ratchet gate (nightly workflow: combination-coverage.yml)
+uv run --no-sync --group mutation mutmut run --max-children 4  # nightly mutation run (mutation-coverage.yml)
+uv run --no-sync --group mutation python scripts/checks/mutation_stats.py --mutants-dir mutants --output temp/mutation/stats.json  # normalize mutmut meta files
+uv run --no-sync --group mutation python scripts/checks/check_mutation_coverage.py --input temp/mutation/stats.json  # mutation ratchet gate
 uv run --no-sync python scripts/trace_bug.py <session_id> [--bug-pattern REGEX]  # merge the trajectory ledger, session logs, handoffs and shadow dirty paths
 uv run --no-sync python scripts/check_docs_parity.py # four-language README parity gate
 uv run --no-sync python scripts/check_doc_links.py   # Markdown dead-link + anchor gate

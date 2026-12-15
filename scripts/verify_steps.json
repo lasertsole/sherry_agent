@@ -13,6 +13,7 @@
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_vendored_security.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_repo_boundaries.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_verify_parity.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_assertion_coverage.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python tests/run_tests_split.py"},
     {"cwd": ".", "cmd": "uv run --no-sync lint-imports"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_docs_parity.py"},

@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "cases": {
+    "estimate_text_tokens": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 2.0
+    },
+    "estimate_json_tokens (tool schemas)": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 2.0
+    },
+    "split_into_turns": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 2.0
+    },
+    "list_descendant_runs": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 3.0
+    },
+    "flow state json round-trip + steps_summary": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 2.0
+    },
+    "get_context_usage": {
+      "max_factor": 30.0,
+      "ceiling_seconds": 3.0
+    }
+  }
+}

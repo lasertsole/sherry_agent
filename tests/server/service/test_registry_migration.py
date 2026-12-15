@@ -68,6 +68,12 @@ def test_the_stores_share_one_registry_file():
     assert Path(EvidenceLedger.LEDGER_PATH) == expected
 
 
+@pytest.mark.combination(
+    "data_version.legacy_4_dbs",
+    kind="data_version",
+    layer="backend",
+    expected="legacy tables are copied into the shared registry",
+)
 def test_legacy_tables_are_copied_and_the_old_file_is_backed_up(tmp_path: Path):
     legacy = tmp_path / "evidence-ledger.db"
     _legacy_evidence(legacy)
@@ -92,6 +98,18 @@ def test_legacy_tables_are_copied_and_the_old_file_is_backed_up(tmp_path: Path):
     assert state == ("s1", '["a.py"]')
 
 
+@pytest.mark.combination(
+    "data_version.column_intersection",
+    kind="data_version",
+    layer="backend",
+    expected="every store initializes the shared file",
+)
+@pytest.mark.combination(
+    "db_state.populated",
+    kind="db_state",
+    layer="backend",
+    expected="a second migration run is a no-op",
+)
 def test_a_second_run_is_a_no_op(tmp_path: Path):
     legacy = tmp_path / "evidence-ledger.db"
     _legacy_evidence(legacy)
@@ -101,6 +119,12 @@ def test_a_second_run_is_a_no_op(tmp_path: Path):
     assert migrate_legacy_registry_dbs(registry_path=registry, legacy_paths=[legacy]) == {}
 
 
+@pytest.mark.combination(
+    "data_version.corrupt_legacy",
+    kind="data_version",
+    layer="backend",
+    expected="a failing legacy copy leaves the original file intact",
+)
 def test_a_failing_legacy_copy_leaves_the_file_in_place(tmp_path: Path):
     legacy = tmp_path / "broken.db"
     conn = sqlite3.connect(legacy)
@@ -117,6 +141,12 @@ def test_a_failing_legacy_copy_leaves_the_file_in_place(tmp_path: Path):
     assert str(legacy) not in report or report[str(legacy)] == {}
 
 
+@pytest.mark.combination(
+    "db_state.empty",
+    kind="db_state",
+    layer="backend",
+    expected="boot creates the schema on an empty database",
+)
 def test_every_store_can_initialize_the_shared_file(tmp_path: Path, monkeypatch):
     from agent.tools.subagent.registry import store_sqlite as subagent
     from agent.tools.todolist.registry import store_sqlite as todolist
@@ -142,3 +172,23 @@ def test_every_store_can_initialize_the_shared_file(tmp_path: Path, monkeypatch)
     finally:
         conn.close()
     assert {"subagent_runs", "task_flows", "todos"} <= tables
+
+
+@pytest.mark.combination(
+    "data_version.type_mismatch",
+    kind="data_version",
+    layer="backend",
+    expected="type-mismatched legacy rows are rejected safely",
+)
+def test_type_mismatched_legacy_column_is_skipped(tmp_path: Path):
+    legacy = tmp_path / "type-mismatch.db"
+    conn = sqlite3.connect(legacy)
+    conn.executescript(_OLD_EVIDENCE_SCHEMA.replace("exit_code INTEGER", "exit_code TEXT"))
+    conn.commit()
+    conn.close()
+    registry = tmp_path / "registry.db"
+
+    report = migrate_legacy_registry_dbs(registry_path=registry, legacy_paths=[legacy])
+
+    assert str(legacy) not in report or report[str(legacy)] == {}
+    assert legacy.exists(), "a rejected legacy file must not be renamed to .bak"

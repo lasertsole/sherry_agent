@@ -9,7 +9,7 @@
     data-test="new-session-dialog">
     <div class="flex flex-col gap-3">
       <p class="m-0 text-xs text-gray-500 dark:text-gray-400">{{ t('personaPreset.selectHint') }}</p>
-      <!-- The catalogue: built-ins first (Full is the default), then the saved presets. -->
+      <!-- Only saved presets are offered; with none saved, the dialog auto-creates a default session. -->
       <div
         class="flex max-h-[46vh] flex-col gap-1 overflow-y-auto"
         data-test="new-session-preset-list">
@@ -62,6 +62,7 @@
 
 <script lang="ts" setup>
 import { computed, ref, watch } from 'vue';
+import type { PresetEntry } from '~/composables/persona-catalog';
 import { describeError } from '~/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { ensureSessionCharacter } from './SessionSidebar.vue';
@@ -76,46 +77,36 @@ const router = useRouter();
 /** Locale-aware path builder (`/home/<sid>` under the active locale). */
 const localePath = useLocalePath();
 
-/** The saved presets (shared singleton); built-ins come from the catalogue. */
-const { presets } = usePersonaPresets();
+/** The saved presets (shared singleton); built-ins are no longer offered here. */
+const { presets, refresh } = usePersonaPresets();
 
-/** The agent-config store: its catalogue is what Pure / Companion derive from. */
+/** The agent-config store: its catalogue feeds the apply path. */
 const agentStore = useAgentConfigStore();
 
-/** Built-ins + saved presets, in the shared display order. */
-const entries = computed(() => catalogEntries(presets.value));
+/** Saved presets only — the two built-ins (Pure / Sherry) are no longer a choice. */
+const entries = computed(() => catalogEntries(presets.value).filter(entry => !entry.builtin));
 
-/** Chosen catalogue id (the default preset until the user picks another). */
-const selectedId = ref<string>(DEFAULT_PRESET_ID);
+/** Chosen saved-preset id (first one preselected; empty when there are none). */
+const selectedId = ref<string>('');
 
 /** True while the preset is being applied / the session created. */
 const creating = ref(false);
 
-// Every open starts from the default preset (a fresh mandatory choice).
-watch(visible, open => {
-  if (open) {
-    selectedId.value = DEFAULT_PRESET_ID;
-    creating.value = false;
-  }
-});
-
 /**
- * Confirm: create the session from the chosen preset (the shared orchestration
- * lives in `createSessionFromPreset`, which the onboarding flow also calls) and
- * navigate to it.
+ * Create the session from one entry (the shared orchestration lives in
+ * `createSessionFromPreset`, which the onboarding flow also calls) and navigate
+ * to it. Both paths — a picked saved preset and the implicit default — use this,
+ * so the apply-first ordering and the failure handling stay identical.
  *
- * The apply inside that helper runs FIRST: the session locks its persona into
- * the prompt snapshot at the first build, so the files must already hold the
- * preset when the session starts. A failed apply keeps the dialog open — a
- * session created without its preset would silently run the previous persona.
+ * The apply runs FIRST: the session locks its persona into the prompt snapshot
+ * at the first build, so the files must already hold the preset when it starts.
+ * A failed apply keeps the dialog open — a session created without its preset
+ * would silently run the previous persona.
  */
-const confirm = async () => {
-  const entry = entries.value.find(candidate => candidate.id === selectedId.value);
-  if (!entry || creating.value) return;
+const createWith = async (entry: PresetEntry) => {
+  if (creating.value) return;
   creating.value = true;
   try {
-    // The tool catalogue comes first: Pure / Companion derive their agent block
-    // from it (a preset applied without it would silently write the wrong set).
     await agentStore.loadCatalog();
     await createSessionFromPreset(entry, {
       locale: locale.value,
@@ -133,4 +124,28 @@ const confirm = async () => {
     creating.value = false;
   }
 };
+
+/** Confirm: create from the selected saved preset. */
+const confirm = async () => {
+  const entry = entries.value.find(candidate => candidate.id === selectedId.value);
+  if (entry) await createWith(entry);
+};
+
+/**
+ * On open, refresh the shared preset list (it may have changed since the last
+ * open, and the singleton auto-refresh runs only once), preselect the first
+ * saved preset, and — when there are none — create a default session straight
+ * away so an empty dialog never strands the user.
+ */
+watch(
+  visible,
+  async open => {
+    if (!open) return;
+    await refresh();
+    selectedId.value = entries.value[0]?.id ?? '';
+    creating.value = false;
+    if (entries.value.length === 0) await createWith(defaultPresetEntry());
+  },
+  { immediate: true }
+);
 </script>

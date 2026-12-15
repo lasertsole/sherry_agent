@@ -38,14 +38,24 @@ def store_db(tmp_path):
 
 
 class TestAddMessagesBounds:
+    @pytest.mark.scenario("EC-01")
+    @pytest.mark.boundary("EC-01", category="null", layer="backend", expected="defensive handling")
     def test_empty_list_noop(self, store_db):
         asyncio.run(store_core.add_messages("s", []))
         assert store_core.get_max_turn_num("s") == 0
 
+    @pytest.mark.scenario("EC-02")
+    @pytest.mark.boundary(
+        "EC-02", category="injection", layer="backend", expected="defensive handling"
+    )
     def test_none_list_noop(self, store_db):
         asyncio.run(store_core.add_messages("s", cast(Any, None)))
         assert store_core.get_max_turn_num("s") == 0
 
+    @pytest.mark.scenario("EC-03")
+    @pytest.mark.boundary(
+        "EC-03", category="boundary", layer="backend", expected="defensive handling"
+    )
     def test_unknown_role_skipped(self, store_db):
         fake = SimpleNamespace(type="function_call", content="x")
         asyncio.run(store_core.add_messages("s", cast(Any, [fake, HumanMessage(content="real")])))
@@ -60,18 +70,32 @@ class TestAddMessagesBounds:
 
 
 class TestHistoryPagingBounds:
+    @pytest.mark.scenario("EC-04")
+    @pytest.mark.boundary(
+        "EC-04", category="boundary", layer="backend", expected="defensive handling"
+    )
     def test_page_beyond_range_empty(self, store_db):
         asyncio.run(store_core.add_messages("s", [HumanMessage(content="x")]))
         assert store_core.get_history_by_turn_page("s", turn_page_num=99) == []
 
+    @pytest.mark.scenario("EC-05")
+    @pytest.mark.boundary("EC-05", category="null", layer="backend", expected="defensive handling")
     def test_page_num_zero_rejected(self, store_db):
         with pytest.raises(ValidationError):
             store_core.get_history_by_turn_page("s", turn_page_num=0)
 
+    @pytest.mark.scenario("EC-06")
+    @pytest.mark.boundary(
+        "EC-06", category="boundary", layer="backend", expected="defensive handling"
+    )
     def test_page_size_zero_rejected(self, store_db):
         with pytest.raises(ValidationError):
             store_core.get_history_by_turn_page("s", turn_page_size=0)
 
+    @pytest.mark.scenario("EC-07")
+    @pytest.mark.boundary(
+        "EC-07", category="third_party", layer="backend", expected="defensive handling"
+    )
     def test_empty_session_empty_history(self, store_db):
         assert store_core.get_history_by_turn_page("ghost") == []
 
@@ -97,9 +121,17 @@ class TestFtsQueryBounds:
         "query",
         ["", "   ", "(((", '"unclosed', "AND", "OR", "***", "a" * 400, "^", "+", "{}"],
     )
+    @pytest.mark.scenario("EC-08")
+    @pytest.mark.boundary(
+        "EC-08", category="boundary", layer="backend", expected="defensive handling"
+    )
     def test_malformed_queries_return_list(self, search, query):
         assert isinstance(search(query=query, session_id="s1"), list)
 
+    @pytest.mark.scenario("EC-09")
+    @pytest.mark.boundary(
+        "EC-09", category="oversize", layer="backend", expected="defensive handling"
+    )
     def test_wildcard_and_boolean_still_work(self, search):
         results = search(query="docker*", session_id="s1")
         assert isinstance(results, list)
@@ -112,6 +144,10 @@ class TestFtsQueryBounds:
 
 
 class TestStateRegisterBounds:
+    @pytest.mark.scenario("EC-10")
+    @pytest.mark.boundary(
+        "EC-10", category="concurrency", layer="backend", expected="defensive handling"
+    )
     def test_mem_roundtrip_and_missing(self):
         from runtime import state_register_mem
 
@@ -122,6 +158,10 @@ class TestStateRegisterBounds:
         state_register_mem.clear_session("ec05")
         assert state_register_mem.has_session("ec05") is False
 
+    @pytest.mark.scenario("EC-11")
+    @pytest.mark.boundary(
+        "EC-11", category="corruption", layer="backend", expected="defensive handling"
+    )
     def test_update_states_creates_session(self):
         from runtime import state_register_mem
 
@@ -129,6 +169,10 @@ class TestStateRegisterBounds:
         assert state_register_mem.get_state("ec05u", "a") == 1
         state_register_mem.clear_session("ec05u")
 
+    @pytest.mark.scenario("EC-12")
+    @pytest.mark.boundary(
+        "EC-12", category="corruption", layer="backend", expected="defensive handling"
+    )
     def test_db_register_roundtrip(self, tmp_path):
         from runtime.session.state_register import StateRegisterDB
 
@@ -142,6 +186,10 @@ class TestStateRegisterBounds:
         assert db.delete_state("s", "k") is True
         assert db.delete_state("s", "k") is False
 
+    @pytest.mark.scenario("EC-13")
+    @pytest.mark.boundary(
+        "EC-13", category="boundary", layer="backend", expected="defensive handling"
+    )
     def test_clear_all_register_sessions_wipes_mem(self):
         from runtime import state_register_mem
         from runtime.session.core import clear_all_register_sessions
@@ -157,18 +205,30 @@ class TestStateRegisterBounds:
 
 
 class TestCronScheduleBounds:
+    @pytest.mark.scenario("EC-14")
+    @pytest.mark.boundary(
+        "EC-14", category="corruption", layer="backend", expected="defensive handling"
+    )
     def test_every_ms_zero_never_fires(self):
         from skills.builtin.core.cron.scripts.base import _compute_next_run
         from skills.builtin.core.cron.scripts.types import CronSchedule
 
         assert _compute_next_run(CronSchedule(kind="every", every_ms=0), 1_000) is None
 
+    @pytest.mark.scenario("EC-15")
+    @pytest.mark.boundary(
+        "EC-15", category="injection", layer="backend", expected="defensive handling"
+    )
     def test_at_in_past_never_fires(self):
         from skills.builtin.core.cron.scripts.base import _compute_next_run
         from skills.builtin.core.cron.scripts.types import CronSchedule
 
         assert _compute_next_run(CronSchedule(kind="at", at_ms=1), 2_000) is None
 
+    @pytest.mark.scenario("EC-16")
+    @pytest.mark.boundary(
+        "EC-16", category="oversize", layer="backend", expected="defensive handling"
+    )
     def test_at_in_future_scheduled(self):
         from skills.builtin.core.cron.scripts.base import _compute_next_run
         from skills.builtin.core.cron.scripts.types import CronSchedule

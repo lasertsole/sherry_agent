@@ -1,0 +1,233 @@
+{
+  "cells": {
+    "config.CONTEXT_GUARD.output_cut_ratio+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.CONTEXT_GUARD.output_cut_ratio+PLAN_MODE.enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.CONTEXT_GUARD.output_cut_ratio+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.HITL_DEFAULTS.first_call_confirmation_enabled+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.PLAN_MODE.enabled+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.PLAN_MODE.enabled+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+CONTEXT_GUARD.output_cut_ratio": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+PLAN_MODE.enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+SUMMARIZATION.archive_threshold": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUMMARIZATION.archive_threshold+CONTEXT_GUARD.output_cut_ratio": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUMMARIZATION.archive_threshold+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUMMARIZATION.archive_threshold+PLAN_MODE.enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.SUMMARIZATION.archive_threshold+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+CONTEXT_GUARD.output_cut_ratio": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+PLAN_MODE.enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUBAGENT_INFRA.registry_max_retained_runs": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUMMARIZATION.archive_threshold": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TASKFLOW_INFRA.auto_kill_on_detach": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+CONTEXT_GUARD.output_cut_ratio": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+PLAN_MODE.enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUBAGENT_INFRA.registry_max_retained_runs": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUMMARIZATION.archive_threshold": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "covered": 1,
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend"
+    },
+    "data_version.column_intersection": {
+      "covered": 1,
+      "expected": "every store initializes the shared file",
+      "kind": "data_version",
+      "layer": "backend"
+    },
+    "data_version.corrupt_legacy": {
+      "covered": 1,
+      "expected": "a failing legacy copy leaves the original file intact",
+      "kind": "data_version",
+      "layer": "backend"
+    },
+    "data_version.legacy_4_dbs": {
+      "covered": 1,
+      "expected": "legacy tables are copied into the shared registry",
+      "kind": "data_version",
+      "layer": "backend"
+    },
+    "data_version.type_mismatch": {
+      "covered": 1,
+      "expected": "type-mismatched legacy rows are rejected safely",
+      "kind": "data_version",
+      "layer": "backend"
+    },
+    "db_state.corrupt": {
+      "covered": 1,
+      "expected": "a corrupt checkpoint DB is quarantined and recreated",
+      "kind": "db_state",
+      "layer": "backend"
+    },
+    "db_state.empty": {
+      "covered": 1,
+      "expected": "boot creates the schema on an empty database",
+      "kind": "db_state",
+      "layer": "backend"
+    },
+    "db_state.populated": {
+      "covered": 1,
+      "expected": "a second migration run is a no-op",
+      "kind": "db_state",
+      "layer": "backend"
+    },
+    "tenant.multi_member": {
+      "covered": 1,
+      "expected": "two users share a cell with independent credentials",
+      "kind": "tenant",
+      "layer": "backend"
+    },
+    "tenant.single_member": {
+      "covered": 1,
+      "expected": "single-member cell isolates its credentials",
+      "kind": "tenant",
+      "layer": "backend"
+    },
+    "tenant.stale_active_cookie": {
+      "covered": 1,
+      "expected": "switching active cells re-routes the stale cookie",
+      "kind": "tenant",
+      "layer": "backend"
+    }
+  },
+  "schema": 1
+}

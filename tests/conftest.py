@@ -308,6 +308,40 @@ def matrix_recorder():
     recorder.write_shard()
 
 
+def pytest_runtest_setup(item):
+    """Record marker-driven coverage cells for the five-dimension ratchet gates.
+
+    Only tests carrying a ``scenario`` / ``boundary`` / ``combination`` / ``property``
+    marker are recorded; ordinary tests pay one marker lookup. Cell ids come from
+    the first marker argument, metadata from its keyword arguments. Property
+    tests have no marker arguments, so their cell id is derived from the node id.
+    """
+    from tests.support.marker_coverage import (
+        BOUNDARY_RECORDER,
+        COMBINATION_RECORDER,
+        PROPERTY_RECORDER,
+        SCENARIO_RECORDER,
+        property_cell_id,
+    )
+
+    for marker_name, recorder in (
+        ("scenario", SCENARIO_RECORDER),
+        ("boundary", BOUNDARY_RECORDER),
+        ("combination", COMBINATION_RECORDER),
+    ):
+        for mark in item.iter_markers(name=marker_name):
+            recorder.record_from_mark(mark, item.nodeid)
+
+    if item.get_closest_marker("property") is not None:
+        PROPERTY_RECORDER.record_cell(
+            property_cell_id(item.nodeid),
+            item.nodeid,
+            category="property",
+            layer="backend",
+            expected="property-based invariant holds",
+        )
+
+
 def _executor_worker_threads() -> set[threading.Thread]:
     """Threads owned by a ThreadPoolExecutor, which cannot hang the exit.
 
@@ -336,6 +370,26 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     process hard-exits after a short grace so a test leak can never become a
     hung job.
     """
+    # Flush marker-driven coverage shards before the thread leak check. Failures
+    # here must never change the test outcome, so each write is best-effort.
+    try:
+        from tests.support.marker_coverage import (
+            BOUNDARY_RECORDER,
+            COMBINATION_RECORDER,
+            PROPERTY_RECORDER,
+            SCENARIO_RECORDER,
+        )
+
+        for recorder in (
+            SCENARIO_RECORDER,
+            BOUNDARY_RECORDER,
+            COMBINATION_RECORDER,
+            PROPERTY_RECORDER,
+        ):
+            recorder.write_shard()
+    except Exception:  # noqa: BLE001 — teardown must never mask test results
+        logger.debug("marker coverage shard write skipped", exc_info=True)
+
     _close_recorded_aiosqlite_connections()
     executor_workers = _executor_worker_threads()
     survivors = [

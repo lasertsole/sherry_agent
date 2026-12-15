@@ -43,7 +43,7 @@ def test_transition_matrix(frm, to, matrix_recorder):
     else:
         with pytest.raises(InvalidDeliveryTransitionError):
             transition_delivery(run, DeliveryStatus(to))
-    matrix_recorder.record("DeliveryStatus", frm, to, accepted=allowed)
+    matrix_recorder.record("DeliveryStatus", frm, to, accepted=allowed, event="transition_delivery")
 
 
 @pytest.mark.parametrize(("s0", "s1", "s2"), product(STATES, repeat=3))
@@ -56,7 +56,9 @@ def test_pair_matrix(s0, s1, s2, matrix_recorder):
     else:
         with pytest.raises(InvalidDeliveryTransitionError):
             transition_delivery(run, DeliveryStatus(s2))
-    matrix_recorder.record("DeliveryStatus", s1, s2, previous=s0, accepted=allowed)
+    matrix_recorder.record(
+        "DeliveryStatus", s1, s2, previous=s0, accepted=allowed, event="transition_delivery"
+    )
 
 
 def _seed(status: str) -> SubagentRunRecord:
@@ -69,4 +71,5 @@ def test_pair_matrix_is_complete(matrix_recorder):
         expected_states=STATES,
         expected_transitions=list(product(STATES, repeat=2)),
         expected_pairs=list(product(STATES, repeat=3)),
+        expected_events=[(frm, "transition_delivery", to) for frm, to in product(STATES, repeat=2)],
     )

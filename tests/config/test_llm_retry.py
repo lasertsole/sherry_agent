@@ -39,6 +39,12 @@ def test_physical_call_cap_exceeds_the_logical_iteration_budget() -> None:
     assert cap == 0 or cap > ITERATION_BUDGET["main_agent_max_iterations"]
 
 
+@pytest.mark.boundary(
+    "boundary.timeout.llm_retry_exhaustion",
+    category="timeout",
+    layer="backend",
+    expected="retry then classified error",
+)
 def test_retry_counters_are_bounded_and_fallback_is_limited() -> None:
     """Retries are non-negative and fallback switching is capped per turn."""
     assert LLM_RETRY["max_retries"] > 0

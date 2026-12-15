@@ -1,8 +1,8 @@
 <template>
-  <!-- First-run onboarding: welcome → pick a preset → core controls → start.
-       Not dismissable by mask/Esc: the last step (or Skip) is what records the
-       persistent `onboarding_completed` flag, so a stray click cannot silently
-       drop the user into an empty UI. -->
+  <!-- First-run onboarding: welcome → core controls → start. No preset choice:
+       sessions start from the default persona. Not dismissable by mask/Esc: the
+       last step (or Skip) records the persistent `onboarding_completed` flag,
+       so a stray click cannot silently drop the user into an empty UI. -->
   <Dialog
     :visible="visible"
     modal
@@ -26,39 +26,9 @@
         <p class="m-0 text-sm text-gray-500 dark:text-gray-400">{{ t('onboarding.welcomeDesc') }}</p>
       </div>
 
-      <!-- Step 2: preset choice (built-ins only; the user has no presets yet) -->
+      <!-- Step 2: the controls a first-time user needs to know -->
       <div
         v-else-if="step === 1"
-        class="flex flex-col gap-2">
-        <h2 class="m-0 text-base font-semibold text-gray-800 dark:text-gray-100">
-          {{ t('onboarding.choosePreset') }}
-        </h2>
-        <div class="grid grid-cols-2 gap-2">
-          <button
-            v-for="entry in entries"
-            :key="entry.id"
-            type="button"
-            class="flex cursor-pointer flex-col gap-1 rounded-lg border border-solid p-3 text-left transition-colors"
-            :class="
-              selectedId === entry.id
-                ? 'border-theme-main bg-theme-main/5'
-                : 'border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800'
-            "
-            :data-test="`onboarding-preset-${entry.id}`"
-            @click="selectedId = entry.id">
-            <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ entryName(entry, t) }}</span>
-            <span
-              v-if="hasPresetDesc(entry.id)"
-              class="text-xs leading-snug text-gray-500 dark:text-gray-400">
-              {{ t(`onboarding.presetDesc.${entry.id}`) }}
-            </span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Step 3: the controls a first-time user needs to know -->
-      <div
-        v-else-if="step === 2"
         class="flex flex-col gap-2">
         <h2 class="m-0 text-base font-semibold text-gray-800 dark:text-gray-100">
           {{ t('onboarding.guideTitle') }}
@@ -118,7 +88,7 @@
             data-test="onboarding-skip"
             v-debounce:click.500="skip" />
           <Button
-            v-if="step < 3"
+            v-if="step < 2"
             :label="t('onboarding.next')"
             size="small"
             data-test="onboarding-next"
@@ -137,10 +107,9 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, ref, watch } from 'vue';
+import { ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 
-import type { PresetEntry } from '~/composables/persona-catalog';
 import { describeError } from '~/utils/describe-error';
 // The page owns the character snapshot helper; injected into the shared
 // creator so the catalogue module never imports a component.
@@ -148,8 +117,9 @@ import { ensureSessionCharacter } from '~/pages/home/components/SessionSidebar.v
 import { logUtil } from '~/utils/log';
 
 /**
- * First-run onboarding (4 steps). The LAST step (or Skip) creates the session
- * from the chosen preset and records the persistent flag, so the flow never
+ * First-run onboarding (3 steps): welcome → controls → ready. No preset choice:
+ * the session is created from the default persona. The LAST step (or Skip)
+ * creates the session and records the persistent flag, so the flow never
  * reappears on a later visit.
  *
  * The flag is written through `useAppFlags` (Dexie `appFlags` + a localStorage
@@ -160,30 +130,19 @@ const props = defineProps<{ visible: boolean }>();
 
 const emit = defineEmits<{
   'update:visible': [boolean];
-  /** The user skipped: the shell opens the ordinary preset dialog instead. */
+  /** The user skipped: the shell opens the ordinary new-session dialog instead. */
   skip: [];
 }>();
 
-const { t, locale, te } = useI18n();
+const { t, locale } = useI18n();
 const router = useRouter();
 const localePath = useLocalePath();
 const agentStore = useAgentConfigStore();
 
-/** Steps: 0 welcome · 1 preset · 2 guides · 3 ready. */
+/** Steps: 0 welcome · 1 guides · 2 ready. */
 const step = ref(0);
-/** Chosen catalogue id (the default preset until the user picks another). */
-const selectedId = ref<string>(DEFAULT_PRESET_ID);
 const creating = ref(false);
 const error = ref('');
-
-/** Built-in presets only: a first-run user has no saved presets yet. */
-const entries = computed<PresetEntry[]>(() => catalogEntries([]));
-
-/**
- * Whether the locale carries a description for this preset id.
- * @param id
- */
-const hasPresetDesc = (id: string): boolean => te(`onboarding.presetDesc.${id}`);
 
 /** The three controls the tour points at. */
 const GUIDES = [
@@ -192,13 +151,12 @@ const GUIDES = [
   { icon: 'pi-list', titleKey: 'onboarding.guideFold', descKey: 'onboarding.guideFoldDesc' }
 ] as const;
 
-// Every open starts at step 1 with the default preset.
+// Every open starts at the welcome step.
 watch(
   () => props.visible,
   open => {
     if (!open) return;
     step.value = 0;
-    selectedId.value = DEFAULT_PRESET_ID;
     creating.value = false;
     error.value = '';
   },
@@ -211,24 +169,21 @@ const complete = async (): Promise<void> => {
   emit('update:visible', false);
 };
 
-/** Skip the tour: remember it, then hand the user the ordinary preset dialog. */
+/** Skip the tour: remember it, then hand the user the ordinary new-session dialog. */
 const skip = async (): Promise<void> => {
   await complete();
   emit('skip');
 };
 
-/** Finish: create the session from the chosen preset, then remember the tour. */
+/** Finish: create the session from the default persona, then remember the tour. */
 const finish = async (): Promise<void> => {
   if (creating.value) return;
-  const entry = entries.value.find(candidate => candidate.id === selectedId.value);
-  if (!entry) return;
   creating.value = true;
   error.value = '';
   try {
-    // The tool catalogue comes first: Pure / Companion derive their agent block
-    // from it (a preset applied without it would write the wrong set).
+    // The tool catalogue comes first: the apply path derives its agent block from it.
     await agentStore.loadCatalog();
-    await createSessionFromPreset(entry, {
+    await createSessionFromPreset(defaultPresetEntry(), {
       locale: locale.value,
       t,
       router,
@@ -252,11 +207,6 @@ const finish = async (): Promise<void> => {
     "onboarding": {
       "welcomeTitle": "欢迎使用 Sherry",
       "welcomeDesc": "一个带长期记忆与任务编排的 AI 助手。用一分钟完成初始设置。",
-      "choosePreset": "选择一个预设开始",
-      "presetDesc": {
-        "pure": "无预设配置，最小化工具面",
-        "sherry": "全部能力开启"
-      },
       "guideTitle": "核心操作",
       "guideSend": "发送消息",
       "guideSendDesc": "输入框输入后按 Enter 发送；运行中继续输入会排队。",
@@ -276,11 +226,6 @@ const finish = async (): Promise<void> => {
     "onboarding": {
       "welcomeTitle": "Welcome to Sherry",
       "welcomeDesc": "An AI assistant with long-term memory and task orchestration. One minute of setup.",
-      "choosePreset": "Pick a preset to start",
-      "presetDesc": {
-        "pure": "No preset configuration, minimal tool surface",
-        "sherry": "Everything on"
-      },
       "guideTitle": "The essentials",
       "guideSend": "Send a message",
       "guideSendDesc": "Type and press Enter; typing during a running turn queues the message.",
@@ -300,11 +245,6 @@ const finish = async (): Promise<void> => {
     "onboarding": {
       "welcomeTitle": "Sherry へようこそ",
       "welcomeDesc": "長期記憶とタスク編成を備えた AI アシスタントです。1 分で初期設定を終えましょう。",
-      "choosePreset": "プリセットを選んで開始",
-      "presetDesc": {
-        "pure": "プリセット設定なし、最小限のツール",
-        "sherry": "すべての機能を有効"
-      },
       "guideTitle": "基本操作",
       "guideSend": "メッセージ送信",
       "guideSendDesc": "入力して Enter で送信。実行中に入力するとキューに入ります。",
@@ -324,11 +264,6 @@ const finish = async (): Promise<void> => {
     "onboarding": {
       "welcomeTitle": "Sherry에 오신 것을 환영합니다",
       "welcomeDesc": "장기 기억과 작업 오케스트레이션을 갖춘 AI 비서입니다. 1분이면 초기 설정을 끝낼 수 있습니다.",
-      "choosePreset": "시작할 프리셋 선택",
-      "presetDesc": {
-        "pure": "프리셋 없음, 최소 도구 구성",
-        "sherry": "모든 기능 켜짐"
-      },
       "guideTitle": "핵심 조작",
       "guideSend": "메시지 보내기",
       "guideSendDesc": "입력 후 Enter로 전송하며, 실행 중에 입력하면 대기열에 쌓입니다.",

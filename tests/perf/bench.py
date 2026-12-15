@@ -16,7 +16,10 @@ Every case prints its measurement, so a run doubles as a coarse profile:
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from statistics import median
 from time import perf_counter
 from typing import Any
@@ -24,6 +27,10 @@ from typing import Any
 # A 10x input is linear at ~10x cost; anything past this is superlinear enough
 # to matter (a quadratic implementation lands near 100x).
 MAX_GROWTH_FACTOR = 30.0
+
+#: When set, each ``scaled()`` case writes a small JSON shard here so the
+#: ``check_perf_coverage`` ratchet can verify the case set and its budgets.
+PERF_COVERAGE_DIR_ENV = "PERF_COVERAGE_OUTPUT_DIR"
 
 
 def timed(fn: Callable[[], Any], *, repeats: int = 5, warmup: int = 1) -> float:
@@ -79,6 +86,44 @@ def scaled(
     return _report(case, times, big_multiplier, max_factor, ceiling_seconds)
 
 
+def _write_shard(
+    case: str,
+    *,
+    factor: float,
+    small: float,
+    big: float,
+    max_factor: float,
+    ceiling_seconds: float | None,
+) -> None:
+    """Persist one measurement for the perf-coverage ratchet, if enabled.
+
+    The write is fail-open: an observability drop must never fail a perf test.
+    A sanitised case name keeps case labels with spaces/parentheses usable as
+    filenames; the original label stays inside the shard's ``case`` field.
+    """
+    output_dir = os.environ.get(PERF_COVERAGE_DIR_ENV, "").strip()
+    if not output_dir:
+        return
+    try:
+        directory = Path(output_dir)
+        directory.mkdir(parents=True, exist_ok=True)
+        safe = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in case)
+        payload = {
+            "schema": 1,
+            "case": case,
+            "factor": factor,
+            "small_s": small,
+            "big_s": big,
+            "max_factor": max_factor,
+            "ceiling_seconds": ceiling_seconds,
+        }
+        (directory / f"{safe}.json").write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+    except OSError:
+        pass
+
+
 def _report(
     case: str,
     times: dict[int, float],
@@ -92,6 +137,16 @@ def _report(
     print(
         f"[perf] {case}: {big_multiplier}x input → {small * 1000:.3f}ms → "
         f"{big * 1000:.3f}ms (×{factor:.1f}, budget ×{max_factor:g})"
+    )
+    # Record before asserting so an over-budget run still produces a shard the
+    # ratchet gate can inspect.
+    _write_shard(
+        case,
+        factor=factor,
+        small=small,
+        big=big,
+        max_factor=max_factor,
+        ceiling_seconds=ceiling_seconds,
     )
     assert factor < max_factor, (
         f"{case}: {big_multiplier}x the input cost ×{factor:.1f} the time "

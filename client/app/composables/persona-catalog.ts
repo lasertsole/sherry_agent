@@ -73,6 +73,22 @@ export const BUILTIN_PRESETS: ReadonlyArray<{
 export const DEFAULT_PRESET_ID: BuiltinPresetId = 'sherry';
 
 /**
+ * Catalogue entry for the implicit default session.
+ *
+ * New sessions no longer ask the user to pick between the two built-ins: without
+ * an explicit choice they are created straight from this entry. Kept as a helper
+ * so the onboarding flow and the new-session dialog share one definition.
+ */
+export function defaultPresetEntry(): PresetEntry {
+  return {
+    id: DEFAULT_PRESET_ID,
+    builtin: true,
+    nameKey: 'config.persona.preset.defaultName',
+    badgeKey: 'config.persona.preset.defaultBadge'
+  };
+}
+
+/**
  * The preset id a saved preset binds as.
  * @param presetId Dexie row id of the preset.
  * @returns The catalogue id (`user:<id>`).

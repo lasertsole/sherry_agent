@@ -12,6 +12,12 @@ pytestmark = [pytest.mark.recovery, pytest.mark.module, pytest.mark.timeout(120)
 
 
 @pytest.mark.asyncio
+@pytest.mark.combination(
+    "db_state.corrupt",
+    kind="db_state",
+    layer="backend",
+    expected="a corrupt checkpoint DB is quarantined and recreated",
+)
 async def test_a_corrupt_checkpoint_db_is_quarantined_and_recreated(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recovery_recorder
 ) -> None:

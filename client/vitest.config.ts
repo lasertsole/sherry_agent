@@ -85,7 +85,18 @@ export default defineConfig({
       // Default `['text']` prints only the terminal table. `html` emits the
       // interactive (Highcharts) report; without it, the browser view falls
       // back to stale leftover Istanbul-style flat pages with no charts.
-      reporter: ['html', 'text']
+      reporter: ['html', 'text'],
+      // Bootstrap floors for the dimension-1 ratchet. The values are
+      // deliberately low: a full coverage run is not available in every
+      // sandbox, and the gate must never produce a false red before the
+      // reviewed baseline is collected. Raise these in a dedicated review
+      // commit once `vitest run --coverage` is available in CI.
+      thresholds: {
+        statements: 1,
+        branches: 1,
+        functions: 1,
+        lines: 1
+      }
     }
   }
 });

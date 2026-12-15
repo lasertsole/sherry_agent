@@ -5,6 +5,10 @@ with ``FSM_COVERAGE_OUTPUT_DIR``). This script merges the shards and compares
 them with the checked-in baseline. A missing FSM, a missing dimension, or a
 lower covered count fails the gate. ``--update`` deliberately rewrites the
 baseline and must be used only in a reviewed commit that adds coverage.
+
+Shard loading and schema validation come from :mod:`ratchet_common`. The merge
+and compare steps keep the legacy nested shape (one entry per FSM with four
+dimension counts) so the checked-in baseline file format is unchanged.
 """
 
 from __future__ import annotations
@@ -14,6 +18,11 @@ import os
 import sys
 from pathlib import Path
 
+# Allow ``python scripts/checks/check_fsm_coverage.py`` from the repo root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from scripts.checks import ratchet_common as rc  # noqa: E402
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BASELINE = REPO_ROOT / "scripts" / "checks" / "fsm_coverage_baseline.json"
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "temp" / "fsm-coverage"
@@ -22,19 +31,18 @@ DIMENSIONS = ("states", "transitions", "pairs", "events")
 
 def merge_shards(output_dir: Path) -> dict:
     """Merge every shard into one ``{fsm: {dimension: {"covered": n}}}`` map."""
-    merged: dict[str, dict] = {}
-    shard_paths = sorted(output_dir.glob("*.json"))
-    if not shard_paths:
-        raise ValueError(f"no FSM coverage shards found in {output_dir}")
-    for path in shard_paths:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("schema") != 1:
-            raise ValueError(f"unsupported FSM coverage schema in {path}")
-        for fsm, dimensions in payload.get("fsms", {}).items():
+    shards = rc.load_shards(
+        output_dir,
+        collection_key="fsms",
+        missing_message=f"no FSM coverage shards found in {output_dir}",
+    )
+    merged: dict[str, dict[str, int]] = {}
+    for shard in shards:
+        for fsm, dimensions in (shard.get("fsms") or {}).items():
             target = merged.setdefault(fsm, {})
             for dimension in DIMENSIONS:
                 covered = int((dimensions.get(dimension) or {}).get("covered") or 0)
-                target[dimension] = max(int(target.get(dimension, 0)), covered)
+                target[dimension] = max(target.get(dimension, 0), covered)
     return {
         fsm: {dimension: {"covered": int(dimensions.get(dimension, 0))} for dimension in DIMENSIONS}
         for fsm, dimensions in sorted(merged.items())

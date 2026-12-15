@@ -1,0 +1,243 @@
+{
+  "cells": {
+    "config.CONTEXT_GUARD.output_cut_ratio+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.CONTEXT_GUARD.output_cut_ratio+PLAN_MODE.enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.CONTEXT_GUARD.output_cut_ratio+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.HITL_DEFAULTS.first_call_confirmation_enabled+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.PLAN_MODE.enabled+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.PLAN_MODE.enabled+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+CONTEXT_GUARD.output_cut_ratio": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+PLAN_MODE.enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+SUMMARIZATION.archive_threshold": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUBAGENT_INFRA.registry_max_retained_runs+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUMMARIZATION.archive_threshold+CONTEXT_GUARD.output_cut_ratio": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUMMARIZATION.archive_threshold+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUMMARIZATION.archive_threshold+PLAN_MODE.enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.SUMMARIZATION.archive_threshold+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+CONTEXT_GUARD.output_cut_ratio": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+PLAN_MODE.enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUBAGENT_INFRA.registry_max_retained_runs": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUMMARIZATION.archive_threshold": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TASKFLOW_INFRA.auto_kill_on_detach": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+CONTEXT_GUARD.output_cut_ratio": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+HITL_DEFAULTS.first_call_confirmation_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+PLAN_MODE.enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUBAGENT_INFRA.registry_max_retained_runs": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUMMARIZATION.archive_threshold": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "config.TASKFLOW_INFRA.auto_kill_on_detach+TOOL_GUARDRAILS.hard_stop_enabled": {
+      "expected": "both alternative values bind at the consumer read path",
+      "kind": "config",
+      "layer": "backend",
+      "owner": "tests/config/test_config_combination_matrix.py"
+    },
+    "data_version.column_intersection": {
+      "expected": "every store initializes the shared file",
+      "kind": "data_version",
+      "layer": "backend",
+      "owner": "tests/server/service/test_registry_migration.py"
+    },
+    "data_version.corrupt_legacy": {
+      "expected": "a failing legacy copy leaves the original file intact",
+      "kind": "data_version",
+      "layer": "backend",
+      "owner": "tests/server/service/test_registry_migration.py"
+    },
+    "data_version.legacy_4_dbs": {
+      "expected": "legacy tables are copied into the shared registry",
+      "kind": "data_version",
+      "layer": "backend",
+      "owner": "tests/server/service/test_registry_migration.py"
+    },
+    "data_version.type_mismatch": {
+      "expected": "type-mismatched legacy rows are rejected safely",
+      "kind": "data_version",
+      "layer": "backend",
+      "owner": "tests/server/service/test_registry_migration.py"
+    },
+    "db_state.corrupt": {
+      "expected": "a corrupt checkpoint DB is quarantined and recreated",
+      "kind": "db_state",
+      "layer": "backend",
+      "owner": "tests/recovery/test_backend_storage_recovery.py"
+    },
+    "db_state.empty": {
+      "expected": "boot creates the schema on an empty database",
+      "kind": "db_state",
+      "layer": "backend",
+      "owner": "tests/recovery/test_backend_storage_recovery.py"
+    },
+    "db_state.populated": {
+      "expected": "a second migration run is a no-op",
+      "kind": "db_state",
+      "layer": "backend",
+      "owner": "tests/recovery/test_backend_storage_recovery.py"
+    },
+    "tenant.multi_member": {
+      "expected": "two users share a cell with independent credentials",
+      "kind": "tenant",
+      "layer": "backend",
+      "owner": "tests/fleet/test_ingress.py"
+    },
+    "tenant.single_member": {
+      "expected": "single-member cell isolates its credentials",
+      "kind": "tenant",
+      "layer": "backend",
+      "owner": "tests/fleet/test_ingress.py"
+    },
+    "tenant.stale_active_cookie": {
+      "expected": "switching active cells re-routes the stale cookie",
+      "kind": "tenant",
+      "layer": "backend",
+      "owner": "tests/fleet/test_ingress.py"
+    }
+  },
+  "pairwise_fields": [
+    "TASKFLOW_INFRA.auto_dispatch_initial_ready",
+    "TASKFLOW_INFRA.auto_kill_on_detach",
+    "SUBAGENT_INFRA.registry_max_retained_runs",
+    "SUMMARIZATION.archive_threshold",
+    "CONTEXT_GUARD.output_cut_ratio",
+    "PLAN_MODE.enabled",
+    "HITL_DEFAULTS.first_call_confirmation_enabled",
+    "TOOL_GUARDRAILS.hard_stop_enabled"
+  ],
+  "schema": 1
+}

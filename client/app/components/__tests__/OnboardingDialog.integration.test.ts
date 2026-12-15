@@ -1,8 +1,8 @@
 /**
- * The first-run tour: four steps, Skip handing over the ordinary preset dialog,
- * and "Start using" creating the session from the chosen preset. Both exits record
- * the persistent flag, which is what keeps the tour from reopening on every
- * visit.
+ * The first-run tour: three steps (welcome → guides → ready), Skip handing over
+ * the ordinary new-session dialog, and "Start using" creating the session from
+ * the default persona. Both exits record the persistent flag, which is what
+ * keeps the tour from reopening on every visit.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { flushPromises, mount } from '@vue/test-utils';
@@ -12,15 +12,9 @@ import OnboardingDialog from '../OnboardingDialog.vue';
 
 const catalogApi = vi.hoisted(() => ({
   createSessionFromPreset: vi.fn(async () => 'new-sid'),
-  presetCatalogFacts: vi.fn(() => ({ skills: [] })),
-  catalogEntries: vi.fn(() => [
-    { id: 'pure', nameKey: 'personaPreset.pure', builtin: true },
-    { id: 'sherry', nameKey: 'personaPreset.sherry', builtin: true }
-  ]),
-  entryName: vi.fn((entry: { id: string }) => `name:${entry.id}`),
-  DEFAULT_PRESET_ID: 'sherry'
+  defaultPresetEntry: vi.fn(() => ({ id: 'sherry', builtin: true }))
 }));
-vi.mock('@/composables/persona-catalog', () => catalogApi);
+vi.mock('~/composables/persona-catalog', () => catalogApi);
 
 const flags = vi.hoisted(() => ({ setAppFlag: vi.fn(async () => undefined) }));
 vi.mock('@/composables/use-app-flags', () => flags);
@@ -66,6 +60,7 @@ async function clickLabel(wrapper: ReturnType<typeof mount>, label: string, debo
 
 beforeEach(() => {
   catalogApi.createSessionFromPreset.mockClear().mockResolvedValue('new-sid');
+  catalogApi.defaultPresetEntry.mockClear();
   flags.setAppFlag.mockClear();
   router.push.mockClear();
   vi.stubGlobal('useAgentConfigStore', () =>
@@ -74,23 +69,19 @@ beforeEach(() => {
 });
 
 describe('OnboardingDialog', () => {
-  it('walks welcome → presets → guides → ready', async () => {
+  it('walks welcome → guides → ready (no preset step)', async () => {
     const wrapper = mountTour();
 
     expect(wrapper.text()).toContain('欢迎使用 Sherry');
     await clickLabel(wrapper, '下一步');
-    // Every built-in is offered; the default preset starts selected.
-    expect(wrapper.text()).toContain('选择一个预设开始');
-    expect(wrapper.text()).toContain('name:sherry');
-    expect(wrapper.text()).toContain('name:pure');
-    await clickLabel(wrapper, '下一步');
     expect(wrapper.text()).toContain('核心操作');
+    expect(wrapper.text()).not.toContain('选择一个预设开始');
     await clickLabel(wrapper, '下一步');
     expect(wrapper.text()).toContain('一切就绪');
     expect(wrapper.text()).toContain('开始使用');
   });
 
-  it('跳过 records the flag, closes, and hands over the preset dialog', async () => {
+  it('跳过 records the flag, closes, and hands over the new-session dialog', async () => {
     const wrapper = mountTour();
 
     await clickLabel(wrapper, '跳过', true);
@@ -101,17 +92,16 @@ describe('OnboardingDialog', () => {
     expect(catalogApi.createSessionFromPreset).not.toHaveBeenCalled();
   });
 
-  it('开始使用 creates the session from the CHOSEN preset, then records the flag', async () => {
+  it('开始使用 creates the session from the DEFAULT persona, then records the flag', async () => {
     const wrapper = mountTour();
-    await clickLabel(wrapper, '下一步');
-    await wrapper.get('[data-test="onboarding-preset-pure"]').trigger('click');
     await clickLabel(wrapper, '下一步');
     await clickLabel(wrapper, '下一步');
     await clickLabel(wrapper, '开始使用', true);
     await flushPromises();
 
+    expect(catalogApi.defaultPresetEntry).toHaveBeenCalled();
     expect(catalogApi.createSessionFromPreset).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'pure' }),
+      expect.objectContaining({ id: 'sherry' }),
       expect.objectContaining({ locale: 'zh', ensureCharacter: expect.any(Function) })
     );
     expect(flags.setAppFlag).toHaveBeenCalledWith('onboarding_completed', true);
@@ -121,7 +111,6 @@ describe('OnboardingDialog', () => {
   it('keeps the dialog (and the flag unset) when the session cannot be created', async () => {
     catalogApi.createSessionFromPreset.mockRejectedValue(new Error('apply failed'));
     const wrapper = mountTour();
-    await clickLabel(wrapper, '下一步');
     await clickLabel(wrapper, '下一步');
     await clickLabel(wrapper, '下一步');
     await clickLabel(wrapper, '开始使用', true);
@@ -135,7 +124,7 @@ describe('OnboardingDialog', () => {
   it('starts every open at the welcome step', async () => {
     const wrapper = mountTour();
     await clickLabel(wrapper, '下一步');
-    expect(wrapper.text()).toContain('选择一个预设开始');
+    expect(wrapper.text()).toContain('核心操作');
 
     await wrapper.setProps({ visible: false });
     await wrapper.setProps({ visible: true });

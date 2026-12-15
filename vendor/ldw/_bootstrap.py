@@ -23,6 +23,12 @@ class _AutoStubModule(types.ModuleType):
 
 def _module(name: str, *, package: bool = False) -> _AutoStubModule:
     module = _AutoStubModule(name)
+    # A real string is required here: auto-stub modules resolve every missing
+    # attribute to a generated class, including ``__file__``. Tooling that scans
+    # ``sys.modules`` (e.g. hypothesis local-constant discovery) then receives a
+    # type instead of a path and crashes. The fake site-packages path tells such
+    # scanners to skip the stub entirely.
+    module.__file__ = f"/vendor-stub/site-packages/{name.replace('.', '/')}.py"
     if package:
         module.__path__ = []  # type: ignore[attr-defined]
     sys.modules[name] = module
