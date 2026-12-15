@@ -1,5 +1,6 @@
 """Loguru logging configuration (console + rotating file sinks)."""
 
+import logging
 import os
 import sys
 import threading
@@ -20,6 +21,37 @@ load_env()
 _SIZE_SWEEP_QUIESCENCE_S = 300
 
 _LOG_EXTENSIONS = (".log", ".zip")
+
+
+class InterceptHandler(logging.Handler):
+    """Route stdlib ``logging`` records into loguru's sinks.
+
+    Several third-party-style and legacy modules use ``logging.getLogger``;
+    without this bridge their records reach only stderr's lastResort and never
+    enter the JSONL/text sinks. Installing it (loguru's official recipe) makes
+    those records inherit the same ``contextualize`` extra (session_id/turn_id)
+    and redaction patcher as every loguru-originated record. Only stdlib +
+    loguru are imported here — the ``logs`` package may not import project
+    internals (import-linter contract).
+    """
+
+    def emit(self, record: logging.LogRecord) -> None:
+        """Forward one stdlib record to loguru, correcting level and caller depth."""
+        # Map the stdlib level name to a loguru level (fall back to the number
+        # for custom levels loguru does not know).
+        try:
+            level: str = logger.level(record.levelname).name
+        except ValueError:
+            level = str(record.levelno)
+
+        # Walk back past logging's own frames so loguru reports the real caller.
+        frame = logging.currentframe()
+        depth = 2
+        while frame is not None and frame.f_code.co_filename == logging.__file__:
+            frame = frame.f_back
+            depth += 1
+
+        logger.opt(depth=depth, exception=record.exc_info).log(level, record.getMessage())
 
 
 def _log_files(log_dir: Path) -> list[Path]:
@@ -48,6 +80,24 @@ def _clean_expired_logs(log_dir: Path, timeout_days: int | None = None):
             continue
 
 
+def _sink_prune_rank(path: Path) -> int:
+    """Deletion priority within one mtime band: lower is deleted first.
+
+    Text sinks (``all/``, ``info/``) go before ``json/`` (the structured
+    trace primary channel), and ``error/`` is last — so a size-cap sweep
+    sacrifices human-readable noise before it touches the data that lets a
+    multi-session incident be traced.
+    """
+    parts = path.parts
+    if "error" in parts:
+        return 3
+    if "json" in parts:
+        return 2
+    if "info" in parts:
+        return 1
+    return 0  # all/ and the root log files
+
+
 def _enforce_total_size(log_dir: Path, max_total_mb: int | None = None) -> int:
     """Delete the OLDEST log files until the tree fits ``max_total_mb``.
 
@@ -60,7 +110,7 @@ def _enforce_total_size(log_dir: Path, max_total_mb: int | None = None) -> int:
         return 0
     files = _log_files(log_dir)
     total = 0
-    entries: list[tuple[float, Path, int]] = []
+    entries: list[tuple[float, int, Path, int]] = []
     now = time.time()
     for p in files:
         try:
@@ -68,11 +118,13 @@ def _enforce_total_size(log_dir: Path, max_total_mb: int | None = None) -> int:
         except OSError:
             continue
         total += stat.st_size
-        entries.append((stat.st_mtime, p, stat.st_size))
+        entries.append((stat.st_mtime, _sink_prune_rank(p), p, stat.st_size))
     if total <= cap_mb * 1024 * 1024:
         return 0
     removed = 0
-    for mtime, p, _size in sorted(entries):
+    # Oldest first; within one mtime band, sacrifice text before json before
+    # error (see ``_sink_prune_rank``).
+    for mtime, _rank, p, _size in sorted(entries):
         if total <= cap_mb * 1024 * 1024:
             break
         if now - mtime < _SIZE_SWEEP_QUIESCENCE_S:
@@ -128,8 +180,13 @@ def _ensure_log_dirs(log_dir: Path) -> None:
         os.makedirs(log_dir / name if name else log_dir, exist_ok=True)
 
 
-def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
-    """Initialize the global logging configuration."""
+def init_logger(log_dir=LOG_DIR, timeout_days: int | None = None):
+    """Initialize the global logging configuration.
+
+    ``timeout_days=None`` (the default) makes the startup sweep use
+    ``LOGS["retention_days"]`` — the single source of truth for the age
+    cutoff. An explicit int overrides it for callers/tests that need it.
+    """
     # Create per-type log sub-directories: info/, error/, all/ (everything) and
     # json/ (machine-readable JSONL)
     log_dir = Path(log_dir)
@@ -147,9 +204,20 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
     _start_retention_sweeper(log_dir)
 
     level = _resolve_level()
+    # Per-sink retention from the single config source of truth. The error sink
+    # outlives the others so an incident spanning many sessions is never cut
+    # short by the 30-day text/json window.
+    file_retention = f"{int(LOGS['file_retention_days'])} days"
+    error_retention = f"{int(LOGS['error_retention_days'])} days"
 
     # 1. Clear Loguru's default configuration
     logger.remove()
+
+    # 1b. Bridge stdlib ``logging`` into loguru so legacy/third-party modules
+    #     (memory_recall, reranker, …) reach the same sinks and inherit the
+    #     session/turn ``contextualize`` extra. level=0 lets every record through
+    #     to the handler; each sink still applies its own level filter.
+    logging.basicConfig(handlers=[InterceptHandler()], level=0, force=True)
 
     # 1a. Redact secrets BEFORE any sink formats or writes a record. Installed
     #     here (the single place sinks are configured) so the guarantee holds for
@@ -174,7 +242,7 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
         level="INFO",
         filter=lambda record: record["level"].name == "INFO",
         rotation="100 MB",
-        retention="30 days",
+        retention=file_retention,
         compression="zip",
         encoding="utf-8",
         enqueue=True,
@@ -185,7 +253,7 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
         os.path.join(all_dir, f"all_{{time:YYYY-MM-DD}}_{os.getpid()}.log"),
         level="TRACE",
         rotation="100 MB",
-        retention="30 days",
+        retention=file_retention,
         compression="zip",
         encoding="utf-8",
         enqueue=True,
@@ -202,7 +270,7 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
         os.path.join(json_dir, f"json_{{time:YYYY-MM-DD}}_{os.getpid()}.log"),
         level="TRACE",
         rotation="100 MB",
-        retention="30 days",
+        retention=file_retention,
         compression="zip",
         encoding="utf-8",
         enqueue=True,
@@ -216,7 +284,7 @@ def init_logger(log_dir=LOG_DIR, timeout_days: int = 7):
         os.path.join(error_dir, f"error_{{time:YYYY-MM-DD}}_{os.getpid()}.log"),
         level="ERROR",
         rotation="50 MB",
-        retention="60 days",
+        retention=error_retention,
         compression="zip",
         encoding="utf-8",
         enqueue=True,

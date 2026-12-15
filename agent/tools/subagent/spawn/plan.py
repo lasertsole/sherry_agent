@@ -90,8 +90,8 @@ def clamp_run_timeout_seconds(timeout: float | None) -> float | None:
     """Clamp a MODEL-provided wall-clock timeout to the configured bounds.
 
     Only the LLM tool's input is clamped: ``resolve_run_timeout_seconds`` is the
-    shared resolver for TaskFlow dispatch, steer and the followup sweep, and a
-    clamp there would silently cut off callers with their own intent.
+    shared resolver for TaskFlow dispatch and steer, and a clamp there would
+    silently cut off callers with their own intent.
     ``None`` / non-positive reads as "not set" and stays ``None``, which the
     resolver turns into the global default.
     """

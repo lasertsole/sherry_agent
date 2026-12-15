@@ -2,6 +2,8 @@ import asyncio
 import threading
 from loguru import logger
 
+from runtime.session.turn_scope import clear_stale_turn
+
 
 class CallbackExecutor:
     """Dedicated thread with a persistent event loop for running async callbacks.
@@ -60,12 +62,16 @@ class CallbackExecutor:
         loop = self.loop
 
         async def _wrapped():
-            try:
-                await coro
-            except asyncio.CancelledError:
-                logger.warning("Async callback timed out after {}s", timeout)
-            except Exception:
-                logger.exception("Async callback failed in background executor")
+            # The caller's turn context was captured at call_soon_threadsafe;
+            # this callback may fire hours after that turn ended. Blank the
+            # stale turn while keeping the session (origin saved for join).
+            with clear_stale_turn():
+                try:
+                    await coro
+                except asyncio.CancelledError:
+                    logger.warning("Async callback timed out after {}s", timeout)
+                except Exception:
+                    logger.exception("Async callback failed in background executor")
 
         def _schedule():
             task = asyncio.create_task(_wrapped())
@@ -92,16 +98,19 @@ class CallbackExecutor:
         done = threading.Event()
 
         async def _wrapped():
-            try:
-                await coro
-            except asyncio.CancelledError:
-                logger.warning("Task '{}' cancelled (timeout after {}s)", name, timeout)
-            except Exception:
-                # Without this the exception only surfaced as asyncio's
-                # "Task exception was never retrieved" warning.
-                logger.exception("Background task {!r} failed", name)
-            finally:
-                done.set()
+            # Same stale-turn cleanup as run_coroutine: a timer task may fire
+            # long after the turn that registered it finished.
+            with clear_stale_turn():
+                try:
+                    await coro
+                except asyncio.CancelledError:
+                    logger.warning("Task '{}' cancelled (timeout after {}s)", name, timeout)
+                except Exception:
+                    # Without this the exception only surfaced as asyncio's
+                    # "Task exception was never retrieved" warning.
+                    logger.exception("Background task {!r} failed", name)
+                finally:
+                    done.set()
 
         def _schedule():
             task = asyncio.create_task(_wrapped(), name=name)

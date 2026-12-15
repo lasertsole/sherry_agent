@@ -180,7 +180,6 @@ SPOT_DEFAULTS = [
     (SUBAGENT_INFRA, "registry_init_wait_timeout_s", 10.0),
     (SUBAGENT_INFRA, "delivery_compaction_retry_delays_ms", [1000, 2000, 4000, 8000]),
     (SUBAGENT_INFRA, "steer_abort_settle_timeout", 5.0),
-    (SUBAGENT_INFRA, "followup_interval_multiplier", 2),
     (TASKFLOW_INFRA, "busy_timeout_ms", 5000),
     (TASKFLOW_INFRA, "persist_max_attempts", 3),
     (TASKFLOW_INFRA, "wait_all_min_poll_interval_seconds", 0.05),

@@ -80,33 +80,39 @@ class EffectWorker:
                 continue
             if not await asyncio.to_thread(intent_log.mark_in_flight, row.id, row.generation):
                 continue  # another worker claimed it, or a new generation exists
-            if row.attempts >= max_attempts():
-                await asyncio.to_thread(intent_log.mark_abandoned, row.id, row.generation)
-                logger.warning(
-                    "effects: abandoned {}:{} after {} attempts",
-                    row.kind,
-                    row.key,
-                    row.attempts,
-                )
-                continue
-            try:
-                result = await handler(row.payload)
-            except Exception:  # noqa: BLE001 - a handler failure is a retry
-                logger.exception(
-                    "effects: handler failed for {} {} (attempt {})",
-                    row.kind,
-                    row.key,
-                    row.attempts + 1,
-                )
-                await self._retry(row, None)
-                continue
+            # The enqueue side stamps ``session_id`` into the intent payload
+            # (auto_turn / subagent delivery / todo continuation). Bind it here
+            # so every handler log is attributable; ``runtime`` must not import
+            # ``agent``/``server``, so the payload is the only channel for it.
+            sid = str((row.payload or {}).get("session_id") or "")
+            with logger.contextualize(component="effects", effect_kind=row.kind, session_id=sid):
+                if row.attempts >= max_attempts():
+                    await asyncio.to_thread(intent_log.mark_abandoned, row.id, row.generation)
+                    logger.warning(
+                        "effects: abandoned {}:{} after {} attempts",
+                        row.kind,
+                        row.key,
+                        row.attempts,
+                    )
+                    continue
+                try:
+                    result = await handler(row.payload)
+                except Exception:  # noqa: BLE001 - a handler failure is a retry
+                    logger.exception(
+                        "effects: handler failed for {} {} (attempt {})",
+                        row.kind,
+                        row.key,
+                        row.attempts + 1,
+                    )
+                    await self._retry(row, None)
+                    continue
 
-            if result.done:
-                await asyncio.to_thread(intent_log.mark_done, row.id, row.generation)
-            elif result.abandon:
-                await asyncio.to_thread(intent_log.mark_abandoned, row.id, row.generation)
-            else:
-                await self._retry(row, result.retry_after_s)
+                if result.done:
+                    await asyncio.to_thread(intent_log.mark_done, row.id, row.generation)
+                elif result.abandon:
+                    await asyncio.to_thread(intent_log.mark_abandoned, row.id, row.generation)
+                else:
+                    await self._retry(row, result.retry_after_s)
 
     @staticmethod
     async def _retry(row: intent_log.IntentRow, retry_after_s: float | None) -> None:

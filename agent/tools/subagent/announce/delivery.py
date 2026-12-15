@@ -461,9 +461,14 @@ async def deliver_subagent_announcement(
             effects_shadow_enabled,
         )
 
+        # Effects worker runs outside any turn scope; stamp the requester
+        # session so its handler logs are attributable (structural, not text).
+        from ..registry.session_keys import normalize_session_key
+
         payload = {
             "run_id": run.run_id,
             "session_key": run.requester_session_key,
+            "session_id": normalize_session_key(run.requester_session_key),
             "result_text": (run.completion.result_text or "")[:24000],
         }
         if effects_execution_enabled():

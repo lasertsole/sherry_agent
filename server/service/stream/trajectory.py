@@ -16,11 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import contextvars
 import json
-import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -30,6 +28,15 @@ from loguru import logger
 
 from config.features import TRAJECTORY
 from config.path import SESSIONS_DIR
+from runtime.session.turn_scope import (
+    current_turn_id,
+    drop_turn_seq,
+    next_turn_seq,
+    turn_scope,
+)
+
+# Private alias retained for the pre-existing sequencing test (``ts._drop_turn_seq``).
+_drop_turn_seq = drop_turn_seq
 
 __all__ = [
     "TrajectoryStore",
@@ -37,6 +44,7 @@ __all__ = [
     "get_trajectory_store",
     "install_trajectory_hooks",
     "install_turn_id_hook",
+    "next_turn_seq",
     "project_frame",
     "record_event",
     "turn_scope",
@@ -44,30 +52,11 @@ __all__ = [
     "turn_end_event",
 ]
 
-#: The turn currently executing in THIS task (contextvar, so a resumed or
-#: spawned turn gets its own value without threading a parameter through the
-#: generator signatures every caller and test fake would have to accept).
-current_turn_id: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "trajectory_turn_id", default=""
-)
-
-
-@contextlib.contextmanager
-def turn_scope(turn_id: str, session_id: str) -> Iterator[None]:
-    """Bind one turn's identity for BOTH the log scope and the ledger.
-
-    ``logger.contextualize`` puts turn_id/session_id on every record produced
-    inside the scope; the contextvar is what the frame projector reads at the
-    stream's yield sites. One scope keeps the two in lockstep — a log line and a
-    ledger row for the same event always carry the same turn.
-    """
-    token = current_turn_id.set(turn_id)
-    try:
-        with logger.contextualize(turn_id=turn_id, session_id=session_id):
-            yield
-    finally:
-        current_turn_id.reset(token)
-
+# ``current_turn_id`` / ``turn_scope`` / the per-turn counter are defined in
+# ``runtime.session.turn_scope`` (imported above) and re-exported here so every
+# pre-existing ``from ...trajectory import ...`` keeps working. The
+# ``_drop_turn_seq`` alias below preserves the private name the sequencing test
+# and ``turn_end_event`` use internally.
 
 _DDL = """
 CREATE TABLE IF NOT EXISTS trajectory_events (
@@ -445,28 +434,11 @@ def reset_trajectory_store() -> None:
     _store = None
 
 
-# One sequence per TURN, shared by both producers: the stream's frame projector
-# and the agent-side hook events. It used to be two counters — the projector's
-# per-turn int and a hardcoded 0 for hooks — so every hook event sorted BEFORE
-# the turn's first frame and ``read()`` (ORDER BY seq) returned a scrambled
-# timeline. Guarded by a lock because the sweep removes entries from other
-# threads.
-_TURN_SEQ: dict[str, int] = {}
-_TURN_SEQ_LOCK = threading.Lock()
-
-
-def next_turn_seq(turn_id: str) -> int:
-    """The next sequence number for *turn_id* (1-based, process-local)."""
-    with _TURN_SEQ_LOCK:
-        value = _TURN_SEQ.get(turn_id, 0) + 1
-        _TURN_SEQ[turn_id] = value
-        return value
-
-
-def _drop_turn_seq(turn_id: str) -> None:
-    """Forget a finished turn's counter (the ledger keeps the numbers)."""
-    with _TURN_SEQ_LOCK:
-        _TURN_SEQ.pop(turn_id, None)
+# The per-turn sequence counter now lives in ``runtime.session.turn_scope``
+# (imported above) so the agent layer can drop a child's counter in a ``finally``
+# without importing ``server``. Both producers — the frame projector and the
+# agent-side hook events — resolve the same process-local counter through these
+# re-exports, keeping hook events ordered after the turn's first frame.
 
 
 def turn_start_event(session_id: str, *, source: str, message_ids: list[str]) -> None:

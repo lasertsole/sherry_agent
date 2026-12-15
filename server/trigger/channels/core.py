@@ -1,6 +1,7 @@
 import asyncio
 import concurrent.futures
 import json
+import uuid
 from collections.abc import Mapping, Sequence
 from threading import Thread
 from typing import Any
@@ -12,6 +13,7 @@ from runtime import relation_register
 from server.queue.user_input_queue import UserInputQueueStatus
 from server.service import async_generate_multi
 from server.service.stream import input_queue as iqs
+from server.service.stream.trajectory import turn_scope, turn_start_event
 from pub.types.message import MultiModalMessage
 from channels import BaseChannel, channel_manager
 from pub.types.bus import InboundMessage, OutboundMessage
@@ -185,19 +187,33 @@ class _ChannelTurnExecutor(iqs.BatchTurnExecutor):
             logger.warning("channel turn for session {} has no reply_target; dropping", session_id)
             return
 
-        user_inputs: list[MultiModalMessage] = [
-            MultiModalMessage(text=item.message) for item in batch
-        ]
-        sources = {item.source for item in batch}
-        origin = iqs.origin_for_source("cron" if "cron" in sources else "user")
-        ai_reply: str = ""
-        stream = async_generate_multi(
-            session_id=session_id, messages=user_inputs, is_stream=False, origin=origin
-        )
-        async for item in stream:
-            ai_reply += item["content"]
+        # A channel turn used to run with no scope: StreamTurn._project and the
+        # trajectory recorder both early-return when current_turn_id is empty,
+        # so channel turns had NO ledger row and their logs had no session.
+        # Bind the same scope the WS queue path opens, and emit turn_start so
+        # the ledger timeline has a head (turn_end is emitted by the frame
+        # projector's completion path). Cleanup in execute_batch's finally stays
+        # outside this scope, matching the WS path's teardown semantics.
+        turn_id = uuid.uuid4().hex
+        with turn_scope(turn_id, session_id):
+            turn_start_event(
+                session_id,
+                source="channel",
+                message_ids=[str(item.message_id) for item in batch if item.message_id],
+            )
+            user_inputs: list[MultiModalMessage] = [
+                MultiModalMessage(text=item.message) for item in batch
+            ]
+            sources = {item.source for item in batch}
+            origin = iqs.origin_for_source("cron" if "cron" in sources else "user")
+            ai_reply: str = ""
+            stream = async_generate_multi(
+                session_id=session_id, messages=user_inputs, is_stream=False, origin=origin
+            )
+            async for item in stream:
+                ai_reply += item["content"]
 
-        await _send_reply(target, ai_reply, message_id=target.get("message_id"))
+            await _send_reply(target, ai_reply, message_id=target.get("message_id"))
 
 
 class _ChannelOutboundRouter:

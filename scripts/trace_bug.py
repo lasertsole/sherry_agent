@@ -55,7 +55,7 @@ class TimelineEntry:
 
 def _epoch(value: Any) -> float:
     """Best-effort epoch for a ledger ISO timestamp or a loguru float."""
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return float(value)
     text = str(value or "").strip()
     if not text:
@@ -66,19 +66,25 @@ def _epoch(value: Any) -> float:
         return 0.0
 
 
-def load_trajectory(session_id: str, db_path: Path | None = None) -> list[dict[str, Any]]:
-    """Ledger rows for one session, ordered by sequence."""
+def load_trajectory(
+    session_id: str,
+    db_path: Path | None = None,
+    extra_session_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Ledger rows for one session (plus any child sessions), ordered by sequence."""
     path = Path(db_path or (SESSIONS_DIR / "trajectory.db"))
     if not path.is_file():
         return []
+    sessions = [session_id, *sorted((extra_session_ids or set()) - {session_id})]
+    placeholders = ",".join("?" for _ in sessions)
     rows: list[dict[str, Any]] = []
     try:
         connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
             cursor = connection.execute(
                 "SELECT turn_id, seq, ts, kind, is_error, summary, payload_json "
-                "FROM trajectory_events WHERE session_id = ? ORDER BY ts, seq",
-                (session_id,),
+                f"FROM trajectory_events WHERE session_id IN ({placeholders}) ORDER BY ts, seq",
+                tuple(sessions),
             )
             for turn_id, seq, ts, kind, is_error, summary, payload_json in cursor:
                 try:
@@ -103,17 +109,23 @@ def load_trajectory(session_id: str, db_path: Path | None = None) -> list[dict[s
     return rows
 
 
-def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, Any]]:
-    """Loguru JSON records for the session (its own context + exact mentions).
+def load_logs(
+    session_id: str,
+    log_dir: Path | None = None,
+    extra_session_ids: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """Loguru JSON records for the session (+ children), own context + mentions.
 
     The mention test is TOKEN-anchored: a session id can be a prefix of another
     (``stage-3d-bughunt`` vs ``stage-3d-bughunt3``), and a plain substring test
-    pulled the other session's lines into the timeline.
+    pulled the other session's lines into the timeline. A child session's lines
+    are included when its key is passed in ``extra_session_ids`` (from handoffs).
     """
     base = Path(log_dir or LOG_DIR) / "json"
     if not base.is_dir():
         return []
-    token = re.compile(rf"(?<![\w-]){re.escape(session_id)}(?![\w-])")
+    sessions = [session_id, *sorted((extra_session_ids or set()) - {session_id})]
+    tokens = [re.compile(rf"(?<![\w-]){re.escape(key)}(?![\w-])") for key in sessions]
     records: list[dict[str, Any]] = []
     for path in sorted(base.glob("json_*.log")):
         try:
@@ -123,7 +135,7 @@ def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, An
         with handle:
             for line in handle:
                 line = line.strip()
-                if not line or session_id not in line:
+                if not line or not any(key in line for key in sessions):
                     continue
                 try:
                     payload = json.loads(line)
@@ -132,11 +144,12 @@ def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, An
                 record = payload.get("record") or {}
                 extra = record.get("extra") or {}
                 record_session = extra.get("session_id")
-                if record_session == session_id:
+                message = str(record.get("message") or "")
+                if record_session in sessions:
                     pass
-                elif record_session in (None, "") and token.search(line):
+                elif record_session in (None, "") and any(tok.search(line) for tok in tokens):
                     pass
-                elif token.search(str(record.get("message") or "")):
+                elif any(tok.search(message) for tok in tokens):
                     pass
                 else:
                     continue
@@ -147,7 +160,7 @@ def load_logs(session_id: str, log_dir: Path | None = None) -> list[dict[str, An
                         "ts": _epoch(time_info.get("timestamp", 0)),
                         "level": level,
                         "name": str(record.get("name") or ""),
-                        "message": str(record.get("message") or ""),
+                        "message": message,
                         "exception": payload.get("text") or "",
                         "extra": extra,
                     }
@@ -327,6 +340,7 @@ def build_report(
     handoffs: list[dict[str, Any]],
     dirty_paths: list[str],
     window: int = 20,
+    child_sessions: list[str] | None = None,
 ) -> dict[str, Any]:
     """Structured report around the first matching entry."""
     if index < 0:
@@ -339,6 +353,7 @@ def build_report(
             ],
             "handoff": handoffs,
             "dirty_paths": dirty_paths,
+            "sources": {"child_sessions": child_sessions or []},
         }
     target = entries[index]
     error_text = target.text
@@ -369,7 +384,9 @@ def build_report(
             "compression_count_before_bug": compactions,
             "tool_calls_before_bug": tool_calls,
             "subagent_active": bool(handoffs),
+            "child_sessions": child_sessions or [],
         },
+        "sources": {"child_sessions": child_sessions or []},
         "timeline": [
             {"ts": entry.ts, "source": entry.source, "text": entry.text} for entry in entries[lo:hi]
         ],
@@ -404,13 +421,38 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--trajectory-db", default=None)
     parser.add_argument("--log-dir", default=None)
     parser.add_argument("--registry-db", default=None)
+    parser.add_argument(
+        "--no-children",
+        action="store_true",
+        help="do not expand child sessions from handoffs (default: expand)",
+    )
     args = parser.parse_args(argv)
+
+    registry_db = Path(args.registry_db) if args.registry_db else None
+    handoffs = load_handoffs(args.session_id, registry_db)
+    # A child session's logs/ledger rows are keyed by its own child_session_key,
+    # so a trace of the parent alone used to miss the whole subagent timeline.
+    # Expand by default; --no-children restores the parent-only view.
+    child_keys = sorted(
+        {
+            str(h["child_session_key"])
+            for h in handoffs
+            if h.get("child_session_key") and str(h["child_session_key"]) != args.session_id
+        }
+    )
+    extra_session_ids: set[str] = set() if args.no_children else set(child_keys)
 
     pattern = re.compile(args.bug_pattern) if args.bug_pattern else None
     trajectory = load_trajectory(
-        args.session_id, Path(args.trajectory_db) if args.trajectory_db else None
+        args.session_id,
+        Path(args.trajectory_db) if args.trajectory_db else None,
+        extra_session_ids=extra_session_ids,
     )
-    logs = load_logs(args.session_id, Path(args.log_dir) if args.log_dir else None)
+    logs = load_logs(
+        args.session_id,
+        Path(args.log_dir) if args.log_dir else None,
+        extra_session_ids=extra_session_ids,
+    )
     entries = merge_timeline(trajectory, logs)
     index = _first_bug_index(entries, pattern)
 
@@ -421,11 +463,10 @@ def main(argv: list[str] | None = None) -> int:
         args.session_id,
         entries,
         index,
-        handoffs=load_handoffs(
-            args.session_id, Path(args.registry_db) if args.registry_db else None
-        ),
+        handoffs=handoffs,
         dirty_paths=dirty_paths_for(project_dir),
         window=max(1, args.limit),
+        child_sessions=child_keys,
     )
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False, default=str))

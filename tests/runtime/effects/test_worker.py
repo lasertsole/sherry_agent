@@ -6,8 +6,10 @@ import asyncio
 import sqlite3
 import threading
 import time
+from typing import Any
 
 import pytest
+from loguru import logger
 
 from runtime.effects import intent_log, worker as worker_mod
 from runtime.effects.worker import EffectResult, EffectWorker
@@ -120,6 +122,37 @@ async def test_a_missing_handler_leaves_the_intent_pending(effects_db) -> None:
     await EffectWorker()._tick()
 
     assert _status(effects_db, intent_id)[0] == "pending"
+
+
+@pytest.mark.asyncio
+async def test_handler_logs_carry_payload_session_id_and_component(effects_db) -> None:
+    """P1-4: the enqueue-side ``session_id`` becomes a structured log extra."""
+    captured: list[dict[str, Any]] = []
+
+    def _sink(message):
+        captured.append(message.record)
+
+    intent_log.enqueue("kind", "scope-key", {"session_id": "sid-42"})
+    worker = EffectWorker()
+
+    async def handler(payload):
+        logger.info("effects handler inside scope")
+        return EffectResult(done=True)
+
+    worker.register("kind", handler)
+
+    sink_id = logger.add(_sink, level="DEBUG", format="{message}")
+    try:
+        await worker._tick()
+    finally:
+        logger.remove(sink_id)
+
+    lines = [r for r in captured if r["message"] == "effects handler inside scope"]
+    assert lines, "handler log not captured"
+    extra = lines[-1]["extra"]
+    assert extra["session_id"] == "sid-42"
+    assert extra["component"] == "effects"
+    assert extra["effect_kind"] == "kind"
 
 
 @pytest.mark.asyncio

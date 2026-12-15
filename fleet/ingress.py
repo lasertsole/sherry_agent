@@ -633,30 +633,32 @@ def _response_headers(upstream: aiohttp.ClientResponse) -> dict[str, str]:
 
 
 async def _http_proxy(request: web.Request, cell: dict[str, Any]) -> web.StreamResponse:
-    target = f"http://{cell['host']}:{int(cell['port'])}{request.rel_url.raw_path_qs}"
-    headers = _request_headers(request, str(cell["gateway_token"]))
-    data: Any = request.content if request.can_read_body else None
-    session = request.app[CLIENT_KEY]
-    try:
-        async with session.request(
-            request.method,
-            target,
-            headers=headers,
-            data=data,
-            allow_redirects=False,
-        ) as upstream:
-            response = web.StreamResponse(
-                status=upstream.status, headers=_response_headers(upstream)
-            )
-            await response.prepare(request)
-            if request.method != "HEAD" and upstream.status not in (204, 304):
-                async for chunk in upstream.content.iter_chunked(65536):
-                    await response.write(chunk)
-            await response.write_eof()
-            return response
-    except (TimeoutError, aiohttp.ClientError) as exc:
-        logger.warning("ingress: cell request failed for {}: {}", cell["tenant_id"], exc)
-        return _json(502, {"success": False, "error": "cell_unreachable"})
+    # Ingress has no session view; tenant_id is the trace primary key.
+    with logger.contextualize(tenant_id=cell["tenant_id"]):
+        target = f"http://{cell['host']}:{int(cell['port'])}{request.rel_url.raw_path_qs}"
+        headers = _request_headers(request, str(cell["gateway_token"]))
+        data: Any = request.content if request.can_read_body else None
+        session = request.app[CLIENT_KEY]
+        try:
+            async with session.request(
+                request.method,
+                target,
+                headers=headers,
+                data=data,
+                allow_redirects=False,
+            ) as upstream:
+                response = web.StreamResponse(
+                    status=upstream.status, headers=_response_headers(upstream)
+                )
+                await response.prepare(request)
+                if request.method != "HEAD" and upstream.status not in (204, 304):
+                    async for chunk in upstream.content.iter_chunked(65536):
+                        await response.write(chunk)
+                await response.write_eof()
+                return response
+        except (TimeoutError, aiohttp.ClientError) as exc:
+            logger.warning("ingress: cell request failed for {}: {}", cell["tenant_id"], exc)
+            return _json(502, {"success": False, "error": "cell_unreachable"})
 
 
 async def _ws_ticket(session: aiohttp.ClientSession, cell: dict[str, Any]) -> str | None:
@@ -708,37 +710,39 @@ async def _pipe(
 
 
 async def _ws_proxy(request: web.Request, cell: dict[str, Any]) -> web.StreamResponse:
-    session = request.app[CLIENT_KEY]
-    ticket = await _ws_ticket(session, cell)
-    protocols = [
-        item.strip()
-        for item in str(request.headers.get("Sec-WebSocket-Protocol", "")).split(",")
-        if item.strip()
-    ]
-    client_ws = web.WebSocketResponse(protocols=protocols or ())
-    await client_ws.prepare(request)
-    try:
-        cell_ws = await session.ws_connect(
-            _ws_url(request, cell, ticket),
-            protocols=protocols or (),
-            autoping=True,
-            heartbeat=30,
-            max_msg_size=0,
-        )
-    except (TimeoutError, aiohttp.ClientError) as exc:
-        logger.warning("ingress: cell websocket failed for {}: {}", cell["tenant_id"], exc)
-        await client_ws.close(code=aiohttp.WSCloseCode.INTERNAL_ERROR)
+    # Same tenant binding for the websocket upgrade path.
+    with logger.contextualize(tenant_id=cell["tenant_id"]):
+        session = request.app[CLIENT_KEY]
+        ticket = await _ws_ticket(session, cell)
+        protocols = [
+            item.strip()
+            for item in str(request.headers.get("Sec-WebSocket-Protocol", "")).split(",")
+            if item.strip()
+        ]
+        client_ws = web.WebSocketResponse(protocols=protocols or ())
+        await client_ws.prepare(request)
+        try:
+            cell_ws = await session.ws_connect(
+                _ws_url(request, cell, ticket),
+                protocols=protocols or (),
+                autoping=True,
+                heartbeat=30,
+                max_msg_size=0,
+            )
+        except (TimeoutError, aiohttp.ClientError) as exc:
+            logger.warning("ingress: cell websocket failed for {}: {}", cell["tenant_id"], exc)
+            await client_ws.close(code=aiohttp.WSCloseCode.INTERNAL_ERROR)
+            return client_ws
+        try:
+            await asyncio.gather(
+                _pipe(client_ws, cell_ws),
+                _pipe(cell_ws, client_ws),
+                return_exceptions=True,
+            )
+        finally:
+            await cell_ws.close()
+            await client_ws.close()
         return client_ws
-    try:
-        await asyncio.gather(
-            _pipe(client_ws, cell_ws),
-            _pipe(cell_ws, client_ws),
-            return_exceptions=True,
-        )
-    finally:
-        await cell_ws.close()
-        await client_ws.close()
-    return client_ws
 
 
 async def proxy(request: web.Request) -> web.StreamResponse:

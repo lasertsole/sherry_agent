@@ -31,6 +31,20 @@ _sink_lock = threading.Lock()
 
 _channel = WSPushChannel()
 
+# Only these identity fields are forwarded to the browser's live log panel.
+# ``record.extra`` may hold arbitrary context (middleware, hook, redaction
+# sentinels); a whitelist keeps the wire frame both useful for session
+# filtering and free of unexpected fields. Values have already passed through
+# the redaction patcher installed in ``logs/logger.py``.
+_EXTRA_WHITELIST = (
+    "session_id",
+    "turn_id",
+    "parent_session_id",
+    "agent",
+    "component",
+    "job_id",
+)
+
 
 def _serialize_record(record: dict[str, Any]) -> str:
     """Serialize a loguru record into the wire JSON frame."""
@@ -41,6 +55,11 @@ def _serialize_record(record: dict[str, Any]) -> str:
         "function": record["function"],
         "line": record["line"],
         "message": record["message"],
+        "extra": {
+            key: value
+            for key, value in (record.get("extra") or {}).items()
+            if key in _EXTRA_WHITELIST
+        },
     }
     return json.dumps({"event": "log", "data": data}, ensure_ascii=False)
 

@@ -621,73 +621,83 @@ class CronService:
                 )
                 return
 
-        start = time.monotonic()
-        try:
-            # --- existing agent invocation logic (unchanged semantics) ---
-            message: str = payload.message
-            # Bound skills are pre-loaded into the prompt (never into the tool
-            # set): the cron agent keeps its minimal background tool surface.
-            bound_skills: list[str] = _normalize_skills(payload.skills) or []
-            if bound_skills:
-                message = _assemble_skill_prompt(message, bound_skills)
-            channel: str = payload.channel
-            to: str = payload.to
+        # Bind cron identity for the whole agent turn (job_id is the
+        # trace primary key: cron has no session semantics). skills may not
+        # import server, so loguru.contextualize is the only tool needed.
+        with logger.contextualize(
+            component="cron",
+            job_id=cron_job.id,
+            channel=payload.channel,
+        ):
+            start = time.monotonic()
+            try:
+                # --- existing agent invocation logic (unchanged semantics) ---
+                message: str = payload.message
+                # Bound skills are pre-loaded into the prompt (never into the tool
+                # set): the cron agent keeps its minimal background tool surface.
+                bound_skills: list[str] = _normalize_skills(payload.skills) or []
+                if bound_skills:
+                    message = _assemble_skill_prompt(message, bound_skills)
+                channel: str = payload.channel
+                to: str = payload.to
 
-            build_background_tools = hooks.resolve(hooks.BUILD_BACKGROUND_AGENT_TOOLS)
-            if build_background_tools is None:
-                raise RuntimeError(
-                    "runtime hook 'build_background_agent_tools' is not registered; "
-                    "the cron agent cannot be built"
+                build_background_tools = hooks.resolve(hooks.BUILD_BACKGROUND_AGENT_TOOLS)
+                if build_background_tools is None:
+                    raise RuntimeError(
+                        "runtime hook 'build_background_agent_tools' is not registered; "
+                        "the cron agent cannot be built"
+                    )
+
+                tools = build_background_tools()
+
+                # Sandbox-hardening cron agents are BACKGROUND callers — stamp
+                # every tool so the tool layer's sandbox-bypass guard (_deny_sandbox_bypass
+                # in terminal.py / python_repl.py) denies sandbox=False outright (no HITL
+                # middleware on background graphs to approve it).
+                for _t in tools:
+                    if not isinstance(_t.metadata, dict):
+                        _t.metadata = {}
+                    _t.metadata["caller_scope"] = "background"
+
+                main_llm = (
+                    build_main_llm()
+                )  # Create a fresh LLM instance for the current event loop
+
+                agent: CompiledStateGraph = create_agent(
+                    system_prompt=build_system_prompt(),
+                    model=main_llm,
+                    tools=tools,
                 )
 
-            tools = build_background_tools()
+                result: dict[str, Any] = await agent.ainvoke(
+                    input={"messages": [HumanMessage(content=message)]}
+                )
+                res: str = result["messages"][-1].content
 
-            # Sandbox-hardening cron agents are BACKGROUND callers — stamp
-            # every tool so the tool layer's sandbox-bypass guard (_deny_sandbox_bypass
-            # in terminal.py / python_repl.py) denies sandbox=False outright (no HITL
-            # middleware on background graphs to approve it).
-            for _t in tools:
-                if not isinstance(_t.metadata, dict):
-                    _t.metadata = {}
-                _t.metadata["caller_scope"] = "background"
+                bus: MessageBus = channel_manager.get_bus()
 
-            main_llm = build_main_llm()  # Create a fresh LLM instance for the current event loop
+                run_id = getattr(cron_job, "_run_id", None)
+                msg: InboundMessage = InboundMessage(
+                    channel=channel,
+                    sender_id="cron tool",
+                    chat_id=to,
+                    content=res,
+                    metadata={"message_id": run_id} if run_id else {},
+                )
+                await bus.publish_inbound(msg)
 
-            agent: CompiledStateGraph = create_agent(
-                system_prompt=build_system_prompt(),
-                model=main_llm,
-                tools=tools,
-            )
+            except Exception as e:
+                # One-shot `at` jobs are handled by _execute_job (disable/delete
+                # after run) — they are never breaker-counted.
+                if cron_job.schedule.kind != "at":
+                    await self._record_failure(cron_job, str(e))
+                raise
 
-            result: dict[str, Any] = await agent.ainvoke(
-                input={"messages": [HumanMessage(content=message)]}
-            )
-            res: str = result["messages"][-1].content
-
-            bus: MessageBus = channel_manager.get_bus()
-
-            run_id = getattr(cron_job, "_run_id", None)
-            msg: InboundMessage = InboundMessage(
-                channel=channel,
-                sender_id="cron tool",
-                chat_id=to,
-                content=res,
-                metadata={"message_id": run_id} if run_id else {},
-            )
-            await bus.publish_inbound(msg)
-
-        except Exception as e:
-            # One-shot `at` jobs are handled by _execute_job (disable/delete
-            # after run) — they are never breaker-counted.
-            if cron_job.schedule.kind != "at":
-                await self._record_failure(cron_job, str(e))
-            raise
-
-        # Success: reset the breaker state and record the measured duration.
-        duration_s = time.monotonic() - start
-        self._failure_states[cron_job.id] = CronJobFailureState()
-        logger.info("Cron: job {} agent turn succeeded in {:.2f}s", cron_job.id, duration_s)
-        self._save_store()
+            # Success: reset the breaker state and record the measured duration.
+            duration_s = time.monotonic() - start
+            self._failure_states[cron_job.id] = CronJobFailureState()
+            logger.info("Cron: job {} agent turn succeeded in {:.2f}s", cron_job.id, duration_s)
+            self._save_store()
 
     async def _record_failure(self, job: CronJob, error: str) -> None:
         """Record one failure for ``job`` and apply the breaker transitions.

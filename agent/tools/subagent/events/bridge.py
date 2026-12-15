@@ -122,14 +122,18 @@ async def _consume_loop() -> None:
             fs_msg: FSInboundMessage = await event_bus.consume()
 
             injected_event: str = str(fs_msg.metadata.get("injected_event") or "unknown")
-            logger.info(
-                "EventBusBridge: routing event={} session_id={} content_len={}",
-                injected_event,
-                fs_msg.session_id,
-                len(fs_msg.content),
-            )
+            # Bind the session structurally (not just in the message text) so
+            # every record emitted while routing this delivery is filterable by
+            # ``jq '.record.extra.session_id'``.
+            with logger.contextualize(session_id=fs_msg.session_id):
+                logger.info(
+                    "EventBusBridge: routing event={} session_id={} content_len={}",
+                    injected_event,
+                    fs_msg.session_id,
+                    len(fs_msg.content),
+                )
 
-            await _route_delivery(fs_msg)
+                await _route_delivery(fs_msg)
 
         except asyncio.CancelledError:
             logger.info("EventBusBridge consume loop cancelled")

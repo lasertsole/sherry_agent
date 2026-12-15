@@ -12,7 +12,7 @@ the vector so the next pass re-embeds the new text.
 
 from __future__ import annotations
 
-import logging
+from loguru import logger
 
 from context_engine.embeddings.indexer import _get_embed_fn
 from context_engine.store.memory_entry_repository import (
@@ -25,8 +25,6 @@ __all__ = [
     "index_pending_memory_entries",
     "load_memory_embeddings",
 ]
-
-logger = logging.getLogger(__name__)
 
 #: Embedding model recorded next to each vector (bge-m3, 1024 dimensions).
 MEMORY_EMBED_MODEL = "bge-m3"

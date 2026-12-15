@@ -134,7 +134,10 @@ async def _sweep_loop() -> None:
                 if woke:
                     await _wait_for_event_spacing(last_sweep_finished)
             try:
-                await _do_sweep()
+                # A sweeper has no session of its own; bind ``component`` so its
+                # periodic/failure logs are separable from turn-scoped records.
+                with logger.contextualize(component="sweeper"):
+                    await _do_sweep()
             except Exception as e:
                 backoff = _get_backoff()
                 backoff.record_failure(repr(e))
@@ -758,7 +761,10 @@ async def _finalize_killed_unterminated() -> int:
 
         from .lifecycle import _finalize_cleanup
 
-        await _finalize_cleanup(run, "killed_finalization")
+        # Per-run identity for the finalize logs (the loop-level ``component``
+        # scope is still active, so both fields are present).
+        with logger.contextualize(session_id=run.child_session_key):
+            await _finalize_cleanup(run, "killed_finalization")
         count += 1
 
     return count

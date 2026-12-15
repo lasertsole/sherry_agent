@@ -1,3 +1,9 @@
+# pnpm 11 defaults verifyDepsBeforeRun to "install": every `pnpm exec <tool>`
+# implicitly runs `pnpm install` first (and fails under sandboxed/offline
+# commit hooks, and is redundant in CI which already does a frozen install).
+# All hook-invoked tools are already in node_modules, so skip the check.
+verifyDepsBeforeRun: false
+
 allowBuilds:
   '@parcel/watcher': false
   esbuild: false

@@ -8,7 +8,7 @@
 
 > 资源上限补齐——wall-clock 超时重新生效，每个会话的 spawn 次数有了上限：
 
-- **`run_timeout_seconds` 默认 0.0 → 600.0（10 分钟）**：子代理不再在时间上无限运行。`spawn` 与 `steer` 重新用 `asyncio.wait_for` 包裹子代理的 `ainvoke`，followup 超时检查重新生效（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）；sweeper 的 2 小时 stale 检测仍是外层兜底。调用方依旧可以通过 `sessions_spawn(run_timeout_seconds=...)` 逐次覆盖，`0` 仍然表示"无超时"。
+- **`run_timeout_seconds` 默认 0.0 → 600.0（10 分钟）**：子代理不再在时间上无限运行。`spawn` 与 `steer` 重新用 `asyncio.wait_for` 包裹子代理的 `ainvoke`（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）；sweeper 的 2 小时 stale 检测仍是外层兜底。调用方依旧可以通过 `sessions_spawn(run_timeout_seconds=...)` 逐次覆盖，`0` 仍然表示"无超时"。
 - **运行时 `sessions_spawn` 工具补上 `isolation`**（同一轮也把它现在守护的"只做一层"规则落了地）：模型可以请求隔离的 git worktree，而 cwd 已在某个隔离工作区内的 spawn 会复用那棵树，而不是切出"worktree 的 worktree"。此前该字段只存在于 build-time 类，整套隔离功能在模型侧都不可达。
 - **能力遏制（角色白名单）**：专用子代理（`researcher` / `executor` / `librarian`）只能 spawn 白名单允许的角色——**自己的角色**，外加 executor 可额外派生**只读**的 `researcher` / `librarian`（先调研后写入），且 researcher 与 librarian 可以互相派生。此前只读的 researcher 在 ORCHESTRATOR 深度可以雇一个可写的 executor 干活，因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，父代理的角色从不参与。同角色 = 同一 allow-list，升级路径就此消失；`MAIN` 与 `general`（inherit = 全部工具）不受限制，跨角色请求被**拒绝**并在错误文本里给出修法（`functional_role="<父角色>"`），绝不静默改角色。`functional_role` 现在也暴露在运行时 `sessions_spawn` 工具上，同角色 fan-out 才可表达。
 - **`sessions_spawn` 暴露超时**：新增 `run_timeout_seconds` 字段（模型自己的旋钮，与全局默认并存）。工具把模型传入的值 **clamp** 到 `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）而不是拒绝——想要 60 秒的"短"意图落在 10 分钟下限，99999 落在 2 小时上限——`None`/非正值表示"未设"（走全局默认）。内部调用方（TaskFlow dispatch、`delegate_task`）绕过 clamp，保留自己的边界。
@@ -20,7 +20,7 @@
 
 - **新增全局并发上限**：`max_concurrent = 8` —— 起初在 spawn 管线中强制执行，超限返回 `forbidden`（"Global concurrent ..."）。**已由全局 SUBAGENT lane 取代**：超限 spawn 现在以 `PENDING` 排队，待 lane 空出 slot 后开始执行（该字段仅为向后兼容保留）。registry 新增查询：`count_all_active_runs` / `count_all_active_runs_readonly` —— 两者都把 `PENDING` run 计入活跃，因为排队中的 child 仍占用准入名额。
 - **`max_spawn_depth` 默认 3 → 2，现为硬上限**：构造与赋值均拒绝 > 2；`delegate_task(max_spawn_depth=...)` 超限抛出 `ValueError`。深度树：MAIN(0) → ORCHESTRATOR(1) → LEAF(2)。
-- **`run_timeout_seconds` 默认 300 → 0.0（无超时）**：spawn 与 steer 直接调用子代理；followup 超时检查跳过；sweeper 的 2 小时 stale 检测仍是兜底。（**2026-10-15 已反转**：默认值恢复为 600 秒——见上方记录。）
+- **`run_timeout_seconds` 默认 300 → 0.0（无超时）**：spawn 与 steer 直接调用子代理；sweeper 的 2 小时 stale 检测仍是兜底。（**2026-10-15 已反转**：默认值恢复为 600 秒——见上方记录。）
 - **`delegate_task`**：per-call `max_concurrent` 覆盖，现已被废弃 —— 全局并发由 SUBAGENT lane 排队，传入该参数只会发出 `DeprecationWarning`（值仍会按调用应用并恢复）。
 - 本目录文档（en/zh/ko/ja）及根 README 的全部配置表与图示已同步新默认值。
 
@@ -608,18 +608,6 @@ sweeper_interval_seconds，默认 60 秒）
 
 对账标准（registry/helpers.py）：TERMINAL/TIMEOUT 的 run 在运行时长 ≥ 1 小时，或超过 stale 阈值（`stale_unended_threshold_seconds` = 7200 秒）时被重分类为 `orphaned`。去重：每个 `run_id` 最多被调度恢复一次。
 
-#### Followup（超时检查）
-
-```
-followup/core.py — 以 sweeper_interval_seconds × 2（默认 120 秒）为周期循环
-
-每轮执行：
-  1. 遍历所有 run，保留存活未结束的 run
-  2. run_timeout_seconds > 0（默认 600 秒）时，标记运行时长超过它的 run；0 = 禁用该超时检查
-     （`sessions_spawn` 工具把自己的输入 clamp 到 [600, 7200]；本检查器只看 run 最终解析出的值）
-  3. 若存在 → recover_orphaned_runs() 批量恢复
-```
-
 ### 9. LLM 工具接口
 
 全部八个工具由 `tools/` 下的 builder 构建。`build_subagent_runtime_tools()`（tools/runtime_tools.py）是唯一注册进宿主 `_MAIN_TOOLS_BUILDERS` 的 builder；它通过 `InjectedState("session_id")` 注入调用方 `session_id` 并构建完整工具集。
@@ -886,9 +874,6 @@ agent/tools/subagent/
 │   ├── base.py                Hook 协议定义（SubagentStartEvent / SubagentStopEvent）
 │   └── progress.py            生命周期进度钩子（spawned / progress / ended / delivery_target + register/clear + fire_delivery_target_hook）
 │
-├── followup/                  Cron followup
-│   └── core.py                定时检查超时/挂起
-│
 ├── delegate.py                delegate_task() 程序化便捷 API（见 §10）
 │
 ├── data/                      subagent_registry.db — SQLite 持久化位置
@@ -971,7 +956,7 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `delivery_suspend_hard_cap` | 50 | 挂起硬上限 |
 | `delivery_suspend_target` | 10 | 压力修剪目标数 |
 | `lifecycle_grace_period_seconds` | 15.0 | error/timeout 收尾前的宽限期 |
-| `sweeper_interval_seconds` | 60 | Sweeper 扫描间隔兼退避基准（followup 为 2×） |
+| `sweeper_interval_seconds` | 60 | Sweeper 扫描间隔兼退避基准 |
 | `orphan_recovery_delay_seconds` | 120 | 孤儿恢复延迟 |
 | `announce_expiry_ms` | 7,200,000 | 交付软过期（2 小时） |
 | `announce_hard_expiry_ms` | 86,400,000 | 交付硬过期（24 小时） |

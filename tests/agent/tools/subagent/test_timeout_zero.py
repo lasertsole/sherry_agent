@@ -1,21 +1,19 @@
-"""timeout=0 semantics: run_timeout_seconds = 0 means "no timeout" for all consumers.
+"""timeout=0 semantics: run_timeout_seconds = 0 means "no timeout" for steer.
 
-Covers the two consumers besides spawn (see test_spawn for spawn's direct-call branch):
-followup's periodic timeout sweep must skip entirely, and steer's restarted child
-must run without asyncio.wait_for. test_positive_timeout_still_times_out pins the
-existing positive-timeout behavior (must pass before AND after the guard lands).
+Covers steer's restarted child besides spawn (see test_spawn for spawn's direct-call
+branch): it must run without asyncio.wait_for. test_positive_timeout_still_times_out
+pins the existing positive-timeout behavior (must pass before AND after the guard lands).
 """
 
 import asyncio
 import pytest
 from agent.tools.subagent.config import get_config, set_config
 from agent.tools.subagent.registry import (
-    register_run,
     clear as clear_registry,
     get_run,
     set_run,
 )
-from agent.tools.subagent.types.registry import ExecutionStatus, SubagentRunRecord
+from agent.tools.subagent.types.registry import SubagentRunRecord
 
 
 def _minimal_run() -> SubagentRunRecord:
@@ -28,35 +26,6 @@ def _minimal_run() -> SubagentRunRecord:
 
 
 pytestmark = [pytest.mark.unit]
-
-
-class TestFollowupZeroTimeout:
-    @pytest.mark.asyncio
-    async def test_zero_timeout_disables_check(self, monkeypatch):
-        called = {"n": 0}
-
-        async def _spy():
-            called["n"] += 1
-
-        import agent.tools.subagent.followup.core as fc
-
-        monkeypatch.setattr(fc, "recover_orphaned_runs", _spy)
-        orig = get_config()
-        set_config(orig.model_copy(update={"run_timeout_seconds": 0.0}))
-        clear_registry()
-        try:
-            run = register_run(
-                child_session_key="agent:main:subagent:fu",
-                requester_session_key="agent:main:session:fu",
-                task="t",
-                depth=1,
-            )
-            run.execution.status = ExecutionStatus.RUNNING
-            await fc._check_timeouts()
-            assert called["n"] == 0  # 0 timeouts: batch recovery must not trigger
-        finally:
-            set_config(orig)
-            clear_registry()
 
 
 class TestSteerZeroTimeout:

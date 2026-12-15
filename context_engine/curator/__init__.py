@@ -16,6 +16,8 @@ Strict invariants:
   - Pinned skills bypass all auto-transitions
 """
 
+import uuid
+
 from loguru import logger
 
 from context_engine.curator.constants import (
@@ -133,18 +135,30 @@ _curator_check_interval: int = 3600
 _idle_for_seconds: int = 0
 
 
+def _run_curator_cycle() -> None:
+    """One curator cycle under an identity scope (testable without the loop).
+
+    The curator owns a thread with no session semantics; ``component`` +
+    ``run_id`` are the trace keys that let its logs be separated from the
+    agent/curator-review it triggers. ``run_id`` is minted per cycle so a whole
+    review (including logs emitted inside ``run_curator_review``) joins on it.
+    """
+    global _idle_for_seconds
+    global _curator_check_interval
+    with logger.contextualize(component="curator", run_id=uuid.uuid4().hex):
+        _idle_for_seconds += _curator_check_interval
+        maybe_run_curator(idle_for_seconds=_idle_for_seconds)
+
+
 def _curator_loop():
     import asyncio as _a
 
     loop = _a.new_event_loop()
     _a.set_event_loop(loop)
 
-    global _idle_for_seconds
-    global _curator_check_interval
     while True:
         try:
-            _idle_for_seconds += _curator_check_interval
-            maybe_run_curator(idle_for_seconds=_idle_for_seconds)
+            _run_curator_cycle()
         except Exception as e:
             logger.exception("Curator cycle failed: {}", e)
         loop.run_until_complete(_a.sleep(_curator_check_interval))

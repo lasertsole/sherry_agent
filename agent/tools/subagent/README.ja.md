@@ -8,7 +8,7 @@
 
 > リソース上限の補完——wall-clock タイムアウトが再び有効になり、セッションごとの spawn 回数に上限が付きました:
 
-- **`run_timeout_seconds` デフォルト 0.0 → 600.0（10 分）**：子エージェントが時間的に無制限に走ることはなくなりました。`spawn` と `steer` は再び子の `ainvoke` を `asyncio.wait_for` で包み、followup のタイムアウト検査も有効です（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）。sweeper の 2 時間 stale 検出は外側の安全網として残ります。呼び出し側は `sessions_spawn(run_timeout_seconds=...)` で spawn ごとに上書きでき、`0` は従来どおり「タイムアウトなし」です。
+- **`run_timeout_seconds` デフォルト 0.0 → 600.0（10 分）**：子エージェントが時間的に無制限に走ることはなくなりました。`spawn` と `steer` は再び子の `ainvoke` を `asyncio.wait_for` で包みます（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）。sweeper の 2 時間 stale 検出は外側の安全網として残ります。呼び出し側は `sessions_spawn(run_timeout_seconds=...)` で spawn ごとに上書きでき、`0` は従来どおり「タイムアウトなし」です。
 - **ランタイム `sessions_spawn` ツールに `isolation` を追加**（同じ掃除で、それが守る「一段だけ」ルールも文書化）：モデルは隔離 git worktree を要求でき、cwd がすでに隔離ワークスペース内にある spawn は worktree の worktree を切らずにそのツリーを再利用します。従来このフィールドは build-time クラスにしかなく、隔離機能全体がモデル側から到達不能でした。
 - **能力の封じ込め（ロール許可リスト）**：特化した子（`researcher` / `executor` / `librarian`）は許可リストのロールしか spawn できません——**自分のロール**に加え、executor は**読み取り専用**の `researcher` / `librarian` も spawn でき（書く前の調査）、researcher と librarian は互いを spawn できます。これまで read-only の researcher は ORCHESTRATOR 深度で書き込み可能な executor を雇えました——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来て、父のロールは関与しないためです。同じロール = 同じ allow-list で昇格経路が消えます。`MAIN` と `general`（inherit = 全ツール）は無制限のままで、クロスロール要求は**拒否**され、エラー文が直し方（`functional_role="<父ロール>"`）を示します（黙って付け替えることはありません）。`functional_role` はランタイムの `sessions_spawn` ツールにも公開され、同ロールの fan-out が表現可能になりました。
 - **`sessions_spawn` がタイムアウトを公開**：`run_timeout_seconds` フィールドを追加（グローバル既定と並ぶ、モデル自身のレバー）。ツールはモデルが渡した値を**拒否せず** `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）に clamp します——60 秒という「短く」の意図は 10 分の下限に、99999 は 2 時間の上限に落ち着く——`None`／非正値は「未設定」（グローバル既定を使う）です。内部呼び出し側（TaskFlow dispatch、`delegate_task`）は clamp を迂回し、独自の境界を保ちます。
@@ -20,7 +20,7 @@
 
 - **グローバル同時実行上限を追加**: `max_concurrent = 8` — 当初は spawn パイプラインで強制し、超過 spawn は `forbidden` を返していました。**グローバル SUBAGENT lane に置き換え**: 超過 spawn は `PENDING` としてキューに入り、lane のスロットが空き次第開始します（このフィールドは後方互換のためだけに残っています）。registry に `count_all_active_runs` / `count_all_active_runs_readonly` を追加 — どちらも `PENDING` run をアクティブとして数えます（キュー内の子も admission スロットを占有するため）。
 - **`max_spawn_depth` デフォルト 3 → 2、ハード上限化**：2 超過の値は構築時と代入時の両方で拒否。`delegate_task(max_spawn_depth=...)` は上限超過で `ValueError` を送出。深度ツリー: MAIN(0) → ORCHESTRATOR(1) → LEAF(2)。
-- **`run_timeout_seconds` デフォルト 300 → 0.0（タイムアウトなし）**：spawn と steer は子を直接呼び出し。followup のタイムアウト検査はスキップ。sweeper の 2 時間 stale 検出が安全網。（**2026-10-15 に反転**：デフォルトは再び 600 秒——上のノート参照。）
+- **`run_timeout_seconds` デフォルト 300 → 0.0（タイムアウトなし）**：spawn と steer は子を直接呼び出し。sweeper の 2 時間 stale 検出が安全網。（**2026-10-15 に反転**：デフォルトは再び 600 秒——上のノート参照。）
 - **`delegate_task`**：呼び出し毎の `max_concurrent` オーバーライドは非推奨 — グローバル同時実行は SUBAGENT lane がキューイングするため、渡すと `DeprecationWarning` を出すだけです（値は呼び出し毎に適用・復元されます）。
 - 本ドキュメント群（en/zh/ko/ja）とルート README の全設定テーブル・図を新デフォルト値に同期済み。
 
@@ -617,18 +617,6 @@ registry/sweeper.py — backoff.current_interval を sleep するループ
 
 照合基準（registry/helpers.py）：TERMINAL/TIMEOUT の run は、経過時間 ≥ 1 時間、または stale 閾値（`stale_unended_threshold_seconds` = 7200 秒）超過で `orphaned` に再分類されます。重複排除：各 `run_id` は最大 1 回しかリカバリ対象にスケジュールされません。
 
-#### Followup（タイムアウトチェッカー）
-
-```
-followup/core.py — sweeper_interval_seconds × 2（既定 120 秒）周期のループ
-
-各チェックで実行：
-  1. 全 run を走査し、稼働中の未終了 run を保持
-  2. run_timeout_seconds > 0（デフォルト 600 秒）のとき、経過時間がその値を超過する run をフラグ（0 = タイムアウトチェック無効）
-     （`sessions_spawn` ツールは自身の入力を [600, 7200] に clamp します。このチェッカーは run が最終的に解決した値だけを見ます）
-  3. 存在すれば → recover_orphaned_runs() による一括復旧
-```
-
 ### 9. LLM ツールインターフェイス
 
 8 つのツールはすべて `tools/` 配下のビルダーが構築します。`build_subagent_runtime_tools()`（tools/runtime_tools.py）だけがホストの `_MAIN_TOOLS_BUILDERS` に登録されるビルダーで、`InjectedState("session_id")` 経由で呼び出し元の `session_id` を注入し、ツールセット全体を構築します。
@@ -895,9 +883,6 @@ agent/tools/subagent/
 │   ├── base.py                フックプロトコル定義（SubagentStartEvent / SubagentStopEvent）
 │   └── progress.py            ライフサイクル進行フック（spawned / progress / ended / delivery_target + register/clear + fire_delivery_target_hook）
 │
-├── followup/                  Cron followup
-│   └── core.py                タイムアウト/保留の定期チェック
-│
 ├── delegate.py                delegate_task() プログラマティック簡易 API（§10 参照）
 │
 ├── data/                      subagent_registry.db — SQLite 永続化の場所
@@ -980,7 +965,7 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `delivery_suspend_hard_cap` | 50 | suspend ハード上限 |
 | `delivery_suspend_target` | 10 | 圧力剪定の目標数 |
 | `lifecycle_grace_period_seconds` | 15.0 | error/timeout 収束前の猶予期間 |
-| `sweeper_interval_seconds` | 60 | Sweeper スキャン間隔とバックオフ基底（followup は 2×） |
+| `sweeper_interval_seconds` | 60 | Sweeper スキャン間隔とバックオフ基底 |
 | `orphan_recovery_delay_seconds` | 120 | オーファンリカバリの遅延 |
 | `announce_expiry_ms` | 7,200,000 | 配信ソフト期限（2 時間） |
 | `announce_hard_expiry_ms` | 86,400,000 | 配信ハード期限（24 時間） |

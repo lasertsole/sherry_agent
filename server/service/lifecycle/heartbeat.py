@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import uuid
 from pathlib import Path
 from typing import Any, cast
 from loguru import logger
@@ -15,6 +16,7 @@ from workspace.file_sync import ensure_workspace_system_files
 from channels import channel_manager
 from langchain_core.language_models.chat_models import BaseChatModel
 from langgraph.graph.state import CompiledStateGraph
+from runtime.session.turn_scope import turn_scope
 from runtime.session.ws_push import broadcast_to_session
 from workspace.prompt_builder import build_system_prompt
 from langchain_core.messages import SystemMessage, BaseMessage, HumanMessage
@@ -92,39 +94,47 @@ async def push_heartbeat_notification(result_content: str) -> None:
 
 
 async def process_heartbeat_task(task: str) -> str:
-    try:
-        # Lazy-ensure the core persona files exist before building the prompt.
-        ensure_workspace_system_files()
+    # A heartbeat is a background, unattended turn on the browser's WS
+    # session. Bind that identity for the whole execution so every log record
+    # (and any tool-side trajectory event) is attributable to
+    # ``HEARTBEAT_WS_SESSION_ID`` instead of floating with no session.
+    with turn_scope(uuid.uuid4().hex, HEARTBEAT_WS_SESSION_ID):
+        with logger.contextualize(agent="heartbeat"):
+            try:
+                # Lazy-ensure the core persona files exist before building the prompt.
+                ensure_workspace_system_files()
 
-        # Get graph-memory system prompt
-        agent = _get_heartbeat_agent()
+                # Get graph-memory system prompt
+                agent = _get_heartbeat_agent()
 
-        messages: list[BaseMessage] = [
-            SystemMessage(content=build_system_prompt(selected_file_names=CORE_SYSTEM_FILE_NAMES)),
-            HumanMessage(content=task),
-        ]
-        # Await it: a sync invoke() here runs the whole turn inside this
-        # coroutine's thread and stalls the event loop (every other session's
-        # stream, the WS pushes) for its duration.
-        result: dict[str, Any] = await agent.ainvoke(input={"messages": messages})
-        res_messages = result["messages"]
+                messages: list[BaseMessage] = [
+                    SystemMessage(
+                        content=build_system_prompt(selected_file_names=CORE_SYSTEM_FILE_NAMES)
+                    ),
+                    HumanMessage(content=task),
+                ]
+                # Await it: a sync invoke() here runs the whole turn inside this
+                # coroutine's thread and stalls the event loop (every other session's
+                # stream, the WS pushes) for its duration.
+                result: dict[str, Any] = await agent.ainvoke(input={"messages": messages})
+                res_messages = result["messages"]
 
-        agent_res: str = res_messages[-1].content
+                agent_res: str = res_messages[-1].content
 
-        # Closed loop: once the heartbeat task has been executed, move any active
-        # task line matching this run's `task` (or, as a fallback, every active
-        # task line) into `## Completed`, then push a WS event so the browser's
-        # Completed section updates live. `move_task_to_completed` is a substring
-        # match, so passing the full active line matches itself.
-        await _mark_executed_tasks_completed(task)
-        await push_heartbeat_updated()
-        # Notify the bell: a heartbeat task just completed.
-        await push_heartbeat_notification(agent_res)
+                # Closed loop: once the heartbeat task has been executed, move any active
+                # task line matching this run's `task` (or, as a fallback, every active
+                # task line) into `## Completed`, then push a WS event so the browser's
+                # Completed section updates live. `move_task_to_completed` is a substring
+                # match, so passing the full active line matches itself.
+                await _mark_executed_tasks_completed(task)
+                await push_heartbeat_updated()
+                # Notify the bell: a heartbeat task just completed.
+                await push_heartbeat_notification(agent_res)
 
-        return agent_res
-    except Exception as e:
-        logger.exception(e)
-        return f"Error occurred: {e}"
+                return agent_res
+            except Exception as e:
+                logger.exception(e)
+                return f"Error occurred: {e}"
 
 
 async def _mark_executed_tasks_completed(task: str) -> None:

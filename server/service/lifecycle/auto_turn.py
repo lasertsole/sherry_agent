@@ -37,7 +37,7 @@ from loguru import logger
 
 from server.utils.ws_helpers import send_ws_json
 from server.service.stream.driver import StreamDriver
-from server.service.stream.trajectory import turn_scope
+from server.service.stream.trajectory import turn_scope, turn_start_event
 from agent.tools.subagent.announce.steering_queue import enqueue_steering
 from agent.tools.subagent.registry.session_keys import normalize_session_key
 from agent.tools.subagent.registry.session_state import (
@@ -132,6 +132,9 @@ async def maybe_trigger_auto_turn(
         digest = hashlib.sha256(content.encode("utf-8", "surrogateescape")).hexdigest()[:16]
         payload = {
             "session_key": session_key,
+            # Effects worker runs outside any turn scope; this is how it binds
+            # ``session_id`` on every handler log (structural trace, not text).
+            "session_id": bare,
             "content": content,
             "metadata": getattr(injection, "metadata", None),
         }
@@ -355,6 +358,7 @@ async def _drive_turn(bare: str, injection: HumanMessage) -> None:
     # queue/resume paths use and pass the id to the driver.
     turn_id = uuid.uuid4().hex
     with turn_scope(turn_id, bare):
+        turn_start_event(bare, source="auto", message_ids=[])
         await _AutoTurnStreamDriver(bare, websocket, turn_id=turn_id).drive(
             async_generate(bare, message, is_stream=True, origin=inj_meta)
         )

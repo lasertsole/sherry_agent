@@ -1746,8 +1746,8 @@
       "tests": 8
     },
     "tests/agent/tools/subagent/test_timeout_zero.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 2,
+      "tests": 2
     },
     "tests/agent/tools/subagent/test_types.py": {
       "asserting": 15,
@@ -2341,13 +2341,37 @@
       "asserting": 11,
       "tests": 11
     },
+    "tests/checks/test_check_boundary_coverage.py": {
+      "asserting": 5,
+      "tests": 5
+    },
+    "tests/checks/test_check_combination_coverage.py": {
+      "asserting": 5,
+      "tests": 5
+    },
     "tests/checks/test_check_fsm_coverage.py": {
       "asserting": 3,
       "tests": 3
     },
+    "tests/checks/test_check_mutation_coverage.py": {
+      "asserting": 5,
+      "tests": 5
+    },
+    "tests/checks/test_check_perf_coverage.py": {
+      "asserting": 9,
+      "tests": 9
+    },
     "tests/checks/test_check_recovery_coverage.py": {
       "asserting": 6,
       "tests": 6
+    },
+    "tests/checks/test_check_risk_coverage.py": {
+      "asserting": 10,
+      "tests": 10
+    },
+    "tests/checks/test_check_scenario_coverage.py": {
+      "asserting": 4,
+      "tests": 4
     },
     "tests/checks/test_ratchet_common.py": {
       "asserting": 8,
@@ -2372,6 +2396,10 @@
     "tests/config/test_completion_judge.py": {
       "asserting": 3,
       "tests": 3
+    },
+    "tests/config/test_config_combination_matrix.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/config/test_config_path.py": {
       "asserting": 44,
@@ -3193,6 +3221,18 @@
       "asserting": 9,
       "tests": 9
     },
+    "tests/property/test_fsm_transitions.py": {
+      "asserting": 2,
+      "tests": 2
+    },
+    "tests/property/test_message_ordering.py": {
+      "asserting": 1,
+      "tests": 1
+    },
+    "tests/property/test_token_estimation.py": {
+      "asserting": 2,
+      "tests": 2
+    },
     "tests/pub/func/format/test_format.py": {
       "asserting": 41,
       "tests": 41
@@ -3650,8 +3690,8 @@
       "tests": 8
     },
     "tests/server/service/test_registry_migration.py": {
-      "asserting": 5,
-      "tests": 5
+      "asserting": 6,
+      "tests": 6
     },
     "tests/server/service/test_repetition_guard_live_path.py": {
       "asserting": 3,

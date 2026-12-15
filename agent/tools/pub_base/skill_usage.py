@@ -26,17 +26,17 @@ from __future__ import annotations
 
 import os
 import json
-import logging
 import tempfile
 from typing import Any
 from contextlib import contextmanager
 from datetime import datetime, UTC
 from pathlib import Path
+
+from loguru import logger
+
 from config import AUTO_SKILLS_DIR
 
 from .file_lock import flock_path
-
-logger = logging.getLogger(__name__)
 
 
 STATE_ACTIVE = "active"
@@ -140,7 +140,7 @@ def _read_bundled_manifest_names() -> set[str]:
             if name:
                 names.add(name)
     except OSError as e:
-        logger.debug("Failed to read bundled manifest: %s", e)
+        logger.debug("Failed to read bundled manifest: {}", e)
     return names
 
 
@@ -178,7 +178,7 @@ def _read_hub_installed_names() -> set[str]:
                         names.add(_read_skill_name(skill_md, fallback=resolved.name))
                 return names
     except (OSError, json.JSONDecodeError) as e:
-        logger.debug("Failed to read hub lock file: %s", e)
+        logger.debug("Failed to read hub lock file: {}", e)
     return set()
 
 
@@ -295,7 +295,7 @@ def load_usage() -> dict[str, dict[str, Any]]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as e:
-        logger.debug("Failed to read %s: %s", path, e)
+        logger.debug("Failed to read {}: {}", path, e)
         return {}
     if not isinstance(data, dict):
         return {}
@@ -323,10 +323,10 @@ def save_usage(data: dict[str, dict[str, Any]]) -> None:
             try:
                 os.unlink(tmp_path)
             except OSError as e:
-                logger.debug("temp file cleanup failed for %s: %s", tmp_path, e)
+                logger.debug("temp file cleanup failed for {}: {}", tmp_path, e)
             raise
     except Exception as e:
-        logger.debug("Failed to write %s: %s", path, e, exc_info=True)
+        logger.opt(exception=True).debug("Failed to write {}: {}", path, e)
 
 
 def get_record(skill_name: str) -> dict[str, Any]:
@@ -363,7 +363,7 @@ def _mutate(skill_name: str, mutator) -> None:
             data[skill_name] = rec
             save_usage(data)
     except Exception as e:
-        logger.debug("skill_usage._mutate(%s) failed: %s", skill_name, e, exc_info=True)
+        logger.opt(exception=True).debug("skill_usage._mutate({}) failed: {}", skill_name, e)
 
 
 # ---------------------------------------------------------------------------
@@ -408,7 +408,7 @@ def mark_agent_created(skill_name: str) -> None:
 def set_state(skill_name: str, state: str) -> None:
     """set lifecycle state. No-op if *state* is invalid."""
     if state not in _VALID_STATES:
-        logger.debug("set_state: invalid state %r for %s", state, skill_name)
+        logger.debug("set_state: invalid state {} for {}", state, skill_name)
         return
 
     def _apply(rec: dict[str, Any]) -> None:
@@ -432,7 +432,7 @@ def forget(skill_name: str) -> None:
                 del data[skill_name]
                 save_usage(data)
     except Exception as e:
-        logger.debug("skill_usage.forget(%s) failed: %s", skill_name, e, exc_info=True)
+        logger.opt(exception=True).debug("skill_usage.forget({}) failed: {}", skill_name, e)
 
 
 # ---------------------------------------------------------------------------

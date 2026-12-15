@@ -18,7 +18,7 @@ from server.service.stream import turn_runner as turn_runner
 from server.service.stream.driver import StreamDriver
 from server.service.stream.diag import public_error_text
 from server.service.stream.dispatch import _clear_pending_args
-from server.service.stream.trajectory import turn_scope
+from server.service.stream.trajectory import turn_scope, turn_start_event
 from server.utils.ws_helpers import send_ws_json
 from server.trigger import auth
 from server.trigger.auth_user import ws_user_check
@@ -79,12 +79,17 @@ async def _run_stream(
     The loop itself is the shared :class:`StreamDriver` template;
     ``_AgentWsStreamDriver`` carries this site's knobs.
     """
-    # Resume turns never pass through the queue executor, so this is their one
-    # contextualize scope (a fresh turn_id: a resume is its own turn).
-    with turn_scope(turn_id or uuid.uuid4().hex, session_id):
-        await _AgentWsStreamDriver(session_id, websocket, claim_row_id, stream_kind, turn_id).drive(
-            source
-        )
+    # Resume/continue turns never pass through the queue executor, so this is
+    # their one contextualize scope (a fresh turn_id: each is its own turn).
+    # Emit turn_start so the ledger timeline has a head (turn_end comes from
+    # the frame projector's completion path). ``stream_kind`` is "resume" or
+    # "continue" and becomes the ledger's ``source``.
+    active_turn_id = turn_id or uuid.uuid4().hex
+    with turn_scope(active_turn_id, session_id):
+        turn_start_event(session_id, source=stream_kind, message_ids=[])
+        await _AgentWsStreamDriver(
+            session_id, websocket, claim_row_id, stream_kind, active_turn_id
+        ).drive(source)
 
 
 class _AgentWsStreamDriver(StreamDriver):
@@ -484,7 +489,7 @@ async def _handle_edit_message(
     """
     turn_num_raw = obj.get("turn_num")
     row_id_raw = obj.get("row_id")
-    turn_num = int(turn_num_raw) if isinstance(turn_num_raw, (int, str)) else 0
+    turn_num = int(turn_num_raw) if isinstance(turn_num_raw, int | str) else 0
     row_id = int(row_id_raw) if isinstance(row_id_raw, int) and row_id_raw > 0 else None
     new_text = str(obj.get("new_text") or "").strip()
     msg_id = str(obj.get("msg_id") or "")

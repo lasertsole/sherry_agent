@@ -24,7 +24,6 @@ class SubagentInfraConfig(TypedDict):
     capture_max_wait_ms: int
     capture_retry_interval_ms: int
     steer_abort_settle_timeout: float
-    followup_interval_multiplier: int
 
 
 SUBAGENT_INFRA: SubagentInfraConfig = {
@@ -49,5 +48,4 @@ SUBAGENT_INFRA: SubagentInfraConfig = {
     "capture_max_wait_ms": 5000,
     "capture_retry_interval_ms": 500,
     "steer_abort_settle_timeout": 5.0,
-    "followup_interval_multiplier": 2,
 }

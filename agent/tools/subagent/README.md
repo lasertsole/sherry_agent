@@ -8,7 +8,7 @@
 
 > Resource ceilings completed — the wall-clock timeout is real again and a session's spawn count is bounded:
 
-- **`run_timeout_seconds` default 0.0 → 600.0 (10 min)**: a child no longer runs unbounded in TIME. `spawn` and `steer` wrap the child's `ainvoke` in `asyncio.wait_for` again and the followup timeout check is active (`TimeoutError` → `RunOutcomeStatus.TIMEOUT`); the sweeper's 2 h stale detection stays as the outer net. A caller still overrides per spawn via `sessions_spawn(run_timeout_seconds=...)`, and `0` still means "no timeout".
+- **`run_timeout_seconds` default 0.0 → 600.0 (10 min)**: a child no longer runs unbounded in TIME. `spawn` and `steer` wrap the child's `ainvoke` in `asyncio.wait_for` again (`TimeoutError` → `RunOutcomeStatus.TIMEOUT`); the sweeper's 2 h stale detection stays as the outer net. A caller still overrides per spawn via `sessions_spawn(run_timeout_seconds=...)`, and `0` still means "no timeout".
 - **The runtime `sessions_spawn` tool gains `isolation`** (and, in the same sweep, records the
   one-level rule it now protects): the model can ask for an isolated git worktree, and a spawn
   whose cwd already sits inside one reuses that tree instead of cutting a worktree of a
@@ -33,7 +33,7 @@
 
 - **Global concurrency cap added**: `max_concurrent = 8` — originally enforced in the spawn pipeline; excess spawns returned `forbidden` ("Global concurrent ..."). **Superseded by the global SUBAGENT lane**: over-limit spawns now queue as `PENDING` and start when a lane slot frees (the cap field is retained for backward compatibility only). New registry queries: `count_all_active_runs` / `count_all_active_runs_readonly` — both count `PENDING` runs as active, since a queued child still holds an admission slot.
 - **`max_spawn_depth` default 3 → 2, now a hard cap**: values > 2 are rejected at construction and assignment; `delegate_task(max_spawn_depth=...)` raises `ValueError` beyond the cap. Depth tree: MAIN(0) → ORCHESTRATOR(1) → LEAF(2).
-- **`run_timeout_seconds` default 300 → 0.0 (no timeout)**: spawn and steer invoke children directly; the followup timeout check is skipped; the sweeper's 2 h stale detection remains the safety net. (**Reversed on 2026-10-15**: the default is 600 s again — see the note above.)
+- **`run_timeout_seconds` default 300 → 0.0 (no timeout)**: spawn and steer invoke children directly; the sweeper's 2 h stale detection remains the safety net. (**Reversed on 2026-10-15**: the default is 600 s again — see the note above.)
 - **`delegate_task`**: per-call `max_concurrent` override, now deprecated — global concurrency is queued by the SUBAGENT lane, so passing it only emits a `DeprecationWarning` (the value is still applied and restored per call).
 - All configuration tables and diagrams in these docs (en/zh/ko/ja) plus the root READMEs were synced to the new defaults.
 
@@ -631,18 +631,6 @@ Startup restore short-circuits the restart case: `registry/state.py` finalizes e
 
 Reconciliation criteria (registry/helpers.py): a TERMINAL/TIMEOUT run is reclassified as `orphaned` when elapsed ≥ 1 h or when it exceeds the stale threshold (`stale_unended_threshold_seconds` = 7200 s). Deduplication: each `run_id` is scheduled for recovery at most once.
 
-#### Followup (Timeout Checker)
-
-```
-followup/core.py — loop at sweeper_interval_seconds × 2 (default 120 s)
-
-Each check executes:
-  1. Iterate all runs; keep live unended runs
-  2. When run_timeout_seconds > 0 (the default, 600 s), flag runs whose elapsed time exceeds it; 0 disables the timeout check
-     (the `sessions_spawn` tool clamps its own input to [600, 7200]; this checker reads whatever the run resolved)
-  3. If any → recover_orphaned_runs() batch recovery
-```
-
 ### 9. LLM Tool Interface
 
 All eight tools are built by builders in `tools/`. `build_subagent_runtime_tools()` (tools/runtime_tools.py) is the one registered in the host's `_MAIN_TOOLS_BUILDERS`; it constructs the full toolset with the caller's `session_id` injected via `InjectedState("session_id")`.
@@ -917,9 +905,6 @@ agent/tools/subagent/
 │   ├── base.py                Hook protocol definition (SubagentStartEvent / SubagentStopEvent)
 │   └── progress.py            Lifecycle progress hooks (spawned / progress / ended / delivery_target + register/clear + fire_delivery_target_hook)
 │
-├── followup/                  Cron followup
-│   └── core.py                Periodic timeout/suspension checks
-│
 ├── delegate.py                delegate_task() programmatic convenience API (see §10)
 │
 ├── data/                      subagent_registry.db — SQLite persistence location
@@ -1002,7 +987,7 @@ All configuration is managed via `SubagentConfig` (Pydantic model, singleton —
 | `delivery_suspend_hard_cap` | 50 | Hard suspension threshold |
 | `delivery_suspend_target` | 10 | Target count for pressure pruning |
 | `lifecycle_grace_period_seconds` | 15.0 | Grace period before error/timeout finalization |
-| `sweeper_interval_seconds` | 60 | Sweeper scan interval and backoff base (followup runs at 2×) |
+| `sweeper_interval_seconds` | 60 | Sweeper scan interval and backoff base |
 | `orphan_recovery_delay_seconds` | 120 | Orphan recovery delay |
 | `announce_expiry_ms` | 7,200,000 | Delivery soft expiry (2 h) |
 | `announce_hard_expiry_ms` | 86,400,000 | Delivery hard expiry (24 h) |

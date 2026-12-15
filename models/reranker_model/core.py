@@ -14,13 +14,14 @@ Key design decisions:
 from __future__ import annotations
 
 import ctypes
-import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 import numpy as np
+from loguru import logger
+
 from config.models_settings import get_model_setting
 from models.http_client import OpenAICompatibleClient
 
@@ -43,8 +44,6 @@ def _ll():
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-
-logger = logging.getLogger(__name__)
 
 #: Sequences scored in one ``llama_encode`` call. The context is created with
 #: ``n_seq_max == this value``, so a batch never carries an out-of-range seq id.
@@ -83,20 +82,20 @@ def _ensure_model(
         if os.path.isfile(resolved):
             return resolved
         logger.warning(
-            "Specified model_path does not exist: %s — falling back to auto-download", resolved
+            "Specified model_path does not exist: {} — falling back to auto-download", resolved
         )
 
     # Destination path
     dest = _MODEL_WEIGHT_DIR / GGUF_FILENAME
     if dest.is_file():
-        logger.info("GGUF model already cached at %s", dest)
+        logger.info("GGUF model already cached at {}", dest)
         return str(dest)
 
     # Auto-download
     from huggingface_hub import hf_hub_download
 
     _MODEL_WEIGHT_DIR.mkdir(parents=True, exist_ok=True)
-    logger.info("Downloading %s/%s (%s) …", GGUF_REPO_ID, GGUF_FILENAME, "636 MB Q8_0")
+    logger.info("Downloading {}/{} ({}) …", GGUF_REPO_ID, GGUF_FILENAME, "636 MB Q8_0")
     # ``local_dir_use_symlinks`` is a deprecated no-op in current hub releases
     # (accepted through its argument shim, absent from the annotated signature).
     dest = hf_hub_download(  # pyright: ignore[reportCallIssue]
@@ -105,7 +104,7 @@ def _ensure_model(
         local_dir=str(_MODEL_WEIGHT_DIR),
         local_dir_use_symlinks=False,
     )
-    logger.info("GGUF model downloaded to %s", dest)
+    logger.info("GGUF model downloaded to {}", dest)
     return str(dest)
 
 
@@ -204,7 +203,7 @@ def load_classifier_weights(gguf_path: str | os.PathLike) -> ClassifierWeights:
     shape_field = cls_weight_t.shape
     n_rows = int(shape_field[0])
     n_cols = int(shape_field[1])
-    logger.info("Dequantising cls.weight (%s × %s, Q8_0) …", n_rows, n_cols)
+    logger.info("Dequantising cls.weight ({} × {}, Q8_0) …", n_rows, n_cols)
     W1 = dequantize_q8_0(np.asarray(cls_weight_t.data, dtype=np.uint8), n_rows, n_cols)  # noqa: N806
 
     # --- cls.bias ---
@@ -215,7 +214,7 @@ def load_classifier_weights(gguf_path: str | os.PathLike) -> ClassifierWeights:
     b2 = _get_tensor("cls.output.bias").data.copy().astype(np.float32)
 
     logger.info(
-        "Classifier weights loaded: W1=%s b1=%s W2=%s b2=%s",
+        "Classifier weights loaded: W1={} b1={} W2={} b2={}",
         W1.shape,
         b1.shape,
         W2.shape,
@@ -401,7 +400,7 @@ class CrossEncoderGGUF:
             max(1, int(cast(Any, ubatch)(self._ctx))) if callable(ubatch) else self.n_ctx
         )
         logger.info(
-            "Model loaded: n_embd=%d n_ctx=%d batch_sequences=%d batch_token_budget=%d",
+            "Model loaded: n_embd={} n_ctx={} batch_sequences={} batch_token_budget={}",
             self.n_embd,
             self.n_ctx,
             self._batch_sequences,
@@ -562,10 +561,9 @@ class CrossEncoderGGUF:
         try:
             encoded = self._native_encode_group(sequences)
         except Exception:  # noqa: BLE001 - batching is an optimization, never a gate
-            logger.warning(
-                "reranker batched encode failed for %d sequences; using the single path",
+            logger.opt(exception=True).warning(
+                "reranker batched encode failed for {} sequences; using the single path",
                 len(sequences),
-                exc_info=True,
             )
             encoded = None
         if encoded is not None:
@@ -601,7 +599,7 @@ class CrossEncoderGGUF:
             batch.n_tokens = total
             if ll.llama_encode(ctx, batch) != 0:
                 logger.warning(
-                    "reranker llama_encode failed for %d sequences (%d tokens)",
+                    "reranker llama_encode failed for {} sequences ({} tokens)",
                     len(sequences),
                     total,
                 )
@@ -611,7 +609,7 @@ class CrossEncoderGGUF:
             for offset in offsets:
                 emb = ll.llama_get_embeddings_ith(ctx, offset)
                 if not emb:
-                    logger.warning("reranker batch: no embedding at token %d", offset)
+                    logger.warning("reranker batch: no embedding at token {}", offset)
                     return None
                 hiddens.append(
                     np.ctypeslib.as_array(
@@ -637,16 +635,16 @@ class CrossEncoderGGUF:
         n_tokens = len(tokens)
         tok_arr = (ll.llama_token * n_tokens)(*tokens)
         tok_ptr = ctypes.cast(tok_arr, ctypes.POINTER(ll.llama_token))
-        logger.info("_encode_single: n_tokens=%d", n_tokens)
+        logger.info("_encode_single: n_tokens={}", n_tokens)
         # The CFFI binding takes pos_0/seq_id (0 = the defaults); its stub
         # declares only the two leading parameters.
         batch = ll.llama_batch_get_one(tok_ptr, n_tokens, 0, 0)  # pyright: ignore[reportCallIssue]
         logger.info("_encode_single: batch created, calling llama_encode...")
         ret = ll.llama_encode(ctx, batch)
-        logger.info("_encode_single: llama_encode returned %d", ret)
+        logger.info("_encode_single: llama_encode returned {}", ret)
 
         if ret != 0:
-            logger.warning("llama_encode returned %d (n_tokens=%d)", ret, n_tokens)
+            logger.warning("llama_encode returned {} (n_tokens={})", ret, n_tokens)
             return None
 
         emb = ll.llama_get_embeddings_ith(ctx, 0)
@@ -715,13 +713,13 @@ class CrossEncoderGGUF:
             try:
                 ll.llama_free(self._ctx)
             except Exception as e:
-                logger.debug("llama_free failed: %s", e)
+                logger.debug("llama_free failed: {}", e)
             self._ctx = None
         if hasattr(self, "_model") and self._model is not None:
             try:
                 ll.llama_free_model(self._model)
             except Exception as e:
-                logger.debug("llama_free_model failed: %s", e)
+                logger.debug("llama_free_model failed: {}", e)
             self._model = None
 
     def __del__(self) -> None:

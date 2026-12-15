@@ -24,6 +24,7 @@ from langchain_core.runnables import RunnableConfig
 from loguru import logger
 
 from config.features import LANE_SYSTEM
+from runtime.session.turn_scope import drop_turn_seq, turn_scope
 from ..hooks.progress import fire_ended_hook, fire_progress_hook
 from ..output_caps import resolve_subagent_output_caps
 from ..registry import get_run, mark_run_running, remove_task, set_run_durable, update_run
@@ -475,7 +476,7 @@ async def _capture_child_transcript(run: SubagentRunRecord, child_agent: Any) ->
                 if not isinstance(call, dict):
                     continue
                 args = call.get("args")
-                if isinstance(args, (str, int, float, bool)) or args is None:
+                if isinstance(args, str | int | float | bool) or args is None:
                     stored_args: Any = args
                 else:
                     try:
@@ -655,26 +656,39 @@ async def _execute_subagent(
     scope the parent turn opened, so this wrapper rebinds the child's identity:
     its log lines carry the child session key and a fresh turn id, never the
     parent's, and one subagent run is greppable on its own key.
+
+    ``turn_scope`` (not a bare ``contextualize``) is used so the ledger's
+    ``current_turn_id`` contextvar is rebound too — otherwise a child event
+    recorded inside this task would land on the CHILD session with the PARENT
+    turn id, or be dropped entirely when the parent has no scope (e.g. a
+    channel turn). ``parent_session_id`` is the join key back to the requester,
+    so no child-key format change (and no checkpoint/registry migration) is
+    needed. The child's sequence counter is dropped in ``finally`` to avoid a
+    per-child leak (``turn_end_event`` never runs for a subagent turn).
     """
-    with logger.contextualize(
-        session_id=run.child_session_key,
-        turn_id=uuid.uuid4().hex,
-        agent="subagent",
-    ):
-        await _execute_subagent_scoped(
-            run,
-            system_prompt=system_prompt,
-            user_message=user_message,
-            tools=tools,
-            timeout_seconds=timeout_seconds,
-            model_override=model_override,
-            model_tier=model_tier,
-            model_profile=model_profile,
-            extra_tools=extra_tools,
-            output_schema=output_schema,
-            goal_max_turns=goal_max_turns,
-            seams=seams,
-        )
+    child_turn_id = uuid.uuid4().hex
+    try:
+        with turn_scope(child_turn_id, run.child_session_key):
+            with logger.contextualize(
+                agent="subagent",
+                parent_session_id=run.requester_session_key,
+            ):
+                await _execute_subagent_scoped(
+                    run,
+                    system_prompt=system_prompt,
+                    user_message=user_message,
+                    tools=tools,
+                    timeout_seconds=timeout_seconds,
+                    model_override=model_override,
+                    model_tier=model_tier,
+                    model_profile=model_profile,
+                    extra_tools=extra_tools,
+                    output_schema=output_schema,
+                    goal_max_turns=goal_max_turns,
+                    seams=seams,
+                )
+    finally:
+        drop_turn_seq(child_turn_id)
 
 
 def _lookup_step_context(

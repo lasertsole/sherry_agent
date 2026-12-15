@@ -108,7 +108,41 @@ def test_a_zero_cap_disables_the_size_rule(log_tree: Path) -> None:
     assert big[0].exists()
 
 
+def test_default_sweep_uses_config_retention_days(log_tree: Path, monkeypatch) -> None:
+    """With no explicit timeout_days the sweep reads LOGS['retention_days']."""
+    monkeypatch.setitem(LOGS, "retention_days", 3)
+    old = _make_tree(log_tree, "json/old.log", age_s=5 * 86400)
+
+    _clean_expired_logs(log_tree)  # no timeout_days -> config default
+
+    assert not old[0].exists()
+
+
+def test_size_cap_prefers_text_sinks_over_json(log_tree: Path) -> None:
+    """Same mtime: all/ and info/ are deleted before json/ before error/."""
+    # All files share the same (old) mtime; the rank must decide the order.
+    files = _make_tree(
+        log_tree,
+        "all/a.log",
+        "info/i.log",
+        "json/j.log",
+        "error/e.log",
+        age_s=10_000,
+        size=1024 * 1024,
+    )
+    # 4 MiB total, cap 2 MiB -> exactly 2 deletions; the two text sinks go.
+    removed = _enforce_total_size(log_tree, max_total_mb=2)
+
+    assert removed == 2
+    assert not files[0].exists()  # all/
+    assert not files[1].exists()  # info/
+    assert files[2].exists()  # json/ preserved
+    assert files[3].exists()  # error/ preserved
+
+
 def test_the_config_keys_carry_the_shipped_defaults() -> None:
     assert LOGS["retention_days"] == 7
     assert LOGS["max_total_mb"] == 512
     assert LOGS["sweep_interval_s"] == 86400
+    assert LOGS["file_retention_days"] == 30
+    assert LOGS["error_retention_days"] == 60

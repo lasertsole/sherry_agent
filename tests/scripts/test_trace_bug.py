@@ -205,3 +205,96 @@ def test_main_reports_not_found_without_any_error(tmp_path: Path, capsys):
 
     assert code == 1
     assert json.loads(capsys.readouterr().out)["bug_type"] == "not_found"
+
+
+# --- P2-9: child-session expansion -----------------------------------------
+
+
+def test_load_logs_expands_child_sessions(tmp_path: Path):
+    log_dir = tmp_path / "json"
+    log_dir.mkdir()
+    (log_dir / "json_20260101_1.log").write_text(
+        "\n".join(
+            [
+                _log_line("parent", "parent line", ts=1.0),
+                _log_line("child-1", "child line", ts=2.0),
+                _log_line("unrelated", "noise", ts=3.0),
+            ]
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    records = trace_bug.load_logs("parent", tmp_path, extra_session_ids={"child-1"})
+
+    assert {r["message"] for r in records} == {"parent line", "child line"}
+
+
+def test_load_trajectory_expands_child_sessions(tmp_path: Path):
+    db = _trajectory_db(
+        tmp_path / "trajectory.db",
+        [
+            ("e1", "parent", "t1", 1, "2026-01-01T00:00:01.000", "turn_start", 0, "t", "{}"),
+            ("e2", "child-1", "c1", 1, "2026-01-01T00:00:02.000", "tool_start", 0, "t", "{}"),
+            ("e3", "other", "x", 1, "2026-01-01T00:00:03.000", "turn_start", 0, "t", "{}"),
+        ],
+    )
+
+    rows = trace_bug.load_trajectory("parent", db, extra_session_ids={"child-1"})
+
+    assert len(rows) == 2
+    assert {r["kind"] for r in rows} == {"turn_start", "tool_start"}
+
+
+def test_main_includes_child_timeline_by_default(tmp_path: Path, capsys):
+    """A handoff's child key is expanded by default, not with --no-children."""
+    db = _trajectory_db(
+        tmp_path / "trajectory.db",
+        [
+            ("e1", "parent", "t1", 1, "2026-01-01T00:00:01.000", "turn_start", 0, "t", "{}"),
+            ("e2", "child-1", "c1", 1, "2026-01-01T00:00:02.000", "tool_start", 0, "t", "{}"),
+        ],
+    )
+    registry = tmp_path / "registry.db"
+    conn = sqlite3.connect(registry)
+    try:
+        conn.execute("CREATE TABLE subagent_runs (run_id TEXT, data TEXT)")
+        conn.execute(
+            "INSERT INTO subagent_runs VALUES (?, ?)",
+            (
+                "r1",
+                json.dumps(
+                    {
+                        "run_id": "r1",
+                        "requester_session_key": "parent",
+                        "child_session_key": "child-1",
+                        "completion": {"handoff": {"success_steps": ["a"]}},
+                    }
+                ),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    base_argv = [
+        "parent",
+        "--json",
+        "--trajectory-db",
+        str(db),
+        "--log-dir",
+        str(tmp_path / "missing"),
+        "--registry-db",
+        str(registry),
+    ]
+    assert trace_bug.main(base_argv) in (0, 1)
+    report = json.loads(capsys.readouterr().out)
+    assert report["sources"]["child_sessions"] == ["child-1"]
+    # Default expansion merges the child's ledger row into the timeline.
+    assert len(report["timeline"]) == 2
+
+    # --no-children: parent-only timeline (one row), child key still reported.
+    assert trace_bug.main(base_argv + ["--no-children"]) in (0, 1)
+    report2 = json.loads(capsys.readouterr().out)
+    assert report2["sources"]["child_sessions"] == ["child-1"]
+    assert len(report2["timeline"]) == 1

@@ -227,6 +227,15 @@ async def _cell_list(_args: argparse.Namespace) -> None:
 
 def main() -> None:
     """Dispatch the Ingress server and admin subcommands."""
+    # Fleet is its own process (not ``python -m server``), so without this the
+    # ingress/manager logs only hit loguru's stderr default — no info/all/json/
+    # error sinks. Explicit log_dir (independent of SHERRY_HOME, which cells
+    # override) keeps fleet logs under <fleet_root>/../logs/output.
+    from logs.logger import init_logger
+
+    fleet_log_dir = load_config().fleet_root.parent / "logs" / "output"
+    init_logger(log_dir=fleet_log_dir)
+
     parser = argparse.ArgumentParser(prog="python -m fleet")
     sub = parser.add_subparsers(dest="command", required=True)
 

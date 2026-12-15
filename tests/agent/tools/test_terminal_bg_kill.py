@@ -320,3 +320,54 @@ class TestKillToolAction:
         out = terminal_bg.invoke({"action": "explode", "session_id": SESSION})
 
         assert "list, output, kill" in out
+
+
+class TestWatcherStaleTurn:
+    @pytest.mark.asyncio
+    async def test_exit_log_clears_stale_turn_and_keeps_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """P3-10: a watcher firing long after its turn must not reuse the turn id."""
+        from loguru import logger
+
+        from runtime.session.turn_scope import turn_scope
+
+        registry = BackgroundTaskRegistry()
+        task = _task()
+        registry.register(task)
+
+        class _Proc:
+            returncode = 0
+
+            async def wait(self) -> int:
+                return 0
+
+        captured: list[dict] = []
+
+        def _sink(message):
+            captured.append(message.record)
+
+        monkeypatch.setattr(
+            "agent.tools.terminal.bg_registry.TERMINAL_BG",
+            {
+                **__import__(
+                    "agent.tools.terminal.bg_registry", fromlist=["TERMINAL_BG"]
+                ).TERMINAL_BG,
+                "notify_on_exit": False,
+            },
+        )
+
+        sink_id = logger.add(_sink, level="DEBUG", format="{message}")
+        try:
+            # The watcher task inherits this long-finished turn's context.
+            with turn_scope("OLD-TURN", SESSION):
+                await registry._watch("bg-1", cast(asyncio.subprocess.Process, _Proc()), SESSION)
+        finally:
+            logger.remove(sink_id)
+
+        exit_lines = [r for r in captured if "exited with code" in r["message"]]
+        assert exit_lines, "exit log not captured"
+        extra = exit_lines[-1]["extra"]
+        assert extra["turn_id"] == ""
+        assert extra["session_id"] == SESSION
+        assert extra["origin_turn_id"] == "OLD-TURN"

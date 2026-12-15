@@ -23,6 +23,8 @@ from typing import Any, cast
 
 from loguru import logger
 
+from runtime.session.turn_scope import clear_stale_turn
+
 from config.features import TERMINAL_BG
 from pub.func.message.eviction import get_eviction_dir
 
@@ -246,17 +248,22 @@ class BackgroundTaskRegistry:
                 status="completed" if exit_code == 0 else "failed",
                 exit_code=exit_code,
             )
-        logger.info(
-            "background task {} (session {}) exited with code {} (status {})",
-            task_id,
-            session_id,
-            exit_code,
-            task.status,
-        )
-        if not TERMINAL_BG["notify_on_exit"]:
-            return
-        await self._push_exit_notification(task)
-        await self._trigger_auto_turn(task)
+        # The watcher inherited the registering turn's context at
+        # ``create_task`` time; by exit that turn is long finished. Clear the
+        # stale turn_id (keeping the session) so the exit event is not
+        # misattributed to a turn that ended hours ago.
+        with clear_stale_turn():
+            logger.info(
+                "background task {} (session {}) exited with code {} (status {})",
+                task_id,
+                session_id,
+                exit_code,
+                task.status,
+            )
+            if not TERMINAL_BG["notify_on_exit"]:
+                return
+            await self._push_exit_notification(task)
+            await self._trigger_auto_turn(task)
 
     def _retain_adopted_output(self, task: BackgroundTask) -> None:
         """Move an adopted task's temp output into its retained evicted/ path.

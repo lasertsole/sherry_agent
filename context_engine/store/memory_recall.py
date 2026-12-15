@@ -18,10 +18,10 @@ awaits.
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Any
 
 import numpy as np
+from loguru import logger
 
 from context_engine.store.memory_embeddings import (
     index_pending_memory_entries,
@@ -33,8 +33,6 @@ from context_engine.store.memory_entry_repository import (
 )
 
 __all__ = ["recall_memories", "semantic_recall"]
-
-logger = logging.getLogger(__name__)
 
 
 def _current_epoch(session_id: str | None) -> tuple[int, int]:
@@ -56,7 +54,9 @@ def _current_epoch(session_id: str | None) -> tuple[int, int]:
         epoch, updated_ms = getter(session_id)
         return int(epoch), int(updated_ms)
     except Exception:  # noqa: BLE001 - staleness is advisory, never fatal
-        logger.debug("memory recall: context epoch unavailable for %s", session_id, exc_info=True)
+        logger.opt(exception=True).debug(
+            "memory recall: context epoch unavailable for {}", session_id
+        )
         return 0, 0
 
 
@@ -106,7 +106,9 @@ def _rerank(query: str, candidates: list[dict[str, Any]], *, limit: int) -> list
             top_k=limit,
         )
     except Exception:  # noqa: BLE001 - recall must survive a missing local model
-        logger.debug("memory recall: reranker unavailable; keeping cosine order", exc_info=True)
+        logger.opt(exception=True).debug(
+            "memory recall: reranker unavailable; keeping cosine order"
+        )
         return candidates
 
     result: list[dict[str, Any]] = []
@@ -144,7 +146,7 @@ def recall_memories(
     try:
         index_pending_memory_entries(repository)
     except Exception:  # noqa: BLE001 - index self-heal is best-effort
-        logger.debug("memory recall: index pass failed", exc_info=True)
+        logger.opt(exception=True).debug("memory recall: index pass failed")
 
     try:
         candidates = load_memory_embeddings(target, repository)
@@ -159,7 +161,7 @@ def recall_memories(
 
         query_vector = np.asarray(_get_embed_fn()([query])[0], dtype=np.float32)
     except Exception:  # noqa: BLE001
-        logger.debug("memory recall: query embedding failed", exc_info=True)
+        logger.opt(exception=True).debug("memory recall: query embedding failed")
         return []
 
     shortlist = _cosine_rank(query_vector, candidates, top_n=safe_limit * 3)
@@ -199,7 +201,9 @@ def recall_memories(
         try:
             repository.increment_usage(entry_id)
         except Exception:  # noqa: BLE001 - a usage miss is not a recall failure
-            logger.debug("memory recall: usage increment failed for %s", entry_id, exc_info=True)
+            logger.opt(exception=True).debug(
+                "memory recall: usage increment failed for {}", entry_id
+            )
     return results
 
 

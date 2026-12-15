@@ -16,10 +16,19 @@ class LogsConfig(TypedDict):
     #: Seconds between background sweeps (0 = boot-time sweep only). The boot
     #: sweep itself always runs.
     sweep_interval_s: int
+    #: Retention for the per-type text/file sinks (all/info/json). These are
+    #: the literal values the loguru sinks use; ``retention_days`` above is the
+    #: startup sweep cutoff and is kept separate on purpose.
+    file_retention_days: int
+    #: Longer retention for the error sink — errors are the last thing to prune
+    #: so a multi-session incident window is never cut short.
+    error_retention_days: int
 
 
 LOGS: LogsConfig = {
     "retention_days": 7,
     "max_total_mb": 512,
     "sweep_interval_s": 86400,
+    "file_retention_days": 30,
+    "error_retention_days": 60,
 }
