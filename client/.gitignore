@@ -30,3 +30,6 @@ coverage
 /e2e-report/
 /test-results/
 .l2s._tmp_*
+
+# Transient empty temp files left by tooling (sandbox/editor scratch)
+_tmp_*
