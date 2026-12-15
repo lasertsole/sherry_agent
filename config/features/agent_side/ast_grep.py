@@ -19,7 +19,6 @@ class AstGrepConfig(TypedDict):
     ast_grep_max_pattern_bytes: int
     ast_grep_timeout_ms: int
     ast_grep_max_paths: int
-    ast_grep_supported_languages: list[str]
     ast_grep_strictness_default: str  # cst | smart | ast | relaxed | signature
     # ── binary provision ──
     ast_grep_pinned_version: str
@@ -35,32 +34,6 @@ AST_GREP: AstGrepConfig = {
     "ast_grep_max_pattern_bytes": 16384,
     "ast_grep_timeout_ms": 30000,
     "ast_grep_max_paths": 64,
-    "ast_grep_supported_languages": [
-        "python",
-        "typescript",
-        "tsx",
-        "javascript",
-        "rust",
-        "go",
-        "c",
-        "cpp",
-        "csharp",
-        "java",
-        "ruby",
-        "html",
-        "css",
-        "json",
-        "yaml",
-        "bash",
-        "lua",
-        "swift",
-        "kotlin",
-        "scala",
-        "php",
-        "elixir",
-        "haskell",
-        "solidity",
-    ],
     "ast_grep_strictness_default": "smart",
     # ── binary provision ──
     "ast_grep_pinned_version": "0.43.0",

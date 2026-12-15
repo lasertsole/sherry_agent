@@ -69,7 +69,6 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
         fs.SERVER_HTTP,
         fs.ServerHttpConfig,
         {
-            "log_dir": "/logs/output",
             "media_dir_name": "media",
             "turn_page_size": 200,
             "audio_default_ext": ".mp3",
@@ -111,8 +110,6 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
             "max_content_length": 2000,
             "interval_s": 1800,
             "backoff_factor": 2.0,
-            "backoff_max_interval_s": 7200.0,
-            "backoff_max_consecutive_failures": 5,
         },
     ),
     (
@@ -121,11 +118,6 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
         fs.CronServiceConfig,
         {
             "min_every_ms": 1000,
-            "max_run_history": 20,
-            "degraded_threshold": 5,
-            "disabled_threshold": 10,
-            "degrade_backoff_base_ms": 5000,
-            "degrade_backoff_max_ms": 300000,
             "ws_session_id": "default",
         },
     ),
@@ -200,8 +192,6 @@ CASES: list[tuple[str, object, object, dict[str, object]]] = [
             "speech_ready_wait_seconds": 8.0,
             "speech_liveness_timeout_seconds": 1.0,
             "speech_http_timeout_seconds": 60.0,
-            "speech_server_host": "127.0.0.1",
-            "speech_server_port": 9011,
             "video_min_duration_sec": 0.0,
             "video_max_duration_sec": 60.0,
             "skill_creator_max_skill_name_length": 64,

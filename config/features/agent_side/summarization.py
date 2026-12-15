@@ -6,8 +6,6 @@ from typing import TypedDict
 class SummarizationConfig(TypedDict):
     """Summarization / context-compaction thresholds (single source of truth for the summarization pipeline)."""
 
-    archive_threshold: int
-    memory_threshold: int
     compress_ratio: float
     preemptive_truncate_ratio: float
     compression_trigger_ratio: float
@@ -33,12 +31,8 @@ class SummarizationConfig(TypedDict):
     summary_item_tokens_short: int
     min_args_chars_to_truncate: int
     max_tool_args_chars: int
-    aggressive_truncate_chars: int
-    summary_trim_tokens: int
-    summary_total_max_chars: int
     content_head_ratio: float
     content_tail_ratio: float
-    degradation_monitor_count: int
     degradation_no_text_threshold: int
     max_recovery_attempts: int
     max_total_compression_attempts: int
@@ -63,13 +57,10 @@ class SummarizationConfig(TypedDict):
     active_plan_notes_max_items: int
     evicted_refs_max_items: int
     file_ops_list_max_chars: int
-    file_ops_section_max_chars: int
     latest_user_request_max_chars: int
-    auto_continue_prompt: str
     max_overflow_retries: int
     max_compress_attempts_per_turn: int
     compaction_cooldown_rounds: int
-    prune_ttl_seconds: int
     truncate_budget_ratio: float
     min_tool_result_tokens_to_truncate: int
     truncatable_recent_skip: int
@@ -88,8 +79,6 @@ class SummarizationConfig(TypedDict):
 
 
 SUMMARIZATION: SummarizationConfig = {
-    "archive_threshold": 8_000,
-    "memory_threshold": 10_000,
     "compress_ratio": 0.5,
     "preemptive_truncate_ratio": 0.70,
     "compression_trigger_ratio": 0.80,
@@ -108,12 +97,8 @@ SUMMARIZATION: SummarizationConfig = {
     "summary_item_tokens_short": 75,
     "min_args_chars_to_truncate": 500,
     "max_tool_args_chars": 2_000,
-    "aggressive_truncate_chars": 1_000,
-    "summary_trim_tokens": 12_000,
-    "summary_total_max_chars": 16_000,
     "content_head_ratio": 0.3,
     "content_tail_ratio": 0.3,
-    "degradation_monitor_count": 5,
     "degradation_no_text_threshold": 3,
     "max_recovery_attempts": 2,
     "max_total_compression_attempts": 5,
@@ -131,16 +116,10 @@ SUMMARIZATION: SummarizationConfig = {
     "active_plan_notes_max_items": 20,
     "evicted_refs_max_items": 20,
     "file_ops_list_max_chars": 900,
-    "file_ops_section_max_chars": 2_000,
     "latest_user_request_max_chars": 800,
-    "auto_continue_prompt": (
-        "Continue if you have next steps, or stop and ask for clarification "
-        "if you are unsure how to proceed."
-    ),
     "max_overflow_retries": 3,
     "max_compress_attempts_per_turn": 3,
     "compaction_cooldown_rounds": 3,
-    "prune_ttl_seconds": 300,
     "truncate_budget_ratio": 0.6,
     "min_tool_result_tokens_to_truncate": 200,
     "truncatable_recent_skip": 6,

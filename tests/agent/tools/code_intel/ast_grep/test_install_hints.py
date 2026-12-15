@@ -62,4 +62,3 @@ class TestConfigReExport:
         assert AST_GREP["ast_grep_strictness_default"] == "smart"
         assert AST_GREP["ast_grep_max_paths"] == 64
         assert AST_GREP["ast_grep_path_env_key"] == "SHERRY_SG_PATH"
-        assert "python" in AST_GREP["ast_grep_supported_languages"]

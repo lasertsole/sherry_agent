@@ -87,7 +87,7 @@ COMPACTION_COOLDOWN_ROUNDS = SUMMARIZATION["compaction_cooldown_rounds"]
 COMPRESSION_RESERVE_TOKENS = SUMMARIZATION["compression_reserve_tokens"]
 COMPRESSION_TRIGGER_RATIO = SUMMARIZATION["compression_trigger_ratio"]
 PREEMPTIVE_TRUNCATE_RATIO = SUMMARIZATION["preemptive_truncate_ratio"]
-PRUNE_TTL_SECONDS = SUMMARIZATION["prune_ttl_seconds"]
+PRUNE_TTL_SECONDS = 300  # legacy TTL test input; no longer a config key
 
 # ----------------------------------------------------------------------
 # Window math (mirrors the numbers used by the Task 3-7 suites)

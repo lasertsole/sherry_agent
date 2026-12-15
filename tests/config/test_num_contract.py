@@ -5,9 +5,9 @@ import contract for the summarization middleware
 (``agent/middlewares/summarization/core.py``); values live in ``config.features``,
 whose semantics are documented in ``wiki/summarization/README.md``.
 
-Also guards the legacy numeric baseline (archive_threshold, memory_threshold,
-compress_ratio, bus queue_maxsize, upload byte caps) and chars_per_token
-(consumed by pub/func/message/estimate_msg_tokens.py).
+Also guards the live numeric baseline (compress_ratio, bus queue_maxsize,
+upload byte caps) and chars_per_token (consumed by
+pub/func/message/estimate_msg_tokens.py).
 """
 
 from config.features import BUS, HTTP_UPLOAD, SUMMARIZATION, TOKEN_ESTIMATION
@@ -23,7 +23,6 @@ TARGET_TRUNCATE_RATIO = SUMMARIZATION["target_truncate_ratio"]
 MIN_OUTPUT_CHARS_TO_TRUNCATE = SUMMARIZATION["min_output_chars_to_truncate"]
 MAX_TOOL_OUTPUT_TOKENS = SUMMARIZATION["max_tool_output_tokens"]
 AGGRESSIVE_TRUNCATE_TOKENS = SUMMARIZATION["aggressive_truncate_tokens"]
-SUMMARY_TRIM_TOKENS = SUMMARIZATION["summary_trim_tokens"]
 SUMMARY_TOTAL_MAX_TOKENS = SUMMARIZATION["summary_total_max_tokens"]
 SUMMARY_ITEM_TOKENS = SUMMARIZATION["summary_item_tokens"]
 SUMMARY_ITEM_TOKENS_SHORT = SUMMARIZATION["summary_item_tokens_short"]
@@ -41,11 +40,9 @@ KEY_DECISIONS_MAX_ITEMS = SUMMARIZATION["key_decisions_max_items"]
 CRITICAL_CONTEXT_MAX_ITEMS = SUMMARIZATION["critical_context_max_items"]
 FILE_OPS_LIST_MAX_CHARS = SUMMARIZATION["file_ops_list_max_chars"]
 LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
-AUTO_CONTINUE_PROMPT = SUMMARIZATION["auto_continue_prompt"]
 MAX_OVERFLOW_RETRIES = SUMMARIZATION["max_overflow_retries"]
 MAX_COMPRESS_ATTEMPTS_PER_TURN = SUMMARIZATION["max_compress_attempts_per_turn"]
 COMPACTION_COOLDOWN_ROUNDS = SUMMARIZATION["compaction_cooldown_rounds"]
-PRUNE_TTL_SECONDS = SUMMARIZATION["prune_ttl_seconds"]
 TRUNCATE_BUDGET_RATIO = SUMMARIZATION["truncate_budget_ratio"]
 MIN_TOOL_RESULT_TOKENS_TO_TRUNCATE = SUMMARIZATION["min_tool_result_tokens_to_truncate"]
 TRUNCATABLE_RECENT_SKIP = SUMMARIZATION["truncatable_recent_skip"]
@@ -63,7 +60,6 @@ CONTRACT_NAMES = [
     "MIN_OUTPUT_CHARS_TO_TRUNCATE",
     "MAX_TOOL_OUTPUT_TOKENS",
     "AGGRESSIVE_TRUNCATE_TOKENS",
-    "SUMMARY_TRIM_TOKENS",
     "SUMMARY_TOTAL_MAX_TOKENS",
     "SUMMARY_ITEM_TOKENS",
     "SUMMARY_ITEM_TOKENS_SHORT",
@@ -81,11 +77,9 @@ CONTRACT_NAMES = [
     "CRITICAL_CONTEXT_MAX_ITEMS",
     "FILE_OPS_LIST_MAX_CHARS",
     "LATEST_USER_REQUEST_MAX_CHARS",
-    "AUTO_CONTINUE_PROMPT",
     "MAX_OVERFLOW_RETRIES",
     "MAX_COMPRESS_ATTEMPTS_PER_TURN",
     "COMPACTION_COOLDOWN_ROUNDS",
-    "PRUNE_TTL_SECONDS",
     "TRUNCATE_BUDGET_RATIO",
     "MIN_TOOL_RESULT_TOKENS_TO_TRUNCATE",
     "TRUNCATABLE_RECENT_SKIP",
@@ -156,10 +150,6 @@ class TestMultiStrategyPipeline:
 
 
 class TestLLMSummaryImprovement:
-    def test_summary_trim_tokens(self):
-        assert SUMMARY_TRIM_TOKENS == 12_000
-        assert isinstance(SUMMARY_TRIM_TOKENS, int)
-
     def test_summary_total_max_chars(self):
         # 4 000 tokens ≈ the old 16 000-character cap for English.
         assert SUMMARY_TOTAL_MAX_TOKENS == 4_000
@@ -200,7 +190,7 @@ class TestAntiThrashing:
 
 class TestProtectedTools:
     def test_protected_tools_is_collection(self):
-        assert isinstance(PROTECTED_TOOLS, (set, frozenset, tuple))
+        assert isinstance(PROTECTED_TOOLS, set | frozenset | tuple)
 
     def test_protected_tools_members(self):
         assert set(PROTECTED_TOOLS) == {"memory", "skill_view", "skill_list"}
@@ -238,17 +228,6 @@ class TestLatestUserRequest:
         assert isinstance(LATEST_USER_REQUEST_MAX_CHARS, int)
 
 
-class TestAutoContinue:
-    def test_auto_continue_prompt_is_str(self):
-        assert isinstance(AUTO_CONTINUE_PROMPT, str)
-
-    def test_auto_continue_prompt_value(self):
-        assert AUTO_CONTINUE_PROMPT == (
-            "Continue if you have next steps, or stop and ask for clarification "
-            "if you are unsure how to proceed."
-        )
-
-
 class TestContextCompressionMultiTriggerDualTrack:
     def test_max_overflow_retries(self):
         assert MAX_OVERFLOW_RETRIES == 3
@@ -261,10 +240,6 @@ class TestContextCompressionMultiTriggerDualTrack:
     def test_compaction_cooldown_rounds(self):
         assert COMPACTION_COOLDOWN_ROUNDS == 3
         assert isinstance(COMPACTION_COOLDOWN_ROUNDS, int)
-
-    def test_prune_ttl_seconds(self):
-        assert PRUNE_TTL_SECONDS == 300
-        assert isinstance(PRUNE_TTL_SECONDS, int)
 
     def test_truncate_budget_ratio(self):
         assert TRUNCATE_BUDGET_RATIO == 0.6
@@ -289,13 +264,11 @@ class TestContract:
         assert missing == [], f"missing contract constants: {missing}"
 
     def test_contract_name_count(self):
-        assert len(CONTRACT_NAMES) == 38
+        assert len(CONTRACT_NAMES) == 35
 
 
 class TestPreservedConstants:
     def test_legacy_compression_thresholds(self):
-        assert SUMMARIZATION["archive_threshold"] == 8_000
-        assert SUMMARIZATION["memory_threshold"] == 10_000
         assert SUMMARIZATION["compress_ratio"] == 0.5
 
     def test_bus_queue_maxsize(self):

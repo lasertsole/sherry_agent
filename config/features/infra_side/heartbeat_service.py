@@ -11,8 +11,6 @@ class HeartbeatServiceConfig(TypedDict):
     max_content_length: int
     interval_s: int
     backoff_factor: float
-    backoff_max_interval_s: float
-    backoff_max_consecutive_failures: int
     main_llm_env_vars: tuple[str, ...]
 
 
@@ -22,8 +20,6 @@ HEARTBEAT_SERVICE: HeartbeatServiceConfig = {
     "max_content_length": 2000,
     "interval_s": 1800,
     "backoff_factor": 2.0,
-    "backoff_max_interval_s": 7200.0,
-    "backoff_max_consecutive_failures": 5,
     "main_llm_env_vars": (
         "MAIN_LLM_PROVIDER",
         "MAIN_LLM_NAME",

@@ -54,37 +54,7 @@
       "layer": "backend",
       "owner": "tests/config/test_config_combination_matrix.py"
     },
-    "config.SUBAGENT_INFRA.registry_max_retained_runs+SUMMARIZATION.archive_threshold": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
     "config.SUBAGENT_INFRA.registry_max_retained_runs+TOOL_GUARDRAILS.hard_stop_enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.SUMMARIZATION.archive_threshold+CONTEXT_GUARD.output_cut_ratio": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.SUMMARIZATION.archive_threshold+HITL_DEFAULTS.first_call_confirmation_enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.SUMMARIZATION.archive_threshold+PLAN_MODE.enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.SUMMARIZATION.archive_threshold+TOOL_GUARDRAILS.hard_stop_enabled": {
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
       "layer": "backend",
@@ -109,12 +79,6 @@
       "owner": "tests/config/test_config_combination_matrix.py"
     },
     "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUBAGENT_INFRA.registry_max_retained_runs": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUMMARIZATION.archive_threshold": {
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
       "layer": "backend",
@@ -151,12 +115,6 @@
       "owner": "tests/config/test_config_combination_matrix.py"
     },
     "config.TASKFLOW_INFRA.auto_kill_on_detach+SUBAGENT_INFRA.registry_max_retained_runs": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUMMARIZATION.archive_threshold": {
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
       "layer": "backend",
@@ -233,7 +191,6 @@
     "TASKFLOW_INFRA.auto_dispatch_initial_ready",
     "TASKFLOW_INFRA.auto_kill_on_detach",
     "SUBAGENT_INFRA.registry_max_retained_runs",
-    "SUMMARIZATION.archive_threshold",
     "CONTEXT_GUARD.output_cut_ratio",
     "PLAN_MODE.enabled",
     "HITL_DEFAULTS.first_call_confirmation_enabled",

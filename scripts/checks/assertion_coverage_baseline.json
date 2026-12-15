@@ -1713,6 +1713,10 @@
       "asserting": 8,
       "tests": 8
     },
+    "tests/agent/tools/subagent/test_subagent_log_scope.py": {
+      "asserting": 3,
+      "tests": 3
+    },
     "tests/agent/tools/subagent/test_subtree_budget.py": {
       "asserting": 13,
       "tests": 14
@@ -2166,8 +2170,8 @@
       "tests": 21
     },
     "tests/agent/tools/test_terminal_bg_kill.py": {
-      "asserting": 16,
-      "tests": 16
+      "asserting": 17,
+      "tests": 17
     },
     "tests/agent/tools/test_terminal_bg_merged.py": {
       "asserting": 9,
@@ -2510,8 +2514,8 @@
       "tests": 3
     },
     "tests/config/test_num_contract.py": {
-      "asserting": 48,
-      "tests": 48
+      "asserting": 44,
+      "tests": 44
     },
     "tests/config/test_path_project_dir.py": {
       "asserting": 17,
@@ -2582,8 +2586,8 @@
       "tests": 4
     },
     "tests/config/test_tools_timeouts.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 5,
+      "tests": 5
     },
     "tests/config/test_untrusted_output.py": {
       "asserting": 4,
@@ -2616,6 +2620,10 @@
     "tests/context_engine/curator/test_curator_lifecycle_boundaries.py": {
       "asserting": 27,
       "tests": 27
+    },
+    "tests/context_engine/curator/test_curator_log_scope.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/context_engine/curator/test_curator_restore.py": {
       "asserting": 11,
@@ -2953,6 +2961,10 @@
       "asserting": 13,
       "tests": 13
     },
+    "tests/fleet/test_ingress_log_scope.py": {
+      "asserting": 1,
+      "tests": 1
+    },
     "tests/fleet/test_manager.py": {
       "asserting": 11,
       "tests": 11
@@ -3038,8 +3050,12 @@
       "tests": 16
     },
     "tests/logs/test_retention.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 9,
+      "tests": 9
+    },
+    "tests/logs/test_stdlib_bridge.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/models/ITTT_model/test_remote_client.py": {
       "asserting": 2,
@@ -3390,8 +3406,8 @@
       "tests": 5
     },
     "tests/runtime/effects/test_worker.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/runtime/lane/test_core.py": {
       "asserting": 9,
@@ -3522,8 +3538,8 @@
       "tests": 3
     },
     "tests/scripts/test_trace_bug.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 9,
+      "tests": 9
     },
     "tests/scripts/test_verify_parity.py": {
       "asserting": 5,
@@ -3568,6 +3584,10 @@
     "tests/server/DAO/test_side_chat_store.py": {
       "asserting": 6,
       "tests": 6
+    },
+    "tests/server/channels/test_channel_turn_scope.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/server/queue/test_user_input_queue_matrix.py": {
       "asserting": 2,
@@ -3628,6 +3648,10 @@
     "tests/server/service/test_heartbeat_control.py": {
       "asserting": 10,
       "tests": 10
+    },
+    "tests/server/service/test_heartbeat_scope.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/server/service/test_interrupt_marker.py": {
       "asserting": 10,
@@ -3814,6 +3838,10 @@
       "tests": 17
     },
     "tests/server/test_clear_session_browser_pages.py": {
+      "asserting": 2,
+      "tests": 2
+    },
+    "tests/server/test_continue_generation_flow.py": {
       "asserting": 2,
       "tests": 2
     },
@@ -4081,6 +4109,10 @@
       "asserting": 2,
       "tests": 2
     },
+    "tests/server/trigger/ws/test_logs_ws_extra.py": {
+      "asserting": 2,
+      "tests": 2
+    },
     "tests/server/trigger/ws/test_meeting_ws.py": {
       "asserting": 3,
       "tests": 3
@@ -4128,6 +4160,10 @@
     "tests/skills/builtin/core/cron/test_cron_interval_drift.py": {
       "asserting": 9,
       "tests": 9
+    },
+    "tests/skills/builtin/core/cron/test_cron_job_scope.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/skills/builtin/core/cron/test_cron_skill_binding.py": {
       "asserting": 27,

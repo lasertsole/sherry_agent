@@ -9,12 +9,10 @@ class WorktreeDriftConfig(TypedDict):
     enabled: bool
     cooldown_turns: int
     max_paths: int
-    max_chars: int
 
 
 WORKTREE_DRIFT: WorktreeDriftConfig = {
     "enabled": True,
     "cooldown_turns": 5,
     "max_paths": 10,
-    "max_chars": 1500,
 }

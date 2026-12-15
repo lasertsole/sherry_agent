@@ -54,37 +54,7 @@
       "kind": "config",
       "layer": "backend"
     },
-    "config.SUBAGENT_INFRA.registry_max_retained_runs+SUMMARIZATION.archive_threshold": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
     "config.SUBAGENT_INFRA.registry_max_retained_runs+TOOL_GUARDRAILS.hard_stop_enabled": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.SUMMARIZATION.archive_threshold+CONTEXT_GUARD.output_cut_ratio": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.SUMMARIZATION.archive_threshold+HITL_DEFAULTS.first_call_confirmation_enabled": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.SUMMARIZATION.archive_threshold+PLAN_MODE.enabled": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.SUMMARIZATION.archive_threshold+TOOL_GUARDRAILS.hard_stop_enabled": {
       "covered": 1,
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
@@ -109,12 +79,6 @@
       "layer": "backend"
     },
     "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUBAGENT_INFRA.registry_max_retained_runs": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUMMARIZATION.archive_threshold": {
       "covered": 1,
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
@@ -151,12 +115,6 @@
       "layer": "backend"
     },
     "config.TASKFLOW_INFRA.auto_kill_on_detach+SUBAGENT_INFRA.registry_max_retained_runs": {
-      "covered": 1,
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend"
-    },
-    "config.TASKFLOW_INFRA.auto_kill_on_detach+SUMMARIZATION.archive_threshold": {
       "covered": 1,
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",

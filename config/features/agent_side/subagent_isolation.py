@@ -29,7 +29,6 @@ class SubagentIsolationConfig(TypedDict):
     #: `.git/info/exclude` patterns for the auto-init baseline commit.
     deny_patterns: list[str]
     #: Message of the auto-init baseline commit.
-    baseline_commit_message: str
     #: Branch prefix of the per-run worktree branch (``sherry/<run8>``).
     branch_prefix: str
     #: Optional declaration file read from the project root; its entries extend
@@ -98,7 +97,6 @@ SUBAGENT_ISOLATION: SubagentIsolationConfig = {
         ".cache/",
         ".sherry",
     ],
-    "baseline_commit_message": "sherry: isolation baseline",
     "branch_prefix": "sherry/",
     "include_file_name": ".worktreeinclude",
     "git_timeout_s": 120.0,

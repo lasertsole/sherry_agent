@@ -334,15 +334,9 @@ TOOLS_TIMEOUTS_ROWS: list[tuple[str, object, type]] = [
     ("pdf_max_pages_per_request", 20, int),
     ("pdf_render_timeout_s", 120.0, float),
     ("pdf_render_dpi", 100, int),
-    ("file_tools_search_default_limit", 50, int),
-    ("file_tools_search_max_limit", 200, int),
-    ("file_tools_search_max_context", 5, int),
     ("file_tools_search_max_matches", 10_000, int),
     ("file_tools_search_time_budget_s", 5.0, float),
     ("file_tools_search_prune_dirs", ["proc", "sys", "dev"], list),
-    ("question_option_max_length", 30, int),
-    ("question_min_length", 2, int),
-    ("question_custom_max_length", 6, int),
     ("user_terminal_timeout_seconds", 120, int),
 ]
 
@@ -446,10 +440,6 @@ def test_tool_timeout_and_limit_invariants() -> None:
     assert (
         TOOLS_TIMEOUTS["file_tools_read_default_limit"]
         <= TOOLS_TIMEOUTS["file_tools_read_max_limit"]
-    )
-    assert (
-        TOOLS_TIMEOUTS["file_tools_search_default_limit"]
-        <= TOOLS_TIMEOUTS["file_tools_search_max_limit"]
     )
     assert (
         TOOLS_TIMEOUTS["python_repl_timeout_seconds"]

@@ -16,7 +16,6 @@ class SkillScannerConfig(TypedDict):
     exit_error: int
     fail_closed_on_do_not_install: bool
     enabled_env_var: str
-    llm_enabled_env_var: str
 
 
 SKILL_SCANNER: SkillScannerConfig = {
@@ -30,5 +29,4 @@ SKILL_SCANNER: SkillScannerConfig = {
     "exit_error": 2,
     "fail_closed_on_do_not_install": True,
     "enabled_env_var": "SKILL_SCANNER_ENABLED",
-    "llm_enabled_env_var": "SKILL_SCANNER_LLM",
 }

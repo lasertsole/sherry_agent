@@ -13,8 +13,7 @@ pytestmark = [pytest.mark.unit]
 
 
 def test_compaction_thresholds_are_strictly_ordered() -> None:
-    """Archive before memory; preemptive trim before reactive compression."""
-    assert 0 < SUMMARIZATION["archive_threshold"] < SUMMARIZATION["memory_threshold"]
+    """Preemptive trim before reactive compression."""
     assert (
         0
         < SUMMARIZATION["compress_ratio"]

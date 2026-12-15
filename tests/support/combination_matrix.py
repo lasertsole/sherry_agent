@@ -16,7 +16,6 @@ from config.features import (
     HITL_DEFAULTS,
     PLAN_MODE,
     SUBAGENT_INFRA,
-    SUMMARIZATION,
     TASKFLOW_INFRA,
     TOOL_GUARDRAILS,
 )
@@ -58,13 +57,6 @@ FIELDS: tuple[ConfigField, ...] = (
         "registry_max_retained_runs",
         2000,
         1,
-    ),
-    ConfigField(
-        "SUMMARIZATION.archive_threshold",
-        SUMMARIZATION,
-        "archive_threshold",
-        8_000,
-        1_000,
     ),
     ConfigField(
         "CONTEXT_GUARD.output_cut_ratio",

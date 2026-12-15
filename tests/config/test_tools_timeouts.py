@@ -47,16 +47,6 @@ def test_read_file_token_budget_ratios_and_streaming_thresholds_are_consistent()
     )
 
 
-def test_question_length_ladder_is_ordered() -> None:
-    """Custom answers fit inside options, which fit above the minimum question."""
-    assert (
-        0
-        < TOOLS_TIMEOUTS["question_min_length"]
-        <= TOOLS_TIMEOUTS["question_custom_max_length"]
-        <= TOOLS_TIMEOUTS["question_option_max_length"]
-    )
-
-
 def test_int_env_helper_honours_only_valid_overrides() -> None:
     """Blank, malformed and below-minimum values must never shrink a timeout."""
     assert _int_env({}, "TIMEOUT", 120) == 120

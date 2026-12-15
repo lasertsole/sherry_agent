@@ -25,7 +25,7 @@ FILE_OPS_LIST_MAX_CHARS = SUMMARIZATION["file_ops_list_max_chars"]
 KEY_DECISIONS_MAX_ITEMS = SUMMARIZATION["key_decisions_max_items"]
 LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
 CRITICAL_CONTEXT_MAX_ITEMS = SUMMARIZATION["critical_context_max_items"]
-SUMMARY_TOTAL_MAX_CHARS = SUMMARIZATION["summary_total_max_chars"]
+SUMMARY_TOTAL_MAX_CHARS = 16_000  # legacy char cap for assertion headroom; no longer a config key
 
 # CRITICAL INVARIANT: this module never does
 # ``from agent.middlewares.summarization.core import <name>`` for NEW names —

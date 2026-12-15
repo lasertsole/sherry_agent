@@ -175,8 +175,3 @@ def stop_bridge() -> None:
     _bridge_task = None
     _running = False
     logger.info("EventBusBridge stopped")
-
-
-def is_bridge_running() -> bool:
-    """Return whether the bridge consume loop is active."""
-    return _running

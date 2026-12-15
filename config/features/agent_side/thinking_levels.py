@@ -122,11 +122,9 @@ class ThinkingConfig(TypedDict):
     default_level: str
     """The level an on/off toggle maps to when it turns thinking ON."""
 
-    min_answer_tokens: int
     """Output headroom a thinking call must leave for the visible answer."""
 
 
 THINKING_LEVEL_CONFIG: ThinkingConfig = {
     "default_level": "high",
-    "min_answer_tokens": 1024,
 }

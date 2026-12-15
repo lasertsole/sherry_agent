@@ -9,7 +9,7 @@ sub-agent announcements reach the existing channel/websocket pipeline.
 """
 
 from .core import InboundMessage, EventBus, get_event_bus
-from .bridge import start_bridge, stop_bridge, is_bridge_running
+from .bridge import start_bridge, stop_bridge
 
 __all__ = [
     "InboundMessage",
@@ -17,5 +17,4 @@ __all__ = [
     "get_event_bus",
     "start_bridge",
     "stop_bridge",
-    "is_bridge_running",
 ]

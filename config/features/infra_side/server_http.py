@@ -6,7 +6,6 @@ from typing import TypedDict
 class ServerHttpConfig(TypedDict):
     """HTTP server tunables: log location, media handling, prompts and skills."""
 
-    log_dir: str
     media_dir_name: str
     turn_page_size: int
     audio_content_type_to_ext: dict[str, str]
@@ -33,7 +32,6 @@ class ServerHttpConfig(TypedDict):
 
 SERVER_HTTP: ServerHttpConfig = {
     # Consumers join this suffix under ROOT_DIR to derive the absolute path.
-    "log_dir": "/logs/output",
     "media_dir_name": "media",
     "turn_page_size": 200,
     "audio_content_type_to_ext": {

@@ -118,7 +118,6 @@ def test_instance_keys_match_typed_dict_annotations(instance, typed_dict):
 
 # Spot defaults: at least three per dict, taken verbatim from the source files.
 SPOT_DEFAULTS = [
-    (SUMMARIZATION, "archive_threshold", 8_000),
     (SUMMARIZATION, "compression_trigger_ratio", 0.80),
     (SUMMARIZATION, "preemptive_truncate_max_chars", 2000),
     (SUMMARIZATION, "protected_tools", frozenset({"memory", "skill_view", "skill_list"})),
@@ -127,12 +126,6 @@ SPOT_DEFAULTS = [
     (SUMMARIZATION, "overflow_clip_enabled", True),
     (SUMMARIZATION, "overflow_clip_max_remove", 10),
     (SUMMARIZATION, "overflow_clip_min_keep", 5),
-    (
-        SUMMARIZATION,
-        "auto_continue_prompt",
-        "Continue if you have next steps, or stop and ask for clarification "
-        "if you are unsure how to proceed.",
-    ),
     (TOKEN_ESTIMATION, "chars_per_token", 4),
     (TOKEN_ESTIMATION, "chars_per_token_cjk", 2),
     (TOKEN_ESTIMATION, "tokens_per_image_block", 85),
@@ -206,7 +199,6 @@ SPOT_DEFAULTS = [
     (TOOLS_TIMEOUTS, "ptc_timeout_seconds", 120),
     (TOOLS_TIMEOUTS, "message_search_max_session_chars", 100_000),
     (TOOLS_TIMEOUTS, "skill_manage_max_skill_file_bytes", 1_048_576),
-    (TOOLS_TIMEOUTS, "file_tools_search_max_context", 5),
     (TOOLS_TIMEOUTS, "file_tools_search_max_matches", 10_000),
     (TOOLS_TIMEOUTS, "file_tools_search_time_budget_s", 5.0),
     (TOOLS_TIMEOUTS, "file_tools_search_prune_dirs", ["proc", "sys", "dev"]),
