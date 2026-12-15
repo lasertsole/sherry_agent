@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 SCHEMA = 1
 
@@ -80,7 +80,7 @@ def merge_cells(
         for cell, data in (payload.get(key) or {}).items():
             if not isinstance(data, dict):
                 raise ValueError(f"cell {cell!r} is not an object")
-            entry = {field: str(data.get(field) or "") for field in metadata}
+            entry: dict[str, Any] = {field: str(data.get(field) or "") for field in metadata}
             entry["covered"] = int(data.get("covered") or 0)
             existing = merged.get(cell)
             if existing is None:

@@ -132,7 +132,8 @@ def build_baseline(current: dict[str, dict], previous: dict | None = None) -> di
     prior = _baseline_cases(previous) if previous is not None else {}
     cases: dict[str, dict] = {}
     for case in sorted(set(prior) | set(current)):
-        old = prior.get(case) if isinstance(prior.get(case), dict) else {}
+        old_raw = prior.get(case)
+        old = old_raw if isinstance(old_raw, dict) else {}
         new = current.get(case, {})
         max_factor = _tighter(_num(old.get("max_factor")), _num(new.get("max_factor")))
         ceiling = _tighter(_num(old.get("ceiling_seconds")), _num(new.get("ceiling_seconds")))

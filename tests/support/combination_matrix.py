@@ -27,7 +27,7 @@ class ConfigField:
     """One 2-level config field in the pairwise matrix."""
 
     name: str
-    registry: dict[str, Any]
+    registry: Any
     key: str
     default: Any
     alternative: Any
