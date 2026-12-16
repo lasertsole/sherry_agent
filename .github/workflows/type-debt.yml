@@ -1,12 +1,16 @@
 # Type-debt ratchet: basedpyright errors/warnings in the product trees may only
 # go down.
 #
-# The per-file basedpyright pre-push hook already blocks NEW diagnostics in the
-# files a push touches; this workflow is the whole-tree number that hook cannot
-# see (the baseline lives in scripts/checks/type_debt_baseline.json). It is scheduled rather
-# than per-push because a full product-tree analysis costs ~10 minutes while a
-# pull request's feedback loop should stay fast — run it from the Actions tab
-# (workflow_dispatch) after a burn-down, or let the weekly run watch for drift.
+# Python type checking has three layers, all blocking:
+#   1. Pre-push hook (via the pre-commit framework, basedpyright-incremental):
+#      checks the pushed files plus their import closure on every push.
+#   2. ci.yml `typecheck` job: full product trees on every PR.
+#   3. This workflow: the whole-tree NUMBER the two gates above cannot see — it
+#      ratchets the baseline in scripts/checks/type_debt_baseline.json so debt can
+#      never grow unnoticed. Scheduled weekly rather than per-PR because a full
+#      analysis costs ~10 minutes; run it from the Actions tab (workflow_dispatch)
+#      after a burn-down, or let the weekly run watch for drift.
+# The frontend equivalent is vue-tsc + knip, blocking per-PR in ci.yml.
 #
 # Re-baseline deliberately, and in the same commit that removed a tree from
 # basedpyright's ignore list:  uv run --no-sync python scripts/checks/check_type_debt.py --update

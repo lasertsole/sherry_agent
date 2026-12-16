@@ -1498,7 +1498,12 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   fail-open per store; symlinks and folders younger than
   `SESSION_DIRS["min_dir_age_seconds"]` are skipped)
 - `.gitignore` line `*.db` ignores all SQLite files — DB files are never committed
-- pre-push hook runs basedpyright on the entire diff — must be 0 errors before push
+- Python type checking is three layers, all blocking: the pre-push hook
+  (pre-commit framework, `basedpyright-incremental.sh`) checks pushed files plus
+  their import closure; the ci.yml `typecheck` job checks the full product trees
+  on every PR; the weekly `type-debt.yml` ratchet enforces a whole-tree baseline
+  in `scripts/checks/type_debt_baseline.json` so debt may only decrease. The
+  frontend equivalent (`vue-tsc` + `knip`) is blocking per-PR in ci.yml.
 
 ## Onboarding — public interface
 
