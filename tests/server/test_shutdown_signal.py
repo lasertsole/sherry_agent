@@ -71,6 +71,9 @@ def test_a_teardown_failure_still_exits(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(server_main, "_shutdown_started", False)
     monkeypatch.setattr(server_main, "_SHUTDOWN_GRACE_SECONDS", 0.0)
+    # The real cleanup tree-kills background children tracked in the process
+    # registry; other tests share that singleton, so never let it run here.
+    monkeypatch.setattr(server_main, "_do_graceful_cleanup", lambda: None)
     monkeypatch.setattr(browser_manager, "shutdown_browser_blocking", _boom)
     monkeypatch.setattr(breaker, "mark_clean_exit", lambda: None)
     monkeypatch.setattr(server_main.os, "_exit", lambda code: exited.set())
