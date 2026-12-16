@@ -277,6 +277,7 @@ jobs:
           uv pip install diff-cover
           uv run --no-sync diff-cover coverage.xml \
             --compare-branch="$DIFF_BASE" --fail-under=60
+          rm -f coverage.json coverage.xml
 
       - name: Check clean worktree
         if: always() && !cancelled()

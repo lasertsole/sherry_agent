@@ -18,7 +18,7 @@
     {"cwd": ".", "cmd": "uv run --no-sync basedpyright agent/ server/ runtime/ config/ pub/"},
     {"cwd": ".", "cmd": "uv run --no-sync python tests/run_tests_split.py"},
     {"cwd": ".", "cmd": "uv run --no-sync pytest tests/ -m \"not llm_e2e\" --cov=agent --cov=server --cov=context_engine --cov=pub --cov=runtime --cov=workspace --cov-report=json:coverage.json --cov-report=xml:coverage.xml"},
-    {"cwd": ".", "cmd": "uv pip install diff-cover uv run --no-sync diff-cover coverage.xml \\ --compare-branch=\"$DIFF_BASE\" --fail-under=60"},
+    {"cwd": ".", "cmd": "uv pip install diff-cover uv run --no-sync diff-cover coverage.xml \\ --compare-branch=\"$DIFF_BASE\" --fail-under=60 rm -f coverage.json coverage.xml"},
     {"cwd": ".", "cmd": "uv run --no-sync lint-imports"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_docs_parity.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_doc_links.py"},
