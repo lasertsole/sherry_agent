@@ -14,7 +14,14 @@ import os
 import sys
 
 ALWAYS_JOBS = ("changes", "version", "lint", "hygiene")
-CODE_JOBS = ("test", "security-scan", "frontend-test", "client-windows")
+CODE_JOBS = (
+    "test",
+    "typecheck",
+    "diff-coverage",
+    "security-scan",
+    "frontend-test",
+    "client-windows",
+)
 CONDITIONAL_JOBS = ("docs-gate",)
 RUST_JOBS = ("rust-checks",)
 ALL_JOBS = ALWAYS_JOBS + CODE_JOBS + CONDITIONAL_JOBS + RUST_JOBS

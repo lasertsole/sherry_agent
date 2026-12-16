@@ -15,7 +15,7 @@ module-level names below are re-exported from the mixin modules so existing
 
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 from langchain.agents import AgentState
 from langchain.agents.middleware import (
@@ -580,7 +580,7 @@ class Summarization(
             SUMMARIZATION["microcompact_idle_threshold_minutes"],
             session_id,
         )
-        return request.override(messages=updated)
+        return request.override(messages=cast("list[AnyMessage]", updated))
 
     async def _aidle_microcompact(
         self, request: ModelRequest[ContextT], session_id: str

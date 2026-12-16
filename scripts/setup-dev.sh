@@ -17,8 +17,11 @@ echo "[2/4] pnpm install"
 
 # 3. Git hooks (pre-commit, commit-msg and pre-push are all declared in
 #    .pre-commit-config.yaml via default_install_hook_types).
+#    Clear core.hooksPath first: an AI tracker / tool may point it at a
+#    different directory, which silently bypasses .git/hooks/ entirely.
 echo "[3/4] pre-commit install"
-uv run pre-commit install
+git config --unset core.hooksPath 2>/dev/null || true
+uv run pre-commit install --install-hooks
 
 # NOTE: the server entry point (server/__main__.py) has no --init-only flag,
 # so there is no database initialization step here. Start it with

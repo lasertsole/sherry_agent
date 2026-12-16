@@ -129,6 +129,9 @@ jobs:
       - name: Assertion coverage ratchet (tests must assert)
         run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
 
+      - name: Dead config key ratchet (blocking)
+        run: uv run --no-sync python scripts/checks/check_dead_config_keys.py
+
       - name: Resolve changed file range
         id: changed
         run: |
@@ -192,6 +195,87 @@ jobs:
 
       - name: Check server layer contract
         run: uv run --no-sync lint-imports
+
+      - name: Check clean worktree
+        if: always() && !cancelled()
+        uses: ./.github/actions/check-clean-worktree
+
+  typecheck:
+    name: Basedpyright (blocking)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Type check product trees
+        run: uv run --no-sync basedpyright agent/ server/ runtime/ config/ pub/
+
+  diff-coverage:
+    name: Diff coverage (blocking, >=60%)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Resolve comparison base
+        id: diff-base
+        run: |
+          BASE="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]]; then
+            BASE="$(git rev-parse HEAD~1)"
+          fi
+          git fetch --no-tags origin "$BASE" 2>/dev/null || true
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "Comparing against $BASE"
+
+      - name: Run tests with coverage
+        run: >
+          uv run --no-sync pytest tests/ -m "not llm_e2e"
+          --cov=agent --cov=server --cov=context_engine
+          --cov=pub --cov=runtime --cov=workspace
+          --cov-report=json:coverage.json
+
+      - name: Check diff coverage
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+        run: |
+          uv pip install diff-cover
+          uv run --no-sync diff-cover coverage.json \
+            --compare-branch="$DIFF_BASE" --fail-under=60
 
       - name: Check clean worktree
         if: always() && !cancelled()
@@ -415,6 +499,8 @@ jobs:
       - lint
       - hygiene
       - test
+      - typecheck
+      - diff-coverage
       - docs-gate
       - security-scan
       - frontend-test
