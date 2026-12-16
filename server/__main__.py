@@ -49,7 +49,46 @@ else:
 #: requests before the process exits. Overridable for slow shutdown targets.
 _SHUTDOWN_GRACE_SECONDS = float(os.getenv("SHERRY_SHUTDOWN_GRACE_SECONDS", "3"))
 
+#: Extra time (after the request-drain grace window) allowed for the one real
+#: orphan source: terminal background children. Deliberately small — the process
+#: hard-exits immediately afterwards, so cleanup never waits on a slow child.
+_SHUTDOWN_CLEANUP_BUDGET_SECONDS = 0.5
+
 _shutdown_started = False
+
+
+def _do_graceful_cleanup() -> None:
+    """Synchronously settle the only orphan source before ``os._exit``.
+
+    In-process tasks (turns, subagents) die with the process, and the model
+    daemons are detached children with their own idle watchdog — neither is
+    touched here. Terminal background commands are the one child that would
+    survive the hard exit, so this kills their process trees via the bounded
+    registry sweep.
+
+    Runs on the signal daemon thread while Robyn owns the main loop, so this
+    MUST stay synchronous and bounded (no ``await``, no unbounded drain). Every
+    step is fail-open: a teardown error must never block the exit.
+    """
+    kill_on_exit = True
+    try:
+        from config.features import TERMINAL_BG
+
+        kill_on_exit = bool(TERMINAL_BG["kill_on_shutdown"])
+    except Exception:  # noqa: BLE001 - an unreadable config must not block exit
+        logger.debug("shutdown: kill_on_shutdown lookup failed", exc_info=True)
+
+    if not kill_on_exit:
+        return
+
+    try:
+        from agent.tools.terminal.bg_registry import background_registry
+
+        killed = background_registry.kill_all(budget=_SHUTDOWN_CLEANUP_BUDGET_SECONDS)
+        if killed:
+            logger.info("shutdown: settled {} live background task(s)", killed)
+    except Exception:  # noqa: BLE001 - teardown must never block the exit
+        logger.debug("shutdown: background cleanup skipped", exc_info=True)
 
 
 def _graceful_exit_after_signal(signum: int, _frame: object) -> None:
@@ -73,6 +112,7 @@ def _graceful_exit_after_signal(signum: int, _frame: object) -> None:
 
     def _finish() -> None:
         time.sleep(max(0.0, _SHUTDOWN_GRACE_SECONDS))
+        _do_graceful_cleanup()
         try:
             from server.service.browser_manager import shutdown_browser_blocking
 

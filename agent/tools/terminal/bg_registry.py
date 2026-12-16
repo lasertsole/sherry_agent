@@ -9,9 +9,10 @@ two facts this module owns:
   (``terminal_bg_exit``) for the UI and an auto-turn for the agent.
 
 In-memory and process-level on purpose: the tasks are CHILDREN of this process,
-so a server restart leaves nothing worth persisting (the OS reaps orphaned
-children); state is scoped per session and capped by ``TERMINAL_BG``. Every
-notification step is fail-open — losing a notice must never lose the task.
+so a server restart leaves nothing worth persisting — process shutdown tree-kills
+the live ones via :meth:`kill_all` rather than leaving them orphaned; state is
+scoped per session and capped by ``TERMINAL_BG``. Every notification step is
+fail-open — losing a notice must never lose the task.
 """
 
 from __future__ import annotations
@@ -213,6 +214,52 @@ class BackgroundTaskRegistry:
         self.update(task.task_id, status="killed")
         logger.info("background task {} ({}) killed on request", task.task_id, task.command[:80])
         return True
+
+    def kill_all(self, *, budget: float = 0.5) -> int:
+        """Tree-kill every still-running task in every session (OS-exit path).
+
+        The signal handler's daemon thread calls this immediately before
+        ``os._exit``. Unlike :meth:`kill_session_tasks` it spans ALL sessions,
+        and it must stay synchronous and bounded: one wedged child must never
+        hold the process open past its shutdown window.
+
+        ``kill_process_tree`` normally gets a generous ``grace``/``kill_grace``
+        pair, but doing 1s+5s serially per task would blow that window. The
+        caller's total ``budget`` is instead split across the live targets
+        (floored at 10ms each) and BOTH phases get the same slice: SIGTERM →
+        bounded wait → SIGKILL → bounded wait. Every group is signalled; a slow
+        one is force-killed within its slice. Returns the number of tasks whose
+        status was settled to ``killed``.
+        """
+        from types import SimpleNamespace
+
+        from agent.tools.pub_base.process_reap import _SyncProcess, kill_process_tree
+
+        targets = [
+            task
+            for task in self._tasks.values()
+            if task.status == "running" and task.pid is not None
+        ]
+        if not targets:
+            return 0
+
+        slice_seconds = max(0.01, max(0.0, budget) / len(targets))
+        settled = 0
+        for task in targets:
+            try:
+                kill_process_tree(
+                    # pid-only stand-in: see kill_session_tasks
+                    cast("_SyncProcess", SimpleNamespace(pid=task.pid)),
+                    pgid=task.pgid or task.pid,
+                    grace=slice_seconds,
+                    kill_grace=slice_seconds,
+                )
+            except Exception:  # noqa: BLE001 - one bad handle must not block exit
+                logger.debug("shutdown: tree kill failed for task {}", task.task_id, exc_info=True)
+            self.update(task.task_id, status="killed")
+            settled += 1
+        logger.info("shutdown: settled {} background task tree(s)", settled)
+        return settled
 
     # ── the watcher ──────────────────────────────────────────────────────────
 
