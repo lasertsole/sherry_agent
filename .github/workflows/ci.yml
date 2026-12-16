@@ -268,13 +268,14 @@ jobs:
           --cov=agent --cov=server --cov=context_engine
           --cov=pub --cov=runtime --cov=workspace
           --cov-report=json:coverage.json
+          --cov-report=xml:coverage.xml
 
       - name: Check diff coverage
         env:
           DIFF_BASE: ${{ steps.diff-base.outputs.base }}
         run: |
           uv pip install diff-cover
-          uv run --no-sync diff-cover coverage.json \
+          uv run --no-sync diff-cover coverage.xml \
             --compare-branch="$DIFF_BASE" --fail-under=60
 
       - name: Check clean worktree
