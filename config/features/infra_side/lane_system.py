@@ -11,6 +11,10 @@ class LaneSystemConfig(TypedDict):
     subagent_max_concurrent: int
     background_review_max_concurrent: int
     nested_max_concurrent: int
+    #: Dedicated lane for meeting discussion rounds (N participants x up to 40
+    #: rounds x concurrent meetings). Kept separate from MAIN so a long meeting
+    #: cannot crowd out real user turns; capacity is "concurrent meetings".
+    meeting_max_concurrent: int
     lane_wait_warn_ms: int
     lane_drain_timeout_seconds: float
     #: The load gate (``agent/tools/pub_base/load_gate.py``): environment-aware
@@ -38,6 +42,7 @@ class LaneSystemConfig(TypedDict):
 
 DEFAULT_SUBAGENT_MAX_CONCURRENT = 8
 DEFAULT_BACKGROUND_REVIEW_MAX_CONCURRENT = 4
+DEFAULT_MEETING_MAX_CONCURRENT = 2
 
 _MAIN_SCALED_MIN = 8
 _MAIN_SCALED_MAX = 16
@@ -64,6 +69,7 @@ LANE_SYSTEM: LaneSystemConfig = {
     "subagent_max_concurrent": DEFAULT_SUBAGENT_MAX_CONCURRENT,
     "background_review_max_concurrent": DEFAULT_BACKGROUND_REVIEW_MAX_CONCURRENT,
     "nested_max_concurrent": 1,
+    "meeting_max_concurrent": DEFAULT_MEETING_MAX_CONCURRENT,
     "lane_wait_warn_ms": 5000,
     "lane_drain_timeout_seconds": 30.0,
     # Load gate — OFF by default: a monitor that did not make it into a frozen
@@ -102,3 +108,5 @@ def validate_lane_config() -> None:
         raise ValueError("background_review_max_concurrent must be >= 1")
     if cfg["nested_max_concurrent"] < 1:
         raise ValueError("nested_max_concurrent must be >= 1")
+    if cfg["meeting_max_concurrent"] < 1:
+        raise ValueError("meeting_max_concurrent must be >= 1")

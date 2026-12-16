@@ -33,10 +33,16 @@ async def _snapshot() -> dict:
 
 class TestLaneStatusHandler:
     @pytest.mark.asyncio
-    async def test_returns_snapshot_for_all_four_lanes(self, lanes: LaneManager):
+    async def test_returns_snapshot_for_all_five_lanes(self, lanes: LaneManager):
         snapshot = await _snapshot()
 
-        assert set(snapshot) == {"main", "subagent", "background_review", "nested"}
+        assert set(snapshot) == {
+            "main",
+            "subagent",
+            "background_review",
+            "nested",
+            "meeting",
+        }
         for name, lane_snapshot in snapshot.items():
             assert lane_snapshot["name"] == name
             assert set(lane_snapshot) == {"name", "max_concurrent", "active", "queued"}

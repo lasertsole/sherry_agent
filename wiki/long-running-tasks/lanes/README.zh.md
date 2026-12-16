@@ -85,13 +85,14 @@ spawn ─► 负载闸（stop 期间暂缓）─► lane_slot(SUBAGENT) ─► P
 
 ### 可观测性
 
-`GET /lane-status`（`server/trigger/http/lane.py`）返回全部四个 lane 的实时快照：
+`GET /lane-status`（`server/trigger/http/lane.py`）返回全部五个 lane 的实时快照：
 
 ```json
 {"main": {"name": "main", "max_concurrent": 12, "active": 1, "queued": 0},
  "subagent": {"name": "subagent", "max_concurrent": 8, "active": 3, "queued": 2},
  "background_review": {"name": "background_review", "max_concurrent": 4, "active": 0, "queued": 0},
- "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0}}
+ "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0},
+ "meeting": {"name": "meeting", "max_concurrent": 2, "active": 0, "queued": 0}}
 ```
 
 ### 死锁防护

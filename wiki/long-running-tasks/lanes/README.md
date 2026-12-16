@@ -106,13 +106,14 @@ At exit, the same seam flips drain mode (`set_draining(True)`) and runs a **boun
 
 ### Observability
 
-`GET /lane-status` (`server/trigger/http/lane.py`) returns the live snapshot for all four lanes:
+`GET /lane-status` (`server/trigger/http/lane.py`) returns the live snapshot for all five lanes:
 
 ```json
 {"main": {"name": "main", "max_concurrent": 12, "active": 1, "queued": 0},
  "subagent": {"name": "subagent", "max_concurrent": 8, "active": 3, "queued": 2},
  "background_review": {"name": "background_review", "max_concurrent": 4, "active": 0, "queued": 0},
- "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0}}
+ "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0},
+ "meeting": {"name": "meeting", "max_concurrent": 2, "active": 0, "queued": 0}}
 ```
 
 ### Deadlock protection

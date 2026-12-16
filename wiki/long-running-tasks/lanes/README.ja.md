@@ -85,13 +85,14 @@ PENDING run のレーン task がまだ存在する間、sweeper スキャンは
 
 ### 可観測性
 
-`GET /lane-status`（`server/trigger/http/lane.py`）は 4 レーンすべてのライブスナップショットを返します：
+`GET /lane-status`（`server/trigger/http/lane.py`）は 5 レーンすべてのライブスナップショットを返します：
 
 ```json
 {"main": {"name": "main", "max_concurrent": 12, "active": 1, "queued": 0},
  "subagent": {"name": "subagent", "max_concurrent": 8, "active": 3, "queued": 2},
  "background_review": {"name": "background_review", "max_concurrent": 4, "active": 0, "queued": 0},
- "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0}}
+ "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0},
+ "meeting": {"name": "meeting", "max_concurrent": 2, "active": 0, "queued": 0}}
 ```
 
 ### デッドロック防止

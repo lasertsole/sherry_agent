@@ -84,12 +84,24 @@ async def _run_stream(
     # Emit turn_start so the ledger timeline has a head (turn_end comes from
     # the frame projector's completion path). ``stream_kind`` is "resume" or
     # "continue" and becomes the ledger's ``source``.
+    #
+    # MAIN lane: resume/continue are user-driven turns that bypass the queue
+    # executor, so without this wrapper they would escape the global cap that
+    # queued first turns obey. The caller starts this coroutine via
+    # ``ensure_future`` from the WS receive loop (holding no slot), and the
+    # drain path runs serially inside an already-held slot — so acquiring here
+    # cannot self-lock. Lane refusal (drain/shutdown) propagates and is handled
+    # by the caller's catch-all (client sees an error frame); the turn is not
+    # started, matching the queue path's semantics.
+    from runtime.lane import LaneType, lane_slot
+
     active_turn_id = turn_id or uuid.uuid4().hex
-    with turn_scope(active_turn_id, session_id):
-        turn_start_event(session_id, source=stream_kind, message_ids=[])
-        await _AgentWsStreamDriver(
-            session_id, websocket, claim_row_id, stream_kind, active_turn_id
-        ).drive(source)
+    async with lane_slot(LaneType.MAIN):
+        with turn_scope(active_turn_id, session_id):
+            turn_start_event(session_id, source=stream_kind, message_ids=[])
+            await _AgentWsStreamDriver(
+                session_id, websocket, claim_row_id, stream_kind, active_turn_id
+            ).drive(source)
 
 
 class _AgentWsStreamDriver(StreamDriver):

@@ -72,3 +72,33 @@ async def test_run_stream_resume_source(monkeypatch):
     await ws_messages._run_stream(object(), "s", source(), "resume")  # type: ignore[arg-type]
 
     assert calls == [{"source": "resume"}]
+
+
+async def test_run_stream_holds_main_lane(monkeypatch):
+    """LANE P0-1: resume/continue hold one MAIN slot for their whole turn.
+
+    These turns bypass the queue executor, so without the wrapper they would
+    escape the global cap that queued first turns obey.
+    """
+    from runtime.lane import LaneType, get_lane_manager
+
+    monkeypatch.setattr(ws_messages, "turn_start_event", lambda *a, **k: None)
+
+    lane = get_lane_manager().get_lane(LaneType.MAIN)
+    before = lane.active_count
+    observed: list[int] = []
+
+    class _ObservingDriver(_FakeDriver):
+        async def drive(self, source):
+            observed.append(lane.active_count)
+            return None
+
+    monkeypatch.setattr(ws_messages, "_AgentWsStreamDriver", _ObservingDriver)
+
+    async def source():
+        yield {"content": "x"}
+
+    await ws_messages._run_stream(object(), "sess-lane", source(), "continue")  # type: ignore[arg-type]
+
+    assert observed and observed[0] == before + 1  # slot held while driver runs
+    assert lane.active_count == before  # released on exit

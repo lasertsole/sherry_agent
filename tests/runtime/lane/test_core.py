@@ -27,6 +27,7 @@ class TestLaneTypes:
             "subagent",
             "background_review",
             "nested",
+            "meeting",
         }
 
 

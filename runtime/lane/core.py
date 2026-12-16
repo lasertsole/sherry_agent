@@ -31,12 +31,15 @@ from config.features import LANE_SYSTEM
 
 
 class LaneType(StrEnum):
-    """The four process-level work lanes."""
+    """The process-level work lanes (five, including meeting discussions)."""
 
     MAIN = "main"
     SUBAGENT = "subagent"
     BACKGROUND_REVIEW = "background_review"
     NESTED = "nested"
+    #: Meeting discussion rounds — separate from MAIN so a long meeting cannot
+    #: crowd out user turns. Capacity counts concurrent meetings (default 2).
+    MEETING = "meeting"
 
 
 _drain_check: Callable[[], bool] | None = None
@@ -244,6 +247,7 @@ class LaneManager:
                 "background_review", LANE_SYSTEM["background_review_max_concurrent"]
             ),
             LaneType.NESTED: Lane("nested", LANE_SYSTEM["nested_max_concurrent"]),
+            LaneType.MEETING: Lane("meeting", LANE_SYSTEM["meeting_max_concurrent"]),
         }
         self._warn_ms = LANE_SYSTEM["lane_wait_warn_ms"]
         self._drain_timeout = LANE_SYSTEM["lane_drain_timeout_seconds"]

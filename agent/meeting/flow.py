@@ -42,6 +42,9 @@ from agent.meeting.models import (
 from agent.meeting.persistence import MeetingStore
 from agent.meeting.participant import ParticipantFn, make_participants
 from agent.meeting.selector import SelectorFn, make_selector
+from runtime.lane import LaneType, lane_slot
+
+from functools import wraps
 
 __all__ = [
     "MAX_ROUNDS",
@@ -54,6 +57,26 @@ __all__ = [
 MAX_ROUNDS = 40
 HOST_AGENT_ID = "main"
 HOST_NAME = "Host"
+
+
+def _meeting_lane(fn):
+    """Hold one MEETING slot for a whole discussion.
+
+    A meeting drives N participants over up to 40 rounds and may run in
+    parallel with other meetings; it is the one LLM entry point that was
+    otherwise completely uncapped. The dedicated lane (default capacity 2)
+    bounds concurrent meetings without crowding out MAIN user turns. Both
+    meeting entry points share this decorator; meeting *execution* goes
+    through TaskFlow -> spawn (SUBAGENT lane) and is not double-counted here.
+    """
+
+    @wraps(fn)
+    async def wrapper(*args, **kwargs):
+        async with lane_slot(LaneType.MEETING):
+            return await fn(*args, **kwargs)
+
+    return wrapper
+
 
 _OPENING_PROMPT = (
     "The meeting on '{topic}' is open. Participants: {names}. "
@@ -70,6 +93,7 @@ class MeetingRoundLimitError(RuntimeError):
     """Raised internally when the round cap forces the summary; never escapes."""
 
 
+@_meeting_lane
 async def run_meeting(
     store: MeetingStore,
     *,
@@ -303,6 +327,7 @@ async def apply_interruption(
     }
 
 
+@_meeting_lane
 async def run_meeting_with_interrupts(
     store: MeetingStore,
     *,

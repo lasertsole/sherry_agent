@@ -85,13 +85,14 @@ PENDING run의 레인 task가 아직 존재하는 동안에는 sweeper 스캔이
 
 ### 관측성
 
-`GET /lane-status`(`server/trigger/http/lane.py`)는 네 레인 모두의 실시간 스냅샷을 반환합니다:
+`GET /lane-status`(`server/trigger/http/lane.py`)는 다섯 레인 모두의 실시간 스냅샷을 반환합니다:
 
 ```json
 {"main": {"name": "main", "max_concurrent": 12, "active": 1, "queued": 0},
  "subagent": {"name": "subagent", "max_concurrent": 8, "active": 3, "queued": 2},
  "background_review": {"name": "background_review", "max_concurrent": 4, "active": 0, "queued": 0},
- "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0}}
+ "nested": {"name": "nested", "max_concurrent": 1, "active": 0, "queued": 0},
+ "meeting": {"name": "meeting", "max_concurrent": 2, "active": 0, "queued": 0}}
 ```
 
 ### 교착 방지

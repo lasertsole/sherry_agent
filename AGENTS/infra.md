@@ -1519,7 +1519,7 @@ config is read/written via `/sherry-config`; list-valued settings go through
 State lives in two tiers: a mem register for the hot path and a DB register so a
 restart keeps the mode, with a parked twin for HITL interrupts. Every dispatch
 point passes through `runtime/lane/lane_slot()` — MAIN, SUBAGENT,
-BACKGROUND_REVIEW and NESTED — and the SUBAGENT lane adds a load gate so an
+BACKGROUND_REVIEW, NESTED and MEETING — and the SUBAGENT lane adds a load gate so an
 admitted spawn waits in PENDING until a slot exists. Shadow-git snapshots live
 in one global bare store under `APP_HOME/checkpoints/store` with per-project
 refs/indexes; the user's `.git` is never touched. SQLite repositories share a

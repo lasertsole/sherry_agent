@@ -585,3 +585,78 @@ async def test_a_continuation_fired_inside_an_auto_turn_chains(monkeypatch):
     assert len(calls) == 2, calls
     assert results and getattr(results[0], "outcome") == at.AutoTurnOutcome.TRIGGERED
     await _cancel_inflight(at)
+
+
+@pytest.mark.asyncio
+async def test_auto_turn_holds_main_lane_during_turn(monkeypatch):
+    """LANE P0-1: auto-turn must occupy one MAIN slot for its whole turn.
+
+    Without the wrapper, auto-turn escapes the global cap that queued user
+    turns obey and can burst under a subagent-completion storm.
+    """
+    from runtime.lane import LaneType, get_lane_manager
+
+    at = _mod()
+    _fake_detect(monkeypatch, at, {"busy": False, "reason": "idle"})
+    monkeypatch.setattr(at, "get_pending_interrupt", _no_interrupt)
+    monkeypatch.setattr(at, "get_websocket_by_session_id", lambda sid: None)
+    monkeypatch.setattr(at, "enqueue_steering", _make_spy())
+    lane = get_lane_manager().get_lane(LaneType.MAIN)
+    before = lane.active_count
+
+    block = asyncio.Event()
+    started = asyncio.Event()
+    monkeypatch.setattr(
+        at,
+        "async_generate",
+        _fake_generate([], started, block, asyncio.Event()),
+    )
+    result = await at.maybe_trigger_auto_turn("sess-lane", _injection("run-lane"))
+    assert result.outcome == at.AutoTurnOutcome.TRIGGERED
+    await _wait_started(started)
+    assert lane.active_count == before + 1  # slot held while the turn runs
+
+    block.set()
+    # Wait for the consumer to finish and release the slot.
+    for _ in range(300):
+        if lane.active_count == before:
+            break
+        await asyncio.sleep(0.01)
+    assert lane.active_count == before
+
+
+@pytest.mark.asyncio
+async def test_auto_turn_main_lane_refusal_abandons_injection(monkeypatch):
+    """LANE P0-1: a MAIN-lane refusal must return the injection, not drop it."""
+    from runtime.lane import LaneType
+
+    at = _mod()
+    _fake_detect(monkeypatch, at, {"busy": False, "reason": "idle"})
+    monkeypatch.setattr(at, "get_pending_interrupt", _no_interrupt)
+    monkeypatch.setattr(at, "get_websocket_by_session_id", lambda sid: None)
+    spy = _make_spy()
+    monkeypatch.setattr(at, "enqueue_steering", spy)
+    called = []
+
+    async def _refusing_slot(lane_type):
+        called.append(lane_type)
+        raise RuntimeError(f"Lane {lane_type} acquire refused: gateway is draining")
+        yield  # pragma: no cover - makes this an async context manager
+
+    import contextlib
+
+    # _drive_turn does a local `from runtime.lane import lane_slot`, so patching
+    # the module attribute is what its call resolves.
+    monkeypatch.setattr(
+        "runtime.lane.lane_slot",
+        lambda lt: contextlib.asynccontextmanager(_refusing_slot)(lt),
+    )
+
+    result = await at.maybe_trigger_auto_turn("sess-refuse", _injection("run-refuse"))
+    assert result.outcome == at.AutoTurnOutcome.TRIGGERED
+    for _ in range(300):
+        if spy.calls:
+            break
+        await asyncio.sleep(0.01)
+    assert called and called[0] == LaneType.MAIN
+    assert len(spy.calls) == 1  # injection abandoned exactly once

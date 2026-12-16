@@ -147,3 +147,70 @@ async def test_selector_failure_degrades_to_convergence(store):
     )
 
     assert result["meeting"]["status"] == "ended"
+
+
+async def test_meeting_holds_meeting_lane(store):
+    """LANE P1-2: meeting discussion holds a MEETING slot for its whole loop.
+
+    Without the wrapper the discussion loop (N participants x up to 40 rounds,
+    possibly concurrent meetings) is the one LLM entry point with no cap at all.
+    """
+    from runtime.lane import LaneType, get_lane_manager
+
+    lane = get_lane_manager().get_lane(LaneType.MEETING)
+    before = lane.active_count
+    observed: list[int] = []
+    base_selector = _fake_selector(["fe", None])
+
+    def observing_selector(history, participants):
+        observed.append(lane.active_count)
+        return base_selector(history, participants)
+
+    speaker = _fake_speaker({"fe": ["use React"]})
+    await run_meeting(
+        store,
+        session_id="sess-lane",
+        topic="architecture",
+        participants=PARTICIPANTS,
+        selector=observing_selector,
+        participant_speak=speaker,
+    )
+
+    assert observed and all(n == before + 1 for n in observed)  # slot held during rounds
+    assert lane.active_count == before  # released on exit
+
+
+async def test_meeting_lane_decorator_caps_concurrency():
+    """LANE P1-2: the shared decorator caps concurrent discussions at the lane limit.
+
+    Uses a fake coroutine decorated with the same ``_meeting_lane`` so the test
+    exercises the decorator/concurrency contract without invoking real models.
+    """
+    import asyncio
+
+    from agent.meeting.flow import _meeting_lane
+    from runtime.lane import LaneType, get_lane_manager
+
+    lane = get_lane_manager().get_lane(LaneType.MEETING)
+    assert lane.max_concurrent == 2
+    before = lane.active_count
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    observed: list[int] = []
+    cap = before + lane.max_concurrent
+
+    @_meeting_lane
+    async def _fake_discussion():
+        observed.append(lane.active_count)
+        if len(observed) >= lane.max_concurrent:
+            entered.set()
+        await release.wait()
+
+    tasks = [asyncio.create_task(_fake_discussion()) for _ in range(lane.max_concurrent + 1)]
+    await asyncio.wait_for(entered.wait(), timeout=2)
+    assert lane.active_count == cap  # two in, one parked
+    assert all(n <= cap for n in observed)
+
+    release.set()
+    await asyncio.gather(*tasks)
+    assert lane.active_count == before  # all slots released

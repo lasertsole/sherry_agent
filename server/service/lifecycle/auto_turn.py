@@ -327,6 +327,12 @@ async def _run_auto_turn(
             await _abandon_once()
         elif (exc := consumer.exception()) is not None:
             logger.error("auto_turn: turn task crashed for {}: {!r}", bare, exc)
+            # A MAIN-lane refusal (drain/shutdown) raises before the turn body
+            # consumes the injection. Return it to the steering queue instead of
+            # dropping it, so the next turn still sees it. Safe even if the body
+            # had already run: enqueue_steering is idempotent on run_id and a
+            # consumed row is never revived.
+            await _abandon_once()
     finally:
         _AUTO_TURN_CTX.reset(ctx_token)
         with _INFLIGHT_LOCK:
@@ -356,12 +362,21 @@ async def _drive_turn(bare: str, injection: HumanMessage) -> None:
     # The auto-turn has no queue row to carry a turn identity, but every frame
     # and the active snapshot still need one: open the same turn scope the
     # queue/resume paths use and pass the id to the driver.
+    # MAIN lane: auto-turn is a fire-and-forget task that would otherwise escape
+    # the global cap queued user turns obey; under subagent-completion storms it
+    # can burst. The runner is started via ensure_future from the trigger (no
+    # slot held) and on_turn_finished does not re-acquire, so this cannot
+    # self-lock. A lane refusal (drain/shutdown) surfaces as a consumer
+    # exception, which _run_auto_turn abandons via enqueue_steering below.
+    from runtime.lane import LaneType, lane_slot
+
     turn_id = uuid.uuid4().hex
-    with turn_scope(turn_id, bare):
-        turn_start_event(bare, source="auto", message_ids=[])
-        await _AutoTurnStreamDriver(bare, websocket, turn_id=turn_id).drive(
-            async_generate(bare, message, is_stream=True, origin=inj_meta)
-        )
+    async with lane_slot(LaneType.MAIN):
+        with turn_scope(turn_id, bare):
+            turn_start_event(bare, source="auto", message_ids=[])
+            await _AutoTurnStreamDriver(bare, websocket, turn_id=turn_id).drive(
+                async_generate(bare, message, is_stream=True, origin=inj_meta)
+            )
 
 
 class _AutoTurnStreamDriver(StreamDriver):

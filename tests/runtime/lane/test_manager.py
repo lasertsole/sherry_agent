@@ -28,12 +28,18 @@ class TestRegistration:
             assert isinstance(lane, Lane)
             assert lane.name == lane_type.value
 
-    def test_snapshot_groups_all_four_lanes_by_name(self):
+    def test_snapshot_groups_all_five_lanes_by_name(self):
         manager = LaneManager()
 
         snapshot = manager.snapshot()
 
-        assert set(snapshot) == {"main", "subagent", "background_review", "nested"}
+        assert set(snapshot) == {
+            "main",
+            "subagent",
+            "background_review",
+            "nested",
+            "meeting",
+        }
         for name, lane_snapshot in snapshot.items():
             assert lane_snapshot["name"] == name
             assert set(lane_snapshot) == {"name", "max_concurrent", "active", "queued"}
