@@ -697,7 +697,11 @@ class WsTurnExecutor(BatchTurnExecutor):
         # turn_id/session_id, so `grep turn_id=<id>` reconstructs the turn; the
         # same scope tells the trajectory ledger which turn it is recording.
         # The child task below is created INSIDE the scope and inherits both.
-        with turn_scope(turn_info.get("turn_id", ""), session_id):
+        # Team scope is mem-only and fail-open (warmed at boot), so it adds a
+        # cross-session filter dimension without any turn-path I/O.
+        from runtime.session.team_scope import team_log_scope
+
+        with turn_scope(turn_info.get("turn_id", ""), session_id), team_log_scope(session_id):
             turn_start_event(
                 session_id,
                 source="queue",

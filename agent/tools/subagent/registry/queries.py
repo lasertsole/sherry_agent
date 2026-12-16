@@ -11,6 +11,24 @@ def list_runs_for_requester(requester_session_key: str) -> list[SubagentRunRecor
     return [run for run in memory.values() if run.requester_session_key == requester_session_key]
 
 
+def list_runs_for_expert(expert_id: str) -> list[SubagentRunRecord]:
+    """Return all runs attributed to the given expert (name is the expert id)."""
+    return [run for run in memory.values() if run.expert_id == expert_id]
+
+
+def list_runs_for_team(team_id: str) -> list[SubagentRunRecord]:
+    """Return all runs requested from sessions bound to the given team."""
+    return [run for run in memory.values() if run.team_id == team_id]
+
+
+def find_run_by_label(label: str) -> SubagentRunRecord | None:
+    """Find the run carrying the given label (superagent ticket id)."""
+    for run in memory.values():
+        if run.label == label:
+            return run
+    return None
+
+
 def list_descendant_runs(requester_session_key: str) -> list[SubagentRunRecord]:
     """BFS-collect all descendant runs rooted at the given requester session key.
 

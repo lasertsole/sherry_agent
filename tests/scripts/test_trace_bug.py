@@ -106,6 +106,9 @@ def test_load_handoffs_accepts_the_prefixed_requester(tmp_path: Path):
                     {
                         "run_id": "r1",
                         "requester_session_key": "agent:main:session:s1",
+                        "label": "t-0123456789abcdef",
+                        "expert_id": "alice",
+                        "team_id": "team-x",
                         "completion": {"handoff": {"success_steps": ["a"]}},
                     }
                 ),
@@ -117,6 +120,10 @@ def test_load_handoffs_accepts_the_prefixed_requester(tmp_path: Path):
 
     handoffs = trace_bug.load_handoffs("s1", db)
 
+    assert handoffs[0]["run_id"] == "r1"
+    assert handoffs[0]["label"] == "t-0123456789abcdef"
+    assert handoffs[0]["expert_id"] == "alice"
+    assert handoffs[0]["team_id"] == "team-x"
     assert handoffs[0]["handoff"] == {"success_steps": ["a"]}
 
 

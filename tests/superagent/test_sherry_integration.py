@@ -35,14 +35,21 @@ def headers() -> dict[str, str]:
 def test_spawn_endpoint_dispatches_registered_hook() -> None:
     seen = []
     loopback.register_hook("spawn", lambda payload: seen.append(payload) or {"run_id": "run-9"})
+    ticket_id = "t-0123456789abcdef"
     response = client.post(
         "/internal/superagent/spawn",
-        json_data={"requester_session_key": MAIN_SESSION_KEY, "functional_role": "executor"},
+        json_data={
+            "requester_session_key": MAIN_SESSION_KEY,
+            "functional_role": "executor",
+            "label": ticket_id,
+        },
         headers=headers(),
     )
     assert response.status_code == 200
     assert response.json()["run_id"] == "run-9"
     assert seen[0]["functional_role"] == "executor"
+    assert seen[0]["requester_session_key"] == MAIN_SESSION_KEY
+    assert seen[0]["label"] == ticket_id
 
 
 def test_session_endpoints_cover_all_loopback_operations() -> None:

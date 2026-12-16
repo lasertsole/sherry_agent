@@ -21,7 +21,10 @@ def emit_meeting_event(meeting_id: str, event: dict[str, Any]) -> None:
     fn = hooks.resolve(hooks.MEETING_EVENT_PUSH)
     if fn is None:
         return
-    try:
-        fn(meeting_id, event)
-    except Exception as exc:  # a broken WS sink must never break the meeting
-        logger.warning("meeting event emission failed for {}: {}", meeting_id, exc)
+    # Bind identity even when called outside run_meeting's scope (e.g. the
+    # execution phase emits frames), so a push failure is greppable by meeting.
+    with logger.contextualize(meeting_id=meeting_id, component="meeting"):
+        try:
+            fn(meeting_id, event)
+        except Exception as exc:  # a broken WS sink must never break the meeting
+            logger.warning("meeting event emission failed for {}: {}", meeting_id, exc)

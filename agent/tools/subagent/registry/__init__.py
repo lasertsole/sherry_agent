@@ -14,6 +14,9 @@ from .memory import (
 )
 from .queries import (
     list_runs_for_requester,
+    list_runs_for_expert,
+    list_runs_for_team,
+    find_run_by_label,
     list_descendant_runs,
     count_active_runs_for_session,
     count_all_active_runs,
@@ -123,6 +126,9 @@ __all__ = [
     "clear",
     "find_by_child_session_key",
     "list_runs_for_requester",
+    "list_runs_for_expert",
+    "list_runs_for_team",
+    "find_run_by_label",
     "list_descendant_runs",
     "count_active_runs_for_session",
     "count_all_active_runs",

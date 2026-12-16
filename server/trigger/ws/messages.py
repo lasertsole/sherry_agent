@@ -7,6 +7,7 @@ from loguru import logger
 from server.trigger.core import app
 from runtime import state_register_mem
 from runtime.session.relation_register import relation_register
+from runtime.session.team_scope import team_log_scope
 from runtime.session.ws_push import broadcast_to_session
 from agent.tools.subagent.registry.session_state import (
     notify_busy_signals_changed,
@@ -97,7 +98,7 @@ async def _run_stream(
 
     active_turn_id = turn_id or uuid.uuid4().hex
     async with lane_slot(LaneType.MAIN):
-        with turn_scope(active_turn_id, session_id):
+        with turn_scope(active_turn_id, session_id), team_log_scope(session_id):
             turn_start_event(session_id, source=stream_kind, message_ids=[])
             await _AgentWsStreamDriver(
                 session_id, websocket, claim_row_id, stream_kind, active_turn_id

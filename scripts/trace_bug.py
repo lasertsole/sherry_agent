@@ -276,6 +276,9 @@ def load_handoffs(session_id: str, db_path: Path | None = None) -> list[dict[str
                             "run_id": run.get("run_id"),
                             "child_session_key": run.get("child_session_key"),
                             "role": run.get("functional_role"),
+                            "label": run.get("label"),
+                            "expert_id": run.get("expert_id"),
+                            "team_id": run.get("team_id"),
                             "handoff": handoff,
                         }
                     )

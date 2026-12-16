@@ -216,7 +216,14 @@ async def _taskflow_dispatch_locked(
             return
         from agent.tools.expert_registry import load_expert
 
-        expert = load_expert(expert_name)  # ExpertRegistryError → dispatch failure
+        try:
+            expert = load_expert(expert_name)  # ExpertRegistryError → dispatch failure
+        except Exception:
+            logger.warning(
+                "expert resolve failed for step={}: expert={}", step.get("id"), expert_name
+            )
+            raise
+        logger.debug("expert resolved: expert={} step={}", expert_name, step.get("id"))
         # The name IS the expert id: it selects the private skill tree and is
         # stamped onto the child session so every skill tool resolves it.
         step["expert_id"] = expert.name

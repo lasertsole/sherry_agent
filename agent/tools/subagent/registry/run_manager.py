@@ -60,6 +60,8 @@ def register_run(
     writable_dirs: list[str] | None = None,
     expects_completion_message: bool = True,
     wake_on_descendant_settle: bool = False,
+    expert_id: str | None = None,
+    team_id: str | None = None,
 ) -> SubagentRunRecord:
     """Register a new sub-agent run in memory and SQLite with the given parameters."""
     config = get_config()
@@ -105,6 +107,8 @@ def register_run(
             else DeliveryStatus.PENDING,
         ),
         label=label,
+        expert_id=expert_id,
+        team_id=team_id,
         inherited_tool_allow=inherited_tool_allow or [],
         inherited_tool_deny=inherited_tool_deny or [],
         scopes=scopes or [],
@@ -120,13 +124,16 @@ def register_run(
     # Persist immediately so a restart can restore this run (register-time state).
     store_sqlite.upsert_run_sync(run)
     logger.info(
-        "Registered subagent run: run_id={}, child={}, requester={}, depth={}, role={}, controller={}",
+        "Registered subagent run: run_id={}, child={}, requester={}, depth={}, role={}, controller={}, expert={}, team={}, label={}",
         run.run_id,
         child_session_key,
         requester_session_key,
         depth,
         role,
         run.controller_session_key,
+        expert_id or "",
+        team_id or "",
+        label or "",
     )
     return run
 

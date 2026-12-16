@@ -94,7 +94,7 @@ class MeetingRoundLimitError(RuntimeError):
 
 
 @_meeting_lane
-async def run_meeting(
+async def _run_meeting_impl(
     store: MeetingStore,
     *,
     session_id: str,
@@ -250,6 +250,49 @@ async def run_meeting(
     }
 
 
+async def run_meeting(
+    store: MeetingStore,
+    *,
+    session_id: str,
+    topic: str,
+    participants: list[MeetingParticipant],
+    selector: SelectorFn | None = None,
+    participant_speak: ParticipantFn | None = None,
+    max_rounds: int = MAX_ROUNDS,
+    meeting_id: str | None = None,
+) -> dict[str, Any]:
+    """Public entry: bind meeting identity into the log scope, then run the loop.
+
+    Every log line emitted by the selector / participants / host (and their
+    LLM calls) now carries ``meeting_id`` via contextvars, so one meeting is
+    greppable across the whole turn. The impl owns lane occupancy; this scope
+    wraps it so lane + identity compose without touching the loop body.
+    """
+    if meeting_id is None:
+        meeting_id = uuid.uuid4().hex
+        await store.create_meeting(
+            meeting_id,
+            session_id=session_id,
+            topic=topic,
+            participants=[
+                {"agent_id": p.agent_id, "name": p.name, "join_order": p.join_order}
+                for p in participants
+            ],
+            host_agent_id=HOST_AGENT_ID,
+        )
+    with logger.contextualize(meeting_id=meeting_id, session_id=session_id, component="meeting"):
+        return await _run_meeting_impl(
+            store,
+            session_id=session_id,
+            topic=topic,
+            participants=participants,
+            selector=selector,
+            participant_speak=participant_speak,
+            max_rounds=max_rounds,
+            meeting_id=meeting_id,
+        )
+
+
 async def apply_interruption(
     store: MeetingStore,
     meeting_id: str,
@@ -328,7 +371,7 @@ async def apply_interruption(
 
 
 @_meeting_lane
-async def run_meeting_with_interrupts(
+async def _run_meeting_with_interrupts_impl(
     store: MeetingStore,
     *,
     session_id: str,
@@ -537,3 +580,44 @@ async def run_meeting_with_interrupts(
             },
         },
     }
+
+
+async def run_meeting_with_interrupts(
+    store: MeetingStore,
+    *,
+    session_id: str,
+    topic: str,
+    participants: list[MeetingParticipant],
+    interrupts: list[str] | None = None,
+    selector: SelectorFn | None = None,
+    participant_speak: ParticipantFn | None = None,
+    classifier: Any = None,
+    max_rounds: int = MAX_ROUNDS,
+    meeting_id: str | None = None,
+) -> dict[str, Any]:
+    """Public entry: bind meeting identity into the log scope, then run the loop."""
+    if meeting_id is None:
+        meeting_id = uuid.uuid4().hex
+        await store.create_meeting(
+            meeting_id,
+            session_id=session_id,
+            topic=topic,
+            participants=[
+                {"agent_id": p.agent_id, "name": p.name, "join_order": p.join_order}
+                for p in participants
+            ],
+            host_agent_id=HOST_AGENT_ID,
+        )
+    with logger.contextualize(meeting_id=meeting_id, session_id=session_id, component="meeting"):
+        return await _run_meeting_with_interrupts_impl(
+            store,
+            session_id=session_id,
+            topic=topic,
+            participants=participants,
+            interrupts=interrupts,
+            selector=selector,
+            participant_speak=participant_speak,
+            classifier=classifier,
+            max_rounds=max_rounds,
+            meeting_id=meeting_id,
+        )

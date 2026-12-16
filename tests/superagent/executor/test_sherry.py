@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
+from loguru import logger
 
 from superagent.app.effects import Later
 from superagent.core.memory import MemoryRepositories
@@ -136,11 +137,29 @@ async def test_launch_spawns_worker_of_main_session() -> None:
     path, payload = client.calls[0]
     assert path == "/internal/superagent/spawn"
     assert payload["requester_session_key"] == "superagent-main"
+    assert payload["label"] == ticket.id
     assert payload["functional_role"] == "executor"
     assert payload["expects_completion_message"] is True
     assert "DSH_SUPERAGENT_TICKET" in payload["env"]
     assert engine.started == [(ticket.id, "assign-1")]
     assert executor.slots.active_count == 1
+
+
+@pytest.mark.asyncio
+async def test_launch_logs_ticket_and_run_id() -> None:
+    executor, _engine, _effects, _client, ticket = build()
+    messages: list[str] = []
+
+    def sink(message):
+        messages.append(message.record["message"])
+
+    handle = logger.add(sink, level="INFO")
+    try:
+        await executor._handle_launch({"ticket_id": ticket.id, "assignment_id": "assign-1"})
+    finally:
+        logger.remove(handle)
+
+    assert any(f"worker launched: ticket={ticket.id} run=run-1" in message for message in messages)
 
 
 @pytest.mark.asyncio

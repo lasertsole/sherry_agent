@@ -13,6 +13,8 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
+from loguru import logger
+
 from superagent.app.effects import Later
 from superagent.app.execution_environment import execution_environment
 from superagent.core.model import Report, ReportKind, Ticket
@@ -217,8 +219,10 @@ class SherryExecutor:
             request = self._spawn_request(ticket)
             result = await self.client.post("/internal/superagent/spawn", request.as_dict())
             self._attempts.pop(ticket_id, None)
-            self._held[ticket_id] = str(result.get("run_id", ""))
+            run_id = str(result.get("run_id", ""))
+            self._held[ticket_id] = run_id
             self.host.engine.assignment_started(ticket_id, assignment_id)
+            logger.info("worker launched: ticket={} run={}", ticket_id, run_id)
         except Exception as exc:
             self.slots.release()
             if self._is_transient(exc):

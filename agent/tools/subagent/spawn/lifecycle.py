@@ -635,6 +635,22 @@ async def _finalize_child_run(
         logger.debug("fire_ended_hook error for run {}: {}", run.run_id, e)
 
 
+def _subagent_log_extra(run: SubagentRunRecord) -> dict[str, str]:
+    """Build the child's log extra: session identity plus advisory business ids."""
+    extra: dict[str, str] = {
+        "agent": "subagent",
+        "parent_session_id": run.requester_session_key,
+    }
+    for key, value in (
+        ("expert_id", run.expert_id),
+        ("team_id", run.team_id),
+        ("label", run.label),
+    ):
+        if value:
+            extra[key] = value
+    return extra
+
+
 async def _execute_subagent(
     run: SubagentRunRecord,
     system_prompt: str,
@@ -669,10 +685,7 @@ async def _execute_subagent(
     child_turn_id = uuid.uuid4().hex
     try:
         with turn_scope(child_turn_id, run.child_session_key):
-            with logger.contextualize(
-                agent="subagent",
-                parent_session_id=run.requester_session_key,
-            ):
+            with logger.contextualize(**_subagent_log_extra(run)):
                 await _execute_subagent_scoped(
                     run,
                     system_prompt=system_prompt,

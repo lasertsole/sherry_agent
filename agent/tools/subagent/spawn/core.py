@@ -454,6 +454,27 @@ def _clamp_expert_windows(
     return max_output_tokens, context_window
 
 
+def _resolve_requester_team_id(requester_session_key: str) -> str | None:
+    """Return the requester session's bound team, resolved mem -> DB (fail-open: None).
+
+    Identity is advisory: a spawn must never fail because team lookup did. The
+    read mirrors ``server.service.session.team_binding.get_team_binding`` (mem
+    first, DB fallback) but stays local to the agent layer (no server import).
+    """
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        from ..registry.session_keys import normalize_session_key
+
+        bare = normalize_session_key(requester_session_key)
+        value = state_register_mem.get_state(bare, StateKey.TEAM_ID, None)
+        if not isinstance(value, str) or not value:
+            value = state_register_db.get_state(bare, StateKey.TEAM_ID, None)
+        return value if isinstance(value, str) and value else None
+    except Exception:  # noqa: BLE001 - identity is advisory, never blocks a spawn
+        return None
+
+
 def _stamp_expert_context(
     child_session_key: str,
     expert_id: str | None,
@@ -863,6 +884,8 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         writable_dirs=writable_dirs,
         expects_completion_message=expects_completion_message,
         wake_on_descendant_settle=True,  # auto-resume parent when child tree settles
+        expert_id=expert_id,
+        team_id=_resolve_requester_team_id(requester_session_key),
     )
 
     # TaskFlow context is a read-only marker for this child: the evidence

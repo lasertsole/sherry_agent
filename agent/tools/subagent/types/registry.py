@@ -189,6 +189,12 @@ class SubagentRunRecord(BaseModel):
     spawned_cwd: str | None = None
 
     label: str | None = None
+    #: Business identity for log filtering / run queries. ``label`` carries the
+    #: superagent ticket id; these two carry the expert and the requester's
+    #: bound team. All are advisory (None when unset) and travel in the JSON
+    #: blob persisted to subagent_runs, so no schema migration is needed.
+    expert_id: str | None = None
+    team_id: str | None = None
 
     # ------------------------------------------------------------------
     # Restart shaping (2026-11-09 audit M17: the record owns its own data)
