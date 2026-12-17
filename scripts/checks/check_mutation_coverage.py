@@ -71,8 +71,17 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.update:
+        try:
+            from scripts.checks.ratchet_common import diff_summary, load_any_baseline
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary, load_any_baseline
+
+        previous = load_any_baseline(args.baseline)
         write_baseline(args.baseline, current)
-        print(f"Mutation coverage ratchet: baseline updated ({len(current['modules'])} modules)")
+        print(
+            f"Mutation coverage ratchet: baseline updated "
+            f"({len(current['modules'])} modules): {diff_summary(previous, current)}"
+        )
         return 0
 
     try:

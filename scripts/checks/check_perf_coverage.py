@@ -199,14 +199,24 @@ def main(
         return 1
 
     if "--update" in argv:
+        try:
+            from scripts.checks.ratchet_common import diff_summary, load_any_baseline
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary, load_any_baseline
+
         previous: dict | None = None
         if baseline_path.is_file():
             try:
                 previous = read_baseline(baseline_path)
             except (OSError, ValueError, json.JSONDecodeError):
                 previous = None
-        write_baseline(baseline_path, build_baseline(current, previous))
-        print(f"Perf coverage ratchet: baseline updated ({len(current)} cases)")
+        previous_payload = load_any_baseline(baseline_path)
+        new_payload = build_baseline(current, previous)
+        write_baseline(baseline_path, new_payload)
+        print(
+            f"Perf coverage ratchet: baseline updated ({len(current)} cases): "
+            f"{diff_summary(previous_payload, new_payload)}"
+        )
         return 0
 
     if not baseline_path.is_file():

@@ -85,12 +85,16 @@ def main(
         return 1
 
     if "--update" in argv:
+        previous = rc.load_any_baseline(baseline_path)
         baseline_path.parent.mkdir(parents=True, exist_ok=True)
         baseline_path.write_text(
             json.dumps(current, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
-        print(f"FSM coverage ratchet: baseline updated ({len(current)} FSMs)")
+        print(
+            f"FSM coverage ratchet: baseline updated ({len(current)} FSMs): "
+            f"{rc.diff_summary(previous, current)}"
+        )
         return 0
 
     if not baseline_path.is_file():

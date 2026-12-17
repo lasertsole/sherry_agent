@@ -55,8 +55,16 @@ def main(argv: list[str]) -> int:
         return 0
 
     if "--update" in argv:
+        try:
+            from scripts.checks.ratchet_common import diff_summary
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary
+
         _write(current)
-        print(f"type-debt ratchet: baseline updated to {current['total']}")
+        print(
+            f"type-debt ratchet: baseline updated to {current['total']}: "
+            f"{diff_summary(baseline, current)}"
+        )
         return 0
 
     base_total = int(baseline.get("total") or 0)

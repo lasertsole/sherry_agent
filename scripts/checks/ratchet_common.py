@@ -136,6 +136,67 @@ def compare_baseline(
     return failures
 
 
+def flatten_entries(value: Any, prefix: str = "") -> dict[str, str]:
+    """Flatten any JSON-shaped baseline into ``{leaf_path: serialized_leaf}``.
+
+    Dict keys and list indices become path segments; scalars become the leaf
+    value. Used by :func:`diff_summary` so one summary works for every baseline
+    shape (bare cell maps, schema envelopes, scalar config dicts).
+    @param value Any decoded-JSON value.
+    @param prefix Path built so far (internal recursion).
+    @returns Flat ``path -> value`` map with deterministic paths and values.
+    """
+    out: dict[str, str] = {}
+    if isinstance(value, dict):
+        for key in sorted(value):
+            child_prefix = f"{prefix}.{key}" if prefix else str(key)
+            out.update(flatten_entries(value[key], child_prefix))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            out.update(flatten_entries(item, f"{prefix}[{index}]"))
+    else:
+        out[prefix or "root"] = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return out
+
+
+def load_any_baseline(path: Path) -> Any | None:
+    """Read any baseline JSON for diffing; return ``None`` when absent/malformed.
+
+    Unlike :func:`read_baseline` this makes no assumption about cell shape, so it
+    fits scalar/dict/list baselines too. Fail-open: a missing or broken old
+    baseline just means the ``--update`` summary reports everything as added.
+    @param path Baseline JSON path.
+    @returns Decoded payload, or ``None`` if it cannot be read.
+    """
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+
+
+def diff_summary(previous: Any, current: Any) -> str:
+    """One-line ``--update`` change summary: added / removed / changed counts.
+
+    Compares leaf paths of two decoded-JSON baselines. A leaf present only in
+    ``current`` is added; only in ``previous`` is removed; present in both with
+    a different value is changed. Returns e.g.
+    ``+2 added, -1 removed, ~3 changed`` (or ``no changes``).
+    @param previous Old baseline payload (``None`` for a first write).
+    @param current New baseline payload about to be written.
+    @returns Human-readable delta string for the ``--update`` log line.
+    """
+    before = flatten_entries(previous) if previous is not None else {}
+    after = flatten_entries(current)
+    before_keys = set(before)
+    after_keys = set(after)
+    added = len(after_keys - before_keys)
+    removed = len(before_keys - after_keys)
+    changed = sum(1 for key in before_keys & after_keys if before[key] != after[key])
+    if not (added or removed or changed):
+        return "no changes"
+    return f"+{added} added, -{removed} removed, ~{changed} changed"
+
+
 def write_baseline(
     path: Path,
     cells: dict[str, dict],
@@ -225,8 +286,13 @@ def run_gate(
         return 1
 
     if "--update" in argv:
+        previous = load_any_baseline(baseline_path)
         write_baseline(baseline_path, current, metadata=metadata, envelope=envelope)
-        print(f"{gate_label} ratchet: baseline updated ({len(current)} cells)")
+        payload = {"schema": SCHEMA, "cells": current} if envelope else current
+        print(
+            f"{gate_label} ratchet: baseline updated ({len(current)} cells): "
+            f"{diff_summary(previous, payload)}"
+        )
         return 0
 
     if not baseline_path.is_file():

@@ -152,8 +152,17 @@ def main(
     serialisable = _serialisable(current)
 
     if "--update" in argv:
+        try:
+            from scripts.checks.ratchet_common import diff_summary, load_any_baseline
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary, load_any_baseline
+
+        previous = load_any_baseline(baseline_path)
         write_baseline(baseline_path, serialisable)
-        print(f"Scenario coverage ratchet: baseline updated ({len(current)} cells)")
+        print(
+            f"Scenario coverage ratchet: baseline updated ({len(current)} cells): "
+            f"{diff_summary(previous, {'schema': 1, 'cells': serialisable})}"
+        )
         return 0
     if not baseline_path.is_file():
         write_baseline(baseline_path, serialisable)

@@ -395,10 +395,18 @@ def main(
         return 1
 
     if "--update" in argv:
-        write_baseline(baseline_path, build_baseline(measurement, registry))
+        try:
+            from scripts.checks.ratchet_common import diff_summary, load_any_baseline
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary, load_any_baseline
+
+        previous = load_any_baseline(baseline_path)
+        new_payload = build_baseline(measurement, registry)
+        write_baseline(baseline_path, new_payload)
         print(
             f"Risk coverage ratchet: baseline updated "
-            f"({len(registry['modules'])} modules, score {measurement['weighted_score']:.4f})"
+            f"({len(registry['modules'])} modules, score {measurement['weighted_score']:.4f}): "
+            f"{diff_summary(previous, new_payload)}"
         )
         return 0
 

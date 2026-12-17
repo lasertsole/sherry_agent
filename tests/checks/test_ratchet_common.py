@@ -102,3 +102,41 @@ def test_run_gate_malformed_baseline_fails(tmp_path: Path, capsys) -> None:
     _shard(shards, "a", {"cell": {"covered": 1}})
     assert _run(shards, baseline) == 1
     assert "malformed baseline" in capsys.readouterr().err
+
+
+def test_flatten_entries_handles_nested_dicts_lists_and_scalars() -> None:
+    flat = rc.flatten_entries(
+        {"schema": 1, "cells": {"a": {"covered": 2}, "b": {"covered": 0}}, "tags": ["x", "y"]}
+    )
+    assert flat["schema"] == "1"
+    assert flat["cells.a.covered"] == "2"
+    assert flat["cells.b.covered"] == "0"
+    assert flat["tags[0]"] == '"x"'
+    assert flat["tags[1]"] == '"y"'
+
+
+def test_diff_summary_counts_added_removed_and_changed() -> None:
+    old = {"cells": {"a": {"covered": 1}, "gone": {"covered": 1}}, "total": 2}
+    new = {"cells": {"a": {"covered": 3}, "fresh": {"covered": 1}}, "total": 3}
+    # fresh.covered added, gone.covered removed, a.covered + total changed.
+    assert rc.diff_summary(old, new) == "+1 added, -1 removed, ~2 changed"
+
+
+def test_diff_summary_no_changes_and_bootstrap() -> None:
+    payload = {"cells": {"a": {"covered": 1}}}
+    assert rc.diff_summary(payload, payload) == "no changes"
+    assert rc.diff_summary(None, payload) == "+1 added, -0 removed, ~0 changed"
+
+
+def test_run_gate_update_logs_diff_summary(tmp_path: Path, capsys) -> None:
+    shards = tmp_path / "shards"
+    baseline = tmp_path / "baseline.json"
+    _shard(shards, "a", {"cell": {"covered": 1}})
+    assert _run(shards, baseline, argv=["--update"]) == 0
+    capsys.readouterr()  # bootstrap line
+
+    _shard(shards, "b", {"cell2": {"covered": 1}})
+    assert _run(shards, baseline, argv=["--update"]) == 0
+    out = capsys.readouterr().out
+    assert "baseline updated" in out
+    assert "added" in out

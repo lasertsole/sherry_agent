@@ -288,11 +288,18 @@ def main(argv: list[str] | None = None) -> int:
     violations, pruned = evaluate(dead, ambiguous, baseline)
 
     if not args.baseline.is_file() or args.update:
+        try:
+            from scripts.checks.ratchet_common import diff_summary
+        except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
+            from ratchet_common import diff_summary
+
+        new_payload = {"schema": 1, "dead_keys": dead, "ambiguous_keys": ambiguous}
         _write_baseline(args.baseline, dead, ambiguous)
         tag = "initialised" if not args.baseline.is_file() else "updated"
         print(
             f"dead-config-keys ratchet: baseline {tag} "
-            f"({len(dead)} dead, {len(ambiguous)} ambiguous)"
+            f"({len(dead)} dead, {len(ambiguous)} ambiguous): "
+            f"{diff_summary(baseline, new_payload)}"
         )
         return 0
 
