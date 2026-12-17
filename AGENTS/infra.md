@@ -1504,6 +1504,12 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   on every PR; the weekly `type-debt.yml` ratchet enforces a whole-tree baseline
   in `scripts/checks/type_debt_baseline.json` so debt may only decrease. The
   frontend equivalent (`vue-tsc` + `knip`) is blocking per-PR in ci.yml.
+- Local pre-push also runs `scripts/hooks/pre-push-static.sh`, one aggregated
+  (~24s) mirror of six lightweight CI gates — version consistency,
+  verify/CI parity, repo boundaries and the three docs gates (parity, links,
+  language). It is early feedback only; ci.yml's `version`/`hygiene`/`docs-gate`
+  jobs remain the authoritative merge gate. Keep the script's list in sync with
+  those jobs and `scripts/check_verify_parity.py`.
 
 ## Onboarding — public interface
 

@@ -3,8 +3,9 @@
 #   pre-commit (fast, <5s)   : ruff, ruff-format, naming-convention, boundary
 #                              guards, frontend-fix, eslint, file-size
 #   commit-msg (<1s)         : commitlint (Angular convention)
-#   pre-push (<60s, heavy)   : basedpyright (incremental closure), import-linter,
-#                              atomic-write audit (advisory)
+#   pre-push (<60s, heavy)   : static gates (version/parity/boundaries/docs,
+#                              one aggregated script), basedpyright (incremental
+#                              closure), import-linter, atomic-write (advisory)
 #
 # Heavy whole-project analyses (type inference, import graph, dead-code scan)
 # run once per push instead of once per commit — fast feedback stays at
@@ -194,6 +195,20 @@ repos:
   # ---- pre-push: incremental types + architecture gates -------------------
   - repo: local
     hooks:
+      # Lightweight whole-repo static gates, ONE process (~24s). Early feedback
+      # mirroring ci.yml's version/hygiene/docs-gate jobs; CI stays the merge
+      # gate. Runs on every push (see always_run below).
+      - id: pre-push-static
+        name: static gates (version/parity/boundaries/docs)
+        entry: bash scripts/hooks/pre-push-static.sh
+        language: system
+        pass_filenames: false
+        # Each sub-check has a different trigger (version files, CI config,
+        # docs...), so a single `files` filter would miss some. Run on every
+        # push — pre-push is low-frequency and the six checks total ~24s.
+        always_run: true
+        stages: [pre-push]
+
       # Python types — incremental: changed files + their reverse-import
       # closure (callers of a changed signature). Pyright still resolves the
       # full import graph for correctness; only the affected files are REPORTED.
