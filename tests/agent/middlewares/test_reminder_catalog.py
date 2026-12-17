@@ -211,11 +211,14 @@ class TestRegistration:
 
         # LSP errors are one-shot per diagnostic generation: a later turn must
         # not re-read a stale snapshot of a file the agent may have fixed.
+        # A paused TaskFlow's decision request is likewise one-shot per turn:
+        # it must stay visible while stalled without accumulating across turns.
         assert transient == {
             "project_instructions",
             "current_time",
             "lsp_diagnostics",
             "skill_review_notice",
+            "taskflow_stall",
         }
 
     def test_the_skill_notice_names_the_skill_and_is_consumed_once(self, monkeypatch):

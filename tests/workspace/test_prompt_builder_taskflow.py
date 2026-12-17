@@ -165,10 +165,11 @@ class TestTaskflowBlockInjection:
         prompt = _reminder("sess-main", "taskflow_status")
 
         assert "Pending TaskFlows" not in prompt
-        # First injection is always due, so the cooldown probe is skipped and
-        # only the block builder reads the session-scoped store.
-        assert prompt_env["flow_store"].calls == 1
-        assert prompt_env["flow_store"].requested_sessions == ["sess-main"]
+        # First injection is always due, so the cooldown probe is skipped.
+        # Both TaskFlow sources (board + stall) probe the session-scoped store;
+        # neither may read another session's flows.
+        assert prompt_env["flow_store"].calls == 2
+        assert prompt_env["flow_store"].requested_sessions == ["sess-main", "sess-main"]
 
     def test_taskflow_block_absent_when_no_session(self, prompt_env):
         from workspace.prompt_builder import build_system_prompt
