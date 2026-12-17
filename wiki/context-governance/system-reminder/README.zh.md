@@ -25,13 +25,14 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 
 ## 📋 已注册来源
 
-目录注册了十二个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
+目录注册了十三个来源（`agent/middlewares/reminder_catalog/sources.py::register_default_sources`）。它们都走同一通道（`CURRENT_TURN`），大部分带 `only_if_changed=True`——载荷与上次注入**逐字节相同**的来源**不会**重复注入，即使冷却已过。`current_time` 刻意关闭该开关（时钟必须前进），`memory_recall` 每次从当前请求重新推导命中。目录**每轮只解析一次，仅在首个模型调用**（最后一条消息是真实用户消息时）；已恢复的轮次若在其用户消息前已带提醒块，则跳过重复注入。
 
 | 来源（`source_id`） | 优先级 | 预算（字符） | 冷却 | Transient | 注入内容 |
 |---|---|---|---|---|
 | `skill_review_notice` | 95 | 800 | 0 —— 一次性 | Yes | 计划完成审查刚刚产出/更新的技能（仅下个用户轮次；提示 `skill_view` / `skill_manage`） |
 | `memory_recall` | 88 | 4 000 | 3 轮 | No | 与当前请求相关的语义记忆命中（仅开关开启时） |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 每轮 | No | 计划模式状态/指令（agent 是否处于计划模式） |
+| `background_tasks` | 85 | 1 000 | 0 —— 每轮 | No | 进行中的非 TaskFlow 后台工作：`PENDING`/`RUNNING` 子 agent 与仍在 `running` 的 shell（明确提示不要重复启动） |
 | `todo_block` | 80 | 1 500 | 0 —— 每轮 | No | agent 当前的 todo / 工作计划列表（仅在存在未完成 todo 时渲染） |
 | `taskflow_status` | 75 | 2 000 | 5 轮 | No | TaskFlow 看板状态（被引导的看板） |
 | `worktree_drift` | 78 | 1 500 | 5 轮 | No | 当 worktree 支撑的 agent 基线落后于最新快照时给出警告（异步 builder） |
@@ -41,6 +42,8 @@ todo 列表还多一道保险：`PlanContinuationEnforcer`（由 `TodoContinuati
 | `project_dir_notice` | 60 | 500 | 0 —— 每轮 | No | 工作目录通知 |
 | `lsp_diagnostics` | 84 | 3 000 | 0 —— 每轮 | Yes | 本轮编辑文件的语言服务诊断错误（每次生成只注入一次） |
 | `current_time` | 10 | 120 | 0 —— 每轮 | Yes | 本地时钟，英文格式：日期、星期、秒、UTC 偏移 |
+
+**后台任务跨压缩保留。** `background_tasks` 读取两个活跃注册表（子 agent 运行 + 后台 shell），而非提示词状态：`PENDING`/`RUNNING` 的运行或仍为 `running` 的 shell 会被列出（shell 命令截断为单行 120 字符），因此模型压缩后不会重复启动已有工作。旧提醒会被摘要过滤（`compress_exclude=True`）并从活跃状态重建；终态运行与已完成/被杀的 shell 保持静默。TaskFlow 绑定的工作已由 `taskflow_status` 覆盖。
 
 **如何理解频率。** `cooldown_turns = 0` 表示*每轮都符合条件*——只要内容自上次注入后发生了变化就重新注入；内容很少变化的来源（如 `project_instructions`）尽管每轮都符合条件，实际注入很少；而内容经常变化的来源（如 `todo_block`）多数轮次都会注入。`cooldown_turns = 5`（TaskFlow 看板、boulder）表示*至多每 5 轮一次*，且仅在内容也确有变化时；未变化的看板即便本可注入，也会静默 5 轮。节流状态只为**真正注入过**的来源推进，被抑制的来源不会"白白消耗"冷却。`current_time` 是例外：内容带秒且关闭 `only_if_changed`，所以每轮都会出现。
 

@@ -64,10 +64,15 @@ def test_tool_schema_estimation_grows_linearly():
     """The ring's tool estimate walks one serialized schema per tool."""
     serialized = json.dumps(_TOOL_SCHEMA)
 
+    # Catastrophe net only: the growth ratio above is the real regression guard.
+    # The large case measures ~760ms locally at ×10 growth (perfectly linear);
+    # a loaded shared CI runner can push that past 2.6s, so a 2s ceiling fired
+    # as a false positive. bench.py sizes this net an order of magnitude above
+    # the measured cost — hence 8s, still far below a 10x constant-factor blowup.
     scaled(
         "estimate_json_tokens (tool schemas)",
         lambda factor: estimate_json_tokens(serialized * (200 * factor)),
-        ceiling_seconds=2.0,
+        ceiling_seconds=8.0,
     )
 
 

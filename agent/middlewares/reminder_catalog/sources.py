@@ -296,6 +296,78 @@ def _skill_notice_builder(session_id: str, _state: Mapping[str, Any]) -> str | N
     )
 
 
+# ── background tasks ────────────────────────────────────────────────────────
+# Non-TaskFlow background work (a bare sessions_spawn or a backgrounded shell)
+# survives a compaction only as a live registry row. Without this source the
+# post-compaction model can no longer see the in-flight work and re-launches it.
+# TaskFlow-bound spawns are already covered by ``taskflow_status``; completed
+# results arrive as HumanMessage carriers and are kept by the summarizer, so
+# only RUNNING/PENDING rows need a reminder.
+
+
+def _running_background_tasks(session_id: str) -> list[str]:
+    """Render this session's live background work as reminder lines.
+
+    Both registries are process-local and fail-open: a read error is advisory
+    and must never break the reminder layer. The caller (catalog core) also
+    guards the builder, so returning None on error is enough.
+    """
+    from agent.tools.subagent.registry.queries import list_runs_for_requester
+    from agent.tools.subagent.spawn.privilege import resolve_caller_session_key
+    from agent.tools.subagent.types.registry import ExecutionStatus
+    from agent.tools.terminal.bg_registry import background_registry
+
+    lines: list[str] = []
+    # From the main agent's point of view the requester key is this session.
+    key = resolve_caller_session_key(session_id)
+    runs = [
+        run
+        for run in list_runs_for_requester(key)
+        if run.execution.status in (ExecutionStatus.RUNNING, ExecutionStatus.PENDING)
+    ]
+    for run in runs[:8]:
+        label = run.task_name or run.run_id
+        lines.append(
+            f'Background agent "{label}" ({run.run_id}) still running. '
+            "Do NOT spawn a duplicate; you will be notified on completion."
+        )
+    for task in background_registry.list_session(session_id):
+        if task.status != "running":
+            continue
+        # one line, sanitised like ZCode's oneLine: no embedded newlines.
+        command = (task.command or "")[:120].replace("\r", " ").replace("\n", " ")
+        lines.append(
+            f"Background shell {task.task_id} still running ({command}). "
+            f'Do not restart; use terminal_bg(action="kill", task_id="{task.task_id}") first.'
+        )
+    if len(lines) > 10:
+        lines = lines[:10] + [f"... and {len(lines) - 10} more"]
+    return lines
+
+
+def _background_tasks_builder(session_id: str, _state: Mapping[str, Any]) -> str | None:
+    try:
+        lines = _running_background_tasks(session_id)
+    except Exception:  # noqa: BLE001 - advisory view, never load-bearing
+        return None
+    return "\n".join(lines) if lines else None
+
+
+def _background_tasks_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    try:
+        from agent.tools.subagent.registry.queries import count_active_runs_for_session
+        from agent.tools.subagent.spawn.privilege import resolve_caller_session_key
+        from agent.tools.terminal.bg_registry import background_registry
+
+        key = resolve_caller_session_key(session_id)
+        return (
+            count_active_runs_for_session(key) > 0
+            or background_registry.running_count(session_id) > 0
+        )
+    except Exception:  # noqa: BLE001 - fail-open, same as the other live views
+        return True
+
+
 #: The board's normal throttle when nothing needs a model decision.
 _TASKFLOW_IDLE_COOLDOWN = 5
 
@@ -361,6 +433,22 @@ def register_default_sources() -> None:
             # _taskflow_cooldown); once work is in flight it returns to 5.
             cooldown_turns=_taskflow_cooldown,
             only_if_changed=True,
+        )
+    )
+    # Non-TaskFlow background work: only the live registries know it is still
+    # running, and a compaction wipes the old reminder. Above taskflow_status
+    # because a duplicate spawn is a wasted child, not just a stale board.
+    register(
+        ReminderSource(
+            source_id="background_tasks",
+            channel=ReminderChannel.CURRENT_TURN,
+            builder=_background_tasks_builder,
+            is_active=_background_tasks_active,
+            budget_chars=1000,
+            priority=85,
+            cooldown_turns=0,
+            only_if_changed=True,
+            compress_exclude=True,
         )
     )
     register(

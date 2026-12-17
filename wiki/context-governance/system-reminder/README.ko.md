@@ -25,13 +25,14 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 
 ## 📋 등록 소스
 
-카탈로그는 12개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
+카탈로그는 13개 소스를 등록합니다(`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). 모두 같은 채널(`CURRENT_TURN`)을 타며, 대부분이 `only_if_changed=True`를 가집니다——이전 주입과 **바이트 동일**한 페이로드는 쿨다운이 지났어도 재주입**되지 않습니다**. `current_time`은 의도적으로 이 기능을 쓰지 않고(시계는 계속 진행되어야 하기 때문), `memory_recall`은 현재 요청에서 히트를 매번 다시 도출합니다. 카탈로그는**턴당 1회만, 첫 모델 호출에서** 해결됩니다(마지막 메시지가 진짜 사용자 메시지일 때). 재개 턴이 사용자 메시지보다 앞에 이미 블록을 가지고 있으면 재주입을 건너뜁니다.
 
 | 소스(`source_id`) | 우선순위 | 예산(문자) | 쿨다운 | Transient | 주입 내용 |
 |---|---|---|---|---|
 | `skill_review_notice` | 95 | 800 | 0 —— 1회성 | Yes | 플랜 완료 리뷰가 방금 생성/갱신한 스킬(다음 사용자 턴에만, `skill_view` / `skill_manage` 안내) |
 | `memory_recall` | 88 | 4 000 | 3 턴 | No | 현재 요청과 관련된 의미 기억 히트(스위치가 켜져 있을 때만) |
 | `plan_mode_block` | 85 | 2 000 | 0 —— 매 턴 | No | 플랜 모드 상태 / 지시(에이전트가 플랜 모드 중인지) |
+| `background_tasks` | 85 | 1 000 | 0 —— 매 턴 | No | 진행 중인 비-TaskFlow 백그라운드 작업: `PENDING`/`RUNNING` 서브 에이전트와 여전히 `running`인 셸(중복 실행하지 말라고 명시적으로 안내) |
 | `todo_block` | 80 | 1 500 | 0 —— 매 턴 | No | 에이전트의 현재 todo / 작업 플랜 목록(미완료 todo가 있을 때만 렌더링) |
 | `taskflow_status` | 75 | 2 000 | 5 턴 | No | TaskFlow 보드 상태(스티어된 보드) |
 | `worktree_drift` | 78 | 1 500 | 5 턴 | No | worktree에서 실행 중인 에이전트의 기준이 최신 스냅샷보다 뒤처졌을 때 경고(비동기 builder) |
@@ -41,6 +42,8 @@ todo 목록에는 보호가 하나 더 있습니다: `PlanContinuationEnforcer`(
 | `project_dir_notice` | 60 | 500 | 0 —— 매 턴 | No | 작업 디렉터리 알림 |
 | `lsp_diagnostics` | 84 | 3 000 | 0 —— 매 턴 | Yes | 이 세션에서 편집한 파일의 언어 서버 진단 오류(생성마다 한 번만) |
 | `current_time` | 10 | 120 | 0 —— 매 턴 | Yes | 로컬 시계(영어, 날짜·요일·초·UTC 오프셋) |
+
+**백그라운드 작업은 압축을 넘어 유지됩니다.** `background_tasks`는 프롬프트 상태가 아니라 두 개의 라이브 레지스트리(서브 에이전트 실행 + 백그라운드 셸)를 읽습니다. `PENDING`/`RUNNING` 실행이나 여전히 `running`인 셸이 나열되고(셸 명령은 120자 한 줄로 잘림) 압축 후 모델이 이미 시작한 작업을 다시 실행하지 않습니다. 오래된 리마인더는 요약에서 제외되고(`compress_exclude=True`) 라이브 상태에서 재구성됩니다. 종료된 실행과 완료/종료된 셸은 표시되지 않습니다. TaskFlow에 묶인 작업은 `taskflow_status`가 이미 다룹니다.
 
 **빈도 읽는 법.** `cooldown_turns = 0`은*매 턴 대상*——이전 주입 이후 내용이 변하면 재주입됩니다; 내용이 거의 변하지 않는 소스(`project_instructions` 등)는 매 턴 대상이어도 주입은 드물고, 자주 변하는 소스(`todo_block` 등)는 대부분의 턴에 주입됩니다. `cooldown_turns = 5`(TaskFlow 보드, boulder)는*최대 5 턴에 1회*, 그리고 내용도 변했을 때만. 변하지 않은 보드는 대상이어도 5 턴 동안 조용합니다. 스로틀 관리 상태는 실제로 주입된 소스만 진행되며, 억제된 소스는 쿨다운을「헛으로 소비」하지 않습니다. `current_time`은 예외입니다: 내용에 초가 포함되고 `only_if_changed`가 꺼져 있어 매 턴 나타납니다.
 

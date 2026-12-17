@@ -7,7 +7,7 @@
     },
     "estimate_json_tokens (tool schemas)": {
       "max_factor": 30.0,
-      "ceiling_seconds": 2.0
+      "ceiling_seconds": 8.0
     },
     "split_into_turns": {
       "max_factor": 30.0,

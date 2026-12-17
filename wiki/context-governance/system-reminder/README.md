@@ -25,13 +25,14 @@ The todo list has one extra guard: `PlanContinuationEnforcer` (renamed from `Tod
 
 ## 📋 Registered Sources
 
-The catalogue registers twelve sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
+The catalogue registers thirteen sources (`agent/middlewares/reminder_catalog/sources.py::register_default_sources`). All ride the same channel (`CURRENT_TURN`); most carry `only_if_changed=True` — a source whose payload is byte-identical to its last injection is **not** re-injected, even when its cooldown has elapsed. `current_time` deliberately does not (the clock must advance every turn), and `memory_recall` re-derives its hits from the current request. The catalogue resolves **once per turn, on the first model call only** (when the last message is a genuine user message); a resumed turn that already carries the block before its user message skips re-injection.
 
 | Source (`source_id`) | Priority | Budget (chars) | Cooldown | Transient | Injects |
 |---|---|---|---|---|---|
 | `skill_review_notice` | 95 | 800 | 0 — one-shot | Yes | A skill the plan-completion review just produced or updated (next user turn only; points at `skill_view` / `skill_manage`) |
 | `memory_recall` | 88 | 4 000 | 3 turns | No | Semantic memory hits relevant to the current request (only while the switch is on) |
 | `plan_mode_block` | 85 | 2 000 | 0 — every turn | No | Plan-mode status / directive (whether the agent is in plan mode) |
+| `background_tasks` | 85 | 1 000 | 0 — every turn | No | In-flight non-TaskFlow background work: `PENDING`/`RUNNING` subagent runs and still-`running` shells (explicitly tells the agent not to spawn a duplicate) |
 | `todo_block` | 80 | 1 500 | 0 — every turn | No | The agent's current todo / working plan list (rendered only while a todo is unfinished) |
 | `taskflow_status` | 75 | 2 000 | 5 turns | No | TaskFlow board state (steered board) |
 | `worktree_drift` | 78 | 1 500 | 5 turns | No | Warn a worktree-backed agent when its base is behind the latest snapshot (async builder) |
@@ -41,6 +42,8 @@ The catalogue registers twelve sources (`agent/middlewares/reminder_catalog/sour
 | `project_dir_notice` | 60 | 500 | 0 — every turn | No | Working directory notice |
 | `lsp_diagnostics` | 84 | 3 000 | 0 — every turn | Yes | Language-server errors on files edited this session (one-shot per generation) |
 | `current_time` | 10 | 120 | 0 — every turn | Yes | Local wall clock in English: date, weekday, seconds, UTC offset |
+
+**Background tasks survive compaction.** `background_tasks` reads the two live registries (subagent runs + backgrounded shells), not prompt state: a `PENDING`/`RUNNING` run or a still-`running` shell is named (shell commands are cut to one 120-char line), so the model does not re-launch work it already started after a compaction. The old reminder is dropped from the summary (`compress_exclude=True`) and rebuilt from live state; terminal runs and completed/killed shells are silent. TaskFlow-bound work is already covered by `taskflow_status`.
 
 **How to read the frequency.** `cooldown_turns = 0` means *eligible every turn* — the source re-injects whenever its content changed since the last injection; a source whose content rarely changes (like `project_instructions`) injects rarely despite being eligible every turn, while one that changes often (like `todo_block`) injects most turns. `current_time` is the exception: its content carries seconds and `only_if_changed` is off, so it is present every turn. `cooldown_turns = 5` (TaskFlow board, boulder) means *at most once every 5 turns*, and only then if the content also moved; a board that did not change is silent for 5 turns even if it would otherwise be eligible. The throttle bookkeeping advances only for sources actually injected, so a suppressed source does not "consume" its cooldown.
 
