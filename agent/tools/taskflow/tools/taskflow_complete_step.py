@@ -31,7 +31,7 @@ from langchain_core.tools import tool
 from loguru import logger
 
 from agent.tools.pub_base import SessionId
-from agent.tools.subagent.swarm.collector import validate_structured_output
+from agent.tools.subagent.structured_output import validate_structured_output
 from ..config import StepOutcome, StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..step_state import set_step_status

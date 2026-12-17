@@ -7,10 +7,9 @@ Pipeline overview:
     4. Origin routing
     5. Attachment materialization
     6. Registry registration (with terminal-gen tracking for orphan detection)
-    7. Swarm group reservation (if applicable)
-    8. System prompt & context assembly
-    9. Background task launch via ``_execute_subagent_with_lane`` (SUBAGENT lane queue)
-   10. Hook dispatch (spawned / progress / ended)
+    7. System prompt & context assembly
+    8. Background task launch via ``_execute_subagent_with_lane`` (SUBAGENT lane queue)
+    9. Hook dispatch (spawned / progress / ended)
 
 This module is the STABLE FACADE: it keeps :func:`spawn_subagent_direct` /
 :func:`_spawn_subagent` and re-exports the pieces the split moved out (see
@@ -75,7 +74,7 @@ from .runtime_isolation import (
 )
 from .origin_routing import resolve_requester_origin_for_child
 from .gateway_dispatch import resolve_least_privilege_scopes
-from ..swarm.collector import reserve_swarm_run, build_structured_output_prompt
+from ..structured_output import build_structured_output_prompt
 from ..hooks.progress import fire_spawned_hook
 from .handoff import (
     _HANDOFF_FIELDS as _HANDOFF_FIELDS,
@@ -366,42 +365,6 @@ def _assemble_child_prompts(
     return system_prompt, user_message
 
 
-async def _reserve_swarm_group(
-    run: SubagentRunRecord,
-    swarm_group_id: str | None,
-    *,
-    task: str,
-    requester_session_key: str,
-    normalized_task_name: str | None,
-    launch_fingerprint: str | None,
-) -> SubagentRunRecord:
-    """Phase 9: reserve this run inside its swarm group (if any)."""
-    if not swarm_group_id:
-        return run
-    from ..swarm.collector import configure_swarm_group, get_group_config
-
-    group_cfg = get_group_config(swarm_group_id)
-    if group_cfg is None:
-        # First run in this group — create the group config on the fly
-        from ..types.swarm import SwarmGroupConfig
-
-        configure_swarm_group(SwarmGroupConfig(group_id=swarm_group_id))
-
-    swarm_run = await reserve_swarm_run(
-        swarm_group_id,
-        task,
-        requester_session_key,
-        task_name=normalized_task_name,
-        launch_fingerprint=launch_fingerprint,
-    )
-    if swarm_run is None:
-        return run
-    from ..registry.memory import get as get_run, update as update_run
-
-    update_run(run.run_id, swarm_group_id=swarm_group_id, swarm_run_state=swarm_run.swarm_run_state)
-    return get_run(run.run_id) or run  # refresh after in-place update
-
-
 def _stamp_taskflow_context(
     child_session_key: str, flow_id: str | None, step_id: str | None
 ) -> None:
@@ -654,10 +617,8 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     completion_owner_key = request.completion_owner_key
     expects_completion_message = request.expects_completion_message
     run_timeout_seconds = request.run_timeout_seconds
-    swarm_group_id = request.swarm_group_id
     output_schema = request.output_schema
     model = request.model
-    launch_fingerprint = request.launch_fingerprint
     goal_max_turns = request.goal_max_turns
     functional_role_hint = request.functional_role_hint
     extra_tools = request.extra_tools
@@ -921,16 +882,6 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     from ..registry.terminal_gen import get_terminal_gen_tracker
 
     get_terminal_gen_tracker().register_expected(run.run_id, run.generation)
-
-    # --- Phase 9: Swarm group reservation (optional) ---
-    run = await _reserve_swarm_group(
-        run,
-        swarm_group_id,
-        task=task,
-        requester_session_key=requester_session_key,
-        normalized_task_name=normalized_task_name,
-        launch_fingerprint=launch_fingerprint,
-    )
 
     if child_origin.channel or child_origin.account_id:
         from ..registry.memory import update as update_run

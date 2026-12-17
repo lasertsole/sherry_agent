@@ -28,8 +28,6 @@ export function toCachedSubagentRun(run: SubagentRun): CachedSubagentRun {
     role: run.role ?? null,
     control_scope: run.control_scope ?? null,
     generation: run.generation ?? null,
-    swarm_group_id: run.swarm_group_id ?? null,
-    swarm_run_state: run.swarm_run_state ?? null,
     ended_reason: run.ended_reason ?? null,
     pause_reason: run.pause_reason ?? null,
     execution: run.execution
@@ -76,8 +74,6 @@ export function toSubagentRun(c: CachedSubagentRun): SubagentRun {
     role: c.role ?? undefined,
     control_scope: c.control_scope ?? undefined,
     generation: c.generation ?? undefined,
-    swarm_group_id: c.swarm_group_id ?? undefined,
-    swarm_run_state: c.swarm_run_state ?? undefined,
     ended_reason: c.ended_reason ?? undefined,
     pause_reason: c.pause_reason ?? undefined,
     execution: {

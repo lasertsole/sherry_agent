@@ -117,7 +117,7 @@ class TestResponseFormat:
         # The system prompt keeps its schema guidance: it is the fallback for a
         # provider that resolves AutoStrategy to a structured-output TOOL (which
         # the model is not obliged to call).
-        from agent.tools.subagent.swarm.collector import build_structured_output_prompt
+        from agent.tools.subagent.structured_output import build_structured_output_prompt
 
         prompt = f"child\n\n{build_structured_output_prompt(_SCHEMA)}"
         _build(system_prompt=prompt, output_schema=_SCHEMA)

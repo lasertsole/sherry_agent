@@ -200,8 +200,6 @@ export interface CachedSubagentRun {
   role: string | null;
   control_scope: string | null;
   generation: number | null;
-  swarm_group_id: string | null;
-  swarm_run_state: string | null;
   ended_reason: string | null;
   pause_reason: string | null;
   execution: {

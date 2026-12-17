@@ -1088,7 +1088,7 @@ async def _execute_subagent_scoped(
         # LangChain rung keeps the legacy warn-only behaviour because the
         # framework already enforced it.
         if output_schema and result_text:
-            from ..swarm.collector import validate_structured_output
+            from ..structured_output import validate_structured_output
 
             valid, err = validate_structured_output(result_text, output_schema)
             if not valid:

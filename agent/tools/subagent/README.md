@@ -39,7 +39,7 @@
 
 ---
 
-> A Python implementation of a multi-level subagent system: the main agent decomposes complex tasks into parallel subtasks, dispatches them to independent child agents, and reliably delivers results back through an announce pipeline. Includes a SQLite-backed run registry, a sweeper with orphan recovery, swarm batch mode, and hierarchical depth/role control. All facts in this document are verified against the code in this directory.
+> A Python implementation of a multi-level subagent system: the main agent decomposes complex tasks into parallel subtasks, dispatches them to independent child agents, and reliably delivers results back through an announce pipeline. Includes a SQLite-backed run registry, a sweeper with orphan recovery, and hierarchical depth/role control. All facts in this document are verified against the code in this directory.
 
 ---
 
@@ -105,9 +105,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │   delivery=PENDING) into memory dict + SQLite (upsert_run_sync)
   │     └── TerminalGenerationTracker.register_expected(run_id, generation)
   │
-  ├── 7. Swarm Group Reservation (if applicable): reserve_swarm_run()
-  │
-  ├── 8. Prompt & Context Assembly
+  ├── 7. Prompt & Context Assembly
   │     ├── build_subagent_system_prompt(): Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning (orchestrator
   │     │   only) / Session Context
@@ -205,7 +203,7 @@ The Registry is the state hub of the entire system, managing the lifecycle of al
 |----------|-------|-------------|
 | **Identity** | `run_id` | UUID, unique identifier |
 | | `task_run_id` | Stable ID across steer/restart |
-| | `child_session_key` | `agent:{agentId}:subagent:{uuid}` (swarm: `agent:{agentId}:swarm:{group}:{uuid}`) |
+| | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | Parent session key |
 | **Spawn Params** | `depth` / `role` | Nesting depth; MAIN / ORCHESTRATOR / LEAF |
 | | `functional_role` | Functional role (GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN); defaults to GENERAL |
@@ -220,7 +218,6 @@ The Registry is the state hub of the entire system, managing the lifecycle of al
 | | `execution.outcome` | OK / ERROR / TIMEOUT / KILLED / UNKNOWN |
 | **Delivery** | `delivery.status` | PENDING → IN_PROGRESS → DELIVERED |
 | | `delivery.attempt_count` | Delivery retry count |
-| **Swarm** | `swarm_group_id` / `swarm_run_state` | RESERVED / ACTIVE / COMPLETED / FAILED |
 | **Recovery** | `kill_reconciliation` | Execution/delivery snapshot for kill arbitration |
 | | `aborted_last_run` / `recovery_attempts_persisted` | Orphan recovery bookkeeping |
 | | `suppress_announce_reason` | Announce suppression (e.g. `steer-restart`) |
@@ -365,43 +362,6 @@ The completion carrier `HumanMessage` built by `announce/completion_message.py` 
 
 Subagent conversations themselves are **not** written to MesMemory — only the completion carrier above is: each child keeps its own checkpointer keyed by `agent:{agent_id}:subagent:{uuid}`, and its run records live in `subagent_registry.db` (see the [Context Engine README](../../../context_engine/README.md)).
 
-### 5.1 Swarm/Collect Mode
-
-The Swarm system enables concurrent batch execution of sub-tasks with FIFO scheduling and concurrency control:
-
-```
-configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=3))
-  │
-  ├── reserve_swarm_run(group_id, task, requester, launch_fingerprint=None)
-  │     ├── fingerprint provided → composite key {group_id}:{fingerprint}
-  │     │   checked for an idempotent hit (returns the existing run)
-  │     ├── child_session_key = agent:{agent_id}:swarm:{group_id}:{uuid}
-  │     └── new run → register_run() + state=RESERVED + FIFO enqueue
-  │
-  ├── activate_swarm_run(run_id)
-  │     └── Dequeue + state=ACTIVE (respect max_concurrent);
-  │         on start-hook failure → state=FAILED + activate next
-  │
-  ├── complete_swarm_run(run_id, outcome)
-  │     └── outcome ok → COMPLETED, else FAILED + _pump_lane() next
-  │
-  └── _pump_lane(group_id)
-        └── While active < max_concurrent: dequeue FIFO head → activate
-
-build_structured_output_prompt(output_schema)
-  └── JSON schema prompt suffix appended to the system prompt
-
-validate_structured_output(result_text, output_schema)
-  ├── Parse result_text as JSON
-  └── Recursively validate a JSON-Schema subset: object (required /
-      properties / additionalProperties=false / patternProperties),
-      array (items), string / number / integer / boolean
-
-SwarmGroupConfig fields: group_id, max_children_per_group (5),
-  max_total_per_group (0 = unlimited), max_concurrent (3),
-  output_schema, fifo_queue (True)
-```
-
 ### 5.2 Delivery Dual-Path Routing
 
 Announce delivery routes based on requester type:
@@ -438,7 +398,6 @@ complete_subagent_run(run_id, outcome, result_text, expected_generation)
   │
   └── _start_announce_cleanup_flow()
         ├── run_subagent_announce_flow() if completion message expected
-        ├── complete_swarm_run() if swarm participant
         ├── SettleWakeBatch: IDLE → COMPLETING → SETTLED → DONE
         └── resolve_deferred_cleanup_decision() → cleanup now or defer
             (retry 5 s → 10 s while descendants active)
@@ -691,7 +650,7 @@ Only the controller session can kill (`can_control_run`). Kill reconciliation ar
 | `new_task` | str\|None | None | Replacement task |
 | `new_instructions` | str\|None | None | Additional instructions to inject |
 
-Cancels the current execution and restarts the child with a `[STEER]` message. The run increments `generation`, transitions via `pause_reason="steer"`, suppresses announce for the superseded generation (`suppress_announce_reason="steer-restart"`), and preserves the previous output as `[FROZEN FALLBACK from previous generation]` context. Rate-limited by `steer_rate_limit_ms` (2000); self-steer and swarm runs are rejected.
+Cancels the current execution and restarts the child with a `[STEER]` message. The run increments `generation`, transitions via `pause_reason="steer"`, suppresses announce for the superseded generation (`suppress_announce_reason="steer-restart"`), and preserves the previous output as `[FROZEN FALLBACK from previous generation]` context. Rate-limited by `steer_rate_limit_ms` (2000); self-steer is rejected.
 
 #### agents_list — Available Agent List
 
@@ -811,7 +770,6 @@ Every module in the package and its responsibility (verified against the code in
 agent/tools/subagent/
 ├── types/                     Data models & enums
 │   ├── registry.py            SubagentRunRecord + sub-state models (incl. completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version)
-│   ├── swarm.py               SwarmMode, SwarmRunState, SwarmGroupConfig
 │   ├── lifecycle.py           Lifecycle event enums (LifecycleEndedReason, LifecycleEndedOutcome)
 │   ├── delivery.py            Delivery context
 │   └── capability.py          Role enums (main/orchestrator/leaf)
@@ -838,10 +796,6 @@ agent/tools/subagent/
 │   ├── pending_injections.py  Durable pending-injection queue: crash-safe SQLite store behind both completion-injection delivery paths (busy steering / idle auto-turn)
 │   ├── session_keys.py        Session-key normalization between the announce side and the registry side
 │   └── session_state.py       Read-only busy/idle detection for a parent (main) agent session
-│
-├── swarm/                     Swarm/Collect scheduling
-│   ├── collector.py           reserve/activate/complete + list/count + outputSchema + validate_structured_output (nested/array/patternProps/additionalProps) + idempotent launch (launch_fingerprint) + pumpLane slot activation
-│   └── fifo.py                SwarmFifoQueue FIFO queue (incl. peek)
 │
 ├── spawn/                     Spawn pipeline
 │   ├── core.py                spawn_subagent_direct() main entry + SpawnResult
@@ -932,8 +886,6 @@ registry/generation.py ← registry/terminal_gen.py ← registry/lifecycle.py
 registry/settle_wake.py  registry/work_admission.py    registry/sweeper.py
                                                          ↑
                                                     registry/memory.py + registry/queries.py
-
-swarm/fifo.py ← swarm/collector.py ← types/swarm.py
 
 capabilities/core.py ← types/
   ↑

@@ -59,10 +59,6 @@ async def steer_subagent_run(
         )
         return None
 
-    if run.swarm_group_id:
-        logger.warning("steer_subagent_run: cannot steer collector run {}", run_id)
-        return None
-
     if caller_session_key:
         allowed, reason = can_control_run(run, caller_session_key)
         if not allowed:

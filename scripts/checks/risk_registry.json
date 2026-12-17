@@ -42,7 +42,7 @@
       "evidence": {
         "perf": ["list_descendant_runs"],
         "recovery": ["backend.process.kill9_mid_turn_resume"],
-        "fsm": ["SwarmRunState", "ExecutionStatus", "DeliveryStatus", "SettleWakeState"]
+        "fsm": ["ExecutionStatus", "DeliveryStatus", "SettleWakeState"]
       }
     },
     "agent/tools/taskflow": {

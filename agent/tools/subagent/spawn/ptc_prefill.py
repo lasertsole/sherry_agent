@@ -181,7 +181,7 @@ async def _try_ptc_prefill(
     )
     schema_miss = False
     if success and output_schema:
-        from ..swarm.collector import validate_structured_output
+        from ..structured_output import validate_structured_output
 
         try:
             valid, error = validate_structured_output(

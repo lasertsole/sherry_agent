@@ -1,7 +1,7 @@
 """Integration tests for robustness-plan-v3 features across phases.
 
 Tests end-to-end flows that span multiple modules:
-- Swarm collect → spawn → complete → announce
+- Structured-output prompt/validation across spawn and TaskFlow
 - Kill arbitration → lifecycle → announce suppression
 - Terminal generation guard → lifecycle → settle-wake
 - Delivery dual-path routing
@@ -11,7 +11,6 @@ Tests end-to-end flows that span multiple modules:
 
 import pytest
 
-from agent.tools.subagent.types.swarm import SwarmGroupConfig, SwarmRunState
 from agent.tools.subagent.types.registry import (
     SubagentRunRecord,
     ExecutionState,
@@ -28,13 +27,7 @@ from agent.tools.subagent.registry.memory import set_run, clear
 from agent.tools.subagent.registry.terminal_gen import TerminalGenerationTracker
 from agent.tools.subagent.registry.settle_wake import RequesterSettleWakeBatch, SettleWakeState
 from agent.tools.subagent.registry.work_admission import set_draining, _root_work_tasks
-from agent.tools.subagent.swarm.collector import (
-    configure_swarm_group,
-    reserve_swarm_run,
-    activate_swarm_run,
-    complete_swarm_run,
-    build_structured_output_prompt,
-)
+from agent.tools.subagent.structured_output import build_structured_output_prompt
 from agent.tools.subagent.spawn.runtime_isolation import (
     resolve_runtime_isolation,
     validate_runtime_isolation,
@@ -63,12 +56,6 @@ pytestmark = [pytest.mark.unit]
 @pytest.fixture(autouse=True)
 def _clean():
     clear()
-    from agent.tools.subagent.swarm import collector as _collector
-
-    _collector._group_configs.clear()
-    from agent.tools.subagent.swarm.fifo import get_fifo
-
-    get_fifo()._queues.clear()
     set_draining(False)
     _root_work_tasks.clear()
     from agent.tools.subagent.hooks import progress as _progress
@@ -78,8 +65,6 @@ def _clean():
     _progress._ended_hooks.clear()
     yield
     clear()
-    _collector._group_configs.clear()
-    get_fifo()._queues.clear()
     set_draining(False)
     for t in list(_root_work_tasks):
         if not t.done():
@@ -90,48 +75,10 @@ def _clean():
     _progress._ended_hooks.clear()
 
 
-class TestSwarmCollectFullFlow:
-    """Phase 1: Full swarm collect → activate → complete flow."""
+class TestStructuredOutputIntegration:
+    """Structured-output helpers survive the swarm removal (pure utilities)."""
 
-    @pytest.mark.asyncio
-    async def test_swarm_lifecycle(self):
-        configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=2))
-        run1 = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
-        assert run1 is not None
-        assert run1.swarm_run_state == SwarmRunState.RESERVED.value
-
-        activated = await activate_swarm_run(run1.run_id)
-        assert activated is not None
-        assert activated.swarm_run_state == SwarmRunState.ACTIVE.value
-
-        completed = await complete_swarm_run(
-            run1.run_id, RunOutcome(status=RunOutcomeStatus.OK), "done"
-        )
-        assert completed is not None
-        assert completed.swarm_run_state == SwarmRunState.COMPLETED.value
-
-    @pytest.mark.asyncio
-    async def test_swarm_fifo_scheduling(self):
-        configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=1))
-        run1 = await reserve_swarm_run("g1", "task1", "agent:main:session:p1")
-        assert run1 is not None
-        run2 = await reserve_swarm_run("g1", "task2", "agent:main:session:p1")
-        assert run2 is not None
-
-        await activate_swarm_run(run1.run_id)
-        r2 = await activate_swarm_run(run2.run_id)
-        assert r2 is not None
-        assert r2.swarm_run_state == SwarmRunState.RESERVED.value
-
-        await complete_swarm_run(run1.run_id, RunOutcome(status=RunOutcomeStatus.OK))
-        from agent.tools.subagent.registry import get_run
-
-        r2_after = get_run(run2.run_id)
-        assert r2_after is not None
-        assert r2_after.swarm_run_state == SwarmRunState.ACTIVE.value
-
-    @pytest.mark.asyncio
-    async def test_structured_output_prompt_integration(self):
+    def test_structured_output_prompt_integration(self):
         schema = {"type": "object", "properties": {"result": {"type": "string"}}}
         prompt = build_structured_output_prompt(schema)
         assert "JSON schema" in prompt
@@ -452,20 +399,8 @@ class TestProgressHooksFullLifecycle:
         assert "ok" in events
 
 
-class TestSwarmRecordFields:
-    """Verify all new SubagentRunRecord fields from v3 plan."""
-
-    def test_swarm_fields(self):
-        run = SubagentRunRecord(
-            run_id="r1",
-            child_session_key="child",
-            requester_session_key="parent",
-            task="test",
-            swarm_group_id="g1",
-            swarm_run_state=SwarmRunState.ACTIVE.value,
-        )
-        assert run.swarm_group_id == "g1"
-        assert run.swarm_run_state == "active"
+class TestRunRecordFields:
+    """Verify the SubagentRunRecord fields from v3 plan."""
 
     def test_suppress_completion_delivery_field(self):
         run = SubagentRunRecord(

@@ -55,7 +55,7 @@ def _leaf_model(step: dict[str, Any], *, structured: bool):
 
 
 def _system_prompt(step: dict[str, Any]) -> str:
-    from agent.tools.subagent.swarm.collector import build_structured_output_prompt
+    from agent.tools.subagent.structured_output import build_structured_output_prompt
 
     role_def = load_role_definition(_role(step))
     parts = [

@@ -33,8 +33,6 @@ export interface SubagentRun {
   role?: string;
   control_scope?: string;
   generation?: number;
-  swarm_group_id?: string | null;
-  swarm_run_state?: string | null;
   ended_reason?: string | null;
   pause_reason?: string | null;
   execution: {

@@ -26,7 +26,7 @@
 
 ---
 
-> Python으로 구현된 다계층 하위 에이전트 시스템입니다. 메인 에이전트가 복잡한 작업을 병렬 하위 작업으로 분해하고, 독립적인 자식 에이전트에 실행을 위임하며, Announce 파이프라인을 통해 결과를 부모에게 안정적으로 반환합니다. SQLite 영속화 런 레지스트리, 고아 복구(orphan recovery)가 포함된 Sweeper, Swarm 배치 모드, 계층화된 Depth/Role 권한 제어를 갖추고 있습니다. 이 문서의 모든 내용은 이 디렉터리의 코드와 대조하여 검증되었습니다.
+> Python으로 구현된 다계층 하위 에이전트 시스템입니다. 메인 에이전트가 복잡한 작업을 병렬 하위 작업으로 분해하고, 독립적인 자식 에이전트에 실행을 위임하며, Announce 파이프라인을 통해 결과를 부모에게 안정적으로 반환합니다. SQLite 영속화 런 레지스트리, 고아 복구(orphan recovery)가 포함된 Sweeper, 계층화된 Depth/Role 권한 제어를 갖추고 있습니다. 이 문서의 모든 내용은 이 디렉터리의 코드와 대조하여 검증되었습니다.
 
 ---
 
@@ -94,9 +94,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │   delivery=PENDING)를 메모리 dict + SQLite에 기록 (upsert_run_sync)
   │     └── TerminalGenerationTracker.register_expected(run_id, generation)
   │
-  ├── 7. Swarm 그룹 예약 (해당 시): reserve_swarm_run()
-  │
-  ├── 8. 프롬프트 및 컨텍스트 조립 (Prompt & Context Assembly)
+  ├── 7. 프롬프트 및 컨텍스트 조립 (Prompt & Context Assembly)
   │     ├── build_subagent_system_prompt(): Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning(오케스트레이터
   │     │   전용) / Session Context
@@ -106,7 +104,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     └── build_subagent_initial_user_message(): [Subagent Context] /
   │         [Subagent Task] / [Subagent Additional Context] 봉투
   │
-  ├── 9. 비동기 디스패치: asyncio.create_task(_execute_subagent_with_lane(...))
+  ├── 8. 비동기 디스패치: asyncio.create_task(_execute_subagent_with_lane(...))
   │     └── SUBAGENT lane slot을 기다린 뒤 slot 안에서 PENDING → RUNNING으로
   │         승격(started_at 기록)하고 _execute_subagent()에 위임
   │
@@ -191,7 +189,7 @@ Registry는 시스템 전체의 상태 허브로, 모든 자식 에이전트 런
 |------|------|------|
 | **식별** | `run_id` | UUID, 고유 식별자 |
 | | `task_run_id` | steer/재시작을 넘어 안정적인 ID |
-| | `child_session_key` | `agent:{agentId}:subagent:{uuid}` (swarm: `agent:{agentId}:swarm:{group}:{uuid}`) |
+| | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | 부모 세션 키 |
 | **Spawn 파라미터** | `depth` / `role` | 중첩 깊이. MAIN / ORCHESTRATOR / LEAF |
 | | `functional_role` | 기능 역할(GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN); 기본 GENERAL |
@@ -206,7 +204,6 @@ Registry는 시스템 전체의 상태 허브로, 모든 자식 에이전트 런
 | | `execution.outcome` | OK / ERROR / TIMEOUT / KILLED / UNKNOWN |
 | **전달** | `delivery.status` | PENDING → IN_PROGRESS → DELIVERED |
 | | `delivery.attempt_count` | 전달 재시도 횟수 |
-| **Swarm** | `swarm_group_id` / `swarm_run_state` | RESERVED / ACTIVE / COMPLETED / FAILED |
 | **복구** | `kill_reconciliation` | kill 중재용 실행/전달 스냅샷 |
 | | `aborted_last_run` / `recovery_attempts_persisted` | 고아 복구 기록 |
 | | `suppress_announce_reason` | Announce 억제 사유 (예: `steer-restart`) |
@@ -346,44 +343,7 @@ Please review the sub-agent execution results above. Provide further instruction
 
 서브에이전트 대화 자체는 MesMemory에 **기록되지 않습니다** — 위의 완료 캐리어만 예외입니다. 각 자식 에이전트는 `agent:{agent_id}:subagent:{uuid}`를 키로 하는 자체 checkpointer를 가지며, run 레코드는 `subagent_registry.db`에 저장됩니다([컨텍스트 엔진 README](../../../context_engine/README.ko.md) 참조).
 
-### 5.1 Swarm/Collect 모드
-
-Swarm 시스템은 FIFO 스케줄링과 동시성 제어를 갖춘 하위 작업의 일괄 병렬 실행을 지원합니다.
-
-```
-configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=3))
-  │
-  ├── reserve_swarm_run(group_id, task, requester, launch_fingerprint=None)
-  │     ├── fingerprint 제공 시 → 복합 키 {group_id}:{fingerprint}로
-  │     │   멱등 히트 확인 (히트 시 기존 run 반환)
-  │     ├── child_session_key = agent:{agent_id}:swarm:{group_id}:{uuid}
-  │     └── 신규 run → register_run() + state=RESERVED + FIFO 인큐
-  │
-  ├── activate_swarm_run(run_id)
-  │     └── 디큐 + state=ACTIVE (max_concurrent 준수).
-  │         start-hook 실패 → state=FAILED + 다음 항목 활성화
-  │
-  ├── complete_swarm_run(run_id, outcome)
-  │     └── outcome ok → COMPLETED, 아니면 FAILED + _pump_lane()로 다음 진행
-  │
-  └── _pump_lane(group_id)
-        └── 활성 수 < max_concurrent인 동안: FIFO 선두 디큐 → 활성화
-
-build_structured_output_prompt(output_schema)
-  └── JSON 스키마 프롬프트 접미사를 시스템 프롬프트에 추가
-
-validate_structured_output(result_text, output_schema)
-  ├── result_text를 JSON으로 파싱
-  └── JSON-Schema 부분집합을 재귀적으로 검증: object (required /
-      properties / additionalProperties=false / patternProperties),
-      array (items), string / number / integer / boolean
-
-SwarmGroupConfig 필드: group_id, max_children_per_group(5),
-  max_total_per_group(0 = 무제한), max_concurrent(3),
-  output_schema, fifo_queue(True)
-```
-
-### 5.2 전달 듀얼 패스 라우팅
+### 5.2### 5.2 전달 듀얼 패스 라우팅
 
 Announce 전달은 요청자 유형에 따라 경로가 갈립니다.
 
@@ -419,7 +379,6 @@ complete_subagent_run(run_id, outcome, result_text, expected_generation)
   │
   └── _start_announce_cleanup_flow()
         ├── 완료 메시지가 필요하면 run_subagent_announce_flow()
-        ├── swarm 참여자는 complete_swarm_run()
         ├── SettleWakeBatch: IDLE → COMPLETING → SETTLED → DONE
         └── resolve_deferred_cleanup_decision() → 즉시 정리 또는 연기
             (자손이 활성인 동안 5초 → 10초 재시도)
@@ -672,7 +631,7 @@ controller 세션만 kill 가능(`can_control_run`). Kill reconciliation은 동�
 | `new_task` | str\|None | None | 교체할 작업 |
 | `new_instructions` | str\|None | None | 주입할 추가 지시 |
 
-현재 실행을 취소하고 `[STEER]` 메시지를 첨부해 자식을 재시작합니다. run의 `generation`을 증가시키고, `pause_reason="steer"`로 전이하며, 대체된 generation의 통지를 억제(`suppress_announce_reason="steer-restart"`)하고, 이전 세대 출력을 `[FROZEN FALLBACK from previous generation]` 컨텍스트로 보존합니다. `steer_rate_limit_ms`(2000)로 레이트 리밋. 자기 자신에 대한 steer와 swarm run은 거부됩니다.
+현재 실행을 취소하고 `[STEER]` 메시지를 첨부해 자식을 재시작합니다. run의 `generation`을 증가시키고, `pause_reason="steer"`로 전이하며, 대체된 generation의 통지를 억제(`suppress_announce_reason="steer-restart"`)하고, 이전 세대 출력을 `[FROZEN FALLBACK from previous generation]` 컨텍스트로 보존합니다. `steer_rate_limit_ms`(2000)로 레이트 리밋. 자기 자신에 대한 steer는 거부됩니다.
 
 #### agents_list — 사용 가능 에이전트 목록
 
@@ -784,7 +743,6 @@ Progress 훅(hooks/progress.py): spawned(자식 등록), progress(실행 중), e
 agent/tools/subagent/
 ├── types/                     데이터 모델 및 열거형
 │   ├── registry.py            SubagentRunRecord 및 하위 상태 모델(completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version 포함)
-│   ├── swarm.py               SwarmMode, SwarmRunState, SwarmGroupConfig
 │   ├── lifecycle.py           라이프사이클 이벤트 열거형(LifecycleEndedReason, LifecycleEndedOutcome)
 │   ├── delivery.py            전달 컨텍스트
 │   └── capability.py          역할 열거형(main/orchestrator/leaf)
@@ -811,10 +769,6 @@ agent/tools/subagent/
 │   ├── pending_injections.py  영속화된 pending-injection 큐: busy steering / idle 자동 전달 두 완료 주입 경로를 뒷받침하는 크래시 세이프 SQLite 저장소
 │   ├── session_keys.py        announce 측과 registry 측 간 세션 키 정규화
 │   └── session_state.py       부모(메인) 세션의 읽기 전용 busy/idle 감지
-│
-├── swarm/                     Swarm/Collect 스케줄링
-│   ├── collector.py           reserve/activate/complete + list/count + outputSchema + validate_structured_output(중첩/배열/patternProps/additionalProps) + 멱등 기동(launch_fingerprint) + pumpLane 슬롯 활성화
-│   └── fifo.py                SwarmFifoQueue FIFO 큐(peek 포함)
 │
 ├── spawn/                     Spawn 파이프라인
 │   ├── core.py                spawn_subagent_direct() 메인 엔트리 + SpawnResult
@@ -905,8 +859,6 @@ registry/generation.py ← registry/terminal_gen.py ← registry/lifecycle.py
 registry/settle_wake.py  registry/work_admission.py    registry/sweeper.py
                                                          ↑
                                                     registry/memory.py + registry/queries.py
-
-swarm/fifo.py ← swarm/collector.py ← types/swarm.py
 
 capabilities/core.py ← types/
   ↑

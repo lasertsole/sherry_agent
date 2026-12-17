@@ -26,7 +26,7 @@
 
 ---
 
-> 一个 Python 实现的多层级子 Agent 系统：主 Agent 将复杂任务拆解为并行子任务，分发给独立的子 Agent 执行，并通过 Announce 管线可靠地回传结果。内置 SQLite 持久化的运行注册表、带孤儿恢复的 Sweeper、Swarm 批量模式与层级化的 Depth/Role 权限控制。本文所有事实均与本目录下的代码逐项核对。
+> 一个 Python 实现的多层级子 Agent 系统：主 Agent 将复杂任务拆解为并行子任务，分发给独立的子 Agent 执行，并通过 Announce 管线可靠地回传结果。内置 SQLite 持久化的运行注册表、带孤儿恢复的 Sweeper与层级化的 Depth/Role 权限控制。本文所有事实均与本目录下的代码逐项核对。
 
 ---
 
@@ -92,9 +92,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │   delivery=PENDING）写入内存 dict + SQLite（upsert_run_sync）
   │     └── TerminalGenerationTracker.register_expected(run_id, generation)
   │
-  ├── 7. Swarm 分组预留（如适用）：reserve_swarm_run()
-  │
-  ├── 8. 提示词与上下文组装（Prompt & Context Assembly）
+  ├── 7. 提示词与上下文组装（Prompt & Context Assembly）
   │     ├── build_subagent_system_prompt()：Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning（仅编排者）/
   │     │   Session Context
@@ -104,7 +102,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     └── build_subagent_initial_user_message()：[Subagent Context] /
   │         [Subagent Task] / [Subagent Additional Context] 信封
   │
-  ├── 9. 异步分发：asyncio.create_task(_execute_subagent_with_lane(...))
+  ├── 8. 异步分发：asyncio.create_task(_execute_subagent_with_lane(...))
   │     └── 先等待 SUBAGENT lane slot，再在 slot 内将 PENDING → RUNNING
   │         （stamp started_at），随后委托 _execute_subagent()
   │
@@ -189,7 +187,7 @@ Registry 是整个系统的状态中枢，管理所有子 Agent 运行记录的�
 |------|------|------|
 | **标识** | `run_id` | UUID，唯一标识 |
 | | `task_run_id` | 跨 steer/重启保持稳定的 ID |
-| | `child_session_key` | `agent:{agentId}:subagent:{uuid}`（swarm 为 `agent:{agentId}:swarm:{group}:{uuid}`） |
+| | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | 父会话键 |
 | **Spawn 参数** | `depth` / `role` | 嵌套深度；MAIN / ORCHESTRATOR / LEAF |
 | | `functional_role` | 功能角色（GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN）；默认 GENERAL |
@@ -204,7 +202,6 @@ Registry 是整个系统的状态中枢，管理所有子 Agent 运行记录的�
 | | `execution.outcome` | OK / ERROR / TIMEOUT / KILLED / UNKNOWN |
 | **交付** | `delivery.status` | PENDING → IN_PROGRESS → DELIVERED |
 | | `delivery.attempt_count` | 交付重试次数 |
-| **Swarm** | `swarm_group_id` / `swarm_run_state` | RESERVED / ACTIVE / COMPLETED / FAILED |
 | **恢复** | `kill_reconciliation` | 供 kill 仲裁的执行/交付快照 |
 | | `aborted_last_run` / `recovery_attempts_persisted` | 孤儿恢复记账 |
 | | `suppress_announce_reason` | Announce 抑制原因（如 `steer-restart`） |
@@ -344,44 +341,7 @@ Please review the sub-agent execution results above. Provide further instruction
 
 子会话对话本身**不会**写入 MesMemory —— 只有上面的完成载体例外：每个子代理使用各自的 checkpointer（按 `agent:{agent_id}:subagent:{uuid}` 隔离），其 run 记录保存在 `subagent_registry.db`（参见[上下文引擎 README](../../../context_engine/README.zh.md)）。
 
-### 5.1 Swarm/Collect 模式
-
-Swarm 系统支持子任务并发批量执行，带 FIFO 调度与并发控制：
-
-```
-configure_swarm_group(SwarmGroupConfig(group_id="g1", max_concurrent=3))
-  │
-  ├── reserve_swarm_run(group_id, task, requester, launch_fingerprint=None)
-  │     ├── 提供 fingerprint → 复合键 {group_id}:{fingerprint}
-  │     │   幂等命中检查（命中则返回既有 run）
-  │     ├── child_session_key = agent:{agent_id}:swarm:{group_id}:{uuid}
-  │     └── 新 run → register_run() + state=RESERVED + FIFO 入队
-  │
-  ├── activate_swarm_run(run_id)
-  │     └── 出队 + state=ACTIVE（受 max_concurrent 约束）；
-  │         start-hook 失败 → state=FAILED + 激活下一个
-  │
-  ├── complete_swarm_run(run_id, outcome)
-  │     └── outcome ok → COMPLETED，否则 FAILED + _pump_lane() 下一个
-  │
-  └── _pump_lane(group_id)
-        └── 活跃数 < max_concurrent 时持续：FIFO 队头出队 → 激活
-
-build_structured_output_prompt(output_schema)
-  └── 将 JSON schema 提示词后缀追加到系统提示
-
-validate_structured_output(result_text, output_schema)
-  ├── 将 result_text 解析为 JSON
-  └── 递归校验 JSON-Schema 子集：object（required / properties /
-      additionalProperties=false / patternProperties）、array（items）、
-      string / number / integer / boolean
-
-SwarmGroupConfig 字段：group_id、max_children_per_group（5）、
-  max_total_per_group（0 = 不限）、max_concurrent（3）、
-  output_schema、fifo_queue（True）
-```
-
-### 5.2 交付双通道路由
+### 5.2### 5.2 交付双通道路由
 
 Announce 交付按请求方类型路由：
 
@@ -417,7 +377,6 @@ complete_subagent_run(run_id, outcome, result_text, expected_generation)
   │
   └── _start_announce_cleanup_flow()
         ├── 需要完成消息时 run_subagent_announce_flow()
-        ├── swarm 参与者调用 complete_swarm_run()
         ├── SettleWakeBatch：IDLE → COMPLETING → SETTLED → DONE
         └── resolve_deferred_cleanup_decision() → 立即清理或延迟
             （后代仍活跃时 5 秒 → 10 秒重试）
@@ -668,7 +627,7 @@ sweeper_interval_seconds，默认 60 秒）
 | `new_task` | str\|None | None | 替换任务 |
 | `new_instructions` | str\|None | None | 注入的附加指令 |
 
-取消当前执行并携带 `[STEER]` 消息重启子 Agent。run 的 `generation` 自增，经 `pause_reason="steer"` 迁移，被取代的 generation 抑制通告（`suppress_announce_reason="steer-restart"`），并把上一代输出作为 `[FROZEN FALLBACK from previous generation]` 上下文保留。受 `steer_rate_limit_ms`（2000）限流；自我 steer 与 swarm run 会被拒绝。
+取消当前执行并携带 `[STEER]` 消息重启子 Agent。run 的 `generation` 自增，经 `pause_reason="steer"` 迁移，被取代的 generation 抑制通告（`suppress_announce_reason="steer-restart"`），并把上一代输出作为 `[FROZEN FALLBACK from previous generation]` 上下文保留。受 `steer_rate_limit_ms`（2000）限流；自我 steer 会被拒绝。
 
 #### agents_list — 可用 Agent 列表
 
@@ -780,7 +739,6 @@ Progress 钩子（hooks/progress.py）：spawned（子 Agent 注册）、progres
 agent/tools/subagent/
 ├── types/                     数据模型与枚举定义
 │   ├── registry.py            SubagentRunRecord 及子状态模型（含 completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version）
-│   ├── swarm.py               SwarmMode, SwarmRunState, SwarmGroupConfig
 │   ├── lifecycle.py           生命周期事件枚举（LifecycleEndedReason, LifecycleEndedOutcome）
 │   ├── delivery.py            投递上下文
 │   └── capability.py          角色枚举（main/orchestrator/leaf）
@@ -807,10 +765,6 @@ agent/tools/subagent/
 │   ├── pending_injections.py  持久化 pending-injection 队列：崩溃安全的 SQLite 存储，支撑 busy steering / idle 自动补发两条完成注入路径
 │   ├── session_keys.py        announce 侧与 registry 侧之间的 session key 规范化
 │   └── session_state.py       父（main）会话的只读 busy/idle 检测
-│
-├── swarm/                     Swarm/Collect 调度
-│   ├── collector.py           reserve/activate/complete + list/count + outputSchema + validate_structured_output（嵌套/数组/patternProps/additionalProps）+ 幂等启动（launch_fingerprint）+ pumpLane 槽位激活
-│   └── fifo.py                SwarmFifoQueue FIFO 队列（含 peek）
 │
 ├── spawn/                     Spawn 管道
 │   ├── core.py                spawn_subagent_direct() 主入口 + SpawnResult
@@ -901,8 +855,6 @@ registry/generation.py ← registry/terminal_gen.py ← registry/lifecycle.py
 registry/settle_wake.py  registry/work_admission.py    registry/sweeper.py
                                                          ↑
                                                     registry/memory.py + registry/queries.py
-
-swarm/fifo.py ← swarm/collector.py ← types/swarm.py
 
 capabilities/core.py ← types/
   ↑

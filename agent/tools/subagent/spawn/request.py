@@ -38,7 +38,6 @@ class SpawnRequest:
     completion_owner_key: str | None = None
     expects_completion_message: bool = True
     run_timeout_seconds: float | None = None
-    swarm_group_id: str | None = None
     output_schema: dict | None = None
     model: str | None = None
     launch_fingerprint: str | None = None

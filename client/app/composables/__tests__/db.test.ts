@@ -95,8 +95,6 @@ const run = (over: Partial<CachedSubagentRun> = {}): CachedSubagentRun => ({
   role: null,
   control_scope: null,
   generation: null,
-  swarm_group_id: null,
-  swarm_run_state: null,
   ended_reason: null,
   pause_reason: null,
   execution: { status: 'RUNNING', outcome: null, started_at: null, completed_at: null },

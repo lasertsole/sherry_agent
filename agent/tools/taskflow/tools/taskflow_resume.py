@@ -20,7 +20,7 @@ from loguru import logger
 from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
 from agent.tools.subagent.registry.queries import get_run_by_child_session_key
 from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
-from agent.tools.subagent.swarm.collector import validate_structured_output
+from agent.tools.subagent.structured_output import validate_structured_output
 from ..config import StepOutcome, StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..self_eval import judge_step_self_eval

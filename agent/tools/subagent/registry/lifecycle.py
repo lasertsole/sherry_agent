@@ -250,7 +250,7 @@ def _arbitrate_kill_vs_completion(run: SubagentRunRecord, outcome: RunOutcome) -
 
 
 async def _start_announce_cleanup_flow(run: SubagentRunRecord) -> None:
-    """Orchestrate post-completion: announce delivery, settle-wake, swarm notification, and cleanup."""
+    """Orchestrate post-completion: announce delivery, settle-wake, and cleanup."""
     get_config()
 
     if run.suppress_announce_reason:
@@ -280,18 +280,6 @@ async def _start_announce_cleanup_flow(run: SubagentRunRecord) -> None:
 
     settle_batch = get_settle_wake_batch()
     settle_batch.register_run_for_settle(run.run_id, run.requester_session_key)
-
-    if run.swarm_group_id:
-        from ..swarm.collector import complete_swarm_run
-
-        try:
-            await complete_swarm_run(
-                run.run_id,
-                run.execution.outcome or RunOutcome(status=RunOutcomeStatus.OK),
-                run.completion.result_text,
-            )
-        except Exception as e:
-            logger.debug("complete_swarm_run failed for run {}: {}", run.run_id, e)
 
     from .queries import count_active_descendant_runs
 

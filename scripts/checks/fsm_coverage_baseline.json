@@ -209,20 +209,6 @@
       "covered": 49
     }
   },
-  "SwarmRunState": {
-    "events": {
-      "covered": 12
-    },
-    "pairs": {
-      "covered": 0
-    },
-    "states": {
-      "covered": 4
-    },
-    "transitions": {
-      "covered": 10
-    }
-  },
   "TaskFlowStatus": {
     "events": {
       "covered": 0

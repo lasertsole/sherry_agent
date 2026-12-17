@@ -89,8 +89,6 @@ SERVER_HTTP: ServerHttpConfig = {
         "role",
         "control_scope",
         "generation",
-        "swarm_group_id",
-        "swarm_run_state",
         "ended_reason",
         "pause_reason",
         "execution",
