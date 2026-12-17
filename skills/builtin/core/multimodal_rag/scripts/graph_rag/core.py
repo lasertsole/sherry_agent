@@ -5,6 +5,7 @@ from typing import Any
 from pathlib import Path
 from loguru import logger
 from config import MODELS_DIR, SRC_DIR
+from runtime.session.tenant import scoped_root
 from raganything import RAGAnything, RAGAnythingConfig
 from raganything.parser import Parser, register_parser
 from .ensure_mineru_models import ensure_mineru_models
@@ -159,7 +160,9 @@ logger.debug("Registered FallbackTxtParser as 'fallback_txt'")
 _rag_anything: RAGAnything | None = None
 
 
-async def get_rag_anything(parser: str = "mineru", parse_method: str = "auto") -> RAGAnything:
+async def get_rag_anything(
+    parser: str = "mineru", parse_method: str = "auto", tenant: str | None = None
+) -> RAGAnything:
     """
     Create (or return cached) RAGAnything instance.
 
@@ -202,15 +205,16 @@ async def get_rag_anything(parser: str = "mineru", parse_method: str = "auto") -
 
     from . import get_lightrag
 
-    lightrag = await get_lightrag()
+    lightrag = await get_lightrag(tenant)
     logger.debug("LightRAG initialized")
 
-    working_dir: str = (SRC_DIR / "rag" / "store").resolve().as_posix()
+    root = scoped_root(Path(SRC_DIR) / "rag", tenant)
+    working_dir: str = (root / "store").resolve().as_posix()
     config = RAGAnythingConfig(
         parser=parser,
         parse_method=parse_method,
         working_dir=working_dir,
-        parser_output_dir=str(SRC_DIR / "rag/output"),
+        parser_output_dir=str(root / "output"),
     )
     _rag_anything = RAGAnything(
         lightrag=lightrag,

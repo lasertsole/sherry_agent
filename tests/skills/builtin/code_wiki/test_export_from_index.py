@@ -58,7 +58,7 @@ def test_export_generates_the_full_document_tree(
     index_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
     wiki_root = tmp_path / "wiki"
-    monkeypatch.setattr(core, "get_wiki_path", lambda: wiki_root)
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: wiki_root)
 
     result = core.export_wiki_from_index("demo", str(index_db))
 
@@ -127,7 +127,7 @@ def test_export_falls_back_for_an_unsupported_language(tmp_path: Path):
 
 def test_existing_path_management_is_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     wiki_root = tmp_path / "wiki"
-    monkeypatch.setattr(core, "get_wiki_path", lambda: wiki_root)
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: wiki_root)
     monkeypatch.setattr(core, "project_root", tmp_path)
 
     created = core.init_repo_wiki("demo")
@@ -193,7 +193,7 @@ def test_a_capped_index_samples_every_top_level_directory(
         "gamma",
     }
 
-    monkeypatch.setattr(core, "get_wiki_path", lambda: tmp_path / "wiki")
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: tmp_path / "wiki")
     result = core.export_wiki_from_index("demo", str(db))
 
     assert result["symbols"] == 3
@@ -206,7 +206,7 @@ def test_a_capped_index_samples_every_top_level_directory(
 
 def test_a_truncated_index_build_is_labelled(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     db = _capped_index_db(tmp_path)
-    monkeypatch.setattr(core, "get_wiki_path", lambda: tmp_path / "wiki")
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: tmp_path / "wiki")
 
     result = core.export_wiki_from_index("demo", str(db), index_truncated=True)
 
@@ -241,7 +241,7 @@ def test_the_wiki_scope_excludes_tests_and_vendored_copies(
     )
     conn.commit()
     conn.close()
-    monkeypatch.setattr(core, "get_wiki_path", lambda: tmp_path / "wiki")
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: tmp_path / "wiki")
 
     result = core.export_wiki_from_index("demo", str(db))
 

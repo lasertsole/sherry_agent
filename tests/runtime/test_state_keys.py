@@ -133,6 +133,8 @@ EXPECTED_VALUES: dict[str, str] = {
     # Expert-team mode (opt-in session binding).
     "TEAM_ID": "team_id",
     "TEAM_HOST_PROMPT": "team_host_prompt",
+    # Explicit tenant identity for session-scoped knowledge bases.
+    "TENANT_ID": "tenant_id",
     "PLAN_STATUS": "plan_status",
     "PLAN_REVISION": "plan_revision",
     "PLAN_MUTATION_COUNT": "plan_mutation_count",

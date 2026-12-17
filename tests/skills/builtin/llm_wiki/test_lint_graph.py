@@ -53,7 +53,7 @@ def wiki(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         encoding="utf-8",
     )
     (root / "index.md").write_text("# Index\n\n- [[Apple]]\n", encoding="utf-8")
-    monkeypatch.setattr(search, "get_wiki_path", lambda: root)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: root)
     return root
 
 
@@ -78,7 +78,7 @@ def test_lint_report_keeps_the_original_keys_and_appends_graph(wiki: Path):
 
 def test_lint_graph_section_is_fail_open(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     root = tmp_path / "missing"
-    monkeypatch.setattr(search, "get_wiki_path", lambda: root)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: root)
     report = search.lint_wiki()
     assert ORIGINAL_KEYS <= set(report)
     assert report["graph"]["available"] is False

@@ -15,6 +15,7 @@ if _project_root not in sys.path:
 
 from graph_rag import LightRAG
 from config.path import SRC_DIR
+from runtime.session.tenant import scoped_root
 from graph_rag.utils import EmbeddingFunc
 from langchain_core.messages import SystemMessage, HumanMessage
 
@@ -69,9 +70,10 @@ async def _rerank_model_func(
     ]
 
 
-async def get_lightrag() -> LightRAG:
-    """Get the LightRAG singleton instance."""
-    working_dir: str = (SRC_DIR / "rag" / "store").resolve().as_posix()
+async def get_lightrag(tenant: str | None = None) -> LightRAG:
+    """Build a LightRAG instance rooted at the tenant's store directory."""
+    root = scoped_root(Path(SRC_DIR) / "rag", tenant)
+    working_dir: str = (root / "store").resolve().as_posix()
 
     # SNKV storage backends are native to the vendored LightRAG (registered
     # directly in ``kg/__init__.py``), so no runtime registration is needed.

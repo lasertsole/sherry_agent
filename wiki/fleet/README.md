@@ -63,7 +63,7 @@ The first membership is the owner and the account's default. `rm` deletes a cell
 
 `python -m fleet create --tenant alice` builds `<fleet_root>/alice/{workspace,logs,sherry.jsonc}` and allocates the first free port in 20100-20299. Port selection and the registry write are serialized by a process lock plus a fleet-root `flock`, so two CLI processes cannot register the same port. `--backend process` (the default) records `runtime=process`; `--backend container` records `runtime=container` with the image and the container name, and every later command reads that column instead of asking for the backend again.
 
-`start` injects `SHERRY_HOME`, `SHERRY_PROJECT_DIR`, `API_PORT`, `SHERRY_GATEWAY_TOKEN`, `PUBLIC_BASE_URL`, `SHERRY_DAEMON_HOME` and `SHERRY_DAEMON_CLIENT_ONLY`, spawns the server detached and polls `/health` until the budget expires.
+`start` injects `SHERRY_HOME`, `SHERRY_TENANT`, `SHERRY_PROJECT_DIR`, `API_PORT`, `SHERRY_GATEWAY_TOKEN`, `PUBLIC_BASE_URL`, `SHERRY_DAEMON_HOME` and `SHERRY_DAEMON_CLIENT_ONLY`, spawns the server detached and polls `/health` until the budget expires.
 
 `stop` signals only a PID whose environment still names the cell's `SHERRY_HOME`; a reused or foreign PID is left alone. `create` also accepts `--seed-config` to copy the host's `.models` and `.network` files (off by default, because those files carry credentials).
 
@@ -80,7 +80,7 @@ The first membership is the owner and the account's default. `rm` deletes a cell
 --label sherry.fleet.tenant=alice --label sherry.fleet.attempt=<id>
 ```
 
-A 0600 env file carries `SHERRY_HOME=/app/data`, `SHERRY_PROJECT_DIR=/app/data/workspace`, the gateway token, `API_PORT`, `SHERRY_AUTH_ENABLED=false`, `PUBLIC_BASE_URL` and `LOCAL_DAEMON_HOST=host.docker.internal`; it is deleted as soon as `create` has consumed it. The container image is the repository Dockerfile unchanged, so `docker build` or `podman build` is the only image step.
+A 0600 env file carries `SHERRY_HOME=/app/data`, `SHERRY_TENANT=<tenant_id>`, `SHERRY_PROJECT_DIR=/app/data/workspace`, the gateway token, `API_PORT`, `SHERRY_AUTH_ENABLED=false`, `PUBLIC_BASE_URL` and `LOCAL_DAEMON_HOST=host.docker.internal`; it is deleted as soon as `create` has consumed it. The container image is the repository Dockerfile unchanged, so `docker build` or `podman build` is the only image step.
 
 The health probe is `/health` **plus** the attempt label: a container that answers on the port but carries a different `sherry.fleet.attempt` is treated as a stale leftover, so a crashed container that the engine restarted cannot masquerade as the new one.
 

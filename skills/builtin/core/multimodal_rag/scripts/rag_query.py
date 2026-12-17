@@ -48,10 +48,10 @@ from graph_rag.raganything import RAGAnything
 
 
 @validate_call
-async def query(question: str, parser: str = "mineru") -> str:
-    """Query the graph_rag-anything knowledge graph"""
+async def query(question: str, parser: str = "mineru", tenant: str | None = None) -> str:
+    """Query the tenant-scoped graph_rag-anything knowledge graph."""
     try:
-        rag: RAGAnything = await get_rag_anything(parser=parser)
+        rag: RAGAnything = await get_rag_anything(parser=parser, tenant=tenant)
         res = await rag.aquery(question)
         logger.debug(f"[Query] {question}")
         answer = f"[Answer] {res}"

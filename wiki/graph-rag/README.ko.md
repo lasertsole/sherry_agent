@@ -5,6 +5,16 @@
 함께 적용한 검색 임계값 조정, 그리고 스파스 검색에 대한 조사 결론(변경 전후
 실측 수치 포함)을 기록합니다.
 
+## 테넌트별 저장소
+
+`LightRAG`와 `RAGAnything`은 `runtime/session/tenant.py`를 통해 작업 디렉터리를
+해결합니다. `default`는 기존 `SRC_DIR/rag/store`를 유지하고, 다른 테넌트는
+`SRC_DIR/rag/<tenant>/store`와 테넌트별 `output/` 디렉터리를 사용합니다.
+테넌트는 fleet cell의 `SHERRY_TENANT`에서 가져와 `StateKey.TENANT_ID`로 세션에
+바인딩되며, 경로를 만들기 전에 검증됩니다. `query`, `folder_index`, `file_index`는
+공유 프로세스 호출자를 위해 명시적 `tenant` 인자도 받습니다. CLI `--tenant` 플래그는
+없고 스킬 예제는 `asyncio.run(...)`을 직접 호출합니다.
+
 ## 빠져 있던 것
 
 `graph_rag`의 LightRAG에는 경로 알고리즘이 없었습니다:

@@ -455,10 +455,12 @@ def main() -> None:
     from runtime.session.git_head import prime_git_head_from_store
     from runtime.session.project_dir import prime_mem_from_store
     from runtime.session.team_scope import prime_team_ids_into_mem
+    from runtime.session.tenant import prime_tenant_ids_into_mem
 
     prime_mem_from_store()
     prime_git_head_from_store()
     prime_team_ids_into_mem()
+    prime_tenant_ids_into_mem()
 
     # Pin robyn to a single worker process. `--fast` sets processes=(cpu*2)+1,
     # spawning a process pool; every in-memory registry (relation_register,

@@ -18,6 +18,7 @@ if str(project_root) not in sys.path:
 
 from config.features import SKILLS_TOOLING
 from config.path import APP_HOME
+from runtime.session.tenant import scoped_root
 
 # ============================================================
 # Wiki directory structure definition (JSON format: saves tokens and is easy to parse)
@@ -44,12 +45,16 @@ _LEGACY_SUBDIR = SKILLS_TOOLING["wiki_subdir"]
 _CODE_WIKI_MARKER = ".codewiki-state.json"
 
 
-def get_wiki_path() -> Path:
-    """Resolve the llm_wiki root (APP_HOME/wikis/llm-wiki by default)."""
+def get_wiki_path(tenant: str | None = None) -> Path:
+    """Resolve the tenant-scoped llm_wiki root.
+
+    ``default`` (the single-tenant deployment) keeps the legacy
+    ``APP_HOME/wikis/llm-wiki`` root; other tenants get a child directory with
+    the same name, so existing wikis remain visible without migration.
+    """
     override = str(SKILLS_TOOLING.get("llm_wiki_home") or os.getenv("SHERRY_WIKI_DIR", "")).strip()
-    if override:
-        return Path(override).expanduser().resolve()
-    return APP_HOME / "wikis" / "llm-wiki"
+    base = Path(override).expanduser().resolve() if override else APP_HOME / "wikis" / "llm-wiki"
+    return scoped_root(base, tenant)
 
 
 def migrate_legacy_llm_wiki() -> dict:
@@ -114,7 +119,7 @@ def is_code_wiki_tree(path, wiki_root=None) -> bool:
         probe = probe.parent
 
 
-def init_wiki() -> dict:
+def init_wiki(tenant: str | None = None) -> dict:
     """
     Initialize the wiki directory structure.
     Creates all required directories and files according to WIKI_STRUCTURE.
@@ -125,7 +130,7 @@ def init_wiki() -> dict:
     migrate_legacy_llm_wiki()
     result = {"created_dirs": [], "created_files": [], "errors": []}
 
-    wiki_root = get_wiki_path()
+    wiki_root = get_wiki_path(tenant)
 
     try:
         wiki_root.mkdir(parents=True, exist_ok=True)

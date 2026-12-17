@@ -1,3 +1,9 @@
+from .tenant_scope import (
+    DEFAULT_TENANT as DEFAULT_TENANT,
+    TenantError as TenantError,
+    scoped_path as scoped_path,
+    validate_tenant as validate_tenant,
+)
 from .path_utils import (
     resolve_path,
     resolve_project_path,

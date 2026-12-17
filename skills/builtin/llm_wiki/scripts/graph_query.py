@@ -127,12 +127,12 @@ class SubgraphResult:
     edges: list[SubgraphEdge] = field(default_factory=list)
 
 
-def _resolve_root(wiki_root: Path | None) -> Path:
-    return wiki_root or get_wiki_path()
+def _resolve_root(wiki_root: Path | None, tenant: str | None = None) -> Path:
+    return wiki_root or get_wiki_path(tenant)
 
 
-def _connect(wiki_root: Path | None) -> sqlite3.Connection | None:
-    root = _resolve_root(wiki_root)
+def _connect(wiki_root: Path | None, tenant: str | None = None) -> sqlite3.Connection | None:
+    root = _resolve_root(wiki_root, tenant)
     db_path = get_graph_db_path(root)
     if not db_path.is_file():
         try:
@@ -185,10 +185,14 @@ def _neighbours(conn: sqlite3.Connection, node_id: int) -> list[tuple[int, str, 
 
 
 def path(
-    a_name: str, b_name: str, max_depth: int = 5, wiki_root: Path | None = None
+    a_name: str,
+    b_name: str,
+    max_depth: int = 5,
+    wiki_root: Path | None = None,
+    tenant: str | None = None,
 ) -> WikiPathResult:
     """Shortest undirected path between two nodes (bidirectional BFS)."""
-    conn = _connect(wiki_root)
+    conn = _connect(wiki_root, tenant)
     if conn is None:
         return WikiPathResult(root_a=a_name, root_b=b_name)
     try:
@@ -279,9 +283,11 @@ def _reconstruct(
     return result
 
 
-def god_nodes(limit: int = 10, wiki_root: Path | None = None) -> list[NodeDegree]:
+def god_nodes(
+    limit: int = 10, wiki_root: Path | None = None, tenant: str | None = None
+) -> list[NodeDegree]:
     """Top nodes by total edge degree (pure SQL, no optional dependency)."""
-    conn = _connect(wiki_root)
+    conn = _connect(wiki_root, tenant)
     if conn is None:
         return []
     try:
@@ -315,9 +321,11 @@ def god_nodes(limit: int = 10, wiki_root: Path | None = None) -> list[NodeDegree
         conn.close()
 
 
-def explain(name: str, wiki_root: Path | None = None) -> NodeExplainResult:
+def explain(
+    name: str, wiki_root: Path | None = None, tenant: str | None = None
+) -> NodeExplainResult:
     """Every neighbour of a node with edge type, confidence and source file."""
-    conn = _connect(wiki_root)
+    conn = _connect(wiki_root, tenant)
     if conn is None:
         return NodeExplainResult(node=None)
     try:
@@ -365,9 +373,9 @@ def explain(name: str, wiki_root: Path | None = None) -> NodeExplainResult:
         conn.close()
 
 
-def communities(wiki_root: Path | None = None) -> list[WikiCommunity]:
+def communities(wiki_root: Path | None = None, tenant: str | None = None) -> list[WikiCommunity]:
     """Louvain communities (networkx) or connected components when unavailable."""
-    conn = _connect(wiki_root)
+    conn = _connect(wiki_root, tenant)
     if conn is None:
         return []
     try:
@@ -450,9 +458,11 @@ def _query_tokens(question: str) -> list[str]:
     return list(dict.fromkeys(token for token in tokens if len(token) >= 2))
 
 
-def query(question: str, wiki_root: Path | None = None) -> SubgraphResult:
+def query(
+    question: str, wiki_root: Path | None = None, tenant: str | None = None
+) -> SubgraphResult:
     """Natural-language → node recall → 1-hop subgraph (no embedding dependency)."""
-    conn = _connect(wiki_root)
+    conn = _connect(wiki_root, tenant)
     if conn is None:
         return SubgraphResult(question=question)
     try:

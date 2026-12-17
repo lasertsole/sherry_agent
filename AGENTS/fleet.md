@@ -40,7 +40,7 @@ only above one membership and reloads the SPA after a switch.
 Cells: `create` builds `<fleet_root>/<tenant>/{workspace,logs,sherry.jsonc}` and
 allocates 20100-20299 under an in-process lock plus a fleet-root `flock` (the
 pick→register window is a race otherwise); `start` spawns detached with
-`SHERRY_HOME`/`SHERRY_PROJECT_DIR`/`API_PORT`/`PUBLIC_BASE_URL`, waits for
+`SHERRY_HOME`/`SHERRY_TENANT`/`SHERRY_PROJECT_DIR`/`API_PORT`/`PUBLIC_BASE_URL`, waits for
 `/health`, and applies `SHERRY_FLEET_CELL_MEMORY_MB`/`_NOFILE` through an
 `exec` ulimit wrapper (CPU quota stays a cgroup/systemd concern). `stop` only
 signals a PID whose environ still names the cell's `SHERRY_HOME` and reaps it;
@@ -69,7 +69,7 @@ route, wrapped in one Docker/Podman container per tenant — `--init`,
 `--pids-limit` from `SHERRY_FLEET_CONTAINER_MEMORY`/`_CPUS`/`_PIDS`,
 `--volume <cell>:/app/data`, `--add-host host.docker.internal:host-gateway`, and
 `sherry.fleet.{managed,tenant,attempt,image}` labels. The inputs ride a 0600 env
-file (`SHERRY_HOME=/app/data`, `API_PORT`, the gateway token,
+file (`SHERRY_HOME=/app/data`, `SHERRY_TENANT=<tenant_id>`, `API_PORT`, the gateway token,
 `SHERRY_AUTH_ENABLED=false`, `PUBLIC_BASE_URL`, `LOCAL_DAEMON_HOST`) that is
 deleted as soon as `create` consumes it. `cells.runtime/image/container_name`
 (added by an in-place `ALTER TABLE` migration) decide which manager a later

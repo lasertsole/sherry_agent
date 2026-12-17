@@ -24,8 +24,8 @@ else:
     _core_spec.loader.exec_module(_core)
 
 
-def get_wiki_path() -> Path:
-    return _core.get_wiki_path()
+def get_wiki_path(tenant: str | None = None) -> Path:
+    return _core.get_wiki_path(tenant)
 
 
 def is_code_wiki_tree(path, wiki_root=None) -> bool:
@@ -105,9 +105,9 @@ def _page_info(path: Path, root: Path) -> dict:
     }
 
 
-def rebuild_index(wiki_root: Path | str | None = None) -> dict:
+def rebuild_index(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rebuild index.md from page frontmatter, preserving manual blocks."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path()
+    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     if not root.is_dir():
         return {"indexed": 0, "path": str(root / "index.md")}
     index_path = root / "index.md"
@@ -136,9 +136,9 @@ def rebuild_index(wiki_root: Path | str | None = None) -> dict:
     return {"indexed": sum(len(items) for items in grouped.values()), "path": str(index_path)}
 
 
-def rotate_log(wiki_root: Path | str | None = None) -> dict:
+def rotate_log(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rotate log.md to log-YYYY.md once it holds more than 500 entries."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path()
+    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     log_path = root / "log.md"
     if not log_path.is_file():
         return {"rotated": False, "entries": 0, "path": str(log_path)}
@@ -164,9 +164,11 @@ def rotate_log(wiki_root: Path | str | None = None) -> dict:
     }
 
 
-def check_index_completeness(wiki_root: Path | str | None = None) -> dict:
+def check_index_completeness(
+    wiki_root: Path | str | None = None, tenant: str | None = None
+) -> dict:
     """Compare links in index.md with the actual markdown page stems."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path()
+    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     page_stems = {path.stem for path in _iter_pages(root)}
     index_path = root / "index.md"
     if not index_path.is_file():
@@ -193,9 +195,11 @@ def check_index_completeness(wiki_root: Path | str | None = None) -> dict:
     }
 
 
-def stale_pages(max_age_days: int = 90, wiki_root: Path | str | None = None) -> list[str]:
+def stale_pages(
+    max_age_days: int = 90, wiki_root: Path | str | None = None, tenant: str | None = None
+) -> list[str]:
     """Return relative paths of pages whose frontmatter updated date is stale."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path()
+    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     cutoff = date.today() - timedelta(days=max_age_days)
     stale: list[str] = []
     for path in _iter_pages(root):

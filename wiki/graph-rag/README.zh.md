@@ -4,6 +4,15 @@
 留给 LLM。本页记录在该召回之上新增的显式路径层、随之落地的召回阈值调优，以及
 关于稀疏召回的调研结论（附改动前后的实测数据）。
 
+## 租户级存储
+
+`LightRAG` 与 `RAGAnything` 通过 `runtime/session/tenant.py` 解析工作目录：`default`
+沿用 `SRC_DIR/rag/store`，其他租户使用 `SRC_DIR/rag/<tenant>/store` 以及租户内的
+`output/` 目录。租户来自 fleet cell 的 `SHERRY_TENANT`，作为 `StateKey.TENANT_ID`
+绑定到会话，并在构造任何路径前校验；`query`、`folder_index` 和 `file_index` 也接受
+显式 `tenant` 参数，供共享进程调用方使用。没有 CLI `--tenant` 开关——技能示例直接
+调用 `asyncio.run(...)`。
+
 ## 缺口
 
 `graph_rag` 的 LightRAG 没有任何路径算法：`query_nodes_by_vector` 与关系召回各自做

@@ -137,7 +137,7 @@ def test_lint_reports_stale_pages(wiki: Path, monkeypatch: pytest.MonkeyPatch) -
         "Old page.",
         updated="2000-01-01",
     )
-    monkeypatch.setattr(search, "get_wiki_path", lambda: wiki)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: wiki)
 
     report = search.lint_wiki()
 
@@ -152,7 +152,7 @@ def test_lint_reports_mermaid_unterminated_fence(
         "tags: [x]\n---\n\nApple.\n\n```mermaid\nflowchart TD\n  A --> B\n",
         encoding="utf-8",
     )
-    monkeypatch.setattr(search, "get_wiki_path", lambda: wiki)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: wiki)
 
     report = search.lint_wiki()
     issues = [
@@ -175,7 +175,7 @@ def test_lint_reports_quality_and_contradiction_signals(
         confidence="low",
         contradictions="[ghost]",
     )
-    monkeypatch.setattr(search, "get_wiki_path", lambda: wiki)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: wiki)
 
     report = search.lint_wiki()
 

@@ -14,10 +14,12 @@
 wiki 仍是一组互相链接的 markdown 文件。图是**派生**的：`scripts/graph.py` 写入
 `wikis/llm-wiki/.wiki_graph.db`（可丢弃、从 markdown 重建），包含三张表——
 `wiki_nodes`、`wiki_edges`、`wiki_graph_meta`。默认根目录是
-`APP_HOME/wikis/llm-wiki/`；`init_wiki()` 会迁移旧的 `src/data/wiki/` 内容，
+`APP_HOME/wikis/llm-wiki/`；路径辅助函数接受可选 `tenant`——`default` 沿用该旧根目录，
+其他租户解析到 `APP_HOME/wikis/llm-wiki/<tenant>/`，并在任何读写前校验。
+`init_wiki()` 会迁移旧的 `src/data/wiki/` 内容，
 扫描会跳过带 `.codewiki-state.json` 的 code_wiki 树。`scripts/maintenance.py`
 提供确定性的索引重建、日志轮转、完整性与过期页检查。`save_source`、`search_wiki`、
-`init_wiki` 与 `lint_wiki` 的签名不变（L1）；图层是附加层。
+`init_wiki` 与 `lint_wiki` 保持位置参数兼容（L1），仅新增可选尾参 `tenant`；图层是附加层。
 
 | 边的来源 | `edge_type` | confidence |
 |----------|-------------|------------|

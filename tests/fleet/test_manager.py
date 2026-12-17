@@ -81,6 +81,7 @@ async def test_start_records_the_pid_and_env(tmp_path: Path, monkeypatch: pytest
     assert result["pid"] == 4242
     env = captured["env"]
     assert env["SHERRY_HOME"] == str(tmp_path / "cells" / "alice")
+    assert env["SHERRY_TENANT"] == "alice"
     assert env["SHERRY_PROJECT_DIR"] == str(tmp_path / "cells" / "alice" / "workspace")
     assert env["API_PORT"] == str(result["port"])
     assert env["PUBLIC_BASE_URL"] == "http://127.0.0.1:8081"

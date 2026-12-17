@@ -24,18 +24,22 @@ if str(project_root) not in sys.path:
 
 from config.features import SKILLS_TOOLING
 from config.path import APP_HOME
+from runtime.session.tenant import scoped_root
 
 _LEGACY_SUBDIRS = (SKILLS_TOOLING["code_wiki_subdir"], SKILLS_TOOLING["wiki_subdir"])
 
 
-def get_wiki_path() -> Path:
-    """Resolve the code_wiki output root (APP_HOME/wikis/code-wiki by default)."""
+def get_wiki_path(tenant: str | None = None) -> Path:
+    """Resolve the tenant-scoped code_wiki output root.
+
+    ``default`` keeps the legacy root so existing single-tenant wikis stay
+    visible; other tenants get a dedicated child directory.
+    """
     override = str(
         SKILLS_TOOLING.get("code_wiki_home") or os.getenv("SHERRY_CODE_WIKI_DIR", "")
     ).strip()
-    if override:
-        return Path(override).expanduser().resolve()
-    return APP_HOME / "wikis" / "code-wiki"
+    base = Path(override).expanduser().resolve() if override else APP_HOME / "wikis" / "code-wiki"
+    return scoped_root(base, tenant)
 
 
 def migrate_legacy_code_wiki() -> dict:
@@ -62,7 +66,7 @@ def migrate_legacy_code_wiki() -> dict:
     return result
 
 
-def get_repo_wiki_path(repo_name: str) -> Path:
+def get_repo_wiki_path(repo_name: str, tenant: str | None = None) -> Path:
     """
     Get the wiki documentation directory for the given repository.
 
@@ -72,20 +76,20 @@ def get_repo_wiki_path(repo_name: str) -> Path:
     Returns:
         Path: Path object for that repository's wiki directory
     """
-    return get_wiki_path() / repo_name
+    return get_wiki_path(tenant) / repo_name
 
 
-def get_modules_dir(repo_name: str) -> Path:
+def get_modules_dir(repo_name: str, tenant: str | None = None) -> Path:
     """Get the modules/ subdirectory for the given repository."""
-    return get_repo_wiki_path(repo_name) / "modules"
+    return get_repo_wiki_path(repo_name, tenant) / "modules"
 
 
-def get_diagrams_dir(repo_name: str) -> Path:
+def get_diagrams_dir(repo_name: str, tenant: str | None = None) -> Path:
     """Get the diagrams/ subdirectory for the given repository."""
-    return get_repo_wiki_path(repo_name) / "diagrams"
+    return get_repo_wiki_path(repo_name, tenant) / "diagrams"
 
 
-def init_repo_wiki(repo_name: str) -> dict:
+def init_repo_wiki(repo_name: str, tenant: str | None = None) -> dict:
     """
     Initialize the wiki documentation directory structure for a repository.
 
@@ -99,7 +103,7 @@ def init_repo_wiki(repo_name: str) -> dict:
     result = {"created_dirs": [], "created_files": [], "errors": []}
 
     try:
-        repo_dir = get_repo_wiki_path(repo_name)
+        repo_dir = get_repo_wiki_path(repo_name, tenant)
         modules_dir = repo_dir / "modules"
         diagrams_dir = repo_dir / "diagrams"
 
@@ -121,7 +125,7 @@ def init_repo_wiki(repo_name: str) -> dict:
     return result
 
 
-def list_modules(repo_name: str) -> list[dict]:
+def list_modules(repo_name: str, tenant: str | None = None) -> list[dict]:
     """
     List the generated module documents for the given repository.
 
@@ -131,7 +135,7 @@ def list_modules(repo_name: str) -> list[dict]:
     Returns:
         list[dict]: List of module documents, each with name and path
     """
-    modules_dir = get_modules_dir(repo_name)
+    modules_dir = get_modules_dir(repo_name, tenant)
     if not modules_dir.exists():
         return []
 
@@ -142,12 +146,12 @@ def list_modules(repo_name: str) -> list[dict]:
     return results
 
 
-def repo_wiki_exists(repo_name: str) -> bool:
+def repo_wiki_exists(repo_name: str, tenant: str | None = None) -> bool:
     """Check whether the wiki docs for the given repository have been initialized."""
-    return get_repo_wiki_path(repo_name).exists()
+    return get_repo_wiki_path(repo_name, tenant).exists()
 
 
-def read_doc(repo_name: str, filename: str) -> str | None:
+def read_doc(repo_name: str, filename: str, tenant: str | None = None) -> str | None:
     """
     Read a document from the given repository's wiki.
 
@@ -158,13 +162,13 @@ def read_doc(repo_name: str, filename: str) -> str | None:
     Returns:
         str | None: File content, or None if the file does not exist
     """
-    path = get_repo_wiki_path(repo_name) / filename
+    path = get_repo_wiki_path(repo_name, tenant) / filename
     if not path.exists():
         return None
     return path.read_text(encoding="utf-8")
 
 
-def write_doc(repo_name: str, filename: str, content: str) -> Path:
+def write_doc(repo_name: str, filename: str, content: str, tenant: str | None = None) -> Path:
     """
     Write a document into the given repository's wiki.
 
@@ -176,14 +180,14 @@ def write_doc(repo_name: str, filename: str, content: str) -> Path:
     Returns:
         Path: Path of the written file
     """
-    path = get_repo_wiki_path(repo_name) / filename
+    path = get_repo_wiki_path(repo_name, tenant) / filename
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     logger.debug(f"Written: {path}")
     return path
 
 
-def get_structure() -> dict:
+def get_structure(tenant: str | None = None) -> dict:
     """
     Return the code_wiki documentation directory structure definition.
 
@@ -191,7 +195,7 @@ def get_structure() -> dict:
         dict: Directory structure
     """
     return {
-        "wiki_root": str(get_wiki_path()),
+        "wiki_root": str(get_wiki_path(tenant)),
         "structure": {
             "<repo_name>/": {
                 "README.md": "Project overview + module map",
@@ -524,6 +528,7 @@ def _write_index(
     generated_at: str,
     source_sha: str,
     index_truncated: bool = False,
+    tenant: str | None = None,
 ) -> Path:
     date = generated_at[:10]
     lines = [
@@ -557,7 +562,7 @@ def _write_index(
         source_sha=source_sha,
         index_truncated=index_truncated,
     )
-    return write_doc(repo_name, "index.md", frontmatter + "\n".join(lines))
+    return write_doc(repo_name, "index.md", frontmatter + "\n".join(lines), tenant)
 
 
 def _append_log(
@@ -568,9 +573,10 @@ def _append_log(
     module_count: int,
     symbol_count: int,
     index_truncated: bool = False,
+    tenant: str | None = None,
 ) -> Path:
     date = generated_at[:10]
-    existing = read_doc(repo_name, "log.md")
+    existing = read_doc(repo_name, "log.md", tenant)
     if existing is None:
         existing = f"# {repo_name} Export Log\n\n"
     entry = (
@@ -581,10 +587,10 @@ def _append_log(
         f"- symbols: {symbol_count}\n"
         f"- index_truncated: {str(index_truncated).lower()}\n\n"
     )
-    return write_doc(repo_name, "log.md", existing.rstrip() + "\n\n" + entry)
+    return write_doc(repo_name, "log.md", existing.rstrip() + "\n\n" + entry, tenant)
 
 
-def _write_schema(repo_name: str) -> Path:
+def _write_schema(repo_name: str, tenant: str | None = None) -> Path:
     date = datetime.now(UTC).date().isoformat()
     lines = [
         f"# {repo_name} Wiki Schema",
@@ -617,7 +623,7 @@ def _write_schema(repo_name: str) -> Path:
         source_sha="",
         index_truncated=False,
     )
-    return write_doc(repo_name, "SCHEMA.md", frontmatter + "\n".join(lines))
+    return write_doc(repo_name, "SCHEMA.md", frontmatter + "\n".join(lines), tenant)
 
 
 def _build_readme(
@@ -913,7 +919,13 @@ def _build_getting_started(repo_path, date, source_sha, index_truncated) -> str:
     return fm + "\n".join(lines) + "\n"
 
 
-def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: bool = False) -> dict:
+def export_wiki_from_index(
+    repo_name: str,
+    db_path: str,
+    *,
+    index_truncated: bool = False,
+    tenant: str | None = None,
+) -> dict:
     """Export a deterministic markdown wiki from a code_intel SQLite index.
 
     This is the zero-LLM path: README / architecture / per-module docs / class
@@ -965,9 +977,12 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     files: list[str] = []
     module_names = [name for name, _ in modules]
 
+    def _write(target_repo: str, filename: str, content: str) -> Path:
+        return write_doc(target_repo, filename, content, tenant)
+
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 "README.md",
                 _build_readme(
@@ -987,7 +1002,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     )
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 "architecture.md",
                 _build_architecture(
@@ -1007,7 +1022,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
         sibling = next((other for other in module_names if other != name), "README")
         files.append(
             str(
-                write_doc(
+                _write(
                     repo_name,
                     f"modules/{name}.md",
                     _build_module_page(
@@ -1027,7 +1042,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
         )
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 "diagrams/class-diagram.md",
                 _build_class_diagram(
@@ -1055,7 +1070,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     )
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 "diagrams/sequences.md",
                 seq_fm + "# Sequence Diagrams\n\n"
@@ -1066,7 +1081,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     )
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 "getting-started.md",
                 _build_getting_started(source_path, date, source_sha, index_truncated),
@@ -1092,7 +1107,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
     }
     files.append(
         str(
-            write_doc(
+            _write(
                 repo_name,
                 ".codewiki-state.json",
                 json.dumps(state, ensure_ascii=False, indent=2),
@@ -1109,6 +1124,7 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
                 generated_at=generated_at,
                 source_sha=source_sha,
                 index_truncated=index_truncated,
+                tenant=tenant,
             )
         )
     )
@@ -1121,10 +1137,11 @@ def export_wiki_from_index(repo_name: str, db_path: str, *, index_truncated: boo
                 module_count=len(modules),
                 symbol_count=len(symbols),
                 index_truncated=index_truncated,
+                tenant=tenant,
             )
         )
     )
-    files.append(str(_write_schema(repo_name)))
+    files.append(str(_write_schema(repo_name, tenant)))
 
     logger.debug("code_wiki: exported {} files for '{}' from {}", len(files), repo_name, path)
     return {

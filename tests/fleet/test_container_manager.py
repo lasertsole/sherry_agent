@@ -238,6 +238,7 @@ async def test_start_builds_the_hardened_create_command(tmp_path: Path, healthy:
     assert "sherry:test" == create[-1]
     env = runtime.env_files["sherry-cell-alice"]
     assert "SHERRY_HOME=/app/data" in env
+    assert "SHERRY_TENANT=alice" in env
     assert "SHERRY_PROJECT_DIR=/app/data/workspace" in env
     assert f"SHERRY_GATEWAY_TOKEN={await _token(manager)}" in env
     assert "API_PORT=8080" in env

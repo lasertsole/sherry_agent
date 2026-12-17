@@ -14,11 +14,14 @@
 wiki は相互リンクされた markdown ファイルの集合のままです。グラフは**派生**
 です：`scripts/graph.py` が `wikis/llm-wiki/.wiki_graph.db`（破棄可能、markdown
 から再構築）に `wiki_nodes`、`wiki_edges`、`wiki_graph_meta` の 3 テーブルを
-書きます。既定のルートは `APP_HOME/wikis/llm-wiki/` で、`init_wiki()` は旧
+書きます。既定のルートは `APP_HOME/wikis/llm-wiki/` です。パス解決は省略可能な
+`tenant` を受け取り、`default` は従来のルートを使い、他のテナントは
+`APP_HOME/wikis/llm-wiki/<tenant>/` に解決され、読み書き前に検証されます。
+`init_wiki()` は旧
 `src/data/wiki/` の内容を移行し、スキャンは `.codewiki-state.json` を持つ
 code_wiki ツリーを除外します。`scripts/maintenance.py` が決定的な索引再構築、
-ログローテーション、完全性・陳腐化ページ検査を提供します。`save_source`、`search_wiki`、`init_wiki`、`lint_wiki` のシグネチャは
-不変（L1）で、グラフは追加レイヤーです。
+ログローテーション、完全性・陳腐化ページ検査を提供します。`save_source`、`search_wiki`、`init_wiki`、`lint_wiki` は位置引数の互換性を保ち（L1）、
+末尾に省略可能な `tenant` 引数が追加されただけです。グラフは追加レイヤーです。
 
 | 辺の来源 | `edge_type` | confidence |
 |----------|-------------|------------|

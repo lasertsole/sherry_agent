@@ -63,7 +63,7 @@ python -m fleet user-tenant-remove --username bob --tenant team-a
 
 `python -m fleet create --tenant alice` 会创建 `<fleet_root>/alice/{workspace,logs,sherry.jsonc}`，并分配 20100-20299 中第一个空闲端口。端口选择与注册写入由进程锁加 fleet 根目录的 `flock` 串行化，因此两个 CLI 进程不会注册同一个端口。`--backend process`（默认）记录 `runtime=process`；`--backend container` 记录 `runtime=container`、镜像与容器名，之后的每条命令都读取这一列，不必再次指定后端。
 
-`start` 注入 `SHERRY_HOME`、`SHERRY_PROJECT_DIR`、`API_PORT`、`SHERRY_GATEWAY_TOKEN`、`PUBLIC_BASE_URL`、`SHERRY_DAEMON_HOME` 和 `SHERRY_DAEMON_CLIENT_ONLY`，以 detached 方式启动服务，并轮询 `/health` 直到预算耗尽。
+`start` 注入 `SHERRY_HOME`、`SHERRY_TENANT`、`SHERRY_PROJECT_DIR`、`API_PORT`、`SHERRY_GATEWAY_TOKEN`、`PUBLIC_BASE_URL`、`SHERRY_DAEMON_HOME` 和 `SHERRY_DAEMON_CLIENT_ONLY`，以 detached 方式启动服务，并轮询 `/health` 直到预算耗尽。
 
 `stop` 只会向环境中仍然写着该 cell `SHERRY_HOME` 的 PID 发信号；被复用的或外来的 PID 不会被触碰。`create` 还接受 `--seed-config`，用于复制宿主机的 `.models` 与 `.network` 文件（默认关闭，因为这些文件带有凭据）。
 
@@ -80,7 +80,7 @@ python -m fleet user-tenant-remove --username bob --tenant team-a
 --label sherry.fleet.tenant=alice --label sherry.fleet.attempt=<id>
 ```
 
-一个 0600 的 env 文件携带 `SHERRY_HOME=/app/data`、`SHERRY_PROJECT_DIR=/app/data/workspace`、gateway token、`API_PORT`、`SHERRY_AUTH_ENABLED=false`、`PUBLIC_BASE_URL` 和 `LOCAL_DAEMON_HOST=host.docker.internal`；`create` 消费后立即删除该文件。容器镜像就是仓库里的 Dockerfile，无需改动，所以 `docker build` 或 `podman build` 是唯一的镜像步骤。
+一个 0600 的 env 文件携带 `SHERRY_HOME=/app/data`、`SHERRY_TENANT=<tenant_id>`、`SHERRY_PROJECT_DIR=/app/data/workspace`、gateway token、`API_PORT`、`SHERRY_AUTH_ENABLED=false`、`PUBLIC_BASE_URL` 和 `LOCAL_DAEMON_HOST=host.docker.internal`；`create` 消费后立即删除该文件。容器镜像就是仓库里的 Dockerfile，无需改动，所以 `docker build` 或 `podman build` 是唯一的镜像步骤。
 
 健康检查除了 `/health` 还会核对 attempt 标签：如果端口有响应但容器携带的 `sherry.fleet.attempt` 不是本次的，就视为残留容器——这样被引擎重启的旧容器无法冒充新容器。
 

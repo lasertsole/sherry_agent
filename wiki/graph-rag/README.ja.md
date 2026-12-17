@@ -5,6 +5,16 @@
 追加した明示的パス層、同時に入れた召回しきい値の調整、そしてスパース召回に
 ついての調査結論（変更前後の実測値付き）を記録します。
 
+## テナント別ストレージ
+
+`LightRAG` と `RAGAnything` は作業ディレクトリを `runtime/session/tenant.py` で解決します。
+`default` は従来の `SRC_DIR/rag/store` を使い、他のテナントは
+`SRC_DIR/rag/<tenant>/store` とテナント固有の `output/` ディレクトリを使います。
+テナントは fleet cell の `SHERRY_TENANT` から得て、`StateKey.TENANT_ID` として
+セッションに結び付けられ、パス構築前に検証されます。`query`、`folder_index`、
+`file_index` は共有プロセスの呼び出し元向けに明示的な `tenant` 引数も受け取ります。
+CLI の `--tenant` フラグはありません。スキルの例は `asyncio.run(...)` を直接呼びます。
+
 ## 欠けていたもの
 
 `graph_rag` 内の LightRAG にはパスアルゴリズムがありませんでした：

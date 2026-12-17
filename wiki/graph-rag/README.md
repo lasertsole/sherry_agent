@@ -6,6 +6,17 @@ the explicit path layer added on top of that recall, the retrieval-threshold
 tuning that shipped with it, and the sparse-recall conclusion that closed the
 question (with the measured before/after numbers).
 
+## Tenant-scoped storage
+
+`LightRAG` and `RAGAnything` resolve their working directory through
+`runtime/session/tenant.py`: `default` keeps `SRC_DIR/rag/store`, while other
+tenants get `SRC_DIR/rag/<tenant>/store` plus a tenant-scoped `output/`
+directory. The tenant comes from `SHERRY_TENANT` in a fleet cell, is bound to
+the session as `StateKey.TENANT_ID`, and is validated before any path is built;
+`query`, `folder_index` and `file_index` also accept an explicit `tenant`
+argument for shared-process callers. There is no CLI `--tenant` flag — the
+skill examples call `asyncio.run(...)` directly.
+
 ## The gap
 
 `graph_rag` had no path algorithm: `query_nodes_by_vector` and the

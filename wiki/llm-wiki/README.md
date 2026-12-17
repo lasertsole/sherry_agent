@@ -15,11 +15,15 @@ Source of truth: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,grap
 The wiki remains a directory of interlinked markdown files. The graph is
 DERIVED: `scripts/graph.py` writes `wikis/llm-wiki/.wiki_graph.db` (disposable,
 rebuilt from markdown) with three tables — `wiki_nodes`, `wiki_edges`,
-`wiki_graph_meta`. The default root is `APP_HOME/wikis/llm-wiki/`; `init_wiki()`
+`wiki_graph_meta`. The default root is `APP_HOME/wikis/llm-wiki/`; path helpers
+take an optional `tenant` — `default` keeps that legacy root, while other
+tenants resolve to `APP_HOME/wikis/llm-wiki/<tenant>/` and are validated before
+any file is read or written. `init_wiki()`
 migrates legacy `src/data/wiki/` content and scans skip adjacent code_wiki trees
 marked by `.codewiki-state.json`. `scripts/maintenance.py` adds deterministic
 index rebuild, log rotation, completeness, and stale-page checks. `save_source`, `search_wiki`, `init_wiki` and `lint_wiki`
-keep their signatures (L1); the graph is an additive layer.
+keep positional compatibility (L1) and only gained an optional trailing
+`tenant` argument; the graph is an additive layer.
 
 | Edge source | `edge_type` | Confidence |
 |-------------|-------------|------------|

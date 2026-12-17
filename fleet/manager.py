@@ -142,6 +142,7 @@ class FleetManager:
         env.update(
             {
                 "SHERRY_HOME": str(data_dir),
+                "SHERRY_TENANT": tenant,
                 "SHERRY_PROJECT_DIR": str(data_dir / "workspace"),
                 "API_HOST": "127.0.0.1",
                 "API_PORT": str(int(cell["port"])),

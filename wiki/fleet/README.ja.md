@@ -63,7 +63,7 @@ python -m fleet user-tenant-remove --username bob --tenant team-a
 
 `python -m fleet create --tenant alice` は `<fleet_root>/alice/{workspace,logs,sherry.jsonc}` を作成し、20100-20299 で最初の空きポートを確保します。ポート選択と登録書き込みはプロセスロックと fleet ルートの `flock` で直列化されるため、2 つの CLI プロセスが同じポートを登録することはありません。`--backend process`（既定）は `runtime=process` を記録し、`--backend container` は `runtime=container` とイメージ・コンテナ名を記録します。以後のコマンドはこの列を読むため、バックエンドを再度指定する必要はありません。
 
-`start` は `SHERRY_HOME`、`SHERRY_PROJECT_DIR`、`API_PORT`、`SHERRY_GATEWAY_TOKEN`、`PUBLIC_BASE_URL`、`SHERRY_DAEMON_HOME`、`SHERRY_DAEMON_CLIENT_ONLY` を注入し、サーバーを detached で起動して `/health` を予算切れまでポーリングします。
+`start` は `SHERRY_HOME`、`SHERRY_TENANT`、`SHERRY_PROJECT_DIR`、`API_PORT`、`SHERRY_GATEWAY_TOKEN`、`PUBLIC_BASE_URL`、`SHERRY_DAEMON_HOME`、`SHERRY_DAEMON_CLIENT_ONLY` を注入し、サーバーを detached で起動して `/health` を予算切れまでポーリングします。
 
 `stop` は環境変数がまだその cell の `SHERRY_HOME` を指している PID にだけシグナルを送ります。再利用された PID や外部の PID には触れません。`create` は `--seed-config` も受け付け、ホストの `.models` と `.network` をコピーします（これらのファイルは資格情報を含むため既定では無効）。
 
@@ -80,7 +80,7 @@ python -m fleet user-tenant-remove --username bob --tenant team-a
 --label sherry.fleet.tenant=alice --label sherry.fleet.attempt=<id>
 ```
 
-0600 の env ファイルが `SHERRY_HOME=/app/data`、`SHERRY_PROJECT_DIR=/app/data/workspace`、gateway token、`API_PORT`、`SHERRY_AUTH_ENABLED=false`、`PUBLIC_BASE_URL`、`LOCAL_DAEMON_HOST=host.docker.internal` を運び、`create` が読み終えるとすぐ削除されます。イメージはリポジトリの Dockerfile そのままなので、`docker build` または `podman build` が唯一のイメージ手順です。
+0600 の env ファイルが `SHERRY_HOME=/app/data`、`SHERRY_TENANT=<tenant_id>`、`SHERRY_PROJECT_DIR=/app/data/workspace`、gateway token、`API_PORT`、`SHERRY_AUTH_ENABLED=false`、`PUBLIC_BASE_URL`、`LOCAL_DAEMON_HOST=host.docker.internal` を運び、`create` が読み終えるとすぐ削除されます。イメージはリポジトリの Dockerfile そのままなので、`docker build` または `podman build` が唯一のイメージ手順です。
 
 ヘルスチェックは `/health` に加えて attempt ラベルを照合します。ポートに応答しても `sherry.fleet.attempt` が今回のものでなければ残骸とみなすため、エンジンが再起動した古いコンテナが新しいコンテナを装うことはできません。
 

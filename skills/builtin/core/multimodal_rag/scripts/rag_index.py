@@ -29,6 +29,7 @@ if str(scripts_dir) not in sys.path:
     sys.path.insert(0, str(scripts_dir))
 
 from config import SRC_DIR
+from runtime.session.tenant import scoped_root
 
 # Import graph_rag FIRST: its __init__ aliases bare `lightrag` onto the
 # vendored copy before raganything (which imports `from lightrag import ...`
@@ -38,13 +39,21 @@ from graph_rag.raganything import RAGAnything
 
 
 @validate_call
-async def folder_index(input_folder_path: str, classify_folder: str, parser: str = "mineru") -> str:
-    """Index files in the specified folder into the graph_rag-anything knowledge graph"""
-    rag: RAGAnything = await get_rag_anything(parser=parser)
+async def folder_index(
+    input_folder_path: str,
+    classify_folder: str,
+    parser: str = "mineru",
+    tenant: str | None = None,
+) -> str:
+    """Index files in the specified folder into the tenant's knowledge graph."""
+    rag: RAGAnything = await get_rag_anything(parser=parser, tenant=tenant)
 
     await rag.process_folder_complete(
         folder_path=input_folder_path,
-        output_dir=SRC_DIR / "rag" / "graph_rag" / classify_folder / "output",
+        output_dir=scoped_root(Path(SRC_DIR) / "rag", tenant)
+        / "graph_rag"
+        / classify_folder
+        / "output",
         parse_method="auto",
         recursive=True,
         max_workers=4,
@@ -55,12 +64,20 @@ async def folder_index(input_folder_path: str, classify_folder: str, parser: str
 
 
 @validate_call
-async def file_index(input_file_path: str, classify_folder: str, parser: str = "mineru") -> None:
-    rag: RAGAnything = await get_rag_anything(parser=parser)
+async def file_index(
+    input_file_path: str,
+    classify_folder: str,
+    parser: str = "mineru",
+    tenant: str | None = None,
+) -> None:
+    rag: RAGAnything = await get_rag_anything(parser=parser, tenant=tenant)
 
     await rag.process_document_complete(
         file_path=input_file_path,
-        output_dir=SRC_DIR / "rag" / "graph_rag" / classify_folder / "output",
+        output_dir=scoped_root(Path(SRC_DIR) / "rag", tenant)
+        / "graph_rag"
+        / classify_folder
+        / "output",
         parse_method="auto",
         # Use the mineru "pipeline" backend for PDF/docx instead of the default
         # hybrid-engine, which cold-loads the VLM on CPU and is very slow/fragile

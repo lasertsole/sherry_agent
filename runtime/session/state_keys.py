@@ -300,6 +300,10 @@ class StateKey(StrEnum):
     TEAM_ID = "team_id"
     TEAM_HOST_PROMPT = "team_host_prompt"
 
+    #: Tenant that owns this session's knowledge-base roots. Bound lazily from
+    #: ``SHERRY_TENANT``; ``default`` keeps the legacy single-tenant layout.
+    TENANT_ID = "tenant_id"
+
 
 def hitl_tool_approved_key(tool_name: str) -> str:
     """Return the HITL per-tool approval key for *tool_name*."""

@@ -571,13 +571,14 @@ turns the evidence rows off with `AUTO_DIAGNOSTICS_ENABLED=0` (the passive
 reminder keeps working). Wiki: `wiki/debug-loop/`.
 
 `skills/builtin/code_wiki/scripts/core.py::export_wiki_from_index(repo_name,
-db_path, index_truncated=...)` turns a code_intel SQLite DB into a
+db_path, index_truncated=..., tenant=None)` turns a code_intel SQLite DB into a
 deterministic, zero-LLM human-readable structural wiki: README (tech stack,
 directory map, hub symbols), architecture, directory-grouped module pages,
 class diagram, getting-started, plus index/log/SCHEMA/frontmatter and state;
 `sequences.md` stays LLM-owned (runtime flow is not in an AST) and an optional
 LLM pass can deepen prose. Output defaults to `APP_HOME/wikis/code-wiki`
-(`SHERRY_CODE_WIKI_DIR` / `SKILLS_TOOLING["code_wiki_home"]` override) and
+(`SHERRY_CODE_WIKI_DIR` / `SKILLS_TOOLING["code_wiki_home"]` override); `default`
+keeps that root and other tenants write under `<root>/<tenant>/` after validation.
 `init_repo_wiki` / `export_wiki_from_index` migrate state-marked legacy
 `src/data/wiki` trees best-effort. It returns `{"fallback": True, "reason": ...}`
 for a missing/empty index or unsupported languages. Caps live in
@@ -600,8 +601,9 @@ code_wiki trees carrying `.codewiki-state.json`; `scripts/maintenance.py` adds
 `lint_wiki` also reports `stale_pages`, `mermaid_issues`, `quality_signals`,
 `contradictions`, and `tag_audit`.
 `build_wiki_graph(force=False)` is incremental by file mtime, removes deleted
-files' nodes/edges, and never touches the existing `save_source`/`search_wiki`/
-`lint_wiki` signatures (L1). `scripts/graph_query.py` exposes `path` (undirected
+files' nodes/edges, and keeps positional compatibility with the existing
+`save_source`/`search_wiki`/`lint_wiki` signatures (L1): each gained an optional
+trailing `tenant` argument that scopes the wiki root. `scripts/graph_query.py` exposes `path` (undirected
 bidirectional BFS), `god_nodes`, `explain`, `communities` (networkx Louvain or
 connected components) and `query_graph` (ASCII words + CJK bigrams → node recall
 → 1-hop subgraph; no jieba dependency). `scripts/ingest.py::save_binary_source`

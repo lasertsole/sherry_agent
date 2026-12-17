@@ -102,9 +102,9 @@ class GraphBuildResult:
     errors: list[str] = field(default_factory=list)
 
 
-def get_graph_db_path(wiki_root: Path | None = None) -> Path:
-    """The graph DB for *wiki_root* (default: the live wiki)."""
-    return (wiki_root or get_wiki_path()) / ".wiki_graph.db"
+def get_graph_db_path(wiki_root: Path | None = None, tenant: str | None = None) -> Path:
+    """The graph DB for *wiki_root* (default: the live tenant wiki)."""
+    return (wiki_root or get_wiki_path(tenant)) / ".wiki_graph.db"
 
 
 def _connect(db_path: Path) -> sqlite3.Connection:
@@ -304,13 +304,15 @@ def _parse_markdown(content: str, rel_path: str, writer: _Writer) -> None:
             writer.edge(source_id, target_id, "mention", "EXTRACTED", rel_path, line_no)
 
 
-def build_wiki_graph(force: bool = False, wiki_root: Path | None = None) -> dict:
+def build_wiki_graph(
+    force: bool = False, wiki_root: Path | None = None, tenant: str | None = None
+) -> dict:
     """Incrementally rebuild the explicit graph from the wiki's markdown.
 
     Returns a JSON-friendly summary. A missing wiki directory is a no-op (the
     skill may be called before ``init_wiki``), never an error.
     """
-    root = wiki_root or get_wiki_path()
+    root = wiki_root or get_wiki_path(tenant)
     result = GraphBuildResult()
     if not root.is_dir():
         return {
@@ -394,9 +396,9 @@ def build_wiki_graph(force: bool = False, wiki_root: Path | None = None) -> dict
     }
 
 
-def graph_stats(wiki_root: Path | None = None) -> dict:
+def graph_stats(wiki_root: Path | None = None, tenant: str | None = None) -> dict:
     """Read-only counts + confidence split (used by lint)."""
-    root = wiki_root or get_wiki_path()
+    root = wiki_root or get_wiki_path(tenant)
     db_path = get_graph_db_path(root)
     if not db_path.is_file():
         return {"available": False, "nodes": 0, "edges": 0, "confidence": {}}

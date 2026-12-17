@@ -202,7 +202,7 @@ class FleetContainerManager(FleetManager):
                 port=port,
                 attempt=attempt,
             )
-            env_file = self._write_env_file(data_dir, cell, port)
+            env_file = self._write_env_file(data_dir, tenant, cell, port)
             try:
                 self.runtime.create(spec)
             finally:
@@ -500,12 +500,13 @@ class FleetContainerManager(FleetManager):
             host_gateway=True,
         )
 
-    def _write_env_file(self, data_dir: Path, cell: dict[str, Any], port: int) -> Path:
+    def _write_env_file(self, data_dir: Path, tenant: str, cell: dict[str, Any], port: int) -> Path:
         """Write the per-cell env file (mode 0600) that ``create`` consumes."""
         path = data_dir / ".cell.env"
         listen_port = str(port) if self.network_mode == "host" else str(CELL_PORT)
         lines = [
             "SHERRY_HOME=/app/data",
+            f"SHERRY_TENANT={tenant}",
             "SHERRY_PROJECT_DIR=/app/data/workspace",
             f"SHERRY_GATEWAY_TOKEN={cell['gateway_token']}",
             "API_HOST=0.0.0.0",

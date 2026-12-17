@@ -18,7 +18,9 @@ _core_spec.loader.exec_module(_core)
 get_wiki_path = _core.get_wiki_path
 
 
-def save_source(content: str, category: str = "articles", filename: str = None) -> dict:
+def save_source(
+    content: str, category: str = "articles", filename: str = None, tenant: str | None = None
+) -> dict:
     """
     Save a raw source document into the raw/ directory.
 
@@ -30,7 +32,7 @@ def save_source(content: str, category: str = "articles", filename: str = None) 
     Returns:
         dict: Save result, containing file_path, sha256, success
     """
-    wiki_root = get_wiki_path()
+    wiki_root = get_wiki_path(tenant)
     raw_dir = wiki_root / "raw" / category
     raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -346,6 +348,7 @@ def save_binary_source(
     source_url: str = "",
     filename: str = None,
     wiki_root=None,
+    tenant: str | None = None,
 ) -> dict:
     """Ingest a binary source (PDF/image/audio/video/docx/xlsx/markdown).
 
@@ -376,7 +379,7 @@ def save_binary_source(
 
     kind = content_type.lower().lstrip(".")
     category = _CATEGORY_BY_TYPE.get(kind, "articles")
-    root = Path(wiki_root) if wiki_root else get_wiki_path()
+    root = Path(wiki_root) if wiki_root else get_wiki_path(tenant)
     raw_dir = root / "raw" / category
     raw_dir.mkdir(parents=True, exist_ok=True)
 

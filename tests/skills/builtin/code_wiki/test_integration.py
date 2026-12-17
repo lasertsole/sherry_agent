@@ -42,7 +42,7 @@ def exported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dic
     result = CodeIndexer(str(db), CODE_INTEL).index_directory(repo)
     assert result.errors == []
     wiki_root = tmp_path / "wikis" / "code-wiki"
-    monkeypatch.setattr(core, "get_wiki_path", lambda: wiki_root)
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: wiki_root)
     export_result = core.export_wiki_from_index("demo", str(db))
     assert export_result["fallback"] is False
     return wiki_root / "demo", export_result
@@ -82,7 +82,7 @@ def test_lint_code_wiki_passes_on_a_fresh_export(
     # The code_wiki marker intentionally excludes code-wiki trees from the
     # llm_wiki scan; move it aside here to lint the generated pages themselves.
     (output / ".codewiki-state.json").rename(output.parent / "state.json")
-    monkeypatch.setattr(search, "get_wiki_path", lambda: output)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: output)
 
     report = search.lint_wiki()
 
@@ -104,7 +104,7 @@ def test_lint_flags_missing_frontmatter_and_broken_links(
     original = module_path.read_text(encoding="utf-8")
     without_frontmatter = original.split("---", 2)[2].lstrip("\n")
     module_path.write_text(without_frontmatter + "\nSee [[ghost]].\n", encoding="utf-8")
-    monkeypatch.setattr(search, "get_wiki_path", lambda: output)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: output)
 
     report = search.lint_wiki()
 

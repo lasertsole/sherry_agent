@@ -55,7 +55,7 @@ else:
     _maint_spec.loader.exec_module(_maint)
 
 
-def search_wiki(keyword: str) -> list:
+def search_wiki(keyword: str, tenant: str | None = None) -> list:
     """
     Search all .md files in the wiki by keyword.
 
@@ -65,7 +65,7 @@ def search_wiki(keyword: str) -> list:
     Returns:
         list: List of matches, each item being {"file": relative path, "matches": number of matching lines}
     """
-    wiki_root = get_wiki_path()
+    wiki_root = get_wiki_path(tenant)
     results = []
 
     if not wiki_root.exists():
@@ -137,14 +137,14 @@ def _mermaid_issues(rel_path: str, content: str) -> list[dict]:
     return issues
 
 
-def lint_wiki() -> dict:
+def lint_wiki(tenant: str | None = None) -> dict:
     """
     Run a health check on the wiki.
 
     Returns:
         dict: Check results, containing the various issue categories
     """
-    wiki_root = get_wiki_path()
+    wiki_root = get_wiki_path(tenant)
     report = {
         "orphan_pages": [],
         "broken_links": [],

@@ -18,6 +18,7 @@ from uuid import uuid4
 
 from config import SRC_DIR
 from config.features import SERVER_HTTP
+from runtime.session.tenant import resolve_tenant
 from loguru import logger
 from robyn import Response
 
@@ -106,7 +107,7 @@ async def knowledge_graph_upload_handler(request):
             try:
                 from skills.builtin.core.multimodal_rag.scripts import file_index
 
-                await file_index(str(staged), classify_folder="uploads")
+                await file_index(str(staged), classify_folder="uploads", tenant=resolve_tenant())
                 results.append({"name": name, "ok": True, "error": None})
                 logger.info("Knowledge-graph upload ingested: {}", name)
             except Exception as e:  # noqa: BLE001 - surface any backend failure cleanly
@@ -161,7 +162,7 @@ async def knowledge_graph_handler(request):
     try:
         from skills.builtin.core.multimodal_rag.scripts.graph_rag import get_lightrag
 
-        lightrag = await get_lightrag()
+        lightrag = await get_lightrag(resolve_tenant())
         graph = await lightrag.get_knowledge_graph(
             node_label=node_label,
             max_depth=max_depth,

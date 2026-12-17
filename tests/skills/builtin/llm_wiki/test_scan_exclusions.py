@@ -40,7 +40,7 @@ def wiki(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (code_tree / "modules" / "pkg.md").write_text(
         "---\ntitle: pkg\ntype: module\n---\n\norphan module\n", encoding="utf-8"
     )
-    monkeypatch.setattr(search, "get_wiki_path", lambda: root)
+    monkeypatch.setattr(search, "get_wiki_path", lambda _tenant=None: root)
     return root
 
 

@@ -54,7 +54,7 @@ def fake_lightrag(monkeypatch):
     """Install a stand-in for the heavy graph_rag module the handler imports."""
     lightrag = _FakeLightrag()
 
-    async def _get_lightrag():
+    async def _get_lightrag(tenant=None):
         return lightrag
 
     module = types.ModuleType(_GRAPH_MODULE)
@@ -92,7 +92,7 @@ def test_unparsable_values_fall_back_instead_of_raising(fake_lightrag):
 
 
 def test_graph_failure_is_reported_without_a_traceback_shaped_payload(monkeypatch):
-    async def _boom():
+    async def _boom(tenant=None):
         raise RuntimeError("graph backend down")
 
     module = types.ModuleType(_GRAPH_MODULE)
