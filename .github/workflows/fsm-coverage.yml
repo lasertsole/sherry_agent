@@ -54,7 +54,6 @@ jobs:
           tests/agent/tools/subagent/test_settle_wake_matrix.py
           tests/agent/tools/subagent/test_pending_injection_matrix.py
           tests/agent/tools/subagent/test_execution_status_matrix.py
-          tests/agent/tools/subagent/test_swarm_status_matrix.py
           tests/checks/test_check_fsm_coverage.py
 
       - name: Run backend secondary FSM matrix suite

@@ -1522,8 +1522,8 @@
       "tests": 23
     },
     "tests/agent/tools/subagent/test_integration_v3.py": {
-      "asserting": 27,
-      "tests": 27
+      "asserting": 24,
+      "tests": 24
     },
     "tests/agent/tools/subagent/test_intent_anchor_drift_guard.py": {
       "asserting": 18,
@@ -1720,14 +1720,6 @@
     "tests/agent/tools/subagent/test_subtree_budget.py": {
       "asserting": 13,
       "tests": 14
-    },
-    "tests/agent/tools/subagent/test_swarm.py": {
-      "asserting": 29,
-      "tests": 29
-    },
-    "tests/agent/tools/subagent/test_swarm_status_matrix.py": {
-      "asserting": 2,
-      "tests": 2
     },
     "tests/agent/tools/subagent/test_sweeper_backoff.py": {
       "asserting": 5,
