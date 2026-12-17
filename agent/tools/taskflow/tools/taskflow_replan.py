@@ -30,6 +30,7 @@ from agent.tools.pub_base import SessionId
 from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ._shared import (
+    clear_pause,
     is_terminal,
     new_step,
     not_found_error,
@@ -303,6 +304,7 @@ async def _taskflow_replan_async(
         fresh_state["steps"] = merged
         fresh_state["replan_count"] = replan_count + 1
         fresh_state["replan_reason"] = reason or ""
+        clear_pause(fresh_state)  # an explicit replan resolves a paused flow
         return fresh_state
 
     updated, error = await update_flow_with_conflict_retry(

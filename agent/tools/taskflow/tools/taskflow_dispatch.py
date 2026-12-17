@@ -36,6 +36,7 @@ from agent.tools.pub_base import SessionId
 from ._shared import (
     apply_dispatched_steps,
     apply_spawn_failures,
+    clear_pause,
     build_task_with_bindings,
     build_task_with_dep_results,
     deps_satisfied,
@@ -335,6 +336,7 @@ async def _taskflow_dispatch_locked(
         fresh_state["steps"] = apply_spawn_failures(
             apply_dispatched_steps(fresh_steps, records), failed_records
         )
+        clear_pause(fresh_state)  # an explicit dispatch resolves a paused flow
         return fresh_state
 
     updated, error = await update_flow_with_conflict_retry(

@@ -29,8 +29,12 @@ from agent.middlewares.reminder_catalog.sources import (
 from agent.middlewares.summarization.summary_generation import _is_compress_excluded_reminder
 from agent.tools.subagent.spawn.privilege import resolve_caller_session_key
 from agent.tools.subagent.types.registry import (
+    CompletionDeliveryState,
+    DeliveryStatus,
     ExecutionState,
     ExecutionStatus,
+    RunOutcome,
+    RunOutcomeStatus,
     SubagentRunRecord,
 )
 from agent.tools.terminal.bg_registry import BackgroundTask
@@ -53,6 +57,38 @@ def _run(
         task=f"task {run_id}",
         task_name=task_name,
         execution=ExecutionState(status=status),
+    )
+
+
+def _restarted(
+    run_id: str,
+    *,
+    session: str = "s1",
+    reason: str | None = "process_restarted",
+    delivery: DeliveryStatus = DeliveryStatus.PENDING,
+    suppress_announce: str | None = None,
+    suppress_completion: bool = False,
+    flow_id: str | None = None,
+    step_id: str | None = None,
+) -> SubagentRunRecord:
+    """A TERMINAL run shaped exactly like ``terminate_on_restart`` produces."""
+    run = _run(run_id, ExecutionStatus.TERMINAL, session=session)
+    return run.model_copy(
+        update={
+            "ended_reason": reason,
+            "execution": ExecutionState(
+                status=ExecutionStatus.TERMINAL,
+                outcome=RunOutcome(
+                    status=RunOutcomeStatus.TIMEOUT,
+                    error="interrupted by a process restart",
+                ),
+            ),
+            "delivery": CompletionDeliveryState(status=delivery),
+            "suppress_announce_reason": suppress_announce,
+            "suppress_completion_delivery": suppress_completion,
+            "flow_id": flow_id,
+            "step_id": step_id,
+        }
     )
 
 
@@ -264,3 +300,209 @@ def test_fail_open(monkeypatch: pytest.MonkeyPatch) -> None:
 
     assert _background_tasks_builder("s1", {}) is None
     assert _background_tasks_active("s1", {}) is True
+
+
+# ── restart-recovery hint: anti-duplication cases ───────────────────────────
+# The hint is advisory only. These cases pin that it never repeats a signal the
+# rest of the system already delivers (live "still running", completion
+# carriers, terminal shells) and never claims a result that will not arrive.
+
+
+def test_restart_hint_shown_for_pending_delivery(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+) -> None:
+    runs, _tasks = registries
+    runs.append(_restarted("run-crashed"))
+
+    text = _background_tasks_builder("s1", {})
+    assert text is not None
+    assert "1 background agent(s) were terminated by a process restart" in text
+    assert "check for that result to avoid duplicate work" in text
+    assert "steering queue" not in text  # kept short so live warnings keep budget
+    # A restart-terminated run is not live work: no "still running" duplicate.
+    assert "still running" not in text
+    assert _background_tasks_active("s1", {}) is True
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        DeliveryStatus.DELIVERED,
+        DeliveryStatus.IN_PROGRESS,
+        DeliveryStatus.FAILED,
+        DeliveryStatus.SUSPENDED,
+        DeliveryStatus.DISCARDED,
+        DeliveryStatus.NOT_REQUIRED,
+    ],
+)
+def test_no_restart_hint_once_a_carrier_or_retry_exists(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    status: DeliveryStatus,
+) -> None:
+    """DELIVERED means the carrier already told the parent; other states have their own retries."""
+    runs, _tasks = registries
+    runs.append(_restarted("run-crashed", delivery=status))
+
+    assert _background_tasks_builder("s1", {}) is None
+    assert _background_tasks_active("s1", {}) is False
+
+
+def test_no_restart_hint_for_pending_orphan(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+) -> None:
+    """pending_orphaned never started; the sweeper deliberately never announces it."""
+    runs, _tasks = registries
+    runs.append(_restarted("run-queued", reason="pending_orphaned"))
+
+    assert _background_tasks_builder("s1", {}) is None
+    assert _background_tasks_active("s1", {}) is False
+
+
+@pytest.mark.parametrize("reason", [None, "killed", "completed", "superseded"])
+def test_no_restart_hint_for_other_terminal_reasons(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    reason: str | None,
+) -> None:
+    runs, _tasks = registries
+    runs.append(_restarted("run-other", reason=reason))
+
+    assert _background_tasks_builder("s1", {}) is None
+    assert _background_tasks_active("s1", {}) is False
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"suppress_announce": "owner-left"},
+        {"suppress_completion": True},
+    ],
+)
+def test_no_restart_hint_when_no_announce_is_coming(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    kwargs: dict[str, Any],
+) -> None:
+    runs, _tasks = registries
+    runs.append(_restarted("run-silent", **kwargs))
+
+    assert _background_tasks_builder("s1", {}) is None
+    assert _background_tasks_active("s1", {}) is False
+
+
+def test_live_and_restarted_runs_are_disjoint(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+) -> None:
+    """One run cannot be both 'still running' and 'terminated by restart'."""
+    runs, _tasks = registries
+    runs.append(_run("run-live", task_name="live"))
+    runs.append(_restarted("run-crashed"))
+
+    text = _background_tasks_builder("s1", {}) or ""
+    live_lines = [line for line in text.splitlines() if "still running" in line]
+    hint_lines = [line for line in text.splitlines() if "process restart" in line]
+    assert len(live_lines) == 1 and "run-live" in live_lines[0]
+    assert len(hint_lines) == 1 and "run-crashed" not in hint_lines[0]
+
+
+def test_restart_hint_aggregates_instead_of_repeating_per_run(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+) -> None:
+    runs, _tasks = registries
+    runs.extend([_restarted(f"run-{n}") for n in range(5)])
+
+    text = _background_tasks_builder("s1", {}) or ""
+    assert "5 background agent(s) were terminated" in text
+    assert text.count("process restart") == 1
+
+
+def test_restart_hint_does_not_mix_with_terminal_shell_guidance(
+    registries: tuple[list[SubagentRunRecord], list[BackgroundTask]],
+) -> None:
+    runs, tasks = registries
+    runs.append(_restarted("run-crashed"))
+    tasks.append(_task("bg-7"))
+
+    text = _background_tasks_builder("s1", {}) or ""
+    assert "process restart" in text
+    assert 'terminal_bg(action="kill", task_id="bg-7")' in text
+    # Shell guidance is live work: it outranks the advisory restart hint.
+    assert "Background shell" in text.splitlines()[0]
+    assert "process restart" in text.splitlines()[-1]
+
+
+def test_restart_hint_is_session_isolated(
+    registries: tuple[list[SubagentRunRecord], list[BackgroundTask]],
+) -> None:
+    runs, _tasks = registries
+    runs.append(_restarted("run-a", session="sA"))
+
+    assert "process restart" in (_background_tasks_builder("sA", {}) or "")
+    assert _background_tasks_builder("sB", {}) is None
+    assert _background_tasks_active("sA", {}) is True
+    assert _background_tasks_active("sB", {}) is False
+
+
+@pytest.mark.asyncio
+async def test_restart_hint_reaches_production_async_path(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runs, _tasks = registries
+    runs.append(_restarted("run-crashed"))
+
+    import agent.middlewares.reminder_catalog.core as core_mod
+    from agent.middlewares.reminder_catalog.core import aresolve_injections
+
+    source = _source()
+    monkeypatch.setattr(core_mod, "_SOURCES", {"background_tasks": source})
+    monkeypatch.setattr(core_mod, "_THROTTLE_STATE", {})
+
+    injections = await aresolve_injections("s1", {}, current_turn=1)
+    assert "background_tasks" in injections
+    assert "process restart" in injections["background_tasks"]
+
+
+# ── conflict regressions ────────────────────────────────────────────────────
+# These pin the two conflicts found during review: TaskFlow ownership and the
+# per-source character budget competing with the live warnings.
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"flow_id": "flow-9"}, {"step_id": "step-9"}, {"flow_id": "flow-9", "step_id": "step-9"}],
+)
+def test_taskflow_bound_restart_is_not_hinted_here(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    kwargs: dict[str, Any],
+) -> None:
+    """taskflow_status owns those steps; its announce path auto-resumes them."""
+    runs, _tasks = registries
+    runs.append(_restarted("run-taskflow", **kwargs))
+
+    assert _background_tasks_builder("s1", {}) is None
+    assert _background_tasks_active("s1", {}) is False
+
+
+def test_live_warnings_keep_budget_under_restart_hint(
+    registries: tuple[list[SubagentRunRecord], list[Any]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The advisory hint is clipped first, never the load-bearing live lines."""
+    runs, _tasks = registries
+    runs.append(_restarted("run-crashed"))
+    for i in range(8):
+        runs.append(_run(f"run-live-{i}", task_name=f"live {i}"))
+
+    import agent.middlewares.reminder_catalog.core as core_mod
+    from agent.middlewares.reminder_catalog.core import resolve_injections
+
+    source = _source()
+    monkeypatch.setattr(core_mod, "_SOURCES", {"background_tasks": source})
+    monkeypatch.setattr(core_mod, "_THROTTLE_STATE", {})
+
+    text = resolve_injections("s1", {}, current_turn=1)["background_tasks"]
+    # Every live line fit BEFORE the hint was added; they must still all fit.
+    for i in range(8):
+        assert f"(run-live-{i}) still running." in text
+    # The hint is the tail, so any truncation lands on it, not on live warnings.
+    assert "process restart" in text
+    assert text.index("still running") < text.index("process restart")

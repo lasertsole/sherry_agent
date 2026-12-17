@@ -43,7 +43,9 @@ from ._shared import (
     build_task_with_bindings,
     build_task_with_dep_results,
     deps_satisfied,
+    is_structurally_deadlocked,
     is_terminal,
+    PAUSE_STRUCTURAL_DEADLOCK,
     not_found_error,
     requester_session_key,
     result_hash,
@@ -858,6 +860,12 @@ async def taskflow_resume(
             fresh_state["consecutive_failures"] = 0
             if decided_fields.get("status") == StepStatus.DONE.value:
                 fresh_state["protocol_violation_streak"] = 0
+            # Structural deadlock: no ready and no dispatched step remains but
+            # work is unfinished. Pause so the stall reminder can surface the
+            # decision instead of waiting for the time-based liveness sweep.
+            if not fresh_state.get("pause_reason") and is_structurally_deadlocked(fresh_steps):
+                fresh_state["pause_reason"] = PAUSE_STRUCTURAL_DEADLOCK
+                fresh_state["paused_at"] = time.time()
             return fresh_state
 
         updated, error = await update_flow_with_conflict_retry(
@@ -964,6 +972,11 @@ async def _auto_dispatch_ready_locked(
     if flow is None:
         return dispatched, [f"{sid}: flow vanished" for sid in ready_ids]
     state = dict(flow["state"])
+    # A paused flow (structural deadlock) is waiting for an agent decision.
+    # Auto-dispatching would fight the pause: the agent was told to replan or
+    # cancel, and a silent re-dispatch would hide the deadlock again.
+    if state.get("pause_reason"):
+        return dispatched, []
     steps = list(state.get("steps") or [])
     results = list(state.get("results") or [])
     by_id = {step.get("step_id"): step for step in steps}

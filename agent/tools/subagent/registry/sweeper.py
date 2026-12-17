@@ -242,6 +242,13 @@ async def _do_sweep() -> None:
             unreferenced["sessions"],
             unreferenced["roots"],
         )
+    # Pause structurally deadlocked flows BEFORE liveness: without this pass a
+    # flow with all steps blocked/failed but a fresh updated_at sits until the
+    # 12h stale timer fails it. Pausing keeps it alive and makes the stall
+    # reminder surface the decision to the agent.
+    paused = await _pause_deadlocked_taskflows()
+    if paused:
+        logger.warning("Sweeper: paused {} structurally deadlocked TaskFlow(s)", paused)
     live = await _liveness_sweep()
     if live.get("session_dead") or live.get("stale_swept") or live.get("todo_cancelled"):
         logger.warning(
@@ -278,6 +285,57 @@ async def _do_sweep() -> None:
     stale_workspaces = sweep_stale_isolated_workspaces()
     if stale_workspaces > 0:
         logger.info("Sweeper cleaned {} stale isolated workspace(s)", stale_workspaces)
+
+
+async def _pause_deadlocked_taskflows() -> int:
+    """Pause non-terminal flows whose every live step is blocked/failed.
+
+    A failed dependency leaves its children ``blocked`` by design (a human
+    decision is required), so a flow can settle where no step is ``ready`` and
+    none is ``dispatched``. The watchdog only emits time-based notices and the
+    liveness sweep needs 12h of inactivity, so nothing surfaces the blockage.
+    We mark ``state["pause_reason"]`` instead of failing the flow: the stall
+    reminder tells the agent, and an explicit state-changing action clears it.
+    Fail-open and revision-guarded — a conflict just retries next sweep.
+    """
+    import time
+
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.taskflow.tools._shared import (
+        PAUSE_STRUCTURAL_DEADLOCK,
+        is_structurally_deadlocked,
+    )
+
+    try:
+        flows = await taskflow_store.get_non_terminal_flows()
+    except Exception:  # noqa: BLE001 - advisory pass, never break the sweep
+        return 0
+
+    paused = 0
+    for flow in flows:
+        state = dict(flow.get("state") or {})
+        if state.get("pause_reason"):
+            continue
+        steps = state.get("steps") or []
+        if not isinstance(steps, list) or not is_structurally_deadlocked(
+            [s for s in steps if isinstance(s, dict)]
+        ):
+            continue
+        state["pause_reason"] = PAUSE_STRUCTURAL_DEADLOCK
+        state["paused_at"] = time.time()
+        try:
+            await taskflow_store.update_flow(
+                flow["flow_id"],
+                flow["expected_revision"],
+                session_id=flow["session_id"],
+                state=state,
+                wait=None,
+                status=flow["status"],
+            )
+            paused += 1
+        except Exception:  # noqa: BLE001 - conflict/vanished; next cycle retries
+            logger.debug("TaskFlow structural-deadlock pause skipped", exc_info=True)
+    return paused
 
 
 async def _expire_overdue_taskflows() -> int:

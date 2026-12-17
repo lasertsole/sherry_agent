@@ -579,6 +579,52 @@ def unlock_dependents(steps: list[dict]) -> list[str]:
     return newly_ready
 
 
+#: Step statuses that end a step's life. Mirrors ``step_state._TERMINAL`` but
+#: lives here to avoid a tools→step_state→tools import cycle.
+_STEP_TERMINAL = frozenset(
+    {
+        StepStatus.DONE.value,
+        StepStatus.FAILED.value,
+        StepStatus.SKIPPED.value,
+        StepStatus.CANCELLED.value,
+    }
+)
+
+#: ``state["pause_reason"]`` values set by the structural-deadlock guard. The
+#: stall reminder renders these; no new TaskFlowStatus value is involved.
+PAUSE_STRUCTURAL_DEADLOCK = "structural_deadlock"
+
+
+def clear_pause(state: dict) -> None:
+    """Clear a structural-deadlock pause after an explicit agent decision.
+
+    Only state-changing tools (replan / dispatch / update_steps) call this: a
+    read or a resume must never silently unpause a flow the agent still owes a
+    decision on.
+    """
+    state.pop("pause_reason", None)
+    state.pop("paused_at", None)
+
+
+def is_structurally_deadlocked(steps: list[dict]) -> bool:
+    """True when a flow has non-terminal steps but none can advance.
+
+    Deadlock means every non-terminal step is ``blocked`` or ``failed``: there
+    is no ``ready`` step left to dispatch and no ``dispatched`` step in flight.
+    ``unlock_dependents`` deliberately leaves a failed dependency's children
+    blocked for a human decision, so a branch of failures settles into exactly
+    this shape. The watchdog's time signals and the 12h liveness sweep both
+    miss it while ``updated_at`` is fresh; detecting it structurally lets us
+    pause the flow and surface the decision to the agent immediately.
+    """
+    non_terminal = [s for s in steps if step_status(s) not in _STEP_TERMINAL]
+    if not non_terminal:
+        return False  # all terminal: that is a finish, not a deadlock
+    has_ready = any(step_status(s) == StepStatus.READY.value for s in non_terminal)
+    has_dispatched = any(step_status(s) == StepStatus.DISPATCHED.value for s in non_terminal)
+    return not has_ready and not has_dispatched
+
+
 def _dep_statuses(step: dict, steps: list[dict]) -> list[str] | None:
     """Statuses of ``step``'s dependencies, or ``None`` when one is unusable.
 

@@ -303,6 +303,46 @@ def _skill_notice_builder(session_id: str, _state: Mapping[str, Any]) -> str | N
 # TaskFlow-bound spawns are already covered by ``taskflow_status``; completed
 # results arrive as HumanMessage carriers and are kept by the summarizer, so
 # only RUNNING/PENDING rows need a reminder.
+#
+# One extra case: a run terminated by THIS boot's registry restore still has a
+# completion in flight (or stranded in the steering queue). Its result is not a
+# HumanMessage carrier yet, so nothing tells the post-restart parent the work
+# already ran — it may re-spawn a duplicate. One aggregated hint closes that
+# gap. It is deliberately NOT auto-resume: no registry mutation, no new task.
+
+
+def _restart_undelivered_runs(session_id: str) -> list[Any]:
+    """Runs killed by this boot's restore whose completion has not been delivered.
+
+    ``ended_reason == "process_restarted"`` is stamped ONLY in
+    ``restore_runs_from_disk()``, so any such row still in memory belongs to the
+    current boot — no wall-clock recency check is needed. We further require a
+    PENDING delivery: once the announce flow marks it DELIVERED the parent
+    already has the completion carrier in its transcript, and repeating it here
+    would duplicate that message. Suppressed deliveries are excluded too: the
+    sweeper will never announce them, so there is no result to point at.
+
+    TaskFlow-bound runs (``flow_id`` / ``step_id`` stamped) are excluded: this
+    source is documented as non-TaskFlow, and ``taskflow_status`` owns those
+    steps. Their announce already auto-resumes the flow with a failure outcome;
+    telling the parent to "re-spawn" would bypass that evidence chain.
+    """
+    from agent.tools.subagent.registry.queries import list_runs_for_requester
+    from agent.tools.subagent.spawn.privilege import resolve_caller_session_key
+    from agent.tools.subagent.types.registry import DeliveryStatus, ExecutionStatus
+
+    key = resolve_caller_session_key(session_id)
+    return [
+        run
+        for run in list_runs_for_requester(key)
+        if run.execution.status == ExecutionStatus.TERMINAL
+        and run.ended_reason == "process_restarted"
+        and run.delivery.status == DeliveryStatus.PENDING
+        and not run.suppress_announce_reason
+        and not run.suppress_completion_delivery
+        and not run.flow_id
+        and not run.step_id
+    ]
 
 
 def _running_background_tasks(session_id: str) -> list[str]:
@@ -342,6 +382,18 @@ def _running_background_tasks(session_id: str) -> list[str]:
         )
     if len(lines) > 10:
         lines = lines[:10] + [f"... and {len(lines) - 10} more"]
+    # Restart hint LAST, after the live warnings: the catalog's 1000-char cap
+    # truncates the tail, so budget pressure clips this advisory line instead
+    # of the load-bearing "still running / do not duplicate" warnings. Emitted
+    # only while the completion is undelivered (see _restart_undelivered_runs),
+    # keeping it disjoint from the HumanMessage carrier the announce injects.
+    restarted = _restart_undelivered_runs(session_id)
+    if restarted:
+        lines.append(
+            f"NOTE: {len(restarted)} background agent(s) were terminated by a process "
+            "restart; a result may still be queued — check for that result to avoid "
+            "duplicate work."
+        )
     return lines
 
 
@@ -363,6 +415,9 @@ def _background_tasks_active(session_id: str, _state: Mapping[str, Any]) -> bool
         return (
             count_active_runs_for_session(key) > 0
             or background_registry.running_count(session_id) > 0
+            # An undelivered restart-terminated run has no live task to count;
+            # without this clause the builder would never get to run.
+            or bool(_restart_undelivered_runs(session_id))
         )
     except Exception:  # noqa: BLE001 - fail-open, same as the other live views
         return True
@@ -391,6 +446,48 @@ def _taskflow_cooldown(session_id: str, _state: Mapping[str, Any]) -> int:
     if attention == _ATTENTION_AUTO_PENDING and not auto_dispatch_waves_enabled():
         return int(TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"])
     return _TASKFLOW_IDLE_COOLDOWN
+
+
+def _taskflow_stall_active(session_id: str, _state: Mapping[str, Any]) -> bool:
+    """True when any of this session's flows carries a structural-deadlock pause."""
+    try:
+        from agent.tools.taskflow.registry.store_sqlite import get_active_flows_sync
+
+        return any(
+            isinstance(f.get("state"), dict) and f["state"].get("pause_reason")
+            for f in get_active_flows_sync(session_id)
+        )
+    except Exception:  # noqa: BLE001 - advisory source, fail closed on read error
+        return False
+
+
+def _build_taskflow_stall_block(session_id: str) -> str:
+    """Surface paused flows as a model-visible reminder, with the decision exits.
+
+    Scope boundary: ``taskflow_status`` renders the board (blocked steps and
+    their reasons). This source only says "the flow is parked awaiting YOUR
+    decision" — it never repeats the step detail, so the two do not duplicate.
+    """
+    try:
+        from agent.tools.taskflow.registry.store_sqlite import get_active_flows_sync
+
+        flows = get_active_flows_sync(session_id)
+    except Exception:  # noqa: BLE001 - advisory read
+        return ""
+    lines: list[str] = []
+    for flow in flows:
+        state = flow.get("state")
+        if not isinstance(state, dict) or not state.get("pause_reason"):
+            continue
+        reason = str(state["pause_reason"])
+        lines.append(
+            f"- {flow.get('flow_id', '?')}: paused ({reason}); no step can advance. "
+            "Decide: taskflow(action='replan') to replace remaining steps, or "
+            "taskflow(action='cancel') to stop the flow."
+        )
+    if not lines:
+        return ""
+    return "## Paused TaskFlows — agent decision required\n" + "\n".join(lines[:3])
 
 
 def register_default_sources() -> None:
@@ -433,6 +530,24 @@ def register_default_sources() -> None:
             # _taskflow_cooldown); once work is in flight it returns to 5.
             cooldown_turns=_taskflow_cooldown,
             only_if_changed=True,
+        )
+    )
+    # A structurally deadlocked flow is parked awaiting an agent decision. It
+    # must stay visible on EVERY turn until resolved: only_if_changed=False is
+    # deliberate — cooldown=1 with the change-gate on would suppress an
+    # unchanged stall forever. Scope differs from taskflow_status: that board
+    # shows blocked steps; this one only asks for the decision.
+    register(
+        ReminderSource(
+            source_id="taskflow_stall",
+            channel=ReminderChannel.CURRENT_TURN,
+            builder=_as_builder(_build_taskflow_stall_block),
+            is_active=_taskflow_stall_active,
+            budget_chars=600,
+            priority=90,
+            cooldown_turns=1,
+            only_if_changed=False,
+            transient=True,
         )
     )
     # Non-TaskFlow background work: only the live registries know it is still

@@ -38,6 +38,7 @@ from agent.tools.pub_base import SessionId
 from ._shared import (
     DEPTH_TOO_DEEP,
     INDEGREE_TOO_WIDE,
+    clear_pause,
     conflict_error,
     is_terminal,
     not_found_error,
@@ -262,6 +263,7 @@ async def taskflow_update_steps(
         int(expected_revision) if expected_revision is not None else flow["expected_revision"]
     )
     state["steps"] = merged
+    clear_pause(state)  # an explicit step edit resolves a paused flow
     try:
         updated = await store_sqlite.update_flow(
             flow_id, revision, session_id=session_id, state=state
