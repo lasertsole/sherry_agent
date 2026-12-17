@@ -159,7 +159,7 @@ async def test_host_mode_env_file_listens_on_the_assigned_port(tmp_path: Path):
     cell = await store.get_cell("alice")
     assert cell is not None
 
-    env_file = manager._write_env_file(manager.data_dir("alice"), cell, 20100)
+    env_file = manager._write_env_file(manager.data_dir("alice"), "alice", cell, 20100)
 
     values = dict(
         line.split("=", 1)
