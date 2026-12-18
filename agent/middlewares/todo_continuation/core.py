@@ -91,9 +91,11 @@ _CONTINUATION_PROMPT = """[SYSTEM DIRECTIVE: TODO CONTINUATION]
 
 Incomplete tasks remain in your todo list. Continue working on the next pending task.
 
-- Proceed without asking for permission
+- Proceed without asking for permission, unless the user explicitly asked to stop
 - Mark each task complete when finished
-- Do not stop until all tasks are done
+- Do not stop until all tasks are done, unless the user asked to stop or changed direction
+- If the user sent a reverse signal (stop, undo, cancel, roll back, never mind, just verify),
+  acknowledge the stop and do not continue — wait for the user to confirm or redirect
 - If you believe all work is complete, the system is questioning your completion claim.
   Critically re-examine each todo item, verify the work was actually done, and update accordingly.
 - A TaskFlow flow counts as finished only after taskflow(action='finish') accepted it (its

@@ -22,14 +22,15 @@ pytestmark = [pytest.mark.unit]
 
 _BASE_HEADERS = (
     "## Latest Unresolved User Request",
+    "## User Messages (verbatim, newest first)",
     "## Goal",
     "## Constraints & Preferences",
     "## Progress",
     "### Completed",
-    "### In Progress",
+    "### Historical In-Progress State",
     "### Blocked",
     "## Key Decisions",
-    "## Next Steps",
+    "## Historical Remaining Work",
     "## Critical Context",
     "## Relevant Files",
 )

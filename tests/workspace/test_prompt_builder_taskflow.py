@@ -145,7 +145,7 @@ class TestTaskflowBlockInjection:
         assert "## Pending TaskFlows" in prompt
         assert "deploy-v2" in prompt
         assert (
-            "Use taskflow_inspect(action='summary') to inspect a flow and continue execution."
+            "Use taskflow_inspect(action='summary') to inspect a flow. Continue only if the user has not asked to stop."
             in prompt
         )
 

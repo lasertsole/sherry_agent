@@ -114,7 +114,7 @@ If the user says 'continue' or doesn't specify a new task, refer to the above co
 ```
 ## Pending TaskFlows
 - [running] flow-1: "<説明>" | 2/5 steps done | next: step-3 "<タスク>"
-Use taskflow_inspect(action="summary") to inspect a flow and continue execution.
+Use taskflow_inspect(action='summary') to inspect a flow. Continue only if the user has not asked to stop.
 ```
 
 最大 3 つの flow に制限され、ファイルフィルタ付きでプロンプトを構築するとき（`selected_file_names is not None`）は抑制されます。すべての読み取りはフェイルオープンです。

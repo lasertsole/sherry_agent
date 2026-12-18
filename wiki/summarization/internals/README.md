@@ -78,25 +78,26 @@ Media files live in the session tree, so `clear_session()` removes them together
 2. **Chain the prior checkpoint** (`_extract_previous_doc` / `_extract_previous_summary`): the newest `AIMessage` with `additional_kwargs["lc_source"] == "summarization"` is read as the structured `summary_doc` payload (rendered back to Markdown for `<prior-summary>`); a message without the payload — legacy sessions, or a round that fell back to free-form — is parsed from its `<summary>…</summary>` body instead. With a prior document the prompt becomes `conversation + <prior-summary-json> + _SUMMARY_PROMPT_UPDATE_STRUCTURED`; legacy Markdown goes in through `<prior-summary>` unchanged, and the first compressed round after an upgrade already outputs a new `SummaryDoc` (no migration).
 3. **Structured output** (`summary_doc.py::SummaryDoc`): the auxiliary model is wrapped with `with_structured_output(SummaryDoc, method="json_mode")`. The configured `glm-5.3-flash` endpoint ignores function-call schemas (the default method returns free text that the Pydantic parser rejects — verified live), so `json_mode` is the primary tier; a parse/validation failure degrades to a raw call parsed by `json_repair` (`_sync_json_repair_doc` / `_async_json_repair_doc`); if that also fails, the legacy free-form Markdown prompt is the last LLM tier, and the static fallback stays the final guard.
 4. **Invoke** the auxiliary model with `config={"metadata": {"lc_source": "summarization"}}` so downstream tooling can identify summary calls.
-5. **Guard rails:** a free-form response that is empty or trivially short falls back to the deterministic summary; any exception does the same. The LLM never gets the last word on failure.
+5. **Guard rails:** a free-form response that is empty or trivially short falls back to the deterministic summary; any exception does the same. The LLM never gets the last word on failure. Both prompt builders append a current-date `TEMPORAL ANCHORING` rule so completed actions are phrased as dated past facts, not open instructions.
 
 **Render (Doc → Markdown).** `render_summary_markdown` is pure and deterministic (same document → same bytes, prefix-cache safe). It emits the legacy section skeleton and appends *Active Plan Notes* / *Evicted References* only when those arrays are non-empty:
 
 | `SummaryDoc` field | Rendered section | Cap (code-layer) |
 | :--- | :--- | :--- |
 | `latest_user_request` | `## Latest Unresolved User Request` | verbatim, uncapped |
+| `verbatim_user_messages` | `## User Messages (verbatim, newest first)` | newest 20, each ≤ 2 000 chars |
 | `goal` | `## Goal` | — |
 | `constraints` | `## Constraints & Preferences` | — |
 | `completed` | `### Completed` | `completed[-5:]` |
-| `in_progress` / `blocked` | `### In Progress` / `### Blocked` | — |
+| `in_progress` / `blocked` | `### Historical In-Progress State` / `### Blocked` | — |
 | `key_decisions` | `## Key Decisions` | `key_decisions[-5:]` |
-| `next_steps` | `## Next Steps` | — |
+| `next_steps` | `## Historical Remaining Work (STALE — reference only)` | — |
 | `critical_context` | `## Critical Context` | `critical_context[-3:]` |
 | `relevant_files` | `## Relevant Files` | — |
 | `active_plan_notes` | `## Active Plan Notes` (non-empty only) | `active_plan_notes[-20:]` |
 | `evicted_refs` | `## Evicted References` (non-empty only) | `evicted_refs[-20:]` |
 
-The caps are array slices in `cap_summary_doc` (what gets stored on the chain); the renderer slices again for display and appends `"(N earlier items omitted for brevity)"`. `evicted_refs` is maintained by code: `_collect_evicted_refs` scans the summarized range for `[evicted to: <path>]` markers and the human-message `lc_evicted_to` tag, and `_finalize_summary_doc` merges the prior document's entries with the new ones (deduplicated, in order). `_inject_recovery_context` rewrites the file-ops ratchet into both the rendered `## Relevant Files` section and the stored document's `relevant_files` field.
+The caps are array slices in `cap_summary_doc` (what gets stored on the chain); the renderer slices again for display and appends `"(N earlier items omitted for brevity)"`. `evicted_refs` is maintained by code: `_collect_evicted_refs` scans the summarized range for `[evicted to: <path>]` markers and the human-message `lc_evicted_to` tag, and `_finalize_summary_doc` merges the prior document's entries with the new ones (deduplicated, in order). `_inject_recovery_context` rewrites the file-ops ratchet into both the rendered `## Relevant Files` section and the stored document's `relevant_files` field. `verbatim_user_messages` is code-owned too: `_extract_verbatim_user_messages` pulls real user messages from the filtered prefix, `_finalize_summary_doc` merges the prior document's anchor so the original words survive repeated compactions, and the count cap keeps the newest 20.
 
 ### 🗂️ Active Plan Notes & plan context injection
 
@@ -116,7 +117,7 @@ Compression is plan-aware. Before the auxiliary call, `_get_plan_context_sync(se
 
 **Chained-summary filtering** (`_filter_summary_messages`): when a previous checkpoint exists, its Human/AI pair is stripped from the serialized `<conversation>` input — the extracted prior summary is injected only through `<prior-summary>` (or `<prior-summary-json>`), so the old summary text appears exactly once in the prompt. Both halves of the pair carry `additional_kwargs={"lc_source": "summarization"}`, which also keeps both out of MesMemory (`MessagePersistenceMiddleware._is_persistable` + `HumanMessageRowBuilder`): the pair is an internal compaction artifact, not conversation history. The filter runs after `_extract_previous_doc` / `_extract_previous_summary` (chaining still sees the old summary), and the filtered list feeds the serialization, the prompt, and both static-fallback branches (LLM failure / short response) — including the `skip_llm` path in `_apply_compression_under_lock` / `_aapply_compression_under_lock`. Aligns with opencode-dev's `hidden` set and deepagents' `_filter_summary_messages`.
 
-The legacy prompt template (`_SUMMARY_TEMPLATE`) still fixes the free-form fallback skeleton — *Latest Unresolved User Request / Goal / Constraints & Preferences / Progress (Completed ≤ 5 · In Progress · Blocked) / Key Decisions ≤ 5 / Next Steps / Critical Context ≤ 3 / Relevant Files* — with "keep every section even when empty" and a secrecy rule ("NEVER include API keys, tokens, passwords, secrets"). The structured path replaces the Markdown skeleton with `_SUMMARY_JSON_RULES` (the JSON field list, same secrecy rule); the field semantics live on the Pydantic `SummaryDoc` model itself.
+The legacy prompt template (`_SUMMARY_TEMPLATE`) still fixes the free-form fallback skeleton — *Latest Unresolved User Request / User Messages (verbatim, newest first) / Goal / Constraints & Preferences / Progress (Completed ≤ 5 · Historical In-Progress State · Blocked) / Key Decisions ≤ 5 / Historical Remaining Work / Critical Context ≤ 3 / Relevant Files* — with "keep every section even when empty" and a secrecy rule ("NEVER include API keys, tokens, passwords, secrets"). The structured path replaces the Markdown skeleton with `_SUMMARY_JSON_RULES` (the JSON field list, same secrecy rule); the field semantics live on the Pydantic `SummaryDoc` model itself.
 
 **User-request source identification.** Every persisted `human` row carries an `origin`, stamped at the transport entry: `"user"` for WS/channel user input, `"task_intent"` for orchestrator steering injections, `"subagent_completion"` for completion carriers, `"cron"` for cron-delivered turns (AI/tool rows keep `NULL`, and rows written before origin tagging read back as legacy user messages). The *Latest Unresolved User Request* source is positively identified by that column: only user-origin messages (`origin = 'user'`, or legacy `NULL`) are user requests — internal injections (`task_intent` / `subagent_completion` / `cron`) are never quoted as one. The plural `unresolved_user_requests[]` list of the routing plan uses the same positive filter.
 
@@ -124,7 +125,7 @@ The legacy prompt template (`_SUMMARY_TEMPLATE`) still fixes the free-form fallb
 
 `_build_static_fallback_summary` (:296) produces the same section skeleton with zero model calls:
 
-- last user request → *Latest Unresolved User Request*; first request → *Goal*;
+- last user request → *Latest Unresolved User Request*; all real user messages → *User Messages (verbatim, newest first)*; first request → *Goal*;
 - AI text containing decision keywords (`decided`, `choosing`, `because`, `therefore`) → *Key Decisions*, else *Completed*;
 - every tool call → *Completed*; path-like tokens (contains `/` or `\`, or ends in `.py`/`.md`/`.js`/`.ts`/`.json`) → *Relevant Files* (≤ 10, `http` links excluded);
 - error `ToolMessage`s → *Blocked* and *Critical Context*.
@@ -138,6 +139,8 @@ It is used verbatim when `skip_llm` is active, and as the safety net for short/f
 ```
 [CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted …
 Respond ONLY to the latest user message that appears AFTER this summary.
+Topic overlap with this summary does NOT mean you should resume its task.
+Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight work.
 
 <summary>
 …summary Markdown…

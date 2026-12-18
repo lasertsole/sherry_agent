@@ -211,7 +211,8 @@ session のモデル profile は `context_window`（クライアント descripto
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1: 計画アクティブ判定（state/todo ソース、全完了ゲート、fail-open）、初回/更新プロンプト両経路への注入、チェーン圧縮を跨ぐノートの継承/追記/cap/クリア、latest request 逐字 + 退避ポインタ、複数メッセージ連投 |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6 つのエンドツーエンドシナリオ + 3 つのオーバーフローカウンタ回帰テスト × 2 登録順、静的フォールバック圧縮、ゼロネットワーク |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | 登録契約（テスト固定ウィンドウ）: `MAIN_LLM_MAX_TOKEN = 65 536` → トリガー閾値 `52 428`; 低トークン通過 |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | レガシー深層スイート: カットポイント/予算、FIFO 上限、フォールバック、プルーン/ターゲット切り詰め、劣化 |
+| `tests/agent/middlewares/test_summary_prefix_semantics.py` | 15 | アンチゴースト不変条件: reference-only プレフィックス、最新ユーザーメッセージ優先、話題の重複、逆信号、非指示的セクション見出し、静的フォールバック、turns-as-DATA、時間アンカー、逐語ユーザーメッセージのアンカー + 圧縮継承 |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | レガシー深層スイート: カットポイント/予算、FIFO 上限、フォールバック、プルーン/ターゲット切り詰め、劣化 |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | フルグラフ密閉 e2e: 実 `create_agent` チェーン（主モデルはキャプチャスタブ、補助モデルは失敗スタブ）が静的フォールバック経路を駆動; ゼロネットワーク、ウィンドウ 32 000（縮小）、MAIN_LLM 設定欠落時はスキップ |
 | `tests/agent/middlewares/message_persistence/` | 31 | 境界 + ツール返却の増分フラッシュ: 各メッセージちょうど 1 回、境界をまたいで重複なし、永続ウォーターマークによる再起動リプレイで行数不増、同期 + 非同期フック、session_id 欠落スキップ、HITL 拒否ペアの再装着、フィルタ意味論; さらに T1/T2/T3 圧縮経路のゼロ書き込み証明と、要約ペア（両半分）のゼロ書き込み証明 |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | 圧縮時バックグラウンドレビュー ディスパッチ: memory review + skill review が compact 経路から発火、カットなし圧縮は何もディスパッチしない |

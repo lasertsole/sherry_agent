@@ -1310,7 +1310,7 @@ class TestSummarizationFallback:
             "### Completed",
             "### Blocked",
             "## Key Decisions",
-            "## Next Steps",
+            "## Historical Remaining Work",
             "## Critical Context",
             "## Relevant Files",
         ):
@@ -1366,8 +1366,14 @@ class TestSummarizationFallback:
         build = mget("_build_static_fallback_summary")
         text = build([HumanMessage(content="G" * 5000, metadata={"origin": "user"})])
         assert "G" * 5000 not in text
-        # The fallback truncates each real user request to 500 chars.
-        assert "G" * 501 not in text
+        # The fallback truncates the request/goal headline to 500 chars, while
+        # the code-owned verbatim anchor keeps up to 2000 chars.
+        latest_block = text.split("## Latest Unresolved User Request", 1)[1].split(
+            "## User Messages", 1
+        )[0]
+        assert "G" * 501 not in latest_block
+        assert "G" * 2000 in text
+        assert "G" * 2001 not in text
 
     # ---- file operations extraction ----
 

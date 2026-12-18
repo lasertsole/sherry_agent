@@ -368,7 +368,7 @@ class TestE2ESummarizationStaticFallback:
             summarization_module._SUMMARY_OPEN_TAG,
             "## Latest Unresolved User Request",
             "### Completed",
-            "## Next Steps",
+            "## Historical Remaining Work",
             summarization_module._SUMMARY_CLOSE_TAG,
         ):
             assert marker in summary_msg.content

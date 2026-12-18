@@ -22,9 +22,11 @@ Field/section mapping (sections and order are identical to the old
 Request* (verbatim, no truncation — it is the conversation anchor),
 ``goal`` → *Goal*, ``constraints`` → *Constraints & Preferences*,
 ``completed`` / ``in_progress`` / ``blocked`` → *Progress*,
-``key_decisions`` → *Key Decisions*, ``next_steps`` → *Next Steps*,
+``key_decisions`` → *Key Decisions*, ``next_steps`` → *Historical Remaining Work*,
 ``critical_context`` → *Critical Context*, ``relevant_files`` →
-*Relevant Files*. ``active_plan_notes`` (plan-scoped lessons) and
+*Relevant Files*, ``verbatim_user_messages`` → *User Messages (verbatim,
+newest first)* (code-extracted anchor). ``active_plan_notes`` (plan-scoped
+lessons) and
 ``evicted_refs`` (``[evicted to: <path>]`` pointers) render as trailing
 optional sections only when non-empty: the base sections are unchanged when
 both arrays are empty.
@@ -52,8 +54,13 @@ FAILED_BRANCHES_MAX_ITEMS = SUMMARIZATION["failed_branches_max_items"]
 SUCCESS_STEPS_MAX_ITEMS = SUMMARIZATION["success_steps_max_items"]
 EVICTED_REFS_MAX_ITEMS = SUMMARIZATION["evicted_refs_max_items"]
 
+# Code-owned verbatim user-message anchor. Newest first, so the count cap keeps
+# the HEAD rather than the tail used by every chronological list field.
+VERBATIM_USER_MESSAGES_MAX_ITEMS = 20
+
 _STRING_FIELDS = ("latest_user_request", "goal")
 _LIST_FIELDS = (
+    "verbatim_user_messages",
     "constraints",
     "completed",
     "in_progress",
@@ -71,6 +78,7 @@ _LIST_FIELDS = (
 # Code-layer caps (the model is asked to keep lists small; the caps are the
 # hard guarantee). Everything else in the document is uncapped.
 _FIELD_CAPS: dict[str, int] = {
+    "verbatim_user_messages": VERBATIM_USER_MESSAGES_MAX_ITEMS,
     "completed": COMPLETED_MAX_ITEMS,
     "key_decisions": KEY_DECISIONS_MAX_ITEMS,
     "failed_branches": FAILED_BRANCHES_MAX_ITEMS,
@@ -97,6 +105,13 @@ class SummaryDoc(BaseModel):
         description=(
             "The user's most recent unanswered request, quoted VERBATIM with no "
             "truncation (the conversation anchor). Empty string when none."
+        ),
+    )
+    verbatim_user_messages: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Real user messages from the compacted region, quoted verbatim, newest "
+            "first. Code-extracted and carried across compactions, never LLM-generated."
         ),
     )
     goal: str = Field(default="", description="One or two sentences describing the goal.")
@@ -235,7 +250,13 @@ def cap_summary_doc(doc: SummaryDoc) -> SummaryDoc:
     for field_name, max_items in _FIELD_CAPS.items():
         items = list(getattr(doc, field_name))
         originally = list(items)
-        items, omitted = cap_items(items, max_items)
+        if field_name == "verbatim_user_messages":
+            # Newest first: keep the head, not the chronological tail.
+            kept = items[:max_items]
+            omitted = len(items) - len(kept)
+            items = kept
+        else:
+            items, omitted = cap_items(items, max_items)
         budget = _ITEM_TOKEN_BUDGETS.get(field_name)
         if budget is not None:
             items = cap_item_lengths(items, budget)
@@ -287,6 +308,13 @@ def render_summary_markdown(doc: SummaryDoc) -> str:
     lines.append(f"- {doc.latest_user_request}" if doc.latest_user_request.strip() else "- (none)")
     lines.append("")
 
+    _render_list_section(
+        lines,
+        "## User Messages (verbatim, newest first)",
+        doc.verbatim_user_messages[:VERBATIM_USER_MESSAGES_MAX_ITEMS],
+    )
+    lines.append("")
+
     lines.append("## Goal")
     lines.append(f"- {doc.goal}" if doc.goal.strip() else "- (none)")
     lines.append("")
@@ -302,7 +330,7 @@ def render_summary_markdown(doc: SummaryDoc) -> str:
         cap=COMPLETED_MAX_ITEMS,
     )
     lines.append("")
-    _render_list_section(lines, "### In Progress", doc.in_progress)
+    _render_list_section(lines, "### Historical In-Progress State", doc.in_progress)
     lines.append("")
     _render_list_section(lines, "### Blocked", doc.blocked)
     lines.append("")
@@ -331,7 +359,12 @@ def render_summary_markdown(doc: SummaryDoc) -> str:
     )
     lines.append("")
 
-    _render_list_section(lines, "## Next Steps", doc.next_steps, numbered=True)
+    _render_list_section(
+        lines,
+        "## Historical Remaining Work (STALE — reference only)",
+        doc.next_steps,
+        numbered=True,
+    )
     lines.append("")
 
     _render_list_section(

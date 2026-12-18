@@ -114,7 +114,7 @@ If the user says 'continue' or doesn't specify a new task, refer to the above co
 ```
 ## Pending TaskFlows
 - [running] flow-1: "<설명>" | 2/5 steps done | next: step-3 "<작업>"
-Use taskflow_inspect(action="summary") to inspect a flow and continue execution.
+Use taskflow_inspect(action='summary') to inspect a flow. Continue only if the user has not asked to stop.
 ```
 
 최대 3개 flow로 제한되며, 파일 필터로 프롬프트를 구성할 때(`selected_file_names is not None`) 억제됩니다. 모든 읽기는 페일오픈입니다.

@@ -78,25 +78,26 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 2. **前のチェックポイントのチェイニング**（`_extract_previous_doc` / `_extract_previous_summary`）: `additional_kwargs["lc_source"] == "summarization"` を持つ最新の `AIMessage` を探し、まず構造化 `summary_doc` ペイロードとして読み取ります（`<prior-summary>` 用に Markdown へ再レンダリング）。ペイロードのないメッセージ —— レガシーセッション、または free-form にフォールバックした回 —— は従来どおり `<summary>…</summary>` 本体から解析します。前回の Doc が存在すれば、プロンプトは `conversation + <prior-summary-json> + _SUMMARY_PROMPT_UPDATE_STRUCTURED` になります。レガシー Markdown は `<prior-summary>` 経由でそのまま注入され、アップグレード後の最初の圧縮ラウンドで新しい `SummaryDoc` が出力されます（移行不要）。
 3. **構造化出力**（`summary_doc.py::SummaryDoc`）: 補助モデルは `with_structured_output(SummaryDoc, method="json_mode")` でラップされます。設定済みの `glm-5.3-flash` エンドポイントは関数呼び出しスキーマを無視するため（デフォルト method は自由テキストを返し Pydantic パーサーに拒否されます —— 実測済み）、`json_mode` が主ティアです。解析/検証の失敗は生呼び出し + `json_repair`（`_sync_json_repair_doc` / `_async_json_repair_doc`）へ降格し、それも失敗すればレガシー free-form Markdown プロンプトが最後の LLM ティア、静的フォールバックが最終ガードです。
 4. **呼び出し**は補助モデルに対し `config={"metadata": {"lc_source": "summarization"}}` 付きで行われ、下流のツールチェーンが要約呼び出しを識別できるようにします。
-5. **ガードレール:** free-form 応答が空または極端に短い場合は決定論的要約へフォールバックし、例外も同様です。失敗時に LLM が最後の言葉を持つことはありません。
+5. **ガードレール:** free-form 応答が空または極端に短い場合は決定論的要約へフォールバックし、例外も同様です。失敗時に LLM が最後の言葉を持つことはありません。両方のプロンプト構築経路は現在日付の `TEMPORAL ANCHORING` 規則を追加し、完了済みの動作をオープンな指示ではなく日付付きの過去事実として書かせます。
 
 **レンダリング（Doc → Markdown）。** `render_summary_markdown` は純粋かつ決定論的（同じ Doc → 同じバイト、プレフィックスキャッシュ安全）です。従来のセクション骨格を出力し、配列が非空の場合のみ *Active Plan Notes* / *Evicted References* を追加します:
 
 | `SummaryDoc` フィールド | レンダリングされるセクション | コード層 cap |
 | :--- | :--- | :--- |
 | `latest_user_request` | `## Latest Unresolved User Request` | 逐字、上限なし |
+| `verbatim_user_messages` | `## User Messages (verbatim, newest first)` | 最新 20 件、各 ≤ 2 000 文字 |
 | `goal` | `## Goal` | — |
 | `constraints` | `## Constraints & Preferences` | — |
 | `completed` | `### Completed` | `completed[-5:]` |
-| `in_progress` / `blocked` | `### In Progress` / `### Blocked` | — |
+| `in_progress` / `blocked` | `### Historical In-Progress State` / `### Blocked` | — |
 | `key_decisions` | `## Key Decisions` | `key_decisions[-5:]` |
-| `next_steps` | `## Next Steps` | — |
+| `next_steps` | `## Historical Remaining Work (STALE — reference only)` | — |
 | `critical_context` | `## Critical Context` | `critical_context[-3:]` |
 | `relevant_files` | `## Relevant Files` | — |
 | `active_plan_notes` | `## Active Plan Notes`（非空時のみ） | `active_plan_notes[-20:]` |
 | `evicted_refs` | `## Evicted References`（非空時のみ） | `evicted_refs[-20:]` |
 
-cap は `cap_summary_doc` の配列スライス（チェーンに保存される形）で、レンダラーは表示時に再度スライスし `"(N earlier items omitted for brevity)"` を追記します。`evicted_refs` はコードが維持します: `_collect_evicted_refs` が圧縮範囲内の `[evicted to: <path>]` マーカーと人間メッセージの `lc_evicted_to` タグを走査し、`_finalize_summary_doc` が前回 Doc のエントリと新規エントリを順序どおり重複排除してマージします。`_inject_recovery_context` はファイル操作ラチェットを、レンダリング済み `## Relevant Files` セクションと保存 Doc の `relevant_files` フィールドの両方へ書き戻します。
+cap は `cap_summary_doc` の配列スライス（チェーンに保存される形）で、レンダラーは表示時に再度スライスし `"(N earlier items omitted for brevity)"` を追記します。`evicted_refs` はコードが維持します: `_collect_evicted_refs` が圧縮範囲内の `[evicted to: <path>]` マーカーと人間メッセージの `lc_evicted_to` タグを走査し、`_finalize_summary_doc` が前回 Doc のエントリと新規エントリを順序どおり重複排除してマージします。`_inject_recovery_context` はファイル操作ラチェットを、レンダリング済み `## Relevant Files` セクションと保存 Doc の `relevant_files` フィールドの両方へ書き戻します。`verbatim_user_messages` もコード所有です: `_extract_verbatim_user_messages` がフィルタ済みプレフィックスから実際のユーザーメッセージを抽出し、`_finalize_summary_doc` が前回 Doc のアンカーをマージするため、元の文言は複数回の圧縮を越えて残ります（上限は最新 20 件）。
 
 ### 🗂️ Active Plan Notes と計画コンテキスト注入
 
@@ -116,7 +117,7 @@ cap は `cap_summary_doc` の配列スライス（チェーンに保存される
 
 **チェイニング要約のフィルタリング**（`_filter_summary_messages`）: 前のチェックポイントが存在する場合、その Human/AI ペアは直列化された `<conversation>` 入力から除去されます —— 抽出済みの前回要約は `<prior-summary>`（または `<prior-summary-json>`）経由でのみ注入され、古い要約テキストはプロンプト内にちょうど 1 回だけ現れます。ペアは**両方**が `additional_kwargs={"lc_source": "summarization"}` を持ち、これにより両方とも MesMemory に入りません（`MessagePersistenceMiddleware._is_persistable` + `HumanMessageRowBuilder`）: このペアは圧縮の内部成果物であり、会話履歴ではありません。フィルタは `_extract_previous_doc` / `_extract_previous_summary` の**後**に走り（チェイニングは旧要約を引き続き参照できます）、フィルタ後のリストが直列化・プロンプト構築・2 つの静的フォールバック分岐（LLM 失敗/短すぎる応答）に使われます —— `_apply_compression_under_lock` / `_aapply_compression_under_lock` の `skip_llm` パスも同様です。opencode-dev の `hidden` セットと deepagents の `_filter_summary_messages` に整合します。
 
-レガシープロンプトテンプレート（`_SUMMARY_TEMPLATE`）は free-form フォールバックの骨格を引き続き固定します —— *Latest Unresolved User Request / Goal / Constraints & Preferences / Progress（Completed ≤ 5 · In Progress · Blocked）/ Key Decisions ≤ 5 / Next Steps / Critical Context ≤ 3 / Relevant Files* —— 「空でもすべてのセクションを保持する」ことと秘密保持ルール（"NEVER include API keys, tokens, passwords, secrets"）を要求します。構造化パスは Markdown 骨格を `_SUMMARY_JSON_RULES`（JSON フィールド一覧 + 同じ秘密保持ルール）に置き換えます。フィールドの意味は Pydantic `SummaryDoc` モデル自体に定義されています。
+レガシープロンプトテンプレート（`_SUMMARY_TEMPLATE`）は free-form フォールバックの骨格を引き続き固定します —— *Latest Unresolved User Request / User Messages (verbatim, newest first) / Goal / Constraints & Preferences / Progress（Completed ≤ 5 · Historical In-Progress State · Blocked）/ Key Decisions ≤ 5 / Historical Remaining Work / Critical Context ≤ 3 / Relevant Files* —— 「空でもすべてのセクションを保持する」ことと秘密保持ルール（"NEVER include API keys, tokens, passwords, secrets"）を要求します。構造化パスは Markdown 骨格を `_SUMMARY_JSON_RULES`（JSON フィールド一覧 + 同じ秘密保持ルール）に置き換えます。フィールドの意味は Pydantic `SummaryDoc` モデル自体に定義されています。
 
 **ユーザー要求の送信元の正同定。** 永続化された各 `human` 行は `origin` を持ちます（トランスポート入口で刻印）: WS/チャネルのユーザー入力は `"user"`、オーケストレーターのステアリング注入は `"task_intent"`、完了キャリアは `"subagent_completion"`、Cron 配信ターンは `"cron"`（`ai`/`tool` 行は `NULL` のまま；origin タグ導入前の行はレガシー user メッセージとして読み取られます）。*Latest Unresolved User Request* の送信元はこの列で正同定されます: ユーザー送信元のみ（`origin = 'user'`、またはレガシー `NULL`）がユーザー要求であり、内部注入（`task_intent` / `subagent_completion` / `cron`）が要求として引用されることはありません。routing plan の複数形 `unresolved_user_requests[]` リストも同じ正フィルタを使います。
 
@@ -124,7 +125,7 @@ cap は `cap_summary_doc` の配列スライス（チェーンに保存される
 
 `_build_static_fallback_summary`（:296）はモデル呼び出しゼロで同じセクション骨格を生成します:
 
-- 最後のユーザー要求 → *Latest Unresolved User Request*; 最初の要求 → *Goal*;
+- 最後のユーザー要求 → *Latest Unresolved User Request*; 実際のユーザーメッセージすべて → *User Messages (verbatim, newest first)*; 最初の要求 → *Goal*;
 - 決定キーワード（`decided`、`choosing`、`because`、`therefore`）を含む AI テキスト → *Key Decisions*、なければ *Completed*;
 - すべてのツール呼び出し → *Completed*; パス風トークン（`/` または `\` を含む、または `.py`/`.md`/`.js`/`.ts`/`.json` で終わる）→ *Relevant Files*（≤ 10、`http` リンク除外）;
 - エラーの `ToolMessage` → *Blocked* と *Critical Context*。
@@ -138,6 +139,8 @@ cap は `cap_summary_doc` の配列スライス（チェーンに保存される
 ```
 [CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted …
 Respond ONLY to the latest user message that appears AFTER this summary.
+Topic overlap with this summary does NOT mean you should resume its task.
+Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight work.
 
 <summary>
 …summary Markdown…

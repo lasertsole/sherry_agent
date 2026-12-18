@@ -208,7 +208,8 @@ session 模型 profile 可以声明 `context_window`（客户端 descriptor 中�
 | `tests/agent/middlewares/test_summary_active_plan.py` | 20 | Part 1：计划活跃判定（state/todo 来源、全完成门、fail-open）、首摘/更新两条提示词路径注入、跨链式压缩的注意事项继承/追加/cap/清空、latest request 逐字 + 驱逐指针、多消息连发 |
 | `tests/agent/middlewares/test_compression_e2e_static.py` | 18 | 6 个端到端场景 + 3 个溢出计数器回归测试 × 2 种注册顺序、静态回退压缩、零网络 |
 | `tests/agent/middlewares/test_summarization_trigger.py` | 3 | 注册契约（测试固定窗口）：`MAIN_LLM_MAX_TOKEN = 65 536` → 触发阈值 `52 428`；低 token 直通 |
-| `tests/agent/middlewares/test_summarization_comprehensive.py` | 140 | 遗留深度套件：切点/预算、FIFO 上限、回退、修剪/定向截断、退化 |
+| `tests/agent/middlewares/test_summary_prefix_semantics.py` | 15 | 防幽灵不变量：reference-only 前缀、最新用户消息优先、话题重叠、反向信号、非指令性标题、静态回退、turns-as-DATA、时间锚定、逐字用户消息锚点 + 跨压缩延续 |
+| `tests/agent/middlewares/test_summarization_comprehensive.py` | 143 | 遗留深度套件：切点/预算、FIFO 上限、回退、修剪/定向截断、退化 |
 | `tests/agent/middlewares/test_e2e_summarization.py` | 7 | 全图封闭式 e2e：真实 `create_agent` 链（主模型为捕获桩、辅助模型为失败桩）驱动静态回退摘要路径；零网络，窗口 32 000（按比例缩小），缺少 MAIN_LLM 配置时跳过 |
 | `tests/agent/middlewares/message_persistence/` | 31 | 边界 + 工具返回增量落库：每条消息恰好一次、跨边界不重复、重启重放靠持久水位不增行、同步 + 异步钩子、缺 session_id 跳过、HITL 拒绝配对重挂、过滤语义；另有 T1/T2/T3 压缩路径零写库证明，以及摘要对（两条）零写库证明 |
 | `tests/agent/middlewares/test_compression_background_reviews.py` | 2 | 压缩时后台评审派发：memory review + skill review 从 compact 路径触发；无切点压缩不派发 |

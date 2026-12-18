@@ -114,7 +114,7 @@ If the user says 'continue' or doesn't specify a new task, refer to the above co
 ```
 ## Pending TaskFlows
 - [running] flow-1: "<描述>" | 2/5 steps done | next: step-3 "<任务>"
-Use taskflow_inspect(action="summary") to inspect a flow and continue execution.
+Use taskflow_inspect(action='summary') to inspect a flow. Continue only if the user has not asked to stop.
 ```
 
 它最多三个 flow，并且在以文件过滤方式构建提示词（`selected_file_names is not None`）时被抑制。每次读取都失败开放。

@@ -114,7 +114,7 @@ The system-prompt block (`prompt_builder.py:140`) looks like:
 ```
 ## Pending TaskFlows
 - [running] flow-1: "<description>" | 2/5 steps done | next: step-3 "<task>"
-Use taskflow_inspect(action="summary") to inspect a flow and continue execution.
+Use taskflow_inspect(action='summary') to inspect a flow. Continue only if the user has not asked to stop.
 ```
 
 It is capped at three flows and suppressed when the prompt is built with a file filter (`selected_file_names is not None`). Every read is fail-open.

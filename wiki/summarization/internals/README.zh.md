@@ -78,25 +78,26 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 2. **链上之前的检查点**（`_extract_previous_doc` / `_extract_previous_summary`）：找到最新的 `additional_kwargs["lc_source"] == "summarization"` 的 `AIMessage`，优先读取其结构化 `summary_doc` 载荷（渲染回 Markdown 供 `<prior-summary>` 使用）；没有该载荷的消息 —— 存量会话，或回退到 free-form 的一轮 —— 仍按 `<summary>…</summary>` 正文解析。存在上一份 Doc 时，提示词变为 `conversation + <prior-summary-json> + _SUMMARY_PROMPT_UPDATE_STRUCTURED`；旧 Markdown 照常经 `<prior-summary>` 注入；升级后的第一轮压缩即输出新的 `SummaryDoc`（无需迁移）。
 3. **结构化输出**（`summary_doc.py::SummaryDoc`）：辅助模型经 `with_structured_output(SummaryDoc, method="json_mode")` 包装。当前配置的 `glm-5.3-flash` 端点忽略函数调用 schema（默认 method 返回自由文本，被 Pydantic 解析器拒绝 —— 已实测），因此 `json_mode` 是主档；解析/校验失败退化为原始调用 + `json_repair`（`_sync_json_repair_doc` / `_async_json_repair_doc`）；再失败则以旧的 free-form Markdown 提示词作为最后的 LLM 档，静态回退仍是最终保险。
 4. **调用**辅助模型，带 `config={"metadata": {"lc_source": "summarization"}}`，让下游工具链能识别摘要调用。
-5. **护栏：**free-form 响应为空或过短时回退到确定性摘要；任何异常同样回退。失败时 LLM 永远没有最终话语权。
+5. **护栏：**free-form 响应为空或过短时回退到确定性摘要；任何异常同样回退。失败时 LLM 永远没有最终话语权。两条提示词构建路径都会追加当前日期的 `TEMPORAL ANCHORING` 规则，要求已完成的动作写成带日期的过去事实，而不是待办指令。
 
 **渲染（Doc → Markdown）。** `render_summary_markdown` 是纯函数、确定性（同 Doc → 同字节，前缀缓存安全）：输出旧的节骨架，仅在数组非空时追加 *Active Plan Notes* / *Evicted References*：
 
 | `SummaryDoc` 字段 | 渲染节 | 代码层 cap |
 | :--- | :--- | :--- |
 | `latest_user_request` | `## Latest Unresolved User Request` | 逐字、无上限 |
+| `verbatim_user_messages` | `## User Messages (verbatim, newest first)` | 最近 20 条，每条 ≤ 2 000 字符 |
 | `goal` | `## Goal` | — |
 | `constraints` | `## Constraints & Preferences` | — |
 | `completed` | `### Completed` | `completed[-5:]` |
-| `in_progress` / `blocked` | `### In Progress` / `### Blocked` | — |
+| `in_progress` / `blocked` | `### Historical In-Progress State` / `### Blocked` | — |
 | `key_decisions` | `## Key Decisions` | `key_decisions[-5:]` |
-| `next_steps` | `## Next Steps` | — |
+| `next_steps` | `## Historical Remaining Work (STALE — reference only)` | — |
 | `critical_context` | `## Critical Context` | `critical_context[-3:]` |
 | `relevant_files` | `## Relevant Files` | — |
 | `active_plan_notes` | `## Active Plan Notes`（仅非空时） | `active_plan_notes[-20:]` |
 | `evicted_refs` | `## Evicted References`（仅非空时） | `evicted_refs[-20:]` |
 
-cap 是 `cap_summary_doc` 中的数组切片（链上存储的形态）；渲染器在展示时再次切片并追加 `"(N earlier items omitted for brevity)"`。`evicted_refs` 由代码维护：`_collect_evicted_refs` 扫描本压缩范围内的 `[evicted to: <path>]` 标记与人类消息的 `lc_evicted_to` 标签，`_finalize_summary_doc` 把上一份 Doc 的条目与新条目按序去重合并。`_inject_recovery_context` 把文件操作棘轮同时写回渲染出的 `## Relevant Files` 节与存储 Doc 的 `relevant_files` 字段。
+cap 是 `cap_summary_doc` 中的数组切片（链上存储的形态）；渲染器在展示时再次切片并追加 `"(N earlier items omitted for brevity)"`。`evicted_refs` 由代码维护：`_collect_evicted_refs` 扫描本压缩范围内的 `[evicted to: <path>]` 标记与人类消息的 `lc_evicted_to` 标签，`_finalize_summary_doc` 把上一份 Doc 的条目与新条目按序去重合并。`_inject_recovery_context` 把文件操作棘轮同时写回渲染出的 `## Relevant Files` 节与存储 Doc 的 `relevant_files` 字段。`verbatim_user_messages` 同样由代码掌管：`_extract_verbatim_user_messages` 从过滤后的前缀里提取真实用户消息，`_finalize_summary_doc` 合并上一份 Doc 的原文锚点，使原始措辞在多次压缩后仍保留，数量上限为最近 20 条。
 
 ### 🗂️ Active Plan Notes 与计划上下文注入
 
@@ -116,7 +117,7 @@ cap 是 `cap_summary_doc` 中的数组切片（链上存储的形态）；渲染
 
 **链式摘要过滤**（`_filter_summary_messages`）：存在旧检查点时，其 Human/AI 消息对会从序列化的 `<conversation>` 输入中剔除 —— 提取出的旧摘要仅经 `<prior-summary>`（或 `<prior-summary-json>`）注入，同一段旧摘要文本在提示词中只出现一次。该消息对**两条**都带 `additional_kwargs={"lc_source": "summarization"}`，这同时让两条都不落入 MesMemory（`MessagePersistenceMiddleware._is_persistable` + `HumanMessageRowBuilder`）：摘要是压缩的内部产物，不是对话历史。过滤发生在 `_extract_previous_doc` / `_extract_previous_summary` **之后**（链式仍能看到旧摘要），过滤后的列表用于序列化、提示词构建，以及两条静态回退分支（LLM 失败/响应过短）—— 也包括 `_apply_compression_under_lock` / `_aapply_compression_under_lock` 的 `skip_llm` 路径。与 opencode-dev 的 `hidden` 集合、deepagents 的 `_filter_summary_messages` 对齐。
 
-旧提示词模板（`_SUMMARY_TEMPLATE`）仍固定 free-form 回退的骨架 —— *Latest Unresolved User Request / Goal / Constraints & Preferences / Progress（Completed ≤ 5 · In Progress · Blocked）/ Key Decisions ≤ 5 / Next Steps / Critical Context ≤ 3 / Relevant Files* —— 要求"即使为空也保留每一节"并带保密规则（"NEVER include API keys, tokens, passwords, secrets"）。结构化路径以 `_SUMMARY_JSON_RULES`（JSON 字段清单 + 同一保密规则）取代 Markdown 骨架；字段语义直接定义在 Pydantic `SummaryDoc` 模型上。
+旧提示词模板（`_SUMMARY_TEMPLATE`）仍固定 free-form 回退的骨架 —— *Latest Unresolved User Request / User Messages (verbatim, newest first) / Goal / Constraints & Preferences / Progress（Completed ≤ 5 · Historical In-Progress State · Blocked）/ Key Decisions ≤ 5 / Historical Remaining Work / Critical Context ≤ 3 / Relevant Files* —— 要求"即使为空也保留每一节"并带保密规则（"NEVER include API keys, tokens, passwords, secrets"）。结构化路径以 `_SUMMARY_JSON_RULES`（JSON 字段清单 + 同一保密规则）取代 Markdown 骨架；字段语义直接定义在 Pydantic `SummaryDoc` 模型上。
 
 **用户请求来源的正向识别。** 每个落库的 `human` 行都带 `origin`（在传输入口打标）：WS/渠道用户输入为 `"user"`，编排引导注入为 `"task_intent"`，完成载体为 `"subagent_completion"`，定时投递轮次为 `"cron"`（`ai`/`tool` 行保持 `NULL`；origin 标记上线前的存量行按 user 消息读取）。*Latest Unresolved User Request* 的来源由该列正向识别：只有用户来源消息（`origin = 'user'`，或存量 `NULL`）才算用户请求 —— 内部注入（`task_intent` / `subagent_completion` / `cron`）绝不会被当作请求引用。routing plan 的复数 `unresolved_user_requests[]` 清单使用同一正向过滤。
 
@@ -124,7 +125,7 @@ cap 是 `cap_summary_doc` 中的数组切片（链上存储的形态）；渲染
 
 `_build_static_fallback_summary`（:296）零模型调用产出同样的段落骨架：
 
-- 最后一条用户请求 → *Latest Unresolved User Request*；第一条请求 → *Goal*；
+- 最后一条用户请求 → *Latest Unresolved User Request*；所有真实用户消息 → *User Messages (verbatim, newest first)*；第一条请求 → *Goal*；
 - 含决策关键词（`decided`、`choosing`、`because`、`therefore`）的 AI 文本 → *Key Decisions*，否则 *Completed*；
 - 每个工具调用 → *Completed*；路径样 token（含 `/` 或 `\`，或以 `.py`/`.md`/`.js`/`.ts`/`.json` 结尾）→ *Relevant Files*（≤ 10，排除 `http` 链接）；
 - 报错的 `ToolMessage` → *Blocked* 与 *Critical Context*。
@@ -138,6 +139,8 @@ cap 是 `cap_summary_doc` 中的数组切片（链上存储的形态）；渲染
 ```
 [CONTEXT COMPACTION — REFERENCE ONLY] Earlier turns were compacted …
 Respond ONLY to the latest user message that appears AFTER this summary.
+Topic overlap with this summary does NOT mean you should resume its task.
+Reverse signals (stop, undo, roll back, just verify, never mind) end in-flight work.
 
 <summary>
 …summary Markdown…

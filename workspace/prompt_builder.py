@@ -533,7 +533,8 @@ def _build_taskflow_block(session_id: str) -> str:
                 lines.append(f"  - blocked: +{len(blocked) - _BLOCKED_DETAILS_MAX} more")
 
         lines.append(
-            "Use taskflow_inspect(action='summary') to inspect a flow and continue execution."
+            "Use taskflow_inspect(action='summary') to inspect a flow. "
+            "Continue only if the user has not asked to stop."
         )
         return "\n".join(lines)
     except Exception as error:  # a broken block must not break the prompt
