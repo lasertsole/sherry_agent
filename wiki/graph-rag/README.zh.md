@@ -103,6 +103,12 @@ MiB）或一个支持稀疏的端点；两者都不适合桌面打包。稀有 I
 （2026-11-09 审计 M2）。重排器使用同一形态（`models/reranker_model` 里的
 `_LocalGgufBackend` / `_CloudBackend`，审计 H5）。
 
+## 可选 embedding 与降级
+
+`build_embed_model` 仍保持严格语义。`try_build_embed_model()` 对其包装：远程配置缺失或后端不可用时返回 `None`，并把原因记录到 `last_embed_error()`。降级由消费方决定：RAG 适配在打开存储前用 `EmbeddingUnavailableError` 快速失败；context-engine 消息 / 记忆索引跳过语义路径，FTS 召回继续可用；RAG eval 去掉 `AnswerRelevancy` / `ContextPrecision`，并在报告中写入 `embedding_available` 与 `skipped_metrics`。配置确定的调用方仍走原严格工厂。
+
+覆盖：`tests/models/test_embed_model.py`、`tests/models/test_embed_degradation.py`、`evals/graph_rag/metric_policy.py`。
+
 ## 实测效果
 
 `evals/graph_rag/multihop_bench.py` 索引一个带近似名干扰项的 20 文档语料

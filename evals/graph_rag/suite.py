@@ -30,6 +30,11 @@ for _path in (str(REPO_ROOT), str(SCRIPTS_DIR)):
         sys.path.insert(0, _path)
 
 
+from evals.graph_rag.metric_policy import (  # noqa: E402 — sys.path is prepared above
+    embedding_metric_policy as _embedding_metric_policy,
+)
+
+
 def _install_vertexai_stub() -> None:
     """Satisfy ragas 0.4.3's import of langchain_community.chat_models.vertexai.
 
@@ -144,7 +149,7 @@ async def _collect_samples(work_dir: Path) -> list[dict[str, str | list[str]]]:
 
 def main() -> None:
     """Run the full eval: pipeline collection + RAGAS scoring + JSON report."""
-    from models import build_auxiliary_llm, build_embed_model
+    from models import build_auxiliary_llm, last_embed_error, try_build_embed_model
 
     # The `evals` dependency group (see pyproject.toml) — these are unresolved in
     # the default environment on purpose: run with `uv run --group evals`.
@@ -166,18 +171,29 @@ def main() -> None:
     samples = asyncio.run(_collect_samples(results_dir))
 
     print(f"[evals] scoring {len(samples)} samples with RAGAS …")
-    result = evaluate(
-        dataset=EvaluationDataset.from_list(samples),
-        metrics=[Faithfulness(), AnswerRelevancy(), LLMContextRecall(), ContextPrecision()],
-        llm=LangchainLLMWrapper(build_auxiliary_llm()),
-        embeddings=LangchainEmbeddingsWrapper(build_embed_model()),
-    )
+    embed = try_build_embed_model()
+    metric_names, skipped_metrics = _embedding_metric_policy(embed is not None)
+    if embed is None:
+        print(f"[evals] embedding unavailable ({last_embed_error()}); skipping {skipped_metrics}")
+    factories = {
+        "faithfulness": Faithfulness,
+        "answer_relevancy": AnswerRelevancy,
+        "context_recall": LLMContextRecall,
+        "context_precision": ContextPrecision,
+    }
+    evaluate_kwargs = {
+        "dataset": EvaluationDataset.from_list(samples),
+        "metrics": [factories[name]() for name in metric_names],
+        "llm": LangchainLLMWrapper(build_auxiliary_llm()),
+    }
+    if embed is not None:
+        evaluate_kwargs["embeddings"] = LangchainEmbeddingsWrapper(embed)
+    result = evaluate(**evaluate_kwargs)
 
     # ragas 0.4.3 stubs evaluate() as returning an Executor while the runtime
     # object is a Result with to_pandas(); access it dynamically.
     frame = getattr(result, "to_pandas")()
-    metric_columns = ["faithfulness", "answer_relevancy", "context_recall", "context_precision"]
-    present = [c for c in metric_columns if c in frame.columns]
+    present = [c for c in metric_names if c in frame.columns]
     print("\n[evals] per-sample scores:")
     print(frame[["user_input", *present]].to_string(index=False))
     print("\n[evals] aggregate:")
@@ -185,6 +201,8 @@ def main() -> None:
 
     report = {
         "run_id": run_id,
+        "embedding_available": embed is not None,
+        "skipped_metrics": skipped_metrics,
         "aggregate": {k: float(frame[k].mean()) for k in present},
         "samples": samples,
         "scores": frame[present].to_dict(orient="records"),

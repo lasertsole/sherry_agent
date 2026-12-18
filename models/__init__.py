@@ -26,6 +26,9 @@ _MODULE_MAP = {
     "build_vttt_model": ".VTTT_model",
     "build_embed_model": ".embed_model",
     "build_code_embed_model": ".embed_model",
+    "try_build_embed_model": ".embed_model",
+    "last_embed_error": ".embed_model",
+    "EmbeddingUnavailableError": ".embed_model",
     "reranker_model": ".reranker_model",
     "build_reranker_model": ".reranker_model",
 }

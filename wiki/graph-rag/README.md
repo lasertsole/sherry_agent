@@ -124,6 +124,12 @@ injects `_LocalEmbeddingBackend` or `_RemoteEmbeddingBackend`, and the facade
 only delegates (2026-11-09 audit M2). The reranker uses the same shape
 (`_LocalGgufBackend` / `_CloudBackend` in `models/reranker_model`, audit H5).
 
+## Optional embedding and degradation
+
+`build_embed_model` stays strict. `try_build_embed_model()` wraps it, returns `None` when the remote config is missing or the backend is unavailable, and records the reason in `last_embed_error()`. Consumers choose how to degrade: the RAG adapter fails fast with `EmbeddingUnavailableError` before opening storages, context-engine message/memory indexing skips the semantic path while FTS recall stays available, and RAG eval drops `AnswerRelevancy` / `ContextPrecision` and reports `embedding_available` plus `skipped_metrics`. Callers with a known-good configuration still use the strict factory.
+
+Coverage: `tests/models/test_embed_model.py`, `tests/models/test_embed_degradation.py`, and `evals/graph_rag/metric_policy.py`.
+
 ## Measured effect
 
 `evals/graph_rag/multihop_bench.py` indexes a 20-document corpus with

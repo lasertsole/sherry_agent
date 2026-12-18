@@ -133,6 +133,11 @@ question unanswerable by traversal. `path_search.py` adds the explicit layer
   is one HNSW cosine index, and `EmbeddingFunc` returns one `ndarray`; BGE-M3
   sparse would need FlagEmbedding/PyTorch or a sparse endpoint. FTS5/BM25 remains
   the documented future option for rare ID/version strings.
+- **Embedding is optional at the consumer boundary**: `try_build_embed_model()`
+  returns `None` on missing config with the reason in `last_embed_error()`;
+  RAG fails fast with `EmbeddingUnavailableError`, context-engine skips semantic
+  indexing, and eval drops embedding-dependent metrics. `build_embed_model()`
+  itself stays strict.
 - **Measurement**: `evals/graph_rag/multihop_bench.py` (20 docs, 102 nodes / 106
   edges, 6 questions, deterministic bridge-token scoring) reports bridge recall
   and context size per mode; `evals/graph_rag/suite.py` stays the single-hop RAGAS

@@ -33,6 +33,10 @@ _EMBED_DAEMON = DaemonSpec(
 _DAEMON_LOG = LOG_DIR / "daemons" / "embed.log"
 
 
+class EmbeddingUnavailableError(RuntimeError):
+    """Raised when an embedding-aware subsystem runs without a backend."""
+
+
 def _abort(msg: str) -> Never:
     """Fail the embed-model setup with a clear message.
 
@@ -317,3 +321,30 @@ class CustomEmbedding(Embeddings):
 def build_embed_model() -> CustomEmbedding:
     setup_embed_model()
     return CustomEmbedding(backend=_build_embedding_backend())
+
+
+_last_embed_error: str | None = None
+
+
+def last_embed_error() -> str | None:
+    """Return why the most recent safe build degraded, if any."""
+    return _last_embed_error
+
+
+def try_build_embed_model() -> CustomEmbedding | None:
+    """Build an embedder, returning None instead of raising on config errors.
+
+    ``build_embed_model`` stays strict for callers with a known-good config.
+    This helper serves optional consumers that can degrade to keyword or graph
+    recall when embedding is unconfigured. Runtime errors from the local daemon
+    and missing optional imports are both treated as unavailability.
+    """
+    global _last_embed_error
+    try:
+        model = build_embed_model()
+    except (RuntimeError, ImportError) as exc:
+        _last_embed_error = str(exc)
+        logger.warning("[EmbedModel] embedding unavailable, degrading: {}", exc)
+        return None
+    _last_embed_error = None
+    return model

@@ -18,6 +18,22 @@ from config.path import SRC_DIR
 from runtime.session.tenant import scoped_root
 from graph_rag.utils import EmbeddingFunc
 from langchain_core.messages import SystemMessage, HumanMessage
+from models import EmbeddingUnavailableError, last_embed_error, try_build_embed_model
+from models.embed_model.text.core import CustomEmbedding
+
+_embed_model: CustomEmbedding | None = None
+
+
+def _get_embed_model() -> CustomEmbedding:
+    """Resolve the shared embedder or fail fast with a clear reason."""
+    global _embed_model
+    if _embed_model is None:
+        model = try_build_embed_model()
+        if model is None:
+            reason = last_embed_error() or "embedding backend unavailable"
+            raise EmbeddingUnavailableError(f"[EmbedModel] {reason}")
+        _embed_model = model
+    return _embed_model
 
 
 async def _llm_model_func(
@@ -42,11 +58,8 @@ async def _llm_model_func(
 
 
 async def _embedding_func(texts: list[str]) -> np.ndarray:
-    """Adapt the local embed_model to the format LightRAG expects."""
-    from models import build_embed_model
-
-    embed_model = build_embed_model()
-    embeddings = embed_model.embed_documents(texts)
+    """Adapt the safe embed_model to the format LightRAG expects."""
+    embeddings = _get_embed_model().embed_documents(texts)
     return np.array(embeddings)
 
 
@@ -74,6 +87,10 @@ async def get_lightrag(tenant: str | None = None) -> LightRAG:
     """Build a LightRAG instance rooted at the tenant's store directory."""
     root = scoped_root(Path(SRC_DIR) / "rag", tenant)
     working_dir: str = (root / "store").resolve().as_posix()
+
+    # Resolve the backend before touching storage: an unconfigured embedder is
+    # a startup/configuration error, not a mid-ingest failure.
+    _get_embed_model()
 
     # SNKV storage backends are native to the vendored LightRAG (registered
     # directly in ``kg/__init__.py``), so no runtime registration is needed.

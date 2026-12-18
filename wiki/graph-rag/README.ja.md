@@ -117,6 +117,12 @@ BGE-M3 のネイティブなスパース出力には `FlagEmbedding`（PyTorch �
 委譲するだけです(2026-11-09 監査 M2)。リランカーも同じ形です
 (`models/reranker_model` の `_LocalGgufBackend` / `_CloudBackend`、監査 H5)。
 
+## 任意の embedding と劣化
+
+`build_embed_model` は厳格なままです。`try_build_embed_model()` はこれを包み、リモート設定の欠落やバックエンド不在では `None` を返し、理由を `last_embed_error()` に記録します。劣化方法は利用側が決めます: RAG アダプタはストレージを開く前に `EmbeddingUnavailableError` で即座に失敗し、context-engine のメッセージ/メモリ索引はセマンティック経路をスキップして FTS 検索を維持します。RAG eval は `AnswerRelevancy` / `ContextPrecision` を外し、`embedding_available` と `skipped_metrics` を報告します。設定済みの呼び出し元は従来の厳格ファクトリのままです。
+
+カバレッジ: `tests/models/test_embed_model.py`、`tests/models/test_embed_degradation.py`、`evals/graph_rag/metric_policy.py`。
+
 ## 実測効果
 
 `evals/graph_rag/multihop_bench.py` は、似た名前の妨害エンティティを含む

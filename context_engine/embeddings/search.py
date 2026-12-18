@@ -29,7 +29,12 @@ async def semantic_search(
     if not candidates:
         return []
 
-    embed_fn = _get_embed_fn()
+    from models import EmbeddingUnavailableError
+
+    try:
+        embed_fn = _get_embed_fn()
+    except EmbeddingUnavailableError:
+        return []
     query_vector = np.asarray((await asyncio.to_thread(embed_fn, [query]))[0], dtype=np.float32)
     scored: list[tuple[float, dict[str, Any]]] = []
     for candidate in candidates:

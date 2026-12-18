@@ -104,6 +104,9 @@ are propagated so the child resolves the same writable home.
   daemon error (an idle exit is invisible), and falls back to the historical
   in-process load/close only when no daemon process can be STARTED — a WARMING
   daemon is a retryable error, never a reason to load a second copy.
+  Configuration errors are distinct: `try_build_embed_model()` returns `None`
+  and records the cause in `last_embed_error()`; RAG fails fast, context-engine
+  skips semantic indexing, and RAG eval drops embedding-dependent metrics.
 - **Reranker** (`models/reranker_model/daemon.py`, port 9013,
   `.reranker_daemon.pid`): `POST /rerank|/filter|/predict`; one warm
   `CrossEncoderGGUF`. Its local scoring is BATCHED: up to 8 pairs share one

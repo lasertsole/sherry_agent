@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from loguru import logger
+
 from context_engine.store.db import get_db
 from context_engine.embeddings.store import save_embeddings
 
@@ -23,9 +25,13 @@ def set_embed_fn(fn: Callable[[list[str]], list[list[float]]]) -> None:
 def _get_embed_fn() -> Callable[[list[str]], list[list[float]]]:
     global _embed_fn
     if _embed_fn is None:
-        from models import build_embed_model
+        from models import EmbeddingUnavailableError, last_embed_error, try_build_embed_model
 
-        model = build_embed_model()
+        model = try_build_embed_model()
+        if model is None:
+            reason = last_embed_error() or "embedding backend unavailable"
+            logger.warning("message embeddings disabled: {}", reason)
+            raise EmbeddingUnavailableError(f"[EmbedModel] {reason}")
         _embed_fn = model.embed_documents
     return _embed_fn
 
@@ -51,7 +57,14 @@ def index_pending_messages(session_id: str | None = None) -> int:
     if not pending:
         return 0
 
-    embed = _get_embed_fn()
+    from models import EmbeddingUnavailableError
+
+    try:
+        embed = _get_embed_fn()
+    except EmbeddingUnavailableError:
+        logger.warning("message embeddings skipped: backend unavailable")
+        return 0
+
     embedded = 0
     for start in range(0, len(pending), _BATCH_SIZE):
         batch = pending[start : start + _BATCH_SIZE]

@@ -114,6 +114,12 @@ LightRAG 기본값은 거의 모든 후보를 통과시켰습니다: `TOP_K=40`,
 위임만 합니다(2026-11-09 감사 M2). 리랭커도 같은 형태입니다
 (`models/reranker_model`의 `_LocalGgufBackend` / `_CloudBackend`, 감사 H5).
 
+## 선택적 embedding과 저하
+
+`build_embed_model`은 엄격한 동작을 유지합니다. `try_build_embed_model()`은 이를 감싸 원격 설정 누락이나 백엔드 부재 시 `None`을 반환하고 이유를 `last_embed_error()`에 기록합니다. 저하 방식은 소비자가 결정합니다: RAG 어댑터는 저장소를 열기 전에 `EmbeddingUnavailableError`로 즉시 실패하고, context-engine 메시지/메모리 색인은 시맨틱 경로를 건너뛰면서 FTS 검색을 유지합니다. RAG eval은 `AnswerRelevancy` / `ContextPrecision`을 제외하고 `embedding_available`과 `skipped_metrics`를 보고합니다. 설정이 확실한 호출자는 기존 엄격 팩토리를 그대로 사용합니다.
+
+검증: `tests/models/test_embed_model.py`, `tests/models/test_embed_degradation.py`, `evals/graph_rag/metric_policy.py`.
+
 ## 실측 효과
 
 `evals/graph_rag/multihop_bench.py`는 비슷한 이름의 방해 엔티티가 섞인 20개
