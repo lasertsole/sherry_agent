@@ -2506,8 +2506,8 @@
       "tests": 3
     },
     "tests/config/test_num_contract.py": {
-      "asserting": 44,
-      "tests": 44
+      "asserting": 43,
+      "tests": 43
     },
     "tests/config/test_path_project_dir.py": {
       "asserting": 17,
