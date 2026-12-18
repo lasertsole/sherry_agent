@@ -167,6 +167,31 @@ def test_fallback_is_copied_without_a_network_call(tmp_path: Path, monkeypatch) 
     assert service.status_for("TEST")["state"] == "ready"
 
 
+def test_fallback_copy_is_atomic_for_readers(tmp_path: Path, monkeypatch) -> None:
+    fallback = tmp_path / "fallback.gguf"
+    fallback.write_bytes(b"cached")
+    monkeypatch.setattr(service, "MODEL_DOWNLOADS", _spec(tmp_path, fallback="fallback.gguf"))
+    real_copy2 = service.shutil.copy2
+
+    def slow_copy2(src, dst) -> None:
+        # Simulate a reader polling while the copy is still in flight.
+        Path(dst).write_bytes(b"")
+        time.sleep(0.05)
+        real_copy2(src, dst)
+
+    monkeypatch.setattr(service.shutil, "copy2", slow_copy2)
+
+    service.start("TEST")
+    target = tmp_path / "target" / "model.gguf"
+    for _ in range(100):
+        if target.exists():
+            break
+        threading.Event().wait(0.02)
+    assert target.read_bytes() == b"cached"
+    assert service.status_for("TEST")["state"] == "ready"
+    assert not list((tmp_path / "target").glob(".*.tmp"))
+
+
 def test_unknown_family_is_rejected() -> None:
     with pytest.raises(KeyError):
         service.start("NOPE")

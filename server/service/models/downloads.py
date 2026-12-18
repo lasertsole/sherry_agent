@@ -9,7 +9,9 @@ family; the panel polls /model-downloads/status.
 
 from __future__ import annotations
 
+import os
 import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any
@@ -40,6 +42,23 @@ def _fallback(file: LocalModelFile) -> Path | None:
 
 def _url(file: LocalModelFile) -> str:
     return f"https://huggingface.co/{file['repo_id']}/resolve/{file['revision']}/{file['filename']}"
+
+
+def _copy_fallback_atomically(fallback: Path, target: Path) -> None:
+    """Publish a cached model only after its bytes are fully copied.
+
+    ``status_for()`` treats an existing target file as ready, so writing the
+    fallback directly to the target exposes an empty file to readers while the
+    copy is still in progress. Stage a sibling temp file and swap it in.
+    """
+    fd, tmp_name = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.", suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        shutil.copy2(fallback, tmp)
+        os.replace(tmp, target)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _percent(done: int, total: int) -> int:
@@ -181,7 +200,7 @@ def _run(family: str, spec: LocalModelSpec) -> None:
                 continue
             if fallback is not None and fallback.is_file():
                 target.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(fallback, target)
+                _copy_fallback_atomically(fallback, target)
                 done_base += sizes[index]
                 _update(family, downloaded_bytes=done_base, total_bytes=sum(sizes))
                 _publish(family, force=True)
