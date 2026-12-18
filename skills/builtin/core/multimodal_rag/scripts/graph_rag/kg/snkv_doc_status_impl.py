@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Any, final
 
 from ..lightrag_base import DocProcessingStatus, DocStatus, DocStatusStorage
@@ -28,6 +28,10 @@ def _to_dict(obj: DocProcessingStatus) -> dict:
 def _from_dict(d: dict) -> DocProcessingStatus:
     d = dict(d)
     d["status"] = DocStatus(d["status"])
+    # Tolerate additive keys (e.g. retention ``expires_at``) written by newer
+    # code so older readers and the integrity digest never break on them.
+    known = {f.name for f in fields(DocProcessingStatus)}
+    d = {k: v for k, v in d.items() if k in known}
     return DocProcessingStatus(**d)
 
 
@@ -295,3 +299,65 @@ class SNKVDocStatusStorage(DocStatusStorage):
             return None
 
         return await self._ex().run_in_executor(self._shared.executor, _find)
+
+    # ------------------------------------------------------------------
+    # F3 / F5: integrity digest and retention TTL (additive, opt-in)
+    # ------------------------------------------------------------------
+
+    async def integrity_digest(self) -> str:
+        """Short content-hash digest over all doc_status rows (sorted by id).
+
+        Callers can take a digest before/after an index rebuild and warn on a
+        mismatch. This is read-only and never blocks a rebuild.
+        """
+        import hashlib
+
+        def _digest():
+            rows = self._iter_all()
+            lines = []
+            for doc_id, doc in sorted(rows, key=lambda item: item[0]):
+                lines.append(
+                    f"{doc_id}|{doc.content_hash or ''}|{doc.status.value}|{doc.updated_at or ''}"
+                )
+            return hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest()[:16]
+
+        return await self._ex().run_in_executor(self._shared.executor, _digest)
+
+    async def get_expired_docs(self, now: str) -> list[str]:
+        """Doc ids whose ``expires_at`` is set and strictly before ``now``.
+
+        ``expires_at`` is stored as an ISO-8601 string on the raw row when a
+        caller opting into retention TTL writes it via ``set_expires_at``.
+        Legacy rows have no such key and are never expired.
+        """
+
+        def _find():
+            expired: list[str] = []
+            with self._cf.iterator() as it:
+                for key_b, val_b in it:
+                    try:
+                        raw = json.loads(val_b.decode())
+                    except Exception:
+                        continue
+                    expires_at = raw.get("expires_at")
+                    if expires_at and expires_at < now:
+                        expired.append(key_b.decode())
+            return expired
+
+        return await self._ex().run_in_executor(self._shared.executor, _find)
+
+    async def set_expires_at(self, doc_id: str, expires_at: str | None) -> None:
+        """Set (or clear with ``None``) the retention deadline on a doc row."""
+
+        def _set():
+            raw = self._cf.get(doc_id.encode())
+            if raw is None:
+                return
+            data = json.loads(raw.decode())
+            if expires_at is None:
+                data.pop("expires_at", None)
+            else:
+                data["expires_at"] = expires_at
+            self._cf.put(doc_id.encode(), json.dumps(data, ensure_ascii=False).encode("utf-8"))
+
+        await self._ex().run_in_executor(self._shared.executor, _set)

@@ -5,6 +5,7 @@ from .text import (
     last_embed_error,
     try_build_embed_model,
 )
+from .vectors import validate_embedding_vector
 
 __all__ = [
     "EmbeddingUnavailableError",
@@ -12,4 +13,5 @@ __all__ = [
     "build_embed_model",
     "last_embed_error",
     "try_build_embed_model",
+    "validate_embedding_vector",
 ]

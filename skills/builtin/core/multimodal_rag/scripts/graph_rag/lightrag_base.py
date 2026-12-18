@@ -111,6 +111,18 @@ class QueryParam:
     If None, defaults to top_k value.
     """
 
+    # SHERRY-PATCH (F1/G3): over-fetch factor + retrieval granularity. Both
+    # default to no-op so existing queries are byte-for-byte unchanged.
+    candidate_multiplier: float = float(os.getenv("CANDIDATE_MULTIPLIER", "1.0"))
+    """F1: recall top_k * multiplier candidates before rerank, then trim to top_k.
+    Only applied when enable_rerank is True; 1.0 disables over-fetch.
+    """
+
+    retrieval_granularity: str = os.getenv("RETRIEVAL_GRANULARITY", "chunk")
+    """G3: 'chunk' (original) or 'auto' (prefer entity summaries, fall back to chunks).
+    'auto' requires entity-summary vectors; absent those it falls back to chunk recall.
+    """
+
     max_entity_tokens: int = int(os.getenv("MAX_ENTITY_TOKENS", str(DEFAULT_MAX_ENTITY_TOKENS)))
     """Maximum number of tokens allocated for entity context in unified token control system."""
 

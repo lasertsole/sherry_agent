@@ -258,6 +258,35 @@ class SNKVVectorStorage(BaseVectorStorage):
             )
             return
 
+        # F6: validate vectors before they can poison the HNSW index. Filter
+        # bad rows consistently across keys/data/embeddings; skip the whole
+        # upsert if nothing survives. The validator is optional so the vendored
+        # package still imports when sherry's `models` package is not on sys.path.
+        try:
+            from models import validate_embedding_vector
+
+            kept_keys: list[str] = []
+            kept_data: list[dict[str, Any]] = []
+            kept_embeddings: list[np.ndarray] = []
+            for key, val, emb in zip(keys, data.values(), embeddings):
+                valid = validate_embedding_vector(emb, self._dim)
+                if valid is None:
+                    logger.warning(
+                        f"[{self.workspace}] embedding validation: skipping bad vector "
+                        f"for {self.namespace}/{key}"
+                    )
+                    continue
+                kept_keys.append(key)
+                kept_data.append(val)
+                kept_embeddings.append(valid)
+            if not kept_keys:
+                return
+            keys = kept_keys
+            data = dict(zip(kept_keys, kept_data))
+            embeddings = np.stack(kept_embeddings)
+        except ImportError:
+            pass
+
         def _batch_put():
             kv = self._shared.kv
 

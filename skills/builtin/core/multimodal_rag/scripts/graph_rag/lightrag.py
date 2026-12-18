@@ -2044,6 +2044,8 @@ class LightRAG(_RoleLLMMixin, _StorageMigrationMixin, _PipelineMixin):
             conversation_history=param.conversation_history,
             user_prompt=param.user_prompt,
             enable_rerank=param.enable_rerank,
+            candidate_multiplier=getattr(param, "candidate_multiplier", 1.0),
+            retrieval_granularity=getattr(param, "retrieval_granularity", "chunk"),
         )
 
         query_result = None

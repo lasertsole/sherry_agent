@@ -68,6 +68,15 @@ PROMPTS = PromptRegistry()
 PROMPTS["IMAGE_ANALYSIS_SYSTEM"] = (
     "You are an expert image analyst. Provide detailed, accurate descriptions."
 )
+# F7 opt-in structured image description. The original free-text prompt above
+# stays the default; callers that opt in request JSON so objects/text become
+# structured entities. Kept as a separate key so parity tests are unaffected.
+PROMPTS["IMAGE_ANALYSIS_SCHEMA_SYSTEM"] = (
+    "You are an expert image analyst. Reply with JSON only: "
+    '{"scene": "one-sentence scene summary", "objects": ["named objects visible"], '
+    '"text_in_image": ["visible text strings"], "caption": "one-sentence factual caption"}. '
+    "Use empty strings/lists when something cannot be identified."
+)
 PROMPTS["IMAGE_ANALYSIS_FALLBACK_SYSTEM"] = (
     "You are an expert image analyst. Provide detailed analysis based on available information."
 )

@@ -70,6 +70,7 @@ You are a Knowledge Graph Specialist responsible for extracting entities and rel
     - `source_entity`: The name of the source entity. Ensure **consistent naming** with entity extraction. Capitalize the first letter of each significant word (title case) if the name is case-insensitive.
     - `target_entity`: The name of the target entity. Ensure **consistent naming** with entity extraction. Capitalize the first letter of each significant word (title case) if the name is case-insensitive.
     - `relationship_keywords`: One or more high-level keywords summarizing the relationship. Multiple keywords within this field must be separated by a comma `,`. **DO NOT use `{tuple_delimiter}` for separating multiple keywords within this field.**
+      When the relationship matches one of these types, prefer the canonical English name regardless of the document language: `subsidiary_of` (ownership/subsidiary), `part_of` (containment), `depends_on` (dependency), `located_in` (geographic containment), `owned_by` (ownership). For other relationships use a descriptive snake_case English phrase.
     - `relationship_description`: A concise explanation of the nature of the relationship between the source and target entities.
 
 3. **Record Types:**

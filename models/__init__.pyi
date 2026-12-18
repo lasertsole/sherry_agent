@@ -15,5 +15,6 @@ from .embed_model import (
     build_embed_model as build_embed_model,
     last_embed_error as last_embed_error,
     try_build_embed_model as try_build_embed_model,
+    validate_embedding_vector as validate_embedding_vector,
 )
 from .reranker_model import reranker_model as reranker_model

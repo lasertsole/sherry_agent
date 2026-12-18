@@ -29,6 +29,7 @@ _MODULE_MAP = {
     "try_build_embed_model": ".embed_model",
     "last_embed_error": ".embed_model",
     "EmbeddingUnavailableError": ".embed_model",
+    "validate_embedding_vector": ".embed_model",
     "reranker_model": ".reranker_model",
     "build_reranker_model": ".reranker_model",
 }

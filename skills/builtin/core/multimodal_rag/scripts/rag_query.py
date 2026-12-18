@@ -47,12 +47,50 @@ from graph_rag import get_rag_anything
 from graph_rag.raganything import RAGAnything
 
 
+def _retrieval_sources(res: object) -> list[str]:
+    """Best-effort extraction of retrieved source ids from a query result."""
+    sources = getattr(res, "sources", None)
+    if sources is None and isinstance(res, dict):
+        sources = res.get("sources")
+    if not isinstance(sources, list | tuple):
+        return []
+    out: list[str] = []
+    for item in sources:
+        if isinstance(item, str):
+            out.append(item)
+        elif isinstance(item, dict):
+            key = item.get("id") or item.get("chunk_id") or item.get("entity_name")
+            if key:
+                out.append(str(key))
+    return out[:50]
+
+
+def _record_rag_retrieval(question: str, res: object, tenant: str | None) -> None:
+    """F4: emit a ``rag_retrieval`` provenance event (fail-open, opt-in)."""
+    try:
+        from config.features import GRAPH_RAG_PATH
+
+        if not GRAPH_RAG_PATH.get("rag_retrieval_provenance", False):
+            return
+        from agent.trajectory_events import record_trajectory_event
+
+        payload = {
+            "query": question,
+            "contexts_ids": _retrieval_sources(res),
+            "tenant": tenant or "default",
+        }
+        record_trajectory_event(tenant or "rag", "rag_retrieval", payload)
+    except Exception:
+        logger.debug("[Query] rag_retrieval provenance event skipped")
+
+
 @validate_call
 async def query(question: str, parser: str = "mineru", tenant: str | None = None) -> str:
     """Query the tenant-scoped graph_rag-anything knowledge graph."""
     try:
         rag: RAGAnything = await get_rag_anything(parser=parser, tenant=tenant)
         res = await rag.aquery(question)
+        _record_rag_retrieval(question, res, tenant)
         logger.debug(f"[Query] {question}")
         answer = f"[Answer] {res}"
         logger.debug(answer)

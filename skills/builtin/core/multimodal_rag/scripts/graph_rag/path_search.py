@@ -412,23 +412,59 @@ def _score_paths(
     paths: list[tuple[str, ...]],
     weights: dict[tuple[str, str], float],
     source: str,
+    *,
+    degree_map: dict[str, int] | None = None,
+    threshold: float = 0.0,
+    flow_alpha: float = 0.8,
+    flow_beta: float = 0.0,
 ) -> list[GraphPath]:
+    """Score materialised paths.
+
+    Default behaviour (``degree_map=None``, ``threshold=0``, ``flow_beta=0``)
+    is byte-for-byte the original shortest-path ranking: ``score`` is the hop
+    count and shorter paths rank first. Enabling flow normalisation switches to
+    weighted ranking with an absolute threshold; both are opt-in config keys.
+    """
+    flow_enabled = bool(degree_map) and flow_beta > 0
     scored: list[GraphPath] = []
     for nodes in paths:
         edges = tuple(zip(nodes, nodes[1:]))
         edge_weights = [weights.get((a, b), weights.get((b, a), 1.0)) for a, b in edges]
         avg_weight = sum(edge_weights) / len(edge_weights) if edge_weights else 1.0
+        if flow_enabled:
+            flow_weights = [
+                avg_weight / max(degree_map.get(b, 1), 1)
+                for _, b in edges  # type: ignore[union-attr]
+            ]
+            flow_score = sum(flow_weights) / len(flow_weights) if flow_weights else 0.0
+            score = flow_alpha * avg_weight + flow_beta * flow_score
+            if threshold > 0 and score < threshold:
+                continue
+        else:
+            score = float(len(edges))
         scored.append(
             GraphPath(
                 nodes=nodes,
                 edges=edges,
                 avg_weight=avg_weight,
-                score=float(len(edges)),
+                score=score,
                 source=source,
             )
         )
-    scored.sort(key=lambda path: (path.score, -path.avg_weight))
+    if flow_enabled:
+        scored.sort(key=lambda path: (-path.score, len(path.edges)))
+    else:
+        scored.sort(key=lambda path: (path.score, -path.avg_weight))
     return scored
+
+
+async def _compute_node_degrees(graph: Any, pairs: list[tuple[str, str]]) -> dict[str, int]:
+    """Undirected degree map used by the optional flow-weight normalisation."""
+    degrees: dict[str, int] = {}
+    for a, b in pairs:
+        degrees[a] = degrees.get(a, 0) + 1
+        degrees[b] = degrees.get(b, 0) + 1
+    return degrees
 
 
 async def search_paths(
@@ -502,9 +538,20 @@ async def search_paths(
     all_pairs: list[tuple[str, str]] = []
     for path in unique:
         all_pairs.extend(zip(path, path[1:]))
-    weights = await _edge_weights(graph, list(dict.fromkeys(all_pairs)))
+    unique_pairs = list(dict.fromkeys(all_pairs))
+    weights = await _edge_weights(graph, unique_pairs)
 
-    scored = _score_paths(unique, weights, "beam" if result.used_beam else "bfs")
+    flow_beta = float(cfg.get("flow_weight_beta", 0.0))
+    degree_map = await _compute_node_degrees(graph, unique_pairs) if flow_beta > 0 else None
+    scored = _score_paths(
+        unique,
+        weights,
+        "beam" if result.used_beam else "bfs",
+        degree_map=degree_map,
+        threshold=float(cfg.get("path_score_threshold", 0.0)),
+        flow_alpha=float(cfg.get("flow_weight_alpha", 0.8)),
+        flow_beta=flow_beta,
+    )
     result.paths = scored[: cfg["top_k_paths"]]
 
     node_ids = list(dict.fromkeys(node for path in result.paths for node in path.nodes))
@@ -589,7 +636,7 @@ def format_path_context(
 def _split_source_ids(value: Any) -> list[str]:
     if not value:
         return []
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return [str(item) for item in value if item]
     return [part for part in str(value).split(GRAPH_FIELD_SEP) if part]
 

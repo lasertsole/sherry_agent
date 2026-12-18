@@ -93,6 +93,26 @@ from dotenv import load_dotenv
 load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env", override=False)
 
 
+def _entity_type_normalization_enabled() -> bool:
+    """G5 canonical entity-type rewrite is opt-in; default keeps LLM raw types."""
+    try:
+        from config.features import GRAPH_RAG_PATH
+
+        return bool(GRAPH_RAG_PATH.get("entity_type_normalization", False))
+    except Exception:
+        return False
+
+
+def _relation_temporal_filter_enabled() -> bool:
+    """Phase 3 invalidated-edge filtering is opt-in; default keeps all edges."""
+    try:
+        from config.features import GRAPH_RAG_PATH
+
+        return bool(GRAPH_RAG_PATH.get("relation_temporal_filter", False))
+    except Exception:
+        return False
+
+
 def _get_relationship_vdb_timeout_seconds(global_config: dict[str, Any]) -> float:
     """Derive a defensive timeout for relation VDB upserts.
 
@@ -548,6 +568,13 @@ def _handle_single_entity_extraction(
         # Remove spaces and convert to lowercase
         entity_type = entity_type.replace(" ", "").lower()
 
+        # G5: canonical entity type rewrite is opt-in (default off) so existing
+        # indexes keep their LLM-derived types. FTS/vector never read this field.
+        if _entity_type_normalization_enabled():
+            from graph_rag.schema import classify_entity_type
+
+            entity_type = classify_entity_type(entity_type)
+
         # Process entity description with same cleaning pipeline
         entity_description = sanitize_and_normalize_extracted_text(record_attributes[3])
 
@@ -636,12 +663,23 @@ def _handle_single_relationship_extraction(
             else 1.0
         )
 
+        # G4 layer 2: classify into a canonical relation_type. ``keywords``
+        # stays verbatim (FTS/vector/search all read it), so this new field is
+        # inert for existing retrieval and only unlocks schema-based traversal.
+        try:
+            from graph_rag.schema import classify_relation_type
+
+            relation_type = classify_relation_type(edge_keywords)
+        except Exception:
+            relation_type = "other"
+
         return dict(
             src_id=source,
             tgt_id=target,
             weight=weight,
             description=edge_description,
             keywords=edge_keywords,
+            relation_type=relation_type,
             source_id=edge_source_id,
             file_path=file_path,
             timestamp=timestamp,
@@ -4315,6 +4353,12 @@ async def _get_vector_context(
     try:
         # Use chunk_top_k if specified, otherwise fall back to top_k
         search_top_k = query_param.chunk_top_k or query_param.top_k
+        # F1: over-fetch a larger candidate pool when reranking is enabled;
+        # _process_chunks truncates back to chunk_top_k after rerank. With the
+        # default multiplier=1.0 this is a no-op.
+        multiplier = getattr(query_param, "candidate_multiplier", 1.0) or 1.0
+        if query_param.enable_rerank and multiplier > 1.0:
+            search_top_k = int(search_top_k * multiplier)
         cosine_threshold = chunks_vdb.cosine_better_than_threshold
 
         results = await chunks_vdb.query(query, top_k=search_top_k, query_embedding=query_embedding)
@@ -4596,7 +4640,7 @@ async def _apply_token_truncation(
     for i, entity in enumerate(final_entities):
         entity_name = entity["entity_name"]
         created_at = entity.get("created_at", "UNKNOWN")
-        if isinstance(created_at, (int, float)):
+        if isinstance(created_at, int | float):
             created_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created_at))
 
         # Store mapping from entity name to original data
@@ -4616,7 +4660,7 @@ async def _apply_token_truncation(
     relations_context = []
     for i, relation in enumerate(final_relations):
         created_at = relation.get("created_at", "UNKNOWN")
-        if isinstance(created_at, (int, float)):
+        if isinstance(created_at, int | float):
             created_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(created_at))
 
         # Handle different relation data formats
@@ -5457,6 +5501,12 @@ async def _get_edge_data(
                 **edge_props,
             }
             edge_datas.append(combined)
+
+    # Phase 3/4: temporal filtering is opt-in. When enabled, edges invalidated
+    # by a contradicting fact are hidden from non-history queries. Legacy edges
+    # have no invalid_at key and are always kept.
+    if _relation_temporal_filter_enabled() and query_param.mode != "history":
+        edge_datas = [e for e in edge_datas if e.get("invalid_at") is None]
 
     # Relations maintain vector search order (sorted by similarity)
 

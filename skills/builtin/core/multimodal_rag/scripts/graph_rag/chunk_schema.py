@@ -231,7 +231,44 @@ def normalize_chunk_sidecar(dp: dict[str, Any]) -> dict[str, Any] | None:
     if not refs:
         refs = [{"type": sidecar_type, "id": sidecar_id}]
 
-    return {"type": sidecar_type, "id": sidecar_id, "refs": refs}
+    result: dict[str, Any] = {"type": sidecar_type, "id": sidecar_id, "refs": refs}
+
+    # F2/G3: optional structured fields carried through to storage for citation
+    # and page recall. Old sidecars without these keys keep the original shape.
+    page_idx = dp.get("page_idx")
+    if page_idx is None:
+        page_idx = sidecar.get("page_idx")
+    if (
+        page_idx is not None
+        and isinstance(page_idx, int | float)
+        and not isinstance(page_idx, bool)
+    ):
+        result["page_numbers"] = [int(page_idx)]
+    elif isinstance(page_idx, list):
+        result["page_numbers"] = [int(p) for p in page_idx if isinstance(p, int | float)]
+
+    captions_raw = sidecar.get("captions")
+    if captions_raw is None:
+        captions_raw = [
+            c
+            for c in (
+                sidecar.get("image_caption"),
+                sidecar.get("table_caption"),
+                dp.get("image_caption"),
+                dp.get("table_caption"),
+            )
+            if c
+        ]
+    if isinstance(captions_raw, list):
+        captions = [str(c) for c in captions_raw if c]
+        if captions:
+            result["captions"] = captions
+
+    keyphrases = sidecar.get("summary_keyphrases")
+    if isinstance(keyphrases, list):
+        result["summary_keyphrases"] = [str(k) for k in keyphrases if k]
+
+    return result
 
 
 # `<cite type="..." refid="...">visible text</cite>` → `visible text`.

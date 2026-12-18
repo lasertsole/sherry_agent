@@ -977,6 +977,56 @@ class ImageModalProcessor(BaseModalProcessor):
             }
             return str(modal_content), fallback_entity
 
+    def parse_schema_response(
+        self, response: str, entity_name: str = None
+    ) -> tuple[str, list[dict[str, Any]]] | None:
+        """F7: parse a structured image description into caption + entities.
+
+        Returns ``None`` when the response is not the expected JSON schema, so
+        callers can fail-open to :meth:`_parse_response` (the original free-text
+        path). Opt-in only; never called on the default path.
+        """
+        try:
+            cleaned = response.strip()
+            if cleaned.startswith("```"):
+                cleaned = cleaned.removeprefix("```json").removeprefix("```")
+                cleaned = cleaned.removesuffix("```").strip()
+            schema = json.loads(cleaned)
+            if not isinstance(schema, dict) or "caption" not in schema:
+                return None
+            caption = str(schema.get("caption") or schema.get("scene") or "")
+            entities: list[dict[str, Any]] = []
+            for obj in schema.get("objects", []) or []:
+                if obj:
+                    entities.append(
+                        {
+                            "entity_name": str(obj),
+                            "entity_type": "object",
+                            "summary": f"Object in image: {obj}",
+                        }
+                    )
+            for text in schema.get("text_in_image", []) or []:
+                if text:
+                    entities.append(
+                        {
+                            "entity_name": str(text),
+                            "entity_type": "text",
+                            "summary": f"Text in image: {text}",
+                        }
+                    )
+            scene = schema.get("scene")
+            if scene:
+                entities.append(
+                    {
+                        "entity_name": entity_name or "image_scene",
+                        "entity_type": "scene",
+                        "summary": str(scene),
+                    }
+                )
+            return caption, entities
+        except (json.JSONDecodeError, AttributeError, TypeError, ValueError):
+            return None
+
     def _parse_response(self, response: str, entity_name: str = None) -> tuple[str, dict[str, Any]]:
         """Parse model response"""
         try:

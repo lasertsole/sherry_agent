@@ -109,6 +109,23 @@ MiB）或一个支持稀疏的端点；两者都不适合桌面打包。稀有 I
 
 覆盖：`tests/models/test_embed_model.py`、`tests/models/test_embed_degradation.py`、`evals/graph_rag/metric_policy.py`。
 
+## 可选检索与来源增强
+
+所有 GraphRAG 增强项都通过 `config/features/agent_side/graph_rag_path.py` 中的
+`GRAPH_RAG_PATH` **按需开启**；每个开关都默认为原有行为，除非显式打开，否则索引与查询不变。
+
+| 配置键 | 默认值 | 开启后的效果 |
+| :----- | :----- | :----------- |
+| `path_score_threshold` / `flow_weight_alpha` / `flow_weight_beta` | `0.0` / `0.8` / `0.0` | G1：路径绝对剪枝与 1/degree 流权打分（默认保留最短路排序）。 |
+| `candidate_multiplier` | `1.0` | F1：rerank 前按 `top_k × multiplier` 多召回，再截回 `chunk_top_k`。 |
+| `retrieval_granularity` | `"chunk"` | G3：`"auto"` 优先实体摘要上下文，回落 chunk。 |
+| `entity_type_normalization` | `False` | G5：实体类型归一为 canonical 名（`company`/`person`/`product`/`location`）；FTS 与向量从不读该字段。 |
+| `relation_temporal_filter` | `False` | Phase 3：非 history 查询隐藏标记了 `invalid_at` 的边。 |
+| `episode_provenance` / `entity_resolution` | `False` | Episode 节点 + `MENTIONED_IN` 边，以及三级（精确/模糊/LLM）实体去重。 |
+| `rag_retrieval_provenance` | `False` | F4：发出带召回来源 id 的 `rag_retrieval` trajectory 事件。 |
+
+始终启用但无副作用的新增：`relation_type` 在抽取时归入 `RELATION_SCHEMA`，而 `keywords` 保持原样（FTS/向量检索不受影响）；chunk sidecar 可携带 `page_numbers`/`captions`/`summary_keyphrases`；`validate_embedding_vector()` 在 HNSW 入库前拒绝非有限、零向量或维度不符的向量。doc-status 存储提供 `integrity_digest()` 与保留期 `expires_at`/`get_expired_docs()`；`transitive.py` 与 `temporal.py` 为按需调用方提供基于 schema 的传递展开与双时态工具。覆盖测试：`tests/skills/builtin/core/multimodal_rag/test_rag_enhancements.py`。
+
 ## 实测效果
 
 `evals/graph_rag/multihop_bench.py` 索引一个带近似名干扰项的 20 文档语料

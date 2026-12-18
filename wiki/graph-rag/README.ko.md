@@ -120,6 +120,30 @@ LightRAG 기본값은 거의 모든 후보를 통과시켰습니다: `TOP_K=40`,
 
 검증: `tests/models/test_embed_model.py`, `tests/models/test_embed_degradation.py`, `evals/graph_rag/metric_policy.py`.
 
+## 선택적 검색·출처 강화
+
+모든 GraphRAG 강화 기능은 `config/features/agent_side/graph_rag_path.py`의
+`GRAPH_RAG_PATH`를 통해 **옵트인**입니다. 각 스위치는 기본적으로 기존 동작을 유지하므로,
+명시적으로 켜지 않으면 인덱싱과 쿼리는 변하지 않습니다.
+
+| 설정 키 | 기본값 | 활성화 시 효과 |
+| :------ | :----- | :------------- |
+| `path_score_threshold` / `flow_weight_alpha` / `flow_weight_beta` | `0.0` / `0.8` / `0.0` | G1: 경로 절대 가지치기 및 1/degree 흐름 가중치 점수(기본은 최단 경로 순위 유지). |
+| `candidate_multiplier` | `1.0` | F1: rerank 전 `top_k × multiplier`건을 과다 인출 후 `chunk_top_k`로 절단. |
+| `retrieval_granularity` | `"chunk"` | G3: `"auto"`은 엔티티 요약을 우선하고 없으면 chunk로 폴백. |
+| `entity_type_normalization` | `False` | G5: 엔티티 타입을 canonical 이름으로 정규화(`company`/`person`/`product`/`location`). FTS와 벡터는 이 필드를 읽지 않음. |
+| `relation_temporal_filter` | `False` | Phase 3: history 외 쿼리에서 `invalid_at`있는 엣지를 숨김. |
+| `episode_provenance` / `entity_resolution` | `False` | Episode 노드 + `MENTIONED_IN` 엣지, 그리고 3단계(정확/퍼지/LLM) 엔티티 중복 제거. |
+| `rag_retrieval_provenance` | `False` | F4: 검색 출처 id가 담긴 `rag_retrieval` trajectory 이벤트 발행. |
+
+항상 켜져 있으나 무영향인 추가 사항: `relation_type`은 추출 시 `RELATION_SCHEMA`로 분류되지만
+`keywords`는 그대로 유지(FTS/벡터 검색 무영향), chunk sidecar는
+`page_numbers`/`captions`/`summary_keyphrases`를 담을 수 있고,
+`validate_embedding_vector()`은 HNSW 저장 전 비유한·제로·차원 불일치 벡터를 거부합니다.
+doc-status 저장소는 `integrity_digest()`와 보존 기간 `expires_at`/`get_expired_docs()`를 제공하며,
+`transitive.py`와 `temporal.py`는 옵트인 호출자를 위해 스키마 기반 전이 확장과
+비시간(bitemporal) 헬퍼를 노출합니다. 커버리지: `tests/skills/builtin/core/multimodal_rag/test_rag_enhancements.py`.
+
 ## 실측 효과
 
 `evals/graph_rag/multihop_bench.py`는 비슷한 이름의 방해 엔티티가 섞인 20개

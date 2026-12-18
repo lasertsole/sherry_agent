@@ -123,6 +123,30 @@ BGE-M3 のネイティブなスパース出力には `FlagEmbedding`（PyTorch �
 
 カバレッジ: `tests/models/test_embed_model.py`、`tests/models/test_embed_degradation.py`、`evals/graph_rag/metric_policy.py`。
 
+## 任意の検索・由来拡張
+
+すべての GraphRAG 拡張は `config/features/agent_side/graph_rag_path.py` の
+`GRAPH_RAG_PATH` で**オプトイン**です。各スイッチは既定で元の動作を保つため、
+明示的に有効化しない限りインデックスとクエリは変わりません。
+
+| 設定キー | 既定値 | 有効時の効果 |
+| :------- | :----- | :----------- |
+| `path_score_threshold` / `flow_weight_alpha` / `flow_weight_beta` | `0.0` / `0.8` / `0.0` | G1：パスの絶対剪定と 1/degree フロー重み付け（既定は最短パス順位を維持）。 |
+| `candidate_multiplier` | `1.0` | F1：rerank 前に `top_k × multiplier` 件を過剰取得し、`chunk_top_k` に切り詰め。 |
+| `retrieval_granularity` | `"chunk"` | G3：`"auto"` はエンティティ要約を優先し、なければ chunk にフォールバック。 |
+| `entity_type_normalization` | `False` | G5：エンティティ型を canonical 名に正規化（`company`/`person`/`product`/`location`）。FTS とベクトルはこの字段を読まない。 |
+| `relation_temporal_filter` | `False` | Phase 3：history 以外のクエリで `invalid_at` 付きエッジを隠す。 |
+| `episode_provenance` / `entity_resolution` | `False` | Episode ノードと `MENTIONED_IN` エッジ、および三段階（完全一致/あいまい/LLM）エンティティ重複排除。 |
+| `rag_retrieval_provenance` | `False` | F4：検索由来 id を含む `rag_retrieval` trajectory イベントを発行。 |
+
+常時有効だが無影響な追加：`relation_type` は抽出時に `RELATION_SCHEMA` へ分類されるが
+`keywords` はそのまま（FTS/ベクトル検索に影響なし）、chunk sidecar は
+`page_numbers`/`captions`/`summary_keyphrases` を保持でき、
+`validate_embedding_vector()` は HNSW 登録前に非有限・ゼロ・次元不一致ベクトルを拒否します。
+doc-status ストアは `integrity_digest()` と保持期間 `expires_at`/`get_expired_docs()` を提供し、
+`transitive.py` と `temporal.py` はオプトイン呼び出し向けにスキーマ駆動の推移展開と
+双時間ヘルパーを公開します。カバレッジ：`tests/skills/builtin/core/multimodal_rag/test_rag_enhancements.py`。
+
 ## 実測効果
 
 `evals/graph_rag/multihop_bench.py` は、似た名前の妨害エンティティを含む

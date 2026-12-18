@@ -130,6 +130,33 @@ only delegates (2026-11-09 audit M2). The reranker uses the same shape
 
 Coverage: `tests/models/test_embed_model.py`, `tests/models/test_embed_degradation.py`, and `evals/graph_rag/metric_policy.py`.
 
+## Optional retrieval and provenance enhancements
+
+All GraphRAG enhancements are **opt-in** via `GRAPH_RAG_PATH` in
+`config/features/agent_side/graph_rag_path.py`; every switch defaults to its
+original behaviour, so indexing and queries are unchanged unless you enable
+one explicitly.
+
+| Config key | Default | Effect when enabled |
+| :--------- | :------ | :------------------ |
+| `path_score_threshold` / `flow_weight_alpha` / `flow_weight_beta` | `0.0` / `0.8` / `0.0` | G1: absolute path pruning and 1/degree flow-weight scoring (default keeps shortest-path ranking). |
+| `candidate_multiplier` | `1.0` | F1: over-fetch `top_k × multiplier` chunks before rerank, then trim back to `chunk_top_k`. |
+| `retrieval_granularity` | `"chunk"` | G3: `"auto"` prefers entity-summary context and falls back to chunks. |
+| `entity_type_normalization` | `False` | G5: rewrite entity types to canonical schema names (`company`/`person`/`product`/`location`); FTS and vectors never read this field. |
+| `relation_temporal_filter` | `False` | Phase 3: hide edges marked `invalid_at` from non-history queries. |
+| `episode_provenance` / `entity_resolution` | `False` | Episode nodes + `MENTIONED_IN` edges and three-tier (exact/fuzzy/LLM) entity dedupe. |
+| `rag_retrieval_provenance` | `False` | F4: emit a `rag_retrieval` trajectory event with recalled source ids. |
+
+Always-on but inert additions: `relation_type` is classified into
+`RELATION_SCHEMA` on extraction while `keywords` stays verbatim (FTS/vector
+search unaffected), chunk sidecars may carry `page_numbers`/`captions`/`
+summary_keyphrases`, and `validate_embedding_vector()` rejects non-finite,
+zero or wrong-dimension vectors before HNSW upsert. `integrity_digest()` and
+retention `expires_at`/`get_expired_docs()` are available on the doc-status
+store; `transitive.py` and `temporal.py` expose schema-driven transitive
+expansion and bitemporal helpers for callers that opt in. Coverage:
+`tests/skills/builtin/core/multimodal_rag/test_rag_enhancements.py`.
+
 ## Measured effect
 
 `evals/graph_rag/multihop_bench.py` indexes a 20-document corpus with

@@ -52,6 +52,26 @@ class GraphRagPathConfig(TypedDict):
     """FTS5 reciprocal-rank weight in the merged entity score."""
     fts_hybrid_vec_weight: float
     """Vector cosine weight in the merged entity score."""
+    path_score_threshold: float
+    """G1: drop paths scoring below this absolute value. 0 = keep all (default)."""
+    flow_weight_alpha: float
+    """G1: weight of the average edge weight in the final path score."""
+    flow_weight_beta: float
+    """G1: weight of the 1/degree flow score. 0 = original hop-based scoring."""
+    candidate_multiplier: float
+    """F1: over-fetch factor applied to top_k before rerank. 1.0 = no change."""
+    retrieval_granularity: str
+    """G3: 'auto' tries entity summaries then falls back to chunks (default)."""
+    entity_type_normalization: bool
+    """G5: rewrite entity_type to canonical schema names. Off = keep LLM raw (default)."""
+    relation_temporal_filter: bool
+    """Phase 3: drop invalidated edges at query time. Off = keep all (default)."""
+    episode_provenance: bool
+    """Episode Phase 1: record episode nodes + MENTIONED_IN edges. Off (default)."""
+    entity_resolution: bool
+    """Phase 2: three-tier entity dedupe on merge. Off = original merge (default)."""
+    rag_retrieval_provenance: bool
+    """F4: emit rag_retrieval trajectory events on query. Off (default)."""
 
 
 GRAPH_RAG_PATH: GraphRagPathConfig = {
@@ -89,4 +109,17 @@ GRAPH_RAG_PATH: GraphRagPathConfig = {
     "fts_hybrid_enabled": False,
     "fts_hybrid_weight": 0.4,
     "fts_hybrid_vec_weight": 0.6,
+    # G1 path scoring: defaults preserve the original shortest-path behaviour.
+    "path_score_threshold": 0.0,
+    "flow_weight_alpha": 0.8,
+    "flow_weight_beta": 0.0,  # 0 = no flow normalisation (original score stays)
+    # F1 over-fetch / G3 granularity: 1.0 and chunk keep original recall.
+    "candidate_multiplier": 1.0,
+    "retrieval_granularity": "chunk",
+    # G5 / Phase 3: opt-in so existing indexes and queries are unchanged.
+    "entity_type_normalization": False,
+    "relation_temporal_filter": False,
+    "episode_provenance": False,
+    "entity_resolution": False,
+    "rag_retrieval_provenance": False,
 }
