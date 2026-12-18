@@ -88,9 +88,9 @@ async def get_lightrag(tenant: str | None = None) -> LightRAG:
     root = scoped_root(Path(SRC_DIR) / "rag", tenant)
     working_dir: str = (root / "store").resolve().as_posix()
 
-    # Resolve the backend before touching storage: an unconfigured embedder is
-    # a startup/configuration error, not a mid-ingest failure.
-    _get_embed_model()
+    # The embedder is resolved lazily by _embedding_func, so constructing the
+    # instance (and checking FTS wiring) stays hermetic. An unconfigured
+    # backend still fails fast on the first real embed call via _get_embed_model.
 
     # SNKV storage backends are native to the vendored LightRAG (registered
     # directly in ``kg/__init__.py``), so no runtime registration is needed.
