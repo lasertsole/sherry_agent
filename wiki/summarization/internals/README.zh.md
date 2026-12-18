@@ -28,7 +28,7 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 
 `_apply_compression`（compression.py:458；异步孪生 compression.py:471）按顺序执行：
 
-1. **捕获恢复上下文**（`_capture_recovery_context`，compression.py:777）：最后一条用户请求（≤ 800 字符）与文件操作棘轮 —— 从 `read`/`write` 族工具调用中提取路径（summary_generation.py:449），与上一轮的集合合并（读过的会记住，改过的文件绝不会被降级为只读）。
+1. **捕获恢复上下文**（`_capture_recovery_context`，compression.py:777）：只有文件操作棘轮 —— 从 `read`/`write` 族工具调用中提取路径（summary_generation.py:449），与上一轮的集合合并（读过的会记住，改过的文件绝不会被降级为只读）。
 2. **非 LLM 策略**（`_run_non_llm_strategies`，compression.py:715）：`修剪 → 定向截断 → 工具参数截断`（细节见 [截断轨道](#-截断轨道预算截断与-ttl-模块)）。这些是免费的 —— 不调模型。
 3. **是否用 LLM 的决策**：
 
@@ -52,7 +52,7 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 
 **压缩时记忆复盘**（`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`）：每次真正丢弃消息的压缩都派发记忆回顾（`_execute_memory_review`），交给它的正是那段被丢弃的消息，并以 **cache_warm** 方式运行——原文发在本轮用过的模型配置上，配上会话的系统提示词与工具面，使前缀切点直接命中前缀缓存（`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` 时改为折叠该段）。它以 fire-and-forget 方式在 BACKGROUND_REVIEW 车道上派发，绝不可能阻塞模型调用；评审锁被持有时压缩完全跳过派发（不排队）。技能评审不在此路径——它在计划完成时从 `PlanContinuationEnforcer.aafter_agent` fork（单发 `skill_review_fired` 标记保证每个完成周期只提取一次）。
 
-**切点选择**（`_determine_cutoff`，compression.py:671）：把历史切成回合，**从最新往回**累加、对照保留预算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`，compression.py:443）；放不下的整回合可以从中劈开。`_adjust_for_orphan_pairs`（compression.py:705）再把切点往回走，直到没有 `ToolMessage` 与它的 `AIMessage` 工具调用分离。除非最后一回合比例闸门触发（最后一条用户消息 ≥ token 总量的 `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`，在 wrap 入口的 `_plan_model_call` 中调用），切点绝不越过最后一条 `HumanMessage`。
+**切点选择**（`_determine_cutoff`，compression.py:671）：把历史切成回合，**从最新往回**累加、对照保留预算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`，compression.py:443）；放不下的整回合可以从中劈开。`_adjust_for_orphan_pairs`（compression.py:705）再把切点往回走，直到没有 `ToolMessage` 与它的 `AIMessage` 工具调用分离。除非最后一回合比例闸门触发（最后一条用户消息 ≥ token 总量的 `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`，在 wrap 入口的 `_plan_model_call` 中调用），切点绝不越过最后一条用户来源的 `HumanMessage`（`is_user_message`）。
 
 所有失败模式都是 fail-open：`_apply_compression` 抛异常只会记日志，原始请求原样继续 —— 坏掉的压缩从不弄坏回合。
 
@@ -154,7 +154,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 
 ## 🛡️ 防抖护栏矩阵与退化恢复
 
-状态存放在会话级 `state_register_mem` 的**十三个** `summarization_*` 键中（state_aliases.py:17–24）。`_reset_turn_state`（thrash.py:157）在每个回合开始时重置其中**十一个**；`summarization_last_user_question` 与 `summarization_cooldown_rounds` 被刻意**不**按回合重置。
+状态存放在会话级 `state_register_mem` 的**十四个** `summarization_*` 键中（state_keys.py:193–206）。`_reset_turn_state`（thrash.py:153）在每个回合开始时重置其中**十一个**；`summarization_cooldown_rounds`、`summarization_compact_requested` 与 `summarization_last_assistant_completed_at` 被刻意**不**按回合重置。
 
 | 护栏 | 键 | 阈值 | 效果 |
 | :---- | :-- | :-------- | :----- |

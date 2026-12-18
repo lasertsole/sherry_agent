@@ -28,7 +28,7 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 
 `_apply_compression`（compression.py:458; 非同期ツイン compression.py:471）は次の順で実行されます:
 
-1. **復帰コンテキストの捕捉**（`_capture_recovery_context`、compression.py:777）: 最後のユーザー要求（≤ 800 文字）とファイル操作ラチェット —— `read`/`write` 系ツール呼び出しからパスを抽出し（summary_generation.py:449）、前回分の集合とマージ（読んだものは記憶され、変更されたファイルが読み取り専用に格下げされることはない）。
+1. **復帰コンテキストの捕捉**（`_capture_recovery_context`、compression.py:777）: ファイル操作ラチェットのみ —— `read`/`write` 系ツール呼び出しからパスを抽出し（summary_generation.py:449）、前回分の集合とマージ（読んだものは記憶され、変更されたファイルが読み取り専用に格下げされることはない）。
 2. **非 LLM 戦略**（`_run_non_llm_strategies`、compression.py:715）: `プルーン → ターゲット切り詰め → ツール引数切り詰め`（詳細は [切り詰めトラック](#-切り詰めトラック予算切り詰めとttlモジュール)）。これらはタダです —— モデル呼び出しなし。
 3. **LLM を使うかの判定**:
 
@@ -52,7 +52,7 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 
 **圧縮時メモリレビュー**（`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`）: メッセージを実際に破棄する圧縮のたびにメモリレビュー（`_execute_memory_review`）がディスパッチされ、渡されるのはまさにその破棄スライス。**cache_warm** 方式で走ります——そのターンが使ったモデル構成に原文のまま、セッションのシステムプロンプトとツール面も添えて送るため、プレフィックス切断がそのままプレフィックスキャッシュ命中になります（`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` のときは折り畳み）。BACKGROUND_REVIEW レーン上で fire-and-forget でディスパッチされ、モデル呼び出しをブロックしません；レビューロックが保持されている間、圧縮はディスパッチを完全にスキップします（キューイングなし）。スキルレビューはこの経路にはありません——プラン完了時に `PlanContinuationEnforcer.aafter_agent` から fork します（単発の `skill_review_fired` フラグは完了サイクルごとに 1 回の抽出を保証）。
 
-**カットポイント選択**（`_determine_cutoff`、compression.py:671）: 履歴をターンに分割し、**最新から逆方向**に歩きながら保持予算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`、compression.py:443）に照らして累積します; 丸ごと入らないターンはターン途中で割られることがあります。`_adjust_for_orphan_pairs`（compression.py:705）がカットポイントを逆に歩き、`ToolMessage` が `AIMessage` のツール呼び出しから分離する状態がなくなるまで調整します。最終ターン比率ゲートが発火しない限り（最後のユーザーターン ≥ 全トークンの `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`、wrap 入口の `_plan_model_call` で呼び出し）、カットポイントが最後の `HumanMessage` を超えることはありません。
+**カットポイント選択**（`_determine_cutoff`、compression.py:671）: 履歴をターンに分割し、**最新から逆方向**に歩きながら保持予算 `clamp(window × 0.25, 2 000, 15 000)`（`_calculate_preserve_budget`、compression.py:443）に照らして累積します; 丸ごと入らないターンはターン途中で割られることがあります。`_adjust_for_orphan_pairs`（compression.py:705）がカットポイントを逆に歩き、`ToolMessage` が `AIMessage` のツール呼び出しから分離する状態がなくなるまで調整します。最終ターン比率ゲートが発火しない限り（最後のユーザーターン ≥ 全トークンの `LAST_TURN_RATIO_THRESHOLD (0.5)` —— `_check_last_turn_ratio`、wrap 入口の `_plan_model_call` で呼び出し）、カットポイントが最後のユーザー由来 `HumanMessage`（`is_user_message`）を超えることはありません。
 
 すべての失敗モードは fail-open です: `_apply_compression` が例外を投げてもログに記録されるだけで、元のリクエストがそのまま進行します —— 壊れた圧縮がターンを壊すことはありません。
 
@@ -154,7 +154,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 
 ## 🛡️ スラッシング防止マトリクスと劣化リカバリ
 
-状態はセッションスコープの `state_register_mem` の **13 個**の `summarization_*` キー（state_aliases.py:17–24）にあります。`_reset_turn_state`（thrash.py:157）はターン開始時にそのうち **11 個**をリセットします; `summarization_last_user_question`、`summarization_cooldown_rounds` は意図的にターンごとにはリセットされ**ません**。
+状態はセッションスコープの `state_register_mem` の **14 個**の `summarization_*` キー（state_keys.py:193–206）にあります。`_reset_turn_state`（thrash.py:153）はターン開始時にそのうち **11 個**をリセットします; `summarization_cooldown_rounds`、`summarization_compact_requested`、`summarization_last_assistant_completed_at` は意図的にターンごとにはリセットされ**ません**。
 
 | ガード | キー | 閾値 | 効果 |
 | :---- | :-- | :-------- | :----- |

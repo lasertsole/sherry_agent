@@ -28,7 +28,7 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 
 `_apply_compression`(compression.py:458; 비동기 쌍둥이 compression.py:471)은 다음 순서로 실행됩니다:
 
-1. **복구 컨텍스트 캡처**(`_capture_recovery_context`, compression.py:777): 마지막 사용자 요청(≤ 800자)과 파일 작업 래칫 — `read`/`write` 계열 도구 호출에서 경로를 추출하고(summary_generation.py:449), 이전 라운드의 집합과 병합(읽은 것은 기억되고, 수정된 파일이 읽기 전용으로 강등되는 일은 없음).
+1. **복구 컨텍스트 캡처**(`_capture_recovery_context`, compression.py:777): 파일 작업 래칫만 — `read`/`write` 계열 도구 호출에서 경로를 추출하고(summary_generation.py:449), 이전 라운드의 집합과 병합(읽은 것은 기억되고, 수정된 파일이 읽기 전용으로 강등되는 일은 없음).
 2. **비 LLM 전략**(`_run_non_llm_strategies`, compression.py:715): `프루닝 → 타깃 트렁케이트 → 도구 인자 트렁케이트`(상세는 [트렁케이트 트랙](#-트렁케이트-트랙-예산-트렁케이션과-ttl-모듈)). 이것들은 공짜입니다 — 모델 호출 없음.
 3. **LLM 사용 여부 결정**:
 
@@ -52,7 +52,7 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 
 **압축 시점 메모리 리뷰**(`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`): 메시지를 실제로 버리는 압축마다 메모리 리뷰(`_execute_memory_review`)가 디스패치되며, 넘겨받는 것은 바로 그 버려질 슬라이스입니다. **cache_warm** 방식으로 실행됩니다——해당 턴이 사용한 모델 구성에 원문 그대로, 세션의 시스템 프롬프트와 도구 면을 갖춰 보내므로 프리픽스 절단이 그대로 프리픽스 캐시 적중이 됩니다(`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"`면 접음). BACKGROUND_REVIEW 레인에서 fire-and-forget으로 디스패치되어 모델 호출을 막지 않습니다; 리뷰 락이 잡혀 있는 동안 압축은 디스패치를 완전히 건너뜁니다(큐잉 없음). 스킬 리뷰는 이 경로에 없습니다——플랜 완료 시 `PlanContinuationEnforcer.aafter_agent`에서 fork합니다(단발 `skill_review_fired` 플래그는 완료 사이클당 1회 추출을 보장).
 
-**절단점 선택**(`_determine_cutoff`, compression.py:671): 히스토리를 턴으로 쪼개고, **최신에서 거꾸로** 걸으며 보존 예산 `clamp(window × 0.25, 2 000, 15 000)`(`_calculate_preserve_budget`, compression.py:443)에 맞춰 누적합니다; 통째로 안 들어가는 턴은 턴 중간에서 쪼개질 수 있습니다. `_adjust_for_orphan_pairs`(compression.py:705)가 절단점을 거꾸로 걸어 `ToolMessage`가 `AIMessage` 도구 호출과 떨어지는 경우가 없도록 합니다. 마지막 턴 비율 게이트가 발동하지 않는 한(마지막 사용자 턴 ≥ 전체 토큰의 `LAST_TURN_RATIO_THRESHOLD (0.5)` — `_check_last_turn_ratio`, wrap 진입의 `_plan_model_call`에서 호출), 절단점은 마지막 `HumanMessage`를 넘지 않습니다.
+**절단점 선택**(`_determine_cutoff`, compression.py:671): 히스토리를 턴으로 쪼개고, **최신에서 거꾸로** 걸으며 보존 예산 `clamp(window × 0.25, 2 000, 15 000)`(`_calculate_preserve_budget`, compression.py:443)에 맞춰 누적합니다; 통째로 안 들어가는 턴은 턴 중간에서 쪼개질 수 있습니다. `_adjust_for_orphan_pairs`(compression.py:705)가 절단점을 거꾸로 걸어 `ToolMessage`가 `AIMessage` 도구 호출과 떨어지는 경우가 없도록 합니다. 마지막 턴 비율 게이트가 발동하지 않는 한(마지막 사용자 턴 ≥ 전체 토큰의 `LAST_TURN_RATIO_THRESHOLD (0.5)` — `_check_last_turn_ratio`, wrap 진입의 `_plan_model_call`에서 호출), 절단점은 마지막 사용자 유래 `HumanMessage`(`is_user_message`)를 넘지 않습니다.
 
 모든 실패 모드는 fail-open입니다: `_apply_compression`이 예외를 던지면 로그만 남기고 원본 요청이 그대로 진행됩니다 — 깨진 압축이 턴을 망치는 일은 없습니다.
 
@@ -154,7 +154,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 
 ## 🛡️ 안티-스래싱 가드 매트릭스와 성능 저하 복구
 
-상태는 세션 범위 `state_register_mem`의 **열세 개** `summarization_*` 키(state_aliases.py:17–24)에 살습니다. `_reset_turn_state`(thrash.py:157)는 매 턴 시작 시 그중 **열한 개**를 리셋합니다; `summarization_last_user_question`, `summarization_cooldown_rounds`는 의도적으로 턴마다 리셋되지 **않습니다**.
+상태는 세션 범위 `state_register_mem`의 **열네 개** `summarization_*` 키(state_keys.py:193–206)에 살습니다. `_reset_turn_state`(thrash.py:153)는 매 턴 시작 시 그중 **열한 개**를 리셋합니다; `summarization_cooldown_rounds`, `summarization_compact_requested`, `summarization_last_assistant_completed_at`는 의도적으로 턴마다 리셋되지 **않습니다**.
 
 | 가드 | 키 | 임계값 | 효과 |
 | :---- | :-- | :-------- | :----- |

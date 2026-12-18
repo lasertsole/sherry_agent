@@ -369,7 +369,7 @@ class TestActivePlanNotesChain:
 class TestLatestRequestVerbatimAndEviction:
     """Verbatim latest request + the eviction pointer contract."""
 
-    _LONG = "REQ-" + ("x" * 1400)  # > LATEST_USER_REQUEST_MAX_CHARS (800)
+    _LONG = "REQ-" + ("x" * 1400)  # long enough to prove verbatim retention
 
     def test_evicted_latest_request_is_verbatim_with_pointer(self, sid, monkeypatch):
         monkeypatch.setattr(summarization_module, "resolve_active_plan", lambda _sid: None)

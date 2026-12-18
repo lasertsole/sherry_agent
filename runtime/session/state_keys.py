@@ -190,7 +190,6 @@ class StateKey(StrEnum):
     OUTPUT_REPETITION_REASONING_HISTORY = "output_repetition_reasoning_history"
     OUTPUT_REPETITION_REASONING_WARNED = "output_repetition_reasoning_warned"
 
-    SUMMARIZATION_LAST_USER_QUESTION = "summarization_last_user_question"
     SUMMARIZATION_DEGRADATION_NO_TEXT = "summarization_degradation_no_text"
     SUMMARIZATION_RECOVERY_ATTEMPTS = "summarization_recovery_attempts"
     SUMMARIZATION_PREVIOUS_FILE_OPS = "summarization_previous_file_ops"

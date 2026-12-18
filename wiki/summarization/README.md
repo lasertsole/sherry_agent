@@ -175,7 +175,6 @@ All thresholds live in `config/features/agent_side/summarization.py` (SUMMARIZAT
 | `COMPLETED_MAX_ITEMS` / `KEY_DECISIONS_MAX_ITEMS` / `CRITICAL_CONTEXT_MAX_ITEMS` ◆ | `5` / `5` / `3` | FIFO section caps |
 | `ACTIVE_PLAN_NOTES_MAX_ITEMS` / `EVICTED_REFS_MAX_ITEMS` ◆ | `20` / `20` | document array caps (plan notes / eviction pointers) |
 | `FILE_OPS_LIST_MAX_CHARS` ◆ | `900` | file-ops ratchet list cap |
-| `LATEST_USER_REQUEST_MAX_CHARS` ◆ | `800` | recovery-context request cap |
 | `CHARS_PER_TOKEN` / `CHARS_PER_TOKEN_CJK` (estimator) | `4` / `2` | deterministic token estimate divisors (non-CJK / CJK); defined in `config/features/agent_side/token_estimation.py` |
 | `TOKENS_PER_IMAGE_BLOCK` / `TOKENS_PER_AUDIO_BLOCK` / `TOKENS_PER_VIDEO_BLOCK` / `TOKENS_PER_UNKNOWN_BLOCK` (estimator) | `85` / `256` / `1024` / `85` | fixed per-block costs for a multimodal content list — base64 is never counted as text; defined in `config/features/agent_side/token_estimation.py` |
 | `PRUNE_TTL_SECONDS` | `300` | TTL-expiry horizon — consumed only by the TTL trio (test-only today) |

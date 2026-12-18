@@ -39,7 +39,6 @@ COMPLETED_MAX_ITEMS = SUMMARIZATION["completed_max_items"]
 KEY_DECISIONS_MAX_ITEMS = SUMMARIZATION["key_decisions_max_items"]
 CRITICAL_CONTEXT_MAX_ITEMS = SUMMARIZATION["critical_context_max_items"]
 FILE_OPS_LIST_MAX_CHARS = SUMMARIZATION["file_ops_list_max_chars"]
-LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
 MAX_OVERFLOW_RETRIES = SUMMARIZATION["max_overflow_retries"]
 MAX_COMPRESS_ATTEMPTS_PER_TURN = SUMMARIZATION["max_compress_attempts_per_turn"]
 COMPACTION_COOLDOWN_ROUNDS = SUMMARIZATION["compaction_cooldown_rounds"]
@@ -76,7 +75,6 @@ CONTRACT_NAMES = [
     "KEY_DECISIONS_MAX_ITEMS",
     "CRITICAL_CONTEXT_MAX_ITEMS",
     "FILE_OPS_LIST_MAX_CHARS",
-    "LATEST_USER_REQUEST_MAX_CHARS",
     "MAX_OVERFLOW_RETRIES",
     "MAX_COMPRESS_ATTEMPTS_PER_TURN",
     "COMPACTION_COOLDOWN_ROUNDS",
@@ -222,12 +220,6 @@ class TestFileOperationsRatchet:
         assert isinstance(FILE_OPS_LIST_MAX_CHARS, int)
 
 
-class TestLatestUserRequest:
-    def test_latest_user_request_max_chars(self):
-        assert LATEST_USER_REQUEST_MAX_CHARS == 800
-        assert isinstance(LATEST_USER_REQUEST_MAX_CHARS, int)
-
-
 class TestContextCompressionMultiTriggerDualTrack:
     def test_max_overflow_retries(self):
         assert MAX_OVERFLOW_RETRIES == 3
@@ -264,7 +256,7 @@ class TestContract:
         assert missing == [], f"missing contract constants: {missing}"
 
     def test_contract_name_count(self):
-        assert len(CONTRACT_NAMES) == 35
+        assert len(CONTRACT_NAMES) == 34
 
 
 class TestPreservedConstants:

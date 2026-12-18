@@ -57,7 +57,6 @@ class SummarizationConfig(TypedDict):
     active_plan_notes_max_items: int
     evicted_refs_max_items: int
     file_ops_list_max_chars: int
-    latest_user_request_max_chars: int
     max_overflow_retries: int
     max_compress_attempts_per_turn: int
     compaction_cooldown_rounds: int
@@ -116,7 +115,6 @@ SUMMARIZATION: SummarizationConfig = {
     "active_plan_notes_max_items": 20,
     "evicted_refs_max_items": 20,
     "file_ops_list_max_chars": 900,
-    "latest_user_request_max_chars": 800,
     "max_overflow_retries": 3,
     "max_compress_attempts_per_turn": 3,
     "compaction_cooldown_rounds": 3,

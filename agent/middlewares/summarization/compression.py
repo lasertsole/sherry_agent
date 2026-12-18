@@ -29,6 +29,7 @@ from langgraph.typing import ContextT
 from loguru import logger
 
 from config.features import SUMMARIZATION
+from pub.func.message.classify import is_user_message
 from pub.func.message.target_truncation import target_truncate_tool_outputs
 from pub.func.message.token_truncation import truncate_by_tokens
 from pub.func.message.tool_args_truncate import truncate_tool_args
@@ -41,7 +42,6 @@ from .media_offload import offload_inline_media
 from .microcompact import maybe_local_microcompact
 from .state_aliases import (
     _LAST_ASSISTANT_COMPLETED_KEY,
-    _LAST_USER_QUESTION_KEY,
     _PREVIOUS_FILE_OPS_KEY,
     _SKIP_LLM_KEY,
 )
@@ -275,7 +275,6 @@ MAX_TOOL_OUTPUT_TOKENS = SUMMARIZATION["max_tool_output_tokens"]
 MIN_ARGS_CHARS_TO_TRUNCATE = SUMMARIZATION["min_args_chars_to_truncate"]
 MAX_TOOL_ARGS_CHARS = SUMMARIZATION["max_tool_args_chars"]
 PROTECTED_TOOLS = SUMMARIZATION["protected_tools"]
-LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
 
 
 def _invalidate_compressed_read_licenses(
@@ -558,7 +557,6 @@ class CompressionMixin:
         self._record_compression(session_id, original_messages, final_messages, strategy_used)
         self._compaction_just_happened = True
         self._compress_last_turn = False
-        state_register_mem.set_state(session_id, _LAST_USER_QUESTION_KEY, "")
 
         system_prompt: str | None = None
         if self._need_update_system_prompt:
@@ -662,7 +660,6 @@ class CompressionMixin:
         )
         self._compaction_just_happened = True
         self._compress_last_turn = False
-        state_register_mem.set_state(session_id, _LAST_USER_QUESTION_KEY, "")
 
         system_prompt: str | None = None
         if self._need_update_system_prompt:
@@ -704,11 +701,7 @@ class CompressionMixin:
 
         if not self._compress_last_turn:
             last_user_idx = next(
-                (
-                    i
-                    for i in range(len(messages) - 1, -1, -1)
-                    if isinstance(messages[i], HumanMessage)
-                ),
+                (i for i in range(len(messages) - 1, -1, -1) if is_user_message(messages[i])),
                 None,
             )
             if last_user_idx is not None and cutoff > last_user_idx:
@@ -792,17 +785,11 @@ class CompressionMixin:
         return self._truncator.aggressive_truncate(messages)
 
     def _capture_recovery_context(self, messages: list[AnyMessage], session_id: str) -> dict:
-        last_human = next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
-        user_intent = ""
-        if last_human and isinstance(last_human.content, str):
-            user_intent = last_human.content[:LATEST_USER_REQUEST_MAX_CHARS]
-
         file_ops = _extract_file_operations(messages)
         previous_file_ops = state_register_mem.get_state(session_id, _PREVIOUS_FILE_OPS_KEY, None)
         state_register_mem.set_state(session_id, _PREVIOUS_FILE_OPS_KEY, file_ops)
 
         return {
-            "user_intent": user_intent,
             "file_ops": file_ops,
             "previous_file_ops": previous_file_ops,
         }

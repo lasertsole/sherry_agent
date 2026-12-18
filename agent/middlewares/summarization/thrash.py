@@ -22,7 +22,6 @@ from .state_aliases import (
     _DEGRADATION_NO_TEXT_KEY,
     _FORCE_RECOVERY_KEY,
     _LAST_STRATEGY_KEY,
-    _LAST_USER_QUESTION_KEY,
     _OVERFLOW_RETRIES_KEY,
     _PREVIOUS_FILE_OPS_KEY,
     _RECOVERY_ATTEMPTS_KEY,
@@ -73,18 +72,6 @@ class ThrashMixin:
         ratio = last_turn_tokens / total_tokens
         compress = ratio >= LAST_TURN_RATIO_THRESHOLD
         self._compress_last_turn = compress
-        if compress:
-            last_user_msg = next(
-                (m for m in reversed(messages) if isinstance(m, HumanMessage)), None
-            )
-            question = (
-                last_user_msg.content
-                if last_user_msg and isinstance(last_user_msg.content, str)
-                else ""
-            )
-            state_register_mem.set_state(session_id, _LAST_USER_QUESTION_KEY, question)
-        else:
-            state_register_mem.set_state(session_id, _LAST_USER_QUESTION_KEY, "")
         logger.debug(
             "Compaction: last-turn ratio={:.1f}%, compress_last_turn={}, session={}",
             ratio * 100,

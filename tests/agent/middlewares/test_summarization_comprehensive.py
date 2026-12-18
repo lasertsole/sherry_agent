@@ -23,7 +23,6 @@ from runtime import state_register_mem
 COMPLETED_MAX_ITEMS = SUMMARIZATION["completed_max_items"]
 FILE_OPS_LIST_MAX_CHARS = SUMMARIZATION["file_ops_list_max_chars"]
 KEY_DECISIONS_MAX_ITEMS = SUMMARIZATION["key_decisions_max_items"]
-LATEST_USER_REQUEST_MAX_CHARS = SUMMARIZATION["latest_user_request_max_chars"]
 CRITICAL_CONTEXT_MAX_ITEMS = SUMMARIZATION["critical_context_max_items"]
 SUMMARY_TOTAL_MAX_CHARS = 16_000  # legacy char cap for assertion headroom; no longer a config key
 
@@ -556,7 +555,7 @@ class TestSummarizationCore:
         # last HumanMessage index (0) — the last turn is never cut open.
         mw = make_middleware(main_llm_context_window=8000)
         msgs = [
-            HumanMessage(content="x" * 8000),  # est 2000
+            HumanMessage(content="x" * 8000, metadata={"origin": "user"}),  # est 2000
             AIMessage(content="y" * 8000),  # est 2000
         ]
         assert mw._determine_cutoff(msgs) == 0
@@ -1114,28 +1113,29 @@ class TestSummarizationCompression:
     # ---- recovery context ------------------------------------------------------
 
     def test_capture_recovery_context_returns_error(self, sid):
-        # §9.7 WINS (intent conflict): _capture_recovery_context(messages,
-        # session_id) captures NO error field — it returns a dict
-        # {user_intent, file_ops, previous_file_ops}.
+        # _capture_recovery_context(messages, session_id) returns the
+        # file-operations ratchet only: {file_ops, previous_file_ops}.
         mw = make_middleware()
         msgs = [
-            HumanMessage(content="q"),
+            HumanMessage(content="q", metadata={"origin": "user"}),
             _ai_with_call("t8-rc-1", "search", {"q": "x"}),
             _tool("boom", "t8-rc-1", status="error"),
         ]
         ctx = mw._capture_recovery_context(msgs, sid)
         assert isinstance(ctx, dict)
-        assert ctx["user_intent"] == "q"
+        assert set(ctx) == {"file_ops", "previous_file_ops"}
         assert ctx["file_ops"] == {"read_files": [], "modified_files": []}
         assert "previous_file_ops" in ctx
 
     def test_capture_recovery_context_no_error_none(self, sid):
-        # §9.7 WINS: user_intent is the last Human text; file_ops is a dict
-        # with empty lists when no file tools ran.
+        # file_ops is a dict with empty lists when no file tools ran.
         mw = make_middleware()
-        msgs = [HumanMessage(content="q"), AIMessage(content="ok")]
+        msgs = [
+            HumanMessage(content="q", metadata={"origin": "user"}),
+            AIMessage(content="ok"),
+        ]
         ctx = mw._capture_recovery_context(msgs, sid)
-        assert ctx["user_intent"] == "q"
+        assert set(ctx) == {"file_ops", "previous_file_ops"}
         assert ctx["file_ops"] == {"read_files": [], "modified_files": []}
 
     def test_inject_recovery_context_creates_human_message(self, sid):
@@ -1149,7 +1149,6 @@ class TestSummarizationCompression:
             _summary_ai("checkpoint body\n</summary>"),
         ]
         ctx = {
-            "user_intent": "G",
             "file_ops": {"read_files": [], "modified_files": ["/a.py"]},
             "previous_file_ops": None,
         }
@@ -1367,7 +1366,8 @@ class TestSummarizationFallback:
         build = mget("_build_static_fallback_summary")
         text = build([HumanMessage(content="G" * 5000, metadata={"origin": "user"})])
         assert "G" * 5000 not in text
-        assert "G" * (LATEST_USER_REQUEST_MAX_CHARS + 1) not in text
+        # The fallback truncates each real user request to 500 chars.
+        assert "G" * 501 not in text
 
     # ---- file operations extraction ----
 

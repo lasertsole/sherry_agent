@@ -28,7 +28,7 @@ The TTL registry itself (`record_first_seen` / `select_expired` / `truncate_expi
 
 `_apply_compression` (compression.py:458; async twin compression.py:471) runs, in order:
 
-1. **Capture recovery context** (`_capture_recovery_context`, compression.py:777): the last user request (≤ 800 chars) and the file-operations ratchet — paths extracted from `read`/`write`-family tool calls (summary_generation.py:449), merged with the previous round's set (reads are remembered, modified files are never downgraded to read-only).
+1. **Capture recovery context** (`_capture_recovery_context`, compression.py:777): the file-operations ratchet only — paths extracted from `read`/`write`-family tool calls (summary_generation.py:449), merged with the previous round's set (reads are remembered, modified files are never downgraded to read-only).
 2. **Non-LLM strategies** (`_run_non_llm_strategies`, compression.py:715): `prune → target truncate → tool-args truncate` (details in the [truncate track](#-the-truncate-track-budget-truncation--the-ttl-module)). These are free — no model call.
 3. **LLM-or-not decision**:
 
@@ -52,7 +52,7 @@ Message persistence runs outside the compression path: human/AI messages are flu
 
 **Compression-time memory review** (`agent/middlewares/summarization/background_reviews.py::schedule_memory_review`): the memory review (`_execute_memory_review`) is dispatched on every compression that discards messages, handed exactly that discarded slice and run CACHE-WARM — verbatim on the model configuration the turn used, with the session's system prompt and tool face, so the prefix cut makes the request a prefix-cache hit (`BACKGROUND_REVIEW_CONFIG["memory_review_mode"] = "digest"` folds the slice instead). It dispatches fire-and-forget under the BACKGROUND_REVIEW lane, so it can never block the model call; while a review lock is held the compression skips dispatch entirely (nothing is queued). Skill review is NOT on this path — it forks from `PlanContinuationEnforcer.aafter_agent` on plan completion (the single-fire `skill_review_fired` flag allows one extraction per completion cycle).
 
-**Cutoff selection** (`_determine_cutoff`, compression.py:671): split the history into turns, walk **from the newest backwards** accumulating against the preserve budget `clamp(window × 0.25, 2 000, 15 000)` (`_calculate_preserve_budget`, compression.py:443); a turn that does not fully fit is split mid-turn. `_adjust_for_orphan_pairs` (compression.py:705) then walks the cutoff backwards until no `ToolMessage` is separated from its `AIMessage` tool-call. Unless the last-turn ratio gate fires (last user turn ≥ `LAST_TURN_RATIO_THRESHOLD (0.5)` of tokens — `_check_last_turn_ratio`, called at wrap entry inside `_plan_model_call`), the cutoff never crosses the last `HumanMessage`.
+**Cutoff selection** (`_determine_cutoff`, compression.py:671): split the history into turns, walk **from the newest backwards** accumulating against the preserve budget `clamp(window × 0.25, 2 000, 15 000)` (`_calculate_preserve_budget`, compression.py:443); a turn that does not fully fit is split mid-turn. `_adjust_for_orphan_pairs` (compression.py:705) then walks the cutoff backwards until no `ToolMessage` is separated from its `AIMessage` tool-call. Unless the last-turn ratio gate fires (last user turn ≥ `LAST_TURN_RATIO_THRESHOLD (0.5)` of tokens — `_check_last_turn_ratio`, called at wrap entry inside `_plan_model_call`), the cutoff never crosses the last user-origin `HumanMessage` (`is_user_message`).
 
 Every failure mode is fail-open: if `_apply_compression` raises, the exception is logged and the original request proceeds unchanged — a broken compaction never breaks the turn.
 
@@ -154,7 +154,7 @@ Respond ONLY to the latest user message that appears AFTER this summary.
 
 ## 🛡️ Anti-Thrash Guard Matrix & Degradation Recovery
 
-State lives in session-scoped `state_register_mem` under **thirteen** `summarization_*` keys (state_aliases.py:17–24). `_reset_turn_state` (thrash.py:157) resets **eleven** of them at every turn start; `summarization_last_user_question` and `summarization_cooldown_rounds` are deliberately **not** reset per turn.
+State lives in session-scoped `state_register_mem` under **fourteen** `summarization_*` keys (state_keys.py:193–206). `_reset_turn_state` (thrash.py:153) resets **eleven** of them at every turn start; `summarization_cooldown_rounds`, `summarization_compact_requested` and `summarization_last_assistant_completed_at` are deliberately **not** reset per turn.
 
 | Guard | Key | Threshold | Effect |
 | :---- | :-- | :-------- | :----- |
