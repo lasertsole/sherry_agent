@@ -427,7 +427,7 @@ def _latest_human_eviction_ref(messages: Sequence[AnyMessage]) -> str:
     return ""
 
 
-def _extract_verbatim_user_messages(messages: Sequence[AnyMessage]) -> list[str]:
+def _extract_verbatim_user_messages(messages: Sequence[BaseMessage]) -> list[str]:
     """Real user messages from the compacted region, newest first.
 
     Code-owned, not model-generated: reminders, summary artifacts and every
