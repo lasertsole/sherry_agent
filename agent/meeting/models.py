@@ -1,4 +1,4 @@
-"""Meeting-mode data models (spike, plan §2.3–2.6)."""
+"""Meeting-mode data models."""
 
 from __future__ import annotations
 

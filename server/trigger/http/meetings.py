@@ -1,4 +1,4 @@
-"""Meeting CRUD routes (spike, plan §7 minus the WS stream and attachments).
+"""Meeting CRUD routes.
 
 POST /meetings                      create a meeting (topic + seated experts)
 GET  /meetings                      list the meetings
@@ -7,9 +7,9 @@ DELETE /meetings?id=…               cancel a meeting (in_progress/waiting only
 GET  /meetings/messages?id=…        the appended utterances
 POST /meetings/run                  run the discussion loop to convergence
 
-The run route executes the whole loop inline (spike): the real deployment moves
-it to a background task + the meeting WS stream (phase 5). The expert registry
-seats participants by name; unknown expert names fail the create.
+The run route executes the loop inline; the meeting WS stream carries live
+frames. The expert registry seats participants by name; unknown expert names
+fail the create.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ async def cancel_meeting_handler(request):
 
 @app.post("/meetings/run")
 async def run_meeting_handler(request):
-    """Run one meeting's discussion loop to convergence (spike: inline)."""
+    """Run one meeting's discussion loop to convergence."""
     from agent.meeting.flow import run_meeting
     from agent.meeting.models import MeetingParticipant
     from agent.meeting.persistence import get_meeting_store

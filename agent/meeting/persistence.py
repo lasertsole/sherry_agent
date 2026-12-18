@@ -1,8 +1,8 @@
-"""Meeting persistence (spike): meetings + messages on the shared registry DB.
+"""Meeting persistence: meetings + messages on the shared registry DB.
 
-Option (A) from the plan §3.1: registry.db gains its own tables through the
-:class:`BaseSQLiteRepository` skeleton, exactly like the todolist / taskflow /
-subagent registries — one connection lifecycle, no second DB file.
+registry.db gains its own tables through the :class:`BaseSQLiteRepository`
+skeleton, exactly like the todolist / taskflow / subagent registries: one
+connection lifecycle, no second DB file.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ _STATUS = {"in_progress": 0, "waiting_user": 1, "ended": 2, "cancelled": 3}
 
 
 class MeetingStore(BaseSQLiteRepository):
-    """Meetings + messages CRUD over registry.db (async path only, spike)."""
+    """Meetings + messages CRUD over registry.db (async path only)."""
 
     wal_label = "meeting store"
 

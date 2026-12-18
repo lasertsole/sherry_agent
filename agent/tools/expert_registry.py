@@ -4,12 +4,13 @@ Expert-panel mode (Mode 2) dispatches work to experts; meeting mode seats them
 as participants. Both reference experts by NAME, and one definition is stored
 once at ``EXPERTS_DIR/<name>.json`` so several teams/meetings can reuse it.
 
-A definition is intentionally small for the spike: identity, the persona that
-the child system prompt (panel) or the discussion call (meeting) carries, and
-the spawn contract overrides a TaskFlow step or a meeting seat may apply.
+A definition is intentionally small: identity, the persona that the child
+system prompt (panel) or the discussion call (meeting) carries, and the spawn
+contract overrides a TaskFlow step or a meeting seat may apply.
 
-Spike scope (both plans' phase 1): JSON files, load/list/save/validate. The
-CRUD API and the management UI are later phases — tests write the JSON directly.
+Persistence uses JSON files at ``EXPERTS_DIR/<name>.json`` with load/list/save/
+validate helpers. CRUD is provided by ``server/trigger/http/experts.py``
+(GET/POST/PUT/DELETE /experts); a management UI is still pending.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""The meeting discussion loop (spike, plan phase 1 MVP).
+"""The meeting discussion loop; server REST and WS routes are wired.
 
 One call runs the whole meeting against INJECTED selector / participant seams:
 
@@ -242,8 +242,8 @@ async def _run_meeting_impl(
             "summary": summary,
             "taskflow_plan": {
                 "description": f"Plan from the meeting on '{topic}'",
-                # phase 4 turns this into real steps; the spike carries the
-                # selector's phases as the dependency sketch.
+                # the loop carries the selector's phases as the dependency
+                # sketch; execution materializes them as TaskFlow steps.
                 "phases": [p.model_dump() for p in (decision.execution_plan if decision else [])],
             },
         },
@@ -390,8 +390,8 @@ async def _run_meeting_with_interrupts_impl(
     applied through :func:`apply_interruption`. A rollback verdict marks the
     affected plan phases ``needs_rediscussion`` and the selector sees the
     updated plan on the next round. ``end_request`` stops the loop early and
-    forces the host summary. The spike's :func:`run_meeting` stays untouched
-    for callers that do not drive interrupts.
+    forces the host summary. :func:`run_meeting` stays untouched for callers
+    that do not drive interrupts.
     """
     if selector is None:
         selector = make_selector()

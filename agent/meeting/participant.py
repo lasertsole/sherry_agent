@@ -1,11 +1,8 @@
-"""A participant's statement (spike degradation, plan §15 kill criteria).
+"""A participant's statement.
 
-The plan's primary mechanism (§13.1) swaps the main agent session's
-``StateKey.SYSTEM_PROMPT`` per participant turn. The spike uses the ALLOWED
-degradation instead: one LLM call per statement with the participant persona +
-the shared discussion history. It verifies the discussion loop, the message
-model and the persistence without touching the live session registers; the
-persona-swap model is validated after the loop itself proves value.
+Each turn is one LLM call with the participant persona plus the shared
+discussion history. It avoids swapping the live session registers while the
+meeting loop runs; the persona-swap model remains a later option.
 """
 
 from __future__ import annotations

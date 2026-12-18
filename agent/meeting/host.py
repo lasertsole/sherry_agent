@@ -67,7 +67,7 @@ def phase_allows_speaker(phase_id: str | None, agent_id: str, plan: list[Meeting
 
     During a non-dispatching stage the host speaks directly, so the gate is not
     consulted. During dispatching, a phase with an empty allow-list means
-    "unrestricted" (backwards-compatible with the spike's selector verdicts);
+    "unrestricted" (backwards-compatible with legacy selector verdicts);
     otherwise the selected speaker must be in the phase's allow-list.
     """
     if not phase_id:

@@ -1,4 +1,4 @@
-"""The meeting selector: one structured verdict per turn (spike, plan §13.2).
+"""The meeting selector: one structured verdict per turn.
 
 The selector is a TOOL-LESS auxiliary call that reads the discussion history
 and answers :class:`MeetingTurnDecision` — who speaks next and why, ordered by

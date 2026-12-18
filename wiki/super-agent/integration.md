@@ -5,6 +5,20 @@ Sherry never imports the super agent. Everything crosses one of two narrow
 seams: HTTP loopback routes on the Sherry side, and MCP tools on the
 super-agent side.
 
+## Current status and entry points
+
+The super agent is dormant by default: `superagent.enabled` is false and no
+server supervisor starts the side process. The Sherry-to-superagent event hook
+is not wired, so the loopback routes below are callable but nothing pushes
+Sherry events to them automatically.
+
+- superagent: manual side process; HTTP `/internal/superagent/*` and MCP tools
+  are its two seams.
+- meeting: server-only REST `/meetings` plus WS `/meetings/ws`; there is no LLM
+  tool entry point.
+- expert team: configuration plus TaskFlow `expert:<name>` bindings;
+  multi-expert discussion belongs to meeting mode.
+
 ## Loopback routes
 
 Sherry exposes `/internal/superagent/*` from `server/trigger/http/superagent.py`:

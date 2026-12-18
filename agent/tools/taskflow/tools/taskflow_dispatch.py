@@ -204,7 +204,7 @@ async def _taskflow_dispatch_locked(
     def _resolve_expert(step: dict) -> None:
         """Merge a named expert's registry config into the step (in place).
 
-        Expert-panel spike: a step carrying ``expert: <name>`` loads the
+        Expert-panel binding: a step carrying ``expert: <name>`` loads the
         definition at dispatch time and applies the spawn overrides the step did
         NOT set itself (step-level values win). The persona and the skill
         whitelist ride step_spawn_kwargs → dispatch_child → SpawnRequest; the
