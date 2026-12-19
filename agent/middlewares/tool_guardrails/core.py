@@ -87,8 +87,11 @@ class _ToolCallRecord:
     args_hash: str
     is_error: bool
     result_hash: str | None = None
-    # True when this idempotent call returned a result some earlier call of the
-    # same tool already produced (no progress); a changed result is progress.
+    #: Output hash for every successful result (also non-idempotent tools) so
+    #: ping-pong stagnation can see repeating non-idempotent outputs.
+    output_hash: str | None = None
+    # True when this call returned a result some earlier call of the same tool
+    # already produced (no progress); a changed result is progress.
     is_stagnant: bool = False
 
 
@@ -312,7 +315,11 @@ class NoProgressDetector:
 
 
 class PingPongDetector:
-    """Two consecutive no-progress calls in either direction."""
+    """Two consecutive no-progress calls in either direction.
+
+    Stagnation is tracked by output hash for both idempotent and non-idempotent
+    tools, so a terminal A->B->C cycle whose outputs repeat still counts.
+    """
 
     name = "ping_pong"
 
@@ -907,9 +914,9 @@ class ToolGuardrails(AgentMiddleware):
             self._clear_block_accumulators(gs)
 
         is_stagnant = False
-        if is_idempotent and result_hash is not None:
+        if output_hash is not None:
             for rec in reversed(gs.records):
-                if rec.name == tool_name and rec.result_hash == result_hash:
+                if rec.name == tool_name and rec.output_hash == output_hash:
                     is_stagnant = True
                     break
 
@@ -919,6 +926,7 @@ class ToolGuardrails(AgentMiddleware):
                 args_hash=args_digest,
                 is_error=is_error,
                 result_hash=result_hash,
+                output_hash=output_hash,
                 is_stagnant=is_stagnant,
             )
         )

@@ -1125,3 +1125,30 @@ def test_guardrail_event_is_fail_open(monkeypatch):
 
     monkeypatch.setattr("agent.trajectory_events.record_trajectory_event", _boom)
     mod._record_guardrail_event("sess-guard", HALT, "terminal", "loop")
+
+
+def test_ping_pong_detects_non_idempotent_three_command_cycle():
+    """DeepSWE actionlint: terminal A->B->C->A output repetition must not evade ping-pong."""
+    mw = make_mw(ping_pong_warn_after=4, ping_pong_block_after=6)
+    sess = "sess-non-idem-cycle"
+    commands = ["cmd-a", "cmd-b", "cmd-c"]
+    outputs = ["out-a", "out-b", "out-c"]
+    results = []
+    for index in range(10):
+        slot = index % 3
+        results.append(
+            wrap_call(
+                mw,
+                sess,
+                "terminal",
+                {"commands": commands[slot]},
+                outputs[slot],
+                f"c{index}",
+                tool=NON_IDEMPOTENT_TOOL,
+            )
+        )
+
+    assert any("ping-pong loop" in str(r.content) for r in results)
+    assert results[-1].status == "error"
+    assert results[-1].content == mod.NO_PROGRESS_BLOCK_MESSAGE
+    assert mw._get_state(sess).last_pathology == ("ping_pong", 6, 6)
