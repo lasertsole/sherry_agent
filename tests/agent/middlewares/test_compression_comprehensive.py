@@ -41,6 +41,7 @@ from langchain.agents.middleware import (
 
 import agent.middlewares.summarization.core as summarization_module
 from config.features import SUMMARIZATION
+from pub.func.message.overflow_router import ROUTE_TRUNCATE_TOOL_RESULTS_ONLY
 from pub.func.message.tool_result_ttl import record_first_seen
 from runtime import state_register_mem
 
@@ -221,6 +222,26 @@ class TestT2SoftOverflow:
         assert any("pressure_ratio=" in line for line in lines)
         # NO compression happened: compression count key untouched
         assert state_register_mem.get_state(sid, mget("_COMPRESSION_COUNT_KEY")) in (None, 0)
+
+    def test_truncate_recheck_uses_local_estimate_not_stale_usage(self, sid):
+        """A stale usage_metadata total must not make the recheck think the
+        prompt is still over threshold after truncation (it used to escalate
+        to compact_then_truncate every time because old/new both read the
+        last AIMessage's stale reported total)."""
+        stub = StubModel()
+        mw = make_middleware(model=stub)
+        msgs = soft_overflow_messages()
+        msgs[-1] = AIMessage(
+            content="a4",
+            usage_metadata={"input_tokens": 89_900, "output_tokens": 100, "total_tokens": 90_000},
+        )
+        req = make_request(msgs, session_id=sid, model=stub)
+        req, compact_route = mw._prepare_overflow_dispatch(
+            req, ROUTE_TRUNCATE_TOOL_RESULTS_ONLY, "T3", sid
+        )
+        assert compact_route is None
+        tool = req.state["messages"][2]
+        assert TTL_MARKER in tool.content
 
     def test_t2_soft_overflow_recheck_passes_below_compact_threshold(self, sid):
         """After truncation pressure < threshold_compact → no compact backstop."""

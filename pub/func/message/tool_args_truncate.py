@@ -65,6 +65,12 @@ def truncate_tool_args(
     Returns ``(new_messages, freed_tokens)`` where ``freed_tokens`` is
     the estimated token saving (``estimate_text_tokens``, same estimator
     convention as ``target_truncate_tool_outputs``).
+
+    Already-truncated calls (``{"_truncated_args": ...}``) are skipped so a
+    repeated pass is idempotent (no second head/tail wrap, stable cached
+    prefix). The walk is newest-first: the first pass must prefer the most
+    recent eligible calls so the prompt-cache invalidation is as short as
+    possible.
     """
     protected = protected_tools or set()
     keep_until = max(len(messages) - skip_recent, 0)
@@ -72,7 +78,7 @@ def truncate_tool_args(
     result = list(messages)
     freed_total = 0
 
-    for i in range(keep_until):
+    for i in range(keep_until - 1, -1, -1):
         msg = result[i]
         if not isinstance(msg, AIMessage):
             continue
@@ -89,6 +95,9 @@ def truncate_tool_args(
                 continue
 
             args = tc.get("args", {})
+            if isinstance(args, dict) and "_truncated_args" in args:
+                new_tcs.append(tc)
+                continue
             try:
                 args_str = json.dumps(args, ensure_ascii=False)
             except (TypeError, ValueError):

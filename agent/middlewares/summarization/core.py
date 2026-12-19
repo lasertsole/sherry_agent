@@ -325,7 +325,12 @@ class Summarization(
         return estimate_msg_tokens(msg)
 
     def _estimate_tokens(self, messages: Sequence[BaseMessage]) -> int:
-        return estimate_messages_tokens(list(messages))
+        # Pure local estimate (reported_tokens=0 disables the Tier-1
+        # auto-extract). An AIMessage's usage_metadata describes the prompt
+        # that produced it; once newer messages follow, that number is stale
+        # and must not drive before/after comparisons or preflight estimates.
+        # Real reported usage is fed in explicitly by T3 (extract_reported_*).
+        return estimate_messages_tokens(list(messages), reported_tokens=0)
 
     # ------------------------------------------------------------------
     # Process-level seams for the responsibility mixins

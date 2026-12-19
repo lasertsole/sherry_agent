@@ -79,8 +79,11 @@ def find_truncatable_tool_results(
         pairing safety margin of the last ~2 turns.
       - A candidate must be worth it: est_tokens >=
         MIN_TOOL_RESULT_TOKENS_TO_TRUNCATE (via ``estimate_msg_tokens``).
-      - Result is sorted DESC by estimated tokens so executors cut the
-        biggest wins first.
+      - Result is sorted DESC by estimated tokens (largest candidates
+        first). Budget executors such as ``truncate_to_budget`` reorder
+        newest-first before mutating: prompt-cache prefixes match from
+        message 0, so cutting the newest eligible results keeps the
+        invalidated suffix minimal.
 
     Returns ``[(message_index, est_tokens), ...]`` — original indices into
     ``messages``, so the middleware can replace them in place.

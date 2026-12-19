@@ -307,6 +307,16 @@ class TestTruncateExpiredMultimodal:
         assert first_text.startswith(head)
         assert TTL_PLACEHOLDER in first_text
 
+    def test_multimodal_repeated_truncation_is_idempotent(self):
+        msgs = [_ai_with_calls("tc1"), _tool("tc1", _multimodal_blocks())]
+        truncate_expired(msgs, [1], budget_tokens=10**9)
+        snapshot = msgs[1].content
+        first_text = snapshot[0]["text"]
+        freed = truncate_expired(msgs, [1], budget_tokens=10**9)
+        assert freed == 0
+        assert msgs[1].content == snapshot
+        assert first_text.count(TTL_PLACEHOLDER) == 1
+
     def test_non_text_dict_and_non_dict_blocks_replaced(self):
         blocks = [
             {"type": "text", "text": "T" * 20000},
@@ -345,20 +355,59 @@ class TestTruncateToBudget:
             (i, estimate_msg_tokens(m)) for i, m in enumerate(msgs) if isinstance(m, ToolMessage)
         ]
 
-    def test_largest_first_until_budget_met(self):
+    def test_newest_first_until_budget_met(self):
         msgs = self._transcript()
         candidates = self._candidates(msgs)
 
-        freed = truncate_to_budget(msgs, candidates, budget_tokens=5400)
+        freed = truncate_to_budget(msgs, candidates, budget_tokens=500)
 
-        # The largest candidate is truncated first (budget pressure shrinks
-        # its tail), and its freed estimate alone satisfies the budget, so
-        # the smaller candidates must remain untouched. Smallest-first
-        # ordering would instead leave idx3 for last and truncate all three.
-        assert TTL_PLACEHOLDER in msgs[3].content
+        # The NEWEST candidate is truncated first: prefix caching matches from
+        # message 0, so touching an older candidate would invalidate every
+        # cached token after it. Its freed estimate alone satisfies the
+        # budget, so the older candidates must remain untouched.
+        assert TTL_PLACEHOLDER in msgs[9].content
+        assert msgs[3].content == "A" * 40000
         assert msgs[6].content == "B" * 20000
-        assert msgs[9].content == "C" * 10000
-        assert freed >= 5400
+        assert freed >= 500
+
+    def test_newest_first_ignores_candidate_ordering(self):
+        msgs = self._transcript()
+        # Caller hands over oldest-first (and skewed sizes); the function must
+        # still cut the newest index first.
+        candidates = list(reversed(self._candidates(msgs)))
+
+        truncate_to_budget(msgs, candidates, budget_tokens=500)
+
+        assert TTL_PLACEHOLDER in msgs[9].content
+        assert msgs[3].content == "A" * 40000
+        assert msgs[6].content == "B" * 20000
+
+    def test_repeated_truncation_is_idempotent(self):
+        msgs = self._transcript()
+        first_freed = truncate_to_budget(msgs, self._candidates(msgs), budget_tokens=10**9)
+        snapshot = [m.content for m in msgs]
+        second_freed = truncate_to_budget(msgs, self._candidates(msgs), budget_tokens=10**9)
+        assert first_freed > 0
+        assert second_freed == 0
+        assert [m.content for m in msgs] == snapshot
+        for idx in (3, 6, 9):
+            assert msgs[idx].content.count(TTL_PLACEHOLDER) == 1
+
+    def test_existing_placeholder_only_shrinks_tail_under_budget(self):
+        msgs = self._transcript()
+        truncate_to_budget(msgs, self._candidates(msgs), budget_tokens=10**9)
+        before = msgs[9].content
+        assert isinstance(before, str)
+        head = before.split(TTL_PLACEHOLDER)[0]
+
+        freed = truncate_to_budget(msgs, self._candidates(msgs), budget_tokens=10)
+
+        after = msgs[9].content
+        assert isinstance(after, str)
+        assert after.count(TTL_PLACEHOLDER) == 1
+        assert after.startswith(head)
+        assert len(after) < len(before)
+        assert freed > 0
 
     def test_exhausts_candidates_when_budget_huge(self):
         msgs = self._transcript()

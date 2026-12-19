@@ -128,20 +128,26 @@ def truncate_to_budget(
     truncatable: list[tuple[int, int]],
     budget_tokens: int,
 ) -> int:
-    """Compression-budget truncation: largest candidates first.
+    """Compression-budget truncation: newest candidates first.
 
     ``truncatable`` holds (message_index, est_tokens) pairs — the candidate
-    format produced upstream. Candidates are sorted by estimated size
-    descending and truncated in place (same head/tail + non-empty
-    placeholder guarantees as :func:`truncate_expired`) until the cumulative
-    freed estimate reaches ``budget_tokens`` or candidates run out.
-    Returns the estimated tokens actually freed.
+    format produced upstream. Candidates are truncated in place from the
+    NEWEST message backwards (same head/tail + non-empty placeholder
+    guarantees as :func:`truncate_expired`) until the cumulative freed
+    estimate reaches ``budget_tokens`` or candidates run out. Returns the
+    estimated tokens actually freed.
+
+    Tail-first ordering is a prompt-cache requirement: prefix caching matches
+    from message 0, so rewriting an old tool result invalidates every cached
+    token after it. Cutting the newest candidates first keeps the invalidated
+    suffix as short as possible (largest-first used to rewrite a huge early
+    result and collapse the whole prompt cache on the next call).
     """
     if budget_tokens <= 0 or not truncatable:
         return 0
 
     freed_total = 0
-    ordered = sorted(truncatable, key=lambda pair: pair[1], reverse=True)
+    ordered = sorted(truncatable, key=lambda pair: pair[0], reverse=True)
     for idx, _est in ordered:
         if freed_total >= budget_tokens:
             break
@@ -199,20 +205,41 @@ def _truncate_str_content(msg: BaseMessage, budget_tokens: int) -> int:
         return 0
 
     est_before = estimate_msg_tokens(msg)
-    head_len = int(len(content) * CONTENT_HEAD_RATIO)
-    tail_len = int(len(content) * CONTENT_TAIL_RATIO)
+    marker_idx = content.find(TTL_PLACEHOLDER)
+    if marker_idx != -1:
+        # Already truncated: never rebuild head/tail around the placeholder
+        # (that would duplicate it and rewrite stable cached content). Only
+        # shrink the existing tail when over the per-message budget; otherwise
+        # no-op so the prompt-cache prefix stays byte-identical.
+        head_len = marker_idx
+        tail_len = len(content) - (head_len + len(TTL_PLACEHOLDER))
+        if tail_len <= 0:
+            return 0
+        candidate = content
+        while (
+            budget_tokens is not None
+            and tail_len > 0
+            and _est_with_content(msg, candidate) > budget_tokens
+        ):
+            tail_len //= 2
+            candidate = _build_head_tail(content, head_len, tail_len, TTL_PLACEHOLDER)
+        if candidate == content:
+            return 0
+    else:
+        head_len = int(len(content) * CONTENT_HEAD_RATIO)
+        tail_len = int(len(content) * CONTENT_TAIL_RATIO)
 
-    candidate = _build_head_tail(content, head_len, tail_len, TTL_PLACEHOLDER)
-    if len(candidate) >= len(content):
-        return 0  # placeholder overhead would grow the content — skip
-
-    while (
-        budget_tokens is not None
-        and tail_len > 0
-        and _est_with_content(msg, candidate) > budget_tokens
-    ):
-        tail_len //= 2
         candidate = _build_head_tail(content, head_len, tail_len, TTL_PLACEHOLDER)
+        if len(candidate) >= len(content):
+            return 0  # placeholder overhead would grow the content — skip
+
+        while (
+            budget_tokens is not None
+            and tail_len > 0
+            and _est_with_content(msg, candidate) > budget_tokens
+        ):
+            tail_len //= 2
+            candidate = _build_head_tail(content, head_len, tail_len, TTL_PLACEHOLDER)
 
     est_after = _est_with_content(msg, candidate)
     freed = est_before - est_after
@@ -240,13 +267,17 @@ def _truncate_list_content(msg: BaseMessage, budget_tokens: int) -> int:
     for i, block in enumerate(blocks):
         if _is_text_block(block):
             text = block["text"]
+            if TTL_PLACEHOLDER in text:
+                continue  # already truncated; pass 2 only shrinks its tail
             head_len = int(len(text) * CONTENT_HEAD_RATIO)
             tail_len = int(len(text) * CONTENT_TAIL_RATIO)
             candidate = _build_head_tail(text, head_len, tail_len, TTL_PLACEHOLDER)
             if len(candidate) < len(text):
                 block["text"] = candidate
         else:
-            blocks[i] = {"type": "text", "text": NON_TEXT_BLOCK_PLACEHOLDER}
+            replacement = {"type": "text", "text": NON_TEXT_BLOCK_PLACEHOLDER}
+            if blocks[i] != replacement:
+                blocks[i] = replacement
 
     # Pass 2: still over budget -> shrink text-block tails (heads kept).
     while budget_tokens is not None and _est_with_content(msg, blocks) > budget_tokens:

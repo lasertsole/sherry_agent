@@ -258,8 +258,9 @@ class OverflowMixin:
         via model_copy — the input list is not mutated for AIMessages).
         Step 2 truncates tool results over ``find_truncatable_tool_results``
         candidates (skips the last TRUNCATABLE_RECENT_SKIP messages, >=
-        MIN_TOOL_RESULT_TOKENS_TO_TRUNCATE) — that module mutates
-        ToolMessages in place. Callers MUST use the returned list for
+        MIN_TOOL_RESULT_TOKENS_TO_TRUNCATE) newest-first — that module mutates
+        ToolMessages in place. Newest-first keeps the prompt-cache prefix
+        intact for as long as possible. Callers MUST use the returned list for
         ``request.override`` — the args step does NOT touch the input list.
         """
         messages, args_freed = truncate_tool_args(
@@ -479,13 +480,27 @@ class OverflowMixin:
             # Recheck: truncation freed less than estimated and pressure is
             # still at/above threshold_compact → compact backstop; otherwise
             # pass through WITHOUT compression.
+            compact_route: str | None = None
             if usable > 0 and new_tokens >= (
                 self._compression_threshold(session_id)
                 if self._has_output_cap()
                 else int(usable * COMPRESSION_TRIGGER_RATIO)
             ):
-                return request, ROUTE_COMPACT_THEN_TRUNCATE
-            return request, None
+                compact_route = ROUTE_COMPACT_THEN_TRUNCATE
+            phase, reason = derive_phase_reason(trigger)
+            record_trajectory_event(
+                session_id,
+                "compact",
+                {
+                    "messages_before": len(messages),
+                    "messages_after": len(final_msgs),
+                    "phase": phase.value,
+                    "reason": reason.value,
+                    "trigger": trigger,
+                    "route": route,
+                },
+            )
+            return request, compact_route
 
         if route in (ROUTE_COMPACT_ONLY, ROUTE_COMPACT_THEN_TRUNCATE):
             return request, route

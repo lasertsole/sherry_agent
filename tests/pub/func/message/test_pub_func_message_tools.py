@@ -426,6 +426,17 @@ class TestToolArgsTruncation:
         assert ai.tool_calls == []
         assert freed == 0
 
+    def test_already_truncated_args_are_idempotent(self):
+        args = {"content": "x" * 10000}
+        messages = _pad_to_recent([_ai_with_call("c1", "write_file", args)])
+        once, first_freed = truncate_tool_args(messages)
+        first_args = once[0].tool_calls[0]["args"]
+        twice, second_freed = truncate_tool_args(once)
+        assert first_freed > 0
+        assert second_freed == 0
+        assert twice[0].tool_calls[0]["args"] == first_args
+        assert set(first_args.keys()) == {"_truncated_args"}
+
     def test_original_list_and_message_not_mutated(self):
         # model_copy replacement: original list, AIMessage and args survive.
         args = {"content": "x" * 5000}
