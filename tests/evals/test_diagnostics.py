@@ -45,7 +45,11 @@ def test_analyze_builds_all_sections(monkeypatch, ledgers) -> None:
         "experience",
         {"system": "ldw", "action": "replay", "ok": False, "reason": "below_min_replays"},
     )
-    events.record("main", "grep_nudged", {"segments": 1, "segment": "grep -rn y ."})
+    events.record(
+        "main",
+        "interception",
+        {"kind": "grep_blocked", "matched_pattern": "grep_detect", "command_snippet": "grep x"},
+    )
 
     child = SimpleNamespace(
         child_session_key="child",
@@ -79,8 +83,7 @@ def test_analyze_builds_all_sections(monkeypatch, ledgers) -> None:
         "grep_segments": 1,
         "pipe_grep_segments": 1,
         "search_files_calls": 1,
-        "grep_nudges": 1,
-        "grep_blocks": 0,
+        "grep_blocks": 1,
         "rg_share": 0.5,
     }
     assert block["gates"]["orchestration"]["blocked"] == 1

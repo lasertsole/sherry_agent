@@ -172,7 +172,7 @@ def _import_refusal(source: str) -> str | None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             return (
                 "Error: python_repl runs with restricted builtins and cannot import modules. "
-                "Use the terminal tool (shell / rg) or the file tools instead."
+                "Use the terminal tool (shell) or the file tools instead."
             )
     return None
 

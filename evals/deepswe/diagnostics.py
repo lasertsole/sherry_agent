@@ -245,8 +245,17 @@ def analyze(
     }
 
     rg, grep, pipe = _search_counts(all_calls)
-    nudges = sum(1 for event in all_events if str(event.get("kind") or "") == "grep_nudged")
-    blocks = sum(1 for event in all_events if str(event.get("kind") or "") == "grep_blocked")
+    blocks = sum(
+        1
+        for event in all_events
+        if (
+            str(event.get("kind") or "") == "grep_blocked"
+            or (
+                str(event.get("kind") or "") == "interception"
+                and str((event.get("payload") or {}).get("kind") or "") == "grep_blocked"
+            )
+        )
+    )
     search = {
         "rg_segments": rg,
         "grep_segments": grep,
@@ -254,7 +263,6 @@ def analyze(
         "search_files_calls": sum(
             1 for call in all_calls if str(call.get("tool_name") or "") == "search_files"
         ),
-        "grep_nudges": nudges,
         "grep_blocks": blocks,
         "rg_share": round(rg / (rg + grep), 4) if rg + grep else None,
     }

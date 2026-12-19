@@ -88,12 +88,14 @@ class SubagentGrepNudge(AgentMiddleware):
         )
         record_trajectory_event(
             session_id,
-            "grep_blocked",
+            "interception",
             {
+                "kind": "grep_blocked",
+                "matched_pattern": "grep_detect",
+                "command_snippet": command_text[:200],
                 "segments": len(segments),
                 "block_index": self._blocks,
                 "segment": segment,
-                "command": command_text[:300],
             },
         )
         return ToolMessage(

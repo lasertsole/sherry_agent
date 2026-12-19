@@ -167,7 +167,8 @@ def test_blocks_grep_before_execution(sid: str, monkeypatch: pytest.MonkeyPatch)
     assert "blocked" in out.content
     assert "rg" in out.content
     assert _RG_PATH in out.content
-    assert events and events[0][1] == "grep_blocked"
+    assert events and events[0][1] == "interception"
+    assert events[0][2]["kind"] == "grep_blocked"
     assert events[0][2]["segments"] == 1
 
 

@@ -47,7 +47,6 @@ def trace_spy(monkeypatch: pytest.MonkeyPatch):
         ("hitl_danger", "git checkout -- .", "git_checkout_dot"),
         ("sensitive_file", "cat ~/.ssh/id_rsa", "ssh_dir"),
         ("sensitive_file", "cat /etc/passwd", "etc_passwd"),
-        ("grep_blocked", "grep foo", "unknown"),
     ],
 )
 def test_interception_records_trajectory_and_counter(

@@ -17,15 +17,12 @@ class SubagentGrepNudgeConfig(TypedDict):
     """Grep gate (both chains): refuse grep calls while rg is usable.
 
     enabled=False rolls the gate back to pass-through (the instance stays in
-    the chain, so traversal order is unchanged). warn_on_rg is kept for config
-    compatibility; rg calls are always allowed and never blocked.
+    the chain, so traversal order is unchanged).
     """
 
     enabled: bool
-    warn_on_rg: bool
 
 
 SUBAGENT_GREP_NUDGE: SubagentGrepNudgeConfig = {
     "enabled": _bool_env(os.environ, "SUBAGENT_GREP_NUDGE", True),
-    "warn_on_rg": _bool_env(os.environ, "SUBAGENT_GREP_NUDGE_RG", True),
 }

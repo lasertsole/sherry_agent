@@ -1,9 +1,7 @@
-"""Terminal exposes project `rg` and blocks standalone `grep` when rg is available.
+"""Terminal exposes project `rg` via a per-session PATH shim.
 
-Two layers: (1) a per-session `rg` shim is prepended to PATH so the agent can
-use ripgrep without installing it; (2) `grep`/`egrep`/`fgrep` as standalone
-commands are refused with guidance so the agent switches to rg. Both are
-scoped to sessions with an explicit project binding and fail open otherwise.
+The grep gate itself lives in the middleware layer (block + degrade); this
+module only verifies the PATH shim injection and its project-binding scope.
 """
 
 from __future__ import annotations
@@ -11,7 +9,6 @@ from __future__ import annotations
 import os
 
 import pytest
-from langchain_core.tools import ToolException
 
 import agent.tools.pub_base.rg_resolver as rg_resolver_module
 import agent.tools.terminal.core as terminal
@@ -51,11 +48,6 @@ def rg_available(monkeypatch, tmp_path):
     monkeypatch.setattr(rg_resolver_module, "resolve_rg", lambda: str(rg))
 
 
-@pytest.fixture
-def rg_unavailable(monkeypatch):
-    monkeypatch.setattr(rg_resolver_module, "resolve_rg", lambda: None)
-
-
 def _scrub(monkeypatch):
     monkeypatch.setattr(terminal, "scrub_env", lambda base_env=None: {"PATH": "/bin"})
 
@@ -77,56 +69,3 @@ def test_rg_not_injected_without_project_dir(monkeypatch, unbound, rg_available)
     _scrub(monkeypatch)
 
     assert terminal._child_env(_SID)["PATH"] == "/bin"
-
-
-# ---------------------------------------------------------------------------
-# grep blocking
-# ---------------------------------------------------------------------------
-def test_grep_blocked_when_rg_available(project_bound, rg_available):
-    with pytest.raises(ToolException, match="rg"):
-        terminal.SafeShellTool._check_grep_blocked("grep -rn 'foo' .", _SID)
-
-
-def test_grep_allowed_when_rg_unavailable(project_bound, rg_unavailable):
-    terminal.SafeShellTool._check_grep_blocked("grep -rn 'foo' .", _SID)
-
-
-def test_grep_allowed_without_project_dir(unbound, rg_available):
-    terminal.SafeShellTool._check_grep_blocked("grep -rn 'foo' .", _SID)
-
-
-def test_rg_not_blocked(project_bound, rg_available):
-    terminal.SafeShellTool._check_grep_blocked("rg 'foo' .", _SID)
-
-
-def test_git_grep_not_blocked(project_bound, rg_available):
-    terminal.SafeShellTool._check_grep_blocked("git grep 'foo'", _SID)
-
-
-def test_piped_grep_blocked(project_bound, rg_available):
-    with pytest.raises(ToolException, match="rg"):
-        terminal.SafeShellTool._check_grep_blocked("cat file | grep pattern", _SID)
-
-
-def test_fail_open_on_error(monkeypatch, project_bound):
-    def _boom():
-        raise RuntimeError("resolver exploded")
-
-    monkeypatch.setattr(rg_resolver_module, "resolve_rg", _boom)
-    terminal.SafeShellTool._check_grep_blocked("grep -rn 'foo' .", _SID)
-
-
-def test_grep_in_truncated_long_command_is_still_blocked(project_bound, rg_available):
-    long_command = " && ".join(["echo x"] * 40) + " && grep -rn 'foo' ."
-    with pytest.raises(ToolException, match="rg"):
-        terminal.SafeShellTool._check_grep_blocked(long_command, _SID)
-
-
-def test_grep_after_newline_or_in_subshell_is_blocked(project_bound, rg_available):
-    for command in (
-        "cd /app\ngrep -rn 'foo' .",
-        "echo $(grep -rn 'foo' .)",
-        "find src -name '*.py' -exec grep -n foo {} +",
-    ):
-        with pytest.raises(ToolException, match="rg"):
-            terminal.SafeShellTool._check_grep_blocked(command, _SID)

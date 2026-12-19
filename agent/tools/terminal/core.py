@@ -149,8 +149,8 @@ def _has_project_binding(session_id: str) -> bool:
     """Whether the session has an explicit project dir (env/default do not count).
 
     ``current_project_dir()`` always returns a Path (repo root fallback), so it
-    cannot answer this: only a session binding means rg injection/grep blocking
-    is in scope. Mirrors ``project_dir_source()``'s ``"session"`` state.
+    cannot answer this: only a session binding means rg injection is in scope.
+    Mirrors ``project_dir_source()``'s ``"session"`` state.
     """
     try:
         from runtime.session.project_dir import project_dir_source
@@ -248,21 +248,6 @@ def _record_interception(session_id: str, kind: str, joined: str) -> None:
             state_register_mem.set_state(session_id, key, current + 1)
     except Exception:  # noqa: BLE001 - observability must not change the block
         logger.debug("terminal interception trace failed (fail-open)", exc_info=True)
-
-
-# `git grep` is an intentional git subcommand and stays usable; the shared
-# detector also catches grep inside compound commands, pipelines, subshells,
-# xargs and find -exec (see agent.tools.pub_base.grep_detect).
-_GREP_BLOCKED_MESSAGE = (
-    "ripgrep (rg) is available in this project. Use `rg` instead of `grep`.\n"
-    "rg is faster, respects .gitignore by default, and shows results in a\n"
-    "cleaner format. Examples:\n"
-    "  rg 'pattern'                    # search current dir recursively\n"
-    "  rg 'pattern' src/ --type py     # search only Python files\n"
-    "  rg 'pattern' -i                 # case-insensitive\n"
-    "  rg 'pattern' -l                 # list files with matches only\n"
-    "  rg 'pattern' -A 5 -B 2          # show context lines"
-)
 
 
 class SafeShellTool(SandboxGuardMixin, BaseTool):
@@ -482,31 +467,6 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
             if pattern.search(joined):
                 _record_interception(session_id, "sensitive_file", joined)
                 raise ToolException(_SENSITIVE_FILE_MESSAGE)
-
-    @staticmethod
-    def _check_grep_blocked(joined: str, session_id: str) -> None:
-        """Block grep invocations when rg is available in a bound-project session.
-
-        The block is hard (a ToolException with guidance) so the agent switches
-        to rg. Uses the shared detector (compound commands, pipelines, subshells,
-        xargs, find -exec). No-op when the session has no project binding, rg is
-        unavailable, or either lookup fails — grep stays usable as the fallback.
-        """
-        from agent.tools.pub_base.grep_detect import grep_search_segments
-
-        if not grep_search_segments(joined):
-            return
-        if not _has_project_binding(session_id):
-            return
-        try:
-            from agent.tools.pub_base.rg_resolver import resolve_rg
-
-            if not resolve_rg():
-                return
-        except Exception:  # noqa: BLE001 - fail-open
-            return
-        _record_interception(session_id, "grep_blocked", joined)
-        raise ToolException(_GREP_BLOCKED_MESSAGE)
 
     @staticmethod
     def _check_writable_dir_violation(joined: str, session_id: str) -> None:
@@ -864,7 +824,6 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         bound_session = resolve_tool_session_id(session_id, run_manager)
         self._check_command_policy(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
-        self._check_grep_blocked(cmd_str, bound_session)
         self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)
@@ -1195,7 +1154,6 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
         bound_session = resolve_tool_session_id(session_id, run_manager)
         self._check_command_policy(cmd_str, bound_session)
         self._check_sensitive_file_access(cmd_str, bound_session)
-        self._check_grep_blocked(cmd_str, bound_session)
         self._check_writable_dir_violation(cmd_str, bound_session)
         cwd = self._resolve_cwd(bound_session)
         writable_roots = self._session_writable_roots(bound_session)

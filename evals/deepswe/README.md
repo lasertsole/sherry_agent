@@ -130,7 +130,7 @@ The agent runs for real, so the harness states its rules and then verifies them:
 - `diagnostics` is the consolidated per-task report: `turns` (main/subagent model
   calls from the IterationBudget observer, continuations, tool calls), `tools`
   (the exploration classification), `search` (rg / non-pipe grep / pipe grep /
-  `search_files` / grep nudges / rg share), `gates` (orchestration counters +
+  `search_files` / grep blocks / rg share), `gates` (orchestration counters +
   every `gate` trajectory event with attempts/passed/failed and reasons +
   completion-judge verdicts from the registry), and `experience` (skills
   available/loaded/produced + outcome; PTC compile/prefill events; LDW replay
