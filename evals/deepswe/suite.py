@@ -163,42 +163,6 @@ side. Use both to build and run the project's checks.
 
 {checklist}
 
-## Orchestration mandate (harness requirement, not advice)
-
-Plan and execute this task THROUGH Sherry's planning and orchestration tools;
-the harness records tool usage and reports a run that skips them:
-
-1. First call `todo` to plan the work (investigation, fix, verification
-   items) and keep every item updated as you go; `todo` shows the list.
-2. Create ONE TaskFlow flow for the task with `taskflow(action="plan")`
-   (a short description is enough), dispatch and drive its steps through
-   `taskflow` (spawn a step child for the implementation), and close it
-   with `taskflow(action="finish")` when the flow's criteria are met.
-3. Keep the todolist and the flow board consistent: an item or step is DONE
-   only when its verification command passed.
-
-## Parallelism (harness requirement, not advice)
-
-Decompose the flow so it RUNS in parallel, not as one serial chain:
-
-- Write `depends_on` ONLY for real data dependencies (a step consumes another
-  step's output). Independent steps MUST be sibling branches: two
-  investigations, the implementation and its documentation, per-file fixes, a
-  fix and its benchmark — all without an edge between them.
-- Never chain steps that could run together. A flow whose every step has
-  out-degree 1 wastes the engine: READY siblings are dispatched in waves and
-  run as concurrent children.
-- After every result lands, the resume re-scans the whole flow and dispatches
-  every newly READY step — do not serialize on your own; let the board's
-  ready set drive the wave.
-- While step children run, do one `taskflow(action="wait_all")` (it
-  wakes as results land) instead of polling with terminal commands.
-- Plan ONCE. After `taskflow(action="plan")` returns, do NOT rewrite the
-  step list with `taskflow(action="update_steps")` — hand-writing a long
-  step array is the most common source of malformed tool arguments and kills
-  the turn. To correct course, dispatch a remaining ready step
-  (`action="dispatch"`) or wait; add follow-up work as ONE short step, never a
-  full-list rewrite.
 """
 
 
