@@ -21,6 +21,12 @@ from skills.builtin.llm_wiki.scripts.graph import (  # noqa: E402
 pytestmark = [pytest.mark.unit]
 
 
+@pytest.fixture(autouse=True)
+def _no_embedding_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep graph-query unit tests hermetic: no embedding daemon or network."""
+    monkeypatch.setattr("models.try_build_embed_model", lambda: None)
+
+
 @pytest.fixture()
 def wiki(tmp_path: Path) -> Path:
     root = tmp_path / "wiki"
