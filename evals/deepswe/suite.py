@@ -1211,6 +1211,16 @@ async def _run_task(
         result["error"] = drive["error"]
         result["reply"] = drive["text"][:2000]
         result["tokens"] = await harness._session_tokens(session_id)
+
+        # A step child that finished just as the last turn ended may still be
+        # writing its edits; wait (bounded) for in-flight steps to settle so the
+        # graded patch contains their work instead of racing it AND so every
+        # metric below reads the same final ledger snapshot (computing them
+        # before this loop made exploration/tool_batching lag diagnostics).
+        settle_deadline = time.monotonic() + _FLOW_SETTLE_WAIT_S
+        while _flow_in_flight(results_dir, session_id) and time.monotonic() < settle_deadline:
+            await asyncio.sleep(5.0)
+
         from evals.deepswe.skill_eval import session_ai_calls
 
         result["ai_calls"] = session_ai_calls(
@@ -1226,13 +1236,6 @@ async def _run_task(
         )
         result["exploration"] = await exploration.analyze_task(session_id)
         result["tool_batching"] = tool_batching.analyze_task(session_id)
-
-        # A step child that finished just as the last turn ended may still be
-        # writing its edits; wait (bounded) for in-flight steps to settle so the
-        # graded patch contains their work instead of racing it.
-        settle_deadline = time.monotonic() + _FLOW_SETTLE_WAIT_S
-        while _flow_in_flight(results_dir, session_id) and time.monotonic() < settle_deadline:
-            await asyncio.sleep(5.0)
 
         if experience_extraction:
             # The eval harness forces the product's skill-review pass after the

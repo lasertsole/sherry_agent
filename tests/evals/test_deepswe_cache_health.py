@@ -137,6 +137,89 @@ def test_plan_continuation_text_attributes_the_break(db: Path) -> None:
     assert health["injection_breaks"] == 1
 
 
+def test_todo_continuation_directive_attributes_the_break(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(
+        db,
+        2,
+        role="human",
+        inp=None,
+        cache=None,
+        origin="user",
+        content="[SYSTEM DIRECTIVE: TODO CONTINUATION]\nYour plan is NOT finished.",
+    )
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["injection_breaks"] == 1
+    assert health["breaks"][0]["cause"] == "injection"
+
+
+@pytest.mark.parametrize("origin", ["todo_block", "taskflow_stall", "background_tasks"])
+def test_current_reminder_origins_attribute_the_break(db: Path, origin: str) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(db, 2, role="human", inp=None, cache=None, origin=origin)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["injection_breaks"] == 1
+    assert health["breaks"][0]["cause"] == "injection"
+
+
+def test_input_shrink_attributes_truncation_as_compression(db: Path) -> None:
+    # Truncation collapses the prompt (input shrinks) even when the product
+    # wrote no DB compaction marker.
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=60_000, cache=45_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["compression_breaks"] == 1
+    assert health["unexplained_breaks"] == 0
+
+
+def test_summary_marker_attributes_compression(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(
+        db,
+        2,
+        role="ai",
+        inp=None,
+        cache=None,
+        content="[CONTEXT COMPACTION — REFERENCE ONLY] summary",
+    )
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["compression_breaks"] == 1
+
+
+def test_old_compaction_marker_does_not_mask_a_later_break(db: Path) -> None:
+    _add(db, 1, inp=10_000, cache=9_000)
+    _add(db, 1, role="human", inp=None, cache=None, compacted=1, checkpoint="cp-old")
+    _add(db, 50, inp=85_000, cache=84_500)
+    _add(db, 51, inp=86_000, cache=45_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["breaks"][0]["cause"] == "unexplained"
+
+
+def test_warmup_turns_are_excluded_from_min_rate(db: Path) -> None:
+    _add(db, 1, inp=100, cache=0)
+    _add(db, 2, inp=21_000, cache=20_500)
+    _add(db, 3, inp=26_000, cache=21_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["min_rate"] == pytest.approx(21_000 / 26_000, abs=1e-4)
+
+
 def test_other_sessions_are_ignored(db: Path) -> None:
     _add(db, 1, inp=85_000, cache=84_500)
     _add(db, 2, inp=86_000, cache=45_000, session="someone-else")

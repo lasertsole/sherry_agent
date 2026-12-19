@@ -34,21 +34,48 @@ _MIN_PREV_INPUT = 8_000
 _PREFIX_KEPT_MIN = 0.85
 #: A rate drop this large with an intact prefix is dilution worth reporting.
 _DILUTION_RATE_DELTA = 0.05
-#: Injected reminder/notice carriers observed at continuation-turn breaks.
+#: Input falling below this share of the previous prompt means content was
+#: removed (compaction or tool-result/truncation pruning) — the designed
+#: compression cause even when no DB compaction marker was written.
+_INPUT_SHRINK_MAX = 0.95
+#: The summary message injected by the product's compaction path.
+_COMPACTION_MARKER = "[CONTEXT COMPACTION"
+#: Injected reminder/notice/directive carriers (current + legacy origins).
+#: Any of these appended at the turn boundary can shift the prompt text.
 _INJECTION_ORIGINS = frozenset(
     {
-        "current_time",
-        "taskflow_status",
+        # reminder_catalog sources
+        "plan_mode_block",
         "todo_block",
-        "quality_gate",
-        "subagent_completion",
-        "git_head",
+        "taskflow_status",
+        "taskflow_stall",
+        "background_tasks",
+        "boulder_status",
+        "continuity_context",
+        "project_dir_notice",
+        "project_instructions",
+        "lsp_diagnostics",
+        "memory_recall",
+        "skill_review_notice",
+        "current_time",
+        "worktree_drift",
+        # continuation / routing / effective notices
+        "todo_continuation",
         "task_intent",
         "task_intent_router",
         "execution_advisor",
-        "project_dir_notice",
+        "quality_gate",
+        "subagent_completion",
+        "git_head",
+        "background_task",
+        "workspace_notice",
+        "superagent",
+        "cron",
     }
 )
+#: Content markers carried by injected continuation directives (current +
+#: legacy wording).
+_INJECTION_TEXT_MARKERS = ("TODO CONTINUATION", "PLAN CONTINUATION")
 
 
 def _has_columns(con: sqlite3.Connection, table: str, wanted: set[str]) -> bool:
@@ -77,24 +104,39 @@ def _window(
     ]
 
 
-def _compacted_up_to(con: sqlite3.Connection, session_id: str, upto: int) -> bool:
-    """A compaction boundary at or before *upto* (its marker rows sit older)."""
+def _compacted_between(con: sqlite3.Connection, session_id: str, after: int, upto: int) -> bool:
+    """Whether a compaction marker sits in the break's turn range.
+
+    Markers from much older compactions must not keep attributing every later
+    break, so the range starts at the previous turn (a compaction applied
+    between the two calls marks rows at/before the boundary turn).
+    """
     row = con.execute(
-        "SELECT 1 FROM messages WHERE session_id = ? AND turn_num <= ? "
-        "AND (compacted = 1 OR compaction_checkpoint_id IS NOT NULL) LIMIT 1",
-        (session_id, upto),
+        "SELECT 1 FROM messages WHERE session_id = ? AND turn_num >= ? "
+        "AND turn_num <= ? AND (compacted = 1 OR compaction_checkpoint_id IS NOT NULL) LIMIT 1",
+        (session_id, after, upto),
     ).fetchone()
     return row is not None
 
 
-def _cause(rows: list[dict[str, Any]], *, compacted: bool) -> str:
+def _cause(
+    rows: list[dict[str, Any]],
+    *,
+    compacted: bool,
+    input_before: int,
+    input_after: int,
+) -> str:
     """``compression`` / ``injection`` / ``unexplained`` for a break window."""
     if compacted:
+        return "compression"
+    if input_before > 0 and input_after < input_before * _INPUT_SHRINK_MAX:
+        return "compression"
+    if any(_COMPACTION_MARKER in row["content"] for row in rows):
         return "compression"
     for row in rows:
         if row["origin"] in _INJECTION_ORIGINS:
             return "injection"
-        if "PLAN CONTINUATION" in row["content"]:
+        if any(marker in row["content"] for marker in _INJECTION_TEXT_MARKERS):
             return "injection"
     return "unexplained"
 
@@ -148,7 +190,11 @@ def analyze(db_path: str | Path, session_id: str) -> dict[str, Any]:
                         "input_after": cur["input"],
                         "cause": _cause(
                             _window(con, session_id, prev["turn"], cur["turn"]),
-                            compacted=_compacted_up_to(con, session_id, cur["turn"]),
+                            compacted=_compacted_between(
+                                con, session_id, prev["turn"], cur["turn"]
+                            ),
+                            input_before=prev["input"],
+                            input_after=cur["input"],
                         ),
                     }
                 )
@@ -165,10 +211,18 @@ def analyze(db_path: str | Path, session_id: str) -> dict[str, Any]:
         key=lambda item: item["input_before"] * (1 - item["prefix_kept"]),
         default=None,
     )
+    # Warmup exclusion: the first call has no prefix to reuse, and a turn whose
+    # previous prompt was below _MIN_PREV_INPUT says nothing about caching.
+    warm = [
+        cur["rate"]
+        for prev, cur in zip(series, series[1:], strict=False)
+        if prev["input"] >= _MIN_PREV_INPUT
+    ]
+    min_rate = min(warm) if warm else (series[0]["rate"] if series else 0.0)
     return {
         "available": True,
         "turns": len(series),
-        "min_rate": round(min((item["rate"] for item in series), default=0.0), 4),
+        "min_rate": round(min_rate, 4),
         "last_rate": round(series[-1]["rate"], 4) if series else None,
         "prefix_breaks": len(breaks),
         "compression_breaks": by_cause["compression"],
