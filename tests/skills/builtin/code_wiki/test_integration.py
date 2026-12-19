@@ -48,7 +48,7 @@ def exported(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, dic
     return wiki_root / "demo", export_result
 
 
-def test_export_writes_frontmatter_index_log_schema_and_wikilinks(
+def test_export_writes_frontmatter_index_log_schema_and_markdown_links(
     exported: tuple[Path, dict],
 ) -> None:
     output, result = exported
@@ -67,12 +67,13 @@ def test_export_writes_frontmatter_index_log_schema_and_wikilinks(
     assert "type: architecture" in architecture
     assert "type: module" in module_text
     assert "Related:" in module_text
-    assert "[[README]]" in index_text
-    assert result["modules"][0] in index_text
+    assert "[README](README.md)" in index_text
+    assert f"[{result['modules'][0]}](" in index_text
     assert "## [" in log_text
     assert (output / "SCHEMA.md").is_file()
-    assert "[[architecture]]" in readme
+    assert "[architecture](architecture.md)" in readme
     assert state["grouping_engine"] == "directory"
+    assert state["link_style"] == "markdown"
 
 
 def test_lint_code_wiki_passes_on_a_fresh_export(

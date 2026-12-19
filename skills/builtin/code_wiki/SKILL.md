@@ -64,13 +64,35 @@ from skills.builtin.code_wiki.scripts.core import export_wiki_from_index
 root = Path("<repo path>").resolve()
 db_path = root / ".codeintel" / "index.db"  # honored only when SHERRY_CODE_INTEL_DB is unset
 index = CodeIndexer(str(db_path), CODE_INTEL).index_directory(root)  # incremental
-result = export_wiki_from_index("<repo_name>", str(db_path), index_truncated=index.truncated)
+result = export_wiki_from_index(
+    "<repo_name>",
+    str(db_path),
+    index_truncated=index.truncated,
+    output_root=Path("<explicit output root>"),  # optional; None uses config/env
+    link_style="markdown",  # or "wikilink" for legacy output
+    chapter_mode=False,
+    clean=False,
+    incremental=False,
+)
 if result.get("fallback"):
     print(result["reason"])  # index_not_found / empty_index / unsupported_language
     # → continue with the LLM-driven procedure below
 if index.truncated:
     print("WARNING: the indexer stopped at its time/file budget; the wiki is partial")
 ```
+
+The same path is available as a CLI:
+
+```bash
+python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
+  --link-style markdown --chapter-mode --clean --incremental
+```
+
+`--target` is an explicit output root and refuses to write inside the indexed
+repository unless `--allow-repo-target` is passed. `--clean` removes module
+pages that are no longer in the fresh export. `--incremental` keeps module
+pages whose `sources` do not intersect the `git diff` from the previous
+`source_sha`; README, diagrams, schema and state are always regenerated.
 
 `export_wiki_from_index` never overwrites the existing path-management helpers
 (`init_repo_wiki` / `get_repo_wiki_path` / ...); it is an independent entry point.
@@ -87,9 +109,35 @@ recorded as `"grouping_engine": "directory"` in the state file.
 ### 0.5 Deepen with LLM (optional)
 
 After the structural export, read the generated skeleton plus targeted source
-files and improve the key module pages with prose explanations. Keep the
-deterministic directory/module structure and frontmatter; do not invent symbols
-that are not in the code.
+files and improve the key pages with prose explanations. Keep the deterministic
+directory/module structure and frontmatter; do not invent symbols that are not
+in the code.
+
+**Required pages** (edit only these unless the user expands scope):
+`README.md`, `architecture.md`, `getting-started.md`, `modules/<name>/README.md`
+(or `modules/<name>.md` in flat mode), `diagrams/class-diagram.md`, and
+`diagrams/sequences.md`.
+
+**Per-page prose schema** — every edited page must answer, in this order:
+
+1. **Purpose** — what problem this module/page solves, in domain terms.
+2. **Entry points** — exported functions, routes, CLI commands, or classes a reader can call.
+3. **Mechanism** — the concrete control/data flow, including the names of real symbols.
+4. **Pitfalls** — non-obvious constraints, failure modes, or ordering requirements.
+5. **Related** — links to the other code_wiki pages that a reader should visit next.
+
+**Evidence rule:** every claim that is not generated deterministically must carry
+a `source:file:line` reference, e.g. `source:agent/tools/code_intel/indexer.py:257`.
+Do not add a symbol, call path, or file that is absent from the code_intel index.
+
+**Length cap:** keep each page under 200 lines (the lint gate flags larger
+pages); keep LLM prose under 120 lines per module page so the export stays
+skimmable.
+
+**Required verification after edits:** run
+`python scripts/checks/check_wiki_verify.py <wiki-dir> --strict` and
+`python scripts/checks/check_mermaid.py --strict` from the repository root.
+Fix every finding before reporting the wiki as complete.
 
 ### 1. Resolve the target
 
@@ -254,7 +302,11 @@ If `.codewiki-state.json` already exists at the target path:
 
 - Read it for previous SHA and module list
 - If source SHA matches: ask user if they want to regenerate or skip
-- If SHA differs: offer to regenerate only modules with changed files (`git diff --name-only <old-sha> HEAD`)
+- If SHA differs: run with `--incremental` to regenerate only modules whose
+  `sources` intersect `git diff --name-only <old-sha> HEAD`; add `--clean` to
+  remove modules that disappeared from the index
+- Run `python scripts/checks/check_wiki_staleness.py <wiki-dir>` afterwards to
+  report any exported page that still points at a changed source
 
 ## Pitfalls
 
@@ -274,7 +326,13 @@ If `.codewiki-state.json` already exists at the target path:
 
 After writing, verify:
 
-1. **Mermaid blocks balance** — opens equal closes per file
-2. **All expected files exist** — README.md, architecture.md, getting-started.md, .codewiki-state.json, modules/, diagrams/
-3. **Module count matches** what was committed to in Step 3
-4. **No fabricated paths** — sanity-check 2–3 source links resolve to real files
+1. Run `python scripts/checks/check_wiki_verify.py <wiki-dir> --strict`: sources
+   resolve, Mermaid symbols exist, fences balance, and markdown mode has no
+   `[[wikilink]]` leftovers.
+2. Run `python scripts/checks/check_wiki_staleness.py <wiki-dir>`: changed
+   sources are reflected in the exported pages.
+3. Run `python scripts/checks/check_mermaid.py --strict`: Mermaid syntax parses
+   without a browser.
+4. Confirm the expected files exist — README.md, architecture.md,
+   getting-started.md, .codewiki-state.json, modules/, diagrams/.
+5. Confirm the module count matches the state file and 2–3 source links resolve.

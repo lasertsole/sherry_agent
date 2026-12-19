@@ -22,6 +22,7 @@ class SkillsToolingConfig(TypedDict):
     code_wiki_export_max_modules: int
     code_wiki_export_max_diagram_nodes: int
     code_wiki_export_max_class_edges: int
+    code_wiki_generic_symbol_names: list[str]
     wiki_lint_low_confidence_ratio: float
     llm_wiki_relevance_weights: dict[str, float]
 
@@ -44,6 +45,20 @@ SKILLS_TOOLING: SkillsToolingConfig = {
     "code_wiki_export_max_modules": 12,
     "code_wiki_export_max_diagram_nodes": 50,
     "code_wiki_export_max_class_edges": 40,
+    # Generic container/callback names dominate degree counts without telling
+    # the reader anything about the subsystem; exclude them from Hub rankings.
+    "code_wiki_generic_symbol_names": [
+        "append",
+        "add",
+        "get",
+        "list",
+        "load",
+        "parse",
+        "read",
+        "run",
+        "set",
+        "write",
+    ],
     # A wiki page whose edges are mostly INFERRED is flagged for human review.
     "wiki_lint_low_confidence_ratio": 0.7,
     # Opt-in llm_wiki 4-signal relevance scoring. Defaults are deliberately

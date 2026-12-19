@@ -13,6 +13,7 @@ import subprocess
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 from loguru import logger
 
 # Dynamically locate the project root (4 levels up from skills/builtin/code_wiki/scripts/)
@@ -29,12 +30,14 @@ from runtime.session.tenant import scoped_root
 _LEGACY_SUBDIRS = (SKILLS_TOOLING["code_wiki_subdir"], SKILLS_TOOLING["wiki_subdir"])
 
 
-def get_wiki_path(tenant: str | None = None) -> Path:
+def get_wiki_path(tenant: str | None = None, *, output_root: Path | str | None = None) -> Path:
     """Resolve the tenant-scoped code_wiki output root.
 
-    ``default`` keeps the legacy root so existing single-tenant wikis stay
-    visible; other tenants get a dedicated child directory.
+    An explicit ``output_root`` wins over config/env and is not tenant-scoped;
+    callers that write into a target repository must opt in separately.
     """
+    if output_root is not None:
+        return Path(output_root).expanduser().resolve()
     override = str(
         SKILLS_TOOLING.get("code_wiki_home") or os.getenv("SHERRY_CODE_WIKI_DIR", "")
     ).strip()
@@ -66,30 +69,35 @@ def migrate_legacy_code_wiki() -> dict:
     return result
 
 
-def get_repo_wiki_path(repo_name: str, tenant: str | None = None) -> Path:
-    """
-    Get the wiki documentation directory for the given repository.
+def get_repo_wiki_path(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> Path:
+    """Get the wiki documentation directory for the given repository."""
+    root = (
+        get_wiki_path(tenant, output_root=output_root)
+        if output_root is not None
+        else get_wiki_path(tenant)
+    )
+    return root / repo_name
 
-    Args:
-        repo_name: Repository name
 
-    Returns:
-        Path: Path object for that repository's wiki directory
-    """
-    return get_wiki_path(tenant) / repo_name
-
-
-def get_modules_dir(repo_name: str, tenant: str | None = None) -> Path:
+def get_modules_dir(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> Path:
     """Get the modules/ subdirectory for the given repository."""
-    return get_repo_wiki_path(repo_name, tenant) / "modules"
+    return get_repo_wiki_path(repo_name, tenant, output_root=output_root) / "modules"
 
 
-def get_diagrams_dir(repo_name: str, tenant: str | None = None) -> Path:
+def get_diagrams_dir(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> Path:
     """Get the diagrams/ subdirectory for the given repository."""
-    return get_repo_wiki_path(repo_name, tenant) / "diagrams"
+    return get_repo_wiki_path(repo_name, tenant, output_root=output_root) / "diagrams"
 
 
-def init_repo_wiki(repo_name: str, tenant: str | None = None) -> dict:
+def init_repo_wiki(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> dict:
     """
     Initialize the wiki documentation directory structure for a repository.
 
@@ -103,7 +111,7 @@ def init_repo_wiki(repo_name: str, tenant: str | None = None) -> dict:
     result = {"created_dirs": [], "created_files": [], "errors": []}
 
     try:
-        repo_dir = get_repo_wiki_path(repo_name, tenant)
+        repo_dir = get_repo_wiki_path(repo_name, tenant, output_root=output_root)
         modules_dir = repo_dir / "modules"
         diagrams_dir = repo_dir / "diagrams"
 
@@ -125,7 +133,9 @@ def init_repo_wiki(repo_name: str, tenant: str | None = None) -> dict:
     return result
 
 
-def list_modules(repo_name: str, tenant: str | None = None) -> list[dict]:
+def list_modules(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> list[dict]:
     """
     List the generated module documents for the given repository.
 
@@ -135,7 +145,7 @@ def list_modules(repo_name: str, tenant: str | None = None) -> list[dict]:
     Returns:
         list[dict]: List of module documents, each with name and path
     """
-    modules_dir = get_modules_dir(repo_name, tenant)
+    modules_dir = get_modules_dir(repo_name, tenant, output_root=output_root)
     if not modules_dir.exists():
         return []
 
@@ -146,12 +156,20 @@ def list_modules(repo_name: str, tenant: str | None = None) -> list[dict]:
     return results
 
 
-def repo_wiki_exists(repo_name: str, tenant: str | None = None) -> bool:
+def repo_wiki_exists(
+    repo_name: str, tenant: str | None = None, *, output_root: Path | str | None = None
+) -> bool:
     """Check whether the wiki docs for the given repository have been initialized."""
-    return get_repo_wiki_path(repo_name, tenant).exists()
+    return get_repo_wiki_path(repo_name, tenant, output_root=output_root).exists()
 
 
-def read_doc(repo_name: str, filename: str, tenant: str | None = None) -> str | None:
+def read_doc(
+    repo_name: str,
+    filename: str,
+    tenant: str | None = None,
+    *,
+    output_root: Path | str | None = None,
+) -> str | None:
     """
     Read a document from the given repository's wiki.
 
@@ -162,13 +180,20 @@ def read_doc(repo_name: str, filename: str, tenant: str | None = None) -> str | 
     Returns:
         str | None: File content, or None if the file does not exist
     """
-    path = get_repo_wiki_path(repo_name, tenant) / filename
+    path = get_repo_wiki_path(repo_name, tenant, output_root=output_root) / filename
     if not path.exists():
         return None
     return path.read_text(encoding="utf-8")
 
 
-def write_doc(repo_name: str, filename: str, content: str, tenant: str | None = None) -> Path:
+def write_doc(
+    repo_name: str,
+    filename: str,
+    content: str,
+    tenant: str | None = None,
+    *,
+    output_root: Path | str | None = None,
+) -> Path:
     """
     Write a document into the given repository's wiki.
 
@@ -180,7 +205,7 @@ def write_doc(repo_name: str, filename: str, content: str, tenant: str | None = 
     Returns:
         Path: Path of the written file
     """
-    path = get_repo_wiki_path(repo_name, tenant) / filename
+    path = get_repo_wiki_path(repo_name, tenant, output_root=output_root) / filename
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(content, encoding="utf-8")
     logger.debug(f"Written: {path}")
@@ -236,6 +261,45 @@ def _slug(text: str, fallback: str = "module") -> str:
 
 def _mermaid_id(value: str) -> str:
     return re.sub(r"[^0-9A-Za-z_]", "_", value) or "node"
+
+
+LinkStyle = Literal["markdown", "wikilink"]
+
+
+def _link(label: str, target: str, style: LinkStyle, wikilink_target: str | None = None) -> str:
+    """Render one cross-page link in the configured style."""
+    if style == "wikilink":
+        return f"[[{wikilink_target or label}]]"
+    return f"[{label}]({target})"
+
+
+def _page_target(page: str, *, from_dir: str = "", chapter_mode: bool = False) -> str:
+    """Relative Markdown target for a root or diagram page."""
+    prefix = "" if not from_dir else "../../" if chapter_mode else "../"
+    if page in ("class-diagram", "sequences"):
+        return f"{prefix}diagrams/{page}.md"
+    return f"{prefix}{page}.md"
+
+
+def _module_target(name: str, *, chapter_mode: bool, from_module: str | None = None) -> str:
+    """Relative Markdown target for one module page."""
+    if from_module is None:
+        return f"modules/{name}/README.md" if chapter_mode else f"modules/{name}.md"
+    if chapter_mode:
+        return f"../{name}/README.md"
+    return f"{name}.md"
+
+
+def _is_generic_symbol(name: str) -> bool:
+    generic = {str(item).lower() for item in SKILLS_TOOLING["code_wiki_generic_symbol_names"]}
+    return name.lower() in generic
+
+
+def _is_diagram_noise_path(file_path: str) -> bool:
+    parts = file_path.split("/")
+    if any(part in {"config", "tests", "vendor", "third_party"} for part in parts):
+        return True
+    return file_path.startswith("skills/builtin/") and "/scripts/" in file_path
 
 
 _SYMBOL_COLUMNS = "id, name, kind, file_path, line_start, language"
@@ -519,6 +583,63 @@ def _source_metadata(db_path: Path) -> tuple[str, str]:
     return resolved, sha
 
 
+def _read_state(repo_name: str, tenant: str | None, output_root: Path | str | None) -> dict:
+    """Read the previous export state, or an empty dict when absent."""
+    path = get_repo_wiki_path(repo_name, tenant, output_root=output_root) / ".codewiki-state.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _changed_files_since(state: dict, source_path: str) -> set[str] | None:
+    """Return changed source paths since the recorded SHA, or None if unknown."""
+    sha = str(state.get("source_sha") or "")
+    if not sha or sha == "uncommitted":
+        return None
+    try:
+        completed = subprocess.run(  # noqa: S603 - fixed git binary, list argv
+            ["git", "-C", source_path, "diff", "--name-only", sha, "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    return {line.strip().lstrip("./") for line in completed.stdout.splitlines() if line.strip()}
+
+
+def _clean_stale_modules(
+    repo_name: str,
+    keep: set[str],
+    *,
+    chapter_mode: bool,
+    tenant: str | None,
+    output_root: Path | str | None,
+) -> list[str]:
+    """Remove module pages/directories no longer present in a fresh export."""
+    modules_dir = get_modules_dir(repo_name, tenant, output_root=output_root)
+    if not modules_dir.is_dir():
+        return []
+    removed: list[str] = []
+    for child in sorted(modules_dir.iterdir()):
+        if child.is_dir() and chapter_mode and child.name not in keep:
+            if not (child / "README.md").is_file():
+                continue
+            shutil.rmtree(child)
+            removed.append(f"modules/{child.name}/README.md")
+        elif child.is_file() and child.suffix == ".md" and child.stem not in keep:
+            child.unlink()
+            removed.append(f"modules/{child.name}")
+    return removed
+
+
 def _write_index(
     repo_name: str,
     *,
@@ -529,29 +650,31 @@ def _write_index(
     source_sha: str,
     index_truncated: bool = False,
     tenant: str | None = None,
+    output_root: Path | str | None = None,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
 ) -> Path:
     date = generated_at[:10]
-    lines = [
-        f"# {repo_name} — Index",
-        "",
-        "## Overview",
-        "",
-        "- [[README]] — Project overview, tech stack and directory map",
-        "- [[getting-started]] — Setup and commands",
-        "- [[architecture]] — Architecture and module dependency graph",
-        "- [[class-diagram]] — Class diagram",
-        "- [[sequences]] — Sequence diagrams",
-        "",
-        "## Modules",
-        "",
+    overview = [
+        ("README", "README", "Project overview, tech stack and directory map"),
+        ("getting-started", "getting-started", "Setup and commands"),
+        ("architecture", "architecture", "Architecture and module dependency graph"),
+        ("class-diagram", "class-diagram", "Class diagram"),
+        ("sequences", "sequences", "Sequence diagrams"),
     ]
+    lines = [f"# {repo_name} — Index", "", "## Overview", ""]
+    for label, page, description in overview:
+        link = _link(label, _page_target(page), link_style, page)
+        lines.append(f"- {link} — {description}")
+    lines += ["", "## Modules", ""]
     for name, members in modules:
         top = sorted(members, key=lambda node: (-degree[node], by_id[node]["name"]))[:3]
         key_syms = ", ".join(f"`{by_id[node]['name']}`" for node in top)
         suffix = (
             f" — {len(members)} symbols ({key_syms})" if key_syms else f" — {len(members)} symbols"
         )
-        lines.append(f"- [[{name}]]{suffix}")
+        link = _link(name, _module_target(name, chapter_mode=chapter_mode), link_style, name)
+        lines.append(f"- {link}{suffix}")
     lines.append("")
     frontmatter = _page_frontmatter(
         title=f"{repo_name} — Index",
@@ -562,7 +685,9 @@ def _write_index(
         source_sha=source_sha,
         index_truncated=index_truncated,
     )
-    return write_doc(repo_name, "index.md", frontmatter + "\n".join(lines), tenant)
+    return write_doc(
+        repo_name, "index.md", frontmatter + "\n".join(lines), tenant, output_root=output_root
+    )
 
 
 def _append_log(
@@ -574,9 +699,10 @@ def _append_log(
     symbol_count: int,
     index_truncated: bool = False,
     tenant: str | None = None,
+    output_root: Path | str | None = None,
 ) -> Path:
     date = generated_at[:10]
-    existing = read_doc(repo_name, "log.md", tenant)
+    existing = read_doc(repo_name, "log.md", tenant, output_root=output_root)
     if existing is None:
         existing = f"# {repo_name} Export Log\n\n"
     entry = (
@@ -587,10 +713,23 @@ def _append_log(
         f"- symbols: {symbol_count}\n"
         f"- index_truncated: {str(index_truncated).lower()}\n\n"
     )
-    return write_doc(repo_name, "log.md", existing.rstrip() + "\n\n" + entry, tenant)
+    return write_doc(
+        repo_name,
+        "log.md",
+        existing.rstrip() + "\n\n" + entry,
+        tenant,
+        output_root=output_root,
+    )
 
 
-def _write_schema(repo_name: str, tenant: str | None = None) -> Path:
+def _write_schema(
+    repo_name: str,
+    tenant: str | None = None,
+    *,
+    output_root: Path | str | None = None,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
+) -> Path:
     date = datetime.now(UTC).date().isoformat()
     lines = [
         f"# {repo_name} Wiki Schema",
@@ -601,7 +740,9 @@ def _write_schema(repo_name: str, tenant: str | None = None) -> Path:
         "",
         "- Overview: `README.md`, `getting-started.md`",
         "- Architecture: `architecture.md`",
-        "- Modules: `modules/<module>.md`",
+        "- Modules: `modules/<module>/README.md`"
+        if chapter_mode
+        else "- Modules: `modules/<module>.md`",
         "- Diagrams: `diagrams/class-diagram.md`, `diagrams/sequences.md`",
         "",
         "## Frontmatter",
@@ -611,7 +752,9 @@ def _write_schema(repo_name: str, tenant: str | None = None) -> Path:
         "",
         "## Link Syntax",
         "",
-        "Use double-bracket wikilinks between exported pages.",
+        "Use relative Markdown links between exported pages."
+        if link_style == "markdown"
+        else "Use double-bracket wikilinks between exported pages.",
         "",
     ]
     frontmatter = _page_frontmatter(
@@ -623,7 +766,9 @@ def _write_schema(repo_name: str, tenant: str | None = None) -> Path:
         source_sha="",
         index_truncated=False,
     )
-    return write_doc(repo_name, "SCHEMA.md", frontmatter + "\n".join(lines), tenant)
+    return write_doc(
+        repo_name, "SCHEMA.md", frontmatter + "\n".join(lines), tenant, output_root=output_root
+    )
 
 
 def _build_readme(
@@ -637,6 +782,8 @@ def _build_readme(
     generated_at,
     index_truncated,
     source_sha,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
 ) -> str:
     date = generated_at[:10]
     languages = sorted({str(s["language"]) for s in symbols})
@@ -680,7 +827,10 @@ def _build_readme(
         lines.append(f"| `{d}/` | {dir_counts[d]} | {len(dir_files[d])} |")
     lines.append("")
     # Hub symbols
-    god = sorted(by_id, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
+    god = sorted(
+        (node for node in by_id if not _is_generic_symbol(str(by_id[node]["name"]))),
+        key=lambda node: (-degree[node], str(by_id[node]["name"])),
+    )[:10]
     if god:
         lines += [
             "## Hub Symbols",
@@ -697,12 +847,12 @@ def _build_readme(
     for name, members in modules:
         top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:3]
         key_syms = ", ".join(f"`{by_id[n]['name']}`" for n in top)
-        lines.append(f"| [{name}](modules/{name}.md) | {len(members)} | {key_syms} |")
+        module_link = _link(name, _module_target(name, chapter_mode=chapter_mode), link_style, name)
+        lines.append(f"| {module_link} | {len(members)} | {key_syms} |")
     lines.append("")
-    lines += [
-        "See [[architecture]] for the dependency diagram and [[getting-started]] for setup.",
-        "",
-    ]
+    architecture = _link("architecture", "architecture.md", link_style, "architecture")
+    getting_started = _link("getting-started", "getting-started.md", link_style, "getting-started")
+    lines += [f"See {architecture} for the dependency diagram and {getting_started} for setup.", ""]
     fm = _page_frontmatter(
         title=f"{repo_name} — Overview",
         page_type="overview",
@@ -716,7 +866,16 @@ def _build_readme(
 
 
 def _build_architecture(
-    modules, edges, module_of, by_id, degree, date, source_sha, index_truncated
+    modules,
+    edges,
+    module_of,
+    by_id,
+    degree,
+    date,
+    source_sha,
+    index_truncated,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
 ) -> str:
     dep_counts: Counter[tuple[str, str]] = Counter()
     for src, dst, _label in edges:
@@ -740,8 +899,15 @@ def _build_architecture(
             lines.append(f"  {_mermaid_id(src_mod)} -->|{count}| {_mermaid_id(dst_mod)}")
     lines += ["```", "", "## Module pages", ""]
     for name in module_names:
-        lines.append(f"- [[{name}]]")
-    lines += ["", "See [[README]] · [[class-diagram]] · [[getting-started]].", ""]
+        lines.append(
+            f"- {_link(name, _module_target(name, chapter_mode=chapter_mode), link_style, name)}"
+        )
+    readme = _link("README", "README.md", link_style, "README")
+    class_diagram = _link(
+        "class-diagram", _page_target("class-diagram"), link_style, "class-diagram"
+    )
+    getting_started = _link("getting-started", "getting-started.md", link_style, "getting-started")
+    lines += ["", f"See {readme} · {class_diagram} · {getting_started}.", ""]
     fm = _page_frontmatter(
         title="Architecture",
         page_type="architecture",
@@ -755,14 +921,52 @@ def _build_architecture(
 
 
 def _build_module_page(
-    name, members, edges, module_of, degree, by_id, date, source_sha, index_truncated, sibling
+    name,
+    members,
+    edges,
+    module_of,
+    degree,
+    by_id,
+    date,
+    source_sha,
+    index_truncated,
+    sibling,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
 ) -> str:
     files = sorted({by_id[n]["file_path"] for n in members})
     classes = sorted({by_id[n]["name"] for n in members if by_id[n]["kind"] == "class"})
+    from_dir = f"modules/{name}" if chapter_mode else "modules"
+    related = [
+        _link(
+            "README",
+            _page_target("README", from_dir=from_dir, chapter_mode=chapter_mode),
+            link_style,
+            "README",
+        ),
+        _link(
+            "architecture",
+            _page_target("architecture", from_dir=from_dir, chapter_mode=chapter_mode),
+            link_style,
+            "architecture",
+        ),
+        _link(
+            "getting-started",
+            _page_target("getting-started", from_dir=from_dir, chapter_mode=chapter_mode),
+            link_style,
+            "getting-started",
+        ),
+        _link(
+            sibling,
+            _module_target(sibling, chapter_mode=chapter_mode, from_module=name),
+            link_style,
+            sibling,
+        ),
+    ]
     lines = [
         f"# Module: {name}",
         "",
-        f"Related: [[README]] · [[architecture]] · [[getting-started]] · [[{sibling}]]",
+        "Related: " + " · ".join(related),
         "",
         f"**{len(members)} symbol(s)** across **{len(files)} file(s)**.",
         "",
@@ -825,42 +1029,89 @@ def _build_module_page(
 
 
 def _build_class_diagram(
-    inherits, mixins, scoped_names, degree, by_id, edge_cap, date, source_sha, index_truncated
+    inherits,
+    mixins,
+    scoped_names,
+    degree,
+    by_id,
+    edge_cap,
+    date,
+    source_sha,
+    index_truncated,
+    link_style: LinkStyle = "markdown",
 ) -> str:
-    name_to_file: dict[str, str] = {
-        s["name"]: s["file_path"] for s in by_id.values() if s["kind"] == "class"
-    }
+    name_files: dict[str, list[str]] = {}
+    node_ids: dict[str, list[int]] = {}
+    type_kinds = {"class", "interface", "struct", "enum", "type"}
+    for node_id, symbol in by_id.items():
+        if str(symbol["kind"]) not in type_kinds:
+            continue
+        name = str(symbol["name"])
+        path = str(symbol["file_path"])
+        name_files.setdefault(name, []).append(path)
+        node_ids.setdefault(name, []).append(node_id)
+
+    def _eligible(name: str) -> bool:
+        paths = [path for path in name_files.get(name, []) if not _is_diagram_noise_path(path)]
+        return bool(paths)
+
+    def _display_name(name: str) -> str:
+        paths = [path for path in name_files.get(name, []) if not _is_diagram_noise_path(path)]
+        if len(paths) > 1:
+            return f"{paths[0]}::{name}"
+        return name
+
     seen_pairs: set[tuple[str, str]] = set()
-    filtered_inherits = []
+    filtered_inherits: list[tuple[str, str]] = []
     for child, parent in inherits:
-        if child in scoped_names and parent in scoped_names and (child, parent) not in seen_pairs:
+        if (
+            child in scoped_names
+            and parent in scoped_names
+            and _eligible(child)
+            and _eligible(parent)
+            and (child, parent) not in seen_pairs
+        ):
             seen_pairs.add((child, parent))
             filtered_inherits.append((child, parent))
-    filtered_mixins = []
+    filtered_mixins: list[tuple[str, str]] = []
     for host, mixin in mixins:
-        if host in scoped_names and mixin in scoped_names and (host, mixin) not in seen_pairs:
+        if (
+            host in scoped_names
+            and mixin in scoped_names
+            and _eligible(host)
+            and _eligible(mixin)
+            and (host, mixin) not in seen_pairs
+        ):
             seen_pairs.add((host, mixin))
             filtered_mixins.append((host, mixin))
-    all_classes: set[str] = set()
-    for child, parent in filtered_inherits:
-        all_classes.update([child, parent])
-    for host, mixin in filtered_mixins:
-        all_classes.update([host, mixin])
+
+    all_classes = {name for pair in [*filtered_inherits, *filtered_mixins] for name in pair}
+    inherit_count: Counter[str] = Counter()
+    for child, parent in [*filtered_inherits, *filtered_mixins]:
+        inherit_count[child] += 1
+        inherit_count[parent] += 1
+
+    def _rank(name: str) -> tuple[int, str]:
+        nodes = node_ids.get(name, [])
+        node_degree = max((degree[node] for node in nodes), default=0)
+        return (-(node_degree + inherit_count[name]), name)
+
+    selected = sorted(all_classes, key=_rank)[:edge_cap]
+    labels = {name: _display_name(name) for name in all_classes}
     drawn = 0
     lines = ["# Class Diagram", "", "```mermaid", "classDiagram"]
-    for cls in sorted(all_classes)[:edge_cap]:
-        fpath = name_to_file.get(cls, "?")
-        lines.append(f"  class {_mermaid_id(cls)}")
-        lines.append(f"  %% {cls}: {fpath}")
+    for cls in selected:
+        lines.append(f"  class {_mermaid_id(labels[cls])}")
+        lines.append(f"  %% {labels[cls]}")
     for child, parent in filtered_inherits:
-        if drawn >= edge_cap:
-            break
-        lines.append(f"  {_mermaid_id(parent)} <|-- {_mermaid_id(child)}")
+        if child not in labels or parent not in labels or drawn >= edge_cap:
+            continue
+        lines.append(f"  {_mermaid_id(labels[parent])} <|-- {_mermaid_id(labels[child])}")
         drawn += 1
     for host, mixin in filtered_mixins:
-        if drawn >= edge_cap:
-            break
-        lines.append(f"  {_mermaid_id(mixin)} <|.. {_mermaid_id(host)}")
+        if host not in labels or mixin not in labels or drawn >= edge_cap:
+            continue
+        lines.append(f"  {_mermaid_id(labels[mixin])} <|.. {_mermaid_id(labels[host])}")
         drawn += 1
     lines.append("```")
     if drawn == 0:
@@ -869,7 +1120,10 @@ def _build_class_diagram(
             "",
             "No resolved inheritance or mixin edges among indexed symbols.",
         ]
-    lines += ["", "Related: [[architecture]] · [[README]] · [[getting-started]].", ""]
+    architecture = _link("architecture", "architecture.md", link_style, "architecture")
+    readme = _link("README", "README.md", link_style, "README")
+    getting_started = _link("getting-started", "getting-started.md", link_style, "getting-started")
+    lines += ["", f"Related: {architecture} · {readme} · {getting_started}.", ""]
     fm = _page_frontmatter(
         title="Class Diagram",
         page_type="diagram",
@@ -882,7 +1136,9 @@ def _build_class_diagram(
     return fm + "\n".join(lines) + "\n"
 
 
-def _build_getting_started(repo_path, date, source_sha, index_truncated) -> str:
+def _build_getting_started(
+    repo_path, date, source_sha, index_truncated, link_style: LinkStyle = "markdown"
+) -> str:
     manifest = _extract_manifest(repo_path)
     lines = ["# Getting Started", ""]
     if manifest["commands"]:
@@ -906,7 +1162,8 @@ def _build_getting_started(repo_path, date, source_sha, index_truncated) -> str:
             "No `.env.example` found. Check the project README for required env vars.",
             "",
         ]
-    lines += ["See [[README]] for the tech stack and directory structure.", ""]
+    readme = _link("README", "README.md", link_style, "README")
+    lines += [f"See {readme} for the tech stack and directory structure.", ""]
     fm = _page_frontmatter(
         title="Getting Started",
         page_type="getting-started",
@@ -925,21 +1182,24 @@ def export_wiki_from_index(
     *,
     index_truncated: bool = False,
     tenant: str | None = None,
+    output_root: Path | str | None = None,
+    allow_repo_target: bool = False,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
+    clean: bool = False,
+    incremental: bool = False,
 ) -> dict:
     """Export a deterministic markdown wiki from a code_intel SQLite index.
 
     This is the zero-LLM path: README / architecture / per-module docs / class
     diagram come straight from the symbol and edge tables. ``sequences.md`` is
-    left to the LLM-driven path (runtime call flow is not in an AST). When the
-    index is missing, empty, or only holds unsupported languages, the caller
-    receives ``{"fallback": True, "reason": ...}`` and should use the existing
-    LLM-driven procedure.
-
-    ``index_truncated`` carries ``CodeIndexer.index_directory(...).truncated``:
-    the indexer stops at its time/file budget, and this file cannot detect that
-    on its own. The wiki labels the run partial so a timeout is never mistaken
-    for full repo coverage.
+    left to the LLM-driven path. An explicit ``output_root`` overrides config
+    and env resolution; writing inside the indexed repository requires
+    ``allow_repo_target=True``. ``clean`` drops stale module pages, while
+    ``incremental`` keeps module pages whose sources have not changed.
     """
+    if link_style not in ("markdown", "wikilink"):
+        raise ValueError(f"unsupported link_style: {link_style}")
     migrate_legacy_code_wiki()
     path = Path(db_path)
     if not path.is_file():
@@ -957,12 +1217,23 @@ def export_wiki_from_index(
         }
 
     source_path, source_sha = _source_metadata(path)
+    if output_root is not None:
+        root = Path(output_root).expanduser().resolve()
+        source = Path(source_path).resolve()
+        if not allow_repo_target and (root == source or root.is_relative_to(source)):
+            raise ValueError(
+                f"refusing to write code_wiki inside the target repository: {root}. "
+                "Pass allow_repo_target=True to override."
+            )
+
     by_id = {int(symbol["id"]): symbol for symbol in symbols}
     degree: Counter[int] = Counter()
     for src, dst, _label in index["edges"]:
         if src in by_id and dst in by_id and src != dst:
-            degree[src] += 1
-            degree[dst] += 1
+            if not _is_generic_symbol(str(by_id[src]["name"])):
+                degree[src] += 1
+            if not _is_generic_symbol(str(by_id[dst]["name"])):
+                degree[dst] += 1
 
     max_modules = int(SKILLS_TOOLING["code_wiki_export_max_modules"])
     modules = _group_by_directory(symbols, max_modules)
@@ -973,12 +1244,39 @@ def export_wiki_from_index(
 
     generated_at = datetime.now(UTC).isoformat(timespec="seconds")
     date = generated_at[:10]
-    scoped_names = {s["name"] for s in symbols}
-    files: list[str] = []
+    scoped_names = {str(symbol["name"]) for symbol in symbols}
     module_names = [name for name, _ in modules]
+    old_state = _read_state(repo_name, tenant, output_root) if incremental else {}
+    changed = _changed_files_since(old_state, source_path) if incremental else None
+    regenerate: dict[str, bool] = {}
+    for name, members in modules:
+        if changed is None:
+            regenerate[name] = True
+            continue
+        sources = {source.lstrip("./") for source in _module_sources(members, by_id)}
+        regenerate[name] = bool(sources & changed)
+    repo_dir = get_repo_wiki_path(repo_name, tenant, output_root=output_root)
+    for name in module_names:
+        target = repo_dir / _module_target(name, chapter_mode=chapter_mode)
+        if not target.is_file():
+            regenerate[name] = True
+    skipped_modules = [name for name in module_names if not regenerate[name]]
+    cleaned = (
+        _clean_stale_modules(
+            repo_name,
+            set(module_names),
+            chapter_mode=chapter_mode,
+            tenant=tenant,
+            output_root=output_root,
+        )
+        if clean
+        else []
+    )
+
+    files: list[str] = []
 
     def _write(target_repo: str, filename: str, content: str) -> Path:
-        return write_doc(target_repo, filename, content, tenant)
+        return write_doc(target_repo, filename, content, tenant, output_root=output_root)
 
     files.append(
         str(
@@ -996,6 +1294,8 @@ def export_wiki_from_index(
                     generated_at,
                     index_truncated,
                     source_sha,
+                    link_style,
+                    chapter_mode,
                 ),
             )
         )
@@ -1014,17 +1314,21 @@ def export_wiki_from_index(
                     date,
                     source_sha,
                     index_truncated,
+                    link_style,
+                    chapter_mode,
                 ),
             )
         )
     )
     for name, members in modules:
+        if not regenerate[name]:
+            continue
         sibling = next((other for other in module_names if other != name), "README")
         files.append(
             str(
                 _write(
                     repo_name,
-                    f"modules/{name}.md",
+                    _module_target(name, chapter_mode=chapter_mode),
                     _build_module_page(
                         name,
                         members,
@@ -1036,6 +1340,8 @@ def export_wiki_from_index(
                         source_sha,
                         index_truncated,
                         sibling,
+                        link_style,
+                        chapter_mode,
                     ),
                 )
             )
@@ -1055,6 +1361,7 @@ def export_wiki_from_index(
                     date,
                     source_sha,
                     index_truncated,
+                    link_style,
                 ),
             )
         )
@@ -1068,6 +1375,13 @@ def export_wiki_from_index(
         source_sha=source_sha,
         index_truncated=index_truncated,
     )
+    seq_related = " · ".join(
+        [
+            _link("architecture", "../architecture.md", link_style, "architecture"),
+            _link("README", "../README.md", link_style, "README"),
+            _link("getting-started", "../getting-started.md", link_style, "getting-started"),
+        ]
+    )
     files.append(
         str(
             _write(
@@ -1075,7 +1389,7 @@ def export_wiki_from_index(
                 "diagrams/sequences.md",
                 seq_fm + "# Sequence Diagrams\n\n"
                 "Runtime call flow is not representable from a static AST index.\n\n"
-                "Related: [[architecture]] · [[README]] · [[getting-started]].\n",
+                f"Related: {seq_related}.\n",
             )
         )
     )
@@ -1084,7 +1398,7 @@ def export_wiki_from_index(
             _write(
                 repo_name,
                 "getting-started.md",
-                _build_getting_started(source_path, date, source_sha, index_truncated),
+                _build_getting_started(source_path, date, source_sha, index_truncated, link_style),
             )
         )
     )
@@ -1104,6 +1418,12 @@ def export_wiki_from_index(
         "edges": len(index["edges"]),
         "grouping_engine": "directory",
         "modules_documented": module_names,
+        "link_style": link_style,
+        "chapter_mode": chapter_mode,
+        "incremental": incremental,
+        "regenerated_modules": [name for name in module_names if regenerate[name]],
+        "skipped_modules": skipped_modules,
+        "changed_files": sorted(changed or []),
     }
     files.append(
         str(
@@ -1125,6 +1445,9 @@ def export_wiki_from_index(
                 source_sha=source_sha,
                 index_truncated=index_truncated,
                 tenant=tenant,
+                output_root=output_root,
+                link_style=link_style,
+                chapter_mode=chapter_mode,
             )
         )
     )
@@ -1138,10 +1461,21 @@ def export_wiki_from_index(
                 symbol_count=len(symbols),
                 index_truncated=index_truncated,
                 tenant=tenant,
+                output_root=output_root,
             )
         )
     )
-    files.append(str(_write_schema(repo_name, tenant)))
+    files.append(
+        str(
+            _write_schema(
+                repo_name,
+                tenant,
+                output_root=output_root,
+                link_style=link_style,
+                chapter_mode=chapter_mode,
+            )
+        )
+    )
 
     logger.debug("code_wiki: exported {} files for '{}' from {}", len(files), repo_name, path)
     return {
@@ -1160,5 +1494,11 @@ def export_wiki_from_index(
         "edges": len(index["edges"]),
         "modules": module_names,
         "grouping_engine": "directory",
+        "link_style": link_style,
+        "chapter_mode": chapter_mode,
+        "cleaned": cleaned,
+        "regenerated_modules": [name for name in module_names if regenerate[name]],
+        "skipped_modules": skipped_modules,
+        "changed_files": sorted(changed or []),
         "files": files,
     }

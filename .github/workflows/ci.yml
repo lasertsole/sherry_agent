@@ -132,6 +132,12 @@ jobs:
       - name: llm_wiki lint (advisory)
         run: uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown
 
+      - name: code_wiki verification (advisory)
+        run: uv run --no-sync python scripts/checks/check_wiki_verify.py . --format markdown
+
+      - name: code_wiki staleness (advisory)
+        run: uv run --no-sync python scripts/checks/check_wiki_staleness.py . --format markdown
+
       - name: Dead config key ratchet (blocking)
         run: uv run --no-sync python scripts/checks/check_dead_config_keys.py
 
