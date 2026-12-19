@@ -160,7 +160,7 @@ def test_summary_ignores_unavailable_tasks_and_rolls_up_counts() -> None:
     assert summary["multi_tool_batch_rate"] == pytest.approx(0.5)
     assert summary["patch_file_calls"] == 6
     assert summary["multi_file_patch_calls"] == 1
-    assert "SafeToolNode" in summary["policy"]
+    assert "wrap_model_call" in summary["policy"]
 
 
 def test_summary_line_reports_available_and_unavailable_states() -> None:

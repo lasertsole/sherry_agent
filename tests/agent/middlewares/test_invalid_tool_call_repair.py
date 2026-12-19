@@ -403,3 +403,108 @@ class TestCommandsTimeoutTail:
         raw = '{"commands": "ls -la", "timeout": 5}'
 
         assert repair_tool_args(raw) == {"commands": "ls -la", "timeout": 5}
+
+
+class TestBatchObservation:
+    """TOOL_BATCH_OBSERVED is emitted at the model-response seam.
+
+    LangGraph 1.3 routes every pending tool call through ``Send("tools",
+    [tool_call])``, so SafeToolNode only sees single calls; the innermost
+    model wrapper must publish the complete AIMessage.tool_calls array.
+    """
+
+    @staticmethod
+    def _capture(monkeypatch: pytest.MonkeyPatch) -> list[tuple[object, ...]]:
+        from runtime import hooks
+
+        seen: list[tuple[object, ...]] = []
+
+        def resolve(name: str):
+            if name == hooks.TOOL_BATCH_OBSERVED:
+                return lambda *args: seen.append(args)
+            return None
+
+        monkeypatch.setattr(hooks, "resolve", resolve)
+        return seen
+
+    def test_clean_response_with_two_tool_calls_emits_one_batch(self, monkeypatch):
+        seen = self._capture(monkeypatch)
+        mw = InvalidToolCallRepairMiddleware()
+        ai = AIMessage(
+            content="",
+            tool_calls=[
+                {"name": "read_file", "args": {}, "id": "c1", "type": "tool_call"},
+                {"name": "search_files", "args": {}, "id": "c2", "type": "tool_call"},
+            ],
+        )
+        result = mw.wrap_model_call(_request(), lambda _req: ai)
+
+        assert result is ai
+        assert seen == [("s1", ["read_file", "search_files"], 2)]
+
+    def test_repaired_response_emits_the_post_repair_batch(self, monkeypatch):
+        seen = self._capture(monkeypatch)
+        mw = InvalidToolCallRepairMiddleware()
+        sibling = {
+            "name": "search_files",
+            "args": {"pattern": "x"},
+            "id": "call_0",
+            "type": "tool_call",
+        }
+        ai = _invalid_ai(content="", tool_calls=[sibling])
+        mw.wrap_model_call(_request(), lambda _req: ai)
+
+        assert seen == [("s1", ["search_files", "terminal"], 2)]
+
+    def test_resend_recovery_emits_the_retry_batch_once(self, monkeypatch):
+        seen = self._capture(monkeypatch)
+        mw = InvalidToolCallRepairMiddleware()
+        bad = _invalid_ai(raw='{"a": 1, "b": xyz, "c": 2}')
+        good = AIMessage(
+            content="",
+            tool_calls=[
+                {
+                    "name": "terminal",
+                    "args": {"commands": "ls"},
+                    "id": "call_9",
+                    "type": "tool_call",
+                }
+            ],
+        )
+        calls = []
+
+        def handler(req):
+            calls.append(req)
+            return bad if len(calls) == 1 else good
+
+        result = mw.wrap_model_call(_request(), handler)
+
+        assert result is good
+        assert seen == [("s1", ["terminal"], 1)]
+
+    def test_plain_answer_emits_nothing(self, monkeypatch):
+        seen = self._capture(monkeypatch)
+        mw = InvalidToolCallRepairMiddleware()
+
+        mw.wrap_model_call(_request(), lambda _req: AIMessage(content="done"))
+
+        assert seen == []
+
+    def test_observer_failure_never_breaks_the_response(self, monkeypatch):
+        from runtime import hooks
+
+        def _boom(*_args: object) -> None:
+            raise RuntimeError("observer exploded")
+
+        monkeypatch.setattr(
+            hooks, "resolve", lambda name: _boom if name == hooks.TOOL_BATCH_OBSERVED else None
+        )
+        mw = InvalidToolCallRepairMiddleware()
+        ai = AIMessage(
+            content="",
+            tool_calls=[{"name": "terminal", "args": {}, "id": "c1", "type": "tool_call"}],
+        )
+
+        result = mw.wrap_model_call(_request(), lambda _req: ai)
+
+        assert result is ai

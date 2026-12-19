@@ -119,8 +119,10 @@ The agent runs for real, so the harness states its rules and then verifies them:
   the tool concurrency offered by the model, while
   `multi_file_patch.multi_file_patch_calls` counts `patch_file` calls whose
   `args.patch` is present (one call writing several files). Batch sizes come
-  from `TOOL_BATCH_OBSERVED` at SafeToolNode BEFORE the batch is split — the
-  per-call ledger cannot reconstruct the grouping — while multi-file patch
+  from `TOOL_BATCH_OBSERVED` at the model-response seam (the innermost
+  `wrap_model_call`; LangGraph 1.3 fans each call out via `Send`, so ToolNode
+  cannot see the batch) — the per-call ledger cannot reconstruct the grouping —
+  while multi-file patch
   comes from the existing `TOOL_CALL_OBSERVED` ledger. A missing or empty ledger
   reports `available: false` instead of a fabricated zero. Both the per-task
   `tool_batching` block and the run-level `tool_batching` rollup are written to

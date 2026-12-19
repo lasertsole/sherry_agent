@@ -248,28 +248,6 @@ class SafeToolNode(ToolNode):
         except Exception:  # noqa: BLE001 - observation must never break the call
             logger.debug("SafeToolNode: tool observation failed (fail-open)", exc_info=True)
 
-    def _observe_batch(self, tool_calls: list[Any], session_id: str) -> None:
-        """Notify a process-level observer about one AIMessage's whole tool batch.
-
-        This is the only chokepoint that sees the complete ``tool_calls`` array
-        before it is split into groups; per-call observations cannot reconstruct
-        the batch. Fail-open and no-op unless an eval harness registered the
-        hook — observation never interrupts tool execution.
-        """
-        try:
-            from runtime import hooks
-
-            observe = hooks.resolve(hooks.TOOL_BATCH_OBSERVED)
-            if observe is None:
-                return
-            observe(
-                session_id,
-                [str(call.get("name") or "") for call in tool_calls],
-                len(tool_calls),
-            )
-        except Exception:  # noqa: BLE001 - observation must never break the batch
-            logger.debug("SafeToolNode: batch observation failed (fail-open)", exc_info=True)
-
     async def _arun_one(self, call: Any, input_type: Any, tool_runtime: Any) -> Any:
         started = time.monotonic()
         try:
@@ -297,7 +275,6 @@ class SafeToolNode(ToolNode):
         config_list = get_config_list(config, len(tool_calls))
         runtimes = self._build_runtimes(tool_calls, config_list, input, runtime)
         session_id = _session_id(config, runtime, runtimes[0].state if runtimes else input)
-        self._observe_batch(list(tool_calls), session_id)
         plan = plan_batch(
             [dict(call) for call in tool_calls],
             dict(self.tools_by_name),
@@ -339,7 +316,6 @@ class SafeToolNode(ToolNode):
         config_list = get_config_list(config, len(tool_calls))
         runtimes = self._build_runtimes(tool_calls, config_list, input, runtime)
         session_id = _session_id(config, runtime, runtimes[0].state if runtimes else input)
-        self._observe_batch(list(tool_calls), session_id)
         plan = plan_batch(
             [dict(call) for call in tool_calls],
             dict(self.tools_by_name),

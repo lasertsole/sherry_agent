@@ -4,10 +4,11 @@ Two standing metrics, both read from the process-level observation ledger
 installed by the deepswe suite (``evals.shared.tool_ledger``):
 
 * ``batching`` — the size of each ``AIMessage.tool_calls`` array emitted by the
-  model, observed at the SafeToolNode chokepoint via ``TOOL_BATCH_OBSERVED``
-  BEFORE the batch is split.  Per-call ``TOOL_CALL_OBSERVED`` cannot reconstruct
-  the grouping, so this metric needs the batch hook.  Reports a distribution of
-  batch sizes, the multi-tool batch rate and the largest batch.
+  model, observed at the model-response seam via ``TOOL_BATCH_OBSERVED``
+  (``InvalidToolCallRepairMiddleware``'s innermost wrap_model_call). LangGraph
+  1.3 sends each pending tool call separately to ToolNode, so the ToolNode
+  cannot reconstruct the grouping; the model response can. Reports a
+  distribution of batch sizes, the multi-tool batch rate and the largest batch.
 * ``multi_file_patch`` — how many ``patch_file`` calls used the multi-file patch
   mode (``args.patch`` present, ``*** Begin Patch`` document), i.e. one call
   writing several files.  This is read from the existing per-call ledger with
@@ -157,8 +158,8 @@ def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         "patch_file_calls": patch_calls,
         "multi_file_patch_calls": multi_file,
         "policy": (
-            "batching = AIMessage.tool_calls array size at SafeToolNode "
-            "(TOOL_BATCH_OBSERVED, before the batch is split); multi_file_patch = "
+            "batching = AIMessage.tool_calls array size at the model-response seam "
+            "(TOOL_BATCH_OBSERVED wrap_model_call); multi_file_patch = "
             "patch_file calls whose args.patch is present (one call writes several "
             "files). Main session + every descendant run."
         ),

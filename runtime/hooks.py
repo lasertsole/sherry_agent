@@ -83,12 +83,14 @@ Hook contracts (registration sites must provide these signatures; the
 
 ``TOOL_BATCH_OBSERVED`` (``"tool_batch_observed"``)
     ``(session_id, tool_names, batch_size) -> None``: observe one batch of tool
-    calls emitted by a single AIMessage at the SafeToolNode chokepoint, BEFORE
-    the batch is split/executed. ``tool_names`` is the ordered name list of the
-    AIMessage's ``tool_calls`` array and ``batch_size`` its length; this is the
-    only place that sees the whole array (per-call ``TOOL_CALL_OBSERVED`` cannot
-    reconstruct the grouping). Registered by eval harnesses that measure tool
-    batching; missing hook -> no-op. SafeToolNode is fail-open around it.
+    calls emitted by a single AIMessage at the model-response seam
+    (``InvalidToolCallRepairMiddleware``'s innermost wrap_model_call). Under
+    LangGraph 1.3 the graph routes each pending call via ``Send("tools",
+    [tool_call])``, so SafeToolNode only ever sees single calls; the model
+    response is the one place that still sees the whole array. ``tool_names``
+    is the ordered name list of the AIMessage's ``tool_calls`` array and
+    ``batch_size`` its length. Registered by eval harnesses that measure tool
+    batching; missing hook -> no-op.
 
 ``TRAJECTORY_EVENT_PUSH`` (``"trajectory_event_push"``)
     ``(session_id: str, event: dict) -> None``: deliver one just-persisted

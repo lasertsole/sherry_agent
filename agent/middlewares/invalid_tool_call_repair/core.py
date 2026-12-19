@@ -13,7 +13,10 @@ text said it would continue.
 This middleware sits at the innermost ``wrap_model_call`` seam (registered LAST
 in ``agent/core.py::_build_middlewares``), so the graph state, the checkpointer
 and MessagePersistence all see the REPAIRED message — the persisted row and the
-routing decision can never diverge.
+routing decision can never diverge. It also emits ``TOOL_BATCH_OBSERVED`` for the
+final response's whole ``tool_calls`` array: under LangGraph 1.3 the graph sends
+each tool call separately to ToolNode, so this seam is the one place that still
+sees the model's full batch.
 
 Two stages, both fail-open:
 
@@ -123,6 +126,36 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
         state = getattr(request, "state", None) or {}
         session_id = state.get("session_id", "") if hasattr(state, "get") else ""
         return session_id if isinstance(session_id, str) else ""
+
+    def _observe_batch_result(self, request: Any, result: Any) -> None:
+        """Emit ``TOOL_BATCH_OBSERVED`` for the final response's whole tool batch.
+
+        LangGraph 1.3's model-to-tools edge routes every pending tool call through
+        ``Send("tools", [tool_call])``, so SafeToolNode only ever sees a single
+        call and cannot reconstruct the model's batch. The innermost model
+        wrapper still receives the complete AIMessage; observe it here, fail-open.
+        """
+        ai = self._extract_ai_message(result)
+        if ai is None:
+            return
+        tool_calls = getattr(ai, "tool_calls", None) or []
+        if not tool_calls:
+            return
+        try:
+            from runtime import hooks
+
+            observe = hooks.resolve(hooks.TOOL_BATCH_OBSERVED)
+            if observe is None:
+                return
+            observe(
+                self._session_id(request),
+                [str(call.get("name") or "") for call in tool_calls],
+                len(tool_calls),
+            )
+        except Exception:  # noqa: BLE001 - observation must never break the call
+            logger.debug(
+                "InvalidToolCallRepair: batch observation failed (fail-open)", exc_info=True
+            )
 
     def _is_stream_turn(self, request: Any) -> bool:
         """Mirror the ``is_stream_turn`` flag the stream layer writes."""
@@ -259,16 +292,20 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
     def wrap_model_call(self, request: Any, handler: Any) -> Any:
         """Sync twin: repair, then resend without the stream-callback dance."""
         if not _ENABLED:
-            return handler(request)
+            result = handler(request)
+            self._observe_batch_result(request, result)
+            return result
         result = handler(request)
         ai = self._extract_ai_message(result)
         if ai is None:
+            self._observe_batch_result(request, result)
             return result
         repaired = self._repair_message(ai, self._session_id(request))
         if repaired is not None:
             result = self._replace_ai_message(result, ai, repaired)
             ai = repaired
         if not self._needs_resend(ai):
+            self._observe_batch_result(request, result)
             return result
         for attempt in range(1, _RESEND_RETRIES + 1):
             retry_request = request.override(messages=[*request.messages, self._build_note(ai)])
@@ -284,6 +321,7 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
                     self._session_id(request),
                     attempt,
                 )
+                self._observe_batch_result(request, retry_result)
                 return retry_result
         logger.warning(
             "[InvalidToolCallRepair] session={} resend budget ({}) exhausted; "
@@ -291,22 +329,27 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
             self._session_id(request),
             _RESEND_RETRIES,
         )
+        self._observe_batch_result(request, result)
         return result
 
     async def awrap_model_call(self, request: Any, handler: Any) -> Any:
         """Async production path: repair, then a bounded, non-duplicating resend."""
         logger.bind(middleware=type(self).__name__).debug("awrap_model_call hook fired")
         if not _ENABLED:
-            return await handler(request)
+            result = await handler(request)
+            self._observe_batch_result(request, result)
+            return result
         result = await handler(request)
         ai = self._extract_ai_message(result)
         if ai is None:
+            self._observe_batch_result(request, result)
             return result
         repaired = self._repair_message(ai, self._session_id(request))
         if repaired is not None:
             result = self._replace_ai_message(result, ai, repaired)
             ai = repaired
         if not self._needs_resend(ai):
+            self._observe_batch_result(request, result)
             return result
 
         session_id = self._session_id(request)
@@ -330,6 +373,7 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
                         session_id,
                         attempt,
                     )
+                    self._observe_batch_result(request, retry_result)
                     return retry_result
             logger.warning(
                 "[InvalidToolCallRepair] session={} resend budget ({}) exhausted; "
@@ -340,4 +384,5 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
         finally:
             if stripped:
                 self._restore_callbacks(request, saved_callbacks)
+        self._observe_batch_result(request, result)
         return result
