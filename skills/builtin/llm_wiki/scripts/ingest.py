@@ -39,6 +39,13 @@ def _find_existing_sha256(category: str, sha256: str, wiki_root: Path) -> Path |
     return None
 
 
+def _ensure_entity_stubs(root: Path, entities: list[dict], source: str) -> list[str]:
+    """Best-effort L11 stub generation after semantic extraction."""
+    from skills.builtin.llm_wiki.scripts.entities import ensure_entity_stubs
+
+    return ensure_entity_stubs(entities, wiki_root=root, source=source)
+
+
 def _post_ingest(wiki_root: Path, action: str, subject: str) -> None:
     """Append an ingest log entry and rebuild deterministic maintenance files."""
     try:
@@ -511,6 +518,13 @@ def save_binary_source(
         logger.exception(f"llm_wiki: failed to write {target}: {exc}")
         return {"success": False, "error": str(exc), "file_path": str(target)}
 
+    entity_stubs: list[str] = []
+    try:
+        source_rel = target.relative_to(root).as_posix()
+        entity_stubs = _ensure_entity_stubs(root, semantics["entities"], source_rel)
+    except Exception as exc:  # noqa: BLE001 - stubs are additive, never fatal to ingest
+        logger.warning(f"llm_wiki: entity stub generation failed: {exc}")
+
     graph_result = None
     try:
         from skills.builtin.llm_wiki.scripts.graph import build_wiki_graph
@@ -530,5 +544,6 @@ def save_binary_source(
         "category": category,
         "entities": semantics["entities"],
         "relations": semantics["relations"],
+        "entity_stubs": entity_stubs,
         "graph": graph_result,
     }

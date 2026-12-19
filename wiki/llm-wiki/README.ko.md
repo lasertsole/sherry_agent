@@ -5,7 +5,7 @@
 > `llm_wiki` 스킬의 설계 문서: 명시적 그래프, 멀티모달 ingest, 그래프 알고리즘
 > 쿼리가 markdown 지식 베이스를 바꾸지 않고 어떻게 공존하는지.
 
-정보 출처: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`,
+정보 출처: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance,entities,contradictions,export}.py`,
 `skills/builtin/llm_wiki/SKILL.md`,
 `config/features/infra_side/skills_tooling.py`.
 
@@ -91,7 +91,7 @@ wiki 그래프는 code_intel / graph_rag와 의도적으로 합치지 않습니�
 남기고, `semantic=True`는 `wiki_node_vectors`에서 검색해 RRF로 토큰 결과와
 병합합니다. 둘 다 opt-in이며 embed를 쓸 수 없으면 fail-open합니다.
 `python -m skills.builtin.llm_wiki`는 `init`, `ingest`, `search`, `lint`,
-`graph`, `index`, `log`를 제공합니다. `lint_wiki(format="text"|"markdown")`는
+`graph`, `index`, `log`, `contradictions detect`, `export`를 제공합니다. `lint_wiki(format="text"|"markdown")`는
 심각도별로 보고서를 렌더링하고 `scripts/checks/check_llm_wiki.py`는 advisory CI
 관문으로 실행되며 `--strict`는 High 결과가 있으면 실패합니다.
 
@@ -107,6 +107,26 @@ provenance(`provenance_issues`)를 검사하면서 기존 보고서 형태는 �
 Mermaid 구문은 `scripts/checks/check_mermaid.py`가 `mermaid.parse()`로 따로
 검사합니다(브라우저 불필요). `--strict`는 구문 오류 시 실패합니다.
 
+## 네임스페이스, stub, 게시
+
+모든 CLI 하위 명령은 `--tenant`와 함께 `--name <wiki>`를 받습니다. 네임스페이스는
+`APP_HOME/wikis/llm-wiki-<wiki>/`(또는 `<override>/llm-wiki-<wiki>/`)로 해석되어
+페이지·그래프 DB·로그가 격리되며 기본 루트는 그대로입니다. 프로그램에서는
+`set_wiki_namespace()` / `reset_wiki_namespace()`를 사용할 수 있습니다.
+
+바이너리 ingest는 `extracted_entities`에서 멱등한 `entities/` stub을 생성합니다
+(L11). frontmatter, 출처 역링크, "확인 필요" 표시가 포함되며 기존 페이지는
+덮어쓰지 않습니다. `detect_contradictions()`는 `topic` frontmatter(없으면 디렉터리)
+로 페이지를 묶고 auxiliary LLM에 직접적인 모순만 판정하게 한 뒤 대칭적인
+`contradictions` / `contradiction_notes` frontmatter를 멱등하게 기록합니다.
+`dry_run=True`는 보고서만 생성합니다.
+
+`export_wiki(target, mode="github"|"repo", clean=False, include_raw=False)`는
+원본 wiki 밖에 결정론적 스냅샷을 씁니다. GitHub 모드는 `Home.md`와 평탄화된
+페이지 이름을 만들고, repo 모드는 경로를 유지하면서
+`scripts/sync_wiki.py::discover_chapters`가 게시할 수 있는 `README.md` 챕터
+항목을 추가합니다. 내부 링크는 내보낸 페이지 이름으로 다시 쓰여집니다.
+
 ## 테스트
 
 | 범위 | 테스트 |
@@ -118,3 +138,6 @@ Mermaid 구문은 `scripts/checks/check_mermaid.py`가 `mermaid.parse()`로 따�
 | 그래프 인식 검색과 CLI | `tests/skills/builtin/llm_wiki/test_search.py`, `tests/skills/builtin/llm_wiki/test_cli.py` |
 | relevance, source-only, 의미 검색 | `tests/skills/builtin/llm_wiki/test_graph_query.py`, `tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
 | advisory lint 관문 | `tests/scripts/test_check_llm_wiki.py` |
+| 네임스페이스와 엔티티 stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
+| 모순 감지 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
+| wiki 게시 | `tests/skills/builtin/llm_wiki/test_export.py` |

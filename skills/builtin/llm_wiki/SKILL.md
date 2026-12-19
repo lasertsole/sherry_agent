@@ -4,7 +4,7 @@ description: "Karpathy's LLM Wiki: build/query interlinked markdown KB."
 when_to_use: "When the user wants to build, ingest into, query, or lint a persistent interlinked markdown knowledge base."
 when_not_to_use: "For transient Q&A, one-off notes, code documentation (code-wiki), or when no curated wiki is wanted."
 roles: [general, researcher, librarian]
-version: 3.0.0
+version: 3.1.0
 author: EMA AI Agent
 license: MIT
 metadata:
@@ -37,8 +37,10 @@ Use this skill when the user:
 ## Wiki Directory Structure
 
 All paths are computed dynamically by the scripts: `APP_HOME/wikis/llm-wiki/` by default
-(`SHERRY_WIKI_DIR` or `SKILLS_TOOLING["llm_wiki_home"]` overrides it). Legacy
-`src/data/wiki/` content is migrated automatically by `init_wiki()`.
+(`SHERRY_WIKI_DIR` or `SKILLS_TOOLING["llm_wiki_home"]` overrides it). Adding
+`--name <wiki>` (or `set_wiki_namespace()`) resolves to
+`APP_HOME/wikis/llm-wiki-<wiki>/`, so pages, graphs and logs stay isolated.
+Legacy `src/data/wiki/` content is migrated automatically by `init_wiki()`.
 
 ```json
 {
@@ -157,6 +159,46 @@ and `` `code-span` `` mentions are EXTRACTED edges; `[[Target|INFERRED]]` and
 frontmatter `extracted_relations` carry the stated confidence. The DB lives at
 `wikis/llm-wiki/.wiki_graph.db`; it is disposable and rebuilt from markdown.
 `networkx` is optional — without it, communities degrade to connected components.
+
+## Namespaces, entity stubs and publishing
+
+Every CLI subcommand accepts `--name <wiki>` in addition to `--tenant`; the
+namespace is set once per command, so all path helpers, graph queries and
+maintenance operations stay in the same isolated tree. The default root is
+unchanged. Programmatic callers can use `set_wiki_namespace()` /
+`reset_wiki_namespace()` (or pass `wiki_root=` explicitly).
+
+Binary ingest also creates minimal `entities/` stubs from `extracted_entities`
+(L11). Stubs carry frontmatter, a source backlink and a visible "verify me"
+marker; existing pages are never overwritten.
+
+Same-topic contradictory claims can be detected with an auxiliary LLM pass:
+
+```python
+from skills.builtin.llm_wiki.scripts import detect_contradictions
+
+report = detect_contradictions()          # writes contradictions frontmatter
+preview = detect_contradictions(dry_run=True)  # report only
+```
+
+The pass groups pages by `topic` frontmatter (falling back to directory),
+writes symmetric `contradictions` / `contradiction_notes` frontmatter and is
+idempotent. `lint_wiki()` already reports these targets.
+
+Finally, `export_wiki()` publishes a deterministic snapshot:
+
+```python
+from skills.builtin.llm_wiki.scripts import export_wiki
+
+export_wiki(target=path, mode="github")   # Home.md + flattened pages
+export_wiki(target=path, mode="repo")     # preserved paths + README.md chapter entry
+```
+
+CLI equivalents: `python -m skills.builtin.llm_wiki contradictions detect
+[--dry-run]` and `export --target DIR --mode {github,repo} [--clean]
+[--include-raw]`. Export never writes inside the source wiki and rewrites
+internal links to exported page names. Repository mode emits a `README.md`
+that `scripts/sync_wiki.py::discover_chapters` can publish as a chapter.
 
 ## Architecture: Three Layers
 

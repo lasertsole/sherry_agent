@@ -86,3 +86,42 @@ def test_cli_strict_lint_exits_one(cli, monkeypatch: pytest.MonkeyPatch, capsys)
     )
     assert cli.main(["lint", "--strict"]) == 1
     assert "High-severity" in capsys.readouterr().err
+
+
+def test_cli_name_sets_namespace_for_command(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    from skills.builtin.llm_wiki.scripts import get_wiki_namespace
+
+    seen: dict = {}
+
+    def fake_init(**kwargs):
+        seen["namespace"] = get_wiki_namespace()
+        return {"created_dirs": []}
+
+    monkeypatch.setattr(cli, "init_wiki", fake_init)
+    assert cli.main(["init", "--name", "alpha"]) == 0
+    assert seen["namespace"] == "alpha"
+    assert get_wiki_namespace() is None
+    capsys.readouterr()
+
+
+def test_cli_contradictions_and_export_dispatch(
+    cli, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    captured: dict = {}
+
+    def fake_detect(**kwargs):
+        captured.update(detect=kwargs)
+        return {"findings": []}
+
+    def fake_export(**kwargs):
+        captured.update(export=kwargs)
+        return {"success": True}
+
+    monkeypatch.setattr(cli, "detect_contradictions", fake_detect)
+    monkeypatch.setattr(cli, "export_wiki", fake_export)
+    assert cli.main(["contradictions", "detect", "--dry-run"]) == 0
+    assert captured["detect"]["dry_run"] is True
+    assert cli.main(["export", "--mode", "repo", "--clean"]) == 0
+    assert captured["export"]["mode"] == "repo"
+    assert captured["export"]["clean"] is True
+    capsys.readouterr()

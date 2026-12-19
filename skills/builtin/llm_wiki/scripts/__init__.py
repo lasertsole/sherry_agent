@@ -30,10 +30,16 @@ _ingest = _load_module("wiki_ingest", "ingest.py")
 _graph = _load_module("wiki_graph", "graph.py")
 _graph_query = _load_module("wiki_graph_query", "graph_query.py")
 _maintenance = _load_module("wiki_maintenance", "maintenance.py")
+_entities = _load_module("wiki_entities", "entities.py")
+_contradictions = _load_module("wiki_contradictions", "contradictions.py")
+_export = _load_module("wiki_export", "export.py")
 
 # Export contents from core
 get_wiki_path = _core.get_wiki_path
 get_wiki_subdir = _core.get_wiki_subdir
+get_wiki_namespace = _core.get_wiki_namespace
+set_wiki_namespace = _core.set_wiki_namespace
+reset_wiki_namespace = _core.reset_wiki_namespace
 init_wiki = _core.init_wiki
 wiki_exists = _core.wiki_exists
 print_structure = _core.print_structure
@@ -57,6 +63,11 @@ save_source = _ingest.save_source
 save_binary_source = _ingest.save_binary_source
 save_search_result = _ingest.save_search_result
 
+# Export contents from L11/L15/L16 helpers
+ensure_entity_stubs = _entities.ensure_entity_stubs
+detect_contradictions = _contradictions.detect_contradictions
+export_wiki = _export.export_wiki
+
 # Export contents from the explicit graph layer
 build_wiki_graph = _graph.build_wiki_graph
 graph_stats = _graph.graph_stats
@@ -69,6 +80,9 @@ query_graph = _graph_query.query
 __all__ = [
     "get_wiki_path",
     "get_wiki_subdir",
+    "get_wiki_namespace",
+    "set_wiki_namespace",
+    "reset_wiki_namespace",
     "init_wiki",
     "wiki_exists",
     "print_structure",
@@ -85,6 +99,9 @@ __all__ = [
     "save_source",
     "save_binary_source",
     "save_search_result",
+    "ensure_entity_stubs",
+    "detect_contradictions",
+    "export_wiki",
     "build_wiki_graph",
     "graph_stats",
     "path",

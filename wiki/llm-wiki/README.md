@@ -6,7 +6,7 @@
 > multimodal ingest path, and the graph-algorithm queries fit beside the
 > markdown knowledge base without changing it.
 
-Source of truth: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`,
+Source of truth: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance,entities,contradictions,export}.py`,
 `skills/builtin/llm_wiki/SKILL.md`, and
 `config/features/infra_side/skills_tooling.py`.
 
@@ -96,7 +96,8 @@ graph DB is available. `relevance_score` weights live in
 `semantic=True` recalls from `wiki_node_vectors` and merges with token hits via
 RRF; both are opt-in and fail-open when embeddings are unavailable.
 `python -m skills.builtin.llm_wiki` exposes `init`, `ingest`, `search`, `lint`,
-`graph`, `index` and `log`. `lint_wiki(format="text"|"markdown")` renders
+`graph`, `index`, `log`, `contradictions detect` and `export`.
+`lint_wiki(format="text"|"markdown")` renders
 severity groups and `scripts/checks/check_llm_wiki.py` runs as an advisory CI
 gate, with `--strict` failing on High findings.
 
@@ -113,6 +114,26 @@ links, tag taxonomy, crossrefs (`crossref_issues`) and raw source provenance
 is validated separately by `scripts/checks/check_mermaid.py` using
 `mermaid.parse()` (no browser); `--strict` fails on parse errors.
 
+## Namespaces, stubs and publishing
+
+Every CLI subcommand accepts `--name <wiki>` alongside `--tenant`. The namespace
+resolves to `APP_HOME/wikis/llm-wiki-<wiki>/` (or `<override>/llm-wiki-<wiki>/`),
+keeping pages, graph DB and logs isolated; the default root is unchanged.
+Programmatic callers can use `set_wiki_namespace()` / `reset_wiki_namespace()`.
+
+Binary ingest now creates idempotent `entities/` stubs from
+`extracted_entities` (L11): frontmatter, a source backlink and a visible
+"verify me" marker. Existing pages are never overwritten. `detect_contradictions()`
+groups pages by `topic` frontmatter (falling back to directory), asks the
+auxiliary LLM for direct conflicts, writes symmetric `contradictions` /
+`contradiction_notes` frontmatter and is idempotent; `dry_run=True` only reports.
+
+`export_wiki(target, mode="github"|"repo", clean=False, include_raw=False)`
+writes a deterministic snapshot outside the source wiki. GitHub mode emits
+`Home.md` plus flattened page names; repo mode preserves paths and adds a
+`README.md` chapter entry that `scripts/sync_wiki.py::discover_chapters` can
+publish. Internal links are rewritten to exported page names.
+
 ## Tests
 
 | Area | Tests |
@@ -124,3 +145,6 @@ is validated separately by `scripts/checks/check_mermaid.py` using
 | Graph-aware search and CLI | `tests/skills/builtin/llm_wiki/test_search.py`, `tests/skills/builtin/llm_wiki/test_cli.py` |
 | Relevance, sources-only and semantic recall | `tests/skills/builtin/llm_wiki/test_graph_query.py`, `tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
 | Advisory lint gate | `tests/scripts/test_check_llm_wiki.py` |
+| Namespaces and entity stubs | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
+| Contradiction detection | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
+| Wiki export | `tests/skills/builtin/llm_wiki/test_export.py` |

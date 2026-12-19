@@ -4,9 +4,11 @@ All paths are computed dynamically from the project root; no hardcoded absolute 
 """
 
 import sys
+import re
 import json
 import os
 import shutil
+from contextvars import ContextVar, Token
 from pathlib import Path
 from loguru import logger
 
@@ -43,17 +45,53 @@ WIKI_STRUCTURE = {
 
 _LEGACY_SUBDIR = SKILLS_TOOLING["wiki_subdir"]
 _CODE_WIKI_MARKER = ".codewiki-state.json"
+_NAMESPACE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+# Namespace is process-local and async-safe. The CLI sets it once per command;
+# library callers can use ``set_wiki_namespace`` for explicit isolation.
+_WIKI_NAMESPACE: ContextVar[str | None] = ContextVar("llm_wiki_namespace", default=None)
+
+
+def set_wiki_namespace(name: str | None) -> Token[str | None]:
+    """Set the active wiki namespace for this context; returns a reset token."""
+    value = (name or "").strip() or None
+    if value is not None and not _NAMESPACE_RE.fullmatch(value):
+        raise ValueError(
+            "wiki namespace must be 1-64 chars: letters, digits, dot, dash, underscore"
+        )
+    return _WIKI_NAMESPACE.set(value)
+
+
+def reset_wiki_namespace(token: Token[str | None]) -> None:
+    """Restore the namespace captured by :func:`set_wiki_namespace`."""
+    _WIKI_NAMESPACE.reset(token)
+
+
+def get_wiki_namespace() -> str | None:
+    """Return the active wiki namespace, if any."""
+    return _WIKI_NAMESPACE.get()
 
 
 def get_wiki_path(tenant: str | None = None) -> Path:
-    """Resolve the tenant-scoped llm_wiki root.
+    """Resolve the tenant- and namespace-scoped llm_wiki root.
 
-    ``default`` (the single-tenant deployment) keeps the legacy
-    ``APP_HOME/wikis/llm-wiki`` root; other tenants get a child directory with
-    the same name, so existing wikis remain visible without migration.
+    Without a namespace, ``default`` keeps the legacy
+    ``APP_HOME/wikis/llm-wiki`` root. With ``--name <wiki>``, the root becomes
+    ``APP_HOME/wikis/llm-wiki-<wiki>`` (or ``<override>/llm-wiki-<wiki>``),
+    so named wikis never share pages, graphs or indices.
     """
     override = str(SKILLS_TOOLING.get("llm_wiki_home") or os.getenv("SHERRY_WIKI_DIR", "")).strip()
-    base = Path(override).expanduser().resolve() if override else APP_HOME / "wikis" / "llm-wiki"
+    name = get_wiki_namespace()
+    if name:
+        base = (
+            Path(override).expanduser() / f"llm-wiki-{name}"
+            if override
+            else APP_HOME / "wikis" / f"llm-wiki-{name}"
+        )
+    else:
+        base = (
+            Path(override).expanduser().resolve() if override else APP_HOME / "wikis" / "llm-wiki"
+        )
     return scoped_root(base, tenant)
 
 

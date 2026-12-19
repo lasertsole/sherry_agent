@@ -5,7 +5,7 @@
 > `llm_wiki` 技能的设计说明：显式图层、多模态 ingest 路径与图算法查询如何与
 > markdown 知识库并存，而不改变后者。
 
-事实来源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`、
+事实来源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance,entities,contradictions,export}.py`、
 `skills/builtin/llm_wiki/SKILL.md` 与
 `config/features/infra_side/skills_tooling.py`。
 
@@ -86,7 +86,8 @@ grep 路径，但在图库可用时按度数排序命中并附带邻居。`relev
 `query_graph(..., sources_only=True)` 只保留源节点；`semantic=True` 会从
 `wiki_node_vectors` 召回并通过 RRF 与 token 命中合并。两者都是 opt-in，
 embed 不可用时 fail-open。`python -m skills.builtin.llm_wiki` 提供 `init`、
-`ingest`、`search`、`lint`、`graph`、`index` 与 `log`。
+`ingest`、`search`、`lint`、`graph`、`index`、`log`、`contradictions detect`
+与 `export`。
 `lint_wiki(format="text"|"markdown")` 按严重级别分组渲染，
 `scripts/checks/check_llm_wiki.py` 作为 advisory CI 门禁运行，
 `--strict` 在 High 级别发现非空时失败。
@@ -103,6 +104,24 @@ tag taxonomy、crossref（`crossref_issues`）与 raw 源 provenance
 `scripts/checks/check_mermaid.py` 用 `mermaid.parse()` 单独校验（无需浏览器），
 `--strict` 在解析错误时失败。
 
+## 命名空间、stub 与发布
+
+每个 CLI 子命令都接受 `--name <wiki>` 与 `--tenant`。命名空间解析到
+`APP_HOME/wikis/llm-wiki-<wiki>/`（或 `<override>/llm-wiki-<wiki>/`），
+页面、图数据库与日志彼此隔离；默认根目录不变。程序化调用可用
+`set_wiki_namespace()` / `reset_wiki_namespace()`。
+
+二进制 ingest 现在会从 `extracted_entities` 幂等生成 `entities/` stub（L11）：
+带 frontmatter、来源反向链接与显式的「待核实」标记；已有页面不会被覆盖。
+`detect_contradictions()` 按 `topic` frontmatter（回退到目录）分组页面，
+调用 auxiliary LLM 找出直接冲突，对称写入 `contradictions` /
+`contradiction_notes` frontmatter，并且幂等；`dry_run=True` 只生成报告。
+
+`export_wiki(target, mode="github"|"repo", clean=False, include_raw=False)`
+在源 wiki 之外写入确定性快照。GitHub 模式生成 `Home.md` 与扁平化页名；
+repo 模式保留路径并增加 `README.md` 章节入口，可被
+`scripts/sync_wiki.py::discover_chapters` 发布。内部链接会重写为导出页名。
+
 ## 测试
 
 | 范围 | 测试 |
@@ -114,3 +133,6 @@ tag taxonomy、crossref（`crossref_issues`）与 raw 源 provenance
 | 图感知搜索与 CLI | `tests/skills/builtin/llm_wiki/test_search.py`、`tests/skills/builtin/llm_wiki/test_cli.py` |
 | relevance、仅源与语义召回 | `tests/skills/builtin/llm_wiki/test_graph_query.py`、`tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
 | advisory lint 门禁 | `tests/scripts/test_check_llm_wiki.py` |
+| 命名空间与实体 stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
+| 矛盾检测 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
+| wiki 导出 | `tests/skills/builtin/llm_wiki/test_export.py` |

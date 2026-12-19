@@ -5,7 +5,7 @@
 > `llm_wiki` スキルの設計資料：明示的グラフ、マルチモーダル ingest、グラフ
 > アルゴリズムのクエリが、markdown ナレッジベースを変えずにどう共存するか。
 
-情報源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance}.py`、
+情報源：`skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,graph_query,maintenance,entities,contradictions,export}.py`、
 `skills/builtin/llm_wiki/SKILL.md`、
 `config/features/infra_side/skills_tooling.py`。
 
@@ -91,7 +91,7 @@ wiki グラフは code_intel / graph_rag と意図的に統合しません——
 ノードだけを残し、`semantic=True` は `wiki_node_vectors` から検索して RRF で
 トークン結果と統合します。どちらも opt-in で、embed が使えなければ fail-open
 です。`python -m skills.builtin.llm_wiki` は `init`、`ingest`、`search`、`lint`、
-`graph`、`index`、`log` を提供します。`lint_wiki(format="text"|"markdown")` は
+`graph`、`index`、`log`、`contradictions detect`、`export` を提供します。`lint_wiki(format="text"|"markdown")` は
 重大度ごとにレポートを描画し、`scripts/checks/check_llm_wiki.py` は advisory CI
 ゲートとして動作し、`--strict` は High 検出で失敗します。
 
@@ -108,6 +108,27 @@ raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレ�
 `mermaid.parse()` で個別に検証します（ブラウザ不要）。`--strict` は解析エラーで
 失敗します。
 
+## 名前空間、stub、公開
+
+すべての CLI サブコマンドは `--tenant` に加えて `--name <wiki>` を受け取ります。
+名前空間は `APP_HOME/wikis/llm-wiki-<wiki>/`（または
+`<override>/llm-wiki-<wiki>/`）に解決され、ページ・グラフ DB・ログが分離します。
+既定のルートは変わりません。プログラムからは `set_wiki_namespace()` /
+`reset_wiki_namespace()` を使えます。
+
+バイナリ ingest は `extracted_entities` から冪等に `entities/` stub を生成します
+（L11）。frontmatter、出典へのバックリンク、「要確認」の印を持ち、既存ページは
+上書きしません。`detect_contradictions()` は `topic` frontmatter（なければディレクトリ）
+でページを grouping し、auxiliary LLM に直接矛盾だけを判定させ、対称的な
+`contradictions` / `contradiction_notes` frontmatter を冪等に書き込みます。
+`dry_run=True` はレポートのみです。
+
+`export_wiki(target, mode="github"|"repo", clean=False, include_raw=False)` は
+ソース wiki の外に決定的なスナップショットを書きます。GitHub モードは
+`Home.md` とフラット化したページ名を生成し、repo モードはパスを保持して
+`scripts/sync_wiki.py::discover_chapters` が公開できる `README.md` 章エントリを
+追加します。内部リンクは公開先のページ名へ書き換えられます。
+
 ## テスト
 
 | 範囲 | テスト |
@@ -119,3 +140,6 @@ raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレ�
 | グラフ対応検索と CLI | `tests/skills/builtin/llm_wiki/test_search.py`、`tests/skills/builtin/llm_wiki/test_cli.py` |
 | relevance、source-only、意味検索 | `tests/skills/builtin/llm_wiki/test_graph_query.py`、`tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
 | advisory lint ゲート | `tests/scripts/test_check_llm_wiki.py` |
+| 名前空間とエンティティ stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
+| 矛盾検出 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
+| wiki 公開 | `tests/skills/builtin/llm_wiki/test_export.py` |

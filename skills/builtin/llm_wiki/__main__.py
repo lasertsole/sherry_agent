@@ -11,18 +11,23 @@ from pathlib import Path
 from skills.builtin.llm_wiki.scripts import (
     build_wiki_graph,
     communities,
+    detect_contradictions,
     explain,
+    export_wiki,
     god_nodes,
     init_wiki,
     lint_wiki,
     path,
     query_graph,
     rebuild_index,
+    reset_wiki_namespace,
     rotate_log,
     save_binary_source,
     save_source,
     search_wiki,
+    set_wiki_namespace,
 )
+from skills.builtin.llm_wiki.scripts.export import MODES as EXPORT_MODES
 from skills.builtin.llm_wiki.scripts.search import _format_lint_report
 
 HIGH_KEYS = ("errors", "broken_links", "frontmatter_issues")
@@ -34,6 +39,7 @@ def _print_json(value: object) -> None:
 
 def _add_tenant(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--tenant", default=None, help="optional wiki tenant id")
+    parser.add_argument("--name", default=None, help="optional isolated wiki namespace")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -102,11 +108,34 @@ def build_parser() -> argparse.ArgumentParser:
     log_rotate = log_commands.add_parser("rotate")
     _add_tenant(log_rotate)
 
+    contradictions = subparsers.add_parser("contradictions", help="contradiction detection")
+    contradiction_commands = contradictions.add_subparsers(
+        dest="contradictions_command", required=True
+    )
+    contradiction_detect = contradiction_commands.add_parser("detect")
+    contradiction_detect.add_argument("--dry-run", action="store_true")
+    _add_tenant(contradiction_detect)
+
+    export = subparsers.add_parser("export", help="export the wiki")
+    export.add_argument("--target", type=Path, default=None)
+    export.add_argument("--mode", choices=EXPORT_MODES, default="github")
+    export.add_argument("--clean", action="store_true")
+    export.add_argument("--include-raw", action="store_true")
+    _add_tenant(export)
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    token = set_wiki_namespace(getattr(args, "name", None))
+    try:
+        return _dispatch(args)
+    finally:
+        reset_wiki_namespace(token)
+
+
+def _dispatch(args: argparse.Namespace) -> int:
     command = args.command
 
     if command == "init":
@@ -177,6 +206,18 @@ def main(argv: list[str] | None = None) -> int:
         _print_json(rebuild_index(tenant=args.tenant))
     elif command == "log":
         _print_json(rotate_log(tenant=args.tenant))
+    elif command == "contradictions":
+        _print_json(detect_contradictions(tenant=args.tenant, dry_run=args.dry_run))
+    elif command == "export":
+        _print_json(
+            export_wiki(
+                tenant=args.tenant,
+                target=args.target,
+                mode=args.mode,
+                clean=args.clean,
+                include_raw=args.include_raw,
+            )
+        )
     return 0
 
 
