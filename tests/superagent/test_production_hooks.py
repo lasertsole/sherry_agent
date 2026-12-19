@@ -45,6 +45,22 @@ def _captured_lane(monkeypatch):
     clear_registry()
 
 
+def _dispatch_and_settle(name: str, payload: dict) -> dict:
+    """Dispatch on one loop and let the spawn's background lane task run.
+
+    ``spawn_subagent_direct`` launches the lane via ``asyncio.create_task``;
+    closing the loop with ``asyncio.run`` before that task is scheduled drops
+    it (a race that only shows up under CI load).  Yield once so it lands.
+    """
+
+    async def _go():
+        result = await loopback.dispatch(name, payload)
+        await asyncio.sleep(0.01)
+        return result
+
+    return asyncio.run(_go())
+
+
 def test_install_registers_all_twelve_hooks():
     superagent_hooks.install(loopback.register_hook)
 
@@ -81,7 +97,7 @@ def test_spawn_returns_real_run_id_and_keeps_ownership(_captured_lane):
         "expects_completion_message": True,
         "label": ticket_id,
     }
-    result = asyncio.run(loopback.dispatch("spawn", payload))
+    result = _dispatch_and_settle("spawn", payload)
 
     assert result["handled"] is True
     assert result["status"] == "accepted"
@@ -99,9 +115,7 @@ def test_spawn_returns_real_run_id_and_keeps_ownership(_captured_lane):
 
 def test_spawn_without_label_synthesizes_task(_captured_lane):
     superagent_hooks.install(loopback.register_hook)
-    result = asyncio.run(
-        loopback.dispatch("spawn", {"requester_session_key": MAIN_SESSION_KEY, "env": {}})
-    )
+    result = _dispatch_and_settle("spawn", {"requester_session_key": MAIN_SESSION_KEY, "env": {}})
     assert result["status"] == "accepted"
     run = get_run(result["run_id"])
     assert run is not None
