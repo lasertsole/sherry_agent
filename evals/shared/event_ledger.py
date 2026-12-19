@@ -1,7 +1,7 @@
 """Eval-side in-memory ledger of agent-side trajectory events.
 
 `RECORD_TRAJECTORY_EVENT` is the agent-side producer hook used by gates,
-compaction, guardrails, PTC/LDW experience events and the grep nudge. The server
+compaction, guardrails, PTC/LDW experience events and the grep gate. The server
 assembly normally registers the SQLite recorder; an eval process may not have
 that assembly, and events emitted OUTSIDE a turn scope (the forced extraction
 pass) are dropped by the store recorder's empty-turn guard.
