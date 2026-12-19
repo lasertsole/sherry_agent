@@ -58,6 +58,8 @@ def test_factory_injects_the_selected_strategy(monkeypatch):
     backend = _RecordingBackend()
     monkeypatch.setattr(core, "setup_embed_model", lambda: None)
     monkeypatch.setattr(core, "_build_embedding_backend", lambda: backend)
+    # setup is stubbed out here, so a previous test's degradation must not leak.
+    monkeypatch.setattr(core, "_setup_error", None)
 
     model = core.build_embed_model()
 
