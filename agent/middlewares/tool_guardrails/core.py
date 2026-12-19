@@ -119,12 +119,31 @@ class _TurnGuardrailState:
     last_result_hash_by_tool: dict[str, str] = field(default_factory=dict)
     result_repetition_streaks: dict[str, int] = field(default_factory=dict)
     result_repetition_warned: set[str] = field(default_factory=set)
+    #: Total tool calls in the current turn (reset in before_agent).
+    turn_tool_calls: int = 0
+    #: Last turn_tool_calls count when each same-tool+same-args signature fired.
+    signature_last_call: dict[str, int] = field(default_factory=dict)
+    #: Last turn_tool_calls count when each same-tool+same-result target fired.
+    #: Key is ``"<tool>:<output_hash>"``.
+    result_last_call: dict[str, int] = field(default_factory=dict)
+    #: Existing intercept counts for blocked repetition targets. The signature
+    #: target is keyed by its signature string; the result target by
+    #: ``"<tool>:<output_hash>"``. Decayed globally once stale for >10 calls.
+    signature_intercepts: dict[str, int] = field(default_factory=dict)
+    result_intercepts: dict[str, int] = field(default_factory=dict)
     last_pathology: tuple[str, int, int] | None = None
     recovery_mode: bool = False
     recovery_violation_count: int = 0
 
 
 _GUARDRAIL_STATE_KEY = StateKey.TOOL_GUARDRAIL_STATE
+
+#: A stale repetition/result target (more than this many other tool calls
+#: since its last occurrence) loses one intercept count per tool call.
+STALE_INTERCEPT_DECAY_GAP = 10
+
+#: English tool-error returned when a repeated/no-progress call is intercepted.
+NO_PROGRESS_BLOCK_MESSAGE = "This tool is blocked due to no progress. Please retry later."
 
 #: Per-session mutation locks for the guardrail state (see _state_lock).
 _STATE_LOCKS: dict[str, threading.Lock] = {}
@@ -649,6 +668,10 @@ class ToolGuardrails(AgentMiddleware):
         gs.last_result_hash_by_tool.clear()
         gs.result_repetition_streaks.clear()
         gs.result_repetition_warned.clear()
+        gs.signature_intercepts.clear()
+        gs.result_intercepts.clear()
+        gs.signature_last_call.clear()
+        gs.result_last_call.clear()
         gs.last_signature = None
         gs.signature_streak = 0
         gs.last_pathology = None
@@ -706,10 +729,28 @@ class ToolGuardrails(AgentMiddleware):
         )
         if action == GuardrailAction.HALT:
             gs.halt_decision = action
-        elif action == GuardrailAction.BLOCK and not signature_block:
-            # A signature block is narrower than a tool block (other argument
-            # variants stay available); every other BLOCK closes the tool.
-            gs.blocked_tools.add(tool_name)
+        elif action == GuardrailAction.BLOCK:
+            pathology = gs.last_pathology[0] if gs.last_pathology is not None else ""
+            count = gs.last_pathology[1] if gs.last_pathology is not None else 1
+            if signature_block:
+                sig = signature(tool_name, args_hash)
+                gs.signature_intercepts.setdefault(sig, max(1, count))
+                gs.signature_last_call.setdefault(sig, gs.turn_tool_calls)
+            else:
+                # A signature block is narrower than a tool block (other
+                # argument variants stay available); every other BLOCK closes
+                # the tool.
+                gs.blocked_tools.add(tool_name)
+                if output_hash is not None:
+                    res_key = f"{tool_name}:{output_hash}"
+                    no_progress_key = f"{tool_name}:{result_hash}" if result_hash else ""
+                    fallback_count = (
+                        gs.no_progress_counts.get(no_progress_key, 1) if no_progress_key else 1
+                    )
+                    gs.result_intercepts.setdefault(
+                        res_key, max(1, count if pathology else fallback_count)
+                    )
+                    gs.result_last_call.setdefault(res_key, gs.turn_tool_calls)
         return action
 
     @staticmethod
@@ -837,6 +878,8 @@ class ToolGuardrails(AgentMiddleware):
         is_error = str(getattr(result, "status", "")).lower() == "error"
         result_content = str(result.content) if result.content else ""
         output_hash = self._result_hash(result_content) if not is_error else None
+        if output_hash is not None:
+            gs.result_last_call[f"{tool_name}:{output_hash}"] = gs.turn_tool_calls
         result_hash = output_hash if is_idempotent else None
 
         if not is_error and self._clears_blocks_on_progress(request.tool):
@@ -983,6 +1026,53 @@ class ToolGuardrails(AgentMiddleware):
 
         return result
 
+    def _decay_stale_intercepts(self, gs: _TurnGuardrailState) -> None:
+        """Globally decay stale intercept counts by one per tool call.
+
+        A target (same tool+args signature or same tool+result hash) whose
+        last call count is more than STALE_INTERCEPT_DECAY_GAP behind the
+        current turn total loses one intercept count on every new tool call;
+        at zero the target is released for a later retry.
+        """
+        now = gs.turn_tool_calls
+        for sig in list(gs.signature_intercepts):
+            last = gs.signature_last_call.get(sig)
+            if last is None or now - last <= STALE_INTERCEPT_DECAY_GAP:
+                continue
+            remaining = gs.signature_intercepts[sig] - 1
+            if remaining <= 0:
+                gs.signature_intercepts.pop(sig, None)
+                gs.blocked_signatures.discard(sig)
+                gs.signature_last_call.pop(sig, None)
+            else:
+                gs.signature_intercepts[sig] = remaining
+        for res_key in list(gs.result_intercepts):
+            last = gs.result_last_call.get(res_key)
+            if last is None or now - last <= STALE_INTERCEPT_DECAY_GAP:
+                continue
+            remaining = gs.result_intercepts[res_key] - 1
+            if remaining <= 0:
+                gs.result_intercepts.pop(res_key, None)
+                gs.result_last_call.pop(res_key, None)
+                tool_name, _, result_hash = res_key.partition(":")
+                if not any(key.startswith(f"{tool_name}:") for key in gs.result_intercepts):
+                    gs.blocked_tools.discard(tool_name)
+                    gs.result_repetition_streaks.pop(tool_name, None)
+                    gs.last_result_hash_by_tool.pop(tool_name, None)
+                    gs.result_repetition_warned.discard(tool_name)
+                if result_hash:
+                    gs.no_progress_counts.pop(f"{tool_name}:{result_hash}", None)
+            else:
+                gs.result_intercepts[res_key] = remaining
+
+    def _tick_turn_tool_call(
+        self, gs: _TurnGuardrailState, tool_name: str, args_digest: str
+    ) -> None:
+        """Advance the turn-wide tool-call counter, decay stale targets, refresh last-call."""
+        gs.turn_tool_calls += 1
+        self._decay_stale_intercepts(gs)
+        gs.signature_last_call[signature(tool_name, args_digest)] = gs.turn_tool_calls
+
     def _wrap_tool_call_precheck(
         self,
         request: ToolCallRequest,
@@ -995,6 +1085,8 @@ class ToolGuardrails(AgentMiddleware):
 
         session_id = self._get_session_id(request.state)
         gs = self._get_state(session_id)
+        args_digest = args_hash(request.tool_call.get("args", {}) or {})
+        self._tick_turn_tool_call(gs, tool_name, args_digest)
 
         if gs.halt_decision is not None:
             _record_guardrail_event(session_id, GuardrailAction.HALT, tool_name, "previous halt")
@@ -1006,43 +1098,16 @@ class ToolGuardrails(AgentMiddleware):
             )
 
         if gs.blocked_signatures:
-            args_digest = args_hash(request.tool_call.get("args", {}) or {})
             blocked_sig = signature(tool_name, args_digest)
             if blocked_sig in gs.blocked_signatures:
-                # A model that ignores a signature block keeps emitting the
-                # same call: each retry is a full model round-trip and the
-                # guardrail must escalate to HALT just like blocked_tools
-                # (measured: 116 identical blocked terminal calls, 0 edits,
-                # iteration budget exhausted).
-                repeat_key = f"signature:{blocked_sig}"
-                repeats = gs.blocked_tool_repeats.get(repeat_key, 0) + 1
-                gs.blocked_tool_repeats[repeat_key] = repeats
-                if repeats >= self.config.blocked_tool_halt_after:
-                    gs.halt_decision = GuardrailAction.HALT
-                    _record_guardrail_event(
-                        session_id,
-                        GuardrailAction.HALT,
-                        tool_name,
-                        "repeated calls to a blocked signature",
-                    )
-                    return ToolMessage(
-                        content=self._halt_message(
-                            tool_name, "repeated calls to a blocked signature"
-                        ),
-                        tool_call_id=request.tool_call.get("id", ""),
-                        name=tool_name,
-                        status="error",
-                    )
+                # Do not stop the agent: return an actionable tool error and
+                # let the global stale-intercept decay release this signature
+                # after >10 other tool calls ("retry later").
                 _record_guardrail_event(
                     session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
                 )
                 return ToolMessage(
-                    content=self._block_message(
-                        tool_name,
-                        "repeated identical call",
-                        repeats,
-                        self.config.blocked_tool_halt_after,
-                    ),
+                    content=NO_PROGRESS_BLOCK_MESSAGE,
                     tool_call_id=request.tool_call.get("id", ""),
                     name=tool_name,
                     status="error",
@@ -1055,29 +1120,15 @@ class ToolGuardrails(AgentMiddleware):
             return None
 
         if tool_name in gs.blocked_tools:
-            # A model that ignores the block keeps re-emitting the SAME call;
-            # each retry is a full model round-trip (measured: 46 blocked calls
-            # in one turn while the main agent re-ran one grep). Escalate to
-            # HALT after a few ignored blocks so the circuit breaker actually
-            # ends the turn instead of answer-blocking forever.
+            # Never terminate the turn here: return the no-progress error so
+            # the agent can switch tools; the global decay cools stale targets.
             repeats = gs.blocked_tool_repeats.get(tool_name, 0) + 1
             gs.blocked_tool_repeats[tool_name] = repeats
-            if repeats >= self.config.blocked_tool_halt_after:
-                gs.halt_decision = GuardrailAction.HALT
-                _record_guardrail_event(
-                    session_id, GuardrailAction.HALT, tool_name, "repeated calls to a blocked tool"
-                )
-                return ToolMessage(
-                    content=self._halt_message(tool_name, "repeated calls to a blocked tool"),
-                    tool_call_id=request.tool_call.get("id", ""),
-                    name=tool_name,
-                    status="error",
-                )
             _record_guardrail_event(
                 session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
             )
             return ToolMessage(
-                content=self._block_message(tool_name, "previously blocked", 0, 0),
+                content=NO_PROGRESS_BLOCK_MESSAGE,
                 tool_call_id=request.tool_call.get("id", ""),
                 name=tool_name,
                 status="error",

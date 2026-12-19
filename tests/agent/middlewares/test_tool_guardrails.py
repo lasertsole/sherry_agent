@@ -449,11 +449,11 @@ def test_recovery_disabled_legacy_behavior():
     assert "T" in gs.blocked_tools
     assert "recovery mode active" not in outs[-1].content  # legacy block text preserved
     assert "🚫" in outs[-1].content
-    # legacy precheck short-circuit: "previously blocked" message, NO release
+    # legacy precheck short-circuit: actionable no-progress error, NO release
     blocked = mw._wrap_tool_call_precheck(_mkreq(sess, "T", {"a": 1}, "c10"))
     assert blocked is not None
     assert blocked.status == "error"
-    assert "previously blocked" in blocked.content
+    assert blocked.content == mod.NO_PROGRESS_BLOCK_MESSAGE
     gs = mw._get_state(sess)
     assert "T" in gs.blocked_tools  # tool stays blocked — no release
 
@@ -691,7 +691,7 @@ def test_signature_block_covers_only_the_repeated_arguments():
     assert "web" not in gs.blocked_tools
     blocked = mw._wrap_tool_call_precheck(_mkreq(ses, "web", {"q": "same"}, "c7"))
     assert blocked is not None
-    assert "repeated identical call" in blocked.content
+    assert blocked.content == mod.NO_PROGRESS_BLOCK_MESSAGE
     assert blocked.status == "error"
 
     # A different argument variant stays available.
@@ -931,69 +931,132 @@ def precheck(mw, sess, name, args, call_id):
     return mw._wrap_tool_call_precheck(request)
 
 
-def test_repeated_calls_to_a_blocked_tool_halt_the_turn():
-    """The model ignoring a BLOCK must not cost a model round-trip forever.
-
-    Measured: one turn re-emitted the same blocked ``terminal`` call 46 times;
-    each retry is a full model call. After ``blocked_tool_halt_after`` ignored
-    blocks the breaker halts the turn (the AIMessage that ends the graph loop).
-    """
-    mw = make_mw()
-    sess = "sess-blocked-halt"
+def test_repeated_calls_to_a_blocked_tool_return_error_without_halting():
+    """Ignored blocks return a retry-later tool error instead of stopping the agent."""
+    mw = make_mw(blocked_tool_halt_after=1)
+    sess = "sess-blocked-tool-error"
     mw._before_agent_impl({"session_id": sess})
     gs = mw._get_state(sess)
     gs.blocked_tools.add("T")
 
-    out1 = precheck(mw, sess, "T", {"a": 1}, "c1")
-    assert "blocked" in str(out1.content).lower()
-    assert gs.halt_decision is None  # first ignored block still answers BLOCK
-
-    out2 = precheck(mw, sess, "T", {"a": 2}, "c2")
-    assert "blocked" in str(out2.content).lower()
-    assert gs.halt_decision is None  # second ignored block still answers BLOCK
-
-    out3 = precheck(mw, sess, "T", {"a": 3}, "c3")
-    assert "halted" in str(out3.content).lower()  # 3rd ignored block halts
-    assert gs.halt_decision == HALT
+    for index in range(3):
+        out = precheck(mw, sess, "T", {"a": index}, f"c{index}")
+        assert out is not None
+        assert out.status == "error"
+        assert out.content == mod.NO_PROGRESS_BLOCK_MESSAGE
+        assert gs.halt_decision is None
 
 
-def test_repeated_calls_to_a_blocked_signature_halt_the_turn():
-    """A blocked SIGNATURE must escalate like a blocked tool (measured: 116
-    ignored blocks of one terminal signature burned the iteration budget)."""
-    mw = make_mw(blocked_tool_halt_after=3)
-    sess = "sess-blocked-sig-halt"
+def test_repeated_calls_to_a_blocked_signature_return_error_without_halting():
+    """A blocked signature returns the no-progress error; other args stay available."""
+    mw = make_mw(blocked_tool_halt_after=1)
+    sess = "sess-blocked-sig-error"
     mw._before_agent_impl({"session_id": sess})
     gs = mw._get_state(sess)
     sig = mod.signature("terminal", mod.args_hash({"commands": "ls testdata/config"}))
     gs.blocked_signatures.add(sig)
 
     out1 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c1")
-    assert "repeated identical call" in str(out1.content)
-    assert "(1 occurrences, limit: 3)" in str(out1.content)
+    assert out1 is not None
+    assert out1.content == mod.NO_PROGRESS_BLOCK_MESSAGE
+    assert out1.status == "error"
     assert gs.halt_decision is None
 
     # A different argument variant still passes precheck (only the blocked
-    # signature is refused); it must not be affected by the repeat counter.
+    # signature is refused).
     assert precheck(mw, sess, "terminal", {"commands": "pwd"}, "c4") is None
 
     out2 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c2")
-    assert "repeated identical call" in str(out2.content)
+    assert out2 is not None
+    assert out2.content == mod.NO_PROGRESS_BLOCK_MESSAGE
     assert gs.halt_decision is None
 
-    out3 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c3")
-    assert "halted" in str(out3.content).lower()
-    assert gs.halt_decision == HALT
 
-
-def test_the_halt_threshold_comes_from_config():
-    mw = make_mw(blocked_tool_halt_after=1)
-    sess = "sess-blocked-halt-1"
+def test_stale_signature_intercept_decays_globally_and_releases():
+    """After >10 other tool calls, each call decrements the intercept count globally."""
+    mw = make_mw()
+    sess = "sess-decay-sig"
     mw._before_agent_impl({"session_id": sess})
     gs = mw._get_state(sess)
-    gs.blocked_tools.add("T")
-    out = precheck(mw, sess, "T", {"a": 1}, "c1")
-    assert "halted" in str(out.content).lower()
-    assert gs.halt_decision == HALT
+    sig = mod.signature("terminal", mod.args_hash({"commands": "ls testdata/config"}))
+    gs.blocked_signatures.add(sig)
+    gs.signature_intercepts[sig] = 2
+    gs.signature_last_call[sig] = 1
+    gs.turn_tool_calls = 0
+
+    # Calls 1..11: gap stays <= 10, no decay yet.
+    for index in range(11):
+        assert precheck(mw, sess, "other_tool", {"i": index}, f"o{index}") is None
+    assert gs.signature_intercepts[sig] == 2
+    assert sig in gs.blocked_signatures
+
+    # Call 12: gap 12-1=11 > 10 -> one decrement.
+    assert precheck(mw, sess, "other_tool", {"i": 11}, "o11") is None
+    assert gs.signature_intercepts[sig] == 1
+    assert sig in gs.blocked_signatures
+
+    # Call 13: decrement to 0 -> released.
+    assert precheck(mw, sess, "other_tool", {"i": 12}, "o12") is None
+    assert sig not in gs.signature_intercepts
+    assert sig not in gs.blocked_signatures
+    assert precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c1") is None
+
+
+def test_stale_result_intercept_decays_globally_and_unblocks_tool():
+    mw = make_mw()
+    sess = "sess-decay-result"
+    mw._before_agent_impl({"session_id": sess})
+    gs = mw._get_state(sess)
+    result_hash = "deadbeef"
+    res_key = f"terminal:{result_hash}"
+    gs.blocked_tools.add("terminal")
+    gs.result_intercepts[res_key] = 2
+    gs.result_last_call[res_key] = 1
+    gs.result_repetition_streaks["terminal"] = 6
+    gs.last_result_hash_by_tool["terminal"] = result_hash
+    gs.turn_tool_calls = 0
+
+    for index in range(11):
+        assert precheck(mw, sess, "other_tool", {"i": index}, f"o{index}") is None
+    assert gs.result_intercepts[res_key] == 2
+
+    assert precheck(mw, sess, "other_tool", {"i": 11}, "o11") is None
+    assert gs.result_intercepts[res_key] == 1
+    assert "terminal" in gs.blocked_tools
+
+    assert precheck(mw, sess, "other_tool", {"i": 12}, "o12") is None
+    assert res_key not in gs.result_intercepts
+    assert "terminal" not in gs.blocked_tools
+    assert "terminal" not in gs.result_repetition_streaks
+    assert "terminal" not in gs.last_result_hash_by_tool
+    assert precheck(mw, sess, "terminal", {"commands": "ls"}, "c1") is None
+
+
+def test_last_call_count_refreshes_on_each_same_tool_and_result():
+    mw = make_mw(result_repetition_warn_after=3, result_repetition_block_after=6)
+    sess = "sess-last-call-refresh"
+    mw._before_agent_impl({"session_id": sess})
+    tool = NON_IDEMPOTENT_TOOL
+
+    def _call(name, args, content, call_id):
+        assert precheck(mw, sess, name, args, call_id) is None
+        return wrap_call(mw, sess, name, args, content, call_id, tool=tool)
+
+    _call("terminal", {"commands": "rg one"}, "same output", "c1")
+    gs = mw._get_state(sess)
+    sig = mod.signature("terminal", mod.args_hash({"commands": "rg one"}))
+    res_key = f"terminal:{mod.ToolGuardrails._result_hash('same output')}"
+    assert gs.turn_tool_calls == 1
+    assert gs.signature_last_call[sig] == 1
+    assert gs.result_last_call[res_key] == 1
+
+    for index in range(5):
+        _call("other_tool", {"i": index}, f"r{index}", f"o{index}")
+    _call("terminal", {"commands": "rg one"}, "same output", "c2")
+    gs = mw._get_state(sess)
+    assert gs.turn_tool_calls == 7
+    assert gs.signature_last_call[sig] == 7
+    assert gs.result_last_call[res_key] == 7
 
 
 # --------------------------------------------------------------------------- interception trace
