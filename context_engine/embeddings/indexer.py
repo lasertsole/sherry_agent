@@ -69,7 +69,11 @@ def index_pending_messages(session_id: str | None = None) -> int:
     for start in range(0, len(pending), _BATCH_SIZE):
         batch = pending[start : start + _BATCH_SIZE]
         texts = [_content_text(row["content"]) for row in batch]
-        vectors = embed(texts)
+        try:
+            vectors = embed(texts)
+        except Exception as exc:  # noqa: BLE001 - embedding is optional self-heal work
+            logger.warning("message embeddings paused: {}", exc)
+            break
         rows = [
             (row["session_id"], row["id"], vector, _EMBED_MODEL_NAME)
             for row, vector in zip(batch, vectors)

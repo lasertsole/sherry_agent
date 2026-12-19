@@ -97,13 +97,16 @@ def _ensure_downloaded() -> None:
         return
     _WEIGHT_DIR.mkdir(parents=True, exist_ok=True)
     logger.info("Downloading bge-m3-q8_0.gguf to %s ...", _WEIGHT_DIR)
-    tmp = Llama.from_pretrained(
-        repo_id="ggml-org/bge-m3-Q8_0-GGUF",
-        filename="bge-m3-q8_0.gguf",
-        local_dir=str(_WEIGHT_DIR),
-        embedding=True,
-    )
-    tmp.close()
+    try:
+        tmp = Llama.from_pretrained(
+            repo_id="ggml-org/bge-m3-Q8_0-GGUF",
+            filename="bge-m3-q8_0.gguf",
+            local_dir=str(_WEIGHT_DIR),
+            embedding=True,
+        )
+        tmp.close()
+    except Exception as exc:  # noqa: BLE001 - download/network failure degrades optional embedding
+        raise EmbeddingUnavailableError(f"failed to download bge-m3-q8_0.gguf: {exc}") from exc
 
 
 def _load_model():
@@ -130,6 +133,7 @@ _backend: str | None = None
 _use_local: bool = False
 _remote_config: dict | None = None
 _setup_done: bool = False
+_setup_error: str | None = None
 
 
 def setup_embed_model() -> None:
@@ -140,10 +144,11 @@ def setup_embed_model() -> None:
     weights are missing. The download is skipped when llama-cpp-python is absent
     (hermetic CI never installs it): ``_load_model`` retries on first use.
     """
-    global _backend, _use_local, _remote_config, _setup_done
+    global _backend, _use_local, _remote_config, _setup_done, _setup_error
     if _setup_done:
         return
     _backend, _use_local, _remote_config = _detect_backend()
+    _setup_error = None
     if _use_local and not _GGUF_MODEL_PATH.is_file():
         try:
             _ensure_downloaded()
@@ -152,6 +157,9 @@ def setup_embed_model() -> None:
                 "llama-cpp-python is not installed; skipping eager GGUF download "
                 "(will be attempted on first embed call)"
             )
+        except EmbeddingUnavailableError as exc:
+            _setup_error = str(exc)
+            logger.warning("[EmbedModel] local embedding unavailable, degrading: {}", exc)
     _setup_done = True
 
 
@@ -320,6 +328,8 @@ class CustomEmbedding(Embeddings):
 
 def build_embed_model() -> CustomEmbedding:
     setup_embed_model()
+    if _setup_error:
+        raise EmbeddingUnavailableError(f"[EmbedModel] {_setup_error}")
     return CustomEmbedding(backend=_build_embedding_backend())
 
 
@@ -342,8 +352,8 @@ def try_build_embed_model() -> CustomEmbedding | None:
     global _last_embed_error
     try:
         model = build_embed_model()
-    except (RuntimeError, ImportError) as exc:
-        _last_embed_error = str(exc)
+    except Exception as exc:  # noqa: BLE001 - optional embedding must degrade, never kill a turn
+        _last_embed_error = str(exc) or type(exc).__name__
         logger.warning("[EmbedModel] embedding unavailable, degrading: {}", exc)
         return None
     _last_embed_error = None

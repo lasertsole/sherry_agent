@@ -72,3 +72,24 @@ def test_setup_embed_model_skips_download_when_weights_present(monkeypatch, tmp_
     core.setup_embed_model()
 
     assert downloads == [], "present weights must not re-download"
+
+
+def test_setup_embed_model_degrades_when_download_fails(monkeypatch, tmp_path) -> None:
+    from models.embed_model.text import core
+
+    def _fail_download() -> None:
+        raise core.EmbeddingUnavailableError("offline")
+
+    monkeypatch.setattr(core, "_setup_done", False)
+    monkeypatch.setattr(core, "_setup_error", None)
+    monkeypatch.setattr(core, "_backend", None)
+    monkeypatch.setattr(core, "_detect_backend", lambda: ("local", True, None))
+    monkeypatch.setattr(core, "_ensure_downloaded", _fail_download)
+    monkeypatch.setattr(core, "_GGUF_MODEL_PATH", tmp_path / "missing.gguf")
+
+    core.setup_embed_model()
+
+    assert core._setup_done is True
+    assert core._setup_error == "offline"
+    with pytest.raises(core.EmbeddingUnavailableError, match="offline"):
+        core.build_embed_model()

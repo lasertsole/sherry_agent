@@ -720,7 +720,14 @@ def _run_semantic_search(
     # conflicts with the cached AsyncOpenAI/httpx clients bound to the gateway's
     # loop (the deadlock the sibling path above documents), while run_async
     # bridges sync→async across CLI, gateway and worker-thread callers.
-    matches = run_async(semantic_search(query, search_sid, limit))
+    try:
+        matches = run_async(semantic_search(query, search_sid, limit))
+    except Exception as exc:  # noqa: BLE001 - optional semantic mode must not kill a turn
+        logger.warning("message_search semantic mode unavailable: {}", exc)
+        return (
+            "Semantic search is currently unavailable "
+            f"({type(exc).__name__}: {exc}). Use keyword search (semantic=False) instead."
+        )
     if not matches:
         return (
             "No semantically similar messages found. The embedding index may "

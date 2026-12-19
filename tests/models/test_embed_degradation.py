@@ -112,3 +112,44 @@ def test_eval_metric_policy_skips_embedding_dependent_metrics():
     degraded, skipped = embedding_metric_policy(False)
     assert degraded == ["faithfulness", "context_recall"]
     assert skipped == ["answer_relevancy", "context_precision"]
+
+
+def test_semantic_search_returns_empty_when_query_embed_fails(monkeypatch):
+    from context_engine.embeddings import search
+
+    def _boom(_texts):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr(search, "index_pending_messages", lambda *args, **kwargs: 0)
+    monkeypatch.setattr(
+        search,
+        "load_all_embeddings",
+        lambda *args, **kwargs: [{"embedding": [1.0], "content": "cached"}],
+    )
+    monkeypatch.setattr(search, "_get_embed_fn", lambda: _boom)
+
+    assert asyncio.run(search.semantic_search("query")) == []
+
+
+def test_indexer_degrades_when_embed_call_fails(monkeypatch):
+    from context_engine.embeddings import indexer
+
+    def _boom(_texts):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr(indexer, "get_db", lambda: _FakeDB())
+    monkeypatch.setattr(indexer, "_get_embed_fn", lambda: _boom)
+
+    assert indexer.index_pending_messages("s") == 0
+
+
+def test_try_build_returns_none_on_network_download_error(monkeypatch):
+    from models.embed_model.text import core
+
+    def _raise_network():
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr(core, "build_embed_model", _raise_network)
+
+    assert core.try_build_embed_model() is None
+    assert "Network is unreachable" in (core.last_embed_error() or "")

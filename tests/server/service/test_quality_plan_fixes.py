@@ -182,3 +182,16 @@ async def test_semantic_search_explains_an_empty_index(monkeypatch):
     monkeypatch.setattr("context_engine.embeddings.semantic_search", _empty_search)
 
     assert "No semantically similar messages" in _run_semantic_search("q", None, 5)
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_unavailable_returns_tool_message(monkeypatch):
+    async def _boom(_query, _session_id, _limit):
+        raise OSError("Network is unreachable")
+
+    monkeypatch.setattr("context_engine.embeddings.semantic_search", _boom)
+
+    out = _run_semantic_search("q", "s1", 5)
+
+    assert "Semantic search is currently unavailable" in out
+    assert "Network is unreachable" in out
