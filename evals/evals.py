@@ -20,6 +20,15 @@ sys.path[0] = str(REPO_ROOT)
 
 SUITES: dict[str, str] = {
     "graph_rag": "evals.graph_rag.suite",
+    "graphrag_bench": "evals.graph_rag.external_bench",
+    "memory_agent_bench": "evals.memory_agent_bench.suite",
+    "llm_wiki": "evals.llm_wiki.suite",
+    "code_wiki": "evals.code_wiki.suite",
+    "role": "evals.role.suite",
+    "redteam": "evals.redteam.suite",
+    "saas_bench": "evals.saas_workspace.suite:saas_bench_suite",
+    "workspace_bench": "evals.saas_workspace.suite:workspace_bench_suite",
+    "miulife_bench": "evals.saas_workspace.suite:miulife_bench_suite",
     "subagent": "evals.subagent.suite",
     "long_running_task": "evals.long_running_task.suite",
     "session_memory": "evals.session_memory.suite",
@@ -69,11 +78,14 @@ def main() -> None:
 
     selected = names or list(SUITES)
     for name in selected:
-        module = __import__(SUITES[name], fromlist=["main"])
+        target = SUITES[name]
+        module_name, _, entry_name = target.partition(":")
+        module = __import__(module_name, fromlist=["main"])
+        entry = getattr(module, entry_name) if entry_name else module.main
         print(f"[evals] === suite: {name} ===")
         if flags and name == names[0]:
             sys.argv = [sys.argv[0], name, *flags]
-        module.main()
+        entry()
 
 
 if __name__ == "__main__":

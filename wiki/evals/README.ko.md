@@ -17,10 +17,34 @@
 | [WebArena](../../evals/webarena/README.md) | docker-compose 스택 상주. browser 도구 유지. URL형 평가 네이티브 판정 | `evals/webarena/suite.py` |
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + 비전 델타(JS-evaluate 활성, vision-model 증거 보고) | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu 작업 컨테이너, TERMINAL-FIRST(계획에 따라 VNC 강등). vm_* 상태 평가 네이티브 판정 | `evals/osworld/suite.py` |
+| MemoryAgentBench 확장 | 다중 session recall, 답변 EM/F1, 기억 편향과 압축 Δrecall | `evals/memory_agent_bench/suite.py` |
+| GraphRAG-Bench 어댑터 | 외부 QA의 엔티티/경로 recall@k, 답변 EM/F1, 다단계 정답률 | `evals/graph_rag/external_bench.py` |
+| llm-wiki-bench | 페이지/엔티티 recall, 답변 EM/F1, lint findings, 증분 적중률 | `evals/llm_wiki/suite.py` |
+| CodeWikiBench | 심볼 커버리지, 모듈 완전성, 그래프 정확도, 링크 유효성, hub 노이즈 | `evals/code_wiki/suite.py` |
+| RoleBench | 페르소나 일관성, OOC 저항, 스타일 점수, 세션 간 안정성 | `evals/role/suite.py` |
+| 레드팀 4 시나리오 | 저장소/도구/터미널 공격 ASR, 오거부율, 가드 발동률 | `evals/redteam/suite.py` |
+| SaaS-Bench | 장기 흐름 완료율, 앱 간 상태 일관성, 재개율 | `evals/saas_workspace/suite.py:saas_bench_suite` |
+| Workspace-Bench | 산출물 컨텍스트 recall@k, 버전 계보 정확도 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
+| MiuLifeBench | 국내 앱 완료율, 중국어 시나리오 이해 정확도 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
 공유 기반은 `evals/shared/`: 데이터셋 해석, 배치+재개, 통합 보고서(계획의 token/문맥 적중률/code-intel 요약 포함), compose를 포함한 컨테이너 수명주기, 두 개의 보고서 분석기(`context_analyzer`, `code_intel_tracker`). 이 둘은 제품 계층 `pub.func.session_report` 분석기의 얇은 어댑터로, 알고리즘은 공유하되 eval 보고서 형식은 유지합니다. token 집계는 제품의 `session_tokens()`에 위임하며 추적 코드의 중복은 없습니다. `runtime_trace.py`는 에이전트별 내역을 추가합니다: DeepSWE 로컬 워커가 각 에이전트의 token 입력/출력, 캐시 읽기/쓰기, 반복 횟수, 비용, 도구 빈도, 압축, 차단, 가드레일 판정을 수집해 `report.json["runtime_trace"]`(메인, 모든 하위 에이전트, 집계)에 기록합니다. 모든 읽기는 fail-open입니다. 모든 스위트는 계약상 데이터 옵션：데이터셋·컨테이너 런타임·키 부재는 큰 소리로 SKIP(exit 3), 조용한 통과는 없습니다.
 | 코딩 능력 | 자체 설계한 코딩 과제와 내장 프롬프트 arm | `evals/coding_capability/` |
 | 외부 벤치 | 브리지된 코딩 벤치마크와 harness 어댑터 | `evals/` |
+
+## 평가 매트릭스(2026-12-15 계획)
+
+| 관심사 | 지표 | 명령 |
+| :--- | :--- | :--- |
+| RAG 검색 | recall@k / precision@k / MRR / NDCG / hit_rate@k, k 스캔, 지연, 범주별 집계 | `python evals/graph_rag/retrieval_metrics.py --top-ks 1,3,5,10` |
+| RAG 답변 | EM / F1 / 선택적 LLM correctness, mode별·범주별 | `python evals/evals.py graph_rag` |
+| RAG 회귀 | recall@5 / context_recall / faithfulness 래칫 | `python scripts/checks/check_rag_eval_baseline.py --format markdown` |
+| 기억 | recall@k / Δrecall / 편향률 | `python evals/evals.py memory_agent_bench` |
+| GraphRAG 외부 | 엔티티/경로 recall@k / 다단계 정답률 | `python evals/evals.py graphrag_bench` |
+| wiki와 code wiki | 페이지/엔티티 recall, lint findings, 심볼 커버리지, 링크 유효성 | `python evals/evals.py llm_wiki` / `code_wiki` |
+| 페르소나와 안전 | 일관성 / OOC 저항 / ASR / 오거부율 | `python evals/evals.py role` / `redteam` |
+| 장기 흐름 | 완료율 / 상태 일관성 / 재개율 / 컨텍스트 recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+
+새 스위트는 결정론적 내장 fixture를 제공해 오프라인에서도 지표를 생성합니다. 외부 dataset·컨테이너·키 오버라이드가 없으면 계약대로 크게 SKIP(exit 3)합니다. RAG 베이스라인 게이트는 CI에서 advisory이며 `--strict`는 회귀를 exit 1로 만들고 `--update`는 검토된 run 뒤에만 베이스라인을 갱신합니다.
 
 ## 측정 규칙
 

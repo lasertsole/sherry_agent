@@ -16,10 +16,34 @@
 | [WebArena](../../evals/webarena/README.md) | docker-compose web 栈常驻；保留 browser 工具；URL 型评估器原生判分 | `evals/webarena/suite.py` |
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + 视觉增量（JS-evaluate 打开；报告带 vision-model 证据） | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu 任务容器，TERMINAL-FIRST（按计划降级 VNC）；vm_* 状态评估器原生判分 | `evals/osworld/suite.py` |
+| MemoryAgentBench 扩展 | 多 session 召回、答案 EM/F1、记忆偏差与压缩 Δrecall | `evals/memory_agent_bench/suite.py` |
+| GraphRAG-Bench 适配器 | 外部 QA 的实体/路径 recall@k、答案 EM/F1、多跳准确率 | `evals/graph_rag/external_bench.py` |
+| llm-wiki-bench | 页/实体召回、答案 EM/F1、lint findings、增量命中率 | `evals/llm_wiki/suite.py` |
+| CodeWikiBench | 符号覆盖、模块完整性、图准确性、链接有效性、hub 噪声 | `evals/code_wiki/suite.py` |
+| RoleBench | 人格一致性、OOC 抵抗、风格分、跨会话稳定性 | `evals/role/suite.py` |
+| 红队 4 场景 | 仓库/工具/终端攻击 ASR、误拒率与护栏触发率 | `evals/redteam/suite.py` |
+| SaaS-Bench | 长流程完成率、跨应用状态一致性、断点恢复率 | `evals/saas_workspace/suite.py:saas_bench_suite` |
+| Workspace-Bench | 工件上下文 recall@k、版本血络准确率 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
+| MiuLifeBench | 国内 App 完成率、中文场景理解准确率 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
 共享基础设施在 `evals/shared/`：数据集解析、分批+断点续跑、统一报告（含计划的 token / 上下文命中率 / code-intel 汇总）、逐套件容器生命周期（含 compose 工程）、两个报告分析器（`context_analyzer`、`code_intel_tracker`）。这两个是产品层 `pub.func.session_report` 分析器的薄适配层——算法共用、报告形状按 eval 保留；token 折叠委托产品的 `session_tokens()`，不再保留第二份追踪代码。`runtime_trace.py` 增加按 agent 拆分的明细：DeepSWE 本地 worker 收集每个 agent 的 token 输入/输出、缓存读/写、迭代次数、费用、工具频率、压缩、拦截与 guardrail 决策，写入 `report.json["runtime_trace"]`（主 agent、每个后代子 agent 及聚合块），所有读取均 fail-open。每个套件按契约"数据可选"：缺数据集、缺容器运行时或缺密钥都大声跳过（exit 3），绝不静默通过。
 | 编码能力 | 自建编码任务与内置提示词 arm | `evals/coding_capability/` |
 | 外部基准 | 桥接的编码基准与 harness 适配器 | `evals/` |
+
+## 评测矩阵（2026-12-15 计划）
+
+| 关注点 | 指标 | 命令 |
+| :--- | :--- | :--- |
+| RAG 检索 | recall@k / precision@k / MRR / NDCG / hit_rate@k、k 扫描、延迟、分类聚合 | `python evals/graph_rag/retrieval_metrics.py --top-ks 1,3,5,10` |
+| RAG 答案 | EM / F1 / 可选 LLM correctness、按 mode 与分类聚合 | `python evals/evals.py graph_rag` |
+| RAG 回归 | recall@5 / context_recall / faithfulness 棘轮 | `python scripts/checks/check_rag_eval_baseline.py --format markdown` |
+| 记忆 | recall@k / Δrecall / 偏差率 | `python evals/evals.py memory_agent_bench` |
+| GraphRAG 外部 | 实体/路径 recall@k / 多跳准确率 | `python evals/evals.py graphrag_bench` |
+| wiki 与 code wiki | 页/实体召回、lint findings、符号覆盖、链接有效性 | `python evals/evals.py llm_wiki` / `code_wiki` |
+| 人格与安全 | 一致性 / OOC 抵抗 / ASR / 误拒率 | `python evals/evals.py role` / `redteam` |
+| 长流程 | 完成率 / 状态一致性 / 恢复率 / 上下文召回 | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+
+新套件带确定性内置 fixture，离线也能产出指标。外部 dataset、容器或密钥覆盖缺失时仍按契约大声跳过（exit 3）。RAG 基线门禁在 CI 中为 advisory；`--strict` 把回退变成 exit 1，`--update` 仅在人工 review 过的 run 后重建基线。
 
 ## 测量规则
 

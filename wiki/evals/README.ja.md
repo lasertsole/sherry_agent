@@ -18,10 +18,34 @@
 | [WebArena](../../evals/webarena/README.md) | docker-compose スタックを常駐。browser ツール保持。URL 系評価をネイティブ判定 | `evals/webarena/suite.py` |
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + ビジョン差分(JS-evaluate 有効、vision-model 証跡を報告) | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu タスクコンテナ、TERMINAL-FIRST(計画どおり VNC は降級)。vm_* 状態評価をネイティブ判定 | `evals/osworld/suite.py` |
+| MemoryAgentBench 拡張 | 複数 session の recall、回答 EM/F1、記憶偏差と圧縮 Δrecall | `evals/memory_agent_bench/suite.py` |
+| GraphRAG-Bench アダプタ | 外部 QA のエンティティ/パス recall@k、回答 EM/F1、多段正答率 | `evals/graph_rag/external_bench.py` |
+| llm-wiki-bench | ページ/エンティティ recall、回答 EM/F1、lint findings、増分ヒット率 | `evals/llm_wiki/suite.py` |
+| CodeWikiBench | シンボルカバレッジ、モジュール完全性、グラフ精度、リンク有効性、hub ノイズ | `evals/code_wiki/suite.py` |
+| RoleBench | ペルソナ一貫性、OOC 抵抗、スタイルスコア、セッション間安定性 | `evals/role/suite.py` |
+| レッドチーム 4 シナリオ | リポジトリ/ツール/端末攻撃の ASR、誤拒否率、ガード発動率 | `evals/redteam/suite.py` |
+| SaaS-Bench | 長フロー完了率、アプリ間状態一貫性、再開率 | `evals/saas_workspace/suite.py:saas_bench_suite` |
+| Workspace-Bench | 成果物コンテキスト recall@k、バージョン系譜の精度 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
+| MiuLifeBench | 国内アプリ完了率、中国語シナリオ理解精度 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
 共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。`runtime_trace.py` はエージェント別の内訳を追加します：DeepSWE ローカルワーカーが各エージェントの token 入出力、キャッシュ読み書き、反復回数、コスト、ツール頻度、圧縮、傍受、ガードレール判定を収集し `report.json["runtime_trace"]`（メイン、全子孫エージェント、集計）に書き込みます。読み取りはすべて fail-open です。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
 | コーディング能力 | 自作のコーディング課題と同梱プロンプト arm | `evals/coding_capability/` |
 | 外部ベンチ | ブリッジされたコーディングベンチと harness アダプタ | `evals/` |
+
+## 評価マトリクス（2026-12-15 計画）
+
+| 関心 | 指標 | コマンド |
+| :--- | :--- | :--- |
+| RAG 検索 | recall@k / precision@k / MRR / NDCG / hit_rate@k、k スキャン、レイテンシ、カテゴリ別集計 | `python evals/graph_rag/retrieval_metrics.py --top-ks 1,3,5,10` |
+| RAG 回答 | EM / F1 / 任意の LLM correctness、mode 別・カテゴリ別 | `python evals/evals.py graph_rag` |
+| RAG 回帰 | recall@5 / context_recall / faithfulness のラチェット | `python scripts/checks/check_rag_eval_baseline.py --format markdown` |
+| 記憶 | recall@k / Δrecall / 偏差率 | `python evals/evals.py memory_agent_bench` |
+| GraphRAG 外部 | エンティティ/パス recall@k / 多段正答率 | `python evals/evals.py graphrag_bench` |
+| wiki と code wiki | ページ/エンティティ recall、lint findings、シンボルカバレッジ、リンク有効性 | `python evals/evals.py llm_wiki` / `code_wiki` |
+| ペルソナと安全 | 一貫性 / OOC 抵抗 / ASR / 誤拒否率 | `python evals/evals.py role` / `redteam` |
+| 長フロー | 完了率 / 状態一貫性 / 再開率 / コンテキスト recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+
+新しいスイートは決定的な内蔵 fixture を持ち、オフラインでも指標を出せます。外部 dataset・コンテナ・キーの上書きが無い場合は契約どおり大声で SKIP(exit 3) します。RAG ベースラインゲートは CI では advisory で、`--strict` は回帰を exit 1 にし、`--update` はレビ済み run 後にのみベースラインを更新します。
 
 ## 測定ルール
 

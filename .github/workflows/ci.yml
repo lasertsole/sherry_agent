@@ -129,6 +129,9 @@ jobs:
       - name: Assertion coverage ratchet (tests must assert)
         run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
 
+      - name: RAG eval baseline (advisory)
+        run: uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --format markdown
+
       - name: llm_wiki lint (advisory)
         run: uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown
 

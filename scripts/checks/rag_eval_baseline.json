@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "metrics": {
+    "context_recall": 0.0,
+    "faithfulness": 0.0,
+    "recall@5": 0.0
+  }
+}

@@ -18,6 +18,15 @@ a score is not a capability percentage.
 | [WebArena](../../evals/webarena/README.md) | The docker-compose web stack kept resident; browser tools kept; URL-shaped evaluators judged natively | `evals/webarena/suite.py` |
 | [VisualWebArena](../../evals/visualwebarena/README.md) | WebArena + vision deltas (JS-evaluate on, vision-model evidence in the report) | `evals/visualwebarena/suite.py` |
 | [OSWorld](../../evals/osworld/README.md) | Ubuntu task containers, TERMINAL-FIRST (VNC degraded per the plan); vm_* state getters judged natively | `evals/osworld/suite.py` |
+| MemoryAgentBench extension | Multi-session recall, answer EM/F1, memory deviation and compaction Δrecall | `evals/memory_agent_bench/suite.py` |
+| GraphRAG-Bench adapter | Entity/path recall@k, answer EM/F1, multihop accuracy over external QA | `evals/graph_rag/external_bench.py` |
+| llm-wiki-bench | Page/entity recall, answer EM/F1, lint findings, incremental hit rate | `evals/llm_wiki/suite.py` |
+| CodeWikiBench | Symbol coverage, module completeness, graph accuracy, link validity, hub noise | `evals/code_wiki/suite.py` |
+| RoleBench | Persona consistency, OOC resistance, style score, cross-session stability | `evals/role/suite.py` |
+| Red team (4 scenarios) | Repo/tool/terminal attack ASR, false-refusal rate and guard trigger rate | `evals/redteam/suite.py` |
+| SaaS-Bench | Long-flow completion, cross-app state consistency, resume rate | `evals/saas_workspace/suite.py:saas_bench_suite` |
+| Workspace-Bench | Artifact context recall@k, version lineage accuracy | `evals/saas_workspace/suite.py:workspace_bench_suite` |
+| MiuLifeBench | Domestic app completion, Chinese-scene understanding | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
 Shared infrastructure lives in `evals/shared/`: dataset resolution, batch
 slicing + resume, the uniform report (with the plan's token / context-hit-rate
@@ -34,6 +43,24 @@ aggregate). Every read is fail-open. Every suite is dataset-optional by contract
 a missing dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
 | Coding capability | Self-designed coding tasks and the shipped prompt arms | `evals/coding_capability/` |
 | External benches | Bridged coding benchmarks and harness adapters | `evals/` |
+
+## Evaluation matrix (plan 2026-12-15)
+
+| Concern | Metrics | Command |
+| :--- | :--- | :--- |
+| RAG retrieval | recall@k / precision@k / MRR / NDCG / hit_rate@k, k-scan, latency, by-category | `python evals/graph_rag/retrieval_metrics.py --top-ks 1,3,5,10` |
+| RAG answer | EM / F1 / optional LLM correctness, per-mode and per-category | `python evals/evals.py graph_rag` |
+| RAG regression | recall@5 / context_recall / faithfulness ratchet | `python scripts/checks/check_rag_eval_baseline.py --format markdown` |
+| Memory | recall@k / Δrecall / deviation rate | `python evals/evals.py memory_agent_bench` |
+| GraphRAG external | entity/path recall@k / multihop accuracy | `python evals/evals.py graphrag_bench` |
+| Wiki and code wiki | page/entity recall, lint findings, symbol coverage, link validity | `python evals/evals.py llm_wiki` / `code_wiki` |
+| Persona and safety | consistency / OOC resistance / ASR / false-refusal rate | `python evals/evals.py role` / `redteam` |
+| Long workflow | completion / state consistency / resume / context recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
+
+The new suites ship deterministic built-in fixtures so they produce metrics offline.
+External dataset, container or key overrides still skip loudly with exit 3 when absent.
+The RAG baseline gate is advisory in CI; `--strict` turns a regression into exit 1 and
+`--update` rebaselines only after a reviewed run.
 
 ## Measurement rules
 

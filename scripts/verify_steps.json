@@ -14,6 +14,7 @@
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_repo_boundaries.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_verify_parity.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_assertion_coverage.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_verify.py . --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_staleness.py . --format markdown"},
