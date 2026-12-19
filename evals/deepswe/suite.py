@@ -1633,7 +1633,12 @@ def _append_agents_note(workspace: Path) -> None:
 
 
 def _agent_patch(host_workdir: Path, base_commit: str) -> str:
-    add = external_bench.run(["git", "-C", str(host_workdir), "add", "-A"], timeout=120.0)
+    # Runtime state under .sherry/ (e.g. codeintel/index.db) is not part of the
+    # solution and must never enter the graded patch.
+    add = external_bench.run(
+        ["git", "-C", str(host_workdir), "add", "-A", "--", ".", ":(exclude).sherry"],
+        timeout=120.0,
+    )
     if not add.ok:
         raise RuntimeError(f"git add failed: {add.output[-1000:]}")
     diff = external_bench.run(
@@ -1645,6 +1650,9 @@ def _agent_patch(host_workdir: Path, base_commit: str) -> str:
             "--binary",
             "--cached",
             base_commit,
+            "--",
+            ".",
+            ":(exclude).sherry",
         ],
         timeout=300.0,
     )

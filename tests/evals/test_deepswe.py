@@ -185,3 +185,27 @@ def test_runner_registers_both_suites():
 
     assert SUITES["deepswe"] == "evals.deepswe.suite"
     assert SUITES["terminal_bench"] == "evals.terminal_bench.suite"
+
+
+def test_agent_patch_excludes_sherry_runtime_state(tmp_path: Path):
+    from evals.deepswe.suite import _agent_patch
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "eval@example.test"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Eval"], cwd=repo, check=True)
+    (repo / "a.go").write_text("package a\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.go"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    (repo / ".sherry" / "codeintel").mkdir(parents=True)
+    (repo / ".sherry" / "codeintel" / "index.db").write_bytes(b"binary-state")
+    (repo / "a.go").write_text("package a\n\n// changed\n", encoding="utf-8")
+
+    patch = _agent_patch(repo, base)
+
+    assert "a.go" in patch
+    assert ".sherry" not in patch

@@ -188,6 +188,16 @@ class TestHandoffClaimExtraction:
         assert _normalize_success_steps(None) == []
         assert _normalize_success_steps("modified x.py") == []
 
+    def test_read_only_path_mentions_are_not_file_claims(self):
+        steps = [
+            "Inspected README.md and popular_actions.js",
+            "Read scripts/generate-popular-actions/popular_actions.json",
+            "Confirmed no popular_actions.js exists",
+            "Wrote action_pinning_versions.go",
+        ]
+
+        assert extract_file_claims(steps) == ["action_pinning_versions.go"]
+
     def test_file_verification_and_source_claims(self):
         steps = [
             "modified src/app.py",
@@ -195,7 +205,8 @@ class TestHandoffClaimExtraction:
             "fetched https://example.com/spec from the web",
         ]
 
-        assert extract_file_claims(steps) == ["src/app.py", "tests/test_app.py"]
+        # A verification command's test path is not a claimed file modification.
+        assert extract_file_claims(steps) == ["src/app.py"]
         assert extract_verification_claims(steps) == ["ran pytest tests/test_app.py"]
         assert extract_source_claims(steps) == ["https://example.com/spec"]
 

@@ -43,11 +43,7 @@ _ALL_VERIFY_KEYWORDS = tuple(
 )
 _FILE_PATTERNS = (
     re.compile(
-        r"(?:modified|created|deleted|updated|edited|changed|fixed)\s+([\w./\\-]+\.\w+)",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"([\w./\\-]+\.(?:py|ts|tsx|vue|js|jsx|json|yaml|yml|toml|md|rs))",
+        r"\b(?:modified|created|deleted|updated|edited|changed|fixed|wrote|written|added|removed|patched|renamed|implemented|generated|hooked into)\s+(?:file\s+)?([\w./\\-]+\.\w+)",
         re.IGNORECASE,
     ),
 )
@@ -193,7 +189,13 @@ def _normalize_success_steps(raw: Any) -> list[str]:
 
 
 def extract_file_claims(success_steps: list[str]) -> list[str]:
-    """File paths a child says it touched."""
+    """File paths a child explicitly says it modified/created.
+
+    Paths merely read, inspected, searched, referenced in params, or described
+    as absent are NOT modification claims; treating them as dirty-path
+    requirements produced false CompletionJudge contradictions (e.g. a
+    read-only ``README.md`` / ``popular_actions.js`` mention).
+    """
     claims: list[str] = []
     for step in success_steps:
         for pattern in _FILE_PATTERNS:
