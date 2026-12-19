@@ -993,8 +993,13 @@ class ToolGuardrails(AgentMiddleware):
                 count = gs.no_progress_counts.get(no_progress_key, 0)
                 limit = self.config.no_progress_block_after
 
+            block_content = (
+                self._block_message(tool_name, pathology, count, limit)
+                if is_error
+                else NO_PROGRESS_BLOCK_MESSAGE
+            )
             return ToolMessage(
-                content=self._block_message(tool_name, pathology, count, limit),
+                content=block_content,
                 tool_call_id=request.tool_call.get("id", ""),
                 name=tool_name,
                 status="error",
@@ -1072,6 +1077,7 @@ class ToolGuardrails(AgentMiddleware):
                 gs.signature_intercepts.pop(sig, None)
                 gs.blocked_signatures.discard(sig)
                 gs.signature_last_call.pop(sig, None)
+                gs.blocked_tool_repeats.pop(f"signature:{sig}", None)
                 logger.debug(
                     "ToolGuardrails signature intercept released: turn={} sig={}", now, sig
                 )
@@ -1098,6 +1104,7 @@ class ToolGuardrails(AgentMiddleware):
                 released_tool = False
                 if not any(key.startswith(f"{tool_name}:") for key in gs.result_intercepts):
                     gs.blocked_tools.discard(tool_name)
+                    gs.blocked_tool_repeats.pop(tool_name, None)
                     gs.result_repetition_streaks.pop(tool_name, None)
                     gs.last_result_hash_by_tool.pop(tool_name, None)
                     gs.result_repetition_warned.discard(tool_name)
@@ -1159,20 +1166,37 @@ class ToolGuardrails(AgentMiddleware):
         if gs.blocked_signatures:
             blocked_sig = signature(tool_name, args_digest)
             if blocked_sig in gs.blocked_signatures:
-                # Do not stop the agent: return an actionable tool error and
-                # let the global stale-intercept decay release this signature
-                # after >10 other tool calls ("retry later").
-                _record_guardrail_event(
-                    session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
-                )
+                repeat_key = f"signature:{blocked_sig}"
+                repeats = gs.blocked_tool_repeats.get(repeat_key, 0) + 1
+                gs.blocked_tool_repeats[repeat_key] = repeats
                 logger.debug(
                     "ToolGuardrails blocked signature retry: turn={} tool={} sig={} "
-                    "intercept={} last_call={}",
+                    "repeat={} interrupt={} last_call={}",
                     gs.turn_tool_calls,
                     tool_name,
                     blocked_sig,
+                    repeats,
                     gs.signature_intercepts.get(blocked_sig),
                     gs.signature_last_call.get(blocked_sig),
+                )
+                if repeats >= self.config.blocked_tool_halt_after:
+                    gs.halt_decision = GuardrailAction.HALT
+                    _record_guardrail_event(
+                        session_id,
+                        GuardrailAction.HALT,
+                        tool_name,
+                        "repeated calls to a blocked signature",
+                    )
+                    return ToolMessage(
+                        content=self._halt_message(
+                            tool_name, "repeated calls to a blocked signature"
+                        ),
+                        tool_call_id=request.tool_call.get("id", ""),
+                        name=tool_name,
+                        status="error",
+                    )
+                _record_guardrail_event(
+                    session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
                 )
                 return ToolMessage(
                     content=NO_PROGRESS_BLOCK_MESSAGE,
@@ -1188,13 +1212,8 @@ class ToolGuardrails(AgentMiddleware):
             return None
 
         if tool_name in gs.blocked_tools:
-            # Never terminate the turn here: return the no-progress error so
-            # the agent can switch tools; the global decay cools stale targets.
             repeats = gs.blocked_tool_repeats.get(tool_name, 0) + 1
             gs.blocked_tool_repeats[tool_name] = repeats
-            _record_guardrail_event(
-                session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
-            )
             logger.debug(
                 "ToolGuardrails blocked tool retry: turn={} tool={} repeats={} "
                 "result_intercepts={}",
@@ -1202,6 +1221,23 @@ class ToolGuardrails(AgentMiddleware):
                 tool_name,
                 repeats,
                 dict(gs.result_intercepts),
+            )
+            if repeats >= self.config.blocked_tool_halt_after:
+                gs.halt_decision = GuardrailAction.HALT
+                _record_guardrail_event(
+                    session_id,
+                    GuardrailAction.HALT,
+                    tool_name,
+                    "repeated calls to a blocked tool",
+                )
+                return ToolMessage(
+                    content=self._halt_message(tool_name, "repeated calls to a blocked tool"),
+                    tool_call_id=request.tool_call.get("id", ""),
+                    name=tool_name,
+                    status="error",
+                )
+            _record_guardrail_event(
+                session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
             )
             return ToolMessage(
                 content=NO_PROGRESS_BLOCK_MESSAGE,

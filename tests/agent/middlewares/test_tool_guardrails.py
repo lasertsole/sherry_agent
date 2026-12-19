@@ -318,8 +318,7 @@ def test_wrap_message_routing_arg_churn_block():
     assert "argument churn" in outs[14].content  # end of variant 3: churn WARN
     assert "⚠" in outs[14].content
     assert outs[-1].status == "error"  # end of variant 5: churn BLOCK
-    assert "argument churn" in outs[-1].content
-    assert "🚫" in outs[-1].content
+    assert outs[-1].content == mod.NO_PROGRESS_BLOCK_MESSAGE
     gs = mw._get_state(sess)
     assert gs.last_pathology == ("argument_churn", 5, 5)
     assert "T" in gs.blocked_tools
@@ -448,7 +447,7 @@ def test_recovery_disabled_legacy_behavior():
     assert gs.recovery_violation_count == 0
     assert "T" in gs.blocked_tools
     assert "recovery mode active" not in outs[-1].content  # legacy block text preserved
-    assert "🚫" in outs[-1].content
+    assert outs[-1].content == mod.NO_PROGRESS_BLOCK_MESSAGE
     # legacy precheck short-circuit: actionable no-progress error, NO release
     blocked = mw._wrap_tool_call_precheck(_mkreq(sess, "T", {"a": 1}, "c10"))
     assert blocked is not None
@@ -763,7 +762,7 @@ def test_wrap_result_repetition_blocks_the_tool_channel():
 
     assert "repeated identical result" in outputs[2].content
     assert outputs[2].status == "success"
-    assert "repeated identical result" in outputs[5].content
+    assert outputs[5].content == mod.NO_PROGRESS_BLOCK_MESSAGE
     assert outputs[5].status == "error"
 
     gs = mw._get_state(ses)
@@ -931,25 +930,30 @@ def precheck(mw, sess, name, args, call_id):
     return mw._wrap_tool_call_precheck(request)
 
 
-def test_repeated_calls_to_a_blocked_tool_return_error_without_halting():
-    """Ignored blocks return a retry-later tool error instead of stopping the agent."""
-    mw = make_mw(blocked_tool_halt_after=1)
+def test_repeated_calls_to_a_blocked_tool_error_then_halt():
+    """Ignored blocks return the no-progress error; the threshold then HALTs."""
+    mw = make_mw(blocked_tool_halt_after=3)
     sess = "sess-blocked-tool-error"
     mw._before_agent_impl({"session_id": sess})
     gs = mw._get_state(sess)
     gs.blocked_tools.add("T")
 
-    for index in range(3):
+    for index in range(2):
         out = precheck(mw, sess, "T", {"a": index}, f"c{index}")
         assert out is not None
         assert out.status == "error"
         assert out.content == mod.NO_PROGRESS_BLOCK_MESSAGE
         assert gs.halt_decision is None
 
+    out3 = precheck(mw, sess, "T", {"a": 2}, "c2")
+    assert out3 is not None
+    assert "halted" in str(out3.content).lower()
+    assert gs.halt_decision == HALT
 
-def test_repeated_calls_to_a_blocked_signature_return_error_without_halting():
-    """A blocked signature returns the no-progress error; other args stay available."""
-    mw = make_mw(blocked_tool_halt_after=1)
+
+def test_repeated_calls_to_a_blocked_signature_error_then_halt():
+    """A blocked signature returns the no-progress error, then HALTs after 3 ignores."""
+    mw = make_mw(blocked_tool_halt_after=3)
     sess = "sess-blocked-sig-error"
     mw._before_agent_impl({"session_id": sess})
     gs = mw._get_state(sess)
@@ -970,6 +974,22 @@ def test_repeated_calls_to_a_blocked_signature_return_error_without_halting():
     assert out2 is not None
     assert out2.content == mod.NO_PROGRESS_BLOCK_MESSAGE
     assert gs.halt_decision is None
+
+    out3 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c3")
+    assert out3 is not None
+    assert "halted" in str(out3.content).lower()
+    assert gs.halt_decision == HALT
+
+
+def test_the_halt_threshold_comes_from_config():
+    mw = make_mw(blocked_tool_halt_after=1)
+    sess = "sess-blocked-halt-1"
+    mw._before_agent_impl({"session_id": sess})
+    gs = mw._get_state(sess)
+    gs.blocked_tools.add("T")
+    out = precheck(mw, sess, "T", {"a": 1}, "c1")
+    assert "halted" in str(out.content).lower()
+    assert gs.halt_decision == HALT
 
 
 def test_stale_signature_intercept_decays_globally_and_releases():
