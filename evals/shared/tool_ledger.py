@@ -45,6 +45,7 @@ class ToolCallLedger:
     def __init__(self) -> None:
         self._calls: dict[str, list[dict[str, Any]]] = {}
         self._models: dict[str, int] = {}
+        self._batches: dict[str, list[dict[str, Any]]] = {}
         self._lock = threading.Lock()
 
     def record(
@@ -75,6 +76,16 @@ class ToolCallLedger:
             key = str(session_id or "")
             self._models[key] = self._models.get(key, 0) + 1
 
+    def record_batch(self, session_id: str, tool_names: list[str], batch_size: int) -> None:
+        """Record one AIMessage's whole tool_calls batch (TOOL_BATCH_OBSERVED)."""
+        entry = {
+            "ts": time.time(),
+            "tool_names": [str(name or "") for name in (tool_names or [])],
+            "batch_size": max(0, int(batch_size or 0)),
+        }
+        with self._lock:
+            self._batches.setdefault(str(session_id or ""), []).append(entry)
+
     def model_calls(self, session_id: str) -> int:
         """Model calls observed for *session*."""
         with self._lock:
@@ -84,6 +95,11 @@ class ToolCallLedger:
         """A copy of one session's calls (never raises)."""
         with self._lock:
             return list(self._calls.get(str(session_id or ""), ()))
+
+    def batch_snapshot(self, session_id: str) -> list[dict[str, Any]]:
+        """A copy of one session's tool batches (never raises)."""
+        with self._lock:
+            return list(self._batches.get(str(session_id or ""), ()))
 
     def sessions(self) -> list[str]:
         """Every session id that has at least one recorded call."""
@@ -97,32 +113,41 @@ class ToolCallLedger:
                 key = str(session_id or "")
                 self._calls.pop(key, None)
                 self._models.pop(key, None)
+                self._batches.pop(key, None)
 
 
 _ACTIVE: ToolCallLedger | None = None
 _previous_observer: Any = None
+_previous_batch_observer: Any = None
 
 
 def install(ledger: ToolCallLedger) -> ToolCallLedger:
     """Register *ledger* as the process tool-call observer; return it."""
-    global _ACTIVE, _previous_observer
+    global _ACTIVE, _previous_observer, _previous_batch_observer
     if _ACTIVE is None:
         _previous_observer = hooks.resolve(hooks.TOOL_CALL_OBSERVED)
+        _previous_batch_observer = hooks.resolve(hooks.TOOL_BATCH_OBSERVED)
     _ACTIVE = ledger
     hooks.register(hooks.TOOL_CALL_OBSERVED, ledger.record)
+    hooks.register(hooks.TOOL_BATCH_OBSERVED, ledger.record_batch)
     hooks.register(hooks.MODEL_CALL_OBSERVED, ledger.record_model)
     return ledger
 
 
 def uninstall() -> None:
     """Restore the previous observer (no-op when none was registered)."""
-    global _ACTIVE, _previous_observer
+    global _ACTIVE, _previous_observer, _previous_batch_observer
     if _previous_observer is not None:
         hooks.register(hooks.TOOL_CALL_OBSERVED, _previous_observer)
     else:
         hooks.unregister(hooks.TOOL_CALL_OBSERVED)
+    if _previous_batch_observer is not None:
+        hooks.register(hooks.TOOL_BATCH_OBSERVED, _previous_batch_observer)
+    else:
+        hooks.unregister(hooks.TOOL_BATCH_OBSERVED)
     hooks.unregister(hooks.MODEL_CALL_OBSERVED)
     _previous_observer = None
+    _previous_batch_observer = None
     _ACTIVE = None
 
 

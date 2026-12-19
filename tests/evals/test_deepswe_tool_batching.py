@@ -1,0 +1,185 @@
+"""Unit tests for DeepSWE tool-batching and multi-file-patch metrics."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from evals.deepswe import tool_batching
+from evals.shared.tool_ledger import ToolCallLedger
+
+pytestmark = [pytest.mark.unit]
+
+
+def _batch(size: int, names: list[str] | None = None) -> dict[str, Any]:
+    return {"batch_size": size, "tool_names": names or []}
+
+
+def _call(tool_name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    return {"tool_name": tool_name, "args": args or {}}
+
+
+def test_batch_analysis_reports_size_distribution_and_multi_tool_rate() -> None:
+    analysis = tool_batching._batch_analysis(
+        [_batch(1), _batch(3, ["a", "b", "c"]), _batch(3), _batch(0)]
+    )
+
+    assert analysis["batches"] == 3
+    assert analysis["tool_calls"] == 7
+    assert analysis["by_size"] == {"1": 1, "3": 2}
+    assert analysis["multi_tool_batches"] == 2
+    assert analysis["multi_tool_batch_rate"] == pytest.approx(0.6667)
+    assert analysis["mean_batch_size"] == pytest.approx(2.3333)
+    assert analysis["max_batch_size"] == 3
+
+
+def test_batch_analysis_without_batches_is_empty_not_zero_division() -> None:
+    analysis = tool_batching._batch_analysis([])
+
+    assert analysis["batches"] == 0
+    assert analysis["tool_calls"] == 0
+    assert analysis["by_size"] == {}
+    assert analysis["multi_tool_batch_rate"] is None
+    assert analysis["mean_batch_size"] is None
+    assert analysis["max_batch_size"] == 0
+
+
+def test_patch_analysis_counts_only_patch_file_calls_with_patch_args() -> None:
+    calls = [
+        _call("patch_file", {"file_path": "a.py"}),
+        _call("patch_file", {"patch": "*** Begin Patch\n*** Update File: a.py"}),
+        _call("patch_file", {"patch": ""}),
+        _call("read_file", {"file_path": "a.py"}),
+    ]
+
+    analysis = tool_batching._patch_analysis(calls)
+
+    assert analysis["patch_file_calls"] == 3
+    assert analysis["multi_file_patch_calls"] == 1
+    assert analysis["single_file_patch_calls"] == 2
+    assert analysis["multi_file_patch_rate"] == pytest.approx(0.3333)
+
+
+def test_patch_analysis_without_patch_calls_is_empty() -> None:
+    analysis = tool_batching._patch_analysis([_call("read_file")])
+
+    assert analysis["patch_file_calls"] == 0
+    assert analysis["multi_file_patch_calls"] == 0
+    assert analysis["multi_file_patch_rate"] is None
+
+
+def test_analyze_calls_combines_both_metrics() -> None:
+    result = tool_batching.analyze_calls(
+        [_batch(2, ["read_file", "patch_file"])],
+        [_call("patch_file", {"patch": "*** Begin Patch"})],
+    )
+
+    assert result["batching"]["tool_calls"] == 2
+    assert result["batching"]["multi_tool_batches"] == 1
+    assert result["multi_file_patch"]["multi_file_patch_calls"] == 1
+
+
+def test_analyze_task_merges_main_and_descendants(monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = ToolCallLedger()
+    ledger.record_batch("main", ["read_file", "patch_file"], 2)
+    ledger.record_batch("child", ["terminal"], 1)
+    ledger.record("main", "patch_file", {"file_path": "a.py"}, {}, False, 1.0)
+    ledger.record("child", "patch_file", {"patch": "*** Begin Patch"}, {}, False, 1.0)
+    monkeypatch.setattr(tool_batching, "_descendant_session_ids", lambda _sid: ["child"])
+
+    result = tool_batching.analyze_task("main", ledger)
+
+    assert result["available"] is True
+    assert result["source"] == "tool_node_ledger"
+    assert result["main"]["batches"] == 1
+    assert result["subagents"] == 1
+    assert result["batching"]["batches"] == 2
+    assert result["batching"]["tool_calls"] == 3
+    assert result["batching"]["multi_tool_batches"] == 1
+    assert result["multi_file_patch"]["patch_file_calls"] == 2
+    assert result["multi_file_patch"]["multi_file_patch_calls"] == 1
+
+
+def test_analyze_task_is_unavailable_without_a_ledger(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool_batching, "current", lambda: None)
+
+    result = tool_batching.analyze_task("main")
+
+    assert result["available"] is False
+    assert "no tool-call ledger" in result["reason"]
+    assert result["batching"] is None
+    assert result["multi_file_patch"] is None
+
+
+def test_analyze_task_is_unavailable_without_observations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(tool_batching, "_descendant_session_ids", lambda _sid: [])
+
+    result = tool_batching.analyze_task("main", ToolCallLedger())
+
+    assert result["available"] is False
+    assert "no tool batches or calls" in result["reason"]
+
+
+def test_summary_ignores_unavailable_tasks_and_rolls_up_counts() -> None:
+    results = [
+        {
+            "tool_batching": {
+                "available": True,
+                "batching": {
+                    "batches": 3,
+                    "tool_calls": 8,
+                    "multi_tool_batches": 2,
+                },
+                "multi_file_patch": {"patch_file_calls": 4, "multi_file_patch_calls": 1},
+            }
+        },
+        {
+            "tool_batching": {
+                "available": True,
+                "batching": {
+                    "batches": 1,
+                    "tool_calls": 1,
+                    "multi_tool_batches": 0,
+                },
+                "multi_file_patch": {"patch_file_calls": 2, "multi_file_patch_calls": 0},
+            }
+        },
+        {"tool_batching": {"available": False, "reason": "not run"}},
+    ]
+
+    summary = tool_batching.summary(results)
+
+    assert summary["tasks"] == 3
+    assert summary["available_tasks"] == 2
+    assert summary["total_batches"] == 4
+    assert summary["total_batched_tool_calls"] == 9
+    assert summary["multi_tool_batches"] == 2
+    assert summary["multi_tool_batch_rate"] == pytest.approx(0.5)
+    assert summary["patch_file_calls"] == 6
+    assert summary["multi_file_patch_calls"] == 1
+    assert "SafeToolNode" in summary["policy"]
+
+
+def test_summary_line_reports_available_and_unavailable_states() -> None:
+    line = tool_batching.summary_line(
+        {
+            "available": True,
+            "batching": {
+                "batches": 3,
+                "max_batch_size": 4,
+                "multi_tool_batch_rate": 0.5,
+            },
+            "multi_file_patch": {"multi_file_patch_calls": 2},
+        }
+    )
+
+    assert "batches=3" in line
+    assert "max=4" in line
+    assert "multi_rate=0.500" in line
+    assert "multi_file_patch=2" in line
+
+    missing = tool_batching.summary_line({"available": False, "reason": "not run"})
+    assert "unavailable (not run)" in missing

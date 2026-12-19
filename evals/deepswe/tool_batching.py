@@ -1,0 +1,173 @@
+"""Per-task tool-batching and multi-file-patch metrics (main + descendants).
+
+Two standing metrics, both read from the process-level observation ledger
+installed by the deepswe suite (``evals.shared.tool_ledger``):
+
+* ``batching`` — the size of each ``AIMessage.tool_calls`` array emitted by the
+  model, observed at the SafeToolNode chokepoint via ``TOOL_BATCH_OBSERVED``
+  BEFORE the batch is split.  Per-call ``TOOL_CALL_OBSERVED`` cannot reconstruct
+  the grouping, so this metric needs the batch hook.  Reports a distribution of
+  batch sizes, the multi-tool batch rate and the largest batch.
+* ``multi_file_patch`` — how many ``patch_file`` calls used the multi-file patch
+  mode (``args.patch`` present, ``*** Begin Patch`` document), i.e. one call
+  writing several files.  This is read from the existing per-call ledger with
+  no product change: ``patch_file`` branches on ``(patch or "").strip()`` and
+  ``_compact_args`` keeps the (truncated) ``patch`` string.
+
+Both metrics cover the main session and every descendant run; the trajectory
+ledger is not used (it only projects the main session).  Missing ledger -> an
+honest ``available=False`` block, never a fabricated zero.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Any
+
+from evals.shared.tool_ledger import ToolCallLedger, current
+
+_PATCH_TOOL = "patch_file"
+
+
+def _descendant_session_ids(main_session_id: str) -> list[str]:
+    """Child session keys of every descendant run (empty when registry is gone)."""
+    try:
+        from agent.tools.subagent.registry.queries import list_descendant_runs
+        from agent.tools.subagent.registry.session_keys import denormalize_session_key
+
+        runs = list_descendant_runs(denormalize_session_key(main_session_id))
+    except Exception:  # noqa: BLE001 - registry is in-process; never fail the eval
+        return []
+    return [key for run in runs if (key := str(getattr(run, "child_session_key", "") or ""))]
+
+
+def _unavailable(reason: str) -> dict[str, Any]:
+    return {
+        "available": False,
+        "source": "unavailable",
+        "reason": reason,
+        "main": None,
+        "subagents": 0,
+        "batching": None,
+        "multi_file_patch": None,
+    }
+
+
+def _batch_analysis(batches: list[dict[str, Any]]) -> dict[str, Any]:
+    """Summarise one merged batch stream (pure; exposed for tests)."""
+    sizes = [int(batch.get("batch_size") or 0) for batch in batches]
+    sizes = [size for size in sizes if size > 0]
+    total = len(sizes)
+    distribution = Counter(sizes)
+    multi = sum(count for size, count in distribution.items() if size > 1)
+    return {
+        "batches": total,
+        "tool_calls": sum(sizes),
+        "by_size": {str(size): distribution[size] for size in sorted(distribution)},
+        "multi_tool_batches": multi,
+        "multi_tool_batch_rate": round(multi / total, 4) if total else None,
+        "mean_batch_size": round(sum(sizes) / total, 4) if total else None,
+        "max_batch_size": max(sizes) if sizes else 0,
+    }
+
+
+def _patch_analysis(calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """Count patch_file calls and how many used multi-file patch mode."""
+    patch_calls = [call for call in calls if str(call.get("tool_name") or "") == _PATCH_TOOL]
+    multi = [call for call in patch_calls if (call.get("args") or {}).get("patch")]
+    total = len(patch_calls)
+    return {
+        "patch_file_calls": total,
+        "multi_file_patch_calls": len(multi),
+        "single_file_patch_calls": total - len(multi),
+        "multi_file_patch_rate": round(len(multi) / total, 4) if total else None,
+    }
+
+
+def analyze_calls(batches: list[dict[str, Any]], calls: list[dict[str, Any]]) -> dict[str, Any]:
+    """Pure combination of the two metrics over pre-merged streams."""
+    return {"batching": _batch_analysis(batches), "multi_file_patch": _patch_analysis(calls)}
+
+
+def analyze_task(main_session_id: str, ledger: ToolCallLedger | None = None) -> dict[str, Any]:
+    """Per-task metric over the main session and all descendants."""
+    store = ledger or current()
+    if store is None:
+        return _unavailable("no tool-call ledger installed")
+
+    session_ids = [main_session_id, *_descendant_session_ids(main_session_id)]
+    batches: list[dict[str, Any]] = []
+    calls: list[dict[str, Any]] = []
+    for session_id in session_ids:
+        batches.extend(store.batch_snapshot(session_id))
+        calls.extend(store.snapshot(session_id))
+
+    if not batches and not calls:
+        return _unavailable("no tool batches or calls observed")
+
+    merged = analyze_calls(batches, calls)
+    return {
+        "available": True,
+        "source": "tool_node_ledger",
+        "reason": "",
+        "main": _batch_analysis(store.batch_snapshot(main_session_id)),
+        "subagents": len(session_ids) - 1,
+        "batching": merged["batching"],
+        "multi_file_patch": merged["multi_file_patch"],
+    }
+
+
+def summary_line(block: dict[str, Any]) -> str:
+    """One-line console form of a per-task tool-batching block."""
+    if not block.get("available"):
+        return f"tool_batching: unavailable ({block.get('reason', '')})"
+    batching = block.get("batching") or {}
+    patch = block.get("multi_file_patch") or {}
+    return (
+        f"tool_batching: batches={batching.get('batches', 0)} "
+        f"max={batching.get('max_batch_size', 0)} "
+        f"multi_rate={batching.get('multi_tool_batch_rate') or 0:.3f} "
+        f"multi_file_patch={patch.get('multi_file_patch_calls', 0)}"
+    )
+
+
+def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Run-level rollup of the per-task tool-batching blocks."""
+    rows = [result.get("tool_batching") or {} for result in results]
+    available = [row for row in rows if row.get("available")]
+    batches = sum(int((row.get("batching") or {}).get("batches") or 0) for row in available)
+    multi = sum(
+        int((row.get("batching") or {}).get("multi_tool_batches") or 0) for row in available
+    )
+    tool_calls = sum(int((row.get("batching") or {}).get("tool_calls") or 0) for row in available)
+    multi_file = sum(
+        int((row.get("multi_file_patch") or {}).get("multi_file_patch_calls") or 0)
+        for row in available
+    )
+    patch_calls = sum(
+        int((row.get("multi_file_patch") or {}).get("patch_file_calls") or 0) for row in available
+    )
+    return {
+        "tasks": len(results),
+        "available_tasks": len(available),
+        "total_batches": batches,
+        "total_batched_tool_calls": tool_calls,
+        "multi_tool_batches": multi,
+        "multi_tool_batch_rate": round(multi / batches, 4) if batches else None,
+        "patch_file_calls": patch_calls,
+        "multi_file_patch_calls": multi_file,
+        "policy": (
+            "batching = AIMessage.tool_calls array size at SafeToolNode "
+            "(TOOL_BATCH_OBSERVED, before the batch is split); multi_file_patch = "
+            "patch_file calls whose args.patch is present (one call writes several "
+            "files). Main session + every descendant run."
+        ),
+    }
+
+
+__all__ = [
+    "analyze_calls",
+    "analyze_task",
+    "summary",
+    "summary_line",
+]

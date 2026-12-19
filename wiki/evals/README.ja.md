@@ -130,7 +130,8 @@ DeepSWE は実際のメインエージェントを動かすため、harness は�
   スキップは snapshot hash を記録しますが何も書きません）、
   そして verifier の判定。`aggregate` は `resolve_rate`（有効実行のみ）と
   `resolve_rate_all`、`not_run` の一覧を併記します——実行されなかったタスクは成功でも失敗でも
-  ありません。
+  ありません。常設の `tool_batching` ブロックは、各タスクの `tool_calls` 配列サイズ分布と
+  `patch_file` の複数ファイル patch 呼び出し数を記録し、run 全体の集計も同じフィールド名です。
 
 `--timeout` は**ドライブ全体**の予算です。最初のターンも各継続ターンも同じ期限から消費し、
 残りが足りないターンは開始しません（レポートの `deadline_hit`）。キャンセルされたターンは

@@ -53,7 +53,14 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from evals import external_bench  # noqa: E402
-from evals.deepswe import cache_health, diagnostics, exploration, instances, reuse_judge  # noqa: E402
+from evals.deepswe import (  # noqa: E402
+    cache_health,
+    diagnostics,
+    exploration,
+    instances,
+    reuse_judge,
+    tool_batching,
+)
 from evals.deepswe.instances import Task  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
@@ -794,6 +801,7 @@ async def _run(
                 f"orchestration={_compliance_label(result['orchestration_compliant'])} "
                 f"{cache_health.summary_line(result.get('cache_health') or {})} "
                 f"{exploration.summary_line(result.get('exploration') or {})} "
+                f"{tool_batching.summary_line(result.get('tool_batching') or {})} "
                 f"{diagnostics.summary_line(result.get('diagnostics') or {})}",
                 flush=True,
             )
@@ -859,6 +867,7 @@ async def _run(
         "experience_extraction": _experience_extraction_summary(results),
         "cache_health": _cache_health_summary(results),
         "exploration": exploration.summary(results),
+        "tool_batching": tool_batching.summary(results),
         "diagnostics": {
             **diagnostics.summary(results),
             "reuse": reuse_judge.summary([r.get("diagnostics") or {} for r in results]),
@@ -986,6 +995,7 @@ def _not_run_result(
         "tokens": {},
         "cache_health": {"available": False, "reason": "not run"},
         "exploration": {"available": False, "reason": "not run", "partial": False},
+        "tool_batching": {"available": False, "reason": "not run"},
         "diagnostics": {"available": False, "reason": "not run"},
         "gold_self_check": "checked" if gold_checked else "skipped",
         "experience_extraction": {
@@ -1215,6 +1225,7 @@ async def _run_task(
             session_id,
         )
         result["exploration"] = await exploration.analyze_task(session_id)
+        result["tool_batching"] = tool_batching.analyze_task(session_id)
 
         # A step child that finished just as the last turn ended may still be
         # writing its edits; wait (bounded) for in-flight steps to settle so the

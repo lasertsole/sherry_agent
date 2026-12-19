@@ -110,7 +110,8 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
   经验抽取的 `attempted`/`fired`/`produced` 三分（`produced` 看 auto-skill 树是否真的被
   改写；被判不可泛化的跳过会写 snapshot hash，但不算产出），以及 verifier 判定。`aggregate` 同时给出
   `resolve_rate`（仅有效运行）与 `resolve_rate_all`，并附 `not_run` 名单——没跑过的题既不算过
-  也不算失败。
+  也不算失败。常驻 `tool_batching` 块记录每题的 `tool_calls` 数组大小分布与 `patch_file`
+  多文件 patch 调用次数，run 级汇总使用同名字段。
 
 `--timeout` 是**整次驱动**的预算：首轮和每次续作都从同一个截止时间里取，剩余时间不足时
 不再开新回合（报告里的 `deadline_hit`）。已知缺口：被取消回合的 provider 调用仍可能超过该

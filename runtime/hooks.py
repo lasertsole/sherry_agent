@@ -81,6 +81,15 @@ Hook contracts (registration sites must provide these signatures; the
     harnesses that need cross-agent tool accounting; missing hook -> no-op.
     SafeToolNode is fail-open around the observer.
 
+``TOOL_BATCH_OBSERVED`` (``"tool_batch_observed"``)
+    ``(session_id, tool_names, batch_size) -> None``: observe one batch of tool
+    calls emitted by a single AIMessage at the SafeToolNode chokepoint, BEFORE
+    the batch is split/executed. ``tool_names`` is the ordered name list of the
+    AIMessage's ``tool_calls`` array and ``batch_size`` its length; this is the
+    only place that sees the whole array (per-call ``TOOL_CALL_OBSERVED`` cannot
+    reconstruct the grouping). Registered by eval harnesses that measure tool
+    batching; missing hook -> no-op. SafeToolNode is fail-open around it.
+
 ``TRAJECTORY_EVENT_PUSH`` (``"trajectory_event_push"``)
     ``(session_id: str, event: dict) -> None``: deliver one just-persisted
     trajectory event to that session's live WS subscribers
@@ -129,6 +138,7 @@ __all__ = [
     "SCAN_SKILL",
     "TRAJECTORY_EVENT_PUSH",
     "TOOL_CALL_OBSERVED",
+    "TOOL_BATCH_OBSERVED",
     "MODEL_CALL_OBSERVED",
     "WS_ACTIVE_TASKS",
     "WS_PUSH",
@@ -164,6 +174,13 @@ TOOL_CALL_OBSERVED = "tool_call_observed"
 #: Registered by eval harnesses that need per-agent turn counts; missing hook
 #: -> no-op. Fail-open around the call.
 MODEL_CALL_OBSERVED = "model_call_observed"
+
+#: ``(session_id, tool_names, batch_size) -> None``: observe one AIMessage's
+#: whole tool_calls batch at the SafeToolNode chokepoint, before execution.
+#: ``tool_names`` is the ordered list of call names, ``batch_size`` its length.
+#: Registered by eval harnesses measuring tool batching; missing hook -> no-op.
+#: Fail-open around the call — observation never interrupts tool execution.
+TOOL_BATCH_OBSERVED = "tool_batch_observed"
 
 _registry: dict[str, Callable[..., Any]] = {}
 

@@ -155,7 +155,9 @@ then verifies them instead of trusting the prompt:
   snapshot hash but writes nothing), and the verifier verdict.
   `aggregate` carries both `resolve_rate` (valid runs only) and
   `resolve_rate_all`, plus the `not_run` list — a task that never executed is
-  neither a pass nor a failure.
+  neither a pass nor a failure. The standing `tool_batching` block records each
+  task's `tool_calls` array-size distribution and `patch_file` multi-file patch
+  call count; the run-level rollup uses the same field name.
 
 `--timeout` is the budget of the WHOLE drive: every driven turn (first and
 continuations) draws from one deadline, and a turn that would start with nothing

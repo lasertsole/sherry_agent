@@ -84,3 +84,44 @@ def test_unknown_tool_metadata_is_empty() -> None:
         hooks.unregister(hooks.TOOL_CALL_OBSERVED)
 
     assert seen[0][3] == {}
+
+
+def test_batch_observer_receives_whole_tool_call_array() -> None:
+    seen: list[tuple[object, ...]] = []
+    hooks.register(hooks.TOOL_BATCH_OBSERVED, lambda *args: seen.append(args))
+    try:
+        calls = [
+            {"name": "read_file", "args": {"file_path": "a.py"}},
+            {"name": "patch_file", "args": {"patch": "*** Begin Patch"}},
+            {"name": "terminal", "args": {"commands": ["pytest -q"]}},
+        ]
+        safe.SafeToolNode._observe_batch(_Node(), calls, "session-1")
+    finally:
+        hooks.unregister(hooks.TOOL_BATCH_OBSERVED)
+
+    assert len(seen) == 1
+    session_id, names, size = seen[0]
+    assert session_id == "session-1"
+    assert names == ["read_file", "patch_file", "terminal"]
+    assert size == 3
+
+
+def test_batch_observer_is_noop_when_unregistered() -> None:
+    hooks.unregister(hooks.TOOL_BATCH_OBSERVED)
+    safe.SafeToolNode._observe_batch(_Node(), [{"name": "read_file", "args": {}}], "s")
+
+    assert hooks.resolve(hooks.TOOL_BATCH_OBSERVED) is None
+
+
+def test_batch_observer_failure_never_escapes() -> None:
+    def _boom(*_args: object) -> None:
+        raise RuntimeError("batch observer exploded")
+
+    hooks.register(hooks.TOOL_BATCH_OBSERVED, _boom)
+    try:
+        assert hooks.resolve(hooks.TOOL_BATCH_OBSERVED) is _boom
+        safe.SafeToolNode._observe_batch(_Node(), [{"name": "terminal", "args": {}}], "s")
+    finally:
+        hooks.unregister(hooks.TOOL_BATCH_OBSERVED)
+
+    assert hooks.resolve(hooks.TOOL_BATCH_OBSERVED) is None

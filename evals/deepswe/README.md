@@ -113,6 +113,18 @@ The agent runs for real, so the harness states its rules and then verifies them:
   calls are classified per command segment (edit > verification > exploration >
   other). `source: "trajectory_main_only"` + `partial: true` means the observer
   was unavailable and only the main session's trajectory could be read.
+- `tool_batching` is a standing per-task metric over the same main + descendant
+  scope: `batching.by_size` (the size distribution of each `AIMessage.tool_calls`
+  array), `batching.multi_tool_batch_rate` and `batching.max_batch_size` measure
+  the tool concurrency offered by the model, while
+  `multi_file_patch.multi_file_patch_calls` counts `patch_file` calls whose
+  `args.patch` is present (one call writing several files). Batch sizes come
+  from `TOOL_BATCH_OBSERVED` at SafeToolNode BEFORE the batch is split — the
+  per-call ledger cannot reconstruct the grouping — while multi-file patch
+  comes from the existing `TOOL_CALL_OBSERVED` ledger. A missing or empty ledger
+  reports `available: false` instead of a fabricated zero. Both the per-task
+  `tool_batching` block and the run-level `tool_batching` rollup are written to
+  `eval_report.json`.
 - `diagnostics` is the consolidated per-task report: `turns` (main/subagent model
   calls from the IterationBudget observer, continuations, tool calls), `tools`
   (the exploration classification), `search` (rg / non-pipe grep / pipe grep /

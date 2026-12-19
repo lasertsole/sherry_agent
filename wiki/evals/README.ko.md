@@ -126,7 +126,9 @@ DeepSWE는 실제 메인 에이전트를 구동하므로, harness는 규칙을 �
   `large_patch_files`에도 표시), 경험 추출의 `attempted`/`fired`/`produced` 구분
   (`produced`는 auto-skill 트리가 실제로 바뀌었다는 뜻입니다. 일반화 불가로 건너뛴 경우
   snapshot hash는 기록되지만 아무것도 쓰지 않습니다), 그리고 verifier 판정. `aggregate`는 `resolve_rate`(유효 실행만)와 `resolve_rate_all`, `not_run`
-  목록을 함께 제공합니다 — 실행되지 않은 작업은 통과도 실패도 아닙니다.
+  목록을 함께 제공합니다 — 실행되지 않은 작업은 통과도 실패도 아닙니다. 상시 `tool_batching` 블록은
+  작업별 `tool_calls` 배열 크기 분포와 `patch_file` 다중 파일 patch 호출 수를 기록하며, run 전체
+  집계도 같은 필드명을 사용합니다.
 
 `--timeout`은 **드라이브 전체**의 예산입니다. 첫 턴과 모든 연속 턴이 하나의 기한에서
 소비하며, 남은 시간이 부족하면 새 턴을 시작하지 않습니다(리포트의 `deadline_hit`). 취소된

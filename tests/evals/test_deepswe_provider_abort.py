@@ -100,6 +100,7 @@ def test_the_not_run_row_has_the_full_report_shape():
     assert row["failure_kind"] == "provider"
     assert row["orchestration_compliant"] is None
     assert row["changed_paths"] == []
+    assert row["tool_batching"] == {"available": False, "reason": "not run"}
     assert row["experience_extraction"]["enabled"] is True
     assert row["experience_extraction"]["attempted"] is False
     assert row["gold_self_check"] == "checked"
