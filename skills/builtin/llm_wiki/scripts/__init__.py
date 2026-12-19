@@ -1,7 +1,8 @@
 """
 llm_wiki scripts package.
-Since the skill directory name contains a hyphen (llm_wiki), standard Python package
-imports cannot be used; all cross-module references are loaded dynamically via importlib.
+
+Cross-module references are loaded dynamically via importlib so the vendored
+scripts stay independently runnable; normal package imports remain supported.
 """
 
 import importlib.util
@@ -54,6 +55,7 @@ lint_wiki = _search.lint_wiki
 # Export contents from ingest
 save_source = _ingest.save_source
 save_binary_source = _ingest.save_binary_source
+save_search_result = _ingest.save_search_result
 
 # Export contents from the explicit graph layer
 build_wiki_graph = _graph.build_wiki_graph
@@ -82,6 +84,7 @@ __all__ = [
     "lint_wiki",
     "save_source",
     "save_binary_source",
+    "save_search_result",
     "build_wiki_graph",
     "graph_stats",
     "path",

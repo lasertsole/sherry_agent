@@ -196,9 +196,17 @@ def check_index_completeness(
 
 
 def stale_pages(
-    max_age_days: int = 90, wiki_root: Path | str | None = None, tenant: str | None = None
+    max_age_days: int = 90,
+    wiki_root: Path | str | None = None,
+    tenant: str | None = None,
+    check_sources: bool = False,
 ) -> list[str]:
-    """Return relative paths of pages whose frontmatter updated date is stale."""
+    """Return relative paths of stale pages.
+
+    A page is stale when its frontmatter ``updated`` date is older than the
+    cutoff, or (with ``check_sources``) when a listed raw source was modified
+    after that date.
+    """
     root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     cutoff = date.today() - timedelta(days=max_age_days)
     stale: list[str] = []
@@ -217,7 +225,21 @@ def stale_pages(
                 updated_date = date.fromisoformat(str(updated)[:10])
         except ValueError:
             continue
-        if updated_date < cutoff:
+        is_stale = updated_date < cutoff
+        if check_sources and not is_stale:
+            sources = frontmatter.get("sources") or []
+            if isinstance(sources, str):
+                sources = [sources]
+            if isinstance(sources, list):
+                for source in sources:
+                    source_path = root / str(source)
+                    if not source_path.is_file():
+                        continue
+                    source_date = datetime.fromtimestamp(source_path.stat().st_mtime).date()
+                    if source_date > updated_date:
+                        is_stale = True
+                        break
+        if is_stale:
             stale.append(path.relative_to(root).as_posix())
     return sorted(stale)
 

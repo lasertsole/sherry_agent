@@ -13,7 +13,8 @@
 
 wiki는 상호 링크된 markdown 파일 집합 그대로입니다. 그래프는 **파생**됩니다:
 `scripts/graph.py`가 `wikis/llm-wiki/.wiki_graph.db`(버려도 되고 markdown에서
-재구축)에 `wiki_nodes`, `wiki_edges`, `wiki_graph_meta` 세 테이블을 씁니다.
+재구축)에 `wiki_nodes`, `wiki_edges`, `wiki_graph_meta`, 선택적 의미 검색을 위한
+`wiki_node_vectors` 네 테이블을 씁니다.
 기본 루트는 `APP_HOME/wikis/llm-wiki/`입니다. 경로 helper는 선택적 `tenant`를 받아
 `default`는 기존 루트를 유지하고, 다른 테넌트는 `APP_HOME/wikis/llm-wiki/<tenant>/`로
 해결되며 읽기/쓰기 전에 검증됩니다. `init_wiki()`가 이전
@@ -57,6 +58,12 @@ auxiliary-LLM 의미 추출이 entities/relations를 뽑고(fail-open——provi
 `pypdf` / `python-docx` / `openpyxl`이 없어도 호출은 실패하지 않습니다: 표준
 라이브러리 리더와 pdftotext/mineru 체인이 대신 퇴화합니다(L5).
 
+`save_source`와 `save_binary_source`는 모두 의미 추출 전에 SHA-256로 중복을
+검사하고, `auto_maintain=True`로 `log.md` 추가, `index.md` 재구축, 로그 로테이션을
+fail-open 방식으로 수행합니다. `save_search_result(url, content, query=...)`는
+웹 결과를 `source_url`, `research_query`, `source_type: web_search`
+frontmatter가 붙은 일반 소스로 저장한 뒤 같은 ingest 유지 경로를 따릅니다.
+
 ## 그래프 쿼리
 
 `scripts/graph_query.py`가 읽기 쪽을 노출합니다:
@@ -64,15 +71,29 @@ auxiliary-LLM 의미 추출이 entities/relations를 뽑고(fail-open——provi
 | 함수 | 반환 |
 |------|------|
 | `path(a, b, max_depth=5)` | 최단 무방향 경로 + 각 홉의 간선 유형/confidence |
-| `god_nodes(limit=10)` | 차수 순 노드(순수 SQL, 선택 의존성 없음) |
-| `explain(name)` | 이웃, 방향, 간선 유형, confidence, 출처 파일 |
+| `god_nodes(limit=10, relevance_weighted=False)` | 차수 순 노드; 선택적 confidence 가중 정렬 |
+| `explain(name, relevance=False)` | 이웃, 방향, 간선 유형, confidence, 출처 파일 |
 | `communities()` | networkx Louvain 클러스터; networkx가 없으면 연결 요소 |
-| `query_graph(question)` | ASCII 단어 + CJK 바이그램 → 노드 검색 → 1홉 부분 그래프 |
+| `relevance_score(a, b)` | 직접 링크, 출처 겹침, Adamic-Adar, 유형 친화도 |
+| `query_graph(question, sources_only=False, semantic=False)` | 토큰 검색 + 선택적 source-only 및 벡터 검색 |
 
 `search_wiki(keyword)`는 여전히 grep 경로이며 리터럴 문자열에 적합합니다. 관계를
 묻는 질문에는 `query_graph`를 권장합니다. 토큰화는 의존성이 없고(jieba 불필요),
 wiki 그래프는 code_intel / graph_rag와 의도적으로 합치지 않습니다——각 그래프는
 자기 저장소와 쿼리 언어에 최적화되어 있습니다.
+
+## 검색, lint, CLI
+
+`search_wiki(keyword, *, type=None, tag=None, confidence=None, limit=20)`는 grep
+경로를 유지하지만 그래프 DB가 있으면 차수로 검색 결과를 정렬하고 이웃을 제공합니다.
+`relevance_score` 가중치는 `SKILLS_TOOLING["llm_wiki_relevance_weights"]`에 있으며
+기본 정렬은 그대로입니다. `query_graph(..., sources_only=True)`는 source 노드만
+남기고, `semantic=True`는 `wiki_node_vectors`에서 검색해 RRF로 토큰 결과와
+병합합니다. 둘 다 opt-in이며 embed를 쓸 수 없으면 fail-open합니다.
+`python -m skills.builtin.llm_wiki`는 `init`, `ingest`, `search`, `lint`,
+`graph`, `index`, `log`를 제공합니다. `lint_wiki(format="text"|"markdown")`는
+심각도별로 보고서를 렌더링하고 `scripts/checks/check_llm_wiki.py`는 advisory CI
+관문으로 실행되며 `--strict`는 High 결과가 있으면 실패합니다.
 
 ## lint 그래프 지표
 
@@ -80,7 +101,9 @@ wiki 그래프는 code_intel / graph_rag와 의도적으로 합치지 않습니�
 (`components`, `largest_component`, `isolated_nodes`), `EXTRACTED` / `INFERRED`
 비율, `low_confidence_pages`(추론 간선이 `wiki_lint_low_confidence_ratio` 이상인
 페이지), `god_nodes` 상위 10. 그래프 절은 fail-open이라 구축 실패 시
-`available: false`를 보고하고 기존 10개 검사를 깨지 않습니다(L7).
+`available: false`를 보고하고 기존 10개 검사를 깨지 않습니다(L7). lint는 또한
+inline link, tag taxonomy, crossref(`crossref_issues`), raw 출처
+provenance(`provenance_issues`)를 검사하면서 기존 보고서 형태는 유지합니다.
 
 ## 테스트
 
@@ -90,3 +113,6 @@ wiki 그래프는 code_intel / graph_rag와 의도적으로 합치지 않습니�
 | path, god nodes, explain, communities, 자연어 쿼리 | `tests/skills/builtin/llm_wiki/test_graph_query.py` |
 | 바이너리 ingest와 office 리더 | `tests/skills/builtin/llm_wiki/test_binary_ingest.py` |
 | lint 그래프 지표 | `tests/skills/builtin/llm_wiki/test_lint_graph.py` |
+| 그래프 인식 검색과 CLI | `tests/skills/builtin/llm_wiki/test_search.py`, `tests/skills/builtin/llm_wiki/test_cli.py` |
+| relevance, source-only, 의미 검색 | `tests/skills/builtin/llm_wiki/test_graph_query.py`, `tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
+| advisory lint 관문 | `tests/scripts/test_check_llm_wiki.py` |

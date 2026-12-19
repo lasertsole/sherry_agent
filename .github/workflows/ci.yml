@@ -129,6 +129,9 @@ jobs:
       - name: Assertion coverage ratchet (tests must assert)
         run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
 
+      - name: llm_wiki lint (advisory)
+        run: uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown
+
       - name: Dead config key ratchet (blocking)
         run: uv run --no-sync python scripts/checks/check_dead_config_keys.py
 

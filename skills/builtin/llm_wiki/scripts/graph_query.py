@@ -10,6 +10,7 @@ a missing networkx falls back to connected components.
 from __future__ import annotations
 
 import importlib.util
+import math
 import sys
 import re
 import sqlite3
@@ -18,6 +19,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loguru import logger
+import numpy as np
+
+from config.features import SKILLS_TOOLING
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -125,6 +129,7 @@ class SubgraphResult:
     question: str
     nodes: list[WikiNode] = field(default_factory=list)
     edges: list[SubgraphEdge] = field(default_factory=list)
+    mode: str = "wiki"
 
 
 def _resolve_root(wiki_root: Path | None, tenant: str | None = None) -> Path:
@@ -182,6 +187,64 @@ def _neighbours(conn: sqlite3.Connection, node_id: int) -> list[tuple[int, str, 
     ):
         out.append((int(row["neighbour"]), row["edge_type"], row["confidence"], "in"))
     return out
+
+
+def relevance_score(
+    conn: sqlite3.Connection,
+    a_id: int,
+    b_id: int,
+    *,
+    weights: dict[str, float] | None = None,
+    max_neighbours: int = 500,
+) -> float:
+    """Opt-in 4-signal score: direct links, source overlap, AA, type affinity."""
+    configured = weights or SKILLS_TOOLING["llm_wiki_relevance_weights"]
+
+    direct = 0.0
+    for row in conn.execute(
+        "SELECT confidence FROM wiki_edges WHERE (src_id = ? AND dst_id = ?) "
+        "OR (src_id = ? AND dst_id = ?)",
+        (a_id, b_id, b_id, a_id),
+    ):
+        direct += 1.0 if row["confidence"] == "EXTRACTED" else 0.5
+
+    overlap = int(
+        conn.execute(
+            "SELECT COUNT(DISTINCT e1.source_file) AS n FROM wiki_edges e1 "
+            "JOIN wiki_edges e2 ON e1.source_file = e2.source_file "
+            "WHERE e1.src_id = ? AND e2.src_id = ?",
+            (a_id, b_id),
+        ).fetchone()["n"]
+    )
+
+    a_neighbours = {item[0] for item in _neighbours(conn, a_id)}
+    b_neighbours = {item[0] for item in _neighbours(conn, b_id)}
+    common = a_neighbours & b_neighbours
+    if len(common) > max_neighbours:
+        common = set(sorted(common)[:max_neighbours])
+    adamic_adar = 0.0
+    for node_id in common:
+        degree = len(_neighbours(conn, node_id))
+        if degree > 1:
+            adamic_adar += 1.0 / math.log(degree)
+
+    types = {
+        int(row["id"]): row["type"]
+        for row in conn.execute("SELECT id, type FROM wiki_nodes WHERE id IN (?, ?)", (a_id, b_id))
+    }
+    type_a, type_b = types.get(a_id), types.get(b_id)
+    affinity = 0.0
+    if type_a == type_b == "entity":
+        affinity = 0.3
+    elif type_a == type_b == "concept":
+        affinity = 0.2
+
+    return (
+        configured.get("direct", 1.0) * direct
+        + configured.get("source_overlap", 0.5) * overlap
+        + configured.get("adamic_adar", 0.3) * adamic_adar
+        + configured.get("type_affinity", 0.2) * affinity
+    )
 
 
 def path(
@@ -284,7 +347,11 @@ def _reconstruct(
 
 
 def god_nodes(
-    limit: int = 10, wiki_root: Path | None = None, tenant: str | None = None
+    limit: int = 10,
+    wiki_root: Path | None = None,
+    tenant: str | None = None,
+    *,
+    relevance_weighted: bool = False,
 ) -> list[NodeDegree]:
     """Top nodes by total edge degree (pure SQL, no optional dependency)."""
     conn = _connect(wiki_root, tenant)
@@ -293,14 +360,28 @@ def god_nodes(
     try:
         in_degree: Counter[int] = Counter()
         out_degree: Counter[int] = Counter()
+        weighted: Counter[int] = Counter()
         for row in conn.execute("SELECT src_id, COUNT(*) AS n FROM wiki_edges GROUP BY src_id"):
             out_degree[int(row["src_id"])] = int(row["n"])
         for row in conn.execute("SELECT dst_id, COUNT(*) AS n FROM wiki_edges GROUP BY dst_id"):
             in_degree[int(row["dst_id"])] = int(row["n"])
+        if relevance_weighted:
+            for row in conn.execute(
+                "SELECT src_id, dst_id, confidence, COUNT(*) AS n FROM wiki_edges "
+                "GROUP BY src_id, dst_id, confidence"
+            ):
+                weight = 1.0 if row["confidence"] == "EXTRACTED" else 0.5
+                weighted[int(row["src_id"])] += weight * int(row["n"])
+                weighted[int(row["dst_id"])] += weight * int(row["n"])
         ids = set(in_degree) | set(out_degree)
         if not ids:
             return []
-        ranked = sorted(ids, key=lambda node: (-(in_degree[node] + out_degree[node]), node))[:limit]
+        if relevance_weighted:
+            ranked = sorted(ids, key=lambda node: (-weighted[node], node))[:limit]
+        else:
+            ranked = sorted(ids, key=lambda node: (-(in_degree[node] + out_degree[node]), node))[
+                :limit
+            ]
         rows = conn.execute(
             f"SELECT id, name, type, file_path FROM wiki_nodes "  # noqa: S608
             f"WHERE id IN ({','.join('?' * len(ranked))})",
@@ -322,7 +403,12 @@ def god_nodes(
 
 
 def explain(
-    name: str, wiki_root: Path | None = None, tenant: str | None = None
+    name: str,
+    wiki_root: Path | None = None,
+    tenant: str | None = None,
+    *,
+    relevance: bool = False,
+    limit: int | None = None,
 ) -> NodeExplainResult:
     """Every neighbour of a node with edge type, confidence and source file."""
     conn = _connect(wiki_root, tenant)
@@ -363,6 +449,12 @@ def explain(
             confidence[row["confidence"]] += 1
             if row["source_file"] not in source_files:
                 source_files.append(row["source_file"])
+        if relevance:
+            neighbours.sort(
+                key=lambda item: relevance_score(conn, node.id, item.node.id), reverse=True
+            )
+            if limit is not None:
+                neighbours = neighbours[:limit]
         return NodeExplainResult(
             node=node,
             neighbors=neighbours,
@@ -458,17 +550,58 @@ def _query_tokens(question: str) -> list[str]:
     return list(dict.fromkeys(token for token in tokens if len(token) >= 2))
 
 
+def _semantic_recall(conn: sqlite3.Connection, question: str, limit: int = 10) -> list[int]:
+    """Cosine recall over stored node vectors; empty when embed is unavailable."""
+    try:
+        if not conn.execute("SELECT 1 FROM wiki_node_vectors LIMIT 1").fetchone():
+            return []
+        from models import try_build_embed_model
+
+        model = try_build_embed_model()
+        if model is None:
+            return []
+        query_vector = np.asarray(model.embed_query(question), dtype=np.float64)
+        if query_vector.ndim != 1 or query_vector.size == 0:
+            return []
+        norm = float(np.linalg.norm(query_vector))
+        if norm == 0.0:
+            return []
+        scored: list[tuple[float, int]] = []
+        for row in conn.execute("SELECT node_id, embedding FROM wiki_node_vectors"):
+            vector = np.frombuffer(row["embedding"], dtype=np.float32).astype(np.float64)
+            if vector.shape != query_vector.shape:
+                continue
+            vector_norm = float(np.linalg.norm(vector))
+            if vector_norm == 0.0:
+                continue
+            score = float(np.dot(query_vector, vector) / (norm * vector_norm))
+            scored.append((score, int(row["node_id"])))
+        scored.sort(key=lambda item: (-item[0], item[1]))
+        return [node_id for _score, node_id in scored[:limit]]
+    except Exception as exc:  # noqa: BLE001 - semantic recall is additive
+        logger.warning("llm_wiki: semantic recall unavailable: {}", exc)
+        return []
+
+
 def query(
-    question: str, wiki_root: Path | None = None, tenant: str | None = None
+    question: str,
+    wiki_root: Path | None = None,
+    tenant: str | None = None,
+    *,
+    sources_only: bool = False,
+    relevance: bool = False,
+    semantic: bool = False,
+    max_neighbours: int | None = None,
 ) -> SubgraphResult:
     """Natural-language → node recall → 1-hop subgraph (no embedding dependency)."""
+    mode = "sources_only" if sources_only else "wiki"
     conn = _connect(wiki_root, tenant)
     if conn is None:
-        return SubgraphResult(question=question)
+        return SubgraphResult(question=question, mode=mode)
     try:
         tokens = _query_tokens(question)
         if not tokens:
-            return SubgraphResult(question=question)
+            return SubgraphResult(question=question, mode=mode)
         scores: Counter[int] = Counter()
         for token in tokens:
             for row in conn.execute(
@@ -476,12 +609,30 @@ def query(
                 (f"%{token}%",),
             ):
                 scores[int(row["id"])] += 1
-        matched = [node for node, _score in scores.most_common(10)]
+        semantic_ids = _semantic_recall(conn, question) if semantic else []
+        if semantic_ids:
+            rrf: Counter[int] = Counter()
+            for rank, node in enumerate([node for node, _score in scores.most_common(10)]):
+                rrf[node] += 1.0 / (60 + rank + 1)
+            for rank, node in enumerate(semantic_ids):
+                rrf[node] += 1.0 / (60 + rank + 1)
+            matched = [node for node, _score in rrf.most_common(10)]
+        else:
+            matched = [node for node, _score in scores.most_common(10)]
         if not matched:
-            return SubgraphResult(question=question)
+            return SubgraphResult(question=question, mode=mode)
         included = set(matched)
         for node in list(matched):
-            for neighbour, _edge_type, _confidence, _direction in _neighbours(conn, node):
+            neighbours = _neighbours(conn, node)
+            if relevance:
+                neighbours = sorted(
+                    neighbours,
+                    key=lambda item: relevance_score(conn, node, item[0]),
+                    reverse=True,
+                )
+                if max_neighbours is not None:
+                    neighbours = neighbours[:max_neighbours]
+            for neighbour, _edge_type, _confidence, _direction in neighbours:
                 included.add(neighbour)
         rows = conn.execute(
             f"SELECT id, name, type, file_path FROM wiki_nodes "  # noqa: S608
@@ -489,6 +640,13 @@ def query(
             list(included),
         ).fetchall()
         nodes = [_row_to_node(row) for row in rows]
+        if sources_only:
+            nodes = [
+                node
+                for node in nodes
+                if node.type == "source" or (node.file_path or "").startswith("raw/")
+            ]
+        included = {node.id for node in nodes}
         by_id = {node.id: node.name for node in nodes}
         edges: list[SubgraphEdge] = []
         for row in conn.execute("SELECT src_id, dst_id, edge_type, confidence FROM wiki_edges"):
@@ -497,6 +655,6 @@ def query(
                 edges.append(
                     SubgraphEdge(by_id[src], by_id[dst], row["edge_type"], row["confidence"])
                 )
-        return SubgraphResult(question=question, nodes=nodes, edges=edges)
+        return SubgraphResult(question=question, nodes=nodes, edges=edges, mode=mode)
     finally:
         conn.close()

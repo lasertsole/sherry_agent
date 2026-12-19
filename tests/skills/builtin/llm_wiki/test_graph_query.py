@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -12,7 +13,10 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from skills.builtin.llm_wiki.scripts import graph_query  # noqa: E402
-from skills.builtin.llm_wiki.scripts.graph import build_wiki_graph  # noqa: E402
+from skills.builtin.llm_wiki.scripts.graph import (  # noqa: E402
+    build_wiki_graph,
+    get_graph_db_path,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -115,3 +119,95 @@ def test_query_without_matches_returns_an_empty_subgraph(wiki: Path):
     result = graph_query.query("zzzz-nonexistent", wiki_root=wiki)
     assert result.nodes == []
     assert result.edges == []
+
+
+@pytest.fixture()
+def relevance_wiki(tmp_path: Path) -> Path:
+    root = tmp_path / "wiki"
+    (root / "entities").mkdir(parents=True)
+    (root / "raw" / "articles").mkdir(parents=True)
+    (root / "entities" / "apple.md").write_text(
+        "Apple links [[Battery]], [[source_a]] and [[source_b]].\n", encoding="utf-8"
+    )
+    (root / "entities" / "battery.md").write_text("Battery links [[Apple]].\n", encoding="utf-8")
+    (root / "entities" / "samsung.md").write_text("Samsung links [[Apple]].\n", encoding="utf-8")
+    (root / "raw" / "articles" / "source_a.md").write_text("source a", encoding="utf-8")
+    (root / "raw" / "articles" / "source_b.md").write_text("source b", encoding="utf-8")
+    (root / "entities" / "shared.md").write_text(
+        "---\n"
+        "extracted_entities: [Apple, Battery]\n"
+        "extracted_relations:\n"
+        "  - {src: Apple, dst: Galaxy, type: makes, confidence: EXTRACTED}\n"
+        "  - {src: Battery, dst: Galaxy, type: makes, confidence: EXTRACTED}\n"
+        "---\n\nShared source.\n",
+        encoding="utf-8",
+    )
+    build_wiki_graph(wiki_root=root, force=True)
+    return root
+
+
+def _connect(wiki: Path) -> sqlite3.Connection:
+    conn = sqlite3.connect(str(get_graph_db_path(wiki)))
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def _node_id(conn: sqlite3.Connection, name: str) -> int:
+    row = conn.execute(
+        "SELECT id FROM wiki_nodes WHERE name = ? COLLATE NOCASE", (name,)
+    ).fetchone()
+    assert row is not None
+    return int(row[0])
+
+
+def test_source_overlap_boosts_score(relevance_wiki: Path) -> None:
+    conn = _connect(relevance_wiki)
+    try:
+        apple = _node_id(conn, "Apple")
+        battery = _node_id(conn, "Battery")
+        samsung = _node_id(conn, "Samsung")
+        assert graph_query.relevance_score(conn, apple, battery) > graph_query.relevance_score(
+            conn, apple, samsung
+        )
+    finally:
+        conn.close()
+
+
+def test_explain_orders_by_relevance(relevance_wiki: Path) -> None:
+    conn = _connect(relevance_wiki)
+    try:
+        apple = _node_id(conn, "Apple")
+        explained = graph_query.explain("Apple", wiki_root=relevance_wiki, relevance=True)
+        scores = [
+            graph_query.relevance_score(conn, apple, neighbor.node.id)
+            for neighbor in explained.neighbors
+        ]
+        assert scores == sorted(scores, reverse=True)
+    finally:
+        conn.close()
+
+
+def test_query_expands_top_relevant(relevance_wiki: Path) -> None:
+    result = graph_query.query("Apple", wiki_root=relevance_wiki, relevance=True, max_neighbours=1)
+    assert len(result.nodes) == 2
+    assert {node.name.lower() for node in result.nodes} >= {"apple"}
+
+
+def test_sources_only_filters_wiki_pages(relevance_wiki: Path) -> None:
+    result = graph_query.query("Apple", wiki_root=relevance_wiki, sources_only=True)
+    assert result.mode == "sources_only"
+    assert result.nodes
+    assert all(node.type == "source" for node in result.nodes)
+    assert {"source_a", "source_b"} <= {node.name.lower() for node in result.nodes}
+
+
+def test_default_query_mode_is_unchanged(relevance_wiki: Path) -> None:
+    result = graph_query.query("Apple", wiki_root=relevance_wiki)
+    assert result.mode == "wiki"
+    assert {"apple", "battery"} <= {node.name.lower() for node in result.nodes}
+
+
+def test_god_nodes_relevance_weighted_is_opt_in(relevance_wiki: Path) -> None:
+    ranked = graph_query.god_nodes(10, wiki_root=relevance_wiki, relevance_weighted=True)
+    assert ranked
+    assert ranked[0].degree >= 1

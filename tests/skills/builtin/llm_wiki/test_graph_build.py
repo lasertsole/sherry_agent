@@ -106,3 +106,16 @@ def test_graph_is_a_no_op_without_a_wiki(tmp_path: Path):
     result = build_wiki_graph(wiki_root=tmp_path / "absent")
     assert result["indexed_files"] == 0
     assert result["errors"]
+
+
+def test_mentions_link_only_skips_phantom_nodes(wiki: Path):
+    build_wiki_graph(wiki_root=wiki, force=True, mentions_link_only=True)
+    edges = _edges(wiki)
+    assert not [edge for edge in edges if edge[2] == "mention" and edge[1].lower() == "widget"]
+    assert [edge for edge in edges if edge[2] == "wikilink"]
+
+
+def test_mentions_default_creates_phantom(wiki: Path):
+    build_wiki_graph(wiki_root=wiki, force=True)
+    edges = _edges(wiki)
+    assert [edge for edge in edges if edge[2] == "mention" and edge[1].lower() == "widget"]

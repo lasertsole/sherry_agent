@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sys
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -181,3 +183,49 @@ def test_lint_reports_quality_and_contradiction_signals(
 
     assert report["quality_signals"]
     assert report["contradictions"]
+
+
+def test_stale_pages_default_ignores_source_mtime(wiki: Path) -> None:
+    _page(
+        wiki / "entities" / "sourced.md",
+        "Sourced",
+        "entity",
+        "Sourced page.",
+        sources="[raw/articles/source.md]",
+        updated=date.today().isoformat(),
+    )
+    raw = wiki / "raw" / "articles" / "source.md"
+    raw.parent.mkdir(parents=True)
+    raw.write_text("source", encoding="utf-8")
+    os.utime(raw, (int(raw.stat().st_mtime) + 86400, int(raw.stat().st_mtime) + 86400))
+
+    assert "entities/sourced.md" not in maint.stale_pages(wiki_root=wiki)
+
+
+def test_stale_when_source_mtime_newer_than_page_updated(wiki: Path) -> None:
+    _page(
+        wiki / "entities" / "sourced.md",
+        "Sourced",
+        "entity",
+        "Sourced page.",
+        sources="[raw/articles/source.md]",
+        updated=date.today().isoformat(),
+    )
+    raw = wiki / "raw" / "articles" / "source.md"
+    raw.parent.mkdir(parents=True)
+    raw.write_text("source", encoding="utf-8")
+    os.utime(raw, (int(raw.stat().st_mtime) + 86400, int(raw.stat().st_mtime) + 86400))
+
+    assert "entities/sourced.md" in maint.stale_pages(wiki_root=wiki, check_sources=True)
+
+
+def test_stale_ignores_missing_source(wiki: Path) -> None:
+    _page(
+        wiki / "entities" / "sourced.md",
+        "Sourced",
+        "entity",
+        "Sourced page.",
+        sources="[raw/articles/missing.md]",
+        updated=date.today().isoformat(),
+    )
+    assert "entities/sourced.md" not in maint.stale_pages(wiki_root=wiki, check_sources=True)

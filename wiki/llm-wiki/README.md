@@ -14,8 +14,8 @@ Source of truth: `skills/builtin/llm_wiki/scripts/{core,ingest,search,graph,grap
 
 The wiki remains a directory of interlinked markdown files. The graph is
 DERIVED: `scripts/graph.py` writes `wikis/llm-wiki/.wiki_graph.db` (disposable,
-rebuilt from markdown) with three tables — `wiki_nodes`, `wiki_edges`,
-`wiki_graph_meta`. The default root is `APP_HOME/wikis/llm-wiki/`; path helpers
+rebuilt from markdown) with four tables — `wiki_nodes`, `wiki_edges`,
+`wiki_graph_meta`, and `wiki_node_vectors` for optional semantic recall. The default root is `APP_HOME/wikis/llm-wiki/`; path helpers
 take an optional `tenant` — `default` keeps that legacy root, while other
 tenants resolve to `APP_HOME/wikis/llm-wiki/<tenant>/` and are validated before
 any file is read or written. `init_wiki()`
@@ -60,6 +60,13 @@ additive frontmatter, and the graph is refreshed. Missing `pypdf` /
 `python-docx` / `openpyxl` never fails the call: the stdlib readers and the
 pdftotext/mineru chain degrade instead (L5).
 
+Both `save_source` and `save_binary_source` deduplicate by SHA-256 before
+semantic extraction and expose `auto_maintain=True` to append `log.md`, rebuild
+`index.md` and rotate logs fail-open. `save_search_result(url, content,
+query=...)` stores web results with `source_url`, `research_query` and
+`source_type: web_search` frontmatter, then follows the same ingest maintenance
+path.
+
 ## Graph queries
 
 `scripts/graph_query.py` exposes the read side:
@@ -67,16 +74,31 @@ pdftotext/mineru chain degrade instead (L5).
 | Function | What it returns |
 |----------|-----------------|
 | `path(a, b, max_depth=5)` | shortest undirected path + each hop's edge type/confidence |
-| `god_nodes(limit=10)` | degree-ranked nodes (pure SQL, no optional dependency) |
-| `explain(name)` | neighbours with direction, edge type, confidence and source file |
+| `god_nodes(limit=10, relevance_weighted=False)` | degree-ranked nodes; optional confidence-weighted ranking |
+| `explain(name, relevance=False)` | neighbours with direction, edge type, confidence and source file |
 | `communities()` | networkx Louvain clusters; connected components without networkx |
-| `query_graph(question)` | ASCII words + CJK bigrams → node recall → 1-hop subgraph |
+| `relevance_score(a, b)` | direct links, source overlap, Adamic-Adar and type affinity |
+| `query_graph(question, sources_only=False, semantic=False)` | token recall plus opt-in source-only and vector recall |
 
 `search_wiki(keyword)` is still the grep path and is recommended for literal
 strings; `query_graph` is recommended when the question is about relationships.
 Tokenization is dependency-free (no jieba); the wiki graph is intentionally not
 merged with code_intel or graph_rag — each graph is optimized for its own
 storage and query language.
+
+## Search, lint and CLI
+
+`search_wiki(keyword, *, type=None, tag=None, confidence=None, limit=20)` keeps
+the grep path but ranks graph hits by degree and exposes neighbours when the
+graph DB is available. `relevance_score` weights live in
+`SKILLS_TOOLING["llm_wiki_relevance_weights"]`; default ranking stays unchanged.
+`query_graph(..., sources_only=True)` keeps only source nodes, while
+`semantic=True` recalls from `wiki_node_vectors` and merges with token hits via
+RRF; both are opt-in and fail-open when embeddings are unavailable.
+`python -m skills.builtin.llm_wiki` exposes `init`, `ingest`, `search`, `lint`,
+`graph`, `index` and `log`. `lint_wiki(format="text"|"markdown")` renders
+severity groups and `scripts/checks/check_llm_wiki.py` runs as an advisory CI
+gate, with `--strict` failing on High findings.
 
 ## Lint graph metrics
 
@@ -85,7 +107,9 @@ connectivity (`components`, `largest_component`, `isolated_nodes`), the
 `EXTRACTED` / `INFERRED` split, `low_confidence_pages` (a page whose edges are
 at least `wiki_lint_low_confidence_ratio` inferred), and the `god_nodes` top 10.
 The graph section is fail-open: a failed build reports `available: false`
-instead of breaking the original ten checks (L7).
+instead of breaking the original ten checks (L7). Lint also validates inline
+links, tag taxonomy, crossrefs (`crossref_issues`) and raw source provenance
+(`provenance_issues`) while keeping the original report shape.
 
 ## Tests
 
@@ -95,3 +119,6 @@ instead of breaking the original ten checks (L7).
 | Path, god nodes, explain, communities, NL query | `tests/skills/builtin/llm_wiki/test_graph_query.py` |
 | Binary ingest + office readers | `tests/skills/builtin/llm_wiki/test_binary_ingest.py` |
 | Lint graph metrics | `tests/skills/builtin/llm_wiki/test_lint_graph.py` |
+| Graph-aware search and CLI | `tests/skills/builtin/llm_wiki/test_search.py`, `tests/skills/builtin/llm_wiki/test_cli.py` |
+| Relevance, sources-only and semantic recall | `tests/skills/builtin/llm_wiki/test_graph_query.py`, `tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
+| Advisory lint gate | `tests/scripts/test_check_llm_wiki.py` |

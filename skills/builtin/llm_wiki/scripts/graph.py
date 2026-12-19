@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loguru import logger
+import numpy as np
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -67,6 +68,13 @@ SCHEMA: tuple[str, ...] = (
         indexed_at REAL NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS wiki_node_vectors (
+        node_id INTEGER PRIMARY KEY,
+        embedding BLOB NOT NULL,
+        model TEXT NOT NULL
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS idx_edges_src ON wiki_edges(src_id)",
     "CREATE INDEX IF NOT EXISTS idx_edges_dst ON wiki_edges(dst_id)",
     "CREATE INDEX IF NOT EXISTS idx_edges_confidence ON wiki_edges(confidence)",
@@ -100,6 +108,8 @@ class GraphBuildResult:
     nodes: int = 0
     edges: int = 0
     errors: list[str] = field(default_factory=list)
+    embedding_enabled: bool = False
+    embedding_vectors: int = 0
 
 
 def get_graph_db_path(wiki_root: Path | None = None, tenant: str | None = None) -> Path:
@@ -116,6 +126,57 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     for ddl in SCHEMA:
         conn.execute(ddl)
     return conn
+
+
+def _embedding_text(root: Path, name: str, file_path: str) -> str:
+    parts = [name]
+    path = root / file_path
+    if path.is_file():
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            text = ""
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith(("---", "#", "```")):
+                continue
+            parts.append(stripped)
+            break
+    return " ".join(parts)[:512]
+
+
+def _build_node_vectors(conn: sqlite3.Connection, root: Path) -> dict:
+    """Best-effort embedding backfill; an unconfigured embedder is a no-op."""
+    try:
+        from models import try_build_embed_model
+
+        model = try_build_embed_model()
+        if model is None:
+            return {"enabled": False, "vectors": 0}
+        existing = {
+            int(row["node_id"]) for row in conn.execute("SELECT node_id FROM wiki_node_vectors")
+        }
+        rows = conn.execute(
+            "SELECT id, name, file_path FROM wiki_nodes "
+            "WHERE file_path IS NOT NULL AND file_path != ''"
+        ).fetchall()
+        missing = [row for row in rows if int(row["id"]) not in existing]
+        if missing:
+            texts = [_embedding_text(root, row["name"], row["file_path"]) for row in missing]
+            vectors = model.embed_documents(texts)
+            for row, vector in zip(missing, vectors):
+                array = np.asarray(vector, dtype=np.float32)
+                if array.ndim != 1 or array.size == 0:
+                    continue
+                conn.execute(
+                    "INSERT OR REPLACE INTO wiki_node_vectors(node_id, embedding, model) "
+                    "VALUES (?, ?, ?)",
+                    (int(row["id"]), array.tobytes(), "default"),
+                )
+        return {"enabled": True, "vectors": len(existing) + len(missing)}
+    except Exception as exc:  # noqa: BLE001 - embeddings are additive, never fatal
+        logger.warning("llm_wiki: embedding backfill failed: {}", exc)
+        return {"enabled": False, "vectors": 0, "error": str(exc)}
 
 
 def _iter_markdown(wiki_root: Path) -> list[Path]:
@@ -273,7 +334,9 @@ def _frontmatter_edges(
         )
 
 
-def _parse_markdown(content: str, rel_path: str, writer: _Writer) -> None:
+def _parse_markdown(
+    content: str, rel_path: str, writer: _Writer, page_stems: set[str] | None = None
+) -> None:
     """Upsert one file's nodes/edges."""
     frontmatter, body = _split_frontmatter(content)
     stem = Path(rel_path).stem
@@ -300,12 +363,17 @@ def _parse_markdown(content: str, rel_path: str, writer: _Writer) -> None:
             mention = _normalize_mention(match.group(1))
             if not mention:
                 continue
+            if page_stems is not None and mention.lower() not in page_stems:
+                continue
             target_id = writer.node(mention, "concept")
             writer.edge(source_id, target_id, "mention", "EXTRACTED", rel_path, line_no)
 
 
 def build_wiki_graph(
-    force: bool = False, wiki_root: Path | None = None, tenant: str | None = None
+    force: bool = False,
+    wiki_root: Path | None = None,
+    tenant: str | None = None,
+    mentions_link_only: bool = False,
 ) -> dict:
     """Incrementally rebuild the explicit graph from the wiki's markdown.
 
@@ -331,6 +399,9 @@ def build_wiki_graph(
         }
         seen: set[str] = set()
         now = time.time()
+        page_stems = (
+            {path.stem.lower() for path in _iter_markdown(root)} if mentions_link_only else None
+        )
         for path in _iter_markdown(root):
             rel = path.relative_to(root).as_posix()
             seen.add(rel)
@@ -348,7 +419,7 @@ def build_wiki_graph(
                 continue
             writer = _Writer(conn, now)
             try:
-                _parse_markdown(content, rel, writer)
+                _parse_markdown(content, rel, writer, page_stems)
             except Exception as exc:  # noqa: BLE001 - one bad file must not abort the build
                 result.errors.append(f"{rel}: {exc}")
                 continue
@@ -376,9 +447,12 @@ def build_wiki_graph(
                 conn.execute(f"DELETE FROM wiki_nodes WHERE id IN ({placeholders})", dead_ids)
             conn.execute("DELETE FROM wiki_graph_meta WHERE file_path = ?", (rel,))
         result.removed_files = len(removed)
-        conn.commit()
         result.nodes = int(conn.execute("SELECT COUNT(*) FROM wiki_nodes").fetchone()[0])
         result.edges = int(conn.execute("SELECT COUNT(*) FROM wiki_edges").fetchone()[0])
+        embedding = _build_node_vectors(conn, root)
+        result.embedding_enabled = bool(embedding["enabled"])
+        result.embedding_vectors = int(embedding["vectors"])
+        conn.commit()
     except Exception as exc:  # noqa: BLE001 - the graph is additive, never fatal
         logger.warning("llm_wiki: build_wiki_graph failed: {}", exc)
         result.errors.append(str(exc))
@@ -393,6 +467,8 @@ def build_wiki_graph(
         "nodes": result.nodes,
         "edges": result.edges,
         "errors": result.errors,
+        "embedding_enabled": result.embedding_enabled,
+        "embedding_vectors": result.embedding_vectors,
     }
 
 

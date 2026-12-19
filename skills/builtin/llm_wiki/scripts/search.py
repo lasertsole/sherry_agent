@@ -9,6 +9,7 @@ import sqlite3
 import importlib.util
 import sys
 from pathlib import Path
+from typing import Literal
 from collections import defaultdict
 from loguru import logger
 from config.features import SKILLS_TOOLING
@@ -55,22 +56,35 @@ else:
     _maint_spec.loader.exec_module(_maint)
 
 
-def search_wiki(keyword: str, tenant: str | None = None) -> list:
-    """
-    Search all .md files in the wiki by keyword.
+def search_wiki(
+    keyword: str,
+    *,
+    tenant: str | None = None,
+    type: str | None = None,
+    tag: str | None = None,
+    confidence: str | None = None,
+    limit: int = 20,
+) -> list[dict]:
+    """Grep the wiki by keyword, then rank/filter using graph hints.
 
-    Args:
-        keyword: Search keyword
-
-    Returns:
-        list: List of matches, each item being {"file": relative path, "matches": number of matching lines}
+    Graph lookups are best-effort: without a graph the result keeps the
+    original grep shape plus zero degree and an empty neighbour list.
     """
     wiki_root = get_wiki_path(tenant)
-    results = []
+    results: list[dict] = []
 
     if not wiki_root.exists():
         logger.warning(f"Wiki directory does not exist: {wiki_root}")
         return results
+
+    degree_map: dict[str, int] = {}
+    try:
+        degree_map = {
+            item.node.name.lower(): item.degree
+            for item in _graph_query.god_nodes(10_000, wiki_root=wiki_root, tenant=tenant)
+        }
+    except Exception as exc:  # noqa: BLE001 - graph ranking is additive
+        logger.warning(f"llm_wiki: graph degree unavailable for search: {exc}")
 
     pattern = os.path.join(str(wiki_root), "**", "*.md")
     for fpath in glob.glob(pattern, recursive=True):
@@ -79,15 +93,39 @@ def search_wiki(keyword: str, tenant: str | None = None) -> list:
         try:
             with open(fpath, encoding="utf-8") as f:
                 content = f.read()
-            if keyword.lower() in content.lower():
-                rel_path = os.path.relpath(fpath, str(wiki_root))
-                match_count = content.lower().count(keyword.lower())
-                results.append({"file": rel_path, "matches": match_count})
+            if keyword.lower() not in content.lower():
+                continue
+            rel_path = os.path.relpath(fpath, str(wiki_root))
+            frontmatter, _body = _maint._split_frontmatter(content)
+            if type is not None and str(frontmatter.get("type") or "").lower() != type.lower():
+                continue
+            if tag is not None and tag not in (frontmatter.get("tags") or []):
+                continue
+            if (
+                confidence is not None
+                and str(frontmatter.get("confidence") or "").lower() != confidence.lower()
+            ):
+                continue
+            stem = Path(rel_path).stem
+            neighbours: list[str] = []
+            try:
+                explained = _graph_query.explain(stem, wiki_root=wiki_root, tenant=tenant)
+                neighbours = [item.node.name for item in explained.neighbors]
+            except Exception as exc:  # noqa: BLE001 - neighbours are additive
+                logger.warning(f"llm_wiki: neighbours unavailable for {stem}: {exc}")
+            results.append(
+                {
+                    "file": rel_path,
+                    "matches": content.lower().count(keyword.lower()),
+                    "degree": degree_map.get(stem.lower(), 0),
+                    "neighbours": neighbours,
+                }
+            )
         except Exception as e:
             logger.warning(f"Failed to read {fpath}: {e}")
 
-    results.sort(key=lambda x: x["matches"], reverse=True)
-    return results
+    results.sort(key=lambda item: (item["matches"], item["degree"]), reverse=True)
+    return results[:limit]
 
 
 def _mermaid_issues(rel_path: str, content: str) -> list[dict]:
@@ -137,7 +175,76 @@ def _mermaid_issues(rel_path: str, content: str) -> list[dict]:
     return issues
 
 
-def lint_wiki(tenant: str | None = None) -> dict:
+def _load_tag_taxonomy(wiki_root: Path) -> set[str]:
+    """Read real list items under ``## Tag Taxonomy``; skip prose templates."""
+    schema = wiki_root / "SCHEMA.md"
+    if not schema.is_file():
+        return set()
+    tags: set[str] = set()
+    in_section = False
+    try:
+        lines = schema.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return set()
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("## "):
+            if in_section:
+                break
+            in_section = stripped[3:].strip().lower() == "tag taxonomy"
+            continue
+        if not in_section:
+            continue
+        match = re.match(r"^[-*]\s+(?:\[[ xX]\]\s+)?([A-Za-z0-9_][A-Za-z0-9_/-]*)\b", stripped)
+        if match:
+            tags.add(match.group(1))
+            continue
+        backticked = re.match(r"^[-*]\s+`([^`]+)`", stripped)
+        if backticked:
+            tags.add(backticked.group(1))
+    return tags
+
+
+def _format_lint_report(report: dict, style: Literal["text", "markdown"]) -> str:
+    """Render the dict report grouped by severity, high first."""
+    severity = {
+        "High": ("errors", "broken_links", "frontmatter_issues"),
+        "Medium": (
+            "tag_audit",
+            "crossref_issues",
+            "provenance_issues",
+            "orphan_pages",
+        ),
+        "Low": ("large_pages", "stale_pages", "mermaid_issues", "quality_signals"),
+    }
+    lines: list[str] = []
+    for level, keys in severity.items():
+        if style == "markdown":
+            lines.append(f"## {level}")
+        else:
+            lines.append(f"[{level}]")
+        found = False
+        for key in keys:
+            items = report.get(key) or []
+            if not items:
+                continue
+            found = True
+            lines.append(f"{key}:")
+            for item in items:
+                if isinstance(item, dict):
+                    detail = ", ".join(f"{k}={v}" for k, v in item.items())
+                    lines.append(f"- {detail}")
+                else:
+                    lines.append(f"- {item}")
+        if not found:
+            lines.append("- none")
+        lines.append("")
+    return "\n".join(lines).rstrip()
+
+
+def lint_wiki(
+    tenant: str | None = None, format: Literal["dict", "text", "markdown"] = "dict"
+) -> dict | str:
     """
     Run a health check on the wiki.
 
@@ -148,6 +255,8 @@ def lint_wiki(tenant: str | None = None) -> dict:
     report = {
         "orphan_pages": [],
         "broken_links": [],
+        "crossref_issues": [],
+        "provenance_issues": [],
         "index_completeness": {"missing_from_index": [], "extra_in_index": []},
         "frontmatter_issues": [],
         "large_pages": [],
@@ -163,7 +272,9 @@ def lint_wiki(tenant: str | None = None) -> dict:
     if not wiki_root.exists():
         report["errors"].append("Wiki directory does not exist")
         report["graph"] = _graph_report(wiki_root)
-        return report
+        if format == "dict":
+            return report
+        return _format_lint_report(report, format)
 
     # Scan all .md files, excluding code_wiki trees
     pattern = os.path.join(str(wiki_root), "**", "*.md")
@@ -181,6 +292,7 @@ def lint_wiki(tenant: str | None = None) -> dict:
         all_md_files.append(rel_path)
 
     report["total_pages"] = len(all_md_files)
+    taxonomy = _load_tag_taxonomy(wiki_root)
 
     inbound_links = defaultdict(set)
     outbound_links = defaultdict(set)
@@ -195,6 +307,15 @@ def lint_wiki(tenant: str | None = None) -> dict:
             links = re.findall(r"\[\[([^\]]+)\]\]", content)
             for link in links:
                 target = link.split("|")[0].strip()
+                outbound_links[rel_path].add(target)
+                inbound_links[target].add(rel_path)
+
+            # Extract inline [text](target) links; graph normalisation skips
+            # external URLs, anchors and images (the regex excludes "![...]").
+            for match in _graph._INLINE_LINK_RE.finditer(content):
+                target = _graph._normalize_link_target(match.group(2))
+                if not target:
+                    continue
                 outbound_links[rel_path].add(target)
                 inbound_links[target].add(rel_path)
 
@@ -228,6 +349,16 @@ def lint_wiki(tenant: str | None = None) -> dict:
                         tags = parsed_fm.get("tags")
                         if tags is not None and not isinstance(tags, list):
                             report["tag_audit"].append({"file": rel_path, "issue": "tags_not_list"})
+                        elif isinstance(tags, list) and taxonomy:
+                            for tag in tags:
+                                if str(tag) not in taxonomy:
+                                    report["tag_audit"].append(
+                                        {
+                                            "file": rel_path,
+                                            "issue": "tag_not_in_taxonomy",
+                                            "tag": str(tag),
+                                        }
+                                    )
                 else:
                     report["frontmatter_issues"].append(
                         {"file": rel_path, "missing_fields": required}
@@ -239,6 +370,17 @@ def lint_wiki(tenant: str | None = None) -> dict:
 
             for issue in _mermaid_issues(rel_path, content):
                 report["mermaid_issues"].append(issue)
+
+            seen_provenance: set[str] = set()
+            for match in re.finditer(r"\^\[raw/([^\]]+)\]", content):
+                raw_ref = match.group(1)
+                if raw_ref in seen_provenance:
+                    continue
+                seen_provenance.add(raw_ref)
+                if not (wiki_root / "raw" / raw_ref).is_file():
+                    report["provenance_issues"].append(
+                        {"file": rel_path, "target": f"raw/{raw_ref}"}
+                    )
 
         except Exception as e:
             report["errors"].append(f"Failed to process {rel_path}: {e}")
@@ -262,6 +404,13 @@ def lint_wiki(tenant: str | None = None) -> dict:
             if t not in all_page_names:
                 report["broken_links"].append({"source": src, "target": t})
 
+    for page in all_md_files:
+        if page.startswith("raw"):
+            continue
+        outbound = len(outbound_links.get(page, set()))
+        if outbound < 2:
+            report["crossref_issues"].append({"file": page, "outbound": outbound})
+
     try:
         report["index_completeness"] = _maint.check_index_completeness(wiki_root=wiki_root)
     except Exception as exc:  # noqa: BLE001 - maintenance checks are fail-open
@@ -274,7 +423,9 @@ def lint_wiki(tenant: str | None = None) -> dict:
     # ---- explicit-graph metrics (appended after the original ten checks) ----
     report["graph"] = _graph_report(wiki_root)
 
-    return report
+    if format == "dict":
+        return report
+    return _format_lint_report(report, format)
 
 
 def _graph_report(wiki_root) -> dict:

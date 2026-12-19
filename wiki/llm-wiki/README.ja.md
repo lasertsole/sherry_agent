@@ -13,8 +13,8 @@
 
 wiki は相互リンクされた markdown ファイルの集合のままです。グラフは**派生**
 です：`scripts/graph.py` が `wikis/llm-wiki/.wiki_graph.db`（破棄可能、markdown
-から再構築）に `wiki_nodes`、`wiki_edges`、`wiki_graph_meta` の 3 テーブルを
-書きます。既定のルートは `APP_HOME/wikis/llm-wiki/` です。パス解決は省略可能な
+から再構築）に `wiki_nodes`、`wiki_edges`、`wiki_graph_meta`、任意の意味検索用
+`wiki_node_vectors` の 4 テーブルを書きます。既定のルートは `APP_HOME/wikis/llm-wiki/` です。パス解決は省略可能な
 `tenant` を受け取り、`default` は従来のルートを使い、他のテナントは
 `APP_HOME/wikis/llm-wiki/<tenant>/` に解決され、読み書き前に検証されます。
 `init_wiki()` は旧
@@ -58,6 +58,12 @@ provider 障害時は空リスト）、追加 frontmatter 付きの markdown ソ
 失敗しません：標準ライブラリのリーダーと pdftotext/mineru の連鎖が退化します
 （L5）。
 
+`save_source` と `save_binary_source` は意味抽出の前に SHA-256 で重複を確認し、
+`auto_maintain=True` で `log.md` の追記、`index.md` の再構築、ログローテーションを
+fail-open で行います。`save_search_result(url, content, query=...)` はウェブ結果を
+`source_url`、`research_query`、`source_type: web_search` の frontmatter を持つ
+通常のソースとして保存し、同じ ingest 維持経路をたどります。
+
 ## グラフクエリ
 
 `scripts/graph_query.py` が読み取り側を公開します：
@@ -65,15 +71,29 @@ provider 障害時は空リスト）、追加 frontmatter 付きの markdown ソ
 | 関数 | 返すもの |
 |------|----------|
 | `path(a, b, max_depth=5)` | 最短の無向パス + 各ホップの辺種別/confidence |
-| `god_nodes(limit=10)` | 次数順のノード（純 SQL、任意依存なし） |
-| `explain(name)` | 隣接ノード、方向、辺種別、confidence、来源ファイル |
+| `god_nodes(limit=10, relevance_weighted=False)` | 次数順のノード。任意で confidence 重み付け |
+| `explain(name, relevance=False)` | 隣接ノード、方向、辺種別、confidence、来源ファイル |
 | `communities()` | networkx Louvain クラスタ。networkx 無しなら連結成分 |
-| `query_graph(question)` | ASCII 語 + CJK バイグラム → ノード召回 → 1 ホップ部分グラフ |
+| `relevance_score(a, b)` | 直接リンク、出典重複、Adamic-Adar、型親和性 |
+| `query_graph(question, sources_only=False, semantic=False)` | トークン検索 + 任意の source-only とベクトル検索 |
 
 `search_wiki(keyword)` は grep 経路のままで、リテラル文字列向けです。関係を問う
 質問には `query_graph` を推奨します。トークン化は依存なし（jieba 不要）で、
 wiki グラフは code_intel / graph_rag と意図的に統合しません——各グラフは自分の
 ストレージとクエリ言語に最適化されています。
+
+## 検索、lint、CLI
+
+`search_wiki(keyword, *, type=None, tag=None, confidence=None, limit=20)` は grep
+経路を維持しますが、グラフ DB があれば次数で命中を並べ替え、隣接ノードも返します。
+`relevance_score` の重みは `SKILLS_TOOLING["llm_wiki_relevance_weights"]` にあり、
+既定の並び順は変わりません。`query_graph(..., sources_only=True)` は source
+ノードだけを残し、`semantic=True` は `wiki_node_vectors` から検索して RRF で
+トークン結果と統合します。どちらも opt-in で、embed が使えなければ fail-open
+です。`python -m skills.builtin.llm_wiki` は `init`、`ingest`、`search`、`lint`、
+`graph`、`index`、`log` を提供します。`lint_wiki(format="text"|"markdown")` は
+重大度ごとにレポートを描画し、`scripts/checks/check_llm_wiki.py` は advisory CI
+ゲートとして動作し、`--strict` は High 検出で失敗します。
 
 ## lint のグラフ指標
 
@@ -82,7 +102,9 @@ wiki グラフは code_intel / graph_rag と意図的に統合しません——
 `INFERRED` の比率、`low_confidence_pages`（推定辺が
 `wiki_lint_low_confidence_ratio` 以上のページ）、`god_nodes` 上位 10。グラフ節は
 fail-open で、構築失敗時は `available: false` を報告し、元の 10 チェックを壊し
-ません（L7）。
+ません（L7）。lint は inline link、tag taxonomy、crossref（`crossref_issues`）、
+raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレポート形式は
+維持します。
 
 ## テスト
 
@@ -92,3 +114,6 @@ fail-open で、構築失敗時は `available: false` を報告し、元の 10 �
 | path、god nodes、explain、communities、自然言語クエリ | `tests/skills/builtin/llm_wiki/test_graph_query.py` |
 | バイナリ ingest と office リーダー | `tests/skills/builtin/llm_wiki/test_binary_ingest.py` |
 | lint のグラフ指標 | `tests/skills/builtin/llm_wiki/test_lint_graph.py` |
+| グラフ対応検索と CLI | `tests/skills/builtin/llm_wiki/test_search.py`、`tests/skills/builtin/llm_wiki/test_cli.py` |
+| relevance、source-only、意味検索 | `tests/skills/builtin/llm_wiki/test_graph_query.py`、`tests/skills/builtin/llm_wiki/test_embedding_recall.py` |
+| advisory lint ゲート | `tests/scripts/test_check_llm_wiki.py` |

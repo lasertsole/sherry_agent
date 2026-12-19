@@ -23,6 +23,7 @@ class SkillsToolingConfig(TypedDict):
     code_wiki_export_max_diagram_nodes: int
     code_wiki_export_max_class_edges: int
     wiki_lint_low_confidence_ratio: float
+    llm_wiki_relevance_weights: dict[str, float]
 
 
 SKILLS_TOOLING: SkillsToolingConfig = {
@@ -45,4 +46,12 @@ SKILLS_TOOLING: SkillsToolingConfig = {
     "code_wiki_export_max_class_edges": 40,
     # A wiki page whose edges are mostly INFERRED is flagged for human review.
     "wiki_lint_low_confidence_ratio": 0.7,
+    # Opt-in llm_wiki 4-signal relevance scoring. Defaults are deliberately
+    # modest so degree-like ordering stays dominant when relevance is enabled.
+    "llm_wiki_relevance_weights": {
+        "direct": 1.0,
+        "source_overlap": 0.5,
+        "adamic_adar": 0.3,
+        "type_affinity": 0.2,
+    },
 }

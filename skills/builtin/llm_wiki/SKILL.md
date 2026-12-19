@@ -127,8 +127,12 @@ refreshes the explicit graph.
 
 ### Graph queries
 
-`search_wiki(keyword)` is still the plain grep (unchanged). Once a wiki has a
-graph, prefer the graph queries — they return structure, not matching lines:
+`search_wiki(keyword, *, type=None, tag=None, confidence=None, limit=20)` still
+starts from grep, but filters by frontmatter and, when the graph DB is present,
+ranks hits by degree and exposes neighbours. `query_graph` keeps the plain token
+path by default; `sources_only=True`, `relevance=True` and `semantic=True` are
+separate opt-ins (semantic recall needs embeddings and fails open otherwise).
+Prefer the graph queries when the question is about structure, not matching lines:
 
 ```python
 from skills.builtin.llm_wiki.scripts import (
@@ -383,9 +387,9 @@ When the user provides a source (URL, file, paste), integrate it into the wiki:
    - **Tags:** Only use tags from the taxonomy in SCHEMA.md
 
 ⑤ **Update navigation:**
-   - Add new pages to `index.md`
-   - Update "Total pages" count and "Last updated" date
-   - Append to `log.md`
+   - `save_source()` / `save_binary_source()` already append to `log.md` and rebuild `index.md`
+     by default (`auto_maintain=True`); only do this manually when that flag is disabled
+   - Update "Total pages" count and "Last updated" date if maintaining the index by hand
 
 ⑥ **Report what changed.**
 
@@ -399,7 +403,21 @@ When the user asks a question about the wiki's domain:
 ④ **File valuable answers** — create a page in `queries/` or `comparisons/`.
 ⑤ **Update log.md.**
 
-### 3. Lint
+### 3. Deep Research
+
+When the user asks for a researched answer that needs fresh web material:
+
+① **Decompose** the question into 3–5 focused search sub-queries.
+② For each sub-query, call `web(action="search")` and pick 2–3 relevant results.
+③ Call `web(action="fetch", url=…)` to retrieve each result's full text.
+④ Store each result with `save_search_result(url, content, query=sub_query)`.
+⑤ Continue the normal Ingest flow: write/update wiki pages, cross-reference, and append to `log.md`.
+⑥ Ensure `log.md` records `deep_research | <original question>` with the number of sources ingested.
+
+The script layer never imports the web tool. The agent performs web calls; scripts only
+persist the fetched sources with `research_query` and `source_type: web_search` provenance.
+
+### 4. Lint
 
 When the user asks to lint, health-check, or audit the wiki:
 
@@ -408,10 +426,12 @@ from skills.builtin.llm_wiki.scripts import lint_wiki
 
 report = lint_wiki()
 # Check orphan_pages, broken_links, frontmatter_issues, large_pages, etc.
+# lint_wiki(format="markdown") renders severity groups for humans;
+# scripts/checks/check_llm_wiki.py runs the same check as an advisory CI gate.
 ```
 
-① **Orphan pages:** Pages with no inbound `[[wikilinks]]`.
-② **Broken wikilinks:** `[[links]]` pointing to non-existent pages.
+① **Orphan pages:** Pages with no inbound wikilinks or inline links.
+② **Broken links:** `[[wikilinks]]` and `[inline links](...)` pointing to non-existent pages.
 ③ **Index completeness:** Compare filesystem against index entries.
 ④ **Frontmatter validation:** Check required fields.
 ⑤ **Stale content:** Pages with `updated` date >90 days old.
@@ -419,9 +439,10 @@ report = lint_wiki()
 ⑦ **Quality signals:** Pages with `confidence: low`.
 ⑧ **Page size:** Flag pages over 200 lines.
 ⑨ **Tag audit:** Flag tags not in SCHEMA.md taxonomy.
-⑩ **Log rotation:** If log.md exceeds 500 entries, rotate it.
-⑪ **Report findings** grouped by severity.
-⑫ **Append to log.md.**
+⑩ **Crossrefs and provenance:** `crossref_issues` flags non-raw pages with fewer than two outbound links; `provenance_issues` flags missing `raw/...` markers.
+⑪ **Log rotation:** If log.md exceeds 500 entries, rotate it.
+⑫ **Report findings** grouped by severity (High / Medium / Low).
+⑬ **Append to log.md.**
 
 ## Pitfalls
 

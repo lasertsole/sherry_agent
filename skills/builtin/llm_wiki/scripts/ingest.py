@@ -3,6 +3,7 @@ llm_wiki ingest: raw source ingestion
 """
 
 import sys
+import re
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -18,8 +19,47 @@ _core_spec.loader.exec_module(_core)
 get_wiki_path = _core.get_wiki_path
 
 
+def _find_existing_sha256(category: str, sha256: str, wiki_root: Path) -> Path | None:
+    """Return the first raw source already carrying this content hash."""
+    raw_dir = wiki_root / "raw" / category
+    if not raw_dir.is_dir():
+        return None
+    pattern = re.compile(r"^sha256:\s*(\S+)\s*$", re.MULTILINE)
+    for path in sorted(raw_dir.glob("*.md")):
+        try:
+            content = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        if not content.startswith("---"):
+            continue
+        frontmatter = content.split("---", 2)[1] if content.count("---") >= 2 else ""
+        match = pattern.search(frontmatter)
+        if match and match.group(1) == sha256:
+            return path
+    return None
+
+
+def _post_ingest(wiki_root: Path, action: str, subject: str) -> None:
+    """Append an ingest log entry and rebuild deterministic maintenance files."""
+    try:
+        log_path = wiki_root / "log.md"
+        log_path.parent.mkdir(parents=True, exist_ok=True)
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(f"## [{date.today().isoformat()}] {action} | {subject}\n")
+        from skills.builtin.llm_wiki.scripts.maintenance import rebuild_index, rotate_log
+
+        rebuild_index(wiki_root=wiki_root)
+        rotate_log(wiki_root=wiki_root)
+    except Exception as exc:  # noqa: BLE001 - maintenance is additive, never fatal to ingest
+        logger.warning(f"llm_wiki: post-ingest maintenance failed: {exc}")
+
+
 def save_source(
-    content: str, category: str = "articles", filename: str = None, tenant: str | None = None
+    content: str,
+    category: str = "articles",
+    filename: str = None,
+    tenant: str | None = None,
+    auto_maintain: bool = True,
 ) -> dict:
     """
     Save a raw source document into the raw/ directory.
@@ -45,6 +85,14 @@ def save_source(
     file_path = raw_dir / filename
 
     sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+    if existing is not None:
+        return {
+            "deduped": True,
+            "file_path": str(existing),
+            "sha256": sha256_hash,
+            "success": True,
+        }
 
     frontmatter = f"""---
 source_url: manual
@@ -58,10 +106,55 @@ sha256: {sha256_hash}
     try:
         file_path.write_text(full_content, encoding="utf-8")
         logger.debug(f"Source saved: {file_path}")
+        if auto_maintain:
+            _post_ingest(wiki_root, "ingest", filename or file_path.name)
         return {"file_path": str(file_path), "sha256": sha256_hash, "success": True}
     except Exception as e:
         logger.exception(f"Failed to save source: {e}")
         return {"file_path": str(file_path), "error": str(e), "success": False}
+
+
+def save_search_result(
+    url: str,
+    content: str,
+    category: str = "articles",
+    filename: str = None,
+    query: str = "",
+    tenant: str | None = None,
+    auto_maintain: bool = True,
+) -> dict:
+    """Store a web-search result as a normal raw source with provenance fields."""
+    wiki_root = get_wiki_path(tenant)
+    raw_dir = wiki_root / "raw" / category
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    if not filename:
+        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
+        filename = f"search-{date.today().isoformat()}-{digest}.md"
+    sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+    existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+    if existing is not None:
+        return {
+            "deduped": True,
+            "file_path": str(existing),
+            "sha256": sha256_hash,
+            "success": True,
+        }
+    fields = {
+        "source_url": url,
+        "ingested": date.today().isoformat(),
+        "sha256": sha256_hash,
+        "research_query": query,
+        "source_type": "web_search",
+    }
+    file_path = raw_dir / filename
+    try:
+        file_path.write_text(_frontmatter_block(fields) + content, encoding="utf-8")
+        if auto_maintain:
+            _post_ingest(wiki_root, "deep_research", filename)
+        return {"file_path": str(file_path), "sha256": sha256_hash, "success": True}
+    except Exception as exc:  # noqa: BLE001 - report, never raise from a skill script
+        logger.exception(f"Failed to save search result: {exc}")
+        return {"file_path": str(file_path), "error": str(exc), "success": False}
 
 
 # ============================================================
@@ -349,6 +442,7 @@ def save_binary_source(
     filename: str = None,
     wiki_root=None,
     tenant: str | None = None,
+    auto_maintain: bool = True,
 ) -> dict:
     """Ingest a binary source (PDF/image/audio/video/docx/xlsx/markdown).
 
@@ -359,6 +453,20 @@ def save_binary_source(
     """
     if not content_bytes:
         return {"success": False, "error": "empty payload"}
+    kind = content_type.lower().lstrip(".")
+    category = _CATEGORY_BY_TYPE.get(kind, "articles")
+    root = Path(wiki_root) if wiki_root else get_wiki_path(tenant)
+    sha256_hash = hashlib.sha256(content_bytes).hexdigest()
+    existing = _find_existing_sha256(category, sha256_hash, root)
+    if existing is not None:
+        return {
+            "deduped": True,
+            "success": True,
+            "file_path": str(existing),
+            "sha256": sha256_hash,
+            "content_type": kind,
+            "category": category,
+        }
     try:
         text, error = _extract_text(content_bytes, content_type)
     except Exception as exc:  # noqa: BLE001 - a missing extractor dependency is fail-open
@@ -377,9 +485,6 @@ def save_binary_source(
             close()
         logger.warning(f"llm_wiki: semantic extraction failed: {exc}")
 
-    kind = content_type.lower().lstrip(".")
-    category = _CATEGORY_BY_TYPE.get(kind, "articles")
-    root = Path(wiki_root) if wiki_root else get_wiki_path(tenant)
     raw_dir = root / "raw" / category
     raw_dir.mkdir(parents=True, exist_ok=True)
 
@@ -390,7 +495,6 @@ def save_binary_source(
         stem = prefix
     target = raw_dir / f"{stem}.md"
 
-    sha256_hash = hashlib.sha256(content_bytes).hexdigest()
     fields = {
         "source_url": source_url or "manual",
         "ingested": date.today().isoformat(),
@@ -414,6 +518,9 @@ def save_binary_source(
         graph_result = build_wiki_graph(wiki_root=root)
     except Exception as exc:  # noqa: BLE001 - graph refresh is best-effort
         logger.warning(f"llm_wiki: graph refresh failed: {exc}")
+
+    if auto_maintain:
+        _post_ingest(root, "ingest_binary", filename or f"{stem}.md")
 
     return {
         "success": True,
