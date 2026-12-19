@@ -37,9 +37,10 @@
 修改：
 
 1. 保留 `no_progress_stop` 与 `deadline` 两个真实停止条件；
-2. 去掉“固定 3 次即停”的行为：
-   - 方案：把安全上限提高到配置化常量（例如默认 8 或 10，可在 eval report 中记录），并在 `attempt > 0` 时继续按现有不变量判断是否值得续轮；
-   - 更推荐：主循环以 `deadline` 为边界，`no_progress_stop` 为停滞边界；`open_items` 清空、`timeout/error`、`deadline` 到达即退出；保留一个较高的硬上限仅防死循环；
+2. 去掉“固定 3 次即停”的行为，但**不删除安全上限**：
+   - 把安全上限提高到配置化常量（例如默认 8，可由 eval report 记录），避免模型靠每轮微小改动把任务拖到 deadline；
+   - 主循环以共享 `deadline`（`_drive_deadline(timeout)`，默认 3600s）为硬边界，`open_items` 清空、`timeout/error`、`deadline` 到达即退出；
+   - `no_progress_stop` 扩展为“patch 未变化 且 plan 状态未变化 且无 in-flight child”：plan 状态用 open todo 集合 + 非终态 flow 的 revision/step 状态摘要判断，防止每轮只产生无意义小改动时一直续轮；
 3. report 增加明确的停止原因（例如 `continuation_stop_reason`: `plan_complete | no_progress | continuation_cap | deadline | turn_error`），便于区分“模型自己结束”与“harness 强停”；
 4. `evals/devbench/suite.py` 的同名常量与循环行为同步，保持 `tests/evals/test_shared_eval_controls.py` 的 parity 语义；
 5. 更新测试：
