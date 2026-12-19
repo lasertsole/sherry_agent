@@ -10,7 +10,11 @@ Sherry는 실행 단위이고 슈퍼 에이전트는 관리자입니다. 분리�
 tmux 세션, 매시간 검사가 Sherry 재시작 후에도 살아남고, Sherry가 다운되어도
 "Trigger를 계속 큐에 넣고 아무것도 잃지 않는" 축소 모드로 유지되어 워크플로가
 멈추지 않습니다. 슈퍼 에이전트는 Sherry 핵심 코드를 절대 임포트하지 않고
-`/internal/superagent/*` 루프백 라우트만 호출합니다.
+`/internal/superagent/*` 루프백 라우트만 호출합니다. 부팅 시 Sherry는 열두 개의
+운영 루프백 핸들러(`server/service/superagent_hooks.py`)를 설치하여 spawn/cancel과
+세션 읽기가 실제 서브에이전트·메시지·원장 코드에 도달하도록 합니다. 반대 방향
+이벤트 푸시는 옵트인 상태로 유지됩니다. 자세한 내용은 [integration](integration.md)을
+참조하세요.
 
 ## 아키텍처
 

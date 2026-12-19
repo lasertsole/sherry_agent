@@ -326,6 +326,18 @@ def main() -> None:
 
     init_trigger()
 
+    # Super-agent loopback hooks (server/service/superagent_hooks.py): the
+    # /internal/superagent/* routes dispatch through a hook registry that is
+    # empty until installed.  Wire the twelve production handlers here, after
+    # init_trigger() (routes registered) and init_agent_core() (backends ready).
+    # Idempotent and fail-open: every handler catches its own backend errors so
+    # a loopback call never 500s the gateway.  HTTP-only crash-loop mode still
+    # installs, matching the unconditional route registration above.
+    from server.service.superagent_hooks import install as install_superagent_hooks
+    from server.trigger.http.superagent import register_hook as register_superagent_hook
+
+    install_superagent_hooks(register_superagent_hook)
+
     # Runtime hook wiring (runtime/hooks.py): the agent layer resolves
     # server-owned callbacks through the process registry instead of reaching
     # up into server — this is what breaks the agent <-> server import cycle.

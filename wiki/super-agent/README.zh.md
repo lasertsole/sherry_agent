@@ -9,7 +9,10 @@ SQLite 状态，只通过窄回环接缝与 Sherry 通信。
 Sherry 是执行单元，超级智能体是管理者。两者分离意味着管理者的 SQLite 状态、
 tmux 会话和每小时检查能在 Sherry 重启后存活；Sherry 宕机只会退化为
 "继续入队 Trigger，不丢任何东西"，而不会中断工作流。超级智能体从不导入
-Sherry 核心代码——它只调用 `/internal/superagent/*` 回环路由。
+Sherry 核心代码——它只调用 `/internal/superagent/*` 回环路由。Sherry 启动时会安装
+十二个生产回环处理器（`server/service/superagent_hooks.py`），使 spawn/cancel 与
+会话读取真正落到子代理、消息与账本代码；反向事件推送仍为可选。详见
+[integration](integration.md)。
 
 ## 架构
 

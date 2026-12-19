@@ -12,6 +12,10 @@ SQLite 状態、tmux セッション、毎時のチェックは Sherry の再起
 Sherry がダウンしても「Trigger を入隊し続け、何も失わない」という縮退に留まり、
 ワークフローは止まりません。スーパーエージェントは Sherry のコアコードを
 決してインポートせず、`/internal/superagent/*` ループバックルートのみを呼びます。
+起動時に Sherry は十二個の本番ループバックハンドラ
+（`server/service/superagent_hooks.py`）をインストールし、spawn/cancel とセッション
+読み取りを実際のサブエージェント・メッセージ・台帳コードへ接続します。逆方向の
+イベント推送はオプトインのままです。詳しくは [integration](integration.md) を参照。
 
 ## アーキテクチャ
 

@@ -11,7 +11,10 @@ Sherry is the execution unit; the super agent is the manager. Keeping them
 apart means the manager's SQLite state, tmux session and hourly check survive a
 Sherry restart, and a Sherry outage degrades to "queue Triggers, lose nothing"
 instead of killing the workflow. The super agent never imports Sherry core
-code — it calls `/internal/superagent/*` loopback routes.
+code — it calls `/internal/superagent/*` loopback routes. At boot Sherry
+installs twelve production loopback handlers (`server/service/superagent_hooks.py`),
+so spawn/cancel and session reads reach real subagent, message and ledger code;
+the reverse event direction stays opt-in. See [integration](integration.md).
 
 ## Architecture
 

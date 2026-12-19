@@ -195,6 +195,33 @@ async def session_trajectory_handler(request: Request) -> Response:
     return ok(await dispatch("session.trajectory", {"key": body.get("key", "")}))
 
 
+# The side-process ``Sessions`` client reads these three via GET with ``?key=``
+# (see superagent/app/sessions.py), while the probe/tests use POST with a JSON
+# body.  GET aliases keep both call shapes on the same hook names — no new
+# endpoint, no new id scheme.
+def _query_key(request: Request) -> dict[str, Any]:
+    params = getattr(request, "query_params", None) or {}
+    return {"key": str(params.get("key", "") or "")}
+
+
+@app.get("/internal/superagent/session/state")
+async def session_state_get_handler(request: Request) -> Response:
+    """GET alias of the state snapshot read (``?key=``)."""
+    return ok(await dispatch("session.state", _query_key(request)))
+
+
+@app.get("/internal/superagent/session/jobs")
+async def session_jobs_get_handler(request: Request) -> Response:
+    """GET alias of the background-job listing (``?key=``)."""
+    return ok(await dispatch("session.jobs", _query_key(request)))
+
+
+@app.get("/internal/superagent/session/trajectory")
+async def session_trajectory_get_handler(request: Request) -> Response:
+    """GET alias of the trajectory read (``?key=``)."""
+    return ok(await dispatch("session.trajectory", _query_key(request)))
+
+
 __all__ = [
     "clear_hooks",
     "dispatch",
