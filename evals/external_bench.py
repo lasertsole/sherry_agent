@@ -527,6 +527,23 @@ def start_agent_container(
     return container
 
 
+#: Container path where ``_inject_ripgrep`` puts the host ripgrep binary.
+_CONTAINER_RG_PATH = "/usr/local/bin/rg"
+
+
+def _host_rg_path() -> str | None:
+    """The host-side ripgrep binary path the container injection copies from."""
+    rg = shutil.which("rg")
+    if rg:
+        return rg
+    try:
+        from agent.tools.pub_base.rg_resolver import resolve_rg
+
+        return resolve_rg()
+    except Exception:  # noqa: BLE001 - tooling probe, never fatal
+        return None
+
+
 def _inject_ripgrep(container: str) -> None:
     """Best-effort: put the host ripgrep on the task container's PATH.
 
@@ -544,17 +561,10 @@ def _inject_ripgrep(container: str) -> None:
         "off",
     }:
         return
-    rg = shutil.which("rg")
-    if not rg:
-        try:
-            from agent.tools.pub_base.rg_resolver import resolve_rg
-
-            rg = resolve_rg()
-        except Exception:  # noqa: BLE001 - tooling probe, never fatal
-            rg = None
+    rg = _host_rg_path()
     if not rg:
         return
-    target = "/usr/local/bin/rg"
+    target = _CONTAINER_RG_PATH
     copied = _docker(["cp", rg, f"{container}:{target}"], timeout=120.0)
     if not copied.ok:
         print(f"[evals] ripgrep injection skipped: {copied.output[-300:]}", flush=True)
@@ -611,6 +621,10 @@ class DockerBridge:
     ) -> None:
         self.container = container
         self.host_workdir = str(host_workdir)
+        # The product's rg hint may quote the host-resolved binary path (the
+        # venv one when ``rg`` is not on PATH); the container has the injected
+        # copy on PATH instead, so translate that host path at the boundary.
+        self._host_rg_path = _host_rg_path()
         # The cwd the commands see INSIDE the container. On POSIX it mirrors the
         # host path (the tree is mounted twice); on Windows only the task path
         # exists, so the caller passes it and every command is translated.
@@ -624,6 +638,8 @@ class DockerBridge:
         forward = self.host_workdir.replace("\\", "/")
         if forward != self.host_workdir:
             translated = translated.replace(forward, self.container_workdir)
+        if self._host_rg_path:
+            translated = translated.replace(self._host_rg_path, _CONTAINER_RG_PATH)
         return translated
 
     def _script(self, command: str, timeout: int) -> str:

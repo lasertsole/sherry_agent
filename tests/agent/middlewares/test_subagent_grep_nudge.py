@@ -459,3 +459,21 @@ def test_role_flag_passed() -> None:
 
     assert len(researcher) == 1 and researcher[0]._role_ok is True
     assert researcher[0]._include_code_intel is True
+
+
+def test_child_hint_names_terminal_rg_when_resolvable(
+    sid: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+
+    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: "/opt/bin/rg")
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+
+    out = SubagentGrepNudge().wrap_tool_call(
+        _request("terminal", session_id=sid), _handler(_message())
+    )
+
+    assert isinstance(out, ToolMessage)
+    assert _SUFFIX in out.content
+    assert "/opt/bin/rg -n" in out.content
+    assert "search_files" in out.content

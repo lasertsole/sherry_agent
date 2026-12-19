@@ -466,3 +466,12 @@ def test_coding_preset_payload_unions_extra_skills(monkeypatch: pytest.MonkeyPat
     payload = harness._coding_preset_payload(["learned-x"])
 
     assert payload == {"skills": ["code-wiki", "learned-x"]}
+
+
+def test_bridge_translates_the_host_resolved_rg_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hint quoting the venv rg path must execute the injected container copy."""
+    monkeypatch.setattr(external_bench, "_host_rg_path", lambda: "/home/u/repo/.venv/bin/rg")
+    bridge = external_bench.DockerBridge("cid", host_workdir=Path("/host/tree"))
+
+    assert bridge._translate("/home/u/repo/.venv/bin/rg -n foo .") == "/usr/local/bin/rg -n foo ."
+    assert bridge._translate("rg -n foo /host/tree") == "rg -n foo /host/tree"

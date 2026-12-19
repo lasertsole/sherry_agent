@@ -243,6 +243,11 @@ def _nudge_suffix(segment: str, *, include_code_intel: bool = True) -> str:
         from agent.tools.pub_base.rg_resolver import resolve_rg
 
         if resolve_rg():  # cached in-process; costs about one stat
+            command = _rg_invocation()
+            if command:
+                parts.append(
+                    f'- `{command} -n "<pattern>" <path>` — terminal ripgrep, faster than grep'
+                )
             parts.append(
                 "- `search_files(pattern=...)` — ripgrep plain-text search (configs/logs/literals)"
             )

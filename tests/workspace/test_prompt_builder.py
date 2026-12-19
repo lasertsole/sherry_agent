@@ -525,3 +525,17 @@ class TestEvalSlimPrompt:
 
         assert calls == []
         assert "SKILLS-BLOCK" not in prompt
+
+
+class TestEditToolBlock:
+    """The stable system prompt pushes multi-file changes into ONE patch_file call."""
+
+    def test_multi_file_patch_preference_is_in_the_system_prompt(self, workspace):
+        from workspace.prompt_builder import build_system_prompt
+
+        prompt = build_system_prompt(session_id="")
+
+        assert "## Editing Files" in prompt
+        assert "multi-file `patch_file`" in prompt
+        assert "*** Begin Patch" in prompt
+        assert "single-file str_replace" in prompt

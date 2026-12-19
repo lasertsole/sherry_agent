@@ -75,6 +75,19 @@ workspace files into them. Paths are relative to the session's working
 directory; use `read_file` / `search_files` on the named path instead of
 guessing a file's content from its name."""
 
+#: Stable editing guidance appended to every system prompt. Multi-file changes
+#: should go through ONE `patch_file` patch document (one preflight, one tool
+#: call) rather than a sequence of single-file str_replace calls.
+EDIT_TOOL_BLOCK = """## Editing Files
+
+Use `patch_file` for targeted edits. When a change touches multiple files (or
+several hunks across files), prefer ONE multi-file `patch_file` call: pass
+`patch` with a `*** Begin Patch` ... `*** End Patch` document (`*** Update File`,
+`*** Add File`, `*** Delete File`, `*** Move to`) instead of a series of
+single-file str_replace calls — it runs one atomic preflight and saves repeated
+edit turns. Use the single-file str_replace form only for a small change inside
+one file. Read a file before patching it."""
+
 SKILL_REFERENCE_BLOCK = """## Skill References
 
 A user message may start a skill reference with `$name` (e.g. `$review`). When
@@ -710,6 +723,7 @@ def build_system_prompt(
     if not suppress_skills:
         parts.extend([skill_paths, SKILL_REFERENCE_BLOCK])
     parts.append(FILE_REFERENCE_BLOCK)
+    parts.append(EDIT_TOOL_BLOCK)
 
     # --- Expert-team host block (opt-in) --------------------------------
     # A session bound to an expert team carries its coordination persona in
