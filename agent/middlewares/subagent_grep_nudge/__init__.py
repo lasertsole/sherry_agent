@@ -1,4 +1,4 @@
-"""Child-only advisory: shell text search gets a code-intel hint (never blocks)."""
+"""Grep gate: block shell grep while ripgrep is available (both chains)."""
 
 from .core import SubagentGrepNudge as SubagentGrepNudge
 

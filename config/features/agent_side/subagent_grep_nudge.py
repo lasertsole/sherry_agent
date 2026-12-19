@@ -1,4 +1,4 @@
-"""Subagent grep nudge: shell text search gets a code-intel hint (advisory)."""
+"""Grep gate: block shell grep while ripgrep is available; degrade when it is not."""
 
 import os
 from collections.abc import Mapping
@@ -14,11 +14,11 @@ def _bool_env(env: Mapping[str, str], key: str, default: bool) -> bool:
 
 
 class SubagentGrepNudgeConfig(TypedDict):
-    """Advisory-only; the terminal call is never blocked.
+    """Grep gate (both chains): refuse grep calls while rg is usable.
 
-    enabled=False rolls the whole feature back (the instance stays in the chain,
-    so traversal order is unchanged). warn_on_rg=False only suppresses the grep
-    hint, letting rg through.
+    enabled=False rolls the gate back to pass-through (the instance stays in
+    the chain, so traversal order is unchanged). warn_on_rg is kept for config
+    compatibility; rg calls are always allowed and never blocked.
     """
 
     enabled: bool

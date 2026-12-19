@@ -80,6 +80,7 @@ def test_analyze_builds_all_sections(monkeypatch, ledgers) -> None:
         "pipe_grep_segments": 1,
         "search_files_calls": 1,
         "grep_nudges": 1,
+        "grep_blocks": 0,
         "rg_share": 0.5,
     }
     assert block["gates"]["orchestration"]["blocked"] == 1

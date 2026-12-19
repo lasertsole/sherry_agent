@@ -567,15 +567,14 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
 # Subagent advisory and the conditionally appended main-agent gate: the grep
 # nudge (BOTH chains), the task-intent router and the execution advisor.
 SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
-    # ADVISORY middleware (never blocks): every shell text-search result gains a
-    # short hint. Children see the code-intel hint (explore/callers/... plus
-    # search_files when ripgrep resolves); the MAIN chain gets the same
-    # middleware with `include_code_intel=False`, whose hint names ONLY the
-    # ripgrep-backed `search_files` (the main agent has no code-intel tools) and
-    # stays silent when ripgrep cannot be resolved. Position 12 is the child
-    # chain's innermost slot and 32 the main chain's; this class implements only
-    # wrap_tool_call, so InvalidToolCallRepairMiddleware remains the innermost
-    # wrap_model_call layer.
+    # Grep gate (BOTH chains): while ripgrep is usable, a terminal call that
+    # invokes grep (including inside a longer compound command or pipe) is
+    # refused with an rg hint; when ripgrep cannot be resolved it degrades to
+    # pass-through. Children and main get the same block contract (the
+    # include_code_intel switch is retained for constructor compatibility).
+    # Position 12 is the child chain's innermost slot and 32 the main chain's;
+    # this class implements only wrap_tool_call, so
+    # InvalidToolCallRepairMiddleware remains the innermost wrap_model_call layer.
     MiddlewareSpec(
         name="SubagentGrepNudge",
         cls=SubagentGrepNudge,

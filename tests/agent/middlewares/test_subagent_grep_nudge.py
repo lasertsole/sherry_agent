@@ -1,18 +1,17 @@
-"""Tests for the advisory grep nudge (child AND main chains).
+"""Tests for the grep gate (child AND main chains).
 
-The detector must be conservative (only real file-search segments), and the
-nudge must stay advisory: the terminal call runs unchanged, the tool result is
-only decorated, and every availability decision lives in instance memory.
-
-Child chains get the code-intel wording; the MAIN chain runs the same
-middleware with ``include_code_intel=False``: its hint names ONLY the
-ripgrep-backed ``search_files`` (the main agent has no code-intel tools) and
-stays silent when ripgrep cannot be resolved.
+When ripgrep resolves and is usable, a terminal call invoking grep/egrep/fgrep
+(including inside a longer compound command or a pipeline) is refused BEFORE
+execution with an error naming the rg invocation to use. When ripgrep is
+unavailable (or a terminal result reports rg missing), the gate degrades to
+pass-through so grep still works. Both chains share the same block contract.
 """
 
 from __future__ import annotations
 from tests.agent.middlewares._typing import as_any
 
+import asyncio
+import shutil
 import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -20,12 +19,11 @@ from typing import Any
 import pytest
 from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
-from langgraph.types import Command
 
 import agent.core as agent_core
 from agent.middlewares.subagent_grep_nudge import core as nudge_core
 from agent.middlewares.subagent_grep_nudge.core import SubagentGrepNudge
-from agent.middlewares.subagent_grep_nudge.detect import grep_search_segments
+from agent.tools.pub_base.grep_detect import grep_search_segments
 from agent.tools.pub_base import rg_resolver
 from agent.tools.subagent.spawn.core import _build_child_middlewares
 from agent.tools.subagent.types.functional_role import FunctionalRole
@@ -34,19 +32,19 @@ from runtime import state_register_mem
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-_SUFFIX = "[code-intel nudge]"
-_MAIN_SUFFIX = "[search nudge]"
+_RG_PATH = "/opt/bin/rg"
 
 
 @pytest.fixture(autouse=True)
-def _probe_ready(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Make the in-memory probe deterministic; overriding tests patch again."""
-    monkeypatch.setattr(nudge_core, "code_intel_ready", lambda: True)
+def _rg_available(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default: ripgrep is resolvable at a fake path; override per test."""
+    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: _RG_PATH)
+    monkeypatch.setattr(shutil, "which", lambda name: None)
 
 
 @pytest.fixture
 def sid(request: pytest.FixtureRequest) -> Iterator[str]:
-    value = "nudge-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
+    value = "grep-gate-" + request.node.name[:32] + "-" + uuid.uuid4().hex[:6]
     yield value
     state_register_mem.clear_session(value)
 
@@ -55,7 +53,7 @@ def _request(
     name: str = "terminal",
     *,
     commands: Any = "grep -rn foo .",
-    session_id: str = "nudge-test",
+    session_id: str = "gate-test",
     args: dict[str, Any] | None = None,
 ) -> ToolCallRequest:
     call = {
@@ -85,61 +83,58 @@ def _message(content: Any = "raw output", *, name: str = "terminal") -> ToolMess
     return ToolMessage(content=content, name=name, tool_call_id="c1", status="success")
 
 
-# ── detect (pure function) ─────────────────────────────────────────────────
+# -- detect (pure function) -------------------------------------------------
 
 
-def test_detects_recursive_grep() -> None:
-    assert grep_search_segments(r"grep -rn 'daemon\|watch' tests/") == [
-        r"grep -rn 'daemon\|watch' tests/"
-    ]
+@pytest.mark.parametrize(
+    "command",
+    [
+        "grep -rn foo .",
+        "cd /app && grep -rn foo .",
+        "cd /app; ls -la; grep -rn foo . | head -20",
+        "pytest -q | grep FAILED",
+        "FOO=1 grep -rn x .",
+        "X=$(grep -rn a .)",
+        "sleep 1 & grep x",
+        'for f in a b; do grep -n x "$f"; done',
+        "find src -name '*.py' -exec grep -n foo {} +",
+        "echo ok | xargs grep -n foo",
+        "bash -c 'grep -rn foo .'",
+        "bash -lc 'grep -rn foo .'",
+        "env FOO=1 grep -rn foo .",
+        "timeout 30 grep -rn foo .",
+        "sudo -u root grep -rn foo .",
+        "nice -n 10 grep -rn foo .",
+        "cd /app && python -m pytest -q | grep -E 'FAILED|ERROR' && echo done",
+        "/usr/bin/grep -rn foo .",
+    ],
+)
+def test_detects_grep_in_long_and_compound_commands(command: str) -> None:
+    hits = grep_search_segments(command)
+
+    assert hits, command
+    assert any("grep" in hit for hit in hits)
 
 
-def test_detects_after_and_operator() -> None:
-    assert grep_search_segments("cd x && grep -rn foo .") == ["grep -rn foo ."]
+@pytest.mark.parametrize(
+    "command",
+    [
+        'echo "grep foo"',
+        "git grep foo",
+        "rg -n foo src/",
+        "python grep.py",
+        "pytest -q",
+        "cmd 2>&1 | grep_out x",
+    ],
+)
+def test_ignores_non_grep_invocations(command: str) -> None:
+    assert grep_search_segments(command) == []
 
 
-def test_pipe_filtering_allowed() -> None:
-    assert grep_search_segments("pytest -q | grep FAILED") == []
+def test_detects_two_grep_segments() -> None:
+    hits = grep_search_segments("grep -rn a . && cd sub && grep -n b x.py")
 
-
-def test_stdin_grep_first_segment() -> None:
-    assert grep_search_segments("grep -n foo < file") == ["grep -n foo < file"]
-
-
-def test_quoted_grep_not_detected() -> None:
-    assert grep_search_segments('echo "grep foo"') == []
-
-
-def test_git_grep_allowed() -> None:
-    assert grep_search_segments("git grep foo") == []
-
-
-def test_env_prefix_detected() -> None:
-    assert grep_search_segments("FOO=1 grep -rn x .") == ["FOO=1 grep -rn x ."]
-
-
-def test_bare_background_ampersand_ineligible() -> None:
-    assert grep_search_segments("sleep 1 & grep x") == []
-
-
-def test_redirect_ampersand_not_background() -> None:
-    assert grep_search_segments("cmd 2>&1 | grep x") == []
-
-
-def test_rg_detected_by_default() -> None:
-    assert grep_search_segments("rg foo src/") == ["rg foo src/"]
-
-
-def test_rg_allowed_when_warn_on_rg_off() -> None:
-    assert grep_search_segments("rg foo src/", include_rg=False) == []
-
-
-def test_subshell_grep_allowed() -> None:
-    assert grep_search_segments("X=$(grep -rn a .)") == []
-
-
-def test_unterminated_quote_ineligible() -> None:
-    assert grep_search_segments("grep -rn 'a") == []
+    assert len(hits) == 2
 
 
 def test_list_commands_joined() -> None:
@@ -147,193 +142,183 @@ def test_list_commands_joined() -> None:
     assert grep_search_segments(text) == ["grep -rn y ."]
 
 
-# ── nudge semantics ────────────────────────────────────────────────────────
+# -- gate semantics --------------------------------------------------------
 
 
-def test_grep_result_gets_suffix(sid: str) -> None:
+def test_blocks_grep_before_execution(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    events: list[tuple[str, str, dict[str, Any]]] = []
+    monkeypatch.setattr(
+        nudge_core,
+        "record_trajectory_event",
+        lambda session_id, kind, payload: events.append((session_id, kind, payload)),
+    )
     calls: list[Any] = []
-    original = _message("raw output")
+    nudge = SubagentGrepNudge()
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", session_id=sid), _handler(_message("should not run"), calls)
+    )
+
+    assert calls == [], "grep must be refused before the terminal handler runs"
+    assert isinstance(out, ToolMessage)
+    assert out.status == "error"
+    assert out.tool_call_id == "c1"
+    assert out.name == "terminal"
+    assert "blocked" in out.content
+    assert "rg" in out.content
+    assert _RG_PATH in out.content
+    assert events and events[0][1] == "grep_blocked"
+    assert events[0][2]["segments"] == 1
+
+
+def test_blocks_grep_inside_long_compound_command(sid: str) -> None:
+    calls: list[Any] = []
+    nudge = SubagentGrepNudge()
+    command = "cd /app && git status --short && grep -rn target src/ | head -30"
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", commands=command, session_id=sid),
+        _handler(_message("ran"), calls),
+    )
+
+    assert calls == []
+    assert isinstance(out, ToolMessage)
+    assert out.status == "error"
+    assert "grep -rn target src/" in out.content
+
+
+def test_blocks_piped_grep(sid: str) -> None:
+    calls: list[Any] = []
+    nudge = SubagentGrepNudge()
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", commands="pytest -q | grep FAILED", session_id=sid),
+        _handler(_message("ran"), calls),
+    )
+
+    assert calls == []
+    assert isinstance(out, ToolMessage)
+    assert out.status == "error"
+
+
+def test_blocks_grep_on_both_main_and_child_profiles(sid: str) -> None:
+    for nudge in (
+        SubagentGrepNudge(include_code_intel=False),
+        SubagentGrepNudge(code_intel_available=True),
+        SubagentGrepNudge(code_intel_available=False),
+    ):
+        calls: list[Any] = []
+        out = nudge.wrap_tool_call(
+            _request("terminal", session_id=sid), _handler(_message("ran"), calls)
+        )
+        assert calls == []
+        assert isinstance(out, ToolMessage) and out.status == "error"
+
+
+def test_rg_call_passes_through_unchanged(sid: str) -> None:
+    calls: list[Any] = []
+    original = _message("rg hits")
+    nudge = SubagentGrepNudge()
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", commands="rg -n foo src/", session_id=sid),
+        _handler(original, calls),
+    )
+
+    assert len(calls) == 1
+    assert out is original
+    assert nudge._ready is True
+
+
+def test_degrades_to_grep_when_ripgrep_missing(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
+    calls: list[Any] = []
+    original = _message("grep hits")
     nudge = SubagentGrepNudge()
 
     out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(original, calls))
 
-    assert len(calls) == 1, "the terminal call must run exactly once"
-    assert isinstance(out, ToolMessage) and isinstance(out.content, str)
-    assert out.content.startswith("raw output")
-    assert _SUFFIX in out.content
-    assert out.content.index(_SUFFIX) > len("raw output")
-    assert (out.tool_call_id, out.name, out.status) == (
-        original.tool_call_id,
-        original.name,
-        original.status,
-    )
-    assert original.content == "raw output", "the handler's message stays untouched"
-
-
-def test_never_blocks(sid: str) -> None:
-    original = _message("search still works")
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(original)
-    )
-
-    assert isinstance(out, ToolMessage) and isinstance(out.content, str)
+    assert len(calls) == 1
+    assert out is original
     assert out.status == "success"
-    assert out.content.startswith("search still works")
-    assert _SUFFIX in out.content
-
-
-def test_non_search_terminal_untouched(sid: str) -> None:
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", commands="pytest -q", session_id=sid),
-        _handler(_message("tests passed")),
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "tests passed"
-    assert _SUFFIX not in out.content
-
-
-def test_pipe_filter_untouched(sid: str) -> None:
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", commands="pytest -q | grep FAILED", session_id=sid),
-        _handler(_message("1 failed")),
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "1 failed"
-    assert _SUFFIX not in out.content
-
-
-def test_role_without_code_intel_silent(sid: str) -> None:
-    out = SubagentGrepNudge(code_intel_available=False).wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "raw output"
-    assert _SUFFIX not in out.content
-
-
-def test_disabled_silent(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(SUBAGENT_GREP_NUDGE, "enabled", False)
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "raw output"
-
-
-def test_probe_unavailable_silent(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(nudge_core, "code_intel_ready", lambda: False)
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "raw output"
-
-
-def test_runtime_unavailable_marker_mutes(sid: str) -> None:
-    nudge = SubagentGrepNudge()
-    probe = _message('{"available": false, "reason": "not_installed"}', name="explore")
-    nudge.wrap_tool_call(
-        _request("explore", args={"query": "foo"}, session_id=sid),
-        _handler(probe),
-    )
-
-    out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "raw output"
     assert nudge._ready is False
-    states = state_register_mem.get_all_states(sid)
-    assert not any("nudge" in key.lower() for key in states), states
 
 
-def test_new_instance_reprobes(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(nudge_core, "code_intel_ready", lambda: False)
-    old = SubagentGrepNudge()
-    old_out = old.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-    assert isinstance(old_out, ToolMessage) and _SUFFIX not in old_out.content
+def test_disabled_passes_grep(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(SUBAGENT_GREP_NUDGE, "enabled", False)
+    calls: list[Any] = []
+    original = _message("grep hits")
 
-    monkeypatch.setattr(nudge_core, "code_intel_ready", lambda: True)
-    fresh = SubagentGrepNudge()
-    fresh_out = fresh.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-
-    assert isinstance(fresh_out, ToolMessage)
-    assert _SUFFIX in fresh_out.content
-
-
-def test_rg_missing_drops_search_files_line(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
     out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
+        _request("terminal", session_id=sid), _handler(original, calls)
     )
 
-    assert isinstance(out, ToolMessage)
-    assert _SUFFIX in out.content
-    assert "search_files" not in out.content
+    assert len(calls) == 1
+    assert out is original
 
 
-def test_commands_list_form_suffixed(sid: str) -> None:
+def test_terminal_rg_missing_degrades_future_grep(sid: str) -> None:
+    nudge = SubagentGrepNudge()
+    missing = _message("/bin/bash: line 8: rg: command not found")
+
+    out = nudge.wrap_tool_call(
+        _request("terminal", commands="rg -n foo src/", session_id=sid),
+        _handler(missing),
+    )
+    assert out is missing
+    assert nudge._ready is False
+
+    calls: list[Any] = []
+    grep_result = _message("grep hits")
+    later = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(grep_result, calls))
+    assert len(calls) == 1
+    assert later is grep_result
+
+
+def test_non_terminal_tool_untouched(sid: str) -> None:
+    calls: list[Any] = []
+    original = _message('{"matches": []}', name="search_files")
+
+    out = SubagentGrepNudge().wrap_tool_call(
+        _request("search_files", args={"pattern": "grep foo"}, session_id=sid),
+        _handler(original, calls),
+    )
+
+    assert len(calls) == 1
+    assert out is original
+
+
+def test_commands_list_form_blocked(sid: str) -> None:
+    calls: list[Any] = []
+
     out = SubagentGrepNudge().wrap_tool_call(
         _request("terminal", commands=["cd x", "grep -rn y ."], session_id=sid),
-        _handler(_message()),
+        _handler(_message(), calls),
     )
 
-    assert isinstance(out, ToolMessage)
-    assert _SUFFIX in out.content
+    assert calls == []
+    assert isinstance(out, ToolMessage) and out.status == "error"
 
 
-def test_non_string_content_untouched(sid: str) -> None:
-    original = _message([{"type": "text", "text": "raw output"}])
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(original)
-    )
+def test_async_twin_blocks_grep(sid: str) -> None:
+    calls: list[Any] = []
 
-    assert out is original
-    assert isinstance(out, ToolMessage)
-    assert out.content == [{"type": "text", "text": "raw output"}]
+    async def go() -> Any:
+        async def handler(_request: ToolCallRequest) -> Any:
+            calls.append(_request)
+            return _message("ran")
 
+        return await SubagentGrepNudge().awrap_tool_call(
+            _request("terminal", session_id=sid), handler
+        )
 
-def test_trajectory_event_recorded(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    events: list[tuple[str, str, dict[str, Any]]] = []
+    out = asyncio.run(go())
 
-    def spy(session_id: str, kind: str, payload: dict[str, Any]) -> None:
-        events.append((session_id, kind, payload))
-
-    monkeypatch.setattr(nudge_core, "record_trajectory_event", spy)
-    SubagentGrepNudge().wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-
-    assert len(events) == 1
-    assert events[0][0] == sid
-    assert events[0][1] == "grep_nudged"
-    assert events[0][2]["segments"] == 1
-    assert events[0][2]["nudge_index"] == 1
-    assert "grep" in events[0][2]["segment"]
+    assert calls == []
+    assert isinstance(out, ToolMessage) and out.status == "error"
 
 
-def test_suffix_survives_when_result_is_command(sid: str) -> None:
-    first = _message("first result")
-    second = _message("second result")
-    original = Command(update={"messages": [first, "plain text", second]})
-
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(original)
-    )
-
-    assert isinstance(out, Command) and isinstance(out.update, dict)
-    messages = out.update["messages"]
-    assert isinstance(messages, list)
-    assert isinstance(messages[0], ToolMessage) and _SUFFIX in messages[0].content
-    assert messages[1] == "plain text"
-    assert isinstance(messages[2], ToolMessage) and _SUFFIX in messages[2].content
-    assert first.content == "first result"
-    assert second.content == "second result"
-
-
-# ── chain assembly ─────────────────────────────────────────────────────────
+# -- chain assembly --------------------------------------------------------
 
 
 def _child_chain(role: FunctionalRole = FunctionalRole.GENERAL) -> list[Any]:
@@ -344,7 +329,7 @@ def _child_chain(role: FunctionalRole = FunctionalRole.GENERAL) -> list[Any]:
     )
 
 
-def test_child_chain_includes_nudge_last() -> None:
+def test_child_chain_includes_gate_last() -> None:
     names = [type(mw).__name__ for mw in _child_chain()]
 
     assert names[-1] == "SubagentGrepNudge"
@@ -352,10 +337,7 @@ def test_child_chain_includes_nudge_last() -> None:
     assert "ExecutionAdvisorGate" not in names
 
 
-def test_main_chain_includes_nudge_with_rg_only_hint(
-    sid: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The main chain runs the SAME middleware, but only ever suggests terminal `rg`."""
+def test_main_chain_includes_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SHERRY_EVAL_EXECUTION_ADVISOR", "0")
     chain = agent_core._build_middlewares(
         fallback_chain=None,
@@ -370,87 +352,6 @@ def test_main_chain_includes_nudge_with_rg_only_hint(
     assert isinstance(nudge, SubagentGrepNudge)
     assert nudge._include_code_intel is False
 
-    out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-
-    assert isinstance(out, ToolMessage)
-    assert _MAIN_SUFFIX in out.content
-    assert _SUFFIX not in out.content
-    assert "rg -n" in out.content, out.content
-    # The main agent has no code-intel tools, and the nudge is terminal-rg-only.
-    assert "search_files" not in out.content
-    for forbidden in ("explore", "callers", "callees", "ast_grep_search", "lsp_"):
-        assert forbidden not in out.content, forbidden
-
-
-def test_main_mode_is_silent_when_ripgrep_is_missing(
-    sid: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """With no rg backend there is no command to suggest: no hint."""
-    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
-    out = SubagentGrepNudge(include_code_intel=False).wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "raw output"
-
-
-def test_main_mode_never_hints_an_rg_call(sid: str) -> None:
-    """The main hint says "use rg"; an rg call must not receive it."""
-    out = SubagentGrepNudge(include_code_intel=False).wrap_tool_call(
-        _request("terminal", commands='rg -n "DecodingError" httpx/ | head -20', session_id=sid),
-        _handler(_message("hits")),
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert out.content == "hits"
-
-
-def test_child_mode_still_hints_an_rg_call(sid: str) -> None:
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", commands="rg -n foo src/", session_id=sid),
-        _handler(_message("hits")),
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert _SUFFIX in out.content
-
-
-def test_main_mode_quiets_after_terminal_reports_rg_missing(sid: str) -> None:
-    """A container/remote shell without rg must not keep receiving the rg hint."""
-    nudge = SubagentGrepNudge(include_code_intel=False)
-    missing = _message("/bin/bash: line 8: rg: command not found\n[sherry-eval] exit code: 127")
-
-    out = nudge.wrap_tool_call(
-        _request("terminal", commands="rg -n foo src/", session_id=sid),
-        _handler(missing),
-    )
-
-    assert out is missing
-    assert nudge._ready is False
-
-    later = nudge.wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message("grep hits"))
-    )
-    assert isinstance(later, ToolMessage)
-    assert later.content == "grep hits"
-
-
-def test_child_mode_ignores_terminal_rg_missing(sid: str) -> None:
-    """Child hints also name host-side tools, so a shell rg miss must not mute them."""
-    nudge = SubagentGrepNudge()
-    missing = _message("/bin/bash: line 8: rg: command not found")
-
-    nudge.wrap_tool_call(
-        _request("terminal", commands="rg -n foo src/", session_id=sid),
-        _handler(missing),
-    )
-
-    out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(_message()))
-
-    assert isinstance(out, ToolMessage)
-    assert _SUFFIX in out.content
-
 
 def test_role_flag_passed() -> None:
     researcher = [
@@ -459,21 +360,3 @@ def test_role_flag_passed() -> None:
 
     assert len(researcher) == 1 and researcher[0]._role_ok is True
     assert researcher[0]._include_code_intel is True
-
-
-def test_child_hint_names_terminal_rg_when_resolvable(
-    sid: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import shutil
-
-    monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: "/opt/bin/rg")
-    monkeypatch.setattr(shutil, "which", lambda name: None)
-
-    out = SubagentGrepNudge().wrap_tool_call(
-        _request("terminal", session_id=sid), _handler(_message())
-    )
-
-    assert isinstance(out, ToolMessage)
-    assert _SUFFIX in out.content
-    assert "/opt/bin/rg -n" in out.content
-    assert "search_files" in out.content

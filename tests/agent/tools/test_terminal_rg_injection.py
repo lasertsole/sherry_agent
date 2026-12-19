@@ -120,3 +120,13 @@ def test_grep_in_truncated_long_command_is_still_blocked(project_bound, rg_avail
     long_command = " && ".join(["echo x"] * 40) + " && grep -rn 'foo' ."
     with pytest.raises(ToolException, match="rg"):
         terminal.SafeShellTool._check_grep_blocked(long_command, _SID)
+
+
+def test_grep_after_newline_or_in_subshell_is_blocked(project_bound, rg_available):
+    for command in (
+        "cd /app\ngrep -rn 'foo' .",
+        "echo $(grep -rn 'foo' .)",
+        "find src -name '*.py' -exec grep -n foo {} +",
+    ):
+        with pytest.raises(ToolException, match="rg"):
+            terminal.SafeShellTool._check_grep_blocked(command, _SID)

@@ -250,10 +250,9 @@ def _record_interception(session_id: str, kind: str, joined: str) -> None:
         logger.debug("terminal interception trace failed (fail-open)", exc_info=True)
 
 
-# Match grep as a COMMAND (start of the string or after a pipe/&&/||/;), not as
-# part of another command such as `git grep` or `echo grep`. Only standalone
-# grep is blocked; `git grep` is an intentional git subcommand and stays usable.
-_GREP_COMMAND_PATTERN = re.compile(r"(?:^|\|\s*|&&\s*|\|\|\s*|;\s*)(grep|egrep|fgrep)\b")
+# `git grep` is an intentional git subcommand and stays usable; the shared
+# detector also catches grep inside compound commands, pipelines, subshells,
+# xargs and find -exec (see agent.tools.pub_base.grep_detect).
 _GREP_BLOCKED_MESSAGE = (
     "ripgrep (rg) is available in this project. Use `rg` instead of `grep`.\n"
     "rg is faster, respects .gitignore by default, and shows results in a\n"
@@ -486,14 +485,16 @@ class SafeShellTool(SandboxGuardMixin, BaseTool):
 
     @staticmethod
     def _check_grep_blocked(joined: str, session_id: str) -> None:
-        """Block standalone grep when rg is available in a bound-project session.
+        """Block grep invocations when rg is available in a bound-project session.
 
         The block is hard (a ToolException with guidance) so the agent switches
-        to rg instead of ignoring an advisory nudge. No-op when the session has
-        no project binding, rg is unavailable, or either lookup fails — the
-        classic grep fallback must stay usable outside those conditions.
+        to rg. Uses the shared detector (compound commands, pipelines, subshells,
+        xargs, find -exec). No-op when the session has no project binding, rg is
+        unavailable, or either lookup fails — grep stays usable as the fallback.
         """
-        if not _GREP_COMMAND_PATTERN.search(joined):
+        from agent.tools.pub_base.grep_detect import grep_search_segments
+
+        if not grep_search_segments(joined):
             return
         if not _has_project_binding(session_id):
             return
