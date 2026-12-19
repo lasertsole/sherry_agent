@@ -1136,6 +1136,9 @@ async def _execute_subagent_scoped(
                 interrupted=True,
             )
     except Exception as e:
+        logger.opt(exception=e).warning(
+            "Subagent run {} crashed with {}: {}", run.run_id, type(e).__name__, e
+        )
         outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error=str(e))
         if handoff is None:
             handoff = build_fallback_handoff(

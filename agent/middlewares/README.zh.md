@@ -147,6 +147,7 @@ middleware = [
 
 ```python
 middleware = [
+    LLMRetryMiddleware(),
     Summarization(
         model=auxiliary_llm,
         main_llm_context_window=main_llm_max_tokens,
@@ -176,7 +177,8 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 
 - 摘要触发条件改为消息数（40）**或** token 数（上下文窗口的 80 %），而非仅 token。
 - 更紧的迭代预算（60 而非 180）。
-- 没有 `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`LLMRetryMiddleware`（子 Agent 没有分类式重试/回退循环）、`PathGuard`、`TaskIntentMiddleware`、`PlanContinuationEnforcer`、`WorkspaceNoticeMiddleware`。
+- 没有 `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`PlanContinuationEnforcer`、`WorkspaceNoticeMiddleware`。
+- `LLMRetryMiddleware` 也运行在子链中（无 fallback chain）：可分类的传输/提供方异常会重试，而不是直接杀掉整个子 run 并丢失结果。
 - 没有 `MessagePersistenceMiddleware`：子会话不属于客户端可见的 MesMemory 历史 —— 其对话只存在于检查点，仅父会话可见的完成载体以 `origin='subagent_completion'` 落库。
 - 子会话也注册 `ContextEvictionMiddleware`，配置与主链**完全相同**：超过 20 000 字符的工具结果写入子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，`read_file` 结果同样切片。人类消息驱逐只匹配 `origin="user"`，子代理的任务/续跑消息不带该标记。
 - `OutputRepetitionGuard` 在这里作为真正的中间件运行。

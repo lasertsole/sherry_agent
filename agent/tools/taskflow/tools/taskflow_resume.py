@@ -468,7 +468,10 @@ async def taskflow_resume(
     parsed_result: Any = structured_result
     schema_validated: bool | None = None
     schema_error: str | None = None
-    if schema is not None:
+    # An explicitly failed/blocked/skipped child did not promise a structured
+    # result; never turn its empty/prose output into a schema contradiction.
+    # Only success/partial (and undeclared) outcomes go through Tier 1.
+    if schema is not None and declared_outcome in (None, "success", "partial"):
         if parsed_result is None:
             try:
                 parsed_result = json.loads(result)

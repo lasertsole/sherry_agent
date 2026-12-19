@@ -140,6 +140,7 @@ middleware = [
 
 ```python
 middleware = [
+    LLMRetryMiddleware(),
     Summarization(
         model=auxiliary_llm,
         main_llm_context_window=main_llm_max_tokens,
@@ -167,7 +168,8 @@ Differences vs the main agent:
 
 - Summarization triggers on message count (40) **or** tokens (80 % of the context window) instead of only tokens.
 - A tighter iteration budget (60 instead of 90).
-- No `system_prompt_injection` (`@dynamic_prompt`), no `MultimodalProcessor`, no `HumanInTheLoop`, no `LLMRetryMiddleware` (children do not get the classified retry/fallback loop), no `PathGuard`, no `TaskIntentMiddleware`, no `PlanContinuationEnforcer`, no `WorkspaceNoticeMiddleware`.
+- No `system_prompt_injection` (`@dynamic_prompt`), no `MultimodalProcessor`, no `HumanInTheLoop`, no `PathGuard`, no `TaskIntentMiddleware`, no `PlanContinuationEnforcer`, no `WorkspaceNoticeMiddleware`.
+- `LLMRetryMiddleware` runs in the child chain too (no fallback chain): classified transport/provider exceptions retry instead of aborting the whole child run and losing its result.
 - No `MessagePersistenceMiddleware`: child sessions are not part of the client-visible MesMemory history — their transcript stays checkpoint-only, and only the parent-visible completion carrier is persisted (with `origin='subagent_completion'`).
 - `ContextEvictionMiddleware` runs in the child chain too, with the SAME configuration as the main chain: tool results over 20 000 chars are written to the child's own `SESSIONS_DIR/<session_id>/evicted/` and `read_file` results are sliced. Human-message eviction only matches `origin="user"`, which child task/continuation messages never carry.
 - `OutputRepetitionGuard` runs as a real middleware here.

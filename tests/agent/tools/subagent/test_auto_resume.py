@@ -12,19 +12,35 @@ from __future__ import annotations
 import pytest
 
 from agent.tools.subagent.announce import delivery as delivery_mod
-from agent.tools.subagent.types.registry import CompletionState, SubagentRunRecord
+from agent.tools.subagent.types.registry import (
+    CompletionState,
+    ExecutionState,
+    ExecutionStatus,
+    RunOutcome,
+    RunOutcomeStatus,
+    SubagentRunRecord,
+)
 
 pytestmark = [pytest.mark.unit]
 
 
 def _run(
-    child_key: str = "agent:main:subagent:c1", result: str = "step result"
+    child_key: str = "agent:main:subagent:c1",
+    result: str = "step result",
+    *,
+    outcome_status=None,
 ) -> SubagentRunRecord:
+    outcome = RunOutcome(
+        status=outcome_status if outcome_status is not None else RunOutcomeStatus.OK,
+        error="boom" if outcome_status is not None else None,
+    )
+    execution = ExecutionState(status=ExecutionStatus.TERMINAL, outcome=outcome)
     return SubagentRunRecord(
         run_id="run-1",
         requester_session_key="agent:main:session:user1",
         child_session_key=child_key,
         task="test task",
+        execution=execution,
         completion=CompletionState(result_text=result, required=True),
     )
 
@@ -112,3 +128,24 @@ async def test_a_failing_resume_is_fail_open(monkeypatch):
     monkeypatch.setattr(resume_mod, "taskflow_resume", _Boom())
 
     assert await delivery_mod._try_auto_resume_taskflow(_run()) is False
+
+
+@pytest.mark.asyncio
+async def test_error_outcome_is_declared_failure(monkeypatch, flow_store):
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+    fake_resume = _FakeResume()
+    monkeypatch.setattr(
+        taskflow_store, "get_flow_for_child_session", flow_store.get_flow_for_child_session
+    )
+    import importlib
+
+    resume_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_resume")
+    monkeypatch.setattr(resume_mod, "taskflow_resume", fake_resume)
+
+    ok = await delivery_mod._try_auto_resume_taskflow(
+        _run(result="", outcome_status=RunOutcomeStatus.ERROR)
+    )
+
+    assert ok is True
+    assert fake_resume.calls[0]["step_outcome"] == "failure"

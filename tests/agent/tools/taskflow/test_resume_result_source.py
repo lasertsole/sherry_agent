@@ -361,3 +361,27 @@ async def test_a_schema_step_accepts_a_short_valid_json_beside_a_long_stored_tex
     results = await _results("flow-src-schema-json")
     assert results and results[0]["schema_validated"] is True
     assert await _step_status("flow-src-schema-json") == "done"
+
+
+@pytest.mark.asyncio
+async def test_a_declared_failure_skips_schema_validation(isolated_db, run_registry):
+    """An explicitly failed child has no structured result; its outcome must not
+    be overwritten by a misleading 'result is not JSON' schema contradiction."""
+    key = _run_key("schema-failure")
+    run_registry(_record("schema-failure", status=ExecutionStatus.TERMINAL, result_text=""))
+    await _seed_flow("flow-src-schema-failure", key, response_schema=_SCHEMA)
+
+    out = await tool_coroutine(taskflow_resume)(
+        session_id=_SESSION,
+        flow_id="flow-src-schema-failure",
+        child_session_key=key,
+        result="",
+        step_outcome="failure",
+    )
+
+    assert "Error" not in out, out
+    assert "declared by the caller" in out, out
+    results = await _results("flow-src-schema-failure")
+    assert results and results[0]["result"] == ""
+    assert results[0].get("schema_validated") is None
+    assert await _step_status("flow-src-schema-failure") == "failed"

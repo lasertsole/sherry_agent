@@ -545,7 +545,11 @@ async def _try_auto_resume_taskflow(run: SubagentRunRecord) -> bool:
         # the agent can read the partial output, retry, or replan.
         outcome_status = getattr(getattr(run, "execution", None), "outcome", None)
         outcome_status = getattr(outcome_status, "status", None)
-        if outcome_status in (RunOutcomeStatus.TIMEOUT, RunOutcomeStatus.KILLED):
+        if outcome_status in (
+            RunOutcomeStatus.TIMEOUT,
+            RunOutcomeStatus.KILLED,
+            RunOutcomeStatus.ERROR,
+        ):
             declared_outcome = "failure"
         elif outcome_status == RunOutcomeStatus.BUDGET_EXHAUSTED:
             declared_outcome = "blocked"
