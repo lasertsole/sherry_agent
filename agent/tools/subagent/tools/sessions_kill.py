@@ -6,13 +6,16 @@ from langchain_core.tools.base import ArgsSchema
 from loguru import logger
 
 from ..control import kill_subagent_run_with_cascade
+from ..control.kill import describe_missing_kill_target
 from ..spawn.privilege import resolve_caller_session_key
 
 
 class SessionsKillSchema(BaseModel):
     """Input schema for the sessions_kill tool."""
 
-    run_id: str = Field(description="The run_id of the subagent to kill.")
+    run_id: str = Field(
+        description="The run_id (UUID) of the subagent to kill; a child_session_key is also accepted."
+    )
     cascade: bool = Field(
         default=True,
         description="If true, also kill all descendant subagents of the target. Default true.",
@@ -56,10 +59,10 @@ class SessionsKillTool(BaseTool):
         )
 
         if not killed:
-            return f"No subagent found with run_id={run_id}, or it was already terminated."
+            return describe_missing_kill_target(run_id, requester_session_key)
 
         if len(killed) == 1:
-            return f"Killed subagent {run_id} (status=killed)."
+            return f"Killed subagent {killed[0].run_id} (status=killed)."
 
         ids = [r.run_id for r in killed]
         return f"Killed {len(killed)} subagent(s) (cascade): {', '.join(ids[:8])}{'...' if len(ids) > 8 else ''}"

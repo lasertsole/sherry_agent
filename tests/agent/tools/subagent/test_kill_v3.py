@@ -187,3 +187,51 @@ class TestKillingAnInterruptedRun:
         await kill_subagent_run(run.run_id, reason="test")
 
         assert released == []
+
+
+@pytest.mark.asyncio
+async def test_kill_accepts_a_child_session_key(monkeypatch):
+    """DeepSWE actionlint: the model passed child_session_key as run_id."""
+    from agent.tools.subagent.control import kill as kill_mod
+    from agent.tools.subagent.control.kill import kill_subagent_run_with_cascade
+
+    run = _make_run(
+        run_id="run-uuid-123",
+        child_session_key="agent:main:subagent:abc",
+        requester_session_key="agent:main:session:p1",
+    )
+    set_run(run)
+    seen: list[str] = []
+
+    async def _fake_kill(run_id, reason="killed", requester_session_key=None):
+        seen.append(run_id)
+        return run
+
+    monkeypatch.setattr(kill_mod, "kill_subagent_run", _fake_kill)
+
+    killed = await kill_subagent_run_with_cascade(
+        run.child_session_key,
+        reason="test",
+        requester_session_key=run.requester_session_key,
+    )
+
+    assert seen == [run.run_id]
+    assert [r.run_id for r in killed] == [run.run_id]
+
+
+def test_missing_kill_target_error_names_run_id_format_and_active_runs():
+    from agent.tools.subagent.control.kill import describe_missing_kill_target
+
+    run = _make_run(
+        run_id="run-uuid-456",
+        child_session_key="agent:main:subagent:def",
+        requester_session_key="agent:main:session:p1",
+    )
+    set_run(run)
+
+    message = describe_missing_kill_target("agent:main:subagent:missing", run.requester_session_key)
+
+    assert "run_id is the UUID" in message
+    assert "child_session_key is also accepted" in message
+    assert "run-uuid-456" in message
+    assert "agent:main:subagent:def" in message

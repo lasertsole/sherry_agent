@@ -10,9 +10,51 @@ from ..registry import (
     wake_yield_if_all_children_settled,
     save_kill_reconciliation,
 )
-from ..registry.queries import list_runs_for_requester
+from ..registry.queries import get_run_by_child_session_key, list_runs_for_requester
 from ..registry.generation import get_latest_run_by_child_session_key
 from .controller import can_control_run
+
+
+def resolve_kill_run_target(identifier: str) -> tuple[str, SubagentRunRecord | None]:
+    """Resolve a kill identifier: run_id (UUID) or child_session_key.
+
+    Returns ``(canonical_run_id, run)``; when nothing matches, returns
+    ``(identifier, None)`` so callers can report the caller's input verbatim.
+    """
+    ident = str(identifier or "").strip()
+    run = get_run(ident)
+    if run is not None:
+        return run.run_id, run
+    by_child = get_run_by_child_session_key(ident)
+    if by_child is None:
+        by_child = get_latest_run_by_child_session_key(ident)
+    if by_child is not None:
+        return by_child.run_id, by_child
+    return ident, None
+
+
+def describe_missing_kill_target(identifier: str, requester_session_key: str | None = None) -> str:
+    """Actionable not-found error for sessions_kill."""
+    message = (
+        f"No subagent found with run_id={identifier!r}, or it was already terminated. "
+        "run_id is the UUID shown by `subagents_list` (a child_session_key is also accepted)."
+    )
+    try:
+        runs = list_runs_for_requester(requester_session_key) if requester_session_key else []
+        active = [
+            run
+            for run in runs
+            if run.execution.status
+            in (ExecutionStatus.PENDING, ExecutionStatus.RUNNING, ExecutionStatus.INTERRUPTED)
+        ]
+        if active:
+            pairs = "; ".join(f"{run.run_id} (child={run.child_session_key})" for run in active[:8])
+            message += f" Active run_ids: {pairs}."
+        else:
+            message += " Active run_ids: none."
+    except Exception:  # noqa: BLE001 - the hint is best-effort, never mask the kill result
+        logger.debug("describe_missing_kill_target: active run lookup failed", exc_info=True)
+    return message
 
 
 def resolve_kill_target_state(run: SubagentRunRecord) -> str:
@@ -31,7 +73,7 @@ async def kill_subagent_run(
     requester_session_key: str | None = None,
 ) -> SubagentRunRecord | None:
     """Kill a single sub-agent run: cancel its task, clear queues, and mark as KILLED."""
-    run = get_run(run_id)
+    run_id, run = resolve_kill_run_target(run_id)
     if run is None:
         logger.warning("kill_subagent_run: run {} not found", run_id)
         return None
@@ -145,9 +187,16 @@ async def kill_subagent_run_with_cascade(
     """Kill a sub-agent run and optionally cascade to all its descendants."""
     killed: list[SubagentRunRecord] = []
 
-    run = get_run(run_id)
+    original = run_id
+    run_id, run = resolve_kill_run_target(run_id)
     if run is None:
         return killed
+    if run_id != original:
+        logger.info(
+            "kill_subagent_run_with_cascade: resolved identifier {} to run_id {}",
+            original,
+            run_id,
+        )
 
     if cascade:
         killed.extend(await kill_descendants_of_run(run_id, f"parent killed: {reason}"))

@@ -306,12 +306,13 @@ async def sessions_kill_runtime_tool(
     cascade: bool = True,
     reason: str = "killed by parent",
 ) -> str:
-    """Kill a running subagent by its run_id.
+    """Kill a running subagent by its run_id (child_session_key also accepted).
 
     Cancels its execution and marks it as killed. Optionally cascade to kill
     all descendant subagents as well.
     """
     from ..control import kill_subagent_run_with_cascade
+    from ..control.kill import describe_missing_kill_target
 
     requester_session_key = _session_key(session_id)
     killed = await kill_subagent_run_with_cascade(
@@ -321,9 +322,9 @@ async def sessions_kill_runtime_tool(
         requester_session_key=requester_session_key,
     )
     if not killed:
-        return f"No subagent found with run_id={run_id}, or it was already terminated."
+        return describe_missing_kill_target(run_id, requester_session_key)
     if len(killed) == 1:
-        return f"Killed subagent {run_id} (status=killed)."
+        return f"Killed subagent {killed[0].run_id} (status=killed)."
     ids = [r.run_id for r in killed]
     return f"Killed {len(killed)} subagent(s) (cascade): {', '.join(ids[:8])}{'...' if len(ids) > 8 else ''}"
 
