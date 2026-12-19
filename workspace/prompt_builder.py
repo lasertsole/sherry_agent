@@ -489,13 +489,20 @@ def _build_taskflow_block(session_id: str) -> str:
             done = counts.get("done", 0)
             desc = state.get("description", "")[:60]
             status = flow.get("status", "?")
+            pause_reason = str(state.get("pause_reason") or "").strip()
+            status_label = f"paused: {pause_reason}" if pause_reason else status
 
             ready = _taskflow_ready_steps(steps, provider.step_status)
             blocked = _taskflow_blocked_steps(steps, provider.step_status)
             hints: list[str] = []
+            if pause_reason:
+                hints.append(
+                    f"paused: {pause_reason} — decide taskflow(action='replan') "
+                    "or taskflow(action='cancel')"
+                )
             if blocked:
                 hints.append(f"blocked: {len(blocked)}")
-            if ready:
+            if ready and not pause_reason:
                 if autodispatch:
                     failed = [step for step in ready if _spawn_failed(step)]
                     pending = [step for step in ready if not _spawn_failed(step)]
@@ -513,16 +520,22 @@ def _build_taskflow_block(session_id: str) -> str:
                         hints.append(
                             f"[{len(ready)} steps ready — parallelize via taskflow_dispatch!]"
                         )
-            else:
+            elif not pause_reason:
                 pending_steps = [s for s in steps if provider.step_status(s) != "done"]
                 if pending_steps:
                     next_step = pending_steps[0]
                     next_id = next_step.get("step_id", "?")
                     next_task = " ".join(str(next_step.get("task") or "").split())[:40]
                     next_status = provider.step_status(next_step)
-                    hints.append(f'next: {next_id} "{next_task}" ({next_status})')
+                    if next_status == "failed":
+                        hints.append(
+                            f'failed: {next_id} "{next_task}" ({next_status}) — '
+                            "resume with corrected result or replan/update_steps"
+                        )
+                    else:
+                        hints.append(f'next: {next_id} "{next_task}" ({next_status})')
 
-            line = f'- [{status}] {flow["flow_id"]}: "{desc}" | {done}/{total} steps done'
+            line = f'- [{status_label}] {flow["flow_id"]}: "{desc}" | {done}/{total} steps done'
             if hints:
                 line += "".join(f" | {hint}" for hint in hints)
             lines.append(line)

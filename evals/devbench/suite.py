@@ -60,7 +60,7 @@ DATA_ENV_VAR = "SWEBENCH_DATA_DIR"
 
 #: Match deepswe's bounded continuation ladder (3 rounds) so the two coding
 #: benchmarks give the agent the same number of auto-resume chances.
-_MAX_PLAN_CONTINUATIONS = 3
+_MAX_PLAN_CONTINUATIONS = 8
 
 _WORKDIR = "/testbed"
 _PROMPT = """{problem_statement}

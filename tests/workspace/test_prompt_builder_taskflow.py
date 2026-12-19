@@ -358,3 +358,34 @@ class TestTaskflowGuards:
 
         assert "Pending TaskFlows" not in prompt
         assert "legacy-flow" not in prompt
+
+
+class TestTaskflowPausedAndFailedDisplay:
+    def test_paused_flow_is_not_shown_as_running(self, prompt_env):
+        flow = _flow("paused-flow", steps=[_step("s1", "work", status="blocked")])
+        flow["state"]["pause_reason"] = "structural_deadlock"
+        prompt_env["flow_store"].flows = [flow]
+
+        prompt = _reminder("sess-main", "taskflow_status")
+
+        assert "[paused: structural_deadlock]" in prompt
+        assert "[running]" not in prompt
+        assert "taskflow(action='replan')" in prompt
+        assert "taskflow(action='cancel')" in prompt
+
+    def test_failed_step_is_named_as_failed_not_next(self, prompt_env):
+        prompt_env["flow_store"].flows = [
+            _flow(
+                "failed-flow",
+                steps=[
+                    _step("s1", "collect", status="done"),
+                    _step("s2", "implement", status="failed"),
+                ],
+            )
+        ]
+
+        prompt = _reminder("sess-main", "taskflow_status")
+
+        assert 'failed: s2 "implement" (failed)' in prompt
+        assert 'next: s2 "implement"' not in prompt
+        assert "resume with corrected result or replan/update_steps" in prompt

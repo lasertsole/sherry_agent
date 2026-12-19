@@ -113,6 +113,14 @@ class TestClassifier:
         # Without a pending approval, "yes" is a plain continuation, not resume.
         assert classify_turn_intent("yes", has_pending_hitl=False) is TurnIntent.CONTINUE
 
+    def test_system_directive_with_steering_words_is_continue(self):
+        text = (
+            "[SYSTEM DIRECTIVE: PLAN CONTINUATION]\n"
+            "Your plan is NOT finished; wait for the steps, then verify instead.\n"
+            "Do not ask questions."
+        )
+        assert classify_turn_intent(text) is TurnIntent.CONTINUE
+
 
 class _FakeFlowStore:
     def __init__(self, flows):
@@ -221,6 +229,23 @@ class TestRouterMiddleware:
             ],
         }
         result = await TaskIntentRouterMiddleware().abefore_agent(as_state(state))
+        assert result is None
+        assert cancel_calls == []
+
+    async def test_harness_continuation_directive_is_not_reclassified(
+        self, monkeypatch, cancel_calls
+    ):
+        monkeypatch.setattr(
+            router_core.store_sqlite,
+            "get_active_flows_sync",
+            lambda sid: [{"flow_id": "flow-1"}],
+        )
+        monkeypatch.setattr(router_core, "is_hitl_pending", lambda sid: False)
+        text = (
+            "[SYSTEM DIRECTIVE: PLAN CONTINUATION]\n\n"
+            "Your plan is NOT finished. Wait for steps, then finish now."
+        )
+        result = await TaskIntentRouterMiddleware().abefore_agent(as_any(as_state(_state))(text))
         assert result is None
         assert cancel_calls == []
 

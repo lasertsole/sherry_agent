@@ -42,6 +42,13 @@ _CANCEL_NOTICE = (
     "was cancelled; acknowledge the stop and do not resume it unless asked.]"
 )
 
+_SYSTEM_DIRECTIVE_PREFIXES = ("[system directive:", "[system:", "<system-reminder")
+
+
+def _is_system_directive(text: str) -> bool:
+    """True for harness/system injections, never a user-authored turn."""
+    return text.lstrip().lower().startswith(_SYSTEM_DIRECTIVE_PREFIXES)
+
 
 def _last_human_text(messages: Any) -> tuple[str, BaseMessage | None]:
     """Return (text, message) of the last message when it is a genuine user turn.
@@ -64,7 +71,7 @@ def _last_human_text(messages: Any) -> tuple[str, BaseMessage | None]:
             return "", None
         content = getattr(msg, "content", "")
         if isinstance(content, str):
-            return content, msg
+            return ("", None) if _is_system_directive(content) else (content, msg)
         if isinstance(content, list):
             parts: list[str] = []
             for block in content:
@@ -74,7 +81,8 @@ def _last_human_text(messages: Any) -> tuple[str, BaseMessage | None]:
                     text = block.get("text")
                     if isinstance(text, str):
                         parts.append(text)
-            return "\n".join(parts), msg
+            joined = "\n".join(parts)
+            return ("", None) if _is_system_directive(joined) else (joined, msg)
     return "", None
 
 

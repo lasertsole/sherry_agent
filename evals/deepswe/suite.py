@@ -202,9 +202,10 @@ Decompose the flow so it RUNS in parallel, not as one serial chain:
 """
 
 
-#: One extra driven turn per unfinished plan item, bounded like the production
-#: continuation ceiling (the harness owns the auto-turn the server would fire).
-_MAX_PLAN_CONTINUATIONS = 3
+#: Safety cap on driven continuation turns for an unfinished plan. The real
+#: stop conditions are the shared deadline and no-progress detection; this cap
+#: only bounds pathological micro-progress churn.
+_MAX_PLAN_CONTINUATIONS = 8
 
 #: How long grading may be deferred for step children still in flight. The
 #: graded patch is the whole score, so a just-finished child's edits must land
@@ -315,6 +316,20 @@ then resume each settled step and continue closing the flow with
 completion while steps are running. Do not ask questions."""
 
 
+_PAUSED_PROMPT = """[SYSTEM DIRECTIVE: PLAN CONTINUATION]
+
+Your plan is NOT finished, but the TaskFlow is paused (structural deadlock);
+no step can advance. Open items:
+{items}
+
+{checklist}
+
+Decide with taskflow(action="replan") to replace the remaining steps or
+taskflow(action="cancel") to stop the flow; do not call taskflow(action="wait_all")
+while the flow is paused. If you can continue implementing directly, do so and
+update the flow explicitly. Do not ask questions."""
+
+
 def _open_plan_items(results_dir: Path, session_id: str) -> list[str]:
     """Open todos + non-terminal flows for ONE session's plan.
 
@@ -359,17 +374,22 @@ def _open_plan_items(results_dir: Path, session_id: str) -> list[str]:
     return items
 
 
-def _flow_in_flight(results_dir: Path, session_id: str) -> bool:
-    """True when any non-terminal flow of THIS session has READY/DISPATCHED steps.
-
-    Reads the same (session-scoped) sandbox registry as ``_open_plan_items``;
-    a read failure is reported as False (the generic continuation then applies).
-    """
+def _flow_registry(results_dir: Path) -> Path | None:
     candidates = (
         results_dir / "sandbox" / "stores" / "registry.db",
         results_dir / "stores" / "registry.db",
     )
-    database = next((path for path in candidates if path.is_file()), None)
+    return next((path for path in candidates if path.is_file()), None)
+
+
+def _flow_in_flight(results_dir: Path, session_id: str) -> bool:
+    """True when any non-terminal flow of THIS session has DISPATCHED steps.
+
+    ``ready`` only means a step may be dispatched; it is not an in-flight
+    child and must not earn the WAIT prompt. Reads the session-scoped sandbox
+    registry; a read failure is reported as False.
+    """
+    database = _flow_registry(results_dir)
     if database is None:
         return False
     try:
@@ -389,11 +409,73 @@ def _flow_in_flight(results_dir: Path, session_id: str) -> bool:
         except (TypeError, ValueError):
             continue
         if any(
-            isinstance(step, dict) and str(step.get("status") or "") in {"ready", "dispatched"}
+            isinstance(step, dict) and str(step.get("status") or "") == "dispatched"
             for step in steps
         ):
             return True
     return False
+
+
+def _flow_paused(results_dir: Path, session_id: str) -> bool:
+    """True when a non-terminal flow of this session has ``state.pause_reason``."""
+    database = _flow_registry(results_dir)
+    if database is None:
+        return False
+    try:
+        with sqlite3.connect(database, timeout=5) as connection:
+            rows = list(
+                connection.execute(
+                    "SELECT state_json FROM task_flows "
+                    "WHERE session_id = ? AND status NOT IN ('done', 'failed', 'cancelled')",
+                    (session_id,),
+                )
+            )
+    except sqlite3.Error:
+        return False
+    for (raw,) in rows:
+        try:
+            state = json.loads(raw) or {}
+        except (TypeError, ValueError):
+            continue
+        if isinstance(state, dict) and str(state.get("pause_reason") or "").strip():
+            return True
+    return False
+
+
+def _plan_state_signature(results_dir: Path, session_id: str) -> str:
+    """Stable digest of this session's open plan state for progress checks."""
+    database = _flow_registry(results_dir)
+    if database is None:
+        return ""
+    try:
+        with sqlite3.connect(database, timeout=5) as connection:
+            todos = list(
+                connection.execute(
+                    "SELECT todo_id, content, status FROM todos "
+                    "WHERE session_id = ? ORDER BY todo_id",
+                    (session_id,),
+                )
+            )
+            try:
+                flows = list(
+                    connection.execute(
+                        "SELECT flow_id, status, state_json FROM task_flows "
+                        "WHERE session_id = ? ORDER BY flow_id",
+                        (session_id,),
+                    )
+                )
+            except sqlite3.Error:
+                flows = [
+                    (flow_id, status, "")
+                    for flow_id, status in connection.execute(
+                        "SELECT flow_id, status FROM task_flows "
+                        "WHERE session_id = ? ORDER BY flow_id",
+                        (session_id,),
+                    )
+                ]
+    except sqlite3.Error:
+        return ""
+    return json.dumps({"todos": todos, "flows": flows}, sort_keys=True, default=str)
 
 
 def _work_root(results_dir: Path) -> Path:
@@ -1131,6 +1213,8 @@ async def _run_task(
         # each of the (up to 4) `asyncio.wait_for` calls, so a task could take
         # 4x its stated budget (measured: 9434 s against the 3600 s default).
         deadline = _drive_deadline(timeout)
+        last_plan_sig = _plan_state_signature(results_dir, session_id)
+        stop_reason = "plan_complete"
         for attempt in range(1 + _MAX_PLAN_CONTINUATIONS):
             try:
                 turn = await _next_drive_turn(harness, session_id, prompt, deadline)
@@ -1142,6 +1226,7 @@ async def _run_task(
                 # known-gap note in wiki/evals/README.md.
                 drive["timeout"] = True
                 drive["deadline_hit"] = True
+                stop_reason = "deadline"
                 break
             drive["tool_calls"] += int(turn.get("tool_calls") or 0)
             for name, count in (turn.get("tool_names") or {}).items():
@@ -1152,35 +1237,43 @@ async def _run_task(
             drive["error"] = str(turn.get("error") or drive["error"])
             if turn.get("timeout") or turn.get("error"):
                 drive["timeout"] = bool(turn.get("timeout"))
+                stop_reason = "turn_timeout" if turn.get("timeout") else "turn_error"
                 break
             open_items = _open_plan_items(results_dir, session_id)
             if not open_items:
+                stop_reason = "plan_complete"
                 break
             if attempt >= _MAX_PLAN_CONTINUATIONS:
+                stop_reason = "continuation_cap"
                 break
             in_flight = _flow_in_flight(results_dir, session_id)
-            # No-progress stop: a continuation turn that changed NOTHING is
-            # churn (measured: repeated "closure flow" passes). Stop and let
-            # the result record the unfinished plan instead of burning turns.
-            # A flow with DISPATCHED/READY steps is NOT churn: the main agent is
-            # waiting for step children that are still working, so its turn
-            # legitimately produces no diff (measured: an empty patch graded
-            # while four step children were mid-flight).
+            paused = _flow_paused(results_dir, session_id)
+            # No-progress stop: a continuation turn that changed neither the
+            # patch nor the open plan state is churn. A dispatched step is not
+            # churn while a child is still working; a READY step is not in flight.
             current_patch = _agent_patch(host_workdir, task.base_commit)
-            if attempt > 0 and current_patch == last_patch and not in_flight:
+            current_plan_sig = _plan_state_signature(results_dir, session_id)
+            if (
+                attempt > 0
+                and current_patch == last_patch
+                and current_plan_sig == last_plan_sig
+                and not in_flight
+            ):
                 result["no_progress_stop"] = True
+                stop_reason = "no_progress"
                 break
             last_patch = current_patch
+            last_plan_sig = current_plan_sig
             continuations += 1
-            prompt = (
-                _WAIT_PROMPT.format(items="\n".join(f"- {item}" for item in open_items[:12]))
-                if in_flight
-                else _CONTINUATION_PROMPT.format(
-                    items="\n".join(f"- {item}" for item in open_items[:12]),
-                    checklist=checklist,
-                )
-            )
+            items = "\n".join(f"- {item}" for item in open_items[:12])
+            if paused:
+                prompt = _PAUSED_PROMPT.format(items=items, checklist=checklist)
+            elif in_flight:
+                prompt = _WAIT_PROMPT.format(items=items)
+            else:
+                prompt = _CONTINUATION_PROMPT.format(items=items, checklist=checklist)
         result["continuations"] = continuations
+        result["continuation_stop_reason"] = stop_reason
         # Window-based deltas (merged totals) for the path-guard counters, so a
         # step child's denial inside this task's window is still attributed to
         # it; the main session's own planning/blocked numbers come per session.

@@ -122,3 +122,70 @@ async def test_the_continuation_prompt_names_only_this_tasks_items(tmp_path: Pat
     assert "prev:" not in continuation, "another task's items must never be listed"
     for prompt in harness.prompts[1:]:
         assert "prev:" not in prompt
+
+
+def test_ready_only_flow_is_not_in_flight_and_paused_flow_is_detected(tmp_path: Path):
+    stores = tmp_path / "sandbox" / "stores"
+    stores.mkdir(parents=True)
+    with sqlite3.connect(stores / "registry.db") as connection:
+        connection.execute(
+            "CREATE TABLE task_flows (session_id TEXT, flow_id TEXT PRIMARY KEY, "
+            "status TEXT, state_json TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO task_flows VALUES ('sess-ready', 'flow-ready', 'running', ?)",
+            ('{"steps": [{"step_id": "s1", "status": "ready"}]}',),
+        )
+        connection.execute(
+            "INSERT INTO task_flows VALUES ('sess-paused', 'flow-paused', 'running', ?)",
+            (
+                '{"pause_reason": "structural_deadlock", '
+                '"steps": [{"step_id": "s1", "status": "blocked"}]}',
+            ),
+        )
+        connection.commit()
+
+    assert suite._flow_in_flight(tmp_path, "sess-ready") is False
+    assert suite._flow_paused(tmp_path, "sess-ready") is False
+    assert suite._flow_in_flight(tmp_path, "sess-paused") is False
+    assert suite._flow_paused(tmp_path, "sess-paused") is True
+
+
+def test_dispatched_flow_is_in_flight(tmp_path: Path):
+    stores = tmp_path / "sandbox" / "stores"
+    stores.mkdir(parents=True)
+    with sqlite3.connect(stores / "registry.db") as connection:
+        connection.execute(
+            "CREATE TABLE task_flows (session_id TEXT, flow_id TEXT PRIMARY KEY, "
+            "status TEXT, state_json TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO task_flows VALUES ('sess-run', 'flow-run', 'running', ?)",
+            ('{"steps": [{"step_id": "s1", "status": "dispatched"}]}',),
+        )
+        connection.commit()
+
+    assert suite._flow_in_flight(tmp_path, "sess-run") is True
+
+
+def test_plan_state_signature_changes_when_plan_progresses(tmp_path: Path):
+    stores = tmp_path / "sandbox" / "stores"
+    stores.mkdir(parents=True)
+    with sqlite3.connect(stores / "registry.db") as connection:
+        connection.execute(
+            "CREATE TABLE todos (session_id TEXT, todo_id INTEGER NOT NULL, "
+            "content TEXT, status TEXT, PRIMARY KEY (session_id, todo_id))"
+        )
+        connection.execute(
+            "CREATE TABLE task_flows (session_id TEXT, flow_id TEXT PRIMARY KEY, "
+            "status TEXT, state_json TEXT)"
+        )
+        connection.execute("INSERT INTO todos VALUES ('s1', 1, 'work', 'pending')")
+        connection.commit()
+
+    first = suite._plan_state_signature(tmp_path, "s1")
+    with sqlite3.connect(stores / "registry.db") as connection:
+        connection.execute("UPDATE todos SET status='completed' WHERE session_id='s1'")
+        connection.commit()
+    second = suite._plan_state_signature(tmp_path, "s1")
+    assert first != second

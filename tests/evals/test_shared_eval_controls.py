@@ -388,7 +388,7 @@ def test_devbench_continuation_cap_matches_deepswe():
     from evals.devbench import suite as devbench
     from evals.deepswe import suite as deepswe
 
-    assert devbench._MAX_PLAN_CONTINUATIONS == 3
+    assert devbench._MAX_PLAN_CONTINUATIONS == 8
     assert devbench._MAX_PLAN_CONTINUATIONS == deepswe._MAX_PLAN_CONTINUATIONS
 
 

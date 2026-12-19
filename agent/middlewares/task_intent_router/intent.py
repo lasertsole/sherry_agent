@@ -195,6 +195,8 @@ def classify_turn_intent(content: str, *, has_pending_hitl: bool = False) -> Tur
     text = (content or "").strip().lower()
     if not text:
         return TurnIntent.CONTINUE
+    if text.startswith(("[system directive:", "[system:", "<system-reminder")):
+        return TurnIntent.CONTINUE
 
     # 1) A short standalone cancel command is unambiguous.
     if _normalized(text) in _CANCEL_EXACT_NORMALIZED:
