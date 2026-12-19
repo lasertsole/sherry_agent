@@ -408,6 +408,9 @@ jobs:
       - name: Detect unused exports/files (knip)
         run: pnpm exec knip --no-progress
 
+      - name: Check Mermaid syntax (advisory)
+        run: python3 ../scripts/checks/check_mermaid.py --format markdown
+
       - name: Check clean worktree
         if: always() && !cancelled()
         uses: ./.github/actions/check-clean-worktree

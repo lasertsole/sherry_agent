@@ -30,6 +30,7 @@
     {"cwd": "client", "cmd": "pnpm run dpdm"},
     {"cwd": "client", "cmd": "pnpm run typecheck"},
     {"cwd": "client", "cmd": "pnpm exec knip --no-progress"},
+    {"cwd": "client", "cmd": "python3 ../scripts/checks/check_mermaid.py --format markdown"},
     {"cwd": ".", "cmd": "cargo fmt --manifest-path client/src-tauri/Cargo.toml --all -- --check"},
     {"cwd": ".", "cmd": "cargo clippy --manifest-path client/src-tauri/Cargo.toml --all-targets -- -D warnings"}
   ]

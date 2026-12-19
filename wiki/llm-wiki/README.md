@@ -109,7 +109,9 @@ at least `wiki_lint_low_confidence_ratio` inferred), and the `god_nodes` top 10.
 The graph section is fail-open: a failed build reports `available: false`
 instead of breaking the original ten checks (L7). Lint also validates inline
 links, tag taxonomy, crossrefs (`crossref_issues`) and raw source provenance
-(`provenance_issues`) while keeping the original report shape.
+(`provenance_issues`) while keeping the original report shape. Mermaid syntax
+is validated separately by `scripts/checks/check_mermaid.py` using
+`mermaid.parse()` (no browser); `--strict` fails on parse errors.
 
 ## Tests
 

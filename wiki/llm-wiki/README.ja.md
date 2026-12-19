@@ -104,7 +104,9 @@ wiki グラフは code_intel / graph_rag と意図的に統合しません——
 fail-open で、構築失敗時は `available: false` を報告し、元の 10 チェックを壊し
 ません（L7）。lint は inline link、tag taxonomy、crossref（`crossref_issues`）、
 raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレポート形式は
-維持します。
+維持します。Mermaid 構文は `scripts/checks/check_mermaid.py` が
+`mermaid.parse()` で個別に検証します（ブラウザ不要）。`--strict` は解析エラーで
+失敗します。
 
 ## テスト
 

@@ -99,7 +99,9 @@ embed 不可用时 fail-open。`python -m skills.builtin.llm_wiki` 提供 `init`
 以及 `god_nodes` 前 10。图区块是 fail-open 的：构建失败时报告
 `available: false`，不会破坏原有十项检查（L7）。lint 还会校验 inline link、
 tag taxonomy、crossref（`crossref_issues`）与 raw 源 provenance
-（`provenance_issues`），同时保持原报告结构不变。
+（`provenance_issues`），同时保持原报告结构不变。Mermaid 语法由
+`scripts/checks/check_mermaid.py` 用 `mermaid.parse()` 单独校验（无需浏览器），
+`--strict` 在解析错误时失败。
 
 ## 测试
 

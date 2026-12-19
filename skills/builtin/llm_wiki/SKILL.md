@@ -207,6 +207,10 @@ GitHub renders them natively. Follow these rules:
   `(())` entry/terminal; `-->` sync, `-.->` async.
 
 `lint_wiki()` checks fence balance, node count, and unquoted slash labels.
+For real syntax validation, `scripts/checks/check_mermaid.py` parses every
+Mermaid block with `mermaid.parse()` through `client/scripts/check-mermaid.mjs`
+(JSDOM shim, no browser/puppeteer needed) — run it as an advisory gate, or
+add `--strict` to fail on parse errors. It checks syntax, not rendering.
 
 ## Resuming an Existing Wiki (CRITICAL — do this every session)
 

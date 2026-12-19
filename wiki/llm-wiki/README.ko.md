@@ -104,6 +104,8 @@ wiki 그래프는 code_intel / graph_rag와 의도적으로 합치지 않습니�
 `available: false`를 보고하고 기존 10개 검사를 깨지 않습니다(L7). lint는 또한
 inline link, tag taxonomy, crossref(`crossref_issues`), raw 출처
 provenance(`provenance_issues`)를 검사하면서 기존 보고서 형태는 유지합니다.
+Mermaid 구문은 `scripts/checks/check_mermaid.py`가 `mermaid.parse()`로 따로
+검사합니다(브라우저 불필요). `--strict`는 구문 오류 시 실패합니다.
 
 ## 테스트
 
