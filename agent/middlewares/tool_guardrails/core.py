@@ -736,6 +736,12 @@ class ToolGuardrails(AgentMiddleware):
                 sig = signature(tool_name, args_hash)
                 gs.signature_intercepts.setdefault(sig, max(1, count))
                 gs.signature_last_call.setdefault(sig, gs.turn_tool_calls)
+                logger.debug(
+                    "ToolGuardrails signature intercept set: turn={} sig={} intercept={}",
+                    gs.turn_tool_calls,
+                    sig,
+                    gs.signature_intercepts[sig],
+                )
             else:
                 # A signature block is narrower than a tool block (other
                 # argument variants stay available); every other BLOCK closes
@@ -751,6 +757,12 @@ class ToolGuardrails(AgentMiddleware):
                         res_key, max(1, count if pathology else fallback_count)
                     )
                     gs.result_last_call.setdefault(res_key, gs.turn_tool_calls)
+                    logger.debug(
+                        "ToolGuardrails result intercept set: turn={} key={} intercept={}",
+                        gs.turn_tool_calls,
+                        res_key,
+                        gs.result_intercepts[res_key],
+                    )
         return action
 
     @staticmethod
@@ -879,7 +891,14 @@ class ToolGuardrails(AgentMiddleware):
         result_content = str(result.content) if result.content else ""
         output_hash = self._result_hash(result_content) if not is_error else None
         if output_hash is not None:
-            gs.result_last_call[f"{tool_name}:{output_hash}"] = gs.turn_tool_calls
+            res_key = f"{tool_name}:{output_hash}"
+            gs.result_last_call[res_key] = gs.turn_tool_calls
+            logger.debug(
+                "ToolGuardrails result tick: turn={} key={} last_call={}",
+                gs.turn_tool_calls,
+                res_key,
+                gs.turn_tool_calls,
+            )
         result_hash = output_hash if is_idempotent else None
 
         if not is_error and self._clears_blocks_on_progress(request.tool):
@@ -1039,29 +1058,58 @@ class ToolGuardrails(AgentMiddleware):
             last = gs.signature_last_call.get(sig)
             if last is None or now - last <= STALE_INTERCEPT_DECAY_GAP:
                 continue
-            remaining = gs.signature_intercepts[sig] - 1
+            previous = gs.signature_intercepts[sig]
+            remaining = previous - 1
+            logger.debug(
+                "ToolGuardrails signature decay: turn={} sig={} last_call={} intercept={}->{}",
+                now,
+                sig,
+                last,
+                previous,
+                max(0, remaining),
+            )
             if remaining <= 0:
                 gs.signature_intercepts.pop(sig, None)
                 gs.blocked_signatures.discard(sig)
                 gs.signature_last_call.pop(sig, None)
+                logger.debug(
+                    "ToolGuardrails signature intercept released: turn={} sig={}", now, sig
+                )
             else:
                 gs.signature_intercepts[sig] = remaining
         for res_key in list(gs.result_intercepts):
             last = gs.result_last_call.get(res_key)
             if last is None or now - last <= STALE_INTERCEPT_DECAY_GAP:
                 continue
-            remaining = gs.result_intercepts[res_key] - 1
+            previous = gs.result_intercepts[res_key]
+            remaining = previous - 1
+            logger.debug(
+                "ToolGuardrails result decay: turn={} key={} last_call={} intercept={}->{}",
+                now,
+                res_key,
+                last,
+                previous,
+                max(0, remaining),
+            )
             if remaining <= 0:
                 gs.result_intercepts.pop(res_key, None)
                 gs.result_last_call.pop(res_key, None)
                 tool_name, _, result_hash = res_key.partition(":")
+                released_tool = False
                 if not any(key.startswith(f"{tool_name}:") for key in gs.result_intercepts):
                     gs.blocked_tools.discard(tool_name)
                     gs.result_repetition_streaks.pop(tool_name, None)
                     gs.last_result_hash_by_tool.pop(tool_name, None)
                     gs.result_repetition_warned.discard(tool_name)
+                    released_tool = True
                 if result_hash:
                     gs.no_progress_counts.pop(f"{tool_name}:{result_hash}", None)
+                logger.debug(
+                    "ToolGuardrails result intercept released: turn={} key={} tool_released={}",
+                    now,
+                    res_key,
+                    released_tool,
+                )
             else:
                 gs.result_intercepts[res_key] = remaining
 
@@ -1071,7 +1119,18 @@ class ToolGuardrails(AgentMiddleware):
         """Advance the turn-wide tool-call counter, decay stale targets, refresh last-call."""
         gs.turn_tool_calls += 1
         self._decay_stale_intercepts(gs)
-        gs.signature_last_call[signature(tool_name, args_digest)] = gs.turn_tool_calls
+        sig = signature(tool_name, args_digest)
+        gs.signature_last_call[sig] = gs.turn_tool_calls
+        logger.debug(
+            "ToolGuardrails call tick: turn={} tool={} signature={} last_call={} "
+            "signature_intercepts={} result_intercepts={}",
+            gs.turn_tool_calls,
+            tool_name,
+            sig,
+            gs.turn_tool_calls,
+            dict(gs.signature_intercepts),
+            dict(gs.result_intercepts),
+        )
 
     def _wrap_tool_call_precheck(
         self,
@@ -1106,6 +1165,15 @@ class ToolGuardrails(AgentMiddleware):
                 _record_guardrail_event(
                     session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
                 )
+                logger.debug(
+                    "ToolGuardrails blocked signature retry: turn={} tool={} sig={} "
+                    "intercept={} last_call={}",
+                    gs.turn_tool_calls,
+                    tool_name,
+                    blocked_sig,
+                    gs.signature_intercepts.get(blocked_sig),
+                    gs.signature_last_call.get(blocked_sig),
+                )
                 return ToolMessage(
                     content=NO_PROGRESS_BLOCK_MESSAGE,
                     tool_call_id=request.tool_call.get("id", ""),
@@ -1126,6 +1194,14 @@ class ToolGuardrails(AgentMiddleware):
             gs.blocked_tool_repeats[tool_name] = repeats
             _record_guardrail_event(
                 session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
+            )
+            logger.debug(
+                "ToolGuardrails blocked tool retry: turn={} tool={} repeats={} "
+                "result_intercepts={}",
+                gs.turn_tool_calls,
+                tool_name,
+                repeats,
+                dict(gs.result_intercepts),
             )
             return ToolMessage(
                 content=NO_PROGRESS_BLOCK_MESSAGE,
