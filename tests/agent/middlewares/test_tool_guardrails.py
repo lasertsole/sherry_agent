@@ -957,6 +957,34 @@ def test_repeated_calls_to_a_blocked_tool_halt_the_turn():
     assert gs.halt_decision == HALT
 
 
+def test_repeated_calls_to_a_blocked_signature_halt_the_turn():
+    """A blocked SIGNATURE must escalate like a blocked tool (measured: 116
+    ignored blocks of one terminal signature burned the iteration budget)."""
+    mw = make_mw(blocked_tool_halt_after=3)
+    sess = "sess-blocked-sig-halt"
+    mw._before_agent_impl({"session_id": sess})
+    gs = mw._get_state(sess)
+    sig = mod.signature("terminal", mod.args_hash({"commands": "ls testdata/config"}))
+    gs.blocked_signatures.add(sig)
+
+    out1 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c1")
+    assert "repeated identical call" in str(out1.content)
+    assert "(1 occurrences, limit: 3)" in str(out1.content)
+    assert gs.halt_decision is None
+
+    # A different argument variant still passes precheck (only the blocked
+    # signature is refused); it must not be affected by the repeat counter.
+    assert precheck(mw, sess, "terminal", {"commands": "pwd"}, "c4") is None
+
+    out2 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c2")
+    assert "repeated identical call" in str(out2.content)
+    assert gs.halt_decision is None
+
+    out3 = precheck(mw, sess, "terminal", {"commands": "ls testdata/config"}, "c3")
+    assert "halted" in str(out3.content).lower()
+    assert gs.halt_decision == HALT
+
+
 def test_the_halt_threshold_comes_from_config():
     mw = make_mw(blocked_tool_halt_after=1)
     sess = "sess-blocked-halt-1"

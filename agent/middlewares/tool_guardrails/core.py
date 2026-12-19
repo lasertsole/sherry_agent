@@ -1007,12 +1007,42 @@ class ToolGuardrails(AgentMiddleware):
 
         if gs.blocked_signatures:
             args_digest = args_hash(request.tool_call.get("args", {}) or {})
-            if signature(tool_name, args_digest) in gs.blocked_signatures:
+            blocked_sig = signature(tool_name, args_digest)
+            if blocked_sig in gs.blocked_signatures:
+                # A model that ignores a signature block keeps emitting the
+                # same call: each retry is a full model round-trip and the
+                # guardrail must escalate to HALT just like blocked_tools
+                # (measured: 116 identical blocked terminal calls, 0 edits,
+                # iteration budget exhausted).
+                repeat_key = f"signature:{blocked_sig}"
+                repeats = gs.blocked_tool_repeats.get(repeat_key, 0) + 1
+                gs.blocked_tool_repeats[repeat_key] = repeats
+                if repeats >= self.config.blocked_tool_halt_after:
+                    gs.halt_decision = GuardrailAction.HALT
+                    _record_guardrail_event(
+                        session_id,
+                        GuardrailAction.HALT,
+                        tool_name,
+                        "repeated calls to a blocked signature",
+                    )
+                    return ToolMessage(
+                        content=self._halt_message(
+                            tool_name, "repeated calls to a blocked signature"
+                        ),
+                        tool_call_id=request.tool_call.get("id", ""),
+                        name=tool_name,
+                        status="error",
+                    )
                 _record_guardrail_event(
                     session_id, GuardrailAction.BLOCK, tool_name, "repetition_block"
                 )
                 return ToolMessage(
-                    content=self._block_message(tool_name, "repeated identical call", 0, 0),
+                    content=self._block_message(
+                        tool_name,
+                        "repeated identical call",
+                        repeats,
+                        self.config.blocked_tool_halt_after,
+                    ),
                     tool_call_id=request.tool_call.get("id", ""),
                     name=tool_name,
                     status="error",
