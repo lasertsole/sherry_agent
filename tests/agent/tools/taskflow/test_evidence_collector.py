@@ -518,6 +518,39 @@ class TestVerifyStepEvidence:
         assert result["success_steps"] == []
 
     @pytest.mark.asyncio
+    async def test_missing_child_tool_trajectory_is_unverifiable_not_contradicted(
+        self, monkeypatch
+    ):
+        handoff = {
+            "success_steps": [
+                "modified src/app.py",
+                "ran pytest -q",
+                "fetched https://example.com/spec from the web",
+            ]
+        }
+
+        result = await self._verify(
+            monkeypatch,
+            handoff=handoff,
+            allowed=["src/"],
+            dirty={"src/app.py"},
+            calls=[],
+        )
+
+        check_1 = result["checks"]["1_evidence_match"]
+        by_claim = {item["claim"]: item for item in check_1}
+        assert by_claim["file src/app.py"]["status"] == "ok"
+        assert any(
+            claim.startswith("verify ") and item["status"] == "unverifiable"
+            for claim, item in by_claim.items()
+        )
+        assert any(
+            claim.startswith("source ") and item["status"] == "unverifiable"
+            for claim, item in by_claim.items()
+        )
+        assert result["hard_failures"] == []
+
+    @pytest.mark.asyncio
     async def test_unverifiable_failed_branch_is_not_a_hard_failure(self, monkeypatch):
         handoff = {"failed_branches": [{"branch": "tried pytest", "failure_reason": "no runner"}]}
 

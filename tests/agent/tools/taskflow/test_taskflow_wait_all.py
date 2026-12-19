@@ -412,3 +412,38 @@ async def test_missed_notification_still_returns_on_the_fallback_poll(
     assert "Error" not in out
     assert "settled=True" in out
     assert time.monotonic() - started_at < 1.0
+
+
+@pytest.mark.asyncio
+async def test_pending_delivery_keeps_run_unsettled(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Execution terminal + delivery pending means auto-resume has not run yet."""
+    from types import SimpleNamespace
+
+    runs = {"c1": _Run("c1", live=False)}
+    runs["c1"].delivery = SimpleNamespace(status=SimpleNamespace(value="pending"))
+    _patch_registry(monkeypatch, runs)
+    await _seed([_step("step-1", StepStatus.DISPATCHED, child="c1")])
+
+    out = await _wait(timeout_seconds=0.03)
+
+    assert "timeout" in out.lower()
+    assert "settled=False" in out
+
+
+def test_format_report_points_out_auto_resumed_steps() -> None:
+    report = [("step-1", "c1", True)]
+    steps = [{"step_id": "step-1", "status": "done", "task": "x", "depends_on": []}]
+    out = wait_mod._format_report(FLOW, report, timed_out=False, steps=steps)
+    assert "step_status=done" in out
+    assert "already advanced" in out
+    assert "call taskflow(action='resume')" not in out.lower()
+
+
+def test_format_report_keeps_manual_resume_prompt_for_dispatched_steps() -> None:
+    report = [("step-1", "c1", True)]
+    steps = [{"step_id": "step-1", "status": "dispatched", "task": "x", "depends_on": []}]
+    out = wait_mod._format_report(FLOW, report, timed_out=False, steps=steps)
+    assert "step_status=dispatched" in out
+    assert "call taskflow(action='resume')" in out.lower()

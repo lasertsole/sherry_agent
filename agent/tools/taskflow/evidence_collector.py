@@ -482,6 +482,15 @@ def _verify_success_path_claims(
             found = _path_matches(path, actual_dirty)
             results.append({"claim": f"file {path}", "status": "ok" if found else "contradiction"})
         for verification in extract_verification_claims([claim]):
+            if not tool_calls:
+                results.append(
+                    {
+                        "claim": f"verify {verification}",
+                        "status": "unverifiable",
+                        "note": "no tool-call evidence available for this session",
+                    }
+                )
+                continue
             found = any(
                 keyword in _stringify(call.get("args")).lower()
                 for call in tool_calls
@@ -494,6 +503,15 @@ def _verify_success_path_claims(
                 }
             )
         for source in extract_source_claims([claim]):
+            if not tool_calls:
+                results.append(
+                    {
+                        "claim": f"source {source}",
+                        "status": "unverifiable",
+                        "note": "no tool-call evidence available for this session",
+                    }
+                )
+                continue
             found = any(
                 source.lower() in _stringify(call.get("args")).lower()
                 for call in tool_calls

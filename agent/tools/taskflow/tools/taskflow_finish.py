@@ -697,7 +697,8 @@ async def taskflow_finish(
         ]
         return await _reject(
             f"Error: Cannot finish: {len(failed)} step(s) unresolved: {details}. "
-            "Resume, retry or cancel them, or cancel the flow.",
+            "Resume a failed step with a corrected result (or replan/update_steps to "
+            "reopen it), or cancel the flow.",
             gate="unresolved_steps",
         )
     if blocked:

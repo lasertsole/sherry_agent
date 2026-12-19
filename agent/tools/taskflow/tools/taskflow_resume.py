@@ -94,7 +94,7 @@ async def _verification_for_step(step: dict) -> dict | None:
     if not child_key:
         return None
     try:
-        from config.path import resolve_default_project_dir
+        from runtime.session.project_dir import resolve_project_dir
 
         from ..evidence_collector import verify_step_evidence
 
@@ -105,7 +105,7 @@ async def _verification_for_step(step: dict) -> dict | None:
             step.get("expected_evidence_chain"),
             step.get("allowed_paths"),
             child_key,
-            resolve_default_project_dir(),
+            resolve_project_dir(child_key, getattr(run, "spawned_cwd", None) if run else None),
         )
     except Exception:
         logger.debug("TaskFlow self-eval verification unavailable", exc_info=True)
@@ -418,15 +418,6 @@ async def taskflow_resume(
             f"result_hash={result_hash_value}, results={len(results)}"
         )
 
-    result_record = {
-        "child_session_key": child_session_key,
-        "result": result,
-        "result_hash": result_hash_value,
-        "injected_at": time.time(),
-    }
-    results.append(result_record)
-    state["results"] = results
-
     # DAG bookkeeping: a retried failure keeps the step dispatched on its
     # replacement child; any other result marks the step done and may unlock
     # blocked dependents. The auto-dispatch wave (below) then starts the
@@ -460,6 +451,42 @@ async def taskflow_resume(
         step = next((s for s in steps if s.get("child_session_key") == child_session_key), None)
     resolved_step_id = step.get("step_id") if step is not None else None
     step_id = str(resolved_step_id) if resolved_step_id is not None else None
+    pre_status = str(step.get("status") or "") if step is not None else ""
+    if step is not None and (
+        pre_status == StepStatus.CANCELLED.value
+        or (
+            pre_status == StepStatus.DONE.value
+            and not supplied_result
+            and structured_result is None
+        )
+    ):
+        # Closed/terminal step: a late empty delivery must not append another
+        # result record or re-run a judge over already-closed work. An
+        # explicit, different caller-supplied result keeps the legacy behavior.
+        return (
+            f"TaskFlow resume skipped (step already {pre_status}): flow_id={flow_id}, "
+            f"step_id={step_id}, result_hash={result_hash_value}"
+        )
+    if (
+        step is not None
+        and pre_status == StepStatus.FAILED.value
+        and declared_outcome == StepOutcome.FAILURE.value
+        and not supplied_result
+        and not force_result
+    ):
+        return (
+            f"TaskFlow resume skipped (step already failed): flow_id={flow_id}, "
+            f"step_id={step_id}, result_hash={result_hash_value}"
+        )
+
+    result_record = {
+        "child_session_key": child_session_key,
+        "result": result,
+        "result_hash": result_hash_value,
+        "injected_at": time.time(),
+    }
+    results.append(result_record)
+    state["results"] = results
 
     # ── Tier 1: structural gate (expectation -> actual pairing) ──────────────
     # Nothing here calls a model: a schema-less step skips it entirely, keeping
@@ -558,21 +585,28 @@ async def taskflow_resume(
 
         if schema_validated is False:
             # Tier 1 failed with no retry left: the expectation was not met.
-            # No judge call — the structure is already known to be wrong.
-            set_step_status(
-                step,
-                StepStatus.FAILED,
-                fail_reason=f"response_schema not satisfied: {schema_error}",
-            )
-            outcome_text = f"\n  outcome: failed (schema, no retry left: {schema_error})"
+            # No judge call — the structure is already known to be wrong. A
+            # repeated failed resume keeps the first fail_reason.
+            if pre_status == StepStatus.FAILED.value:
+                outcome_text = f"\n  outcome: failed (still; schema invalid: {schema_error})"
+            else:
+                set_step_status(
+                    step,
+                    StepStatus.FAILED,
+                    fail_reason=f"response_schema not satisfied: {schema_error}",
+                )
+                outcome_text = f"\n  outcome: failed (schema, no retry left: {schema_error})"
         elif declared_outcome == StepOutcome.FAILURE.value:
             # The caller reported a definitive failure: it outranks the gates.
-            set_step_status(
-                step,
-                StepStatus.FAILED,
-                fail_reason=f"step_outcome=failure: {(result or '')[:200]}",
-            )
-            outcome_text = "\n  outcome: failed (declared by the caller)"
+            if pre_status == StepStatus.FAILED.value:
+                outcome_text = "\n  outcome: failed (still; existing fail_reason preserved)"
+            else:
+                set_step_status(
+                    step,
+                    StepStatus.FAILED,
+                    fail_reason=f"step_outcome=failure: {(result or '')[:200]}",
+                )
+                outcome_text = "\n  outcome: failed (declared by the caller)"
         elif declared_outcome == StepOutcome.BLOCKED.value:
             # The run did work but completion was never proven (budget/time
             # exhausted). Keep the partial result readable and the dependents

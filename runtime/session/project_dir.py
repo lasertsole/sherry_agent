@@ -41,6 +41,7 @@ __all__ = [
     "PROJECT_DIR_NOTICE_ORIGIN",
     "announced_project_dir",
     "current_project_dir",
+    "resolve_project_dir",
     "maybe_create_sherry_dir",
     "project_dir_notice_text",
     "project_dir_source",
@@ -162,6 +163,24 @@ def current_project_dir(session_id: str | None) -> Path:
     whether that default was an explicit choice or a fallback.
     """
     return read_project_dir(session_id) or resolve_default_project_dir()
+
+
+def resolve_project_dir(
+    session_id: str | None,
+    fallback: str | Path | None = None,
+) -> Path:
+    """Resolve a session's project root with an explicit fallback before default.
+
+    CompletionJudge and TaskFlow step verification run outside a tool call and
+    must use the child/session binding (or the child's recorded ``spawned_cwd``)
+    instead of silently falling back to the process repository root.
+    """
+    bound = read_project_dir(session_id)
+    if bound is not None:
+        return bound
+    if fallback is not None and str(fallback).strip():
+        return Path(fallback)
+    return resolve_default_project_dir()
 
 
 def project_dir_source(session_id: str | None) -> ProjectDirSource:

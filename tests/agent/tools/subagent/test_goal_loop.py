@@ -397,3 +397,59 @@ async def test_a_missing_handoff_block_completes_with_none(monkeypatch: pytest.M
     captured = await _run_goal(monkeypatch, _make_run(), child, goal_max_turns=1)
 
     assert captured[0][3] is None
+
+
+@pytest.mark.asyncio
+async def test_verification_uses_the_child_s_bound_project_root(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    """CompletionJudge fact checks must not scan the sherry checkout root."""
+    from agent.tools.taskflow import evidence_collector
+    from runtime.session import project_dir as project_dir_mod
+
+    run = _make_run()
+    child_root = tmp_path / "child-workspace"
+    child_root.mkdir()
+    captured: dict[str, object] = {}
+
+    def _read_project_dir(session_id: str | None):
+        return child_root if session_id == run.child_session_key else None
+
+    async def _fake_verify(handoff, chain, allowed, child_key, root):
+        captured["child_key"] = child_key
+        captured["root"] = root
+        return {"hard_failures": []}
+
+    monkeypatch.setattr(project_dir_mod, "read_project_dir", _read_project_dir)
+    monkeypatch.setattr(evidence_collector, "verify_step_evidence", _fake_verify)
+
+    result = await spawn_lifecycle._verification_for_run(run, {"success_steps": []}, None, None)
+
+    assert result == {"hard_failures": []}
+    assert captured["child_key"] == run.child_session_key
+    assert captured["root"] == child_root
+
+
+@pytest.mark.asyncio
+async def test_verification_falls_back_to_spawned_cwd_before_process_default(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+):
+    from agent.tools.taskflow import evidence_collector
+    from runtime.session import project_dir as project_dir_mod
+
+    run = _make_run()
+    spawned = tmp_path / "spawned"
+    spawned.mkdir()
+    run = run.model_copy(update={"spawned_cwd": str(spawned)})
+    captured: dict[str, object] = {}
+
+    async def _fake_verify(handoff, chain, allowed, child_key, root):
+        captured["root"] = root
+        return {}
+
+    monkeypatch.setattr(project_dir_mod, "read_project_dir", lambda _sid: None)
+    monkeypatch.setattr(evidence_collector, "verify_step_evidence", _fake_verify)
+
+    await spawn_lifecycle._verification_for_run(run, None, None, None)
+
+    assert captured["root"] == spawned

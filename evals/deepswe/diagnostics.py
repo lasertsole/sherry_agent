@@ -37,10 +37,18 @@ def _descendant_records(main_session_id: str) -> list[Any]:
 
 
 def _search_counts(calls: list[dict[str, Any]]) -> tuple[int, int, int]:
-    """``(rg_segments, grep_segments, pipe_grep_segments)`` from terminal args."""
+    """``(rg_segments, grep_segments, pipe_grep_segments)`` from executed terminal args.
+
+    Middleware-refused calls (the grep gate returns an error ToolMessage before
+    execution) are still observed by SafeToolNode with ``error=True``; counting
+    them as grep segments double-counts the gate's ``grep_blocks`` metric and
+    reports grep usage that never ran.
+    """
     rg = grep = pipe = 0
     for call in calls:
         if str(call.get("tool_name") or "") != "terminal":
+            continue
+        if call.get("error"):
             continue
         args = call.get("args") or {}
         raw = args.get("commands") or args.get("command") or ""

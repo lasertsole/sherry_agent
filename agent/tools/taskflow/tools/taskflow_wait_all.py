@@ -77,18 +77,29 @@ def _ensure_registry() -> bool:
 
 
 def _settled(child_session_key: str) -> bool:
-    """True when the child run is absent (unknown) or no longer live.
+    """True when the child run is absent (unknown), ended, and delivered.
 
     ``None`` is explicitly settled: an unknown/cleaned-up run must never be
     treated as live (which would hang the wait), and its absence is never
-    dereferenced.
+    dereferenced. A run whose execution is terminal but whose completion
+    delivery is still PENDING/IN_PROGRESS is NOT settled: delivery owns the
+    TaskFlow auto-resume, so returning early would race the parent's manual
+    resume against it.
     """
     if get_run_by_child_session_key is None or is_live_unended_run is None:
         raise RuntimeError("subagent registry unavailable")
     run = get_run_by_child_session_key(child_session_key)
     if run is None:
         return True
-    return not is_live_unended_run(run)
+    if is_live_unended_run(run):
+        return False
+    delivery = getattr(run, "delivery", None)
+    status = getattr(delivery, "status", None)
+    if status is not None:
+        value = str(getattr(status, "value", status) or "")
+        if value in ("pending", "in_progress"):
+            return False
+    return True
 
 
 def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -> str:
@@ -189,10 +200,12 @@ def _format_report(
     report: list[tuple[str, str, bool]],
     *,
     timed_out: bool,
+    steps: list[dict] | None = None,
 ) -> str:
     """Render the per-step settled report (full when done, partial on timeout)."""
     settled_count = sum(1 for _, _, settled in report if settled)
     total = len(report)
+    by_id = {str(step.get("step_id")): step for step in (steps or []) if isinstance(step, dict)}
     lines = [f"TaskFlow wait_all: flow_id={flow_id}"]
     if timed_out:
         lines.append(
@@ -201,16 +214,38 @@ def _format_report(
         )
     else:
         lines.append(f"TaskFlow wait_all complete: all {total} dispatched step(s) settled")
+    still_dispatched: list[str] = []
     for step_id, child_key, settled in report:
         key = child_key or "<none>"
-        lines.append(f"  - step_id={step_id}, child_session_key={key}, settled={settled}")
+        step = by_id.get(str(step_id))
+        status = step_status(step) if step is not None else ""
+        detail = ""
+        if step is not None:
+            reason = step.get("fail_reason") or step.get("block_reason") or ""
+            if reason:
+                detail = f", reason={str(reason)[:160]}"
+        status_text = f", step_status={status}" if status else ""
+        lines.append(
+            f"  - step_id={step_id}, child_session_key={key}, settled={settled}"
+            f"{status_text}{detail}"
+        )
+        if status == StepStatus.DISPATCHED.value:
+            still_dispatched.append(str(step_id))
     if timed_out:
         lines.append(
             "Partial report only: call taskflow(action='resume') for the settled children, "
             "then taskflow(action='wait_all') again for the rest."
         )
+    elif still_dispatched:
+        lines.append(
+            "Auto-resume did not advance step(s) "
+            f"{still_dispatched}; call taskflow(action='resume') for each child to inject its result."
+        )
     else:
-        lines.append("Call taskflow(action='resume') for each child to inject its result.")
+        lines.append(
+            "Delivery auto-resume already advanced the settled step(s); inspect step_status "
+            "and continue with the next action."
+        )
     return "\n".join(lines)
 
 
@@ -380,11 +415,15 @@ async def taskflow_wait_all(
                 # string, never a raised exception at the tool boundary.
                 return f"Error: subagent registry lookup failed: {exc}"
             if all(settled for _, _, settled in report):
-                base = _format_report(flow_id, report, timed_out=False)
+                latest = await store_sqlite.get_flow(flow_id, session_id)
+                latest_steps = list(((latest or {}).get("state") or {}).get("steps") or [])
+                base = _format_report(flow_id, report, timed_out=False, steps=latest_steps)
                 return base + await _retry_settled_steps(flow_id, report, session_id)
             remaining = max(0.0, deadline - time.monotonic())
             if remaining <= 0:
-                return _format_report(flow_id, report, timed_out=True)
+                latest = await store_sqlite.get_flow(flow_id, session_id)
+                latest_steps = list(((latest or {}).get("state") or {}).get("steps") or [])
+                return _format_report(flow_id, report, timed_out=True, steps=latest_steps)
             # Event first, fallback poll second: the caller's interval bounds
             # how long a MISSED notification can delay the return.
             wait_seconds = min(interval, remaining)

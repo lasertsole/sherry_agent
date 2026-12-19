@@ -755,16 +755,15 @@ async def _verification_for_run(
     if not COMPLETION_JUDGE["fact_check"]:
         return None
     try:
-        from config.path import resolve_default_project_dir
-
         from agent.tools.taskflow.evidence_collector import verify_step_evidence
+        from runtime.session.project_dir import resolve_project_dir
 
         return await verify_step_evidence(
             handoff,
             chain,
             allowed,
             run.child_session_key,
-            resolve_default_project_dir(),
+            resolve_project_dir(run.child_session_key, run.spawned_cwd),
         )
     except Exception:
         logger.debug(

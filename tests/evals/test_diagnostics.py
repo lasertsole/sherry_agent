@@ -146,3 +146,32 @@ def test_summary_rolls_up_counts() -> None:
     assert summary["grep_segments"] == 3
     assert summary["gate_failures"] == {"unresolved_steps": 3}
     assert summary["tasks_with_limits"] == 1
+
+
+def test_blocked_terminal_calls_do_not_count_as_grep_segments(monkeypatch, ledgers) -> None:
+    tools, events = ledgers
+    tools.record("main", "terminal", {"commands": ["grep -rn x ."]}, {}, True, 1.0)
+    tools.record("main", "terminal", {"commands": ["pytest -q | grep FAILED"]}, {}, True, 1.0)
+    tools.record("main", "terminal", {"commands": ["rg -n x ."]}, {}, False, 1.0)
+    events.record(
+        "main",
+        "interception",
+        {"kind": "grep_blocked", "matched_pattern": "grep_detect", "command_snippet": "grep x"},
+    )
+    monkeypatch.setattr(diagnostics, "current_tools", lambda: tools)
+    monkeypatch.setattr(diagnostics, "current_events", lambda: events)
+    monkeypatch.setattr(diagnostics, "_descendant_records", lambda _sid: [])
+
+    block = diagnostics.analyze(
+        "main",
+        cache_health={"available": True},
+        exploration_result=None,
+        extraction=None,
+        orchestration_gate=None,
+    )
+
+    assert block["search"]["rg_segments"] == 1
+    assert block["search"]["grep_segments"] == 0
+    assert block["search"]["pipe_grep_segments"] == 0
+    assert block["search"]["grep_blocks"] == 1
+    assert block["search"]["rg_share"] == 1.0

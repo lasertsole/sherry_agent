@@ -385,3 +385,68 @@ async def test_a_declared_failure_skips_schema_validation(isolated_db, run_regis
     assert results and results[0]["result"] == ""
     assert results[0].get("schema_validated") is None
     assert await _step_status("flow-src-schema-failure") == "failed"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_schema_step_recovers_with_a_valid_resume(isolated_db):
+    schema = {
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+        "additionalProperties": False,
+    }
+    key = _run_key("recover")
+    await _seed_flow("flow-recover", key, response_schema=schema)
+    flow = await store_sqlite.get_flow("flow-recover", _SESSION)
+    assert flow is not None
+    state = dict(flow["state"])
+    state["steps"][0]["status"] = "failed"
+    state["steps"][0]["fail_reason"] = "response_schema not satisfied: old error"
+    await store_sqlite.update_flow(
+        "flow-recover", flow["expected_revision"], session_id=_SESSION, state=state
+    )
+
+    out = await tool_coroutine(taskflow_resume)(
+        session_id=_SESSION,
+        flow_id="flow-recover",
+        child_session_key=key,
+        structured_result={"status": "ok"},
+    )
+
+    assert "Error" not in out, out
+    assert await _step_status("flow-recover") == "done"
+    results = await _results("flow-recover")
+    assert results and results[-1]["schema_validated"] is True
+
+
+@pytest.mark.asyncio
+async def test_a_repeated_invalid_resume_preserves_the_failed_reason(isolated_db):
+    schema = {
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+        "additionalProperties": False,
+    }
+    key = _run_key("preserve-reason")
+    await _seed_flow("flow-preserve", key, response_schema=schema)
+    flow = await store_sqlite.get_flow("flow-preserve", _SESSION)
+    assert flow is not None
+    state = dict(flow["state"])
+    state["steps"][0]["status"] = "failed"
+    state["steps"][0]["fail_reason"] = "original failure"
+    await store_sqlite.update_flow(
+        "flow-preserve", flow["expected_revision"], session_id=_SESSION, state=state
+    )
+
+    await tool_coroutine(taskflow_resume)(
+        session_id=_SESSION,
+        flow_id="flow-preserve",
+        child_session_key=key,
+        result="not json",
+        step_outcome="success",
+    )
+
+    flow = await store_sqlite.get_flow("flow-preserve", _SESSION)
+    assert flow is not None
+    assert flow["state"]["steps"][0]["status"] == "failed"
+    assert flow["state"]["steps"][0]["fail_reason"] == "original failure"
