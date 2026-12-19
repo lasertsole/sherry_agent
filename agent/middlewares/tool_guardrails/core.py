@@ -134,6 +134,10 @@ class _TurnGuardrailState:
     #: ``"<tool>:<output_hash>"``. Decayed globally once stale for >10 calls.
     signature_intercepts: dict[str, int] = field(default_factory=dict)
     result_intercepts: dict[str, int] = field(default_factory=dict)
+    #: Recent successful source-edit signatures that actually cleared stale
+    #: guardrail blocks. Kept across clears so repeating the same edit (or an
+    #: A<->B edit cycle) cannot wipe the repetition history on every call.
+    edit_signatures: list[str] = field(default_factory=list)
     last_pathology: tuple[str, int, int] | None = None
     recovery_mode: bool = False
     recovery_violation_count: int = 0
@@ -911,7 +915,27 @@ class ToolGuardrails(AgentMiddleware):
         if not is_error and self._clears_blocks_on_progress(request.tool):
             # Real progress (a successful source edit) makes the old probes
             # stale; release the blocks so the agent can verify the new edit.
-            self._clear_block_accumulators(gs)
+            # Do NOT clear on a repeated edit signature: an identical patch
+            # (or an A<->B edit cycle) would otherwise wipe the repetition
+            # history on every success and loop until the iteration budget.
+            edit_sig = signature(tool_name, args_digest)
+            repeated_edit = edit_sig in gs.edit_signatures
+            if not repeated_edit:
+                self._clear_block_accumulators(gs)
+                gs.edit_signatures.append(edit_sig)
+                if len(gs.edit_signatures) > 32:
+                    del gs.edit_signatures[:-32]
+                logger.debug(
+                    "ToolGuardrails source edit cleared stale blocks: turn={} sig={}",
+                    gs.turn_tool_calls,
+                    edit_sig,
+                )
+            else:
+                logger.debug(
+                    "ToolGuardrails repeated source edit kept guard history: turn={} sig={}",
+                    gs.turn_tool_calls,
+                    edit_sig,
+                )
 
         is_stagnant = False
         if output_hash is not None:

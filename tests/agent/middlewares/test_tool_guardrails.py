@@ -1149,6 +1149,67 @@ def test_ping_pong_detects_non_idempotent_three_command_cycle():
         )
 
     assert any("ping-pong loop" in str(r.content) for r in results)
+    assert any(r.status == "error" for r in results)
+    assert results[-1].status == "error"
+    assert mw._get_state(sess).last_pathology == ("ping_pong", 6, 6)
+
+
+def test_repeated_identical_patch_file_cannot_bypass_guardrails():
+    """A successful patch_file loop must not clear the repetition history forever."""
+    mw = make_mw(result_repetition_warn_after=3, result_repetition_block_after=6)
+    ses = "sess-patch-repeat"
+    patcher = SimpleNamespace(
+        metadata={
+            "idempotent": False,
+            "side_effect_scope": "workspace",
+            "clears_guardrail_blocks": True,
+        }
+    )
+    args = {"file_path": "m.go", "old_string": "a", "new_string": "b"}
+    results = [
+        wrap_call(
+            mw,
+            ses,
+            "patch_file",
+            args,
+            '{"success": true, "path": "/m.go", "diff": "same"}',
+            f"p{index}",
+            tool=patcher,
+        )
+        for index in range(6)
+    ]
+
+    assert results[0].status == "success"
     assert results[-1].status == "error"
     assert results[-1].content == mod.NO_PROGRESS_BLOCK_MESSAGE
-    assert mw._get_state(sess).last_pathology == ("ping_pong", 6, 6)
+
+
+def test_alternating_patch_file_cycle_cannot_bypass_ping_pong():
+    """A<->B successful edits must accumulate instead of clearing every time."""
+    mw = make_mw(ping_pong_warn_after=4, ping_pong_block_after=6)
+    ses = "sess-patch-cycle"
+    patcher = SimpleNamespace(
+        metadata={
+            "idempotent": False,
+            "side_effect_scope": "workspace",
+            "clears_guardrail_blocks": True,
+        }
+    )
+    variants = [
+        (
+            {"file_path": "m.go", "old_string": "a", "new_string": "b"},
+            '{"success": true, "path": "/m.go", "diff": "add"}',
+        ),
+        (
+            {"file_path": "m.go", "old_string": "b", "new_string": "a"},
+            '{"success": true, "path": "/m.go", "diff": "remove"}',
+        ),
+    ]
+    results = []
+    for index in range(12):
+        args, content = variants[index % 2]
+        results.append(wrap_call(mw, ses, "patch_file", args, content, f"c{index}", tool=patcher))
+
+    assert any("ping-pong loop" in str(r.content) for r in results)
+    assert any(r.status == "error" for r in results)
+    assert results[-1].status == "error"
