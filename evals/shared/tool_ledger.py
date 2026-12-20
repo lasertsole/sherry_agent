@@ -12,6 +12,7 @@ tool call (SafeToolNode also wraps the hook fail-open).
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any
@@ -22,11 +23,41 @@ from runtime import hooks
 #: the tool name and terminal command text.
 _MAX_ARG_CHARS = 500
 
+#: File headers inside a Codex-style multi-file patch document.  The patch body
+#: is clipped by _compact_args, so the header paths are extracted BEFORE the
+#: clip; otherwise a patch whose second file header sits past 500 chars would
+#: look single-file.
+_PATCH_PATH_LINE_RE = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to):\s*(.+?)\s*$",
+    re.MULTILINE,
+)
+_MAX_PATCH_PATHS = 100
+
+
+def extract_patch_paths(text: str) -> list[str]:
+    """Distinct file paths named by a patch document's operation headers."""
+    paths: list[str] = []
+    seen: set[str] = set()
+    for match in _PATCH_PATH_LINE_RE.finditer(text or ""):
+        path = match.group(1).strip().replace("\\", "/")
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        paths.append(path)
+        if len(paths) >= _MAX_PATCH_PATHS:
+            break
+    return paths
+
 
 def _compact_args(args: dict[str, Any]) -> dict[str, Any]:
     compact: dict[str, Any] = {}
     for key, value in args.items():
-        if isinstance(value, str) and len(value) > _MAX_ARG_CHARS:
+        if isinstance(value, str) and key == "patch":
+            compact[str(key)] = value[:_MAX_ARG_CHARS]
+            paths = extract_patch_paths(value)
+            if paths:
+                compact["patch_file_paths"] = paths
+        elif isinstance(value, str) and len(value) > _MAX_ARG_CHARS:
             compact[str(key)] = value[:_MAX_ARG_CHARS]
         elif isinstance(value, (str, int, float, bool)) or value is None:
             compact[str(key)] = value
@@ -173,4 +204,4 @@ def current() -> ToolCallLedger | None:
     return _ACTIVE
 
 
-__all__ = ["ToolCallLedger", "current", "install", "uninstall"]
+__all__ = ["ToolCallLedger", "current", "extract_patch_paths", "install", "uninstall"]

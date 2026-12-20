@@ -45,20 +45,35 @@ def test_batch_analysis_without_batches_is_empty_not_zero_division() -> None:
     assert analysis["max_batch_size"] == 0
 
 
-def test_patch_analysis_counts_only_patch_file_calls_with_patch_args() -> None:
+_MULTI_FILE_PATCH = (
+    "*** Begin Patch\n"
+    "*** Update File: a.py\n@@\n-a\n+b\n"
+    "*** Update File: b.py\n@@\n-c\n+d\n"
+    "*** End Patch"
+)
+
+
+def test_patch_analysis_counts_only_actual_multi_file_patch_calls() -> None:
     calls = [
         _call("patch_file", {"file_path": "a.py"}),
-        _call("patch_file", {"patch": "*** Begin Patch\n*** Update File: a.py"}),
+        _call(
+            "patch_file",
+            {"patch": "*** Begin Patch\n*** Update File: a.py\n@@\n-a\n+b\n*** End Patch"},
+        ),
+        _call("patch_file", {"patch": _MULTI_FILE_PATCH}),
         _call("patch_file", {"patch": ""}),
         _call("read_file", {"file_path": "a.py"}),
     ]
 
     analysis = tool_batching._patch_analysis(calls)
 
-    assert analysis["patch_file_calls"] == 3
+    assert analysis["patch_file_calls"] == 4
+    assert analysis["patch_mode_calls"] == 2
     assert analysis["multi_file_patch_calls"] == 1
-    assert analysis["single_file_patch_calls"] == 2
-    assert analysis["multi_file_patch_rate"] == pytest.approx(0.3333)
+    assert analysis["single_file_patch_calls"] == 3
+    assert analysis["str_replace_calls"] == 2
+    assert analysis["multi_file_patch_rate"] == pytest.approx(0.25)
+    assert analysis["multi_file_patch_mode_rate"] == pytest.approx(0.5)
 
 
 def test_patch_analysis_without_patch_calls_is_empty() -> None:
@@ -72,7 +87,7 @@ def test_patch_analysis_without_patch_calls_is_empty() -> None:
 def test_analyze_calls_combines_both_metrics() -> None:
     result = tool_batching.analyze_calls(
         [_batch(2, ["read_file", "patch_file"])],
-        [_call("patch_file", {"patch": "*** Begin Patch"})],
+        [_call("patch_file", {"patch": _MULTI_FILE_PATCH})],
     )
 
     assert result["batching"]["tool_calls"] == 2
@@ -85,7 +100,7 @@ def test_analyze_task_merges_main_and_descendants(monkeypatch: pytest.MonkeyPatc
     ledger.record_batch("main", ["read_file", "patch_file"], 2)
     ledger.record_batch("child", ["terminal"], 1)
     ledger.record("main", "patch_file", {"file_path": "a.py"}, {}, False, 1.0)
-    ledger.record("child", "patch_file", {"patch": "*** Begin Patch"}, {}, False, 1.0)
+    ledger.record("child", "patch_file", {"patch": _MULTI_FILE_PATCH}, {}, False, 1.0)
     monkeypatch.setattr(tool_batching, "_descendant_session_ids", lambda _sid: ["child"])
 
     result = tool_batching.analyze_task("main", ledger)
@@ -98,6 +113,26 @@ def test_analyze_task_merges_main_and_descendants(monkeypatch: pytest.MonkeyPatc
     assert result["batching"]["tool_calls"] == 3
     assert result["batching"]["multi_tool_batches"] == 1
     assert result["multi_file_patch"]["patch_file_calls"] == 2
+    assert result["multi_file_patch"]["patch_mode_calls"] == 1
+    assert result["multi_file_patch"]["multi_file_patch_calls"] == 1
+
+
+def test_ledger_keeps_patch_paths_when_the_patch_body_is_clipped() -> None:
+    ledger = ToolCallLedger()
+    long_body = "x" * 900
+    patch = (
+        "*** Begin Patch\n"
+        "*** Update File: first.py\n@@\n-" + long_body + "\n+changed\n"
+        "*** Update File: second.py\n@@\n-old\n+new\n"
+        "*** End Patch"
+    )
+
+    ledger.record("main", "patch_file", {"patch": patch}, {}, False, 1.0)
+    recorded = ledger.snapshot("main")[0]["args"]
+
+    assert len(recorded["patch"]) == 500
+    assert recorded["patch_file_paths"] == ["first.py", "second.py"]
+    result = tool_batching.analyze_task("main", ledger)
     assert result["multi_file_patch"]["multi_file_patch_calls"] == 1
 
 
@@ -179,7 +214,7 @@ def test_summary_line_reports_available_and_unavailable_states() -> None:
     assert "batches=3" in line
     assert "max=4" in line
     assert "multi_rate=0.500" in line
-    assert "multi_file_patch=2" in line
+    assert "multi_file_patch=2/" in line
 
     missing = tool_batching.summary_line({"available": False, "reason": "not run"})
     assert "unavailable (not run)" in missing

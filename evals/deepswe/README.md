@@ -118,7 +118,9 @@ The agent runs for real, so the harness states its rules and then verifies them:
   array), `batching.multi_tool_batch_rate` and `batching.max_batch_size` measure
   the tool concurrency offered by the model, while
   `multi_file_patch.multi_file_patch_calls` counts `patch_file` calls whose
-  `args.patch` is present (one call writing several files). Batch sizes come
+  patch document touches 2+ distinct files (`patch_mode_calls` counts every
+  non-empty `args.patch`, including single-file patch mode; `str_replace_calls`
+  counts the `file_path`/`old_string`/`new_string` mode). Batch sizes come
   from `TOOL_BATCH_OBSERVED` at the model-response seam (the innermost
   `wrap_model_call`; LangGraph 1.3 fans each call out via `Send`, so ToolNode
   cannot see the batch) — the per-call ledger cannot reconstruct the grouping —

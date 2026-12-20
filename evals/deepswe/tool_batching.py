@@ -9,11 +9,12 @@ installed by the deepswe suite (``evals.shared.tool_ledger``):
   1.3 sends each pending tool call separately to ToolNode, so the ToolNode
   cannot reconstruct the grouping; the model response can. Reports a
   distribution of batch sizes, the multi-tool batch rate and the largest batch.
-* ``multi_file_patch`` — how many ``patch_file`` calls used the multi-file patch
-  mode (``args.patch`` present, ``*** Begin Patch`` document), i.e. one call
-  writing several files.  This is read from the existing per-call ledger with
-  no product change: ``patch_file`` branches on ``(patch or "").strip()`` and
-  ``_compact_args`` keeps the (truncated) ``patch`` string.
+* ``multi_file_patch`` — how many ``patch_file`` calls actually touched 2+
+  distinct files.  ``patch_file`` has two modes: ``patch`` (a ``*** Begin
+  Patch`` document that may touch one or several files) and str_replace
+  (``file_path``/``old_string``/``new_string``).  The ledger extracts the patch
+  document's operation-header paths before clipping its body, so a patch-mode
+  call with a single file is NOT counted as multi-file.
 
 Both metrics cover the main session and every descendant run; the trajectory
 ledger is not used (it only projects the main session).  Missing ledger -> an
@@ -25,7 +26,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
-from evals.shared.tool_ledger import ToolCallLedger, current
+from evals.shared.tool_ledger import ToolCallLedger, current, extract_patch_paths
 
 _PATCH_TOOL = "patch_file"
 
@@ -72,16 +73,42 @@ def _batch_analysis(batches: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _patch_paths(call: dict[str, Any]) -> list[str]:
+    """Distinct file paths touched by a patch-mode patch_file call."""
+    args = call.get("args") or {}
+    recorded = args.get("patch_file_paths")
+    if isinstance(recorded, list):
+        return [str(path) for path in recorded if str(path).strip()]
+    text = args.get("patch")
+    if isinstance(text, str) and text.strip():
+        return extract_patch_paths(text)
+    return []
+
+
 def _patch_analysis(calls: list[dict[str, Any]]) -> dict[str, Any]:
-    """Count patch_file calls and how many used multi-file patch mode."""
+    """Count patch_file calls by mode and how many actually touched 2+ files."""
     patch_calls = [call for call in calls if str(call.get("tool_name") or "") == _PATCH_TOOL]
-    multi = [call for call in patch_calls if (call.get("args") or {}).get("patch")]
+    patch_mode = 0
+    multi = 0
+    str_replace = 0
+    for call in patch_calls:
+        args = call.get("args") or {}
+        text = args.get("patch")
+        if not (isinstance(text, str) and text.strip()):
+            str_replace += 1
+            continue
+        patch_mode += 1
+        if len(_patch_paths(call)) >= 2:
+            multi += 1
     total = len(patch_calls)
     return {
         "patch_file_calls": total,
-        "multi_file_patch_calls": len(multi),
-        "single_file_patch_calls": total - len(multi),
-        "multi_file_patch_rate": round(len(multi) / total, 4) if total else None,
+        "patch_mode_calls": patch_mode,
+        "multi_file_patch_calls": multi,
+        "single_file_patch_calls": total - multi,
+        "str_replace_calls": str_replace,
+        "multi_file_patch_rate": round(multi / total, 4) if total else None,
+        "multi_file_patch_mode_rate": round(multi / patch_mode, 4) if patch_mode else None,
     }
 
 
@@ -154,7 +181,8 @@ def summary_line(block: dict[str, Any]) -> str:
         f"max={batching.get('max_batch_size', 0)} "
         f"multi_rate={batching.get('multi_tool_batch_rate') or 0:.3f} "
         f"multi_file_patch={patch.get('multi_file_patch_calls', 0)}/"
-        f"{patch.get('multi_file_opportunity_batches', 0)}"
+        f"{patch.get('patch_mode_calls', 0)}mode/"
+        f"{patch.get('multi_file_opportunity_batches', 0)}opp"
     )
 
 
@@ -171,6 +199,9 @@ def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         int((row.get("multi_file_patch") or {}).get("multi_file_patch_calls") or 0)
         for row in available
     )
+    patch_mode = sum(
+        int((row.get("multi_file_patch") or {}).get("patch_mode_calls") or 0) for row in available
+    )
     patch_calls = sum(
         int((row.get("multi_file_patch") or {}).get("patch_file_calls") or 0) for row in available
     )
@@ -182,6 +213,7 @@ def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         "multi_tool_batches": multi,
         "multi_tool_batch_rate": round(multi / batches, 4) if batches else None,
         "patch_file_calls": patch_calls,
+        "patch_mode_calls": patch_mode,
         "multi_file_patch_calls": multi_file,
         "multi_file_opportunity_batches": sum(
             int((row.get("multi_file_patch") or {}).get("multi_file_opportunity_batches") or 0)
@@ -190,8 +222,9 @@ def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         "policy": (
             "batching = AIMessage.tool_calls array size at the model-response seam "
             "(TOOL_BATCH_OBSERVED wrap_model_call); multi_file_patch = "
-            "patch_file calls whose args.patch is present (one call writes several "
-            "files). Main session + every descendant run."
+            "patch_file calls whose patch document touches 2+ distinct files "
+            "(patch_mode_calls separately counts any non-empty args.patch, including "
+            "single-file patch mode). Main session + every descendant run."
         ),
     }
 
