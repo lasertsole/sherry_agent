@@ -1,0 +1,30 @@
+{
+  "agent/tools/file_tools": {
+    "calls": 247,
+    "share": 0.405583
+  },
+  "agent/tools/skill_tools": {
+    "calls": 4,
+    "share": 0.006568
+  },
+  "agent/tools/subagent": {
+    "calls": 34,
+    "share": 0.055829
+  },
+  "agent/tools/taskflow": {
+    "calls": 24,
+    "share": 0.039409
+  },
+  "context_engine": {
+    "calls": 2,
+    "share": 0.003284
+  },
+  "runtime/session": {
+    "calls": 229,
+    "share": 0.376026
+  },
+  "unmapped": {
+    "calls": 69,
+    "share": 0.1133
+  }
+}

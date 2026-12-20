@@ -1,0 +1,36 @@
+# Blob-size gate: changed blobs over 512 KB fail unless explicitly allowlisted.
+#
+# PRs compare base.sha..head.sha; pushes compare event.before..github.sha (with
+# a HEAD~1 fallback for new branches/manual dispatches). The allowlist is
+# reviewed exact paths only (.github/blob-size-allowlist.txt).
+
+name: Blob size
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: blob-size-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  blob-size:
+    name: Changed blob size limit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Check changed blob sizes
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GITHUB_BEFORE_SHA: ${{ github.event.before }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: python3 scripts/checks/check_blob_size.py

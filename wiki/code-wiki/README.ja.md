@@ -1,0 +1,57 @@
+# Code Wiki Export Layer
+
+**English** · [中文](README.zh.md) · [한국어](README.ko.md) · [日本語](README.ja.md)
+
+> `code_wiki` スキルの設計資料：code_intel SQLite インデックスが LLM 呼び出しなしで
+> 安定した markdown wiki になる仕組み。
+
+情報源：`skills/builtin/code_wiki/scripts/core.py`、
+`skills/builtin/code_wiki/scripts/__main__.py`、
+`skills/builtin/code_wiki/SKILL.md`。
+
+## Deterministic export
+
+`export_wiki_from_index()` はインデックスのシンボルと辺から README、アーキテクチャ、
+モジュールページ、図、`index.md`、`log.md`、`SCHEMA.md`、
+`.codewiki-state.json` を生成します。
+
+| CLI flag | API kwarg | Effect |
+| --- | --- | --- |
+| `--target` | `output_root` | 対象リポジトリ外の出力ルートを明示指定 |
+| `--clean` | `clean` | 新しい出力に存在しないモジュールページを削除 |
+| `--link-style` | `link_style` | `markdown` の相対リンクまたは旧式 `wikilink` |
+| `--chapter-mode` | `chapter_mode` | フラットなページではなく `modules/<name>/README.md` を出力 |
+| `--incremental` | `incremental` | sources が変化したモジュールだけ再生成 |
+| `--allow-repo-target` | `allow_repo_target` | 対象リポジトリ内への書き込みを許可 |
+
+```bash
+python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
+  --link-style markdown --chapter-mode --clean --incremental
+```
+
+## Link styles and chapter mode
+
+既定の `markdown` スタイルは相対リンクを出力し、`wikilink` は旧式の
+`[[page]]` 形式を保持します。チャプターモードは `modules/<name>/README.md` を
+出力するため、`scripts/sync_wiki.py::discover_chapters` が直接読み取れます。
+
+## Verification gates
+
+| Gate | Advisory command | Strict behaviour |
+| --- | --- | --- |
+| `check_wiki_verify.py` | `python scripts/checks/check_wiki_verify.py wiki` | ソース欠落、未知の Mermaid シンボル、不正なフェンス、wikilink 残存で失敗 |
+| `check_wiki_staleness.py` | `python scripts/checks/check_wiki_staleness.py wiki` | `git diff` が出力ソースの変化を示すと失敗 |
+| `check_mermaid.py` | `python scripts/checks/check_mermaid.py` | Mermaid 構文エラーで失敗 |
+
+## Incremental and staleness
+
+`--incremental` は前回の `source_sha` を読み、`git diff --name-only` で変更経路を
+求め、`sources` がその集合と交わるモジュールページだけを書き換えます。
+入口ページ、図、`.codewiki-state.json` は常に再生成されます。git 履歴が
+ない場合は全体再生成にフォールバックします。
+
+## LLM prose contract
+
+`SKILL.md` の Step 0.5 では、Purpose、Entry points、Mechanism、Pitfalls、Related
+の順で記述し、非決定的な主張には `source:file:line` を付け、ページを 200 行以内に
+抑え、完了報告前に両方の検証ゲートを実行する必要があります。

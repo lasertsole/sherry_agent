@@ -1,0 +1,158 @@
+"""Shared, monkeypatchable dispatch seam for the taskflow tool family.
+
+The subagent runtime is imported lazily inside ``dispatch_child`` so this
+module stays importable without the spawn pipeline (the family's standalone
+load contract). Tools MUST call it module-qualified (``_dispatch.dispatch_child``)
+so tests can substitute the seam without touching the real pipeline.
+
+``flow_dispatch_lock`` is the process-local serialization point for one flow's
+dispatch critical section: the manual ``taskflow_dispatch`` and the resume's
+auto-dispatch wave both enter it BEFORE reading the flow, so two dispatchers
+cannot both observe a step as ``ready`` and spawn it. The key includes the
+running loop id, so tests that create a fresh loop per test never share a lock
+across loops; the weak values let an idle flow's lock disappear.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import threading
+import weakref
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from loguru import logger
+
+_DISPATCH_LOCKS: weakref.WeakValueDictionary[tuple[int, str], asyncio.Lock] = (
+    weakref.WeakValueDictionary()
+)
+_DISPATCH_LOCKS_GUARD = threading.Lock()
+
+
+@asynccontextmanager
+async def flow_dispatch_lock(flow_id: str) -> AsyncIterator[None]:
+    """Serialize dispatch work for ``flow_id`` on the current event loop.
+
+    Process-local by design: a single backend process owns a flow's dispatches,
+    and TaskFlow tools are main-only. A multi-process deployment would need a
+    DB-backed lease, not a wider in-process lock.
+    """
+    key = (id(asyncio.get_running_loop()), flow_id)
+    with _DISPATCH_LOCKS_GUARD:
+        lock = _DISPATCH_LOCKS.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            _DISPATCH_LOCKS[key] = lock
+    async with lock:
+        yield
+
+
+async def dispatch_child(
+    task: str,
+    requester_session_key: str,
+    label: str | None = None,
+    functional_role: str | None = None,
+    output_schema: dict | None = None,
+    step_model: str | None = None,
+    step_timeout_seconds: float | None = None,
+    flow_id: str | None = None,
+    step_id: str | None = None,
+    approval_context: dict | None = None,
+    step_persona: str | None = None,
+    step_skills_whitelist: list[str] | None = None,
+    step_goal_max_turns: int | None = None,
+    environment: dict | None = None,
+    expected_evidence_chain: list[dict] | None = None,
+    allowed_paths: list[str] | None = None,
+    prior_handoff: dict | None = None,
+    expert_id: str | None = None,
+    expert_iteration_budget: int | None = None,
+    expert_max_output_tokens: int | None = None,
+    expert_context_window: int | None = None,
+) -> str:
+    """Dispatch a detached child session and return its child_session_key.
+
+    ``functional_role`` optionally selects a functional specialization
+    (general / researcher / executor / reviewer / librarian); ``None`` keeps the
+    default spawn path. ``output_schema`` is the step's expectation contract: it
+    is handed to the child as a structured-output requirement (validated again on
+    resume, Tier 1). ``step_model`` overrides the child model and
+    ``step_timeout_seconds`` the child run timeout; both ``None`` = spawn defaults.
+    ``flow_id`` / ``step_id`` are the TaskFlow context stamped on the child
+    session so its verification evidence is queryable by flow.
+
+    Raises RuntimeError unless the spawn is accepted with a child key.
+    """
+    from agent.tools.subagent import spawn_subagent_direct
+
+    # Task-level environment: prefer an explicit value, else read the owning
+    # flow's environment (WorkMode stage 5). Fail-open — a read error leaves
+    # the child without the block but never blocks dispatch.
+    if environment is None and flow_id:
+        try:
+            from agent.tools.taskflow.registry import store_sqlite
+
+            environment = store_sqlite.get_flow_environment_sync(flow_id)
+        except Exception:  # noqa: BLE001 - best-effort injection
+            logger.debug("taskflow environment read failed for flow {}", flow_id, exc_info=True)
+
+    # Child tasks get a numbered PASS/FAIL acceptance checklist extracted from
+    # normative sentences, so the self-check is clause-by-clause instead of
+    # free-form prose. Role-independent: the former reviewer-only gate is gone
+    # with the reviewer role — every TaskFlow child can carry acceptance clauses.
+    # Fail-open: extraction errors leave the task text untouched. The eval-side
+    # wrapper checks for the ACCEPTANCE CHECKLIST label and skips its own
+    # injection when we have already added one (eval checklist stays authoritative).
+    if task:
+        try:
+            from config.features import TASKFLOW_INFRA
+
+            if TASKFLOW_INFRA.get("reviewer_checklist_enabled", True):
+                from agent.tools.taskflow.checklist_extractor import (
+                    ACCEPTANCE_CHECKLIST_LABEL,
+                    augment_task_with_checklist,
+                    extract_acceptance_checklist,
+                )
+
+                if ACCEPTANCE_CHECKLIST_LABEL not in task:
+                    clauses = extract_acceptance_checklist(task)
+                    task = augment_task_with_checklist(task, clauses)
+        except Exception:  # noqa: BLE001 - a bad extraction must not block dispatch
+            logger.debug("taskflow acceptance checklist extraction failed", exc_info=True)
+
+    from ._evidence_prepend import prepend_evidence_chain
+
+    task = prepend_evidence_chain(task, expected_evidence_chain, allowed_paths)
+
+    # Continuation: a replacement child inherits the previous child's reusable
+    # steps and blocked branches so it does not re-explore a settled run.
+    if prior_handoff:
+        from agent.tools.subagent.spawn.handoff import build_continuation_task
+
+        task = build_continuation_task(prior_handoff, task)
+
+    result = await spawn_subagent_direct(
+        task=task,
+        requester_session_key=requester_session_key,
+        label=label,
+        expects_completion_message=True,
+        functional_role_hint=functional_role,
+        output_schema=output_schema,
+        model=step_model,
+        run_timeout_seconds=step_timeout_seconds,
+        flow_id=flow_id,
+        step_id=step_id,
+        approval_context=approval_context,
+        persona_prompt=step_persona,
+        skills_whitelist=step_skills_whitelist,
+        goal_max_turns=step_goal_max_turns,
+        environment=environment,
+        writable_dirs=list(allowed_paths) if allowed_paths else None,
+        expert_id=expert_id,
+        iteration_budget=expert_iteration_budget,
+        max_output_tokens_override=expert_max_output_tokens,
+        context_window_override=expert_context_window,
+    )
+    if result.status != "accepted" or not result.child_session_key:
+        raise RuntimeError(f"status={result.status} error={result.error}")
+    return result.child_session_key

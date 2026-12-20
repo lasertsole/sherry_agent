@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "dead_keys": [],
+  "ambiguous_keys": [
+    "summary_total_max_tokens_base",
+    "summary_total_max_tokens_depth_step"
+  ]
+}

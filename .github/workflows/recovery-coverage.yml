@@ -1,0 +1,74 @@
+# Failure-recovery coverage ratchet: the recovery matrix may only grow.
+#
+# Ordinary code coverage does not prove the system recovers from faults (kill -9,
+# corrupt SQLite, ENOSPC, dead sockets, blocked IndexedDB). The recovery test
+# suites self-report `(cell, fault, expected)` into temp/recovery-coverage, and
+# this workflow merges both halves and ratchets them against
+# scripts/checks/recovery_coverage_baseline.json.
+
+name: Recovery coverage ratchet
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: recovery-coverage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ratchet:
+    name: Recovery matrix coverage may only increase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Prepare recovery coverage shards
+        run: rm -rf temp/recovery-coverage && mkdir -p temp/recovery-coverage
+
+      - name: Run backend recovery matrix
+        run: uv run --no-sync pytest -q -m recovery tests/recovery
+
+      - name: Run recovery gate unit tests
+        run: uv run --no-sync pytest -q tests/checks/test_check_recovery_coverage.py
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: client/pnpm-lock.yaml
+
+      - name: Install frontend dependencies
+        working-directory: client
+        run: pnpm install --frozen-lockfile
+
+      - name: Run frontend recovery matrix
+        working-directory: client
+        run: pnpm run test:recovery
+
+      - name: Ratchet recovery coverage
+        run: uv run --no-sync python scripts/checks/check_recovery_coverage.py

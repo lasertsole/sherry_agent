@@ -1,0 +1,24 @@
+# Module ownership — a PR touching a module automatically requests its owner's review.
+# Single-maintainer stage: every module points at the repo owner.
+# When the team grows, replace @lasertsole with the module's actual maintainer.
+# The last matching pattern wins, so keep specific paths below broad ones.
+
+# Backend core
+/agent/                    @lasertsole
+/server/                   @lasertsole
+/config/                   @lasertsole
+/runtime/                  @lasertsole
+
+# Tool system
+/agent/tools/taskflow/     @lasertsole
+/agent/tools/subagent/     @lasertsole
+/agent/tools/code_intel/   @lasertsole
+/agent/tools/pub_base/     @lasertsole
+
+# Frontend
+/client/                   @lasertsole
+
+# Infrastructure
+/scripts/                  @lasertsole
+/.github/                  @lasertsole
+/AGENTS.md                 @lasertsole
