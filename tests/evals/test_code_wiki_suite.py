@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
 
+from evals.code_wiki import suite
 from evals.code_wiki.fixtures import GOLD_MODULES, GOLD_SYMBOLS, build_index_db
 from evals.code_wiki.suite import (
     hub_generic_ratio,
@@ -108,3 +110,70 @@ def test_main_missing_dataset_loudly_skips(tmp_path: Path) -> None:
         main(argv=["--dataset", str(tmp_path / "missing.db")], results_dir=tmp_path)
     assert exc.value.code == 3
     assert not (tmp_path / "eval_report.json").exists()
+
+
+def _git(repo: Path, *args: str) -> str:
+    completed = subprocess.run(
+        ["git", "-C", str(repo), *args],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return completed.stdout.strip()
+
+
+def _make_git_repo(repo: Path) -> str:
+    repo.mkdir(parents=True)
+    _git(repo, "init", "-q")
+    _git(repo, "config", "user.email", "eval@example.com")
+    _git(repo, "config", "user.name", "Eval")
+    (repo / "alpha.py").write_text(
+        "class Alpha:\n    pass\n\n\ndef alpha_run():\n    return Alpha()\n",
+        encoding="utf-8",
+    )
+    (repo / "beta.py").write_text(
+        "class Beta:\n    pass\n\n\ndef beta_run():\n    return Beta()\n",
+        encoding="utf-8",
+    )
+    (repo / "README.md").write_text("# Fixture\n", encoding="utf-8")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "fixture")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def test_load_dataset_builds_and_caches_external_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(suite, "_EXTERNAL_CACHE_ROOT", tmp_path / "cache")
+    repo = tmp_path / "source"
+    sha = _make_git_repo(repo)
+    dataset = tmp_path / "dataset.json"
+    dataset.write_text(
+        json.dumps(
+            {
+                "name": "fixture",
+                "source": {"url": str(repo), "ref": sha},
+                "gold_modules": ["alpha"],
+                "gold_symbols": ["Alpha", "Beta"],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    db_path, modules, symbols = suite.load_dataset(dataset)
+    assert db_path.is_file()
+    assert modules == ("alpha",)
+    assert symbols == ("Alpha", "Beta")
+
+    repo_dir = db_path.parent / "repo"
+    repo_dir.rename(db_path.parent / "repo-moved")
+    cached, _, _ = suite.load_dataset(dataset)
+    assert cached == db_path
+    assert not repo_dir.exists()
+
+
+def test_load_dataset_requires_db_path_or_source(tmp_path: Path) -> None:
+    dataset = tmp_path / "dataset.json"
+    dataset.write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="db_path or source"):
+        suite.load_dataset(dataset)

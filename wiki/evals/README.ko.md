@@ -46,6 +46,7 @@
 
 새 스위트는 결정론적 내장 fixture를 제공해 오프라인에서도 지표를 생성합니다. 외부 dataset·컨테이너·키 오버라이드가 없으면 계약대로 크게 SKIP(exit 3)합니다. RAG 베이스라인 게이트는 CI에서 advisory이며 `--strict`는 회귀를 exit 1로 만들고 `--update`는 검토된 run 뒤에만 베이스라인을 갱신합니다.
 두 wiki bench는 no-model guard를 내장합니다. embedding 생성을 `None`으로 강등하고, 모델 빌더 호출은 즉시 실패합니다. `code_wiki`는 `symbol_coverage_pct`(전체 gold symbols 기준)와 `effective_coverage_pct`(내보내기 상한 기준)를 함께 보고해 캡 적용 샘플링을 커버리지 회귀로 오해하지 않게 합니다. `llm_wiki`는 의도한 lint 네거티브를 유지하고 원시 finding을 `details.lint_details`에 기록합니다. 건강 기준은 `llm_wiki` recall/EM/F1/entity/incremental = 1.0, `code_wiki` module/graph/link = 1.0 및 `hub_generic_ratio <= 0.1`입니다.
+외부 `code_wiki` 데이터셋은 `source.url`과 `source.ref`로 재현 가능한 출처를 지정합니다. 스위트가 고정 커밋을 클론하고 code_intel 인덱스를 만들어 `evals/results/_cache/code_wiki/`에 캐시합니다. 기존 `db_path` 디스크립터는 계속 지원하며, 준비 실패는 크게 실패 처리하고 통과로 취급하지 않습니다.
 
 ## 측정 규칙
 

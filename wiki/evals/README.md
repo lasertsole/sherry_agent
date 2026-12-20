@@ -69,6 +69,10 @@ regression. `llm_wiki` keeps its intentional lint negatives and writes the raw
 findings to `details.lint_details`. Healthy thresholds are retrieval/EM/F1/entity/
 incremental = 1.0 for `llm_wiki`, and module/graph/link = 1.0 plus
 `hub_generic_ratio <= 0.1` for `code_wiki`.
+External `code_wiki` datasets are reproducible from `source.url` and `source.ref`:
+the suite clones the pinned commit, builds a code_intel index, and caches it under
+`evals/results/_cache/code_wiki/`. Legacy `db_path` descriptors remain supported;
+preparation failures are loud, never treated as a pass.
 
 ## Measurement rules
 

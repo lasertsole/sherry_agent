@@ -1,5 +1,9 @@
 {
-  "db_path": "../../results/external_baseline/20261220_203338/code_wiki/global-intel-collector/index/codeintel/index.db",
+  "name": "global-intel-collector",
+  "source": {
+    "url": "https://github.com/lasertsole/global-intel-collector.git",
+    "ref": "c0ebbc2c889d3d56dd43dd8745b72ab3f127008c"
+  },
   "gold_modules": [
     "app",
     "app-web",

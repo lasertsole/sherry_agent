@@ -1,5 +1,9 @@
 {
-  "db_path": "../../results/external_baseline/20261220_203338/code_wiki/graphify/index/codeintel/index.db",
+  "name": "graphify",
+  "source": {
+    "url": "https://github.com/Graphify-Labs/graphify.git",
+    "ref": "14f35e381cab8d0ae10824a336114a907c288146"
+  },
   "gold_modules": [
     "graphify",
     "graphify-extractors",

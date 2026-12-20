@@ -45,6 +45,7 @@
 
 新套件带确定性内置 fixture，离线也能产出指标。外部 dataset、容器或密钥覆盖缺失时仍按契约大声跳过（exit 3）。RAG 基线门禁在 CI 中为 advisory；`--strict` 把回退变成 exit 1，`--update` 仅在人工 review 过的 run 后重建基线。
 两个 wiki bench 内置 no-model guard：embedding 构建降级为 `None`，任何模型构建调用都会立即失败。`code_wiki` 同时报告 `symbol_coverage_pct`（对全部 gold symbols）和 `effective_coverage_pct`（对导出上限），避免把受限采样误读为覆盖回退。`llm_wiki` 保留故意注入的 lint 负例，并把原始 finding 写入 `details.lint_details`。健康阈值：`llm_wiki` 的检索/EM/F1/实体/增量均为 1.0；`code_wiki` 的模块/图/链接均为 1.0，且 `hub_generic_ratio <= 0.1`。
+外部 `code_wiki` 测试集通过 `source.url` 与 `source.ref` 描述可复现来源：suite 会克隆固定 commit、构建 code_intel 索引，并缓存到 `evals/results/_cache/code_wiki/`。旧 `db_path` 描述符继续兼容；准备失败一律大声报错，不会当成通过。
 
 ## 测量规则
 

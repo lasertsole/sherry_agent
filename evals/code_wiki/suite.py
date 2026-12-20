@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
 import time
 from collections import Counter
@@ -47,6 +49,82 @@ _NODE_RE = re.compile(r'[A-Za-z_][\w-]*\s*\[\s*"?(.*?)"?\s*\]')
 _LINK_RE = re.compile(r"(?<!!)\[([^\]]*)\]\(([^)\s]+)\)")
 _EXTERNAL_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:|^//|^#|^mailto:")
 _DB_SUFFIXES = (".db", ".sqlite", ".sqlite3")
+_EXTERNAL_CACHE_ROOT = REPO_ROOT / "evals" / "results" / "_cache" / "code_wiki"
+_GIT_TIMEOUT_S = 600
+
+
+def _git(args: list[str], *, cwd: Path | None = None) -> str:
+    """Run a git command and return stdout, raising on failure."""
+    try:
+        completed = subprocess.run(
+            ["git", *args],
+            cwd=str(cwd) if cwd is not None else None,
+            capture_output=True,
+            text=True,
+            timeout=_GIT_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise RuntimeError(f"git {' '.join(args)} failed: {exc}") from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip()
+        raise RuntimeError(f"git {' '.join(args)} failed: {detail or completed.returncode}")
+    return completed.stdout.strip()
+
+
+def _safe_cache_key(value: str, fallback: str) -> str:
+    """Turn an untrusted dataset value into a safe single path component."""
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("._")
+    return cleaned[:80] or fallback
+
+
+def _source_url(raw: str, dataset_path: Path) -> str:
+    """Resolve a source URL, accepting absolute paths for local fixtures."""
+    url = raw.strip()
+    if not url:
+        raise ValueError("code_wiki dataset source needs url")
+    if "://" in url or url.startswith("git@"):
+        return url
+    candidate = Path(url).expanduser()
+    if not candidate.is_absolute():
+        candidate = dataset_path.parent / candidate
+    if not candidate.exists():
+        raise ValueError(f"code_wiki dataset source path does not exist: {candidate}")
+    return str(candidate.resolve())
+
+
+def _prepare_external_index(name: str, source: dict[str, Any], dataset_path: Path) -> Path:
+    """Clone a pinned external repo and build a cached code_intel index."""
+    from agent.tools.code_intel import CodeIndexer
+    from config.features.agent_side import CODE_INTEL
+
+    url = _source_url(str(source.get("url") or ""), dataset_path)
+    ref = str(source.get("ref") or "").strip()
+    if not ref:
+        raise ValueError("code_wiki dataset source needs ref")
+
+    key = f"{_safe_cache_key(name, 'dataset')}-{_safe_cache_key(ref, 'ref')}"
+    cache_dir = _EXTERNAL_CACHE_ROOT / key
+    db_path = cache_dir / "index.db"
+    if db_path.is_file():
+        return db_path
+
+    repo_dir = cache_dir / "repo"
+    if repo_dir.exists():
+        shutil.rmtree(repo_dir)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        with no_model_calls():
+            _git(["clone", "--quiet", url, str(repo_dir)])
+            _git(["-C", str(repo_dir), "checkout", "--quiet", ref])
+            CodeIndexer(db_path, CODE_INTEL).index_directory(repo_dir, force=True)
+    except (OSError, RuntimeError, ValueError, sqlite3.Error) as exc:
+        shutil.rmtree(repo_dir, ignore_errors=True)
+        db_path.unlink(missing_ok=True)
+        raise ValueError(f"cannot prepare code_wiki external source {name!r}: {exc}") from exc
+    if not db_path.is_file():
+        raise ValueError(f"code_wiki external source {name!r} did not produce an index")
+    return db_path
 
 
 def mermaid_nodes(content: str) -> list[str]:
@@ -270,12 +348,19 @@ def load_dataset(path: Path) -> tuple[Path, tuple[str, ...], tuple[str, ...]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise ValueError("code_wiki dataset must be a JSON object or an SQLite index")
+
     raw_db = str(payload.get("db_path") or "").strip()
-    if not raw_db:
-        raise ValueError("code_wiki dataset needs db_path")
-    db_path = Path(raw_db).expanduser()
-    if not db_path.is_absolute():
-        db_path = path.parent / db_path
+    source = payload.get("source")
+    if raw_db:
+        db_path = Path(raw_db).expanduser()
+        if not db_path.is_absolute():
+            db_path = path.parent / db_path
+    elif isinstance(source, dict):
+        name = str(payload.get("name") or source.get("name") or path.stem)
+        db_path = _prepare_external_index(name, source, path)
+    else:
+        raise ValueError("code_wiki dataset needs db_path or source.url/ref")
+
     modules = tuple(str(item) for item in payload.get("gold_modules") or []) or top_dirs(db_path)
     symbols = tuple(str(item) for item in payload.get("gold_symbols") or []) or tuple(
         symbol_names(db_path)
