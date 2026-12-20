@@ -268,3 +268,55 @@ def test_record_batch_stores_compact_calls() -> None:
     calls = ledger.batch_snapshot("main")[0]["calls"]
     assert [call["name"] for call in calls] == ["patch_file", "patch_file"]
     assert len(calls[0]["args"]["old_string"]) == 500
+
+
+def test_parallel_analysis_measures_real_overlap_from_completion_timestamps() -> None:
+    calls = [
+        {"ts": 100.0, "duration_ms": 1000.0},
+        {"ts": 100.5, "duration_ms": 1000.0},
+    ]
+
+    result = tool_batching._parallel_analysis(calls)
+
+    assert result["calls"] == 2
+    assert result["parallel_calls"] == 2
+    assert result["parallel_call_rate"] == 1.0
+    assert result["max_concurrency"] == 2
+    assert result["parallel_clusters"] == 1
+    assert result["busy_time_ms"] == 2000.0
+    assert result["makespan_ms"] == 1500.0
+    assert result["concurrency_factor"] == pytest.approx(1.3333)
+    assert result["overlap_saved_ms"] == 500.0
+
+
+def test_parallel_analysis_treats_touching_intervals_as_serial() -> None:
+    calls = [
+        {"ts": 100.0, "duration_ms": 1000.0},
+        {"ts": 101.0, "duration_ms": 1000.0},
+    ]
+
+    result = tool_batching._parallel_analysis(calls)
+
+    assert result["parallel_calls"] == 0
+    assert result["max_concurrency"] == 1
+    assert result["parallel_clusters"] == 0
+
+
+def test_analyze_task_reports_parallel_execution_for_main_and_subagents(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ledger = ToolCallLedger()
+    times = iter([100.0, 100.5, 103.0])
+    monkeypatch.setattr("evals.shared.tool_ledger.time.time", lambda: next(times))
+    ledger.record("main", "terminal", {}, {}, False, 1000.0)
+    ledger.record("main", "read_file", {}, {}, False, 1000.0)
+    ledger.record("child", "terminal", {}, {}, False, 200.0)
+    monkeypatch.setattr(tool_batching, "_descendant_session_ids", lambda _sid: ["child"])
+
+    result = tool_batching.analyze_task("main", ledger)
+
+    assert result["parallel_execution"]["calls"] == 3
+    assert result["parallel_execution"]["parallel_calls"] == 2
+    assert result["parallel_execution"]["max_concurrency"] == 2
+    assert result["parallel_execution"]["main"]["parallel_calls"] == 2
+    assert result["parallel_execution"]["subagents"]["calls"] == 1

@@ -125,7 +125,11 @@ The agent runs for real, so the harness states its rules and then verifies them:
   `wrap_model_call`; LangGraph 1.3 fans each call out via `Send`, so ToolNode
   cannot see the batch) — the per-call ledger cannot reconstruct the grouping —
   while multi-file patch
-  comes from the existing `TOOL_CALL_OBSERVED` ledger. A missing or empty ledger
+  comes from the existing `TOOL_CALL_OBSERVED` ledger. `parallel_execution`
+  complements the offered batch sizes with observed wall-clock overlap
+  (`calls`, `parallel_calls`, `max_concurrency`, `parallel_clusters`,
+  `concurrency_factor`, with `main`/`subagents` scopes) derived from each
+  call's completion `ts` and `duration_ms`. A missing or empty ledger
   reports `available: false` instead of a fabricated zero. Both the per-task
   `tool_batching` block and the run-level `tool_batching` rollup are written to
   `eval_report.json`.
