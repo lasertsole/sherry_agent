@@ -1,0 +1,180 @@
+{
+  "sources": [
+    {
+      "name": "graphify-readme",
+      "category": "articles",
+      "title": "graphify README",
+      "keyword": "graphify-knowledge-graph",
+      "summary": "Turn a codebase into a queryable knowledge graph.",
+      "facts": "Code is parsed with tree-sitter AST without an LLM; docs and media use an optional semantic pass.",
+      "answer": "graphify turns code into a queryable knowledge graph",
+      "entities": [
+        {
+          "name": "graphify",
+          "type": "org"
+        },
+        {
+          "name": "knowledge graph",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "code"
+      ]
+    },
+    {
+      "name": "graphify-architecture",
+      "category": "articles",
+      "title": "graphify architecture",
+      "keyword": "graphify-pipeline",
+      "summary": "The pipeline runs detect, extract, build, cluster, analyze, report and export.",
+      "facts": "Each stage communicates through plain Python dicts and NetworkX graphs.",
+      "answer": "graphify stages communicate through dicts and NetworkX graphs",
+      "entities": [
+        {
+          "name": "detect",
+          "type": "concept"
+        },
+        {
+          "name": "NetworkX",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "architecture"
+      ]
+    },
+    {
+      "name": "graphify-confidence",
+      "category": "articles",
+      "title": "graphify edge confidence tags",
+      "keyword": "extracted-inferred",
+      "summary": "Every edge is tagged EXTRACTED or INFERRED.",
+      "facts": "EXTRACTED means explicit in the source; INFERRED means resolved by graphify.",
+      "answer": "EXTRACTED means explicit in source",
+      "entities": [
+        {
+          "name": "EXTRACTED",
+          "type": "concept"
+        },
+        {
+          "name": "INFERRED",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "graph"
+      ]
+    },
+    {
+      "name": "graphify-no-vectors",
+      "category": "articles",
+      "title": "graphify is not a vector index",
+      "keyword": "no-vector-index",
+      "summary": "graphify is a real graph, not a vector index.",
+      "facts": "No embeddings and no vector store are needed for code maps.",
+      "answer": "graphify does not use a vector index",
+      "entities": [
+        {
+          "name": "vector index",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "graph"
+      ]
+    },
+    {
+      "name": "graphify-extract-api",
+      "category": "articles",
+      "title": "graphify extract API",
+      "keyword": "extract-root",
+      "summary": "extract takes a list of paths and an optional root.",
+      "facts": "Always pass root so node ids derive from the project root.",
+      "answer": "extract takes a list of paths",
+      "entities": [
+        {
+          "name": "extract",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "api"
+      ]
+    },
+    {
+      "name": "graphify-export",
+      "category": "articles",
+      "title": "graphify export formats",
+      "keyword": "graphify-export-formats",
+      "summary": "Export supports json, html, obsidian, svg, graphml, canvas and cypher.",
+      "facts": "export.py exposes one function per output format.",
+      "answer": "export supports json html obsidian svg graphml canvas and cypher",
+      "entities": [
+        {
+          "name": "export",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "api"
+      ]
+    }
+  ],
+  "qa": [
+    {
+      "source": "graphify-readme",
+      "question": "What is the key fact about graphify-knowledge-graph?",
+      "gold_pages": [
+        "graphify-readme"
+      ],
+      "gold_answer": "graphify turns code into a queryable knowledge graph"
+    },
+    {
+      "source": "graphify-architecture",
+      "question": "What is the key fact about graphify-pipeline?",
+      "gold_pages": [
+        "graphify-architecture"
+      ],
+      "gold_answer": "graphify stages communicate through dicts and NetworkX graphs"
+    },
+    {
+      "source": "graphify-confidence",
+      "question": "What is the key fact about extracted-inferred?",
+      "gold_pages": [
+        "graphify-confidence"
+      ],
+      "gold_answer": "EXTRACTED means explicit in source"
+    },
+    {
+      "source": "graphify-no-vectors",
+      "question": "What is the key fact about no-vector-index?",
+      "gold_pages": [
+        "graphify-no-vectors"
+      ],
+      "gold_answer": "graphify does not use a vector index"
+    },
+    {
+      "source": "graphify-extract-api",
+      "question": "What is the key fact about extract-root?",
+      "gold_pages": [
+        "graphify-extract-api"
+      ],
+      "gold_answer": "extract takes a list of paths"
+    },
+    {
+      "source": "graphify-export",
+      "question": "What is the key fact about graphify-export-formats?",
+      "gold_pages": [
+        "graphify-export"
+      ],
+      "gold_answer": "export supports json html obsidian svg graphml canvas and cypher"
+    }
+  ]
+}

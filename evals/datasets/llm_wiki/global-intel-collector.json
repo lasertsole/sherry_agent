@@ -1,0 +1,192 @@
+{
+  "sources": [
+    {
+      "name": "gic-readme",
+      "category": "articles",
+      "title": "潮汐全球情报版 README",
+      "keyword": "global-intel-collector",
+      "summary": "12 public RSS/Atom sources with keyword rules and SQLite dedup.",
+      "facts": "Core collection needs no AI and no model key.",
+      "answer": "全球采集器不调用 AI、不需要模型密钥",
+      "entities": [
+        {
+          "name": "潮汐 Tide",
+          "type": "org"
+        },
+        {
+          "name": "gic",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "overview"
+      ]
+    },
+    {
+      "name": "gic-bundle",
+      "category": "articles",
+      "title": "自包含发行包",
+      "keyword": "self-contained-bundle",
+      "summary": "Download, unzip and run without installing Python.",
+      "facts": "The bundle includes a CPython runtime and project resources.",
+      "answer": "自包含发行包不需要用户安装 Python",
+      "entities": [
+        {
+          "name": "PyInstaller",
+          "type": "concept"
+        },
+        {
+          "name": "Tide-0.4.0",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "release"
+      ]
+    },
+    {
+      "name": "gic-tutorial",
+      "category": "articles",
+      "title": "采集与 AI 分工",
+      "keyword": "collection-vs-ai",
+      "summary": "Collection is done by Python; AI only reads and writes.",
+      "facts": "Reports are stored in the reports folder and every conclusion has source links.",
+      "answer": "采集靠程序，AI 只负责阅读和写作",
+      "entities": [
+        {
+          "name": "reports",
+          "type": "concept"
+        },
+        {
+          "name": "飞书",
+          "type": "org"
+        }
+      ],
+      "tags": [
+        "article",
+        "tutorial"
+      ]
+    },
+    {
+      "name": "gic-agent",
+      "category": "articles",
+      "title": "贡献者约定",
+      "keyword": "agent-operations",
+      "summary": "Runtime files are private and must never be committed.",
+      "facts": "Validate with unittest discover and a clean temporary TIDE_HOME.",
+      "answer": "runtime files must never be committed",
+      "entities": [
+        {
+          "name": "TIDE_HOME",
+          "type": "concept"
+        },
+        {
+          "name": "AGENT.md",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "contributor"
+      ]
+    },
+    {
+      "name": "gic-rss",
+      "category": "articles",
+      "title": "RSS 与 SQLite 去重",
+      "keyword": "rss-sqlite",
+      "summary": "12 public RSS/Atom sources are classified by keyword rules.",
+      "facts": "SQLite dedup stores collected items before JSON/Markdown reports.",
+      "answer": "SQLite dedup stores collected items",
+      "entities": [
+        {
+          "name": "RSS",
+          "type": "concept"
+        },
+        {
+          "name": "SQLite",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "collector"
+      ]
+    },
+    {
+      "name": "gic-start",
+      "category": "articles",
+      "title": "新手安装",
+      "keyword": "python-311",
+      "summary": "Python 3.11 or newer is required for source installs.",
+      "facts": "The browser console opens at http://127.0.0.1:8765.",
+      "answer": "source installs need Python 3.11 or newer",
+      "entities": [
+        {
+          "name": "Python",
+          "type": "concept"
+        },
+        {
+          "name": "网页控制台",
+          "type": "concept"
+        }
+      ],
+      "tags": [
+        "article",
+        "tutorial"
+      ]
+    }
+  ],
+  "qa": [
+    {
+      "source": "gic-readme",
+      "question": "What is the key fact about global-intel-collector?",
+      "gold_pages": [
+        "gic-readme"
+      ],
+      "gold_answer": "全球采集器不调用 AI、不需要模型密钥"
+    },
+    {
+      "source": "gic-bundle",
+      "question": "What is the key fact about self-contained-bundle?",
+      "gold_pages": [
+        "gic-bundle"
+      ],
+      "gold_answer": "自包含发行包不需要用户安装 Python"
+    },
+    {
+      "source": "gic-tutorial",
+      "question": "What is the key fact about collection-vs-ai?",
+      "gold_pages": [
+        "gic-tutorial"
+      ],
+      "gold_answer": "采集靠程序，AI 只负责阅读和写作"
+    },
+    {
+      "source": "gic-agent",
+      "question": "What is the key fact about agent-operations?",
+      "gold_pages": [
+        "gic-agent"
+      ],
+      "gold_answer": "runtime files must never be committed"
+    },
+    {
+      "source": "gic-rss",
+      "question": "What is the key fact about rss-sqlite?",
+      "gold_pages": [
+        "gic-rss"
+      ],
+      "gold_answer": "SQLite dedup stores collected items"
+    },
+    {
+      "source": "gic-start",
+      "question": "What is the key fact about python-311?",
+      "gold_pages": [
+        "gic-start"
+      ],
+      "gold_answer": "source installs need Python 3.11 or newer"
+    }
+  ]
+}

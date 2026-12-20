@@ -46,6 +46,7 @@
 | 長フロー | 完了率 / 状態一貫性 / 再開率 / コンテキスト recall | `python evals/evals.py saas_bench` / `workspace_bench` / `miulife_bench` |
 
 新しいスイートは決定的な内蔵 fixture を持ち、オフラインでも指標を出せます。外部 dataset・コンテナ・キーの上書きが無い場合は契約どおり大声で SKIP(exit 3) します。RAG ベースラインゲートは CI では advisory で、`--strict` は回帰を exit 1 にし、`--update` はレビ済み run 後にのみベースラインを更新します。
+2つの wiki bench は no-model guard を内蔵します。embedding 構築は `None` に降級し、モデル構築呼び出しは即座に失敗します。`code_wiki` は `symbol_coverage_pct`（全 gold symbols 対比）と `effective_coverage_pct`（エクスポート上限対比）を併記するため、キャップ付きサンプリングをカバレッジ回帰と誤読しません。`llm_wiki` は意図的な lint ネガティブを保持し、生の finding を `details.lint_details` に記録します。健全性閾値は `llm_wiki` の recall/EM/F1/entity/incremental = 1.0、`code_wiki` の module/graph/link = 1.0 と `hub_generic_ratio <= 0.1` です。
 
 ## 測定ルール
 

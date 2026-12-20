@@ -36,15 +36,16 @@ if str(REPO_ROOT) not in sys.path:
 from config.features import SKILLS_TOOLING  # noqa: E402
 from evals.graph_rag.answer_correctness import em, f1  # noqa: E402
 from evals.llm_wiki.fixtures import (  # noqa: E402
-    GOLD_ENTITIES,
     LINT_TAGS,
     QA_CASES,
     ROGUE_TAG,
     SOURCES,
+    Entity,
     QACase,
     SourceDoc,
     load_dataset,
 )
+from evals.shared.no_model import no_model_calls  # noqa: E402
 from skills.builtin.llm_wiki.scripts import core as wiki_core  # noqa: E402
 from skills.builtin.llm_wiki.scripts import entities as wiki_entities  # noqa: E402
 from skills.builtin.llm_wiki.scripts import export as wiki_export  # noqa: E402
@@ -102,9 +103,10 @@ def lint_findings(report: dict[str, Any]) -> dict[str, int]:
     }
 
 
-def _write_taxonomy(root: Path) -> None:
+def _write_taxonomy(root: Path, source_tags: tuple[str, ...] = ()) -> None:
     """Seed SCHEMA.md with a tag taxonomy so tag_audit has a reference set."""
-    tags = "\n".join(f"- {tag}" for tag in LINT_TAGS)
+    taxonomy = sorted(set(LINT_TAGS) | set(source_tags))
+    tags = "\n".join(f"- {tag}" for tag in taxonomy)
     (root / "SCHEMA.md").write_text(
         "# Wiki Schema\n\n## Tag Taxonomy\n\n" + tags + "\n", encoding="utf-8"
     )
@@ -237,9 +239,9 @@ def _score_qa(
     return cases, metrics, {"results_total": len(qa_cases)}
 
 
-def _score_entities(root: Path) -> tuple[float, dict[str, Any]]:
+def _score_entities(root: Path, entities: tuple[Entity, ...]) -> tuple[float, dict[str, Any]]:
     """Measure the gold entities that have a generated entity stub page."""
-    expected = [wiki_entities._safe_slug(name) for name, _kind in GOLD_ENTITIES]
+    expected = [wiki_entities._safe_slug(name) for name, _kind in entities]
     entities_dir = root / "entities"
     present = {path.stem.lower() for path in entities_dir.glob("*.md")}
     hits = sum(1 for slug in expected if slug.lower() in present)
@@ -286,20 +288,22 @@ def _score_incremental(root: Path, first: SourceDoc) -> tuple[float, dict[str, A
     return hits / len(cases), {"cases": cases, "new_source": delta.name}
 
 
-def run_eval(
+def _run_eval_impl(
     root: Path,
     sources: tuple[SourceDoc, ...],
     qa_cases: tuple[QACase, ...],
 ) -> dict[str, Any]:
     """Run the full llm-wiki eval under the real skill scripts at *root*."""
+    entities = tuple(entity for source in sources for entity in source.entities)
+    source_tags = tuple(tag for source in sources for tag in source.tags)
     with wiki_root(root):
         init = wiki_core.init_wiki()
         if init.get("errors"):
             raise RuntimeError(f"init_wiki failed: {init['errors']}")
-        _write_taxonomy(root)
+        _write_taxonomy(root, source_tags)
         saved_paths = _emit_sources(root, sources)
         stubbed = wiki_entities.ensure_entity_stubs(
-            [{"name": name, "type": kind} for name, kind in GOLD_ENTITIES],
+            [{"name": name, "type": kind} for name, kind in entities],
             wiki_root=root,
             source="index",
         )
@@ -313,7 +317,7 @@ def run_eval(
         if not export.get("success"):
             raise RuntimeError(f"export_wiki failed: {export}")
         cases, qa_metrics, search_detail = _score_qa(root, qa_cases)
-        entity_recall, entity_detail = _score_entities(root)
+        entity_recall, entity_detail = _score_entities(root, entities)
         incremental_hit_rate, incremental_detail = _score_incremental(root, sources[0])
         lint_report = wiki_search.lint_wiki()
         if not isinstance(lint_report, dict):
@@ -343,8 +347,24 @@ def run_eval(
             },
             "search": search_detail,
             "incremental": incremental_detail,
+            "lint_details": {
+                "orphan_pages": lint_report.get("orphan_pages", []),
+                "broken_links": lint_report.get("broken_links", []),
+                "contradictions": lint_report.get("contradictions", []),
+                "tag_audit": lint_report.get("tag_audit", []),
+            },
         },
     }
+
+
+def run_eval(
+    root: Path,
+    sources: tuple[SourceDoc, ...],
+    qa_cases: tuple[QACase, ...],
+) -> dict[str, Any]:
+    """Run the suite with all model builders trapped off."""
+    with no_model_calls():
+        return _run_eval_impl(root, sources, qa_cases)
 
 
 def write_report(out_dir: Path, report: dict[str, Any]) -> Path:

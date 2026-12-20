@@ -90,6 +90,9 @@ def test_export_generates_the_full_document_tree(
     class_diagram = (output / "diagrams/class-diagram.md").read_text(encoding="utf-8")
     assert "Base <|-- Child" in class_diagram
     assert "Thing <|.. App" in class_diagram
+    assert "(../architecture.md)" in class_diagram
+    assert "(../README.md)" in class_diagram
+    assert "(../getting-started.md)" in class_diagram
     state = json.loads((output / ".codewiki-state.json").read_text(encoding="utf-8"))
     assert state["generator"] == "code_intel_export"
     assert state["modules_documented"] == result["modules"]

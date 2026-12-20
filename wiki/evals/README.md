@@ -61,6 +61,14 @@ The new suites ship deterministic built-in fixtures so they produce metrics offl
 External dataset, container or key overrides still skip loudly with exit 3 when absent.
 The RAG baseline gate is advisory in CI; `--strict` turns a regression into exit 1 and
 `--update` rebaselines only after a reviewed run.
+The two wiki benches install a no-model guard: embedding construction degrades to
+`None` and any model-builder call fails loudly. `code_wiki` reports both
+`symbol_coverage_pct` (against all gold symbols) and `effective_coverage_pct`
+(against the export cap), so capped sampling is not mistaken for a coverage
+regression. `llm_wiki` keeps its intentional lint negatives and writes the raw
+findings to `details.lint_details`. Healthy thresholds are retrieval/EM/F1/entity/
+incremental = 1.0 for `llm_wiki`, and module/graph/link = 1.0 plus
+`hub_generic_ratio <= 0.1` for `code_wiki`.
 
 ## Measurement rules
 

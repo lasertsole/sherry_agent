@@ -45,6 +45,31 @@ def test_github_export_flattens_pages_and_rewrites_links(wiki: Path, tmp_path: P
     assert (target / export._STATE_FILE).is_file()
 
 
+def test_raw_relative_links_rewrite_to_flattened_names(wiki: Path, tmp_path: Path) -> None:
+    raw = wiki / "raw" / "articles"
+    (raw / "README.md").write_text("# README\n\nSee [guide](docs/guide.md).\n", encoding="utf-8")
+    (raw / "docs__guide.md").write_text(
+        "# Guide\n\nBack [home](README.md) and [missing](../../BENCHMARKS.md).\n",
+        encoding="utf-8",
+    )
+    (raw / "docs__translations__README.md").write_text(
+        "# Translation\n\nSee [guide](../guide.md).\n", encoding="utf-8"
+    )
+
+    target = tmp_path / "raw-links"
+    export.export_wiki(wiki_root=wiki, target=target, mode="github", include_raw=True)
+
+    readme = (target / "raw__articles__README.md").read_text(encoding="utf-8")
+    guide = (target / "raw__articles__docs__guide.md").read_text(encoding="utf-8")
+    translation = (target / "raw__articles__docs__translations__README.md").read_text(
+        encoding="utf-8"
+    )
+    assert "[guide](raw__articles__docs__guide.md)" in readme
+    assert "[home](raw__articles__README.md)" in guide
+    assert "[missing](../../BENCHMARKS.md)" in guide
+    assert "[guide](raw__articles__docs__guide.md)" in translation
+
+
 def test_repo_export_preserves_paths_and_adds_chapter_entry(wiki: Path, tmp_path: Path) -> None:
     target = tmp_path / "repo-wiki"
     report = export.export_wiki(wiki_root=wiki, target=target, mode="repo", include_raw=True)

@@ -2,9 +2,9 @@
 
 Builds a minimal code_intel SQLite index, runs the real
 ``export_wiki_from_index`` into a temp directory, then scores the exported
-Markdown: symbol coverage, module completeness, Mermaid graph accuracy,
-relative-link validity and the share of generic names in the top-10 hubs.
-No agent and no LLM are used.
+Markdown: capped symbol coverage plus cap-adjusted effective coverage,
+module completeness, Mermaid graph accuracy, relative-link validity and the
+share of generic names in the top-10 hubs. No agent and no LLM are used.
 
 Metrics mirror plan section 4. Results land in
 evals/results/code_wiki/<run_id>/.
@@ -38,6 +38,7 @@ from evals.code_wiki.fixtures import (  # noqa: E402
     build_index_db,
     top_dirs,
 )
+from evals.shared.no_model import no_model_calls  # noqa: E402
 from skills.builtin.code_wiki.scripts import core as code_core  # noqa: E402
 
 _FENCE_RE = re.compile(r"^```mermaid\s*\n(.*?)^```", re.MULTILINE | re.DOTALL)
@@ -166,6 +167,25 @@ def score_links(wiki_dir: Path) -> tuple[float, list[dict]]:
     return (hits / len(cases) if cases else 0.0), cases
 
 
+def run_eval(
+    db_path: Path,
+    out_dir: Path,
+    gold_modules: tuple[str, ...] = GOLD_MODULES,
+    gold_symbols: tuple[str, ...] = GOLD_SYMBOLS,
+    *,
+    max_symbols: int = 12,
+) -> dict[str, Any]:
+    """Export the index with all model builders trapped off."""
+    with no_model_calls():
+        return _run_eval_impl(
+            db_path,
+            out_dir,
+            gold_modules,
+            gold_symbols,
+            max_symbols=max_symbols,
+        )
+
+
 def write_report(out_dir: Path, report: dict[str, Any]) -> Path:
     """Persist the JSON report and return its path."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -174,7 +194,7 @@ def write_report(out_dir: Path, report: dict[str, Any]) -> Path:
     return path
 
 
-def run_eval(
+def _run_eval_impl(
     db_path: Path,
     out_dir: Path,
     gold_modules: tuple[str, ...] = GOLD_MODULES,
@@ -203,6 +223,8 @@ def run_eval(
     total = int(state.get("total_symbols") or 0)
     exported = int(state.get("symbols") or 0)
     coverage_pct = 100.0 * exported / total if total else 0.0
+    coverage_base = min(total, max_symbols, len(gold_symbols)) if total else 0
+    effective_coverage_pct = 100.0 * exported / coverage_base if coverage_base else 0.0
 
     module_completeness, module_cases = score_modules(wiki_dir, gold_modules)
     names = set(symbol_names(db_path))
@@ -214,6 +236,10 @@ def run_eval(
 
     metrics: dict[str, Any] = {
         "symbol_coverage_pct": coverage_pct,
+        "effective_coverage_pct": effective_coverage_pct,
+        "export_symbol_cap": max_symbols,
+        "gold_symbols_total": len(gold_symbols),
+        "exported_symbols": exported,
         "module_completeness": module_completeness,
         "graph_accuracy": graph_accuracy,
         "link_validity": link_validity,

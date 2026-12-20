@@ -1120,9 +1120,24 @@ def _build_class_diagram(
             "",
             "No resolved inheritance or mixin edges among indexed symbols.",
         ]
-    architecture = _link("architecture", "architecture.md", link_style, "architecture")
-    readme = _link("README", "README.md", link_style, "README")
-    getting_started = _link("getting-started", "getting-started.md", link_style, "getting-started")
+    architecture = _link(
+        "architecture",
+        _page_target("architecture", from_dir="diagrams"),
+        link_style,
+        "architecture",
+    )
+    readme = _link(
+        "README",
+        _page_target("README", from_dir="diagrams"),
+        link_style,
+        "README",
+    )
+    getting_started = _link(
+        "getting-started",
+        _page_target("getting-started", from_dir="diagrams"),
+        link_style,
+        "getting-started",
+    )
     lines += ["", f"Related: {architecture} · {readme} · {getting_started}.", ""]
     fm = _page_frontmatter(
         title="Class Diagram",
@@ -1247,7 +1262,11 @@ def export_wiki_from_index(
     scoped_names = {str(symbol["name"]) for symbol in symbols}
     module_names = [name for name, _ in modules]
     old_state = _read_state(repo_name, tenant, output_root) if incremental else {}
-    changed = _changed_files_since(old_state, source_path) if incremental else None
+    changed = (
+        _changed_files_since(old_state, str(old_state.get("source_path") or source_path))
+        if incremental
+        else None
+    )
     regenerate: dict[str, bool] = {}
     for name, members in modules:
         if changed is None:

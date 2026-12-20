@@ -77,8 +77,11 @@ def test_markdown_and_wikilink_styles(indexed_repo: tuple[Path, Path], tmp_path:
 
     with pytest.raises(ValueError, match="link_style"):
         core.export_wiki_from_index(
-            "demo", str(db), output_root=tmp_path / "bad", link_style="html"
-        )  # type: ignore[arg-type]
+            "demo",
+            str(db),
+            output_root=tmp_path / "bad",
+            link_style="html",  # pyright: ignore[reportArgumentType]
+        )
 
 
 def test_chapter_mode_is_consumed_by_sync_wiki(
@@ -189,6 +192,31 @@ def test_incremental_keeps_unchanged_module_pages(
     assert "pkg" in result["regenerated_modules"]
     assert "chain" in result["skipped_modules"]
     assert "<!-- keep me -->" in chain_page.read_text(encoding="utf-8")
+
+
+def test_incremental_uses_recorded_source_path(
+    indexed_repo: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, db = indexed_repo
+    target = tmp_path / "incremental-source-path"
+    core.export_wiki_from_index("demo", str(db), output_root=target)
+    state_path = target / "demo" / ".codewiki-state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    state["source_path"] = str(repo)
+    state["source_sha"] = "known-sha"
+    state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    captured: dict[str, str] = {}
+
+    def _fake(state: dict, path: str) -> set[str]:
+        captured["path"] = path
+        return set()
+
+    monkeypatch.setattr(core, "_changed_files_since", _fake)
+    result = core.export_wiki_from_index("demo", str(db), output_root=target, incremental=True)
+
+    assert captured["path"] == str(repo)
+    assert result["skipped_modules"] == result["modules"]
 
 
 def test_incremental_without_previous_state_regenerates_everything(

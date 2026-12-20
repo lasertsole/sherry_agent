@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from evals.llm_wiki.fixtures import QA_CASES, SOURCES, load_dataset
+from evals.llm_wiki.fixtures import QA_CASES, SOURCES, QACase, SourceDoc, load_dataset
 from evals.llm_wiki.suite import (
     TOP_KS,
     extract_answer,
@@ -73,6 +73,36 @@ def test_run_eval_produces_planned_metrics(tmp_path: Path) -> None:
     assert len(result["cases"]) == len(QA_CASES)
     assert all(f"page_recall@{k}" in result["cases"][0] for k in TOP_KS)
     assert result["details"]["export"]["pages"]
+    lint_details = result["details"]["lint_details"]
+    assert lint_details["orphan_pages"] == []
+    assert len(lint_details["broken_links"]) == 2
+    assert len(lint_details["contradictions"]) == 1
+    assert len(lint_details["tag_audit"]) == 1
+
+
+def test_run_eval_uses_dataset_entities_and_tags(tmp_path: Path) -> None:
+    source = SourceDoc(
+        name="ext-doc",
+        category="articles",
+        title="External source",
+        keyword="external-entity",
+        summary="An external corpus source.",
+        facts="External Entity is documented in the source.",
+        answer="External Entity is documented",
+        entities=(("External Entity", "concept"),),
+        tags=("external",),
+    )
+    case = QACase(
+        question="What is the key fact about external-entity?",
+        keyword="external-entity",
+        gold_pages=(source.name,),
+        gold_answer=source.answer,
+    )
+    result = run_eval(tmp_path / "wiki", (source,), (case,))
+    assert result["metrics"]["entity_recall"] == 1.0
+    assert result["details"]["entity_recall"]["expected"] == ["External-Entity"]
+    taxonomy = (tmp_path / "wiki" / "SCHEMA.md").read_text(encoding="utf-8")
+    assert "- external" in taxonomy
 
 
 def test_main_writes_report_and_prints_aggregate(

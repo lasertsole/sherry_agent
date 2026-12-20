@@ -9,6 +9,7 @@ publish it like any other wiki chapter.
 from __future__ import annotations
 
 import os
+import posixpath
 import re
 import sys
 import json
@@ -76,6 +77,15 @@ def _page_name(rel: str, mode: str) -> str:
     return rel
 
 
+def _original_source_path(rel: str) -> str:
+    """Recover the pre-ingest path encoded in a flattened raw page name."""
+    parts = rel.split("/")
+    if len(parts) >= 2 and parts[0] == "raw":
+        stem = Path(parts[-1]).stem
+        return stem.replace("__", "/") + ".md"
+    return rel
+
+
 def _stem_of(target: str) -> str:
     """Normalize a wiki/markdown link target to a comparable stem."""
     value = target.split("#", 1)[0].split("?", 1)[0].strip().replace("\\", "/")
@@ -89,14 +99,22 @@ def _resolve_link(
     mode: str,
     name_by_stem: dict[str, str],
     name_by_path: dict[str, str],
+    origin_by_path: dict[str, str] | None = None,
+    origin: str | None = None,
 ) -> str | None:
     """Resolve one internal link to the exported page name."""
     if not target or _EXTERNAL_RE.match(target):
         return None
-    raw = target.split("#", 1)[0].split("?", 1)[0].strip()
+    raw = target.split("#", 1)[0].split("?", 1)[0].strip().replace("\\", "/")
     if not raw:
         return None
     name = name_by_path.get(raw.lower().removesuffix(".md"))
+    if name is None and origin_by_path and origin:
+        if raw.startswith("/"):
+            candidate = raw.lstrip("/")
+        else:
+            candidate = posixpath.normpath(posixpath.join(posixpath.dirname(origin), raw))
+        name = origin_by_path.get(candidate.lower().removesuffix(".md"))
     if name is None:
         name = name_by_stem.get(_stem_of(raw))
     if name is None:
@@ -113,19 +131,25 @@ def _rewrite_links(
     mode: str,
     name_by_stem: dict[str, str],
     name_by_path: dict[str, str],
+    origin_by_path: dict[str, str] | None = None,
+    origin: str | None = None,
 ) -> str:
     """Rewrite wikilinks and local markdown links to exported page names."""
 
     def wikilink(match: re.Match[str]) -> str:
         raw, _, label = match.group(1).partition("|")
-        resolved = _resolve_link(raw, current_name, mode, name_by_stem, name_by_path)
+        resolved = _resolve_link(
+            raw, current_name, mode, name_by_stem, name_by_path, origin_by_path, origin
+        )
         if resolved is None:
             return match.group(0)
         return f"[{label or raw}]({resolved})"
 
     def markdown_link(match: re.Match[str]) -> str:
         raw = match.group(2)
-        resolved = _resolve_link(raw, current_name, mode, name_by_stem, name_by_path)
+        resolved = _resolve_link(
+            raw, current_name, mode, name_by_stem, name_by_path, origin_by_path, origin
+        )
         if resolved is None:
             return match.group(0)
         return f"[{match.group(1)}]({resolved})"
@@ -174,9 +198,12 @@ def export_wiki(
     }
     name_by_stem: dict[str, str] = {}
     name_by_path: dict[str, str] = {}
+    origin_by_path: dict[str, str] = {}
     for rel, name in names.items():
         name_by_stem[Path(rel).stem.lower()] = name
         name_by_path[rel.removesuffix(".md").lower()] = name
+        origin = _original_source_path(rel)
+        origin_by_path[origin.removesuffix(".md").lower()] = name
 
     destination.mkdir(parents=True, exist_ok=True)
     removed: list[str] = []
@@ -195,7 +222,15 @@ def export_wiki(
     for rel, name in names.items():
         source = root / rel
         content = source.read_text(encoding="utf-8", errors="replace")
-        exported = _rewrite_links(content, name, mode, name_by_stem, name_by_path)
+        exported = _rewrite_links(
+            content,
+            name,
+            mode,
+            name_by_stem,
+            name_by_path,
+            origin_by_path,
+            _original_source_path(rel),
+        )
         out = destination / name
         out.parent.mkdir(parents=True, exist_ok=True)
         atomic_write_text(out, exported)
