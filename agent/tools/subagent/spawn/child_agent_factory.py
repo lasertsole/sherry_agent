@@ -717,9 +717,9 @@ async def _build_child_agent(
             ``response_format`` (a raw schema resolves to ``AutoStrategy``: the
             provider's native structured output where supported, else a
             structured-output tool call WITH a forced ``tool_choice``), while
-            ``build_structured_output_prompt`` keeps the schema in the system
-            prompt as the prompt-level fallback and Tier 1 re-validates on
-            resume. Because some providers (DeepSeek) reject a forced
+            ``build_structured_output_prompt`` keeps the schema in the task
+            HumanMessage as the prompt-level fallback and Tier 1 re-validates
+            on resume. Because some providers (DeepSeek) reject a forced
             ``tool_choice`` in thinking mode, a schema-bound child is built with
             thinking OFF when the learned cap says so
             (``_select_child_llm(thinking_off=True)``); the same learned label

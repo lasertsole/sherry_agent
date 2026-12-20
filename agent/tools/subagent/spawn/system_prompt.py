@@ -31,6 +31,11 @@ class SubagentPromptContext:
     """
 
     role: SubagentSessionRole
+    #: The step/task text. It is delivered in the initial HumanMessage (so
+    #: chained steps append like user turns); it is intentionally NOT rendered
+    #: in the system prompt, which stays stable across a reused child session.
+    #: Compression preserves the task message via its ``subagent_task``
+    #: metadata (see middlewares/summarization/compression.py).
     task: str
     functional_role: FunctionalRole = FunctionalRole.GENERAL
     role_description: str = ""
@@ -173,12 +178,10 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
             expert_lines.append(ctx.available_skills.strip())
         sections.append("\n".join(expert_lines))
 
-    # Section 1.5: Your Task. The system prompt is a SystemMessage outside the
-    # conversation history, so compression cannot evict it. Keeping the task
-    # here (in addition to the initial HumanMessage) means a long-running child
-    # never loses sight of what it was asked to do after its history is summed.
-    if ctx.task:
-        dynamic_sections.append(f"## Your Task\n\n{ctx.task}")
+    # The task itself is NOT duplicated here: it rides in the initial
+    # HumanMessage, so a chained TaskFlow step can append its task like a new
+    # user turn on the same child session. Compression re-injects that message
+    # as a task anchor; the system prompt stays stable across steps.
 
     if role_prompt_body:
         sections.append(f"## Role Instructions\n{role_prompt_body}")

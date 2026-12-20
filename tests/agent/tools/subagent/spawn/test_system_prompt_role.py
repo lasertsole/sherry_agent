@@ -68,13 +68,12 @@ class TestTaskTrackingGuidance:
         assert "read your todo list to recover what remains" in prompt
         assert "For simple single-step tasks" in prompt
 
-    def test_guidance_sits_in_the_static_prefix_before_the_dynamic_task(self):
+    def test_guidance_sits_in_the_static_prefix(self):
         prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X")
-        assert (
-            prompt.index("## Task Tracking")
-            < prompt.index("## Rules")
-            < prompt.index("## Your Task")
-        )
+        assert prompt.index("## Task Tracking") < prompt.index("## Rules")
+        # The task rides in the initial HumanMessage, never duplicated here.
+        assert "## Your Task" not in prompt
+        assert "Do X" not in prompt
 
     def test_guidance_can_be_suppressed_for_a_tool_denied_child(self):
         prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X", has_todo_tool=False)
@@ -180,13 +179,14 @@ class TestSharedStaticPrefix:
             requester_session_key="parent",
             environment={"project_dir": "/repo-b"},
         )
-        first_prefix = first.split("## Your Task", 1)[0]
-        second_prefix = second.split("## Your Task", 1)[0]
+        first_prefix = first.split("## Task Environment", 1)[0]
+        second_prefix = second.split("## Task Environment", 1)[0]
         assert first_prefix == second_prefix
         assert "## Rules" in first_prefix
         assert "## Output Format" in first_prefix
         assert "## Session Context" not in first_prefix
         assert "Task A" not in first_prefix
+        assert "## Your Task" not in first
 
 
 def test_new_tests_use_unique_agent_prefix_guidance():

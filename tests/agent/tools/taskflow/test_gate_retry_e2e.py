@@ -113,7 +113,10 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
     # child agent's response_format is built from it) and as prompt text.
     first = _captured_lane[0]
     assert first["output_schema"] == _SCHEMA, "the schema rides into the child executor"
-    assert "count" in first["system_prompt"], "the prompt-level schema text is present"
+    assert "count" in first["user_message"], (
+        "the prompt-level schema text rides in the task message"
+    )
+    assert "JSON schema" not in first["system_prompt"], "the system prompt stays schema-free"
 
     flow = await store_sqlite.get_flow("flow-e2e", _SESSION)
     assert flow is not None

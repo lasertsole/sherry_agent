@@ -1005,7 +1005,14 @@ async def _execute_subagent_scoped(
 
             # origin=user makes the task summarize as `[User]` (2000 chars)
             # instead of `[System notice]` (500 chars) when history is compacted.
-            messages = [HumanMessage(content=user_message, metadata={"origin": "user"})]
+            # subagent_task marks it as the task anchor that compression
+            # re-injects after summarizing away earlier history.
+            messages = [
+                HumanMessage(
+                    content=user_message,
+                    metadata={"origin": "user", "subagent_task": True},
+                )
+            ]
 
             # Invoke the child agent under the wall-clock timeout (0 disables it).
             # ``_invoke`` is reused by goal-loop continuation turns: the same

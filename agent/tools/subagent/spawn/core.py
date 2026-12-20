@@ -345,23 +345,27 @@ def _assemble_child_prompts(
     if writable_directive:
         system_prompt = f"{system_prompt}\n{writable_directive}"
 
-    # Append attachment-aware and schema-constraint suffixes to the system prompt
+    # Append attachment-aware and isolation suffixes to the system prompt.
     if attachment_prompt_suffix:
         system_prompt = f"{system_prompt}\n{attachment_prompt_suffix}"
 
     if isolated:
         system_prompt = f"{system_prompt}\n{_ISOLATION_PROMPT_NOTE}"
 
-    if output_schema:
-        schema_prompt = build_structured_output_prompt(output_schema)
-        if schema_prompt:
-            system_prompt = f"{system_prompt}\n{schema_prompt}"
-
     user_message = build_subagent_initial_user_message(
         task,
         depth=child_depth,
         max_depth=max_depth,
     )
+    # The per-step JSON schema rides with the task in the HumanMessage rather
+    # than the system prompt: chained steps on one reused child session can have
+    # different output_schema values, and mutating the system prompt per step
+    # would invalidate the cached prefix. The request-level response_format
+    # still enforces the schema at generation time.
+    if output_schema:
+        schema_prompt = build_structured_output_prompt(output_schema).strip()
+        if schema_prompt:
+            user_message = f"{user_message}\n\n{schema_prompt}"
     return system_prompt, user_message
 
 

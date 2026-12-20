@@ -179,6 +179,43 @@ def _candidate_restore_paths(
     return candidates
 
 
+_SUBAGENT_TASK_META_KEY = "subagent_task"
+
+
+def _is_subagent_task_message(message: BaseMessage) -> bool:
+    """True for the child's initial task HumanMessage (tagged at spawn)."""
+    meta = getattr(message, "metadata", None) or {}
+    return isinstance(meta, dict) and bool(meta.get(_SUBAGENT_TASK_META_KEY))
+
+
+def _inject_subagent_task_anchor(
+    final_messages: list[BaseMessage],
+    original_messages: Sequence[BaseMessage],
+) -> list[BaseMessage]:
+    """Keep the child's task message visible after compression.
+
+    The task no longer lives in the child's SystemMessage (it rides in the
+    initial HumanMessage so chained steps can append like user turns), so a
+    compaction that summarizes that message away would hide the requirements.
+    Re-insert the tagged task message after the summary pair / before the
+    preserved tail whenever it is no longer present. Non-child sessions carry
+    no tagged message and are returned unchanged.
+    """
+    if any(_is_subagent_task_message(message) for message in final_messages):
+        return final_messages
+    anchor = next(
+        (message for message in original_messages if _is_subagent_task_message(message)),
+        None,
+    )
+    if anchor is None:
+        return final_messages
+    insert_at = 0
+    for index, message in enumerate(final_messages):
+        if getattr(message, "additional_kwargs", {}).get("lc_source") == _SUMMARY_LC_SOURCE:
+            insert_at = index + 1
+    return [*final_messages[:insert_at], anchor, *final_messages[insert_at:]]
+
+
 def _restore_recent_files(
     final_messages: list[BaseMessage],
     original_messages: Sequence[BaseMessage],
@@ -553,6 +590,7 @@ class CompressionMixin:
             final_messages = self._inject_recovery_context(final_messages, recovery_ctx, session_id)
 
         final_messages = _restore_recent_files(final_messages, original_messages, session_id)
+        final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
 
         self._record_compression(session_id, original_messages, final_messages, strategy_used)
         self._compaction_just_happened = True
@@ -654,6 +692,7 @@ class CompressionMixin:
         final_messages = await asyncio.to_thread(
             _restore_recent_files, final_messages, original_messages, session_id
         )
+        final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
 
         await asyncio.to_thread(
             self._record_compression, session_id, original_messages, final_messages, strategy_used

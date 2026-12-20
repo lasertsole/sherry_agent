@@ -2,20 +2,19 @@
 
 Locks the three-line-of-defence design:
 
-1. the task lives in the child's system prompt (compression cannot evict a
-   SystemMessage), plus the initial task message is marked ``origin: user`` so
-   a compaction summary labels it ``[User]`` (2000 chars) instead of
-   ``[System notice]`` (500 chars);
+1. the task rides in the initial task HumanMessage (tagged ``origin: user`` and
+   ``subagent_task`` so a compaction labels it ``[User]`` and re-injects it as
+   a task anchor after summarizing history away), while the child system prompt
+   stays task-free and stable across a reused session;
 2. the task's acceptance clauses are persisted in the child's state register
    and cleared on release;
 3. the completion judge can return DRIFTED, which injects a correction that
    refocuses the child, and three drifts report ``task_drift_3_times``.
 
 The plan's "fix 10" (opening ``need_update_system_prompt`` for children) is
-deliberately NOT applied: a child's system prompt is outside the compressed
-message list, and that flag would rebuild it through the MAIN agent's builder,
-replacing the child prompt. ``test_child_prompt_survives_compression_without_flag``
-locks that decision.
+deliberately NOT applied: that flag would rebuild the child system prompt
+through the MAIN agent's builder, replacing the child prompt.
+``test_child_prompt_survives_compression_without_flag`` locks that decision.
 """
 
 from __future__ import annotations
@@ -64,15 +63,14 @@ def _ctx(task: str) -> SubagentPromptContext:
     )
 
 
-# ── 1. system prompt carries the task ───────────────────────────────────────
+# ── 1. system prompt is task-free (task rides in the HumanMessage) ──────────
 
 
-def test_system_prompt_includes_task():
+def test_system_prompt_excludes_task():
     prompt = build_subagent_system_prompt_from_context(_ctx(_TASK))
-    assert f"## Your Task\n\n{_TASK}" in prompt
-    # The task is in the dynamic tail so sibling children share the static
-    # role/rules prefix.
-    assert prompt.index("## Your Role") < prompt.index("## Rules") < prompt.index("## Your Task")
+    assert "## Your Task" not in prompt
+    assert _TASK not in prompt
+    assert prompt.index("## Your Role") < prompt.index("## Rules")
 
 
 def test_system_prompt_empty_task():
@@ -84,8 +82,8 @@ def test_child_prompt_survives_compression_without_flag():
     """A child's SystemMessage is not in the compressed message list.
 
     ``need_update_system_prompt`` stays OFF for children: turning it on would
-    route the rebuild through the main builder and replace the child prompt
-    (which now carries the task). This locks that decision at the spec seam.
+    route the rebuild through the main builder and replace the child prompt.
+    This locks that decision at the spec seam.
     """
     from agent.middlewares import specs
 
@@ -153,10 +151,9 @@ async def test_task_humanmessage_has_origin_user(monkeypatch: pytest.MonkeyPatch
     assert seen, "child agent was never invoked"
     first = seen[0][0]
     assert isinstance(first, HumanMessage)
-    assert (
-        first.additional_kwargs.get("metadata", {}).get("origin") == "user"
-        or getattr(first, "metadata", {}).get("origin") == "user"
-    )
+    meta = getattr(first, "metadata", None) or first.additional_kwargs.get("metadata", {})
+    assert meta.get("origin") == "user"
+    assert meta.get("subagent_task") is True
 
 
 def test_compression_labels_task_as_user():

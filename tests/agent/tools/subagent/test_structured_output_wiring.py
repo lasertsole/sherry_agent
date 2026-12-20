@@ -3,7 +3,7 @@
 ``_build_child_agent`` hands the step's schema to ``create_agent`` as
 ``response_format`` (a raw schema → LangChain's AutoStrategy: the provider's
 native structured output where supported, else a structured-output tool call),
-while the schema text in the system prompt stays as the prompt-level fallback
+while the schema text in the task HumanMessage stays as the prompt-level fallback
 and Tier 1 re-validates on resume. ``sessions_spawn`` exposes the same schema
 to the LLM for tool-driven children, so both spawn doors agree.
 """
@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from agent.tools.subagent.spawn.core import _build_child_agent
-from agent.tools.subagent.types import SubagentSessionRole
+from agent.tools.subagent.types import FunctionalRole, SubagentSessionRole
 
 pytestmark = [pytest.mark.unit]
 
@@ -331,3 +331,51 @@ class TestDegradationTrigger:
         assert _child_model_identity(
             None, FunctionalRole.RESEARCHER, "auxiliary", SubagentSessionRole.LEAF
         ) == ("deepseek", "deepseek-flash")
+
+
+class TestPromptStabilityAcrossSteps:
+    """Task + per-step schema live in the HumanMessage; the system prompt is stable."""
+
+    @staticmethod
+    def _assemble(task: str, output_schema: dict | None, session_key: str = "child-1"):
+        from agent.tools.subagent.spawn.core import _assemble_child_prompts
+
+        return _assemble_child_prompts(
+            SimpleNamespace(writable_dirs=[]),
+            task=task,
+            role=SubagentSessionRole.LEAF,
+            functional_role=FunctionalRole.GENERAL,
+            role_def=None,
+            child_depth=1,
+            max_depth=3,
+            child_session_key=session_key,
+            controller_session_key="parent-1",
+            requester_display_key="parent",
+            attachment_prompt_suffix="",
+            isolated=False,
+            output_schema=output_schema,
+        )
+
+    def test_schema_text_rides_in_the_user_message(self):
+        schema = {
+            "type": "object",
+            "properties": {"zz_unique_field": {"type": "string"}},
+            "required": ["zz_unique_field"],
+        }
+        system_prompt, user_message = self._assemble("Do the step", schema)
+
+        assert "zz_unique_field" in user_message
+        assert "ONLY the raw JSON" in user_message
+        assert "JSON schema" not in system_prompt
+        assert "zz_unique_field" not in system_prompt
+
+    def test_system_prompt_is_byte_stable_across_steps_with_different_tasks_and_schemas(self):
+        schema_a = {"type": "object", "properties": {"alpha": {"type": "string"}}}
+        schema_b = {"type": "object", "properties": {"beta": {"type": "integer"}}}
+
+        sys_a, user_a = self._assemble("Step A task", schema_a)
+        sys_b, user_b = self._assemble("Step B task", schema_b)
+
+        assert sys_a == sys_b
+        assert "Step A task" in user_a and "alpha" in user_a
+        assert "Step B task" in user_b and "beta" in user_b
