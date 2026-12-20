@@ -12,7 +12,12 @@ import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-import yaml
+from loguru import logger
+
+try:
+    import yaml
+except ImportError:  # plain-text frontmatter fallback stays available
+    yaml = None
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -105,7 +110,7 @@ def _page_info(path: Path, root: Path) -> dict:
     }
 
 
-def rebuild_index(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
+def _rebuild_index_impl(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rebuild index.md from page frontmatter, preserving manual blocks."""
     root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     if not root.is_dir():
@@ -136,7 +141,16 @@ def rebuild_index(wiki_root: Path | str | None = None, tenant: str | None = None
     return {"indexed": sum(len(items) for items in grouped.values()), "path": str(index_path)}
 
 
-def rotate_log(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
+def rebuild_index(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
+    """Rebuild the index, returning a degraded result instead of raising."""
+    try:
+        return _rebuild_index_impl(wiki_root, tenant)
+    except Exception as exc:  # noqa: BLE001 - index maintenance is advisory
+        logger.warning(f"llm_wiki: index rebuild failed: {exc}")
+        return {"indexed": 0, "path": "", "errors": [str(exc)]}
+
+
+def _rotate_log_impl(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rotate log.md to log-YYYY.md once it holds more than 500 entries."""
     root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     log_path = root / "log.md"
@@ -164,7 +178,16 @@ def rotate_log(wiki_root: Path | str | None = None, tenant: str | None = None) -
     }
 
 
-def check_index_completeness(
+def rotate_log(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
+    """Rotate the log, returning a degraded result instead of raising."""
+    try:
+        return _rotate_log_impl(wiki_root, tenant)
+    except Exception as exc:  # noqa: BLE001 - log rotation is advisory
+        logger.warning(f"llm_wiki: log rotation failed: {exc}")
+        return {"rotated": False, "entries": 0, "path": "", "errors": [str(exc)]}
+
+
+def _check_index_completeness_impl(
     wiki_root: Path | str | None = None, tenant: str | None = None
 ) -> dict:
     """Compare links in index.md with the actual markdown page stems."""
@@ -195,7 +218,18 @@ def check_index_completeness(
     }
 
 
-def stale_pages(
+def check_index_completeness(
+    wiki_root: Path | str | None = None, tenant: str | None = None
+) -> dict:
+    """Compare index links with page stems; degrade to an empty diff."""
+    try:
+        return _check_index_completeness_impl(wiki_root, tenant)
+    except Exception as exc:  # noqa: BLE001 - completeness check is advisory
+        logger.warning(f"llm_wiki: index completeness check failed: {exc}")
+        return {"missing_from_index": [], "extra_in_index": [], "errors": [str(exc)]}
+
+
+def _stale_pages_impl(
     max_age_days: int = 90,
     wiki_root: Path | str | None = None,
     tenant: str | None = None,
@@ -242,6 +276,20 @@ def stale_pages(
         if is_stale:
             stale.append(path.relative_to(root).as_posix())
     return sorted(stale)
+
+
+def stale_pages(
+    max_age_days: int = 90,
+    wiki_root: Path | str | None = None,
+    tenant: str | None = None,
+    check_sources: bool = False,
+) -> list[str]:
+    """Return stale pages, degrading to an empty list on read failures."""
+    try:
+        return _stale_pages_impl(max_age_days, wiki_root, tenant, check_sources)
+    except Exception as exc:  # noqa: BLE001 - staleness check is advisory
+        logger.warning(f"llm_wiki: stale page scan failed: {exc}")
+        return []
 
 
 # Compatibility alias for the package export name.

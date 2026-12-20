@@ -140,6 +140,17 @@ writes a deterministic snapshot outside the source wiki. GitHub mode emits
 `README.md` chapter entry that `scripts/sync_wiki.py::discover_chapters` can
 publish. Internal links are rewritten to exported page names.
 
+## Degradation boundaries
+
+`skills.builtin.llm_wiki.scripts` loads each module independently; a broken
+module becomes a degraded stub instead of making the whole import fail. Optional
+`numpy`, `yaml` and `atomic_write_text` dependencies have local fallbacks: vector
+recall is disabled, frontmatter uses JSON, and writes use `Path.write_text`.
+`ingest`, `entities`, `enrich`, `graph`, `graph_query`, `search`, `maintenance`,
+`export` and `contradictions` keep one bad file or page from aborting the batch.
+The CLI returns structured JSON with `success: false` on a bad namespace or
+command failure.
+
 ## Tests
 
 | Area | Tests |
@@ -154,3 +165,4 @@ publish. Internal links are rewritten to exported page names.
 | Namespaces and entity stubs | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
 | Contradiction detection | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
 | Wiki export | `tests/skills/builtin/llm_wiki/test_export.py` |
+| Layer degradation | `tests/skills/builtin/llm_wiki/test_degradation.py` |

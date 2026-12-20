@@ -132,6 +132,17 @@ fail-open입니다. `detect_contradictions()`는 `topic` frontmatter(없으면 �
 `scripts/sync_wiki.py::discover_chapters`가 게시할 수 있는 `README.md` 챕터
 항목을 추가합니다. 내부 링크는 내보낸 페이지 이름으로 다시 쓰여집니다.
 
+## 성능 저하 경계
+
+`skills.builtin.llm_wiki.scripts`는 각 모듈을 독립적으로 불러옵니다. 깨진 모듈은
+성능이 저하된 stub가 되며 전체 가져오기가 실패하지 않습니다. 선택적 의존성인
+`numpy`, `yaml`, `atomic_write_text`에는 로컬 대체 수단이 있어 벡터 검색은 꺼지고,
+frontmatter는 JSON을 사용하며, 쓰기는 `Path.write_text`로 전환됩니다.
+`ingest`, `entities`, `enrich`, `graph`, `graph_query`, `search`, `maintenance`,
+`export`, `contradictions`는 잘못된 파일이나 페이지 하나 때문에 배치 전체를 멈추지
+않습니다. CLI는 잘못된 네임스페이스나 명령 실패 시 `success: false`가 포함된
+구조화 JSON을 반환합니다.
+
 ## 테스트
 
 | 범위 | 테스트 |
@@ -146,3 +157,4 @@ fail-open입니다. `detect_contradictions()`는 `topic` frontmatter(없으면 �
 | 네임스페이스와 엔티티 stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
 | 모순 감지 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
 | wiki 게시 | `tests/skills/builtin/llm_wiki/test_export.py` |
+| 계층별 성능 저하 | `tests/skills/builtin/llm_wiki/test_degradation.py` |

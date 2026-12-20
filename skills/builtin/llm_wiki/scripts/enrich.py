@@ -18,7 +18,14 @@ import threading
 from pathlib import Path
 
 from loguru import logger
-from pub.atomic_write import atomic_write_text
+
+try:
+    from pub.atomic_write import atomic_write_text
+except ImportError:  # direct write is an acceptable fallback for local wikis
+
+    def atomic_write_text(path, text):
+        Path(path).write_text(text, encoding="utf-8")
+
 
 _scripts_dir = Path(__file__).resolve().parent
 _core = sys.modules.get("wiki_core")
@@ -175,8 +182,12 @@ def enrich_entity_pages(
     max_pages: int = DEFAULT_MAX_PAGES,
 ) -> dict:
     """Expand auto-generated entity pages with grounded prose; fail-open."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
-    entities_dir = root / "entities"
+    try:
+        root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
+        entities_dir = root / "entities"
+    except Exception as exc:  # noqa: BLE001 - path resolution is a contained failure
+        logger.warning(f"llm_wiki: enrich root unavailable: {exc}")
+        return {"candidates": 0, "enriched": [], "skipped": [], "failed": []}
     result: dict = {"candidates": 0, "enriched": [], "skipped": [], "failed": []}
     if not entities_dir.is_dir():
         return result
@@ -185,31 +196,37 @@ def enrich_entity_pages(
         processed = sum(len(result[key]) for key in ("enriched", "skipped", "failed"))
         if processed >= max_pages:
             break
-        content = path.read_text(encoding="utf-8", errors="replace")
-        fields, body = _split_frontmatter(content)
-        if str(fields.get("type") or "") != "entity" or AUTO_MARKER not in body:
-            continue
-        result["candidates"] += 1
-        sources = fields.get("sources") or []
-        if isinstance(sources, str):
-            sources = [sources]
-        source_text = _source_text(root, [str(item) for item in sources])
-        if not source_text:
-            result["skipped"].append({"path": path.name, "reason": "no_source"})
-            continue
-        name = str(fields.get("title") or path.stem)
-        entity_type = str(fields.get("entity_type") or "unknown")
         try:
-            raw = _run_async(_enrich_async(name, entity_type, source_text))
-            enrichment = _parse_enrichment(raw)
-        except Exception as exc:  # noqa: BLE001 - enrichment is additive
-            logger.warning(f"llm_wiki: entity enrichment failed for {path.name}: {exc}")
-            enrichment = None
-        if enrichment is None:
-            result["failed"].append({"path": path.name, "reason": "model_unavailable_or_invalid"})
-            continue
-        atomic_write_text(
-            path, _render(fields, name, enrichment["summary"], enrichment["evidence"])
-        )
-        result["enriched"].append(f"entities/{path.name}")
+            content = path.read_text(encoding="utf-8", errors="replace")
+            fields, body = _split_frontmatter(content)
+            if str(fields.get("type") or "") != "entity" or AUTO_MARKER not in body:
+                continue
+            result["candidates"] += 1
+            sources = fields.get("sources") or []
+            if isinstance(sources, str):
+                sources = [sources]
+            source_text = _source_text(root, [str(item) for item in sources])
+            if not source_text:
+                result["skipped"].append({"path": path.name, "reason": "no_source"})
+                continue
+            name = str(fields.get("title") or path.stem)
+            entity_type = str(fields.get("entity_type") or "unknown")
+            try:
+                raw = _run_async(_enrich_async(name, entity_type, source_text))
+                enrichment = _parse_enrichment(raw)
+            except Exception as exc:  # noqa: BLE001 - enrichment is additive
+                logger.warning(f"llm_wiki: entity enrichment failed for {path.name}: {exc}")
+                enrichment = None
+            if enrichment is None:
+                result["failed"].append(
+                    {"path": path.name, "reason": "model_unavailable_or_invalid"}
+                )
+                continue
+            atomic_write_text(
+                path, _render(fields, name, enrichment["summary"], enrichment["evidence"])
+            )
+            result["enriched"].append(f"entities/{path.name}")
+        except Exception as exc:  # noqa: BLE001 - one bad page must not abort the batch
+            logger.warning(f"llm_wiki: enrich page {path.name} failed: {exc}")
+            result["failed"].append({"path": path.name, "reason": "page_error"})
     return result

@@ -79,20 +79,23 @@ def save_source(
     Returns:
         dict: Save result, containing file_path, sha256, success
     """
-    wiki_root = get_wiki_path(tenant)
-    raw_dir = wiki_root / "raw" / category
-    raw_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        wiki_root = get_wiki_path(tenant)
+        raw_dir = wiki_root / "raw" / category
+        raw_dir.mkdir(parents=True, exist_ok=True)
 
-    if not filename:
-        # Generate the filename from the first 20 chars of content + date
-        prefix = content[:20].strip().replace(" ", "-").replace("\n", "")
-        today = date.today().isoformat()
-        filename = f"{prefix}-{today}.md"
+        if not filename:
+            # Generate the filename from the first 20 chars of content + date
+            prefix = content[:20].strip().replace(" ", "-").replace("\n", "")
+            today = date.today().isoformat()
+            filename = f"{prefix}-{today}.md"
 
-    file_path = raw_dir / filename
-
-    sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+        file_path = raw_dir / filename
+        sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+    except Exception as exc:  # noqa: BLE001 - path setup is a contained failure
+        logger.exception(f"Failed to prepare source path: {exc}")
+        return {"success": False, "error": str(exc)}
     if existing is not None:
         return {
             "deduped": True,
@@ -131,14 +134,18 @@ def save_search_result(
     auto_maintain: bool = True,
 ) -> dict:
     """Store a web-search result as a normal raw source with provenance fields."""
-    wiki_root = get_wiki_path(tenant)
-    raw_dir = wiki_root / "raw" / category
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    if not filename:
-        digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
-        filename = f"search-{date.today().isoformat()}-{digest}.md"
-    sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
-    existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+    try:
+        wiki_root = get_wiki_path(tenant)
+        raw_dir = wiki_root / "raw" / category
+        raw_dir.mkdir(parents=True, exist_ok=True)
+        if not filename:
+            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()[:8]
+            filename = f"search-{date.today().isoformat()}-{digest}.md"
+        sha256_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+        existing = _find_existing_sha256(category, sha256_hash, wiki_root)
+    except Exception as exc:  # noqa: BLE001 - path setup is a contained failure
+        logger.exception(f"Failed to prepare search source path: {exc}")
+        return {"success": False, "error": str(exc)}
     if existing is not None:
         return {
             "deduped": True,
@@ -462,9 +469,13 @@ def save_binary_source(
         return {"success": False, "error": "empty payload"}
     kind = content_type.lower().lstrip(".")
     category = _CATEGORY_BY_TYPE.get(kind, "articles")
-    root = Path(wiki_root) if wiki_root else get_wiki_path(tenant)
-    sha256_hash = hashlib.sha256(content_bytes).hexdigest()
-    existing = _find_existing_sha256(category, sha256_hash, root)
+    try:
+        root = Path(wiki_root) if wiki_root else get_wiki_path(tenant)
+        sha256_hash = hashlib.sha256(content_bytes).hexdigest()
+        existing = _find_existing_sha256(category, sha256_hash, root)
+    except Exception as exc:  # noqa: BLE001 - path setup is a contained failure
+        logger.exception(f"Failed to prepare binary source path: {exc}")
+        return {"success": False, "error": str(exc), "content_type": kind}
     if existing is not None:
         return {
             "deduped": True,
@@ -492,9 +503,12 @@ def save_binary_source(
             close()
         logger.warning(f"llm_wiki: semantic extraction failed: {exc}")
 
-    raw_dir = root / "raw" / category
-    raw_dir.mkdir(parents=True, exist_ok=True)
-
+    try:
+        raw_dir = root / "raw" / category
+        raw_dir.mkdir(parents=True, exist_ok=True)
+    except Exception as exc:  # noqa: BLE001 - report, never raise from a skill script
+        logger.exception(f"Failed to prepare raw directory: {exc}")
+        return {"success": False, "error": str(exc), "content_type": kind}
     if filename:
         stem = Path(filename).stem
     else:

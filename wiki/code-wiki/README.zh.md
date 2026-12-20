@@ -63,3 +63,12 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 `SKILL.md` 的 Step 0.5 要求按 Purpose、Entry points、Mechanism、Pitfalls、Related
 的顺序写散文，每个非确定性结论都带 `source:file:line` 引用，页面不超过 200 行，
 并在报告完成前运行两个验证门禁。
+
+## 降级边界
+
+`export_wiki_from_index` 不再中止，而是分层降级：索引不可读时返回
+`fallback: true` 与 `index_unreadable`，非法导出上限使用安全默认值，
+`_clean_stale_modules` 记录单个删除失败并继续处理其余页面。单个模块页失败时跳过该页，
+其他页照常写入；图表或入口页构建失败时写入占位页。辅助页面
+（`index.md`、`log.md`、`SCHEMA.md`）和 `.codewiki-state.json` 的失败会写入 `errors`，
+报告同时标记 `degraded: true`。CLI 保持结构化 JSON 输出，并在文本模式打印非致命错误数。

@@ -19,7 +19,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loguru import logger
-import numpy as np
+
+try:
+    import numpy as np
+except ImportError:  # numpy is optional for semantic recall
+    np = None
 
 from config.features import SKILLS_TOOLING
 
@@ -147,10 +151,14 @@ def _connect(wiki_root: Path | None, tenant: str | None = None) -> sqlite3.Conne
             return None
     if not db_path.is_file():
         return None
-    conn = sqlite3.connect(str(db_path), timeout=30.0)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 30000")
-    return conn
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=30.0)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 30000")
+        return conn
+    except Exception as exc:  # noqa: BLE001 - queries degrade to empty results
+        logger.warning("llm_wiki: graph database unavailable: {}", exc)
+        return None
 
 
 def _row_to_node(row: sqlite3.Row) -> WikiNode:
@@ -553,6 +561,8 @@ def _query_tokens(question: str) -> list[str]:
 def _semantic_recall(conn: sqlite3.Connection, question: str, limit: int = 10) -> list[int]:
     """Cosine recall over stored node vectors; empty when embed is unavailable."""
     try:
+        if np is None:
+            return []
         if not conn.execute("SELECT 1 FROM wiki_node_vectors LIMIT 1").fetchone():
             return []
         from models import try_build_embed_model

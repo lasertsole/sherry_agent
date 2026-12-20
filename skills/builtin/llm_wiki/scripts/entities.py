@@ -15,7 +15,15 @@ import importlib.util
 from datetime import date
 from pathlib import Path
 
-from pub.atomic_write import atomic_write_text
+from loguru import logger
+
+try:
+    from pub.atomic_write import atomic_write_text
+except ImportError:  # direct write is an acceptable fallback for local wikis
+
+    def atomic_write_text(path, text):
+        Path(path).write_text(text, encoding="utf-8")
+
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -63,10 +71,14 @@ def ensure_entity_stubs(
     max_stubs: int = MAX_ENTITY_STUBS,
 ) -> list[str]:
     """Create missing ``entities/`` stubs; return their relative paths."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
-    entities_dir = root / "entities"
-    entities_dir.mkdir(parents=True, exist_ok=True)
-    existing = {path.stem.lower() for path in entities_dir.glob("*.md")}
+    try:
+        root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
+        entities_dir = root / "entities"
+        entities_dir.mkdir(parents=True, exist_ok=True)
+        existing = {path.stem.lower() for path in entities_dir.glob("*.md")}
+    except Exception as exc:  # noqa: BLE001 - stub generation is additive
+        logger.warning(f"llm_wiki: entity directory unavailable: {exc}")
+        return []
     today = date.today().isoformat()
     source_stem = Path(source).stem if source else "index"
     created: list[str] = []
@@ -118,6 +130,10 @@ def ensure_entity_stubs(
             "- [[SCHEMA]] — wiki schema\n"
         )
         target = entities_dir / f"{slug}.md"
-        atomic_write_text(target, _frontmatter(fields) + body)
+        try:
+            atomic_write_text(target, _frontmatter(fields) + body)
+        except Exception as exc:  # noqa: BLE001 - one bad entity must not abort the batch
+            logger.warning(f"llm_wiki: entity page {slug} failed: {exc}")
+            continue
         created.append(f"entities/{slug}.md")
     return created

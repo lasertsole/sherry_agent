@@ -126,6 +126,15 @@ frontmatter 带 `entity_type` 与引用形式的 `summary`，`_one_line()` 从�
 repo 模式保留路径并增加 `README.md` 章节入口，可被
 `scripts/sync_wiki.py::discover_chapters` 发布。内部链接会重写为导出页名。
 
+## 降级边界
+
+`skills.builtin.llm_wiki.scripts` 会独立加载每个模块；某个模块损坏时只退化为 stub，
+不会让整个导入失败。可选的 `numpy`、`yaml` 和 `atomic_write_text` 依赖都有本地回退：
+向量召回关闭、frontmatter 使用 JSON、写入改用 `Path.write_text`。
+`ingest`、`entities`、`enrich`、`graph`、`graph_query`、`search`、`maintenance`、
+`export` 和 `contradictions` 都会隔离单个坏文件或坏页面，避免中断整批处理。
+CLI 在命名空间非法或命令失败时返回带 `success: false` 的结构化 JSON。
+
 ## 测试
 
 | 范围 | 测试 |
@@ -140,3 +149,4 @@ repo 模式保留路径并增加 `README.md` 章节入口，可被
 | 命名空间与实体 stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
 | 矛盾检测 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
 | wiki 导出 | `tests/skills/builtin/llm_wiki/test_export.py` |
+| 分层降级 | `tests/skills/builtin/llm_wiki/test_degradation.py` |

@@ -135,3 +135,21 @@ def test_cli_refuses_repo_target_unless_allowed(
 
     assert code == 2
     assert "allow_repo_target" in capsys.readouterr().err
+
+
+def test_cli_exports_existing_db_when_indexer_fails(
+    repo_db: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import skills.builtin.code_wiki.scripts.__main__ as cli_main
+
+    def broken(*_args: object, **_kwargs: object):
+        raise RuntimeError("indexer unavailable")
+
+    monkeypatch.setattr(cli_main, "CodeIndexer", broken)
+    repo, db = repo_db
+
+    code, payload = _invoke(repo, db, tmp_path / "wiki")
+
+    assert code == 0
+    assert not payload["export"].get("fallback")
+    assert "indexer unavailable" in payload["index"]["errors"][0]

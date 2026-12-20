@@ -17,9 +17,19 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from agent.tools.code_intel import CodeIndexer  # noqa: E402
-from config.features.agent_side import CODE_INTEL  # noqa: E402
-from skills.builtin.code_wiki.scripts.core import export_wiki_from_index  # noqa: E402
+try:
+    from agent.tools.code_intel import CodeIndexer  # noqa: E402
+    from config.features.agent_side import CODE_INTEL  # noqa: E402
+except ImportError:  # an existing index can still be exported without the indexer
+    CodeIndexer = None
+    CODE_INTEL = None
+try:
+    from skills.builtin.code_wiki.scripts.core import export_wiki_from_index  # noqa: E402
+except ImportError as exc:  # CLI degrades to a structured fallback
+    _core_error = str(exc)
+
+    def export_wiki_from_index(*_args: object, **_kwargs: object) -> dict:
+        return {"fallback": True, "reason": "core_unavailable", "detail": _core_error}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,12 +58,30 @@ def main(argv: list[str] | None = None) -> int:
     db_path = args.db_path or repo_root / ".codeintel" / "index.db"
     repo_name = args.repo_name or repo_root.name
 
-    index = CodeIndexer(str(db_path), CODE_INTEL).index_directory(repo_root, force=args.force)
+    index_errors: list[str] = []
+    truncated = False
+    if CodeIndexer is None:
+        index_errors.append("code_intel indexer unavailable")
+    else:
+        try:
+            index = CodeIndexer(str(db_path), CODE_INTEL).index_directory(
+                repo_root, force=args.force
+            )
+            index_errors = list(index.errors)
+            truncated = bool(index.truncated)
+        except Exception as exc:  # noqa: BLE001 - an existing DB can still be exported
+            index_errors.append(str(exc))
+    if index_errors and not db_path.is_file():
+        print(  # noqa: T201
+            f"code_wiki index unavailable and no existing database: {'; '.join(index_errors)}",
+            file=sys.stderr,
+        )
+        return 2
     try:
         result = export_wiki_from_index(
             repo_name,
             str(db_path),
-            index_truncated=index.truncated,
+            index_truncated=truncated,
             tenant=args.tenant,
             output_root=args.target,
             allow_repo_target=args.allow_repo_target,
@@ -65,11 +93,13 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as exc:
         print(str(exc), file=sys.stderr)  # noqa: T201
         return 2
+    except Exception as exc:  # noqa: BLE001 - export failures are reported, not raised
+        result = {"fallback": True, "reason": "export_failed", "detail": str(exc)}
 
     payload = {
         "index": {
-            "errors": index.errors,
-            "truncated": index.truncated,
+            "errors": index_errors,
+            "truncated": truncated,
             "db_path": str(db_path),
         },
         "export": result,
@@ -83,6 +113,11 @@ def main(argv: list[str] | None = None) -> int:
             f"code_wiki exported {len(result.get('files', []))} files for {repo_name} "
             f"to {result.get('source_path')}"
         )
+        if result.get("degraded"):
+            errors = result.get("errors") or []
+            print(  # noqa: T201
+                f"code_wiki completed with {len(errors)} non-fatal error(s)", file=sys.stderr
+            )
     return 0
 
 

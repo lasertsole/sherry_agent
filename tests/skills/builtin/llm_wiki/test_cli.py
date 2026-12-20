@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import importlib
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -91,6 +93,27 @@ def test_cli_enrich(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     assert "entities/Apple.md" in capsys.readouterr().out
 
 
+def test_cli_degrades_invalid_namespace_to_json(cli, capsys) -> None:
+    assert cli.main(["init", "--name", "../escape"]) == 2
+    assert '"success": false' in capsys.readouterr().out
+
+
+def test_cli_degrades_subcommand_failure_to_json(
+    cli, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    def broken(**kwargs):
+        raise RuntimeError("service unavailable")
+
+    monkeypatch.setattr(cli, "init_wiki", broken)
+    assert cli.main(["init"]) == 1
+    assert "service unavailable" in capsys.readouterr().out
+
+
+def test_cli_degrades_missing_ingest_file(cli, tmp_path: Path, capsys) -> None:
+    assert cli.main(["ingest", "--file", str(tmp_path / "absent.md")]) == 1
+    assert '"success": false' in capsys.readouterr().out
+
+
 def test_cli_strict_lint_exits_one(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setattr(
         cli,
@@ -102,8 +125,9 @@ def test_cli_strict_lint_exits_one(cli, monkeypatch: pytest.MonkeyPatch, capsys)
 
 
 def test_cli_name_sets_namespace_for_command(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
-    from skills.builtin.llm_wiki.scripts import get_wiki_namespace
+    from skills.builtin.llm_wiki.scripts import get_wiki_namespace as _get_wiki_namespace
 
+    get_wiki_namespace = cast(Callable[[], str | None], _get_wiki_namespace)
     seen: dict = {}
 
     def fake_init(**kwargs):

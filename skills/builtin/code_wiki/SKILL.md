@@ -342,3 +342,14 @@ After writing, verify:
 4. Confirm the expected files exist — README.md, architecture.md,
    getting-started.md, .codewiki-state.json, modules/, diagrams/.
 5. Confirm the module count matches the state file and 2–3 source links resolve.
+
+## Degradation
+
+`export_wiki_from_index()` never lets an optional layer abort the whole export:
+
+- A missing or unreadable index returns a structured `fallback` report.
+- Invalid export limits fall back to safe defaults from `_EXPORT_LIMIT_DEFAULTS`.
+- `_clean_stale_modules()` records one failed delete and continues.
+- A failed module page is skipped; a failed diagram/entry builder writes a placeholder.
+- Auxiliary pages and `.codewiki-state.json` record failures in `errors`; the
+  report sets `degraded: true`. Text-mode CLI prints the non-fatal error count.

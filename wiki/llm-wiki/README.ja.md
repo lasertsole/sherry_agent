@@ -133,6 +133,16 @@ raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレ�
 `scripts/sync_wiki.py::discover_chapters` が公開できる `README.md` 章エントリを
 追加します。内部リンクは公開先のページ名へ書き換えられます。
 
+## 劣化境界
+
+`skills.builtin.llm_wiki.scripts` は各モジュールを独立して読み込みます。壊れた
+モジュールは劣化した stub となり、インポート全体は失敗しません。省略可能な
+`numpy`、`yaml`、`atomic_write_text` にはローカル代替があり、ベクトル検索は無効化され、
+frontmatter は JSON を使い、書き込みは `Path.write_text` に切り替わります。
+`ingest`、`entities`、`enrich`、`graph`、`graph_query`、`search`、`maintenance`、
+`export`、`contradictions` は壊れたファイルやページ一つでバッチ全体を止めません。
+CLI は不正な名前空間やコマンド失敗時に `success: false` 付きの構造化 JSON を返します。
+
 ## テスト
 
 | 範囲 | テスト |
@@ -147,3 +157,4 @@ raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレ�
 | 名前空間とエンティティ stub | `tests/skills/builtin/llm_wiki/test_namespace_stubs.py` |
 | 矛盾検出 | `tests/skills/builtin/llm_wiki/test_contradictions.py` |
 | wiki 公開 | `tests/skills/builtin/llm_wiki/test_export.py` |
+| 層ごとの劣化 | `tests/skills/builtin/llm_wiki/test_degradation.py` |

@@ -133,9 +133,16 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    token = set_wiki_namespace(getattr(args, "name", None))
+    try:
+        token = set_wiki_namespace(getattr(args, "name", None))
+    except ValueError as exc:
+        _print_json({"success": False, "error": str(exc)})
+        return 2
     try:
         return _dispatch(args)
+    except Exception as exc:  # noqa: BLE001 - CLI always returns a structured result
+        _print_json({"success": False, "error": str(exc)})
+        return 1
     finally:
         reset_wiki_namespace(token)
 
@@ -146,7 +153,13 @@ def _dispatch(args: argparse.Namespace) -> int:
     if command == "init":
         _print_json(init_wiki(tenant=args.tenant))
     elif command == "ingest":
-        payload = args.file.read_bytes() if args.binary else args.file.read_text(encoding="utf-8")
+        try:
+            payload = (
+                args.file.read_bytes() if args.binary else args.file.read_text(encoding="utf-8")
+            )
+        except OSError as exc:
+            _print_json({"success": False, "error": str(exc)})
+            return 1
         if args.binary:
             _print_json(
                 save_binary_source(

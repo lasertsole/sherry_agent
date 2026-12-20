@@ -24,7 +24,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from loguru import logger
-import numpy as np
+
+try:
+    import numpy as np
+except ImportError:  # numpy is optional for vector recall
+    np = None
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -148,6 +152,8 @@ def _embedding_text(root: Path, name: str, file_path: str) -> str:
 def _build_node_vectors(conn: sqlite3.Connection, root: Path) -> dict:
     """Best-effort embedding backfill; an unconfigured embedder is a no-op."""
     try:
+        if np is None:
+            return {"enabled": False, "vectors": 0, "error": "numpy_unavailable"}
         from models import try_build_embed_model
 
         model = try_build_embed_model()
@@ -391,7 +397,17 @@ def build_wiki_graph(
             "edges": 0,
             "errors": ["wiki directory does not exist"],
         }
-    conn = _connect(get_graph_db_path(root))
+    try:
+        conn = _connect(get_graph_db_path(root))
+    except Exception as exc:  # noqa: BLE001 - an unreadable graph DB is a degraded result
+        return {
+            "indexed_files": 0,
+            "skipped_files": 0,
+            "removed_files": 0,
+            "nodes": 0,
+            "edges": 0,
+            "errors": [f"graph database unavailable: {exc}"],
+        }
     try:
         known = {
             row["file_path"]: float(row["mtime"])
@@ -478,7 +494,10 @@ def graph_stats(wiki_root: Path | None = None, tenant: str | None = None) -> dic
     db_path = get_graph_db_path(root)
     if not db_path.is_file():
         return {"available": False, "nodes": 0, "edges": 0, "confidence": {}}
-    conn = _connect(db_path)
+    try:
+        conn = _connect(db_path)
+    except Exception as exc:  # noqa: BLE001 - stats are advisory
+        return {"available": False, "nodes": 0, "edges": 0, "confidence": {}, "error": str(exc)}
     try:
         nodes = int(conn.execute("SELECT COUNT(*) FROM wiki_nodes").fetchone()[0])
         edges = int(conn.execute("SELECT COUNT(*) FROM wiki_edges").fetchone()[0])

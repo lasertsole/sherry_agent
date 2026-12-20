@@ -16,9 +16,19 @@ import importlib.util
 from pathlib import Path
 from collections import defaultdict
 
-import yaml
+try:
+    import yaml
+except ImportError:  # frontmatter degrades to plain key/value lines
+    yaml = None
 from loguru import logger
-from pub.atomic_write import atomic_write_text
+
+try:
+    from pub.atomic_write import atomic_write_text
+except ImportError:  # direct write is an acceptable fallback for local wikis
+
+    def atomic_write_text(path, text):
+        Path(path).write_text(text, encoding="utf-8")
+
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -42,16 +52,26 @@ def _split_frontmatter(content: str) -> tuple[dict, str]:
     if len(parts) < 3:
         return {}, content
     try:
-        parsed = yaml.safe_load(parts[1]) or {}
-    except yaml.YAMLError:
+        parsed = (yaml.safe_load(parts[1]) or {}) if yaml is not None else {}
+    except Exception:  # noqa: BLE001 - malformed frontmatter must not break detection
         return {}, content
     return (parsed if isinstance(parsed, dict) else {}), parts[2]
 
 
 def _dump_frontmatter(frontmatter: dict, body: str) -> str:
     """Serialize frontmatter and body into a complete markdown page."""
-    rendered = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False).strip()
     clean_body = body.lstrip("\n")
+    if yaml is None:
+        rendered = "\n".join(
+            f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in frontmatter.items()
+        )
+        return f"---\n{rendered}\n---\n\n{clean_body}"
+    try:
+        rendered = yaml.safe_dump(frontmatter, allow_unicode=True, sort_keys=False).strip()
+    except Exception:  # noqa: BLE001 - keep the body even if serialization fails
+        rendered = "\n".join(
+            f"{key}: {json.dumps(value, ensure_ascii=False)}" for key, value in frontmatter.items()
+        )
     return f"---\n{rendered}\n---\n\n{clean_body}"
 
 
@@ -181,9 +201,13 @@ def detect_contradictions(
     dry_run: bool = False,
 ) -> dict:
     """Detect and record contradictions; return a deterministic report."""
-    root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     report: dict = {"groups": 0, "pages": 0, "findings": [], "updated": [], "errors": []}
-    groups = _group_pages(root)
+    try:
+        root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
+        groups = _group_pages(root)
+    except Exception as exc:  # noqa: BLE001 - page scan failures must not crash detection
+        report["errors"].append(f"page scan failed: {exc}")
+        return report
     if not groups:
         return report
     if llm is None:

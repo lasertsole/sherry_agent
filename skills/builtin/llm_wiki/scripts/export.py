@@ -17,7 +17,13 @@ import hashlib
 import importlib.util
 from pathlib import Path
 
-from pub.atomic_write import atomic_write_text
+try:
+    from pub.atomic_write import atomic_write_text
+except ImportError:  # direct write is an acceptable fallback for local wikis
+
+    def atomic_write_text(path, text):
+        Path(path).write_text(text, encoding="utf-8")
+
 
 _scripts_dir = Path(__file__).resolve().parent
 _core_spec = importlib.util.spec_from_file_location("wiki_core", str(_scripts_dir / "core.py"))
@@ -177,8 +183,26 @@ def export_wiki(
     include_raw: bool = False,
 ) -> dict:
     """Export the wiki to *target*; return the deterministic export report."""
+    try:
+        return _export_wiki_impl(wiki_root, tenant, target, mode, clean, include_raw)
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - setup failures still return a report
+        return _export_failure(exc)
+
+
+def _export_wiki_impl(
+    wiki_root: Path | str | None = None,
+    tenant: str | None = None,
+    target: Path | str | None = None,
+    mode: str = "github",
+    clean: bool = False,
+    include_raw: bool = False,
+) -> dict:
+    """Implementation kept separate so setup failures can degrade cleanly."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {', '.join(MODES)}")
+    errors: list[str] = []
     root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
     resolved_root = root.resolve()
     destination = (
@@ -215,26 +239,32 @@ def export_wiki(
         for path in sorted(destination.rglob("*.md")):
             rel = path.relative_to(destination).as_posix()
             if rel not in expected:
-                path.unlink()
-                removed.append(rel)
+                try:
+                    path.unlink()
+                    removed.append(rel)
+                except OSError as exc:  # noqa: BLE001 - stale file cleanup is advisory
+                    errors.append(f"clean {rel}: {exc}")
 
     written: list[str] = []
     for rel, name in names.items():
-        source = root / rel
-        content = source.read_text(encoding="utf-8", errors="replace")
-        exported = _rewrite_links(
-            content,
-            name,
-            mode,
-            name_by_stem,
-            name_by_path,
-            origin_by_path,
-            _original_source_path(rel),
-        )
-        out = destination / name
-        out.parent.mkdir(parents=True, exist_ok=True)
-        atomic_write_text(out, exported)
-        written.append(name)
+        try:
+            source = root / rel
+            content = source.read_text(encoding="utf-8", errors="replace")
+            exported = _rewrite_links(
+                content,
+                name,
+                mode,
+                name_by_stem,
+                name_by_path,
+                origin_by_path,
+                _original_source_path(rel),
+            )
+            out = destination / name
+            out.parent.mkdir(parents=True, exist_ok=True)
+            atomic_write_text(out, exported)
+            written.append(name)
+        except Exception as exc:  # noqa: BLE001 - one bad page must not abort the export
+            errors.append(f"page {rel}: {exc}")
 
     if mode == "repo":
         lines = [
@@ -247,19 +277,29 @@ def export_wiki(
             "",
         ]
         lines += [f"- [{rel}]({names[rel]})" for rel in sorted(names)]
-        atomic_write_text(destination / "README.md", "\n".join(lines).rstrip() + "\n")
+        try:
+            atomic_write_text(destination / "README.md", "\n".join(lines).rstrip() + "\n")
+        except Exception as exc:  # noqa: BLE001 - chapter entry is advisory
+            errors.append(f"README.md: {exc}")
 
+    hashes = {}
+    for rel in sorted(names):
+        try:
+            hashes[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
+        except OSError as exc:  # noqa: BLE001 - hash failures do not invalidate the export
+            errors.append(f"hash {rel}: {exc}")
     state = {
         "mode": mode,
         "source_root": str(resolved_root),
         "pages": written,
-        "hashes": {
-            rel: hashlib.sha256((root / rel).read_bytes()).hexdigest() for rel in sorted(names)
-        },
+        "hashes": hashes,
     }
-    atomic_write_text(
-        destination / _STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2) + "\n"
-    )
+    try:
+        atomic_write_text(
+            destination / _STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2) + "\n"
+        )
+    except Exception as exc:  # noqa: BLE001 - state write is advisory
+        errors.append(f"state: {exc}")
     return {
         "success": True,
         "mode": mode,
@@ -267,4 +307,18 @@ def export_wiki(
         "pages": written,
         "removed": removed,
         "state": str(destination / _STATE_FILE),
+        "errors": errors,
+        "degraded": bool(errors),
+    }
+
+
+def _export_failure(exc: Exception) -> dict:
+    """Structured fallback for a failed export setup."""
+    return {
+        "success": False,
+        "degraded": True,
+        "error": str(exc),
+        "pages": [],
+        "removed": [],
+        "errors": [str(exc)],
     }

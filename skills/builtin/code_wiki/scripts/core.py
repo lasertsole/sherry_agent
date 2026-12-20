@@ -11,9 +11,10 @@ import shutil
 import sqlite3
 import subprocess
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 from loguru import logger
 
 # Dynamically locate the project root (4 levels up from skills/builtin/code_wiki/scripts/)
@@ -257,6 +258,26 @@ _EDGE_SPECS = (
 #: Overview / Typical Flow / Design Notes and never changes coverage metrics.
 _NARRATIVE_SYMBOL_CAP = 2000
 _NARRATIVE_EDGE_CAP = 20000
+_EXPORT_LIMIT_DEFAULTS = {
+    "code_wiki_export_max_symbols": 5000,
+    "code_wiki_export_max_modules": 12,
+    "code_wiki_export_max_diagram_nodes": 50,
+    "code_wiki_export_max_class_edges": 40,
+}
+
+
+def _export_limit(key: str, *, minimum: int = 1) -> int:
+    """Read a capped export setting without letting bad config kill the export."""
+    default = _EXPORT_LIMIT_DEFAULTS.get(key, 1)
+    try:
+        value = int(cast(dict[str, object], SKILLS_TOOLING).get(key, default))
+    except (TypeError, ValueError):
+        logger.warning("code_wiki: invalid {} — using {}", key, default)
+        return max(minimum, default)
+    if value <= 0:
+        logger.warning("code_wiki: non-positive {} — using {}", key, default)
+        return max(minimum, default)
+    return max(minimum, value)
 
 
 def _slug(text: str, fallback: str = "module") -> str:
@@ -388,7 +409,7 @@ def _load_index(db_path: Path) -> dict | None:
             where = ""
             total_symbols, total_files = int(all_symbols), int(all_files)
         excluded_symbols = int(all_symbols) - total_symbols
-        max_symbols = int(SKILLS_TOOLING["code_wiki_export_max_symbols"])
+        max_symbols = _export_limit("code_wiki_export_max_symbols")
         symbols_capped = total_symbols > max_symbols
         if symbols_capped:
             symbols = _sample_symbols(conn, max_symbols, where)
@@ -644,21 +665,35 @@ def _clean_stale_modules(
     chapter_mode: bool,
     tenant: str | None,
     output_root: Path | str | None,
+    errors: list[str] | None = None,
 ) -> list[str]:
-    """Remove module pages/directories no longer present in a fresh export."""
-    modules_dir = get_modules_dir(repo_name, tenant, output_root=output_root)
-    if not modules_dir.is_dir():
+    """Remove stale module pages; one bad delete must not abort the export."""
+    try:
+        modules_dir = get_modules_dir(repo_name, tenant, output_root=output_root)
+        if not modules_dir.is_dir():
+            return []
+        children = sorted(modules_dir.iterdir())
+    except Exception as exc:  # noqa: BLE001 - cleanup is always best-effort
+        logger.warning("code_wiki: cannot inspect stale modules: {}", exc)
+        if errors is not None:
+            errors.append(f"clean: {exc}")
         return []
+
     removed: list[str] = []
-    for child in sorted(modules_dir.iterdir()):
-        if child.is_dir() and chapter_mode and child.name not in keep:
-            if not (child / "README.md").is_file():
-                continue
-            shutil.rmtree(child)
-            removed.append(f"modules/{child.name}/README.md")
-        elif child.is_file() and child.suffix == ".md" and child.stem not in keep:
-            child.unlink()
-            removed.append(f"modules/{child.name}")
+    for child in children:
+        try:
+            if child.is_dir() and chapter_mode and child.name not in keep:
+                if not (child / "README.md").is_file():
+                    continue
+                shutil.rmtree(child)
+                removed.append(f"modules/{child.name}/README.md")
+            elif child.is_file() and child.suffix == ".md" and child.stem not in keep:
+                child.unlink()
+                removed.append(f"modules/{child.name}")
+        except Exception as exc:  # noqa: BLE001 - skip the one unremovable page
+            logger.warning("code_wiki: cannot remove stale module {}: {}", child, exc)
+            if errors is not None:
+                errors.append(f"clean {child.name}: {exc}")
     return removed
 
 
@@ -1367,6 +1402,48 @@ def export_wiki_from_index(
     clean: bool = False,
     incremental: bool = False,
 ) -> dict:
+    """Public export entry: never raise for an optional layer failure."""
+    if link_style not in ("markdown", "wikilink"):
+        raise ValueError(f"unsupported link_style: {link_style}")
+    try:
+        return _export_wiki_from_index_impl(
+            repo_name,
+            db_path,
+            index_truncated=index_truncated,
+            tenant=tenant,
+            output_root=output_root,
+            allow_repo_target=allow_repo_target,
+            link_style=link_style,
+            chapter_mode=chapter_mode,
+            clean=clean,
+            incremental=incremental,
+        )
+    except ValueError:
+        raise
+    except Exception as exc:  # noqa: BLE001 - export should degrade, not crash
+        logger.warning("code_wiki: export failed for '{}': {}", repo_name, exc)
+        return {
+            "fallback": True,
+            "reason": "export_failed",
+            "error": str(exc) or type(exc).__name__,
+            "repo_name": repo_name,
+            "db_path": str(db_path),
+        }
+
+
+def _export_wiki_from_index_impl(
+    repo_name: str,
+    db_path: str,
+    *,
+    index_truncated: bool = False,
+    tenant: str | None = None,
+    output_root: Path | str | None = None,
+    allow_repo_target: bool = False,
+    link_style: LinkStyle = "markdown",
+    chapter_mode: bool = False,
+    clean: bool = False,
+    incremental: bool = False,
+) -> dict:
     """Export a deterministic markdown wiki from a code_intel SQLite index.
 
     This is the zero-LLM path: README / architecture / per-module docs / class
@@ -1378,13 +1455,35 @@ def export_wiki_from_index(
     """
     if link_style not in ("markdown", "wikilink"):
         raise ValueError(f"unsupported link_style: {link_style}")
-    migrate_legacy_code_wiki()
-    path = Path(db_path)
-    if not path.is_file():
+    try:
+        migrate_legacy_code_wiki()
+    except Exception as exc:  # noqa: BLE001 - legacy migration is optional
+        logger.warning("code_wiki: legacy migration skipped: {}", exc)
+    try:
+        path = Path(db_path)
+        index_exists = path.is_file()
+    except Exception as exc:  # noqa: BLE001 - bad path is a structured fallback
+        return {
+            "fallback": True,
+            "reason": "index_unreadable",
+            "db_path": str(db_path),
+            "error": str(exc) or type(exc).__name__,
+        }
+    if not index_exists:
         return {"fallback": True, "reason": "index_not_found", "db_path": str(path)}
-    index = _load_index(path)
+    try:
+        index = _load_index(path)
+    except Exception as exc:  # noqa: BLE001 - malformed DB is a structured fallback
+        logger.warning("code_wiki: index '{}' unreadable: {}", path, exc)
+        return {
+            "fallback": True,
+            "reason": "index_unreadable",
+            "db_path": str(path),
+            "error": str(exc) or type(exc).__name__,
+        }
     if index is None:
         return {"fallback": True, "reason": "empty_index", "db_path": str(path)}
+    errors: list[str] = []
     symbols = index["symbols"]
     languages = {str(symbol["language"]) for symbol in symbols}
     if not languages & _EXPORT_LANGUAGES:
@@ -1396,25 +1495,52 @@ def export_wiki_from_index(
 
     source_path, source_sha = _source_metadata(path)
     if output_root is not None:
-        root = Path(output_root).expanduser().resolve()
-        source = Path(source_path).resolve()
-        if not allow_repo_target and (root == source or root.is_relative_to(source)):
-            raise ValueError(
-                f"refusing to write code_wiki inside the target repository: {root}. "
-                "Pass allow_repo_target=True to override."
-            )
+        try:
+            root = Path(output_root).expanduser().resolve()
+            source = Path(source_path).resolve()
+            if not allow_repo_target and (root == source or root.is_relative_to(source)):
+                raise ValueError(
+                    f"refusing to write code_wiki inside the target repository: {root}. "
+                    "Pass allow_repo_target=True to override."
+                )
+        except ValueError:
+            raise
+        except OSError as exc:  # noqa: BLE001 - unresolvable path is a structured fallback
+            return {
+                "fallback": True,
+                "reason": "output_path_unavailable",
+                "error": str(exc) or type(exc).__name__,
+            }
 
-    by_id = {int(symbol["id"]): symbol for symbol in symbols}
+    by_id: dict[int, dict] = {}
+    for symbol in symbols:
+        try:
+            by_id[int(symbol["id"])] = symbol
+        except (KeyError, TypeError, ValueError) as exc:
+            errors.append(f"symbol id: {exc}")
     degree: Counter[int] = Counter()
-    for src, dst, _label in index["edges"]:
-        if src in by_id and dst in by_id and src != dst:
-            if not _is_generic_symbol(str(by_id[src]["name"])):
-                degree[src] += 1
-            if not _is_generic_symbol(str(by_id[dst]["name"])):
-                degree[dst] += 1
+    try:
+        for src, dst, _label in index["edges"]:
+            if src in by_id and dst in by_id and src != dst:
+                if not _is_generic_symbol(str(by_id[src]["name"])):
+                    degree[src] += 1
+                if not _is_generic_symbol(str(by_id[dst]["name"])):
+                    degree[dst] += 1
+    except Exception as exc:  # noqa: BLE001 - degree data is only used for reading order
+        logger.warning("code_wiki: degree graph unavailable: {}", exc)
+        errors.append(f"degree graph: {exc}")
 
-    max_modules = int(SKILLS_TOOLING["code_wiki_export_max_modules"])
-    modules = _group_by_directory(symbols, max_modules)
+    max_modules = _export_limit("code_wiki_export_max_modules")
+    try:
+        modules = _group_by_directory(symbols, max_modules)
+    except Exception as exc:  # noqa: BLE001 - grouping is required to name pages
+        return {
+            "fallback": True,
+            "reason": "grouping_failed",
+            "error": str(exc) or type(exc).__name__,
+            "errors": errors,
+            "degraded": True,
+        }
     module_of: dict[int, str] = {}
     for name, members in modules:
         for node in members:
@@ -1426,38 +1552,72 @@ def export_wiki_from_index(
     module_names = [name for name, _ in modules]
     narrative_symbols = index.get("narrative_symbols") or symbols
     narrative_edges = index.get("narrative_edges") or []
-    narrative_by_id = {int(symbol["id"]): symbol for symbol in narrative_symbols}
+    narrative_by_id: dict[int, dict] = {}
+    try:
+        narrative_by_id = {int(symbol["id"]): symbol for symbol in narrative_symbols}
+    except (KeyError, TypeError, ValueError) as exc:
+        logger.warning("code_wiki: narrative symbols unavailable: {}", exc)
+        errors.append(f"narrative symbols: {exc}")
+        narrative_symbols = symbols
+        narrative_by_id = by_id
     narrative_degree: Counter[int] = Counter()
-    for src, dst, _label in narrative_edges:
-        if src in narrative_by_id and dst in narrative_by_id and src != dst:
-            if not _is_generic_symbol(str(narrative_by_id[src]["name"])):
-                narrative_degree[src] += 1
-            if not _is_generic_symbol(str(narrative_by_id[dst]["name"])):
-                narrative_degree[dst] += 1
+    try:
+        for src, dst, _label in narrative_edges:
+            if src in narrative_by_id and dst in narrative_by_id and src != dst:
+                if not _is_generic_symbol(str(narrative_by_id[src]["name"])):
+                    narrative_degree[src] += 1
+                if not _is_generic_symbol(str(narrative_by_id[dst]["name"])):
+                    narrative_degree[dst] += 1
+    except Exception as exc:  # noqa: BLE001 - narrative graph is additive
+        logger.warning("code_wiki: narrative graph unavailable: {}", exc)
+        errors.append(f"narrative graph: {exc}")
     narrative_module_of: dict[int, str] = {}
-    for node, symbol in narrative_by_id.items():
-        top = _top_dir(str(symbol["file_path"]))
-        mapped = top if top in module_names else _slug(top, "module")
-        narrative_module_of[node] = mapped if mapped in module_names else module_of.get(node, "")
+    try:
+        for node, symbol in narrative_by_id.items():
+            top = _top_dir(str(symbol["file_path"]))
+            mapped = top if top in module_names else _slug(top, "module")
+            narrative_module_of[node] = (
+                mapped if mapped in module_names else module_of.get(node, "")
+            )
+    except Exception as exc:  # noqa: BLE001 - narrative mapping is additive
+        logger.warning("code_wiki: narrative mapping unavailable: {}", exc)
+        errors.append(f"narrative mapping: {exc}")
     narrative_from_full_index = len(narrative_symbols) > len(symbols) and bool(narrative_edges)
-    old_state = _read_state(repo_name, tenant, output_root) if incremental else {}
-    changed = (
-        _changed_files_since(old_state, str(old_state.get("source_path") or source_path))
-        if incremental
-        else None
-    )
-    regenerate: dict[str, bool] = {}
-    for name, members in modules:
-        if changed is None:
-            regenerate[name] = True
-            continue
-        sources = {source.lstrip("./") for source in _module_sources(members, by_id)}
-        regenerate[name] = bool(sources & changed)
-    repo_dir = get_repo_wiki_path(repo_name, tenant, output_root=output_root)
-    for name in module_names:
-        target = repo_dir / _module_target(name, chapter_mode=chapter_mode)
-        if not target.is_file():
-            regenerate[name] = True
+
+    changed: set[str] | None = None
+    regenerate: dict[str, bool] = {name: True for name in module_names}
+    try:
+        old_state = _read_state(repo_name, tenant, output_root) if incremental else {}
+        changed = (
+            _changed_files_since(old_state, str(old_state.get("source_path") or source_path))
+            if incremental
+            else None
+        )
+        if changed is not None:
+            regenerate = {}
+            for name, members in modules:
+                sources = {source.lstrip("./") for source in _module_sources(members, by_id)}
+                regenerate[name] = bool(sources & changed)
+    except Exception as exc:  # noqa: BLE001 - incremental planning falls back to full export
+        logger.warning("code_wiki: incremental plan unavailable: {}", exc)
+        errors.append(f"incremental plan: {exc}")
+        changed = None
+        regenerate = {name: True for name in module_names}
+
+    try:
+        repo_dir = get_repo_wiki_path(repo_name, tenant, output_root=output_root)
+        for name in module_names:
+            target = repo_dir / _module_target(name, chapter_mode=chapter_mode)
+            if not target.is_file():
+                regenerate[name] = True
+    except Exception as exc:  # noqa: BLE001 - no writable wiki path means no export
+        return {
+            "fallback": True,
+            "reason": "wiki_path_unavailable",
+            "error": str(exc) or type(exc).__name__,
+            "errors": errors,
+            "degraded": True,
+        }
     skipped_modules = [name for name in module_names if not regenerate[name]]
     cleaned = (
         _clean_stale_modules(
@@ -1466,6 +1626,7 @@ def export_wiki_from_index(
             chapter_mode=chapter_mode,
             tenant=tenant,
             output_root=output_root,
+            errors=errors,
         )
         if clean
         else []
@@ -1476,98 +1637,122 @@ def export_wiki_from_index(
     def _write(target_repo: str, filename: str, content: str) -> Path:
         return write_doc(target_repo, filename, content, tenant, output_root=output_root)
 
-    files.append(
-        str(
-            _write(
-                repo_name,
-                "README.md",
-                _build_readme(
-                    repo_name,
-                    source_path,
-                    index,
-                    symbols,
-                    modules,
-                    degree,
-                    by_id,
-                    generated_at,
-                    index_truncated,
-                    source_sha,
-                    link_style,
-                    chapter_mode,
-                ),
-            )
+    def _placeholder(filename: str) -> str:
+        frontmatter = _page_frontmatter(
+            title=filename,
+            page_type="placeholder",
+            date=date,
+            tags=["placeholder"],
+            sources=[],
+            source_sha=source_sha,
+            index_truncated=index_truncated,
         )
+        return frontmatter + f"# {filename}\n\nThis page could not be generated from the index.\n"
+
+    def _write_page(
+        filename: str, builder: Callable[[], object], *, placeholder: bool = True
+    ) -> Path | None:
+        try:
+            content = str(builder())
+        except Exception as exc:  # noqa: BLE001 - one bad page must not abort the export
+            logger.warning("code_wiki: cannot build {}: {}", filename, exc)
+            errors.append(f"build {filename}: {exc}")
+            if not placeholder:
+                return None
+            content = _placeholder(filename)
+        try:
+            written = _write(repo_name, filename, content)
+        except Exception as exc:  # noqa: BLE001 - one unwritable page must not abort the export
+            logger.warning("code_wiki: cannot write {}: {}", filename, exc)
+            errors.append(f"write {filename}: {exc}")
+            return None
+        files.append(str(written))
+        return written
+
+    def _run_writer(filename: str, writer: Callable[[], Path]) -> Path | None:
+        try:
+            written = writer()
+        except Exception as exc:  # noqa: BLE001 - auxiliary pages are best-effort
+            logger.warning("code_wiki: cannot write {}: {}", filename, exc)
+            errors.append(f"write {filename}: {exc}")
+            return None
+        if written is not None:
+            files.append(str(written))
+        return written
+
+    _write_page(
+        "README.md",
+        lambda: _build_readme(
+            repo_name,
+            source_path,
+            index,
+            symbols,
+            modules,
+            degree,
+            by_id,
+            generated_at,
+            index_truncated,
+            source_sha,
+            link_style,
+            chapter_mode,
+        ),
     )
-    files.append(
-        str(
-            _write(
-                repo_name,
-                "architecture.md",
-                _build_architecture(
-                    modules,
-                    index["edges"],
-                    module_of,
-                    by_id,
-                    degree,
-                    date,
-                    source_sha,
-                    index_truncated,
-                    link_style,
-                    chapter_mode,
-                ),
-            )
-        )
+    _write_page(
+        "architecture.md",
+        lambda: _build_architecture(
+            modules,
+            index["edges"],
+            module_of,
+            by_id,
+            degree,
+            date,
+            source_sha,
+            index_truncated,
+            link_style,
+            chapter_mode,
+        ),
     )
     for name, members in modules:
         if not regenerate[name]:
             continue
         sibling = next((other for other in module_names if other != name), "README")
-        files.append(
-            str(
-                _write(
-                    repo_name,
-                    _module_target(name, chapter_mode=chapter_mode),
-                    _build_module_page(
-                        name,
-                        members,
-                        index["edges"],
-                        module_of,
-                        degree,
-                        by_id,
-                        date,
-                        source_sha,
-                        index_truncated,
-                        sibling,
-                        link_style,
-                        chapter_mode,
-                        narrative_edges=narrative_edges,
-                        narrative_by_id=narrative_by_id,
-                        narrative_module_of=narrative_module_of,
-                        narrative_degree=narrative_degree,
-                        narrative_from_full_index=narrative_from_full_index,
-                    ),
-                )
-            )
+        _write_page(
+            _module_target(name, chapter_mode=chapter_mode),
+            lambda name=name, members=members, sibling=sibling: _build_module_page(
+                name,
+                members,
+                index["edges"],
+                module_of,
+                degree,
+                by_id,
+                date,
+                source_sha,
+                index_truncated,
+                sibling,
+                link_style,
+                chapter_mode,
+                narrative_edges=narrative_edges,
+                narrative_by_id=narrative_by_id,
+                narrative_module_of=narrative_module_of,
+                narrative_degree=narrative_degree,
+                narrative_from_full_index=narrative_from_full_index,
+            ),
+            placeholder=False,
         )
-    files.append(
-        str(
-            _write(
-                repo_name,
-                "diagrams/class-diagram.md",
-                _build_class_diagram(
-                    index["inherits"],
-                    index["mixins"],
-                    scoped_names,
-                    degree,
-                    by_id,
-                    int(SKILLS_TOOLING["code_wiki_export_max_class_edges"]),
-                    date,
-                    source_sha,
-                    index_truncated,
-                    link_style,
-                ),
-            )
-        )
+    _write_page(
+        "diagrams/class-diagram.md",
+        lambda: _build_class_diagram(
+            index["inherits"],
+            index["mixins"],
+            scoped_names,
+            degree,
+            by_id,
+            _export_limit("code_wiki_export_max_class_edges"),
+            date,
+            source_sha,
+            index_truncated,
+            link_style,
+        ),
     )
     seq_fm = _page_frontmatter(
         title="Sequence Diagrams",
@@ -1585,25 +1770,18 @@ def export_wiki_from_index(
             _link("getting-started", "../getting-started.md", link_style, "getting-started"),
         ]
     )
-    files.append(
-        str(
-            _write(
-                repo_name,
-                "diagrams/sequences.md",
-                seq_fm + "# Sequence Diagrams\n\n"
-                "Runtime call flow is not representable from a static AST index.\n\n"
-                f"Related: {seq_related}.\n",
-            )
-        )
+    _write_page(
+        "diagrams/sequences.md",
+        lambda: (
+            seq_fm
+            + "# Sequence Diagrams\n\n"
+            + "Runtime call flow is not representable from a static AST index.\n\n"
+            + f"Related: {seq_related}.\n"
+        ),
     )
-    files.append(
-        str(
-            _write(
-                repo_name,
-                "getting-started.md",
-                _build_getting_started(source_path, date, source_sha, index_truncated, link_style),
-            )
-        )
+    _write_page(
+        "getting-started.md",
+        lambda: _build_getting_started(source_path, date, source_sha, index_truncated, link_style),
     )
     state = {
         "repo_name": repo_name,
@@ -1628,56 +1806,49 @@ def export_wiki_from_index(
         "skipped_modules": skipped_modules,
         "changed_files": sorted(changed or []),
     }
-    files.append(
-        str(
-            _write(
-                repo_name,
-                ".codewiki-state.json",
-                json.dumps(state, ensure_ascii=False, indent=2),
-            )
-        )
+    _write_page(
+        ".codewiki-state.json",
+        lambda: json.dumps(state, ensure_ascii=False, indent=2),
+        placeholder=False,
     )
-    files.append(
-        str(
-            _write_index(
-                repo_name,
-                modules=modules,
-                by_id=by_id,
-                degree=degree,
-                generated_at=generated_at,
-                source_sha=source_sha,
-                index_truncated=index_truncated,
-                tenant=tenant,
-                output_root=output_root,
-                link_style=link_style,
-                chapter_mode=chapter_mode,
-            )
-        )
+    _run_writer(
+        "index.md",
+        lambda: _write_index(
+            repo_name,
+            modules=modules,
+            by_id=by_id,
+            degree=degree,
+            generated_at=generated_at,
+            source_sha=source_sha,
+            index_truncated=index_truncated,
+            tenant=tenant,
+            output_root=output_root,
+            link_style=link_style,
+            chapter_mode=chapter_mode,
+        ),
     )
-    files.append(
-        str(
-            _append_log(
-                repo_name,
-                generated_at=generated_at,
-                source_sha=source_sha,
-                module_count=len(modules),
-                symbol_count=len(symbols),
-                index_truncated=index_truncated,
-                tenant=tenant,
-                output_root=output_root,
-            )
-        )
+    _run_writer(
+        "log.md",
+        lambda: _append_log(
+            repo_name,
+            generated_at=generated_at,
+            source_sha=source_sha,
+            module_count=len(modules),
+            symbol_count=len(symbols),
+            index_truncated=index_truncated,
+            tenant=tenant,
+            output_root=output_root,
+        ),
     )
-    files.append(
-        str(
-            _write_schema(
-                repo_name,
-                tenant,
-                output_root=output_root,
-                link_style=link_style,
-                chapter_mode=chapter_mode,
-            )
-        )
+    _run_writer(
+        "SCHEMA.md",
+        lambda: _write_schema(
+            repo_name,
+            tenant,
+            output_root=output_root,
+            link_style=link_style,
+            chapter_mode=chapter_mode,
+        ),
     )
 
     logger.debug("code_wiki: exported {} files for '{}' from {}", len(files), repo_name, path)
@@ -1704,4 +1875,6 @@ def export_wiki_from_index(
         "skipped_modules": skipped_modules,
         "changed_files": sorted(changed or []),
         "files": files,
+        "errors": errors,
+        "degraded": bool(errors),
     }

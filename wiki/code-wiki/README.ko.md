@@ -66,3 +66,14 @@ git 기록이 없으면 전체 재생성으로 대체됩니다.
 `SKILL.md`의 Step 0.5는 Purpose, Entry points, Mechanism, Pitfalls, Related 순서로
 작성하고, 비결정적 주장마다 `source:file:line`을 붙이며, 페이지를 200줄 이하로
 유지하고, 완료 보고 전에 두 검증 게이트를 실행하도록 요구합니다.
+
+## 성능 저하 경계
+
+`export_wiki_from_index`는 중단하지 않고 단계적으로 성능을 낮춥니다. 인덱스를 읽을 수
+없으면 `fallback: true`와 `index_unreadable`을 반환하고, 잘못된 내보내기 한도에는
+안전한 기본값을 사용하며, `_clean_stale_modules`는 삭제 실패 하나를 기록한 뒤
+나머지를 계속 처리합니다. 모듈 페이지 하나가 실패하면 해당 페이지만 건너뛰고 나머지는
+계속 씁니다. 다이어그램이나 진입 페이지 생성에 실패하면 자리표시자를 출력합니다.
+보조 페이지(`index.md`, `log.md`, `SCHEMA.md`)와 `.codewiki-state.json`의 실패는
+`errors`에 기록되고 보고서는 `degraded: true`를 설정합니다. CLI는 구조화된 JSON을
+유지하고 텍스트 모드에서는 치명적이지 않은 오류 수를 출력합니다.

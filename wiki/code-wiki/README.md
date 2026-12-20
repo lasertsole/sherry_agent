@@ -66,3 +66,14 @@ regenerated. Without git history the export falls back to a full regeneration.
 Step 0.5 of `SKILL.md` requires Purpose, Entry points, Mechanism, Pitfalls and
 Related in that order, a `source:file:line` citation for every non-deterministic
 claim, a 200-line page cap, and both verification gates before reporting done.
+
+## Degradation boundaries
+
+`export_wiki_from_index` degrades instead of aborting: an unreadable index returns
+`fallback: true` with `index_unreadable`, invalid export limits fall back to safe
+defaults, and `_clean_stale_modules` records one failed deletion without stopping
+the rest. A failed module page is skipped while the remaining pages are written;
+failed diagram/entry-page builders emit a placeholder. Auxiliary pages
+(`index.md`, `log.md`, `SCHEMA.md`) and `.codewiki-state.json` record failures in
+`errors`, and the report sets `degraded: true`. The CLI keeps structured JSON
+output and prints a non-fatal error count in text mode.

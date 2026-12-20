@@ -510,3 +510,18 @@ report = lint_wiki()
 - **Keep pages scannable** — split pages over 200 lines.
 - **Rotate the log** — when log.md exceeds 500 entries.
 - **Handle contradictions explicitly** — don't silently overwrite.
+
+## Degradation
+
+Every layer is local-failure tolerant:
+
+- `scripts/__init__.py` imports each module independently; a broken module is
+  replaced by a degraded empty-shell API instead of failing the whole package.
+- Optional `numpy`, `yaml` and `atomic_write_text` have local fallbacks; vector
+  recall disables itself, frontmatter falls back to JSON, and writes use
+  `Path.write_text`.
+- `ingest`, `entities`, `enrich`, `graph`, `graph_query`, `search`,
+  `maintenance`, `export` and `contradictions` skip one bad page/file and keep
+  the rest of the batch.
+- The CLI always emits structured JSON for bad namespaces or command failures,
+  never a raw traceback. Partial exports report `degraded: true` and `errors`.

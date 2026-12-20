@@ -66,3 +66,14 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 `SKILL.md` の Step 0.5 では、Purpose、Entry points、Mechanism、Pitfalls、Related
 の順で記述し、非決定的な主張には `source:file:line` を付け、ページを 200 行以内に
 抑え、完了報告前に両方の検証ゲートを実行する必要があります。
+
+## 劣化境界
+
+`export_wiki_from_index` は中止せずに段階的に劣化します。索引が読めない場合は
+`fallback: true` と `index_unreadable` を返し、不正な出力上限には安全な既定値を使い、
+`_clean_stale_modules` は一つの削除失敗を記録して残りを続行します。モジュールページが
+一つ失敗してもそのページだけを飛ばし、残りは書き込みます。図や入口ページの
+生成に失敗した場合はプレースホルダーを出します。補助ページ
+（`index.md`、`log.md`、`SCHEMA.md`）と `.codewiki-state.json` の失敗は `errors` に記録され、
+レポートは `degraded: true` を設定します。CLI は構造化 JSON を維持し、
+テキストモードでは致命的でないエラー数を表示します。

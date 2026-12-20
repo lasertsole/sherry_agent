@@ -70,7 +70,11 @@ def search_wiki(
     Graph lookups are best-effort: without a graph the result keeps the
     original grep shape plus zero degree and an empty neighbour list.
     """
-    wiki_root = get_wiki_path(tenant)
+    try:
+        wiki_root = get_wiki_path(tenant)
+    except Exception as exc:  # noqa: BLE001 - search degrades to no results
+        logger.warning(f"Wiki root unavailable for search: {exc}")
+        return []
     results: list[dict] = []
 
     if not wiki_root.exists():
@@ -131,7 +135,10 @@ def search_wiki(
 def _mermaid_issues(rel_path: str, content: str) -> list[dict]:
     """Static Mermaid checks: fence balance, node cap, unquoted slash labels."""
     issues: list[dict] = []
-    max_nodes = int(SKILLS_TOOLING["code_wiki_export_max_diagram_nodes"])
+    try:
+        max_nodes = int(SKILLS_TOOLING.get("code_wiki_export_max_diagram_nodes", 50))
+    except (TypeError, ValueError):
+        max_nodes = 50
     lines = content.splitlines()
     index = 0
     while index < len(lines):
@@ -251,7 +258,26 @@ def lint_wiki(
     Returns:
         dict: Check results, containing the various issue categories
     """
-    wiki_root = get_wiki_path(tenant)
+    try:
+        wiki_root = get_wiki_path(tenant)
+    except Exception as exc:  # noqa: BLE001 - lint still returns a valid report
+        report = {
+            "orphan_pages": [],
+            "broken_links": [],
+            "crossref_issues": [],
+            "provenance_issues": [],
+            "index_completeness": {"missing_from_index": [], "extra_in_index": []},
+            "frontmatter_issues": [],
+            "large_pages": [],
+            "stale_pages": [],
+            "mermaid_issues": [],
+            "quality_signals": [],
+            "contradictions": [],
+            "tag_audit": [],
+            "total_pages": 0,
+            "errors": [f"wiki root unavailable: {exc}"],
+        }
+        return report
     report = {
         "orphan_pages": [],
         "broken_links": [],
