@@ -277,14 +277,42 @@ def _cache_tokens(ai_msg: AIMessage, usage: dict) -> tuple[int, int, bool]:
     raw_usage: dict[str, Any] = {}
     metadata = getattr(ai_msg, "response_metadata", None)
     if isinstance(metadata, dict):
-        candidate = metadata.get("usage")
-        if isinstance(candidate, dict):
-            raw_usage = candidate
+        # langchain-openai / langchain-deepseek keep the raw OpenAI usage under
+        # ``token_usage``; Anthropic integrations use ``usage``. The old
+        # ``usage``-only lookup missed the DeepSeek/OpenAI shape and treated
+        # cached input as a second uncached charge.
+        for key in ("token_usage", "usage"):
+            candidate = metadata.get(key)
+            if isinstance(candidate, dict):
+                raw_usage = candidate
+                break
+        if not raw_usage and any(
+            key in metadata
+            for key in (
+                "prompt_tokens",
+                "prompt_tokens_details",
+                "prompt_cache_hit_tokens",
+                "prompt_cache_miss_tokens",
+            )
+        ):
+            raw_usage = metadata
     if read <= 0:
         try:
             read = int(raw_usage.get("cache_read_input_tokens") or 0)
         except (TypeError, ValueError):
             read = 0
+    if read <= 0:
+        try:
+            read = int(raw_usage.get("prompt_cache_hit_tokens") or 0)
+        except (TypeError, ValueError):
+            read = 0
+    if read <= 0:
+        prompt_details = raw_usage.get("prompt_tokens_details")
+        if isinstance(prompt_details, dict):
+            try:
+                read = int(prompt_details.get("cached_tokens") or 0)
+            except (TypeError, ValueError):
+                read = 0
     if write <= 0:
         try:
             write = int(raw_usage.get("cache_creation_input_tokens") or 0)
@@ -293,7 +321,15 @@ def _cache_tokens(ai_msg: AIMessage, usage: dict) -> tuple[int, int, bool]:
     # OpenAI-shaped usage reports ``prompt_tokens`` (cached included) plus a
     # ``*_details.cached_tokens`` subset; Anthropic reports ``input_tokens``
     # that already excludes the cached portion.
-    includes_cached = "prompt_tokens" in raw_usage or "prompt_tokens_details" in raw_usage
+    includes_cached = any(
+        key in raw_usage
+        for key in (
+            "prompt_tokens",
+            "prompt_tokens_details",
+            "prompt_cache_hit_tokens",
+            "prompt_cache_miss_tokens",
+        )
+    )
     return max(0, read), max(0, write), includes_cached
 
 

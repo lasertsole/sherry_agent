@@ -182,7 +182,7 @@
   // only affect the ESTIMATED cost: a read of a cached prefix (~0.1x input) and
   // a write into the cache (~1.25x for the 5-minute TTL, ~2x for 1 hour).
   // Omitted => cached tokens are priced at the plain `input` rate.
-  "MODEL_PRICING_TABLE": "{\"glm-5\": {\"input\": 0.5, \"output\": 1.5}, \"deepseek-chat\": {\"input\": 0.14, \"output\": 0.28}, \"kimi-latest\": {\"input\": 0.55, \"output\": 2.19}, \"claude-sonnet-4-20250514\": {\"input\": 3.0, \"output\": 15.0, \"cache_read\": 0.3, \"cache_write\": 3.75}, \"claude-opus-4-20250514\": {\"input\": 15.0, \"output\": 75.0, \"cache_read\": 1.5, \"cache_write\": 18.75}, \"_default\": {\"input\": 0.5, \"output\": 1.5}}",
+  "MODEL_PRICING_TABLE": "{\"glm-5\": {\"input\": 0.5, \"output\": 1.5}, \"deepseek-chat\": {\"input\": 0.14, \"output\": 0.28}, \"deepseek-flash\": {\"input\": 0.15, \"output\": 0.6, \"cache_read\": 0.003}, \"kimi-latest\": {\"input\": 0.55, \"output\": 2.19}, \"claude-sonnet-4-20250514\": {\"input\": 3.0, \"output\": 15.0, \"cache_read\": 0.3, \"cache_write\": 3.75}, \"claude-opus-4-20250514\": {\"input\": 15.0, \"output\": 75.0, \"cache_read\": 1.5, \"cache_write\": 18.75}, \"_default\": {\"input\": 0.5, \"output\": 1.5}}",
 
   // ── 技能安全扫描器 SkillSpector scanner (its own LLM selection) ─────────
   // SKILL_SCANNER_ENABLED: master switch (1 = scan uploaded skills).

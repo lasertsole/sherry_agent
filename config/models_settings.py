@@ -190,6 +190,8 @@ MODEL_SETTING_DEFAULTS: dict[str, Any] = {
     "MODEL_PRICING_TABLE": {
         "glm-5": {"input": 0.5, "output": 1.5},
         "deepseek-chat": {"input": 0.14, "output": 0.28},
+        # DeepSeek Flash official off-peak list price (peak hours double).
+        "deepseek-flash": {"input": 0.15, "output": 0.6, "cache_read": 0.003},
         "kimi-latest": {"input": 0.55, "output": 2.19},
         "_default": {"input": 0.5, "output": 1.5},
     },
@@ -395,6 +397,7 @@ def ensure_models_config_file() -> None:
     if MODELS_CONFIG_PATH.exists():
         _ensure_context_window_floor()
         _ensure_pricing_table_key()
+        _ensure_pricing_table_entries()
         _ensure_optional_family_keys()
         _ensure_output_cap_keys()
         _ensure_penalty_keys()
@@ -520,6 +523,69 @@ def _ensure_pricing_table_key() -> None:
     updated = text[: open_brace + 1] + "\n" + line + text[open_brace + 1 :]
     try:
         atomic_write_text(MODELS_CONFIG_PATH, updated)
+    except OSError:
+        pass
+
+
+def _ensure_pricing_table_entries() -> None:
+    """Add newly shipped default model prices to an existing pricing table.
+
+    An existing ``.models`` keeps its table as a JSON string; new models added
+    to the default table (for example ``deepseek-flash``) would otherwise be
+    unresolvable and fall back to ``_default``. Only missing model names are
+    appended — a user-edited price is never overwritten. Idempotent; an
+    unparseable file is never rewritten.
+    """
+    try:
+        text = MODELS_CONFIG_PATH.read_text(encoding="utf-8")
+        data = json5.loads(text)
+    except (OSError, ValueError):
+        return
+    if not isinstance(data, dict):
+        return
+    raw = data.get("MODEL_PRICING_TABLE")
+    if isinstance(raw, dict):
+        table = dict(raw)
+        as_string = False
+    elif isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return
+        if not isinstance(parsed, dict):
+            return
+        table = dict(parsed)
+        as_string = True
+    else:
+        return
+
+    changed = False
+    for name, entry in MODEL_SETTING_DEFAULTS["MODEL_PRICING_TABLE"].items():
+        if name not in table:
+            table[name] = dict(entry)
+            changed = True
+    if not changed:
+        return
+
+    if as_string:
+        new_value = json.dumps(json.dumps(table, ensure_ascii=False), ensure_ascii=False)
+    else:
+        new_value = json.dumps(table, ensure_ascii=False)
+    out: list[str] = []
+    replaced = False
+    for line in text.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        newline = line[len(stripped) :]
+        match = _TEMPLATE_ASSIGN_RE.match(stripped)
+        if match and match.group(2) == "MODEL_PRICING_TABLE" and not replaced:
+            out.append(f"{match.group(1)}{new_value}{match.group(4)}{newline}")
+            replaced = True
+        else:
+            out.append(line)
+    if not replaced:
+        return
+    try:
+        atomic_write_text(MODELS_CONFIG_PATH, "".join(out))
     except OSError:
         pass
 

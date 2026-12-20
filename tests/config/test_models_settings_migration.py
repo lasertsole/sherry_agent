@@ -122,3 +122,32 @@ def test_an_unparseable_file_is_never_rewritten(tmp_path, monkeypatch):
     ms.ensure_models_config_file()
 
     assert path.read_text(encoding="utf-8") == original
+
+
+def test_existing_pricing_table_gains_new_default_models(tmp_path, monkeypatch):
+    """An existing table keeps user edits while gaining newly shipped models."""
+    path = tmp_path / ".models"
+    path.write_text(
+        "{\n"
+        '  "MODEL_PRICING_TABLE": "{\\"custom-model\\": {\\"input\\": 1.0, \\"output\\": 2.0}, \\"deepseek-chat\\": {\\"input\\": 0.14, \\"output\\": 0.28}, \\"_default\\": {\\"input\\": 0.5, \\"output\\": 1.5}}",\n'
+        '  "MAIN_LLM_NAME": "kept"\n'
+        "}\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(ms, "MODELS_CONFIG_PATH", path)
+
+    ms.ensure_models_config_file()
+
+    data = json5.loads(path.read_text(encoding="utf-8"))
+    table = json5.loads(data["MODEL_PRICING_TABLE"])
+    assert table["custom-model"] == {"input": 1.0, "output": 2.0}
+    assert table["deepseek-chat"] == {"input": 0.14, "output": 0.28}
+    assert table["deepseek-flash"] == {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.003,
+    }
+    assert data["MAIN_LLM_NAME"] == "kept"
+    first = path.read_text(encoding="utf-8")
+    ms.ensure_models_config_file()
+    assert path.read_text(encoding="utf-8") == first

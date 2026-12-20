@@ -291,6 +291,61 @@ class TestCacheAwareCost:
         # 1000 uncached @3 + 9000 cached @0.3 — not 10000 uncached.
         assert cost == pytest.approx((1000 * 3.0 + 9000 * 0.3) / 1_000_000)
 
+    def test_deepseek_openai_shaped_token_usage_subtracts_cached_tokens(self, monkeypatch):
+        """langchain-openai/deepseek expose the raw usage under ``token_usage``.
+
+        input_tokens already includes the cached subset; missing this key used
+        to charge cache_read a second time at the full input rate.
+        """
+        from config.features.infra_side import model_pricing
+
+        monkeypatch.setitem(
+            model_pricing.MODEL_PRICING,
+            "model_pricing_per_m_tokens",
+            {
+                "deepseek-flash": {"input": 0.15, "output": 0.6, "cache_read": 0.003},
+                "_default": {"input": 0.5, "output": 1.5},
+            },
+        )
+        message = _ai(
+            input_tokens=10000,
+            output_tokens=100,
+            model="deepseek-flash",
+            usage_extra={"input_token_details": {"cache_read": 9000}},
+        )
+        message.response_metadata["token_usage"] = {
+            "prompt_tokens": 10000,
+            "completion_tokens": 100,
+            "total_tokens": 10100,
+            "prompt_cache_hit_tokens": 9000,
+            "prompt_cache_miss_tokens": 1000,
+        }
+
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 10000, 100)
+
+        assert cost == pytest.approx((1000 * 0.15 + 9000 * 0.003 + 100 * 0.6) / 1_000_000)
+
+    def test_deepseek_raw_prompt_cache_hit_tokens_is_a_fallback(self, monkeypatch):
+        from config.features.infra_side import model_pricing
+
+        monkeypatch.setitem(
+            model_pricing.MODEL_PRICING,
+            "model_pricing_per_m_tokens",
+            {
+                "deepseek-flash": {"input": 0.15, "output": 0.6, "cache_read": 0.003},
+                "_default": {"input": 0.5, "output": 1.5},
+            },
+        )
+        message = _ai(input_tokens=10000, output_tokens=0, model="deepseek-flash")
+        message.response_metadata["token_usage"] = {
+            "prompt_tokens": 10000,
+            "prompt_cache_hit_tokens": 9000,
+        }
+
+        cost = budget_core._cost_delta(message, as_any(message).usage_metadata, 10000, 0)
+
+        assert cost == pytest.approx((1000 * 0.15 + 9000 * 0.003) / 1_000_000)
+
     @pytest.mark.asyncio
     async def test_the_middleware_accumulates_the_discounted_cost(self, registers, events):
         mem, _db = registers

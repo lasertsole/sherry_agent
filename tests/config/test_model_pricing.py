@@ -15,6 +15,11 @@ def test_the_shipped_default_table_lists_the_common_models():
     table = MODEL_SETTING_DEFAULTS["MODEL_PRICING_TABLE"]
     assert table["glm-5"] == {"input": 0.5, "output": 1.5}
     assert table["deepseek-chat"] == {"input": 0.14, "output": 0.28}
+    assert table["deepseek-flash"] == {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.003,
+    }
     assert table["_default"] == {"input": 0.5, "output": 1.5}
 
 
