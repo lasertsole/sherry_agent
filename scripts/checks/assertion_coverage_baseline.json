@@ -900,10 +900,6 @@
       "asserting": 2,
       "tests": 2
     },
-    "tests/agent/tools/code_intel/test_explore_degrade.py": {
-      "asserting": 3,
-      "tests": 3
-    },
     "tests/agent/tools/code_intel/test_extract_edges.py": {
       "asserting": 5,
       "tests": 5
