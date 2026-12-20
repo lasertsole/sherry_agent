@@ -1012,8 +1012,17 @@ def _build_module_page(
             inbound.add(ms)
     top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
     kind_summary = _module_kind_summary(members, by_id)
-    entry_nodes = [node for node in top if not _is_generic_symbol(str(by_id[node]["name"]))][:3]
-    entry_points = ", ".join(f"`{by_id[node]['name']}`" for node in entry_nodes)
+    hub_nodes: list[int] = []
+    seen_hub_names: set[str] = set()
+    for node in top:
+        candidate = str(by_id[node]["name"])
+        if _is_generic_symbol(candidate) or candidate in seen_hub_names:
+            continue
+        seen_hub_names.add(candidate)
+        hub_nodes.append(node)
+        if len(hub_nodes) == 3:
+            break
+    entry_points = ", ".join(f"`{by_id[node]['name']}`" for node in hub_nodes)
     entry_sentence = (
         f"Its main entry points are {entry_points}."
         if entry_points
@@ -1060,13 +1069,11 @@ def _build_module_page(
     lines.append("")
     lines += ["## Design Notes", ""]
     lines.append(f"- **Composition**: {kind_summary} in {len(files)} file(s).")
-    hubs = ", ".join(
-        f"`{by_id[node]['name']}` (degree {degree[node]})"
-        for node in top[:3]
-        if not _is_generic_symbol(str(by_id[node]["name"]))
-    )
-    if hubs:
+    if hub_nodes and any(degree[node] > 0 for node in hub_nodes):
+        hubs = ", ".join(f"`{by_id[node]['name']}` (degree {degree[node]})" for node in hub_nodes)
         lines.append(f"- **Hubs**: {hubs} — start reading here.")
+    else:
+        lines.append("- **Hubs**: no symbol has recorded edges; start from Key Symbols.")
     if inbound:
         lines.append(f"- **Consumers**: {inbound_list}.")
     if outbound:
