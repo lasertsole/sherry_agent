@@ -31,7 +31,10 @@ from langchain_core.tools import tool
 from loguru import logger
 
 from agent.tools.pub_base import SessionId
-from agent.tools.subagent.structured_output import validate_structured_output
+from agent.tools.subagent.structured_output import (
+    parse_structured_output,
+    validate_structured_output,
+)
 from ..config import StepOutcome, StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..step_state import set_step_status
@@ -140,16 +143,19 @@ async def taskflow_complete_step(
     schema_validated: bool | None = None
     if isinstance(schema, dict):
         if parsed_result is None:
-            try:
-                parsed_result = json.loads(result)
-            except (json.JSONDecodeError, TypeError) as exc:
-                return (
-                    "Error: result is not JSON but the step declares response_schema "
-                    f"({exc}); pass structured_result or a JSON result"
-                )
-        schema_ok, schema_error = validate_structured_output(
-            json.dumps(parsed_result, ensure_ascii=False, default=str), schema
-        )
+            parsed_result, schema_error = parse_structured_output(result, schema)
+            if parsed_result is None:
+                if schema_error and str(schema_error).startswith("Output is not valid JSON"):
+                    return (
+                        "Error: result is not JSON but the step declares response_schema "
+                        f"({schema_error}); pass structured_result or a JSON result"
+                    )
+                return f"Error: result does not satisfy the step's response_schema: {schema_error}"
+            schema_ok, schema_error = True, None
+        else:
+            schema_ok, schema_error = validate_structured_output(
+                json.dumps(parsed_result, ensure_ascii=False, default=str), schema
+            )
         schema_validated = bool(schema_ok)
         if not schema_ok:
             return f"Error: result does not satisfy the step's response_schema: {schema_error}"

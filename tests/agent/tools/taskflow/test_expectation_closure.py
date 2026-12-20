@@ -141,6 +141,31 @@ async def test_schema_pass_records_structure_and_marks_done(isolated_db):
 
 
 @pytest.mark.asyncio
+async def test_schema_accepts_prose_plus_fenced_json(isolated_db):
+    step = new_step("step-1", "collect", response_schema=_SCHEMA, status=StepStatus.DISPATCHED)
+    step["child_session_key"] = "child-1"
+    await _seed("flow-schema-fenced", [step])
+
+    tools = _tools()
+    out = await tool_coroutine(tools["taskflow_resume"])(
+        session_id=_SESSION,
+        flow_id="flow-schema-fenced",
+        child_session_key="child-1",
+        result=(
+            "I have everything needed. Here is the report.\n\n"
+            '```json\n{"files": ["a.ts"], "risk_count": 1}\n```'
+        ),
+    )
+
+    assert "Error" not in out, out
+    flow = await _flow("flow-schema-fenced")
+    assert step_status(_step_by_id(flow, "step-1")) == StepStatus.DONE.value
+    record = _result_for(flow, "child-1")
+    assert record["schema_validated"] is True
+    assert record["structured_result"] == {"files": ["a.ts"], "risk_count": 1}
+
+
+@pytest.mark.asyncio
 async def test_schema_failure_retries_without_judging(isolated_db, monkeypatch):
     calls: list[dict[str, Any]] = []
     monkeypatch.setattr(dispatch_module, "dispatch_child", _recording_dispatch(["child-2"], calls))

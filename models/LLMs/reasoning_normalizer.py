@@ -47,7 +47,10 @@ call it replaced.
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
+
+if TYPE_CHECKING:
+    from langchain_core.language_models.model_profile import ModelProfile
 
 from loguru import logger
 from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
@@ -166,6 +169,34 @@ class NormalizingChatModel(BaseChatModel):
         if not self.request_options:
             return kwargs
         return {**kwargs, **self.request_options}
+
+    @property
+    def model_name(self) -> str | None:
+        """Expose the inner model identity to LangChain's strategy detection.
+
+        ``create_agent``'s AutoStrategy checks ``model_name``/``profile`` on the
+        model object it receives; without this proxy the wrapper looked like an
+        unknown provider and silently fell back from native structured output
+        to a best-effort structured-output tool.
+        """
+        return (
+            getattr(self.inner, "model_name", None)
+            or getattr(self.inner, "model", None)
+            or getattr(self.inner, "model_id", None)
+        )
+
+    def _resolve_model_profile(self) -> ModelProfile | None:
+        profile = getattr(self.inner, "profile", None)
+        if profile is not None:
+            return profile
+        resolver = getattr(self.inner, "_resolve_model_profile", None)
+        if callable(resolver):
+            try:
+                resolved = resolver()
+            except Exception:  # noqa: BLE001 - capability lookup is best effort
+                return None
+            return cast("ModelProfile", resolved) if isinstance(resolved, dict) else None
+        return None
 
     @property
     def _llm_type(self) -> str:

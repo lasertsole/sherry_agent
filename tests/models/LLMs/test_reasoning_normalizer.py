@@ -253,3 +253,17 @@ class TestRequestOptions:
 
         assert _RecordingModel.tool_bind_kwargs[-1] == {}
         assert bound.kwargs == {}
+
+
+class TestCapabilityProxy:
+    def test_model_name_and_profile_reach_langchain_auto_strategy(self):
+        class _ProfiledFake(_FakeStreamingModel):
+            @property
+            def model_name(self) -> str:
+                return "gpt-test"
+
+        inner = _ProfiledFake(deltas=[])
+        inner.profile = {"structured_output": True}
+        model = NormalizingChatModel(inner=inner)
+        assert model.model_name == "gpt-test"
+        assert model.profile == {"structured_output": True}

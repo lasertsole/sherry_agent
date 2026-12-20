@@ -20,7 +20,10 @@ from loguru import logger
 from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
 from agent.tools.subagent.registry.queries import get_run_by_child_session_key
 from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
-from agent.tools.subagent.structured_output import validate_structured_output
+from agent.tools.subagent.structured_output import (
+    parse_structured_output,
+    validate_structured_output,
+)
 from ..config import StepOutcome, StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..self_eval import judge_step_self_eval
@@ -500,21 +503,19 @@ async def taskflow_resume(
     # Only success/partial (and undeclared) outcomes go through Tier 1.
     if schema is not None and declared_outcome in (None, "success", "partial"):
         if parsed_result is None:
-            try:
-                parsed_result = json.loads(result)
-            except (json.JSONDecodeError, TypeError) as exc:
-                parsed_result = None
-                schema_error = f"result is not JSON: {exc}"
-        if parsed_result is not None:
+            parsed_result, schema_error = parse_structured_output(result, schema)
+        else:
             schema_ok, schema_error = validate_structured_output(
                 json.dumps(parsed_result, ensure_ascii=False, default=str), schema
             )
-            schema_validated = bool(schema_ok)
+            if not schema_ok:
+                parsed_result = None
+        if parsed_result is not None and schema_error is None:
+            schema_validated = True
+            result_record["structured_result"] = parsed_result
         else:
             schema_validated = False
             schema_error = schema_error or "no structured result to validate"
-        if parsed_result is not None:
-            result_record["structured_result"] = parsed_result
     result_record["step_id"] = step_id
     result_record["schema_validated"] = schema_validated
     if declared_outcome is not None:

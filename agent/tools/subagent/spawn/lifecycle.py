@@ -1081,32 +1081,37 @@ async def _execute_subagent_scoped(
             if budget_outcome is not None:
                 outcome = budget_outcome
 
-        # Validate structured output against the provided JSON Schema. At the
-        # self-json-object rungs nothing else enforces the shape, so a miss
-        # FAILS the run (the caller's retry flow owns the next attempt); the
-        # LangChain rung keeps the legacy warn-only behaviour because the
-        # framework already enforced it.
-        if output_schema and result_text:
-            from ..structured_output import validate_structured_output
-
-            valid, err = validate_structured_output(result_text, output_schema)
-            if not valid:
-                if strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
-                    outcome = RunOutcome(
-                        status=RunOutcomeStatus.ERROR,
-                        error=(
-                            f"Structured output validation failed: {err}; got {result_text[:160]!r}"
-                        ),
-                    )
-                else:
-                    logger.warning(
-                        "Structured output validation failed for run {}: {}", run.run_id, err
-                    )
-
         # The layer's own handoff block, extracted ONCE here and stored with the
         # run: skill review reads the parsed dict instead of re-parsing
-        # free text 24 KB at a time.
+        # free text 24 KB at a time. Extract it BEFORE normalizing a
+        # schema-bound result to raw JSON so a handoff fence in the prose is not
+        # lost.
         handoff = _extract_handoff_json(result_text)
+
+        # Validate structured output against the provided JSON Schema. A model
+        # may wrap the schema JSON in prose or a markdown fence (measured on
+        # deepseek-flash); parse_structured_output extracts the JSON value and
+        # we store that canonical raw JSON so TaskFlow's resume sees valid JSON.
+        # At the self-json-object rungs nothing else enforces the shape, so a
+        # miss FAILS the run; the LangChain rung keeps the warn-only behaviour.
+        if output_schema and result_text:
+            from ..structured_output import parse_structured_output
+
+            parsed, err = parse_structured_output(result_text, output_schema)
+            if err is None:
+                if parsed is not None:
+                    result_text = json.dumps(parsed, ensure_ascii=False, default=str)
+            elif strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
+                outcome = RunOutcome(
+                    status=RunOutcomeStatus.ERROR,
+                    error=(
+                        f"Structured output validation failed: {err}; got {result_text[:160]!r}"
+                    ),
+                )
+            else:
+                logger.warning(
+                    "Structured output validation failed for run {}: {}", run.run_id, err
+                )
 
     # --- Exception handling: map failures to RunOutcome statuses ---
     except TimeoutError:

@@ -96,6 +96,16 @@ def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
     if not agent_result or not isinstance(agent_result, dict):
         return None
 
+    structured = agent_result.get("structured_response")
+    if structured is not None:
+        dump = getattr(structured, "model_dump", None)
+        if callable(dump):
+            structured = dump()
+        try:
+            return json.dumps(structured, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            return str(structured)
+
     messages = agent_result.get("messages") or []
     if not isinstance(messages, list) or not messages:
         return None
