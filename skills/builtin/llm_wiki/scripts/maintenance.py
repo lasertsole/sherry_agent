@@ -144,9 +144,11 @@ def _rebuild_index_impl(wiki_root: Path | str | None = None, tenant: str | None 
 def rebuild_index(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rebuild the index, returning a degraded result instead of raising."""
     try:
-        return _rebuild_index_impl(wiki_root, tenant)
+        report = _rebuild_index_impl(wiki_root, tenant)
+        logger.debug("llm_wiki: index rebuild indexed {} page(s)", report.get("indexed", 0))
+        return report
     except Exception as exc:  # noqa: BLE001 - index maintenance is advisory
-        logger.warning(f"llm_wiki: index rebuild failed: {exc}")
+        logger.warning("llm_wiki: index rebuild failed: {}", exc)
         return {"indexed": 0, "path": "", "errors": [str(exc)]}
 
 
@@ -181,9 +183,11 @@ def _rotate_log_impl(wiki_root: Path | str | None = None, tenant: str | None = N
 def rotate_log(wiki_root: Path | str | None = None, tenant: str | None = None) -> dict:
     """Rotate the log, returning a degraded result instead of raising."""
     try:
-        return _rotate_log_impl(wiki_root, tenant)
+        report = _rotate_log_impl(wiki_root, tenant)
+        logger.debug("llm_wiki: log rotation report {}", report)
+        return report
     except Exception as exc:  # noqa: BLE001 - log rotation is advisory
-        logger.warning(f"llm_wiki: log rotation failed: {exc}")
+        logger.warning("llm_wiki: log rotation failed: {}", exc)
         return {"rotated": False, "entries": 0, "path": "", "errors": [str(exc)]}
 
 
@@ -223,9 +227,15 @@ def check_index_completeness(
 ) -> dict:
     """Compare index links with page stems; degrade to an empty diff."""
     try:
-        return _check_index_completeness_impl(wiki_root, tenant)
+        report = _check_index_completeness_impl(wiki_root, tenant)
+        logger.debug(
+            "llm_wiki: index completeness missing={} extra={}",
+            len(report.get("missing_from_index", [])),
+            len(report.get("extra_in_index", [])),
+        )
+        return report
     except Exception as exc:  # noqa: BLE001 - completeness check is advisory
-        logger.warning(f"llm_wiki: index completeness check failed: {exc}")
+        logger.warning("llm_wiki: index completeness check failed: {}", exc)
         return {"missing_from_index": [], "extra_in_index": [], "errors": [str(exc)]}
 
 
@@ -286,9 +296,11 @@ def stale_pages(
 ) -> list[str]:
     """Return stale pages, degrading to an empty list on read failures."""
     try:
-        return _stale_pages_impl(max_age_days, wiki_root, tenant, check_sources)
+        stale = _stale_pages_impl(max_age_days, wiki_root, tenant, check_sources)
+        logger.debug("llm_wiki: stale page scan found {} page(s)", len(stale))
+        return stale
     except Exception as exc:  # noqa: BLE001 - staleness check is advisory
-        logger.warning(f"llm_wiki: stale page scan failed: {exc}")
+        logger.warning("llm_wiki: stale page scan failed: {}", exc)
         return []
 
 

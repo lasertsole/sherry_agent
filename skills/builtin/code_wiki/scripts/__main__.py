@@ -13,6 +13,8 @@ import json
 import sys
 from pathlib import Path
 
+from loguru import logger
+
 REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
@@ -52,7 +54,9 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     repo_root = args.repo_root.expanduser().resolve()
+    logger.debug("code_wiki CLI: repo={} target={} format={}", repo_root, args.target, args.format)
     if not repo_root.is_dir():
+        logger.error("code_wiki CLI: repo root is not a directory: {}", repo_root)
         print(f"repo root is not a directory: {repo_root}", file=sys.stderr)  # noqa: T201
         return 2
     db_path = args.db_path or repo_root / ".codeintel" / "index.db"
@@ -61,6 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     index_errors: list[str] = []
     truncated = False
     if CodeIndexer is None:
+        logger.warning("code_wiki CLI: code_intel indexer unavailable; reusing existing DB")
         index_errors.append("code_intel indexer unavailable")
     else:
         try:
@@ -69,9 +74,17 @@ def main(argv: list[str] | None = None) -> int:
             )
             index_errors = list(index.errors)
             truncated = bool(index.truncated)
+            logger.debug(
+                "code_wiki CLI: index done db={} errors={} truncated={}",
+                db_path,
+                len(index_errors),
+                truncated,
+            )
         except Exception as exc:  # noqa: BLE001 - an existing DB can still be exported
+            logger.warning("code_wiki CLI: index failed, trying existing DB: {}", exc)
             index_errors.append(str(exc))
     if index_errors and not db_path.is_file():
+        logger.error("code_wiki CLI: no usable index DB: {}", "; ".join(index_errors))
         print(  # noqa: T201
             f"code_wiki index unavailable and no existing database: {'; '.join(index_errors)}",
             file=sys.stderr,
@@ -91,9 +104,11 @@ def main(argv: list[str] | None = None) -> int:
             incremental=args.incremental,
         )
     except ValueError as exc:
+        logger.warning("code_wiki CLI: export rejected invalid arguments: {}", exc)
         print(str(exc), file=sys.stderr)  # noqa: T201
         return 2
     except Exception as exc:  # noqa: BLE001 - export failures are reported, not raised
+        logger.error("code_wiki CLI: export failed: {}", exc)
         result = {"fallback": True, "reason": "export_failed", "detail": str(exc)}
 
     payload = {
@@ -104,6 +119,14 @@ def main(argv: list[str] | None = None) -> int:
         },
         "export": result,
     }
+    if result.get("fallback"):
+        logger.warning("code_wiki CLI: export fallback reason={}", result.get("reason"))
+    else:
+        logger.debug(
+            "code_wiki CLI: export summary files={} degraded={}",
+            len(result.get("files", [])),
+            bool(result.get("degraded")),
+        )
     if args.format == "json":
         print(json.dumps(payload, ensure_ascii=False, default=str))  # noqa: T201
     elif result.get("fallback"):
@@ -115,6 +138,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         if result.get("degraded"):
             errors = result.get("errors") or []
+            logger.warning(
+                "code_wiki CLI: export completed with {} non-fatal error(s)", len(errors)
+            )
             print(  # noqa: T201
                 f"code_wiki completed with {len(errors)} non-fatal error(s)", file=sys.stderr
             )

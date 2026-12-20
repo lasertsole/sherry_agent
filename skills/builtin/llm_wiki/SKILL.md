@@ -525,3 +525,6 @@ Every layer is local-failure tolerant:
   the rest of the batch.
 - The CLI always emits structured JSON for bad namespaces or command failures,
   never a raw traceback. Partial exports report `degraded: true` and `errors`.
+- Every layer logs through the repository Loguru logger (`from loguru import
+  logger`): entry, counts and success summaries at `debug`; recoverable skips
+  and fallbacks at `warning`; setup or CLI hard failures at `error`.

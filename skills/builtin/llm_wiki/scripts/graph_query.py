@@ -562,13 +562,16 @@ def _semantic_recall(conn: sqlite3.Connection, question: str, limit: int = 10) -
     """Cosine recall over stored node vectors; empty when embed is unavailable."""
     try:
         if np is None:
+            logger.warning("llm_wiki: semantic recall disabled (numpy unavailable)")
             return []
         if not conn.execute("SELECT 1 FROM wiki_node_vectors LIMIT 1").fetchone():
+            logger.debug("llm_wiki: semantic recall skipped (no stored vectors)")
             return []
         from models import try_build_embed_model
 
         model = try_build_embed_model()
         if model is None:
+            logger.debug("llm_wiki: semantic recall skipped (no embed model)")
             return []
         query_vector = np.asarray(model.embed_query(question), dtype=np.float64)
         if query_vector.ndim != 1 or query_vector.size == 0:
@@ -587,7 +590,9 @@ def _semantic_recall(conn: sqlite3.Connection, question: str, limit: int = 10) -
             score = float(np.dot(query_vector, vector) / (norm * vector_norm))
             scored.append((score, int(row["node_id"])))
         scored.sort(key=lambda item: (-item[0], item[1]))
-        return [node_id for _score, node_id in scored[:limit]]
+        hits = [node_id for _score, node_id in scored[:limit]]
+        logger.debug("llm_wiki: semantic recall returned {} node(s)", len(hits))
+        return hits
     except Exception as exc:  # noqa: BLE001 - semantic recall is additive
         logger.warning("llm_wiki: semantic recall unavailable: {}", exc)
         return []

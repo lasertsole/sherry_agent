@@ -76,4 +76,6 @@ git 기록이 없으면 전체 재생성으로 대체됩니다.
 계속 씁니다. 다이어그램이나 진입 페이지 생성에 실패하면 자리표시자를 출력합니다.
 보조 페이지(`index.md`, `log.md`, `SCHEMA.md`)와 `.codewiki-state.json`의 실패는
 `errors`에 기록되고 보고서는 `degraded: true`를 설정합니다. CLI는 구조화된 JSON을
-유지하고 텍스트 모드에서는 치명적이지 않은 오류 수를 출력합니다.
+유지하고 텍스트 모드에서는 치명적이지 않은 오류 수를 출력합니다. 모든 계층은 저장소
+공용 Loguru 로거(`from loguru import logger`)로 기록합니다. 진입·개수·성공 요약은
+`debug`, 복구 가능한 건너뛰기·저하는 `warning`, 설정 또는 CLI의 치명적 실패는 `error`입니다.

@@ -17,6 +17,8 @@ import hashlib
 import importlib.util
 from pathlib import Path
 
+from loguru import logger
+
 try:
     from pub.atomic_write import atomic_write_text
 except ImportError:  # direct write is an acceptable fallback for local wikis
@@ -183,11 +185,14 @@ def export_wiki(
     include_raw: bool = False,
 ) -> dict:
     """Export the wiki to *target*; return the deterministic export report."""
+    logger.debug("llm_wiki: export start mode={} clean={} include_raw={}", mode, clean, include_raw)
     try:
         return _export_wiki_impl(wiki_root, tenant, target, mode, clean, include_raw)
-    except ValueError:
+    except ValueError as exc:
+        logger.warning("llm_wiki: export rejected invalid arguments: {}", exc)
         raise
     except Exception as exc:  # noqa: BLE001 - setup failures still return a report
+        logger.error("llm_wiki: export setup failed: {}", exc)
         return _export_failure(exc)
 
 
@@ -216,6 +221,7 @@ def _export_wiki_impl(
         raise ValueError("export target must not overlap the source wiki")
 
     pages = _iter_pages(root, include_raw)
+    logger.debug("llm_wiki: export discovered {} page(s) from {}", len(pages), root)
     names = {
         path.relative_to(root).as_posix(): _page_name(path.relative_to(root).as_posix(), mode)
         for path in pages
@@ -243,6 +249,7 @@ def _export_wiki_impl(
                     path.unlink()
                     removed.append(rel)
                 except OSError as exc:  # noqa: BLE001 - stale file cleanup is advisory
+                    logger.warning("llm_wiki: cannot clean stale export page {}: {}", rel, exc)
                     errors.append(f"clean {rel}: {exc}")
 
     written: list[str] = []
@@ -264,6 +271,7 @@ def _export_wiki_impl(
             atomic_write_text(out, exported)
             written.append(name)
         except Exception as exc:  # noqa: BLE001 - one bad page must not abort the export
+            logger.warning("llm_wiki: export skipped page {}: {}", rel, exc)
             errors.append(f"page {rel}: {exc}")
 
     if mode == "repo":
@@ -280,6 +288,7 @@ def _export_wiki_impl(
         try:
             atomic_write_text(destination / "README.md", "\n".join(lines).rstrip() + "\n")
         except Exception as exc:  # noqa: BLE001 - chapter entry is advisory
+            logger.warning("llm_wiki: export chapter entry failed: {}", exc)
             errors.append(f"README.md: {exc}")
 
     hashes = {}
@@ -287,6 +296,7 @@ def _export_wiki_impl(
         try:
             hashes[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
         except OSError as exc:  # noqa: BLE001 - hash failures do not invalidate the export
+            logger.warning("llm_wiki: hash failed for {}: {}", rel, exc)
             errors.append(f"hash {rel}: {exc}")
     state = {
         "mode": mode,
@@ -299,7 +309,12 @@ def _export_wiki_impl(
             destination / _STATE_FILE, json.dumps(state, ensure_ascii=False, indent=2) + "\n"
         )
     except Exception as exc:  # noqa: BLE001 - state write is advisory
+        logger.warning("llm_wiki: export state write failed: {}", exc)
         errors.append(f"state: {exc}")
+    if errors:
+        logger.warning("llm_wiki: export finished degraded with {} error(s)", len(errors))
+    else:
+        logger.debug("llm_wiki: export wrote {} page(s) to {}", len(written), destination)
     return {
         "success": True,
         "mode": mode,

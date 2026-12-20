@@ -76,4 +76,6 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 生成に失敗した場合はプレースホルダーを出します。補助ページ
 （`index.md`、`log.md`、`SCHEMA.md`）と `.codewiki-state.json` の失敗は `errors` に記録され、
 レポートは `degraded: true` を設定します。CLI は構造化 JSON を維持し、
-テキストモードでは致命的でないエラー数を表示します。
+テキストモードでは致命的でないエラー数を表示します。すべての層はリポジトリ共通の
+Loguru ロガー（`from loguru import logger`）で記録します。開始・件数・成功要約は
+`debug`、回復可能なスキップ・劣化は `warning`、設定や CLI の致命的な失敗は `error` です。

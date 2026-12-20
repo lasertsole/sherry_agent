@@ -153,11 +153,13 @@ def _build_node_vectors(conn: sqlite3.Connection, root: Path) -> dict:
     """Best-effort embedding backfill; an unconfigured embedder is a no-op."""
     try:
         if np is None:
+            logger.warning("llm_wiki: vector backfill disabled (numpy unavailable)")
             return {"enabled": False, "vectors": 0, "error": "numpy_unavailable"}
         from models import try_build_embed_model
 
         model = try_build_embed_model()
         if model is None:
+            logger.debug("llm_wiki: vector backfill skipped (no embed model)")
             return {"enabled": False, "vectors": 0}
         existing = {
             int(row["node_id"]) for row in conn.execute("SELECT node_id FROM wiki_node_vectors")
@@ -179,7 +181,9 @@ def _build_node_vectors(conn: sqlite3.Connection, root: Path) -> dict:
                     "VALUES (?, ?, ?)",
                     (int(row["id"]), array.tobytes(), "default"),
                 )
-        return {"enabled": True, "vectors": len(existing) + len(missing)}
+        total = len(existing) + len(missing)
+        logger.debug("llm_wiki: vector backfill stored {} vector(s)", total)
+        return {"enabled": True, "vectors": total}
     except Exception as exc:  # noqa: BLE001 - embeddings are additive, never fatal
         logger.warning("llm_wiki: embedding backfill failed: {}", exc)
         return {"enabled": False, "vectors": 0, "error": str(exc)}
@@ -388,7 +392,9 @@ def build_wiki_graph(
     """
     root = wiki_root or get_wiki_path(tenant)
     result = GraphBuildResult()
+    logger.debug("llm_wiki: graph build start force={} root={}", force, root)
     if not root.is_dir():
+        logger.warning("llm_wiki: graph build skipped; wiki directory missing: {}", root)
         return {
             "indexed_files": 0,
             "skipped_files": 0,
@@ -475,7 +481,15 @@ def build_wiki_graph(
     finally:
         conn.close()
     if result.errors:
+        logger.warning("llm_wiki: graph build finished with {} error(s)", len(result.errors))
         logger.debug("llm_wiki: graph build errors: {}", result.errors[:5])
+    else:
+        logger.debug(
+            "llm_wiki: graph build done nodes={} edges={} indexed={}",
+            result.nodes,
+            result.edges,
+            result.indexed_files,
+        )
     return {
         "indexed_files": result.indexed_files,
         "skipped_files": result.skipped_files,
@@ -497,6 +511,7 @@ def graph_stats(wiki_root: Path | None = None, tenant: str | None = None) -> dic
     try:
         conn = _connect(db_path)
     except Exception as exc:  # noqa: BLE001 - stats are advisory
+        logger.warning("llm_wiki: graph stats unavailable: {}", exc)
         return {"available": False, "nodes": 0, "edges": 0, "confidence": {}, "error": str(exc)}
     try:
         nodes = int(conn.execute("SELECT COUNT(*) FROM wiki_nodes").fetchone()[0])

@@ -70,10 +70,11 @@ def search_wiki(
     Graph lookups are best-effort: without a graph the result keeps the
     original grep shape plus zero degree and an empty neighbour list.
     """
+    logger.debug("llm_wiki: search keyword={} type={} tag={} limit={}", keyword, type, tag, limit)
     try:
         wiki_root = get_wiki_path(tenant)
     except Exception as exc:  # noqa: BLE001 - search degrades to no results
-        logger.warning(f"Wiki root unavailable for search: {exc}")
+        logger.warning("Wiki root unavailable for search: {}", exc)
         return []
     results: list[dict] = []
 
@@ -129,7 +130,9 @@ def search_wiki(
             logger.warning(f"Failed to read {fpath}: {e}")
 
     results.sort(key=lambda item: (item["matches"], item["degree"]), reverse=True)
-    return results[:limit]
+    hits = results[:limit]
+    logger.debug("llm_wiki: search returned {} hit(s)", len(hits))
+    return hits
 
 
 def _mermaid_issues(rel_path: str, content: str) -> list[dict]:
@@ -258,9 +261,11 @@ def lint_wiki(
     Returns:
         dict: Check results, containing the various issue categories
     """
+    logger.debug("llm_wiki: lint start format={}", format)
     try:
         wiki_root = get_wiki_path(tenant)
     except Exception as exc:  # noqa: BLE001 - lint still returns a valid report
+        logger.warning("llm_wiki: lint root unavailable: {}", exc)
         report = {
             "orphan_pages": [],
             "broken_links": [],
@@ -448,6 +453,13 @@ def lint_wiki(
 
     # ---- explicit-graph metrics (appended after the original ten checks) ----
     report["graph"] = _graph_report(wiki_root)
+    logger.debug(
+        "llm_wiki: lint done pages={} broken={} stale={} errors={}",
+        report.get("total_pages", 0),
+        len(report.get("broken_links", [])),
+        len(report.get("stale_pages", [])),
+        len(report.get("errors", [])),
+    )
 
     if format == "dict":
         return report

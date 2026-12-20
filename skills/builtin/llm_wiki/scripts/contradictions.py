@@ -202,12 +202,15 @@ def detect_contradictions(
 ) -> dict:
     """Detect and record contradictions; return a deterministic report."""
     report: dict = {"groups": 0, "pages": 0, "findings": [], "updated": [], "errors": []}
+    logger.debug("llm_wiki: contradiction pass start max_groups={} dry_run={}", max_groups, dry_run)
     try:
         root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
         groups = _group_pages(root)
     except Exception as exc:  # noqa: BLE001 - page scan failures must not crash detection
+        logger.warning("llm_wiki: contradiction page scan failed: {}", exc)
         report["errors"].append(f"page scan failed: {exc}")
         return report
+    logger.debug("llm_wiki: contradiction pass grouped {} topic(s)", len(groups))
     if not groups:
         return report
     if llm is None:
@@ -216,6 +219,7 @@ def detect_contradictions(
 
             llm = build_auxiliary_llm()
         except Exception as exc:  # noqa: BLE001 - LLM is optional for this pass
+            logger.warning("llm_wiki: contradiction LLM unavailable: {}", exc)
             report["errors"].append(f"llm unavailable: {exc}")
             return report
 
@@ -243,6 +247,7 @@ def detect_contradictions(
             close = getattr(coro, "close", None)
             if close is not None:
                 close()
+            logger.warning("llm_wiki: contradiction group {} failed: {}", topic, exc)
             report["errors"].append(f"{topic}: {exc}")
             continue
         for finding in findings:
@@ -282,6 +287,12 @@ def detect_contradictions(
                     if owner not in report["updated"]:
                         report["updated"].append(owner)
                 except Exception as exc:  # noqa: BLE001 - writing one page is best-effort
-                    logger.warning(f"llm_wiki: contradiction write failed for {owner}: {exc}")
+                    logger.warning("llm_wiki: contradiction write failed for {}: {}", owner, exc)
                     report["errors"].append(f"{owner}: {exc}")
+    logger.debug(
+        "llm_wiki: contradiction pass done findings={} updated={} errors={}",
+        len(report["findings"]),
+        len(report["updated"]),
+        len(report["errors"]),
+    )
     return report

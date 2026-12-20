@@ -72,3 +72,5 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 其他页照常写入；图表或入口页构建失败时写入占位页。辅助页面
 （`index.md`、`log.md`、`SCHEMA.md`）和 `.codewiki-state.json` 的失败会写入 `errors`，
 报告同时标记 `degraded: true`。CLI 保持结构化 JSON 输出，并在文本模式打印非致命错误数。
+每一层都通过仓库统一的 Loguru logger（`from loguru import logger`）记录日志：
+进入、计数与成功摘要用 `debug`，可恢复的跳过与降级用 `warning`，setup 或 CLI 硬失败用 `error`。

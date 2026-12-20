@@ -142,6 +142,8 @@ frontmatter は JSON を使い、書き込みは `Path.write_text` に切り替�
 `ingest`、`entities`、`enrich`、`graph`、`graph_query`、`search`、`maintenance`、
 `export`、`contradictions` は壊れたファイルやページ一つでバッチ全体を止めません。
 CLI は不正な名前空間やコマンド失敗時に `success: false` 付きの構造化 JSON を返します。
+すべての層はリポジトリ共通の Loguru ロガー（`from loguru import logger`）で記録します。
+開始・件数・成功要約は `debug`、回復可能なスキップ・劣化は `warning`、設定や CLI の致命的な失敗は `error` です。
 
 ## テスト
 

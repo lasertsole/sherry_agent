@@ -134,6 +134,8 @@ repo 模式保留路径并增加 `README.md` 章节入口，可被
 `ingest`、`entities`、`enrich`、`graph`、`graph_query`、`search`、`maintenance`、
 `export` 和 `contradictions` 都会隔离单个坏文件或坏页面，避免中断整批处理。
 CLI 在命名空间非法或命令失败时返回带 `success: false` 的结构化 JSON。
+每一层都通过仓库统一的 Loguru logger（`from loguru import logger`）记录日志：
+进入、计数与成功摘要用 `debug`，可恢复的跳过与降级用 `warning`，setup 或 CLI 硬失败用 `error`。
 
 ## 测试
 

@@ -71,13 +71,14 @@ def ensure_entity_stubs(
     max_stubs: int = MAX_ENTITY_STUBS,
 ) -> list[str]:
     """Create missing ``entities/`` stubs; return their relative paths."""
+    logger.debug("llm_wiki: entity stubs start candidates={} max={}", len(entities), max_stubs)
     try:
         root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
         entities_dir = root / "entities"
         entities_dir.mkdir(parents=True, exist_ok=True)
         existing = {path.stem.lower() for path in entities_dir.glob("*.md")}
     except Exception as exc:  # noqa: BLE001 - stub generation is additive
-        logger.warning(f"llm_wiki: entity directory unavailable: {exc}")
+        logger.warning("llm_wiki: entity directory unavailable: {}", exc)
         return []
     today = date.today().isoformat()
     source_stem = Path(source).stem if source else "index"
@@ -133,7 +134,8 @@ def ensure_entity_stubs(
         try:
             atomic_write_text(target, _frontmatter(fields) + body)
         except Exception as exc:  # noqa: BLE001 - one bad entity must not abort the batch
-            logger.warning(f"llm_wiki: entity page {slug} failed: {exc}")
+            logger.warning("llm_wiki: entity page {} failed: {}", slug, exc)
             continue
         created.append(f"entities/{slug}.md")
+    logger.debug("llm_wiki: entity stubs done created={}", len(created))
     return created

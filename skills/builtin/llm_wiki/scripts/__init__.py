@@ -13,6 +13,8 @@ import importlib.util
 import sys
 from pathlib import Path
 
+from loguru import logger
+
 _scripts_dir = Path(__file__).resolve().parent
 _LOAD_ERRORS: dict[str, str] = {}
 
@@ -50,6 +52,7 @@ class _MissingModule:
             }
 
         def _unavailable(*_args: object, **_kwargs: object) -> object:
+            logger.debug("llm_wiki: degraded call {}.{}", self._name, attr)
             return default
 
         return _unavailable
@@ -66,10 +69,12 @@ def _load_module(name, filename):
         # sys.modules, which would be None for a spec-loaded module otherwise.
         sys.modules[name] = mod
         spec.loader.exec_module(mod)
+        logger.debug("llm_wiki: loaded script module {}", name)
         return mod
     except Exception as exc:  # noqa: BLE001 - one optional layer must not kill the skill
         sys.modules.pop(name, None)
         _LOAD_ERRORS[name] = str(exc) or type(exc).__name__
+        logger.warning("llm_wiki: module {} unavailable; degraded stub in use: {}", name, exc)
         return _MissingModule(name, _LOAD_ERRORS[name])
 
 

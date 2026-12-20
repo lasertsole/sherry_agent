@@ -1403,7 +1403,15 @@ def export_wiki_from_index(
     incremental: bool = False,
 ) -> dict:
     """Public export entry: never raise for an optional layer failure."""
+    logger.debug(
+        "code_wiki: export start repo={} db={} clean={} incremental={}",
+        repo_name,
+        db_path,
+        clean,
+        incremental,
+    )
     if link_style not in ("markdown", "wikilink"):
+        logger.warning("code_wiki: unsupported link_style {}", link_style)
         raise ValueError(f"unsupported link_style: {link_style}")
     try:
         return _export_wiki_from_index_impl(
@@ -1421,7 +1429,7 @@ def export_wiki_from_index(
     except ValueError:
         raise
     except Exception as exc:  # noqa: BLE001 - export should degrade, not crash
-        logger.warning("code_wiki: export failed for '{}': {}", repo_name, exc)
+        logger.error("code_wiki: export failed for '{}': {}", repo_name, exc)
         return {
             "fallback": True,
             "reason": "export_failed",
@@ -1463,6 +1471,7 @@ def _export_wiki_from_index_impl(
         path = Path(db_path)
         index_exists = path.is_file()
     except Exception as exc:  # noqa: BLE001 - bad path is a structured fallback
+        logger.error("code_wiki: unusable index path {}: {}", db_path, exc)
         return {
             "fallback": True,
             "reason": "index_unreadable",
@@ -1470,11 +1479,12 @@ def _export_wiki_from_index_impl(
             "error": str(exc) or type(exc).__name__,
         }
     if not index_exists:
+        logger.warning("code_wiki: index not found: {}", path)
         return {"fallback": True, "reason": "index_not_found", "db_path": str(path)}
     try:
         index = _load_index(path)
     except Exception as exc:  # noqa: BLE001 - malformed DB is a structured fallback
-        logger.warning("code_wiki: index '{}' unreadable: {}", path, exc)
+        logger.error("code_wiki: index '{}' unreadable: {}", path, exc)
         return {
             "fallback": True,
             "reason": "index_unreadable",
@@ -1482,16 +1492,24 @@ def _export_wiki_from_index_impl(
             "error": str(exc) or type(exc).__name__,
         }
     if index is None:
+        logger.warning("code_wiki: index contains no exportable symbols: {}", path)
         return {"fallback": True, "reason": "empty_index", "db_path": str(path)}
     errors: list[str] = []
     symbols = index["symbols"]
     languages = {str(symbol["language"]) for symbol in symbols}
     if not languages & _EXPORT_LANGUAGES:
+        logger.warning("code_wiki: unsupported export languages {}", sorted(languages))
         return {
             "fallback": True,
             "reason": "unsupported_language",
             "languages": sorted(languages),
         }
+    logger.debug(
+        "code_wiki: index loaded symbols={} edges={} capped={}",
+        len(symbols),
+        len(index["edges"]),
+        bool(index["symbols_capped"]),
+    )
 
     source_path, source_sha = _source_metadata(path)
     if output_root is not None:
@@ -1506,6 +1524,7 @@ def _export_wiki_from_index_impl(
         except ValueError:
             raise
         except OSError as exc:  # noqa: BLE001 - unresolvable path is a structured fallback
+            logger.error("code_wiki: output path unavailable {}: {}", output_root, exc)
             return {
                 "fallback": True,
                 "reason": "output_path_unavailable",
@@ -1534,6 +1553,7 @@ def _export_wiki_from_index_impl(
     try:
         modules = _group_by_directory(symbols, max_modules)
     except Exception as exc:  # noqa: BLE001 - grouping is required to name pages
+        logger.error("code_wiki: module grouping failed: {}", exc)
         return {
             "fallback": True,
             "reason": "grouping_failed",
@@ -1611,6 +1631,7 @@ def _export_wiki_from_index_impl(
             if not target.is_file():
                 regenerate[name] = True
     except Exception as exc:  # noqa: BLE001 - no writable wiki path means no export
+        logger.error("code_wiki: wiki path unavailable for '{}': {}", repo_name, exc)
         return {
             "fallback": True,
             "reason": "wiki_path_unavailable",
@@ -1619,6 +1640,13 @@ def _export_wiki_from_index_impl(
             "degraded": True,
         }
     skipped_modules = [name for name in module_names if not regenerate[name]]
+    logger.debug(
+        "code_wiki: export plan modules={} regenerate={} skipped={} changed={}",
+        len(module_names),
+        len(module_names) - len(skipped_modules),
+        len(skipped_modules),
+        len(changed or []),
+    )
     cleaned = (
         _clean_stale_modules(
             repo_name,
@@ -1631,6 +1659,7 @@ def _export_wiki_from_index_impl(
         if clean
         else []
     )
+    logger.debug("code_wiki: stale cleanup removed {} page(s)", len(cleaned))
 
     files: list[str] = []
 
@@ -1852,6 +1881,10 @@ def _export_wiki_from_index_impl(
     )
 
     logger.debug("code_wiki: exported {} files for '{}' from {}", len(files), repo_name, path)
+    if errors:
+        logger.warning(
+            "code_wiki: export '{}' degraded with {} non-fatal error(s)", repo_name, len(errors)
+        )
     return {
         "fallback": False,
         "generator": "code_intel_export",

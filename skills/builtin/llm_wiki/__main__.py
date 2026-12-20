@@ -8,6 +8,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+from loguru import logger
+
 from skills.builtin.llm_wiki.scripts import (
     build_wiki_graph,
     communities,
@@ -133,14 +135,23 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    logger.debug(
+        "llm_wiki CLI: command={} namespace={}",
+        getattr(args, "command", None),
+        getattr(args, "name", None),
+    )
     try:
         token = set_wiki_namespace(getattr(args, "name", None))
     except ValueError as exc:
+        logger.warning("llm_wiki CLI: invalid namespace rejected: {}", exc)
         _print_json({"success": False, "error": str(exc)})
         return 2
     try:
-        return _dispatch(args)
+        result = _dispatch(args)
+        logger.debug("llm_wiki CLI: command {} completed with {}", args.command, result)
+        return result
     except Exception as exc:  # noqa: BLE001 - CLI always returns a structured result
+        logger.error("llm_wiki CLI: command {} failed: {}", args.command, exc)
         _print_json({"success": False, "error": str(exc)})
         return 1
     finally:
@@ -158,6 +169,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 args.file.read_bytes() if args.binary else args.file.read_text(encoding="utf-8")
             )
         except OSError as exc:
+            logger.error("llm_wiki CLI: cannot read ingest source {}: {}", args.file, exc)
             _print_json({"success": False, "error": str(exc)})
             return 1
         if args.binary:

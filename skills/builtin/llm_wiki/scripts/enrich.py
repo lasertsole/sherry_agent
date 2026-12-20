@@ -182,14 +182,16 @@ def enrich_entity_pages(
     max_pages: int = DEFAULT_MAX_PAGES,
 ) -> dict:
     """Expand auto-generated entity pages with grounded prose; fail-open."""
+    logger.debug("llm_wiki: entity enrichment start max_pages={}", max_pages)
     try:
         root = Path(wiki_root) if wiki_root is not None else get_wiki_path(tenant)
         entities_dir = root / "entities"
     except Exception as exc:  # noqa: BLE001 - path resolution is a contained failure
-        logger.warning(f"llm_wiki: enrich root unavailable: {exc}")
+        logger.warning("llm_wiki: enrich root unavailable: {}", exc)
         return {"candidates": 0, "enriched": [], "skipped": [], "failed": []}
     result: dict = {"candidates": 0, "enriched": [], "skipped": [], "failed": []}
     if not entities_dir.is_dir():
+        logger.debug("llm_wiki: no entity directory at {}", entities_dir)
         return result
 
     for path in sorted(entities_dir.glob("*.md")):
@@ -207,6 +209,7 @@ def enrich_entity_pages(
                 sources = [sources]
             source_text = _source_text(root, [str(item) for item in sources])
             if not source_text:
+                logger.debug("llm_wiki: no grounding source for entity {}", path.name)
                 result["skipped"].append({"path": path.name, "reason": "no_source"})
                 continue
             name = str(fields.get("title") or path.stem)
@@ -215,7 +218,7 @@ def enrich_entity_pages(
                 raw = _run_async(_enrich_async(name, entity_type, source_text))
                 enrichment = _parse_enrichment(raw)
             except Exception as exc:  # noqa: BLE001 - enrichment is additive
-                logger.warning(f"llm_wiki: entity enrichment failed for {path.name}: {exc}")
+                logger.warning("llm_wiki: entity enrichment failed for {}: {}", path.name, exc)
                 enrichment = None
             if enrichment is None:
                 result["failed"].append(
@@ -227,6 +230,13 @@ def enrich_entity_pages(
             )
             result["enriched"].append(f"entities/{path.name}")
         except Exception as exc:  # noqa: BLE001 - one bad page must not abort the batch
-            logger.warning(f"llm_wiki: enrich page {path.name} failed: {exc}")
+            logger.warning("llm_wiki: enrich page {} failed: {}", path.name, exc)
             result["failed"].append({"path": path.name, "reason": "page_error"})
+    logger.debug(
+        "llm_wiki: entity enrichment done candidates={} enriched={} skipped={} failed={}",
+        result["candidates"],
+        len(result["enriched"]),
+        len(result["skipped"]),
+        len(result["failed"]),
+    )
     return result

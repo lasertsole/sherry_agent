@@ -76,4 +76,7 @@ the rest. A failed module page is skipped while the remaining pages are written;
 failed diagram/entry-page builders emit a placeholder. Auxiliary pages
 (`index.md`, `log.md`, `SCHEMA.md`) and `.codewiki-state.json` record failures in
 `errors`, and the report sets `degraded: true`. The CLI keeps structured JSON
-output and prints a non-fatal error count in text mode.
+output and prints a non-fatal error count in text mode. Every layer logs through
+the repository Loguru logger (`from loguru import logger`): entry, counts and
+success summaries at `debug`, recoverable skips and fallbacks at `warning`, and
+hard setup or CLI failures at `error`.

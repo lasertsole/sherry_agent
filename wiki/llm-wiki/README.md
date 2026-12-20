@@ -149,7 +149,10 @@ recall is disabled, frontmatter uses JSON, and writes use `Path.write_text`.
 `ingest`, `entities`, `enrich`, `graph`, `graph_query`, `search`, `maintenance`,
 `export` and `contradictions` keep one bad file or page from aborting the batch.
 The CLI returns structured JSON with `success: false` on a bad namespace or
-command failure.
+command failure. Every layer logs through the repository Loguru logger
+(`from loguru import logger`): entry, counts and success summaries at `debug`,
+recoverable skips and fallbacks at `warning`, and hard setup or CLI failures at
+`error`.
 
 ## Tests
 

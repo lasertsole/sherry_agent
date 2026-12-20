@@ -353,3 +353,6 @@ After writing, verify:
 - A failed module page is skipped; a failed diagram/entry builder writes a placeholder.
 - Auxiliary pages and `.codewiki-state.json` record failures in `errors`; the
   report sets `degraded: true`. Text-mode CLI prints the non-fatal error count.
+- Every layer logs through the repository Loguru logger (`from loguru import
+  logger`): entry, counts and success summaries at `debug`; recoverable skips
+  and fallbacks at `warning`; setup or CLI hard failures at `error`.

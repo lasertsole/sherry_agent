@@ -141,7 +141,9 @@ frontmatter는 JSON을 사용하며, 쓰기는 `Path.write_text`로 전환됩니
 `ingest`, `entities`, `enrich`, `graph`, `graph_query`, `search`, `maintenance`,
 `export`, `contradictions`는 잘못된 파일이나 페이지 하나 때문에 배치 전체를 멈추지
 않습니다. CLI는 잘못된 네임스페이스나 명령 실패 시 `success: false`가 포함된
-구조화 JSON을 반환합니다.
+구조화 JSON을 반환합니다. 모든 계층은 저장소 공용 Loguru 로거
+(`from loguru import logger`)로 기록합니다. 진입·개수·성공 요약은 `debug`,
+복구 가능한 건너뛰기·저하는 `warning`, 설정 또는 CLI의 치명적 실패는 `error`입니다.
 
 ## 테스트
 

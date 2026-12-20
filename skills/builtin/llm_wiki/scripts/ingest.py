@@ -97,6 +97,7 @@ def save_source(
         logger.exception(f"Failed to prepare source path: {exc}")
         return {"success": False, "error": str(exc)}
     if existing is not None:
+        logger.debug("llm_wiki: source deduped to {}", existing)
         return {
             "deduped": True,
             "file_path": str(existing),
@@ -147,6 +148,7 @@ def save_search_result(
         logger.exception(f"Failed to prepare search source path: {exc}")
         return {"success": False, "error": str(exc)}
     if existing is not None:
+        logger.debug("llm_wiki: source deduped to {}", existing)
         return {
             "deduped": True,
             "file_path": str(existing),
@@ -477,6 +479,7 @@ def save_binary_source(
         logger.exception(f"Failed to prepare binary source path: {exc}")
         return {"success": False, "error": str(exc), "content_type": kind}
     if existing is not None:
+        logger.debug("llm_wiki: binary source deduped to {}", existing)
         return {
             "deduped": True,
             "success": True,
@@ -550,6 +553,12 @@ def save_binary_source(
     if auto_maintain:
         _post_ingest(root, "ingest_binary", filename or f"{stem}.md")
 
+    logger.debug(
+        "llm_wiki: binary source saved {} entities={} stubs={}",
+        target,
+        len(semantics["entities"]),
+        len(entity_stubs),
+    )
     return {
         "success": True,
         "file_path": str(target),
