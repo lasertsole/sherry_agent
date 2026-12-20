@@ -344,8 +344,7 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
             "understand the blast radius, then edit. Do LIGHTWEIGHT lookups directly; "
             "spawn a researcher for a heavy multi-step investigation.\n"
             if can_write
-            else "Workflow: explore(query) → lsp_find_references / callers for precision → "
-            "terminal (rg/grep) as keyword fallback.\n"
+            else "Workflow: explore(query) → lsp_find_references / callers for precision.\n"
         )
         sections.append(
             intro + "- `explore` — fuzzy intent → symbol source + call paths. USE FIRST.\n"

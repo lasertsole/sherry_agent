@@ -29,9 +29,9 @@ def code_intel_ready() -> bool:
     """Coarse probe: whether code-intel has at least one path that yields results.
 
     tree-sitter is a hard pyproject dependency (tree-sitter>=0.25 + language packs);
-    explore/callers/callees do not need rg — rg only affects explore's fallback
-    search and search_files. Order: tree-sitter importable → True; else either the
-    rg or ast-grep binary available → True.
+    explore/callers/callees do not need rg — rg only affects search_files now.
+    Order: tree-sitter importable → True; else either the rg or ast-grep binary
+    available → True.
     """
     try:
         import tree_sitter  # noqa: F401
