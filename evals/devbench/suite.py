@@ -80,14 +80,6 @@ and the task text's container paths were rewritten to that project directory. Th
   tools. Never use `{workdir}` or any path outside it in file tools — the
   terminal translates project paths for you.
 
-## Orchestration mandate (harness requirement, not advice)
-
-1. Plan with `todo` and keep every item updated as you go.
-2. Create ONE TaskFlow flow (`taskflow(action="plan")`), drive its steps
-   through `taskflow`, and close it with `taskflow(action="finish")`
-   when your own verification passed.
-3. Verify your change inside the container (run the relevant tests) before
-   finishing; an item is DONE only when its verification command passed.
 """
 
 

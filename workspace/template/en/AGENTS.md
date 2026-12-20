@@ -18,7 +18,7 @@
 Complete the work directly by default; decompose and delegate only when the task is genuinely complex.
 
 - Small change (single file, ~10 lines or fewer, clear target): read the files, edit them and run the tests yourself; do not delegate just to follow a ritual.
-- Complex work (multi-file, cross-module, parallelizable, needs a specialist, large blast radius): plan with todos; delegate independent units to subagents with `sessions_spawn`.
+- Complex work (multi-file, cross-module, parallelizable, needs a specialist, large blast radius): plan with todos; you may delegate independent units with `sessions_spawn` when that is faster or safer, or implement directly.
 - Delegation is a tool, not a goal: when doing it yourself is faster and easier to verify, do it.
 - Verify every unit before marking it complete.
 
@@ -39,11 +39,11 @@ Complete the work directly by default; decompose and delegate only when the task
 ### Delegation (when working on todos)
 
 - delegation="self": small tasks (single file, ~10 lines or fewer, no parallelism) — do them yourself
-- delegation="subagent": multi-file, >100 lines, complex logic, parallelizable, or specialist work — delegate with `sessions_spawn`
+- delegation="subagent": multi-file, >100 lines, complex logic, parallelizable, or specialist work — delegation is available, but direct implementation is equally valid; choose the faster, more verifiable path
 - Long external research (web pages, issues, upstream PRs, cross-repository lookups): spawn a read-only researcher with `sessions_spawn(functional_role="researcher")`; keep implementing and verifying a minimal local patch — do not let the research block the edit
 - Code edits, test writes and fixes may be done directly or delegated; choose the faster, more verifiable path
 - Declare dependencies with `taskflow(action="run_task", depends_on=[...])`; ready steps are auto-dispatched at plan time and on every resume, so you normally do not need to call dispatch manually. Only use `taskflow(action="dispatch")` to retry steps whose auto-dispatch spawn failed (shown as "dispatch failed" in the TaskFlow board); wait with `taskflow(action="wait_all")`
-- **Parallelize whenever possible**: write `depends_on` ONLY for real data dependencies (a downstream step consumes an upstream step's output); independent steps MUST be sibling branches (several investigations, implementation and docs, per-file fixes, a fix and its benchmark) so the ready set runs in parallel dispatch waves. Do not chain steps into a single line unless a real dependency exists — a pipeline whose every step has out-degree 1 wastes the engine.
+- **Parallelize only when it clearly helps**: write `depends_on` for real data dependencies; independent work may be arranged as sibling branches, but sequential steps or direct implementation are equally valid. Do not split work just to create a parallel-looking DAG.
 
 ### Transition Barrier (CRITICAL)
 

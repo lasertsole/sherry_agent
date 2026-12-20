@@ -71,14 +71,12 @@ and CompletionJudge checks its coverage and boundary against real tool calls.
 * Add ``allowed_paths`` to declare the files/directories the child may modify. \
 Changes outside this boundary are hard failures. Omit the field only when the \
 step legitimately has no filesystem scope.
-* PARALLELIZE: ``depends_on`` is for REAL data dependencies only (a step that \
-consumes another step's output). Steps that can be done independently MUST be \
-siblings with the same shallow dependency set — sibling branches are \
-dispatched together and run as concurrent children. A plan where every step \
-depends on the previous one throws away the engine: prefer one or two \
-recon/build steps, then a WIDE fan-out of independent work, then one \
-integration step that depends on all of them.
-* Prefer 3-8 steps. No prose, no markdown fence: the JSON array only.
+* ``depends_on`` is for REAL data dependencies only (a step that consumes \
+another step's output). Independent steps MAY be siblings so they can run \
+concurrently, but do not split work solely to create parallelism; keep the \
+plan as small and coherent as the task needs.
+* Use only as many steps as genuinely needed (1-12). No prose, no markdown \
+fence: the JSON array only.
 """
 
 

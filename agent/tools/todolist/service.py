@@ -166,12 +166,12 @@ _VERIFY_BASE_BY_LANG: dict[str, str] = {
 #: ≥ 2 work items). A single unlinked step's verify is not told to fan out.
 _VERIFY_PARALLEL_SUFFIX_BY_LANG: dict[str, str] = {
     "en": (
-        " Run the verification itself with parallel TaskFlow whenever possible: "
-        "independent acceptance items are sibling branches verified concurrently."
+        " You may verify directly; if acceptance items are genuinely independent, "
+        "parallel TaskFlow sibling branches are optional."
     ),
-    "zh": "尽量用并行 taskflow 测：验收项之间无依赖时写成并列分支并行跑验收。",
-    "ja": "可能な限り並列 TaskFlow で検証する：依存のない検証項目は並列な兄弟ブランチにして並行で検証する。",
-    "ko": "가능한 한 병렬 TaskFlow로 검증한다: 의존이 없는 검증 항목은 병렬 형제 브랜치로 만들어 동시에 검증한다.",
+    "zh": " 可以直接验证；只有验收项确实相互独立时，才考虑用并行 taskflow 兄弟分支。",
+    "ja": " 直接検証してよい。検証項目が本当に独立している場合のみ、並列 TaskFlow の兄弟ブランチを任意で使う。",
+    "ko": " 직접 검증해도 됩니다. 검증 항목이 정말 독립적인 경우에만 병렬 TaskFlow 형제 브랜치를 선택적으로 사용하세요.",
 }
 _VERIFY_TODO_CONTENT = _VERIFY_BASE_BY_LANG["en"] + _VERIFY_PARALLEL_SUFFIX_BY_LANG["en"]
 _VERIFY_CONTENT_BY_LANG: dict[str, str] = {

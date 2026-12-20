@@ -60,29 +60,6 @@ MAX_ITERATIONS = "180"
 #: filesystem clock can trail the wall clock by a second or two).
 _ARTIFACT_SLACK_S = 120.0
 
-ORCHESTRATION_MANDATE = """
-## Orchestration mandate (harness requirement, not advice)
-
-Plan and execute this task THROUGH Sherry's planning and orchestration tools;
-the harness records tool usage and reports a run that skips them:
-
-1. First call `todo` to plan the work (investigation, fix, verification
-   items) and keep every item updated as you go; `todo` shows the list.
-2. Create ONE TaskFlow flow for the task with `taskflow(action="plan")`
-   (a short description is enough), dispatch and drive its steps through
-   `taskflow` (spawn a step child for the implementation), and close it
-   with `taskflow(action="finish")` when the flow's criteria are met.
-3. Keep the todolist and the flow board consistent: an item or step is DONE
-   only when its verification command passed.
-
-## Parallelism (harness requirement, not advice)
-
-Decompose the flow so it RUNS in parallel, not as one serial chain. Write
-`depends_on` ONLY for real data dependencies. Plan ONCE; do not rewrite the
-whole step list with `taskflow(action="update_steps")`. While step
-children run, use one `taskflow(action="wait_all")` instead of polling.
-"""
-
 
 def local_root() -> Path:
     """The prepared-checkout root (``deepswe-local``), overridable by env."""
@@ -239,7 +216,6 @@ toolchain is installed on the host; use `terminal` to run the project's checks.
   predictably — an empty result, not an exception, unless the task says
   otherwise. Recursive or cyclic inputs must terminate with a clear error or a
   well-defined result, never by overflowing the call stack.
-{ORCHESTRATION_MANDATE}
 """
 
 
