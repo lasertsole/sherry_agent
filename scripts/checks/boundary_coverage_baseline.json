@@ -1,0 +1,143 @@
+{
+  "cells": {
+    "EC-01": {
+      "category": "null",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-02": {
+      "category": "injection",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-03": {
+      "category": "boundary",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-04": {
+      "category": "boundary",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-05": {
+      "category": "null",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-06": {
+      "category": "boundary",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-07": {
+      "category": "third_party",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-08": {
+      "category": "boundary",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-09": {
+      "category": "oversize",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-10": {
+      "category": "concurrency",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-11": {
+      "category": "corruption",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-12": {
+      "category": "corruption",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-13": {
+      "category": "boundary",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-14": {
+      "category": "corruption",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-15": {
+      "category": "injection",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "EC-16": {
+      "category": "oversize",
+      "covered": 1,
+      "expected": "defensive handling",
+      "layer": "backend"
+    },
+    "boundary.oversize.large_output_eviction": {
+      "category": "oversize",
+      "covered": 1,
+      "expected": "large output evicted with bound",
+      "layer": "backend"
+    },
+    "boundary.timeout.llm_retry_exhaustion": {
+      "category": "timeout",
+      "covered": 1,
+      "expected": "retry then classified error",
+      "layer": "backend"
+    },
+    "property.tests.property.test_fsm_transitions.test_delivery_transitions_match_allowlist": {
+      "category": "property",
+      "covered": 1,
+      "expected": "property-based invariant holds",
+      "layer": "backend"
+    },
+    "property.tests.property.test_fsm_transitions.test_step_status_transitions_match_allowlist": {
+      "category": "property",
+      "covered": 1,
+      "expected": "property-based invariant holds",
+      "layer": "backend"
+    },
+    "property.tests.property.test_message_ordering.test_turn_timestamps_strictly_increase": {
+      "category": "property",
+      "covered": 1,
+      "expected": "property-based invariant holds",
+      "layer": "backend"
+    },
+    "property.tests.property.test_token_estimation.test_adding_ascii_never_decreases_tokens": {
+      "category": "property",
+      "covered": 1,
+      "expected": "property-based invariant holds",
+      "layer": "backend"
+    },
+    "property.tests.property.test_token_estimation.test_whole_text_estimate_is_at_least_each_chunk": {
+      "category": "property",
+      "covered": 1,
+      "expected": "property-based invariant holds",
+      "layer": "backend"
+    }
+  },
+  "schema": 1
+}

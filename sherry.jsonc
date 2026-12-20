@@ -1,0 +1,193 @@
+// App-level runtime config (split out of the .env environment config). JSON5 format: comments and trailing commas allowed.
+// Takes effect after a backend restart (editable in the client via System Config → App Config).
+{
+  // Stored setting only — no tool-execution path consumes it. Real per-tool timeouts come from
+  // the TOOLS_TIMEOUTS registry (WEB_SEARCH_TIMEOUT=15 / TERMINAL_TIMEOUT=30 /
+  // PYTHON_REPL_TIMEOUT=30): config/features/agent_side/tools_timeouts.py
+  "TOOL_CALL_TIMEOUT_MINUTES": 5,
+
+  // Default cumulative-token cap for a conversation that never set its own.
+  // 0 = unlimited (the default). A session's own cap always wins; clear it in
+  // the session's Token 预算 tab to go back to this value's behaviour.
+  "TOKEN_BUDGET_DEFAULT_CAP": 0,
+
+  // Default per-turn cap across the main agent and all of its subagents.
+  // 0 = unlimited (the default). A session's own per-turn cap always wins.
+  "TOKEN_BUDGET_DEFAULT_TURN_CAP": 0,
+
+  // Master switch for the per-session USD hard cap. OFF by default: an
+  // untouched install never enforces a USD cap. Enable here (then restart the
+  // backend) to let a session's USD 上限 in the Token 预算 panel fence its
+  // accumulated estimated cost.
+  "TOKEN_BUDGET_USD_ENABLED": false,
+
+  // Log level for console output and info log files: TRACE / DEBUG / INFO / SUCCESS / WARNING / ERROR / CRITICAL
+  "LOG_LEVEL": "INFO",
+
+
+  // Process-level default project directory — where the agent works when a
+  // session has no explicit binding. Empty = the repository root (the historical
+  // behaviour). SHERRY_PROJECT_DIR overrides this key for a single launch.
+  "project_dir": "",
+
+  // Replay-gate allowlist extension: executable names (lowercase) the finish-time
+  // regression gate may re-run ON TOP OF the built-in five toolchains (Python /
+  // JS-TS / Rust / Go / C-C++). Add a new one here (gradle / maven / dotnet /
+  // rspec / swift / …) instead of editing code. Only the replay gate reads it —
+  // which commands a subagent may RECORD is unaffected. Entries are validated
+  // (no shell metacharacters); keep the array on one line.
+  "regression_gate_allowed_executables": [],
+
+
+  // Default workspace template language (lazy-copied persona files from workspace/template/{lang}/): en / zh / ja / ko
+  "WORKSPACE_TEMPLATE_LANG": "en",
+
+  // Per-model multimodal capability overrides, merged over the tracked
+  // config/model_capabilities.json catalog. Example:
+  //   "custom-provider/my-model": { "supports_images": true, "supports_pdf": false }
+  "model_capabilities": {},
+
+  // MCP servers exposed to every agent build (including subagents). Each key
+  // is a server name and its value is the standard langchain-mcp-adapters spec
+  // (stdio command/args/env or sse/streamableHttp url/headers). The user drop
+  // folder (APP_HOME/mcp_servers/) wins on a name clash. Restart required.
+  "mcp": {
+    "servers": {}
+  },
+
+  // Live-stream safety filter (系统配置 → 直播安全). OFF by default.
+  // Keyword rules live in the file named by keyword_file (relative to the
+  // workspace dir); nothing is bundled with the app.
+  "safety_filter": {
+    // Master switch: keyword filtering + the streaming cut.
+    "enabled": false,
+    // LLM moderation: off / on_keyword_hit / always. It ALSO needs a review
+    // model below — an empty model keeps it off whatever the mode says.
+    "llm_moderation_mode": "off",
+    // Review model name (empty = not configured).
+    "llm_moderation_model": "",
+    // Keyword rules file (relative to the workspace dir).
+    "keyword_file": "sensitive_words.json"
+  },
+
+  // Global heartbeat scheduler switch (the Heartbeat panel toggle writes this value and applies it live).
+  // Off by default: the periodic heartbeat is opt-in. false = it never fires; delivery to channels
+  // is separately gated per channel.
+  "heartbeat": {
+    "enabled": false
+  },
+
+  // User-facing extraction switches (预设角色 → 高级). These are the GLOBAL
+  // values: a session inherits them and may override experience learning and
+  // the two iteration limits; flow replay compilation is global-only. All four
+  // are ON by default, so an untouched install keeps extracting.
+  "extraction": {
+    // Experience learning: the plan-completion skill review (skills/auto).
+    "skill_extraction_enabled": true,
+    // Flow replay compilation: PTC step scripts + LDW workflow scripts.
+    // Forced off whenever skill_extraction_enabled is false.
+    "flow_extraction_enabled": true,
+    // Per-turn model-call ceilings for the main agent and its subagents.
+    // A child role's own (lower) limit still wins; this value is a cap.
+    "iteration_budget_main": 180,
+    "iteration_budget_sub": 120
+  },
+
+  // LangSmith tracing lives in .network now (LANGSMITH_* keys): it is network-service
+  // config, and .network is gitignored (this file is tracked and must not hold keys).
+
+  // Curator — background skill maintenance orchestrator for agent-created skills.
+  "curator": {
+    // Whether Curator is enabled
+    "enabled": true,
+
+    // Minimum interval between curator runs (hours); 7 days
+    "interval_hours": 168,
+
+    // Agent must be idle for at least N hours before curator triggers
+    "min_idle_hours": 2,
+
+    // Days of inactivity before a skill is marked stale
+    "stale_after_days": 30,
+
+    // Days of inactivity before a skill is archived
+    "archive_after_days": 90,
+
+    // Whether to enable LLM consolidation pass (merge narrow skills into umbrellas)
+    "consolidate": true,
+
+    // Whether to clean up usage records for built-in skills
+    "prune_builtins": true
+  },
+
+  // User-configurable lifecycle hooks (Step 1: read-only dispatch).
+  // Each entry is a command (split with shlex, NO shell) that receives one JSON
+  // payload on stdin and may print an optional JSON outcome on stdout; a
+  // non-JSON stdout is a successful run. Events dispatched today:
+  // PostToolUse / PostToolUseFailure (toolName, toolCallId, result/error preview,
+  // durationMs) and Stop (responsePreview, toolCallCount). PreToolUse /
+  // UserPromptSubmit / SessionStart are accepted by the parser but NOT
+  // dispatched in this build (blocking hooks need a trust gate).
+  // OFF by default: hooks execute commands, so enabling them is a deliberate act.
+  "hooks": {
+    // Master switch
+    "enabled": false
+
+    // Example entries (uncomment to use):
+    // ,"PostToolUse": [
+    //   { "command": "python ~/.sherry/hooks/audit_tool.py", "matcher": "write_*|patch_file", "timeout_ms": 5000 }
+    // ],
+    // ,"Stop": [
+    //   { "command": "curl -s -X POST http://localhost:9999/turn-done --data-binary @-", "matcher": "*", "timeout_ms": 3000 }
+    // ]
+  },
+
+  // Browser debug capture: the agent's live browser page records console
+  // output, uncaught JS exceptions and failed requests (status >= 400 /
+  // loadingFailed). The browser feature itself is opt-in; this switch only
+  // controls the passive CDP domains. Read live — no restart needed.
+  "browser": {
+    "debug_capture": true
+  },
+
+  // Side-process super-agent orchestrator (superagent/ package). The process
+  // owns its own SQLite state and talks to Sherry through /internal/superagent/*
+  // loopback routes. OFF by default: an untouched install never starts it.
+  "superagent": {
+    // Master switch for the Sherry-side loopback hooks + panel page. Restart required.
+    "enabled": false,
+    // Port the side process serves its panel API on.
+    "port": 3082
+  },
+
+  // Restart-recovery effect queue (runtime/effects/ + server/service/effects/).
+  // OFF by default: the existing boot sweepers and synchronous delivery paths
+  // stay in charge. shadow_mode records intents while the original path still
+  // runs; execution requires enabled + worker_enabled and is disabled while
+  // shadow_mode is on.
+  "effects": {
+    // Master switch
+    "enabled": false,
+
+    // Record intents, run the original path (observation only)
+    "shadow_mode": false,
+
+    // Start the worker; execution also needs enabled and non-shadow mode
+    "worker_enabled": false,
+
+    // At boot, apply the restart terminal table and replay in-flight intents
+    "restart_replay": false,
+
+    // Worker polling interval (seconds)
+    "poll_interval_s": 2,
+
+    // Exponential backoff base (seconds)
+    "retry_initial_s": 5,
+
+    // Backoff ceiling (seconds)
+    "retry_max_s": 300,
+
+    // Attempts before an intent is abandoned
+    "max_attempts": 10
+  }
+}

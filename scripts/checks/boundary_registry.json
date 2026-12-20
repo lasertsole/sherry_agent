@@ -1,0 +1,143 @@
+{
+  "cells": {
+    "EC-01": {
+      "category": "null",
+      "expected": "add_messages([]) / None is a silent no-op",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-02": {
+      "category": "injection",
+      "expected": "unknown role is skipped without crashing",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-03": {
+      "category": "boundary",
+      "expected": "out-of-range history page / turn_page_num=0",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-04": {
+      "category": "boundary",
+      "expected": "FTS5 empty/special/unclosed-quote/wildcard query",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-05": {
+      "category": "null",
+      "expected": "blank session id / missing key / cross-register clear_all",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-06": {
+      "category": "boundary",
+      "expected": "cron every_ms=0 and past at never fire",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-07": {
+      "category": "third_party",
+      "expected": "breaker 5-fail skip / 10-fail deactivate / success reset",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-08": {
+      "category": "boundary",
+      "expected": "budget exactly exhausted vs one over",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-09": {
+      "category": "oversize",
+      "expected": "bus maxsize=0 rejects unbounded queue",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-10": {
+      "category": "concurrency",
+      "expected": "guard idempotent no-progress / ping-pong reset",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-11": {
+      "category": "corruption",
+      "expected": "same-ms timestamps / 14-digit garbage backfill",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-12": {
+      "category": "corruption",
+      "expected": "skill lookalike path / corrupt state JSON",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-13": {
+      "category": "boundary",
+      "expected": ".env empty value / export prefix / quote stripping",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-14": {
+      "category": "corruption",
+      "expected": "snapshot file missing / corrupt JSON",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-15": {
+      "category": "injection",
+      "expected": "HITL deny_rules glob beats YOLO",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "EC-16": {
+      "category": "oversize",
+      "expected": "multimodal non-numeric filename / 7-day expiry",
+      "layer": "backend",
+      "owner": "tests/skills/builtin/core/test_edge_cases.py"
+    },
+    "boundary.oversize.large_output_eviction": {
+      "category": "oversize",
+      "expected": "large output evicted with bound",
+      "layer": "backend",
+      "owner": "tests/agent/middlewares/context_eviction/test_context_eviction.py"
+    },
+    "boundary.timeout.llm_retry_exhaustion": {
+      "category": "timeout",
+      "expected": "retry then classified error",
+      "layer": "backend",
+      "owner": "tests/config/test_llm_retry.py"
+    },
+    "property.tests.property.test_fsm_transitions.test_delivery_transitions_match_allowlist": {
+      "category": "property",
+      "expected": "property-based invariant holds",
+      "layer": "backend",
+      "owner": "tests/property/test_fsm_transitions.py"
+    },
+    "property.tests.property.test_fsm_transitions.test_step_status_transitions_match_allowlist": {
+      "category": "property",
+      "expected": "property-based invariant holds",
+      "layer": "backend",
+      "owner": "tests/property/test_fsm_transitions.py"
+    },
+    "property.tests.property.test_message_ordering.test_turn_timestamps_strictly_increase": {
+      "category": "property",
+      "expected": "property-based invariant holds",
+      "layer": "backend",
+      "owner": "tests/property/test_message_ordering.py"
+    },
+    "property.tests.property.test_token_estimation.test_adding_ascii_never_decreases_tokens": {
+      "category": "property",
+      "expected": "property-based invariant holds",
+      "layer": "backend",
+      "owner": "tests/property/test_token_estimation.py"
+    },
+    "property.tests.property.test_token_estimation.test_whole_text_estimate_is_at_least_each_chunk": {
+      "category": "property",
+      "expected": "property-based invariant holds",
+      "layer": "backend",
+      "owner": "tests/property/test_token_estimation.py"
+    }
+  },
+  "schema": 1
+}

@@ -1,0 +1,217 @@
+"""Child handoff parsing and result-text extraction.
+
+The child's answer carries a ```json block with five EXPERIENCE fields about
+its own layer; :func:`_extract_handoff_json` parses the LAST such block (a
+missing/malformed one fails open to ``None``, and the caller falls back to the
+free-text result). :func:`_extract_result_text` walks a child's final state
+backwards to the last substantive assistant text.
+
+Kept apart from the spawn pipeline so the handoff contract (and the legacy
+``failed_paths`` → ``failed_branches`` normalization) has one home.
+"""
+
+import json
+import re
+
+
+#: The five EXPERIENCE fields a child reports about ITS OWN layer. Metadata
+#: (depth/label/children/outcome) is code-assembled later — a model that echoes
+#: them back is stripped here so layers cannot smuggle each other's data.
+_HANDOFF_FIELDS = (
+    "task_understanding",
+    "discovered_hard_constraints",
+    "locked_decisions",
+    "failed_branches",
+    "success_steps",
+)
+_HANDOFF_JSON_BLOCK = re.compile(r"```json\s*\n(.*?)```", re.DOTALL)
+
+
+def _normalise_handoff(data: dict) -> dict:
+    """Project one parsed handoff, accepting the pre-rename ``failed_paths`` key."""
+    result = {key: data[key] for key in _HANDOFF_FIELDS if key in data}
+    if "failed_branches" not in result:
+        legacy = data.get("failed_paths")
+        if isinstance(legacy, list):
+            result["failed_branches"] = [
+                {
+                    "branch": str(item.get("branch") or item.get("path") or ""),
+                    "failure_reason": str(item.get("failure_reason") or ""),
+                }
+                for item in legacy
+                if isinstance(item, dict)
+            ]
+    elif isinstance(result.get("failed_branches"), list):
+        result["failed_branches"] = [
+            {
+                "branch": str(item.get("branch") or item.get("path") or ""),
+                "failure_reason": str(item.get("failure_reason") or ""),
+            }
+            for item in result["failed_branches"]
+            if isinstance(item, dict)
+        ]
+    return result
+
+
+def _extract_handoff_json(result_text: str | None) -> dict | None:
+    """The child's handoff JSON block, or None (fail-open).
+
+    Phase 1 is prompt-bound: the child appends a ```json block with five
+    experience fields to its Task Result. The LAST parseable block carrying at
+    least one of them wins; depth/agent_label/outcome/children are dropped here
+    (program-injected later). A missing/malformed block returns None, and the
+    plan extractor falls back to the free-text result. An older child that still
+    emitted ``failed_paths`` is normalized to ``failed_branches``.
+    """
+    if not result_text:
+        return None
+    for raw in reversed(_HANDOFF_JSON_BLOCK.findall(result_text)):
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if not any(key in data for key in (*_HANDOFF_FIELDS, "failed_paths")):
+            continue
+        return _normalise_handoff(data)
+    return None
+
+
+def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
+    """Extract the final assistant answer from a child agent's invocation result.
+
+    The last message in the returned state is frequently an ``AIMessage`` with
+    empty content (containing only ``tool_calls``) or a ``ToolMessage`` — both
+    carry tool output rather than the subagent's final answer. This walks the
+    message list *backwards* to the last message that contains substantive text,
+    flattening multimodal content-block lists into plain text.
+
+    Args:
+        agent_result: The raw result dict returned by ``CompiledStateGraph.ainvoke``.
+
+    Returns:
+        The extracted result text, or ``None`` if no substantive text is found.
+    """
+    if not agent_result or not isinstance(agent_result, dict):
+        return None
+
+    structured = agent_result.get("structured_response")
+    if structured is not None:
+        dump = getattr(structured, "model_dump", None)
+        if callable(dump):
+            structured = dump()
+        try:
+            return json.dumps(structured, ensure_ascii=False, default=str)
+        except (TypeError, ValueError):
+            return str(structured)
+
+    messages = agent_result.get("messages") or []
+    if not isinstance(messages, list) or not messages:
+        return None
+
+    for msg in reversed(messages):
+        content = getattr(msg, "content", None)
+        if not content:
+            continue
+        if isinstance(content, str):
+            if content.strip():
+                return content
+            continue
+        if isinstance(content, list):
+            # Multimodal content-block list — extract and concat text items
+            texts: list[str] = []
+            for item in content:
+                if isinstance(item, str) and item.strip():
+                    texts.append(item)
+                elif isinstance(item, dict) and item.get("type") == "text":
+                    t = item.get("text", "")
+                    if str(t).strip():
+                        texts.append(str(t))
+            if texts:
+                return "\n".join(texts)
+            continue
+        # Fallback: any other non-empty content is treated as result text
+        text = str(content).strip()
+        if text:
+            return text
+
+    return None
+
+
+def build_fallback_handoff(
+    *,
+    task: str,
+    writable_dirs: list[str] | None,
+    reason: str,
+    interrupted: bool = False,
+) -> dict:
+    """Synthesize a handoff for a run that ended without producing one.
+
+    A killed / timed-out / errored child may never reach its handoff JSON. The
+    parent still needs the experience: at minimum, which writes were blocked by
+    the writable_dirs scope (so a re-spawn with a wider scope knows what tried
+    and failed) and the original task for context. Always returns a dict in the
+    same five-field shape as a parsed handoff.
+    """
+    understanding = task[:300] if task else ""
+    if interrupted:
+        understanding = f"(incomplete — agent was interrupted) {understanding}".strip()
+    failed: list[dict] = []
+    if writable_dirs:
+        failed.append(
+            {
+                "branch": "writable_dirs constraint",
+                "failure_reason": (
+                    f"Run ended ({reason}) with writes confined to "
+                    f"writable_dirs={writable_dirs}. Any rejected write targets "
+                    "should be handled by a re-spawn with the needed scope."
+                ),
+            }
+        )
+    return {
+        "task_understanding": understanding,
+        "discovered_hard_constraints": [],
+        "locked_decisions": [],
+        "failed_branches": failed,
+        "success_steps": [],
+    }
+
+
+def build_continuation_task(prev_handoff: dict | None, new_task: str) -> str:
+    """Inject a previous child's handoff into a replacement child's task.
+
+    ``success_steps`` become "already done — do NOT re-do"; ``failed_branches``
+    become "blocked/failed — do NOT retry". The replacement starts from where
+    the previous child left off instead of repeating its exploration. A missing
+    or malformed handoff returns the task unchanged.
+    """
+    if not prev_handoff or not isinstance(prev_handoff, dict):
+        return new_task
+    lines: list[str] = [new_task, "", "## Previous Child Context"]
+
+    success = prev_handoff.get("success_steps") or []
+    if isinstance(success, list) and success:
+        lines.append("Already done (do NOT re-do):")
+        for step in success[:10]:
+            desc = step.get("step") if isinstance(step, dict) else str(step)
+            if desc:
+                lines.append(f"  - {desc}")
+
+    failed = prev_handoff.get("failed_branches") or []
+    if isinstance(failed, list) and failed:
+        lines.append("\nBlocked/failed approaches (do NOT retry):")
+        for branch in failed[:5]:
+            if isinstance(branch, dict):
+                lines.append(
+                    f"  - {branch.get('branch', '?')}: {branch.get('failure_reason', '?')}"
+                )
+            else:
+                lines.append(f"  - {branch}")
+
+    lines.append("\nContinue from where the previous child left off.")
+    return "\n".join(lines)
+
+
+# Backwards/plan-compatible alias.
+_build_continuation_task = build_continuation_task

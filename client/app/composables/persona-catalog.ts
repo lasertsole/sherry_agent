@@ -1,0 +1,377 @@
+/**
+ * The persona preset catalogue: the built-in entries plus the helpers the three
+ * surfaces share — the preset panel, the mandatory new-session dialog and the
+ * top-bar preset viewer.
+ *
+ * A preset is a named payload of persona files + the character block (both role
+ * names and avatars). Built-ins are VIRTUAL: their content is composed from the
+ * language templates at use time, they are never Dexie rows, and therefore can
+ * be neither renamed nor deleted.
+ */
+import type { AgentConfig, PersonaPreset, PresetCharacter } from '@/composables/db';
+import type { SessionModelProfile } from '~/composables/bridge/session';
+// Stable module specifiers so tests can vi.mock the bridge / logger.
+/* eslint-disable @typescript-eslint/no-restricted-imports */
+import { setAgentConfig } from '~/composables/bridge/agent-config';
+import { writePresetSystemPrompt, writeSystemPrompt } from '~/composables/bridge';
+import { setSessionModel } from '~/composables/bridge/session';
+import { logUtil } from '~/utils/log';
+/* eslint-enable @typescript-eslint/no-restricted-imports */
+
+/** Built-in entry ids (the virtual, non-deletable presets). */
+export type BuiltinPresetId = 'pure' | 'sherry';
+
+/** Translate function shape the catalogue needs (a component's `t`). */
+export type TranslateFn = (key: string, params?: Record<string, unknown>) => string;
+
+/** i18n keys of the ROLE.md statement lines (central locales, four languages). */
+export const ROLE_LINE_KEYS = { ai: 'config.role.aiLine', user: 'config.role.userLine' } as const;
+
+/** One entry of the catalogue (a built-in entry or a saved preset). */
+export interface PresetEntry {
+  /** Stable id: the built-in id, or `user:<dexie id>` for a saved preset. */
+  id: string;
+  /** True for the virtual built-ins (no delete / rename possible). */
+  builtin: boolean;
+  /** i18n key of the display name (built-ins only — their name is localized). */
+  nameKey?: string;
+  /** i18n key of the badge (built-ins only). */
+  badgeKey?: string;
+  /** The saved preset row (user entries only). */
+  userPreset?: PersonaPreset;
+}
+
+/**
+ * The built-in entries, in display order:
+ *
+ * - Pure (`pure`): the same rules and tool surface as Full, but with no SOUL and
+ *   nobody named — a clean agent without a persona;
+ * - Full (`sherry`): the DEFAULT — the complete persona (rules + SOUL + the
+ *   shipped character).
+ *
+ * The `sherry` ID is kept as-is: sessions already bound to this built-in store
+ * it in their current-session preset binding; only its LABEL changed to the default persona name.
+ */
+export const BUILTIN_PRESETS: ReadonlyArray<{
+  id: BuiltinPresetId;
+  nameKey: string;
+  badgeKey: string;
+}> = [
+  {
+    id: 'pure',
+    nameKey: 'config.persona.preset.builtinPureName',
+    badgeKey: 'config.persona.preset.builtinBadge'
+  },
+  {
+    id: 'sherry',
+    nameKey: 'config.persona.preset.defaultName',
+    badgeKey: 'config.persona.preset.defaultBadge'
+  }
+];
+
+/** The preset a session gets when nothing else is chosen (Full, the full setup). */
+export const DEFAULT_PRESET_ID: BuiltinPresetId = 'sherry';
+
+/**
+ * Catalogue entry for the implicit default session.
+ *
+ * New sessions no longer ask the user to pick between the two built-ins: without
+ * an explicit choice they are created straight from this entry. Kept as a helper
+ * so the onboarding flow and the new-session dialog share one definition.
+ */
+export function defaultPresetEntry(): PresetEntry {
+  return {
+    id: DEFAULT_PRESET_ID,
+    builtin: true,
+    nameKey: 'config.persona.preset.defaultName',
+    badgeKey: 'config.persona.preset.defaultBadge'
+  };
+}
+
+/**
+ * The preset id a saved preset binds as.
+ * @param presetId Dexie row id of the preset.
+ * @returns The catalogue id (`user:<id>`).
+ */
+export const userPresetEntryId = (presetId: number): string => `user:${presetId}`;
+
+/**
+ * Built-ins first (in display order), then the saved presets (creation order).
+ * @param userPresets The saved presets from the shared `usePersonaPresets` singleton.
+ * @returns The catalogue in display order.
+ */
+export function catalogEntries(userPresets: PersonaPreset[]): PresetEntry[] {
+  const builtins: PresetEntry[] = BUILTIN_PRESETS.map(builtin => ({
+    id: builtin.id,
+    builtin: true,
+    nameKey: builtin.nameKey,
+    badgeKey: builtin.badgeKey
+  }));
+  const users: PresetEntry[] = userPresets.map(preset => ({
+    id: userPresetEntryId(preset.id ?? -1),
+    builtin: false,
+    userPreset: preset
+  }));
+  return [...builtins, ...users];
+}
+
+/**
+ * A preset's display name.
+ * @param entry Catalogue entry.
+ * @param t The component's translate function (built-in names are localized).
+ * @returns The name to render.
+ */
+export function entryName(entry: PresetEntry, t: TranslateFn): string {
+  if (entry.builtin) return t(entry.nameKey ?? '');
+  return entry.userPreset?.name ?? '';
+}
+
+/**
+ * ROLE.md content composed from a character block in the caller's UI language
+ * (the templates in `workspace/template/<lang>/ROLE.md` carry the same shape).
+ *
+ * A blank name contributes NO line, and both blank yields an empty file — the
+ * prompt then gains no ROLE block at all (the Pure built-in relies on this).
+ * @param character Role names to state.
+ * @param t The component's translate function.
+ * @returns The ROLE.md text ('' when neither role is named).
+ */
+export function composeRoleFile(character: PresetCharacter, t: TranslateFn): string {
+  const lines: string[] = [];
+  const aiName = character.aiName.trim();
+  const userName = character.userName.trim();
+  if (aiName) lines.push(t(ROLE_LINE_KEYS.ai, { name: aiName }));
+  if (userName) lines.push(t(ROLE_LINE_KEYS.user, { name: userName }));
+  return lines.length > 0 ? `# ROLE.md\n\n${lines.join('\n')}\n` : '';
+}
+
+/**
+ * The agent block a built-in pins.
+ *
+ * Both built-ins return `{}` (no opinion): every skill in the index and the
+ * same built-in tool/middleware surface. They differ only in persona content
+ * and the character block.
+ * @returns The agent block for the session config.
+ */
+export function builtinAgentConfig(): AgentConfig {
+  return {};
+}
+
+/** Payload every apply path writes: the persona files + the character + the agent config. */
+export interface PersonaPresetPayload {
+  /** File basename → content (AGENTS.md / SOUL.md / USER.md / ROLE.md). */
+  content: Record<string, string>;
+  /** Role names + avatars (written to the Dexie global profile). */
+  character: PresetCharacter;
+  /**
+   * The Agent models / Skills selection (written to the session's agent config
+   * when the apply path knows its session). `{}` = every default: every role on
+   * its `model_tier`, every skill in the prompt's index.
+   */
+  agent?: AgentConfig;
+  /**
+   * The model the MAIN agent runs on in sessions from this preset: a profile
+   * descriptor, or ``null`` to follow the environment config. `undefined` =
+   * the preset has no opinion (an older saved preset) and the session keeps
+   * whatever model it has.
+   */
+  mainModel?: SessionModelProfile | null;
+}
+
+/**
+ * The payload of a built-in entry, composed from the language template.
+ *
+ * - Pure: the full Operating Instructions, a blank SOUL and USER, and nobody
+ *   named — rules without a persona;
+ * - Full: the same rules plus SOUL and the shipped default character.
+ *
+ * Neither ships a USER profile: the user fills it in later.
+ * @param id Built-in entry id.
+ * @param template The language template (`readSystemPromptTemplate`), already fetched.
+ * @param t The component's translate function.
+ * @returns The apply payload (ROLE.md composed from the character).
+ */
+export function builtinPayload(
+  id: BuiltinPresetId,
+  template: Record<string, string>,
+  t: TranslateFn
+): PersonaPresetPayload {
+  const named = id === 'sherry';
+  const character: PresetCharacter = named
+    ? { ...DEFAULT_CACHED_CHARACTER }
+    : {
+        // Pure names nobody — both roles render the neutral gray placeholder
+        // (DEFAULT_PLACEHOLDER_AVATAR) instead of an avatar.
+        aiName: '',
+        aiAvatar: '',
+        userName: '',
+        userAvatar: ''
+      };
+  const content: Record<string, string> = {
+    'AGENTS.md': template['AGENTS.md'] ?? '',
+    'SOUL.md': id === 'pure' ? '' : (template['SOUL.md'] ?? ''),
+    'USER.md': ''
+  };
+  content['ROLE.md'] = composeRoleFile(character, t);
+  // No built-in pins a model: `null` = follow the environment config, which is
+  // also what the panel's Main agent sub-tab starts at.
+  return { content, character, agent: builtinAgentConfig(), mainModel: null };
+}
+
+/**
+ * Everything `createSessionFromPreset` needs from its caller.
+ *
+ * Injected rather than imported so this module stays a pure catalogue: the
+ * character snapshot lives on the session page (`ensureSessionCharacter`), and
+ * the navigation helpers come from the component's Nuxt context.
+ */
+export interface CreateSessionOptions {
+  /** Current UI locale (selects the language template for built-ins). */
+  locale: string;
+  /** Translate function (component `t`). */
+  t: TranslateFn;
+  /** Router (Nuxt `useRouter()`). */
+  router: { push: (to: string) => Promise<unknown> };
+  /** Locale-aware path builder (Nuxt `useLocalePath()`). */
+  localePath: (path: string) => string;
+  /** Lock the session's character snapshot (the page's helper). */
+  ensureCharacter: (sessionId: string) => Promise<unknown>;
+}
+
+/**
+ * Create a session from one preset: apply the persona files + agent block, bind
+ * the preset, snapshot the character and announce the new row.
+ *
+ * The apply runs FIRST: a session locks its persona into the prompt snapshot at
+ * the first build, so the files must already hold the preset when the session
+ * starts. A failed apply throws and the caller keeps its dialog open — a
+ * session created without its preset would silently run the previous persona.
+ *
+ * Extracted from the new-session dialog's `confirm()` so the onboarding flow
+ * can create the session programmatically (one implementation, no duplication).
+ * @param entry Catalogue entry to apply.
+ * @param options Injected context (see {@link CreateSessionOptions}).
+ * @returns The new session id.
+ */
+export async function createSessionFromPreset(entry: PresetEntry, options: CreateSessionOptions): Promise<string> {
+  const payload = await loadPresetPayload(entry, options.locale, options.t);
+  // The id is minted first so the apply can also write the preset's agent
+  // config (Agent models / Skills) into THIS session's registers.
+  const sessionId = crypto.randomUUID();
+  await applyPresetPayload(payload, sessionId);
+
+  try {
+    await cacheSessionPreset({
+      session_id: sessionId,
+      preset_id: entry.id,
+      preset_name: entryName(entry, options.t)
+    });
+  } catch (e) {
+    // The local preset binding is display metadata; a Dexie failure must not
+    // prevent the session itself from being created.
+    logUtil.e('[persona-catalog] preset binding cache failed:', e);
+  }
+  await options.ensureCharacter(sessionId);
+
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const createTime = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const meta = { id: sessionId, title: options.t('history.newSession'), createTime, updatedAt: Date.now() };
+  void cacheSessionMeta(meta).catch(e => {
+    logUtil.e('[persona-catalog] session meta cache failed:', e);
+  });
+  // The left sidebar keeps its own in-memory list; tell it about the new row so
+  // the session appears there without a reload.
+  emit('session:created', meta);
+
+  // `localePath` (not the named route): the i18n module's localized route
+  // variants make a raw named push redirect, which vue-router surfaces as a
+  // rejected navigation — the sidebar's own create path does the same.
+  await options.router.push(options.localePath(`/home/${sessionId}`));
+  return sessionId;
+}
+
+/**
+ * Resolve a catalogue entry to its apply-ready payload.
+ * @param entry Catalogue entry.
+ * @param locale Current UI locale (selects the language template for built-ins).
+ * @param t The component's translate function.
+ * @returns The payload (persona files incl. ROLE.md + the character block).
+ */
+export async function loadPresetPayload(
+  entry: PresetEntry,
+  locale: string,
+  t: TranslateFn
+): Promise<PersonaPresetPayload> {
+  if (entry.builtin) {
+    const template = await readSystemPromptTemplate(locale);
+    return builtinPayload(entry.id as BuiltinPresetId, template, t);
+  }
+  const preset = entry.userPreset;
+  if (!preset) throw new Error(`[persona-catalog] unknown preset entry: ${entry.id}`);
+  const stored = preset.content ?? {};
+  const character: PresetCharacter = preset.character ?? { ...DEFAULT_CACHED_CHARACTER };
+  return {
+    agent: preset.agent ?? {},
+    // A preset saved before the Main agent sub-tab existed has no choice: null = the
+    // environment config, which is what its draft displayed too.
+    mainModel: preset.main_model ?? null,
+    content: {
+      'AGENTS.md': stored['AGENTS.md'] ?? '',
+      'SOUL.md': stored['SOUL.md'] ?? '',
+      'USER.md': stored['USER.md'] ?? '',
+      'ROLE.md': composeRoleFile(character, t)
+    },
+    character
+  };
+}
+
+/**
+ * Write a preset payload: the persona files through the API (read back and
+ * verified), the character into the Dexie global profile new sessions copy, and
+ * — when the caller names the session — the agent config (Agent models /
+ * Skills) into that session's own registers.
+ * @param payload Payload to apply.
+ * @param sessionId Session to write the agent config for; omitted = files and
+ *   character only (no session exists yet).
+ * @throws When the file write cannot be verified (the caller surfaces the failure).
+ */
+export async function applyPresetPayload(payload: PersonaPresetPayload, sessionId?: string): Promise<void> {
+  // A built-in payload carries AGENTS.md and needs the creation-only route; an
+  // ordinary apply (the persona panel) writes only the community files.
+  const write = 'AGENTS.md' in payload.content ? writePresetSystemPrompt : writeSystemPrompt;
+  await write(payload.content);
+  const written = await readSystemPrompt();
+  const verified = !!written && Object.entries(payload.content).every(([file, content]) => written[file] === content);
+  if (!verified) throw new Error('[persona-catalog] applied content verification failed');
+  try {
+    await cacheCharacter({
+      session_id: GLOBAL_SESSION_KEY,
+      userName: payload.character.userName,
+      userAvatar: payload.character.userAvatar,
+      aiName: payload.character.aiName,
+      aiAvatar: payload.character.aiAvatar
+    });
+  } catch (e) {
+    // A local display cache must never block creating the session.
+    logUtil.e('[persona-catalog] character cache write failed:', e);
+  }
+  if (sessionId) {
+    // A failure here must not undo the persona write (the session then runs
+    // with every default, which is exactly a preset without an agent block).
+    try {
+      await setAgentConfig(sessionId, payload.agent ?? {});
+    } catch (e) {
+      logUtil.e('[persona-catalog] agent config write failed:', e);
+    }
+    // The main model rides its own endpoint (the session-model control owns
+    // that key); `undefined` = the preset has no opinion, so nothing is written.
+    if (payload.mainModel !== undefined) {
+      try {
+        await setSessionModel(sessionId, payload.mainModel);
+      } catch (e) {
+        logUtil.e('[persona-catalog] main-model write failed:', e);
+      }
+    }
+  }
+}

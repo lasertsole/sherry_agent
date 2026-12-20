@@ -1,0 +1,43 @@
+# Nightly line-coverage floor: pyproject.toml fail_under applies when --cov is
+# present. Runs single-process on a weekly schedule and manual dispatch so
+# PR feedback stays fast while the coverage number cannot drift unnoticed.
+
+name: Coverage (nightly)
+
+on:
+  schedule:
+    - cron: "23 2 * * 2" # Tuesdays 02:23 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: coverage-nightly
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Coverage floor (fail_under)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Run coverage floor
+        run: >
+          uv run --no-sync pytest tests/ -m "not llm_e2e"
+          --cov=agent --cov=server --cov=context_engine --cov=pub
+          --cov=runtime --cov=workspace
+          --cov-report=json:coverage.json --cov-report=term-missing

@@ -1,0 +1,16 @@
+{
+  "name": "as-echo",
+  "version": "1.0.0",
+  "description": "Echo arguments back (AssemblyScript custom ABI template)",
+  "language": "assemblyscript",
+  "abi": "custom",
+  "module": "module.wasm",
+  "args_schema": {
+    "type": "object",
+    "properties": {
+      "msg": { "type": "string" }
+    },
+    "required": ["msg"]
+  },
+  "capabilities": {}
+}

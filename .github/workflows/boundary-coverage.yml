@@ -1,0 +1,45 @@
+# Nightly boundary/exception-flow ratchet: EC boundary markers plus hypothesis
+# property tests share one shard directory and one baseline.
+
+name: Boundary coverage (nightly)
+
+on:
+  schedule:
+    - cron: "43 3 * * 2" # Tuesdays 03:43 UTC
+  workflow_dispatch:
+
+concurrency:
+  group: boundary-coverage-nightly
+  cancel-in-progress: true
+
+jobs:
+  boundary-gate:
+    name: Boundary coverage ratchet
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Boundary and property tests
+        env:
+          BOUNDARY_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/boundary-coverage
+        run: uv run --no-sync pytest -q -m "boundary or property"
+
+      - name: Enforce boundary ratchet
+        env:
+          BOUNDARY_COVERAGE_OUTPUT_DIR: ${{ github.workspace }}/temp/boundary-coverage
+        run: uv run --no-sync python scripts/checks/check_boundary_coverage.py

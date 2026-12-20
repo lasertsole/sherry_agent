@@ -1,0 +1,200 @@
+// 模型配置（从 .env 拆分而来）。模型厂商 / 端点 / 密钥 / 本地模型开关 / 扫描器模型。
+// Model configuration (split out of .env) — provider, endpoint, key, local-model
+// switches and the scanner's LLM selection. JSON5: comments and trailing commas
+// are allowed. .env 中不再有这些键；联网（搜索 / 浏览器 / 追踪）配置在 .network 里。
+//
+// 编辑方式：前端「模型配置」面板（经 GET/PUT /models-config，模型组用档案管理器），
+// 或直接编辑本文件 —— 修改后重启后端生效（进程启动时读取一次）。
+// Edit it from the 模型配置 panel (GET/PUT /models-config) or by hand.
+// Read once at boot — restart the backend after a change.
+{
+  // ── 主模型 Main chat model — must support JSON generation and tool calling ──
+  // Anthropic: requires the bundled `langchain-anthropic` integration and gets
+  //   explicit prompt caching (cache_control breakpoints on the frozen system
+  //   prompt, the tool list and the settled history tail). Toggle / TTL live in
+  //   .env (SHERRY_ANTHROPIC_CACHE / SHERRY_ANTHROPIC_CACHE_TTL), not here.
+  "MAIN_LLM_PROVIDER": "",
+  "MAIN_LLM_NAME": "",
+  "MAIN_LLM_API_BASE": "",
+  "MAIN_LLM_API_KEY": "",
+  // Context window; drives the summarization trigger threshold.
+  // MUST be >= 200000 (200K) — the server refuses to start below this.
+  "MAIN_LLM_MAX_TOKEN": 200000,
+  // Per-request output cap (NOT the context window). Empty = do not send the
+  // field; the provider applies its own default (OpenAI-compatible APIs: 4096).
+  // When set it must be >= 8192 (8K): thinking-mode reasoning and the visible
+  // answer share this budget, so a smaller value truncates the reply.
+  "MAIN_LLM_MAX_OUTPUT_TOKEN": "",
+  // Sampling-time repetition penalty in [-2.0, 2.0]; empty = global default.
+  // OpenAI-compatible / Google only; Anthropic and OpenAI reasoning models
+  // (o-series / gpt-5) reject the parameter and are skipped.
+  "MAIN_LLM_FREQUENCY_PENALTY": "",
+  "MAIN_LLM_PRESENCE_PENALTY": "",
+  // Universal reasoning/thinking switch (maps to the right payload per provider).
+  "MAIN_LLM_ENABLE_THINKING": false,
+  // Optional reasoning effort for OpenAI-family models (low / medium / high).
+  "MAIN_LLM_REASONING_EFFORT": "",
+
+  // ── 辅助模型 Auxiliary model — simple tasks, must support JSON generation ──
+  // true = local GGUF model, false = cloud API.
+  "AUXILIARY_LLM_MODEL_LOCAL": false,
+  "AUXILIARY_LLM_PROVIDER": "",
+  "AUXILIARY_LLM_API_NAME": "",
+  "AUXILIARY_LLM_API_BASE": "",
+  "AUXILIARY_LLM_API_KEY": "",
+  // MUST be >= 200000 (200K): an unset value falls back to 121072 (<200K),
+  // which blocks startup too (the floor applies in local mode as well).
+  "AUXILIARY_LLM_MAX_TOKEN": 200000,
+  // Per-request output cap (same rule as MAIN_LLM_MAX_OUTPUT_TOKEN: empty =
+  // provider default, set = >= 8192/8K).
+  "AUXILIARY_LLM_MAX_OUTPUT_TOKEN": "",
+  // Repetition penalty in [-2.0, 2.0]; empty = global default.
+  "AUXILIARY_LLM_FREQUENCY_PENALTY": "",
+  "AUXILIARY_LLM_PRESENCE_PENALTY": "",
+
+  // ── TaskFlow 决策模型 TaskFlow decision model ────────────────────────────
+  // Used by: taskflow_plan / taskflow_replan / step_judge / taskflow_finish.
+  // Empty provider + api_base → follows AUXILIARY_LLM_* (backward compatible).
+  // true = local GGUF: reuses the auxiliary model's weights (no second download).
+  // MUST be >= 200000 (200K): a replan prompt carries every done step's result.
+  "TASKFLOW_LLM_MODEL_LOCAL": false,
+  "TASKFLOW_LLM_PROVIDER": "",
+  "TASKFLOW_LLM_API_NAME": "",
+  "TASKFLOW_LLM_API_BASE": "",
+  "TASKFLOW_LLM_API_KEY": "",
+  "TASKFLOW_LLM_MAX_TOKEN": 200000,
+  // Per-request output cap; empty = provider default, set = >= 8192 (8K).
+  "TASKFLOW_LLM_MAX_OUTPUT_TOKEN": "",
+  // Repetition penalty in [-2.0, 2.0]; empty = global default.
+  "TASKFLOW_LLM_FREQUENCY_PENALTY": "",
+  "TASKFLOW_LLM_PRESENCE_PENALTY": "",
+
+  // ── 压缩模型 Compression model ──────────────────────────────────────────
+  // Used by: SummarizationMiddleware (LLM summary).
+  // Memory review uses MAIN_LLM (cache-warm); skill review uses AUXILIARY.
+  // Empty provider + api_base → follows AUXILIARY_LLM_* (backward compatible).
+  // true = local GGUF: reuses the auxiliary model's weights (no second download).
+  // MUST be >= 200000 (200K): the prompt carries the discarded slice verbatim.
+  "COMPRESSION_LLM_MODEL_LOCAL": false,
+  "COMPRESSION_LLM_PROVIDER": "",
+  "COMPRESSION_LLM_API_NAME": "",
+  "COMPRESSION_LLM_API_BASE": "",
+  "COMPRESSION_LLM_API_KEY": "",
+  "COMPRESSION_LLM_MAX_TOKEN": 200000,
+  // Per-request output cap; empty = provider default, set = >= 8192 (8K).
+  "COMPRESSION_LLM_MAX_OUTPUT_TOKEN": "",
+  // Repetition penalty in [-2.0, 2.0]; empty = global default.
+  "COMPRESSION_LLM_FREQUENCY_PENALTY": "",
+  "COMPRESSION_LLM_PRESENCE_PENALTY": "",
+
+  // ── 角色子代理模型 Per-role subagent models ─────────────────────────────
+  // One family per functional role. A configured family (provider or api_base)
+  // serves every child of that role; empty keeps the role's own model tier
+  // (the shipped role definitions use AUXILIARY_LLM_*), so leaving these empty
+  // changes nothing. Useful for cheap read-only roles (researcher / reviewer /
+  // librarian) while the executor stays on a strong model.
+  // true = local GGUF: reuses the MAIN model's weights (no second download).
+  // MUST be >= 200000 (200K) when configured.
+  "EXECUTOR_LLM_MODEL_LOCAL": false,
+  "EXECUTOR_LLM_PROVIDER": "",
+  "EXECUTOR_LLM_API_NAME": "",
+  "EXECUTOR_LLM_API_BASE": "",
+  "EXECUTOR_LLM_API_KEY": "",
+  "EXECUTOR_LLM_MAX_TOKEN": 200000,
+  // Per-request output cap; empty = provider default, set = >= 8192 (8K).
+  "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "",
+  // Repetition penalty in [-2.0, 2.0]; empty = global default.
+  "EXECUTOR_LLM_FREQUENCY_PENALTY": "",
+  "EXECUTOR_LLM_PRESENCE_PENALTY": "",
+  "RESEARCHER_LLM_MODEL_LOCAL": false,
+  "RESEARCHER_LLM_PROVIDER": "",
+  "RESEARCHER_LLM_API_NAME": "",
+  "RESEARCHER_LLM_API_BASE": "",
+  "RESEARCHER_LLM_API_KEY": "",
+  "RESEARCHER_LLM_MAX_TOKEN": 200000,
+  "RESEARCHER_LLM_MAX_OUTPUT_TOKEN": "",
+  "RESEARCHER_LLM_FREQUENCY_PENALTY": "",
+  "RESEARCHER_LLM_PRESENCE_PENALTY": "",
+  "REVIEWER_LLM_MODEL_LOCAL": false,
+  "REVIEWER_LLM_PROVIDER": "",
+  "REVIEWER_LLM_API_NAME": "",
+  "REVIEWER_LLM_API_BASE": "",
+  "REVIEWER_LLM_API_KEY": "",
+  "REVIEWER_LLM_MAX_TOKEN": 200000,
+  "REVIEWER_LLM_MAX_OUTPUT_TOKEN": "",
+  "REVIEWER_LLM_FREQUENCY_PENALTY": "",
+  "REVIEWER_LLM_PRESENCE_PENALTY": "",
+  "LIBRARIAN_LLM_MODEL_LOCAL": false,
+  "LIBRARIAN_LLM_PROVIDER": "",
+  "LIBRARIAN_LLM_API_NAME": "",
+  "LIBRARIAN_LLM_API_BASE": "",
+  "LIBRARIAN_LLM_API_KEY": "",
+  "LIBRARIAN_LLM_MAX_TOKEN": 200000,
+  "LIBRARIAN_LLM_MAX_OUTPUT_TOKEN": "",
+  "LIBRARIAN_LLM_FREQUENCY_PENALTY": "",
+  "LIBRARIAN_LLM_PRESENCE_PENALTY": "",
+
+  // ── 图生文 Image-to-Text model ───────────────────────────────────────────
+  "ITTT_MODEL_LOCAL": false,
+  "ITTT_MODEL_PROVIDER": "",
+  "ITTT_API_NAME": "",
+  "ITTT_API_BASE": "",
+  "ITTT_API_KEY": "",
+
+  // ── 视频生文 Video-Text-to-Text model ────────────────────────────────────
+  "VTTT_MODEL_LOCAL": false,
+  "VTTT_MODEL_PROVIDER": "",
+  "VTTT_API_NAME": "",
+  "VTTT_API_BASE": "",
+  "VTTT_API_KEY": "",
+
+  // ── 文生图 Text-to-Image model ───────────────────────────────────────────
+  "TTI_MODEL_PROVIDER": "",
+  "TTI_API_NAME": "",
+  "TTI_API_BASE": "",
+  "TTI_API_KEY": "",
+
+  // ── 重排模型 Reranker model ──────────────────────────────────────────────
+  "RERANKER_MODEL_LOCAL": false,
+  "RERANKER_MODEL_PROVIDER": "openai",
+  "RERANKER_API_NAME": "bge-reranker-v2-m3",
+  "RERANKER_API_BASE": "",
+  "RERANKER_API_KEY": "",
+
+  // ── 向量模型 Embedding model ─────────────────────────────────────────────
+  "EMBEDDING_MODEL_LOCAL": true,
+  "EMBEDDING_MODEL_PROVIDER": "openai",
+  "EMBEDDING_API_NAME": "bge-m3",
+  "EMBEDDING_API_BASE": "",
+  "EMBEDDING_API_KEY": "",
+
+  // ── 语音转文字 Speech-to-Text model ──────────────────────────────────────
+  "STT_MODEL_PROVIDER": "",
+  "STT_API_NAME": "",
+  "STT_API_BASE": "",
+  "STT_API_KEY": "",
+
+  // ── Token 价格表 Token pricing (USD per 1M tokens, estimates only) ───────
+  // A JSON OBJECT stored as a JSON STRING so the flat key/value editor works.
+  // Lookup: provider-returned cost → this table → litellm cache → `_default`.
+  // User-editable; no code change. Set a model to adjust budget estimates.
+  // `cache_read` / `cache_write` (USD per 1M cached tokens) are OPTIONAL and
+  // only affect the ESTIMATED cost: a read of a cached prefix (~0.1x input) and
+  // a write into the cache (~1.25x for the 5-minute TTL, ~2x for 1 hour).
+  // Omitted => cached tokens are priced at the plain `input` rate.
+  "MODEL_PRICING_TABLE": "{\"glm-5\": {\"input\": 0.5, \"output\": 1.5}, \"deepseek-chat\": {\"input\": 0.14, \"output\": 0.28}, \"deepseek-flash\": {\"input\": 0.15, \"output\": 0.6, \"cache_read\": 0.003}, \"kimi-latest\": {\"input\": 0.55, \"output\": 2.19}, \"claude-sonnet-4-20250514\": {\"input\": 3.0, \"output\": 15.0, \"cache_read\": 0.3, \"cache_write\": 3.75}, \"claude-opus-4-20250514\": {\"input\": 15.0, \"output\": 75.0, \"cache_read\": 1.5, \"cache_write\": 18.75}, \"_default\": {\"input\": 0.5, \"output\": 1.5}}",
+
+  // ── 技能安全扫描器 SkillSpector scanner (its own LLM selection) ─────────
+  // SKILL_SCANNER_ENABLED: master switch (1 = scan uploaded skills).
+  // SKILL_SCANNER_LLM: opt-in AI analysis (1 = on). Requires a provider that
+  //   supports `json_schema` strict structured output — some Chinese
+  //   OpenAI-compatible endpoints accept the request but stall indefinitely.
+  //   The model used is the auxiliary model (AUXILIARY_LLM_*) unless
+  //   SKILLSPECTOR_PROVIDER / SKILLSPECTOR_MODEL override it.
+  // SKILL_SCANNER_TIMEOUT: seconds the SkillSpector CLI may run.
+  "SKILL_SCANNER_ENABLED": 1,
+  "SKILL_SCANNER_LLM": 0,
+  "SKILL_SCANNER_TIMEOUT": 120,
+  "SKILLSPECTOR_PROVIDER": "openai",
+  "SKILLSPECTOR_MODEL": ""
+}

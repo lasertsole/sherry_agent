@@ -1,0 +1,403 @@
+import asyncio
+import contextlib
+import threading
+from typing import TYPE_CHECKING, Any, cast
+
+from langchain_core.language_models import BaseChatModel
+from langchain_core.tools import BaseTool
+from langchain.agents import create_agent
+from langchain.agents.middleware import AgentState
+from langgraph.graph.state import CompiledStateGraph
+from loguru import logger
+from models import build_main_llm, build_auxiliary_llm
+
+if TYPE_CHECKING:  # pragma: no cover - type-only import; the runtime name is bound below
+    from models.LLMs.compression_llm.core import build_compression_llm
+else:
+    # ``models`` serves this factory through its lazy module ``__getattr__``,
+    # which a from-import cannot describe statically. The runtime binding is
+    # unchanged (and stays the ``agent.core.build_compression_llm`` patch point).
+    from models import build_compression_llm
+
+from agent.checkpointer import build_async_sqlite_checkpointer
+from models.LLMs.main_llm import build_fallback_chain
+from models.LLMs.main_llm import max_tokens as main_llm_max_tokens
+from config.features import (
+    SUMMARIZATION,
+    assert_agent_windows_valid,
+)
+from agent.tools import memory_store, build_main_tools
+from .checkpointer.thread_safe_checkpointer import ThreadSafeAsyncSqliteSaver
+from .middlewares import (
+    validate_required_middleware,
+    _MAIN_REQUIRED,
+)
+from .middlewares.specs import MainBuildContext, build_main_middlewares
+from agent.wrapper import apply_graph_wrappers
+from agent.prompt_data_provider import register_prompt_data_provider
+from agent.skill_write_provider import register_skill_write_provider
+from .safe_tool_node import install_safe_tool_node
+
+
+# One process-level patch, before any create_agent() call. It is a no-op when
+# TOOL_PARALLEL["enabled"] is false.
+install_safe_tool_node()
+
+COMPRESSION_TRIGGER_RATIO = SUMMARIZATION["compression_trigger_ratio"]
+
+# ── Extended state schema ────────────────────────────────────────────────
+# Carries ``session_id`` through the graph so that middlewares reading
+# ``request.state["session_id"]`` is used by middlewares that need it
+
+
+class StateSchema(AgentState):
+    """Agent state that preserves an ``session_id``."""
+
+    session_id: str
+
+
+# ── Initialization (explicit, idempotent) ────────────────────────────────
+# These three steps live in ``init``, called once by the service entry point
+# (``server/__main__.py``): importing this module stays side-effect-free, so a
+# bare ``import agent.core`` (tests, tooling, type checkers) triggers no disk
+# I/O and no tool construction.
+
+_tools: list[BaseTool] = []
+_initialized: bool = False
+
+
+def init() -> None:
+    """One-time agent initialization; called by the service entry point.
+
+    - Rebuilds the skill snapshot at server start to keep the skills prompt
+      stable throughout this server run, ensuring reliable model prefix
+      caching.
+    - Imports the legacy memory Markdown files into SQLite once (idempotent)
+      and loads the memory snapshot from the store; it stays unchanged until
+      compression is triggered during this server run.
+    - Builds the main tool list.
+    - Registers the prompt data provider so workspace/context_engine can read
+      prompt data without importing the agent package.
+    - Registers the skill write provider so the curator can create/write
+      skills without importing the agent package.
+
+    Idempotent: subsequent calls are no-ops.
+    """
+    global _tools, _initialized
+    if _initialized:
+        return
+
+    from skills import build_skills_snapshot
+    from context_engine.store.memory_migration import migrate_legacy_memory_files
+
+    build_skills_snapshot()
+    migrate_legacy_memory_files()
+    memory_store.load_from_store()
+    _tools = build_main_tools()
+    register_prompt_data_provider()
+    register_skill_write_provider()
+    _initialized = True
+    logger.info(
+        "agent init: skills snapshot built, {} main tool(s) registered, providers wired",
+        len(_tools),
+    )
+
+
+def get_agent_tools() -> list[BaseTool]:
+    return _tools
+
+
+# Cache of the compiled agent for the CURRENT event loop: ONE slot plus the loop
+# it was built on. A request on the same loop reuses it; a request on another
+# loop — or ``force_rebuild=True`` — replaces it. (The earlier design kept a
+# per-loop dict; a single slot is what actually ships, because a rebuild is
+# required whenever the loop differs and the extra entries would only pin more
+# loop-bound clients alive.)
+#
+# Why the loop matters: the graph embeds a main_llm whose openai.AsyncOpenAI ->
+# httpx.AsyncClient transport pool is bound to the loop it was built on. Reusing
+# a foreign loop's pool dies mid-request as
+# ``openai.APITimeoutError("Request timed out")`` at ~17s, far under the SDK's
+# 600s deadline — the request is killed by the dead pooled connection. Verified
+# with a standalone stream (same 12KB prompt + full tools schema) completing in
+# 8.0s on a fresh in-loop client while the cached-pool path failed at ~16.78s.
+#
+# Lifecycle: every rebuild opens a NEW checkpointer (own aiosqlite connection +
+# non-daemon worker thread + file handle), so a replaced graph must be closed or
+# every turn leaks one connection. Callers register a live use with
+# ``hold_agent`` / ``release_agent``; a replaced graph is closed as soon as its
+# last holder drops it, and a graph that is still the cache stays open.
+class _LoopSafeLock(asyncio.Lock):
+    """``asyncio.Lock`` that binds to whichever loop acquires it.
+
+    The build lock is module-level and ``built_agent`` is called from the server
+    loop, the subagent daemon thread and in-process callers; a plain
+    ``asyncio.Lock`` created at import time would refuse the second loop
+    ("is bound to a different event loop"). Same override as the checkpointer's.
+    """
+
+    def _get_loop(self) -> asyncio.AbstractEventLoop:
+        return asyncio.get_running_loop()
+
+
+_agent: CompiledStateGraph | None = None
+_agent_loop = None
+_agent_lock = _LoopSafeLock()
+_agent_holders: dict[int, int] = {}  # id(graph) -> live holders
+_agent_holders_lock = threading.Lock()
+_release_tasks: set[asyncio.Task[None]] = set()
+
+
+def hold_agent(graph: Any) -> None:
+    """Register a live use of *graph* (pair every call with ``release_agent``)."""
+    if graph is None:
+        return
+    with _agent_holders_lock:
+        _agent_holders[id(graph)] = _agent_holders.get(id(graph), 0) + 1
+
+
+def release_agent(graph: Any) -> None:
+    """Drop one live use; an orphaned, unheld graph is closed here.
+
+    The graph still sitting in the cache slot is kept: it is not orphaned, the
+    next same-loop caller reuses it.
+    """
+    if graph is None:
+        return
+    with _agent_holders_lock:
+        key = id(graph)
+        remaining = _agent_holders.get(key, 0) - 1
+        if remaining > 0:
+            _agent_holders[key] = remaining
+            return
+        _agent_holders.pop(key, None)
+    if graph is _agent:
+        return
+    close_agent_graph(graph)
+
+
+def close_agent_graph(graph: Any) -> None:
+    """Close a graph's owned resources (its checkpointer connection), async-safe.
+
+    Fail-open and never blocking: without a running loop there is nothing to
+    schedule on (process teardown closes the fds anyway), and a checkpointer
+    without ``aclose`` is left alone.
+    """
+    checkpointer = getattr(graph, "checkpointer", None)
+    aclose = getattr(checkpointer, "aclose", None)
+    if not callable(aclose):
+        return
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    task = loop.create_task(_aclose_checkpointer_quietly(checkpointer, aclose))
+    _release_tasks.add(task)
+    task.add_done_callback(_release_tasks.discard)
+
+
+async def _aclose_checkpointer_quietly(checkpointer: Any, aclose: Any) -> None:
+    try:
+        await aclose()
+    except Exception:
+        logger.exception("failed to close a replaced agent graph's checkpointer")
+
+
+@contextlib.asynccontextmanager
+async def agent_lease(*, force_rebuild: bool = False):
+    """A HELD graph for one bounded operation (``hold_agent``/``release_agent``).
+
+    Every caller that uses a graph beyond the immediate call must lease it: a
+    concurrent rebuild replaces the cached graph, and an unheld replaced graph is
+    closed at once — which would pull the checkpointer out from under a live
+    read.
+    """
+    graph = await built_agent(force_rebuild=force_rebuild)
+    hold_agent(graph)
+    try:
+        yield graph
+    finally:
+        release_agent(graph)
+
+
+def _agent_holder_count(graph: Any) -> int:
+    with _agent_holders_lock:
+        return _agent_holders.get(id(graph), 0)
+
+
+def _assert_max_token() -> None:
+    """MAX_TOKEN guard, runtime second line of defense.
+
+    Even if the server booted with a valid .env, a mid-run edit that drops a
+    configured value below its floor still refuses to build the graph.
+    TokenGuardError propagates to the caller (server/service/messages.py
+    surfaces it as a WS error chunk). Covers EVERY role family (the subagent
+    roles included) and requires the main agent's windows to be the largest.
+    """
+    assert_agent_windows_valid()
+
+
+def _build_middlewares(
+    *,
+    fallback_chain: Any,
+    auxiliary_llm: Any,
+    compression_llm: Any = None,
+    main_llm_context_window: int,
+    compression_trigger_ratio: float,
+    temperature: float | None = None,
+) -> list[Any]:
+    """Assemble the main-agent middleware pipeline.
+
+    ORDER IS A CONTRACT: LangChain executes ``after_model`` nodes in reverse
+    registration order and ``wrap_model_call`` layers outermost-first, so the
+    positions declared in :mod:`agent.middlewares.specs` are load-bearing.
+    This function is the thin runtime seam over that table: it resolves the
+    per-build inputs into a :class:`MainBuildContext` and lets
+    :func:`build_main_middlewares` instantiate the chain. Pinned by
+    ``tests/agent/core/test_middleware_order.py``.
+    """
+    return build_main_middlewares(
+        MainBuildContext(
+            fallback_chain=fallback_chain,
+            auxiliary_llm=auxiliary_llm,
+            compression_llm=compression_llm,
+            main_llm_context_window=main_llm_context_window,
+            compression_trigger_ratio=compression_trigger_ratio,
+            temperature=temperature,
+        )
+    )
+
+
+async def _build_graph(
+    *,
+    temperature: float,
+    main_llm_context_window: int,
+    compression_trigger_ratio: float,
+) -> CompiledStateGraph:
+    """Compile the agent graph and apply the wrapper chain."""
+    checkpointer: ThreadSafeAsyncSqliteSaver = await build_async_sqlite_checkpointer()
+
+    await checkpointer.setup()
+
+    # NOTE: no global checkpoint prune here. This function runs on EVERY turn
+    # (the graph is force-rebuilt), so pruning here made the shared checkpoint
+    # DB take a competing writer per turn — ordinary concurrency turned into
+    # SQLITE_BUSY turn failures, and a session committing a new checkpoint
+    # mid-prune could have it deleted. The one global prune now runs at boot
+    # (``server.service.session.checkpoint``).
+
+    main_llm = build_main_llm()
+    auxiliary_llm = build_auxiliary_llm()
+    # COMPRESSION_LLM_* when configured, else an auxiliary instance (the
+    # factory's fallback) — the auxiliary build above stays for the other
+    # consumers, notably the summary's background reviews.
+    compression_llm = build_compression_llm()
+    fallback_chain = build_fallback_chain()
+
+    # Assemble the pipeline, then fail fast BEFORE the expensive create_agent()
+    # build if a safety-critical middleware has been silently removed.
+    agent_middleware = _build_middlewares(
+        fallback_chain=fallback_chain,
+        auxiliary_llm=auxiliary_llm,
+        compression_llm=compression_llm,
+        main_llm_context_window=main_llm_context_window,
+        compression_trigger_ratio=compression_trigger_ratio,
+        temperature=temperature,
+    )
+    validate_required_middleware(agent_middleware, chain="main", entries=_MAIN_REQUIRED)
+    logger.debug(
+        "_build_graph: {} middleware validated (chain=main), building the agent",
+        len(agent_middleware),
+    )
+
+    # ``main_llm.bind`` is typed as a binding-or-runnable union; ``create_agent``
+    # takes the chat model (its runtime contract) — same seam as the fork
+    # builder in ``agent/fork.py``.
+    bound_model = cast("BaseChatModel", main_llm.bind(temperature=temperature))
+    compiled = create_agent(
+        model=bound_model,
+        state_schema=StateSchema,
+        checkpointer=checkpointer,
+        tools=get_agent_tools(),
+        middleware=agent_middleware,
+    )
+    # Wrap with the pluggable graph-wrapper chain (agent/wrapper/registry.py).
+    # Defaults, innermost first:
+    #
+    # 1. RepetitionGuardWrapper: stream-level repetition
+    # detection (in addition to the OutputRepetitionGuard middleware
+    # registered above; it owns the stream seam end to end, and the
+    # middleware exposes no separate stream helper).
+    # phantom_stream_guard=True: the middleware-equipped graph ALWAYS
+    # emits before_agent "updates" before any model text on fresh
+    # dict-input runs — pre-update model text is physically impossible
+    # stream output and historically triggered a false repetition cut
+    # that suppressed the real reply.
+    #
+    # 2. ContextLimitGuardWrapper: context-window guard OUTSIDE the
+    # repetition wrapper — the guard sees chunks before repetition
+    # filtering, capturing real usage_metadata at model-call boundaries
+    # and enforcing the mid-stream output budget.
+    return apply_graph_wrappers(compiled)
+
+
+async def built_agent(
+    temperature: float = 0.8,
+    force_rebuild: bool = False,
+) -> CompiledStateGraph:
+    """Return the compiled, wrapped agent bound to the current event loop.
+
+    The returned object is the OUTERMOST graph wrapper (``agent/wrapper/
+    registry.py``): a transparent proxy that forwards every graph attribute to
+    the compiled graph it wraps, so it is typed as ``CompiledStateGraph`` for
+    its consumers.
+
+    Thin orchestrator over the builder steps: token gate → per-loop cache
+    check → ``_build_graph``.
+    """
+    global _agent, _agent_loop
+
+    _assert_max_token()
+
+    current_loop = asyncio.get_running_loop()
+
+    # Rebuild whenever the loop changes, on first call, or when explicitly
+    # requested (force_rebuild). Each rebuild constructs a fresh main_llm ->
+    # httpx client bound to the CURRENT loop.
+    #
+    # Why force_rebuild: the WS server asks for a fresh transport pool every
+    # turn — the same stale pooled connection as above, reached one turn later
+    # rather than on a foreign loop. No other state lives in the graph object
+    # (the checkpointer persists sessions independently), so a rebuild is safe
+    # and cheap next to the LLM call it precedes.
+    # The lock covers the check-and-build so two concurrent callers cannot both
+    # build (and orphan one graph each); it is loop-safe because callers may sit
+    # on different loops.
+    async with _agent_lock:
+        if _agent is not None and _agent_loop is current_loop and not force_rebuild:
+            return _agent
+        reason = (
+            "first-call"
+            if _agent is None
+            else ("loop-change" if _agent_loop is not current_loop else "force_rebuild")
+        )
+        logger.info(
+            "built_agent: rebuilding graph (reason={}, loop={:#x})",
+            reason,
+            id(current_loop),
+        )
+        previous = _agent
+        _agent = await _build_graph(
+            temperature=temperature,
+            main_llm_context_window=main_llm_max_tokens,
+            compression_trigger_ratio=COMPRESSION_TRIGGER_RATIO,
+        )
+        _agent_loop = current_loop
+        logger.debug("built_agent: graph rebuilt and cached")
+
+    # A replaced graph is closed as soon as nobody is using it: `release_agent`
+    # of its last holder does the closing when this call leaves it held.
+    if previous is not None and _agent_holder_count(previous) == 0:
+        close_agent_graph(previous)
+
+    return _agent
