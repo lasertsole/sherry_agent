@@ -899,6 +899,12 @@ def get_messages_by_lastest_n_turns(
     )
 
 
+def get_latest_user_message(session_id: str) -> dict | None:
+    """The session's latest human-authored message row, or None."""
+    row = _message_repository.latest_user_message(session_id)
+    return _decode_json_columns(row) if row is not None else None
+
+
 def session_has_messages(session_id: str) -> bool:
     """Whether the session has any persisted message row (cheap existence probe).
 

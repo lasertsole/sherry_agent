@@ -43,21 +43,15 @@ def read_current_user_task(session_id: str) -> str:
     if not sid:
         return ""
     try:
-        from context_engine.store.core import get_messages_by_lastest_n_turns
+        from context_engine.store.core import get_latest_user_message
 
-        rows = get_messages_by_lastest_n_turns(sid, last_n=1, only_eligible=True)
+        row = get_latest_user_message(sid)
     except Exception:  # noqa: BLE001 - requirement propagation is best effort
         return ""
-    for row in rows or []:
-        if not isinstance(row, dict) or row.get("role") != "human":
-            continue
-        origin = row.get("origin")
-        if origin not in (None, "user"):
-            continue
-        text = _content_text(row.get("content"))
-        if text:
-            return text[:SOURCE_TASK_MAX_CHARS]
-    return ""
+    if not isinstance(row, dict):
+        return ""
+    text = _content_text(row.get("content"))
+    return text[:SOURCE_TASK_MAX_CHARS] if text else ""
 
 
 def source_task_core(source_task: str) -> str:

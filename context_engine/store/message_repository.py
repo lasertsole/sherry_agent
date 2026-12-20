@@ -52,6 +52,21 @@ class MessageRepository:
         )
         return int(row[0]) if row and row[0] is not None else 0
 
+    def latest_user_message(self, session_id: str) -> dict | None:
+        """Latest real human user message row (excludes internal carrier origins)."""
+        row = (
+            self._db_provider()
+            .execute(
+                "SELECT * FROM messages WHERE session_id = ? AND role = 'human' "
+                "AND (origin IS NULL OR origin = 'user') "
+                "AND compacted = 0 AND context_eligible = 1 "
+                "ORDER BY turn_num DESC, id DESC LIMIT 1",
+                (session_id,),
+            )
+            .fetchone()
+        )
+        return dict(row) if row is not None else None
+
     def fetch_turn_range(
         self,
         session_id: str,

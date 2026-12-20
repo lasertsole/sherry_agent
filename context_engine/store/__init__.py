@@ -6,6 +6,7 @@ from .core import (
     mark_message_ids_persisted as mark_message_ids_persisted,
     is_message_persisted as is_message_persisted,
     get_messages_by_lastest_n_turns as get_messages_by_lastest_n_turns,
+    get_latest_user_message as get_latest_user_message,
     get_turns_by_turn_num_scope as get_turns_by_turn_num_scope,
     get_history_by_turn_page as get_history_by_turn_page,
     get_session_ids as get_session_ids,

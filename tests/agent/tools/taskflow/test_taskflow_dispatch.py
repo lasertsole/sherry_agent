@@ -441,14 +441,17 @@ async def test_real_dispatch_carries_the_flow_source_task_and_clauses(
     assert "Multi-key conflicts raise ExtraFieldsLoadError" in task
 
 
-def test_read_current_user_task_skips_internal_human_rows(monkeypatch):
+def test_read_current_user_task_uses_latest_user_message(monkeypatch):
     from agent.tools.taskflow.tools import _source_task
     from context_engine.store import core as store_core
 
-    rows = [
-        {"role": "human", "origin": "todo_continuation", "content": "internal plan nudge"},
-        {"role": "ai", "origin": None, "content": "ok"},
-        {"role": "human", "origin": "user", "content": "Real user task with alias_style"},
-    ]
-    monkeypatch.setattr(store_core, "get_messages_by_lastest_n_turns", lambda *a, **k: rows)
+    monkeypatch.setattr(
+        store_core,
+        "get_latest_user_message",
+        lambda _sid: {
+            "role": "human",
+            "origin": "user",
+            "content": [{"type": "text", "text": "Real user task with alias_style"}],
+        },
+    )
     assert _source_task.read_current_user_task("sess-1") == "Real user task with alias_style"
