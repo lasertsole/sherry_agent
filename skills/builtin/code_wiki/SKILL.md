@@ -94,6 +94,12 @@ pages that are no longer in the fresh export. `--incremental` keeps module
 pages whose `sources` do not intersect the `git diff` from the previous
 `source_sha`; README, diagrams, schema and state are always regenerated.
 
+Module pages separate the exported symbol list from the analysis graph: the
+list stays capped for size, while Overview, Typical Flow and Design Notes use a
+larger full-index view. Hubs, call chains and module boundaries therefore come
+from the whole scoped index, and the page says so explicitly when that view is
+in use. Coverage metrics and export size are unchanged.
+
 `export_wiki_from_index` never overwrites the existing path-management helpers
 (`init_repo_wiki` / `get_repo_wiki_path` / ...); it is an independent entry point.
 `diagrams/sequences.md` is intentionally a note: runtime call flow is not

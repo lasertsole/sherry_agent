@@ -252,6 +252,11 @@ _EDGE_SPECS = (
     ("inherit_edges", "child_id", "parent_id", "inherits"),
     ("mixin_edges", "host_id", "mixin_id", "mixes_in"),
 )
+#: The exported symbol list is capped for size, but module prose should still
+#: understand the whole index. This separate, larger view is used only for
+#: Overview / Typical Flow / Design Notes and never changes coverage metrics.
+_NARRATIVE_SYMBOL_CAP = 2000
+_NARRATIVE_EDGE_CAP = 20000
 
 
 def _slug(text: str, fallback: str = "module") -> str:
@@ -397,14 +402,29 @@ def _load_index(db_path: Path) -> dict | None:
             ]
         if not symbols:
             return None
+        if symbols_capped:
+            narrative_symbols = _sample_symbols(
+                conn, min(_NARRATIVE_SYMBOL_CAP, total_symbols), where
+            )
+        else:
+            narrative_symbols = symbols
+        narrative_ids = {int(symbol["id"]) for symbol in narrative_symbols}
         edges: list[tuple[int, int, str]] = []
+        narrative_edges: list[tuple[int, int, str]] = []
         for table, src, dst, label in _EDGE_SPECS:
             if table not in tables:
                 continue
             for row in conn.execute(
                 f"SELECT {src} AS s, {dst} AS d FROM {table} WHERE {dst} IS NOT NULL"  # noqa: S608
             ):
-                edges.append((int(row["s"]), int(row["d"]), label))
+                source_id, target_id = int(row["s"]), int(row["d"])
+                edges.append((source_id, target_id, label))
+                if (
+                    source_id in narrative_ids
+                    and target_id in narrative_ids
+                    and len(narrative_edges) < _NARRATIVE_EDGE_CAP
+                ):
+                    narrative_edges.append((source_id, target_id, label))
         inherits: list[tuple[str, str]] = []
         if "inherit_edges" in tables:
             inherits = [
@@ -428,6 +448,8 @@ def _load_index(db_path: Path) -> dict | None:
         return {
             "symbols": symbols,
             "edges": edges,
+            "narrative_symbols": narrative_symbols,
+            "narrative_edges": narrative_edges,
             "inherits": inherits,
             "mixins": mixins,
             "total_symbols": total_symbols,
@@ -930,9 +952,9 @@ def _module_kind_summary(members, by_id) -> str:
     return ", ".join(parts) if parts else "no indexed symbols"
 
 
-def _module_call_chains(members, edges, by_id, degree) -> list[str]:
+def _module_call_chains(members, edges, by_id, degree, *, allowed_nodes=None) -> list[str]:
     """Follow recorded intra-module call edges into short, readable paths."""
-    member_set = set(members)
+    member_set = set(members) if allowed_nodes is None else set(allowed_nodes)
     adjacency: dict[int, list[int]] = {}
     for src, dst, label in edges:
         if label == "calls" and src in member_set and dst in member_set and src != dst:
@@ -971,6 +993,12 @@ def _build_module_page(
     sibling,
     link_style: LinkStyle = "markdown",
     chapter_mode: bool = False,
+    *,
+    narrative_edges: list[tuple[int, int, str]] | None = None,
+    narrative_by_id: dict[int, dict] | None = None,
+    narrative_module_of: dict[int, str] | None = None,
+    narrative_degree: Counter[int] | None = None,
+    narrative_from_full_index: bool = False,
 ) -> str:
     files = sorted({by_id[n]["file_path"] for n in members})
     classes = sorted({by_id[n]["name"] for n in members if by_id[n]["kind"] == "class"})
@@ -1001,28 +1029,33 @@ def _build_module_page(
             sibling,
         ),
     ]
+    graph_edges = narrative_edges or edges
+    graph_by_id = narrative_by_id or by_id
+    graph_module_of = narrative_module_of or module_of
+    graph_degree = narrative_degree or degree
+    graph_members = set(graph_module_of) if narrative_module_of else set(members)
     inbound: set[str] = set()
     outbound: set[str] = set()
-    for src, dst, _label in edges:
-        ms = module_of.get(src)
-        md = module_of.get(dst)
+    for src, dst, _label in graph_edges:
+        ms = graph_module_of.get(src)
+        md = graph_module_of.get(dst)
         if ms == name and md and md != name:
             outbound.add(md)
         if md == name and ms and ms != name:
             inbound.add(ms)
     top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
     kind_summary = _module_kind_summary(members, by_id)
-    hub_nodes: list[int] = []
+    entry_hub_nodes: list[int] = []
     seen_hub_names: set[str] = set()
     for node in top:
         candidate = str(by_id[node]["name"])
         if _is_generic_symbol(candidate) or candidate in seen_hub_names:
             continue
         seen_hub_names.add(candidate)
-        hub_nodes.append(node)
-        if len(hub_nodes) == 3:
+        entry_hub_nodes.append(node)
+        if len(entry_hub_nodes) == 3:
             break
-    entry_points = ", ".join(f"`{by_id[node]['name']}`" for node in hub_nodes)
+    entry_points = ", ".join(f"`{by_id[node]['name']}`" for node in entry_hub_nodes)
     entry_sentence = (
         f"Its main entry points are {entry_points}."
         if entry_points
@@ -1056,7 +1089,13 @@ def _build_module_page(
         "## Typical Flow",
         "",
     ]
-    chains = _module_call_chains(members, edges, by_id, degree)
+    chains = _module_call_chains(
+        members,
+        graph_edges,
+        graph_by_id,
+        graph_degree,
+        allowed_nodes={node for node in graph_members if graph_module_of.get(node) == name},
+    )
     if chains:
         lines.append("Recorded intra-module call chains (highest connectivity first):")
         lines.append("")
@@ -1069,8 +1108,24 @@ def _build_module_page(
     lines.append("")
     lines += ["## Design Notes", ""]
     lines.append(f"- **Composition**: {kind_summary} in {len(files)} file(s).")
-    if hub_nodes and any(degree[node] > 0 for node in hub_nodes):
-        hubs = ", ".join(f"`{by_id[node]['name']}` (degree {degree[node]})" for node in hub_nodes)
+    hub_candidates = sorted(
+        (node for node in graph_members if graph_module_of.get(node) == name),
+        key=lambda node: (-graph_degree[node], str(graph_by_id[node]["name"])),
+    )
+    hub_nodes: list[int] = []
+    seen_hubs: set[str] = set()
+    for node in hub_candidates:
+        candidate = str(graph_by_id[node]["name"])
+        if _is_generic_symbol(candidate) or candidate in seen_hubs:
+            continue
+        seen_hubs.add(candidate)
+        hub_nodes.append(node)
+        if len(hub_nodes) == 3:
+            break
+    if hub_nodes and any(graph_degree[node] > 0 for node in hub_nodes):
+        hubs = ", ".join(
+            f"`{graph_by_id[node]['name']}` (degree {graph_degree[node]})" for node in hub_nodes
+        )
         lines.append(f"- **Hubs**: {hubs} — start reading here.")
     else:
         lines.append("- **Hubs**: no symbol has recorded edges; start from Key Symbols.")
@@ -1078,6 +1133,11 @@ def _build_module_page(
         lines.append(f"- **Consumers**: {inbound_list}.")
     if outbound:
         lines.append(f"- **Providers**: {outbound_list}.")
+    if narrative_from_full_index:
+        lines.append(
+            "- **Graph source**: flow and dependency hints use the full index, "
+            "not only the symbols listed below."
+        )
     if index_truncated:
         lines.append(
             "- **Sampling caveat**: the source index was truncated, so this module is a "
@@ -1364,6 +1424,22 @@ def export_wiki_from_index(
     date = generated_at[:10]
     scoped_names = {str(symbol["name"]) for symbol in symbols}
     module_names = [name for name, _ in modules]
+    narrative_symbols = index.get("narrative_symbols") or symbols
+    narrative_edges = index.get("narrative_edges") or []
+    narrative_by_id = {int(symbol["id"]): symbol for symbol in narrative_symbols}
+    narrative_degree: Counter[int] = Counter()
+    for src, dst, _label in narrative_edges:
+        if src in narrative_by_id and dst in narrative_by_id and src != dst:
+            if not _is_generic_symbol(str(narrative_by_id[src]["name"])):
+                narrative_degree[src] += 1
+            if not _is_generic_symbol(str(narrative_by_id[dst]["name"])):
+                narrative_degree[dst] += 1
+    narrative_module_of: dict[int, str] = {}
+    for node, symbol in narrative_by_id.items():
+        top = _top_dir(str(symbol["file_path"]))
+        mapped = top if top in module_names else _slug(top, "module")
+        narrative_module_of[node] = mapped if mapped in module_names else module_of.get(node, "")
+    narrative_from_full_index = len(narrative_symbols) > len(symbols) and bool(narrative_edges)
     old_state = _read_state(repo_name, tenant, output_root) if incremental else {}
     changed = (
         _changed_files_since(old_state, str(old_state.get("source_path") or source_path))
@@ -1464,6 +1540,11 @@ def export_wiki_from_index(
                         sibling,
                         link_style,
                         chapter_mode,
+                        narrative_edges=narrative_edges,
+                        narrative_by_id=narrative_by_id,
+                        narrative_module_of=narrative_module_of,
+                        narrative_degree=narrative_degree,
+                        narrative_from_full_index=narrative_from_full_index,
                     ),
                 )
             )

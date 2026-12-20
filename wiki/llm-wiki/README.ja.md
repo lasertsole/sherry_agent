@@ -120,7 +120,9 @@ raw 出典の provenance（`provenance_issues`）も検証しつつ、元のレ�
 （L11）。`entity_type` と引用付きの `summary` を持つ frontmatter、`_one_line()` が
 抽出フィールドから作る `## Summary` / `## Evidence` 節、出典へのバックリンク、
 「要確認」の印を持ちます。要約や根拠がない場合の代替文は決定的で、モデルを
-呼び出しません。既存ページは上書きしません。`detect_contradictions()` は `topic` frontmatter（なければディレクトリ）
+呼び出しません。既存ページは上書きしません。`enrich_entity_pages()`（CLI
+`enrich --max-pages N`）は自動生成ページだけを auxiliary LLM で拡張し、
+手動編集ページはスキップし、モデル失敗時は fail-open です。`detect_contradictions()` は `topic` frontmatter（なければディレクトリ）
 でページを grouping し、auxiliary LLM に直接矛盾だけを判定させ、対称的な
 `contradictions` / `contradiction_notes` frontmatter を冪等に書き込みます。
 `dry_run=True` はレポートのみです。

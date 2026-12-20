@@ -115,7 +115,8 @@ tag taxonomy、crossref（`crossref_issues`）与 raw 源 provenance
 frontmatter 带 `entity_type` 与引用形式的 `summary`，`_one_line()` 从抽取字段
 生成 `## Summary` 和 `## Evidence` 段落，另有来源反向链接与显式的「待核实」
 标记。抽取结果没有摘要或证据时，回退文本是确定性的，不调用模型；已有页面
-不会被覆盖。
+不会被覆盖。`enrich_entity_pages()`（CLI `enrich --max-pages N`）只对自动生成
+的页面调用 auxiliary LLM 扩写，跳过手改页面，模型失败时 fail-open。
 `detect_contradictions()` 按 `topic` frontmatter（回退到目录）分组页面，
 调用 auxiliary LLM 找出直接冲突，对称写入 `contradictions` /
 `contradiction_notes` frontmatter，并且幂等；`dry_run=True` 只生成报告。

@@ -200,6 +200,14 @@ CLI equivalents: `python -m skills.builtin.llm_wiki contradictions detect
 internal links to exported page names. Repository mode emits a `README.md`
 that `scripts/sync_wiki.py::discover_chapters` can publish as a chapter.
 
+Auto-generated entity pages can be expanded on demand with
+`enrich_entity_pages()` (also `enrich --max-pages N`). It reads the source
+documents already linked from each stub, asks the skill's auxiliary LLM for a
+grounded summary and a verbatim evidence quote, and only rewrites pages still
+carrying the auto-generated marker. Model failure is fail-open: the page stays
+untouched and the run reports `failed`. This is opt-in; ingestion and the
+no-model eval suites never call it.
+
 ## Architecture: Three Layers
 
 ```

@@ -36,6 +36,9 @@ Module pages now include `## Overview`, `## Typical Flow` and `## Design Notes`.
 kinds, module in/out edges and recorded call edges. `export_wiki_from_index()`
 stays deterministic: when no intra-module call edge exists, the page says so
 instead of inventing a flow, and `index_truncated` adds a sampling caveat.
+Hubs and call chains use a separate full-index view (`_NARRATIVE_SYMBOL_CAP`),
+so they are not limited by the capped export list; the page labels this with
+`Graph source`.
 
 ## Link styles and chapter mode
 

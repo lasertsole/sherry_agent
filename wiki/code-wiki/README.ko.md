@@ -36,7 +36,9 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 엣지, 기록된 호출 엣지로부터 이를 결정론적으로 생성합니다.
 `export_wiki_from_index()`는 결정론성을 유지합니다: 모듈 내부 호출 엣지가 없으면
 흐름을 만들어내지 않고 그 사실을 명시하며, `index_truncated`는 샘플링 주의를
-추가합니다.
+추가합니다. 허브와 호출 경로는 별도의 전체 인덱스 뷰
+(`_NARRATIVE_SYMBOL_CAP`)를 사용하므로 내보내기 심볼 상한에 제한되지 않으며,
+페이지에 `Graph source`로 그 출처를 명시합니다.
 
 ## Link styles and chapter mode
 

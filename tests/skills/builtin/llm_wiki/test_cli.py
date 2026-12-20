@@ -78,6 +78,19 @@ def test_cli_search_filters(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> Non
     assert "a.md" in capsys.readouterr().out
 
 
+def test_cli_enrich(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    captured: dict = {}
+
+    def fake_enrich(**kwargs):
+        captured.update(kwargs)
+        return {"enriched": ["entities/Apple.md"]}
+
+    monkeypatch.setattr(cli, "enrich_entity_pages", fake_enrich)
+    assert cli.main(["enrich", "--max-pages", "3"]) == 0
+    assert captured == {"tenant": None, "max_pages": 3}
+    assert "entities/Apple.md" in capsys.readouterr().out
+
+
 def test_cli_strict_lint_exits_one(cli, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
     monkeypatch.setattr(
         cli,

@@ -34,7 +34,9 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 `_module_kind_summary()` 与 `_module_call_chains()` 根据符号类别、模块出入边和
 已记录调用边确定性生成这些内容。`export_wiki_from_index()` 保持确定性：
 模块内没有调用边时页面会明确说明，而不是编造调用链；
-`index_truncated` 会附加采样说明。
+`index_truncated` 会附加采样说明。hub 和调用链使用独立的全索引视图
+（`_NARRATIVE_SYMBOL_CAP`），不再受导出符号上限限制；页面用 `Graph source`
+明确标注这一来源。
 
 ## Link styles and chapter mode
 

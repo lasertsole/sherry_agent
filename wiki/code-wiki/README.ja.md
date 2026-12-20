@@ -36,7 +36,9 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
 モジュールの出入辺、記録済みの呼び出し辺からこれらを決定的に生成します。
 `export_wiki_from_index()` は決定的なままです：モジュール内に呼び出し辺が
 なければ呼び出し経路をでっち上げずにその旨を明記し、`index_truncated` は
-サンプリング上の注意を追加します。
+サンプリング上の注意を追加します。ハブと呼び出し経路は別の全インデックス
+ビュー（`_NARRATIVE_SYMBOL_CAP`）を使うため、出力シンボル上限に制限されず、
+ページに `Graph source` として出典を明記します。
 
 ## Link styles and chapter mode
 

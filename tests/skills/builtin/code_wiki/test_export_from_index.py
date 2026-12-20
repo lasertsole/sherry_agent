@@ -118,6 +118,38 @@ def test_module_pages_explain_overview_flow_and_design(
     assert "→" in module_text or "No intra-module call edge" in module_text
 
 
+def test_module_flow_uses_full_index_when_export_is_capped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    repo = tmp_path / "chainrepo"
+    files = {
+        "chain/a.py": "def a():\n    return 1\n",
+        "chain/b.py": "from chain.a import a\n\ndef b():\n    return a()\n",
+        "chain/c.py": "from chain.b import b\n\ndef c():\n    return b()\n",
+        "chain/d.py": "from chain.c import c\n\ndef d():\n    return c()\n",
+    }
+    for rel, content in files.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+    db = tmp_path / "chain.db"
+    assert CodeIndexer(str(db), CODE_INTEL).index_directory(repo).errors == []
+
+    monkeypatch.setitem(core.SKILLS_TOOLING, "code_wiki_export_max_symbols", 2)
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: tmp_path / "wiki")
+
+    result = core.export_wiki_from_index("demo", str(db))
+
+    assert result["symbols"] == 2
+    module_text = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in (tmp_path / "wiki" / "demo" / "modules").glob("*.md")
+    )
+    assert "Graph source" in module_text
+    assert "→" in module_text
+    assert "degree " in module_text
+
+
 def test_export_falls_back_when_the_index_is_missing(tmp_path: Path):
     result = core.export_wiki_from_index("demo", str(tmp_path / "absent.db"))
     assert result == {

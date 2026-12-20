@@ -12,6 +12,7 @@ from skills.builtin.llm_wiki.scripts import (
     build_wiki_graph,
     communities,
     detect_contradictions,
+    enrich_entity_pages,
     explain,
     export_wiki,
     god_nodes,
@@ -116,6 +117,10 @@ def build_parser() -> argparse.ArgumentParser:
     contradiction_detect.add_argument("--dry-run", action="store_true")
     _add_tenant(contradiction_detect)
 
+    enrich = subparsers.add_parser("enrich", help="expand auto-generated entity pages")
+    enrich.add_argument("--max-pages", type=int, default=20)
+    _add_tenant(enrich)
+
     export = subparsers.add_parser("export", help="export the wiki")
     export.add_argument("--target", type=Path, default=None)
     export.add_argument("--mode", choices=EXPORT_MODES, default="github")
@@ -208,6 +213,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         _print_json(rotate_log(tenant=args.tenant))
     elif command == "contradictions":
         _print_json(detect_contradictions(tenant=args.tenant, dry_run=args.dry_run))
+    elif command == "enrich":
+        _print_json(enrich_entity_pages(tenant=args.tenant, max_pages=args.max_pages))
     elif command == "export":
         _print_json(
             export_wiki(

@@ -127,7 +127,9 @@ Binary ingest now creates idempotent `entities/` pages from
 from extracted fields, a source backlink and a visible "verify me" marker.
 When the extraction has no summary or evidence, the fallback text is
 deterministic and no model is called; existing pages are never overwritten.
-`detect_contradictions()`
+`enrich_entity_pages()` (CLI `enrich --max-pages N`) expands only auto-generated
+pages through the auxiliary LLM; manual edits are skipped and model failure is
+fail-open. `detect_contradictions()`
 groups pages by `topic` frontmatter (falling back to directory), asks the
 auxiliary LLM for direct conflicts, writes symmetric `contradictions` /
 `contradiction_notes` frontmatter and is idempotent; `dry_run=True` only reports.

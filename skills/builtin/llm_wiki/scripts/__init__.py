@@ -33,6 +33,7 @@ _maintenance = _load_module("wiki_maintenance", "maintenance.py")
 _entities = _load_module("wiki_entities", "entities.py")
 _contradictions = _load_module("wiki_contradictions", "contradictions.py")
 _export = _load_module("wiki_export", "export.py")
+_enrich = _load_module("wiki_enrich", "enrich.py")
 
 # Export contents from core
 get_wiki_path = _core.get_wiki_path
@@ -65,6 +66,7 @@ save_search_result = _ingest.save_search_result
 
 # Export contents from L11/L15/L16 helpers
 ensure_entity_stubs = _entities.ensure_entity_stubs
+enrich_entity_pages = _enrich.enrich_entity_pages
 detect_contradictions = _contradictions.detect_contradictions
 export_wiki = _export.export_wiki
 
@@ -100,6 +102,7 @@ __all__ = [
     "save_binary_source",
     "save_search_result",
     "ensure_entity_stubs",
+    "enrich_entity_pages",
     "detect_contradictions",
     "export_wiki",
     "build_wiki_graph",
