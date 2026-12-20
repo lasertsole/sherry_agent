@@ -187,3 +187,9 @@ class TestSharedStaticPrefix:
         assert "## Output Format" in first_prefix
         assert "## Session Context" not in first_prefix
         assert "Task A" not in first_prefix
+
+
+def test_new_tests_use_unique_agent_prefix_guidance():
+    prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X")
+    assert "TestAgent_" in prompt
+    assert "cannot collide" in prompt

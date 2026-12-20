@@ -206,6 +206,11 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     rules.append(
         "If your output may be large, summarize the key points. Your full output may be truncated to fit delivery limits."
     )
+    rules.append(
+        "When adding tests to a repository, use unique task/agent-specific test and helper names "
+        "(for example prefix `TestAgent_` / `agent_`) so they cannot collide with existing or "
+        "downstream test suites."
+    )
     if can_spawn:
         rules.append(
             "When spawning child subagents, keep their tasks brief and focused. Track their session keys.\n"

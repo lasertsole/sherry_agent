@@ -62,6 +62,9 @@ type, API, or behavior to only the concrete examples listed in the request \
 When a step extends an existing parser/grammar/AST/schema, instruct the \
 worker to reuse the repository's existing construct or helper for that \
 syntax instead of inventing a narrower token, field, or format.
+* If a step adds tests, tell the worker to prefix new test functions and helpers \
+with a unique task/agent-specific prefix (for example `TestAgent_` / `agent_`) so \
+they cannot collide with existing or downstream test suites.
 * Add ``judge_criteria`` when a step's result can be checked objectively; add \
 ``response_schema`` when the step must return structured JSON.
 * Add ``skills`` when an existing skill's SKILL.md should be handed to the \

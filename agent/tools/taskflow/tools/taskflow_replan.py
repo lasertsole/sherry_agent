@@ -68,6 +68,9 @@ Never reference an in-flight (dispatched) step.
 * Keep the non-done list SHORT — only the steps actually needed to finish.
 * Preserve the original request's generality: do not narrow a general syntax, \
 type, API, or behavior to only the listed examples, and tell the worker to reuse existing repository grammar/AST/type constructs instead of inventing a narrower one.
+* When adding tests, tell the worker to use unique task/agent-specific test and \
+helper names (e.g. `TestAgent_` / `agent_`) so they cannot collide with \
+existing or downstream suites.
 * No prose, no markdown fence: the JSON array only.
 """
 
