@@ -1,12 +1,14 @@
-"""L11: deterministic entity stubs generated from extracted entities.
+"""L11: deterministic entity pages generated from extracted entities.
 
-The stubs are intentionally minimal: they give every extracted entity a real
-page, a source backlink and a visible "fill me in" marker. Existing pages are
+Every extracted entity gets a real page with a deterministic summary, an
+evidence paragraph and a source backlink. The text is derived only from the
+extracted fields and the source name; no model is called. Existing pages are
 never rewritten, so manual edits survive re-ingestion.
 """
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import importlib.util
@@ -30,6 +32,14 @@ def _safe_slug(name: str) -> str:
     """Turn an entity label into a stable filename stem."""
     slug = _SAFE_SLUG_RE.sub("-", name).strip("-")
     return slug or "entity"
+
+
+def _one_line(value: object, *, limit: int = 320) -> str:
+    """Collapse extracted text into one safe Markdown/YAML line."""
+    text = " ".join(str(value or "").split())
+    if len(text) > limit:
+        return text[: limit - 1].rstrip() + "…"
+    return text
 
 
 def _frontmatter(fields: dict) -> str:
@@ -69,20 +79,40 @@ def ensure_entity_stubs(
         if slug.lower() in existing:
             continue
         existing.add(slug.lower())
+        entity_type = _one_line(entity.get("type"), limit=60) or "unknown"
+        explicit_summary = _one_line(entity.get("summary"))
+        evidence = _one_line(entity.get("evidence"))
+        summary = explicit_summary or (
+            f"{name} is an extracted {entity_type} entity. Generated from "
+            f"[[{source_stem}]]; verify the description against that source."
+        )
+        evidence_text = (
+            f"> {evidence}"
+            if evidence
+            else (
+                "No explicit evidence was recorded during extraction. "
+                f"See [[{source_stem}]] for the source passage."
+            )
+        )
         fields = {
             "title": name,
             "created": today,
             "updated": today,
             "type": "entity",
-            "entity_type": str(entity.get("type") or "unknown"),
+            "entity_type": entity_type,
+            "summary": json.dumps(summary, ensure_ascii=False),
             "tags": ["entity"],
             "confidence": "EXTRACTED",
             "sources": [source] if source else [],
         }
         body = (
             f"# {name}\n\n"
-            "> [!note] Stub generated from extracted entities. "
+            "> [!note] Auto-generated from extracted entities. "
             "Verify the facts and expand this page manually.\n\n"
+            "## Summary\n\n"
+            f"{summary}\n\n"
+            "## Evidence\n\n"
+            f"{evidence_text}\n\n"
             "## Backlinks\n\n"
             f"- [[{source_stem}]] — source\n"
             "- [[SCHEMA]] — wiki schema\n"

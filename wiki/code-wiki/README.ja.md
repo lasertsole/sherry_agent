@@ -29,6 +29,15 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
   --link-style markdown --chapter-mode --clean --incremental
 ```
 
+## Module page readability
+
+モジュールページには `## Overview`、`## Typical Flow`、`## Design Notes` が
+含まれます。`_module_kind_summary()` と `_module_call_chains()` がシンボル種別、
+モジュールの出入辺、記録済みの呼び出し辺からこれらを決定的に生成します。
+`export_wiki_from_index()` は決定的なままです：モジュール内に呼び出し辺が
+なければ呼び出し経路をでっち上げずにその旨を明記し、`index_truncated` は
+サンプリング上の注意を追加します。
+
 ## Link styles and chapter mode
 
 既定の `markdown` スタイルは相対リンクを出力し、`wikilink` は旧式の

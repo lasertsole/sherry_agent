@@ -920,6 +920,44 @@ def _build_architecture(
     return fm + "\n".join(lines) + "\n"
 
 
+def _module_kind_summary(members, by_id) -> str:
+    """Deterministic composition sentence; no model, no source text required."""
+    counts: Counter[str] = Counter(str(by_id[n].get("kind") or "symbol") for n in members)
+    parts = [
+        f"{count} {kind}{'s' if count != 1 else ''}"
+        for kind, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    ]
+    return ", ".join(parts) if parts else "no indexed symbols"
+
+
+def _module_call_chains(members, edges, by_id, degree) -> list[str]:
+    """Follow recorded intra-module call edges into short, readable paths."""
+    member_set = set(members)
+    adjacency: dict[int, list[int]] = {}
+    for src, dst, label in edges:
+        if label == "calls" and src in member_set and dst in member_set and src != dst:
+            adjacency.setdefault(src, []).append(dst)
+    if not adjacency:
+        return []
+    chains: list[str] = []
+    roots = sorted(adjacency, key=lambda n: (-degree[n], str(by_id[n]["name"])))[:2]
+    for root in roots:
+        chain = [root]
+        seen = {root}
+        while len(chain) < 4:
+            candidates = [node for node in adjacency.get(chain[-1], []) if node not in seen]
+            if not candidates:
+                break
+            next_node = sorted(
+                candidates, key=lambda node: (-degree[node], str(by_id[node]["name"]))
+            )[0]
+            seen.add(next_node)
+            chain.append(next_node)
+        if len(chain) >= 2:
+            chains.append(" → ".join(f"`{by_id[node]['name']}`" for node in chain))
+    return list(dict.fromkeys(chains))
+
+
 def _build_module_page(
     name,
     members,
@@ -963,6 +1001,37 @@ def _build_module_page(
             sibling,
         ),
     ]
+    inbound: set[str] = set()
+    outbound: set[str] = set()
+    for src, dst, _label in edges:
+        ms = module_of.get(src)
+        md = module_of.get(dst)
+        if ms == name and md and md != name:
+            outbound.add(md)
+        if md == name and ms and ms != name:
+            inbound.add(ms)
+    top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
+    kind_summary = _module_kind_summary(members, by_id)
+    entry_nodes = [node for node in top if not _is_generic_symbol(str(by_id[node]["name"]))][:3]
+    entry_points = ", ".join(f"`{by_id[node]['name']}`" for node in entry_nodes)
+    entry_sentence = (
+        f"Its main entry points are {entry_points}."
+        if entry_points
+        else "No dominant entry point was recorded in this index."
+    )
+    outbound_list = ", ".join(f"`{item}`" for item in sorted(outbound))
+    inbound_list = ", ".join(f"`{item}`" for item in sorted(inbound))
+    if outbound and inbound:
+        boundary = f"It depends on {outbound_list} and is consumed by {inbound_list}."
+    elif outbound:
+        boundary = f"It depends on {outbound_list}; no inbound module edge was recorded."
+    elif inbound:
+        boundary = f"It is consumed by {inbound_list}; no outbound module edge was recorded."
+    else:
+        boundary = (
+            "No module-level dependency edge was recorded; it appears self-contained in this index."
+        )
+
     lines = [
         f"# Module: {name}",
         "",
@@ -970,8 +1039,44 @@ def _build_module_page(
         "",
         f"**{len(members)} symbol(s)** across **{len(files)} file(s)**.",
         "",
+        "## Overview",
+        "",
+        f"The `{name}` module groups {kind_summary} across {len(files)} file(s). "
+        f"{entry_sentence} {boundary}",
+        "",
+        "## Typical Flow",
+        "",
     ]
-    top = sorted(members, key=lambda n: (-degree[n], by_id[n]["name"]))[:10]
+    chains = _module_call_chains(members, edges, by_id, degree)
+    if chains:
+        lines.append("Recorded intra-module call chains (highest connectivity first):")
+        lines.append("")
+        lines += [f"- {chain}" for chain in chains]
+    else:
+        lines.append(
+            "No intra-module call edge was recorded; start from Key Symbols and follow "
+            "Dependencies to trace the flow."
+        )
+    lines.append("")
+    lines += ["## Design Notes", ""]
+    lines.append(f"- **Composition**: {kind_summary} in {len(files)} file(s).")
+    hubs = ", ".join(
+        f"`{by_id[node]['name']}` (degree {degree[node]})"
+        for node in top[:3]
+        if not _is_generic_symbol(str(by_id[node]["name"]))
+    )
+    if hubs:
+        lines.append(f"- **Hubs**: {hubs} — start reading here.")
+    if inbound:
+        lines.append(f"- **Consumers**: {inbound_list}.")
+    if outbound:
+        lines.append(f"- **Providers**: {outbound_list}.")
+    if index_truncated:
+        lines.append(
+            "- **Sampling caveat**: the source index was truncated, so this module is a "
+            "sampled view, not a complete inventory."
+        )
+    lines.append("")
     if top:
         lines += [
             "## Key Symbols",
@@ -1000,15 +1105,6 @@ def _build_module_page(
         if len(file_groups[subdir]) > 10:
             lines.append(f"- ... and {len(file_groups[subdir]) - 10} more")
         lines.append("")
-    inbound: set[str] = set()
-    outbound: set[str] = set()
-    for src, dst, _label in edges:
-        ms = module_of.get(src)
-        md = module_of.get(dst)
-        if ms == name and md and md != name:
-            outbound.add(md)
-        if md == name and ms and ms != name:
-            inbound.add(ms)
     if inbound or outbound:
         lines += ["## Dependencies", ""]
         if outbound:

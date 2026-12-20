@@ -121,9 +121,13 @@ resolves to `APP_HOME/wikis/llm-wiki-<wiki>/` (or `<override>/llm-wiki-<wiki>/`)
 keeping pages, graph DB and logs isolated; the default root is unchanged.
 Programmatic callers can use `set_wiki_namespace()` / `reset_wiki_namespace()`.
 
-Binary ingest now creates idempotent `entities/` stubs from
-`extracted_entities` (L11): frontmatter, a source backlink and a visible
-"verify me" marker. Existing pages are never overwritten. `detect_contradictions()`
+Binary ingest now creates idempotent `entities/` pages from
+`extracted_entities` (L11): frontmatter with `entity_type` and a quoted
+`summary`, `## Summary` and `## Evidence` sections built by `_one_line()`
+from extracted fields, a source backlink and a visible "verify me" marker.
+When the extraction has no summary or evidence, the fallback text is
+deterministic and no model is called; existing pages are never overwritten.
+`detect_contradictions()`
 groups pages by `topic` frontmatter (falling back to directory), asks the
 auxiliary LLM for direct conflicts, writes symmetric `contradictions` /
 `contradiction_notes` frontmatter and is idempotent; `dry_run=True` only reports.

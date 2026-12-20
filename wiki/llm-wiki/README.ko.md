@@ -114,9 +114,11 @@ Mermaid 구문은 `scripts/checks/check_mermaid.py`가 `mermaid.parse()`로 따�
 페이지·그래프 DB·로그가 격리되며 기본 루트는 그대로입니다. 프로그램에서는
 `set_wiki_namespace()` / `reset_wiki_namespace()`를 사용할 수 있습니다.
 
-바이너리 ingest는 `extracted_entities`에서 멱등한 `entities/` stub을 생성합니다
-(L11). frontmatter, 출처 역링크, "확인 필요" 표시가 포함되며 기존 페이지는
-덮어쓰지 않습니다. `detect_contradictions()`는 `topic` frontmatter(없으면 디렉터리)
+바이너리 ingest는 `extracted_entities`에서 멱등한 `entities/` 페이지를 생성합니다
+(L11). `entity_type`과 인용된 `summary`가 담긴 frontmatter, 추출 필드에서
+`_one_line()`이 만든 `## Summary` / `## Evidence` 절, 출처 역링크, "확인 필요"
+표시가 포함됩니다. 요약이나 근거가 없으면 대체 문구는 결정론적이며 모델을
+호출하지 않습니다. 기존 페이지는 덮어쓰지 않습니다. `detect_contradictions()`는 `topic` frontmatter(없으면 디렉터리)
 로 페이지를 묶고 auxiliary LLM에 직접적인 모순만 판정하게 한 뒤 대칭적인
 `contradictions` / `contradiction_notes` frontmatter를 멱등하게 기록합니다.
 `dry_run=True`는 보고서만 생성합니다.

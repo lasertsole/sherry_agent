@@ -98,6 +98,26 @@ def test_export_generates_the_full_document_tree(
     assert state["modules_documented"] == result["modules"]
 
 
+def test_module_pages_explain_overview_flow_and_design(
+    index_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    wiki_root = tmp_path / "wiki"
+    monkeypatch.setattr(core, "get_wiki_path", lambda _tenant=None: wiki_root)
+
+    core.export_wiki_from_index("demo", str(index_db))
+
+    module_text = "\n".join(
+        path.read_text(encoding="utf-8") for path in (wiki_root / "demo" / "modules").glob("*.md")
+    )
+    assert "## Overview" in module_text
+    assert "## Typical Flow" in module_text
+    assert "## Design Notes" in module_text
+    assert "- **Composition**:" in module_text
+    assert "entry point" in module_text or "dependency edge" in module_text
+    # Either a recorded call chain or the honest "no call edge" fallback.
+    assert "→" in module_text or "No intra-module call edge" in module_text
+
+
 def test_export_falls_back_when_the_index_is_missing(tmp_path: Path):
     result = core.export_wiki_from_index("demo", str(tmp_path / "absent.db"))
     assert result == {

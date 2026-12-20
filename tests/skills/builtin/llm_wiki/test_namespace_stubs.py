@@ -62,6 +62,10 @@ def test_entity_stubs_are_idempotent_and_link_back_to_source(tmp_path: Path) -> 
     assert "sources: [raw/articles/paper.md]" in text
     assert "[[paper]]" in text
     assert "[[SCHEMA]]" in text
+    assert "## Summary" in text
+    assert "## Evidence" in text
+    assert "Apple is an extracted org entity." in text
+    assert "summary: " in text
 
     stub.write_text("manual edit\n", encoding="utf-8")
     again = entities.ensure_entity_stubs(
@@ -69,6 +73,27 @@ def test_entity_stubs_are_idempotent_and_link_back_to_source(tmp_path: Path) -> 
     )
     assert again == []
     assert stub.read_text(encoding="utf-8") == "manual edit\n"
+
+
+def test_entity_pages_use_extracted_summary_and_evidence(tmp_path: Path) -> None:
+    created = entities.ensure_entity_stubs(
+        [
+            {
+                "name": "Nova",
+                "type": "project",
+                "summary": "Nova ships a retrieval layer.\nIt is alpha.",
+                "evidence": "README states Nova ships a retrieval layer.",
+            }
+        ],
+        wiki_root=tmp_path,
+        source="raw/articles/nova.md",
+    )
+
+    assert created == ["entities/Nova.md"]
+    text = (tmp_path / "entities" / "Nova.md").read_text(encoding="utf-8")
+    assert "Nova ships a retrieval layer. It is alpha." in text
+    assert "> README states Nova ships a retrieval layer." in text
+    assert 'summary: "Nova ships a retrieval layer. It is alpha."' in text
 
 
 def test_binary_ingest_generates_stubs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

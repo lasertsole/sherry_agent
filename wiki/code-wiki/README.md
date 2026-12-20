@@ -29,6 +29,14 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
   --link-style markdown --chapter-mode --clean --incremental
 ```
 
+## Module page readability
+
+Module pages now include `## Overview`, `## Typical Flow` and `## Design Notes`.
+`_module_kind_summary()` and `_module_call_chains()` derive them from symbol
+kinds, module in/out edges and recorded call edges. `export_wiki_from_index()`
+stays deterministic: when no intra-module call edge exists, the page says so
+instead of inventing a flow, and `index_truncated` adds a sampling caveat.
+
 ## Link styles and chapter mode
 
 The default `markdown` style emits relative links; `wikilink` preserves the

@@ -111,8 +111,11 @@ tag taxonomy、crossref（`crossref_issues`）与 raw 源 provenance
 页面、图数据库与日志彼此隔离；默认根目录不变。程序化调用可用
 `set_wiki_namespace()` / `reset_wiki_namespace()`。
 
-二进制 ingest 现在会从 `extracted_entities` 幂等生成 `entities/` stub（L11）：
-带 frontmatter、来源反向链接与显式的「待核实」标记；已有页面不会被覆盖。
+二进制 ingest 现在会从 `extracted_entities` 幂等生成 `entities/` 页面（L11）：
+frontmatter 带 `entity_type` 与引用形式的 `summary`，`_one_line()` 从抽取字段
+生成 `## Summary` 和 `## Evidence` 段落，另有来源反向链接与显式的「待核实」
+标记。抽取结果没有摘要或证据时，回退文本是确定性的，不调用模型；已有页面
+不会被覆盖。
 `detect_contradictions()` 按 `topic` frontmatter（回退到目录）分组页面，
 调用 auxiliary LLM 找出直接冲突，对称写入 `contradictions` /
 `contradiction_notes` frontmatter，并且幂等；`dry_run=True` 只生成报告。

@@ -28,6 +28,14 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
   --link-style markdown --chapter-mode --clean --incremental
 ```
 
+## Module page readability
+
+模块页现在包含 `## Overview`、`## Typical Flow` 和 `## Design Notes`。
+`_module_kind_summary()` 与 `_module_call_chains()` 根据符号类别、模块出入边和
+已记录调用边确定性生成这些内容。`export_wiki_from_index()` 保持确定性：
+模块内没有调用边时页面会明确说明，而不是编造调用链；
+`index_truncated` 会附加采样说明。
+
 ## Link styles and chapter mode
 
 默认的 `markdown` 样式输出相对链接；`wikilink` 保留旧式 `[[page]]` 形式。

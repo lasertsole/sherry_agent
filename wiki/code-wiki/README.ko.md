@@ -29,6 +29,15 @@ python -m skills.builtin.code_wiki --repo-root . --target wiki/demo \
   --link-style markdown --chapter-mode --clean --incremental
 ```
 
+## Module page readability
+
+모듈 페이지에는 `## Overview`, `## Typical Flow`, `## Design Notes`가 포함됩니다.
+`_module_kind_summary()`와 `_module_call_chains()`가 심볼 종류, 모듈 간 진출/진입
+엣지, 기록된 호출 엣지로부터 이를 결정론적으로 생성합니다.
+`export_wiki_from_index()`는 결정론성을 유지합니다: 모듈 내부 호출 엣지가 없으면
+흐름을 만들어내지 않고 그 사실을 명시하며, `index_truncated`는 샘플링 주의를
+추가합니다.
+
 ## Link styles and chapter mode
 
 기본 `markdown` 스타일은 상대 링크를 만들고, `wikilink`는 기존 `[[page]]` 형태를
