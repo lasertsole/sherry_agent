@@ -80,13 +80,22 @@ guessing a file's content from its name."""
 #: call) rather than a sequence of single-file str_replace calls.
 EDIT_TOOL_BLOCK = """## Editing Files
 
-Use `patch_file` for targeted edits. When a change touches multiple files (or
-several hunks across files), prefer ONE multi-file `patch_file` call: pass
-`patch` with a `*** Begin Patch` ... `*** End Patch` document (`*** Update File`,
-`*** Add File`, `*** Delete File`, `*** Move to`) instead of a series of
-single-file str_replace calls — it runs one atomic preflight and saves repeated
-edit turns. Use the single-file str_replace form only for a small change inside
-one file. Read a file before patching it."""
+Use `patch_file` for targeted edits. Read a file before patching it.
+
+When a change touches two or more files (or several hunks across files), use ONE
+multi-file `patch_file` call with a `patch` document instead of a series of
+single-file str_replace calls: it runs one atomic preflight and saves repeated
+edit turns. If you are about to edit 2+ files in the same turn/phase, use this
+form:
+
+```
+patch_file(patch="*** Begin Patch\n*** Update File: path/to/config.go\n@@\n-old line\n+new line\n*** Update File: path/to/linter.go\n@@\n-old line\n+new line\n*** End Patch")
+```
+
+The document supports `*** Update File`, `*** Add File`, `*** Delete File`,
+and `*** Move to`; every `*** Update File` has one or more `@@` hunks of
+context/`-`/`+` lines. Use the single-file str_replace form only for a small
+change inside one file."""
 
 SKILL_REFERENCE_BLOCK = """## Skill References
 

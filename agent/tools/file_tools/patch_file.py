@@ -86,14 +86,26 @@ def _find_closest_lines(
 
 
 class PatchFileInput(BaseModel):
-    """Two modes: str_replace (default) and a multi-file patch document.
+    """Two modes: multi-file patch document and str_replace (single file).
 
-    ``patch`` non-empty selects the multi-file mode and the three single-file
-    arguments are ignored; otherwise all three are required.
+    ``patch`` non-empty selects the multi-file mode and the single-file
+    arguments are ignored; otherwise file_path/old_string/new_string are required.
     """
 
+    patch: str | None = Field(
+        default=None,
+        description=(
+            "PREFERRED when changing 2+ files or multiple hunks across files: a "
+            "multi-file patch document starting with '*** Begin Patch' and ending with "
+            "'*** End Patch'. Example: '*** Begin Patch\n*** Update File: config.go\n@@\n"
+            "-old\n+new\n*** Update File: linter.go\n@@\n-old\n+new\n*** End Patch'. "
+            "Supports *** Add File / *** Update File / *** Delete File / *** Move to, "
+            "with '@@' hunks inside an Update. When set, file_path/old_string/new_string "
+            "are ignored."
+        ),
+    )
     file_path: str | None = Field(
-        default=None, description="Path to the file to patch (str_replace mode)"
+        default=None, description="Path to the file to patch (single-file str_replace mode)"
     )
     old_string: str | None = Field(
         default=None,
@@ -103,15 +115,6 @@ class PatchFileInput(BaseModel):
     replace_all: bool = Field(
         default=False,
         description="If True, replace all occurrences of old_string; otherwise require uniqueness",
-    )
-    patch: str | None = Field(
-        default=None,
-        description=(
-            "Multi-file patch document starting with '*** Begin Patch' and ending with "
-            "'*** End Patch'. Supports *** Add File / *** Update File / *** Delete File / "
-            "*** Move to, with '@@' hunks inside an Update. When set, file_path/old_string/"
-            "new_string are ignored."
-        ),
     )
     session_id: SessionId = ""
 
@@ -135,15 +138,16 @@ class PatchFileTool(BaseTool):
     name: str = "patch_file"
     args_schema: ArgsSchema | None = PatchFileInput
     description: str = (
-        "Patch a file by replacing old_string with new_string. "
+        "Patch a file by replacing old_string with new_string (single-file mode). "
         "Uses fuzzy matching to handle minor whitespace/indentation differences. "
         "Prefer this over write_file for targeted edits. "
-        "For multi-file changes, pass `patch` instead: a document starting with "
+        "PREFERRED for multi-file changes: pass `patch` (a document starting with "
         "'*** Begin Patch' and ending with '*** End Patch', supporting "
-        "'*** Add File', '*** Update File' (with '@@' hunks of context/+/- lines), "
-        "'*** Delete File' and '*** Move to'. The whole patch is preflight-checked "
-        "(paths, file existence, hunk matching) before any file is written; a "
-        "rejected patch changes nothing."
+        "'*** Add File', '*** Update File' with '@@' hunks of context/+/- lines, "
+        "'*** Delete File' and '*** Move to') in ONE call rather than separate "
+        "single-file patch_file calls on different files. The whole patch is "
+        "preflight-checked (paths, file existence, hunk matching) before any file "
+        "is written; a rejected patch changes nothing."
     )
     metadata: dict[str, Any] | None = {
         "scope": "both",

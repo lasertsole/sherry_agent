@@ -440,7 +440,9 @@ class TestBatchObservation:
         result = mw.wrap_model_call(_request(), lambda _req: ai)
 
         assert result is ai
-        assert seen == [("s1", ["read_file", "search_files"], 2)]
+        assert len(seen) == 1
+        assert seen[0][:3] == ("s1", ["read_file", "search_files"], 2)
+        assert [call["name"] for call in seen[0][3]] == ["read_file", "search_files"]
 
     def test_repaired_response_emits_the_post_repair_batch(self, monkeypatch):
         seen = self._capture(monkeypatch)
@@ -454,7 +456,8 @@ class TestBatchObservation:
         ai = _invalid_ai(content="", tool_calls=[sibling])
         mw.wrap_model_call(_request(), lambda _req: ai)
 
-        assert seen == [("s1", ["search_files", "terminal"], 2)]
+        assert len(seen) == 1
+        assert seen[0][:3] == ("s1", ["search_files", "terminal"], 2)
 
     def test_resend_recovery_emits_the_retry_batch_once(self, monkeypatch):
         seen = self._capture(monkeypatch)
@@ -480,7 +483,8 @@ class TestBatchObservation:
         result = mw.wrap_model_call(_request(), handler)
 
         assert result is good
-        assert seen == [("s1", ["terminal"], 1)]
+        assert len(seen) == 1
+        assert seen[0][:3] == ("s1", ["terminal"], 1)
 
     def test_plain_answer_emits_nothing(self, monkeypatch):
         seen = self._capture(monkeypatch)

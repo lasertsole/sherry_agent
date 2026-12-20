@@ -76,12 +76,29 @@ class ToolCallLedger:
             key = str(session_id or "")
             self._models[key] = self._models.get(key, 0) + 1
 
-    def record_batch(self, session_id: str, tool_names: list[str], batch_size: int) -> None:
+    def record_batch(
+        self,
+        session_id: str,
+        tool_names: list[str],
+        batch_size: int,
+        calls: list[dict[str, Any]] | None = None,
+    ) -> None:
         """Record one AIMessage's whole tool_calls batch (TOOL_BATCH_OBSERVED)."""
+        compact_calls: list[dict[str, Any]] = []
+        for call in calls or []:
+            if not isinstance(call, dict):
+                continue
+            compact_calls.append(
+                {
+                    "name": str(call.get("name") or ""),
+                    "args": _compact_args(call.get("args") or {}),
+                }
+            )
         entry = {
             "ts": time.time(),
             "tool_names": [str(name or "") for name in (tool_names or [])],
             "batch_size": max(0, int(batch_size or 0)),
+            "calls": compact_calls,
         }
         with self._lock:
             self._batches.setdefault(str(session_id or ""), []).append(entry)

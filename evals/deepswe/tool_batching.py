@@ -85,9 +85,34 @@ def _patch_analysis(calls: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _multi_file_opportunities(batches: list[dict[str, Any]]) -> int:
+    """Batches that issued 2+ single-file patch_file calls on different files."""
+    opportunities = 0
+    for batch in batches:
+        calls = batch.get("calls") or []
+        patch_calls = [
+            call
+            for call in calls
+            if isinstance(call, dict) and str(call.get("name") or "") == _PATCH_TOOL
+        ]
+        if len(patch_calls) < 2:
+            continue
+        if any(str((call.get("args") or {}).get("patch") or "").strip() for call in patch_calls):
+            continue
+        files = {
+            str((call.get("args") or {}).get("file_path") or "").strip() for call in patch_calls
+        }
+        files.discard("")
+        if len(files) >= 2:
+            opportunities += 1
+    return opportunities
+
+
 def analyze_calls(batches: list[dict[str, Any]], calls: list[dict[str, Any]]) -> dict[str, Any]:
     """Pure combination of the two metrics over pre-merged streams."""
-    return {"batching": _batch_analysis(batches), "multi_file_patch": _patch_analysis(calls)}
+    patch = _patch_analysis(calls)
+    patch["multi_file_opportunity_batches"] = _multi_file_opportunities(batches)
+    return {"batching": _batch_analysis(batches), "multi_file_patch": patch}
 
 
 def analyze_task(main_session_id: str, ledger: ToolCallLedger | None = None) -> dict[str, Any]:
@@ -128,7 +153,8 @@ def summary_line(block: dict[str, Any]) -> str:
         f"tool_batching: batches={batching.get('batches', 0)} "
         f"max={batching.get('max_batch_size', 0)} "
         f"multi_rate={batching.get('multi_tool_batch_rate') or 0:.3f} "
-        f"multi_file_patch={patch.get('multi_file_patch_calls', 0)}"
+        f"multi_file_patch={patch.get('multi_file_patch_calls', 0)}/"
+        f"{patch.get('multi_file_opportunity_batches', 0)}"
     )
 
 
@@ -157,6 +183,10 @@ def summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         "multi_tool_batch_rate": round(multi / batches, 4) if batches else None,
         "patch_file_calls": patch_calls,
         "multi_file_patch_calls": multi_file,
+        "multi_file_opportunity_batches": sum(
+            int((row.get("multi_file_patch") or {}).get("multi_file_opportunity_batches") or 0)
+            for row in available
+        ),
         "policy": (
             "batching = AIMessage.tool_calls array size at the model-response seam "
             "(TOOL_BATCH_OBSERVED wrap_model_call); multi_file_patch = "

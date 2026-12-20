@@ -151,6 +151,7 @@ class InvalidToolCallRepairMiddleware(AgentMiddleware):
                 self._session_id(request),
                 [str(call.get("name") or "") for call in tool_calls],
                 len(tool_calls),
+                tool_calls,
             )
         except Exception:  # noqa: BLE001 - observation must never break the call
             logger.debug(

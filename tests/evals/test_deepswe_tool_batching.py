@@ -183,3 +183,53 @@ def test_summary_line_reports_available_and_unavailable_states() -> None:
 
     missing = tool_batching.summary_line({"available": False, "reason": "not run"})
     assert "unavailable (not run)" in missing
+
+
+def test_multi_file_opportunity_counts_batches_with_distinct_single_file_patches() -> None:
+    batches = [
+        {
+            "batch_size": 2,
+            "tool_names": ["patch_file", "patch_file"],
+            "calls": [
+                {"name": "patch_file", "args": {"file_path": "a.go"}},
+                {"name": "patch_file", "args": {"file_path": "b.go"}},
+            ],
+        },
+        {
+            "batch_size": 2,
+            "tool_names": ["patch_file", "patch_file"],
+            "calls": [
+                {"name": "patch_file", "args": {"file_path": "a.go"}},
+                {"name": "patch_file", "args": {"file_path": "a.go"}},
+            ],
+        },
+        {
+            "batch_size": 2,
+            "tool_names": ["patch_file", "patch_file"],
+            "calls": [
+                {"name": "patch_file", "args": {"file_path": "a.go"}},
+                {"name": "patch_file", "args": {"patch": "*** Begin Patch\n*** End Patch"}},
+            ],
+        },
+    ]
+
+    result = tool_batching.analyze_calls(batches, [])
+
+    assert result["multi_file_patch"]["multi_file_opportunity_batches"] == 1
+
+
+def test_record_batch_stores_compact_calls() -> None:
+    ledger = ToolCallLedger()
+    ledger.record_batch(
+        "main",
+        ["patch_file", "patch_file"],
+        2,
+        [
+            {"name": "patch_file", "args": {"file_path": "a.go", "old_string": "x" * 900}},
+            {"name": "patch_file", "args": {"file_path": "b.go"}},
+        ],
+    )
+
+    calls = ledger.batch_snapshot("main")[0]["calls"]
+    assert [call["name"] for call in calls] == ["patch_file", "patch_file"]
+    assert len(calls[0]["args"]["old_string"]) == 500
