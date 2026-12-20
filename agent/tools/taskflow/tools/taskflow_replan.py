@@ -103,6 +103,13 @@ def _build_replan_prompt(flow: dict, reason: str, blocked_step_id: str | None) -
     state = dict(flow.get("state") or {})
     steps = list(state.get("steps") or [])
     lines: list[str] = [f"Goal: {state.get('description') or flow.get('description') or '(none)'}"]
+    if state.get("source_task"):
+        from ._source_task import source_task_core
+
+        lines.append(
+            "\nOriginal user request (authoritative — cover every requirement):\n"
+            f"{source_task_core(str(state['source_task']))}"
+        )
     done = [s for s in steps if step_status(s) == StepStatus.DONE]
     others = [s for s in steps if step_status(s) != StepStatus.DONE]
     lines.append("\nDONE steps (fixed; keep their meaning):")

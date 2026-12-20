@@ -92,6 +92,12 @@ async def taskflow_create(
         merged_initial["environment"] = environment
         initial_state = merged_initial
     state = default_state(description, initial_state, creator_session_key=creator_key)
+    if not state.get("source_task"):
+        from ._source_task import read_current_user_task
+
+        source_task = read_current_user_task(session_id)
+        if source_task:
+            state["source_task"] = source_task
     stamp_flow_checkpoint(state, session_id)
 
     # Resource ceilings live at the tool layer (the store's contract is data

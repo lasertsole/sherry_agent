@@ -54,7 +54,14 @@ def extract_acceptance_checklist(task_text: str) -> list[str]:
 
     clauses: list[str] = []
     seen: set[str] = set()
+    for explicit in extract_explicit_checklist(task_text):
+        key = explicit.lower()
+        if key not in seen:
+            seen.add(key)
+            clauses.append(explicit)
     for raw in _SENTENCE_SPLIT.split(task_text):
+        if len(clauses) >= _MAX_CLAUSES:
+            break
         sentence = raw.strip()
         if len(sentence) < 5:
             continue
@@ -65,6 +72,31 @@ def extract_acceptance_checklist(task_text: str) -> list[str]:
             continue
         seen.add(key)
         clauses.append(sentence)
+    return clauses[:_MAX_CLAUSES]
+
+
+def extract_explicit_checklist(task_text: str) -> list[str]:
+    """Numbered/bullet items under an explicit acceptance-checklist heading.
+
+    A task may already carry a clean checklist (the eval prompt and a user task
+    both do); those items are authoritative even when a line lacks a normative
+    keyword (e.g. "aliases are silently ignored under as_list"). Stops at the
+    next Markdown heading so a later numbered list is not swept in.
+    """
+    if not task_text:
+        return []
+    heading = re.search(r"(?im)^\s*(?:#{1,6}\s*)?acceptance checklist\b[^\n]*\n", task_text)
+    if heading is None:
+        return []
+    clauses: list[str] = []
+    for line in task_text[heading.end() :].splitlines():
+        if re.match(r"^\s*#{1,6}\s", line):
+            break
+        item = re.match(r"^\s*(?:\d+[.)]|[-*])\s+(.+?)\s*$", line)
+        if item:
+            value = item.group(1).strip()
+            if value:
+                clauses.append(value)
         if len(clauses) >= _MAX_CLAUSES:
             break
     return clauses

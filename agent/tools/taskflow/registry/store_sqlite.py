@@ -752,6 +752,33 @@ def get_flow_environment_sync(flow_id: str) -> dict | None:
     return None
 
 
+def get_flow_source_task_sync(flow_id: str) -> str:
+    """Read a flow's original user task by flow_id alone (no session).
+
+    Stored on the flow state at plan/create time so every step dispatch (plan
+    wave, manual dispatch, resume, retry) can carry the full requirements
+    without repeating the DB lookup in each caller. Fail-open: missing flow,
+    absent field, or read errors return an empty string.
+    """
+    if not flow_id:
+        return ""
+    try:
+        _ensure_tables_sync()
+        conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
+        try:
+            row = conn.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)).fetchone()
+        finally:
+            conn.close()
+        if row is None:
+            return ""
+        state = _row_to_flow(row).get("state")
+        if isinstance(state, dict):
+            return str(state.get("source_task") or "")
+    except Exception as e:
+        logger.warning("Failed to sync-read taskflow source task {}: {}", flow_id, e)
+    return ""
+
+
 def get_active_flows_sync(session_id: str) -> list[dict]:
     """Synchronously read one session's non-terminal flows (stdlib sqlite3).
 

@@ -400,3 +400,55 @@ async def test_terminal_flow_errors(isolated_db: Path, monkeypatch):
 
     assert "terminal" in out
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_real_dispatch_carries_the_flow_source_task_and_clauses(
+    isolated_db: Path, monkeypatch, real_child_dispatch
+):
+    from types import SimpleNamespace
+
+    source = (
+        "name_mapping gains `aliases` and `alias_style`. "
+        "Multi-key conflicts raise ExtraFieldsLoadError."
+    )
+    await store_sqlite.create_flow(
+        "flow-source",
+        {"description": "aliases", "steps": [], "results": [], "source_task": source},
+        session_id=_SESSION,
+    )
+    captured: dict = {}
+
+    async def _fake_spawn(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(status="accepted", child_session_key="agent:main:subagent:x")
+
+    monkeypatch.setattr("agent.tools.subagent.spawn_subagent_direct", _fake_spawn)
+
+    key = await real_child_dispatch(
+        task="Implement aliases helper",
+        requester_session_key="agent:main:session:sess-1",
+        flow_id="flow-source",
+        step_id="step-1",
+    )
+
+    assert key == "agent:main:subagent:x"
+    task = captured["task"]
+    assert "Implement aliases helper" in task
+    assert "## Original User Requirements (authoritative)" in task
+    assert "alias_style" in task
+    assert "ACCEPTANCE CHECKLIST" in task
+    assert "Multi-key conflicts raise ExtraFieldsLoadError" in task
+
+
+def test_read_current_user_task_skips_internal_human_rows(monkeypatch):
+    from agent.tools.taskflow.tools import _source_task
+    from context_engine.store import core as store_core
+
+    rows = [
+        {"role": "human", "origin": "todo_continuation", "content": "internal plan nudge"},
+        {"role": "ai", "origin": None, "content": "ok"},
+        {"role": "human", "origin": "user", "content": "Real user task with alias_style"},
+    ]
+    monkeypatch.setattr(store_core, "get_messages_by_lastest_n_turns", lambda *a, **k: rows)
+    assert _source_task.read_current_user_task("sess-1") == "Real user task with alias_style"

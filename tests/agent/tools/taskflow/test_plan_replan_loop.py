@@ -117,6 +117,34 @@ async def test_an_empty_planner_answer_creates_no_flow(planner, isolated_db):
 
 
 @pytest.mark.asyncio
+async def test_plan_carries_the_original_user_task_to_planner_and_flow(
+    planner, isolated_db, monkeypatch
+):
+    """A short main-agent goal must not erase the real user requirements."""
+    source = (
+        "name_mapping gains `aliases` and `alias_style`; "
+        "Multi-key conflicts raise ExtraFieldsLoadError."
+    )
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._source_task.read_current_user_task",
+        lambda _session_id: source,
+    )
+    llm = planner([{"step_id": "step-1", "task": "implement aliases", "depends_on": []}])
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="add alias support", flow_id="flow-source", session_id=_SESSION
+    )
+
+    assert "Error" not in out, out
+    planner_prompt = str(llm.prompts[-1][1]["content"])
+    assert "Original user request" in planner_prompt
+    assert "alias_style" in planner_prompt
+    flow = await store_sqlite.get_flow("flow-source", _SESSION)
+    assert flow is not None
+    assert flow["state"]["source_task"] == source
+
+
+@pytest.mark.asyncio
 async def test_planning_into_an_existing_empty_flow_names_the_way_out(planner, isolated_db):
     """A 0-step flow created by taskflow(action='create') under the same id
     used to answer every plan retry with "already planned: steps: 0"."""

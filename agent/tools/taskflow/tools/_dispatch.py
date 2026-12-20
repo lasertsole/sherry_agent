@@ -88,21 +88,37 @@ async def dispatch_child(
     # Task-level environment: prefer an explicit value, else read the owning
     # flow's environment (WorkMode stage 5). Fail-open — a read error leaves
     # the child without the block but never blocks dispatch.
-    if environment is None and flow_id:
+    source_task = ""
+    if flow_id:
         try:
             from agent.tools.taskflow.registry import store_sqlite
 
-            environment = store_sqlite.get_flow_environment_sync(flow_id)
+            if environment is None:
+                environment = store_sqlite.get_flow_environment_sync(flow_id)
+            source_task = store_sqlite.get_flow_source_task_sync(flow_id)
         except Exception:  # noqa: BLE001 - best-effort injection
-            logger.debug("taskflow environment read failed for flow {}", flow_id, exc_info=True)
+            logger.debug("taskflow flow context read failed for {}", flow_id, exc_info=True)
+
+    # Carry the original user requirements into the child task. The step task
+    # was written by the planner from the main agent's short goal and can drop
+    # named requirements; the source task's clauses are authoritative.
+    source_clauses: list[str] = []
+    if source_task:
+        from ._source_task import source_task_clauses, source_task_core
+
+        source_core = source_task_core(source_task)
+        source_clauses = source_task_clauses(source_task)
+        if source_core and task and source_core not in task:
+            task = (
+                f"{task.rstrip()}\n\n## Original User Requirements (authoritative)\n{source_core}"
+            )
 
     # Child tasks get a numbered PASS/FAIL acceptance checklist extracted from
-    # normative sentences, so the self-check is clause-by-clause instead of
-    # free-form prose. Role-independent: the former reviewer-only gate is gone
-    # with the reviewer role — every TaskFlow child can carry acceptance clauses.
-    # Fail-open: extraction errors leave the task text untouched. The eval-side
-    # wrapper checks for the ACCEPTANCE CHECKLIST label and skips its own
-    # injection when we have already added one (eval checklist stays authoritative).
+    # the original requirements and the step's own normative sentences, so the
+    # self-check is clause-by-clause instead of free-form prose. Fail-open: a
+    # bad extraction leaves the task text untouched. The eval-side wrapper
+    # checks for the ACCEPTANCE CHECKLIST label and skips its own injection when
+    # we have already added one.
     if task:
         try:
             from config.features import TASKFLOW_INFRA
@@ -115,7 +131,14 @@ async def dispatch_child(
                 )
 
                 if ACCEPTANCE_CHECKLIST_LABEL not in task:
-                    clauses = extract_acceptance_checklist(task)
+                    step_task = task.split("## Original User Requirements", 1)[0]
+                    clauses: list[str] = []
+                    seen: set[str] = set()
+                    for clause in [*source_clauses, *extract_acceptance_checklist(step_task)]:
+                        key = clause.lower()
+                        if key not in seen:
+                            seen.add(key)
+                            clauses.append(clause)
                     task = augment_task_with_checklist(task, clauses)
         except Exception:  # noqa: BLE001 - a bad extraction must not block dispatch
             logger.debug("taskflow acceptance checklist extraction failed", exc_info=True)

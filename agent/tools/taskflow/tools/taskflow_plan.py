@@ -53,6 +53,9 @@ Rules:
 create a cycle.
 * Each ``task`` is a self-contained instruction for a worker agent: what to do, \
 what to produce. Include the concrete artefact or command when it is known.
+* When an Original user request is provided, EVERY requirement it states must \
+be covered by the step tasks (named API/fields, edge cases, error behavior, \
+tests, docs). Do not silently drop a clause when writing the plan.
 * Add ``judge_criteria`` when a step's result can be checked objectively; add \
 ``response_schema`` when the step must return structured JSON.
 * Add ``skills`` when an existing skill's SKILL.md should be handed to the \
@@ -80,8 +83,15 @@ fence: the JSON array only.
 """
 
 
-def _build_prompt(goal: str, context: str | None, max_steps: int) -> str:
+def _build_prompt(
+    goal: str, context: str | None, max_steps: int, source_task: str | None = None
+) -> str:
     lines = [f"Goal: {goal}"]
+    if source_task:
+        lines.append(
+            "\nOriginal user request (authoritative — cover every requirement in the plan):\n"
+            f"{source_task}"
+        )
     if context:
         lines.append(f"\nContext:\n{context}")
     lines.append(f"\nReturn at most {max_steps} steps.")
@@ -234,6 +244,10 @@ async def taskflow_plan(
             "flows before planning a new one."
         )
 
+    from ._source_task import read_current_user_task, source_task_core
+
+    source_task = read_current_user_task(session_id)
+
     # lazy re-export resolved through models/__init__.__getattr__
     from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
@@ -242,7 +256,12 @@ async def taskflow_plan(
         response = await llm.ainvoke(
             [
                 {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": _build_prompt(goal, context, limit)},
+                {
+                    "role": "user",
+                    "content": _build_prompt(
+                        goal, context, limit, source_task=source_task_core(source_task)
+                    ),
+                },
             ]
         )
         raw = response.content if hasattr(response, "content") else str(response)
@@ -266,6 +285,8 @@ async def taskflow_plan(
     ]
 
     state = default_state(goal, None, creator_session_key=requester_session_key(session_id))
+    if source_task:
+        state["source_task"] = source_task
     state["steps"] = steps
     stamp_flow_checkpoint(state, session_id)
     try:
