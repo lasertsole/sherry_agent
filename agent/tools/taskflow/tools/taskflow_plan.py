@@ -56,6 +56,12 @@ what to produce. Include the concrete artefact or command when it is known.
 * When an Original user request is provided, EVERY requirement it states must \
 be covered by the step tasks (named API/fields, edge cases, error behavior, \
 tests, docs). Do not silently drop a clause when writing the plan.
+* Preserve the original request's generality. Never narrow a general syntax, \
+type, API, or behavior to only the concrete examples listed in the request \
+(for example, turning a general type expression into a single identifier). \
+When a step extends an existing parser/grammar/AST/schema, instruct the \
+worker to reuse the repository's existing construct or helper for that \
+syntax instead of inventing a narrower token, field, or format.
 * Add ``judge_criteria`` when a step's result can be checked objectively; add \
 ``response_schema`` when the step must return structured JSON.
 * Add ``skills`` when an existing skill's SKILL.md should be handed to the \

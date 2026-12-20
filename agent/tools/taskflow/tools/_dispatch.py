@@ -111,6 +111,10 @@ async def dispatch_child(
         if source_core and task and source_core not in task:
             task = (
                 f"{task.rstrip()}\n\n## Original User Requirements (authoritative)\n{source_core}"
+                "\n\nIf the step task narrows these requirements (for example to only the "
+                "listed examples), the original requirements above are authoritative: "
+                "preserve the general syntax/type/behavior scope and reuse existing "
+                "repository grammar/type/AST constructs rather than inventing a narrower form."
             )
 
     # Child tasks get a numbered PASS/FAIL acceptance checklist extracted from

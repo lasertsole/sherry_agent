@@ -439,6 +439,7 @@ async def test_real_dispatch_carries_the_flow_source_task_and_clauses(
     assert "alias_style" in task
     assert "ACCEPTANCE CHECKLIST" in task
     assert "Multi-key conflicts raise ExtraFieldsLoadError" in task
+    assert "If the step task narrows these requirements" in task
 
 
 def test_read_current_user_task_uses_latest_user_message(monkeypatch):

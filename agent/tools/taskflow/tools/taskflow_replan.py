@@ -66,6 +66,8 @@ still means the same thing.
 * ``depends_on`` may only reference DONE steps or steps you are defining here. \
 Never reference an in-flight (dispatched) step.
 * Keep the non-done list SHORT — only the steps actually needed to finish.
+* Preserve the original request's generality: do not narrow a general syntax, \
+type, API, or behavior to only the listed examples, and tell the worker to reuse existing repository grammar/AST/type constructs instead of inventing a narrower one.
 * No prose, no markdown fence: the JSON array only.
 """
 
