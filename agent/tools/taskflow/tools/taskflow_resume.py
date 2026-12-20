@@ -504,6 +504,10 @@ async def taskflow_resume(
     if schema is not None and declared_outcome in (None, "success", "partial"):
         if parsed_result is None:
             parsed_result, schema_error = parse_structured_output(result, schema)
+            if schema_error and schema_error.startswith("Output is not valid JSON:"):
+                # Preserve the pre-parser feedback wording ("result is not JSON")
+                # that retry prompts and older callers look for.
+                schema_error = "result is not JSON:" + schema_error.split(":", 1)[1]
         else:
             schema_ok, schema_error = validate_structured_output(
                 json.dumps(parsed_result, ensure_ascii=False, default=str), schema
