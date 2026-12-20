@@ -39,15 +39,15 @@ class TestTaskEnvironmentSection:
         # Non-string values are JSON-rendered, not repr-leaked.
         assert '["no network", "read-only"]' in prompt
 
-    def test_environment_placed_after_role_before_rules(self):
+    def test_environment_placed_in_the_dynamic_tail_after_static_rules(self):
         prompt = build_subagent_system_prompt(
             SubagentSessionRole.LEAF,
             "Do X",
             role_description="worker",
             environment={"project_dir": "/repo"},
         )
-        assert prompt.index("## Your Role") < prompt.index("## Task Environment")
-        assert prompt.index("## Task Environment") < prompt.index("## Rules")
+        assert prompt.index("## Your Role") < prompt.index("## Rules")
+        assert prompt.index("## Rules") < prompt.index("## Task Environment")
 
     def test_credential_ref_is_kept_as_reference_not_secret(self):
         prompt = build_subagent_system_prompt(

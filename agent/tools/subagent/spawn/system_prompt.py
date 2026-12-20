@@ -110,7 +110,12 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     requester_session_key = ctx.requester_session_key
     can_spawn = ctx.can_spawn
 
+    # Split into a byte-stable static prefix and a dynamic tail. Sibling
+    # children of the same role share the entire static prefix (including tool
+    # schemas) in the provider's prompt cache; per-child task/env/session facts
+    # live at the end so they never invalidate that shared prefix.
     sections = []
+    dynamic_sections: list[str] = []
 
     has_functional_role = (
         functional_role != FunctionalRole.GENERAL
@@ -173,7 +178,7 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     # here (in addition to the initial HumanMessage) means a long-running child
     # never loses sight of what it was asked to do after its history is summed.
     if ctx.task:
-        sections.append(f"## Your Task\n\n{ctx.task}")
+        dynamic_sections.append(f"## Your Task\n\n{ctx.task}")
 
     if role_prompt_body:
         sections.append(f"## Role Instructions\n{role_prompt_body}")
@@ -182,7 +187,7 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     # grounds the task without overriding the role, and BEFORE the rules.
     environment_section = _render_environment_section(ctx.environment)
     if environment_section:
-        sections.append(environment_section)
+        dynamic_sections.append(environment_section)
 
     todo_guidance = _render_todolist_guidance(ctx.has_todo_tool)
     if todo_guidance:
@@ -379,15 +384,16 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
             "Print your final result to stdout."
         )
 
-    # Section 6: Session Context
+    # Session Context is dynamic (per child key/parent) and therefore belongs
+    # at the tail of the dynamic block, after the shared static prefix.
     context_lines = [
         f"  Your session key: {child_session_key}",
         f"  Parent session: {requester_session_key}",
         f"  Depth: {depth} / {max_depth}",
     ]
-    sections.append("## Session Context\n" + "\n".join(context_lines))
+    dynamic_sections.append("## Session Context\n" + "\n".join(context_lines))
 
-    return "\n\n".join(sections)
+    return "\n\n".join(sections + dynamic_sections)
 
 
 def build_subagent_system_prompt(role: SubagentSessionRole, task: str, **kwargs: Any) -> str:

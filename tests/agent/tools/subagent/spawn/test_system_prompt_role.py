@@ -68,12 +68,12 @@ class TestTaskTrackingGuidance:
         assert "read your todo list to recover what remains" in prompt
         assert "For simple single-step tasks" in prompt
 
-    def test_guidance_sits_after_task_and_before_rules(self):
+    def test_guidance_sits_in_the_static_prefix_before_the_dynamic_task(self):
         prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X")
         assert (
-            prompt.index("## Your Task")
-            < prompt.index("## Task Tracking")
+            prompt.index("## Task Tracking")
             < prompt.index("## Rules")
+            < prompt.index("## Your Task")
         )
 
     def test_guidance_can_be_suppressed_for_a_tool_denied_child(self):
@@ -158,3 +158,32 @@ class TestResearchRoleSpawning:
         # main_only management tools can never reach a child.
         assert "sessions_kill" not in orchestrator_allow
         assert "sessions_steer" not in orchestrator_allow
+
+
+class TestSharedStaticPrefix:
+    """Sibling children of one role must share a byte-stable prefix for provider caching."""
+
+    def test_same_role_children_share_static_prefix_across_tasks_and_sessions(self):
+        first = build_subagent_system_prompt(
+            SubagentSessionRole.LEAF,
+            "Task A",
+            functional_role=FunctionalRole.GENERAL,
+            child_session_key="child-a",
+            requester_session_key="parent",
+            environment={"project_dir": "/repo-a"},
+        )
+        second = build_subagent_system_prompt(
+            SubagentSessionRole.LEAF,
+            "Task B: a much longer different task",
+            functional_role=FunctionalRole.GENERAL,
+            child_session_key="child-b",
+            requester_session_key="parent",
+            environment={"project_dir": "/repo-b"},
+        )
+        first_prefix = first.split("## Your Task", 1)[0]
+        second_prefix = second.split("## Your Task", 1)[0]
+        assert first_prefix == second_prefix
+        assert "## Rules" in first_prefix
+        assert "## Output Format" in first_prefix
+        assert "## Session Context" not in first_prefix
+        assert "Task A" not in first_prefix

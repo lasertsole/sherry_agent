@@ -70,8 +70,9 @@ def _ctx(task: str) -> SubagentPromptContext:
 def test_system_prompt_includes_task():
     prompt = build_subagent_system_prompt_from_context(_ctx(_TASK))
     assert f"## Your Task\n\n{_TASK}" in prompt
-    # The task sits right after the role section (role + task before rules).
-    assert prompt.index("## Your Role") < prompt.index("## Your Task") < prompt.index("## Rules")
+    # The task is in the dynamic tail so sibling children share the static
+    # role/rules prefix.
+    assert prompt.index("## Your Role") < prompt.index("## Rules") < prompt.index("## Your Task")
 
 
 def test_system_prompt_empty_task():
