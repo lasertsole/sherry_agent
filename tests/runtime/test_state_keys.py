@@ -128,6 +128,7 @@ EXPECTED_VALUES: dict[str, str] = {
     "CALLER_SCOPE": "caller_scope",
     "FLOW_ID": "flow_id",
     "STEP_ID": "step_id",
+    "STEP_OUTPUT_SCHEMA": "step_output_schema",
     "TODO_REFERENCE_WARNING": "todo_reference_warning",
     # Expert-team mode (opt-in session binding).
     "TEAM_ID": "team_id",
