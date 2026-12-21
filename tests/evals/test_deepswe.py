@@ -113,6 +113,31 @@ def test_agent_patch_covers_tracked_and_untracked(tmp_path: Path):
     assert "-value = 1" in patch and "+value = 2" in patch
 
 
+def test_agent_patch_ignores_an_ignored_sherry_runtime_dir(tmp_path: Path):
+    from evals.deepswe.suite import _agent_patch
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "eval@example.test"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Eval"], cwd=repo, check=True)
+    (repo / "a.go").write_text("package a\n", encoding="utf-8")
+    (repo / ".gitignore").write_text(".sherry\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.go", ".gitignore"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-qm", "base"], cwd=repo, check=True)
+    base = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    (repo / ".sherry" / "shadow-git").mkdir(parents=True)
+    (repo / ".sherry" / "shadow-git" / "HEAD").write_text("ref\n", encoding="utf-8")
+    (repo / "a.go").write_text("package a\n\n// changed\n", encoding="utf-8")
+
+    patch = _agent_patch(repo, base)
+
+    assert "a.go" in patch
+    assert ".sherry" not in patch
+
+
 def test_dry_run_cli_with_local_task_tree(tmp_path: Path):
     _make_task(tmp_path / "tasks")
     env = {
