@@ -142,6 +142,13 @@ def isolated_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     monkeypatch.setattr(todo_store, "_init_loop", None)
     monkeypatch.setattr(todo_store, "_init_lock", asyncio.Lock())
     monkeypatch.setattr(todo_store, "_sync_tables_ready", False)
+
+    # Flow deletion/GC now purges the matching completion persistence records;
+    # keep that table out of the repository's real registry DB as well.
+    from agent.tools.subagent.registry import pending_injections as pending_store
+
+    monkeypatch.setattr(pending_store, "_DB_DIR", tmp_path)
+    monkeypatch.setattr(pending_store, "_DB_PATH", tmp_path / "pending_injections.db")
     return db_path
 
 

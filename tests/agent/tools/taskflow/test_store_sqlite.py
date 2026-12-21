@@ -439,14 +439,47 @@ def test_get_all_flows_sync_failure_returns_empty(
 
 @pytest.mark.asyncio
 async def test_delete_flows_by_session_deletes_only_that_session(isolated_db: Path):
+    from agent.tools.subagent.registry.pending_injections import (
+        PendingInjection,
+        PendingInjectionStore,
+    )
+
     await store_sqlite.create_flow("flow-A", _make_state(), session_id=_SESSION)
     await store_sqlite.create_flow("flow-B", _make_state(), session_id=_OTHER)
+    store = PendingInjectionStore()
+    await store.enqueue(
+        PendingInjection(
+            run_id="run-flow-a",
+            requester_session_key="someone",
+            content="a",
+            flow_id="flow-A",
+        )
+    )
+    assert await store.mark_consumed("run-flow-a") is True
+    await store.enqueue(
+        PendingInjection(
+            run_id="run-legacy-a",
+            requester_session_key=_SESSION,
+            content="legacy",
+        )
+    )
+    await store.enqueue(
+        PendingInjection(
+            run_id="run-flow-b",
+            requester_session_key=_OTHER,
+            content="b",
+            flow_id="flow-B",
+        )
+    )
 
     deleted = await store_sqlite.delete_flows_by_session(_SESSION)
 
     assert deleted == 1
     assert await store_sqlite.get_flow("flow-A", _SESSION) is None
     assert await store_sqlite.get_flow("flow-B", _OTHER) is not None
+    assert await store.get("run-flow-a") is None
+    assert await store.get("run-legacy-a") is None
+    assert await store.get("run-flow-b") is not None
 
 
 @pytest.mark.asyncio

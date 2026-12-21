@@ -354,7 +354,7 @@ Please review the sub-agent execution results above. Provide further instruction
 
 子会话对话本身**不会**写入 MesMemory —— 只有上面的完成载体例外：每个子代理使用各自的 checkpointer（按 `agent:{agent_id}:subagent:{uuid}` 隔离），其 run 记录保存在 `subagent_registry.db`（参见[上下文引擎 README](../../../context_engine/README.zh.md)）。
 
-**完成合并。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果暂存在 steering 队列；最后一个完成（没有步骤仍为 `DISPATCHED`）走正常三通道并只唤醒主 Agent 一次，其 `before_model` drain 会注入所有排队载体。开关为 `SUBAGENT_INFRA["completion_coalesce_enabled"]`（默认开启）。sweeper 的 `_fail_dead_dispatched_steps()` 会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标为 `child_dead_after_grace`，避免崩溃的子代理永久卡住合并。`pending_injections` 将已消费墓碑限制在 500 条以内（从最旧裁剪），PENDING 行永不动。
+**完成合并。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果暂存在 steering 队列；最后一个完成（没有步骤仍为 `DISPATCHED`）走正常三通道并只唤醒主 Agent 一次，其 `before_model` drain 会注入所有排队载体。开关为 `SUBAGENT_INFRA["completion_coalesce_enabled"]`（默认开启）。sweeper 的 `_fail_dead_dispatched_steps()` 会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标为 `child_dead_after_grace`，避免崩溃的子代理永久卡住合并。`pending_injections` 将已消费墓碑限制在 500 条以内（从最旧裁剪），PENDING 行永不动；记录携带 `flow_id`，计划/TaskFlow 被删除、裁剪、GC 失败或会话清理时会清除对应行。
 
 ### 5.2 交付双通道路由
 

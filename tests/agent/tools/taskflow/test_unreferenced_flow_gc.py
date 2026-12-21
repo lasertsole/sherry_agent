@@ -165,6 +165,32 @@ async def test_unreferenced_flow_is_collected(isolated_db: Path):
 
 
 @pytest.mark.asyncio
+async def test_unreferenced_flow_gc_purges_its_pending_injection_tombstones(isolated_db: Path):
+    from agent.tools.subagent.registry.pending_injections import (
+        PendingInjection,
+        PendingInjectionStore,
+    )
+
+    await _create("flow-orphan-clean")
+    _age(isolated_db, "flow-orphan-clean", 600)
+    pending = PendingInjectionStore()
+    await pending.enqueue(
+        PendingInjection(
+            run_id="run-orphan-clean",
+            requester_session_key=SESSION,
+            content="done",
+            flow_id="flow-orphan-clean",
+        )
+    )
+    await pending.mark_consumed("run-orphan-clean")
+
+    result = await sweeper._unreferenced_flow_sweep(now=_now(), grace_seconds=0)
+
+    assert result["swept"] == 1
+    assert await pending.get("run-orphan-clean") is None
+
+
+@pytest.mark.asyncio
 async def test_unreferenced_flow_grace_keeps_a_recent_flow(isolated_db: Path):
     await _create("flow-fresh")
     _age(isolated_db, "flow-fresh", 10)
@@ -532,6 +558,11 @@ async def test_protocol_violation_budget_auto_fails(isolated_db: Path):
 
 @pytest.mark.asyncio
 async def test_prune_keeps_active_rows_and_caps_terminal_rows(isolated_db: Path):
+    from agent.tools.subagent.registry.pending_injections import (
+        PendingInjection,
+        PendingInjectionStore,
+    )
+
     for index in range(205):
         flow = await _create(f"flow-prune-{index}")
         if index < 200:
@@ -542,6 +573,24 @@ async def test_prune_keeps_active_rows_and_caps_terminal_rows(isolated_db: Path)
                 status=TaskFlowStatus.DONE.value,
                 terminal_reason="completed",
             )
+    pending = PendingInjectionStore()
+    await pending.enqueue(
+        PendingInjection(
+            run_id="run-pruned",
+            requester_session_key=SESSION,
+            content="old",
+            flow_id="flow-prune-0",
+        )
+    )
+    assert await pending.mark_consumed("run-pruned") is True
+    await pending.enqueue(
+        PendingInjection(
+            run_id="run-active",
+            requester_session_key=SESSION,
+            content="live",
+            flow_id="flow-prune-204",
+        )
+    )
 
     deleted = await store_sqlite.prune_session_flows(SESSION)
 
@@ -549,6 +598,8 @@ async def test_prune_keeps_active_rows_and_caps_terminal_rows(isolated_db: Path)
     assert await store_sqlite.count_total_flows_for_session(SESSION) == 200
     active = store_sqlite.get_active_flows_sync(SESSION)
     assert len(active) == 5
+    assert await pending.get("run-pruned") is None
+    assert await pending.get("run-active") is not None
 
 
 @pytest.mark.asyncio

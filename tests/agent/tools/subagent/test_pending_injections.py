@@ -261,3 +261,37 @@ async def test_delete_consumed_removes_row(tmp_path: Path):
     await store.delete_consumed("run-del")
 
     assert await store.get("run-del") is None
+
+
+@pytest.mark.asyncio
+async def test_delete_matching_deletes_tombstones_and_legacy_rows(tmp_path: Path):
+    store = PendingInjectionStore(db_path=tmp_path / "pending.db")
+    await store.enqueue(
+        PendingInjection(
+            run_id="run-flow",
+            requester_session_key="sess-other",
+            content="flow result",
+            flow_id="flow-1",
+        )
+    )
+    assert await store.mark_consumed("run-flow") is True
+    await store.enqueue(_make_injection(run_id="run-legacy", requester_session_key="sess-1"))
+    await store.enqueue(_make_injection(run_id="run-keep", requester_session_key="sess-keep"))
+
+    deleted = await store.delete_matching(
+        session_id="agent:main:session:sess-1", flow_ids=["flow-1"]
+    )
+
+    assert deleted == 2
+    assert await store.get("run-flow") is None
+    assert await store.get("run-legacy") is None
+    assert await store.get("run-keep") is not None
+
+
+@pytest.mark.asyncio
+async def test_purge_pending_injections_is_fail_open_on_missing_db(tmp_path: Path, monkeypatch):
+    from agent.tools.subagent.registry import pending_injections as pi
+
+    monkeypatch.setattr(pi, "_DB_PATH", tmp_path / "missing-dir" / "pending.db")
+
+    assert await pi.purge_pending_injections(session_id="sess-1") == 0

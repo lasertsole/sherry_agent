@@ -356,7 +356,7 @@ Please review the sub-agent execution results above. Provide further instruction
 
 서브에이전트 대화 자체는 MesMemory에 **기록되지 않습니다** — 위의 완료 캐리어만 예외입니다. 각 자식 에이전트는 `agent:{agent_id}:subagent:{uuid}`를 키로 하는 자체 checkpointer를 가지며, run 레코드는 `subagent_registry.db`에 저장됩니다([컨텍스트 엔진 README](../../../context_engine/README.ko.md) 참조).
 
-**완료 병합.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering 큐에만 넣습니다. 마지막 완료(`DISPATCHED` 없음)만 정상 3채널을 타고 메인 에이전트를 한 번 깨우며, 그 `before_model` drain이 대기 중인 캐리어를 모두 주입합니다. 플래그는 `SUBAGENT_INFRA["completion_coalesce_enabled"]`(기본 켜짐)입니다. 스위퍼의 `_fail_dead_dispatched_steps()`는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리해 크래시한 자식이 병합을 계속 막지 못하게 합니다. `pending_injections`는 소비된 묘비를 500개 이내로 유지(오래된 것부터 정리)하고 PENDING 행은 건드리지 않습니다.
+**완료 병합.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering 큐에만 넣습니다. 마지막 완료(`DISPATCHED` 없음)만 정상 3채널을 타고 메인 에이전트를 한 번 깨우며, 그 `before_model` drain이 대기 중인 캐리어를 모두 주입합니다. 플래그는 `SUBAGENT_INFRA["completion_coalesce_enabled"]`(기본 켜짐)입니다. 스위퍼의 `_fail_dead_dispatched_steps()`는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리해 크래시한 자식이 병합을 계속 막지 못하게 합니다. `pending_injections`는 소비된 묘비를 500개 이내로 유지(오래된 것부터 정리)하고 PENDING 행은 건드리지 않습니다. 레코드는 `flow_id`를 가지며 계획/TaskFlow 삭제·정리·GC 실패·세션 정리 시 일치하는 행을 삭제합니다.
 
 ### 5.2 전달 듀얼 패스 라우팅
 

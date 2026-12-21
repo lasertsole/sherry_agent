@@ -83,8 +83,9 @@ async def purge_session_data(session_id: str) -> None:
     Deletes, in order:
       1. The session's rows from the context engine SQLite store
          (``mes_memory.db`` messages table).
-      2. The session's todo rows (``todos.db``) and task-flow rows
-         (``taskflow_registry.db``) — best-effort: an auxiliary-store failure
+      2. The session's todo rows (``todos.db``), task-flow rows
+         (``taskflow_registry.db``) and their pending-injection records
+         (``pending_injections``) — best-effort: an auxiliary-store failure
          is logged and never blocks the rest of the purge. Pre-isolation
          task-flow rows (``session_id = ''``) are never matched.
       3. The session's records from the sqlite checkpointer

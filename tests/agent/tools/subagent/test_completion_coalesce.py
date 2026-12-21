@@ -54,7 +54,7 @@ def _seams(monkeypatch, tmp_path):
     calls: dict[str, list] = {"steering": [], "turns": [], "detect": []}
     state = {"busy": False, "ws": True, "turn_outcome": "triggered"}
 
-    async def fake_enqueue_steering(session_key, injection):
+    async def fake_enqueue_steering(session_key, injection, **_kwargs):
         calls["steering"].append((session_key, injection))
 
     async def fake_trigger_auto_turn(session_key, injection):

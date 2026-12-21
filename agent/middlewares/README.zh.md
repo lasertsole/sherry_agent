@@ -373,7 +373,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 
 在主 Agent 中注册于 `ToolCallNormalize` 之后，因此它注入的消息在注入回合不会经过 sanitize 重写。它在 `before_model` 时重建并清空（drain）当前会话的 `SteeringQueue`——父会话忙碌期间由 announce 管线排队的完成载体消息——返回 `{"messages": [carrier, ...]}`，在下一次模型调用前注入重建的完成载体 `HumanMessage`。
 
-- 每个被取出的队列条目都会在队列的 SQLite 存储中标记为 `CONSUMED`，因此载体只会被注入一次（检查点持久化保证 HITL 恢复重放安全）；已消费墓碑超过 500 条时从最旧开始裁剪，`PENDING` 行永远不动。
+- 每个被取出的队列条目都会在队列的 SQLite 存储中标记为 `CONSUMED`，因此载体只会被注入一次（检查点持久化保证 HITL 恢复重放安全）；已消费墓碑超过 500 条时从最旧开始裁剪，`PENDING` 行永远不动。记录携带 `flow_id`；TaskFlow/计划删除或裁剪（以及会话清理）会清除匹配行，包括墓碑。
 - **完成合并**（`SUBAGENT_INFRA["completion_coalesce_enabled"]`，默认开启）：同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus/auto-turn，只把完成结果放进该队列；最后一个完成时才唤醒父回合，其 `before_model` drain 会在一次模型调用中注入所有排队载体。
 - Fail-open：`session_id` 缺失/为空、队列为空或任何异常都会被吞掉（记日志 + 无操作）——drain 绝不会破坏父回合，队列保留以供重试。
 - **程序化门控（恒启用）**：每个被排出的批次都会对照会话的验证证据检查（`agent/tools/taskflow/evidence_collector.py`）；会话没有通过证据时，会在载体之后追加一条强制校验消息——载体本身原样注入。查询失败开放：证据收集器不可用时绝不阻塞该回合。

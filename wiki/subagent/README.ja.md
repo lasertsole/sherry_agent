@@ -227,7 +227,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 **第 4 層——親ターンゲート。** drain が待機中の完了キャリアを注入するとき、親セッションの証跡も検査します。キャリアはそのまま注入され、セッションに合格証跡が無ければ検証必須メッセージがその後ろに追記されます。この検査は無条件で——どの設定でも無効化できず——証跡参照自体が利用不能なときにのみフェイルオープンします。読むのはフローゲートと同じ無効化マークです：`[stale]` や `[broken]` の行は合格ではなく、後続の書き込みで無効化された子の作業を検証済みとして drain することはできません。
 
-**完了の合流とクラッシュ復旧。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus dual-path と auto-turn をスキップして完了を steering queue に積みます。最後の完了だけがメインエージェントを 1 回起こし、第 4 層の drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。スイーパーは子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗にし、`pending_injections` は消費済み墓標を 500 件に制限して重複が drain 済み run を復活させないようにします。
+**完了の合流とクラッシュ復旧。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus dual-path と auto-turn をスキップして完了を steering queue に積みます。最後の完了だけがメインエージェントを 1 回起こし、第 4 層の drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。スイーパーは子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗にし、`pending_injections` は消費済み墓標を 500 件に制限して重複が drain 済み run を復活させないようにします。レコードは `flow_id` を持ち、計画/TaskFlow の削除・剪定（およびセッション掃除）時に一致する行を墓標ごと削除します。
 
 **再起動の意味論。** 再起動を越えて生き残るタスクは無いため、ディスクから復元された RUNNING run は `pause_reason=process_restart` 付きの TIMEOUT として終端化されます（RUNNING のままにすると、すべての生存判定が子を生きていると信じます）。また、永続化された単調タイムスタンプは復元点へ再基準化されます——前のプロセスの値は数時間前にも未来にも読め、各期限判定を静かに無効化していたためです。配信は PENDING のまま残り、sweeper の未配信走査が告知するので、所有する step は DISPATCHED のまま留まらず結果を知ります。INTERRUPTED の run を kill した場合も、ここでセッション単位のガード状態を解放します：`finally` でそれを行う生きた子エージェントはもう存在しません。
 

@@ -6,6 +6,8 @@ existing row — and transition PENDING → CONSUMED exactly once (race-safe
 ``mark_consumed`` for concurrent delivery paths). Consumed rows are kept as
 durable tombstones so a duplicate announcement cannot revive a drained run;
 ``prune_consumed`` bounds them to the newest 500 (PENDING rows are never touched).
+TaskFlow/plan deletion paths purge rows by ``flow_id`` (stored in ``data``) or
+requester session, so deleted plans/flows leave no tombstones behind.
 
 Pure store: no delivery decisions, no busy/idle logic, no auto-turn triggers.
 
@@ -26,6 +28,7 @@ race on the journal-mode switch or trip "database is locked".
 import asyncio
 import threading
 import time
+from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
@@ -97,6 +100,7 @@ class PendingInjection(BaseModel):
     child_session_key: str | None = None
     child_agent_id: str | None = None
     child_name: str | None = None
+    flow_id: str | None = None
     content: str
     status: PendingInjectionStatus = PendingInjectionStatus.PENDING
     provenance: Literal["subagent_completion"] = "subagent_completion"
@@ -204,6 +208,56 @@ class PendingInjectionStore(BaseSQLiteRepository):
 
         await retry_on_locked(_write)
 
+    async def delete_matching(self, *, session_id: str = "", flow_ids: Iterable[str] = ()) -> int:
+        """Delete rows belonging to *session_id* (requester) or *flow_ids*.
+
+        Matching rows include CONSUMED tombstones: deleting a plan/TaskFlow
+        removes every completion persistent record it produced. Requester keys
+        are compared after normalization, so prefixed and bare forms match.
+        Returns the number of deleted rows.
+        """
+        from .session_keys import normalize_session_key
+
+        target_session = normalize_session_key(session_id)
+        target_flows = {str(flow_id).strip() for flow_id in flow_ids if str(flow_id).strip()}
+        if not target_session and not target_flows:
+            return 0
+        await self.ensure_db()
+
+        async def _delete() -> int:
+            async with self.connect() as db:
+                async with db.execute("SELECT run_id, data FROM pending_injections") as cursor:
+                    rows = await cursor.fetchall()
+                doomed: list[str] = []
+                for run_id, data in rows:
+                    try:
+                        record = PendingInjection.model_validate_json(data)
+                    except Exception as exc:  # noqa: BLE001 - corrupt row must not block cleanup
+                        logger.warning(
+                            "Skipping unparseable pending injection row {} during cleanup: {}",
+                            run_id,
+                            exc,
+                        )
+                        continue
+                    if record.flow_id and record.flow_id in target_flows:
+                        doomed.append(run_id)
+                    elif (
+                        target_session
+                        and normalize_session_key(record.requester_session_key) == target_session
+                    ):
+                        doomed.append(run_id)
+                if not doomed:
+                    return 0
+                placeholders = ",".join("?" for _ in doomed)
+                cursor = await db.execute(
+                    f"DELETE FROM pending_injections WHERE run_id IN ({placeholders})",
+                    tuple(doomed),
+                )
+                await db.commit()
+                return int(cursor.rowcount or 0)
+
+        return await retry_on_locked(_delete)
+
     async def prune_consumed(self, max_rows: int | None = None) -> int:
         """Keep at most *max_rows* consumed tombstones, deleting the oldest first.
 
@@ -288,3 +342,23 @@ class PendingInjectionStore(BaseSQLiteRepository):
         except Exception as e:
             logger.warning("Failed to deserialize pending injection {}: {}", run_id, e)
             return None
+
+
+async def purge_pending_injections(*, session_id: str = "", flow_ids: Iterable[str] = ()) -> int:
+    """Best-effort cleanup of pending-injection rows for a deleted plan/flow/session.
+
+    Used by the TaskFlow/todo deletion paths; failures are logged and swallowed
+    so a cleanup problem never blocks the deletion itself.
+    """
+    try:
+        return await PendingInjectionStore().delete_matching(
+            session_id=session_id, flow_ids=flow_ids
+        )
+    except Exception as exc:  # noqa: BLE001 - cleanup must never block deletion
+        logger.warning(
+            "pending injection cleanup failed (session={}, flows={}): {}",
+            session_id,
+            list(flow_ids),
+            exc,
+        )
+        return 0

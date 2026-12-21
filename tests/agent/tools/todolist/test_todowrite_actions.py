@@ -199,6 +199,38 @@ async def test_compensation_fails_a_flow_only_when_no_root_remains(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_removing_a_terminal_flow_root_cleans_its_pending_injections(monkeypatch):
+    from agent.tools.subagent.registry.pending_injections import (
+        PendingInjection,
+        PendingInjectionStore,
+    )
+
+    pending = PendingInjectionStore()
+    await pending.enqueue(
+        PendingInjection(
+            run_id="run-terminal",
+            requester_session_key=_SESSION,
+            content="done",
+            flow_id="flow-terminal",
+        )
+    )
+    await pending.mark_consumed("run-terminal")
+
+    async def _get_terminal_flow(flow_id: str, session_id: str):
+        return {"flow_id": flow_id, "status": "done", "state": {}, "expected_revision": 1}
+
+    async def _no_roots(_session_id: str) -> set[str]:
+        return set()
+
+    monkeypatch.setattr("agent.tools.taskflow.registry.store_sqlite.get_flow", _get_terminal_flow)
+    monkeypatch.setattr(todo_store, "get_active_flow_ids", _no_roots)
+
+    await todo_service._compensate_removed_flow(_SESSION, "flow-terminal")
+
+    assert await pending.get("run-terminal") is None
+
+
+@pytest.mark.asyncio
 async def test_reattach_binds_an_existing_todo_to_an_active_flow(monkeypatch):
     seeded = _parse(await tool_coroutine(_tool())(todos=[{"content": "root"}], session_id=_SESSION))
 

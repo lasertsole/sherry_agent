@@ -288,3 +288,15 @@ async def test_enqueue_persists_message_text_to_sqlite(tmp_path: Path):
     assert record.run_id == "run-s"
     assert record.content == message.text
     assert record.provenance == "subagent_completion"
+
+
+@pytest.mark.asyncio
+async def test_enqueue_steering_persists_flow_id(tmp_path: Path):
+    queue = _make_queue(tmp_path)
+    _ = await queue.enqueue_steering(
+        "sess-flow", _make_message(run_id="run-flow"), flow_id="flow-9"
+    )
+
+    record = await queue.store.get("run-flow")
+    assert record is not None
+    assert record.flow_id == "flow-9"

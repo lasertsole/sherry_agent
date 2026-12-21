@@ -357,7 +357,16 @@ async def delete_todos_by_session(session_id: str) -> int:
     async with _connect() as db:
         cursor = await db.execute(f"DELETE FROM {TABLE_NAME} WHERE session_id = ?", (session_id,))
         await db.commit()
-        return int(cursor.rowcount or 0)
+        deleted = int(cursor.rowcount or 0)
+    try:
+        from agent.tools.subagent.registry.pending_injections import purge_pending_injections
+
+        await purge_pending_injections(session_id=session_id)
+    except Exception as exc:  # noqa: BLE001 - plan deletion must not fail on cleanup
+        logger.warning(
+            "Todo plan pending-injection cleanup failed for session {}: {}", session_id, exc
+        )
+    return deleted
 
 
 async def get_active_flow_ids(session_id: str) -> set[str]:

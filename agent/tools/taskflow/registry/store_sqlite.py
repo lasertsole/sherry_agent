@@ -249,6 +249,24 @@ ensure_db = _repository.ensure_db
 _ensure_tables_sync = _repository.ensure_tables_sync
 
 
+async def _purge_pending_injections(
+    *, session_id: str = "", flow_ids: list[str] | None = None
+) -> int:
+    """Best-effort delete of persisted completion records for a deleted flow/plan."""
+    try:
+        from agent.tools.subagent.registry.pending_injections import purge_pending_injections
+
+        return await purge_pending_injections(session_id=session_id, flow_ids=flow_ids or ())
+    except Exception as exc:  # noqa: BLE001 - deletion must not fail on cleanup
+        logger.warning(
+            "TaskFlow pending-injection cleanup failed (session={}, flows={}): {}",
+            session_id,
+            flow_ids,
+            exc,
+        )
+        return 0
+
+
 async def create_flow(
     flow_id: str,
     state: dict,
@@ -575,6 +593,7 @@ async def _finalize_gc_flow(flow: dict, reason: str) -> bool:
     except FlowNotFoundError:
         return False
     logger.warning("TaskFlow '{}' collected ({}); marked failed", flow_id, reason)
+    await _purge_pending_injections(flow_ids=[flow_id])
     return True
 
 
@@ -647,7 +666,17 @@ async def prune_session_flows(session_id: str) -> int:
     terminal = tuple(sorted(TERMINAL_STATUSES))
     placeholders = ", ".join("?" for _ in terminal)
     await ensure_db()
+    flow_ids: list[str] = []
     async with _connect() as db:
+        cursor = await db.execute(
+            f"SELECT flow_id FROM {TABLE_NAME} WHERE rowid IN ("
+            f"  SELECT rowid FROM {TABLE_NAME} WHERE session_id = ? "
+            f"  AND (status IN ({placeholders}) OR superseded_by IS NOT NULL) "
+            f"  ORDER BY COALESCE(updated_at, 0) ASC LIMIT ?"
+            f")",
+            (session_id, *terminal, excess),
+        )
+        flow_ids = [str(row[0]) for row in await cursor.fetchall()]
         cursor = await db.execute(
             f"DELETE FROM {TABLE_NAME} WHERE rowid IN ("
             f"  SELECT rowid FROM {TABLE_NAME} WHERE session_id = ? "
@@ -657,7 +686,10 @@ async def prune_session_flows(session_id: str) -> int:
             (session_id, *terminal, excess),
         )
         await db.commit()
-        return int(cursor.rowcount or 0)
+        deleted = int(cursor.rowcount or 0)
+    if flow_ids:
+        await _purge_pending_injections(flow_ids=flow_ids)
+    return deleted
 
 
 async def count_dispatched_steps(flow_id: str) -> int:
@@ -896,6 +928,12 @@ async def delete_flows_by_session(session_id: str) -> int:
         raise ValueError("session_id must be a non-empty string")
     await ensure_db()
     async with _connect() as db:
+        async with db.execute(
+            f"SELECT flow_id FROM {TABLE_NAME} WHERE session_id = ?", (session_id,)
+        ) as cursor:
+            flow_ids = [str(row[0]) for row in await cursor.fetchall()]
         cursor = await db.execute(f"DELETE FROM {TABLE_NAME} WHERE session_id = ?", (session_id,))
         await db.commit()
-        return int(cursor.rowcount or 0)
+        deleted = int(cursor.rowcount or 0)
+    await _purge_pending_injections(session_id=session_id, flow_ids=flow_ids)
+    return deleted

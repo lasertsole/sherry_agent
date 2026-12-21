@@ -39,11 +39,12 @@ pytestmark = pytest.mark.unit
 @pytest.fixture(autouse=True)
 def _seams(monkeypatch, tmp_path):
     """Patch every third-path seam with controllable fakes + a real tmp-path store."""
-    calls = {"steering": [], "turns": [], "detect": []}
+    calls = {"steering": [], "turns": [], "detect": [], "flow_ids": []}
     state = {"busy": False, "ws": True, "turn_outcome": "triggered"}
 
-    async def fake_enqueue_steering(session_key, injection):
+    async def fake_enqueue_steering(session_key, injection, **kwargs):
         calls["steering"].append((session_key, injection))
+        calls["flow_ids"].append(kwargs.get("flow_id"))
 
     async def fake_trigger_auto_turn(session_key, injection):
         calls["turns"].append((session_key, injection))
@@ -90,7 +91,7 @@ def _make_run(**overrides: Any) -> SubagentRunRecord:
 @pytest.mark.asyncio
 async def test_busy_routes_to_steering(_seams):
     _seams["state"]["busy"] = True
-    run = _make_run()
+    run = _make_run(flow_id="flow-3")
 
     await dl._maybe_route_third_path(run, AnnounceDeliveryResult(success=True))
 
@@ -105,6 +106,7 @@ async def test_busy_routes_to_steering(_seams):
     assert meta["provenance"] == "subagent_completion"
     assert meta["run_id"] == "run-third-1"
     assert meta["status"] == "completed"
+    assert _seams["calls"]["flow_ids"] == ["flow-3"]
     assert _seams["calls"]["turns"] == []  # busy: auto-turn must not fire
 
 

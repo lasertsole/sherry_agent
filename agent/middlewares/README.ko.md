@@ -375,7 +375,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 
 메인 에이전트에 `ToolCallNormalize` 바로 뒤에 등록되므로, 주입되는 메시지는 주입 턴에서 sanitize 재작성을 우회합니다. `before_model`에서 세션의 `SteeringQueue`—부모가 바쁜 동안 announce 파이프라인이 적립한 완료 캐리어 메시지—를 재하이드레이트하고 배출(drain)하여 `{"messages": [carrier, ...]}`를 반환함으로써, 다음 모델 호출 직전에 재구축된 완료 캐리어 `HumanMessage`를 주입합니다.
 
-- 배출된 각 큐 항목은 큐의 SQLite 저장소에서 `CONSUMED`로 마킹되므로 캐리어는 정확히 한 번만 주입됩니다(체크포인트 영속화가 HITL 재개 리플레이의 안전성을 보장). 소비된 묘비는 500개를 넘으면 오래된 것부터 정리되고 `PENDING` 행은 건드리지 않습니다.
+- 배출된 각 큐 항목은 큐의 SQLite 저장소에서 `CONSUMED`로 마킹되므로 캐리어는 정확히 한 번만 주입됩니다(체크포인트 영속화가 HITL 재개 리플레이의 안전성을 보장). 소비된 묘비는 500개를 넘으면 오래된 것부터 정리되고 `PENDING` 행은 건드리지 않습니다. 레코드는 `flow_id`를 가지며 TaskFlow/계획 삭제·정리(및 세션 정리) 시 일치하는 행을 묘비까지 삭제합니다.
 - **완료 병합** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`, 기본 켜짐): 같은 TaskFlow에 아직 `DISPATCHED` 상태인 스텝이 있으면 `delivery.py`는 EventBus/auto-turn을 건너뛰고 완료를 이 큐에 넣습니다. 플로우의 마지막 완료만 부모 턴을 깨우고, 그 `before_model` drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다.
 - Fail-open: `session_id` 누락/빈 값, 빈 큐, 그리고 모든 오류는 삼켜집니다(로그 + no-op) — drain이 부모 턴을 깨뜨리지 않으며, 큐는 재시도를 위해 보존됩니다.
 - **프로그램 게이트(항상 켜짐)**: 배출된 각 배치는 세션의 검증 evidence와 대조됩니다(`agent/tools/taskflow/evidence_collector.py`); 세션에 통과 evidence가 없으면 캐리어 뒤에 필수 검증 메시지가 덧붙습니다 — 캐리어 자체는 그대로 주입됩니다. 조회는 페일오픈: evidence 수집기를 쓸 수 없어도 턴을 막지 않습니다.

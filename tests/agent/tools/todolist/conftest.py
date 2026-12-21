@@ -91,6 +91,10 @@ def isolated_db(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     # acquiring test's event loop, and pytest-asyncio creates a new loop per test.
     monkeypatch.setattr(store_sqlite, "_init_lock", asyncio.Lock())
     monkeypatch.setattr(store_sqlite, "_sync_tables_ready", False)
+    from agent.tools.subagent.registry import pending_injections as pending_store
+
+    monkeypatch.setattr(pending_store, "_DB_DIR", tmp_path)
+    monkeypatch.setattr(pending_store, "_DB_PATH", tmp_path / "pending_injections.db")
     return db_path
 
 

@@ -219,11 +219,11 @@ def _get_bound_websocket(session_id: str):
     return relation_register.get_websocket_by_session_id(session_id)
 
 
-def _enqueue_steering(session_key: str, injection: HumanMessage):
+def _enqueue_steering(session_key: str, injection: HumanMessage, *, flow_id: str | None = None):
     """steering-queue seam (lazy): memory append + SQLite persist in one step."""
     from .steering_queue import enqueue_steering
 
-    return enqueue_steering(session_key, injection)
+    return enqueue_steering(session_key, injection, flow_id=flow_id)
 
 
 def _coalesce_enabled() -> bool:
@@ -351,7 +351,7 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
             # Another step in the same flow is still running: only park this
             # completion in the steering queue. The last completion wakes the
             # main agent once and its turn drains every queued result.
-            await _enqueue_steering(bare, injection)
+            await _enqueue_steering(bare, injection, flow_id=run.flow_id)
             logger.info(
                 "Third path coalesced for run {}: another step in flow {} is still dispatched",
                 run.run_id,
@@ -361,11 +361,11 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
         # A user-stopped child is information for the NEXT turn, never a reason
         # to start one automatically (the user just pressed stop).
         if builder_status == STATUS_INTERRUPTED:
-            await _enqueue_steering(bare, injection)
+            await _enqueue_steering(bare, injection, flow_id=run.flow_id)
             return
         state = _detect_session_state(bare)
         if state.busy:
-            await _enqueue_steering(bare, injection)
+            await _enqueue_steering(bare, injection, flow_id=run.flow_id)
             return
         if websocket is None:
             # No WS and idle: do not auto-start a turn without a turn pipeline.
@@ -377,7 +377,7 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
         pending = _trigger_auto_turn(bare, injection)
         if pending is None:
             # no auto-turn trigger registered (evals, unit tests, no server)
-            await _enqueue_steering(bare, injection)
+            await _enqueue_steering(bare, injection, flow_id=run.flow_id)
             return
         result = await pending
         if getattr(result, "outcome", None) == _AUTO_TURN_TRIGGERED:
@@ -385,7 +385,8 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
     except Exception as exc:  # noqa: BLE001 - routing failure falls through to the persist fallback
         logger.warning("Third-path routing failed for run {}: {}", run.run_id, exc)
     try:
-        await _enqueue_steering(bare, injection)  # persist so the next turn consumes it
+        # persist so the next turn consumes it
+        await _enqueue_steering(bare, injection, flow_id=run.flow_id)
     except Exception as exc:  # noqa: BLE001 - log-only by contract
         logger.exception("Third-path fallback enqueue failed for run {}: {}", run.run_id, exc)
 

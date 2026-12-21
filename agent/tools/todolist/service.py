@@ -668,6 +668,11 @@ async def _compensate_removed_flow(session_id: str, flow_id: str) -> None:
             return
         flow = await flow_store.get_flow(flow_id, session_id)
         if flow is None or is_terminal(str(flow.get("status") or "")):
+            from agent.tools.subagent.registry.pending_injections import (
+                purge_pending_injections,
+            )
+
+            await purge_pending_injections(flow_ids=[flow_id])
             return
         await flow_store.fail_flow_for_gc(flow, reason="todo_removed_explicitly")
     except Exception as exc:  # noqa: BLE001 - the unreferenced-flow sweep is the backstop
@@ -764,6 +769,17 @@ class TodoService:
                 _set_reference_warning(session_id, cancelled_ids)
 
         await store.replace_all(session_id, validated)
+        if orphaned:
+            try:
+                from agent.tools.subagent.registry.pending_injections import (
+                    purge_pending_injections,
+                )
+
+                await purge_pending_injections(flow_ids=orphaned)
+            except Exception as exc:  # noqa: BLE001 - plan write must not fail on cleanup
+                logger.warning(
+                    "todo replace: pending-injection cleanup failed for {}: {}", orphaned, exc
+                )
         latest = await _normalize_verify(
             session_id, await store.get_todos(session_id), inherited=old_verify
         )

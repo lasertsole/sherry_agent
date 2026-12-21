@@ -145,7 +145,11 @@ class SteeringQueue:
         return self._store
 
     async def enqueue_steering(
-        self, session_key: str, injection: BaseMessage
+        self,
+        session_key: str,
+        injection: BaseMessage,
+        *,
+        flow_id: str | None = None,
     ) -> SteeringItem | None:
         """Queue one injection for ``session_key``: memory first, then SQLite.
 
@@ -166,7 +170,7 @@ class SteeringQueue:
         already consumed.
         """
         bare = normalize_session_key(session_key)
-        record = self._record_from_message(injection, bare)
+        record = self._record_from_message(injection, bare, flow_id=flow_id)
         state = self._get_state(bare)
         await self._ensure_hydrated(state)
 
@@ -263,7 +267,9 @@ class SteeringQueue:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _record_from_message(injection: BaseMessage, bare_key: str) -> PendingInjection:
+    def _record_from_message(
+        injection: BaseMessage, bare_key: str, *, flow_id: str | None = None
+    ) -> PendingInjection:
         """Derive the persistable ``PendingInjection`` record from a carrier message."""
         meta = getattr(injection, "metadata", None) or {}
         run_id = meta.get("run_id")
@@ -275,6 +281,7 @@ class SteeringQueue:
             run_id=str(run_id),
             requester_session_key=bare_key,
             content=_message_text(injection),
+            flow_id=(flow_id or None),
         )
 
     @staticmethod
@@ -358,13 +365,15 @@ def get_steering_queue() -> SteeringQueue:
     return queue
 
 
-async def enqueue_steering(session_key: str, injection: HumanMessage) -> SteeringItem | None:
+async def enqueue_steering(
+    session_key: str, injection: HumanMessage, *, flow_id: str | None = None
+) -> SteeringItem | None:
     """Queue one injection for ``session_key`` on the process-wide singleton.
 
     Module-level convenience wrapper (frozen API): the drain middleware
     and the announce flow can call it without owning a ``SteeringQueue``.
     """
-    return await get_steering_queue().enqueue_steering(session_key, injection)
+    return await get_steering_queue().enqueue_steering(session_key, injection, flow_id=flow_id)
 
 
 async def drain(session_key: str) -> list[SteeringItem]:

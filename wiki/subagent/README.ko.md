@@ -226,7 +226,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 
 **4계층——부모 턴 게이트.** drain이 대기 중인 완료 캐리어를 주입할 때 부모 세션의 증거도 검사합니다. 캐리어는 그대로 주입되고, 세션에 통과 증거가 없으면 필수 검증 메시지가 그 뒤에 덧붙습니다. 이 검사는 무조건적이며——어떤 설정으로도 끌 수 없고——증거 조회 자체가 이용 불가능할 때만 페일오픈합니다.읽는 표시는 flow 게이트와 같습니다: `[stale]` 또는 `[broken]` 행은 통과가 아니므로, 이후 쓰기로 무효화된 자식의 작업을 검증된 것처럼 drain할 수 없습니다.
 
-**완료 병합과 크래시 복구.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering queue에 넣습니다. 플로우의 마지막 완료만 메인 에이전트를 한 번 깨우며, 4계층 drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다. 스위퍼는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리하고, `pending_injections`는 소비된 묘비를 500개로 제한해 중복이 drain된 run을 되살리지 못하게 합니다.
+**완료 병합과 크래시 복구.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering queue에 넣습니다. 플로우의 마지막 완료만 메인 에이전트를 한 번 깨우며, 4계층 drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다. 스위퍼는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리하고, `pending_injections`는 소비된 묘비를 500개로 제한해 중복이 drain된 run을 되살리지 못하게 합니다. 레코드는 `flow_id`를 가지며 계획/TaskFlow 삭제·정리(및 세션 정리) 시 일치하는 행을 묘비까지 삭제합니다.
 
 **재시작 의미론.** 재시작을 넘겨 살아남는 태스크는 없으므로 디스크에서 복원된 RUNNING run은 `pause_reason=process_restart`가 붙은 TIMEOUT으로 종료 상태가 됩니다(RUNNING으로 두면 모든 생존 판정이 자식이 살아 있다고 믿습니다). 또한 영속된 단조 타임스탬프는 복원 지점으로 재기준화됩니다——이전 프로세스의 값이 몇 시간 전이나 미래로 읽혀 각 만료 판정을 조용히 무효화했기 때문입니다. 전달은 PENDING으로 남고 sweeper의 미전달 스캔이 공지하므로, 소유한 step은 DISPATCHED에 머무르지 않고 결과를 알게 됩니다. INTERRUPTED run을 kill할 때도 여기서 세션 단위 가드 상태를 해제합니다: `finally`에서 그것을 할 살아 있는 자식 에이전트가 더는 없습니다.
 

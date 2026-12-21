@@ -358,7 +358,7 @@ Please review the sub-agent execution results above. Provide further instruction
 
 サブエージェントの会話そのものは MesMemory には**書き込まれません** — 上記の完了キャリアのみが例外です。各子エージェントは `agent:{agent_id}:subagent:{uuid}` をキーとする独自の checkpointer を持ち、run レコードは `subagent_registry.db` に保存されます（[コンテキストエンジン README](../../../context_engine/README.ja.md) を参照）。
 
-**完了の合流。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus デュアルパスと auto-turn をスキップし、完了を steering キューにだけ積みます。最後の完了（`DISPATCHED` が残らない）だけが通常の 3 チャネルを通ってメインエージェントを 1 回起こし、その `before_model` drain が待機中のキャリアをすべて注入します。フラグは `SUBAGENT_INFRA["completion_coalesce_enabled"]`（既定で有効）。スイーパーの `_fail_dead_dispatched_steps()` は子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗させるため、クラッシュした子が合流を止め続けることはありません。`pending_injections` は消費済み墓標を 500 件以内に保ち（古い順に削除）、PENDING 行は触りません。
+**完了の合流。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus デュアルパスと auto-turn をスキップし、完了を steering キューにだけ積みます。最後の完了（`DISPATCHED` が残らない）だけが通常の 3 チャネルを通ってメインエージェントを 1 回起こし、その `before_model` drain が待機中のキャリアをすべて注入します。フラグは `SUBAGENT_INFRA["completion_coalesce_enabled"]`（既定で有効）。スイーパーの `_fail_dead_dispatched_steps()` は子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗させるため、クラッシュした子が合流を止め続けることはありません。`pending_injections` は消費済み墓標を 500 件以内に保ち（古い順に削除）、PENDING 行は触りません。レコードは `flow_id` を持ち、計画/TaskFlow の削除・剪定・GC 失敗・セッション掃除時に一致する行を削除します。
 
 ### 5.2 配信デュアルパスルーティング
 

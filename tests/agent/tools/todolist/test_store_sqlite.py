@@ -434,3 +434,28 @@ def test_an_old_database_gains_the_additive_columns(isolated_db: Path, monkeypat
     finally:
         conn.close()
     assert {"metadata", "notes"} <= columns
+
+
+@pytest.mark.asyncio
+async def test_delete_todos_by_session_purges_matching_pending_injections(isolated_db: Path):
+    from agent.tools.subagent.registry.pending_injections import (
+        PendingInjection,
+        PendingInjectionStore,
+    )
+
+    await store_sqlite.replace_all("sess-a", [{"content": "a", "status": "pending"}])
+    await store_sqlite.replace_all("sess-b", [{"content": "b", "status": "pending"}])
+    pending = PendingInjectionStore()
+    await pending.enqueue(
+        PendingInjection(run_id="run-a", requester_session_key="sess-a", content="a")
+    )
+    await pending.mark_consumed("run-a")
+    await pending.enqueue(
+        PendingInjection(run_id="run-b", requester_session_key="sess-b", content="b")
+    )
+
+    deleted = await store_sqlite.delete_todos_by_session("sess-a")
+
+    assert deleted == 1
+    assert await pending.get("run-a") is None
+    assert await pending.get("run-b") is not None

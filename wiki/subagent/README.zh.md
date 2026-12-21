@@ -219,7 +219,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 **第 4 层——父回合门禁。** drain 注入排队的完成载体时，也会检查父会话的证据。载体原样注入；若会话没有通过证据，则在其后追加一条强制验证消息。该检查无条件执行——没有任何配置能关闭它——只有当证据查询本身不可用时才失败开放。它读的是与 flow 门相同的失效标记：`[stale]` 或 `[broken]` 的行不算通过，因此被后续写入作废的子代理不能当作已验证完成来 drain。
 
-**完成合并与崩溃恢复。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果放进 steering 队列；最后一个完成时才唤醒主 Agent 一次，第 4 层 drain 会在一次模型调用中注入所有排队载体。清扫器会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标记为失败（`child_dead_after_grace`），`pending_injections` 把已消费墓碑限制在 500 条以内，避免重复通知复活已 drain 的 run。
+**完成合并与崩溃恢复。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果放进 steering 队列；最后一个完成时才唤醒主 Agent 一次，第 4 层 drain 会在一次模型调用中注入所有排队载体。清扫器会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标记为失败（`child_dead_after_grace`），`pending_injections` 把已消费墓碑限制在 500 条以内，避免重复通知复活已 drain 的 run；记录携带 `flow_id`，计划/TaskFlow 删除或裁剪（以及会话清理）时会清除匹配行，包括墓碑。
 
 **重启语义。** 没有任何任务能跨重启存活，所以从磁盘恢复的 RUNNING run 会以 TIMEOUT 终态化并带 `pause_reason=process_restart`（继续留着 RUNNING 会让每个活性读者以为子代理还活着），并且所有持久化单调时间戳都会重基准到恢复点——上个进程写的值可能读成数小时前或未来，从而静默关掉每个过期判定。它的交付保持 PENDING，由 sweeper 的未交付扫描补发公告，拥有该 step 的 flow 因此能得知结果而不是停在 DISPATCHED。kill 一个 INTERRUPTED 的 run 同样会在这里释放它的会话级守卫状态：已经没有活着的子代理让它的 `finally` 去做这件事。
 

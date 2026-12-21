@@ -62,6 +62,10 @@ def _isolate_dao(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(dao, "delete_thread_history", _noop)
     monkeypatch.setattr(dao, "clear_all_register_sessions", lambda *a, **k: None)
     monkeypatch.setattr(dao, "SESSIONS_DIR", tmp_path / "sessions")
+    from agent.tools.subagent.registry import pending_injections as pending_store
+
+    monkeypatch.setattr(pending_store, "_DB_DIR", tmp_path)
+    monkeypatch.setattr(pending_store, "_DB_PATH", tmp_path / "pending_injections.db")
 
 
 @pytest.mark.asyncio
