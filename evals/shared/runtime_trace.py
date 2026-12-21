@@ -193,3 +193,104 @@ async def collect_runtime_trace(main_session_id: str) -> dict[str, Any]:
         "subagents": subagent_traces,
         "aggregate": aggregate,
     }
+
+
+def _usd_split(tokens: dict[str, Any], pricing: dict[str, float]) -> dict[str, float]:
+    """Split one agent's token counters into cache-hit / cache-miss / output USD.
+
+    ``estimated_cost_usd`` (written by the token-budget middleware with the
+    provider's real cost or a per-model price) is the authoritative total;
+    this split is an attribution estimate using the same per-1M price table.
+    """
+    inp = int(tokens.get("input") or 0)
+    out = int(tokens.get("output") or 0)
+    cache_read = int(tokens.get("cache_read") or 0)
+    cache_write = int(tokens.get("cache_write") or 0)
+    uncached = max(0, inp - cache_read - cache_write)
+    in_price = float(pricing.get("input") or 0.0)
+    out_price = float(pricing.get("output") or 0.0)
+    hit_price = float(pricing.get("cache_read") or in_price)
+    write_price = float(pricing.get("cache_write") or in_price)
+    return {
+        "cache_hit_usd": cache_read * hit_price / 1_000_000,
+        "cache_miss_usd": (uncached * in_price + cache_write * write_price) / 1_000_000,
+        "output_usd": out * out_price / 1_000_000,
+    }
+
+
+def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, Any]:
+    """P4 cost observability: aggregate the per-task runtime traces.
+
+    Reads only the ``runtime_trace`` block each task already carries (collected
+    from the state register in the worker process); never re-reads state here.
+    Every field is fail-open: a missing block yields zeros, not an exception.
+    """
+    try:
+        from config.features.infra_side.model_pricing import resolve_model_pricing
+
+        pricing = resolve_model_pricing(model or None)
+    except Exception:  # noqa: BLE001 - attribution is advisory
+        pricing = {"input": 0.0, "output": 0.0}
+
+    main_usd = 0.0
+    subagents_usd = 0.0
+    cache_hit_usd = 0.0
+    cache_miss_usd = 0.0
+    output_usd = 0.0
+    main_calls = 0
+    subagent_calls = 0
+    subagent_input = 0
+    subagent_cache_read = 0
+    all_attempts_cost = 0.0
+    resolved_tasks = 0
+
+    for result in results:
+        trace = result.get("runtime_trace") or {}
+        main = trace.get("main_agent") or {}
+        children = trace.get("subagents") or []
+
+        main_cost = float(main.get("estimated_cost_usd") or 0.0)
+        child_cost = sum(float(child.get("estimated_cost_usd") or 0.0) for child in children)
+        main_usd += main_cost
+        subagents_usd += child_cost
+        all_attempts_cost += main_cost + child_cost
+
+        for tokens_agent in [main, *children]:
+            split = _usd_split(tokens_agent.get("tokens") or {}, pricing)
+            cache_hit_usd += split["cache_hit_usd"]
+            cache_miss_usd += split["cache_miss_usd"]
+            output_usd += split["output_usd"]
+
+        main_calls += int(main.get("iterations_used") or 0)
+        for child in children:
+            subagent_calls += int(child.get("iterations_used") or 0)
+            subagent_input += int((child.get("tokens") or {}).get("input") or 0)
+            subagent_cache_read += int((child.get("tokens") or {}).get("cache_read") or 0)
+
+        if result.get("resolved"):
+            resolved_tasks += 1
+
+    def _round(value: float) -> float:
+        return round(value, 4)
+
+    return {
+        "cost_breakdown": {
+            "main_usd": _round(main_usd),
+            "subagents_usd": _round(subagents_usd),
+            "cache_hit_usd": _round(cache_hit_usd),
+            "cache_miss_usd": _round(cache_miss_usd),
+            "output_usd": _round(output_usd),
+        },
+        "all_attempts_cost": _round(all_attempts_cost),
+        "cost_per_resolved_task": (
+            _round(all_attempts_cost / resolved_tasks) if resolved_tasks else None
+        ),
+        "subagent_cache_hit": (
+            _round(subagent_cache_read / subagent_input) if subagent_input else None
+        ),
+        "model_calls": {"main": main_calls, "subagents": subagent_calls},
+        "model_calls_basis": "iteration-budget iterations used per agent (model-call proxy)",
+        "tasks_with_cost": sum(
+            1 for result in results if (result.get("runtime_trace") or {}).get("main_agent")
+        ),
+    }

@@ -1455,6 +1455,17 @@ def publish(
             f"degraded_rate={ci.get('degraded_rate', 0.0)}",
             flush=True,
         )
+    if "cost_summary" in report:
+        cost = report["cost_summary"]
+        breakdown = cost.get("cost_breakdown") or {}
+        print(
+            f"[evals] cost: all_attempts={cost.get('all_attempts_cost', 0.0)} "
+            f"main_usd={breakdown.get('main_usd', 0.0)} "
+            f"subagents_usd={breakdown.get('subagents_usd', 0.0)} "
+            f"per_resolved={cost.get('cost_per_resolved_task')} "
+            f"model_calls={json.dumps(cost.get('model_calls', {}))}",
+            flush=True,
+        )
     print(f"[evals] report: {results_dir}", flush=True)
 
     if update_baseline or baseline is None:

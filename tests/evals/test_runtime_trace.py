@@ -163,3 +163,87 @@ def test_collect_runtime_trace_normalizes_the_root_key(
     asyncio.run(rt.collect_runtime_trace("main"))
 
     assert seen == ["agent:main:session:main"]
+
+
+def _result_with_trace(
+    task_id: str,
+    *,
+    main_cost: float,
+    child_costs: list[float],
+    main_tokens: dict[str, int],
+    child_tokens: dict[str, int],
+    main_iterations: int = 5,
+    child_iterations: int = 3,
+    resolved: bool = False,
+) -> dict[str, Any]:
+    return {
+        "id": task_id,
+        "resolved": resolved,
+        "runtime_trace": {
+            "main_agent": {
+                "estimated_cost_usd": main_cost,
+                "iterations_used": main_iterations,
+                "tokens": main_tokens,
+            },
+            "subagents": [
+                {
+                    "estimated_cost_usd": cost,
+                    "iterations_used": child_iterations,
+                    "tokens": child_tokens,
+                }
+                for cost in child_costs
+            ],
+        },
+    }
+
+
+def test_cost_summary_aggregates_main_and_subagents(monkeypatch: pytest.MonkeyPatch):
+    """P4: main/subagent USD, calls, cache-hit and per-resolved from traces."""
+    monkeypatch.setattr(
+        "config.features.infra_side.model_pricing.resolve_model_pricing",
+        lambda model: {"input": 1.0, "output": 2.0, "cache_read": 0.1},
+    )
+    results = [
+        _result_with_trace(
+            "t1",
+            main_cost=0.1,
+            child_costs=[0.2, 0.3],
+            main_tokens={"input": 1000, "output": 100, "cache_read": 800},
+            child_tokens={"input": 2000, "output": 200, "cache_read": 1500},
+            resolved=True,
+        ),
+        _result_with_trace(
+            "t2",
+            main_cost=0.05,
+            child_costs=[],
+            main_tokens={"input": 500, "output": 50},
+            child_tokens={},
+            resolved=False,
+        ),
+    ]
+
+    summary = rt.cost_summary(results, model="fake-model")
+
+    breakdown = summary["cost_breakdown"]
+    assert breakdown["main_usd"] == pytest.approx(0.15)
+    assert breakdown["subagents_usd"] == pytest.approx(0.5)
+    assert summary["all_attempts_cost"] == pytest.approx(0.65)
+    assert summary["cost_per_resolved_task"] == pytest.approx(0.65)
+    assert summary["model_calls"] == {"main": 10, "subagents": 6}
+    # cache-hit USD: main 800*0.1/1M + children (1500*2)*0.1/1M = 0.00038,
+    # rounded to 4 decimals by the report payload.
+    assert breakdown["cache_hit_usd"] == pytest.approx(0.0004)
+    assert summary["subagent_cache_hit"] == pytest.approx(0.75)
+    assert summary["tasks_with_cost"] == 2
+
+
+def test_cost_summary_is_fail_open_on_empty_traces():
+    """A task with no runtime_trace yields zeros, never an exception."""
+    summary = rt.cost_summary([{"id": "t1", "resolved": False}])
+
+    assert summary["cost_breakdown"]["main_usd"] == 0.0
+    assert summary["all_attempts_cost"] == 0.0
+    assert summary["cost_per_resolved_task"] is None
+    assert summary["subagent_cache_hit"] is None
+    assert summary["model_calls"] == {"main": 0, "subagents": 0}
+    assert summary["tasks_with_cost"] == 0

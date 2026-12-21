@@ -62,7 +62,7 @@ from evals.deepswe import (  # noqa: E402
     tool_batching,
 )
 from evals.deepswe.instances import Task  # noqa: E402
-from evals.shared import score_reporter  # noqa: E402
+from evals.shared import runtime_trace, score_reporter  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
     pin_eval_budget,
@@ -921,6 +921,9 @@ async def _run(
         },
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
         "code_intel_summary": score_reporter.code_intel_summary(results),
+        "cost_summary": runtime_trace.cost_summary(
+            results, model=str((harness._model_info() or {}).get("model") or "")
+        ),
         "aggregate": _aggregate(results, started),
         "tasks": results,
     }
