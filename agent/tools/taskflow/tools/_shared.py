@@ -46,7 +46,14 @@ def requester_session_key(session_id: str) -> str:
     return f"agent:main:session:{session_id}"
 
 
-def result_hash(child_session_key: str, result: str, step_outcome: str = "") -> str:
+def result_hash(
+    child_session_key: str,
+    result: str,
+    step_outcome: str = "",
+    *,
+    flow_id: str = "",
+    step_id: str = "",
+) -> str:
     """Fingerprint a resume payload for idempotency.
 
     The declared outcome is part of the identity ONLY when one is given: the
@@ -54,10 +61,14 @@ def result_hash(child_session_key: str, result: str, step_outcome: str = "") -> 
     budget exhaustion outranks the gates), and the agent must be able to
     RE-DECLARE the same stored text as a success so the judge actually sees it.
     Without the outcome in the key that second resume was "already resumed" and
-    the full result could never be re-judged. An outcome-less call keeps the
-    historical hash, so older result rows still dedupe.
+    the full result could never be re-judged. TaskFlow chain steps share one
+    child session, so ``flow_id`` / ``step_id`` (when supplied) join the key to
+    keep identical results on different steps distinct.
     """
-    payload = f"{child_session_key}\x1f{result}"
+    prefix = ""
+    if flow_id or step_id:
+        prefix = f"{flow_id}\x1f{step_id}\x1f"
+    payload = f"{prefix}{child_session_key}\x1f{result}"
     if step_outcome:
         payload = f"{payload}\x1f{step_outcome}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
@@ -295,6 +306,9 @@ _OPTIONAL_STEP_FIELDS: tuple[str, ...] = (
     "self_evaluate",  # bool: enable 1-10 scoring instead of a binary verdict
     "self_eval_min_score",  # int: score >= this passes (default 7)
     "self_eval_max_retries",  # int: score-retry cap before forced pass (default 5)
+    # Linear-chain session reuse metadata (computed from the DAG).
+    "chain_id",
+    "chain_position",
 )
 
 
@@ -500,12 +514,137 @@ def _aggregate_sections(sections: list[tuple[str, str]]) -> list[str]:
     return rendered
 
 
-def mark_step_done(steps: list[dict], child_session_key: str) -> str | None:
-    """Mark the step matching ``child_session_key`` done; return its id.
+def compute_chains(
+    steps: list[dict], *, max_steps: int | None = None
+) -> dict[str, tuple[str, str]]:
+    """Compute maximal linear chains on a step DAG.
 
-    Returns ``None`` when no step carries that child key. Idempotent: a
-    repeated call for the same key returns the same id and leaves the step done.
+    Returns ``{step_id: (chain_id, chain_position)}`` where position is
+    ``head`` / ``intermediate`` / ``tail`` (a one-step chain is ``tail``).
+    Breakpoints are nodes with in-degree > 1 or out-degree > 1; a chain longer
+    than ``chain_max_steps`` splits and the next node starts a new chain.
     """
+    if not isinstance(steps, list) or not steps:
+        return {}
+    by_id: dict[str, dict] = {}
+    order: list[str] = []
+    for index, step in enumerate(steps):
+        if not isinstance(step, dict):
+            continue
+        sid = str(step.get("step_id") or "").strip()
+        if not sid or sid in by_id:
+            continue
+        by_id[sid] = step
+        order.append(sid)
+    if not by_id:
+        return {}
+    limit = int(TASKFLOW_INFRA["chain_max_steps"] if max_steps is None else max_steps)
+    limit = max(1, limit)
+    deps: dict[str, list[str]] = {}
+    children: dict[str, list[str]] = {sid: [] for sid in order}
+    for sid in order:
+        raw = by_id[sid].get("depends_on") or []
+        valid: list[str] = []
+        for dep in raw:
+            dep_id = str(dep or "").strip()
+            if dep_id in by_id and dep_id != sid and dep_id not in valid:
+                valid.append(dep_id)
+        deps[sid] = valid
+        for dep_id in valid:
+            children[dep_id].append(sid)
+    # Kahn topological order with the step-list index as a stable tie-break.
+    index_of = {sid: i for i, sid in enumerate(order)}
+    indeg = {sid: len(deps[sid]) for sid in order}
+    ready = sorted([sid for sid in order if indeg[sid] == 0], key=lambda sid: index_of[sid])
+    topo: list[str] = []
+    while ready:
+        sid = ready.pop(0)
+        topo.append(sid)
+        for child in children[sid]:
+            indeg[child] -= 1
+            if indeg[child] == 0:
+                ready.append(child)
+                ready.sort(key=lambda sid: index_of[sid])
+    for sid in order:  # defensive: a cycle (should be rejected earlier) still maps
+        if sid not in topo:
+            topo.append(sid)
+
+    chain_of: dict[str, str] = {}
+    members: dict[str, list[str]] = {}
+    for sid in topo:
+        parent_list = deps[sid]
+        parent_chain: str | None = None
+        if len(parent_list) == 1:
+            parent = parent_list[0]
+            if len(children[parent]) == 1:
+                candidate = chain_of.get(parent)
+                if candidate is not None and len(members.get(candidate, [])) < limit:
+                    parent_chain = candidate
+        if parent_chain is None:
+            chain_id = f"chain:{sid}"
+            parent_chain = chain_id
+            members[chain_id] = []
+        chain_of[sid] = parent_chain
+        members[parent_chain].append(sid)
+
+    result: dict[str, tuple[str, str]] = {}
+    for chain_id, ids in members.items():
+        if len(ids) == 1:
+            result[ids[0]] = (chain_id, "tail")
+            continue
+        for pos, sid in enumerate(ids):
+            position = "head" if pos == 0 else ("tail" if pos == len(ids) - 1 else "intermediate")
+            result[sid] = (chain_id, position)
+    return result
+
+
+def refresh_step_chains(steps: list[dict], *, preserve_active: bool = True) -> None:
+    """Write ``chain_id`` / ``chain_position`` onto steps when the flag is on.
+
+    Existing DISPATCHED/DONE steps keep their assignment (a live/completed
+    child must never be re-homed); every other step takes the fresh DAG result.
+    When ``chain_session_reuse_enabled`` is false no chain metadata is added, so
+    old flows stay byte-identical.
+    """
+    if not TASKFLOW_INFRA.get("chain_session_reuse_enabled"):
+        return
+    computed = compute_chains(steps)
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        sid = str(step.get("step_id") or "")
+        if (
+            preserve_active
+            and step.get("chain_id")
+            and step_status(step)
+            in (
+                StepStatus.DISPATCHED.value,
+                StepStatus.DONE.value,
+            )
+        ):
+            continue
+        mapped = computed.get(sid)
+        if mapped is None:
+            continue
+        step["chain_id"], step["chain_position"] = mapped
+
+
+def mark_step_done(
+    steps: list[dict], child_session_key: str, *, step_id: str | None = None
+) -> str | None:
+    """Mark the step matching ``child_session_key`` (or ``step_id``) done.
+
+    Returns ``None`` when no step matches. Idempotent: a repeated call for the
+    same key returns the same id and leaves the step done. ``step_id`` is the
+    precise selector for chain sessions whose steps share a child key.
+    """
+    if not child_session_key and not step_id:
+        return None
+    if step_id:
+        for step in steps:
+            if str(step.get("step_id") or "") == str(step_id):
+                step["status"] = str(StepStatus.DONE)
+                return step.get("step_id")
     if not child_session_key:
         return None
     for step in steps:
@@ -577,6 +716,29 @@ def unlock_dependents(steps: list[dict]) -> list[str]:
             if step_id is not None:
                 newly_ready.append(step_id)
     return newly_ready
+
+
+def apply_chain_updates(
+    fresh_state: dict,
+    chain_updates: dict[str, str] | None,
+    retired_keys: list[str] | None = None,
+) -> None:
+    """Merge dispatched chain session keys into a freshly-read flow state."""
+    updates = {str(k): str(v) for k, v in (chain_updates or {}).items() if k and v}
+    retired = [str(k) for k in (retired_keys or []) if str(k or "").strip()]
+    if not updates and not retired:
+        return
+    mapping = fresh_state.get("chain_session_keys")
+    mapping = dict(mapping) if isinstance(mapping, dict) else {}
+    mapping.update(updates)
+    fresh_state["chain_session_keys"] = mapping
+    if retired:
+        existing = fresh_state.get("chain_retired_session_keys")
+        existing = [str(k) for k in existing] if isinstance(existing, list) else []
+        for key in retired:
+            if key not in existing:
+                existing.append(key)
+        fresh_state["chain_retired_session_keys"] = existing
 
 
 #: Step statuses that end a step's life. Mirrors ``step_state._TERMINAL`` but
@@ -1083,3 +1245,41 @@ def _max_chain_depth(steps: list) -> int:
         return result
 
     return max((_depth(node) for node in graph), default=0)
+
+
+async def cleanup_flow_chain_sessions(state: dict) -> int:
+    """Prune/delete every chain session recorded in a terminal flow state.
+
+    Best-effort (fail-open); returns the number of sessions cleaned. With the
+    chain flag off (no mapping) this is a no-op.
+    """
+    keys: list[str] = []
+    mapping = state.get("chain_session_keys")
+    if isinstance(mapping, dict):
+        keys.extend(str(v or "").strip() for v in mapping.values())
+    retired = state.get("chain_retired_session_keys")
+    if isinstance(retired, list):
+        keys.extend(str(v or "").strip() for v in retired)
+    unique = list(dict.fromkeys(k for k in keys if k))
+    if not unique:
+        return 0
+    from agent.checkpointer.async_sqlite_checkpointer import prune_session_checkpoints
+    from agent.tools.subagent.session.cleanup import delete_subagent_session_for_cleanup
+
+    cleaned = 0
+    for key in unique:
+        try:
+            # Never delete a checkpoint a live run may still write to.
+            from agent.tools.subagent.registry.helpers import is_live_unended_run
+            from agent.tools.subagent.registry.memory import (
+                find_runs_by_child_session_key,
+            )
+
+            if any(is_live_unended_run(run) for run in find_runs_by_child_session_key(key)):
+                continue
+            await prune_session_checkpoints(key)
+            await delete_subagent_session_for_cleanup(key)
+            cleaned += 1
+        except Exception:
+            logger.debug("chain session cleanup skipped for {}", key, exc_info=True)
+    return cleaned

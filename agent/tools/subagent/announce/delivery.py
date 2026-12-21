@@ -145,7 +145,7 @@ def _mark_delivered(run: SubagentRunRecord) -> None:
 
 def _check_delivery_mirror(run: SubagentRunRecord) -> bool:
     """Content-based deduplication: skip if an identical result was already delivered."""
-    content_key = f"{run.child_session_key}:{run.generation}:{(run.completion.result_text or '')[:200]}"  # Truncate to limit key size
+    content_key = f"{run.run_id}:{(run.completion.result_text or '')[:200]}"
     if content_key in _delivery_mirror:
         logger.debug("Delivery mirror hit for run {}, skipping duplicate", run.run_id)
         return True
@@ -604,7 +604,13 @@ async def _try_auto_resume_taskflow(run: SubagentRunRecord) -> bool:
     try:
         from agent.tools.taskflow.registry import store_sqlite as taskflow_store
 
-        flow = await taskflow_store.get_flow_for_child_session(run.child_session_key)
+        # Chain steps share one child_session_key: route by the run's own
+        # flow_id/step_id instead of scanning active flows for a first match.
+        flow = None
+        if getattr(run, "flow_id", None):
+            flow = await taskflow_store.get_flow_by_id(str(run.flow_id))
+        if flow is None:
+            flow = await taskflow_store.get_flow_for_child_session(run.child_session_key)
         if flow is None:
             return False
         flow_id = str(flow.get("flow_id") or "")
@@ -643,6 +649,7 @@ async def _try_auto_resume_taskflow(run: SubagentRunRecord) -> bool:
             result=result_text,
             session_id=owner_session_id,
             step_outcome=declared_outcome,
+            step_id=getattr(run, "step_id", None) or "",
         )
         first_line = answer.splitlines()[0] if answer else ""
         if isinstance(answer, str) and answer.startswith("Error:"):
@@ -683,7 +690,14 @@ async def _remember_blocked_step(
 
         flow = await taskflow_store.get_flow(flow_id, owner_session_id)
         steps = list(((flow or {}).get("state") or {}).get("steps") or [])
-        step = next((s for s in steps if s.get("child_session_key") == run.child_session_key), None)
+        run_step_id = str(getattr(run, "step_id", None) or "")
+        step = None
+        if run_step_id:
+            step = next((s for s in steps if str(s.get("step_id") or "") == run_step_id), None)
+        if step is None:
+            step = next(
+                (s for s in steps if s.get("child_session_key") == run.child_session_key), None
+            )
         if step is None or str(step.get("status") or "") != "blocked":
             return
         reason = " ".join(str(step.get("block_reason") or "").split())

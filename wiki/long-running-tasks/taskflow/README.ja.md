@@ -70,7 +70,7 @@ TaskFlow（`agent/tools/taskflow/`）は、SQLite（WAL モード）上に構築
 
 - **分離されたディスパッチ**：ステップは既存の spawn パイプラインを通じて分離された子エージェントセッションを spawn して実行。結果は announce/settle-wake パイプラインを通じて還流。
 
-- **べき等リジューム**：`(child_session_key, result)` ペアをフィンガープリント化。重複配信は二度注入されない。
+- **べき等リジューム**：`(flow_id, step_id, child_session_key, result, step_outcome)` タプルをフィンガープリント化。重複配信は二度注入されない（チェーンのステップは同じ子セッションを共有する）。
 
 - **エラー即テキスト契約**：ツールは LLM に業務エラーを raise しない。`Error:` プレフィックス付きの人間可読文字列を返す。
 
@@ -759,7 +759,7 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 
 
-`taskflow(action="resume")` は `(child_session_key, result)` ペアを SHA-256 で 16 ヘックス文字に切り詰めてフィンガープリント化。注入前にフローの `results` リストに同じ `result_hash` が存在するか確認。存在する場合、呼び出しは no-op：再注入もリビジョン増分も行わない。これにより announce パイプラインの重複配信が安全になる——重複配信が状態を破損しない。
+`taskflow(action="resume")` は `(flow_id, step_id, child_session_key, result, step_outcome)` タプルを SHA-256 で 16 ヘックス文字に切り詰めてフィンガープリント化。注入前にフローの `results` リストに同じ `result_hash` が存在するか確認。存在する場合、呼び出しは no-op：再注入もリビジョン増分も行わない。これにより announce パイプラインの重複配信が安全になる——重複配信が状態を破損しない。
 
 
 

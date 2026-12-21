@@ -314,8 +314,12 @@ class EvidenceLedger:
         return SessionEvidenceLedger(session_key)
 
     @classmethod
-    def read_for_flow(cls, flow_id: str) -> list[dict]:
-        """Read one flow's rows in insertion order (``flow_id`` NULL never matches)."""
+    def read_for_flow(cls, flow_id: str, *, step_id: str | None = None) -> list[dict]:
+        """Read one flow's rows in insertion order (``flow_id`` NULL never matches).
+
+        An optional ``step_id`` filters rows by the JSON payload's ``step_id``
+        (no schema change needed).
+        """
         flow_id = str(flow_id or "").strip()
         if not flow_id:
             return []
@@ -325,7 +329,13 @@ class EvidenceLedger:
                     "SELECT * FROM evidence_events WHERE flow_id = ? ORDER BY event_id ASC",
                     (flow_id,),
                 ).fetchall()
-            return [cls._record(row) for row in rows]
+            records = [cls._record(row) for row in rows]
+            wanted = str(step_id or "").strip()
+            if wanted:
+                records = [
+                    record for record in records if str(record.get("step_id") or "") == wanted
+                ]
+            return records
         except sqlite3.Error:
             logger.warning("evidence ledger read_for_flow failed (fail-open)", exc_info=True)
             return []

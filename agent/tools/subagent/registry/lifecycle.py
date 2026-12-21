@@ -292,10 +292,10 @@ async def _start_announce_cleanup_flow(run: SubagentRunRecord) -> None:
     if should_cleanup:
         _cleanup_generations[run.run_id] = run.generation
         await _finalize_cleanup(run, reason)
-    elif reason == "defer_descendants":
-        logger.info("Cleanup deferred for run {}: active descendants exist", run.run_id)
+    elif reason in ("defer_descendants", "chain_fork_pending"):
+        logger.info("Cleanup deferred for run {}: {}", run.run_id, reason)
         _schedule_deferred_cleanup_resume(run, delay_seconds=5.0)
-    elif reason.startswith("delivery_"):
+    elif reason.startswith("delivery_") or reason in ("chain_continues", "chain_waiting"):
         logger.info("Cleanup deferred for run {}: {}", run.run_id, reason)
 
 
@@ -313,13 +313,44 @@ async def _finalize_cleanup(run: SubagentRunRecord, reason: str) -> None:
         _cleanup_generations.pop(run.run_id, None)
         return
 
+    chain_sessions: list[str] = []
+    if run.chain_position is not None:
+        chain_sessions = [run.child_session_key]
+        try:
+            from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+            run_flow_id = str(run.flow_id or "").strip()
+            flow = taskflow_store.get_flow_by_id_sync(run_flow_id) if run_flow_id else None
+            retired = ((flow or {}).get("state") or {}).get("chain_retired_session_keys")
+            if isinstance(retired, list):
+                for key in retired:
+                    text = str(key or "").strip()
+                    if text and text not in chain_sessions:
+                        chain_sessions.append(text)
+        except Exception:
+            logger.debug("chain cleanup: flow read skipped for {}", run.run_id, exc_info=True)
+
     if run.cleanup == "delete" and not _should_retain_attachments(run):
         if run.attachments_dir:
             safe_remove_attachments_dir(run.attachments_dir, run.attachments_root_dir)
 
         from ..session.cleanup import delete_subagent_session_for_cleanup
 
-        await delete_subagent_session_for_cleanup(run.child_session_key)
+        for session_key in chain_sessions or [run.child_session_key]:
+            if chain_sessions:
+                try:
+                    from agent.checkpointer.async_sqlite_checkpointer import (
+                        prune_session_checkpoints,
+                    )
+
+                    await prune_session_checkpoints(session_key)
+                except Exception:
+                    logger.debug(
+                        "chain cleanup: checkpoint prune skipped for {}",
+                        session_key,
+                        exc_info=True,
+                    )
+            await delete_subagent_session_for_cleanup(session_key)
 
     from ..registry import update_run
 

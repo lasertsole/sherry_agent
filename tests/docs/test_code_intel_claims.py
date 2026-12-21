@@ -84,12 +84,13 @@ def test_the_keyword_layer_claims_match_the_tool_surface():
         "that the keyword layer is a shared, main-agent tool is wrong"
     )
 
-    for role in ("researcher", "librarian"):
-        definition = pathlib.Path(f"agent/tools/subagent/roles/definitions/{role}/AGENTS.md")
-        assert definition.exists(), f"the {role} role definition moved"
-        assert "search_files" in definition.read_text(encoding="utf-8"), (
-            f"the {role} role no longer names search_files, which the document claims it does"
-        )
+    definition = pathlib.Path("agent/tools/subagent/roles/definitions/executor/AGENTS.md")
+    assert definition.exists(), "the shared dual-mode role definition moved"
+    text = definition.read_text(encoding="utf-8")
+    # Both merged modes inherit the full child tool face (search_files included).
+    assert "search_files" in text or "tools: inherit" in text, (
+        "the shared role no longer exposes search_files, which the document claims it does"
+    )
 
 
 def test_the_documented_measurements_are_history_not_assertions():

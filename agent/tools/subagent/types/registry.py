@@ -161,6 +161,14 @@ class SubagentRunRecord(BaseModel):
     #: guessing from task text; None for a free-form spawn.
     step_id: str | None = None
     flow_id: str | None = None
+    #: Linear-chain session reuse metadata (None for non-chain/spawned runs).
+    chain_id: str | None = None
+    chain_position: str | None = None
+    #: Checkpoint fork source for a branch-point chain head.
+    fork_from_session_key: str | None = None
+    #: Trajectory sequence window isolating this run's tool calls for the judge.
+    evidence_start_seq: int | None = None
+    evidence_end_seq: int | None = None
 
     launch_fingerprint: str | None = None
     output_schema: dict | None = None

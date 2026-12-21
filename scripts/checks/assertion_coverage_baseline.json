@@ -312,6 +312,10 @@
       "asserting": 7,
       "tests": 7
     },
+    "tests/agent/middlewares/structured_output_inject/test_structured_output_inject.py": {
+      "asserting": 5,
+      "tests": 5
+    },
     "tests/agent/middlewares/system_prompt/test_prompt_session_isolation.py": {
       "asserting": 9,
       "tests": 9
@@ -363,6 +367,10 @@
     "tests/agent/middlewares/test_compression_media_offload.py": {
       "asserting": 13,
       "tests": 13
+    },
+    "tests/agent/middlewares/test_compression_mode_filter.py": {
+      "asserting": 3,
+      "tests": 3
     },
     "tests/agent/middlewares/test_compression_reminder_snapshot.py": {
       "asserting": 10,
@@ -425,8 +433,8 @@
       "tests": 2
     },
     "tests/agent/middlewares/test_iteration_budget.py": {
-      "asserting": 18,
-      "tests": 18
+      "asserting": 21,
+      "tests": 21
     },
     "tests/agent/middlewares/test_iteration_budget_observer.py": {
       "asserting": 3,
@@ -608,6 +616,14 @@
       "asserting": 18,
       "tests": 18
     },
+    "tests/agent/middlewares/test_subagent_task_anchor.py": {
+      "asserting": 4,
+      "tests": 4
+    },
+    "tests/agent/middlewares/test_subagent_tool_role_gate.py": {
+      "asserting": 6,
+      "tests": 6
+    },
     "tests/agent/middlewares/test_summarization_comprehensive.py": {
       "asserting": 141,
       "tests": 142
@@ -653,8 +669,8 @@
       "tests": 34
     },
     "tests/agent/middlewares/test_task_intent_router.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 16,
+      "tests": 16
     },
     "tests/agent/middlewares/test_taskflow_reminder_ready.py": {
       "asserting": 13,
@@ -669,8 +685,8 @@
       "tests": 42
     },
     "tests/agent/middlewares/test_token_budget.py": {
-      "asserting": 31,
-      "tests": 31
+      "asserting": 33,
+      "tests": 33
     },
     "tests/agent/middlewares/test_token_limit_continuation.py": {
       "asserting": 44,
@@ -681,8 +697,8 @@
       "tests": 5
     },
     "tests/agent/middlewares/test_tool_guardrails.py": {
-      "asserting": 46,
-      "tests": 47
+      "asserting": 53,
+      "tests": 54
     },
     "tests/agent/middlewares/test_tool_media_compress.py": {
       "asserting": 3,
@@ -721,8 +737,8 @@
       "tests": 6
     },
     "tests/agent/middlewares/tool_result_enrichment/test_injectors.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/middlewares/tool_result_enrichment/test_middleware.py": {
       "asserting": 8,
@@ -873,8 +889,8 @@
       "tests": 28
     },
     "tests/agent/tools/code_intel/lsp/test_role_isolation.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 3,
+      "tests": 3
     },
     "tests/agent/tools/code_intel/semantic/test_chunker.py": {
       "asserting": 7,
@@ -1049,8 +1065,8 @@
       "tests": 3
     },
     "tests/agent/tools/ldw/test_leaf.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 7,
+      "tests": 7
     },
     "tests/agent/tools/ldw/test_repair.py": {
       "asserting": 6,
@@ -1101,8 +1117,8 @@
       "tests": 4
     },
     "tests/agent/tools/ptc/test_integration.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 7,
+      "tests": 7
     },
     "tests/agent/tools/ptc/test_replay_scripts.py": {
       "asserting": 10,
@@ -1373,16 +1389,16 @@
       "tests": 2
     },
     "tests/agent/tools/subagent/roles/test_loader.py": {
-      "asserting": 17,
-      "tests": 17
+      "asserting": 10,
+      "tests": 10
     },
     "tests/agent/tools/subagent/spawn/test_code_intel_role_access.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 2,
+      "tests": 2
     },
     "tests/agent/tools/subagent/spawn/test_functional_role_integration.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 7,
+      "tests": 7
     },
     "tests/agent/tools/subagent/spawn/test_load_gate_integration.py": {
       "asserting": 6,
@@ -1393,8 +1409,8 @@
       "tests": 6
     },
     "tests/agent/tools/subagent/spawn/test_system_prompt_role.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 7,
+      "tests": 7
     },
     "tests/agent/tools/subagent/spawn/test_token_attribution.py": {
       "asserting": 8,
@@ -1417,8 +1433,8 @@
       "tests": 3
     },
     "tests/agent/tools/subagent/test_auto_resume.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/tools/subagent/test_backward_compatibility.py": {
       "asserting": 6,
@@ -1432,6 +1448,14 @@
       "asserting": 2,
       "tests": 2
     },
+    "tests/agent/tools/subagent/test_chain_session_continuation.py": {
+      "asserting": 3,
+      "tests": 3
+    },
+    "tests/agent/tools/subagent/test_chain_session_schema_reuse.py": {
+      "asserting": 2,
+      "tests": 2
+    },
     "tests/agent/tools/subagent/test_checkpoint_roundtrip.py": {
       "asserting": 1,
       "tests": 1
@@ -1441,8 +1465,8 @@
       "tests": 6
     },
     "tests/agent/tools/subagent/test_child_tool_role_stamp.py": {
-      "asserting": 2,
-      "tests": 2
+      "asserting": 1,
+      "tests": 1
     },
     "tests/agent/tools/subagent/test_code_intel_researcher_e2e.py": {
       "asserting": 1,
@@ -1451,6 +1475,10 @@
     "tests/agent/tools/subagent/test_completion_cleanup.py": {
       "asserting": 10,
       "tests": 10
+    },
+    "tests/agent/tools/subagent/test_completion_coalesce.py": {
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/tools/subagent/test_completion_drain.py": {
       "asserting": 3,
@@ -1521,12 +1549,16 @@
       "tests": 4
     },
     "tests/agent/tools/subagent/test_goal_loop.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 20,
+      "tests": 20
     },
     "tests/agent/tools/subagent/test_handoff.py": {
       "asserting": 11,
       "tests": 11
+    },
+    "tests/agent/tools/subagent/test_handoff_schema.py": {
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/subagent/test_helpers.py": {
       "asserting": 15,
@@ -1557,16 +1589,12 @@
       "tests": 4
     },
     "tests/agent/tools/subagent/test_kill_v3.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 13,
+      "tests": 13
     },
     "tests/agent/tools/subagent/test_ldw_shim.py": {
       "asserting": 2,
       "tests": 2
-    },
-    "tests/agent/tools/subagent/test_librarian_role.py": {
-      "asserting": 6,
-      "tests": 6
     },
     "tests/agent/tools/subagent/test_lifecycle_v3.py": {
       "asserting": 19,
@@ -1609,8 +1637,8 @@
       "tests": 3
     },
     "tests/agent/tools/subagent/test_pending_injections.py": {
-      "asserting": 13,
-      "tests": 13
+      "asserting": 17,
+      "tests": 17
     },
     "tests/agent/tools/subagent/test_ptc_executor_e2e.py": {
       "asserting": 1,
@@ -1640,9 +1668,13 @@
       "asserting": 3,
       "tests": 3
     },
+    "tests/agent/tools/subagent/test_report_dedup.py": {
+      "asserting": 6,
+      "tests": 6
+    },
     "tests/agent/tools/subagent/test_role_model_family.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/tools/subagent/test_role_model_profile.py": {
       "asserting": 11,
@@ -1712,25 +1744,25 @@
       "asserting": 6,
       "tests": 6
     },
-    "tests/agent/tools/subagent/test_spawn_role_containment.py": {
-      "asserting": 18,
-      "tests": 18
-    },
     "tests/agent/tools/subagent/test_steer_lane.py": {
       "asserting": 2,
       "tests": 2
     },
     "tests/agent/tools/subagent/test_steering_queue.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 12,
+      "tests": 12
     },
     "tests/agent/tools/subagent/test_store_sqlite.py": {
       "asserting": 7,
       "tests": 7
     },
+    "tests/agent/tools/subagent/test_structured_output.py": {
+      "asserting": 6,
+      "tests": 6
+    },
     "tests/agent/tools/subagent/test_structured_output_wiring.py": {
-      "asserting": 18,
-      "tests": 18
+      "asserting": 19,
+      "tests": 19
     },
     "tests/agent/tools/subagent/test_subagent_completion_e2e.py": {
       "asserting": 8,
@@ -1804,6 +1836,10 @@
       "asserting": 3,
       "tests": 3
     },
+    "tests/agent/tools/taskflow/test_chain_session_reuse.py": {
+      "asserting": 9,
+      "tests": 9
+    },
     "tests/agent/tools/taskflow/test_chain_smoke.py": {
       "asserting": 2,
       "tests": 2
@@ -1840,13 +1876,17 @@
       "asserting": 3,
       "tests": 3
     },
+    "tests/agent/tools/taskflow/test_dispatched_orphan_sweep.py": {
+      "asserting": 4,
+      "tests": 4
+    },
     "tests/agent/tools/taskflow/test_environment.py": {
       "asserting": 13,
       "tests": 13
     },
     "tests/agent/tools/taskflow/test_evidence_collector.py": {
-      "asserting": 37,
-      "tests": 37
+      "asserting": 39,
+      "tests": 39
     },
     "tests/agent/tools/taskflow/test_evidence_concurrent.py": {
       "asserting": 2,
@@ -1865,8 +1905,8 @@
       "tests": 2
     },
     "tests/agent/tools/taskflow/test_expectation_closure.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 15,
+      "tests": 15
     },
     "tests/agent/tools/taskflow/test_expert_dispatch.py": {
       "asserting": 5,
@@ -1913,8 +1953,8 @@
       "tests": 4
     },
     "tests/agent/tools/taskflow/test_plan_replan_loop.py": {
-      "asserting": 30,
-      "tests": 30
+      "asserting": 31,
+      "tests": 31
     },
     "tests/agent/tools/taskflow/test_progress_push.py": {
       "asserting": 12,
@@ -1933,8 +1973,8 @@
       "tests": 5
     },
     "tests/agent/tools/taskflow/test_resume_result_source.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 14,
+      "tests": 14
     },
     "tests/agent/tools/taskflow/test_resume_step_guard.py": {
       "asserting": 4,
@@ -1985,8 +2025,8 @@
       "tests": 5
     },
     "tests/agent/tools/taskflow/test_store_sqlite.py": {
-      "asserting": 27,
-      "tests": 27
+      "asserting": 28,
+      "tests": 28
     },
     "tests/agent/tools/taskflow/test_structural_deadlock.py": {
       "asserting": 14,
@@ -2013,8 +2053,8 @@
       "tests": 5
     },
     "tests/agent/tools/taskflow/test_taskflow_dispatch.py": {
-      "asserting": 13,
-      "tests": 13
+      "asserting": 15,
+      "tests": 15
     },
     "tests/agent/tools/taskflow/test_taskflow_list.py": {
       "asserting": 11,
@@ -2045,8 +2085,8 @@
       "tests": 29
     },
     "tests/agent/tools/taskflow/test_taskflow_wait_all.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 14,
+      "tests": 14
     },
     "tests/agent/tools/taskflow/test_template_store.py": {
       "asserting": 9,
@@ -2057,8 +2097,8 @@
       "tests": 12
     },
     "tests/agent/tools/taskflow/test_unreferenced_flow_gc.py": {
-      "asserting": 28,
-      "tests": 28
+      "asserting": 29,
+      "tests": 29
     },
     "tests/agent/tools/taskflow/test_update_steps.py": {
       "asserting": 31,
@@ -2289,8 +2329,8 @@
       "tests": 5
     },
     "tests/agent/tools/todolist/test_store_sqlite.py": {
-      "asserting": 21,
-      "tests": 21
+      "asserting": 22,
+      "tests": 22
     },
     "tests/agent/tools/todolist/test_todolist_e2e.py": {
       "asserting": 13,
@@ -2301,8 +2341,8 @@
       "tests": 3
     },
     "tests/agent/tools/todolist/test_todowrite_actions.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 12,
+      "tests": 12
     },
     "tests/agent/tools/todolist/test_todowrite_refusal.py": {
       "asserting": 4,
@@ -2497,8 +2537,8 @@
       "tests": 5
     },
     "tests/config/test_iteration_budget.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/config/test_llm_retry.py": {
       "asserting": 5,
@@ -2521,8 +2561,8 @@
       "tests": 7
     },
     "tests/config/test_models_settings_migration.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/config/test_models_settings_penalty.py": {
       "asserting": 11,
@@ -2825,8 +2865,8 @@
       "tests": 29
     },
     "tests/evals/test_code_wiki_suite.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 10,
+      "tests": 10
     },
     "tests/evals/test_coding_capability_persona.py": {
       "asserting": 5,
@@ -2837,12 +2877,16 @@
       "tests": 5
     },
     "tests/evals/test_deepswe.py": {
-      "asserting": 9,
-      "tests": 9
+      "asserting": 10,
+      "tests": 10
     },
     "tests/evals/test_deepswe_cache_health.py": {
       "asserting": 15,
       "tests": 15
+    },
+    "tests/evals/test_deepswe_code_intel.py": {
+      "asserting": 4,
+      "tests": 4
     },
     "tests/evals/test_deepswe_continuation.py": {
       "asserting": 10,
@@ -2865,8 +2909,8 @@
       "tests": 7
     },
     "tests/evals/test_deepswe_plan_scope_regression.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 6,
+      "tests": 6
     },
     "tests/evals/test_deepswe_provider_abort.py": {
       "asserting": 5,
@@ -2889,12 +2933,12 @@
       "tests": 8
     },
     "tests/evals/test_deepswe_tool_batching.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 16,
+      "tests": 16
     },
     "tests/evals/test_diagnostics.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/evals/test_drive_cancelled.py": {
       "asserting": 4,
@@ -2933,8 +2977,8 @@
       "tests": 7
     },
     "tests/evals/test_llm_wiki_suite.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 8,
+      "tests": 8
     },
     "tests/evals/test_local_driver.py": {
       "asserting": 16,
@@ -2969,8 +3013,8 @@
       "tests": 7
     },
     "tests/evals/test_runtime_trace.py": {
-      "asserting": 5,
-      "tests": 5
+      "asserting": 7,
+      "tests": 7
     },
     "tests/evals/test_saas_workspace_suite.py": {
       "asserting": 8,
@@ -3173,8 +3217,8 @@
       "tests": 8
     },
     "tests/models/LLMs/test_reasoning_normalizer.py": {
-      "asserting": 13,
-      "tests": 13
+      "asserting": 14,
+      "tests": 14
     },
     "tests/models/LLMs/test_reasoning_payload.py": {
       "asserting": 48,
@@ -3249,8 +3293,8 @@
       "tests": 4
     },
     "tests/models/test_embed_degradation.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 9,
+      "tests": 9
     },
     "tests/models/test_embed_model.py": {
       "asserting": 5,
@@ -3261,8 +3305,8 @@
       "tests": 9
     },
     "tests/models/test_explicit_setup.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/models/test_http_client.py": {
       "asserting": 7,
@@ -3813,8 +3857,8 @@
       "tests": 3
     },
     "tests/server/service/test_quality_plan_fixes.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 8,
+      "tests": 8
     },
     "tests/server/service/test_reasoning_continuation.py": {
       "asserting": 14,
@@ -4249,20 +4293,24 @@
       "tests": 9
     },
     "tests/skills/builtin/code_wiki/test_cli.py": {
-      "asserting": 5,
-      "tests": 5
+      "asserting": 6,
+      "tests": 6
+    },
+    "tests/skills/builtin/code_wiki/test_degradation.py": {
+      "asserting": 6,
+      "tests": 6
     },
     "tests/skills/builtin/code_wiki/test_export_from_index.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 10,
+      "tests": 10
     },
     "tests/skills/builtin/code_wiki/test_integration.py": {
       "asserting": 6,
       "tests": 6
     },
     "tests/skills/builtin/code_wiki/test_options.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/skills/builtin/code_wiki/test_skill_contract.py": {
       "asserting": 1,
@@ -4365,20 +4413,28 @@
       "tests": 13
     },
     "tests/skills/builtin/llm_wiki/test_cli.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 12,
+      "tests": 12
     },
     "tests/skills/builtin/llm_wiki/test_contradictions.py": {
       "asserting": 3,
       "tests": 3
     },
+    "tests/skills/builtin/llm_wiki/test_degradation.py": {
+      "asserting": 6,
+      "tests": 6
+    },
     "tests/skills/builtin/llm_wiki/test_embedding_recall.py": {
       "asserting": 5,
       "tests": 5
     },
+    "tests/skills/builtin/llm_wiki/test_enrich.py": {
+      "asserting": 3,
+      "tests": 3
+    },
     "tests/skills/builtin/llm_wiki/test_export.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/skills/builtin/llm_wiki/test_graph_build.py": {
       "asserting": 5,
@@ -4397,8 +4453,8 @@
       "tests": 14
     },
     "tests/skills/builtin/llm_wiki/test_namespace_stubs.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/skills/builtin/llm_wiki/test_scan_exclusions.py": {
       "asserting": 3,
@@ -4621,8 +4677,8 @@
       "tests": 2
     },
     "tests/workspace/test_prompt_builder_taskflow.py": {
-      "asserting": 15,
-      "tests": 15
+      "asserting": 17,
+      "tests": 17
     },
     "tests/workspace/test_prompt_builder_todos.py": {
       "asserting": 19,

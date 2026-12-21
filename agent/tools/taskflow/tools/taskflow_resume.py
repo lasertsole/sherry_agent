@@ -1,6 +1,6 @@
 """taskflow_resume: inject a child session result into the flow state (openclaw resume).
 
-Idempotency: the (child_session_key, result) pair is fingerprinted; resuming
+Idempotency: the (flow_id, step_id, child_session_key, result) tuple is fingerprinted; resuming
 with the SAME pair again is a no-op that neither re-injects nor bumps the
 revision, so announce-pipeline redeliveries cannot corrupt the state.
 
@@ -18,7 +18,7 @@ from langchain_core.tools import tool
 from loguru import logger
 
 from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
-from agent.tools.subagent.registry.queries import get_run_by_child_session_key
+from agent.tools.subagent.registry.queries import get_run_for_step
 from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
 from agent.tools.subagent.structured_output import (
     parse_structured_output,
@@ -34,6 +34,7 @@ from ._retry import (
     requester_key_for_retry,
     should_retry_failure,
     spawn_replacement,
+    spawn_step_replacement,
     step_retry_count,
     step_spawn_kwargs,
     wait_before_retry,
@@ -41,6 +42,7 @@ from ._retry import (
 )
 from agent.tools.pub_base import SessionId
 from ._shared import (
+    apply_chain_updates,
     apply_dispatched_steps,
     apply_spawn_failures,
     build_task_with_bindings,
@@ -101,14 +103,27 @@ async def _verification_for_step(step: dict) -> dict | None:
 
         from ..evidence_collector import verify_step_evidence
 
-        run = get_run_by_child_session_key(child_key)
+        run = get_run_for_step(
+            step_id=str(step.get("step_id") or "") or None,
+            child_session_key=child_key,
+        )
         handoff = run.completion.handoff if run is not None else None
+        root = resolve_project_dir(child_key, getattr(run, "spawned_cwd", None) if run else None)
+        if run is not None and getattr(run, "chain_id", None):
+            return await verify_step_evidence(
+                handoff,
+                step.get("expected_evidence_chain"),
+                step.get("allowed_paths"),
+                child_key,
+                root,
+                turn_id=run.run_id,
+            )
         return await verify_step_evidence(
             handoff,
             step.get("expected_evidence_chain"),
             step.get("allowed_paths"),
             child_key,
-            resolve_project_dir(child_key, getattr(run, "spawned_cwd", None) if run else None),
+            root,
         )
     except Exception:
         logger.debug("TaskFlow self-eval verification unavailable", exc_info=True)
@@ -219,7 +234,7 @@ async def taskflow_resume(
 ) -> str:
     """Inject a completed child session result into the flow state (idempotent).
 
-    Appends {child_session_key, result} to the flow's results and returns the
+    Appends {child_session_key, result, step_id, result_hash} to the flow's results and returns the
     flow to running when it was waiting. Resuming with the SAME
     child_session_key and result again is a no-op (already resumed), so
     duplicate deliveries never inject twice. Pass expected_revision to fail
@@ -332,6 +347,10 @@ async def taskflow_resume(
             approval=approval,
         )
 
+    explicit_step_id = bool(step_id)
+    state_for_steps = dict(flow["state"] or {})
+    state_steps = list(state_for_steps.get("steps") or [])
+
     # ── Result source (2026-11-24) ─────────────────────────────────────────
     # Omitting `result` means "use the child's own result". The parent only
     # ever sees the DELIVERY CARRIER (capped at ~4k chars), so requiring it to
@@ -342,9 +361,11 @@ async def taskflow_resume(
     child_run = None
     if child_session_key:
         try:
-            from agent.tools.subagent.registry import memory as run_memory
-
-            child_run = run_memory.find_by_child_session_key(child_session_key)
+            child_run = get_run_for_step(
+                flow_id=flow_id,
+                step_id=step_id or None,
+                child_session_key=child_session_key,
+            )
         except Exception:  # noqa: BLE001 - registry unavailable: keep the old path
             child_run = None
     # A schema-bound step is a STRUCTURED-CONTRACT step: the caller passes the
@@ -352,14 +373,24 @@ async def taskflow_resume(
     # schema. Defaulting that to the child's prose answer would break the
     # contract, so the stored-text default and the summary guard apply to
     # PROSE steps only; schema steps keep the pre-change behaviour exactly.
-    schema_step = next(
-        (
-            step
-            for step in (flow["state"] or {}).get("steps") or []
-            if isinstance(step, dict) and step.get("child_session_key") == child_session_key
-        ),
-        None,
-    )
+    if step_id:
+        schema_step = next(
+            (
+                step
+                for step in state_steps
+                if isinstance(step, dict) and str(step.get("step_id") or "") == step_id
+            ),
+            None,
+        )
+    else:
+        schema_step = next(
+            (
+                step
+                for step in state_steps
+                if isinstance(step, dict) and step.get("child_session_key") == child_session_key
+            ),
+            None,
+        )
     schema_bound = isinstance((schema_step or {}).get("response_schema"), dict)
     stored_result = ""
     child_outcome = ""
@@ -412,7 +443,13 @@ async def taskflow_resume(
         if child_outcome:
             source_text += f", child_outcome={child_outcome}"
 
-    result_hash_value = result_hash(child_session_key, result, declared_outcome or "")
+    result_hash_value = result_hash(
+        child_session_key,
+        result,
+        declared_outcome or "",
+        flow_id=flow_id,
+        step_id=step_id or "",
+    )
     state = dict(flow["state"])
     results = list(state.get("results") or [])
     if any(isinstance(r, dict) and r.get("result_hash") == result_hash_value for r in results):
@@ -440,7 +477,7 @@ async def taskflow_resume(
                 f"Error: step '{step_id}' is dispatched to child "
                 f"'{bound_child or '<none>'}', not '{child_session_key}'"
             )
-        if StepStatus(str(by_id.get("status") or "")) in (
+        if explicit_step_id and StepStatus(str(by_id.get("status") or "")) in (
             StepStatus.READY,
             StepStatus.BLOCKED,
         ):
@@ -451,7 +488,8 @@ async def taskflow_resume(
             )
         step = by_id
     else:
-        step = next((s for s in steps if s.get("child_session_key") == child_session_key), None)
+        matching = [s for s in steps if s.get("child_session_key") == child_session_key]
+        step = matching[-1] if matching else None
     resolved_step_id = step.get("step_id") if step is not None else None
     step_id = str(resolved_step_id) if resolved_step_id is not None else None
     pre_status = str(step.get("status") or "") if step is not None else ""
@@ -528,6 +566,8 @@ async def taskflow_resume(
     retry_text = ""
     redispatched_key: str | None = None
     retry_count_after: int | None = None
+    retry_chain_updates: dict[str, str] = {}
+    retry_retired_keys: list[str] = []
     if step is not None:
         policy = normalize_policy(step)
         if policy is not None and should_retry_failure(
@@ -548,15 +588,27 @@ async def taskflow_resume(
             else:
                 feedback = str(step.get("judge_feedback") or "")
             try:
-                redispatched_key = await spawn_replacement(
+                (
+                    redispatched_key,
+                    retry_chain_updates,
+                    retry_retired_keys,
+                ) = await spawn_step_replacement(
                     with_judge_feedback(
                         build_task_with_bindings(
-                            build_task_with_dep_results(step, steps, results), step, steps, results
+                            build_task_with_dep_results(step, steps, results),
+                            step,
+                            steps,
+                            results,
                         ),
                         feedback,
                     ),
                     requester_key,
-                    **step_spawn_kwargs(step, flow_id=flow_id),
+                    step,
+                    flow_id=flow_id,
+                    state=state,
+                    # Timeout/crash/exception replacements start a fresh
+                    # session; judge/schema failures continue the same one.
+                    same_session=declared_outcome != StepOutcome.FAILURE.value,
                 )
             except Exception as exc:
                 retry_text = (
@@ -663,7 +715,11 @@ async def taskflow_resume(
                     f"{self_eval.reason} {self_eval.feedback}".strip()
                 )
                 try:
-                    redispatched_key = await spawn_replacement(
+                    (
+                        redispatched_key,
+                        retry_chain_updates,
+                        retry_retired_keys,
+                    ) = await spawn_step_replacement(
                         with_judge_feedback(
                             build_task_with_bindings(
                                 build_task_with_dep_results(step, steps, results),
@@ -674,7 +730,10 @@ async def taskflow_resume(
                             feedback,
                         ),
                         requester_key,
-                        **step_spawn_kwargs(step, flow_id=flow_id),
+                        step,
+                        flow_id=flow_id,
+                        state=state,
+                        same_session=True,
                     )
                 except Exception as exc:  # tool boundary: block instead of raising
                     set_step_status(
@@ -704,7 +763,11 @@ async def taskflow_resume(
             # StepJudge is gone: the child CompletionJudge already ran at spawn
             # completion. Resume only consumes its persisted verdict/feedback.
             child_key = str(step.get("child_session_key") or "")
-            run = get_run_by_child_session_key(child_key)
+            run = get_run_for_step(
+                flow_id=flow_id,
+                step_id=str(step.get("step_id") or "") or None,
+                child_session_key=child_key,
+            )
             completion = run.completion if run is not None else None
             raw_verdict = str(getattr(completion, "judge_verdict", None) or "").strip().lower()
             judge_reason = str(getattr(completion, "judge_feedback", None) or "").strip()
@@ -717,7 +780,11 @@ async def taskflow_resume(
                 if step_retry_count(step) < COMPLETION_JUDGE["max_retries"]:
                     requester_key = requester_key_for_retry(state, session_id)
                     try:
-                        redispatched_key = await spawn_replacement(
+                        (
+                            redispatched_key,
+                            retry_chain_updates,
+                            retry_retired_keys,
+                        ) = await spawn_step_replacement(
                             with_judge_feedback(
                                 build_task_with_bindings(
                                     build_task_with_dep_results(step, steps, results),
@@ -728,7 +795,10 @@ async def taskflow_resume(
                                 feedback,
                             ),
                             requester_key,
-                            **step_spawn_kwargs(step, flow_id=flow_id),
+                            step,
+                            flow_id=flow_id,
+                            state=state,
+                            same_session=True,
                             prior_handoff=getattr(completion, "handoff", None)
                             if completion is not None
                             else None,
@@ -833,6 +903,7 @@ async def taskflow_resume(
                     target["judge_feedback"] = step["judge_feedback"]
             fresh_state["results"] = fresh_results
             fresh_state["steps"] = fresh_steps
+            apply_chain_updates(fresh_state, retry_chain_updates, retry_retired_keys)
             # This resume is progress: give the finish loop fresh budgets.
             fresh_state["finish_nudge_count"] = 0
             fresh_state["consecutive_failures"] = 0
@@ -1037,11 +1108,13 @@ async def _auto_dispatch_ready_locked(
     ]
     requester_key = requester_session_key(session_id)
 
-    async def _spawn_one(sid: str) -> tuple[str, str | None, str | None, str]:
+    async def _spawn_one(
+        sid: str,
+    ) -> tuple[str, str | None, str | None, str, dict[str, str], list[str]]:
         """Spawn one step's child; never raises — the failure is a string."""
         step = by_id.get(sid)
         if step is None:
-            return sid, None, f"{sid}: unknown step", ""
+            return sid, None, f"{sid}: unknown step", "", {}, []
         feedback = str(step.get("judge_feedback") or "").strip()
         task_text = with_judge_feedback(
             build_task_with_bindings(
@@ -1050,29 +1123,29 @@ async def _auto_dispatch_ready_locked(
             feedback,
         )
         try:
-            child_key = await _dispatch.dispatch_child(
+            child_key, updates, retired = await _dispatch.dispatch_taskflow_step(
                 task=task_text,
+                step=step,
+                steps=steps,
+                state=state,
                 requester_session_key=requester_key,
-                label=None,
-                # The wave's steps carry their own spawn contract; a step that
-                # went ready without run_task (taskflow_plan / update_steps) must
-                # still reach its child with the schema / role / model / timeout
-                # the step declares.
-                **step_spawn_kwargs(step, flow_id=flow_id),
+                flow_id=flow_id,
             )
         except Exception as exc:  # the flow advances without this step; report it
             logger.warning(
                 "taskflow auto-dispatch failed for step {} of flow {}: {}", sid, flow_id, exc
             )
-            return sid, None, f"{sid}: {type(exc).__name__}: {exc}", feedback
-        return sid, child_key, None, feedback
+            return sid, None, f"{sid}: {type(exc).__name__}: {exc}", feedback, {}, []
+        return sid, child_key, None, feedback, updates, retired
 
     # The wave spawns CONCURRENTLY, bounded by ``max_parallel_dispatch`` (the
     # SUBAGENT lane is the global backpressure; this cap keeps one dispatch call
     # from flooding it). Results are collected in the caller's order.
     semaphore = asyncio.Semaphore(max(1, int(TASKFLOW_INFRA["max_parallel_dispatch"])))
 
-    async def _bounded(sid: str) -> tuple[str, str | None, str | None, str]:
+    async def _bounded(
+        sid: str,
+    ) -> tuple[str, str | None, str | None, str, dict[str, str], list[str]]:
         async with semaphore:
             return await _spawn_one(sid)
 
@@ -1080,7 +1153,13 @@ async def _auto_dispatch_ready_locked(
 
     records: list[dict] = []
     failed_records: list[dict] = []
-    for sid, child_key, failure, feedback in spawned:
+    chain_updates: dict[str, str] = {}
+    retired_keys: list[str] = []
+    for sid, child_key, failure, feedback, updates, retired in spawned:
+        chain_updates.update(updates)
+        for key in retired:
+            if key not in retired_keys:
+                retired_keys.append(key)
         if failure is not None or child_key is None:
             message = failure or f"{sid}: dispatch returned no child key"
             failures.append(message)
@@ -1102,7 +1181,7 @@ async def _auto_dispatch_ready_locked(
         )
         dispatched.append(sid)
 
-    if records or failed_records:
+    if records or failed_records or chain_updates or retired_keys:
         # Persist through the CAS-retry helper: the children are ALREADY alive,
         # so a concurrent writer must not be able to drop their keys — the
         # callback re-applies the records onto the fresh step list instead.
@@ -1114,6 +1193,7 @@ async def _auto_dispatch_ready_locked(
             fresh_state["steps"] = apply_spawn_failures(
                 apply_dispatched_steps(fresh_steps, records), failed_records
             )
+            apply_chain_updates(fresh_state, chain_updates, retired_keys)
             return fresh_state
 
         updated, error = await update_flow_with_conflict_retry(

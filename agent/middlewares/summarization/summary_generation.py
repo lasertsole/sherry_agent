@@ -319,6 +319,7 @@ def _serialize_for_summary(
     if current_mode is None:
         current_mode = _current_run_mode(session_id)
     active_mode: str | None = None
+    cross_mode = False
     for msg in messages:
         content = msg.content if isinstance(msg.content, str) else str(msg.content)
         meta = getattr(msg, "metadata", None) or {}

@@ -62,6 +62,9 @@ def register_run(
     wake_on_descendant_settle: bool = False,
     expert_id: str | None = None,
     team_id: str | None = None,
+    chain_id: str | None = None,
+    chain_position: str | None = None,
+    fork_from_session_key: str | None = None,
 ) -> SubagentRunRecord:
     """Register a new sub-agent run in memory and SQLite with the given parameters."""
     config = get_config()
@@ -116,6 +119,9 @@ def register_run(
         output_schema=output_schema,
         step_id=step_id,
         flow_id=flow_id,
+        chain_id=chain_id,
+        chain_position=chain_position,
+        fork_from_session_key=fork_from_session_key,
         attachments_dir=attachments_dir,
         attachments_root_dir=attachments_root_dir,
     )

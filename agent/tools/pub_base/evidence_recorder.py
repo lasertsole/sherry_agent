@@ -69,6 +69,7 @@ def record_verification_evidence(
             return
         exit_code = _parse_exit_code(result)
         flow_id = str(state_register_mem.get_state(session_id, StateKey.FLOW_ID, "") or "").strip()
+        step_id = str(state_register_mem.get_state(session_id, StateKey.STEP_ID, "") or "").strip()
         fields: dict = {
             "kind": kind,
             "command": command,
@@ -82,6 +83,7 @@ def record_verification_evidence(
             # NULL for main/non-TaskFlow sessions; a step child (and a finish
             # replay, once the creator is stamped) carries its flow.
             "flow_id": flow_id or None,
+            "step_id": step_id or None,
         }
         if sandboxed is not None:
             fields["sandboxed"] = sandboxed

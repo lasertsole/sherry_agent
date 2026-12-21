@@ -149,3 +149,37 @@ async def test_error_outcome_is_declared_failure(monkeypatch, flow_store):
 
     assert ok is True
     assert fake_resume.calls[0]["step_outcome"] == "failure"
+
+
+@pytest.mark.asyncio
+async def test_chain_run_routes_by_flow_id_step_id_without_scanning_child_key(monkeypatch):
+    import importlib
+
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+    fake_resume = _FakeResume()
+    flow = {
+        "flow_id": "flow-1",
+        "state": {},
+        "session_id": "sess-parent",
+    }
+
+    async def _by_id(flow_id):
+        assert flow_id == "flow-1"
+        return flow
+
+    async def _must_not_scan(key):
+        raise AssertionError("chain run must route by flow_id/step_id")
+
+    monkeypatch.setattr(taskflow_store, "get_flow_by_id", _by_id)
+    monkeypatch.setattr(taskflow_store, "get_flow_for_child_session", _must_not_scan)
+    resume_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_resume")
+    monkeypatch.setattr(resume_mod, "taskflow_resume", fake_resume)
+    run = _run().model_copy(update={"flow_id": "flow-1", "step_id": "step-2"})
+
+    ok = await delivery_mod._try_auto_resume_taskflow(run)
+
+    assert ok is True
+    assert fake_resume.calls[0]["flow_id"] == "flow-1"
+    assert fake_resume.calls[0]["step_id"] == "step-2"
+    assert fake_resume.calls[0]["child_session_key"] == "agent:main:subagent:c1"

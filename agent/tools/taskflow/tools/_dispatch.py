@@ -20,6 +20,7 @@ import threading
 import weakref
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 from loguru import logger
 
@@ -69,6 +70,10 @@ async def dispatch_child(
     expert_iteration_budget: int | None = None,
     expert_max_output_tokens: int | None = None,
     expert_context_window: int | None = None,
+    fork_from_session_key: str | None = None,
+    chain_id: str | None = None,
+    chain_position: str | None = None,
+    existing_session_key: str | None = None,
 ) -> str:
     """Dispatch a detached child session and return its child_session_key.
 
@@ -158,7 +163,7 @@ async def dispatch_child(
 
         task = build_continuation_task(prior_handoff, task)
 
-    result = await spawn_subagent_direct(
+    spawn_kwargs: dict[str, Any] = dict(
         task=task,
         requester_session_key=requester_session_key,
         label=label,
@@ -180,6 +185,165 @@ async def dispatch_child(
         max_output_tokens_override=expert_max_output_tokens,
         context_window_override=expert_context_window,
     )
+    if fork_from_session_key:
+        spawn_kwargs["fork_from_session_key"] = fork_from_session_key
+    if chain_id:
+        spawn_kwargs["chain_id"] = chain_id
+    if chain_position:
+        spawn_kwargs["chain_position"] = chain_position
+    if existing_session_key:
+        spawn_kwargs["existing_session_key"] = existing_session_key
+    result = await spawn_subagent_direct(**spawn_kwargs)
     if result.status != "accepted" or not result.child_session_key:
         raise RuntimeError(f"status={result.status} error={result.error}")
     return result.child_session_key
+
+
+async def continue_subagent_session(
+    chain_session_key: str,
+    task: str,
+    requester_session_key: str,
+    *,
+    chain_id: str | None = None,
+    chain_position: str | None = None,
+    **kwargs,
+) -> str:
+    """Start a NEW run on an existing chain child session (same checkpoint)."""
+    return await dispatch_child(
+        task=task,
+        requester_session_key=requester_session_key,
+        label=None,
+        existing_session_key=chain_session_key,
+        chain_id=chain_id,
+        chain_position=chain_position,
+        **kwargs,
+    )
+
+
+def _chain_session_input_tokens(session_key: str) -> int:
+    """Cumulative input tokens this chain session already consumed."""
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        for key in (StateKey.TOKEN_BUDGET_INPUT_USED, StateKey.TOKEN_BUDGET_USED):
+            for register in (state_register_mem, state_register_db):
+                try:
+                    value = register.get_state(session_key, key, None)
+                except Exception:
+                    value = None
+                if value is not None:
+                    try:
+                        used = int(value)
+                    except (TypeError, ValueError):
+                        used = 0
+                    if used > 0:
+                        return used
+    except Exception:
+        logger.debug("chain token usage read failed", exc_info=True)
+    return 0
+
+
+def _fork_source_for_step(step: dict, steps: list[dict]) -> str | None:
+    """The parent child session key a branch-point chain head forks from."""
+    deps = [str(dep) for dep in (step.get("depends_on") or []) if str(dep).strip()]
+    if len(deps) != 1:
+        return None
+    by_id = {str(s.get("step_id") or ""): s for s in steps if isinstance(s, dict)}
+    dep = by_id.get(deps[0])
+    if dep is None:
+        return None
+    dep_id = str(dep.get("step_id") or "")
+    outdegree = sum(
+        1
+        for candidate in steps
+        if isinstance(candidate, dict)
+        and dep_id in {str(d) for d in (candidate.get("depends_on") or [])}
+    )
+    if outdegree <= 1:
+        return None
+    if str(dep.get("status") or "") != "done":
+        return None
+    key = str(dep.get("child_session_key") or "").strip()
+    return key or None
+
+
+async def dispatch_taskflow_step(
+    *,
+    task: str,
+    step: dict,
+    steps: list[dict],
+    state: dict,
+    requester_session_key: str,
+    flow_id: str,
+) -> tuple[str, dict[str, str], list[str]]:
+    """Dispatch one TaskFlow step, routing chain continuations/forks.
+
+    Returns ``(child_session_key, chain_session_updates, retired_session_keys)``.
+    With ``chain_session_reuse_enabled`` off (or a flow without chain metadata)
+    the call is byte-for-byte the historical ``dispatch_child`` path.
+    """
+    from ._retry import step_spawn_kwargs
+
+    spawn_kwargs = step_spawn_kwargs(step, flow_id=flow_id)
+    from config.features import TASKFLOW_INFRA
+
+    chain_id = str(step.get("chain_id") or "").strip() or None
+    position = str(step.get("chain_position") or "").strip() or None
+    if not TASKFLOW_INFRA.get("chain_session_reuse_enabled") or not chain_id:
+        child_key = await dispatch_child(
+            task=task,
+            requester_session_key=requester_session_key,
+            label=None,
+            **spawn_kwargs,
+        )
+        return child_key, {}, []
+
+    mapping = state.get("chain_session_keys")
+    mapping = mapping if isinstance(mapping, dict) else {}
+    chain_key = str(mapping.get(chain_id) or "").strip() or None
+    fork_from = _fork_source_for_step(step, steps)
+    updates: dict[str, str] = {}
+    retired: list[str] = []
+
+    if position != "head" and fork_from is None and chain_key:
+        limit = int(TASKFLOW_INFRA.get("chain_max_tokens") or 0)
+        tokens = _chain_session_input_tokens(chain_key)
+        if limit > 0 and tokens > limit:
+            # Rollover: next step starts a fresh session; keep the old key for
+            # chain-terminal cleanup.
+            child_key = await dispatch_child(
+                task=task,
+                requester_session_key=requester_session_key,
+                label=None,
+                chain_id=chain_id,
+                chain_position=position,
+                **spawn_kwargs,
+            )
+            updates[chain_id] = child_key
+            retired.append(chain_key)
+            return child_key, updates, retired
+        child_key = await continue_subagent_session(
+            chain_session_key=chain_key,
+            task=task,
+            requester_session_key=requester_session_key,
+            chain_id=chain_id,
+            chain_position=position,
+            **spawn_kwargs,
+        )
+        updates[chain_id] = child_key
+        return child_key, updates, retired
+
+    # Chain head / standalone / fork child: normal new spawn (fork copies the
+    # branch parent's checkpoint into the new child thread).
+    child_key = await dispatch_child(
+        task=task,
+        requester_session_key=requester_session_key,
+        label=None,
+        fork_from_session_key=fork_from,
+        chain_id=chain_id,
+        chain_position=position,
+        **spawn_kwargs,
+    )
+    if chain_id:
+        updates[chain_id] = child_key
+    return child_key, updates, retired

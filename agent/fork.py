@@ -292,6 +292,7 @@ async def fork_agent(
     state_extras: dict[str, Any] | None = None,
     fork_turn_num: int | None = None,
     sandbox: bool = False,
+    skip_inherited_marks: bool = False,
 ) -> ForkResult:
     """Run a light fork, or build a heavy fork's inherited context.
 
@@ -327,7 +328,11 @@ async def fork_agent(
         inherited = (
             messages
             if messages is not None
-            else await build_fork_messages(session_id, fork_turn_num=fork_turn_num)
+            else await build_fork_messages(
+                session_id,
+                fork_turn_num=fork_turn_num,
+                skip_inherited_marks=skip_inherited_marks,
+            )
         )
         return ForkResult(
             session_id=session_id,
@@ -429,14 +434,19 @@ async def fork_agent(
 
 
 async def build_fork_messages(
-    parent_session_id: str, *, fork_turn_num: int | None = None
+    parent_session_id: str,
+    *,
+    fork_turn_num: int | None = None,
+    skip_inherited_marks: bool = False,
 ) -> list[BaseMessage]:
-    """The parent checkpoint's inherited rows for a heavy fork (marked model-only).
+    """The parent checkpoint's inherited rows for a heavy fork.
 
     Reads the LIVE transcript (post-compaction, exactly what the parent model
     saw) through the state port, cuts it at ``fork_turn_num`` (``None`` = the
     last completed answer), and marks every row with the side-chat context key.
-    An empty parent yields ``[]`` — the caller decides its fallback.
+    ``skip_inherited_marks=True`` returns the raw messages instead so a TaskFlow
+    branch fork keeps byte-identical content for prefix-cache hits. An empty
+    parent yields ``[]`` — the caller decides its fallback.
     """
     from agent.state_port import read_messages
     from pub.func.message.fork_context import history_up_to_turn, mark_inherited
@@ -444,9 +454,10 @@ async def build_fork_messages(
     parent_messages = list(await read_messages(parent_session_id))
     if not parent_messages:
         return []
-    return [
-        mark_inherited(message) for message in history_up_to_turn(parent_messages, fork_turn_num)
-    ]
+    rows = history_up_to_turn(parent_messages, fork_turn_num)
+    if skip_inherited_marks:
+        return list(rows)
+    return [mark_inherited(message) for message in rows]
 
 
 async def _run_in_lane(

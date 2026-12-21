@@ -29,11 +29,11 @@ from ._retry import (
     is_redispatch,
     normalize_policy,
     step_retry_count,
-    step_spawn_kwargs,
     with_judge_feedback,
 )
 from agent.tools.pub_base import SessionId
 from ._shared import (
+    apply_chain_updates,
     apply_dispatched_steps,
     apply_spawn_failures,
     clear_pause,
@@ -252,13 +252,18 @@ async def _taskflow_dispatch_locked(
             if step.get(field_name) is None and value is not None:
                 step[field_name] = value
 
-    async def _spawn_one(sid: str) -> tuple[str, str | None, Exception | None]:
+    chain_updates: dict[str, str] = {}
+    retired_keys: list[str] = []
+
+    async def _spawn_one(
+        sid: str,
+    ) -> tuple[str, str | None, Exception | None, dict[str, str], list[str]]:
         """Spawn one step's child; never raises — a failure is returned."""
         step = by_id[sid]
         try:
             _resolve_expert(step)
         except Exception as exc:
-            return sid, None, exc
+            return sid, None, exc, {}, []
         feedback = str(step.get("judge_feedback") or "").strip()
         task_text = with_judge_feedback(
             build_task_with_bindings(
@@ -267,18 +272,17 @@ async def _taskflow_dispatch_locked(
             feedback,
         )
         try:
-            child_key = await _dispatch.dispatch_child(
+            child_key, updates, retired = await _dispatch.dispatch_taskflow_step(
                 task=task_text,
+                step=step,
+                steps=steps,
+                state=state,
                 requester_session_key=requester_key,
-                label=None,
-                # The step's own spawn contract rides along (schema, role, model,
-                # timeout): a step registered by taskflow_plan / update_steps must
-                # reach its child with the same configuration run_task would give.
-                **step_spawn_kwargs(step, flow_id=flow_id),
+                flow_id=flow_id,
             )
         except Exception as exc:  # tool boundary: report; the other spawns stand
-            return sid, None, exc
-        return sid, child_key, None
+            return sid, None, exc, {}, []
+        return sid, child_key, None, updates, retired
 
     # The wave spawns CONCURRENTLY, bounded by ``max_parallel_dispatch`` (the
     # SUBAGENT lane queues anything over its own cap as PENDING, so this only
@@ -287,14 +291,20 @@ async def _taskflow_dispatch_locked(
     # every failure is reported by step id.
     semaphore = asyncio.Semaphore(max(1, int(TASKFLOW_INFRA["max_parallel_dispatch"])))
 
-    async def _bounded(sid: str) -> tuple[str, str | None, Exception | None]:
+    async def _bounded(
+        sid: str,
+    ) -> tuple[str, str | None, Exception | None, dict[str, str], list[str]]:
         async with semaphore:
             return await _spawn_one(sid)
 
     spawned = await asyncio.gather(*(_bounded(sid) for sid in requested))
 
     failed_records: list[dict] = []
-    for sid, child_key, exc in spawned:
+    for sid, child_key, exc, updates, retired in spawned:
+        chain_updates.update(updates)
+        for key in retired:
+            if key not in retired_keys:
+                retired_keys.append(key)
         if exc is not None or child_key is None:
             error = exc or RuntimeError("dispatch returned no child key")
             failures.append((sid, error))
@@ -336,6 +346,7 @@ async def _taskflow_dispatch_locked(
         fresh_state["steps"] = apply_spawn_failures(
             apply_dispatched_steps(fresh_steps, records), failed_records
         )
+        apply_chain_updates(fresh_state, chain_updates, retired_keys)
         clear_pause(fresh_state)  # an explicit dispatch resolves a paused flow
         return fresh_state
 

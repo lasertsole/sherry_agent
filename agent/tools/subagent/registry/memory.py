@@ -169,9 +169,17 @@ def clear() -> None:
 
 
 def find_by_child_session_key(child_session_key: str) -> SubagentRunRecord | None:
-    """Find a run record by child_session_key, used to trace back from child agent to run record."""
+    """Find the LATEST run record by child_session_key.
+
+    A linear-chain child session has one run per step, so the newest
+    generation is the active/current run for that session.
+    """
+    runs = find_runs_by_child_session_key(child_session_key)
+    return runs[-1] if runs else None
+
+
+def find_runs_by_child_session_key(child_session_key: str) -> list[SubagentRunRecord]:
+    """All runs sharing a child_session_key, ordered oldest -> newest."""
     with _lock:
-        for run in _runs.values():
-            if run.child_session_key == child_session_key:
-                return run
-    return None
+        matching = [run for run in _runs.values() if run.child_session_key == child_session_key]
+    return sorted(matching, key=lambda run: (run.generation, run.execution.started_at or 0.0))

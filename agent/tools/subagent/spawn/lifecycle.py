@@ -15,7 +15,6 @@ module's own functions.
 import asyncio
 import json
 import time
-import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any, cast
@@ -666,8 +665,14 @@ async def _release_child_resources(run: SubagentRunRecord, child_agent: Any) -> 
         # Keep this child thread to one readable top-level checkpoint (plus its
         # writes). The child is no longer running here; tools/model namespaces
         # are safe to drop, while the latest top-level row is what
-        # sessions_messages reads after a timeout/kill.
-        cleaner = getattr(child_checkpointer, "aclean_thread_checkpoints", None)
+        # sessions_messages reads after a timeout/kill. A linear-chain run
+        # shares its thread with the next step, so its checkpoints are pruned
+        # by chain cleanup instead of per-run release.
+        cleaner = (
+            None
+            if run.chain_position is not None
+            else getattr(child_checkpointer, "aclean_thread_checkpoints", None)
+        )
         if callable(cleaner):
             try:
                 from pub.func import rand_str_to_int
@@ -752,6 +757,28 @@ async def _finalize_child_run(
             or None
         )
 
+    # Record the run's trajectory window in the JSON record (seq bounds; the
+    # precise per-run isolation uses the run_id as the trajectory turn_id).
+    try:
+        end_seq = 0
+        from runtime import hooks
+
+        reader = hooks.resolve(hooks.READ_TRAJECTORY)
+        if reader is not None:
+            events = await reader(run.child_session_key, limit=10000)
+            for event in events or []:
+                if isinstance(event, dict) and str(event.get("turn_id") or "") == run.run_id:
+                    end_seq = max(end_seq, int(event.get("seq") or 0))
+        from ..registry import update_run as _update_run
+
+        _update_run(
+            run.run_id,
+            evidence_start_seq=run.evidence_start_seq if run.evidence_start_seq is not None else 0,
+            evidence_end_seq=end_seq,
+        )
+    except Exception:
+        logger.debug("evidence window stamp skipped for run {}", run.run_id, exc_info=True)
+
     await complete_subagent_run(
         run.run_id,
         outcome,
@@ -815,7 +842,9 @@ async def _execute_subagent(
     needed. The child's sequence counter is dropped in ``finally`` to avoid a
     per-child leak (``turn_end_event`` never runs for a subagent turn).
     """
-    child_turn_id = uuid.uuid4().hex
+    # One run = one trajectory turn; using run_id lets the judge isolate this
+    # step's tool calls even when a chain session holds several runs.
+    child_turn_id = run.run_id
     try:
         with turn_scope(child_turn_id, run.child_session_key):
             with logger.contextualize(**_subagent_log_extra(run)):
@@ -891,12 +920,22 @@ async def _verification_for_run(
         from agent.tools.taskflow.evidence_collector import verify_step_evidence
         from runtime.session.project_dir import resolve_project_dir
 
+        root = resolve_project_dir(run.child_session_key, run.spawned_cwd)
+        if getattr(run, "chain_id", None):
+            return await verify_step_evidence(
+                handoff,
+                chain,
+                allowed,
+                run.child_session_key,
+                root,
+                turn_id=run.run_id,
+            )
         return await verify_step_evidence(
             handoff,
             chain,
             allowed,
             run.child_session_key,
-            resolve_project_dir(run.child_session_key, run.spawned_cwd),
+            root,
         )
     except Exception:
         logger.debug(
@@ -1084,6 +1123,11 @@ async def _execute_subagent_scoped(
     # back, and a plain (no output_schema) child has no structured request
     # for the ladder to ride on, so without this it simply dies mid-run.
     strategy_level = model_caps.get_level(*identity)
+    forced_chain_level = bool(run.chain_id and output_schema is not None and strategy_level < 1)
+    if forced_chain_level:
+        # Chained schema steps use json_object mode (level 1) so history never
+        # carries a previous step's random structured-output tool_call name.
+        strategy_level = 1
     strategy = model_caps.strategy_for(strategy_level)
     if strategy_level:
         logger.info(
@@ -1143,11 +1187,34 @@ async def _execute_subagent_scoped(
                 spawn_depth=run.depth,
             )
 
+            # A reused chain thread may still carry the previous step's
+            # structured_response in its checkpoint state: clear it before the
+            # new step's invoke so LangChain never returns stale data.
+            if run.generation > 0:
+                try:
+                    await child_agent.aupdate_state(agent_config, {"structured_response": None})
+                except Exception:
+                    logger.debug(
+                        "clearing structured_response skipped for run {}", run.run_id, exc_info=True
+                    )
+            inherited_messages: list = []
+            if run.fork_from_session_key:
+                try:
+                    from agent.fork import build_fork_messages
+
+                    inherited_messages = await build_fork_messages(
+                        run.fork_from_session_key, skip_inherited_marks=True
+                    )
+                except Exception:
+                    logger.debug(
+                        "fork checkpoint copy skipped for run {}", run.run_id, exc_info=True
+                    )
             # origin=user makes the task summarize as `[User]` (2000 chars)
             # instead of `[System notice]` (500 chars) when history is compacted.
             # subagent_task marks it as the task anchor that compression
             # re-injects after summarizing away earlier history.
             messages = [
+                *inherited_messages,
                 HumanMessage(
                     content=user_message,
                     metadata={
@@ -1155,7 +1222,7 @@ async def _execute_subagent_scoped(
                         "subagent_task": True,
                         "run_mode": run.functional_role.value,
                     },
-                )
+                ),
             ]
 
             # Invoke the child agent under the wall-clock timeout (0 disables it).
@@ -1201,7 +1268,7 @@ async def _execute_subagent_scoped(
         # The model accepted this rung: if get_level had decayed it, commit the
         # lower level now (a spawn at the persisted level is a no-op, so steady
         # use cannot pin a degradation forever).
-        if output_schema is not None:
+        if output_schema is not None and not forced_chain_level:
             model_caps.confirm_level(*identity, strategy_level)
 
         # Extract the last substantive assistant text as the result text.

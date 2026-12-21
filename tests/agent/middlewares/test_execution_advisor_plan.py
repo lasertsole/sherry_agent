@@ -310,9 +310,8 @@ async def test_messages_mention_code_intel_when_ready(gate, monkeypatch):
     warn, escalated = await _code_intel_messages(gate, monkeypatch, ready=True)
 
     for text in (warn, escalated):
-        assert "researcher" in text.lower()
         assert "explore" in text.lower()
-        assert "Researcher subagents carry code-intel tools" in text
+        assert "EXPLORE subagents carry code-intel tools" in text
 
 
 @pytest.mark.asyncio
@@ -320,8 +319,8 @@ async def test_messages_omit_code_intel_when_unavailable(gate, monkeypatch):
     warn, escalated = await _code_intel_messages(gate, monkeypatch, ready=False)
 
     for text in (warn, escalated):
-        # The base delegation advice still names 'researcher'; only the
-        # availability-gated hint (which names explore) must disappear.
-        assert "researcher" in text.lower()
-        assert "explore" not in text.lower()
-        assert "Researcher subagents carry" not in text
+        # The base delegation advice names explore; only the availability-gated
+        # hint (which also names explore) must disappear.
+        assert "explore" in text.lower()
+        assert "subagents carry code-intel tools" not in text.lower()
+        assert "EXPLORE subagents carry" not in text

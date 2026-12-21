@@ -42,6 +42,7 @@ from ._shared import (
     conflict_error,
     is_terminal,
     not_found_error,
+    refresh_step_chains,
     step_status,
     terminal_error,
     validate_steps_list,
@@ -146,6 +147,16 @@ def _merge_steps(
                 "a done step is final"
             )
         if old_status in (StepStatus.DISPATCHED.value, StepStatus.DONE.value):
+            for chain_field in ("chain_id", "chain_position"):
+                old_value = old.get(chain_field)
+                provided_value = new.get(chain_field)
+                if old_value and provided_value and provided_value != old_value:
+                    return None, (
+                        f"Error: step '{sid}' is {old_status}; its {chain_field} is immutable "
+                        f"(stored={old_value}, provided={provided_value})"
+                    )
+                if old_value and not provided_value:
+                    new[chain_field] = old_value
             old_key = str(old.get("child_session_key") or "").strip()
             provided_key = str(new.get("child_session_key") or "").strip()
             if provided_key and provided_key != old_key:
@@ -262,6 +273,7 @@ async def taskflow_update_steps(
     revision = (
         int(expected_revision) if expected_revision is not None else flow["expected_revision"]
     )
+    refresh_step_chains(merged)
     state["steps"] = merged
     clear_pause(state)  # an explicit step edit resolves a paused flow
     try:

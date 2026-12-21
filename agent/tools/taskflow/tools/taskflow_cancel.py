@@ -89,8 +89,9 @@ async def taskflow_cancel(
             result = {"restored": False, "reason": f"error:{type(exc).__name__}"}
         rollback_note = format_rollback_note(result)
 
-    from ._shared import notify_flow_todos_cancelled
+    from ._shared import cleanup_flow_chain_sessions, notify_flow_todos_cancelled
 
+    await cleanup_flow_chain_sessions(state)
     await notify_flow_todos_cancelled(session_id, flow_id)
     await push_taskflow_progress(session_id)
     return (

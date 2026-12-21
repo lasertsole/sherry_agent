@@ -74,6 +74,15 @@ class SpawnRequest:
     #: requester's scope (backward compat). Writes outside are rejected before
     #: they reach the filesystem. A descendant may only narrow this set.
     writable_dirs: list[str] = field(default_factory=list)
+    #: Linear-chain reuse: continue on an existing child session (same checkpoint
+    #: thread, new run) instead of minting a new uuid session key.
+    existing_session_key: str | None = None
+    #: Fork the parent child's checkpoint into this new child thread at spawn
+    #: (branch point of a TaskFlow linear chain).
+    fork_from_session_key: str | None = None
+    #: TaskFlow chain metadata stamped on the run record for cleanup/evidence.
+    chain_id: str | None = None
+    chain_position: str | None = None
 
     @classmethod
     def from_legacy(cls, **kwargs: Any) -> SpawnRequest:

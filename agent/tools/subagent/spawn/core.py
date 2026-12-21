@@ -642,6 +642,10 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
     expert_iteration_budget = request.iteration_budget
     expert_max_output_tokens = request.max_output_tokens_override
     expert_context_window = request.context_window_override
+    existing_session_key = (request.existing_session_key or "").strip() or None
+    fork_from_session_key = (request.fork_from_session_key or "").strip() or None
+    chain_id = request.chain_id
+    chain_position = request.chain_position
 
     # --- Phases 1–2: input validation and the admission gate ---
     config = get_config()
@@ -728,8 +732,9 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         completion_owner_key=completion_owner_key,
     )
 
-    # Build a globally-unique session key for the child
-    child_session_key = f"agent:{agent_id}:subagent:{uuid.uuid4()}"
+    # Build a globally-unique session key for the child (or continue an
+    # existing chain session: same checkpoint thread, new run record).
+    child_session_key = existing_session_key or f"agent:{agent_id}:subagent:{uuid.uuid4()}"
     role, _ = resolve_subagent_capabilities(child_depth)
 
     # A human-approved high-risk keyword rides into THIS spawn only: the child's
@@ -853,6 +858,9 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         wake_on_descendant_settle=True,  # auto-resume parent when child tree settles
         expert_id=expert_id,
         team_id=_resolve_requester_team_id(requester_session_key),
+        chain_id=chain_id,
+        chain_position=chain_position,
+        fork_from_session_key=fork_from_session_key,
     )
 
     # TaskFlow context is a read-only marker for this child: the evidence

@@ -248,8 +248,12 @@ def find_matching_evidence(claim: str, evidence_rows: list[dict]) -> dict | None
     return None
 
 
-async def _read_tool_calls(session_id: str) -> list[dict[str, Any]]:
-    """``tool_start`` events from the session trajectory (fail-open)."""
+async def _read_tool_calls(session_id: str, *, turn_id: str | None = None) -> list[dict[str, Any]]:
+    """``tool_start`` events from the session trajectory (fail-open).
+
+    ``turn_id`` (the run id on a chain session) isolates one step's tool calls
+    from earlier steps' history in the same session.
+    """
     if not session_id:
         return []
     try:
@@ -271,6 +275,8 @@ async def _read_tool_calls(session_id: str) -> list[dict[str, Any]]:
     calls: list[dict[str, Any]] = []
     for event in events or []:
         if not isinstance(event, dict) or event.get("kind") != "tool_start":
+            continue
+        if turn_id and str(event.get("turn_id") or "") != str(turn_id):
             continue
         payload = event.get("payload")
         if not isinstance(payload, dict):
@@ -618,6 +624,8 @@ async def verify_step_evidence(
     allowed_paths: list[str] | None,
     child_session_key: str,
     project_root: Path | None,
+    *,
+    turn_id: str | None = None,
 ) -> dict[str, Any]:
     """Run the deterministic handoff checks used by CompletionJudge.
 
@@ -630,7 +638,10 @@ async def verify_step_evidence(
         _normalize_success_steps(handoff.get("success_steps")) if isinstance(handoff, dict) else []
     )
     actual_dirty: set[str] = set(dirty_paths(project_root)) if project_root is not None else set()
-    tool_calls = await _read_tool_calls(child_session_key)
+    if turn_id:
+        tool_calls = await _read_tool_calls(child_session_key, turn_id=turn_id)
+    else:
+        tool_calls = await _read_tool_calls(child_session_key)
 
     chain = [node for node in (expected_evidence_chain or []) if isinstance(node, dict)]
     check_1 = _verify_success_path_claims(success_steps, actual_dirty, tool_calls)

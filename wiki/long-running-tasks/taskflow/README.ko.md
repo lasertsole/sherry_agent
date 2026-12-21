@@ -70,7 +70,7 @@ TaskFlow(`agent/tools/taskflow/`)는 SQLite(WAL 모드) 기반의 영속적 태�
 
 - **분리된 디스패치**: 단계는 기존 spawn 파이프라인을 통해 분리된 자식 에이전트 세션을 spawn하여 실행. 결과는 announce/settle-wake 파이프라인을 통해 환류.
 
-- **멱등 리줌**: `(child_session_key, result)` 쌍을 지문화. 중복 배달은 두 번 주입되지 않음.
+- **멱등 리줌**: `(flow_id, step_id, child_session_key, result, step_outcome)` 튜플을 지문화. 중복 배달은 두 번 주입되지 않음(체인 단계는 같은 자식 세션을 공유).
 
 - **에러 즉 텍스트 계약**: 도구는 LLM에 비즈니스 에러를 발생시키지 않음. `Error:` 접두사의 사람 가독 문자열을 반환.
 
@@ -759,7 +759,7 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 
 
-`taskflow(action="resume")`은 `(child_session_key, result)` 쌍을 SHA-256으로 16 헥스 문자로 잘라 지문화. 주입 전에 플로우의 `results` 리스트에 동일한 `result_hash`가 이미 존재하는지 확인. 존재하는 경우, 호출은 no-op: 재주입도 리비전 증분도 수행하지 않음. 이를 통해 announce 파이프라인의 중복 배달이 안전해짐——중복 배달이 상태를 손상시키지 않음.
+`taskflow(action="resume")`은 `(flow_id, step_id, child_session_key, result, step_outcome)` 튜플을 SHA-256으로 16 헥스 문자로 잘라 지문화. 주입 전에 플로우의 `results` 리스트에 동일한 `result_hash`가 이미 존재하는지 확인. 존재하는 경우, 호출은 no-op: 재주입도 리비전 증분도 수행하지 않음. 이를 통해 announce 파이프라인의 중복 배달이 안전해짐——중복 배달이 상태를 손상시키지 않음.
 
 
 

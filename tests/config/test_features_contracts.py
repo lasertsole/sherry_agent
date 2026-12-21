@@ -271,6 +271,9 @@ TASKFLOW_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("reviewer_checklist_enabled", True, bool),
     ("aggregate_result_per_dep_max_chars", 4000, int),
     ("aggregate_result_total_max_chars", 16000, int),
+    ("chain_session_reuse_enabled", False, bool),
+    ("chain_max_steps", 4, int),
+    ("chain_max_tokens", 50000, int),
 ]
 
 TODOLIST_INFRA_ROWS: list[tuple[str, object, type]] = [

@@ -211,6 +211,8 @@ async def spawn_replacement(
     expected_evidence_chain: list[dict] | None = None,
     allowed_paths: list[str] | None = None,
     prior_handoff: dict | None = None,
+    chain_id: str | None = None,
+    chain_position: str | None = None,
 ) -> str:
     """Spawn the step's replacement child through the shared dispatch seam.
 
@@ -221,6 +223,11 @@ async def spawn_replacement(
     so a caller that forgets one is refused rather than silently spawning a
     default child.
     """
+    extra: dict[str, Any] = {}
+    if chain_id:
+        extra["chain_id"] = chain_id
+    if chain_position:
+        extra["chain_position"] = chain_position
     return await _dispatch.dispatch_child(
         task=task,
         requester_session_key=requester_key,
@@ -238,7 +245,64 @@ async def spawn_replacement(
         expected_evidence_chain=expected_evidence_chain,
         allowed_paths=allowed_paths,
         prior_handoff=prior_handoff,
+        **extra,
     )
+
+
+async def spawn_step_replacement(
+    task: str,
+    requester_key: str,
+    step: dict,
+    *,
+    flow_id: str | None,
+    state: dict,
+    same_session: bool,
+    prior_handoff: dict | None = None,
+) -> tuple[str, dict[str, str], list[str]]:
+    """Retry-spawn a step: same-session for judge/schema fail, new for crash.
+
+    Returns ``(new_child_key, chain_session_updates, retired_session_keys)``.
+    With chain reuse off / non-chain steps this is the historical cold
+    ``spawn_replacement`` call.
+    """
+    from config.features import TASKFLOW_INFRA
+
+    chain_id = str(step.get("chain_id") or "").strip() or None
+    position = str(step.get("chain_position") or "").strip() or None
+    enabled = bool(TASKFLOW_INFRA.get("chain_session_reuse_enabled"))
+    if same_session and enabled and chain_id:
+        mapping = state.get("chain_session_keys")
+        chain_key = (
+            str((mapping or {}).get(chain_id) or "").strip() if isinstance(mapping, dict) else ""
+        )
+        if chain_key:
+            key = await _dispatch.continue_subagent_session(
+                chain_session_key=chain_key,
+                task=task,
+                requester_session_key=requester_key,
+                chain_id=chain_id,
+                chain_position=position,
+                prior_handoff=prior_handoff,
+                **step_spawn_kwargs(step, flow_id=flow_id),
+            )
+            return key, {chain_id: key}, []
+    kwargs = step_spawn_kwargs(step, flow_id=flow_id)
+    if prior_handoff is not None:
+        kwargs["prior_handoff"] = prior_handoff
+    key = await spawn_replacement(
+        task,
+        requester_key,
+        chain_id=chain_id if enabled else None,
+        chain_position=position if enabled else None,
+        **kwargs,
+    )
+    updates = {chain_id: key} if enabled and chain_id else {}
+    retired: list[str] = []
+    if enabled and chain_id and isinstance(state.get("chain_session_keys"), dict):
+        old_key = str(state["chain_session_keys"].get(chain_id) or "").strip()
+        if old_key and old_key != key:
+            retired.append(old_key)
+    return key, updates, retired
 
 
 def step_spawn_kwargs(step: dict, *, flow_id: str | None = None) -> dict:
@@ -305,13 +369,16 @@ def exhausted_note(step: dict, *, retry_count: int, max_retries: int) -> str:
     )
 
 
-def failure_result_record(child_session_key: str, note: str, now: float) -> dict:
+def failure_result_record(
+    child_session_key: str, note: str, now: float, *, step_id: str = "", flow_id: str = ""
+) -> dict:
     """Result entry for an exhausted step (same idempotency shape as resume)."""
     return {
         "child_session_key": child_session_key,
         "result": note,
-        "result_hash": result_hash(child_session_key, note),
+        "result_hash": result_hash(child_session_key, note, flow_id=flow_id, step_id=step_id),
         "injected_at": now,
+        "step_id": step_id or None,
         "retry_exhausted": True,
     }
 
@@ -331,8 +398,17 @@ def plan_settled_retries(
     and a child whose result was already injected is left alone: the caller
     owns that result.
     """
-    injected = {
-        str(record.get("child_session_key") or "") for record in results if isinstance(record, dict)
+    injected_pairs = {
+        (str(record.get("step_id") or ""), str(record.get("child_session_key") or ""))
+        for record in results
+        if isinstance(record, dict) and record.get("step_id")
+    }
+    # Legacy result rows have no step_id; keep matching them by child key, but
+    # a chain step's result must not bless a later step sharing that child key.
+    legacy_injected_keys = {
+        str(record.get("child_session_key") or "")
+        for record in results
+        if isinstance(record, dict) and not record.get("step_id")
     }
     by_id = {step.get("step_id"): step for step in steps}
     now = time.time()
@@ -342,7 +418,9 @@ def plan_settled_retries(
         if step is None:
             continue
         policy = normalize_policy(step)
-        if policy is None or child_key in injected:
+        if policy is None or (
+            (str(step_id), child_key) in injected_pairs or child_key in legacy_injected_keys
+        ):
             continue
         count = step_retry_count(step)
         if count < policy["max_retries"]:
@@ -367,7 +445,9 @@ def plan_settled_retries(
                     "child_session_key": child_key,
                     "retry_count": count,
                     "max_retries": policy["max_retries"],
-                    "record": failure_result_record(child_key, note, now),
+                    "record": failure_result_record(
+                        child_key, note, now, step_id=str(step_id), flow_id=""
+                    ),
                 }
             )
     return actions
@@ -389,7 +469,9 @@ async def persist_retry_actions(
     """
     redispatches: list[tuple[dict, str]] = list(executed.get("redispatches") or [])
     exhausted: list[dict] = list(executed.get("exhausted") or [])
-    if not redispatches and not exhausted:
+    chain_updates = dict(executed.get("chain_updates") or {})
+    retired_keys = list(executed.get("retired_keys") or [])
+    if not redispatches and not exhausted and not chain_updates:
         return None, None
     new_keys = [new_key for _, new_key in redispatches]
 
@@ -413,6 +495,10 @@ async def persist_retry_actions(
                 target["status"] = str(StepStatus.DONE)
         fresh_state["steps"] = fresh_steps
         fresh_state["results"] = fresh_results
+        if chain_updates or retired_keys:
+            from ._shared import apply_chain_updates
+
+            apply_chain_updates(fresh_state, chain_updates, retired_keys)
         return fresh_state
 
     return await update_flow_with_conflict_retry(

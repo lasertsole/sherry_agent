@@ -34,7 +34,7 @@ from ._retry import (
     plan_settled_retries,
     persist_retry_actions,
     requester_key_for_retry,
-    spawn_replacement,
+    spawn_step_replacement,
     wait_before_retry,
 )
 from ._shared import deps_satisfied, not_found_error, step_status, steps_summary
@@ -284,16 +284,41 @@ async def _retry_settled_steps(
     # aborts the others. The report keeps the caller's action order.
     semaphore = asyncio.Semaphore(max(1, int(TASKFLOW_INFRA["max_parallel_dispatch"])))
 
-    async def _redispatch_one(action: dict) -> tuple[dict, str | None, Exception | None]:
+    retry_chain_updates: dict[str, str] = {}
+    retry_retired_keys: list[str] = []
+
+    async def _redispatch_one(
+        action: dict,
+    ) -> tuple[dict, str | None, Exception | None, dict[str, str], list[str]]:
         async with semaphore:
             try:
                 await wait_before_retry(action["policy"])
-                return action, await spawn_replacement(action["task"], requester_key), None
+                step_obj = next(
+                    (s for s in steps if str(s.get("step_id") or "") == action["step_id"]),
+                    None,
+                )
+                if step_obj is None:
+                    return action, None, RuntimeError("step vanished"), {}, []
+                # A settled-without-result retry means crash/timeout: fresh session.
+                new_key, updates, retired = await spawn_step_replacement(
+                    action["task"],
+                    requester_key,
+                    step_obj,
+                    flow_id=flow_id,
+                    state=state,
+                    same_session=False,
+                )
+                return action, new_key, None, updates, retired
             except Exception as exc:  # tool boundary: report, never raise
-                return action, None, exc
+                return action, None, exc, {}, []
 
     outcomes = await asyncio.gather(*(_redispatch_one(action) for action in retryable))
-    by_action = {id(action): (new_key, exc) for action, new_key, exc in outcomes}
+    for _action, _key, _exc, updates, retired in outcomes:
+        retry_chain_updates.update(updates)
+        for key in retired:
+            if key not in retry_retired_keys:
+                retry_retired_keys.append(key)
+    by_action = {id(action): (new_key, exc) for action, new_key, exc, _, _ in outcomes}
 
     for action in actions:
         if action["action"] == "exhausted":
@@ -325,7 +350,12 @@ async def _retry_settled_steps(
         updated, error = await persist_retry_actions(
             flow_id,
             flow,
-            {"redispatches": redispatches, "exhausted": exhausted},
+            {
+                "redispatches": redispatches,
+                "exhausted": exhausted,
+                "chain_updates": retry_chain_updates,
+                "retired_keys": retry_retired_keys,
+            },
             session_id=session_id,
         )
         if updated is None:

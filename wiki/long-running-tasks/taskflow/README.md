@@ -70,7 +70,7 @@ Key design choices:
 
 - **Detached dispatch**: steps are executed by spawning detached child subagent sessions via the existing spawn pipeline; results flow back through the announce/settle-wake pipeline.
 
-- **Idempotent resume**: a `(child_session_key, result)` pair is fingerprinted; duplicate deliveries never inject twice.
+- **Idempotent resume**: a `(flow_id, step_id, child_session_key, result, step_outcome)` tuple is fingerprinted; duplicate deliveries never inject twice (chain steps share a child session).
 
 - **Error-as-text contract**: tools never raise business errors to the LLM; they return human-readable strings prefixed with `Error:`.
 
@@ -807,7 +807,7 @@ board with one frame. Nothing is polled.
 
 
 
-`taskflow(action="resume")` fingerprints the `(child_session_key, result)` pair using SHA-256 truncated to 16 hex chars. Before injecting, it checks whether a result with the same `result_hash` already exists in the flow's `results` list. If so, the call is a no-op: it neither re-injects nor bumps the revision. This makes announce-pipeline redeliveries safe — duplicate deliveries cannot corrupt the state.
+`taskflow(action="resume")` fingerprints the `(flow_id, step_id, child_session_key, result, step_outcome)` tuple using SHA-256 truncated to 16 hex chars. Before injecting, it checks whether a result with the same `result_hash` already exists in the flow's `results` list. If so, the call is a no-op: it neither re-injects nor bumps the revision. This makes announce-pipeline redeliveries safe — duplicate deliveries cannot corrupt the state.
 
 
 

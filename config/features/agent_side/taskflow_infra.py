@@ -89,6 +89,12 @@ class TaskFlowInfraConfig(TypedDict):
     #: respective bound.
     aggregate_result_per_dep_max_chars: int
     aggregate_result_total_max_chars: int
+    #: Linear chain session reuse: consecutive serial steps share one child
+    #: session (same checkpoint thread, new run per step). Disabled by default;
+    #: only newly planned flows carry chain metadata.
+    chain_session_reuse_enabled: bool
+    chain_max_steps: int
+    chain_max_tokens: int
 
 
 TASKFLOW_INFRA: TaskFlowInfraConfig = {
@@ -144,4 +150,7 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     # model's window (the step judge's own result view is 8k).
     "aggregate_result_per_dep_max_chars": 4000,
     "aggregate_result_total_max_chars": 16000,
+    "chain_session_reuse_enabled": False,
+    "chain_max_steps": 4,
+    "chain_max_tokens": 50000,
 }

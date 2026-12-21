@@ -134,7 +134,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         self._code_intel_ready: bool | None = None
 
     def _code_intel_hint(self) -> str:
-        """Code-intel hint for researcher/executor; empty string when unavailable (in-memory cache, never persisted)."""
+        """Code-intel hint for subagent workers; empty string when unavailable (in-memory cache, never persisted)."""
         if self._code_intel_ready is None:
             try:
                 from agent.middlewares.subagent_grep_nudge.availability import (
@@ -147,7 +147,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         if not self._code_intel_ready:
             return ""
         return (
-            "\nResearcher subagents carry code-intel tools (explore, callers, "
+            "\nEXPLORE subagents carry code-intel tools (explore, callers, "
             "callees, semantic_code_search, ast_grep_search, LSP); executor "
             "subagents also have lsp_goto_definition / lsp_find_references / "
             "ast_grep_search / lsp_format. Use them for ANY code repository, "

@@ -34,6 +34,7 @@ from ._shared import (
     is_terminal,
     new_step,
     not_found_error,
+    refresh_step_chains,
     step_status,
     steps_summary,
     terminal_error,
@@ -310,6 +311,7 @@ async def _taskflow_replan_async(
             step["block_reason"] = "replan: an upstream step's task changed"
 
     merged = [*kept, *in_flight, *new_steps]
+    refresh_step_chains(merged)
 
     def build_state(fresh_flow: dict, _attempt: int) -> dict:
         fresh_state = dict(fresh_flow["state"] or {})

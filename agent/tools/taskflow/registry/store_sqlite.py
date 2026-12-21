@@ -720,6 +720,115 @@ async def count_dispatched_steps(flow_id: str) -> int:
     )
 
 
+async def get_flow_by_id(flow_id: str) -> dict | None:
+    """Read one flow by id regardless of owner session (internal routing)."""
+    flow_id = (flow_id or "").strip()
+    if not flow_id:
+        return None
+    await ensure_db()
+    async with _connect() as db:
+        async with db.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)) as cursor:
+            row = await cursor.fetchone()
+    return _row_to_flow(row) if row is not None else None
+
+
+def get_flow_by_id_sync(flow_id: str) -> dict | None:
+    """Synchronous read of one flow by id (cleanup / judge context)."""
+    flow_id = (flow_id or "").strip()
+    if not flow_id:
+        return None
+    try:
+        _ensure_tables_sync()
+        conn = sqlite3.connect(str(_DB_PATH), timeout=_BUSY_TIMEOUT_S)
+        try:
+            row = conn.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)).fetchone()
+        finally:
+            conn.close()
+        return _row_to_flow(row) if row is not None else None
+    except Exception:
+        return None
+
+
+async def get_chain_session_key(flow_id: str, chain_id: str) -> str | None:
+    """Read the child session key currently serving ``chain_id`` in a flow."""
+    flow_id = (flow_id or "").strip()
+    chain_id = (chain_id or "").strip()
+    if not flow_id or not chain_id:
+        return None
+    await ensure_db()
+    async with _connect() as db:
+        async with db.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)) as cursor:
+            row = await cursor.fetchone()
+    if row is None:
+        return None
+    state = _row_to_flow(row).get("state") or {}
+    mapping = state.get("chain_session_keys")
+    if not isinstance(mapping, dict):
+        return None
+    value = str(mapping.get(chain_id) or "").strip()
+    return value or None
+
+
+async def get_steps_for_chain(flow_id: str, chain_id: str) -> list[dict]:
+    """Return every step carrying ``chain_id`` in insertion order."""
+    flow_id = (flow_id or "").strip()
+    chain_id = (chain_id or "").strip()
+    if not flow_id or not chain_id:
+        return []
+    await ensure_db()
+    async with _connect() as db:
+        async with db.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)) as cursor:
+            row = await cursor.fetchone()
+    if row is None:
+        return []
+    state = _row_to_flow(row).get("state") or {}
+    steps = state.get("steps") if isinstance(state, dict) else None
+    if not isinstance(steps, list):
+        return []
+    return [
+        step
+        for step in steps
+        if isinstance(step, dict) and str(step.get("chain_id") or "") == chain_id
+    ]
+
+
+async def set_chain_session_key(flow_id: str, chain_id: str, session_key: str) -> bool:
+    """Persist ``chain_session_keys[chain_id] = session_key`` (best-effort CAS)."""
+    flow_id = (flow_id or "").strip()
+    chain_id = (chain_id or "").strip()
+    session_key = (session_key or "").strip()
+    if not flow_id or not chain_id or not session_key:
+        return False
+    await ensure_db()
+    for _attempt in range(3):
+        async with _connect() as db:
+            async with db.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)) as cursor:
+                row = await cursor.fetchone()
+        if row is None:
+            return False
+        flow = _row_to_flow(row)
+        state = dict(flow.get("state") or {})
+        mapping = state.get("chain_session_keys")
+        mapping = dict(mapping) if isinstance(mapping, dict) else {}
+        if mapping.get(chain_id) == session_key:
+            return True
+        mapping[chain_id] = session_key
+        state["chain_session_keys"] = mapping
+        try:
+            await update_flow(
+                flow_id,
+                int(flow.get("expected_revision") or 0),
+                session_id=str(flow.get("session_id") or ""),
+                state=state,
+            )
+            return True
+        except FlowConflictError:
+            continue
+        except Exception:
+            return False
+    return False
+
+
 async def get_flow_for_child_session(child_session_key: str) -> dict | None:
     """The non-terminal flow whose steps include this child session, if any.
 

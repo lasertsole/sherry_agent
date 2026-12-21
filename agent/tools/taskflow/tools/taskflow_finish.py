@@ -377,7 +377,7 @@ async def _evidence_reconciliation_gate(
     # verification command passed while the ledger records FAIL is a hard
     # contradiction; a claim with no matching row is only a warning (command
     # spellings differ), preserving "no evidence = pass" for silent children.
-    from agent.tools.subagent.registry.queries import get_run_by_child_session_key
+    from agent.tools.subagent.registry.queries import get_run_for_step
 
     from ..evidence_collector import (
         find_matching_evidence,
@@ -385,9 +385,18 @@ async def _evidence_reconciliation_gate(
     )
 
     claims: list[str] = []
+    flow_id_for_runs = str(flow.get("flow_id") or "")
     for step in steps:
         child_key = str(step.get("child_session_key") or "")
-        run = get_run_by_child_session_key(child_key) if child_key else None
+        run = (
+            get_run_for_step(
+                flow_id=flow_id_for_runs,
+                step_id=str(step.get("step_id") or "") or None,
+                child_session_key=child_key,
+            )
+            if child_key
+            else None
+        )
         handoff = run.completion.handoff if run is not None else None
         claims.extend(verification_claims_from_handoff(handoff))
     contradictions: list[str] = []

@@ -70,7 +70,7 @@ TaskFlow（`agent/tools/taskflow/`）是基于 SQLite（WAL 模式）的持久�
 
 - **分离式派发**：步骤通过现有 spawn 管线派发分离式子代理会话执行；结果经由 announce/settle-wake 管线回流。
 
-- **幂等恢复**：`(child_session_key, result)` 对被指纹化；重复投递不会注入两次。
+- **幂等恢复**：`(flow_id, step_id, child_session_key, result, step_outcome)` 元组会被指纹化；重复投递不会注入两次（链上步骤共享同一子会话）。
 
 - **错误即文本契约**：工具不向 LLM 抛出业务错误，而是返回以 `Error:` 为前缀的可读字符串。
 
@@ -759,7 +759,7 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 
 
-`taskflow(action="resume")` 使用 SHA-256 截断为 16 位十六进制字符对 `(child_session_key, result)` 对进行指纹化。注入前检查流的 `results` 列表中是否已存在相同 `result_hash`。若存在，调用为 no-op：既不重新注入也不递增版本号。这使 announce 管线的重复投递变得安全——重复投递不会损坏状态。
+`taskflow(action="resume")` 使用 SHA-256 截断为 16 位十六进制字符对 `(flow_id, step_id, child_session_key, result, step_outcome)` 元组进行指纹化。注入前检查流的 `results` 列表中是否已存在相同 `result_hash`。若存在，调用为 no-op：既不重新注入也不递增版本号。这使 announce 管线的重复投递变得安全——重复投递不会损坏状态。
 
 
 

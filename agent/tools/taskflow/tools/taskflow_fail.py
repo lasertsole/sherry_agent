@@ -55,8 +55,9 @@ async def taskflow_fail(
     except FlowNotFoundError:
         return not_found_error(flow_id)
 
-    from ._shared import notify_flow_todos_cancelled
+    from ._shared import cleanup_flow_chain_sessions, notify_flow_todos_cancelled
 
+    await cleanup_flow_chain_sessions(state)
     await notify_flow_todos_cancelled(session_id, flow_id)
     await push_taskflow_progress(session_id)
     return (

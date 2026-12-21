@@ -29,6 +29,7 @@ from ._shared import (
     default_state,
     is_terminal,
     new_step,
+    refresh_step_chains,
     requester_session_key,
     stamp_flow_checkpoint,
     step_status,
@@ -298,6 +299,7 @@ async def taskflow_plan(
         for entry in plan
     ]
 
+    refresh_step_chains(steps)
     state = default_state(goal, None, creator_session_key=requester_session_key(session_id))
     if source_task:
         state["source_task"] = source_task

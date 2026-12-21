@@ -85,8 +85,35 @@ def count_pending_descendant_runs(session_key: str) -> int:
 
 
 def get_run_by_child_session_key(child_session_key: str) -> SubagentRunRecord | None:
-    """Look up a run by its child_session_key."""
+    """Look up the latest run by its child_session_key (deprecated for chains)."""
     return memory.find_by_child_session_key(child_session_key)
+
+
+def find_runs_by_child_session_key(child_session_key: str) -> list[SubagentRunRecord]:
+    """All runs for one child_session_key ordered oldest -> newest."""
+    return memory.find_runs_by_child_session_key(child_session_key)
+
+
+def get_run_for_step(
+    *,
+    flow_id: str | None = None,
+    step_id: str | None = None,
+    child_session_key: str | None = None,
+) -> SubagentRunRecord | None:
+    """Resolve the run executing a TaskFlow step (precise for chain sessions)."""
+    flow = (flow_id or "").strip()
+    step = (step_id or "").strip()
+    child = (child_session_key or "").strip()
+    matches = [
+        run
+        for run in memory.values()
+        if (flow and str(run.flow_id or "") == flow) and (step and str(run.step_id or "") == step)
+    ]
+    if not matches and child:
+        matches = [run for run in memory.values() if run.child_session_key == child]
+    if not matches:
+        return None
+    return max(matches, key=lambda run: (run.generation, run.execution.started_at or 0.0))
 
 
 def build_read_index() -> dict[str, list[SubagentRunRecord]]:
