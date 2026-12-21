@@ -31,7 +31,7 @@
     "@antv/g2": "^5.4.8",
     "@antv/g6": "^5.1.1",
     "@nuxtjs/i18n": "10.6.0",
-    "@pinia/nuxt": "^1.0.3",
+    "@pinia/nuxt": "^1.0.4",
     "@primevue/themes": "^4.5.4",
     "@tanstack/vue-virtual": "^3.13.40",
     "@tauri-apps/api": "^2.12.4",
@@ -51,12 +51,12 @@
     "mitt": "^3.0.1",
     "nuxt": "^4.6.4",
     "pdfjs-dist": "^6.4.299",
-    "pinia": "^4.1.0",
+    "pinia": "^4.1.1",
     "pinia-plugin-persistedstate": "^4.7.1",
     "primeicons": "^8.0.2",
     "primevue": "^4.5.5",
     "shiki": "^4.5.0",
-    "vue": "^3.5.44",
+    "vue": "^3.5.48",
     "vue-router": "^5.3.1"
   },
   "devDependencies": {
