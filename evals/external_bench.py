@@ -1446,6 +1446,15 @@ def publish(
                 flush=True,
             )
     print(f"\n[evals] {report['suite']} aggregate: {json.dumps(aggregate)}", flush=True)
+    if "code_intel_summary" in report:
+        ci = report["code_intel_summary"]
+        print(
+            f"[evals] code-intel: total={ci.get('total_code_intel_calls', 0)} "
+            f"tasks={ci.get('tasks_with_code_intel_calls', 0)} "
+            f"by_tool={json.dumps(ci.get('by_tool', {}))} "
+            f"degraded_rate={ci.get('degraded_rate', 0.0)}",
+            flush=True,
+        )
     print(f"[evals] report: {results_dir}", flush=True)
 
     if update_baseline or baseline is None:

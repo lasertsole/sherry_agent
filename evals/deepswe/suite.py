@@ -62,6 +62,7 @@ from evals.deepswe import (  # noqa: E402
     tool_batching,
 )
 from evals.deepswe.instances import Task  # noqa: E402
+from evals.shared import score_reporter  # noqa: E402
 from evals.shared.eval_checklist import acceptance_checklist  # noqa: E402
 from evals.shared.eval_iteration_budget import (  # noqa: E402
     pin_eval_budget,
@@ -919,6 +920,7 @@ async def _run(
             "reuse": reuse_judge.summary([r.get("diagnostics") or {} for r in results]),
         },
         "skill_eval": _skill_eval_report(skill_eval, skill_eval_rows, sandbox.skills_dir),
+        "code_intel_summary": score_reporter.code_intel_summary(results),
         "aggregate": _aggregate(results, started),
         "tasks": results,
     }
@@ -1293,6 +1295,26 @@ async def _run_task(
         )
         result["exploration"] = await exploration.analyze_task(session_id)
         result["tool_batching"] = tool_batching.analyze_task(session_id)
+
+        # Code-intel usage: same report shape as gaia. The transcript is only
+        # needed for degraded-call detection, so a session that is already
+        # closed (or has no checkpoint) still gets the tool-call counters.
+        from evals.shared.code_intel_tracker import analyze_code_intel
+
+        code_intel_messages: list[Any] = []
+        try:
+            from agent.state_port import read_messages
+
+            code_intel_messages = list(await read_messages(session_id) or [])
+        except Exception as exc:  # noqa: BLE001 — transcript is optional
+            print(
+                f"[evals] {task.task_id}: code-intel transcript unavailable ({exc}); "
+                "reporting tool counters only",
+                flush=True,
+            )
+        result["code_intel_usage"] = analyze_code_intel(
+            task.task_id, tool_names, code_intel_messages
+        )
 
         if experience_extraction:
             # The eval harness forces the product's skill-review pass after the
