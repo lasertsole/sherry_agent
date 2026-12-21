@@ -140,7 +140,9 @@
 
 ### 管线级：子 Agent 完成 drain + announce 重试
 
-**注入 drain**（`agent/middlewares/subagent_completion_drain/core.py`）：一个 `before_model` 中间件，负责把会话的 `SteeringQueue` 重新水合并排空，在下一次模型调用之前注入排队的完成载体。SQLite 行在 drain 时标记为 `CONSUMED`，因此检查点回放（HITL 恢复）绝不可能再次注入同一条完成通知。该中间件完全 fail-open：所有失败都记日志后吞掉，父回合在没有注入的情况下继续。它封死了"子 Agent 早已完成、父 Agent 却永远等待"这条循环。
+**注入 drain**（`agent/middlewares/subagent_completion_drain/core.py`）：一个 `before_model` 中间件，负责把会话的 `SteeringQueue` 重新水合并排空，在下一次模型调用之前注入排队的完成载体。SQLite 行在 drain 时标记为 `CONSUMED`，因此检查点回放（HITL 恢复）绝不可能再次注入同一条完成通知；已消费的墓碑行超过 500 条时会清理最旧的（`PENDING` 行永不动）。该中间件完全 fail-open：所有失败都记日志后吞掉，父回合在没有注入的情况下继续。它封死了"子 Agent 早已完成、父 Agent 却永远等待"这条循环。
+
+**完成合并**（`SUBAGENT_INFRA["completion_coalesce_enabled"]`，默认开启）：当同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道且不触发 auto-turn，只把完成结果放入 steering 队列；流程中最后一个完成时才走正常三通道并唤醒主 Agent 一次，其 `before_model` drain 会在一次模型调用中注入所有排队载体。清扫器会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标记为失败（`child_dead_after_grace`），避免崩溃后合并长期卡住。
 
 **投递重试 + 幂等**（`agent/tools/subagent/announce/delivery.py`、`idempotency.py`）：忙会话的完成通知按固定阶梯重试瞬态失败（5s / 10s / 20s，上限 `announce_retry_max=3`；压缩错误用 1s / 2s / 4s / 8s）。永久失败从不重试。每次投递都以 `subagent_announce:{run_id}:gen:{generation}` 为键存入有界的内存幂等集合，所以重试的 announce 无法二次注入。重试耗尽 → run 置为 FAILED；软重试上限 → SUSPENDED；命中 `max_announce_retry_count`（10）次重试或超过 24 小时时限的 run 会被丢弃。加上清扫器的孤儿恢复，子 Agent 生命周期的投递侧就此有了边界。
 

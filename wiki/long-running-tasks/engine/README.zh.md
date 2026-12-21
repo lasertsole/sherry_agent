@@ -116,6 +116,8 @@ async def taskflow_run_task(
 
 `taskflow(action="dispatch", flow_id, step_ids, expected_revision=None, session_id="")`（`taskflow_dispatch.py:36`）在生成任何子 Agent **之前**校验**每一个** id。当步骤状态为 `ready`，或 `blocked` 但依赖已满足时，它就是可派发的。未知 id、重复 id，或已经 `dispatched`/`done` 的步骤，都会整体拒绝该次调用且不产生任何派发。成功后，步骤通过共享的 `_dispatch.dispatch_child` 接缝（`_dispatch.py:10`）**并发**派发（上限 `TASKFLOW_INFRA["max_parallel_dispatch"]`），并在**一次** `update_flow` 调用中持久化。单个 spawn 失败不再中止兄弟步骤：成功的子 Agent 会被持久化，错误信息同时列出失败与已派发的 step id。flow 级别的 `child_session_key` 刻意不被改动——每个步骤自己的 child key 才是权威。`taskflow_plan` 的初始 ready 集走同一路径，resume 的全 ready 波次共用同一 flow 锁与校验。
 
+`taskflow_plan` 的规划器提示词默认把验证/测试类工作并入相邻的实现步骤，只有需要独立角色或隔离环境时才单列验证步骤；简单检查留在实现步骤或由主 Agent 自行验证。
+
 ### 合成——`aggregate_deps`
 
 步骤可在 `taskflow(action="run_task")` 上设置 `aggregate_deps=true`（存为步骤的 `aggregate_deps` 字段）以启用依赖结果聚合。派发时 `_shared.build_task_with_dep_results(step, steps, results)` 会在任务文本后追加一个 `## Upstream Results` 区块：按 `depends_on` 顺序，为每个依赖生成一个 `### <dep_id>` 段落，并用依赖的 `child_session_key` 在 flow 的 `{child_session_key, result, result_hash}` 记录中查找其结果。没有记录结果的依赖会写入 `no result recorded` 占位符，而不是抛错。

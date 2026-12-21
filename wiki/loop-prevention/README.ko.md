@@ -143,7 +143,9 @@
 
 ### 파이프라인 수준: 서브에이전트 완료 drain + announce 재시도
 
-**주입 drain** (`agent/middlewares/subagent_completion_drain/core.py`): 세션의 `SteeringQueue`를 재수화하고 비우는 `before_model` 미들웨어로, 다음 모델 호출 직전에 대기 중인 완료 캐리어를 주입합니다. SQLite 행은 drain 시 `CONSUMED`로 표시되므로 체크포인트 리플레이(HITL 재개)가 같은 완료를 다시 주입할 수 없습니다. 이 미들웨어는 완전히 fail-open입니다: 모든 실패는 로그로 남기고 삼켜지며, 부모 턴은 주입 없이 계속됩니다. 이것이 '이미 끝난 자식을 부모가 영원히 기다리는' 루프를 닫습니다.
+**주입 drain** (`agent/middlewares/subagent_completion_drain/core.py`): 세션의 `SteeringQueue`를 재수화하고 비우는 `before_model` 미들웨어로, 다음 모델 호출 직전에 대기 중인 완료 캐리어를 주입합니다. SQLite 행은 drain 시 `CONSUMED`로 표시되므로 체크포인트 리플레이(HITL 재개)가 같은 완료를 다시 주입할 수 없습니다. 소비된 행은 500개를 넘으면 오래된 것부터 정리됩니다(`PENDING` 행은 건드리지 않음). 이 미들웨어는 완전히 fail-open입니다: 모든 실패는 로그로 남기고 삼켜지며, 부모 턴은 주입 없이 계속됩니다. 이것이 '이미 끝난 자식을 부모가 영원히 기다리는' 루프를 닫습니다.
+
+**완료 병합** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`, 기본 켜짐): 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path를 건너뛰고 auto-turn도 트리거하지 않으며 완료를 steering queue에만 넣습니다. 플로우의 마지막 완료만 정상 3채널을 타고 메인 에이전트를 한 번 깨우며, 그 `before_model` drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다. 스위퍼는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리하므로 크래시 후에도 병합이 영원히 막히지 않습니다.
 
 **전달 재시도 + 멱등성** (`agent/tools/subagent/announce/delivery.py`, `idempotency.py`): 바쁜 세션의 완료 통지는 고정 사다리로 일시적 실패를 재시도합니다(5s / 10s / 20s, 최대 `announce_retry_max=3`; 컴팩션 에러는 1s / 2s / 4s / 8s). 영구 실패는 재시도하지 않습니다. 모든 전달은 `subagent_announce:{run_id}:gen:{generation}` 키로 유계 메모리 멱등 집합에 기록되므로, 재시도된 announce가 이중 주입할 수 없습니다. 재시도 소진 → run FAILED; 소프트 재시도 한도 → SUSPENDED; `max_announce_retry_count`(10) 재시도에 도달했거나 24시간 나이 한도를 넘은 run은 폐기됩니다. 스위퍼의 고아 복구와 함께 서브에이전트 라이프사이클의 전달 측면에 경계가 생깁니다.
 

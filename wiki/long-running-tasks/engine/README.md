@@ -116,6 +116,8 @@ async def taskflow_run_task(
 
 `taskflow(action="dispatch", flow_id, step_ids, expected_revision=None, session_id="")` (`taskflow_dispatch.py:36`) validates **every** id before anything spawns. An id is dispatchable when its status is `ready`, or `blocked` with dependencies already satisfied. An unknown id, a duplicate, or a step already `dispatched`/`done` rejects the whole call with zero spawns. On success the steps spawn CONCURRENTLY through the shared `_dispatch.dispatch_child` seam (`_dispatch.py:10`), bounded by `TASKFLOW_INFRA["max_parallel_dispatch"]`, and are persisted in **one** `update_flow` call. A failed spawn no longer aborts its siblings: successful children are persisted, and the error names both the failed and dispatched step ids. The flow-level `child_session_key` is deliberately left untouched — per-step child keys are authoritative. `taskflow_plan` starts its initial ready set through this same path, and resume's all-ready wave shares its flow lock and validation.
 
+`taskflow_plan`'s planner prompt folds verification/test-only work into the adjacent implementation step unless it needs an independent role or isolated environment; simple checks stay in the implementation step or the main agent's own verification.
+
 ### Synthesize — `aggregate_deps`
 
 A step may opt into dependency-result aggregation by setting `aggregate_deps=true`

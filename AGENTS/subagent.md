@@ -168,6 +168,7 @@ Child output is one JSON envelope: `agent/tools/subagent/handoff_schema.py` merg
 - Role containment only ever adds READ-ONLY roles (researcher/librarian) to an executor's allow-list; a write role can never reach a write role through two hops.
 - `time.monotonic()` is process-relative: every persisted monotonic timestamp must be rebased on restore.
 - Result caps are frozen on the run record at spawn; every downstream reader must use that value.
+- Same-flow completion coalescing (`SUBAGENT_INFRA["completion_coalesce_enabled"]`): while another step in the run's TaskFlow is still `DISPATCHED`, the completion skips the EventBus dual-path and auto-turn and only enters the steering queue; the last completion wakes main once and its `before_model` drain injects every queued carrier. The sweeper fails dead `DISPATCHED` steps whose child is TERMINAL past `TASKFLOW_INFRA["dispatched_orphan_grace_s"]` (300 s) as `child_dead_after_grace`, and `pending_injections` keeps consumed tombstones bounded (oldest pruned past 500) so a duplicate cannot revive an already-drained run.
 
 ## Onboarding — common pitfalls
 

@@ -144,7 +144,9 @@
 
 ### パイプラインレベル: サブエージェント完了ドレイン + announce 再試行
 
-**注入ドレイン** (`agent/middlewares/subagent_completion_drain/core.py`): セッションの `SteeringQueue` を再水和して排出する `before_model` ミドルウェアで、次のモデル呼び出しの直前に待機中の完了キャリアを注入します。SQLite 行はドレイン時に `CONSUMED` と印付かれるため、チェックポイント再生(HITL 再開)が同じ完了を再注入することは決してありません。このミドルウェアは完全に fail-open です: すべての失敗はログに記録して飲み込まれ、親ターンは注入なしで続行します。これが「すでに終わった子を親が永遠に待つ」ループを塞ぎます。
+**注入ドレイン** (`agent/middlewares/subagent_completion_drain/core.py`): セッションの `SteeringQueue` を再水和して排出する `before_model` ミドルウェアで、次のモデル呼び出しの直前に待機中の完了キャリアを注入します。SQLite 行はドレイン時に `CONSUMED` と印付かれるため、チェックポイント再生(HITL 再開)が同じ完了を再注入することは決してありません。消費済みの墓標行は 500 件を超えると古い順に削除されます（`PENDING` 行は触りません）。このミドルウェアは完全に fail-open です: すべての失敗はログに記録して飲み込まれ、親ターンは注入なしで続行します。これが「すでに終わった子を親が永遠に待つ」ループを塞ぎます。
+
+**完了の合流** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`、既定で有効): 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus の dual-path をスキップし auto-turn も起こさず、完了を steering queue にだけ入れます。フローの最後の完了だけが通常の 3 チャネルを走ってメインエージェントを 1 回だけ起こし、その `before_model` drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。スイーパーは子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗にするため、クラッシュ後も合流が詰まり続けません。
 
 **配送再試行 + 冪等性** (`agent/tools/subagent/announce/delivery.py`、`idempotency.py`): ビジー状態のセッションでの完了通知は、固定ラダーで一時的失敗を再試行します(5s / 10s / 20s、最大 `announce_retry_max=3`; コンパクションエラーは 1s / 2s / 4s / 8s)。永続的失敗は再試行されません。すべての配送は `subagent_announce:{run_id}:gen:{generation}` をキーとして有界なインメモリ冪等セットに記録されるため、再試行された announce が二重注入することはできません。再試行の枯渇 → run は FAILED; ソフト再試行上限 → SUSPENDED; `max_announce_retry_count`(10)回の再試行に達した run、または 24 時間の年齢上限を超えた run は破棄されます。スイーパーの孤児回収と合わせて、サブエージェントライフサイクルの配送側に境界が引かれます。
 
