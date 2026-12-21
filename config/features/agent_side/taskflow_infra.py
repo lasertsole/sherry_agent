@@ -152,5 +152,5 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     "aggregate_result_total_max_chars": 16000,
     "chain_session_reuse_enabled": False,
     "chain_max_steps": 4,
-    "chain_max_tokens": 50000,
+    "chain_max_tokens": 5_000_000,
 }
