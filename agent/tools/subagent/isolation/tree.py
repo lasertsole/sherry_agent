@@ -214,7 +214,14 @@ def _align_mtimes_with_parent(root: Path, tree: Path) -> None:
                 if candidate.is_symlink() or not counterpart.is_file():
                     continue
                 info = counterpart.stat()
-                os.utime(candidate, (info.st_atime, info.st_mtime), follow_symlinks=False)
+                # Nanosecond precision matters: revision_id truncates to whole
+                # milliseconds, and rounding through a float st_mtime can push
+                # the copy across a millisecond boundary (a phantom conflict).
+                os.utime(
+                    candidate,
+                    ns=(info.st_atime_ns, info.st_mtime_ns),
+                    follow_symlinks=False,
+                )
             except OSError:
                 continue
 
