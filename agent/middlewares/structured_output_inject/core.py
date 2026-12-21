@@ -1,16 +1,21 @@
-"""Inject the merged handoff/result response_format on every child model call.
+"""Keep the merged handoff/result response_format on every child model call.
 
 The current step's business schema lives in the child session's state register
 (``StateKey.STEP_OUTPUT_SCHEMA``, written by the subagent lifecycle at run
-start).  On each model call the middleware merges it with the handoff and
-result fields and overrides ``request.response_format``.  The child agent is
-therefore built once with ``response_format=None`` and can later reuse one
-session across steps with different schemas.
+start). On each model call the middleware merges it with the handoff and result
+fields (``inject_handoff_and_result_into_schema``) and ensures
+``request.response_format`` carries that envelope. At level 0 and for
+schema-free children, ``_build_child_agent`` already declares the same merged
+envelope on ``create_agent`` (LangChain 1.3 ToolStrategy requires its tool
+declared upfront, and the middleware preserves the request's declared strategy
+identity); if a request arrives without a structured strategy the middleware
+overrides it with the merged schema.
 
 For the degraded level 1/2 JSON-mode path the model already carries its own
-``response_format={"type": "json_object"}``; there the middleware leaves the
-request's response_format untouched and relies on the system/task prompt plus
-the post-run merged-schema validation instead of forcing a tool_choice.
+``response_format={"type": "json_object"}``; there ``inject_response_format`` is
+False so the middleware leaves the request untouched and relies on the
+system/task prompt plus post-run merged-schema validation instead of forcing a
+tool_choice.
 """
 
 from __future__ import annotations
@@ -27,7 +32,7 @@ __all__ = ["StructuredOutputInjectMiddleware"]
 
 
 class StructuredOutputInjectMiddleware(AgentMiddleware):
-    """Override ``response_format`` with the step schema + handoff on each call."""
+    """Keep the step schema + handoff/result envelope on each child model call."""
 
     def __init__(self, *, inject_response_format: bool = True) -> None:
         super().__init__()

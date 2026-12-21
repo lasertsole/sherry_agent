@@ -1,10 +1,12 @@
 """Child handoff parsing and result-text extraction.
 
-The child's answer carries a ```json block with five EXPERIENCE fields about
-its own layer; :func:`_extract_handoff_json` parses the LAST such block (a
-missing/malformed one fails open to ``None``, and the caller falls back to the
-free-text result). :func:`_extract_result_text` walks a child's final state
-backwards to the last substantive assistant text.
+A child's final answer is one JSON object envelope; its ``handoff`` sub-object
+carries the five EXPERIENCE fields about its own layer.
+:func:`_extract_handoff_json` prefers that raw JSON sub-object and still accepts
+the legacy prompt-bound fenced block appended to prose (missing/malformed
+input fails open to ``None``). :func:`_extract_result_text` walks a child's
+final state backwards to the last substantive assistant text and strips the
+top-level ``handoff`` key from returned JSON.
 
 Kept apart from the spawn pipeline so the handoff contract (and the legacy
 ``failed_paths`` → ``failed_branches`` normalization) has one home.

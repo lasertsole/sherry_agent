@@ -4,7 +4,7 @@
 
 > 이 문서는 [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)의 설계 계층 자매편입니다. 후자는 런타임과 API 레퍼런스——spawn 파이프라인 단계, 레지스트리 상태 기계, announce 전달, 도구 schema, 전체 설정 표——입니다. 이 페이지는 역할 모델, spawn 권한 가드, 4계층 완료 게이트 스택 뒤의 설계 불변식을 서술하고 각 계층이 받아들이는 실패 모드를 명시합니다.
 
-사실 출처: `agent/tools/subagent/**`(`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/evidence_collector.py`, `agent/tools/taskflow/self_eval.py`와 `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `config/features/agent_side/`. 아래의 모든 진술은 해당 코드에 대해 검증되었습니다.
+사실 출처: `agent/tools/subagent/**`(`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/evidence_collector.py`, `agent/tools/taskflow/self_eval.py`와 `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `agent/middlewares/structured_output_inject/`, `config/features/agent_side/`. 아래의 모든 진술은 해당 코드에 대해 검증되었습니다.
 
 ## 목차
 
@@ -166,7 +166,7 @@ goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, 
 
 ## 🤝 하위 에이전트 핸드오프(Phase 1)
 
-각 하위 에이전트는 이제 handoff 블록＋산문 대신 **하나의 JSON 객체**를 반환합니다.
+각 하위 에이전트는 **하나의 JSON 객체** 봉투를 반환합니다.
 provider가 강제하는 엔벨로프는 `status`, `summary`, `details`, `errors`, `next_steps`와
 **자기 계층**의 경험 필드 5개를 담은 `handoff` 하위 객체 — `task_understanding`,
 `discovered_hard_constraints`, `locked_decisions`({decision, reason}),
@@ -225,6 +225,8 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 **3계층——흐름 게이트.** `taskflow(action="finish")`는 다음을 모두 만족할 때까지 `DONE` 전환을 거부합니다: dag_completeness가 모든 단계를 `done` 또는 `blocked`로 보고, unresolved_steps가 차단된 단계를 보지 않고, evidence_reconciliation이 `FAIL`이나 `[stale]` 흐름 증거를 보지 않습니다(그리고 `description`이 있는 흐름의 단계 수가 `EVIDENCE_RECONCILIATION["min_steps"]` 이상일 때만 도는 옵트인 읽기 전용 라이트 포크 evidence_reconciliation Phase 2 확인).
 
 **4계층——부모 턴 게이트.** drain이 대기 중인 완료 캐리어를 주입할 때 부모 세션의 증거도 검사합니다. 캐리어는 그대로 주입되고, 세션에 통과 증거가 없으면 필수 검증 메시지가 그 뒤에 덧붙습니다. 이 검사는 무조건적이며——어떤 설정으로도 끌 수 없고——증거 조회 자체가 이용 불가능할 때만 페일오픈합니다.읽는 표시는 flow 게이트와 같습니다: `[stale]` 또는 `[broken]` 행은 통과가 아니므로, 이후 쓰기로 무효화된 자식의 작업을 검증된 것처럼 drain할 수 없습니다.
+
+**완료 병합과 크래시 복구.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering queue에 넣습니다. 플로우의 마지막 완료만 메인 에이전트를 한 번 깨우며, 4계층 drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다. 스위퍼는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리하고, `pending_injections`는 소비된 묘비를 500개로 제한해 중복이 drain된 run을 되살리지 못하게 합니다.
 
 **재시작 의미론.** 재시작을 넘겨 살아남는 태스크는 없으므로 디스크에서 복원된 RUNNING run은 `pause_reason=process_restart`가 붙은 TIMEOUT으로 종료 상태가 됩니다(RUNNING으로 두면 모든 생존 판정이 자식이 살아 있다고 믿습니다). 또한 영속된 단조 타임스탬프는 복원 지점으로 재기준화됩니다——이전 프로세스의 값이 몇 시간 전이나 미래로 읽혀 각 만료 판정을 조용히 무효화했기 때문입니다. 전달은 PENDING으로 남고 sweeper의 미전달 스캔이 공지하므로, 소유한 step은 DISPATCHED에 머무르지 않고 결과를 알게 됩니다. INTERRUPTED run을 kill할 때도 여기서 세션 단위 가드 상태를 해제합니다: `finally`에서 그것을 할 살아 있는 자식 에이전트가 더는 없습니다.
 

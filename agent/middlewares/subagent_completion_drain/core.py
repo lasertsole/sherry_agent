@@ -11,7 +11,11 @@ Design guarantees:
 
 - blank/missing ``session_id`` → no-op (never break the turn);
 - empty queue → no-op;
-- ``drain`` marks SQLite rows CONSUMED → re-injection impossible;
+- ``drain`` marks SQLite rows CONSUMED → re-injection impossible; consumed
+  tombstones are pruned once over the cap (oldest first), PENDING rows stay;
+- completion coalescing routes an intermediate same-flow completion here
+  instead of EventBus/auto-turn; the last completion wakes the parent, and this
+  drain injects every queued carrier in one model call;
 - checkpoint persistence makes HITL-resume replays safe (queued items are
   drained exactly once, before the resumed turn's model call);
 - every failure is swallowed (log + return None) — the drain must never

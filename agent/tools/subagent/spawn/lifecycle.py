@@ -1229,9 +1229,10 @@ async def _execute_subagent_scoped(
 
     # --- Lifecycle cleanup (always runs, even on cancellation) ---
     finally:
-        # Even an agent that finished "OK" but never emitted a parseable JSON
-        # block gets a minimal handoff: the parent's continuation path relies on
-        # a dict always being present to avoid re-exploring a settled run.
+        # A run that ended non-OK without emitting a parseable JSON handoff gets
+        # a minimal handoff so the parent's continuation path always has a dict
+        # to reason about instead of re-exploring a settled run. An OK run that
+        # emitted only legacy prose keeps handoff=None (fail-open compatibility).
         if handoff is None and outcome.status is not RunOutcomeStatus.OK:
             handoff = build_fallback_handoff(
                 task=run.task,

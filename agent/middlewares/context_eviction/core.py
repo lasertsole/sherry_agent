@@ -49,9 +49,10 @@ directory and replaced by the usual head/tail preview; that directory is part
 of the child's private ``SESSIONS_DIR`` tree, which the self-path policy lets
 the session read/write without HITL, so the preview pointer is recoverable
 there too. ``read_file`` keeps its 4 000-char slice. Human-message eviction is
-shared with the main chain but only matches ``metadata.origin == "user"`` — a
-child's task and continuation messages carry no such origin, so they are never
-offloaded. A failed offload falls back to an in-memory hard clip, so an
+shared with the main chain and matches only ``metadata.origin == "user"`` —
+the initial child task message carries that marker (subject to the size
+threshold), while continuation/drift messages carry no such origin and are
+never offloaded. A failed offload falls back to an in-memory hard clip, so an
 oversized payload never reaches state raw.
 """
 
@@ -181,8 +182,9 @@ class ContextEvictionMiddleware(AgentMiddleware):
         Tool-result eviction is always file-backed (the only other mode was an
         experimental disk-free clip, removed once the session's own tree became
         readable). Human-message eviction follows the global P1-9 switch; it
-        only ever matches ``metadata.origin == "user"``, so child task and
-        continuation messages are never evicted.
+        matches only ``metadata.origin == "user"`` — the initial child task
+        message carries that marker, while continuation/drift messages are
+        never evicted.
         """
         self._enabled = TOOL_RESULT_EVICTION["enabled"]
         self._human_enabled = TOOL_RESULT_EVICTION["human_evict_enabled"]

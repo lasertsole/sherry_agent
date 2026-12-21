@@ -64,7 +64,7 @@ def _clean_memory():
 
 
 @pytest.mark.asyncio
-async def test_dead_dispatched_step_fails_after_grace(isolated_db, monkeypatch):
+async def test_dead_dispatched_step_fails_after_grace(isolated_db):
     child_key = "agent:main:subagent:dead-1"
     await _seed_flow(child_key)
     run_memory.set_run(_run(child_key, status=ExecutionStatus.TERMINAL, ended_age_s=600.0))

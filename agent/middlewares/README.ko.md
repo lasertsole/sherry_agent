@@ -21,6 +21,7 @@ EMA AI Agent의 미들웨어 계층: 모델 호출과 도구 호출의 모든 �
   - [PlanModeToolGate](#planmodetoolgate)
   - [MultimodalProcessor](#multimodalprocessor)
   - [IterationBudget](#iterationbudget)
+  - [StructuredOutputInjectMiddleware](#structuredoutputinjectmiddleware)
   - [ToolGuardrails](#toolguardrails)
   - [ToolCallNormalize](#toolcallnormalize)
   - [PathGuard](#pathguard)
@@ -157,6 +158,7 @@ middleware = [
         ],
     ),
     IterationBudget(executor ? 120 : 90),
+    ChildTokenBudget(),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
     MediaBudgetProjectionMiddleware(),
@@ -169,6 +171,7 @@ middleware = [
     # 실패하면 예전에는 나레이션으로 이 호출이 끝났음). ainvoke이므로
     # 재전송은 callbacks를 제거하지 않습니다.
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # 자식 그래프도 같은 방식으로 래핑:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
@@ -177,11 +180,12 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 메인 에이전트와의 차이:
 
 - 요약 트리거가 토큰 전용이 아니라 메시지 수(40) **또는** 토큰 수(컨텍스트 윈도우의 80%).
-- 더 타이트한 반복 예산(90 대신 60).
+- 역할별로 좁힌 반복 예산: executor 120, 그 외 worker 90 (메인 180).
 - `system_prompt_injection`(`@dynamic_prompt`), `MultimodalProcessor`, `HumanInTheLoop`, `PathGuard`, `TaskIntentMiddleware`, `WorkspaceNoticeMiddleware`, `PlanContinuationEnforcer` 없음.
 - `LLMRetryMiddleware`는 자식 체인에도 실행됩니다(폴백 체인 없음). 분류 가능한 전송/공급자 예외는 자식 run 전체를 중단하고 결과를 잃는 대신 재시도됩니다.
+- `StructuredOutputInjectMiddleware`는 자식 체인 전용(위치 0, 최외곽 wrap)입니다: 자식의 매 모델 호출에서 병합된 스텝 schema + handoff/result `response_format`을 유지합니다(해당 레퍼런스 절 참조).
 - `MessagePersistenceMiddleware` 없음: 자식 세션은 클라이언트에 보이는 MesMemory 이력의 일부가 아닙니다 — 트랜스크립트는 체크포인트에만 남고, 부모에게 보이는 완료 캐리어만 `origin='subagent_completion'`으로 영속화됩니다.
-- 자식 체인도 `ContextEvictionMiddleware`를 메인 체인과 **같은 설정**으로 등록합니다: 20 000자를 넘는 도구 결과는 자식 자신의 `SESSIONS_DIR/<session_id>/evicted/`에 기록되고 `read_file` 결과도 슬라이스됩니다. 인간 메시지 축출은 `origin="user"`만 일치하며 자식 작업/연속 메시지는 이를 갖지 않습니다.
+- 자식 체인도 `ContextEvictionMiddleware`를 메인 체인과 **같은 설정**으로 등록합니다: 20 000자를 넘는 도구 결과는 자식 자신의 `SESSIONS_DIR/<session_id>/evicted/`에 기록되고 `read_file` 결과도 슬라이스됩니다. 인간 메시지 축출은 `origin="user"`만 일치합니다: 자식의 초기 작업 메시지는 이 표식을 가지며(크기 임계값 적용), 연속/드리프트 메시지는 갖지 않습니다.
 - `OutputRepetitionGuard`는 여기서 실제 미들웨어로 동작.
 - `MaxTokensBoostMiddleware`는 비스트리밍 경로를 탑니다. 자식은
   `ainvoke`로 실행되므로 자식 세션 id에는 `is_stream_turn` 플래그가 절대 설정되지 않습니다.
@@ -296,6 +300,13 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 - `wrap_model_call`은 모델 호출당 1 소모. 예산이 소진되면 **모델을 호출하지 않고** 종단 `AIMessage`를 반환합니다.
 - `wrap_tool_call` 후크는 **없습니다**. 도구를 요청한 `AIMessage` 뒤에 예산이 소진되어도 그 도구 호출과 결과는 끝까지 실행되며(쌍을 깨지 않음), **다음** 모델 호출이 종단 `AIMessage`를 반환합니다.
 
+### StructuredOutputInjectMiddleware
+
+**모듈:** `agent/middlewares/structured_output_inject/core.py` · **클래스:** `StructuredOutputInjectMiddleware(AgentMiddleware)`
+**후크:** `wrap_model_call` / `awrap_model_call`
+
+자식 체인 전용(바인딩 0, 최외곽 wrap; 메인 체인에는 없음). 자식의 매 모델 호출에서 `StateKey.STEP_OUTPUT_SCHEMA`로 현재 스텝의 업무 schema를 읽고(메모리 → DB 순; run 시작/해제 때 subagent lifecycle이 쓰고 지움), `inject_handoff_and_result_into_schema`로 handoff/result 엔벨로프와 병합하여 요청이 그 병합 `response_format`을 쓰도록 보장합니다. 요청이 이미 schema가 병합 엔벨로프와 같은 LangChain 구조화 출력 전략을 가지면 요청을 그대로 반환해 `ToolStrategy`가 `create_agent` 시점에 선언한 도구 정체성을 보존합니다. 다른 기존 전략도 미선언 도구를 강제하지 않도록 그대로 둡니다. `inject_response_format=False`(level 1/2 JSON-mode 경로)에서는 no-op이며 사후 병합 schema 검증이 담당합니다. 잘못된 요청은 페일오픈합니다.
+
 ### ToolGuardrails
 
 **모듈:** `agent/middlewares/tool_guardrails/core.py` · **클래스:** `ToolGuardrails(AgentMiddleware)`
@@ -364,7 +375,8 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 
 메인 에이전트에 `ToolCallNormalize` 바로 뒤에 등록되므로, 주입되는 메시지는 주입 턴에서 sanitize 재작성을 우회합니다. `before_model`에서 세션의 `SteeringQueue`—부모가 바쁜 동안 announce 파이프라인이 적립한 완료 캐리어 메시지—를 재하이드레이트하고 배출(drain)하여 `{"messages": [carrier, ...]}`를 반환함으로써, 다음 모델 호출 직전에 재구축된 완료 캐리어 `HumanMessage`를 주입합니다.
 
-- 배출된 각 큐 항목은 큐의 SQLite 저장소에서 `CONSUMED`로 마킹되므로 캐리어는 정확히 한 번만 주입됩니다(체크포인트 영속화가 HITL 재개 리플레이의 안전성을 보장).
+- 배출된 각 큐 항목은 큐의 SQLite 저장소에서 `CONSUMED`로 마킹되므로 캐리어는 정확히 한 번만 주입됩니다(체크포인트 영속화가 HITL 재개 리플레이의 안전성을 보장). 소비된 묘비는 500개를 넘으면 오래된 것부터 정리되고 `PENDING` 행은 건드리지 않습니다.
+- **완료 병합** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`, 기본 켜짐): 같은 TaskFlow에 아직 `DISPATCHED` 상태인 스텝이 있으면 `delivery.py`는 EventBus/auto-turn을 건너뛰고 완료를 이 큐에 넣습니다. 플로우의 마지막 완료만 부모 턴을 깨우고, 그 `before_model` drain이 대기 중인 캐리어를 한 번의 모델 호출에 모두 주입합니다.
 - Fail-open: `session_id` 누락/빈 값, 빈 큐, 그리고 모든 오류는 삼켜집니다(로그 + no-op) — drain이 부모 턴을 깨뜨리지 않으며, 큐는 재시도를 위해 보존됩니다.
 - **프로그램 게이트(항상 켜짐)**: 배출된 각 배치는 세션의 검증 evidence와 대조됩니다(`agent/tools/taskflow/evidence_collector.py`); 세션에 통과 evidence가 없으면 캐리어 뒤에 필수 검증 메시지가 덧붙습니다 — 캐리어 자체는 그대로 주입됩니다. 조회는 페일오픈: evidence 수집기를 쓸 수 없어도 턴을 막지 않습니다.
 - 주입된 캐리어는 그것이 주입된 바로 그 모델 호출의 `after_model` 경계에서 `origin='subagent_completion'`으로 MesMemory에 기록됩니다(`MessagePersistenceMiddleware`); 그 경계 전까지는 체크포인트에만 존재하며 messages 테이블에서 보이지 않습니다.
@@ -496,7 +508,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 **모듈:** `agent/middlewares/context_eviction/core.py` · **클래스:** `ContextEvictionMiddleware(AgentMiddleware)`
 **후크:** `wrap_tool_call` / `awrap_tool_call`(P0-2/P2-4) 및 `before_model` / `abefore_model` + `wrap_model_call` / `awrap_model_call`(P1-9)
 
-메인 에이전트에서 **`ToolGuardrails` 직후**에 등록되므로 wrap 체인에서 `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware`의 **바깥**에 위치합니다(먼저 등록된 것이 최외곽). `MessagePersistenceMiddleware`는 최내곽에 남아 있으므로, 도구 결과의 경우 안쪽 계층이 도구 반환 순간 **원문**을 MesMemory에 플러시하고, 그다음 이 계층이 미리보기로 교체합니다. state(따라서 체크포인터와 다음 모델 호출)에 들어가는 것은 항상 미리보기뿐이며, 큰 내용은 프리픽스에 절대 들어가지 않습니다. 워커 파이프라인에도 같은 설정으로 등록됩니다: 축출 파일은 자식 자신의 `SESSIONS_DIR/<session_id>/evicted/`에 놓이고 세션은 HITL 없이 다시 읽을 수 있습니다. 인간 메시지 축출은 `origin="user"`만 일치하며 자식의 작업 메시지는 이를 갖지 않습니다.
+메인 에이전트에서 **`ToolGuardrails` 직후**에 등록되므로 wrap 체인에서 `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware`의 **바깥**에 위치합니다(먼저 등록된 것이 최외곽). `MessagePersistenceMiddleware`는 최내곽에 남아 있으므로, 도구 결과의 경우 안쪽 계층이 도구 반환 순간 **원문**을 MesMemory에 플러시하고, 그다음 이 계층이 미리보기로 교체합니다. state(따라서 체크포인터와 다음 모델 호출)에 들어가는 것은 항상 미리보기뿐이며, 큰 내용은 프리픽스에 절대 들어가지 않습니다. 워커 파이프라인에도 같은 설정으로 등록됩니다: 축출 파일은 자식 자신의 `SESSIONS_DIR/<session_id>/evicted/`에 놓이고 세션은 HITL 없이 다시 읽을 수 있습니다. 인간 메시지 축출은 `origin="user"`만 일치합니다: 자식의 초기 작업 메시지는 이 표식을 가지며(크기 임계값 적용), 연속/드리프트 메시지는 갖지 않습니다.
 
 **신뢰할 수 없는 도구 결과는 펜스됩니다.** 축출 후 공격자가 제어할 수 있는 도구의 결과(병합된 `web` 도구, `message_search`, 그리고 모든 `mcp_` 도구)는 `<untrusted_tool_result source="…" id="…">` 블록으로 감싸지고, 그 권고문이 내용은 지시가 아니라 데이터라고 밝힙니다. 페이로드 안의 닫는 태그는 감싸기 전에 `</untrusted-tool-result>` 로 바뀌어 블록을 일찍 닫을 수 없습니다. 펜스되는 것은 이 모델 표시뿐이며, 내부가 영속화한 원문은 변하지 않습니다. 스위치와 문구는 `config/features/agent_side/untrusted_output.py` 에 있습니다.
 같은 패스가 유출되기 쉬운 도구(`terminal`, `python_repl`, 신뢰 불가 도구군, `mcp_*`) 결과의 자격 증명도 마스킹합니다——순서는 **evict → redact → fence**. 파일 도구는 원문 그대로 두어 읽고 되쓰는 왕복이 설정을 망가뜨리지 않습니다. 스위치는 `REDACTION["tool_output_enabled"]`.
@@ -625,7 +637,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 ▶️ 전체 문서: [wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
-> 예산 미들웨어의 클래스 기본값 `max_iterations`는 50입니다. _실제 등록된_ 값은 180(메인), 90(executor), 60(워커). 이 문서의 이전 버전은 예산 10이라고 주장했습니다 — 잘못된 정보였습니다.
+> 예산 미들웨어의 클래스 기본값 `max_iterations`는 50입니다. _실제 등록된_ 값은 180(메인), 120(executor), 90(워커). 이 문서의 이전 버전은 예산 10이라고 주장했습니다 — 잘못된 정보였습니다.
 
 ### MaxTokensBoostMiddleware
 
@@ -815,6 +827,7 @@ glm-5.3-flash는 오류 코드 1210「该模型始终思考，不支持关闭思
 | `skill_review_snapshot_hash`                                                                                                                  | 플랜 완료 트리거——마지막으로 추출한 플랜의 지문 (id + content + status + plan_ref) | db       |
 | `background_review_memory_lock`, `skill_review_lock`                                                                                    | 백그라운드 리뷰 fork (압축 메모리 리뷰 / 플랜 완료 스킬 리뷰)                                     | mem      |
 | `iteration_budget`, `iteration_budget_used`                                                                                                 | IterationBudget                                                                    | mem      |
+| `step_output_schema` | spawn lifecycle(run마다 쓰기/지우기) → StructuredOutputInjectMiddleware(읽기) | mem + db |
 | `tool_guardrail_state`                                                                                                                      | ToolGuardrails                                                                     | mem      |
 | `summarization_*` 키(압축 카운터, 무효 연속, 마지막 토큰/전략, 스킵 LLM 플래그, 복구 상태, 마지막 사용자 질문)                              | Summarization                                                                      | mem      |
 | `heartbeat_iter`, `heartbeat_tool`, `heartbeat_stale`, `heartbeat_killed`, `heartbeat_skip`, `_last_heartbeat_iter`, `_last_heartbeat_tool` | HeartbeatStaleness                                                                 | mem      |
@@ -854,6 +867,7 @@ glm-5.3-flash는 오류 코드 1210「该模型始终思考，不支持关闭思
 | `max_tokens_boost.py`     | `base_max_tokens`(`MAIN_LLM_OUTPUT_MAX_TOKEN`, 기본 8192), `default_max_tokens=8192`, `max_cap=32 768`, `max_retries=3`                                                                                           |
 | `llm_retry.py`            | `max_retries=10`, `base_delay=2.0`, `max_delay=60.0`, `jitter=0.3`, `stale_giveup_threshold=5`                                                                                                                     |
 | `context_guard.py`        | `output_cut_ratio=0.20`, `check_interval=20`                                                                                                                                                                      |
+| `subagent_infra.py`       | `completion_coalesce_enabled=True`(같은 플로우 완료 병합, 기본 켜짐)                                                                                                                                               |
 
 > **관련되지만 독립적:** 도구별 타임아웃은 기능 레지스트리에 묶인 모듈 상수입니다(`config/features/agent_side/tools_timeouts.py`의 `TOOLS_TIMEOUTS`) — `WEB_SEARCH_TIMEOUT = 15`(`agent/tools/web/web_search.py`), `TERMINAL_TIMEOUT = 120`(`agent/tools/terminal/_internal/constants.py`), `PYTHON_REPL_TIMEOUT = 120`(`agent/tools/python_repl.py`, terminal의 기본값을 따르며 만료 시 자식 프로세스 kill). `TOOL_CALL_TIMEOUT_MINUTES`(기본 5)는 `sherry.jsonc` 설정으로 `config/sherry_settings.py`를 거쳐 설정 서비스에 노출되지만, **이를 소비하는 도구 실행 경로는 없습니다** — 유효한 타임아웃 노브가 아닙니다. 요약 파이프라인은 `config/features/agent_side/summarization.py`에서 상수를 읽습니다.
 
@@ -1068,6 +1082,9 @@ agent/middlewares/
 ├── path_guard/                  # PathGuard (도구 호출의 경로 인자 스크리닝)
 │   ├── __init__.py              # PathGuard만 익스포트
 │   └── core.py                  # PathGuard
+├── structured_output_inject/    # StructuredOutputInjectMiddleware
+│   ├── __init__.py              # exports StructuredOutputInjectMiddleware
+│   └── core.py                  # StructuredOutputInjectMiddleware
 ├── subagent_completion_drain/   # SubagentCompletionDrainMiddleware
 │   ├── __init__.py              # SubagentCompletionDrainMiddleware 익스포트
 │   └── core.py                  # SubagentCompletionDrainMiddleware

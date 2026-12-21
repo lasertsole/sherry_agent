@@ -4,7 +4,7 @@
 
 > 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md) の設計レイヤの姉妹編です。後者はランタイムと API のリファレンス——spawn パイプラインの各フェーズ、レジストリ状態機械、announce 配信、ツール schema、完全な設定表——です。本ページはロールモデル、spawn 権限ガード、四層の完了ゲートスタックの背後にある設計不変条件を述べ、各層が受け入れる失敗モードを明示します。
 
-事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
+事実の出典：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` と `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`agent/middlewares/structured_output_inject/`、`config/features/agent_side/`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
 
@@ -166,7 +166,7 @@ goal loop は予算が 1 ターンを超えるすべての spawn で実行され
 
 ## 🤝 子エージェント・ハンドオフ（Phase 1）
 
-各子エージェントは handoff ブロック＋散文ではなく **1 つの JSON オブジェクト**を返すようになりました。
+各子エージェントは **1 つの JSON オブジェクト**封筒を返します。
 provider が強制するエンベロープは `status`、`summary`、`details`、`errors`、`next_steps` と、
 **その層自身**の 5 つの経験フィールドを持つ `handoff` サブオブジェクト — `task_understanding`、
 `discovered_hard_constraints`、`locked_decisions`（{decision, reason}）、
@@ -226,6 +226,8 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 **第 3 層——フローゲート。** `taskflow(action="finish")` は次をすべて満たすまで `DONE` への遷移を拒否します：dag_completeness が全ステップを `done` または `blocked` と見なし、unresolved_steps がブロック済みステップを見ず、evidence_reconciliation が `FAIL` や `[stale]` のフロー証跡を見ません（加えて、`description` を持つフローのステップ数が `EVIDENCE_RECONCILIATION["min_steps"]` 以上のときだけ走るオプトインの読み取り専用ライトフォークによる evidence_reconciliation Phase 2 確認）。
 
 **第 4 層——親ターンゲート。** drain が待機中の完了キャリアを注入するとき、親セッションの証跡も検査します。キャリアはそのまま注入され、セッションに合格証跡が無ければ検証必須メッセージがその後ろに追記されます。この検査は無条件で——どの設定でも無効化できず——証跡参照自体が利用不能なときにのみフェイルオープンします。読むのはフローゲートと同じ無効化マークです：`[stale]` や `[broken]` の行は合格ではなく、後続の書き込みで無効化された子の作業を検証済みとして drain することはできません。
+
+**完了の合流とクラッシュ復旧。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus dual-path と auto-turn をスキップして完了を steering queue に積みます。最後の完了だけがメインエージェントを 1 回起こし、第 4 層の drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。スイーパーは子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗にし、`pending_injections` は消費済み墓標を 500 件に制限して重複が drain 済み run を復活させないようにします。
 
 **再起動の意味論。** 再起動を越えて生き残るタスクは無いため、ディスクから復元された RUNNING run は `pause_reason=process_restart` 付きの TIMEOUT として終端化されます（RUNNING のままにすると、すべての生存判定が子を生きていると信じます）。また、永続化された単調タイムスタンプは復元点へ再基準化されます——前のプロセスの値は数時間前にも未来にも読め、各期限判定を静かに無効化していたためです。配信は PENDING のまま残り、sweeper の未配信走査が告知するので、所有する step は DISPATCHED のまま留まらず結果を知ります。INTERRUPTED の run を kill した場合も、ここでセッション単位のガード状態を解放します：`finally` でそれを行う生きた子エージェントはもう存在しません。
 

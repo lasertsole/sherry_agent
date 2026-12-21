@@ -1,9 +1,10 @@
-"""Phase-1 prompt-bound handoff: the child block, its parser, and the record.
+"""Handoff parsing compatibility and the record shape.
 
-The child appends a ```json block with four EXPERIENCE fields (its OWN layer
-only); ``_extract_handoff_json`` parses the LAST such block, strips program
-metadata (depth/agent_label/children/outcome), and fails open to None so the
-plan extractor can fall back to the free-text result.
+The primary contract is now the single JSON envelope's ``handoff`` sub-object
+(covered by ``test_report_dedup.py``). This file locks the legacy prompt-bound
+```json block parser (LAST parseable block wins, metadata fields stripped,
+``failed_paths`` normalized to ``failed_branches``, malformed input fails open
+to ``None``) and the system prompt's single-JSON instruction.
 """
 
 from __future__ import annotations
@@ -25,12 +26,12 @@ _BLOCK = """{
 }"""
 
 
-def _wrap(block: str) -> str:
+def _wrap_legacy_fence(block: str) -> str:
     return f"Some answer text.\n```json\n{block}\n```\n"
 
 
 def test_a_valid_block_is_parsed():
-    parsed = _extract_handoff_json(_wrap(_BLOCK))
+    parsed = _extract_handoff_json(_wrap_legacy_fence(_BLOCK))
 
     assert parsed == {
         "task_understanding": "add a token",
@@ -46,7 +47,7 @@ def test_metadata_fields_are_stripped():
         '"outcome": "ok", "children": [{"task_understanding": "child"}]}'
     )
 
-    parsed = _extract_handoff_json(_wrap(block))
+    parsed = _extract_handoff_json(_wrap_legacy_fence(block))
 
     assert parsed == {"task_understanding": "x"}
 
@@ -59,11 +60,11 @@ def test_the_last_parseable_block_wins():
 
 
 def test_a_block_without_experience_fields_is_ignored():
-    assert _extract_handoff_json(_wrap('{"depth": 1, "children": []}')) is None
+    assert _extract_handoff_json(_wrap_legacy_fence('{"depth": 1, "children": []}')) is None
 
 
 def test_malformed_json_falls_back_to_none():
-    assert _extract_handoff_json(_wrap("{not json")) is None
+    assert _extract_handoff_json(_wrap_legacy_fence("{not json")) is None
 
 
 def test_a_trailing_bad_block_does_not_hide_a_good_one():
@@ -124,7 +125,7 @@ def test_completion_state_carries_the_handoff():
 def test_success_steps_are_parsed():
     block = '{"success_steps": [{"step": "install", "tool": "terminal", "params": "uv add x", "outcome": "ok"}]}'
 
-    parsed = _extract_handoff_json(_wrap(block))
+    parsed = _extract_handoff_json(_wrap_legacy_fence(block))
 
     assert parsed == {
         "success_steps": [
@@ -136,6 +137,6 @@ def test_success_steps_are_parsed():
 def test_the_old_failed_paths_key_is_normalized():
     block = '{"failed_paths": [{"path": "old", "failure_reason": "r"}]}'
 
-    parsed = _extract_handoff_json(_wrap(block))
+    parsed = _extract_handoff_json(_wrap_legacy_fence(block))
 
     assert parsed == {"failed_branches": [{"branch": "old", "failure_reason": "r"}]}

@@ -1,17 +1,19 @@
 """Feasibility guard for reusing one child session across TaskFlow steps.
 
-TaskFlow keeps per-step ``output_schema`` values. Before implementing chain
-session reuse, this exercises a REAL ``create_agent`` graph + ``InMemorySaver``
-thread (the same checkpointer thread a chained child would reuse) across:
+Every child now answers with the merged result/handoff envelope
+(``inject_handoff_and_result_into_schema``), including children with no business
+schema. Before implementing chain session reuse, this exercises a REAL
+``create_agent`` graph + ``InMemorySaver`` thread (the same checkpointer thread
+a chained child would reuse) across:
 
-* free-form -> schema A -> schema B -> free-form (level 0 response_format)
-* a schema step -> JSON-object mode (level 1/2 request option) -> free-form
+* schema-free envelope -> schema A envelope -> schema B envelope -> schema-free
+* level 0 merged schema -> JSON-object mode (level 1/2 request option) -> schema-free
 
 It locks what currently works (the system prompt and response_format are
 request-level, not persisted in state; history continues across rebuilds) and
-surfaces the remaining provider risk: ToolStrategy gives each schema its own
-random tool name, so history keeps prior structured-output tool calls whose
-tool is not bound on the next step.
+surfaces the remaining provider risk: ToolStrategy gives each different merged
+schema its own random tool name, so history keeps prior structured-output tool
+calls whose tool is not bound on the next step.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
 from pydantic import Field
 
+from agent.tools.subagent.handoff_schema import inject_handoff_and_result_into_schema
+
 pytestmark = [pytest.mark.integration]
 
 _SCHEMA_A = {
@@ -43,6 +47,9 @@ _SCHEMA_B = {
     "required": ["beta", "ok"],
     "additionalProperties": False,
 }
+_MERGED_A = inject_handoff_and_result_into_schema(_SCHEMA_A)
+_MERGED_B = inject_handoff_and_result_into_schema(_SCHEMA_B)
+_MERGED_FREE = inject_handoff_and_result_into_schema(None)
 
 
 def _dummy_value(schema: dict[str, Any]) -> Any:
@@ -157,30 +164,38 @@ def _request_texts(entry: dict[str, Any]) -> list[str]:
 
 
 @pytest.mark.asyncio
-async def test_same_thread_free_form_schema_a_schema_b_free_form():
+async def test_same_thread_schema_free_then_schema_a_then_schema_b_then_schema_free():
     model = _FakeStructuredModel()
     saver = InMemorySaver()
     config = _config()
 
-    # Step A: free-form
-    agent_a = create_agent(model=model, tools=[], checkpointer=saver, system_prompt="SYS-A")
+    # Step A: schema-free child still uses the merged result/handoff envelope.
+    agent_a = create_agent(
+        model=model,
+        tools=[],
+        checkpointer=saver,
+        system_prompt="SYS-A",
+        response_format=_MERGED_FREE,
+    )
     out_a = await agent_a.ainvoke(
         {"messages": [HumanMessage(content="step-A free", metadata={"origin": "user"})]}, config
     )
-    assert out_a["messages"][-1].content.startswith("free-answer-")
+    assert out_a["structured_response"]["status"] == "stub"
+    assert "handoff" in out_a["structured_response"]
 
-    # Step B: schema A on the same thread, new system prompt + response_format
+    # Step B: schema A merged envelope on the same thread, new system prompt + response_format.
     agent_b = create_agent(
         model=model,
         tools=[],
         checkpointer=saver,
         system_prompt="SYS-B",
-        response_format=_SCHEMA_A,
+        response_format=_MERGED_A,
     )
     out_b = await agent_b.ainvoke(
         {"messages": [HumanMessage(content="step-B schemaA", metadata={"origin": "user"})]}, config
     )
-    assert out_b["structured_response"] == {"alpha": "stub"}
+    assert out_b["structured_response"]["alpha"] == "stub"
+    assert "handoff" in out_b["structured_response"]
     call_b = model.recorder[-1]
     assert call_b["messages"][0].type == "system"
     assert call_b["messages"][0].content == "SYS-B"
@@ -192,18 +207,20 @@ async def test_same_thread_free_form_schema_a_schema_b_free_form():
         for message in out_b["messages"]
     )
 
-    # Step C: a DIFFERENT schema on the same thread (different structured tool)
+    # Step C: a DIFFERENT merged schema on the same thread (different structured tool).
     agent_c = create_agent(
         model=model,
         tools=[],
         checkpointer=saver,
         system_prompt="SYS-C",
-        response_format=_SCHEMA_B,
+        response_format=_MERGED_B,
     )
     out_c = await agent_c.ainvoke(
         {"messages": [HumanMessage(content="step-C schemaB", metadata={"origin": "user"})]}, config
     )
-    assert out_c["structured_response"] == {"beta": 1, "ok": True}
+    assert out_c["structured_response"]["beta"] == 1
+    assert out_c["structured_response"]["ok"] is True
+    assert "handoff" in out_c["structured_response"]
     call_c = model.recorder[-1]
     schema_b_tool = call_c["bound_tools"][-1]
     assert schema_b_tool != schema_a_tool, "each schema gets its own ToolStrategy tool name"
@@ -216,18 +233,22 @@ async def test_same_thread_free_form_schema_a_schema_b_free_form():
         for message in call_c["messages"]
     )
 
-    # Step D: back to free-form on the same thread
-    agent_d = create_agent(model=model, tools=[], checkpointer=saver, system_prompt="SYS-D")
+    # Step D: back to the schema-free merged envelope on the same thread.
+    agent_d = create_agent(
+        model=model,
+        tools=[],
+        checkpointer=saver,
+        system_prompt="SYS-D",
+        response_format=_MERGED_FREE,
+    )
     out_d = await agent_d.ainvoke(
         {"messages": [HumanMessage(content="step-D free", metadata={"origin": "user"})]}, config
     )
-    # LangGraph persists `structured_response` in AgentState: a free-form step
-    # on a thread that previously used response_format still returns the OLD
-    # structured_response. Chain reuse must reset that state field per step.
-    assert out_d["structured_response"] == {"beta": 1, "ok": True}
-    assert out_d["messages"][-1].content.startswith("free-answer-")
+    assert out_d["structured_response"]["status"] == "stub"
+    assert "handoff" in out_d["structured_response"]
+    assert "beta" not in out_d["structured_response"]
     call_d = model.recorder[-1]
-    assert call_d["bound_tools"] == []
+    assert call_d["bound_tools"], "the schema-free child still uses the merged envelope tool"
     assert "step-C schemaB" in _request_texts(call_d)
     assert call_d["messages"][0].content == "SYS-D"
 
@@ -243,25 +264,26 @@ async def test_same_thread_free_form_schema_a_schema_b_free_form():
 
 
 @pytest.mark.asyncio
-async def test_same_thread_level0_schema_then_json_object_mode_then_free_form():
+async def test_same_thread_level0_merged_schema_then_json_object_mode_then_schema_free():
     model = _FakeStructuredModel()
     saver = InMemorySaver()
     config = _config()
 
-    # Level 0 schema first
+    # Level 0 merged schema first.
     level0 = create_agent(
         model=model,
         tools=[],
         checkpointer=saver,
         system_prompt="SYS-L0",
-        response_format=_SCHEMA_A,
+        response_format=_MERGED_A,
     )
     out0 = await level0.ainvoke(
         {"messages": [HumanMessage(content="step-level0", metadata={"origin": "user"})]}, config
     )
-    assert out0["structured_response"] == {"alpha": "stub"}
+    assert out0["structured_response"]["alpha"] == "stub"
+    assert "handoff" in out0["structured_response"]
 
-    # Level 1/2 shape: response_format=None + model bound to json_object
+    # Level 1/2 shape: response_format=None + model bound to json_object.
     json_model = model.bind(response_format={"type": "json_object"})
     level12 = create_agent(model=json_model, tools=[], checkpointer=saver, system_prompt="SYS-L1")
     out1 = await level12.ainvoke(
@@ -274,14 +296,21 @@ async def test_same_thread_level0_schema_then_json_object_mode_then_free_form():
     assert call1["bound_tools"] == []
     assert "step-level0" in _request_texts(call1)
 
-    # Free-form again on the same thread
-    free = create_agent(model=model, tools=[], checkpointer=saver, system_prompt="SYS-FREE")
+    # Back to the schema-free merged envelope on the same thread.
+    free = create_agent(
+        model=model,
+        tools=[],
+        checkpointer=saver,
+        system_prompt="SYS-FREE",
+        response_format=_MERGED_FREE,
+    )
     out2 = await free.ainvoke(
         {"messages": [HumanMessage(content="step-free-again", metadata={"origin": "user"})]},
         config,
     )
-    assert out2["messages"][-1].content.startswith("free-answer-")
+    assert out2["structured_response"]["status"] == "stub"
+    assert "handoff" in out2["structured_response"]
     call2 = model.recorder[-1]
     assert call2["json_mode"] is False
-    assert call2["bound_tools"] == []
+    assert call2["bound_tools"]
     assert "step-level1-json" in _request_texts(call2)

@@ -29,7 +29,7 @@ Element carrier type is the ``build_completion_message()`` product: a
 ``{internal, provenance, run_id, status}``. Each memory element pairs that
 message with a ``PendingInjection`` mirror (the persistable form).
 
-Known API gap (``pending_injections.py`` is frozen — recorded, not fixed here):
+Known API gap:
     ``PendingInjection`` has no message-level completion-status field
     (completed/failed/interrupted). Messages rebuilt during rehydration
     therefore carry metadata ``{internal, provenance, run_id}`` WITHOUT
@@ -208,7 +208,8 @@ class SteeringQueue:
         item is then transitioned to CONSUMED via the store's guarded UPDATE.
         The per-item ``consumed`` flag reports the true mark_consumed outcome
         (``False`` when the row was unknown/already consumed/consumption
-        failed) — items are always returned, never silently dropped.
+        failed) — items are always returned, never silently dropped. After a
+        consuming drain the oldest CONSUMED tombstones are pruned past the cap.
 
         Timing of WHEN this gets called is the drain middleware's decision;
         this method is a pure queue primitive.

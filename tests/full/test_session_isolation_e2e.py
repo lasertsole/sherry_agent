@@ -619,7 +619,7 @@ async def test_subagent_handoff_carries_success_steps(clean_subagent_registry):
         f"child run outcome: {run.execution.outcome.status} — {run.execution.outcome.error}"
     )
     handoff = run.completion.handoff
-    assert isinstance(handoff, dict), "the child did not emit a handoff block"
+    assert isinstance(handoff, dict), "the child did not emit a JSON handoff object"
     assert isinstance(handoff.get("failed_branches"), list), handoff
     assert isinstance(handoff.get("success_steps"), list), handoff
     assert handoff["success_steps"], f"empty success_steps: {handoff}"

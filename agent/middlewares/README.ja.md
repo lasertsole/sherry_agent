@@ -21,6 +21,7 @@ EMA AI Agent のミドルウェア層：モデル呼び出しとツール呼び�
   - [PlanModeToolGate](#planmodetoolgate)
   - [MultimodalProcessor](#multimodalprocessor)
   - [IterationBudget](#iterationbudget)
+  - [StructuredOutputInjectMiddleware](#structuredoutputinjectmiddleware)
   - [ToolGuardrails](#toolguardrails)
   - [ToolCallNormalize](#toolcallnormalize)
   - [PathGuard](#pathguard)
@@ -157,6 +158,7 @@ middleware = [
         ],
     ),
     IterationBudget(executor ? 120 : 90),
+    ChildTokenBudget(),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
     MediaBudgetProjectionMiddleware(),
@@ -169,6 +171,7 @@ middleware = [
     # JSON 解析に失敗すると、以前はナレーションでこの呼び出しが終わっていた）。
     # ainvoke のため再送で callbacks は外れません。
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # 子グラフも同様にラップ：
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
@@ -177,11 +180,12 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 メインエージェントとの違い：
 
 - 要約トリガーはトークンのみではなく、メッセージ数（40）**または**トークン数（コンテキストウィンドウの 80 %）。
-- より厳しい反復予算（90 ではなく 60）。
+- ロール別に絞った反復予算：executor 120、その他の worker 90（メインは 180）。
 - `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`WorkspaceNoticeMiddleware`、`PlanContinuationEnforcer` はなし。
 - `LLMRetryMiddleware` は子チェーンでも動作します（フォールバックチェーンなし）：分類可能な通信・プロバイダ例外は、子 run 全体を中断して結果を失う代わりにリトライされます。
+- `StructuredOutputInjectMiddleware` は子チェーンのみ（位置 0、最外層 wrap）：子の各モデル呼び出しで、マージ済みステップ schema ＋ handoff/result `response_format` を維持します（参照セクションを参照）。
 - `MessagePersistenceMiddleware` なし：子セッションはクライアント可視の MesMemory 履歴には含まれません —— トランスクリプトはチェックポイントにのみ存在し、親から見える完了キャリアだけが `origin='subagent_completion'` で永続化されます。
-- 子エージェントチェーンも `ContextEvictionMiddleware` をメインチェーンと**同じ設定**で登録します：20 000 文字を超えるツール結果は子自身の `SESSIONS_DIR/<session_id>/evicted/` に書き込まれ、`read_file` 結果もスライスされます。人間メッセージ退避は `origin="user"` のみに一致し、子のタスク/継続メッセージはそれを持ちません。
+- 子エージェントチェーンも `ContextEvictionMiddleware` をメインチェーンと**同じ設定**で登録します：20 000 文字を超えるツール結果は子自身の `SESSIONS_DIR/<session_id>/evicted/` に書き込まれ、`read_file` 結果もスライスされます。人間メッセージ退避は `origin="user"` のみに一致します：子の初期タスクメッセージはその印を持ち（サイズしきい値の対象）、継続/ドリフト補正メッセージは持ちません。
 - `OutputRepetitionGuard` はここでは本物のミドルウェアとして動作。
 - `MaxTokensBoostMiddleware` は非ストリーミング経路を取ります。子は
   `ainvoke` で実行されるため、子セッション id に `is_stream_turn` フラグが立つことはありません。
@@ -296,6 +300,13 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 - `wrap_model_call` はモデル呼び出しごとに 1 消費。予算が尽きると**モデルを呼ばずに**終端 `AIMessage` を返します。
 - `wrap_tool_call` フックは**ありません**。ツールを要求した `AIMessage` の後に予算が尽きても、そのツール呼び出しと結果は最後まで実行され（ペアを壊さない）、**次の**モデル呼び出しが終端 `AIMessage` を返します。
 
+### StructuredOutputInjectMiddleware
+
+**モジュール：** `agent/middlewares/structured_output_inject/core.py` · **クラス：** `StructuredOutputInjectMiddleware(AgentMiddleware)`
+**フック：** `wrap_model_call` / `awrap_model_call`
+
+子チェーン専用（バインディング 0、最外層 wrap。メインには入りません）。子の各モデル呼び出しで `StateKey.STEP_OUTPUT_SCHEMA` から現在ステップの業務 schema を読み（mem → DB の順。run 開始/解放時に subagent lifecycle が書き込み・消去）、`inject_handoff_and_result_into_schema` で handoff/result エンベロープとマージし、リクエストがそのマージ済み `response_format` を使うよう保証します。リクエストがすでに schema がマージ済みエンベロープと等しい LangChain 構造化出力戦略を持つ場合はリクエストをそのまま返し、`ToolStrategy` が `create_agent` 時に宣言したツール同一性を保ちます。異なる既存戦略も未宣言ツールを強制せずそのままにします。`inject_response_format=False`（level 1/2 JSON-mode 経路）では no-op で、事後のマージ schema 検証が担当します。不正なリクエストは fail-open です。
+
 ### ToolGuardrails
 
 **モジュール：** `agent/middlewares/tool_guardrails/core.py` · **クラス：** `ToolGuardrails(AgentMiddleware)`
@@ -364,7 +375,8 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 
 メインエージェントには `ToolCallNormalize` の直後に登録されるため、注入されるメッセージは注入ターンではサニタイズ書き換えをバイパスします。`before_model` でセッションの `SteeringQueue`（親がビジーの間に announce パイプラインが積んだ完了キャリアメッセージ）をリハイドレートして排出（drain）し、`{"messages": [carrier, ...]}` を返すことで、次のモデル呼び出しの直前に再構築された完了キャリア `HumanMessage` を注入します。
 
-- 排出された各キューエントリはキューの SQLite ストアで `CONSUMED` とマークされるため、キャリアは正確に 1 回だけ注入されます（チェックポイント永続化により HITL 再開リプレイも安全）。
+- 排出された各キューエントリはキューの SQLite ストアで `CONSUMED` とマークされるため、キャリアは正確に 1 回だけ注入されます（チェックポイント永続化により HITL 再開リプレイも安全）。消費済み墓標は 500 件を超えると古い順に削除され、`PENDING` 行は触りません。
+- **完了の合流** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`、既定で有効): 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus/auto-turn をスキップして完了をこのキューに積みます。最後の完了だけが親ターンを起こし、その `before_model` drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。
 - Fail-open：`session_id` の欠落/空、空のキュー、あらゆる例外は握りつぶされます（ログ + no-op）— drain が親ターンを壊すことはなく、キューは再試行のために保持されます。
 - **プログラムゲート（常時有効）**：排出された各バッチはセッションの検証証跡と照合されます（`agent/tools/taskflow/evidence_collector.py`）；合格した証跡がない場合は、キャリアの後ろに必須検証メッセージが追記されます——キャリア自体はそのまま注入されます。参照はフェイルオープン：証跡コレクタが利用できなくてもターンを止めません。
 - 注入されたキャリアは、それが注入されたまさにそのモデル呼び出しの `after_model` 境界で `origin='subagent_completion'` として MesMemory に書き込まれます（`MessagePersistenceMiddleware`）; その境界まではチェックポイントにのみ存在し、messages テーブルからは見えません。
@@ -496,7 +508,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 **モジュール：** `agent/middlewares/context_eviction/core.py` · **クラス：** `ContextEvictionMiddleware(AgentMiddleware)`
 **フック：** `wrap_tool_call` / `awrap_tool_call`（P0-2/P2-4）と `before_model` / `abefore_model` + `wrap_model_call` / `awrap_model_call`（P1-9）
 
-メインエージェントでは **`ToolGuardrails` の直後** に登録されるため、wrap チェーンでは `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` の**外側**に位置します（先に登録されたものが最外層）。`MessagePersistenceMiddleware` は最内層のままなので、ツール結果については内側の層がツール復帰の瞬間に**生の結果**を MesMemory へフラッシュし、その後でこの層がプレビューに差し替えます。state（したがってチェックポインターと次回のモデル呼び出し）に入るのは常にプレビューだけで、大きな内容がプレフィックスに入ることはありません。ワーカーパイプラインにも同じ設定で登録されます：退避ファイルは子自身の `SESSIONS_DIR/<session_id>/evicted/` に置かれ、セッションは HITL なしで読み戻せます。人間メッセージ退避は `origin="user"` のみに一致し、子のタスクメッセージはそれを持ちません。
+メインエージェントでは **`ToolGuardrails` の直後** に登録されるため、wrap チェーンでは `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` の**外側**に位置します（先に登録されたものが最外層）。`MessagePersistenceMiddleware` は最内層のままなので、ツール結果については内側の層がツール復帰の瞬間に**生の結果**を MesMemory へフラッシュし、その後でこの層がプレビューに差し替えます。state（したがってチェックポインターと次回のモデル呼び出し）に入るのは常にプレビューだけで、大きな内容がプレフィックスに入ることはありません。ワーカーパイプラインにも同じ設定で登録されます：退避ファイルは子自身の `SESSIONS_DIR/<session_id>/evicted/` に置かれ、セッションは HITL なしで読み戻せます。人間メッセージ退避は `origin="user"` のみに一致します：子の初期タスクメッセージはその印を持ち（サイズしきい値の対象）、継続/ドリフト補正メッセージは持ちません。
 
 **信頼できないツール結果はフェンスされます。** 退避の後、攻撃者が制御しうるツールの結果（統合された `web` ツール、`message_search`、および `mcp_` ツール）は `<untrusted_tool_result source="…" id="…">` ブロックで包まれ、その勧告文が内容は指示ではなくデータだと述べます。ペイロード内の閉じタグは包む前に `</untrusted-tool-result>` へ書き換えられ、ブロックを早期に閉じられません。フェンスされるのはこのモデル表示だけで、内側が永続化した原文は変わりません。スイッチと文言は `config/features/agent_side/untrusted_output.py` にあります。
 同じパスが、漏洩しやすいツール（`terminal`、`python_repl`、信頼できないツール群、`mcp_*`）の結果中の資格情報もマスクします——順序は **evict → redact → fence**。ファイルツールは原文のまま（読み書き往復で設定を壊さないため）。スイッチは `REDACTION["tool_output_enabled"]`。
@@ -618,14 +630,14 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 **バックグラウンドレビュー サブエージェント**（`agent/fork.py`、圧縮パイプラインが派遣）：すべて同じ `build_fork_agent`（唯一の `create_agent` 呼び出し）で構築され、`fork_agent` が BACKGROUND_REVIEW lane で実行します。2 つのパスはそれぞれ別のトリガー・別のモデル・別のツール障壁を持ちます：
 
-- `_MEMORY_REVIEW_PROMPT`（メモリレビュー）：圧縮パイプラインが起動し、**そのターンの構成から再構築したメインモデル**（`_build_session_model`、上記の cache_warm 継ぎ目）を使い、ツール面はセッションのフル面です；グラフは `[ForkToolGate(), ToolCallNormalize(), ToolGuardrails(), IterationBudget(90)]` を携え、`ForkToolGate` はメタデータに `background_review: true` を持たないツールを拒否するため、レビューが**実行**できるのはマークされた組（`memory`、`knowledge`、`question`、プランモード）だけです。フル面はプレフィックスキャッシュ一致のためで、ゲートが実行障壁です。スキル三点セットは**意図的に未マーク**——ここでスキルレビューが起きることはありません。
+- `_MEMORY_REVIEW_PROMPT`（メモリレビュー）：圧縮パイプラインが起動し、**そのターンの構成から再構築したメインモデル**（`_build_session_model`、上記の cache_warm 継ぎ目）を使い、ツール面はセッションのフル面です；グラフは `[ForkToolGate(), ToolCallNormalize(), ToolGuardrails(), IterationBudget(90)]` を携え、`ForkToolGate` はメタデータに `background_review: true` を持たないツールを拒否するため、レビューが**実行**できるのはマークされた組（`memory`、`question`、プランモード）だけです。フル面はプレフィックスキャッシュ一致のためで、ゲートが実行障壁です。スキル三点セットは**意図的に未マーク**——ここでスキルレビューが起きることはありません。
 - `_SKILL_REVIEW_PROMPT`（スキルレビュー）：**プラン完了**フック（`PlanContinuationEnforcer.aafter_agent` → `maybe_trigger_skill_review`）が起動し、**補助モデル**（`build_auxiliary_llm(temperature=0)` 上の軽フォーク）を使い、会話は渡しません。ツール面は `skill_list` / `skill_view` / `skill_manage` のみで、knowledge と memory はありません。`skills/auto` をスナップショットし、レビューの後に runtime judge（`skill_review.judge_skill_update`）が grounded / reusable / trigger / quality を判定します。拒否時はスナップショットへ戻して feedback 付きで再試行し、使い切ると失敗マーカーを記録して成功 fingerprint を進めません。knowledge も FACTS も書かず、`handoff-tree.json` は監査用に残します。
 - **スキルレビューの重複排除：** `_detect_todo_all_complete` は、全 todo が `completed`/`cancelled` で、かつプランの**スナップショット指紋**（`_plan_snapshot_hash`：id + content + status + plan_ref）が最後に**成功**したレビュー後に `skill_review_snapshot_hash` へ保存した値と異なるときに発火します——完了済み todo のその場編集は再抽出し、変化のないプランはスキップし、失敗したパスは次の完了ターンで再試行します。手前のゲート：`BACKGROUND_REVIEW_CONFIG["skill_review_enabled"]`、`skill_review_lock`、実行中のイベントループ。
 - **圧縮後の TODO 更新：** `compression_todo_update_enabled`（既定で有効）がオンで、かつ今回の圧縮が実際にメッセージを破棄した場合、非同期パスは専用バックグラウンドレビュー エージェントを fire-and-forget で起動します（`_COMPRESSION_TODO_PROMPT`）。そのグラフは派生セッションキー（`<id>::compression-todo`。`IterationBudget` / `ToolGuardrails` の状態がメインセッションに触れることはありません）で動作し、ツールセットはメタデータ付き `todo` シム 1 つだけ（`todo_update: True`、`ForkToolGate(allowed_metadata_key="todo_update")` が許可）で、メインセッションに束縛されます。破棄された会話スライスに基づいて TODO リストを突き合わせ、実際に完了した項目を `completed` / `cancelled` に、根拠のある新規作業を `pending` として追加し、`todo` で**完全な**リストを書き戻します。圧縮をブロックすることも失敗させることもなく、セッション単位の `compression_todo_update_lock` が重複起動を防ぎ、同期パスはイベントループが動作している場合のみスケジュールします。
 
 ▶️ 詳細：[wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
-> 予算ミドルウェアのクラス既定値 `max_iterations` は 50 です。_登録されている_ 値は 90（メイン）と 60（ワーカー）。本ドキュメントの旧版は予算 10 と主張していました — 誤りです。
+> 予算ミドルウェアのクラス既定値 `max_iterations` は 50 です。_登録されている_ 値は 180（メイン）、120（executor）、90（ワーカー）。本ドキュメントの旧版は予算 10 と主張していました — 誤りです。
 
 ### MaxTokensBoostMiddleware
 
@@ -820,6 +832,7 @@ glm-5.3-flash はエラーコード 1210「该模型始终思考，不支持关�
 | `skill_review_snapshot_hash`                                                                                                                  | プラン完了トリガ——最後に抽出したプランの指紋（id + content + status + plan_ref） | db       |
 | `background_review_memory_lock`、`skill_review_lock`                                                                                    | バックグラウンドレビュー fork（圧縮メモリレビュー / プラン完了スキルレビュー）                                | mem      |
 | `iteration_budget`、`iteration_budget_used`                                                                                                 | IterationBudget                                                                  | mem      |
+| `step_output_schema` | spawn lifecycle（run ごとに書き込み/消去）→ StructuredOutputInjectMiddleware（読み取り） | mem + db |
 | `tool_guardrail_state`                                                                                                                      | ToolGuardrails                                                                   | mem      |
 | `summarization_*` キー（圧縮カウンター、無効連続、直近トークン/戦略、スキップ LLM フラグ、リカバリ状態、直近ユーザー質問）                  | Summarization                                                                    | mem      |
 | `heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`、`_last_heartbeat_iter`、`_last_heartbeat_tool` | HeartbeatStaleness                                                               | mem      |
@@ -859,6 +872,7 @@ glm-5.3-flash はエラーコード 1210「该模型始终思考，不支持关�
 | `max_tokens_boost.py`     | `base_max_tokens`（`MAIN_LLM_OUTPUT_MAX_TOKEN`、既定 8192）、`default_max_tokens=8192`、`max_cap=32 768`、`max_retries=3`                                                                                                |
 | `llm_retry.py`            | `max_retries=10`、`base_delay=2.0`、`max_delay=60.0`、`jitter=0.3`、`stale_giveup_threshold=5`                                                                                                                            |
 | `context_guard.py`        | `output_cut_ratio=0.20`、`check_interval=20`                                                                                                                                                                             |
+| `subagent_infra.py`       | `completion_coalesce_enabled=True`（同一フロー完了合流、既定で有効）                                                                                                                                                      |
 
 > **関連だが独立：** ツールごとのタイムアウトはフィーチャーレジストリに束縛されたモジュール定数です（`config/features/agent_side/tools_timeouts.py` の `TOOLS_TIMEOUTS`） — `WEB_SEARCH_TIMEOUT = 15`（`agent/tools/web/web_search.py`）、`TERMINAL_TIMEOUT = 120`（`agent/tools/terminal/_internal/constants.py`）、`PYTHON_REPL_TIMEOUT = 120`（`agent/tools/python_repl.py`。terminal の既定値に従い、期限切れで子プロセスは kill されます）。`TOOL_CALL_TIMEOUT_MINUTES`（既定 5）は `sherry.jsonc` の設定で、`config/sherry_settings.py` を通り設定サービスから公開されますが、**これを消費するツール実行経路はありません** — 有効なタイムアウトノブではありません。要約パイプラインは `config/features/agent_side/summarization.py` から定数を読み取ります。
 
@@ -1073,6 +1087,9 @@ agent/middlewares/
 ├── path_guard/                  # PathGuard（ツール呼び出しのパス引数スクリーニング）
 │   ├── __init__.py              # PathGuard のみエクスポート
 │   └── core.py                  # PathGuard
+├── structured_output_inject/    # StructuredOutputInjectMiddleware
+│   ├── __init__.py              # exports StructuredOutputInjectMiddleware
+│   └── core.py                  # StructuredOutputInjectMiddleware
 ├── subagent_completion_drain/   # SubagentCompletionDrainMiddleware
 │   ├── __init__.py              # SubagentCompletionDrainMiddleware をエクスポート
 │   └── core.py                  # SubagentCompletionDrainMiddleware

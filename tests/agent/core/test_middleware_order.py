@@ -57,10 +57,9 @@ EXPECTED_ORDER = [
 ]
 
 #: Child-chain order (``_build_child_middlewares``). Leaner by design — no
-#: HITL / persistence / path guard / task layer; the eviction
-#: middleware is present in its trimmed tool-result mode — and
-#: ``InvalidToolCallRepairMiddleware`` is LAST there too, mirroring the main
-#: chain's innermost-wrap position.
+#: HITL / persistence / path guard / task layer; ``StructuredOutputInjectMiddleware``
+#: is binding 0 and ``InvalidToolCallRepairMiddleware`` is LAST, mirroring the
+#: main chain's innermost-wrap position.
 SUBAGENT_EXPECTED_ORDER = [
     "StructuredOutputInjectMiddleware",
     "LLMRetryMiddleware",

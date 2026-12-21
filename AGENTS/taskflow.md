@@ -16,21 +16,29 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       (_retry.step_spawn_kwargs → response_schema / functional_role /
       step_model / step_timeout_seconds — every dispatch site passes it,
       including the manual batch and the auto-dispatch wave). The shape is
-      ALSO enforced at generation time: the child agent is built with
-      create_agent(response_format=<schema>) (AutoStrategy: provider-native
-      structured output, else a structured-output tool call with a FORCED
-      tool_choice), the schema text stays in the child's system prompt as the
-      prompt-level fallback, and sessions_spawn exposes the same output_schema
-      field so a tool-driven child can be constrained the same way.
-      Structured output DEGRADES on a provider rejection
+      ALSO enforced at generation time: the child agent is built with the
+      merged envelope (`inject_handoff_and_result_into_schema(response_schema)`
+      — the business schema plus status/summary/details/errors/next_steps and
+      the handoff sub-object) passed as LangChain's `response_format`
+      (AutoStrategy: provider-native structured output, else a
+      structured-output tool call with a FORCED tool_choice). A child without
+      a business schema gets the unified `MERGED_SCHEMA`. The schema prompt
+      rides at the end of the step's task HumanMessage (not the system prompt,
+      which stays byte-stable), and sessions_spawn exposes the same
+      output_schema field so a tool-driven child can be constrained the same
+      way. `StructuredOutputInjectMiddleware` (child binding 0, reading
+      `StateKey.STEP_OUTPUT_SCHEMA`) keeps the merged envelope on every child
+      model call and preserves the declared strategy identity. Structured
+      output DEGRADES on a provider rejection
       (`agent/tools/subagent/model_caps.py`): level 0 (default) is LangChain's
       `response_format`; a 400 naming the structured-output strategy escalates
       to level 1 — the child sends `response_format={"type":"json_object"}`
       ITSELF via `NormalizingChatModel.with_request_options` (it survives
       `bind_tools`, which returns the inner model; tools are bound strict
       because OpenAI's auto-parse path demands it), keeps the schema in its
-      prompt, and the local validation FAILS the run on a shape miss — and, if
-      that already errors, level 2 adds thinking OFF. The rung is PERSISTED per
+      task message, and the local validation FAILS the run on a shape miss —
+      and, if that already errors, level 2 adds thinking OFF. The rung is
+      PERSISTED per
       `(provider, model)` in `src/data/subagent_model_caps.json` with
       `escalated_at` + `reprobe_count`; `get_level` decays one rung once the
       backoff interval (24 h → 48 h → 7 d) passes, `confirm_level` commits the
@@ -142,13 +150,16 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       cancel (unlike `_auto_fail_finish`), and a cancelled flow refuses resume,
       so that child's result can never be collected — pass `rollback_files=
       false` (or kill/wait first) when children are still running
-    · Child handoff (Phase 1, prompt-bound) — every child puts a ```json block
-      with five EXPERIENCE fields about ITS OWN layer (task_understanding /
-      discovered_hard_constraints / locked_decisions / failed_branches /
-      success_steps) FIRST in its answer (both the stored-result and delivery
-      caps truncate the tail).
-      At completion `_extract_handoff_json` parses the LAST block (fail-open
-      → None, then the free-text result) into `run.completion.handoff`; the run
+    · Child handoff — every child returns ONE JSON object envelope carrying
+      `status` / `summary` / `details` / `errors` / `next_steps` plus a
+      `handoff` sub-object with five EXPERIENCE fields about ITS OWN layer
+      (task_understanding / discovered_hard_constraints / locked_decisions /
+      failed_branches / success_steps).
+      At completion `_extract_handoff_json` reads the raw JSON `handoff`
+      sub-object (legacy compatibility: last fenced ```json block), fail-open
+      → None; lifecycle strips `handoff` from stored `result_text` (and strips
+      wrapper fields not declared by a schema-bound step's original schema)
+      and stores the normalized handoff on `run.completion.handoff`; the run
       also carries its spawn-time `step_id`/`flow_id`. Skill review reads the
       DESCENDANT runs' handoffs, filters them against the LIVE plan snapshot
       (a cancelled todo / superseded flow drops its run; `resolved_position`
@@ -198,11 +209,11 @@ panel — top-right overlay in `ChatBox.vue`, collapsed to a pill by default:
 
 ## Onboarding — public interface
 
-Callers use the `taskflow` tool actions: `create` / `update_steps` / `plan` / `auto-dispatch` / `dispatch` / `resume` / `wait_all` / `finish` / `cancel` / `set_waiting` / `fail`. `validate_steps_list()` is the public guard against cyclic `depends_on`. `shadow_git.restore_flow()` is the only supported rollback entry. Evidence is read through the collector API, not by opening its SQLite file. Frontend consumers use the `taskflow_updated` websocket event and the `taskflow_refresh` snapshot — never polling.
+Callers use the `taskflow` tool actions: `create` / `update_steps` / `plan` / `auto-dispatch` / `dispatch` / `resume` / `wait_all` / `finish` / `cancel` / `set_waiting` / `fail`. `validate_steps_list()` is the public guard against cyclic `depends_on`; `taskflow_plan`'s planner prompt folds verification/test-only work into the adjacent implementation step unless it needs an independent role or isolated environment. `shadow_git.restore_flow()` is the only supported rollback entry. Evidence is read through the collector API, not by opening its SQLite file. Frontend consumers use the `taskflow_updated` websocket event and the `taskflow_refresh` snapshot — never polling.
 
 ## Onboarding — internal architecture
 
-Completion is a chain of gates: Tier 1 schema validation (generation-time `response_format` plus resume-time validate), the CompletionJudge unified gate and goal loop, the SQLite evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, evidence_reconciliation Phase 2, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is a prompt-bound JSON block extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
+Completion is a chain of gates: Tier 1 schema validation (generation-time merged-envelope `response_format` plus resume-time validate), the CompletionJudge unified gate and goal loop, the SQLite evidence ledger, `finish` gates: dag_completeness, unresolved_steps, evidence_reconciliation, evidence_reconciliation Phase 2, and state-machine guards (`expected_revision` CAS, stale-WAITING marker, inactivity sweep, `_auto_fail_finish`). Child handoff is the `handoff` sub-object of the child's single JSON envelope (legacy fenced blocks still parsed) extracted by `_extract_handoff_json`, filtered against the live plan snapshot and written to `handoff-tree.json` before the extraction LLM. `progress_push.py` fans each mutation out to the float panel and the board store; `SubagentCompletionDrainMiddleware` is the final programmatic check. `taskflow_adapter.run_taskflow_fallback` is the LDW L2 repair path.
 
 ## Onboarding — invariants
 

@@ -95,12 +95,12 @@ class SessionsSpawnSchema(BaseModel):
     )
     output_schema: dict | None = Field(
         default=None,
-        description="Optional JSON Schema that constrains the subagent's final "
-        "output. When provided, the subagent is forced to produce JSON matching "
-        "this schema (through the model provider's native structured output, or a "
-        "structured-output tool call where the provider lacks one). Use for tasks "
-        "that must return machine-readable data (analysis reports, extraction "
-        "results); omit for free-form text.",
+        description="Optional business JSON Schema constraining the subagent's "
+        "final output. The system merges it with the result/handoff envelope "
+        "and enforces it through the model provider's native structured output, "
+        "or a structured-output tool call where the provider lacks one. Use for "
+        "tasks that must return specific machine-readable fields; omit for the "
+        "standard result envelope.",
     )
 
 

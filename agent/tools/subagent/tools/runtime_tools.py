@@ -95,11 +95,12 @@ async def sessions_spawn_runtime_tool(
     output_schema: Annotated[
         dict | None,
         Field(
-            description="Optional JSON Schema constraining the subagent's FINAL "
-            "output. When given, the child must produce JSON matching it (the "
-            "provider's native structured output where supported, else a "
-            "structured-output tool call). Use for tasks that must return "
-            "machine-readable data; omit for free-form text."
+            description="Optional business JSON Schema constraining the subagent's "
+            "FINAL output. The system merges it with the result/handoff envelope "
+            "and enforces it through the provider's native structured output where "
+            "supported, else a structured-output tool call. Use for tasks that "
+            "must return specific machine-readable fields; omit for the standard "
+            "result envelope."
         ),
     ] = None,
     approval_context: Annotated[

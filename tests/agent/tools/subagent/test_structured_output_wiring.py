@@ -1,11 +1,13 @@
 """Gap C: structured output is enforced at generation time, not only after.
 
-``_build_child_agent`` hands the step's schema to ``create_agent`` as
-``response_format`` (a raw schema → LangChain's AutoStrategy: the provider's
-native structured output where supported, else a structured-output tool call),
-while the schema text in the task HumanMessage stays as the prompt-level fallback
-and Tier 1 re-validates on resume. ``sessions_spawn`` exposes the same schema
-to the LLM for tool-driven children, so both spawn doors agree.
+``_build_child_agent`` hands the merged step-schema + result/handoff envelope
+to ``create_agent`` as ``response_format`` (level 0; ``AutoStrategy`` resolves
+to provider-native structured output where supported, else a structured-output
+tool call) and installs ``StructuredOutputInjectMiddleware`` at child binding 0
+to keep that envelope on every model call. The schema text appended to the task
+HumanMessage stays as the prompt-level fallback, and Tier 1 re-validates on
+resume. ``sessions_spawn`` exposes the same ``output_schema`` field to the LLM
+for tool-driven children, so both spawn doors agree.
 """
 
 from __future__ import annotations
@@ -43,10 +45,6 @@ class _StubLLM:
     def bind(self, **kwargs: Any) -> SimpleNamespace:
         self._calls.append(kwargs)
         return SimpleNamespace(kind="bound", kwargs=kwargs)
-
-    def with_request_options(self, options: dict[str, Any]) -> SimpleNamespace:
-        self._calls.append(options)
-        return SimpleNamespace(kind="bound", kwargs=options)
 
 
 @pytest.fixture()
@@ -120,17 +118,6 @@ class TestResponseFormat:
         assert sent["required"] == ["status", "summary", "handoff"]
         assert "handoff" in sent["properties"]
 
-    def test_the_prompt_level_schema_text_still_rides_along(self, create_agent_capture):
-        # The system prompt keeps its schema guidance: it is the fallback for a
-        # provider that resolves AutoStrategy to a structured-output TOOL (which
-        # the model is not obliged to call).
-        from agent.tools.subagent.structured_output import build_structured_output_prompt
-
-        prompt = f"child\n\n{build_structured_output_prompt(_SCHEMA)}"
-        _build(system_prompt=prompt, output_schema=_SCHEMA)
-
-        assert "summary" in create_agent_capture["system_prompt"]
-
 
 class TestStructuredOutputLadder:
     """Default level 0 is untouched; degradation only narrows the strategy.
@@ -189,19 +176,19 @@ class TestStructuredOutputLadder:
 
         assert create_agent_capture["profile_calls"][0]["thinking"] is False
 
-    def test_a_free_form_child_never_binds_json_mode(self, create_agent_capture):
+    def test_a_schema_free_child_never_binds_json_mode(self, create_agent_capture):
         _build(role=SubagentSessionRole.ORCHESTRATOR, strategy_level=2)
 
         assert create_agent_capture["bind_calls"] == []
-        # The learned label's THINKING aspect applies to free-form children too
+        # The learned label's THINKING aspect applies to schema-free children too
         # (their multi-turn thinking calls die with no schema to escalate on),
         # but the JSON-MODE aspect stays schema-bound: no binding happens here.
         assert create_agent_capture["main_llm_calls"] == [{"thinking": False}]
 
-    def test_a_free_form_profile_child_leaves_thinking_to_the_env(self, create_agent_capture):
+    def test_a_schema_free_profile_child_leaves_thinking_to_the_env(self, create_agent_capture):
         _build(model_profile={"model": "deepseek-flash", "provider": "deepseek"})
 
-        # Byte-identical call shape for the free-form path: no thinking key.
+        # Byte-identical call shape for the schema-free path: no thinking key.
         assert "thinking" not in create_agent_capture["profile_calls"][0]
 
 

@@ -4,7 +4,7 @@
 
 > The design-level companion to the [Subagent System README](../../agent/tools/subagent/README.md). That document is the runtime and API reference — spawn pipeline phases, registry state machines, announce delivery, tool schemas, and the full configuration table. This page states the design invariants behind the role model, the spawn-privilege guards, and the four-layer completion gate stack, and names the failure modes each layer accepts.
 
-Source of truth: `agent/tools/subagent/**` (`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/evidence_collector.py`, `agent/tools/taskflow/self_eval.py` and `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `config/features/agent_side/`. Every statement below was verified against that code.
+Source of truth: `agent/tools/subagent/**` (`types/`, `capabilities/`, `roles/`, `spawn/`), `agent/tools/taskflow/evidence_collector.py`, `agent/tools/taskflow/self_eval.py` and `agent/tools/taskflow/tools/`, `agent/middlewares/subagent_completion_drain/`, `agent/middlewares/structured_output_inject/`, `config/features/agent_side/`. Every statement below was verified against that code.
 
 ## Table of Contents
 
@@ -165,7 +165,7 @@ turn 1 ─► judge DONE ──────────────────�
 
 ## 🤝 Child Handoff (Phase 1)
 
-Every child now returns ONE JSON object instead of a handoff block plus prose.
+Every child returns ONE JSON object envelope.
 The provider-enforced envelope carries `status`, `summary`, `details`,
 `errors`, `next_steps` and a `handoff` sub-object with the five EXPERIENCE
 fields about ITS OWN layer — `task_understanding`,
@@ -227,6 +227,8 @@ Four gates stack from the child run outward. All four are on by default; `COMPLE
 **Layer 3 — flow gates.** `taskflow(action="finish")` refuses the `DONE` transition until `dag_completeness` sees every step `done` or `blocked`, `unresolved_steps` sees no blocked steps, and `evidence_reconciliation` sees no `FAIL` or `[stale]` flow evidence (plus the opt-in read-only light-fork `evidence_reconciliation Phase 2` check for a described flow of `EVIDENCE_RECONCILIATION["min_steps"]` steps or more).
 
 **Layer 4 — parent-turn gate.** When the drain injects queued completion carriers, it also checks the parent session's evidence. The carriers are injected verbatim; if the session has no passing evidence, a mandatory-verification message is appended after them. The check is unconditional — no configuration disables it — and it is fail-open only when the evidence lookup itself is unavailable. It reads the same invalidation marks the flow gates do: a `[stale]` or `[broken]` row is not a pass, so a child whose work a later write invalidated cannot drain as if it were verified.
+
+**Completion coalescing & crash recovery.** While another step in the same TaskFlow is still `DISPATCHED`, `delivery.py` skips the EventBus dual-path and auto-turn and parks the completion in the steering queue; the last completion wakes main once and the Layer-4 drain injects all queued carriers in one model call. The sweeper fails dead `DISPATCHED` steps whose child is TERMINAL past `TASKFLOW_INFRA["dispatched_orphan_grace_s"]` (300 s) as `child_dead_after_grace`, and `pending_injections` bounds consumed tombstones to 500 so duplicates cannot revive drained runs.
 
 **Restart semantics.** No task survives a restart, so a RUNNING run restored from disk is terminalized as a TIMEOUT with `pause_reason=process_restart` (leaving it RUNNING made every liveness reader believe the child was alive), and every persisted monotonic timestamp is rebased onto the restore point — a value from the previous process can read as hours old or as a future time, which silently disabled each expiry check. Its delivery stays PENDING and the sweeper's undelivered scan announces it, so the owning step learns instead of staying DISPATCHED. Killing a run that is INTERRUPTED releases its per-session guard state here too: there is no live child agent whose `finally` would do it.
 

@@ -4,7 +4,7 @@
 
 > 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md) 的设计层姊妹篇。后者是运行时与 API 参考——spawn 流水线各阶段、注册表状态机、announce 投递、工具 schema 与完整配置表。本页阐述角色模型、spawn 权限守卫与四层完成门禁背后的设计不变量，并逐层说明各自接受的失败模式。
 
-事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
+事实来源：`agent/tools/subagent/**`（`types/`、`capabilities/`、`roles/`、`spawn/`）、`agent/tools/taskflow/evidence_collector.py`、`agent/tools/taskflow/self_eval.py` 与 `agent/tools/taskflow/tools/`、`agent/middlewares/subagent_completion_drain/`、`agent/middlewares/structured_output_inject/`、`config/features/agent_side/`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
 
@@ -163,7 +163,7 @@
 
 ## 🤝 子代理交接（Phase 1）
 
-每个子代理现在只返回**一个 JSON 对象**，不再输出 handoff 块 + prose 总结。
+每个子代理返回**一个 JSON 对象**信封。
 系统强制的信封包含 `status`、`summary`、`details`、`errors`、`next_steps`，以及
 带**本层**五项经验字段的 `handoff` 子对象——`task_understanding`、
 `discovered_hard_constraints`、`locked_decisions`（{decision, reason}）、
@@ -218,6 +218,8 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 **第 3 层——流程门禁。** `taskflow(action="finish")` 在以下条件全部满足前拒绝转入 `DONE`：dag_completeness 看到每一步都是 `done` 或 `blocked`，unresolved_steps 看不到阻塞步骤，evidence_reconciliation 看不到 `FAIL` 或 `[stale]` 的 flow 证据（另有可选的只读轻 fork `evidence_reconciliation Phase 2` 核对，仅当带 `description` 的 flow 步骤数达到 `EVIDENCE_RECONCILIATION["min_steps"]` 时运行）。
 
 **第 4 层——父回合门禁。** drain 注入排队的完成载体时，也会检查父会话的证据。载体原样注入；若会话没有通过证据，则在其后追加一条强制验证消息。该检查无条件执行——没有任何配置能关闭它——只有当证据查询本身不可用时才失败开放。它读的是与 flow 门相同的失效标记：`[stale]` 或 `[broken]` 的行不算通过，因此被后续写入作废的子代理不能当作已验证完成来 drain。
+
+**完成合并与崩溃恢复。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果放进 steering 队列；最后一个完成时才唤醒主 Agent 一次，第 4 层 drain 会在一次模型调用中注入所有排队载体。清扫器会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标记为失败（`child_dead_after_grace`），`pending_injections` 把已消费墓碑限制在 500 条以内，避免重复通知复活已 drain 的 run。
 
 **重启语义。** 没有任何任务能跨重启存活，所以从磁盘恢复的 RUNNING run 会以 TIMEOUT 终态化并带 `pause_reason=process_restart`（继续留着 RUNNING 会让每个活性读者以为子代理还活着），并且所有持久化单调时间戳都会重基准到恢复点——上个进程写的值可能读成数小时前或未来，从而静默关掉每个过期判定。它的交付保持 PENDING，由 sweeper 的未交付扫描补发公告，拥有该 step 的 flow 因此能得知结果而不是停在 DISPATCHED。kill 一个 INTERRUPTED 的 run 同样会在这里释放它的会话级守卫状态：已经没有活着的子代理让它的 `finally` 去做这件事。
 

@@ -137,19 +137,24 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── LLM: model_override → build_llm_by_name(); ORCHESTRATOR →
   │     │   build_main_llm(); LEAF → build_auxiliary_llm()
   │     ├── Independent async SQLite checkpointer keyed by child_session_key
-  │     └── create_agent() with ten middlewares:
+  │     └── create_agent() with 15 middlewares (spec-table order):
+  │           ├── StructuredOutputInjectMiddleware() — keeps merged step schema + handoff/result response_format
+  │           ├── LLMRetryMiddleware()     — classified transport/provider retry (no fallback chain)
   │           ├── Summarization(model=<aux LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
   │           ├── IterationBudget(executor 120 / others 90) — max iteration count
-  │           ├── ChildTokenBudget()       — child token budget
+  │           ├── ChildTokenBudget()       — attributes usage to the parent budget
   │           ├── ToolGuardrails()         — tool safety guardrails
   │           ├── ToolResourceLockMiddleware() — per-session tool resource locks
+  │           ├── MediaBudgetProjectionMiddleware() — history media budget
+  │           ├── ContextEvictionMiddleware() — tool-result eviction
   │           ├── OutputRepetitionGuard()  — output repetition suppression
   │           ├── MaxTokensBoostMiddleware() — re-calls with boosted max_tokens on
   │           │                  tool-call truncation (non-stream path for children)
   │           ├── ToolCallNormalize()      — tool call normalization
   │           ├── HeartbeatStaleness()     — heartbeat monitoring
-  │           └── InvalidToolCallRepairMiddleware() — innermost JSON-call repair
+  │           ├── InvalidToolCallRepairMiddleware() — innermost JSON-call repair
+  │           └── SubagentGrepNudge()      — terminal grep → rg nudge (code-intel aware)
   │           ... then wrapped in RepetitionGuardWrapper(phantom_stream_guard=True)
   │
   ├── 2. Execution
@@ -173,6 +178,10 @@ _execute_subagent(run, system_prompt, user_message, ...)
               capped at 24000 bytes (cap_frozen_result_text); starts the
               Announce + Cleanup flow internally
 ```
+
+#### Child Output Contract
+
+A child's final answer is **one JSON object envelope** enforced by the provider (and validated post-run on the JSON-mode ladder): `status`, `summary`, `details`, `errors`, `next_steps`, and a `handoff` sub-object with five EXPERIENCE fields (`task_understanding`, `discovered_hard_constraints`, `locked_decisions`, `failed_branches`, `success_steps`) about its own layer; there is no separate prose summary. `handoff_schema.inject_handoff_and_result_into_schema` merges the step's business `output_schema` with that envelope (a schema-free child gets `MERGED_SCHEMA`, requiring `status`/`summary`/`handoff`). At level 0 `create_agent` receives the merged schema as `response_format` (LangChain `ToolStrategy` requires its tool declared upfront) and `StructuredOutputInjectMiddleware` (child binding 0, `StateKey.STEP_OUTPUT_SCHEMA`) keeps it on every model call; levels 1/2 run JSON mode with `inject_response_format=False`, rely on the schema prompt appended to the task `HumanMessage`, and validate the merged schema after the run. Lifecycle strips `handoff` and wrapper fields the original business schema did not declare before storing `result_text` (so TaskFlow resume validates pure business JSON), stores the normalized handoff on `run.completion.handoff` (fresh raw JSON or a legacy fenced block; `failed_paths` is normalized to `failed_branches`), and parent delivery renders `Status`/`Summary`/`Key actions` instead of the full JSON.
 
 ### 3. Registry — Run State Registry
 
@@ -351,6 +360,8 @@ Result:
 Please review the sub-agent execution results above. Provide further instructions if needed.
 ```
 
+For the single-JSON envelope `_format_result_for_parent` renders `Status:`, `Summary:` and `Key actions:` (bounded `details`) rather than echoing the full JSON; legacy prose results pass through unchanged (bounded).
+
 A `timeout` status with an EMPTY `Result:` adds one line pointing at the transcript reader
 (`Partial work may be available — use sessions_messages(target_session_key="…") …`): a first-turn
 timeout extracts no text, but the child's checkpoint still holds its iterations. A later goal-loop
@@ -361,6 +372,8 @@ Delivered as `InboundMessage(channel="system", sender_id="subagent", metadata.in
 The completion carrier `HumanMessage` built by `announce/completion_message.py` is persisted to MesMemory with `origin='subagent_completion'`; the web client renders such origin-tagged rows as a centered muted system card (i18n key `chat.backgroundMessage`) instead of a normal user bubble.
 
 Subagent conversations themselves are **not** written to MesMemory — only the completion carrier above is: each child keeps its own checkpointer keyed by `agent:{agent_id}:subagent:{uuid}`, and its run records live in `subagent_registry.db` (see the [Context Engine README](../../../context_engine/README.md)).
+
+**Completion coalescing.** While another step in the same TaskFlow is still `DISPATCHED`, `delivery.py` skips the EventBus dual-path and auto-turn and only parks the completion in the steering queue; the last completion (none still `DISPATCHED`) runs the normal three channels and wakes main once, whose `before_model` drain injects all queued carriers. The coalescing flag is `SUBAGENT_INFRA["completion_coalesce_enabled"]` (default on). The sweeper's `_fail_dead_dispatched_steps()` fails a `DISPATCHED` step whose child run is TERMINAL past `TASKFLOW_INFRA["dispatched_orphan_grace_s"]` (300 s) as `child_dead_after_grace`, so a crashed child cannot stall coalescing. `pending_injections` keeps consumed tombstones bounded (oldest pruned past 500) while PENDING rows are never touched.
 
 ### 5.2 Delivery Dual-Path Routing
 
@@ -768,6 +781,8 @@ Every module in the package and its responsibility (verified against the code in
 
 ```
 agent/tools/subagent/
+├── handoff_schema.py          Merged business + result/handoff response_format schema for child output
+├── structured_output.py       Structured-output prompt, JSON extraction, schema validation
 ├── types/                     Data models & enums
 │   ├── registry.py            SubagentRunRecord + sub-state models (incl. completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version)
 │   ├── lifecycle.py           Lifecycle event enums (LifecycleEndedReason, LifecycleEndedOutcome)
@@ -793,7 +808,7 @@ agent/tools/subagent/
 │   ├── yield_events.py        asyncio.Event management (yield wake / descendant settle)
 │   ├── sweeper.py             Background scanner with failure backoff (tiered expiry: cron=2h, subagent=6h, interactive=24h)
 │   ├── reconciliation.py      Session reconciliation
-│   ├── pending_injections.py  Durable pending-injection queue: crash-safe SQLite store behind both completion-injection delivery paths (busy steering / idle auto-turn)
+│   ├── pending_injections.py  Durable pending-injection queue: crash-safe SQLite store behind both completion-injection delivery paths; consumed tombstones pruned past 500
 │   ├── session_keys.py        Session-key normalization between the announce side and the registry side
 │   └── session_state.py       Read-only busy/idle detection for a parent (main) agent session
 │
@@ -953,6 +968,8 @@ All configuration is managed via `SubagentConfig` (Pydantic model, singleton —
 | `attachments_max_total_bytes` | 5MB | Max total attachment size |
 | `default_functional_role` | "general" | Fallback role when neither a hint nor an agent_id match resolves |
 | `roles_override_dir_name` | "subagent_roles" | Workspace subdirectory holding per-user role overrides |
+
+Feature config (`config/features/agent_side/`): `SUBAGENT_INFRA["completion_coalesce_enabled"] = True` (same-flow completion coalescing; `dispatched_orphan_grace_s` lives in `TASKFLOW_INFRA`), `SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`, and `pending_injections._MAX_CONSUMED_ROWS = 500` (oldest consumed tombstones pruned on drain).
 
 Access via `get_config()` / mutate via `set_config()`.
 

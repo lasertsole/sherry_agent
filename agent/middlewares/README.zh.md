@@ -21,6 +21,7 @@ EMA AI Agent 的中间件层：作用于每一次模型调用与工具调用的 
   - [PlanModeToolGate](#planmodetoolgate)
   - [MultimodalProcessor](#multimodalprocessor)
   - [IterationBudget](#iterationbudget)
+  - [StructuredOutputInjectMiddleware](#structuredoutputinjectmiddleware)
   - [ToolGuardrails](#toolguardrails)
   - [ToolCallNormalize](#toolcallnormalize)
   - [PathGuard](#pathguard)
@@ -157,6 +158,7 @@ middleware = [
         ],
     ),
     IterationBudget(执行者 ? 120 : 90),
+    ChildTokenBudget(),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
     MediaBudgetProjectionMiddleware(),
@@ -168,6 +170,7 @@ middleware = [
     # 无效工具调用抢救：这里同样是最内层 wrap（子代理唯一调用解析失败时，
     # 过去会以一段旁白结束本次调用）；ainvoke 意味着重发不剥离 callbacks。
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # 子图以同样方式包装：
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
@@ -176,11 +179,12 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 与主 Agent 的差异：
 
 - 摘要触发条件改为消息数（40）**或** token 数（上下文窗口的 80 %），而非仅 token。
-- 更紧的迭代预算（60 而非 180）。
+- 按角色收紧的单轮迭代预算：executor 120、其他 worker 90（主 Agent 180）。
 - 没有 `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`PlanContinuationEnforcer`、`WorkspaceNoticeMiddleware`。
 - `LLMRetryMiddleware` 也运行在子链中（无 fallback chain）：可分类的传输/提供方异常会重试，而不是直接杀掉整个子 run 并丢失结果。
+- `StructuredOutputInjectMiddleware` 只在子链最外层（位置 0）注册：每次子模型调用都保持合并后的步骤 schema + handoff/result `response_format`（见其参考章节）。
 - 没有 `MessagePersistenceMiddleware`：子会话不属于客户端可见的 MesMemory 历史 —— 其对话只存在于检查点，仅父会话可见的完成载体以 `origin='subagent_completion'` 落库。
-- 子会话也注册 `ContextEvictionMiddleware`，配置与主链**完全相同**：超过 20 000 字符的工具结果写入子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，`read_file` 结果同样切片。人类消息驱逐只匹配 `origin="user"`，子代理的任务/续跑消息不带该标记。
+- 子会话也注册 `ContextEvictionMiddleware`，配置与主链**完全相同**：超过 20 000 字符的工具结果写入子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，`read_file` 结果同样切片。人类消息驱逐只匹配 `origin="user"`：子代理初始任务消息带该标记（仍受大小阈值限制），续跑/纠偏消息不带。
 - `OutputRepetitionGuard` 在这里作为真正的中间件运行。
 - `MaxTokensBoostMiddleware` 走非流式路径：子会话通过
   `ainvoke` 运行，因此子会话 id 永远不会置上 `is_stream_turn` 标志。
@@ -294,6 +298,13 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - `wrap_model_call` 每次模型调用消耗 1；预算耗尽时直接返回终止 `AIMessage`，**不再调用模型**。
 - **没有** `wrap_tool_call` 钩子：预算在一次请求工具的 `AIMessage` 后耗尽时，该工具调用及其结果仍会完整执行（成对不拆），由**下一次**模型调用返回终止 `AIMessage`。
 
+### StructuredOutputInjectMiddleware
+
+**模块：** `agent/middlewares/structured_output_inject/core.py` · **类：** `StructuredOutputInjectMiddleware(AgentMiddleware)`
+**钩子：** `wrap_model_call` / `awrap_model_call`
+
+仅子链使用（绑定位置 0，最外层 wrap；主链不会安装）。每次子模型调用时，它从 `StateKey.STEP_OUTPUT_SCHEMA` 读取当前步骤的业务 schema（先内存后 DB；由子代理生命周期在 run 开始/释放时写入/清除），用 `inject_handoff_and_result_into_schema` 合并 handoff/result 信封，并确保请求使用该合并后的 `response_format`。若请求已经带有 schema 等于合并信封的 LangChain 结构化输出策略，则原样返回请求，让 `ToolStrategy` 保留 `create_agent` 时声明的工具身份；其他已预声明的策略也不会被替换，避免强制未声明工具。`inject_response_format=False`（level 1/2 的 JSON-mode 路径）时为空操作，由运行后的合并 schema 校验负责。请求格式异常时 fail-open。
+
 ### ToolGuardrails
 
 **模块：** `agent/middlewares/tool_guardrails/core.py` · **类：** `ToolGuardrails(AgentMiddleware)`
@@ -362,7 +373,8 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 
 在主 Agent 中注册于 `ToolCallNormalize` 之后，因此它注入的消息在注入回合不会经过 sanitize 重写。它在 `before_model` 时重建并清空（drain）当前会话的 `SteeringQueue`——父会话忙碌期间由 announce 管线排队的完成载体消息——返回 `{"messages": [carrier, ...]}`，在下一次模型调用前注入重建的完成载体 `HumanMessage`。
 
-- 每个被取出的队列条目都会在队列的 SQLite 存储中标记为 `CONSUMED`，因此载体只会被注入一次（检查点持久化保证 HITL 恢复重放安全）。
+- 每个被取出的队列条目都会在队列的 SQLite 存储中标记为 `CONSUMED`，因此载体只会被注入一次（检查点持久化保证 HITL 恢复重放安全）；已消费墓碑超过 500 条时从最旧开始裁剪，`PENDING` 行永远不动。
+- **完成合并**（`SUBAGENT_INFRA["completion_coalesce_enabled"]`，默认开启）：同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus/auto-turn，只把完成结果放进该队列；最后一个完成时才唤醒父回合，其 `before_model` drain 会在一次模型调用中注入所有排队载体。
 - Fail-open：`session_id` 缺失/为空、队列为空或任何异常都会被吞掉（记日志 + 无操作）——drain 绝不会破坏父回合，队列保留以供重试。
 - **程序化门控（恒启用）**：每个被排出的批次都会对照会话的验证证据检查（`agent/tools/taskflow/evidence_collector.py`）；会话没有通过证据时，会在载体之后追加一条强制校验消息——载体本身原样注入。查询失败开放：证据收集器不可用时绝不阻塞该回合。
 - 注入的载体在它被注入的那次模型调用的 `after_model` 边界，以 `origin='subagent_completion'` 写入 MesMemory（`MessagePersistenceMiddleware`）；在该边界之前它只存在于检查点中，messages 表内不可见。
@@ -494,7 +506,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/context_eviction/core.py` · **类：** `ContextEvictionMiddleware(AgentMiddleware)`
 **钩子：** `wrap_tool_call` / `awrap_tool_call`（P0-2/P2-4）与 `before_model` / `abefore_model` + `wrap_model_call` / `awrap_model_call`（P1-9）
 
-在主 Agent 中注册于 **`ToolGuardrails` 之后**，因此在 wrap 链中位于 `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` 的**外层**（先注册者最外层）。`MessagePersistenceMiddleware` 保持最内层，由此形成工具结果的关键分工：内层在工具返回瞬间把**原文**写入 MesMemory，随后本层才换上预览。进入 state（以及 checkpointer、下一次模型调用）的始终只有预览，大内容从不进入前缀。子 Agent 流水线注册同一配置：驱逐文件落在子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，该目录免 HITL 可读回；人类消息驱逐只匹配 `origin="user"`，子代理任务消息不带该标记。
+在主 Agent 中注册于 **`ToolGuardrails` 之后**，因此在 wrap 链中位于 `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` 的**外层**（先注册者最外层）。`MessagePersistenceMiddleware` 保持最内层，由此形成工具结果的关键分工：内层在工具返回瞬间把**原文**写入 MesMemory，随后本层才换上预览。进入 state（以及 checkpointer、下一次模型调用）的始终只有预览，大内容从不进入前缀。子 Agent 流水线注册同一配置：驱逐文件落在子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，该目录免 HITL 可读回；人类消息驱逐只匹配 `origin="user"`：子代理初始任务消息带该标记（仍受大小阈值限制），续跑/纠偏消息不带。
 
 **不可信工具结果会被围栏。** 驱逐之后，来自攻击者可控工具的结果（合并后的 `web` 工具、`message_search` 和任何 `mcp_` 工具）会被包进 `<untrusted_tool_result source="…" id="…">` 块，块内提示语声明这些内容是数据而非指令。载荷里的任何闭合标签都会在包装前被改写成 `</untrusted-tool-result>`，无法提前结束该块；被围栏的只有模型视图——内层已持久化的原文不受影响。开关与提示语在 `config/features/agent_side/untrusted_output.py`。
 同一趟还会掩码那些天生易泄漏的工具结果（`terminal`、`python_repl`、不可信工具集、`mcp_*`）中的凭证——顺序为 **evict → redact → fence**；文件工具保持原文，避免读回再写回时破坏配置。开关：`REDACTION["tool_output_enabled"]`。
@@ -623,7 +635,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 ▶️ 完整文档：[wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
-> 预算中间件的类默认值 `max_iterations` 为 50；*实际注册*值是 180（主）、90（executor）与 60（worker）。本文档旧版本声称预算为 10——那是错的。
+> 预算中间件的类默认值 `max_iterations` 为 50；*实际注册*值是 180（主）、120（executor）与 90（worker）。本文档旧版本声称预算为 10——那是错的。
 
 ### MaxTokensBoostMiddleware
 
@@ -798,6 +810,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
 | `skill_review_snapshot_hash`                                                                                                                  | 计划完成触发器——上次已抽取计划的指纹（id + content + status + plan_ref） | db       |
 | `background_review_memory_lock`、`skill_review_lock`                                                                                    | 后台评审 fork（压缩记忆复盘 / 计划完成技能评审）                                | mem      |
 | `iteration_budget`、`iteration_budget_used`                                                                                                 | IterationBudget                                                          | mem      |
+| `step_output_schema` | spawn 生命周期（每 run 写入/清除）→ StructuredOutputInjectMiddleware（读取） | mem + db |
 | `tool_guardrail_state`                                                                                                                      | ToolGuardrails                                                           | mem      |
 | `summarization_*` 键（压缩计数器、无效连击、上次 token/策略、跳过 LLM 标志、恢复状态、上次用户提问）                                        | Summarization                                                            | mem      |
 | `heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`、`_last_heartbeat_iter`、`_last_heartbeat_tool` | HeartbeatStaleness                                                       | mem      |
@@ -837,6 +850,7 @@ checkpointer，且 IterationBudget 每个外层模型调用只计 1 次。
 | `max_tokens_boost.py`     | `base_max_tokens`（`MAIN_LLM_OUTPUT_MAX_TOKEN`，默认 8192）、`default_max_tokens=8192`、`max_cap=32 768`、`max_retries=3`                                                                                       |
 | `llm_retry.py`            | `max_retries=10`、`base_delay=2.0`、`max_delay=60.0`、`jitter=0.3`、`stale_giveup_threshold=5`                                                                                                                   |
 | `context_guard.py`        | `output_cut_ratio=0.20`、`check_interval=20`                                                                                                                                                                    |
+| `subagent_infra.py`       | `completion_coalesce_enabled=True`（同 flow 完成合并，默认开启）                                                                                                                                                   |
 
 > **相关但独立：** 各工具的超时是绑定特性注册表的模块常量（`config/features/agent_side/tools_timeouts.py` 中的 `TOOLS_TIMEOUTS`）——`WEB_SEARCH_TIMEOUT = 15`（`agent/tools/web/web_search.py`）、`TERMINAL_TIMEOUT = 120`（`agent/tools/terminal/_internal/constants.py`）、`PYTHON_REPL_TIMEOUT = 120`（`agent/tools/python_repl.py`；跟随 terminal 的默认值，超时会杀死子进程）。`TOOL_CALL_TIMEOUT_MINUTES`（默认 5）是 `sherry.jsonc` 设置，经 `config/sherry_settings.py` 贯通并由配置服务对外暴露，但**没有任何工具执行路径消费它**——它不是生效的超时旋钮。摘要管线从 `config/features/agent_side/summarization.py` 读取其常量。
 
@@ -1051,6 +1065,9 @@ agent/middlewares/
 ├── path_guard/                  # PathGuard（工具调用的路径参数筛查）
 │   ├── __init__.py              # 仅导出 PathGuard
 │   └── core.py                  # PathGuard
+├── structured_output_inject/    # StructuredOutputInjectMiddleware
+│   ├── __init__.py              # exports StructuredOutputInjectMiddleware
+│   └── core.py                  # StructuredOutputInjectMiddleware
 ├── subagent_completion_drain/   # SubagentCompletionDrainMiddleware
 │   ├── __init__.py              # 导出 SubagentCompletionDrainMiddleware
 │   └── core.py                  # SubagentCompletionDrainMiddleware

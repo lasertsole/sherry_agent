@@ -1,4 +1,4 @@
-"""Background sweeper daemon: periodically recovers orphans, retries suspended deliveries, detects stale runs, pressure-prunes, and persists to disk."""
+"""Background sweeper daemon: periodically recovers orphans, retries suspended deliveries, detects stale runs, fails dead DISPATCHED TaskFlow steps, pressure-prunes, and persists to disk."""
 
 # allow: SIZE_OK — every scanner shares one sweep loop, one backoff, and one
 # persist; forking the TaskFlow scans into another module would split the

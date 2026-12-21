@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import uuid
 
@@ -369,14 +370,19 @@ async def test_sessions_spawn_schema_forwards_goal_params(monkeypatch: pytest.Mo
 
 @pytest.mark.asyncio
 async def test_the_child_handoff_reaches_completion(monkeypatch: pytest.MonkeyPatch):
-    """The whole path: answer text → parse → complete_run(handoff=...)."""
+    """The whole path: single-JSON envelope → parse handoff → complete_run(handoff=...)."""
     run = _make_run()
-    answer = (
-        "## Task Result\n**Status**: completed\n\n"
-        "```json\n"
-        '{"task_understanding": "mine", "discovered_hard_constraints": ["no net"], '
-        '"locked_decisions": [], "failed_branches": [{"branch": "p", "failure_reason": "r"}]}'
-        "\n```"
+    answer = json.dumps(
+        {
+            "status": "completed",
+            "summary": "done",
+            "handoff": {
+                "task_understanding": "mine",
+                "discovered_hard_constraints": ["no net"],
+                "locked_decisions": [],
+                "failed_branches": [{"branch": "p", "failure_reason": "r"}],
+            },
+        }
     )
     child = _FakeChildAgent([answer])
 
@@ -391,8 +397,10 @@ async def test_the_child_handoff_reaches_completion(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.asyncio
-async def test_a_missing_handoff_block_completes_with_none(monkeypatch: pytest.MonkeyPatch):
-    child = _FakeChildAgent(["plain answer without a block"])
+async def test_legacy_plain_text_without_handoff_completes_with_none(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    child = _FakeChildAgent(["plain legacy answer without a handoff"])
 
     captured = await _run_goal(monkeypatch, _make_run(), child, goal_max_turns=1)
 

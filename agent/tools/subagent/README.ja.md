@@ -126,16 +126,23 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── LLM：model_override → build_llm_by_name()；ORCHESTRATOR →
   │     │   build_main_llm()；LEAF → build_auxiliary_llm()
   │     ├── child_session_key ごとに独立した非同期 SQLite checkpointer
-  │     └── create_agent() で 10 層のミドルウェアを構成：
+  │     └── create_agent() が spec 表の順序で 15 個のミドルウェアを構成：
+  │           ├── StructuredOutputInjectMiddleware() — マージ済みステップ schema ＋ handoff/result response_format を維持
+  │           ├── LLMRetryMiddleware()     — 分類ベースの通信/プロバイダ再試行（fallback chain なし）
   │           ├── Summarization(model=<補助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
   │           ├── IterationBudget(executor 120 / 他 90) — 最大反復回数
+  │           ├── ChildTokenBudget()       — 使用量を親予算へ帰属
   │           ├── ToolGuardrails()         — ツール安全ガードレール
+  │           ├── ToolResourceLockMiddleware() — セッション単位のツール資源ロック
+  │           ├── MediaBudgetProjectionMiddleware() — 履歴メディア予算
+  │           ├── ContextEvictionMiddleware() — ツール結果の退避
   │           ├── OutputRepetitionGuard()  — 出力反復抑制
-  │           ├── MaxTokensBoostMiddleware() — ツール呼び出し切断時に max_tokens を
-  │           │                  増やして再呼び出し（子は非ストリーミング経路）
+  │           ├── MaxTokensBoostMiddleware() — ツール呼び出し切断時に max_tokens を増やして再呼び出し（子は非ストリーミング）
   │           ├── ToolCallNormalize()      — ツール呼び出し正規化
-  │           └── HeartbeatStaleness()     — ハートビート監視
+  │           ├── HeartbeatStaleness()     — ハートビート監視
+  │           ├── InvalidToolCallRepairMiddleware() — 最内層 JSON 呼び出し修復
+  │           └── SubagentGrepNudge()      — terminal grep → rg ナッジ（code-intel 対応）
   │           ...その後 RepetitionGuardWrapper(phantom_stream_guard=True) で包む
   │
   ├── 2. 実行
@@ -159,6 +166,10 @@ _execute_subagent(run, system_prompt, user_message, ...)
               は 24000 バイト上限（cap_frozen_result_text）。内部で
               Announce + Cleanup フローを開始
 ```
+
+#### 子エージェント出力契約
+
+子の最終出力は provider が強制する**単一 JSON オブジェクトのエンベロープ**（level 1/2 の JSON-mode は実行後にマージ schema で検証）：`status`、`summary`、`details`、`errors`、`next_steps`、および自層の 5 つの経験フィールド（`task_understanding`、`discovered_hard_constraints`、`locked_decisions`、`failed_branches`、`success_steps`）を持つ `handoff` サブオブジェクト。別途の散文サマリはありません。`handoff_schema.inject_handoff_and_result_into_schema` がステップの業務 `output_schema` とエンベロープをマージし、業務 schema のない子には `status`/`summary`/`handoff` 必須の `MERGED_SCHEMA` が使われます。Level 0 では `create_agent` がマージ schema を `response_format` として受け取り（LangChain `ToolStrategy` はツールの事前宣言が必要）、`StructuredOutputInjectMiddleware`（子バインディング 0、`StateKey.STEP_OUTPUT_SCHEMA` を読む）が各モデル呼び出しで維持します。Level 1/2 は JSON mode（`inject_response_format=False`）で、task HumanMessage 末尾に追加された schema プロンプトに頼り、実行後にマージ schema を検証します。ライフサイクルは `result_text` 保存前に `handoff` と元の業務 schema が宣言していないラッパー項目を除去し（TaskFlow resume は純粋な業務 JSON を検証）、正規化 handoff を `run.completion.handoff` に保存します（生の JSON サブオブジェクトを優先し、旧 fenced ブロックも後方互換。`failed_paths` は `failed_branches` に正規化）。親への配信は完全な JSON ではなく `Status`/`Summary`/`Key actions` を描画します。
 
 ### 3. Registry — ラン状態レジストリ
 
@@ -337,6 +348,8 @@ Result:
 Please review the sub-agent execution results above. Provide further instructions if needed.
 ```
 
+単一 JSON エンベロープでは `_format_result_for_parent` が完全な JSON を返す代わりに `Status:`、`Summary:`、`Key actions:`（`details` を上限付き）を描画します。レガシーの散文結果はそのまま（上限付き）通ります。
+
 `timeout` ステータスで `Result:` が空の場合、トランスクリプト読み取りツールを指す一行が追加されます（`Partial work may be available — use sessions_messages(target_session_key="…") …`）。最初のターンでタイムアウトするとテキストは抽出されませんが、子の checkpoint にはイテレーションが残っています。以降の goal-loop ターンのタイムアウトは前ターンのテキストを既に運ぶため、このヒントは付きません。
 
 `InboundMessage(channel="system", sender_id="subagent", metadata.injected_event="subagent_result")` として `get_event_bus().publish_internal()` 経由で配信されます。
@@ -345,7 +358,9 @@ Please review the sub-agent execution results above. Provide further instruction
 
 サブエージェントの会話そのものは MesMemory には**書き込まれません** — 上記の完了キャリアのみが例外です。各子エージェントは `agent:{agent_id}:subagent:{uuid}` をキーとする独自の checkpointer を持ち、run レコードは `subagent_registry.db` に保存されます（[コンテキストエンジン README](../../../context_engine/README.ja.md) を参照）。
 
-### 5.2### 5.2 配信デュアルパスルーティング
+**完了の合流。** 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus デュアルパスと auto-turn をスキップし、完了を steering キューにだけ積みます。最後の完了（`DISPATCHED` が残らない）だけが通常の 3 チャネルを通ってメインエージェントを 1 回起こし、その `before_model` drain が待機中のキャリアをすべて注入します。フラグは `SUBAGENT_INFRA["completion_coalesce_enabled"]`（既定で有効）。スイーパーの `_fail_dead_dispatched_steps()` は子実行が TERMINAL になってから `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）を超えた `DISPATCHED` ステップを `child_dead_after_grace` で失敗させるため、クラッシュした子が合流を止め続けることはありません。`pending_injections` は消費済み墓標を 500 件以内に保ち（古い順に削除）、PENDING 行は触りません。
+
+### 5.2 配信デュアルパスルーティング
 
 Announce 配信はリクエスタ種別に応じて経路が変わります。
 
@@ -746,6 +761,8 @@ Progress フック（hooks/progress.py）：spawned（子が登録）、progress
 
 ```
 agent/tools/subagent/
+├── handoff_schema.py          子出力用のマージ schema（業務 schema + result/handoff）
+├── structured_output.py       構造化出力プロンプト、JSON 抽出、schema 検証
 ├── types/                     データモデルと列挙型
 │   ├── registry.py            SubagentRunRecord とサブ状態モデル（completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version を含む）
 │   ├── lifecycle.py           ライフサイクルイベント列挙型（LifecycleEndedReason, LifecycleEndedOutcome）
@@ -771,7 +788,7 @@ agent/tools/subagent/
 │   ├── yield_events.py        asyncio.Event 管理（yield 起床 / 子孫の決着）
 │   ├── sweeper.py             失敗バックオフ付きバックグラウンドスキャナ（階層式期限切れ：cron=2h, subagent=6h, interactive=24h）
 │   ├── reconciliation.py      Session 突き合わせ
-│   ├── pending_injections.py  永続化 pending-injection キュー：busy steering / idle 自動配信の両完了注入経路を支えるクラッシュセーフな SQLite ストア
+│   ├── pending_injections.py  永続化 pending-injection キュー：busy steering / idle 自動配信の両完了注入経路を支えるクラッシュセーフな SQLite ストア；消費済み墓標は 500 件超で剪定
 │   ├── session_keys.py        announce 側と registry 側の間のセッションキー正規化
 │   └── session_state.py       親（main）セッションの読み取り専用 busy/idle 検出
 │
@@ -931,6 +948,8 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_total_bytes` | 5MB | 添付合計サイズの上限 |
 | `default_functional_role` | "general" | hint も agent_id 一致も解決しない場合のフォールバックロール |
 | `roles_override_dir_name` | "subagent_roles" | ユーザー別ロール上書きを置く workspace サブディレクトリ |
+
+機能設定（`config/features/agent_side/`）：`SUBAGENT_INFRA["completion_coalesce_enabled"] = True`（同一フローの完了合流。`dispatched_orphan_grace_s` は `TASKFLOW_INFRA`）、`SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`、`pending_injections._MAX_CONSUMED_ROWS = 500`（drain 時に古い消費済み墓標を剪定）。
 
 `get_config()` で読み取り / `set_config()` で変更します。
 

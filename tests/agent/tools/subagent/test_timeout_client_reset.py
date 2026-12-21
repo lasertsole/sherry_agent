@@ -40,9 +40,6 @@ def create_agent_capture(monkeypatch: pytest.MonkeyPatch) -> dict:
         def bind(self, **kwargs):
             return SimpleNamespace(kind="bound", kwargs=kwargs)
 
-        def with_request_options(self, options):
-            return SimpleNamespace(kind="bound", kwargs=options)
-
     monkeypatch.setattr("langchain.agents.create_agent", _fake_create_agent)
     monkeypatch.setattr("agent.checkpointer.build_async_sqlite_checkpointer", _fake_checkpointer)
     monkeypatch.setattr("models.build_main_llm", lambda *a, **k: _StubLLM())

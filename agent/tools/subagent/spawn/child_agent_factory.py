@@ -487,8 +487,8 @@ class _ProfileResolver(_ModelResolver):
                 "max_output_tokens": resolve_profile_max_output_tokens(model_profile),
             }
             if thinking_off:
-                # Keep the free-form call shape untouched; only a schema-bound
-                # child pins the variant.
+                # Only pin the thinking-off variant when the learned capability
+                # says the provider/request needs it.
                 profile_kwargs["thinking"] = False
             child_llm = build_main_llm_for_profile(**profile_kwargs)
             logger.info(
@@ -682,13 +682,13 @@ async def _build_child_agent(
     """Construct a LangGraph agent for the child sub-agent with filtered tools and role-appropriate LLM.
 
     ``strategy_level`` is the structured-output degradation rung (see
-    :mod:`agent.tools.subagent.model_caps`): 0 hands the schema to LangChain's
-    ``response_format`` (a forced structured-output tool), 1 sends
-    ``response_format={"type": "json_object"}`` ourselves (the schema stays in
-    the system prompt and the result is validated locally), 2 does the same with
-    thinking OFF. The rung is resolved to a ``StructuredOutputStrategy`` here, so
-    the build reads flags rather than comparing the integer. Ignored when no
-    ``output_schema`` is given.
+    :mod:`agent.tools.subagent.model_caps`): 0 hands the merged result/handoff
+    envelope to LangChain's ``response_format`` (a forced structured-output
+    tool), 1 sends ``response_format={"type": "json_object"}`` ourselves (the
+    schema stays in the task HumanMessage and the result is validated locally),
+    2 does the same with thinking OFF. The rung is resolved to a
+    ``StructuredOutputStrategy`` here, so the build reads flags rather than
+    comparing the integer.
 
     The LLM selection logic is:
       - *model_profile* (the requester session's per-role model, preset subagent models) wins:
@@ -698,15 +698,14 @@ async def _build_child_agent(
       - A non-GENERAL *functional_role* with *model_tier* "main"/"auxiliary" picks that LLM.
       - Otherwise the depth role decides: ORCHESTRATOR gets the main LLM, LEAF the auxiliary one.
 
-    Middleware stack (applied in order):
-      - **Summarization** — condenses conversation when tokens/messages exceed threshold.
-      - **IterationBudget(60)** — caps the agent to 60 reasoning/tool-call iterations.
-      - **ToolGuardrails** — validates tool calls before dispatch.
-      - **OutputRepetitionGuard** — stops the agent from emitting the same text endlessly.
-      - **MaxTokensBoostMiddleware** — re-calls the model with a boosted ``max_tokens``
-        (base × 2^n, capped) when a truncated response carries cut-off tool calls.
-      - **ToolCallNormalize** — normalises tool call format across LLM providers.
-      - **HeartbeatStaleness** — detects and recovers from stalled agent loops.
+    Middleware stack (derived from ``agent.middlewares.specs.MIDDLEWARE_SPECS``, in
+    order): ``StructuredOutputInjectMiddleware``, ``LLMRetryMiddleware``,
+    ``Summarization``, ``IterationBudget`` (executor 120 / other workers 90),
+    ``ChildTokenBudget``, ``ToolGuardrails``, ``ToolResourceLockMiddleware``,
+    ``MediaBudgetProjectionMiddleware``, ``ContextEvictionMiddleware``,
+    ``OutputRepetitionGuard``, ``MaxTokensBoostMiddleware``,
+    ``ToolCallNormalize``, ``HeartbeatStaleness``,
+    ``InvalidToolCallRepairMiddleware``, ``SubagentGrepNudge``.
 
     The returned agent is additionally wrapped in
     :class:`RepetitionGuardWrapper` (``phantom_stream_guard=True``),
@@ -714,21 +713,20 @@ async def _build_child_agent(
 
     Args:
         system_prompt: System prompt for the child agent.
-        output_schema: Optional JSON Schema constraining the child's FINAL
-            output. It is enforced at generation time through LangChain's
-            ``response_format`` (a raw schema resolves to ``AutoStrategy``: the
-            provider's native structured output where supported, else a
-            structured-output tool call WITH a forced ``tool_choice``), while
+        output_schema: Optional business JSON Schema constraining the child's
+            FINAL output. It is merged with the result/handoff envelope
+            (``inject_handoff_and_result_into_schema``) and enforced at
+            generation time through LangChain's ``response_format`` (a raw
+            schema resolves to ``AutoStrategy``: provider-native structured
+            output where supported, else a structured-output tool call WITH a
+            forced ``tool_choice``), while
             ``build_structured_output_prompt`` keeps the schema in the task
             HumanMessage as the prompt-level fallback and Tier 1 re-validates
-            on resume. Because some providers (DeepSeek) reject a forced
-            ``tool_choice`` in thinking mode, a schema-bound child is built with
-            thinking OFF when the learned cap says so
-            (``_select_child_llm(thinking_off=True)``); the same learned label
-            gates thinking for schema-FREE children too — their multi-turn
-            thinking calls die with ``reasoning_content must be passed back``
-            and no structured request to escalate on.
-            ``None`` = free-form output.
+            on resume. ``None`` = the unified result/handoff envelope
+            (``MERGED_SCHEMA``) with no extra business fields. Because some
+            providers (DeepSeek) reject a forced ``tool_choice`` in thinking
+            mode, a child is built with thinking OFF when the learned cap says
+            so (``_select_child_llm(thinking_off=True)``).
         tools: Tool list; ``None`` falls back to :func:`build_main_tools`.
         tool_allow: Explicit allow-list (empty = no restriction beyond deny-list).
         tool_deny: Explicit deny-list (an empty list is authoritative — it means the

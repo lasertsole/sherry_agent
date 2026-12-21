@@ -3,7 +3,9 @@
 The crash-safe store behind both delivery paths (busy steering / idle auto-turn).
 Records are idempotent on ``run_id`` — duplicate enqueues are no-ops returning the
 existing row — and transition PENDING → CONSUMED exactly once (race-safe
-``mark_consumed`` for concurrent delivery paths).
+``mark_consumed`` for concurrent delivery paths). Consumed rows are kept as
+durable tombstones so a duplicate announcement cannot revive a drained run;
+``prune_consumed`` bounds them to the newest 500 (PENDING rows are never touched).
 
 Pure store: no delivery decisions, no busy/idle logic, no auto-turn triggers.
 

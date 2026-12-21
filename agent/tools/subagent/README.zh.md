@@ -124,16 +124,23 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── LLM：model_override → build_llm_by_name()；ORCHESTRATOR →
   │     │   build_main_llm()；LEAF → build_auxiliary_llm()
   │     ├── 独立的异步 SQLite checkpointer（按 child_session_key 隔离）
-  │     └── create_agent() 组装十层中间件：
+  │     └── create_agent() 按 spec 表顺序组装 15 个中间件：
+  │           ├── StructuredOutputInjectMiddleware() — 保持合并后的步骤 schema + handoff/result response_format
+  │           ├── LLMRetryMiddleware()     — 分类式传输/提供方重试（无 fallback chain）
   │           ├── Summarization(model=<辅助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
   │           ├── IterationBudget(执行者 120 / 其他 90) — 最大迭代次数
+  │           ├── ChildTokenBudget()       — 把用量归因到父预算
   │           ├── ToolGuardrails()         — 工具安全护栏
+  │           ├── ToolResourceLockMiddleware() — 每会话工具资源锁
+  │           ├── MediaBudgetProjectionMiddleware() — 历史媒体预算
+  │           ├── ContextEvictionMiddleware() — 工具结果驱逐
   │           ├── OutputRepetitionGuard()  — 输出重复抑制
-  │           ├── MaxTokensBoostMiddleware() — 工具调用被截断时以提升的 max_tokens
-  │           │                  重呼模型（子代理走非流式路径）
+  │           ├── MaxTokensBoostMiddleware() — 工具调用被截断时以提升的 max_tokens 重呼（子代理走非流式）
   │           ├── ToolCallNormalize()      — 工具调用规范化
-  │           └── HeartbeatStaleness()     — 心跳监测
+  │           ├── HeartbeatStaleness()     — 心跳监测
+  │           ├── InvalidToolCallRepairMiddleware() — 最内层 JSON 调用修复
+  │           └── SubagentGrepNudge()      — terminal grep → rg 提示（感知 code-intel）
   │           ...再包装 RepetitionGuardWrapper(phantom_stream_guard=True)
   │
   ├── 2. 执行
@@ -157,6 +164,10 @@ _execute_subagent(run, system_prompt, user_message, ...)
               以 24000 字节为上限（cap_frozen_result_text）；内部启动
               Announce + Cleanup 流程
 ```
+
+#### 子 Agent 输出契约
+
+子代理的最终输出是 provider 强制的**单个 JSON 对象信封**（JSON-mode 阶梯在运行后再次校验）：`status`、`summary`、`details`、`errors`、`next_steps`，以及带本层五项经验字段（`task_understanding`、`discovered_hard_constraints`、`locked_decisions`、`failed_branches`、`success_steps`）的 `handoff` 子对象；不再另写 prose 总结。`handoff_schema.inject_handoff_and_result_into_schema` 把步骤的业务 `output_schema` 与该信封合并（无业务 schema 的子代理得到要求 `status`/`summary`/`handoff` 的 `MERGED_SCHEMA`）。Level 0 下 `create_agent` 直接接收合并 schema 作为 `response_format`（LangChain `ToolStrategy` 必须预先声明工具），`StructuredOutputInjectMiddleware`（子链绑定 0，读取 `StateKey.STEP_OUTPUT_SCHEMA`）在每次模型调用前保持它；Level 1/2 走 JSON mode、`inject_response_format=False`，依赖追加在 task HumanMessage 末尾的 schema 提示词，并在运行后校验合并 schema。生命周期在存储 `result_text` 前剥离 `handoff` 与原业务 schema 未声明的包装字段（使 TaskFlow resume 校验纯业务 JSON），把归一化 handoff 存入 `run.completion.handoff`（优先原始 JSON 子对象，向后兼容旧 fenced 块；`failed_paths` 归一化为 `failed_branches`），父代理投递渲染 `Status`/`Summary`/`Key actions` 而非完整 JSON。
 
 ### 3. Registry — 运行状态注册表
 
@@ -333,6 +344,8 @@ Result:
 Please review the sub-agent execution results above. Provide further instructions if needed.
 ```
 
+对于单 JSON 信封，`_format_result_for_parent` 渲染 `Status:`、`Summary:` 与 `Key actions:`（截断的 `details`），不回显完整 JSON；旧版纯文本结果原样保留（按上限截断）。
+
 `timeout` 状态且 `Result:` 为空时会追加一行，指向转录读取器（`Partial work may be available — use sessions_messages(target_session_key="…") …`）：第一 turn 超时提取不到文本，但子代理的 checkpoint 仍保留着它的迭代记录。后续 goal-loop turn 超时已带上上一轮的文本，因此不加提示。
 
 以 `InboundMessage(channel="system", sender_id="subagent", metadata.injected_event="subagent_result")` 经 `get_event_bus().publish_internal()` 交付。
@@ -341,7 +354,9 @@ Please review the sub-agent execution results above. Provide further instruction
 
 子会话对话本身**不会**写入 MesMemory —— 只有上面的完成载体例外：每个子代理使用各自的 checkpointer（按 `agent:{agent_id}:subagent:{uuid}` 隔离），其 run 记录保存在 `subagent_registry.db`（参见[上下文引擎 README](../../../context_engine/README.zh.md)）。
 
-### 5.2### 5.2 交付双通道路由
+**完成合并。** 同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus 双通道与 auto-turn，只把完成结果暂存在 steering 队列；最后一个完成（没有步骤仍为 `DISPATCHED`）走正常三通道并只唤醒主 Agent 一次，其 `before_model` drain 会注入所有排队载体。开关为 `SUBAGENT_INFRA["completion_coalesce_enabled"]`（默认开启）。sweeper 的 `_fail_dead_dispatched_steps()` 会把子运行已 TERMINAL 且超过 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`（300 秒）的 `DISPATCHED` 步骤标为 `child_dead_after_grace`，避免崩溃的子代理永久卡住合并。`pending_injections` 将已消费墓碑限制在 500 条以内（从最旧裁剪），PENDING 行永不动。
+
+### 5.2 交付双通道路由
 
 Announce 交付按请求方类型路由：
 
@@ -737,6 +752,8 @@ Progress 钩子（hooks/progress.py）：spawned（子 Agent 注册）、progres
 
 ```
 agent/tools/subagent/
+├── handoff_schema.py          子代理输出合并 schema（业务 schema + result/handoff）
+├── structured_output.py       结构化输出提示词、JSON 提取、schema 校验
 ├── types/                     数据模型与枚举定义
 │   ├── registry.py            SubagentRunRecord 及子状态模型（含 completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version）
 │   ├── lifecycle.py           生命周期事件枚举（LifecycleEndedReason, LifecycleEndedOutcome）
@@ -762,7 +779,7 @@ agent/tools/subagent/
 │   ├── yield_events.py        asyncio.Event 管理（yield 唤醒 / 后代结算）
 │   ├── sweeper.py             带失败退避的后台扫描器（分层过期：cron=2h, subagent=6h, interactive=24h）
 │   ├── reconciliation.py      Session 对账
-│   ├── pending_injections.py  持久化 pending-injection 队列：崩溃安全的 SQLite 存储，支撑 busy steering / idle 自动补发两条完成注入路径
+│   ├── pending_injections.py  持久化 pending-injection 队列：崩溃安全的 SQLite 存储，支撑 busy steering / idle 自动补发两条完成注入路径；已消费墓碑超过 500 条裁剪
 │   ├── session_keys.py        announce 侧与 registry 侧之间的 session key 规范化
 │   └── session_state.py       父（main）会话的只读 busy/idle 检测
 │
@@ -922,6 +939,8 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_total_bytes` | 5MB | 附件总大小上限 |
 | `default_functional_role` | "general" | hint 与 agent_id 匹配都无法解析时的回退角色 |
 | `roles_override_dir_name` | "subagent_roles" | 存放每用户角色覆盖的 workspace 子目录 |
+
+特性配置（`config/features/agent_side/`）：`SUBAGENT_INFRA["completion_coalesce_enabled"] = True`（同 flow 完成合并；`dispatched_orphan_grace_s` 位于 `TASKFLOW_INFRA`），`SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`，`pending_injections._MAX_CONSUMED_ROWS = 500`（drain 时裁剪最旧已消费墓碑）。
 
 经 `get_config()` 读取 / `set_config()` 修改。
 

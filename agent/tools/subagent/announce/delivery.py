@@ -11,7 +11,11 @@ it before the next model call; an idle WebSocket session triggers auto-turn.
 An idle no-WebSocket session keeps the notification-bell status quo. Consumed
 injections are never re-enqueued; failed runs follow the same routing. The
 third path is best-effort and log-only — it never awaits a turn/model call and
-never alters the dual-path result.
+never alters the dual-path result. While another step in the same TaskFlow is
+still DISPATCHED (SUBAGENT_INFRA["completion_coalesce_enabled"], default on),
+the announcement skips the EventBus dual-path and auto-turn and only enters the
+steering queue; the flow's last completion runs the normal channels and wakes
+main once.
 """
 
 import asyncio
@@ -223,8 +227,8 @@ def _enqueue_steering(session_key: str, injection: HumanMessage):
 
 
 def _coalesce_enabled() -> bool:
-    """Whether same-flow completion coalescing is enabled (default off)."""
-    return bool(SUBAGENT_INFRA.get("completion_coalesce_enabled", False))
+    """Whether same-flow completion coalescing is enabled (config default on)."""
+    return bool(SUBAGENT_INFRA.get("completion_coalesce_enabled", True))
 
 
 def _is_main_session_requester(run: SubagentRunRecord) -> bool:

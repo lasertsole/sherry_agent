@@ -21,6 +21,7 @@ The middleware layer of the EMA AI Agent: `AgentMiddleware` components that shap
   - [PlanModeToolGate](#planmodetoolgate)
   - [MultimodalProcessor](#multimodalprocessor)
   - [IterationBudget](#iterationbudget)
+  - [StructuredOutputInjectMiddleware](#structuredoutputinjectmiddleware)
   - [ToolGuardrails](#toolguardrails)
   - [ToolCallNormalize](#toolcallnormalize)
   - [PathGuard](#pathguard)
@@ -140,6 +141,9 @@ middleware = [
 
 ```python
 middleware = [
+    StructuredOutputInjectMiddleware(
+        inject_response_format=not self_structured,
+    ),
     LLMRetryMiddleware(),
     Summarization(
         model=auxiliary_llm,
@@ -158,6 +162,7 @@ middleware = [
     ToolCallNormalize(),
     HeartbeatStaleness(),
     InvalidToolCallRepairMiddleware(),
+    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # the child graph is wrapped the same way:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
@@ -167,11 +172,12 @@ Differences vs the main agent:
 
 
 - Summarization triggers on message count (40) **or** tokens (80 % of the context window) instead of only tokens.
-- A tighter iteration budget (60 instead of 90).
+- A role-dependent iteration budget: executor 120, other workers 90 (main is 180).
 - No `system_prompt_injection` (`@dynamic_prompt`), no `MultimodalProcessor`, no `HumanInTheLoop`, no `PathGuard`, no `TaskIntentMiddleware`, no `PlanContinuationEnforcer`, no `WorkspaceNoticeMiddleware`.
 - `LLMRetryMiddleware` runs in the child chain too (no fallback chain): classified transport/provider exceptions retry instead of aborting the whole child run and losing its result.
+- `StructuredOutputInjectMiddleware` runs first (outermost) in the child chain only: it keeps the merged step-schema + handoff/result `response_format` on every child model call (see its reference section).
 - No `MessagePersistenceMiddleware`: child sessions are not part of the client-visible MesMemory history — their transcript stays checkpoint-only, and only the parent-visible completion carrier is persisted (with `origin='subagent_completion'`).
-- `ContextEvictionMiddleware` runs in the child chain too, with the SAME configuration as the main chain: tool results over 20 000 chars are written to the child's own `SESSIONS_DIR/<session_id>/evicted/` and `read_file` results are sliced. Human-message eviction only matches `origin="user"`, which child task/continuation messages never carry.
+- `ContextEvictionMiddleware` runs in the child chain too, with the SAME configuration as the main chain: tool results over 20 000 chars are written to the child's own `SESSIONS_DIR/<session_id>/evicted/` and `read_file` results are sliced. Human-message eviction matches only `origin="user"`: the initial child task message carries it (subject to the size threshold), continuation/drift messages do not.
 - `OutputRepetitionGuard` runs as a real middleware here.
 - `MaxTokensBoostMiddleware` takes its non-streaming path: children run via
   `ainvoke`, so the `is_stream_turn` flag is never set for a child session id.
@@ -286,6 +292,13 @@ Hard cap on **model calls** within one turn. A tool-call pair costs exactly ONE 
 - `wrap_model_call` consumes 1 per model call; when the budget is exhausted it returns a terminal `AIMessage` **without calling the model**.
 - There is deliberately **no** `wrap_tool_call` hook. A budget that runs out after a tool-requesting `AIMessage` still lets that tool call and its result complete (the pair stays intact), and the NEXT model call returns the terminal `AIMessage` instead.
 
+### StructuredOutputInjectMiddleware
+
+**Module:** `agent/middlewares/structured_output_inject/core.py` · **Class:** `StructuredOutputInjectMiddleware(AgentMiddleware)`
+**Hooks:** `wrap_model_call` / `awrap_model_call`
+
+Child-chain only (binding 0, outermost wrap layer; main never carries it). On every child model call it reads the current step's business schema from `StateKey.STEP_OUTPUT_SCHEMA` (memory then DB; written/cleared by the subagent lifecycle at run start/release), merges it with the handoff/result envelope via `inject_handoff_and_result_into_schema`, and ensures the request uses that merged `response_format`. When the request already carries a LangChain structured-output strategy whose schema is the merged envelope, it returns the request unchanged so `ToolStrategy` keeps the tool identity declared at `create_agent` time; a different pre-declared strategy is also left untouched rather than forcing an undeclared tool. With `inject_response_format=False` (the level-1/2 JSON-mode path) it is a no-op; post-run merged-schema validation owns that path. Fail-open on malformed requests.
+
 ### ToolGuardrails
 
 **Module:** `agent/middlewares/tool_guardrails/core.py` · **Class:** `ToolGuardrails(AgentMiddleware)`
@@ -354,7 +367,8 @@ On a rejection the middleware returns a structured error `ToolMessage` (`status=
 
 Registered in the main agent after `ToolCallNormalize`, so the messages it injects bypass the sanitize rewrite on the injection turn. At `before_model` it rehydrates and drains the session's `SteeringQueue` — completion carriers queued by the announce pipeline while the parent was busy — and returns `{"messages": [carrier, ...]}`, injecting the rebuilt completion-carrier `HumanMessage`s right before the next model call.
 
-- Each drained queue item is marked `CONSUMED` in the queue's SQLite store, so a carrier is injected exactly once (checkpoint persistence keeps HITL-resume replays safe).
+- Each drained queue item is marked `CONSUMED` in the queue's SQLite store, so a carrier is injected exactly once (checkpoint persistence keeps HITL-resume replays safe); consumed tombstones are pruned oldest-first once over 500, while PENDING rows stay untouched.
+- **Completion coalescing** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`, default on): while another step in the same TaskFlow is still `DISPATCHED`, `delivery.py` skips EventBus/auto-turn and parks the completion in this queue; the last completion wakes the parent turn, whose `before_model` drain injects every queued carrier in one model call.
 - Fail-open: a blank/missing `session_id`, an empty queue, or any error is swallowed (log + no-op) — the drain never breaks the parent turn, and the queue survives for retry.
 - **Programmatic gate (always on)**: every drained batch is checked against the session's verification evidence (`agent/tools/taskflow/evidence_collector.py`); when the session has no passing evidence, a mandatory-verification message is appended after the carriers — the carriers themselves are injected verbatim. The lookup is fail-open: an unavailable evidence collector never blocks the turn.
 - The injected carrier is written to MesMemory with `origin='subagent_completion'` at the `after_model` boundary of the very model call it was injected into (`MessagePersistenceMiddleware`); before that boundary it lives only in the checkpoint and is not visible in the messages table.
@@ -486,7 +500,7 @@ The shared batch pipeline (both hooks):
 **Module:** `agent/middlewares/context_eviction/core.py` · **Class:** `ContextEvictionMiddleware(AgentMiddleware)`
 **Hooks:** `wrap_tool_call` / `awrap_tool_call` (P0-2/P2-4) and `before_model` / `abefore_model` + `wrap_model_call` / `awrap_model_call` (P1-9)
 
-Registered in the main agent **immediately after `ToolGuardrails`** and therefore OUTER relative to `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` in the wrap chain (first registered = outermost). `MessagePersistenceMiddleware` stays innermost, which produces the key split for tool results: the inner layer flushes the **raw** result to MesMemory the moment the handler returns, and only then does this layer swap in the preview. Graph state — hence the checkpointer and the context sent to the model — only ever holds the preview; the big payload never enters the prefix. Registered in the worker pipeline with the SAME configuration: the evicted file lands in the CHILD's own `SESSIONS_DIR/<session_id>/evicted/`, which the session may read back without HITL. Human-message eviction only matches `origin="user"`, which child task messages never carry.
+Registered in the main agent **immediately after `ToolGuardrails`** and therefore OUTER relative to `PathGuard` / `HumanInTheLoop` / `MessagePersistenceMiddleware` in the wrap chain (first registered = outermost). `MessagePersistenceMiddleware` stays innermost, which produces the key split for tool results: the inner layer flushes the **raw** result to MesMemory the moment the handler returns, and only then does this layer swap in the preview. Graph state — hence the checkpointer and the context sent to the model — only ever holds the preview; the big payload never enters the prefix. Registered in the worker pipeline with the SAME configuration: the evicted file lands in the CHILD's own `SESSIONS_DIR/<session_id>/evicted/`, which the session may read back without HITL. Human-message eviction matches only `origin="user"`: the initial child task message carries it (subject to the size threshold), continuation/drift messages do not.
 
 **Untrusted tool results are fenced.** After eviction, a result from an attacker-facing tool (the merged `web` tool, `message_search`, and any `mcp_` tool) is wrapped in an `<untrusted_tool_result source="…" id="…">` block whose advisory states the content is data, not instructions. Any closing tag inside the payload is rewritten to `</untrusted-tool-result>` before wrapping, so it cannot end the block early, and only this model view is fenced — the raw text the inner boundary persisted is untouched. Switch and wording live in `config/features/agent_side/untrusted_output.py`.
 The same pass masks credentials in results from tools that leak them for a living (`terminal`, `python_repl`, the untrusted set, `mcp_*`) — **evict → redact → fence**, in that order; file tools stay verbatim so a read-then-write round trip cannot corrupt a config. Switch: `REDACTION["tool_output_enabled"]`.
@@ -814,6 +828,7 @@ Common interface (`runtime/session/state_register.py`): `set_state`, `get_state`
 | `skill_review_snapshot_hash`                                                                                                                  | plan-completion trigger — fingerprint of the last extracted plan (id + content + status + plan_ref) | db       |
 | `background_review_memory_lock`, `skill_review_lock`                                                                                    | background-review forks (compression memory review / plan-completion extraction)                                | mem      |
 | `iteration_budget`, `iteration_budget_used`                                                                                                 | IterationBudget                                                                                     | mem      |
+| `step_output_schema` | spawn lifecycle (write/clear per run) → StructuredOutputInjectMiddleware (read) | mem + db |
 | `tool_guardrail_state`                                                                                                                      | ToolGuardrails                                                                                      | mem      |
 | `summarization_*` keys (compression counters, ineffective streak, last tokens/strategy, skip-LLM flag, recovery state, last user question)  | Summarization                                                                                       | mem      |
 | `heartbeat_iter`, `heartbeat_tool`, `heartbeat_stale`, `heartbeat_killed`, `heartbeat_skip`, `_last_heartbeat_iter`, `_last_heartbeat_tool` | HeartbeatStaleness                                                                                  | mem      |
@@ -853,6 +868,7 @@ Middleware tuning lives in per-object TypedDict modules — the env only supplie
 | `max_tokens_boost.py`     | `base_max_tokens` (`MAIN_LLM_OUTPUT_MAX_TOKEN`, default 8192), `default_max_tokens=8192`, `max_cap=32 768`, `max_retries=3`                                                                                                       |
 | `llm_retry.py`            | `max_retries=10`, `base_delay=2.0`, `max_delay=60.0`, `jitter=0.3`, `stale_giveup_threshold=5`                                                                                                                                     |
 | `context_guard.py`        | `output_cut_ratio=0.20`, `check_interval=20`                                                                                                                                                                                      |
+| `subagent_infra.py`       | `completion_coalesce_enabled=True` (same-flow completion coalescing; default on)                                                                                                                                                   |
 
 > **Related but separate:** per-tool timeouts are module constants bound to the feature registry (`TOOLS_TIMEOUTS` in `config/features/agent_side/tools_timeouts.py`) — `WEB_SEARCH_TIMEOUT = 15` (`agent/tools/web/web_search.py`), `TERMINAL_TIMEOUT = 120` (`agent/tools/terminal/_internal/constants.py`), `PYTHON_REPL_TIMEOUT = 120` (`agent/tools/python_repl.py`; it follows the terminal's default and the child process is killed on expiry). `TOOL_CALL_TIMEOUT_MINUTES` (default 5) is a `sherry.jsonc` setting plumbed through `config/sherry_settings.py` and exposed by the config service, but **no tool-execution path consumes it** — it is not an active timeout knob. The summarization pipeline reads its constants from `config/features/agent_side/summarization.py`.
 
@@ -1066,6 +1082,9 @@ agent/middlewares/
 ├── path_guard/                  # PathGuard (path-argument screening for tool calls)
 │   ├── __init__.py              # exports PathGuard only
 │   └── core.py                  # PathGuard
+├── structured_output_inject/    # StructuredOutputInjectMiddleware
+│   ├── __init__.py              # exports StructuredOutputInjectMiddleware
+│   └── core.py                  # StructuredOutputInjectMiddleware
 ├── subagent_completion_drain/   # SubagentCompletionDrainMiddleware
 │   ├── __init__.py              # exports SubagentCompletionDrainMiddleware
 │   └── core.py                  # SubagentCompletionDrainMiddleware

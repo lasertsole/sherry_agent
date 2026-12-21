@@ -126,16 +126,23 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── LLM: model_override → build_llm_by_name(); ORCHESTRATOR →
   │     │   build_main_llm(); LEAF → build_auxiliary_llm()
   │     ├── child_session_key별로 독립적인 비동기 SQLite checkpointer
-  │     └── create_agent()로 10겹의 미들웨어 구성:
+  │     └── create_agent()가 spec 표 순서로 15개 미들웨어 구성:
+  │           ├── StructuredOutputInjectMiddleware() — 병합된 스텝 schema + handoff/result response_format 유지
+  │           ├── LLMRetryMiddleware()     — 분류 기반 전송/공급자 재시도 (fallback chain 없음)
   │           ├── Summarization(model=<보조 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
   │           ├── IterationBudget(executor 120 / 기타 90) — 최대 반복 횟수
+  │           ├── ChildTokenBudget()       — 사용량을 부모 예산에 귀속
   │           ├── ToolGuardrails()         — 도구 안전 가드레일
+  │           ├── ToolResourceLockMiddleware() — 세션별 도구 리소스 락
+  │           ├── MediaBudgetProjectionMiddleware() — 이력 미디어 예산
+  │           ├── ContextEvictionMiddleware() — 도구 결과 축출
   │           ├── OutputRepetitionGuard()  — 출력 반복 억제
-  │           ├── MaxTokensBoostMiddleware() — 도구 호출 잘림 시 max_tokens를 높여
-  │           │                  재호출(자식은 비스트리밍 경로)
+  │           ├── MaxTokensBoostMiddleware() — 도구 호출 잘림 시 max_tokens를 높여 재호출 (자식은 비스트리밍)
   │           ├── ToolCallNormalize()      — 도구 호출 정규화
-  │           └── HeartbeatStaleness()     — 하트비트 감시
+  │           ├── HeartbeatStaleness()     — 하트비트 감시
+  │           ├── InvalidToolCallRepairMiddleware() — 최내곽 JSON 호출 수리
+  │           └── SubagentGrepNudge()      — terminal grep → rg 넛지 (code-intel 인식)
   │           ...이후 RepetitionGuardWrapper(phantom_stream_guard=True)로 감쌈
   │
   ├── 2. 실행
@@ -159,6 +166,10 @@ _execute_subagent(run, system_prompt, user_message, ...)
               24000 바이트 상한 (cap_frozen_result_text). 내부에서
               Announce + Cleanup 흐름 시작
 ```
+
+#### 자식 에이전트 출력 계약
+
+자식의 최종 응답은 provider가 강제하는 **단일 JSON 객체 엔벨로프**(level 1/2 JSON-mode는 실행 후 병합 schema로 검증)입니다: `status`, `summary`, `details`, `errors`, `next_steps`, 그리고 자기 계층의 경험 필드 5개(`task_understanding`, `discovered_hard_constraints`, `locked_decisions`, `failed_branches`, `success_steps`)를 담은 `handoff` 하위 객체. 별도의 산문 요약은 없습니다. `handoff_schema.inject_handoff_and_result_into_schema`가 스텝의 업무 `output_schema`와 엔벨로프를 병합하며, 업무 schema가 없는 자식은 `status`/`summary`/`handoff`가 필수인 `MERGED_SCHEMA`를 받습니다. Level 0에서 `create_agent`는 병합 schema를 `response_format`으로 받고(LangChain `ToolStrategy`는 도구 사전 선언 필요), `StructuredOutputInjectMiddleware`(자식 바인딩 0, `StateKey.STEP_OUTPUT_SCHEMA` 읽음)가 매 모델 호출에서 유지합니다. Level 1/2는 JSON mode(`inject_response_format=False`)로 task HumanMessage 끝에 붙은 schema 프롬프트에 의존하고 실행 후 병합 schema를 검증합니다. 라이프사이클은 `result_text` 저장 전에 `handoff`와 원래 업무 schema가 선언하지 않은 래퍼 필드를 제거해(TaskFlow resume은 순수 업무 JSON 검증) 정규화된 handoff를 `run.completion.handoff`에 저장하며(생 JSON 하위 객체 우선, 기존 fenced 블록 하위 호환; `failed_paths`는 `failed_branches`로 정규화), 부모 전달은 전체 JSON 대신 `Status`/`Summary`/`Key actions`를 렌더링합니다.
 
 ### 3. Registry — 런 상태 레지스트리
 
@@ -335,6 +346,8 @@ Result:
 Please review the sub-agent execution results above. Provide further instructions if needed.
 ```
 
+단일 JSON 엔벨로프에서는 `_format_result_for_parent`가 전체 JSON을 그대로 보내지 않고 `Status:`, `Summary:`, `Key actions:`(`details` 상한)를 렌더링합니다. 레거시 산문 결과는 그대로(상한 적용) 통과합니다.
+
 `timeout` 상태에서 `Result:`가 비어 있으면 트랜스크립트 리더를 가리키는 한 줄이 추가됩니다(`Partial work may be available — use sessions_messages(target_session_key="…") …`). 첫 턴 타임아웃은 텍스트를 추출하지 못하지만 자식의 checkpoint에는 이터레이션이 남아 있습니다. 이후 goal-loop 턴 타임아웃은 이전 턴의 텍스트를 이미 담고 있으므로 이 힌트가 붙지 않습니다.
 
 `InboundMessage(channel="system", sender_id="subagent", metadata.injected_event="subagent_result")` 형태로 `get_event_bus().publish_internal()` 경유로 전달됩니다.
@@ -343,7 +356,9 @@ Please review the sub-agent execution results above. Provide further instruction
 
 서브에이전트 대화 자체는 MesMemory에 **기록되지 않습니다** — 위의 완료 캐리어만 예외입니다. 각 자식 에이전트는 `agent:{agent_id}:subagent:{uuid}`를 키로 하는 자체 checkpointer를 가지며, run 레코드는 `subagent_registry.db`에 저장됩니다([컨텍스트 엔진 README](../../../context_engine/README.ko.md) 참조).
 
-### 5.2### 5.2 전달 듀얼 패스 라우팅
+**완료 병합.** 같은 TaskFlow에 아직 `DISPATCHED` 상태인 다른 스텝이 있으면 `delivery.py`는 EventBus dual-path와 auto-turn을 건너뛰고 완료를 steering 큐에만 넣습니다. 마지막 완료(`DISPATCHED` 없음)만 정상 3채널을 타고 메인 에이전트를 한 번 깨우며, 그 `before_model` drain이 대기 중인 캐리어를 모두 주입합니다. 플래그는 `SUBAGENT_INFRA["completion_coalesce_enabled"]`(기본 켜짐)입니다. 스위퍼의 `_fail_dead_dispatched_steps()`는 자식 실행이 TERMINAL이 된 뒤 `TASKFLOW_INFRA["dispatched_orphan_grace_s"]`(300초)를 넘긴 `DISPATCHED` 스텝을 `child_dead_after_grace`로 실패 처리해 크래시한 자식이 병합을 계속 막지 못하게 합니다. `pending_injections`는 소비된 묘비를 500개 이내로 유지(오래된 것부터 정리)하고 PENDING 행은 건드리지 않습니다.
+
+### 5.2 전달 듀얼 패스 라우팅
 
 Announce 전달은 요청자 유형에 따라 경로가 갈립니다.
 
@@ -741,6 +756,8 @@ Progress 훅(hooks/progress.py): spawned(자식 등록), progress(실행 중), e
 
 ```
 agent/tools/subagent/
+├── handoff_schema.py          자식 출력용 병합 schema (업무 schema + result/handoff)
+├── structured_output.py       구조화 출력 프롬프트, JSON 추출, schema 검증
 ├── types/                     데이터 모델 및 열거형
 │   ├── registry.py            SubagentRunRecord 및 하위 상태 모델(completion_owner_session_key / output_schema / scopes / spawned_by / spawned_cwd / inherited_tool_policy_version 포함)
 │   ├── lifecycle.py           라이프사이클 이벤트 열거형(LifecycleEndedReason, LifecycleEndedOutcome)
@@ -766,7 +783,7 @@ agent/tools/subagent/
 │   ├── yield_events.py        asyncio.Event 관리(yield 깨우기 / 자손 정산)
 │   ├── sweeper.py             실패 백오프가 있는 백그라운드 스캐너(계층형 만료: cron=2h, subagent=6h, interactive=24h)
 │   ├── reconciliation.py      Session 대조
-│   ├── pending_injections.py  영속화된 pending-injection 큐: busy steering / idle 자동 전달 두 완료 주입 경로를 뒷받침하는 크래시 세이프 SQLite 저장소
+│   ├── pending_injections.py  영속화된 pending-injection 큐: busy steering / idle 자동 전달 두 완료 주입 경로를 뒷받침하는 크래시 세이프 SQLite 저장소; 소비된 묘비는 500개 초과 시 정리
 │   ├── session_keys.py        announce 측과 registry 측 간 세션 키 정규화
 │   └── session_state.py       부모(메인) 세션의 읽기 전용 busy/idle 감지
 │
@@ -926,6 +943,8 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_total_bytes` | 5MB | 첨부 총 크기 상한 |
 | `default_functional_role` | "general" | hint와 agent_id 매칭 모두 해석하지 못할 때의 폴백 역할 |
 | `roles_override_dir_name` | "subagent_roles" | 사용자별 역할 오버레이를 담는 workspace 하위 디렉터리 |
+
+기능 설정(`config/features/agent_side/`): `SUBAGENT_INFRA["completion_coalesce_enabled"] = True`(같은 플로우 완료 병합; `dispatched_orphan_grace_s`는 `TASKFLOW_INFRA`), `SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`, `pending_injections._MAX_CONSUMED_ROWS = 500`(drain 시 오래된 소비 묘비 정리).
 
 `get_config()`로 읽고 / `set_config()`로 수정합니다.
 

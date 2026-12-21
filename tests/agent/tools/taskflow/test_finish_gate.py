@@ -447,7 +447,7 @@ async def test_gate_c_unverified_claim_passes_with_only_a_warning(
 async def test_gate_c_passes_when_the_child_emitted_no_handoff(
     isolated_db: Path, ledger: EvidenceLedger, seed_child_verdict
 ):
-    """A silent child (no handoff block) contributes no claims: preserve the
+    """A silent child (no handoff object) contributes no claims: preserve the
     long-standing 'no evidence = pass' contract."""
     await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
     seed_child_verdict(CHILD_A, handoff=None)
