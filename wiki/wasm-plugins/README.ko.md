@@ -4,7 +4,7 @@
 
 > Sherry가 WebAssembly를 통해 프로세스 내에서 샌드박스화된 크로스랭귀지 함수를 실행하는 방식: 케이퍼빌리티 제어 host 함수, 두 가지 호출 규약, fuel/메모리/시간 상한, 관리 API와 에셋 라이브러리 UI.
 
-단일 진실 원천：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`, 그리고 `docs/wasm-plugins/`(개발자 가이드와 템플릿) 및 ADR-0006.
+단일 진실 원천：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`.
 
 ## 🎯 개요
 
@@ -122,4 +122,3 @@ manifest는 도구와 그 펜스를 선언합니다:
 | 관리 서비스 | `server/service/wasm_plugin_service.py` |
 | 라우트 | `server/trigger/http/wasm_plugins.py` |
 | 프런트엔드 | `client/app/composables/bridge/wasm-plugins.ts`、`asset-library/WasmPluginsTab.vue` |
-| SDK/템플릿 | `docs/wasm-plugins/`、`docs/adr/0006-*.md` |

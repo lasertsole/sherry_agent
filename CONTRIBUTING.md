@@ -66,7 +66,7 @@ uv run --no-sync python scripts/check_docs_parity.py
 
 ## Changing architecture
 
-1. Write an ADR under `docs/adr/` recording the decision first.
+1. Record the architectural decision in the change description before coding.
 2. Update the matching subsystem document under `AGENTS/`.
 3. If a module boundary changed, update the import-linter contracts in
    `pyproject.toml` at the same time.

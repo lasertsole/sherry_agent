@@ -4,7 +4,7 @@
 
 > Sherry 如何通过 WebAssembly 在进程内运行沙箱化、跨语言的函数：能力门控的 host 函数、两套调用约定、fuel/内存/时间上限、管理 API 与资产库界面。
 
-单一真源：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`，以及 `docs/wasm-plugins/`（开发者指南与模板）和 ADR-0006。
+单一真源：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`。
 
 ## 🎯 概述
 
@@ -122,4 +122,3 @@ manifest 声明工具及其围栏：
 | 管理服务 | `server/service/wasm_plugin_service.py` |
 | 路由 | `server/trigger/http/wasm_plugins.py` |
 | 前端 | `client/app/composables/bridge/wasm-plugins.ts`、`asset-library/WasmPluginsTab.vue` |
-| SDK/模板 | `docs/wasm-plugins/`、`docs/adr/0006-*.md` |

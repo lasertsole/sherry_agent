@@ -4,7 +4,7 @@
 
 > Sherry が WebAssembly 経由でプロセス内においてサンドボックス化されたクロスランゲージ関数を実行する仕組み：ケーパビリティ制御の host 関数、2 つの呼び出し規約、fuel/メモリ/時間上限、管理 API とアセットライブラリ UI。
 
-単一の情報源：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`、および `docs/wasm-plugins/`（開発者ガイドとテンプレート）と ADR-0006。
+単一の情報源：`agent/tools/wasm_plugin/`（`host.py`、`discovery.py`、`security.py`、`tool.py`、`metadata.py`）、`config/features/infra_side/wasm_plugins.py`、`config/path.py`、`server/service/wasm_plugin_service.py`、`server/trigger/http/wasm_plugins.py`、`client/app/composables/bridge/wasm-plugins.ts`、`client/app/pages/home/components/asset-library/WasmPluginsTab.vue`、`WasmPluginDetail.vue`。
 
 ## 🎯 概要
 
@@ -122,4 +122,3 @@ manifest はツールとそのフェンスを宣言します：
 | 管理サービス | `server/service/wasm_plugin_service.py` |
 | ルート | `server/trigger/http/wasm_plugins.py` |
 | フロントエンド | `client/app/composables/bridge/wasm-plugins.ts`、`asset-library/WasmPluginsTab.vue` |
-| SDK/テンプレート | `docs/wasm-plugins/`、`docs/adr/0006-*.md` |

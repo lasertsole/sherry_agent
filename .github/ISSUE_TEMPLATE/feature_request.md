@@ -22,4 +22,4 @@ assignees: ""
 
 - Affected modules (e.g. `agent/middlewares`, `server/service`):
 - New tools or middleware needed:
-- Architecture decision required (ADR under `docs/adr/`):
+- Architecture decision required (describe the decision in the issue):

@@ -31,7 +31,6 @@ def test_allows_client_files_and_explicit_exceptions(boundaries: ModuleType) -> 
         "client/app/main.ts",
         "client/src-tauri/src/main.rs",
         "scripts/version.mjs",
-        "docs/wasm-plugins/rust-template/src/main.rs",
         "skills/builtin/core/demo/SKILL.md",
         "vendor/ldw/skills/dynamic-workflow/SKILL.md",
     ]

@@ -27,4 +27,4 @@ assignees: ""
 
 ## Decision record
 
-<!-- If accepted, link the ADR added under docs/adr/. -->
+<!-- If accepted, record the accepted decision in the issue or the matching AGENTS/ document. -->

@@ -4,7 +4,7 @@
 
 > How Sherry runs sandboxed, cross-language functions in-process through WebAssembly: capability-gated host functions, two calling conventions, fuel/memory/time limits, a management API and an asset-library UI.
 
-Source of truth: `agent/tools/wasm_plugin/` (`host.py`, `discovery.py`, `security.py`, `tool.py`, `metadata.py`), `config/features/infra_side/wasm_plugins.py`, `config/path.py`, `server/service/wasm_plugin_service.py`, `server/trigger/http/wasm_plugins.py`, `client/app/composables/bridge/wasm-plugins.ts`, `client/app/pages/home/components/asset-library/WasmPluginsTab.vue`, `WasmPluginDetail.vue`, plus `docs/wasm-plugins/` (developer guide and templates) and ADR-0006.
+Source of truth: `agent/tools/wasm_plugin/` (`host.py`, `discovery.py`, `security.py`, `tool.py`, `metadata.py`), `config/features/infra_side/wasm_plugins.py`, `config/path.py`, `server/service/wasm_plugin_service.py`, `server/trigger/http/wasm_plugins.py`, `client/app/composables/bridge/wasm-plugins.ts`, `client/app/pages/home/components/asset-library/WasmPluginsTab.vue`, `WasmPluginDetail.vue`.
 
 ## 🎯 Overview
 
@@ -122,4 +122,3 @@ The frontend entry is the asset library → **WASM plugins** tab (`WasmPluginsTa
 | Manager service | `server/service/wasm_plugin_service.py` |
 | Routes | `server/trigger/http/wasm_plugins.py` |
 | Frontend | `client/app/composables/bridge/wasm-plugins.ts`, `asset-library/WasmPluginsTab.vue` |
-| SDK / templates | `docs/wasm-plugins/`, `docs/adr/0006-*.md` |

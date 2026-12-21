@@ -709,4 +709,4 @@ module is logged and skipped, never blocks the rest.
   properties); adding a config TypedDict without syncing the 4-language
   registry counts (94 → 95) and AGENTS counts; forgetting that
   `handle_tool_error=True` turns `ToolException` into an error string, not a
-  raised exception. Developer guide + templates: `docs/wasm-plugins/`.
+  raised exception.

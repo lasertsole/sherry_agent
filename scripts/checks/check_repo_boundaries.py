@@ -15,13 +15,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 FRONTEND_SUFFIXES = (".css", ".rs", ".js", ".ts", ".mjs", ".vue")
-FRONTEND_ALLOWLIST = frozenset(
-    {
-        "scripts/version.mjs",
-        "docs/wasm-plugins/assemblyscript-template/index.ts",
-        "docs/wasm-plugins/rust-template/src/main.rs",
-    }
-)
+FRONTEND_ALLOWLIST = frozenset({"scripts/version.mjs"})
 SKILL_ALLOWLIST = frozenset({"vendor/ldw/skills/dynamic-workflow/SKILL.md"})
 
 
