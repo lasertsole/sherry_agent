@@ -61,6 +61,11 @@ ON pending_injections(status)
 WHERE status = 'pending';
 """
 
+# Consumed rows are durable tombstones: they stop a duplicate announcement from
+# reviving an already-drained run_id. To keep the table bounded, drain prunes
+# the oldest consumed rows once their count exceeds this cap.
+_MAX_CONSUMED_ROWS = 500
+
 # Atomic single-statement transition used by mark_consumed: the status guard in
 # WHERE makes concurrent callers race-safe (exactly one row changes per run_id).
 _MARK_CONSUMED_SQL = """
@@ -182,6 +187,50 @@ class PendingInjectionStore(BaseSQLiteRepository):
                 f"pending_injections row for run {injection.run_id} vanished after enqueue"
             )
         return PendingInjection.model_validate_json(row[0])
+
+    async def delete_consumed(self, run_id: str) -> None:
+        """Delete a consumed row immediately (explicit cleanup helper)."""
+        await self.ensure_db()
+
+        async def _write() -> None:
+            async with self.connect() as db:
+                await db.execute(
+                    "DELETE FROM pending_injections WHERE run_id = ? AND status = 'consumed'",
+                    (run_id,),
+                )
+                await db.commit()
+
+        await retry_on_locked(_write)
+
+    async def prune_consumed(self, max_rows: int | None = None) -> int:
+        """Keep at most *max_rows* consumed tombstones, deleting the oldest first.
+
+        PENDING rows are never touched. Returns the number of deleted rows.
+        """
+        keep = _MAX_CONSUMED_ROWS if max_rows is None else max(0, int(max_rows))
+        await self.ensure_db()
+
+        async def _prune() -> int:
+            async with self.connect() as db:
+                async with db.execute(
+                    "SELECT COUNT(*) FROM pending_injections WHERE status = 'consumed'"
+                ) as cursor:
+                    row = await cursor.fetchone()
+                count = int(row[0]) if row else 0
+                excess = count - keep
+                if excess <= 0:
+                    return 0
+                cursor = await db.execute(
+                    "DELETE FROM pending_injections WHERE run_id IN ("
+                    "  SELECT run_id FROM pending_injections WHERE status = 'consumed' "
+                    "  ORDER BY rowid ASC LIMIT ?"
+                    ")",
+                    (excess,),
+                )
+                await db.commit()
+                return int(cursor.rowcount or 0)
+
+        return await retry_on_locked(_prune)
 
     async def mark_consumed(self, run_id: str) -> bool:
         """Transition a pending record to CONSUMED exactly once.

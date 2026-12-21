@@ -519,3 +519,23 @@ def test_full_persistence_across_restart_new_event_loop(
     assert flow["state"]["results"] == ["r1"]
     assert flow["state"]["description"] == "restart probe"
     assert flow["session_id"] == _SESSION
+
+
+@pytest.mark.asyncio
+async def test_count_dispatched_steps_counts_only_dispatched(isolated_db: Path):
+    await store_sqlite.create_flow(
+        "flow-count",
+        {
+            "description": "count",
+            "steps": [
+                {"step_id": "s1", "status": "dispatched"},
+                {"step_id": "s2", "status": "done"},
+                {"step_id": "s3", "status": "dispatched"},
+            ],
+            "results": [],
+        },
+        session_id=_SESSION,
+    )
+
+    assert await store_sqlite.count_dispatched_steps("flow-count") == 2
+    assert await store_sqlite.count_dispatched_steps("missing-flow") == 0

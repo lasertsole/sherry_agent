@@ -20,6 +20,9 @@ class TaskFlowInfraConfig(TypedDict):
     #: unreferenced-flow sweep. The flow and its auto-created todo live in
     #: separate SQLite files, so this window covers the create/bind race.
     unreferenced_flow_grace_seconds: float
+    #: Grace before a DISPATCHED step whose child run is already TERMINAL is
+    #: failed by the sweeper (fast path for a crash leaving a dead child).
+    dispatched_orphan_grace_s: float
     #: Finish-gate budgets. They are INDEPENDENT: a nudge does not consume the
     #: failure budget, and a protocol violation has its own streak.
     finish_nudge_max: int
@@ -98,6 +101,7 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     "waiting_timeout_hours": 24,
     "stale_action_hours": 12,
     "unreferenced_flow_grace_seconds": 300.0,
+    "dispatched_orphan_grace_s": 300.0,
     "auto_kill_on_detach": True,
     "finish_nudge_max": 2,
     "finish_failure_limit": 2,

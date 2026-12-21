@@ -222,6 +222,36 @@ def _enqueue_steering(session_key: str, injection: HumanMessage):
     return enqueue_steering(session_key, injection)
 
 
+def _coalesce_enabled() -> bool:
+    """Whether same-flow completion coalescing is enabled (default off)."""
+    return bool(SUBAGENT_INFRA.get("completion_coalesce_enabled", False))
+
+
+def _is_main_session_requester(run: SubagentRunRecord) -> bool:
+    """Only main-session requesters have the third path to carry a coalesced result."""
+    raw = (run.requester_session_key or "").strip()
+    if not raw:
+        return False
+    from ..registry.session_keys import normalize_session_key
+
+    bare = normalize_session_key(raw)
+    return bool(bare and bare != raw)
+
+
+async def _remaining_dispatched_steps(run: SubagentRunRecord) -> int:
+    """Count other steps still DISPATCHED in this run's flow (fail-open to 0)."""
+    flow_id = str(getattr(run, "flow_id", "") or "").strip()
+    if not flow_id or not _coalesce_enabled() or not _is_main_session_requester(run):
+        return 0
+    try:
+        from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+        return int(await taskflow_store.count_dispatched_steps(flow_id))
+    except Exception as exc:  # noqa: BLE001 - a read failure must never block delivery
+        logger.debug("Completion coalesce check skipped for run {}: {}", run.run_id, exc)
+        return 0
+
+
 _hook_misses_logged: set[str] = set()
 
 
@@ -313,6 +343,17 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
     injection = build_completion_message(run, content, builder_status)
 
     try:
+        if await _remaining_dispatched_steps(run) > 0:
+            # Another step in the same flow is still running: only park this
+            # completion in the steering queue. The last completion wakes the
+            # main agent once and its turn drains every queued result.
+            await _enqueue_steering(bare, injection)
+            logger.info(
+                "Third path coalesced for run {}: another step in flow {} is still dispatched",
+                run.run_id,
+                run.flow_id,
+            )
+            return
         # A user-stopped child is information for the NEXT turn, never a reason
         # to start one automatically (the user just pressed stop).
         if builder_status == STATUS_INTERRUPTED:
@@ -434,7 +475,17 @@ async def _deliver_subagent_announcement_impl(
     # advanced flow instead of asking it to resume.
     await _try_auto_resume_taskflow(run)
 
-    result = await run_announce_dispatch(run, _deliver_with_retry)
+    remaining = await _remaining_dispatched_steps(run)
+    if remaining > 0:
+        logger.info(
+            "Completion coalesced for run {}: {} other step(s) still dispatched in flow {}",
+            run.run_id,
+            remaining,
+            run.flow_id,
+        )
+        result = AnnounceDeliveryResult(success=True, dispatch_path=["coalesced"])
+    else:
+        result = await run_announce_dispatch(run, _deliver_with_retry)
 
     if result.success:
         # third path (additive): also route the completion injection into a

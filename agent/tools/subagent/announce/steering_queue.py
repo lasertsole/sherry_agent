@@ -233,6 +233,13 @@ class SteeringQueue:
                     "steering queue: mark_consumed failed for run {}: {}", item.run_id, e
                 )
                 item.consumed = False
+        # Consumed rows are kept as short-lived tombstones (dedupe), but the
+        # table must not grow without bound: trim the oldest over the cap.
+        if any(item.consumed for item in items):
+            try:
+                await self._store.prune_consumed()
+            except Exception as e:  # noqa: BLE001 - cleanup must not break drain
+                logger.warning("steering queue: prune_consumed failed: {}", e)
         return items
 
     async def rehydrate(self, session_key: str) -> list[SteeringItem]:

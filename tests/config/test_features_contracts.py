@@ -251,6 +251,7 @@ TASKFLOW_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("waiting_timeout_hours", 24, int),
     ("stale_action_hours", 12, int),
     ("unreferenced_flow_grace_seconds", 300.0, float),
+    ("dispatched_orphan_grace_s", 300.0, float),
     ("finish_nudge_max", 2, int),
     ("finish_failure_limit", 2, int),
     ("finish_protocol_violation_limit", 3, int),

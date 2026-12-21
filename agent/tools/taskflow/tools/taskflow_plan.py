@@ -87,6 +87,11 @@ step legitimately has no filesystem scope.
 another step's output). Independent steps MAY be siblings so they can run \
 concurrently, but do not split work solely to create parallelism; keep the \
 plan as small and coherent as the task needs.
+* Verification/test-only work is NOT a separate step by default: fold running \
+tests or checks into the adjacent implementation step's task. Only create a \
+dedicated verification step when it needs an independent role or isolated \
+environment; simple checks belong in the implementation step or in the main \
+agent's own verification.
 * Use only as many steps as genuinely needed (1-12). No prose, no markdown \
 fence: the JSON array only.
 """

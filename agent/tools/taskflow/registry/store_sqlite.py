@@ -660,6 +660,34 @@ async def prune_session_flows(session_id: str) -> int:
         return int(cursor.rowcount or 0)
 
 
+async def count_dispatched_steps(flow_id: str) -> int:
+    """Count steps in *flow_id* whose status is DISPATCHED.
+
+    Used by completion coalescing: while another step in the same flow is
+    still dispatched, the completion only enters the steering queue and the
+    last completion wakes the main agent once. Missing flow / read errors are
+    treated as zero (fail-open: deliver immediately).
+    """
+    flow_id = (flow_id or "").strip()
+    if not flow_id:
+        return 0
+    await ensure_db()
+    async with _connect() as db:
+        async with db.execute(_SELECT_COLUMNS_SQL + " WHERE flow_id = ?", (flow_id,)) as cursor:
+            row = await cursor.fetchone()
+    if row is None:
+        return 0
+    state = _row_to_flow(row).get("state")
+    steps = state.get("steps") if isinstance(state, dict) else None
+    if not isinstance(steps, list):
+        return 0
+    return sum(
+        1
+        for step in steps
+        if isinstance(step, dict) and str(step.get("status") or "") == "dispatched"
+    )
+
+
 async def get_flow_for_child_session(child_session_key: str) -> dict | None:
     """The non-terminal flow whose steps include this child session, if any.
 

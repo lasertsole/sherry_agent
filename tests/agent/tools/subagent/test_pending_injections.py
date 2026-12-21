@@ -232,3 +232,32 @@ async def test_mark_consumed_retries_a_transient_lock(
     assert await store.mark_consumed("run-abc-123") is True
     assert calls == 2
     assert await store.list_pending() == []
+
+
+@pytest.mark.asyncio
+async def test_prune_consumed_bounds_tombstones_and_keeps_newest(tmp_path: Path, monkeypatch):
+    from agent.tools.subagent.registry import pending_injections as pi
+
+    monkeypatch.setattr(pi, "_MAX_CONSUMED_ROWS", 2)
+    store = PendingInjectionStore(db_path=tmp_path / "pending.db")
+    for run_id in ("run-1", "run-2", "run-3"):
+        await store.enqueue(_make_injection(run_id=run_id))
+        assert await store.mark_consumed(run_id) is True
+
+    deleted = await store.prune_consumed()
+
+    assert deleted == 1
+    assert await store.get("run-1") is None
+    assert (await store.get("run-2")) is not None
+    assert (await store.get("run-3")) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_consumed_removes_row(tmp_path: Path):
+    store = PendingInjectionStore(db_path=tmp_path / "pending.db")
+    await store.enqueue(_make_injection(run_id="run-del"))
+    assert await store.mark_consumed("run-del") is True
+
+    await store.delete_consumed("run-del")
+
+    assert await store.get("run-del") is None

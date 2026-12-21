@@ -141,6 +141,9 @@ async def test_plan_carries_the_original_user_task_to_planner_and_flow(
     assert "alias_style" in planner_prompt
     assert "Never narrow a general syntax" in str(llm.prompts[-1][0]["content"])
     assert "TestAgent_" in str(llm.prompts[-1][0]["content"])
+    assert "Verification/test-only work is NOT a separate step" in str(
+        llm.prompts[-1][0]["content"]
+    )
     flow = await store_sqlite.get_flow("flow-source", _SESSION)
     assert flow is not None
     assert flow["state"]["source_task"] == source

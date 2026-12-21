@@ -179,6 +179,10 @@ async def _do_sweep() -> None:
         reclassify_legacy_timeout,
     )
 
+    failed_dispatched = await _fail_dead_dispatched_steps()
+    if failed_dispatched > 0:
+        logger.warning("Sweeper: failed {} dead DISPATCHED TaskFlow step(s)", failed_dispatched)
+
     orphans = await recover_orphaned_runs()
     if orphans > 0:
         logger.info("Sweeper recovered {} orphaned runs", orphans)
@@ -285,6 +289,140 @@ async def _do_sweep() -> None:
     stale_workspaces = sweep_stale_isolated_workspaces()
     if stale_workspaces > 0:
         logger.info("Sweeper cleaned {} stale isolated workspace(s)", stale_workspaces)
+
+
+async def _fail_dead_dispatched_steps() -> int:
+    """Fail DISPATCHED TaskFlow steps whose child run is dead past the grace window.
+
+    Faster than the 12h liveness sweep: after a crash/OOM the step can stay
+    DISPATCHED forever while its child is already TERMINAL, which keeps
+    ``count_dispatched_steps`` > 0 and leaves completion coalescing stuck.
+    Fail-open: a read/lookup problem on one flow must never stop the sweep.
+    """
+    from config.features import TASKFLOW_INFRA
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.subagent.registry.queries import get_run_by_child_session_key
+    from agent.tools.subagent.registry.helpers import is_live_unended_run
+
+    grace = float(TASKFLOW_INFRA["dispatched_orphan_grace_s"])
+    failed = 0
+    try:
+        flows = await taskflow_store.get_non_terminal_flows()
+    except Exception as exc:  # noqa: BLE001 - fail-open sweep read
+        logger.debug("Sweeper: dead DISPATCHED scan could not read flows: {}", exc)
+        return 0
+    for flow in flows:
+        flow_id = str(flow.get("flow_id") or "")
+        session_id = str(flow.get("session_id") or "")
+        steps = (flow.get("state") or {}).get("steps") or []
+        if not flow_id or not session_id or not isinstance(steps, list):
+            continue
+        for step in steps:
+            if not isinstance(step, dict):
+                continue
+            if str(step.get("status") or "") != "dispatched":
+                continue
+            step_id = str(step.get("step_id") or "")
+            child_key = str(step.get("child_session_key") or "").strip()
+            if not step_id or not child_key:
+                continue
+            child_run = get_run_by_child_session_key(child_key)
+            if child_run is None:
+                continue
+            if is_live_unended_run(child_run):
+                continue
+            ended_at = child_run.execution.ended_at
+            if ended_at is None:
+                continue
+            age = time.monotonic() - float(ended_at)
+            if age < grace:
+                continue
+            if await _fail_step_in_flow(
+                flow_id, step_id, "child_dead_after_grace", session_id=session_id
+            ):
+                failed += 1
+                logger.warning(
+                    "Sweeper: failed dead DISPATCHED step {} in flow {} (child {} dead {}s ago)",
+                    step_id,
+                    flow_id,
+                    child_key,
+                    int(age),
+                )
+    return failed
+
+
+async def _fail_step_in_flow(
+    flow_id: str, step_id: str, reason: str, *, session_id: str | None = None
+) -> bool:
+    """Mark one DISPATCHED step FAILED with *reason*, retrying revision conflicts."""
+    from config.features import TASKFLOW_INFRA
+    from agent.tools.taskflow.config import TERMINAL_STATUSES
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.taskflow.registry.store_sqlite import FlowConflictError, FlowNotFoundError
+
+    if not flow_id or not step_id:
+        return False
+    if not session_id:
+        try:
+            for candidate in await taskflow_store.get_non_terminal_flows():
+                if str(candidate.get("flow_id") or "") == flow_id:
+                    session_id = str(candidate.get("session_id") or "")
+                    break
+        except Exception:  # noqa: BLE001 - fail-open lookup
+            return False
+    if not session_id:
+        return False
+    max_attempts = max(1, int(TASKFLOW_INFRA["persist_max_attempts"]))
+    for _attempt in range(max_attempts):
+        try:
+            flow = await taskflow_store.get_flow(flow_id, session_id)
+        except Exception:  # noqa: BLE001 - fail-open lookup
+            return False
+        if flow is None or str(flow.get("status") or "") in TERMINAL_STATUSES:
+            return False
+        state = dict(flow.get("state") or {})
+        steps = state.get("steps") or []
+        if not isinstance(steps, list):
+            return False
+        updated = False
+        new_steps: list[object] = []
+        for raw_step in steps:
+            if not isinstance(raw_step, dict):
+                new_steps.append(raw_step)
+                continue
+            step = dict(raw_step)
+            if (
+                str(step.get("step_id") or "") == step_id
+                and str(step.get("status") or "") == "dispatched"
+            ):
+                step["status"] = "failed"
+                step["fail_reason"] = reason
+                updated = True
+            new_steps.append(step)
+        if not updated:
+            return False
+        state["steps"] = new_steps
+        try:
+            await taskflow_store.update_flow(
+                flow_id,
+                int(flow.get("expected_revision") or 0),
+                session_id=session_id,
+                state=state,
+            )
+            return True
+        except FlowConflictError:
+            continue
+        except FlowNotFoundError:
+            return False
+        except Exception as exc:  # noqa: BLE001 - one flow must not stop the sweep
+            logger.debug(
+                "Sweeper: could not fail dead DISPATCHED step {} in flow {}: {}",
+                step_id,
+                flow_id,
+                exc,
+            )
+            return False
+    return False
 
 
 async def _pause_deadlocked_taskflows() -> int:
