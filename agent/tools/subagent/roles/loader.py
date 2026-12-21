@@ -6,11 +6,13 @@ Built-in defaults ship INSIDE the package (tracked, distributable):
 An optional per-user override may be placed (untracked) at:
     workspace/subagent_roles/<name>/AGENTS.md
 
-Resolution order: workspace override → package default → None (caller falls
-back to GENERAL defaults).
+Resolution order: workspace override → packaged default. Both runtime modes
+(EXECUTOR / EXPLORE) share the packaged ``executor`` definition; a per-mode
+workspace override may still be placed at
+``workspace/subagent_roles/<mode>/AGENTS.md``.
 
 Parses YAML frontmatter (name, description, model_tier, tools) and the
-markdown body as the role-specific system prompt supplement.
+markdown body as the shared role system prompt supplement.
 Mirrors deepagents' _load_local_subagents() pattern.
 """
 
@@ -26,6 +28,11 @@ from ..types.functional_role import FunctionalRole
 _OVERRIDE_DIR_NAME = "subagent_roles"
 _DEFINITIONS_DIR = Path(__file__).resolve().parent / "definitions"
 _VALID_MODEL_TIERS = frozenset({"main", "auxiliary", "inherit"})
+
+#: EXPLORE shares the single packaged definition with EXECUTOR.
+_DEFINITION_ROLE_ALIASES: dict[FunctionalRole, FunctionalRole] = {
+    FunctionalRole.EXPLORE: FunctionalRole.EXECUTOR,
+}
 
 
 @dataclass(frozen=True)
@@ -58,10 +65,16 @@ def _override_dir_name() -> str:
 
 
 def _role_file_candidates(role: FunctionalRole) -> tuple[Path, ...]:
-    """Override first (untracked, user-editable), then the packaged default."""
-    override = Path(WORKSPACE_DIR) / _override_dir_name() / role.value / "AGENTS.md"
-    default = _DEFINITIONS_DIR / role.value / "AGENTS.md"
-    return (override, default)
+    """Override first (untracked, user-editable), then the packaged definition."""
+    base = _DEFINITION_ROLE_ALIASES.get(role, role)
+    paths: list[Path] = []
+    for candidate_role in dict.fromkeys((role, base)):
+        override = Path(WORKSPACE_DIR) / _override_dir_name() / candidate_role.value / "AGENTS.md"
+        paths.append(override)
+    default = _DEFINITIONS_DIR / base.value / "AGENTS.md"
+    if default not in paths:
+        paths.append(default)
+    return tuple(paths)
 
 
 def _parse_role_file(role: FunctionalRole, text: str) -> RoleDefinition:
@@ -104,7 +117,7 @@ def load_role_definition(role: FunctionalRole) -> RoleDefinition | None:
     """Load a single role definition, preferring a workspace override over the default.
 
     Returns ``None`` when no definition exists or the definition cannot be
-    parsed — callers fall back to GENERAL defaults (fail-open).
+    parsed — callers fall back to the shared EXECUTOR defaults (fail-open).
     """
     for path in _role_file_candidates(role):
         if not path.is_file():

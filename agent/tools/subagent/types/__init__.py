@@ -14,11 +14,10 @@ from .lifecycle import LifecycleEndedReason, LifecycleEndedOutcome
 from .delivery import DeliveryContext
 from .capability import SubagentSessionRole, ControlScope
 from .functional_role import (
-    CODE_INTEL_ROLES,
-    CODE_INTEL_WRITE_ROLES,
-    PTC_ROLES,
+    ROLE_MIGRATION,
     SPAWN_ALLOWED_CHILD_ROLES,
     FunctionalRole,
+    migrate_role_name,
 )
 
 __all__ = [
@@ -36,8 +35,7 @@ __all__ = [
     "SubagentSessionRole",
     "ControlScope",
     "FunctionalRole",
-    "CODE_INTEL_ROLES",
-    "CODE_INTEL_WRITE_ROLES",
-    "PTC_ROLES",
+    "ROLE_MIGRATION",
     "SPAWN_ALLOWED_CHILD_ROLES",
+    "migrate_role_name",
 ]

@@ -84,7 +84,7 @@ def test_the_system_prompt_asks_for_one_json_result():
     prompt = build_subagent_system_prompt(
         role=SubagentSessionRole.LEAF,
         task="t",
-        functional_role=FunctionalRole.GENERAL,
+        functional_role=FunctionalRole.EXECUTOR,
         role_description="",
         role_prompt_body="",
         requester_label="r",

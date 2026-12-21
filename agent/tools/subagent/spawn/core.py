@@ -357,6 +357,10 @@ def _assemble_child_prompts(
         depth=child_depth,
         max_depth=max_depth,
     )
+    # The runtime mode rides in the task HumanMessage (prefix + metadata) so
+    # EXECUTOR/EXPLORE share the byte-identical system prompt/tools prefix.
+    mode_tag = f"[Mode: {functional_role.value.upper()}]"
+    user_message = f"{mode_tag}\n{user_message}"
     # The per-step JSON schema rides with the task in the HumanMessage rather
     # than the system prompt: chained steps on one reused child session can have
     # different output_schema values, and mutating the system prompt per step
@@ -484,10 +488,11 @@ def _expert_available_skills(
     from skills.loader import get_skills_text
 
     try:
+        # Shared system prompt across modes: do not vary skill visibility by mode.
         return get_skills_text(
             selected_skill_names=list(skills_whitelist) if skills_whitelist else None,
             caller_scope="subagent",
-            caller_role=functional_role.value,
+            caller_role=None,
             expert_id=expert_id,
         )
     except Exception as exc:
@@ -740,12 +745,9 @@ async def _spawn_subagent(request: SpawnRequest) -> SpawnResult:
         return refusal
 
     # --- Phase 4.5: Functional role resolution ---
-    # GENERAL is the identity role: it loads no definition, so a spawn without a
-    # functional-role hint keeps the pre-migration LLM/tool/prompt behavior.
+    # Both runtime modes share the single dual-mode role definition.
     functional_role = _resolve_functional_role(functional_role_hint, agent_id)
-    role_def: RoleDefinition | None = (
-        load_role_definition(functional_role) if functional_role != FunctionalRole.GENERAL else None
-    )
+    role_def: RoleDefinition | None = load_role_definition(functional_role)
     expert_available_skills = _expert_available_skills(expert_id, functional_role, skills_whitelist)
 
     # --- Phase 4.6: capability containment (role allow-list) ---

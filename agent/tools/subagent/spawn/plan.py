@@ -148,7 +148,10 @@ def resolve_role_model_profile(
         if not isinstance(models, dict):
             return None
         role_value = getattr(functional_role, "value", str(functional_role))
+        # Both runtime modes share one subagent model selection.
         profile = models.get(role_value)
+        if profile is None:
+            profile = models.get("executor")
         if (
             isinstance(profile, dict)
             and isinstance(profile.get("model"), str)

@@ -29,7 +29,7 @@ vi.mock('@/composables/subagent-sync', () => ({
 // module — deterministic text keeps the row assertions about STRUCTURE.
 vi.mock('@/composables/useSubagentTasks', () => ({
   useSubagentTasks: () => ({
-    roleLabel: (run: { depth?: number }) => (run.depth === 1 ? 'researcher' : 'root'),
+    roleLabel: (run: { depth?: number }) => (run.depth === 1 ? 'executor' : 'root'),
     runLabel: (run: { label?: string; task_name?: string; task?: string; run_id: string }) =>
       run.label || run.task_name || (run.task ?? '').split('\n')[0] || run.run_id,
     statusLabel: (run: { execution?: { status?: string; outcome?: { status?: string } | null } }) =>

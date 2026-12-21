@@ -78,14 +78,14 @@ def _set_models(mapping: dict) -> None:
 
 
 def test_an_unset_config_means_follow_the_tier():
-    assert resolve_role_model_profile(SESSION, FunctionalRole.RESEARCHER) is None
-    assert resolve_role_model_profile(None, FunctionalRole.RESEARCHER) is None
+    assert resolve_role_model_profile(SESSION, FunctionalRole.EXPLORE) is None
+    assert resolve_role_model_profile(None, FunctionalRole.EXPLORE) is None
 
 
 def test_a_configured_role_returns_its_profile():
     _set_models(
         {
-            "researcher": {
+            "executor": {
                 "model": "glm-4.6",
                 "provider": "zhipu",
                 "api_key": "k",
@@ -94,31 +94,36 @@ def test_a_configured_role_returns_its_profile():
         }
     )
 
-    assert resolve_role_model_profile(SESSION, FunctionalRole.RESEARCHER) == {
+    assert resolve_role_model_profile(SESSION, FunctionalRole.EXPLORE) == {
         "model": "glm-4.6",
         "provider": "zhipu",
         "api_key": "k",
         "max_output_tokens": "16384",
     }
-    # A role without an entry follows its tier, even when a sibling is configured.
-    assert resolve_role_model_profile(SESSION, FunctionalRole.EXECUTOR) is None
+    # Both modes share the single executor model entry.
+    assert resolve_role_model_profile(SESSION, FunctionalRole.EXECUTOR) == {
+        "model": "glm-4.6",
+        "provider": "zhipu",
+        "api_key": "k",
+        "max_output_tokens": "16384",
+    }
 
 
 def test_a_profile_without_a_model_name_is_ignored():
     _set_models({"executor": {"provider": "zhipu"}})
 
-    assert resolve_role_model_profile(SESSION, FunctionalRole.EXECUTOR) is None
+    assert resolve_role_model_profile(SESSION, FunctionalRole.EXPLORE) is None
 
 
 def test_the_profile_is_found_through_a_prefixed_session_key():
     state_register_mem.set_state(
         "smoke-session",
         StateKey.AGENT_CONFIG,
-        {"subagent_models": {"librarian": {"model": "m"}}},
+        {"subagent_models": {"executor": {"model": "m"}}},
     )
     try:
         assert resolve_role_model_profile(
-            "agent:main:session:smoke-session", FunctionalRole.LIBRARIAN
+            "agent:main:session:smoke-session", FunctionalRole.EXPLORE
         ) == {"model": "m"}
     finally:
         state_register_mem.clear_session("smoke-session")
@@ -133,7 +138,7 @@ def test_a_broken_register_read_is_fail_open(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setattr(runtime, "state_register_mem", _Boom())
 
-    assert resolve_role_model_profile(SESSION, FunctionalRole.RESEARCHER) is None
+    assert resolve_role_model_profile(SESSION, FunctionalRole.EXPLORE) is None
 
 
 # ----------------------------------------------------------------------
@@ -159,7 +164,7 @@ def test_a_role_profile_builds_the_child_llm_from_the_descriptor(
             tool_allow=None,
             tool_deny=[],
             role=SubagentSessionRole.LEAF,
-            functional_role=FunctionalRole.RESEARCHER,
+            functional_role=FunctionalRole.EXPLORE,
             model_profile={"model": "glm-4.6", "provider": "zhipu", "api_key": "k"},
         )
     )
@@ -194,7 +199,7 @@ def test_a_role_profile_passes_its_own_output_cap_to_the_builder(
             tool_allow=None,
             tool_deny=[],
             role=SubagentSessionRole.LEAF,
-            functional_role=FunctionalRole.RESEARCHER,
+            functional_role=FunctionalRole.EXPLORE,
             model_profile={"model": "glm-4.6", "provider": "zhipu", "max_output_tokens": "16384"},
         )
     )
@@ -237,7 +242,7 @@ def test_without_a_profile_the_role_tier_still_decides(
             tool_allow=None,
             tool_deny=[],
             role=SubagentSessionRole.LEAF,
-            functional_role=FunctionalRole.RESEARCHER,
+            functional_role=FunctionalRole.EXPLORE,
             model_tier="auxiliary",
         )
     )
@@ -260,7 +265,7 @@ def test_a_profile_that_fails_to_build_falls_back_to_the_tier(
             tool_allow=None,
             tool_deny=[],
             role=SubagentSessionRole.LEAF,
-            functional_role=FunctionalRole.RESEARCHER,
+            functional_role=FunctionalRole.EXPLORE,
             model_tier="auxiliary",
             model_profile={"model": "broken", "provider": "nope"},
         )

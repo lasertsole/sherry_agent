@@ -243,7 +243,7 @@ class TestNormalizeSkillRoles:
         assert normalize_skill_roles(None) is None
 
     def test_valid_list_normalized(self):
-        assert normalize_skill_roles(["Executor", " researcher "]) == ["executor", "researcher"]
+        assert normalize_skill_roles(["Executor", " explore "]) == ["executor", "explore"]
 
     def test_scalar_string_accepted(self):
         assert normalize_skill_roles("executor") == ["executor"]
@@ -263,7 +263,7 @@ class TestNormalizeSkillRoles:
         assert normalize_skill_roles({"roles": ["executor"]}) is None
 
     def test_valid_roles_constant(self):
-        assert VALID_SKILL_ROLES == frozenset({"general", "researcher", "executor", "librarian"})
+        assert VALID_SKILL_ROLES == frozenset({"executor", "explore"})
 
 
 class TestSkillVisibleToRoles:
@@ -271,14 +271,14 @@ class TestSkillVisibleToRoles:
 
     def test_absent_roles_visible_to_every_role(self):
         skill = {"scope": "all"}
-        for role in ("general", "researcher", "executor", "librarian"):
+        for role in ("executor", "explore"):
             assert skill_visible_to(skill, "subagent", role) is True
 
     def test_present_roles_allow_listed_role(self):
         assert skill_visible_to({"roles": ["executor"]}, "subagent", "executor") is True
 
     def test_present_roles_hide_unlisted_role(self):
-        assert skill_visible_to({"roles": ["executor"]}, "subagent", "researcher") is False
+        assert skill_visible_to({"roles": ["executor"]}, "subagent", "explore") is False
 
     def test_no_caller_role_skips_the_check(self):
         # main agent / identity GENERAL role

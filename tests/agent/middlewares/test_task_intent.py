@@ -503,7 +503,7 @@ class TestMultimodalContentShape:
         prompt = ti._TASK_STEERING_PROMPT
 
         assert "sessions_spawn" in prompt
-        assert "functional_role='researcher'" in prompt
+        assert "functional_role='explore'" in prompt
         assert "task tool" not in prompt
         assert "do NOT write code" not in prompt
         assert "ORCHESTRATOR" not in prompt

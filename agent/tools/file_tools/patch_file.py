@@ -160,6 +160,7 @@ class PatchFileTool(BaseTool):
         # every block it accumulated from the stale pre-edit probing so the
         # agent can verify the new candidate instead of being locked out.
         "clears_guardrail_blocks": True,
+        "subagent_roles": ["executor"],
     }
 
     # ── shared core ────────────────────────────────────────────────────────

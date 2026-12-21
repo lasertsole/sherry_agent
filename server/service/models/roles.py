@@ -30,9 +30,7 @@ __all__ = ["read_model_roles"]
 #: auxiliary family by design (there is no CJ_LLM_* family).
 _ROLE_ROWS: tuple[tuple[str, str, str], ...] = (
     ("completion_judge", "AUXILIARY_LLM", "auxiliary"),
-    ("executor", "EXECUTOR_LLM", "role"),
-    ("researcher", "RESEARCHER_LLM", "role"),
-    ("librarian", "LIBRARIAN_LLM", "role"),
+    ("executor", "SUBAGENT_LLM", "role"),
 )
 
 

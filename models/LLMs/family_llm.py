@@ -1,9 +1,9 @@
 """Factories for the optionally-independent internal LLM families.
 
 ``TASKFLOW_LLM_*`` (TaskFlow decision calls), ``COMPRESSION_LLM_*`` (the
-summarization middleware's own model) and the per-role subagent families
-(``EXECUTOR_LLM_*`` / ``RESEARCHER_LLM_*`` /
-``LIBRARIAN_LLM_*``) follow the same three-way rule:
+summarization middleware's own model) and the unified subagent family
+(``SUBAGENT_LLM_*``; legacy per-role names map onto it) follow the same
+three-way rule:
 
 1. ``<PREFIX>_MODEL_LOCAL=true`` → the fallback family's local branch. Decision
    A of the plan: local mode REUSES an already-downloaded GGUF, so enabling a
@@ -25,7 +25,6 @@ reporting.
 
 from __future__ import annotations
 
-import os
 from typing import Any, Literal
 
 from loguru import logger
@@ -38,7 +37,7 @@ from models.LLMs.provider_max_output import (
 )
 from models.LLMs.provider_repetition_penalty import family_repetition_penalty_kwargs
 from models.LLMs.reasoning_normalizer import NormalizingChatModel
-from models.env_builder import ModelEnvBuilder, read_env
+from models.env_builder import read_env
 
 __all__ = ["build_family_llm", "family_configured"]
 
@@ -65,11 +64,29 @@ def _build_fallback(fallback: FallbackFamily, temperature: float | None) -> Any:
     return models.build_auxiliary_llm(temperature=temperature)
 
 
+#: Legacy env prefixes read as fallbacks when the unified family is unset.
+_LEGACY_ENV_PREFIXES: dict[str, tuple[str, ...]] = {
+    "SUBAGENT_LLM": ("EXECUTOR_LLM", "RESEARCHER_LLM", "LIBRARIAN_LLM", "EXPLORE_LLM"),
+}
+
+
+def _family_env(prefix: str, suffix: str) -> str | None:
+    """Read ``<PREFIX>_<SUFFIX>`` with legacy-prefix fallback (non-empty only)."""
+    value = read_env(f"{prefix}_{suffix}")
+    if value:
+        return value
+    for legacy in _LEGACY_ENV_PREFIXES.get(prefix, ()):
+        legacy_value = read_env(f"{legacy}_{suffix}")
+        if legacy_value:
+            return legacy_value
+    return None
+
+
 def _family_is_configured(prefix: str) -> tuple[bool, bool]:
     """``(remote_configured, local)`` for one family prefix."""
-    provider = read_env(f"{prefix}_PROVIDER")
-    api_base = read_env(f"{prefix}_API_BASE")
-    is_local = os.getenv(f"{prefix}_MODEL_LOCAL", "").strip().lower() == "true"
+    provider = _family_env(prefix, "PROVIDER")
+    api_base = _family_env(prefix, "API_BASE")
+    is_local = (_family_env(prefix, "MODEL_LOCAL") or "").strip().lower() == "true"
     return bool(provider or api_base), is_local
 
 
@@ -109,41 +126,35 @@ def build_family_llm(
 
     from models.LLMs.reasoning_openai import build_reasoning_aware_chat_model
 
-    raw_max = os.getenv(f"{prefix}_MAX_TOKEN", "").strip()
+    raw_max = (_family_env(prefix, "MAX_TOKEN") or "").strip()
     max_tokens = int(raw_max) if raw_max else LLM_CLIENT_DEFAULTS["aux_remote_max_tokens"]
-
+    provider = _family_env(prefix, "PROVIDER")
+    api_name = _family_env(prefix, "API_NAME")
+    api_key = _family_env(prefix, "API_KEY")
+    api_base = _family_env(prefix, "API_BASE")
+    raw_output = (_family_env(prefix, "MAX_OUTPUT_TOKEN") or "").strip()
     try:
-        model_config: dict[str, Any] = ModelEnvBuilder(
-            {
-                "model_provider": f"{prefix}_PROVIDER",
-                "model": f"{prefix}_API_NAME",
-                "api_key": f"{prefix}_API_KEY",
-                "base_url": f"{prefix}_API_BASE",
-            }
-        ).build(
-            {
-                "temperature": temperature if temperature is not None else 0,
-                "max_retries": LLM_CLIENT_DEFAULTS["aux_max_retries"],
-                "timeout": LLM_CLIENT_DEFAULTS["aux_timeout"],
-                "profile": {"max_input_tokens": max_tokens},
-                **resolve_max_output_kwargs(
-                    os.getenv(f"{prefix}_PROVIDER"),
-                    os.getenv(f"{prefix}_API_NAME"),
-                    configured_max_output(f"{prefix}_MAX_OUTPUT_TOKEN"),
-                ),
-                **family_repetition_penalty_kwargs(
-                    prefix,
-                    os.getenv(f"{prefix}_PROVIDER"),
-                    os.getenv(f"{prefix}_API_NAME"),
-                ),
-            }
-        )
+        max_output = int(raw_output) if raw_output else None
+    except ValueError:
+        max_output = configured_max_output(f"{prefix}_MAX_OUTPUT_TOKEN")
+    try:
+        model_config: dict[str, Any] = {
+            "model_provider": provider,
+            "model": api_name,
+            "api_key": api_key,
+            "base_url": api_base,
+            "temperature": temperature if temperature is not None else 0,
+            "max_retries": LLM_CLIENT_DEFAULTS["aux_max_retries"],
+            "timeout": LLM_CLIENT_DEFAULTS["aux_timeout"],
+            "profile": {"max_input_tokens": max_tokens},
+            **resolve_max_output_kwargs(provider, api_name, max_output),
+            **family_repetition_penalty_kwargs(prefix, provider, api_name),
+        }
+        model_config = {k: v for k, v in model_config.items() if v is not None and v != ""}
         from models.LLMs.anthropic_cache import maybe_wrap_anthropic_cache
 
-        inner = build_reasoning_aware_chat_model(
-            model_config, provider=os.getenv(f"{prefix}_PROVIDER")
-        )
-        inner = maybe_wrap_anthropic_cache(inner, os.getenv(f"{prefix}_PROVIDER"))
+        inner = build_reasoning_aware_chat_model(model_config, provider=provider)
+        inner = maybe_wrap_anthropic_cache(inner, provider)
         return NormalizingChatModel(inner=inner)
     except Exception as exc:  # noqa: BLE001 - build-time fail-open (plan §3.5)
         logger.warning(

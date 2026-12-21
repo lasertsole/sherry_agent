@@ -128,6 +128,19 @@ def _clear_step_output_schema(child_session_key: str) -> None:
         logger.debug("Failed to clear step output_schema", exc_info=True)
 
 
+def _stamp_functional_role(run: SubagentRunRecord) -> None:
+    """Publish the current run's runtime mode for SubagentToolRoleGate."""
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        value = run.functional_role.value
+        state_register_mem.set_state(run.child_session_key, StateKey.FUNCTIONAL_ROLE, value)
+        if run.flow_id:
+            state_register_db.set_state(run.child_session_key, StateKey.FUNCTIONAL_ROLE, value)
+    except Exception:  # noqa: BLE001 - mode stamping is advisory for the gate
+        logger.debug("Failed to stamp functional role", exc_info=True)
+
+
 def _run_iteration_cap_for(run: SubagentRunRecord) -> int:
     """Per-run model-call cap for a TaskFlow step child (0 = unlimited)."""
     if not run.flow_id:
@@ -1047,6 +1060,7 @@ async def _execute_subagent_scoped(
     seams = seams or default_seams()
     effective_deny = _effective_child_deny(run)
     _store_step_output_schema(run.child_session_key, output_schema)
+    _stamp_functional_role(run)
     _initialize_run_iteration_budget(run)
 
     # Optimistic default — overridden by the appropriate exception handler below
@@ -1136,7 +1150,11 @@ async def _execute_subagent_scoped(
             messages = [
                 HumanMessage(
                     content=user_message,
-                    metadata={"origin": "user", "subagent_task": True},
+                    metadata={
+                        "origin": "user",
+                        "subagent_task": True,
+                        "run_mode": run.functional_role.value,
+                    },
                 )
             ]
 

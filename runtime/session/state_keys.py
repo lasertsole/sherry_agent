@@ -22,6 +22,8 @@ class StateKey(StrEnum):
     # Cap 0/absent = unlimited (main sessions and non-TaskFlow children).
     RUN_ITER_USED = "run_iteration_used"
     RUN_ITER_CAP = "run_iteration_cap"
+    #: Current subagent runtime mode (EXECUTOR / EXPLORE) for the role gate.
+    FUNCTIONAL_ROLE = "functional_role"
 
     # Session-level token budget (client UI → /sessions/budget). The cap is
     # optional (absent/0 = unlimited); USED/COST accumulate across turns and

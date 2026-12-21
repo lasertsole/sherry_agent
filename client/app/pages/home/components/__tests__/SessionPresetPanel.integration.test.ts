@@ -66,7 +66,7 @@ function makeAgentStore(config: Record<string, unknown> = {}, pending = false) {
     saved,
     store: reactive({
       catalog: {
-        subagent_roles: [{ role: 'researcher', model_tier: 'auxiliary', description: 'r' }],
+        subagent_roles: [{ role: 'executor', model_tier: 'auxiliary', description: 'r' }],
         skills: [
           { name: 'image_to_text', builtin: true, description: 'Media in.', required: true },
           { name: 'alpha', builtin: true, description: 'Shipped skill.' },
@@ -74,7 +74,7 @@ function makeAgentStore(config: Record<string, unknown> = {}, pending = false) {
         ]
       },
       catalogLoaded: true,
-      subagentRoles: [{ role: 'researcher', model_tier: 'auxiliary', description: 'r' }],
+      subagentRoles: [{ role: 'executor', model_tier: 'auxiliary', description: 'r' }],
       skills: {
         builtin: [
           { name: 'image_to_text', builtin: true, description: 'Media in.', required: true },
@@ -278,7 +278,7 @@ describe('SessionPresetButton', () => {
     // Subagent keeps the editable role pickers.
     await panel.get('[data-test="session-preset-models-scope-subagent"]').trigger('click');
     await flushPromises();
-    expect(panel.find('[data-test="session-preset-role-model-researcher"]').exists()).toBe(true);
+    expect(panel.find('[data-test="session-preset-role-model-executor"]').exists()).toBe(true);
   });
 
   it('switches the session main model from the 主代理 picker, through the same store', async () => {
@@ -330,7 +330,7 @@ describe('SessionPresetButton', () => {
     // The Agent models tab leads with Main agent; the role pickers sit under Subagent.
     await wrapper.get('[data-test="session-preset-models-scope-subagent"]').trigger('click');
     await flushPromises();
-    const picker = wrapper.get('[data-test="session-preset-role-model-researcher"]');
+    const picker = wrapper.get('[data-test="session-preset-role-model-executor"]');
     await picker.setValue('p1');
     await flushPromises();
 
@@ -338,7 +338,7 @@ describe('SessionPresetButton', () => {
     const [sid, payload] = store.save.mock.calls[0] as [string, Record<string, unknown>];
     expect(sid).toBe('sid-1');
     expect(payload.subagent_models).toEqual({
-      researcher: {
+      executor: {
         id: 'p1',
         label: '测试档案',
         provider: 'zhipu',
@@ -353,7 +353,7 @@ describe('SessionPresetButton', () => {
     db.readCachedSessionPreset.mockResolvedValue({ session_id: 'sid-1', preset_id: 'sherry', preset_name: '橘雪莉' });
     agentStoreState.current = makeAgentStore({
       subagent_models: {
-        researcher: {
+        executor: {
           id: 'p1',
           label: '测试档案',
           provider: 'zhipu',
@@ -369,14 +369,14 @@ describe('SessionPresetButton', () => {
     await wrapper.get('[data-test="session-preset-models-scope-subagent"]').trigger('click');
     await flushPromises();
 
-    const input = wrapper.get('[data-test="session-preset-role-max-output-researcher"]');
+    const input = wrapper.get('[data-test="session-preset-role-max-output-executor"]');
     (input.element as HTMLInputElement).value = '16384';
     await input.trigger('change');
     await flushPromises();
 
     const [, payload] = store.save.mock.calls[0] as [string, Record<string, unknown>];
     expect(payload.subagent_models).toEqual({
-      researcher: {
+      executor: {
         id: 'p1',
         label: '测试档案',
         provider: 'zhipu',

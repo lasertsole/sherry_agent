@@ -363,7 +363,7 @@ ever fails), and the output is capped at
 eviction layer is the second net for whatever still arrives oversized. The tool
 is in the `web` catalogue group with `idempotent: False`; it is not
 `main_only`, but a specialized child receives it only through the merged `web`
-name on the `researcher` / `librarian` allow-lists. Tests:
+name on the `explore` allow-list. Tests:
 `tests/agent/tools/test_web_fetch.py` (handler) and
 `tests/agent/tools/test_web_tools.py` (merged surface).
 
@@ -506,18 +506,17 @@ Louvain on demand with a connected-components fallback when networkx is absent).
 The tool name is `path`; the tool set is `scope=code_intel` and never joins
 `_MAIN_TOOLS_BUILDERS` (C5).
 
-`CODE_INTEL_ROLES` (`agent/tools/subagent/types/functional_role.py`) is the
-single source of the tool face and its prompt section: **researcher, librarian,
-executor and general** get the tree-sitter suite plus the nine LSP tools
-(`lsp_hover` is the addition); the main agent does not. The four share ONE injected set — the role
-branch is prompt-only: `CODE_INTEL_WRITE_ROLES` (executor/general) may pass
-`dry_run=false` / `write=true` to apply a rename or formatting edit, while the
-read-only roles are told to stay in preview mode (the tool defaults remain
-preview). A write role does lightweight lookups directly and still spawns a
-researcher for a heavy investigation; the single-hop spawn allow-list is
-unchanged because code-intel is local analysis and never spawns a child. The LSP
-manager's shared pool is `lsp_max_concurrent_servers = 3` to absorb the extra
-roles; `lsp_idle_shutdown_s` stays 300.
+Both functional modes (`executor`, `explore`) receive the same full injected
+tool face: the tree-sitter suite plus the nine LSP tools (`lsp_hover` is the
+addition); the main agent does not. The runtime `SubagentToolRoleGate`
+distinguishes the modes: write tools (`write_file`, `patch_file`,
+`python_repl`, PTC) and mutating `lsp_rename(dry_run=False)` /
+`lsp_format(write=True)` carry `metadata["subagent_roles"]=["executor"]` and
+are refused in EXPLORE mode with the current mode named in the error. Read-only
+tools declare both modes (or no restriction). A heavy investigation still
+belongs in an `explore` child; the single-hop spawn allow-list is unchanged
+because code-intel is local analysis and never spawns a child. The LSP manager's
+shared pool is `lsp_max_concurrent_servers = 3`; `lsp_idle_shutdown_s` stays 300.
 
 **Edit-time consistency and auto-diagnostics (2026-11-12)** — `LSPClient`
 `sync_document` sends `didOpen` / `didChange` (FULL text) + `didSave`;
@@ -648,24 +647,23 @@ target `SKILL.md` directly.
   but resolves outside the tree is ignored (an unresolvable path fails closed),
   while a symlink resolving back inside — or a symlinked root itself — stays
   allowed.
-- `roles` is ORTHOGONAL: a list of functional-role names (general / researcher /
-  executor / librarian). Absent = every role (the backward-compatible
-  default); present = only the listed roles may see the skill.
+- `roles` is ORTHOGONAL: a list of functional-role names (`executor` /
+  `explore`; legacy general/researcher/librarian are normalized). Absent =
+  every role (the backward-compatible default); present = only the listed
+  roles may see the skill.
   `skill_manage._validate_frontmatter` refuses a non-list value or an unknown
   role name; the loader's all-invalid fallback reads as absent (fail-open
   visibility — the write path is the strict gate).
 - The role reaches the tools through the spawn tool policy:
   `apply_tool_policy(..., caller_role=...)` stamps `metadata["caller_role"]`
-  next to `caller_scope`; `_assemble_child_tools` passes the specialized
-  functional role and `None` for the identity GENERAL role (the default
-  delegation path keeps the pre-role full view). `skill_list` / `skill_view`
+  next to `caller_scope`; `_assemble_child_tools` passes the child's resolved
+  mode (`executor` / `explore`). `skill_list` / `skill_view`
   pass the stamp to `skill_visible_to(skill, caller_scope, caller_role)`;
   `skill_view`'s not-found hints and the delegate `load_skills` validation use
   the same filter. `agent.tools.pub_base.skill_utils.skill_visible_to` and the
   loader's duplicated `_skill_visible_to` are kept in lockstep.
 - Builtins tagged today: `multimodal_rag` and `llm_wiki`
-  (`[general, researcher, librarian]` — every role except the executor),
-  `bugfix-contract` (`[executor]`). The multimedia chain
+  (`[explore]` — the read-only mode), `bugfix-contract` (`[executor]`). The multimedia chain
   and `code_wiki` stay untagged (all-visible) on purpose. The skill-review
   prompt tells new skills to declare `roles` when the procedure is role-specific.
 - `scope` is assigned DELIBERATELY by that same review prompt: omitted by

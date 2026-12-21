@@ -44,19 +44,18 @@ def _agent_catalog() -> dict:
     from agent.tools.subagent.types.functional_role import FunctionalRole
     from skills.loader import skills_catalog
 
-    roles: list[dict] = []
     definitions = load_all_role_definitions()  # {FunctionalRole: RoleDefinition}
-    for role in FunctionalRole:
-        definition = definitions.get(role)
-        roles.append(
-            {
-                "role": role.value,
-                # None = the role has no definition file (general): the child
-                # LLM follows the depth rule instead of a tier.
-                "model_tier": definition.model_tier if definition else None,
-                "description": definition.description if definition else "",
-            }
-        )
+    # Both runtime modes share one model choice, so the preset panel renders
+    # a single subagent entry.
+    role = FunctionalRole.EXECUTOR
+    definition = definitions.get(role)
+    roles = [
+        {
+            "role": role.value,
+            "model_tier": definition.model_tier if definition else None,
+            "description": definition.description if definition else "",
+        }
+    ]
     return {
         "subagent_roles": roles,
         "skills": skills_catalog(),

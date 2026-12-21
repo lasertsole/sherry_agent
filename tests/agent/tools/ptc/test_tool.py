@@ -49,6 +49,7 @@ def test_identity_metadata_and_scope() -> None:
         "concurrent_safe": False,
         "compactable": True,
         "prune_summary": "code output",
+        "subagent_roles": ["executor"],
     }
 
 

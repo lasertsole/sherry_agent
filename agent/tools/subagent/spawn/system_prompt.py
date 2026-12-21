@@ -4,13 +4,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..types.capability import SubagentSessionRole
-from ..types.functional_role import (
-    CODE_INTEL_ROLES,
-    CODE_INTEL_WRITE_ROLES,
-    PTC_ROLES,
-    SPAWN_ALLOWED_CHILD_ROLES,
-    FunctionalRole,
-)
+from ..types.functional_role import FunctionalRole
 from ..types.registry import SubagentRunRecord
 
 __all__ = [
@@ -37,7 +31,7 @@ class SubagentPromptContext:
     #: Compression preserves the task message via its ``subagent_task``
     #: metadata (see middlewares/summarization/compression.py).
     task: str
-    functional_role: FunctionalRole = FunctionalRole.GENERAL
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR
     role_description: str = ""
     role_prompt_body: str = ""
     requester_label: str = "parent agent"
@@ -106,7 +100,6 @@ def _render_todolist_guidance(has_todo_tool: bool) -> str:
 def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str:
     """Generate a structured system prompt for a sub-agent from one context."""
     role = ctx.role
-    functional_role = ctx.functional_role
     role_description = ctx.role_description
     role_prompt_body = ctx.role_prompt_body
     depth = ctx.depth
@@ -122,43 +115,21 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     sections = []
     dynamic_sections: list[str] = []
 
-    has_functional_role = (
-        functional_role != FunctionalRole.GENERAL
-        or bool(role_description)
-        or bool(role_prompt_body)
-    )
-
-    # Section 1: Role
+    # Section 1: Role — byte-identical across EXECUTOR/EXPLORE modes: the mode
+    # rides in each task HumanMessage ([Mode: ...] + metadata.run_mode), never
+    # in the system prompt.
     if role == SubagentSessionRole.LEAF:
-        if has_functional_role:
-            role_desc = (
-                f"You are a LEAF worker subagent with the {functional_role.value.upper()} specialization.\n"
-                f"You CANNOT spawn further subagents.\n"
-            )
-            if role_description:
-                role_desc += f"{role_description}\n"
-            role_desc += "Execute your assigned task directly and report your results."
-        else:
-            role_desc = (
-                "You are a LEAF worker subagent. You CANNOT spawn further subagents.\n"
-                "Execute your assigned task directly and report your results."
-            )
+        role_desc = "You are a LEAF worker subagent.\nYou CANNOT spawn further subagents.\n"
     elif role == SubagentSessionRole.ORCHESTRATOR:
-        if has_functional_role:
-            role_desc = (
-                f"You are an ORCHESTRATOR subagent with the {functional_role.value.upper()} specialization.\n"
-                f"You MAY spawn further subagents using the `sessions_spawn` tool.\n"
-            )
-            if role_description:
-                role_desc += f"{role_description}\n"
-            role_desc += "Keep your children's tasks brief and focused."
-        else:
-            role_desc = (
-                "You are an ORCHESTRATOR subagent. You MAY spawn further subagents using the `sessions_spawn` tool.\n"
-                "Keep your children's tasks brief and focused."
-            )
+        role_desc = (
+            "You are an ORCHESTRATOR subagent. You MAY spawn further subagents using the `sessions_spawn` tool.\n"
+            "Keep your children's tasks brief and focused.\n"
+        )
     else:
-        role_desc = "You are a subagent executing a delegated task."
+        role_desc = "You are a subagent executing a delegated task.\n"
+    if role_description:
+        role_desc += f"{role_description}\n"
+    role_desc += "Execute your assigned task directly and report your results."
 
     sections.append(f"## Your Role\n{role_desc}")
 
@@ -270,23 +241,11 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     # a non-leaf gets both this guidance and the spawn/management tools; a leaf
     # gets neither (the tool policy strips the whole control set).
     if can_spawn:
-        allowed = SPAWN_ALLOWED_CHILD_ROLES.get(functional_role, frozenset({functional_role}))
-        if functional_role == FunctionalRole.GENERAL:
-            allowed_text = "any functional role (general is unrestricted)"
-        else:
-            allowed_text = " / ".join(
-                role.value for role in sorted(allowed, key=lambda item: item.value)
-            )
-        read_only_note = ""
-        if functional_role in CODE_INTEL_ROLES and functional_role not in CODE_INTEL_WRITE_ROLES:
-            read_only_note = (
-                "\n- Your children are read-only research workers; you still do not edit files."
-            )
         spawn_guidance = (
             "## Sub-Agent Spawning\n"
             "You may spawn child subagents via `sessions_spawn`.\n"
             "Guidelines:\n"
-            f"- Allowed child roles: {allowed_text}.{read_only_note}\n"
+            "- Allowed child modes: in EXECUTOR mode you may spawn executor / explore; in EXPLORE mode you may spawn explore only.\n"
             "- Keep child tasks small and focused.\n"
             "- After spawning, use `sessions_yield` to signal you are waiting — do NOT poll.\n"
             "- You will be automatically resumed when children complete.\n"
@@ -299,87 +258,60 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
         )
         sections.append(spawn_guidance)
 
-    # Section 5.5: Code Intelligence (CODE_INTEL_ROLES — matches the tool
-    # injection in spawn/core.py; other roles receive neither the tools nor this
-    # guidance). The tool LIST is shared; the rename/format guidance branches:
-    # read-only roles stay in preview mode, write roles may apply.
-    if functional_role in CODE_INTEL_ROLES:
-        can_write = functional_role in CODE_INTEL_WRITE_ROLES
-        intro = (
-            "## Code Intelligence Tools\n"
-            "You have code retrieval tools for fast repo navigation and impact analysis "
-            "BEFORE editing:\n"
-            if can_write
-            else "## Code Intelligence Tools\n"
-            "You have code retrieval tools for fast repo navigation:\n"
-        )
-        rename_line = (
-            "- `lsp_rename` — workspace rename; PREVIEWS by default (dry_run=true). "
-            "You MAY pass dry_run=false to apply a cross-file symbol rename when it is "
-            "the right edit — it is semantically safer than a manual patch.\n"
-            if can_write
-            else "- `lsp_rename` — workspace rename; PREVIEWS by default (dry_run=true). "
-            "Never pass dry_run=false: your role is read-only.\n"
-        )
-        format_line = (
-            "- `lsp_format` — formatting edits; PREVIEWS by default (write=false). You "
-            "MAY pass write=true to apply formatting after an edit.\n"
-            if can_write
-            else "- `lsp_format` — formatting edits; PREVIEWS by default (write=false), "
-            "reports supported=false rather than faking success. Never pass "
-            "write=true: your role is read-only.\n"
-        )
-        workflow = (
-            "Workflow: explore(query) / callers / impact / lsp_find_references to "
-            "understand the blast radius, then edit. Do LIGHTWEIGHT lookups directly; "
-            "spawn a researcher for a heavy multi-step investigation.\n"
-            if can_write
-            else "Workflow: explore(query) → lsp_find_references / callers for precision.\n"
-        )
-        sections.append(
-            intro + "- `explore` — fuzzy intent → symbol source + call paths. USE FIRST.\n"
-            "- `callers` — who calls this symbol\n"
-            "- `callees` — what does this symbol call\n"
-            "- `impact` — blast radius of modifying a symbol\n"
-            "- `semantic_code_search` — concept/intent → ranked code snippets by embedding "
-            "similarity. Use when `explore` finds nothing or the query is a concept "
-            "('websocket error handling') rather than a symbol name.\n"
-            "- `lsp_goto_definition` / `lsp_find_references` — precise, type-aware "
-            "jump/refs via the language server (1-based line/character)\n"
-            "- `lsp_workspace_symbol` — fuzzy workspace symbol search\n"
-            "- `lsp_call_hierarchy` — callers (incoming) / callees (outgoing) of a symbol\n"
-            "- `lsp_hover` — type signature / documentation at a position\n"
-            + rename_line
-            + "- `lsp_diagnostics` — errors/warnings for a file (waits for the async "
-            "publishDiagnostics notification; your writes are synced to a running "
-            "server automatically and new errors arrive as a system reminder)\n"
-            + format_line
-            + "- `lsp_status` — honest availability of every configured language server "
-            "(available / not_installed); starts nothing\n"
-            + workflow
-            + "Index is built on first use; subsequent queries are fast. LSP servers "
-            "start on demand and are reaped when idle; if a server is missing you get "
-            "an install hint and the explore/terminal fallback."
-        )
+    # Section 5.5: Code Intelligence (always available; mode controls write)
+    sections.append(
+        "## Code Intelligence Tools\n"
+        "You have code retrieval tools for fast repo navigation and impact analysis "
+        "BEFORE editing:\n"
+        "- `explore` — fuzzy intent → symbol source + call paths. USE FIRST.\n"
+        "- `callers` — who calls this symbol\n"
+        "- `callees` — what does this symbol call\n"
+        "- `impact` — blast radius of modifying a symbol\n"
+        "- `semantic_code_search` — concept/intent → ranked code snippets by embedding "
+        "similarity. Use when `explore` finds nothing or the query is a concept "
+        "('websocket error handling') rather than a symbol name.\n"
+        "- `lsp_goto_definition` / `lsp_find_references` — precise, type-aware "
+        "jump/refs via the language server (1-based line/character)\n"
+        "- `lsp_workspace_symbol` — fuzzy workspace symbol search\n"
+        "- `lsp_call_hierarchy` — callers (incoming) / callees (outgoing) of a symbol\n"
+        "- `lsp_hover` — type signature / documentation at a position\n"
+        "- `lsp_rename` — workspace rename; PREVIEWS by default (dry_run=true). "
+        "EXECUTOR may pass dry_run=false to apply a cross-file symbol rename; "
+        "EXPLORE must keep dry_run=true (the runtime gate refuses write mode).\n"
+        "- `lsp_diagnostics` — errors/warnings for a file (waits for the async "
+        "publishDiagnostics notification; your writes are synced to a running "
+        "server automatically and new errors arrive as a system reminder)\n"
+        "- `lsp_format` — formatting edits; PREVIEWS by default (write=false). "
+        "EXECUTOR may pass write=true to apply formatting after an edit; "
+        "EXPLORE must keep write=false (the runtime gate refuses write mode).\n"
+        "- `lsp_status` — honest availability of every configured language server "
+        "(available / not_installed); starts nothing\n"
+        "Workflow: explore(query) / callers / impact / lsp_find_references to "
+        "understand the blast radius, then edit in EXECUTOR mode. Do LIGHTWEIGHT "
+        "lookups directly; spawn an explore child for a heavy multi-step investigation.\n"
+        "Index is built on first use; subsequent queries are fast. LSP servers "
+        "start on demand and are reaped when idle; if a server is missing you get "
+        "an install hint and the explore/terminal fallback."
+    )
 
-    # Section 5.6: Programmatic Tool Calling (PTC_ROLES only — matches the
-    # execute_code injection in spawn/core.py; other roles receive neither the
-    # tool nor this guidance).
-    if functional_role in PTC_ROLES:
-        sections.append(
-            "## Programmatic Tool Calling (execute_code)\n"
-            "You have an `execute_code` tool that runs a Python script with "
-            "synchronous access to your tools via `from sherry_tools import ...`.\n"
-            "Use it when:\n"
-            "- You need 3+ tool calls with processing logic between them\n"
-            "- You must filter/reduce large tool outputs before they enter your context\n"
-            "- You need conditional branching or loops over tool calls\n"
-            "Do NOT use it for a single tool call, tasks that need complex reasoning "
-            "over the full result, or interactive user input.\n"
-            "The script runs in an isolated child process with restricted builtins "
-            "(no `open`, no arbitrary imports) and a hard tool-call budget. "
-            "Print your final result to stdout."
-        )
+    # Section 5.6: Programmatic Tool Calling (always documented; the role
+    # gate refuses it in EXPLORE mode).
+    sections.append(
+        "## Programmatic Tool Calling (execute_code)\n"
+        "You have an `execute_code` tool that runs a Python script with "
+        "synchronous access to your tools via `from sherry_tools import ...`.\n"
+        "Available in EXECUTOR mode only; EXPLORE mode calls are refused by the "
+        "runtime role gate.\n"
+        "Use it when:\n"
+        "- You need 3+ tool calls with processing logic between them\n"
+        "- You must filter/reduce large tool outputs before they enter your context\n"
+        "- You need conditional branching or loops over tool calls\n"
+        "Do NOT use it for a single tool call, tasks that need complex reasoning "
+        "over the full result, or interactive user input.\n"
+        "The script runs in an isolated child process with restricted builtins "
+        "(no `open`, no arbitrary imports) and a hard tool-call budget. "
+        "Print your final result to stdout."
+    )
 
     # Session Context is dynamic (per child key/parent) and therefore belongs
     # at the tail of the dynamic block, after the shared static prefix.

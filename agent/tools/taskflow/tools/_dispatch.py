@@ -73,7 +73,7 @@ async def dispatch_child(
     """Dispatch a detached child session and return its child_session_key.
 
     ``functional_role`` optionally selects a functional specialization
-    (general / researcher / executor / reviewer / librarian); ``None`` keeps the
+    (executor / explore); ``None`` keeps the
     default spawn path. ``output_schema`` is the step's expectation contract: it
     is handed to the child as a structured-output requirement (validated again on
     resume, Tier 1). ``step_model`` overrides the child model and

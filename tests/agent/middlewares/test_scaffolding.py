@@ -58,7 +58,7 @@ class _AliasMiddleware:
 
 
 def _real_subagent_chain(
-    functional_role: FunctionalRole = FunctionalRole.GENERAL,
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR,
     *,
     session_id: str = "",
 ) -> list[Any]:
@@ -216,9 +216,7 @@ class TestActualChainCompliance:
         ("role", "expected"),
         [
             (FunctionalRole.EXECUTOR, 120),
-            (FunctionalRole.GENERAL, 90),
-            (FunctionalRole.RESEARCHER, 90),
-            (FunctionalRole.LIBRARIAN, 90),
+            (FunctionalRole.EXPLORE, 90),
         ],
     )
     def test_only_the_executor_gets_the_larger_iteration_budget(self, role, expected):
@@ -248,7 +246,7 @@ class TestActualChainCompliance:
 
     @pytest.mark.parametrize(
         ("role", "expected"),
-        [(FunctionalRole.EXECUTOR, 120), (FunctionalRole.GENERAL, 90)],
+        [(FunctionalRole.EXECUTOR, 120), (FunctionalRole.EXPLORE, 90)],
     )
     def test_the_default_ceiling_keeps_each_role_limit(self, monkeypatch, role, expected):
         monkeypatch.setattr(
@@ -330,14 +328,14 @@ class TestActualChainCompliance:
 class TestRoleAgnosticDesign:
     """The single _SUBAGENT_REQUIRED set applies to every child role."""
 
-    def test_subagent_required_is_subset_of_main_required(self):
-        assert SUBAGENT_REQUIRED_CLASSES.issubset(MAIN_REQUIRED_CLASSES)
+    def test_subagent_required_adds_only_the_role_gate(self):
+        child_only = SUBAGENT_REQUIRED_CLASSES - MAIN_REQUIRED_CLASSES
+        assert {cls.__name__ for cls in child_only} == {"SubagentToolRoleGate"}
 
     def test_main_only_middleware_not_in_subagent_required(self):
         expected_main_only = {
             "HumanInTheLoop",
             "MessagePersistenceMiddleware",
-            "PathGuard",
             "LLMRetryMiddleware",
             # Required for the main agent only: a child's transcript has no
             # working-directory notice to inject and no media intake of its own.

@@ -1,61 +1,65 @@
-"""T1.1: FunctionalRole enum values and SubagentRunRecord.functional_role."""
+"""FunctionalRole enum values (two runtime modes) and legacy migration."""
 
 import pytest
 
 from agent.tools.subagent.types import (
-    CODE_INTEL_ROLES,
-    CODE_INTEL_WRITE_ROLES,
+    ROLE_MIGRATION,
+    SPAWN_ALLOWED_CHILD_ROLES,
     FunctionalRole,
     SubagentRunRecord,
 )
+from agent.tools.subagent.types.functional_role import migrate_role_name
 
 pytestmark = [pytest.mark.unit]
 
 
 class TestFunctionalRoleEnum:
     def test_enum_values(self):
-        assert FunctionalRole.GENERAL == "general"
-        assert FunctionalRole.RESEARCHER == "researcher"
         assert FunctionalRole.EXECUTOR == "executor"
-        assert FunctionalRole.LIBRARIAN == "librarian"
+        assert FunctionalRole.EXPLORE == "explore"
 
-    def test_four_members(self):
-        assert len(FunctionalRole) == 4
+    def test_two_members(self):
+        assert len(FunctionalRole) == 2
 
     def test_value_lookup(self):
-        assert FunctionalRole("researcher") is FunctionalRole.RESEARCHER
         assert FunctionalRole("executor") is FunctionalRole.EXECUTOR
-        assert FunctionalRole("librarian") is FunctionalRole.LIBRARIAN
+        assert FunctionalRole("explore") is FunctionalRole.EXPLORE
 
     def test_unknown_value_raises(self):
         with pytest.raises(ValueError):
             FunctionalRole("wizard")
 
-
-class TestCodeIntelRoles:
-    def test_the_four_eligible_roles(self):
-        assert CODE_INTEL_ROLES == {
-            FunctionalRole.RESEARCHER,
-            FunctionalRole.LIBRARIAN,
-            FunctionalRole.EXECUTOR,
-            FunctionalRole.GENERAL,
+    def test_legacy_names_migrate(self):
+        assert ROLE_MIGRATION == {
+            "general": "executor",
+            "researcher": "explore",
+            "librarian": "explore",
         }
+        assert migrate_role_name("general") == "executor"
+        assert migrate_role_name("researcher") == "explore"
+        assert migrate_role_name("librarian") == "explore"
+        assert migrate_role_name("explore") == "explore"
+        assert migrate_role_name("unknown") == "unknown"
 
-    def test_write_roles_are_the_executor_and_general(self):
-        assert CODE_INTEL_WRITE_ROLES == {FunctionalRole.EXECUTOR, FunctionalRole.GENERAL}
+    def test_spawn_allow_list(self):
+        assert SPAWN_ALLOWED_CHILD_ROLES[FunctionalRole.EXECUTOR] == {
+            FunctionalRole.EXECUTOR,
+            FunctionalRole.EXPLORE,
+        }
+        assert SPAWN_ALLOWED_CHILD_ROLES[FunctionalRole.EXPLORE] == {FunctionalRole.EXPLORE}
 
 
 class TestRunRecordFunctionalRole:
-    def test_defaults_to_general(self):
+    def test_defaults_to_executor(self):
         run = SubagentRunRecord(
             run_id="r1",
             child_session_key="agent:main:subagent:x",
             requester_session_key="agent:main:session:p",
             task="t",
         )
-        assert run.functional_role is FunctionalRole.GENERAL
+        assert run.functional_role is FunctionalRole.EXECUTOR
 
-    def test_legacy_payload_without_field_defaults_to_general(self):
+    def test_legacy_payload_without_field_defaults_to_executor(self):
         payload = {
             "run_id": "r1",
             "child_session_key": "agent:main:subagent:x",
@@ -63,7 +67,7 @@ class TestRunRecordFunctionalRole:
             "task": "t",
         }
         run = SubagentRunRecord.model_validate(payload)
-        assert run.functional_role is FunctionalRole.GENERAL
+        assert run.functional_role is FunctionalRole.EXECUTOR
 
     def test_explicit_role_roundtrips(self):
         run = SubagentRunRecord(
@@ -71,7 +75,7 @@ class TestRunRecordFunctionalRole:
             child_session_key="agent:main:subagent:x",
             requester_session_key="agent:main:session:p",
             task="t",
-            functional_role=FunctionalRole.EXECUTOR,
+            functional_role=FunctionalRole.EXPLORE,
         )
         restored = SubagentRunRecord.model_validate(run.model_dump())
-        assert restored.functional_role is FunctionalRole.EXECUTOR
+        assert restored.functional_role is FunctionalRole.EXPLORE

@@ -164,7 +164,7 @@ str_replace 模式完全不变（`patch` 为空即旧路径，字段与 `_core` 
 
 两个开关都关闭时，`build_main_tools()` 与不含此特性的构建**逐字节相同**，`GET /agent/catalog` 也不会列出 coordination 分组：默认工具面、其 token 成本与所有预设 payload 均不变。
 
-专用角色也能用这块板：三个功能角色定义都在工具清单里指名了它，因为这样的清单是白名单——没有指名的工具无论主代理怎么配置，子代理都看不到。唯一会写的 executor 指名全部三件（它是唯一会认领路径的角色）；researcher、librarian 只指名共享/读取那一对，因此只读角色不会表达写入意图。它们只在板开启时出现在子代理的工具面上，两个开关都关闭时，子代理看到的与之前完全一致。
+子代理也能用这块板：合并后的两种模式共享完整注册的子代理工具面（含协调工具），只有 `executor` 模式可以调用 `claim_scope`，`share_finding` / `peers_findings` 两种模式都可用。工具带有 `metadata["subagent_roles"]`，由 `SubagentToolRoleGate` 在运行时按模式强制，因此只读的 `explore` 子代理不能表达写入意图。它们只在板开启时出现在子代理的工具面上，两个开关都关闭时，子代理看到的与之前完全一致。
 
 ## 🔒 子代理写范围（`writable_dirs`）
 

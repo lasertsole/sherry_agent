@@ -40,7 +40,7 @@ def _run(
     flow_id: str | None = None,
     depth: int = 1,
     label: str | None = None,
-    role: FunctionalRole = FunctionalRole.GENERAL,
+    role: FunctionalRole = FunctionalRole.EXECUTOR,
     outcome: RunOutcomeStatus = RunOutcomeStatus.OK,
 ) -> SubagentRunRecord:
     return SubagentRunRecord(

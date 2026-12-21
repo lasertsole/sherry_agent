@@ -275,7 +275,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         return (
             f"You have made {calls} read/exploration calls this turn.\n"
             "Consider delegating the remaining work: call `sessions_spawn` with\n"
-            "functional_role='researcher' for read-only research, or 'executor' for\n"
+            "functional_role='explore' for read-only research, or 'executor' for\n"
             "implementation/test work. Tools remain available."
             + self._code_intel_hint()
             + no_write_suffix
@@ -312,7 +312,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             "[DELEGATION PRESSURE — ESCALATED]\n\n"
             f"You have made {calls} read/exploration calls this turn — well beyond\n"
             "what a main agent should spend on exploration before delegating.\n"
-            "Delegate NOW: call `sessions_spawn` with functional_role='researcher'\n"
+            "Delegate NOW: call `sessions_spawn` with functional_role='explore'\n"
             "for read-only research, or 'executor' for implementation/test work.\n"
             "Then use `sessions_messages` / `subagents_list` / `sessions_yield` to\n"
             "collect the result. Tools remain available, but continuing to read\n"

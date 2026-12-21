@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` デフォルト 0.0 → 600.0（10 分）**：子エージェントが時間的に無制限に走ることはなくなりました。`spawn` と `steer` は再び子の `ainvoke` を `asyncio.wait_for` で包みます（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）。sweeper の 2 時間 stale 検出は外側の安全網として残ります。呼び出し側は `sessions_spawn(run_timeout_seconds=...)` で spawn ごとに上書きでき、`0` は従来どおり「タイムアウトなし」です。
 - **ランタイム `sessions_spawn` ツールに `isolation` を追加**（同じ掃除で、それが守る「一段だけ」ルールも文書化）：モデルは隔離 git worktree を要求でき、cwd がすでに隔離ワークスペース内にある spawn は worktree の worktree を切らずにそのツリーを再利用します。従来このフィールドは build-time クラスにしかなく、隔離機能全体がモデル側から到達不能でした。
-- **能力の封じ込め（ロール許可リスト）**：特化した子（`researcher` / `executor` / `librarian`）は許可リストのロールしか spawn できません——**自分のロール**に加え、executor は**読み取り専用**の `researcher` / `librarian` も spawn でき（書く前の調査）、researcher と librarian は互いを spawn できます。これまで read-only の researcher は ORCHESTRATOR 深度で書き込み可能な executor を雇えました——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来て、父のロールは関与しないためです。同じロール = 同じ allow-list で昇格経路が消えます。`MAIN` と `general`（inherit = 全ツール）は無制限のままで、クロスロール要求は**拒否**され、エラー文が直し方（`functional_role="<父ロール>"`）を示します（黙って付け替えることはありません）。`functional_role` はランタイムの `sessions_spawn` ツールにも公開され、同ロールの fan-out が表現可能になりました。
+- **能力の封じ込め（モード許可リスト）**：統合後の機能モードは `executor`（フルアクセス）と `explore`（読み取り専用）です。`executor` は `executor` / `explore` を spawn でき、`explore` は `explore` のみです。`MAIN` は無制限で、許可されないモードは**拒否**され（黙って付け替えません）、エラーに許可集合が示されます。
 - **`sessions_spawn` がタイムアウトを公開**：`run_timeout_seconds` フィールドを追加（グローバル既定と並ぶ、モデル自身のレバー）。ツールはモデルが渡した値を**拒否せず** `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）に clamp します——60 秒という「短く」の意図は 10 分の下限に、99999 は 2 時間の上限に落ち着く——`None`／非正値は「未設定」（グローバル既定を使う）です。内部呼び出し側（TaskFlow dispatch、`delegate_task`）は clamp を迂回し、独自の境界を保ちます。
 - **新規 `sessions_messages` ツール**：`session_key` で子セッションの checkpoint トランスクリプトを読む（8 番目のランタイムツール）。タイムアウト／kill の場面向けです——`Status: timed out` で `Result:` が無いとき、呼び出し側は何も得られませんでしたが、子エージェントの checkpoint には実行したすべてのツール呼び出しが残っています。出力は token 予算化（合計 4 000、1 メッセージ 500）され、`spawned_by`／run の完了オーナーで認可されるため、その子を spawn したセッションだけが読めます。
 
@@ -73,9 +73,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     ├── resolve_subagent_capabilities(depth, max_depth)：
   │     │     depth 0 → MAIN/CHILDREN · 0<depth<max → ORCHESTRATOR/CHILDREN
   │     │     depth ≥ max → LEAF/NONE（capabilities/core.py）
-  │     └── 能力の封じ込め：特化（functional）の親は許可リストのロールしか
-  │         spawn できない（自分のロール。executor は加えて読み取り専用の
-  │         researcher / librarian）——MAIN/general は無制限
+  │     └── 能力の封じ込め：親は許可リストのモードのみ spawn（自身のモード、executor は読み取り専用 explore も）——MAIN は無制限
   │
   ├── 3. モデルと思考プラン（Model & Thinking Plan、spawn/plan.py、
   │     spawn/text_helpers.py）
@@ -205,7 +203,7 @@ Registry はシステム全体の状態ハブであり、すべての子エー�
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | 親セッションキー |
 | **Spawn パラメータ** | `depth` / `role` | ネスト深さ。MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 機能ロール（GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN）。既定は GENERAL |
+| | `functional_role` | 機能モード（EXECUTOR / EXPLORE）。既定は EXECUTOR |
 | | `generation` | steer/再起動をまたぐバージョンカウンタ |
 | **所有権** | `controller_session_key` | 制御（kill/steer/send）を許可されたセッションキー |
 | | `completion_owner_session_key` | 完了配信を所有するセッションキー |
@@ -462,32 +460,34 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 ### 6.1 機能ロール — ロール特化ワーカー
 
-`FunctionalRole` は depth ロール（`SubagentSessionRole`）の上に重なる**直交**の特化軸です。depth ロールは spawn 権限と scope を、機能ロールは **LLM 選択・ツールポリシー・システムプロンプト内容** を司ります。
+`FunctionalRole` は depth ロール（`SubagentSessionRole`）の上に重なる**直交**のモード軸です。depth ロールは spawn 権限と scope を決定します。ロール統合後は **`executor`** と **`explore`** の 2 モードのみで、同一のシステムプロンプト、完全なツール面、モデル族（`SUBAGENT_LLM_*`）を共有します。モードラベルはタスク HumanMessage の `metadata.run_mode` と状態レジスタ（`FUNCTIONAL_ROLE`）に載り、子の `SubagentToolRoleGate` ミドルウェアが現在モードが EXECUTOR のときだけ executor 専用ツールを許可します。プロンプトの自由文は何も強制しません。
 
-| `FunctionalRole` | 用途 | `model_tier` | ロールのツール一覧 |
-|------------------|------|--------------|--------------------|
-| `general` | 既定ワーカー。全ツールと depth ベースの LLM を継承 | `inherit` | （全ツール）+ ast-grep `ast_grep_search`、`ast_grep_rewrite` |
-| `researcher` | 読み取り専用のコードベース/Web 調査。より安価なモデル | `auxiliary` | `read_file`、`terminal`、`web` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
-| `executor` | 書き込み可能な実装とコマンド実行。読み取り専用の `researcher` / `librarian` を追加で spawn 可能 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `librarian` | 読み取り専用の外部コードベース検索。より安価なモデル | `auxiliary` | `read_file`、`terminal`、`web` + コードインテリジェンス `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 協調（opt-in）`share_finding`、`peers_findings` |
+| `FunctionalRole` | 用途 | `model_tier` | 共有ツール面 |
+|------|------|--------------|------------|
+| `executor` | 既定ワーカー。書き込み可能な実装とコマンド実行。`explore` 子も spawn 可能 | `auxiliary` | 全子ツール（書き込み、patch、terminal、python_repl、execute_code、コードインテリジェンス/LSP、ast-grep、spawn、協調） |
+| `explore` | 読み取り専用のコードベース/Web 調査 | `auxiliary` | 同じ登録面。実行時ゲートが `write_file`、`patch_file`、`python_repl`、`execute_code`、書き込む `lsp_rename(dry_run=False)` / `lsp_format(write=True)` を拒否 |
 
-**ast-grep は全ロール共通、コードインテリジェンスは違う。** すべての機能ロール（`general` を含む）は ast-grep の構造検索/リライト `ast_grep_search`、`ast_grep_rewrite` も受け取ります。これは oh-my-openagent のグローバル登録 ast-grep サーバーに対応する中核機能です。tree-sitter のコードインテリジェンス `explore` / `callers` / `callees` / `impact` / `semantic_code_search` はシンボル索引を要するため、`researcher` と `librarian` の二つのコード検索ロールに与えられます（`semantic_code_search` はその索引に対する埋め込みベースの概念検索です）。LSP ツール `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` も同じくこの二つのロールに与えられ、実行中の言語サーバーを必要とし、子エージェントが必要時に遅延起動しアイドル時に自動停止します。`lsp_rename` と `lsp_format` は既定でプレビューのみ、`lsp_diagnostics` は非同期の診断通知を待ち、`lsp_status` は何も起動せず可用性のみを報告します。`execute_code` ツール（Programmatic Tool Calling）は executor 専用で、executor ロールだけが受け取り、他の機能ロールは受け取りません。
+旧名 `general` → `executor`、`researcher` / `librarian` → `explore` は入力境界で正規化されます（`FunctionalRole.migrate_role_name`、spawn 検証、レジストリ復元、スキル `roles:` 正規化）。
 
-**定義の場所。** 組み込み定義は**パッケージ内**（追跡・配布可能）の `agent/tools/subagent/roles/definitions/<name>/AGENTS.md` に同梱されます。任意のユーザー上書き（未追跡）は `workspace/subagent_roles/<name>/AGENTS.md` に置けます。解決順は **上書き → パッケージ既定 → なし** で、ディレクトリ名は `roles_override_dir_name` で設定できます。各ファイルは YAML frontmatter（`name`、`description`、`model_tier`、`tools`）と、子プロンプトに追記される markdown 本文を持ちます。`tools: inherit` は「全ツール」（`None`）に解決されます。
+**共有ツール面と実行時ゲート。** 両モードとも ast-grep 構造ツール、tree-sitter コードインテリジェンス一式、9 個の LSP ツール（`lsp_hover` 含む）、`execute_code`（PTC）、spawn、opt-in 協調ツールを受け取ります。ツールは `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を持ち、`SubagentToolRoleGate` が状態レジスタから現在モードを読んで、拒否時に現在モードと対応ロールを含むエラーを返します。`lsp_rename` と `lsp_format` は両モードで既定プレビュー、`lsp_diagnostics` は非同期診断を待ち、`lsp_status` は可用性のみ報告します。
 
-**ローダーは fail-open。** ファイル欠落、YAML frontmatter の欠落または未終端、`tools` の不正値、読み取り不能ファイルは `None` と警告を返し、呼び出し側は `general` にフォールバックします。結果はプロセス内キャッシュ。workspace 上書きを編集したら `invalidate_role_cache()` を呼びます。
+**定義位置。** 組み込み定義は `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`（`executor` が共有デュアルモード定義、`explore` は別名）にあり、`workspace/subagent_roles/<name>/AGENTS.md` で上書き可能です。解決順は**上書き → パッケージ既定 → なし**。各ファイルは YAML frontmatter（`name`、`description`、`model_tier`、`tools`）とプロンプトに追記される本文を持ち、`tools: inherit` は全ツールに解決されます。
 
-**LLM 選択の優先順位：** 明示 `model_override` → ロールの `model_tier`（`main`/`auxiliary`）→ depth ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）。`general` ロールは tier を持たないため、移行前の depth 挙動は変わりません。
+**ローダーは fail-open。** ファイル欠落、frontmatter 欠落/未終端、`tools` 不正、読み取り不能では `None` と警告を返し、呼び出し側は共有 EXECUTOR 定義にフォールバックします。結果はプロセス内キャッシュ、上書き編集後は `invalidate_role_cache()` を呼びます。
 
-**システムプロンプト。** 非 `general` ロールは `<ROLE>` の特化行と、定義本文を運ぶ `## Role Instructions` セクションを注入します。
+**LLM 選択優先順位：** セッション モデル プロファイル（executor）→ 明示 `model_override` → 設定済み `SUBAGENT_LLM_*` 族 → ロールの `model_tier`（`auxiliary`）→ depth ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）。両モードは同じリゾルバとモデルを使います。
 
-**ツールポリシー。** ロールの `tools` 一覧は allow-list になります（既定の deny-list はクリア）。spawn ごとの `extra_tools` はその allow-list に加わりますが、どちらも無条件の `main_only` メタデータゲートと明示 deny-list の対象です。`todo` ツールは `scope=both` とタグ付けされるため、これを列挙する特化ロール（および継承で得る `general`）はセッションローカルな todo リストを持ちます。
+**システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクに `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を付けます。システムプロンプトはモード非依存でキャッシュ安定です。
 
-**能力の封じ込め。** 特化ロール（`researcher` / `executor` / `librarian`）は許可リスト（`SPAWN_ALLOWED_CHILD_ROLES`、`types/functional_role.py`）のロールだけを spawn できます：**自分のロール**、加えて executor は**読み取り専用**の `researcher` / `librarian`（書く前の調査）、さらに researcher と librarian は互いを spawn できます。エントリが無いロールは従来どおり「同じロールのみ」です。これがないと、read-only の researcher が ORCHESTRATOR 深度で書き込み可能な executor を spawn し、代わりに書かせられてしまいます——子のツールは**子自身**のロールで絞られた完全なメイン工具集から来るのであって、父のロールで絞られることはありません。`MAIN`（run レコード無し）と `general`（inherit = 全ツール）は無制限です——特化ロールの allow-list はその部分集合だからです。許可されないロールは拒否され（決して黙って付け替えられません）、エラー文が許可集合と出口の両方を示します：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 安全性は 2 つの不変条件（テストで固定）で保たれます：各エントリは親ロール自身を含むこと、許可される**親以外の子は必ず読み取り専用**であること。この単一ホップの規則により、祖先チェーン走査なしで多段も安全です——書き込みロールは書き込みロールにしか到達せず、読み取り専用ロールは同種にしか派生できません。
+**ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC/LSP 書き込みは EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。
+
+**能力の封じ込め。** `SPAWN_ALLOWED_CHILD_ROLES` は `executor → {executor, explore}` と `explore → {explore}` を許可し、エントリが無い場合は同モードのみ、`MAIN` は無制限です。許可されないモードは拒否され許可集合が示されます：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 単一ホップ不変条件により、書き込みモードは読み取り専用モード経由で書き込みモードに到達できません。
+
+**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはタスクラベルと実行時ゲートだけで区別されます。
 
 **`sessions_spawn` パラメータ：** `functional_role`（str | None、既定 None）と `extra_tools`（list[str] | None、既定 None）；`goal_max_turns` は goal loop 予算を上書きします。モデルが呼ぶランタイムツールが持つのは `functional_role`・`run_timeout_seconds`・`isolation`・`output_schema` で、ここに挙げた残りは build-time クラスのものです。
 
-**設定**（`SubagentConfig`）：`default_functional_role="general"`、`roles_override_dir_name="subagent_roles"`。ロール解決はすべての spawn で常時実行されます；`functional_role` を渡さない spawn 挙動は**バイト単位で不変**——GENERAL は恒等ロールです。
+**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはタスクラベルと実行時ゲートだけで区別されます。
 
 ### 6.2 ロールの二軸と層状の完了ゲート
 
@@ -495,7 +495,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 | 軸 | 由来 | 司るもの |
 |------|--------|--------|
-| **機能ロール**（`general` / `researcher` / `executor` / `librarian`） | 明示 `functional_role` ヒント、`agent_id` 一致、次に `default_functional_role` | 子 LLM、ツール allow-list、システムプロンプト内容 |
+| **機能モード**（`executor` / `explore`） | 明示 `functional_role` ヒント（旧名は移行）、`agent_id` 一致、次に `default_functional_role` | タスクモードラベル、実行時ツールゲート、共有 LLM/ツール面 |
 | **深度ロール**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | ネスト深度（`resolve_subagent_capabilities`） | spawn 権限、control scope |
 
 **spawn 権限は深度ロールでゲートされます。** `sessions_spawn` / `sessions_yield` は MAIN と ORCHESTRATOR にのみ属します：`spawn/core.py` の Phase 8.6 交差が `can_spawn_children` が false の全ロールからこれらを剥がし、`spawn/privilege.py` が呼び出し時に再検証します——ツールインスタンスが漏れても `forbidden` を返すだけで昇格しません。
@@ -609,7 +609,7 @@ registry/sweeper.py — backoff.current_interval を sleep するループ
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | ファイル添付（name, content, encoding, mount_path） |
 | `goal_max_turns` | int\|None | None | goal loop ターン予算の上書き（None は `COMPLETION_JUDGE["goal_max_turns"]`、既定 5） |
-| `functional_role` | str\|None | None | 機能特化（general / researcher / executor / librarian）。None は depth ベースの挙動を維持 |
+| `functional_role` | str\|None | None | 機能モード（`executor` / `explore`、旧名 general/researcher/librarian は移行）。None は設定既定（`executor`）に解決 |
 | `extra_tools` | list[str]\|None | None | ロールの allow-list に追加で付与するツール名 |
 | `run_timeout_seconds` | float\|None | None | この spawn の wall-clock タイムアウト（秒）。既定 600、clamp で [600, 7200]；非正値は「未設定」（グローバル既定） |
 | `isolation` | bool | False | 子をプロジェクトのプライベート git worktree で動かし、完了時に変更をマージし戻す（`wiki/file-safety/README.ja.md` 参照）。呼び出し元の cwd がすでに隔離ワークスペース内なら**無視**され、子はそのツリーを再利用する |
@@ -948,7 +948,7 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_files` | 50 | spawn あたりの最大ファイル数 |
 | `attachments_max_file_bytes` | 1MB | 単一ファイルのサイズ上限 |
 | `attachments_max_total_bytes` | 5MB | 添付合計サイズの上限 |
-| `default_functional_role` | "general" | hint も agent_id 一致も解決しない場合のフォールバックロール |
+| `default_functional_role` | "executor" | hint も agent_id 一致も解決しない場合のフォールバックモード |
 | `roles_override_dir_name` | "subagent_roles" | ユーザー別ロール上書きを置く workspace サブディレクトリ |
 
 機能設定（`config/features/agent_side/`）：`SUBAGENT_INFRA["completion_coalesce_enabled"] = True`（同一フローの完了合流。`dispatched_orphan_grace_s` は `TASKFLOW_INFRA`）、`SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`、`pending_injections._MAX_CONSUMED_ROWS = 500`（drain 時に古い消費済み墓標を剪定）。

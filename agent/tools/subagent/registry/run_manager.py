@@ -44,7 +44,7 @@ def register_run(
     run_timeout_seconds: float | None = None,
     depth: int = 1,
     label: str | None = None,
-    functional_role: FunctionalRole = FunctionalRole.GENERAL,
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR,
     inherited_tool_allow: list[str] | None = None,
     inherited_tool_deny: list[str] | None = None,
     scopes: list[str] | None = None,

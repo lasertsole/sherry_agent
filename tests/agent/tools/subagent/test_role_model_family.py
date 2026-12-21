@@ -1,6 +1,6 @@
 """Per-role model families in the child-LLM precedence chain.
 
-A CONFIGURED ``EXECUTOR_LLM_*`` (etc.) family outranks the role's model tier; an
+A CONFIGURED ``SUBAGENT_LLM_*`` (etc.) family outranks the role's model tier; an
 EMPTY family leaves the existing tier/depth behavior untouched, so a deployment
 that never touches the new keys is byte-for-byte unchanged. The output-cap and
 structured-output identity mirrors must agree with that precedence.
@@ -104,31 +104,10 @@ def test_a_role_profile_still_outranks_the_family(clean_family):
     )
 
 
-def test_the_identity_role_never_reaches_a_family(clean_family):
-    import models.LLMs.role_llm as role_llm
-
-    clean_family.setattr(role_llm, "role_llm_configured", lambda _role: True)
-    clean_family.setattr(
-        role_llm, "build_role_llm", lambda *_a, **_k: pytest.fail("general has no family")
-    )
-    main = object()
-    clean_family.setattr("models.build_main_llm", lambda temperature=None, **kwargs: main)
-
-    llm = _select_child_llm(
-        None, None, FunctionalRole.GENERAL, None, SubagentSessionRole.ORCHESTRATOR
-    )
-
-    assert llm is main
-    assert (
-        _child_model_source(None, None, FunctionalRole.GENERAL, None, SubagentSessionRole.LEAF)
-        == "depth_auxiliary"
-    )
-
-
 def test_configured_family_output_caps_use_the_family_key(clean_family):
     monkeypatch = clean_family
     _patch_role_family(monkeypatch, configured=True, llm=object())
-    monkeypatch.setenv("EXECUTOR_LLM_MAX_OUTPUT_TOKEN", "16384")
+    monkeypatch.setenv("SUBAGENT_LLM_MAX_OUTPUT_TOKEN", "16384")
 
     value = resolve_child_max_output_tokens(
         model_profile=None,
@@ -144,7 +123,7 @@ def test_configured_family_output_caps_use_the_family_key(clean_family):
 def test_unconfigured_family_output_caps_keep_the_tier_key(clean_family):
     monkeypatch = clean_family
     monkeypatch.setenv("AUXILIARY_LLM_MAX_OUTPUT_TOKEN", "8192")
-    monkeypatch.setenv("EXECUTOR_LLM_MAX_OUTPUT_TOKEN", "16384")
+    monkeypatch.setenv("SUBAGENT_LLM_MAX_OUTPUT_TOKEN", "16384")
 
     value = resolve_child_max_output_tokens(
         model_profile=None,
@@ -160,8 +139,8 @@ def test_unconfigured_family_output_caps_keep_the_tier_key(clean_family):
 def test_configured_family_identity_feeds_the_structured_output_lookup(clean_family):
     monkeypatch = clean_family
     _patch_role_family(monkeypatch, configured=True, llm=object())
-    monkeypatch.setenv("EXECUTOR_LLM_PROVIDER", "openai")
-    monkeypatch.setenv("EXECUTOR_LLM_API_NAME", "gpt-4o-mini")
+    monkeypatch.setenv("SUBAGENT_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("SUBAGENT_LLM_API_NAME", "gpt-4o-mini")
 
     provider, model = _child_model_identity(
         None, FunctionalRole.EXECUTOR, "auxiliary", SubagentSessionRole.LEAF

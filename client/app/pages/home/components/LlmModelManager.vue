@@ -420,10 +420,7 @@ const GROUP_HELP_KEYS: Record<string, string> = {
   AUXILIARY_LLM: 'config.llm.modelHelp.auxiliary',
   TASKFLOW_LLM: 'config.llm.modelHelp.taskflow',
   COMPRESSION_LLM: 'config.llm.modelHelp.compression',
-  EXECUTOR_LLM: 'config.llm.modelHelp.executor',
-  RESEARCHER_LLM: 'config.llm.modelHelp.researcher',
-  REVIEWER_LLM: 'config.llm.modelHelp.reviewer',
-  LIBRARIAN_LLM: 'config.llm.modelHelp.librarian',
+  SUBAGENT_LLM: 'config.llm.modelHelp.subagent',
   ITTT: 'config.llm.modelHelp.ittt',
   VTTT: 'config.llm.modelHelp.vttt',
   TTI: 'config.llm.modelHelp.tti',
@@ -826,7 +823,7 @@ const INTERNAL_FAMILIES = ['TASKFLOW_LLM', 'COMPRESSION_LLM'] as const;
 const isInternalFamily = computed(() => (INTERNAL_FAMILIES as readonly string[]).includes(props.group));
 
 /** Per-role subagent families: an empty family keeps the role's own tier. */
-const ROLE_FAMILIES = ['EXECUTOR_LLM', 'RESEARCHER_LLM', 'REVIEWER_LLM', 'LIBRARIAN_LLM'] as const;
+const ROLE_FAMILIES = ['SUBAGENT_LLM'] as const;
 const isRoleFamily = computed(() => (ROLE_FAMILIES as readonly string[]).includes(props.group));
 
 /**
@@ -948,10 +945,7 @@ const TESTABLE_GROUPS = [
   'AUXILIARY_LLM',
   'TASKFLOW_LLM',
   'COMPRESSION_LLM',
-  'EXECUTOR_LLM',
-  'RESEARCHER_LLM',
-  'REVIEWER_LLM',
-  'LIBRARIAN_LLM',
+  'SUBAGENT_LLM',
   'EMBEDDING',
   'RERANKER'
 ] as const;

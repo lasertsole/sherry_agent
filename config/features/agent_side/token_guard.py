@@ -20,9 +20,7 @@ ROLE_TOKEN_PREFIXES: tuple[tuple[str, str], ...] = (
     ("AUXILIARY_LLM", "auxiliary"),
     ("TASKFLOW_LLM", "taskflow"),
     ("COMPRESSION_LLM", "compression"),
-    ("EXECUTOR_LLM", "executor"),
-    ("RESEARCHER_LLM", "researcher"),
-    ("LIBRARIAN_LLM", "librarian"),
+    ("SUBAGENT_LLM", "subagent"),
 )
 
 #: Roles whose windows must never exceed the main agent's (everything but MAIN).

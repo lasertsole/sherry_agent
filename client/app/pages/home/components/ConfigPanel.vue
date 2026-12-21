@@ -515,10 +515,7 @@ const { t } = useI18n({ useScope: 'local' });
 const GROUP_TITLE_KEYS: Record<string, string> = {
   TASKFLOW_LLM: 'config.llm.groupTaskflow',
   COMPRESSION_LLM: 'config.llm.groupCompression',
-  EXECUTOR_LLM: 'config.llm.groupExecutor',
-  RESEARCHER_LLM: 'config.llm.groupResearcher',
-  REVIEWER_LLM: 'config.llm.groupReviewer',
-  LIBRARIAN_LLM: 'config.llm.groupLibrarian'
+  SUBAGENT_LLM: 'config.llm.groupSubagent'
 };
 const groupTitle = (name: string): string => (GROUP_TITLE_KEYS[name] ? t(GROUP_TITLE_KEYS[name]!) : name);
 
@@ -531,10 +528,7 @@ const groupTitle = (name: string): string => (GROUP_TITLE_KEYS[name] ? t(GROUP_T
 const LOCAL_DOWNLOAD_GROUP: Record<string, string> = {
   TASKFLOW_LLM: 'AUXILIARY_LLM',
   COMPRESSION_LLM: 'AUXILIARY_LLM',
-  EXECUTOR_LLM: 'MAIN_LLM',
-  RESEARCHER_LLM: 'MAIN_LLM',
-  REVIEWER_LLM: 'MAIN_LLM',
-  LIBRARIAN_LLM: 'MAIN_LLM'
+  SUBAGENT_LLM: 'MAIN_LLM'
 };
 const downloadGroupFor = (name: string): string => LOCAL_DOWNLOAD_GROUP[name] ?? name;
 
@@ -1246,11 +1240,8 @@ onBeforeUnmount(onHide);
           "sessionHint": "修改后于 main agent 的下一轮生效（与切换主模型相同）"
         },
         "role": {
-          "general": "通用",
-          "researcher": "研究员",
           "executor": "执行者",
-          "reviewer": "审查者",
-          "librarian": "图书管理员"
+          "explore": "探索"
         },
         "viewer": {
           "models": "子代理模型：{names}"
@@ -1498,7 +1489,8 @@ onBeforeUnmount(onHide);
           "tti": "文生图模型：根据提示词生成图片。用于插画、配图和视觉草稿。",
           "reranker": "重排序模型：按相关性重新排序检索结果。用于提升 RAG/搜索质量。",
           "embedding": "向量模型：把文本转成向量，供记忆和知识库检索。用于语义搜索与 RAG。",
-          "stt": "语音转文字模型：转写音频内容。用于语音输入、会议和录音转写。"
+          "stt": "语音转文字模型：转写音频内容。用于语音输入、会议和录音转写。",
+          "subagent": "子代理模型：EXECUTOR（完全访问）与 EXPLORE（只读）模式共享。适合工具调用可靠、长上下文且成本适中的模型。"
         },
         "test": "测试连通性",
         "testHint": "用当前填写的参数试调一次，不写入 .env",
@@ -1563,11 +1555,8 @@ onBeforeUnmount(onHide);
           "sessionHint": "Takes effect on the main agent's next turn (same as switching the main model)"
         },
         "role": {
-          "general": "General",
-          "researcher": "Researcher",
           "executor": "Executor",
-          "reviewer": "Reviewer",
-          "librarian": "Librarian"
+          "explore": "Explore"
         },
         "viewer": {
           "models": "Subagent models: {names}"
@@ -1830,7 +1819,8 @@ onBeforeUnmount(onHide);
           "tti": "Text-to-image model — generates images from prompts. Use for illustrations, visual drafts, and assets.",
           "reranker": "Reranker — reorders retrieved results by relevance. Use to improve RAG/search quality.",
           "embedding": "Embedding model — converts text to vectors for memory and knowledge retrieval. Use for semantic search and RAG.",
-          "stt": "Speech-to-text model — transcribes audio. Use for voice input and meeting/recording transcripts."
+          "stt": "Speech-to-text model — transcribes audio. Use for voice input and meeting/recording transcripts.",
+          "subagent": "Subagent model — shared by EXECUTOR (full access) and EXPLORE (read-only) modes. Best for a reliable tool-calling model with a long context."
         },
         "test": "Test connection",
         "testHint": "Probe once with the parameters on screen — nothing is written to .env",
@@ -1895,11 +1885,8 @@ onBeforeUnmount(onHide);
           "sessionHint": "変更は main agent の次のターンで反映されます（メインモデルの切替と同じ）"
         },
         "role": {
-          "general": "汎用",
-          "researcher": "リサーチャー",
           "executor": "実行者",
-          "reviewer": "レビュアー",
-          "librarian": "ライブラリアン"
+          "explore": "エクスプローラ"
         },
         "viewer": {
           "models": "サブエージェント モデル: {names}"
@@ -2162,7 +2149,8 @@ onBeforeUnmount(onHide);
           "tti": "テキスト→画像モデル：プロンプトから画像を生成。イラスト、ビジュアル草案、素材作成に使用。",
           "reranker": "リランカーモデル：検索結果を関連度で並べ替え。RAG/検索品質の向上に使用。",
           "embedding": "埋め込みモデル：テキストをベクトル化し、記憶・知識検索に使用。セマンティック検索と RAG 向け。",
-          "stt": "音声→テキストモデル：音声を文字起こし。音声入力、会議・録音の文字起こしに使用。"
+          "stt": "音声→テキストモデル：音声を文字起こし。音声入力、会議・録音の文字起こしに使用。",
+          "subagent": "サブエージェント モデル：EXECUTOR（フルアクセス）と EXPLORE（読み取り専用）モードで共有します。ツール呼び出しが安定し、長文脈で扱いやすいモデルが適しています。"
         },
         "test": "接続テスト",
         "testHint": "画面のパラメータで 1 回だけ試します（.env には書き込みません）",
@@ -2227,11 +2215,8 @@ onBeforeUnmount(onHide);
           "sessionHint": "변경은 main agent의 다음 턴에 적용됩니다(메인 모델 전환과 동일)"
         },
         "role": {
-          "general": "범용",
-          "researcher": "리서처",
           "executor": "실행자",
-          "reviewer": "리뷰어",
-          "librarian": "사서"
+          "explore": "탐색"
         },
         "viewer": {
           "models": "서브에이전트 모델: {names}"
@@ -2488,7 +2473,8 @@ onBeforeUnmount(onHide);
           "tti": "텍스트→이미지 모델 — 프롬프트로 이미지를 생성합니다. 일러스트, 시각 초안, 소재 제작에 사용합니다.",
           "reranker": "리랭커 모델 — 검색 결과를 관련도 순으로 재정렬합니다. RAG/검색 품질 향상에 사용합니다.",
           "embedding": "임베딩 모델 — 텍스트를 벡터로 변환해 기억과 지식 검색에 사용합니다. 의미 검색과 RAG에 적합합니다.",
-          "stt": "음성→텍스트 모델 — 오디오를 전사합니다. 음성 입력, 회의/녹음 전사에 사용합니다."
+          "stt": "음성→텍스트 모델 — 오디오를 전사합니다. 음성 입력, 회의/녹음 전사에 사용합니다.",
+          "subagent": "서브에이전트 모델: EXECUTOR(전체 액세스)와 EXPLORE(읽기 전용) 모드가 공유합니다. 도구 호출이 안정적이고 긴 컨텍스트에 적합한 모델을 선택하세요."
         },
         "test": "연결 테스트",
         "testHint": "화면의 파라미터로 한 번 호출합니다(.env에 쓰지 않습니다)",

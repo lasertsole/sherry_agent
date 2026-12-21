@@ -118,17 +118,14 @@ The subagent system — spawn shape (`SpawnRequest`/facade), spawn wall-clock an
      `restore_runs_from_disk` and the boot-recovery queue requeue (both
      idempotent). The existing sweepers stay in place as the fallback.
 
-     Spawns are ROLE-CONTAINED: a specialized child (researcher / executor /
-     librarian) may only spawn roles on its allow-list
-     (`SPAWN_ALLOWED_CHILD_ROLES`, types/functional_role.py) — its own role,
-     plus, for an executor, the READ-ONLY researcher / librarian, and the two
-     research roles for each other. An absent entry means same-role only,
-     MAIN and general stay unrestricted, and the allow-list only
-     ever adds read-only roles — that single-hop rule is what keeps multi-hop
-     safe (a write role reaches only write roles), so a read-only researcher
-     still cannot hire a write-capable executor. The refusal names the allowed
-     set and the way out, and `functional_role` rides on the tool for a
-     same-role fan-out
+     Spawns are ROLE-CONTAINED around the two merged modes (`executor` /
+     `explore`, types/functional_role.py): `SPAWN_ALLOWED_CHILD_ROLES` lets
+     executor spawn executor / explore, and explore spawn explore only. An
+     absent entry means same-role only, MAIN stays unrestricted, and the
+     allow-list only ever adds read-only roles — that single-hop rule keeps
+     multi-hop safe, so a read-only explore cannot hire a write-capable
+     executor. The refusal names the allowed set and the way out, and
+     `functional_role` rides on the tool for a same-role fan-out
 
   `ExecutionAdvisorGate` is a MAIN-agent-only middleware (never added to
   `_build_child_middlewares`, and `_active` also rejects any
@@ -158,6 +155,8 @@ External callers must go through `agent/tools/subagent/__init__.py`: `spawn_suba
 
 `spawn/core.py` re-exports a facade over `handoff.py`, `validation.py`, `isolation.py`, `child_agent_factory.py`, `lifecycle.py` and `ptc_prefill.py`. Terminal transitions publish through `registry/completion_events.py` + `runtime/event_wait.py`, waking `taskflow_wait_all`, the sweeper and auto-turn's idle wait (the old poll interval remains only as a missed-notification fallback). `registry/delivery_state.py` and `taskflow/step_state.py` each own one transition table. `runtime/effects/` is an opt-in second layer: one intent row per `(kind, key)`, CAS on `(id, generation, status='in_flight')`, wall-clock `due_at`.
 
+The two functional modes share one system prompt, full tool face, and model family (`SUBAGENT_LLM_*`); the mode label rides in the task `HumanMessage` metadata (`run_mode`) and gates write/PTC/LSP-mutating tools at runtime through the child `SubagentToolRoleGate` middleware. Compression summarizes the current run's mode and collapses cross-mode tool calls to one-line placeholders.
+
 Child output is one JSON envelope: `agent/tools/subagent/handoff_schema.py` merges the step's business `output_schema` with `status`/`summary`/`details`/`errors`/`next_steps` + a `handoff` sub-object, injected by `StructuredOutputInjectMiddleware` (child binding 0, reading `StateKey.STEP_OUTPUT_SCHEMA`). Level 0 declares the merged schema at `create_agent` time (LangChain 1.3 ToolStrategy needs its tool upfront); levels 1/2 keep JSON mode + prompt guidance and validate the merged schema post-run. The lifecycle strips `handoff` and injected wrapper fields before storing `result_text` (schema-bound results keep only original business fields so TaskFlow resume validates unchanged), stores the normalized handoff separately, and delivery renders `summary`/`status`/`details` instead of echoing the full result. Task text lives only in the tagged initial HumanMessage (`subagent_task=true`); compression re-injects it as a task anchor.
 
 ## Onboarding — invariants
@@ -165,7 +164,7 @@ Child output is one JSON envelope: `agent/tools/subagent/handoff_schema.py` merg
 - Every built-in child prompt carries `## Task Tracking` in its task-free static section (the task itself rides in the initial HumanMessage): 2+ step work uses the session-local `todo` list, which survives compaction because it lives in SQLite; `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller. The live todo reminder itself remains main-only (`DynamicReminderMiddleware` / `PlanContinuationEnforcer` are not in the child profile).
 - The spawn timeout is a SUBTREE budget: a descendant is capped by its parent's remaining wall clock, with a 1 s fail-fast floor. A depth ladder triples the default per level above the leaf.
 - A parent ending non-OK cascade-kills live descendants; no live child may remain to occupy a SUBAGENT lane.
-- Role containment only ever adds READ-ONLY roles (researcher/librarian) to an executor's allow-list; a write role can never reach a write role through two hops.
+- Role containment only ever adds the READ-ONLY `explore` mode to an executor's allow-list; a write role can never reach a write role through two hops.
 - `time.monotonic()` is process-relative: every persisted monotonic timestamp must be rebased on restore.
 - Result caps are frozen on the run record at spawn; every downstream reader must use that value.
 - Same-flow completion coalescing (`SUBAGENT_INFRA["completion_coalesce_enabled"]`): while another step in the run's TaskFlow is still `DISPATCHED`, the completion skips the EventBus dual-path and auto-turn and only enters the steering queue; the last completion wakes main once and its `before_model` drain injects every queued carrier. The sweeper fails dead `DISPATCHED` steps whose child is TERMINAL past `TASKFLOW_INFRA["dispatched_orphan_grace_s"]` (300 s) as `child_dead_after_grace`, and `pending_injections` keeps consumed tombstones bounded (oldest pruned past 500) so a duplicate cannot revive an already-drained run; rows carry `flow_id` and are purged when the plan/TaskFlow is removed, pruned, GC-failed, or the session is cleared.

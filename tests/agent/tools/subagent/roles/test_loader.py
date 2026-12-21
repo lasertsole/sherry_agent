@@ -1,4 +1,4 @@
-"""T1.2: functional-role definition loader — parsing, override, fail-open, cache."""
+"""Functional-role definition loader — shared dual-mode definition, overrides, fail-open."""
 
 from pathlib import Path
 
@@ -37,99 +37,30 @@ class TestBuiltinDefinitions:
     def test_all_roles_load(self):
         defs = load_all_role_definitions()
         assert set(defs) == set(FunctionalRole)
-        assert len(defs) == 4
+        assert len(defs) == 2
 
-    def test_researcher_frontmatter_parsed(self):
-        definition = load_role_definition(FunctionalRole.RESEARCHER)
-        assert definition is not None
-        assert definition.description.startswith("Read-only research")
-        assert definition.model_tier == "auxiliary"
-        assert definition.tools == [
-            "read_file",
-            "search_files",
-            "terminal",
-            "web",
-            "message_search",
-            "skill_view",
-            "skill_list",
-            "todo",
-            # Coordination tools are opt-in at RUNTIME (the builder returns []
-            # unless COORDINATION enables them); the whitelist names them so a
-            # specialized child reaches the board when it is on. A read-only
-            # role shares and reads findings — only the executor claims.
-            "share_finding",
-            "peers_findings",
-        ]
-
-    def test_general_inherits_all_tools(self):
-        definition = load_role_definition(FunctionalRole.GENERAL)
-        assert definition is not None
-        assert definition.tools is None
-
-    def test_executor_tools_are_real_tool_names(self):
-        definition = load_role_definition(FunctionalRole.EXECUTOR)
-        assert definition is not None
-        assert definition.tools == [
-            "read_file",
-            "write_file",
-            "patch_file",
-            "terminal",
-            "python_repl",
-            "todo",
-            # Coordination tools are opt-in at RUNTIME (the builder returns []
-            # unless COORDINATION enables them); the whitelist names them so a
-            # specialized child reaches the board when it is on. The executor is
-            # the only writer, so it is the only role that claims a path.
-            "claim_scope",
-            "share_finding",
-            "peers_findings",
-        ]
-
-    def test_librarian_frontmatter_parsed(self):
-        definition = load_role_definition(FunctionalRole.LIBRARIAN)
-        assert definition is not None
-        assert definition.description.startswith("External codebase retrieval")
-        assert definition.model_tier == "auxiliary"
-        assert "THE LIBRARIAN" in definition.prompt_body
-
-    def test_librarian_tools_are_real_tool_names(self):
-        definition = load_role_definition(FunctionalRole.LIBRARIAN)
-        assert definition is not None
-        assert definition.tools == [
-            "read_file",
-            "search_files",
-            "terminal",
-            "web",
-            "message_search",
-            "skill_view",
-            "skill_list",
-            "todo",
-            # Coordination (opt-in at runtime; named here so the child reaches
-            # the board when COORDINATION enables it). Read-only roles share and
-            # read findings; only the executor claims a path.
-            "share_finding",
-            "peers_findings",
-        ]
-        assert definition.tools is not None
-        assert "web" in definition.tools
-        assert not {"write_file", "patch_file", "python_repl"} & set(definition.tools)
+    def test_both_modes_share_one_definition(self):
+        executor = load_role_definition(FunctionalRole.EXECUTOR)
+        explore = load_role_definition(FunctionalRole.EXPLORE)
+        assert executor is not None and explore is not None
+        assert executor.description == "Subagent worker with dual-mode capability"
+        assert executor.model_tier == "auxiliary"
+        assert executor.tools is None  # inherit: full shared tool face
+        assert explore.prompt_body == executor.prompt_body
+        assert "EXECUTOR mode" in executor.prompt_body
+        assert "EXPLORE mode" in executor.prompt_body
 
 
 class TestFailOpen:
     def test_missing_definition_returns_none(self, monkeypatch, tmp_path):
         monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
         monkeypatch.setattr(loader, "_DEFINITIONS_DIR", tmp_path / "absent")
-        assert load_role_definition(FunctionalRole.GENERAL) is None
+        assert load_role_definition(FunctionalRole.EXECUTOR) is None
 
     def test_file_without_frontmatter_returns_none(self, monkeypatch, tmp_path):
-        _write_override(tmp_path, "researcher", "no frontmatter at all")
+        _write_override(tmp_path, "explore", "no frontmatter at all")
         monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
-        assert load_role_definition(FunctionalRole.RESEARCHER) is None
-
-    def test_librarian_malformed_frontmatter_returns_none(self, monkeypatch, tmp_path):
-        _write_override(tmp_path, "librarian", "no frontmatter at all")
-        monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
-        assert load_role_definition(FunctionalRole.LIBRARIAN) is None
+        assert load_role_definition(FunctionalRole.EXPLORE) is None
 
     def test_malformed_tools_returns_none(self, monkeypatch, tmp_path):
         _write_override(
@@ -145,32 +76,17 @@ class TestWorkspaceOverride:
     def test_override_wins_over_package_default(self, monkeypatch, tmp_path):
         _write_override(
             tmp_path,
-            "researcher",
-            "---\nname: researcher\ndescription: Custom override\n"
+            "explore",
+            "---\nname: explore\ndescription: Custom override\n"
             "model_tier: main\ntools:\n  - read_file\n---\nCUSTOM BODY\n",
         )
         monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
-        definition = load_role_definition(FunctionalRole.RESEARCHER)
+        definition = load_role_definition(FunctionalRole.EXPLORE)
         assert definition is not None
         assert definition.description == "Custom override"
         assert definition.model_tier == "main"
         assert definition.tools == ["read_file"]
         assert definition.prompt_body == "CUSTOM BODY"
-
-    def test_librarian_override_wins_over_package_default(self, monkeypatch, tmp_path):
-        _write_override(
-            tmp_path,
-            "librarian",
-            "---\nname: librarian\ndescription: Custom librarian\n"
-            "model_tier: main\ntools:\n  - read_file\n---\nCUSTOM LIBRARIAN BODY\n",
-        )
-        monkeypatch.setattr(loader, "WORKSPACE_DIR", tmp_path)
-        definition = load_role_definition(FunctionalRole.LIBRARIAN)
-        assert definition is not None
-        assert definition.description == "Custom librarian"
-        assert definition.model_tier == "main"
-        assert definition.tools == ["read_file"]
-        assert definition.prompt_body == "CUSTOM LIBRARIAN BODY"
 
 
 class TestCache:
@@ -195,24 +111,8 @@ class TestCache:
 
 
 class TestRoleBodiesDoNotOwnTheDepthRole:
-    """A breadth body must not declare spawn capability — the depth prompt owns it.
-
-    The executor body used to carry "Do NOT spawn further subagents (you are a
-    LEAF executor)". That sentence assumes the role is always at max depth, but
-    an executor at depth 1 IS an ORCHESTRATOR — whose prompt says "You MAY
-    spawn" while the body said the opposite. The depth prompt is the only place
-    that owns spawn capability, so a breadth body must stay silent about it.
-    """
-
     def test_no_body_hardcodes_a_depth_role(self):
-        for role in FunctionalRole:
-            body = (get_roles_dir() / role.value / "AGENTS.md").read_text(encoding="utf-8")
-
-            assert "LEAF" not in body, role
-            assert "ORCHESTRATOR" not in body, role
-
-    def test_the_executor_body_keeps_its_other_exclusions(self):
         body = (get_roles_dir() / "executor" / "AGENTS.md").read_text(encoding="utf-8")
-
-        assert "use researcher" in body
+        assert "LEAF" not in body
+        assert "ORCHESTRATOR" not in body
         assert "Do NOT spawn" not in body

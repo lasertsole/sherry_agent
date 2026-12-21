@@ -74,7 +74,7 @@ const summary = computed(() =>
     {
       model: selected.value?.model || '',
       thinking: selected.value?.thinking || '',
-      role: selected.value?.functional_role || 'general',
+      role: selected.value?.functional_role || 'executor',
       skills: selected.value?.skills || []
     },
     null,

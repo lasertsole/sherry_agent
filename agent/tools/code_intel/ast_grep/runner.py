@@ -52,6 +52,7 @@ _REWRITE_METADATA: dict[str, Any] = {
     "compactable": False,
     "prune_summary": "ast-grep rewrite",
     "idempotent": False,
+    "subagent_roles": ["executor"],
 }
 
 

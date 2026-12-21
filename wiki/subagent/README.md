@@ -29,14 +29,14 @@ Source of truth: `agent/tools/subagent/**` (`types/`, `capabilities/`, `roles/`,
 A spawned worker is described by two orthogonal answers to two different questions:
 
 1. **Who may spawn, and over what?** — the **depth role** (`SubagentSessionRole`), derived from nesting depth. It alone decides spawn permission and control scope.
-2. **What kind of worker is this?** — the **functional role** (`FunctionalRole`), an explicit specialization. It alone decides the child LLM tier, the tool allow-list, and role-specific prompt sections.
+2. **What kind of worker is this?** — the **functional mode** (`FunctionalRole`: `executor` or `explore`), a two-value runtime label. Both modes share one system prompt, full tool face, and model family (`SUBAGENT_LLM_*`); the mode gates executor-only tools at runtime and labels the task message.
 
 Completion is then verified by four always-on layers, ordered from the single child run outward to the parent turn: the child-run completion judge and goal loop, the TaskFlow step judge, the `taskflow(action="finish")` flow gates, and the parent-turn completion-drain programmatic gate. The two axes and the gate stack are the subject of this page; the API surface lives in the [module README](../../agent/tools/subagent/README.md).
 
 ### 🧱 Invariants
 
 1. **The axes never merge.** A functional role cannot grant spawn permission, and the depth role cannot change the tool allow-list or the prompt. Both compose on every spawn.
-2. **`general` is the identity role.** With no functional-role hint, spawn behavior is unchanged: no definition is loaded, and the depth role supplies the LLM tier.
+2. **`executor` is the default mode.** With no functional-role hint, the child resolves to `executor`, loading the shared dual-mode definition; legacy `general` / `researcher` / `librarian` names normalize to `executor` / `explore`.
 3. **Spawn privilege is depth-gated twice** — at assembly time (tool-policy intersection) and at call time (a permission check inside the tool itself).
 4. **Role spawning is allow-listed per hop, never chain-walked.** A specialized parent may spawn its own role plus the read-only extras its `SPAWN_ALLOWED_CHILD_ROLES` entry lists; the invariant is single-hop (no permitted non-parent child may be write-capable), which is what makes multi-hop safe without ancestor traversal.
 5. **Completion gates are on by default.** `COMPLETION_JUDGE["enabled"]` and `EVIDENCE_RECONCILIATION["enabled"]` are master switches; when on, only budgets and criteria are inputs.
@@ -49,13 +49,13 @@ Completion is then verified by four always-on layers, ordered from the single ch
 | Axis | Resolved from | Drives |
 |------|---------------|--------|
 | **Depth role** (`SubagentSessionRole`) | nesting depth | spawn permission, control scope |
-| **Functional role** (`FunctionalRole`) | explicit hint → `agent_id` match → configured default | child LLM, tool allow-list, prompt sections |
+| **Functional mode** (`FunctionalRole`) | explicit hint → `agent_id` match → configured default | task mode label, runtime tool gate; shared LLM/tool face |
 
 **Depth role.** `resolve_subagent_capabilities(depth, max_depth)` maps depth `0` to `MAIN` with `ControlScope.CHILDREN`, any `depth >= max_depth` to `LEAF` with `ControlScope.NONE`, and everything in between to `ORCHESTRATOR` with `CHILDREN`. The single predicate behind permission decisions is `can_spawn_children(role)`, true for `MAIN` and `ORCHESTRATOR` only. Depth itself resolves from the run record first, then from the `:subagent:` count in the session key (`get_subagent_depth`). `max_spawn_depth` defaults to `2` and is hard-capped at `2`.
 
-**Functional role.** `_resolve_functional_role(hint, agent_id)` tries the explicit hint (an unknown hint logs a warning and falls through), then the `agent_id` name, then the configured `default_functional_role`, and finally `GENERAL`. `GENERAL` short-circuits before any definition is loaded, which is what keeps the depth-based behavior intact for hint-less spawns.
+**Functional mode.** `_resolve_functional_role(hint, agent_id)` tries the explicit hint (an unknown hint logs a warning and falls through; legacy names migrate), then the `agent_id` name, then the configured `default_functional_role`, and finally `EXECUTOR`. The packaged `executor` definition is a shared dual-mode prompt; `explore` aliases the same definition. The mode is stamped into the child state register (`FUNCTIONAL_ROLE`) and the initial task HumanMessage metadata (`run_mode`).
 
-The two axes are orthogonal in both directions: a `researcher` at depth 1 is still an `ORCHESTRATOR` that may spawn; a `general` at the depth limit is still a `LEAF` that may not.
+The two axes stay orthogonal in both directions: an `explore` child at depth 1 is still an `ORCHESTRATOR` that may spawn (subject to mode containment); an `executor` at the depth limit is still a `LEAF` that may not.
 
 ## 🧰 Functional Roles: Definition, Loading, Behavior
 
@@ -63,35 +63,39 @@ The two axes are orthogonal in both directions: a `researcher` at depth 1 is sti
 
 Built-in definitions ship inside the package, tracked and distributable, at `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`. An optional per-user override may sit (untracked) at `workspace/subagent_roles/<name>/AGENTS.md`; resolution order is **override → package default → none**, and the override directory name is configurable. Each file carries YAML frontmatter (`name`, `description`, `model_tier`, `tools`) plus a markdown body that is appended to the child prompt. `tools: inherit` resolves to “all tools”; an unknown `model_tier` falls back to `inherit`.
 
-| Role | Purpose | Effective LLM tier | Role tool set |
-|------|---------|--------------------|---------------|
-| `general` | Default worker; identity role (its package definition is never loaded) | depth role | all tools + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
-| `researcher` | Read-only codebase and web research | `auxiliary` | `read_file`, `search_files`, `terminal`, `web`, `message_search`, `skill_view`, `skill_list`, `todo` + code-intel `explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `share_finding`, `peers_findings` |
-| `executor` | Write-capable implementation and command execution; the one role that may also spawn read-only `researcher` / `librarian` children | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code`, `todo` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `claim_scope`, `share_finding`, `peers_findings` |
-| `librarian` | Read-only external codebase retrieval: clone, index, and search third-party repos | `auxiliary` | `read_file`, `search_files`, `terminal`, `web`, `message_search`, `skill_view`, `skill_list`, `todo` + code-intel `explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + coordination (opt-in) `share_finding`, `peers_findings` |
+| Mode | Purpose | Effective LLM tier | Shared tool face / enforcement |
+|------|---------|--------------------|-------------------------------|
+| `executor` | Default worker; write-capable implementation and command execution; may also spawn read-only `explore` children | `auxiliary` | full child tool face: `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code`, `todo`, code-intel/LSP, ast-grep, spawn, coordination |
+| `explore` | Read-only codebase and web research | `auxiliary` | same registered face; `SubagentToolRoleGate` refuses `write_file`, `patch_file`, `python_repl`, `execute_code` and mutating `lsp_rename(dry_run=False)` / `lsp_format(write=True)` |
 
-**ast-grep is universal; code-intel is not.** Every functional role (including `general`) additionally receives the ast-grep structural search/rewrite tools `ast_grep_search` and `ast_grep_rewrite`. The tree-sitter code-intel tools `explore` / `callers` / `callees` / `impact` / `semantic_code_search` go to `CODE_INTEL_ROLES` — `researcher`, `librarian`, `executor`, `general` — because they need the symbol index; `semantic_code_search` is the embedding-backed concept search over that index. The LSP tools `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` reach the same four roles for the same reason: they need a running language server, which the child starts lazily and stops when idle. Read-only roles stay in preview; write roles may apply rename/format. `lsp_diagnostics` waits for the asynchronous diagnostics notification, and `lsp_status` reports availability without starting anything. The `execute_code` tool (Programmatic Tool Calling) is executor-only: the executor role receives it, and no other functional role does.
+Legacy names normalize at input boundaries: `general` → `executor`, `researcher` / `librarian` → `explore`. There is one packaged shared dual-mode definition (`executor`; `explore` aliases it); workspace overrides may still replace `workspace/subagent_roles/<mode>/AGENTS.md`.
 
+**Shared face and runtime enforcement.** Every child, in either mode, receives the ast-grep structural tools `ast_grep_search` / `ast_grep_rewrite`, the full tree-sitter code-intel suite (`explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search`), all nine LSP tools (`lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status`, `lsp_hover`), `execute_code` (PTC), spawn tools, and the opt-in coordination tools. The tool metadata declares `subagent_roles` (`["executor"]`, `["executor", "explore"]`, or absent = both). `SubagentToolRoleGate` (child binding 4, before ToolGuardrails) reads the current mode from the state register and refuses disallowed calls with the current mode and adapted roles in the error; `lsp_rename` / `lsp_format` are checked on their arguments (`dry_run=False` / `write=True`) and stay preview-by-default. Both modes share one prompt and one model configuration so prefix-cache content is identical; the task receives a `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` label.
+
+**LLM family.** `SUBAGENT_LLM_*` is the single configured family for both modes; legacy per-role families (`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`) are read as migration fallbacks.
 ### 🛡️ Fail-Open Loader
 
-`load_role_definition(role)` walks the candidate paths, parses the first existing file, and returns `None` on every failure: no file at all, missing or unterminated frontmatter, non-mapping frontmatter, an invalid `tools` value, or an unreadable file. Each parse failure logs a warning; the caller treats `None` as `general`. The loader is fail-open on *model, file, and parse* problems only — it can never turn a malformed definition into a privileged one. `load_all_role_definitions()` caches results in-process; call `invalidate_role_cache()` after editing a workspace override.
+`load_role_definition(role)` walks the candidate paths, parses the first existing file, and returns `None` on every failure: no file at all, missing or unterminated frontmatter, non-mapping frontmatter, an invalid `tools` value, or an unreadable file. Each parse failure logs a warning; the caller treats `None` as the shared EXECUTOR definition. The loader is fail-open on *model, file, and parse* problems only — it can never turn a malformed definition into a privileged one. `load_all_role_definitions()` caches results in-process; call `invalidate_role_cache()` after editing a workspace override.
 
 ### ⚙️ What a Role Drives
 
-**LLM selection.** A per-role model profile wins (it also carries the child's own `max_output_tokens`, default 8192); otherwise an explicit `model_override` applies; otherwise a non-`general` role's `model_tier` applies; otherwise the depth role decides (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM).
+**LLM selection.** A per-session model profile (executor) wins and carries the child's own `max_output_tokens` (default 8192); otherwise an explicit `model_override` applies; otherwise a configured `SUBAGENT_LLM_*` family applies; otherwise the role's `model_tier` applies; otherwise the depth role decides (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM). Both modes use the same resolver and model configuration.
 
 ```text
-per-role model profile (own max_output_tokens, default 8192)
+per-session model profile (executor, own max_output_tokens, default 8192)
   └─► explicit model_override
-        └─► functional-role model_tier ("main" | "auxiliary")
-              └─► depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM)
+        └─► configured SUBAGENT_LLM_* family
+              └─► functional-role model_tier ("auxiliary")
+                    └─► depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM)
 ```
 
-**System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body. Every built-in role also gets `## Task Tracking` in its task-free static section before `## Rules`: use `todo` for 2+ step tasks, mark items `done`, and read the list back after compression. `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller.
+**System prompt.** Both modes load the shared dual-mode `executor` definition: it adds the role line to `## Your Role`, appends the definition body as `## Role Instructions`, and includes `## Task Tracking` in the task-free static section before `## Rules` (use `todo` for 2+ step tasks, mark items `done`, read the list back after compression). The system prompt is mode-agnostic and byte-stable; the mode label lives in the task HumanMessage, not the system prompt. `SubagentPromptContext(has_todo_tool=False)` suppresses the task-tracking section for a tool-denied caller.
 
-**Tool policy.** A role's `tools` list becomes an allow-list, and the default deny-list is cleared because the allow-list already restricts. Per-spawn `extra_tools` join that allow-list; both remain subject to the unconditional `main_only` metadata drop and to any explicit deny-list. `todo` is tagged `scope=both`, so a specialized role that lists it (and `general` through inheritance) gets a session-local todo list.
+**Tool policy.** Both modes receive the full registered child tool face. Per-spawn `extra_tools` join it, subject to the unconditional `main_only` metadata drop and to runtime `SubagentToolRoleGate` decisions. `todo` is tagged `scope=both` and available in both modes.
 
-**Skill visibility.** A specialized role's tools are stamped with `metadata["caller_role"]` next to `caller_scope`; the identity GENERAL role stays unstamped, so the default delegation path keeps the pre-role full view. `skill_list` and `skill_view` hide a skill whose frontmatter `roles: [...]` omits the role; a skill without `roles` is visible to every role, and the main agent skips the check entirely. `skill_view` reads the target SKILL.md directly, so the same `roles` gate is applied there; the delegate `load_skills` validation uses the identical filter. Builtin tags: `multimodal_rag` / `llm_wiki` are hidden from the executor (visible to every other role), `bugfix-contract` is executor-only, and the multimedia chain + `code_wiki` stay all-visible.
+**Compression.** The summarization middleware records each message's mode from `run_mode` metadata, summarizes the current run's mode fully, and collapses cross-mode AIMessage tool calls to `[MODE executed: names — details omitted]` while skipping cross-mode ToolMessages, so an EXPLORE step sharing a session with an EXECUTOR step does not re-inject write-tool noise.
+
+**Skill visibility.** Each child's tools are stamped with `metadata["caller_role"]` (`executor` or `explore`) next to `caller_scope`. `skill_list` and `skill_view` hide a skill whose frontmatter `roles: [...]` omits the mode; a skill without `roles` is visible to every mode, and the main agent skips the check. Legacy role names in `roles:` are normalized (`general` → `executor`, `researcher` / `librarian` → `explore`). `skill_view` reads the target SKILL.md directly, so the same `roles` gate is applied there; the delegate `load_skills` validation uses the identical filter. Builtin tags: `multimodal_rag` / `llm_wiki` are hidden from the executor (visible to `explore`), `bugfix-contract` is executor-only, and the multimedia chain + `code_wiki` stay all-visible.
 
 ## 🔒 Spawn Privilege Guards
 
@@ -107,8 +111,7 @@ call:      check_spawn_permission(session_id)            → "status=forbidden",
 
 The call-time guard backs `sessions_spawn` (the escalation path) in both the tool and the runtime spawn wrapper. `sessions_yield` is protected by assembly-time stripping alone.
 
-**Functional-role containment (a third, orthogonal gate).** Depth decides *whether* a worker may spawn; containment decides *which role* it may spawn. `_check_role_containment` (`spawn/core.py`) reads the requester's own run record — one hop, never the ancestor chain — and consults `SPAWN_ALLOWED_CHILD_ROLES` (`types/functional_role.py`): an absent entry means same-role only, and `MAIN` (no run record) plus `general` (`tools: inherit` = every tool) short-circuit as unrestricted because every specialized allow-list is already a subset of theirs. Widened entries: `executor` may additionally spawn the READ-ONLY `researcher` / `librarian` so it can research before it writes, and the two research roles may spawn each other in addition to their own role. Multi-hop safety rests on a single-hop invariant, not on chain traversal: every permitted non-parent child must be read-only, so a write role can only reach write roles and a read-only role only read-only roles — no path returns to a write capability, and a future entry that would form a cycle (say `researcher → executor`) fails the invariant test instead of opening a hole.
-
+**Functional-mode containment (a third, orthogonal gate).** Depth decides *whether* a worker may spawn; containment decides *which mode* it may spawn. `_check_role_containment` (`spawn/core.py`) reads the requester's own run record — one hop, never the ancestor chain — and consults `SPAWN_ALLOWED_CHILD_ROLES` (`types/functional_role.py`): `executor` may spawn `executor` / `explore`; `explore` may spawn `explore` only; an absent entry means same-role only, and `MAIN` (no run record) is unrestricted. Multi-hop safety rests on a single-hop invariant: every permitted non-parent child is read-only, so a write mode can only reach read-only modes and no path returns to a write capability. A disallowed mode is refused (never silently re-roled) with the allowed set and the way out named in the message: `Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.`
 ## 🧩 Strategy Tables & Guarded Transitions
 
 Two stateful decisions are explicit objects (2026-11-09 design audit):
@@ -256,7 +259,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 | per-spawn `goal_max_turns` | `sessions_spawn` parameter | `None` → configured value | overrides the budget for one spawn |
 | per-spawn `run_timeout_seconds` | `sessions_spawn` parameter / `SubagentConfig.run_timeout_seconds` | `600` s | wall-clock ceiling for the run AND its subtree: frozen on the run, descendants capped by the parent's remaining budget (1 s fail-fast floor); a non-OK parent cascade-kills its live descendants |
 | `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | `FAILED` verdicts retried by TaskFlow resume before the step is blocked |
-| `default_functional_role` | `SubagentConfig` | `"general"` | fallback when neither a hint nor an `agent_id` match resolves |
+| `default_functional_role` | `SubagentConfig` | `"executor"` | fallback when neither a hint nor an `agent_id` match resolves |
 | `roles_override_dir_name` | `SubagentConfig` | `"subagent_roles"` | workspace directory holding optional role overrides |
 | `max_spawn_depth` | `SubagentConfig` | `2` | depth at which the role flips to `LEAF` (hard cap `2`) |
 | `verify_commands` | `config/features/agent_side/evidence_ledger.py` | test / lint / build / typecheck / format families | commands auto-recorded as verification evidence |

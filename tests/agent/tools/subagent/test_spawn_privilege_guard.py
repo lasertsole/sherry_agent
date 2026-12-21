@@ -117,69 +117,13 @@ class TestA1WhitelistIntersection:
         run = _captured_lane[-1]["run"]
         assert run.inherited_tool_allow == ["read_file"]
 
-    @pytest.mark.parametrize(
-        ("hint", "expected_allow"),
-        [
-            (
-                "researcher",
-                [
-                    "read_file",
-                    "search_files",
-                    "terminal",
-                    "web",
-                    "message_search",
-                    "skill_view",
-                    "skill_list",
-                    "todo",
-                    *_COORDINATION_TOOLS,
-                ],
-            ),
-            (
-                "executor",
-                [
-                    "read_file",
-                    "write_file",
-                    "patch_file",
-                    "terminal",
-                    "python_repl",
-                    "todo",
-                    *_EXECUTOR_COORDINATION_TOOLS,
-                ],
-            ),
-            (
-                "librarian",
-                [
-                    "read_file",
-                    "search_files",
-                    "terminal",
-                    "web",
-                    "message_search",
-                    "skill_view",
-                    "skill_list",
-                    "todo",
-                    *_COORDINATION_TOOLS,
-                ],
-            ),
-        ],
-    )
-    def test_builtin_roles_leaf_whitelist_unchanged(
-        self, monkeypatch, _captured_lane, hint, expected_allow
-    ):
+    @pytest.mark.parametrize("hint", ["explore", "executor"])
+    def test_builtin_roles_leaf_inherit_mode_unchanged(self, monkeypatch, _captured_lane, hint):
         monkeypatch.setattr(get_config(), "max_spawn_depth", 1)
 
         _spawn(_captured_lane, functional_role_hint=hint)
 
         run = _captured_lane[-1]["run"]
-        assert run.inherited_tool_allow == expected_allow
-        assert "sessions_spawn" not in run.inherited_tool_allow
-
-    def test_general_role_leaf_inherit_mode_unchanged(self, monkeypatch, _captured_lane):
-        monkeypatch.setattr(get_config(), "max_spawn_depth", 1)
-
-        _spawn(_captured_lane)
-
-        run = _captured_lane[-1]["run"]
-        assert run.functional_role is FunctionalRole.GENERAL
         assert run.inherited_tool_allow == []
         assert run.inherited_tool_deny == [
             "sessions_spawn",
@@ -188,15 +132,31 @@ class TestA1WhitelistIntersection:
             "sessions_send",
         ]
 
-    @pytest.mark.parametrize("hint", ["researcher", "executor", "librarian"])
+    def test_executor_role_leaf_inherit_mode_unchanged(self, monkeypatch, _captured_lane):
+        monkeypatch.setattr(get_config(), "max_spawn_depth", 1)
+
+        _spawn(_captured_lane)
+
+        run = _captured_lane[-1]["run"]
+        assert run.functional_role is FunctionalRole.EXECUTOR
+        assert run.inherited_tool_allow == []
+        assert run.inherited_tool_deny == [
+            "sessions_spawn",
+            "sessions_yield",
+            "subagents_list",
+            "sessions_send",
+        ]
+
+    @pytest.mark.parametrize("hint", ["explore", "executor"])
     def test_builtin_roles_orchestrator_keep_spawn(self, monkeypatch, _captured_lane, hint):
         monkeypatch.setattr(get_config(), "max_spawn_depth", 2)
 
         _spawn(_captured_lane, functional_role_hint=hint)
 
         run = _captured_lane[-1]["run"]
-        assert "sessions_spawn" in run.inherited_tool_allow
-        assert "sessions_yield" in run.inherited_tool_allow
+        assert run.inherited_tool_allow == []
+        assert "sessions_spawn" not in run.inherited_tool_deny
+        assert "sessions_yield" not in run.inherited_tool_deny
 
 
 class TestA2CallTimeGuard:

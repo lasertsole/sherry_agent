@@ -20,7 +20,7 @@ def test_script_round_trips_python_literals(tmp_path: Path) -> None:
             {
                 "step_id": "a",
                 "task_template": "do a",
-                "agent_type": "general@a",
+                "agent_type": "executor@a",
                 "response_schema": {
                     "type": "object",
                     "properties": {"answer": {"type": "string"}},

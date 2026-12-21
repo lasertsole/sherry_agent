@@ -285,7 +285,7 @@ def _original_knowledge(meta: dict[str, Any]) -> dict[str, Any]:
             "step_id": str(item["step_id"]),
             "task": str(item.get("task_template") or ""),
             "depends_on": list(item.get("deps") or []),
-            "functional_role": str(item.get("functional_role") or "general"),
+            "functional_role": str(item.get("functional_role") or "executor"),
             **_step_optional_fields(item),
         }
         # Not accepted by ``new_step`` but part of the compiled LDW contract.

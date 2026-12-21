@@ -154,7 +154,12 @@ def _normalize_scope(raw: Any) -> str:
 # Functional-role values for the ``roles:`` frontmatter field. Canonical
 # implementation: agent/tools/pub_base/skill_utils.py (VALID_SKILL_ROLES).
 # Duplicated for the same import-cycle reason as _SKILL_SCOPES.
-_SKILL_ROLES = ("general", "researcher", "executor", "librarian")
+_SKILL_ROLES = ("executor", "explore")
+_LEGACY_SKILL_ROLE_ALIASES = {
+    "general": "executor",
+    "researcher": "explore",
+    "librarian": "explore",
+}
 
 
 def _normalize_roles(raw: Any) -> list[str] | None:
@@ -174,6 +179,7 @@ def _normalize_roles(raw: Any) -> list[str] | None:
     roles: list[str] = []
     for item in raw:
         value = str(item).strip().lower()
+        value = _LEGACY_SKILL_ROLE_ALIASES.get(value, value)
         if value in _SKILL_ROLES and value not in roles:
             roles.append(value)
     return roles or None

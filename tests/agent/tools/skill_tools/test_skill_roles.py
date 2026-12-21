@@ -34,7 +34,7 @@ _ROLE_FIXTURE = [
         "description": "d",
         "location": "./skills/builtin/core/research_pair/SKILL.md",
         "scope": "all",
-        "roles": ["researcher", "librarian"],
+        "roles": ["explore"],
         "active": True,
     },
     {
@@ -70,12 +70,12 @@ class TestSkillListRoles:
         names = {s["name"] for s in self._run_list("subagent", "executor")["skills"]}
         assert names == {"exec_only", "untagged"}
 
-    def test_researcher_cannot_see_the_executor_skill(self):
-        names = {s["name"] for s in self._run_list("subagent", "researcher")["skills"]}
+    def test_explore_cannot_see_the_executor_skill(self):
+        names = {s["name"] for s in self._run_list("subagent", "explore")["skills"]}
         assert "research_pair" in names
         assert "exec_only" not in names
 
-    def test_identity_role_sees_everything(self):
+    def test_no_role_sees_everything(self):
         names = {s["name"] for s in self._run_list("subagent", None)["skills"]}
         assert names == {"exec_only", "research_pair", "untagged"}
 
@@ -117,7 +117,7 @@ class TestSkillViewRoles:
         return json.loads(tool._run(name=name))
 
     def test_a_foreign_role_is_refused(self, view_skills_dir):
-        result = self._run_view("researcher", "exec_only")
+        result = self._run_view("explore", "exec_only")
         assert result["success"] is False
         assert "not visible to this role" in result["error"]
         assert "executor" in result["error"]
@@ -128,7 +128,7 @@ class TestSkillViewRoles:
         assert result["name"] == "exec_only"
 
     def test_an_untagged_skill_is_allowed_for_every_role(self, view_skills_dir):
-        result = self._run_view("researcher", "untagged")
+        result = self._run_view("explore", "untagged")
         assert result["success"] is True
 
     def test_identity_role_skips_the_check(self, view_skills_dir):
@@ -142,7 +142,7 @@ class TestSkillManageRolesValidation:
         return f"---\nname: probe\ndescription: d\n{frontmatter}---\n\nBody."
 
     def test_valid_roles_accepted(self):
-        assert _validate_frontmatter(self._content("roles: [executor, librarian]\n")) is None
+        assert _validate_frontmatter(self._content("roles: [executor, explore]\n")) is None
         assert _validate_frontmatter(self._content("roles: []\n")) is None
         assert _validate_frontmatter(self._content("")) is None
 

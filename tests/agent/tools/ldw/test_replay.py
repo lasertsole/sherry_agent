@@ -57,7 +57,7 @@ async def test_third_replay_runs_and_second_run_hits_journal(tmp_path, monkeypat
             calls.append(input["messages"][-1].content)
             return {"messages": [AIMessage(content="ok")]}
 
-        return Roster().register("general@a", runnable=RunnableLambda(_leaf))
+        return Roster().register("executor@a", runnable=RunnableLambda(_leaf))
 
     monkeypatch.setattr(replay_mod, "register_roster", _roster)
 
@@ -105,7 +105,9 @@ async def test_compile_on_miss_writes_skill_script(tmp_path, monkeypatch) -> Non
     monkeypatch.setattr(
         replay_mod,
         "register_roster",
-        lambda _meta, _sid, **_kwargs: Roster().register("general@a", runnable=RunnableLambda(_ok)),
+        lambda _meta, _sid, **_kwargs: Roster().register(
+            "executor@a", runnable=RunnableLambda(_ok)
+        ),
     )
 
     result = await replay_mod.replay_plan("sess", plan_key="k1", variant_input="v")

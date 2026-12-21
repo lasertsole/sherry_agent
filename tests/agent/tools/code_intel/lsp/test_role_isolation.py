@@ -1,4 +1,4 @@
-"""Role isolation: the LSP tools reach RESEARCHER children and nowhere else."""
+"""LSP/code-intel tools are shared across modes; main still has none."""
 
 from __future__ import annotations
 
@@ -63,16 +63,6 @@ def _build(**kwargs) -> None:
     asyncio.run(_build_child_agent(system_prompt="child", **kwargs))
 
 
-def _tool_names(captured: dict) -> set[str]:
-    return {tool.name for tool in captured["tools"]}
-
-
-def _role(value: str):
-    from agent.tools.subagent.types import FunctionalRole
-
-    return FunctionalRole(value)
-
-
 class TestMainAgentHasNoLsp:
     def test_main_builders_reference_no_lsp(self) -> None:
         from agent.tools import _MAIN_TOOLS_BUILDERS
@@ -91,62 +81,17 @@ class TestMainAgentHasNoLsp:
         assert "build_lsp_tools" not in source
 
 
-class TestResearcherGetsLsp:
-    def test_researcher_child_gets_lsp_code_intel_and_ast_grep(self, _wiring: dict) -> None:
-        _build(
-            tools=[_StubTool("read_file")],
-            tool_allow=["read_file"],
-            tool_deny=[],
-            functional_role=_role("researcher"),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert LSP_NAMES <= names
-        assert CODE_INTEL_NAMES <= names
-        assert AST_GREP_NAMES <= names
-
-
-class TestLibrarianGetsLsp:
-    def test_librarian_child_gets_lsp_code_intel_and_ast_grep(self, _wiring: dict) -> None:
-        _build(
-            tools=[_StubTool("read_file"), _StubTool("terminal")],
-            tool_allow=["read_file", "terminal", "web"],
-            tool_deny=[],
-            functional_role=_role("librarian"),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert LSP_NAMES <= names
-        assert CODE_INTEL_NAMES <= names
-        assert AST_GREP_NAMES <= names
-
-
-class TestWriteRolesGetLsp:
-    @pytest.mark.parametrize("role_name", ["general", "executor"])
-    def test_write_role_child_gets_lsp_and_code_intel(self, _wiring: dict, role_name: str) -> None:
-        _build(
-            tools=[_StubTool("read_file"), _StubTool("write_file"), _StubTool("terminal")],
-            tool_allow=["read_file", "write_file", "terminal", "python_repl"],
-            tool_deny=[],
-            functional_role=_role(role_name),
-            model_tier="auxiliary",
-        )
-        names = _tool_names(_wiring)
-        assert LSP_NAMES <= names
-        assert CODE_INTEL_NAMES <= names
-        assert AST_GREP_NAMES <= names
-
-
-class TestReadOnlyRoleGetsLsp:
-    def test_librarian_child_gets_lsp(self, _wiring: dict) -> None:
-        # The reviewer role was removed; the read-only librarian is its closest
-        # legal replacement and, like every remaining role, receives the LSP tools.
+class TestBothModesGetLsp:
+    @pytest.mark.parametrize("role_name", ["executor", "explore"])
+    def test_child_gets_lsp_code_intel_and_ast_grep(self, _wiring: dict, role_name: str) -> None:
         _build(
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal"],
             tool_deny=[],
-            functional_role=_role("librarian"),
+            functional_role=role_name,
             model_tier="auxiliary",
         )
-        assert LSP_NAMES <= _tool_names(_wiring)
-        assert AST_GREP_NAMES <= _tool_names(_wiring)
+        names = {tool.name for tool in _wiring["tools"]}
+        assert LSP_NAMES <= names
+        assert CODE_INTEL_NAMES <= names
+        assert AST_GREP_NAMES <= names

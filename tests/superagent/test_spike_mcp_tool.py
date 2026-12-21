@@ -83,7 +83,7 @@ def test_mcp_tool_is_visible_in_the_subagent_tool_face(
         [],
         [],
         [],
-        FunctionalRole.GENERAL,
+        FunctionalRole.EXECUTOR,
         "superagent-spike",
     )
 

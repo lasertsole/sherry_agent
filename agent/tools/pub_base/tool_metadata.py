@@ -54,6 +54,7 @@ class ToolMetadata(TypedDict, total=False):
     delegation_pressure: str
     high_risk: bool
     idempotent: bool
+    subagent_roles: list[str]
 
 
 #: Conservative defaults for built-in tools.  Unknown behavior is never

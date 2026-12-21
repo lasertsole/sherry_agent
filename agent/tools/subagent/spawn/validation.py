@@ -13,7 +13,7 @@ from loguru import logger
 
 from ..config import get_config
 from ..types.capability import SubagentSessionRole
-from ..types.functional_role import FunctionalRole
+from ..types.functional_role import ROLE_MIGRATION, FunctionalRole, migrate_role_name
 from ..roles import RoleDefinition
 from ..registry import queries
 from ..capabilities import can_spawn_children
@@ -47,29 +47,33 @@ _SPAWN_CONTROL_TOOLS = (
 )
 
 
+#: Legacy role-name aliases accepted by hints/agent ids/config.
+_ROLE_MIGRATION = dict(ROLE_MIGRATION)
+
+
 def _resolve_functional_role(
     hint: str | None,
     agent_id: str,
 ) -> FunctionalRole:
-    """Resolve the functional role from an explicit hint or an agent_id name match.
+    """Resolve the runtime mode from a hint / agent_id / configured default.
 
-    Priority: explicit hint → agent_id name match → GENERAL default.
-    Unknown hints and non-role agent_ids fall back to GENERAL, which leaves the
-    pre-migration behavior untouched.
+    Priority: explicit hint → agent_id match → configured default → EXECUTOR.
+    Legacy names (general/researcher/librarian) map through ``_ROLE_MIGRATION``;
+    unknown hints fall back to EXECUTOR, the full-access default mode.
     """
+    for raw in (hint, agent_id):
+        if not raw:
+            continue
+        candidate = migrate_role_name(raw)
+        if candidate in {role.value for role in FunctionalRole}:
+            return FunctionalRole(candidate)
     if hint:
-        try:
-            return FunctionalRole(hint)
-        except ValueError:
-            logger.warning("Unknown functional_role hint '{}', falling back to GENERAL", hint)
+        logger.warning("Unknown functional_role hint '{}', falling back to EXECUTOR", hint)
+    default_raw = migrate_role_name(getattr(get_config(), "default_functional_role", None))
     try:
-        return FunctionalRole(agent_id)
+        return FunctionalRole(default_raw or FunctionalRole.EXECUTOR.value)
     except ValueError:
-        pass
-    try:
-        return FunctionalRole(get_config().default_functional_role)
-    except ValueError:
-        return FunctionalRole.GENERAL
+        return FunctionalRole.EXECUTOR
 
 
 def _check_role_containment(
@@ -95,18 +99,20 @@ def _check_role_containment(
     parent_run = get_run_by_child_session_key(requester_session_key)
     if parent_run is None:
         return None  # MAIN — the orchestrating root is not contained
-    parent_role = getattr(parent_run, "functional_role", FunctionalRole.GENERAL)
-    if parent_role == FunctionalRole.GENERAL:
-        return None  # inherit mode: every specialized whitelist is a subset
+    parent_role = getattr(parent_run, "functional_role", FunctionalRole.EXECUTOR)
+    try:
+        parent_role = FunctionalRole(parent_role)
+    except ValueError:
+        parent_role = FunctionalRole(migrate_role_name(str(parent_role)) or "executor")
     allowed = SPAWN_ALLOWED_CHILD_ROLES.get(parent_role, frozenset({parent_role}))
     if child_functional_role in allowed:
         return None
     allowed_names = " / ".join(role.value for role in sorted(allowed, key=str))
     return (
-        f"Capability containment: a {parent_role} subagent can only spawn "
-        f"these roles: {allowed_names} (requested {child_functional_role}). "
-        'Pass functional_role="<one of the allowed roles>"; use a general '
-        "subagent or the main agent to spawn a different role."
+        f"Capability containment: a {parent_role.value} subagent can only spawn "
+        f"these modes: {allowed_names} (requested {child_functional_role.value}). "
+        'Pass functional_role="<one of the allowed modes>"; use a main agent '
+        "to spawn a different mode."
     )
 
 

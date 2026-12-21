@@ -151,7 +151,7 @@ function makeAgentStore(overrides: { config?: Record<string, unknown> } = {}) {
   const saved: Array<Record<string, unknown>> = [];
   const store = reactive({
     catalog: {
-      subagent_roles: [{ role: 'researcher', model_tier: 'auxiliary', description: 'r' }],
+      subagent_roles: [{ role: 'executor', model_tier: 'auxiliary', description: 'r' }],
       skills: [
         { name: 'image_to_text', builtin: true, description: 'Media in.', required: true },
         { name: 'alpha', builtin: true, description: 'Shipped skill.' },
@@ -159,7 +159,7 @@ function makeAgentStore(overrides: { config?: Record<string, unknown> } = {}) {
       ]
     },
     catalogLoaded: true,
-    subagentRoles: [{ role: 'researcher', model_tier: 'auxiliary', description: 'r' }],
+    subagentRoles: [{ role: 'executor', model_tier: 'auxiliary', description: 'r' }],
     skills: {
       builtin: [
         { name: 'image_to_text', builtin: true, description: 'Media in.', required: true },
@@ -220,10 +220,10 @@ describe('PersonaPanel agent-config tabs', () => {
 
     // The Agent models tab leads with Main agent and keeps the per-role pickers under Subagent.
     expect(panel.find('[data-test="agent-main-model"]').exists()).toBe(true);
-    expect(panel.find('[data-test="agent-role-model-researcher"]').exists()).toBe(false);
+    expect(panel.find('[data-test="agent-role-model-executor"]').exists()).toBe(false);
     await panel.get('[data-test="agent-models-scope-subagent"]').trigger('click');
     await flushPromises();
-    expect(panel.find('[data-test="agent-role-model-researcher"]').exists()).toBe(true);
+    expect(panel.find('[data-test="agent-role-model-executor"]').exists()).toBe(true);
     expect(panel.find('[data-test="agent-main-model"]').exists()).toBe(false);
   });
 
@@ -232,9 +232,9 @@ describe('PersonaPanel agent-config tabs', () => {
     await panel.get('[data-test="agent-models-scope-subagent"]').trigger('click');
     await flushPromises();
 
-    await panel.get('[data-test="agent-role-model-researcher"]').setValue('p1');
+    await panel.get('[data-test="agent-role-model-executor"]').setValue('p1');
     await flushPromises();
-    const input = panel.get('[data-test="agent-role-max-output-researcher"]');
+    const input = panel.get('[data-test="agent-role-max-output-executor"]');
     expect((input.element as HTMLInputElement).value).toBe('8192');
 
     (input.element as HTMLInputElement).value = '16384';
@@ -250,7 +250,7 @@ describe('PersonaPanel agent-config tabs', () => {
 
     expect(db.createPersonaPreset.mock.calls[0]![3]).toEqual({
       subagent_models: {
-        researcher: {
+        executor: {
           id: 'p1',
           label: '测试档案',
           provider: 'zhipu',

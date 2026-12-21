@@ -569,6 +569,7 @@ class LspRenameTool(_LspTool):
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp rename",
+        "subagent_roles": ["executor", "explore"],
     }
 
     def _run(
@@ -714,6 +715,7 @@ class LspFormatTool(_LspTool):
         **_SCOPE_METADATA,
         "compactable": False,
         "prune_summary": "lsp format",
+        "subagent_roles": ["executor", "explore"],
     }
 
     def _run(

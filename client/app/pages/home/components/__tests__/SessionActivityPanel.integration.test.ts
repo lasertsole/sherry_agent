@@ -22,7 +22,7 @@ vi.stubGlobal('useRightSidebarStore', () => stores.rightSidebar);
 // Auto-imported composable → module mock (the store globals above are stubbed).
 vi.mock('@/composables/useSubagentTasks', () => ({
   useSubagentTasks: () => ({
-    roleLabel: () => 'researcher',
+    roleLabel: () => 'executor',
     runLabel: (run: { run_id: string }) => `run ${run.run_id}`,
     statusLabel: () => 'RUNNING'
   })
@@ -93,7 +93,7 @@ describe('SessionActivityPanel', () => {
     expect(wrapper.find('[data-test="session-activity-run-run-done"]').exists()).toBe(false);
     const row = wrapper.get('[data-test="session-activity-run-run-1"]');
     expect(row.text()).toContain('run run-1');
-    expect(row.text()).toContain('researcher');
+    expect(row.text()).toContain('executor');
 
     await row.trigger('click');
     expect(stores.rightSidebar.openTab).toHaveBeenCalledWith('subagentActivity', { runId: 'run-1' });

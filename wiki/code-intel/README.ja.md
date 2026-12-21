@@ -4,7 +4,7 @@
 
 > 本稿は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)と[サブエージェント設計ページ](../subagent/README.ja.md)の設計レイヤの姉妹編です。前者は spawn パイプライン、ロール別ツールポリシー、`sessions_*` ツールのランタイムと API のリファレンスであり、後者は二軸ロールモデル（深さロール × 機能ロール）を述べます。本ページはそれらのロールが使うコード検索フレームワーク——tree-sitter シンボル索引、ast-grep の構造検索と書き換え、LSP 精密検索ツール、埋め込みベースのセマンティックコード検索——を記録します。
 
-事実の出典：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/subagent/roles/definitions/librarian/AGENTS.md`。以下の記述はすべてこのコードに対して検証済みです。
+事実の出典：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py`、`agent/tools/subagent/roles/definitions/executor/AGENTS.md` と `agent/middlewares/subagent_tool_role_gate/core.py`。以下の記述はすべてこのコードに対して検証済みです。
 
 ## 目次
 
@@ -28,26 +28,26 @@ Code Intel は 5 つの検索エンジンでコード理解の問いに答えま
 
 | 層 | 答える問い | ツール | 開放範囲 |
 |----|------------|--------|----------|
-| **キーワード検索** | このリテラルや正規表現はどこに出るか——内容か、ファイル名か？ | `search_files` | メインエージェント + `researcher` + `librarian` |
-| **Tree-sitter シンボル索引** | シンボルはどこで定義され、誰が呼ぶか？ | `explore`、`callers`、`callees`、`impact`, `path` | `CODE_INTEL_ROLES`（researcher / librarian / executor / general） |
+| **キーワード検索** | このリテラルや正規表現はどこに出るか——内容か、ファイル名か？ | `search_files` | メインエージェント + `executor` / `explore` |
+| **Tree-sitter シンボル索引** | シンボルはどこで定義され、誰が呼ぶか？ | `explore`、`callers`、`callees`、`impact`, `path` | すべての子エージェント（`executor` / `explore`） |
 | **ast-grep** | どのコードがこの構造形を持ち、どう書き換えるか？ | `ast_grep_search`、`ast_grep_rewrite` | すべてのサブエージェント |
-| **LSP** | 型チェッカーはこの位置について何を知るか？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | `CODE_INTEL_ROLES` |
-| **セマンティック検索** | この概念を実装するのはどのコードか？ | `semantic_code_search` | `CODE_INTEL_ROLES` |
+| **LSP** | 型チェッカーはこの位置について何を知るか？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | すべての子エージェント（`executor` / `explore`） |
+| **セマンティック検索** | この概念を実装するのはどのコードか？ | `semantic_code_search` | すべての子エージェント（`executor` / `explore`） |
 
 4 層は 1 つのワークフローとして組み合わさります：`explore` がシンボルと呼び出し経路を特定し、`ast_grep_search` が言語横断で構造パターンを探し、LSP ツールが型を意識して定義と参照を解決し、`semantic_code_search` が名前で一致しないときに概念で検索します。4 層すべては子エージェントの組み立て時に構築・注入されます。
 
 ```text
-child agent assembly (spawn/core.py)
-  base tools → role policy (allow / deny / main_only gate)
-    ├─ role ∈ CODE_INTEL_ROLES?  → + explore/callers/callees/impact/path (+ semantic_code_search when enabled)
-    │                              + the eight lsp_* tools
-    └─ always                    → + ast_grep_search / ast_grep_rewrite
+child agent assembly (spawn/child_agent_factory.py)
+  base tools → 共有子ツール面（executor / explore）
+    ├─ + explore/callers/callees/impact/path（有効時は + semantic_code_search）
+    ├─ + 9 個の lsp_* ツール（lsp_hover 含む）
+    └─ + ast_grep_search / ast_grep_rewrite（executor 専用 metadata、SubagentToolRoleGate が強制）
 ```
 
 ## 🧱 設計不変条件
 
 1. **メインエージェントはこれらのツールを決して見ません。** code-intel と LSP のビルダーは `_MAIN_TOOLS_BUILDERS` に登録されません。注入は `_build_child_agent` の内部、ロールツールポリシーの後だけで行われます。
-2. **ツール面はロールで制御されます。** tree-sitter スイートと 9 つの LSP ツールは `CODE_INTEL_ROLES`（`researcher`、`librarian`、`executor`、`general`）に渡されます。ast-grep は中核的な構造能力のため、すべての機能ロールが利用できます。4 ロールは同じツール面を共有し、違いはプロンプトだけです。読み取り専用ロールは `lsp_rename`/`lsp_format` をプレビューのままにし、書き込みロールは明示的に適用できます（既定はプレビュー）。
+2. **ツール面は共有され、書き込みツールは実行時にゲートされます。** 統合後の両モード（`executor`、`explore`）は同じ登録スイート——tree-sitter、9 個の LSP ツール、ast-grep、セマンティック検索——を受け取ります。`SubagentToolRoleGate` は `metadata["subagent_roles"]` を使い、EXPLORE モードで `ast_grep_rewrite`、`lsp_rename(dry_run=False)`、`lsp_format(write=True)` を拒否します。既定は両モードともプレビューです。
 3. **fail-open が契約です。** バイナリ欠如、解析不能なファイル、利用不能なモデル、タイムアウト、拒否された要求はすべて実行可能なメッセージ付きの JSON ペイロードを返します。検索の失敗が子エージェントのターンに例外を投げることはありません。
 4. **すべてが構造的に有界です。** ファイル数、ファイルあたりのバイト数、構築時間、バッチ、結果数、パス数、パターンサイズ、開くファイル数に上限があります。LSP マネージャはさらに LRU 同時実行上限とアイドル回収を課します。
 5. **書き込みはオプトインで、封じ込めを検証します。** `ast_grep_rewrite` は `dry_run=false` でない限りプレビューし、`lsp_rename` と `lsp_format` は適用フラグなしではプレビューだけです。すべての書き込み経路はディスクに触れる前にトラバーサルとプロジェクトルート内包を再検証します。
@@ -217,18 +217,16 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 
 ## 🧭 ロールモデルとツール面
 
-`agent/tools/subagent/types/functional_role.py` の `CODE_INTEL_ROLES` は、ツール注入（`agent/tools/subagent/spawn/core.py`）とプロンプト指針（`agent/tools/subagent/spawn/system_prompt.py`）の両方にとって唯一の真実の源であり、ツール面とその文書がずれることはありません：
+ロール統合後（`agent/tools/subagent/types/functional_role.py`）、code-intel 用のロール一覧は別にありません：両モードは子エージェント組み立て時（`agent/tools/subagent/spawn/child_agent_factory.py`）に完全な code-intel スイートを受け取り、書き込み工具は `SubagentToolRoleGate` が実行時に強制します：
 
-| 機能ロール | Tree-sitter スイート | LSP ツール | ast-grep |
-|------------|----------------------|------------|----------|
-| `researcher` | あり | あり | あり |
-| `librarian` | あり | あり | あり |
-| `general` | あり | あり | あり |
-| `executor` | あり | あり | あり |
+| 機能モード | Tree-sitter スイート | LSP ツール | ast-grep 検索 | ast-grep 書き換え / LSP 適用 |
+|----------|------------------|----------|---------------|--------------------------|
+| `executor` | あり | あり | あり | あり |
+| `explore` | あり | あり | あり | プレビュー/既定のみ可、それ以外は拒否 |
 
-4 つの対象ロールは同じツールを注入され、違いはプロンプトだけです。`CODE_INTEL_WRITE_ROLES`（`executor`、`general`）は `dry_run=false` / `write=true` を渡してリネームや整形を適用できます。`researcher` / `librarian` は決して適用しないよう指示されます。軽い検索は書き込みロールが直接行い、重い多段調査は spawn した `researcher` に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
+両モードは同じ注入ツールと同じシステムプロンプトを共有します（タスク HumanMessage にのみ `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` が付きます）。`explore` はプレビュー用引数のみ渡せます：`SubagentToolRoleGate` が `lsp_rename(dry_run=False)`、`lsp_format(write=True)`、executor 専用ツールを拒否します。軽い検索は直接行い、重い多段調査は spawn した `explore` 子に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
 
-メインエージェントはこの表の外にあります：ビルダーは `_MAIN_TOOLS_BUILDERS` に決して追加されず、分離テストが `build_lsp_tools` の不在をそのリストと `agent.tools` 名前空間の両方で主張します。`agent/tools/subagent/roles/definitions/librarian/AGENTS.md` の `librarian` 定義は想定される外部リポジトリのワークフロー——`terminal` でクローンし、`explore` と `semantic_code_search` で索引化・検索し、パーマリンクで答える——を記録しています。`search_files` はそのゲートの例外です：メインのツール（`_MAIN_TOOLS_BUILDERS` に含まれます）であり、`researcher` / `librarian` が許可リストで名指ししているため、キーワード検索はメインエージェントが code-intel の役割と共有する唯一の検索面です。二軸ロールモデル自体（深さロール × 機能ロール）は[サブエージェント設計ページ](../subagent/README.ja.md)に、ロール別のツール一覧は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)にあります。
+メインエージェントはこの表の外にあります：ビルダーは `_MAIN_TOOLS_BUILDERS` に決して追加されず、分離テストが `build_lsp_tools` の不在をそのリストと `agent.tools` 名前空間の両方で主張します。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` の共有定義は想定される調査ワークフロー——必要なら `terminal` でクローンし、`explore` と `semantic_code_search` で索引化・検索し、パーマリンクで答える——を記録しています。`search_files` はキーワード検索面で、メインのツール（`_MAIN_TOOLS_BUILDERS` に含まれる）かつ子も利用できるため、メインエージェントと子が共有する唯一の検索面です。二軸ロールモデル（深さロール × 機能モード）は[サブエージェント設計ページ](../subagent/README.ja.md)に、共有ツール面は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)にあります。
 
 ## ⚙️ 設定
 
@@ -239,7 +237,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | 固定 `0.43.0`、50 一致、16 KiB パターン、30 秒実行タイムアウト、64 パス、60 秒プロビジョニングタイムアウト、5 秒バージョンプローブ |
 | `LSP` | `config/features/agent_side/lsp.py` | 要求 10 秒、起動 15 秒、診断 15 秒、同時サーバー 3、アイドル停止 300 秒、50 結果、開くファイル 32、1 ファイル 1 MB、自動インストール無効 |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled、`SHERRY_RG_PATH`、runtime ディレクトリ、5 s のバージョンプローブ、5 s / 5 s の回収猶予。スキャン予算とマッチ上限は `TOOLS_TIMEOUTS` |
-| `CODE_INTEL_ROLES` | `agent/tools/subagent/types/functional_role.py` | `researcher`、`librarian`、`executor`、`general`（`CODE_INTEL_WRITE_ROLES` = `executor`、`general`） |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 実行時の metadata `subagent_roles`。`executor` / `explore` とも共有 code-intel ツール面を得る |
 
 インデックスのデータベースは**セッションのプロジェクトディレクトリ**に従います：spawn 時は `<project_root>/.sherry/codeintel/index.db` に索引します（`agent/tools/code_intel/roots.py::index_db_for_root`）。プロジェクトを交互に使っても共有インデックスを再構築しません（保存されるパスはプロジェクト相対で、ルートをまたぐと衝突します）。プロジェクトルートが無い呼び出しは共有の `CODE_INTEL_DIR / "index.db"`（`config/path.py` の `CODE_INTEL_DIR = APP_HOME / ".codeintel"`）にフォールバックし、`code_intel_index_db_path` で明示的に固定でき、`SHERRY_CODE_INTEL_DB` が呼び出し時にパスを上書きします（`SHERRY_CODE_INTEL_ROOT` はルートを上書き）。
 
@@ -280,7 +278,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 - **ast-grep の初回使用はバイナリをダウンロードします。** プロビジョニング経路は 60 秒のタイムアウトで有界され、チェックサム不一致ならインストールを拒否します。オフラインやアセットのないプラットフォームではインストールヒントを返します。
 - **LSP サーバーは重量級です。** マネージャは同時 3 に制限し、300 秒のアイドル後に回収し、最も長く使われていないサーバーを追い出します。ある言語の最初の要求はサーバー起動コストを払い、サーバーがウィンドウ内に何も発行しなければ `lsp_diagnostics` は `timed_out` を返すことがあります。
 - **本ホストの LSP カバレッジは部分的です。** 発見できるのは `python` と `typescript` だけです。`rust` は解決できますがツールチェーン部品なしでは起動できず、残る 7 言語はインストールが必要です。自動インストールは既定で無効なので、サーバー欠如がパッケージマネージャ実行を引き起こすことはありません。
-- **librarian のツール面は `read_file` / `search_files` / `terminal` / `web` と code-intel スイートです。** `search_files` は `_MAIN_TOOLS_BUILDERS` にある主ツールで、librarian / researcher が許可リストに名指ししています。
+- **explore 子のツール面は `read_file` / `search_files` / `terminal` / `web` と code-intel スイートです。** `search_files` は `_MAIN_TOOLS_BUILDERS` にある主ツールで、子も利用できます。`explore` 子は同じ登録面を持ち、書き込みはゲートで拒否されます。
 - **書き込みは設計上 2 段階です。** `ast_grep_rewrite`、`lsp_rename`、`lsp_format` は明示的に要求されたときだけ書き込みます。プレビューが安全な既定であり、適用された編集も封じ込め検証を受けます。
 
 ## 🗺️ テストマップ

@@ -34,7 +34,7 @@ def role_skills_dir(tmp_path, monkeypatch):
     _write_skill(
         skills_dir,
         "builtin/core/research_pair",
-        "name: research_pair\ndescription: Research pair\nroles: [researcher, librarian]\n",
+        "name: research_pair\ndescription: Research pair\nroles: [explore]\n",
     )
     _write_skill(
         skills_dir,
@@ -63,7 +63,7 @@ class TestScanSkillsRoles:
     def test_list_parsed(self, role_skills_dir):
         skills = {s["name"]: s for s in scan_skills(use_cache=False)}
         assert skills["exec_only"]["roles"] == ["executor"]
-        assert skills["research_pair"]["roles"] == ["researcher", "librarian"]
+        assert skills["research_pair"]["roles"] == ["explore"]
 
     def test_absent_is_none(self, role_skills_dir):
         skills = {s["name"]: s for s in scan_skills(use_cache=False)}
@@ -89,8 +89,8 @@ class TestGetSkillsTextRoles:
         assert "untagged" in xml
         assert "research_pair" not in xml
 
-    def test_researcher_sees_its_skill_not_the_executor_one(self, role_skills_dir):
-        xml = get_skills_text(caller_scope="subagent", caller_role="researcher")
+    def test_explore_sees_its_skill_not_the_executor_one(self, role_skills_dir):
+        xml = get_skills_text(caller_scope="subagent", caller_role="explore")
         assert "research_pair" in xml
         assert "exec_only" not in xml
 

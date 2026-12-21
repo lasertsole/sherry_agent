@@ -34,34 +34,22 @@ def test_leaf_tools_uses_the_child_assembly_contract(monkeypatch) -> None:
     assert captured["extra"] == ["web"]
     assert captured["role"].value == "executor"
     assert captured["session_id"] == "sess"
-    assert "read_file" in captured["allow"]
-
-
-def test_role_allow_list_is_forwarded(monkeypatch) -> None:
-    captured: dict = {}
-
-    def _assemble(_tools, allow, _deny, _extra, _role, _session_id):
-        captured["allow"] = allow
-        return []
-
-    monkeypatch.setattr("agent.tools.subagent.spawn.core._assemble_child_tools", _assemble)
-    _leaf_tools({"functional_role": "researcher"}, "sess")
-
-    assert "read_file" in captured["allow"]
-    assert "write_file" not in captured["allow"]
-
-
-def test_general_role_inherits_all_tools(monkeypatch) -> None:
-    captured: dict = {}
-
-    def _assemble(_tools, allow, _deny, _extra, _role, _session_id):
-        captured["allow"] = allow
-        return []
-
-    monkeypatch.setattr("agent.tools.subagent.spawn.core._assemble_child_tools", _assemble)
-    _leaf_tools({"functional_role": "general"}, "sess")
-
     assert captured["allow"] is None
+
+
+def test_all_modes_inherit_the_shared_tool_face(monkeypatch) -> None:
+    captured: dict = {}
+
+    def _assemble(_tools, allow, _deny, _extra, role, _session_id):
+        captured["allow"] = allow
+        captured["role"] = role
+        return []
+
+    monkeypatch.setattr("agent.tools.subagent.spawn.core._assemble_child_tools", _assemble)
+    for raw, expected in (("researcher", "explore"), ("general", "executor")):
+        _leaf_tools({"functional_role": raw}, "sess")
+        assert captured["allow"] is None
+        assert captured["role"].value == expected
 
 
 def test_schema_step_registers_a_builder(monkeypatch) -> None:
@@ -80,7 +68,7 @@ def test_schema_step_registers_a_builder(monkeypatch) -> None:
         lambda _step, _sid, response_format: (RunnableLambda(lambda x: x), []),
     )
     roster = register_roster(meta, "sess")
-    entry = roster.resolve("general@a")
+    entry = roster.resolve("executor@a")
     assert entry.builder is not None
     runnable = entry.builder(response_format=ToolStrategy(to_pydantic_model(schema)))
     assert callable(runnable.ainvoke)

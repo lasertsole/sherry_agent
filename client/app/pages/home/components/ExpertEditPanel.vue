@@ -164,7 +164,7 @@ const modelOptions = [
   { label: 'deepseek', value: 'deepseek' }
 ];
 const thinkingLevels = ['off', 'low', 'medium', 'high'];
-const roles = ['executor', 'researcher', 'reviewer', 'librarian', 'general'];
+const roles = ['executor', 'explore'];
 const availableSkills = computed(() =>
   Array.from(new Set(store.experts.flatMap(expert => expert.skills))).map(name => ({ name }))
 );

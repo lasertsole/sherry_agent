@@ -17,7 +17,7 @@ def agent_type_for_step(step: dict[str, Any]) -> str:
     capability; the step suffix is required because the PTC prefill script is
     step-scoped and a shared runnable cannot know which step is executing.
     """
-    role = str(step.get("functional_role") or "general")
+    role = str(step.get("functional_role") or "executor")
     extra = sorted(str(name) for name in (step.get("extra_tools") or []) if str(name))
     suffix = f"+xt:{','.join(extra)}" if extra else ""
     return f"{role}{suffix}@{step.get('step_id') or '?'}"
@@ -101,7 +101,7 @@ def compile_plan_to_workflow(plan_knowledge: dict[str, Any]) -> dict[str, Any]:
             {
                 "step_id": step_id,
                 "task_template": task,
-                "functional_role": str(step.get("functional_role") or "general"),
+                "functional_role": str(step.get("functional_role") or "executor"),
                 "extra_tools": [str(n) for n in (step.get("extra_tools") or [])],
                 "agent_type": agent_type_for_step(step),
                 "deps": [str(dep) for dep in (step.get("depends_on") or step.get("deps") or [])],

@@ -136,7 +136,7 @@ def plan_knowledge_from_flow(session_id: str, *, flow_id: str = "") -> dict[str,
         item: dict[str, Any] = {
             "step_id": str(step.get("step_id") or ""),
             "task": str(step.get("task") or ""),
-            "functional_role": str(step.get("functional_role") or "general"),
+            "functional_role": str(step.get("functional_role") or "executor"),
             "depends_on": [str(dep) for dep in (step.get("depends_on") or [])],
         }
         for key in contract_keys:

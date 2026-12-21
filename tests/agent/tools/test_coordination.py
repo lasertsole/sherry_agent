@@ -443,38 +443,16 @@ class TestSpecializedChildrenReachTheBoard:
     not name is invisible to the child however the main agent is configured.
     """
 
-    @pytest.mark.parametrize(
-        ("role", "expected"),
-        [
-            # The executor is the only writer, so it is the only role that
-            # claims a path; everyone else shares and reads findings.
-            ("executor", {"claim_scope", "share_finding", "peers_findings"}),
-            ("researcher", {"share_finding", "peers_findings"}),
-            ("librarian", {"share_finding", "peers_findings"}),
-        ],
-    )
-    def test_every_specialized_role_names_the_coordination_tools(
-        self, role: str, expected: set[str]
-    ):
-        from agent.tools.subagent.roles import load_role_definition
-        from agent.tools.subagent.types.functional_role import FunctionalRole
+    def test_coordination_role_metadata(self, features):
+        from agent.tools.coordination_tools import build_coordination_tools
 
-        definition = load_role_definition(FunctionalRole(role))
+        tools = {tool.name: tool for tool in build_coordination_tools()}
+        assert tools["claim_scope"].metadata["subagent_roles"] == ["executor"]
+        for name in ("share_finding", "peers_findings"):
+            assert tools[name].metadata["subagent_roles"] == ["executor", "explore"]
 
-        assert definition is not None
-        assert set(definition.tools or []) & {"claim_scope", "share_finding", "peers_findings"} == (
-            expected
-        )
-
-    @pytest.mark.parametrize(
-        ("role", "expected"),
-        [
-            ("executor", {"claim_scope", "share_finding", "peers_findings"}),
-            ("researcher", {"share_finding", "peers_findings"}),
-            ("librarian", {"share_finding", "peers_findings"}),
-        ],
-    )
-    def test_a_child_face_keeps_them_when_enabled(self, role: str, expected: set[str], features):
+    @pytest.mark.parametrize("role", ["executor", "explore"])
+    def test_a_child_face_keeps_them_when_enabled(self, role: str, features):
         """The assembly must SURVIVE the role filter, not just name the tools.
 
         The base tool list is passed explicitly instead of letting the function
@@ -503,7 +481,11 @@ class TestSpecializedChildrenReachTheBoard:
         tools = _assemble_child_tools(base, allow, deny, None, functional, "agent:main:subagent:x")
         names = {tool.name for tool in tools}
 
-        assert names & {"claim_scope", "share_finding", "peers_findings"} == expected
+        assert names & {"claim_scope", "share_finding", "peers_findings"} == {
+            "claim_scope",
+            "share_finding",
+            "peers_findings",
+        }
 
     def test_a_child_face_omits_them_when_disabled(self, monkeypatch):
         """Off is the default, and the builder is the one gate a face cannot bypass."""

@@ -55,7 +55,7 @@ class SubagentConfig(BaseModel):
     attachments_max_file_bytes: int = 1 * 1024 * 1024  # 1 MB per file
     attachments_max_total_bytes: int = 5 * 1024 * 1024  # 5 MB total
 
-    default_functional_role: str = "general"
+    default_functional_role: str = "executor"
     # Built-in role definitions live in-package (agent/tools/subagent/roles/definitions/);
     # this names the OPTIONAL untracked workspace override directory.
     roles_override_dir_name: str = "subagent_roles"

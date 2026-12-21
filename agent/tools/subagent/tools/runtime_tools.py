@@ -71,14 +71,10 @@ async def sessions_spawn_runtime_tool(
     functional_role: Annotated[
         str | None,
         Field(
-            description="Functional specialization of the child: general (full "
-            "access), researcher (read-only search), executor (write + run), "
-            "librarian (read-only external-codebase "
-            "retrieval). Omit for the default. A specialized caller may spawn "
-            "its own role; an executor may also spawn researcher and librarian "
-            "children for read-only research before writing, and a researcher "
-            "or librarian may spawn either research role. General and main are "
-            "unrestricted."
+            description="Runtime mode of the child: executor (full access: write "
+            "+ run) or explore (read-only; write tools and PTC are refused by the "
+            "runtime gate). Omit for the default executor. An executor may spawn "
+            "executor or explore children; an explore child may only spawn explore."
         ),
     ] = None,
     isolation: Annotated[

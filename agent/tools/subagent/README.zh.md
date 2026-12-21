@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` 默认 0.0 → 600.0（10 分钟）**：子代理不再在时间上无限运行。`spawn` 与 `steer` 重新用 `asyncio.wait_for` 包裹子代理的 `ainvoke`（`TimeoutError` → `RunOutcomeStatus.TIMEOUT`）；sweeper 的 2 小时 stale 检测仍是外层兜底。调用方依旧可以通过 `sessions_spawn(run_timeout_seconds=...)` 逐次覆盖，`0` 仍然表示"无超时"。
 - **运行时 `sessions_spawn` 工具补上 `isolation`**（同一轮也把它现在守护的"只做一层"规则落了地）：模型可以请求隔离的 git worktree，而 cwd 已在某个隔离工作区内的 spawn 会复用那棵树，而不是切出"worktree 的 worktree"。此前该字段只存在于 build-time 类，整套隔离功能在模型侧都不可达。
-- **能力遏制（角色白名单）**：专用子代理（`researcher` / `executor` / `librarian`）只能 spawn 白名单允许的角色——**自己的角色**，外加 executor 可额外派生**只读**的 `researcher` / `librarian`（先调研后写入），且 researcher 与 librarian 可以互相派生。此前只读的 researcher 在 ORCHESTRATOR 深度可以雇一个可写的 executor 干活，因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，父代理的角色从不参与。同角色 = 同一 allow-list，升级路径就此消失；`MAIN` 与 `general`（inherit = 全部工具）不受限制，跨角色请求被**拒绝**并在错误文本里给出修法（`functional_role="<父角色>"`），绝不静默改角色。`functional_role` 现在也暴露在运行时 `sessions_spawn` 工具上，同角色 fan-out 才可表达。
+- **能力遏制（模式白名单）**：合并后的功能模式为 `executor`（完全访问）与 `explore`（只读）。`executor` 可派生 `executor` / `explore`；`explore` 只能派生 `explore`。`MAIN` 不受限；不允许的模式会被**拒绝**（绝不静默改模式），错误文本给出允许集合。
 - **`sessions_spawn` 暴露超时**：新增 `run_timeout_seconds` 字段（模型自己的旋钮，与全局默认并存）。工具把模型传入的值 **clamp** 到 `[run_timeout_min_seconds, run_timeout_max_seconds]`（600 秒 .. 7200 秒）而不是拒绝——想要 60 秒的"短"意图落在 10 分钟下限，99999 落在 2 小时上限——`None`/非正值表示"未设"（走全局默认）。内部调用方（TaskFlow dispatch、`delegate_task`）绕过 clamp，保留自己的边界。
 - **新增 `sessions_messages` 工具**：按 `session_key` 读取子会话的 checkpoint 转录（第八个运行时工具）。它服务于超时/被 kill 的场景——`Status: timed out` 且没有 `Result:` 时调用方此前一无所获，而子代理的 checkpoint 里仍留着它调过的每一次工具调用。输出有 token 预算（总计 4 000、每条 500），并按 `spawned_by` / run 的完成归属鉴权：只有 spawn 该子代理的会话能读。
 
@@ -72,9 +72,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     ├── resolve_subagent_capabilities(depth, max_depth)：
   │     │     depth 0 → MAIN/CHILDREN · 0<depth<max → ORCHESTRATOR/CHILDREN
   │     │     depth ≥ max → LEAF/NONE（capabilities/core.py）
-  │     └── 能力遏制：专用（functional）父代理只能 spawn 白名单内的角色
-  │         （自身角色；executor 额外可派生只读的 researcher / librarian）
-  │         ——MAIN/general 不受限制
+  │     └── 能力遏制：父代理只能 spawn 白名单内的模式（自身模式；executor 额外可派生只读的 explore）——MAIN 不受限
   │
   ├── 3. 模型与思考计划（Model & Thinking Plan，spawn/plan.py、spawn/text_helpers.py）
   │     ├── thinking 优先级：显式指定 → 请求方 → 目标 Agent 默认
@@ -203,7 +201,7 @@ Registry 是整个系统的状态中枢，管理所有子 Agent 运行记录的�
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | 父会话键 |
 | **Spawn 参数** | `depth` / `role` | 嵌套深度；MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 功能角色（GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN）；默认 GENERAL |
+| | `functional_role` | 功能模式（EXECUTOR / EXPLORE）；默认 EXECUTOR |
 | | `generation` | 跨 steer/重启的版本计数器 |
 | **所有权** | `controller_session_key` | 有权控制（kill/steer/send）的会话键 |
 | | `completion_owner_session_key` | 拥有完成交付权的会话键 |
@@ -456,32 +454,34 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 ### 6.1 功能角色 — 角色专业化 Worker
 
-`FunctionalRole` 是叠加在 depth 角色（`SubagentSessionRole`）之上的**正交**专业化维度。depth 角色仍然决定 spawn 权限与 scope；功能角色决定 **LLM 选择、工具策略与系统提示词内容**。
+`FunctionalRole` 是叠加在 depth 角色（`SubagentSessionRole`）之上的**正交**模式轴。depth 角色仍决定 spawn 权限与 scope。角色合并后只有两个模式：**`executor`** 与 **`explore`**，共享同一系统提示词、完整工具面与模型族（`SUBAGENT_LLM_*`）。模式标签写入任务 HumanMessage 的 `metadata.run_mode` 与状态寄存器（`FUNCTIONAL_ROLE`）；子代理 `SubagentToolRoleGate` 中间件仅在当前模式为 EXECUTOR 时允许 executor 专属工具，提示词文本本身不强制任何限制。
 
-| `FunctionalRole` | 用途 | `model_tier` | 角色工具列表 |
-|------------------|------|--------------|--------------|
-| `general` | 默认 worker；继承全部工具与基于 depth 的 LLM | `inherit` | （全部工具）+ ast-grep `ast_grep_search`、`ast_grep_rewrite` |
-| `researcher` | 只读的代码库/网络研究，使用更便宜的模型 | `auxiliary` | `read_file`、`terminal`、`web` + 代码智能 `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
-| `executor` | 可写入的实现与命令执行；可额外派生只读的 `researcher` / `librarian` 子代理 | `auxiliary` | `read_file`、`write_file`、`patch_file`、`terminal`、`python_repl`、`execute_code` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`claim_scope`、`share_finding`、`peers_findings` |
-| `librarian` | 只读的外部代码库检索，使用更便宜的模型 | `auxiliary` | `read_file`、`terminal`、`web` + 代码智能 `explore`、`callers`、`callees`、`impact`、`semantic_code_search` + LSP `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` + ast-grep `ast_grep_search`、`ast_grep_rewrite` + 协调（opt-in）`share_finding`、`peers_findings` |
+| `FunctionalRole` | 用途 | `model_tier` | 共享工具面 |
+|------|------|--------------|------------|
+| `executor` | 默认 worker；可写实现与命令执行；可额外派生 `explore` 子代理 | `auxiliary` | 全部子代理工具（写、patch、terminal、python_repl、execute_code、代码智能/LSP、ast-grep、spawn、协调） |
+| `explore` | 只读代码库/网络调研 | `auxiliary` | 同一注册工具面；运行时门控拒绝 `write_file`、`patch_file`、`python_repl`、`execute_code` 以及会写入的 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` |
 
-**ast-grep 是通用能力，代码智能不是。** 每个功能角色（包括 `general`）都会额外获得 ast-grep 结构化搜索/重写工具 `ast_grep_search`、`ast_grep_rewrite` —— 这是对标 oh-my-openagent 全局注册 ast-grep 服务器的核心能力。tree-sitter 代码智能工具 `explore` / `callers` / `callees` / `impact` / `semantic_code_search` 归 `researcher` 与 `librarian` 这两个代码检索角色所有，因为它们需要符号索引；`semantic_code_search` 是基于该索引的 embedding 概念搜索。LSP 工具 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 同样归这两个角色：它们需要运行中的语言服务器，由子代理按需惰性启动、空闲时自动关停。`lsp_rename` 与 `lsp_format` 默认仅预览，`lsp_diagnostics` 会等待异步诊断通知，`lsp_status` 只报告可用性、不启动任何服务器。`execute_code` 工具（程序化工具调用）仅 executor 角色可用：只有 executor 会获得它，其它功能角色都不会。
+旧名 `general` → `executor`、`researcher` / `librarian` → `explore` 会在各输入边界归一化（`FunctionalRole.migrate_role_name`、spawn 校验、注册表反序列化、技能 `roles:` 归一化）。
 
-**定义位置。** 内置定义随**包内**分发（纳入版本管理、可发布），位于 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`。可选的用户覆盖（不入库）放在 `workspace/subagent_roles/<name>/AGENTS.md`。解析顺序为 **覆盖 → 包内默认 → 无**；目录名可通过 `roles_override_dir_name` 配置。每个文件包含 YAML frontmatter（`name`、`description`、`model_tier`、`tools`）以及追加到子代理提示词的 markdown 正文；`tools: inherit` 解析为“全部工具”（`None`）。
+**共享工具面与运行时门控。** 两种模式都获得 ast-grep 结构工具、tree-sitter 代码智能套件、全部九个 LSP 工具（含 `lsp_hover`）、`execute_code`（PTC）、spawn 与可选协调工具。工具携带 `metadata["subagent_roles"]`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者可用）；`SubagentToolRoleGate` 从状态寄存器读取当前模式，拒绝时返回包含当前模式与适配角色的错误。`lsp_rename` 与 `lsp_format` 在两种模式下默认仍为预览；`lsp_diagnostics` 等待异步诊断通知，`lsp_status` 只报告可用性。
 
-**加载器 fail-open。** 文件缺失、YAML frontmatter 缺失或未闭合、`tools` 取值非法或文件不可读时返回 `None` 并告警——调用方回退到 `general`。结果在进程内缓存；编辑 workspace 覆盖后调用 `invalidate_role_cache()`。
+**定义位置。** 内置定义位于 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`（`executor` 为共享双模式定义，`explore` 复用）；可用 `workspace/subagent_roles/<name>/AGENTS.md` 覆盖。解析顺序为**覆盖 → 包内默认 → 无**。每个文件携带 YAML frontmatter（`name`、`description`、`model_tier`、`tools`）及追加到提示词的正文；`tools: inherit` 解析为全部工具。
 
-**LLM 选择优先级：** 显式 `model_override` → 角色的 `model_tier`（`main`/`auxiliary`）→ depth 角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）。`general` 角色不带 tier，因此迁移前的 depth 行为不受影响。
+**加载器 fail-open。** 文件缺失、frontmatter 缺失或未闭合、`tools` 非法或不可读时返回 `None` 并告警——调用方回退到共享 EXECUTOR 定义。结果进程内缓存；编辑覆盖后调用 `invalidate_role_cache()`。
 
-**系统提示词。** 非 `general` 角色会注入一行 `<ROLE>` 专业化说明，以及携带定义正文的 `## Role Instructions` 段落。
+**LLM 选择优先级：** 会话模型 profile（executor）→ 显式 `model_override` → 已配置 `SUBAGENT_LLM_*` 族 → 角色 `model_tier`（`auxiliary`）→ depth 角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）。两种模式使用同一解析器与模型。
 
-**工具策略。** 角色的 `tools` 列表成为 allow-list（默认 deny-list 被清空）。每次 spawn 的 `extra_tools` 会并入该 allow-list；两者仍受无条件的 `main_only` 元数据门与显式 deny-list 约束。`todo` 工具标记为 `scope=both`，因此列有该工具的特化角色（以及通过继承获得它的 `general`）会拿到会话内独立的 todo 列表。
+**系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务前加 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`；系统提示词与模式无关且跨模式缓存稳定。
 
-**能力遏制。** 专用角色（`researcher` / `executor` / `librarian`）只能 spawn 白名单（`SPAWN_ALLOWED_CHILD_ROLES`，`types/functional_role.py`）内的角色：**自己的角色**；executor 可额外派生**只读**的 `researcher` / `librarian`——让 executor 能先调研再写；researcher 与 librarian 之间可以互相派生。缺席的条目仍是「只同角色」。没有这条约束时，只读的 researcher 在 ORCHESTRATOR 深度可以 spawn 一个可写文件的 executor 替它写——因为子代理的工具来自完整主工具集、按**子代理自己**的角色过滤，从不按父代理的过滤。`MAIN`（无 run 记录）与 `general`（inherit = 全部工具）不受限制——任何专用角色的 allow-list 都是它们的子集。不被允许的角色会被拒绝（绝不静默改角色），错误文本同时列出允许集合与出路：`Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 两条不变量由测试钉死：每个条目必须保留父角色本身，允许的**非父角色子项必须是只读角色**——这条单跳规则让多层派生无需祖先链遍历即安全：写角色只能到达写角色，只读角色只能派生自己那一类。
+**工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC/LSP 写操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。
+
+**能力遏制。** `SPAWN_ALLOWED_CHILD_ROLES` 允许 `executor → {executor, explore}` 与 `explore → {explore}`；缺席条目只同模式，`MAIN` 不受限。不被允许的模式被拒绝并给出允许集合：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 单跳不变量仍成立：写模式不能经由只读模式到达写模式。
+
+**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由任务标签与运行时门控区分。
 
 **`sessions_spawn` 参数：** `functional_role`（str | None，默认 None）与 `extra_tools`（list[str] | None，默认 None）；`goal_max_turns` 覆盖 goal loop 预算。模型实际调用的运行时工具携带 `functional_role`、`run_timeout_seconds`、`isolation` 与 `output_schema`；此处其余字段属于 build-time 类。
 
-**配置**（`SubagentConfig`）：`default_functional_role="general"`、`roles_override_dir_name="subagent_roles"`。角色解析在每次 spawn 时恒运行；不传 `functional_role` 时，spawn 行为**逐字节不变**——GENERAL 是恒等角色。
+**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由任务标签与运行时门控区分。
 
 ### 6.2 角色两轴与分层完成门禁
 
@@ -489,7 +489,7 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 | 轴 | 来源 | 决定 |
 |------|--------|--------|
-| **功能角色**（`general` / `researcher` / `executor` / `librarian`） | 显式 `functional_role` 提示、`agent_id` 匹配，然后是 `default_functional_role` | 子 LLM、工具 allow-list、系统提示词内容 |
+| **功能模式**（`executor` / `explore`） | 显式 `functional_role` 提示（旧名会迁移）、`agent_id` 匹配，然后是 `default_functional_role` | 任务模式标签、运行时工具门控、共享 LLM/工具面 |
 | **深度角色**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | 嵌套深度（`resolve_subagent_capabilities`） | spawn 权限、control scope |
 
 **spawn 权限由深度角色把守。** `sessions_spawn` / `sessions_yield` 只归 MAIN 与 ORCHESTRATOR：`spawn/core.py` 的 Phase 8.6 交叉会把它们从所有 `can_spawn_children` 为 false 的角色的工具集中剥掉，`spawn/privilege.py` 再在调用期校验——即使工具实例泄漏，也只会返回 `forbidden` 而不会越权。
@@ -600,7 +600,7 @@ sweeper_interval_seconds，默认 60 秒）
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | 文件附件（name, content, encoding, mount_path） |
 | `goal_max_turns` | int\|None | None | goal loop 轮次预算覆盖（None 时用 `COMPLETION_JUDGE["goal_max_turns"]`，默认 5） |
-| `functional_role` | str\|None | None | 功能专业化（general / researcher / executor / librarian）；None 保持基于 depth 的行为 |
+| `functional_role` | str\|None | None | 功能模式（`executor` / `explore`；旧名 general/researcher/librarian 会迁移）；None 解析为配置默认值（`executor`） |
 | `extra_tools` | list[str]\|None | None | 在角色 allow-list 之上附加的工具名 |
 | `run_timeout_seconds` | float\|None | None | 本次 spawn 的墙钟超时（秒）。默认 600，clamp 到 [600, 7200]；非正值表示"未设"（走全局默认） |
 | `isolation` | bool | False | 让子代理在项目的一份私有 git worktree 里工作，完成时把改动合并回来（见 `wiki/file-safety/README.zh.md`）。当调用方的 cwd 已在隔离工作区内时**被忽略**——子代理复用那棵树 |
@@ -939,7 +939,7 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_files` | 50 | 每次 spawn 最大文件数 |
 | `attachments_max_file_bytes` | 1MB | 单文件大小上限 |
 | `attachments_max_total_bytes` | 5MB | 附件总大小上限 |
-| `default_functional_role` | "general" | hint 与 agent_id 匹配都无法解析时的回退角色 |
+| `default_functional_role` | "executor" | hint 与 agent_id 匹配都无法解析时的回退模式 |
 | `roles_override_dir_name` | "subagent_roles" | 存放每用户角色覆盖的 workspace 子目录 |
 
 特性配置（`config/features/agent_side/`）：`SUBAGENT_INFRA["completion_coalesce_enabled"] = True`（同 flow 完成合并；`dispatched_orphan_grace_s` 位于 `TASKFLOW_INFRA`），`SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`，`pending_injections._MAX_CONSUMED_ROWS = 500`（drain 时裁剪最旧已消费墓碑）。

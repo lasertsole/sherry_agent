@@ -1,14 +1,10 @@
-"""Per-role subagent model families (``EXECUTOR_LLM_*`` / …).
+"""Shared subagent model family (``SUBAGENT_LLM_*``).
 
-One family per functional role. A configured family (provider or api_base, or
-``MODEL_LOCAL=true``) serves every child of that role; an unconfigured family
-answers ``role_llm_configured`` False so the spawn resolver keeps the role's own
-model tier (the shipped role definitions use ``AUXILIARY_LLM_*``). The builders
-themselves fall back to the MAIN model when a family is empty — the documented
-"per-role family → main" contract for a direct caller.
-
-See :mod:`models.LLMs.family_llm` for the three-way rule and the fail-open
-build.
+Both runtime modes (EXECUTOR / EXPLORE) use the same model/config so the shared
+system prompt + full tool definitions form one prefix-cacheable prefix. Legacy
+per-role environment families (``EXECUTOR_LLM_*`` / ``RESEARCHER_LLM_*`` /
+``LIBRARIAN_LLM_*``) are mapped onto ``SUBAGENT_LLM_*`` through
+``LLM_ENV_FAMILY_MIGRATION`` for read compatibility.
 """
 
 from __future__ import annotations
@@ -18,18 +14,28 @@ from typing import Any
 from models.LLMs.family_llm import build_family_llm, family_configured
 
 __all__ = [
+    "LLM_ENV_FAMILY_MIGRATION",
     "ROLE_LLM_FAMILIES",
     "build_role_llm",
     "role_family",
     "role_llm_configured",
 ]
 
-#: Functional role name → its model-family prefix. ``general`` has no family:
-#: it is the identity role and keeps the depth/tier behavior.
+#: Legacy per-role env prefixes mapped onto the unified subagent family.
+LLM_ENV_FAMILY_MIGRATION: dict[str, str] = {
+    "EXECUTOR_LLM": "SUBAGENT_LLM",
+    "RESEARCHER_LLM": "SUBAGENT_LLM",
+    "LIBRARIAN_LLM": "SUBAGENT_LLM",
+    "EXPLORE_LLM": "SUBAGENT_LLM",
+}
+
+#: Role/mode name → its model-family prefix. All subagent modes share one.
 ROLE_LLM_FAMILIES: dict[str, str] = {
-    "executor": "EXECUTOR_LLM",
-    "researcher": "RESEARCHER_LLM",
-    "librarian": "LIBRARIAN_LLM",
+    "executor": "SUBAGENT_LLM",
+    "explore": "SUBAGENT_LLM",
+    "general": "SUBAGENT_LLM",
+    "researcher": "SUBAGENT_LLM",
+    "librarian": "SUBAGENT_LLM",
 }
 
 
@@ -39,18 +45,14 @@ def role_family(role: str) -> str | None:
 
 
 def role_llm_configured(role: str) -> bool:
-    """Whether *role*'s family is deliberately configured (remote or local)."""
+    """Whether the shared subagent family is deliberately configured."""
     family = role_family(role)
     return bool(family and family_configured(family))
 
 
 def build_role_llm(role: str, temperature: float | None = None) -> Any:
-    """Create a fresh model for *role*'s family, falling back to MAIN.
-
-    Raises:
-        ValueError: *role* has no family (``general`` or an unknown name).
-    """
+    """Create a fresh model for the subagent family, falling back to MAIN."""
     family = role_family(role)
     if family is None:
-        raise ValueError(f"no per-role model family for role {role!r}")
+        raise ValueError(f"no subagent model family for role {role!r}")
     return build_family_llm(family, temperature, fallback="main")

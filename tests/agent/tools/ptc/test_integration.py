@@ -19,16 +19,11 @@ from agent.tools.subagent.spawn import core as spawn_core
 from agent.tools.subagent.spawn.core import _build_child_agent
 from agent.tools.subagent.spawn.system_prompt import build_subagent_system_prompt
 from agent.tools.subagent.types import FunctionalRole, SubagentSessionRole
-from agent.tools.subagent.types.functional_role import PTC_ROLES
 from agent.tools.ptc import build_ptc_tool
 
 pytestmark = [pytest.mark.module, pytest.mark.timeout(60)]
 
-_MAIN_AGENT_ROLES = (
-    FunctionalRole.GENERAL,
-    FunctionalRole.RESEARCHER,
-    FunctionalRole.LIBRARIAN,
-)
+_MAIN_AGENT_ROLES = (FunctionalRole.EXECUTOR, FunctionalRole.EXPLORE)
 
 _DEFAULT_ALLOW = ["read_file", "write_file", "patch_file", "terminal", "python_repl"]
 
@@ -77,13 +72,6 @@ def _build_child(captured: dict, functional_role: FunctionalRole, **kwargs) -> s
     return {tool.name for tool in captured["tools"]}
 
 
-def test_ptc_roles_constant_is_executor_only() -> None:
-    assert PTC_ROLES == frozenset({FunctionalRole.EXECUTOR})
-    assert FunctionalRole.EXECUTOR in PTC_ROLES
-    for role in _MAIN_AGENT_ROLES:
-        assert role not in PTC_ROLES
-
-
 def test_main_tool_registry_never_contains_ptc() -> None:
     source = Path(spawn_core.__file__).resolve().parents[3] / "tools" / "__init__.py"
     text = source.read_text(encoding="utf-8")
@@ -107,7 +95,7 @@ def test_executor_child_gets_execute_code(_wiring: dict) -> None:
 
 
 @pytest.mark.parametrize("role", _MAIN_AGENT_ROLES, ids=lambda r: r.value)
-def test_non_executor_child_has_no_execute_code(_wiring: dict, role: FunctionalRole) -> None:
+def test_both_modes_register_execute_code(_wiring: dict, role: FunctionalRole) -> None:
     names = _build_child(
         _wiring,
         role,
@@ -115,7 +103,7 @@ def test_non_executor_child_has_no_execute_code(_wiring: dict, role: FunctionalR
         tool_deny=[],
         model_tier="auxiliary",
     )
-    assert "execute_code" not in names
+    assert "execute_code" in names
 
 
 def test_ptc_whitelist_excludes_self_and_privileged_tools() -> None:
@@ -142,17 +130,15 @@ def test_ptc_whitelist_excludes_self_and_privileged_tools() -> None:
     } & set(tool._tools_map)
 
 
-@pytest.mark.parametrize(
-    "role", [FunctionalRole.EXECUTOR, *_MAIN_AGENT_ROLES], ids=lambda r: r.value
-)
-def test_prompt_guidance_present_only_for_executor(role: FunctionalRole) -> None:
+@pytest.mark.parametrize("role", _MAIN_AGENT_ROLES, ids=lambda r: r.value)
+def test_prompt_guidance_present_in_both_modes(role: FunctionalRole) -> None:
     prompt = build_subagent_system_prompt(
         SubagentSessionRole.LEAF,
         "do the task",
         functional_role=role,
     )
-    present = "## Programmatic Tool Calling (execute_code)" in prompt
-    assert present == (role is FunctionalRole.EXECUTOR)
+    assert "## Programmatic Tool Calling (execute_code)" in prompt
+    assert "Available in EXECUTOR mode only" in prompt
 
 
 @pytest.fixture()
@@ -192,7 +178,9 @@ def test_executor_spawn_end_to_end_injects_ptc_guidance(_leaf_depth, _captured_l
     assert "## Programmatic Tool Calling (execute_code)" in lane["system_prompt"]
 
 
-def test_researcher_spawn_has_no_ptc_guidance(_leaf_depth, _captured_lane) -> None:
+def test_explore_spawn_shares_ptc_guidance_but_gate_blocks_execution(
+    _leaf_depth, _captured_lane
+) -> None:
     async def _spawn():
         result = await spawn_core.spawn_subagent_direct(
             task="Investigate the code",
@@ -205,5 +193,6 @@ def test_researcher_spawn_has_no_ptc_guidance(_leaf_depth, _captured_lane) -> No
     result = asyncio.run(_spawn())
     assert result.status == "accepted", result.error
     lane = _captured_lane[-1]
-    assert lane["run"].functional_role is FunctionalRole.RESEARCHER
-    assert "## Programmatic Tool Calling (execute_code)" not in lane["system_prompt"]
+    assert lane["run"].functional_role is FunctionalRole.EXPLORE
+    assert "## Programmatic Tool Calling (execute_code)" in lane["system_prompt"]
+    assert lane["user_message"].startswith("[Mode: EXPLORE]")

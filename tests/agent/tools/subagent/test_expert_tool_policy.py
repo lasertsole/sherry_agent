@@ -49,7 +49,7 @@ def test_expert_system_prompt_carries_private_skills_only() -> None:
         SubagentPromptContext(
             role=SubagentSessionRole.LEAF,
             task="review code",
-            functional_role=FunctionalRole.GENERAL,
+            functional_role=FunctionalRole.EXECUTOR,
             expert_id="private-expert",
             available_skills="<available_skills><skill>private-skill</skill></available_skills>",
         )

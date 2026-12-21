@@ -481,11 +481,8 @@ onMounted(() => {
           "sessionHint": "修改后于 main agent 的下一轮生效（与切换主模型相同）"
         },
         "role": {
-          "general": "通用",
-          "researcher": "研究员",
           "executor": "执行者",
-          "reviewer": "审查者",
-          "librarian": "图书管理员"
+          "explore": "探索"
         },
         "viewer": {
           "models": "子代理模型：{names}"
@@ -705,11 +702,8 @@ onMounted(() => {
           "sessionHint": "Takes effect on the main agent's next turn (same as switching the main model)"
         },
         "role": {
-          "general": "General",
-          "researcher": "Researcher",
           "executor": "Executor",
-          "reviewer": "Reviewer",
-          "librarian": "Librarian"
+          "explore": "Explore"
         },
         "viewer": {
           "models": "Subagent models: {names}"
@@ -929,11 +923,8 @@ onMounted(() => {
           "sessionHint": "変更は main agent の次のターンで反映されます（メインモデルの切替と同じ）"
         },
         "role": {
-          "general": "汎用",
-          "researcher": "リサーチャー",
           "executor": "実行者",
-          "reviewer": "レビュアー",
-          "librarian": "ライブラリアン"
+          "explore": "エクスプローラ"
         },
         "viewer": {
           "models": "サブエージェント モデル: {names}"
@@ -1153,11 +1144,8 @@ onMounted(() => {
           "sessionHint": "변경은 main agent의 다음 턴에 적용됩니다(메인 모델 전환과 동일)"
         },
         "role": {
-          "general": "범용",
-          "researcher": "리서처",
           "executor": "실행자",
-          "reviewer": "리뷰어",
-          "librarian": "사서"
+          "explore": "탐색"
         },
         "viewer": {
           "models": "서브에이전트 모델: {names}"

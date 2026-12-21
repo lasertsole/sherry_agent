@@ -34,7 +34,7 @@ vi.mock('@/composables/useSubagentTasks', () => ({
   useSubagentTasks: () => ({
     badgeClass: () => 'badge-running',
     statusLabel: () => 'RUNNING',
-    roleLabel: (run: { depth?: number }) => (run.depth === 1 ? 'researcher' : 'root')
+    roleLabel: (run: { depth?: number }) => (run.depth === 1 ? 'executor' : 'root')
   })
 }));
 
@@ -51,7 +51,7 @@ function makeRun(overrides: Record<string, unknown> = {}) {
     requester_session_key: 'agent:main:session:parent',
     agent_id: 'agent-abc-123',
     depth: 1,
-    role: 'researcher',
+    role: 'executor',
     task: 'search the codebase for SQL injection',
     label: 'search',
     execution: { status: 'RUNNING', started_at: Date.now() - 12_000, ended_at: null, outcome: null },
@@ -105,7 +105,7 @@ describe('SubagentActivityPanel', () => {
     const header = wrapper.get('[data-test="subagent-activity-header"]');
     expect(header.text()).toContain('search');
     expect(header.text()).toContain('RUNNING');
-    expect(header.text()).toContain('researcher');
+    expect(header.text()).toContain('executor');
     expect(header.text()).toContain('depth: 1');
     expect(header.text()).toContain('agent-abc-123');
     // Elapsed is a ticking m:ss clock.

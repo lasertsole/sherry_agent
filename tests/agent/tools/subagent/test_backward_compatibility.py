@@ -41,36 +41,42 @@ def _spawn(captured: list[dict], **kwargs):
 
 
 class TestDefaultSpawnUnchanged:
-    def test_default_spawn_keeps_general_and_depth_policy(self, _captured_lane):
+    def test_default_spawn_is_executor_inherit_mode(self, _captured_lane):
         result = _spawn(_captured_lane)
         assert result.status == "accepted"
         lane = _captured_lane[-1]
         run = lane["run"]
-        assert run.functional_role is FunctionalRole.GENERAL
-        assert lane["model_tier"] is None
+        assert run.functional_role is FunctionalRole.EXECUTOR
+        assert lane["model_tier"] == "auxiliary"
         assert run.inherited_tool_allow == []
+        # depth-1 child of the default depth-3 tree is an ORCHESTRATOR, so the
+        # spawn-control tools are unblocked in inherit mode.
         assert run.inherited_tool_deny == []
 
-    def test_default_prompt_has_no_functional_role_section(self, _captured_lane):
+    def test_default_prompt_uses_shared_dual_mode_instructions(self, _captured_lane):
         _spawn(_captured_lane)
         prompt = _captured_lane[-1]["system_prompt"]
         assert "specialization" not in prompt
-        assert "## Role Instructions" not in prompt
+        assert "## Role Instructions" in prompt
+        assert "EXECUTOR mode" in prompt and "EXPLORE mode" in prompt
 
-    def test_explicit_general_hint_is_inert(self, _captured_lane, monkeypatch):
+    def test_explicit_general_hint_maps_to_executor(self, _captured_lane, monkeypatch):
         monkeypatch.setattr(get_config(), "max_spawn_depth", 1)
         _spawn(_captured_lane, functional_role_hint="general")
         lane = _captured_lane[-1]
-        assert lane["run"].functional_role is FunctionalRole.GENERAL
-        assert lane["model_tier"] is None
+        assert lane["run"].functional_role is FunctionalRole.EXECUTOR
+        assert lane["model_tier"] == "auxiliary"
         assert lane["run"].inherited_tool_allow == []
 
-    def test_role_decorates_prompt_when_selected(self, _captured_lane, monkeypatch):
+    def test_legacy_researcher_hint_uses_shared_prompt(self, _captured_lane, monkeypatch):
         monkeypatch.setattr(get_config(), "max_spawn_depth", 1)
         _spawn(_captured_lane, functional_role_hint="researcher")
-        prompt = _captured_lane[-1]["system_prompt"]
-        assert "RESEARCHER specialization" in prompt
+        lane = _captured_lane[-1]
+        assert lane["run"].functional_role is FunctionalRole.EXPLORE
+        prompt = lane["system_prompt"]
+        assert "RESEARCHER specialization" not in prompt
         assert "## Role Instructions" in prompt
+        assert lane["user_message"].startswith("[Mode: EXPLORE]")
 
 
 class TestAgentIdCompatibility:
@@ -80,11 +86,11 @@ class TestAgentIdCompatibility:
         assert result.child_session_key.startswith("agent:main:subagent:")
         assert _captured_lane[-1]["run"].agent_id == "main"
 
-    def test_legacy_record_without_field_deserializes_to_general(self):
+    def test_legacy_record_without_field_deserializes_to_executor(self):
         legacy = {
             "run_id": "r",
             "child_session_key": "agent:main:subagent:x",
             "requester_session_key": "agent:main:session:p",
             "task": "t",
         }
-        assert SubagentRunRecord.model_validate(legacy).functional_role is FunctionalRole.GENERAL
+        assert SubagentRunRecord.model_validate(legacy).functional_role is FunctionalRole.EXECUTOR

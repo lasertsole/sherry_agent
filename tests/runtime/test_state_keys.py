@@ -20,6 +20,7 @@ EXPECTED_VALUES: dict[str, str] = {
     "ITERATION_BUDGET_USED": "iteration_budget_used",
     "RUN_ITER_USED": "run_iteration_used",
     "RUN_ITER_CAP": "run_iteration_cap",
+    "FUNCTIONAL_ROLE": "functional_role",
     "TOKEN_BUDGET_CAP": "token_budget_cap",
     "TOKEN_BUDGET_CAP_PENDING": "token_budget_cap_pending",
     "TOKEN_BUDGET_USED": "token_budget_used",

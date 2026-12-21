@@ -323,12 +323,12 @@ class TestDegradationTrigger:
 
         assert _child_model_identity(
             {"model": "glm-4.6", "provider": "zhipu"},
-            FunctionalRole.RESEARCHER,
+            FunctionalRole.EXPLORE,
             "auxiliary",
             SubagentSessionRole.LEAF,
         ) == ("zhipu", "glm-4.6")
         assert _child_model_identity(
-            None, FunctionalRole.RESEARCHER, "auxiliary", SubagentSessionRole.LEAF
+            None, FunctionalRole.EXPLORE, "auxiliary", SubagentSessionRole.LEAF
         ) == ("deepseek", "deepseek-flash")
 
 
@@ -343,7 +343,7 @@ class TestPromptStabilityAcrossSteps:
             SimpleNamespace(writable_dirs=[]),
             task=task,
             role=SubagentSessionRole.LEAF,
-            functional_role=FunctionalRole.GENERAL,
+            functional_role=FunctionalRole.EXECUTOR,
             role_def=None,
             child_depth=1,
             max_depth=3,

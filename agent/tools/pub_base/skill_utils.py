@@ -129,10 +129,15 @@ def normalize_skill_scope(raw: Any) -> str:
     return value if value in VALID_SKILL_SCOPES else "all"
 
 
-#: Allowed values for the ``roles:`` frontmatter field — the names of
+#: Allowed values for the ``roles:`` frontmatter field — the runtime modes of
 #: ``agent.tools.subagent.types.functional_role.FunctionalRole``. Kept as a
 #: plain set so the loader can duplicate it without importing agent code.
-VALID_SKILL_ROLES = frozenset({"general", "researcher", "executor", "librarian"})
+VALID_SKILL_ROLES = frozenset({"executor", "explore"})
+_LEGACY_SKILL_ROLE_ALIASES = {
+    "general": "executor",
+    "researcher": "explore",
+    "librarian": "explore",
+}
 
 
 def normalize_skill_roles(raw: Any) -> list[str] | None:
@@ -153,6 +158,7 @@ def normalize_skill_roles(raw: Any) -> list[str] | None:
     roles: list[str] = []
     for item in raw:
         value = str(item).strip().lower()
+        value = _LEGACY_SKILL_ROLE_ALIASES.get(value, value)
         if value in VALID_SKILL_ROLES and value not in roles:
             roles.append(value)
     return roles or None

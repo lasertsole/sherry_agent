@@ -51,7 +51,7 @@ function makeRun(input: RunInput) {
     label: input.label ?? input.runId,
     agent_id: input.agentId ?? input.runId,
     depth: input.depth ?? 1,
-    role: 'researcher',
+    role: 'executor',
     execution: {
       status: input.status ?? 'DONE',
       started_at: input.startedAt,

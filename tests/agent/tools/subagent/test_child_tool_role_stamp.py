@@ -1,9 +1,4 @@
-"""The child tool face carries the functional role into consumer tools.
-
-``_assemble_child_tools`` must pass a SPECIALIZED role to the tool policy (so
-skill ``roles: [...]`` filters apply) and pass None for the identity GENERAL
-role (the default delegation path keeps the pre-role full view).
-"""
+"""The shared child tool face does not vary skill filtering by mode."""
 
 from __future__ import annotations
 
@@ -34,13 +29,8 @@ def policy_capture(monkeypatch):
     return captured
 
 
-def test_a_specialized_role_is_passed_to_the_policy(policy_capture):
-    caf._assemble_child_tools(None, None, None, None, FunctionalRole.RESEARCHER, "sess")
-
-    assert policy_capture["role"] == "researcher"
-
-
-def test_the_identity_role_passes_no_role(policy_capture):
-    caf._assemble_child_tools(None, None, None, None, FunctionalRole.GENERAL, "sess")
+@pytest.mark.parametrize("role", [FunctionalRole.EXECUTOR, FunctionalRole.EXPLORE])
+def test_both_modes_pass_no_caller_role(policy_capture, role):
+    caf._assemble_child_tools(None, None, None, None, role, "sess")
 
     assert policy_capture["role"] is None

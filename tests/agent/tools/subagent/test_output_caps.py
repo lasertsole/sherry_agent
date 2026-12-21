@@ -70,10 +70,10 @@ def test_every_scaled_cap_stays_at_least_one():
     ("kwargs", "expected_key"),
     [
         (
-            {"functional_role": "researcher", "model_tier": "auxiliary"},
+            {"functional_role": "explore", "model_tier": "auxiliary"},
             "AUXILIARY_LLM_MAX_OUTPUT_TOKEN",
         ),
-        ({"functional_role": "researcher", "model_tier": "main"}, "MAIN_LLM_MAX_OUTPUT_TOKEN"),
+        ({"functional_role": "explore", "model_tier": "main"}, "MAIN_LLM_MAX_OUTPUT_TOKEN"),
         ({"role": "orchestrator"}, "MAIN_LLM_MAX_OUTPUT_TOKEN"),
         ({"role": "leaf"}, "AUXILIARY_LLM_MAX_OUTPUT_TOKEN"),
     ],
@@ -96,7 +96,7 @@ def test_model_selection_mirrors_the_child_builder(monkeypatch, kwargs, expected
         "functional_role": (
             FunctionalRole(kwargs["functional_role"])
             if kwargs.get("functional_role")
-            else FunctionalRole.GENERAL
+            else FunctionalRole.EXECUTOR
         ),
         "model_tier": kwargs.get("model_tier"),
         "role": (
@@ -121,7 +121,7 @@ def test_a_role_profile_uses_its_own_output_cap(monkeypatch):
     value = resolve_child_max_output_tokens(
         model_profile={"model": "m", "max_output_tokens": "32768"},
         model_override=None,
-        functional_role="researcher",
+        functional_role="explore",
         model_tier="main",
         role="leaf",
     )
@@ -144,7 +144,7 @@ def test_a_role_profile_defaults_to_the_8192_floor(raw, monkeypatch):
     value = resolve_child_max_output_tokens(
         model_profile={"model": "m", "max_output_tokens": raw},
         model_override=None,
-        functional_role="general",
+        functional_role="explore",
         model_tier=None,
         role="leaf",
     )
@@ -166,7 +166,7 @@ def test_a_legacy_role_profile_without_the_field_gets_8192(monkeypatch):
     value = resolve_child_max_output_tokens(
         model_profile={"model": "m"},
         model_override=None,
-        functional_role="general",
+        functional_role="explore",
         model_tier=None,
         role="leaf",
     )
@@ -189,7 +189,7 @@ def test_a_named_model_override_has_no_known_budget(monkeypatch):
         resolve_child_max_output_tokens(
             model_profile=None,
             model_override="some-explicit-model",
-            functional_role="general",
+            functional_role="explore",
             model_tier=None,
             role="leaf",
         )
@@ -212,7 +212,7 @@ def test_a_profile_without_a_model_does_not_shadow_the_override(monkeypatch):
         resolve_child_max_output_tokens(
             model_profile={"provider": "openai"},
             model_override="some-explicit-model",
-            functional_role="general",
+            functional_role="explore",
             model_tier=None,
             role="leaf",
         )
@@ -221,7 +221,7 @@ def test_a_profile_without_a_model_does_not_shadow_the_override(monkeypatch):
     assert called is False
 
 
-def test_a_general_role_ignores_a_tier_hint(monkeypatch):
+def test_a_role_tier_hint_is_honored(monkeypatch):
     seen: list[str] = []
 
     def fake_configured(key: str) -> int | None:
@@ -234,13 +234,13 @@ def test_a_general_role_ignores_a_tier_hint(monkeypatch):
         resolve_child_max_output_tokens(
             model_profile=None,
             model_override=None,
-            functional_role="general",
+            functional_role="explore",
             model_tier="main",
             role="leaf",
         )
         == 16384
     )
-    assert seen == ["AUXILIARY_LLM_MAX_OUTPUT_TOKEN"]
+    assert seen == ["MAIN_LLM_MAX_OUTPUT_TOKEN"]
 
 
 def test_an_unset_model_setting_keeps_the_legacy_caps(monkeypatch):
@@ -250,7 +250,7 @@ def test_an_unset_model_setting_keeps_the_legacy_caps(monkeypatch):
         resolve_child_max_output_tokens(
             model_profile=None,
             model_override=None,
-            functional_role="general",
+            functional_role="explore",
             model_tier=None,
             role="leaf",
         )
@@ -268,7 +268,7 @@ def test_an_invalid_env_value_falls_back_to_legacy(monkeypatch):
         resolve_child_max_output_tokens(
             model_profile=None,
             model_override=None,
-            functional_role="general",
+            functional_role="explore",
             model_tier=None,
             role="leaf",
         )

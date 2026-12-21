@@ -252,6 +252,10 @@ async def _execute_steered_subagent(
     """Run the steered sub-agent to completion, handling timeout/cancel/error outcomes."""
     from langchain_core.messages import HumanMessage
 
+    from ..spawn.lifecycle import _stamp_functional_role
+
+    _stamp_functional_role(run)
+
     result_text: str | None = None
     outcome = RunOutcome(status=RunOutcomeStatus.OK)
 

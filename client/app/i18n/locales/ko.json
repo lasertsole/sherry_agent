@@ -389,15 +389,14 @@
         "tierDepth": "역할 정의 없음: 깊이 기본값",
         "maxOutput": "최대 출력",
         "maxOutputHint": "이 역할 모델 자체의 최대 출력 토큰(기본 8192)입니다. 하위 에이전트 결과 저장·전달·요약·판정·읽기 상한의 확대/축소에 사용됩니다.",
-        "hint": "기능 역할마다 사용할 모델(모델 설정 모델 프로필)을 지정하세요. \"역할 기본값 따르기\"는 model_tier를 유지합니다.",
-        "sessionHint": "변경은 main agent의 다음 턴에 적용됩니다(메인 모델 전환과 동일)"
+        "hint": "서브에이전트가 사용할 모델(모델 설정의 모델 프로필, EXECUTOR / EXPLORE 모드 공유)을 지정하세요. \"역할 기본값 따르기\"는 model_tier를 유지합니다.",
+        "sessionHint": "변경은 main agent의 다음 턴에 적용됩니다(메인 모델 전환과 동일)",
+        "explore": "읽기 전용 탐색 모드입니다. 쓰기 도구와 PTC는 런타임 게이트에서 거부됩니다.",
+        "subagent": "서브에이전트가 사용하는 모델(EXECUTOR / EXPLORE 모드 공유)."
       },
       "role": {
-        "general": "범용",
-        "researcher": "리서처",
         "executor": "실행자",
-        "reviewer": "리뷰어",
-        "librarian": "사서"
+        "explore": "탐색"
       },
       "viewer": {
         "models": "서브에이전트 모델: {names}"
@@ -633,10 +632,7 @@
         "reranker": "리랭커 모델 — 검색 결과를 관련도 순으로 재정렬합니다. RAG/검색 품질 향상에 사용합니다.",
         "embedding": "임베딩 모델 — 텍스트를 벡터로 변환해 기억과 지식 검색에 사용합니다. 의미 검색과 RAG에 적합합니다.",
         "stt": "음성→텍스트 모델 — 오디오를 전사합니다. 음성 입력, 회의/녹음 전사에 사용합니다.",
-        "executor": "실행자 서브에이전트 모델 — 실제 작업(편집, 명령, 테스트)을 수행합니다. 강력하고 도구 호출이 안정적인 모델이 적합합니다. 비워 두면 역할 자체의 기본 티어(내장 역할은 보조 모델)를 유지합니다.",
-        "researcher": "리서처 서브에이전트 모델 — 읽기 전용 코드베이스 / 웹 조사. 보통 저렴한 모델로 충분합니다. 비워 두면 역할 자체의 기본 티어를 유지합니다.",
-        "reviewer": "리뷰어 서브에이전트 모델 — 독립 검수. 실행자와 다른 패밀리를 쓰면 동일 원인의 맹점을 줄일 수 있습니다. 비워 두면 역할 자체의 기본 티어를 유지합니다.",
-        "librarian": "사서 서브에이전트 모델 — 읽기 전용 외부 저장소 검색. 보통 저렴한 모델로 충분합니다. 비워 두면 역할 자체의 기본 티어를 유지합니다."
+        "subagent": "서브에이전트 모델 — EXECUTOR(전체 액세스)와 EXPLORE(읽기 전용) 모드가 공유합니다. 비워 두면 기본 티어(보조 모델)를 유지합니다."
       },
       "test": "연결 테스트",
       "testHint": "화면의 파라미터로 한 번 호출합니다(.env에 쓰지 않습니다)",
@@ -646,10 +642,6 @@
       "testRequestFailed": "요청 실패: 백엔드가 응답하지 않음",
       "groupTaskflow": "TaskFlow 결정 모델",
       "groupCompression": "압축 모델",
-      "groupExecutor": "실행자 서브에이전트 모델",
-      "groupResearcher": "리서처 서브에이전트 모델",
-      "groupReviewer": "리뷰어 서브에이전트 모델",
-      "groupLibrarian": "사서 서브에이전트 모델",
       "followsAuxiliary": "Provider와 API Base가 비어 있어 이 그룹은 보조 모델(AUXILIARY_LLM_*)을 따릅니다.",
       "compressionScope": "LLM 요약에 사용됩니다. 메모리 리뷰는 메인 모델, 스킬 리뷰는 보조 모델을 사용합니다.",
       "followsRoleDefault": "Provider와 API Base가 비어 있어 이 역할은 자체 기본 모델 티어를 유지합니다(내장 역할은 보조 모델 사용).",
@@ -662,7 +654,8 @@
         "main": "메인 모델",
         "depth": "자식 에이전트의 depth 역할"
       },
-      "heterogeneousJudge": "이기종 judge: judge를 실행자와 다른 모델 패밀리로 돌리면 동일 원인의 맹점(실행자와 judge가 같은 종류의 입력에서 함께 틀림)을 줄일 수 있습니다. 권장: 실행자는 가장 강한 모델로 두고 StepJudge / 완료 judge를 다른 패밀리(예: DeepSeek ↔ Claude)로 지정하세요. 비워 두면 각 judge는 카드에 표시된 상속 관계를 따릅니다."
+      "heterogeneousJudge": "이기종 judge: judge를 실행자와 다른 모델 패밀리로 돌리면 동일 원인의 맹점(실행자와 judge가 같은 종류의 입력에서 함께 틀림)을 줄일 수 있습니다. 권장: 실행자는 가장 강한 모델로 두고 StepJudge / 완료 judge를 다른 패밀리(예: DeepSeek ↔ Claude)로 지정하세요. 비워 두면 각 judge는 카드에 표시된 상속 관계를 따릅니다.",
+      "groupSubagent": "서브에이전트 모델"
     },
     "memory": {
       "addEntry": "항목 추가",

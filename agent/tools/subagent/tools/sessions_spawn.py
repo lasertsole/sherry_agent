@@ -52,14 +52,11 @@ class SessionsSpawnSchema(BaseModel):
     )
     functional_role: str | None = Field(
         default=None,
-        description="Functional specialization of the subagent worker. "
-        "general=full access, researcher=read-only search, "
-        "executor=write+run, "
-        "librarian=read-only external codebase retrieval. "
-        "A specialized caller may spawn its own role; an executor may also spawn "
-        "researcher and librarian children for read-only research before writing, "
-        "and a researcher or librarian may spawn either research role. General "
-        "and main are unrestricted. Omit to inherit the default role.",
+        description="Runtime mode of the subagent worker: "
+        "executor=full access (write+run), explore=read-only (write tools and "
+        "PTC are refused by the runtime gate). An executor may spawn executor or "
+        "explore children; an explore child may only spawn explore. Omit to "
+        "inherit the default (executor).",
     )
     extra_tools: list[str] | None = Field(
         default=None,

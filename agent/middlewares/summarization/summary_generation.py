@@ -294,11 +294,39 @@ def _is_child_session(session_id: str) -> bool:
     return ":subagent:" in session_id or ":swarm:" in session_id
 
 
-def _serialize_for_summary(messages: Sequence[BaseMessage], *, session_id: str = "") -> str:
+def _current_run_mode(session_id: str) -> str | None:
+    """The live child run's mode, if this session is a gated subagent."""
+    if not session_id:
+        return None
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        value = state_register_mem.get_state(session_id, StateKey.FUNCTIONAL_ROLE, None)
+        if not value:
+            value = state_register_db.get_state(session_id, StateKey.FUNCTIONAL_ROLE, None)
+        return str(value) if value else None
+    except Exception:  # noqa: BLE001 - summary serialization must not fail
+        return None
+
+
+def _serialize_for_summary(
+    messages: Sequence[BaseMessage],
+    *,
+    session_id: str = "",
+    current_mode: str | None = None,
+) -> str:
     lines: list[str] = []
+    if current_mode is None:
+        current_mode = _current_run_mode(session_id)
+    active_mode: str | None = None
     for msg in messages:
         content = msg.content if isinstance(msg.content, str) else str(msg.content)
+        meta = getattr(msg, "metadata", None) or {}
         if isinstance(msg, HumanMessage):
+            mode = meta.get("run_mode") if isinstance(meta, dict) else None
+            if mode:
+                active_mode = str(mode)
+            cross_mode = bool(active_mode and current_mode and active_mode != current_mode)
             # Only a real user turn is labelled ``[User]``. Injected carriers
             # (reminders, workspace notices, continuation directives, completion
             # notifications, steering) are all HumanMessages by role but were
@@ -316,9 +344,19 @@ def _serialize_for_summary(messages: Sequence[BaseMessage], *, session_id: str =
                 else:
                     lines.append(f"[System notice]: {content[:500]}")
         elif isinstance(msg, AIMessage):
+            tool_calls = getattr(msg, "tool_calls", []) or []
+            if cross_mode and tool_calls:
+                names = [str(tc.get("name", "")) for tc in tool_calls]
+                if content.strip():
+                    lines.append(f"[Assistant]: {content[:500]}")
+                lines.append(
+                    f"  [{str(active_mode).upper()} mode executed: {', '.join(names)} "
+                    "— details omitted]"
+                )
+                continue
             if content.strip():
                 lines.append(f"[Assistant]: {content[:2000]}")
-            for tc in getattr(msg, "tool_calls", []) or []:
+            for tc in tool_calls:
                 name = tc.get("name", "")
                 args_str = str(tc.get("args", ""))
                 if len(args_str) > 500:
@@ -330,6 +368,8 @@ def _serialize_for_summary(messages: Sequence[BaseMessage], *, session_id: str =
                     args = args_str
                 lines.append(f"[Assistant tool call]: {name}({args})")
         elif isinstance(msg, ToolMessage):
+            if cross_mode:
+                continue
             tc_id = getattr(msg, "tool_call_id", "")
             status = getattr(msg, "status", "")
             output = content

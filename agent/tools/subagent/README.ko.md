@@ -10,7 +10,7 @@
 
 - **`run_timeout_seconds` 기본값 0.0 → 600.0 (10분)**: 자식이 시간적으로 무제한 실행되지 않습니다. `spawn`과 `steer`는 다시 자식의 `ainvoke`를 `asyncio.wait_for`로 감쌉니다 (`TimeoutError` → `RunOutcomeStatus.TIMEOUT`). sweeper의 2시간 stale 감지는 바깥 안전망으로 남습니다. 호출자는 `sessions_spawn(run_timeout_seconds=...)`로 spawn별 재정의할 수 있고 `0`은 여전히 "타임아웃 없음"입니다.
 - **런타임 `sessions_spawn` 도구에 `isolation` 추가** (같은 정리에서 그것이 지키는 "한 단계만" 규칙도 문서화): 모델이 격리 git worktree를 요청할 수 있고, cwd가 이미 격리 워크스페이스 안에 있는 spawn은 worktree의 worktree를 만들지 않고 그 트리를 재사용합니다. 이전에는 이 필드가 build-time 클래스에만 있어 격리 기능 전체가 모델 쪽에서 도달 불가능했습니다.
-- **능력 봉쇄(역할 허용 목록)**: 전문화된 자식(`researcher` / `executor` / `librarian`)은 허용 목록의 역할만 spawn할 수 있습니다——**자기 역할**에 더해 executor는 **읽기 전용** `researcher` / `librarian`도 spawn할 수 있고(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 지금까지 read-only researcher는 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 고용할 수 있었습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오고 부모 역할은 관여하지 않기 때문입니다. 같은 역할 = 같은 allow-list라서 승격 경로가 사라집니다. `MAIN`과 `general`(inherit = 모든 도구)은 무제한이며, 교차 역할 요청은 **거부**되고 오류 문구가 해법(`functional_role="<부모 역할>"`)을 알려줍니다(조용히 바뀌지 않습니다). `functional_role`이 런타임 `sessions_spawn` 도구에도 노출되어 같은 역할 fan-out이 표현 가능해졌습니다.
+- **능력 봉쇄(모드 허용 목록)**: 통합된 기능 모드는 `executor`(전체 액세스)와 `explore`(읽기 전용)입니다. `executor`는 `executor` / `explore`를, `explore`는 `explore`만 spawn할 수 있습니다. `MAIN`은 무제한이며 허용되지 않는 모드는 **거부**되고(조용히 바꾸지 않음) 오류에 허용 집합이 표시됩니다.
 - **`sessions_spawn`가 타임아웃을 노출**: `run_timeout_seconds` 필드를 추가했습니다(전역 기본값과 나란히 있는 모델 자신의 레버). 도구는 모델이 넘긴 값을 **거부하지 않고** `[run_timeout_min_seconds, run_timeout_max_seconds]`(600초 .. 7200초)로 clamp합니다——60초라는 "짧게" 의도는 10분 하한에, 99999는 2시간 상한에 안착합니다——`None`/비양수는 "미설정"(전역 기본값 사용)입니다. 내부 호출자(TaskFlow dispatch, `delegate_task`)는 clamp를 우회하고 자체 경계를 유지합니다.
 - **신규 `sessions_messages` 도구**: `session_key`로 자식 세션의 checkpoint 트랜스크립트를 읽습니다(여덟 번째 런타임 도구). 타임아웃/kill 상황을 위한 것입니다——`Status: timed out`이고 `Result:`가 없으면 호출자는 아무것도 얻지 못했지만, 자식의 checkpoint에는 실행한 모든 도구 호출이 남아 있습니다. 출력은 token 예산화(총 4 000, 메시지당 500)되고 `spawned_by`/run의 완료 소유자로 인가되므로, 그 자식을 spawn한 세션만 읽을 수 있습니다.
 
@@ -75,7 +75,6 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   │     │     depth ≥ max → LEAF/NONE (capabilities/core.py)
   │     └── 능력 봉쇄: 전문화(functional) 부모는 허용 목록의 역할만
   │         spawn 가능(자기 역할. executor는 추가로 읽기 전용
-  │         researcher / librarian)——MAIN/general은 무제한
   │
   ├── 3. 모델 및 사고 계획 (Model & Thinking Plan, spawn/plan.py,
   │     spawn/text_helpers.py)
@@ -205,7 +204,7 @@ Registry는 시스템 전체의 상태 허브로, 모든 자식 에이전트 런
 | | `child_session_key` | `agent:{agentId}:subagent:{uuid}` |
 | | `requester_session_key` | 부모 세션 키 |
 | **Spawn 파라미터** | `depth` / `role` | 중첩 깊이. MAIN / ORCHESTRATOR / LEAF |
-| | `functional_role` | 기능 역할(GENERAL / RESEARCHER / EXECUTOR / LIBRARIAN); 기본 GENERAL |
+| | `functional_role` | 기능 모드(EXECUTOR / EXPLORE); 기본 EXECUTOR |
 | | `generation` | steer/재시작을 넘는 버전 카운터 |
 | **소유권** | `controller_session_key` | 제어(kill/steer/send)를 허가받은 세션 키 |
 | | `completion_owner_session_key` | 완료 전달을 소유하는 세션 키 |
@@ -458,32 +457,34 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 ### 6.1 기능 역할 — 역할 전문화 워커
 
-`FunctionalRole`는 depth 역할(`SubagentSessionRole`) 위에 겹치는 **직교** 전문화 축입니다. depth 역할은 spawn 권한과 scope를, 기능 역할은 **LLM 선택·도구 정책·시스템 프롬프트 내용**을 담당합니다.
+`FunctionalRole`는 depth 역할(`SubagentSessionRole`) 위에 겹치는 **직교** 모드 축입니다. depth 역할은 spawn 권한과 scope를 결정합니다. 역할 통합 후에는 **`executor`**와 **`explore`** 두 모드만 있으며, 하나의 시스템 프롬프트, 전체 도구 면, 모델 패밀리(`SUBAGENT_LLM_*`)를 공유합니다. 모드 라벨은 태스크 HumanMessage의 `metadata.run_mode`와 상태 레지스터(`FUNCTIONAL_ROLE`)에 기록되며, 자식 `SubagentToolRoleGate` 미들웨어가 현재 모드가 EXECUTOR일 때만 executor 전용 도구를 허용합니다. 프롬프트 문구 자체는 아무것도 강제하지 않습니다.
 
-| `FunctionalRole` | 용도 | `model_tier` | 역할 도구 목록 |
-|------------------|------|--------------|----------------|
-| `general` | 기본 워커. 모든 도구와 depth 기반 LLM 상속 | `inherit` | (모든 도구) + ast-grep `ast_grep_search`, `ast_grep_rewrite` |
-| `researcher` | 읽기 전용 코드베이스/웹 조사. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
-| `executor` | 쓰기 가능한 구현과 명령 실행. 읽기 전용 `researcher` / `librarian`을 추가로 spawn 가능 | `auxiliary` | `read_file`, `write_file`, `patch_file`, `terminal`, `python_repl`, `execute_code` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `claim_scope`, `share_finding`, `peers_findings` |
-| `librarian` | 읽기 전용 외부 코드베이스 검색. 더 저렴한 모델 | `auxiliary` | `read_file`, `terminal`, `web` + 코드 인텔리전스 `explore`, `callers`, `callees`, `impact`, `semantic_code_search` + LSP `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status` + ast-grep `ast_grep_search`, `ast_grep_rewrite` + 협업(opt-in) `share_finding`, `peers_findings` |
+| `FunctionalRole` | 용도 | `model_tier` | 공유 도구 면 |
+|------|------|--------------|------------|
+| `executor` | 기본 워커. 쓰기 가능한 구현과 명령 실행. `explore` 자식도 spawn 가능 | `auxiliary` | 전체 자식 도구(쓰기, patch, terminal, python_repl, execute_code, 코드 인텔리전스/LSP, ast-grep, spawn, 협업) |
+| `explore` | 읽기 전용 코드베이스/웹 조사 | `auxiliary` | 같은 등록면. 실행 시 게이트가 `write_file`, `patch_file`, `python_repl`, `execute_code`, 쓰기 `lsp_rename(dry_run=False)` / `lsp_format(write=True)` 거부 |
 
-**ast-grep은 전 역할 공통, 코드 인텔리전스는 아니다.** 모든 기능 역할(`general` 포함)은 ast-grep 구조 검색/재작성 도구 `ast_grep_search`, `ast_grep_rewrite`도 함께 받습니다. 이는 oh-my-openagent의 전역 등록 ast-grep 서버에 대응하는 핵심 기능입니다. tree-sitter 코드 인텔리전스 `explore` / `callers` / `callees` / `impact` / `semantic_code_search`는 심볼 인덱스가 필요하므로 `researcher`와 `librarian` 두 코드 검색 역할에 주어집니다(`semantic_code_search`는 그 인덱스에 대한 임베딩 기반 개념 검색입니다). LSP 도구 `lsp_goto_definition` / `lsp_find_references` / `lsp_workspace_symbol` / `lsp_call_hierarchy` / `lsp_rename` / `lsp_diagnostics` / `lsp_format` / `lsp_status` 역시 같은 이유로 이 두 역할에 주어지며, 실행 중인 언어 서버가 필요하여 하위 에이전트가 필요할 때 지연 시작하고 유휴 시 자동 종료합니다. `lsp_rename`과 `lsp_format`은 기본적으로 미리보기만 하고, `lsp_diagnostics`는 비동기 진단 알림을 기다리며, `lsp_status`는 아무것도 시작하지 않고 가용성만 보고합니다. `execute_code` 도구(프로그래매틱 도구 호출)는 executor 전용이며, executor 역할만 받고 다른 기능 역할은 받지 않습니다.
+이전 이름 `general` → `executor`, `researcher` / `librarian` → `explore`는 입력 경계에서 정규화됩니다(`FunctionalRole.migrate_role_name`, spawn 검증, 레지스트리 역직렬화, 스킬 `roles:` 정규화).
 
-**정의 위치.** 내장 정의는 **패키지 내부**(추적·배포 가능)의 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`에 포함됩니다. 선택적 사용자 오버레이(미추적)는 `workspace/subagent_roles/<name>/AGENTS.md`에 둘 수 있습니다. 해석 순서는 **오버레이 → 패키지 기본 → 없음**이며, 디렉터리 이름은 `roles_override_dir_name`로 설정합니다. 각 파일은 YAML frontmatter(`name`, `description`, `model_tier`, `tools`)와 자식 프롬프트에 덧붙는 markdown 본문을 가집니다. `tools: inherit`는 "모든 도구"(`None`)로 해석됩니다.
+**공유 도구 면과 실행 시 게이트.** 두 모드 모두 ast-grep 구조 도구, tree-sitter 코드 인텔리전스 제품군, LSP 도구 9개(`lsp_hover` 포함), `execute_code`(PTC), spawn, opt-in 협업 도구를 받습니다. 도구는 `metadata["subagent_roles"]`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 가지며, `SubagentToolRoleGate`가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 포함한 오류를 반환합니다. `lsp_rename`과 `lsp_format`은 두 모드 모두 기본 미리보기, `lsp_diagnostics`는 비동기 진단을 기다리고 `lsp_status`는 가용성만 보고합니다.
 
-**로더는 fail-open.** 파일 누락, YAML frontmatter 누락 또는 미종료, 잘못된 `tools` 값, 읽을 수 없는 파일은 `None`과 경고를 반환하고 호출자는 `general`로 폴백합니다. 결과는 프로세스 내 캐시되며, workspace 오버레이를 편집한 뒤 `invalidate_role_cache()`를 호출합니다.
+**정의 위치.** 내장 정의는 `agent/tools/subagent/roles/definitions/<name>/AGENTS.md`(`executor`가 공유 듀얼 모드 정의, `explore`는 별칭)에 있고 `workspace/subagent_roles/<name>/AGENTS.md`로 덮어쓸 수 있습니다. 해석 순서는 **재정의 → 패키지 기본값 → 없음**입니다. 각 파일은 YAML frontmatter(`name`, `description`, `model_tier`, `tools`)와 프롬프트에 덧붙는 본문을 가지며 `tools: inherit`는 모든 도구로 해석됩니다.
 
-**LLM 선택 우선순위:** 명시적 `model_override` → 역할의 `model_tier`(`main`/`auxiliary`) → depth 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM). `general` 역할은 tier가 없어 마이그레이션 이전의 depth 동작이 그대로 유지됩니다.
+**로더는 fail-open.** 파일 누락, frontmatter 누락/미종료, 잘못된 `tools`, 읽을 수 없는 파일은 `None`과 경고를 반환하고 호출자는 공유 EXECUTOR 정의로 폴백합니다. 결과는 프로세스 내 캐시되며 재정의 편집 후 `invalidate_role_cache()`를 호출합니다.
 
-**시스템 프롬프트.** 비-`general` 역할은 `<ROLE>` 전문화 줄과 정의 본문을 담는 `## Role Instructions` 섹션을 주입합니다.
+**LLM 선택 우선순위:** 세션 모델 프로필(executor) → 명시적 `model_override` → 설정된 `SUBAGENT_LLM_*` 패밀리 → 역할 `model_tier`(`auxiliary`) → depth 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM). 두 모드는 같은 리졸버와 모델을 씁니다.
 
-**도구 정책.** 역할의 `tools` 목록은 allow-list가 됩니다(기본 deny-list는 비워짐). spawn별 `extra_tools`는 그 allow-list에 합류하지만, 둘 다 무조건적인 `main_only` 메타데이터 게이트와 명시적 deny-list의 적용을 받습니다. `todo` 도구는 `scope=both`로 태그되므로, 이 도구를 나열한 전문 역할(및 상속으로 얻는 `general`)은 세션 로컬 todo 목록을 갖습니다.
+**시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크에 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 붙입니다. 시스템 프롬프트는 모드 비의존이며 캐시 안정적입니다.
 
-**능력 봉쇄.** 전문화 역할(`researcher` / `executor` / `librarian`)은 허용 목록(`SPAWN_ALLOWED_CHILD_ROLES`, `types/functional_role.py`)의 역할만 spawn할 수 있습니다: **자기 역할**, 그리고 executor는 **읽기 전용** `researcher` / `librarian`(쓰기 전 조사), researcher와 librarian은 서로를 spawn할 수 있습니다. 항목이 없는 역할은 종전대로 ‘같은 역할만’입니다. 이 규칙이 없으면 read-only researcher가 ORCHESTRATOR 깊이에서 쓰기 가능한 executor를 spawn해 대신 쓰게 할 수 있습니다——자식의 도구는 **자식 자신**의 역할로 걸러진 전체 메인 도구셋에서 오며, 부모 역할로 걸러지지 않습니다. `MAIN`(run 레코드 없음)과 `general`(inherit = 모든 도구)은 무제한입니다——전문화 역할의 allow-list는 그 부분집합이기 때문입니다. 허용되지 않는 역할은 거부되며(결코 조용히 바뀌지 않습니다) 오류 문구가 허용 집합과 출구를 함께 알려줍니다: `Pass functional_role="<one of the allowed roles>"; use a general subagent or the main agent to spawn a different role.` 안전성은 테스트로 고정된 두 불변식이 지킵니다: 모든 항목은 부모 역할 자신을 포함하고, 허용되는 **부모 이외의 자식은 반드시 읽기 전용**입니다. 이 단일 홉 규칙 덕분에 조상 체인 순회 없이 다단계도 안전합니다——쓰기 역할은 쓰기 역할에만, 읽기 전용 역할은 같은 종류에만 도달합니다.
+**도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC/LSP 쓰기는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다.
+
+**능력 봉쇄.** `SPAWN_ALLOWED_CHILD_ROLES`는 `executor → {executor, explore}`와 `explore → {explore}`를 허용하며, 항목이 없으면 같은 모드만, `MAIN`은 무제한입니다. 허용되지 않는 모드는 거부되고 허용 집합이 표시됩니다: `Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 단일 홉 불변식에 따라 쓰기 모드는 읽기 전용 모드를 거쳐 쓰기 모드에 도달할 수 없습니다.
+
+**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 태스크 라벨과 실행 시 게이트만 다릅니다.
 
 **`sessions_spawn` 매개변수:** `functional_role`(str | None, 기본 None)와 `extra_tools`(list[str] | None, 기본 None); `goal_max_turns`는 goal loop 예산을 덮어씁니다. 모델이 호출하는 런타임 도구가 가진 것은 `functional_role`·`run_timeout_seconds`·`isolation`·`output_schema`이며, 여기 나머지는 build-time 클래스의 것입니다.
 
-**설정**(`SubagentConfig`): `default_functional_role="general"`, `roles_override_dir_name="subagent_roles"`. 역할 해석은 모든 spawn에서 항상 실행됩니다; `functional_role`을 전달하지 않는 spawn 동작은 **바이트 단위로 불변** — GENERAL은 항등 역할입니다.
+**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 태스크 라벨과 실행 시 게이트만 다릅니다.
 
 ### 6.2 역할 두 축과 계층형 완료 게이트
 
@@ -491,7 +492,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 | 축 | 출처 | 담당 |
 |------|--------|--------|
-| **기능 역할**(`general` / `researcher` / `executor` / `librarian`) | 명시적 `functional_role` 힌트, `agent_id` 매칭, 다음 `default_functional_role` | 자식 LLM, 도구 allow-list, 시스템 프롬프트 내용 |
+| **기능 모드**(`executor` / `explore`) | 명시적 `functional_role` 힌트(이전 이름 마이그레이션), `agent_id` 매칭, 다음 `default_functional_role` | 태스크 모드 라벨, 실행 시 도구 게이트, 공유 LLM/도구 면 |
 | **depth 역할**(`MAIN` / `ORCHESTRATOR` / `LEAF`) | 중첩 깊이(`resolve_subagent_capabilities`) | spawn 권한, control scope |
 
 **spawn 권한은 depth 역할로 게이트됩니다.** `sessions_spawn` / `sessions_yield`는 MAIN과 ORCHESTRATOR에만 속합니다: `spawn/core.py`의 Phase 8.6 교차가 `can_spawn_children`이 false인 모든 역할에서 이들을 제거하고, `spawn/privilege.py`가 호출 시점에 재검증합니다 — 도구 인스턴스가 새더라도 `forbidden`을 반환할 뿐 권한 상승은 없습니다.
@@ -604,7 +605,7 @@ registry/sweeper.py — backoff.current_interval을 sleep하는 루프
 | `cleanup` | str | "delete" | "delete" / "keep" |
 | `attachments` | list\|None | None | 파일 첨부 (name, content, encoding, mount_path) |
 | `goal_max_turns` | int\|None | None | goal loop 턴 예산 덮어쓰기(None이면 `COMPLETION_JUDGE["goal_max_turns"]`, 기본 5) |
-| `functional_role` | str\|None | None | 기능 전문화(general / researcher / executor / librarian); None이면 depth 기반 동작 유지 |
+| `functional_role` | str\|None | None | 기능 모드(`executor` / `explore`; 이전 이름 general/researcher/librarian 마이그레이션); None은 설정 기본값(`executor`)으로 해석 |
 | `extra_tools` | list[str]\|None | None | 역할 allow-list 위에 추가로 붙는 도구 이름 |
 | `run_timeout_seconds` | float\|None | None | 이 spawn의 wall-clock 타임아웃(초). 기본 600, clamp로 [600, 7200]; 비양수는 "미설정"(전역 기본값) |
 | `isolation` | bool | False | 자식을 프로젝트의 전용 git worktree에서 실행하고 완료 시 변경을 병합합니다(`wiki/file-safety/README.ko.md` 참조). 호출자 cwd가 이미 격리 워크스페이스 안이면 **무시**되고 자식은 그 트리를 재사용합니다 |
@@ -943,7 +944,7 @@ tools/* ← spawn/core.py + registry/* + announce/* + control/*
 | `attachments_max_files` | 50 | spawn당 최대 파일 수 |
 | `attachments_max_file_bytes` | 1MB | 단일 파일 크기 상한 |
 | `attachments_max_total_bytes` | 5MB | 첨부 총 크기 상한 |
-| `default_functional_role` | "general" | hint와 agent_id 매칭 모두 해석하지 못할 때의 폴백 역할 |
+| `default_functional_role` | "executor" | hint와 agent_id 매칭 모두 해석하지 못할 때의 폴백 모드 |
 | `roles_override_dir_name` | "subagent_roles" | 사용자별 역할 오버레이를 담는 workspace 하위 디렉터리 |
 
 기능 설정(`config/features/agent_side/`): `SUBAGENT_INFRA["completion_coalesce_enabled"] = True`(같은 플로우 완료 병합; `dispatched_orphan_grace_s`는 `TASKFLOW_INFRA`), `SUBAGENT_INFRA["helpers_frozen_result_cap_bytes"] = 24000`, `pending_injections._MAX_CONSUMED_ROWS = 500`(drain 시 오래된 소비 묘비 정리).

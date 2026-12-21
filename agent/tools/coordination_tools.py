@@ -336,5 +336,14 @@ def build_coordination_tools() -> list[BaseTool]:
         tools.extend([share_finding, peers_findings])
     for built in tools:
         built.handle_tool_error = True
-        built.metadata = {"idempotent": False, "side_effect_scope": "workspace"}
+        built.metadata = {
+            "idempotent": False,
+            "side_effect_scope": "workspace",
+            # Writers declare paths; read-only mode may only share/read.
+            "subagent_roles": (
+                ["executor"]
+                if getattr(built, "name", "") == "claim_scope"
+                else ["executor", "explore"]
+            ),
+        }
     return tools

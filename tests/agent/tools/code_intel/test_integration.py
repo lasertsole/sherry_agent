@@ -107,7 +107,7 @@ class TestLibrarianGetsCodeIntel:
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal", "web"],
             tool_deny=[],
-            functional_role=_role("librarian"),
+            functional_role=_role("explore"),
             model_tier="auxiliary",
         )
         names = _tool_names(_wiring)
@@ -117,7 +117,7 @@ class TestLibrarianGetsCodeIntel:
 
 
 class TestWriteRolesGetCodeIntel:
-    @pytest.mark.parametrize("role_name", ["executor", "general"])
+    @pytest.mark.parametrize("role_name", ["executor", "explore"])
     def test_write_role_child_gets_code_intel(self, _wiring: dict, role_name: str) -> None:
         _build(
             tools=[_StubTool("read_file"), _StubTool("write_file")],
@@ -139,7 +139,7 @@ class TestReadOnlyRoleGetsCodeIntel:
             tools=[_StubTool("read_file"), _StubTool("terminal")],
             tool_allow=["read_file", "terminal"],
             tool_deny=[],
-            functional_role=_role("librarian"),
+            functional_role=_role("explore"),
             model_tier="auxiliary",
         )
         names = _tool_names(_wiring)
@@ -150,7 +150,7 @@ class TestReadOnlyRoleGetsCodeIntel:
 def _researcher():
     from agent.tools.subagent.types import FunctionalRole
 
-    return FunctionalRole.RESEARCHER
+    return FunctionalRole.EXPLORE
 
 
 def _role(value: str):

@@ -34,12 +34,7 @@ def _rows() -> dict[str, dict]:
 def test_every_judge_and_role_has_a_row(values):
     rows = _rows()
 
-    assert set(rows) == {
-        "completion_judge",
-        "executor",
-        "researcher",
-        "librarian",
-    }
+    assert set(rows) == {"completion_judge", "executor"}
 
 
 def test_an_empty_role_family_reports_the_definition_tier(values, monkeypatch):
@@ -57,9 +52,9 @@ def test_an_empty_role_family_reports_the_definition_tier(values, monkeypatch):
 def test_a_configured_role_family_reports_itself(values):
     values.update(
         {
-            "EXECUTOR_LLM_PROVIDER": "anthropic",
-            "EXECUTOR_LLM_API_NAME": "claude-sonnet",
-            "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "16384",
+            "SUBAGENT_LLM_PROVIDER": "anthropic",
+            "SUBAGENT_LLM_API_NAME": "claude-sonnet",
+            "SUBAGENT_LLM_MAX_OUTPUT_TOKEN": "16384",
         }
     )
 
@@ -75,7 +70,7 @@ def test_a_configured_role_family_reports_itself(values):
 def test_a_local_role_family_reports_the_main_model(values):
     values.update(
         {
-            "EXECUTOR_LLM_MODEL_LOCAL": "true",
+            "SUBAGENT_LLM_MODEL_LOCAL": "true",
             "MAIN_LLM_PROVIDER": "zhipu",
             "MAIN_LLM_NAME": "glm-5",
         }
@@ -91,7 +86,7 @@ def test_a_local_role_family_reports_the_main_model(values):
 def test_an_inherit_role_reports_depth(values, monkeypatch):
     monkeypatch.setattr(service, "_role_tier", lambda _role: "inherit")
 
-    row = _rows()["librarian"]
+    row = _rows()["executor"]
 
     assert row["source"] == "depth"
     assert row["effective_model"] == ""

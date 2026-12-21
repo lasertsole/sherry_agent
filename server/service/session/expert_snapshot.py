@@ -30,7 +30,7 @@ def build_expert_snapshot(session_id: str, title: str | None = None) -> dict[str
         "persona_prompt": str(persona or ""),
         "model": str(read_value(session_id, StateKey.LLM_MAIN_MODEL) or ""),
         "thinking": str(read_value(session_id, StateKey.LLM_THINKING_ENABLED) or ""),
-        "functional_role": "general",
+        "functional_role": "executor",
         "depth": "",
         "skills": [str(skill) for skill in skills],
         "mcp_servers": [],

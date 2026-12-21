@@ -5,7 +5,7 @@ One JSON payload under ``StateKey.AGENT_CONFIG`` (parked twin
 ``turn_runner.on_turn_finished`` hook as the model/thinking controls)::
 
     {
-      "subagent_models": {"researcher": {<profile>} | null},
+      "subagent_models": {"executor": {<profile>} | null},
       "skills": ["skill-a", ...] | null          # null = every skill in the index
     }
 
@@ -100,6 +100,16 @@ def _role_names() -> set[str]:
     return {role.value for role in FunctionalRole}
 
 
+def _canonical_role(raw: str) -> str:
+    """Legacy/role names collapse onto the single shared ``executor`` entry."""
+    from agent.tools.subagent.types.functional_role import migrate_role_name
+
+    migrated = migrate_role_name(raw)
+    if migrated not in {"executor", "explore"}:
+        raise AgentConfigError(f"unknown subagent role(s): {raw}")
+    return "executor"
+
+
 def _clean_profile(role: str, profile: object) -> dict[str, str] | None:
     """Sanitize one role's model profile (``None`` = follow the role tier)."""
     if profile is None:
@@ -157,13 +167,15 @@ def sanitize_agent_config(payload: object) -> dict[str, Any]:
         models = payload["subagent_models"]
         if not isinstance(models, dict):
             raise AgentConfigError("'subagent_models' must be an object")
-        known_roles = _role_names()
-        unknown_roles = sorted(set(models) - known_roles)
-        if unknown_roles:
-            raise AgentConfigError(f"unknown subagent role(s): {', '.join(unknown_roles)}")
-        cleaned["subagent_models"] = {
-            role: _clean_profile(role, profile) for role, profile in models.items()
-        }
+        normalized: dict[str, Any] = {}
+        for raw_role, profile in models.items():
+            canonical = _canonical_role(str(raw_role))
+            # Prefer an explicit executable entry if both executor and explore
+            # are supplied; they share one model/config anyway.
+            if canonical in normalized and str(raw_role).strip().lower() != "executor":
+                continue
+            normalized[canonical] = _clean_profile(canonical, profile)
+        cleaned["subagent_models"] = normalized
 
     return cleaned
 

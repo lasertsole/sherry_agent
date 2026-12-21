@@ -83,13 +83,12 @@ def _serialize_run(run: SubagentRunRecord) -> str:
 def _deserialize_run(data: str) -> SubagentRunRecord:
     """Deserialize a JSON string back into a SubagentRunRecord.
 
-    A functional role can be retired while old rows still carry its value.
-    Those rows must not be skipped: a skipped row is erased by the next
-    full-sync delete-absent pass. When the ONLY validation failure is
-    ``functional_role``, retry without that field so the model default
-    (GENERAL) applies. No retired role name is hard-coded here — every value
-    that is no longer in the enum is handled identically. Other corruption
-    still raises and follows the caller's warning/skip path.
+    Old rows may carry pre-merge role names (general/researcher/librarian) or
+    a role retired elsewhere. Those rows must not be skipped — a skipped row is
+    erased by the next full-sync delete-absent pass. When the ONLY validation
+    failure is ``functional_role``, map legacy names through ``ROLE_MIGRATION``
+    and fall back to EXECUTOR for anything unknown. Other corruption still
+    raises and follows the caller's warning/skip path.
     """
     try:
         return SubagentRunRecord.model_validate_json(data)
@@ -100,13 +99,19 @@ def _deserialize_run(data: str) -> SubagentRunRecord:
         payload = json.loads(data)
         if not isinstance(payload, dict) or "functional_role" not in payload:
             raise
-        stale_role = payload.pop("functional_role")
+        stale_role = payload.get("functional_role")
+        from ..types.functional_role import FunctionalRole, migrate_role_name
+
+        mapped = migrate_role_name(str(stale_role) if stale_role is not None else None)
+        if mapped not in {role.value for role in FunctionalRole}:
+            mapped = FunctionalRole.EXECUTOR.value
         logger.warning(
-            "Dropping unsupported functional_role {!r} in subagent run {}; "
-            "restoring with the default role",
+            "Migrating unsupported functional_role {!r} -> {!r} in subagent run {}",
             stale_role,
+            mapped,
             payload.get("run_id"),
         )
+        payload["functional_role"] = mapped
         return SubagentRunRecord.model_validate(payload)
 
 

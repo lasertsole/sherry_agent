@@ -91,7 +91,7 @@ const MOCK_SEED: ExpertWithUsage[] = [
     persona_prompt: 'You are a rigorous code reviewer.',
     model: 'gpt-4',
     thinking: 'high',
-    functional_role: 'reviewer',
+    functional_role: 'explore',
     depth: '',
     skills: ['code_wiki'],
     mcp_servers: [],

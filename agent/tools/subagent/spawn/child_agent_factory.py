@@ -14,7 +14,7 @@ from loguru import logger
 
 from ..config import get_config
 from ..types.capability import SubagentSessionRole
-from ..types.functional_role import CODE_INTEL_ROLES, PTC_ROLES, FunctionalRole
+from ..types.functional_role import FunctionalRole
 from ..types.registry import SubagentRunRecord
 from ..output_caps import resolve_profile_max_output_tokens
 from ..registry.session_keys import normalize_session_key
@@ -183,7 +183,7 @@ def _build_child_middlewares(
     *,
     auxiliary_llm: Any,
     main_llm_context_window: int,
-    functional_role: FunctionalRole = FunctionalRole.GENERAL,
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR,
     spawn_depth: int = 1,
     session_id: str = "",
     inject_response_format: bool = True,
@@ -247,8 +247,8 @@ def _build_child_middlewares(
             iteration_limit=iteration_limit,
             summary_total_max_tokens=_effective_child_summary_tokens(spawn_depth),
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
-            # The nudge must stay silent for a role with no code-intel tools.
-            code_intel_available=functional_role in CODE_INTEL_ROLES,
+            # Code-intel tools/tools are shared by both modes.
+            code_intel_available=True,
             structured_output_inject_response_format=inject_response_format,
         )
     )
@@ -306,10 +306,8 @@ def _assemble_child_tools(
             if name not in effective_allow:
                 effective_allow.append(name)
 
-    # The identity GENERAL role carries NO caller_role: skill ``roles: [...]``
-    # tags restrict SPECIALIZED workers, while the default delegation path keeps
-    # the pre-role full view (backward compatible with every existing spawn).
-    caller_role = None if functional_role == FunctionalRole.GENERAL else str(functional_role)
+    # Both modes share the same prompt/prefix: do not filter skills by mode.
+    caller_role = None
     # Only expert-spawned children carry the stamp; keep the historical keyword
     # set for ordinary spawns so tool-policy stubs stay compatible. Typed locals
     # avoid a `dict[str, object]` unpack that basedpyright cannot narrow to the
@@ -323,21 +321,17 @@ def _assemble_child_tools(
             base_tools, effective_allow, tool_deny, caller_role=caller_role
         )
 
-    # Code intelligence tools are CODE_INTEL_ROLES-only (researcher, librarian
-    # and the write roles executor/general): they are injected here, after the
-    # role policy, and never added to _MAIN_TOOLS_BUILDERS, so the main agent
-    # and the main agent cannot see them. The read-only/write distinction lives
-    # in the role prompt, not in the injected tool set.
+    # Code intelligence tools are shared by both modes; EXECUTOR / EXPLORE
+    # write restrictions are enforced at runtime by SubagentToolRoleGate.
     final_tools = list(filtered_tools)
-    if functional_role in CODE_INTEL_ROLES:
-        from agent.tools.code_intel import build_code_intel_tools
-        from agent.tools.code_intel.lsp import build_lsp_tools
+    from agent.tools.code_intel import build_code_intel_tools
+    from agent.tools.code_intel.lsp import build_lsp_tools
 
-        final_tools = [
-            *final_tools,
-            *build_code_intel_tools(session_id=session_id),
-            *build_lsp_tools(session_id=session_id),
-        ]
+    final_tools = [
+        *final_tools,
+        *build_code_intel_tools(session_id=session_id),
+        *build_lsp_tools(session_id=session_id),
+    ]
 
     # ast-grep structural search/rewrite is a core component available to EVERY
     # functional role (not RESEARCHER-only), mirroring oh-my-openagent's globally
@@ -348,19 +342,15 @@ def _assemble_child_tools(
 
     final_tools = [*final_tools, *build_ast_grep_tools(session_id=session_id)]
 
-    # Programmatic Tool Calling is EXECUTOR-only (PTC_ROLES) — the same single
-    # named source that spawn/system_prompt.py reads. Injected after the role
-    # policy and never added to _MAIN_TOOLS_BUILDERS, so the main agent and
-    # every other functional role cannot see it. The tool's own whitelist is
-    # intersected with filtered_tools, so it can call only real executor tools
-    # and can never recurse into execute_code.
-    if functional_role in PTC_ROLES:
-        from agent.tools.ptc import build_ptc_tool
+    # Programmatic Tool Calling is available in EXECUTOR mode and gated out at
+    # runtime for EXPLORE mode by SubagentToolRoleGate. Its own whitelist is
+    # intersected with filtered_tools, so it can never recurse into execute_code.
+    from agent.tools.ptc import build_ptc_tool
 
-        final_tools = [
-            *final_tools,
-            build_ptc_tool(available_tools=filtered_tools, session_id=session_id),
-        ]
+    final_tools = [
+        *final_tools,
+        build_ptc_tool(available_tools=filtered_tools, session_id=session_id),
+    ]
     # A child of a FULL-ACCESS session inherits the operator's choice: without
     # this, every child command refused on hosts with no OS sandbox backend
     # while the main agent could run the same command (measured 2026-12-06:
@@ -521,13 +511,9 @@ class _OverrideResolver(_ModelResolver):
 
 class _TierResolver(_ModelResolver):
     def resolve(self, **kwargs):
-        functional_role = kwargs["functional_role"]
         model_tier = kwargs["model_tier"]
         thinking_off = kwargs["thinking_off"]
-        # Functional-role tier wins over the depth role; GENERAL (no tier) keeps
-        # the pre-migration depth-based behavior untouched.
-        if functional_role == FunctionalRole.GENERAL:
-            return None
+        # The shared subagent definition's tier wins over the depth role.
         if model_tier == "main":
             return _main_child_llm(thinking_off)
         if model_tier == "auxiliary":
@@ -545,8 +531,6 @@ class _RoleFamilyResolver(_ModelResolver):
 
     def resolve(self, **kwargs):
         functional_role = kwargs["functional_role"]
-        if functional_role == FunctionalRole.GENERAL:
-            return None
         try:
             from models.LLMs.role_llm import build_role_llm, role_llm_configured
 
@@ -616,20 +600,19 @@ def _child_model_identity(
         os.getenv("AUXILIARY_LLM_PROVIDER") or "",
         os.getenv("AUXILIARY_LLM_API_NAME") or "",
     )
-    if functional_role != FunctionalRole.GENERAL:
-        from models.LLMs.role_llm import role_family, role_llm_configured
+    from models.LLMs.role_llm import role_family, role_llm_configured
 
-        if role_llm_configured(str(functional_role)):
-            from models.env_builder import read_env
+    if role_llm_configured(str(functional_role)):
+        from models.env_builder import read_env
 
-            family = role_family(str(functional_role)) or ""
-            return (
-                read_env(f"{family}_PROVIDER") or "",
-                read_env(f"{family}_API_NAME") or "",
-            )
-    if functional_role != FunctionalRole.GENERAL and model_tier == "main":
+        family = role_family(str(functional_role)) or ""
+        return (
+            read_env(f"{family}_PROVIDER") or read_env("EXECUTOR_LLM_PROVIDER") or "",
+            read_env(f"{family}_API_NAME") or read_env("EXECUTOR_LLM_API_NAME") or "",
+        )
+    if model_tier == "main":
         return main_identity
-    if functional_role != FunctionalRole.GENERAL and model_tier == "auxiliary":
+    if model_tier == "auxiliary":
         return aux_identity
     if role == SubagentSessionRole.ORCHESTRATOR:
         return main_identity
@@ -653,12 +636,11 @@ def _child_model_source(
         return "role_profile"
     if model_override:
         return "model_override"
-    if functional_role != FunctionalRole.GENERAL:
-        from models.LLMs.role_llm import role_llm_configured
+    from models.LLMs.role_llm import role_llm_configured
 
-        if role_llm_configured(str(functional_role)):
-            return "role_family"
-    if functional_role != FunctionalRole.GENERAL and model_tier in ("main", "auxiliary"):
+    if role_llm_configured(str(functional_role)):
+        return "role_family"
+    if model_tier in ("main", "auxiliary"):
         return f"tier_{model_tier}"
     return "depth_main" if role == SubagentSessionRole.ORCHESTRATOR else "depth_auxiliary"
 
@@ -669,7 +651,7 @@ async def _build_child_agent(
     tool_allow: list[str] | None,
     tool_deny: list[str] | None,
     role: SubagentSessionRole = SubagentSessionRole.LEAF,
-    functional_role: FunctionalRole = FunctionalRole.GENERAL,
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR,
     model_override: str | None = None,
     model_tier: str | None = None,
     model_profile: dict[str, str] | None = None,

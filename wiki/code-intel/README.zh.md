@@ -4,7 +4,7 @@
 
 > 本文是[子代理系统 README](../../agent/tools/subagent/README.zh.md)与[子代理设计页](../subagent/README.zh.md)的设计层姊妹篇。前者是 spawn 流水线、角色工具策略与 `sessions_*` 工具的运行时与 API 参考；后者阐述两轴角色模型（深度角色 × 功能角色）。本页记录这些角色使用的代码检索框架：tree-sitter 符号索引、ast-grep 结构化搜索与重写、LSP 精确检索工具，以及基于嵌入的语义代码搜索。
 
-事实来源：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py` 与 `agent/tools/subagent/roles/definitions/librarian/AGENTS.md`。下文每一条陈述均已对照该源码核实。
+事实来源：`agent/tools/code_intel/**`、`config/features/agent_side/code_intel.py`、`config/features/agent_side/code_intel_semantic.py`、`config/features/agent_side/ast_grep.py`、`config/features/agent_side/lsp.py`、`config/path.py`、`agent/tools/subagent/types/functional_role.py`、`agent/tools/subagent/spawn/core.py`、`agent/tools/subagent/spawn/system_prompt.py` 、`agent/tools/subagent/roles/definitions/executor/AGENTS.md` 与 `agent/middlewares/subagent_tool_role_gate/core.py`。下文每一条陈述均已对照该源码核实。
 
 ## 目录
 
@@ -28,26 +28,26 @@ Code Intel 用五个检索引擎回答代码理解问题，每个引擎对应一
 
 | 层 | 回答的问题 | 工具 | 开放范围 |
 |----|-----------|------|----------|
-| **关键词搜索** | 这个字面量或正则出现在哪里——内容里还是文件名里？ | `search_files` | 主代理 + `researcher` + `librarian` |
-| **Tree-sitter 符号索引** | 符号定义在哪里，谁在调用它？ | `explore`、`callers`、`callees`、`impact`, `path` | `CODE_INTEL_ROLES`（researcher / librarian / executor / general） |
+| **关键词搜索** | 这个字面量或正则出现在哪里——内容里还是文件名里？ | `search_files` | 主代理 + `executor` / `explore` |
+| **Tree-sitter 符号索引** | 符号定义在哪里，谁在调用它？ | `explore`、`callers`、`callees`、`impact`, `path` | 所有子代理（`executor` / `explore`） |
 | **ast-grep** | 哪些代码具有该结构形态，如何重写？ | `ast_grep_search`、`ast_grep_rewrite` | 所有子代理 |
-| **LSP** | 类型检查器对这个位置了解什么？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | `CODE_INTEL_ROLES` |
-| **语义搜索** | 哪个代码实现了这个概念？ | `semantic_code_search` | `CODE_INTEL_ROLES` |
+| **LSP** | 类型检查器对这个位置了解什么？ | `lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_hover`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status` | 所有子代理（`executor` / `explore`） |
+| **语义搜索** | 哪个代码实现了这个概念？ | `semantic_code_search` | 所有子代理（`executor` / `explore`） |
 
 四个引擎组合成一条工作流：`explore` 定位符号及其调用路径，`ast_grep_search` 跨语言查找结构模式，LSP 工具以类型感知方式解析定义与引用，`semantic_code_search` 在名称无法匹配时按概念检索。四层都在子代理解析组装时构建并注入。
 
 ```text
-child agent assembly (spawn/core.py)
-  base tools → role policy (allow / deny / main_only gate)
-    ├─ role ∈ CODE_INTEL_ROLES?  → + explore/callers/callees/impact/path (+ semantic_code_search when enabled)
-    │                              + the eight lsp_* tools
-    └─ always                    → + ast_grep_search / ast_grep_rewrite
+child agent assembly (spawn/child_agent_factory.py)
+  base tools → 共享子代理工具面（executor 与 explore）
+    ├─ + explore/callers/callees/impact/path（启用时 + semantic_code_search）
+    ├─ + 九个 lsp_* 工具（含 lsp_hover）
+    └─ + ast_grep_search / ast_grep_rewrite（executor 专属 metadata，由 SubagentToolRoleGate 强制）
 ```
 
 ## 🧱 设计不变量
 
 1. **主智能体永远看不到这些工具。** 任何 code-intel 或 LSP 构建器都不注册进 `_MAIN_TOOLS_BUILDERS`；注入只发生在 `_build_child_agent` 内部、角色工具策略之后。
-2. **工具面按角色开放。** tree-sitter 套件与全部九个 LSP 工具给 `CODE_INTEL_ROLES`（`researcher`、`librarian`、`executor`、`general`）；ast-grep 属于核心结构能力，因此所有功能角色都能拿到。四个角色共享同一套工具，区别仅在提示词：只读角色保持 `lsp_rename`/`lsp_format` 预览，写角色可以显式应用（默认仍是预览）。
+2. **工具面共享，写操作由运行时门控。** 合并后的两种模式（`executor`、`explore`）获得同一注册工具套件：tree-sitter、全部九个 LSP 工具、ast-grep 与语义搜索。`SubagentToolRoleGate` 使用 `metadata["subagent_roles"]` 在 EXPLORE 模式下拒绝 `ast_grep_rewrite`、`lsp_rename(dry_run=False)` 与 `lsp_format(write=True)`；两种模式的默认值都保持预览。
 3. **fail-open 是契约。** 缺失的二进制、无法解析的文件、不可用的模型、超时或被拒绝的请求，都返回带可执行提示的 JSON 载荷；任何检索失败都不会把异常抛进子代理回合。
 4. **一切都有上界。** 文件数、单文件字节数、构建时长、批次、结果数、路径数、模式大小与打开文件数都有上限；LSP 管理器另有 LRU 并发上限与空闲回收。
 5. **写入默认关闭并做容器校验。** `ast_grep_rewrite` 除非 `dry_run=false` 否则只预览；`lsp_rename` 与 `lsp_format` 除非传入应用标志否则只预览；每条写入路径在落盘前都重新校验路径穿越与项目根包含关系。
@@ -213,18 +213,16 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 
 ## 🧭 角色模型与工具面
 
-`agent/tools/subagent/types/functional_role.py` 中的 `CODE_INTEL_ROLES` 是工具注入（`agent/tools/subagent/spawn/core.py`）与提示词指引（`agent/tools/subagent/spawn/system_prompt.py`）共同的唯一事实来源，因此工具面与其文档不会彼此漂移：
+角色合并后（`agent/tools/subagent/types/functional_role.py`）不再有单独的 code-intel 角色列表：两种模式在子代理装配时（`agent/tools/subagent/spawn/child_agent_factory.py`）都获得完整 code-intel 套件，写操作由 `SubagentToolRoleGate` 在运行时强制：
 
-| 功能角色 | Tree-sitter 套件 | LSP 工具 | ast-grep |
-|----------|------------------|----------|----------|
-| `researcher` | 有 | 有 | 有 |
-| `librarian` | 有 | 有 | 有 |
-| `general` | 有 | 有 | 有 |
-| `executor` | 有 | 有 | 有 |
+| 功能模式 | Tree-sitter 套件 | LSP 工具 | ast-grep 搜索 | ast-grep 重写 / LSP 应用 |
+|----------|------------------|----------|---------------|--------------------------|
+| `executor` | 有 | 有 | 有 | 有 |
+| `explore` | 有 | 有 | 有 | 仅预览/默认时可用，否则拒绝 |
 
-四个有资格的角色注入完全相同的工具，区别只在提示词。`CODE_INTEL_WRITE_ROLES`（`executor`、`general`）可以传 `dry_run=false` / `write=true` 应用重命名或格式化；`researcher` / `librarian` 被要求永不应用。写角色应直接做轻量检索，重调查仍交给 spawn 的 `researcher`。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
+两种模式共享同一套注入工具与同一系统提示词（只有任务 HumanMessage 带 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`）。`explore` 只能传预览参数：`SubagentToolRoleGate` 拒绝 `lsp_rename(dry_run=False)`、`lsp_format(write=True)` 以及 executor 专属工具。轻量查询可直接做；重度多步调查仍交给 spawn 的 `explore` 子代理。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
 
-主智能体完全在这张表之外：构建器从不加入 `_MAIN_TOOLS_BUILDERS`，隔离测试断言 `build_lsp_tools` 既不在该列表中，也不在 `agent.tools` 命名空间里。`agent/tools/subagent/roles/definitions/librarian/AGENTS.md` 中的 `librarian` 定义记录了预期的外部仓库工作流——用 `terminal` 克隆，然后用 `explore` 与 `semantic_code_search` 建索引并检索，最后以永久链接作答。`search_files` 是那套门控的例外：它是主工具（在 `_MAIN_TOOLS_BUILDERS` 里），而 `researcher` / `librarian` 在各自白名单中点名了它，因此关键词检索是主代理与 code-intel 角色共享的唯一检索面。两轴角色模型本身（深度角色 × 功能角色）见[子代理设计页](../subagent/README.zh.md)，各角色的工具清单见[子代理系统 README](../../agent/tools/subagent/README.zh.md)。
+主智能体完全在这张表之外：构建器从不加入 `_MAIN_TOOLS_BUILDERS`，隔离测试断言 `build_lsp_tools` 既不在该列表中，也不在 `agent.tools` 命名空间里。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` 的共享定义记录了预期的研究流程——需要时用 `terminal` 克隆，然后用 `explore` 与 `semantic_code_search` 索引并检索，最后以永久链接作答。`search_files` 是关键词检索面：它是主工具（在 `_MAIN_TOOLS_BUILDERS` 里），子代理也可用，因此是主代理与子代理共享的唯一检索面。两轴角色模型（深度角色 × 功能模式）见[子代理设计页](../subagent/README.zh.md)，共享工具面见[子代理系统 README](../../agent/tools/subagent/README.zh.md)。
 
 ## ⚙️ 配置
 
@@ -235,7 +233,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | `AST_GREP` | `config/features/agent_side/ast_grep.py` | 锁定 `0.43.0`、50 条匹配、16 KiB 模式、30 秒运行超时、64 路径、60 秒预置超时、5 秒版本探测超时 |
 | `LSP` | `config/features/agent_side/lsp.py` | 请求 10 秒、启动 15 秒、诊断 15 秒、并发服务器 3、空闲关停 300 秒、50 条结果、打开文件 32、单文件 1 MB、自动安装关闭 |
 | `RIPGREP` | `config/features/agent_side/ripgrep.py` | enabled、`SHERRY_RG_PATH`、runtime 目录、5 s 版本探针超时、5 s / 5 s 回收宽限；扫描预算与匹配上限在 `TOOLS_TIMEOUTS` |
-| `CODE_INTEL_ROLES` | `agent/tools/subagent/types/functional_role.py` | `researcher`、`librarian`、`executor`、`general`（`CODE_INTEL_WRITE_ROLES` = `executor`、`general`） |
+| `SubagentToolRoleGate` | `agent/middlewares/subagent_tool_role_gate/core.py` | 运行时使用 metadata `subagent_roles`；`executor` / `explore` 都获得共享 code-intel 工具面 |
 
 索引数据库跟随**会话的项目目录**：spawn 时索引写入 `<project_root>/.sherry/codeintel/index.db`（`agent/tools/code_intel/roots.py::index_db_for_root`），因此在多个项目间交替使用不再重建同一个共享索引（索引里存的是项目相对路径，跨根会互相冲突）。无项目根时回退到共享的 `CODE_INTEL_DIR / "index.db"`（`config/path.py` 定义 `CODE_INTEL_DIR = APP_HOME / ".codeintel"`），`code_intel_index_db_path` 可显式固定一份，`SHERRY_CODE_INTEL_DB` 在调用时覆盖数据库路径（`SHERRY_CODE_INTEL_ROOT` 覆盖根）。
 
@@ -276,7 +274,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 - **ast-grep 首次使用需要下载二进制。** 预置路径受 60 秒超时约束，校验和不匹配时拒绝安装；离线或该平台没有资产时，工具改为返回安装提示。
 - **LSP 服务器很重。** 管理器限制最多 2 个并发、空闲 300 秒后回收，并淘汰最久未使用者；某种语言的首次请求要支付服务器启动成本，而服务器在窗口内没有任何发布时 `lsp_diagnostics` 可能返回 `timed_out`。
 - **本机的 LSP 覆盖不完整。** 只有 `python` 与 `typescript` 可被发现；`rust` 能解析但缺少工具链组件无法启动；其余七种语言需要安装。自动安装默认关闭，因此缺失服务器绝不会触发包管理器运行。
-- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。librarian 的工具面是 `read_file` / `search_files` / `terminal` / `web` 加 code-intel 套件——外部仓库的关键词检索走结构化工具或 `terminal`（rg/grep）都行。
+- **关键词层是有预算的，成本随代码树走。** `search_files` 在 5 s 或 10 000 条匹配处停下并如实报告；限额是按调用的，所以扫描预算是仓库的属性（大 `logs/` 目录也算）而非查询的属性。`explore` 子代理注册到 `read_file` / `search_files` / `terminal` / `web` 加共享 code-intel 套件，写操作由门控拦截——外部仓库的关键词检索走结构化工具或 `terminal`（rg/grep）都行。
 - **写入按设计分两步。** `ast_grep_rewrite`、`lsp_rename` 与 `lsp_format` 只有在被明确要求时才写入；预览是安全默认，已应用的编辑仍会经过容器校验。
 
 ## 🗺️ 测试地图

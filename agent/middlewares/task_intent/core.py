@@ -232,7 +232,7 @@ This message appears to be a work request. Before responding, assess the scope:
      implement the units that are easier to do yourself.
    - Long external research (web pages, issues, upstream PRs, cross-repository
      lookups): spawn a read-only researcher with
-     `sessions_spawn(functional_role='researcher')` and keep implementing and
+     `sessions_spawn(functional_role='explore')` and keep implementing and
      verifying the local patch; do not let the research block the edit.
    - Delegation is a tool, not a ritual. Do not delegate a trivial edit and wait.
 
@@ -241,7 +241,7 @@ This message appears to be a work request. Before responding, assess the scope:
    b. For dependent steps: taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]); then
       taskflow(action='dispatch') the ready ones and taskflow(action='wait_all')
    c. For delegation="subagent" tasks: spawn with the `sessions_spawn` tool
-      (use functional_role='researcher' for read-only research), then store the
+      (use functional_role='explore' for read-only research), then store the
       returned child_session_key in the todo's subagent_id field
    d. Wait for subagent return → taskflow(action='resume') → verify → mark completed
    e. For delegation="self" tasks: execute directly

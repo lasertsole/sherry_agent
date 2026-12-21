@@ -111,7 +111,7 @@ def test_the_catalog_serves_roles_and_skills_only():
     assert data["success"] is True
     assert "tools" not in data, "every built-in tool is always available"
     assert "middlewares" not in data, "the middleware chain is not configurable"
-    assert any(role["role"] == "researcher" for role in data["subagent_roles"])
+    assert any(role["role"] == "executor" for role in data["subagent_roles"])
     # The Skills tab renders from the same response: name + description + the
     # Built-in / Third-party split, never a client-side hardcoded name.
     assert data["skills"], "the catalogue must carry the skill list"
@@ -152,10 +152,18 @@ def test_sanitize_accepts_a_role_profile():
             },
         }
     )
-
-    assert cleaned["subagent_models"]["researcher"]["model"] == "deepseek-chat"
-    assert cleaned["subagent_models"]["researcher"]["max_output_tokens"] == "8192"
+    # Legacy per-role keys collapse onto the single shared executor entry;
+    # an explicit executor entry wins when both are supplied.
     assert cleaned["subagent_models"]["executor"] is None
+    cleaned = service.sanitize_agent_config(
+        {
+            "subagent_models": {
+                "researcher": {"model": "deepseek-chat", "provider": "deepseek"},
+            },
+        }
+    )
+    assert cleaned["subagent_models"]["executor"]["model"] == "deepseek-chat"
+    assert cleaned["subagent_models"]["executor"]["max_output_tokens"] == "8192"
 
 
 def test_sanitize_normalizes_a_role_profile_output_cap():
@@ -167,8 +175,6 @@ def test_sanitize_normalizes_a_role_profile_output_cap():
             }
         }
     )
-
-    assert cleaned["subagent_models"]["researcher"]["max_output_tokens"] == "16384"
     assert cleaned["subagent_models"]["executor"]["max_output_tokens"] == "32768"
 
 
@@ -176,7 +182,7 @@ def test_sanitize_normalizes_a_role_profile_output_cap():
 def test_sanitize_rejects_a_bad_role_profile_output_cap(bad):
     with pytest.raises(service.AgentConfigError) as exc:
         service.sanitize_agent_config(
-            {"subagent_models": {"researcher": {"model": "m", "max_output_tokens": bad}}}
+            {"subagent_models": {"executor": {"model": "m", "max_output_tokens": bad}}}
         )
 
     assert "max_output_tokens" in str(exc.value)
@@ -270,7 +276,7 @@ async def test_a_busy_session_parks_the_choice_until_promotion(registers, monkey
     import server.service.session.settings as settings_service
 
     monkeypatch.setattr(settings_kv, "turn_active", lambda _sid: True)
-    payload = {"subagent_models": {"researcher": {"model": "deepseek-chat"}}}
+    payload = {"subagent_models": {"executor": {"model": "deepseek-chat"}}}
 
     _cleaned, pending = await service.apply_agent_config_choice("sess-b", payload)
 
@@ -278,14 +284,14 @@ async def test_a_busy_session_parks_the_choice_until_promotion(registers, monkey
     # Effective state already reports the parked choice for the NEXT turn...
     state = service.get_agent_config_state("sess-b")
     assert state["pending"] is True
-    assert state["config"]["subagent_models"]["researcher"]["model"] == "deepseek-chat"
+    assert state["config"]["subagent_models"]["executor"]["model"] == "deepseek-chat"
 
     # ...and the turn boundary promotes it into the live key.
     promoted = settings_service.promote_pending_settings_sync("sess-b")
     assert "agent_config" in promoted
     promoted_state = service.get_agent_config_state("sess-b")
     assert promoted_state["pending"] is False
-    assert promoted_state["config"]["subagent_models"]["researcher"]["model"] == "deepseek-chat"
+    assert promoted_state["config"]["subagent_models"]["executor"]["model"] == "deepseek-chat"
 
 
 def test_get_agent_config_state_is_empty_for_an_unset_session(registers):
@@ -368,7 +374,7 @@ def test_put_handler_rejects_an_unknown_field_with_400(registers):
 def test_put_handler_round_trips_a_valid_config(registers):
     import json
 
-    payload = {"subagent_models": {"researcher": {"model": "deepseek-chat"}}}
+    payload = {"subagent_models": {"executor": {"model": "deepseek-chat"}}}
 
     request = _FakeRequest(body={"session_id": "sess-ok", "config": payload})
 
@@ -376,8 +382,8 @@ def test_put_handler_round_trips_a_valid_config(registers):
 
     assert response.status_code == 200
     stored = json.loads(response.description)["config"]
-    assert stored["subagent_models"]["researcher"]["model"] == "deepseek-chat"
-    assert stored["subagent_models"]["researcher"]["max_output_tokens"] == "8192"
+    assert stored["subagent_models"]["executor"]["model"] == "deepseek-chat"
+    assert stored["subagent_models"]["executor"]["max_output_tokens"] == "8192"
 
 
 def test_get_handler_requires_a_session_id():

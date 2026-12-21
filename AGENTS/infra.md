@@ -554,16 +554,15 @@ are deliberately NOT part of the per-session agent config):
   summary (`_create_summary` / `_acreate_summary`). It does NOT serve memory
   review (the MAIN model, cache-warm by design) or the skill review (the
   auxiliary model).
-- `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` —
-  one family per functional subagent role. A CONFIGURED family (provider or
-  api_base, or `MODEL_LOCAL=true`) serves every child of that role and outranks
-  the role's `model_tier`; an EMPTY family changes nothing — the shipped role
-  definitions declare `model_tier: auxiliary`, so an untouched deployment is
-  byte-for-byte unchanged. `build_role_llm(role)`'s own fallback is MAIN
-  (matching the per-role documentation), but the spawn resolver reaches it only
-  when `role_llm_configured(role)` is true; `general` has no family.
-  `_RoleFamilyResolver` sits after the session per-role profile and the named
-  model override, before the tier/depth resolvers, and the output-cap resolver
+- `SUBAGENT_LLM_*` — one shared family for both functional subagent modes
+  (`executor` / `explore`). Legacy `EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` /
+  `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*` names are read as fallbacks through
+  `LLM_ENV_FAMILY_MIGRATION` and must be renamed to `SUBAGENT_LLM_*`; no
+  per-role family remains. A CONFIGURED family (provider or api_base, or
+  `MODEL_LOCAL=true`) serves every child mode and outranks the role's
+  `model_tier`; an EMPTY family keeps the shipped `model_tier: auxiliary`
+  fallback. `_RoleFamilyResolver` sits after the session per-mode profile and
+  the named model override, before the tier/depth resolvers, and the output-cap resolver
   (`output_caps.resolve_child_max_output_tokens`) plus the structured-output
   identity (`_child_model_identity`) mirror that precedence — a configured
   family's `MAX_OUTPUT_TOKEN` drives the result-text caps and its
@@ -1235,8 +1234,9 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   definitions name the tools — a child would otherwise never see them however
   the main agent is configured (pinned by `tests/agent/tools/test_coordination.py`).
   The executor, the only writer, names all three (it is the only role that
-  claims a path); `researcher` / `librarian` name only the sharing/reading
-  pair, so a read-only role never expresses write intent. Both
+  claims a path); `explore` names only the sharing/reading pair (plus the
+  runtime gate refuses executor-only tools), so the read-only mode never
+  expresses write intent. Both
   switches off ⇒ `build_main_tools()`, the child tool face and
   `GET /agent/catalog` are byte-identical to a build without the feature.
 - **The SUBAGENT lane sits behind a load gate**

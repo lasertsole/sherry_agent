@@ -111,14 +111,14 @@ def test_lazy_exports_are_available_from_the_models_package():
     assert getattr(models, "build_compression_llm") is not None
 
 
-# ── Per-role subagent families (EXECUTOR_LLM_* / …) ──────────────────────────
+# ── Per-role subagent families (SUBAGENT_LLM_* / …) ──────────────────────────
 
 
 @pytest.fixture(autouse=True)
 def _clean_role_family_env(monkeypatch: pytest.MonkeyPatch):
     """Drop the hydrated role-family values so each test states its own config."""
     for key in MODEL_SETTING_KEYS:
-        if key.split("_", 1)[0] in {"EXECUTOR", "RESEARCHER", "LIBRARIAN"}:
+        if key.split("_", 1)[0] in {"SUBAGENT"}:
             monkeypatch.delenv(key, raising=False)
     yield
 
@@ -146,9 +146,9 @@ def test_an_unconfigured_role_family_builder_falls_back_to_main(monkeypatch):
 def test_local_role_family_reuses_the_main_branch(monkeypatch):
     from models.LLMs.role_llm import build_role_llm
 
-    monkeypatch.setenv("EXECUTOR_LLM_MODEL_LOCAL", "true")
-    monkeypatch.setenv("EXECUTOR_LLM_PROVIDER", "openai")
-    monkeypatch.setenv("EXECUTOR_LLM_API_BASE", "https://example.invalid/v1")
+    monkeypatch.setenv("SUBAGENT_LLM_MODEL_LOCAL", "true")
+    monkeypatch.setenv("SUBAGENT_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("SUBAGENT_LLM_API_BASE", "https://example.invalid/v1")
     sentinel = _sentinel_main(monkeypatch)
 
     assert build_role_llm("executor") is sentinel
@@ -157,12 +157,12 @@ def test_local_role_family_reuses_the_main_branch(monkeypatch):
 def test_a_configured_role_family_builds_a_remote_client(monkeypatch):
     from models.LLMs.role_llm import build_role_llm
 
-    monkeypatch.setenv("EXECUTOR_LLM_PROVIDER", "openai")
-    monkeypatch.setenv("EXECUTOR_LLM_API_NAME", "gpt-4o-mini")
-    monkeypatch.setenv("EXECUTOR_LLM_API_BASE", "https://example.invalid/v1")
-    monkeypatch.setenv("EXECUTOR_LLM_API_KEY", "sk-test")
-    monkeypatch.setenv("EXECUTOR_LLM_MAX_TOKEN", "200000")
-    monkeypatch.setenv("EXECUTOR_LLM_MAX_OUTPUT_TOKEN", "8192")
+    monkeypatch.setenv("SUBAGENT_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("SUBAGENT_LLM_API_NAME", "gpt-4o-mini")
+    monkeypatch.setenv("SUBAGENT_LLM_API_BASE", "https://example.invalid/v1")
+    monkeypatch.setenv("SUBAGENT_LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("SUBAGENT_LLM_MAX_TOKEN", "200000")
+    monkeypatch.setenv("SUBAGENT_LLM_MAX_OUTPUT_TOKEN", "8192")
     captured: dict[str, object] = {}
 
     def _fake_init(**kwargs):
@@ -185,21 +185,20 @@ def test_role_llm_configured_is_false_until_provider_base_or_local(monkeypatch):
 
     assert role_llm_configured("executor") is False
 
-    monkeypatch.setenv("EXECUTOR_LLM_API_BASE", "https://example.invalid/v1")
+    monkeypatch.setenv("SUBAGENT_LLM_API_BASE", "https://example.invalid/v1")
     assert role_llm_configured("executor") is True
 
-    monkeypatch.delenv("EXECUTOR_LLM_API_BASE")
-    monkeypatch.setenv("EXECUTOR_LLM_MODEL_LOCAL", "true")
+    monkeypatch.delenv("SUBAGENT_LLM_API_BASE")
+    monkeypatch.setenv("SUBAGENT_LLM_MODEL_LOCAL", "true")
     assert role_llm_configured("executor") is True
 
 
-def test_the_identity_role_has_no_family():
-    from models.LLMs.role_llm import build_role_llm, role_family, role_llm_configured
+def test_both_modes_share_the_subagent_family():
+    from models.LLMs.role_llm import role_family, role_llm_configured
 
-    assert role_family("general") is None
-    assert role_llm_configured("general") is False
-    with pytest.raises(ValueError):
-        build_role_llm("general")
+    assert role_family("executor") == "SUBAGENT_LLM"
+    assert role_family("explore") == "SUBAGENT_LLM"
+    assert role_llm_configured("executor") == role_llm_configured("explore")
 
 
 def test_family_configured_reports_remote_or_local():

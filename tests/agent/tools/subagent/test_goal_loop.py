@@ -499,7 +499,7 @@ async def test_taskflow_child_initializes_role_run_budget(monkeypatch: pytest.Mo
     assert db.get_state(executor_run.child_session_key, StateKey.RUN_ITER_USED) == 0
 
     worker_run = _make_run().model_copy(
-        update={"flow_id": "flow-2", "functional_role": FunctionalRole.RESEARCHER}
+        update={"flow_id": "flow-2", "functional_role": FunctionalRole.EXPLORE}
     )
     await _run_goal(monkeypatch, worker_run, _FakeChildAgent(["done"]), goal_max_turns=1)
     assert mem.get_state(worker_run.child_session_key, StateKey.RUN_ITER_CAP) == 150

@@ -134,9 +134,8 @@ class SubagentRunRecord(BaseModel):
     depth: int = 1
     role: SubagentSessionRole = SubagentSessionRole.LEAF
     control_scope: ControlScope = ControlScope.NONE
-    # Functional specialization (orthogonal to depth role). Defaults to GENERAL,
-    # which is the pre-migration behavior: no LLM/tool/prompt override.
-    functional_role: FunctionalRole = FunctionalRole.GENERAL
+    # Runtime mode (EXECUTOR / EXPLORE), orthogonal to the depth role.
+    functional_role: FunctionalRole = FunctionalRole.EXECUTOR
 
     generation: int = 0
 

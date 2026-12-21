@@ -28,11 +28,8 @@
           v-model="role"
           class="rounded border border-solid border-gray-light px-2 py-1 text-sm dark:border-[#555]"
           data-test="add-expert-role">
-          <option value="general">general</option>
           <option value="executor">executor</option>
-          <option value="researcher">researcher</option>
-          <option value="reviewer">reviewer</option>
-          <option value="librarian">librarian</option>
+          <option value="explore">explore</option>
         </select>
       </label>
       <pre
@@ -80,7 +77,7 @@ const expertStore = useExpertRegistryStore();
 const snapshot = ref<ExpertSnapshot | null>(null);
 const name = ref('');
 const description = ref('');
-const role = ref('general');
+const role = ref('executor');
 const saving = ref(false);
 const error = ref('');
 
@@ -107,7 +104,7 @@ watch(
       snapshot.value = response?.expert ?? null;
       name.value = snapshot.value?.name || props.sessionTitle || sessionId;
       description.value = snapshot.value?.description || '';
-      role.value = snapshot.value?.functional_role || 'general';
+      role.value = snapshot.value?.functional_role || 'executor';
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err);
     }

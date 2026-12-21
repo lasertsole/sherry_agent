@@ -12,7 +12,7 @@ from typing import Any
 
 from loguru import logger
 
-from ..types.functional_role import PTC_ROLES
+from ..types.functional_role import FunctionalRole
 from ..types.registry import SubagentRunRecord
 from .inherited_tool_policy import apply_tool_policy
 
@@ -71,12 +71,11 @@ def _ptc_tools_map(
     from config.features import PTC
 
     base_tools = tools if tools is not None else build_main_tools()
-    role = str(getattr(run, "functional_role", "") or "").strip()
     filtered = apply_tool_policy(
         base_tools,
         run.inherited_tool_allow,
         effective_deny,
-        caller_role=None if role in ("", "general") else role,
+        caller_role=None,
     )
     allowed = set(PTC["ptc_allowed_tools"])
     return {
@@ -108,7 +107,7 @@ async def _try_ptc_prefill(
     """
     from config.features import PTC
 
-    if not PTC["ptc_prefill_enabled"] or run.functional_role not in PTC_ROLES:
+    if not PTC["ptc_prefill_enabled"] or run.functional_role != FunctionalRole.EXECUTOR:
         return None, None
     if not run.step_id:
         return None, None

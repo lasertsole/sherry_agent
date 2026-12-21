@@ -464,5 +464,6 @@ def build_write_file_tool() -> BaseTool:
         "prune_summary": "file write",
         "idempotent": False,
         "side_effect_scope": "workspace",
+        "subagent_roles": ["executor"],
     }
     return tool

@@ -935,20 +935,20 @@ describe('LlmModelManager.vue (integration, store stubbed)', () => {
   });
 });
 
-describe('LlmModelManager.vue per-role families', () => {
+describe('LlmModelManager.vue subagent family', () => {
   const KEYS_ROLE = [
-    'EXECUTOR_LLM_MODEL_LOCAL',
-    'EXECUTOR_LLM_PROVIDER',
-    'EXECUTOR_LLM_API_NAME',
-    'EXECUTOR_LLM_API_BASE',
-    'EXECUTOR_LLM_API_KEY',
-    'EXECUTOR_LLM_MAX_TOKEN'
+    'SUBAGENT_LLM_MODEL_LOCAL',
+    'SUBAGENT_LLM_PROVIDER',
+    'SUBAGENT_LLM_API_NAME',
+    'SUBAGENT_LLM_API_BASE',
+    'SUBAGENT_LLM_API_KEY',
+    'SUBAGENT_LLM_MAX_TOKEN'
   ];
   const emptyRoleValues = () =>
-    Object.fromEntries(KEYS_ROLE.map(key => [key, key === 'EXECUTOR_LLM_MAX_TOKEN' ? '200000' : '']));
+    Object.fromEntries(KEYS_ROLE.map(key => [key, key === 'SUBAGENT_LLM_MAX_TOKEN' ? '200000' : '']));
   const roleRow = (over: Record<string, unknown> = {}) => ({
     role: 'executor',
-    family: 'EXECUTOR_LLM',
+    family: 'SUBAGENT_LLM',
     configured: false,
     local: false,
     source: 'auxiliary',
@@ -963,13 +963,13 @@ describe('LlmModelManager.vue per-role families', () => {
     profiles: { id: string; label: string; params: Record<string, string> }[] = [],
     activeId: string | null = null
   ) => {
-    makeStore(profiles, activeId, 'EXECUTOR_LLM');
+    makeStore(profiles, activeId, 'SUBAGENT_LLM');
     return mount(LlmModelManager, {
       props: {
-        group: 'EXECUTOR_LLM',
+        group: 'SUBAGENT_LLM',
         keys: KEYS_ROLE,
         values,
-        groupTitle: 'executor',
+        groupTitle: 'subagent',
         roleModel
       },
       global: { stubs }
@@ -999,7 +999,7 @@ describe('LlmModelManager.vue per-role families', () => {
   });
 
   it('shows a configured family effective model without the inherit badge', async () => {
-    const values = { ...emptyRoleValues(), EXECUTOR_LLM_PROVIDER: 'anthropic', EXECUTOR_LLM_API_NAME: 'claude' };
+    const values = { ...emptyRoleValues(), SUBAGENT_LLM_PROVIDER: 'anthropic', SUBAGENT_LLM_API_NAME: 'claude' };
     const wrapper = mountRole(
       values,
       roleRow({ configured: true, source: 'configured', effective_provider: 'anthropic', effective_model: 'claude' }),

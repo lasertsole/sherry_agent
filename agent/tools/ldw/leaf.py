@@ -15,15 +15,16 @@ from loguru import logger
 from agent.tools.subagent.ldw_shim import Roster, to_pydantic_model
 from agent.tools.subagent.roles import load_role_definition
 from agent.tools.subagent.types.capability import SubagentSessionRole
-from agent.tools.subagent.types.functional_role import FunctionalRole
+from agent.tools.subagent.types.functional_role import FunctionalRole, migrate_role_name
 from agent.tools.subagent.types.registry import SubagentRunRecord
 
 
 def _role(step: dict[str, Any]) -> FunctionalRole:
+    raw = migrate_role_name(str(step.get("functional_role") or "executor"))
     try:
-        return FunctionalRole(str(step.get("functional_role") or "general"))
+        return FunctionalRole(raw or "executor")
     except ValueError:
-        return FunctionalRole.GENERAL
+        return FunctionalRole.EXECUTOR
 
 
 def _leaf_tools(step: dict[str, Any], session_id: str) -> list:

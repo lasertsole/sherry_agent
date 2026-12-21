@@ -98,17 +98,14 @@ class TestAgentWindowsGate:
         with pytest.raises(TokenGuardError, match="AUXILIARY_LLM_MAX_TOKEN"):
             assert_agent_windows_valid({"MAIN_LLM_MAX_TOKEN": "200000"})
 
-    @pytest.mark.parametrize(
-        "prefix",
-        ["EXECUTOR_LLM", "RESEARCHER_LLM", "LIBRARIAN_LLM"],
-    )
+    @pytest.mark.parametrize("prefix", ["SUBAGENT_LLM"])
     def test_every_subagent_role_gets_the_200k_floor(self, prefix):
         env = {**self._valid_base(), f"{prefix}_MAX_TOKEN": "100000"}
         with pytest.raises(TokenGuardError, match=f"{prefix}_MAX_TOKEN"):
             assert_agent_windows_valid(env)
 
     def test_a_role_context_larger_than_main_is_refused(self):
-        env = {**self._valid_base(), "RESEARCHER_LLM_MAX_TOKEN": "300000"}
+        env = {**self._valid_base(), "SUBAGENT_LLM_MAX_TOKEN": "300000"}
         with pytest.raises(TokenGuardError, match="must not exceed"):
             assert_agent_windows_valid(env)
 
@@ -116,14 +113,14 @@ class TestAgentWindowsGate:
         env = {
             **self._valid_base(),
             "MAIN_LLM_MAX_OUTPUT_TOKEN": "8192",
-            "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "16384",
+            "SUBAGENT_LLM_MAX_OUTPUT_TOKEN": "16384",
         }
         with pytest.raises(TokenGuardError, match="must not exceed"):
             assert_agent_windows_valid(env)
 
     def test_an_unset_main_output_leaves_role_outputs_uncompared(self):
         # No explicit main cap: the provider default applies, nothing to compare.
-        env = {**self._valid_base(), "EXECUTOR_LLM_MAX_OUTPUT_TOKEN": "16384"}
+        env = {**self._valid_base(), "SUBAGENT_LLM_MAX_OUTPUT_TOKEN": "16384"}
         assert_agent_windows_valid(env)
 
     def test_a_non_integer_value_is_refused(self):

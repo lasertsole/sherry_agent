@@ -155,23 +155,12 @@ def test_role_driven_spawn_chain_smoke(_captured_lane, _wiring, monkeypatch):
     assert result.status == "accepted"
     lane = _captured_lane[-1]
     run = lane["run"]
-    assert run.functional_role is FunctionalRole.RESEARCHER
+    assert run.functional_role is FunctionalRole.EXPLORE
     assert lane["model_tier"] == "auxiliary"
-    assert run.inherited_tool_allow == [
-        "read_file",
-        "search_files",
-        "terminal",
-        "web",
-        "message_search",
-        "skill_view",
-        "skill_list",
-        "todo",
-        "share_finding",
-        "peers_findings",
-        "python_repl",
-    ]
-    assert "RESEARCHER specialization" in lane["system_prompt"]
+    assert run.inherited_tool_allow == []
+    assert "RESEARCHER specialization" not in lane["system_prompt"]
     assert "## Role Instructions" in lane["system_prompt"]
+    assert lane["user_message"].startswith("[Mode: EXPLORE]")
 
     # ...and the captured role drives the real child-agent construction
     candidates = [
@@ -197,30 +186,19 @@ def test_role_driven_spawn_chain_smoke(_captured_lane, _wiring, monkeypatch):
         )
     )
     assert _wiring["model"] is _wiring["aux_llm"]
-    assert [t.name for t in _wiring["tools"]] == [
-        "read_file",
-        "search_files",
-        "terminal",
-        "web",
-        "python_repl",
+    names = {t.name for t in _wiring["tools"]}
+    assert {"read_file", "search_files", "terminal", "web", "python_repl", "write_file"} <= names
+    assert {
         "explore",
         "callers",
         "callees",
         "impact",
-        "path",
-        "semantic_code_search",
         "lsp_goto_definition",
-        "lsp_find_references",
-        "lsp_workspace_symbol",
-        "lsp_call_hierarchy",
-        "lsp_hover",
-        "lsp_rename",
-        "lsp_diagnostics",
-        "lsp_format",
-        "lsp_status",
         "ast_grep_search",
-        "ast_grep_rewrite",
-    ]
+        "execute_code",
+    } <= names
+    assert "memory" not in names
+    assert "sessions_spawn" not in names
 
 
 @pytest.mark.asyncio
@@ -296,6 +274,6 @@ async def test_synthesize_task_with_role_through_dispatch_smoke(
     lane = _captured_lane[-1]
     run = lane["run"]
     assert run.functional_role is FunctionalRole.EXECUTOR
-    assert "write_file" in run.inherited_tool_allow
-    assert "sessions_spawn" not in run.inherited_tool_allow
+    assert run.inherited_tool_allow == []
+    assert "sessions_spawn" in run.inherited_tool_deny
     assert _HEADER in run.task and _FINDINGS in run.task

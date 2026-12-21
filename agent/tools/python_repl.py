@@ -556,5 +556,6 @@ def build_python_repl_tool() -> TimedPythonREPLTool:
         # Not high-risk itself; the code text is keyword-scanned.
         "high_risk": False,
         "scan_keywords": True,
+        "subagent_roles": ["executor"],
     }
     return tool

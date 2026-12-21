@@ -17,7 +17,7 @@ const CATALOG = {
     { name: 'beta', builtin: true, description: 'b' },
     { name: 'uploaded', builtin: false, description: 'c' }
   ],
-  subagent_roles: [{ role: 'researcher', model_tier: 'auxiliary', description: 'r' }]
+  subagent_roles: [{ role: 'executor', model_tier: 'auxiliary', description: 'r' }]
 };
 
 describe('agent-config store', () => {
@@ -36,7 +36,7 @@ describe('agent-config store', () => {
     await store.loadCatalog();
 
     expect(bridge.fetchAgentCatalog).toHaveBeenCalledTimes(1);
-    expect(store.subagentRoles.map(role => role.role)).toEqual(['researcher']);
+    expect(store.subagentRoles.map(role => role.role)).toEqual(['executor']);
     expect(store.catalog).not.toHaveProperty('tools');
     expect(store.catalog).not.toHaveProperty('middlewares');
   });

@@ -46,7 +46,7 @@ async def test_orchestrate_passes_variant_and_upstream_results() -> None:
         prompts.append(input["messages"][-1].content)
         return {"messages": [AIMessage(content="ok")]}
 
-    roster = Roster().register("general@a", runnable=RunnableLambda(_leaf))
+    roster = Roster().register("executor@a", runnable=RunnableLambda(_leaf))
     roster.register("executor+xt:read_file@b", runnable=RunnableLambda(_leaf))
     result = await run_workflow(
         build_orchestrate(meta, "variant-x"),
@@ -88,7 +88,7 @@ async def test_orchestrate_schema_call_returns_structured_and_replays() -> None:
         assert isinstance(response_format, ToolStrategy)
         return RunnableLambda(_leaf)
 
-    roster = Roster().register("general@a", builder=_builder)
+    roster = Roster().register("executor@a", builder=_builder)
     journal = InMemoryJournalStore()
     first = await run_workflow(build_orchestrate(meta, "v"), roster=roster, journal=journal)
     second = await run_workflow(build_orchestrate(meta, "v"), roster=roster, journal=journal)

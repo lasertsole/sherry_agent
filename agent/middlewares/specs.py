@@ -60,6 +60,7 @@ from .plan_mode_gate import PlanModeToolGate
 from .reminder_catalog import DynamicReminderMiddleware
 from .safety_filter import InputSafetyFilter, LLMModerationMiddleware, OutputSafetyFilter
 from .subagent_completion_drain import SubagentCompletionDrainMiddleware
+from .subagent_tool_role_gate import SubagentToolRoleGate
 from .structured_output_inject import StructuredOutputInjectMiddleware
 from .subagent_grep_nudge import SubagentGrepNudge
 from .summarization import Summarization
@@ -373,6 +374,15 @@ TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
         child=ProfileBinding(3, _build_child_iteration_budget),
         required_in=_BOTH,
     ),
+    # Child-only runtime mode gate: full shared tool face + metadata-based
+    # EXECUTOR / EXPLORE enforcement. Sits before ToolGuardrails so an EXPLORE
+    # write attempt is refused before risk/guardrail bookkeeping.
+    MiddlewareSpec(
+        name="SubagentToolRoleGate",
+        cls=SubagentToolRoleGate,
+        child=ProfileBinding(4, lambda _ctx: SubagentToolRoleGate()),
+        required_in=frozenset({CHILD}),
+    ),
     # Session-level token cap (optional; absent = pass-through) and usage
     # accumulation. The child profile replaces it with the attribution-only
     # ChildTokenBudget (it reports usage to the root parent instead of capping).
@@ -380,7 +390,7 @@ TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
         name="TokenBudget",
         cls=TokenBudget,
         main=ProfileBinding(6, lambda _ctx: TokenBudget()),
-        child=ProfileBinding(4, lambda _ctx: ChildTokenBudget()),
+        child=ProfileBinding(5, lambda _ctx: ChildTokenBudget()),
         child_cls=ChildTokenBudget,
     ),
 )
@@ -399,7 +409,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ToolGuardrails",
         cls=ToolGuardrails,
         main=ProfileBinding(8, lambda _ctx: ToolGuardrails()),
-        child=ProfileBinding(5, lambda _ctx: ToolGuardrails()),
+        child=ProfileBinding(6, lambda _ctx: ToolGuardrails()),
         required_in=_BOTH,
     ),
     # Process-wide shell/code and per-session HITL resource locks. Registered
@@ -409,7 +419,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ToolResourceLockMiddleware",
         cls=ToolResourceLockMiddleware,
         main=ProfileBinding(9, lambda _ctx: ToolResourceLockMiddleware()),
-        child=ProfileBinding(6, lambda _ctx: ToolResourceLockMiddleware()),
+        child=ProfileBinding(8, lambda _ctx: ToolResourceLockMiddleware()),
         required_in=_BOTH,
     ),
     # History-media byte-budget projection (images / audio / video), extracted
@@ -420,7 +430,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="MediaBudgetProjectionMiddleware",
         cls=MediaBudgetProjectionMiddleware,
         main=ProfileBinding(10, lambda _ctx: MediaBudgetProjectionMiddleware()),
-        child=ProfileBinding(7, lambda _ctx: MediaBudgetProjectionMiddleware()),
+        child=ProfileBinding(9, lambda _ctx: MediaBudgetProjectionMiddleware()),
         required_in=_BOTH,
     ),
     # User-configurable lifecycle hooks (sherry.jsonc ``hooks``).
@@ -446,21 +456,22 @@ CONTEXT_INTENT_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ContextEvictionMiddleware",
         cls=ContextEvictionMiddleware,
         main=ProfileBinding(12, lambda _ctx: ContextEvictionMiddleware()),
-        child=ProfileBinding(8, lambda _ctx: ContextEvictionMiddleware()),
+        child=ProfileBinding(10, lambda _ctx: ContextEvictionMiddleware()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
         name="ToolCallNormalize",
         cls=ToolCallNormalize,
         main=ProfileBinding(13, lambda _ctx: ToolCallNormalize()),
-        child=ProfileBinding(11, lambda _ctx: ToolCallNormalize()),
+        child=ProfileBinding(13, lambda _ctx: ToolCallNormalize()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
         name="PathGuard",
         cls=PathGuard,
         main=ProfileBinding(14, lambda _ctx: PathGuard()),
-        required_in=frozenset({MAIN}),
+        child=ProfileBinding(7, lambda _ctx: PathGuard()),
+        required_in=_BOTH,
     ),
     MiddlewareSpec(
         name="SubagentCompletionDrainMiddleware",
@@ -503,7 +514,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="OutputRepetitionGuard",
         cls=OutputRepetitionGuard,
         main=ProfileBinding(20, lambda _ctx: OutputRepetitionGuard()),
-        child=ProfileBinding(9, lambda _ctx: OutputRepetitionGuard()),
+        child=ProfileBinding(11, lambda _ctx: OutputRepetitionGuard()),
         required_in=_BOTH,
     ),
     # Children also run via ``ainvoke``: the non-streaming path means no
@@ -512,7 +523,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="MaxTokensBoostMiddleware",
         cls=MaxTokensBoostMiddleware,
         main=ProfileBinding(21, lambda _ctx: MaxTokensBoostMiddleware()),
-        child=ProfileBinding(10, lambda _ctx: MaxTokensBoostMiddleware()),
+        child=ProfileBinding(12, lambda _ctx: MaxTokensBoostMiddleware()),
         required_in=_BOTH,
     ),
     # Per-session thinking toggle: swaps the per-call model for the thinking
@@ -527,7 +538,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="HeartbeatStaleness",
         cls=HeartbeatStaleness,
         main=ProfileBinding(23, lambda _ctx: HeartbeatStaleness()),
-        child=ProfileBinding(12, lambda _ctx: HeartbeatStaleness()),
+        child=ProfileBinding(14, lambda _ctx: HeartbeatStaleness()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
@@ -583,7 +594,7 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
         name="InvalidToolCallRepairMiddleware",
         cls=InvalidToolCallRepairMiddleware,
         main=ProfileBinding(29, lambda _ctx: InvalidToolCallRepairMiddleware()),
-        child=ProfileBinding(13, lambda _ctx: InvalidToolCallRepairMiddleware()),
+        child=ProfileBinding(15, lambda _ctx: InvalidToolCallRepairMiddleware()),
         required_in=_BOTH,
     ),
 )
@@ -607,7 +618,7 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
             lambda _ctx: SubagentGrepNudge(include_code_intel=False),
         ),
         child=ProfileBinding(
-            14,
+            16,
             lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),
         ),
     ),

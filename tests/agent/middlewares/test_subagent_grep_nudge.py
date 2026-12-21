@@ -322,7 +322,7 @@ def test_async_twin_blocks_grep(sid: str) -> None:
 # -- chain assembly --------------------------------------------------------
 
 
-def _child_chain(role: FunctionalRole = FunctionalRole.GENERAL) -> list[Any]:
+def _child_chain(role: FunctionalRole = FunctionalRole.EXECUTOR) -> list[Any]:
     return _build_child_middlewares(
         auxiliary_llm=None,
         main_llm_context_window=131_072,
@@ -356,7 +356,7 @@ def test_main_chain_includes_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_role_flag_passed() -> None:
     researcher = [
-        mw for mw in _child_chain(FunctionalRole.RESEARCHER) if isinstance(mw, SubagentGrepNudge)
+        mw for mw in _child_chain(FunctionalRole.EXPLORE) if isinstance(mw, SubagentGrepNudge)
     ]
 
     assert len(researcher) == 1 and researcher[0]._role_ok is True

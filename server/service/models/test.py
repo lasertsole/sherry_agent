@@ -46,9 +46,7 @@ SUPPORTED_GROUPS: tuple[str, ...] = (
     "AUXILIARY_LLM",
     "TASKFLOW_LLM",
     "COMPRESSION_LLM",
-    "EXECUTOR_LLM",
-    "RESEARCHER_LLM",
-    "LIBRARIAN_LLM",
+    "SUBAGENT_LLM",
     "EMBEDDING",
     "RERANKER",
 )
@@ -64,9 +62,7 @@ _CHAT_GROUPS = (
     "AUXILIARY_LLM",
     "TASKFLOW_LLM",
     "COMPRESSION_LLM",
-    "EXECUTOR_LLM",
-    "RESEARCHER_LLM",
-    "LIBRARIAN_LLM",
+    "SUBAGENT_LLM",
 )
 
 

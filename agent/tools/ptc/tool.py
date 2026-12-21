@@ -157,5 +157,6 @@ def build_ptc_tool(available_tools: list[Any], session_id: str) -> ExecuteCodeTo
         # with the first result) and keyword-scanned.
         "high_risk": True,
         "scan_keywords": True,
+        "subagent_roles": ["executor"],
     }
     return tool

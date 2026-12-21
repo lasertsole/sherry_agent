@@ -57,16 +57,18 @@ EXPECTED_ORDER = [
 ]
 
 #: Child-chain order (``_build_child_middlewares``). Leaner by design — no
-#: HITL / persistence / path guard / task layer; ``StructuredOutputInjectMiddleware``
-#: is binding 0 and ``InvalidToolCallRepairMiddleware`` is LAST, mirroring the
-#: main chain's innermost-wrap position.
+#: HITL / persistence / task layer; ``StructuredOutputInjectMiddleware`` is
+#: binding 0, ``SubagentToolRoleGate``/``PathGuard`` are the child-only gates,
+#: and ``SubagentGrepNudge`` is LAST.
 SUBAGENT_EXPECTED_ORDER = [
     "StructuredOutputInjectMiddleware",
     "LLMRetryMiddleware",
     "Summarization",
     "IterationBudget",
+    "SubagentToolRoleGate",
     "ChildTokenBudget",
     "ToolGuardrails",
+    "PathGuard",
     "ToolResourceLockMiddleware",
     "MediaBudgetProjectionMiddleware",
     "ContextEvictionMiddleware",

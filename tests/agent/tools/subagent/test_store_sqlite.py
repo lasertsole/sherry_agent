@@ -99,8 +99,8 @@ def test_deserialize_run_drops_a_retired_role_value():
 
     run = store_sqlite._deserialize_run(json.dumps(payload))
 
-    assert run.functional_role is FunctionalRole.GENERAL
-    assert json.loads(store_sqlite._serialize_run(run))["functional_role"] == "general"
+    assert run.functional_role is FunctionalRole.EXECUTOR
+    assert json.loads(store_sqlite._serialize_run(run))["functional_role"] == "executor"
 
 
 def test_model_validation_stays_strict_outside_the_store():
@@ -145,7 +145,7 @@ async def test_retired_role_row_survives_load_and_full_sync_save(isolated_db: Pa
     loaded = await store_sqlite.load_runs_from_sqlite()
     assert set(loaded) == {"run-legacy"}
     assert loaded["run-legacy"].task == "legacy audit"
-    assert loaded["run-legacy"].functional_role is FunctionalRole.GENERAL
+    assert loaded["run-legacy"].functional_role is FunctionalRole.EXECUTOR
 
     await store_sqlite.save_runs_to_sqlite(loaded)
 
@@ -157,7 +157,7 @@ async def test_retired_role_row_survives_load_and_full_sync_save(isolated_db: Pa
     assert len(rows) == 1
     run_id, data = rows[0]
     assert run_id == "run-legacy"
-    assert json.loads(data)["functional_role"] == "general"
+    assert json.loads(data)["functional_role"] == "executor"
 
 
 def test_created_schema_columns_and_types_unchanged(isolated_db: Path):

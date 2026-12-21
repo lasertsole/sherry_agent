@@ -59,7 +59,7 @@ def _ctx(task: str) -> SubagentPromptContext:
     return SubagentPromptContext(
         role=cast(SubagentSessionRole, "executor"),
         task=task,
-        functional_role=cast(FunctionalRole, "general"),
+        functional_role=FunctionalRole.EXECUTOR,
     )
 
 
