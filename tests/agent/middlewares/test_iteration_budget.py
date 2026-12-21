@@ -12,6 +12,23 @@ from runtime.session.state_register import StateRegisterMeM
 pytestmark = [pytest.mark.module]
 
 
+class _DictRegister:
+    """Minimal non-singleton stand-in for the durable state register."""
+
+    def __init__(self):
+        self.values: dict[tuple[str, str], object] = {}
+
+    def set_state(self, session_id: str, key: str, value: object) -> bool:
+        self.values[(session_id, str(key))] = value
+        return True
+
+    def get_state(self, session_id: str, key: str, default: object = None) -> object:
+        return self.values.get((session_id, str(key)), default)
+
+    def delete_state(self, session_id: str, key: str) -> bool:
+        return self.values.pop((session_id, str(key)), None) is not None
+
+
 class TestIterationBudget:
     """Test the IterationBudget middleware."""
 
@@ -168,6 +185,75 @@ class TestIterationBudget:
 
         assert IterationBudget._BUDGET_KEY == "iteration_budget"
         assert IterationBudget._USED_KEY == "iteration_budget_used"
+        assert IterationBudget._RUN_USED_KEY == "run_iteration_used"
+        assert IterationBudget._RUN_CAP_KEY == "run_iteration_cap"
+
+    def test_run_budget_accumulates_across_turns(self, fresh_state_register):
+        from agent.middlewares.iteration_budget import IterationBudget
+
+        db = _DictRegister()
+        ib = IterationBudget(max_iterations=5)
+        with (
+            patch(
+                "agent.middlewares.iteration_budget.core.state_register_mem",
+                fresh_state_register,
+            ),
+            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
+        ):
+            fresh_state_register.set_state("s1", ib._RUN_CAP_KEY, 3)
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
+            assert ib._consume("s1") is True  # run 1
+            assert ib._consume("s1") is True  # run 2
+
+            ib._before_agent_impl(as_state({"session_id": "s1"}))
+            assert fresh_state_register.get_state("s1", ib._USED_KEY) == 0
+            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 2
+
+            assert ib._consume("s1") is True  # run 3 (at cap)
+            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 3
+            assert ib._consume("s1") is False  # blocked attempt recorded as cap+1
+            assert fresh_state_register.get_state("s1", ib._USED_KEY) == 1
+            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 4
+            assert db.get_state("s1", ib._RUN_USED_KEY) == 4
+
+    def test_run_budget_zero_keeps_legacy_unlimited_turns(self, fresh_state_register):
+        from agent.middlewares.iteration_budget import IterationBudget
+
+        db = _DictRegister()
+        ib = IterationBudget(max_iterations=2)
+        with (
+            patch(
+                "agent.middlewares.iteration_budget.core.state_register_mem",
+                fresh_state_register,
+            ),
+            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
+        ):
+            fresh_state_register.set_state("s1", ib._RUN_CAP_KEY, 0)
+            for _turn in range(3):
+                ib._before_agent_impl(as_state({"session_id": "s1"}))
+                assert ib._consume("s1") is True
+                assert ib._consume("s1") is True
+                assert ib._consume("s1") is False
+            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY, 0) == 0
+
+    def test_run_budget_recovers_from_db_after_memory_loss(self, fresh_state_register):
+        from agent.middlewares.iteration_budget import IterationBudget
+
+        db = _DictRegister()
+        ib = IterationBudget(max_iterations=5)
+        db.set_state("s1", ib._RUN_CAP_KEY, 2)
+        db.set_state("s1", ib._RUN_USED_KEY, 2)
+        with (
+            patch(
+                "agent.middlewares.iteration_budget.core.state_register_mem",
+                fresh_state_register,
+            ),
+            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
+        ):
+            assert ib._consume("s1") is False
+            assert db.get_state("s1", ib._RUN_USED_KEY) == 3
+            assert fresh_state_register.get_state("s1", ib._RUN_CAP_KEY) == 2
+            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 3
 
     def test_cap_resolver_sets_this_turns_ceiling(self, fresh_state_register):
         """The Advanced iteration limit replaces the static cap per session."""

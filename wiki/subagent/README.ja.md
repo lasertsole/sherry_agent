@@ -162,7 +162,7 @@ goal loop は予算が 1 ターンを超えるすべての spawn で実行され
                 （DONE、継続プロンプトが空、または turns_used == goal_max_turns まで繰り返し）
 ```
 
-`DRIFTED` は直近の作業が元のタスクに寄与しない場合を指します（ファイルを読むなどの準備作業は `CONTINUE`／`DONE` のまま）。漂移すると、`metadata={"internal": true, "provenance": "drift_correction"}` 付きの修正指示 `HumanMessage` が注入され、タスクと受け入れ基準（または判定器自身の修正テキスト）を引用します。漂移カウンタは間の `CONTINUE` をまたいでもリセットされず蓄積します。3 回の漂移で `error="task_drift_3_times"` とともに `BUDGET_EXHAUSTED` が報告されます——ターン予算ゲートより前に判定されるため、最終ターンの漂移が単なる枯渇と誤表示されることはありません。予算を使い切っても実行は `OK` として確定し、`error="goal_loop_budget_exhausted"` が記録されます——このループは枯渇を失敗に変えることはありません。継続プロンプトが空の場合もループは終わります。予算 `1` では子は単一ターンのまま、つまり判定器は一切呼ばれません。
+`DRIFTED` は直近の作業が元のタスクに寄与しない場合を指します（ファイルを読むなどの準備作業は `CONTINUE`／`DONE` のまま）。漂移すると、`metadata={"internal": true, "provenance": "drift_correction"}` 付きの修正指示 `HumanMessage` が注入され、タスクと受け入れ基準（または判定器自身の修正テキスト）を引用します。漂移カウンタは間の `CONTINUE` をまたいでもリセットされず蓄積します。3 回の漂移で `error="task_drift_3_times"` とともに `BUDGET_EXHAUSTED` が報告されます——ターン予算ゲートより前に判定されるため、最終ターンの漂移が単なる枯渇と誤表示されることはありません。`goal_max_turns` を使い切っても `DONE` 判定がなければ、実行は `BUDGET_EXHAUSTED` として確定し `error="goal_loop_budget_exhausted"` が記録されます——子は作業したが完了を証明できなかった状態です。継続プロンプトが空の場合もループは終わります。予算 `1` では子は単一ターンのまま、つまり判定器は一切呼ばれません。別に、TaskFlow ステップの子は goal-loop のターンをまたぐ **run 単位の累積モデル呼び出し上限**を持ちます（executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220、その他ワーカー 150、非 TaskFlow は 0/無制限）。`IterationBudget` は `before_agent` でリセットせず累積し、上限超過で拒否された呼び出しは `BUDGET_EXHAUSTED` と `error="run_iteration_budget_exhausted(used/cap)"` で確定します。
 
 ## 🤝 子エージェント・ハンドオフ（Phase 1）
 

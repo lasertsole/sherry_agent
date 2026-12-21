@@ -68,7 +68,7 @@
 
 ### 턴 수준: `IterationBudget`
 
-턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 180, executor 서브에이전트는 120, 그 외 워커 에이전트는 90 (기본값 50; 메인/서브 상한은 각각 180/120 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다.
+턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 180, executor 서브에이전트는 120, 그 외 워커 에이전트는 90 (기본값 50; 메인/서브 상한은 각각 180/120 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다. TaskFlow 스텝 자식은 추가로 run 수준 누적 상한(`run_iteration_cap` / `run_iteration_used`; executor 220 / worker 150; 비-TaskFlow 0)을 가지며 `before_agent`에서 초기화되지 않습니다. 상한 초과 다음 호출은 종단 AIMessage를 반환하고 goal loop / steer 경로가 `BUDGET_EXHAUSTED`와 `run_iteration_budget_exhausted(used/cap)`로 확정합니다.
 
 ### 턴 수준: `ExecutionAdvisorGate`(메인 에이전트 전용)
 

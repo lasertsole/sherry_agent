@@ -17,6 +17,11 @@ class StateKey(StrEnum):
 
     ITERATION_BUDGET = "iteration_budget"
     ITERATION_BUDGET_USED = "iteration_budget_used"
+    # Per-RUN cumulative model-call counter/cap (goal loop turns share one
+    # run; the turn-level budget resets at every before_agent, these do not).
+    # Cap 0/absent = unlimited (main sessions and non-TaskFlow children).
+    RUN_ITER_USED = "run_iteration_used"
+    RUN_ITER_CAP = "run_iteration_cap"
 
     # Session-level token budget (client UI → /sessions/budget). The cap is
     # optional (absent/0 = unlimited); USED/COST accumulate across turns and

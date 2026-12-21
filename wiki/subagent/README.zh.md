@@ -159,7 +159,7 @@
                （重复直到 DONE、续轮提示为空，或 turns_used == goal_max_turns）
 ```
 
-`DRIFTED` 表示近期工作不再服务原任务（读文件等前置工作仍算 `CONTINUE`/`DONE`）。漂移会注入一条纠偏 `HumanMessage`，标记 `metadata={"internal": true, "provenance": "drift_correction"}`，引用任务与验收条款（或使用判官自带的纠偏文本）；漂移计数在中间的 `CONTINUE` 之间累积不清零。累计三次漂移后运行以 `BUDGET_EXHAUSTED` 报告，并记录 `error="task_drift_3_times"`——该检查在轮次预算门禁之前，避免末轮漂移被误标为普通耗尽。预算耗尽后，运行仍以 `OK` 终结，并记录 `error="goal_loop_budget_exhausted"`——该循环从不把预算耗尽转成失败。续轮提示为空同样结束循环。预算为 `1` 时子代理保持单轮：根本不会调用判官。
+`DRIFTED` 表示近期工作不再服务原任务（读文件等前置工作仍算 `CONTINUE`/`DONE`）。漂移会注入一条纠偏 `HumanMessage`，标记 `metadata={"internal": true, "provenance": "drift_correction"}`，引用任务与验收条款（或使用判官自带的纠偏文本）；漂移计数在中间的 `CONTINUE` 之间累积不清零。累计三次漂移后运行以 `BUDGET_EXHAUSTED` 报告，并记录 `error="task_drift_3_times"`——该检查在轮次预算门禁之前，避免末轮漂移被误标为普通耗尽。`goal_max_turns` 用尽却没有 `DONE` 判定时，运行以 `BUDGET_EXHAUSTED` 终结并记录 `error="goal_loop_budget_exhausted"`——子代理做了工作但未证明完成。续轮提示为空同样结束循环。预算为 `1` 时子代理保持单轮：根本不会调用判官。另外，TaskFlow step 子代理在 goal-loop 多轮之间受**run 级累计模型调用上限**约束（executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220，其他 worker 150，非 TaskFlow 为 0/不限制）：`IterationBudget` 累计且不在 `before_agent` 重置，超过上限被拦截的调用会以 `BUDGET_EXHAUSTED` 和 `error="run_iteration_budget_exhausted(used/cap)"` 终结。
 
 ## 🤝 子代理交接（Phase 1）
 

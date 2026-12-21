@@ -188,6 +188,11 @@ def _setup_subagent_alias():
     )
     setattr(
         runtime_pkg,
+        "state_register_db",
+        sys.modules["runtime.session.state_register"].state_register_db,
+    )
+    setattr(
+        runtime_pkg,
         "clear_all_register_sessions",
         sys.modules["runtime.session.core"].clear_all_register_sessions,
     )

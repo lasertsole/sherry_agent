@@ -165,6 +165,8 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup 流程
 ```
 
+TaskFlow step 子代理（`run.flow_id`）在 goal-loop 多轮之间还受**run 级累计模型调用上限**约束：executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220，其他 worker 150，普通非 TaskFlow spawn 为 0（不限制）。`lifecycle._execute_subagent_scoped` 在 run 入口重置 `RUN_ITER_USED` 并发布 `RUN_ITER_CAP`（mem + DB）；`IterationBudget` 累加 run 计数且不在 `before_agent` 重置，因此耗尽后下一次模型调用被拦截，`_run_goal_loop`（或 steer 路径）以 `BUDGET_EXHAUSTED` 和 `error="run_iteration_budget_exhausted(used/cap)"` 终结。`used == cap` 时最后一次允许的调用仍可被判为 `DONE`；只有被拦截的尝试（`used > cap`）才强制耗尽。
+
 #### 子 Agent 输出契约
 
 子代理的最终输出是 provider 强制的**单个 JSON 对象信封**（JSON-mode 阶梯在运行后再次校验）：`status`、`summary`、`details`、`errors`、`next_steps`，以及带本层五项经验字段（`task_understanding`、`discovered_hard_constraints`、`locked_decisions`、`failed_branches`、`success_steps`）的 `handoff` 子对象；不再另写 prose 总结。`handoff_schema.inject_handoff_and_result_into_schema` 把步骤的业务 `output_schema` 与该信封合并（无业务 schema 的子代理得到要求 `status`/`summary`/`handoff` 的 `MERGED_SCHEMA`）。Level 0 下 `create_agent` 直接接收合并 schema 作为 `response_format`（LangChain `ToolStrategy` 必须预先声明工具），`StructuredOutputInjectMiddleware`（子链绑定 0，读取 `StateKey.STEP_OUTPUT_SCHEMA`）在每次模型调用前保持它；Level 1/2 走 JSON mode、`inject_response_format=False`，依赖追加在 task HumanMessage 末尾的 schema 提示词，并在运行后校验合并 schema。生命周期在存储 `result_text` 前剥离 `handoff` 与原业务 schema 未声明的包装字段（使 TaskFlow resume 校验纯业务 JSON），把归一化 handoff 存入 `run.completion.handoff`（优先原始 JSON 子对象，向后兼容旧 fenced 块；`failed_paths` 归一化为 `failed_branches`），父代理投递渲染 `Status`/`Summary`/`Key actions` 而非完整 JSON。

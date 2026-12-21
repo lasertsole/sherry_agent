@@ -25,6 +25,8 @@ class SubagentInfraConfig(TypedDict):
     capture_retry_interval_ms: int
     steer_abort_settle_timeout: float
     completion_coalesce_enabled: bool
+    worker_run_max_iterations: int
+    executor_run_max_iterations: int
 
 
 SUBAGENT_INFRA: SubagentInfraConfig = {
@@ -49,6 +51,11 @@ SUBAGENT_INFRA: SubagentInfraConfig = {
     "capture_max_wait_ms": 5000,
     "capture_retry_interval_ms": 500,
     "steer_abort_settle_timeout": 5.0,
+    # Per-RUN cumulative model-call ceilings for TaskFlow step children across
+    # goal-loop turns (per-turn budgets reset each turn). Worker 150 / executor
+    # 220 allow roughly two turns; non-TaskFlow spawns and main are unlimited.
+    "worker_run_max_iterations": 150,
+    "executor_run_max_iterations": 220,
     # Coalesce same-flow completion announcements: while another step is still
     # DISPATCHED, the completion only enters the steering queue (no EventBus,
     # no auto-turn) and the last completion wakes the main agent once.

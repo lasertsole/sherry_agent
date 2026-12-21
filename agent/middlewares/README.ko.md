@@ -297,6 +297,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 한 턴 안의 **모델 호출 횟수**에 대한 하드 상한. 도구 호출 쌍은 총 1회만 소모합니다(호출을 담은 `AIMessage`를 만든 모델 호출). 그 `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않으며, 뒤따르는 모델 호출만 소모합니다. 생성자: `__init__(max_iterations: int = 50, *, floor: int = 1)`. 메인 에이전트는 `IterationBudget(180, floor=180)`, executor 서브에이전트는 `IterationBudget(120, floor=90)`, 그 외 워커 에이전트는 `IterationBudget(90, floor=90)`을 등록합니다.
 
 - `before_agent`는 `state_register_mem`의 카운터를 리셋: `iteration_budget = max_iterations`, `iteration_budget_used = 0`.
+- **Run 수준 상한(`RUN_ITER_CAP` / `RUN_ITER_USED`)**: TaskFlow 스텝 자식(`run.flow_id`)은 goal-loop 턴을 넘어 누적 모델 호출 상한을 받습니다(`SUBAGENT_INFRA["executor_run_max_iterations"]`=220 / `["worker_run_max_iterations"]`=150). 일반 spawn과 메인은 0(무제한)입니다. `before_agent`는 run 카운터를 절대 초기화하지 않으며, TaskFlow 자식은 mem + DB에 이중 기록하고 재시작 후 DB에서 복원합니다. 상한을 넘는 다음 호출 시도는 종단 `AIMessage`를 반환하고 `cap+1`을 기록하므로 `used == cap`(마지막 허용 호출은 아직 판정 가능)과 `used > cap`(차단된 시도 -> goal loop가 `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")`로 종료)을 구분합니다.
 - `wrap_model_call`은 모델 호출당 1 소모. 예산이 소진되면 **모델을 호출하지 않고** 종단 `AIMessage`를 반환합니다.
 - `wrap_tool_call` 후크는 **없습니다**. 도구를 요청한 `AIMessage` 뒤에 예산이 소진되어도 그 도구 호출과 결과는 끝까지 실행되며(쌍을 깨지 않음), **다음** 모델 호출이 종단 `AIMessage`를 반환합니다.
 

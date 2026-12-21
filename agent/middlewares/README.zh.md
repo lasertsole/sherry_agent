@@ -295,6 +295,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 对**一个回合内模型调用次数**的硬上限。一次工具调用对只计 1 次：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。构造函数：`__init__(max_iterations: int = 50, *, floor: int = 1)`；主 Agent 注册 `IterationBudget(180, floor=180)`，执行者（executor）注册 `IterationBudget(120, floor=90)`，其他 worker Agent 注册 `IterationBudget(90, floor=90)`。
 
 - `before_agent` 在 `state_register_mem` 中重置计数器：`iteration_budget = max_iterations`、`iteration_budget_used = 0`。
+- **Run 级上限（`RUN_ITER_CAP` / `RUN_ITER_USED`）**：TaskFlow step 子代理（`run.flow_id`）在 goal-loop 多轮之间共享累计模型调用上限（`SUBAGENT_INFRA["executor_run_max_iterations"]`=220 / `["worker_run_max_iterations"]`=150）；普通 spawn 与主 Agent 为 0（不限制）。`before_agent` 从不重置 run 计数；TaskFlow 子代理双写 mem + DB，进程重启后会从 DB 回填。超过上限的下一次调用尝试会返回终止 `AIMessage` 并记录 `cap+1`，因此 `used == cap`（最后一次允许的调用仍可判卷）与 `used > cap`（被拦截的尝试 -> goal loop 以 `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")` 终结）可区分。
 - `wrap_model_call` 每次模型调用消耗 1；预算耗尽时直接返回终止 `AIMessage`，**不再调用模型**。
 - **没有** `wrap_tool_call` 钩子：预算在一次请求工具的 `AIMessage` 后耗尽时，该工具调用及其结果仍会完整执行（成对不拆），由**下一次**模型调用返回终止 `AIMessage`。
 

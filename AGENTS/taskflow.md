@@ -69,6 +69,12 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       call is skipped when the opening turn produced a result AND the child
       session's ledger shows a passing, non-stale row — the ledger already
       carries the verdict a simple spawn would otherwise pay a model call for.
+      TaskFlow step children also carry a per-run cumulative model-call cap
+      (executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, other
+      workers 150, non-TaskFlow 0/unlimited): `IterationBudget` accumulates
+      without resetting at `before_agent`, and a blocked call past the cap
+      finalizes `RunOutcomeStatus.BUDGET_EXHAUSTED` with
+      `run_iteration_budget_exhausted(used/cap)`.
       Exhausting `goal_max_turns` WITHOUT a DONE verdict is
       `RunOutcomeStatus.BUDGET_EXHAUSTED` (never `OK`): the child did work but
       never proved completion, so delivery declares `step_outcome="blocked"`,

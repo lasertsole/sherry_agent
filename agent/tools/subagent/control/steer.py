@@ -285,6 +285,12 @@ async def _execute_steered_subagent(
                 result_text = (
                     last_msg.content if isinstance(last_msg.content, str) else str(last_msg.content)
                 )
+            if run.flow_id:
+                from ..spawn.lifecycle import _run_iteration_budget_outcome
+
+                budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
+                if budget_outcome is not None:
+                    outcome = budget_outcome
 
     except TimeoutError:
         # CancelledError/TimeoutError bypass LLMRetryMiddleware's except

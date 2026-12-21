@@ -68,7 +68,7 @@
 
 ### ターンレベル: `IterationBudget`
 
-ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 180、executor サブエージェントは 120、その他のワーカーエージェントは 90 (ベースデフォルト 50; メイン/サブの上限はそれぞれ 180/120 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。
+ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 180、executor サブエージェントは 120、その他のワーカーエージェントは 90 (ベースデフォルト 50; メイン/サブの上限はそれぞれ 180/120 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。TaskFlow ステップの子にはさらに run 単位の累積上限(`run_iteration_cap` / `run_iteration_used`、executor 220 / worker 150、非 TaskFlow 0)があり、`before_agent` ではリセットされません。上限超過の次の呼び出しは終端 AIMessage を返し、goal loop / steer 経路が `BUDGET_EXHAUSTED` と `run_iteration_budget_exhausted(used/cap)` で確定します。
 
 ### ターンレベル: `ExecutionAdvisorGate`（メインエージェント専用）
 

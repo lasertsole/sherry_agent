@@ -167,6 +167,8 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup 흐름 시작
 ```
 
+TaskFlow 스텝 자식(`run.flow_id`)은 goal-loop 턴을 넘어 **run 수준 누적 모델 호출 상한**도 적용받습니다: executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, 기타 워커 150, 일반 비-TaskFlow spawn은 0(무제한). `lifecycle._execute_subagent_scoped`가 run 진입 시 `RUN_ITER_USED`를 초기화하고 `RUN_ITER_CAP`을 게시(mem + DB)하며, `IterationBudget`은 `before_agent`에서 run 카운터를 초기화하지 않고 누적합니다. 소진 시 다음 모델 호출이 차단되고 `_run_goal_loop`(또는 steer 경로)가 `BUDGET_EXHAUSTED`와 `error="run_iteration_budget_exhausted(used/cap)"`로 확정합니다. `used == cap`의 마지막 허용 호출은 `DONE` 판정이 가능하며, 차단된 시도(`used > cap`)만 소진을 강제합니다.
+
 #### 자식 에이전트 출력 계약
 
 자식의 최종 응답은 provider가 강제하는 **단일 JSON 객체 엔벨로프**(level 1/2 JSON-mode는 실행 후 병합 schema로 검증)입니다: `status`, `summary`, `details`, `errors`, `next_steps`, 그리고 자기 계층의 경험 필드 5개(`task_understanding`, `discovered_hard_constraints`, `locked_decisions`, `failed_branches`, `success_steps`)를 담은 `handoff` 하위 객체. 별도의 산문 요약은 없습니다. `handoff_schema.inject_handoff_and_result_into_schema`가 스텝의 업무 `output_schema`와 엔벨로프를 병합하며, 업무 schema가 없는 자식은 `status`/`summary`/`handoff`가 필수인 `MERGED_SCHEMA`를 받습니다. Level 0에서 `create_agent`는 병합 schema를 `response_format`으로 받고(LangChain `ToolStrategy`는 도구 사전 선언 필요), `StructuredOutputInjectMiddleware`(자식 바인딩 0, `StateKey.STEP_OUTPUT_SCHEMA` 읽음)가 매 모델 호출에서 유지합니다. Level 1/2는 JSON mode(`inject_response_format=False`)로 task HumanMessage 끝에 붙은 schema 프롬프트에 의존하고 실행 후 병합 schema를 검증합니다. 라이프사이클은 `result_text` 저장 전에 `handoff`와 원래 업무 schema가 선언하지 않은 래퍼 필드를 제거해(TaskFlow resume은 순수 업무 JSON 검증) 정규화된 handoff를 `run.completion.handoff`에 저장하며(생 JSON 하위 객체 우선, 기존 fenced 블록 하위 호환; `failed_paths`는 `failed_branches`로 정규화), 부모 전달은 전체 JSON 대신 `Status`/`Summary`/`Key actions`를 렌더링합니다.

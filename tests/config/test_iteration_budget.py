@@ -2,7 +2,7 @@
 
 import pytest
 
-from config.features.agent_side import ITERATION_BUDGET
+from config.features.agent_side import ITERATION_BUDGET, SUBAGENT_INFRA
 
 pytestmark = [pytest.mark.unit]
 
@@ -40,3 +40,12 @@ def test_main_agent_budget_dominates_every_child() -> None:
         ITERATION_BUDGET["executor_max_iterations"],
     )
     assert max(children) < ITERATION_BUDGET["main_agent_max_iterations"]
+
+
+def test_taskflow_children_have_a_run_level_cap_above_one_turn() -> None:
+    assert SUBAGENT_INFRA["worker_run_max_iterations"] == 150
+    assert SUBAGENT_INFRA["executor_run_max_iterations"] == 220
+    assert SUBAGENT_INFRA["worker_run_max_iterations"] > ITERATION_BUDGET["worker_max_iterations"]
+    assert (
+        SUBAGENT_INFRA["executor_run_max_iterations"] > ITERATION_BUDGET["executor_max_iterations"]
+    )

@@ -68,7 +68,7 @@
 
 ### 回合级：`IterationBudget`
 
-每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 180 次，执行者（executor）120 次，其他 worker Agent 90 次（基础默认 50；主/子上限不得低于各自的 180/120 默认值）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）每回合重置。
+每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 180 次，执行者（executor）120 次，其他 worker Agent 90 次（基础默认 50；主/子上限不得低于各自的 180/120 默认值）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）每回合重置。TaskFlow step 子代理另有 run 级累计上限（`run_iteration_cap` / `run_iteration_used`；executor 220 / worker 150；非 TaskFlow 为 0），`before_agent` 从不重置：超过上限的下一次调用返回终止 AIMessage，goal loop / steer 路径以 `BUDGET_EXHAUSTED` 和 `run_iteration_budget_exhausted(used/cap)` 终结。
 
 ### 回合级：`ExecutionAdvisorGate`（仅主 Agent）
 

@@ -25,15 +25,18 @@ from langchain.agents.middleware.types import (
     ExtendedModelResponse,
 )
 
-from runtime import StateKey, state_register_mem
+from runtime import StateKey, state_register_db, state_register_mem
 from config.features import ITERATION_BUDGET
 
 from agent.middlewares.base import BeforeAgentHooksMixin, require_session_id
 from agent.middlewares.subagent_completion_drain.core import _is_internal_completion
 
 
+_MISSING = object()
+
+
 class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
-    """Enforce a hard cap on model-call iterations per turn.
+    """Enforce a hard cap on model-call iterations per turn and per run.
 
     One unit is charged per MODEL call (the call that produces an AIMessage),
     never per stored message. A tool-call pair therefore costs exactly one
@@ -66,6 +69,8 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
 
     _BUDGET_KEY = StateKey.ITERATION_BUDGET
     _USED_KEY = StateKey.ITERATION_BUDGET_USED
+    _RUN_USED_KEY = StateKey.RUN_ITER_USED
+    _RUN_CAP_KEY = StateKey.RUN_ITER_CAP
 
     def __init__(
         self,
@@ -123,10 +128,69 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
     def _get_session_id(self, state: AgentState) -> str:
         return require_session_id(state, "IterationBudget: session_id is required")
 
+    @staticmethod
+    def _read_run_state(session_id: str, key: str, default: int) -> int:
+        """Read a run-level counter (mem hot tier, DB fallback after restart)."""
+        value = state_register_mem.get_state(session_id, key, _MISSING)
+        if value is not _MISSING and value is not None:
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return default
+        try:
+            value = state_register_db.get_state(session_id, key, None)
+        except Exception:  # noqa: BLE001 - a read failure means absent/unlimited
+            logger.debug("IterationBudget: run-state DB read failed for {}", key, exc_info=True)
+            value = None
+        if value is None:
+            value = default
+        try:
+            resolved = int(value)
+        except (TypeError, ValueError):
+            resolved = default
+        # Cache the resolved value in the hot tier (also caches the 0/unlimited
+        # default so main/non-flow sessions never touch the DB again).
+        state_register_mem.set_state(session_id, key, resolved)
+        return resolved
+
+    @staticmethod
+    def _write_run_used(session_id: str, used: int) -> None:
+        """Dual-write the cumulative run counter (mem hot tier + DB durability)."""
+        state_register_mem.set_state(session_id, StateKey.RUN_ITER_USED, used)
+        try:
+            state_register_db.set_state(session_id, StateKey.RUN_ITER_USED, used)
+        except Exception:  # noqa: BLE001 - counter durability is best-effort
+            logger.debug("IterationBudget: run-state DB write failed", exc_info=True)
+
+    def _run_cap(self, session_id: str) -> int:
+        return self._read_run_state(session_id, self._RUN_CAP_KEY, 0)
+
+    def _run_used(self, session_id: str) -> int:
+        return self._read_run_state(session_id, self._RUN_USED_KEY, 0)
+
+    def _run_exhausted(self, session_id: str) -> bool:
+        cap = self._run_cap(session_id)
+        return cap > 0 and self._run_used(session_id) > cap
+
     def _consume(self, session_id: str) -> bool:
         logger.debug("[IB_TRACE] _consume enter session_id={}", session_id)
         cap = self._turn_cap(session_id)
         used: int = state_register_mem.get_state(session_id, self._USED_KEY, 0)
+        run_cap = self._run_cap(session_id)
+        run_used = self._run_used(session_id) if run_cap > 0 else 0
+        if run_cap > 0 and run_used >= run_cap:
+            if run_used == run_cap:
+                # Record the blocked ATTEMPT as cap+1 so the goal loop can tell
+                # "the last allowed call succeeded" (used == cap) from "the next
+                # call was refused by the run budget" (used > cap).
+                self._write_run_used(session_id, run_cap + 1)
+            logger.warning(
+                "IterationBudget: run budget exhausted for session {} (used={}, cap={})",
+                session_id,
+                max(run_used, run_cap + 1),
+                run_cap,
+            )
+            return False
         if used >= cap:
             logger.debug(
                 "[IB_TRACE] _consume exhausted session_id={} used={} max={}",
@@ -138,6 +202,8 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         used += 1
         remaining = cap - used
         state_register_mem.set_state(session_id, self._USED_KEY, used)
+        if run_cap > 0:
+            self._write_run_used(session_id, run_used + 1)
         self._observe_model_call(session_id, used, cap)
         logger.debug(
             "session_id {} consume {} times, {} remaining before halt", session_id, used, remaining
@@ -184,6 +250,23 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         session_id = self._get_session_id(request.state)
 
         if not self._consume(session_id):
+            if self._run_exhausted(session_id):
+                cap = self._run_cap(session_id)
+                used = self._run_used(session_id)
+                logger.warning(
+                    "IterationBudget run budget exhausted for session {} (used={}, cap={}). "
+                    "Returning terminal message instead of calling model.",
+                    session_id,
+                    used,
+                    cap,
+                )
+                return AIMessage(
+                    content=(
+                        f"The run iteration budget ({used}/{cap}) has been exhausted. "
+                        "I must stop here. Please summarize what has been accomplished "
+                        "and what remains to be done."
+                    )
+                )
             remaining = self._remaining(session_id)
             cap = self._turn_cap(session_id)
             logger.warning(

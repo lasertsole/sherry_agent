@@ -162,7 +162,7 @@ goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, 
             (DONE, 빈 연속 프롬프트, 또는 turns_used == goal_max_turns까지 반복)
 ```
 
-`DRIFTED`는 최근 작업이 원래 작업에 기여하지 않을 때를 뜻합니다(파일 읽기 같은 준비 작업은 `CONTINUE`/`DONE`으로 유지). 드리프트가 감지되면 `metadata={"internal": true, "provenance": "drift_correction"}`가 붙은 교정 `HumanMessage`가 주입되어 작업과 수용 기준(또는 판정기 자체의 교정 텍스트)을 인용합니다. 드리프트 카운터는 사이의 `CONTINUE`를 거쳐도 초기화되지 않고 누적됩니다. 드리프트가 3회 누적되면 `error="task_drift_3_times"`와 함께 `BUDGET_EXHAUSTED`로 보고됩니다——턴 예산 게이트보다 먼저 판정되므로 마지막 턴의 드리프트가 단순 소진으로 오인되지 않습니다. 예산을 다 써도 실행은 `OK`로 확정되고 `error="goal_loop_budget_exhausted"`가 기록됩니다——이 루프는 예산 소진을 실패로 바꾸지 않습니다. 연속 프롬프트가 비어 있어도 루프는 끝납니다. 예산 `1`이면 자식은 단일 턴으로 남고, 판정기는 아예 호출되지 않습니다.
+`DRIFTED`는 최근 작업이 원래 작업에 기여하지 않을 때를 뜻합니다(파일 읽기 같은 준비 작업은 `CONTINUE`/`DONE`으로 유지). 드리프트가 감지되면 `metadata={"internal": true, "provenance": "drift_correction"}`가 붙은 교정 `HumanMessage`가 주입되어 작업과 수용 기준(또는 판정기 자체의 교정 텍스트)을 인용합니다. 드리프트 카운터는 사이의 `CONTINUE`를 거쳐도 초기화되지 않고 누적됩니다. 드리프트가 3회 누적되면 `error="task_drift_3_times"`와 함께 `BUDGET_EXHAUSTED`로 보고됩니다——턴 예산 게이트보다 먼저 판정되므로 마지막 턴의 드리프트가 단순 소진으로 오인되지 않습니다. `goal_max_turns`를 소진하고도 `DONE` 판정이 없으면 실행은 `BUDGET_EXHAUSTED`로 확정되고 `error="goal_loop_budget_exhausted"`가 기록됩니다——자식은 작업했지만 완료를 증명하지 못한 상태입니다. 연속 프롬프트가 비어 있어도 루프는 끝납니다. 예산 `1`이면 자식은 단일 턴으로 남고, 판정기는 아예 호출되지 않습니다. 별도로, TaskFlow 스텝 자식은 goal-loop 턴을 넘어 **run 수준 누적 모델 호출 상한**을 가집니다(executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, 기타 워커 150, 비-TaskFlow 0/무제한). `IterationBudget`은 `before_agent`에서 초기화하지 않고 누적하며, 상한 초과로 차단된 호출은 `BUDGET_EXHAUSTED`와 `error="run_iteration_budget_exhausted(used/cap)"`로 확정됩니다.
 
 ## 🤝 하위 에이전트 핸드오프(Phase 1)
 

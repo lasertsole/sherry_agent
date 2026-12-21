@@ -29,6 +29,7 @@ from ..hooks.progress import fire_ended_hook, fire_progress_hook
 from ..output_caps import resolve_subagent_output_caps
 from ..registry import get_run, mark_run_running, remove_task, set_run_durable, update_run
 from ..session.cleanup import delete_subagent_session_for_cleanup
+from ..types.functional_role import FunctionalRole
 from ..types.registry import (
     ExecutionStatus,
     RunOutcome,
@@ -125,6 +126,89 @@ def _clear_step_output_schema(child_session_key: str) -> None:
         state_register_db.delete_state(child_session_key, StateKey.STEP_OUTPUT_SCHEMA)
     except Exception:  # noqa: BLE001
         logger.debug("Failed to clear step output_schema", exc_info=True)
+
+
+def _run_iteration_cap_for(run: SubagentRunRecord) -> int:
+    """Per-run model-call cap for a TaskFlow step child (0 = unlimited)."""
+    if not run.flow_id:
+        return 0
+    from config.features import SUBAGENT_INFRA
+
+    key = (
+        "executor_run_max_iterations"
+        if run.functional_role == FunctionalRole.EXECUTOR
+        else "worker_run_max_iterations"
+    )
+    try:
+        return max(0, int(SUBAGENT_INFRA.get(key, 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _initialize_run_iteration_budget(run: SubagentRunRecord) -> None:
+    """Reset the per-run iteration counter and publish its cap for this run.
+
+    TaskFlow step children get the role cap; ordinary spawns and other spawns
+    with no flow get cap 0 (unlimited, preserving existing behavior). The
+    memory register is the hot tier; TaskFlow children also dual-write to the
+    durable register so a restart/steer continuation keeps the same run cap.
+    """
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        cap = _run_iteration_cap_for(run)
+        state_register_mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 0)
+        state_register_mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, cap)
+        if run.flow_id:
+            state_register_db.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 0)
+            state_register_db.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, cap)
+    except Exception:  # noqa: BLE001 - budget publication must not block a spawn
+        logger.debug("Failed to initialize run iteration budget", exc_info=True)
+
+
+_RUN_STATE_MISSING = object()
+
+
+def _read_run_iteration_state(child_session_key: str, key: str, default: int) -> int:
+    """Read a run-level iteration key from mem, falling back to the durable DB."""
+    from runtime import state_register_db, state_register_mem
+
+    value = state_register_mem.get_state(child_session_key, key, _RUN_STATE_MISSING)
+    if value is _RUN_STATE_MISSING or value is None:
+        try:
+            value = state_register_db.get_state(child_session_key, key, None)
+        except Exception:  # noqa: BLE001 - a read failure means absent/default
+            logger.debug("run iteration state DB read failed for {}", key, exc_info=True)
+            value = None
+        if value is None:
+            value = default
+        state_register_mem.set_state(child_session_key, key, value)
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _run_iteration_budget_outcome(child_session_key: str) -> RunOutcome | None:
+    """Return BUDGET_EXHAUSTED once the per-run model-call cap was exceeded."""
+    from runtime import StateKey
+
+    cap = _read_run_iteration_state(child_session_key, StateKey.RUN_ITER_CAP, 0)
+    if cap <= 0:
+        return None
+    used = _read_run_iteration_state(child_session_key, StateKey.RUN_ITER_USED, 0)
+    if used <= cap:
+        return None
+    logger.warning(
+        "Subagent {} run iteration budget exhausted ({}/{})",
+        child_session_key,
+        used,
+        cap,
+    )
+    return RunOutcome(
+        status=RunOutcomeStatus.BUDGET_EXHAUSTED,
+        error=f"run_iteration_budget_exhausted({used}/{cap})",
+    )
 
 
 async def reset_child_provider_client(child_agent: Any) -> None:
@@ -827,9 +911,13 @@ async def _run_goal_loop(
 
     turns_used = 1
     drift_count = 0
+    judge_result: Any = None
     acceptance = _read_acceptance(run.child_session_key)
     chain, allowed, criteria = _lookup_step_context(run)
     while True:
+        run_budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
+        if run_budget_outcome is not None:
+            return result_text, run_budget_outcome, judge_result
         handoff = _extract_handoff_json(result_text)
         verification = await _verification_for_run(run, handoff, chain, allowed)
         if turns_used == 1 and _first_turn_self_evident(result_text, verification):
@@ -959,6 +1047,7 @@ async def _execute_subagent_scoped(
     seams = seams or default_seams()
     effective_deny = _effective_child_deny(run)
     _store_step_output_schema(run.child_session_key, output_schema)
+    _initialize_run_iteration_budget(run)
 
     # Optimistic default — overridden by the appropriate exception handler below
     result_text: str | None = None
@@ -1124,6 +1213,10 @@ async def _execute_subagent_scoped(
             )
             if budget_outcome is not None:
                 outcome = budget_outcome
+        else:
+            run_budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
+            if run_budget_outcome is not None:
+                outcome = run_budget_outcome
 
         # Extract the layer's handoff from the raw answer (JSON handoff
         # sub-object or legacy fenced block), then strip it from stored

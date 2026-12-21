@@ -25,6 +25,21 @@ pytestmark = [pytest.mark.unit]
 _GOAL_TASK = "produce the artifact"
 
 
+class _DictRegister:
+    def __init__(self) -> None:
+        self.values: dict[tuple[str, str], object] = {}
+
+    def set_state(self, session_id: str, key: str, value: object) -> bool:
+        self.values[(session_id, str(key))] = value
+        return True
+
+    def get_state(self, session_id: str, key: str, default: object = None) -> object:
+        return self.values.get((session_id, str(key)), default)
+
+    def delete_state(self, session_id: str, key: str) -> bool:
+        return self.values.pop((session_id, str(key)), None) is not None
+
+
 class _Msg:
     def __init__(self, content: str) -> None:
         self.content = content
@@ -461,3 +476,118 @@ async def test_verification_falls_back_to_spawned_cwd_before_process_default(
     await spawn_lifecycle._verification_for_run(run, None, None, None)
 
     assert captured["root"] == spawned
+
+
+@pytest.mark.asyncio
+async def test_taskflow_child_initializes_role_run_budget(monkeypatch: pytest.MonkeyPatch):
+    import runtime
+    from agent.tools.subagent.types.functional_role import FunctionalRole
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    db = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    monkeypatch.setattr(runtime, "state_register_db", db)
+
+    executor_run = _make_run().model_copy(
+        update={"flow_id": "flow-1", "functional_role": FunctionalRole.EXECUTOR}
+    )
+    await _run_goal(monkeypatch, executor_run, _FakeChildAgent(["done"]), goal_max_turns=1)
+    assert mem.get_state(executor_run.child_session_key, StateKey.RUN_ITER_CAP) == 220
+    assert mem.get_state(executor_run.child_session_key, StateKey.RUN_ITER_USED) == 0
+    assert db.get_state(executor_run.child_session_key, StateKey.RUN_ITER_CAP) == 220
+    assert db.get_state(executor_run.child_session_key, StateKey.RUN_ITER_USED) == 0
+
+    worker_run = _make_run().model_copy(
+        update={"flow_id": "flow-2", "functional_role": FunctionalRole.RESEARCHER}
+    )
+    await _run_goal(monkeypatch, worker_run, _FakeChildAgent(["done"]), goal_max_turns=1)
+    assert mem.get_state(worker_run.child_session_key, StateKey.RUN_ITER_CAP) == 150
+
+    plain_run = _make_run()
+    await _run_goal(monkeypatch, plain_run, _FakeChildAgent(["done"]), goal_max_turns=1)
+    assert mem.get_state(plain_run.child_session_key, StateKey.RUN_ITER_CAP) == 0
+    assert db.get_state(plain_run.child_session_key, StateKey.RUN_ITER_CAP) is None
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_stops_when_run_budget_is_exhausted(monkeypatch: pytest.MonkeyPatch):
+    import runtime
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    run = _make_run()
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 3)
+    recorded = _install_judge(monkeypatch, [_done()])
+
+    async def _must_not_invoke(*_args: object, **_kwargs: object):
+        raise AssertionError("an exhausted run must not invoke the child again")
+
+    result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
+        run, _GOAL_TASK, "partial output", _must_not_invoke, 5
+    )
+
+    assert result_text == "partial output"
+    assert outcome is not None
+    assert outcome.status == RunOutcomeStatus.BUDGET_EXHAUSTED
+    assert outcome.error == "run_iteration_budget_exhausted(3/2)"
+    assert judge is None
+    assert recorded == []
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_allows_judging_at_exact_run_cap(monkeypatch: pytest.MonkeyPatch):
+    import runtime
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    run = _make_run()
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 2)
+    recorded = _install_judge(monkeypatch, [_done()])
+
+    async def _must_not_invoke(*_args: object, **_kwargs: object):
+        raise AssertionError("DONE at the exact cap needs no extra turn")
+
+    result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
+        run, _GOAL_TASK, "final output", _must_not_invoke, 5
+    )
+
+    assert result_text == "final output"
+    assert outcome is None
+    assert judge is not None and judge.verdict == CompletionVerdict.DONE
+    assert len(recorded) == 1
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_terminates_after_a_continuation_exceeds_run_cap(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import runtime
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    run = _make_run()
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
+    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 1)
+    recorded = _install_judge(monkeypatch, [_continue("keep going"), _done()])
+
+    async def _invoke(_msgs: list) -> dict:
+        # The next model call is refused by the run cap and records cap+1.
+        mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 3)
+        return {"messages": [_Msg("terminal budget message")]}
+
+    result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
+        run, _GOAL_TASK, "turn-1 output", _invoke, 5
+    )
+
+    assert result_text == "terminal budget message"
+    assert outcome is not None
+    assert outcome.status == RunOutcomeStatus.BUDGET_EXHAUSTED
+    assert outcome.error == "run_iteration_budget_exhausted(3/2)"
+    assert judge is not None and judge.verdict == CompletionVerdict.CONTINUE
+    assert len(recorded) == 1

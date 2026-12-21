@@ -167,6 +167,8 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup フローを開始
 ```
 
+TaskFlow ステップの子（`run.flow_id`）は goal-loop のターンをまたぐ**run 単位の累積モデル呼び出し上限**も持ちます：executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220、その他のワーカー 150、通常の非 TaskFlow spawn は 0（無制限）。`lifecycle._execute_subagent_scoped` が run 入口で `RUN_ITER_USED` をリセットし `RUN_ITER_CAP` を公開（mem + DB）し、`IterationBudget` は `before_agent` で run カウンターをリセットせず累積します。枯渇すると次のモデル呼び出しが拒否され、`_run_goal_loop`（または steer 経路）が `BUDGET_EXHAUSTED` と `error="run_iteration_budget_exhausted(used/cap)"` で確定します。`used == cap` の最後の許可呼び出しは `DONE` 判定可能で、拒否された試行（`used > cap`）だけが枯渇を強制します。
+
 #### 子エージェント出力契約
 
 子の最終出力は provider が強制する**単一 JSON オブジェクトのエンベロープ**（level 1/2 の JSON-mode は実行後にマージ schema で検証）：`status`、`summary`、`details`、`errors`、`next_steps`、および自層の 5 つの経験フィールド（`task_understanding`、`discovered_hard_constraints`、`locked_decisions`、`failed_branches`、`success_steps`）を持つ `handoff` サブオブジェクト。別途の散文サマリはありません。`handoff_schema.inject_handoff_and_result_into_schema` がステップの業務 `output_schema` とエンベロープをマージし、業務 schema のない子には `status`/`summary`/`handoff` 必須の `MERGED_SCHEMA` が使われます。Level 0 では `create_agent` がマージ schema を `response_format` として受け取り（LangChain `ToolStrategy` はツールの事前宣言が必要）、`StructuredOutputInjectMiddleware`（子バインディング 0、`StateKey.STEP_OUTPUT_SCHEMA` を読む）が各モデル呼び出しで維持します。Level 1/2 は JSON mode（`inject_response_format=False`）で、task HumanMessage 末尾に追加された schema プロンプトに頼り、実行後にマージ schema を検証します。ライフサイクルは `result_text` 保存前に `handoff` と元の業務 schema が宣言していないラッパー項目を除去し（TaskFlow resume は純粋な業務 JSON を検証）、正規化 handoff を `run.completion.handoff` に保存します（生の JSON サブオブジェクトを優先し、旧 fenced ブロックも後方互換。`failed_paths` は `failed_branches` に正規化）。親への配信は完全な JSON ではなく `Status`/`Summary`/`Key actions` を描画します。
