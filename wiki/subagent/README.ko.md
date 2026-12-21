@@ -151,7 +151,7 @@
 
 완료 판정기(`spawn/completion_judge.py`)는 서브에이전트 계층 게이트입니다. 온도 `0`의 보조 LLM이 작업, 자식의 최신 응답(`8000`자로 절단. 미설정 시 기존 기준이며 serving model 출력 예산에 따라 조정됩니다), 자식 세션의 검증 증거 요약, 그리고 작업의 수용 기준을 받아 `DONE`, `CONTINUE`, `DRIFTED` 중 하나를 한 문장 이유와 함께 반환합니다. `CONTINUE`는 짧은 연속 프롬프트를, `DRIFTED`는 `drift_correction` 지시를 전달합니다. 파싱은 단계적으로 안전하게 퇴화하며——먼저 JSON 복구, 다음으로 정규식 스캔——모델 오류나 사용할 수 없는 출력은 명시적 페일오픈 이유와 함께 `DONE`으로 확정됩니다.
 
-**작업 고정(앵커링).** 자식의 system prompt(`build_subagent_system_prompt_from_context`)는 `## Your Task` 절에 원래 작업을 담습니다. `SystemMessage`는 압축 대상 메시지 목록 밖에 있으므로 작업은 압축을 거쳐도 그대로 남습니다——자식 summarizer는 의도적으로 `need_update_system_prompt`를 끈 상태로 둡니다(켜면 재구성이 주 에이전트 빌더를 거쳐 자식 prompt가 교체되기 때문). 백업으로 초기 작업 `HumanMessage`에 `metadata.origin="user"`를 붙여, 압축 요약에서 `[System notice]`(500자)가 아닌 `[User]`(최대 2000자)로 처리됩니다. spawn 시 작업에서 추출한 규범 조항은 자식 state register의 `subagent_task_acceptance` 키에 이중 기록되어 판정기에 표시되고, 자식 세션 상태가 해제될 때 삭제됩니다.
+**작업 고정(앵커링).** 자식 작업은 system prompt가 아닌 첫 작업 `HumanMessage`(`metadata.origin="user"`와 `subagent_task=true` 표시)에 담겨 전달됩니다. system prompt는 작업을 포함하지 않으며 재사용되는 자식 세션의 단계 사이에서 바이트 안정적입니다. 압축 미들웨어가 요약 후 그 태그된 작업 메시지를 완전한 앵커로 다시 주입하므로 압축이 요구사항을 숨기지 않습니다. spawn 시 작업에서 추출한 규범 조항은 자식 state register의 `subagent_task_acceptance` 키에 이중 기록되어 판정기에 표시되고, 자식 세션 상태가 해제될 때 삭제됩니다.
 
 goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, `COMPLETION_JUDGE["goal_max_turns"]`(기본 `5`)를 예산으로 삼아 첫 턴까지 포함합니다. spawn별 `goal_max_turns` 파라미터가 이를 재정의합니다. `CONTINUE`일 때 판정기의 프롬프트는 **같은 checkpoint 스레드**의 다음 `HumanMessage`로 주입되므로, 연속은 새 대화가 아니라 같은 자식 대화를 연장합니다.
 
@@ -166,19 +166,25 @@ goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, 
 
 ## 🤝 하위 에이전트 핸드오프(Phase 1)
 
-각 하위 에이전트는 답변 끝에 **자기 계층**의 경험 필드 5개를 담은 ```json
-블록을 출력합니다 — `task_understanding`, `discovered_hard_constraints`,
-`locked_decisions`({decision, reason}), `failed_branches`({branch,
-failure_reason}), `success_steps`({step, tool, params, outcome} — 완료까지의
-curated 직행 경로). 블록은 **맨 앞**에 둡니다. 저장 결과 상한과 전달 상한이 모두
-꼬리에서 잘라내기 때문입니다. 이는 **prompt 계약**이며(`response_format` 아님)
-사고 모드는 켜진 채로 유지됩니다.
+각 하위 에이전트는 이제 handoff 블록＋산문 대신 **하나의 JSON 객체**를 반환합니다.
+provider가 강제하는 엔벨로프는 `status`, `summary`, `details`, `errors`, `next_steps`와
+**자기 계층**의 경험 필드 5개를 담은 `handoff` 하위 객체 — `task_understanding`,
+`discovered_hard_constraints`, `locked_decisions`({decision, reason}),
+`failed_branches`({branch, failure_reason}), `success_steps`
+({step, tool, params, outcome}) — 를 포함합니다. `inject_handoff_and_result_into_schema`가
+단계의 업무 `output_schema`에 엔벨로프를 병합하고,
+`StructuredOutputInjectMiddleware`가 자식의 매 모델 호출에서 이를 유지합니다.
+레벨 0은 에이전트 생성 시 병합 schema를 선언하고(LangChain 1.3 ToolStrategy는
+구조화 도구의 사전 선언이 필요) provider가 강제하므로 handoff가 사라지지 않습니다.
+레벨 1/2는 JSON mode＋프롬프트 유도를 유지하고 실행 후 병합 schema로 검증합니다.
+schema가 있는 단계의 저장 결과는 원래 업무 필드만 남기도록 축소되어(엔벨로프와
+`handoff` 제거) TaskFlow resume이 원래 schema로 검증할 수 있습니다.
 
-완료 시 `_extract_handoff_json`이 마지막 블록을 파싱하고(실패 시 None) 다섯 필드를
-`run.completion.handoff`에 저장합니다. 메타데이터
-(`depth`/`agent_label`/`outcome`/`children`)는 모델이 채우지 않으며 코드가
-주입합니다. run 레코드는 spawn 시점의 TaskFlow 좌표(`step_id`/`flow_id`)도
-가집니다.
+완료 시 `_extract_handoff_json`이 JSON의 `handoff` 하위 객체를 읽고(기존의 마지막
+fenced ```json 블록도 하위 호환), 다섯 필드를 `run.completion.handoff`에 저장합니다.
+메타데이터(`depth`/`agent_label`/`outcome`/`children`)는 모델이 채우지 않으며
+코드가 주입합니다. run 레코드는 spawn 시점의 TaskFlow 좌표(`step_id`/`flow_id`)도
+가지며, 부모 전달은 전체 결과 대신 JSON의 `summary`/`status`/`details`를 렌더링합니다.
 
 plan 추출은 모든 하위 run의 핸드오프를 읽고 **현재** plan 스냅숏으로
 필터링합니다(cancelled todo / superseded flow의 run은 제외하고,

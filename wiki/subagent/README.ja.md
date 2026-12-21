@@ -151,7 +151,7 @@
 
 完了判定器（`spawn/completion_judge.py`）はサブエージェント層のゲートです。温度 `0` の補助 LLM が、タスク、子の最新応答（`8000` 文字に切り詰め。これは未設定時の旧基準で、serving model の出力予算に応じて拡大縮小します）、子セッションの検証証跡サマリ、そしてタスクの受け入れ基準を受け取り、`DONE`、`CONTINUE`、`DRIFTED` のいずれかを一文の理由とともに返します。`CONTINUE` は短い継続プロンプトを、`DRIFTED` は `drift_correction` 指示を運びます。解析は段階的に安全側へ倒れ——まず JSON 修復、次に正規表現スキャン——モデルエラーや使用不能な出力は明示的なフェイルオープン理由とともに `DONE` として確定します。
 
-**タスクの固定（アンカリング）。** 子の system prompt（`build_subagent_system_prompt_from_context`）は `## Your Task` 節で元のタスクを保持します。`SystemMessage` は圧縮対象のメッセージ一覧の外にあるため、タスクは圧縮を経てもそのまま残ります——子の summarizer は意図的に `need_update_system_prompt` をオフのままにします（オンにすると再構築が主エージェントのビルダーを通り、子の prompt が置き換わるため）。保険として、最初のタスク `HumanMessage` に `metadata.origin="user"` を付与し、圧縮サマリでは `[System notice]`（500 文字）ではなく `[User]`（最大 2000 文字）として扱われます。spawn 時にタスクから抽出した規範的な条項は子の state register の `subagent_task_acceptance` キーに二重書き込みされ、判定器に提示されます。子セッション状態の解放時にこのキーは削除されます。
+**タスクの固定（アンカリング）。** 子のタスクは system prompt ではなく最初のタスク `HumanMessage`（`metadata.origin="user"` と `subagent_task=true` 付き）で渡されます。system prompt はタスクを含まず、再利用される子セッションのステップ間でバイト安定です。圧縮ミドルウェアは要約後にそのタグ付きタスクメッセージを完全なアンカーとして再注入するため、圧縮で要件が隠れません。spawn 時にタスクから抽出した規範的な条項は子の state register の `subagent_task_acceptance` キーに二重書き込みされ、判定器に提示されます。子セッション状態の解放時にこのキーは削除されます。
 
 goal loop は予算が 1 ターンを超えるすべての spawn で実行され、`COMPLETION_JUDGE["goal_max_turns"]`（既定 `5`）を予算とし、最初のターンも算入します。spawn ごとの `goal_max_turns` パラメータがこれを上書きします。`CONTINUE` のとき、判定器のプロンプトは**同じ checkpoint スレッド**上の次の `HumanMessage` として注入されるため、継続は新しい会話ではなく同じ子会話を延長します。
 
@@ -166,18 +166,26 @@ goal loop は予算が 1 ターンを超えるすべての spawn で実行され
 
 ## 🤝 子エージェント・ハンドオフ（Phase 1）
 
-各子エージェントは回答の末尾に、**その層自身**の 5 つの経験フィールドを持つ json ブロックを出力します — `task_understanding`、
+各子エージェントは handoff ブロック＋散文ではなく **1 つの JSON オブジェクト**を返すようになりました。
+provider が強制するエンベロープは `status`、`summary`、`details`、`errors`、`next_steps` と、
+**その層自身**の 5 つの経験フィールドを持つ `handoff` サブオブジェクト — `task_understanding`、
 `discovered_hard_constraints`、`locked_decisions`（{decision, reason}）、
 `failed_branches`（{branch, failure_reason}）、`success_steps`
-（{step, tool, params, outcome} — 完了までの curated な直行パス）。ブロックは**先頭**に置きます。保存
-結果の上限も配送の上限も末尾から切り詰めるためです。これは **prompt 契約**
-（`response_format` は使わない）なので、thinking はオンのままです。
+（{step, tool, params, outcome}）— を含みます。`inject_handoff_and_result_into_schema` が
+ステップの業務 `output_schema` にエンベロープをマージし、
+`StructuredOutputInjectMiddleware` が子の各モデル呼び出しでそれを維持します。
+レベル 0 ではエージェント作成時にマージ済み schema を宣言し（LangChain 1.3 の
+ToolStrategy は構造化ツールの事前宣言が必要）、provider が強制するため handoff は
+失われません。レベル 1/2 は JSON mode＋prompt 誘導を保ち、実行後にマージ schema で
+検証します。schema 付きステップの保存結果は元の業務フィールドだけに削減され
+（エンベロープと `handoff` を除去）、TaskFlow resume は元の schema で検証できます。
 
-完了時に `_extract_handoff_json` が最後のブロックを解析し（失敗時 None）、5
-フィールドを `run.completion.handoff` に保存します。メタデータ
-（`depth`/`agent_label`/`outcome`/`children`）はモデルからは受け取らず、コードが
-注入します。run レコードは spawn 時の TaskFlow 座標（`step_id`/`flow_id`）も
-持ちます。
+完了時に `_extract_handoff_json` が JSON の `handoff` サブオブジェクトを読み
+（旧来の最後の fenced ```json ブロックにも後方互換）、5 フィールドを
+`run.completion.handoff` に保存します。メタデータ（`depth`/`agent_label`/`outcome`/
+`children`）はモデルからは受け取らず、コードが注入します。run レコードは spawn 時の
+TaskFlow 座標（`step_id`/`flow_id`）も持ち、親への配送は完全な結果ではなく JSON の
+`summary`/`status`/`details` を描画します。
 
 plan 抽出は子孫 run のハンドオフを読み、**現在の** plan スナップショットで
 フィルタします（cancelled の todo / superseded の flow はその run を除外。

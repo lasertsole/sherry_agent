@@ -287,6 +287,9 @@ class StateKey(StrEnum):
     #: query `WHERE flow_id = ?` instead of reconstructing the session set.
     FLOW_ID = "flow_id"
     STEP_ID = "step_id"
+    #: The current step's business output_schema for the child model-call
+    #: response_format injection middleware (None = no business schema).
+    STEP_OUTPUT_SCHEMA = "step_output_schema"
     #: Transient model-facing warning produced by a full todo replacement that
     #: dropped a flow root and auto-cancelled the orphaned flow(s).
     TODO_REFERENCE_WARNING = "todo_reference_warning"

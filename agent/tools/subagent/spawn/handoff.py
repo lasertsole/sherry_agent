@@ -54,17 +54,31 @@ def _normalise_handoff(data: dict) -> dict:
 
 
 def _extract_handoff_json(result_text: str | None) -> dict | None:
-    """The child's handoff JSON block, or None (fail-open).
+    """The child's handoff, or None (fail-open).
 
-    Phase 1 is prompt-bound: the child appends a ```json block with five
-    experience fields to its Task Result. The LAST parseable block carrying at
-    least one of them wins; depth/agent_label/outcome/children are dropped here
-    (program-injected later). A missing/malformed block returns None, and the
-    plan extractor falls back to the free-text result. An older child that still
-    emitted ``failed_paths`` is normalized to ``failed_branches``.
+    Two shapes are accepted for backwards compatibility:
+    1. The new single-JSON answer's ``handoff`` sub-object (raw JSON or fenced);
+    2. The legacy prompt-bound ```json handoff block appended to prose.
+    The LAST parseable source carrying at least one experience field wins;
+    metadata fields are dropped here (program-injected later). An older child
+    that still emitted ``failed_paths`` is normalized to ``failed_branches``.
     """
     if not result_text:
         return None
+    stripped = result_text.strip()
+    if stripped:
+        try:
+            data = json.loads(stripped)
+        except (json.JSONDecodeError, TypeError):
+            data = None
+        if isinstance(data, dict):
+            nested = data.get("handoff")
+            if isinstance(nested, dict) and any(
+                key in nested for key in (*_HANDOFF_FIELDS, "failed_paths")
+            ):
+                return _normalise_handoff(nested)
+            if any(key in data for key in (*_HANDOFF_FIELDS, "failed_paths")):
+                return _normalise_handoff(data)
     for raw in reversed(_HANDOFF_JSON_BLOCK.findall(result_text)):
         try:
             data = json.loads(raw)
@@ -72,27 +86,57 @@ def _extract_handoff_json(result_text: str | None) -> dict | None:
             continue
         if not isinstance(data, dict):
             continue
+        nested = data.get("handoff")
+        if isinstance(nested, dict) and any(
+            key in nested for key in (*_HANDOFF_FIELDS, "failed_paths")
+        ):
+            return _normalise_handoff(nested)
         if not any(key in data for key in (*_HANDOFF_FIELDS, "failed_paths")):
             continue
         return _normalise_handoff(data)
     return None
 
 
-def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
-    """Extract the final assistant answer from a child agent's invocation result.
+def _strip_handoff_from_text(text: str | None) -> str | None:
+    """Return *text* with the top-level ``handoff`` key removed when it is JSON."""
+    if text is None:
+        return None
+    stripped = text.strip()
+    if not stripped:
+        return text
+    try:
+        data = json.loads(stripped)
+    except (json.JSONDecodeError, TypeError):
+        return text
+    if isinstance(data, dict) and "handoff" in data:
+        data.pop("handoff", None)
+        return json.dumps(data, ensure_ascii=False, default=str)
+    return text
 
-    The last message in the returned state is frequently an ``AIMessage`` with
-    empty content (containing only ``tool_calls``) or a ``ToolMessage`` — both
-    carry tool output rather than the subagent's final answer. This walks the
-    message list *backwards* to the last message that contains substantive text,
-    flattening multimodal content-block lists into plain text.
 
-    Args:
-        agent_result: The raw result dict returned by ``CompiledStateGraph.ainvoke``.
+def _extract_handoff_from_agent_result(agent_result: dict[str, object] | None) -> dict | None:
+    """Extract the handoff from a raw child invocation result (before result stripping)."""
+    if not agent_result or not isinstance(agent_result, dict):
+        return None
+    structured = agent_result.get("structured_response")
+    if structured is not None:
+        dump = getattr(structured, "model_dump", None)
+        if callable(dump):
+            structured = dump()
+        if isinstance(structured, dict):
+            nested = structured.get("handoff")
+            if isinstance(nested, dict) and any(
+                key in nested for key in (*_HANDOFF_FIELDS, "failed_paths")
+            ):
+                return _normalise_handoff(nested)
+            if any(key in structured for key in (*_HANDOFF_FIELDS, "failed_paths")):
+                return _normalise_handoff(structured)
+    raw = _raw_result_text(agent_result)
+    return _extract_handoff_json(raw)
 
-    Returns:
-        The extracted result text, or ``None`` if no substantive text is found.
-    """
+
+def _raw_result_text(agent_result: dict[str, object] | None) -> str | None:
+    """Extract the final answer text WITHOUT stripping the handoff sub-object."""
     if not agent_result or not isinstance(agent_result, dict):
         return None
 
@@ -137,6 +181,26 @@ def _extract_result_text(agent_result: dict[str, object] | None) -> str | None:
             return text
 
     return None
+
+
+def _extract_result_text(
+    agent_result: dict[str, object] | None, *, strip_handoff: bool = True
+) -> str | None:
+    """Extract the final assistant answer from a child agent's invocation result.
+
+    The last message in the returned state is frequently an ``AIMessage`` with
+    empty content (containing only ``tool_calls``) or a ``ToolMessage`` — both
+    carry tool output rather than the subagent's final answer. This walks the
+    message list *backwards* to the last message that contains substantive text,
+    flattening multimodal content-block lists into plain text. With
+    ``strip_handoff`` (default), a JSON answer's ``handoff`` sub-object is
+    removed from the returned business/result text; the stored handoff comes
+    from :func:`_extract_handoff_from_agent_result` or the pre-strip text.
+    """
+    raw = _raw_result_text(agent_result)
+    if raw is None or not strip_handoff:
+        return raw
+    return _strip_handoff_from_text(raw)
 
 
 def build_fallback_handoff(

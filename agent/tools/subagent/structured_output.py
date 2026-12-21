@@ -26,7 +26,8 @@ def build_structured_output_prompt(output_schema: dict | None) -> str:
         "\n\nIMPORTANT: Your output must conform to the following JSON schema:\n"
         f"```json\n{schema_str}\n```\n"
         "Return ONLY the raw JSON value matching this schema. "
-        "Do not add prose before or after it, and do not wrap it in markdown code fences."
+        "Do not add prose before or after it, and do not wrap it in markdown code fences.\n"
+        "The 'handoff' field is automatically added by the system — fill it with your experience."
     )
 
 

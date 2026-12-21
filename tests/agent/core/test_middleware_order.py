@@ -62,6 +62,7 @@ EXPECTED_ORDER = [
 #: ``InvalidToolCallRepairMiddleware`` is LAST there too, mirroring the main
 #: chain's innermost-wrap position.
 SUBAGENT_EXPECTED_ORDER = [
+    "StructuredOutputInjectMiddleware",
     "LLMRetryMiddleware",
     "Summarization",
     "IterationBudget",

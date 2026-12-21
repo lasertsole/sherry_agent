@@ -71,7 +71,7 @@ You are a strict judge evaluating whether an autonomous subagent has \
 completed its assigned task. You receive:
 
 1. The task description (what was asked of the subagent)
-2. The subagent's most recent response (what it produced)
+2. The subagent's most recent response (a JSON object with status/summary/handoff, or legacy prose)
 3. The handoff's self-reported steps and the deterministic verification results
 4. Validation criteria when the step declared them
 

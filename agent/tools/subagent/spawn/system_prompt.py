@@ -224,46 +224,36 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     sections.append("## Rules\n" + "\n".join(f"{i + 1}. {r}" for i, r in enumerate(rules)))
 
     # Section 3: Output Format
-    #
-    # The handoff block goes FIRST: both the stored-result cap and the delivery
-    # cap truncate from the TAIL, so a block after long Details can be cut off.
     output_format = (
         "## Output Format\n"
-        "When you have completed your task, output a handoff JSON block FIRST, "
-        "then the summary.\n"
-        "```json\n"
-        "{\n"
-        '  "task_understanding": "<your own restatement of the task>",\n'
-        '  "discovered_hard_constraints": ["<hard constraint YOU found>"],\n'
-        '  "locked_decisions": [{"decision": "<what you locked in>", '
+        "Your final output is a single JSON object (enforced by the system). Include:\n"
+        '- "status": "completed" | "failed" | "partial" | "blocked"\n'
+        '- "summary": one or two sentences — what was done\n'
+        '- "details": ["specific actions with file paths and outcomes"]\n'
+        '- "errors": ["exact error messages, if any"]\n'
+        '- "next_steps": ["remaining work, if any"]\n'
+        '- "handoff": {\n'
+        '    "task_understanding": "<your own restatement of the task>",\n'
+        '    "discovered_hard_constraints": ["<hard constraint YOU found>"],\n'
+        '    "locked_decisions": [{"decision": "<what you locked in>", '
         '"reason": "<why>"}],\n'
-        '  "failed_branches": [{"branch": "<what you tried>", '
+        '    "failed_branches": [{"branch": "<what you tried>", '
         '"failure_reason": "<why it failed>"}],\n'
-        '  "success_steps": [{"step": "<a step that produced a concrete result>", '
+        '    "success_steps": [{"step": "<a step that produced a concrete result>", '
         '"tool": "<tool used, if any>", "params": "<key parameters>", '
         '"outcome": "<what it produced>"}]\n'
-        "}\n"
-        "```\n"
-        "Rules for the handoff: fill only what YOU encountered in THIS layer — "
-        "do NOT include child subagents' data. Empty lists stay empty "
-        "(``[]``). `failed_branches` lists abandoned approaches/directions, "
-        "including writes rejected for being outside your writable directories; "
-        "`success_steps` lists every step that produced a concrete result — "
-        "reads, writes, tests and analysis. Include exploration that produced "
-        "understanding. Exclude only abandoned approaches (those go in "
-        "`failed_branches`). It is NOT empty when the task failed: even a failed "
-        "run has steps the next agent can skip. Do NOT add depth/agent_label/"
-        "children/outcome: the system injects those.\n\n"
-        "Then provide the summary:\n"
-        "```\n"
-        "## Task Result\n"
-        "**Status**: [completed | failed | partial]\n"
-        "**Summary**: [1-2 sentence summary of what was accomplished]\n"
-        "**Details**: [key findings, data, or decisions]\n"
-        '**Errors**: [any errors encountered, or "None"]\n'
-        '**Next Steps**: [recommendations if applicable, or "None"]\n'
-        "```\n"
-        "Keep your output concise. Long outputs will be truncated."
+        "  }\n"
+        "If a JSON schema is provided in the task message, include its fields too.\n"
+        "Handoff rules: fill only what YOU encountered in THIS layer — do NOT include "
+        "child subagents' data. Empty lists stay empty (``[]``). `failed_branches` "
+        "lists abandoned approaches/directions, including writes rejected for being "
+        "outside your writable directories; `success_steps` lists every step that "
+        "produced a concrete result — reads, writes, tests and analysis. Include "
+        "exploration that produced understanding. Exclude only abandoned approaches "
+        "(those go in `failed_branches`). It is NOT empty when the task failed: even "
+        "a failed run has steps the next agent can skip. Do NOT add "
+        "depth/agent_label/children/outcome: the system injects those.\n"
+        "Do NOT write a separate prose summary — the JSON IS the result."
     )
     sections.append(output_format)
 

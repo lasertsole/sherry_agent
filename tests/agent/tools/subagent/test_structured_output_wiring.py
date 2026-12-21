@@ -101,17 +101,24 @@ def _build(**overrides: Any) -> dict[str, Any]:
 
 
 class TestResponseFormat:
-    def test_the_schema_is_handed_to_create_agent(self, create_agent_capture):
+    def test_the_merged_envelope_is_handed_to_create_agent(self, create_agent_capture):
         _build(output_schema=_SCHEMA)
 
-        assert create_agent_capture["response_format"] == _SCHEMA, (
-            "the schema must reach create_agent as a generation-time constraint"
-        )
+        sent = create_agent_capture["response_format"]
+        assert sent["properties"]["summary"] == {"type": "string"}
+        assert "handoff" in sent["properties"]
+        assert "handoff" in sent["required"]
+        names = [type(mw).__name__ for mw in create_agent_capture["middleware"]]
+        assert names[0] == "StructuredOutputInjectMiddleware"
 
-    def test_a_child_without_a_schema_keeps_free_form_output(self, create_agent_capture):
+    def test_a_child_without_a_business_schema_gets_the_unified_envelope(
+        self, create_agent_capture
+    ):
         _build()
 
-        assert create_agent_capture["response_format"] is None
+        sent = create_agent_capture["response_format"]
+        assert sent["required"] == ["status", "summary", "handoff"]
+        assert "handoff" in sent["properties"]
 
     def test_the_prompt_level_schema_text_still_rides_along(self, create_agent_capture):
         # The system prompt keeps its schema guidance: it is the fallback for a
@@ -132,13 +139,17 @@ class TestStructuredOutputLadder:
     PERSISTS the level per model, so these tests pin what each level builds.
     """
 
-    def test_level_0_keeps_langchains_structured_output(self, create_agent_capture):
+    def test_level_0_declares_merged_envelope_and_injector_is_enabled(self, create_agent_capture):
         _build(output_schema=_SCHEMA, role=SubagentSessionRole.ORCHESTRATOR)
 
-        assert create_agent_capture["response_format"] == _SCHEMA
+        sent = create_agent_capture["response_format"]
+        assert "handoff" in sent["required"]
+        assert "summary" in sent["properties"]
         assert create_agent_capture["bind_calls"] == []
         # Thinking is NOT touched at level 0.
         assert create_agent_capture["main_llm_calls"] == [{}]
+        injector = create_agent_capture["middleware"][0]
+        assert injector._inject_response_format is True
 
     def test_level_1_sends_json_object_itself_and_drops_response_format(self, create_agent_capture):
         _build(
@@ -152,6 +163,7 @@ class TestStructuredOutputLadder:
         assert create_agent_capture["model"].kwargs == {"response_format": {"type": "json_object"}}
         # Thinking still untouched at level 1.
         assert create_agent_capture["main_llm_calls"] == [{}]
+        assert create_agent_capture["middleware"][0]._inject_response_format is False
 
     def test_level_2_adds_thinking_off(self, create_agent_capture):
         _build(
@@ -366,8 +378,8 @@ class TestPromptStabilityAcrossSteps:
 
         assert "zz_unique_field" in user_message
         assert "ONLY the raw JSON" in user_message
-        assert "JSON schema" not in system_prompt
         assert "zz_unique_field" not in system_prompt
+        assert "## Output Format" in system_prompt
 
     def test_system_prompt_is_byte_stable_across_steps_with_different_tasks_and_schemas(self):
         schema_a = {"type": "object", "properties": {"alpha": {"type": "string"}}}

@@ -116,7 +116,7 @@ async def test_the_whole_gate_retry_loop_runs_on_the_real_pipeline(
     assert "count" in first["user_message"], (
         "the prompt-level schema text rides in the task message"
     )
-    assert "JSON schema" not in first["system_prompt"], "the system prompt stays schema-free"
+    assert '"count"' not in first["system_prompt"], "the system prompt stays schema-free"
 
     flow = await store_sqlite.get_flow("flow-e2e", _SESSION)
     assert flow is not None

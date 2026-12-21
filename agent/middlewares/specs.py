@@ -60,6 +60,7 @@ from .plan_mode_gate import PlanModeToolGate
 from .reminder_catalog import DynamicReminderMiddleware
 from .safety_filter import InputSafetyFilter, LLMModerationMiddleware, OutputSafetyFilter
 from .subagent_completion_drain import SubagentCompletionDrainMiddleware
+from .structured_output_inject import StructuredOutputInjectMiddleware
 from .subagent_grep_nudge import SubagentGrepNudge
 from .summarization import Summarization
 from .summarization.thresholds import resolve_compression_threshold
@@ -130,6 +131,9 @@ class ChildBuildContext:
     compression_threshold: int
     #: Whether the child role has code-intel tools (hint gate is silent without them).
     code_intel_available: bool = True
+    #: False on the level-1/2 self-JSON rungs (their model already carries
+    #: response_format=json_object; do not force a structured-output tool).
+    structured_output_inject_response_format: bool = True
 
 
 @dataclass(frozen=True)
@@ -313,6 +317,18 @@ _BOTH: frozenset[Profile] = frozenset({MAIN, CHILD})
 # Turn initiation: continuation, prompt injection, workspace notice, plan mode,
 # multimodal input and the iteration / token budgets.
 TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
+    # Per-call merged response_format (step schema + handoff/result envelope).
+    # Outermost wrap_model_call layer for children; main does not carry it.
+    MiddlewareSpec(
+        name="StructuredOutputInjectMiddleware",
+        cls=StructuredOutputInjectMiddleware,
+        child=ProfileBinding(
+            0,
+            lambda ctx: StructuredOutputInjectMiddleware(
+                inject_response_format=ctx.structured_output_inject_response_format
+            ),
+        ),
+    ),
     # Todo-continuation: registered FIRST so its after_agent hook runs LAST —
     # after_agent hooks execute in REVERSE list order, so the first registered
     # middleware sits closest to END. It must observe the truly finished turn.
@@ -354,7 +370,7 @@ TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
         main=ProfileBinding(5, _build_main_iteration_budget),
         # The child takes the same class with the role-dependent worker/executor
         # limit resolved by the factory.
-        child=ProfileBinding(2, _build_child_iteration_budget),
+        child=ProfileBinding(3, _build_child_iteration_budget),
         required_in=_BOTH,
     ),
     # Session-level token cap (optional; absent = pass-through) and usage
@@ -364,7 +380,7 @@ TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
         name="TokenBudget",
         cls=TokenBudget,
         main=ProfileBinding(6, lambda _ctx: TokenBudget()),
-        child=ProfileBinding(3, lambda _ctx: ChildTokenBudget()),
+        child=ProfileBinding(4, lambda _ctx: ChildTokenBudget()),
         child_cls=ChildTokenBudget,
     ),
 )
@@ -383,7 +399,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ToolGuardrails",
         cls=ToolGuardrails,
         main=ProfileBinding(8, lambda _ctx: ToolGuardrails()),
-        child=ProfileBinding(4, lambda _ctx: ToolGuardrails()),
+        child=ProfileBinding(5, lambda _ctx: ToolGuardrails()),
         required_in=_BOTH,
     ),
     # Process-wide shell/code and per-session HITL resource locks. Registered
@@ -393,7 +409,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ToolResourceLockMiddleware",
         cls=ToolResourceLockMiddleware,
         main=ProfileBinding(9, lambda _ctx: ToolResourceLockMiddleware()),
-        child=ProfileBinding(5, lambda _ctx: ToolResourceLockMiddleware()),
+        child=ProfileBinding(6, lambda _ctx: ToolResourceLockMiddleware()),
         required_in=_BOTH,
     ),
     # History-media byte-budget projection (images / audio / video), extracted
@@ -404,7 +420,7 @@ TOOL_EXECUTION_SPECS: tuple[MiddlewareSpec, ...] = (
         name="MediaBudgetProjectionMiddleware",
         cls=MediaBudgetProjectionMiddleware,
         main=ProfileBinding(10, lambda _ctx: MediaBudgetProjectionMiddleware()),
-        child=ProfileBinding(6, lambda _ctx: MediaBudgetProjectionMiddleware()),
+        child=ProfileBinding(7, lambda _ctx: MediaBudgetProjectionMiddleware()),
         required_in=_BOTH,
     ),
     # User-configurable lifecycle hooks (sherry.jsonc ``hooks``).
@@ -430,14 +446,14 @@ CONTEXT_INTENT_SPECS: tuple[MiddlewareSpec, ...] = (
         name="ContextEvictionMiddleware",
         cls=ContextEvictionMiddleware,
         main=ProfileBinding(12, lambda _ctx: ContextEvictionMiddleware()),
-        child=ProfileBinding(7, lambda _ctx: ContextEvictionMiddleware()),
+        child=ProfileBinding(8, lambda _ctx: ContextEvictionMiddleware()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
         name="ToolCallNormalize",
         cls=ToolCallNormalize,
         main=ProfileBinding(13, lambda _ctx: ToolCallNormalize()),
-        child=ProfileBinding(10, lambda _ctx: ToolCallNormalize()),
+        child=ProfileBinding(11, lambda _ctx: ToolCallNormalize()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
@@ -487,7 +503,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="OutputRepetitionGuard",
         cls=OutputRepetitionGuard,
         main=ProfileBinding(20, lambda _ctx: OutputRepetitionGuard()),
-        child=ProfileBinding(8, lambda _ctx: OutputRepetitionGuard()),
+        child=ProfileBinding(9, lambda _ctx: OutputRepetitionGuard()),
         required_in=_BOTH,
     ),
     # Children also run via ``ainvoke``: the non-streaming path means no
@@ -496,7 +512,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="MaxTokensBoostMiddleware",
         cls=MaxTokensBoostMiddleware,
         main=ProfileBinding(21, lambda _ctx: MaxTokensBoostMiddleware()),
-        child=ProfileBinding(9, lambda _ctx: MaxTokensBoostMiddleware()),
+        child=ProfileBinding(10, lambda _ctx: MaxTokensBoostMiddleware()),
         required_in=_BOTH,
     ),
     # Per-session thinking toggle: swaps the per-call model for the thinking
@@ -511,7 +527,7 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
         name="HeartbeatStaleness",
         cls=HeartbeatStaleness,
         main=ProfileBinding(23, lambda _ctx: HeartbeatStaleness()),
-        child=ProfileBinding(11, lambda _ctx: HeartbeatStaleness()),
+        child=ProfileBinding(12, lambda _ctx: HeartbeatStaleness()),
         required_in=_BOTH,
     ),
     MiddlewareSpec(
@@ -539,7 +555,7 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
         name="LLMRetryMiddleware",
         cls=LLMRetryMiddleware,
         main=ProfileBinding(26, _build_main_llm_retry),
-        child=ProfileBinding(0, _build_child_llm_retry),
+        child=ProfileBinding(1, _build_child_llm_retry),
         required_in=frozenset({MAIN}),
     ),
     # Output-side keyword rules (OFF by default). Registered AFTER
@@ -555,7 +571,7 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
         name="Summarization",
         cls=Summarization,
         main=ProfileBinding(28, _build_main_summarization),
-        child=ProfileBinding(1, _build_child_summarization),
+        child=ProfileBinding(2, _build_child_summarization),
         required_in=_BOTH,
     ),
     # Registered LAST = the innermost wrap_model_call layer, closest to the raw
@@ -567,7 +583,7 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
         name="InvalidToolCallRepairMiddleware",
         cls=InvalidToolCallRepairMiddleware,
         main=ProfileBinding(29, lambda _ctx: InvalidToolCallRepairMiddleware()),
-        child=ProfileBinding(12, lambda _ctx: InvalidToolCallRepairMiddleware()),
+        child=ProfileBinding(13, lambda _ctx: InvalidToolCallRepairMiddleware()),
         required_in=_BOTH,
     ),
 )
@@ -580,7 +596,7 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
     # refused with an rg hint; when ripgrep cannot be resolved it degrades to
     # pass-through. Children and main get the same block contract (the
     # include_code_intel switch is retained for constructor compatibility).
-    # Position 13 is the child chain's innermost slot and 32 the main chain's;
+    # Position 14 is the child chain's innermost slot and 32 the main chain's;
     # this class implements only wrap_tool_call, so
     # InvalidToolCallRepairMiddleware remains the innermost wrap_model_call layer.
     MiddlewareSpec(
@@ -591,7 +607,7 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
             lambda _ctx: SubagentGrepNudge(include_code_intel=False),
         ),
         child=ProfileBinding(
-            13,
+            14,
             lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),
         ),
     ),

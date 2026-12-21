@@ -42,7 +42,13 @@ from .child_agent_factory import (
     _effective_child_deny,
     _is_structured_output_rejection,
 )
-from .handoff import _extract_handoff_json, _extract_result_text, build_fallback_handoff
+from .handoff import (
+    _extract_handoff_json,
+    _extract_result_text,
+    _normalise_handoff,
+    _strip_handoff_from_text,
+    build_fallback_handoff,
+)
 from .ptc_prefill import _try_ptc_prefill
 
 # Acceptance checklist extracted from the task at spawn time. Stored in the
@@ -90,6 +96,35 @@ def _read_acceptance(child_session_key: str) -> list[str]:
 
     value = state_register_mem.get_state(child_session_key, _ACCEPTANCE_KEY, []) or []
     return list(value) if isinstance(value, list) else []
+
+
+def _store_step_output_schema(child_session_key: str, output_schema: dict | None) -> None:
+    """Publish the current step's business schema for the inject middleware."""
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        if output_schema is None:
+            state_register_mem.delete_state(child_session_key, StateKey.STEP_OUTPUT_SCHEMA)
+            state_register_db.delete_state(child_session_key, StateKey.STEP_OUTPUT_SCHEMA)
+        else:
+            state_register_mem.set_state(
+                child_session_key, StateKey.STEP_OUTPUT_SCHEMA, output_schema
+            )
+            state_register_db.set_state(
+                child_session_key, StateKey.STEP_OUTPUT_SCHEMA, output_schema
+            )
+    except Exception:  # noqa: BLE001 - schema publication must not block a spawn
+        logger.debug("Failed to publish step output_schema", exc_info=True)
+
+
+def _clear_step_output_schema(child_session_key: str) -> None:
+    try:
+        from runtime import StateKey, state_register_db, state_register_mem
+
+        state_register_mem.delete_state(child_session_key, StateKey.STEP_OUTPUT_SCHEMA)
+        state_register_db.delete_state(child_session_key, StateKey.STEP_OUTPUT_SCHEMA)
+    except Exception:  # noqa: BLE001
+        logger.debug("Failed to clear step output_schema", exc_info=True)
 
 
 async def reset_child_provider_client(child_agent: Any) -> None:
@@ -562,6 +597,7 @@ async def _release_child_resources(run: SubagentRunRecord, child_agent: Any) -> 
     # guardrails, iteration budget, ...). We delete exactly the 6 keys this
     # middleware owns, scoped to the child's own bucket via ``delete_state``.
     release_child_session_state(run)
+    _clear_step_output_schema(run.child_session_key)
 
     remove_task(run.run_id)
 
@@ -807,7 +843,7 @@ async def _run_goal_loop(
             return result_text, None, self_evident
         judge_result = await judge_completion(
             task_text=user_message,
-            last_response=result_text or "",
+            last_response=_strip_handoff_from_text(result_text) or "",
             max_chars=resolve_subagent_output_caps(run.max_output_tokens).judge_chars,
             verification=verification,
             criteria=criteria,
@@ -844,7 +880,7 @@ async def _run_goal_loop(
                     )
                 ]
             )
-            result_text = _extract_result_text(agent_result)
+            result_text = _extract_result_text(agent_result, strip_handoff=False)
             turns_used += 1
             continue
         if turns_used >= goal_max_turns:
@@ -861,7 +897,7 @@ async def _run_goal_loop(
         from langchain_core.messages import HumanMessage
 
         agent_result = await invoke([HumanMessage(content=judge_result.continuation_prompt)])
-        result_text = _extract_result_text(agent_result)
+        result_text = _extract_result_text(agent_result, strip_handoff=False)
         turns_used += 1
 
 
@@ -922,6 +958,7 @@ async def _execute_subagent_scoped(
 
     seams = seams or default_seams()
     effective_deny = _effective_child_deny(run)
+    _store_step_output_schema(run.child_session_key, output_schema)
 
     # Optimistic default — overridden by the appropriate exception handler below
     result_text: str | None = None
@@ -1065,7 +1102,7 @@ async def _execute_subagent_scoped(
         # empty content (only tool_calls) or a ToolMessage — both carry tool output,
         # not the final answer. Walk backwards to the last assistant message that
         # contains real text, flattening multimodal content-block lists.
-        result_text = _extract_result_text(agent_result)
+        result_text = _extract_result_text(agent_result, strip_handoff=False)
 
         # Goal loop: the completion judge reviews every turn; CONTINUE injects its
         # continuation prompt as the next human turn until DONE or the budget is
@@ -1088,37 +1125,69 @@ async def _execute_subagent_scoped(
             if budget_outcome is not None:
                 outcome = budget_outcome
 
-        # The layer's own handoff block, extracted ONCE here and stored with the
-        # run: skill review reads the parsed dict instead of re-parsing
-        # free text 24 KB at a time. Extract it BEFORE normalizing a
-        # schema-bound result to raw JSON so a handoff fence in the prose is not
-        # lost.
+        # Extract the layer's handoff from the raw answer (JSON handoff
+        # sub-object or legacy fenced block), then strip it from stored
+        # result_text so TaskFlow resume validates pure business JSON.
         handoff = _extract_handoff_json(result_text)
-
-        # Validate structured output against the provided JSON Schema. A model
-        # may wrap the schema JSON in prose or a markdown fence (measured on
-        # deepseek-flash); parse_structured_output extracts the JSON value and
-        # we store that canonical raw JSON so TaskFlow's resume sees valid JSON.
-        # At the self-json-object rungs nothing else enforces the shape, so a
-        # miss FAILS the run; the LangChain rung keeps the warn-only behaviour.
-        if output_schema and result_text:
+        if result_text:
+            from ..handoff_schema import (
+                extract_handoff_from_parsed,
+                inject_handoff_and_result_into_schema,
+            )
             from ..structured_output import parse_structured_output
 
-            parsed, err = parse_structured_output(result_text, output_schema)
-            if err is None:
-                if parsed is not None:
-                    result_text = json.dumps(parsed, ensure_ascii=False, default=str)
-            elif strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
-                outcome = RunOutcome(
-                    status=RunOutcomeStatus.ERROR,
-                    error=(
-                        f"Structured output validation failed: {err}; got {result_text[:160]!r}"
-                    ),
-                )
-            else:
-                logger.warning(
-                    "Structured output validation failed for run {}: {}", run.run_id, err
-                )
+            merged_schema = inject_handoff_and_result_into_schema(output_schema)
+            stripped_text = _strip_handoff_from_text(result_text)
+            looks_json = isinstance(stripped_text, str) and stripped_text.lstrip().startswith("{")
+            parsed: Any = None
+            schema_error: str | None = None
+            if output_schema is not None or looks_json:
+                parsed, schema_error = parse_structured_output(result_text, merged_schema)
+                if schema_error is not None and output_schema is not None:
+                    # Backward compatibility: accept a legacy business-only JSON
+                    # that predates the injected handoff.
+                    legacy_parsed, legacy_error = parse_structured_output(
+                        result_text, output_schema
+                    )
+                    if legacy_error is None and isinstance(legacy_parsed, dict):
+                        parsed = legacy_parsed
+                        schema_error = None
+            if isinstance(parsed, dict):
+                schema_handoff = extract_handoff_from_parsed(parsed)
+                if schema_handoff:
+                    handoff = _normalise_handoff(schema_handoff)
+                if isinstance(output_schema, dict):
+                    # Keep the stored result valid against the ORIGINAL step
+                    # schema (often additionalProperties:false): drop the
+                    # injected result wrapper fields the step did not declare.
+                    own_props = output_schema.get("properties")
+                    own_props = own_props if isinstance(own_props, dict) else {}
+                    for injected_field in ("status", "summary", "details", "errors", "next_steps"):
+                        if injected_field not in own_props:
+                            parsed.pop(injected_field, None)
+                result_text = json.dumps(parsed, ensure_ascii=False, default=str)
+            elif schema_error is not None:
+                if output_schema is not None:
+                    if strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
+                        outcome = RunOutcome(
+                            status=RunOutcomeStatus.ERROR,
+                            error=(
+                                f"Structured output validation failed: {schema_error}; "
+                                f"got {result_text[:160]!r}"
+                            ),
+                        )
+                    else:
+                        logger.warning(
+                            "Structured output validation failed for run {}: {}",
+                            run.run_id,
+                            schema_error,
+                        )
+                else:
+                    logger.warning(
+                        "Structured output validation failed for run {}: {}",
+                        run.run_id,
+                        schema_error,
+                    )
 
     # --- Exception handling: map failures to RunOutcome statuses ---
     except TimeoutError:

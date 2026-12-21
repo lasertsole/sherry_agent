@@ -15,6 +15,7 @@ never alters the dual-path result.
 """
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -64,6 +65,33 @@ def _remember_blocked_resume(run_id: str, reason: str) -> None:
 
 def _blocked_resume_reason(run_id: str) -> str | None:
     return _RESUME_BLOCKED.get(run_id)
+
+
+def _format_result_for_parent(result_text: str | None, max_chars: int) -> str:
+    """Render a child result for the parent: JSON summary or bounded legacy text."""
+    text = result_text or ""
+    try:
+        data = json.loads(text)
+    except (json.JSONDecodeError, TypeError):
+        data = None
+    if isinstance(data, dict) and "summary" in data:
+        status = str(data.get("status") or "completed")
+        summary = str(data.get("summary") or "")
+        lines = [f"Status: {status}"]
+        if summary:
+            lines.append(f"Summary: {summary}")
+        details = data.get("details")
+        if isinstance(details, list) and details:
+            actions = "; ".join(str(item)[:200] for item in details[:5])
+            if actions:
+                lines.append(f"Key actions: {actions}")
+        rendered = "\n".join(lines)
+        if max_chars > 0 and len(rendered) > max_chars:
+            rendered = rendered[:max_chars] + "\n... [truncated]"
+        return rendered
+    if max_chars > 0 and len(text) > max_chars:
+        text = text[:max_chars] + "\n... [truncated]"
+    return text
 
 
 _TRANSIENT_PATTERNS = [
@@ -279,10 +307,8 @@ async def _route_completion_injection(run: SubagentRunRecord) -> None:
         logger.debug("Third path skipped for run {}: injection already consumed", run.run_id)
         return  # the parent turn already consumed it — no double-inject
 
-    content = run.completion.result_text or ""
     delivery_chars = resolve_subagent_output_caps(run.max_output_tokens).delivery_chars
-    if len(content) > delivery_chars:  # follows the run's serving-model budget
-        content = content[:delivery_chars] + "\n... [truncated]"
+    content = _format_result_for_parent(run.completion.result_text, delivery_chars)
     builder_status = _resolve_builder_status(run)
     injection = build_completion_message(run, content, builder_status)
 
@@ -703,7 +729,7 @@ async def _deliver_internal_injection(ctx: DeliveryContext) -> None:
         status = "ok" if ctx.outcome.status == "ok" else ctx.outcome.status.value
     content = f"[Subagent Internal] {ctx.child_label or ctx.task[:30]}: {status}"
     if ctx.result_text:
-        summary = ctx.result_text[:500]
+        summary = _format_result_for_parent(ctx.result_text, 500)
         content += f"\n{summary}"
 
     msg = InboundMessage(
@@ -749,10 +775,8 @@ async def _deliver_completion_message(ctx: DeliveryContext) -> None:
     content_parts.append(f"Status: {status_text}")
     content_parts.append(f"Task: {ctx.task}")
     if ctx.result_text:
-        text = ctx.result_text
         delivery_chars = resolve_subagent_output_caps(ctx.max_output_tokens).delivery_chars
-        if len(text) > delivery_chars:  # Truncate long results to prevent oversized messages
-            text = text[:delivery_chars] + "\n... [truncated]"
+        text = _format_result_for_parent(ctx.result_text, delivery_chars)
         content_parts.append(f"Result:\n{text}")
     elif ctx.outcome.status == "timeout":
         # No partial result to show: the first turn timed out before any text

@@ -14,6 +14,9 @@ from .llm_retry.core import (
     LLMRetryConfig as LLMRetryConfig,
 )
 from .output_repetition_guard import OutputRepetitionGuard as OutputRepetitionGuard
+from .structured_output_inject import (
+    StructuredOutputInjectMiddleware as StructuredOutputInjectMiddleware,
+)
 from .max_tokens_boost import MaxTokensBoostMiddleware as MaxTokensBoostMiddleware
 from .tool_guardrails import ToolGuardrails as ToolGuardrails
 from .context_eviction import ContextEvictionMiddleware as ContextEvictionMiddleware

@@ -87,7 +87,7 @@ per-role model profile (own max_output_tokens, default 8192)
               └─► depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM)
 ```
 
-**System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body. Every built-in role also gets `## Task Tracking` after `## Your Task` and before `## Rules`: use `todo` for 2+ step tasks, mark items `done`, and read the list back after compression. `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller.
+**System prompt.** A non-`general` role (or any non-empty role description/body) adds the `{ROLE}` specialization line to `## Your Role` and appends a `## Role Instructions` section carrying the definition body. Every built-in role also gets `## Task Tracking` in its task-free static section before `## Rules`: use `todo` for 2+ step tasks, mark items `done`, and read the list back after compression. `SubagentPromptContext(has_todo_tool=False)` suppresses the section for a tool-denied caller.
 
 **Tool policy.** A role's `tools` list becomes an allow-list, and the default deny-list is cleared because the allow-list already restricts. Per-spawn `extra_tools` join that allow-list; both remain subject to the unconditional `main_only` metadata drop and to any explicit deny-list. `todo` is tagged `scope=both`, so a specialized role that lists it (and `general` through inheritance) gets a session-local todo list.
 
@@ -150,7 +150,7 @@ behavior:
 
 The completion judge (`spawn/completion_judge.py`) is the subagent-level gate. An auxiliary LLM at temperature `0` receives the task, the child's latest response (capped at `8000` characters on the legacy baseline; scaled with the serving model's output budget), the child session's verification-evidence summary, and the task's acceptance criteria, and returns `DONE`, `CONTINUE`, or `DRIFTED` with a one-sentence reason. `CONTINUE` carries a short continuation prompt; `DRIFTED` carries a `drift_correction` directive. Parsing degrades safely — JSON repair first, then a regex scan — and any model error or unusable output finalizes as `DONE` with an explicit fail-open reason.
 
-**Task anchoring.** The child's system prompt (`build_subagent_system_prompt_from_context`) carries a `## Your Task` section with the original task. Because a `SystemMessage` lives outside the compressed message list, the task survives compaction by construction — the child summarizer deliberately keeps `need_update_system_prompt` off (turning it on would rebuild the prompt through the main agent's builder and replace the child prompt). As a fallback, the initial task `HumanMessage` is tagged `metadata.origin="user"`, so a compaction summary labels it `[User]` (up to 2000 chars) rather than `[System notice]` (500 chars). At spawn, normative clauses extracted from the task are dual-written to the child's state register under `subagent_task_acceptance` and are shown to the judge; the key is deleted when the child's session state is released.
+**Task anchoring.** The child's task rides in the initial task `HumanMessage` (tagged `metadata.origin="user"` and `subagent_task=true`), not in the system prompt: the system prompt stays task-free and byte-stable across a reused child session. The compression middleware re-injects that tagged task message as a full anchor after summarization, so compaction never hides the requirements. At spawn, normative clauses extracted from the task are dual-written to the child's state register under `subagent_task_acceptance` and are shown to the judge; the key is deleted when the child's session state is released.
 
 The goal loop runs on every spawn whose budget exceeds one turn, under `COMPLETION_JUDGE["goal_max_turns"]` (default `5`), which counts the first turn. A per-spawn `goal_max_turns` parameter overrides it. On `CONTINUE` the judge's prompt is injected as the next `HumanMessage` on the **same checkpoint thread**, so the continuation extends the same child conversation instead of starting a new one.
 
@@ -165,19 +165,29 @@ turn 1 ─► judge DONE ──────────────────�
 
 ## 🤝 Child Handoff (Phase 1)
 
-Every child ends its answer with a ```json block carrying five EXPERIENCE
+Every child now returns ONE JSON object instead of a handoff block plus prose.
+The provider-enforced envelope carries `status`, `summary`, `details`,
+`errors`, `next_steps` and a `handoff` sub-object with the five EXPERIENCE
 fields about ITS OWN layer — `task_understanding`,
 `discovered_hard_constraints`, `locked_decisions` ({decision, reason}),
 `failed_branches` ({branch, failure_reason}) and `success_steps`
-({step, tool, params, outcome} — the curated DIRECT path to completion). The block goes FIRST because both the
-stored-result cap and the delivery cap truncate from the tail. It is a PROMPT
-contract (no `response_format`), so thinking stays on.
+({step, tool, params, outcome}). `inject_handoff_and_result_into_schema`
+merges the step's business `output_schema` with that envelope;
+`StructuredOutputInjectMiddleware` keeps it on every child model call. At
+level 0 the merged schema is declared at agent creation (LangChain 1.3's
+ToolStrategy requires its structured tool upfront) and provider-enforced, so
+the handoff cannot be dropped; levels 1/2 keep JSON mode + prompt guidance and
+the post-run merged-schema validation. Schema-bound stored results are reduced
+to the step's original business fields (wrapper fields and `handoff` are
+stripped) so TaskFlow resume validates them unchanged.
 
-At completion `_extract_handoff_json` parses the last block (fail-open → None)
-and stores the five fields on `run.completion.handoff`; metadata
-(`depth`/`agent_label`/`outcome`/`children`) is never accepted from the model —
-code injects it. The run record also carries the TaskFlow coordinates
-(`step_id`/`flow_id`) captured at spawn.
+At completion `_extract_handoff_json` reads the JSON `handoff` sub-object (or,
+backwards-compatibly, the last fenced ```json block) and stores the five fields
+on `run.completion.handoff`; metadata (`depth`/`agent_label`/`outcome`/
+`children`) is never accepted from the model — code injects it. The run record
+also carries the TaskFlow coordinates (`step_id`/`flow_id`) captured at spawn,
+and parent delivery renders the JSON `summary`/`status`/`details` instead of
+echoing the full result.
 
 Skill review then reads the descendant runs' handoffs, filters them against
 the CURRENT plan snapshot (a cancelled todo or a superseded flow drops its

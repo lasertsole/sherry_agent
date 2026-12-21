@@ -592,8 +592,8 @@ async def test_subagent_handoff_carries_success_steps(clean_subagent_registry):
     requester = f"agent:main:session:{sid}"
     task = (
         "Use the terminal tool to run exactly `printf handoff-ok`, then finish. "
-        "In your handoff JSON block, include success_steps for the terminal call. "
-        "Reply with exactly: handoff-ok."
+        "In the handoff field of your JSON result, include success_steps for the terminal call. "
+        "Reply with summary/details containing exactly: handoff-ok."
     )
 
     async def _spawn_once():

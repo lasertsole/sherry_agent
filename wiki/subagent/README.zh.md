@@ -148,7 +148,7 @@
 
 完成判别器（`spawn/completion_judge.py`）是子代理层门禁。温度为 `0` 的辅助 LLM 接收任务、子代理最新回复（截断至 `8000` 字符；这是未设置时的旧基线，会随 serving model 的输出预算缩放）、子会话的验证证据摘要以及任务的验收条款，返回 `DONE`、`CONTINUE` 或 `DRIFTED` 及一句话理由；`CONTINUE` 携带一段续轮提示，`DRIFTED` 携带 `drift_correction` 纠偏指令。解析逐级安全降级——先做 JSON 修复，再做正则扫描——任何模型错误或不可用输出都以显式失败开放理由按 `DONE` 终结。
 
-**任务锚钉。** 子代理的 system prompt（`build_subagent_system_prompt_from_context`）含 `## Your Task` 段，承载原始任务。由于 `SystemMessage` 位于被压缩的消息列表之外，任务在压缩后天然存活——子代理的 summarizer 刻意保持 `need_update_system_prompt` 关闭（开启会让重建走主代理的构建器，反而替换掉子代理 prompt）。作为兜底，初始任务 `HumanMessage` 带 `metadata.origin="user"`，压缩摘要因此把它标为 `[User]`（最多 2000 字符）而非 `[System notice]`（500 字符）。spawn 时，从任务提取的规范性条款双写到子代理 state register 的 `subagent_task_acceptance` 键下并展示给判官；子会话状态释放时删除该键。
+**任务锚钉。** 子代理任务放在初始任务 `HumanMessage` 中（标记 `metadata.origin="user"` 与 `subagent_task=true`），不再放进 system prompt：system prompt 保持无任务、在复用子会话的多个 step 之间字节稳定。压缩中间件会在摘要后把这条带标记的任务消息作为完整锚点重新注入，因此压缩不会隐藏需求。spawn 时，从任务提取的规范性条款双写到子代理 state register 的 `subagent_task_acceptance` 键下并展示给判官；子会话状态释放时删除该键。
 
 只要某次 spawn 的预算大于一轮，goal loop 就会运行；预算取 `COMPLETION_JUDGE["goal_max_turns"]`（默认 `5`），且计入第一轮。每次 spawn 的 `goal_max_turns` 参数可覆盖它。收到 `CONTINUE` 时，判别器的提示会作为下一条 `HumanMessage` 注入**同一 checkpoint 线程**，因此续轮延续的是同一个子对话，而不是新开一个。
 
@@ -163,17 +163,24 @@
 
 ## 🤝 子代理交接（Phase 1）
 
-每个子代理在回答末尾输出一个 ```json 块，携带**本层**的五项经验字段——
-`task_understanding`、`discovered_hard_constraints`、`locked_decisions`
-（{decision, reason}）、`failed_branches`（{branch, failure_reason}）与
-`success_steps`（{step, tool, params, outcome}——直达成功的 curated 步骤序列）。该块放在
-**最前面**：结果存储上限与投递上限都从尾部截断。它是 **prompt 契约**
-（不走 `response_format`），因此思考模式保持开启。
+每个子代理现在只返回**一个 JSON 对象**，不再输出 handoff 块 + prose 总结。
+系统强制的信封包含 `status`、`summary`、`details`、`errors`、`next_steps`，以及
+带**本层**五项经验字段的 `handoff` 子对象——`task_understanding`、
+`discovered_hard_constraints`、`locked_decisions`（{decision, reason}）、
+`failed_branches`（{branch, failure_reason}）与 `success_steps`
+（{step, tool, params, outcome}）。`inject_handoff_and_result_into_schema` 把
+step 的业务 `output_schema` 与该信封合并；`StructuredOutputInjectMiddleware`
+在每次子模型调用前保持该信封。Level 0 在创建 agent 时声明合并 schema
+（LangChain 1.3 的 ToolStrategy 必须预先声明结构化工具）并由 provider 强制，
+因此 handoff 不会丢失；Level 1/2 保留 JSON mode + prompt 引导，并在运行后用
+合并 schema 校验。带 schema 的步骤存入的 result 只保留原始业务字段（剥离信封
+字段与 `handoff`），使 TaskFlow resume 能按原 schema 校验通过。
 
-完成时 `_extract_handoff_json` 解析最后一个块（失败返回 None），把五个字段
-存进 `run.completion.handoff`；元数据（`depth`/`agent_label`/`outcome`/
-`children`）绝不由模型提供——由代码注入。运行记录同时携带 spawn 时的
-TaskFlow 坐标（`step_id`/`flow_id`）。
+完成时 `_extract_handoff_json` 读取 JSON 的 `handoff` 子对象（并向后兼容旧的
+最后一个 fenced ```json 块），把五个字段存进 `run.completion.handoff`；元数据
+（`depth`/`agent_label`/`outcome`/`children`）绝不由模型提供——由代码注入。
+运行记录同时携带 spawn 时的 TaskFlow 坐标（`step_id`/`flow_id`），父代理投递
+回显改为渲染 JSON 的 `summary`/`status`/`details`，不再输出完整结果。
 
 plan 抽取随后读取所有后代 run 的 handoff，按**当前** plan 快照过滤（cancelled
 的 todo / superseded 的 flow 会丢弃其 run；`resolved_position` 把 `step_id`

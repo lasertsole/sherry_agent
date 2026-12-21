@@ -79,7 +79,7 @@ def test_no_block_or_no_text_is_none():
     assert _extract_handoff_json(None) is None
 
 
-def test_the_system_prompt_asks_for_the_block_first():
+def test_the_system_prompt_asks_for_one_json_result():
     prompt = build_subagent_system_prompt(
         role=SubagentSessionRole.LEAF,
         task="t",
@@ -94,7 +94,8 @@ def test_the_system_prompt_asks_for_the_block_first():
         can_spawn=False,
     )
 
-    assert "handoff JSON block FIRST" in prompt
+    assert "single JSON object" in prompt
+    assert "Do NOT write a separate prose summary" in prompt
     for field in (
         "task_understanding",
         "discovered_hard_constraints",

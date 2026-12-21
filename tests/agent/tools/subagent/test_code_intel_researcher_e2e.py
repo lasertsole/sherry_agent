@@ -79,7 +79,7 @@ async def test_researcher_subagent_invokes_explore(fixture_repo: Path) -> None:
     task = (
         "Use the `explore` tool with query 'top_func' and report the exact file path it "
         "returns for the symbol. If the tool is unavailable, say so explicitly.\n"
-        "Finish with a ## Task Result section."
+        "Return your answer as the JSON object requested by your system prompt."
     )
 
     logger.info("=== test_researcher_subagent_invokes_explore ===")

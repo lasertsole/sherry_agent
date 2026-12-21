@@ -186,6 +186,7 @@ def _build_child_middlewares(
     functional_role: FunctionalRole = FunctionalRole.GENERAL,
     spawn_depth: int = 1,
     session_id: str = "",
+    inject_response_format: bool = True,
 ) -> list[Any]:
     """Assemble the child-agent middleware pipeline.
 
@@ -248,6 +249,7 @@ def _build_child_middlewares(
             compression_threshold=_compression_threshold_for_children(main_llm_context_window),
             # The nudge must stay silent for a role with no code-intel tools.
             code_intel_available=functional_role in CODE_INTEL_ROLES,
+            structured_output_inject_response_format=inject_response_format,
         )
     )
 
@@ -749,6 +751,7 @@ async def _build_child_agent(
     from agent.checkpointer import build_async_sqlite_checkpointer
     from agent.middlewares import _SUBAGENT_REQUIRED, validate_required_middleware
     from .. import model_caps
+    from ..handoff_schema import inject_handoff_and_result_into_schema
 
     _assert_child_token_floor()
     final_tools = _assemble_child_tools(
@@ -830,6 +833,11 @@ async def _build_child_agent(
         functional_role=functional_role,
         spawn_depth=spawn_depth,
         session_id=session_id,
+        # Levels 1/2 carry their own JSON-mode request option; overriding
+        # response_format there would force a structured-output tool_choice
+        # again. Level 0 and schema-free children get the merged schema from
+        # StructuredOutputInjectMiddleware on every model call.
+        inject_response_format=not self_structured,
     )
     # Fail fast BEFORE create_agent(): a silently dropped safety-critical child
     # middleware must abort the spawn, not ship a weakened child.
@@ -841,11 +849,15 @@ async def _build_child_agent(
         checkpointer=child_checkpointer,
         tools=final_tools,
         middleware=child_middleware,
-        # Level 0: structured output as a CONSTRAINT, not a request — a raw
-        # schema makes LangChain auto-pick the provider's native structured
-        # output (or a structured-output tool where the provider lacks one).
-        # Levels 1/2 already carry the shape themselves (see above).
-        response_format=output_schema if (output_schema and not self_structured) else None,
+        # LangChain 1.3's ToolStrategy requires structured-output tools to be
+        # declared at agent creation, so the merged envelope (business schema +
+        # handoff/result) must be handed to create_agent up front. The
+        # StructuredOutputInjectMiddleware keeps the same envelope on every
+        # call and owns future per-call path selection; level 1/2 keeps its
+        # json_object model binding instead (response_format stays None).
+        response_format=(
+            None if self_structured else inject_handoff_and_result_into_schema(output_schema)
+        ),
     )
 
     # Wrap with RepetitionGuardWrapper, mirroring the main agent

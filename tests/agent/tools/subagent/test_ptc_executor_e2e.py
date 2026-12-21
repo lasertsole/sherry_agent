@@ -19,7 +19,7 @@ The test wraps ``run_ptc`` to capture each sandbox invocation, its script, and
 its JSON envelope. Requiring an envelope with ``status == "ok"`` and
 ``tool_calls_made >= 1`` proves the RPC tool call was actually dispatched (not
 merely narrated); the expected count must then appear in both the sandbox output
-and the child's final ``## Task Result``.
+and the child's final JSON result.
 
 Runs only under the dedicated real-LLM job (``llm_e2e`` marker).
 """
@@ -136,9 +136,8 @@ async def test_executor_subagent_runs_execute_code(monkeypatch: pytest.MonkeyPat
         "Inside that sandbox the builtin `open()` does not exist; `read_file` from\n"
         "`sherry_tools` is the only way to read the file (it is dispatched over RPC).\n"
         "Do NOT use a plain `read_file` tool call instead of `execute_code`.\n\n"
-        "Then report the exact integer your script printed, ending with:\n\n"
-        "## Task Result\n"
-        f"{_TARGET} total_lines = <the integer printed above>"
+        "Then report the exact integer your script printed in the JSON result requested "
+        f"by your system prompt (summary/details: {_TARGET} total_lines = <the integer>)."
     )
 
     result: SpawnResult = await spawn_subagent_direct(
