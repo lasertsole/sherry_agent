@@ -27,7 +27,7 @@
 | Workspace-Bench | 산출물 컨텍스트 recall@k, 버전 계보 정확도 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | 국내 앱 완료율, 중국어 시나리오 이해 정확도 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
-공유 기반은 `evals/shared/`: 데이터셋 해석, 배치+재개, 통합 보고서(계획의 token/문맥 적중률/code-intel 요약 포함), compose를 포함한 컨테이너 수명주기, 두 개의 보고서 분석기(`context_analyzer`, `code_intel_tracker`). 이 둘은 제품 계층 `pub.func.session_report` 분석기의 얇은 어댑터로, 알고리즘은 공유하되 eval 보고서 형식은 유지합니다. token 집계는 제품의 `session_tokens()`에 위임하며 추적 코드의 중복은 없습니다. `runtime_trace.py`는 에이전트별 내역을 추가합니다: DeepSWE 로컬 워커가 각 에이전트의 token 입력/출력, 캐시 읽기/쓰기, 반복 횟수, 비용, 도구 빈도, 압축, 차단, 가드레일 판정을 수집해 `report.json["runtime_trace"]`(메인, 모든 하위 에이전트, 집계)에 기록합니다. 모든 읽기는 fail-open입니다. 모든 스위트는 계약상 데이터 옵션：데이터셋·컨테이너 런타임·키 부재는 큰 소리로 SKIP(exit 3), 조용한 통과는 없습니다.
+공유 기반은 `evals/shared/`: 데이터셋 해석, 배치+재개, 통합 보고서(계획의 token/문맥 적중률/code-intel 요약 포함), compose를 포함한 컨테이너 수명주기, 두 개의 보고서 분석기(`context_analyzer`, `code_intel_tracker`). 이 둘은 제품 계층 `pub.func.session_report` 분석기의 얇은 어댑터로, 알고리즘은 공유하되 eval 보고서 형식은 유지합니다. token 집계는 제품의 `session_tokens()`에 위임하며 추적 코드의 중복은 없습니다. `runtime_trace.py`는 에이전트별 내역을 추가합니다: DeepSWE 로컬 워커가 각 에이전트의 token 입력/출력, 캐시 읽기/쓰기, 반복 횟수, 비용, 도구 빈도, 압축, 차단, 가드레일 판정을 수집해 `report.json["runtime_trace"]`(메인, 모든 하위 에이전트, 집계)에 기록합니다. `cost_summary.subagent_todo_usage`는 각 자식 에이전트의 `todo` 도구 호출을 집계하며(`total_subagents`, `subagents_using_todo`, `todo_adoption_rate`, `total_todo_calls`, `avg_todo_calls_per_agent`), DeepSWE 태스크별 콘솔 줄에 `subagent_todo=used/total`을 표시합니다. 모든 읽기는 fail-open입니다. 모든 스위트는 계약상 데이터 옵션：데이터셋·컨테이너 런타임·키 부재는 큰 소리로 SKIP(exit 3), 조용한 통과는 없습니다.
 | 코딩 능력 | 자체 설계한 코딩 과제와 내장 프롬프트 arm | `evals/coding_capability/` |
 | 외부 벤치 | 브리지된 코딩 벤치마크와 harness 어댑터 | `evals/` |
 

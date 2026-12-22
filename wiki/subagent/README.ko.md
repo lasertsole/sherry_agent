@@ -93,7 +93,7 @@
                     └─► 깊이 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM)
 ```
 
-**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 `todo`, 완료 시 `done`, 압축 후 재읽기). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 별도 역할 전환 HumanMessage에만 두고 시스템 프롬프트나 태스크 메시지에는 두지 않습니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다.
+**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 반드시 `todo`, 완료 시 `done`, 압축 후 재읽기, EXPLORE 모드에서는 확인/미확인 파일과 심볼도 추적). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 별도 역할 전환 HumanMessage에만 두고 시스템 프롬프트나 태스크 메시지에는 두지 않습니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다.
 
 **도구 정책.** 두 모드 모두 등록된 전체 자식 도구면을 받습니다. spawn별 `extra_tools`는 추가되며 무조건 `main_only` 메타데이터 게이트와 `SubagentToolRoleGate` 실행 판정을 받습니다. `todo`는 `scope=both`로 두 모드 모두 사용 가능합니다.
 

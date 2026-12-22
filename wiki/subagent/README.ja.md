@@ -93,7 +93,7 @@
                     └─► 深度ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）
 ```
 
-**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は `todo`、完了で `done`、圧縮後に再読）。システムプロンプトはモード非依存でバイト安定です。モードラベルは独立したロール切替 HumanMessage にのみ置き、システムプロンプトやタスクメッセージには置きません。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。
+**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は必ず `todo`、完了で `done`、圧縮後に再読、EXPLORE モードでは確認済み/未確認のファイルとシンボルも追跡）。システムプロンプトはモード非依存でバイト安定です。モードラベルは独立したロール切替 HumanMessage にのみ置き、システムプロンプトやタスクメッセージには置きません。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。
 
 **ツールポリシー。** 両モードが登録済みの完全な子ツール面を受け取ります。spawn ごとの `extra_tools` は追加され、無条件 `main_only` メタデータゲートと `SubagentToolRoleGate` の実行時判定を受けます。`todo` は `scope=both` で両モードから利用可能です。
 

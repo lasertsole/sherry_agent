@@ -28,7 +28,7 @@
 | Workspace-Bench | 成果物コンテキスト recall@k、バージョン系譜の精度 | `evals/saas_workspace/suite.py:workspace_bench_suite` |
 | MiuLifeBench | 国内アプリ完了率、中国語シナリオ理解精度 | `evals/saas_workspace/suite.py:miulife_bench_suite` |
 
-共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。`runtime_trace.py` はエージェント別の内訳を追加します：DeepSWE ローカルワーカーが各エージェントの token 入出力、キャッシュ読み書き、反復回数、コスト、ツール頻度、圧縮、傍受、ガードレール判定を収集し `report.json["runtime_trace"]`（メイン、全子孫エージェント、集計）に書き込みます。読み取りはすべて fail-open です。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
+共有基盤は `evals/shared/`: データセット解決、バッチ+再開、統一レポート(計画の token/文脈命中率/code-intel サマリ付き)、compose を含むコンテナのライフサイクル、2 つのレポートアナライザ(`context_analyzer`、`code_intel_tracker`)。これらは製品層 `pub.func.session_report` アナライザの薄いアダプタで、アルゴリズムは共有しつつ eval 側のレポート形式は維持します。token の集計は製品の `session_tokens()` に委譲し、追跡コードの重複はありません。`runtime_trace.py` はエージェント別の内訳を追加します：DeepSWE ローカルワーカーが各エージェントの token 入出力、キャッシュ読み書き、反復回数、コスト、ツール頻度、圧縮、傍受、ガードレール判定を収集し `report.json["runtime_trace"]`（メイン、全子孫エージェント、集計）に書き込みます。`cost_summary.subagent_todo_usage` は各子エージェントの `todo` ツール呼び出しを集計し（`total_subagents`、`subagents_using_todo`、`todo_adoption_rate`、`total_todo_calls`、`avg_todo_calls_per_agent`）、DeepSWE のタスク別コンソール行に `subagent_todo=used/total` を表示します。読み取りはすべて fail-open です。全スイートは契約としてデータオプション：データセット・コンテナ実行環境・キーの欠落は大声で SKIP(exit 3)、黙通過はしません。
 | コーディング能力 | 自作のコーディング課題と同梱プロンプト arm | `evals/coding_capability/` |
 | 外部ベンチ | ブリッジされたコーディングベンチと harness アダプタ | `evals/` |
 

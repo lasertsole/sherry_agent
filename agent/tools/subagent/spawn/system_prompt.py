@@ -92,11 +92,15 @@ def _render_todolist_guidance(has_todo_tool: bool) -> str:
         return ""
     return (
         "## Task Tracking\n"
-        "If this task has multiple steps (2+), use the `todo` tool to create a checklist "
-        "before starting work. Mark each item as `done` when completed. "
-        "This checklist survives context compression — if your context is summarized, "
-        "read your todo list to recover what remains.\n"
-        "For simple single-step tasks (read one file, answer a question), skip the todo list."
+        "For any task with multiple steps (2+), ALWAYS use the `todo` tool to create "
+        "a checklist BEFORE starting work. This is not optional for multi-step tasks.\n\n"
+        "- Create todos for each logical step (explore, implement, verify, etc.)\n"
+        "- Mark each item as `done` immediately when completed\n"
+        "- If your context is compressed, read your todo list to recover what remains\n"
+        "- The checklist survives compression — it is your reliable progress tracker\n\n"
+        "For simple single-step tasks (read one file, answer a question), skip the todo list.\n"
+        "In EXPLORE mode, use todos to track which files/symbols you have examined "
+        "and which remain to explore."
     )
 
 

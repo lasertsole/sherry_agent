@@ -89,7 +89,7 @@ per-session model profile (executor, own max_output_tokens, default 8192)
                     └─► depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM)
 ```
 
-**System prompt.** Both modes load the shared dual-mode `executor` definition: it adds the role line to `## Your Role`, appends the definition body as `## Role Instructions`, and includes `## Task Tracking` in the task-free static section before `## Rules` (use `todo` for 2+ step tasks, mark items `done`, read the list back after compression). The system prompt is mode-agnostic and byte-stable; the mode label lives in the separate role-switch HumanMessage, not the system prompt or task message. `SubagentPromptContext(has_todo_tool=False)` suppresses the task-tracking section for a tool-denied caller.
+**System prompt.** Both modes load the shared dual-mode `executor` definition: it adds the role line to `## Your Role`, appends the definition body as `## Role Instructions`, and includes `## Task Tracking` in the task-free static section before `## Rules` (ALWAYS use `todo` for 2+ step tasks, mark items `done`, read the list back after compression, and in EXPLORE mode track examined/remaining files and symbols). The system prompt is mode-agnostic and byte-stable; the mode label lives in the separate role-switch HumanMessage, not the system prompt or task message. `SubagentPromptContext(has_todo_tool=False)` suppresses the task-tracking section for a tool-denied caller.
 
 **Tool policy.** Both modes receive the full registered child tool face. Per-spawn `extra_tools` join it, subject to the unconditional `main_only` metadata drop and to runtime `SubagentToolRoleGate` decisions. `todo` is tagged `scope=both` and available in both modes.
 

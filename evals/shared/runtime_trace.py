@@ -247,6 +247,9 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
     role_calls: dict[str, int] = {}
     all_attempts_cost = 0.0
     resolved_tasks = 0
+    subagent_total = 0
+    subagent_todo_agents = 0
+    subagent_todo_calls = 0
 
     for result in results:
         trace = result.get("runtime_trace") or {}
@@ -267,6 +270,11 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
 
         main_calls += int(main.get("iterations_used") or 0)
         for child in children:
+            subagent_total += 1
+            child_todo_calls = int((child.get("tool_frequency") or {}).get("todo") or 0)
+            if child_todo_calls > 0:
+                subagent_todo_agents += 1
+                subagent_todo_calls += child_todo_calls
             subagent_calls += int(child.get("iterations_used") or 0)
             child_tokens = child.get("tokens") or {}
             c_input = int(child_tokens.get("input") or 0)
@@ -323,6 +331,17 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
         "subagent_cache_by_role": subagent_cache_by_role,
         "model_calls": {"main": main_calls, "subagents": subagent_calls},
         "model_calls_basis": "iteration-budget iterations used per agent (model-call proxy)",
+        "subagent_todo_usage": {
+            "total_subagents": subagent_total,
+            "subagents_using_todo": subagent_todo_agents,
+            "todo_adoption_rate": (
+                _round(subagent_todo_agents / subagent_total) if subagent_total else 0
+            ),
+            "total_todo_calls": subagent_todo_calls,
+            "avg_todo_calls_per_agent": (
+                round(subagent_todo_calls / subagent_total, 2) if subagent_total else 0
+            ),
+        },
         "tasks_with_cost": sum(
             1 for result in results if (result.get("runtime_trace") or {}).get("main_agent")
         ),

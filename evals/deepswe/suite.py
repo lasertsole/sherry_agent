@@ -842,12 +842,20 @@ async def _run(
             last_payload = payload or last_payload
             results.append(result)
             abort.observe(result)
+            trace_children = (result.get("runtime_trace") or {}).get("subagents") or []
+            todo_info = ""
+            if trace_children:
+                todo_agents = sum(
+                    1 for child in trace_children if (child.get("tool_frequency") or {}).get("todo")
+                )
+                todo_info = f" subagent_todo={todo_agents}/{len(trace_children)}"
             print(
                 f"[evals] {task.task_id}: resolved={result['resolved']} "
                 f"reward={result['reward']} duration={result['duration_s']}s "
                 f"tool_calls={result['tool_calls']} tokens={result['tokens']} "
                 f"todolist={result['todolist_calls']} taskflow={result['taskflow_calls']} "
-                f"orchestration={_compliance_label(result['orchestration_compliant'])} "
+                f"orchestration={_compliance_label(result['orchestration_compliant'])}"
+                f"{todo_info} "
                 f"{cache_health.summary_line(result.get('cache_health') or {})} "
                 f"{exploration.summary_line(result.get('exploration') or {})} "
                 f"{tool_batching.summary_line(result.get('tool_batching') or {})} "

@@ -177,15 +177,18 @@ def _result_with_trace(
     resolved: bool = False,
     child_roles: list[str | None] | None = None,
     child_token_list: list[dict[str, int]] | None = None,
+    child_tool_frequencies: list[dict[str, int]] | None = None,
 ) -> dict[str, Any]:
     roles = child_roles or [None] * len(child_costs)
     token_list = child_token_list or [child_tokens or {}] * len(child_costs)
+    freq_list = child_tool_frequencies or [{} for _ in child_costs]
     subagents = []
     for idx, cost in enumerate(child_costs):
         child: dict[str, Any] = {
             "estimated_cost_usd": cost,
             "iterations_used": child_iterations,
             "tokens": token_list[idx],
+            "tool_frequency": freq_list[idx],
         }
         if roles[idx] is not None:
             child["functional_role"] = roles[idx]
@@ -254,7 +257,50 @@ def test_cost_summary_is_fail_open_on_empty_traces():
     assert summary["subagent_cache_hit"] is None
     assert summary["subagent_cache_by_role"] == {}
     assert summary["model_calls"] == {"main": 0, "subagents": 0}
+    assert summary["subagent_todo_usage"] == {
+        "total_subagents": 0,
+        "subagents_using_todo": 0,
+        "todo_adoption_rate": 0,
+        "total_todo_calls": 0,
+        "avg_todo_calls_per_agent": 0,
+    }
     assert summary["tasks_with_cost"] == 0
+
+
+def test_cost_summary_aggregates_subagent_todo_usage(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(
+        "config.features.infra_side.model_pricing.resolve_model_pricing",
+        lambda model: {"input": 1.0, "output": 2.0, "cache_read": 0.1},
+    )
+    results = [
+        _result_with_trace(
+            "t1",
+            main_cost=0.1,
+            child_costs=[0.2, 0.3],
+            main_tokens={},
+            child_tool_frequencies=[
+                {"todo": 4, "read_file": 3},
+                {"todo": 2, "terminal": 5},
+            ],
+        ),
+        _result_with_trace(
+            "t2",
+            main_cost=0.05,
+            child_costs=[0.1],
+            main_tokens={},
+            child_tool_frequencies=[{"read_file": 9}],
+        ),
+    ]
+
+    usage = rt.cost_summary(results, model="fake-model")["subagent_todo_usage"]
+
+    assert usage == {
+        "total_subagents": 3,
+        "subagents_using_todo": 2,
+        "todo_adoption_rate": 0.6667,
+        "total_todo_calls": 6,
+        "avg_todo_calls_per_agent": 2.0,
+    }
 
 
 def test_cost_summary_breaks_down_subagent_cache_by_role():

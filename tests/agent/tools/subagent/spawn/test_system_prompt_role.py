@@ -47,7 +47,9 @@ class TestTaskTrackingGuidance:
             SubagentSessionRole.LEAF, "Do X", functional_role=role
         )
         assert "## Task Tracking" in prompt
-        assert "use the `todo` tool to create a checklist" in prompt
+        assert "ALWAYS use the `todo` tool to create a checklist" in prompt
+        assert "not optional for multi-step tasks" in prompt
+        assert "In EXPLORE mode, use todos" in prompt
 
     def test_guidance_sits_in_the_static_prefix(self):
         prompt = build_subagent_system_prompt(SubagentSessionRole.LEAF, "Do X")

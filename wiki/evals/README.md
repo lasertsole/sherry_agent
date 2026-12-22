@@ -39,7 +39,10 @@ tracking code. `runtime_trace.py` adds a per-agent breakdown: the DeepSWE local
 worker collects each agent's token input/output, cache reads/writes, iterations,
 cost, tool frequency, compressions, interceptions and guardrail decisions into
 `report.json["runtime_trace"]` (main agent, every descendant subagent, and an
-aggregate). Every read is fail-open. Every suite is dataset-optional by contract:
+aggregate). `cost_summary.subagent_todo_usage` aggregates per-child `todo` tool
+calls (`total_subagents`, `subagents_using_todo`, `todo_adoption_rate`,
+`total_todo_calls`, `avg_todo_calls_per_agent`), and the DeepSWE per-task console
+line shows `subagent_todo=used/total`. Every read is fail-open. Every suite is dataset-optional by contract:
 a missing dataset, container runtime or key SKIPS loudly (exit 3), never a silent pass.
 | Coding capability | Self-designed coding tasks and the shipped prompt arms | `evals/coding_capability/` |
 | External benches | Bridged coding benchmarks and harness adapters | `evals/` |
