@@ -228,6 +228,20 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     )
     sections.append(output_format)
 
+    # Section 3.5: File Editing — terminal edits bypass revision tracking,
+    # evidence collection, read-before-write licenses and writable-dir checks.
+    sections.append(
+        "## File Editing\n"
+        "ALWAYS use patch_file or write_file to modify files. NEVER use terminal commands "
+        "(sed -i, echo >, cat >, tee, printf >, dd of=, cp, mv, perl -i, python -c open()) "
+        "to edit file contents. Terminal file edits bypass revision tracking, evidence "
+        "collection, and scope checks.\n\n"
+        "- Replace text: patch_file with exact old text\n"
+        "- Create file: write_file\n"
+        "- Append: read_file -> write_file with full content\n"
+        "- Terminal is for running commands (tests, git, build), NOT for editing files."
+    )
+
     # Section 4: What You DON'T Do
     dont_do = (
         "## What You DON'T Do\n"

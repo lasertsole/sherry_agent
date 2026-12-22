@@ -140,7 +140,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── ToolCallNormalize()      — ツール呼び出し正規化
   │           ├── HeartbeatStaleness()     — ハートビート監視
   │           ├── InvalidToolCallRepairMiddleware() — 最内層 JSON 呼び出し修復
-  │           └── SubagentGrepNudge()      — terminal grep → rg ナッジ（code-intel 対応）
+  │           └── TerminalGate()      — terminal grep → rg + ファイル書き込み → patch_file/write_file（code-intel 対応）
   │           ...その後 RepetitionGuardWrapper(phantom_stream_guard=True) で包む
   │
   ├── 2. 実行

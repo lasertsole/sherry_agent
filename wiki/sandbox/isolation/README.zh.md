@@ -93,7 +93,7 @@ bwrap
 - **可疑构造**：主链 `PROMPT_USER`（SMART 不可自动批准），非主链 `FORBIDDEN`；YOLO / 继承 `sandbox_operator` 除 hardline 外放行。可选用户级 JSON 规则（`SRC_DIR/data/command_rules.json`、`SHERRY_COMMAND_RULES_PATH`）可收紧或消除主链普通 prompt，但不可放开 hardline/critical/可疑；`bypass_sandbox` 恒为 False。
 - **保留旧 terminal 检查**：`_check_dangerous` / `_check_hitl_danger` 是引擎的兼容包装（git 破坏性命令仍抛 `_HITL_DANGER_MESSAGE`；hardline/递归 rm 等抛 `Blocked: unsafe command.`）；`DANGEROUS_COMMAND_REGEX` 继续导出供测试/patch 兼容。
 
-**Project-rg 注入与 grep 门禁。** 在显式项目绑定会话中（`project_dir_source(session_id) == "session"`），`_inject_project_rg()` 把每会话 shim 目录 `SESSIONS_DIR/<sid>/bin` 前置到 `PATH`，以 `rg` 暴露解析到的 ripgrep 二进制。grep 门禁位于中间件层（`SubagentGrepNudge`，主链与子链都启用）：当 `resolve_rg()` 找到二进制时，任何调用 `grep` / `egrep` / `fgrep` 的 terminal 命令（含复合命令、管道、子 shell、`xargs`、`find -exec`、shell `-c`）都会在执行前被拒绝并返回 rg 指引错误。`rg` 与 `git grep` 永不拦截；ripgrep 不可用或 terminal 结果报告 rg 缺失时，门禁降级为放行，grep 仍可作回退。
+**Project-rg 注入与 grep 门禁。** 在显式项目绑定会话中（`project_dir_source(session_id) == "session"`），`_inject_project_rg()` 把每会话 shim 目录 `SESSIONS_DIR/<sid>/bin` 前置到 `PATH`，以 `rg` 暴露解析到的 ripgrep 二进制。grep 门禁位于中间件层（`TerminalGate`，主链与子链都启用）：当 `resolve_rg()` 找到二进制时，任何调用 `grep` / `egrep` / `fgrep` 的 terminal 命令（含复合命令、管道、子 shell、`xargs`、`find -exec`、shell `-c`）都会在执行前被拒绝并返回 rg 指引错误。`rg` 与 `git grep` 永不拦截；ripgrep 不可用或 terminal 结果报告 rg 缺失时，门禁降级为放行，grep 仍可作回退。
 
 **敏感文件门禁（`_SENSITIVE_FILE_PATTERNS`，仅 terminal）。** `_run` 与 `_arun` 中 `_check_sensitive_file_access(cmd_str)` 在 `_check_command_policy` **之后**、spawn **之前**运行：六条编译正则任一命中 joined 命令串就抛 `ToolException("Blocked: sensitive file access. …")`（`_SENSITIVE_FILE_MESSAGE`），绝不创建子进程，并引导模型改用 `read_file`（其外部路径走人工审批）：
 

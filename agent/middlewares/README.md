@@ -127,14 +127,15 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
-    SubagentGrepNudge(include_code_intel=False),
+    TerminalGate(include_code_intel=False),
 ]
-# ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
-# EXECUTION_ADVISOR["enabled"] is on. The grep gate is LAST and blocks any
+# ExecutionAdvisorGate is appended BEFORE TerminalGate when
+# EXECUTION_ADVISOR["enabled"] is on. The terminal gate is LAST and blocks any
 # terminal grep invocation while ripgrep is usable (compound commands,
 # pipelines, subshells, xargs and find -exec included); when ripgrep is
 # unavailable (or a terminal result reports rg missing) it degrades to
-# pass-through.
+# pass-through. It also blocks terminal file-write commands (sed -i, >, >>,
+# tee, cp/mv, rm, ...) and tells the agent to use patch_file/write_file.
 ```
 
 ### Worker / Subagent Pipeline (`agent/tools/subagent/spawn/core.py`)
@@ -162,7 +163,7 @@ middleware = [
     ToolCallNormalize(),
     HeartbeatStaleness(),
     InvalidToolCallRepairMiddleware(),
-    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
+    TerminalGate(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # the child graph is wrapped the same way:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)

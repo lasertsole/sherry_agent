@@ -141,7 +141,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── ToolCallNormalize()      — 도구 호출 정규화
   │           ├── HeartbeatStaleness()     — 하트비트 감시
   │           ├── InvalidToolCallRepairMiddleware() — 최내곽 JSON 호출 수리
-  │           └── SubagentGrepNudge()      — terminal grep → rg 넛지 (code-intel 인식)
+  │           └── TerminalGate()      — terminal grep → rg + 파일 쓰기 → patch_file/write_file (code-intel 인식)
   │           ...이후 RepetitionGuardWrapper(phantom_stream_guard=True)로 감쌈
   │
   ├── 2. 실행

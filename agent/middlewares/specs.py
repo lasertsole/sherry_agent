@@ -62,7 +62,7 @@ from .safety_filter import InputSafetyFilter, LLMModerationMiddleware, OutputSaf
 from .subagent_completion_drain import SubagentCompletionDrainMiddleware
 from .subagent_tool_role_gate import SubagentToolRoleGate
 from .structured_output_inject import StructuredOutputInjectMiddleware
-from .subagent_grep_nudge import SubagentGrepNudge
+from .terminal_gate import TerminalGate
 from .summarization import Summarization
 from .summarization.thresholds import resolve_compression_threshold
 from .system_prompt import system_prompt_injection
@@ -602,24 +602,25 @@ PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
 # Subagent advisory and the conditionally appended main-agent gate: the grep
 # nudge (BOTH chains), the task-intent router and the execution advisor.
 SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
-    # Grep gate (BOTH chains): while ripgrep is usable, a terminal call that
+    # Terminal gate (BOTH chains): while ripgrep is usable, a terminal call that
     # invokes grep (including inside a longer compound command or pipe) is
-    # refused with an rg hint; when ripgrep cannot be resolved it degrades to
-    # pass-through. Children and main get the same block contract (the
-    # include_code_intel switch is retained for constructor compatibility).
+    # refused with an rg hint; terminal file-write commands (sed -i, >, tee,
+    # cp/mv, rm, ...) are refused with patch_file/write_file guidance. When
+    # ripgrep cannot be resolved the grep gate degrades to pass-through; file
+    # writes stay blocked. Children and main get the same block contract.
     # Position 14 is the child chain's innermost slot and 32 the main chain's;
     # this class implements only wrap_tool_call, so
     # InvalidToolCallRepairMiddleware remains the innermost wrap_model_call layer.
     MiddlewareSpec(
-        name="SubagentGrepNudge",
-        cls=SubagentGrepNudge,
+        name="TerminalGate",
+        cls=TerminalGate,
         main=ProfileBinding(
             32,
-            lambda _ctx: SubagentGrepNudge(include_code_intel=False),
+            lambda _ctx: TerminalGate(include_code_intel=False),
         ),
         child=ProfileBinding(
             16,
-            lambda ctx: SubagentGrepNudge(code_intel_available=ctx.code_intel_available),
+            lambda ctx: TerminalGate(code_intel_available=ctx.code_intel_available),
         ),
     ),
     # Main-agent-only soft delegation pressure, appended when its feature flag

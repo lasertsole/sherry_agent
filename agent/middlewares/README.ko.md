@@ -127,14 +127,15 @@ middleware = [
         )[0])],
     ),
     InvalidToolCallRepairMiddleware(),
-    SubagentGrepNudge(include_code_intel=False),
+    TerminalGate(include_code_intel=False),
 ]
-# ExecutionAdvisorGate is appended BEFORE SubagentGrepNudge when
-# EXECUTION_ADVISOR["enabled"] is on. The grep gate is LAST and blocks any
+# ExecutionAdvisorGate is appended BEFORE TerminalGate when
+# EXECUTION_ADVISOR["enabled"] is on. The terminal gate is LAST and blocks any
 # terminal grep invocation while ripgrep is usable (compound commands,
 # pipelines, subshells, xargs and find -exec included); when ripgrep is
 # unavailable (or a terminal result reports rg missing) it degrades to
-# pass-through.
+# pass-through. It also blocks terminal file-write commands (sed -i, >, >>,
+# tee, cp/mv, rm, ...) and tells the agent to use patch_file/write_file.
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 컴파일된 그래프는 apply_graph_wrappers()가 래핑합니다 (안쪽 → 바깥쪽):
 # RepetitionGuardWrapper, 그다음 ContextLimitGuardWrapper.
@@ -171,7 +172,7 @@ middleware = [
     # 실패하면 예전에는 나레이션으로 이 호출이 끝났음). ainvoke이므로
     # 재전송은 callbacks를 제거하지 않습니다.
     InvalidToolCallRepairMiddleware(),
-    SubagentGrepNudge(include_code_intel=functional_role in CODE_INTEL_ROLES),
+    TerminalGate(include_code_intel=functional_role in CODE_INTEL_ROLES),
 ]
 # 자식 그래프도 같은 방식으로 래핑:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)

@@ -137,7 +137,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         """Code-intel hint for subagent workers; empty string when unavailable (in-memory cache, never persisted)."""
         if self._code_intel_ready is None:
             try:
-                from agent.middlewares.subagent_grep_nudge.availability import (
+                from agent.middlewares.terminal_gate.availability import (
                     code_intel_ready,
                 )
 

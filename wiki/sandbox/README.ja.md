@@ -211,7 +211,7 @@ SHERRY_WIN_SANDBOX_APPCONTAINER=1       # 0 = 制限付きトークン + Job Obj
 | `tests/agent/tools/pub_base/test_sandbox_win.py` | 設定の解析 / クランプ / フォールバック、launcher ペイロードの忠実性(引用符、`%`、改行)、launcher ソースの各層存在ガード、プローブキャッシュ。さらに Windows 上で stdout/stderr/終了コード/cwd/環境変数の伝播、プロセス上限、メモリ上限、kill-on-close、AppContainer の書き込み/読み取り封じ込め、ネットワークスイッチ、AppContainer 無効時のフォールバックを実測 |
 | `tests/agent/tools/pub_base/test_terminal_tool.py` / `test_python_repl_tool.py` | ツール層ガード(危険コマンド / 機密ファイル正規表現)、query-only スキーマ、起動形態、制限ビルトインの障壁、起動前の内省拒否 |
 | `tests/security/command_interception/` + `test_sandbox_readonly_network.py` | 統一コマンドインターセプト（パーサー/ヒューリスティック/ポリシー/ルール/監査）とサンドボックス読み取り専用サブパス/ネットワークポリシーマトリクス |
-| `tests/agent/tools/test_terminal_rg_injection.py` | プロジェクト級 rg の PATH shim (`SESSIONS_DIR/<sid>/bin/rg`)。grep ゲートは `tests/agent/middlewares/test_subagent_grep_nudge.py` でカバーします |
+| `tests/agent/tools/test_terminal_rg_injection.py` | プロジェクト級 rg の PATH shim (`SESSIONS_DIR/<sid>/bin/rg`)。grep ゲートは `tests/agent/middlewares/test_terminal_gate.py` でカバーします |
 | `tests/agent/tools/pub_base/test_safe_exec.py` | AST ガード: 通常コードは通過、dunder 属性 / リテラル `str.format` の dunder フィールド / `__builtins__` / 構文エラーは行番号付きで拒否 |
 | `tests/agent/tools/pub_base/test_path_utils.py` | 外部パスフロー、3つの構造ゲート、シンボリックリンクループ処理、仮想パス描画 |
 | `tests/agent/tools/file_tools/test_path_hardening.py` / `test_virtual_paths.py` / `test_search_containment.py` / `test_search_bounds.py` | `O_NOFOLLOW` によるシンボリックリンク / TOCTOU 拒否、仮想パス、検索結果コンテインメント、スキャン境界 |

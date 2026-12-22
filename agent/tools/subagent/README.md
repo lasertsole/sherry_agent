@@ -150,7 +150,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── ToolCallNormalize()      — tool call normalization
   │           ├── HeartbeatStaleness()     — heartbeat monitoring
   │           ├── InvalidToolCallRepairMiddleware() — innermost JSON-call repair
-  │           └── SubagentGrepNudge()      — terminal grep → rg nudge (code-intel aware)
+  │           └── TerminalGate()      — terminal grep → rg + file writes → patch_file/write_file (code-intel aware)
   │           ... then wrapped in RepetitionGuardWrapper(phantom_stream_guard=True)
   │
   ├── 2. Execution

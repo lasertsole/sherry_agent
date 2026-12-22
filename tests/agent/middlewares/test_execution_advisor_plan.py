@@ -286,7 +286,7 @@ async def test_an_accepted_spawn_still_resets_every_plan_flag(gate):
 
 async def _code_intel_messages(gate, monkeypatch, *, ready: bool) -> tuple[str, str]:
     """Drive the gate to its 7-read warn and 12-read escalation."""
-    from agent.middlewares.subagent_grep_nudge import availability
+    from agent.middlewares.terminal_gate import availability
 
     monkeypatch.setattr(availability, "code_intel_ready", lambda: ready)
     monkeypatch.setattr(gate_core, "code_intel_ready", lambda: ready, raising=False)

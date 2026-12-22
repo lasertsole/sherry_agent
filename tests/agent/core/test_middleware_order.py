@@ -53,13 +53,13 @@ EXPECTED_ORDER = [
     "InvalidToolCallRepairMiddleware",
     "TaskIntentRouterMiddleware",
     "ExecutionAdvisorGate",
-    "SubagentGrepNudge",
+    "TerminalGate",
 ]
 
 #: Child-chain order (``_build_child_middlewares``). Leaner by design — no
 #: HITL / persistence / task layer; ``StructuredOutputInjectMiddleware`` is
 #: binding 0, ``SubagentToolRoleGate``/``PathGuard`` are the child-only gates,
-#: and ``SubagentGrepNudge`` is LAST.
+#: and ``TerminalGate`` is LAST.
 SUBAGENT_EXPECTED_ORDER = [
     "StructuredOutputInjectMiddleware",
     "LLMRetryMiddleware",
@@ -77,7 +77,7 @@ SUBAGENT_EXPECTED_ORDER = [
     "ToolCallNormalize",
     "HeartbeatStaleness",
     "InvalidToolCallRepairMiddleware",
-    "SubagentGrepNudge",
+    "TerminalGate",
 ]
 
 
@@ -107,7 +107,7 @@ def test_execution_advisor_gate_is_conditionally_appended(
     assert names == [name for name in EXPECTED_ORDER if name != "ExecutionAdvisorGate"]
     assert "ExecutionAdvisorGate" not in names
     # The grep nudge is unconditional and stays LAST in the assembled chain.
-    assert names[-1] == "SubagentGrepNudge"
+    assert names[-1] == "TerminalGate"
 
 
 class _Checkpointer:

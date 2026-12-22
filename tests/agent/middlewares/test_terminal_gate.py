@@ -21,13 +21,13 @@ from langchain_core.messages import ToolMessage
 from langgraph.prebuilt.tool_node import ToolCallRequest
 
 import agent.core as agent_core
-from agent.middlewares.subagent_grep_nudge import core as nudge_core
-from agent.middlewares.subagent_grep_nudge.core import SubagentGrepNudge
+from agent.middlewares.terminal_gate import core as gate_core
+from agent.middlewares.terminal_gate.core import TerminalGate
 from agent.tools.pub_base.grep_detect import grep_search_segments
 from agent.tools.pub_base import rg_resolver
 from agent.tools.subagent.spawn.core import _build_child_middlewares
 from agent.tools.subagent.types.functional_role import FunctionalRole
-from config.features.agent_side.subagent_grep_nudge import SUBAGENT_GREP_NUDGE
+from config.features.agent_side.terminal_gate import TERMINAL_GATE
 from runtime import state_register_mem
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
@@ -138,7 +138,7 @@ def test_detects_two_grep_segments() -> None:
 
 
 def test_list_commands_joined() -> None:
-    text = SubagentGrepNudge._commands_text({"commands": ["cd x", "grep -rn y ."]})
+    text = TerminalGate._commands_text({"commands": ["cd x", "grep -rn y ."]})
     assert grep_search_segments(text) == ["grep -rn y ."]
 
 
@@ -148,12 +148,12 @@ def test_list_commands_joined() -> None:
 def test_blocks_grep_before_execution(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
     events: list[tuple[str, str, dict[str, Any]]] = []
     monkeypatch.setattr(
-        nudge_core,
+        gate_core,
         "record_trajectory_event",
         lambda session_id, kind, payload: events.append((session_id, kind, payload)),
     )
     calls: list[Any] = []
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
 
     out = nudge.wrap_tool_call(
         _request("terminal", session_id=sid), _handler(_message("should not run"), calls)
@@ -174,7 +174,7 @@ def test_blocks_grep_before_execution(sid: str, monkeypatch: pytest.MonkeyPatch)
 
 def test_blocks_grep_inside_long_compound_command(sid: str) -> None:
     calls: list[Any] = []
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
     command = "cd /app && git status --short && grep -rn target src/ | head -30"
 
     out = nudge.wrap_tool_call(
@@ -190,7 +190,7 @@ def test_blocks_grep_inside_long_compound_command(sid: str) -> None:
 
 def test_blocks_piped_grep(sid: str) -> None:
     calls: list[Any] = []
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
 
     out = nudge.wrap_tool_call(
         _request("terminal", commands="pytest -q | grep FAILED", session_id=sid),
@@ -204,9 +204,9 @@ def test_blocks_piped_grep(sid: str) -> None:
 
 def test_blocks_grep_on_both_main_and_child_profiles(sid: str) -> None:
     for nudge in (
-        SubagentGrepNudge(include_code_intel=False),
-        SubagentGrepNudge(code_intel_available=True),
-        SubagentGrepNudge(code_intel_available=False),
+        TerminalGate(include_code_intel=False),
+        TerminalGate(code_intel_available=True),
+        TerminalGate(code_intel_available=False),
     ):
         calls: list[Any] = []
         out = nudge.wrap_tool_call(
@@ -219,7 +219,7 @@ def test_blocks_grep_on_both_main_and_child_profiles(sid: str) -> None:
 def test_rg_call_passes_through_unchanged(sid: str) -> None:
     calls: list[Any] = []
     original = _message("rg hits")
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
 
     out = nudge.wrap_tool_call(
         _request("terminal", commands="rg -n foo src/", session_id=sid),
@@ -235,7 +235,7 @@ def test_degrades_to_grep_when_ripgrep_missing(sid: str, monkeypatch: pytest.Mon
     monkeypatch.setattr(rg_resolver, "resolve_rg", lambda: None)
     calls: list[Any] = []
     original = _message("grep hits")
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
 
     out = nudge.wrap_tool_call(_request("terminal", session_id=sid), _handler(original, calls))
 
@@ -246,11 +246,11 @@ def test_degrades_to_grep_when_ripgrep_missing(sid: str, monkeypatch: pytest.Mon
 
 
 def test_disabled_passes_grep(sid: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(SUBAGENT_GREP_NUDGE, "enabled", False)
+    monkeypatch.setitem(TERMINAL_GATE, "enabled", False)
     calls: list[Any] = []
     original = _message("grep hits")
 
-    out = SubagentGrepNudge().wrap_tool_call(
+    out = TerminalGate().wrap_tool_call(
         _request("terminal", session_id=sid), _handler(original, calls)
     )
 
@@ -259,7 +259,7 @@ def test_disabled_passes_grep(sid: str, monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_terminal_rg_missing_degrades_future_grep(sid: str) -> None:
-    nudge = SubagentGrepNudge()
+    nudge = TerminalGate()
     missing = _message("/bin/bash: line 8: rg: command not found")
 
     out = nudge.wrap_tool_call(
@@ -280,7 +280,7 @@ def test_non_terminal_tool_untouched(sid: str) -> None:
     calls: list[Any] = []
     original = _message('{"matches": []}', name="search_files")
 
-    out = SubagentGrepNudge().wrap_tool_call(
+    out = TerminalGate().wrap_tool_call(
         _request("search_files", args={"pattern": "grep foo"}, session_id=sid),
         _handler(original, calls),
     )
@@ -292,7 +292,7 @@ def test_non_terminal_tool_untouched(sid: str) -> None:
 def test_commands_list_form_blocked(sid: str) -> None:
     calls: list[Any] = []
 
-    out = SubagentGrepNudge().wrap_tool_call(
+    out = TerminalGate().wrap_tool_call(
         _request("terminal", commands=["cd x", "grep -rn y ."], session_id=sid),
         _handler(_message(), calls),
     )
@@ -309,9 +309,7 @@ def test_async_twin_blocks_grep(sid: str) -> None:
             calls.append(_request)
             return _message("ran")
 
-        return await SubagentGrepNudge().awrap_tool_call(
-            _request("terminal", session_id=sid), handler
-        )
+        return await TerminalGate().awrap_tool_call(_request("terminal", session_id=sid), handler)
 
     out = asyncio.run(go())
 
@@ -333,7 +331,7 @@ def _child_chain(role: FunctionalRole = FunctionalRole.EXECUTOR) -> list[Any]:
 def test_child_chain_includes_gate_last() -> None:
     names = [type(mw).__name__ for mw in _child_chain()]
 
-    assert names[-1] == "SubagentGrepNudge"
+    assert names[-1] == "TerminalGate"
     assert names[-2] == "InvalidToolCallRepairMiddleware"
     assert "ExecutionAdvisorGate" not in names
 
@@ -348,16 +346,14 @@ def test_main_chain_includes_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
     names = [type(mw).__name__ for mw in chain]
-    assert names[-1] == "SubagentGrepNudge"
+    assert names[-1] == "TerminalGate"
     nudge = chain[-1]
-    assert isinstance(nudge, SubagentGrepNudge)
+    assert isinstance(nudge, TerminalGate)
     assert nudge._include_code_intel is False
 
 
 def test_role_flag_passed() -> None:
-    researcher = [
-        mw for mw in _child_chain(FunctionalRole.EXPLORE) if isinstance(mw, SubagentGrepNudge)
-    ]
+    researcher = [mw for mw in _child_chain(FunctionalRole.EXPLORE) if isinstance(mw, TerminalGate)]
 
     assert len(researcher) == 1 and researcher[0]._role_ok is True
     assert researcher[0]._include_code_intel is True

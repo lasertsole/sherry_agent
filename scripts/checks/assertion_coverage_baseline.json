@@ -369,8 +369,8 @@
       "tests": 13
     },
     "tests/agent/middlewares/test_compression_mode_filter.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/middlewares/test_compression_reminder_snapshot.py": {
       "asserting": 10,
@@ -612,10 +612,6 @@
       "asserting": 4,
       "tests": 4
     },
-    "tests/agent/middlewares/test_subagent_grep_nudge.py": {
-      "asserting": 18,
-      "tests": 18
-    },
     "tests/agent/middlewares/test_subagent_task_anchor.py": {
       "asserting": 4,
       "tests": 4
@@ -653,8 +649,8 @@
       "tests": 17
     },
     "tests/agent/middlewares/test_summary_message_filtering.py": {
-      "asserting": 13,
-      "tests": 13
+      "asserting": 14,
+      "tests": 14
     },
     "tests/agent/middlewares/test_summary_prefix_semantics.py": {
       "asserting": 15,
@@ -679,6 +675,14 @@
     "tests/agent/middlewares/test_taskflow_stall_reminder.py": {
       "asserting": 7,
       "tests": 7
+    },
+    "tests/agent/middlewares/test_terminal_gate.py": {
+      "asserting": 18,
+      "tests": 18
+    },
+    "tests/agent/middlewares/test_terminal_gate_file_write.py": {
+      "asserting": 8,
+      "tests": 8
     },
     "tests/agent/middlewares/test_thinking_control.py": {
       "asserting": 42,
@@ -1549,8 +1553,8 @@
       "tests": 4
     },
     "tests/agent/tools/subagent/test_goal_loop.py": {
-      "asserting": 20,
-      "tests": 20
+      "asserting": 23,
+      "tests": 23
     },
     "tests/agent/tools/subagent/test_handoff.py": {
       "asserting": 11,
@@ -2877,8 +2881,8 @@
       "tests": 5
     },
     "tests/evals/test_deepswe.py": {
-      "asserting": 10,
-      "tests": 10
+      "asserting": 11,
+      "tests": 11
     },
     "tests/evals/test_deepswe_cache_health.py": {
       "asserting": 15,
@@ -3013,8 +3017,8 @@
       "tests": 7
     },
     "tests/evals/test_runtime_trace.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 9,
+      "tests": 9
     },
     "tests/evals/test_saas_workspace_suite.py": {
       "asserting": 8,

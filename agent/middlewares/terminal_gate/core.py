@@ -1,19 +1,22 @@
-"""Grep gate: refuse shell grep while ripgrep is available (BOTH chains).
+"""Terminal gate: refuse shell grep and terminal file writes (BOTH chains).
 
 When ripgrep resolves and is usable, any terminal call that invokes
 grep/egrep/fgrep - including inside a longer compound command, a pipeline, a
 subshell, ``xargs grep`` or ``find -exec grep`` - is refused BEFORE execution
 and the returned error tells the agent to use ``rg`` instead. When ripgrep is
-unavailable, the gate degrades to pass-through so grep still works. If a
+unavailable, the grep gate degrades to pass-through so grep still works. If a
 terminal run reports that ``rg`` is missing, the gate goes quiet for this
 middleware instance so later grep calls degrade instead of deadlocking.
 
-The class name ``SubagentGrepNudge`` is kept for middleware-order/config
-compatibility even though the behaviour is now a block, not an advisory hint.
+The same middleware also blocks terminal commands that edit/delete files
+(``sed -i``, ``>``/``>>``, ``tee``, ``cp``/``mv``, ``rm``, ...) and directs the
+agent to ``patch_file`` / ``write_file`` so edits go through revision tracking,
+evidence collection, read-before-write licenses and writable-directory checks.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any, override
 
@@ -24,31 +27,60 @@ from langgraph.types import Command
 from loguru import logger
 
 from agent.trajectory_events import record_trajectory_event
-from config.features.agent_side.subagent_grep_nudge import SUBAGENT_GREP_NUDGE
-
 from agent.tools.pub_base.grep_detect import grep_search_segments
+from config.features.agent_side.terminal_gate import TERMINAL_GATE
+
+_FILE_WRITE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"\bsed\b[^;&|\n]*?(?:\s|^)-{1,2}(?:[a-zA-Z]*i|in-place)\b"),
+        "sed -i (in-place edit)",
+    ),
+    (re.compile(r"\bperl\b[^;&|\n]*?\s-[^\s]*i\b"), "perl -i (in-place edit)"),
+    (re.compile(r">>\s*(?!/dev/null\b)[^&|>\s]"), "append redirection >>"),
+    (re.compile(r"(?<![\w-])>\s*(?!/dev/null\b)[^&|>\s]"), "output redirection >"),
+    (re.compile(r"\btee\s+[^|]"), "tee (write to file)"),
+    (re.compile(r"\bdd\b[^\n]*?\bof="), "dd of= (write to file)"),
+    (re.compile(r"\b(?:cp|mv)\s+"), "cp/mv (copy or move file)"),
+    (re.compile(r"\bcat\s*>"), "cat > (overwrite file)"),
+    (re.compile(r"\bprintf\s+.*>\s*[^&|]"), "printf > (write to file)"),
+    (re.compile(r"\becho\s+.*>\s*[^&|]"), "echo > (write to file)"),
+    (
+        re.compile(
+            r"\bpython3?\s+-c\b[^\n]*?(?:\bopen\s*\([^)]*['\"][wax]|\bwrite_text\s*\(|\bwrite_bytes\s*\()"
+        ),
+        "python -c open(...,'w') (write to file)",
+    ),
+    (re.compile(r"\bawk\b.*>\s*[^&|]"), "awk > (write to file)"),
+    (re.compile(r"\b(?:ed|ex)\b\s+/"), "ed/ex (line editor)"),
+    (re.compile(r"\binstall\b\s+-m\b"), "install -m (copy with permissions)"),
+    (re.compile(r"\btruncate\b\s+-s\b"), "truncate -s (shrink/extend file)"),
+    (re.compile(r"\bshred\b\s+-"), "shred (secure delete)"),
+    (re.compile(r"\brm\s+(?:-[^\s]+\s+)*[^\s-]"), "rm (delete file)"),
+]
 
 
-class SubagentGrepNudge(AgentMiddleware):
-    """Block shell grep while ripgrep is usable; degrade to grep when it is not.
+class TerminalGate(AgentMiddleware):
+    """Block shell grep (use rg) and terminal file writes (use patch_file/write_file).
 
-    Both the main chain (``include_code_intel=False``) and child chains
-    (``include_code_intel=True``) use the SAME block contract: a grep command is
-    refused with an error ToolMessage naming the ``rg`` invocation to use. The
+    Both the main chain (``include_code_intel=False``) and child chains use the
+    SAME contract: grep is refused while ripgrep is usable (degrading to
+    pass-through when rg is unavailable), and terminal file writes are refused
+    with guidance to use ``patch_file``/``write_file``. The
     ``include_code_intel``/``code_intel_available`` arguments are retained for
-    constructor compatibility; the gate no longer suggests code-intel tools.
+    constructor compatibility.
     """
 
     def __init__(
         self, *, code_intel_available: bool = True, include_code_intel: bool = True
     ) -> None:
         super().__init__()
-        self._enabled = bool(SUBAGENT_GREP_NUDGE["enabled"])
+        self._enabled = bool(TERMINAL_GATE["enabled"])
         self._include_code_intel = bool(include_code_intel)
         self._role_ok = bool(code_intel_available)
         #: In-memory only: None=unprobed; False=degraded to pass-through.
         self._ready: bool | None = None
         self._blocks = 0
+        self._write_blocks = 0
 
     def _is_ready(self) -> bool:
         if self._ready is None:
@@ -61,11 +93,17 @@ class SubagentGrepNudge(AgentMiddleware):
         return _rg_invocation() is not None
 
     @staticmethod
-    def _commands_text(args: dict[str, Any]) -> str:
-        commands = args.get("commands", "")
-        if isinstance(commands, list):
-            return " && ".join(str(c) for c in commands)
-        return str(commands)
+    def _commands_text(args: Any) -> str:
+        if isinstance(args, str):
+            return args
+        if not isinstance(args, dict):
+            return ""
+        value = args.get("commands")
+        if value is None:
+            value = args.get("command", "")
+        if isinstance(value, list):
+            return " && ".join(str(c) for c in value)
+        return str(value or "")
 
     def _blocked_response(
         self, request: ToolCallRequest, command_text: str, segments: list[str]
@@ -82,7 +120,7 @@ class SubagentGrepNudge(AgentMiddleware):
         call_id = str(request.tool_call.get("id", "") or "")
         session_id = str((request.state or {}).get("session_id") or "")
         logger.info(
-            "SubagentGrepNudge: blocked grep command ({} segment(s)) for session {}",
+            "TerminalGate: blocked grep command ({} segment(s)) for session {}",
             len(segments),
             session_id,
         )
@@ -105,26 +143,79 @@ class SubagentGrepNudge(AgentMiddleware):
             status="error",
         )
 
+    def _write_blocked_response(
+        self, request: ToolCallRequest, command_text: str, description: str
+    ) -> ToolMessage:
+        self._write_blocks += 1
+        call_id = str(request.tool_call.get("id", "") or "")
+        session_id = str((request.state or {}).get("session_id") or "")
+        logger.info(
+            "TerminalGate: blocked terminal file write ({}) for session {}",
+            description,
+            session_id,
+        )
+        record_trajectory_event(
+            session_id,
+            "interception",
+            {
+                "kind": "terminal_write_blocked",
+                "matched_pattern": description,
+                "command_snippet": command_text[:300],
+                "block_index": self._write_blocks,
+            },
+        )
+        content = (
+            f"Error: terminal file-write command blocked: {description}.\n"
+            "Use `patch_file` (modify existing files) or `write_file` (create new files).\n"
+            "Terminal file edits bypass revision tracking, evidence collection, and scope checks.\n\n"
+            "- Replace text: read_file -> patch_file\n"
+            "- Create file: write_file\n"
+            "- Append: read_file -> write_file with full content\n\n"
+            f"Command: {command_text[:300]}"
+        )
+        return ToolMessage(
+            content=content,
+            tool_call_id=call_id,
+            name="terminal",
+            status="error",
+        )
+
     def _degrade_if_rg_missing(self, response: Any) -> None:
         text = _first_text(response)
         if text and _rg_missing(text):
             self._ready = False
             logger.info(
-                "SubagentGrepNudge: rg is missing in the terminal environment; "
-                "degrading to pass-through for this session"
+                "TerminalGate: rg is missing in the terminal environment; "
+                "degrading grep gate to pass-through for this session"
             )
 
-    def _gate(self, request: ToolCallRequest) -> ToolMessage | None:
+    def _check_grep(self, request: ToolCallRequest, command_text: str) -> ToolMessage | None:
         if not self._enabled or not self._is_ready():
             return None
-        name = str(request.tool_call.get("name") or "")
-        if name != "terminal":
-            return None
-        command_text = self._commands_text(request.tool_call.get("args", {}) or {})
         segments = grep_search_segments(command_text)
         if not segments:
             return None
         return self._blocked_response(request, command_text, segments)
+
+    def _check_file_write(self, request: ToolCallRequest, command_text: str) -> ToolMessage | None:
+        for pattern, description in _FILE_WRITE_PATTERNS:
+            if pattern.search(command_text):
+                return self._write_blocked_response(request, command_text, description)
+        return None
+
+    def _gate(self, request: ToolCallRequest) -> ToolMessage | None:
+        name = str(request.tool_call.get("name") or "")
+        if name != "terminal":
+            return None
+        command_text = self._commands_text(request.tool_call.get("args", {}) or {})
+        if not command_text.strip():
+            return None
+        blocked = self._check_grep(request, command_text)
+        if blocked is not None:
+            return blocked
+        if bool(TERMINAL_GATE.get("terminal_write_gate_enabled", True)):
+            return self._check_file_write(request, command_text)
+        return None
 
     @override
     def wrap_tool_call(
@@ -211,4 +302,4 @@ def _rg_missing(text: str) -> bool:
     return any(marker in lowered for marker in _RG_MISSING_MARKERS)
 
 
-__all__ = ["SubagentGrepNudge"]
+__all__ = ["TerminalGate"]

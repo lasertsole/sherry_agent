@@ -43,9 +43,9 @@ from .execution_advisor import (
     ExecutionAdvisorConfig as ExecutionAdvisorConfig,
     EXECUTION_ADVISOR as EXECUTION_ADVISOR,
 )
-from .subagent_grep_nudge import (
-    SubagentGrepNudgeConfig as SubagentGrepNudgeConfig,
-    SUBAGENT_GREP_NUDGE as SUBAGENT_GREP_NUDGE,
+from .terminal_gate import (
+    TerminalGateConfig as TerminalGateConfig,
+    TERMINAL_GATE as TERMINAL_GATE,
 )
 from .high_risk_guard import (
     HighRiskGuardConfig as HighRiskGuardConfig,

@@ -687,7 +687,7 @@ async def _build_child_agent(
     ``MediaBudgetProjectionMiddleware``, ``ContextEvictionMiddleware``,
     ``OutputRepetitionGuard``, ``MaxTokensBoostMiddleware``,
     ``ToolCallNormalize``, ``HeartbeatStaleness``,
-    ``InvalidToolCallRepairMiddleware``, ``SubagentGrepNudge``.
+    ``InvalidToolCallRepairMiddleware``, ``TerminalGate``.
 
     The returned agent is additionally wrapped in
     :class:`RepetitionGuardWrapper` (``phantom_stream_guard=True``),
