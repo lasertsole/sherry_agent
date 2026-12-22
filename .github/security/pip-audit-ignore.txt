@@ -15,9 +15,16 @@
 # 2026-12-08/10 Trail of Bits advisories are unpatched upstream — affected
 # range runs through the latest release (3.13.0), so no fixed version exists
 # to upgrade to. Retire these three entries once orjson publishes a fix.
+#
+# pillow 13.0.0 (CVE-2026-137940): ImageMath INT32_MIN divide-by-zero crash on
+# crafted mode-I TIFF; the advisory names 13.1.0 as the fix, but 13.1.0 is not
+# yet published on PyPI (latest is 13.0.0). Retire this entry once 13.1.0 lands
+# and uv.lock is upgraded. transformers CVE-2026-145808 was cleared by upgrading
+# to 5.27.1 (>= 5.25.0), so no transformers entry is needed here.
 PYSEC-2026-3804  # accelerate — transitive (transformers stack), no fix in the 1.x line
 PYSEC-2026-2447  # diskcache — transitive via ragas, no fix published
 PYSEC-2026-3046  # ragas — transitive eval dep, no fix published
 PYSEC-2026-4403  # orjson.loads() hash collision — transitive, unpatched through 3.13.0
 PYSEC-2026-4405  # orjson.loads() released-memoryview UAF — transitive, unpatched through 3.13.0
 PYSEC-2026-4406  # orjson.dumps() heap overflow — transitive, unpatched through 3.13.0
+CVE-2026-137940  # pillow — ImageMath INT32_MIN SIGFPE, fix 13.1.0 not yet on PyPI
