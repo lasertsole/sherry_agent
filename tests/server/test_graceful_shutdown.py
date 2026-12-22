@@ -39,6 +39,14 @@ def _task(
     )
 
 
+@pytest.fixture(autouse=True)
+def _isolate_background_registry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never let a cleanup test tree-kill tasks leaked by earlier test modules."""
+    import agent.tools.terminal.bg_registry as bg_registry
+
+    monkeypatch.setattr(bg_registry.background_registry, "kill_all", lambda *, budget=0.5: 0)
+
+
 @pytest.fixture
 def kill_calls(
     monkeypatch: pytest.MonkeyPatch,
