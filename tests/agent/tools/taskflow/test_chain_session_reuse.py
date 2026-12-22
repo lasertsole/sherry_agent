@@ -36,7 +36,7 @@ async def _make_flow(tools: dict, steps: list[dict], flow_id: str = "flow-chain"
         session_id=SESSION, flow_id=flow_id, description="chain test"
     )
     out = await tool_coroutine(tools["taskflow_update_steps"])(
-        session_id=SESSION, flow_id=flow_id, steps=steps
+        session_id=SESSION, flow_id=flow_id, steps=steps, auto_dispatch=False
     )
     assert "Error:" not in out, out
 

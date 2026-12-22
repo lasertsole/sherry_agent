@@ -88,7 +88,7 @@ blocked ──(依赖满足)──▶ ready ──(派发)──▶ dispatched �
 | `taskflow(action="create")` | 在版本 1 创建 flow；可选设置 `deadline_hours` |
 | `taskflow(action="run_task")` | 注册一个步骤（可选 `validation_criteria` / `retry_policy`）并派发（或记录为 `blocked`） |
 | `taskflow(action="dispatch")` | 全有或全无地批量派发多个就绪步骤 |
-| `taskflow(action="update_steps")` | 全量替换 steps 列表（增/删/重排/改 task 或 depends_on；dispatched/done 安全规则；孤儿 child 警告） |
+| `taskflow(action="update_steps")` | 全量替换 steps 列表（增/删/重排/改 task 或 depends_on；dispatched/done 安全规则；孤儿 child 警告；ready 步骤自动派发，除非 `auto_dispatch=False`） |
 | `taskflow(action="wait_all")` | 整条 flow 有界等待，直到没有已派发步骤剩余（跟随自动派发波次并自动重试策略步骤） |
 | `taskflow(action="resume")` | 幂等地注入子结果、解锁后继步骤、聚合 token（感知失败重试 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 带上原因把 flow 置为 `waiting` |
@@ -126,7 +126,7 @@ async def taskflow_run_task(
 
 ### 更新——`taskflow(action="update_steps")` 全量替换
 
-`taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`（`taskflow_update_steps.py:191`）全量替换 flow 的 steps 列表（对 TaskFlow 而言类似 `todo`）：存储的 DAG 就是你传入的列表，因此可以增、删、重排步骤，或重写其 `task`/`depends_on`。安全规则：`step_id` 必须唯一；每个 `depends_on` 必须引用新列表内存在的 id（禁止自依赖）；`dispatched` 步骤保留其 `child_session_key`，不可降级为 `ready`/`blocked`；`done` 步骤不可修改 task/depends_on/status；新增步骤必须为 `ready`/`blocked`（派发仍走 `taskflow(action="dispatch")`）；终态 flow 拒绝该调用。删除仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:`（含 child key）——请先 kill 该 child，或用 `taskflow(action="wait_all")`/`taskflow(action="resume")` 让它落定。并发沿用同一乐观锁：`expected_revision` 不匹配时返回最新 revision，供重读后重试。
+`taskflow(action="update_steps", flow_id, steps, expected_revision=None, auto_dispatch=True, session_id="")`（`taskflow_update_steps.py:191`）全量替换 flow 的 steps 列表（对 TaskFlow 而言类似 `todo`）：存储的 DAG 就是你传入的列表，因此可以增、删、重排步骤，或重写其 `task`/`depends_on`。安全规则：`step_id` 必须唯一；每个 `depends_on` 必须引用新列表内存在的 id（禁止自依赖）；`dispatched` 步骤保留其 `child_session_key`，不可降级为 `ready`/`blocked`；`done` 步骤不可修改 task/depends_on/status；新增步骤必须为 `ready`/`blocked`，依赖已满足的 ready 步骤会在更新后自动派发，除非 `auto_dispatch=False`（用 `taskflow(action="dispatch")` 重试失败 spawn 或派发被显式保留的步骤）；终态 flow 拒绝该调用。删除仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:`（含 child key）——请先 kill 该 child，或用 `taskflow(action="wait_all")`/`taskflow(action="resume")` 让它落定。并发沿用同一乐观锁：`expected_revision` 不匹配时返回最新 revision，供重读后重试。
 
 ### 等待——`taskflow(action="wait_all")` 的整个 flow
 

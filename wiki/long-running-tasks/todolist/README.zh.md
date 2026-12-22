@@ -285,7 +285,7 @@ Phase 5: Mark progress → 编辑 checkbox - [ ] → - [x]，不询问是否继�
 1. `taskflow(action="create", flow_id, description, initial_state)` — 建流。
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — 登记：无依赖 → `dispatched`；依赖未满足 → `blocked` 不派发；未知依赖 → 报错不改状态。
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 注入结果：step 变 `done`，blocked 依赖解锁为 `ready`。`auto_dispatch=True`（默认）会立即派发整个 ready 集合；传 `auto_dispatch=False` 才只解锁。
-4. `taskflow(action="dispatch", flow_id, step_ids)` — 批量并行派发 ready 步骤。
+4. `taskflow(action="dispatch", flow_id, step_ids)` — ready 步骤的显式重试派发（正常 ready 会自动派发）。
 5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 等待整条 flow 完成或停止（会跟随自动派发波次）。
 6. `taskflow(action="finish", flow_id, summary)` — 收尾；`taskflow_inspect(action="summary")` 随时回读。
 
@@ -305,10 +305,10 @@ blocked (依赖未全部 done；run_task 只登记、不派发)
 | Checkbox 之间的依赖  | step 的 `depends_on`（step-id 列表）                              |
 | Wave / 波次          | 不显式建 wave；`ready` 状态等价于"当前波次"                       |
 | 节点状态             | `status ∈ {blocked, ready, dispatched, done}` 在 `state_json`     |
-| Frontier             | `ready` 状态 + `taskflow(action="dispatch")` 校验 `deps_satisfied`          |
+| Frontier             | `ready` 状态；plan/resume/replan/update_steps 后自动派发，手动 dispatch 会校验 `deps_satisfied` |
 | 依赖未满足时阻塞     | `taskflow(action="run_task", ..., depends_on=[...])` 记 `blocked`，不 spawn |
 | 完成一个节点解锁后继 | `taskflow(action="resume")` 标 `done` + `unlock_dependents`                 |
-| 并行派发             | `taskflow(action="dispatch", flow_id, step_ids)` 批量派发 ready 步骤        |
+| 并行派发             | plan/resume/replan/update_steps 自动派发 ready 波次（`taskflow(action="dispatch")` 仅作重试/显式关闭自动派发） |
 | 等待并行子会话       | `taskflow(action="wait_all", ...)` 整条 flow 有界等待                       |
 | 回读 DAG 状态        | `taskflow_inspect(action="summary", flow_id)` 渲染每步 status/depends_on + 计数     |
 
@@ -316,7 +316,7 @@ blocked (依赖未全部 done；run_task 只登记、不派发)
 
 | 拓扑                    | 条件                  | 策略                                        |
 | ----------------------- | --------------------- | ------------------------------------------- |
-| 独立通道 → 并行 workers | 分离文件，无共享契约  | 一次并行 spawn burst（`taskflow(action="dispatch")`） |
+| 独立通道 → 并行 workers | 分离文件，无共享契约  | 一次并行 spawn burst（自动派发的 ready 波次） |
 | 有序依赖通道 → 波次串行 | C 需要 A 和 B 先完成  | 等前置 step `done` 后执行（`depends_on` + `resume` 解锁） |
 | 重叠通道 → team         | 同模块/契约，并发更快 | 串行化或手动协调                            |
 

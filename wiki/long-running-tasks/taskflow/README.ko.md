@@ -570,6 +570,7 @@ async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
+    auto_dispatch: bool = True,
 
 ) -> str
 
@@ -577,7 +578,7 @@ async def taskflow(action="update_steps",
 
 
 
-플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
+플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 의존성이 충족된 ready 단계는 업데이트 후 자동 디스패치됩니다(`auto_dispatch=false` 제외; `taskflow(action="dispatch")`는 실패 spawn 재시도나 명시적으로 보류한 단계 dispatch에만 사용). 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
 
 
 

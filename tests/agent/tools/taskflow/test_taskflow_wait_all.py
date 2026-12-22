@@ -139,7 +139,7 @@ async def test_no_dispatched_steps_returns_immediately(
     # counts and names every dispatchable step (the 2026-12-06 Anon run spun on
     # the old one-liner while a 5-blocked flow had no visible way out).
     assert "step_statuses: blocked=1,ready=1,dispatched=0,done=1" in out
-    assert "dispatch ready step(s) ['step-2']" in out
+    assert "ready step(s) ['step-2'] remain (auto-dispatch failed/disabled)" in out
     assert "retry blocked step(s) ['step-3']" in out
 
 

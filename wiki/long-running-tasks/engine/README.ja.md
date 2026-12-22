@@ -88,7 +88,7 @@ blocked ──(依存満足)──▶ ready ──(ディスパッチ)──▶ 
 | `taskflow(action="create")` | リビジョン 1 で flow を作成；任意で `deadline_hours` を設定 |
 | `taskflow(action="run_task")` | ステップを登録（任意で `validation_criteria` / `retry_policy`）してディスパッチ（または `blocked` として記録） |
 | `taskflow(action="dispatch")` | 複数の準備完了ステップをオール・オア・ナッシングで一括ディスパッチ |
-| `taskflow(action="update_steps")` | steps リストを全置換（追加/削除/並べ替え/task・depends_on の書き換え；dispatched/done の安全規則；孤児 child 警告） |
+| `taskflow(action="update_steps")` | steps リストを全置換（追加/削除/並べ替え/task・depends_on の書き換え；dispatched/done の安全規則；孤児 child 警告；`auto_dispatch=False` を除き ready ステップを自動ディスパッチ） |
 | `taskflow(action="wait_all")` | flow 全体の有界待機で、ディスパッチ済みステップが残らなくなるまで待つ（自動ディスパッチ波とポリシー付きステップの自動再試行を追跡） |
 | `taskflow(action="resume")` | 子の結果を冪等に注入し、後続をアンロックし、トークンを集計（失敗認識の再試行 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 理由付きで flow を `waiting` に停める |
@@ -126,7 +126,7 @@ async def taskflow_run_task(
 
 ### 更新——`taskflow(action="update_steps")` の全置換
 
-`taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`（`taskflow_update_steps.py:191`）は flow の steps リストを全置換します（TaskFlow にとっての `todo`）：保存される DAG は渡したリストそのものになり、ステップの追加・削除・並べ替え・`task`/`depends_on` の書き換えができます。安全規則：`step_id` は一意で、各 `depends_on` は新しいリスト内に存在する id を参照する必要があります（自己依存は禁止）。`dispatched` ステップは `child_session_key` を保持し、`ready`/`blocked` へ降格できません。`done` ステップは task/depends_on/status を変更できません。新規ステップは `ready`/`blocked` のみ（ディスパッチは `taskflow(action="dispatch")` 経由）。終端 flow は呼び出しを拒否します。実行中の `dispatched` ステップを削除すると成功しますが、非ブロッキングの `Warning:`（child key 付き）を返します——先に child を kill するか、`taskflow(action="wait_all")`/`taskflow(action="resume")` で確定させてください。並行性は同じ楽観的ロックを用い、`expected_revision` の不一致は最新リビジョンとともに拒否され、再読込と再試行に使えます。
+`taskflow(action="update_steps", flow_id, steps, expected_revision=None, auto_dispatch=True, session_id="")`（`taskflow_update_steps.py:191`）は flow の steps リストを全置換します（TaskFlow にとっての `todo`）：保存される DAG は渡したリストそのものになり、ステップの追加・削除・並べ替え・`task`/`depends_on` の書き換えができます。安全規則：`step_id` は一意で、各 `depends_on` は新しいリスト内に存在する id を参照する必要があります（自己依存は禁止）。`dispatched` ステップは `child_session_key` を保持し、`ready`/`blocked` へ降格できません。`done` ステップは task/depends_on/status を変更できません。新規ステップは `ready`/`blocked` のみで、依存が満たされた ready ステップは更新後に自動ディスパッチされます（`auto_dispatch=False` を除く；失敗 spawn の再試行や明示的に保留したステップの dispatch には `taskflow(action="dispatch")` を使います）。終端 flow は呼び出しを拒否します。実行中の `dispatched` ステップを削除すると成功しますが、非ブロッキングの `Warning:`（child key 付き）を返します——先に child を kill するか、`taskflow(action="wait_all")`/`taskflow(action="resume")` で確定させてください。並行性は同じ楽観的ロックを用い、`expected_revision` の不一致は最新リビジョンとともに拒否され、再読込と再試行に使えます。
 
 ### 待機——`taskflow(action="wait_all")` の flow 全体
 

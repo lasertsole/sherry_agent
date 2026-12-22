@@ -570,6 +570,7 @@ async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
+    auto_dispatch: bool = True,
 
 ) -> str
 
@@ -577,7 +578,7 @@ async def taskflow(action="update_steps",
 
 
 
-フローのステップリストを完全置換します（TaskFlow における `todo` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
+フローのステップリストを完全置換します（TaskFlow における `todo` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。依存が満たされた ready ステップは更新後に自動ディスパッチされます（`auto_dispatch=false` を除く；`taskflow(action="dispatch")` は失敗 spawn の再試行や明示的に保留したステップの dispatch にのみ使用）。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
 
 
 

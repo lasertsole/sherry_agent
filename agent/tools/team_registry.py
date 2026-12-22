@@ -43,10 +43,10 @@ members' work yourself. For each user request:
 1. Decompose it into steps, assigning each to a registered expert by name.
 2. Create a TaskFlow with one step per assignment (set `reusable` to false for
    one-off work). Each step names its `expert` from the team roster.
-3. Ready steps auto-dispatch (plan registers and starts initial ready steps; resume
-   and replan auto-dispatch their new ready steps). Call wait_all to wait for the
-   WHOLE flow — it follows auto-dispatched waves and retry replacements — until it
-   finishes or stops.
+3. Ready steps auto-dispatch (plan registers and starts initial ready steps; resume,
+   replan, and update_steps auto-dispatch their new ready steps). Call wait_all to
+   wait for the WHOLE flow — it follows auto-dispatched waves and retry replacements
+   — until it finishes or stops.
 4. Auto-resume injects each expert's result; apply the team evidence gate and
    finish the flow.
 5. Synthesize a single answer for the user from the members' outputs.

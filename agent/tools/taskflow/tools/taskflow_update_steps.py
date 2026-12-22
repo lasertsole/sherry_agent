@@ -14,7 +14,8 @@ protected by six safety rules:
    result was already injected); its ``child_session_key`` is retained.
 4. Fabricated dispatch/execution states are rejected: a brand-new step must be
    ``ready`` or ``blocked``, and a ready/blocked step stays in that plane.
-   Dispatch goes through ``taskflow_dispatch``, completion through
+   Ready steps are auto-dispatched after the update (pass ``auto_dispatch=False``
+   to leave them for an explicit dispatch); completion goes through
    ``taskflow_resume``.
 5. Terminal flows (done/failed/cancelled) reject the call.
 6. Removing a ``dispatched`` step whose child is still running is allowed but
@@ -40,6 +41,7 @@ from ._shared import (
     INDEGREE_TOO_WIDE,
     clear_pause,
     conflict_error,
+    deps_satisfied,
     is_terminal,
     not_found_error,
     refresh_step_chains,
@@ -112,7 +114,7 @@ def _merge_steps(
             if new["status"] not in _STRUCTURAL_STATUSES:
                 return None, (
                     f"Error: new step '{sid}' must be ready or blocked "
-                    f"(got status={new['status']}); dispatch through taskflow(action='dispatch')"
+                    f"(got status={new['status']}); ready steps are auto-dispatched"
                 )
             merged.append(new)
             continue
@@ -212,6 +214,7 @@ async def taskflow_update_steps(
     flow_id: str,
     steps: list[dict],
     expected_revision: int | None = None,
+    auto_dispatch: bool = True,
     session_id: SessionId = "",
 ) -> str:
     """Full-replace the steps list of a flow (like todo for TaskFlow).
@@ -221,8 +224,10 @@ async def taskflow_update_steps(
     (unique in the list), ``task`` (non-empty), ``depends_on`` (list of step_ids
     that must exist in this same list), and ``status`` (``ready`` / ``blocked``
     / ``dispatched`` / ``done``). Use it to add, remove, reorder, or rewrite
-    steps - new steps must be ``ready`` or ``blocked``; dispatch goes through
-    taskflow_dispatch.
+    steps - new steps must be ``ready`` or ``blocked``. New/ready steps whose
+    dependencies are done are auto-dispatched after the update unless
+    ``auto_dispatch=false``; use ``taskflow(action="dispatch")`` only to retry a
+    failed spawn or to dispatch an explicitly held step.
 
     Safety rules: a step that was ``dispatched`` keeps its child_session_key and
     cannot be downgraded to ready/blocked (its task may change, but the running
@@ -286,10 +291,31 @@ async def taskflow_update_steps(
         return not_found_error(flow_id)
 
     await push_taskflow_progress(session_id)
+    auto_dispatched: list[str] = []
+    auto_dispatch_failed: list[str] = []
+    if auto_dispatch:
+        updated_steps = list((updated.get("state") or {}).get("steps") or [])
+        ready_ids = [
+            str(step.get("step_id"))
+            for step in updated_steps
+            if step_status(step) == StepStatus.READY and deps_satisfied(step, updated_steps)
+        ]
+        if ready_ids:
+            from .taskflow_resume import _auto_dispatch_ready
+
+            auto_dispatched, auto_dispatch_failed = await _auto_dispatch_ready(
+                flow_id, ready_ids, session_id
+            )
+            updated = await store_sqlite.get_flow(flow_id, session_id) or updated
+            await push_taskflow_progress(session_id)
     lines = [
         f"TaskFlow steps updated: flow_id={flow_id}, steps={len(merged)}, "
         f"added=[{','.join(added_ids)}], removed=[{','.join(removed_ids)}], "
         f"revision={updated['expected_revision']}"
     ]
+    if auto_dispatched:
+        lines.append(f"  auto_dispatched=[{','.join(auto_dispatched)}]")
+    if auto_dispatch_failed:
+        lines.append(f"  auto_dispatch_failed={'; '.join(auto_dispatch_failed)}")
     lines.extend(_orphan_warnings(removed_dispatched))
     return "\n".join(lines)

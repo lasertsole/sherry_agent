@@ -1,9 +1,9 @@
 """Quality eval suite for the TaskFlow long-running-task engine.
 
-Drives the real orchestration loop end to end — create → run_task → dispatch →
-wait_all → resume — over a 3-step dependent DAG whose children are real LLM
-subagents (sandboxed tools, deterministic micro-tasks), then scores step
-success, flow completion and wall time.
+Drives the real orchestration loop end to end — create → run_task → poll →
+explicit dispatch (auto_dispatch=False) → resume — over a 3-step dependent DAG
+whose children are real LLM subagents (sandboxed tools, deterministic
+micro-tasks), then scores step success, flow completion and wall time.
 
 Usage:
     uv run python evals/evals.py long_running_task
@@ -184,6 +184,7 @@ async def _run_flow(session_id: str) -> list[dict[str, object]]:
                     flow_id=_FLOW,
                     child_session_key=child_key,
                     result="[evals] child did not settle within the wait budget",
+                    auto_dispatch=False,
                     session_id=session_id,
                 )
 
@@ -218,6 +219,7 @@ async def _run_flow(session_id: str) -> list[dict[str, object]]:
                 flow_id=_FLOW,
                 child_session_key=child_key,
                 result=result_text[:4000],
+                auto_dispatch=False,
                 session_id=session_id,
             )
 

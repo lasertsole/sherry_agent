@@ -283,7 +283,7 @@ Phase 5: 進捗マーク → checkbox - [ ] → - [x]、継続するか尋ねな
 1. `taskflow(action="create", flow_id, description, initial_state)` — flow 作成。
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — step 登録：依存なし → `dispatched`；依存未充足 → `blocked`（ディスパッチしない）；未知の依存 id → エラー、状態変更なし。
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 結果注入：step が `done` になり、`blocked` 依存が `ready` にアンロック。`auto_dispatch=True`（既定）は ready 集合全体を即座にディスパッチします。`auto_dispatch=False` ならアンロックのみです。
-4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step を一括並行ディスパッチ。
+4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step の明示的な再試行ディスパッチ（通常の ready は自動ディスパッチされます）。
 5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — フロー全体の完了または停止を待機（自動ディスパッチ波を追跡）。
 6. `taskflow(action="finish", flow_id, summary)` — 完了；`taskflow_inspect(action="summary")` でいつでも再読取可能。
 
@@ -303,10 +303,10 @@ blocked（依存がすべて done ではない；run_task は登録のみ、spaw
 | チェックボックス間の依存   | step の `depends_on`（step-id リスト）                                      |
 | ウェーブ                   | 明示的なウェーブなし；`ready` ステータス = "現在のウェーブ"                 |
 | ノードステータス           | `status ∈ {blocked, ready, dispatched, done}`（`state_json` 内）            |
-| Frontier（実行可能項目）   | `ready` ステータス + `taskflow(action="dispatch")` が `deps_satisfied` を検証         |
+| Frontier（実行可能項目）   | `ready` ステータス；plan/resume/replan/update_steps 後に自動ディスパッチ、手動 dispatch は `deps_satisfied` を検証 |
 | 依存未充足時のブロック     | `taskflow(action="run_task", ..., depends_on=[...])` は `blocked` で登録、spawn なし  |
 | 完了による後続のアンロック | `taskflow(action="resume")` が step を `done` に + `unlock_dependents`                |
-| 並行ディスパッチ           | `taskflow(action="dispatch", flow_id, step_ids)` で ready step を一括ディスパッチ     |
+| 並行ディスパッチ           | plan/resume/replan/update_steps が ready 波を自動ディスパッチ（`taskflow(action="dispatch")` は再試行・明示的停止用） |
 | 並行子セッションの待機     | `taskflow(action="wait_all", ...)` でフロー全体の有界待機                              |
 | DAG ステータスの再読取     | `taskflow_inspect(action="summary", flow_id)` で各 step の status/depends_on + カウントを表示 |
 
@@ -314,7 +314,7 @@ blocked（依存がすべて done ではない；run_task は登録のみ、spaw
 
 | トポロジー                      | 条件                            | 戦略                                              |
 | ------------------------------- | ------------------------------- | ------------------------------------------------- |
-| 独立チャネル → 並行 workers     | 分離ファイル、共有契約なし      | 一括並行 spawn burst（`taskflow(action="dispatch")`）       |
+| 独立チャネル → 並行 workers     | 分離ファイル、共有契約なし      | 一括並行 spawn burst（自動ディスパッチされる ready 波）       |
 | 順序依存チャネル → ウェーブ直列 | C が A と B の完了を必要        | 前提 step の `done` 後、`depends_on` + `resume` アンロックで実行 |
 | 重複チャネル → team             | 同じモジュール/契約、並行が高速 | 直列化または手動調整                              |
 

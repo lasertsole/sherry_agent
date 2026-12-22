@@ -256,6 +256,7 @@ async def test_a_real_step_update_pushes_a_frame(
             _step("a", status="ready"),
             _step("b", deps=["a"], status="ready"),
         ],
+        auto_dispatch=False,
         session_id="sess-wire",
     )
     assert result.startswith("TaskFlow steps updated"), result

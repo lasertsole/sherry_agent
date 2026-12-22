@@ -579,6 +579,7 @@ async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
+    auto_dispatch: bool = True,
 
 ) -> str
 
@@ -586,7 +587,7 @@ async def taskflow(action="update_steps",
 
 
 
-Full replacement of the flow's steps list (like `todo` for TaskFlow): steps can be added, removed, reordered, or have their `task`/`depends_on` rewritten. Safety rules keep a `dispatched` step bound to its `child_session_key` and refuse to rewrite a `done` step; deleting a `dispatched` step whose child still runs succeeds with a non-blocking `Warning:` naming the child key.
+Full replacement of the flow's steps list (like `todo` for TaskFlow): steps can be added, removed, reordered, or have their `task`/`depends_on` rewritten. Ready steps whose dependencies are done auto-dispatch after the update unless `auto_dispatch=false` (use `taskflow(action="dispatch")` only to retry a failed spawn or dispatch a held step). Safety rules keep a `dispatched` step bound to its `child_session_key` and refuse to rewrite a `done` step; deleting a `dispatched` step whose child still runs succeeds with a non-blocking `Warning:` naming the child key.
 
 
 

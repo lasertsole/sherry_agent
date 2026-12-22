@@ -42,7 +42,7 @@
 - delegation="subagent"：複数ファイル、100 行超、複雑なロジック、並列化可能、専門ロールが必要なタスクは委譲も可能だが、直接実装も同じく有効。より速く検証しやすい方法を選ぶ
 - 長時間の外部資料調査（Web、issue、上流 PR、リポジトリ横断の検索）：`sessions_spawn(functional_role="researcher")` で読み取り専用の researcher を生成し、メインエージェントはローカルの最小 patch と検証を続ける。調査で編集を止めない
 - コード編集、テスト作成、修正は直接行っても委譲してもよい。より速く検証しやすい方法を選ぶ
-- `taskflow(action="run_task", depends_on=[...])` で依存関係を宣言する。ready ステップは plan 時と各 resume 時に自動ディスパッチされるため、通常は手動 dispatch 不要。自動ディスパッチの spawn が失敗したステップ（TaskFlow board に "dispatch failed" と表示）の再試行にのみ `taskflow(action="dispatch")` を使い、`taskflow(action="wait_all")` で flow 全体（自動ディスパッチの全波と再試行置換を含む）が完了または停止するまで待つ。ディスパッチ済みステップの作業を子の実行中に自分で実装してはいけない
+- `taskflow(action="run_task", depends_on=[...])` で依存関係を宣言する。ready ステップは plan 時と resume・replan・update_steps 時に自動ディスパッチされるため（auto_dispatch=false を除く）、通常は手動 dispatch 不要。自動ディスパッチの spawn が失敗したステップ（TaskFlow board に "dispatch failed" と表示）の再試行にのみ `taskflow(action="dispatch")` を使い、`taskflow(action="wait_all")` で flow 全体（自動ディスパッチの全波と再試行置換を含む）が完了または停止するまで待つ。ディスパッチ済みステップの作業を子の実行中に自分で実装してはいけない
 - **本当に有益なときだけ並列化**: `depends_on` は真のデータ依存だけに書く。独立した作業は兄弟ブランチにしてもよいが、直列ステップや直接実装も同じく有効。並列に見せるためだけに作業を分割しない。
 
 ### 遷移バリア（CRITICAL）

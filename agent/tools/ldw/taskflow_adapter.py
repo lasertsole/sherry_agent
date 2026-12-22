@@ -402,9 +402,9 @@ async def run_taskflow_fallback(
             if waited.startswith("Error:"):
                 wait_errors.append(waited)
                 break
-            # Wait settles children; resume is what records each result and
-            # unlocks the downstream wave. Poll again before resuming because
-            # wait_all's own retry path may have replaced a child.
+            # Wait follows the whole flow; auto-resume normally injects results
+            # and advances waves. Fallback: resume any settled child that still
+            # shows dispatched (wait_all's retry path may have replaced a child).
             current = store_sqlite.get_flow_sync(flow_id, session_id) or {}
             current_steps = list((current.get("state") or {}).get("steps") or [])
             for step in current_steps:

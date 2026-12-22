@@ -570,6 +570,7 @@ async def taskflow(action="update_steps",
     flow_id: str, steps: list[dict],
 
     expected_revision: int | None = None,
+    auto_dispatch: bool = True,
 
 ) -> str
 
@@ -577,7 +578,7 @@ async def taskflow(action="update_steps",
 
 
 
-全量替换流的步骤列表（类似 TaskFlow 的 `todo`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
+全量替换流的步骤列表（类似 TaskFlow 的 `todo`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。依赖已满足的 ready 步骤会在更新后自动派发，除非 `auto_dispatch=false`（`taskflow(action="dispatch")` 仅用于重试失败 spawn 或派发被显式保留的步骤）。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
 
 
 

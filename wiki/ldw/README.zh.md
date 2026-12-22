@@ -79,7 +79,7 @@ LDW 运行失败且 `LDW["auto_degrade_enabled"]` 打开时，适配器会从**�
 1. 创建一个新的 `ldw-<plan_key 前 8 位>-<8 位 uuid>` TaskFlow flow；原 flow 仍存在时带 `resumed_from=<origin>`。
 2. 把每个非 None 的 LDW 结果预置为 DONE step，使用合成的 `ldw-journal:<flow>:<step>` child key 和结果记录；只有失败/未完成的 step 保持 ready/blocked。
 3. 通过正常 TaskFlow 派发 ready step，因此 retry policy、schema gate、CompletionJudge 和 child 完成语义与正常执行完全一致。
-4. 用 `taskflow_wait_all` 等待整条 flow 停止，然后按需对仍处于 settled 的 child 调用 `taskflow_resume`。超时或被杀 child 声明为 failure；`auto_dispatch` 启动下一波。
+4. 用 `taskflow_wait_all` 等待整条 flow 停止（auto-resume 会注入结果并推进下一波；仅当已落定 child 仍显示 `dispatched` 时才调用 `taskflow_resume`）。超时或被杀 child 声明为 failure。
 5. 全部完成的 flow 正常 finish。finish 被拒或仍有未完成工作时，将 flow 终结（fail 或 cancel），不留下活跃孤儿 flow。
 6. 用相同的 prompt/agent_type/model/schema key 把 TaskFlow 成功结果写回 LDW journal，因此该变体的下一次 LDW 重放是零调用。
 

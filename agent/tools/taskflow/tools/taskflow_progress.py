@@ -71,14 +71,20 @@ async def taskflow_progress(flow_id: str, session_id: SessionId = "") -> str:
         ),
     ]
 
-    # Work the caller can actually start: not done, and not parked on a decision.
-    actionable = [s for s in steps if step_status(s) not in ("done", *DECISION_STATUSES)]
-    if actionable:
-        lines.append("  Next steps:")
-        for s in actionable[:3]:
-            icon = _STEP_ICONS.get(step_status(s), "?")
+    dispatched_steps = [s for s in steps if step_status(s) == "dispatched"]
+    if dispatched_steps:
+        lines.append("  In flight:")
+        for s in dispatched_steps[:3]:
             task_text = (s.get("task", "") or "")[:60]
-            lines.append(f"    {icon} [{s.get('step_id', '?')}] {task_text}")
+            lines.append(f"    → [{s.get('step_id', '?')}] {task_text}")
+
+    # Work the caller can actually start: READY and not parked on a decision.
+    ready_steps = [s for s in steps if step_status(s) == "ready"]
+    if ready_steps:
+        lines.append("  Next steps:")
+        for s in ready_steps[:3]:
+            task_text = (s.get("task", "") or "")[:60]
+            lines.append(f"    ○ [{s.get('step_id', '?')}] {task_text}")
 
     # A failed/blocked/skipped step is a decision for the caller, not work:
     # name them (with the recorded reason) so the report says what to resolve.

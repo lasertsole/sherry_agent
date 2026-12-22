@@ -88,7 +88,7 @@ blocked ──(의존 충족)──▶ ready ──(디스패치)──▶ dispa
 | `taskflow(action="create")` | 리비전 1로 flow 생성; 선택적으로 `deadline_hours` 설정 |
 | `taskflow(action="run_task")` | 단계를 등록(선택적 `validation_criteria` / `retry_policy`)하고 디스패치(또는 `blocked`로 기록) |
 | `taskflow(action="dispatch")` | 여러 준비된 단계를 전부 아니면 전무로 일괄 디스패치 |
-| `taskflow(action="update_steps")` | 단계 목록 전체 교체(추가/삭제/재정렬/task·depends_on 재작성; dispatched/done 안전 규칙; 고아 child 경고) |
+| `taskflow(action="update_steps")` | 단계 목록 전체 교체(추가/삭제/재정렬/task·depends_on 재작성; dispatched/done 안전 규칙; 고아 child 경고; `auto_dispatch=False` 제외 ready 단계 자동 디스패치) |
 | `taskflow(action="wait_all")` | 전체 flow 유계 대기로 디스패치된 단계가 남지 않을 때까지 대기(자동 디스패치 wave와 정책 단계 자동 재시도 추적) |
 | `taskflow(action="resume")` | 자식 결과를 멱등하게 주입하고 후속 단계를 언락하며 토큰을 집계(실패 인식 재시도 + CompletionJudge 판정) |
 | `taskflow(action="set_waiting")` | 이유와 함께 flow를 `waiting`으로 파킹 |
@@ -126,7 +126,7 @@ async def taskflow_run_task(
 
 ### 업데이트 — `taskflow(action="update_steps")` 전체 교체
 
-`taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`(`taskflow_update_steps.py:191`)는 flow의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 저장되는 DAG는 전달한 목록 그대로이며, 단계 추가·삭제·재정렬·`task`/`depends_on` 재작성이 가능합니다. 안전 규칙: `step_id`는 고유해야 하고 모든 `depends_on`은 새 목록에 존재하는 id를 참조해야 합니다(자기 의존 금지). `dispatched` 단계는 `child_session_key`를 유지하며 `ready`/`blocked`로 강등할 수 없습니다. `done` 단계는 task/depends_on/status를 변경할 수 없습니다. 새 단계는 `ready`/`blocked`여야 합니다(디스패치는 `taskflow(action="dispatch")` 경유). 종단 flow는 호출을 거부합니다. 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 비차단 `Warning:`(child key 포함)을 반환합니다 — 먼저 child를 kill하거나 `taskflow(action="wait_all")`/`taskflow(action="resume")`으로 정착시키세요. 동시성은 동일한 낙관적 잠금을 사용하며, `expected_revision` 불일치는 최신 리비전과 함께 거부되어 재조회 후 재시도에 사용됩니다.
+`taskflow(action="update_steps", flow_id, steps, expected_revision=None, auto_dispatch=True, session_id="")`(`taskflow_update_steps.py:191`)는 flow의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 저장되는 DAG는 전달한 목록 그대로이며, 단계 추가·삭제·재정렬·`task`/`depends_on` 재작성이 가능합니다. 안전 규칙: `step_id`는 고유해야 하고 모든 `depends_on`은 새 목록에 존재하는 id를 참조해야 합니다(자기 의존 금지). `dispatched` 단계는 `child_session_key`를 유지하며 `ready`/`blocked`로 강등할 수 없습니다. `done` 단계는 task/depends_on/status를 변경할 수 없습니다. 새 단계는 `ready`/`blocked`여야 하며, 의존성이 충족된 ready 단계는 업데이트 후 자동 디스패치됩니다(`auto_dispatch=False` 제외; 실패 spawn 재시도나 명시적으로 보류한 단계 디스패치에는 `taskflow(action="dispatch")` 사용). 종단 flow는 호출을 거부합니다. 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 비차단 `Warning:`(child key 포함)을 반환합니다 — 먼저 child를 kill하거나 `taskflow(action="wait_all")`/`taskflow(action="resume")`으로 정착시키세요. 동시성은 동일한 낙관적 잠금을 사용하며, `expected_revision` 불일치는 최신 리비전과 함께 거부되어 재조회 후 재시도에 사용됩니다.
 
 ### 대기 — `taskflow(action="wait_all")`의 전체 flow
 

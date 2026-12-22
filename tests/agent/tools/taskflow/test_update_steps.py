@@ -86,11 +86,13 @@ async def _update(
     flow_id: str = FLOW,
     session: str = _SESSION,
     expected_revision: int | None = None,
+    auto_dispatch: bool = False,
 ) -> str:
     return await tool_coroutine(update_mod.taskflow_update_steps)(
         flow_id=flow_id,
         steps=steps,
         expected_revision=expected_revision,
+        auto_dispatch=auto_dispatch,
         session_id=session,
     )
 
@@ -539,6 +541,37 @@ async def test_update_then_dispatch_schedules_ready_step(
     assert steps[1]["step_id"] == "step-2"
     assert steps[1]["status"] == "dispatched"
     assert steps[1]["child_session_key"] == "child-new"
+
+
+@pytest.mark.asyncio
+async def test_update_steps_auto_dispatches_ready_steps_by_default(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    async def fake_dispatch(
+        task: str,
+        requester_session_key: str,
+        label: str | None = None,
+        **_kwargs: object,
+    ) -> str:
+        return "child-auto"
+
+    monkeypatch.setattr(dispatch_mod, "dispatch_child", fake_dispatch)
+    await _seed([_step("step-1", status=StepStatus.DONE, child="child-1")])
+
+    out = await tool_coroutine(update_mod.taskflow_update_steps)(
+        flow_id=FLOW,
+        steps=[
+            _step("step-1", status=StepStatus.DONE, child="child-1"),
+            _step("step-2", task="new step"),
+        ],
+        session_id=_SESSION,
+    )
+
+    assert "added=[step-2]" in out, out
+    assert "auto_dispatched=[step-2]" in out, out
+    steps = await _stored_steps()
+    assert steps[1]["status"] == "dispatched"
+    assert steps[1]["child_session_key"] == "child-auto"
 
 
 def test_update_steps_registered_with_main_only_metadata():

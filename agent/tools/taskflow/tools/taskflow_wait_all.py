@@ -144,7 +144,10 @@ def _next_actions(steps: list[dict], flow_status: str = "", pause_reason: str = 
             "or taskflow(action='cancel')"
         )
     if ready_ids:
-        actions.append(f"dispatch ready step(s) {ready_ids} with taskflow(action='dispatch')")
+        actions.append(
+            f"ready step(s) {ready_ids} remain (auto-dispatch failed/disabled) — "
+            "retry with taskflow(action='dispatch')"
+        )
     if retry_ids:
         actions.append(
             f"retry blocked step(s) {retry_ids} with taskflow(action='dispatch') "

@@ -194,6 +194,9 @@ async def test_progress_waiting_flow(isolated_db):
     out = await tool_coroutine(taskflow_progress)(session_id=_SESSION, flow_id="flow-waiting")
 
     assert "Waiting on: awaiting child result" in out
+    assert "  In flight:" in out
+    assert "[step-1] first" in out
+    assert "  Next steps:" not in out
 
 
 async def test_progress_not_found(isolated_db):

@@ -244,7 +244,9 @@ This message appears to be a work request. Before responding, assess the scope:
    c. For delegation="subagent" tasks: spawn with the `sessions_spawn` tool
       (use functional_role='explore' for read-only research), then store the
       returned child_session_key in the todo's subagent_id field
-   d. Wait for subagent return → taskflow(action='resume') → verify → mark completed
+   d. Wait for the whole flow with taskflow(action='wait_all') (auto-resume injects
+      results and dispatches the next wave); if a settled child still shows
+      dispatched, taskflow(action='resume') it → verify → mark completed
    e. For delegation="self" tasks: execute directly
 
 ## If this is a simple single-step task:

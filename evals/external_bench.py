@@ -1080,8 +1080,9 @@ _ORCHESTRATION_GATED = frozenset(
 _ORCHESTRATION_UNLOCK = (
     "HARNESS RULE (enforced): before running commands, editing files or spawning "
     "a child you MUST call `todo` to plan the work and "
-    '`taskflow(action="plan")` to open the TaskFlow flow, then dispatch its '
-    "steps with `taskflow(action='dispatch')` (independent steps as parallel branches). "
+    '`taskflow(action="plan")` to open the TaskFlow flow — its ready steps '
+    "auto-dispatch (independent steps become parallel branches). Call "
+    "`taskflow(action='wait_all')` to wait for the whole flow. "
     "Do that now, then retry this call."
 )
 _GATE_INSTALLED = False

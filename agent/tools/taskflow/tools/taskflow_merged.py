@@ -344,7 +344,7 @@ class TaskflowStepInput(BaseModel):
     auto_dispatch: bool | None = Field(
         default=None,
         description=(
-            "Dispatch every ready step after resume (unlocked downstream + siblings) or replan; default true."
+            "Dispatch every ready step after resume (unlocked downstream + siblings), replan, or update_steps; default true."
         ),
     )
     steps: list[dict] | None = Field(
@@ -526,8 +526,8 @@ class TaskflowTool(_MergedTaskflowTool):
         "dispatch(flow_id,step_ids), resume(flow_id,child_session_key or result), wait_all(flow_id). "
         "plan registers steps AND auto-dispatches the initial ready set; dependents stay blocked. "
         "run_task dispatches a detached child; depends_on blocks until prerequisites are done; "
-        "response_schema/judge_criteria gate the result on resume; resume auto-dispatches every ready "
-        "step unless auto_dispatch=false; replan auto-dispatches its new ready steps too; "
+        "response_schema/judge_criteria gate the result on resume; resume, replan, and update_steps "
+        "auto-dispatch their ready steps unless auto_dispatch=false; "
         "wait_all waits for the WHOLE flow — "
         "following auto-dispatched waves and retry replacements until no dispatched "
         "steps remain, the flow is terminal, or the timeout hits (polling only this "

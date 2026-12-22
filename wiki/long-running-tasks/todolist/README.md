@@ -285,7 +285,7 @@ Phase 3: Execute next checkbox (scheduling delegated to TaskFlow)
   → Find first unchecked checkbox
   → Decompose into atomic sub-tasks
   → Register as TaskFlow steps: taskflow(action="run_task", flow_id, task, depends_on=[...])
-  → Blocked steps not dispatched; ready steps via taskflow(action="dispatch")
+  → Blocked steps not dispatched; ready steps auto-dispatch (pass auto_dispatch=false to hold)
   → taskflow(action="wait_all") waits for the whole flow to finish or stop (auto-resume injects results, unlocks successors)
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: Verify and record evidence → 5 gates → `src/data/registry.db` (`evidence_events` table)
@@ -301,7 +301,7 @@ Phase 5: Mark progress → edit checkbox - [ ] → - [x], continue without askin
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — inject result:
    - Step becomes `done`; dependent `blocked` steps unlock to `ready` (returned).
    - `auto_dispatch=True` (the default) spawns the whole ready set immediately; pass `auto_dispatch=False` to only unlock.
-4. `taskflow(action="dispatch", flow_id, step_ids)` — batch parallel dispatch ready steps.
+4. `taskflow(action="dispatch", flow_id, step_ids)` — explicit retry dispatch for ready steps (normal ready steps auto-dispatch).
 5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — wait for the whole flow to finish or stop (auto-dispatched waves are followed).
 6. `taskflow(action="finish", flow_id, summary)` — wrap up; `taskflow_inspect(action="summary")` anytime for re-read.
 
@@ -321,10 +321,10 @@ blocked (deps not all done; run_task only registers, no spawn)
 | Inter-checkbox dependencies     | step `depends_on` (step-id list, e.g. `["step-1"]`)                      |
 | Wave / wave index               | No explicit wave; `ready` status = "current wave"                        |
 | Node status                     | `status ∈ {blocked, ready, dispatched, done}` in `state_json`            |
-| Frontier (executable items)     | `ready` status + `taskflow(action="dispatch")` validates `deps_satisfied`          |
+| Frontier (executable items)     | `ready` status; auto-dispatched after plan/resume/replan/update_steps, manual dispatch validates `deps_satisfied` |
 | Block when deps unsatisfied     | `taskflow(action="run_task", ..., depends_on=[...])` registers `blocked`, no spawn |
 | Unlock successors on completion | `taskflow(action="resume")` marks step `done` + `unlock_dependents`                |
-| Parallel dispatch               | `taskflow(action="dispatch", flow_id, step_ids)` batch dispatch ready steps        |
+| Parallel dispatch               | plan/resume/replan/update_steps auto-dispatch ready waves (`taskflow(action="dispatch")` is retry/opt-out) |
 | Wait for parallel children      | `taskflow(action="wait_all", ...)` whole-flow bounded wait                         |
 | Re-read DAG status              | `taskflow_inspect(action="summary", flow_id)` renders per-step status + counts             |
 
@@ -332,7 +332,7 @@ blocked (deps not all done; run_task only registers, no spawn)
 
 | Topology                                 | Condition                               | Strategy                                                                  |
 | ---------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------- |
-| Independent channels → parallel workers  | Separate files, no shared contracts     | One parallel spawn burst (`taskflow(action="dispatch")`)                            |
+| Independent channels → parallel workers  | Separate files, no shared contracts     | One parallel spawn burst (auto-dispatched ready wave)                               |
 | Ordered dependency channel → wave serial | C needs A and B first                   | Wait for predecessor `done` then execute (`depends_on` + `resume` unlock) |
 | Overlapping channels → team              | Same module/contract, concurrent faster | Serialize or manually coordinate                                          |
 

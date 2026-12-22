@@ -35,7 +35,7 @@ _FANOUT_REMINDER = """
 - Set delegation="subagent" for tasks that are independent with disjoint write scopes
 - Set delegation="self" for interdependent or trivial tasks
 - Declare dependencies with taskflow(action='run_task', ..., depends_on=[...]); ready steps
-  auto-dispatch at plan/resume time and taskflow(action='wait_all') waits for the whole flow
+  auto-dispatch at plan/resume/replan/update_steps time and taskflow(action='wait_all') waits for the whole flow
   (only retry a failed spawn with taskflow(action='dispatch'))
 - Route by category: quick|deep|ultrabrain|visual|git|writing
 

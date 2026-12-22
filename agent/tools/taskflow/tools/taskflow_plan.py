@@ -5,8 +5,9 @@ model states the goal and this tool asks an auxiliary LLM (temperature 0) for a
 dependency-ordered decomposition, creates the flow, registers every step
 BLOCKED/READY, and dispatches the initial ready set (the no-dependency siblings)
 through the same batch dispatch path a manual call uses. The model reviews the
-printed plan while those children run; a step left ``ready`` (for example by
-``taskflow_update_steps``) can still be started with ``taskflow_dispatch``.
+printed plan while those children run; ``resume``, ``replan`` and
+``update_steps`` auto-dispatch their ready steps too, so ``taskflow_dispatch``
+is only for a failed spawn retry or an explicit ``auto_dispatch=False`` hold.
 """
 
 from __future__ import annotations
@@ -195,12 +196,13 @@ async def taskflow_plan(
     has no dependencies), then auto-dispatches every initial ready step through
     the batch dispatch path. The no-dependency siblings therefore start in
     parallel without the model naming each one, while steps with unmet
-    dependencies stay blocked for a later resume/dispatch. A failed spawn is
-    fail-open and leaves that step ready.
+    dependencies stay blocked for a later auto-dispatched wave. A failed spawn
+    is fail-open and leaves that step ready.
 
     The printed plan reflects the post-dispatch statuses. Fix it with
-    ``taskflow_update_steps`` (new steps must be dispatched explicitly) or
-    dispatch a remaining ready step with ``taskflow_dispatch``.
+    ``taskflow_update_steps`` (its ready steps auto-dispatch too unless
+    ``auto_dispatch=False``); dispatch a remaining ready step with
+    ``taskflow_dispatch`` only as a failed-spawn retry or explicit opt-out.
 
     An active same-session flow with a similar goal is reported as a possible
     duplicate; pass ``ack_dup=True`` to confirm this is a different task.
@@ -239,8 +241,9 @@ async def taskflow_plan(
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
-            "nothing new was created. Inspect with taskflow_inspect(action='summary'); dispatch any "
-            "step that is still ready with taskflow(action='dispatch')."
+            "nothing new was created. Inspect with taskflow_inspect(action='summary'); ready "
+            "steps auto-dispatch — if one remains ready because auto-dispatch failed/disabled, "
+            "retry it with taskflow(action='dispatch')."
         )
 
     # Refuse BEFORE spending a planner call: the flow could not be created anyway.
@@ -332,8 +335,9 @@ async def taskflow_plan(
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
-            "nothing new was created. Inspect with taskflow_inspect(action='summary'); dispatch any "
-            "step that is still ready with taskflow(action='dispatch')."
+            "nothing new was created. Inspect with taskflow_inspect(action='summary'); ready "
+            "steps auto-dispatch — if one remains ready because auto-dispatch failed/disabled, "
+            "retry it with taskflow(action='dispatch')."
         )
 
     # Same entry defense as taskflow_create: a planned flow must own a GC root
@@ -397,9 +401,9 @@ async def taskflow_plan(
             f"  [{step['step_id']}] ({step['status']}) deps={deps}{gate_text} {step['task']}"
         )
     lines.append(
-        "Review the plan; dispatch any step that is still ready with "
-        "taskflow(action='dispatch', flow_id=..., step_ids=[...]), or change the plan first "
-        "with taskflow(action='update_steps')."
+        "Review the plan; if auto-dispatch failed or was disabled, retry any remaining "
+        "ready step with taskflow(action='dispatch', flow_id=..., step_ids=[...]); "
+        "otherwise change the plan with taskflow(action='update_steps')."
     )
     return "\n".join(lines)
 

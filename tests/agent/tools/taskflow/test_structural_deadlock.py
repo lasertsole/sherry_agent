@@ -240,6 +240,7 @@ async def test_update_steps_clears_pause_reason(isolated_db) -> None:
     out = await tool_coroutine(taskflow_update_steps)(
         flow_id="flow-deadlock",
         steps=[_step("a", "ready"), _step("b", "blocked", depends_on=["a"])],
+        auto_dispatch=False,
         session_id=_SESSION,
     )
     assert "Error" not in out, out

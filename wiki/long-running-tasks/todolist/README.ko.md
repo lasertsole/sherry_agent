@@ -283,7 +283,7 @@ Phase 5: 진행 마크 → 체크박스 - [ ] → - [x], 계속할지 묻지 않
 1. `taskflow(action="create", flow_id, description, initial_state)` — flow 생성.
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — step 등록: 의존성 없음 → `dispatched`; 의존성 미충족 → `blocked` (디스패치 안 함); 알 수 없는 의존성 id → 에러, 상태 변경 없음.
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 결과 주입: step이 `done`이 되고, `blocked` 의존성이 `ready`로 언록. `auto_dispatch=True`(기본값)는 ready 집합 전체를 즉시 디스패치합니다. `auto_dispatch=False`면 언락만 합니다.
-4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step 일괄 병렬 디스패치.
+4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step의 명시적 재시도 디스패치(일반 ready는 자동 디스패치됩니다).
 5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 전체 flow 완료 또는 중단 대기(자동 디스패치 wave 추적).
 6. `taskflow(action="finish", flow_id, summary)` — 마무리; `taskflow_inspect(action="summary")`로 언제든 재읽기 가능.
 
@@ -303,10 +303,10 @@ blocked (의존성이 모두 done이 아님; run_task는 등록만, spawn 없음
 | 체크박스 간 의존성        | step의 `depends_on` (step-id 리스트)                                      |
 | 웨이브                    | 명시적 웨이브 없음; `ready` 상태 = "현재 웨이브"                          |
 | 노드 상태                 | `status ∈ {blocked, ready, dispatched, done}` (`state_json` 내)           |
-| Frontier (실행 가능 항목) | `ready` 상태 + `taskflow(action="dispatch")`가 `deps_satisfied` 검증                |
+| Frontier (실행 가능 항목) | `ready` 상태; plan/resume/replan/update_steps 후 자동 디스패치, 수동 dispatch는 `deps_satisfied` 검증 |
 | 의존성 미충족 시 블록     | `taskflow(action="run_task", ..., depends_on=[...])`가 `blocked`로 등록, spawn 없음 |
 | 완료 시 후속 언록         | `taskflow(action="resume")`이 step을 `done`으로 + `unlock_dependents`               |
-| 병렬 디스패치             | `taskflow(action="dispatch", flow_id, step_ids)`로 ready step 일괄 디스패치         |
+| 병렬 디스패치             | plan/resume/replan/update_steps가 ready wave를 자동 디스패치(`taskflow(action="dispatch")`는 재시도·명시적 보류용) |
 | 병렬 자식 세션 대기       | `taskflow(action="wait_all", ...)` 전체 flow 유계 대기                             |
 | DAG 상태 재읽기           | `taskflow_inspect(action="summary", flow_id)`로 각 step의 status/depends_on + 카운트 표시   |
 
@@ -314,7 +314,7 @@ blocked (의존성이 모두 done이 아님; run_task는 등록만, spawn 없음
 
 | 토폴로지                     | 조건                           | 전략                                        |
 | ---------------------------- | ------------------------------ | ------------------------------------------- |
-| 독립 채널 → 병렬 workers     | 분리 파일, 공유 계약 없음      | 일괄 병렬 spawn burst (`taskflow(action="dispatch")`) |
+| 독립 채널 → 병렬 workers     | 분리 파일, 공유 계약 없음      | 일괄 병렬 spawn burst (자동 디스패치되는 ready wave) |
 | 순서 의존 채널 → 웨이브 직렬 | C가 A와 B 완료 필요            | 선행 step `done` 후 `depends_on` + `resume` 언록으로 실행 |
 | 중복 채널 → team             | 동일 모듈/계약, 병렬이 더 빠름 | 직렬화 또는 수동 조정                       |
 

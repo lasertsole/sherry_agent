@@ -16,8 +16,8 @@ The counter is cumulative for ONE turn. Three advisory levels, never a block:
 - ``block_after`` (12 reads) — the escalated variant of the same split.
 
 A hand-off resets the counter: an accepted/pending ``sessions_spawn``, or a
-TaskFlow dispatch wave (``taskflow(action="dispatch")`` /
-``taskflow(action="plan")`` auto-dispatch) — both spawn real children, so
+TaskFlow dispatch wave (``taskflow(action="dispatch")`` or the
+``plan``/``resume``/``replan``/``update_steps`` auto-dispatch) — all spawn real children, so
 the main agent may inspect/verify before a later cycle re-arms. A FAILED spawn
 or dispatch does not reset. ``after_agent`` resets everything at the turn
 boundary, including the plan-tracking flags: a new turn is a new task and must
@@ -254,7 +254,8 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
                 "working.\nInstead of reading extensively yourself, consider:\n"
                 '- `taskflow(action="wait_all")` to wait for the whole flow to '
                 "finish or stop (it follows auto-dispatched waves).\n"
-                '- `taskflow(action="dispatch")` to dispatch more ready steps.\n'
+                "Only if a ready step remains because auto-dispatch failed/disabled, "
+                'retry it with `taskflow(action="dispatch")`.\n'
                 "Let your subagents do the reading — you focus on coordination."
             )
         if gate.has_todowrite and not gate.has_taskflow:
@@ -296,7 +297,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
                 "[DELEGATION PRESSURE — ESCALATED]\n\n"
                 f"You have made {calls} read calls while executing a todo list yourself.\n"
                 "STOP doing all the work alone.\n"
-                '`taskflow(action="plan")` dispatches each todo step to a subagent — '
+                '`taskflow(action="plan")` auto-dispatches ready steps to a subagent — '
                 "you collect results, not read every file.\n"
                 "Tools remain available, but continuing to execute every step alone "
                 "will waste the turn's time budget."

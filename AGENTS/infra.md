@@ -1331,10 +1331,10 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`, and
   `auto_dispatch=False` keeps the "unlock only" shape). `taskflow(action="plan")`
   also starts its initial ready set through the same batch path
-  (`auto_dispatch_initial_ready`), and `taskflow(action="replan")` auto-dispatches
-  its new ready steps the same way (`auto_dispatch=True`; pass `auto_dispatch=False`
-  to leave them ready for an explicit dispatch), leaving only dependency-blocked
-  steps parked.
+  (`auto_dispatch_initial_ready`); `taskflow(action="replan")` and
+  `taskflow(action="update_steps")` auto-dispatch their new ready steps the same
+  way (`auto_dispatch=True`; pass `auto_dispatch=False` to leave them ready for
+  an explicit dispatch), leaving only dependency-blocked steps parked.
   The TaskFlow board reminder splits ready work by what the model owes: a step
   carrying a persisted `last_spawn_error` is listed as
   `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`,
@@ -1370,8 +1370,8 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
 - TaskFlow dispatch is **serialized per flow** and planning is idempotent:
   `_dispatch.flow_dispatch_lock(flow_id)` (process-local, keyed by loop + flow)
   wraps the manual `taskflow(action="dispatch")` read → validate → spawn → persist body,
-  the plan's initial-ready wave, the resume auto-dispatch wave and the replan
-  auto-dispatch wave, which re-check
+  the plan's initial-ready wave and the resume/replan/update_steps auto-dispatch
+  waves, which re-check
   each step is still `ready` after acquiring it — two dispatchers cannot spawn the
   same step twice. A multi-process deployment would need a DB lease. `taskflow(action="plan")` generates
   `plan-<sha256(session_id + goal)[:10]>` (stable across processes, session
