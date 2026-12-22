@@ -215,6 +215,8 @@ def build_launcher_source(payload: dict[str, Any]) -> str:
 
 
 _LAUNCHER_TEMPLATE = r'''
+from __future__ import annotations
+
 import ctypes
 import glob
 import json
@@ -582,11 +584,11 @@ for dll_name in ("kernelbase", "advapi32"):
     break
 
 
-def note(message):
+def note(message: str) -> None:
     print("[sandbox] " + message, file=sys.stderr, flush=True)
 
 
-def duplicate_inheritable(source):
+def duplicate_inheritable(source: object) -> object | None:
     target = wintypes.HANDLE()
     if not source:
         return None
@@ -602,7 +604,7 @@ def duplicate_inheritable(source):
     return target if ok else None
 
 
-def appcontainer_sid(name):
+def appcontainer_sid(name: str) -> object | None:
     """Create (once) or derive this user's AppContainer profile SID.
 
     Create FIRST, derive only when the profile already exists: deriving a name
@@ -626,7 +628,7 @@ def appcontainer_sid(name):
     return None
 
 
-def capability_sid(name):
+def capability_sid(name: str) -> object | None:
     """A capability SID derived by name (CreateWellKnownSid cannot build these)."""
     if capability_api is None:
         return None
@@ -655,7 +657,7 @@ def capability_sid(name):
             kernel32.LocalFree(ctypes.cast(cap_sids, ctypes.c_void_p))
 
 
-def acl_grants(acl, sid, mask):
+def acl_grants(acl: object, sid: object, mask: int) -> bool:
     """Whether an existing ACE already grants `mask` to `sid` (idempotency)."""
     info = ACL_SIZE_INFORMATION()
     if not advapi32.GetAclInformation(
@@ -678,7 +680,7 @@ def acl_grants(acl, sid, mask):
     return False
 
 
-def grant_path(path, sid, mask):
+def grant_path(path: str, sid: object, mask: int) -> bool:
     """Add one inheritable allow ACE for the package SID; no-op when present."""
     if not path or not os.path.exists(path):
         return True
@@ -734,7 +736,7 @@ def grant_path(path, sid, mask):
             kernel32.LocalFree(descriptor)
 
 
-def venv_home(executable):
+def venv_home(executable: str) -> str | None:
     """The base-interpreter directory a venv launcher re-executes (pyvenv.cfg)."""
     config_path = os.path.join(os.path.dirname(os.path.dirname(executable)), "pyvenv.cfg")
     if not os.path.isfile(config_path):
@@ -750,7 +752,7 @@ def venv_home(executable):
     return None
 
 
-def executable_roots(cmd):
+def executable_roots(cmd: list[str]) -> list[str]:
     """Paths the command's own executable needs READ+EXECUTE on.
 
     A venv's ``python.exe`` is a launcher that re-executes the base install
@@ -784,7 +786,7 @@ def executable_roots(cmd):
     return [root for root in roots if root]
 
 
-def system_path(path):
+def system_path(path: str) -> bool:
     """Whether a path lives under a system root (ALREADY readable to AppContainers).
 
     %SystemRoot% and %ProgramFiles% carry ``ALL APPLICATION PACKAGES``
@@ -803,7 +805,7 @@ def system_path(path):
     return False
 
 
-def build_security_capabilities(sid, allow_network):
+def build_security_capabilities(sid: object, allow_network: bool) -> tuple[object, tuple[object, ...]]:
     """(caps, keep-alive objects): internetClient only when the network is allowed."""
     capabilities = SECURITY_CAPABILITIES()
     capabilities.AppContainerSid = sid
@@ -824,7 +826,7 @@ def build_security_capabilities(sid, allow_network):
     return capabilities, (capability, array)
 
 
-def attribute_list(capabilities):
+def attribute_list(capabilities: object) -> tuple[object | None, object | None]:
     """(attribute-list handle, keep-alive buffer) or (None, None)."""
     size = ctypes.c_size_t(0)
     kernel32.InitializeProcThreadAttributeList(None, 1, 0, ctypes.byref(size))
@@ -848,7 +850,7 @@ def attribute_list(capabilities):
     return handle, buffer
 
 
-def build_command_line(cmd):
+def build_command_line(cmd: list[str] | tuple[str, ...]) -> str:
     """Serialize argv for CreateProcess.
 
     ``cmd.exe /c <command>`` needs the command appended RAW: list2cmdline
@@ -866,7 +868,7 @@ def build_command_line(cmd):
     return subprocess.list2cmdline(parts)
 
 
-def create_process(token, command_line, startup_info, flags, extended):
+def create_process(token: object, command_line: str, startup_info: object, flags: int, extended: bool) -> tuple[bool, object]:
     """CreateProcess(AsUser) returning (ok, PROCESS_INFORMATION)."""
     buffer = ctypes.create_unicode_buffer(command_line)
     process_info = PROCESS_INFORMATION()

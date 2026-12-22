@@ -58,13 +58,18 @@ _shutdown_started = False
 
 
 def _do_graceful_cleanup() -> None:
-    """Synchronously settle the only orphan source before ``os._exit``.
+    """Synchronously settle shutdown-owned subsystems before ``os._exit``.
 
-    In-process tasks (turns, subagents) die with the process, and the model
-    daemons are detached children with their own idle watchdog — neither is
-    touched here. Terminal background commands are the one child that would
-    survive the hard exit, so this kills their process trees via the bounded
-    registry sweep.
+    In-process turns die with the process, and the model daemons are detached
+    children with their own idle watchdog — neither is touched here. Three
+    things are settled within a bounded budget:
+
+    * terminal background commands (the one child that would survive the hard
+      exit) via the bounded ``background_registry.kill_all`` sweep;
+    * the subagent EventBusBridge consume loop via ``stop_bridge`` (thread-safe
+      cancel scheduled onto its owning loop);
+    * the subagent registry sweeper and its deferred-cleanup timers via the
+      bounded sync ``shutdown_sweeper_blocking`` seam.
 
     Runs on the signal daemon thread while Robyn owns the main loop, so this
     MUST stay synchronous and bounded (no ``await``, no unbounded drain). Every
@@ -78,17 +83,30 @@ def _do_graceful_cleanup() -> None:
     except Exception:  # noqa: BLE001 - an unreadable config must not block exit
         logger.debug("shutdown: kill_on_shutdown lookup failed", exc_info=True)
 
-    if not kill_on_exit:
-        return
+    if kill_on_exit:
+        try:
+            from agent.tools.terminal.bg_registry import background_registry
+
+            killed = background_registry.kill_all(budget=_SHUTDOWN_CLEANUP_BUDGET_SECONDS)
+            if killed:
+                logger.info("shutdown: settled {} live background task(s)", killed)
+        except Exception:  # noqa: BLE001 - teardown must never block the exit
+            logger.debug("shutdown: background cleanup skipped", exc_info=True)
 
     try:
-        from agent.tools.terminal.bg_registry import background_registry
+        from agent.tools.subagent.events import stop_bridge
 
-        killed = background_registry.kill_all(budget=_SHUTDOWN_CLEANUP_BUDGET_SECONDS)
-        if killed:
-            logger.info("shutdown: settled {} live background task(s)", killed)
+        stop_bridge()
     except Exception:  # noqa: BLE001 - teardown must never block the exit
-        logger.debug("shutdown: background cleanup skipped", exc_info=True)
+        logger.debug("shutdown: EventBusBridge stop skipped", exc_info=True)
+
+    try:
+        from agent.tools.subagent.registry import shutdown_sweeper_blocking
+
+        if shutdown_sweeper_blocking(timeout=_SHUTDOWN_CLEANUP_BUDGET_SECONDS / 2):
+            logger.info("shutdown: subagent sweeper settled")
+    except Exception:  # noqa: BLE001 - teardown must never block the exit
+        logger.debug("shutdown: subagent sweeper stop skipped", exc_info=True)
 
 
 def _graceful_exit_after_signal(signum: int, _frame: object) -> None:

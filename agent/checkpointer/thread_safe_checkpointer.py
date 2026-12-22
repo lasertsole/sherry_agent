@@ -196,7 +196,7 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
     parent — no method overrides are needed.
     """
 
-    lock: asyncio.Lock  # type: ignore[reportIncompatibleVariableOverride]
+    lock: asyncio.Lock
     loop: Any  # explicitly None, avoids variance check
     _closed: bool
 
@@ -209,10 +209,10 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
         # Skip AsyncSqliteSaver.__init__ entirely – it creates an
         # asyncio.Lock (which binds to the current loop) and captures
         # self.loop.  Jump straight to BaseCheckpointSaver.
-        super(AsyncSqliteSaver, self).__init__(serde=serde)  # type: ignore[call-overload]
+        super(AsyncSqliteSaver, self).__init__(serde=serde)
         self.jsonplus_serde = JsonPlusSerializer()
         self.conn = conn
-        self.lock = _LoopSafeLock()  # type: ignore[assignment]
+        self.lock = _LoopSafeLock()
         self.loop = None  # explicitly no loop binding
         self.is_setup = False
         self._closed = False
@@ -259,7 +259,7 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
 
     def get_tuple(self, config: RunnableConfig) -> CheckpointTuple | None:
         self._raise_if_has_running_loop("get_tuple")
-        return asyncio.run(self.aget_tuple(config))  # type: ignore[arg-type]
+        return asyncio.run(self.aget_tuple(config))
 
     def list(
         self,
@@ -280,7 +280,7 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
         try:
             while True:
                 try:
-                    yield loop.run_until_complete(anext(aiter_))  # type: ignore[arg-type]
+                    yield loop.run_until_complete(anext(aiter_))
                 except StopAsyncIteration:
                     break
         finally:
@@ -301,7 +301,7 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
         new_versions: ChannelVersions,
     ) -> RunnableConfig:
         self._raise_if_has_running_loop("put")
-        return asyncio.run(self.aput(config, checkpoint, metadata, new_versions))  # type: ignore[arg-type]
+        return asyncio.run(self.aput(config, checkpoint, metadata, new_versions))
 
     def put_writes(
         self,
@@ -311,13 +311,11 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
         task_path: str = "",
     ) -> None:
         self._raise_if_has_running_loop("put_writes")
-        return asyncio.run(  # type: ignore[arg-type]
-            self.aput_writes(config, writes, task_id, task_path)
-        )
+        return asyncio.run(self.aput_writes(config, writes, task_id, task_path))
 
     def delete_thread(self, thread_id: str) -> None:
         self._raise_if_has_running_loop("delete_thread")
-        return asyncio.run(self.adelete_thread(thread_id))  # type: ignore[arg-type]
+        return asyncio.run(self.adelete_thread(thread_id))
 
     # ------------------------------------------------------------------
     # Cleanup — keep only the latest checkpoint per thread
@@ -402,6 +400,4 @@ class ThreadSafeAsyncSqliteSaver(AsyncSqliteSaver):
         channels: Sequence[str],
     ) -> Mapping[str, DeltaChannelHistory]:
         self._raise_if_has_running_loop("get_delta_channel_history")
-        return asyncio.run(  # type: ignore[arg-type]
-            self.aget_delta_channel_history(config=config, channels=channels)
-        )
+        return asyncio.run(self.aget_delta_channel_history(config=config, channels=channels))

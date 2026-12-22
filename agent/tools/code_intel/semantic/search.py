@@ -35,7 +35,7 @@ from config.features.agent_side import (
 )
 
 from ..roots import root_for_call
-from .indexer import SemanticIndexer, _unpack
+from .indexer import Embedder, Reranker, SemanticIndexer, _unpack
 
 _LOAD_SQL = """
     SELECT e.symbol_id, e.embedding, e.dim, e.chunk_text,
@@ -104,8 +104,8 @@ class SemanticSearch:
         semantic_config: CodeIntelSemanticConfig | None = None,
         *,
         indexer: SemanticIndexer | None = None,
-        embed_model: object | None = None,
-        reranker: object | None = None,
+        embed_model: Embedder | None = None,
+        reranker: Reranker | None = None,
     ) -> None:
         self._db_path = str(db_path)
         self._config = config or CODE_INTEL
@@ -118,7 +118,7 @@ class SemanticSearch:
 
     # -- model access ------------------------------------------------------
 
-    def _get_embed_model(self) -> object:
+    def _get_embed_model(self) -> Embedder:
         if self._embed_model is None:
             raise RuntimeError(
                 "code-intel semantic search requires a code embedder; "
@@ -163,7 +163,7 @@ class SemanticSearch:
             )
 
         try:
-            query_vector = self._get_embed_model().embed_query(query)  # type: ignore[attr-defined]
+            query_vector = self._get_embed_model().embed_query(query)
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - fail-open
             logger.warning("code_intel.semantic: query embedding failed: {}", exc)
             return SemanticSearchResult(
@@ -237,7 +237,7 @@ class SemanticSearch:
                 from models import build_reranker_model  # pyright: ignore[reportAttributeAccessIssue]
 
                 self._reranker = build_reranker_model()
-            ranked = self._reranker.rank(  # type: ignore[attr-defined]
+            ranked = self._reranker.rank(
                 query, [hit.fragment for hit in candidates], top_k=len(candidates)
             )
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - reranker is an optional refinement

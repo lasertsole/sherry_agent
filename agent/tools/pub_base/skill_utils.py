@@ -245,7 +245,8 @@ def parse_qualified_name(name: str) -> tuple[str | None, str]:
     """
     if ":" not in name:
         return None, name
-    return tuple(name.split(":", 1))  # type: ignore[return-value]
+    namespace, bare = name.split(":", 1)
+    return namespace, bare
 
 
 def is_valid_namespace(candidate: str | None) -> bool:

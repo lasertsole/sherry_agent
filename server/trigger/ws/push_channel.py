@@ -18,15 +18,20 @@ the call site) and provide their idempotent registration hook (loguru sink /
 sub-agent lifecycle hooks) plus their log wording.
 """
 
+from __future__ import annotations
+
 import asyncio
 import inspect
 import json
 import threading
 from collections import deque
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from collections.abc import Callable
 
 from loguru import logger
+
+if TYPE_CHECKING:
+    from robyn import WebSocketAdapter
 
 from server.trigger import auth
 from server.trigger import auth_user
@@ -66,7 +71,7 @@ class WSPushChannel:
                     queue.popleft()
                 queue.append(frame)
 
-    async def _sender(self, websocket: Any, queue: deque[str]) -> None:
+    async def _sender(self, websocket: WebSocketAdapter, queue: deque[str]) -> None:
         """Drain the per-websocket deque and send frames on the event loop."""
         while True:
             # Wait for at least one frame to be available.
@@ -88,7 +93,7 @@ class WSPushChannel:
 
     async def serve(
         self,
-        websocket: Any,
+        websocket: WebSocketAdapter,
         *,
         ensure_registered: Callable[[], None],
         handler_label: str,

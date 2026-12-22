@@ -16,14 +16,19 @@ auto-turn path historically serialized with ``ensure_ascii=False``) and
 ``warn_prefix`` (each site kept its own log wording).
 """
 
+from __future__ import annotations
+
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 
+if TYPE_CHECKING:
+    from robyn import WebSocketAdapter
+
 
 async def send_ws_json(
-    websocket: Any,
+    websocket: WebSocketAdapter | None,
     payload: dict[str, Any],
     *,
     ensure_ascii: bool = True,

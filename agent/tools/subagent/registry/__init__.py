@@ -94,7 +94,7 @@ from .generation import (
     is_superseded_run,
     get_latest_run_by_child_session_key,
 )
-from .sweeper import start_sweeper, stop_sweeper
+from .sweeper import start_sweeper, stop_sweeper, shutdown_sweeper_blocking
 from .lifecycle import (
     complete_subagent_run,
     resume_subagent_run,
@@ -191,6 +191,7 @@ __all__ = [
     "get_latest_run_by_child_session_key",
     "start_sweeper",
     "stop_sweeper",
+    "shutdown_sweeper_blocking",
     "complete_subagent_run",
     "resume_subagent_run",
     "finalize_suspended_deliveries",

@@ -22,6 +22,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, Protocol
 
 from loguru import logger
 
@@ -36,6 +37,27 @@ from ..indexer import CodeIndexer
 from .chunker import CodeChunk, SymbolRecord, build_chunk
 
 _EMBEDDABLE_KINDS = ("function", "method", "class")
+
+
+class Embedder(Protocol):
+    """Duck-typed embedding model contract (no eager model import)."""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
+
+
+class Reranker(Protocol):
+    """Duck-typed reranker contract (no eager model import)."""
+
+    def rank(
+        self,
+        query: str,
+        documents: list[str],
+        top_k: int | None = None,
+        gap_score: float | None = None,
+    ) -> list[dict[str, Any]]: ...
+
 
 _EMBED_SCHEMA: tuple[str, ...] = (
     """
@@ -99,7 +121,7 @@ class SemanticIndexer:
         config: CodeIntelConfig | None = None,
         semantic_config: CodeIntelSemanticConfig | None = None,
         *,
-        embed_model: object | None = None,
+        embed_model: Embedder | None = None,
         base_indexer: CodeIndexer | None = None,
     ) -> None:
         self._db_path = str(db_path)
@@ -124,7 +146,7 @@ class SemanticIndexer:
         for ddl in _EMBED_SCHEMA:
             conn.execute(ddl)
 
-    def _get_embed_model(self) -> object:
+    def _get_embed_model(self) -> Embedder:
         if self._embed_model is None:
             raise RuntimeError(
                 "code-intel semantic search requires a code embedder; "
@@ -206,7 +228,7 @@ class SemanticIndexer:
     def _embed_rows(
         self,
         conn: sqlite3.Connection,
-        model: object,
+        model: Embedder,
         rows: list[sqlite3.Row],
         root: Path,
         result: EmbeddingIndexResult,
@@ -246,7 +268,7 @@ class SemanticIndexer:
     def _flush(
         self,
         conn: sqlite3.Connection,
-        model: object,
+        model: Embedder,
         chunks: list[CodeChunk],
         result: EmbeddingIndexResult,
     ) -> bool:
@@ -257,7 +279,7 @@ class SemanticIndexer:
         """
         texts = [chunk.text for chunk in chunks]
         try:
-            vectors = model.embed_documents(texts)  # type: ignore[attr-defined]
+            vectors = model.embed_documents(texts)
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - one bad batch must not abort
             result.failed += len(chunks)
             result.errors.append(_model_error(exc))

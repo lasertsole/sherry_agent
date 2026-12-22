@@ -420,7 +420,7 @@ class RepetitionGuardWrapper:
     # Stream-mode detection
     # ------------------------------------------------------------------
     @staticmethod
-    def _can_intercept(stream_mode: Any) -> bool:
+    def _can_intercept(stream_mode: object) -> bool:
         """Return ``True`` when ``stream_mode`` includes ``"messages"``."""
         if stream_mode is None:
             return False

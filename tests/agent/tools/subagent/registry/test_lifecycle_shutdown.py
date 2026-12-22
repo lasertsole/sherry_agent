@@ -32,12 +32,18 @@ def _drain_deferred_timers():
 
 @pytest.fixture
 def _isolated_sweeper_state():
-    saved = (sweeper._backoff, sweeper._running, sweeper._sweeper_task)
+    saved = (sweeper._backoff, sweeper._running, sweeper._sweeper_task, sweeper._sweeper_loop)
     sweeper._backoff = None
     sweeper._running = False
     sweeper._sweeper_task = None
+    sweeper._sweeper_loop = None
     yield
-    sweeper._backoff, sweeper._running, sweeper._sweeper_task = saved
+    (
+        sweeper._backoff,
+        sweeper._running,
+        sweeper._sweeper_task,
+        sweeper._sweeper_loop,
+    ) = saved
 
 
 @pytest.mark.asyncio
@@ -72,3 +78,45 @@ async def test_stop_sweeper_cancels_deferred_timers(_isolated_sweeper_state):
 
     assert lifecycle._deferred_cleanup_timers == {}
     assert timer.cancelled()
+
+
+def test_shutdown_sweeper_blocking_cancels_task_on_owning_loop(_isolated_sweeper_state):
+    import asyncio
+    import threading
+
+    loop = asyncio.new_event_loop()
+    ready = threading.Event()
+    started = asyncio.Event()
+
+    async def _sweeper():
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            raise
+
+    def _run_loop():
+        asyncio.set_event_loop(loop)
+        sweeper_task = loop.create_task(_sweeper())
+        sweeper._sweeper_loop = loop
+
+        async def _boot():
+            await started.wait()
+            sweeper._sweeper_task = sweeper_task
+            ready.set()
+
+        loop.run_until_complete(_boot())
+        loop.run_forever()
+
+    thread = threading.Thread(target=_run_loop, daemon=True)
+    thread.start()
+    try:
+        assert ready.wait(timeout=5)
+        assert sweeper.shutdown_sweeper_blocking(timeout=2.0) is True
+        assert sweeper._sweeper_task is None
+        assert sweeper._sweeper_loop is None
+        assert sweeper.shutdown_sweeper_blocking(timeout=0.1) is False
+    finally:
+        loop.call_soon_threadsafe(loop.stop)
+        thread.join(timeout=5)
+        loop.close()

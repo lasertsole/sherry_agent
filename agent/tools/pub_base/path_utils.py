@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from langchain.agents.middleware.human_in_the_loop import HITLRequest
+    from agent.tools.pub_base.self_path_policy import SelfPathMode
 
 from config import ROOT_DIR
 from config.path import resolve_default_project_dir
@@ -670,7 +671,7 @@ def enforce_self_path_policy(
     """
     from agent.tools.pub_base.self_path_policy import classify_self_path
 
-    reason = classify_self_path(resolved, session_id, mode)  # type: ignore[arg-type]
+    reason = classify_self_path(resolved, session_id, cast("SelfPathMode", mode))
     if reason is None:
         return
 

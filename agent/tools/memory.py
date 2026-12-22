@@ -545,7 +545,7 @@ class MemoryStore:
             return self._success_response(target, "Entry already exists (no duplicate added).")
 
         new_entry_stub = {"content": content}
-        all_entries: list[dict[str, Any]] = entries + [new_entry_stub]  # type: ignore[list-item]
+        all_entries: list[dict[str, Any]] = entries + [new_entry_stub]
         max_entries = int(MEMORY_TOOL["max_entries_per_target"])
         evicted: list[dict[str, Any]] = []
         if target == "facts":
@@ -604,10 +604,7 @@ class MemoryStore:
         existing_set = {entry["content"] for entry in entries}
         new_items = [entry for entry in candidates if entry not in existing_set]
 
-        all_entries: list[dict[str, Any]] = entries + [
-            {"content": entry}
-            for entry in new_items  # type: ignore[list-item]
-        ]
+        all_entries: list[dict[str, Any]] = entries + [{"content": entry} for entry in new_items]
         max_entries = int(MEMORY_TOOL["max_entries_per_target"])
         if target == "facts":
             self._evict_least_active_to_fit(all_entries, limit, max_entries=max_entries)

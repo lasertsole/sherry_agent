@@ -52,7 +52,9 @@ __all__ = ["browser_ws_handler"]
 class BrowserWSSession:
     """One panel connection: the page it watches, its frames and its commands."""
 
-    def __init__(self, websocket: Any, manager: BrowserManager, session_id: str) -> None:
+    def __init__(
+        self, websocket: WebSocketAdapter, manager: BrowserManager, session_id: str
+    ) -> None:
         self.ws = websocket
         self.manager = manager
         self.session_id = session_id

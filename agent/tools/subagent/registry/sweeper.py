@@ -974,7 +974,7 @@ async def start_sweeper() -> None:
     runs immediately here (best-effort, in a worker thread: the scan does disk
     and git I/O and must not block startup).
     """
-    global _sweeper_task
+    global _sweeper_task, _sweeper_loop
     if _sweeper_task is not None and not _sweeper_task.done():
         return
 
@@ -999,12 +999,13 @@ async def start_sweeper() -> None:
     except Exception:  # noqa: BLE001 - boot must not fail over a cleanup scan
         logger.debug("boot TaskFlow GC skipped", exc_info=True)
 
+    _sweeper_loop = asyncio.get_running_loop()
     _sweeper_task = asyncio.create_task(_sweep_loop())
 
 
 async def stop_sweeper() -> None:
     """Stop the sweeper background task, wait for cancellation, and cancel pending deferred-cleanup timers."""
-    global _running, _sweeper_task, _backoff
+    global _running, _sweeper_task, _sweeper_loop, _backoff
     _running = False
     if _sweeper_task is not None:
         _sweeper_task.cancel()
@@ -1013,6 +1014,7 @@ async def stop_sweeper() -> None:
         except asyncio.CancelledError:  # noqa: S110
             pass
         _sweeper_task = None
+    _sweeper_loop = None
     # Deferred-cleanup timers are driven by the sweeper's lifecycle: cancel
     # them together with it so no timer outlives the stopped subsystem.
     from .lifecycle import shutdown_deferred_cleanup
@@ -1022,5 +1024,27 @@ async def stop_sweeper() -> None:
     _backoff = None
 
 
+def shutdown_sweeper_blocking(timeout: float = 0.5) -> bool:
+    """Bounded sync seam to stop the sweeper from a non-loop shutdown thread.
+
+    Runs the existing async :func:`stop_sweeper` on the owning loop via
+    ``run_coroutine_threadsafe`` so both the sweeper task cancellation and the
+    deferred-cleanup timer drain execute on the loop that created them.
+    Fail-open: returns False when no loop owns the sweeper or the budget expires.
+    """
+    global _sweeper_task, _sweeper_loop, _backoff, _running
+    task, loop = _sweeper_task, _sweeper_loop
+    if task is None or loop is None or loop.is_closed():
+        return False
+    try:
+        future = asyncio.run_coroutine_threadsafe(stop_sweeper(), loop)
+        future.result(timeout=max(0.0, timeout))
+        return True
+    except Exception:  # noqa: BLE001 - shutdown must never block the exit
+        logger.debug("sweeper shutdown did not settle within budget", exc_info=True)
+        return False
+
+
 _sweeper_task: asyncio.Task | None = None
+_sweeper_loop: asyncio.AbstractEventLoop | None = None
 _running = False

@@ -111,7 +111,7 @@ def _active(session_id: str) -> bool:
     return bool(EXECUTION_ADVISOR["enabled"])
 
 
-def _result_text(result: Any) -> str:
+def _result_text(result: object) -> str:
     """Flatten a tool result's content to text (string or multimodal blocks)."""
     content = getattr(result, "content", result if isinstance(result, str) else "")
     if isinstance(content, list):
@@ -322,16 +322,16 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         )
 
     @staticmethod
-    def _pressure_value(tool: Any) -> str:
+    def _pressure_value(tool: object) -> str:
         """Read ``delegation_pressure`` from the tool's own metadata."""
         meta = getattr(tool, "metadata", None)
         return str(meta.get("delegation_pressure", "")) if isinstance(meta, dict) else ""
 
-    def _excluded(self, tool: Any) -> bool:
+    def _excluded(self, tool: object) -> bool:
         return self._pressure_value(tool) == "exclude"
 
     @staticmethod
-    def _spawn_accepted(result: Any) -> bool:
+    def _spawn_accepted(result: object) -> bool:
         """True only for a positively accepted/pending ``sessions_spawn`` result.
 
         A failed spawn must not release the pressure: the model still has no
@@ -352,7 +352,7 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
         )
 
     @staticmethod
-    def _taskflow_dispatched(result: Any) -> bool:
+    def _taskflow_dispatched(result: object) -> bool:
         """True when a TaskFlow call really spawned child work.
 
         A dispatch answer that starts with ``Error:`` never counts (the plan's

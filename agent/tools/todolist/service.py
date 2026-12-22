@@ -102,7 +102,7 @@ def _serialized_mutation[MutationFn: Callable[..., Any]](
         async with _session_mutation_lock(str(session_id or "")):
             return await method(*args, **kwargs)
 
-    return wrapper  # type: ignore[return-value]
+    return wrapper  # type: ignore[return-value]  # decorator widens signature
 
 
 # TaskFlow's terminal step status; a linked step must reach it before the todo

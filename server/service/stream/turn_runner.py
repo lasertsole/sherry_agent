@@ -35,10 +35,13 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from collections.abc import Callable, Sequence
 
 from loguru import logger
+
+if TYPE_CHECKING:
+    from robyn import WebSocketAdapter
 
 from config.features import WS_STREAM
 from server.queue.user_input_queue import UserInputQueueStatus
@@ -232,7 +235,7 @@ def register_default_ws_executor() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def _send_ws(websocket: Any, payload: dict[str, Any]) -> None:
+async def _send_ws(websocket: WebSocketAdapter | None, payload: dict[str, Any]) -> None:
     """Send a JSON frame, tolerating a missing socket (frames are skippable).
 
     Delegates to the shared :func:`server.utils.ws_helpers.send_ws_json`
@@ -670,7 +673,7 @@ class WsTurnExecutor(BatchTurnExecutor):
         self,
         session_id: str,
         batch: Sequence[TurnInput],
-        websocket: Any,
+        websocket: WebSocketAdapter | None,
         turn_info: dict[str, Any],
     ) -> None:
         """Drive ONE generation for the whole batch (runs as the child task).

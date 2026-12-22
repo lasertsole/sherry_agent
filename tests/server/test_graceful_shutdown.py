@@ -157,3 +157,50 @@ class TestDoGracefulCleanup:
 
         # Fail-open: a teardown error must neither raise nor delay the exit.
         assert server_main._do_graceful_cleanup() is None
+
+    def test_the_default_path_stops_bridge_and_sweeper(self, monkeypatch: pytest.MonkeyPatch):
+        import agent.tools.subagent.events as events
+        import agent.tools.subagent.registry as registry
+
+        calls: list[float] = []
+        monkeypatch.setattr(events, "stop_bridge", lambda: calls.append(-1.0))
+        monkeypatch.setattr(
+            registry, "shutdown_sweeper_blocking", lambda *, timeout: calls.append(timeout) or True
+        )
+
+        server_main._do_graceful_cleanup()
+
+        assert calls[0] == -1.0
+        assert calls[1] == pytest.approx(server_main._SHUTDOWN_CLEANUP_BUDGET_SECONDS / 2)
+
+    def test_subsystem_stops_run_even_when_background_kill_is_disabled(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        import agent.tools.subagent.events as events
+        import agent.tools.subagent.registry as registry
+        import config.features as features
+
+        called: list[str] = []
+        monkeypatch.setitem(features.TERMINAL_BG, "kill_on_shutdown", False)
+        monkeypatch.setattr(events, "stop_bridge", lambda: called.append("bridge"))
+        monkeypatch.setattr(
+            registry,
+            "shutdown_sweeper_blocking",
+            lambda *, timeout: called.append("sweeper") or True,
+        )
+
+        server_main._do_graceful_cleanup()
+
+        assert called == ["bridge", "sweeper"]
+
+    def test_a_subsystem_stop_failure_still_returns(self, monkeypatch: pytest.MonkeyPatch):
+        import agent.tools.subagent.events as events
+        import agent.tools.subagent.registry as registry
+
+        def _boom(**_kwargs):
+            raise RuntimeError("teardown failed")
+
+        monkeypatch.setattr(events, "stop_bridge", _boom)
+        monkeypatch.setattr(registry, "shutdown_sweeper_blocking", _boom)
+
+        assert server_main._do_graceful_cleanup() is None

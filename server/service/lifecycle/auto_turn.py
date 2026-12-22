@@ -22,6 +22,8 @@ owned by `async_generate`), no direct SQLite access ( store is the only
 persistence door), loguru-only logging.
 """
 
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import threading
@@ -29,10 +31,13 @@ import time
 import uuid
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from contextvars import ContextVar
 
 from langchain_core.messages import HumanMessage
+
+if TYPE_CHECKING:
+    from robyn import WebSocketAdapter
 from loguru import logger
 
 from server.utils.ws_helpers import send_ws_json
@@ -79,12 +84,12 @@ _INFLIGHT_LOCK = threading.Lock()  # NEVER held across await
 _AUTO_TURN_CTX: ContextVar[frozenset[str]] = ContextVar("sherry_auto_turn_ctx", default=frozenset())
 
 
-def get_websocket_by_session_id(session_id: str) -> Any:
+def get_websocket_by_session_id(session_id: str) -> WebSocketAdapter | None:
     """Module-level seam over the RelationManager singleton (tests monkeypatch this)."""
     return relation_register.get_websocket_by_session_id(session_id)
 
 
-async def _send_ws(websocket: Any, payload: dict[str, Any]) -> None:
+async def _send_ws(websocket: WebSocketAdapter | None, payload: dict[str, Any]) -> None:
     """Best-effort WS delivery; the socket may be gone at any moment.
 
     Delegates to the shared :func:`server.utils.ws_helpers.send_ws_json`

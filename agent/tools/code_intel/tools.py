@@ -26,6 +26,7 @@ from loguru import logger
 from pydantic import BaseModel, Field, PrivateAttr
 
 from agent.tools.pub_base.tool_utils import instantiate_tool
+from agent.tools.code_intel.semantic.indexer import Embedder, Reranker
 
 from config.features.agent_side import (
     CODE_INTEL,
@@ -360,7 +361,7 @@ def _semantic_profile(cfg: CodeIntelSemanticConfig) -> CodeEmbedderProfile | Non
     return profiles.get(name)
 
 
-def _semantic_enabled(cfg: CodeIntelSemanticConfig, embed_model: object | None) -> bool:
+def _semantic_enabled(cfg: CodeIntelSemanticConfig, embed_model: Embedder | None) -> bool:
     """Whether the code-intel semantic layer may register its tool.
 
     Tests may inject an embedder (``embed_model``) to bypass provisioning; the
@@ -388,8 +389,8 @@ def build_code_intel_tools(
     semantic_config: CodeIntelSemanticConfig | None = None,
     root: Path | None = None,
     db_path: str | None = None,
-    embed_model: object | None = None,
-    reranker: object | None = None,
+    embed_model: Embedder | None = None,
+    reranker: Reranker | None = None,
 ) -> list[BaseTool]:
     """Build the RESEARCHER-only code intelligence tools.
 

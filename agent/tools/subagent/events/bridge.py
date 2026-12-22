@@ -31,6 +31,7 @@ from .core import InboundMessage as FSInboundMessage, get_event_bus
 # ── Bridge state ────────────────────────────────────────────────────────
 
 _bridge_task: asyncio.Task[None] | None = None
+_bridge_loop: asyncio.AbstractEventLoop | None = None
 _running = False
 
 
@@ -149,7 +150,7 @@ def start_bridge() -> None:
     Called by ``init_registry()`` during service startup.
     No-op if the bridge is already running or no event loop exists.
     """
-    global _bridge_task, _running
+    global _bridge_task, _bridge_loop, _running
 
     if _running or _bridge_task is not None:
         logger.debug("EventBusBridge already running, skipping start")
@@ -162,16 +163,29 @@ def start_bridge() -> None:
         return
 
     _running = True
+    _bridge_loop = loop
     _bridge_task = loop.create_task(_consume_loop())
     logger.info("EventBusBridge started on event loop")
 
 
 def stop_bridge() -> None:
-    """Cancel the bridge consume loop. Called at service shutdown."""
-    global _bridge_task, _running
+    """Cancel the bridge consume loop. Called at service shutdown (any thread)."""
+    global _bridge_task, _bridge_loop, _running
 
-    if _bridge_task and not _bridge_task.done():
-        _ = _bridge_task.cancel()
+    task = _bridge_task
     _bridge_task = None
+    _bridge_loop = None
     _running = False
+    if task is not None and not task.done():
+        loop = task.get_loop()
+        try:
+            if asyncio.get_running_loop() is loop:
+                task.cancel()
+            elif not loop.is_closed():
+                # Shutdown runs on a daemon thread while Robyn owns the loop;
+                # cancelling a foreign task directly is not thread-safe.
+                loop.call_soon_threadsafe(task.cancel)
+        except RuntimeError:
+            if not loop.is_closed():
+                loop.call_soon_threadsafe(task.cancel)
     logger.info("EventBusBridge stopped")

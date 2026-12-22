@@ -96,7 +96,7 @@ def _session_id(config: RunnableConfig, runtime: Any, state: Any = None) -> str:
     return str(configurable.get("session_id") or "")
 
 
-def _extract_tool_message(output: Any) -> ToolMessage | None:
+def _extract_tool_message(output: object) -> ToolMessage | None:
     """The bare ToolMessage in one outputs element (plain or Command-wrapped)."""
     if isinstance(output, ToolMessage):
         return output
@@ -108,7 +108,7 @@ def _extract_tool_message(output: Any) -> ToolMessage | None:
     return None
 
 
-def _msg_content_size(output: Any) -> int:
+def _msg_content_size(output: object) -> int:
     """Text char count of an outputs element (0 for non-tool results)."""
     msg = _extract_tool_message(output)
     if msg is None:
@@ -125,7 +125,7 @@ def _msg_content_size(output: Any) -> int:
     return 0
 
 
-def _is_already_evicted(output: Any) -> bool:
+def _is_already_evicted(output: object) -> bool:
     """True when a result already carries the eviction/offload marker."""
     msg = _extract_tool_message(output)
     if msg is None:
@@ -196,7 +196,7 @@ def _enforce_batch_size_limit(outputs: list[Any], session_id: str) -> list[Any]:
     return result
 
 
-def _tool_output_is_error(output: Any) -> bool:
+def _tool_output_is_error(output: object) -> bool:
     """True when a tool result says it errored (ToolMessage status or Command tail)."""
     from langgraph.types import Command
 
@@ -408,5 +408,5 @@ def install_safe_tool_node() -> None:
     # in its public exports, so the patch target is read via ``getattr``.
     if getattr(factory, "ToolNode", None) is SafeToolNode:
         return
-    factory.ToolNode = SafeToolNode  # type: ignore[assignment]
+    factory.ToolNode = SafeToolNode  # type: ignore[reportPrivateImportUsage]  # runtime monkeypatch
     logger.info("SafeToolNode installed (enforce={})", TOOL_PARALLEL["enforce"])

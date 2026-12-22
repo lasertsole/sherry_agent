@@ -85,6 +85,8 @@ def _render_wrapper(stub: ToolStub) -> str:
 
 _STUB_TEMPLATE = '''"""Auto-generated PTC tool proxy — do not edit.
 
+from __future__ import annotations
+
 The parent process (Sherry) generated this module for one `execute_code`
 invocation. It forwards every tool call to the parent over a localhost TCP
 RPC socket. The socket lives only for the duration of the script.
@@ -99,7 +101,7 @@ _RPC_HOST = "__RPC_HOST__"
 _RPC_PORT = __RPC_PORT__
 
 
-def _rpc_call(tool_name, args):
+def _rpc_call(tool_name: str, args: dict) -> object:
     """Send one RPC request and block for its response."""
     import os
 
@@ -138,17 +140,17 @@ def _rpc_call(tool_name, args):
 __WRAPPERS__
 
 # === Built-in helpers (no tool call; run locally) ===
-def json_parse(text):
+def json_parse(text: str) -> object:
     """`json.loads` with strict=False (tolerates control characters)."""
     return json.loads(text, strict=False)
 
 
-def shell_quote(value):
+def shell_quote(value: str) -> str:
     """Shell-quote a value for safe interpolation into a command string."""
     return shlex.quote(value)
 
 
-def retry(fn, max_attempts=3, delay=2):
+def retry(fn, max_attempts: int = 3, delay: float = 2) -> object:
     """Call `fn` up to `max_attempts` times with exponential backoff."""
     for attempt in range(max_attempts):
         try:

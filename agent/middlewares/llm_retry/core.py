@@ -34,7 +34,7 @@ middleware is a plain bounded retry loop.
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -480,12 +480,12 @@ class LLMRetryMiddleware(AgentMiddleware):
 
     def _get_session_id(self, request: ModelRequest) -> str | None:
         state = getattr(request, "state", None) or {}
-        session_id = state.get("session_id") if hasattr(state, "get") else None
+        session_id = state.get("session_id") if isinstance(state, Mapping) else None
         return session_id or None
 
     @staticmethod
-    def _session_id_from_state(state: Any) -> str | None:
-        session_id = state.get("session_id") if hasattr(state, "get") else None
+    def _session_id_from_state(state: object) -> str | None:
+        session_id = state.get("session_id") if isinstance(state, Mapping) else None
         return session_id or None
 
     def _raise_if_provider_stale(self, session_id: str) -> None:
@@ -595,7 +595,7 @@ class LLMRetryMiddleware(AgentMiddleware):
             )
 
     @staticmethod
-    def _is_empty_completion(result: Any) -> bool:
+    def _is_empty_completion(result: object) -> bool:
         """A call with no text, no tool calls and no usage (ZCode's empty turn)."""
         if not isinstance(result, AIMessage):
             return False
@@ -955,7 +955,7 @@ def _detect_media_types_in_messages(messages: list[Any]) -> set[MediaType]:
     return found
 
 
-def _extract_ai_text(result: Any) -> str:
+def _extract_ai_text(result: object) -> str:
     """Best-effort text of the AIMessage carried by a handler result.
 
     The handler may return a bare ``AIMessage`` or a ``ModelRequest``-shaped

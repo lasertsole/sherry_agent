@@ -643,7 +643,7 @@ async def _try_auto_resume_taskflow(run: SubagentRunRecord) -> bool:
             declared_outcome = "blocked"
         else:
             declared_outcome = None
-        answer = await taskflow_resume.coroutine(  # type: ignore[attr-defined]
+        answer = await taskflow_resume.coroutine(  # type: ignore[attr-defined]  # dynamic BaseTool
             flow_id=flow_id,
             child_session_key=run.child_session_key,
             result=result_text,

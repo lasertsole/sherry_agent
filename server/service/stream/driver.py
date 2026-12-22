@@ -32,14 +32,20 @@ small subclass overriding only its site-specific knobs:
                           ``""``/``0`` while the auto turn historically sends
                           ``null``.
 
-Only stdlib + loguru are imported here so ``turn_runner`` can import this
-module eagerly without the circular-import poison described in its docstring.
+Only stdlib + loguru (plus a ``TYPE_CHECKING``-only robyn protocol) are
+imported here so ``turn_runner`` can import this module eagerly without the
+circular-import poison described in its docstring.
 """
+
+from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from collections.abc import AsyncGenerator, Mapping
+
+if TYPE_CHECKING:
+    from robyn import WebSocketAdapter
 
 
 class StreamDriver:
@@ -52,7 +58,7 @@ class StreamDriver:
     def __init__(
         self,
         session_id: str,
-        websocket: Any,
+        websocket: WebSocketAdapter | None,
         turn_info: Mapping[str, Any] | None = None,
         turn_id: str = "",
     ) -> None:

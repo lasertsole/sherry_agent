@@ -228,7 +228,7 @@ def _probe_abi() -> int:
     """The landlock ABI version, 0 when unsupported (never raises)."""
     global _ABI_CACHE
     if _ABI_CACHE is not False and _ABI_CACHE is not None:
-        return int(_ABI_CACHE)  # type: ignore[arg-type]
+        return int(_ABI_CACHE)
     import ctypes
 
     if platform.machine() not in _SUPPORTED_MACHINES or sys.platform != "linux":

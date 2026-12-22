@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from config.features import SAFETY_FILTER, SafetyFilterConfig
 from config.sherry_settings import SHERRY_CONFIG_PATH, load_sherry_settings
@@ -60,7 +60,7 @@ def _settings() -> dict[str, Any]:
 
 def safety_filter_config() -> SafetyFilterConfig:
     """The live configuration (typed view of :func:`_settings`)."""
-    return _settings()  # type: ignore[return-value]
+    return cast("SafetyFilterConfig", _settings())
 
 
 def safety_enabled() -> bool:

@@ -188,7 +188,7 @@ except ImportError:
     def _fallback_hook_config(*, can_jump_to: list[str] | None = None):
         def _decorator(func):
             if can_jump_to is not None:
-                func.__can_jump_to__ = can_jump_to  # type: ignore[attr-defined]
+                func.__can_jump_to__ = can_jump_to
             return func
 
         return _decorator

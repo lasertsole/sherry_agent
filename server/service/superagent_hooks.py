@@ -185,7 +185,7 @@ async def _session_heal(payload: dict[str, Any]) -> dict[str, Any]:
         key,
         build_agent_config(key),
         str(payload.get("partial_text") or ""),
-        reason,  # type: ignore[arg-type]
+        reason,
     )
     return {"ok": True, "key": key, "healed": True, "marker_id": marker.marker_id}
 

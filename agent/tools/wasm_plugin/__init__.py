@@ -31,8 +31,11 @@ def build_wasm_tools() -> list[BaseTool]:
         if not entry.enabled:
             logger.debug("WASM plugin '{}' is disabled", entry.name)
             continue
+        if entry.plugin is None:
+            logger.warning("WASM plugin '{}' has no loaded plugin object", entry.name)
+            continue
         try:
-            tool = build_wasm_tool(entry.plugin)  # type: ignore[arg-type]
+            tool = build_wasm_tool(entry.plugin)
             ensure_tool_metadata(tool, defaults=WASM_TOOL_METADATA)
             tools.append(tool)
         except Exception as exc:  # noqa: BLE001 — per-plugin failure isolation
