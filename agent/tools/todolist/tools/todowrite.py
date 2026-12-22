@@ -34,8 +34,9 @@ _FANOUT_REMINDER = """
 [SYSTEM REMINDER] Consider whether any of these tasks should be delegated to subagents.
 - Set delegation="subagent" for tasks that are independent with disjoint write scopes
 - Set delegation="self" for interdependent or trivial tasks
-- Declare dependencies with taskflow(action='run_task', ..., depends_on=[...]); TaskFlow blocks
-  and unlocks steps, then taskflow(action='dispatch') batches the ready ones in parallel
+- Declare dependencies with taskflow(action='run_task', ..., depends_on=[...]); ready steps
+  auto-dispatch at plan/resume time and taskflow(action='wait_all') waits for the whole flow
+  (only retry a failed spawn with taskflow(action='dispatch'))
 - Route by category: quick|deep|ultrabrain|visual|git|writing
 
 Prefer local actions (patch/add/remove) over rewriting the whole list: they keep

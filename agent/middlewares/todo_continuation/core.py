@@ -127,18 +127,21 @@ Review the block reasons in the board and pick one action per blocked step:
 # The ordinary continuation says "continue working on the next pending task",
 # which invites the model to declare completion or open new work while a child
 # is still writing its result. This directive narrows the decision to the one
-# action that is meaningful now — wait for the children and process their
-# results. The board footer (``_build_flow_block``) already names wait_all +
-# resume; this prompt makes waiting the whole instruction instead of a footnote.
+# action that is meaningful now — wait for the whole flow to stop and process
+# what it reports. The board footer (``_build_flow_block``) already names
+# wait_all; this prompt makes waiting the whole instruction instead of a footnote.
 _WAIT_ONLY_PROMPT = """[SYSTEM DIRECTIVE: STEPS IN FLIGHT]
 
 Your plan is NOT finished — TaskFlow step children are still running.
-Call `taskflow(action='wait_all')` now to wait for the in-flight steps,
-then `taskflow(action='resume')` to inject their results. Continue closing
-the flow with `taskflow(action='finish')` once every step is terminal.
+Call `taskflow(action='wait_all')` now: it waits for the ENTIRE flow,
+following auto-dispatched waves and retry replacements until no dispatched
+steps remain, the flow becomes terminal, or a problem stops it. Then close
+the flow with `taskflow(action='finish')` if every step is done; handle any
+blocked/failed step the report names.
 
-Do NOT declare completion and do NOT start new work until every dispatched
-step has settled and its result has been processed.
+Do NOT declare completion and do NOT start new work (including implementing
+a dispatched step yourself) until every dispatched step has settled and its
+result has been processed.
 
 {todo_status}
 {flow_status}"""
@@ -257,8 +260,8 @@ no reviewer subagent is spawned for it.
 _VERIFY_SETTLE_WARNING = """
 [WARNING: SUB-TASKS STILL RUNNING]
 Some TaskFlow step children are still in flight and their edits may not have
-landed yet. Before completing verification, wait for them (taskflow
-action='wait_all' then 'resume') or re-check the work — a completion now may
+landed yet. Before completing verification, call `taskflow(action='wait_all')`
+to wait for the whole flow to stop, or re-check the work — a completion now may
 miss their final changes. If they are genuinely abandoned, cancel those steps
 first and note it in the verify evidence.
 """
@@ -466,9 +469,11 @@ def _build_flow_block(flows: list[dict]) -> str:
                 "taskflow(action='finish') (or taskflow(action='cancel') if the work is abandoned)"
             )
     lines.append(
-        "Board actions: dispatched steps need taskflow(action='wait_all') then "
-        "taskflow(action='resume') to inject their results; ready steps are "
-        "auto-dispatched (retry a failed spawn with taskflow(action='dispatch')); "
+        "Board actions: dispatched steps need taskflow(action='wait_all') to wait "
+        "for the whole flow to finish or stop (it follows auto-dispatched waves and "
+        "retry replacements; auto-resume injects results; call resume only if a "
+        "settled child still shows dispatched); ready steps are auto-dispatched "
+        "(retry a failed spawn with taskflow(action='dispatch')); "
         "blocked steps need a decision — replan, cancel that branch, or inject the "
         "missing result."
     )

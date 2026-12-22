@@ -286,7 +286,7 @@ Phase 3: Execute next checkbox (scheduling delegated to TaskFlow)
   → Decompose into atomic sub-tasks
   → Register as TaskFlow steps: taskflow(action="run_task", flow_id, task, depends_on=[...])
   → Blocked steps not dispatched; ready steps via taskflow(action="dispatch")
-  → taskflow(action="wait_all") → taskflow(action="resume") (inject result, unlock successors)
+  → taskflow(action="wait_all") waits for the whole flow to finish or stop (auto-resume injects results, unlocks successors)
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: Verify and record evidence → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: Mark progress → edit checkbox - [ ] → - [x], continue without asking
@@ -302,7 +302,7 @@ Phase 5: Mark progress → edit checkbox - [ ] → - [x], continue without askin
    - Step becomes `done`; dependent `blocked` steps unlock to `ready` (returned).
    - `auto_dispatch=True` (the default) spawns the whole ready set immediately; pass `auto_dispatch=False` to only unlock.
 4. `taskflow(action="dispatch", flow_id, step_ids)` — batch parallel dispatch ready steps.
-5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — wait for dispatched children to settle.
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — wait for the whole flow to finish or stop (auto-dispatched waves are followed).
 6. `taskflow(action="finish", flow_id, summary)` — wrap up; `taskflow_inspect(action="summary")` anytime for re-read.
 
 ### Step State Machine (TaskFlow Authority)
@@ -325,7 +325,7 @@ blocked (deps not all done; run_task only registers, no spawn)
 | Block when deps unsatisfied     | `taskflow(action="run_task", ..., depends_on=[...])` registers `blocked`, no spawn |
 | Unlock successors on completion | `taskflow(action="resume")` marks step `done` + `unlock_dependents`                |
 | Parallel dispatch               | `taskflow(action="dispatch", flow_id, step_ids)` batch dispatch ready steps        |
-| Wait for parallel children      | `taskflow(action="wait_all", ...)` flow-scoped bounded poll                        |
+| Wait for parallel children      | `taskflow(action="wait_all", ...)` whole-flow bounded wait                         |
 | Re-read DAG status              | `taskflow_inspect(action="summary", flow_id)` renders per-step status + counts             |
 
 ### Parallel Delivery Channel Decision

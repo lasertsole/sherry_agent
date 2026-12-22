@@ -2,8 +2,9 @@
 
 Two consumers used to poll the registry for a run reaching TERMINAL:
 
-- ``taskflow_wait_all`` polls only the child sessions recorded on its flow's
-  dispatched steps (a flow/children-scoped wait);
+- ``taskflow_wait_all`` waits for the whole flow while polling only the child
+  sessions recorded on its flow's dispatched steps (and re-subscribes when
+  auto-dispatch/retry adds a new child key);
 - the registry sweeper polls the whole registry on its periodic cycle.
 
 Both now subscribe here and are woken the instant a run turns terminal. This is

@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow 提供基于 SQLite（乐观锁、WAL 模式）的跨轮次持久化任务流管理。核心能力包括：分离式子代理步骤派发、DAG 依赖管理、批量并行派发、有界轮询等待、幂等结果注入。三个分组工具覆盖十六个 action 的完整生命周期 API，与 openclaw managedFlows 接口对齐：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`，外加 `taskflow_inspect(action="summary")`（只读重读）、`taskflow(action="set_waiting")`（挂起等待）、`taskflow_inspect(action="progress")`（进度报告）、`taskflow(action="budget")`（Token/成本预算）、`taskflow(action="update_steps")`（全量替换步骤列表）和 `taskflow_inspect(action="list")`（会话面板）。
+> TaskFlow 提供基于 SQLite（乐观锁、WAL 模式）的跨轮次持久化任务流管理。核心能力包括：分离式子代理步骤派发、DAG 依赖管理、批量并行派发、整条 flow 有界等待、幂等结果注入。三个分组工具覆盖十六个 action 的完整生命周期 API，与 openclaw managedFlows 接口对齐：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`，外加 `taskflow_inspect(action="summary")`（只读重读）、`taskflow(action="set_waiting")`（挂起等待）、`taskflow_inspect(action="progress")`（进度报告）、`taskflow(action="budget")`（Token/成本预算）、`taskflow(action="update_steps")`（全量替换步骤列表）和 `taskflow_inspect(action="list")`（会话面板）。
 
 
 
@@ -122,7 +122,7 @@ agent/tools/taskflow/
 
     ├── taskflow_dispatch.py  # 批量派发多个就绪步骤
 
-    ├── taskflow_wait_all.py  # 有界轮询等待已派发步骤完成
+    ├── taskflow_wait_all.py  # 全流程有界等待（自动派发波次 + 重试）
 
     ├── taskflow_resume.py    # 注入结果、标记完成、解锁后继（幂等）
 
@@ -442,13 +442,14 @@ async def taskflow(action="wait_all",
 
 
 
-等待此流的已派发子代理会话完成（或超时）。仅轮询此流已派发步骤上记录的子代理会话——无关的后台子代理永远不会阻塞返回。
+等待这条 flow 完成或到达停止点：没有已派发步骤剩余（跟随自动派发的下游波次与重试替换）、flow 进入终态或超时。仅轮询此流已派发步骤上记录的子代理会话——无关的后台子代理永远不会阻塞返回。
 
 
 
 - 未知/缺失的 run 视为已完成（永不挂起）。
 
-- 超时时返回部分报告，指示用 `taskflow(action="resume")` 处理已完成的子代理并再次调用 `wait_all`。
+- flow 停下时，报告给出 flow 状态、各状态计数、每个未完成步骤及其阻塞/失败原因，以及下一步动作（finish / dispatch / resume / replan）。
+- 超时时返回部分报告并要求再次调用 `wait_all`；若已落定的子代理仍显示 `dispatched`，调用方可对它调用 `taskflow(action="resume")`。
 
 - 没有任何已派发步骤时立即返回：给出各状态计数与可执行的下一步（派发 ready / 依赖已满足的 blocked 步骤、resume 上游子代理、终结流则 finish），而不是一句空响应。
 
@@ -731,11 +732,11 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 
 
-### 有界轮询等待（`taskflow(action="wait_all")`）
+### 整条 flow 的有界等待（`taskflow(action="wait_all")`）
 
 
 
-流级范围：仅轮询此流已派发步骤上记录的子代理会话。不会因无关后台子代理而阻塞。轮询间隔有下限（最小 `0.05s`）。未知/缺失的 run 视为已完成（永不挂起）。超时返回部分报告。
+整条 flow 范围：仅轮询此流已派发步骤上记录的子代理会话，跟随自动派发的下游波次与重试替换，直到没有已派发步骤剩余、flow 进入终态或超时。不会因无关后台子代理而阻塞。轮询间隔有下限（最小 `0.05s`）。未知/缺失的 run 视为已完成（永不挂起）。超时返回部分报告。
 
 
 
@@ -855,6 +856,6 @@ resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dis
 
 - **`done` ≠ 成功**：步骤 `done` 表示"结果已注入**且该步骤配置的质量门全部通过**"。在**未配置任何期望**（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）时退化为旧含义，因此除非调用方声明 `step_outcome="failure"`，失败的子代理仍会落到 `done`。要让闭环接住失败：声明期望（`response_schema` 的校验是免费的，且在判别调用之前执行）或声明结果；`failed` 会让依赖者保持阻塞，而 `retry_policy` 仍在预算内重新派发已结束的子代理（判别器对 `block` 判定或预算耗尽依旧标记 `blocked`）。 完整规则与每道门各自的作用见[判断门](../gates/README.zh.md)。
 
-- **`taskflow(action="wait_all")` 超时为有界轮询**：永不完成的子代理会话不会自动使流失败。超时返回部分报告。
+- **`taskflow(action="wait_all")` 超时为整条 flow 的有界轮询**：永不完成的子代理会话不会自动使流失败。超时返回部分报告，再次 `wait_all` 会继续等待。
 
 - **步骤 id 为顺序分配**：注册时分配 `step-{len(steps)+1}`。如果步骤被并发追加，id 在冲突重试时由 `build_state` 重新计算。

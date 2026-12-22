@@ -241,8 +241,8 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             f"You created a todo list with {todo_count} items.\n"
             "A task this large benefits from parallel delegation: "
             '`taskflow(action="plan")` converts your todos into a DAG that '
-            "auto-dispatches each step to a subagent — you coordinate via "
-            "`wait_all` / `resume`, the subagents do the reading and editing.\n"
+            "auto-dispatches each step to a subagent — `wait_all` waits for the whole "
+            "flow to finish or stop while the subagents do the reading and editing.\n"
             "This is advisory — continue with `todo` if the steps are quick "
             "and sequential."
         )
@@ -252,8 +252,8 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
             return (
                 f"You have made {calls} read calls while your TaskFlow subagents are "
                 "working.\nInstead of reading extensively yourself, consider:\n"
-                '- `taskflow(action="wait_all")` to wait for dispatched steps to '
-                "complete.\n"
+                '- `taskflow(action="wait_all")` to wait for the whole flow to '
+                "finish or stop (it follows auto-dispatched waves).\n"
                 '- `taskflow(action="dispatch")` to dispatch more ready steps.\n'
                 "Let your subagents do the reading — you focus on coordination."
             )
@@ -287,8 +287,8 @@ class ExecutionAdvisorGate(AfterAgentHooksMixin, BeforeAgentHooksMixin, AgentMid
                 "[DELEGATION PRESSURE — ESCALATED]\n\n"
                 f"You have made {calls} read calls while TaskFlow subagents are "
                 "working.\nSTOP reading. Your subagents are doing the work.\n"
-                'Call `taskflow(action="wait_all")` to wait for results, then '
-                '`taskflow(action="resume")` to inject them.\n'
+                'Call `taskflow(action="wait_all")` to wait for the whole flow to '
+                "finish or stop; auto-resume injects results.\n"
                 "Do not continue reading on your own."
             )
         if gate.has_todowrite and not gate.has_taskflow:

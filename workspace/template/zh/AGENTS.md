@@ -42,14 +42,14 @@
 - delegation="subagent"：多文件、超过 100 行、逻辑复杂、可并行或需要专门角色的任务，可以委派，但直接实现同样有效；选择更快、更容易验证的方式
 - 长时间的外部资料检索（网页/issue/上游 PR、跨仓库查找）：用 sessions_spawn(functional_role="researcher") 派只读 researcher；主代理继续本地最小 patch 与验证，不要让检索阻塞编辑
 - 代码编辑、测试编写与修复都可以直接做，也可以委派；选择更快、更容易验证的方式
-- 用 taskflow(action="run_task", depends_on=[...]) 声明依赖；就绪步骤会在 plan 时和每次 resume 时自动派发，通常不需要手动 dispatch。只有自动派发的 spawn 失败时（TaskFlow board 显示 "dispatch failed"）才用 taskflow(action="dispatch") 重试；用 taskflow(action="wait_all") 等待
+- 用 taskflow(action="run_task", depends_on=[...]) 声明依赖；就绪步骤会在 plan 时和每次 resume 时自动派发，通常不需要手动 dispatch。只有自动派发的 spawn 失败时（TaskFlow board 显示 "dispatch failed"）才用 taskflow(action="dispatch") 重试；用 taskflow(action="wait_all") 等待整个 flow（所有自动派发波次和重试替换）完成或停下。子代理运行期间不要自己实现已派发 step 的工作。
 - **只在确实有帮助时并行**：depends_on 只写真正的数据依赖；彼此独立的工作可以写成并列分支，但顺序执行或直接实现同样有效。不要为了做出并行的 DAG 而强行拆分工作
 
 ### 转换屏障（CRITICAL）
 
 - 当子代理仍在运行时，不要把 todo 标记为 completed
 - 当 TaskFlow 关联的 todo 对应的 TaskFlow step 不是 `done` 时，不要标记为 completed（step 状态为 `blocked`/`ready`/`dispatched` 都表示"未完成"）
-- 必须等待子代理返回并通过 taskflow(action="resume") 注入结果后，才能更新 todo 状态；只有 resume 注入结果后 step 才会变成 `done`
+- 必须等待子代理结果自动 resume 注入 TaskFlow 后才能更新 todo 状态；仅当已落定的子进程仍显示 `dispatched` 时才需要手动调用 taskflow(action="resume")。只有结果注入后 step 才会变成 `done`
 - 如果子代理失败，把 todo 标记为 cancelled 并重新规划
 
 ### 完成验证契约

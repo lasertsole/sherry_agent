@@ -194,7 +194,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 创建的 id/状态/版本（+ 截止时间） |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 已派发步骤，或带待满足依赖的 `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 已派发的 step id + 版本 |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 每个步骤的落定报告（完整或部分；对策略步骤自动重试） |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 整条 flow 的等待报告（跟随自动派发波次与重试替换；完整、停止或超时部分报告） |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 恢复后的状态、解锁的 id、所有 ready step 自动派发（下游 + 兄弟）、步骤状态计数、标准回显、判别器判定、重试说明 |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | 步骤新状态、解锁的 id、状态计数；先校验 `response_schema`；记录 `executor=main` |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 状态 + 版本 |
@@ -264,7 +264,7 @@ TaskFlow 测试位于 `tests/agent/tools/taskflow/`（四十八个 `unit` 测试
 | `test_taskflow_dispatch.py` | 批量派发、全有或全无校验、批次中途失败的持久化 |
 | `test_dag_e2e.py` | 跨进程重启的完整并行 DAG flow |
 | `test_conflict_persistence.py` | 冲突后已派子 Agent 的持久化、重试耗尽 |
-| `test_taskflow_wait_all.py` | flow 范围等待、超时部分报告、无关的存活子 Agent |
+| `test_taskflow_wait_all.py` | 跨自动派发波次的整条 flow 等待、超时部分报告、无关的存活子 Agent |
 | `test_run_task_dag.py` | 阻塞注册、满足后派发、未知依赖错误 |
 | `test_taskflow_progress.py` | 完成度/分解/后续步骤/预计剩余/waiting |
 | `test_token_budget.py` | token 聚合、成本计算、预算查询/设置/警告/超限 |
@@ -296,7 +296,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 ## ⚠️ 已知局限
 
 - **`done` 本身不等于成功。** 步骤的 `done` 表示「结果已注入，且该步骤配置的质量门全部通过」；未配置任何期望（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）时退化为「已注入结果」，因此报告错误的子 Agent 仍可能落到 `done` 并解锁后继。声明期望——或声明 `step_outcome="failure"`——闭环就会接住它：`failed` / `skipped` / `cancelled` 已是真实的步骤状态，失败永不解锁依赖者，`taskflow(action="finish")` 也不会在有未解决步骤时完成流程。
-- **`taskflow(action="wait_all")` 按设计限定于单个 flow。** 它只等待记录在给定 flow 的已派发步骤上的子 Agent，未知/已清理的 run 计入已落定。不存在“等待所有活动 flow”的全局原语。
+- **`taskflow(action="wait_all")` 按设计等待整条 flow。** 它会等待给定 flow 没有已派发步骤剩余（跟随自动派发波次与重试替换）、进入终态或超时；仍然只轮询该 flow 的子会话，未知/已清理的 run 计入已落定。不存在“等待所有活动 flow”的全局原语。
 - **空闲检测是提示性的。** sweeper 会把 `stale_detected_at` / `stale_child_session_key` 写入 `wait_json`，但从不自动把过期 `waiting` flow 置为失败；需要人或模型对该标记采取行动。
 - **压缩前落盘处于潜伏状态。** `Summarization` 的生产实例（主 Agent 与子 Agent）未传入 `memory_store` / `llm_factory`，因此在某个调用点接线之前落盘不会运行；代码已实现并有测试，但目前不生效。
 - **连续性依赖渠道。** `build_continuity_prompt` 同时需要 channel id 与 chat id，因此没有渠道绑定的会话拿不到连续性区块。存储是磁盘上按 key 划分的 JSON，而不是数据库。

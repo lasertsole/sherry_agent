@@ -604,3 +604,53 @@ async def test_plan_reports_a_similar_active_flow_and_ack_skips(isolated_db, pla
     )
     assert "TaskFlow planned" in acked
     assert await store_sqlite.get_flow("flow-dup-b", _SESSION) is not None
+
+
+@pytest.mark.asyncio
+async def test_replan_auto_dispatches_new_ready_steps(
+    isolated_db, planner, _isolated_child_dispatch
+):
+    """Replan starts its new ready steps just like plan/resume own waves."""
+    done = new_step("step-1", "collect", status=StepStatus.DONE)
+    failed = new_step("step-2", "broken", depends_on=["step-1"], status=StepStatus.FAILED)
+    await _seed_flow("flow-re-auto", [done, failed])
+    planner([{"step_id": "step-2", "task": "fixed", "depends_on": ["step-1"]}])
+
+    out = await tool_coroutine(replan_mod.taskflow_replan)(
+        flow_id="flow-re-auto",
+        reason="step-2 failed",
+        blocked_step_id="step-2",
+        session_id=_SESSION,
+    )
+
+    assert "TaskFlow replanned" in out, out
+    assert "auto_dispatched=[step-2]" in out, out
+    assert len(_isolated_child_dispatch) == 1, _isolated_child_dispatch
+    flow = await store_sqlite.get_flow("flow-re-auto", _SESSION)
+    assert flow is not None
+    step = next(s for s in flow["state"]["steps"] if s["step_id"] == "step-2")
+    assert step_status(step) == StepStatus.DISPATCHED
+    assert step.get("child_session_key")
+
+
+@pytest.mark.asyncio
+async def test_replan_can_opt_out_of_auto_dispatch(isolated_db, planner, _isolated_child_dispatch):
+    done = new_step("step-1", "collect", status=StepStatus.DONE)
+    failed = new_step("step-2", "broken", depends_on=["step-1"], status=StepStatus.FAILED)
+    await _seed_flow("flow-re-manual", [done, failed])
+    planner([{"step_id": "step-2", "task": "fixed", "depends_on": ["step-1"]}])
+
+    out = await tool_coroutine(replan_mod.taskflow_replan)(
+        flow_id="flow-re-manual",
+        reason="step-2 failed",
+        blocked_step_id="step-2",
+        auto_dispatch=False,
+        session_id=_SESSION,
+    )
+
+    assert "TaskFlow replanned" in out, out
+    assert _isolated_child_dispatch == []
+    flow = await store_sqlite.get_flow("flow-re-manual", _SESSION)
+    assert flow is not None
+    step = next(s for s in flow["state"]["steps"] if s["step_id"] == "step-2")
+    assert step_status(step) == StepStatus.READY

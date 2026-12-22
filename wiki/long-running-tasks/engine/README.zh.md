@@ -89,7 +89,7 @@ blocked ──(依赖满足)──▶ ready ──(派发)──▶ dispatched �
 | `taskflow(action="run_task")` | 注册一个步骤（可选 `validation_criteria` / `retry_policy`）并派发（或记录为 `blocked`） |
 | `taskflow(action="dispatch")` | 全有或全无地批量派发多个就绪步骤 |
 | `taskflow(action="update_steps")` | 全量替换 steps 列表（增/删/重排/改 task 或 depends_on；dispatched/done 安全规则；孤儿 child 警告） |
-| `taskflow(action="wait_all")` | 按 flow 范围有界轮询，等待已派发步骤落定（对带策略的落定步骤自动重试） |
+| `taskflow(action="wait_all")` | 整条 flow 有界等待，直到没有已派发步骤剩余（跟随自动派发波次并自动重试策略步骤） |
 | `taskflow(action="resume")` | 幂等地注入子结果、解锁后继步骤、聚合 token（感知失败重试 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 带上原因把 flow 置为 `waiting` |
 | `taskflow_inspect(action="summary")` | 只读回读（也是冲突后的重读手段） |
@@ -128,9 +128,9 @@ async def taskflow_run_task(
 
 `taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`（`taskflow_update_steps.py:191`）全量替换 flow 的 steps 列表（对 TaskFlow 而言类似 `todo`）：存储的 DAG 就是你传入的列表，因此可以增、删、重排步骤，或重写其 `task`/`depends_on`。安全规则：`step_id` 必须唯一；每个 `depends_on` 必须引用新列表内存在的 id（禁止自依赖）；`dispatched` 步骤保留其 `child_session_key`，不可降级为 `ready`/`blocked`；`done` 步骤不可修改 task/depends_on/status；新增步骤必须为 `ready`/`blocked`（派发仍走 `taskflow(action="dispatch")`）；终态 flow 拒绝该调用。删除仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:`（含 child key）——请先 kill 该 child，或用 `taskflow(action="wait_all")`/`taskflow(action="resume")` 让它落定。并发沿用同一乐观锁：`expected_revision` 不匹配时返回最新 revision，供重读后重试。
 
-### 等待——`taskflow(action="wait_all")` 的 flow 范围
+### 等待——`taskflow(action="wait_all")` 的整个 flow
 
-`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）**只**轮询记录在*当前* flow 的 `dispatched` 步骤上的子会话，因此无关的后台子 Agent 永远不会阻塞返回。未知或已被清理的 run 会被视为已落定（永不挂起）。轮询间隔被夹紧到 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）。超时后返回部分报告，并提示对已落定的子 Agent 调用 `taskflow(action="resume")`，然后再次调用 `wait_all`。它刻意**不**复用 `sessions_yield`，后者只在请求方会话的全部子 Agent 落定时才触发。
+`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）等待**整条 flow** 停下来：跟随每个自动派发的下游波次与重试替换，直到没有已派发步骤剩余、flow 进入终态或到达超时。它**只**轮询记录在*当前* flow 的 `dispatched` 步骤上的子会话，因此无关的后台子 Agent 永远不会阻塞返回。未知或已被清理的 run 会被视为已落定（永不挂起）。轮询间隔被夹紧到 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）。超时后返回部分报告并要求再次调用 `wait_all`；若已落定的子 Agent 仍显示 `dispatched`，调用方可对它调用 `taskflow(action="resume")`。它刻意**不**复用 `sessions_yield`，后者只在请求方会话的全部子 Agent 落定时才触发。
 
 ### 乐观锁
 
@@ -182,7 +182,7 @@ async def taskflow_run_task(
 | `taskflow(action="wait_all")` | 被轮询的子 Agent **死亡**落定且无结果 | `plan_settled_retries()` 在预算尚存时对每个落定步骤重新派发一次，否则以失败说明结果把它标记为 `done` |
 | `taskflow(action="resume")` | 注入的结果文本**可分类为失败**且被 `retry_on` 允许 | 生成替换子 Agent、记录该失败结果，并让步骤在新子 Agent 上保持 `dispatched` |
 
-- **`taskflow(action="wait_all")`** 在每个目标落定后调用 `_retry_settled_steps()`（`taskflow_wait_all.py:117`）。没有策略的步骤不产生任何动作（旧 flow 保持逐字节一致的输出）；结果已被注入的子 Agent 会被跳过。每次调用对每个落定步骤最多执行**一个**重试决策——生成并记录替换子 Agent，随后编排者再次调用 `wait_all` 等待它。工具内部不存在后台重试循环。替换子 Agent 通过 `persist_retry_actions()`（`_retry.py:254`）持久化，它借助 `update_flow_with_conflict_retry()` 把计划重新应用到刚读取的步骤列表上，因此并发写入者无法丢弃已生成的替换子 Agent。
+- **`taskflow(action="wait_all")`** 在每一波落定后调用 `_retry_settled_steps()`（`taskflow_wait_all.py:117`）。没有策略的步骤不产生任何动作（旧 flow 保持逐字节一致的输出）；结果已被注入的子 Agent 会被跳过。每个落定步骤在每波执行一次重试决策——生成并记录替换子 Agent，同一个整条 flow 等待循环会在同一 deadline 内继续轮询它，直到预算耗尽。工具内部不存在后台重试循环。替换子 Agent 通过 `persist_retry_actions()`（`_retry.py:254`）持久化，它借助 `update_flow_with_conflict_retry()` 把计划重新应用到刚读取的步骤列表上，因此并发写入者无法丢弃已生成的替换子 Agent。
 - **`taskflow(action="resume")`** 在把步骤标记为 done 之前检查其策略（`taskflow_resume.py:122-144`）。遇到可重试失败时，它先休眠 `retry_delay_seconds`，再生成替换子 Agent；步骤在新子 Agent 上保持 `dispatched`。若替换子 Agent 的生成本身抛异常，步骤会带着失败结果保持 `done`，响应中携带一条列明该异常的 `retry:` 说明。
 
 ### 耗尽与失败说明

@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow provides durable, cross-turn task flows persisted in SQLite with optimistic locking, detached subagent step dispatch, DAG-based dependency management, parallel batch dispatch, bounded-poll waiting, and idempotent result injection. Three grouped tools cover the eighteen-action lifecycle API, mirroring the openclaw managedFlows surface: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, with `taskflow_inspect(action="summary")` for read-only re-read, `taskflow(action="set_waiting")` for parking, `taskflow_inspect(action="progress")` for progress reports, `taskflow(action="budget")` for token/cost budgets, `taskflow(action="update_steps")` for full steps replacement, and `taskflow_inspect(action="list")` for the session-scoped board.
+> TaskFlow provides durable, cross-turn task flows persisted in SQLite with optimistic locking, detached subagent step dispatch, DAG-based dependency management, parallel batch dispatch, whole-flow bounded waiting, and idempotent result injection. Three grouped tools cover the eighteen-action lifecycle API, mirroring the openclaw managedFlows surface: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, with `taskflow_inspect(action="summary")` for read-only re-read, `taskflow(action="set_waiting")` for parking, `taskflow_inspect(action="progress")` for progress reports, `taskflow(action="budget")` for token/cost budgets, `taskflow(action="update_steps")` for full steps replacement, and `taskflow_inspect(action="list")` for the session-scoped board.
 
 
 
@@ -122,7 +122,7 @@ agent/tools/taskflow/
 
     ├── taskflow_dispatch.py  # Batch dispatch multiple ready steps
 
-    ├── taskflow_wait_all.py  # Bounded-poll wait for dispatched steps to settle
+    ├── taskflow_wait_all.py  # Whole-flow bounded wait (auto-dispatched waves + retries)
 
     ├── taskflow_resume.py    # Inject result, mark done, unlock dependents (idempotent)
 
@@ -444,13 +444,15 @@ async def taskflow(action="wait_all",
 
 
 
-Waits until this flow's dispatched child sessions settle (or a timeout). Polls ONLY the child sessions recorded on THIS flow's dispatched steps — unrelated background children never block the return.
+Waits until this flow finishes or reaches a stopping point: no dispatched steps remain (following auto-dispatched downstream waves and retry replacements), the flow becomes terminal, or the timeout elapses. Polls ONLY the child sessions recorded on THIS flow's dispatched steps — unrelated background children never block the return.
 
 
 
 - An unknown/absent run is treated as settled (never hangs).
 
-- On timeout, returns a partial report with instructions to `taskflow(action="resume")` the settled children and call `wait_all` again.
+- When the flow stops, the report carries the flow status, per-status counts, every remaining non-done step with any block/fail reason, and the next action (finish / dispatch / resume / replan).
+
+- On timeout, returns a partial report and asks for another `wait_all` call; if a settled child still shows `dispatched`, call `taskflow(action="resume")` for it.
 
 - With NOTHING dispatched it returns at once with the per-status counts and the actionable next step (dispatch the ready / satisfied-blocked steps, resume upstream children, finish a terminal flow) — never a bare no-op.
 
@@ -767,7 +769,7 @@ A resume starts the whole ready set, not only the dependents it unlocked (`auto_
 
 
 
-Flow-scoped: only polls child sessions recorded on THIS flow's dispatched steps. Never blocks behind unrelated background children. Clamped poll interval (minimum `0.05s`). Unknown/absent runs are settled (never hangs). Timeout returns a partial report.
+Whole-flow scoped: polls only child sessions recorded on THIS flow's dispatched steps, following auto-dispatched downstream waves and retry replacements until no dispatched steps remain, the flow is terminal, or the timeout elapses. Never blocks behind unrelated background children. Clamped poll interval (minimum `0.05s`). Unknown/absent runs are settled (never hangs). Timeout returns a partial report.
 
 
 
@@ -903,6 +905,6 @@ Consequences: `get_active_flows_sync` excludes a superseded flow even while its 
 
 - **`done` ≠ success**: step `done` means "a result was injected *and the step's configured gates passed*". With **no** expectation configured (`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`) it degrades to the old meaning, so a failed child still lands `done` unless the caller reports `step_outcome="failure"`. To make the closure catch a failure: declare an expectation (a `response_schema` is validated for free, before any judge call) or report the outcome; `failed` then blocks its dependents, and `retry_policy` still re-dispatches a settled child while budget remains (the step judge keeps marking `blocked` on a `block` verdict or an exhausted budget). The full rule, with what each gate does about it, is in [Judgement Gates](../gates/README.md).
 
-- **`taskflow(action="wait_all")` timeout is bounded polling**: a never-settling child session does not automatically fail the flow. The timeout returns a partial report.
+- **`taskflow(action="wait_all")` timeout is bounded whole-flow polling**: a never-settling child session does not automatically fail the flow. The timeout returns a partial report and another `wait_all` continues the wait.
 
 - **Step ids are sequential**: `step-{len(steps)+1}` assigned at registration time. If steps are appended concurrently, the id is re-computed inside `build_state` on conflict retry.

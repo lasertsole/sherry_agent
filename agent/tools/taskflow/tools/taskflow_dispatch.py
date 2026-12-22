@@ -180,7 +180,9 @@ async def _taskflow_dispatch_locked(
                 return (
                     f"Error: step_id '{sid}' is not dispatchable (status={status}): "
                     f"waiting on upstream step(s) {', '.join(pending) or '(unknown)'} "
-                    "to reach done; resume each settled child, then dispatch again"
+                    "to reach done; wait for auto-resume to advance them (call "
+                    "taskflow(action='resume') if a settled child still shows dispatched), "
+                    "then retry dispatch"
                 )
             return f"Error: step_id '{sid}' is not dispatchable (status={status})"
         policy = normalize_policy(step)

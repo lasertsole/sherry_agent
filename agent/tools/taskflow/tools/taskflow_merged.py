@@ -344,7 +344,7 @@ class TaskflowStepInput(BaseModel):
     auto_dispatch: bool | None = Field(
         default=None,
         description=(
-            "Dispatch every ready step after resume (unlocked downstream + siblings); default true."
+            "Dispatch every ready step after resume (unlocked downstream + siblings) or replan; default true."
         ),
     )
     steps: list[dict] | None = Field(
@@ -358,10 +358,17 @@ class TaskflowStepInput(BaseModel):
         default=None, description="Ready step ids to dispatch (dispatch)."
     )
     timeout_seconds: float | None = Field(
-        default=None, description="wait_all timeout; default 300."
+        default=None,
+        description=(
+            "Timeout for wait_all's whole-flow wait (all auto-dispatched waves and "
+            "retry replacements); default 300."
+        ),
     )
     poll_interval_seconds: float | None = Field(
-        default=None, description="wait_all poll interval; default 0.5."
+        default=None,
+        description=(
+            "wait_all poll interval (bounded fallback behind terminal events); default 0.5."
+        ),
     )
     session_id: SessionId = ""
 
@@ -520,7 +527,11 @@ class TaskflowTool(_MergedTaskflowTool):
         "plan registers steps AND auto-dispatches the initial ready set; dependents stay blocked. "
         "run_task dispatches a detached child; depends_on blocks until prerequisites are done; "
         "response_schema/judge_criteria gate the result on resume; resume auto-dispatches every ready "
-        "step unless auto_dispatch=false; wait_all polls only this flow's children. "
+        "step unless auto_dispatch=false; replan auto-dispatches its new ready steps too; "
+        "wait_all waits for the WHOLE flow — "
+        "following auto-dispatched waves and retry replacements until no dispatched "
+        "steps remain, the flow is terminal, or the timeout hits (polling only this "
+        "flow's children). "
         "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision. "
         "cancel rolls back the flow's file changes by default; pass rollback_files=false to keep them. "
         "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "

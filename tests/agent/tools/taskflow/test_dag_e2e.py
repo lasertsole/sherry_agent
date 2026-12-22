@@ -562,16 +562,20 @@ def test_dag_e2e_retry_policy_redispatch_and_exhaustion(
         )
         assert "child_session_key=agent:main:subagent:retry-1" in out, out
 
-        # When wait_all sees the first child settle dead
+        # When wait_all sees the first child settle dead, it follows the
+        # replacement until its own budget is exhausted in the same call.
         out = await tool_coroutine(tools["taskflow_wait_all"])(
             session_id=_SESSION, flow_id=FLOW_RETRY, timeout_seconds=5.0, poll_interval_seconds=0.01
         )
-        # Then one replacement is spawned and the counter increments to the cap
-        assert "settled=True" in out, out
+        assert "TaskFlow wait_all complete" in out, out
         assert (
             "retry: re-dispatched step_id=step-1 -> "
             "child_session_key=agent:main:subagent:retry-2, "
             "retry_count=1/1, retry_delay_seconds=0.0" in out
+        ), out
+        assert (
+            "retry: step_id=step-1 exhausted (retry_count=1/1); "
+            "marked done with a failure note" in out
         ), out
         assert len(fake.calls) == 2, fake.calls
         assert [call[0] for call in fake.calls] == [task, task]
@@ -579,25 +583,9 @@ def test_dag_e2e_retry_policy_redispatch_and_exhaustion(
         flow = await store_sqlite.get_flow(FLOW_RETRY, _SESSION)
         assert flow is not None
         step = flow["state"]["steps"][0]
-        assert step["retry_count"] == 1
-        assert step["child_session_key"] == "agent:main:subagent:retry-2"
-        assert step["status"] == "dispatched"
-
-        # When the replacement child also settles dead
-        out = await tool_coroutine(tools["taskflow_wait_all"])(
-            session_id=_SESSION, flow_id=FLOW_RETRY, timeout_seconds=5.0, poll_interval_seconds=0.01
-        )
-        # Then the budget is exhausted: no third spawn, step done, failure note
-        assert (
-            "retry: step_id=step-1 exhausted (retry_count=1/1); "
-            "marked done with a failure note" in out
-        ), out
-        assert len(fake.calls) == 2, fake.calls
-        flow = await store_sqlite.get_flow(FLOW_RETRY, _SESSION)
-        assert flow is not None
-        step = flow["state"]["steps"][0]
         assert step["status"] == "done"
         assert step["retry_count"] == 1
+        assert step["child_session_key"] == "agent:main:subagent:retry-2"
         notes = [record for record in flow["state"]["results"] if record.get("retry_exhausted")]
         assert len(notes) == 1, notes
         assert notes[0]["child_session_key"] == "agent:main:subagent:retry-2"

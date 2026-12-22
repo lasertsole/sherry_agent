@@ -1,14 +1,18 @@
-"""taskflow_wait_all: flow-scoped event-driven wait for dispatched steps.
+"""taskflow_wait_all: whole-flow event-driven wait for the TaskFlow.
 
-Waits until THIS flow's dispatched child sessions settle (or a deadline) and
-then reports each target step. It deliberately does NOT reuse the session-wide
-yield event (``register_yield_event`` / ``sessions_yield``): that fires only
-when ALL of a requester session's children settle, so it would block behind
-unrelated background work and collide with the parent's own yield.
+Waits until THIS flow reaches a stopping point: no dispatched steps remain
+(including downstream steps auto-dispatched by resume waves and retry
+replacements), the flow becomes terminal, or the deadline elapses. It then
+reports the flow status and the remaining non-done steps. It deliberately does
+NOT reuse the session-wide yield event (``register_yield_event`` /
+``sessions_yield``): that fires only when ALL of a requester session's children
+settle, so it would block behind unrelated background work and collide with the
+parent's own yield.
 
 Waking is event-driven: the tool subscribes to the keyed terminal-transition
-hub (``agent.tools.subagent.registry.completion_events``) for exactly the child
-session keys recorded on this flow's dispatched steps, so a child reaching
+hub (``agent.tools.subagent.registry.completion_events``) for the child session
+keys currently recorded on this flow's dispatched steps, re-subscribing when an
+auto-dispatch wave or retry replacement adds new keys. A child reaching
 TERMINAL wakes the waiter immediately instead of waiting for the next poll
 tick. The caller's ``poll_interval_seconds`` is kept as the BOUNDED FALLBACK:
 a missed notification (or a run that settles through a path that never
@@ -28,7 +32,7 @@ from langchain_core.tools import tool
 from loguru import logger
 
 from config.features import TASKFLOW_INFRA
-from ..config import StepStatus
+from ..config import TERMINAL_STATUSES, StepStatus
 from ..registry import store_sqlite
 from ._retry import (
     plan_settled_retries,
@@ -102,19 +106,18 @@ def _settled(child_session_key: str) -> bool:
     return True
 
 
-def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -> str:
-    """Diagnose an empty wait instead of answering with a bare no-op.
+def _dispatched_targets(steps: list[dict]) -> list[tuple[str, str]]:
+    """The flow's currently dispatched steps as ``(step_id, child_session_key)``."""
+    return [
+        (str(step.get("step_id") or ""), str(step.get("child_session_key") or ""))
+        for step in steps
+        if isinstance(step, dict) and step_status(step) == StepStatus.DISPATCHED
+    ]
 
-    A flow can legitimately sit with nothing in flight — typically every step
-    ``blocked`` because a decision-blocked root (judge / ``budget_exhausted``
-    child) parked its dependents. The old one-line answer named neither the
-    state nor a way out, so the model kept calling wait_all (2026-12-06 Anon
-    run). Report the status counts and every actionable next step.
-    """
+
+def _next_actions(steps: list[dict], flow_status: str = "", pause_reason: str = "") -> list[str]:
+    """Actionable next steps for a flow with no dispatched work left."""
     counts = steps_summary(steps)
-    # Same ordering/format as taskflow_resume's ``step_statuses`` line, so a
-    # model reading both tools sees one vocabulary.
-    counts_text = ",".join(f"{status}={counts[status]}" for status in counts)
     ready_ids = [
         str(step.get("step_id")) for step in steps if step_status(step) == StepStatus.READY
     ]
@@ -130,8 +133,16 @@ def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -
         and step.get("depends_on")
         and not deps_satisfied(step, steps)
     ]
+    failed_ids = [
+        str(step.get("step_id")) for step in steps if step_status(step) == StepStatus.FAILED
+    ]
 
     actions: list[str] = []
+    if pause_reason:
+        actions.append(
+            f"flow is paused: {pause_reason} — decide taskflow(action='replan') "
+            "or taskflow(action='cancel')"
+        )
     if ready_ids:
         actions.append(f"dispatch ready step(s) {ready_ids} with taskflow(action='dispatch')")
     if retry_ids:
@@ -141,17 +152,40 @@ def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -
         )
     if waiting_ids:
         actions.append(
-            f"step(s) {waiting_ids} wait on upstream work — resume each settled child, "
-            "then dispatch again (or replan the blocked branch)"
+            f"step(s) {waiting_ids} wait on non-done upstream work — fix or retry the "
+            "upstream step(s) first (replan or dispatch a failed spawn)"
         )
+    if failed_ids:
+        actions.append(f"failed step(s) {failed_ids} need replan/retry or taskflow(action='fail')")
     if not steps:
         actions.append("this flow has no steps; register them with taskflow(action='update_steps')")
-    elif flow_status not in {"failed", "cancelled"} and not (
+    elif flow_status not in {"done", "failed", "cancelled"} and not (
         counts.get(StepStatus.READY.value, 0)
         or counts.get(StepStatus.BLOCKED.value, 0)
         or counts.get(StepStatus.DISPATCHED.value, 0)
     ):
         actions.append("every step is terminal; close the flow with taskflow(action='finish')")
+    return actions
+
+
+def _no_targets_report(
+    flow_id: str,
+    steps: list[dict],
+    flow_status: str = "",
+    pause_reason: str = "",
+) -> str:
+    """Diagnose an immediate empty wait instead of answering with a bare no-op.
+
+    A flow can legitimately sit with nothing in flight — typically every step
+    ``blocked`` because a decision-blocked root (judge / ``budget_exhausted``
+    child) parked its dependents. Report the status counts and every actionable
+    next step, never a bare no-op.
+    """
+    counts = steps_summary(steps)
+    # Same ordering/format as taskflow_resume's ``step_statuses`` line, so a
+    # model reading both tools sees one vocabulary.
+    counts_text = ",".join(f"{status}={counts[status]}" for status in counts)
+    actions = _next_actions(steps, flow_status, pause_reason)
 
     lines = [
         f"TaskFlow wait_all: flow_id={flow_id}, no dispatched steps to wait for.",
@@ -160,6 +194,59 @@ def _no_targets_report(flow_id: str, steps: list[dict], flow_status: str = "") -
     if actions:
         lines.append("  next: " + "; ".join(actions))
     return "\n".join(lines)
+
+
+def _format_complete_report(flow_id: str, flow: dict, *, retry_notes: str = "") -> str:
+    """Render the whole-flow stopped report (done/blocked/failed/terminal)."""
+    state = flow.get("state") or {}
+    steps = list(state.get("steps") or [])
+    counts = steps_summary(steps)
+    counts_text = ",".join(f"{status}={counts[status]}" for status in counts)
+    flow_status = str(flow.get("status") or "?")
+    pause_reason = str(state.get("pause_reason") or "").strip()
+    lines = [f"TaskFlow wait_all: flow_id={flow_id}"]
+    if flow_status in {"done", "failed", "cancelled"}:
+        lines.append(
+            f"TaskFlow wait_all complete: flow status={flow_status}, step_statuses: {counts_text}"
+        )
+    else:
+        lines.append(
+            "TaskFlow wait_all complete: no dispatched steps left, "
+            f"status={flow_status}, step_statuses: {counts_text}"
+        )
+    if pause_reason:
+        lines.append(f"  pause_reason: {pause_reason}")
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        status = step_status(step)
+        if status == StepStatus.DONE.value:
+            continue
+        sid = str(step.get("step_id") or "")
+        detail = f"  - step_id={sid}, step_status={status}"
+        child = str(step.get("child_session_key") or "")
+        if child:
+            detail += f", child_session_key={child}"
+        reason = step.get("fail_reason") or step.get("block_reason") or step.get("skip_reason")
+        if reason:
+            detail += f", reason={str(reason)[:160]}"
+        lines.append(detail)
+    actions = _next_actions(steps, flow_status, pause_reason)
+    if actions:
+        lines.append("  next: " + "; ".join(actions))
+    if retry_notes:
+        lines.append(retry_notes.strip())
+    return "\n".join(lines)
+
+
+def _join_retry_notes(notes: list[str]) -> str:
+    """Join accumulated retry notes with one leading newline per note."""
+    chunks: list[str] = []
+    for note in notes:
+        text = str(note or "").strip("\n")
+        if text:
+            chunks.append(text)
+    return ("\n" + "\n".join(chunks)) if chunks else ""
 
 
 def _subscribe_settle_events(child_keys: list[str]) -> Any | None:
@@ -213,7 +300,9 @@ def _format_report(
             "step(s) settled before the deadline"
         )
     else:
-        lines.append(f"TaskFlow wait_all complete: all {total} dispatched step(s) settled")
+        lines.append(
+            f"TaskFlow wait_all stopped: all {total} currently dispatched child session(s) settled"
+        )
     still_dispatched: list[str] = []
     for step_id, child_key, settled in report:
         key = child_key or "<none>"
@@ -233,8 +322,9 @@ def _format_report(
             still_dispatched.append(str(step_id))
     if timed_out:
         lines.append(
-            "Partial report only: call taskflow(action='resume') for the settled children, "
-            "then taskflow(action='wait_all') again for the rest."
+            "Partial report only: call taskflow(action='wait_all') again to continue waiting; "
+            "if a settled child still shows step_status=dispatched, call "
+            "taskflow(action='resume') for it."
         )
     elif still_dispatched:
         lines.append(
@@ -257,10 +347,11 @@ async def _retry_settled_steps(
     """Auto-retry settled steps with a policy; return appended report lines.
 
     Returns "" when no settled step carries a retry policy, so legacy flows
-    keep their byte-identical wait_all output. At most ONE retry
-    decision per settled step is executed per call: the replacement child is
-    spawned and recorded, and the orchestrator calls wait_all again to wait for
-    it. No background retry loop lives in this tool.
+    keep their byte-identical wait_all output. One retry decision per settled
+    step is executed per wave: the replacement child is spawned and recorded,
+    and the caller's whole-flow wait loop keeps polling it within the same
+    deadline until the retry budget is exhausted. No background retry loop
+    lives in this tool.
     """
     flow = await store_sqlite.get_flow(flow_id, session_id)
     if flow is None:
@@ -361,10 +452,6 @@ async def _retry_settled_steps(
         if updated is None:
             # Spawned replacements are already alive and named by the error.
             return "\n" + "\n".join([*lines, error or ""])
-    if redispatches:
-        lines.append(
-            "Call taskflow(action='wait_all') again to wait for the re-dispatched step(s)."
-        )
     if exhausted:
         lines.append(
             "Exhausted step(s) need an explicit decision: resume the failure note or fail the flow."
@@ -379,24 +466,24 @@ async def taskflow_wait_all(
     poll_interval_seconds: float = TASKFLOW_INFRA["wait_all_default_poll_interval_seconds"],
     session_id: SessionId = "",
 ) -> str:
-    """Wait until this flow's dispatched child sessions settle, then report.
+    """Wait until the whole TaskFlow finishes or reaches a stopping point.
 
-    Wakes on the keyed terminal-transition notification for THIS flow's child
-    sessions (unrelated background children can never block the return) and
-    re-checks their settled state; ``poll_interval_seconds`` remains the
-    bounded fallback so a missed notification cannot hang the call. Returns as
-    soon as every target is settled or the timeout elapses; an unknown run is
-    treated as settled. Afterwards call taskflow_resume for each child to
-    inject its result.
+    Follows every auto-dispatched downstream wave (and retry replacement) of
+    THIS flow until no dispatched steps remain, the flow becomes terminal, or
+    ``timeout_seconds`` elapses. Unrelated background children never block the
+    return; an unknown already-cleaned run counts as settled. When the flow
+    stops, the report lists the remaining non-done steps and the next action
+    (finish / dispatch / resume / replan). A timeout returns a partial report
+    and asks for another ``taskflow(action='wait_all')`` call.
 
     A settled (dead) child of a step carrying a retry_policy with budget left
-    is re-dispatched once automatically; when the budget is exhausted the step
-    is marked done with a failure-note result. Call taskflow_wait_all again to
-    wait for the replacement child.
+    is re-dispatched automatically; the wait continues for its replacement
+    within the same deadline. When the budget is exhausted the step is marked
+    done with a failure-note result.
 
     With NOTHING dispatched the call returns at once with the per-status counts
     and the actionable next step (dispatch the ready / satisfied-blocked steps,
-    resume upstream children, a terminal flow → finish) — never a bare no-op.
+    resume upstream children, finish a terminal flow) — never a bare no-op.
 
     ``session_id`` is injected by the runtime and used only as the fallback
     requester for a replacement child when the flow has no creator key.
@@ -414,28 +501,50 @@ async def taskflow_wait_all(
 
     state = flow.get("state") or {}
     steps = list(state.get("steps") or [])
-    targets = [
-        (step.get("step_id"), step.get("child_session_key") or "")
-        for step in steps
-        if step_status(step) == StepStatus.DISPATCHED
-    ]
-
-    if not targets:
-        return _no_targets_report(flow_id, steps, str(flow.get("status") or ""))
+    if not _dispatched_targets(steps):
+        return _no_targets_report(
+            flow_id,
+            steps,
+            str(flow.get("status") or ""),
+            str(state.get("pause_reason") or ""),
+        )
 
     interval = max(_MIN_POLL_INTERVAL_SECONDS, float(poll_interval_seconds))
     deadline = time.monotonic() + max(0.0, float(timeout_seconds))
-    # Subscribe BEFORE the first check: a transition that lands between the
-    # subscription and the check is observed by the check itself.
-    subscription = _subscribe_settle_events([child_key for _, child_key in targets if child_key])
+    settled_pairs: set[tuple[str, str]] = set()
+    retry_notes: list[str] = []
+    subscription: Any | None = None
+    subscribed_keys: tuple[str, ...] = ()
 
     try:
         while True:
-            # Re-arm BEFORE the (synchronous) re-check. A notification that
-            # lands after the check but before the wait leaves the event set,
-            # so the wait returns immediately — no lost wakeup.
-            if subscription is not None:
+            flow = await store_sqlite.get_flow(flow_id, session_id) or flow
+            state = flow.get("state") or {}
+            steps = list(state.get("steps") or [])
+            flow_status = str(flow.get("status") or "")
+            if flow_status in TERMINAL_STATUSES:
+                return _format_complete_report(
+                    flow_id, flow, retry_notes=_join_retry_notes(retry_notes)
+                )
+            targets = _dispatched_targets(steps)
+            if not targets:
+                # A resume wave advanced the flow while we waited; report the
+                # whole-flow stopping point rather than only the old snapshot.
+                return _format_complete_report(
+                    flow_id, flow, retry_notes=_join_retry_notes(retry_notes)
+                )
+
+            child_keys = tuple(child for _, child in targets if child)
+            if child_keys != subscribed_keys:
+                _unsubscribe_settle_events(subscription)
+                subscription = _subscribe_settle_events(list(child_keys))
+                subscribed_keys = child_keys
+            elif subscription is not None:
+                # Re-arm BEFORE the (synchronous) re-check. A notification that
+                # lands after the check but before the wait leaves the event set,
+                # so the wait returns immediately — no lost wakeup.
                 subscription.rearm()
+
             try:
                 report = [
                     (step_id, child_key, _settled(child_key)) for step_id, child_key in targets
@@ -444,16 +553,38 @@ async def taskflow_wait_all(
                 # The registry is an external seam: a lookup failure is an Error
                 # string, never a raised exception at the tool boundary.
                 return f"Error: subagent registry lookup failed: {exc}"
+
             if all(settled for _, _, settled in report):
-                latest = await store_sqlite.get_flow(flow_id, session_id)
-                latest_steps = list(((latest or {}).get("state") or {}).get("steps") or [])
+                settled_pairs.update((sid, child) for sid, child, _ in report)
+                retry_text = await _retry_settled_steps(flow_id, report, session_id)
+                if retry_text.strip():
+                    retry_notes.append(retry_text)
+                latest = await store_sqlite.get_flow(flow_id, session_id) or flow
+                latest_state = latest.get("state") or {}
+                latest_steps = list(latest_state.get("steps") or [])
+                latest_targets = _dispatched_targets(latest_steps)
+                if not latest_targets:
+                    return _format_complete_report(
+                        flow_id, latest, retry_notes=_join_retry_notes(retry_notes)
+                    )
+                if any(pair not in settled_pairs for pair in latest_targets):
+                    # Auto-resume started the next wave, or wait_all's retry
+                    # spawned a replacement: keep waiting for the whole flow.
+                    flow = latest
+                    continue
+                # The child sessions settled but the flow still shows the same
+                # dispatched steps: auto-resume did not advance them, so return
+                # the actionable manual-resume report instead of spinning.
                 base = _format_report(flow_id, report, timed_out=False, steps=latest_steps)
-                return base + await _retry_settled_steps(flow_id, report, session_id)
+                return base + _join_retry_notes(retry_notes)
+
             remaining = max(0.0, deadline - time.monotonic())
             if remaining <= 0:
-                latest = await store_sqlite.get_flow(flow_id, session_id)
+                latest = await store_sqlite.get_flow(flow_id, session_id) or flow
                 latest_steps = list(((latest or {}).get("state") or {}).get("steps") or [])
-                return _format_report(flow_id, report, timed_out=True, steps=latest_steps)
+                return _format_report(
+                    flow_id, report, timed_out=True, steps=latest_steps
+                ) + _join_retry_notes(retry_notes)
             # Event first, fallback poll second: the caller's interval bounds
             # how long a MISSED notification can delay the return.
             wait_seconds = min(interval, remaining)

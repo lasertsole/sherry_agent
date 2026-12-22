@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow は、SQLite（楽観的ロック、WAL モード）に基づくターン間永続タスクフロー管理システムです。主な機能：分離されたサブエージェントステップのディスパッチ、DAG ベースの依存関係管理、バッチ並列ディスパッチ、有界ポーリング待機、べき等結果注入。3 つのグループ化ツールが 16 action の完全なライフサイクル API を構成し、openclaw managedFlows インターフェースと対応します：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`、加えて `taskflow_inspect(action="summary")`（読み取り専用再読み）、`taskflow(action="set_waiting")`（待機状態への移行）、`taskflow_inspect(action="progress")`（進捗レポート）、`taskflow(action="budget")`（トークン/コスト予算）、`taskflow(action="update_steps")`（ステップリストの完全置換）、`taskflow_inspect(action="list")`（セッションボード）。
+> TaskFlow は、SQLite（楽観的ロック、WAL モード）に基づくターン間永続タスクフロー管理システムです。主な機能：分離されたサブエージェントステップのディスパッチ、DAG ベースの依存関係管理、バッチ並列ディスパッチ、フロー全体の有界待機、べき等結果注入。3 つのグループ化ツールが 16 action の完全なライフサイクル API を構成し、openclaw managedFlows インターフェースと対応します：`taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`、加えて `taskflow_inspect(action="summary")`（読み取り専用再読み）、`taskflow(action="set_waiting")`（待機状態への移行）、`taskflow_inspect(action="progress")`（進捗レポート）、`taskflow(action="budget")`（トークン/コスト予算）、`taskflow(action="update_steps")`（ステップリストの完全置換）、`taskflow_inspect(action="list")`（セッションボード）。
 
 
 
@@ -122,7 +122,7 @@ agent/tools/taskflow/
 
     ├── taskflow_dispatch.py  # 複数の準備完了ステップをバッチディスパッチ
 
-    ├── taskflow_wait_all.py  # ディスパッチ済みステップの完了を有界ポーリング待機
+    ├── taskflow_wait_all.py  # フロー全体の有界待機（自動ディスパッチ波 + 再試行）
 
     ├── taskflow_resume.py    # 結果注入、完了マーク、後続アンロック（べき等）
 
@@ -442,13 +442,14 @@ async def taskflow(action="wait_all",
 
 
 
-このフローのディスパッチ済み子セッションが完了するまで（またはタイムアウト）待機。このフローのディスパッチ済みステップに記録された子セッションのみをポーリング——無関係なバックグラウンド子エージェントは戻りをブロックしない。
+このフローが完了または停止点に達するまで待機：ディスパッチ済みステップが残らなくなる（自動ディスパッチされる下流波と再試行置換を追跡）、フローが終端になる、またはタイムアウトするまで。このフローのディスパッチ済みステップに記録された子セッションのみをポーリング——無関係なバックグラウンド子エージェントは戻りをブロックしない。
 
 
 
 - 未知/不在の run は完了済みとして扱う（ハングしない）。
 
-- タイムアウト時、部分レポートを返し、完了した子エージェントを `taskflow(action="resume")` で処理して再度 `wait_all` を呼ぶよう指示。
+- フローが停止したとき、レポートはフロー状態、状態別カウント、未完了ステップごとのステータスとブロック/失敗理由、次のアクション（finish / dispatch / resume / replan）を返します。
+- タイムアウト時は部分レポートを返して再度 `wait_all` を呼ぶよう求めます；確定済みの子がまだ `dispatched` と表示される場合は、`taskflow(action="resume")` を呼べます。
 
 - ディスパッチ済みステップが 1 つも無い場合は即座に、状態別カウントと次の行動（ready / 依存充足済み blocked のディスパッチ、上流子の resume、終端フローなら finish）を返します——空の一言応答にはしません。
 
@@ -731,11 +732,11 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 
 
-### 有界ポーリング待機（`taskflow(action="wait_all")`）
+### フロー全体の有界待機（`taskflow(action="wait_all")`）
 
 
 
-フロースコープ：このフローのディスパッチ済みステップに記録された子セッションのみをポーリング。無関係なバックグラウンド子エージェントでブロックしない。ポーリング間隔に下限設定（最小 `0.05s`）。未知/不在の run は完了済みとして扱う（ハングしない）。タイムアウト時は部分レポートを返す。
+フロー全体スコープ：このフローのディスパッチ済みステップに記録された子セッションのみをポーリングし、自動ディスパッチされる下流波と再試行置換を追跡して、ディスパッチ済みステップが残らなくなるか、フローが終端になるか、タイムアウトするまで待つ。無関係なバックグラウンド子エージェントでブロックしない。ポーリング間隔に下限設定（最小 `0.05s`）。未知/不在の run は完了済みとして扱う（ハングしない）。タイムアウト時は部分レポートを返す。
 
 
 
@@ -855,6 +856,6 @@ resume はアンロックした依存側だけでなく、**ready 集合全体**
 
 - **`done` ≠ 成功**：ステップ `done` は「結果が注入され、**かつそのステップに設定された品質ゲートをすべて通過した**」ことを意味します。**期待が何も設定されていない**場合（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）は従来の意味に退化するため、呼び出し側が `step_outcome="failure"` を宣言しない限り、失敗した子は `done` になります。閉ループに失敗を捕まえさせるには、期待を宣言する（`response_schema` の検証は判定器呼び出しより前で無料です）か結果を宣言します。`failed` は依存側をブロックし、`retry_policy` は予算が残る限り終了した子を再ディスパッチします（判定器は `block` 判定や予算枯渇で `blocked` を付けます）。 各ゲートが何をするかを含む完全な規則は[判定ゲート](../gates/README.ja.md)にあります。
 
-- **`taskflow(action="wait_all")` タイムアウトは有界ポーリング**：完了しない子セッションが自動的にフローを失敗させることはない。タイムアウトは部分レポートを返す。
+- **`taskflow(action="wait_all")` タイムアウトはフロー全体の有界ポーリング**：完了しない子セッションが自動的にフローを失敗させることはない。タイムアウトは部分レポートを返し、再度 `wait_all` を呼ぶと待機を続ける。
 
 - **ステップ id は順次割当**：登録時に `step-{len(steps)+1}` を割当。ステップが並行して追加される場合、id は競合リトライ時に `build_state` 内で再計算。

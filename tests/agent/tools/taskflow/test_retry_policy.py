@@ -9,8 +9,9 @@ free), so a retry is allowed while ``retry_count < max_retries``:
 * ``taskflow_dispatch`` enforces the budget for a manual re-dispatch and
   increments ``retry_count`` when it spawns one.
 * ``taskflow_wait_all`` turns a settled child of a policy step into an
-  automatic re-dispatch while the budget lasts; on exhaustion it marks the
-  step done and appends a failure-note result.
+  automatic re-dispatch while the budget lasts and keeps waiting for the
+  replacement within the same deadline; on exhaustion it marks the step done
+  and appends a failure-note result.
 * ``taskflow_resume`` re-dispatches when the injected result text classifies
   as a failure allowed by ``retry_on`` (empty list = every classified failure);
   an already-injected child is never retried.
@@ -145,9 +146,12 @@ def _step_of(flow: dict, step_id: str) -> dict:
     return next(s for s in flow["state"]["steps"] if s.get("step_id") == step_id)
 
 
-async def _wait_all(flow_id: str) -> str:
+async def _wait_all(flow_id: str, timeout_seconds: float = 1.0) -> str:
     return await tool_coroutine(wait_mod.taskflow_wait_all)(
-        flow_id, timeout_seconds=1.0, poll_interval_seconds=0.01, session_id=_SESSION
+        flow_id,
+        timeout_seconds=timeout_seconds,
+        poll_interval_seconds=0.01,
+        session_id=_SESSION,
     )
 
 
@@ -233,19 +237,22 @@ async def test_retry_count_increments_on_redispatch(
     # Given a dispatched policy step whose child has settled (dead)
     fake = _DispatchRecorder("child-1", "child-2")
     monkeypatch.setattr(_dispatch, "dispatch_child", fake)
-    _patch_registry(monkeypatch)
+    # The replacement stays live, so wait_all continues polling it until the
+    # deadline instead of returning between waves.
+    _patch_registry(monkeypatch, {"child-2": _Run("child-2", live=True)})
     tools = _tools()
     await _create(tools, "flow-1")
     await tool_coroutine(tools["taskflow_run_task"])(
         flow_id="flow-1", task="flaky step", retry_policy=_POLICY, session_id=_SESSION
     )
 
-    # When wait_all detects the dead child
-    out = await _wait_all("flow-1")
+    # When wait_all detects the dead child and follows its replacement
+    out = await _wait_all("flow-1", timeout_seconds=0.05)
 
     # Then a replacement is spawned, the counter increments, and the step is
-    # dispatched again on the new child key
+    # dispatched again on the new child key while wait_all still polls it
     assert "re-dispatched" in out, out
+    assert "timeout" in out.lower(), out
     assert len(fake.calls) == 2
     assert fake.calls[1][1] == _OWNER_KEY  # retry uses the flow creator as requester
     step = _step_of(await _flow("flow-1"), "step-1")

@@ -89,7 +89,7 @@ blocked ──(依存満足)──▶ ready ──(ディスパッチ)──▶ 
 | `taskflow(action="run_task")` | ステップを登録（任意で `validation_criteria` / `retry_policy`）してディスパッチ（または `blocked` として記録） |
 | `taskflow(action="dispatch")` | 複数の準備完了ステップをオール・オア・ナッシングで一括ディスパッチ |
 | `taskflow(action="update_steps")` | steps リストを全置換（追加/削除/並べ替え/task・depends_on の書き換え；dispatched/done の安全規則；孤児 child 警告） |
-| `taskflow(action="wait_all")` | flow スコープの有界ポーリングでディスパッチ済みステップの確定を待つ（ポリシー付き確定ステップを自動再試行） |
+| `taskflow(action="wait_all")` | flow 全体の有界待機で、ディスパッチ済みステップが残らなくなるまで待つ（自動ディスパッチ波とポリシー付きステップの自動再試行を追跡） |
 | `taskflow(action="resume")` | 子の結果を冪等に注入し、後続をアンロックし、トークンを集計（失敗認識の再試行 + CompletionJudge 判定） |
 | `taskflow(action="set_waiting")` | 理由付きで flow を `waiting` に停める |
 | `taskflow_inspect(action="summary")` | 読み取り専用の再読込（競合後の再読込にも使う） |
@@ -128,9 +128,9 @@ async def taskflow_run_task(
 
 `taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`（`taskflow_update_steps.py:191`）は flow の steps リストを全置換します（TaskFlow にとっての `todo`）：保存される DAG は渡したリストそのものになり、ステップの追加・削除・並べ替え・`task`/`depends_on` の書き換えができます。安全規則：`step_id` は一意で、各 `depends_on` は新しいリスト内に存在する id を参照する必要があります（自己依存は禁止）。`dispatched` ステップは `child_session_key` を保持し、`ready`/`blocked` へ降格できません。`done` ステップは task/depends_on/status を変更できません。新規ステップは `ready`/`blocked` のみ（ディスパッチは `taskflow(action="dispatch")` 経由）。終端 flow は呼び出しを拒否します。実行中の `dispatched` ステップを削除すると成功しますが、非ブロッキングの `Warning:`（child key 付き）を返します——先に child を kill するか、`taskflow(action="wait_all")`/`taskflow(action="resume")` で確定させてください。並行性は同じ楽観的ロックを用い、`expected_revision` の不一致は最新リビジョンとともに拒否され、再読込と再試行に使えます。
 
-### 待機——`taskflow(action="wait_all")` の flow スコープ
+### 待機——`taskflow(action="wait_all")` の flow 全体
 
-`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）は、*この* flow の `dispatched` ステップに記録された子セッション**だけ**をポーリングするため、無関係なバックグラウンドの子が返却をブロックすることは決してありません。未知またはすでにクリーンアップされた run は確定済みとして扱われます（決してハングしません）。ポーリング間隔は `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）にクランプされます。タイムアウト時は部分レポートを返し、確定済みの子に対して `taskflow(action="resume")` を呼び、再度 `wait_all` を呼ぶよう指示します。リクエスタセッションのすべての子が確定したときにのみ発火する `sessions_yield` は、意図的に再利用していません。
+`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）は、**flow 全体**が停止するまで待ちます：自動ディスパッチされる下流の各波と再試行置換を追跡し、ディスパッチ済みステップが残らなくなるか、flow が終端になるか、期限に達するまで続けます。ポーリング対象は*この* flow の `dispatched` ステップに記録された子セッション**だけ**なので、無関係なバックグラウンドの子が返却をブロックすることは決してありません。未知またはすでにクリーンアップされた run は確定済みとして扱われます（決してハングしません）。ポーリング間隔は `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）にクランプされます。タイムアウト時は部分レポートを返して再度 `wait_all` を呼ぶよう求めます；確定済みの子がまだ `dispatched` と表示される場合は、`taskflow(action="resume")` を呼べます。リクエスタセッションのすべての子が確定したときにのみ発火する `sessions_yield` は、意図的に再利用していません。
 
 ### 楽観的ロック
 
@@ -182,7 +182,7 @@ async def taskflow_run_task(
 | `taskflow(action="wait_all")` | ポーリング対象の子が結果なしで**死亡**確定 | `plan_settled_retries()` が予算の残る限り確定ステップごとに 1 回再ディスパッチし、尽きれば失敗ノート結果を付けて `done` にする |
 | `taskflow(action="resume")` | 注入された結果テキストが `retry_on` に許容される**失敗**と分類される | 置換子を生成し、失敗結果を記録し、ステップを新しい子の上で `dispatched` のまま保つ |
 
-- **`taskflow(action="wait_all")`** は各ターゲットの確定後に `_retry_settled_steps()`（`taskflow_wait_all.py:117`）を呼びます。ポリシーの無いステップは何のアクションも生みません（旧 flow はバイト単位で同一の出力を保ちます）；結果がすでに注入済みの子はそのままにされます。1 回の呼び出しにつき確定ステップごとに**最大 1 つ**の再試行決定だけが実行されます——置換子が生成・記録され、オーケストレータが再び `wait_all` を呼んで待ちます。ツール内にバックグラウンド再試行ループは存在しません。置換子は `persist_retry_actions()`（`_retry.py:254`）で永続化され、`update_flow_with_conflict_retry()` を介して計画を読み直したステップ一覧へ再適用するため、並行書き込みが生成済みの置換子を落とすことはありません。
+- **`taskflow(action="wait_all")`** は各波の確定後に `_retry_settled_steps()`（`taskflow_wait_all.py:117`）を呼びます。ポリシーの無いステップは何のアクションも生みません（旧 flow はバイト単位で同一の出力を保ちます）；結果がすでに注入済みの子はそのままにされます。確定ステップごとに波ごとに 1 つの再試行決定が実行され——置換子が生成・記録され、同じ flow 全体待機ループが同一デッドライン内でそれをポーリングし続け、予算が尽きるまで続きます。ツール内にバックグラウンド再試行ループは存在しません。置換子は `persist_retry_actions()`（`_retry.py:254`）で永続化され、`update_flow_with_conflict_retry()` を介して計画を読み直したステップ一覧へ再適用するため、並行書き込みが生成済みの置換子を落とすことはありません。
 - **`taskflow(action="resume")`** はステップを done にする前にそのポリシーを確認します（`taskflow_resume.py:122-144`）。再試行可能な失敗では `retry_delay_seconds` だけスリープして置換子を生成し、ステップは新しい子の上で `dispatched` のままです。置換子の生成自体が例外を投げた場合、ステップは失敗結果を付けて `done` のまま残り、応答にはその例外を名指しする `retry:` ノートが付きます。
 
 ### 枯渇と失敗ノート

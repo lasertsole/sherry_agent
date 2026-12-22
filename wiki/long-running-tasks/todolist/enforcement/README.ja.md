@@ -115,7 +115,7 @@ for todo in validated:
         if step_status is not None and step_status != "done":
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} is '{step_status}'. "
-                "Call taskflow(action='wait_all') then taskflow(action='resume') to inject the result first."
+                "Call taskflow(action='wait_all') to wait for the whole flow to finish/stop first."
             )
     # ソース2：subagent liveness
     if todo.get("subagent_id") and _is_subagent_running(todo["subagent_id"]):
@@ -166,7 +166,7 @@ LLM creates todo (with category + delegation fields)
   → LLM updates todo's subagent_id + flow_id/step_id
   → #d-prompt: "Do NOT mark done before step done / subagent returned"
   → #d-code: update_todos() checks step status + is_live_unended_run() → hard block
-  → taskflow(action="wait_all") → taskflow(action="resume") → E5 completion verification → LLM marks completed
+  → taskflow(action="wait_all") waits for the whole flow to stop → auto-resume injects results → E5 completion verification → LLM marks completed
 ```
 
 **Category ルーティング表**（旧 `ulw-execute` スキルが教えていたもの。同じルーティングは現在 `todo` の `_FANOUT_REMINDER` と `delegation` フィールドの説明が担います）：

@@ -194,7 +194,7 @@ The compiled graph is wrapped by the **`agent/wrapper/`** package, which owns th
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | created id/status/revision (+ deadline) |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | dispatched step, or `blocked` with pending deps |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | dispatched step ids + revision |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | per-step settled report (complete or partial; auto-retries policy steps) |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | whole-flow wait report (follows auto-dispatched waves and retry replacements; complete, stopped, or partial on timeout) |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | resumed status, unlocked ids, every ready step auto-dispatched (downstream + siblings), step-status counts, criteria echo, judge verdict, retry note |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | new step status, unlocked ids, status counts; `response_schema` validated first; `executor=main` recorded |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting status + revision |
@@ -277,7 +277,7 @@ The TaskFlow suite lives under `tests/agent/tools/taskflow/` (forty-eight `unit`
 | `test_taskflow_dispatch.py` | Batch dispatch, all-or-nothing validation, mid-batch failure persistence |
 | `test_dag_e2e.py` | Full parallel DAG flow across a process restart |
 | `test_conflict_persistence.py` | Spawned-children persistence after conflict, retry exhaustion |
-| `test_taskflow_wait_all.py` | Flow-scoped wait, timeout partial report, unrelated live child |
+| `test_taskflow_wait_all.py` | Whole-flow wait across auto-dispatched waves, timeout partial report, unrelated live child |
 | `test_run_task_dag.py` | Blocked registration, satisfied dispatch, unknown-dependency error |
 | `test_taskflow_progress.py` | Completion/breakdown/next-steps/est-remaining/waiting |
 | `test_token_budget.py` | Token aggregation, cost math, budget query/set/warning/exceeded |
@@ -310,7 +310,7 @@ For the full process-isolated suite use `uv run python tests/run_tests_split.py`
 
 - **`taskflow_inspect(action="list")` is session-scoped.** Every read filters the owning `session_id` in SQL, so a session can no longer enumerate another session's flows; there is no global board. Pre-isolation rows (`session_id = ''`) are invisible to session reads but still resolved by the sweeper's cross-session deadline/idle scans.
 - **`done` is not success by itself.** A step's `done` means "a result was injected and the step's configured gates passed"; with no expectation configured (`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`) it degrades to "a result was injected", so a child that reported an error can still land `done` and unlock successors. Declare an expectation — or report `step_outcome="failure"` — and the closure catches it: `failed` / `skipped` / `cancelled` are real step statuses now, a failure never unlocks its dependents, and `taskflow(action="finish")` refuses to complete over an unresolved step.
-- **`taskflow(action="wait_all")` is flow-scoped by design.** It waits only on children recorded on the given flow's dispatched steps, and unknown/already-cleaned runs count as settled. There is no global "wait for every active flow" primitive.
+- **`taskflow(action="wait_all")` is whole-flow scoped by design.** It waits until the given flow has no dispatched steps left (following auto-dispatched waves and retry replacements), becomes terminal, or times out; it still polls only that flow's child sessions, and unknown/already-cleaned runs count as settled. There is no global "wait for every active flow" primitive.
 - **Idle detection is advisory.** The sweeper stamps `stale_detected_at` / `stale_child_session_key` into `wait_json` but never auto-fails a stale `waiting` flow; a human or the model must act on the marker.
 - **Continuity is channel-bound.** `build_continuity_prompt` requires both a channel id and a chat id, so sessions without a channel binding receive no continuity block. Storage is per-key JSON on disk, not a database.
 - **Three duplicate active-flow scans.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, and `session_continuity._get_active_taskflow_ids_sync` implement the same query independently; they must be kept in sync.

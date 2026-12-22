@@ -272,7 +272,7 @@ Phase 3: 다음 체크박스 실행 (스케줄링은 모두 TaskFlow에 위임)
   → 원자 서브태스크로 분해
   → taskflow(action="run_task", flow_id, task, depends_on=[...])로 등록
   → blocked는 디스패치 안 함; ready는 taskflow(action="dispatch")로 일괄 디스패치
-  → taskflow(action="wait_all") → taskflow(action="resume") (결과 주입, 후속 언록)
+  → taskflow(action="wait_all")로 전체 flow 완료 또는 중단 대기(자동 resume이 결과 주입과 후속 언록 수행)
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: 검증 및 증거 기록 → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: 진행 마크 → 체크박스 - [ ] → - [x], 계속할지 묻지 않음
@@ -284,7 +284,7 @@ Phase 5: 진행 마크 → 체크박스 - [ ] → - [x], 계속할지 묻지 않
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — step 등록: 의존성 없음 → `dispatched`; 의존성 미충족 → `blocked` (디스패치 안 함); 알 수 없는 의존성 id → 에러, 상태 변경 없음.
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 결과 주입: step이 `done`이 되고, `blocked` 의존성이 `ready`로 언록. `auto_dispatch=True`(기본값)는 ready 집합 전체를 즉시 디스패치합니다. `auto_dispatch=False`면 언락만 합니다.
 4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step 일괄 병렬 디스패치.
-5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 디스패치한 자식 세션 완료 대기.
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 전체 flow 완료 또는 중단 대기(자동 디스패치 wave 추적).
 6. `taskflow(action="finish", flow_id, summary)` — 마무리; `taskflow_inspect(action="summary")`로 언제든 재읽기 가능.
 
 ### step 상태 기계 (TaskFlow 권위 정의)
@@ -307,7 +307,7 @@ blocked (의존성이 모두 done이 아님; run_task는 등록만, spawn 없음
 | 의존성 미충족 시 블록     | `taskflow(action="run_task", ..., depends_on=[...])`가 `blocked`로 등록, spawn 없음 |
 | 완료 시 후속 언록         | `taskflow(action="resume")`이 step을 `done`으로 + `unlock_dependents`               |
 | 병렬 디스패치             | `taskflow(action="dispatch", flow_id, step_ids)`로 ready step 일괄 디스패치         |
-| 병렬 자식 세션 대기       | `taskflow(action="wait_all", ...)` flow 범위 유계 폴링                              |
+| 병렬 자식 세션 대기       | `taskflow(action="wait_all", ...)` 전체 flow 유계 대기                             |
 | DAG 상태 재읽기           | `taskflow_inspect(action="summary", flow_id)`로 각 step의 status/depends_on + 카운트 표시   |
 
 ### 병렬 딜리버리 채널 결정

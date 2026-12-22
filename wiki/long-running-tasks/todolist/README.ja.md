@@ -272,7 +272,7 @@ Phase 3: 次のチェックボックスを実行（スケジューリングは�
   → 原子サブタスクに分解
   → taskflow(action="run_task", flow_id, task, depends_on=[...]) で登録
   → blocked はディスパッチしない；ready は taskflow(action="dispatch") で一括ディスパッチ
-  → taskflow(action="wait_all") → taskflow(action="resume")（結果注入、後続アンロック）
+  → taskflow(action="wait_all") でフロー全体の完了または停止を待つ（自動 resume が結果注入と後続アンロックを行う）
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: 検証とエビデンス記録 → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: 進捗マーク → checkbox - [ ] → - [x]、継続するか尋ねない
@@ -284,7 +284,7 @@ Phase 5: 進捗マーク → checkbox - [ ] → - [x]、継続するか尋ねな
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — step 登録：依存なし → `dispatched`；依存未充足 → `blocked`（ディスパッチしない）；未知の依存 id → エラー、状態変更なし。
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 結果注入：step が `done` になり、`blocked` 依存が `ready` にアンロック。`auto_dispatch=True`（既定）は ready 集合全体を即座にディスパッチします。`auto_dispatch=False` ならアンロックのみです。
 4. `taskflow(action="dispatch", flow_id, step_ids)` — ready step を一括並行ディスパッチ。
-5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — ディスパッチした子セッションの完了を待機。
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — フロー全体の完了または停止を待機（自動ディスパッチ波を追跡）。
 6. `taskflow(action="finish", flow_id, summary)` — 完了；`taskflow_inspect(action="summary")` でいつでも再読取可能。
 
 ### step 状態機械（TaskFlow 権威定義）
@@ -307,7 +307,7 @@ blocked（依存がすべて done ではない；run_task は登録のみ、spaw
 | 依存未充足時のブロック     | `taskflow(action="run_task", ..., depends_on=[...])` は `blocked` で登録、spawn なし  |
 | 完了による後続のアンロック | `taskflow(action="resume")` が step を `done` に + `unlock_dependents`                |
 | 並行ディスパッチ           | `taskflow(action="dispatch", flow_id, step_ids)` で ready step を一括ディスパッチ     |
-| 並行子セッションの待機     | `taskflow(action="wait_all", ...)` で flow スコープの有界ポーリング                   |
+| 並行子セッションの待機     | `taskflow(action="wait_all", ...)` でフロー全体の有界待機                              |
 | DAG ステータスの再読取     | `taskflow_inspect(action="summary", flow_id)` で各 step の status/depends_on + カウントを表示 |
 
 ### 並行デリバリーチャネル決定

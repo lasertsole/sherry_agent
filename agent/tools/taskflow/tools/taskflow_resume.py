@@ -408,8 +408,9 @@ async def taskflow_resume(
             elapsed = f"{max(0.0, time.monotonic() - started):.0f}s" if started else "unknown"
             return (
                 f"Error: child {child_session_key} is still {child_status} (elapsed {elapsed}); "
-                "its result is not final. Call taskflow(action='wait_all') and resume after "
-                "it settles, or pass force_result=true to override deliberately."
+                "its result is not final. Call taskflow(action='wait_all') to wait for the "
+                "whole flow to stop (or resume after it settles), or pass force_result=true "
+                "to override deliberately."
             )
     supplied_result = bool(result.strip())
     if (

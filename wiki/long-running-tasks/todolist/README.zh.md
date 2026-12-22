@@ -274,7 +274,7 @@ Phase 3: Execute next checkbox（调度全部交给 TaskFlow）
   → 分解为 atomic sub-tasks
   → taskflow(action="run_task", flow_id, task, depends_on=[...]) 登记
   → blocked 不派发；ready 步骤 taskflow(action="dispatch") 批量派发
-  → taskflow(action="wait_all") → taskflow(action="resume")（注入结果，解锁后继）
+  → taskflow(action="wait_all") 等待整条 flow 完成或停止（自动 resume 注入结果并解锁后继）
   → DELEGATE EVERYTHING via delegation router (E6)
 Phase 4: Verify and record evidence → 5 gates → `src/data/registry.db` (`evidence_events` table)
 Phase 5: Mark progress → 编辑 checkbox - [ ] → - [x]，不询问是否继续
@@ -286,7 +286,7 @@ Phase 5: Mark progress → 编辑 checkbox - [ ] → - [x]，不询问是否继�
 2. `taskflow(action="run_task", flow_id, task, depends_on=[...])` — 登记：无依赖 → `dispatched`；依赖未满足 → `blocked` 不派发；未知依赖 → 报错不改状态。
 3. `taskflow(action="resume", flow_id, child_session_key, result)` — 注入结果：step 变 `done`，blocked 依赖解锁为 `ready`。`auto_dispatch=True`（默认）会立即派发整个 ready 集合；传 `auto_dispatch=False` 才只解锁。
 4. `taskflow(action="dispatch", flow_id, step_ids)` — 批量并行派发 ready 步骤。
-5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 等本流派发的子会话 settle。
+5. `taskflow(action="wait_all", flow_id, timeout, poll_interval)` — 等待整条 flow 完成或停止（会跟随自动派发波次）。
 6. `taskflow(action="finish", flow_id, summary)` — 收尾；`taskflow_inspect(action="summary")` 随时回读。
 
 ### step 状态机（TaskFlow 权威定义）
@@ -309,7 +309,7 @@ blocked (依赖未全部 done；run_task 只登记、不派发)
 | 依赖未满足时阻塞     | `taskflow(action="run_task", ..., depends_on=[...])` 记 `blocked`，不 spawn |
 | 完成一个节点解锁后继 | `taskflow(action="resume")` 标 `done` + `unlock_dependents`                 |
 | 并行派发             | `taskflow(action="dispatch", flow_id, step_ids)` 批量派发 ready 步骤        |
-| 等待并行子会话       | `taskflow(action="wait_all", ...)` 按 flow 范围有界轮询                     |
+| 等待并行子会话       | `taskflow(action="wait_all", ...)` 整条 flow 有界等待                       |
 | 回读 DAG 状态        | `taskflow_inspect(action="summary", flow_id)` 渲染每步 status/depends_on + 计数     |
 
 ### 并行投递通道决策

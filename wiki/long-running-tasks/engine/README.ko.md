@@ -89,7 +89,7 @@ blocked ──(의존 충족)──▶ ready ──(디스패치)──▶ dispa
 | `taskflow(action="run_task")` | 단계를 등록(선택적 `validation_criteria` / `retry_policy`)하고 디스패치(또는 `blocked`로 기록) |
 | `taskflow(action="dispatch")` | 여러 준비된 단계를 전부 아니면 전무로 일괄 디스패치 |
 | `taskflow(action="update_steps")` | 단계 목록 전체 교체(추가/삭제/재정렬/task·depends_on 재작성; dispatched/done 안전 규칙; 고아 child 경고) |
-| `taskflow(action="wait_all")` | flow 범위 유계 폴링으로 디스패치된 단계의 정착을 대기(정책 단계 자동 재시도) |
+| `taskflow(action="wait_all")` | 전체 flow 유계 대기로 디스패치된 단계가 남지 않을 때까지 대기(자동 디스패치 wave와 정책 단계 자동 재시도 추적) |
 | `taskflow(action="resume")` | 자식 결과를 멱등하게 주입하고 후속 단계를 언락하며 토큰을 집계(실패 인식 재시도 + CompletionJudge 판정) |
 | `taskflow(action="set_waiting")` | 이유와 함께 flow를 `waiting`으로 파킹 |
 | `taskflow_inspect(action="summary")` | 읽기 전용 재조회(충돌 후 재조회에도 사용) |
@@ -128,9 +128,9 @@ async def taskflow_run_task(
 
 `taskflow(action="update_steps", flow_id, steps, expected_revision=None, session_id="")`(`taskflow_update_steps.py:191`)는 flow의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 저장되는 DAG는 전달한 목록 그대로이며, 단계 추가·삭제·재정렬·`task`/`depends_on` 재작성이 가능합니다. 안전 규칙: `step_id`는 고유해야 하고 모든 `depends_on`은 새 목록에 존재하는 id를 참조해야 합니다(자기 의존 금지). `dispatched` 단계는 `child_session_key`를 유지하며 `ready`/`blocked`로 강등할 수 없습니다. `done` 단계는 task/depends_on/status를 변경할 수 없습니다. 새 단계는 `ready`/`blocked`여야 합니다(디스패치는 `taskflow(action="dispatch")` 경유). 종단 flow는 호출을 거부합니다. 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 비차단 `Warning:`(child key 포함)을 반환합니다 — 먼저 child를 kill하거나 `taskflow(action="wait_all")`/`taskflow(action="resume")`으로 정착시키세요. 동시성은 동일한 낙관적 잠금을 사용하며, `expected_revision` 불일치는 최신 리비전과 함께 거부되어 재조회 후 재시도에 사용됩니다.
 
-### 대기 — `taskflow(action="wait_all")`의 flow 범위
+### 대기 — `taskflow(action="wait_all")`의 전체 flow
 
-`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`(`taskflow_wait_all.py:110`)는 *이* flow의 `dispatched` 단계에 기록된 자식 세션**만** 폴링하므로, 무관한 백그라운드 자식이 반환을 막을 수 없습니다. 알 수 없거나 이미 정리된 run은 정착된 것으로 간주됩니다(절대 멈추지 않음). 폴링 간격은 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`(0.05초)로 클램프됩니다. 타임아웃 시 부분 보고서와 함께, 정착된 자식에 대해 `taskflow(action="resume")`을 호출하고 `wait_all`을 다시 호출하라는 안내를 반환합니다. 요청자 세션의 모든 자식이 정착될 때만 발화하는 `sessions_yield`는 의도적으로 재사용하지 않습니다.
+`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`(`taskflow_wait_all.py:110`)는 **전체 flow**가 멈출 때까지 기다립니다: 자동 디스패치되는 하류 wave와 재시도 대체를 모두 추적하며, 디스패치된 단계가 남지 않거나 flow가 종단 상태가 되거나 데드라인에 도달할 때까지 계속합니다. *이* flow의 `dispatched` 단계에 기록된 자식 세션**만** 폴링하므로 무관한 백그라운드 자식이 반환을 막을 수 없습니다. 알 수 없거나 이미 정리된 run은 정착된 것으로 간주됩니다(절대 멈추지 않음). 폴링 간격은 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`(0.05초)로 클램프됩니다. 타임아웃 시 부분 보고서를 반환하고 `wait_all`을 다시 호출하라고 안내합니다; 정착된 자식이 여전히 `dispatched`로 표시되면 `taskflow(action="resume")`을 호출할 수 있습니다. 요청자 세션의 모든 자식이 정착될 때만 발화하는 `sessions_yield`는 의도적으로 재사용하지 않습니다.
 
 ### 낙관적 잠금
 
@@ -182,7 +182,7 @@ async def taskflow_run_task(
 | `taskflow(action="wait_all")` | 폴링된 자식이 결과 없이 **사망** 정착 | `plan_settled_retries()`가 예산이 남는 한 정착 단계마다 한 번 재디스패치하고, 소진되면 실패 노트 결과와 함께 `done`으로 표시 |
 | `taskflow(action="resume")` | 주입된 결과 텍스트가 `retry_on`이 허용하는 **실패**로 분류됨 | 대체 자식을 생성하고 실패 결과를 기록하며, 단계를 새 자식 위에서 `dispatched`로 유지 |
 
-- **`taskflow(action="wait_all")`** 은 모든 대상이 정착한 뒤 `_retry_settled_steps()`(`taskflow_wait_all.py:117`)를 호출합니다. 정책이 없는 단계는 아무 동작도 만들지 않으며(레거시 flow는 바이트 단위로 동일한 출력을 유지), 결과가 이미 주입된 자식은 그대로 둡니다. 호출당 정착 단계마다 **최대 하나**의 재시도 결정만 실행됩니다 — 대체 자식이 생성·기록되고 오케스트레이터가 다시 `wait_all`을 호출해 기다립니다. 도구 안에 백그라운드 재시도 루프는 없습니다. 대체 자식은 `persist_retry_actions()`(`_retry.py:254`)로 영속화되며, `update_flow_with_conflict_retry()`를 통해 계획을 새로 읽은 단계 목록에 다시 적용하므로 동시 작성자가 생성된 대체 자식을 떨어뜨릴 수 없습니다.
+- **`taskflow(action="wait_all")`** 은 각 wave가 정착한 뒤 `_retry_settled_steps()`(`taskflow_wait_all.py:117`)를 호출합니다. 정책이 없는 단계는 아무 동작도 만들지 않으며(레거시 flow는 바이트 단위로 동일한 출력을 유지), 결과가 이미 주입된 자식은 그대로 둡니다. 정착 단계마다 wave당 하나의 재시도 결정이 실행되며 — 대체 자식이 생성·기록되고 같은 전체 flow 대기 루프가 동일한 데드라인 안에서 그 자식을 계속 폴링하여 예산이 소진될 때까지 기다립니다. 도구 안에 백그라운드 재시도 루프는 없습니다. 대체 자식은 `persist_retry_actions()`(`_retry.py:254`)로 영속화되며, `update_flow_with_conflict_retry()`를 통해 계획을 새로 읽은 단계 목록에 다시 적용하므로 동시 작성자가 생성된 대체 자식을 떨어뜨릴 수 없습니다.
 - **`taskflow(action="resume")`** 은 단계를 done으로 표시하기 전에 정책을 확인합니다(`taskflow_resume.py:122-144`). 재시도 가능한 실패에서는 `retry_delay_seconds`만큼 대기한 뒤 대체 자식을 생성하고, 단계는 새 자식 위에서 `dispatched`로 남습니다. 대체 자식 생성 자체가 예외를 던지면 단계는 실패 결과와 함께 `done`으로 남고 응답에는 그 예외를 지목하는 `retry:` 노트가 붙습니다.
 
 ### 소진과 실패 노트

@@ -6,7 +6,7 @@
 
 
 
-> TaskFlow는 SQLite(낙관적 락, WAL 모드) 기반의 턴 간 영속 태스크 플로우 관리 시스템입니다. 핵심 기능: 분리된 서브에이전트 단계 디스패치, DAG 기반 의존성 관리, 배치 병렬 디스패치, 유계 폴링 대기, 멱등 결과 주입. 세 개의 그룹화 도구가 16개 action의 완전한 라이프사이클 API를 구성하며 openclaw managedFlows 인터페이스와 대응됩니다: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, 그리고 `taskflow_inspect(action="summary")`(읽기 전용 재조회), `taskflow(action="set_waiting")`(대기 상태 전환), `taskflow_inspect(action="progress")`(진행 보고서), `taskflow(action="budget")`(토큰/비용 예산), `taskflow(action="update_steps")`(단계 목록 전체 교체), `taskflow_inspect(action="list")`(세션 보드).
+> TaskFlow는 SQLite(낙관적 락, WAL 모드) 기반의 턴 간 영속 태스크 플로우 관리 시스템입니다. 핵심 기능: 분리된 서브에이전트 단계 디스패치, DAG 기반 의존성 관리, 배치 병렬 디스패치, 전체 flow 유계 대기, 멱등 결과 주입. 세 개의 그룹화 도구가 16개 action의 완전한 라이프사이클 API를 구성하며 openclaw managedFlows 인터페이스와 대응됩니다: `taskflow(action="create")` → `taskflow(action="run_task")` → `taskflow(action="dispatch")` / `taskflow(action="wait_all")` → `taskflow(action="resume")` → `taskflow(action="finish")` / `taskflow(action="fail")` / `taskflow(action="cancel")`, 그리고 `taskflow_inspect(action="summary")`(읽기 전용 재조회), `taskflow(action="set_waiting")`(대기 상태 전환), `taskflow_inspect(action="progress")`(진행 보고서), `taskflow(action="budget")`(토큰/비용 예산), `taskflow(action="update_steps")`(단계 목록 전체 교체), `taskflow_inspect(action="list")`(세션 보드).
 
 
 
@@ -122,7 +122,7 @@ agent/tools/taskflow/
 
     ├── taskflow_dispatch.py  # 여러 준비 완료 단계를 배치 디스패치
 
-    ├── taskflow_wait_all.py  # 디스패치된 단계의 완료를 유계 폴링 대기
+    ├── taskflow_wait_all.py  # 전체 flow 유계 대기(자동 디스패치 wave + 재시도)
 
     ├── taskflow_resume.py    # 결과 주입, 완료 마크, 후속 단계 언락 (멱등)
 
@@ -442,13 +442,14 @@ async def taskflow(action="wait_all",
 
 
 
-이 플로우의 디스패치된 자식 세션이 완료(또는 타임아웃)될 때까지 대기. 이 플로우의 디스패치된 단계에 기록된 자식 세션만 폴링——무관한 백그라운드 자식 에이전트가 반환을 차단하지 않음.
+이 flow가 완료되거나 멈출 때까지 기다림: 디스패치된 단계가 남지 않거나(자동 디스패치되는 하류 wave와 재시도 대체를 추적), flow가 종단 상태가 되거나 타임아웃될 때까지. 이 플로우의 디스패치된 단계에 기록된 자식 세션만 폴링——무관한 백그라운드 자식 에이전트가 반환을 차단하지 않음.
 
 
 
 - 알 수 없는/부재 중인 run은 완료된 것으로 간주(정지하지 않음).
 
-- 타임아웃 시 부분 보고서를 반환하며, 완료된 자식 에이전트를 `taskflow(action="resume")`으로 처리하고 `wait_all`을 다시 호출하도록 안내.
+- flow가 멈추면 보고서는 flow 상태, 상태별 카운트, 남은 비완료 단계별 상태와 블록/실패 사유, 다음 행동(finish / dispatch / resume / replan)을 담습니다.
+- 타임아웃 시 부분 보고서를 반환하고 `wait_all`을 다시 호출하라고 안내합니다; 정착된 자식이 여전히 `dispatched`로 표시되면 `taskflow(action="resume")`을 호출할 수 있습니다.
 
 - 디스패치된 단계가 하나도 없으면 즉시 상태별 카운트와 다음 행동(ready / 의존성 충족된 blocked 디스패치, 상류 자식 resume, 종료된 플로우면 finish)을 반환합니다——빈 한 줄 응답이 아닙니다.
 
@@ -731,11 +732,11 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 
 
-### 유계 폴링 대기 (`taskflow(action="wait_all")`)
+### 전체 flow 유계 대기 (`taskflow(action="wait_all")`)
 
 
 
-플로우 스코프: 이 플로우의 디스패치된 단계에 기록된 자식 세션만 폴링. 무관한 백그라운드 자식 에이전트로 인해 차단되지 않음. 폴링 간격에 하한 설정(최소 `0.05s`). 알 수 없는/부재 중인 run은 완료된 것으로 간주(정지하지 않음). 타임아웃 시 부분 보고서 반환.
+전체 flow 스코프: 이 flow의 디스패치된 단계에 기록된 자식 세션만 폴링하며, 자동 디스패치되는 하류 wave와 재시도 대체를 추적해 디스패치된 단계가 남지 않거나 flow가 종단 상태가 되거나 타임아웃될 때까지 기다림. 무관한 백그라운드 자식 에이전트로 인해 차단되지 않음. 폴링 간격에 하한 설정(최소 `0.05s`). 알 수 없는/부재 중인 run은 완료된 것으로 간주(정지하지 않음). 타임아웃 시 부분 보고서 반환.
 
 
 
@@ -855,6 +856,6 @@ resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작
 
 - **`done` ≠ 성공**: 단계 `done`은 "결과가 주입되었고 **그 단계에 설정된 품질 게이트를 모두 통과했다**"는 뜻입니다. **기대가 아무것도 설정되지 않은** 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 예전 의미로 퇴화하므로, 호출자가 `step_outcome="failure"`를 선언하지 않으면 실패한 자식이 `done`이 됩니다. 폐루프가 실패를 잡게 하려면 기대를 선언하거나(`response_schema` 검증은 판정기 호출 전에 무료로 실행됩니다) 결과를 선언하십시오. `failed`는 의존 단계를 막고, `retry_policy`는 예산이 남는 동안 종료된 자식을 재디스패치합니다(판정기는 `block` 판정이나 예산 소진 시 `blocked`를 붙입니다). 각 게이트가 무엇을 하는지 포함한 전체 규칙은 [판정 게이트](../gates/README.ko.md)에 있습니다.
 
-- **`taskflow(action="wait_all")` 타임아웃은 유계 폴링**: 완료되지 않는 자식 세션이 자동으로 플로우를 실패시키지 않음. 타임아웃은 부분 보고서 반환.
+- **`taskflow(action="wait_all")` 타임아웃은 전체 flow 유계 폴링**: 완료되지 않는 자식 세션이 자동으로 플로우를 실패시키지 않음. 타임아웃은 부분 보고서를 반환하며 다시 `wait_all`을 호출하면 대기를 계속함.
 
 - **단계 id는 순차 할당**: 등록 시 `step-{len(steps)+1}` 할당. 단계가 동시에 추가되는 경우, id는 충돌 재시도 시 `build_state` 내에서 재계산.

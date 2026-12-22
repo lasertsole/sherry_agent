@@ -574,14 +574,16 @@ async def _assert_transition_allowed(
         status, problem = await _read_taskflow_step_status(str(flow_id), str(step_id), session_id)
         if problem is not None:
             raise TodoStoreError(
-                f"Cannot mark todo completed: {problem}. Call taskflow(action='wait_all') then "
-                "taskflow(action='resume') to inject the result before marking completed."
+                f"Cannot mark todo completed: {problem}. Call taskflow(action='wait_all') "
+                "to wait for the whole flow to finish; if a settled child still shows "
+                "dispatched, call taskflow(action='resume') for it before marking completed."
             )
         if status != _TASKFLOW_STEP_DONE:
             raise TodoStoreError(
                 f"Cannot mark todo completed: TaskFlow step {step_id} "
-                f"(flow {flow_id}) is '{status}'. Call taskflow(action='wait_all') then "
-                "taskflow(action='resume') to inject the result before marking completed."
+                f"(flow {flow_id}) is '{status}'. Call taskflow(action='wait_all') to wait "
+                "for the whole flow to finish/stop; if a settled child still shows "
+                "dispatched, call taskflow(action='resume') for it before marking completed."
             )
     elif flow_id:
         # Flow-level root: the whole flow must be terminal first. This is what

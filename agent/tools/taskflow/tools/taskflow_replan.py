@@ -31,6 +31,7 @@ from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ._shared import (
     clear_pause,
+    deps_satisfied,
     is_terminal,
     new_step,
     not_found_error,
@@ -187,6 +188,7 @@ async def taskflow_replan(
     reason: str = "",
     blocked_step_id: str | None = None,
     keep_done: bool = True,
+    auto_dispatch: bool = True,
     session_id: SessionId = "",
 ) -> str:
     """Re-plan a flow's remaining steps after a step failed or its premise moved.
@@ -196,13 +198,17 @@ async def taskflow_replan(
     and applies them through the normal update path (DAG safety rules + the
     optimistic lock still run). Steps downstream of a step whose task changed go
     back to ``blocked`` so they cannot run on stale inputs, and the newly-ready
-    steps are dispatched if ``auto_dispatch`` is on.
+    steps are auto-dispatched when ``auto_dispatch`` is true (the default),
+    matching the normal plan/resume wave behavior; pass ``auto_dispatch=False``
+    to leave them ``ready`` for an explicit dispatch.
 
     Use it when the step judge BLOCKs, a step fails irrecoverably, or a result
     invalidates the assumptions of the steps that follow. Bounded per flow:
     after :data:`REPLAN_MAX` replans it refuses and points at ``taskflow_fail``.
     """
-    return await _taskflow_replan_async(flow_id, reason, blocked_step_id, keep_done, session_id)
+    return await _taskflow_replan_async(
+        flow_id, reason, blocked_step_id, keep_done, auto_dispatch, session_id
+    )
 
 
 async def _taskflow_replan_async(
@@ -210,6 +216,7 @@ async def _taskflow_replan_async(
     reason: str,
     blocked_step_id: str | None,
     keep_done: bool,
+    auto_dispatch: bool,
     session_id: str,
 ) -> str:
     flow_id = (flow_id or "").strip()
@@ -304,13 +311,18 @@ async def _taskflow_replan_async(
         if str(s.get("step_id")) in {str(n.get("step_id")) for n in new_steps}
     }
     invalidated = _transitive_dependents([*new_steps, *kept, *in_flight], changed_ids)
+    merged = [*kept, *in_flight, *new_steps]
+    # A replacement step whose dependencies are all done must become READY here;
+    # replan builds steps before the merged list exists, so this dependency pass
+    # is what lets the first replacement (and a no-dependency plan) actually run.
     for step in new_steps:
         step_id = str(step.get("step_id"))
-        if step_id in invalidated and step_status(step) != StepStatus.READY:
+        if step_id in invalidated:
             step["status"] = str(StepStatus.BLOCKED)
             step["block_reason"] = "replan: an upstream step's task changed"
-
-    merged = [*kept, *in_flight, *new_steps]
+        elif deps_satisfied(step, merged):
+            step["status"] = str(StepStatus.READY)
+            step.pop("block_reason", None)
     refresh_step_chains(merged)
 
     def build_state(fresh_flow: dict, _attempt: int) -> dict:
@@ -337,7 +349,23 @@ async def _taskflow_replan_async(
         assert error is not None
         return error
 
-    counts = steps_summary(merged)
+    auto_dispatched: list[str] = []
+    auto_dispatch_failed: list[str] = []
+    if auto_dispatch:
+        from .taskflow_resume import _auto_dispatch_ready
+
+        new_ids = {str(s.get("step_id")) for s in new_steps}
+        ready_ids = [
+            str(step.get("step_id"))
+            for step in list((updated.get("state") or {}).get("steps") or [])
+            if str(step.get("step_id")) in new_ids and step_status(step) == StepStatus.READY
+        ]
+        if ready_ids:
+            auto_dispatched, auto_dispatch_failed = await _auto_dispatch_ready(
+                flow_id, ready_ids, session_id
+            )
+            updated = await store_sqlite.get_flow(flow_id, session_id) or updated
+    counts = steps_summary(list((updated.get("state") or {}).get("steps") or []))
     counts_text = ",".join(f"{status}={counts[status]}" for status in (s.value for s in StepStatus))
     replaced = [str(s.get("step_id")) for s in new_steps]
     logger.info(
@@ -353,6 +381,12 @@ async def _taskflow_replan_async(
         f"replan={replan_count + 1}/{REPLAN_MAX}, new_steps=[{','.join(replaced)}], "
         f"kept=[{','.join(sorted(kept_ids))}], invalidated=[{','.join(sorted(invalidated))}], "
         f"step_statuses={counts_text}"
+        + (f"\n  auto_dispatched=[{','.join(auto_dispatched)}]" if auto_dispatched else "")
+        + (
+            f"\n  auto_dispatch_failed={'; '.join(auto_dispatch_failed)}"
+            if auto_dispatch_failed
+            else ""
+        )
     )
 
 

@@ -194,7 +194,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 생성된 id/상태/리비전(+ 데드라인) |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 디스패치된 단계, 또는 미충족 의존이 있는 `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 디스패치된 step id + 리비전 |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 단계별 정착 보고서(완전 또는 부분; 정책 단계 자동 재시도) |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 전체 flow 대기 보고서(자동 디스패치 wave와 재시도 대체 추적; 완료·중단·타임아웃 부분 보고서) |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 재개 상태, 언락된 id, 모든 ready step 자동 dispatch(하류 + 형제), 단계 상태 카운트, 기준 에코, 판정기 판정, 재시도 노트 |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | 단계의 새 상태, unlock된 id, 상태 카운트. `response_schema`를 먼저 검증하고 `executor=main` 기록 |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 상태 + 리비전 |
@@ -264,7 +264,7 @@ TaskFlow 스위트는 `tests/agent/tools/taskflow/`에 있습니다(48개 `unit`
 | `test_taskflow_dispatch.py` | 일괄 디스패치, 전부 아니면 전무 검증, 배치 중간 실패 영속화 |
 | `test_dag_e2e.py` | 프로세스 재시작을 넘는 완전 병렬 DAG flow |
 | `test_conflict_persistence.py` | 충돌 후 생성된 자식 영속화, 재시도 소진 |
-| `test_taskflow_wait_all.py` | flow 범위 대기, 타임아웃 부분 보고서, 무관한 살아있는 자식 |
+| `test_taskflow_wait_all.py` | 자동 디스패치 wave를 넘는 전체 flow 대기, 타임아웃 부분 보고서, 무관한 살아있는 자식 |
 | `test_run_task_dag.py` | 블록 등록, 충족 후 디스패치, 알 수 없는 의존 오류 |
 | `test_taskflow_progress.py` | 완료율/내역/다음 단계/예상 남은 시간/waiting |
 | `test_token_budget.py` | 토큰 집계, 비용 계산, 예산 조회/설정/경고/초과 |
@@ -296,7 +296,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 ## ⚠️ 알려진 한계
 
 - **`done` 자체가 성공은 아닙니다.** 단계의 `done`은 "결과가 주입되었고 그 단계에 설정된 품질 게이트를 모두 통과했다"는 뜻입니다. 기대가 아무것도 설정되지 않은 경우(`response_schema`, `judge_criteria`/`validation_criteria`, `retry_policy`)에는 "결과가 주입됨"으로 퇴화하므로, 오류를 보고한 자식도 `done`이 되어 후속을 언락할 수 있습니다. 기대를 선언하거나 `step_outcome="failure"`를 선언하면 폐루프가 이를 잡습니다 — `failed` / `skipped` / `cancelled`는 이제 실제 단계 상태이고, 실패는 의존 단계를 언락하지 않으며, `taskflow(action="finish")`도 미해결 단계를 남긴 채 완료하지 않습니다.
-- **`taskflow(action="wait_all")`은 설계상 flow 범위입니다.** 주어진 flow의 디스패치된 단계에 기록된 자식만 기다리며, 알 수 없거나 이미 정리된 run은 정착으로 간주합니다. "모든 활성 flow 대기" 전역 프리미티브는 없습니다.
+- **`taskflow(action="wait_all")`은 설계상 전체 flow 범위입니다.** 주어진 flow에 디스패치된 단계가 남지 않을 때까지(자동 디스패치 wave와 재시도 대체를 추적), 종단 상태가 될 때까지, 또는 타임아웃까지 기다립니다. 폴링 대상은 여전히 그 flow의 자식 세션뿐이며, 알 수 없거나 이미 정리된 run은 정착으로 간주합니다. "모든 활성 flow 대기" 전역 프리미티브는 없습니다.
 - **유휴 감지는 권고용입니다.** sweeper는 `stale_detected_at` / `stale_child_session_key`를 `wait_json`에 찍지만 오래된 `waiting` flow를 자동 실패시키지 않습니다. 사람이나 모델이 마커에 따라 조치해야 합니다.
 - **연속성은 채널 의존입니다.** `build_continuity_prompt`는 channel id와 chat id를 모두 요구하므로, 채널 바인딩이 없는 세션은 연속성 블록을 받지 못합니다. 저장소는 디스크의 키별 JSON이며 데이터베이스가 아닙니다.
 - **활성 flow 스캔이 3중 중복입니다.** `prompt_builder._build_taskflow_block`, `summarization._get_taskflow_context_sync`, `session_continuity._get_active_taskflow_ids_sync`가 같은 쿼리를 독립적으로 구현합니다. 동기화를 유지해야 합니다.

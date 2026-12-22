@@ -275,10 +275,12 @@ _WAIT_PROMPT = """[SYSTEM DIRECTIVE: PLAN CONTINUATION]
 Your plan is NOT finished — step children are still running. Open items:
 {items}
 
-Call `taskflow(action="wait_all")` now to wait for the in-flight steps,
-then resume each settled step and continue closing the flow with
-`taskflow(action="finish")` when every step is terminal. Do not declare
-completion while steps are running. Do not ask questions."""
+Call `taskflow(action="wait_all")` now: it waits for the ENTIRE flow
+(following auto-dispatched waves and retry replacements) until no dispatched
+steps remain, the flow is terminal, or a problem stops it. Then close the flow
+with `taskflow(action="finish")` when every step is terminal, and handle any
+blocked/failed step the report names. Do not declare completion while steps
+are running. Do not ask questions."""
 
 
 _PAUSED_PROMPT = """[SYSTEM DIRECTIVE: PLAN CONTINUATION]

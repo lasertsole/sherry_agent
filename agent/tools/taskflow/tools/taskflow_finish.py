@@ -679,8 +679,10 @@ async def taskflow_finish(
                 return error
             return (
                 f"Error: Cannot finish: {len(pending)} step(s) not done/blocked: "
-                f"{[step.get('step_id') for step in pending]}. Use taskflow(action='wait_all'), then "
-                f"taskflow(action='resume') for settled children (nudge {nudge}/{nudge_max})."
+                f"{[step.get('step_id') for step in pending]}. Call "
+                f"taskflow(action='wait_all') to wait for the whole flow to stop; if a "
+                f"settled child still shows step_status=dispatched, call "
+                f"taskflow(action='resume') for it (nudge {nudge}/{nudge_max})."
             )
         return await _reject(
             f"Error: Cannot finish: {len(pending)} step(s) not done/blocked: "

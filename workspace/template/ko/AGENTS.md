@@ -42,14 +42,14 @@
 - delegation="subagent": 다중 파일, 100줄 초과, 복잡한 로직, 병렬화 가능 또는 전문 역할이 필요한 작업은 위임할 수도 있지만 직접 구현도 똑같이 유효합니다. 더 빠르고 검증하기 쉬운 방법을 선택하세요
 - 장시간 외부 자료 조사(웹, 이슈, 업스트림 PR, 저장소 간 검색): `sessions_spawn(functional_role="researcher")`로 읽기 전용 researcher를 생성하고, 메인 에이전트는 로컬 최소 patch와 검증을 계속합니다. 조사가 편집을 막지 않게 합니다
 - 코드 편집, 테스트 작성 및 수정은 직접 해도 되고 위임해도 됩니다. 더 빠르고 검증하기 쉬운 방법을 선택합니다
-- `taskflow(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 매 resume 시점에 자동 디스패치되므로 보통 수동 dispatch가 필요 없습니다. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow(action="dispatch")`를 사용하고, `taskflow(action="wait_all")`로 기다립니다
+- `taskflow(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 매 resume 시점에 자동 디스패치되므로 보통 수동 dispatch가 필요 없습니다. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow(action="dispatch")`를 사용하고, `taskflow(action="wait_all")`로 전체 flow(자동 디스패치의 모든 wave와 재시도 대체 포함)가 완료되거나 중단될 때까지 기다립니다. 자식이 실행 중인 dispatched 단계의 작업을 직접 구현하지 마세요.
 - **정말 도움이 될 때만 병렬화**: `depends_on`에는 실제 데이터 의존만 적습니다. 독립 작업은 형제 브랜치로 배치할 수 있지만 순차 실행이나 직접 구현도 똑같이 유효합니다. 병렬 DAG처럼 보이게 하려고 작업을 억지로 쪼개지 마세요.
 
 ### 전이 장벽 (CRITICAL)
 
 - 서브에이전트가 아직 실행 중일 때는 todo를 completed로 표시하지 않습니다
 - TaskFlow 연동 todo에 해당하는 TaskFlow step이 `done`이 아닐 때는 completed로 표시하지 않습니다(step 상태가 `blocked`/`ready`/`dispatched`인 경우 모두 "미완료"를 의미)
-- 서브에이전트가 돌아오고 taskflow(action="resume")으로 결과가 주입될 때까지 기다린 후에만 todo 상태를 갱신할 수 있습니다. resume이 결과를 주입해야만 step이 `done`이 됩니다
+- 서브에이전트 결과가 자동 resume으로 TaskFlow에 주입될 때까지 기다린 후에만 todo 상태를 갱신할 수 있습니다. settled 자식이 여전히 `dispatched`로 표시될 때만 taskflow(action="resume")을 직접 호출하세요. 결과가 주입되어야만 step이 `done`이 됩니다
 - 서브에이전트가 실패하면 todo를 cancelled로 표시하고 다시 계획합니다
 
 ### 완료 검증 계약

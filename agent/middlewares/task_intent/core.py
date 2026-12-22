@@ -238,8 +238,9 @@ This message appears to be a work request. Before responding, assess the scope:
 
 4. Workflow:
    a. todo: register all tasks with atomic granularity (multi-step work)
-   b. For dependent steps: taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]); then
-      taskflow(action='dispatch') the ready ones and taskflow(action='wait_all')
+   b. For dependent steps: taskflow(action='run_task', flow_id=..., task=..., depends_on=[...]);
+      ready steps auto-dispatch, and taskflow(action='wait_all') waits for the whole
+      flow to finish or stop (do not implement dispatched steps yourself)
    c. For delegation="subagent" tasks: spawn with the `sessions_spawn` tool
       (use functional_role='explore' for read-only research), then store the
       returned child_session_key in the todo's subagent_id field

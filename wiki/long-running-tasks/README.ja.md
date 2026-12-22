@@ -194,7 +194,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 作成した id/ステータス/リビジョン（+ 締め切り） |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | ディスパッチ済みステップ、または未充足依存付き `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | ディスパッチ済み step id + リビジョン |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | ステップごとの確定レポート（完全または部分；ポリシー付きステップを自動再試行） |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | flow 全体の待機レポート（自動ディスパッチ波と再試行置換を追跡；完了・停止・タイムアウト時の部分レポート） |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 再開後ステータス、アンロック id、全 ready step の自動 dispatch（下流 + 兄弟）、ステップ状態カウント、基準エコー、判定器の判定、再試行ノート |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | ステップの新状態、unlock された id、状態カウント。`response_schema` を先に検証し、`executor=main` を記録 |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting ステータス + リビジョン |
@@ -264,7 +264,7 @@ TaskFlow スイートは `tests/agent/tools/taskflow/` にあります（48 個�
 | `test_taskflow_dispatch.py` | 一括ディスパッチ、オール・オア・ナッシング検証、バッチ途中失敗の永続化 |
 | `test_dag_e2e.py` | プロセス再起動を跨ぐ完全並列 DAG flow |
 | `test_conflict_persistence.py` | 競合後の生成済み子の永続化、再試行枯渇 |
-| `test_taskflow_wait_all.py` | flow スコープ待機、タイムアウト部分レポート、無関係な生存子 |
+| `test_taskflow_wait_all.py` | 自動ディスパッチ波をまたぐ flow 全体待機、タイムアウト部分レポート、無関係な生存子 |
 | `test_run_task_dag.py` | ブロック登録、充足後ディスパッチ、未知依存エラー |
 | `test_taskflow_progress.py` | 完了率/内訳/次のステップ/残り推定/waiting |
 | `test_token_budget.py` | トークン集計、コスト計算、予算照会/設定/警告/超過 |
@@ -296,7 +296,7 @@ uv run pytest tests/pub/func/message/test_tool_output_prune.py -q
 ## ⚠️ 既知の制限
 
 - **`done` だけでは成功を意味しません。** ステップの `done` は「結果が注入され、そのステップに設定された品質ゲートをすべて通過した」ことを意味します。期待が何も設定されていない場合（`response_schema`、`judge_criteria`/`validation_criteria`、`retry_policy`）は「結果が注入された」に退化するため、エラーを報告した子でも `done` になり後続をアンロックし得ます。期待を宣言するか `step_outcome="failure"` を宣言すれば、閉ループがそれを捕まえます——`failed` / `skipped` / `cancelled` は実際のステップ状態となり、失敗は依存側をアンロックせず、`taskflow(action="finish")` も未解決ステップを残したまま完了しません。
-- **`taskflow(action="wait_all")` は設計上 flow スコープ。** 指定 flow のディスパッチ済みステップに記録された子だけを待ち、未知/クリーンアップ済みの run は確定とみなします。「すべてのアクティブ flow を待つ」グローバルプリミティブはありません。
+- **`taskflow(action="wait_all")` は設計上 flow 全体スコープです。** 指定 flow にディスパッチ済みステップが残らなくなるまで（自動ディスパッチ波と再試行置換を追跡）、終端になるまで、またはタイムアウトまで待ちます。ポーリング対象は依然としてその flow の子セッションだけで、未知/クリーンアップ済みの run は確定とみなします。「すべてのアクティブ flow を待つ」グローバルプリミティブはありません。
 - **アイドル検出は助言的。** sweeper は `stale_detected_at` / `stale_child_session_key` を `wait_json` に刻みますが、古い `waiting` flow を自動で失敗させることはありません。人間かモデルがマーカーに基づいて行動する必要があります。
 - **継続性はチャネル依存。** `build_continuity_prompt` は channel id と chat id の両方を必要とするため、チャネルバインディングのないセッションは継続性ブロックを受け取りません。ストレージはディスク上のキー別 JSON であり、データベースではありません。
 - **アクティブ flow スキャンが 3 重複。** `prompt_builder._build_taskflow_block`、`summarization._get_taskflow_context_sync`、`session_continuity._get_active_taskflow_ids_sync` が同じクエリを独立実装しています；同期を保つ必要があります。

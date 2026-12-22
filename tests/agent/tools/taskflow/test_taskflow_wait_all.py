@@ -1,9 +1,11 @@
-"""Behavior tests for taskflow_wait_all (todo 5, taskflow-dag-phase1).
+"""Behavior tests for taskflow_wait_all (whole-flow bounded wait).
 
-The tool waits ONLY on the child sessions recorded on the flow's dispatched
-steps: it wakes on a keyed terminal-transition notification for those keys and
-keeps the caller's poll interval as the bounded fallback. Every test
-monkeypatches the tool module's registry seam
+The tool waits for the WHOLE flow to stop: it follows auto-dispatched downstream
+waves and retry replacements until no dispatched steps remain, the flow is
+terminal, or the deadline elapses. Targets are still only the child sessions
+recorded on the flow's dispatched steps: it wakes on a keyed terminal-transition
+notification for those keys and keeps the caller's poll interval as the bounded
+fallback. Every test monkeypatches the tool module's registry seam
 (``get_run_by_child_session_key`` / ``is_live_unended_run``) with in-memory
 fakes -- the real subagent registry is never touched -- and passes a tiny poll
 interval, so no test sleeps for real wall-clock time unless it is proving the
@@ -25,6 +27,7 @@ import asyncio
 import importlib
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -49,6 +52,7 @@ class _Run:
     def __init__(self, key: str, live: bool | object = True) -> None:
         self.child_session_key = key
         self.live = live
+        self.delivery: Any = None
 
 
 def _step(
@@ -156,7 +160,7 @@ async def test_all_blocked_report_names_the_retry_and_the_upstream(
 
     assert "no dispatched" in out.lower()
     assert "retry blocked step(s) ['phase1']" in out
-    assert "step(s) ['phase2'] wait on upstream work" in out
+    assert "step(s) ['phase2'] wait on non-done upstream work" in out
     assert queried == []
     assert live_checks == []
 
@@ -447,3 +451,145 @@ def test_format_report_keeps_manual_resume_prompt_for_dispatched_steps() -> None
     out = wait_mod._format_report(FLOW, report, timed_out=False, steps=steps)
     assert "step_status=dispatched" in out
     assert "call taskflow(action='resume')" in out.lower()
+
+
+# ---------------------------------------------------------------------------
+# (h) whole-flow wait: follow auto-dispatched waves and terminal/stuck stops
+# ---------------------------------------------------------------------------
+
+
+async def _update_steps(steps: list[dict]) -> None:
+    flow = await store_sqlite.get_flow(FLOW, _SESSION)
+    assert flow is not None
+    state = dict(flow["state"])
+    state["steps"] = steps
+    await store_sqlite.update_flow(
+        FLOW, flow["expected_revision"], session_id=_SESSION, state=state
+    )
+
+
+@pytest.mark.asyncio
+async def test_wait_all_follows_auto_dispatched_wave_until_flow_stops(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """The first wave settling is not the end: keep waiting for the next wave."""
+    from agent.tools.subagent.registry import completion_events
+
+    runs = {"c1": _Run("c1", live=True), "c2": _Run("c2", live=True)}
+    queried: list[str] = []
+
+    def fake_get_run(child_session_key: str) -> _Run | None:
+        queried.append(child_session_key)
+        return runs.get(child_session_key)
+
+    monkeypatch.setattr(wait_mod, "get_run_by_child_session_key", fake_get_run)
+    monkeypatch.setattr(wait_mod, "is_live_unended_run", lambda run: bool(run.live))
+    await _seed(
+        [
+            _step("step-1", StepStatus.DISPATCHED, child="c1"),
+            _step("step-2", StepStatus.BLOCKED, depends_on=["step-1"]),
+        ]
+    )
+
+    async def _wait_task() -> str:
+        return await tool_coroutine(wait_mod.taskflow_wait_all)(
+            FLOW, timeout_seconds=5.0, poll_interval_seconds=0.01, session_id=_SESSION
+        )
+
+    task = asyncio.create_task(_wait_task())
+    try:
+        for _ in range(300):
+            if "c1" in queried:
+                break
+            await asyncio.sleep(0.01)
+        assert "c1" in queried
+
+        # Auto-resume settles step-1 and dispatches step-2 while wait_all runs.
+        await _update_steps(
+            [
+                _step("step-1", StepStatus.DONE, child="c1"),
+                _step("step-2", StepStatus.DISPATCHED, child="c2", depends_on=["step-1"]),
+            ]
+        )
+        runs["c1"].live = False
+        completion_events.notify_run_terminal("c1", run_id="r1")
+
+        for _ in range(300):
+            if "c2" in queried:
+                break
+            await asyncio.sleep(0.01)
+        assert "c2" in queried, "wait_all returned after wave 1 instead of following step-2"
+        assert not task.done(), "wait_all must keep running while step-2 is live"
+
+        # The second wave completes: now the whole flow has no dispatched steps.
+        await _update_steps(
+            [
+                _step("step-1", StepStatus.DONE, child="c1"),
+                _step("step-2", StepStatus.DONE, child="c2", depends_on=["step-1"]),
+            ]
+        )
+        runs["c2"].live = False
+        completion_events.notify_run_terminal("c2", run_id="r2")
+
+        out = await asyncio.wait_for(task, timeout=3.0)
+        assert "TaskFlow wait_all complete" in out, out
+        assert "no dispatched steps left" in out
+        assert "done=2" in out
+        assert "timeout" not in out.lower()
+        assert "step_status=" not in out, "done steps need not be listed in the detail lines"
+        assert "taskflow(action='finish')" in out
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+
+@pytest.mark.asyncio
+async def test_wait_all_reports_blocked_step_after_wave_stops(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A blocked/judge-stopped step ends the whole-flow wait with a decision."""
+    from agent.tools.subagent.registry import completion_events
+
+    runs = {"c1": _Run("c1", live=True)}
+    queried: list[str] = []
+
+    def fake_get_run(child_session_key: str) -> _Run | None:
+        queried.append(child_session_key)
+        return runs.get(child_session_key)
+
+    monkeypatch.setattr(wait_mod, "get_run_by_child_session_key", fake_get_run)
+    monkeypatch.setattr(wait_mod, "is_live_unended_run", lambda run: bool(run.live))
+    await _seed(
+        [
+            _step("step-1", StepStatus.DISPATCHED, child="c1"),
+            _step("step-2", StepStatus.BLOCKED, depends_on=["step-1"]),
+        ]
+    )
+
+    async def _wait_task() -> str:
+        return await tool_coroutine(wait_mod.taskflow_wait_all)(
+            FLOW, timeout_seconds=5.0, poll_interval_seconds=0.01, session_id=_SESSION
+        )
+
+    task = asyncio.create_task(_wait_task())
+    try:
+        for _ in range(300):
+            if "c1" in queried:
+                break
+            await asyncio.sleep(0.01)
+        blocked = _step("step-2", StepStatus.BLOCKED, depends_on=["step-1"])
+        blocked["block_reason"] = "judge requested a decision"
+        await _update_steps([_step("step-1", StepStatus.DONE, child="c1"), blocked])
+        runs["c1"].live = False
+        completion_events.notify_run_terminal("c1", run_id="r1")
+
+        out = await asyncio.wait_for(task, timeout=3.0)
+        assert "TaskFlow wait_all complete" in out, out
+        assert "step_status=blocked" in out
+        assert "judge requested a decision" in out
+        assert "retry blocked step(s) ['step-2']" in out
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)

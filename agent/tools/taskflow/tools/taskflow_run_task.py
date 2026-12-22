@@ -82,7 +82,8 @@ async def taskflow_run_task(
 
     Pass retry_policy={"max_retries": N, "retry_delay_seconds": S,
     "retry_on": ["timeout", ...]} to let a failed child be re-dispatched
-    automatically: taskflow_wait_all retries a settled (dead) child and
+    automatically: taskflow_wait_all retries a settled (dead) child and keeps
+    waiting for the replacement within its whole-flow wait, and
     taskflow_resume retries a result whose text classifies as a failure in
     retry_on (empty list = every classified failure). Repairs stop once
     retry_count reaches max_retries.
