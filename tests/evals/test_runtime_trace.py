@@ -171,11 +171,25 @@ def _result_with_trace(
     main_cost: float,
     child_costs: list[float],
     main_tokens: dict[str, int],
-    child_tokens: dict[str, int],
+    child_tokens: dict[str, int] | None = None,
     main_iterations: int = 5,
     child_iterations: int = 3,
     resolved: bool = False,
+    child_roles: list[str | None] | None = None,
+    child_token_list: list[dict[str, int]] | None = None,
 ) -> dict[str, Any]:
+    roles = child_roles or [None] * len(child_costs)
+    token_list = child_token_list or [child_tokens or {}] * len(child_costs)
+    subagents = []
+    for idx, cost in enumerate(child_costs):
+        child: dict[str, Any] = {
+            "estimated_cost_usd": cost,
+            "iterations_used": child_iterations,
+            "tokens": token_list[idx],
+        }
+        if roles[idx] is not None:
+            child["functional_role"] = roles[idx]
+        subagents.append(child)
     return {
         "id": task_id,
         "resolved": resolved,
@@ -185,14 +199,7 @@ def _result_with_trace(
                 "iterations_used": main_iterations,
                 "tokens": main_tokens,
             },
-            "subagents": [
-                {
-                    "estimated_cost_usd": cost,
-                    "iterations_used": child_iterations,
-                    "tokens": child_tokens,
-                }
-                for cost in child_costs
-            ],
+            "subagents": subagents,
         },
     }
 
@@ -245,5 +252,80 @@ def test_cost_summary_is_fail_open_on_empty_traces():
     assert summary["all_attempts_cost"] == 0.0
     assert summary["cost_per_resolved_task"] is None
     assert summary["subagent_cache_hit"] is None
+    assert summary["subagent_cache_by_role"] == {}
     assert summary["model_calls"] == {"main": 0, "subagents": 0}
     assert summary["tasks_with_cost"] == 0
+
+
+def test_cost_summary_breaks_down_subagent_cache_by_role():
+    """Per-role cache miss contribution (executor vs explore plus legacy general)."""
+    results = [
+        _result_with_trace(
+            "t1",
+            main_cost=0.1,
+            child_costs=[0.1, 0.1, 0.1, 0.1],
+            main_tokens={"input": 1000, "output": 100, "cache_read": 800},
+            main_iterations=5,
+            child_roles=["executor", "executor", "explore", "general"],
+            child_token_list=[
+                {"input": 10000000, "cache_read": 9000000, "cache_write": 500000},
+                {"input": 5000000, "cache_read": 4500000, "cache_write": 200000},
+                {"input": 3000000, "cache_read": 2500000, "cache_write": 200000},
+                {"input": 2000000, "cache_read": 1100000, "cache_write": 0},
+            ],
+            resolved=True,
+        ),
+    ]
+
+    by_role = rt.cost_summary(results)["subagent_cache_by_role"]
+
+    assert set(by_role) == {"executor", "explore", "general"}
+    # executor: input 15M, read 13.5M, write 0.7M -> miss 0.8M
+    assert by_role["executor"] == {
+        "input_tokens": 15000000,
+        "cache_read_tokens": 13500000,
+        "cache_miss_tokens": 800000,
+        "cache_hit_rate": 0.9,
+        "cache_miss_share": 0.4,
+        "agent_count": 2,
+    }
+    # explore: input 3M, read 2.5M, write 0.2M -> miss 0.3M
+    assert by_role["explore"] == {
+        "input_tokens": 3000000,
+        "cache_read_tokens": 2500000,
+        "cache_miss_tokens": 300000,
+        "cache_hit_rate": pytest.approx(0.8333),
+        "cache_miss_share": 0.15,
+        "agent_count": 1,
+    }
+    # general: input 2M, read 1.1M, write 0 -> miss 0.9M
+    assert by_role["general"] == {
+        "input_tokens": 2000000,
+        "cache_read_tokens": 1100000,
+        "cache_miss_tokens": 900000,
+        "cache_hit_rate": 0.55,
+        "cache_miss_share": 0.45,
+        "agent_count": 1,
+    }
+    # shares are normalized over the total subagent miss (0.8 + 0.3 + 0.9 = 2.0M)
+    assert sum(entry["cache_miss_share"] for entry in by_role.values()) == pytest.approx(1.0)
+
+
+def test_cost_summary_cache_by_role_uses_unknown_when_role_missing():
+    """A legacy child trace without functional_role lands in the 'unknown' bucket."""
+    results = [
+        _result_with_trace(
+            "t1",
+            main_cost=0.1,
+            child_costs=[0.1],
+            main_tokens={"input": 1000},
+            child_tokens={"input": 2000, "cache_read": 1500, "cache_write": 100},
+            resolved=True,
+        ),
+    ]
+
+    by_role = rt.cost_summary(results)["subagent_cache_by_role"]
+    assert set(by_role) == {"unknown"}
+    assert by_role["unknown"]["cache_miss_tokens"] == 400
+    assert by_role["unknown"]["cache_miss_share"] == 1.0
+    assert by_role["unknown"]["agent_count"] == 1

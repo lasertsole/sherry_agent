@@ -241,6 +241,10 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
     subagent_calls = 0
     subagent_input = 0
     subagent_cache_read = 0
+    role_input: dict[str, int] = {}
+    role_cache_read: dict[str, int] = {}
+    role_cache_write: dict[str, int] = {}
+    role_calls: dict[str, int] = {}
     all_attempts_cost = 0.0
     resolved_tasks = 0
 
@@ -264,14 +268,42 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
         main_calls += int(main.get("iterations_used") or 0)
         for child in children:
             subagent_calls += int(child.get("iterations_used") or 0)
-            subagent_input += int((child.get("tokens") or {}).get("input") or 0)
-            subagent_cache_read += int((child.get("tokens") or {}).get("cache_read") or 0)
+            child_tokens = child.get("tokens") or {}
+            c_input = int(child_tokens.get("input") or 0)
+            c_read = int(child_tokens.get("cache_read") or 0)
+            c_write = int(child_tokens.get("cache_write") or 0)
+            subagent_input += c_input
+            subagent_cache_read += c_read
+
+            role = child.get("functional_role") or "unknown"
+            role_input[role] = role_input.get(role, 0) + c_input
+            role_cache_read[role] = role_cache_read.get(role, 0) + c_read
+            role_cache_write[role] = role_cache_write.get(role, 0) + c_write
+            role_calls[role] = role_calls.get(role, 0) + 1
 
         if result.get("resolved"):
             resolved_tasks += 1
 
     def _round(value: float) -> float:
         return round(value, 4)
+
+    subagent_cache_by_role: dict[str, dict[str, Any]] = {}
+    total_subagent_miss = 0
+    for role in role_input:
+        miss = max(0, role_input[role] - role_cache_read[role] - role_cache_write.get(role, 0))
+        total_subagent_miss += miss
+    for role in role_input:
+        miss = max(0, role_input[role] - role_cache_read[role] - role_cache_write.get(role, 0))
+        subagent_cache_by_role[role] = {
+            "input_tokens": role_input[role],
+            "cache_read_tokens": role_cache_read[role],
+            "cache_miss_tokens": miss,
+            "cache_hit_rate": (
+                _round(role_cache_read[role] / role_input[role]) if role_input[role] else 0
+            ),
+            "cache_miss_share": (_round(miss / total_subagent_miss) if total_subagent_miss else 0),
+            "agent_count": role_calls.get(role, 0),
+        }
 
     return {
         "cost_breakdown": {
@@ -288,6 +320,7 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
         "subagent_cache_hit": (
             _round(subagent_cache_read / subagent_input) if subagent_input else None
         ),
+        "subagent_cache_by_role": subagent_cache_by_role,
         "model_calls": {"main": main_calls, "subagents": subagent_calls},
         "model_calls_basis": "iteration-budget iterations used per agent (model-call proxy)",
         "tasks_with_cost": sum(
