@@ -51,11 +51,11 @@
 | 축 | 해석 출처 | 결정하는 것 |
 |----|-----------|-------------|
 | **깊이 역할**(`SubagentSessionRole`) | 중첩 깊이 | spawn 권한, 제어 범위 |
-| **기능 모드**(`FunctionalRole`) | 명시 힌트 → `agent_id` 일치 → 설정 기본값 | 태스크 모드 라벨, 실행 시 도구 게이트, 공유 LLM/도구면 |
+| **기능 모드**(`FunctionalRole`) | 명시 힌트 → `agent_id` 일치 → 설정 기본값 | 역할 전환 메시지, 실행 시 도구 게이트, 공유 LLM/도구면 |
 
 **깊이 역할.** `resolve_subagent_capabilities(depth, max_depth)`는 깊이 `0`을 `MAIN`과 `ControlScope.CHILDREN`으로, `depth >= max_depth`를 `LEAF`와 `ControlScope.NONE`으로, 그 사이를 `ORCHESTRATOR`와 `CHILDREN`으로 매핑합니다. 권한 판정의 유일한 술어는 `can_spawn_children(role)`이며 `MAIN`과 `ORCHESTRATOR`에만 참입니다. 깊이 자체는 먼저 실행 레코드에서, 다음으로 세션 키의 `:subagent:` 등장 횟수에서 해석됩니다(`get_subagent_depth`). `max_spawn_depth` 기본값은 `2`, 하드 상한도 `2`입니다.
 
-**기능 모드.** `_resolve_functional_role(hint, agent_id)`는 명시 힌트(알 수 없으면 경고 후 다음으로, 이전 이름은 마이그레이션), `agent_id` 이름, 설정된 `default_functional_role`, 마지막으로 `EXECUTOR` 순으로 시도합니다. 동봉 `executor` 정의는 공유 듀얼 모드 프롬프트이며 `explore`는 같은 정의의 별칭입니다. 모드는 자식 상태 레지스터(`FUNCTIONAL_ROLE`)와 초기 태스크 HumanMessage의 `metadata.run_mode`에 기록됩니다.
+**기능 모드.** `_resolve_functional_role(hint, agent_id)`는 명시 힌트(알 수 없으면 경고 후 다음으로, 이전 이름은 마이그레이션), `agent_id` 이름, 설정된 `default_functional_role`, 마지막으로 `EXECUTOR` 순으로 시도합니다. 동봉 `executor` 정의는 공유 듀얼 모드 프롬프트이며 `explore`는 같은 정의의 별칭입니다. 모드는 자식 상태 레지스터(`FUNCTIONAL_ROLE`)와 별도의 내부 역할 전환 HumanMessage(내용 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`, metadata의 `provenance="role_switch"`와 `run_mode`)에 기록되며, 압축 요약에서는 제외됩니다. 태스크 HumanMessage는 순수 태스크 내용(`origin="user"`, `subagent_task=true`)만 유지합니다.
 
 두 축은 여전히 직교합니다: 깊이 1의 `explore`는 spawn 가능한 `ORCHESTRATOR`(모드 봉쇄 적용)이고, 깊이 상한의 `executor`는 spawn 불가능한 `LEAF`입니다.
 
@@ -72,7 +72,7 @@
 
 이전 이름은 입력 경계에서 정규화됩니다: `general` → `executor`, `researcher` / `librarian` → `explore`. 동봉 정의는 공유 듀얼 모드 `executor` 하나(`explore` 별칭)이며 `workspace/subagent_roles/<mode>/AGENTS.md` 재정의는 가능합니다.
 
-**공유 도구면과 실행 시 게이트.** 두 모드 자식 모두 ast-grep `ast_grep_search` / `ast_grep_rewrite`, tree-sitter 코드 인텔리전스 제품군(`explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search`), LSP 도구 9개(`lsp_hover` 포함), `execute_code`(PTC), spawn 도구, opt-in 협업 도구를 받습니다. 도구 metadata는 `subagent_roles`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 선언합니다. `SubagentToolRoleGate`(child binding 4, ToolGuardrails 앞)가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 오류에 포함합니다. 두 모드는 프롬프트와 모델 설정을 공유해 프리픽스 캐시를 동일하게 유지하며, 태스크 HumanMessage에 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` 라벨을 붙입니다.
+**공유 도구면과 실행 시 게이트.** 두 모드 자식 모두 ast-grep `ast_grep_search` / `ast_grep_rewrite`, tree-sitter 코드 인텔리전스 제품군(`explore`, `callers`, `callees`, `impact`, `path`, `semantic_code_search`), LSP 도구 9개(`lsp_hover` 포함), `execute_code`(PTC), spawn 도구, opt-in 협업 도구를 받습니다. 도구 metadata는 `subagent_roles`(`["executor"]`, `["executor", "explore"]`, 생략 = 둘 다)를 선언합니다. `SubagentToolRoleGate`(child binding 4, ToolGuardrails 앞)가 상태 레지스터에서 현재 모드를 읽어 거부 시 현재 모드와 적응 역할을 오류에 포함합니다. 두 모드는 프롬프트와 모델 설정을 공유해 프리픽스 캐시를 동일하게 유지하며, 각 실행은 별도 역할 전환 HumanMessage로 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달하고 태스크 메시지 안에는 라벨을 넣지 않습니다.
 
 **LLM 패밀리.** `SUBAGENT_LLM_*`가 두 모드 공용의 유일한 모델 패밀리입니다. 이전 역할별 환경 변수(`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`)는 마이그레이션 폴백으로만 읽습니다.
 공유 도구 면에는 LSP 도구 9개가 모두 포함됩니다: `lsp_goto_definition`, `lsp_find_references`, `lsp_workspace_symbol`, `lsp_call_hierarchy`, `lsp_rename`, `lsp_diagnostics`, `lsp_format`, `lsp_status`, `lsp_hover`.
@@ -93,11 +93,11 @@
                     └─► 깊이 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM)
 ```
 
-**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 `todo`, 완료 시 `done`, 압축 후 재읽기). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 태스크 HumanMessage에만 둡니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다.
+**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 `todo`, 완료 시 `done`, 압축 후 재읽기). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 별도 역할 전환 HumanMessage에만 두고 시스템 프롬프트나 태스크 메시지에는 두지 않습니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다.
 
 **도구 정책.** 두 모드 모두 등록된 전체 자식 도구면을 받습니다. spawn별 `extra_tools`는 추가되며 무조건 `main_only` 메타데이터 게이트와 `SubagentToolRoleGate` 실행 판정을 받습니다. `todo`는 `scope=both`로 두 모드 모두 사용 가능합니다.
 
-**압축.** 요약 미들웨어는 `run_mode` 메타데이터로 메시지 모드를 기록하고 현재 run 모드의 전체 내용을 요약하며, 다른 모드 AIMessage 도구 호출은 `[MODE executed: names — details omitted]`로 접고 다른 모드 ToolMessage는 건너뜁니다. 따라서 같은 세션을 공유하는 EXPLORE 단계에 쓰기 도구 노이즈가 재주입되지 않습니다.
+**압축.** 요약 미들웨어는 역할 전환 메시지(내부 제어 신호)를 요약에서 제외하고 그 `run_mode` 메타데이터는 모드 전환 추적에만 사용하며, 현재 run 모드의 전체 내용을 요약하고 다른 모드 AIMessage 도구 호출은 `[MODE executed: names — details omitted]`로 접고 다른 모드 ToolMessage는 건너뜁니다. 따라서 같은 세션을 공유하는 EXPLORE 단계에 쓰기 도구 노이즈가 재주입되지 않습니다.
 
 **스킬 가시성.** 자식 도구에는 `caller_scope` 옆에 `metadata["caller_role"]`(`executor` / `explore`)이 찍힙니다. `skill_list`와 `skill_view`는 frontmatter `roles: [...]`에 해당 모드가 없는 스킬을 숨깁니다. `roles`가 없는 스킬은 모든 모드에 보이고 메인 에이전트는 검사를 건너뜁니다. `roles:`의 이전 이름은 정규화됩니다(`general` → `executor`, `researcher` / `librarian` → `explore`). `skill_view`는 대상 SKILL.md를 직접 읽으므로 같은 게이트를 적용하고 delegate의 `load_skills` 검증도 동일한 필터를 씁니다. 내장 태그: `multimodal_rag` / `llm_wiki`는 executor에서 숨겨지고(`explore`에는 보임), `bugfix-contract`는 executor 전용이며, 멀티미디어 체인과 `code_wiki`는 전체 공개를 유지합니다.
 

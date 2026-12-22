@@ -51,11 +51,11 @@
 | 軸 | 解決元 | 決定するもの |
 |----|--------|--------------|
 | **深度ロール**（`SubagentSessionRole`） | ネスト深度 | spawn 権限、制御スコープ |
-| **機能モード**（`FunctionalRole`） | 明示ヒント → `agent_id` 一致 → 設定デフォルト | タスクのモードラベル、実行時ツールゲート、共有 LLM/ツール面 |
+| **機能モード**（`FunctionalRole`） | 明示ヒント → `agent_id` 一致 → 設定デフォルト | ロール切替メッセージ、実行時ツールゲート、共有 LLM/ツール面 |
 
 **深度ロール。** `resolve_subagent_capabilities(depth, max_depth)` は深度 `0` を `MAIN` と `ControlScope.CHILDREN` に、`depth >= max_depth` を `LEAF` と `ControlScope.NONE` に、その間を `ORCHESTRATOR` と `CHILDREN` に写像します。権限判定の唯一の述語は `can_spawn_children(role)` で、`MAIN` と `ORCHESTRATOR` にのみ真です。深度自体はまず実行レコードから、次にセッションキー内の `:subagent:` の出現回数から解決されます（`get_subagent_depth`）。`max_spawn_depth` の既定値は `2`、ハード上限も `2` です。
 
-**機能モード。** `_resolve_functional_role(hint, agent_id)` は明示ヒント（未知なら警告後に次へ、旧名は移行）、`agent_id` 名、設定された `default_functional_role`、最後に `EXECUTOR` の順に試します。同梱の `executor` 定義は共有デュアルモードプロンプトで、`explore` は同じ定義のエイリアスです。モードは子エージェントの状態レジスタ（`FUNCTIONAL_ROLE`）と初期タスク HumanMessage の `metadata.run_mode` に刻まれます。
+**機能モード。** `_resolve_functional_role(hint, agent_id)` は明示ヒント（未知なら警告後に次へ、旧名は移行）、`agent_id` 名、設定された `default_functional_role`、最後に `EXECUTOR` の順に試します。同梱の `executor` 定義は共有デュアルモードプロンプトで、`explore` は同じ定義のエイリアスです。モードは子エージェントの状態レジスタ（`FUNCTIONAL_ROLE`）と独立した内部ロール切替 HumanMessage（内容 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`、metadata の `provenance="role_switch"` と `run_mode`）に刻まれ、圧縮要約からは除外されます。タスク HumanMessage は純粋なタスク内容（`origin="user"`、`subagent_task=true`）のままです。
 
 二軸は依然として直交します：深度 1 の `explore` は spawn 可能な `ORCHESTRATOR`（モード封じ込めの対象）であり、深度上限の `executor` は spawn 不可の `LEAF` です。
 
@@ -72,7 +72,7 @@
 
 旧名は入力境界で正規化されます：`general` → `executor`、`researcher` / `librarian` → `explore`。同梱定義は共有デュアルモードの `executor` 1 つ（`explore` は別名）で、`workspace/subagent_roles/<mode>/AGENTS.md` による上書きは可能です。
 
-**共有ツール面と実行時ゲート。** どちらのモードの子も ast-grep `ast_grep_search` / `ast_grep_rewrite`、tree-sitter コードインテリジェンス一式（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、9 個の LSP ツール（`lsp_hover` 含む）、`execute_code`（PTC）、spawn ツール、opt-in 協調ツールを受け取ります。ツール metadata は `subagent_roles`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を宣言します。`SubagentToolRoleGate`（child binding 4、ToolGuardrails の前）が状態レジスタから現在モードを読み、拒否時に現在モードと対応ロールをエラーに含めます。両モードはプロンプトとモデル設定を共有してプレフィックスキャッシュを同一に保ち、タスクに `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` ラベルを付けます。
+**共有ツール面と実行時ゲート。** どちらのモードの子も ast-grep `ast_grep_search` / `ast_grep_rewrite`、tree-sitter コードインテリジェンス一式（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、9 個の LSP ツール（`lsp_hover` 含む）、`execute_code`（PTC）、spawn ツール、opt-in 協調ツールを受け取ります。ツール metadata は `subagent_roles`（`["executor"]`、`["executor", "explore"]`、省略 = 両方）を宣言します。`SubagentToolRoleGate`（child binding 4、ToolGuardrails の前）が状態レジスタから現在モードを読み、拒否時に現在モードと対応ロールをエラーに含めます。両モードはプロンプトとモデル設定を共有してプレフィックスキャッシュを同一に保ち、各実行は独立したロール切替 HumanMessage で `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を載せ、タスクメッセージ内にはタグを入れません。
 
 **LLM 族。** `SUBAGENT_LLM_*` が両モード共通の唯一のモデル族です。旧ロール別環境変数（`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`）は移行フォールバックとしてのみ読みます。
 共有ツール面には 9 個の LSP ツールすべてが含まれます：`lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status`、`lsp_hover`。
@@ -93,11 +93,11 @@
                     └─► 深度ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）
 ```
 
-**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は `todo`、完了で `done`、圧縮後に再読）。システムプロンプトはモード非依存でバイト安定です。モードラベルはタスク HumanMessage にのみ置きます。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。
+**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は `todo`、完了で `done`、圧縮後に再読）。システムプロンプトはモード非依存でバイト安定です。モードラベルは独立したロール切替 HumanMessage にのみ置き、システムプロンプトやタスクメッセージには置きません。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。
 
 **ツールポリシー。** 両モードが登録済みの完全な子ツール面を受け取ります。spawn ごとの `extra_tools` は追加され、無条件 `main_only` メタデータゲートと `SubagentToolRoleGate` の実行時判定を受けます。`todo` は `scope=both` で両モードから利用可能です。
 
-**圧縮。** 要約ミドルウェアは `run_mode` メタデータから各メッセージのモードを記録し、現在 run のモードを完全に要約し、別モードの AIMessage ツール呼び出しを `[MODE executed: names — details omitted]` に畳み、別モードの ToolMessage をスキップします。これにより同一セッションを共有する EXPLORE ステップに書き込みツールのノイズが再注入されません。
+**圧縮。** 要約ミドルウェアはロール切替メッセージ（内部制御信号）を要約から除外し、その `run_mode` メタデータはモード遷移の追跡にのみ使い、現在 run のモードを完全に要約し、別モードの AIMessage ツール呼び出しを `[MODE executed: names — details omitted]` に畳み、別モードの ToolMessage をスキップします。これにより同一セッションを共有する EXPLORE ステップに書き込みツールのノイズが再注入されません。
 
 **スキル可視性。** 子ツールには `caller_scope` の隣に `metadata["caller_role"]`（`executor` / `explore`）が付きます。`skill_list` と `skill_view` は frontmatter の `roles: [...]` にそのモードが含まれないスキルを隠します。`roles` のないスキルは全モードに可視で、メインエージェントはチェックを省略します。`roles:` 内の旧名は正規化されます（`general` → `executor`、`researcher` / `librarian` → `explore`）。`skill_view` は対象の SKILL.md を直接読むため同じゲートを適用し、delegate の `load_skills` 検証も同一フィルタを使います。組み込みのタグ：`multimodal_rag` / `llm_wiki` は executor から隠れ（`explore` には可視）、`bugfix-contract` は executor のみ、マルチメディア連鎖と `code_wiki` は全可視のままです。
 

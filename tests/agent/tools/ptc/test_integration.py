@@ -195,4 +195,4 @@ def test_explore_spawn_shares_ptc_guidance_but_gate_blocks_execution(
     lane = _captured_lane[-1]
     assert lane["run"].functional_role is FunctionalRole.EXPLORE
     assert "## Programmatic Tool Calling (execute_code)" in lane["system_prompt"]
-    assert lane["user_message"].startswith("[Mode: EXPLORE]")
+    assert "[Mode:" not in lane["user_message"]

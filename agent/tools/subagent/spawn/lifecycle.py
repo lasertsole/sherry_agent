@@ -1209,18 +1209,29 @@ async def _execute_subagent_scoped(
                     logger.debug(
                         "fork checkpoint copy skipped for run {}", run.run_id, exc_info=True
                     )
+            # The role-switch message is a control signal: internal and
+            # filtered out of compression summaries; run_mode also lets the
+            # serializer collapse cross-mode tool noise.
             # origin=user makes the task summarize as `[User]` (2000 chars)
-            # instead of `[System notice]` (500 chars) when history is compacted.
+            # instead of `[System notice]` (500 chars) when history is compacted;
             # subagent_task marks it as the task anchor that compression
             # re-injects after summarizing away earlier history.
             messages = [
                 *inherited_messages,
                 HumanMessage(
+                    content=f"[Mode: {run.functional_role.value.upper()}]",
+                    metadata={
+                        "origin": "internal",
+                        "internal": True,
+                        "provenance": "role_switch",
+                        "run_mode": run.functional_role.value,
+                    },
+                ),
+                HumanMessage(
                     content=user_message,
                     metadata={
                         "origin": "user",
                         "subagent_task": True,
-                        "run_mode": run.functional_role.value,
                     },
                 ),
             ]

@@ -149,11 +149,24 @@ async def test_task_humanmessage_has_origin_user(monkeypatch: pytest.MonkeyPatch
         timeout_seconds=0.0,
     )
     assert seen, "child agent was never invoked"
-    first = seen[0][0]
-    assert isinstance(first, HumanMessage)
-    meta = getattr(first, "metadata", None) or first.additional_kwargs.get("metadata", {})
-    assert meta.get("origin") == "user"
-    assert meta.get("subagent_task") is True
+    messages = seen[0]
+    assert len(messages) == 2
+    role_switch, task_message = messages
+    assert isinstance(role_switch, HumanMessage)
+    assert role_switch.content == "[Mode: EXECUTOR]"
+    assert role_switch.metadata == {
+        "origin": "internal",
+        "internal": True,
+        "provenance": "role_switch",
+        "run_mode": "executor",
+    }
+    assert isinstance(task_message, HumanMessage)
+    assert task_message.content == _TASK
+    assert "[Mode:" not in task_message.content
+    meta = getattr(task_message, "metadata", None) or task_message.additional_kwargs.get(
+        "metadata", {}
+    )
+    assert meta == {"origin": "user", "subagent_task": True}
 
 
 def test_compression_labels_task_as_user():

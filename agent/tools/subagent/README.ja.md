@@ -460,7 +460,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 ### 6.1 機能ロール — ロール特化ワーカー
 
-`FunctionalRole` は depth ロール（`SubagentSessionRole`）の上に重なる**直交**のモード軸です。depth ロールは spawn 権限と scope を決定します。ロール統合後は **`executor`** と **`explore`** の 2 モードのみで、同一のシステムプロンプト、完全なツール面、モデル族（`SUBAGENT_LLM_*`）を共有します。モードラベルはタスク HumanMessage の `metadata.run_mode` と状態レジスタ（`FUNCTIONAL_ROLE`）に載り、子の `SubagentToolRoleGate` ミドルウェアが現在モードが EXECUTOR のときだけ executor 専用ツールを許可します。プロンプトの自由文は何も強制しません。
+`FunctionalRole` は depth ロール（`SubagentSessionRole`）の上に重なる**直交**のモード軸です。depth ロールは spawn 権限と scope を決定します。ロール統合後は **`executor`** と **`explore`** の 2 モードのみで、同一のシステムプロンプト、完全なツール面、モデル族（`SUBAGENT_LLM_*`）を共有します。モードは状態レジスタ（`FUNCTIONAL_ROLE`）と独立した内部ロール切替 HumanMessage（内容 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`、metadata の `provenance="role_switch"` と `run_mode`）に載り、圧縮要約ではこのメッセージを除外します。タスク HumanMessage はタスク内容（`origin="user"`、`subagent_task=true`）だけを持ちます。子の `SubagentToolRoleGate` ミドルウェアが現在モードが EXECUTOR のときだけ executor 専用ツールを許可します。プロンプトの自由文は何も強制しません。
 
 | `FunctionalRole` | 用途 | `model_tier` | 共有ツール面 |
 |------|------|--------------|------------|
@@ -477,17 +477,17 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 **LLM 選択優先順位：** セッション モデル プロファイル（executor）→ 明示 `model_override` → 設定済み `SUBAGENT_LLM_*` 族 → ロールの `model_tier`（`auxiliary`）→ depth ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）。両モードは同じリゾルバとモデルを使います。
 
-**システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクに `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を付けます。システムプロンプトはモード非依存でキャッシュ安定です。
+**システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクメッセージの前に独立したロール切替 HumanMessage を出して `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を運びます（圧縮要約からは除外）。システムプロンプトはモード非依存でキャッシュ安定で、タスクメッセージ自体にモードラベルは入りません。
 
 **ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC/LSP 書き込みは EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。
 
 **能力の封じ込め。** `SPAWN_ALLOWED_CHILD_ROLES` は `executor → {executor, explore}` と `explore → {explore}` を許可し、エントリが無い場合は同モードのみ、`MAIN` は無制限です。許可されないモードは拒否され許可集合が示されます：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 単一ホップ不変条件により、書き込みモードは読み取り専用モード経由で書き込みモードに到達できません。
 
-**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはタスクラベルと実行時ゲートだけで区別されます。
+**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはロール切替メッセージと実行時ゲートだけで区別されます。
 
 **`sessions_spawn` パラメータ：** `functional_role`（str | None、既定 None）と `extra_tools`（list[str] | None、既定 None）；`goal_max_turns` は goal loop 予算を上書きします。モデルが呼ぶランタイムツールが持つのは `functional_role`・`run_timeout_seconds`・`isolation`・`output_schema` で、ここに挙げた残りは build-time クラスのものです。
 
-**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはタスクラベルと実行時ゲートだけで区別されます。
+**設定**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧保存/要求名は `executor` / `explore` に移行され、共有 executor 定義は常に読み込まれ、モードはロール切替メッセージと実行時ゲートだけで区別されます。
 
 ### 6.2 ロールの二軸と層状の完了ゲート
 
@@ -495,7 +495,7 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 | 軸 | 由来 | 司るもの |
 |------|--------|--------|
-| **機能モード**（`executor` / `explore`） | 明示 `functional_role` ヒント（旧名は移行）、`agent_id` 一致、次に `default_functional_role` | タスクモードラベル、実行時ツールゲート、共有 LLM/ツール面 |
+| **機能モード**（`executor` / `explore`） | 明示 `functional_role` ヒント（旧名は移行）、`agent_id` 一致、次に `default_functional_role` | ロール切替メッセージ、実行時ツールゲート、共有 LLM/ツール面 |
 | **深度ロール**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | ネスト深度（`resolve_subagent_capabilities`） | spawn 権限、control scope |
 
 **spawn 権限は深度ロールでゲートされます。** `sessions_spawn` / `sessions_yield` は MAIN と ORCHESTRATOR にのみ属します：`spawn/core.py` の Phase 8.6 交差が `can_spawn_children` が false の全ロールからこれらを剥がし、`spawn/privilege.py` が呼び出し時に再検証します——ツールインスタンスが漏れても `forbidden` を返すだけで昇格しません。

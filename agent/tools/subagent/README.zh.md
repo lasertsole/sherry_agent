@@ -454,7 +454,7 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 ### 6.1 功能角色 — 角色专业化 Worker
 
-`FunctionalRole` 是叠加在 depth 角色（`SubagentSessionRole`）之上的**正交**模式轴。depth 角色仍决定 spawn 权限与 scope。角色合并后只有两个模式：**`executor`** 与 **`explore`**，共享同一系统提示词、完整工具面与模型族（`SUBAGENT_LLM_*`）。模式标签写入任务 HumanMessage 的 `metadata.run_mode` 与状态寄存器（`FUNCTIONAL_ROLE`）；子代理 `SubagentToolRoleGate` 中间件仅在当前模式为 EXECUTOR 时允许 executor 专属工具，提示词文本本身不强制任何限制。
+`FunctionalRole` 是叠加在 depth 角色（`SubagentSessionRole`）之上的**正交**模式轴。depth 角色仍决定 spawn 权限与 scope。角色合并后只有两个模式：**`executor`** 与 **`explore`**，共享同一系统提示词、完整工具面与模型族（`SUBAGENT_LLM_*`）。模式写入状态寄存器（`FUNCTIONAL_ROLE`）与一条独立的内部角色切换 HumanMessage（内容 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`，metadata 带 `provenance="role_switch"` 与 `run_mode`），压缩摘要会过滤该消息；任务 HumanMessage 只携带任务（`origin="user"`、`subagent_task=true`）。子代理 `SubagentToolRoleGate` 中间件仅在当前模式为 EXECUTOR 时允许 executor 专属工具，提示词文本本身不强制任何限制。
 
 | `FunctionalRole` | 用途 | `model_tier` | 共享工具面 |
 |------|------|--------------|------------|
@@ -471,17 +471,17 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 **LLM 选择优先级：** 会话模型 profile（executor）→ 显式 `model_override` → 已配置 `SUBAGENT_LLM_*` 族 → 角色 `model_tier`（`auxiliary`）→ depth 角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）。两种模式使用同一解析器与模型。
 
-**系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务前加 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`；系统提示词与模式无关且跨模式缓存稳定。
+**系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务消息前发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`（压缩摘要时过滤）；系统提示词与模式无关且跨模式缓存稳定，任务消息本身不带模式标签。
 
 **工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC/LSP 写操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。
 
 **能力遏制。** `SPAWN_ALLOWED_CHILD_ROLES` 允许 `executor → {executor, explore}` 与 `explore → {explore}`；缺席条目只同模式，`MAIN` 不受限。不被允许的模式被拒绝并给出允许集合：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 单跳不变量仍成立：写模式不能经由只读模式到达写模式。
 
-**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由任务标签与运行时门控区分。
+**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由角色切换消息与运行时门控区分。
 
 **`sessions_spawn` 参数：** `functional_role`（str | None，默认 None）与 `extra_tools`（list[str] | None，默认 None）；`goal_max_turns` 覆盖 goal loop 预算。模型实际调用的运行时工具携带 `functional_role`、`run_timeout_seconds`、`isolation` 与 `output_schema`；此处其余字段属于 build-time 类。
 
-**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由任务标签与运行时门控区分。
+**配置**（`SubagentConfig`）：`default_functional_role="executor"`、`roles_override_dir_name="subagent_roles"`。旧存储/请求名迁移到 `executor` / `explore`；共享 executor 定义始终加载，模式仅由角色切换消息与运行时门控区分。
 
 ### 6.2 角色两轴与分层完成门禁
 
@@ -489,7 +489,7 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 | 轴 | 来源 | 决定 |
 |------|--------|--------|
-| **功能模式**（`executor` / `explore`） | 显式 `functional_role` 提示（旧名会迁移）、`agent_id` 匹配，然后是 `default_functional_role` | 任务模式标签、运行时工具门控、共享 LLM/工具面 |
+| **功能模式**（`executor` / `explore`） | 显式 `functional_role` 提示（旧名会迁移）、`agent_id` 匹配，然后是 `default_functional_role` | 角色切换消息、运行时工具门控、共享 LLM/工具面 |
 | **深度角色**（`MAIN` / `ORCHESTRATOR` / `LEAF`） | 嵌套深度（`resolve_subagent_capabilities`） | spawn 权限、control scope |
 
 **spawn 权限由深度角色把守。** `sessions_spawn` / `sessions_yield` 只归 MAIN 与 ORCHESTRATOR：`spawn/core.py` 的 Phase 8.6 交叉会把它们从所有 `can_spawn_children` 为 false 的角色的工具集中剥掉，`spawn/privilege.py` 再在调用期校验——即使工具实例泄漏，也只会返回 `forbidden` 而不会越权。

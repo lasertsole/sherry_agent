@@ -76,7 +76,7 @@ class TestDefaultSpawnUnchanged:
         prompt = lane["system_prompt"]
         assert "RESEARCHER specialization" not in prompt
         assert "## Role Instructions" in prompt
-        assert lane["user_message"].startswith("[Mode: EXPLORE]")
+        assert "[Mode:" not in lane["user_message"]
 
 
 class TestAgentIdCompatibility:

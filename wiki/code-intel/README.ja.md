@@ -224,7 +224,7 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 | `executor` | あり | あり | あり | あり |
 | `explore` | あり | あり | あり | プレビュー/既定のみ可、それ以外は拒否 |
 
-両モードは同じ注入ツールと同じシステムプロンプトを共有します（タスク HumanMessage にのみ `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` が付きます）。`explore` はプレビュー用引数のみ渡せます：`SubagentToolRoleGate` が `lsp_rename(dry_run=False)`、`lsp_format(write=True)`、executor 専用ツールを拒否します。軽い検索は直接行い、重い多段調査は spawn した `explore` 子に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
+両モードは同じ注入ツールと同じシステムプロンプトを共有します（独立したロール切替 HumanMessage が `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` を運び、タスクメッセージには入れません）。`explore` はプレビュー用引数のみ渡せます：`SubagentToolRoleGate` が `lsp_rename(dry_run=False)`、`lsp_format(write=True)`、executor 専用ツールを拒否します。軽い検索は直接行い、重い多段調査は spawn した `explore` 子に任せます。単一ホップの spawn allow-list は変わりません（code-intel はローカル分析で子を spawn しないため）。
 
 メインエージェントはこの表の外にあります：ビルダーは `_MAIN_TOOLS_BUILDERS` に決して追加されず、分離テストが `build_lsp_tools` の不在をそのリストと `agent.tools` 名前空間の両方で主張します。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` の共有定義は想定される調査ワークフロー——必要なら `terminal` でクローンし、`explore` と `semantic_code_search` で索引化・検索し、パーマリンクで答える——を記録しています。`search_files` はキーワード検索面で、メインのツール（`_MAIN_TOOLS_BUILDERS` に含まれる）かつ子も利用できるため、メインエージェントと子が共有する唯一の検索面です。二軸ロールモデル（深さロール × 機能モード）は[サブエージェント設計ページ](../subagent/README.ja.md)に、共有ツール面は[サブエージェントシステム README](../../agent/tools/subagent/README.ja.md)にあります。
 

@@ -116,8 +116,8 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     dynamic_sections: list[str] = []
 
     # Section 1: Role — byte-identical across EXECUTOR/EXPLORE modes: the mode
-    # rides in each task HumanMessage ([Mode: ...] + metadata.run_mode), never
-    # in the system prompt.
+    # rides in each step's separate role-switch HumanMessage, never in the
+    # system prompt.
     if role == SubagentSessionRole.LEAF:
         role_desc = "You are a LEAF worker subagent.\nYou CANNOT spawn further subagents.\n"
     elif role == SubagentSessionRole.ORCHESTRATOR:

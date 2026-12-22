@@ -571,7 +571,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 | 下一次模型调用（请求视图）           | 预览             | 预览（路径 + `read_file` 提示）     |
 | `SESSIONS_DIR/<session_id>/evicted/` | 逐字节副本       | 逐字节副本                          |
 
-差异原因：人类消息在回合的首个 `after_model` 边界才落库，state 必须保留全文，MesMemory 才能归档全文（否则 `message_search` 与压缩只能看到预览）；工具结果则由内层持久化在工具返回时即时落库，state 可以只留预览。人类消息 id 不变，持久化水位不受影响、不会写第二行。HITL 与工具配对不与 `HumanMessage` 交互；P1-2 溢出尾部裁剪只 stub `ToolMessage`，`_filter_summary_messages` 只丢弃 `lc_source='summarization'` 产物——两者都不会销毁标记或指针。
+差异原因：人类消息在回合的首个 `after_model` 边界才落库，state 必须保留全文，MesMemory 才能归档全文（否则 `message_search` 与压缩只能看到预览）；工具结果则由内层持久化在工具返回时即时落库，state 可以只留预览。人类消息 id 不变，持久化水位不受影响、不会写第二行。HITL 与工具配对不与 `HumanMessage` 交互；P1-2 溢出尾部裁剪只 stub `ToolMessage`，`_filter_summary_messages` 只丢弃 `lc_source='summarization'` 产物、compress_exclude 提醒与角色切换控制消息——两者都不会销毁标记或指针。
 
 **配置**（`config/features/agent_side/tool_result_eviction.py`）：`enabled=True`、`evict_threshold_chars=20_000`、`preview_head_lines=5`、`preview_tail_lines=5`、`eviction_subdir="evicted"`、`excluded_tools`（上述 8 个）、`human_evict_enabled=True`、`human_evict_threshold_chars=200_000`、`human_preview_head_lines=5`、`human_preview_tail_lines=5`。
 

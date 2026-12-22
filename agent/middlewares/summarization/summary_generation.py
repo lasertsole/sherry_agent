@@ -309,6 +309,12 @@ def _current_run_mode(session_id: str) -> str | None:
         return None
 
 
+def _is_role_switch_message(message: BaseMessage) -> bool:
+    """True for the child's internal role-switch control message."""
+    meta = getattr(message, "metadata", None) or {}
+    return isinstance(meta, dict) and meta.get("provenance") == "role_switch"
+
+
 def _serialize_for_summary(
     messages: Sequence[BaseMessage],
     *,
@@ -328,6 +334,10 @@ def _serialize_for_summary(
             if mode:
                 active_mode = str(mode)
             cross_mode = bool(active_mode and current_mode and active_mode != current_mode)
+            if _is_role_switch_message(msg):
+                # Control signal: retain its run_mode for cross-mode tool
+                # collapsing but never render the tag into the summary.
+                continue
             # Only a real user turn is labelled ``[User]``. Injected carriers
             # (reminders, workspace notices, continuation directives, completion
             # notifications, steering) are all HumanMessages by role but were
@@ -402,8 +412,10 @@ def _is_compress_excluded_reminder(msg: BaseMessage) -> bool:
     return isinstance(meta, dict) and meta.get("compress_exclude") is True
 
 
-def _filter_summary_messages(messages: Sequence[BaseMessage]) -> list[BaseMessage]:
-    """Filter out previous summary messages and stale reminders.
+def _filter_summary_messages(
+    messages: Sequence[BaseMessage], *, keep_role_switches: bool = False
+) -> list[BaseMessage]:
+    """Filter out previous summary messages, role switches and stale reminders.
 
     Removes messages tagged with ``lc_source='summarization'`` — the
     HumanMessage ("What did we do so far?") + AIMessage (summary content)
@@ -419,6 +431,11 @@ def _filter_summary_messages(messages: Sequence[BaseMessage]) -> list[BaseMessag
     live state, so it is pure noise in a summary. ``continuity_context`` opts
     out and stays.
 
+    Role-switch messages are control signals, not task content, and are dropped
+    from summary serialization/fallback. ``keep_role_switches`` lets the
+    serializer retain them only to track ``run_mode`` transitions for
+    cross-mode tool-noise collapsing; it still renders no text for them.
+
     Mirrors opencode-dev's ``hidden`` set filtering and deepagents'
     ``_filter_summary_messages``.
     """
@@ -427,6 +444,7 @@ def _filter_summary_messages(messages: Sequence[BaseMessage]) -> list[BaseMessag
         for m in messages
         if getattr(m, "additional_kwargs", {}).get("lc_source") != _SUMMARY_LC_SOURCE
         and not _is_compress_excluded_reminder(m)
+        and (keep_role_switches or not _is_role_switch_message(m))
     ]
 
 
@@ -950,7 +968,10 @@ class SummaryGenerationMixin:
         previous_doc = self._extract_previous_doc(messages_to_summarize)
         previous_summary = self._extract_previous_summary(messages_to_summarize)
         filtered = _filter_summary_messages(messages_to_summarize)
-        serialized = _serialize_for_summary(filtered, session_id=session_id)
+        serialized = _serialize_for_summary(
+            _filter_summary_messages(messages_to_summarize, keep_role_switches=True),
+            session_id=session_id,
+        )
         if not serialized.strip():
             return "No previous conversation history."
 
@@ -1001,7 +1022,10 @@ class SummaryGenerationMixin:
         previous_doc = self._extract_previous_doc(messages_to_summarize)
         previous_summary = self._extract_previous_summary(messages_to_summarize)
         filtered = _filter_summary_messages(messages_to_summarize)
-        serialized = _serialize_for_summary(filtered, session_id=session_id)
+        serialized = _serialize_for_summary(
+            _filter_summary_messages(messages_to_summarize, keep_role_switches=True),
+            session_id=session_id,
+        )
         if not serialized.strip():
             return "No previous conversation history."
 

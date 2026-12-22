@@ -357,10 +357,8 @@ def _assemble_child_prompts(
         depth=child_depth,
         max_depth=max_depth,
     )
-    # The runtime mode rides in the task HumanMessage (prefix + metadata) so
-    # EXECUTOR/EXPLORE share the byte-identical system prompt/tools prefix.
-    mode_tag = f"[Mode: {functional_role.value.upper()}]"
-    user_message = f"{mode_tag}\n{user_message}"
+    # The runtime mode is delivered as a separate role-switch HumanMessage
+    # assembled by lifecycle, keeping the task message free of control tags.
     # The per-step JSON schema rides with the task in the HumanMessage rather
     # than the system prompt: chained steps on one reused child session can have
     # different output_schema values, and mutating the system prompt per step

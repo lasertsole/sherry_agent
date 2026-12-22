@@ -98,12 +98,14 @@ async def test_chain_run_forces_json_mode_clears_structured_response_and_forks_h
     }
     built: list[dict] = []
     cleared: list[dict] = []
+    captured_inputs: list[list] = []
 
     class _Child:
         async def aupdate_state(self, config, values):
             cleared.append({"config": config, "values": values})
 
         async def ainvoke(self, input, config):
+            captured_inputs.append(list(input["messages"]))
             return {
                 "messages": [
                     AIMessage(
@@ -173,13 +175,28 @@ async def test_chain_run_forces_json_mode_clears_structured_response_and_forks_h
     await spawn_lifecycle._execute_subagent_scoped(
         run,
         "system prompt",
-        "[Mode: EXECUTOR]\n[Subagent Task] step task",
+        "[Subagent Task] step task",
         [],
         30.0,
         output_schema=schema,
         goal_max_turns=1,
         seams=seams,
     )
+    assert captured_inputs
+    assert [m.content for m in captured_inputs[0]] == [
+        "PARENT HISTORY",
+        "[Mode: EXECUTOR]",
+        "[Subagent Task] step task",
+    ]
+    role_switch, task_message = captured_inputs[0][-2:]
+    assert role_switch.metadata == {
+        "origin": "internal",
+        "internal": True,
+        "provenance": "role_switch",
+        "run_mode": "executor",
+    }
+    assert task_message.metadata == {"origin": "user", "subagent_task": True}
+    assert "[Mode:" not in task_message.content
     assert built and built[0]["strategy_level"] == 1
     assert cleared and cleared[0]["values"] == {"structured_response": None}
     assert released == ["run-chain"] and len(finalized) == 1

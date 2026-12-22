@@ -160,7 +160,7 @@ def test_role_driven_spawn_chain_smoke(_captured_lane, _wiring, monkeypatch):
     assert run.inherited_tool_allow == []
     assert "RESEARCHER specialization" not in lane["system_prompt"]
     assert "## Role Instructions" in lane["system_prompt"]
-    assert lane["user_message"].startswith("[Mode: EXPLORE]")
+    assert "[Mode:" not in lane["user_message"]
 
     # ...and the captured role drives the real child-agent construction
     candidates = [

@@ -220,7 +220,7 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 | `executor` | 有 | 有 | 有 | 有 |
 | `explore` | 有 | 有 | 有 | 仅预览/默认时可用，否则拒绝 |
 
-两种模式共享同一套注入工具与同一系统提示词（只有任务 HumanMessage 带 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`）。`explore` 只能传预览参数：`SubagentToolRoleGate` 拒绝 `lsp_rename(dry_run=False)`、`lsp_format(write=True)` 以及 executor 专属工具。轻量查询可直接做；重度多步调查仍交给 spawn 的 `explore` 子代理。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
+两种模式共享同一套注入工具与同一系统提示词（独立的角色切换 HumanMessage 带 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]`，不写进任务消息）。`explore` 只能传预览参数：`SubagentToolRoleGate` 拒绝 `lsp_rename(dry_run=False)`、`lsp_format(write=True)` 以及 executor 专属工具。轻量查询可直接做；重度多步调查仍交给 spawn 的 `explore` 子代理。单跳 spawn allow-list 不变，因为 code-intel 是本地分析工具、不会 spawn 子代。
 
 主智能体完全在这张表之外：构建器从不加入 `_MAIN_TOOLS_BUILDERS`，隔离测试断言 `build_lsp_tools` 既不在该列表中，也不在 `agent.tools` 命名空间里。`agent/tools/subagent/roles/definitions/executor/AGENTS.md` 的共享定义记录了预期的研究流程——需要时用 `terminal` 克隆，然后用 `explore` 与 `semantic_code_search` 索引并检索，最后以永久链接作答。`search_files` 是关键词检索面：它是主工具（在 `_MAIN_TOOLS_BUILDERS` 里），子代理也可用，因此是主代理与子代理共享的唯一检索面。两轴角色模型（深度角色 × 功能模式）见[子代理设计页](../subagent/README.zh.md)，共享工具面见[子代理系统 README](../../agent/tools/subagent/README.zh.md)。
 

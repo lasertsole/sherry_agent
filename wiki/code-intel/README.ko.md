@@ -223,7 +223,7 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 | `executor` | 있음 | 있음 | 있음 | 있음 |
 | `explore` | 있음 | 있음 | 있음 | 미리보기/기본값만 허용, 아니면 거부 |
 
-두 모드는 같은 주입 도구와 같은 시스템 프롬프트를 공유합니다(태스크 HumanMessage에만 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` 라벨). `explore`는 미리보기 인자만 넘길 수 있습니다: `SubagentToolRoleGate`가 `lsp_rename(dry_run=False)`, `lsp_format(write=True)`, executor 전용 도구를 거부합니다. 가벼운 조회는 직접 하고, 무거운 다단계 조사는 spawn한 `explore` 자식에 맡깁니다. 단일 홉 spawn allow-list는 그대로입니다(code-intel은 로컬 분석이며 자식을 spawn하지 않음).
+두 모드는 같은 주입 도구와 같은 시스템 프롬프트를 공유합니다(별도 역할 전환 HumanMessage가 `[Mode: EXPLORE]` / `[Mode: EXECUTOR]` 라벨을 전달하며 태스크 메시지에는 넣지 않음). `explore`는 미리보기 인자만 넘길 수 있습니다: `SubagentToolRoleGate`가 `lsp_rename(dry_run=False)`, `lsp_format(write=True)`, executor 전용 도구를 거부합니다. 가벼운 조회는 직접 하고, 무거운 다단계 조사는 spawn한 `explore` 자식에 맡깁니다. 단일 홉 spawn allow-list는 그대로입니다(code-intel은 로컬 분석이며 자식을 spawn하지 않음).
 
 메인 에이전트는 이 표 밖에 전혀 있습니다: 빌더는 `_MAIN_TOOLS_BUILDERS`에 결코 추가되지 않으며, 격리 테스트가 `build_lsp_tools`의 부재를 그 목록과 `agent.tools` 네임스페이스 양쪽에서 주장합니다. `agent/tools/subagent/roles/definitions/executor/AGENTS.md`의 공유 정의는 의도된 연구 워크플로——필요 시 `terminal`로 클론하고, `explore`와 `semantic_code_search`로 인덱싱·검색하고, 영구 링크로 답하기——를 기록합니다. `search_files`는 키워드 검색 면으로 메인 도구(`_MAIN_TOOLS_BUILDERS`에 포함)이고 자식도 사용할 수 있어, 메인 에이전트와 자식이 공유하는 유일한 검색 면입니다. 두 축 역할 모델(깊이 역할 × 기능 모드)은 [서브에이전트 설계 페이지](../subagent/README.ko.md)에, 공유 도구 면은 [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md)에 있습니다.
 

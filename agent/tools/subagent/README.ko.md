@@ -457,7 +457,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 ### 6.1 기능 역할 — 역할 전문화 워커
 
-`FunctionalRole`는 depth 역할(`SubagentSessionRole`) 위에 겹치는 **직교** 모드 축입니다. depth 역할은 spawn 권한과 scope를 결정합니다. 역할 통합 후에는 **`executor`**와 **`explore`** 두 모드만 있으며, 하나의 시스템 프롬프트, 전체 도구 면, 모델 패밀리(`SUBAGENT_LLM_*`)를 공유합니다. 모드 라벨은 태스크 HumanMessage의 `metadata.run_mode`와 상태 레지스터(`FUNCTIONAL_ROLE`)에 기록되며, 자식 `SubagentToolRoleGate` 미들웨어가 현재 모드가 EXECUTOR일 때만 executor 전용 도구를 허용합니다. 프롬프트 문구 자체는 아무것도 강제하지 않습니다.
+`FunctionalRole`는 depth 역할(`SubagentSessionRole`) 위에 겹치는 **직교** 모드 축입니다. depth 역할은 spawn 권한과 scope를 결정합니다. 역할 통합 후에는 **`executor`**와 **`explore`** 두 모드만 있으며, 하나의 시스템 프롬프트, 전체 도구 면, 모델 패밀리(`SUBAGENT_LLM_*`)를 공유합니다. 모드는 상태 레지스터(`FUNCTIONAL_ROLE`)와 별도의 내부 역할 전환 HumanMessage(내용 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`, metadata의 `provenance="role_switch"`와 `run_mode`)에 기록되며, 압축 요약은 이 메시지를 걸러냅니다. 태스크 HumanMessage는 태스크 내용(`origin="user"`, `subagent_task=true`)만 가집니다. 자식 `SubagentToolRoleGate` 미들웨어가 현재 모드가 EXECUTOR일 때만 executor 전용 도구를 허용합니다. 프롬프트 문구 자체는 아무것도 강제하지 않습니다.
 
 | `FunctionalRole` | 용도 | `model_tier` | 공유 도구 면 |
 |------|------|--------------|------------|
@@ -474,17 +474,17 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 **LLM 선택 우선순위:** 세션 모델 프로필(executor) → 명시적 `model_override` → 설정된 `SUBAGENT_LLM_*` 패밀리 → 역할 `model_tier`(`auxiliary`) → depth 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM). 두 모드는 같은 리졸버와 모델을 씁니다.
 
-**시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크에 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 붙입니다. 시스템 프롬프트는 모드 비의존이며 캐시 안정적입니다.
+**시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크 메시지 앞에 별도 역할 전환 HumanMessage를 내어 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달합니다(압축 요약에서 제외). 시스템 프롬프트는 모드 비의존이며 캐시 안정적이고 태스크 메시지 자체에는 모드 라벨이 없습니다.
 
 **도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC/LSP 쓰기는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다.
 
 **능력 봉쇄.** `SPAWN_ALLOWED_CHILD_ROLES`는 `executor → {executor, explore}`와 `explore → {explore}`를 허용하며, 항목이 없으면 같은 모드만, `MAIN`은 무제한입니다. 허용되지 않는 모드는 거부되고 허용 집합이 표시됩니다: `Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 단일 홉 불변식에 따라 쓰기 모드는 읽기 전용 모드를 거쳐 쓰기 모드에 도달할 수 없습니다.
 
-**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 태스크 라벨과 실행 시 게이트만 다릅니다.
+**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 역할 전환 메시지와 실행 시 게이트만 다릅니다.
 
 **`sessions_spawn` 매개변수:** `functional_role`(str | None, 기본 None)와 `extra_tools`(list[str] | None, 기본 None); `goal_max_turns`는 goal loop 예산을 덮어씁니다. 모델이 호출하는 런타임 도구가 가진 것은 `functional_role`·`run_timeout_seconds`·`isolation`·`output_schema`이며, 여기 나머지는 build-time 클래스의 것입니다.
 
-**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 태스크 라벨과 실행 시 게이트만 다릅니다.
+**설정**(`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. 이전 저장/요청 이름은 `executor` / `explore`로 마이그레이션되며, 공유 executor 정의는 항상 로드되고 모드는 역할 전환 메시지와 실행 시 게이트만 다릅니다.
 
 ### 6.2 역할 두 축과 계층형 완료 게이트
 
@@ -492,7 +492,7 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 | 축 | 출처 | 담당 |
 |------|--------|--------|
-| **기능 모드**(`executor` / `explore`) | 명시적 `functional_role` 힌트(이전 이름 마이그레이션), `agent_id` 매칭, 다음 `default_functional_role` | 태스크 모드 라벨, 실행 시 도구 게이트, 공유 LLM/도구 면 |
+| **기능 모드**(`executor` / `explore`) | 명시적 `functional_role` 힌트(이전 이름 마이그레이션), `agent_id` 매칭, 다음 `default_functional_role` | 역할 전환 메시지, 실행 시 도구 게이트, 공유 LLM/도구 면 |
 | **depth 역할**(`MAIN` / `ORCHESTRATOR` / `LEAF`) | 중첩 깊이(`resolve_subagent_capabilities`) | spawn 권한, control scope |
 
 **spawn 권한은 depth 역할로 게이트됩니다.** `sessions_spawn` / `sessions_yield`는 MAIN과 ORCHESTRATOR에만 속합니다: `spawn/core.py`의 Phase 8.6 교차가 `can_spawn_children`이 false인 모든 역할에서 이들을 제거하고, `spawn/privilege.py`가 호출 시점에 재검증합니다 — 도구 인스턴스가 새더라도 `forbidden`을 반환할 뿐 권한 상승은 없습니다.

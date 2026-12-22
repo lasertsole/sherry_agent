@@ -91,7 +91,8 @@ class TestSpawnModes:
         assert "## Role Instructions" in executor_prompt
         assert "EXECUTOR specialization" not in executor_prompt
 
-    def test_task_message_carries_mode_tag_and_metadata(self, _leaf_depth, _captured_lane):
+    def test_task_message_has_no_mode_tag(self, _leaf_depth, _captured_lane):
         asyncio.run(_spawn(_captured_lane, functional_role_hint="explore"))
         user_message = _captured_lane[-1]["user_message"]
-        assert user_message.startswith("[Mode: EXPLORE]")
+        assert user_message.startswith("[Subagent Context]")
+        assert "[Mode:" not in user_message

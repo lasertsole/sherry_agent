@@ -92,6 +92,23 @@ class TestFilterSummaryMessages:
     def test_filter_empty_list(self):
         assert _filter_summary_messages([]) == []
 
+    def test_filter_drops_role_switch_control_messages(self):
+        role_switch = HumanMessage(
+            content="[Mode: EXPLORE]",
+            metadata={
+                "origin": "internal",
+                "internal": True,
+                "provenance": "role_switch",
+                "run_mode": "explore",
+            },
+        )
+        task = HumanMessage(
+            content="[Subagent Task] inspect the parser",
+            metadata={"origin": "user", "subagent_task": True},
+        )
+
+        assert _filter_summary_messages([role_switch, task]) == [task]
+
     def test_filter_multiple_summary_pairs(self):
         normal = [HumanMessage(content="q0"), AIMessage(content="a0")]
         a1 = AIMessage(content="a1")

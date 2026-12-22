@@ -248,8 +248,11 @@ async def test_scoped_execution_injects_progress_before_react(monkeypatch) -> No
     await core._execute_subagent_scoped(_run(), "sys", "task", [], 1.0)
 
     assert captured, "React was never invoked"
-    assert "[PTC Pre-run Progress]" in captured[0][0].content
-    assert "DO NOT redo" in captured[0][0].content
+    assert [m.content for m in captured[0][:1]] == ["[Mode: EXECUTOR]"]
+    task_message = captured[0][-1]
+    assert task_message.metadata == {"origin": "user", "subagent_task": True}
+    assert "[PTC Pre-run Progress]" in task_message.content
+    assert "DO NOT redo" in task_message.content
     assert finalized and finalized[0][1] == "react answer"
 
 

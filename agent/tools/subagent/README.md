@@ -471,7 +471,7 @@ Scope → tool mapping (runtime enforcement): `subagent:spawn` → `sessions_spa
 
 ### 6.1 Functional Roles — Role-Specialized Workers
 
-`FunctionalRole` is an **orthogonal** mode axis layered on top of the depth role (`SubagentSessionRole`). The depth role still governs spawn permissions and scopes. After the 2026-12 role merge there are only two modes, **`executor`** and **`explore`**, sharing one system prompt, full tool face, and model family (`SUBAGENT_LLM_*`). The mode label rides in the task `HumanMessage` metadata (`run_mode`) and the state register (`FUNCTIONAL_ROLE`); the child `SubagentToolRoleGate` middleware permits executor-only tools only when the current mode is EXECUTOR. Free-form mode text in the prompt does not enforce anything.
+`FunctionalRole` is an **orthogonal** mode axis layered on top of the depth role (`SubagentSessionRole`). The depth role still governs spawn permissions and scopes. After the 2026-12 role merge there are only two modes, **`executor`** and **`explore`**, sharing one system prompt, full tool face, and model family (`SUBAGENT_LLM_*`). The mode is stamped in the state register (`FUNCTIONAL_ROLE`) and a separate internal role-switch `HumanMessage` (content `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`, metadata `provenance="role_switch"` + `run_mode`) that compression filters out; the task `HumanMessage` carries only the task (`origin="user"`, `subagent_task=true`). The child `SubagentToolRoleGate` middleware permits executor-only tools only when the current mode is EXECUTOR. Free-form mode text in the prompt does not enforce anything.
 
 | `FunctionalRole` | Purpose | `model_tier` | Shared tool face |
 |------|---------|--------------|------------------|
@@ -488,17 +488,17 @@ Legacy names `general` → `executor`, `researcher` / `librarian` → `explore` 
 
 **LLM selection priority:** per-session model profile → explicit `model_override` → configured `SUBAGENT_LLM_*` family → the role's `model_tier` (`auxiliary`) → the depth role (ORCHESTRATOR → main LLM, LEAF → auxiliary LLM). Both modes use the same resolver and model.
 
-**System prompt.** Both modes load the same `executor` definition, append its body as `## Role Instructions`, and prefix the task with `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`; the system prompt itself is mode-agnostic and stays cache-stable across modes.
+**System prompt.** Both modes load the same `executor` definition, append its body as `## Role Instructions`, and emit a separate role-switch `HumanMessage` carrying `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` before the task message (filtered from compression summaries); the system prompt itself is mode-agnostic and stays cache-stable across modes, and the task message stays mode-free.
 
 **Tool policy.** Both modes share the full registered child tool face; per-spawn `extra_tools` remain additive and subject to the unconditional `main_only` metadata gate. Write/PTC/LSP-mutating tools are enforced at runtime by `SubagentToolRoleGate` using `metadata["subagent_roles"]`, never by hiding them from EXPLORE. The `todo` tool is available in both modes.
 
 **Capability containment.** `SPAWN_ALLOWED_CHILD_ROLES` allows `executor → {executor, explore}` and `explore → {explore}`; an absent entry means same-role only, and `MAIN` is unrestricted. A disallowed mode is refused (never silently re-roled) with the allowed set named: `Pass functional_role="<one of the allowed roles>"; use a main agent to spawn a different mode.` The single-hop invariant remains: a write role cannot reach a write role through a read-only mode.
 
-**Configuration** (`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. Legacy stored/requested names are migrated to `executor` / `explore`; the shared executor definition is always loaded and modes differ only by task label + runtime gate.
+**Configuration** (`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. Legacy stored/requested names are migrated to `executor` / `explore`; the shared executor definition is always loaded and modes differ only by the role-switch message + runtime gate.
 
 **`sessions_spawn` parameters:** `functional_role` (str | None, default None) and `extra_tools` (list[str] | None, default None); `goal_max_turns` overrides the goal-loop budget. The runtime tool the model calls carries `functional_role`, `run_timeout_seconds`, `isolation` and `output_schema`; the remaining fields here are the build-time class's.
 
-**Configuration** (`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. Legacy stored/requested names are migrated to `executor` / `explore`; the shared executor definition is always loaded and modes differ only by task label + runtime gate.
+**Configuration** (`SubagentConfig`): `default_functional_role="executor"`, `roles_override_dir_name="subagent_roles"`. Legacy stored/requested names are migrated to `executor` / `explore`; the shared executor definition is always loaded and modes differ only by the role-switch message + runtime gate.
 
 ### 6.2 Role Axes & Layered Completion Gates
 
@@ -506,7 +506,7 @@ The two role axes are **orthogonal** and compose on every spawn:
 
 | Axis | Source | Drives |
 |------|--------|--------|
-| **Functional mode** (`executor` / `explore`) | explicit `functional_role` hint (legacy names migrated), `agent_id` match, then `default_functional_role` | task mode label, runtime tool gate, shared LLM/tool face |
+| **Functional mode** (`executor` / `explore`) | explicit `functional_role` hint (legacy names migrated), `agent_id` match, then `default_functional_role` | role-switch message, runtime tool gate, shared LLM/tool face |
 | **Depth role** (`MAIN` / `ORCHESTRATOR` / `LEAF`) | nesting depth (`resolve_subagent_capabilities`) | spawn permission, control scope |
 
 **Spawn privilege is depth-gated.** `sessions_spawn` / `sessions_yield` belong to MAIN and ORCHESTRATOR only: the Phase 8.6 intersection in `spawn/core.py` strips them from every role for which `can_spawn_children` is false, and `spawn/privilege.py` re-validates at call time — a leaked tool instance still refuses with a `forbidden` result instead of escalating.

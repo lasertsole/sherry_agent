@@ -51,11 +51,11 @@
 | 轴 | 解析来源 | 决定 |
 |----|----------|------|
 | **深度角色**（`SubagentSessionRole`） | 嵌套深度 | spawn 权限、控制范围 |
-| **功能模式**（`FunctionalRole`） | 显式提示 → `agent_id` 匹配 → 配置默认值 | 任务模式标签、运行时工具门控；共享 LLM/工具面 |
+| **功能模式**（`FunctionalRole`） | 显式提示 → `agent_id` 匹配 → 配置默认值 | 角色切换消息、运行时工具门控；共享 LLM/工具面 |
 
 **深度角色。** `resolve_subagent_capabilities(depth, max_depth)` 把深度 `0` 映射为 `MAIN` 与 `ControlScope.CHILDREN`，把 `depth >= max_depth` 映射为 `LEAF` 与 `ControlScope.NONE`，其余映射为 `ORCHESTRATOR` 与 `CHILDREN`。权限判定的唯一谓词是 `can_spawn_children(role)`——仅对 `MAIN` 与 `ORCHESTRATOR` 为真。深度本身先查运行记录，再回退到会话键中 `:subagent:` 的出现次数（`get_subagent_depth`）。`max_spawn_depth` 默认 `2`，硬上限为 `2`。
 
-**功能模式。** `_resolve_functional_role(hint, agent_id)` 依次尝试显式提示（未知提示记一条警告后继续下落，旧名会迁移）、`agent_id` 名称、配置的 `default_functional_role`，最后落到 `EXECUTOR`。包内 `executor` 定义是共享的双模式提示词，`explore` 别名复用同一份定义。模式会写入子代理状态寄存器（`FUNCTIONAL_ROLE`）和初始任务 HumanMessage 的 `metadata.run_mode`。
+**功能模式。** `_resolve_functional_role(hint, agent_id)` 依次尝试显式提示（未知提示记一条警告后继续下落，旧名会迁移）、`agent_id` 名称、配置的 `default_functional_role`，最后落到 `EXECUTOR`。包内 `executor` 定义是共享的双模式提示词，`explore` 别名复用同一份定义。模式会写入子代理状态寄存器（`FUNCTIONAL_ROLE`）和一条独立的内部角色切换 HumanMessage（内容 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`，metadata 带 `provenance="role_switch"` 与 `run_mode`），压缩摘要时过滤该消息；任务 HumanMessage 保持纯任务内容（`origin="user"`、`subagent_task=true`）。
 
 两条轴仍双向正交：深度 1 的 `explore` 仍是可 spawn 的 `ORCHESTRATOR`（受模式遏制约束）；到达深度上限的 `executor` 仍是不可 spawn 的 `LEAF`。
 
@@ -72,7 +72,7 @@
 
 旧名在输入边界归一化：`general` → `executor`，`researcher` / `librarian` → `explore`。包内只有一份共享双模式定义（`executor`，`explore` 复用）；仍可用 `workspace/subagent_roles/<mode>/AGENTS.md` 覆盖。
 
-**共享工具面与运行时强制。** 任一模式的子代理都会获得 ast-grep 工具 `ast_grep_search` / `ast_grep_rewrite`、完整 tree-sitter 代码智能套件（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、全部九个 LSP 工具（含 `lsp_hover`）、`execute_code`（PTC）、spawn 工具及可选的协调工具。工具 metadata 声明 `subagent_roles`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者都可用）。`SubagentToolRoleGate`（child binding 4，位于 ToolGuardrails 之前）从状态寄存器读取当前模式，拒绝时在错误中给出当前模式与适配角色；`lsp_rename` / `lsp_format` 按参数判断（`dry_run=False` / `write=True`），默认仍为预览。两种模式共享同一提示词与同一模型配置以保证前缀缓存一致；任务消息带有 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` 标签。
+**共享工具面与运行时强制。** 任一模式的子代理都会获得 ast-grep 工具 `ast_grep_search` / `ast_grep_rewrite`、完整 tree-sitter 代码智能套件（`explore`、`callers`、`callees`、`impact`、`path`、`semantic_code_search`）、全部九个 LSP 工具（含 `lsp_hover`）、`execute_code`（PTC）、spawn 工具及可选的协调工具。工具 metadata 声明 `subagent_roles`（`["executor"]`、`["executor", "explore"]` 或缺省 = 两者都可用）。`SubagentToolRoleGate`（child binding 4，位于 ToolGuardrails 之前）从状态寄存器读取当前模式，拒绝时在错误中给出当前模式与适配角色；`lsp_rename` / `lsp_format` 按参数判断（`dry_run=False` / `write=True`），默认仍为预览。两种模式共享同一提示词与同一模型配置以保证前缀缓存一致；每次运行发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`，而不是把标签写进任务消息。
 
 **LLM 族。** `SUBAGENT_LLM_*` 是两种模式共用的唯一模型族；旧的按角色环境变量族（`EXECUTOR_LLM_*` / `RESEARCHER_LLM_*` / `LIBRARIAN_LLM_*` / `EXPLORE_LLM_*`）只作为迁移回退读取。
 共享工具面包含全部九个 LSP 工具：`lsp_goto_definition`、`lsp_find_references`、`lsp_workspace_symbol`、`lsp_call_hierarchy`、`lsp_rename`、`lsp_diagnostics`、`lsp_format`、`lsp_status`、`lsp_hover`。
@@ -93,11 +93,11 @@
                     └─► 深度角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）
 ```
 
-**系统提示词。** 两种模式加载同一份双模式 `executor` 定义：在 `## Your Role` 加入角色行，追加定义正文为 `## Role Instructions`，并在任务无关的静态段中包含 `## Task Tracking`（2 步以上用 `todo`，完成后标记 `done`，压缩后重读）。系统提示词与模式无关且字节稳定；模式标签只放在任务 HumanMessage 中。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭任务追踪段。
+**系统提示词。** 两种模式加载同一份双模式 `executor` 定义：在 `## Your Role` 加入角色行，追加定义正文为 `## Role Instructions`，并在任务无关的静态段中包含 `## Task Tracking`（2 步以上用 `todo`，完成后标记 `done`，压缩后重读）。系统提示词与模式无关且字节稳定；模式标签只放在独立的角色切换 HumanMessage 中，不放在系统提示词或任务消息里。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭任务追踪段。
 
 **工具策略。** 两种模式都获得完整的子代理注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门与 `SubagentToolRoleGate` 运行时判断约束。`todo` 标记 `scope=both`，两种模式均可用。
 
-**压缩。** 摘要中间件从 `run_mode` 元数据记录消息模式，完整摘要当前 run 的模式，并把跨模式 AIMessage 工具调用折叠为 `[MODE executed: names — details omitted]`、跳过跨模式 ToolMessage，避免共享会话的 EXPLORE 步骤重新注入写工具噪声。
+**压缩。** 摘要中间件把角色切换消息从摘要中过滤掉（它们是内部控制信号），只用其 `run_mode` 元数据跟踪模式切换，完整摘要当前 run 的模式，并把跨模式 AIMessage 工具调用折叠为 `[MODE executed: names — details omitted]`、跳过跨模式 ToolMessage，避免共享会话的 EXPLORE 步骤重新注入写工具噪声。
 
 **技能可见性。** 子代理工具会在 `caller_scope` 旁盖上 `metadata["caller_role"]`（`executor` / `explore`）。`skill_list` 与 `skill_view` 会隐藏 frontmatter `roles: [...]` 不含当前模式的技能；未标 `roles` 的技能对所有模式可见，主代理跳过该检查。`roles:` 中的旧名会归一化（`general` → `executor`，`researcher` / `librarian` → `explore`）。`skill_view` 直接读取目标 SKILL.md，所以同一 `roles` 门也应用在那里；delegate 的 `load_skills` 校验使用同一过滤器。内置标记：`multimodal_rag` / `llm_wiki` 对 executor 隐藏（`explore` 可见），`bugfix-contract` 仅 executor，多媒体链与 `code_wiki` 保持全可见。
 
