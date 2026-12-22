@@ -96,7 +96,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   ├── 7. 프롬프트 및 컨텍스트 조립 (Prompt & Context Assembly)
   │     ├── build_subagent_system_prompt(): Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning(오케스트레이터
-  │     │   전용) / Session Context
+  │     │   전용) / Session Context(Depth만; 세션 ID는 state로 주입)
   │     ├── 폴링 방지 규칙 (푸시 기반 완료 통지)
   │     ├── 독립(isolated) 컨텍스트: 자식 에이전트는 빈 메시지
   │     │   목록에서 시작 — 부모 대화 기록은 결코 상속하지 않음
@@ -798,7 +798,7 @@ agent/tools/subagent/
 │   ├── depth.py               깊이 계산 및 제한
 │   ├── attachments.py         자식 workspace로의 첨부파일 실체화(Unicode C0+DEL 제어 문자 감지, 중복 이름 감지, 엄격한 base64 검증 포함)
 │   ├── text_helpers.py        taskName 정규화, 수락 노트, 첫 user message 봉투, thinking 수준 우선순위
-│   ├── system_prompt.py       자식 에이전트 system prompt 생성(6부 구성: Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context)
+│   ├── system_prompt.py       자식 에이전트 system prompt 생성(6부 구성: Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context(Depth만; 세션 ID는 state 주입이라 prompt에 기록하지 않음))
 │   ├── inherited_tool_policy.py  도구 허용/차단 목록 상속
 │   ├── runtime_isolation.py   런타임 격리 및 보안 경계 + workspace 상속
 │   ├── origin_routing.py      요청자 오리진 라우팅 해결 + fingerprint 생성(build_origin_fingerprint를 외부 API로 노출)

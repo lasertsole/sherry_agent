@@ -91,6 +91,14 @@ class TestSpawnModes:
         assert "## Role Instructions" in executor_prompt
         assert "EXECUTOR specialization" not in executor_prompt
 
+    def test_child_system_prompt_hides_session_identity(self, _leaf_depth, _captured_lane):
+        asyncio.run(_spawn(_captured_lane))
+        prompt = _captured_lane[-1]["system_prompt"]
+        assert "Your session key" not in prompt
+        assert "Parent session" not in prompt
+        assert "## Session Context" in prompt
+        assert "Depth:" in prompt
+
     def test_task_message_has_no_mode_tag(self, _leaf_depth, _captured_lane):
         asyncio.run(_spawn(_captured_lane, functional_role_hint="explore"))
         user_message = _captured_lane[-1]["user_message"]

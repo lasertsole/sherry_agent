@@ -353,7 +353,7 @@ def _build_steer_system_prompt(run: SubagentRunRecord) -> str:
 
     base = (
         "You are a focused subagent working on a specific delegated task.\n"
-        f"You were spawned by {run.requester_session_key}.\n"
+        "You were spawned by your parent agent.\n"
         "Focus ONLY on the assigned task. Do not take proactive actions beyond your task scope.\n"
         "When done, report your results concisely and finish.\n"
     )
@@ -374,14 +374,8 @@ def _build_steer_system_prompt(run: SubagentRunRecord) -> str:
     else:
         role_rules = ""
 
-    context_section = ""
-    if run.child_session_key:
-        context_section = (
-            f"\nSession context:\n"
-            f"  Your session key: {run.child_session_key}\n"
-            f"  Parent session key: {run.requester_session_key}\n"
-            f"  Depth: {run.depth}\n"
-            f"  Generation: {run.generation}\n"
-        )
+    # Session identity stays out of the system prompt (it arrives through the
+    # injected graph state); only non-identifying run facts remain here.
+    context_section = f"\nSession context:\n  Depth: {run.depth}\n  Generation: {run.generation}\n"
 
     return base + role_rules + context_section

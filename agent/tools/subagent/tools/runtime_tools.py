@@ -160,13 +160,14 @@ async def sessions_spawn_runtime_tool(
 @tool("sessions_messages")
 async def sessions_messages_runtime_tool(
     target_session_key: Annotated[
-        str,
+        str | None,
         Field(
             description="The session key of the subagent whose messages to read "
             "(the session_key= value returned by sessions_spawn, or named in a "
-            "timed-out completion notice)."
+            "timed-out completion notice). Omit or pass empty to read your own "
+            "session transcript."
         ),
-    ],
+    ] = None,
     session_id: SessionId = "",
     limit: Annotated[
         int,

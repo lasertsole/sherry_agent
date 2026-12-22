@@ -728,3 +728,26 @@ class TestSpawnSubagentDirect:
             manager.set_concurrency(LaneType.SUBAGENT, orig_lane_max)
             set_config(orig_config)
             clear_registry()
+
+
+def test_steer_system_prompt_hides_session_keys():
+    from types import SimpleNamespace
+
+    from agent.tools.subagent.control.steer import _build_steer_system_prompt
+    from agent.tools.subagent.types.capability import SubagentSessionRole
+
+    run = SimpleNamespace(
+        role=SubagentSessionRole.LEAF,
+        task="do the work",
+        child_session_key="agent:main:subagent:child-secret",
+        requester_session_key="agent:main:session:parent-secret",
+        depth=1,
+        generation=2,
+    )
+
+    prompt = _build_steer_system_prompt(run)  # type: ignore[arg-type]
+
+    assert "agent:main:subagent:child-secret" not in prompt
+    assert "agent:main:session:parent-secret" not in prompt
+    assert "You were spawned by your parent agent." in prompt
+    assert "Depth: 1" in prompt

@@ -95,7 +95,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   ├── 7. プロンプトとコンテキストの組み立て（Prompt & Context Assembly）
   │     ├── build_subagent_system_prompt()：Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning（オーケスト
-  │     │   レータのみ）/ Session Context
+  │     │   レータのみ）/ Session Context（Depth のみ。セッション ID は state 注入）
   │     ├── ポーリング防止ルール（プッシュ式の完了通知）
   │     ├── 独立（isolated）コンテキスト：子エージェントは空のメッセージ
   │     │   リストから開始 —— 親の会話記録は決して継承しない
@@ -802,7 +802,7 @@ agent/tools/subagent/
 │   ├── depth.py               深度の計算と制限
 │   ├── attachments.py         子 workspace への添付ファイル実体化（Unicode C0+DEL 制御文字検出、重名検出、厳格な base64 検証を含む）
 │   ├── text_helpers.py        taskName 正規化、受理ノート、最初の user message 封筒、thinking レベルの優先順位
-│   ├── system_prompt.py       子エージェントの system prompt 生成（6 部構成：Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context）
+│   ├── system_prompt.py       子エージェントの system prompt 生成（6 部構成：Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context（Depth のみ。セッション ID は state 注入で prompt には出さない））
 │   ├── inherited_tool_policy.py  ツール許可/拒否リストの継承
 │   ├── runtime_isolation.py   ランタイム分離とセキュリティ境界 + workspace 継承
 │   ├── origin_routing.py      リクエスト元オリジンルーティング解決 + fingerprint 生成（build_origin_fingerprint を外部 API として公開）

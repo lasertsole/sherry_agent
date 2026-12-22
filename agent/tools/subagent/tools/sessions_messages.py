@@ -206,16 +206,25 @@ def messages_from_transcript_tail(tail: Any) -> list[BaseMessage]:
 
 async def read_session_transcript(
     caller_session_id: str,
-    target_session_key: str,
+    target_session_key: str | None,
     limit: Any = DEFAULT_LIMIT,
     query: str | None = None,
 ) -> str:
-    """The tool's whole contract, as a string (never raises)."""
-    allowed, reason = check_read_permission(caller_session_id, target_session_key)
+    """The tool's whole contract, as a string (never raises).
+
+    ``target_session_key`` may be omitted/blank to read the caller's OWN
+    transcript: children no longer see their own key in the system prompt, so
+    the injected caller identity is the implicit default.
+    """
+    target: str = str(target_session_key or "").strip()
+    if not target:
+        from ..spawn.privilege import resolve_caller_session_key
+
+        target = resolve_caller_session_key(caller_session_id)
+    allowed, reason = check_read_permission(caller_session_id, target)
     if not allowed:
         return f"Cannot read session: {reason}"
 
-    target = str(target_session_key).strip()
     bounded = clamp_limit(limit)
     caps: SubagentOutputCaps | None = None
     run = None

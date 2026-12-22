@@ -104,7 +104,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   ├── 7. Prompt & Context Assembly
   │     ├── build_subagent_system_prompt(): Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning (orchestrator
-  │     │   only) / Session Context
+  │     │   only) / Session Context (depth only; ids are state-injected)
   │     ├── Anti-polling rule (push-based completion)
   │     ├── Independent (isolated) context: the child starts from an empty
   │     │   message list — the parent transcript is never inherited
@@ -820,7 +820,7 @@ agent/tools/subagent/
 │   ├── depth.py               Depth calculation & limits
 │   ├── attachments.py         Attachment materialization to the child workspace (incl. Unicode C0+DEL control-char detection, duplicate-name detection, strict base64 validation)
 │   ├── text_helpers.py        Task-name normalization, acceptance note, initial user-message envelope, thinking-level precedence
-│   ├── system_prompt.py       Child-agent system prompt generation (6-part structure: Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context)
+│   ├── system_prompt.py       Child-agent system prompt generation (6-part structure: Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context (depth only; session ids ride injected state, never the prompt))
 │   ├── inherited_tool_policy.py  Tool allow/deny inheritance
 │   ├── runtime_isolation.py   Runtime isolation & security boundary + workspace inheritance
 │   ├── origin_routing.py      Requester origin routing resolution + fingerprint generation (build_origin_fingerprint exposed as external API)

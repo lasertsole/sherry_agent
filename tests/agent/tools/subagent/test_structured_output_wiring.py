@@ -378,3 +378,12 @@ class TestPromptStabilityAcrossSteps:
         assert sys_a == sys_b
         assert "Step A task" in user_a and "alpha" in user_a
         assert "Step B task" in user_b and "beta" in user_b
+
+    def test_session_keys_are_not_rendered_in_the_system_prompt(self):
+        sys_a, _ = self._assemble("Same task", None, session_key="child-a")
+        sys_b, _ = self._assemble("Same task", None, session_key="child-b")
+
+        assert sys_a == sys_b
+        assert "child-a" not in sys_a and "child-b" not in sys_b
+        assert "Your session key" not in sys_a
+        assert "Parent session" not in sys_a

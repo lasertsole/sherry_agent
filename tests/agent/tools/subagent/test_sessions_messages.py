@@ -279,7 +279,28 @@ class TestRuntimeWiring:
         props = schema.model_json_schema()["properties"]
 
         assert "session_key=" in props["target_session_key"]["description"]
+        assert "your own" in props["target_session_key"]["description"]
         assert "[1, 30]" in props["limit"]["description"]
+
+    @pytest.mark.asyncio
+    async def test_omitted_target_reads_the_injected_own_transcript(self, stub_run, monkeypatch):
+        from agent.tools.subagent.tools.runtime_tools import sessions_messages_runtime_tool
+
+        stub_run["run"] = None
+        seen: list[str] = []
+
+        async def _read(session_id, graph=None):
+            seen.append(session_id)
+            return [AIMessage(content="own partial progress")]
+
+        monkeypatch.setattr("agent.state_port.read_messages", _read)
+
+        tool = sessions_messages_runtime_tool
+        assert tool.coroutine is not None
+        out = await tool.coroutine(session_id=_CHILD)
+
+        assert "own partial progress" in out
+        assert seen == [_CHILD]
 
 
 def test_the_module_never_raises_on_a_broken_read(monkeypatch, stub_run):

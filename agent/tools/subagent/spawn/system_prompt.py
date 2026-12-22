@@ -37,6 +37,9 @@ class SubagentPromptContext:
     requester_label: str = "parent agent"
     depth: int = 1
     max_depth: int = 3
+    #: Retained for caller compatibility; session identity is injected through
+    #: graph state (InjectedState("session_id")) and never rendered in the
+    #: system prompt, so sibling/fork children keep a byte-stable prefix.
     child_session_key: str = ""
     requester_session_key: str = ""
     can_spawn: bool = False
@@ -104,8 +107,6 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     role_prompt_body = ctx.role_prompt_body
     depth = ctx.depth
     max_depth = ctx.max_depth
-    child_session_key = ctx.child_session_key
-    requester_session_key = ctx.requester_session_key
     can_spawn = ctx.can_spawn
 
     # Split into a byte-stable static prefix and a dynamic tail. Sibling
@@ -327,14 +328,12 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
         "Print your final result to stdout."
     )
 
-    # Session Context is dynamic (per child key/parent) and therefore belongs
-    # at the tail of the dynamic block, after the shared static prefix.
-    context_lines = [
-        f"  Your session key: {child_session_key}",
-        f"  Parent session: {requester_session_key}",
-        f"  Depth: {depth} / {max_depth}",
-    ]
-    dynamic_sections.append("## Session Context\n" + "\n".join(context_lines))
+    # Session Context stays in the dynamic tail, but only carries the stable
+    # depth facts. Session keys are deliberately NOT rendered here: tools get
+    # the caller identity from graph state via InjectedState("session_id"), so
+    # exposing unique keys in the system prompt would break the provider's
+    # shared prefix cache across sibling/fork children for no runtime benefit.
+    dynamic_sections.append(f"## Session Context\n  Depth: {depth} / {max_depth}")
 
     return "\n\n".join(sections + dynamic_sections)
 

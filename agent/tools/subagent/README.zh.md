@@ -93,7 +93,7 @@ spawn_subagent_direct(task, requester_session_key, agent_id, mode, ...)
   ├── 7. 提示词与上下文组装（Prompt & Context Assembly）
   │     ├── build_subagent_system_prompt()：Your Role / Rules / Output
   │     │   Format / What You DON'T Do / Sub-Agent Spawning（仅编排者）/
-  │     │   Session Context
+  │     │   Session Context（仅 Depth；会话 ID 走 state 注入）
   │     ├── 防轮询规则（推送式完成通知）
   │     ├── 独立（isolated）上下文：子 agent 从空消息列表开始
   │     │   —— 永不继承父会话记录
@@ -793,7 +793,7 @@ agent/tools/subagent/
 │   ├── depth.py               深度计算与限制
 │   ├── attachments.py         附件物化到子 workspace（含 Unicode C0+DEL 控制字符检测、重名检测、严格 base64 校验）
 │   ├── text_helpers.py        taskName 规范化、接受提示文本、首条 user message 信封、thinking 级别优先级
-│   ├── system_prompt.py       子 agent system prompt 生成（6 段结构：Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context）
+│   ├── system_prompt.py       子 agent system prompt 生成（6 段结构：Your Role / Rules / Output Format / What You DON'T Do / Sub-Agent Spawning / Session Context（仅 Depth；会话 ID 走 state 注入，不写进 prompt））
 │   ├── inherited_tool_policy.py  工具白/黑名单继承
 │   ├── runtime_isolation.py   运行时隔离与安全边界 + workspace 继承
 │   ├── origin_routing.py      请求方来源路由解析 + fingerprint 生成（build_origin_fingerprint 暴露为外部 API）
