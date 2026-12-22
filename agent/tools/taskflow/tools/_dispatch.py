@@ -279,8 +279,8 @@ async def dispatch_taskflow_step(
     """Dispatch one TaskFlow step, routing chain continuations/forks.
 
     Returns ``(child_session_key, chain_session_updates, retired_session_keys)``.
-    With ``chain_session_reuse_enabled`` off (or a flow without chain metadata)
-    the call is byte-for-byte the historical ``dispatch_child`` path.
+    A flow without chain metadata (legacy/pre-existing) keeps the historical
+    ``dispatch_child`` path.
     """
     from ._retry import step_spawn_kwargs
 
@@ -289,7 +289,7 @@ async def dispatch_taskflow_step(
 
     chain_id = str(step.get("chain_id") or "").strip() or None
     position = str(step.get("chain_position") or "").strip() or None
-    if not TASKFLOW_INFRA.get("chain_session_reuse_enabled") or not chain_id:
+    if not chain_id:
         child_key = await dispatch_child(
             task=task,
             requester_session_key=requester_session_key,

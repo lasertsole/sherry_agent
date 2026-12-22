@@ -262,15 +262,11 @@ async def spawn_step_replacement(
     """Retry-spawn a step: same-session for judge/schema fail, new for crash.
 
     Returns ``(new_child_key, chain_session_updates, retired_session_keys)``.
-    With chain reuse off / non-chain steps this is the historical cold
-    ``spawn_replacement`` call.
+    Non-chain steps keep the historical cold ``spawn_replacement`` call.
     """
-    from config.features import TASKFLOW_INFRA
-
     chain_id = str(step.get("chain_id") or "").strip() or None
     position = str(step.get("chain_position") or "").strip() or None
-    enabled = bool(TASKFLOW_INFRA.get("chain_session_reuse_enabled"))
-    if same_session and enabled and chain_id:
+    if same_session and chain_id:
         mapping = state.get("chain_session_keys")
         chain_key = (
             str((mapping or {}).get(chain_id) or "").strip() if isinstance(mapping, dict) else ""
@@ -292,13 +288,13 @@ async def spawn_step_replacement(
     key = await spawn_replacement(
         task,
         requester_key,
-        chain_id=chain_id if enabled else None,
-        chain_position=position if enabled else None,
+        chain_id=chain_id,
+        chain_position=position,
         **kwargs,
     )
-    updates = {chain_id: key} if enabled and chain_id else {}
+    updates = {chain_id: key} if chain_id else {}
     retired: list[str] = []
-    if enabled and chain_id and isinstance(state.get("chain_session_keys"), dict):
+    if chain_id and isinstance(state.get("chain_session_keys"), dict):
         old_key = str(state["chain_session_keys"].get(chain_id) or "").strip()
         if old_key and old_key != key:
             retired.append(old_key)

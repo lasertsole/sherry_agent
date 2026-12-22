@@ -78,7 +78,6 @@ def test_compute_chains_linear_fork_join_and_max_steps():
 
 @pytest.mark.asyncio
 async def test_linear_chain_reuses_one_session_for_successors(isolated_db, monkeypatch):
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     tools = _tools()
     await _make_flow(
         tools,
@@ -152,7 +151,6 @@ async def test_linear_chain_reuses_one_session_for_successors(isolated_db, monke
 
 @pytest.mark.asyncio
 async def test_fork_children_fork_parent_checkpoint_and_join_spawns_new(isolated_db, monkeypatch):
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     tools = _tools()
     await _make_flow(
         tools,
@@ -202,7 +200,6 @@ async def test_fork_children_fork_parent_checkpoint_and_join_spawns_new(isolated
 
 @pytest.mark.asyncio
 async def test_join_node_is_fresh_spawn_not_fork(isolated_db, monkeypatch):
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     tools = _tools()
     await _make_flow(
         tools,
@@ -260,7 +257,6 @@ async def test_join_node_is_fresh_spawn_not_fork(isolated_db, monkeypatch):
 
 @pytest.mark.asyncio
 async def test_token_threshold_rolls_over_to_new_session(isolated_db, monkeypatch):
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     monkeypatch.setitem(TASKFLOW_INFRA, "chain_max_tokens", 1000)
     tools = _tools()
     await _make_flow(
@@ -413,7 +409,6 @@ async def test_judge_failed_retry_continues_same_session(isolated_db, monkeypatc
         RunOutcomeStatus,
     )
 
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     tools = _tools()
     await _make_flow(
         tools,
@@ -496,7 +491,6 @@ async def test_timeout_replacement_allocates_new_session_and_updates_chain_map(
 ):
     from agent.tools.subagent.registry import memory as run_memory
 
-    monkeypatch.setitem(TASKFLOW_INFRA, "chain_session_reuse_enabled", True)
     tools = _tools()
     await _make_flow(
         tools,

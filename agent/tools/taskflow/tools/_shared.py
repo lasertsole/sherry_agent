@@ -599,15 +599,12 @@ def compute_chains(
 
 
 def refresh_step_chains(steps: list[dict], *, preserve_active: bool = True) -> None:
-    """Write ``chain_id`` / ``chain_position`` onto steps when the flag is on.
+    """Write ``chain_id`` / ``chain_position`` onto steps (always on).
 
     Existing DISPATCHED/DONE steps keep their assignment (a live/completed
     child must never be re-homed); every other step takes the fresh DAG result.
-    When ``chain_session_reuse_enabled`` is false no chain metadata is added, so
-    old flows stay byte-identical.
+    Only newly planned/updated flows receive chain metadata.
     """
-    if not TASKFLOW_INFRA.get("chain_session_reuse_enabled"):
-        return
     computed = compute_chains(steps)
     for step in steps:
         if not isinstance(step, dict):
