@@ -260,3 +260,97 @@ def test_summary_line_is_stable(db: Path) -> None:
     assert line.startswith("cache: min_rate=0.523")
     assert "prefix_breaks=1" in line
     assert "unexplained=1" in line
+    assert "CLIFFS=1" in line
+
+
+def test_cliff_flags_large_non_compression_break(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000, origin="taskflow_status")
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["cliff_count"] == 1
+    cliff = health["largest_cliff"]
+    assert cliff is not None
+    assert cliff["turn"] == 2
+    assert cliff["cause"] == "injection"
+    assert cliff["rate_drop"] == pytest.approx(0.9941 - 0.5233, abs=1e-3)
+    assert cliff["rate_drop"] > 0.10
+    assert cliff["input_before"] == 85_000
+    assert cliff["input_after"] == 86_000
+
+
+def test_compression_break_is_excluded_from_cliffs(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(db, 1, role="human", inp=None, cache=None, compacted=1, checkpoint="cp-1")
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["compression_breaks"] == 1
+    assert health["cliff_count"] == 0
+    assert health["cliffs"] == []
+    assert health["largest_cliff"] is None
+    assert "CLIFFS=" not in cache_health.summary_line(health)
+
+
+def test_dilution_is_excluded_from_cliffs(db: Path) -> None:
+    _add(db, 1, inp=21_000, cache=20_500)
+    _add(db, 2, inp=40_000, cache=21_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["dilution_drops"] == 1
+    assert health["prefix_breaks"] == 0
+    assert health["cliff_count"] == 0
+
+
+def test_small_prefix_break_is_not_a_cliff(db: Path) -> None:
+    # Prefix lost (kept 0.8235 < 0.85), but the rate only fell ~7 points.
+    _add(db, 1, inp=85_000, cache=72_000)
+    _add(db, 2, inp=90_000, cache=70_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["prefix_breaks"] == 1
+    assert health["cliff_count"] == 0
+    assert health["largest_cliff"] is None
+
+
+def test_largest_cliff_picks_biggest_rate_drop(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=60_000)
+    _add(db, 3, inp=87_000, cache=30_000)
+
+    health = cache_health.analyze(db, _SID)
+
+    assert health["cliff_count"] == 2
+    assert health["largest_cliff"] is not None
+    assert health["largest_cliff"]["turn"] == 3
+
+
+def test_analyze_by_agent_separates_main_and_subagents(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+    _add(db, 2, inp=86_000, cache=45_000)
+    _add(db, 1, inp=80_000, cache=79_000, session="child_0")
+    _add(db, 2, inp=82_000, cache=81_000, session="child_0")
+
+    by_agent = cache_health.analyze_by_agent(db, _SID, ["child_0", "child_missing"])
+
+    assert set(by_agent) == {"main", "subagent_0", "subagent_1"}
+    assert by_agent["main"]["cliff_count"] == 1
+    assert by_agent["subagent_0"]["available"] is True
+    assert by_agent["subagent_0"]["prefix_breaks"] == 0
+    assert by_agent["subagent_0"]["cliff_count"] == 0
+    assert by_agent["subagent_1"]["turns"] == 0
+    assert by_agent["subagent_1"]["cliff_count"] == 0
+
+
+def test_analyze_by_agent_without_subagents(db: Path) -> None:
+    _add(db, 1, inp=85_000, cache=84_500)
+
+    by_agent = cache_health.analyze_by_agent(db, _SID)
+
+    assert set(by_agent) == {"main"}
+    assert by_agent["main"]["available"] is True

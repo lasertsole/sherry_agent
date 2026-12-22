@@ -869,6 +869,7 @@ async def _run(
             shutil.rmtree(_work_root(results_dir), ignore_errors=True)
 
     gate_totals = external_bench.orchestration_state()
+    cache_summary = _cache_health_summary(results)
     report = {
         "run_id": run_id,
         "suite": "deepswe",
@@ -912,7 +913,10 @@ async def _run(
             **_orchestration_task_lists(results),
         },
         "experience_extraction": _experience_extraction_summary(results),
-        "cache_health": _cache_health_summary(results),
+        "cache_health": cache_summary,
+        "cache_cliff_events": cache_summary["cliff_events"],
+        "cache_cliff_count": cache_summary["cliff_count"],
+        "cache_cliff_by_agent": cache_summary["cliff_count_by_agent"],
         "exploration": exploration.summary(results),
         "tool_batching": tool_batching.summary(results),
         "diagnostics": {
@@ -1292,10 +1296,14 @@ async def _run_task(
         # Standing metric: prompt-cache health of this task's session. Prefix
         # loss NOT caused by compression is the signal (see cache_health.py);
         # dilution from appended blocks is counted separately and is expected.
-        result["cache_health"] = cache_health.analyze(
-            results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db",
-            session_id,
+        db_path = results_dir / "sandbox" / "src" / "store" / "mes_memory" / "mes_memory.db"
+        cache_by_agent = cache_health.analyze_by_agent(
+            db_path, session_id, _collect_subagent_session_ids(session_id)
         )
+        # Keep the main-agent health under the historical key for compatibility,
+        # and expose the full per-agent breakdown (main + subagent_N) separately.
+        result["cache_health"] = cache_by_agent["main"]
+        result["cache_health_by_agent"] = cache_by_agent
         result["exploration"] = await exploration.analyze_task(session_id)
         result["tool_batching"] = tool_batching.analyze_task(session_id)
 
@@ -1782,6 +1790,20 @@ def _experience_extraction_summary(results: list[dict[str, Any]]) -> dict[str, A
     }
 
 
+def _collect_subagent_session_ids(session_id: str) -> list[str]:
+    """Descendant child session keys from the in-process subagent registry."""
+    try:
+        from agent.tools.subagent.registry.queries import list_descendant_runs
+        from agent.tools.subagent.registry.session_keys import denormalize_session_key
+
+        records = list_descendant_runs(denormalize_session_key(session_id))
+    except Exception:  # noqa: BLE001 — registry is in-process; cache health never fails
+        return []
+    return [
+        sid for record in records if (sid := str(getattr(record, "child_session_key", "") or ""))
+    ]
+
+
 def _cache_health_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
     """Run-wide cache health: non-compression prefix loss is the headline."""
     health = [result.get("cache_health") or {} for result in results]
@@ -1789,6 +1811,32 @@ def _cache_health_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
     compression = sum(int(item.get("compression_breaks") or 0) for item in health)
     injection = sum(int(item.get("injection_breaks") or 0) for item in health)
     unexplained = sum(int(item.get("unexplained_breaks") or 0) for item in health)
+
+    cliff_events: list[dict[str, Any]] = []
+    for result in results:
+        by_agent = result.get("cache_health_by_agent") or {}
+        if not by_agent:
+            main_health = result.get("cache_health") or {}
+            by_agent = {"main": main_health} if main_health.get("cliffs") else {}
+        for agent_label, item in by_agent.items():
+            for cliff in (item or {}).get("cliffs") or []:
+                cliff_events.append(
+                    {
+                        "task": result.get("id") or result.get("task_id"),
+                        "agent": agent_label,
+                        "turn": cliff.get("turn"),
+                        "rate_before": cliff.get("rate_before"),
+                        "rate_after": cliff.get("rate_after"),
+                        "rate_drop": cliff.get("rate_drop"),
+                        "cause": cliff.get("cause"),
+                        "input_before": cliff.get("input_before"),
+                        "input_after": cliff.get("input_after"),
+                    }
+                )
+    cliff_count_by_agent = {
+        "main": sum(1 for event in cliff_events if event["agent"] == "main"),
+        "subagent": sum(1 for event in cliff_events if event["agent"].startswith("subagent")),
+    }
     return {
         "tasks_with_breaks": [
             result["id"]
@@ -1801,11 +1849,16 @@ def _cache_health_summary(results: list[dict[str, Any]]) -> dict[str, Any]:
         "unexplained_breaks": unexplained,
         "non_compression_breaks": injection + unexplained,
         "dilution_drops": sum(int(item.get("dilution_drops") or 0) for item in health),
+        "cliff_events": cliff_events,
+        "cliff_count": len(cliff_events),
+        "tasks_with_cliffs": sorted({event["task"] for event in cliff_events if event["task"]}),
+        "cliff_count_by_agent": cliff_count_by_agent,
         "policy": (
             "prefix break = cache_read_tokens below 85% of the previous prompt; "
             "compression is the designed cause, so only injection/unexplained "
-            "breaks are regressions. Dilution = a large appended block lowered "
-            "the rate while the cached prefix stayed intact."
+            "breaks are regressions. A cliff is a non-compression prefix break "
+            "with a >10 percentage-point hit-rate drop. Dilution = a large appended "
+            "block lowered the rate while the cached prefix stayed intact."
         ),
     }
 

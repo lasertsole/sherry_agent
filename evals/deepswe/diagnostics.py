@@ -193,6 +193,10 @@ def _limits(
     limits: list[str] = []
     if not cache.get("available"):
         limits.append("cache: MesMemory usage rows unavailable")
+    else:
+        cliffs = int(cache.get("cliff_count") or 0)
+        if cliffs:
+            limits.append(f"cache: {cliffs} non-compression prefix-cache cliff(s) flagged")
     if not tools_available:
         limits.append("tools/turns: no tool-call ledger (SafeToolNode observer not installed)")
     if not experience["ptc"]["enabled"]:

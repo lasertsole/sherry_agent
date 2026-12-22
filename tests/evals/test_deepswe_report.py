@@ -194,3 +194,40 @@ def test_the_compliance_label_is_explicit_about_unjudged_runs():
     assert suite._compliance_label(True) == "ok"
     assert suite._compliance_label(False) == "VIOLATED"
     assert suite._compliance_label(None) == "n/a"
+
+
+def test_cache_health_summary_rolls_up_cliffs_by_agent():
+    cliff = {
+        "turn": 7,
+        "rate_before": 0.82,
+        "rate_after": 0.68,
+        "rate_drop": 0.14,
+        "cause": "injection",
+        "input_before": 45_000,
+        "input_after": 52_000,
+    }
+    results = [
+        {
+            "id": "task-1",
+            "cache_health": {"prefix_breaks": 1, "cliffs": [cliff]},
+            "cache_health_by_agent": {
+                "main": {"prefix_breaks": 1, "cliffs": [cliff]},
+                "subagent_0": {"prefix_breaks": 0, "cliffs": []},
+            },
+        },
+        {
+            "id": "task-2",
+            "cache_health": {"prefix_breaks": 1, "cliffs": [{**cliff, "turn": 3}]},
+        },
+    ]
+
+    summary = suite._cache_health_summary(results)
+
+    assert summary["cliff_count"] == 2
+    assert summary["tasks_with_cliffs"] == ["task-1", "task-2"]
+    assert summary["cliff_count_by_agent"] == {"main": 2, "subagent": 0}
+    assert summary["cliff_events"][0]["task"] == "task-1"
+    assert summary["cliff_events"][0]["agent"] == "main"
+    assert summary["cliff_events"][0]["rate_drop"] == 0.14
+    assert summary["cliff_events"][1]["task"] == "task-2"
+    assert summary["cliff_events"][1]["turn"] == 3

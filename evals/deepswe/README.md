@@ -151,7 +151,11 @@ The agent runs for real, so the harness states its rules and then verifies them:
   *prefix breaks* (`cache_read_tokens` below 85% of the previous prompt), then
   attributes each break to compression / an injection turn / unexplained.
   Compression is the designed cause, so only `non_compression_breaks` counts as
-  a regression; the console line and `eval_report.json` carry both.
+  a regression. A *cliff* is a non-compression prefix break whose hit-rate drop
+  exceeds 10 percentage points; health is analyzed separately for the main agent
+  and each descendant subagent (`cache_health_by_agent`), and the run-wide
+  `cache_cliff_events` / `cache_cliff_count` / `cache_cliff_by_agent` report
+  fields plus the console line carry the flagged cliffs.
 - Experience extraction is ON for every task by default
   (`--no-experience-extraction` opts out). `experience_extraction.outcome`
   records what happened: `produced`, `no_op`, `skipped_non_generalizable`,

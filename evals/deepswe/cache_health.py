@@ -34,6 +34,9 @@ _MIN_PREV_INPUT = 8_000
 _PREFIX_KEPT_MIN = 0.85
 #: A rate drop this large with an intact prefix is dilution worth reporting.
 _DILUTION_RATE_DELTA = 0.05
+#: A non-compression prefix break whose hit-rate drop exceeds this share is a
+#: cliff: the expensive, unexpected cache loss worth flagging.
+_CLIFF_RATE_DROP = 0.10
 #: Input falling below this share of the previous prompt means content was
 #: removed (compaction or tool-result/truncation pruning) — the designed
 #: compression cause even when no DB compaction marker was written.
@@ -219,6 +222,25 @@ def analyze(db_path: str | Path, session_id: str) -> dict[str, Any]:
         if prev["input"] >= _MIN_PREV_INPUT
     ]
     min_rate = min(warm) if warm else (series[0]["rate"] if series else 0.0)
+    # Cliffs are the subset of prefix breaks that are both expensive (>10 point
+    # hit-rate drop) and not the designed compression cause. Filter the full
+    # breaks list before truncation so a late cliff is never dropped.
+    cliffs = [
+        {
+            "prev_turn": item["prev_turn"],
+            "turn": item["turn"],
+            "rate_before": item["rate_before"],
+            "rate_after": item["rate_after"],
+            "rate_drop": round(item["rate_before"] - item["rate_after"], 4),
+            "prefix_kept": item["prefix_kept"],
+            "input_before": item["input_before"],
+            "input_after": item["input_after"],
+            "cause": item["cause"],
+        }
+        for item in breaks
+        if (item["rate_before"] - item["rate_after"]) > _CLIFF_RATE_DROP
+        and item["cause"] != "compression"
+    ]
     return {
         "available": True,
         "turns": len(series),
@@ -231,14 +253,33 @@ def analyze(db_path: str | Path, session_id: str) -> dict[str, Any]:
         "dilution_drops": dilution,
         "largest_break": largest,
         "breaks": breaks[:20],
+        "cliffs": cliffs,
+        "cliff_count": len(cliffs),
+        "largest_cliff": max(cliffs, key=lambda item: item["rate_drop"], default=None),
     }
+
+
+def analyze_by_agent(
+    db_path: str | Path,
+    main_session_id: str,
+    subagent_session_ids: list[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Run cache health analysis separately for the main agent and each subagent.
+
+    Returns ``{"main": <health>, "subagent_0": <health>, ...}``. Each entry uses
+    the same plain-dict shape as :func:`analyze` and is independently fail-open.
+    """
+    results: dict[str, dict[str, Any]] = {"main": analyze(db_path, main_session_id)}
+    for index, sid in enumerate(subagent_session_ids or []):
+        results[f"subagent_{index}"] = analyze(db_path, sid)
+    return results
 
 
 def summary_line(health: dict[str, Any]) -> str:
     """One-line log form for the suite's per-task line."""
     if not health.get("available"):
         return f"cache: unavailable ({health.get('reason', '')})"
-    return (
+    base = (
         f"cache: min_rate={health['min_rate']:.3f} "
         f"prefix_breaks={health['prefix_breaks']} "
         f"(compression={health['compression_breaks']} "
@@ -246,6 +287,16 @@ def summary_line(health: dict[str, Any]) -> str:
         f"unexplained={health['unexplained_breaks']}) "
         f"dilution={health['dilution_drops']}"
     )
+    cliffs = health.get("cliffs") or []
+    if cliffs:
+        lc = health.get("largest_cliff") or {}
+        base += (
+            f" CLIFFS={len(cliffs)}"
+            f" (largest: {lc.get('rate_before', 0):.0%}->{lc.get('rate_after', 0):.0%}"
+            f" drop={lc.get('rate_drop', 0):.0%} turn={lc.get('turn', '?')}"
+            f" cause={lc.get('cause', '?')})"
+        )
+    return base
 
 
-__all__ = ["analyze", "summary_line"]
+__all__ = ["analyze", "analyze_by_agent", "summary_line"]
