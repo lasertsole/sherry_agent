@@ -1,0 +1,1126 @@
+{
+  "run_id": "20261223_023332",
+  "suite": "deepswe",
+  "kind": "DeepSWE slice (1 tasks) — external benchmark",
+  "results_dir": "/home/user/sherry_agent/evals/results/deepswe/20261223_023332",
+  "benchmark": {
+    "dataset": "https://github.com/datacurve-ai/deep-swe.git",
+    "version": "DeepSWE v1.1",
+    "harness": "host agent + official task image (bind-mounted tree) + the task's separate verifier image (model.patch + held-out test.patch -> reward.json); NOT the official mini-swe-agent scaffold",
+    "verifier": "tests/Dockerfile + tests/test.sh + tests/grader.py",
+    "agent_network": "no-network",
+    "docker": "podman host:"
+  },
+  "model": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "base_url": "https://api.deepseek.com/v1",
+    "max_token": "1000000",
+    "auxiliary_model": "deepseek-flash",
+    "thinking_enabled": false
+  },
+  "agent_config": {
+    "skills": [
+      "bugfix-contract",
+      "code-wiki",
+      "image_to_text",
+      "speech_to_text",
+      "text_to_image",
+      "video_text_to_text"
+    ]
+  },
+  "persona": {
+    "mode": "neutral",
+    "template_lang": null,
+    "workspace_dir": "/home/user/sherry_agent/workspace",
+    "file_digests": {
+      "AGENTS.md": "5968d1e1baf215b7",
+      "SOUL.md": "9559ccdc638a4175",
+      "USER.md": "4fb9706b3d207d64",
+      "ROLE.md": "f62ef5c16cfbc3c4"
+    },
+    "assembled_prompt_chars": 16493,
+    "forbidden_markers_found": [
+      "Tachibana Sherry",
+      "sessions_spawn",
+      "subagent_id"
+    ],
+    "markers_expected": false,
+    "assembled_prompt_head": "# AGENTS.md\n\n## Operating Instructions\n- **Task assignment**: Tachibana Sherry automatically chooses the appropriate tool or skill based on the user's instructions. When multiple tools or skills can handle the same task, it prioritizes the option that is more efficient and consumes fewer resources.\n- **Task execution**: When executing tasks, Tachibana Sherry follows preset rules to minimize disruption to the system and ensure safe execution. For high-risk operations (such as executing sensitive commands), it warns the user in advance and requests confirmation.\n- **Clarify before acting**: When"
+  },
+  "isolation": {
+    "eval_workspace": "/home/user/sherry_agent/evals/results/deepswe/20261223_023332/sandbox/workspace",
+    "eval_workspace_has_sessions": false,
+    "live_workspace": "/home/user/sherry_agent/workspace",
+    "live_sessions_unchanged": false,
+    "sandbox_policy": "auto",
+    "note": "commands run UNSANDBOXED here: this host has no OS sandbox backend (PRoot), so the one-shot-container requirement is not met. Task repositories are throwaway directories, prompts are ours, and every bare run is recorded 'sandboxed: false' in the evidence ledger."
+  },
+  "gold_self_check": {
+    "bandit-structured-nosec-directives": "checked"
+  },
+  "orchestration": {
+    "enforced": true,
+    "gate": {
+      "todo": 12,
+      "plan_calls": 1,
+      "blocked": 1,
+      "reviewer_checklist_injected": 0,
+      "path_denials": 1,
+      "blocked_writes": 1
+    },
+    "reviewer_checklist_injections": 0,
+    "path_denials": 1,
+    "blocked_writes": 1,
+    "policy": "the prompt MANDATES planning through todo and execution through one taskflow flow; usage is counted from tool_start frames and reported per task (orchestration_compliant = both > 0). The gate counters are per SESSION: todo + taskflow(plan) must exist in the calling task before it may write, and `gate` here is the run-wide total",
+    "todolist_calls": 12,
+    "taskflow_calls": 4,
+    "compliant_tasks": [
+      "bandit-structured-nosec-directives"
+    ],
+    "violating_tasks": [],
+    "not_run_tasks": []
+  },
+  "experience_extraction": {
+    "enabled_tasks": [
+      "bandit-structured-nosec-directives"
+    ],
+    "attempted_tasks": [
+      "bandit-structured-nosec-directives"
+    ],
+    "forced_tasks": [
+      "bandit-structured-nosec-directives"
+    ],
+    "fired_tasks": [
+      "bandit-structured-nosec-directives"
+    ],
+    "produced_tasks": [],
+    "policy": "only the 12-task L1 set can opt in via --experience-extraction; the session-level skill_extraction_enabled override is written for those tasks only, and the eval harness forces the skill-review pass after the run so L2/full runs stay on the historical arm. `attempted` is the force call, `fired` the product's once-per-plan flag (a forced pass sets it before the call), and `produced` means the pass actually changed the auto-skill tree (a non-generalizable skip records a snapshot hash but writes nothing)"
+  },
+  "cache_health": {
+    "tasks_with_breaks": [],
+    "prefix_breaks": 0,
+    "compression_breaks": 0,
+    "injection_breaks": 0,
+    "unexplained_breaks": 0,
+    "non_compression_breaks": 0,
+    "dilution_drops": 4,
+    "cliff_events": [],
+    "cliff_count": 0,
+    "tasks_with_cliffs": [],
+    "cliff_count_by_agent": {
+      "main": 0,
+      "subagent": 0
+    },
+    "policy": "prefix break = cache_read_tokens below 85% of the previous prompt; compression is the designed cause, so only injection/unexplained breaks are regressions. A cliff is a non-compression prefix break with a >10 percentage-point hit-rate drop. Dilution = a large appended block lowered the rate while the cached prefix stayed intact."
+  },
+  "cache_cliff_events": [],
+  "cache_cliff_count": 0,
+  "cache_cliff_by_agent": {
+    "main": 0,
+    "subagent": 0
+  },
+  "exploration": {
+    "tasks": 1,
+    "available_tasks": 1,
+    "partial_tasks": 0,
+    "total_calls": 323,
+    "total_exploration_calls": 191,
+    "mean_exploration_rate": 0.5913,
+    "total_subagent_calls": 237,
+    "tasks_with_first_edit": 1,
+    "policy": "exploration = read-only investigation calls / all tool calls; shell calls are classified by command segments (edit > verification > exploration > other); main + every descendant run; source=partial means the SafeToolNode observer was unavailable and only the main trajectory could be read."
+  },
+  "tool_batching": {
+    "tasks": 1,
+    "available_tasks": 1,
+    "total_batches": 245,
+    "total_batched_tool_calls": 268,
+    "multi_tool_batches": 19,
+    "multi_tool_batch_rate": 0.0776,
+    "patch_file_calls": 20,
+    "patch_mode_calls": 15,
+    "multi_file_patch_calls": 0,
+    "multi_file_opportunity_batches": 0,
+    "parallel_calls": 244,
+    "max_concurrency": 6,
+    "policy": "batching = AIMessage.tool_calls array size at the model-response seam (TOOL_BATCH_OBSERVED wrap_model_call); parallel_execution = observed wall-clock overlap from tool call ts/duration_ms; multi_file_patch = patch_file calls whose patch document touches 2+ distinct files (patch_mode_calls separately counts any non-empty args.patch, including single-file patch mode). Main session + every descendant run."
+  },
+  "diagnostics": {
+    "tasks": 1,
+    "available_tasks": 1,
+    "total_tool_calls": 323,
+    "rg_segments": 27,
+    "grep_segments": 0,
+    "gate_failures": {
+      "taskflow_finish": 0,
+      "verify_phase1": 0
+    },
+    "tasks_with_limits": 1,
+    "reuse": {
+      "applicable_tasks": 0,
+      "verdicts": {
+        "skills": {},
+        "ptc": {},
+        "ldw": {}
+      }
+    }
+  },
+  "skill_eval": {
+    "enabled": false,
+    "protocol": "",
+    "skills_root": "/home/user/sherry_agent/evals/results/deepswe/20261223_023332/sandbox/skills",
+    "tasks": {},
+    "summary": {}
+  },
+  "code_intel_summary": {
+    "tasks_with_code_intel_calls": 0,
+    "total_code_intel_calls": 0,
+    "avg_calls_per_task": 0.0,
+    "degraded_rate": 0.0,
+    "by_tool": {}
+  },
+  "cost_summary": {
+    "cost_breakdown": {
+      "main_usd": 0.0,
+      "subagents_usd": 0.0,
+      "cache_hit_usd": 0.0,
+      "cache_miss_usd": 0.0,
+      "output_usd": 0.0
+    },
+    "all_attempts_cost": 0.0,
+    "cost_per_resolved_task": null,
+    "subagent_cache_hit": null,
+    "subagent_cache_by_role": {},
+    "model_calls": {
+      "main": 0,
+      "subagents": 0
+    },
+    "model_calls_basis": "iteration-budget iterations used per agent (model-call proxy)",
+    "subagent_todo_usage": {
+      "total_subagents": 0,
+      "subagents_using_todo": 0,
+      "todo_adoption_rate": 0,
+      "total_todo_calls": 0,
+      "avg_todo_calls_per_agent": 0
+    },
+    "tasks_with_cost": 0
+  },
+  "aggregate": {
+    "tasks_total": 1,
+    "attempted": 1,
+    "resolved": 0,
+    "not_run": [],
+    "invalid_runs": [],
+    "resolve_rate": 0.0,
+    "resolve_rate_basis": "valid runs only (provider failures excluded)",
+    "resolve_rate_all": 0.0,
+    "resolve_rate_all_basis": "every selected task, including the ones that never ran",
+    "duration_s": 1402.7
+  },
+  "tasks": [
+    {
+      "id": "bandit-structured-nosec-directives",
+      "repo": "https://github.com/PyCQA/bandit.git",
+      "base_commit": "b46fa3a2723635aa29cc012538df4867ac2ac006",
+      "language": "python",
+      "image": "public.ecr.aws/d3j8x8q7/swe-bench-202605:kh757d8ggvnfaszv8zcav3msy982ma7f-v1.1",
+      "session_id": "evals-deepswe-bandit-structured-nosec-directives-163fd8",
+      "resolved": false,
+      "reward": {
+        "reward": 0,
+        "f2p_total": 69,
+        "f2p_passed": 67,
+        "p2p_total": 282,
+        "p2p_passed": 280,
+        "f2p": 0.9710144927536232,
+        "p2p": 0.9929078014184397,
+        "partial": 0.9886039886039886
+      },
+      "failure_kind": "",
+      "invalid_run": false,
+      "duration_s": 1386.2,
+      "tool_calls": 86,
+      "tool_names": {
+        "terminal": 42,
+        "search_files": 1,
+        "todo": 12,
+        "taskflow": 4,
+        "read_file": 14,
+        "python_repl": 9,
+        "write_file": 2,
+        "patch_file": 2
+      },
+      "todolist_calls": 12,
+      "taskflow_calls": 4,
+      "orchestration_compliant": true,
+      "resumes": 1,
+      "timeout": false,
+      "error": "",
+      "patch_path": "/home/user/sherry_agent/evals/results/deepswe/20261223_023332/patch-bandit-structured-nosec-directives.patch",
+      "verifier_output_path": "/home/user/sherry_agent/evals/results/deepswe/20261223_023332/verifier/bandit-structured-nosec-directives/verifier-output.txt",
+      "changed_paths": [
+        "bandit/core/manager.py",
+        "bandit/core/node_visitor.py",
+        "bandit/core/nosec.py",
+        "bandit/core/tester.py"
+      ],
+      "reply": "I'll start by exploring the repository structure to understand how Bandit currently handles `# nosec`.All work is complete and verified. Here's the summary:\n\n## What was implemented\n\n**New module `bandit/core/nosec.py`** (660 lines):\n- **Selector parser** (`parse_selector`): handles omitted/empty → blanket, `all`, `none`, test IDs, test names, glob wildcards (`*`, `?`, `[...]`), whitespace/comma unions, `|` union, `&` intersection, `-` difference, `!` negation relative to the full enabled test set, and parentheses grouping. Unparseable expressions fall back to a plain union of whitespace/comma-separated tokens.\n- **Directive scanner** (`build_directive_map`): recognizes `# nosec-begin`, `# nosec-end`, `# nosec-next-line` case-insensitively in real comment tokens only. Implements non-retroactive begin (directive line excluded), region stack, indentation-based auto-end for indented begins, unmatched-end no-op, extra text after `nosec-end` ignored, next-statement skipping of blank/comment-only/grouping-token/semicolon/ellipsis lines, and statement-wide suppression across a statement's full physical span.\n\n**Integration** (`manager.py`, `tester.py`, `node_visitor.py`):\n- Directive map built per file when `ignore_nosec` is false; all directives ignored when `ignore_nosec` is true.\n- Inline `# nosec` regex updated so directive keywords aren't mistaken for blanket markers.\n- Suppressions combined per finding's enclosing statement: blanket dominates, otherwise specific sets union; blanket → `nosec` metric, non-empty specific → `skipped_tests`.\n- Blacklist test IDs (e.g. `B307`) exposed to selector resolution.\n\n## Verification\n\n- Existing suite: **178 unit + 95 functional tests pass**.\n- Acceptance checks all **PASS** (via `.sherry/verify_nosec.py`): case-insensitive keywords, operators/parentheses/negation, parse-failure fallback union, extra text after `nosec-end`, next-line skipping, `ignore-nosec` disabling all directives, combined suppressions with blanket dominance, me",
+      "tokens": {
+        "input": 8697536,
+        "output": 103194
+      },
+      "gold_self_check": "checked",
+      "experience_extraction": {
+        "enabled": true,
+        "attempted": true,
+        "forced": true,
+        "fired": true,
+        "produced": false,
+        "snapshot_hash": "964795d4d8559ed4",
+        "outcome": "skipped_non_generalizable",
+        "produced_paths": []
+      },
+      "acceptance_checklist": [
+        "Directive keywords are matched case-insensitively.",
+        "(negation relative to the full enabled test set) are supported, with parentheses for grouping.",
+        "If the expression cannot be parsed, fall back to treating all whitespace and comma-separated tokens as a plain union.",
+        "Extra text after nosec-end is ignored.",
+        "When locating the target statement, skip blank lines, comment-only lines, and lines containing only grouping tokens ((, ), [, ], {, }), semicolons, or ellipsis literals (...).",
+        "All directive types must be ignored when Bandit is run with ignore-nosec enabled.",
+        "All applicable suppressions for a finding must be combined."
+      ],
+      "no_progress_stop": false,
+      "continuations": 1,
+      "continuation_stop_reason": "plan_complete",
+      "orchestration_gate": {
+        "todo": 12,
+        "plan_calls": 1,
+        "blocked": 1,
+        "reviewer_checklist_injected": 0,
+        "path_denials": 1,
+        "blocked_writes": 1
+      },
+      "path_denials": 1,
+      "blocked_writes": 1,
+      "budget_s": 3600.0,
+      "deadline_hit": false,
+      "ai_calls": 81,
+      "cache_health": {
+        "available": true,
+        "turns": 80,
+        "min_rate": 0.8764,
+        "last_rate": 0.9986,
+        "prefix_breaks": 0,
+        "compression_breaks": 0,
+        "injection_breaks": 0,
+        "unexplained_breaks": 0,
+        "dilution_drops": 4,
+        "largest_break": null,
+        "breaks": [],
+        "cliffs": [],
+        "cliff_count": 0,
+        "largest_cliff": null
+      },
+      "cache_health_by_agent": {
+        "main": {
+          "available": true,
+          "turns": 80,
+          "min_rate": 0.8764,
+          "last_rate": 0.9986,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 4,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        },
+        "subagent_0": {
+          "available": true,
+          "turns": 0,
+          "min_rate": 0.0,
+          "last_rate": null,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 0,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        },
+        "subagent_1": {
+          "available": true,
+          "turns": 0,
+          "min_rate": 0.0,
+          "last_rate": null,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 0,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        },
+        "subagent_2": {
+          "available": true,
+          "turns": 0,
+          "min_rate": 0.0,
+          "last_rate": null,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 0,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        },
+        "subagent_3": {
+          "available": true,
+          "turns": 0,
+          "min_rate": 0.0,
+          "last_rate": null,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 0,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        },
+        "subagent_4": {
+          "available": true,
+          "turns": 0,
+          "min_rate": 0.0,
+          "last_rate": null,
+          "prefix_breaks": 0,
+          "compression_breaks": 0,
+          "injection_breaks": 0,
+          "unexplained_breaks": 0,
+          "dilution_drops": 0,
+          "largest_break": null,
+          "breaks": [],
+          "cliffs": [],
+          "cliff_count": 0,
+          "largest_cliff": null
+        }
+      },
+      "exploration": {
+        "available": true,
+        "source": "tool_node_ledger",
+        "partial": false,
+        "main": {
+          "calls": 86,
+          "exploration": 30,
+          "edit": 8,
+          "verification": 5,
+          "orchestration": 16,
+          "other": 27,
+          "exploration_rate": 0.3488,
+          "exploration_share": 0.4286,
+          "by_tool": {
+            "terminal": 41,
+            "read_file": 14,
+            "todo": 12,
+            "python_repl": 9,
+            "taskflow": 4,
+            "write_file": 3,
+            "patch_file": 2,
+            "search_files": 1
+          },
+          "terminal_breakdown": {
+            "exploration": 15,
+            "edit": 3,
+            "verification": 5,
+            "other": 18
+          },
+          "first_edit": {
+            "tool": "terminal",
+            "ts": 1797964540.5485904,
+            "call_index": 4,
+            "calls_before": 4,
+            "exploration_before": 2
+          }
+        },
+        "subagents": [
+          {
+            "calls": 28,
+            "exploration": 18,
+            "edit": 2,
+            "verification": 1,
+            "orchestration": 7,
+            "other": 0,
+            "exploration_rate": 0.6429,
+            "exploration_share": 0.8571,
+            "by_tool": {
+              "terminal": 11,
+              "read_file": 10,
+              "todo": 7
+            },
+            "terminal_breakdown": {
+              "exploration": 8,
+              "edit": 2,
+              "verification": 1
+            },
+            "first_edit": {
+              "tool": "terminal",
+              "ts": 1797964541.2388568,
+              "call_index": 2,
+              "calls_before": 2,
+              "exploration_before": 1
+            },
+            "session_id": "agent:main:subagent:4fce2d54-f36a-46dc-b1f4-f0458d5a9ec7",
+            "depth": 1,
+            "functional_role": "executor",
+            "task_name": ""
+          },
+          {
+            "calls": 35,
+            "exploration": 22,
+            "edit": 5,
+            "verification": 0,
+            "orchestration": 1,
+            "other": 7,
+            "exploration_rate": 0.6286,
+            "exploration_share": 0.6471,
+            "by_tool": {
+              "terminal": 16,
+              "read_file": 9,
+              "search_files": 4,
+              "write_file": 2,
+              "patch_file": 2,
+              "python_repl": 1,
+              "sessions_yield": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 9,
+              "other": 6,
+              "edit": 1
+            },
+            "first_edit": {
+              "tool": "write_file",
+              "ts": 1797964624.675054,
+              "call_index": 9,
+              "calls_before": 9,
+              "exploration_before": 8
+            },
+            "session_id": "agent:main:subagent:794337e9-f2ca-4da2-bf2a-cf12f716de1d",
+            "depth": 1,
+            "functional_role": "executor",
+            "task_name": ""
+          },
+          {
+            "calls": 20,
+            "exploration": 15,
+            "edit": 3,
+            "verification": 0,
+            "orchestration": 0,
+            "other": 2,
+            "exploration_rate": 0.75,
+            "exploration_share": 0.75,
+            "by_tool": {
+              "terminal": 11,
+              "read_file": 4,
+              "search_files": 2,
+              "patch_file": 2,
+              "memory": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 9,
+              "other": 1,
+              "edit": 1
+            },
+            "first_edit": {
+              "tool": "patch_file",
+              "ts": 1797964851.0023854,
+              "call_index": 8,
+              "calls_before": 8,
+              "exploration_before": 8
+            },
+            "session_id": "agent:main:subagent:6faebd67-e94b-45ce-b3fe-35a35cb313d2",
+            "depth": 1,
+            "functional_role": "executor",
+            "task_name": ""
+          },
+          {
+            "calls": 105,
+            "exploration": 71,
+            "edit": 22,
+            "verification": 5,
+            "orchestration": 4,
+            "other": 3,
+            "exploration_rate": 0.6762,
+            "exploration_share": 0.703,
+            "by_tool": {
+              "terminal": 41,
+              "read_file": 33,
+              "patch_file": 12,
+              "search_files": 8,
+              "write_file": 5,
+              "todo": 3,
+              "python_repl": 2,
+              "sessions_yield": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 30,
+              "other": 1,
+              "verification": 5,
+              "edit": 5
+            },
+            "first_edit": {
+              "tool": "patch_file",
+              "ts": 1797965135.287091,
+              "call_index": 66,
+              "calls_before": 66,
+              "exploration_before": 57
+            },
+            "session_id": "agent:main:subagent:c2e845dc-5aac-4274-900b-10dd2e1e269e",
+            "depth": 1,
+            "functional_role": "executor",
+            "task_name": ""
+          },
+          {
+            "calls": 49,
+            "exploration": 35,
+            "edit": 7,
+            "verification": 0,
+            "orchestration": 0,
+            "other": 7,
+            "exploration_rate": 0.7143,
+            "exploration_share": 0.7143,
+            "by_tool": {
+              "terminal": 29,
+              "read_file": 10,
+              "python_repl": 5,
+              "write_file": 2,
+              "patch_file": 2,
+              "search_files": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 24,
+              "other": 2,
+              "edit": 3
+            },
+            "first_edit": {
+              "tool": "terminal",
+              "ts": 1797965347.1799061,
+              "call_index": 26,
+              "calls_before": 26,
+              "exploration_before": 25
+            },
+            "session_id": "agent:main:subagent:47daa90a-1d8e-4c0a-9727-65f797bb3191",
+            "depth": 1,
+            "functional_role": "executor",
+            "task_name": ""
+          }
+        ],
+        "aggregate": {
+          "calls": 323,
+          "exploration": 191,
+          "edit": 47,
+          "verification": 11,
+          "orchestration": 28,
+          "other": 46,
+          "exploration_rate": 0.5913,
+          "exploration_share": 0.6475,
+          "by_tool": {
+            "terminal": 149,
+            "read_file": 80,
+            "todo": 22,
+            "patch_file": 20,
+            "python_repl": 17,
+            "search_files": 16,
+            "write_file": 12,
+            "taskflow": 4,
+            "sessions_yield": 2,
+            "memory": 1
+          },
+          "terminal_breakdown": {
+            "exploration": 95,
+            "edit": 15,
+            "verification": 11,
+            "other": 28
+          },
+          "first_edit": {
+            "tool": "terminal",
+            "ts": 1797964540.5485904,
+            "call_index": 6,
+            "calls_before": 6,
+            "exploration_before": 3
+          }
+        },
+        "subagent_calls": 237,
+        "unattributed_calls": 0
+      },
+      "tool_batching": {
+        "available": true,
+        "source": "tool_node_ledger",
+        "reason": "",
+        "main": {
+          "batches": 79,
+          "tool_calls": 86,
+          "by_size": {
+            "1": 76,
+            "2": 1,
+            "4": 2
+          },
+          "multi_tool_batches": 3,
+          "multi_tool_batch_rate": 0.038,
+          "mean_batch_size": 1.0886,
+          "max_batch_size": 4
+        },
+        "subagents": 5,
+        "batching": {
+          "batches": 245,
+          "tool_calls": 268,
+          "by_size": {
+            "1": 226,
+            "2": 17,
+            "4": 2
+          },
+          "multi_tool_batches": 19,
+          "multi_tool_batch_rate": 0.0776,
+          "mean_batch_size": 1.0939,
+          "max_batch_size": 4
+        },
+        "parallel_execution": {
+          "calls": 323,
+          "parallel_calls": 244,
+          "parallel_call_rate": 0.7554,
+          "max_concurrency": 6,
+          "parallel_clusters": 5,
+          "busy_time_ms": 1186922.24,
+          "makespan_ms": 1359763.28,
+          "concurrency_factor": 0.8729,
+          "overlap_saved_ms": 0.0,
+          "source": "tool_call_timestamps",
+          "main": {
+            "calls": 86,
+            "parallel_calls": 8,
+            "parallel_call_rate": 0.093,
+            "max_concurrency": 4,
+            "parallel_clusters": 2,
+            "busy_time_ms": 1063898.83,
+            "makespan_ms": 1359763.28,
+            "concurrency_factor": 0.7824,
+            "overlap_saved_ms": 0.0,
+            "source": "tool_call_timestamps"
+          },
+          "subagents": {
+            "calls": 237,
+            "parallel_calls": 42,
+            "parallel_call_rate": 0.1772,
+            "max_concurrency": 2,
+            "parallel_clusters": 21,
+            "busy_time_ms": 123023.41,
+            "makespan_ms": 920009.65,
+            "concurrency_factor": 0.1337,
+            "overlap_saved_ms": 0.0,
+            "source": "tool_call_timestamps"
+          }
+        },
+        "multi_file_patch": {
+          "patch_file_calls": 20,
+          "patch_mode_calls": 15,
+          "multi_file_patch_calls": 0,
+          "single_file_patch_calls": 20,
+          "str_replace_calls": 5,
+          "multi_file_patch_rate": 0.0,
+          "multi_file_patch_mode_rate": 0.0,
+          "multi_file_opportunity_batches": 0
+        }
+      },
+      "code_intel_usage": {
+        "task_id": "bandit-structured-nosec-directives",
+        "code_intel_available": false,
+        "tool_calls": {},
+        "total_code_intel_calls": 0,
+        "degraded_calls": 0,
+        "degraded_reasons": [],
+        "lsp_vs_grep_ratio": 0.0
+      },
+      "diagnostics": {
+        "available": true,
+        "turns": {
+          "main_model_calls": 81,
+          "subagent_model_calls": 231,
+          "total_model_calls": 312,
+          "continuations": 1,
+          "main_tool_calls": 86,
+          "subagent_tool_calls": 237
+        },
+        "tools": {
+          "main": {
+            "calls": 86,
+            "exploration": 30,
+            "edit": 8,
+            "verification": 5,
+            "orchestration": 16,
+            "other": 27,
+            "exploration_rate": 0.3488,
+            "exploration_share": 0.4286,
+            "by_tool": {
+              "terminal": 41,
+              "read_file": 14,
+              "todo": 12,
+              "python_repl": 9,
+              "taskflow": 4,
+              "write_file": 3,
+              "patch_file": 2,
+              "search_files": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 15,
+              "edit": 3,
+              "verification": 5,
+              "other": 18
+            },
+            "first_edit": {
+              "tool": "terminal",
+              "ts": 1797964540.5485904,
+              "call_index": 4,
+              "calls_before": 4,
+              "exploration_before": 2
+            }
+          },
+          "subagents": [
+            {
+              "calls": 28,
+              "exploration": 18,
+              "edit": 2,
+              "verification": 1,
+              "orchestration": 7,
+              "other": 0,
+              "exploration_rate": 0.6429,
+              "exploration_share": 0.8571,
+              "by_tool": {
+                "terminal": 11,
+                "read_file": 10,
+                "todo": 7
+              },
+              "terminal_breakdown": {
+                "exploration": 8,
+                "edit": 2,
+                "verification": 1
+              },
+              "first_edit": {
+                "tool": "terminal",
+                "ts": 1797964541.2388568,
+                "call_index": 2,
+                "calls_before": 2,
+                "exploration_before": 1
+              },
+              "session_id": "agent:main:subagent:4fce2d54-f36a-46dc-b1f4-f0458d5a9ec7",
+              "depth": 1,
+              "functional_role": "executor",
+              "task_name": ""
+            },
+            {
+              "calls": 35,
+              "exploration": 22,
+              "edit": 5,
+              "verification": 0,
+              "orchestration": 1,
+              "other": 7,
+              "exploration_rate": 0.6286,
+              "exploration_share": 0.6471,
+              "by_tool": {
+                "terminal": 16,
+                "read_file": 9,
+                "search_files": 4,
+                "write_file": 2,
+                "patch_file": 2,
+                "python_repl": 1,
+                "sessions_yield": 1
+              },
+              "terminal_breakdown": {
+                "exploration": 9,
+                "other": 6,
+                "edit": 1
+              },
+              "first_edit": {
+                "tool": "write_file",
+                "ts": 1797964624.675054,
+                "call_index": 9,
+                "calls_before": 9,
+                "exploration_before": 8
+              },
+              "session_id": "agent:main:subagent:794337e9-f2ca-4da2-bf2a-cf12f716de1d",
+              "depth": 1,
+              "functional_role": "executor",
+              "task_name": ""
+            },
+            {
+              "calls": 20,
+              "exploration": 15,
+              "edit": 3,
+              "verification": 0,
+              "orchestration": 0,
+              "other": 2,
+              "exploration_rate": 0.75,
+              "exploration_share": 0.75,
+              "by_tool": {
+                "terminal": 11,
+                "read_file": 4,
+                "search_files": 2,
+                "patch_file": 2,
+                "memory": 1
+              },
+              "terminal_breakdown": {
+                "exploration": 9,
+                "other": 1,
+                "edit": 1
+              },
+              "first_edit": {
+                "tool": "patch_file",
+                "ts": 1797964851.0023854,
+                "call_index": 8,
+                "calls_before": 8,
+                "exploration_before": 8
+              },
+              "session_id": "agent:main:subagent:6faebd67-e94b-45ce-b3fe-35a35cb313d2",
+              "depth": 1,
+              "functional_role": "executor",
+              "task_name": ""
+            },
+            {
+              "calls": 105,
+              "exploration": 71,
+              "edit": 22,
+              "verification": 5,
+              "orchestration": 4,
+              "other": 3,
+              "exploration_rate": 0.6762,
+              "exploration_share": 0.703,
+              "by_tool": {
+                "terminal": 41,
+                "read_file": 33,
+                "patch_file": 12,
+                "search_files": 8,
+                "write_file": 5,
+                "todo": 3,
+                "python_repl": 2,
+                "sessions_yield": 1
+              },
+              "terminal_breakdown": {
+                "exploration": 30,
+                "other": 1,
+                "verification": 5,
+                "edit": 5
+              },
+              "first_edit": {
+                "tool": "patch_file",
+                "ts": 1797965135.287091,
+                "call_index": 66,
+                "calls_before": 66,
+                "exploration_before": 57
+              },
+              "session_id": "agent:main:subagent:c2e845dc-5aac-4274-900b-10dd2e1e269e",
+              "depth": 1,
+              "functional_role": "executor",
+              "task_name": ""
+            },
+            {
+              "calls": 49,
+              "exploration": 35,
+              "edit": 7,
+              "verification": 0,
+              "orchestration": 0,
+              "other": 7,
+              "exploration_rate": 0.7143,
+              "exploration_share": 0.7143,
+              "by_tool": {
+                "terminal": 29,
+                "read_file": 10,
+                "python_repl": 5,
+                "write_file": 2,
+                "patch_file": 2,
+                "search_files": 1
+              },
+              "terminal_breakdown": {
+                "exploration": 24,
+                "other": 2,
+                "edit": 3
+              },
+              "first_edit": {
+                "tool": "terminal",
+                "ts": 1797965347.1799061,
+                "call_index": 26,
+                "calls_before": 26,
+                "exploration_before": 25
+              },
+              "session_id": "agent:main:subagent:47daa90a-1d8e-4c0a-9727-65f797bb3191",
+              "depth": 1,
+              "functional_role": "executor",
+              "task_name": ""
+            }
+          ],
+          "aggregate": {
+            "calls": 323,
+            "exploration": 191,
+            "edit": 47,
+            "verification": 11,
+            "orchestration": 28,
+            "other": 46,
+            "exploration_rate": 0.5913,
+            "exploration_share": 0.6475,
+            "by_tool": {
+              "terminal": 149,
+              "read_file": 80,
+              "todo": 22,
+              "patch_file": 20,
+              "python_repl": 17,
+              "search_files": 16,
+              "write_file": 12,
+              "taskflow": 4,
+              "sessions_yield": 2,
+              "memory": 1
+            },
+            "terminal_breakdown": {
+              "exploration": 95,
+              "edit": 15,
+              "verification": 11,
+              "other": 28
+            },
+            "first_edit": {
+              "tool": "terminal",
+              "ts": 1797964540.5485904,
+              "call_index": 6,
+              "calls_before": 6,
+              "exploration_before": 3
+            }
+          }
+        },
+        "search": {
+          "rg_segments": 27,
+          "grep_segments": 0,
+          "pipe_grep_segments": 0,
+          "search_files_calls": 16,
+          "grep_blocks": 3,
+          "rg_share": 1.0
+        },
+        "gates": {
+          "orchestration": {
+            "todo": 12,
+            "plan_calls": 1,
+            "blocked": 1,
+            "reviewer_checklist_injected": 0,
+            "path_denials": 1,
+            "blocked_writes": 1
+          },
+          "by_gate": {
+            "taskflow_finish": {
+              "attempts": 1,
+              "passed": 1,
+              "failed": 0,
+              "reasons": [
+                "finished"
+              ],
+              "details": [
+                {
+                  "gate": "taskflow_finish",
+                  "passed": true,
+                  "reason": "finished",
+                  "flow_id": "nosec-directives"
+                }
+              ]
+            },
+            "verify_phase1": {
+              "attempts": 1,
+              "passed": 1,
+              "failed": 0,
+              "reasons": [
+                "phase 1 clean"
+              ],
+              "details": [
+                {
+                  "gate": "verify_phase1",
+                  "passed": true,
+                  "reason": "phase 1 clean",
+                  "hard_failures": 0,
+                  "unverified": 0,
+                  "claims": 0,
+                  "evidence_rows": 0
+                }
+              ]
+            }
+          },
+          "completion_judge": {
+            "judged": 5,
+            "by_verdict": {
+              "done": 5
+            },
+            "reasons": [
+              "The subagent produced a complete JSON integration map matching the required schema (branch, nosec_flow, plugin_registry, metrics_api, test_commands), grounded in the inspected Bandit code, without modifying files.",
+              "first turn self-evident",
+              "first turn self-evident",
+              "first turn self-evident",
+              "first turn self-evident"
+            ]
+          }
+        },
+        "experience": {
+          "skills": {
+            "available": [],
+            "available_after": [],
+            "loaded": [],
+            "produced": [],
+            "outcome": "skipped_non_generalizable",
+            "produced_flag": false
+          },
+          "ptc": {
+            "enabled": false,
+            "events": 0,
+            "ok": 0,
+            "failed": 0,
+            "by_action": {},
+            "reasons": []
+          },
+          "ldw": {
+            "enabled": true,
+            "min_replays": 3,
+            "events": 0,
+            "ok": 0,
+            "failed": 0,
+            "by_action": {},
+            "reasons": []
+          }
+        },
+        "limits": [
+          "ptc: disabled (ptc_prefill_enabled=false unless --skill-eval pins it)",
+          "ldw: no workflow_replay attempt (reuse is model-triggered; journal/count are per-run)"
+        ],
+        "reuse": {
+          "applicable": false,
+          "reason": "no learned experience"
+        }
+      },
+      "patch_bytes": 39593,
+      "reward_detail": {
+        "reward": 0,
+        "f2p_total": 69,
+        "f2p_passed": 67,
+        "p2p_total": 282,
+        "p2p_passed": 280,
+        "f2p": 0.9710144927536232,
+        "p2p": 0.9929078014184397,
+        "partial": 0.9886039886039886
+      }
+    }
+  ]
+}
