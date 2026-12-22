@@ -150,7 +150,7 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     # model's window (the step judge's own result view is 8k).
     "aggregate_result_per_dep_max_chars": 4000,
     "aggregate_result_total_max_chars": 16000,
-    "chain_session_reuse_enabled": False,
+    "chain_session_reuse_enabled": True,
     "chain_max_steps": 4,
     "chain_max_tokens": 5_000_000,
 }
