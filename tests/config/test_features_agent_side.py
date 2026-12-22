@@ -140,7 +140,7 @@ SPOT_DEFAULTS = [
     (TOOL_GUARDRAILS, "result_repetition_block_after", 6),
     (ITERATION_BUDGET, "default_max_iterations", 120),
     (ITERATION_BUDGET, "main_agent_max_iterations", 210),
-    (ITERATION_BUDGET, "worker_max_iterations", 120),
+    (ITERATION_BUDGET, "explore_max_iterations", 120),
     (ITERATION_BUDGET, "executor_max_iterations", 150),
     (EXECUTION_ADVISOR, "enabled", True),
     (EXECUTION_ADVISOR, "plan_nudge_after", 5),

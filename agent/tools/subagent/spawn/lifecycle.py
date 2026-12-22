@@ -149,7 +149,7 @@ def _run_iteration_cap_for(run: SubagentRunRecord) -> int:
     key = (
         "executor_run_max_iterations"
         if run.functional_role == FunctionalRole.EXECUTOR
-        else "worker_run_max_iterations"
+        else "explore_run_max_iterations"
     )
     try:
         return max(0, int(SUBAGENT_INFRA.get(key, 0) or 0))

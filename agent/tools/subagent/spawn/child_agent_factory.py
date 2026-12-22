@@ -197,12 +197,12 @@ def _build_child_middlewares(
     (the same table that drives the main chain and both required sets); this
     function only resolves the role-dependent iteration budget and the
     depth-scaled summary budget into a :class:`ChildBuildContext`. The executor
-    is the write-capable worker and gets the larger iteration budget; every
-    other role keeps the standard worker budget.
+    is the write-capable role and gets the larger iteration budget; every
+    other role keeps the standard explore budget.
 
     ``session_id`` is the CHILD session key; the main session behind it is what
     carries the user's Preset Roles → Advanced sub-agent ceiling. The effective value is
-    a CAP (``min(role limit, ceiling)``), so the default 150 leaves a worker's
+    a CAP (``min(role limit, ceiling)``), so the default 150 leaves an explore's
     120 and an executor's 150 exactly as they are.
     """
     from agent.middlewares.specs import ChildBuildContext, build_child_middlewares
@@ -211,7 +211,7 @@ def _build_child_middlewares(
     iteration_limit = (
         ITERATION_BUDGET["executor_max_iterations"]
         if functional_role == FunctionalRole.EXECUTOR
-        else ITERATION_BUDGET["worker_max_iterations"]
+        else ITERATION_BUDGET["explore_max_iterations"]
     )
     if session_id:
         from runtime import StateKey, state_register_mem
@@ -682,7 +682,7 @@ async def _build_child_agent(
 
     Middleware stack (derived from ``agent.middlewares.specs.MIDDLEWARE_SPECS``, in
     order): ``StructuredOutputInjectMiddleware``, ``LLMRetryMiddleware``,
-    ``Summarization``, ``IterationBudget`` (executor 150 / other workers 120),
+    ``Summarization``, ``IterationBudget`` (executor 150 / explore 120),
     ``ChildTokenBudget``, ``ToolGuardrails``, ``ToolResourceLockMiddleware``,
     ``MediaBudgetProjectionMiddleware``, ``ContextEvictionMiddleware``,
     ``OutputRepetitionGuard``, ``MaxTokensBoostMiddleware``,

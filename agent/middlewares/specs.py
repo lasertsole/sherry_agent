@@ -272,7 +272,7 @@ def _build_child_iteration_budget(ctx: ChildBuildContext) -> IterationBudget:
     # ceiling into ``iteration_limit`` (min of the two), so the instance is
     # static here — a child agent is built per spawn, not shared across
     # sessions.
-    return IterationBudget(ctx.iteration_limit, floor=ITERATION_BUDGET["worker_max_iterations"])
+    return IterationBudget(ctx.iteration_limit, floor=ITERATION_BUDGET["explore_max_iterations"])
 
 
 def _build_main_thinking_control(ctx: MainBuildContext) -> ThinkingControlMiddleware:
@@ -369,7 +369,7 @@ TURN_SETUP_SPECS: tuple[MiddlewareSpec, ...] = (
         name="IterationBudget",
         cls=IterationBudget,
         main=ProfileBinding(5, _build_main_iteration_budget),
-        # The child takes the same class with the role-dependent worker/executor
+        # The child takes the same class with the role-dependent explore/executor
         # limit resolved by the factory.
         child=ProfileBinding(3, _build_child_iteration_budget),
         required_in=_BOTH,
