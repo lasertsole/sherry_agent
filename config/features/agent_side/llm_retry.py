@@ -28,7 +28,7 @@ class LlmRetryConfig(TypedDict):
     #: nested retry layer (LLMRetry retries, empty-completion re-calls, the
     #: MaxTokensBoost / overflow-recovery re-calls and the mid-stream stub
     #: recall). 0 disables the cap. It is deliberately above the main
-    #: IterationBudget (180 logical calls): a normal turn never reaches it, but
+    #: IterationBudget (210 logical calls): a normal turn never reaches it, but
     #: multiplicative retry budgets cannot amplify a single message without
     #: bound.
     max_physical_calls_per_turn: int
@@ -50,7 +50,7 @@ LLM_RETRY: LlmRetryConfig = {
     "empty_completion_retries": 1,
     "emit_retry_events": True,
     "max_fallback_switches": 1,
-    "max_physical_calls_per_turn": 200,
+    "max_physical_calls_per_turn": 230,
     "stale_giveup_scope": "turn",
     "stale_giveup_threshold": 5,
 }

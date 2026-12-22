@@ -181,7 +181,7 @@ const loading = ref(true);
 const saving = ref(false);
 const loadError = ref('');
 const state = ref<ExtractionState | null>(null);
-const draft = ref<Draft>({ skill: true, flow: true, main: 180, sub: 120 });
+const draft = ref<Draft>({ skill: true, flow: true, main: 210, sub: 150 });
 
 /** The effective flow value a session shows read-only (parent + global applied). */
 const effectiveFlow = computed<boolean>(() => state.value?.effective.flow_extraction_enabled === true);
@@ -189,8 +189,8 @@ const effectiveFlow = computed<boolean>(() => state.value?.effective.flow_extrac
 const bounds = computed<ExtractionBounds>(
   () =>
     state.value?.bounds ?? {
-      min_iterations_main: 180,
-      min_iterations_sub: 120,
+      min_iterations_main: 210,
+      min_iterations_sub: 150,
       max_iterations: 1000
     }
 );

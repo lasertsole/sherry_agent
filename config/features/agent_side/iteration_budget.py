@@ -18,11 +18,11 @@ class IterationBudgetConfig(TypedDict):
 
 
 ITERATION_BUDGET: IterationBudgetConfig = {
-    "default_max_iterations": 50,
-    "main_agent_max_iterations": 180,
-    "worker_max_iterations": 90,
+    "default_max_iterations": 120,
+    "main_agent_max_iterations": 210,
+    "worker_max_iterations": 120,
     # The executor is the write-capable worker: it needs more room than a plain
-    # researcher's 90-call ceiling, but stays below the main agent's 180 so a
+    # worker's 120-call ceiling, but stays below the main agent's 210 so a
     # runaway child cannot outlive its parent's turn.
-    "executor_max_iterations": 120,
+    "executor_max_iterations": 150,
 }

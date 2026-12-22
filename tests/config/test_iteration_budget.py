@@ -17,11 +17,11 @@ def test_every_budget_is_positive() -> None:
         assert value > 0
 
 
-def test_budgets_form_a_strict_authority_ladder() -> None:
-    """Default < worker < executor < main agent: children never outrank parents."""
+def test_budgets_form_an_authority_ladder() -> None:
+    """Default <= worker < executor < main agent: children never outrank parents."""
     assert (
         ITERATION_BUDGET["default_max_iterations"]
-        < ITERATION_BUDGET["worker_max_iterations"]
+        <= ITERATION_BUDGET["worker_max_iterations"]
         < ITERATION_BUDGET["executor_max_iterations"]
         < ITERATION_BUDGET["main_agent_max_iterations"]
     )

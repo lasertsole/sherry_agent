@@ -14,8 +14,8 @@ gate calls it, and every read is fail-open.
 |---|---|---|---|---|
 | `skill_extraction_enabled` | 经验学习 / Experience Learning | yes | override | `True` |
 | `flow_extraction_enabled` | 流程复用编译 / Flow Replay Compilation | yes | **read-only** | `True` |
-| `iteration_budget_main` | 主智能体迭代上限 | yes | override | 180 |
-| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 120 (a cap; floor 120) |
+| `iteration_budget_main` | 主智能体迭代上限 | yes | override | 210 |
+| `iteration_budget_sub` | 子智能体迭代上限 | yes | override | 150 (a cap; floor 150) |
 
 - **Global** lives in `sherry.jsonc`'s `extraction` group (`extraction.*` dotted
   keys registered in `config/sherry_settings.py`), is read LIVE on each call and
@@ -31,7 +31,7 @@ gate calls it, and every read is fail-open.
 - Resolution is session → global → default. `skill_extraction_enabled=False`
   forces flow off (parent-off forces child-off); `iteration_budget_sub` is
   clamped to `iteration_budget_main`. Each ceiling has a default-based floor
-  (180 main / 120 sub) and a 1000 ceiling; a lower hand-edited value is clamped
+  (210 main / 150 sub) and a 1000 ceiling; a lower hand-edited value is clamped
   on read and warned at startup.
 - Gates: `maybe_trigger_skill_review` checks `skill_extraction_enabled` BEFORE
   the completion detector (a disabled pass never marks the plan extracted);
@@ -46,8 +46,8 @@ gate calls it, and every read is fail-open.
   main session (`root_session_id` walks the recorded `REQUESTER_SESSION_KEY`
   chain — the child key's middle segment is the agent id, not the session id —
   and `_bind_child_run_context` runs before tool assembly so the root session's
-  full-access choice is present when tools are built); the 180/120 defaults
-  yield 90 for worker roles and 120 for the executor.
+  full-access choice is present when tools are built); the 150 sub ceiling
+  leaves worker roles at 120 and the executor at 150.
 - UI: `ExtractionSettingsPanel.vue` is the LAST tab of both the global persona
   panel (`PersonaPanel.vue`) and the session preset panel
   (`SessionPresetPanel.vue`); the session entry renders the flow row locked with

@@ -21,8 +21,8 @@ import {
 const GLOBAL = {
   skill_extraction_enabled: true,
   flow_extraction_enabled: true,
-  iteration_budget_main: 180,
-  iteration_budget_sub: 120
+  iteration_budget_main: 210,
+  iteration_budget_sub: 150
 };
 
 describe('extraction bridge', () => {

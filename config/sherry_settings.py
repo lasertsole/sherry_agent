@@ -127,12 +127,12 @@ SHERRY_SETTING_DEFAULTS: dict[str, Any] = {
     # and the two iteration ceilings, while flow replay compilation is
     # global-only (a session cannot override it). Defaults keep every
     # extraction path ON, exactly like the pre-switch behaviour:
-    # 180 = the main agent's model-call ceiling, 90 = the executor's (a child
-    # role's own lower limit still wins, so this is a cap for children).
+    # 210 = the main agent's model-call ceiling, 150 = the subagent ceiling
+    # (a child role's own lower limit still wins, so this is a cap for children).
     "extraction.skill_extraction_enabled": True,
     "extraction.flow_extraction_enabled": True,
-    "extraction.iteration_budget_main": 180,
-    "extraction.iteration_budget_sub": 120,
+    "extraction.iteration_budget_main": 210,
+    "extraction.iteration_budget_sub": 150,
     # LangSmith tracing moved to the .network file (LANGSMITH_* keys) — it is a
     # network service, and that file is gitignored while this one is tracked.
     "curator.enabled": True,

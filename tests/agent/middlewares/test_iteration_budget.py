@@ -53,7 +53,7 @@ class TestIterationBudget:
 
     def test_init_default_max(self):
         ib = self._make_middleware()
-        assert ib.max_iterations == 50
+        assert ib.max_iterations == 120
 
     def test_init_custom_max(self):
         ib = self._make_middleware(max_iterations=10)

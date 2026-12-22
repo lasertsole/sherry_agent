@@ -130,7 +130,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── LLMRetryMiddleware()     — 분류 기반 전송/공급자 재시도 (fallback chain 없음)
   │           ├── Summarization(model=<보조 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 120 / 기타 90) — 최대 반복 횟수
+  │           ├── IterationBudget(executor 150 / 기타 120) — 최대 반복 횟수
   │           ├── ChildTokenBudget()       — 사용량을 부모 예산에 귀속
   │           ├── ToolGuardrails()         — 도구 안전 가드레일
   │           ├── ToolResourceLockMiddleware() — 세션별 도구 리소스 락

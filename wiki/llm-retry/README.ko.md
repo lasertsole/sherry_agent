@@ -42,7 +42,7 @@ fallback 후보는 새 모델 요청을 시작하므로 재시도 예산이 0에
 
 ## 턴당 물리 호출 상한
 
-위 예산은 모두 **모델 호출 단위**이며, 같은 사용자 메시지에 대해 여러 계층이 이 미들웨어에 다시 들어옵니다(MaxTokensBoost, 오버플로 복구 루프, 스트림 중단 스텁 재호출). `max_physical_calls_per_turn`(기본 `200`, `0`이면 비활성)은 세션 state register에서 모든 물리 요청을 세고 모든 계층이 공유하며, 한도를 다 쓰면 `CallBudgetExceededError`를 던져 중첩 예산이 곱해지는 것을 막습니다. `before_agent`가 카운터를 초기화합니다. 상한은 메인 `IterationBudget`(180 논리 호출)보다 위에 있어 일반적인 긴 턴은 영향받지 않고 재시도 증폭만 제한됩니다.
+위 예산은 모두 **모델 호출 단위**이며, 같은 사용자 메시지에 대해 여러 계층이 이 미들웨어에 다시 들어옵니다(MaxTokensBoost, 오버플로 복구 루프, 스트림 중단 스텁 재호출). `max_physical_calls_per_turn`(기본 `230`, `0`이면 비활성)은 세션 state register에서 모든 물리 요청을 세고 모든 계층이 공유하며, 한도를 다 쓰면 `CallBudgetExceededError`를 던져 중첩 예산이 곱해지는 것을 막습니다. `before_agent`가 카운터를 초기화합니다. 상한은 메인 `IterationBudget`(210 논리 호출)보다 위에 있어 일반적인 긴 턴은 영향받지 않고 재시도 증폭만 제한됩니다.
 
 ## 타임아웃 차단 범위
 

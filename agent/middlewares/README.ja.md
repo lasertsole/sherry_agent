@@ -157,7 +157,7 @@ middleware = [
             ("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO)),
         ],
     ),
-    IterationBudget(executor ? 120 : 90),
+    IterationBudget(executor ? 150 : 120),
     ChildTokenBudget(),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
@@ -180,7 +180,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 メインエージェントとの違い：
 
 - 要約トリガーはトークンのみではなく、メッセージ数（40）**または**トークン数（コンテキストウィンドウの 80 %）。
-- ロール別に絞った反復予算：executor 120、その他の worker 90（メインは 180）。
+- ロール別に絞った反復予算：executor 150、その他の worker 120（メインは 210）。
 - `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`WorkspaceNoticeMiddleware`、`PlanContinuationEnforcer` はなし。
 - `LLMRetryMiddleware` は子チェーンでも動作します（フォールバックチェーンなし）：分類可能な通信・プロバイダ例外は、子 run 全体を中断して結果を失う代わりにリトライされます。
 - `StructuredOutputInjectMiddleware` は子チェーンのみ（位置 0、最外層 wrap）：子の各モデル呼び出しで、マージ済みステップ schema ＋ handoff/result `response_format` を維持します（参照セクションを参照）。
@@ -294,7 +294,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 **モジュール：** `agent/middlewares/iteration_budget/core.py` · **クラス：** `IterationBudget(AgentMiddleware)`
 **フック：** `before_agent` / `abefore_agent`、`wrap_model_call` / `awrap_model_call`
 
-1 ターン内の**モデル呼び出し回数**に対するハード上限。ツール呼び出しのペアは合計 1 回だけ消費します（呼び出しを行う `AIMessage` を生成したモデル呼び出し）。その `ToolMessage` 結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。コンストラクタ：`__init__(max_iterations: int = 50, *, floor: int = 1)`。メインエージェントは `IterationBudget(180, floor=180)`、executor サブエージェントは `IterationBudget(120, floor=90)`、その他のワーカーエージェントは `IterationBudget(90, floor=90)` を登録します。
+1 ターン内の**モデル呼び出し回数**に対するハード上限。ツール呼び出しのペアは合計 1 回だけ消費します（呼び出しを行う `AIMessage` を生成したモデル呼び出し）。その `ToolMessage` 結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。コンストラクタ：`__init__(max_iterations: int = 120, *, floor: int = 1)`。メインエージェントは `IterationBudget(210, floor=210)`、executor サブエージェントは `IterationBudget(150, floor=120)`、その他のワーカーエージェントは `IterationBudget(120, floor=120)` を登録します。
 
 - `before_agent` は `state_register_mem` のカウンターをリセット：`iteration_budget = max_iterations`、`iteration_budget_used = 0`。
 - **Run 単位上限（`RUN_ITER_CAP` / `RUN_ITER_USED`）**：TaskFlow ステップの子（`run.flow_id`）は goal-loop のターンをまたいで累積モデル呼び出し上限を持ちます（`SUBAGENT_INFRA["executor_run_max_iterations"]`=220 / `["worker_run_max_iterations"]`=150）。通常の spawn とメインは 0（無制限）。`before_agent` は run カウンターを決してリセットせず、TaskFlow の子は mem + DB に二重書き込みし、再起動後は DB から復元します。上限を超える次の試行は終端 `AIMessage` を返して `cap+1` を記録するため、`used == cap`（最後の許可呼び出しはまだ判定可能）と `used > cap`（拒否された試行 -> goal loop が `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")` で終了）を区別できます。
@@ -638,7 +638,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 ▶️ 詳細：[wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
-> 予算ミドルウェアのクラス既定値 `max_iterations` は 50 です。_登録されている_ 値は 180（メイン）、120（executor）、90（ワーカー）。本ドキュメントの旧版は予算 10 と主張していました — 誤りです。
+> 予算ミドルウェアのクラス既定値 `max_iterations` は 120 です。_登録されている_ 値は 210（メイン）、150（executor）、120（ワーカー）。本ドキュメントの旧版は予算 10 と主張していました — 誤りです。
 
 ### MaxTokensBoostMiddleware
 
@@ -863,7 +863,7 @@ glm-5.3-flash はエラーコード 1210「该模型始终思考，不支持关�
 
 | モジュール                | ノブ                                                                                                                                                                                                                     |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `iteration_budget.py`     | `main_agent_max_iterations=180`、`executor_max_iterations=120`、`worker_max_iterations=90`、`default_max_iterations=50`                                                                                                  |
+| `iteration_budget.py`     | `main_agent_max_iterations=210`、`executor_max_iterations=150`、`worker_max_iterations=120`、`default_max_iterations=120`                                                                                                  |
 | `media_pipeline.py`       | `main_llm_native_multimodal="auto"`（`"true"` / `"false"` / `"auto"`。それ以外はフェイルセーフのスキルパス）、`main_llm_silent_degradation_detection=True`、`max_media_bytes=20 MiB`、`multimodal_temp_retention_days=7` |
 | `summarization.py`        | `compression_trigger_ratio=0.80` に加え、`Summarization` と `summarization/background_reviews.py` が読む保持/試行/クールダウン/しきい値の各定数                                                                                      |
 | `tool_result_eviction.py` | `enabled=True`、`evict_threshold_chars=20 000`、プレビュー先頭/末尾 5 行、`human_evict_enabled=True`、`human_evict_threshold_chars=200 000`                                                                              |
@@ -902,7 +902,7 @@ agent = create_agent(
     middleware=[
         system_prompt_injection,  # @dynamic_prompt：システムプロンプト注入
         MultimodalProcessor(),  # マルチモーダル入力の正規化
-        IterationBudget(180),  # ターン単位の呼び出し予算
+        IterationBudget(210),  # ターン単位の呼び出し予算
         ToolGuardrails(),  # 失敗病理の検知
         ToolCallNormalize(),  # tool_use/tool_result の修復
         PathGuard(),  # パス引数のスクリーニング
@@ -922,7 +922,7 @@ agent = create_agent(
 
 | ミドルウェア               | パラメータ                        | 既定値                                                                                              | 登録値                                                |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| `IterationBudget`          | `max_iterations`, `floor`          | `50`, `1`                                                                                      | `180`（メイン, floor `180`）/ `120`（executor, floor `90`）/ `90`（ワーカー, floor `90`） |
+| `IterationBudget`          | `max_iterations`, `floor`          | `120`, `1`                                                                                     | `210`（メイン, floor `210`）/ `150`（executor, floor `120`）/ `120`（ワーカー, floor `120`） |
 | `Summarization`            | `need_update_system_prompt`       | `False`                                                                                             | `True`（メイン）                                      |
 | `Summarization`            | `model`                           | 必須                                                                                                | `auxiliary_llm`                                       |
 | `Summarization`            | `main_llm_context_window`         | 必須                                                                                                | `main_llm_max_tokens`                                 |

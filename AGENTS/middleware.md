@@ -204,7 +204,7 @@ budget. `config/features/agent_side/llm_retry.py::LLM_RETRY` defaults:
 `max_retries=10` (11 total attempts), `base_delay=2.0`, `backoff_factor=2.0`,
 `max_delay=60.0`, `jitter_mode="full"` (0.5–1.0×), `respect_retry_after=True`,
 `retry_after_cap_s=300`, `empty_completion_retries=1`, `emit_retry_events=True`,
-`max_fallback_switches=1`, `max_physical_calls_per_turn=200`,
+`max_fallback_switches=1`, `max_physical_calls_per_turn=230`,
 `stale_giveup_scope="turn"`, `stale_giveup_threshold=5`. `pub/func/retry_policy.py` owns the delay math and
 `Retry-After` parsing (`retry-after-ms`, seconds, HTTP-date; read off the SDK
 exception's `headers`/`response.headers` and carried by
@@ -228,10 +228,10 @@ wedged forever. `max_fallback_switches` caps model switches per turn (0 disables
 fallback, including a sticky candidate); the session-level sticky
 `llm_fallback_index` is unchanged. The per-call budgets still MULTIPLY across
 nested layers (boost / overflow recovery / stub recall each re-enter this
-middleware), so `max_physical_calls_per_turn` (default 200, `0` disables) counts
+middleware), so `max_physical_calls_per_turn` (default 230, `0` disables) counts
 EVERY physical request in the session state register and raises
 `CallBudgetExceededError` once the cap is spent. It sits above the main
-IterationBudget (180 logical calls), so an ordinary long turn is unaffected.
+IterationBudget (210 logical calls), so an ordinary long turn is unaffected.
 
 The loop re-calls on classified retryable failures, emits one
 `model_retry` event per scheduled/succeeded/exhausted transition, and keeps the

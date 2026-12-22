@@ -157,7 +157,7 @@ middleware = [
             ("tokens", int(main_llm_max_tokens * COMPRESSION_TRIGGER_RATIO)),
         ],
     ),
-    IterationBudget(executor ? 120 : 90),
+    IterationBudget(executor ? 150 : 120),
     ChildTokenBudget(),
     ToolGuardrails(),
     ToolResourceLockMiddleware(),
@@ -180,7 +180,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 메인 에이전트와의 차이:
 
 - 요약 트리거가 토큰 전용이 아니라 메시지 수(40) **또는** 토큰 수(컨텍스트 윈도우의 80%).
-- 역할별로 좁힌 반복 예산: executor 120, 그 외 worker 90 (메인 180).
+- 역할별로 좁힌 반복 예산: executor 150, 그 외 worker 120 (메인 210).
 - `system_prompt_injection`(`@dynamic_prompt`), `MultimodalProcessor`, `HumanInTheLoop`, `PathGuard`, `TaskIntentMiddleware`, `WorkspaceNoticeMiddleware`, `PlanContinuationEnforcer` 없음.
 - `LLMRetryMiddleware`는 자식 체인에도 실행됩니다(폴백 체인 없음). 분류 가능한 전송/공급자 예외는 자식 run 전체를 중단하고 결과를 잃는 대신 재시도됩니다.
 - `StructuredOutputInjectMiddleware`는 자식 체인 전용(위치 0, 최외곽 wrap)입니다: 자식의 매 모델 호출에서 병합된 스텝 schema + handoff/result `response_format`을 유지합니다(해당 레퍼런스 절 참조).
@@ -294,7 +294,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 **모듈:** `agent/middlewares/iteration_budget/core.py` · **클래스:** `IterationBudget(AgentMiddleware)`
 **후크:** `before_agent` / `abefore_agent`, `wrap_model_call` / `awrap_model_call`
 
-한 턴 안의 **모델 호출 횟수**에 대한 하드 상한. 도구 호출 쌍은 총 1회만 소모합니다(호출을 담은 `AIMessage`를 만든 모델 호출). 그 `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않으며, 뒤따르는 모델 호출만 소모합니다. 생성자: `__init__(max_iterations: int = 50, *, floor: int = 1)`. 메인 에이전트는 `IterationBudget(180, floor=180)`, executor 서브에이전트는 `IterationBudget(120, floor=90)`, 그 외 워커 에이전트는 `IterationBudget(90, floor=90)`을 등록합니다.
+한 턴 안의 **모델 호출 횟수**에 대한 하드 상한. 도구 호출 쌍은 총 1회만 소모합니다(호출을 담은 `AIMessage`를 만든 모델 호출). 그 `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않으며, 뒤따르는 모델 호출만 소모합니다. 생성자: `__init__(max_iterations: int = 120, *, floor: int = 1)`. 메인 에이전트는 `IterationBudget(210, floor=210)`, executor 서브에이전트는 `IterationBudget(150, floor=120)`, 그 외 워커 에이전트는 `IterationBudget(120, floor=120)`을 등록합니다.
 
 - `before_agent`는 `state_register_mem`의 카운터를 리셋: `iteration_budget = max_iterations`, `iteration_budget_used = 0`.
 - **Run 수준 상한(`RUN_ITER_CAP` / `RUN_ITER_USED`)**: TaskFlow 스텝 자식(`run.flow_id`)은 goal-loop 턴을 넘어 누적 모델 호출 상한을 받습니다(`SUBAGENT_INFRA["executor_run_max_iterations"]`=220 / `["worker_run_max_iterations"]`=150). 일반 spawn과 메인은 0(무제한)입니다. `before_agent`는 run 카운터를 절대 초기화하지 않으며, TaskFlow 자식은 mem + DB에 이중 기록하고 재시작 후 DB에서 복원합니다. 상한을 넘는 다음 호출 시도는 종단 `AIMessage`를 반환하고 `cap+1`을 기록하므로 `used == cap`(마지막 허용 호출은 아직 판정 가능)과 `used > cap`(차단된 시도 -> goal loop가 `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")`로 종료)을 구분합니다.
@@ -638,7 +638,7 @@ Use read_file(file_path='<path>', offset=0, limit=100) to read the full content 
 
 ▶️ 전체 문서: [wiki/summarization/README.md](../../wiki/summarization/README.md) · [中文](../../wiki/summarization/README.zh.md) · [한국어](../../wiki/summarization/README.ko.md) · [日本語](../../wiki/summarization/README.ja.md)
 
-> 예산 미들웨어의 클래스 기본값 `max_iterations`는 50입니다. _실제 등록된_ 값은 180(메인), 120(executor), 90(워커). 이 문서의 이전 버전은 예산 10이라고 주장했습니다 — 잘못된 정보였습니다.
+> 예산 미들웨어의 클래스 기본값 `max_iterations`는 120입니다. _실제 등록된_ 값은 210(메인), 150(executor), 120(워커). 이 문서의 이전 버전은 예산 10이라고 주장했습니다 — 잘못된 정보였습니다.
 
 ### MaxTokensBoostMiddleware
 
@@ -858,7 +858,7 @@ glm-5.3-flash는 오류 코드 1210「该模型始终思考，不支持关闭思
 
 | 모듈                      | 노브                                                                                                                                                                                                              |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iteration_budget.py`     | `main_agent_max_iterations=180`, `executor_max_iterations=120`, `worker_max_iterations=90`, `default_max_iterations=50`                                                                                           |
+| `iteration_budget.py`     | `main_agent_max_iterations=210`, `executor_max_iterations=150`, `worker_max_iterations=120`, `default_max_iterations=120`                                                                                           |
 | `media_pipeline.py`       | `main_llm_native_multimodal="auto"`(`"true"` / `"false"` / `"auto"`, 그 외 값은 페일세이프 스킬 경로), `main_llm_silent_degradation_detection=True`, `max_media_bytes=20 MiB`, `multimodal_temp_retention_days=7` |
 | `summarization.py`        | `compression_trigger_ratio=0.80` 및 `Summarization`과 `summarization/background_reviews.py`가 읽는 보존/시도/쿨다운/임계값 상수                                                                                               |
 | `tool_result_eviction.py` | `enabled=True`, `evict_threshold_chars=20 000`, 미리보기 머리/꼬리 5줄, `human_evict_enabled=True`, `human_evict_threshold_chars=200 000`                                                                         |
@@ -897,7 +897,7 @@ agent = create_agent(
     middleware=[
         system_prompt_injection,  # @dynamic_prompt: 시스템 프롬프트 주입
         MultimodalProcessor(),  # 멀티모달 입력 정규화
-        IterationBudget(180),  # 턴 단위 호출 예산
+        IterationBudget(210),  # 턴 단위 호출 예산
         ToolGuardrails(),  # 실패 병리 감지
         ToolCallNormalize(),  # tool_use/tool_result 복구
         PathGuard(),  # 경로 인자 스크리닝
@@ -917,7 +917,7 @@ agent = create_agent(
 
 | 미들웨어                   | 파라미터                          | 기본값                                                                                        | 등록값                                            |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `IterationBudget`          | `max_iterations`, `floor`          | `50`, `1`                                                                                    | `180`(메인, floor `180`) / `120`(executor, floor `90`) / `90`(워커, floor `90`) |
+| `IterationBudget`          | `max_iterations`, `floor`          | `120`, `1`                                                                                   | `210`(메인, floor `210`) / `150`(executor, floor `120`) / `120`(워커, floor `120`) |
 | `Summarization`            | `need_update_system_prompt`       | `False`                                                                                       | `True`(메인)                                      |
 | `Summarization`            | `model`                           | 필수                                                                                          | `auxiliary_llm`                                   |
 | `Summarization`            | `main_llm_context_window`         | 필수                                                                                          | `main_llm_max_tokens`                             |

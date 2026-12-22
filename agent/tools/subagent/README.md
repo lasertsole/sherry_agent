@@ -138,7 +138,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── LLMRetryMiddleware()     — classified transport/provider retry (no fallback chain)
   │           ├── Summarization(model=<aux LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 120 / others 90) — max iteration count
+  │           ├── IterationBudget(executor 150 / others 120) — max iteration count
   │           ├── ChildTokenBudget()       — attributes usage to the parent budget
   │           ├── ToolGuardrails()         — tool safety guardrails
   │           ├── ToolResourceLockMiddleware() — per-session tool resource locks

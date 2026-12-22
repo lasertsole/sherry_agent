@@ -215,8 +215,8 @@ class TestActualChainCompliance:
     @pytest.mark.parametrize(
         ("role", "expected"),
         [
-            (FunctionalRole.EXECUTOR, 120),
-            (FunctionalRole.EXPLORE, 90),
+            (FunctionalRole.EXECUTOR, 150),
+            (FunctionalRole.EXPLORE, 120),
         ],
     )
     def test_only_the_executor_gets_the_larger_iteration_budget(self, role, expected):
@@ -232,7 +232,7 @@ class TestActualChainCompliance:
 
         def _effective(session_id: str) -> dict:
             seen.append(session_id)
-            return {"iteration_budget_sub": 100}
+            return {"iteration_budget_sub": 130}
 
         monkeypatch.setattr("runtime.session.extraction.effective_extraction_config", _effective)
         middleware = _real_subagent_chain(
@@ -240,18 +240,18 @@ class TestActualChainCompliance:
         )
 
         budget = next(mw for mw in middleware if isinstance(mw, IterationBudget))
-        assert budget.max_iterations == 100
+        assert budget.max_iterations == 130
         # The child key was resolved to the main session, which owns the setting.
         assert seen == ["main-1"]
 
     @pytest.mark.parametrize(
         ("role", "expected"),
-        [(FunctionalRole.EXECUTOR, 120), (FunctionalRole.EXPLORE, 90)],
+        [(FunctionalRole.EXECUTOR, 150), (FunctionalRole.EXPLORE, 120)],
     )
     def test_the_default_ceiling_keeps_each_role_limit(self, monkeypatch, role, expected):
         monkeypatch.setattr(
             "runtime.session.extraction.effective_extraction_config",
-            lambda _sid: {"iteration_budget_sub": 120},
+            lambda _sid: {"iteration_budget_sub": 150},
         )
         middleware = _real_subagent_chain(role, session_id="agent:main:subagent:x")
 
@@ -268,7 +268,7 @@ class TestActualChainCompliance:
         )
 
         budget = next(mw for mw in middleware if isinstance(mw, IterationBudget))
-        assert budget.max_iterations == 120
+        assert budget.max_iterations == 150
 
     def test_compression_llm_is_injected_into_summarization(self):
         """The compression family feeds the summarizer's own model (C1)."""

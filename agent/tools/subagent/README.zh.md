@@ -127,7 +127,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── LLMRetryMiddleware()     — 分类式传输/提供方重试（无 fallback chain）
   │           ├── Summarization(model=<辅助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(执行者 120 / 其他 90) — 最大迭代次数
+  │           ├── IterationBudget(执行者 150 / 其他 120) — 最大迭代次数
   │           ├── ChildTokenBudget()       — 把用量归因到父预算
   │           ├── ToolGuardrails()         — 工具安全护栏
   │           ├── ToolResourceLockMiddleware() — 每会话工具资源锁

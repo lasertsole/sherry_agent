@@ -172,7 +172,7 @@ Differences vs the main agent:
 
 
 - Summarization triggers on message count (40) **or** tokens (80 % of the context window) instead of only tokens.
-- A role-dependent iteration budget: executor 120, other workers 90 (main is 180).
+- A role-dependent iteration budget: executor 150, other workers 120 (main is 210).
 - No `system_prompt_injection` (`@dynamic_prompt`), no `MultimodalProcessor`, no `HumanInTheLoop`, no `PathGuard`, no `TaskIntentMiddleware`, no `PlanContinuationEnforcer`, no `WorkspaceNoticeMiddleware`.
 - `LLMRetryMiddleware` runs in the child chain too (no fallback chain): classified transport/provider exceptions retry instead of aborting the whole child run and losing its result.
 - `StructuredOutputInjectMiddleware` runs first (outermost) in the child chain only: it keeps the merged step-schema + handoff/result `response_format` on every child model call (see its reference section).
@@ -286,7 +286,7 @@ Keeps history media newest-first within `history_media_budget_bytes` (75 MiB) in
 **Module:** `agent/middlewares/iteration_budget/core.py` · **Class:** `IterationBudget(AgentMiddleware)`
 **Hooks:** `before_agent` / `abefore_agent`, `wrap_model_call` / `awrap_model_call`
 
-Hard cap on **model calls** within one turn. A tool-call pair costs exactly ONE unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Constructor: `__init__(max_iterations: int = 50, *, floor: int = 1)`; the main agent registers `IterationBudget(180, floor=180)`, the executor subagent `IterationBudget(120, floor=90)`, other worker agents `IterationBudget(90, floor=90)`.
+Hard cap on **model calls** within one turn. A tool-call pair costs exactly ONE unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Constructor: `__init__(max_iterations: int = 120, *, floor: int = 1)`; the main agent registers `IterationBudget(210, floor=210)`, the executor subagent `IterationBudget(150, floor=120)`, other worker agents `IterationBudget(120, floor=120)`.
 
 - `before_agent` resets the counters in `state_register_mem`: `iteration_budget = max_iterations`, `iteration_budget_used = 0`.
 - **Per-run cap (`RUN_ITER_CAP` / `RUN_ITER_USED`)**: TaskFlow step children (`run.flow_id`) receive a cumulative model-call ceiling across goal-loop turns (`SUBAGENT_INFRA["executor_run_max_iterations"]` = 220 / `["worker_run_max_iterations"]` = 150); ordinary spawns and main get 0 (unlimited). `before_agent` never resets the run counter; it dual-writes mem + DB for TaskFlow children, and after a restart the middleware rehydrates from DB. The next attempted call past the cap returns a terminal `AIMessage` and records `cap+1`, so `used == cap` (last allowed call may still be judged) is distinct from `used > cap` (blocked attempt -> goal loop finalizes `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")`).
@@ -859,7 +859,7 @@ Middleware tuning lives in per-object TypedDict modules — the env only supplie
 
 | Module                    | Knobs                                                                                                                                                                                                                             |
 | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `iteration_budget.py`     | `main_agent_max_iterations=180`, `executor_max_iterations=120`, `worker_max_iterations=90`, `default_max_iterations=50`                                                                                                               |
+| `iteration_budget.py`     | `main_agent_max_iterations=210`, `executor_max_iterations=150`, `worker_max_iterations=120`, `default_max_iterations=120`                                                                                                               |
 | `media_pipeline.py`       | `main_llm_native_multimodal="auto"` (`"true"` / `"false"` / `"auto"`; any other value takes the fail-safe skill path), `main_llm_silent_degradation_detection=True`, `max_media_bytes=20 MiB`, `multimodal_temp_retention_days=7` |
 | `summarization.py`        | `compression_trigger_ratio=0.80` plus the preserve/attempt/cooldown/threshold constants read by `Summarization` and `summarization/background_reviews.py`                                                                                     |
 | `tool_result_eviction.py` | `enabled=True`, `evict_threshold_chars=20 000`, preview head/tail 5, `human_evict_enabled=True`, `human_evict_threshold_chars=200 000`                                                                                            |
@@ -897,7 +897,7 @@ agent = create_agent(
     middleware=[
         system_prompt_injection,  # @dynamic_prompt: system prompt injection
         MultimodalProcessor(),  # multimodal input normalization
-        IterationBudget(180),  # per-turn call budget
+        IterationBudget(210),  # per-turn call budget
         ToolGuardrails(),  # failure-pathology detection
         ToolCallNormalize(),  # tool_use/tool_result repair
         PathGuard(),  # path-argument screening
@@ -917,7 +917,7 @@ agent = create_agent(
 
 | Middleware                 | Parameter                         | Default                                                                                       | Registered value                                    |
 | -------------------------- | --------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `IterationBudget`          | `max_iterations`, `floor`          | `50`, `1`                                                                                    | `180` (main, floor `180`) / `120` (executor, floor `90`) / `90` (worker, floor `90`) |
+| `IterationBudget`          | `max_iterations`, `floor`          | `120`, `1`                                                                                   | `210` (main, floor `210`) / `150` (executor, floor `120`) / `120` (worker, floor `120`) |
 | `Summarization`            | `need_update_system_prompt`       | `False`                                                                                       | `True` (main)                                       |
 | `Summarization`            | `model`                           | required                                                                                      | `auxiliary_llm`                                     |
 | `Summarization`            | `main_llm_context_window`         | required                                                                                      | `main_llm_max_tokens`                               |

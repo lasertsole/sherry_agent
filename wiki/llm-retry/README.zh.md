@@ -42,7 +42,7 @@ fallback 候选会发起新的模型请求，所以它的重试预算从零开�
 
 ## 每回合物理调用上限
 
-上面的预算都是**每次模型调用**的，而同一用户消息可能让多层重新进入本中间件（MaxTokensBoost、溢出恢复循环、流中断 stub 重呼）。`max_physical_calls_per_turn`（默认 `200`；`0` 关闭）在会话 state register 中统计每一次物理请求，所有层共享同一计数；额度用尽时抛 `CallBudgetExceededError`，不再让嵌套预算相乘。`before_agent` 会重置计数。该上限高于主链 `IterationBudget`（180 次逻辑调用），正常的长回合不受影响，同时把重试放大限死。
+上面的预算都是**每次模型调用**的，而同一用户消息可能让多层重新进入本中间件（MaxTokensBoost、溢出恢复循环、流中断 stub 重呼）。`max_physical_calls_per_turn`（默认 `230`；`0` 关闭）在会话 state register 中统计每一次物理请求，所有层共享同一计数；额度用尽时抛 `CallBudgetExceededError`，不再让嵌套预算相乘。`before_agent` 会重置计数。该上限高于主链 `IterationBudget`（210 次逻辑调用），正常的长回合不受影响，同时把重试放大限死。
 
 ## 超时熔断范围
 

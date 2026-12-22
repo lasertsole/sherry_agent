@@ -42,7 +42,7 @@ A fallback candidate starts a new model request, so its retry budget starts at z
 
 ## Per-Turn Physical Call Cap 
 
-The budgets above are per MODEL CALL, and several layers re-enter this middleware for the same user message (MaxTokensBoost, the overflow-recovery loop, the mid-stream stub recall). `max_physical_calls_per_turn` (default `200`; `0` disables) counts every physical request in the session state register, shared across all those layers, and raises `CallBudgetExceededError` once the cap is spent instead of letting the nested budgets multiply. `before_agent` resets the counter. The cap sits above the main `IterationBudget` (180 logical calls), so an ordinary long turn is unaffected while retry amplification is bounded.
+The budgets above are per MODEL CALL, and several layers re-enter this middleware for the same user message (MaxTokensBoost, the overflow-recovery loop, the mid-stream stub recall). `max_physical_calls_per_turn` (default `230`; `0` disables) counts every physical request in the session state register, shared across all those layers, and raises `CallBudgetExceededError` once the cap is spent instead of letting the nested budgets multiply. `before_agent` resets the counter. The cap sits above the main `IterationBudget` (210 logical calls), so an ordinary long turn is unaffected while retry amplification is bounded.
 
 ## Stale-Streak Scope
 

@@ -129,7 +129,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │           ├── LLMRetryMiddleware()     — 分類ベースの通信/プロバイダ再試行（fallback chain なし）
   │           ├── Summarization(model=<補助 LLM>, trigger=[("messages",40),
   │           │                  ("tokens", _compression_threshold_for_children(main_llm_max_tokens))])
-  │           ├── IterationBudget(executor 120 / 他 90) — 最大反復回数
+  │           ├── IterationBudget(executor 150 / 他 120) — 最大反復回数
   │           ├── ChildTokenBudget()       — 使用量を親予算へ帰属
   │           ├── ToolGuardrails()         — ツール安全ガードレール
   │           ├── ToolResourceLockMiddleware() — セッション単位のツール資源ロック

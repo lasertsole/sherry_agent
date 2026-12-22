@@ -71,8 +71,8 @@ SESSION_FIELDS: Final[tuple[str, ...]] = (
 )
 
 #: The built-in defaults, derived from the sherry.jsonc registry so the two
-#: cannot drift. 180 = the main agent's model-call ceiling; 120 = the executor's
-#: new budget (a worker's own 90 still wins, because the sub value is a CAP).
+#: cannot drift. 210 = the main agent's model-call ceiling; 150 = the subagent
+#: ceiling (a worker's own 120 / executor's 150 still applies as a CAP).
 EXTRACTION_DEFAULTS: Final[dict[str, Any]] = {
     "skill_extraction_enabled": bool(
         SHERRY_SETTING_DEFAULTS["extraction.skill_extraction_enabled"]

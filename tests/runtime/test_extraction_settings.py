@@ -52,8 +52,8 @@ def global_values(monkeypatch: pytest.MonkeyPatch):
         *,
         skill: bool = True,
         flow: bool = True,
-        main: int = 180,
-        sub: int = 90,
+        main: int = 210,
+        sub: int = 150,
     ) -> None:
         monkeypatch.setattr(
             extraction,
@@ -82,38 +82,38 @@ class TestGlobalConfig:
         values = extraction.global_extraction_config()
         # Both ceilings are floored at their registered defaults; the sub
         # ceiling can never exceed the main one.
-        assert values["iteration_budget_main"] == 180
-        assert values["iteration_budget_sub"] == 180
+        assert values["iteration_budget_main"] == 210
+        assert values["iteration_budget_sub"] == 210
 
     def test_sub_is_capped_at_main(self, global_values) -> None:
-        global_values(main=200, sub=500)
-        assert extraction.global_extraction_config()["iteration_budget_sub"] == 200
+        global_values(main=250, sub=500)
+        assert extraction.global_extraction_config()["iteration_budget_sub"] == 250
 
 
 class TestSessionOverrides:
     def test_no_session_reads_global(self, registers, global_values) -> None:
-        global_values(skill=False, flow=False, main=200, sub=150)
+        global_values(skill=False, flow=False, main=250, sub=200)
         values = extraction.effective_extraction_config("")
         assert values["skill_extraction_enabled"] is False
         assert values["flow_extraction_enabled"] is False
-        assert values["iteration_budget_main"] == 200
-        assert values["iteration_budget_sub"] == 150
+        assert values["iteration_budget_main"] == 250
+        assert values["iteration_budget_sub"] == 200
 
     def test_session_overrides_win_per_field(self, registers, global_values) -> None:
         mem, _db = registers
-        global_values(skill=True, flow=True, main=180, sub=120)
+        global_values(skill=True, flow=True, main=210, sub=150)
         mem.set_state(
             "s1",
             extraction.StateKey.EXTRACTION,
-            {"skill_extraction_enabled": False, "iteration_budget_main": 200},
+            {"skill_extraction_enabled": False, "iteration_budget_main": 250},
         )
         values = extraction.effective_extraction_config("s1")
         assert values["skill_extraction_enabled"] is False
         # Parent off forces the child off, whatever the global flow value says.
         assert values["flow_extraction_enabled"] is False
-        assert values["iteration_budget_main"] == 200
+        assert values["iteration_budget_main"] == 250
         # The untouched sub ceiling still inherits the global value (clamped).
-        assert values["iteration_budget_sub"] == 120
+        assert values["iteration_budget_sub"] == 150
 
     def test_db_fallback_rehydrates_mem(self, registers, global_values) -> None:
         mem, db = registers
@@ -172,7 +172,7 @@ class TestSanitizer:
             {
                 "skill_extraction_enabled": False,
                 "flow_extraction_enabled": True,
-                "iteration_budget_main": 200,
+                "iteration_budget_main": 250,
                 "iteration_budget_sub": 150,
             },
             scope="global",
@@ -203,13 +203,13 @@ class TestSanitizer:
 
     def test_sub_is_clamped_to_main(self) -> None:
         cleaned = extraction.sanitize_extraction_values(
-            {"iteration_budget_main": 200, "iteration_budget_sub": 250}, scope="session"
+            {"iteration_budget_main": 250, "iteration_budget_sub": 300}, scope="session"
         )
-        assert cleaned["iteration_budget_sub"] == 200
+        assert cleaned["iteration_budget_sub"] == 250
 
     @pytest.mark.parametrize(
         ("key", "floor"),
-        [("iteration_budget_main", 180), ("iteration_budget_sub", 120)],
+        [("iteration_budget_main", 210), ("iteration_budget_sub", 150)],
     )
     def test_a_ceiling_cannot_be_set_below_its_default(self, key, floor) -> None:
         assert extraction.min_iterations_for(key) == floor

@@ -52,7 +52,7 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
     Parameters
     ----------
     max_iterations : int
-        Maximum number of model calls allowed in a single turn. Default **50**
+        Maximum number of model calls allowed in a single turn. Default **80**
         (the built-in fallback; the main and child chains pass their own).
     cap_resolver : Callable[[str], int] | None
         Optional per-session ceiling resolver (Preset Roles → Advanced's iteration

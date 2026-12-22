@@ -19,7 +19,7 @@
 |---|---|---|
 | **텍스트 데스 루프** (모델 호출 1회) | 같은 문장 / 같은 문자열이 영원히 스트리밍됨 | 모델 패밀리별 샘플링 페널티 (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (워커) + `RepetitionGuardWrapper` (메인 에이전트 스트림) |
 | **도구 병리 루프** (턴 1회) | 같은 실패 도구 호출, 핑퐁 쌍, 인자 갱신 | `ToolGuardrails`: 5가지 병리 → WARN → BLOCK → HALT, 복구 모드 포함 |
-| **무한 턴** | 모델 호출이 끝나지 않음 | `IterationBudget` (메인 180 / executor 120 / 기타 워커 90, 모델 호출만 — 도구 결과는 무료) |
+| **무한 턴** | 모델 호출이 끝나지 않음 | `IterationBudget` (메인 210 / executor 150 / 기타 워커 120, 모델 호출만 — 도구 결과는 무료) |
 | **잘림 재시도 나선** | `max_tokens`로 잘린 도구 호출이 쓰레기 인수로 실행 → 오류 → 모델이 재발행하며 반복을 태움 | `MaxTokensBoostMiddleware`: 미들웨어 내 유한 재호출(3회 재시도, 부스트 상한, 예산 +0) |
 | **오버플로 재시도 나선** | 과대한 컨텍스트가 거부됨 → 압축 실행 → 압축된 컨텍스트도 여전히 오버플로 → 프로바이더가 다시 오류 | `Summarization`: LLM 없는 오버플로 테일 클립을 먼저, 그다음 기존 라우트, 마지막으로 강제 복구 |
 | **멈춘 턴** | 수 분간 진행 없음 (도구 행, 끼인 루프) | `HeartbeatStaleness` 와치독 → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@
 
 ### 턴 수준: `IterationBudget`
 
-턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 180, executor 서브에이전트는 120, 그 외 워커 에이전트는 90 (기본값 50; 메인/서브 상한은 각각 180/120 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다. TaskFlow 스텝 자식은 추가로 run 수준 누적 상한(`run_iteration_cap` / `run_iteration_used`; executor 220 / worker 150; 비-TaskFlow 0)을 가지며 `before_agent`에서 초기화되지 않습니다. 상한 초과 다음 호출은 종단 AIMessage를 반환하고 goal loop / steer 경로가 `BUDGET_EXHAUSTED`와 `run_iteration_budget_exhausted(used/cap)`로 확정합니다.
+턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 210, executor 서브에이전트는 150, 그 외 워커 에이전트는 120 (기본값 120; 메인/서브 상한은 각각 210/150 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다. TaskFlow 스텝 자식은 추가로 run 수준 누적 상한(`run_iteration_cap` / `run_iteration_used`; executor 220 / worker 150; 비-TaskFlow 0)을 가지며 `before_agent`에서 초기화되지 않습니다. 상한 초과 다음 호출은 종단 AIMessage를 반환하고 goal loop / steer 경로가 `BUDGET_EXHAUSTED`와 `run_iteration_budget_exhausted(used/cap)`로 확정합니다.
 
 ### 턴 수준: `ExecutionAdvisorGate`(메인 에이전트 전용)
 
@@ -292,7 +292,7 @@ verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정�
 
 ## 🛠️ 설정과 사용법
 
-- **모든 임계값은 코드 기본값입니다** (dataclass / 생성자 파라미터); 환경 변수는 의도적으로 두지 않았습니다. 특히 `config/schema.py`의 `max_tool_iterations = 40`은 미들웨어가 소비하지 *않고*(예산은 명시적으로 전달됨: 메인 180 / executor 120 / 기타 워커 90), `HeartbeatConfig.interval_s = 1800`은 하트비트 서비스 기본값과 일치하지만 서비스는 기본값으로 생성됩니다.
+- **모든 임계값은 코드 기본값입니다** (dataclass / 생성자 파라미터); 환경 변수는 의도적으로 두지 않았습니다. 특히 `config/schema.py`의 `max_tool_iterations = 40`은 미들웨어가 소비하지 *않고*(예산은 명시적으로 전달됨: 메인 210 / executor 150 / 기타 워커 120), `HeartbeatConfig.interval_s = 1800`은 하트비트 서비스 기본값과 일치하지만 서비스는 기본값으로 생성됩니다.
 - `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` 기본 5)는 현재 **문서 전용**입니다: 이를 소비하는 코드가 없습니다. 실제로 활성인 도구별 상한은 상수입니다(웹 검색 15s, 터미널과 python REPL은 동일한 120s 기본값 공유). 이것을 루프 경계로 삼지 마세요.
 - 워커는 미들웨어로 `OutputRepetitionGuard`를 받고; 메인 에이전트는 `RepetitionGuardWrapper`로 래핑됩니다(미들웨어 훅은 원시 스트림 청크를 볼 수 없음).
 - `MaxTokensBoostMiddleware`는 환경 변수 노브를 가진 유일한 가드입니다: `MAIN_LLM_OUTPUT_MAX_TOKEN`(기본 8192)이 임포트 시 읽혀 부스트 base가 됩니다; 상한(32768)과 재시도 횟수(3)는 코드 상수입니다.

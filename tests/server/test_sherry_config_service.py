@@ -41,8 +41,8 @@ SAMPLE = """// app settings
   "extraction": {
     "skill_extraction_enabled": true,
     "flow_extraction_enabled": true,
-    "iteration_budget_main": 180,
-    "iteration_budget_sub": 90
+    "iteration_budget_main": 210,
+    "iteration_budget_sub": 150
   },
   "curator": {
     "enabled": true,

@@ -6,7 +6,7 @@ real middleware hooks) with scripted stub models - zero network, zero LLM.
 
 The SAME six scenarios run against BOTH Summarization registration orders:
 
-- main order   (mirrors agent/core.py):    [IterationBudget(180), Summarization]
+- main order   (mirrors agent/core.py):    [IterationBudget(210), Summarization]
   -> Summarization registered LAST (innermost wrap layer).
 - worker order (mirrors spawn/core.py):    [Summarization, IterationBudget(60)]
   -> Summarization registered FIRST (outermost wrap layer); worker trigger
@@ -184,7 +184,7 @@ def _build_agent(order: str, main_model, aux_model):
     trigger_tokens = int(CTX_WINDOW * COMPRESSION_TRIGGER_RATIO)
     if order == "main":
         middleware = [
-            IterationBudget(180),
+            IterationBudget(210),
             Summarization(
                 need_update_system_prompt=True,
                 model=aux_model,

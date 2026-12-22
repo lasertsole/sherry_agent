@@ -77,22 +77,22 @@ def test_pin_eval_budget_zero_reads_current_without_changing(monkeypatch):
     from config.features import ITERATION_BUDGET
 
     restore_eval_budget()
-    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 180)
-    assert pin_eval_budget(0) == 180
-    assert ITERATION_BUDGET["main_agent_max_iterations"] == 180
+    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 210)
+    assert pin_eval_budget(0) == 210
+    assert ITERATION_BUDGET["main_agent_max_iterations"] == 210
 
 
 def test_pin_eval_budget_positive_then_restore(monkeypatch):
     from config.features import ITERATION_BUDGET
 
     restore_eval_budget()
-    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 180)
+    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 210)
     assert pin_eval_budget(300) == 300
     assert eval_main_max_iterations() == 300
     restore_eval_budget()
-    assert ITERATION_BUDGET["main_agent_max_iterations"] == 180
+    assert ITERATION_BUDGET["main_agent_max_iterations"] == 210
     restore_eval_budget()  # idempotent
-    assert ITERATION_BUDGET["main_agent_max_iterations"] == 180
+    assert ITERATION_BUDGET["main_agent_max_iterations"] == 210
 
 
 def test_pin_eval_budget_captures_original_before_first_pin_only(monkeypatch):
@@ -100,11 +100,11 @@ def test_pin_eval_budget_captures_original_before_first_pin_only(monkeypatch):
     from config.features import ITERATION_BUDGET
 
     restore_eval_budget()
-    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 180)
+    monkeypatch.setitem(ITERATION_BUDGET, "main_agent_max_iterations", 210)
     pin_eval_budget(200)
     pin_eval_budget(400)  # e.g. a second suite with a different env
     restore_eval_budget()
-    assert ITERATION_BUDGET["main_agent_max_iterations"] == 180
+    assert ITERATION_BUDGET["main_agent_max_iterations"] == 210
 
 
 @pytest.mark.parametrize(

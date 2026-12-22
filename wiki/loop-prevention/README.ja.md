@@ -19,7 +19,7 @@
 |---|---|---|
 | **テキストデスループ** (モデル呼び出し 1 回) | 同じ文 / 同じ文字列が永遠にストリーミングされる | モデルファミリー別サンプリングペナルティ (`frequency_penalty` / `presence_penalty`) → `OutputRepetitionGuard` (ワーカー) + `RepetitionGuardWrapper` (メインエージェントのストリーム) |
 | **ツール病理ループ** (ターン 1 回) | 同じ失敗するツール呼び出し、ピンポンペア、引数の改変 | `ToolGuardrails`: 5 種類の病理 → WARN → BLOCK → HALT、リカバリモード付き |
-| **無限ターン** | モデル呼び出しが止まらない | `IterationBudget` (メイン 180 / executor 120 / その他ワーカー 90、モデル呼び出しのみ — ツール結果は無料) |
+| **無限ターン** | モデル呼び出しが止まらない | `IterationBudget` (メイン 210 / executor 150 / その他ワーカー 120、モデル呼び出しのみ — ツール結果は無料) |
 | **切断リトライスパイラル** | `max_tokens` で切断されたツール呼び出しがゴミ引数のまま実行 → エラー → モデルが再発行し、反復回数を無駄に焼く | `MaxTokensBoostMiddleware`: ミドルウェア内の有界再呼び出し(3 リトライ、ブースト上限、予算 +0) |
 | **オーバーフロー再試行スパイラル** | 過大なコンテキストが拒否される → 圧縮が走る → 圧縮後のコンテキストもまだオーバーフローする → プロバイダが再びエラーを返す | `Summarization`: LLM なしのオーバーフロー・テールクリップを最初に、次に既存ルート、最後に強制リカバリ |
 | **スタックしたターン** | 数分間まったく進まない (ハングしたツール、挟まったループ) | `HeartbeatStaleness` ウォッチドッグ → `HeartbeatTimeoutError` |
@@ -68,7 +68,7 @@
 
 ### ターンレベル: `IterationBudget`
 
-ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 180、executor サブエージェントは 120、その他のワーカーエージェントは 90 (ベースデフォルト 50; メイン/サブの上限はそれぞれ 180/120 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。TaskFlow ステップの子にはさらに run 単位の累積上限(`run_iteration_cap` / `run_iteration_used`、executor 220 / worker 150、非 TaskFlow 0)があり、`before_agent` ではリセットされません。上限超過の次の呼び出しは終端 AIMessage を返し、goal loop / steer 経路が `BUDGET_EXHAUSTED` と `run_iteration_budget_exhausted(used/cap)` で確定します。
+ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 210、executor サブエージェントは 150、その他のワーカーエージェントは 120 (ベースデフォルト 120; メイン/サブの上限はそれぞれ 210/150 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。TaskFlow ステップの子にはさらに run 単位の累積上限(`run_iteration_cap` / `run_iteration_used`、executor 220 / worker 150、非 TaskFlow 0)があり、`before_agent` ではリセットされません。上限超過の次の呼び出しは終端 AIMessage を返し、goal loop / steer 経路が `BUDGET_EXHAUSTED` と `run_iteration_budget_exhausted(used/cap)` で確定します。
 
 ### ターンレベル: `ExecutionAdvisorGate`（メインエージェント専用）
 
@@ -293,7 +293,7 @@ verdict は fail-open です。明示的な `VERIFY_FAIL` は `failed_todos` に
 
 ## 🛠️ 設定と使い方
 
-- **すべてのしきい値はコードのデフォルト値です** (dataclass / コンストラクタパラメータ)。意図的に環境変数は用意していません。注目点として、`config/schema.py` の `max_tool_iterations = 40` はミドルウェアには*消費されず*（予算は明示的に渡されます: メイン 180 / executor 120 / その他のワーカー 90）、`HeartbeatConfig.interval_s = 1800` はハートビートサービスのデフォルトと一致しますが、サービスはデフォルト値で構築されます。
+- **すべてのしきい値はコードのデフォルト値です** (dataclass / コンストラクタパラメータ)。意図的に環境変数は用意していません。注目点として、`config/schema.py` の `max_tool_iterations = 40` はミドルウェアには*消費されず*（予算は明示的に渡されます: メイン 210 / executor 150 / その他のワーカー 120）、`HeartbeatConfig.interval_s = 1800` はハートビートサービスのデフォルトと一致しますが、サービスはデフォルト値で構築されます。
 - `TOOL_CALL_TIMEOUT_MINUTES` (`sherry.jsonc` でデフォルト 5) は現在**ドキュメント専用**です: これを消費するコードはありません。実際に有効なツール別の上限は定数です(web 検索 15s、ターミナルと python REPL は同じ 120s の既定値を共有)。これをループ境界として当てにしないでください。
 - ワーカーはミドルウェアとして `OutputRepetitionGuard` を受け取り、メインエージェントは `RepetitionGuardWrapper` でラップされます(ミドルウェアフックは生のストリームチャンクを見えません)。
 - `MaxTokensBoostMiddleware` は環境変数ノブを持つ唯一のガードです: `MAIN_LLM_OUTPUT_MAX_TOKEN`(デフォルト 8192)がインポート時に読まれブーストの base になります; 上限(32768)とリトライ回数(3)はコード定数です。
