@@ -240,6 +240,8 @@ Search self-heals the index, embeds the query, ranks every stored chunk by pure-
 
 ## 🧭 Role Model & Tool Surface
 
+Eval drivers warm the index before the first turn: `evals/shared/code_intel_index.py::prebuild_code_intel_index()` builds `<project_root>/.sherry/codeintel/index.db` for the container suite or a task-local DB passed through `SHERRY_CODE_INTEL_DB` for the local driver. Even with a warm index the model defaults to rg, so on a child with code-intel tools and an existing index `TerminalGate` appends an advisory tip after an rg command that looks like a symbol/import/call search, pointing to `explore` / `callers` / `callees` / `impact`; the rg command still runs and main (`include_code_intel=False`) never gets the tip.
+
 The new role merge (`agent/tools/subagent/types/functional_role.py`) has no separate code-intel role list: both merged modes receive the full code-intel suite at child assembly (`agent/tools/subagent/spawn/child_agent_factory.py`), with mutating tools enforced at runtime by `SubagentToolRoleGate`:
 
 | Functional mode | Tree-sitter suite | LSP tools | ast-grep search | ast-grep rewrite / LSP apply |

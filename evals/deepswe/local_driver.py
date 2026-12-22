@@ -227,9 +227,12 @@ def _run_worker(
     prompt_file: Path,
     result_file: Path,
     log_file: Path,
+    code_intel_db: Path | None = None,
 ) -> None:
     env = os.environ.copy()
     env["SHERRY_EVAL_MAX_ITERATIONS"] = MAX_ITERATIONS
+    if code_intel_db is not None:
+        env["SHERRY_CODE_INTEL_DB"] = str(code_intel_db)
     env["SHERRY_FORCE_EXPERIENCE_EXTRACTION"] = "1"
     # ``EvalSandbox.apply()`` pins SANDBOX_POLICY=required on Linux (right for the
     # container path), so the override must ride a SEPARATE variable that the
@@ -417,6 +420,14 @@ def _run_one(task: str, run_root: Path) -> dict[str, Any]:
         if cp.returncode != 0:
             raise RuntimeError(f"cp -a failed: {cp.stderr[-800:]}")
 
+        # Build the code-intel index BEFORE the worker starts. Keep the DB
+        # outside agent_repo so the graded diff never sees it; the worker gets
+        # the same path through SHERRY_CODE_INTEL_DB.
+        from evals.shared.code_intel_index import prebuild_code_intel_index
+
+        code_intel_db = run_dir / "codeintel" / "index.db"
+        prebuild_code_intel_index(agent_repo, db_path=code_intel_db)
+
         prompt_file = run_dir / "prompt.txt"
         prompt_file.write_text(_build_prompt(task, agent_repo, base_commit), encoding="utf-8")
         result_file = run_dir / "agent-result.json"
@@ -429,6 +440,7 @@ def _run_one(task: str, run_root: Path) -> dict[str, Any]:
             prompt_file=prompt_file,
             result_file=result_file,
             log_file=run_dir / "agent.log",
+            code_intel_db=code_intel_db,
         )
         if not result_file.is_file():
             raise RuntimeError("agent worker produced no result file")

@@ -216,6 +216,8 @@ server 테이블은 쿼리마다 세 계층에서 조립됩니다: 내장 `LSP["
 
 ## 🧭 역할 모델과 도구 면
 
+평가 드라이버는 첫 턴 전에 인덱스를 데웁니다: `evals/shared/code_intel_index.py::prebuild_code_intel_index()`가 컨테이너 스위트용 `<project_root>/.sherry/codeintel/index.db`를, 또는 로컬 드라이버용으로 `SHERRY_CODE_INTEL_DB`로 전달되는 작업 로컬 DB를 구축합니다. 인덱스가 데워져 있어도 모델은 기본으로 rg를 사용하므로, code-intel 도구와 기존 인덱스를 가진 자식에서는 `TerminalGate`가 심볼/임포트/호출 검색처럼 보이는 rg 명령 결과 뒤에 `explore` / `callers` / `callees` / `impact`를 가리키는 조언을 덧붙입니다. rg 명령은 계속 실행되고 메인(`include_code_intel=False`)은 이 조언을 받지 않습니다.
+
 역할 통합 후(`agent/tools/subagent/types/functional_role.py`)에는 별도 code-intel 역할 목록이 없습니다: 두 모드 모두 자식 조립 시(`agent/tools/subagent/spawn/child_agent_factory.py`) 전체 code-intel 스위트를 받으며, 쓰기 도구는 `SubagentToolRoleGate`가 실행 시 강제합니다:
 
 | 기능 모드 | Tree-sitter 스위트 | LSP 도구 | ast-grep 검색 | ast-grep 재작성 / LSP 적용 |

@@ -12,12 +12,18 @@ The same middleware also blocks terminal commands that edit/delete files
 (``sed -i``, ``>``/``>>``, ``tee``, ``cp``/``mv``, ``rm``, ...) and directs the
 agent to ``patch_file`` / ``write_file`` so edits go through revision tracking,
 evidence collection, read-before-write licenses and writable-directory checks.
+Finally, on a child agent whose code-intel index exists, an rg symbol search
+(definition/import/call pattern) still runs but its result carries a short
+code-intel tip (``explore`` / ``callers`` / ``callees`` / ``impact``); plain
+text searches are untouched.
 """
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any, override
 
 from langchain.agents.middleware import AgentMiddleware
@@ -29,6 +35,15 @@ from loguru import logger
 from agent.trajectory_events import record_trajectory_event
 from agent.tools.pub_base.grep_detect import grep_search_segments
 from config.features.agent_side.terminal_gate import TERMINAL_GATE
+
+#: rg invocations that look like symbol exploration rather than plain text
+#: search. These are ADVISORY only (rg still runs): attach a code-intel tip
+#: after the result so the model can switch to explore/callers next time.
+_RG_SYMBOL_PATTERNS: list[re.Pattern[str]] = [
+    re.compile(r"\brg\b[^\n]*\b(?:def|class|function|func|fn)\s+\w+"),
+    re.compile(r"\brg\b[^\n]*\b\w+\s*\("),
+    re.compile(r"\brg\b[^\n]*\b(?:from\s+\w+\s+import|import\s+\w+)"),
+]
 
 _FILE_WRITE_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (
@@ -86,6 +101,77 @@ class TerminalGate(AgentMiddleware):
         if self._ready is None:
             self._ready = self._ripgrep_ready()
         return self._ready
+
+    @staticmethod
+    def _is_terminal(request: ToolCallRequest) -> bool:
+        return str(request.tool_call.get("name") or "") == "terminal"
+
+    def _code_intel_ready(self, session_id: str = "") -> bool:
+        """True when this child has code-intel tools backed by an existing index.
+
+        Main carries ``include_code_intel=False`` (no code-intel tools), so the
+        nudge is child-only. A non-empty, non-empty-file DB is required so the
+        suggestion never sends a child into a slow first-time index build.
+        """
+        if not self._include_code_intel or not self._role_ok:
+            return False
+        try:
+            override = os.environ.get("SHERRY_CODE_INTEL_DB", "").strip()
+            if override:
+                db = Path(override).expanduser()
+            else:
+                from agent.tools.code_intel.roots import (
+                    index_db_for_root,
+                    resolve_root,
+                    root_for_call,
+                )
+                from config.features.agent_side import CODE_INTEL
+                from config.path import CODE_INTEL_DIR
+
+                root = root_for_call(None, session_id, resolve_root())
+                db = Path(
+                    index_db_for_root(
+                        root,
+                        CODE_INTEL["code_intel_index_db_path"],
+                        CODE_INTEL_DIR,
+                    )
+                )
+            return db.is_file() and db.stat().st_size > 0
+        except Exception:
+            return False
+
+    @staticmethod
+    def _rg_nudge_text(command: str) -> str | None:
+        if not command.strip():
+            return None
+        for pattern in _RG_SYMBOL_PATTERNS:
+            if pattern.search(command):
+                return (
+                    "Tip: for symbol navigation, use code-intel instead of rg + read_file:\n"
+                    '- `explore("symbol_name")` — definition + call paths\n'
+                    '- `callers("symbol_name")` — who calls this symbol\n'
+                    '- `callees("symbol_name")` — what it calls\n'
+                    '- `impact("symbol_name")` — blast radius of modifying it\n'
+                    "These use the prebuilt symbol index and are faster than rg + read_file."
+                )
+        return None
+
+    def _maybe_append_rg_nudge(self, request: ToolCallRequest, response: Any) -> Any:
+        if not self._is_terminal(request):
+            return response
+        command = self._commands_text(request.tool_call.get("args", {}) or {})
+        nudge = self._rg_nudge_text(command)
+        if not nudge:
+            return response
+        session_id = str((request.state or {}).get("session_id") or "")
+        if not self._code_intel_ready(session_id):
+            return response
+        text = _first_text(response)
+        if text and _rg_missing(text):
+            return response
+        if not _append_nudge(response, nudge):
+            return response
+        return response
 
     @staticmethod
     def _ripgrep_ready() -> bool:
@@ -227,9 +313,9 @@ class TerminalGate(AgentMiddleware):
         if blocked is not None:
             return blocked
         response = handler(request)
-        if self._enabled and str(request.tool_call.get("name") or "") == "terminal":
+        if self._enabled and self._is_terminal(request):
             self._degrade_if_rg_missing(response)
-        return response
+        return self._maybe_append_rg_nudge(request, response)
 
     @override
     async def awrap_tool_call(
@@ -241,9 +327,43 @@ class TerminalGate(AgentMiddleware):
         if blocked is not None:
             return blocked
         response = await handler(request)
-        if self._enabled and str(request.tool_call.get("name") or "") == "terminal":
+        if self._enabled and self._is_terminal(request):
             self._degrade_if_rg_missing(response)
-        return response
+        return self._maybe_append_rg_nudge(request, response)
+
+
+def _append_nudge(response: Any, nudge: str) -> bool:
+    """Append *nudge* to a successful terminal ToolMessage (or Command result)."""
+    if isinstance(response, ToolMessage):
+        if response.status == "error":
+            return False
+        content = response.content
+        if isinstance(content, str):
+            if nudge in content:
+                return False
+            response.content = f"{content}\n\n{nudge}" if content else nudge
+            return True
+        if isinstance(content, list):
+            content_at = [
+                (str(part.get("text", "")) if isinstance(part, dict) else str(part))
+                for part in content
+            ]
+            if nudge in "\n".join(content_at):
+                return False
+            content.append({"type": "text", "text": nudge})
+            return True
+        return False
+    if isinstance(response, Command):
+        update = response.update
+        if isinstance(update, dict) and update.get("messages") is not None:
+            messages = update["messages"]
+        else:
+            messages = update
+        if isinstance(messages, (list, tuple)):
+            for message in reversed(messages):
+                if isinstance(message, ToolMessage):
+                    return _append_nudge(message, nudge)
+    return False
 
 
 def _first_text(value: Any) -> str:

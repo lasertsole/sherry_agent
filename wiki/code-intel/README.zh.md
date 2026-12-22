@@ -213,6 +213,8 @@ server 表在每次查询时由三层合并：内置 `LSP["lsp_supported_servers
 
 ## 🧭 角色模型与工具面
 
+评估驱动会在首轮前预热索引：`evals/shared/code_intel_index.py::prebuild_code_intel_index()` 为容器套件构建 `<project_root>/.sherry/codeintel/index.db`，或为本地驱动构建通过 `SHERRY_CODE_INTEL_DB` 传入的任务级 DB。即使索引已就绪，模型仍默认用 rg；因此对带有 code-intel 工具且索引已存在的子代理，`TerminalGate` 会在看起来像符号/导入/调用搜索的 rg 命令结果后追加一条建议提示，指向 `explore` / `callers` / `callees` / `impact`；rg 命令仍会执行，主代理（`include_code_intel=False`）永远不会收到该提示。
+
 角色合并后（`agent/tools/subagent/types/functional_role.py`）不再有单独的 code-intel 角色列表：两种模式在子代理装配时（`agent/tools/subagent/spawn/child_agent_factory.py`）都获得完整 code-intel 套件，写操作由 `SubagentToolRoleGate` 在运行时强制：
 
 | 功能模式 | Tree-sitter 套件 | LSP 工具 | ast-grep 搜索 | ast-grep 重写 / LSP 应用 |

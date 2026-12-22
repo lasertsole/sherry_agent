@@ -136,6 +136,9 @@ middleware = [
 # unavailable (or a terminal result reports rg missing) it degrades to
 # pass-through. It also blocks terminal file-write commands (sed -i, >, >>,
 # tee, cp/mv, rm, ...) and tells the agent to use patch_file/write_file.
+# On a child with code-intel tools + an existing index, rg symbol searches
+# additionally receive an advisory code-intel tip (explore/callers/impact);
+# the rg command still runs, and main never gets the tip.
 # create_agent(model=main_llm, tools=tools, middleware=middleware, ...)
 # 컴파일된 그래프는 apply_graph_wrappers()가 래핑합니다 (안쪽 → 바깥쪽):
 # RepetitionGuardWrapper, 그다음 ContextLimitGuardWrapper.
@@ -172,7 +175,7 @@ middleware = [
     # 실패하면 예전에는 나레이션으로 이 호출이 끝났음). ainvoke이므로
     # 재전송은 callbacks를 제거하지 않습니다.
     InvalidToolCallRepairMiddleware(),
-    TerminalGate(include_code_intel=functional_role in CODE_INTEL_ROLES),
+    TerminalGate(code_intel_available=True),
 ]
 # 자식 그래프도 같은 방식으로 래핑:
 child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)

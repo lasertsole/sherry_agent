@@ -217,6 +217,8 @@ server テーブルはクエリごとに 3 層から組み立てられます：�
 
 ## 🧭 ロールモデルとツール面
 
+評価ドライバは最初のターン前に索引を暖めます：`evals/shared/code_intel_index.py::prebuild_code_intel_index()` がコンテナスイート用に `<project_root>/.sherry/codeintel/index.db` を、ローカルドライバ用に `SHERRY_CODE_INTEL_DB` で渡すタスクローカル DB を構築します。索引が暖まっていてもモデルは既定で rg を使うため、code-intel ツールと既存索引を持つ子では、`TerminalGate` がシンボル/インポート/呼び出し検索に見える rg コマンドの結果へ `explore` / `callers` / `callees` / `impact` を指す助言を追記します。rg コマンドは実行され続け、メイン（`include_code_intel=False`）はこの助言を受け取りません。
+
 ロール統合後（`agent/tools/subagent/types/functional_role.py`）、code-intel 用のロール一覧は別にありません：両モードは子エージェント組み立て時（`agent/tools/subagent/spawn/child_agent_factory.py`）に完全な code-intel スイートを受け取り、書き込み工具は `SubagentToolRoleGate` が実行時に強制します：
 
 | 機能モード | Tree-sitter スイート | LSP ツール | ast-grep 検索 | ast-grep 書き換え / LSP 適用 |

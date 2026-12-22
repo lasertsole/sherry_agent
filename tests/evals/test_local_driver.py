@@ -321,6 +321,8 @@ def test_run_worker_passes_the_policy_override(
     monkeypatch.setattr(local_driver.subprocess, "Popen", _popen)
     monkeypatch.setattr(local_driver, "sandbox_policy", lambda: "off")
 
+    code_intel_db = tmp_path / "codeintel" / "index.db"
+
     local_driver._run_worker(
         session_id="sid",
         repo=tmp_path,
@@ -328,8 +330,10 @@ def test_run_worker_passes_the_policy_override(
         prompt_file=tmp_path / "prompt.txt",
         result_file=tmp_path / "result.json",
         log_file=tmp_path / "agent.log",
+        code_intel_db=code_intel_db,
     )
 
     env = captured["env"]
     assert isinstance(env, dict)
     assert env["SHERRY_LOCAL_EVAL_SANDBOX_POLICY"] == "off"
+    assert env["SHERRY_CODE_INTEL_DB"] == str(code_intel_db)

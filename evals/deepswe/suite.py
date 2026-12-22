@@ -1134,6 +1134,12 @@ async def _run_task(
             host_workdir,
             name=external_bench.container_name("deepswe-extract", task.task_id),
         )
+        # Warm the symbol index on the host workspace before the first turn:
+        # child code-intel tools read this same tree, and the first query would
+        # otherwise pay the full index build. The graded patch excludes .sherry.
+        from evals.shared.code_intel_index import prebuild_code_intel_index
+
+        prebuild_code_intel_index(host_workdir)
         container = external_bench.start_agent_container(
             task.image,
             external_bench.container_name("deepswe", task.task_id),
