@@ -17,16 +17,39 @@ from typing import Any
 from runtime import StateKey, state_register_mem
 
 
+def _read_state(session_id: str, key: StateKey, default: Any) -> Any:
+    """Read the hot mem register, falling back to the durable SQLite mirror."""
+    try:
+        value = state_register_mem.get_state(session_id, key, None)
+        if value is not None:
+            return value
+    except Exception:  # noqa: BLE001, S110 - observability only
+        pass
+    try:
+        from runtime import state_register_db
+
+        value = state_register_db.get_state(session_id, key, None)
+        if value is not None:
+            try:
+                state_register_mem.set_state(session_id, key, value)
+            except Exception:  # noqa: BLE001, S110 - rehydrate is best-effort
+                pass
+            return value
+    except Exception:  # noqa: BLE001, S110 - observability only
+        pass
+    return default
+
+
 def _int_state(session_id: str, key: StateKey, default: int = 0) -> int:
     try:
-        return int(state_register_mem.get_state(session_id, key, default) or default)
+        return int(_read_state(session_id, key, default) or default)
     except (TypeError, ValueError):
         return default
 
 
 def _float_state(session_id: str, key: StateKey, default: float = 0.0) -> float:
     try:
-        return float(state_register_mem.get_state(session_id, key, default) or default)
+        return float(_read_state(session_id, key, default) or default)
     except (TypeError, ValueError):
         return default
 
@@ -98,6 +121,39 @@ def _interceptions_and_guardrails(
     return interceptions, guardrails
 
 
+def _ledger_tool_frequency(session_id: str) -> dict[str, int]:
+    """Per-session tool counts from the process ToolCallLedger, when installed.
+
+    In the container eval the trajectory ledger only carries main-window hook
+    events (no tool_start frames for children), while the ToolCallLedger records
+    every SafeToolNode call for main + descendants. Prefer it when available.
+    """
+    try:
+        from evals.shared.tool_ledger import current as current_ledger
+
+        ledger = current_ledger()
+        if ledger is None:
+            return {}
+        frequency: dict[str, int] = {}
+        for call in ledger.snapshot(session_id):
+            name = str(call.get("tool_name") or "")
+            if name:
+                frequency[name] = frequency.get(name, 0) + 1
+        return frequency
+    except Exception:  # noqa: BLE001, S110 - observability only
+        return {}
+
+
+def _ledger_model_calls(session_id: str) -> int:
+    try:
+        from evals.shared.tool_ledger import current as current_ledger
+
+        ledger = current_ledger()
+        return int(ledger.model_calls(session_id)) if ledger is not None else 0
+    except Exception:  # noqa: BLE001, S110 - observability only
+        return 0
+
+
 async def _agent_trace(session_id: str) -> dict[str, Any]:
     """Collect one agent's trace from state_register + trajectory (fail-open)."""
     input_tokens = _int_state(session_id, StateKey.TOKEN_BUDGET_INPUT_USED)
@@ -105,10 +161,15 @@ async def _agent_trace(session_id: str) -> dict[str, Any]:
     cache_read = _int_state(session_id, StateKey.TOKEN_BUDGET_CACHE_READ)
     cache_write = _int_state(session_id, StateKey.TOKEN_BUDGET_CACHE_WRITE)
     cost = _float_state(session_id, StateKey.TOKEN_BUDGET_COST)
-    iterations = _int_state(session_id, StateKey.ITERATION_BUDGET_USED)
+    iterations = _int_state(session_id, StateKey.ITERATION_BUDGET_USED) or _ledger_model_calls(
+        session_id
+    )
 
     events = await _read_events(session_id)
     tool_frequency, compressions = _tool_frequency_and_compressions(events)
+    ledger_frequency = _ledger_tool_frequency(session_id)
+    if ledger_frequency:
+        tool_frequency = ledger_frequency
     interceptions, guardrails = _interceptions_and_guardrails(events)
 
     return {

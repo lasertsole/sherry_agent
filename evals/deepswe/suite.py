@@ -1058,6 +1058,7 @@ def _not_run_result(
         "changed_paths": [],
         "reply": "",
         "tokens": {},
+        "runtime_trace": {},
         "cache_health": {"available": False, "reason": "not run"},
         "exploration": {"available": False, "reason": "not run", "partial": False},
         "tool_batching": {"available": False, "reason": "not run"},
@@ -1127,6 +1128,7 @@ async def _run_task(
         "changed_paths": [],
         "reply": "",
         "tokens": {},
+        "runtime_trace": {},
         "gold_self_check": "checked" if gold_checked else "skipped",
         "experience_extraction": {
             "enabled": experience_extraction,
@@ -1302,6 +1304,7 @@ async def _run_task(
         settle_deadline = time.monotonic() + _FLOW_SETTLE_WAIT_S
         while _flow_in_flight(results_dir, session_id) and time.monotonic() < settle_deadline:
             await asyncio.sleep(5.0)
+        result["runtime_trace"] = await runtime_trace.collect_runtime_trace(session_id)
 
         from evals.deepswe.skill_eval import session_ai_calls
 

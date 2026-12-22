@@ -22,6 +22,10 @@ class _FakeRegister:
     def get_state(self, session_id: str, key: str, default: Any = None) -> Any:
         return self.data.get((session_id, key), default)
 
+    def set_state(self, session_id: str, key: str, value: Any) -> bool:
+        self.data[(session_id, key)] = value
+        return True
+
 
 @pytest.fixture()
 def registers(monkeypatch: pytest.MonkeyPatch) -> _FakeRegister:
@@ -147,6 +151,63 @@ def _async_events(events: list[dict[str, Any]]):
         return events
 
     return _read
+
+
+def test_agent_trace_falls_back_to_persistent_state_register(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The container suite reads after session mem may be gone; DB is durable."""
+    import runtime
+
+    mem = _FakeRegister()
+    db = _FakeRegister(
+        {
+            ("main", StateKey.TOKEN_BUDGET_INPUT_USED): 900,
+            ("main", StateKey.TOKEN_BUDGET_OUTPUT_USED): 40,
+            ("main", StateKey.TOKEN_BUDGET_CACHE_READ): 700,
+            ("main", StateKey.TOKEN_BUDGET_COST): 0.02,
+            ("main", StateKey.ITERATION_BUDGET_USED): 4,
+        }
+    )
+    monkeypatch.setattr(rt, "state_register_mem", mem)
+    monkeypatch.setattr(runtime, "state_register_db", db)
+    monkeypatch.setattr(rt, "_read_events", _async_events([]))
+
+    trace = asyncio.run(rt._agent_trace("main"))
+
+    assert trace["tokens"] == {"input": 900, "output": 40, "cache_read": 700, "cache_write": 0}
+    assert trace["estimated_cost_usd"] == 0.02
+    assert trace["iterations_used"] == 4
+    assert mem.get_state("main", StateKey.TOKEN_BUDGET_INPUT_USED) == 900
+
+
+def test_agent_trace_prefers_tool_ledger_frequency_and_model_calls(
+    registers: _FakeRegister, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Container evals have no tool_start trajectory rows; the ledger is complete."""
+    monkeypatch.setattr(rt, "_read_events", _async_events([]))
+
+    class _Ledger:
+        def snapshot(self, session_id: str) -> list[dict[str, Any]]:
+            assert session_id == "child"
+            return [
+                {"tool_name": "todo"},
+                {"tool_name": "todo"},
+                {"tool_name": "read_file"},
+            ]
+
+        def model_calls(self, session_id: str) -> int:
+            assert session_id == "child"
+            return 9
+
+    import evals.shared.tool_ledger as ledger_mod
+
+    monkeypatch.setattr(ledger_mod, "_ACTIVE", _Ledger())
+
+    trace = asyncio.run(rt._agent_trace("child"))
+
+    assert trace["tool_frequency"] == {"todo": 2, "read_file": 1}
+    assert trace["iterations_used"] == 9
 
 
 def test_collect_runtime_trace_normalizes_the_root_key(
