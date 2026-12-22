@@ -42,10 +42,10 @@ def test_main_agent_budget_dominates_every_child() -> None:
     assert max(children) < ITERATION_BUDGET["main_agent_max_iterations"]
 
 
-def test_taskflow_children_have_a_run_level_cap_above_one_turn() -> None:
-    assert SUBAGENT_INFRA["explore_run_max_iterations"] == 150
-    assert SUBAGENT_INFRA["executor_run_max_iterations"] == 220
-    assert SUBAGENT_INFRA["explore_run_max_iterations"] > ITERATION_BUDGET["explore_max_iterations"]
-    assert (
-        SUBAGENT_INFRA["executor_run_max_iterations"] > ITERATION_BUDGET["executor_max_iterations"]
-    )
+def test_continuation_boost_settings_are_bounded() -> None:
+    assert 0 < SUBAGENT_INFRA["continuation_boost_ratio"] < 1
+    assert SUBAGENT_INFRA["continuation_boost_max_rounds"] >= 1
+    assert 1 < SUBAGENT_INFRA["continuation_boost_cap_multiplier"] <= 2
+    assert 0 < SUBAGENT_INFRA["continuation_boost_threshold"] < 1
+    assert 0 < SUBAGENT_INFRA["continuation_repeat_threshold"] <= 1
+    assert SUBAGENT_INFRA["continuation_repeat_min_chars"] > 0

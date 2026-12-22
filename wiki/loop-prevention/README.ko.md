@@ -68,7 +68,7 @@
 
 ### 턴 수준: `IterationBudget`
 
-턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 210, executor 서브에이전트는 150, 그 외 워커 에이전트는 120 (기본값 120; 메인/서브 상한은 각각 210/150 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 매 턴 리셋됩니다. TaskFlow 스텝 자식은 추가로 run 수준 누적 상한(`run_iteration_cap` / `run_iteration_used`; executor 220 / worker 150; 비-TaskFlow 0)을 가지며 `before_agent`에서 초기화되지 않습니다. 상한 초과 다음 호출은 종단 AIMessage를 반환하고 goal loop / steer 경로가 `BUDGET_EXHAUSTED`와 `run_iteration_budget_exhausted(used/cap)`로 확정합니다.
+턴당 **모델 호출**만 1회 1단위로 셉니다. 도구 호출 쌍은 총 1단위입니다——호출을 담은 `AIMessage`를 만든 모델 호출이며, `ToolMessage` 결과는 무료입니다. `HumanMessage` / `SystemMessage` / 주입된 system-reminder 자체는 소모하지 않고, 뒤따르는 모델 호출만 소모합니다. 메인 에이전트는 210, executor 서브에이전트는 150, 그 외 워커 에이전트는 120 (기본값 120; 메인/서브 상한은 각각 210/150 기본값보다 낮게 설정할 수 없음). 소진된 모델 호출은 **모델을 호출하지 않고** 터미널 AIMessage를 반환하므로, 마지막으로 도구를 요청한 AIMessage의 도구 호출과 결과는 끝까지 실행됩니다(쌍을 깨지 않음). 내부 완료 통지 턴은 면제됩니다(반복을 소모하지 않음). 카운터(`iteration_budget` / `iteration_budget_used`)는 일반 턴마다 리셋됩니다. 연속 턴(goal-loop의 `CONTINUE`/`DRIFTED`와 steer)은 `CONTINUATION_TURN`을 설정해 `before_agent`가 누적 카운터와 부스트된 상한을 유지합니다. 원래 상한의 남은 예산이 50% 이하인 연속은 3회 감소 부스트(상한 1.5x: explore 120->180, executor 150->225)를 받지만, 연속된 긴 결과의 유사도가 >80%이면 거부됩니다. 부스트 없이 `used >= cap`이면 `BUDGET_EXHAUSTED`와 `goal_loop_budget_exhausted_no_boost`로 확정됩니다. 기존 `run_iteration_cap` / `run_iteration_used` 키는 제거되었습니다.
 
 ### 턴 수준: `ExecutionAdvisorGate`(메인 에이전트 전용)
 
@@ -231,7 +231,7 @@
 
 `agent/tools/subagent/spawn/completion_judge.py`는 `complete_subagent_run`이 확정하기 전에 자식 실행의 최신 응답을 심사해 `done` / `continue`를 반환합니다. `continue` 판정은 판정기의 `continuation_prompt`를 자식의 다음 인간 턴으로 주입하고, 실행은 같은 checkpoint 스레드에서 계속됩니다.
 
-- 루프는 `goal_max_turns`(첫 턴 포함)로 제한되며 `_execute_subagent`에서 계산됩니다. 예산이 소진되면 실행은 OK로 확정되고 `error="goal_loop_budget_exhausted"`를 가집니다.
+- `goal_max_turns`(첫 턴 포함)는 안전망입니다. 연속 턴은 감소 부스트로 per-turn 예산을 확장하며, DONE 판정 없이 소진되면 `BUDGET_EXHAUSTED`와 `error="goal_loop_budget_exhausted"`(부스트 불가 시 `goal_loop_budget_exhausted_no_boost`)로 확정됩니다.
 - 모든 spawn에서 실행됩니다: 완료 판정기는 항상 작동하고, `sessions_spawn`이 노출하는 것은 예산 덮어쓰기 `goal_max_turns`(기본 5)뿐입니다. 단일 턴 예산(`goal_max_turns=1`)이면 자식은 한 번만 실행됩니다.
 - Fail-open: 모델 오류, 파싱 불가 응답은 `done`으로 저하되므로 판정기가 서브에이전트를 루프에 가둘 수 없습니다.
 
@@ -277,7 +277,7 @@ verdict는 fail-open이고, 명시적 `VERIFY_FAIL`는 `failed_todos`에 지정�
 | 가드 | 고도 | 상태의 집 | 리셋 시점 |
 |---|---|---|---|
 | `ToolGuardrails` | 턴 (도구 호출) | `state_register_mem` (`tool_guardrail_state`) | 매 턴 (`before_agent`) |
-| `IterationBudget` | 턴 (모델 호출 수) | `state_register_mem` | 매 턴 |
+| `IterationBudget` | 턴 (모델 호출 수) | `state_register_mem` | 일반 턴(연속은 누적 유지) |
 | `MaxTokensBoostMiddleware` | 모델 호출 (잘림) | `request.model_settings` + `is_stream_turn` 플래그 | 매 턴; 플래그는 `_cleanup`에서 해제 |
 | `OutputRepetitionGuard` | 턴 + 세션 (텍스트) | 6개 세션 키 | halt 플래그는 턴별; 해시 히스토리는 세션별 (서브에이전트 해체 시 해제) |
 | `RepetitionGuardWrapper` | 스트림 호출 (텍스트) | in-flight + halt 키 | 모델 호출별 |

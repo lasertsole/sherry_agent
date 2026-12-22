@@ -25,8 +25,12 @@ class SubagentInfraConfig(TypedDict):
     capture_retry_interval_ms: int
     steer_abort_settle_timeout: float
     completion_coalesce_enabled: bool
-    explore_run_max_iterations: int
-    executor_run_max_iterations: int
+    continuation_boost_ratio: float
+    continuation_boost_max_rounds: int
+    continuation_boost_cap_multiplier: float
+    continuation_boost_threshold: float
+    continuation_repeat_threshold: float
+    continuation_repeat_min_chars: int
 
 
 SUBAGENT_INFRA: SubagentInfraConfig = {
@@ -51,13 +55,17 @@ SUBAGENT_INFRA: SubagentInfraConfig = {
     "capture_max_wait_ms": 5000,
     "capture_retry_interval_ms": 500,
     "steer_abort_settle_timeout": 5.0,
-    # Per-RUN cumulative model-call ceilings for TaskFlow step children across
-    # goal-loop turns (per-turn budgets reset each turn). Explore 150 / executor
-    # 220 allow roughly two turns; non-TaskFlow spawns and main are unlimited.
-    "explore_run_max_iterations": 150,
-    "executor_run_max_iterations": 220,
     # Coalesce same-flow completion announcements: while another step is still
     # DISPATCHED, the completion only enters the steering queue (no EventBus,
     # no auto-turn) and the last completion wakes the main agent once.
     "completion_coalesce_enabled": True,
+    # Goal-loop continuation budget boost: when a continuation turn starts with
+    # <= threshold of the original per-turn cap remaining, extend the cap by a
+    # decreasing series (base, ceil(2/3 base), ceil(1/3 base)) up to 1.5x.
+    "continuation_boost_ratio": 0.25,
+    "continuation_boost_max_rounds": 3,
+    "continuation_boost_cap_multiplier": 1.5,
+    "continuation_boost_threshold": 0.50,
+    "continuation_repeat_threshold": 0.80,
+    "continuation_repeat_min_chars": 200,
 }

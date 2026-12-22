@@ -167,7 +167,7 @@ goal loop は予算が 1 ターンを超えるすべての spawn で実行され
                 （DONE、継続プロンプトが空、または turns_used == goal_max_turns まで繰り返し）
 ```
 
-`DRIFTED` は直近の作業が元のタスクに寄与しない場合を指します（ファイルを読むなどの準備作業は `CONTINUE`／`DONE` のまま）。漂移すると、`metadata={"internal": true, "provenance": "drift_correction"}` 付きの修正指示 `HumanMessage` が注入され、タスクと受け入れ基準（または判定器自身の修正テキスト）を引用します。漂移カウンタは間の `CONTINUE` をまたいでもリセットされず蓄積します。3 回の漂移で `error="task_drift_3_times"` とともに `BUDGET_EXHAUSTED` が報告されます——ターン予算ゲートより前に判定されるため、最終ターンの漂移が単なる枯渇と誤表示されることはありません。`goal_max_turns` を使い切っても `DONE` 判定がなければ、実行は `BUDGET_EXHAUSTED` として確定し `error="goal_loop_budget_exhausted"` が記録されます——子は作業したが完了を証明できなかった状態です。継続プロンプトが空の場合もループは終わります。予算 `1` では子は単一ターンのまま、つまり判定器は一切呼ばれません。別に、TaskFlow ステップの子は goal-loop のターンをまたぐ **run 単位の累積モデル呼び出し上限**を持ちます（executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220、その他ワーカー 150、非 TaskFlow は 0/無制限）。`IterationBudget` は `before_agent` でリセットせず累積し、上限超過で拒否された呼び出しは `BUDGET_EXHAUSTED` と `error="run_iteration_budget_exhausted(used/cap)"` で確定します。
+`DRIFTED` は直近の作業が元のタスクに寄与しない場合を指します（ファイルを読むなどの準備作業は `CONTINUE`／`DONE` のまま）。漂移すると、`metadata={"internal": true, "provenance": "drift_correction"}` 付きの修正指示 `HumanMessage` が注入され、タスクと受け入れ基準（または判定器自身の修正テキスト）を引用します。漂移カウンタは間の `CONTINUE` をまたいでもリセットされず蓄積します。3 回の漂移で `error="task_drift_3_times"` とともに `BUDGET_EXHAUSTED` が報告されます——ターン予算ゲートより前に判定されるため、最終ターンの漂移が単なる枯渇と誤表示されることはありません。`goal_max_turns` を使い切っても `DONE` 判定がなければ、実行は `BUDGET_EXHAUSTED` として確定し `error="goal_loop_budget_exhausted"` が記録されます——子は作業したが完了を証明できなかった状態です。継続プロンプトが空の場合もループは終わります。予算 `1` では子は単一ターンのまま、つまり判定器は一切呼ばれません。旧 run 単位上限は削除されました。継続ターン（goal-loop の `CONTINUE`/`DRIFTED` と steer）は `CONTINUATION_TURN` を設定し、`before_agent` は `iteration_budget_used` とブースト済みの `iteration_budget` をリセットせず保持します。継続開始時の残り予算が元の上限の 50% 以下なら、`try_continuation_boost` が 3 回の逓減ブースト（base、ceil(2/3 base)、ceil(1/3 base)、上限 1.5x：explore 120->180、executor 150->225）を加えます。連続する長い結果の類似度が >80% ならブーストを拒否します。ブーストなしで `used >= cap` なら、ループは `BUDGET_EXHAUSTED` と `error="goal_loop_budget_exhausted_no_boost"` で確定します。
 
 ## 🤝 子エージェント・ハンドオフ（Phase 1）
 
@@ -256,7 +256,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 
 | つまみ | 場所 | 既定値 | 効果 |
 |--------|------|--------|------|
-| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop のターン予算（最初のターンを含む） |
+| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop のターン安全網（最初のターンを含む。継続ブーストが主な予算制限） |
 | spawn ごとの `goal_max_turns` | `sessions_spawn` パラメータ | `None` → 設定値 | 単一 spawn の予算を上書き |
 | spawn ごとの `run_timeout_seconds` | `sessions_spawn` パラメータ / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 実行**とそのサブツリー**のウォールクロック上限：実行に凍結され、子孫は親の残り予算で上限化（1 秒の即時失敗フロア）；OK 以外で終わった親は生存中の子孫をカスケード kill |
 | `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume がステップをブロックする前に `FAILED` 判定を再試行する回数 |

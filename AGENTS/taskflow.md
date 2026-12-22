@@ -69,12 +69,19 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       call is skipped when the opening turn produced a result AND the child
       session's ledger shows a passing, non-stale row — the ledger already
       carries the verdict a simple spawn would otherwise pay a model call for.
-      TaskFlow step children also carry a per-run cumulative model-call cap
-      (executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, other
-      workers 150, non-TaskFlow 0/unlimited): `IterationBudget` accumulates
-      without resetting at `before_agent`, and a blocked call past the cap
-      finalizes `RunOutcomeStatus.BUDGET_EXHAUSTED` with
-      `run_iteration_budget_exhausted(used/cap)`.
+      Continuation turns (goal-loop CONTINUE/DRIFTED and steer) set
+      `CONTINUATION_TURN` so `IterationBudget.before_agent` keeps the
+      accumulated `iteration_budget_used` and any boosted
+      `iteration_budget`; `try_continuation_boost` extends the per-turn cap in
+      a decreasing 3-round series (base, ceil(2/3 base), ceil(1/3 base), max
+      1.5x: explore 120->180, executor 150->225) when remaining <= 50% of the
+      original cap, denying consecutive >80%-similar long results. Without a
+      boost and with `used >= cap`, the goal loop finalizes
+      `RunOutcomeStatus.BUDGET_EXHAUSTED` with
+      `goal_loop_budget_exhausted_no_boost`; the old `RUN_ITER_CAP` /
+      `RUN_ITER_USED` keys are removed and each new run/step resets
+      `CONTINUATION_BOOST_COUNT` / `CONTINUATION_BOOST_TOTAL` /
+      `CONTINUATION_TURN`.
       Exhausting `goal_max_turns` WITHOUT a DONE verdict is
       `RunOutcomeStatus.BUDGET_EXHAUSTED` (never `OK`): the child did work but
       never proved completion, so delivery declares `step_outcome="blocked"`,

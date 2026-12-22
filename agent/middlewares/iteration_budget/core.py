@@ -1,9 +1,15 @@
 """Per-turn model-call budget for an agent.
 
 Each agent instance holds an :class:`IterationBudget`;
-the cap comes from ``max_iterations`` (default 50). One unit is charged per
-MODEL call (the call that produces an AIMessage); a tool-call pair costs one
-unit total because its ToolMessage result is free.
+the cap comes from ``max_iterations`` (the built-in default is 120; the main
+and child chains pass their own role ceilings). One unit is charged per MODEL
+call (the call that produces an AIMessage); a tool-call pair costs one unit
+total because its ToolMessage result is free.
+
+A normal turn resets the per-turn counter in ``before_agent``. Continuation
+turns (goal-loop CONTINUE/DRIFTED and steer) set ``CONTINUATION_TURN`` so the
+counter keeps accumulating; goal-loop continuations may also boost the cap
+through ``try_continuation_boost``.
 
 When the budget is exhausted the middleware returns a terminal
 ``AIMessage`` instead of calling the model, forcing the conversation to
@@ -25,18 +31,19 @@ from langchain.agents.middleware.types import (
     ExtendedModelResponse,
 )
 
-from runtime import StateKey, state_register_db, state_register_mem
+from runtime import StateKey, state_register_mem
 from config.features import ITERATION_BUDGET
 
 from agent.middlewares.base import BeforeAgentHooksMixin, require_session_id
 from agent.middlewares.subagent_completion_drain.core import _is_internal_completion
 
-
-_MISSING = object()
+# Keep the original alias so try_continuation_boost can honor either a
+# core-module monkeypatch or a runtime-module monkeypatch (goal-loop tests).
+_ORIGINAL_STATE_MEM = state_register_mem
 
 
 class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
-    """Enforce a hard cap on model-call iterations per turn and per run.
+    """Enforce a hard per-turn model-call cap, cumulative across continuations.
 
     One unit is charged per MODEL call (the call that produces an AIMessage),
     never per stored message. A tool-call pair therefore costs exactly one
@@ -52,7 +59,7 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
     Parameters
     ----------
     max_iterations : int
-        Maximum number of model calls allowed in a single turn. Default **80**
+        Maximum number of model calls allowed in a single turn. Default **120**
         (the built-in fallback; the main and child chains pass their own).
     cap_resolver : Callable[[str], int] | None
         Optional per-session ceiling resolver (Preset Roles → Advanced's iteration
@@ -69,8 +76,6 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
 
     _BUDGET_KEY = StateKey.ITERATION_BUDGET
     _USED_KEY = StateKey.ITERATION_BUDGET_USED
-    _RUN_USED_KEY = StateKey.RUN_ITER_USED
-    _RUN_CAP_KEY = StateKey.RUN_ITER_CAP
 
     def __init__(
         self,
@@ -128,69 +133,10 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
     def _get_session_id(self, state: AgentState) -> str:
         return require_session_id(state, "IterationBudget: session_id is required")
 
-    @staticmethod
-    def _read_run_state(session_id: str, key: str, default: int) -> int:
-        """Read a run-level counter (mem hot tier, DB fallback after restart)."""
-        value = state_register_mem.get_state(session_id, key, _MISSING)
-        if value is not _MISSING and value is not None:
-            try:
-                return int(value)
-            except (TypeError, ValueError):
-                return default
-        try:
-            value = state_register_db.get_state(session_id, key, None)
-        except Exception:  # noqa: BLE001 - a read failure means absent/unlimited
-            logger.debug("IterationBudget: run-state DB read failed for {}", key, exc_info=True)
-            value = None
-        if value is None:
-            value = default
-        try:
-            resolved = int(value)
-        except (TypeError, ValueError):
-            resolved = default
-        # Cache the resolved value in the hot tier (also caches the 0/unlimited
-        # default so main/non-flow sessions never touch the DB again).
-        state_register_mem.set_state(session_id, key, resolved)
-        return resolved
-
-    @staticmethod
-    def _write_run_used(session_id: str, used: int) -> None:
-        """Dual-write the cumulative run counter (mem hot tier + DB durability)."""
-        state_register_mem.set_state(session_id, StateKey.RUN_ITER_USED, used)
-        try:
-            state_register_db.set_state(session_id, StateKey.RUN_ITER_USED, used)
-        except Exception:  # noqa: BLE001 - counter durability is best-effort
-            logger.debug("IterationBudget: run-state DB write failed", exc_info=True)
-
-    def _run_cap(self, session_id: str) -> int:
-        return self._read_run_state(session_id, self._RUN_CAP_KEY, 0)
-
-    def _run_used(self, session_id: str) -> int:
-        return self._read_run_state(session_id, self._RUN_USED_KEY, 0)
-
-    def _run_exhausted(self, session_id: str) -> bool:
-        cap = self._run_cap(session_id)
-        return cap > 0 and self._run_used(session_id) > cap
-
     def _consume(self, session_id: str) -> bool:
         logger.debug("[IB_TRACE] _consume enter session_id={}", session_id)
         cap = self._turn_cap(session_id)
         used: int = state_register_mem.get_state(session_id, self._USED_KEY, 0)
-        run_cap = self._run_cap(session_id)
-        run_used = self._run_used(session_id) if run_cap > 0 else 0
-        if run_cap > 0 and run_used >= run_cap:
-            if run_used == run_cap:
-                # Record the blocked ATTEMPT as cap+1 so the goal loop can tell
-                # "the last allowed call succeeded" (used == cap) from "the next
-                # call was refused by the run budget" (used > cap).
-                self._write_run_used(session_id, run_cap + 1)
-            logger.warning(
-                "IterationBudget: run budget exhausted for session {} (used={}, cap={})",
-                session_id,
-                max(run_used, run_cap + 1),
-                run_cap,
-            )
-            return False
         if used >= cap:
             logger.debug(
                 "[IB_TRACE] _consume exhausted session_id={} used={} max={}",
@@ -202,8 +148,6 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         used += 1
         remaining = cap - used
         state_register_mem.set_state(session_id, self._USED_KEY, used)
-        if run_cap > 0:
-            self._write_run_used(session_id, run_used + 1)
         self._observe_model_call(session_id, used, cap)
         logger.debug(
             "session_id {} consume {} times, {} remaining before halt", session_id, used, remaining
@@ -235,9 +179,23 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
 
     def _before_agent_impl(self, state: AgentState) -> None:
         session_id = self._get_session_id(state)
-        cap = self._resolve_cap(session_id)
-        state_register_mem.set_state(session_id, self._BUDGET_KEY, cap)
-        state_register_mem.set_state(session_id, self._USED_KEY, 0)
+        continuation = bool(
+            state_register_mem.get_state(session_id, StateKey.CONTINUATION_TURN, False)
+        )
+        if continuation:
+            # A continuation turn keeps the accumulated counter and any boosted
+            # cap; only fill the cap if it was never initialized.
+            current = state_register_mem.get_state(session_id, self._BUDGET_KEY, None)
+            if not isinstance(current, int) or current < self._floor:
+                state_register_mem.set_state(
+                    session_id, self._BUDGET_KEY, self._resolve_cap(session_id)
+                )
+        else:
+            state_register_mem.set_state(
+                session_id, self._BUDGET_KEY, self._resolve_cap(session_id)
+            )
+            state_register_mem.set_state(session_id, self._USED_KEY, 0)
+        state_register_mem.set_state(session_id, StateKey.CONTINUATION_TURN, False)
 
     def _wrap_model_call_impl(
         self,
@@ -250,23 +208,6 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         session_id = self._get_session_id(request.state)
 
         if not self._consume(session_id):
-            if self._run_exhausted(session_id):
-                cap = self._run_cap(session_id)
-                used = self._run_used(session_id)
-                logger.warning(
-                    "IterationBudget run budget exhausted for session {} (used={}, cap={}). "
-                    "Returning terminal message instead of calling model.",
-                    session_id,
-                    used,
-                    cap,
-                )
-                return AIMessage(
-                    content=(
-                        f"The run iteration budget ({used}/{cap}) has been exhausted. "
-                        "I must stop here. Please summarize what has been accomplished "
-                        "and what remains to be done."
-                    )
-                )
             remaining = self._remaining(session_id)
             cap = self._turn_cap(session_id)
             logger.warning(
@@ -317,3 +258,101 @@ class IterationBudget(BeforeAgentHooksMixin, AgentMiddleware):
         if terminal is not None:
             return terminal
         return await handler(request)
+
+
+def _text_similarity(a: str, b: str) -> float:
+    """Quick similarity check using stdlib SequenceMatcher (bounded to 2000 chars)."""
+    from difflib import SequenceMatcher
+
+    return SequenceMatcher(None, a[:2000], b[:2000]).ratio()
+
+
+def _boost_state_mem():
+    """Resolve the active state register for boost reads/writes.
+
+    Production has one object. Tests sometimes patch the runtime attribute
+    (as the lifecycle tests do) and sometimes this module's global (as the
+    middleware tests do); honor whichever was replaced.
+    """
+    import runtime
+
+    runtime_mem = getattr(runtime, "state_register_mem", state_register_mem)
+    if state_register_mem is _ORIGINAL_STATE_MEM and runtime_mem is not _ORIGINAL_STATE_MEM:
+        return runtime_mem
+    return state_register_mem
+
+
+def try_continuation_boost(
+    session_id: str,
+    original_cap: int,
+    last_result_text: str | None,
+    prev_result_text: str | None,
+) -> int | None:
+    """Try to boost ITERATION_BUDGET on a goal-loop continuation turn.
+
+    Checks ``remaining = current_cap - used <= original_cap * threshold`` on
+    every continuation; only an actual boost consumes a boost slot. Additions
+    decrease across slots: base -> ceil(2/3 base) -> ceil(1/3 base), capped at
+    ``original_cap * cap_multiplier``. Returns the new cap when boosted, else
+    None.
+    """
+    if original_cap <= 0:
+        return None
+    import math
+
+    from config.features import SUBAGENT_INFRA
+
+    ratio = float(SUBAGENT_INFRA.get("continuation_boost_ratio", 0.25))
+    max_rounds = int(SUBAGENT_INFRA.get("continuation_boost_max_rounds", 3))
+    cap_mult = float(SUBAGENT_INFRA.get("continuation_boost_cap_multiplier", 1.5))
+    threshold = float(SUBAGENT_INFRA.get("continuation_boost_threshold", 0.50))
+    repeat_threshold = float(SUBAGENT_INFRA.get("continuation_repeat_threshold", 0.80))
+    repeat_min_chars = int(SUBAGENT_INFRA.get("continuation_repeat_min_chars", 200))
+
+    mem = _boost_state_mem()
+    used = int(mem.get_state(session_id, StateKey.ITERATION_BUDGET_USED, 0) or 0)
+    current_cap = mem.get_state(session_id, StateKey.ITERATION_BUDGET, original_cap)
+    if not isinstance(current_cap, int) or current_cap <= 0:
+        current_cap = original_cap
+
+    remaining = current_cap - used
+    trigger_line = original_cap * threshold
+    if remaining > trigger_line:
+        return None
+
+    boost_count = int(mem.get_state(session_id, StateKey.CONTINUATION_BOOST_COUNT, 0) or 0)
+    if boost_count >= max_rounds:
+        return None
+
+    if (
+        last_result_text
+        and prev_result_text
+        and len(last_result_text) >= repeat_min_chars
+        and len(prev_result_text) >= repeat_min_chars
+        and _text_similarity(last_result_text, prev_result_text) > repeat_threshold
+    ):
+        logger.warning("Continuation boost denied: result_text repeat detected")
+        return None
+
+    base = max(1, math.ceil(original_cap * ratio))
+    multiplier = (max_rounds - boost_count) / max_rounds if max_rounds > 0 else 0
+    addition = max(1, math.ceil(base * multiplier))
+    total_additions = int(mem.get_state(session_id, StateKey.CONTINUATION_BOOST_TOTAL, 0) or 0)
+    hard_ceiling = int(original_cap * cap_mult)
+    new_cap = min(original_cap + total_additions + addition, hard_ceiling)
+    if new_cap <= current_cap:
+        return None
+
+    mem.set_state(session_id, StateKey.ITERATION_BUDGET, new_cap)
+    mem.set_state(session_id, StateKey.CONTINUATION_BOOST_COUNT, boost_count + 1)
+    mem.set_state(session_id, StateKey.CONTINUATION_BOOST_TOTAL, total_additions + addition)
+    logger.info(
+        "Continuation boost #{}: +{} -> per-turn cap={} (ceiling={}, used={}, remaining={})",
+        boost_count + 1,
+        addition,
+        new_cap,
+        hard_ceiling,
+        used,
+        remaining,
+    )
+    return new_cap

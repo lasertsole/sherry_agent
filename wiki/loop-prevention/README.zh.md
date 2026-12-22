@@ -68,7 +68,7 @@
 
 ### 回合级：`IterationBudget`
 
-每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 210 次，执行者（executor）150 次，其他 worker Agent 120 次（基础默认 120；主/子上限不得低于各自的 210/150 默认值）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）每回合重置。TaskFlow step 子代理另有 run 级累计上限（`run_iteration_cap` / `run_iteration_used`；executor 220 / worker 150；非 TaskFlow 为 0），`before_agent` 从不重置：超过上限的下一次调用返回终止 AIMessage，goal loop / steer 路径以 `BUDGET_EXHAUSTED` 和 `run_iteration_budget_exhausted(used/cap)` 终结。
+每回合只计**模型调用**，每次 1 单位。一次工具调用对只算 1 单位：产生该调用 `AIMessage` 的那次模型调用；其 `ToolMessage` 结果免费。`HumanMessage` / `SystemMessage` / 注入的 system-reminder 本身不计次——只有随后的模型调用才计。主 Agent 210 次，执行者（executor）150 次，其他 worker Agent 120 次（基础默认 120；主/子上限不得低于各自的 210/150 默认值）。预算耗尽时，模型调用**不再调用模型**、直接返回终止 AIMessage；因此最后一条已请求工具的 AIMessage 仍会完整执行其工具调用并拿到 ToolMessage（成对不拆）。内部完成通知回合豁免（不消耗迭代次数）。计数器（`iteration_budget` / `iteration_budget_used`）在每个普通回合重置；续跑回合（goal-loop `CONTINUE`/`DRIFTED` 与 steer）设置 `CONTINUATION_TURN`，让 `before_agent` 保留累计计数与加成后的上限。续跑时剩余预算 ≤ 原始上限的 50% 会获得递减三轮加成（上限 1.5x：explore 120->180、executor 150->225），但连续较长结果相似度 >80% 时拒绝；没有可用加成且 `used >= cap` 时以 `BUDGET_EXHAUSTED` 和 `goal_loop_budget_exhausted_no_boost` 终结。旧 `run_iteration_cap` / `run_iteration_used` 键已删除。
 
 ### 回合级：`ExecutionAdvisorGate`（仅主 Agent）
 
@@ -228,7 +228,7 @@
 
 `agent/tools/subagent/spawn/completion_judge.py` 在 `complete_subagent_run` 最终定稿前审查子运行的最新回复，返回 `done` / `continue`。`continue` 判定把判别器的 `continuation_prompt` 作为子 Agent 的下一轮人类回合注入，运行在同一 checkpoint 线程上继续。
 
-- 该循环由 `goal_max_turns`（含首轮）限定，在 `_execute_subagent` 中计数；预算耗尽时运行以 OK 定稿并带 `error="goal_loop_budget_exhausted"`。
+- `goal_max_turns`（含首轮）是安全网；续跑回合通过递减加成扩展 per-turn 预算，耗尽且没有 DONE 判定时以 `BUDGET_EXHAUSTED` 和 `error="goal_loop_budget_exhausted"`（或无加成可用时的 `goal_loop_budget_exhausted_no_boost`）终结。
 - 它会在每次 spawn 时运行：完成判别器恒被调用，`sessions_spawn` 只暴露 `goal_max_turns`（默认 5）作为预算覆盖。单轮预算（`goal_max_turns=1`）时子 Agent 只运行一次。
 - Fail-open：模型错误或响应无法解析时降级为 `done`，因此判别器绝不会把子 Agent 困在循环里。
 
@@ -272,7 +272,7 @@ verify todo 的验收由调用方**自行完成**——不再为它 spawn 或等
 | 护栏 | 高度 | 状态所在 | 重置时机 |
 |---|---|---|---|
 | `ToolGuardrails` | 回合（工具调用） | `state_register_mem`（`tool_guardrail_state`） | 每回合（`before_agent`） |
-| `IterationBudget` | 回合（模型调用计数） | `state_register_mem` | 每回合 |
+| `IterationBudget` | 回合（模型调用计数） | `state_register_mem` | 普通回合（续跑保留累计） |
 | `MaxTokensBoostMiddleware` | 模型调用（截断） | `request.model_settings` + `is_stream_turn` 标志 | 每回合；标志在 `_cleanup` 清除 |
 | `OutputRepetitionGuard` | 回合 + 会话（文本） | 6 个会话键 | halt 标志按回合；哈希历史按会话（子 Agent 拆除时释放） |
 | `RepetitionGuardWrapper` | 流式调用（文本） | in-flight + halt 键 | 每次模型调用 |

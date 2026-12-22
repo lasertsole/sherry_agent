@@ -151,7 +151,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── continue → 把判别器的 continuation_prompt 作为下一条
   │     │   HumanMessage 注入同一 checkpoint 线程；轮次计入
   │     │   goal_max_turns（含首轮）
-  │     └── 预算耗尽 → 以 OK 定稿并带 error="goal_loop_budget_exhausted"
+  │     └── goal_max_turns 用尽 → BUDGET_EXHAUSTED (goal_loop_budget_exhausted[_no_boost])
   │
   └── 4. Finally（无论如何都会执行）
         ├── TimeoutError   → outcome = TIMEOUT
@@ -163,7 +163,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup 流程
 ```
 
-TaskFlow step 子代理（`run.flow_id`）在 goal-loop 多轮之间还受**run 级累计模型调用上限**约束：executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220，其他 worker 150，普通非 TaskFlow spawn 为 0（不限制）。`lifecycle._execute_subagent_scoped` 在 run 入口重置 `RUN_ITER_USED` 并发布 `RUN_ITER_CAP`（mem + DB）；`IterationBudget` 累加 run 计数且不在 `before_agent` 重置，因此耗尽后下一次模型调用被拦截，`_run_goal_loop`（或 steer 路径）以 `BUDGET_EXHAUSTED` 和 `error="run_iteration_budget_exhausted(used/cap)"` 终结。`used == cap` 时最后一次允许的调用仍可被判为 `DONE`；只有被拦截的尝试（`used > cap`）才强制耗尽。
+续跑回合（goal-loop `CONTINUE`/`DRIFTED` 与 steer）设置 `CONTINUATION_TURN`，让 `before_agent` 保留 `iteration_budget_used` 与已加成的 `iteration_budget`；`try_continuation_boost` 在剩余预算 ≤ 原始上限 50% 时按递减 3 轮序列加成，最高 1.5x（explore 120->180、executor 150->225），并在连续较长结果相似度 >80% 时拒绝。没有可用加成且 `used >= cap` 时，goal loop 以 `BUDGET_EXHAUSTED` 和 `error="goal_loop_budget_exhausted_no_boost"` 终结；旧 `RUN_ITER_CAP`/`RUN_ITER_USED` 键已删除。每个新 run/step 重置 `CONTINUATION_BOOST_COUNT` / `CONTINUATION_BOOST_TOTAL` / `CONTINUATION_TURN`。
 
 #### 子 Agent 输出契约
 

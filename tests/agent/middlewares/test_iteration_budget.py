@@ -185,75 +185,85 @@ class TestIterationBudget:
 
         assert IterationBudget._BUDGET_KEY == "iteration_budget"
         assert IterationBudget._USED_KEY == "iteration_budget_used"
-        assert IterationBudget._RUN_USED_KEY == "run_iteration_used"
-        assert IterationBudget._RUN_CAP_KEY == "run_iteration_cap"
+        assert not hasattr(IterationBudget, "_RUN_USED_KEY")
+        assert not hasattr(IterationBudget, "_RUN_CAP_KEY")
 
-    def test_run_budget_accumulates_across_turns(self, fresh_state_register):
+    def test_before_agent_continuation_keeps_used_and_boosted_cap(self, fresh_state_register):
         from agent.middlewares.iteration_budget import IterationBudget
+        from runtime import StateKey
 
-        db = _DictRegister()
         ib = IterationBudget(max_iterations=5)
-        with (
-            patch(
-                "agent.middlewares.iteration_budget.core.state_register_mem",
-                fresh_state_register,
-            ),
-            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
+        with patch(
+            "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
-            fresh_state_register.set_state("s1", ib._RUN_CAP_KEY, 3)
+            fresh_state_register.set_state("s1", ib._BUDGET_KEY, 9)
+            fresh_state_register.set_state("s1", ib._USED_KEY, 7)
+            fresh_state_register.set_state("s1", StateKey.CONTINUATION_TURN, True)
             ib._before_agent_impl(as_state({"session_id": "s1"}))
-            assert ib._consume("s1") is True  # run 1
-            assert ib._consume("s1") is True  # run 2
+            assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 9
+            assert fresh_state_register.get_state("s1", ib._USED_KEY) == 7
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_TURN) is False
 
+            # A normal turn resets both cap (resolver/static) and used.
             ib._before_agent_impl(as_state({"session_id": "s1"}))
+            assert fresh_state_register.get_state("s1", ib._BUDGET_KEY) == 5
             assert fresh_state_register.get_state("s1", ib._USED_KEY) == 0
-            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 2
 
-            assert ib._consume("s1") is True  # run 3 (at cap)
-            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 3
-            assert ib._consume("s1") is False  # blocked attempt recorded as cap+1
-            assert fresh_state_register.get_state("s1", ib._USED_KEY) == 1
-            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 4
-            assert db.get_state("s1", ib._RUN_USED_KEY) == 4
+    def test_continuation_boost_series_threshold_and_repeat_guard(self, fresh_state_register):
+        from agent.middlewares.iteration_budget.core import try_continuation_boost
+        from runtime import StateKey
 
-    def test_run_budget_zero_keeps_legacy_unlimited_turns(self, fresh_state_register):
-        from agent.middlewares.iteration_budget import IterationBudget
-
-        db = _DictRegister()
-        ib = IterationBudget(max_iterations=2)
-        with (
-            patch(
-                "agent.middlewares.iteration_budget.core.state_register_mem",
-                fresh_state_register,
-            ),
-            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
+        with patch(
+            "agent.middlewares.iteration_budget.core.state_register_mem", fresh_state_register
         ):
-            fresh_state_register.set_state("s1", ib._RUN_CAP_KEY, 0)
-            for _turn in range(3):
-                ib._before_agent_impl(as_state({"session_id": "s1"}))
-                assert ib._consume("s1") is True
-                assert ib._consume("s1") is True
-                assert ib._consume("s1") is False
-            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY, 0) == 0
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET, 120)
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET_USED, 50)
+            # Remaining 70 > 60 threshold: no boost and no slot consumed.
+            assert try_continuation_boost("s1", 120, None, None) is None
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_BOOST_COUNT, 0) == 0
 
-    def test_run_budget_recovers_from_db_after_memory_loss(self, fresh_state_register):
-        from agent.middlewares.iteration_budget import IterationBudget
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET_USED, 100)
+            assert try_continuation_boost("s1", 120, None, None) == 150
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_BOOST_COUNT) == 1
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_BOOST_TOTAL) == 30
 
-        db = _DictRegister()
-        ib = IterationBudget(max_iterations=5)
-        db.set_state("s1", ib._RUN_CAP_KEY, 2)
-        db.set_state("s1", ib._RUN_USED_KEY, 2)
-        with (
-            patch(
-                "agent.middlewares.iteration_budget.core.state_register_mem",
-                fresh_state_register,
-            ),
-            patch("agent.middlewares.iteration_budget.core.state_register_db", db),
-        ):
-            assert ib._consume("s1") is False
-            assert db.get_state("s1", ib._RUN_USED_KEY) == 3
-            assert fresh_state_register.get_state("s1", ib._RUN_CAP_KEY) == 2
-            assert fresh_state_register.get_state("s1", ib._RUN_USED_KEY) == 3
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET_USED, 150)
+            assert try_continuation_boost("s1", 120, None, None) == 170
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET_USED, 170)
+            assert try_continuation_boost("s1", 120, None, None) == 180
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_BOOST_COUNT) == 3
+            assert fresh_state_register.get_state("s1", StateKey.CONTINUATION_BOOST_TOTAL) == 60
+
+            fresh_state_register.set_state("s1", StateKey.ITERATION_BUDGET_USED, 180)
+            assert try_continuation_boost("s1", 120, None, None) is None
+            assert fresh_state_register.get_state("s1", StateKey.ITERATION_BUDGET) == 180
+
+            # Executor series caps at 1.5x (225).
+            fresh_state_register.set_state("s2", StateKey.ITERATION_BUDGET, 150)
+            fresh_state_register.set_state("s2", StateKey.ITERATION_BUDGET_USED, 120)
+            assert try_continuation_boost("s2", 150, None, None) == 188
+            fresh_state_register.set_state("s2", StateKey.ITERATION_BUDGET_USED, 188)
+            assert try_continuation_boost("s2", 150, None, None) == 214
+            fresh_state_register.set_state("s2", StateKey.ITERATION_BUDGET_USED, 214)
+            assert try_continuation_boost("s2", 150, None, None) == 225
+
+            # Near-identical long outputs deny the boost (stuck loop).
+            fresh_state_register.set_state("s3", StateKey.ITERATION_BUDGET, 120)
+            fresh_state_register.set_state("s3", StateKey.ITERATION_BUDGET_USED, 120)
+            a = "a" * 300
+            b = "a" * 290 + "b" * 10
+            assert try_continuation_boost("s3", 120, a, b) is None
+            assert fresh_state_register.get_state("s3", StateKey.ITERATION_BUDGET) == 120
+            assert fresh_state_register.get_state("s3", StateKey.CONTINUATION_BOOST_COUNT, 0) == 0
+
+            # Short outputs skip similarity entirely and still get the boost.
+            assert try_continuation_boost("s3", 120, "same", "same") == 150
+
+    def test_continuation_boost_skips_when_original_cap_is_absent(self):
+        from agent.middlewares.iteration_budget.core import try_continuation_boost
+
+        assert try_continuation_boost("missing-cap", 0, None, None) is None
+        assert try_continuation_boost("missing-cap", -5, None, None) is None
 
     def test_cap_resolver_sets_this_turns_ceiling(self, fresh_state_register):
         """The Advanced iteration limit replaces the static cap per session."""

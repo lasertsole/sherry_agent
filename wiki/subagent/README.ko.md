@@ -167,7 +167,7 @@ goal loop는 예산이 한 턴을 초과하는 모든 spawn에서 실행되고, 
             (DONE, 빈 연속 프롬프트, 또는 turns_used == goal_max_turns까지 반복)
 ```
 
-`DRIFTED`는 최근 작업이 원래 작업에 기여하지 않을 때를 뜻합니다(파일 읽기 같은 준비 작업은 `CONTINUE`/`DONE`으로 유지). 드리프트가 감지되면 `metadata={"internal": true, "provenance": "drift_correction"}`가 붙은 교정 `HumanMessage`가 주입되어 작업과 수용 기준(또는 판정기 자체의 교정 텍스트)을 인용합니다. 드리프트 카운터는 사이의 `CONTINUE`를 거쳐도 초기화되지 않고 누적됩니다. 드리프트가 3회 누적되면 `error="task_drift_3_times"`와 함께 `BUDGET_EXHAUSTED`로 보고됩니다——턴 예산 게이트보다 먼저 판정되므로 마지막 턴의 드리프트가 단순 소진으로 오인되지 않습니다. `goal_max_turns`를 소진하고도 `DONE` 판정이 없으면 실행은 `BUDGET_EXHAUSTED`로 확정되고 `error="goal_loop_budget_exhausted"`가 기록됩니다——자식은 작업했지만 완료를 증명하지 못한 상태입니다. 연속 프롬프트가 비어 있어도 루프는 끝납니다. 예산 `1`이면 자식은 단일 턴으로 남고, 판정기는 아예 호출되지 않습니다. 별도로, TaskFlow 스텝 자식은 goal-loop 턴을 넘어 **run 수준 누적 모델 호출 상한**을 가집니다(executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, 기타 워커 150, 비-TaskFlow 0/무제한). `IterationBudget`은 `before_agent`에서 초기화하지 않고 누적하며, 상한 초과로 차단된 호출은 `BUDGET_EXHAUSTED`와 `error="run_iteration_budget_exhausted(used/cap)"`로 확정됩니다.
+`DRIFTED`는 최근 작업이 원래 작업에 기여하지 않을 때를 뜻합니다(파일 읽기 같은 준비 작업은 `CONTINUE`/`DONE`으로 유지). 드리프트가 감지되면 `metadata={"internal": true, "provenance": "drift_correction"}`가 붙은 교정 `HumanMessage`가 주입되어 작업과 수용 기준(또는 판정기 자체의 교정 텍스트)을 인용합니다. 드리프트 카운터는 사이의 `CONTINUE`를 거쳐도 초기화되지 않고 누적됩니다. 드리프트가 3회 누적되면 `error="task_drift_3_times"`와 함께 `BUDGET_EXHAUSTED`로 보고됩니다——턴 예산 게이트보다 먼저 판정되므로 마지막 턴의 드리프트가 단순 소진으로 오인되지 않습니다. `goal_max_turns`를 소진하고도 `DONE` 판정이 없으면 실행은 `BUDGET_EXHAUSTED`로 확정되고 `error="goal_loop_budget_exhausted"`가 기록됩니다——자식은 작업했지만 완료를 증명하지 못한 상태입니다. 연속 프롬프트가 비어 있어도 루프는 끝납니다. 예산 `1`이면 자식은 단일 턴으로 남고, 판정기는 아예 호출되지 않습니다. 기존 run 수준 상한은 제거되었습니다. 연속 턴(goal-loop의 `CONTINUE`/`DRIFTED`와 steer)은 `CONTINUATION_TURN`을 설정해 `before_agent`가 `iteration_budget_used`와 부스트된 `iteration_budget`을 초기화하지 않고 유지합니다. 연속 시작 시 남은 예산이 원래 상한의 50% 이하이면 `try_continuation_boost`가 3회 감소 부스트(base, ceil(2/3 base), ceil(1/3 base), 1.5x 상한: explore 120->180, executor 150->225)를 더합니다. 연속된 긴 결과의 유사도가 >80%이면 부스트를 거부합니다. 부스트 불가 상태에서 `used >= cap`이면 루프는 `BUDGET_EXHAUSTED`와 `error="goal_loop_budget_exhausted_no_boost"`로 종결됩니다.
 
 ## 🤝 하위 에이전트 핸드오프(Phase 1)
 
@@ -255,7 +255,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 
 | 노브 | 위치 | 기본값 | 효과 |
 |------|------|--------|------|
-| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 턴 예산(첫 턴 포함) |
+| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 턴 안전망(첫 턴 포함; 연속 부스트가 주요 예산 제한) |
 | spawn별 `goal_max_turns` | `sessions_spawn` 파라미터 | `None` → 설정값 | 단일 spawn의 예산 재정의 |
 | spawn별 `run_timeout_seconds` | `sessions_spawn` 파라미터 / `SubagentConfig.run_timeout_seconds` | `600`초 | 실행 **및 그 하위 트리**의 벽시계 상한: 실행에 고정되고, 자손은 부모의 남은 예산으로 상한이 적용됨(1초 즉시 실패 하한); OK가 아닌 부모는 살아 있는 자손을 캐스케이드 kill |
 | `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume가 단계를 차단하기 전 `FAILED` 판정을 재시도하는 횟수 |

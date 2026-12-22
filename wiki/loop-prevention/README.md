@@ -68,7 +68,7 @@ Details that matter:
 
 ### Turn level: `IterationBudget`
 
-Counts **model calls** per turn, one unit each. A tool-call pair costs exactly one unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Main agent 210, the executor subagent 150, other worker agents 120 (base default 120; main/sub ceilings cannot be set below their 210/150 defaults). An exhausted model call returns a terminal AIMessage **instead of calling the model**, so a tool call already requested by the last budgeted AIMessage still runs and its pair stays intact. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every turn. TaskFlow step children additionally carry a run-level cumulative cap (`run_iteration_cap` / `run_iteration_used`; executor 220 / worker 150; non-TaskFlow 0) that `before_agent` never resets: the next call past it returns a terminal AIMessage, and the goal loop / steered path finalizes `BUDGET_EXHAUSTED` with `run_iteration_budget_exhausted(used/cap)`.
+Counts **model calls** per turn, one unit each. A tool-call pair costs exactly one unit: the model call that produced the calling `AIMessage`; its `ToolMessage` result is free. `HumanMessage` / `SystemMessage` / injected system reminders never charge on their own — only the next model call does. Main agent 210, the executor subagent 150, other worker agents 120 (base default 120; main/sub ceilings cannot be set below their 210/150 defaults). An exhausted model call returns a terminal AIMessage **instead of calling the model**, so a tool call already requested by the last budgeted AIMessage still runs and its pair stays intact. Internal completion-notification turns are exempt (they don't pay iterations). Counters (`iteration_budget` / `iteration_budget_used`) reset every normal turn; continuation turns (goal-loop `CONTINUE`/`DRIFTED` and steer) set `CONTINUATION_TURN` so `before_agent` keeps the accumulated counter and boosted cap. Goal-loop continuations with <= 50% of the original cap remaining receive a decreasing 3-round boost up to 1.5x (explore 120->180, executor 150->225) unless consecutive long results are >80% similar; when no boost remains and `used >= cap`, the loop finalizes `BUDGET_EXHAUSTED` with `goal_loop_budget_exhausted_no_boost`. The old `run_iteration_cap` / `run_iteration_used` keys are gone.
 
 ### Turn level: `ExecutionAdvisorGate` (main agent only)
 
@@ -264,9 +264,11 @@ response before `complete_subagent_run` finalizes it and returns `done` /
 the child's next human turn and the run continues on the same checkpoint
 thread.
 
-- The loop is bounded by `goal_max_turns` (including the first turn), counted
-  in `_execute_subagent`; when the budget is spent the run finalizes OK with
-  `error="goal_loop_budget_exhausted"`.
+- `goal_max_turns` (including the first turn) is a safety net; continuation
+  turns extend the per-turn budget with the decreasing boost and exhausting it
+  without a DONE verdict finalizes `BUDGET_EXHAUSTED` with
+  `error="goal_loop_budget_exhausted"` (or `goal_loop_budget_exhausted_no_boost`
+  when no boost remains).
 - It runs for every spawn: the completion judge is always engaged, and
   `sessions_spawn` exposes `goal_max_turns` (default 5) as the budget override.
   A single-turn budget (`goal_max_turns=1`) runs the child once.
@@ -351,7 +353,7 @@ caller's prompt-level self-check unchanged.
 | Guard | Altitude | State home | Reset when |
 |---|---|---|---|
 | `ToolGuardrails` | Turn (tool calls) | `state_register_mem` (`tool_guardrail_state`) | Every turn (`before_agent`) |
-| `IterationBudget` | Turn (model-call count) | `state_register_mem` | Every turn |
+| `IterationBudget` | Turn (model-call count) | `state_register_mem` | Normal turns (continuation keeps count) |
 | `MaxTokensBoostMiddleware` | Model call (truncation) | `request.model_settings` + `is_stream_turn` flag | Per turn; flag cleared in `_cleanup` |
 | `OutputRepetitionGuard` | Turn + session (text) | 6 session keys | Halt flag per turn; hash history per session (released on subagent teardown) |
 | `RepetitionGuardWrapper` | Stream call (text) | In-flight + halt key | Per model call |

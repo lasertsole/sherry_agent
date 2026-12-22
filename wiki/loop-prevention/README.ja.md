@@ -68,7 +68,7 @@
 
 ### ターンレベル: `IterationBudget`
 
-ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 210、executor サブエージェントは 150、その他のワーカーエージェントは 120 (ベースデフォルト 120; メイン/サブの上限はそれぞれ 210/150 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は毎ターン リセットされます。TaskFlow ステップの子にはさらに run 単位の累積上限(`run_iteration_cap` / `run_iteration_used`、executor 220 / worker 150、非 TaskFlow 0)があり、`before_agent` ではリセットされません。上限超過の次の呼び出しは終端 AIMessage を返し、goal loop / steer 経路が `BUDGET_EXHAUSTED` と `run_iteration_budget_exhausted(used/cap)` で確定します。
+ターンごとに**モデル呼び出し**だけを 1 回 1 単位で数えます。ツール呼び出しのペアは合計 1 単位です——呼び出しを行う `AIMessage` を生成したモデル呼び出しで、`ToolMessage` の結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。メインエージェントは 210、executor サブエージェントは 150、その他のワーカーエージェントは 120 (ベースデフォルト 120; メイン/サブの上限はそれぞれ 210/150 の既定値より低く設定できません)。予算が尽きたモデル呼び出しは**モデルを呼ばずに**ターミナル AIMessage を返すので、最後にツールを要求した AIMessage のツール呼び出しと結果は最後まで実行されます(ペアを壊しません)。内部の完了通知ターンは免除されます(反復回数を消費しません)。カウンタ(`iteration_budget` / `iteration_budget_used`)は通常ターンごとにリセットされます。継続ターン（goal-loop の `CONTINUE`/`DRIFTED` と steer）は `CONTINUATION_TURN` を設定し、`before_agent` は累積カウンタとブースト済み上限を保持します。元の上限の残りが 50% 以下の継続は 3 回の逓減ブースト（上限 1.5x：explore 120->180、executor 150->225）を受けますが、連続する長い結果の類似度が >80% なら拒否されます。ブーストなしで `used >= cap` なら `BUDGET_EXHAUSTED` と `goal_loop_budget_exhausted_no_boost` で確定します。旧 `run_iteration_cap` / `run_iteration_used` キーは削除されました。
 
 ### ターンレベル: `ExecutionAdvisorGate`（メインエージェント専用）
 
@@ -232,7 +232,7 @@
 
 `agent/tools/subagent/spawn/completion_judge.py` は `complete_subagent_run` が確定する前に子実行の最新応答を審査し、`done` / `continue` を返します。`continue` 判定は判定器の `continuation_prompt` を子の次の人間ターンとして注入し、実行は同じ checkpoint スレッド上で継続します。
 
-- ループは `goal_max_turns`（最初のターンを含む）で制限され、`_execute_subagent` で数えられます。予算を使い切ると実行は OK で確定し、`error="goal_loop_budget_exhausted"` を持ちます。
+- `goal_max_turns`（最初のターンを含む）は安全網です。継続ターンは逓減ブーストで per-turn 予算を拡張し、DONE 判定なしで枯渇すると `BUDGET_EXHAUSTED` と `error="goal_loop_budget_exhausted"`（ブーストなしなら `goal_loop_budget_exhausted_no_boost`）で確定します。
 - すべての spawn で実行されます：完了判定器は常に作動し、`sessions_spawn` が公開するのは予算上書きの `goal_max_turns`（既定 5）だけです。単一ターン予算（`goal_max_turns=1`）なら子は一度だけ実行されます。
 - Fail-open：モデルエラーや応答が解析不能な場合は `done` に縮退するため、判定器がサブエージェントをループに閉じ込めることはありません。
 
@@ -278,7 +278,7 @@ verdict は fail-open です。明示的な `VERIFY_FAIL` は `failed_todos` に
 | ガード | 高さ | 状態の住処 | リセットのタイミング |
 |---|---|---|---|
 | `ToolGuardrails` | ターン (ツール呼び出し) | `state_register_mem` (`tool_guardrail_state`) | 毎ターン (`before_agent`) |
-| `IterationBudget` | ターン (モデル呼び出し回数) | `state_register_mem` | 毎ターン |
+| `IterationBudget` | ターン (モデル呼び出し回数) | `state_register_mem` | 通常ターン（継続は累積を保持） |
 | `MaxTokensBoostMiddleware` | モデル呼び出し (切断) | `request.model_settings` + `is_stream_turn` フラグ | 毎ターン; フラグは `_cleanup` でクリア |
 | `OutputRepetitionGuard` | ターン + セッション (テキスト) | 6 つのセッションキー | halt フラグはターンごと、ハッシュ履歴はセッションごと (サブエージェント解体で解放) |
 | `RepetitionGuardWrapper` | ストリーム呼び出し (テキスト) | in-flight + halt キー | モデル呼び出しごと |

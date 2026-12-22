@@ -163,7 +163,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── continue → inject the judge's continuation_prompt as the next
   │     │   HumanMessage on the SAME checkpoint thread; turns are counted
   │     │   against goal_max_turns (including the first)
-  │     └── budget spent → finalize OK with error="goal_loop_budget_exhausted"
+  │     └── goal_max_turns spent → BUDGET_EXHAUSTED (goal_loop_budget_exhausted[_no_boost])
   │
   └── 4. Finally (always executed)
         ├── TimeoutError   → outcome = TIMEOUT
@@ -175,7 +175,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup flow internally
 ```
 
-TaskFlow step children (`run.flow_id`) also enforce a **per-run cumulative model-call cap** across goal-loop turns: executor `SUBAGENT_INFRA["executor_run_max_iterations"]` = 220, other workers 150, and ordinary non-TaskFlow spawns 0 (unlimited). `lifecycle._execute_subagent_scoped` resets `RUN_ITER_USED` at run entry and publishes `RUN_ITER_CAP` (mem + DB); `IterationBudget` increments the run counter without resetting it at `before_agent`, so an exhausted run stops the next model call and `_run_goal_loop` (or the steered path) finalizes `BUDGET_EXHAUSTED` with error `run_iteration_budget_exhausted(used/cap)`. A final allowed call at `used == cap` can still be judged `DONE`; only a blocked attempt (`used > cap`) forces exhaustion.
+Continuation turns (goal-loop `CONTINUE`/`DRIFTED` and steer) set `CONTINUATION_TURN` so `before_agent` keeps `iteration_budget_used` and any boosted `iteration_budget`; `try_continuation_boost` adds a decreasing 3-round series up to 1.5x (explore 120->180, executor 150->225) when remaining <= 50% of the original cap, and denies consecutive >80%-similar long results. When no boost remains and `used >= cap`, the goal loop finalizes `BUDGET_EXHAUSTED` with `error="goal_loop_budget_exhausted_no_boost"`; the old `RUN_ITER_CAP`/`RUN_ITER_USED` keys are removed. Each new run/step resets `CONTINUATION_BOOST_COUNT` / `CONTINUATION_BOOST_TOTAL` / `CONTINUATION_TURN`.
 
 #### Child Output Contract
 

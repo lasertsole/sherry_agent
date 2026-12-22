@@ -479,9 +479,8 @@ async def test_verification_falls_back_to_spawned_cwd_before_process_default(
 
 
 @pytest.mark.asyncio
-async def test_taskflow_child_initializes_role_run_budget(monkeypatch: pytest.MonkeyPatch):
+async def test_execution_resets_continuation_budget_state(monkeypatch: pytest.MonkeyPatch):
     import runtime
-    from agent.tools.subagent.types.functional_role import FunctionalRole
     from runtime.session.state_keys import StateKey
 
     mem = _DictRegister()
@@ -489,41 +488,102 @@ async def test_taskflow_child_initializes_role_run_budget(monkeypatch: pytest.Mo
     monkeypatch.setattr(runtime, "state_register_mem", mem)
     monkeypatch.setattr(runtime, "state_register_db", db)
 
-    executor_run = _make_run().model_copy(
-        update={"flow_id": "flow-1", "functional_role": FunctionalRole.EXECUTOR}
-    )
-    await _run_goal(monkeypatch, executor_run, _FakeChildAgent(["done"]), goal_max_turns=1)
-    assert mem.get_state(executor_run.child_session_key, StateKey.RUN_ITER_CAP) == 220
-    assert mem.get_state(executor_run.child_session_key, StateKey.RUN_ITER_USED) == 0
-    assert db.get_state(executor_run.child_session_key, StateKey.RUN_ITER_CAP) == 220
-    assert db.get_state(executor_run.child_session_key, StateKey.RUN_ITER_USED) == 0
+    run = _make_run()
+    key = run.child_session_key
+    mem.set_state(key, StateKey.CONTINUATION_BOOST_COUNT, 2)
+    mem.set_state(key, StateKey.CONTINUATION_BOOST_TOTAL, 55)
+    mem.set_state(key, StateKey.CONTINUATION_TURN, True)
 
-    worker_run = _make_run().model_copy(
-        update={"flow_id": "flow-2", "functional_role": FunctionalRole.EXPLORE}
-    )
-    await _run_goal(monkeypatch, worker_run, _FakeChildAgent(["done"]), goal_max_turns=1)
-    assert mem.get_state(worker_run.child_session_key, StateKey.RUN_ITER_CAP) == 150
+    await _run_goal(monkeypatch, run, _FakeChildAgent(["done"]), goal_max_turns=1)
 
-    plain_run = _make_run()
-    await _run_goal(monkeypatch, plain_run, _FakeChildAgent(["done"]), goal_max_turns=1)
-    assert mem.get_state(plain_run.child_session_key, StateKey.RUN_ITER_CAP) == 0
-    assert db.get_state(plain_run.child_session_key, StateKey.RUN_ITER_CAP) is None
+    assert mem.get_state(key, StateKey.CONTINUATION_BOOST_COUNT) == 0
+    assert mem.get_state(key, StateKey.CONTINUATION_BOOST_TOTAL) == 0
+    assert mem.get_state(key, StateKey.CONTINUATION_TURN) is False
 
 
 @pytest.mark.asyncio
-async def test_goal_loop_stops_when_run_budget_is_exhausted(monkeypatch: pytest.MonkeyPatch):
+async def test_goal_loop_continuation_marks_flag_and_boosts_budget(
+    monkeypatch: pytest.MonkeyPatch,
+):
     import runtime
     from runtime.session.state_keys import StateKey
 
     mem = _DictRegister()
     monkeypatch.setattr(runtime, "state_register_mem", mem)
     run = _make_run()
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 3)
-    recorded = _install_judge(monkeypatch, [_done()])
+    key = run.child_session_key
+    mem.set_state(key, StateKey.ITERATION_BUDGET, 8)
+    mem.set_state(key, StateKey.ITERATION_BUDGET_USED, 7)
+    _install_judge(monkeypatch, [_continue("keep going"), _done()])
+
+    seen_flags: list[bool] = []
+
+    async def _invoke(msgs: list) -> dict:
+        seen_flags.append(bool(mem.get_state(key, StateKey.CONTINUATION_TURN, False)))
+        mem.set_state(key, StateKey.CONTINUATION_TURN, False)  # what before_agent does
+        return {"messages": [_Msg("turn-2 output")]}
+
+    result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
+        run, _GOAL_TASK, "turn-1 output", _invoke, 5
+    )
+
+    assert result_text == "turn-2 output"
+    assert outcome is None
+    assert judge is not None and judge.verdict == CompletionVerdict.DONE
+    assert seen_flags == [True]
+    assert mem.get_state(key, StateKey.ITERATION_BUDGET) == 10
+    assert mem.get_state(key, StateKey.ITERATION_BUDGET_USED) == 7
+    assert mem.get_state(key, StateKey.CONTINUATION_BOOST_COUNT) == 1
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_continuation_skips_boost_when_remaining_is_high(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import runtime
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    run = _make_run()
+    key = run.child_session_key
+    mem.set_state(key, StateKey.ITERATION_BUDGET, 10)
+    mem.set_state(key, StateKey.ITERATION_BUDGET_USED, 4)
+    _install_judge(monkeypatch, [_continue("keep going"), _done()])
+
+    async def _invoke(_msgs: list) -> dict:
+        assert mem.get_state(key, StateKey.CONTINUATION_TURN) is True
+        return {"messages": [_Msg("turn-2 output")]}
+
+    result_text, outcome, _judge = await spawn_lifecycle._run_goal_loop(
+        run, _GOAL_TASK, "turn-1 output", _invoke, 5
+    )
+
+    assert result_text == "turn-2 output"
+    assert outcome is None
+    assert mem.get_state(key, StateKey.ITERATION_BUDGET) == 10
+    assert mem.get_state(key, StateKey.ITERATION_BUDGET_USED) == 4
+    assert mem.get_state(key, StateKey.CONTINUATION_BOOST_COUNT, 0) == 0
+
+
+@pytest.mark.asyncio
+async def test_goal_loop_exhausted_without_boost_returns_budget_exhausted(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    import runtime
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    run = _make_run()
+    key = run.child_session_key
+    mem.set_state(key, StateKey.ITERATION_BUDGET, 4)
+    mem.set_state(key, StateKey.ITERATION_BUDGET_USED, 4)
+    mem.set_state(key, StateKey.CONTINUATION_BOOST_COUNT, 3)
+    _install_judge(monkeypatch, [_continue("keep going")])
 
     async def _must_not_invoke(*_args: object, **_kwargs: object):
-        raise AssertionError("an exhausted run must not invoke the child again")
+        raise AssertionError("an exhausted continuation must not invoke the child again")
 
     result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
         run, _GOAL_TASK, "partial output", _must_not_invoke, 5
@@ -532,21 +592,20 @@ async def test_goal_loop_stops_when_run_budget_is_exhausted(monkeypatch: pytest.
     assert result_text == "partial output"
     assert outcome is not None
     assert outcome.status == RunOutcomeStatus.BUDGET_EXHAUSTED
-    assert outcome.error == "run_iteration_budget_exhausted(3/2)"
-    assert judge is None
-    assert recorded == []
+    assert outcome.error == "goal_loop_budget_exhausted_no_boost"
+    assert judge is not None and judge.verdict == CompletionVerdict.CONTINUE
 
 
 @pytest.mark.asyncio
-async def test_goal_loop_allows_judging_at_exact_run_cap(monkeypatch: pytest.MonkeyPatch):
+async def test_goal_loop_allows_judging_at_exact_budget_cap(monkeypatch: pytest.MonkeyPatch):
     import runtime
     from runtime.session.state_keys import StateKey
 
     mem = _DictRegister()
     monkeypatch.setattr(runtime, "state_register_mem", mem)
     run = _make_run()
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 2)
+    mem.set_state(run.child_session_key, StateKey.ITERATION_BUDGET, 2)
+    mem.set_state(run.child_session_key, StateKey.ITERATION_BUDGET_USED, 2)
     recorded = _install_judge(monkeypatch, [_done()])
 
     async def _must_not_invoke(*_args: object, **_kwargs: object):
@@ -563,31 +622,73 @@ async def test_goal_loop_allows_judging_at_exact_run_cap(monkeypatch: pytest.Mon
 
 
 @pytest.mark.asyncio
-async def test_goal_loop_terminates_after_a_continuation_exceeds_run_cap(
-    monkeypatch: pytest.MonkeyPatch,
-):
+async def test_drifted_continuation_marks_continuation_flag(monkeypatch: pytest.MonkeyPatch):
     import runtime
     from runtime.session.state_keys import StateKey
 
     mem = _DictRegister()
     monkeypatch.setattr(runtime, "state_register_mem", mem)
     run = _make_run()
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, 2)
-    mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 1)
-    recorded = _install_judge(monkeypatch, [_continue("keep going"), _done()])
+    key = run.child_session_key
+    mem.set_state(key, StateKey.ITERATION_BUDGET, 8)
+    mem.set_state(key, StateKey.ITERATION_BUDGET_USED, 7)
+    _install_judge(
+        monkeypatch,
+        [
+            CompletionJudgeResult(
+                CompletionVerdict.DRIFTED, "drifted", "", drift_correction="refocus"
+            ),
+            _done(),
+        ],
+    )
+    seen_flags: list[bool] = []
 
     async def _invoke(_msgs: list) -> dict:
-        # The next model call is refused by the run cap and records cap+1.
-        mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 3)
-        return {"messages": [_Msg("terminal budget message")]}
+        seen_flags.append(bool(mem.get_state(key, StateKey.CONTINUATION_TURN, False)))
+        mem.set_state(key, StateKey.CONTINUATION_TURN, False)
+        return {"messages": [_Msg("turn-2 output")]}
 
-    result_text, outcome, judge = await spawn_lifecycle._run_goal_loop(
+    result_text, outcome, _judge = await spawn_lifecycle._run_goal_loop(
         run, _GOAL_TASK, "turn-1 output", _invoke, 5
     )
 
-    assert result_text == "terminal budget message"
-    assert outcome is not None
-    assert outcome.status == RunOutcomeStatus.BUDGET_EXHAUSTED
-    assert outcome.error == "run_iteration_budget_exhausted(3/2)"
-    assert judge is not None and judge.verdict == CompletionVerdict.CONTINUE
-    assert len(recorded) == 1
+    assert result_text == "turn-2 output"
+    assert outcome is None
+    assert seen_flags == [True]
+    assert mem.get_state(key, StateKey.ITERATION_BUDGET) == 10
+
+
+@pytest.mark.asyncio
+async def test_steer_marks_continuation_turn(monkeypatch: pytest.MonkeyPatch):
+    import runtime
+    from agent.tools.subagent.control.steer import _execute_steered_subagent
+    from runtime.session.state_keys import StateKey
+
+    mem = _DictRegister()
+    db = _DictRegister()
+    monkeypatch.setattr(runtime, "state_register_mem", mem)
+    monkeypatch.setattr(runtime, "state_register_db", db)
+
+    async def _noop_complete(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "agent.tools.subagent.registry.lifecycle.complete_subagent_run", _noop_complete
+    )
+    pub_func = sys.modules.get("pub.func")
+    if pub_func is not None:
+        monkeypatch.setattr(pub_func, "build_agent_config", lambda **_: {}, raising=False)
+
+    run = _make_run()
+    seen_flags: list[bool] = []
+
+    class _Agent:
+        async def ainvoke(self, input, config):
+            seen_flags.append(
+                bool(mem.get_state(run.child_session_key, StateKey.CONTINUATION_TURN, False))
+            )
+            return {"messages": [_Msg("done")]}
+
+    await _execute_steered_subagent(run, _Agent(), "[STEER] go", 0.0)
+
+    assert seen_flags == [True]

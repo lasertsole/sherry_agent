@@ -296,8 +296,8 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 
 1 ターン内の**モデル呼び出し回数**に対するハード上限。ツール呼び出しのペアは合計 1 回だけ消費します（呼び出しを行う `AIMessage` を生成したモデル呼び出し）。その `ToolMessage` 結果は無料です。`HumanMessage` / `SystemMessage` / 注入された system-reminder 自体は消費せず、続くモデル呼び出しだけが消費します。コンストラクタ：`__init__(max_iterations: int = 120, *, floor: int = 1)`。メインエージェントは `IterationBudget(210, floor=210)`、executor サブエージェントは `IterationBudget(150, floor=120)`、その他のワーカーエージェントは `IterationBudget(120, floor=120)` を登録します。
 
-- `before_agent` は `state_register_mem` のカウンターをリセット：`iteration_budget = max_iterations`、`iteration_budget_used = 0`。
-- **Run 単位上限（`RUN_ITER_CAP` / `RUN_ITER_USED`）**：TaskFlow ステップの子（`run.flow_id`）は goal-loop のターンをまたいで累積モデル呼び出し上限を持ちます（`SUBAGENT_INFRA["executor_run_max_iterations"]`=220 / `["explore_run_max_iterations"]`=150）。通常の spawn とメインは 0（無制限）。`before_agent` は run カウンターを決してリセットせず、TaskFlow の子は mem + DB に二重書き込みし、再起動後は DB から復元します。上限を超える次の試行は終端 `AIMessage` を返して `cap+1` を記録するため、`used == cap`（最後の許可呼び出しはまだ判定可能）と `used > cap`（拒否された試行 -> goal loop が `BUDGET_EXHAUSTED("run_iteration_budget_exhausted(used/cap)")` で終了）を区別できます。
+- `before_agent` は通常ターンで `iteration_budget = max_iterations` と `iteration_budget_used = 0` をリセットします。`CONTINUATION_TURN` が付いている場合（goal-loop CONTINUE/DRIFTED または steer）、累積した `iteration_budget_used` とブースト済みの `iteration_budget` を保持し、フラグをクリアします。
+- **継続ブースト（`try_continuation_boost`）**：goal-loop の継続は `CONTINUATION_TURN` を設定し、残りが `<= original_cap * 0.50` の場合に上限を逓減 3 回シリーズ（base、ceil(2/3 base)、ceil(1/3 base)、最大 1.5x：explore 120->180、executor 150->225）で拡張します。`CONTINUATION_BOOST_COUNT` は実際にブーストした時だけ増加し、連続する長い結果の類似度が >80% なら拒否されます。ブーストなしで `used >= cap` なら、ループは `BUDGET_EXHAUSTED` と `goal_loop_budget_exhausted_no_boost` で確定します。旧 `RUN_ITER_CAP` / `RUN_ITER_USED` キーは削除されました。
 - `wrap_model_call` はモデル呼び出しごとに 1 消費。予算が尽きると**モデルを呼ばずに**終端 `AIMessage` を返します。
 - `wrap_tool_call` フックは**ありません**。ツールを要求した `AIMessage` の後に予算が尽きても、そのツール呼び出しと結果は最後まで実行され（ペアを壊さない）、**次の**モデル呼び出しが終端 `AIMessage` を返します。
 

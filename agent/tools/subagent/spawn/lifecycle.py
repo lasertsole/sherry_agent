@@ -28,7 +28,6 @@ from ..hooks.progress import fire_ended_hook, fire_progress_hook
 from ..output_caps import resolve_subagent_output_caps
 from ..registry import get_run, mark_run_running, remove_task, set_run_durable, update_run
 from ..session.cleanup import delete_subagent_session_for_cleanup
-from ..types.functional_role import FunctionalRole
 from ..types.registry import (
     ExecutionStatus,
     RunOutcome,
@@ -140,87 +139,22 @@ def _stamp_functional_role(run: SubagentRunRecord) -> None:
         logger.debug("Failed to stamp functional role", exc_info=True)
 
 
-def _run_iteration_cap_for(run: SubagentRunRecord) -> int:
-    """Per-run model-call cap for a TaskFlow step child (0 = unlimited)."""
-    if not run.flow_id:
-        return 0
-    from config.features import SUBAGENT_INFRA
+def _reset_continuation_budget_state(run: SubagentRunRecord) -> None:
+    """Reset goal-loop continuation boost state for a new run/step.
 
-    key = (
-        "executor_run_max_iterations"
-        if run.functional_role == FunctionalRole.EXECUTOR
-        else "explore_run_max_iterations"
-    )
-    try:
-        return max(0, int(SUBAGENT_INFRA.get(key, 0) or 0))
-    except (TypeError, ValueError):
-        return 0
-
-
-def _initialize_run_iteration_budget(run: SubagentRunRecord) -> None:
-    """Reset the per-run iteration counter and publish its cap for this run.
-
-    TaskFlow step children get the role cap; ordinary spawns and other spawns
-    with no flow get cap 0 (unlimited, preserving existing behavior). The
-    memory register is the hot tier; TaskFlow children also dual-write to the
-    durable register so a restart/steer continuation keeps the same run cap.
+    The per-turn cap itself is installed by IterationBudget.before_agent on the
+    first turn (CONTINUATION_TURN=False resets used=0 and resolves the cap).
+    Chain reuse starts a new run on the same session, so boost slots must reset.
     """
     try:
-        from runtime import StateKey, state_register_db, state_register_mem
+        from runtime import StateKey, state_register_mem
 
-        cap = _run_iteration_cap_for(run)
-        state_register_mem.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 0)
-        state_register_mem.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, cap)
-        if run.flow_id:
-            state_register_db.set_state(run.child_session_key, StateKey.RUN_ITER_USED, 0)
-            state_register_db.set_state(run.child_session_key, StateKey.RUN_ITER_CAP, cap)
+        key = run.child_session_key
+        state_register_mem.set_state(key, StateKey.CONTINUATION_BOOST_COUNT, 0)
+        state_register_mem.set_state(key, StateKey.CONTINUATION_BOOST_TOTAL, 0)
+        state_register_mem.set_state(key, StateKey.CONTINUATION_TURN, False)
     except Exception:  # noqa: BLE001 - budget publication must not block a spawn
-        logger.debug("Failed to initialize run iteration budget", exc_info=True)
-
-
-_RUN_STATE_MISSING = object()
-
-
-def _read_run_iteration_state(child_session_key: str, key: str, default: int) -> int:
-    """Read a run-level iteration key from mem, falling back to the durable DB."""
-    from runtime import state_register_db, state_register_mem
-
-    value = state_register_mem.get_state(child_session_key, key, _RUN_STATE_MISSING)
-    if value is _RUN_STATE_MISSING or value is None:
-        try:
-            value = state_register_db.get_state(child_session_key, key, None)
-        except Exception:  # noqa: BLE001 - a read failure means absent/default
-            logger.debug("run iteration state DB read failed for {}", key, exc_info=True)
-            value = None
-        if value is None:
-            value = default
-        state_register_mem.set_state(child_session_key, key, value)
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
-
-
-def _run_iteration_budget_outcome(child_session_key: str) -> RunOutcome | None:
-    """Return BUDGET_EXHAUSTED once the per-run model-call cap was exceeded."""
-    from runtime import StateKey
-
-    cap = _read_run_iteration_state(child_session_key, StateKey.RUN_ITER_CAP, 0)
-    if cap <= 0:
-        return None
-    used = _read_run_iteration_state(child_session_key, StateKey.RUN_ITER_USED, 0)
-    if used <= cap:
-        return None
-    logger.warning(
-        "Subagent {} run iteration budget exhausted ({}/{})",
-        child_session_key,
-        used,
-        cap,
-    )
-    return RunOutcome(
-        status=RunOutcomeStatus.BUDGET_EXHAUSTED,
-        error=f"run_iteration_budget_exhausted({used}/{cap})",
-    )
+        logger.debug("Failed to reset continuation budget state", exc_info=True)
 
 
 async def reset_child_provider_client(child_agent: Any) -> None:
@@ -955,10 +889,14 @@ async def _run_goal_loop(
 ) -> tuple[str | None, RunOutcome | None, Any]:
     """Review each turn until DONE/FAILED or the goal-loop budget is spent.
 
-    The judge now consumes handoff fact checks plus step criteria. FAILED is a
+    The judge consumes handoff fact checks plus step criteria. FAILED is a
     deterministic contradiction and is returned immediately for TaskFlow resume
-    to retry; CONTINUE/DRIFTED still inject a follow-up turn.
+    to retry; CONTINUE/DRIFTED inject a follow-up turn. Continuation turns set
+    CONTINUATION_TURN so the child's per-turn counter is not reset, and may
+    receive a decreasing continuation boost up to 1.5x the original cap.
     """
+    from agent.middlewares.iteration_budget.core import try_continuation_boost
+    from runtime import StateKey, state_register_mem
     from .completion_judge import CompletionJudgeResult, CompletionVerdict, judge_completion
 
     turns_used = 1
@@ -966,10 +904,40 @@ async def _run_goal_loop(
     judge_result: Any = None
     acceptance = _read_acceptance(run.child_session_key)
     chain, allowed, criteria = _lookup_step_context(run)
+    key = run.child_session_key
+    original_cap = state_register_mem.get_state(key, StateKey.ITERATION_BUDGET, 0)
+    if not isinstance(original_cap, int) or original_cap <= 0:
+        original_cap = 0
+    prev_result_text: str | None = None
+
+    def _prepare_continuation() -> RunOutcome | None:
+        """Apply boost/exhaustion check and mark the next turn as continuation."""
+        if original_cap > 0:
+            new_cap = try_continuation_boost(key, original_cap, result_text, prev_result_text)
+            if new_cap is not None:
+                logger.info("Goal loop continued with boosted per-turn cap={}", new_cap)
+            else:
+                used = state_register_mem.get_state(key, StateKey.ITERATION_BUDGET_USED, 0) or 0
+                current_cap = state_register_mem.get_state(
+                    key, StateKey.ITERATION_BUDGET, original_cap
+                )
+                if not isinstance(current_cap, int) or current_cap <= 0:
+                    current_cap = original_cap
+                try:
+                    used_int = int(used)
+                except (TypeError, ValueError):
+                    used_int = 0
+                if used_int >= current_cap:
+                    return RunOutcome(
+                        status=RunOutcomeStatus.BUDGET_EXHAUSTED,
+                        error="goal_loop_budget_exhausted_no_boost",
+                    )
+        # before_agent consumes this flag: keep ITERATION_BUDGET_USED (and any
+        # boosted ITERATION_BUDGET) instead of resetting for the continuation.
+        state_register_mem.set_state(key, StateKey.CONTINUATION_TURN, True)
+        return None
+
     while True:
-        run_budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
-        if run_budget_outcome is not None:
-            return result_text, run_budget_outcome, judge_result
         handoff = _extract_handoff_json(result_text)
         verification = await _verification_for_run(run, handoff, chain, allowed)
         if turns_used == 1 and _first_turn_self_evident(result_text, verification):
@@ -1012,6 +980,10 @@ async def _run_goal_loop(
             )
             from langchain_core.messages import HumanMessage
 
+            budget_outcome = _prepare_continuation()
+            if budget_outcome is not None:
+                return result_text, budget_outcome, judge_result
+            prev_result_text = result_text
             agent_result = await invoke(
                 [
                     HumanMessage(
@@ -1036,6 +1008,10 @@ async def _run_goal_loop(
             return result_text, None, judge_result
         from langchain_core.messages import HumanMessage
 
+        budget_outcome = _prepare_continuation()
+        if budget_outcome is not None:
+            return result_text, budget_outcome, judge_result
+        prev_result_text = result_text
         agent_result = await invoke([HumanMessage(content=judge_result.continuation_prompt)])
         result_text = _extract_result_text(agent_result, strip_handoff=False)
         turns_used += 1
@@ -1100,7 +1076,7 @@ async def _execute_subagent_scoped(
     effective_deny = _effective_child_deny(run)
     _store_step_output_schema(run.child_session_key, output_schema)
     _stamp_functional_role(run)
-    _initialize_run_iteration_budget(run)
+    _reset_continuation_budget_state(run)
 
     # Optimistic default — overridden by the appropriate exception handler below
     result_text: str | None = None
@@ -1309,10 +1285,6 @@ async def _execute_subagent_scoped(
             )
             if budget_outcome is not None:
                 outcome = budget_outcome
-        else:
-            run_budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
-            if run_budget_outcome is not None:
-                outcome = run_budget_outcome
 
         # Extract the layer's handoff from the raw answer (JSON handoff
         # sub-object or legacy fenced block), then strip it from stored

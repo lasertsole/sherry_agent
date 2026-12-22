@@ -30,7 +30,8 @@ class CompletionJudgeConfig(TypedDict):
     """Master switch for the goal loop and every judge call it would make."""
 
     goal_max_turns: int
-    """Goal-loop turn budget (including the first turn) before it is exhausted."""
+    """Goal-loop turn safety net (including the first turn); continuation boost
+    is the primary budget limiter, this caps runaway loops if boost misbehaves."""
 
     fact_check: bool
     """Whether handoff claims are verified against shadow git and trajectory."""
@@ -47,6 +48,7 @@ class CompletionJudgeConfig(TypedDict):
 
 COMPLETION_JUDGE: CompletionJudgeConfig = {
     "enabled": True,
+    # Safety net: 1 opening turn + 3 decreasing boost rounds + 1 spare turn.
     "goal_max_turns": 5,
     "fact_check": True,
     "max_retries": 2,

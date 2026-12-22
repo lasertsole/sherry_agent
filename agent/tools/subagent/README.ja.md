@@ -153,7 +153,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── continue → 判定器の continuation_prompt を次の HumanMessage として
   │     │   同じ checkpoint スレッドに注入；ターンは goal_max_turns に
   │     │   カウントされる（最初のターンを含む）
-  │     └── 予算枯渇 → error="goal_loop_budget_exhausted" 付きで OK 確定
+  │     └── goal_max_turns 枯渇 → BUDGET_EXHAUSTED (goal_loop_budget_exhausted[_no_boost])
   │
   └── 4. Finally（必ず実行）
         ├── TimeoutError   → outcome = TIMEOUT
@@ -165,7 +165,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup フローを開始
 ```
 
-TaskFlow ステップの子（`run.flow_id`）は goal-loop のターンをまたぐ**run 単位の累積モデル呼び出し上限**も持ちます：executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220、その他のワーカー 150、通常の非 TaskFlow spawn は 0（無制限）。`lifecycle._execute_subagent_scoped` が run 入口で `RUN_ITER_USED` をリセットし `RUN_ITER_CAP` を公開（mem + DB）し、`IterationBudget` は `before_agent` で run カウンターをリセットせず累積します。枯渇すると次のモデル呼び出しが拒否され、`_run_goal_loop`（または steer 経路）が `BUDGET_EXHAUSTED` と `error="run_iteration_budget_exhausted(used/cap)"` で確定します。`used == cap` の最後の許可呼び出しは `DONE` 判定可能で、拒否された試行（`used > cap`）だけが枯渇を強制します。
+継続ターン（goal-loop の `CONTINUE`/`DRIFTED` と steer）は `CONTINUATION_TURN` を設定し、`before_agent` は `iteration_budget_used` とブースト済みの `iteration_budget` を保持します。`try_continuation_boost` は残りが元の上限の 50% 以下なら減少 3 ラウンドのシリーズ（最大 1.5x：explore 120->180、executor 150->225）を加え、連続する長い結果の類似度が >80% なら拒否します。ブーストなしで `used >= cap` なら goal loop は `BUDGET_EXHAUSTED` と `error="goal_loop_budget_exhausted_no_boost"` で確定します。旧 `RUN_ITER_CAP`/`RUN_ITER_USED` キーは削除されました。新しい run/step ごとに `CONTINUATION_BOOST_COUNT` / `CONTINUATION_BOOST_TOTAL` / `CONTINUATION_TURN` をリセットします。
 
 #### 子エージェント出力契約
 

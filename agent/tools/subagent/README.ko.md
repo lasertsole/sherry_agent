@@ -154,7 +154,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
   │     ├── continue → 판정기의 continuation_prompt를 다음 HumanMessage로
   │     │   같은 checkpoint 스레드에 주입; 턴은 goal_max_turns에
   │     │   포함되어 계산(첫 턴 포함)
-  │     └── 예산 소진 → error="goal_loop_budget_exhausted"와 함께 OK 확정
+  │     └── goal_max_turns 소진 → BUDGET_EXHAUSTED (goal_loop_budget_exhausted[_no_boost])
   │
   └── 4. Finally (항상 실행)
         ├── TimeoutError   → outcome = TIMEOUT
@@ -166,7 +166,7 @@ _execute_subagent(run, system_prompt, user_message, ...)
               Announce + Cleanup 흐름 시작
 ```
 
-TaskFlow 스텝 자식(`run.flow_id`)은 goal-loop 턴을 넘어 **run 수준 누적 모델 호출 상한**도 적용받습니다: executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220, 기타 워커 150, 일반 비-TaskFlow spawn은 0(무제한). `lifecycle._execute_subagent_scoped`가 run 진입 시 `RUN_ITER_USED`를 초기화하고 `RUN_ITER_CAP`을 게시(mem + DB)하며, `IterationBudget`은 `before_agent`에서 run 카운터를 초기화하지 않고 누적합니다. 소진 시 다음 모델 호출이 차단되고 `_run_goal_loop`(또는 steer 경로)가 `BUDGET_EXHAUSTED`와 `error="run_iteration_budget_exhausted(used/cap)"`로 확정합니다. `used == cap`의 마지막 허용 호출은 `DONE` 판정이 가능하며, 차단된 시도(`used > cap`)만 소진을 강제합니다.
+연속 턴(goal-loop의 `CONTINUE`/`DRIFTED`와 steer)은 `CONTINUATION_TURN`을 설정해 `before_agent`가 `iteration_budget_used`와 부스트된 `iteration_budget`을 유지합니다. `try_continuation_boost`는 남은 예산이 원래 상한의 50% 이하이면 3회 감소 시리즈(최대 1.5x: explore 120->180, executor 150->225)를 더하고, 연속된 긴 결과의 유사도가 >80%이면 거부합니다. 부스트 없이 `used >= cap`이면 goal loop는 `BUDGET_EXHAUSTED`와 `error="goal_loop_budget_exhausted_no_boost"`로 확정합니다. 기존 `RUN_ITER_CAP`/`RUN_ITER_USED` 키는 제거되었으며, 새 run/step마다 `CONTINUATION_BOOST_COUNT` / `CONTINUATION_BOOST_TOTAL` / `CONTINUATION_TURN`을 리셋합니다.
 
 #### 자식 에이전트 출력 계약
 

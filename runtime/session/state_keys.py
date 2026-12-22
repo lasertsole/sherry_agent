@@ -17,11 +17,15 @@ class StateKey(StrEnum):
 
     ITERATION_BUDGET = "iteration_budget"
     ITERATION_BUDGET_USED = "iteration_budget_used"
-    # Per-RUN cumulative model-call counter/cap (goal loop turns share one
-    # run; the turn-level budget resets at every before_agent, these do not).
-    # Cap 0/absent = unlimited (main sessions and non-TaskFlow children).
-    RUN_ITER_USED = "run_iteration_used"
-    RUN_ITER_CAP = "run_iteration_cap"
+    # Continuation-turn flag: goal-loop CONTINUE/DRIFTED and steer set it before
+    # invoking the child so before_agent keeps the accumulated per-turn counter
+    # and any boosted cap instead of resetting them. Consumed (cleared) by
+    # IterationBudget.before_agent.
+    CONTINUATION_TURN = "continuation_turn"
+    # Goal-loop continuation boost bookkeeping: slots actually used and the
+    # cumulative addition already applied to the per-turn cap.
+    CONTINUATION_BOOST_COUNT = "continuation_boost_count"
+    CONTINUATION_BOOST_TOTAL = "continuation_boost_total"
     #: Current subagent runtime mode (EXECUTOR / EXPLORE) for the role gate.
     FUNCTIONAL_ROLE = "functional_role"
 

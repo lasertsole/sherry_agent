@@ -256,6 +256,15 @@ async def _execute_steered_subagent(
 
     _stamp_functional_role(run)
 
+    # Steer is a continuation of the same child run: keep the accumulated
+    # per-turn iteration counter (and any boosted cap) instead of resetting it.
+    try:
+        from runtime import StateKey, state_register_mem
+
+        state_register_mem.set_state(run.child_session_key, StateKey.CONTINUATION_TURN, True)
+    except Exception:  # noqa: BLE001 - budget marking must not block a steer
+        logger.debug("steer: failed to set continuation flag", exc_info=True)
+
     result_text: str | None = None
     outcome = RunOutcome(status=RunOutcomeStatus.OK)
 
@@ -289,12 +298,6 @@ async def _execute_steered_subagent(
                 result_text = (
                     last_msg.content if isinstance(last_msg.content, str) else str(last_msg.content)
                 )
-            if run.flow_id:
-                from ..spawn.lifecycle import _run_iteration_budget_outcome
-
-                budget_outcome = _run_iteration_budget_outcome(run.child_session_key)
-                if budget_outcome is not None:
-                    outcome = budget_outcome
 
     except TimeoutError:
         # CancelledError/TimeoutError bypass LLMRetryMiddleware's except

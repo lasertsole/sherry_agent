@@ -164,7 +164,7 @@
                （重复直到 DONE、续轮提示为空，或 turns_used == goal_max_turns）
 ```
 
-`DRIFTED` 表示近期工作不再服务原任务（读文件等前置工作仍算 `CONTINUE`/`DONE`）。漂移会注入一条纠偏 `HumanMessage`，标记 `metadata={"internal": true, "provenance": "drift_correction"}`，引用任务与验收条款（或使用判官自带的纠偏文本）；漂移计数在中间的 `CONTINUE` 之间累积不清零。累计三次漂移后运行以 `BUDGET_EXHAUSTED` 报告，并记录 `error="task_drift_3_times"`——该检查在轮次预算门禁之前，避免末轮漂移被误标为普通耗尽。`goal_max_turns` 用尽却没有 `DONE` 判定时，运行以 `BUDGET_EXHAUSTED` 终结并记录 `error="goal_loop_budget_exhausted"`——子代理做了工作但未证明完成。续轮提示为空同样结束循环。预算为 `1` 时子代理保持单轮：根本不会调用判官。另外，TaskFlow step 子代理在 goal-loop 多轮之间受**run 级累计模型调用上限**约束（executor `SUBAGENT_INFRA["executor_run_max_iterations"]`=220，其他 worker 150，非 TaskFlow 为 0/不限制）：`IterationBudget` 累计且不在 `before_agent` 重置，超过上限被拦截的调用会以 `BUDGET_EXHAUSTED` 和 `error="run_iteration_budget_exhausted(used/cap)"` 终结。
+`DRIFTED` 表示近期工作不再服务原任务（读文件等前置工作仍算 `CONTINUE`/`DONE`）。漂移会注入一条纠偏 `HumanMessage`，标记 `metadata={"internal": true, "provenance": "drift_correction"}`，引用任务与验收条款（或使用判官自带的纠偏文本）；漂移计数在中间的 `CONTINUE` 之间累积不清零。累计三次漂移后运行以 `BUDGET_EXHAUSTED` 报告，并记录 `error="task_drift_3_times"`——该检查在轮次预算门禁之前，避免末轮漂移被误标为普通耗尽。`goal_max_turns` 用尽却没有 `DONE` 判定时，运行以 `BUDGET_EXHAUSTED` 终结并记录 `error="goal_loop_budget_exhausted"`——子代理做了工作但未证明完成。续轮提示为空同样结束循环。预算为 `1` 时子代理保持单轮：根本不会调用判官。原 run 级上限已移除；续跑回合（goal-loop `CONTINUE`/`DRIFTED` 与 steer）会设置 `CONTINUATION_TURN`，让 `before_agent` 保留 `iteration_budget_used` 与已加成的 `iteration_budget` 而不重置。续跑开始时若剩余预算 ≤ 原始上限的 50%，`try_continuation_boost` 按递减三轮加成（base、ceil(2/3 base)、ceil(1/3 base)，上限 1.5x：explore 120->180、executor 150->225）；连续两轮较长结果相似度 >80% 时拒绝加成。没有可用加成且 `used >= cap` 时，循环以 `BUDGET_EXHAUSTED` 和 `error="goal_loop_budget_exhausted_no_boost"` 终结。
 
 ## 🤝 子代理交接（Phase 1）
 
@@ -248,7 +248,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 
 | 旋钮 | 位置 | 默认值 | 作用 |
 |------|------|--------|------|
-| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 轮次预算，含第一轮 |
+| `goal_max_turns` | `config/features/agent_side/completion_judge.py` | `5` | goal loop 轮次安全网，含第一轮（续跑加成为主要预算限制） |
 | 每次 spawn 的 `goal_max_turns` | `sessions_spawn` 参数 | `None` → 配置值 | 覆盖单次 spawn 的预算 |
 | 每次 spawn 的 `run_timeout_seconds` | `sessions_spawn` 参数 / `SubagentConfig.run_timeout_seconds` | `600` 秒 | 该 run **及其子树**的墙钟上限：冻结在 run 上，后代被父级剩余预算封顶（1 秒快速失败下限）；父 run 非 OK 结束时级联 kill 存活的子孙 |
 | `max_retries` | `config/features/agent_side/completion_judge.py` | `2` | TaskFlow resume 在阻塞步骤前重试 `FAILED` 判定的次数 |
