@@ -130,7 +130,7 @@ async def taskflow_run_task(
 
 ### 等待——`taskflow(action="wait_all")` 的整个 flow
 
-`taskflow(action="wait_all", flow_id, poll_interval_seconds=0.5, session_id="")` 等待**整条 flow** 停下来（按 DAG 关键路径自动计算：每步 `step_timeout_seconds` 或 depth-1 子树预算加 30 秒开销，串行累加、并行取最大；模型面 schema 隐藏并丢弃 `timeout_seconds`，主 Agent 无法缩短）：跟随每个自动派发的下游波次与重试替换，直到没有已派发步骤剩余、flow 进入终态或到达超时。它**只**轮询记录在*当前* flow 的 `dispatched` 步骤上的子会话，因此无关的后台子 Agent 永远不会阻塞返回。未知或已被清理的 run 会被视为已落定（永不挂起）。轮询间隔被夹紧到 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）。超时后返回部分报告并要求再次调用 `wait_all`；若已落定的子 Agent 仍显示 `dispatched`，调用方可对它调用 `taskflow(action="resume")`。`auto: false` 的 READY 步骤是手动审查检查点：自动派发不会启动它，报告会把它标为 `Manual dispatch checkpoint` 供显式派发。它刻意**不**复用 `sessions_yield`，后者只在请求方会话的全部子 Agent 落定时才触发。
+`taskflow(action="wait_all", flow_id, poll_interval_seconds=0.5, session_id="")` 等待**整条 flow** 停下来（默认按配置的最大 spawn 深度计算 DAG 关键路径：每步 `step_timeout_seconds` 或最大深度子树预算加 30 秒开销，串行累加、并行取最大；显式 timeout 的下限是按仅深度 1 计算的关键路径；模型面 schema 隐藏并丢弃 `timeout_seconds`，主 Agent 无法缩短）：跟随每个自动派发的下游波次与重试替换，直到没有已派发步骤剩余、flow 进入终态或到达超时。它**只**轮询记录在*当前* flow 的 `dispatched` 步骤上的子会话，因此无关的后台子 Agent 永远不会阻塞返回。未知或已被清理的 run 会被视为已落定（永不挂起）。轮询间隔被夹紧到 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）。超时后返回部分报告并要求再次调用 `wait_all`；若已落定的子 Agent 仍显示 `dispatched`，调用方可对它调用 `taskflow(action="resume")`。`auto: false` 的 READY 步骤是手动审查检查点：自动派发不会启动它，报告会把它标为 `Manual dispatch checkpoint` 供显式派发。它刻意**不**复用 `sessions_yield`，后者只在请求方会话的全部子 Agent 落定时才触发。
 
 ### 乐观锁
 

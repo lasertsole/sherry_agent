@@ -46,6 +46,7 @@ from ._shared import (
     is_auto_dispatch_step,
     manual_dispatch_checkpoint_hint,
     not_found_error,
+    resolve_wait_all_timeout,
     step_status,
     steps_summary,
 )
@@ -493,10 +494,11 @@ async def taskflow_wait_all(
 
     Follows every auto-dispatched downstream wave (and retry replacement) of
     THIS flow until no dispatched steps remain, the flow becomes terminal, or
-    the auto-computed DAG critical-path deadline elapses. ``timeout_seconds`` is
-    retained for direct/internal callers; the merged model-facing ``taskflow``
-    schema hides and drops it so a caller cannot shorten the wait.
-    Unrelated background children never block the
+    the auto-computed DAG critical-path deadline elapses (default uses the
+    configured maximum spawn depth). ``timeout_seconds`` is retained for
+    direct/internal callers and floored at the depth-1-only critical path;
+    the merged model-facing ``taskflow`` schema hides and drops it so a caller
+    cannot shorten the wait. Unrelated background children never block the
     return; an unknown already-cleaned run counts as settled. When the flow
     stops, the report lists the remaining non-done steps and the next action
     (finish / dispatch / resume / replan). A timeout returns a partial report
@@ -530,10 +532,7 @@ async def taskflow_wait_all(
 
     state = flow.get("state") or {}
     steps = list(state.get("steps") or [])
-    if float(timeout_seconds) <= 0:
-        from ._shared import compute_wait_all_timeout
-
-        timeout_seconds = compute_wait_all_timeout(steps)
+    timeout_seconds = resolve_wait_all_timeout(steps, timeout_seconds)
     if not _dispatched_targets(steps):
         return _no_targets_report(
             flow_id,

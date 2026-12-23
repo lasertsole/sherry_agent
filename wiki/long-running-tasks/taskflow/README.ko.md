@@ -455,7 +455,7 @@ async def taskflow(action="wait_all",
 
 - 통합 `taskflow` 도구는 액션 범위 `skip_heartbeat_actions=('wait_all',)`(구 `taskflow_wait_all`은 `skip_heartbeat=True`)를 가지므로 장시간 대기 시 stale 하트비트 kill이 발생하지 않습니다.
 
-- 데드라인은 DAG 임계 경로로 계산됩니다: 각 노드는 `step_timeout_seconds`(또는 depth-1 서브트리 예산, 기본 5400초) + 30초 오버헤드를 기여하며, 직렬은 합산하고 병렬은 최대값을 사용합니다. 모델용 `taskflow` schema는 `timeout_seconds`를 숨기고 버리므로 메인 에이전트는 대기를 줄일 수 없습니다.
+- 기본 데드라인은 설정된 최대 spawn 깊이로 DAG 임계 경로를 계산합니다: 각 노드는 `step_timeout_seconds`(또는 최대 깊이 서브트리 예산, 기본 5400초) + 30초 오버헤드를 기여하며, 직렬은 합산하고 병렬은 최대값을 사용합니다. 명시적 직접/내부 timeout은 깊이 1만으로 계산한 임계 경로(미지정 단계당 기본 1800초)를 하한으로 삼아 기본보다 줄일 수 있지만 그 하한 아래로는 갈 수 없습니다. 모델용 `taskflow` schema는 `timeout_seconds`를 숨기고 버리므로 메인 에이전트는 대기를 줄일 수 없습니다.
 
 - 레지스트리 시임(`get_run_by_child_session_key` / `is_live_unended_run`)은 지연 임포트되며 주입 가능하여 테스트 용이.
 

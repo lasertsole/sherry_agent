@@ -285,6 +285,10 @@ async def test_timeout_returns_partial_report(isolated_db: Path, monkeypatch: py
     # Given a dispatched run that stays live forever
     runs = {"c1": _Run("c1", live=True)}
     queried, live_checks = _patch_registry(monkeypatch, runs)
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._shared.compute_wait_all_timeout",
+        lambda _steps, **_kw: 0.005,
+    )
     await _seed([_step("step-1", StepStatus.DISPATCHED, child="c1")])
 
     # When wait_all is called with a tiny deadline
@@ -428,6 +432,10 @@ async def test_pending_delivery_keeps_run_unsettled(
     runs = {"c1": _Run("c1", live=False)}
     runs["c1"].delivery = SimpleNamespace(status=SimpleNamespace(value="pending"))
     _patch_registry(monkeypatch, runs)
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._shared.compute_wait_all_timeout",
+        lambda _steps, **_kw: 0.02,
+    )
     await _seed([_step("step-1", StepStatus.DISPATCHED, child="c1")])
 
     out = await _wait(timeout_seconds=0.03)

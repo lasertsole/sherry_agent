@@ -542,22 +542,27 @@ def _aggregate_sections(sections: list[tuple[str, str]]) -> list[str]:
     return rendered
 
 
-def compute_wait_all_timeout(steps: list[dict]) -> float:
-    """Compute wait_all's default timeout from the DAG critical path.
+def compute_wait_all_timeout(steps: list[dict], *, max_depth: int | None = None) -> float:
+    """Compute wait_all's timeout from the DAG critical path.
 
     The critical path is the weighted longest path from any source to any sink:
     ``max(earliest_finish[dep]) + step_timeout + overhead`` per node, so serial
     steps add up while parallel branches take the longest branch. A step with
-    no explicit ``step_timeout_seconds`` uses the depth-1 subtree budget
-    (``run_timeout_seconds * 3 ** (max_spawn_depth - 1)``; default 5400s).
-    Empty/malformed input falls back to that depth-1 budget.
+    no explicit ``step_timeout_seconds`` uses the subtree budget for the
+    requested depth: ``run_timeout_seconds * 3 ** (max_depth - 1)``. With no
+    ``max_depth`` override this is the configured ``max_spawn_depth`` (the
+    default/maximum timeout, 5400s with defaults); ``max_depth=1`` computes the
+    smaller depth-only critical path (1800s per unspecified step) used as the
+    lower bound for explicit overrides. Empty/malformed input falls back to the
+    corresponding per-step budget.
     """
     from agent.tools.subagent.config import get_config
     from agent.tools.subagent.spawn.plan import _DEPTH_BUDGET_MULTIPLIER
 
     cfg = get_config()
+    depth = max(int(cfg.max_spawn_depth) if max_depth is None else int(max_depth), 1)
     depth_1_timeout = float(cfg.run_timeout_seconds) * (
-        _DEPTH_BUDGET_MULTIPLIER ** max(int(cfg.max_spawn_depth) - 1, 0)
+        _DEPTH_BUDGET_MULTIPLIER ** max(depth - 1, 0)
     )
     overhead = 30.0  # dispatch + delivery + completion-judge overhead per node
 
@@ -623,6 +628,25 @@ def compute_wait_all_timeout(steps: list[dict]) -> float:
             base = max((earliest.get(dep, 0.0) for dep in graph[sid]), default=0.0)
             earliest[sid] = base + node_timeout(sid) + overhead
     return max(earliest.values(), default=depth_1_timeout)
+
+
+def resolve_wait_all_timeout(steps: list[dict], timeout_seconds: float = 0.0) -> float:
+    """Resolve wait_all's effective timeout.
+
+    ``timeout_seconds <= 0`` uses the default critical path computed with the
+    configured maximum spawn depth (the longest/default wait). A positive
+    explicit timeout is clamped up to the depth-1-only critical path, so an
+    override may shorten the default wait but never below the single-level
+    critical path floor.
+    """
+    try:
+        requested = float(timeout_seconds or 0.0)
+    except (TypeError, ValueError):
+        requested = 0.0
+    if requested <= 0:
+        return compute_wait_all_timeout(steps)
+    floor = compute_wait_all_timeout(steps, max_depth=1)
+    return max(requested, floor)
 
 
 def compute_chains(

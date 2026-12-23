@@ -240,6 +240,10 @@ async def test_retry_count_increments_on_redispatch(
     # The replacement stays live, so wait_all continues polling it until the
     # deadline instead of returning between waves.
     _patch_registry(monkeypatch, {"child-2": _Run("child-2", live=True)})
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._shared.compute_wait_all_timeout",
+        lambda _steps, **_kw: 0.01,
+    )
     tools = _tools()
     await _create(tools, "flow-1")
     await tool_coroutine(tools["taskflow_run_task"])(

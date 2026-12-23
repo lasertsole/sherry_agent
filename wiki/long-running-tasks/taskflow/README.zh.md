@@ -455,7 +455,7 @@ async def taskflow(action="wait_all",
 
 - 合并后的 `taskflow` 工具带 action 级 `skip_heartbeat_actions=('wait_all',)`（旧版 `taskflow_wait_all` 带 `skip_heartbeat=True`），长时间等待不会触发 stale 心跳 kill。
 
-- deadline 由 DAG 关键路径计算：每个节点贡献自己的 `step_timeout_seconds`（或 depth-1 子树预算，默认 5400s）加 30s 开销；串行步骤累加、并行分支取最大。模型面的 `taskflow` schema 隐藏并丢弃 `timeout_seconds`，主 Agent 无法缩短等待；其他调用始终等到关键路径 deadline。
+- 默认 deadline 按配置的最大 spawn 深度计算 DAG 关键路径：每个节点贡献自己的 `step_timeout_seconds`（或最大深度子树预算，默认 5400s）加 30s 开销；串行步骤累加、并行分支取最大。显式直调/内部 timeout 的下限是按仅深度 1 计算的关键路径（默认每未指定步骤 1800s），可小于默认值但不能低于该下限。模型面的 `taskflow` schema 隐藏并丢弃 `timeout_seconds`，主 Agent 无法缩短等待。
 
 - 注册表接缝（`get_run_by_child_session_key` / `is_live_unended_run`）延迟导入且可注入，便于测试。
 

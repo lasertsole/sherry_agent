@@ -65,6 +65,23 @@ def test_missing_step_timeout_uses_depth_ladder_budget(monkeypatch):
     assert compute_wait_all_timeout(steps) == pytest.approx(10860.0)
 
 
+def test_depth_one_lower_bound_uses_single_level_budget(monkeypatch):
+    _cfg(monkeypatch)
+    steps = [_step("step-1"), _step("step-2", ["step-1"])]
+    assert compute_wait_all_timeout(steps) == pytest.approx(10860.0)
+    assert compute_wait_all_timeout(steps, max_depth=1) == pytest.approx(3660.0)
+
+
+def test_explicit_timeout_is_floored_at_depth_one_critical_path(monkeypatch):
+    _cfg(monkeypatch)
+    from agent.tools.taskflow.tools._shared import resolve_wait_all_timeout
+
+    steps = [_step("step-1")]
+    assert resolve_wait_all_timeout(steps) == pytest.approx(5430.0)
+    assert resolve_wait_all_timeout(steps, 600) == pytest.approx(1830.0)
+    assert resolve_wait_all_timeout(steps, 2000) == pytest.approx(2000.0)
+
+
 def test_merged_taskflow_hides_and_ignores_wait_all_timeout_override():
     from agent.tools.taskflow.tools.taskflow_merged import TaskflowInput, TaskflowTool
 
