@@ -617,9 +617,9 @@ registry/sweeper.py — backoff.current_interval을 sleep하는 루프
 | 파라미터 | 타입 | 기본값 | 설명 |
 |------|------|--------|------|
 | `reason` | str\|None | None | yield 사유 |
-| `timeout_seconds` | float | 300.0 | 자식 완료 대기 최대 블로킹 초 |
+| `timeout_seconds` | float | 300.0 | 자식 완료 대기 최대 블로킹 초; 현재 깊이의 자식 타임아웃 상한으로 클램프 |
 
-**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다. 대기 중에는 15초마다 `subagent_wait` 프레임(`pending` 수 + `waited_s` + `waited_children`: 최대 5행, 자식 키/상태/작업/실행 `age_s`)을 세션 소켓으로 보냅니다——긴 대기가 멈춘 것처럼 보이지 않음은 물론 어떤 자식이 턴을 붙잡고 있는지도 보입니다(실측 2026-11-30: 323초 기다리는 동안 외부 드라이버의 유휴 타임아웃이 구동을 중단했습니다. 2026-12-07: 600초·40프레임이 `pending: 2`만 알렸고 그 자식들은 이미 유용한 작업을 끝낸 상태였습니다——숫자만으로는 행동할 수 없습니다).
+**현재 도구 호출을 블로킹**하며, 모든 자식이 settle되거나(`wake_yield_if_all_children_settled()`) 타임아웃까지 `asyncio.Event`에서 대기합니다. 타임아웃은 현재 깊이의 자식 타임아웃 상한으로 클램프되고, 도구는 `skip_heartbeat: True`를 선언하므로 정당한 장시간 대기가 stale 하트비트 타이머로 죽지 않습니다. 마지막 자식이 완료되면 announce/cleanup 흐름이 부모를 깨웁니다. 대기 중에는 15초마다 `subagent_wait` 프레임(`pending` 수 + `waited_s` + `waited_children`: 최대 5행, 자식 키/상태/작업/실행 `age_s`)을 세션 소켓으로 보냅니다——긴 대기가 멈춘 것처럼 보이지 않음은 물론 어떤 자식이 턴을 붙잡고 있는지도 보입니다(실측 2026-11-30: 323초 기다리는 동안 외부 드라이버의 유휴 타임아웃이 구동을 중단했습니다. 2026-12-07: 600초·40프레임이 `pending: 2`만 알렸고 그 자식들은 이미 유용한 작업을 끝낸 상태였습니다——숫자만으로는 행동할 수 없습니다).
 
 #### sessions_send — 양방향 통신
 

@@ -221,6 +221,10 @@ async def sessions_yield_runtime_tool(
     import asyncio
 
     session_key = _session_key(session_id)
+    from ..spawn.plan import resolve_run_timeout_for_requester
+
+    max_child_timeout = resolve_run_timeout_for_requester(session_key)
+    timeout_seconds = min(float(timeout_seconds), max_child_timeout)
 
     children = list_runs_for_requester(session_key)
     active = [
@@ -419,6 +423,7 @@ sessions_yield_runtime_tool.metadata = {
     "concurrent_safe": False,
     "idempotent": False,
     "side_effect_scope": "session",
+    "skip_heartbeat": True,
 }
 sessions_send_runtime_tool.metadata = {
     "scope": "both",

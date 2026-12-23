@@ -25,7 +25,10 @@ class SessionsYieldSchema(BaseModel):
     )
     timeout_seconds: float = Field(
         default=SUBAGENT_INFRA["sessions_yield_default_timeout_seconds"],
-        description="Maximum seconds to wait for subagent results. Default 300 (5 min).",
+        description=(
+            "Maximum seconds to wait for subagent results. Default 300 (5 min); "
+            "clamped to the current depth's child timeout."
+        ),
     )
 
 
@@ -51,6 +54,10 @@ class SessionsYieldTool(BaseTool):
         timeout_seconds: float = SUBAGENT_INFRA["sessions_yield_default_timeout_seconds"],
     ) -> str:
         session_key = resolve_caller_session_key(self.session_id)
+        from ..spawn.plan import resolve_run_timeout_for_requester
+
+        max_child_timeout = resolve_run_timeout_for_requester(session_key)
+        timeout_seconds = min(float(timeout_seconds), max_child_timeout)
         logger.info("sessions_yield called: session={}, reason={}", session_key, reason)
 
         # Check for active child sub-agents (PENDING children queue in the lane)

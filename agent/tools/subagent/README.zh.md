@@ -612,9 +612,9 @@ sweeper_interval_seconds，默认 60 秒）
 | 参数 | 类型 | 默认值 | 说明 |
 |------|------|--------|------|
 | `reason` | str\|None | None | yield 原因 |
-| `timeout_seconds` | float | 300.0 | 等待子 Agent 的最大阻塞秒数 |
+| `timeout_seconds` | float | 300.0 | 等待子 Agent 的最大阻塞秒数；按当前深度的子 Agent 超时上限夹紧（深度阶梯） |
 
-**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。等待期间每 15 秒向会话的 socket 推送一帧 `subagent_wait`（`pending` 数量 + `waited_s` + `waited_children`：最多 5 行，含子会话 key、状态、任务与已运行 `age_s`），长等待不会被误读为卡死，而且运维能看出是哪个子代理占着回合（实测 2026-11-30：等待 323 秒时外部驱动的空闲超时误停了驱动；2026-12-07：等了 600 秒、四十帧只有 `pending: 2`，而此时子代理早已做完有用工作——空计数无法据以行动）。
+**阻塞当前工具调用**，挂起在 `asyncio.Event` 上，直到所有子 Agent settle（`wake_yield_if_all_children_settled()`）或超时。超时会被夹紧到当前深度的子 Agent 超时上限，工具声明 `skip_heartbeat: True`，避免合法的长时间等待被心跳 stale 计时器杀掉。父 Agent 会在最后一个子 Agent 完成时被 announce/cleanup 流程唤醒。等待期间每 15 秒向会话的 socket 推送一帧 `subagent_wait`（`pending` 数量 + `waited_s` + `waited_children`：最多 5 行，含子会话 key、状态、任务与已运行 `age_s`），长等待不会被误读为卡死，而且运维能看出是哪个子代理占着回合（实测 2026-11-30：等待 323 秒时外部驱动的空闲超时误停了驱动；2026-12-07：等了 600 秒、四十帧只有 `pending: 2`，而此时子代理早已做完有用工作——空计数无法据以行动）。
 
 #### sessions_send — 双向通信
 

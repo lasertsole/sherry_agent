@@ -179,3 +179,40 @@ class TestDescribePendingChildren:
         assert rows == [
             {"child": "agent:main:subagent:queued", "status": "pending", "task": "queued task"}
         ]
+
+
+class TestSessionsYieldLimits:
+    """Huge model-provided timeouts are clamped to the depth-ladder child cap."""
+
+    @pytest.mark.asyncio
+    async def test_runtime_yield_clamps_timeout(self, monkeypatch):
+        from agent.tools.subagent.tools import runtime_tools
+
+        _register_pending_child()
+        monkeypatch.setattr(
+            "agent.tools.subagent.spawn.plan.resolve_run_timeout_for_requester",
+            lambda _key: 0.05,
+        )
+        yield_tool = cast(StructuredTool, runtime_tools.sessions_yield_runtime_tool)
+        assert yield_tool.coroutine is not None
+
+        result = await yield_tool.coroutine(session_id=SESSION_ID, timeout_seconds=99999)
+
+        assert "Yield timed out after 0.05s" in result
+
+    @pytest.mark.asyncio
+    async def test_build_time_yield_clamps_timeout(self, monkeypatch):
+        _register_pending_child()
+        monkeypatch.setattr(
+            "agent.tools.subagent.spawn.plan.resolve_run_timeout_for_requester",
+            lambda _key: 0.05,
+        )
+
+        result = await SessionsYieldTool(session_id=SESSION_ID)._arun(timeout_seconds=99999)
+
+        assert "Yield timed out after 0.05s" in result
+
+    def test_runtime_yield_declares_skip_heartbeat(self):
+        from agent.tools.subagent.tools import runtime_tools
+
+        assert runtime_tools.sessions_yield_runtime_tool.metadata.get("skip_heartbeat") is True
