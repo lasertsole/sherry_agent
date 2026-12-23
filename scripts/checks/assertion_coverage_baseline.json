@@ -484,6 +484,10 @@
       "asserting": 42,
       "tests": 42
     },
+    "tests/agent/middlewares/test_notes_thread_hint.py": {
+      "asserting": 7,
+      "tests": 7
+    },
     "tests/agent/middlewares/test_output_repetition_guard.py": {
       "asserting": 81,
       "tests": 81
@@ -751,6 +755,10 @@
     "tests/agent/test_graph_wrappers.py": {
       "asserting": 8,
       "tests": 8
+    },
+    "tests/agent/test_plan_notes_fork.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/agent/test_safe_tool_node.py": {
       "asserting": 8,
@@ -1072,6 +1080,10 @@
       "asserting": 8,
       "tests": 8
     },
+    "tests/agent/tools/plan_notes/test_plan_notes.py": {
+      "asserting": 12,
+      "tests": 12
+    },
     "tests/agent/tools/ptc/test_calls_log.py": {
       "asserting": 7,
       "tests": 7
@@ -1368,9 +1380,17 @@
       "asserting": 6,
       "tests": 6
     },
+    "tests/agent/tools/subagent/spawn/test_plan_notes_injection.py": {
+      "asserting": 1,
+      "tests": 1
+    },
     "tests/agent/tools/subagent/spawn/test_system_prompt_environment.py": {
       "asserting": 6,
       "tests": 6
+    },
+    "tests/agent/tools/subagent/spawn/test_system_prompt_notes.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/agent/tools/subagent/spawn/test_system_prompt_role.py": {
       "asserting": 7,
@@ -1604,6 +1624,10 @@
       "asserting": 17,
       "tests": 17
     },
+    "tests/agent/tools/subagent/test_plan_notes_cleanup.py": {
+      "asserting": 1,
+      "tests": 1
+    },
     "tests/agent/tools/subagent/test_ptc_executor_e2e.py": {
       "asserting": 1,
       "tests": 1
@@ -1809,8 +1833,8 @@
       "tests": 2
     },
     "tests/agent/tools/taskflow/test_checklist_extractor.py": {
-      "asserting": 18,
-      "tests": 18
+      "asserting": 17,
+      "tests": 17
     },
     "tests/agent/tools/taskflow/test_complete_step.py": {
       "asserting": 8,
@@ -1915,6 +1939,10 @@
     "tests/agent/tools/taskflow/test_parallel_dispatch_failure.py": {
       "asserting": 4,
       "tests": 4
+    },
+    "tests/agent/tools/taskflow/test_plan_notes_chain_cleanup.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/agent/tools/taskflow/test_plan_replan_loop.py": {
       "asserting": 34,
@@ -2073,8 +2101,8 @@
       "tests": 8
     },
     "tests/agent/tools/taskflow/test_wait_all_timeout.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 9,
+      "tests": 9
     },
     "tests/agent/tools/taskflow/test_watchdog.py": {
       "asserting": 17,
@@ -2993,8 +3021,8 @@
       "tests": 7
     },
     "tests/evals/test_runtime_trace.py": {
-      "asserting": 12,
-      "tests": 12
+      "asserting": 14,
+      "tests": 14
     },
     "tests/evals/test_saas_workspace_suite.py": {
       "asserting": 8,
@@ -3672,6 +3700,10 @@
       "asserting": 4,
       "tests": 4
     },
+    "tests/scripts/test_conftest_aiosqlite_teardown.py": {
+      "asserting": 1,
+      "tests": 1
+    },
     "tests/scripts/test_conftest_teardown.py": {
       "asserting": 2,
       "tests": 2
@@ -3847,6 +3879,10 @@
     "tests/server/service/test_partial_stream_stub.py": {
       "asserting": 10,
       "tests": 10
+    },
+    "tests/server/service/test_plan_notes_purge.py": {
+      "asserting": 1,
+      "tests": 1
     },
     "tests/server/service/test_prestart_gate_self_inflight.py": {
       "asserting": 3,
