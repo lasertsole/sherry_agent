@@ -727,10 +727,12 @@ whitelist aborts the build instead of shipping a weakened agent.
   derived from `required_in`. `_validate_spec_table()` runs at import time
   (unique names + non-empty rationale + both chains non-empty).
 - **Current baseline**: MAIN = `{memory, taskflow, todo, compact_now, read_file,
-  search_files}`; CHILD = `{read_file, search_files}`. `taskflow` is
-  `scope=main_only` and must never be in CHILD; role-gated child injections
-  (code_intel / lsp / ast_grep / ptc) and dynamic MCP/WASM tools stay outside
-  the static baseline.
+  search_files}`; CHILD = `{read_file}`. CHILD is intentionally a single
+  universal minimum so a legitimate narrow role whitelist is not killed;
+  `taskflow` is `scope=main_only` and `search_files` is not universally
+  granted to child whitelists, so both stay out of CHILD; role-gated child
+  injections (code_intel / lsp /
+  ast_grep / ptc) and dynamic MCP/WASM tools stay outside the static baseline.
 - **Validation points**: `agent/core.py::_build_graph` calls
   `validate_required_tools(get_agent_tools(), chain="main", ...)` and
   `child_agent_factory.py::_build_child_agent` calls it on `final_tools` (after

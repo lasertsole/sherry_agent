@@ -31,6 +31,9 @@ _SCHEMA = {
 }
 
 
+from tests.agent.conftest import stub_required_child_tools
+
+
 class _StubCheckpointer:
     async def setup(self) -> None:
         return None
@@ -66,6 +69,7 @@ def create_agent_capture(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr("langchain.agents.create_agent", _fake_create_agent)
     monkeypatch.setattr("agent.checkpointer.build_async_sqlite_checkpointer", _fake_checkpointer)
+    monkeypatch.setattr("agent.tools.build_main_tools", stub_required_child_tools)
     # CI runs without .env: pin the token floor deterministically.
     monkeypatch.setenv("MAIN_LLM_MAX_TOKEN", "200000")
     monkeypatch.setenv("AUXILIARY_LLM_MAX_TOKEN", "200000")
@@ -88,7 +92,7 @@ def create_agent_capture(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 def _build(**overrides: Any) -> dict[str, Any]:
     kwargs: dict[str, Any] = {
         "system_prompt": "child",
-        "tools": [],
+        "tools": None,
         "tool_allow": None,
         "tool_deny": None,
         "role": SubagentSessionRole.LEAF,

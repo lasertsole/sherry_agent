@@ -26,6 +26,18 @@ def stub_required_main_tools() -> list[SimpleNamespace]:
     return [SimpleNamespace(name=name) for name in sorted(MAIN_REQUIRED_TOOLS)]
 
 
+def stub_required_child_tools() -> list[SimpleNamespace]:
+    """Minimal tool doubles satisfying CHILD_REQUIRED_TOOLS for build-seam tests.
+
+    Child build-seam fixtures stub ``agent.tools.build_main_tools`` to stay off
+    heavy builders; returning the required baseline lets the real tool-scaffolding
+    validator run unchanged.
+    """
+    from agent.tools.tool_scaffolding import CHILD_REQUIRED_TOOLS
+
+    return [SimpleNamespace(name=name) for name in sorted(CHILD_REQUIRED_TOOLS)]
+
+
 @pytest.fixture(autouse=True)
 def _isolated_capability_labels(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[None]:
     """Keep learned multimodal labels out of the repo-wide runtime file."""

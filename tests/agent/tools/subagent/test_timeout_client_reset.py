@@ -20,6 +20,9 @@ from agent.tools.subagent.spawn.lifecycle import reset_child_provider_client
 pytestmark = [pytest.mark.unit]
 
 
+from tests.agent.conftest import stub_required_child_tools
+
+
 @pytest.fixture()
 def create_agent_capture(monkeypatch: pytest.MonkeyPatch) -> dict:
     """Stub ``_build_child_agent``'s heavy deps and capture its create_agent call."""
@@ -42,6 +45,7 @@ def create_agent_capture(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     monkeypatch.setattr("langchain.agents.create_agent", _fake_create_agent)
     monkeypatch.setattr("agent.checkpointer.build_async_sqlite_checkpointer", _fake_checkpointer)
+    monkeypatch.setattr("agent.tools.build_main_tools", stub_required_child_tools)
     monkeypatch.setattr("models.build_main_llm", lambda *a, **k: _StubLLM())
     monkeypatch.setattr("models.build_main_llm_for_profile", lambda **k: _StubLLM())
     monkeypatch.setattr("models.build_auxiliary_llm", lambda *a, **k: _StubLLM())

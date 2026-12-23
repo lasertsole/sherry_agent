@@ -19,6 +19,9 @@ from agent.tools.subagent.types import SubagentSessionRole
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
 
+from tests.agent.conftest import stub_required_child_tools
+
+
 class _StubCheckpointer:
     async def setup(self) -> None:
         return None
@@ -40,6 +43,7 @@ def _wiring(monkeypatch):
 
     monkeypatch.setattr("langchain.agents.create_agent", _fake_create_agent)
     monkeypatch.setattr("agent.checkpointer.build_async_sqlite_checkpointer", _fake_checkpointer)
+    monkeypatch.setattr("agent.tools.build_main_tools", stub_required_child_tools)
 
     class _FakeLLM:
         pass

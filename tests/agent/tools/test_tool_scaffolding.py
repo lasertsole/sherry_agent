@@ -9,12 +9,12 @@ tool from either chain turns this file red.
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from agent.tools import build_main_tools
 from agent.tools.subagent.spawn.child_agent_factory import _assemble_child_tools
 from agent.tools.subagent.types.functional_role import FunctionalRole
 from agent.tools.tool_scaffolding import (
@@ -34,6 +34,30 @@ def _tools(*names: str) -> list[SimpleNamespace]:
     return [SimpleNamespace(name=name) for name in names]
 
 
+@pytest.fixture
+def _real_agent_modules():
+    """Temporarily lift subagent-suite ``sys.modules`` stubs for real-chain guards.
+
+    ``tests/agent/tools/subagent/conftest.py`` stubs ``agent.core`` and
+    ``agent.tools`` at collection time; those stand-ins are needed by its own
+    hermetic tests but hide the real tool builders from this drift guard.
+    """
+    saved: dict[str, Any] = {}
+    for name in ("agent.core", "agent.tools"):
+        mod = sys.modules.get(name)
+        if mod is not None and getattr(mod, "__file__", None) is None:
+            saved[name] = sys.modules.pop(name)
+    try:
+        import agent.core as real_core
+        import agent.tools as real_tools
+
+        yield real_core, real_tools
+    finally:
+        sys.modules.update(saved)
+        for name, mod in saved.items():
+            setattr(sys.modules["agent"], name.rsplit(".", 1)[-1], mod)
+
+
 class TestValidateRequiredTools:
     """Validator semantics: empty list, missing required, extra allowed."""
 
@@ -50,11 +74,11 @@ class TestValidateRequiredTools:
 
     def test_all_present_passes(self):
         tools = _tools(*sorted(MAIN_REQUIRED_TOOLS))
-        validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS)
+        assert validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS) is None
 
     def test_extra_tools_do_not_fail(self):
         tools = _tools(*sorted(MAIN_REQUIRED_TOOLS), "extra_tool", "another_tool")
-        validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS)
+        assert validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS) is None
 
     def test_child_required_is_subset_of_main_required(self):
         assert CHILD_REQUIRED_TOOLS <= MAIN_REQUIRED_TOOLS
@@ -78,9 +102,10 @@ class TestSpecTable:
             spec.name for spec in REQUIRED_TOOL_SPECS if "child" in spec.required_in
         )
 
-    def test_main_only_tools_excluded_from_child_required(self):
+    def test_main_only_tools_excluded_from_child_required(self, _real_agent_modules):
+        _, real_tools = _real_agent_modules
         main_only: set[str] = set()
-        for tool in build_main_tools():
+        for tool in real_tools.build_main_tools():
             metadata = getattr(tool, "metadata", None)
             if isinstance(metadata, dict) and metadata.get("scope") == "main_only":
                 main_only.add(tool.name)
@@ -91,34 +116,40 @@ class TestSpecTable:
 class TestActualChainCompliance:
     """Real-chain drift guard: the assembled tool lists must pass validation."""
 
-    def test_main_tool_list_passes(self):
-        tools = build_main_tools()
+    def test_main_tool_list_passes(self, _real_agent_modules):
+        _, real_tools = _real_agent_modules
+        tools = real_tools.build_main_tools()
         validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS)
         assert MAIN_REQUIRED_TOOLS <= {getattr(t, "name", str(t)) for t in tools}
 
     @pytest.mark.parametrize("role", [FunctionalRole.EXECUTOR, FunctionalRole.EXPLORE])
-    def test_child_tool_list_passes(self, role: FunctionalRole):
-        tools = _assemble_child_tools(None, None, None, None, role, "")
+    def test_child_tool_list_passes(self, role: FunctionalRole, _real_agent_modules):
+        _, real_tools = _real_agent_modules
+        tools = _assemble_child_tools(real_tools.build_main_tools(), None, None, None, role, "")
         validate_required_tools(tools, chain="subagent", required=CHILD_REQUIRED_TOOLS)
         assert CHILD_REQUIRED_TOOLS <= {getattr(t, "name", str(t)) for t in tools}
 
-    def test_dropping_a_required_main_tool_is_detected(self):
-        tools = [t for t in build_main_tools() if getattr(t, "name", "") != "taskflow"]
+    def test_dropping_a_required_main_tool_is_detected(self, _real_agent_modules):
+        _, real_tools = _real_agent_modules
+        tools = [t for t in real_tools.build_main_tools() if getattr(t, "name", "") != "taskflow"]
         with pytest.raises(ToolScaffoldingViolationError, match="taskflow"):
             validate_required_tools(tools, chain="main", required=MAIN_REQUIRED_TOOLS)
 
-    def test_dropping_a_required_child_tool_is_detected(self):
-        tools = _assemble_child_tools(None, None, None, None, FunctionalRole.EXPLORE, "")
+    def test_dropping_a_required_child_tool_is_detected(self, _real_agent_modules):
+        _, real_tools = _real_agent_modules
+        tools = _assemble_child_tools(
+            real_tools.build_main_tools(), None, None, None, FunctionalRole.EXPLORE, ""
+        )
         tools = [t for t in tools if getattr(t, "name", "") != "read_file"]
         with pytest.raises(ToolScaffoldingViolationError, match="read_file"):
             validate_required_tools(tools, chain="subagent", required=CHILD_REQUIRED_TOOLS)
 
 
 @pytest.mark.asyncio
-async def test_build_graph_validates_tools_before_create_agent(monkeypatch):
+async def test_build_graph_validates_tools_before_create_agent(monkeypatch, _real_agent_modules):
     """The main graph must fail the build, not call create_agent, when a
     required tool is missing."""
-    from agent import core as agent_core
+    agent_core, _ = _real_agent_modules
 
     class _Checkpointer:
         async def setup(self) -> None:

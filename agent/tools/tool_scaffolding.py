@@ -65,7 +65,9 @@ REQUIRED_TOOL_SPECS: tuple[ToolSpec, ...] = (
         rationale="main agent must be able to compress context proactively",
     ),
     ToolSpec("read_file", required_in=_BOTH, rationale="basic file reading"),
-    ToolSpec("search_files", required_in=_BOTH, rationale="basic file discovery and search"),
+    ToolSpec(
+        "search_files", required_in=frozenset({MAIN}), rationale="basic file discovery and search"
+    ),
 )
 
 MAIN_REQUIRED_TOOLS: frozenset[str] = frozenset(

@@ -68,6 +68,9 @@ for f in files:
 """
 
 
+from tests.agent.conftest import stub_required_child_tools
+
+
 class _StubTool:
     def __init__(self, name: str, metadata: dict | None = None) -> None:
         self.name = name
@@ -92,6 +95,7 @@ def _wiring(monkeypatch: pytest.MonkeyPatch) -> dict:
 
     monkeypatch.setattr("langchain.agents.create_agent", _fake_create_agent)
     monkeypatch.setattr("agent.checkpointer.build_async_sqlite_checkpointer", _fake_checkpointer)
+    monkeypatch.setattr("agent.tools.build_main_tools", stub_required_child_tools)
     monkeypatch.setenv("MAIN_LLM_MAX_TOKEN", "200000")
     monkeypatch.setenv("AUXILIARY_LLM_MAX_TOKEN", "200000")
     monkeypatch.setattr("models.LLMs.main_llm.max_tokens", 65_536)
