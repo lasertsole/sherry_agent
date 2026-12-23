@@ -115,7 +115,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | | `init_wait_timeout_s` | 10.0 |
 | | `persist_max_attempts` | 3 |
 | | `wait_all_min_poll_interval_seconds` | 0.05 |
-| | `wait_all_default_timeout_seconds` | 300.0 |
+| | `wait_all_default_timeout_seconds` | 300.0 (사용 중단된 폴백; wait_all 기본 0 = DAG 임계 경로) |
 | | `wait_all_default_poll_interval_seconds` | 0.5 |
 | | `waiting_timeout_hours` | 24 |
 | | `max_steps_per_flow` | 20 |
@@ -194,7 +194,7 @@ TaskFlow는 **활성 todo 루트**로 살아 있습니다. `taskflow(action="cre
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 생성된 id/상태/리비전(+ 데드라인) |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 디스패치된 단계, 또는 미충족 의존이 있는 `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 디스패치된 step id + 리비전 |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | 전체 flow 대기 보고서(자동 디스패치 wave와 재시도 대체 추적; 완료·중단·타임아웃 부분 보고서) |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=0.0, poll_interval_seconds=0.5, session_id)` | 전체 flow 대기 보고서(0 = 임계 경로 자동 타임아웃; 자동 디스패치 wave와 재시도 대체 추적; 완료·중단·타임아웃 부분 보고서) |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 재개 상태, 언락된 id, 모든 ready step 자동 dispatch(하류 + 형제), 단계 상태 카운트, 기준 에코, 판정기 판정, 재시도 노트 |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | 단계의 새 상태, unlock된 id, 상태 카운트. `response_schema`를 먼저 검증하고 `executor=main` 기록 |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 상태 + 리비전 |

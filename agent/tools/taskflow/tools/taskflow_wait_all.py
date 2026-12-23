@@ -465,7 +465,7 @@ async def _retry_settled_steps(
 @tool("taskflow_wait_all")
 async def taskflow_wait_all(
     flow_id: str,
-    timeout_seconds: float = TASKFLOW_INFRA["wait_all_default_timeout_seconds"],
+    timeout_seconds: float = 0.0,
     poll_interval_seconds: float = TASKFLOW_INFRA["wait_all_default_poll_interval_seconds"],
     session_id: SessionId = "",
 ) -> str:
@@ -473,7 +473,8 @@ async def taskflow_wait_all(
 
     Follows every auto-dispatched downstream wave (and retry replacement) of
     THIS flow until no dispatched steps remain, the flow becomes terminal, or
-    ``timeout_seconds`` elapses. Unrelated background children never block the
+    ``timeout_seconds`` (0 = auto-computed from the DAG critical path) elapses.
+    Unrelated background children never block the
     return; an unknown already-cleaned run counts as settled. When the flow
     stops, the report lists the remaining non-done steps and the next action
     (finish / dispatch / resume / replan). A timeout returns a partial report
@@ -504,6 +505,10 @@ async def taskflow_wait_all(
 
     state = flow.get("state") or {}
     steps = list(state.get("steps") or [])
+    if float(timeout_seconds) <= 0:
+        from ._shared import compute_wait_all_timeout
+
+        timeout_seconds = compute_wait_all_timeout(steps)
     if not _dispatched_targets(steps):
         return _no_targets_report(
             flow_id,

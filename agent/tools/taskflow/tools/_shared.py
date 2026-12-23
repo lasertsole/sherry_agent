@@ -514,6 +514,89 @@ def _aggregate_sections(sections: list[tuple[str, str]]) -> list[str]:
     return rendered
 
 
+def compute_wait_all_timeout(steps: list[dict]) -> float:
+    """Compute wait_all's default timeout from the DAG critical path.
+
+    The critical path is the weighted longest path from any source to any sink:
+    ``max(earliest_finish[dep]) + step_timeout + overhead`` per node, so serial
+    steps add up while parallel branches take the longest branch. A step with
+    no explicit ``step_timeout_seconds`` uses the depth-1 subtree budget
+    (``run_timeout_seconds * 3 ** (max_spawn_depth - 1)``; default 5400s).
+    Empty/malformed input falls back to that depth-1 budget.
+    """
+    from agent.tools.subagent.config import get_config
+    from agent.tools.subagent.spawn.plan import _DEPTH_BUDGET_MULTIPLIER
+
+    cfg = get_config()
+    depth_1_timeout = float(cfg.run_timeout_seconds) * (
+        _DEPTH_BUDGET_MULTIPLIER ** max(int(cfg.max_spawn_depth) - 1, 0)
+    )
+    overhead = 30.0  # dispatch + delivery + completion-judge overhead per node
+
+    if not isinstance(steps, list) or not steps:
+        return depth_1_timeout
+
+    step_map: dict[str, dict] = {}
+    order: list[str] = []
+    for step in steps:
+        if not isinstance(step, dict) or not step.get("step_id"):
+            continue
+        sid = str(step["step_id"]).strip()
+        if sid and sid not in step_map:
+            step_map[sid] = step
+            order.append(sid)
+    if not step_map:
+        return depth_1_timeout
+
+    graph: dict[str, list[str]] = {}
+    for sid in order:
+        deps: list[str] = []
+        for raw_dep in step_map[sid].get("depends_on") or []:
+            dep = str(raw_dep or "").strip()
+            if dep in step_map and dep != sid and dep not in deps:
+                deps.append(dep)
+        graph[sid] = deps
+
+    indegree = {sid: len(deps) for sid, deps in graph.items()}
+    dependents: dict[str, list[str]] = {sid: [] for sid in order}
+    for sid, deps in graph.items():
+        for dep in deps:
+            dependents[dep].append(sid)
+    queue = [sid for sid in order if indegree[sid] == 0]
+    topo: list[str] = []
+    while queue:
+        node = queue.pop(0)
+        topo.append(node)
+        for child in dependents[node]:
+            indegree[child] -= 1
+            if indegree[child] == 0:
+                queue.append(child)
+
+    earliest: dict[str, float] = {}
+
+    def node_timeout(sid: str) -> float:
+        raw = step_map[sid].get("step_timeout_seconds")
+        if raw is not None:
+            try:
+                value = float(raw)
+            except (TypeError, ValueError):
+                value = 0.0
+            if value > 0:
+                return value
+        return depth_1_timeout
+
+    for sid in topo:
+        deps = graph[sid]
+        base = max((earliest.get(dep, 0.0) for dep in deps), default=0.0)
+        earliest[sid] = base + node_timeout(sid) + overhead
+    # Defensive: malformed cyclic input (validate_steps_list rejects it earlier).
+    for sid in order:
+        if sid not in earliest:
+            base = max((earliest.get(dep, 0.0) for dep in graph[sid]), default=0.0)
+            earliest[sid] = base + node_timeout(sid) + overhead
+    return max(earliest.values(), default=depth_1_timeout)
+
+
 def compute_chains(
     steps: list[dict], *, max_steps: int | None = None
 ) -> dict[str, tuple[str, str]]:

@@ -360,8 +360,8 @@ class TaskflowStepInput(BaseModel):
     timeout_seconds: float | None = Field(
         default=None,
         description=(
-            "Timeout for wait_all's whole-flow wait (all auto-dispatched waves and "
-            "retry replacements); default 300."
+            "Override timeout for wait_all's whole-flow wait; omit or 0 = "
+            "auto-compute from the DAG critical path x step timeout."
         ),
     )
     poll_interval_seconds: float | None = Field(

@@ -130,7 +130,7 @@ async def taskflow_run_task(
 
 ### 대기 — `taskflow(action="wait_all")`의 전체 flow
 
-`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`(`taskflow_wait_all.py:110`)는 **전체 flow**가 멈출 때까지 기다립니다: 자동 디스패치되는 하류 wave와 재시도 대체를 모두 추적하며, 디스패치된 단계가 남지 않거나 flow가 종단 상태가 되거나 데드라인에 도달할 때까지 계속합니다. *이* flow의 `dispatched` 단계에 기록된 자식 세션**만** 폴링하므로 무관한 백그라운드 자식이 반환을 막을 수 없습니다. 알 수 없거나 이미 정리된 run은 정착된 것으로 간주됩니다(절대 멈추지 않음). 폴링 간격은 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`(0.05초)로 클램프됩니다. 타임아웃 시 부분 보고서를 반환하고 `wait_all`을 다시 호출하라고 안내합니다; 정착된 자식이 여전히 `dispatched`로 표시되면 `taskflow(action="resume")`을 호출할 수 있습니다. 요청자 세션의 모든 자식이 정착될 때만 발화하는 `sessions_yield`는 의도적으로 재사용하지 않습니다.
+`taskflow(action="wait_all", flow_id, timeout_seconds=0.0, poll_interval_seconds=0.5, session_id="")`(`taskflow_wait_all.py:110`)는 **전체 flow**가 멈출 때까지 기다립니다(기본 `0`은 DAG 임계 경로로 데드라인을 자동 계산: 각 단계의 `step_timeout_seconds` 또는 depth-1 서브트리 예산 + 30초 오버헤드, 직렬 합산·병렬 최대): 자동 디스패치되는 하류 wave와 재시도 대체를 모두 추적하며, 디스패치된 단계가 남지 않거나 flow가 종단 상태가 되거나 데드라인에 도달할 때까지 계속합니다. *이* flow의 `dispatched` 단계에 기록된 자식 세션**만** 폴링하므로 무관한 백그라운드 자식이 반환을 막을 수 없습니다. 알 수 없거나 이미 정리된 run은 정착된 것으로 간주됩니다(절대 멈추지 않음). 폴링 간격은 `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`(0.05초)로 클램프됩니다. 타임아웃 시 부분 보고서를 반환하고 `wait_all`을 다시 호출하라고 안내합니다; 정착된 자식이 여전히 `dispatched`로 표시되면 `taskflow(action="resume")`을 호출할 수 있습니다. 요청자 세션의 모든 자식이 정착될 때만 발화하는 `sessions_yield`는 의도적으로 재사용하지 않습니다.
 
 ### 낙관적 잠금
 

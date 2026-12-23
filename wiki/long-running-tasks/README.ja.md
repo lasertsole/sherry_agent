@@ -115,7 +115,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | | `init_wait_timeout_s` | 10.0 |
 | | `persist_max_attempts` | 3 |
 | | `wait_all_min_poll_interval_seconds` | 0.05 |
-| | `wait_all_default_timeout_seconds` | 300.0 |
+| | `wait_all_default_timeout_seconds` | 300.0（非推奨フォールバック；wait_all 既定 0 = DAG クリティカルパス） |
 | | `wait_all_default_poll_interval_seconds` | 0.5 |
 | | `waiting_timeout_hours` | 24 |
 | | `max_steps_per_flow` | 20 |
@@ -194,7 +194,7 @@ TaskFlow は**アクティブな todo ルート**で生存します。`taskflow(
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 作成した id/ステータス/リビジョン（+ 締め切り） |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | ディスパッチ済みステップ、または未充足依存付き `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | ディスパッチ済み step id + リビジョン |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id)` | flow 全体の待機レポート（自動ディスパッチ波と再試行置換を追跡；完了・停止・タイムアウト時の部分レポート） |
+| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=0.0, poll_interval_seconds=0.5, session_id)` | flow 全体の待機レポート（0 = クリティカルパスから自動計算；自動ディスパッチ波と再試行置換を追跡；完了・停止・タイムアウト時の部分レポート） |
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 再開後ステータス、アンロック id、全 ready step の自動 dispatch（下流 + 兄弟）、ステップ状態カウント、基準エコー、判定器の判定、再試行ノート |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | ステップの新状態、unlock された id、状態カウント。`response_schema` を先に検証し、`executor=main` を記録 |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting ステータス + リビジョン |

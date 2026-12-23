@@ -130,7 +130,7 @@ async def taskflow_run_task(
 
 ### 待機——`taskflow(action="wait_all")` の flow 全体
 
-`taskflow(action="wait_all", flow_id, timeout_seconds=300.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）は、**flow 全体**が停止するまで待ちます：自動ディスパッチされる下流の各波と再試行置換を追跡し、ディスパッチ済みステップが残らなくなるか、flow が終端になるか、期限に達するまで続けます。ポーリング対象は*この* flow の `dispatched` ステップに記録された子セッション**だけ**なので、無関係なバックグラウンドの子が返却をブロックすることは決してありません。未知またはすでにクリーンアップされた run は確定済みとして扱われます（決してハングしません）。ポーリング間隔は `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）にクランプされます。タイムアウト時は部分レポートを返して再度 `wait_all` を呼ぶよう求めます；確定済みの子がまだ `dispatched` と表示される場合は、`taskflow(action="resume")` を呼べます。リクエスタセッションのすべての子が確定したときにのみ発火する `sessions_yield` は、意図的に再利用していません。
+`taskflow(action="wait_all", flow_id, timeout_seconds=0.0, poll_interval_seconds=0.5, session_id="")`（`taskflow_wait_all.py:110`）は、**flow 全体**が停止するまで待ちます（既定の `0` は DAG クリティカルパスから期限を自動計算：各ステップの `step_timeout_seconds` または depth-1 サブツリーバジェット＋ 30 秒オーバーヘッド、直列は加算・並列は最大）：自動ディスパッチされる下流の各波と再試行置換を追跡し、ディスパッチ済みステップが残らなくなるか、flow が終端になるか、期限に達するまで続けます。ポーリング対象は*この* flow の `dispatched` ステップに記録された子セッション**だけ**なので、無関係なバックグラウンドの子が返却をブロックすることは決してありません。未知またはすでにクリーンアップされた run は確定済みとして扱われます（決してハングしません）。ポーリング間隔は `TASKFLOW_INFRA["wait_all_min_poll_interval_seconds"]`（0.05 秒）にクランプされます。タイムアウト時は部分レポートを返して再度 `wait_all` を呼ぶよう求めます；確定済みの子がまだ `dispatched` と表示される場合は、`taskflow(action="resume")` を呼べます。リクエスタセッションのすべての子が確定したときにのみ発火する `sessions_yield` は、意図的に再利用していません。
 
 ### 楽観的ロック
 

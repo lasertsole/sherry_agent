@@ -101,6 +101,8 @@ TASKFLOW_INFRA: TaskFlowInfraConfig = {
     "init_wait_timeout_s": 10.0,
     "persist_max_attempts": 3,
     "wait_all_min_poll_interval_seconds": 0.05,
+    # DEPRECATED: wait_all defaults to 0 (DAG critical-path calculation);
+    # kept only as a legacy/fallback value for callers that read the key.
     "wait_all_default_timeout_seconds": 300.0,
     "wait_all_default_poll_interval_seconds": 0.5,
     "waiting_timeout_hours": 24,
