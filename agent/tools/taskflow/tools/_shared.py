@@ -634,19 +634,19 @@ def resolve_wait_all_timeout(steps: list[dict], timeout_seconds: float = 0.0) ->
     """Resolve wait_all's effective timeout.
 
     ``timeout_seconds <= 0`` uses the default critical path computed with the
-    configured maximum spawn depth (the longest/default wait). A positive
-    explicit timeout is clamped up to the depth-1-only critical path, so an
-    override may shorten the default wait but never below the single-level
-    critical path floor.
+    configured maximum spawn depth. That default is also the upper bound: a
+    positive explicit timeout may shorten the wait, but is clamped between the
+    depth-1-only critical path floor and the default critical path ceiling.
     """
     try:
         requested = float(timeout_seconds or 0.0)
     except (TypeError, ValueError):
         requested = 0.0
+    default = compute_wait_all_timeout(steps)
     if requested <= 0:
-        return compute_wait_all_timeout(steps)
+        return default
     floor = compute_wait_all_timeout(steps, max_depth=1)
-    return max(requested, floor)
+    return min(max(requested, floor), default)
 
 
 def compute_chains(

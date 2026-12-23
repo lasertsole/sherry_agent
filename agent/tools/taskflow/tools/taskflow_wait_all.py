@@ -495,8 +495,9 @@ async def taskflow_wait_all(
     Follows every auto-dispatched downstream wave (and retry replacement) of
     THIS flow until no dispatched steps remain, the flow becomes terminal, or
     the auto-computed DAG critical-path deadline elapses (default uses the
-    configured maximum spawn depth). ``timeout_seconds`` is retained for
-    direct/internal callers and floored at the depth-1-only critical path;
+    configured maximum spawn depth and is also the upper bound). ``timeout_seconds``
+    is retained for direct/internal callers and clamped between the
+    depth-1-only critical path floor and that default ceiling;
     the merged model-facing ``taskflow`` schema hides and drops it so a caller
     cannot shorten the wait. Unrelated background children never block the
     return; an unknown already-cleaned run counts as settled. When the flow

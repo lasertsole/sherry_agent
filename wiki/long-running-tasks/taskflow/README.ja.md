@@ -455,7 +455,7 @@ async def taskflow(action="wait_all",
 
 - 統合された `taskflow` ツールはアクション単位の `skip_heartbeat_actions=('wait_all',)` を持ち（旧 `taskflow_wait_all` は `skip_heartbeat=True`）、長時間待機で stale ハートビート kill が発生しません。
 
-- 既定の期限は設定された最大 spawn 深度で DAG クリティカルパスから計算されます：各ノードは `step_timeout_seconds`（または最大深度サブツリーバジェット、既定 5400 秒）＋ 30 秒のオーバーヘッドを寄与し、直列は加算・並列は最大を採用します。明示的な直接/内部 timeout は深度 1 のみで計算したクリティカルパス（未指定ステップ既定 1800 秒）を下限とし、既定より短くできますが下限未満にはできません。モデル向け `taskflow` schema は `timeout_seconds` を隠して破棄するため、メインエージェントは待機を短縮できません。
+- 既定の期限は設定された最大 spawn 深度で DAG クリティカルパスから計算されます：各ノードは `step_timeout_seconds`（または最大深度サブツリーバジェット、既定 5400 秒）＋ 30 秒のオーバーヘッドを寄与し、直列は加算・並列は最大を採用します。明示的な直接/内部 timeout は深度 1 のみで計算したクリティカルパス下限（未指定ステップ既定 1800 秒）と既定の最大深度クリティカルパス上限の間にクランプされ、既定より短くできますが下限未満・上限超えにはできません。モデル向け `taskflow` schema は `timeout_seconds` を隠して破棄するため、メインエージェントは待機を短縮できません。
 
 - レジストリシーム（`get_run_by_child_session_key` / `is_live_unended_run`）は遅延インポートかつ注入可能でテスト容易化。
 

@@ -72,7 +72,7 @@ def test_depth_one_lower_bound_uses_single_level_budget(monkeypatch):
     assert compute_wait_all_timeout(steps, max_depth=1) == pytest.approx(3660.0)
 
 
-def test_explicit_timeout_is_floored_at_depth_one_critical_path(monkeypatch):
+def test_explicit_timeout_is_clamped_between_depth_floor_and_default_ceiling(monkeypatch):
     _cfg(monkeypatch)
     from agent.tools.taskflow.tools._shared import resolve_wait_all_timeout
 
@@ -80,6 +80,7 @@ def test_explicit_timeout_is_floored_at_depth_one_critical_path(monkeypatch):
     assert resolve_wait_all_timeout(steps) == pytest.approx(5430.0)
     assert resolve_wait_all_timeout(steps, 600) == pytest.approx(1830.0)
     assert resolve_wait_all_timeout(steps, 2000) == pytest.approx(2000.0)
+    assert resolve_wait_all_timeout(steps, 99999) == pytest.approx(5430.0)
 
 
 def test_merged_taskflow_hides_and_ignores_wait_all_timeout_override():

@@ -458,7 +458,7 @@ Waits until this flow finishes or reaches a stopping point: no dispatched steps 
 
 - The merged `taskflow` tool carries action-scoped `skip_heartbeat_actions=('wait_all',)` (legacy `taskflow_wait_all` carries `skip_heartbeat=True`), so a long wait does not trip the stale-heartbeat kill.
 
-- The default deadline is computed from the DAG critical path using the configured maximum spawn depth: each node contributes its `step_timeout_seconds` (or the max-depth subtree budget, default 5400s) plus 30s overhead; serial steps add and parallel branches take the max. An explicit direct/internal timeout is floored at the depth-1-only critical path (default 1800s per unspecified step) so it can shorten the default but not below that floor. The model-facing `taskflow` schema hides and drops `timeout_seconds`, so the main agent cannot shorten the wait.
+- The default deadline is computed from the DAG critical path using the configured maximum spawn depth: each node contributes its `step_timeout_seconds` (or the max-depth subtree budget, default 5400s) plus 30s overhead; serial steps add and parallel branches take the max. An explicit direct/internal timeout is clamped between the depth-1-only critical path floor (default 1800s per unspecified step) and the default max-depth critical path ceiling, so it can shorten the default but cannot go below the floor or above the default. The model-facing `taskflow` schema hides and drops `timeout_seconds`, so the main agent cannot shorten the wait.
 
 - The registry seam (`get_run_by_child_session_key` / `is_live_unended_run`) is lazily imported and injectable for tests.
 
