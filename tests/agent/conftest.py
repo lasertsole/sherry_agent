@@ -7,9 +7,23 @@ tests observe only the control flow that assembles and wraps the graph.
 """
 
 from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
+
+
+def stub_required_main_tools() -> list[SimpleNamespace]:
+    """Minimal tool doubles satisfying MAIN_REQUIRED_TOOLS for build-seam tests.
+
+    Build-seam fixtures stub ``get_agent_tools`` to stay off heavy builders;
+    returning the required names lets the real tool-scaffolding validator run
+    unchanged (its violation paths are pinned in
+    ``tests/agent/tools/test_tool_scaffolding.py``).
+    """
+    from agent.tools.tool_scaffolding import MAIN_REQUIRED_TOOLS
+
+    return [SimpleNamespace(name=name) for name in sorted(MAIN_REQUIRED_TOOLS)]
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +76,7 @@ def patched_agent_core(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Any, A
     monkeypatch.setattr(agent_core, "build_auxiliary_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_compression_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_fallback_chain", lambda: object())
-    monkeypatch.setattr(agent_core, "get_agent_tools", lambda: [])
+    monkeypatch.setattr(agent_core, "get_agent_tools", stub_required_main_tools)
     monkeypatch.setattr(agent_core, "create_agent", lambda **_: fake_compiled_graph)
     # The middleware below are placeholder instances, so the real-class
     # scaffolding validator cannot run against this fake chain; its coverage

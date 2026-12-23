@@ -730,6 +730,7 @@ async def _build_child_agent(
     from models.LLMs.main_llm import max_tokens as main_llm_max_tokens
     from agent.checkpointer import build_async_sqlite_checkpointer
     from agent.middlewares import _SUBAGENT_REQUIRED, validate_required_middleware
+    from agent.tools.tool_scaffolding import CHILD_REQUIRED_TOOLS, validate_required_tools
     from .. import model_caps
     from ..handoff_schema import inject_handoff_and_result_into_schema
 
@@ -822,6 +823,9 @@ async def _build_child_agent(
     # Fail fast BEFORE create_agent(): a silently dropped safety-critical child
     # middleware must abort the spawn, not ship a weakened child.
     validate_required_middleware(child_middleware, chain="subagent", entries=_SUBAGENT_REQUIRED)
+    # Fail fast BEFORE create_agent(): a silently dropped safety-critical child
+    # tool must abort the spawn, not ship a weakened child.
+    validate_required_tools(final_tools, chain="subagent", required=CHILD_REQUIRED_TOOLS)
     child_agent = create_agent(
         model=agent_llm,
         system_prompt=system_prompt,

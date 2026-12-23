@@ -13,6 +13,7 @@ is that side), so a builder refactor cannot silently reorder hooks.
 from typing import Any
 
 import pytest
+from tests.agent.conftest import stub_required_main_tools
 
 from agent import core as agent_core
 from agent.tools.subagent.spawn.core import _build_child_middlewares
@@ -142,7 +143,7 @@ async def test_built_agent_middleware_order_is_pinned(monkeypatch: pytest.Monkey
     _compression = object()
     monkeypatch.setattr(agent_core, "build_compression_llm", lambda: _compression)
     monkeypatch.setattr(agent_core, "build_fallback_chain", lambda: object())
-    monkeypatch.setattr(agent_core, "get_agent_tools", lambda: [])
+    monkeypatch.setattr(agent_core, "get_agent_tools", stub_required_main_tools)
     monkeypatch.setattr(agent_core, "create_agent", _record_create_agent)
     monkeypatch.setenv("MAIN_LLM_MAX_TOKEN", "200000")
     monkeypatch.setenv("AUXILIARY_LLM_MAX_TOKEN", "200000")

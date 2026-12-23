@@ -12,6 +12,7 @@ raises ``GraphInterrupt``.
 from typing import Any
 
 import pytest
+from tests.agent.conftest import stub_required_main_tools
 from langchain.agents.middleware import AgentMiddleware
 
 from agent import core as agent_core
@@ -76,7 +77,7 @@ async def test_message_persistence_registration_position(
     monkeypatch.setattr(agent_core, "build_auxiliary_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_compression_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_fallback_chain", lambda: object())
-    monkeypatch.setattr(agent_core, "get_agent_tools", lambda: [])
+    monkeypatch.setattr(agent_core, "get_agent_tools", stub_required_main_tools)
     monkeypatch.setattr(agent_core, "create_agent", _record_create_agent)
     monkeypatch.setenv("MAIN_LLM_MAX_TOKEN", "200000")
     monkeypatch.setenv("AUXILIARY_LLM_MAX_TOKEN", "200000")

@@ -82,7 +82,7 @@ def test_child_agent_exposes_model(create_agent_capture):
     agent = asyncio.run(
         _build_child_agent(
             system_prompt="child",
-            tools=[],
+            tools=None,
             tool_allow=None,
             tool_deny=None,
             role=SubagentSessionRole.LEAF,

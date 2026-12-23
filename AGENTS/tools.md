@@ -708,3 +708,36 @@ module is logged and skipped, never blocks the rest.
   registry counts (94 → 95) and AGENTS counts; forgetting that
   `handle_tool_error=True` turns `ToolException` into an error string, not a
   raised exception.
+
+## Tool Scaffolding (`agent/tools/tool_scaffolding.py`)
+
+Required-tool enforcement, symmetric with middleware scaffolding
+(`agent/middlewares/scaffolding.py` + `validate_required_middleware`). While the
+existing tool policies are all NEGATIVE gates (`main_only` scope drops, deny /
+allow lists, `DEFAULT_SUBAGENT_BLOCKED_TOOLS`), tool scaffolding is the POSITIVE
+baseline: a safety-critical tool silently dropped from a builder or a child
+whitelist aborts the build instead of shipping a weakened agent.
+
+- **Identity**: `tool.name` strings, not class objects or builder functions —
+  tools are rebuilt per `build_main_tools()` call, and allow/deny/scope already
+  use `tool.name` as the canonical key. One builder may produce several tools,
+  so the spec granularity is the tool name.
+- **Single source of truth**: `REQUIRED_TOOL_SPECS` declares `ToolSpec(name,
+  required_in, rationale)`; `MAIN_REQUIRED_TOOLS` and `CHILD_REQUIRED_TOOLS` are
+  derived from `required_in`. `_validate_spec_table()` runs at import time
+  (unique names + non-empty rationale + both chains non-empty).
+- **Current baseline**: MAIN = `{memory, taskflow, todo, compact_now, read_file,
+  search_files}`; CHILD = `{read_file, search_files}`. `taskflow` is
+  `scope=main_only` and must never be in CHILD; role-gated child injections
+  (code_intel / lsp / ast_grep / ptc) and dynamic MCP/WASM tools stay outside
+  the static baseline.
+- **Validation points**: `agent/core.py::_build_graph` calls
+  `validate_required_tools(get_agent_tools(), chain="main", ...)` and
+  `child_agent_factory.py::_build_child_agent` calls it on `final_tools` (after
+  policy + injection), both immediately before `create_agent(...)` and raising
+  `ToolScaffoldingViolationError`. Startup-time assertion only — never on the
+  per-turn hot path.
+- **Common mistakes**: adding a required tool to CHILD that is `main_only` or
+  blocked for LEAF roles; assuming a builder that fail-opens to an empty list
+  can be a required tool; forgetting to update `REQUIRED_TOOL_SPECS` when
+  renaming a `@tool("name")` / `name: str = "..."` declaration.

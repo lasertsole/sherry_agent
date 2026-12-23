@@ -8,6 +8,7 @@ model-call wrap) — making it the outermost ``wrap_model_call`` layer.
 from typing import Any
 
 import pytest
+from tests.agent.conftest import stub_required_main_tools
 from langchain.agents.middleware import AgentMiddleware
 
 from agent import core as agent_core
@@ -68,7 +69,7 @@ async def test_system_prompt_injection_is_outermost_wrap_layer(
     monkeypatch.setattr(agent_core, "build_auxiliary_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_compression_llm", lambda: object())
     monkeypatch.setattr(agent_core, "build_fallback_chain", lambda: object())
-    monkeypatch.setattr(agent_core, "get_agent_tools", lambda: [])
+    monkeypatch.setattr(agent_core, "get_agent_tools", stub_required_main_tools)
     monkeypatch.setattr(agent_core, "create_agent", _record_create_agent)
     # _OTHER_MIDDLEWARE are placeholder instances, so the real-class scaffolding
     # validator cannot run against this fake chain; its coverage lives in

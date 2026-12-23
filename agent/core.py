@@ -27,6 +27,7 @@ from config.features import (
     assert_agent_windows_valid,
 )
 from agent.tools import memory_store, build_main_tools
+from agent.tools.tool_scaffolding import MAIN_REQUIRED_TOOLS, validate_required_tools
 from .checkpointer.thread_safe_checkpointer import ThreadSafeAsyncSqliteSaver
 from .middlewares import (
     validate_required_middleware,
@@ -305,9 +306,14 @@ async def _build_graph(
         temperature=temperature,
     )
     validate_required_middleware(agent_middleware, chain="main", entries=_MAIN_REQUIRED)
+    # Fail fast BEFORE create_agent() if a safety-critical tool has been
+    # silently removed from the main tool builders.
+    validate_required_tools(get_agent_tools(), chain="main", required=MAIN_REQUIRED_TOOLS)
     logger.debug(
-        "_build_graph: {} middleware validated (chain=main), building the agent",
+        "_build_graph: {} middleware and {} required tools validated (chain=main), "
+        "building the agent",
         len(agent_middleware),
+        len(MAIN_REQUIRED_TOOLS),
     )
 
     # ``main_llm.bind`` is typed as a binding-or-runnable union; ``create_agent``

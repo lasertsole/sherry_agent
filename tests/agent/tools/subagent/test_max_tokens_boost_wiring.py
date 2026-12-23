@@ -60,7 +60,7 @@ def test_child_agent_includes_max_tokens_boost_after_repetition_guard(_wiring):
     asyncio.run(
         _build_child_agent(
             system_prompt="child",
-            tools=[],
+            tools=None,
             tool_allow=None,
             tool_deny=None,
             role=SubagentSessionRole.LEAF,
@@ -81,7 +81,7 @@ def test_child_boost_middleware_defaults_to_non_stream_path(_wiring):
     asyncio.run(
         _build_child_agent(
             system_prompt="child",
-            tools=[],
+            tools=None,
             tool_allow=None,
             tool_deny=None,
             role=SubagentSessionRole.LEAF,
@@ -108,6 +108,7 @@ def test_child_agent_drops_main_only_planning_tools(_wiring):
         _StubTool("todo", {"scope": "main_only"}),
         _StubTool("knowledge", {"scope": "main_only"}),
         _StubTool("read_file"),
+        _StubTool("search_files"),
     ]
 
     asyncio.run(

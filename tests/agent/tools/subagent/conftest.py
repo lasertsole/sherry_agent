@@ -198,7 +198,17 @@ def _setup_subagent_alias():
     )
 
     setattr(sys.modules["agent"], "tools", sys.modules["agent.tools"])
-    setattr(sys.modules["agent.tools"], "build_main_tools", lambda: [])
+    # Include the required-tool scaffolding baseline: _build_child_agent now
+    # validates its assembled tool face before create_agent(), and these
+    # hermetic tests stub the builders to stay off heavy dependencies.
+    setattr(
+        sys.modules["agent.tools"],
+        "build_main_tools",
+        lambda: [
+            stdlib_types.SimpleNamespace(name="read_file"),
+            stdlib_types.SimpleNamespace(name="search_files"),
+        ],
+    )
 
     # ``pub.func.build_agent_config`` is BOTH the function re-exported by
     # ``pub.func.__init__`` and a submodule. This stub package never runs that
