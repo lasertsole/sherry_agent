@@ -44,9 +44,17 @@ def _real_agent_modules():
     """
     saved: dict[str, Any] = {}
     for name in ("agent.core", "agent.tools"):
-        mod = sys.modules.get(name)
-        if mod is not None and getattr(mod, "__file__", None) is None:
+        if name in sys.modules:
             saved[name] = sys.modules.pop(name)
+    agent_pkg = sys.modules.get("agent")
+    saved_attrs = (
+        {
+            name.rsplit(".", 1)[-1]: getattr(agent_pkg, name.rsplit(".", 1)[-1], None)
+            for name in saved
+        }
+        if agent_pkg is not None
+        else {}
+    )
     try:
         import agent.core as real_core
         import agent.tools as real_tools
@@ -54,8 +62,9 @@ def _real_agent_modules():
         yield real_core, real_tools
     finally:
         sys.modules.update(saved)
-        for name, mod in saved.items():
-            setattr(sys.modules["agent"], name.rsplit(".", 1)[-1], mod)
+        if agent_pkg is not None:
+            for short, mod in saved_attrs.items():
+                setattr(agent_pkg, short, mod)
 
 
 class TestValidateRequiredTools:
