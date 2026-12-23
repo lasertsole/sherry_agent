@@ -65,6 +65,25 @@ def test_missing_step_timeout_uses_depth_ladder_budget(monkeypatch):
     assert compute_wait_all_timeout(steps) == pytest.approx(10860.0)
 
 
+def test_merged_taskflow_hides_and_ignores_wait_all_timeout_override():
+    from agent.tools.taskflow.tools.taskflow_merged import TaskflowInput, TaskflowTool
+
+    properties = TaskflowInput.model_json_schema()["properties"]
+    assert "timeout_seconds" not in properties
+
+    tool = TaskflowTool()
+    payload, error = tool._resolve(
+        "wait_all",
+        "session-merged-timeout",
+        {"flow_id": "flow-1", "timeout_seconds": 600, "poll_interval_seconds": 0.5},
+    )
+
+    assert error is None
+    assert payload["flow_id"] == "flow-1"
+    assert "timeout_seconds" not in payload
+    assert payload["poll_interval_seconds"] == 0.5
+
+
 def test_dynamic_default_is_used_when_timeout_is_omitted(isolated_db, monkeypatch):
     import asyncio
     import importlib

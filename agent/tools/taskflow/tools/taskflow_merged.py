@@ -365,13 +365,6 @@ class TaskflowStepInput(BaseModel):
     step_ids: list[str] | None = Field(
         default=None, description="Ready step ids to dispatch (dispatch)."
     )
-    timeout_seconds: float | None = Field(
-        default=None,
-        description=(
-            "Override timeout for wait_all's whole-flow wait; omit or 0 = "
-            "auto-compute from the DAG critical path x step timeout."
-        ),
-    )
     poll_interval_seconds: float | None = Field(
         default=None,
         description=(
@@ -472,6 +465,11 @@ class _MergedTaskflowTool(BaseTool):
         tool = self.action_tools.get(action)
         if tool is None:
             return {}, self._unknown_action(action)
+        if action == "wait_all":
+            # The whole-flow wait is bounded only by the auto-computed DAG
+            # critical-path timeout; a model/caller-supplied short override
+            # must not wake the main agent mid-flow.
+            kwargs.pop("timeout_seconds", None)
         accepted, required = _accepted_and_required(tool, action)
         payload: dict[str, Any] = {}
         for name in accepted:
@@ -539,8 +537,8 @@ class TaskflowTool(_MergedTaskflowTool):
         "held READY for main-agent review and explicit dispatch even when deps complete; "
         "wait_all waits for the WHOLE flow — "
         "following auto-dispatched waves and retry replacements until no dispatched "
-        "steps remain, the flow is terminal, or the timeout hits (polling only this "
-        "flow's children). "
+        "steps remain or the flow is terminal (its timeout is auto-computed from the "
+        "DAG critical path and cannot be shortened; polling only this flow's children). "
         "Pass expected_revision on mutations to fail fast; a conflict returns the latest revision. "
         "cancel rolls back the flow's file changes by default; pass rollback_files=false to keep them. "
         "create/plan warn about a similar ACTIVE flow: reuse it, or re-call with ack_dup=true. "

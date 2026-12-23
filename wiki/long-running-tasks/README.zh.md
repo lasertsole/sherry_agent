@@ -195,7 +195,7 @@ TaskFlow 靠**活跃 todo 根**保活。`taskflow(action="create")` 与 `taskflo
 | `taskflow(action="create")` | `(flow_id, description="", initial_state=None, session_id, deadline_hours=None)` | 创建的 id/状态/版本（+ 截止时间） |
 | `taskflow(action="run_task")` | `(flow_id, task, label=None, expected_revision=None, depends_on=None, validation_criteria=None, retry_policy=None, session_id)` | 已派发步骤，或带待满足依赖的 `blocked` |
 | `taskflow(action="dispatch")` | `(flow_id, step_ids, expected_revision=None, session_id)` | 已派发的 step id + 版本 |
-| `taskflow(action="wait_all")` | `(flow_id, timeout_seconds=0.0, poll_interval_seconds=0.5, session_id)` | 整条 flow 的等待报告（0 = 自动按关键路径计算超时；跟随自动派发波次与重试替换；完整、停止或超时部分报告） |
+| `taskflow(action="wait_all")` | `(flow_id, poll_interval_seconds=0.5, session_id)` | 整条 flow 的等待报告（自动按关键路径计算超时；跟随自动派发波次与重试替换；完整、停止或超时部分报告）
 | `taskflow(action="resume")` | `(flow_id, child_session_key="", result="", expected_revision=None, token_usage=None, validation_criteria=None, auto_dispatch=True, session_id)` | 恢复后的状态、解锁的 id、所有 ready step 自动派发（下游 + 兄弟）、步骤状态计数、标准回显、判别器判定、重试说明 |
 | `taskflow(action="complete_step")` | `(flow_id, step_id, result, step_outcome="success", structured_result=None, expected_revision=None, session_id)` | 步骤新状态、解锁的 id、状态计数；先校验 `response_schema`；记录 `executor=main` |
 | `taskflow(action="set_waiting")` | `(flow_id, wait_reason="", expected_revision=None, session_id)` | waiting 状态 + 版本 |

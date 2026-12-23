@@ -430,7 +430,7 @@ async def taskflow(action="dispatch",
 ```python
 
 async def taskflow(action="wait_all",
-    flow_id: str, timeout_seconds: float = 0.0,
+    flow_id: str,
 
     poll_interval_seconds: float = 0.5,
 
@@ -455,7 +455,7 @@ async def taskflow(action="wait_all",
 
 - 統合された `taskflow` ツールはアクション単位の `skip_heartbeat_actions=('wait_all',)` を持ち（旧 `taskflow_wait_all` は `skip_heartbeat=True`）、長時間待機で stale ハートビート kill が発生しません。
 
-- `timeout_seconds=0`（既定）のとき、期限は DAG のクリティカルパスから計算されます：各ノードは `step_timeout_seconds`（または depth-1 サブツリーバジェット、既定 5400 秒）＋ 30 秒のオーバーヘッドを寄与し、直列は加算・並列は最大を採用します。正の値を渡すと上書きできます。
+- 期限は DAG のクリティカルパスから計算されます：各ノードは `step_timeout_seconds`（または depth-1 サブツリーバジェット、既定 5400 秒）＋ 30 秒のオーバーヘッドを寄与し、直列は加算・並列は最大を採用します。モデル向け `taskflow` schema は `timeout_seconds` を隠して破棄するため、メインエージェントは待機を短縮できません。
 
 - レジストリシーム（`get_run_by_child_session_key` / `is_live_unended_run`）は遅延インポートかつ注入可能でテスト容易化。
 

@@ -493,7 +493,9 @@ async def taskflow_wait_all(
 
     Follows every auto-dispatched downstream wave (and retry replacement) of
     THIS flow until no dispatched steps remain, the flow becomes terminal, or
-    ``timeout_seconds`` (0 = auto-computed from the DAG critical path) elapses.
+    the auto-computed DAG critical-path deadline elapses. ``timeout_seconds`` is
+    retained for direct/internal callers; the merged model-facing ``taskflow``
+    schema hides and drops it so a caller cannot shorten the wait.
     Unrelated background children never block the
     return; an unknown already-cleaned run counts as settled. When the flow
     stops, the report lists the remaining non-done steps and the next action
