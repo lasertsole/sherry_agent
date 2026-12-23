@@ -433,7 +433,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 
 - `before_agent` は状態キーをリセットし、`timer_call_register.register(..., execute_now=True)` でバックグラウンドタイマーを起動します（1 分間隔）。
 - `wrap_model_call` は `heartbeat_iter` をインクリメントします — ただし、以前のチェックですでにターンが kill されていれば先に `HeartbeatTimeoutError` を送出します。`wrap_tool_call` はツール実行中に `heartbeat_tool` を設定し、返却後にクリアします。
-- `skip_heartbeat` バイパス：メタデータに `skip_heartbeat: true` を設定したツール（interrupt ベースのツールは人間の入力を待ってグラフを駐車させるため、after-tool フックは再開まで走りません）は `heartbeat_tool` の代わりに `heartbeat_skip` を設定します。フラグが立っている間、タイマーのコールバックは進捗チェックをスキップします — 待機中の変化しない `(iter, tool)` ペアはスタイルではありません。フラグは after-tool フックでクリアされ、`before_agent` でリセットされます。
+- `skip_heartbeat` バイパス：メタデータに `skip_heartbeat: true` を設定したツール、または `skip_heartbeat_actions` が現在の呼び出しの `action` を含むグループ化ツール（例：`taskflow(action="wait_all")`）は `heartbeat_tool` の代わりに `heartbeat_skip` を設定します。フラグが立っている間、タイマーのコールバックは進捗チェックをスキップします — 待機中の変化しない `(iter, tool)` ペアはスタイルではありません。フラグは after-tool フックでクリアされ、`before_agent` でリセットされます。
 - タイマーのコールバックは `(heartbeat_iter, heartbeat_tool)` を `_last_heartbeat_iter` / `_last_heartbeat_tool` と比較します。進捗があればスタイルカウンターをリセット、なければインクリメント。アイドル中に `stale_cycles_idle = 7` 回、または同一ツール内に停滞して `stale_cycles_in_tool = 20` 回に達すると `heartbeat_killed = True` となり、次のモデル / ツール呼び出しは続行の代わりに `HeartbeatTimeoutError` を送出します。
 - `after_agent` はタイマーを停止します。
 - 状態キー：`heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`、および `_last_heartbeat_iter` / `_last_heartbeat_tool`。

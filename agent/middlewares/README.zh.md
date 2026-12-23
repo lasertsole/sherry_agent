@@ -431,7 +431,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 
 - `before_agent` 重置状态键，并通过 `timer_call_register.register(..., execute_now=True)` 启动后台定时器（1 分钟节奏）。
 - `wrap_model_call` 将 `heartbeat_iter` 加一——但若此前的心跳检查已判定杀死回合，则先抛出 `HeartbeatTimeoutError`。`wrap_tool_call` 在工具运行期间设置 `heartbeat_tool`，返回后清除。
-- `skip_heartbeat` 旁路：元数据设置了 `skip_heartbeat: true` 的工具（基于 interrupt 的工具会把图挂起等待人工输入，其 after-tool 钩子在恢复前不会运行）会设置 `heartbeat_skip` 而非 `heartbeat_tool`；该标志置位期间，定时器回调跳过进展检查——等待期间未变化的 `(iter, tool)` 对不算停滞。标志在 after-tool 钩子中清除，并在 `before_agent` 中重置。
+- `skip_heartbeat` 旁路：元数据设置了 `skip_heartbeat: true` 的工具，或其 `skip_heartbeat_actions` 包含当前调用的 `action` 的分组工具（例如 `taskflow(action="wait_all")`），会设置 `heartbeat_skip` 而非 `heartbeat_tool`；该标志置位期间，定时器回调跳过进展检查——等待期间未变化的 `(iter, tool)` 对不算停滞。标志在 after-tool 钩子中清除，并在 `before_agent` 中重置。
 - 定时器回调将 `(heartbeat_iter, heartbeat_tool)` 与 `_last_heartbeat_iter` / `_last_heartbeat_tool` 比较：有进展则清零过期计数，无进展则加一。空闲状态下累计 `stale_cycles_idle = 7` 次无进展，或卡在同一工具内累计 `stale_cycles_in_tool = 20` 次，则置 `heartbeat_killed = True`——下一次模型 / 工具调用将抛出 `HeartbeatTimeoutError` 而不是继续执行。
 - `after_agent` 停止定时器。
 - 状态键：`heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`，以及 `_last_heartbeat_iter` / `_last_heartbeat_tool`。

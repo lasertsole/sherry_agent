@@ -453,6 +453,8 @@ async def taskflow(action="wait_all",
 
 - ディスパッチ済みステップが 1 つも無い場合は即座に、状態別カウントと次の行動（ready / 依存充足済み blocked のディスパッチ、上流子の resume、終端フローなら finish）を返します——空の一言応答にはしません。
 
+- 統合された `taskflow` ツールはアクション単位の `skip_heartbeat_actions=('wait_all',)` を持ち（旧 `taskflow_wait_all` は `skip_heartbeat=True`）、長時間待機で stale ハートビート kill が発生しません。
+
 - レジストリシーム（`get_run_by_child_session_key` / `is_live_unended_run`）は遅延インポートかつ注入可能でテスト容易化。
 
 

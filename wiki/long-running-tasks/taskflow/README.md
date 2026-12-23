@@ -456,6 +456,8 @@ Waits until this flow finishes or reaches a stopping point: no dispatched steps 
 
 - With NOTHING dispatched it returns at once with the per-status counts and the actionable next step (dispatch the ready / satisfied-blocked steps, resume upstream children, finish a terminal flow) — never a bare no-op.
 
+- The merged `taskflow` tool carries action-scoped `skip_heartbeat_actions=('wait_all',)` (legacy `taskflow_wait_all` carries `skip_heartbeat=True`), so a long wait does not trip the stale-heartbeat kill.
+
 - The registry seam (`get_run_by_child_session_key` / `is_live_unended_run`) is lazily imported and injectable for tests.
 
 

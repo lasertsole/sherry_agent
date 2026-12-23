@@ -453,6 +453,8 @@ async def taskflow(action="wait_all",
 
 - 没有任何已派发步骤时立即返回：给出各状态计数与可执行的下一步（派发 ready / 依赖已满足的 blocked 步骤、resume 上游子代理、终结流则 finish），而不是一句空响应。
 
+- 合并后的 `taskflow` 工具带 action 级 `skip_heartbeat_actions=('wait_all',)`（旧版 `taskflow_wait_all` 带 `skip_heartbeat=True`），长时间等待不会触发 stale 心跳 kill。
+
 - 注册表接缝（`get_run_by_child_session_key` / `is_live_unended_run`）延迟导入且可注入，便于测试。
 
 

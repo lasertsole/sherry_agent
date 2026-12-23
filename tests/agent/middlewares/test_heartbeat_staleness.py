@@ -27,9 +27,14 @@ PLAIN_TOOL = SimpleNamespace(metadata={})
 NO_METADATA_TOOL = SimpleNamespace()
 
 
-def _req(sess: str, name: str = "question", tool: object = SKIP_TOOL) -> ToolCallRequest:
+def _req(
+    sess: str,
+    name: str = "question",
+    tool: object = SKIP_TOOL,
+    args: dict | None = None,
+) -> ToolCallRequest:
     return ToolCallRequest(
-        tool_call={"name": name, "args": {}, "id": "c1"},
+        tool_call={"name": name, "args": args or {}, "id": "c1"},
         tool=as_any(tool),
         state={"session_id": sess},
         runtime=as_any(as_runtime(as_runtime))(None),
@@ -53,6 +58,34 @@ class TestWrapToolCall:
         assert mw._wrap_tool_call_impl(_req(sess)) is None
         assert state_register_mem.get_state(sess, _STATE_KEY_SKIP, False) is True
         assert state_register_mem.has_key(sess, _STATE_KEY_TOOL) is False
+
+    def test_skip_heartbeat_action_metadata_matches_action(self):
+        mw = HeartbeatStaleness()
+        sess = "s-wrap-skip-action"
+        action_tool = SimpleNamespace(metadata={"skip_heartbeat_actions": ("wait_all",)})
+
+        assert (
+            mw._wrap_tool_call_impl(
+                _req(sess, name="taskflow", tool=action_tool, args={"action": "wait_all"})
+            )
+            is None
+        )
+        assert state_register_mem.get_state(sess, _STATE_KEY_SKIP, False) is True
+        assert state_register_mem.has_key(sess, _STATE_KEY_TOOL) is False
+
+    def test_skip_heartbeat_action_metadata_other_action_tracked(self):
+        mw = HeartbeatStaleness()
+        sess = "s-wrap-other-action"
+        action_tool = SimpleNamespace(metadata={"skip_heartbeat_actions": ("wait_all",)})
+
+        assert (
+            mw._wrap_tool_call_impl(
+                _req(sess, name="taskflow", tool=action_tool, args={"action": "plan"})
+            )
+            is None
+        )
+        assert state_register_mem.has_key(sess, _STATE_KEY_SKIP) is False
+        assert state_register_mem.get_state(sess, _STATE_KEY_TOOL, None) == "taskflow"
 
     def test_normal_tool_tracked_not_skipped(self):
         mw = HeartbeatStaleness()

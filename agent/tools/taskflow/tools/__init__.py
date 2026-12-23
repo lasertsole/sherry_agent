@@ -64,6 +64,11 @@ _READ_ONLY_TASKFLOW: set[str] = {"taskflow_inspect"}
 _IDEMPOTENT_ACTIONS_TASKFLOW: dict[str, set[str]] = {
     "taskflow": {"create", "plan", "update_steps", "resume", "complete_step"},
 }
+# Grouped tools whose SOME actions are long waits: the heartbeat middleware reads
+# the call's action and skips stale tracking only for those actions.
+_SKIP_HEARTBEAT_ACTIONS_TASKFLOW: dict[str, set[str]] = {
+    "taskflow": {"wait_all"},
+}
 # The legacy adapter keeps the original read/write split for the tests and
 # internal callers that still drive the module tools directly.
 _READ_ONLY_LEGACY_TASKFLOW: set[str] = {
@@ -77,6 +82,7 @@ def _tag_metadata(
     tools: list[BaseTool],
     read_only: set[str],
     idempotent_actions: dict[str, set[str]] | None = None,
+    skip_heartbeat_actions: dict[str, set[str]] | None = None,
 ) -> None:
     for t in tools:
         t.handle_tool_error = True
@@ -93,6 +99,9 @@ def _tag_metadata(
         actions = (idempotent_actions or {}).get(t.name)
         if actions:
             metadata["idempotent_actions"] = tuple(sorted(actions))
+        skip_actions = (skip_heartbeat_actions or {}).get(t.name)
+        if skip_actions:
+            metadata["skip_heartbeat_actions"] = tuple(sorted(skip_actions))
         t.metadata = metadata
 
 
@@ -108,7 +117,12 @@ def build_taskflow_tools() -> list[BaseTool]:
     ``idempotent_actions`` so a retried create/plan/update_steps/resume does
     not look like progress.
     """
-    _tag_metadata(TASKFLOW_MERGED_TOOLS, _READ_ONLY_TASKFLOW, _IDEMPOTENT_ACTIONS_TASKFLOW)
+    _tag_metadata(
+        TASKFLOW_MERGED_TOOLS,
+        _READ_ONLY_TASKFLOW,
+        _IDEMPOTENT_ACTIONS_TASKFLOW,
+        _SKIP_HEARTBEAT_ACTIONS_TASKFLOW,
+    )
     return list(TASKFLOW_MERGED_TOOLS)
 
 

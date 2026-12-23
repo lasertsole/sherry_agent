@@ -55,6 +55,8 @@ class ToolMetadata(TypedDict, total=False):
     high_risk: bool
     idempotent: bool
     subagent_roles: list[str]
+    skip_heartbeat: bool
+    skip_heartbeat_actions: tuple[str, ...]
 
 
 #: Conservative defaults for built-in tools.  Unknown behavior is never

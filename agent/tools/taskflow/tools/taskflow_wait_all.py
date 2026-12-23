@@ -597,3 +597,6 @@ async def taskflow_wait_all(
                 await asyncio.sleep(wait_seconds)
     finally:
         _unsubscribe_settle_events(subscription)
+
+
+taskflow_wait_all.metadata = {"skip_heartbeat": True}

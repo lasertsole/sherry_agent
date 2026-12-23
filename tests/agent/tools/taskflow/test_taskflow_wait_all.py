@@ -593,3 +593,12 @@ async def test_wait_all_reports_blocked_step_after_wave_stops(
         if not task.done():
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
+
+
+def test_wait_all_declares_skip_heartbeat_metadata():
+    from agent.tools.taskflow import build_taskflow_tools
+
+    assert wait_mod.taskflow_wait_all.metadata.get("skip_heartbeat") is True
+    merged = {tool.name: tool for tool in build_taskflow_tools()}
+    metadata = merged["taskflow"].metadata or {}
+    assert "wait_all" in metadata.get("skip_heartbeat_actions", ())

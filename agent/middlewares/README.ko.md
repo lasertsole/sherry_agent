@@ -433,7 +433,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 
 - `before_agent`는 상태 키를 리셋하고 `timer_call_register.register(..., execute_now=True)`로 백그라운드 타이머를 시작합니다(1분 주기).
 - `wrap_model_call`은 `heartbeat_iter`를 증가시킵니다 — 단, 이전 점검에서 이미 턴이 kill되었다면 먼저 `HeartbeatTimeoutError`를 발생시킵니다. `wrap_tool_call`은 도구 실행 중 `heartbeat_tool`을 설정하고 반환 후 클리어합니다.
-- `skip_heartbeat` 바이패스: 메타데이터에 `skip_heartbeat: true`를 설정한 도구(interrupt 기반 도구는 인간 입력을 기다리며 그래프를 주차시키므로 after-tool 훅이 재개될 때까지 실행되지 않음)는 `heartbeat_tool` 대신 `heartbeat_skip`을 설정합니다. 플래그가 서 있는 동안 타이머 콜백은 진행 점검을 건너뜁니다 — 대기 중 변하지 않는 `(iter, tool)` 쌍은 스테일이 아닙니다. 플래그는 after-tool 훅에서 클리어되고 `before_agent`에서 리셋됩니다.
+- `skip_heartbeat` 바이패스: 메타데이터에 `skip_heartbeat: true`를 설정한 도구, 또는 `skip_heartbeat_actions`에 현재 호출의 `action`이 포함된 그룹화 도구(예: `taskflow(action="wait_all")`)는 `heartbeat_tool` 대신 `heartbeat_skip`을 설정합니다. 플래그가 서 있는 동안 타이머 콜백은 진행 점검을 건너뜁니다 — 대기 중 변하지 않는 `(iter, tool)` 쌍은 스테일이 아닙니다. 플래그는 after-tool 훅에서 클리어되고 `before_agent`에서 리셋됩니다.
 - 타이머 콜백은 `(heartbeat_iter, heartbeat_tool)`을 `_last_heartbeat_iter` / `_last_heartbeat_tool`과 비교합니다. 진행이 있으면 스테일 카운터를 리셋, 없으면 증가. 아이들 상태에서 `stale_cycles_idle = 7`회, 또는 하나의 도구 안에 갇혀 `stale_cycles_in_tool = 20`회에 도달하면 `heartbeat_killed = True`가 되어, 다음 모델 / 도구 호출은 계속 진행하는 대신 `HeartbeatTimeoutError`를 발생시킵니다.
 - `after_agent`는 타이머를 중지합니다.
 - 상태 키: `heartbeat_iter`, `heartbeat_tool`, `heartbeat_stale`, `heartbeat_killed`, `heartbeat_skip`, 그리고 `_last_heartbeat_iter` / `_last_heartbeat_tool`.

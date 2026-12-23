@@ -283,19 +283,34 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
         # current-tool key.
         tool = getattr(request, "tool", None)
         metadata = getattr(tool, "metadata", None)
-        if isinstance(metadata, dict) and metadata.get("skip_heartbeat", False):
+        if self._is_skip_heartbeat(metadata, request.tool_call):
             state_register_mem.set_state(session_id, _STATE_KEY_SKIP, True)
+            action = (request.tool_call.get("args") or {}).get("action", "")
             logger.debug(
-                "[HeartbeatStaleness] session={} tool=[{}] skip_heartbeat=True, "
+                "[HeartbeatStaleness] session={} tool=[{}] action=[{}] skip_heartbeat=True, "
                 "bypassing heartbeat tracking",
                 session_id,
                 tool_name,
+                action,
             )
             return None
 
         state_register_mem.set_state(session_id, _STATE_KEY_TOOL, tool_name)
 
         return None
+
+    @staticmethod
+    def _is_skip_heartbeat(metadata: Any, tool_call: Any) -> bool:
+        if not isinstance(metadata, dict):
+            return False
+        if metadata.get("skip_heartbeat", False):
+            return True
+        actions = metadata.get("skip_heartbeat_actions")
+        if not actions:
+            return False
+        args = tool_call.get("args") if isinstance(tool_call, dict) else None
+        action = args.get("action") if isinstance(args, dict) else None
+        return bool(action) and action in actions
 
     def _after_tool_call_impl(self, request: ToolCallRequest) -> None:
         session_id = self._sid(request.state)
