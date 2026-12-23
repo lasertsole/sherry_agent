@@ -119,6 +119,8 @@ class _RecordingBackend(SandboxBackend):
         writable_roots: Sequence[Path],
         *,
         allow_network: bool = False,
+        read_only_subpaths: Sequence[Path] = (),
+        network_policy: Any = None,
     ) -> tuple[list[str], dict]:
         self.calls.append((list(cmd), dict(env)))
         return [self._wrapper, *cmd], {**env, "FAKE_SANDBOX": "1"}
