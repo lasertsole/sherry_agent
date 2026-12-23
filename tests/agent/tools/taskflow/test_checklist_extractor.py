@@ -6,6 +6,8 @@ import pytest
 
 from agent.tools.taskflow.checklist_extractor import (
     ACCEPTANCE_CHECKLIST_LABEL,
+    EDGE_CASE_AUDIT_LABEL,
+    append_edge_case_audit,
     augment_task_with_checklist,
     extract_acceptance_checklist,
 )
@@ -57,11 +59,38 @@ def test_extract_checklist_dedupes():
 def test_augment_is_idempotent():
     once = augment_task_with_checklist("Must work", ["Must work"])
     assert ACCEPTANCE_CHECKLIST_LABEL in once
+    assert EDGE_CASE_AUDIT_LABEL in once
+    assert once.count(EDGE_CASE_AUDIT_LABEL) == 1
     assert augment_task_with_checklist(once, ["Must work"]) == once
+
+
+def test_edge_case_audit_covers_required_boundaries_and_temp_constraint():
+    out = augment_task_with_checklist("Must work", ["Must work"])
+    assert "restricted/partial" in out
+    assert "default/empty input" in out
+    assert "precedence or line-order" in out
+    assert "counter/state classification" in out
+    assert "temporary" in out and "/tmp" in out
+    assert "never modify repository tests" in out
+
+
+def test_augment_adds_edge_case_audit_to_an_existing_checklist():
+    existing = "Must work\n\nACCEPTANCE CHECKLIST — existing:\n1. foo"
+    out = augment_task_with_checklist(existing, ["foo"])
+    assert out.count(ACCEPTANCE_CHECKLIST_LABEL) == 1
+    assert out.count(EDGE_CASE_AUDIT_LABEL) == 1
+    assert augment_task_with_checklist(out, ["foo"]) == out
+
+
+def test_append_edge_case_audit_is_idempotent():
+    once = append_edge_case_audit("task body")
+    assert EDGE_CASE_AUDIT_LABEL in once
+    assert append_edge_case_audit(once) == once
 
 
 def test_augment_empty_clauses_leaves_text():
     assert augment_task_with_checklist("Must work", []) == "Must work"
+    assert EDGE_CASE_AUDIT_LABEL not in augment_task_with_checklist("Must work", [])
 
 
 def test_checklist_config_enabled():
@@ -109,6 +138,8 @@ async def test_dispatch_appends_checklist_for_researcher(real_child_dispatch):
     spawned_task = _fake_spawn.calls[0]["task"]  # type: ignore[attr-defined]
     assert spawned_task.startswith(task)
     assert ACCEPTANCE_CHECKLIST_LABEL in spawned_task
+    assert EDGE_CASE_AUDIT_LABEL in spawned_task
+    assert "temporary" in spawned_task and "/tmp" in spawned_task
     assert "1. It must handle BOM" in spawned_task
     assert "2. Reject empty charset" in spawned_task
 
@@ -121,6 +152,7 @@ async def test_dispatch_appends_checklist_for_executor(real_child_dispatch):
     spawned_task = _fake_spawn.calls[0]["task"]  # type: ignore[attr-defined]
     assert spawned_task.startswith(task)
     assert ACCEPTANCE_CHECKLIST_LABEL in spawned_task
+    assert EDGE_CASE_AUDIT_LABEL in spawned_task
     assert "1. It must handle BOM" in spawned_task
 
 
@@ -146,4 +178,7 @@ async def test_dispatch_no_duplicate_when_task_already_has_checklist(real_child_
     task = "Fix parser. It must handle BOM.\n\nACCEPTANCE CHECKLIST — existing:\n1. foo"
     await _dispatch.dispatch_child(task, "agent:main:session:s1", functional_role="executor")
 
-    assert _fake_spawn.calls[0]["task"] == task  # type: ignore[attr-defined]
+    spawned_task = _fake_spawn.calls[0]["task"]  # type: ignore[attr-defined]
+    assert spawned_task.startswith(task)
+    assert spawned_task.count(ACCEPTANCE_CHECKLIST_LABEL) == 1
+    assert spawned_task.count(EDGE_CASE_AUDIT_LABEL) == 1

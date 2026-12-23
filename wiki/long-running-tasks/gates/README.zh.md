@@ -39,7 +39,7 @@ Tier 1 schema 校验**先跑**（见下文），产出 `schema_validated`。该�
 
 ### Tier 2 — CompletionJudge（统一完成门）
 
-CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step_result` / `step_judge.py` 步骤级 LLM 已删除。它先做确定性的 handoff 事实核实（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`failed_branches` vs trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响，含 terminal 写入 `project_root` 外部路径）。只有显式矛盾才是硬失败；失败分支和预期外影响仅作判别参考。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。否则由 temperature 0 的辅助 LLM 审阅结果——有已校验的 `structured_result` 就用它，否则用结果文本——返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`：
+CompletionJudge 现在是所有 subagent 的统一完成门；旧的 `judge_step_result` / `step_judge.py` 步骤级 LLM 已删除。它先做确定性的 handoff 事实核实（`evidence_collector.py::verify_step_evidence`：声明文件 vs shadow git dirty_paths、数据来源声明 vs trajectory 工具调用、`failed_branches` vs trajectory 工具参数、`expected_evidence_chain` 覆盖、`allowed_paths` 修改边界与预期外影响，含 terminal 写入 `project_root` 外部路径）。只有显式矛盾才是硬失败；失败分支和预期外影响仅作判别参考。硬事实矛盾直接返回 `FAILED` + 反馈，**不调用 LLM**。否则由 temperature 0 的辅助 LLM 审阅结果——有已校验的 `structured_result` 就用它，否则用结果文本——返回语义结果（`done` / `continue`；prompt 禁止 `failed`，模型若返回则防御性回退为 `done`）。`CONTINUE` 规则还要求为明确的边界给出针对性证据——受限/部分启用配置、顺序或作用域结束交互、specific-vs-blanket 优先级或计数/状态分类、默认/空/回退输入；普通任务不会仅因缺少额外测试而被 continue。对带判据的步骤，`taskflow(action="resume")` 读取 `run.completion.judge_verdict` / `judge_feedback`：
 
 | 判定 | 效果 |
 | :--- | :--- |

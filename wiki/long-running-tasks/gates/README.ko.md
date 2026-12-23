@@ -39,7 +39,7 @@ Tier 1 스키마 검증이**먼저 실행되며**(아래 참조), `schema_valida
 
 ### Tier 2 — CompletionJudge(통합 완료 게이트)
 
-CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트입니다. 옛 `judge_step_result` / `step_judge.py` 스텝 단위 LLM은 삭제되었습니다. 먼저 결정적 handoff 사실 확인(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `failed_branches` vs trajectory 도구 인자, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향(`project_root` 외부 terminal 쓰기 포함))을 수행합니다. 명시적 모순만 하드 실패이며, 실패 분기와 예상 외 영향은 판정기 참고 정보입니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 그 외에는 temperature 0 보조 LLM이 결과를 심사하고(검증된 `structured_result`가 있으면 그것, 아니면 결과 텍스트) 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다:
+CompletionJudge는 이제 모든 서브에이전트의 통합 완료 게이트입니다. 옛 `judge_step_result` / `step_judge.py` 스텝 단위 LLM은 삭제되었습니다. 먼저 결정적 handoff 사실 확인(`evidence_collector.py::verify_step_evidence`: 선언 파일 vs shadow git dirty_paths, 데이터 출처 선언 vs trajectory 도구 호출, `failed_branches` vs trajectory 도구 인자, `expected_evidence_chain` 커버리지, `allowed_paths` 수정 경계 및 예상 외 영향(`project_root` 외부 terminal 쓰기 포함))을 수행합니다. 명시적 모순만 하드 실패이며, 실패 분기와 예상 외 영향은 판정기 참고 정보입니다. 하드 팩트 모순은 **LLM을 호출하지 않고** `FAILED`와 피드백을 직접 반환합니다. 그 외에는 temperature 0 보조 LLM이 결과를 심사하고(검증된 `structured_result`가 있으면 그것, 아니면 결과 텍스트) 의미 판정(`done` / `continue`; 프롬프트는 `failed`를 금지하며 모델이 반환해도 방어적으로 `done`으로 강제)을 냅니다. `CONTINUE` 규칙은 명시적 경계(제한/부분 활성 설정, 순서 또는 범위 종료 상호작용, specific-vs-blanket 우선순위 또는 카운터/상태 분류, 기본/빈/폴백 입력)에 대한 표적 증거도 요구하며, 일반 작업은 추가 테스트가 없다는 이유만으로 continue하지 않습니다. 기준이 있는 스텝에서는 `taskflow(action="resume")`이 `run.completion.judge_verdict` / `judge_feedback`를 읽습니다:
 
 | 판정 | 효과 |
 | :--- | :--- |

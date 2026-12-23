@@ -141,7 +141,12 @@ then verifies them instead of trusting the prompt:
   keywords such as *must* / *raise* / *reject* / *only* / *charset*) become a
   numbered checklist in the prompt, and the gate appends it to every child
   `sessions_spawn` task, so the child answers
-  PASS/FAIL per clause instead of agreeing with the plan.
+  PASS/FAIL per clause instead of agreeing with the plan. TaskFlow dispatch also
+  appends an **Edge-Case Audit** block after the checklist: for each clause the
+  child tests restricted/partial configuration, default/empty input,
+  ordering/scope-end interaction, and counter/state classification, uses
+  temporary `/tmp` scripts instead of modifying repository tests, checks the
+  final diff, and reports exact command/output.
 - **Plan continuation** — the production auto-turn trigger is a server hook, so
   the harness drives the continuation itself: after each turn it reads the
   sandbox plan registry FOR THIS SESSION ONLY (the registry is shared by every

@@ -56,7 +56,11 @@ The completion gates (Tier 1 schema, CompletionJudge, the evidence ledger, `fini
       (spawn/completion_judge.py): deterministic handoff fact-check +
       verify_step_evidence checks 1 / 1b / 2 / 3 / 4 (1b failed-branch and
       check-4 external-write findings are advisory, never hard failures),
-      then auxiliary-LLM done / continue (model "failed" coerced to done).
+      then auxiliary-LLM done / continue (model "failed" coerced to done;
+      explicit boundary requirements without targeted evidence return continue).
+      TaskFlow child tasks append an acceptance checklist + generic Edge-Case
+      Audit (restricted config, boundary order, counters, /tmp temp scripts),
+      and dedicated verification steps must carry boundary evidence.
       taskflow(action="resume") reads
       run.completion.judge_verdict / judge_feedback for criteria-bearing steps:
       done passes, failed retries within COMPLETION_JUDGE["max_retries"],

@@ -135,6 +135,7 @@ async def dispatch_child(
             if TASKFLOW_INFRA.get("reviewer_checklist_enabled", True):
                 from agent.tools.taskflow.checklist_extractor import (
                     ACCEPTANCE_CHECKLIST_LABEL,
+                    append_edge_case_audit,
                     augment_task_with_checklist,
                     extract_acceptance_checklist,
                 )
@@ -149,6 +150,8 @@ async def dispatch_child(
                             seen.add(key)
                             clauses.append(clause)
                     task = augment_task_with_checklist(task, clauses)
+                else:
+                    task = append_edge_case_audit(task)
         except Exception:  # noqa: BLE001 - a bad extraction must not block dispatch
             logger.debug("taskflow acceptance checklist extraction failed", exc_info=True)
 

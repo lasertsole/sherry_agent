@@ -105,21 +105,46 @@ def extract_explicit_checklist(task_text: str) -> list[str]:
 #: Marker the eval side checks to avoid appending a second checklist.
 ACCEPTANCE_CHECKLIST_LABEL = "ACCEPTANCE CHECKLIST"
 
+#: Marker for the generic edge-case audit appended after the checklist.
+EDGE_CASE_AUDIT_LABEL = "EDGE-CASE VERIFICATION"
+
+EDGE_CASE_AUDIT_BLOCK = (
+    f"{EDGE_CASE_AUDIT_LABEL} — before reporting done:\n"
+    "- For each checklist clause, test at least one boundary case: restricted/partial\n"
+    "  configuration, default/empty input, precedence or line-order interaction, and\n"
+    "  counter/state classification.\n"
+    "- If a spec sentence is ambiguous, test both interpretations with a temporary\n"
+    "  script under /tmp (never modify repository tests) and state which interpretation you chose.\n"
+    "- Check the final diff against every checklist clause (not only the repository test\n"
+    "  suite); if this is a verification step, re-read the full Original User Requirements\n"
+    "  instead of relying on prior step summaries.\n"
+    "- Report every clause as PASS/FAIL with the exact command/output in the handoff."
+)
+
+
+def append_edge_case_audit(task_text: str) -> str:
+    """Append the generic Edge-Case Audit once, after an existing checklist."""
+    if EDGE_CASE_AUDIT_LABEL in task_text:
+        return task_text
+    return task_text.rstrip() + "\n\n" + EDGE_CASE_AUDIT_BLOCK
+
 
 def augment_task_with_checklist(task_text: str, clauses: list[str] | tuple[str, ...]) -> str:
-    """Append a numbered PASS/FAIL checklist to ``task_text``.
+    """Append a numbered PASS/FAIL checklist and edge-case audit to ``task_text``.
 
-    Idempotent: if a checklist is already present, return the text unchanged.
+    Idempotent: an existing checklist gets the audit appended once; a task with
+    both blocks is returned unchanged. Empty clauses leave the task untouched.
     """
     if not clauses:
         return task_text
     if ACCEPTANCE_CHECKLIST_LABEL in task_text:
-        return task_text
+        return append_edge_case_audit(task_text)
     lines = "\n".join(f"{i}. {clause}" for i, clause in enumerate(clauses, 1))
-    return (
+    with_checklist = (
         task_text.rstrip()
         + "\n\n"
         + ACCEPTANCE_CHECKLIST_LABEL
         + " — verify each clause, answer PASS or FAIL:\n"
         + lines
     )
+    return append_edge_case_audit(with_checklist)

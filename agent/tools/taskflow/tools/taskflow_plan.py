@@ -85,7 +85,9 @@ and CompletionJudge checks its coverage and boundary against real tool calls.
 * Add ``allowed_paths`` to declare the files/directories the child may modify. \
 Changes outside this boundary are hard failures. Omit the field only when the \
 step legitimately has no filesystem scope.
-* ``depends_on`` is for REAL data dependencies only (a step that consumes \
+* ``depends_on`` lists ONLY direct prerequisites — never repeat transitive \
+ancestors (when step-3 depends on step-2 which depends on step-1, step-3 \
+lists only step-2). It is for REAL data dependencies only (a step that consumes \
 another step's output). Independent steps MAY be siblings so they can run \
 concurrently, but do not split work solely to create parallelism; keep the \
 plan as small and coherent as the task needs.
@@ -94,6 +96,11 @@ tests or checks into the adjacent implementation step's task. Only create a \
 dedicated verification step when it needs an independent role or isolated \
 environment; simple checks belong in the implementation step or in the main \
 agent's own verification.
+* For a dedicated verification step, require boundary evidence: its \
+``judge_criteria`` or ``expected_evidence_chain`` must cover at least one \
+boundary (restricted/partial configuration, default/empty input, ordering or \
+scope-end interaction, counter/state classification) and map back to the \
+original requirements.
 * Use only as many steps as genuinely needed (1-12). No prose, no markdown \
 fence: the JSON array only.
 """

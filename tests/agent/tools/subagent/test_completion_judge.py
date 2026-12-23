@@ -294,3 +294,23 @@ async def test_prose_is_still_prefix_sliced(monkeypatch: pytest.MonkeyPatch):
     prompt = recorder[0].calls[0][1]["content"]
     body = prompt.split("## Subagent Response\n", 1)[1].split("\n\n## Verification Results", 1)[0]
     assert body == "Y" * 8000
+
+
+@pytest.mark.asyncio
+async def test_judge_prompt_requires_boundary_evidence_before_done(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Explicit config/order/counter/empty boundaries need targeted evidence."""
+    recorder: list = []
+    _install_llm(monkeypatch, '{"verdict": "done", "reason": "ok"}', recorder)
+
+    await judge_completion("do X", "done")
+
+    system_prompt = str(recorder[0].calls[0][0]["content"])
+    assert "Boundary evidence missing" in system_prompt
+    assert "restricted/partial enabled configuration" in system_prompt
+    assert "ordering or scope-end interaction" in system_prompt
+    assert "specific-vs-blanket" in system_prompt
+    assert "default/empty/fallback input" in system_prompt
+    assert "return CONTINUE with a continuation_prompt naming the missing boundary" in system_prompt
+    assert "ordinary tasks merely because extra tests were not run" in system_prompt

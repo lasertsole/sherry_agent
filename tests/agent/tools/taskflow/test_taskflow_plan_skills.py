@@ -93,3 +93,16 @@ class TestPlanSkillsBinding:
         assert calls == ["browser"]
         assert out.startswith('[IMPORTANT: The user has invoked the "browser" skill.')
         assert out.endswith("write e2e")
+
+
+class TestPlanVerificationBoundaryRules:
+    def test_the_prompt_requires_boundary_evidence_for_verification_steps(self):
+        prompt = plan_mod._SYSTEM_PROMPT
+        assert "require boundary evidence" in prompt
+        assert "restricted/partial configuration" in prompt
+        assert "counter/state classification" in prompt
+
+    def test_the_prompt_requires_direct_prerequisites_only(self):
+        prompt = plan_mod._SYSTEM_PROMPT
+        assert "ONLY direct prerequisites" in prompt
+        assert "never repeat transitive" in prompt

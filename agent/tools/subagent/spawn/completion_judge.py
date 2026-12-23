@@ -87,6 +87,13 @@ CONTINUE — not done, and there is a concrete next step:
 - The subagent produced partial work that needs more turns
 - A verification step (test/build/lint) was not run
 - An error occurred that could be fixed with another attempt
+- Boundary evidence missing: when the task or validation criteria explicitly \
+  involve a boundary — a restricted/partial enabled configuration (for example \
+  only one test enabled), ordering or scope-end interaction, specific-vs-blanket \
+  precedence or counter/state classification, or default/empty/fallback input — \
+  and the handoff/verification shows no targeted test or command output for it, \
+  return CONTINUE with a continuation_prompt naming the missing boundary. Do \
+  not return CONTINUE for ordinary tasks merely because extra tests were not run
 
 DRIFTED — the recent work is UNRELATED to the original task:
 - The agent is working on something that does not serve the original task
