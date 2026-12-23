@@ -63,6 +63,9 @@ def _patch_baselines(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(
         crc, "FSM_BASELINE", _write_json(tmp_path / "fsm.json", {"F": {"pairs": {"covered": 4}}})
     )
+    # Keep the "no report" test truly report-free even when CI has already
+    # produced a root coverage.json before running the gate's unit tests.
+    monkeypatch.setattr(crc, "DEFAULT_COVERAGE", tmp_path / "no-coverage.json")
 
 
 def test_compute_weighted_score_and_tier_floors() -> None:
