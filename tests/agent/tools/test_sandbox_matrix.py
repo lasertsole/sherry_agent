@@ -673,6 +673,7 @@ class TestH2SandboxFlagIsNotModelVisible:
         assert "sandbox" not in schema["properties"]
         assert set(schema["properties"]) == {
             "query",
+            "timeout",
             "network_access",
             "extra_writable_roots",
         }
