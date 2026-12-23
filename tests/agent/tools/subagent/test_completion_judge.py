@@ -314,4 +314,6 @@ async def test_judge_prompt_requires_boundary_evidence_before_done(
     assert "specific-vs-blanket" in system_prompt
     assert "default/empty/fallback input" in system_prompt
     assert "return CONTINUE with a continuation_prompt naming the missing boundary" in system_prompt
+    assert "logical-line boundaries" in system_prompt
+    assert "without auto-closing" in system_prompt
     assert "ordinary tasks merely because extra tests were not run" in system_prompt

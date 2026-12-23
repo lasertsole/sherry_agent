@@ -91,7 +91,9 @@ def test_edge_case_audit_covers_required_boundaries_and_temp_constraint():
     assert "temporary" in out and "/tmp" in out
     assert "never modify repository tests" in out
     assert "NOT reclassified as the blanket/default case" in out
-    assert "auto-close must happen before" in out
+    assert "auto-close\n  before it" in out
+    assert "logical-line boundaries" in out
+    assert "NOT auto-close on its own activation line" in out
 
 
 def test_augment_adds_edge_case_audit_to_an_existing_checklist():

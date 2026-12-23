@@ -75,12 +75,18 @@ promotes an explicit selector to blanket merely because it covers every \
 currently enabled item.
 * When a task defines paired activation scopes (begin/end or open/close) with \
 indentation auto-close, preserve the exact ordering from the request: an \
-opening directive starts on the following line, auto-close checks for earlier \
-scopes run before activating that line's new scope, and that line then gets \
-the new scope. Also preserve statement-wide scope semantics when the request \
-states them. Require the verification step to exercise these boundaries under \
-a restricted/partial configuration and a multi-line/indented construct whose \
-next line is a less-indented closing or grouping line.
+opening directive starts on the following physical line (never retroactive to \
+earlier lines), auto-close checks for earlier scopes run before activating that \
+line's new scope, that line then gets the new scope, and the newly opened scope \
+is NOT auto-closed by the activation line's own indentation. Evaluate \
+indentation auto-close at logical-line boundaries, not on physical \
+continuation/closing lines of an open multi-line or bracketed construct: a \
+less-indented closing/grouping line that finishes the same multi-line statement \
+must not auto-close a region before that line is evaluated. Also preserve \
+statement-wide scope semantics when the request states them. Require the \
+verification step to exercise these boundaries under a restricted/partial \
+configuration and a multi-line/indented construct whose next line is a \
+less-indented closing/grouping line.
 * If a step adds tests, tell the worker to prefix new test functions and helpers \
 with a unique task/agent-specific prefix (for example `TestAgent_` / `agent_`) so \
 they cannot collide with existing or downstream test suites.
@@ -121,8 +127,11 @@ original requirements. When classification/state rules are involved, require \
 a restricted/partial configuration case where an explicit selector/set equals \
 the whole enabled set and assert it is not reclassified as the blanket/default \
 case. When paired begin/end or indentation auto-close rules exist, require a \
-case with the opening directive inside an indented multi-line construct followed \
-by a less-indented closing/grouping line.
+case with the opening directive inside an indented multi-line construct whose \
+next physical line is a less-indented closing/grouping line of that same \
+statement: the activation line must be covered (no auto-close of the new scope \
+on that line) and statement-wide propagation must still apply, while an opening \
+on a closing line must not be retroactive.
 * A step may carry ``"auto": false`` to prevent auto-dispatch: the step is NOT \
 auto-dispatched when its dependencies complete. The main agent must review \
 upstream results and explicitly dispatch it (possibly with an adjusted task). \
