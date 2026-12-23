@@ -436,3 +436,104 @@ def test_cost_summary_cache_by_role_uses_unknown_when_role_missing():
     assert by_role["unknown"]["cache_miss_tokens"] == 400
     assert by_role["unknown"]["cache_miss_share"] == 1.0
     assert by_role["unknown"]["agent_count"] == 1
+
+
+def test_collect_runtime_trace_dedupes_chain_reused_session(
+    registers: _FakeRegister, monkeypatch: pytest.MonkeyPatch
+):
+    registers.data.update(
+        {
+            ("main", StateKey.TOKEN_BUDGET_INPUT_USED): 100,
+            ("child-shared", StateKey.TOKEN_BUDGET_INPUT_USED): 500,
+            ("child-shared", StateKey.TOKEN_BUDGET_OUTPUT_USED): 20,
+            ("child-shared", StateKey.TOKEN_BUDGET_CACHE_READ): 400,
+            ("child-shared", StateKey.ITERATION_BUDGET_USED): 7,
+        }
+    )
+    monkeypatch.setattr(rt, "_read_events", _async_events([]))
+
+    def _run(runtime_ms: float) -> Any:
+        return SimpleNamespace(
+            child_session_key="child-shared",
+            functional_role=SimpleNamespace(value="executor"),
+            execution=SimpleNamespace(outcome=SimpleNamespace(status=SimpleNamespace(value="ok"))),
+            accumulated_runtime_ms=runtime_ms,
+        )
+
+    monkeypatch.setattr(
+        "agent.tools.subagent.registry.queries.list_descendant_runs",
+        lambda _mid: [_run(2500.0), _run(3500.0)],
+    )
+
+    block = asyncio.run(rt.collect_runtime_trace("main"))
+
+    assert len(block["subagents"]) == 1
+    child = block["subagents"][0]
+    assert child["session_id"] == "child-shared"
+    assert child["run_count"] == 2
+    assert child["runtime_s"] == 6.0
+    assert child["tokens"]["input"] == 500
+    agg = block["aggregate"]
+    assert agg["total_subagent_spawns"] == 1
+    assert agg["total_subagent_sessions"] == 1
+    assert agg["total_subagent_runs"] == 2
+    assert agg["total_input_tokens"] == 600
+
+
+def test_cost_summary_dedupes_legacy_duplicate_child_rows_and_attributes_by_tokens(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(
+        "config.features.infra_side.model_pricing.resolve_model_pricing",
+        lambda model: {"input": 1.0, "output": 2.0, "cache_read": 0.1},
+    )
+    child_a = {
+        "session_id": "child-a",
+        "estimated_cost_usd": 0.0,
+        "iterations_used": 4,
+        "tokens": {"input": 2000, "output": 200, "cache_read": 1500},
+        "tool_frequency": {"todo": 3},
+        "functional_role": "executor",
+    }
+    result = {
+        "id": "t1",
+        "resolved": True,
+        "runtime_trace": {
+            "main_agent": {
+                # Rolled-up total from the product state counter.
+                "estimated_cost_usd": 3.543,
+                "iterations_used": 5,
+                "tokens": {"input": 1000, "output": 100, "cache_read": 800},
+            },
+            # Legacy/raw report: the same chain-reused child appears twice.
+            "subagents": [
+                child_a,
+                dict(child_a),
+                {
+                    "session_id": "child-b",
+                    "estimated_cost_usd": 0.0,
+                    "iterations_used": 2,
+                    "tokens": {"input": 1000, "output": 50, "cache_read": 500},
+                    "tool_frequency": {},
+                    "functional_role": "executor",
+                },
+            ],
+        },
+    }
+
+    summary = rt.cost_summary([result], model="fake-model")
+
+    assert summary["model_calls"] == {"main": 5, "subagents": 6}
+    usage = summary["subagent_todo_usage"]
+    assert usage["total_subagents"] == 2
+    assert usage["subagents_using_todo"] == 1
+    assert usage["total_todo_calls"] == 3
+    by_role = summary["subagent_cache_by_role"]["executor"]
+    assert by_role["agent_count"] == 2
+    assert by_role["input_tokens"] == 3000
+    # Attribution comes from each agent's own tokens when child state cost is
+    # missing/zero (the rolled-up main total is not all main's cost).
+    breakdown = summary["cost_breakdown"]
+    assert breakdown["main_usd"] == pytest.approx(0.0005, abs=0.0001)
+    assert breakdown["subagents_usd"] == pytest.approx(0.0017, abs=0.0001)
+    assert summary["all_attempts_cost"] == pytest.approx(0.0022, abs=0.0001)

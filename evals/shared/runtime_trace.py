@@ -206,17 +206,46 @@ async def collect_runtime_trace(main_session_id: str) -> dict[str, Any]:
         from agent.tools.subagent.registry.session_keys import denormalize_session_key
 
         # The registry stores PREFIXED main keys; a bare id returns no children.
+        # A chain-reused child session owns one run per step with the SAME
+        # child_session_key; collapse them into one trace per session so the
+        # session-level cumulative counters are not summed once per run.
+        runs_by_session: dict[str, list[Any]] = {}
+        session_order: list[str] = []
         for run in list_descendant_runs(denormalize_session_key(main_session_id)):
             child_key = str(run.child_session_key or "")
             if not child_key:
                 continue
+            if child_key not in runs_by_session:
+                runs_by_session[child_key] = []
+                session_order.append(child_key)
+            runs_by_session[child_key].append(run)
+
+        for child_key in session_order:
+            runs = runs_by_session[child_key]
             trace = await _agent_trace(child_key)
-            role = run.functional_role
-            trace["functional_role"] = getattr(role, "value", str(role))
-            outcome = run.execution.outcome
+            role = next(
+                (
+                    getattr(run.functional_role, "value", str(run.functional_role))
+                    for run in reversed(runs)
+                    if getattr(run, "functional_role", None) is not None
+                ),
+                "unknown",
+            )
+            outcome = next(
+                (
+                    run.execution.outcome
+                    for run in reversed(runs)
+                    if getattr(getattr(run, "execution", None), "outcome", None) is not None
+                ),
+                None,
+            )
             status = getattr(getattr(outcome, "status", None), "value", None)
+            trace["functional_role"] = str(role or "unknown")
             trace["outcome"] = str(status or "unknown")
-            trace["runtime_s"] = round(float(run.accumulated_runtime_ms or 0) / 1000, 3)
+            trace["run_count"] = len(runs)
+            trace["runtime_s"] = round(
+                sum(float(run.accumulated_runtime_ms or 0) for run in runs) / 1000, 3
+            )
             subagent_traces.append(trace)
     except Exception:  # noqa: BLE001, S110 - registry is in-process; never fail the eval
         pass  # noqa: S110
@@ -242,6 +271,8 @@ async def collect_runtime_trace(main_session_id: str) -> dict[str, Any]:
         "total_estimated_cost_usd": round(sum(t["estimated_cost_usd"] for t in all_traces), 4),
         "total_iterations": sum(t["iterations_used"] for t in all_traces),
         "total_subagent_spawns": len(subagent_traces),
+        "total_subagent_sessions": len(subagent_traces),
+        "total_subagent_runs": sum(int(t.get("run_count") or 1) for t in subagent_traces),
         "total_compressions": sum(len(t.get("compressions") or []) for t in all_traces),
         "cache_hit_rate": round(total_cache_read / total_input, 4) if total_input > 0 else 0,
         "tool_frequency": merged_tool_freq,
@@ -277,6 +308,20 @@ def _usd_split(tokens: dict[str, Any], pricing: dict[str, float]) -> dict[str, f
         "cache_miss_usd": (uncached * in_price + cache_write * write_price) / 1_000_000,
         "output_usd": out * out_price / 1_000_000,
     }
+
+
+def _dedupe_subagent_traces(children: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse legacy duplicate rows for the same child session (first wins)."""
+    seen: set[str] = set()
+    unique: list[dict[str, Any]] = []
+    for child in children:
+        session_id = str(child.get("session_id") or "").strip()
+        if session_id:
+            if session_id in seen:
+                continue
+            seen.add(session_id)
+        unique.append(child)
+    return unique
 
 
 def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, Any]:
@@ -315,10 +360,27 @@ def cost_summary(results: list[dict[str, Any]], model: str = "") -> dict[str, An
     for result in results:
         trace = result.get("runtime_trace") or {}
         main = trace.get("main_agent") or {}
-        children = trace.get("subagents") or []
+        children = _dedupe_subagent_traces(trace.get("subagents") or [])
 
-        main_cost = float(main.get("estimated_cost_usd") or 0.0)
-        child_cost = sum(float(child.get("estimated_cost_usd") or 0.0) for child in children)
+        child_state_cost = sum(float(child.get("estimated_cost_usd") or 0.0) for child in children)
+        # A chain-reused child's cost is rolled into the main session's budget
+        # counter (child state cost = 0). In that shape the main state cost is
+        # the WHOLE run total, so attribute every agent's share from its own
+        # token counters instead of dumping everything into main_usd.
+        children_have_tokens = any(
+            int((child.get("tokens") or {}).get("input") or 0) > 0
+            or int((child.get("tokens") or {}).get("output") or 0) > 0
+            for child in children
+        )
+        attribute_from_tokens = bool(children) and child_state_cost <= 0 and children_have_tokens
+        if attribute_from_tokens:
+            main_cost = sum(_usd_split(main.get("tokens") or {}, pricing).values())
+            child_cost = sum(
+                sum(_usd_split(child.get("tokens") or {}, pricing).values()) for child in children
+            )
+        else:
+            main_cost = float(main.get("estimated_cost_usd") or 0.0)
+            child_cost = child_state_cost
         main_usd += main_cost
         subagents_usd += child_cost
         all_attempts_cost += main_cost + child_cost
