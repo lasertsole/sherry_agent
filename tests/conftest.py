@@ -364,6 +364,30 @@ def _executor_worker_threads() -> set[threading.Thread]:
     return set(queues) if queues else set()
 
 
+def _stop_leaked_aiosqlite_worker(thread: threading.Thread) -> bool:
+    """Stop an already-started aiosqlite worker thread via its sentinel queue.
+
+    ``Thread.daemon`` cannot be changed once a thread has started (CPython
+    raises ``RuntimeError``), so the only way a leaked aiosqlite worker stops
+    hanging interpreter shutdown is to enqueue the stop sentinel its own
+    ``Connection.stop()`` uses. Best-effort: unknown threads return False.
+    """
+    target = getattr(thread, "_target", None)
+    if getattr(target, "__name__", "") != "_connection_worker_thread":
+        return False
+    args = getattr(thread, "_args", ())
+    if not args:
+        return False
+    try:
+        from aiosqlite.core import _STOP_RUNNING_SENTINEL
+
+        args[0].put_nowait((None, lambda: _STOP_RUNNING_SENTINEL))
+        return True
+    except Exception:  # noqa: BLE001 - best-effort teardown
+        logger.debug("aiosqlite survivor stop skipped", exc_info=True)
+        return False
+
+
 def pytest_sessionfinish(session, exitstatus) -> None:
     """No session may end with live non-daemon threads.
 
@@ -424,5 +448,7 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     for thread in survivors:
         try:
             thread.daemon = True
-        except RuntimeError:  # thread finished between enumerate() and here
-            pass
+        except RuntimeError:
+            # Started threads reject daemon=True; stop known aiosqlite workers
+            # explicitly so their non-daemon thread cannot join-hang exit.
+            _stop_leaked_aiosqlite_worker(thread)
