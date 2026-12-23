@@ -22,7 +22,7 @@ step 子は `done` を報告してもファイル編集がまだ書き込み中�
 
 ## 5. 受け入れチェックリスト（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 
-TaskFlow step で spawn された子エージェントは、task 末尾に番号付き PASS/FAIL の **ACCEPTANCE CHECKLIST** を受け取ります。規範的な文（must / should / shall / raise / reject / only / never / charset / return / error など）と分類・抑止・ディレクティブ関連語から抽出し、上限 32 件・重複排除・大小文字無視、さらに境界ケース向けの `EDGE-CASE VERIFICATION` 監査を付加します。`TASKFLOW_INFRA["reviewer_checklist_enabled"]`（既定オン）で制御。task テキストのみ変更——子エージェントのモデル・ツール・隔離コンテキストは不変です。冪等：checklist ラベル済みの task は再追加しません（評価側 `set_reviewer_checklist` が優先）。抽出失敗は fail-open。
+TaskFlow step で spawn された子エージェントは、task 末尾に番号付き PASS/FAIL の **ACCEPTANCE CHECKLIST** を受け取ります。規範的な文（must / should / shall / raise / reject / only / never / charset / return / error など）から抽出し、上限 32 件・重複排除・大小文字無視、さらに境界ケース向けの `EDGE-CASE VERIFICATION` 監査を付加します。`TASKFLOW_INFRA["reviewer_checklist_enabled"]`（既定オン）で制御。task テキストのみ変更——子エージェントのモデル・ツール・隔離コンテキストは不変です。冪等：checklist ラベル済みの task は再追加しません（評価側 `set_reviewer_checklist` が優先）。抽出失敗は fail-open。
 
 ## 6. Session 実行レポート（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 

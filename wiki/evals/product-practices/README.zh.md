@@ -22,7 +22,7 @@ step 子进程可能报告 `done`，但文件编辑仍在写盘。此时完成 v
 
 ## 5. 验收清单（`agent/tools/taskflow/checklist_extractor.py`、`agent/tools/taskflow/tools/_dispatch.py`）
 
-TaskFlow step 中 spawn 的子代理，现在会在 task 末尾收到编号的 PASS/FAIL **ACCEPTANCE CHECKLIST**，从规范性句子（must / should / shall / raise / reject / only / never / charset / return / error 等）及分类/抑制/指令类关键词提取，上限 32 条、去重、大小写不敏感，并附加面向边界用例的 `EDGE-CASE VERIFICATION` 审计。由 `TASKFLOW_INFRA["reviewer_checklist_enabled"]` 控制（默认开）。只改 task 文本——子代理的模型、工具与隔离上下文均不变。幂等：已含 checklist 标记的 task 不会重复追加（评测侧 `set_reviewer_checklist` 仍然优先）。提取失败 fail-open。
+TaskFlow step 中 spawn 的子代理，现在会在 task 末尾收到编号的 PASS/FAIL **ACCEPTANCE CHECKLIST**，从规范性句子（must / should / shall / raise / reject / only / never / charset / return / error 等）提取，上限 32 条、去重、大小写不敏感，并附加面向边界用例的 `EDGE-CASE VERIFICATION` 审计。由 `TASKFLOW_INFRA["reviewer_checklist_enabled"]` 控制（默认开）。只改 task 文本——子代理的模型、工具与隔离上下文均不变。幂等：已含 checklist 标记的 task 不会重复追加（评测侧 `set_reviewer_checklist` 仍然优先）。提取失败 fail-open。
 
 ## 6. Session 运行报告（`pub/func/session_report/**`、`server/service/session/report.py`、`server/trigger/http/session_report.py`）
 

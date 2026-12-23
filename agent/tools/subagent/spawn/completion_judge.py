@@ -92,16 +92,8 @@ CONTINUE — not done, and there is a concrete next step:
   only one test enabled), ordering or scope-end interaction, specific-vs-blanket \
   precedence or counter/state classification, or default/empty/fallback input — \
   and the handoff/verification shows no targeted test or command output for it, \
-  return CONTINUE with a continuation_prompt naming the missing boundary. For \
-  classification rules, require the handoff to distinguish an explicit selector/set \
-  from the blanket/default case under a restricted configuration, and to follow the \
-  task's literal wording rather than an unstated promotion rule. For paired \
-  begin/end or indentation auto-close scopes, require evidence that an opening \
-  inside a multi-line construct covers its next physical line (even a \
-  less-indented closing/grouping line of the same statement) without auto-closing \
-  the new scope on that activation line, and that auto-close only applies at \
-  logical-line boundaries. Do not return \
-  CONTINUE for ordinary tasks merely because extra tests were not run
+  return CONTINUE with a continuation_prompt naming the missing boundary. Do \
+  not return CONTINUE for ordinary tasks merely because extra tests were not run
 
 DRIFTED — the recent work is UNRELATED to the original task:
 - The agent is working on something that does not serve the original task
