@@ -471,9 +471,9 @@ Scope → 工具映射（运行时强制）：`subagent:spawn` → `sessions_spa
 
 **LLM 选择优先级：** 会话模型 profile（executor）→ 显式 `model_override` → 已配置 `SUBAGENT_LLM_*` 族 → 角色 `model_tier`（`auxiliary`）→ depth 角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）。两种模式使用同一解析器与模型。
 
-**系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务消息前发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`（压缩摘要时过滤）；系统提示词与模式无关且跨模式缓存稳定，任务消息本身不带模式标签。
+**系统提示词。** 两种模式加载同一 `executor` 定义，追加正文为 `## Role Instructions`，并在任务消息前发出独立的角色切换 HumanMessage 承载 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`（压缩摘要时过滤）；系统提示词与模式无关且跨模式缓存稳定，任务消息本身不带模式标签。其静态前缀还包含 `## Notes (private model-only state)`，说明按会话隔离的 `notes` / `notes_inspect` 工具。
 
-**工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC/LSP 写操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。
+**工具策略。** 两种模式共享完整注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门约束。写/PTC/LSP 写操作由 `SubagentToolRoleGate` 按 `metadata["subagent_roles"]` 在运行时强制，不靠对 EXPLORE 隐藏工具。`todo` 两种模式都可用。私有的 `notes`（write/append）与 `notes_inspect`（read/search/list）工具也在两种模式下可用；文件保存在 `APP_HOME/plan_notes/<session>/`，压缩后以 4 KB thread hint 恢复。
 
 **能力遏制。** `SPAWN_ALLOWED_CHILD_ROLES` 允许 `executor → {executor, explore}` 与 `explore → {explore}`；缺席条目只同模式，`MAIN` 不受限。不被允许的模式被拒绝并给出允许集合：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 单跳不变量仍成立：写模式不能经由只读模式到达写模式。
 

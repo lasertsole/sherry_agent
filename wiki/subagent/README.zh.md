@@ -93,9 +93,9 @@
                     └─► 深度角色（ORCHESTRATOR → 主 LLM，LEAF → 辅助 LLM）
 ```
 
-**系统提示词。** 两种模式加载同一份双模式 `executor` 定义：在 `## Your Role` 加入角色行，追加定义正文为 `## Role Instructions`，并在任务无关的静态段中包含 `## Task Tracking`（2 步以上必须用 `todo`，完成后标记 `done`，压缩后重读，EXPLORE 模式还用它追踪已检查/待检查的文件与符号）。系统提示词与模式无关且字节稳定；模式标签只放在独立的角色切换 HumanMessage 中，不放在系统提示词或任务消息里。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭任务追踪段。
+**系统提示词。** 两种模式加载同一份双模式 `executor` 定义：在 `## Your Role` 加入角色行，追加定义正文为 `## Role Instructions`，并在任务无关的静态段中包含 `## Task Tracking`（2 步以上必须用 `todo`，完成后标记 `done`，压缩后重读，EXPLORE 模式还用它追踪已检查/待检查的文件与符号）。系统提示词与模式无关且字节稳定；模式标签只放在独立的角色切换 HumanMessage 中，不放在系统提示词或任务消息里。`SubagentPromptContext(has_todo_tool=False)` 可为无 `todo` 工具的调用方关闭任务追踪段。系统提示词还在静态段包含 `## Notes (private model-only state)`，说明按会话隔离的 `notes` / `notes_inspect` 工具（虚拟路径、单文件 1 MB 上限、不得向用户披露）。
 
-**工具策略。** 两种模式都获得完整的子代理注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门与 `SubagentToolRoleGate` 运行时判断约束。`todo` 标记 `scope=both`，两种模式均可用。
+**工具策略。** 两种模式都获得完整的子代理注册工具面；每次 spawn 的 `extra_tools` 追加，仍受无条件 `main_only` 元数据门与 `SubagentToolRoleGate` 运行时判断约束。`todo` 标记 `scope=both`，两种模式均可用。两种模式还会收到私有的 `notes`（write/append）与 `notes_inspect`（read/search/list）工具；笔记持久化在 `APP_HOME/plan_notes/<session>/`，压缩后以 4 KB thread hint 重新注入。
 
 **压缩。** 摘要中间件把角色切换消息从摘要中过滤掉（它们是内部控制信号），只用其 `run_mode` 元数据跟踪模式切换，完整摘要当前 run 的模式，并把跨模式 AIMessage 工具调用折叠为 `[MODE executed: names — details omitted]`、跳过跨模式 ToolMessage，避免共享会话的 EXPLORE 步骤重新注入写工具噪声。
 

@@ -93,9 +93,9 @@
                     └─► 深度ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）
 ```
 
-**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は必ず `todo`、完了で `done`、圧縮後に再読、EXPLORE モードでは確認済み/未確認のファイルとシンボルも追跡）。システムプロンプトはモード非依存でバイト安定です。モードラベルは独立したロール切替 HumanMessage にのみ置き、システムプロンプトやタスクメッセージには置きません。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。
+**システムプロンプト。** 両モードは同じデュアルモード `executor` 定義を読み込み、`## Your Role` にロール行を加え、定義本文を `## Role Instructions` として追記し、タスク非依存の静的節に `## Task Tracking` を含めます（2 ステップ以上は必ず `todo`、完了で `done`、圧縮後に再読、EXPLORE モードでは確認済み/未確認のファイルとシンボルも追跡）。システムプロンプトはモード非依存でバイト安定です。モードラベルは独立したロール切替 HumanMessage にのみ置き、システムプロンプトやタスクメッセージには置きません。`SubagentPromptContext(has_todo_tool=False)` でツールを持たない呼び出し元の節を抑制できます。タスク非依存の静的節には `## Notes (private model-only state)` も含まれ、セッション単位の `notes` / `notes_inspect` ツール（仮想パス、1 ファイル 1 MB 上限、ユーザーへ開示しない）を説明します。
 
-**ツールポリシー。** 両モードが登録済みの完全な子ツール面を受け取ります。spawn ごとの `extra_tools` は追加され、無条件 `main_only` メタデータゲートと `SubagentToolRoleGate` の実行時判定を受けます。`todo` は `scope=both` で両モードから利用可能です。
+**ツールポリシー。** 両モードが登録済みの完全な子ツール面を受け取ります。spawn ごとの `extra_tools` は追加され、無条件 `main_only` メタデータゲートと `SubagentToolRoleGate` の実行時判定を受けます。`todo` は `scope=both` で両モードから利用可能です。両モードはプライベートな `notes`（write/append）と `notes_inspect`（read/search/list）ツールも受け取ります。ノートは `APP_HOME/plan_notes/<session>/` に永続化され、圧縮後に 4 KB のスレッドヒントとして再注入されます。
 
 **圧縮。** 要約ミドルウェアはロール切替メッセージ（内部制御信号）を要約から除外し、その `run_mode` メタデータはモード遷移の追跡にのみ使い、現在 run のモードを完全に要約し、別モードの AIMessage ツール呼び出しを `[MODE executed: names — details omitted]` に畳み、別モードの ToolMessage をスキップします。これにより同一セッションを共有する EXPLORE ステップに書き込みツールのノイズが再注入されません。
 

@@ -474,9 +474,9 @@ depth N:  LEAF (depth == max_spawn_depth) → control_scope = NONE
 
 **LLM 선택 우선순위:** 세션 모델 프로필(executor) → 명시적 `model_override` → 설정된 `SUBAGENT_LLM_*` 패밀리 → 역할 `model_tier`(`auxiliary`) → depth 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM). 두 모드는 같은 리졸버와 모델을 씁니다.
 
-**시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크 메시지 앞에 별도 역할 전환 HumanMessage를 내어 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달합니다(압축 요약에서 제외). 시스템 프롬프트는 모드 비의존이며 캐시 안정적이고 태스크 메시지 자체에는 모드 라벨이 없습니다.
+**시스템 프롬프트.** 두 모드 모두 같은 `executor` 정의를 로드해 본문을 `## Role Instructions`로 덧붙이고 태스크 메시지 앞에 별도 역할 전환 HumanMessage를 내어 `[Mode: EXECUTOR]` / `[Mode: EXPLORE]`를 전달합니다(압축 요약에서 제외). 시스템 프롬프트는 모드 비의존이며 캐시 안정적이고 태스크 메시지 자체에는 모드 라벨이 없습니다. 정적 프리픽스에는 세션 범위 `notes` / `notes_inspect` 도구를 설명하는 `## Notes (private model-only state)`도 포함됩니다.
 
-**도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC/LSP 쓰기는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다.
+**도구 정책.** 두 모드는 등록된 전체 자식 도구 면을 공유하며 spawn별 `extra_tools`는 추가되어 무조건 `main_only` 메타데이터 게이트를 받습니다. 쓰기/PTC/LSP 쓰기는 EXPLORE에서 숨기는 대신 `SubagentToolRoleGate`가 `metadata["subagent_roles"]`로 실행 시 강제합니다. `todo`는 두 모드 모두 사용 가능합니다. 프라이빗 `notes`(write/append)와 `notes_inspect`(read/search/list) 도구도 두 모드에서 사용 가능하며, 파일은 `APP_HOME/plan_notes/<session>/`에 저장되고 압축 후 4 KB 스레드 힌트로 복원됩니다.
 
 **능력 봉쇄.** `SPAWN_ALLOWED_CHILD_ROLES`는 `executor → {executor, explore}`와 `explore → {explore}`를 허용하며, 항목이 없으면 같은 모드만, `MAIN`은 무제한입니다. 허용되지 않는 모드는 거부되고 허용 집합이 표시됩니다: `Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 단일 홉 불변식에 따라 쓰기 모드는 읽기 전용 모드를 거쳐 쓰기 모드에 도달할 수 없습니다.
 

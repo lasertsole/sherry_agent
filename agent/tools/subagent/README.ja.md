@@ -477,9 +477,9 @@ depth N:  LEAF（depth == max_spawn_depth）→ control_scope = NONE
 
 **LLM 選択優先順位：** セッション モデル プロファイル（executor）→ 明示 `model_override` → 設定済み `SUBAGENT_LLM_*` 族 → ロールの `model_tier`（`auxiliary`）→ depth ロール（ORCHESTRATOR → メイン LLM、LEAF → 補助 LLM）。両モードは同じリゾルバとモデルを使います。
 
-**システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクメッセージの前に独立したロール切替 HumanMessage を出して `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を運びます（圧縮要約からは除外）。システムプロンプトはモード非依存でキャッシュ安定で、タスクメッセージ自体にモードラベルは入りません。
+**システムプロンプト。** 両モードが同じ `executor` 定義を読み込み、本文を `## Role Instructions` として追記し、タスクメッセージの前に独立したロール切替 HumanMessage を出して `[Mode: EXECUTOR]` / `[Mode: EXPLORE]` を運びます（圧縮要約からは除外）。システムプロンプトはモード非依存でキャッシュ安定で、タスクメッセージ自体にモードラベルは入りません。静的プレフィックスにはセッション単位の `notes` / `notes_inspect` ツールを説明する `## Notes (private model-only state)` も含まれます。
 
-**ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC/LSP 書き込みは EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。
+**ツールポリシー。** 両モードは登録済みの完全な子ツール面を共有し、spawn ごとの `extra_tools` は追加されて無条件 `main_only` メタデータゲートの対象です。書き込み/PTC/LSP 書き込みは EXPLORE から隠すのではなく、`SubagentToolRoleGate` が `metadata["subagent_roles"]` で実行時に強制します。`todo` は両モードで利用可能です。プライベートな `notes`（write/append）と `notes_inspect`（read/search/list）ツールも両モードで使えます；ファイルは `APP_HOME/plan_notes/<session>/` に保存され、圧縮後は 4 KB のスレッドヒントとして復元されます。
 
 **能力の封じ込め。** `SPAWN_ALLOWED_CHILD_ROLES` は `executor → {executor, explore}` と `explore → {explore}` を許可し、エントリが無い場合は同モードのみ、`MAIN` は無制限です。許可されないモードは拒否され許可集合が示されます：`Pass functional_role="<one of the allowed modes>"; use a main agent to spawn a different mode.` 単一ホップ不変条件により、書き込みモードは読み取り専用モード経由で書き込みモードに到達できません。
 

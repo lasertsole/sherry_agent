@@ -93,9 +93,9 @@
                     └─► 깊이 역할(ORCHESTRATOR → 메인 LLM, LEAF → 보조 LLM)
 ```
 
-**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 반드시 `todo`, 완료 시 `done`, 압축 후 재읽기, EXPLORE 모드에서는 확인/미확인 파일과 심볼도 추적). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 별도 역할 전환 HumanMessage에만 두고 시스템 프롬프트나 태스크 메시지에는 두지 않습니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다.
+**시스템 프롬프트.** 두 모드는 같은 듀얼 모드 `executor` 정의를 로드해 `## Your Role`에 역할 줄을 더하고 정의 본문을 `## Role Instructions`로 덧붙이며, 태스크 비의존 정적 절에 `## Task Tracking`을 포함합니다(2단계 이상은 반드시 `todo`, 완료 시 `done`, 압축 후 재읽기, EXPLORE 모드에서는 확인/미확인 파일과 심볼도 추적). 시스템 프롬프트는 모드 비의존이고 바이트 안정적이며, 모드 라벨은 별도 역할 전환 HumanMessage에만 두고 시스템 프롬프트나 태스크 메시지에는 두지 않습니다. `SubagentPromptContext(has_todo_tool=False)`로 도구가 없는 호출자의 절을 끌 수 있습니다. 태스크 비의존 정적 절에는 `## Notes (private model-only state)`도 포함되어 세션 범위 `notes` / `notes_inspect` 도구(가상 경로, 파일당 1 MB 상한, 사용자에게 공개 금지)를 설명합니다.
 
-**도구 정책.** 두 모드 모두 등록된 전체 자식 도구면을 받습니다. spawn별 `extra_tools`는 추가되며 무조건 `main_only` 메타데이터 게이트와 `SubagentToolRoleGate` 실행 판정을 받습니다. `todo`는 `scope=both`로 두 모드 모두 사용 가능합니다.
+**도구 정책.** 두 모드 모두 등록된 전체 자식 도구면을 받습니다. spawn별 `extra_tools`는 추가되며 무조건 `main_only` 메타데이터 게이트와 `SubagentToolRoleGate` 실행 판정을 받습니다. `todo`는 `scope=both`로 두 모드 모두 사용 가능합니다. 두 모드는 프라이빗 `notes`(write/append)와 `notes_inspect`(read/search/list) 도구도 받습니다. 노트는 `APP_HOME/plan_notes/<session>/`에 영속화되며 압축 후 4 KB 스레드 힌트로 재주입됩니다.
 
 **압축.** 요약 미들웨어는 역할 전환 메시지(내부 제어 신호)를 요약에서 제외하고 그 `run_mode` 메타데이터는 모드 전환 추적에만 사용하며, 현재 run 모드의 전체 내용을 요약하고 다른 모드 AIMessage 도구 호출은 `[MODE executed: names — details omitted]`로 접고 다른 모드 ToolMessage는 건너뜁니다. 따라서 같은 세션을 공유하는 EXPLORE 단계에 쓰기 도구 노이즈가 재주입되지 않습니다.
 

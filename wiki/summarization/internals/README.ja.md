@@ -44,7 +44,8 @@ TTL レジストリ本体（`record_first_seen` / `select_expired` / `truncate_e
 5. **要約の自己切り詰め**（`_truncate_summary_messages`、compression.py:831）: `SUMMARY_TOTAL_MAX_TOKENS (4 000)` 文字を超える既存の要約メッセージ（`lc_source == "summarization"`）は、先頭 30% / 末尾 30% に再切り詰めされます（`_truncate_content`、compression.py:828）。
 6. **復帰コンテキストの注入**（`_inject_recovery_context`、compression.py:793）: 捕捉したファイル操作ラチェットが要約の `## Relevant Files` セクションに書き込まれ、チェックポイントが常に最新の読み取り/変更ファイルマップを運ぶようにします。
 7. **圧縮後のファイル復元**（`_restore_recent_files`、compression.py:175）: ZCode Layer 3 と同等。`read_state`（Layer 1 の SHA-256 重複排除と同じ `FileLicense` レジストリ、`read_at` 順。子セッションはルート id で解決）から最近読み書きした 5 ファイルを選び、圧縮前に license が取り消された読み取りを補うため圧縮前トランスクリプトを復元チャネルとして使います。plan / MEMORY / persona ファイルと保存済み末尾にまだ見えるファイルは除外。各ファイルはディスクから**新鮮に読み直し**、1 ファイル `_POST_COMPACT_MAX_FILE_TOKENS (5 000)`、合計 `_POST_COMPACT_MAX_TOTAL_TOKENS (50 000)` を上限として 1 本の内部 `HumanMessage` に注入し、新しいハッシュ/タイムスタンプで license を更新します。fail-open: 例外が起きればトランスクリプトはそのまま返ります。
-8. **帳簿記録**（`_record_compression`、thrash.py:126）し、最後に `request.override(messages=..., system_message=...)`。
+8. **Notes thread hint**（`_restore_notes_thread_hint`、compression.py:242）: `agent.tools.plan_notes` から最近更新されたノートファイルを読み、最大 `_MAX_THREAD_HINT_BYTES (4 000)` バイトを 1 本の内部 `HumanMessage` として要約ペアの後へ注入します。既存の hint は重複させず置き換え、fail-open で動作します。
+9. **帳簿記録**（`_record_compression`、thrash.py:126）し、最後に `request.override(messages=..., system_message=...)`。
 
 ### 💾 圧縮時バックグラウンドレビュー
 

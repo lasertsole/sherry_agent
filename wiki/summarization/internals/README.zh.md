@@ -44,7 +44,8 @@ TTL 注册表本体（`record_first_seen` / `select_expired` / `truncate_expired
 5. **摘要自截断**（`_truncate_summary_messages`，compression.py:831）：任何超过 `SUMMARY_TOTAL_MAX_TOKENS (4 000)` 字符的既有摘要消息（`lc_source == "summarization"`）被重新截断为头部 30% / 尾部 30%（`_truncate_content`，compression.py:828）。
 6. **恢复注入**（`_inject_recovery_context`，compression.py:793）：捕获的文件操作棘轮被改写进摘要的 `## Relevant Files` 段，检查点始终携带最新的读/改文件地图。
 7. **压缩后文件恢复**（`_restore_recent_files`，compression.py:175）：对齐 ZCode 的 Layer 3。从 `read_state`（与 Layer 1 的 SHA-256 去重共用同一份 `FileLicense` 注册表，按 `read_at` 排序；子会话按根 id 解析）选出最近读/写的 5 个文件，并以压缩前 transcript 作为恢复通道，补回那些 license 已被压缩撤销的读取。排除 plan / MEMORY / persona 文件，以及仍在保留尾部中可见的文件；每个文件从磁盘**重新读取最新内容**，单文件上限 `_POST_COMPACT_MAX_FILE_TOKENS (5 000)`、总量上限 `_POST_COMPACT_MAX_TOTAL_TOKENS (50 000)`，注入为一条内部 `HumanMessage`，并用最新哈希/时间戳刷新对应 license。失败开放：任何异常都原样返回 transcript。
-8. **记账**（`_record_compression`，thrash.py:126），最后 `request.override(messages=..., system_message=...)`。
+8. **Notes thread hint**（`_restore_notes_thread_hint`，compression.py:242）：从 `agent.tools.plan_notes` 读取最近修改的笔记文件，把最多 `_MAX_THREAD_HINT_BYTES (4 000)` 字节作为一条内部 `HumanMessage` 注入 summary pair 之后；已有 hint 会被替换而不是重复，失败开放。
+9. **记账**（`_record_compression`，thrash.py:126），最后 `request.override(messages=..., system_message=...)`。
 
 ### 💾 压缩时后台评审
 

@@ -44,7 +44,8 @@ TTL 레지스트리 자체(`record_first_seen` / `select_expired` / `truncate_ex
 5. **요약 자체 절단**(`_truncate_summary_messages`, compression.py:831): `SUMMARY_TOTAL_MAX_TOKENS (4 000)`자를 넘는 기존 요약 메시지(`lc_source == "summarization"`)는 머리 30% / 꼬리 30%로 재절단됩니다(`_truncate_content`, compression.py:828).
 6. **복구 주입**(`_inject_recovery_context`, compression.py:793): 캡처한 파일 작업 래칫이 요약의 `## Relevant Files` 섹션으로 재작성되어, 체크포인트가 항상 최신 읽기/수정 파일 맵을 품도록 합니다.
 7. **압축 후 파일 복원**(`_restore_recent_files`, compression.py:175): ZCode Layer 3와 동등. `read_state`(Layer 1의 SHA-256 중복 제거와 같은 `FileLicense` 레지스트리, `read_at` 순. 하위 세션은 루트 id로 해석)에서 최근 읽기/쓰기한 5개 파일을 고르고, 압축이 license를 취소한 읽기를 보충하기 위해 압축 전 트랜스크립트를 복구 채널로 사용합니다. plan / MEMORY / persona 파일과 보존된 꼬리에 아직 보이는 파일은 제외합니다. 각 파일은 디스크에서 **새로 읽고**, 파일당 `_POST_COMPACT_MAX_FILE_TOKENS (5 000)`, 전체 `_POST_COMPACT_MAX_TOTAL_TOKENS (50 000)` 상한으로 하나의 내부 `HumanMessage`에 주입한 뒤 새 해시/타임스탬프로 license를 갱신합니다. fail-open: 오류가 나면 트랜스크립트를 그대로 반환합니다.
-8. **장부 기록**(`_record_compression`, thrash.py:126), 마지막으로 `request.override(messages=..., system_message=...)`.
+8. **Notes thread hint**(`_restore_notes_thread_hint`, compression.py:242): `agent.tools.plan_notes`에서 가장 최근에 수정된 노트 파일을 읽어 최대 `_MAX_THREAD_HINT_BYTES (4 000)`바이트를 하나의 내부 `HumanMessage`로 요약 쌍 뒤에 주입합니다. 기존 hint는 중복하지 않고 교체하며 fail-open입니다.
+9. **장부 기록**(`_record_compression`, thrash.py:126), 마지막으로 `request.override(messages=..., system_message=...)`.
 
 ### 💾 압축 시점 백그라운드 리뷰
 
