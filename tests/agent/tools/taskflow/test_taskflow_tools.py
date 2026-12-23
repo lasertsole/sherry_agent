@@ -117,6 +117,7 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
     action_idempotency = {
         "taskflow": {"create", "plan", "update_steps", "resume", "complete_step"},
     }
+    action_skip_heartbeat = {"taskflow": {"wait_all"}}
     for name, tool in tools.items():
         read_only = name in READ_ONLY_TASKFLOW_TOOLS
         expected = {
@@ -131,6 +132,9 @@ def test_taskflow_idempotency_metadata_survives_repeated_builds():
         actions = action_idempotency.get(name)
         if actions:
             expected["idempotent_actions"] = tuple(sorted(actions))
+        skip_actions = action_skip_heartbeat.get(name)
+        if skip_actions:
+            expected["skip_heartbeat_actions"] = tuple(sorted(skip_actions))
         # ``ensure_tool_metadata`` fills the optional schema defaults when the
         # tool is registered through ``build_main_tools``. The fill is
         # legitimate and order-dependent (any earlier test that builds the real
