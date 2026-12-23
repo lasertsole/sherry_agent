@@ -22,7 +22,7 @@ A step child can report `done` while its file edits are still flushing. Completi
 
 ## 5. Acceptance checklist (`agent/tools/taskflow/checklist_extractor.py`, `agent/tools/taskflow/tools/_dispatch.py`)
 
-A child spawned for a TaskFlow step now gets a numbered PASS/FAIL **ACCEPTANCE CHECKLIST** appended to its task, extracted from normative sentences (must / should / shall / raise / reject / only / never / charset / return / error …), capped at 20 clauses, de-duplicated, case-insensitive. Gated by `TASKFLOW_INFRA["reviewer_checklist_enabled"]` (default on). Only the task text changes — the child's model, tools and isolated context are untouched. Idempotent: a task already carrying the checklist label is never appended twice (the eval-side `set_reviewer_checklist` stays authoritative). Extraction errors fail open.
+A child spawned for a TaskFlow step now gets a numbered PASS/FAIL **ACCEPTANCE CHECKLIST** appended to its task, extracted from normative sentences (must / should / shall / raise / reject / only / never / charset / return / error …), plus classification/suppression/directive terms, capped at 32 clauses, de-duplicated, case-insensitive, and followed by an `EDGE-CASE VERIFICATION` audit for boundary cases. Gated by `TASKFLOW_INFRA["reviewer_checklist_enabled"]` (default on). Only the task text changes — the child's model, tools and isolated context are untouched. Idempotent: a task already carrying the checklist label is never appended twice (the eval-side `set_reviewer_checklist` stays authoritative). Extraction errors fail open.
 
 ## 6. Session run report (`pub/func/session_report/**`, `server/service/session/report.py`, `server/trigger/http/session_report.py`)
 

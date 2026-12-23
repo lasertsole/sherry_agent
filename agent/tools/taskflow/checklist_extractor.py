@@ -9,7 +9,7 @@ passed its verify while missing an explicitly stated rule).
 Rules of thumb:
 - normative markers follow the eval-side clause set (must/should/shall/raise/
   reject/only/never/charset/return/error ...); one clause per sentence;
-- de-duplicated, capped at 20;
+- de-duplicated, capped at 32;
 - empty result means "nothing to add" — the caller leaves the task untouched.
 """
 

@@ -189,7 +189,8 @@ kill is the sketch for fixing it).
 ## Task results (tasks 1-14)
 
 The first 14 tasks in sweep order were measured across the container runs of
-2026-11-22 (`20261122_044351` … `20261122_191618`). "Best" is that task's
+2026-11-22 (`20261122_044351` … `20261122_191618`); task 13's row is updated
+with its resolved 2026-12-23 rerun (`20261223_232809`). "Best" is that task's
 strongest run; `F2P` is the benchmark's fail-to-pass set, `P2P` the
 pass-to-pass regression set that must stay green, and orchestration means both
 `todo` and a TaskFlow flow were used.
@@ -208,13 +209,13 @@ pass-to-pass regression set that must stay green, and orchestration means both
 | 10 | awilix-async-container-initialization | TypeScript | 19/24 | 162/162 | 870 s | ok |
 | 11 | bandit-incremental-cache-control | Python | 79/88 | 275/275 | 1989 s | ok |
 | 12 | bandit-interprocedural-taint-checks | Python | 65/66 | 293/293 | 949 s | ok |
-| 13 | bandit-structured-nosec-directives | Python | 65/69 | 281/282 | 1238 s | ok |
+| 13 | bandit-structured-nosec-directives | Python | **69/69 - resolved** | 282/282 | 983 s | ok |
 | 14 | boa-hierarchical-evaluation-cancellation | Rust | 0/17 | 7/7 | 2196 s | ok |
 
 What these rows say:
 
-- **3 of 14 resolved** (21%), with five more within a handful of tests
-  (12: 65/66, 13: 65/69, 5: 51/53, 9: 23/25, 11: 79/88).
+- **4 of 14 resolved** (29%), with four more within a handful of tests
+  (12: 65/66, 5: 51/53, 9: 23/25, 11: 79/88).
 - **F2P is a gradient, not a binary.** Partial credit separates "implemented
   most of the feature" from "did nothing", which is what a single resolved
   bit would hide.
@@ -223,8 +224,8 @@ What these rows say:
   still making progress when the clock ran out.
 - **The two VIOLATED rows are real**: tasks 3 and 6 were worked through
   `terminal` alone, before the orchestration gate covered the shell tools.
-- **One regression signal**: task 13 lost 1 P2P test (281/282) — a changed
-  behaviour the hidden suite caught.
+- **Task 13 resolved on 2026-12-23** (`20261223_232809`): 69/69 F2P and
+  282/282 P2P after product-side boundary-guidance fixes.
 - Tasks 10-13's first attempts never ran: the provider returned HTTP 402
   (insufficient balance) and each task failed in about 20 s with zero tool
   calls. Those attempts are provider failures, not model results.

@@ -124,7 +124,8 @@ DeepSWE 驱动的是真实主 agent，因此 harness 把规则说出来并**核�
 ## 前 14 题实测
 
 按目录顺序的前 14 题在 2026-11-22 的容器跑批中实测（`20261122_044351` …
-`20261122_191618`）。「最佳」是该题最强的一次运行；`F2P` 是 benchmark 的
+`20261122_191618`）；第 13 题的行已更新为该题的 2026-12-23 resolved 重跑
+（`20261223_232809`）。「最佳」是该题最强的一次运行；`F2P` 是 benchmark 的
 fail-to-pass 集合，`P2P` 是必须保持全绿的 pass-to-pass 回归集；编排表示
 `todo` 与 TaskFlow flow 都用了。
 
@@ -142,21 +143,21 @@ fail-to-pass 集合，`P2P` 是必须保持全绿的 pass-to-pass 回归集；�
 | 10 | awilix-async-container-initialization | TypeScript | 19/24 | 162/162 | 870 s | ok |
 | 11 | bandit-incremental-cache-control | Python | 79/88 | 275/275 | 1989 s | ok |
 | 12 | bandit-interprocedural-taint-checks | Python | 65/66 | 293/293 | 949 s | ok |
-| 13 | bandit-structured-nosec-directives | Python | 65/69 | 281/282 | 1238 s | ok |
+| 13 | bandit-structured-nosec-directives | Python | **69/69 — resolved** | 282/282 | 983 s | ok |
 | 14 | boa-hierarchical-evaluation-cancellation | Rust | 0/17 | 7/7 | 2196 s | ok |
 
 这张表说明什么：
 
-- **14 题里 3 题 resolved**（21%），另有 5 题只差几项（12: 65/66、13: 65/69、
-  5: 51/53、9: 23/25、11: 79/88）。
+- **14 题里 4 题 resolved**（29%），另有 4 题只差几项（12: 65/66、5: 51/53、
+  9: 23/25、11: 79/88）。
 - **F2P 是梯度，不是二值**：部分分把「功能实现了大半」和「什么都没做」区分开，
   单一 resolved 位会把两者混为一谈。
 - **预算比任何单点修复都关键**：同一模型下，第 1 题在 1800 s 回合预算里只拿到
   9/20，在 7200 s 里拿到 20/20——时间耗尽时它仍在推进。
 - **两行 VIOLATED 是真实记录**：第 3、6 题完全靠 `terminal` 干活，那时编排门还
   没覆盖 shell 工具。
-- **一个回归信号**：第 13 题丢了 1 个 P2P（281/282）——隐藏测试集抓到了它改动
-  的行为。
+- **第 13 题已在 2026-12-23 解决**（`20261223_232809`）：F2P 69/69、P2P
+  282/282，来自产品侧边界引导修复。
 - 第 10–13 题的首次尝试根本没跑起来：provider 返回 HTTP 402（余额不足），每题
   ~20 秒、零工具调用就失败；那是 provider 故障，不是模型结果。
 - 第 14 题首次尝试是 harness 失败（16.9 秒），重跑正常。现在单次镜像拉取失败会
