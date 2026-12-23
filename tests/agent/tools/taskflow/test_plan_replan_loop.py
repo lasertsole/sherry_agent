@@ -144,6 +144,7 @@ async def test_plan_carries_the_original_user_task_to_planner_and_flow(
     assert "Verification/test-only work is NOT a separate step" in str(
         llm.prompts[-1][0]["content"]
     )
+    assert '"auto": false' in str(llm.prompts[-1][0]["content"])
     flow = await store_sqlite.get_flow("flow-source", _SESSION)
     assert flow is not None
     assert flow["state"]["source_task"] == source
@@ -654,3 +655,38 @@ async def test_replan_can_opt_out_of_auto_dispatch(isolated_db, planner, _isolat
     assert flow is not None
     step = next(s for s in flow["state"]["steps"] if s["step_id"] == "step-2")
     assert step_status(step) == StepStatus.READY
+
+
+@pytest.mark.asyncio
+async def test_replan_preserves_auto_false_manual_checkpoint(
+    isolated_db, planner, _isolated_child_dispatch
+):
+    done = new_step("step-1", "collect", status=StepStatus.DONE)
+    failed = new_step("step-2", "broken", depends_on=["step-1"], status=StepStatus.FAILED)
+    await _seed_flow("flow-re-checkpoint", [done, failed])
+    planner(
+        [
+            {
+                "step_id": "step-2",
+                "task": "fixed after review",
+                "depends_on": ["step-1"],
+                "auto": False,
+            }
+        ]
+    )
+
+    out = await tool_coroutine(replan_mod.taskflow_replan)(
+        flow_id="flow-re-checkpoint",
+        reason="step-2 failed",
+        blocked_step_id="step-2",
+        session_id=_SESSION,
+    )
+
+    assert "TaskFlow replanned" in out, out
+    assert "Manual dispatch checkpoint" in out, out
+    assert _isolated_child_dispatch == []
+    flow = await store_sqlite.get_flow("flow-re-checkpoint", _SESSION)
+    assert flow is not None
+    step = next(s for s in flow["state"]["steps"] if s["step_id"] == "step-2")
+    assert step_status(step) == StepStatus.READY
+    assert step["auto"] is False

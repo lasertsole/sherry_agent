@@ -574,6 +574,50 @@ async def test_update_steps_auto_dispatches_ready_steps_by_default(
     assert steps[1]["child_session_key"] == "child-auto"
 
 
+@pytest.mark.asyncio
+async def test_update_steps_holds_auto_false_for_manual_dispatch(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    calls: list[str] = []
+
+    async def fake_dispatch(
+        task: str,
+        requester_session_key: str,
+        label: str | None = None,
+        **_kwargs: object,
+    ) -> str:
+        calls.append(task)
+        return "child-manual"
+
+    monkeypatch.setattr(dispatch_mod, "dispatch_child", fake_dispatch)
+    await _seed([_step("step-1", status=StepStatus.DONE, child="child-1")])
+    manual = _step("step-2", task="review at checkpoint")
+    manual["auto"] = False
+
+    out = await _update(
+        [_step("step-1", status=StepStatus.DONE, child="child-1"), manual],
+        auto_dispatch=True,
+    )
+
+    assert "added=[step-2]" in out, out
+    assert "Manual dispatch checkpoint" in out, out
+    assert calls == []
+    steps = await _stored_steps()
+    assert steps[1]["status"] == "ready"
+    assert steps[1]["auto"] is False
+
+    tools = {t.name: t for t in build_legacy_taskflow_tools()}
+    dispatched = await tool_coroutine(tools["taskflow_dispatch"])(
+        flow_id=FLOW, step_ids=["step-2"], session_id=_SESSION
+    )
+
+    assert "TaskFlow steps dispatched" in dispatched, dispatched
+    assert len(calls) == 1
+    steps = await _stored_steps()
+    assert steps[1]["status"] == "dispatched"
+    assert steps[1]["child_session_key"] == "child-manual"
+
+
 def test_update_steps_registered_with_main_only_metadata():
     tools = {t.name: t for t in build_legacy_taskflow_tools()}
 

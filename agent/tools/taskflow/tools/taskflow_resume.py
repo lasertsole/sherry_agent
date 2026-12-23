@@ -48,8 +48,10 @@ from ._shared import (
     build_task_with_bindings,
     build_task_with_dep_results,
     deps_satisfied,
+    is_auto_dispatch_step,
     is_structurally_deadlocked,
     is_terminal,
+    manual_dispatch_checkpoint_hint,
     PAUSE_STRUCTURAL_DEADLOCK,
     not_found_error,
     requester_session_key,
@@ -1015,6 +1017,7 @@ async def taskflow_resume(
             for step in fresh_steps
             if step.get("step_id") is not None
             and step_status(step) == StepStatus.READY
+            and is_auto_dispatch_step(step)
             and not step.get("child_session_key")
             and deps_satisfied(step, fresh_steps)
         ]
@@ -1033,6 +1036,9 @@ async def taskflow_resume(
     unlocked_text = ",".join(newly_ready)
     dispatched_text = ",".join(dispatched_now)
     failure_text = "; ".join(dispatch_failures)
+    checkpoint_hint = manual_dispatch_checkpoint_hint(
+        list((updated.get("state") or {}).get("steps") or [])
+    )
     return (
         f"TaskFlow resumed: flow_id={flow_id}, revision={updated['expected_revision']}, "
         f"results={len(results)}, status={updated['status']}, step_id={step_id}, "
@@ -1045,6 +1051,7 @@ async def taskflow_resume(
         f"{_schema_text(schema_validated, schema_error)}"
         f"\n  auto_dispatched=[{dispatched_text}]"
         + (f"\n  auto_dispatch_failed={failure_text}" if failure_text else "")
+        + (f"\n  {checkpoint_hint}" if checkpoint_hint else "")
     )
 
 
@@ -1103,6 +1110,7 @@ async def _auto_dispatch_ready_locked(
         if (step := by_id.get(sid)) is None
         or (
             step_status(step) == StepStatus.READY
+            and is_auto_dispatch_step(step)
             and not step.get("child_session_key")
             and deps_satisfied(step, steps)
         )

@@ -21,6 +21,7 @@ import importlib
 
 plan_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_plan")
 finish_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_finish")
+dispatch_mod = importlib.import_module("agent.tools.taskflow.tools.taskflow_dispatch")
 
 pytestmark = [pytest.mark.unit]
 
@@ -134,3 +135,66 @@ async def test_finish_gate_a_is_the_fallback_after_a_failed_auto_dispatch(
 
     assert out.startswith("Error: Cannot finish"), out
     assert "have not started" in out
+
+
+@pytest.mark.asyncio
+async def test_plan_holds_auto_false_step_for_manual_dispatch(
+    isolated_db, planner, _isolated_child_dispatch
+):
+    planner(
+        [
+            {"step_id": "s1", "task": "implement", "depends_on": []},
+            {"step_id": "s2", "task": "review me", "depends_on": [], "auto": False},
+        ]
+    )
+
+    out = await _plan("review checkpoint", "flow-checkpoint")
+
+    assert "TaskFlow planned" in out, out
+    assert "Manual dispatch checkpoint" in out, out
+    assert "s2" in out
+    flow = await store_sqlite.get_flow("flow-checkpoint", _SESSION)
+    assert flow is not None
+    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
+    assert step_status(by_id["s1"]) == StepStatus.DISPATCHED
+    assert step_status(by_id["s2"]) == StepStatus.READY
+    assert by_id["s2"]["auto"] is False
+    assert [call["step_id"] for call in _isolated_child_dispatch] == ["s1"]
+
+    dispatched = await tool_coroutine(dispatch_mod.taskflow_dispatch)(
+        flow_id="flow-checkpoint", step_ids=["s2"], session_id=_SESSION
+    )
+
+    assert "TaskFlow steps dispatched" in dispatched, dispatched
+    assert [call["step_id"] for call in _isolated_child_dispatch] == ["s1", "s2"]
+    flow = await store_sqlite.get_flow("flow-checkpoint", _SESSION)
+    assert flow is not None
+    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
+    assert step_status(by_id["s2"]) == StepStatus.DISPATCHED
+
+
+@pytest.mark.asyncio
+async def test_plan_keeps_auto_false_on_a_dependent_step(
+    isolated_db, planner, _isolated_child_dispatch
+):
+    planner(
+        [
+            {"step_id": "s1", "task": "explore", "depends_on": []},
+            {
+                "step_id": "s2",
+                "task": "implement after review",
+                "depends_on": ["s1"],
+                "auto": False,
+            },
+        ]
+    )
+
+    out = await _plan("dependent checkpoint", "flow-dependent-checkpoint")
+
+    assert "TaskFlow planned" in out, out
+    flow = await store_sqlite.get_flow("flow-dependent-checkpoint", _SESSION)
+    assert flow is not None
+    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
+    assert step_status(by_id["s1"]) == StepStatus.DISPATCHED
+    assert step_status(by_id["s2"]) == StepStatus.BLOCKED
+    assert by_id["s2"]["auto"] is False

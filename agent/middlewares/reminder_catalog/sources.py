@@ -27,6 +27,7 @@ from workspace.prompt_builder import (
     _ATTENTION_AUTO_PENDING,
     _ATTENTION_BLOCKED,
     _ATTENTION_FAILED_SPAWN,
+    _ATTENTION_MANUAL_REVIEW,
     _build_boulder_block,
     _build_continuity_block,
     _build_plan_mode_block,
@@ -431,8 +432,9 @@ def _taskflow_cooldown(session_id: str, _state: Mapping[str, Any]) -> int:
     """Shorten the board cooldown only while the model owes a TaskFlow action.
 
     A BLOCKED step needs a decision (retry via dispatch once its task is
-    rewritten, replan, or cancel) and a failed-spawn step needs a retry call, so
-    both re-show the board every
+    rewritten, replan, or cancel), a failed-spawn step needs a retry call, and
+    a manual-review checkpoint (``auto: false``) waits for the model's review +
+    dispatch, so all re-show the board every
     ``taskflow_reminder_cooldown_when_ready`` turns. Ordinary ready work does
     not: with both auto-dispatch waves on, the next wave starts it without the
     model. When a wave is disabled, ready work IS the model's to start and the
@@ -441,7 +443,11 @@ def _taskflow_cooldown(session_id: str, _state: Mapping[str, Any]) -> int:
     whether duplicates are repeated.
     """
     attention = taskflow_attention(session_id)
-    if attention in (_ATTENTION_BLOCKED, _ATTENTION_FAILED_SPAWN):
+    if attention in (
+        _ATTENTION_BLOCKED,
+        _ATTENTION_FAILED_SPAWN,
+        _ATTENTION_MANUAL_REVIEW,
+    ):
         return int(TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"])
     if attention == _ATTENTION_AUTO_PENDING and not auto_dispatch_waves_enabled():
         return int(TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"])

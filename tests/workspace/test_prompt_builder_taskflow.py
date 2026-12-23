@@ -268,6 +268,22 @@ class TestTaskflowBlockInjection:
         assert "dispatch failed: s1(retry me)" in prompt
         assert "pending auto-dispatch: 1 step(s)" in prompt
 
+    def test_taskflow_block_marks_manual_dispatch_checkpoint(self, prompt_env):
+        manual = _step("s1", "review upstream", status="ready")
+        manual["auto"] = False
+        prompt_env["flow_store"].flows = [
+            _flow(
+                "checkpoint",
+                steps=[manual, _step("s2", "wave will start me", status="ready")],
+            )
+        ]
+
+        prompt = _reminder("sess-main", "taskflow_status")
+
+        assert "manual dispatch checkpoint: s1(review upstream)" in prompt
+        assert "taskflow(action='dispatch', step_ids=['s1'])" in prompt
+        assert "pending auto-dispatch: 1 step(s)" in prompt
+
     def test_taskflow_block_renders_block_reason_and_upstream(self, prompt_env):
         blocked = _step("s2", "verify the change", status="blocked")
         blocked["depends_on"] = ["s1"]

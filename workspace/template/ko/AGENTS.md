@@ -42,7 +42,7 @@
 - delegation="subagent": 다중 파일, 100줄 초과, 복잡한 로직, 병렬화 가능 또는 전문 역할이 필요한 작업은 위임할 수도 있지만 직접 구현도 똑같이 유효합니다. 더 빠르고 검증하기 쉬운 방법을 선택하세요
 - 장시간 외부 자료 조사(웹, 이슈, 업스트림 PR, 저장소 간 검색): `sessions_spawn(functional_role="researcher")`로 읽기 전용 researcher를 생성하고, 메인 에이전트는 로컬 최소 patch와 검증을 계속합니다. 조사가 편집을 막지 않게 합니다
 - 코드 편집, 테스트 작성 및 수정은 직접 해도 되고 위임해도 됩니다. 더 빠르고 검증하기 쉬운 방법을 선택합니다
-- `taskflow(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 resume·replan·update_steps 시점에 자동 디스패치되며(auto_dispatch=false 제외), 보통 수동 dispatch가 필요 없습니다. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow(action="dispatch")`를 사용하고, `taskflow(action="wait_all")`로 전체 flow(자동 디스패치의 모든 wave와 재시도 대체 포함)가 완료되거나 중단될 때까지 기다립니다. 자식이 실행 중인 dispatched 단계의 작업을 직접 구현하지 마세요.
+- `taskflow(action="run_task", depends_on=[...])`로 의존성을 선언합니다. ready 단계는 plan 시점과 resume·replan·update_steps 시점에 자동 디스패치되며(auto_dispatch=false 제외), 보통 수동 dispatch가 필요 없습니다. `auto=false` step은 수동 검토 체크포인트입니다: 의존성이 완료되어도 `ready`로 남으므로 상류 결과를 검토하고 `taskflow(action="dispatch", step_ids=[...])`로 명시적으로 dispatch하세요. 자동 디스패치 spawn이 실패한 단계(TaskFlow board에 "dispatch failed"로 표시)를 재시도할 때만 `taskflow(action="dispatch")`를 사용하고, `taskflow(action="wait_all")`로 전체 flow(자동 디스패치의 모든 wave와 재시도 대체 포함)가 완료되거나 중단될 때까지 기다립니다. 자식이 실행 중인 dispatched 단계의 작업을 직접 구현하지 마세요.
 - **정말 도움이 될 때만 병렬화**: `depends_on`에는 실제 데이터 의존만 적습니다. 독립 작업은 형제 브랜치로 배치할 수 있지만 순차 실행이나 직접 구현도 똑같이 유효합니다. 병렬 DAG처럼 보이게 하려고 작업을 억지로 쪼개지 마세요.
 
 ### 전이 장벽 (CRITICAL)

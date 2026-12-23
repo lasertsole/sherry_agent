@@ -97,3 +97,65 @@ def test_blank_session_id_is_a_noop(patched_drain: dict):
 
     assert asyncio.run(mw.abefore_model(as_state({"session_id": "   "}), as_runtime(None))) is None
     assert patched_drain["rehydrated"] == []
+
+
+def test_drain_appends_manual_dispatch_checkpoint_hint(
+    patched_drain: dict, monkeypatch: pytest.MonkeyPatch
+):
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+    async def fake_get_flow(flow_id: str, session_id: str) -> dict:
+        return {
+            "flow_id": flow_id,
+            "state": {
+                "steps": [
+                    {
+                        "step_id": "step-2",
+                        "task": "review me",
+                        "depends_on": ["step-1"],
+                        "status": "ready",
+                        "auto": False,
+                    }
+                ]
+            },
+        }
+
+    monkeypatch.setattr(taskflow_store, "get_flow", fake_get_flow)
+    patched_drain["items"] = [
+        SimpleNamespace(
+            message=_carrier("report ready"),
+            record=SimpleNamespace(flow_id="flow-manual"),
+        )
+    ]
+    mw = SubagentCompletionDrainMiddleware()
+
+    result = asyncio.run(mw.abefore_model(as_state({"session_id": SID}), as_runtime(None)))
+
+    assert result is not None
+    assert any("Manual dispatch checkpoint" in m.text for m in result["messages"])
+    hint = result["messages"][-1]
+    assert "step(s) ['step-2'] are READY but require manual dispatch" in hint.text
+
+
+def test_drain_checkpoint_hint_lookup_is_fail_open(
+    patched_drain: dict, monkeypatch: pytest.MonkeyPatch
+):
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+
+    async def boom(flow_id: str, session_id: str) -> dict:
+        raise RuntimeError("taskflow store unavailable")
+
+    monkeypatch.setattr(taskflow_store, "get_flow", boom)
+    patched_drain["items"] = [
+        SimpleNamespace(
+            message=_carrier("report ready"),
+            record=SimpleNamespace(flow_id="flow-broken"),
+        )
+    ]
+    mw = SubagentCompletionDrainMiddleware()
+
+    result = asyncio.run(mw.abefore_model(as_state({"session_id": SID}), as_runtime(None)))
+
+    assert result is not None
+    assert result["messages"][0].text == "report ready"
+    assert not any("Manual dispatch checkpoint" in m.text for m in result["messages"])

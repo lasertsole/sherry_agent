@@ -28,7 +28,9 @@ from ._shared import (
     bind_flow_todo,
     compensate_flow_without_todo,
     default_state,
+    is_auto_dispatch_step,
     is_terminal,
+    manual_dispatch_checkpoint_hint,
     new_step,
     refresh_step_chains,
     requester_session_key,
@@ -101,6 +103,12 @@ agent's own verification.
 boundary (restricted/partial configuration, default/empty input, ordering or \
 scope-end interaction, counter/state classification) and map back to the \
 original requirements.
+* A step may carry ``"auto": false`` to prevent auto-dispatch: the step is NOT \
+auto-dispatched when its dependencies complete. The main agent must review \
+upstream results and explicitly dispatch it (possibly with an adjusted task). \
+Use this for checkpoint steps where the main agent should inspect previous \
+results before this step runs. Default is ``"auto": true``. Do NOT overuse: \
+every ``auto: false`` step adds one main-agent turn (cost).
 * Use only as many steps as genuinely needed (1-12). No prose, no markdown \
 fence: the JSON array only.
 """
@@ -181,6 +189,7 @@ def _parse_plan(raw: str) -> list[dict]:
                 "file_deps": file_deps or None,
                 "expected_evidence_chain": chain or None,
                 "allowed_paths": allowed_paths or None,
+                "auto": entry.get("auto") if isinstance(entry.get("auto"), bool) else None,
             }
         )
     if not plan:
@@ -305,6 +314,7 @@ async def taskflow_plan(
             judge_criteria=entry.get("judge_criteria"),
             skills=entry.get("skills"),
             file_deps=entry.get("file_deps"),
+            auto=entry.get("auto"),
         )
         for entry in plan
     ]
@@ -365,11 +375,17 @@ async def taskflow_plan(
     # flow lock, validates every id and persists every spawned child. Fail-open:
     # a failed spawn leaves its step ready and the plan still returns.
     auto_dispatch_note = ""
-    ready_ids = [str(step["step_id"]) for step in steps if step_status(step) == StepStatus.READY]
+    ready_ids = [
+        str(step["step_id"])
+        for step in steps
+        if step_status(step) == StepStatus.READY and is_auto_dispatch_step(step)
+    ]
     if not TASKFLOW_INFRA["auto_dispatch_initial_ready"]:
         auto_dispatch_note = "disabled by config; ready steps remain for a manual dispatch"
     elif not ready_ids:
-        auto_dispatch_note = "no initial ready steps (every step has dependencies)"
+        auto_dispatch_note = (
+            "no initial ready steps (every step has dependencies or is held for manual dispatch)"
+        )
     else:
         from .taskflow_dispatch import _dispatch_batch
 
@@ -407,6 +423,9 @@ async def taskflow_plan(
         lines.append(
             f"  [{step['step_id']}] ({step['status']}) deps={deps}{gate_text} {step['task']}"
         )
+    checkpoint_hint = manual_dispatch_checkpoint_hint(steps)
+    if checkpoint_hint:
+        lines.append(f"  {checkpoint_hint}")
     lines.append(
         "Review the plan; if auto-dispatch failed or was disabled, retry any remaining "
         "ready step with taskflow(action='dispatch', flow_id=..., step_ids=[...]); "

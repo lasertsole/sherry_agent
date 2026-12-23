@@ -16,6 +16,9 @@ Design guarantees:
 - completion coalescing routes an intermediate same-flow completion here
   instead of EventBus/auto-turn; the last completion wakes the parent, and this
   drain injects every queued carrier in one model call;
+- drained completions whose TaskFlow now has READY ``auto: false`` checkpoint
+  steps append a manual-dispatch hint, so the parent knows to review upstream
+  results and dispatch explicitly (fail-open; advisory only);
 - checkpoint persistence makes HITL-resume replays safe (queued items are
   drained exactly once, before the resumed turn's model call);
 - every failure is swallowed (log + return None) — the drain must never
@@ -90,6 +93,55 @@ def _is_internal_completion(msg: Any) -> bool:
     return bool(meta.get("internal")) and meta.get("provenance") == "subagent_completion"
 
 
+def _drained_flow_ids(items: list[Any]) -> list[str]:
+    """Distinct TaskFlow ids carried by drained completion records (best-effort)."""
+    flow_ids: list[str] = []
+    for item in items:
+        record = getattr(item, "record", None)
+        flow_id = ""
+        if isinstance(record, dict):
+            flow_id = str(record.get("flow_id") or "").strip()
+        else:
+            flow_id = str(getattr(record, "flow_id", "") or "").strip()
+        if not flow_id:
+            message = getattr(item, "message", None)
+            metadata = getattr(message, "metadata", None) or {}
+            if isinstance(metadata, dict):
+                flow_id = str(metadata.get("flow_id") or "").strip()
+        if flow_id and flow_id not in flow_ids:
+            flow_ids.append(flow_id)
+    return flow_ids
+
+
+async def _manual_checkpoint_hints(session_id: str, items: list[Any]) -> list[str]:
+    """Hints for drained flows whose READY steps await manual dispatch.
+
+    Fail-open: a missing store, unknown flow, or read error just yields no
+    hint; the completion carriers themselves are still injected.
+    """
+    flow_ids = _drained_flow_ids(items)
+    if not flow_ids:
+        return []
+    try:
+        from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+        from agent.tools.taskflow.tools._shared import manual_dispatch_checkpoint_hint
+    except Exception:
+        logger.exception("completion drain: taskflow hint imports failed; skipping")
+        return []
+    hints: list[str] = []
+    for flow_id in flow_ids:
+        try:
+            flow = await taskflow_store.get_flow(flow_id, session_id)
+            steps = ((flow or {}).get("state") or {}).get("steps") or []
+            hint = manual_dispatch_checkpoint_hint(steps) if isinstance(steps, list) else ""
+        except Exception:
+            logger.exception("completion drain: manual checkpoint lookup failed for {}", flow_id)
+            continue
+        if hint and hint not in hints:
+            hints.append(hint)
+    return hints
+
+
 def _backflow_shared_memory() -> None:
     """Reconcile the shared memory store around a subagent completion.
 
@@ -158,6 +210,8 @@ class SubagentCompletionDrainMiddleware(AgentMiddleware):
                 messages.append(
                     HumanMessage(content=_VERIFICATION_GATE_MESSAGE, metadata=dict(_GATE_METADATA))
                 )
+            for hint in await _manual_checkpoint_hints(str(key), items):
+                messages.append(HumanMessage(content=hint, metadata=dict(_GATE_METADATA)))
             return {"messages": messages}
         except Exception:
             logger.exception("completion drain failed; continuing turn without injection")

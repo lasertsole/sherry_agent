@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다.
+TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. `TASKFLOW_INFRA["auto_dispatch_initial_ready"]`(기본 true)로 기존의 "검토 후 dispatch" 동작으로 되돌릴 수 있습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다. 계획된 step은 `auto: false`(기본 `true`)를 가질 수 있습니다: plan/resume/replan/update_steps는 자동 dispatch하지 않으며, 메인 에이전트가 상류 결과를 검토하고 `taskflow(action="dispatch", step_ids=[...])`를 명시적으로 호출할 때까지 `READY` 상태와 `Manual dispatch checkpoint` 힌트를 남깁니다.
 
 
 
@@ -582,7 +582,7 @@ async def taskflow(action="update_steps",
 
 
 
-플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 의존성이 충족된 ready 단계는 업데이트 후 자동 디스패치됩니다(`auto_dispatch=false` 제외; `taskflow(action="dispatch")`는 실패 spawn 재시도나 명시적으로 보류한 단계 dispatch에만 사용). 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
+플로우의 단계 목록을 전체 교체합니다(TaskFlow의 `todo`에 해당): 단계를 추가·삭제·재정렬하거나 `task`/`depends_on`을 다시 쓸 수 있습니다. 의존성이 충족된 ready 단계는 업데이트 후 자동 디스패치됩니다(`auto_dispatch=false` 또는 step `auto: false` 제외; `taskflow(action="dispatch")`는 실패 spawn 재시도나 보류/체크포인트 step dispatch에 사용). 안전 규칙은 `dispatched` 단계를 해당 `child_session_key`에 묶어 두고 `done` 단계 재작성을 거부합니다. 자식이 아직 실행 중인 `dispatched` 단계를 삭제하면 성공하지만 자식 키를 명시한 비차단 `Warning:`을 반환합니다.
 
 
 
@@ -733,7 +733,7 @@ DAG 필드는 완전히 `state_json` 내에 존재(DB 마이그레이션 불필�
 
 
 
-resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작합니다(`auto_dispatch=True`, 기본값): `newly_ready ∪ all_ready` — 이번에 unlock한 하류와 이전부터 `ready`였지만 dispatch되지 않은 형제 — 를 같은 시임과 같은 `max_parallel_dispatch` 상한으로 동시에 spawn합니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)가 넓은 스캔을 제어하며, false(또는 `auto_dispatch=False`)면 기존의 "unlock만/새로 unlock된 집합만" 동작으로 돌아갑니다. spawn된 자식 키는 CAS 재시도 쓰기(`update_flow_with_conflict_retry`)로 영속화되므로 동시 쓰기가 그것들을 떨어뜨릴 수 없습니다. 각 단계의 디스패치 방식은 `taskflow(action="dispatch")`와 완전히 동일합니다(작업 바인딩 + 판정 피드백). 실패는 보고될 뿐 예외가 되지 않습니다: spawn하지 못한 단계는 `ready`로 남고 resume의 응답에 `auto_dispatch_failed=<step_id>: <error>`가 붙어 수동 재시도할 수 있으며, `last_spawn_error` 마커가 붙어 board가 계속 재시도 대상으로 표시합니다(나중에 성공하면 마커가 지워집니다). 이미 dispatched된 단계는 걸러지고 플로우 락 안에서 다시 확인되므로 넓은 스캔에서도 spawn은 정확히 한 번입니다.
+resume은 언락한 의존 단계뿐 아니라 **ready 집합 전체**를 시작합니다(`auto_dispatch=True`, 기본값): `newly_ready ∪ all_ready` — 이번에 unlock한 하류와 이전부터 `ready`였지만 dispatch되지 않은 형제 — 를 같은 시임과 같은 `max_parallel_dispatch` 상한으로 동시에 spawn합니다. `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`(기본 true)가 넓은 스캔을 제어하며, false(또는 `auto_dispatch=False`)면 기존의 "unlock만/새로 unlock된 집합만" 동작으로 돌아갑니다. spawn된 자식 키는 CAS 재시도 쓰기(`update_flow_with_conflict_retry`)로 영속화되므로 동시 쓰기가 그것들을 떨어뜨릴 수 없습니다. 각 단계의 디스패치 방식은 `taskflow(action="dispatch")`와 완전히 동일합니다(작업 바인딩 + 판정 피드백). 실패는 보고될 뿐 예외가 되지 않습니다: spawn하지 못한 단계는 `ready`로 남고 resume의 응답에 `auto_dispatch_failed=<step_id>: <error>`가 붙어 수동 재시도할 수 있으며, `last_spawn_error` 마커가 붙어 board가 계속 재시도 대상으로 표시합니다(나중에 성공하면 마커가 지워집니다). `auto: false` step은 wave에서 제외되어 `READY` 상태로 명시적 dispatch를 기다립니다. 이미 dispatched된 단계는 걸러지고 플로우 락 안에서 다시 확인되므로 넓은 스캔에서도 spawn은 정확히 한 번입니다.
 
 
 

@@ -14,6 +14,7 @@ import pytest
 from agent.tools.taskflow.registry import store_sqlite
 from agent.tools.taskflow.tools import _dispatch
 from agent.tools.taskflow.tools.taskflow_create import taskflow_create
+from agent.tools.taskflow.tools.taskflow_dispatch import taskflow_dispatch
 from agent.tools.taskflow.tools.taskflow_resume import taskflow_resume
 
 pytestmark = [pytest.mark.unit]
@@ -29,6 +30,7 @@ def _step(
     task: str = "",
     child: str = "",
     depends_on: list[str] | None = None,
+    auto: bool | None = None,
 ) -> dict:
     step: dict = {
         "step_id": step_id,
@@ -38,6 +40,8 @@ def _step(
     }
     if child:
         step["child_session_key"] = child
+    if auto is not None:
+        step["auto"] = auto
     return step
 
 
@@ -175,3 +179,46 @@ async def test_a_sibling_spawn_failure_does_not_block_the_unlocked_downstream(
     assert by_id["downstream"]["status"] == "dispatched"
     assert by_id["sibling"]["status"] == "ready"
     assert "auto_dispatch_failed=" in out
+
+
+@pytest.mark.asyncio
+async def test_resume_holds_auto_false_steps_for_manual_dispatch(
+    isolated_db, _isolated_child_dispatch
+):
+    await _seed_flow(
+        "flow-manual-checkpoint",
+        [
+            _step("root", "dispatched", child=_ROOT_CHILD),
+            _step("manual", "blocked", depends_on=["root"], auto=False),
+            _step("automatic", "blocked", depends_on=["root"]),
+        ],
+    )
+
+    out = await tool_coroutine(taskflow_resume)(
+        flow_id="flow-manual-checkpoint",
+        child_session_key=_ROOT_CHILD,
+        result="root done",
+        session_id=_SESSION,
+    )
+
+    assert "TaskFlow resumed" in out, out
+    assert "auto_dispatched=[automatic]" in out, out
+    assert "Manual dispatch checkpoint" in out, out
+    flow = await store_sqlite.get_flow("flow-manual-checkpoint", _SESSION)
+    assert flow is not None
+    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
+    assert by_id["manual"]["status"] == "ready"
+    assert by_id["manual"]["auto"] is False
+    assert by_id["automatic"]["status"] == "dispatched"
+    assert [call["step_id"] for call in _isolated_child_dispatch] == ["automatic"]
+
+    dispatched = await tool_coroutine(taskflow_dispatch)(
+        flow_id="flow-manual-checkpoint", step_ids=["manual"], session_id=_SESSION
+    )
+
+    assert "TaskFlow steps dispatched" in dispatched, dispatched
+    assert [call["step_id"] for call in _isolated_child_dispatch] == ["automatic", "manual"]
+    flow = await store_sqlite.get_flow("flow-manual-checkpoint", _SESSION)
+    assert flow is not None
+    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
+    assert by_id["manual"]["status"] == "dispatched"

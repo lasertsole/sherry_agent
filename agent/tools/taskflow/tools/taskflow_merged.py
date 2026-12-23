@@ -308,6 +308,13 @@ class TaskflowStepInput(BaseModel):
         default=None, description="Per-step child wall-clock timeout (run_task)."
     )
     priority: int | None = Field(default=None, description="Dispatch ordering hint (run_task).")
+    auto: bool | None = Field(
+        default=None,
+        description=(
+            "run_task: True (default) = auto-dispatch when deps met; False = hold this step "
+            "for manual dispatch after main-agent review."
+        ),
+    )
     child_session_key: str | None = Field(
         default=None, description="Completed child session key (resume)."
     )
@@ -351,7 +358,8 @@ class TaskflowStepInput(BaseModel):
         default=None,
         description=(
             "COMPLETE replacement step list (update_steps). Each step needs step_id, task, "
-            "depends_on, status (ready|blocked|dispatched|done)."
+            "depends_on, status (ready|blocked|dispatched|done); optional auto=false holds "
+            "the step for manual dispatch after upstream review."
         ),
     )
     step_ids: list[str] | None = Field(
@@ -527,7 +535,8 @@ class TaskflowTool(_MergedTaskflowTool):
         "plan registers steps AND auto-dispatches the initial ready set; dependents stay blocked. "
         "run_task dispatches a detached child; depends_on blocks until prerequisites are done; "
         "response_schema/judge_criteria gate the result on resume; resume, replan, and update_steps "
-        "auto-dispatch their ready steps unless auto_dispatch=false; "
+        "auto-dispatch their ready steps unless auto_dispatch=false; a step with auto=false is "
+        "held READY for main-agent review and explicit dispatch even when deps complete; "
         "wait_all waits for the WHOLE flow — "
         "following auto-dispatched waves and retry replacements until no dispatched "
         "steps remain, the flow is terminal, or the timeout hits (polling only this "

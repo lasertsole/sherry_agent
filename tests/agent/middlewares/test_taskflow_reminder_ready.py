@@ -119,6 +119,24 @@ def test_attention_reads_failed_spawn_from_the_persisted_marker(monkeypatch):
     assert taskflow_attention("me") == "failed_spawn"
 
 
+def test_attention_reads_manual_review_for_auto_false_ready_step(monkeypatch):
+    from workspace.prompt_builder import taskflow_attention
+
+    step = _step("s1", "ready")
+    step["auto"] = False
+    _patch_attention_flows(monkeypatch, [step])
+
+    assert taskflow_attention("me") == "manual_review"
+    assert has_undispatched_ready_steps("me") is True
+
+
+def test_board_cooldown_shortens_for_manual_review(monkeypatch):
+    monkeypatch.setattr(sources, "taskflow_attention", lambda _sid: "manual_review")
+    monkeypatch.setitem(TASKFLOW_INFRA, "taskflow_reminder_cooldown_when_ready", 1)
+
+    assert sources._taskflow_cooldown("sid", {}) == 1
+
+
 def test_attention_ignores_a_step_merely_waiting_on_its_upstream(monkeypatch):
     from workspace.prompt_builder import taskflow_attention
 

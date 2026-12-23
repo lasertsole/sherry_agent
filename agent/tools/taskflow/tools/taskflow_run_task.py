@@ -61,6 +61,7 @@ async def taskflow_run_task(
     step_model: str | None = None,
     step_timeout_seconds: float | None = None,
     priority: int | None = None,
+    auto: bool | None = None,
     session_id: SessionId = "",
 ) -> str:
     """Register a step on the flow and dispatch it to a detached child subagent.
@@ -112,7 +113,8 @@ async def taskflow_run_task(
 
     Execution metadata: functional_role (sub-agent specialization), step_model
     (child model override), step_timeout_seconds (per-step child timeout),
-    priority (dispatch ordering hint).
+    priority (dispatch ordering hint), auto (False = hold this step for manual
+    review/dispatch when its dependencies complete; default True).
     """
     flow_id = (flow_id or "").strip()
     task = (task or "").strip()
@@ -170,6 +172,7 @@ async def taskflow_run_task(
         "step_model": (step_model or "").strip() or None,
         "step_timeout_seconds": step_timeout_seconds,
         "priority": priority,
+        "auto": auto,
     }
     candidate = new_step(step_id, task, depends_on=deps, status=StepStatus.READY, **optional_fields)
     if aggregate_deps:

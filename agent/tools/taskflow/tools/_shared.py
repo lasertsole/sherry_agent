@@ -287,6 +287,7 @@ _OPTIONAL_STEP_FIELDS: tuple[str, ...] = (
     "retry_policy",  # existing: failure retry policy
     "skills",  # skill names whose SKILL.md is prepended at dispatch (see _skill_prepend)
     "file_deps",  # project-relative files this step's verification depends on
+    "auto",  # False = hold for main-agent review; dispatch manually after deps complete
     # High-risk keyword approval carried into this step's (re)dispatch. Written
     # only by an explicit approval resume; cleared with the next plan write.
     "approval_context",
@@ -358,6 +359,33 @@ def step_status(step: dict) -> str:
     if step.get("child_session_key"):
         return str(StepStatus.DISPATCHED)
     return str(StepStatus.READY)
+
+
+def is_auto_dispatch_step(step: dict) -> bool:
+    """Whether automatic waves may start this step (``auto`` defaults True)."""
+    return bool(step.get("auto", True))
+
+
+def manual_dispatch_ready_steps(steps: list[dict]) -> list[str]:
+    """Ids of READY steps held for manual dispatch (``auto: false``)."""
+    return [
+        str(step.get("step_id"))
+        for step in steps
+        if isinstance(step, dict)
+        and step_status(step) == StepStatus.READY
+        and not is_auto_dispatch_step(step)
+    ]
+
+
+def manual_dispatch_checkpoint_hint(steps: list[dict]) -> str:
+    """Actionable hint for READY ``auto: false`` steps; empty when none."""
+    ids = manual_dispatch_ready_steps(steps)
+    if not ids:
+        return ""
+    return (
+        f"Manual dispatch checkpoint: step(s) {ids} are READY but require manual dispatch. "
+        "Review upstream results, then call taskflow(action='dispatch', step_ids=[...])."
+    )
 
 
 def deps_satisfied(step: dict, steps: list[dict]) -> bool:

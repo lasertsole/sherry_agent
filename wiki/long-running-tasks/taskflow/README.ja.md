@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（既定 true）で従来の「レビューしてから dispatch」に戻せます。返される plan は dispatch 後の状態と自動 dispatch された id を示します。
+TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（既定 true）で従来の「レビューしてから dispatch」に戻せます。返される plan は dispatch 後の状態と自動 dispatch された id を示します。計画された step は `auto: false`（既定 `true`）を持てます：plan/resume/replan/update_steps は自動 dispatch せず、メインエージェントが上流結果を確認して `taskflow(action="dispatch", step_ids=[...])` を明示的に呼ぶまで `READY` と `Manual dispatch checkpoint` ヒントを残します。
 
 
 
@@ -582,7 +582,7 @@ async def taskflow(action="update_steps",
 
 
 
-フローのステップリストを完全置換します（TaskFlow における `todo` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。依存が満たされた ready ステップは更新後に自動ディスパッチされます（`auto_dispatch=false` を除く；`taskflow(action="dispatch")` は失敗 spawn の再試行や明示的に保留したステップの dispatch にのみ使用）。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
+フローのステップリストを完全置換します（TaskFlow における `todo` 相当）：ステップの追加・削除・並べ替え、`task`/`depends_on` の書き換えが可能です。依存が満たされた ready ステップは更新後に自動ディスパッチされます（`auto_dispatch=false` または step の `auto: false` を除く；`taskflow(action="dispatch")` は失敗 spawn の再試行や保留/チェックポイント step の dispatch に使用）。安全規則により `dispatched` ステップは `child_session_key` に束縛されたままとなり、`done` ステップの書き換えは拒否されます。子がまだ実行中の `dispatched` ステップを削除すると成功しますが、子キーを示す非ブロッキングの `Warning:` を返します。
 
 
 
@@ -733,7 +733,7 @@ DAG フィールドは完全に `state_json` 内に存在（DB 移行不要）�
 
 
 
-resume はアンロックした依存側だけでなく、**ready 集合全体**を起動します（`auto_dispatch=True`、既定）：`newly_ready ∪ all_ready` —— 今回 unlock した下流と、以前から `ready` だが未 dispatch だった兄弟 —— を同じシームと同じ `max_parallel_dispatch` 上限で同時に spawn します。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（既定 true）が広い走査を制御し、false（または `auto_dispatch=False`）で従来の「unlock のみ/新規 unlock のみ」動作に戻せます。spawn した子キーは CAS リトライ書き込み（`update_flow_with_conflict_retry`）で永続化されるため、同時書き込みがそれらを落とすことはできません。各ステップのディスパッチ方法は `taskflow(action="dispatch")` と完全に同じです（タスクバインディング + 判定フィードバック）。失敗は報告されるだけで例外にはなりません：spawn できなかったステップは `ready` のまま残り、resume の応答に `auto_dispatch_failed=<step_id>: <error>` が付いて手動リトライでき、さらに `last_spawn_error` マーカーが付くので board は再試行対象として示し続けます（後で成功すればマーカーは消えます）。既に dispatched のステップは除外されフローロック内で再確認されるため、広い走査でも spawn は正確に 1 回です。
+resume はアンロックした依存側だけでなく、**ready 集合全体**を起動します（`auto_dispatch=True`、既定）：`newly_ready ∪ all_ready` —— 今回 unlock した下流と、以前から `ready` だが未 dispatch だった兄弟 —— を同じシームと同じ `max_parallel_dispatch` 上限で同時に spawn します。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（既定 true）が広い走査を制御し、false（または `auto_dispatch=False`）で従来の「unlock のみ/新規 unlock のみ」動作に戻せます。spawn した子キーは CAS リトライ書き込み（`update_flow_with_conflict_retry`）で永続化されるため、同時書き込みがそれらを落とすことはできません。各ステップのディスパッチ方法は `taskflow(action="dispatch")` と完全に同じです（タスクバインディング + 判定フィードバック）。失敗は報告されるだけで例外にはなりません：spawn できなかったステップは `ready` のまま残り、resume の応答に `auto_dispatch_failed=<step_id>: <error>` が付いて手動リトライでき、さらに `last_spawn_error` マーカーが付くので board は再試行対象として示し続けます（後で成功すればマーカーは消えます）。`auto: false` のステップは波から除外され `READY` のまま明示的な dispatch を待ちます。既に dispatched のステップは除外されフローロック内で再確認されるため、広い走査でも spawn は正確に 1 回です。
 
 
 

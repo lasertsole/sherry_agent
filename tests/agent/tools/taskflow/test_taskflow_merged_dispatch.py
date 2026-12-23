@@ -213,6 +213,7 @@ def test_ambiguous_fields_carry_descriptions():
         "response_schema",
         "structured_result",
         "auto_dispatch",
+        "auto",
         "steps",
         "step_ids",
     ):
@@ -273,6 +274,31 @@ async def test_run_task_forwards_the_new_file_deps_field(monkeypatch: pytest.Mon
 
     assert out == "registered"
     assert seen["file_deps"] == ["alpha.py"]
+
+
+@pytest.mark.asyncio
+async def test_run_task_forwards_the_auto_flag(monkeypatch: pytest.MonkeyPatch):
+    tools = _tools_by_name()
+    module = taskflow_merged._STEP_TOOLS["run_task"]
+    seen: dict[str, Any] = {}
+
+    @functools.wraps(tool_coroutine(module))
+    async def fake(**payload: Any) -> str:
+        seen.update(payload)
+        return "registered"
+
+    monkeypatch.setattr(module, "coroutine", fake)
+
+    out = await _invoke(
+        tools["taskflow"],
+        action="run_task",
+        flow_id="flow-merged",
+        task="review after upstream",
+        auto=False,
+    )
+
+    assert out == "registered"
+    assert seen["auto"] is False
 
 
 @pytest.mark.asyncio

@@ -453,6 +453,36 @@ def test_format_report_keeps_manual_resume_prompt_for_dispatched_steps() -> None
     assert "call taskflow(action='resume')" in out.lower()
 
 
+@pytest.mark.asyncio
+async def test_wait_all_reports_manual_dispatch_checkpoint_for_auto_false_ready_step(
+    isolated_db: Path, monkeypatch: pytest.MonkeyPatch
+):
+    _patch_registry(monkeypatch, {})
+    manual = _step("step-2", StepStatus.READY)
+    manual["auto"] = False
+    await _seed([_step("step-1", StepStatus.DONE, child="c-done"), manual])
+
+    out = await _wait()
+
+    assert "Manual dispatch checkpoint" in out, out
+    assert "step(s) ['step-2'] are READY but require manual dispatch" in out, out
+    assert "ready step(s) ['step-2'] remain (auto-dispatch failed/disabled)" not in out
+
+
+def test_complete_report_marks_auto_false_ready_step() -> None:
+    manual = _step("step-2", StepStatus.READY)
+    manual["auto"] = False
+    flow = {
+        "status": "running",
+        "state": {"steps": [_step("step-1", StepStatus.DONE, child="c-done"), manual]},
+    }
+
+    out = wait_mod._format_complete_report(FLOW, flow)
+
+    assert "Manual dispatch checkpoint" in out, out
+    assert "step(s) ['step-2'] are READY but require manual dispatch" in out, out
+
+
 # ---------------------------------------------------------------------------
 # (h) whole-flow wait: follow auto-dispatched waves and terminal/stuck stops
 # ---------------------------------------------------------------------------

@@ -382,6 +382,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 
 - 排出された各キューエントリはキューの SQLite ストアで `CONSUMED` とマークされるため、キャリアは正確に 1 回だけ注入されます（チェックポイント永続化により HITL 再開リプレイも安全）。消費済み墓標は 500 件を超えると古い順に削除され、`PENDING` 行は触りません。レコードは `flow_id` を持ち、TaskFlow/計画の削除・剪定（およびセッション掃除）時に一致する行を墓標ごと削除します。
 - **完了の合流** (`SUBAGENT_INFRA["completion_coalesce_enabled"]`、既定で有効): 同じ TaskFlow にまだ `DISPATCHED` のステップがある間、`delivery.py` は EventBus/auto-turn をスキップして完了をこのキューに積みます。最後の完了だけが親ターンを起こし、その `before_model` drain が待機中のキャリアを 1 回のモデル呼び出しでまとめて注入します。
+- **手動確認チェックポイント**: 排出された完了レコードの TaskFlow に `auto: false` の READY ステップがある場合、ミドルウェアはキャリア/ゲートの後ろに `Manual dispatch checkpoint` ヒントを追記します（フェイルオープン、参照失敗時は追記しません）。親エージェントは上流結果を確認してこれらのステップを明示的にディスパッチできます。
 - Fail-open：`session_id` の欠落/空、空のキュー、あらゆる例外は握りつぶされます（ログ + no-op）— drain が親ターンを壊すことはなく、キューは再試行のために保持されます。
 - **プログラムゲート（常時有効）**：排出された各バッチはセッションの検証証跡と照合されます（`agent/tools/taskflow/evidence_collector.py`）；合格した証跡がない場合は、キャリアの後ろに必須検証メッセージが追記されます——キャリア自体はそのまま注入されます。参照はフェイルオープン：証跡コレクタが利用できなくてもターンを止めません。
 - 注入されたキャリアは、それが注入されたまさにそのモデル呼び出しの `after_model` 境界で `origin='subagent_completion'` として MesMemory に書き込まれます（`MessagePersistenceMiddleware`）; その境界まではチェックポイントにのみ存在し、messages テーブルからは見えません。

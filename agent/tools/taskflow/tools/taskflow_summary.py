@@ -153,6 +153,8 @@ def _expectation_lines(step: dict) -> list[str]:
         out.append(f"      judge_criteria: {step['judge_criteria']}")
     if step.get("judge_model"):
         out.append(f"      judge_model: {step['judge_model']}")
+    if step.get("auto") is False:
+        out.append("      auto: false (manual dispatch checkpoint)")
     for key, label in (
         ("functional_role", "functional_role"),
         ("step_model", "step_model"),

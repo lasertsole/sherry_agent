@@ -32,7 +32,9 @@ from ..registry import store_sqlite
 from ._shared import (
     clear_pause,
     deps_satisfied,
+    is_auto_dispatch_step,
     is_terminal,
+    manual_dispatch_checkpoint_hint,
     new_step,
     not_found_error,
     refresh_step_chains,
@@ -73,6 +75,9 @@ type, API, or behavior to only the listed examples, and tell the worker to reuse
 * When adding tests, tell the worker to use unique task/agent-specific test and \
 helper names (e.g. `TestAgent_` / `agent_`) so they cannot collide with \
 existing or downstream suites.
+* A step may carry ``"auto": false`` to hold it for manual dispatch after \
+upstream review (default ``true``); use sparingly, since each checkpoint costs \
+an extra main-agent turn.
 * No prose, no markdown fence: the JSON array only.
 """
 
@@ -298,6 +303,7 @@ async def _taskflow_replan_async(
             judge_criteria=entry.get("judge_criteria"),
             expected_evidence_chain=chain or None,
             allowed_paths=allowed_paths or None,
+            auto=(entry.get("auto") if isinstance(entry.get("auto"), bool) else None),
         )
         new_steps.append(step)
 
@@ -358,7 +364,9 @@ async def _taskflow_replan_async(
         ready_ids = [
             str(step.get("step_id"))
             for step in list((updated.get("state") or {}).get("steps") or [])
-            if str(step.get("step_id")) in new_ids and step_status(step) == StepStatus.READY
+            if str(step.get("step_id")) in new_ids
+            and step_status(step) == StepStatus.READY
+            and is_auto_dispatch_step(step)
         ]
         if ready_ids:
             auto_dispatched, auto_dispatch_failed = await _auto_dispatch_ready(
@@ -376,6 +384,9 @@ async def _taskflow_replan_async(
         replan_count + 1,
         REPLAN_MAX,
     )
+    checkpoint_hint = manual_dispatch_checkpoint_hint(
+        list((updated.get("state") or {}).get("steps") or [])
+    )
     return (
         f"TaskFlow replanned: flow_id={flow_id}, revision={updated['expected_revision']}, "
         f"replan={replan_count + 1}/{REPLAN_MAX}, new_steps=[{','.join(replaced)}], "
@@ -387,6 +398,7 @@ async def _taskflow_replan_async(
             if auto_dispatch_failed
             else ""
         )
+        + (f"\n  {checkpoint_hint}" if checkpoint_hint else "")
     )
 
 

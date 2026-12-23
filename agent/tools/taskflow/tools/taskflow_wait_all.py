@@ -41,7 +41,14 @@ from ._retry import (
     spawn_step_replacement,
     wait_before_retry,
 )
-from ._shared import deps_satisfied, not_found_error, step_status, steps_summary
+from ._shared import (
+    deps_satisfied,
+    is_auto_dispatch_step,
+    manual_dispatch_checkpoint_hint,
+    not_found_error,
+    step_status,
+    steps_summary,
+)
 from agent.tools.pub_base import SessionId
 
 
@@ -119,7 +126,11 @@ def _next_actions(steps: list[dict], flow_status: str = "", pause_reason: str = 
     """Actionable next steps for a flow with no dispatched work left."""
     counts = steps_summary(steps)
     ready_ids = [
-        str(step.get("step_id")) for step in steps if step_status(step) == StepStatus.READY
+        str(step.get("step_id"))
+        for step in steps
+        if isinstance(step, dict)
+        and step_status(step) == StepStatus.READY
+        and is_auto_dispatch_step(step)
     ]
     retry_ids = [
         str(step.get("step_id"))
@@ -196,6 +207,9 @@ def _no_targets_report(
     ]
     if actions:
         lines.append("  next: " + "; ".join(actions))
+    checkpoint_hint = manual_dispatch_checkpoint_hint(steps)
+    if checkpoint_hint:
+        lines.append(f"  {checkpoint_hint}")
     return "\n".join(lines)
 
 
@@ -237,6 +251,9 @@ def _format_complete_report(flow_id: str, flow: dict, *, retry_notes: str = "") 
     actions = _next_actions(steps, flow_status, pause_reason)
     if actions:
         lines.append("  next: " + "; ".join(actions))
+    checkpoint_hint = manual_dispatch_checkpoint_hint(steps)
+    if checkpoint_hint:
+        lines.append(f"  {checkpoint_hint}")
     if retry_notes:
         lines.append(retry_notes.strip())
     return "\n".join(lines)
@@ -339,6 +356,9 @@ def _format_report(
             "Delivery auto-resume already advanced the settled step(s); inspect step_status "
             "and continue with the next action."
         )
+    checkpoint_hint = manual_dispatch_checkpoint_hint(steps or [])
+    if checkpoint_hint:
+        lines.append(f"  {checkpoint_hint}")
     return "\n".join(lines)
 
 
@@ -488,6 +508,9 @@ async def taskflow_wait_all(
     With NOTHING dispatched the call returns at once with the per-status counts
     and the actionable next step (dispatch the ready / satisfied-blocked steps,
     resume upstream children, finish a terminal flow) — never a bare no-op.
+    READY steps carrying ``auto: false`` are manual review checkpoints: they are
+    never auto-dispatched, and the report names them so the main agent can
+    inspect their upstream results and dispatch them explicitly.
 
     ``session_id`` is injected by the runtime and used only as the fallback
     requester for a replacement child when the flow has no creator key.

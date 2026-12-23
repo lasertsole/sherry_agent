@@ -496,6 +496,35 @@ async def test_run_task_registers_step_and_dispatch_args(
 
 
 @pytest.mark.asyncio
+async def test_run_task_persists_the_auto_flag(isolated_db: Path, monkeypatch: pytest.MonkeyPatch):
+    async def fake_dispatch(
+        task: str,
+        requester_session_key: str,
+        label: str | None = None,
+        **_kwargs: object,
+    ) -> str:
+        return "agent:main:subagent:child-auto"
+
+    monkeypatch.setattr(taskflow_dispatch_module, "dispatch_child", fake_dispatch)
+    tools = _tool_map()
+    await tool_coroutine(tools["taskflow_create"])(
+        session_id=_SESSION, flow_id="flow-auto-flag", description="auto flag probe"
+    )
+
+    out = await tool_coroutine(tools["taskflow_run_task"])(
+        flow_id="flow-auto-flag",
+        task="review later",
+        auto=False,
+        session_id=_SESSION,
+    )
+
+    assert "child-auto" in out, out
+    flow = await store_sqlite.get_flow("flow-auto-flag", _SESSION)
+    assert flow is not None
+    assert flow["state"]["steps"][0]["auto"] is False
+
+
+@pytest.mark.asyncio
 async def test_run_task_rejects_terminal_flow(isolated_db: Path):
     tools = _tool_map()
     await tool_coroutine(tools["taskflow_create"])(session_id=_SESSION, flow_id="flow-1")

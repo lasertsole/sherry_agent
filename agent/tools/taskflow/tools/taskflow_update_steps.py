@@ -42,7 +42,9 @@ from ._shared import (
     clear_pause,
     conflict_error,
     deps_satisfied,
+    is_auto_dispatch_step,
     is_terminal,
+    manual_dispatch_checkpoint_hint,
     not_found_error,
     refresh_step_chains,
     step_status,
@@ -226,8 +228,9 @@ async def taskflow_update_steps(
     / ``dispatched`` / ``done``). Use it to add, remove, reorder, or rewrite
     steps - new steps must be ``ready`` or ``blocked``. New/ready steps whose
     dependencies are done are auto-dispatched after the update unless
-    ``auto_dispatch=false``; use ``taskflow(action="dispatch")`` only to retry a
-    failed spawn or to dispatch an explicitly held step.
+    ``auto_dispatch=false`` or the step carries ``auto: false`` (a manual
+    review checkpoint); use ``taskflow(action="dispatch")`` to retry a failed
+    spawn or to dispatch an explicitly held step.
 
     Safety rules: a step that was ``dispatched`` keeps its child_session_key and
     cannot be downgraded to ready/blocked (its task may change, but the running
@@ -298,7 +301,9 @@ async def taskflow_update_steps(
         ready_ids = [
             str(step.get("step_id"))
             for step in updated_steps
-            if step_status(step) == StepStatus.READY and deps_satisfied(step, updated_steps)
+            if step_status(step) == StepStatus.READY
+            and is_auto_dispatch_step(step)
+            and deps_satisfied(step, updated_steps)
         ]
         if ready_ids:
             from .taskflow_resume import _auto_dispatch_ready
@@ -317,5 +322,10 @@ async def taskflow_update_steps(
         lines.append(f"  auto_dispatched=[{','.join(auto_dispatched)}]")
     if auto_dispatch_failed:
         lines.append(f"  auto_dispatch_failed={'; '.join(auto_dispatch_failed)}")
+    checkpoint_hint = manual_dispatch_checkpoint_hint(
+        list((updated.get("state") or {}).get("steps") or [])
+    )
+    if checkpoint_hint:
+        lines.append(f"  {checkpoint_hint}")
     lines.extend(_orphan_warnings(removed_dispatched))
     return "\n".join(lines)

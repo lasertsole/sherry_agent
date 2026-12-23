@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为。返回的 plan 显示派发后的状态，并列出被自动派发的 id。
+请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。`TASKFLOW_INFRA["auto_dispatch_initial_ready"]`（默认 true）可恢复旧的「先审查再派发」行为。返回的 plan 显示派发后的状态，并列出被自动派发的 id。规划出的 step 可带 `auto: false`（默认 `true`）：plan/resume/replan/update_steps 永不自动派发它，使其保持 `READY` 并显示 `Manual dispatch checkpoint` 提示，直到主代理审查前序结果后显式调用 `taskflow(action="dispatch", step_ids=[...])`。
 
 
 
@@ -582,7 +582,7 @@ async def taskflow(action="update_steps",
 
 
 
-全量替换流的步骤列表（类似 TaskFlow 的 `todo`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。依赖已满足的 ready 步骤会在更新后自动派发，除非 `auto_dispatch=false`（`taskflow(action="dispatch")` 仅用于重试失败 spawn 或派发被显式保留的步骤）。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
+全量替换流的步骤列表（类似 TaskFlow 的 `todo`）：可新增、删除、重排步骤，或改写其 `task`/`depends_on`。依赖已满足的 ready 步骤会在更新后自动派发，除非 `auto_dispatch=false` 或 step 带 `auto: false`（`taskflow(action="dispatch")` 用于重试失败 spawn 或派发被保留/检查点的步骤）。安全规则保证 `dispatched` 步骤仍绑定其 `child_session_key`，并拒绝改写 `done` 步骤；删除子代理仍在运行的 `dispatched` 步骤会成功，但返回非阻塞的 `Warning:` 并指出子代理 key。
 
 
 
@@ -733,7 +733,7 @@ DAG 字段完全存放在 `state_json` 中（无需数据库迁移）。`StepSta
 
 
 
-resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dispatch=True`，默认值）：`newly_ready ∪ all_ready` —— 本次解锁的下游，加上一直 `ready` 却未派发的兄弟步骤 —— 通过同一接缝、同一 `max_parallel_dispatch` 上限并发 spawn。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）控制扩大扫描；设为 false（或传 `auto_dispatch=False`）可恢复旧的「只解锁/只派发新解锁集」行为。spawn 出的子代理键通过 CAS 重试写入（`update_flow_with_conflict_retry`）持久化，并发写入无法丢掉它们。每个步骤的派发方式与 `taskflow(action="dispatch")` 完全一致（任务绑定 + 判别反馈）。失败只报告、不抛出：spawn 不成的步骤保持 `ready`，resume 的应答里带 `auto_dispatch_failed=<step_id>: <error>` 供手动重试，并且该步骤带 `last_spawn_error` 标记，board 会持续把它列为重试目标（之后成功派发会清除标记）。已派发的步骤会被过滤并在 flow 锁内重新确认，因此扩大扫描也只会 spawn 一次。
+resume 会启动整个 ready 集，而不只是它解锁的依赖者（`auto_dispatch=True`，默认值）：`newly_ready ∪ all_ready` —— 本次解锁的下游，加上一直 `ready` 却未派发的兄弟步骤 —— 通过同一接缝、同一 `max_parallel_dispatch` 上限并发 spawn。`TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`（默认 true）控制扩大扫描；设为 false（或传 `auto_dispatch=False`）可恢复旧的「只解锁/只派发新解锁集」行为。spawn 出的子代理键通过 CAS 重试写入（`update_flow_with_conflict_retry`）持久化，并发写入无法丢掉它们。每个步骤的派发方式与 `taskflow(action="dispatch")` 完全一致（任务绑定 + 判别反馈）。失败只报告、不抛出：spawn 不成的步骤保持 `ready`，resume 的应答里带 `auto_dispatch_failed=<step_id>: <error>` 供手动重试，并且该步骤带 `last_spawn_error` 标记，board 会持续把它列为重试目标（之后成功派发会清除标记）。带 `auto: false` 的步骤会被排除在波次之外并保持 `READY` 等待显式派发。已派发的步骤会被过滤并在 flow 锁内重新确认，因此扩大扫描也只会 spawn 一次。
 
 
 
