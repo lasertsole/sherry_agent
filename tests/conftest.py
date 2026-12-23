@@ -10,6 +10,20 @@ import asyncio
 import faulthandler
 import logging
 import threading
+from pathlib import Path
+
+# Pin the repo-root ``scripts`` namespace package before any skill test inserts
+# ``skills/builtin/core/multimodal_rag/scripts`` (which carries an ``__init__.py``)
+# at ``sys.path[0]``. Without this, a full pytest collection resolves
+# ``from scripts import trace_bug`` to the skill's package and errors out
+# (seen in risk-coverage.yml when that gate moved onto push).
+import scripts  # noqa: E402
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+assert (
+    scripts.__path__
+    and Path(list(scripts.__path__)[0]).resolve() == (_REPO_ROOT / "scripts").resolve()
+), "repo-root scripts namespace package was shadowed at conftest import"
 
 import aiosqlite
 import pytest
