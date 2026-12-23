@@ -1,7 +1,9 @@
 """Python REPL tool with timeout and sandbox support.
 
-Uses subprocess to run code in an isolated Python process. On timeout the
-child process is killed cleanly — no thread/memory leakage.
+Uses subprocess to run code in an isolated Python process. On timeout a
+long-running script is adopted into the shared terminal background registry
+(output preserved; visible through ``terminal_bg`` and the compression
+reminder), while a bare sleep is killed cleanly — no thread/memory leakage.
 
 Sandbox-hardening additions (see wiki/sandbox/README.md):
 
@@ -24,9 +26,11 @@ from __future__ import annotations
 
 from typing import Any, ClassVar
 
+import asyncio
 import ast
 import sys
 import os
+import re
 from pathlib import Path
 import json
 import textwrap
@@ -71,11 +75,45 @@ from agent.tools.pub_base.evidence_recorder import record_verification_evidence
 
 # Bound to the feature registry (single source of truth); name preserved.
 PYTHON_REPL_TIMEOUT = TOOLS_TIMEOUTS["python_repl_timeout_seconds"]
+#: Hard ceiling shared with the terminal tool; no per-call timeout exceeds it.
+_PYTHON_REPL_MAX_TIMEOUT = TOOLS_TIMEOUTS["terminal_max_timeout_seconds"]
 
 #: Temp-file prefix for the child's stdout/stderr (the shared ``.sherry-tmp-``
 #: sweep contract): the JSON envelope and the stderr fallback are files, never
 #: pipes, so a killed grandchild cannot keep a pipe open.
 _REPL_TMP_PREFIX = ".sherry-tmp-repl-"
+
+
+def _clamp_timeout(timeout: int | None) -> int:
+    """Clamp a per-call timeout to ``[PYTHON_REPL_TIMEOUT, _PYTHON_REPL_MAX_TIMEOUT]``.
+
+    ``None``/0/negative falls back to the default; the lower bound prevents a
+    model from asking for a shorter expiry than the tool's own wall clock (the
+    terminal keeps short positive values for caller-side quick probes), and the
+    upper bound keeps a turn bounded.
+    """
+    if timeout is None or timeout <= 0:
+        return PYTHON_REPL_TIMEOUT
+    return max(PYTHON_REPL_TIMEOUT, min(int(timeout), _PYTHON_REPL_MAX_TIMEOUT))
+
+
+def _should_auto_background_python(command: str) -> bool:
+    """Whether a timed-out Python script is adopted into background instead of killed.
+
+    Aligns with terminal's ``_should_auto_background``: a bare sleep is not
+    worth preserving; everything else (data processing, long computation) keeps
+    running and its output stays readable through ``terminal_bg``. Imports are
+    refused before spawn by ``_import_refusal``, so the ``time.sleep`` guard
+    covers direct callers of ``_run_with_timeout`` too.
+    """
+    code = command.strip().lower()
+    if not code:
+        return False
+    if re.match(r"^(import\s+time\s*;?\s*)?time\.sleep\s*\(", code):
+        return False
+    if code.startswith("sleep "):
+        return False
+    return True
 
 
 def _process_group_kwargs() -> dict[str, Any]:
@@ -177,6 +215,70 @@ def _import_refusal(source: str) -> str | None:
     return None
 
 
+def _adopt_python_bg(
+    proc: subprocess.Popen[str],
+    stdout_path: Path,
+    command: str,
+    session_id: str,
+    timeout: int,
+    *,
+    loop: asyncio.AbstractEventLoop | None = None,
+) -> str | None:
+    """Turn a timed-out Python subprocess into a background task (no kill).
+
+    Aligns with terminal's ``_adopt_timed_out_background``: registers into the
+    SAME ``background_registry`` so ``terminal_bg(action='output', ...)`` /
+    ``terminal_bg(action='kill', ...)`` work and ``reminder_catalog`` re-injects
+    the task after compression. ``None`` means adoption could not be registered
+    and the caller must fall back to the kill path.
+    """
+    import time as _time
+    import uuid as _uuid
+
+    from agent.tools.terminal._internal.spawn import _read_partial_stdout
+    from agent.tools.terminal.bg_registry import (
+        BackgroundTask,
+        background_registry,
+        open_background_output,
+    )
+
+    task_id = f"pybg-{_uuid.uuid4().hex[:12]}"
+    retained = open_background_output(session_id, task_id)
+    if retained is None:
+        return None
+
+    task = BackgroundTask(
+        task_id=task_id,
+        session_id=session_id,
+        pid=proc.pid,
+        command=f"python_repl: {command[:200]}",
+        output_path=stdout_path,
+        started_at=_time.monotonic(),
+        pgid=proc.pid,  # _process_group_kwargs() made it the leader
+        retained_path=retained,
+    )
+    task.live = True
+    background_registry.register(task)
+    background_registry.start_popen_watcher(task_id, proc, session_id, loop=loop)
+
+    logger.info(
+        "python_repl: timed-out script adopted as background task {} (pid {})",
+        task_id,
+        proc.pid,
+    )
+    partial = _read_partial_stdout(stdout_path)
+    message = (
+        f"Python REPL timed out after {timeout} seconds and was automatically moved to "
+        f"the background (task: {task_id}). The process is still running and its "
+        f"output keeps being captured. Use terminal_bg(action='output', "
+        f"task_id='{task_id}') to check progress, and terminal_bg(action='kill', "
+        f"task_id='{task_id}') to stop it. You will be notified when it exits."
+    )
+    if partial:
+        message += f"\n\nPartial output before the timeout ({len(partial)} chars):\n\n{partial}"
+    return message
+
+
 def _run_with_timeout(
     command: str,
     timeout: int,
@@ -187,9 +289,11 @@ def _run_with_timeout(
     proc_out: list[subprocess.Popen[str]] | None = None,
     images_out: list[str] | None = None,
     network_policy: NetworkPolicy | None = None,
+    *,
+    loop: asyncio.AbstractEventLoop | None = None,
     **_kwargs: Any,
 ) -> tuple[str, bool]:
-    """Execute Python code in a subprocess with timeout. Kill on timeout.
+    """Execute Python code in a subprocess with timeout (adopt-or-kill).
 
     Spawn-point hardening ():
 
@@ -206,8 +310,9 @@ def _run_with_timeout(
       operator is in scope). ``REQUIRED`` + unavailable backend raises
       ``RuntimeError`` (surfaced as a tool error via ``handle_tool_error``).
 
-    Extra ``**kwargs`` are absorbed for forward compatibility (/9 may
-    add flags) and deliberately ignored.
+    ``loop`` is the caller's owning event loop (passed from ``_arun`` so the
+    adopted background watcher can be scheduled off a worker thread). Extra
+    ``**kwargs`` are absorbed for forward compatibility and deliberately ignored.
 
     Model-authored code is statically screened first (H4): a class-introspection
     escape does not need ``open``/``__import__``, so it is refused before the
@@ -290,17 +395,37 @@ def _run_with_timeout(
             stderr_handle.close()
             proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
+            # Adopt-or-kill: align with terminal's `_adopt_timed_out_background`.
+            # A long-running computation keeps its output readable via
+            # terminal_bg; a bare sleep is killed with a bounded tree reap.
+            from agent.tools.terminal._internal.spawn import _read_partial_stdout
+
+            if proc and _should_auto_background_python(command):
+                adopted = _adopt_python_bg(
+                    proc, stdout_path, command, session_id, timeout, loop=loop
+                )
+                if adopted is not None:
+                    stdout_path = None  # the bg task now owns the tmp output
+                    stderr_path = None  # child still holds its stderr fd
+                    return adopted, ran_sandboxed
+            partial = _read_partial_stdout(stdout_path)
             if proc:
                 kill_process_tree(proc, grace=1.0)
             logger.warning("python_repl timed out after {}s", timeout)
-            return (
+            message = (
                 f"Python REPL execution timed out after {timeout} seconds. "
-                "Please simplify your code or try a different approach.",
-                ran_sandboxed,
+                "Please simplify your code or try a different approach."
             )
+            if partial:
+                message += (
+                    f"\n\nPartial output before the timeout ({len(partial)} chars):\n\n{partial}"
+                )
+            return message, ran_sandboxed
         stdout = stdout_path.read_bytes().decode("utf-8", errors="replace")
         stderr = stderr_path.read_bytes().decode("utf-8", errors="replace")
     finally:
+        # Adopted tasks own their output files (the retained evicted/ path is
+        # moved into place by the watcher once the child exits).
         discard_stdout_tmp(None, stdout_path)
         discard_stdout_tmp(None, stderr_path)
 
@@ -381,6 +506,15 @@ class PythonReplInput(BaseModel):
             "(max 3; requires main-session human approval; never persisted)."
         ),
     )
+    timeout: int | None = Field(
+        default=None,
+        description=(
+            "Optional max execution time in seconds. "
+            f"Defaults to {PYTHON_REPL_TIMEOUT}s, max {_PYTHON_REPL_MAX_TIMEOUT}s. "
+            "Use a longer value for long-running computation or data processing; "
+            "on timeout a non-trivial script is moved to the background instead of killed."
+        ),
+    )
 
 
 class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
@@ -419,7 +553,9 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         session_id: SessionId = "",
         network_access: bool = False,
         extra_writable_roots: list[str] | None = None,
+        timeout: int | None = None,
     ) -> str | list[dict[str, Any]]:
+        effective_timeout = _clamp_timeout(timeout)
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         # Python can write files without the file tools; take the turn's shadow
@@ -452,7 +588,7 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         images: list[str] = []
         result, ran_sandboxed = _run_with_timeout(
             query,
-            PYTHON_REPL_TIMEOUT,
+            effective_timeout,
             sandbox,
             session_cwd,
             roots,
@@ -479,9 +615,9 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
         session_id: SessionId = "",
         network_access: bool = False,
         extra_writable_roots: list[str] | None = None,
+        timeout: int | None = None,
     ) -> str | list[dict[str, Any]]:
-        import asyncio
-
+        effective_timeout = _clamp_timeout(timeout)
         self._deny_sandbox_bypass(sandbox)
         self._deny_unsandboxed_degrade(sandbox)
         # Same fail-open snapshot as the sync path.
@@ -516,13 +652,14 @@ class TimedPythonREPLTool(SandboxGuardMixin, BaseTool):
             result, ran_sandboxed = await asyncio.to_thread(
                 _run_with_timeout,
                 query,
-                PYTHON_REPL_TIMEOUT,
+                effective_timeout,
                 sandbox,
                 session_cwd,
                 roots,
                 proc_out=proc_out,
                 images_out=images,
                 network_policy=effective_network,
+                loop=asyncio.get_running_loop(),
             )
         except asyncio.CancelledError:
             # to_thread cannot cancel the blocking wait, so the child would

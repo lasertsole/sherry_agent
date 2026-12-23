@@ -2,9 +2,10 @@
 
 Covers the sandbox-hardening spec:
 
-- model-facing schema: ``PythonReplInput`` exposes ``query`` ONLY. The internal
-  ``sandbox`` parameter stays on ``_run``/``_arun`` for server-side callers but
-  is deliberately not model-visible (2026-11-09 audit H2).
+- model-facing schema: ``PythonReplInput`` exposes ``query`` plus explicit
+  per-call grants/timeout. The internal ``sandbox`` parameter stays on
+  ``_run``/``_arun`` for server-side callers but is deliberately not
+  model-visible (2026-11-09 audit H2).
 - env scrub: Popen gains ``env=scrub_env()`` (no secret vars survive).
 - cwd clamp: Popen gains ``cwd=str(ROOT_DIR)``.
 - sandbox wrap: sandbox=True + backend present → ``backend.wrap([sys.executable,
@@ -20,6 +21,7 @@ from typing import Any, cast
 
 import asyncio
 import json
+from pathlib import Path
 import sys
 import unittest.mock
 
@@ -141,19 +143,24 @@ class _FakeBackend:
 pytestmark = [pytest.mark.module]
 
 
+#: The model-facing surface (H2: sandbox stays server-owned; ``timeout`` is
+#: the per-call expiry aligned with the terminal tool).
+_MODEL_FACING_REPL_FIELDS = {"query", "network_access", "extra_writable_roots", "timeout"}
+
+
 def test_schema_is_query_only_and_hides_the_sandbox_switch():
     tool = build_python_repl_tool()
     props = tool.tool_call_schema.model_json_schema()["properties"]
     # H2 (2026-11-09 audit): the sandbox is server-owned policy, so the model
-    # sees only the code argument.
-    assert set(props) == {"query", "network_access", "extra_writable_roots"}
+    # sees only the code argument plus its explicit per-call grants/timeout.
+    assert set(props) == _MODEL_FACING_REPL_FIELDS
 
 
 def test_class_level_tool_call_schema_access():
     # Plan acceptance one-liner (sandbox-hardening.md line 694) reads the
     # schema from the CLASS; the descriptor must support that too.
     props = TimedPythonREPLTool.tool_call_schema.model_json_schema()["properties"]
-    assert set(props) == {"query", "network_access", "extra_writable_roots"}
+    assert set(props) == _MODEL_FACING_REPL_FIELDS
 
 
 def test_schema_is_explicit_query_only_input():
@@ -161,7 +168,7 @@ def test_schema_is_explicit_query_only_input():
     from agent.tools.python_repl import PythonReplInput
 
     assert TimedPythonREPLTool.model_fields["args_schema"].default is PythonReplInput
-    assert set(PythonReplInput.model_fields) == {"query", "network_access", "extra_writable_roots"}
+    assert set(PythonReplInput.model_fields) == _MODEL_FACING_REPL_FIELDS
 
 
 # ---------------------------------------------------------------------------
@@ -569,11 +576,13 @@ class TestChildProcessSafety:
         import subprocess as sp
 
         import agent.tools.python_repl as repl_mod
+        from agent.tools.terminal import bg_registry as bg_registry_mod
 
         calls: list[str] = []
 
         class _HangingProc:
             returncode = -9
+            pid = 424242
 
             def __init__(self, *args, **kwargs):
                 pass
@@ -599,6 +608,8 @@ class TestChildProcessSafety:
         monkeypatch.setattr(
             repl_mod, "kill_process_tree", lambda proc, **kw: calls.append("kill_tree")
         )
+        # Refuse adoption so the kill fallback (the bounded reap) is exercised.
+        monkeypatch.setattr(bg_registry_mod, "open_background_output", lambda *a, **kw: None)
 
         result, _ = repl_mod._run_with_timeout("1", timeout=1, sandbox=False)
 
@@ -614,7 +625,7 @@ class TestChildProcessSafety:
 def test_the_tool_passes_the_shared_terminal_wall_clock(monkeypatch: pytest.MonkeyPatch):
     """``_run`` must hand the terminal's default to the child, not a literal.
 
-    The REPL has no per-call timeout knob, so this constant IS the expiry: a
+    With no per-call ``timeout`` argument this constant IS the expiry: a
     regression to a private (shorter) literal is what killed one light-weight
     calculation in the 2026-12-06 Anon demo run.
     """
@@ -875,3 +886,211 @@ def test_python_repl_grants_pass_network_policy_and_extra_roots(monkeypatch, tmp
     assert backend.last["network_policy"] is NetworkPolicy.ALLOW
     assert extra.resolve() in backend.last["writable_roots"]
     assert (project / ".git" / "hooks").resolve() in backend.last["read_only_subpaths"]
+
+
+# ---------------------------------------------------------------------------
+# Per-call timeout clamp + adopt-or-kill (aligned with terminal)
+# ---------------------------------------------------------------------------
+
+
+def test_clamp_timeout_enforces_the_shared_floor_and_ceiling():
+    from config.features import TOOLS_TIMEOUTS
+
+    default = TOOLS_TIMEOUTS["python_repl_timeout_seconds"]
+    ceiling = TOOLS_TIMEOUTS["terminal_max_timeout_seconds"]
+    assert python_repl._clamp_timeout(None) == default
+    assert python_repl._clamp_timeout(0) == default
+    assert python_repl._clamp_timeout(-5) == default
+    assert python_repl._clamp_timeout(1) == default, "a model must not shorten the default"
+    assert python_repl._clamp_timeout(default + 30) == default + 30
+    assert python_repl._clamp_timeout(ceiling + 100) == ceiling
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ("", False),
+        ("   ", False),
+        ("import time; time.sleep(9999)", False),
+        ("time.sleep(9999)", False),
+        ("sleep 9999", False),
+        ("sum(range(10**9))", True),
+        ("print('hi')", True),
+    ],
+)
+def test_should_auto_background_python_excludes_bare_sleep(code, expected):
+    assert python_repl._should_auto_background_python(code) is expected
+
+
+def test_run_and_arun_forward_the_clamped_per_call_timeout(monkeypatch: pytest.MonkeyPatch):
+    import asyncio
+
+    from config.features import TOOLS_TIMEOUTS
+
+    captured: list[int] = []
+
+    def _fake_run_with_timeout(query, timeout, *args, **kwargs):
+        captured.append(timeout)
+        return "(no output)", True
+
+    monkeypatch.setattr(python_repl, "_run_with_timeout", _fake_run_with_timeout)
+    monkeypatch.setattr(python_repl, "ensure_checkpoint", lambda *a, **kw: None)
+    monkeypatch.setattr(python_repl, "record_verification_evidence", lambda *a, **kw: None)
+    import agent.tools.terminal as terminal_mod
+
+    monkeypatch.setattr(terminal_mod, "_record_shell_writes", lambda *a, **kw: None)
+
+    tool = build_python_repl_tool()
+    tool._run("print(1)", timeout=9999)
+    asyncio.run(tool._arun("print(1)", timeout=1))
+
+    ceiling = TOOLS_TIMEOUTS["terminal_max_timeout_seconds"]
+    default = TOOLS_TIMEOUTS["python_repl_timeout_seconds"]
+    assert captured == [ceiling, default]
+
+
+def test_timeout_adopts_to_shared_bg_registry_and_reinjects_on_compaction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """A timed-out non-sleep script is adopted, not killed, and visible to terminal_bg."""
+    import subprocess as sp
+
+    from agent.tools.terminal import bg_registry as bg_mod
+
+    calls: list[str] = []
+
+    class _HangingProc:
+        returncode = None
+        pid = 777777
+
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def wait(self, timeout=None):
+            calls.append("wait")
+            raise sp.TimeoutExpired("cmd", timeout or 0)
+
+        def communicate(self, timeout=None):
+            calls.append("communicate")
+            raise AssertionError("the timeout path must not drain a pipe")
+
+        def kill(self):
+            calls.append("kill")
+
+        def terminate(self):
+            calls.append("terminate")
+
+        def poll(self):
+            return None
+
+    stdout_file = tmp_path / "adopted-stdout.log"
+    stdout_file.write_text("partial output before timeout", encoding="utf-8")
+    stderr_file = tmp_path / "adopted-stderr.log"
+    retained = tmp_path / "evicted" / "terminal-bg-pybg.log"
+    tmp_files = iter([stdout_file, stderr_file])
+
+    def _open_tmp(*a, **kw):
+        path = next(tmp_files)
+        return path, open(path, "ab")
+
+    monkeypatch.setattr(bg_mod, "open_background_output", lambda *a, **kw: retained)
+    monkeypatch.setattr(
+        bg_mod.background_registry, "start_popen_watcher", lambda *a, **kw: calls.append("watcher")
+    )
+    monkeypatch.setattr(python_repl.subprocess, "Popen", lambda *a, **kw: _HangingProc())
+    monkeypatch.setattr(
+        python_repl, "kill_process_tree", lambda proc, **kw: calls.append("kill_tree")
+    )
+    monkeypatch.setattr(python_repl, "open_stdout_tmp", _open_tmp)
+
+    result, _ = python_repl._run_with_timeout(
+        "sum(range(10**12))", timeout=120, sandbox=False, session_id="s-repl-adopt"
+    )
+
+    assert "automatically moved to the background" in result
+    assert "action='output'" in result
+    assert "pybg-" in result
+    assert "kill_tree" not in calls and "communicate" not in calls
+    assert "watcher" in calls
+    assert stdout_file.exists(), "the adopted task owns the output file"
+    assert "partial output before timeout" in result
+
+    tasks = bg_mod.background_registry.list_session("s-repl-adopt")
+    assert len(tasks) == 1
+    task = tasks[0]
+    try:
+        assert task.task_id.startswith("pybg-")
+        assert task.command.startswith("python_repl: ")
+        assert task.pid == 777777
+        assert task.status == "running" and task.live is True
+        assert task.output_path == stdout_file
+        assert task.retained_path == retained
+
+        # Compression reminder reads the same registry (no extra wiring needed).
+        from agent.middlewares.reminder_catalog.sources import _background_tasks_builder
+
+        reminder = _background_tasks_builder("s-repl-adopt", {})
+        assert reminder is not None and task.task_id in reminder
+    finally:
+        bg_mod.background_registry._tasks.pop(task.task_id, None)
+
+
+def test_popen_watcher_settles_retains_and_notifies(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    """``start_popen_watcher`` bridges sync Popen into the terminal watcher path."""
+    import asyncio
+    import time as _time
+
+    from agent.tools.terminal import bg_registry as bg_mod
+
+    src = tmp_path / "live-output.log"
+    src.write_text("final output", encoding="utf-8")
+    dest = tmp_path / "evicted" / "retained.log"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+
+    async def _noop_notify(_task):
+        return None
+
+    async def _noop_auto_turn(_task):
+        return None
+
+    monkeypatch.setattr(bg_mod.background_registry, "_push_exit_notification", _noop_notify)
+    monkeypatch.setattr(bg_mod.background_registry, "_trigger_auto_turn", _noop_auto_turn)
+    monkeypatch.setattr(bg_mod, "TERMINAL_BG", {**bg_mod.TERMINAL_BG, "notify_on_exit": False})
+
+    class _ExitingPopen:
+        def wait(self):
+            return 0
+
+    async def _exercise():
+        task_id = "pybg-watcher-test"
+        task = bg_mod.BackgroundTask(
+            task_id=task_id,
+            session_id="s-repl-watch",
+            pid=12345,
+            command="python_repl: sum(range(10))",
+            output_path=src,
+            started_at=_time.monotonic(),
+            pgid=12345,
+            retained_path=dest,
+        )
+        task.live = True
+        bg_mod.background_registry.register(task)
+        try:
+            bg_mod.background_registry.start_popen_watcher(
+                task_id, _ExitingPopen(), "s-repl-watch", loop=asyncio.get_running_loop()
+            )
+            for _ in range(50):
+                if task.status != "running":
+                    break
+                await asyncio.sleep(0.02)
+            assert task.status == "completed"
+            assert task.exit_code == 0
+            assert task.live is False
+            assert dest.exists() and dest.read_text(encoding="utf-8") == "final output"
+            assert not src.exists()
+        finally:
+            bg_mod.background_registry._tasks.pop(task_id, None)
+
+    asyncio.run(_exercise())

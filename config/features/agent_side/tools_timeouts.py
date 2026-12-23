@@ -123,10 +123,11 @@ TOOLS_TIMEOUTS: ToolsTimeoutsConfig = {
     "terminal_max_timeout_seconds": _int_env(os.environ, "TERMINAL_MAX_TIMEOUT_SECONDS", 600),
     "fd_write_threshold_bytes": 100_000,
     "user_terminal_timeout_seconds": 120,
-    # python_repl has no auto-background path (a killed child loses its state)
-    # and no per-call knob, so its wall clock follows the terminal's default:
-    # one expiry duration for both tools. PYTHON_REPL_TIMEOUT_SECONDS still pins
-    # a deployment with long-running batch scripts to its own bound.
+    # python_repl defaults to the terminal's wall clock, but now accepts a
+    # per-call ``timeout`` clamped to [this default, terminal_max_timeout_seconds]
+    # and adopts a timed-out non-sleep script into the shared terminal
+    # background registry instead of killing it. PYTHON_REPL_TIMEOUT_SECONDS
+    # still pins a deployment with long-running batch scripts to its own bound.
     "python_repl_timeout_seconds": _int_env(
         os.environ, "PYTHON_REPL_TIMEOUT_SECONDS", _TERMINAL_DEFAULT_TIMEOUT
     ),

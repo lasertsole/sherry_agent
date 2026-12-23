@@ -125,6 +125,16 @@ PYTHON_REPL_SCHEMA = {
             "title": "Extra Writable Roots",
             "type": "array",
         },
+        "timeout": {
+            "anyOf": [{"type": "integer"}, {"type": "null"}],
+            "default": None,
+            "description": (
+                "Optional max execution time in seconds. Defaults to 120s, max 600s. "
+                "Use a longer value for long-running computation or data processing; "
+                "on timeout a non-trivial script is moved to the background instead of killed."
+            ),
+            "title": "Timeout",
+        },
     },
     "required": ["query"],
     "title": "python_repl",

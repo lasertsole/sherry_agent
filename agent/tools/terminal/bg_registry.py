@@ -104,6 +104,21 @@ def _build_task_notification(task: BackgroundTask) -> str:
     return "\n".join(lines)
 
 
+class _SyncPopenWait:
+    """Adapter exposing ``async wait()`` over a sync ``subprocess.Popen``.
+
+    ``bg_registry._watch`` only calls ``await proc.wait()``, so this tiny
+    adapter lets a ``python_repl`` Popen child share the terminal watcher's
+    full exit sequence via ``asyncio.to_thread``.
+    """
+
+    def __init__(self, proc: Any) -> None:
+        self._proc = proc
+
+    async def wait(self) -> int:
+        return int(await asyncio.to_thread(self._proc.wait))
+
+
 class BackgroundTaskRegistry:
     """The registry + the watcher ledger (one instance, ``background_registry``)."""
 
@@ -271,7 +286,57 @@ class BackgroundTaskRegistry:
         self._watchers.add(task)
         task.add_done_callback(self._watchers.discard)
 
-    async def _watch(self, task_id: str, proc: asyncio.subprocess.Process, session_id: str) -> None:
+    def start_popen_watcher(
+        self,
+        task_id: str,
+        proc: Any,
+        session_id: str,
+        *,
+        loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
+        """Watch a sync ``subprocess.Popen`` via the SAME ``_watch`` path.
+
+        ``python_repl`` adopts timed-out scripts into this registry too, but it
+        spawns with ``subprocess.Popen`` (sync ``wait()``) while terminal uses
+        ``asyncio.subprocess.Process``. ``to_thread(proc.wait)`` bridges the
+        blocking wait off the event loop, and the adapter lets ``_watch`` run
+        its full exit sequence unchanged: retain adopted output, settle status,
+        push the WS frame and trigger the auto-turn.
+
+        Safe to call from a worker thread (``asyncio.to_thread`` in
+        ``python_repl._arun``): when ``loop`` is given, the watcher task is
+        scheduled on that owning loop via ``call_soon_threadsafe``. With no
+        running loop at all (sync caller), a daemon thread runs ``_watch`` on
+        its own loop so the task still settles and notifies.
+        """
+        watcher = _SyncPopenWait(proc)
+        target_loop = loop
+        if target_loop is None:
+            try:
+                target_loop = asyncio.get_running_loop()
+            except RuntimeError:
+                target_loop = None
+        if target_loop is not None and not target_loop.is_closed():
+            target_loop.call_soon_threadsafe(self._schedule_watcher, task_id, watcher, session_id)
+            return
+        import threading
+
+        def _watch_in_thread() -> None:
+            asyncio.run(self._watch(task_id, watcher, session_id))
+
+        threading.Thread(target=_watch_in_thread, daemon=True).start()
+
+    def _schedule_watcher(
+        self, task_id: str, proc: asyncio.subprocess.Process | _SyncPopenWait, session_id: str
+    ) -> None:
+        """Create and retain a watcher task on the owning event loop."""
+        task = asyncio.create_task(self._watch(task_id, proc, session_id))
+        self._watchers.add(task)
+        task.add_done_callback(self._watchers.discard)
+
+    async def _watch(
+        self, task_id: str, proc: asyncio.subprocess.Process | _SyncPopenWait, session_id: str
+    ) -> None:
         """Await the child's exit and announce it. Fail-open at every step."""
         try:
             exit_code = await proc.wait()
