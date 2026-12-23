@@ -311,6 +311,15 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # noqa: BLE001 - fail-open: the data is already gone
         logger.warning(f"Failed to remove the side-chat link for {session_id}: {e}")
 
+    # (9) Private plan notes produced by this session's subagents.
+    try:
+        from agent.tools.plan_notes.path import remove_plan_notes_dir
+
+        if remove_plan_notes_dir(session_id):
+            logger.debug(f"Deleted plan notes dir for session_id={session_id}")
+    except Exception as e:  # noqa: BLE001 - cleanup must never break the purge
+        logger.warning(f"Failed to delete plan notes for session_id={session_id}: {e}")
+
 
 async def purge_subagent_subtree_for_session(
     main_session_id: str, *, reason: str = "session_purge"

@@ -376,6 +376,20 @@ async def fork_agent(
                 logger.warning("fork sandbox: worktree creation failed; running unsandboxed")
             else:
                 run_session_id = f"{session_id}::fork-verify"
+                # Copy the parent's private notes into the fork session so the
+                # verification run sees the findings its parent accumulated.
+                try:
+                    import shutil as _shutil
+
+                    from agent.tools.plan_notes.path import plan_notes_dir
+
+                    parent_notes = plan_notes_dir(session_id)
+                    fork_notes = plan_notes_dir(run_session_id)
+                    if parent_notes.is_dir() and not fork_notes.exists():
+                        _shutil.copytree(parent_notes, fork_notes)
+                        logger.debug("Forked notes dir: {} → {}", parent_notes, fork_notes)
+                except Exception:  # noqa: BLE001 - fail-open: fork without notes
+                    logger.debug("fork sandbox: notes copy skipped", exc_info=True)
                 # All workspace-rooted tools now see the worktree.
                 write_project_dir(run_session_id, worktree_dir)
                 from runtime.session.worktree import register_worktree_session
@@ -423,6 +437,10 @@ async def fork_agent(
                 from runtime.session.worktree import clear_worktree_session
 
                 clear_worktree_session(run_session_id)
+                if run_session_id != session_id:
+                    from agent.tools.plan_notes.path import remove_plan_notes_dir
+
+                    remove_plan_notes_dir(run_session_id)
             except Exception:  # noqa: BLE001 - cleanup is best-effort
                 logger.debug("fork sandbox: state cleanup skipped for {}", run_session_id)
     return ForkResult(

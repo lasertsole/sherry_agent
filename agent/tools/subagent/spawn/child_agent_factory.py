@@ -351,6 +351,12 @@ def _assemble_child_tools(
         *final_tools,
         build_ptc_tool(available_tools=filtered_tools, session_id=session_id),
     ]
+    # Private notes are available to EVERY subagent (both EXECUTOR and EXPLORE);
+    # they survive compression via the notes thread-hint injection and persist
+    # in APP_HOME/plan_notes/<child_session_key>/.
+    from agent.tools.plan_notes import build_notes_tools
+
+    final_tools = [*final_tools, *build_notes_tools(session_id=session_id)]
     # A child of a FULL-ACCESS session inherits the operator's choice: without
     # this, every child command refused on hosts with no OS sandbox backend
     # while the main agent could run the same command (measured 2026-12-06:

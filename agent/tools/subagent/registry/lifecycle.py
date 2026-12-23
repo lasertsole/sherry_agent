@@ -351,6 +351,12 @@ async def _finalize_cleanup(run: SubagentRunRecord, reason: str) -> None:
                         exc_info=True,
                     )
             await delete_subagent_session_for_cleanup(session_key)
+            try:
+                from agent.tools.plan_notes.path import remove_plan_notes_dir
+
+                remove_plan_notes_dir(session_key)
+            except Exception:  # noqa: BLE001 - notes cleanup is best-effort
+                logger.debug("plan notes cleanup skipped for {}", session_key, exc_info=True)
 
     from ..registry import update_run
 

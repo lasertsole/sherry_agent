@@ -1456,6 +1456,12 @@ async def _rollback_spawn(
         safe_remove_attachments_dir(attachments_dir, attachments_root_dir)
 
     await delete_subagent_session_for_cleanup(child_session_key)
+    try:
+        from agent.tools.plan_notes.path import remove_plan_notes_dir
+
+        remove_plan_notes_dir(child_session_key)
+    except Exception as e:  # noqa: BLE001 - notes cleanup is best-effort
+        logger.debug("plan notes cleanup failed for {}: {}", child_session_key, e)
 
     if run_id:
         from ..registry import remove_run as _remove_run

@@ -216,6 +216,104 @@ def _inject_subagent_task_anchor(
     return [*final_messages[:insert_at], anchor, *final_messages[insert_at:]]
 
 
+#: Post-compaction notes hint budget (bytes), matching Codex's thread_hint.
+_MAX_THREAD_HINT_BYTES = 4000
+_NOTES_HINT_PREFIX = "[Notes thread hint — private model-only state, use silently]\n"
+_NOTES_HINT_META_KEY = "notes_thread_hint"
+
+
+def _truncate_utf8(text: str, limit: int) -> str:
+    """Decode at most ``limit`` UTF-8 bytes without splitting a code point."""
+    if limit <= 0:
+        return ""
+    data = text.encode("utf-8")
+    if len(data) <= limit:
+        return text
+    return data[:limit].decode("utf-8", errors="ignore")
+
+
+def _is_notes_hint_message(message: BaseMessage) -> bool:
+    metadata = getattr(message, "metadata", None) or {}
+    if isinstance(metadata, dict) and metadata.get(_NOTES_HINT_META_KEY):
+        return True
+    return str(getattr(message, "content", "")).startswith(_NOTES_HINT_PREFIX)
+
+
+def _restore_notes_thread_hint(
+    final_messages: list[BaseMessage],
+    session_id: str,
+) -> list[BaseMessage]:
+    """Inject a notes-derived thread hint after compression (Codex parity).
+
+    Reads the most recently modified notes files, concatenates up to 4 KB,
+    and inserts one internal HumanMessage after the summary pair. An existing
+    hint is replaced rather than duplicated. Fail-open.
+    """
+    try:
+        from agent.tools.plan_notes.path import note_files, plan_notes_dir
+
+        notes_dir = plan_notes_dir(session_id)
+        files = note_files(session_id)
+        if not files:
+            return final_messages
+        files.sort(
+            key=lambda f: (f.stat().st_mtime, f.relative_to(notes_dir).as_posix()),
+            reverse=True,
+        )
+        parts: list[str] = []
+        used = 0
+        for path in files:
+            try:
+                content = path.read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
+            if not content:
+                continue
+            rel = path.relative_to(notes_dir).as_posix()
+            header = f"### {rel}\n"
+            separator = "\n\n" if parts else ""
+            overhead = len((separator + header).encode("utf-8"))
+            remaining = _MAX_THREAD_HINT_BYTES - used - overhead
+            if remaining <= 0:
+                break
+            encoded = content.encode("utf-8")
+            truncated = len(encoded) > remaining
+            if truncated:
+                content = _truncate_utf8(content, remaining)
+            if not content:
+                break
+            parts.append(header + content)
+            used += overhead + len(content.encode("utf-8"))
+            if truncated:
+                break
+        if not parts:
+            return final_messages
+        hint = "\n\n".join(parts)
+        cleaned = [message for message in final_messages if not _is_notes_hint_message(message)]
+        insert_at = 0
+        for index, message in enumerate(cleaned):
+            if getattr(message, "additional_kwargs", {}).get("lc_source") == _SUMMARY_LC_SOURCE:
+                insert_at = index + 1
+        hint_msg = HumanMessage(
+            content=f"{_NOTES_HINT_PREFIX}{hint}",
+            metadata={
+                "origin": "internal",
+                "internal": True,
+                _NOTES_HINT_META_KEY: True,
+            },
+        )
+        logger.debug(
+            "notes thread hint: {} file(s), {} bytes, session={}",
+            len(parts),
+            used,
+            session_id,
+        )
+        return [*cleaned[:insert_at], hint_msg, *cleaned[insert_at:]]
+    except Exception:  # noqa: BLE001 - a hint read must never break compression
+        logger.debug("notes thread hint injection failed (fail-open) for {}", session_id)
+        return final_messages
+
+
 def _restore_recent_files(
     final_messages: list[BaseMessage],
     original_messages: Sequence[BaseMessage],
@@ -591,6 +689,7 @@ class CompressionMixin:
 
         final_messages = _restore_recent_files(final_messages, original_messages, session_id)
         final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
+        final_messages = _restore_notes_thread_hint(final_messages, session_id)
 
         self._record_compression(session_id, original_messages, final_messages, strategy_used)
         self._compaction_just_happened = True
@@ -693,6 +792,9 @@ class CompressionMixin:
             _restore_recent_files, final_messages, original_messages, session_id
         )
         final_messages = _inject_subagent_task_anchor(final_messages, original_messages)
+        final_messages = await asyncio.to_thread(
+            _restore_notes_thread_hint, final_messages, session_id
+        )
 
         await asyncio.to_thread(
             self._record_compression, session_id, original_messages, final_messages, strategy_used

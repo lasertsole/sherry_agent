@@ -1387,6 +1387,12 @@ async def cleanup_flow_chain_sessions(state: dict) -> int:
                 continue
             await prune_session_checkpoints(key)
             await delete_subagent_session_for_cleanup(key)
+            try:
+                from agent.tools.plan_notes.path import remove_plan_notes_dir
+
+                remove_plan_notes_dir(key)
+            except Exception:  # noqa: BLE001 - notes cleanup is best-effort
+                logger.debug("plan notes cleanup skipped for {}", key, exc_info=True)
             cleaned += 1
         except Exception:
             logger.debug("chain session cleanup skipped for {}", key, exc_info=True)

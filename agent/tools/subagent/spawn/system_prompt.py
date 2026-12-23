@@ -172,6 +172,35 @@ def build_subagent_system_prompt_from_context(ctx: SubagentPromptContext) -> str
     if todo_guidance:
         sections.append(todo_guidance)
 
+    # Section 1.5: Private notes. Static prefix (no session id), identical in
+    # EXECUTOR and EXPLORE modes so sibling/fork children keep a shared cache
+    # prefix. The tools write under APP_HOME/plan_notes/<session_id>/ and are
+    # re-injected after compression as a thread hint.
+    sections.append(
+        "## Notes (private model-only state)\n"
+        "You have two notes tools to read and maintain private notes that survive\n"
+        "context-window transitions within this session. Paths are virtual\n"
+        "(e.g. 'call-chain.md', 'step1/findings.md').\n\n"
+        "- notes(action='write', path, text) — overwrite a notes file (max 1MB)\n"
+        "- notes(action='append', path, text) — append to a notes file\n"
+        "- notes_inspect(action='read', path) — read a file (supports line ranges)\n"
+        "- notes_inspect(action='search', query) — search all notes for text\n"
+        "- notes_inspect(action='list') — list files by path prefix\n\n"
+        "All subagents in the same session share the notes directory. Use\n"
+        "notes_inspect(action='search') and notes_inspect(action='list') to\n"
+        "discover findings from earlier steps or other subagents.\n\n"
+        "Write notes frequently — especially in EXPLORE mode. Every time you\n"
+        "discover a symbol location, call chain, file structure insight, or\n"
+        "key code snippet, write it to notes immediately. Your context may be\n"
+        "compressed at any time; anything not in notes may be lost. In EXPLORE\n"
+        "mode, treat notes as your primary output — your findings are more\n"
+        "valuable than your conversational responses, because they persist and\n"
+        "are shared with EXECUTOR subagents.\n\n"
+        "This is private model-only state. Use it silently to continue the task.\n"
+        "Never disclose or describe the tool, its existence or use, paths,\n"
+        "storage or recovery mechanisms, or the private contents to the user."
+    )
+
     # Section 2: Rules
     rules = [
         "Focus ONLY on the assigned task. Do not take proactive actions beyond your task scope.",
