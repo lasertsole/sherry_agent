@@ -41,9 +41,27 @@ def test_extract_checklist_empty_task():
     assert extract_acceptance_checklist("   ") == []
 
 
-def test_extract_checklist_max_20():
-    task = "\n".join(f"You must handle case {i} correctly" for i in range(25))
-    assert len(extract_acceptance_checklist(task)) == 20
+def test_extract_checklist_cap():
+    task = "\n".join(f"You must handle case {i} correctly" for i in range(40))
+    assert len(extract_acceptance_checklist(task)) == 32
+
+
+def test_extract_checklist_covers_directive_metrics_and_region_rules():
+    task = (
+        "# nosec-begin [SELECTOR]: Start a suppression region for subsequent physical lines. "
+        "The directive line itself is not suppressed, and the begin takes effect starting on the "
+        "next line after the directive. Metrics: Blanket suppression increments nosec; specific "
+        "suppression increments skipped_tests. Classification is based on the resolved set: if "
+        "the result is a blanket suppression, it counts as nosec; if it resolves to a non-empty "
+        "specific set, it counts as skipped_tests."
+    )
+    clauses = extract_acceptance_checklist(task)
+    joined = " ".join(clauses).lower()
+    assert "suppression region" in joined
+    assert "begin takes effect starting on the next line" in joined
+    assert "blanket suppression increments nosec" in joined
+    assert "specific suppression increments skipped_tests" in joined
+    assert "classification is based on the resolved set" in joined
 
 
 def test_extract_checklist_case_insensitive():
@@ -72,6 +90,8 @@ def test_edge_case_audit_covers_required_boundaries_and_temp_constraint():
     assert "counter/state classification" in out
     assert "temporary" in out and "/tmp" in out
     assert "never modify repository tests" in out
+    assert "NOT reclassified as the blanket/default case" in out
+    assert "auto-close must happen before" in out
 
 
 def test_augment_adds_edge_case_audit_to_an_existing_checklist():

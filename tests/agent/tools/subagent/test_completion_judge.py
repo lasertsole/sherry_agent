@@ -309,6 +309,7 @@ async def test_judge_prompt_requires_boundary_evidence_before_done(
     system_prompt = str(recorder[0].calls[0][0]["content"])
     assert "Boundary evidence missing" in system_prompt
     assert "restricted/partial enabled configuration" in system_prompt
+    assert "explicit selector/set" in system_prompt
     assert "ordering or scope-end interaction" in system_prompt
     assert "specific-vs-blanket" in system_prompt
     assert "default/empty/fallback input" in system_prompt

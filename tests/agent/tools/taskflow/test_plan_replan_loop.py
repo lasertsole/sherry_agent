@@ -145,6 +145,9 @@ async def test_plan_carries_the_original_user_task_to_planner_and_flow(
         llm.prompts[-1][0]["content"]
     )
     assert '"auto": false' in str(llm.prompts[-1][0]["content"])
+    system_prompt = str(llm.prompts[-1][0]["content"])
+    assert "explicit selector specific" in system_prompt
+    assert "auto-close checks for earlier" in system_prompt
     flow = await store_sqlite.get_flow("flow-source", _SESSION)
     assert flow is not None
     assert flow["state"]["source_task"] == source

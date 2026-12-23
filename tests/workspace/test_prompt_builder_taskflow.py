@@ -239,6 +239,22 @@ class TestTaskflowBlockInjection:
         assert "ready_to_dispatch" not in prompt
         assert "taskflow(action='dispatch'" not in prompt
 
+    def test_taskflow_block_asks_finish_when_all_steps_terminal(self, prompt_env):
+        prompt_env["flow_store"].flows = [
+            _flow(
+                "done-steps",
+                steps=[
+                    _step("s1", "implement", status="done"),
+                    _step("s2", "verify", status="done"),
+                ],
+            )
+        ]
+
+        prompt = _reminder("sess-main", "taskflow_status")
+
+        assert "all steps terminal — close the flow with taskflow(action='finish'" in prompt
+        assert "flow_id='done-steps'" in prompt
+
     def test_taskflow_block_marks_failed_spawns_for_manual_retry(self, prompt_env):
         step = _step("s1", "implement the parser", status="ready")
         step["last_spawn_error"] = "RuntimeError: lane refused the spawn"

@@ -198,6 +198,9 @@ class TestHandoffClaimExtraction:
 
         assert extract_file_claims(steps) == ["action_pinning_versions.go"]
 
+    def test_dotted_symbol_is_not_a_file_claim(self):
+        assert extract_file_claims(["implemented Metrics.note_suppression"]) == []
+
     def test_file_verification_and_source_claims(self):
         steps = [
             "modified src/app.py",
@@ -518,6 +521,19 @@ class TestVerifyStepEvidence:
         assert any("risky call" in item["impact"] for item in checks["4_unexpected_impact"])
         # Risky/unexpected impacts are warnings, never hard failures.
         assert all("risky" not in failure and "unexpected" not in failure for failure in hard)
+
+    @pytest.mark.asyncio
+    async def test_temp_path_claims_are_unverifiable_not_contradictions(self, monkeypatch):
+        handoff = {"success_steps": ["created /tmp/verify_scan.py"]}
+
+        result = await self._verify(monkeypatch, handoff=handoff, dirty=set(), calls=[])
+
+        assert result["hard_failures"] == []
+        check = result["checks"]["1_evidence_match"]
+        assert any(
+            item["claim"] == "file /tmp/verify_scan.py" and item["status"] == "unverifiable"
+            for item in check
+        )
 
     @pytest.mark.asyncio
     async def test_no_boundary_declares_skips_check_three(self, monkeypatch):

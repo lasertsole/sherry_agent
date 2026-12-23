@@ -34,11 +34,20 @@ _NORMATIVE_PATTERNS = (
     re.compile(r"\breturn\b", re.IGNORECASE),
     re.compile(r"\berror\b", re.IGNORECASE),
     re.compile(r"\bencoding\b", re.IGNORECASE),
+    # Classification / suppression / directive semantics are normative even
+    # when the sentence does not literally say "must" or "only".
+    re.compile(
+        r"\b(?:increment|increments|count|counts|classif\w*|suppress\w*|"
+        r"dominat\w*|blanket|specific|selector\w*|directive\w*|fallback|"
+        r"union\w*|intersection\w*|negation|parenthes\w*|skip\w*|"
+        r"combine\w*|case-insensitive)\b",
+        re.IGNORECASE,
+    ),
 )
 
 #: Sentence boundaries: periods, newlines, semicolons and full-width stops.
 _SENTENCE_SPLIT = re.compile(r"[.\n;。；]")
-_MAX_CLAUSES = 20
+_MAX_CLAUSES = 32
 
 
 def extract_acceptance_checklist(task_text: str) -> list[str]:
@@ -113,8 +122,17 @@ EDGE_CASE_AUDIT_BLOCK = (
     "- For each checklist clause, test at least one boundary case: restricted/partial\n"
     "  configuration, default/empty input, precedence or line-order interaction, and\n"
     "  counter/state classification.\n"
-    "- If a spec sentence is ambiguous, test both interpretations with a temporary\n"
-    "  script under /tmp (never modify repository tests) and state which interpretation you chose.\n"
+    "- When a rule classifies or classifies by a resolved value, test a restricted/partial\n"
+    "  configuration where an explicit selector/input equals the whole enabled/configured\n"
+    "  set; assert it stays specific and is NOT reclassified as the blanket/default case.\n"
+    "- For paired begin/end or open/close scopes with indentation auto-close, test an\n"
+    "  opening directive inside an indented multi-line construct whose next physical line\n"
+    "  is a less-indented closing/grouping line: earlier-scope auto-close must happen before\n"
+    "  the new scope activates so that line receives the new scope (plus statement-wide\n"
+    "  propagation when specified).\n"
+    "- If a spec sentence is ambiguous, test both literal interpretations with a temporary\n"
+    "  script under /tmp (never modify repository tests) and state which interpretation you chose;\n"
+    "  do not add promotion/reclassification rules the task does not state.\n"
     "- Check the final diff against every checklist clause (not only the repository test\n"
     "  suite); if this is a verification step, re-read the full Original User Requirements\n"
     "  instead of relying on prior step summaries.\n"

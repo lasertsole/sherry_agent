@@ -43,7 +43,7 @@ _ALL_VERIFY_KEYWORDS = tuple(
 )
 _FILE_PATTERNS = (
     re.compile(
-        r"\b(?:modified|created|deleted|updated|edited|changed|fixed|wrote|written|added|removed|patched|renamed|implemented|generated|hooked into)\s+(?:file\s+)?([\w./\\-]+\.\w+)",
+        r"\b(?:modified|created|deleted|updated|edited|changed|fixed|wrote|written|added|removed|patched|renamed|implemented|generated|hooked into)\s+(?:file\s+)?([\w./\\-]+\.[A-Za-z0-9]{1,8})(?![\w])",
         re.IGNORECASE,
     ),
 )
@@ -200,6 +200,14 @@ def extract_file_claims(success_steps: list[str]) -> list[str]:
     for step in success_steps:
         for pattern in _FILE_PATTERNS:
             claims.extend(match.strip() for match in pattern.findall(step))
+    # A dotted Python symbol such as ``Metrics.note_suppression`` is not a
+    # file path: require a short alphanumeric extension (or a directory
+    # separator, already accepted by the pattern).
+    claims = [
+        claim
+        for claim in claims
+        if "/" in claim or "\\" in claim or re.fullmatch(r"[^\\/]+\.[A-Za-z0-9]{1,8}", claim)
+    ]
     return list(dict.fromkeys(claims))
 
 
@@ -487,6 +495,15 @@ def _verify_success_path_claims(
     results: list[dict[str, str]] = []
     for claim in success_steps:
         for path in extract_file_claims([claim]):
+            if str(path).startswith(_EXCLUDE_PREFIXES):
+                results.append(
+                    {
+                        "claim": f"file {path}",
+                        "status": "unverifiable",
+                        "note": "temporary/device path is outside tracked workspace dirty paths",
+                    }
+                )
+                continue
             found = _path_matches(path, actual_dirty)
             results.append({"claim": f"file {path}", "status": "ok" if found else "contradiction"})
         for verification in extract_verification_claims([claim]):

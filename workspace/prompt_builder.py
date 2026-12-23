@@ -483,11 +483,25 @@ def _build_taskflow_block(session_id: str) -> str:
 
             ready = _taskflow_ready_steps(steps, provider.step_status)
             blocked = _taskflow_blocked_steps(steps, provider.step_status)
+            terminal_steps = {
+                "done",
+                "failed",
+                "skipped",
+                "cancelled",
+            }
+            all_terminal = bool(steps) and all(
+                provider.step_status(step) in terminal_steps for step in steps
+            )
             hints: list[str] = []
             if pause_reason:
                 hints.append(
                     f"paused: {pause_reason} — decide taskflow(action='replan') "
                     "or taskflow(action='cancel')"
+                )
+            if all_terminal:
+                hints.append(
+                    f"all steps terminal — close the flow with taskflow(action='finish', "
+                    f"flow_id='{flow['flow_id']}', summary=...)"
                 )
             if blocked:
                 hints.append(f"blocked: {len(blocked)}")
