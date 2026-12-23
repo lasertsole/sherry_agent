@@ -24,10 +24,8 @@ from config.features import LSP, TASKFLOW_INFRA
 from config.path import resolve_default_project_dir
 
 from workspace.prompt_builder import (
-    _ATTENTION_AUTO_PENDING,
     _ATTENTION_BLOCKED,
     _ATTENTION_FAILED_SPAWN,
-    _ATTENTION_MANUAL_REVIEW,
     _build_boulder_block,
     _build_continuity_block,
     _build_plan_mode_block,
@@ -36,7 +34,6 @@ from workspace.prompt_builder import (
     _build_taskflow_block,
     _build_todo_block,
     _read_todos_sync,
-    auto_dispatch_waves_enabled,
     taskflow_attention,
 )
 
@@ -432,24 +429,17 @@ def _taskflow_cooldown(session_id: str, _state: Mapping[str, Any]) -> int:
     """Shorten the board cooldown only while the model owes a TaskFlow action.
 
     A BLOCKED step needs a decision (retry via dispatch once its task is
-    rewritten, replan, or cancel), a failed-spawn step needs a retry call, and
-    a manual-review checkpoint (``auto: false``) waits for the model's review +
-    dispatch, so all re-show the board every
+    rewritten, replan, or cancel), and a failed-spawn step needs a retry call,
+    so both re-show the board every
     ``taskflow_reminder_cooldown_when_ready`` turns. Ordinary ready work does
-    not: with both auto-dispatch waves on, the next wave starts it without the
-    model. When a wave is disabled, ready work IS the model's to start and the
-    old short cooldown returns. ``only_if_changed`` still suppresses a
-    byte-identical board, so this changes WHEN a changed board is eligible, not
-    whether duplicates are repeated.
+    not: auto-dispatch starts it, and ``auto: false`` checkpoints are notified
+    event-driven by wait_all / the completion drain rather than this reminder.
+    ``only_if_changed`` still suppresses a byte-identical board, so this
+    changes WHEN a changed board is eligible, not whether duplicates are
+    repeated.
     """
     attention = taskflow_attention(session_id)
-    if attention in (
-        _ATTENTION_BLOCKED,
-        _ATTENTION_FAILED_SPAWN,
-        _ATTENTION_MANUAL_REVIEW,
-    ):
-        return int(TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"])
-    if attention == _ATTENTION_AUTO_PENDING and not auto_dispatch_waves_enabled():
+    if attention in (_ATTENTION_BLOCKED, _ATTENTION_FAILED_SPAWN):
         return int(TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"])
     return _TASKFLOW_IDLE_COOLDOWN
 
@@ -532,8 +522,9 @@ def register_default_sources() -> None:
             priority=75,
             # A steered board is worth a nudge, but not every single turn: at
             # most once per 5 turns, and only when it actually moved. The
-            # cooldown shortens to 1 while a ready step awaits dispatch (see
-            # _taskflow_cooldown); once work is in flight it returns to 5.
+            # cooldown shortens to 1 while a failed spawn or decision-blocked
+            # step needs model action (see _taskflow_cooldown); once work is in
+            # flight it returns to 5.
             cooldown_turns=_taskflow_cooldown,
             only_if_changed=True,
         )

@@ -1021,10 +1021,7 @@ async def taskflow_resume(
             and not step.get("child_session_key")
             and deps_satisfied(step, fresh_steps)
         ]
-        if TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]:
-            to_dispatch = list(dict.fromkeys([*newly_ready, *all_ready]))
-        else:
-            to_dispatch = list(dict.fromkeys(newly_ready))
+        to_dispatch = list(dict.fromkeys([*newly_ready, *all_ready]))
         if to_dispatch:
             dispatched_now, dispatch_failures = await _auto_dispatch_ready(
                 flow_id, to_dispatch, session_id

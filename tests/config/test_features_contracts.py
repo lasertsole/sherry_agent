@@ -261,8 +261,6 @@ TASKFLOW_INFRA_ROWS: list[tuple[str, object, type]] = [
     ("max_flows_per_session", 20, int),
     ("auto_kill_on_detach", True, bool),
     ("max_parallel_dispatch", 4, int),
-    ("auto_dispatch_initial_ready", True, bool),
-    ("auto_dispatch_all_ready_on_resume", True, bool),
     ("taskflow_reminder_cooldown_when_ready", 1, int),
     ("heartbeat_timeout_s", 600.0, float),
     ("deadlock_tool_fail_count", 3, int),

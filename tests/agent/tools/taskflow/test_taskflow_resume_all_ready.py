@@ -2,8 +2,8 @@
 
 The sibling branch in these flows was ready before the resume and had never been
 dispatched. The all-ready scan is what prevents a single-branch run from parking
-it until ``taskflow_finish``'s ``dag_completeness`` gate. The config switch and the no-double-spawn
-guard are pinned here too.
+it until ``taskflow_finish``'s ``dag_completeness`` gate. The no-double-spawn
+guard and per-step auto=false hold are pinned here too.
 """
 
 from __future__ import annotations
@@ -86,38 +86,6 @@ async def test_resume_dispatches_unlocked_downstream_and_ready_sibling(
     assert by_id["downstream"]["child_session_key"]
     assert len(_isolated_child_dispatch) == 2
     assert "auto_dispatched=[downstream,sibling]" in out, out
-
-
-@pytest.mark.asyncio
-async def test_the_all_ready_scan_can_be_opted_out(
-    isolated_db, _isolated_child_dispatch, monkeypatch
-):
-    from config.features import TASKFLOW_INFRA
-
-    monkeypatch.setitem(TASKFLOW_INFRA, "auto_dispatch_all_ready_on_resume", False)
-    await _seed_flow(
-        "flow-downstream-only",
-        [
-            _step("root", "dispatched", child=_ROOT_CHILD),
-            _step("sibling", "ready", task="sibling branch"),
-            _step("downstream", "blocked", depends_on=["root"]),
-        ],
-    )
-
-    out = await tool_coroutine(taskflow_resume)(
-        flow_id="flow-downstream-only",
-        child_session_key=_ROOT_CHILD,
-        result="root done",
-        session_id=_SESSION,
-    )
-
-    flow = await store_sqlite.get_flow("flow-downstream-only", _SESSION)
-    assert flow is not None
-    by_id = {step["step_id"]: step for step in flow["state"]["steps"]}
-    assert by_id["downstream"]["status"] == "dispatched"
-    assert by_id["sibling"]["status"] == "ready"
-    assert len(_isolated_child_dispatch) == 1
-    assert "auto_dispatched=[downstream]" in out, out
 
 
 @pytest.mark.asyncio

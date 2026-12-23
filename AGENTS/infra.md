@@ -1327,25 +1327,25 @@ writable_roots)` takes the caller's write surface, which each tool resolves from
   (`agent/tools/subagent/announce/delivery.py::_try_auto_resume_taskflow`
   finds the owning flow by scanning active flows' steps for the child key), and
   `taskflow(action="resume")` then dispatches the full ready set —
-  `newly_ready ∪ all_ready` (`auto_dispatch=True` default; the wider scan is
-  `TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]`, and
-  `auto_dispatch=False` keeps the "unlock only" shape). `taskflow(action="plan")`
-  also starts its initial ready set through the same batch path
-  (`auto_dispatch_initial_ready`); `taskflow(action="replan")` and
-  `taskflow(action="update_steps")` auto-dispatch their new ready steps the same
-  way (`auto_dispatch=True`; pass `auto_dispatch=False` to leave them ready for
-  an explicit dispatch), leaving only dependency-blocked steps parked.
-  The TaskFlow board reminder splits ready work by what the model owes: a step
+  `newly_ready ∪ all_ready` (`auto_dispatch=True` default; pass
+  `auto_dispatch=False` to keep the "unlock only" shape). `taskflow(action="plan")`
+  also starts its initial ready set through the same batch path;
+  `taskflow(action="replan")` and `taskflow(action="update_steps")`
+  auto-dispatch their new ready steps the same way (`auto_dispatch=True`; pass
+  `auto_dispatch=False` to leave them ready for an explicit dispatch), leaving
+  only dependency-blocked steps parked. Steps may opt out per-step with
+  `auto: false` (default `true`); such steps stay `READY` until an explicit
+  `taskflow(action="dispatch", step_ids=[...])` and are announced event-driven
+  by `wait_all` and the completion-drain `Manual dispatch checkpoint` hint.
+  The TaskFlow board reminder highlights only work that needs the model: a step
   carrying a persisted `last_spawn_error` is listed as
   `dispatch failed: s1(...) — retry via taskflow(action='dispatch', step_ids=['s1'])`,
-  ordinary ready work is only counted (`pending auto-dispatch: N step(s)`), and
-  blocked steps are counted + listed with their `block_reason` (plus
-  `waiting on upstream: <dep>` when the DAG is the cause; `next:` carries the
-  status). Its cooldown shortens to `taskflow_reminder_cooldown_when_ready` (1)
-  only while a failed spawn or a DECISION-blocked step (a recorded
-  `block_reason`; dependency-blocked is normal mid-run state) is outstanding,
-  and with either auto-dispatch wave disabled the old `ready_to_dispatch` /
-  `parallelize` wording returns.
+  ordinary ready work is shown as a neutral `ready: N` count (no dispatch
+  prompt), and blocked steps are counted + listed with their `block_reason`
+  (plus `waiting on upstream: <dep>` when the DAG is the cause; `next:` carries
+  the status). Its cooldown shortens to `taskflow_reminder_cooldown_when_ready`
+  (1) only while a failed spawn or a DECISION-blocked step (a recorded
+  `block_reason`; dependency-blocked is normal mid-run state) is outstanding.
   The AI still supervises the exceptions — judge BLOCK, failures,
   planning and the final finish — instead of driving every step. A blocked step
   reaches every channel as `blocked`: `_try_auto_resume_taskflow` reads the

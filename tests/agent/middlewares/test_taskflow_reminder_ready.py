@@ -1,8 +1,10 @@
-"""The TaskFlow board's ready-set reminder and its live cooldown.
+"""TaskFlow board attention: failed spawns and decision-blocked steps only.
 
-The board names every ready step (not only ``pending[0]``), and its cooldown
-shortens while ready work awaits dispatch. These tests pin the readiness filter,
-the conditional cooldown and the catalogue's callable-cooldown support.
+Ready work no longer has a reminder attention level: auto-dispatch starts
+ordinary ready steps, while ``auto: false`` checkpoints are announced
+event-driven by ``taskflow(action="wait_all")`` and the completion-drain hint.
+These tests pin the surviving failed-spawn / blocked attention, the cooldown
+shortening, and the callable-cooldown support.
 """
 
 from __future__ import annotations
@@ -66,9 +68,7 @@ def test_ready_steps_exclude_unsatisfied_and_in_flight_work():
     assert [step["step_id"] for step in ready] == ["ready"]
 
 
-def test_has_undispatched_ready_steps_is_session_scoped(monkeypatch):
-    import workspace.prompt_builder as prompt_builder
-
+def _provider_for(steps: list[dict]):
     class _Provider:
         @staticmethod
         def step_status(step):
@@ -76,12 +76,21 @@ def test_has_undispatched_ready_steps_is_session_scoped(monkeypatch):
 
         @staticmethod
         def get_active_flows(session_id):
-            if session_id != "me":
-                return []
-            return [{"state": {"steps": [_step("s1", "ready")]}}]
+            return [{"state": {"steps": steps}}] if session_id == "me" else []
 
-    monkeypatch.setattr(prompt_builder, "_resolve_provider", lambda _name: _Provider())
+    return _Provider()
 
+
+def test_has_undispatched_ready_steps_reads_failed_spawn_only(monkeypatch):
+    import workspace.prompt_builder as prompt_builder
+
+    ready = _step("s1", "ready")
+    monkeypatch.setattr(prompt_builder, "_resolve_provider", lambda _name: _provider_for([ready]))
+    assert has_undispatched_ready_steps("me") is False
+
+    failed = _step("s1", "ready")
+    failed["last_spawn_error"] = "RuntimeError: lane refused"
+    monkeypatch.setattr(prompt_builder, "_resolve_provider", lambda _name: _provider_for([failed]))
     assert has_undispatched_ready_steps("me") is True
     assert has_undispatched_ready_steps("someone-else") is False
 
@@ -89,24 +98,25 @@ def test_has_undispatched_ready_steps_is_session_scoped(monkeypatch):
 def _patch_attention_flows(monkeypatch, steps):
     import workspace.prompt_builder as prompt_builder
 
-    class _Provider:
-        @staticmethod
-        def step_status(step):
-            return step["status"]
-
-        @staticmethod
-        def get_active_flows(_session_id):
-            return [{"state": {"steps": steps}}]
-
-    monkeypatch.setattr(prompt_builder, "_resolve_provider", lambda _name: _Provider())
+    monkeypatch.setattr(prompt_builder, "_resolve_provider", lambda _name: _provider_for(steps))
 
 
-def test_attention_reads_auto_pending_when_only_ready_work_waits(monkeypatch):
+def test_attention_is_none_for_plain_ready_work(monkeypatch):
     from workspace.prompt_builder import taskflow_attention
 
     _patch_attention_flows(monkeypatch, [_step("s1", "ready")])
 
-    assert taskflow_attention("me") == "auto_pending"
+    assert taskflow_attention("me") == "none"
+
+
+def test_attention_is_none_for_auto_false_checkpoint(monkeypatch):
+    from workspace.prompt_builder import taskflow_attention
+
+    step = _step("s1", "ready")
+    step["auto"] = False
+    _patch_attention_flows(monkeypatch, [step])
+
+    assert taskflow_attention("me") == "none"
 
 
 def test_attention_reads_failed_spawn_from_the_persisted_marker(monkeypatch):
@@ -117,24 +127,6 @@ def test_attention_reads_failed_spawn_from_the_persisted_marker(monkeypatch):
     _patch_attention_flows(monkeypatch, [step])
 
     assert taskflow_attention("me") == "failed_spawn"
-
-
-def test_attention_reads_manual_review_for_auto_false_ready_step(monkeypatch):
-    from workspace.prompt_builder import taskflow_attention
-
-    step = _step("s1", "ready")
-    step["auto"] = False
-    _patch_attention_flows(monkeypatch, [step])
-
-    assert taskflow_attention("me") == "manual_review"
-    assert has_undispatched_ready_steps("me") is True
-
-
-def test_board_cooldown_shortens_for_manual_review(monkeypatch):
-    monkeypatch.setattr(sources, "taskflow_attention", lambda _sid: "manual_review")
-    monkeypatch.setitem(TASKFLOW_INFRA, "taskflow_reminder_cooldown_when_ready", 1)
-
-    assert sources._taskflow_cooldown("sid", {}) == 1
 
 
 def test_attention_ignores_a_step_merely_waiting_on_its_upstream(monkeypatch):
@@ -172,19 +164,10 @@ def test_board_cooldown_shortens_for_a_blocked_step(monkeypatch):
     assert sources._taskflow_cooldown("sid", {}) == 1
 
 
-def test_board_cooldown_stays_long_while_auto_dispatch_covers_ready_work(monkeypatch):
-    monkeypatch.setattr(sources, "taskflow_attention", lambda _sid: "auto_pending")
-    monkeypatch.setattr(sources, "auto_dispatch_waves_enabled", lambda: True)
+def test_board_cooldown_keeps_five_for_plain_ready_work(monkeypatch):
+    monkeypatch.setattr(sources, "taskflow_attention", lambda _sid: "none")
 
     assert sources._taskflow_cooldown("sid", {}) == 5
-
-
-def test_board_cooldown_shortens_for_ready_work_when_a_wave_is_off(monkeypatch):
-    monkeypatch.setattr(sources, "taskflow_attention", lambda _sid: "auto_pending")
-    monkeypatch.setattr(sources, "auto_dispatch_waves_enabled", lambda: False)
-    monkeypatch.setitem(TASKFLOW_INFRA, "taskflow_reminder_cooldown_when_ready", 1)
-
-    assert sources._taskflow_cooldown("sid", {}) == 1
 
 
 def test_board_cooldown_returns_to_five_with_nothing_outstanding(monkeypatch):

@@ -380,9 +380,7 @@ async def taskflow_plan(
         for step in steps
         if step_status(step) == StepStatus.READY and is_auto_dispatch_step(step)
     ]
-    if not TASKFLOW_INFRA["auto_dispatch_initial_ready"]:
-        auto_dispatch_note = "disabled by config; ready steps remain for a manual dispatch"
-    elif not ready_ids:
+    if not ready_ids:
         auto_dispatch_note = (
             "no initial ready steps (every step has dependencies or is held for manual dispatch)"
         )

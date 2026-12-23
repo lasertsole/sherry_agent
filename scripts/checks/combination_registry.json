@@ -60,42 +60,6 @@
       "layer": "backend",
       "owner": "tests/config/test_config_combination_matrix.py"
     },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+CONTEXT_GUARD.output_cut_ratio": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+HITL_DEFAULTS.first_call_confirmation_enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+PLAN_MODE.enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+SUBAGENT_INFRA.registry_max_retained_runs": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TASKFLOW_INFRA.auto_kill_on_detach": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
-    "config.TASKFLOW_INFRA.auto_dispatch_initial_ready+TOOL_GUARDRAILS.hard_stop_enabled": {
-      "expected": "both alternative values bind at the consumer read path",
-      "kind": "config",
-      "layer": "backend",
-      "owner": "tests/config/test_config_combination_matrix.py"
-    },
     "config.TASKFLOW_INFRA.auto_kill_on_detach+CONTEXT_GUARD.output_cut_ratio": {
       "expected": "both alternative values bind at the consumer read path",
       "kind": "config",
@@ -188,7 +152,6 @@
     }
   },
   "pairwise_fields": [
-    "TASKFLOW_INFRA.auto_dispatch_initial_ready",
     "TASKFLOW_INFRA.auto_kill_on_detach",
     "SUBAGENT_INFRA.registry_max_retained_runs",
     "CONTEXT_GUARD.output_cut_ratio",

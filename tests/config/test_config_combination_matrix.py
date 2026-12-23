@@ -1,4 +1,4 @@
-"""2-way configuration combination matrix (28 pairwise cells).
+"""2-way configuration combination matrix (15 pairwise cells).
 
 Each cell sets two independent feature flags to their alternative values and
 checks the value through the same registry read path a consumer uses. No agent

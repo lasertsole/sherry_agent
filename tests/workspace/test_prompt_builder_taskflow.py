@@ -192,15 +192,15 @@ class TestTaskflowBlockInjection:
         prompt = _reminder("sess-main", "taskflow_status")
 
         assert "2/5 steps done" in prompt
-        # With both auto-dispatch waves on, a ready step is the SYSTEM's to
-        # start: the board counts it and does not ask the model to dispatch.
-        assert "pending auto-dispatch: 1 step(s)" in prompt
+        # Ready work is status-only on the board; dispatch is event-driven.
+        assert "ready: 1" in prompt
+        assert "pending auto-dispatch" not in prompt
         assert "ready_to_dispatch" not in prompt
         assert "parallelize" not in prompt
         assert "blocked: 1" in prompt
         assert "blocked s4 (task 4) — no reason recorded" in prompt
 
-    def test_taskflow_block_lists_every_ready_sibling_under_auto_dispatch(self, prompt_env):
+    def test_taskflow_block_shows_ready_count_without_dispatch_hint(self, prompt_env):
         prompt_env["flow_store"].flows = [
             _flow(
                 "fanout",
@@ -216,31 +216,28 @@ class TestTaskflowBlockInjection:
 
         prompt = _reminder("sess-main", "taskflow_status")
 
-        assert "pending auto-dispatch: 3 step(s)" in prompt
-        assert "parallelize via taskflow_dispatch!" not in prompt, (
-            "the automatic wave already starts these siblings"
-        )
+        assert "ready: 3" in prompt
+        assert "pending auto-dispatch" not in prompt
+        assert "parallelize via taskflow_dispatch!" not in prompt
+        assert "taskflow(action='dispatch'" not in prompt
 
-    def test_taskflow_block_restores_the_dispatch_call_when_a_wave_is_off(
-        self, prompt_env, monkeypatch
-    ):
-        from config.features import TASKFLOW_INFRA
-
-        monkeypatch.setitem(TASKFLOW_INFRA, "auto_dispatch_all_ready_on_resume", False)
+    def test_taskflow_block_never_prompts_ready_dispatch_for_auto_or_manual_steps(self, prompt_env):
+        manual = _step("s2", "review upstream", status="ready")
+        manual["auto"] = False
         prompt_env["flow_store"].flows = [
             _flow(
                 "fanout",
-                steps=[
-                    _step("s2", "write the tests", status="ready"),
-                    _step("s3", "update the docs", status="ready"),
-                ],
+                steps=[manual, _step("s3", "ordinary ready work", status="ready")],
             )
         ]
 
         prompt = _reminder("sess-main", "taskflow_status")
 
-        assert "ready_to_dispatch: s2(write the tests), s3(update the docs)" in prompt
-        assert "[2 steps ready — parallelize via taskflow_dispatch!]" in prompt
+        assert "ready: 2" in prompt
+        assert "manual dispatch checkpoint" not in prompt
+        assert "pending auto-dispatch" not in prompt
+        assert "ready_to_dispatch" not in prompt
+        assert "taskflow(action='dispatch'" not in prompt
 
     def test_taskflow_block_marks_failed_spawns_for_manual_retry(self, prompt_env):
         step = _step("s1", "implement the parser", status="ready")
@@ -253,7 +250,7 @@ class TestTaskflowBlockInjection:
         assert "taskflow(action='dispatch', step_ids=['s1'])" in prompt
         assert "parallelize" not in prompt
 
-    def test_taskflow_block_separates_auto_pending_from_failed_spawns(self, prompt_env):
+    def test_taskflow_block_separates_failed_spawn_from_plain_ready(self, prompt_env):
         failed = _step("s1", "retry me", status="ready")
         failed["last_spawn_error"] = "RuntimeError: lane refused"
         prompt_env["flow_store"].flows = [
@@ -266,23 +263,24 @@ class TestTaskflowBlockInjection:
         prompt = _reminder("sess-main", "taskflow_status")
 
         assert "dispatch failed: s1(retry me)" in prompt
-        assert "pending auto-dispatch: 1 step(s)" in prompt
+        assert "ready: 2" in prompt
+        assert "pending auto-dispatch" not in prompt
 
-    def test_taskflow_block_marks_manual_dispatch_checkpoint(self, prompt_env):
+    def test_taskflow_block_does_not_prompt_manual_checkpoint(self, prompt_env):
         manual = _step("s1", "review upstream", status="ready")
         manual["auto"] = False
         prompt_env["flow_store"].flows = [
             _flow(
                 "checkpoint",
-                steps=[manual, _step("s2", "wave will start me", status="ready")],
+                steps=[manual, _step("s2", "ordinary ready work", status="ready")],
             )
         ]
 
         prompt = _reminder("sess-main", "taskflow_status")
 
-        assert "manual dispatch checkpoint: s1(review upstream)" in prompt
-        assert "taskflow(action='dispatch', step_ids=['s1'])" in prompt
-        assert "pending auto-dispatch: 1 step(s)" in prompt
+        assert "ready: 2" in prompt
+        assert "manual dispatch checkpoint" not in prompt
+        assert "taskflow(action='dispatch'" not in prompt
 
     def test_taskflow_block_renders_block_reason_and_upstream(self, prompt_env):
         blocked = _step("s2", "verify the change", status="blocked")

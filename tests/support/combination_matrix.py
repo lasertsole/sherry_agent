@@ -1,6 +1,6 @@
 """Shared field list for the 2-way configuration combination matrix.
 
-The registry file and the parametrized tests must agree on the same eight
+The registry file and the parametrized tests must agree on the same six
 fields; keeping the field definitions here avoids a silent drift where a test
 param disappears but the registry still demands it.
 """
@@ -37,13 +37,6 @@ class ConfigField:
 
 
 FIELDS: tuple[ConfigField, ...] = (
-    ConfigField(
-        "TASKFLOW_INFRA.auto_dispatch_initial_ready",
-        TASKFLOW_INFRA,
-        "auto_dispatch_initial_ready",
-        True,
-        False,
-    ),
     ConfigField(
         "TASKFLOW_INFRA.auto_kill_on_detach",
         TASKFLOW_INFRA,
@@ -84,7 +77,7 @@ FIELDS: tuple[ConfigField, ...] = (
 
 
 def pairs() -> tuple[tuple[ConfigField, ConfigField], ...]:
-    """Return all 28 unordered field pairs."""
+    """Return all 15 unordered field pairs."""
     return tuple(combinations(FIELDS, 2))
 
 

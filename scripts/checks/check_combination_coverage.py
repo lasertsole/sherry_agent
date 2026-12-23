@@ -2,7 +2,7 @@
 
 Combination tests self-report their cells into ``temp/combination-coverage/``
 shards. The gate merges them with ``flag`` semantics, enforces the registry's
-38-cell set, the 28-pair config matrix, and prevents any ``kind`` bucket from
+cell set, the config pairwise matrix, and prevents any ``kind`` bucket from
 shrinking relative to the baseline.
 """
 
@@ -87,7 +87,7 @@ def pairwise_rules(
     baseline: dict[str, dict] | None = None,
     registry_path: Path | None = None,
 ) -> list[str]:
-    """Require all 28 unordered pairs of the eight config fields."""
+    """Require every unordered pair of the registered config fields."""
     fields = _registry(registry_path).get("pairwise_fields", [])
     failures: list[str] = []
     for left, right in combinations(fields, 2):

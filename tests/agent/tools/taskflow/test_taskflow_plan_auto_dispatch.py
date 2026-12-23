@@ -79,24 +79,6 @@ async def test_plan_dispatches_every_initial_ready_sibling(
 
 
 @pytest.mark.asyncio
-async def test_plan_can_opt_out_of_initial_auto_dispatch(
-    isolated_db, planner, _isolated_child_dispatch, monkeypatch
-):
-    from config.features import TASKFLOW_INFRA
-
-    monkeypatch.setitem(TASKFLOW_INFRA, "auto_dispatch_initial_ready", False)
-    planner([{"step_id": "s1", "task": "implement", "depends_on": []}])
-
-    out = await _plan("review first", "flow-manual")
-
-    assert "disabled by config" in out, out
-    assert _isolated_child_dispatch == []
-    flow = await store_sqlite.get_flow("flow-manual", _SESSION)
-    assert flow is not None
-    assert step_status(flow["state"]["steps"][0]) == StepStatus.READY
-
-
-@pytest.mark.asyncio
 async def test_a_failed_initial_spawn_leaves_the_step_ready(
     isolated_db, planner, _isolated_child_dispatch, monkeypatch
 ):

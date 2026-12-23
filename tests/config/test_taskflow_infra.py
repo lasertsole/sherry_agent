@@ -47,7 +47,7 @@ def test_flow_ceilings_and_dispatch_wave_are_ordered() -> None:
         0 < TASKFLOW_INFRA["max_flows_per_session"] <= TASKFLOW_INFRA["max_total_flows_per_session"]
     )
     assert 0 < TASKFLOW_INFRA["max_parallel_dispatch"] <= TASKFLOW_INFRA["max_steps_per_flow"]
-    # A ready set is a decision point, reminded sooner than the board's 5 turns.
+    # A failed spawn or blocked step needs the model, reminded sooner than the board's 5 turns.
     assert 0 < TASKFLOW_INFRA["taskflow_reminder_cooldown_when_ready"] < 5
 
 

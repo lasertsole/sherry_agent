@@ -378,20 +378,6 @@ def _spawn_failed(step: dict) -> bool:
     return bool(str(step.get("last_spawn_error") or "").strip())
 
 
-def auto_dispatch_waves_enabled() -> bool:
-    """Whether the SYSTEM starts every ready step (both waves enabled).
-
-    The board's "you must dispatch" wording is only correct when a ready step
-    can actually wait unnoticed. With either wave disabled some ready steps are
-    the model's to start, so the conservative fallback is the old wording.
-    """
-    from config.features import TASKFLOW_INFRA
-
-    return bool(TASKFLOW_INFRA["auto_dispatch_initial_ready"]) and bool(
-        TASKFLOW_INFRA["auto_dispatch_all_ready_on_resume"]
-    )
-
-
 def _ready_step_items(ready: list[dict]) -> str:
     """``s1(task), s2(task)`` — the board's compact step list."""
     return ", ".join(
@@ -418,11 +404,9 @@ def _blocked_needs_decision(step: dict, statuses: dict[str, str]) -> bool:
     return all(statuses.get(dep) == "done" for dep in depends_on)
 
 
-#: Attention levels, strongest first. The reminder catalogue shortens the board
-#: cooldown on anything above ``auto_pending``.
+#: Attention levels. The reminder catalogue shortens the board cooldown for
+#: both failed spawns and decision-blocked steps.
 _ATTENTION_NONE = "none"
-_ATTENTION_AUTO_PENDING = "auto_pending"
-_ATTENTION_MANUAL_REVIEW = "manual_review"
 _ATTENTION_FAILED_SPAWN = "failed_spawn"
 _ATTENTION_BLOCKED = "blocked"
 
@@ -432,11 +416,9 @@ def taskflow_attention(session_id: str) -> str:
 
     * ``blocked`` — a step needs a model decision (replan / cancel / resolve);
     * ``failed_spawn`` — a step's auto-dispatch could not spawn, retry it;
-    * ``manual_review`` — a READY ``auto: false`` step awaits main-agent
-      review before an explicit dispatch;
-    * ``auto_pending`` — ready work the next automatic wave will start (no
-      action for the model);
-    * ``none`` — nothing outstanding.
+    * ``none`` — nothing outstanding. Ordinary ready work needs no reminder:
+      auto-dispatch starts it, and ``auto: false`` checkpoints are announced
+      event-driven by wait_all / the completion drain.
 
     The strongest signal wins across all active flows. Fail-open: any read
     failure reads as ``none`` so the caller keeps its normal cooldown.
@@ -456,11 +438,6 @@ def taskflow_attention(session_id: str) -> str:
             for step in _taskflow_ready_steps(steps, provider.step_status):
                 if _spawn_failed(step):
                     strongest = _ATTENTION_FAILED_SPAWN
-                elif not bool(step.get("auto", True)):
-                    if strongest in (_ATTENTION_NONE, _ATTENTION_AUTO_PENDING):
-                        strongest = _ATTENTION_MANUAL_REVIEW
-                elif strongest == _ATTENTION_NONE:
-                    strongest = _ATTENTION_AUTO_PENDING
         return strongest
     except Exception as error:  # a broken read must not break the reminder layer
         logger.debug("prompt builder: TaskFlow attention probe failed ({}); assuming none", error)
@@ -468,12 +445,8 @@ def taskflow_attention(session_id: str) -> str:
 
 
 def has_undispatched_ready_steps(session_id: str) -> bool:
-    """Whether a ready, not-yet-dispatched step exists (either kind)."""
-    return taskflow_attention(session_id) in (
-        _ATTENTION_AUTO_PENDING,
-        _ATTENTION_MANUAL_REVIEW,
-        _ATTENTION_FAILED_SPAWN,
-    )
+    """Whether a ready step needs an explicit retry after a failed spawn."""
+    return taskflow_attention(session_id) == _ATTENTION_FAILED_SPAWN
 
 
 def _build_taskflow_block(session_id: str) -> str:
@@ -482,9 +455,8 @@ def _build_taskflow_block(session_id: str) -> str:
     Reads the session's non-terminal flows from the taskflow registry (the
     registry filters by session id in SQL) and injects a concise summary
     (max 3 flows) so the agent can proactively continue unfinished work on
-    session start. Ready steps are named by kind: an auto-pending step needs
-    nothing from the model, a manual-review checkpoint (``auto: false``) needs
-    the model to inspect upstream results and dispatch it explicitly, a failed
+    session start. Ready steps are shown as a status count only (auto-dispatch
+    and event-driven wait_all / completion-drain hints own dispatch); a failed
     spawn is a retry call, and a blocked step carries its reason (plus the
     upstream it waits on, when that is the cause).
     """
@@ -497,7 +469,6 @@ def _build_taskflow_block(session_id: str) -> str:
         if not mine:
             return ""
 
-        autodispatch = auto_dispatch_waves_enabled()
         lines = ["## Pending TaskFlows"]
         for flow in mine[:3]:  # max 3 flows
             state = flow.get("state") or {}
@@ -511,8 +482,6 @@ def _build_taskflow_block(session_id: str) -> str:
             status_label = f"paused: {pause_reason}" if pause_reason else status
 
             ready = _taskflow_ready_steps(steps, provider.step_status)
-            manual_ready = [step for step in ready if not bool(step.get("auto", True))]
-            auto_ready = [step for step in ready if bool(step.get("auto", True))]
             blocked = _taskflow_blocked_steps(steps, provider.step_status)
             hints: list[str] = []
             if pause_reason:
@@ -523,29 +492,14 @@ def _build_taskflow_block(session_id: str) -> str:
             if blocked:
                 hints.append(f"blocked: {len(blocked)}")
             if ready and not pause_reason:
-                if manual_ready:
-                    ids = ",".join(f"'{step.get('step_id', '?')}'" for step in manual_ready)
+                hints.append(f"ready: {len(ready)}")
+                failed = [step for step in ready if _spawn_failed(step)]
+                if failed:
+                    ids = ",".join(f"'{step.get('step_id', '?')}'" for step in failed)
                     hints.append(
-                        f"manual dispatch checkpoint: {_ready_step_items(manual_ready)} — "
-                        f"review upstream results, then taskflow(action='dispatch', step_ids=[{ids}])"
+                        f"dispatch failed: {_ready_step_items(failed)} — retry via "
+                        f"taskflow(action='dispatch', step_ids=[{ids}])"
                     )
-                if auto_ready and autodispatch:
-                    failed = [step for step in auto_ready if _spawn_failed(step)]
-                    pending = [step for step in auto_ready if not _spawn_failed(step)]
-                    if failed:
-                        ids = ",".join(f"'{step.get('step_id', '?')}'" for step in failed)
-                        hints.append(
-                            f"dispatch failed: {_ready_step_items(failed)} — retry via "
-                            f"taskflow(action='dispatch', step_ids=[{ids}])"
-                        )
-                    if pending:
-                        hints.append(f"pending auto-dispatch: {len(pending)} step(s)")
-                elif auto_ready:
-                    hints.append(f"ready_to_dispatch: {_ready_step_items(auto_ready)}")
-                    if len(auto_ready) > 1:
-                        hints.append(
-                            f"[{len(auto_ready)} steps ready — parallelize via taskflow_dispatch!]"
-                        )
             elif not pause_reason:
                 pending_steps = [s for s in steps if provider.step_status(s) != "done"]
                 if pending_steps:
