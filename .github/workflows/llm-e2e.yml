@@ -14,9 +14,11 @@
 # defaults); an exported variable outranks the config files, and provider
 # defaults from the shipped .models.example (seeded to .models) apply otherwise.
 
-name: LLM e2e (manual)
+name: LLM e2e (scheduled + manual)
 
 on:
+  schedule:
+    - cron: "13 4 * * *" # daily 04:13 UTC
   workflow_dispatch:
 
 concurrency:
@@ -51,6 +53,7 @@ jobs:
           --no-install-package torch
 
       - name: Export non-empty secrets as env + fail fast if MAIN_LLM_API_KEY missing
+        id: secrets
         env:
           MAIN_LLM_PROVIDER: ${{ secrets.MAIN_LLM_PROVIDER }}
           MAIN_LLM_NAME: ${{ secrets.MAIN_LLM_NAME }}
@@ -73,9 +76,15 @@ jobs:
             fi
           done
           if [ "$have_key" -ne 1 ]; then
+            if [ "${{ github.event_name }}" = "schedule" ]; then
+              echo "::notice::Scheduled llm-e2e skipped: MAIN_LLM_API_KEY is not configured on this repository."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::error::Required repository secret MAIN_LLM_API_KEY is not set. Add the MAIN_LLM_* secrets to the repo before dispatching this workflow."
             exit 1
           fi
 
       - name: Run real-LLM e2e tests
+        if: steps.secrets.outputs.skip != 'true'
         run: uv run --no-sync python tests/run_tests_split.py --with-llm-e2e

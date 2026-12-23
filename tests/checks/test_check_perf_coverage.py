@@ -114,7 +114,8 @@ def test_main_update_cannot_raise_a_budget(tmp_path: Path, monkeypatch: pytest.M
     baseline_path = tmp_path / "baseline.json"
     _shard(shards, "hot", factor=2.0, max_factor=30.0, ceiling=3.0)
 
-    assert cpc.main([], baseline_path=baseline_path, output_dir=shards) == 0
+    assert cpc.main([], baseline_path=baseline_path, output_dir=shards) == 1
+    assert cpc.main(["--update"], baseline_path=baseline_path, output_dir=shards) == 0
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     assert baseline["cases"]["hot"]["max_factor"] == 30.0
 
@@ -135,9 +136,11 @@ def test_main_update_cannot_raise_a_budget(tmp_path: Path, monkeypatch: pytest.M
     assert baseline["cases"]["hot"]["max_factor"] == 20.0
 
 
-def test_main_no_shards_skips_when_not_explicit(
+def test_main_no_shards_fails_unless_allow_empty(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("PERF_COVERAGE_OUTPUT_DIR", raising=False)
     monkeypatch.setattr(cpc, "DEFAULT_OUTPUT_DIR", tmp_path / "empty")
-    assert cpc.main([], baseline_path=tmp_path / "baseline.json") == 0
+    baseline = tmp_path / "baseline.json"
+    assert cpc.main([], baseline_path=baseline) == 1
+    assert cpc.main(["--allow-empty"], baseline_path=baseline) == 0

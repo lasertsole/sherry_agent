@@ -97,6 +97,25 @@ def test_no_results_exits_zero(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert "no results found" in capsys.readouterr().out
 
 
+def test_missing_or_malformed_baseline_fails_when_results_exist(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken baseline must not silently disable the gate (T25)."""
+    results = tmp_path / "results"
+    baseline = tmp_path / "baseline.json"
+    _write_run(results, METRICS)
+    assert main(["--strict"], results_dir=results, baseline_path=baseline) == 1
+    assert "no baseline" in capsys.readouterr().out
+
+    baseline.write_text("{not json", encoding="utf-8")
+    assert main(["--strict"], results_dir=results, baseline_path=baseline) == 1
+    assert "malformed baseline" in capsys.readouterr().out
+
+    baseline.write_text(json.dumps({"metrics": "not-an-object"}), encoding="utf-8")
+    assert main(["--strict"], results_dir=results, baseline_path=baseline) == 1
+    assert "is not an object" in capsys.readouterr().out
+
+
 def test_pairs_artifacts_from_separate_run_dirs(tmp_path: Path) -> None:
     results = tmp_path / "results"
     ir_dir = results / "20260102_000000"

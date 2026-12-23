@@ -1,7 +1,11 @@
-# Nightly mutation-coverage ratchet. PRs never run this job: mutation testing is
-# slow by design and the gate only enforces that reviewed baselines do not slip.
+# Nightly mutation-coverage diagnostic (EXPERIMENTAL — not a gate).
+# mutmut 3.10 copies only the mutated sources into its sandbox, so this
+# checkout's taskflow imports can break the run for reasons unrelated to the
+# mutants. Mutation testing is therefore NOT a required check and never blocks
+# a PR or push. Dimension 1 (assertion coverage) remains the enforced check in
+# ci.yml.
 
-name: Mutation coverage (nightly)
+name: Mutation coverage (experimental diagnostic)
 
 on:
   schedule:
@@ -13,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mutation-gate:
-    name: Mutation coverage ratchet
+  mutation-diagnostic:
+    name: Mutation coverage diagnostic (experimental, non-blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -34,29 +38,19 @@ jobs:
           --no-install-package funasr
           --no-install-package torch
 
-      - name: Run mutmut on the mapped modules
+      - name: Run mutmut on the mapped modules (best-effort diagnostic)
         id: mutation
-        # mutmut 3.10 copies only the mutated sources into its sandbox; this
-        # repo's taskflow imports sibling modules that are not in that copy,
-        # so the stats phase can fail for reasons unrelated to the code under
-        # test. Keep the job green and report the backlog explicitly.
+        # Experimental diagnostic, non-blocking by design: NOT a ratchet and
+        # NOT a required check. Do not read a green job as "mutation gate passed".
         continue-on-error: true
         run: uv run --no-sync --group mutation mutmut run --max-children 4
 
-      - name: Normalize per-module stats
-        if: steps.mutation.outcome == 'success'
-        run: >
-          uv run --no-sync --group mutation python scripts/checks/mutation_stats.py
-          --mutants-dir mutants --output temp/mutation/stats.json
-
-      - name: Enforce mutation ratchet
-        if: steps.mutation.outcome == 'success'
-        run: >
-          uv run --no-sync --group mutation python scripts/checks/check_mutation_coverage.py
-          --input temp/mutation/stats.json
-
-      - name: Report mutation backlog
-        if: steps.mutation.outcome != 'success'
+      - name: Report diagnostic status
+        if: always()
         run: |
-          echo "::warning::mutmut spike unavailable on this checkout; mutation ratchet skipped."
+          if [ "${{ steps.mutation.outcome }}" = "success" ]; then
+            echo "::notice::Experimental mutation diagnostic completed; no mutation ratchet is enforced."
+          else
+            echo "::notice::Experimental mutation runner unavailable on this checkout; skipped."
+          fi
           echo "Dimension 1 remains enforced by the assertion gate in ci.yml."

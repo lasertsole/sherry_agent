@@ -9,6 +9,8 @@
 name: Risk coverage ratchet
 
 on:
+  push:
+    branches: [main, dev]
   schedule:
     - cron: "17 16 * * *"
   workflow_dispatch:

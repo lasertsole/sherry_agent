@@ -163,11 +163,18 @@ def main(
             f"Scenario coverage ratchet: baseline updated ({len(current)} cells): "
             f"{diff_summary(previous, {'schema': 1, 'cells': serialisable})}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
     if not baseline_path.is_file():
-        write_baseline(baseline_path, serialisable)
-        print(f"Scenario coverage ratchet: baseline initialised ({len(current)} cells)")
-        return 0
+        print(
+            f"Scenario coverage ratchet FAILED — baseline missing at {baseline_path}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
+        )
+        return 1
 
     baseline = _load_json(baseline_path).get("cells") or {}
     required = tuple(a.split("=", 1)[1] for a in argv if a.startswith("--require-runner="))

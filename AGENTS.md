@@ -29,9 +29,9 @@ uv run --no-sync pytest -q -m "boundary or property"  # boundary + hypothesis pr
 uv run --no-sync python scripts/checks/check_boundary_coverage.py  # boundary ratchet gate (nightly workflow: boundary-coverage.yml)
 uv run --no-sync pytest -q -m combination  # config/tenant/data/db-state combination shards
 uv run --no-sync python scripts/checks/check_combination_coverage.py  # combination ratchet gate (nightly workflow: combination-coverage.yml)
-uv run --no-sync --group mutation mutmut run --max-children 4  # nightly mutation run (mutation-coverage.yml)
-uv run --no-sync --group mutation python scripts/checks/mutation_stats.py --mutants-dir mutants --output temp/mutation/stats.json  # normalize mutmut meta files
-uv run --no-sync --group mutation python scripts/checks/check_mutation_coverage.py --input temp/mutation/stats.json  # mutation ratchet gate
+uv run --no-sync --group mutation mutmut run --max-children 4  # nightly experimental mutation diagnostic (mutation-coverage.yml; non-blocking)
+uv run --no-sync --group mutation python scripts/checks/mutation_stats.py --mutants-dir mutants --output temp/mutation/stats.json  # normalize mutmut meta files (diagnostic)
+uv run --no-sync --group mutation python scripts/checks/check_mutation_coverage.py --input temp/mutation/stats.json  # experimental mutation ratchet (not wired into CI)
 uv run --no-sync python scripts/trace_bug.py <session_id> [--bug-pattern REGEX]  # merge the trajectory ledger, session logs, handoffs and shadow dirty paths
 uv run --no-sync python scripts/check_docs_parity.py # four-language README parity gate
 uv run --no-sync python scripts/check_doc_links.py   # Markdown dead-link + anchor gate

@@ -31,12 +31,12 @@ class _FakeBus:
 
     async def consume_inbound(self):
         if not self._inbound:
-            await asyncio.sleep(3600)
+            await asyncio.Event().wait()  # suspend until cancelled
         return self._inbound.pop(0)
 
     async def consume_outbound(self):
         if not self._outbound:
-            await asyncio.sleep(3600)
+            await asyncio.Event().wait()  # suspend until cancelled
         return self._outbound.pop(0)
 
 

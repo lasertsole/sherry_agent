@@ -1,10 +1,13 @@
-# Nightly line-coverage floor: pyproject.toml fail_under applies when --cov is
-# present. Runs single-process on a weekly schedule and manual dispatch so
-# PR feedback stays fast while the coverage number cannot drift unnoticed.
+# Line-coverage floor: pyproject.toml fail_under applies when --cov is present.
+# Runs single-process on push to main/dev (so a whole-file coverage regression
+# is caught within one push, not up to six days), plus a weekly schedule and
+# manual dispatch.
 
-name: Coverage (nightly)
+name: Coverage (push + nightly)
 
 on:
+  push:
+    branches: [main, dev]
   schedule:
     - cron: "23 2 * * 2" # Tuesdays 02:23 UTC
   workflow_dispatch:

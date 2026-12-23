@@ -9,9 +9,7 @@ re-register them here had drifted out of sync with that list.
 import asyncio
 import faulthandler
 import logging
-import os
 import threading
-import time
 
 import aiosqlite
 import pytest
@@ -148,7 +146,7 @@ def _isolated_read_license_db(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def _hermetic_sandbox_policy(monkeypatch):
+def _hermetic_sandbox_policy(request, monkeypatch):
     """Pin the sandbox policy for every test (CI parity).
 
     The shipped, git-tracked ``.env`` sets ``SANDBOX_POLICY=auto`` — the desktop
@@ -161,10 +159,14 @@ def _hermetic_sandbox_policy(monkeypatch):
 
     The suite also pretends a usable OS sandbox exists (``sandbox_degraded``
     False): most tests predate the sandbox-degradation approval routing and would otherwise start
-    asking for an operator merely because the CI host cannot run bwrap. The
-    tests override these two predicates explicitly.
+    asking for an operator merely because the CI host cannot run bwrap. Tests
+    that exercise the real degradation predicates opt out with
+    ``@pytest.mark.real_sandbox_policy``; the marker is declared in
+    ``pyproject.toml`` and skips the predicate pin while keeping the env pin.
     """
     monkeypatch.setenv("SANDBOX_POLICY", "auto")
+    if request.node.get_closest_marker("real_sandbox_policy") is not None:
+        return
     import agent.tools.pub_base.sandbox as sandbox
 
     monkeypatch.setattr(sandbox, "sandbox_degraded", lambda requested=True: False)
@@ -239,28 +241,20 @@ def _close_recorded_aiosqlite_connections() -> None:
                 logger.debug("aiosqlite session sweep stop skipped", exc_info=True)
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def _close_aiosqlite_connections_at_teardown(monkeypatch):
-    """Close every aiosqlite connection opened during a test, at teardown.
+    """Opt-in aiosqlite connection sweep for tests that intentionally spawn
+    legacy code paths without their own close owner.
 
-    Why: the real-LLM e2e spawn chain opens one real aiosqlite connection per
-    child-agent checkpointer (``agent/checkpointer/async_sqlite_checkpointer.py``
-    via ``agent/tools/subagent/spawn/core.py``) and production code never
-    closes it. The aiosqlite worker thread (``_connection_worker_thread``,
-    parked in its ``while True: tx.get()`` loop) is **non-daemon** and only
-    terminates when ``Connection.close()`` enqueues ``_STOP_RUNNING_SENTINEL``
-    — so a solo ``-m llm_e2e`` run that PASSES still hangs forever at
-    interpreter shutdown, blocked in CPython's ``threading._shutdown`` join.
-
-    Recording at the ``aiosqlite.connect`` level catches every connection
-    created during a test regardless of where it was born (child agents run
-    as asyncio tasks in this same process), including the checkpointer saver
-    connections and any registry/pending-injection store connections.
-
-    Closing at each test's teardown (instead of session end) bounds each
-    connection's lifetime. Tests that open no connections (the hermetic
-    completion e2e file, and in-suite runs where the child build is stubbed)
-    record an empty list, so this fixture is a no-op for them.
+    This fixture is deliberately NOT autouse any more: production now owns
+    every aiosqlite connection lifecycle (``ThreadSafeAsyncSqliteSaver.aclose``
+    on child-checkpointer retry/final cleanup, ``hold_agent``/``release_agent``
+    on checkpointer replacement, and ``try/finally: await db.close()`` on
+    short-lived connections). An autouse monkeypatch around ``aiosqlite.connect``
+    silently closed whatever production forgot, masking real connection leaks.
+    Leaks that still occur are now surfaced by ``pytest_sessionfinish`` instead
+    of being hidden; a test that knowingly uses a leaky stub can request this
+    fixture explicitly.
     """
     opened: list[aiosqlite.Connection] = []
     real_connect = aiosqlite.connect
@@ -366,9 +360,11 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     (neither an aiosqlite connection nor an snkv store had been closed; see
     ``_close_aiosqlite_connections_at_teardown`` above for the per-test fix).
 
-    Anything that still slips through is reported with its stacks, and the
-    process hard-exits after a short grace so a test leak can never become a
-    hung job.
+    Anything that still slips through is reported with its stacks, then marked
+    daemon so CPython's exit join cannot hang the process. We deliberately do
+    NOT call ``os._exit``: that used to bypass pytest's terminal summary,
+    atexit hooks (including coverage write-out) and any later failure, and
+    forced the exit code captured at sessionfinish time over the real result.
     """
     # Flush marker-driven coverage shards before the thread leak check. Failures
     # here must never change the test outcome, so each write is best-effort.
@@ -405,18 +401,14 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     print(
         f"\n[tests/conftest] {len(survivors)} non-daemon thread(s) outlived the session: "
         f"{[thread.name for thread in survivors]}\n"
-        "Whoever opened them must close them (see _close_aiosqlite_connections_at_teardown "
-        "for the pattern); exiting anyway so they cannot hang the process.",
+        "Whoever opened them must close them (production owns aiosqlite "
+        "lifecycle via aclose / hold_agent / try-finally); marking them daemon "
+        "so they cannot hang the process while pytest exits normally.",
         flush=True,
     )
     faulthandler.dump_traceback(all_threads=True)
-
-    status = int(exitstatus)
-
-    def _exit_when_reported() -> None:
-        # Grace for the terminal summary (and any coverage write-out) to reach
-        # the log before the process is taken down.
-        time.sleep(3.0)
-        os._exit(status)
-
-    threading.Thread(target=_exit_when_reported, name="session-hard-exit", daemon=True).start()
+    for thread in survivors:
+        try:
+            thread.daemon = True
+        except RuntimeError:  # thread finished between enumerate() and here
+            pass

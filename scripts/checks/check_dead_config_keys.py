@@ -287,7 +287,15 @@ def main(argv: list[str] | None = None) -> int:
     baseline = _load_baseline(args.baseline)
     violations, pruned = evaluate(dead, ambiguous, baseline)
 
-    if not args.baseline.is_file() or args.update:
+    if not args.baseline.is_file() and not args.update:
+        print(
+            f"dead-config-keys ratchet FAILED — baseline missing at {args.baseline}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
+        )
+        return 1
+
+    if args.update:
         try:
             from scripts.checks.ratchet_common import diff_summary
         except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
@@ -295,11 +303,14 @@ def main(argv: list[str] | None = None) -> int:
 
         new_payload = {"schema": 1, "dead_keys": dead, "ambiguous_keys": ambiguous}
         _write_baseline(args.baseline, dead, ambiguous)
-        tag = "initialised" if not args.baseline.is_file() else "updated"
         print(
-            f"dead-config-keys ratchet: baseline {tag} "
+            f"dead-config-keys ratchet: baseline updated "
             f"({len(dead)} dead, {len(ambiguous)} ambiguous): "
             f"{diff_summary(baseline, new_payload)}"
+        )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
         )
         return 0
 

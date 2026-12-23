@@ -141,21 +141,18 @@ def test_call_budget_exceeded_terminates() -> None:
 
 
 def test_env_scrub_removes_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The child env builder strips secrets regardless of host sandbox shims.
+
+    Asserting on ``build_child_env`` directly keeps the test hermetic: on hosts
+    where ``_resolve_sandboxed_argv`` wraps the child in a sandbox shim, the
+    shim's own Popen carries the ambient environment and is not the builder's
+    scrubbed env under test.
+    """
     monkeypatch.setenv("FAKE_SERVICE_API_KEY", "super-secret-value")
-    captured: dict = {}
-    real_popen = runner.subprocess.Popen
-
-    def _capture(*args, **kwargs):
-        captured["env"] = kwargs.get("env")
-        return real_popen(*args, **kwargs)
-
-    monkeypatch.setattr(runner.subprocess, "Popen", _capture)
-    result = _run("print('ok')\n", _config())
-    assert result["status"] == "ok"
-    env = captured["env"]
+    env = runner.build_child_env("/tmp/ptc-stub", "rpc-token")
     assert "FAKE_SERVICE_API_KEY" not in env
     assert "super-secret-value" not in set(env.values())
-    assert env["PYTHONPATH"].startswith("/") or env["PYTHONPATH"]
+    assert env["PYTHONPATH"] == "/tmp/ptc-stub"
 
 
 def test_success_exit_code_is_zero() -> None:

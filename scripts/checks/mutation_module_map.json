@@ -5,11 +5,5 @@
   ],
   "runtime/lane/": [
     "tests/runtime/lane/"
-  ],
-  "context_engine/store/": [
-    "tests/context_engine/store/"
-  ],
-  "skills/builtin/core/cron/": [
-    "tests/skills/builtin/core/cron/"
   ]
 }

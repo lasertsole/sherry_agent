@@ -2,6 +2,7 @@
   "helpers": [
     "scaled",
     "matrix_recorder.assert_covered",
-    "assert_raises"
+    "assert_raises",
+    "_assert"
   ]
 }

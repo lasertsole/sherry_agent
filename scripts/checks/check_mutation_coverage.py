@@ -1,9 +1,16 @@
-"""Ratchet gate for per-module mutation scores (nightly, non-blocking on PR).
+"""Experimental per-module mutation-score ratchet (NOT wired into CI).
+
+``mutation-coverage.yml`` runs mutmut as a best-effort diagnostic only; this
+gate is retained for a future compatible runner and is not a required check.
+Dimension 1 (assertion coverage) is enforced by ``check_assertion_coverage.py``
+in ``ci.yml``.
 
 The gate reads normalized stats produced by :mod:`scripts.checks.mutation_stats`
 and enforces three rules: the module set may only grow, ``killed`` may not
 decrease, and ``score`` may not fall more than 0.005 below the reviewed
 baseline. ``--update`` is reserved for deliberate baseline review commits.
+An all-zero baseline is rejected so zero mutants can never be locked in as a
+floor.
 """
 
 from __future__ import annotations
@@ -27,10 +34,20 @@ def load(path: Path) -> dict[str, Any]:
     return data
 
 
+def _has_killed_mutants(stats: dict[str, Any]) -> bool:
+    """Return True when at least one module recorded a real killed mutant."""
+    return any(int(mod.get("killed", 0)) > 0 for mod in stats["modules"].values())
+
+
 def compare(current: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
     """Return ratchet violations for current stats against a baseline."""
     now = current["modules"]
     before = baseline["modules"]
+    if not _has_killed_mutants(baseline):
+        return [
+            "baseline has zero killed mutants in every module; "
+            "ratchet cannot enforce anything (initialize from a real mutmut run)"
+        ]
     failures: list[str] = []
     for module, old in before.items():
         if module not in now:
@@ -71,6 +88,13 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     if args.update:
+        if not _has_killed_mutants(current):
+            print(
+                "Mutation coverage ratchet FAILED — refusing to write an all-zero "
+                "baseline (no mutants killed); initialize from a real mutmut run",
+                file=sys.stderr,
+            )
+            return 1
         try:
             from scripts.checks.ratchet_common import diff_summary, load_any_baseline
         except ModuleNotFoundError:  # direct `python scripts/checks/...` invocation
@@ -81,6 +105,10 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"Mutation coverage ratchet: baseline updated "
             f"({len(current['modules'])} modules): {diff_summary(previous, current)}"
+        )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
         )
         return 0
 

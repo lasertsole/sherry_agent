@@ -114,6 +114,7 @@ markers = [
     "boundary: boundary and edge-value tests",
     "combination: combinatorial / interaction tests",
     "property: property-based tests",
+    "real_sandbox_policy: opt out of the suite-wide hermetic sandbox predicate pin to exercise real degradation paths",
 ]
 
 [tool.coverage.run]
@@ -474,6 +475,9 @@ allow_indirect_imports = true
 ignore_imports = ["agent.wrapper.* -> agent.wrapper.*"]
 
 [tool.mutmut]
+# Experimental diagnostic only — NOT a required CI gate (see mutation-coverage.yml).
+# `source_paths` and `scripts/checks/mutation_module_map.json` must stay in sync;
+# tests/checks/test_check_mutation_coverage.py pins that invariant.
 # mutmut 3.10 renamed ``paths_to_mutate`` to ``source_paths``; keep the modern
 # key so a nightly run does not emit a deprecation warning into the gate log.
 source_paths = ["agent/tools/taskflow/", "runtime/lane/"]

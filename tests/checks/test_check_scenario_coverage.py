@@ -60,7 +60,10 @@ def test_main_bootstraps_then_enforces(tmp_path: Path, capsys) -> None:
     shards = tmp_path / "shards"
     _shard(shards, "backend-a", {"UC-01": {"covered": 1, "nodeids": ["n"]}})
 
-    assert main([], baseline_path=baseline, output_dir=shards, registry_path=registry) == 0
+    assert main([], baseline_path=baseline, output_dir=shards, registry_path=registry) == 1
+    assert (
+        main(["--update"], baseline_path=baseline, output_dir=shards, registry_path=registry) == 0
+    )
     assert baseline.is_file()
 
     _shard(shards, "backend-a", {"UC-01": {"covered": 0, "nodeids": ["n"]}})

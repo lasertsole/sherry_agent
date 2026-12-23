@@ -4,12 +4,16 @@
 name: Boundary coverage (nightly)
 
 on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
   schedule:
     - cron: "43 3 * * 2" # Tuesdays 03:43 UTC
   workflow_dispatch:
 
 concurrency:
-  group: boundary-coverage-nightly
+  group: boundary-coverage-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

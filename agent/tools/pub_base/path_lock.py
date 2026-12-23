@@ -71,6 +71,17 @@ def active_path_locks() -> int:
         return len(_registry)
 
 
+def waiting_writer_count() -> int:
+    """Number of writers currently queued on a per-path gate.
+
+    Exposed for tests so a "writer waits for reader" assertion can synchronize
+    on the writer actually reaching the queue instead of sleeping a fixed
+    wall-clock interval.
+    """
+    with _registry_guard:
+        return sum(entry.waiting_writers for entry in _registry.values())
+
+
 def _entry(path: Path) -> tuple[str, _LockEntry]:
     key = str(path)
     with _registry_guard:

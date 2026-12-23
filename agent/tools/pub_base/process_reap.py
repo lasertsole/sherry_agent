@@ -332,6 +332,10 @@ class ProcessWatchdog:
         """True once the timeout elapsed and ``on_timeout`` ran."""
         return self._fired.is_set()
 
+    def wait(self, timeout: float | None = None) -> bool:
+        """Block until the watchdog fires; return True if it fired in time."""
+        return self._fired.wait(timeout)
+
     def _fire(self) -> None:
         self._fired.set()
         try:

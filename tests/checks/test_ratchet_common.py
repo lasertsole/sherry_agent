@@ -83,7 +83,8 @@ def test_run_gate_bootstraps_then_ratchets(tmp_path: Path, capsys) -> None:
     shards = tmp_path / "shards"
     _shard(shards, "a", {"cell": {"covered": 1}})
 
-    assert _run(shards, baseline) == 0
+    assert _run(shards, baseline) == 1
+    assert _run(shards, baseline, argv=["--update"]) == 0
     assert baseline.is_file()
     assert rc.read_baseline(baseline)["cell"]["covered"] == 1
 

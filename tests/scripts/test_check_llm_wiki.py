@@ -59,3 +59,16 @@ def test_check_markdown_output(gate: ModuleType, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(gate, "lint_wiki", lambda **_: {})
     assert gate.main(["--format", "markdown"]) == 0
     assert "## Medium" in capsys.readouterr().out
+
+
+def test_skip_if_no_wiki_bypasses_strict_high_findings(
+    gate: ModuleType, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        gate, "get_wiki_path", lambda: SimpleNamespace(exists=lambda: False), raising=False
+    )
+    monkeypatch.setattr(gate, "lint_wiki", lambda **_: pytest.fail("lint must not run"))
+    assert gate.main(["--strict", "--skip-if-no-wiki"]) == 0
+    assert "skipped" in capsys.readouterr().out

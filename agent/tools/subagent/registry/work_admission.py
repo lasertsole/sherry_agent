@@ -5,6 +5,8 @@ from loguru import logger
 
 _root_work_tasks: set[asyncio.Task] = set()
 _draining: bool = False
+#: Production delay between drain mode ending and deferred work being retried.
+_DRAIN_RETRY_DELAY: float = 5.0
 
 
 def is_gateway_draining() -> bool:
@@ -22,7 +24,7 @@ async def run_with_work_admission(coro, label: str = "unknown") -> None:
     """Submit a coroutine as root work; defers it if the gateway is draining."""
     if is_gateway_draining():
         logger.info("Gateway draining, scheduling retry for: {}", label)
-        task = asyncio.create_task(_schedule_drain_retry(coro, label, delay=5.0))
+        task = asyncio.create_task(_schedule_drain_retry(coro, label, delay=_DRAIN_RETRY_DELAY))
         _root_work_tasks.add(task)
         task.add_done_callback(_root_work_tasks.discard)
         return

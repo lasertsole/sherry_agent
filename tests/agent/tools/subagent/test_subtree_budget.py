@@ -266,12 +266,18 @@ class TestCascadeKill:
     @pytest.mark.asyncio
     async def test_a_kill_failure_never_escapes(self, monkeypatch):
         run = _run("r-parent", PARENT_KEY, status=ExecutionStatus.TERMINAL)
+        calls: list[str] = []
 
-        async def _boom(*_args: Any, **_kwargs: Any):
+        async def _boom(run_id: str, *_args: Any, **_kwargs: Any):
+            calls.append(run_id)
             raise RuntimeError("registry down")
 
         monkeypatch.setattr(kill_mod, "kill_descendants_of_run", _boom)
 
-        await lifecycle._kill_descendants_after_failure(
-            run, RunOutcome(status=RunOutcomeStatus.TIMEOUT)
+        assert (
+            await lifecycle._kill_descendants_after_failure(
+                run, RunOutcome(status=RunOutcomeStatus.TIMEOUT)
+            )
+            is None
         )
+        assert calls == ["r-parent"]

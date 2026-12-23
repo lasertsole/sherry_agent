@@ -186,6 +186,14 @@ def test_main_bootstraps_then_ratchets_with_fake_coverage(
             registry_path=registry_path,
             baseline_path=baseline_path,
         )
+        == 1
+    )
+    assert (
+        crc.main(
+            ["--coverage-json", str(cov_path), "--update"],
+            registry_path=registry_path,
+            baseline_path=baseline_path,
+        )
         == 0
     )
     assert baseline_path.is_file()

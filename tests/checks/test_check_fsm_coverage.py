@@ -65,7 +65,8 @@ def test_main_initialises_then_enforces_baseline(tmp_path, capsys):
     output.mkdir()
     baseline = tmp_path / "baseline.json"
     _shard(output / "a.json", "A", 3, 4, 5, 6)
-    assert main([], baseline_path=baseline, output_dir=output) == 0
+    assert main([], baseline_path=baseline, output_dir=output) == 1
+    assert main(["--update"], baseline_path=baseline, output_dir=output) == 0
     assert baseline.is_file()
 
     _shard(output / "a.json", "A", 3, 2, 5, 6)

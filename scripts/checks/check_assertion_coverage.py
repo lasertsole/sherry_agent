@@ -295,14 +295,19 @@ def main(
             f"Assertion coverage ratchet: baseline updated "
             f"({len(current['modules'])} modules): {diff_summary(previous_payload, new_payload)}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline_path.is_file():
-        write_baseline(baseline_path, build_baseline(current))
         print(
-            f"Assertion coverage ratchet: baseline initialised ({len(current['modules'])} modules)"
+            f"Assertion coverage ratchet FAILED — baseline missing at {baseline_path}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
         )
-        return 0
+        return 1
 
     try:
         baseline = read_baseline(baseline_path)

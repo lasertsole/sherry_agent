@@ -12,7 +12,7 @@ Usage::
 
 Behaviour:
 
-* No baseline yet → write it and pass (first run bootstraps).
+* No baseline yet → FAIL (initialise deliberately with ``--update`` in a reviewed commit).
 * A subtree missing from the baseline → FAIL (a new tree cannot slip in
   unmeasured).
 * A subtree or the total above its baseline → FAIL naming the delta.
@@ -49,10 +49,13 @@ def main(argv: list[str]) -> int:
     current = measure()
     baseline = _load_baseline()
 
-    if baseline is None:
-        _write(current)
-        print(f"type-debt ratchet: baseline initialised (total {current['total']})")
-        return 0
+    if baseline is None and "--update" not in argv:
+        print(
+            "type-debt ratchet FAILED — baseline missing; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
+        )
+        return 1
 
     if "--update" in argv:
         try:
@@ -64,6 +67,10 @@ def main(argv: list[str]) -> int:
         print(
             f"type-debt ratchet: baseline updated to {current['total']}: "
             f"{diff_summary(baseline, current)}"
+        )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
         )
         return 0
 

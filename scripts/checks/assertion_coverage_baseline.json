@@ -13,7 +13,6 @@
     "tests/agent/middlewares/test_scaffolding.py::test_verify_required_names_coverage_passes": "pre-existing test without a detectable assertion",
     "tests/agent/middlewares/test_summarization_comprehensive.py::test_before_agent_no_session_key_noop": "pre-existing test without a detectable assertion",
     "tests/agent/middlewares/test_tool_guardrails.py::test_guardrail_event_is_fail_open": "pre-existing test without a detectable assertion",
-    "tests/agent/test_safe_tool_node_observer.py::test_observer_failure_never_escapes": "pre-existing test without a detectable assertion",
     "tests/agent/test_safe_tool_node_observer.py::test_observer_is_a_noop_when_nobody_registered_it": "pre-existing test without a detectable assertion",
     "tests/agent/tools/file_tools/test_file_lock_cross_process.py::test_the_lock_is_per_target": "pre-existing test without a detectable assertion",
     "tests/agent/tools/plan_mode/test_intent_anchor_lifecycle.py::test_clear_failure_never_raises": "pre-existing test without a detectable assertion",
@@ -23,14 +22,6 @@
     "tests/agent/tools/pub_base/test_pub_base_shared.py::test_non_dict_metadata_treated_as_main": "pre-existing test without a detectable assertion",
     "tests/agent/tools/pub_base/test_pub_base_shared.py::test_sandbox_true_never_gated": "pre-existing test without a detectable assertion",
     "tests/agent/tools/pub_base/test_safe_exec.py::test_normal_task_code_passes": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_a_full_access_child_inherits_the_operator_choice": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_a_usable_backend_allows_every_scope": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_an_unrequested_sandbox_is_not_gated": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_main_keeps_the_hitl_gated_degrade": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_off_is_an_explicit_operator_choice": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_required_is_left_to_the_backend_error": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_required_is_still_refused_for_a_full_access_child": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py::test_the_inherited_choice_covers_background_scopes_too": "pre-existing test without a detectable assertion",
     "tests/agent/tools/pub_base/test_skill_usage.py::test_bundled_skill_skipped": "pre-existing test without a detectable assertion",
     "tests/agent/tools/pub_base/test_skill_usage.py::test_empty_name_noop": "pre-existing test without a detectable assertion",
     "tests/agent/tools/pub_base/test_skill_usage.py::test_empty_name_skipped": "pre-existing test without a detectable assertion",
@@ -38,51 +29,16 @@
     "tests/agent/tools/subagent/test_hooks.py::test_clear_hooks": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_pending_injection_matrix.py::test_pair_matrix": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_pending_injection_matrix.py::test_transition_matrix": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/subagent/test_subtree_budget.py::test_a_kill_failure_never_escapes": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_sweeper_events.py::test_fallback_interval_still_sweeps_without_a_notification": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_terminal_gen.py::test_retire_nonexistent": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_timeout_client_reset.py::test_reset_fail_open_without_model_or_method": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_timeout_client_reset.py::test_reset_is_fail_open_for_none_child": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/subagent/test_work_admission.py::test_exception_does_not_crash": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/subagent/test_work_admission.py::test_task_removed_after_completion": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_writable_dirs.py::test_empty_scope_allows_any_path": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_writable_dirs.py::test_terminal_write_inside_writable_allowed": "pre-existing test without a detectable assertion",
     "tests/agent/tools/subagent/test_writable_dirs.py::test_write_file_inside_writable": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/taskflow/test_progress_push.py::test_push_swallows_a_failing_socket": "pre-existing test without a detectable assertion",
     "tests/agent/tools/test_concurrent_write_protection.py::test_accounting_never_raises": "pre-existing test without a detectable assertion",
-    "tests/agent/tools/test_web_search_fallback.py::test_a_send_failure_never_reaches_the_search": "pre-existing test without a detectable assertion",
     "tests/config/test_features_infra_side.py::test_shipped_default_passes_validation": "pre-existing test without a detectable assertion",
     "tests/context_engine/curator/test_curator_skill_write_provider.py::test_merge_umbrella_skills_aborts_before_llm": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_auth_permanent_via_sdk_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_auth_via_401_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_auth_via_403_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_billing_via_402_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_billing_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_content_policy_blocked_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_context_overflow_via_400_plus_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_context_overflow_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_format_error_via_400_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_image_too_large_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_invalid_response_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_model_not_found_via_404_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_model_not_found_via_sdk_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_overloaded_via_503_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_overloaded_via_529_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_payload_too_large_via_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_payload_too_large_via_string": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_provider_policy_blocked_via_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_rate_limit_via_429_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_rate_limit_via_sdk_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_real_httpx_remote_protocol_error_when_available": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_server_error_via_500_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_server_error_via_sdk_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_ssl_via_builtin_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_ssl_via_warning_message": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_timeout_via_504_status": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_timeout_via_builtin_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_timeout_via_sdk_type": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_unknown_fallback": "pre-existing test without a detectable assertion",
-    "tests/pub/func/message/test_llm_error_classifier.py::test_upstream_rate_limit_via_429_plus_message": "pre-existing test without a detectable assertion",
     "tests/server/service/test_browser_manager.py::test_unknown_events_are_ignored": "pre-existing test without a detectable assertion",
     "tests/server/service/test_model_download_events.py::test_a_builder_error_does_not_escape": "pre-existing test without a detectable assertion",
     "tests/server/service/test_session_cleanup_service.py::test_evidence_purge_failure_does_not_block_session_cleanup": "pre-existing test without a detectable assertion",
@@ -409,8 +365,8 @@
       "tests": 11
     },
     "tests/agent/middlewares/test_heartbeat_staleness.py": {
-      "asserting": 11,
-      "tests": 11
+      "asserting": 13,
+      "tests": 13
     },
     "tests/agent/middlewares/test_heartbeat_staleness_question_e2e.py": {
       "asserting": 2,
@@ -609,8 +565,8 @@
       "tests": 6
     },
     "tests/agent/middlewares/test_subagent_completion_drain_reminder.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/middlewares/test_subagent_task_anchor.py": {
       "asserting": 4,
@@ -681,6 +637,10 @@
       "tests": 18
     },
     "tests/agent/middlewares/test_terminal_gate_file_write.py": {
+      "asserting": 8,
+      "tests": 8
+    },
+    "tests/agent/middlewares/test_terminal_gate_rg_nudge.py": {
       "asserting": 8,
       "tests": 8
     },
@@ -797,7 +757,7 @@
       "tests": 8
     },
     "tests/agent/test_safe_tool_node_observer.py": {
-      "asserting": 2,
+      "asserting": 3,
       "tests": 4
     },
     "tests/agent/test_safe_tool_node_session.py": {
@@ -1233,8 +1193,8 @@
       "tests": 11
     },
     "tests/agent/tools/pub_base/test_python_repl_tool.py": {
-      "asserting": 40,
-      "tests": 40
+      "asserting": 45,
+      "tests": 45
     },
     "tests/agent/tools/pub_base/test_read_state.py": {
       "asserting": 20,
@@ -1265,7 +1225,7 @@
       "tests": 5
     },
     "tests/agent/tools/pub_base/test_sandbox_guard_degrade.py": {
-      "asserting": 1,
+      "asserting": 9,
       "tests": 9
     },
     "tests/agent/tools/pub_base/test_sandbox_landlock.py": {
@@ -1381,8 +1341,8 @@
       "tests": 4
     },
     "tests/agent/tools/subagent/registry/test_lifecycle_shutdown.py": {
-      "asserting": 3,
-      "tests": 3
+      "asserting": 4,
+      "tests": 4
     },
     "tests/agent/tools/subagent/registry/test_run_queries.py": {
       "asserting": 4,
@@ -1401,8 +1361,8 @@
       "tests": 2
     },
     "tests/agent/tools/subagent/spawn/test_functional_role_integration.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 8,
+      "tests": 8
     },
     "tests/agent/tools/subagent/spawn/test_load_gate_integration.py": {
       "asserting": 6,
@@ -1489,8 +1449,8 @@
       "tests": 3
     },
     "tests/agent/tools/subagent/test_completion_judge.py": {
-      "asserting": 15,
-      "tests": 15
+      "asserting": 16,
+      "tests": 16
     },
     "tests/agent/tools/subagent/test_completion_message.py": {
       "asserting": 13,
@@ -1525,8 +1485,8 @@
       "tests": 19
     },
     "tests/agent/tools/subagent/test_event_bus.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/tools/subagent/test_execution_status_matrix.py": {
       "asserting": 2,
@@ -1709,16 +1669,16 @@
       "tests": 18
     },
     "tests/agent/tools/subagent/test_sessions_messages.py": {
-      "asserting": 24,
-      "tests": 24
+      "asserting": 25,
+      "tests": 25
     },
     "tests/agent/tools/subagent/test_sessions_spawn_timeout.py": {
       "asserting": 13,
       "tests": 13
     },
     "tests/agent/tools/subagent/test_sessions_yield_pending.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 9,
+      "tests": 9
     },
     "tests/agent/tools/subagent/test_settle_wake.py": {
       "asserting": 15,
@@ -1729,8 +1689,8 @@
       "tests": 2
     },
     "tests/agent/tools/subagent/test_spawn.py": {
-      "asserting": 71,
-      "tests": 71
+      "asserting": 72,
+      "tests": 72
     },
     "tests/agent/tools/subagent/test_spawn_direct_e2e.py": {
       "asserting": 4,
@@ -1765,8 +1725,8 @@
       "tests": 6
     },
     "tests/agent/tools/subagent/test_structured_output_wiring.py": {
-      "asserting": 19,
-      "tests": 19
+      "asserting": 20,
+      "tests": 20
     },
     "tests/agent/tools/subagent/test_subagent_completion_e2e.py": {
       "asserting": 8,
@@ -1777,7 +1737,7 @@
       "tests": 3
     },
     "tests/agent/tools/subagent/test_subtree_budget.py": {
-      "asserting": 13,
+      "asserting": 14,
       "tests": 14
     },
     "tests/agent/tools/subagent/test_sweeper_backoff.py": {
@@ -1809,7 +1769,7 @@
       "tests": 15
     },
     "tests/agent/tools/subagent/test_work_admission.py": {
-      "asserting": 6,
+      "asserting": 8,
       "tests": 8
     },
     "tests/agent/tools/subagent/test_workspace_isolation.py": {
@@ -1849,8 +1809,8 @@
       "tests": 2
     },
     "tests/agent/tools/taskflow/test_checklist_extractor.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 18,
+      "tests": 18
     },
     "tests/agent/tools/taskflow/test_complete_step.py": {
       "asserting": 8,
@@ -1889,8 +1849,8 @@
       "tests": 13
     },
     "tests/agent/tools/taskflow/test_evidence_collector.py": {
-      "asserting": 39,
-      "tests": 39
+      "asserting": 41,
+      "tests": 41
     },
     "tests/agent/tools/taskflow/test_evidence_concurrent.py": {
       "asserting": 2,
@@ -1957,11 +1917,11 @@
       "tests": 4
     },
     "tests/agent/tools/taskflow/test_plan_replan_loop.py": {
-      "asserting": 31,
-      "tests": 31
+      "asserting": 34,
+      "tests": 34
     },
     "tests/agent/tools/taskflow/test_progress_push.py": {
-      "asserting": 12,
+      "asserting": 13,
       "tests": 13
     },
     "tests/agent/tools/taskflow/test_reference_integrity.py": {
@@ -2065,16 +2025,16 @@
       "tests": 11
     },
     "tests/agent/tools/taskflow/test_taskflow_merged_dispatch.py": {
-      "asserting": 18,
-      "tests": 18
+      "asserting": 19,
+      "tests": 19
     },
     "tests/agent/tools/taskflow/test_taskflow_plan_auto_dispatch.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/agent/tools/taskflow/test_taskflow_plan_skills.py": {
-      "asserting": 6,
-      "tests": 6
+      "asserting": 8,
+      "tests": 8
     },
     "tests/agent/tools/taskflow/test_taskflow_progress.py": {
       "asserting": 10,
@@ -2085,12 +2045,12 @@
       "tests": 4
     },
     "tests/agent/tools/taskflow/test_taskflow_tools.py": {
-      "asserting": 29,
-      "tests": 29
+      "asserting": 30,
+      "tests": 30
     },
     "tests/agent/tools/taskflow/test_taskflow_wait_all.py": {
-      "asserting": 14,
-      "tests": 14
+      "asserting": 19,
+      "tests": 19
     },
     "tests/agent/tools/taskflow/test_template_store.py": {
       "asserting": 9,
@@ -2105,12 +2065,16 @@
       "tests": 29
     },
     "tests/agent/tools/taskflow/test_update_steps.py": {
-      "asserting": 31,
-      "tests": 31
+      "asserting": 33,
+      "tests": 33
     },
     "tests/agent/tools/taskflow/test_validation.py": {
       "asserting": 8,
       "tests": 8
+    },
+    "tests/agent/tools/taskflow/test_wait_all_timeout.py": {
+      "asserting": 6,
+      "tests": 6
     },
     "tests/agent/tools/taskflow/test_watchdog.py": {
       "asserting": 17,
@@ -2264,6 +2228,10 @@
       "asserting": 1,
       "tests": 1
     },
+    "tests/agent/tools/test_tool_scaffolding.py": {
+      "asserting": 14,
+      "tests": 14
+    },
     "tests/agent/tools/test_tool_schema_goldens.py": {
       "asserting": 2,
       "tests": 2
@@ -2273,7 +2241,7 @@
       "tests": 28
     },
     "tests/agent/tools/test_web_search_fallback.py": {
-      "asserting": 27,
+      "asserting": 28,
       "tests": 28
     },
     "tests/agent/tools/test_web_search_retry.py": {
@@ -2380,6 +2348,10 @@
       "asserting": 8,
       "tests": 8
     },
+    "tests/agent/wrapper/test_provider_contracts.py": {
+      "asserting": 8,
+      "tests": 8
+    },
     "tests/bus/test_bus_core.py": {
       "asserting": 13,
       "tests": 13
@@ -2421,8 +2393,8 @@
       "tests": 3
     },
     "tests/checks/test_check_mutation_coverage.py": {
-      "asserting": 5,
-      "tests": 5
+      "asserting": 8,
+      "tests": 8
     },
     "tests/checks/test_check_perf_coverage.py": {
       "asserting": 9,
@@ -2868,6 +2840,10 @@
       "asserting": 29,
       "tests": 29
     },
+    "tests/evals/test_code_intel_index.py": {
+      "asserting": 2,
+      "tests": 2
+    },
     "tests/evals/test_code_wiki_suite.py": {
       "asserting": 10,
       "tests": 10
@@ -2885,8 +2861,8 @@
       "tests": 11
     },
     "tests/evals/test_deepswe_cache_health.py": {
-      "asserting": 15,
-      "tests": 15
+      "asserting": 22,
+      "tests": 22
     },
     "tests/evals/test_deepswe_code_intel.py": {
       "asserting": 4,
@@ -2925,8 +2901,8 @@
       "tests": 2
     },
     "tests/evals/test_deepswe_report.py": {
-      "asserting": 9,
-      "tests": 9
+      "asserting": 10,
+      "tests": 10
     },
     "tests/evals/test_deepswe_report_regression.py": {
       "asserting": 3,
@@ -3017,8 +2993,8 @@
       "tests": 7
     },
     "tests/evals/test_runtime_trace.py": {
-      "asserting": 9,
-      "tests": 9
+      "asserting": 12,
+      "tests": 12
     },
     "tests/evals/test_saas_workspace_suite.py": {
       "asserting": 8,
@@ -3397,7 +3373,7 @@
       "tests": 42
     },
     "tests/pub/func/message/test_llm_error_classifier.py": {
-      "asserting": 26,
+      "asserting": 56,
       "tests": 56
     },
     "tests/pub/func/message/test_message_utils.py": {
@@ -3632,6 +3608,18 @@
       "asserting": 11,
       "tests": 11
     },
+    "tests/scripts/checks/test_check_shutdown_wiring.py": {
+      "asserting": 5,
+      "tests": 5
+    },
+    "tests/scripts/checks/test_check_strict_subset.py": {
+      "asserting": 5,
+      "tests": 5
+    },
+    "tests/scripts/checks/test_check_template_annotations.py": {
+      "asserting": 5,
+      "tests": 5
+    },
     "tests/scripts/test_check_blob_size.py": {
       "asserting": 5,
       "tests": 5
@@ -3653,8 +3641,8 @@
       "tests": 21
     },
     "tests/scripts/test_check_llm_wiki.py": {
-      "asserting": 4,
-      "tests": 4
+      "asserting": 5,
+      "tests": 5
     },
     "tests/scripts/test_check_mermaid.py": {
       "asserting": 8,
@@ -3665,8 +3653,8 @@
       "tests": 18
     },
     "tests/scripts/test_check_rag_eval_baseline.py": {
-      "asserting": 8,
-      "tests": 8
+      "asserting": 9,
+      "tests": 9
     },
     "tests/scripts/test_check_repo_boundaries.py": {
       "asserting": 3,
@@ -3683,6 +3671,10 @@
     "tests/scripts/test_check_wiki_verify.py": {
       "asserting": 4,
       "tests": 4
+    },
+    "tests/scripts/test_conftest_teardown.py": {
+      "asserting": 2,
+      "tests": 2
     },
     "tests/scripts/test_incremental_typecheck.py": {
       "asserting": 6,
@@ -4025,8 +4017,8 @@
       "tests": 4
     },
     "tests/server/test_graceful_shutdown.py": {
-      "asserting": 7,
-      "tests": 7
+      "asserting": 10,
+      "tests": 10
     },
     "tests/server/test_http_helpers.py": {
       "asserting": 10,
@@ -4681,8 +4673,8 @@
       "tests": 2
     },
     "tests/workspace/test_prompt_builder_taskflow.py": {
-      "asserting": 17,
-      "tests": 17
+      "asserting": 19,
+      "tests": 19
     },
     "tests/workspace/test_prompt_builder_todos.py": {
       "asserting": 19,

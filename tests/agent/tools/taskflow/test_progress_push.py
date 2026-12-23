@@ -203,8 +203,11 @@ async def test_push_is_a_quiet_no_op_without_a_socket(monkeypatch: pytest.Monkey
 async def test_push_swallows_a_failing_socket(monkeypatch: pytest.MonkeyPatch) -> None:
     from agent.tools.taskflow import progress_push
 
+    sent: list[str] = []
+
     class _Boom:
         async def send_text(self, text: str) -> None:
+            sent.append(text)
             raise RuntimeError("socket gone")
 
     import runtime.session.ws_push as ws_push
@@ -215,7 +218,10 @@ async def test_push_swallows_a_failing_socket(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(progress_push.store_sqlite, "get_active_flows_sync", lambda sid: [])
 
     # Must not raise: a send failure can never break the tool that mutated the flow.
-    await push_taskflow_progress("sess-1")
+    assert await push_taskflow_progress("sess-1") is None
+    # The frame was actually attempted (a real failing socket), not skipped.
+    assert len(sent) == 1
+    assert "taskflow_updated" in sent[0]
 
 
 # ── wiring: a real mutation pushes, and the refresh answers the same shape ───

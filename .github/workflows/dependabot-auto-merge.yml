@@ -9,7 +9,35 @@ permissions:
   pull-requests: write
 
 jobs:
+  verify:
+    name: Sanity tests for Dependabot updates
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv + Python 3.13
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked dependencies (minus heavy local-inference packages)
+        run: >
+          uv sync --frozen
+          --no-install-package llama-cpp-python
+          --no-install-package funasr
+          --no-install-package torch
+
+      - name: Fast Python sanity tests
+        run: uv run --no-sync pytest -q -m unit tests/checks tests/scripts/test_workflow_yaml.py
+
+      - name: Lint
+        run: uvx --from ruff==0.16.6 ruff check .
+
   dependabot:
+    needs: verify
     runs-on: ubuntu-latest
     if: github.actor == 'dependabot[bot]'
     steps:

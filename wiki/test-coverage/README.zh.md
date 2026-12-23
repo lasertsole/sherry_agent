@@ -5,7 +5,7 @@
 | 维度 | 闸门 | 基线 | 工作流 |
 |---|---|---|---|
 | 断言 | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
-| 变异 | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` | `mutation-coverage.yml` |
+| 变异（实验性，非门禁） | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json`（未初始化） | `mutation-coverage.yml` |
 | 场景 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
 | 边界 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
 | 组合 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
@@ -38,6 +38,6 @@ uv run --no-sync pytest -q -m combination
 uv run --no-sync python scripts/checks/check_combination_coverage.py
 ```
 
-## 变异门回退
+## 变异诊断（实验性，非门禁）
 
-`mutmut` 3.10 只把被变异的源码复制进沙箱。本仓库 taskflow 模块会导入未复制的兄弟包，因此统计阶段可能因与变异体无关的原因失败。变异工作流会把这种情况报告为 backlog 警告并跳过闸门；在兼容的变异运行器可用之前，维度一仍由断言门强制把关。
+`mutmut` 3.10 只把被变异的源码复制进沙箱。本仓库 taskflow 模块会导入未复制的兄弟包，因此运行可能因与变异体无关的原因失败。因此 `mutation-coverage.yml` 仅是尽力而为的诊断：只发出通知、不强制任何 ratchet，且 `check_mutation_coverage.py` 会拒绝全零基线，避免把零变异锁为地板。在兼容的变异运行器可用之前，`ci.yml` 中的断言门仍是维度一的强制检查。

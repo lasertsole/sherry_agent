@@ -67,7 +67,8 @@ def test_main_bootstraps_then_ratchets(tmp_path: Path, capsys) -> None:
     shards = tmp_path / "shards"
     _shard(shards, "a", {"cell": _cell()})
 
-    assert main([], baseline_path=baseline_path, output_dir=shards) == 0
+    assert main([], baseline_path=baseline_path, output_dir=shards) == 1
+    assert main(["--update"], baseline_path=baseline_path, output_dir=shards) == 0
     assert baseline_path.is_file()
 
     _shard(shards, "b", {"cell": _cell(covered=0)})

@@ -4,12 +4,14 @@
 name: Combination coverage (nightly)
 
 on:
+  push:
+    branches: [main, dev]
   schedule:
     - cron: "47 3 * * 2" # Tuesdays 03:47 UTC
   workflow_dispatch:
 
 concurrency:
-  group: combination-coverage-nightly
+  group: combination-coverage-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

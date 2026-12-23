@@ -922,12 +922,12 @@ Five-dimension ratchets (all baselines under `scripts/checks/`, all nightly work
 | Dimension | Gate | Shards | Baseline | Workflow |
 |---|---|---|---|---|
 | assertion | `check_assertion_coverage.py` | AST scan | `assertion_coverage_baseline.json` | `ci.yml` |
-| mutation | `check_mutation_coverage.py` | `temp/mutation/stats.json` | `mutation_coverage_baseline.json` | `mutation-coverage.yml` |
+| mutation (experimental, not a gate) | `check_mutation_coverage.py` | `temp/mutation/stats.json` | `mutation_coverage_baseline.json` (uninitialized) | `mutation-coverage.yml` |
 | scenario | `check_scenario_coverage.py` | `temp/scenario-coverage/` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
 | boundary | `check_boundary_coverage.py` | `temp/boundary-coverage/` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
 | combination | `check_combination_coverage.py` | `temp/combination-coverage/` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
 
-`ratchet_common.py` is the shared shard loader/merger/comparator. A baseline may only be rewritten by `scripts/checks/<gate>.py --update` in a reviewed commit; normal runs fail on coverage drops, metadata drift, or unregistered cells.
+`ratchet_common.py` is the shared shard loader/merger/comparator. A baseline may only be rewritten by `scripts/checks/<gate>.py --update` in a reviewed commit; normal runs fail on coverage drops, metadata drift, or unregistered cells. The mutation gate is experimental and NOT wired into CI (`mutation-coverage.yml` is a best-effort diagnostic); `check_mutation_coverage.py` rejects an all-zero baseline so zero mutants can never be locked in as a floor, and the assertion gate in `ci.yml` enforces dimension 1.
 
 `tests/full/` is excluded from the split runner (`--ignore`) and every live-LLM file there is tagged `llm_e2e`, so a bare `pytest` run never collects them. Run one explicitly with `uv run --no-sync pytest -m llm_e2e tests/full/<file>` — addopts default to `not llm_e2e`, so the explicit `-m` is required. Because process startup/teardown dominates the wall clock, run `tests/full/` **one file per process under an external watchdog** (e.g. `timeout 1500 uv run --no-sync pytest -m llm_e2e tests/full/<file>`); measured: 47 cases ≈ 10.8 min of net test time but ≈ 73.7 min wall clock when batched. Hermetic tests belong in the standard tree, not `tests/full/`.
 

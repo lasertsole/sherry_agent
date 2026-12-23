@@ -5,7 +5,7 @@
 | 次元 | ゲート | ベースライン | ワークフロー |
 |---|---|---|---|
 | アサーション | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
-| ミューテーション | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` | `mutation-coverage.yml` |
+| ミューテーション（実験的・ゲートなし） | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json`（未初期化） | `mutation-coverage.yml` |
 | シナリオ | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
 | 境界値 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
 | 組み合わせ | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
@@ -38,6 +38,6 @@ uv run --no-sync pytest -q -m combination
 uv run --no-sync python scripts/checks/check_combination_coverage.py
 ```
 
-## ミューテーションのフォールバック
+## ミューテーション診断（実験的・ゲートなし）
 
-`mutmut` 3.10 は変異させたソースだけをサンドボックスにコピーします。本リポジトリの taskflow モジュールはコピーされない兄弟パッケージを読み込むため、統計の段階が変異体とは無関係な理由で失敗することがあります。ミューテーションのワークフローはこれを backlog の警告として報告し、ゲートをスキップします。互換性のあるランナーが利用できるまで、五次元目はアサーションゲートが守ります。
+`mutmut` 3.10 は変異させたソースだけをサンドボックスにコピーします。本リポジトリの taskflow モジュールはコピーされない兄弟パッケージを読み込むため、実行が変異体とは無関係な理由で失敗することがあります。そのため `mutation-coverage.yml` はベストエフォートの診断のみで、通知を出すだけでラチェットは強制しません。また `check_mutation_coverage.py` は全ゼロのベースラインを拒否するため、変異ゼロが下限として固定されることはありません。互換性のあるランナーが利用できるまで、`ci.yml` のアサーションゲートが第 1 次元の強制チェックであり続けます。

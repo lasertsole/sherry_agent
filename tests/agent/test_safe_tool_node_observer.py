@@ -61,16 +61,31 @@ def test_observer_is_a_noop_when_nobody_registered_it() -> None:
 
 
 def test_observer_failure_never_escapes() -> None:
-    def _boom(*_args: object) -> None:
+    seen: list[tuple[object, ...]] = []
+
+    def _boom(*args: object) -> None:
+        seen.append(args)
         raise RuntimeError("observer exploded")
 
     hooks.register(hooks.TOOL_CALL_OBSERVED, _boom)
     try:
-        safe.SafeToolNode._observe(
-            _Node(), {"name": "terminal", "args": {}}, _Runtime(), time.monotonic(), error=True
+        assert (
+            safe.SafeToolNode._observe(
+                _Node(),
+                {"name": "terminal", "args": {}},
+                _Runtime(),
+                time.monotonic(),
+                error=True,
+            )
+            is None
         )
     finally:
         hooks.unregister(hooks.TOOL_CALL_OBSERVED)
+
+    # The observer was actually invoked (and its failure swallowed), not skipped.
+    assert len(seen) == 1
+    assert seen[0][1] == "terminal"
+    assert seen[0][4] is True
 
 
 def test_unknown_tool_metadata_is_empty() -> None:

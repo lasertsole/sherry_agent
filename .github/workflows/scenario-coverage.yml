@@ -5,12 +5,16 @@
 name: Scenario coverage (nightly)
 
 on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
   schedule:
     - cron: "37 3 * * 2" # Tuesdays 03:37 UTC
   workflow_dispatch:
 
 concurrency:
-  group: scenario-coverage-nightly
+  group: scenario-coverage-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

@@ -9,6 +9,10 @@
 name: Perf coverage ratchet
 
 on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
   schedule:
     - cron: "27 16 * * *"
   workflow_dispatch:

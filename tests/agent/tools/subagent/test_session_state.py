@@ -183,7 +183,7 @@ class TestRealTaskShapes:
 
     def test_real_asyncio_task_lifecycle(self, active_tasks, state_register):
         async def spin():
-            await asyncio.sleep(3600)
+            await asyncio.Event().wait()  # suspend until cancelled
 
         async def scenario():
             task = asyncio.create_task(spin())

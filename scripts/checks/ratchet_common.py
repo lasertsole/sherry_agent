@@ -293,12 +293,19 @@ def run_gate(
             f"{gate_label} ratchet: baseline updated ({len(current)} cells): "
             f"{diff_summary(previous, payload)}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline_path.is_file():
-        write_baseline(baseline_path, current, metadata=metadata, envelope=envelope)
-        print(f"{gate_label} ratchet: baseline initialised ({len(current)} cells)")
-        return 0
+        print(
+            f"{gate_label} ratchet FAILED — baseline missing at {baseline_path}; "
+            f"initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         baseline = read_baseline(baseline_path, envelope=envelope)

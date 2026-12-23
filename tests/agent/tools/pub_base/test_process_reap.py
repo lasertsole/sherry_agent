@@ -124,7 +124,7 @@ def test_the_watchdog_fires_and_can_be_cancelled():
     fired: list[int] = []
 
     with ProcessWatchdog(0.05, lambda: fired.append(1)) as dog:
-        time.sleep(0.2)
+        assert dog.wait(timeout=2.0)
 
     assert dog.fired and fired == [1]
 
@@ -137,7 +137,7 @@ def test_the_watchdog_fires_and_can_be_cancelled():
 def test_a_failing_watchdog_callback_does_not_escape_its_thread():
     """The killer runs on a timer thread; an exception there must stay there."""
     with ProcessWatchdog(0.05, lambda: 1 / 0) as dog:
-        time.sleep(0.2)
+        assert dog.wait(timeout=2.0)
 
     assert dog.fired
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -57,3 +58,29 @@ def test_main_rejects_malformed_input(tmp_path: Path) -> None:
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({"schema": 1}), encoding="utf-8")
     assert main(["--input", str(bad)]) == 1
+
+
+def test_compare_rejects_an_all_zero_baseline() -> None:
+    baseline = _stats(m={"killed": 0, "survived": 10})
+    current = _stats(m={"killed": 0, "survived": 10})
+    failures = compare(current, baseline)
+    assert len(failures) == 1
+    assert "zero killed mutants" in failures[0]
+
+
+def test_main_update_refuses_an_all_zero_baseline(tmp_path: Path) -> None:
+    baseline = tmp_path / "baseline.json"
+    current_path = tmp_path / "current.json"
+    current_path.write_text(json.dumps(_stats(m={"killed": 0, "survived": 10})), encoding="utf-8")
+    assert main(["--input", str(current_path), "--baseline", str(baseline), "--update"]) == 1
+    assert not baseline.exists()
+
+
+def test_module_map_matches_configured_mutmut_source_paths() -> None:
+    root = Path(__file__).resolve().parents[2]
+    pyproject = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    sources = {f"{p.rstrip('/')}/" for p in pyproject["tool"]["mutmut"]["source_paths"]}
+    mapped = set(
+        json.loads((root / "scripts/checks/mutation_module_map.json").read_text(encoding="utf-8"))
+    )
+    assert mapped == sources

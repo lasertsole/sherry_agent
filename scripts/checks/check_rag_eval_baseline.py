@@ -171,21 +171,34 @@ def main(
         print(  # noqa: T201
             f"RAG eval baseline: updated from {run_id}: {rc.diff_summary(previous, payload)}"
         )
+        print(  # noqa: T201
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline.is_file():
-        print(f"RAG eval baseline: no baseline at {baseline} (advisory, exit 0)")  # noqa: T201
-        return 0
+        print(
+            f"RAG eval baseline FAILED — no baseline at {baseline}; "
+            "initialise it deliberately with --update in a reviewed commit",  # noqa: T201
+        )
+        return 1
 
     try:
         baseline_payload = json.loads(baseline.read_text(encoding="utf-8"))
-    except (OSError, ValueError, json.JSONDecodeError):
-        print(f"RAG eval baseline: malformed baseline at {baseline} (advisory, exit 0)")  # noqa: T201
-        return 0
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        print(
+            f"RAG eval baseline FAILED — malformed baseline at {baseline}: {exc}",  # noqa: T201
+        )
+        return 1
 
     saved: Any = baseline_payload.get("metrics") or baseline_payload
     if not isinstance(saved, dict):
-        saved = {}
+        print(
+            f"RAG eval baseline FAILED — malformed baseline at {baseline}: "
+            "'metrics' is not an object",  # noqa: T201
+        )
+        return 1
     findings = compare(current, saved)
     print(render(findings, current, saved, args.format, run_id))  # noqa: T201
     if args.strict and findings:

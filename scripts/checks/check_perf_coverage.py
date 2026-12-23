@@ -12,8 +12,8 @@ the shards and compares them with the checked-in baseline:
 * a large-case timing past the declared ceiling is a failure.
 
 ``--update`` may ratchet budgets DOWN and may add cases, but never raises an
-existing budget. With no shards and no explicit output directory the gate is a
-no-op that passes, so a plain module invocation is harmless outside a perf run.
+existing budget. With no shards the gate fails by default (a silent skip used to
+let a broken perf run pass); pass ``--allow-empty`` to skip deliberately.
 """
 
 from __future__ import annotations
@@ -183,14 +183,17 @@ def main(
     )
     env_dir = os.environ.get("PERF_COVERAGE_OUTPUT_DIR", "").strip()
     output_dir = Path(output_dir or env_dir or DEFAULT_OUTPUT_DIR)
-    explicit = bool(env_dir) or output_dir != DEFAULT_OUTPUT_DIR
 
     if not any(Path(output_dir).glob("*.json")):
-        if explicit:
-            print(f"Perf coverage ratchet FAILED — no shards in {output_dir}", file=sys.stderr)
-            return 1
-        print("Perf coverage ratchet: OK (no perf shards; skipped)")
-        return 0
+        if "--allow-empty" in argv:
+            print("Perf coverage ratchet: OK (no perf shards; --allow-empty)")
+            return 0
+        print(
+            f"Perf coverage ratchet FAILED — no shards in {output_dir}; "
+            "run the perf tests or pass --allow-empty explicitly to skip",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         current = load_shards(output_dir)
@@ -217,12 +220,19 @@ def main(
             f"Perf coverage ratchet: baseline updated ({len(current)} cases): "
             f"{diff_summary(previous_payload, new_payload)}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline_path.is_file():
-        write_baseline(baseline_path, build_baseline(current))
-        print(f"Perf coverage ratchet: baseline initialised ({len(current)} cases)")
-        return 0
+        print(
+            f"Perf coverage ratchet FAILED — baseline missing at {baseline_path}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
+        )
+        return 1
 
     try:
         baseline = read_baseline(baseline_path)

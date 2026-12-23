@@ -95,16 +95,19 @@ def main(
             f"FSM coverage ratchet: baseline updated ({len(current)} FSMs): "
             f"{rc.diff_summary(previous, current)}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline_path.is_file():
-        baseline_path.parent.mkdir(parents=True, exist_ok=True)
-        baseline_path.write_text(
-            json.dumps(current, indent=2, sort_keys=True, ensure_ascii=False) + "\n",
-            encoding="utf-8",
+        print(
+            f"FSM coverage ratchet FAILED — baseline missing at {baseline_path}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
         )
-        print(f"FSM coverage ratchet: baseline initialised ({len(current)} FSMs)")
-        return 0
+        return 1
 
     baseline = json.loads(baseline_path.read_text(encoding="utf-8"))
     failures = compare(current, baseline)

@@ -517,8 +517,11 @@ def test_the_push_is_a_noop_without_a_session_or_a_socket(
 
 
 def test_a_send_failure_never_reaches_the_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[str] = []
+
     class _BrokenSocket:
         async def send_text(self, text: str) -> None:
+            sent.append(text)
             raise RuntimeError("socket closed")
 
     import runtime.session.ws_push as ws_push
@@ -531,6 +534,9 @@ def test_a_send_failure_never_reaches_the_search(monkeypatch: pytest.MonkeyPatch
 
     # Must not raise: the search result is already on its way back to the model.
     asyncio.run(web_search_push.push_search_fallback("sess-1", "searxng", "tavily_error"))
+    # The fallback frame was actually attempted, not skipped.
+    assert len(sent) == 1
+    assert "search_backend_fallback" in sent[0]
 
 
 # ── the SearXNG failure breaker (design concept #21) ─────────────────────────
@@ -627,13 +633,17 @@ def test_the_window_expiring_probes_and_pushes_recovery_on_success(
 
     monkeypatch.setitem(WEB_SEARCH_CONFIG, "searxng_failure_threshold", 3)
     monkeypatch.setitem(WEB_SEARCH_CONFIG, "searxng_cooldown_seconds", 0.05)
+    import types
+
+    import agent.tools.web.web_search_searxng as searxng
+
+    now = [1000.0]
+    monkeypatch.setattr(searxng, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
     for _ in range(3):
         record_searxng_outcome(False)
     assert searxng_cooling_down() is True
 
-    import time
-
-    time.sleep(0.06)
+    now[0] += 0.06  # deterministic cooldown expiry (no wall-clock sleep)
     result = asyncio.run(web_search._search_via_searxng("query", "sess-1"))
 
     assert result == "searxng result for query", "the expiry is probed with a real dial"
@@ -651,11 +661,15 @@ def test_a_failed_probe_after_expiry_reopens_only_after_fresh_failures(
 
     monkeypatch.setitem(WEB_SEARCH_CONFIG, "searxng_failure_threshold", 3)
     monkeypatch.setitem(WEB_SEARCH_CONFIG, "searxng_cooldown_seconds", 0.05)
+    import types
+
+    import agent.tools.web.web_search_searxng as searxng
+
+    now = [1000.0]
+    monkeypatch.setattr(searxng, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
     for _ in range(3):
         record_searxng_outcome(False)
-    import time
-
-    time.sleep(0.06)
+    now[0] += 0.06  # deterministic cooldown expiry (no wall-clock sleep)
     monkeypatch.setattr(web_search, "searxng_search_outcome", _fail_outcome)
 
     result = asyncio.run(web_search._search_via_searxng("query", "sess-1"))

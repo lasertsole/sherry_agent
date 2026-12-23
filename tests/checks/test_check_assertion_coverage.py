@@ -12,7 +12,7 @@ from scripts.checks import check_assertion_coverage as ac
 
 pytestmark = [pytest.mark.unit]
 
-HELPERS = ["scaled", "matrix_recorder.assert_covered", "assert_raises"]
+HELPERS = ["scaled", "matrix_recorder.assert_covered", "assert_raises", "_assert"]
 
 
 def _write_test(directory: Path, name: str, source: str) -> Path:
@@ -167,7 +167,9 @@ def test_main_bootstraps_then_ratchets(tmp_path: Path, capsys) -> None:
         """,
     )
 
-    assert ac.main([], baseline_path=baseline, tests_root=root) == 0
+    # T23: a missing baseline fails; an explicit --update initialises it.
+    assert ac.main([], baseline_path=baseline, tests_root=root) == 1
+    assert ac.main(["--update"], baseline_path=baseline, tests_root=root) == 0
     saved = json.loads(baseline.read_text(encoding="utf-8"))
     assert saved["schema"] == 1
     assert saved["modules"]["tests/test_a.py"] == {"tests": 2, "asserting": 1}
@@ -239,5 +241,5 @@ def test_main_honours_baseline_env_override(tmp_path: Path, monkeypatch) -> None
             assert True
         """,
     )
-    assert ac.main([], tests_root=root) == 0
+    assert ac.main(["--update"], tests_root=root) == 0
     assert baseline.is_file()

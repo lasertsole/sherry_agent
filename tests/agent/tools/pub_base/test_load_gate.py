@@ -120,16 +120,29 @@ class TestFailOpen:
 class TestSharedSnapshot:
     @pytest.mark.asyncio
     async def test_concurrent_readers_sample_only_once(self, monkeypatch: pytest.MonkeyPatch):
+        import threading
+
         samples: list[int] = []
+        release = threading.Event()
 
         def _slow_sample() -> load_gate.LoadGateVerdict:
             samples.append(1)
-            time.sleep(0.05)  # stand in for the 4.5 s of real CPU sampling
+            # Hold the sample until all 7 other callers are queued on the lock.
+            assert release.wait(timeout=2.0)
             return load_gate.LoadGateVerdict(ok=False, stop=True, cpu=97.0, ram=50.0)
 
         monkeypatch.setattr(load_gate, "check_load_gate", _slow_sample)
 
-        results = await asyncio.gather(*(get_load_gate() for _ in range(8)))
+        async def _run_all() -> list[load_gate.LoadGateVerdict]:
+            return await asyncio.gather(*(get_load_gate() for _ in range(8)))
+
+        results_task = asyncio.create_task(_run_all())
+        lock = load_gate._lock()
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and len(lock._waiters or ()) < 7:
+            await asyncio.sleep(0.001)
+        release.set()
+        results = await results_task
 
         assert len(samples) == 1, "one sample per TTL for the whole process"
         assert all(verdict.stop for verdict in results)

@@ -5,7 +5,7 @@
 | 차원 | 게이트 | 베이스라인 | 워크플로 |
 |---|---|---|---|
 | 어설션 | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
-| 변이 | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` | `mutation-coverage.yml` |
+| 변이 (실험적, 게이트 아님) | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` (초기화 안 됨) | `mutation-coverage.yml` |
 | 시나리오 | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
 | 경계값 | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
 | 조합 | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
@@ -38,6 +38,6 @@ uv run --no-sync pytest -q -m combination
 uv run --no-sync python scripts/checks/check_combination_coverage.py
 ```
 
-## 변이 게이트 폴백
+## 변이 진단 (실험적, 게이트 아님)
 
-`mutmut` 3.10은 변이된 소스만 샌드박스에 복사합니다. 이 저장소의 taskflow 모듈은 복사되지 않은 형제 패키지를 가져오므로, 통계 수집 단계가 변이체와 무관한 이유로 실패할 수 있습니다. 변이 워크플로는 이를 백로그 경고로 보고하고 게이트를 건너뜁니다. 호환 러너를 사용할 수 있을 때까지 1차원은 어설션 게이트가 계속 검증합니다.
+`mutmut` 3.10은 변이된 소스만 샌드박스에 복사합니다. 이 저장소의 taskflow 모듈은 복사되지 않은 형제 패키지를 가져오므로, 실행이 변이체와 무관한 이유로 실패할 수 있습니다. 따라서 `mutation-coverage.yml`은 최선의 진단일 뿐이며 알림만 출력하고 래칫을 강제하지 않습니다. 또한 `check_mutation_coverage.py`는 모두 0인 기준선을 거부하므로 변이 0개가 하한으로 고정될 수 없습니다. 호환 러너를 사용할 수 있을 때까지 `ci.yml`의 어설션 게이트가 1차원 강제 검사로 유지됩니다.

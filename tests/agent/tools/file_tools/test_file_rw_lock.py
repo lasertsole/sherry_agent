@@ -12,6 +12,7 @@ from agent.tools.pub_base.path_lock import (
     active_path_locks,
     path_read_lock,
     path_write_lock,
+    waiting_writer_count,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(30)]
@@ -69,7 +70,12 @@ def test_a_writer_waits_for_a_reader(tmp_path: Path) -> None:
     reader_thread.start()
     _wait(reader_inside)
     writer_thread.start()
-    time.sleep(0.05)
+    # Synchronize on the writer actually joining the queue instead of a fixed
+    # sleep: once it is queued behind the active reader it cannot enter.
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline and waiting_writer_count() == 0:
+        time.sleep(0.001)
+    assert waiting_writer_count() == 1
     assert writer_inside.is_set() is False
 
     release_reader.set()

@@ -138,14 +138,13 @@ async def test_reset_called_on_goal_loop_timeout(monkeypatch: pytest.MonkeyPatch
     import agent.tools.subagent.spawn.lifecycle as spawn_lifecycle
     import agent.tools.taskflow.evidence_collector as evidence_collector
     from agent.tools.subagent.types.registry import SubagentRunRecord
-    from langchain_core.messages import HumanMessage
 
     model = _ResetModel(result=True)
     child = SimpleNamespace(_sherry_model=model)
 
     async def _slow_ainvoke(input, config):
-        await asyncio.sleep(5)
-        return {"messages": [HumanMessage(content="late")]}
+        # Suspend until cancelled/timeout instead of a fixed wall-clock sleep.
+        await asyncio.Event().wait()
 
     child.ainvoke = _slow_ainvoke
 
@@ -193,7 +192,6 @@ async def test_reset_called_on_cancel(monkeypatch: pytest.MonkeyPatch):
     import agent.tools.subagent.spawn.lifecycle as spawn_lifecycle
     import agent.tools.taskflow.evidence_collector as evidence_collector
     from agent.tools.subagent.types.registry import SubagentRunRecord
-    from langchain_core.messages import HumanMessage
 
     model = _ResetModel(result=True)
     child = SimpleNamespace(_sherry_model=model)
@@ -201,8 +199,8 @@ async def test_reset_called_on_cancel(monkeypatch: pytest.MonkeyPatch):
 
     async def _cancelled_ainvoke(input, config):
         started.set()
-        await asyncio.sleep(5)
-        return {"messages": [HumanMessage(content="late")]}
+        # Suspend until cancelled instead of a fixed wall-clock sleep.
+        await asyncio.Event().wait()
 
     child.ainvoke = _cancelled_ainvoke
 

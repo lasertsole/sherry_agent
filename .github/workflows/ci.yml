@@ -40,6 +40,7 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       docs: ${{ steps.filter.outputs.docs }}
       rust: ${{ steps.filter.outputs.rust }}
+      security: ${{ steps.filter.outputs.security }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -63,6 +64,10 @@ jobs:
               - 'TODO/**'
             rust:
               - 'client/src-tauri/**'
+            security:
+              - '**/*security*'
+              - '**/*threat-model*'
+              - 'SECURITY.md'
 
   # Version drift guard: tauri.conf.json, Cargo.toml and Cargo.lock must agree.
   # Release tags are checked against this value in desktop-build.yml. See
@@ -138,17 +143,17 @@ jobs:
       - name: Assertion coverage ratchet (tests must assert)
         run: uv run --no-sync python scripts/checks/check_assertion_coverage.py
 
-      - name: RAG eval baseline (advisory)
-        run: uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --format markdown
+      - name: RAG eval baseline (strict)
+        run: uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --strict --format markdown
 
-      - name: llm_wiki lint (advisory)
-        run: uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown
+      - name: llm_wiki lint (strict)
+        run: uv run --no-sync python scripts/checks/check_llm_wiki.py --strict --skip-if-no-wiki --format markdown
 
-      - name: code_wiki verification (advisory)
-        run: uv run --no-sync python scripts/checks/check_wiki_verify.py . --format markdown
+      - name: code_wiki verification (strict)
+        run: uv run --no-sync python scripts/checks/check_wiki_verify.py . --strict --format markdown
 
-      - name: code_wiki staleness (advisory)
-        run: uv run --no-sync python scripts/checks/check_wiki_staleness.py . --format markdown
+      - name: code_wiki staleness (strict)
+        run: uv run --no-sync python scripts/checks/check_wiki_staleness.py . --strict --format markdown
 
       - name: Dead config key ratchet (blocking)
         run: uv run --no-sync python scripts/checks/check_dead_config_keys.py
@@ -339,7 +344,10 @@ jobs:
   security-scan:
     name: Security scans (bandit + pip-audit)
     needs: changes
-    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.code == 'true'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.code == 'true' ||
+      needs.changes.outputs.security == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -429,8 +437,8 @@ jobs:
       - name: Enforce explicit composable return types (ESLint, blocking)
         run: pnpm exec eslint "app/composables/use*.ts" --quiet
 
-      - name: Check Mermaid syntax (advisory)
-        run: python3 ../scripts/checks/check_mermaid.py --format markdown
+      - name: Check Mermaid syntax (strict)
+        run: python3 ../scripts/checks/check_mermaid.py --strict --format markdown
 
       - name: Check clean worktree
         if: always() && !cancelled()

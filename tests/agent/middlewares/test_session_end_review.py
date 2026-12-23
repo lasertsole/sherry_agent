@@ -219,7 +219,8 @@ async def test_snapshot_timeout_is_fail_open(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(review_mod, "_SESSION_END_SNAPSHOT_TIMEOUT_S", 0.01)
 
     async def _snapshot(_session_id: str):
-        await asyncio.sleep(1)
+        # Suspend until the wait_for timeout cancels this snapshot.
+        await asyncio.Event().wait()
         return None
 
     monkeypatch.setattr(review_mod, "_snapshot_session_for_salvage", _snapshot)

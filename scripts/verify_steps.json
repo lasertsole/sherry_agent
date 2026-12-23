@@ -17,10 +17,10 @@
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_strict_subset.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_verify_parity.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_assertion_coverage.py"},
-    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --format markdown"},
-    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_llm_wiki.py --format markdown"},
-    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_verify.py . --format markdown"},
-    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_staleness.py . --format markdown"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --strict --format markdown"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_llm_wiki.py --strict --skip-if-no-wiki --format markdown"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_verify.py . --strict --format markdown"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_wiki_staleness.py . --strict --format markdown"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_dead_config_keys.py"},
     {"cwd": ".", "cmd": "uv run --no-sync basedpyright agent/ server/ runtime/ config/ pub/"},
     {"cwd": ".", "cmd": "uv run --no-sync python tests/run_tests_split.py"},
@@ -37,7 +37,7 @@
     {"cwd": "client", "cmd": "pnpm run typecheck"},
     {"cwd": "client", "cmd": "pnpm exec knip --no-progress"},
     {"cwd": "client", "cmd": "pnpm exec eslint \"app/composables/use*.ts\" --quiet"},
-    {"cwd": "client", "cmd": "python3 ../scripts/checks/check_mermaid.py --format markdown"},
+    {"cwd": "client", "cmd": "python3 ../scripts/checks/check_mermaid.py --strict --format markdown"},
     {"cwd": ".", "cmd": "cargo fmt --manifest-path client/src-tauri/Cargo.toml --all -- --check"},
     {"cwd": ".", "cmd": "cargo clippy --manifest-path client/src-tauri/Cargo.toml --all-targets -- -D warnings"}
   ]

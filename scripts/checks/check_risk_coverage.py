@@ -408,15 +408,19 @@ def main(
             f"({len(registry['modules'])} modules, score {measurement['weighted_score']:.4f}): "
             f"{diff_summary(previous, new_payload)}"
         )
+        print(
+            "NOTE: a baseline update must land in a reviewed commit whose PR "
+            "explains the intentional coverage change; --update is not a CI bypass."
+        )
         return 0
 
     if not baseline_path.is_file():
-        write_baseline(baseline_path, build_baseline(measurement, registry))
         print(
-            f"Risk coverage ratchet: baseline initialised "
-            f"({len(registry['modules'])} modules, score {measurement['weighted_score']:.4f})"
+            f"Risk coverage ratchet FAILED — baseline missing at {baseline_path}; "
+            "initialise it deliberately with --update in a reviewed commit",
+            file=sys.stderr,
         )
-        return 0
+        return 1
 
     try:
         baseline = read_baseline(baseline_path)

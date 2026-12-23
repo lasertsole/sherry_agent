@@ -54,28 +54,28 @@ class TestDegradeGuard:
     def test_main_keeps_the_hitl_gated_degrade(self, knobs):
         knobs(SandboxPolicy.AUTO, usable=False)
 
-        _Guard("main")._deny_unsandboxed_degrade(True)  # no raise
+        assert _Guard("main")._deny_unsandboxed_degrade(True) is None
 
     def test_a_usable_backend_allows_every_scope(self, knobs):
         knobs(SandboxPolicy.AUTO, usable=True)
 
-        _Guard("subagent")._deny_unsandboxed_degrade(True)  # no raise
+        assert _Guard("subagent")._deny_unsandboxed_degrade(True) is None
 
     def test_off_is_an_explicit_operator_choice(self, knobs):
         knobs(SandboxPolicy.OFF, usable=False)
 
-        _Guard("subagent")._deny_unsandboxed_degrade(True)  # no raise
+        assert _Guard("subagent")._deny_unsandboxed_degrade(True) is None
 
     def test_required_is_left_to_the_backend_error(self, knobs):
         knobs(SandboxPolicy.REQUIRED, usable=False)
 
         # get_backend raises for REQUIRED; this guard must not pre-empt it.
-        _Guard("subagent")._deny_unsandboxed_degrade(True)
+        assert _Guard("subagent")._deny_unsandboxed_degrade(True) is None
 
     def test_an_unrequested_sandbox_is_not_gated(self, knobs):
         knobs(SandboxPolicy.AUTO, usable=False)
 
-        _Guard("subagent")._deny_unsandboxed_degrade(False)  # no raise
+        assert _Guard("subagent")._deny_unsandboxed_degrade(False) is None
 
     def test_a_full_access_child_inherits_the_operator_choice(self, knobs):
         """A child of a full-access session may take the AUTO degrade.
@@ -86,15 +86,15 @@ class TestDegradeGuard:
         """
         knobs(SandboxPolicy.AUTO, usable=False)
 
-        _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise
+        assert _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True) is None
 
     def test_the_inherited_choice_covers_background_scopes_too(self, knobs):
         knobs(SandboxPolicy.AUTO, usable=False)
 
-        _Guard("background", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise
+        assert _Guard("background", sandbox_operator=True)._deny_unsandboxed_degrade(True) is None
 
     def test_required_is_still_refused_for_a_full_access_child(self, knobs):
         """Full access does not override an explicit REQUIRED operator policy."""
         knobs(SandboxPolicy.REQUIRED, usable=False)
 
-        _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True)  # no raise here
+        assert _Guard("subagent", sandbox_operator=True)._deny_unsandboxed_degrade(True) is None

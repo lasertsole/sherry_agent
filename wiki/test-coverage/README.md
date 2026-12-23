@@ -5,7 +5,7 @@ Line coverage answers only "was this line executed?". The five-dimension ratchet
 | Dimension | Gate | Baseline | Workflow |
 |---|---|---|---|
 | Assertion | `scripts/checks/check_assertion_coverage.py` | `assertion_coverage_baseline.json` | `ci.yml` |
-| Mutation | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` | `mutation-coverage.yml` |
+| Mutation (experimental, not a gate) | `scripts/checks/check_mutation_coverage.py` | `mutation_coverage_baseline.json` (uninitialized) | `mutation-coverage.yml` |
 | Scenario | `scripts/checks/check_scenario_coverage.py` | `scenario_coverage_baseline.json` | `scenario-coverage.yml` |
 | Boundary | `scripts/checks/check_boundary_coverage.py` | `boundary_coverage_baseline.json` | `boundary-coverage.yml` |
 | Combination | `scripts/checks/check_combination_coverage.py` | `combination_coverage_baseline.json` | `combination-coverage.yml` |
@@ -38,6 +38,6 @@ uv run --no-sync pytest -q -m combination
 uv run --no-sync python scripts/checks/check_combination_coverage.py
 ```
 
-## Mutation fallback
+## Mutation diagnostic (experimental, not a gate)
 
-`mutmut` 3.10 copies only the mutated sources into its sandbox. This repository's taskflow modules import sibling packages that are not copied, so the stats phase can fail for reasons unrelated to the mutants. The mutation workflow reports this as a backlog warning and skips the gate; the assertion gate remains the enforced dimension-1 check until a compatible mutation runner is available.
+`mutmut` 3.10 copies only the mutated sources into its sandbox. This repository's taskflow modules import sibling packages that are not copied, so the run can fail for reasons unrelated to the mutants. `mutation-coverage.yml` is therefore a best-effort diagnostic only: it emits a notice and enforces no ratchet, and the all-zero baseline is rejected by `check_mutation_coverage.py` so zero mutants can never be locked in. The assertion gate in `ci.yml` remains the enforced dimension-1 check until a compatible mutation runner is available.
