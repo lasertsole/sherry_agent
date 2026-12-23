@@ -123,6 +123,15 @@ jobs:
       - name: Check repository file boundaries
         run: uv run --no-sync python scripts/checks/check_repo_boundaries.py
 
+      - name: Check shutdown wiring (blocking)
+        run: uv run --no-sync python scripts/checks/check_shutdown_wiring.py
+
+      - name: Check embedded Python template annotations (blocking)
+        run: uv run --no-sync python scripts/checks/check_template_annotations.py
+
+      - name: Strict-subset Any ratchet (blocking)
+        run: uv run --no-sync python scripts/checks/check_strict_subset.py
+
       - name: Check verify_feature/CI command parity
         run: uv run --no-sync python scripts/check_verify_parity.py
 
@@ -416,6 +425,9 @@ jobs:
 
       - name: Detect unused exports/files (knip)
         run: pnpm exec knip --no-progress
+
+      - name: Enforce explicit composable return types (ESLint, blocking)
+        run: pnpm exec eslint "app/composables/use*.ts" --quiet
 
       - name: Check Mermaid syntax (advisory)
         run: python3 ../scripts/checks/check_mermaid.py --format markdown

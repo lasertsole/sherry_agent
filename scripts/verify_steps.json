@@ -12,6 +12,9 @@
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_no_chinese_comments.py --all"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_vendored_security.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_repo_boundaries.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_shutdown_wiring.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_template_annotations.py"},
+    {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_strict_subset.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/check_verify_parity.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_assertion_coverage.py"},
     {"cwd": ".", "cmd": "uv run --no-sync python scripts/checks/check_rag_eval_baseline.py --format markdown"},
@@ -33,6 +36,7 @@
     {"cwd": "client", "cmd": "pnpm run dpdm"},
     {"cwd": "client", "cmd": "pnpm run typecheck"},
     {"cwd": "client", "cmd": "pnpm exec knip --no-progress"},
+    {"cwd": "client", "cmd": "pnpm exec eslint \"app/composables/use*.ts\" --quiet"},
     {"cwd": "client", "cmd": "python3 ../scripts/checks/check_mermaid.py --format markdown"},
     {"cwd": ".", "cmd": "cargo fmt --manifest-path client/src-tauri/Cargo.toml --all -- --check"},
     {"cwd": ".", "cmd": "cargo clippy --manifest-path client/src-tauri/Cargo.toml --all-targets -- -D warnings"}

@@ -96,6 +96,7 @@ import json
 import socket
 import shlex
 import time
+from collections.abc import Callable
 
 _RPC_HOST = "__RPC_HOST__"
 _RPC_PORT = __RPC_PORT__
@@ -150,7 +151,7 @@ def shell_quote(value: str) -> str:
     return shlex.quote(value)
 
 
-def retry(fn, max_attempts: int = 3, delay: float = 2) -> object:
+def retry(fn: Callable[[], object], max_attempts: int = 3, delay: float = 2) -> object:
     """Call `fn` up to `max_attempts` times with exponential backoff."""
     for attempt in range(max_attempts):
         try:

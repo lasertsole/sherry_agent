@@ -7,6 +7,7 @@ import markdown from '@eslint/markdown';
 import jsdoc from 'eslint-plugin-jsdoc';
 import { defineConfig } from 'eslint/config';
 import eslintPluginPrettier from 'eslint-plugin-prettier';
+import explicitComposableReturn from './eslint-rules/explicit-composable-return.mjs';
 
 export default defineConfig([
   {
@@ -241,6 +242,17 @@ export default defineConfig([
         }
       ]
     }
+  },
+  {
+    // Code-quality audit 2.4 / F8: exported composables must declare explicit
+    // return types so a future omission is caught by ESLint in CI (vue-tsc
+    // infers return types and cannot see this debt). Scoped to top-level
+    // `export function useXxx` to avoid flagging ~95 pre-existing internal
+    // helpers.
+    files: ['**/composables/use*.ts'],
+    ignores: ['**/*.test.ts'],
+    plugins: { 'sherry-composables': { rules: { 'explicit-return': explicitComposableReturn } } },
+    rules: { 'sherry-composables/explicit-return': 'error' }
   },
   {
     // Global baseline. MUST stay ABOVE the override block below (flat config:
