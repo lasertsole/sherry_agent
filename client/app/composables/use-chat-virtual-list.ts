@@ -20,6 +20,7 @@
  */
 import { onActivated, onDeactivated } from 'vue';
 import { useVirtualizer } from '@tanstack/vue-virtual';
+import type { VirtualItem, Virtualizer } from '@tanstack/vue-virtual';
 import type { MessageItem } from '~/pages/home/type';
 import { CHAT_ROLE } from '~/types/chat-role';
 
@@ -129,6 +130,25 @@ export interface ChatVirtualListOptions {
   onReleaseHead?: (messageIds: number[]) => void;
 }
 
+/** Explicit return surface of useChatVirtualList(). */
+type UseChatVirtualListReturn = {
+  scrollContainerRef: Readonly<ShallowRef<HTMLDivElement | null>>;
+  rows: ComputedRef<ChatVirtualRow[]>;
+  virtualRows: ComputedRef<VirtualItem[]>;
+  virtualizer: Ref<Virtualizer<HTMLDivElement, Element>, Virtualizer<HTMLDivElement, Element>>;
+  totalSize: ComputedRef<number>;
+  rowGroup: (index: number) => MessageItem[];
+  showScrollBottom: Ref<boolean, boolean>;
+  scrollOffset: Ref<number, number>;
+  turnMarks: ComputedRef<ChatTurnMark[]>;
+  activeMarkIndex: ComputedRef<number | null>;
+  scrollToBottom: () => void;
+  scrollToRow: (rowIndex: number) => void;
+  headRowsToReleaseMessageIds: () => number[];
+  updateScrollBottomBtn: () => void;
+  onScroll: () => void;
+};
+
 /**
  * Create the virtual list controller for the chat message list.
  * @param groups Getter returning the turn groups in render order.
@@ -139,7 +159,7 @@ export function useChatVirtualList(
   groups: () => MessageItem[][],
   messages: () => MessageItem[] | undefined,
   options: ChatVirtualListOptions = {}
-) {
+): UseChatVirtualListReturn {
   /** Chat list scroll container (the outermost overflow-auto div) */
   const scrollContainerRef = useTemplateRef<HTMLDivElement>('scrollContainerRef');
 

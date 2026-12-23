@@ -23,11 +23,23 @@ export type LoadSessionHistory = (
   options?: LoadHistoryOptions
 ) => Promise<ActiveTurnSnapshot | null>;
 
+/** Explicit return surface of useSessionLifecycle(). */
+type UseSessionLifecycleReturn = {
+  characterInfo: Ref<
+    { userName: string; userAvatar: string; aiName: string; aiAvatar: string },
+    | { userName: string; userAvatar: string; aiName: string; aiAvatar: string }
+    | { userName: string; userAvatar: string; aiName: string; aiAvatar: string }
+  >;
+  applyCharacterSnapshot: (snap?: Pick<CachedCharacter, 'userName' | 'userAvatar' | 'aiName' | 'aiAvatar'>) => void;
+  ensureSessionCharacter: (sessionId: string) => Promise<void>;
+  loadSessionHistory: LoadSessionHistory;
+};
+
 /**
  * Create the session lifecycle slice for one session page.
  * @param chatMessages The page's message list (single source of truth; history merges into it)
  */
-export function useSessionLifecycle(chatMessages: Ref<MessageItem[]>) {
+export function useSessionLifecycle(chatMessages: Ref<MessageItem[]>): UseSessionLifecycleReturn {
   /**
    * Character display information (source is local Dexie session cache snapshot, see `CachedCharacter` in `db.ts`).
    * - `userAvatar` / `aiAvatar` are base64 data URL (user custom) or `/avatar/xxx.jpg` relative URL (built-in default), both can be directly rendered by `<img>`.

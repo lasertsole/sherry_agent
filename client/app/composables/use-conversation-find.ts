@@ -27,11 +27,30 @@ export interface FindMatch {
   length: number;
 }
 
+/** Explicit return surface of useConversationFind(). */
+type UseConversationFindReturn = {
+  query: Ref<string, string>;
+  matches: Ref<
+    { messageId: number; charIndex: number; length: number }[],
+    FindMatch[] | { messageId: number; charIndex: number; length: number }[]
+  >;
+  currentIndex: Ref<number, number>;
+  visible: Ref<boolean, boolean>;
+  current: ComputedRef<FindMatch | null>;
+  total: ComputedRef<number>;
+  search: (next: string) => void;
+  next: () => void;
+  previous: () => void;
+  clear: () => void;
+  open: () => void;
+  close: () => void;
+};
+
 /**
  * Create the find controller for one conversation.
  * @param messages Getter returning the currently LOADED messages, in render order.
  */
-export function useConversationFind(messages: () => MessageItem[]) {
+export function useConversationFind(messages: () => MessageItem[]): UseConversationFindReturn {
   /** Current query as typed (not trimmed: the bar shows what the user wrote). */
   const query = ref('');
   /** Every occurrence of the current query, in message order then offset order. */

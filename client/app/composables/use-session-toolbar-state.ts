@@ -39,11 +39,17 @@ export interface SessionToolbarStateDeps {
   scrollToMessage: (messageId: number) => void;
 }
 
+/** Explicit return surface of useSessionToolbarState(). */
+type UseSessionToolbarStateReturn = {
+  lastPromptTokens: ComputedRef<number>;
+  onTasksFocus: (payload: { kind: 'run' | 'command'; id: string | number }) => void;
+};
+
 /**
  * Create the toolbar-derived state slice of one session page.
  * @param deps
  */
-export function useSessionToolbarState(deps: SessionToolbarStateDeps) {
+export function useSessionToolbarState(deps: SessionToolbarStateDeps): UseSessionToolbarStateReturn {
   /**
    * Prompt size the provider reported for the newest finished turn — the
    * context the model actually saw. Drives the toolbar's usage ring before

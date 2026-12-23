@@ -15,7 +15,18 @@ export interface ModelRetryDeps {
   turnTailAi: (turnNum: number) => MessageItem | undefined;
 }
 
-export function useModelRetryStatus({ chatMessages, sessionId, streamingTurn, turnTailAi }: ModelRetryDeps) {
+/** Explicit return surface of useModelRetryStatus(). */
+type UseModelRetryStatusReturn = {
+  onModelRetry: (event: unknown) => void;
+  settle: (turn: number | null, status: 'succeeded' | 'exhausted') => void;
+};
+
+export function useModelRetryStatus({
+  chatMessages,
+  sessionId,
+  streamingTurn,
+  turnTailAi
+}: ModelRetryDeps): UseModelRetryStatusReturn {
   /**
    * `ws:model_retry` handler.
    * @param event Raw mitt payload.

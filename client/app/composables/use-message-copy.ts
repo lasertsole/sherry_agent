@@ -60,7 +60,14 @@ export function fallbackCopyText(text: string): boolean {
   return ok;
 }
 
-export function useMessageCopy() {
+/** Explicit return surface of useMessageCopy(). */
+type UseMessageCopyReturn = {
+  copiedMessageId: Ref<number | null, number | null>;
+  canCopyMessage: (message: MessageItem) => boolean;
+  copyMessage: (message: MessageItem) => Promise<void>;
+};
+
+export function useMessageCopy(): UseMessageCopyReturn {
   /** Id of the message currently showing the "copied ✓" feedback (at most one at a time, preventing multiple bubbles from flashing simultaneously) */
   const copiedMessageId = ref<number | null>(null);
 

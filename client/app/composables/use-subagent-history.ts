@@ -75,7 +75,22 @@ function compareRuns(a: OrderedSubagentRun, b: OrderedSubagentRun): number {
   return a.run_id.localeCompare(b.run_id);
 }
 
-export function useSubagentHistory() {
+/** Explicit return surface of useSubagentHistory(). */
+type UseSubagentHistoryReturn = {
+  orderedRuns: ComputedRef<OrderedSubagentRun[]>;
+  expertGroups: ComputedRef<SubagentRunGroup[]>;
+  selectedRun: ComputedRef<OrderedSubagentRun | null>;
+  chat: Ref<
+    { order: number; role: string; content: string; timestamp: string | null }[],
+    SubagentChatMessage[] | { order: number; role: string; content: string; timestamp: string | null }[]
+  >;
+  chatStatus: Ref<ChatStatus, ChatStatus>;
+  chatError: Ref<string | null, string | null>;
+  selectRun: (runId: string | null) => void;
+  loadChat: (runId: string) => Promise<void>;
+};
+
+export function useSubagentHistory(): UseSubagentHistoryReturn {
   const store = useSubagentStore();
 
   /** All known runs in operator order (active first, then newest-first). */

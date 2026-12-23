@@ -35,11 +35,19 @@ export interface SessionSelectionDeps {
   openSideChat: (request: SideChatOpenRequest) => void;
 }
 
+/** Explicit return surface of useSessionSelection(). */
+type UseSessionSelectionReturn = {
+  creatingSideChat: Ref<boolean, boolean>;
+  selectionRoleLabel: (role?: string) => string;
+  onSelectionAdd: (payload: SelectionPayload) => void;
+  onSelectionSideChat: (payload: SelectionPayload) => Promise<void>;
+};
+
 /**
  * Create the selection slice for one session page.
  * @param deps
  */
-export function useSessionSelection(deps: SessionSelectionDeps) {
+export function useSessionSelection(deps: SessionSelectionDeps): UseSessionSelectionReturn {
   const { t } = useI18n();
 
   /** True while a side session is being created (guards a double-click). */

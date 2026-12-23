@@ -86,8 +86,11 @@ export function commandCandidates(): CommandCandidate[] {
   return [...custom.value.map(toCustom), ...allCommands().map(toBuiltin)];
 }
 
+/** Explicit return surface of useCommandTrigger(). */
+type UseCommandTriggerReturn = { candidates: ComputedRef<CommandCandidate[]> };
+
 /** Reactive view for the picker. */
-export function useCommandTrigger() {
+export function useCommandTrigger(): UseCommandTriggerReturn {
   return {
     candidates: computed(() => commandCandidates())
   };

@@ -115,11 +115,46 @@ export interface ChatStreamDeps {
   };
 }
 
+/** Explicit return surface of useChatStream(). */
+type UseChatStreamReturn = {
+  handleSend: (text: string) => Promise<void>;
+  handleStop: () => void;
+  handleContinueGeneration: (turnNum: number) => void;
+  handleEdit: (turnNum: number, newText: string, rowId?: number) => void;
+  handleSocketChunk: (content: string, type: AgentChunkType, _sessionId: string, meta?: StreamChunkMeta) => void;
+  handleTurnStarted: (info: TurnStartedInfo) => void;
+  handleQueued: (info: QueuedInfo) => void;
+  handleSocketDone: (meta?: {
+    modelName?: string;
+    inputTokens?: number;
+    outputTokens?: number;
+    turnId?: string;
+  }) => void;
+  handleSocketError: (err: unknown) => void;
+  reconnectState: Ref<
+    { attempt: number; max: number } | null,
+    { attempt: number; max: number } | { attempt: number; max: number } | null
+  >;
+  queueBadgeList: ComputedRef<QueueBadge[]>;
+  cancelQueuedMessage: (msgId: string) => void;
+  editQueuedMessage: (msgId: string, newText: string) => void;
+  sendNow: (msgId: string) => void;
+  handleQueuedCancelled: (info: QueuedAckInfo) => void;
+  handleQueuedUpdated: (info: QueuedAckInfo) => void;
+  handleSendNowAck: (info: QueuedAckInfo) => void;
+  clearQueueBadge: () => void;
+  onStreamReconnecting: (event: unknown) => void;
+  onStreamReconnected: () => void;
+  onStreamReconnectFailed: () => void;
+  onStreamResumed: (event: unknown) => void;
+  syncHistory: (sid?: string) => Promise<void>;
+};
+
 /**
  * Create the streaming chat slice for one session page.
  * @param deps
  */
-export function useChatStream(deps: ChatStreamDeps) {
+export function useChatStream(deps: ChatStreamDeps): UseChatStreamReturn {
   const {
     chatMessages,
     sessionId,

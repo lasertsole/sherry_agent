@@ -59,13 +59,21 @@ export function tabMaskSides(
   };
 }
 
+/** Explicit return surface of useTabsOverflow(). */
+type UseTabsOverflowReturn = {
+  isOverflowing: Ref<boolean, boolean>;
+  showLeftMask: Ref<boolean, boolean>;
+  showRightMask: Ref<boolean, boolean>;
+  recompute: () => void;
+};
+
 /**
  * Attach the overflow/mask state to one tab viewport.
  * @param viewportRef The scrolling element (the tab row).
  * @param tabCount Reactive number of visible tabs.
  * @returns Whether the strip overflows and which sides need a fade.
  */
-export function useTabsOverflow(viewportRef: Ref<HTMLElement | null>, tabCount: Ref<number>) {
+export function useTabsOverflow(viewportRef: Ref<HTMLElement | null>, tabCount: Ref<number>): UseTabsOverflowReturn {
   const isOverflowing = ref(false);
   const showLeftMask = ref(false);
   const showRightMask = ref(false);

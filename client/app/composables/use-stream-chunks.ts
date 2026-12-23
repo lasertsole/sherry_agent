@@ -46,6 +46,20 @@ interface ChunkHandlerContext {
   meta?: StreamChunkMeta;
 }
 
+/** Explicit return surface of useStreamChunks(). */
+type UseStreamChunksReturn = {
+  appendStreamChunk: (
+    sid: string,
+    content: string,
+    type: AgentChunkType,
+    turnNum: number,
+    meta?: StreamChunkMeta
+  ) => void;
+  markRunningToolsFailed: () => void;
+  flushPendingText: () => void;
+  markStreamingFinished: (turnNum: number) => void;
+};
+
 /**
  * Create the streamed-chunk rendering slice for one session page.
  *
@@ -57,7 +71,7 @@ export function useStreamChunks(
   chatMessages: Ref<MessageItem[]>,
   allocateTempId: () => number,
   drafts: Pick<DraftPersistence, 'scheduleDraftWrite' | 'commitDraftTurn' | 'isDraftTurnActive'>
-) {
+): UseStreamChunksReturn {
   /**
    * Index of the LAST row belonging to `turnNum`, or `-1` when the turn has none.
    *

@@ -1,3 +1,19 @@
+import type { Reactive } from 'vue';
+
+/** Explicit return surface of useChatCardExpansion(). */
+type UseChatCardExpansionReturn = {
+  expandedToolCards: Reactive<Set<number>>;
+  expandedThinking: Reactive<Set<number>>;
+  expandedCarriers: Reactive<Set<number>>;
+  expandedLongMessages: Reactive<Set<number>>;
+  expandedTurnHistory: Reactive<Set<number>>;
+  toggleToolCard: (id: number) => void;
+  toggleThinking: (id: number) => void;
+  toggleCarrier: (id: number) => void;
+  toggleTurnHistory: (key: number) => void;
+  toggleLongMessage: (id: number) => void;
+};
+
 /**
  * Expand/collapse state for chat card bodies (ChatBox).
  *
@@ -10,7 +26,7 @@
  *
  * @module composables/use-chat-card-expansion
  */
-export function useChatCardExpansion() {
+export function useChatCardExpansion(): UseChatCardExpansionReturn {
   /** Set of tool-card message ids currently expanded (collapsed by default) */
   const expandedToolCards = reactive(new Set<number>());
 

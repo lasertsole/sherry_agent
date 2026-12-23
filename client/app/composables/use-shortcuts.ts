@@ -341,11 +341,26 @@ export function installGlobalShortcutListener(): () => void {
   return () => document.removeEventListener('keydown', dispatchGlobal);
 }
 
+/** Explicit return surface of useShortcuts(). */
+type UseShortcutsReturn = {
+  bindings: readonly ShortcutBinding[];
+  overrides: Record<string, KeyCombo>;
+  effectiveKeys: (id: string) => KeyCombo | null;
+  matchesBinding: (event: KeyboardEvent, id: string) => boolean;
+  findConflict: (keys: KeyCombo, excludeId?: string) => ShortcutBinding | null;
+  formatCombo: (keys: KeyCombo, mac?: boolean) => string;
+  load: () => Promise<void>;
+  save: (id: string, keys: KeyCombo) => Promise<void>;
+  reset: (id: string) => Promise<void>;
+  registerGlobalHandler: (id: string, handler: () => void) => void;
+  unregisterGlobalHandler: (id: string, handler?: () => void) => void;
+};
+
 /**
  * The controller surface shared by the composer, the pages and the settings
  * panel (module-level state: one table, one override map).
  */
-export function useShortcuts() {
+export function useShortcuts(): UseShortcutsReturn {
   return {
     bindings: SHORTCUT_BINDINGS,
     overrides,

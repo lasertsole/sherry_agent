@@ -29,11 +29,25 @@ export interface ComposerTriggerOptions {
   isDisabled: () => boolean;
 }
 
+/** Explicit return surface of useComposerTrigger(). */
+type UseComposerTriggerReturn = {
+  triggerKind: Ref<TriggerKind | null, TriggerKind | null>;
+  triggerQuery: Ref<string, string>;
+  triggerAnchor: Ref<
+    { left: number; top: number; width: number } | null,
+    TriggerAnchor | { left: number; top: number; width: number } | null
+  >;
+  openTrigger: (kind: TriggerKind, query?: string, tokenLength?: number) => void;
+  closeTrigger: () => void;
+  syncTriggerFromCaret: (target: HTMLElement) => void;
+  onTriggerSelect: (selection: TriggerSelection) => void;
+};
+
 /**
  * Create the composer's input-trigger state.
  * @param options
  */
-export function useComposerTrigger(options: ComposerTriggerOptions) {
+export function useComposerTrigger(options: ComposerTriggerOptions): UseComposerTriggerReturn {
   const triggerKind = ref<TriggerKind | null>(null);
   const triggerQuery = ref('');
   const triggerAnchor = ref<TriggerAnchor | null>(null);

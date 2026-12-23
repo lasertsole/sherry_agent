@@ -68,9 +68,15 @@ export async function setAppFlag(key: string, value: unknown): Promise<void> {
   }
 }
 
+/** Explicit return surface of useAppFlags(). */
+type UseAppFlagsReturn = {
+  getFlag: <T = unknown>(key: string) => Promise<T | undefined>;
+  setFlag: (key: string, value: unknown) => Promise<void>;
+};
+
 /**
  * The flag controller components share (one shape, no per-call imports).
  */
-export function useAppFlags() {
+export function useAppFlags(): UseAppFlagsReturn {
   return { getFlag: getAppFlag, setFlag: setAppFlag };
 }

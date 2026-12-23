@@ -23,11 +23,18 @@ export interface SessionBranchDeps {
   isSending: Ref<boolean>;
 }
 
+/** Explicit return surface of useSessionBranch(). */
+type UseSessionBranchReturn = {
+  isForkChild: Ref<boolean, boolean>;
+  refreshBranchLink: (sid: string) => Promise<void>;
+  forkAtTurn: (turnNum: number) => Promise<string | null>;
+};
+
 /**
  * Create the session branch slice.
  * @param deps
  */
-export function useSessionBranch(deps: SessionBranchDeps) {
+export function useSessionBranch(deps: SessionBranchDeps): UseSessionBranchReturn {
   const { t } = useI18n();
 
   /**

@@ -10,7 +10,15 @@ import { ref } from 'vue';
 const previewHtml = ref('');
 const isFormulaPreviewVisible = ref(false);
 
-export function useFormulaPreview() {
+/** Explicit return surface of useFormulaPreview(). */
+type UseFormulaPreviewReturn = {
+  previewHtml: Ref<string, string>;
+  isFormulaPreviewVisible: Ref<boolean, boolean>;
+  openFormulaPreview: (html: string) => void;
+  closeFormulaPreview: () => void;
+};
+
+export function useFormulaPreview(): UseFormulaPreviewReturn {
   /**
    * Show a sanitized KaTeX fragment at full size.
    * @param html The formula's outer HTML (already rendered by v-safe-html).

@@ -32,11 +32,22 @@ export interface SessionEditModeDeps {
   onEdit: (turnNum: number, text: string, rowId: number) => void;
 }
 
+/** Explicit return surface of useSessionEditMode(). */
+type UseSessionEditModeReturn = {
+  editingTurn: Ref<
+    { turnNum: number; rowId: number } | null,
+    { turnNum: number; rowId: number } | { turnNum: number; rowId: number } | null
+  >;
+  onEditMessage: (message: MessageItem) => void;
+  cancelEditMessage: () => void;
+  onComposerSend: (text: string) => void;
+};
+
 /**
  * Create the composer edit-mode slice for one session page.
  * @param deps
  */
-export function useSessionEditMode(deps: SessionEditModeDeps) {
+export function useSessionEditMode(deps: SessionEditModeDeps): UseSessionEditModeReturn {
   /**
    * Edit mode: the turn being rewritten (`null` = the composer sends normally).
    * The row id travels with it so the backend truncates at the EXACT message

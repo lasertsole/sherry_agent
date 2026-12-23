@@ -130,12 +130,23 @@ export function resampleLinear(samples: Float32Array, fromRate: number, toRate: 
   return out;
 }
 
+/** Explicit return surface of useVoiceInput(). */
+type UseVoiceInputReturn = {
+  state: Ref<VoiceState, VoiceState>;
+  isSttAvailable: Ref<boolean | null, boolean | null>;
+  elapsedSec: Ref<number, number>;
+  lastError: Ref<VoiceErrorKind | null, VoiceErrorKind | null>;
+  probeAvailability: () => Promise<void>;
+  startRecording: () => Promise<boolean>;
+  stopRecording: () => Promise<VoiceResult>;
+};
+
 /**
  * The voice-input state machine. UI-free: callers map `lastError` to their own
  * copy and render `state` / `elapsedSec` however they like.
  * @returns The reactive state refs plus the start/stop/probe actions.
  */
-export function useVoiceInput() {
+export function useVoiceInput(): UseVoiceInputReturn {
   const state = ref<VoiceState>('idle');
   /** null = unknown (probe unreachable) — the button stays clickable. */
   const isSttAvailable = ref<boolean | null>(null);

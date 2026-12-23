@@ -48,11 +48,39 @@ function mergeEvents(current: TrajectoryEvent[], incoming: TrajectoryEvent[]): T
   return [...byId.values()].sort(compareEvents);
 }
 
+/** Explicit return surface of useTrajectoryStream(). */
+type UseTrajectoryStreamReturn = {
+  events: Ref<
+    {
+      event_id: string;
+      turn_id: string;
+      seq: number;
+      ts: string;
+      kind: string;
+      is_error: boolean;
+      summary: string;
+      payload: Record<string, unknown>;
+    }[],
+    | TrajectoryEvent[]
+    | {
+        event_id: string;
+        turn_id: string;
+        seq: number;
+        ts: string;
+        kind: string;
+        is_error: boolean;
+        summary: string;
+        payload: Record<string, unknown>;
+      }[]
+  >;
+  connected: Ref<boolean, boolean>;
+};
+
 /**
  * Subscribe to one session's live trajectory.
  * @param sessionId The session under watch (null = no socket).
  */
-export function useTrajectoryStream(sessionId: Ref<string | null>) {
+export function useTrajectoryStream(sessionId: Ref<string | null>): UseTrajectoryStreamReturn {
   const events = ref<TrajectoryEvent[]>([]);
   const connected = ref(false);
 

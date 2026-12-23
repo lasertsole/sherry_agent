@@ -16,6 +16,9 @@ export interface PostInterruptReconcileDeps {
   loadSessionHistory: LoadSessionHistory;
 }
 
+/** Explicit return surface of usePostInterruptReconcile(). */
+type UsePostInterruptReconcileReturn = { schedule: (sid: string) => void };
+
 /**
  * One-shot per burst: repeated interruptions reset the timer.
  * @param deps Shared session refs and history loader.
@@ -24,7 +27,11 @@ export interface PostInterruptReconcileDeps {
  * @param deps.loadSessionHistory
  * @returns A scheduler for delayed post-interrupt history reconciliation.
  */
-export function usePostInterruptReconcile({ sessionId, isSending, loadSessionHistory }: PostInterruptReconcileDeps) {
+export function usePostInterruptReconcile({
+  sessionId,
+  isSending,
+  loadSessionHistory
+}: PostInterruptReconcileDeps): UsePostInterruptReconcileReturn {
   let timer: ReturnType<typeof setTimeout> | null = null;
 
   /**

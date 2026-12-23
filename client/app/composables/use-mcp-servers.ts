@@ -73,8 +73,32 @@ export async function restartBackendForMcp(): Promise<void> {
   }
 }
 
+/** Explicit return surface of useMcpServers(). */
+type UseMcpServersReturn = {
+  servers: Ref<
+    { name: string; source: 'bundled' | 'user'; command: string | null; has_error: boolean; error: string | null }[],
+    | McpServerEntry[]
+    | { name: string; source: 'bundled' | 'user'; command: string | null; has_error: boolean; error: string | null }[]
+  >;
+  userServers: ComputedRef<
+    { name: string; source: 'bundled' | 'user'; command: string | null; has_error: boolean; error: string | null }[]
+  >;
+  bundledServers: ComputedRef<
+    { name: string; source: 'bundled' | 'user'; command: string | null; has_error: boolean; error: string | null }[]
+  >;
+  userDir: Ref<string, string>;
+  loading: Ref<boolean, boolean>;
+  loaded: Ref<boolean, boolean>;
+  restarting: Ref<boolean, boolean>;
+  restartHint: Ref<boolean, boolean>;
+  canRestart: Ref<boolean, boolean>;
+  refreshMcpServers: () => Promise<void>;
+  openMcpFolder: () => Promise<boolean>;
+  restartBackendForMcp: () => Promise<void>;
+};
+
 /** Bind the state into a component (the tab's setup hook). */
-export function useMcpServers() {
+export function useMcpServers(): UseMcpServersReturn {
   onMounted(async () => {
     canRestart.value = isTauriRuntime();
     void refreshMcpServers();

@@ -13,10 +13,29 @@ import type { MediaPick } from '~/composables/use-media-picker';
 /** Images one message may carry (the whiteboard append uses the same cap). */
 const MAX_PENDING_IMAGES = 10;
 
+/** Explicit return surface of usePendingMedia(). */
+type UsePendingMediaReturn = {
+  selectedImages: Ref<{ base64: string; name: string }[], MediaPick[] | { base64: string; name: string }[]>;
+  selectedAudios: Ref<{ base64: string; name: string }[], MediaPick[] | { base64: string; name: string }[]>;
+  selectedVideos: Ref<{ base64: string; name: string }[], MediaPick[] | { base64: string; name: string }[]>;
+  triggerImagePicker: () => void;
+  onImageSelected: (event: Event) => Promise<void>;
+  removeImage: (index: number) => void;
+  triggerAudioPicker: () => void;
+  onAudioSelected: (event: Event) => Promise<void>;
+  removeAudio: (index: number) => void;
+  triggerVideoPicker: () => void;
+  onVideoSelected: (event: Event) => Promise<void>;
+  removeVideo: (index: number) => void;
+  getPendingMedia: () => { images: string[]; audios: string[]; videos: string[] };
+  clearMediaSelection: () => void;
+  addPendingImage: (base64: string, name: string) => void;
+};
+
 /**
  * Create the pending-attachment slice for the session composer.
  */
-export function usePendingMedia() {
+export function usePendingMedia(): UsePendingMediaReturn {
   const { t } = useI18n();
 
   const {

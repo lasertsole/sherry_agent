@@ -157,6 +157,14 @@ export const messageAudios = (message: MessageItem): string[] => message.audios 
  */
 export const messageVideos = (message: MessageItem): string[] => message.videos ?? [];
 
+import type { Reactive } from 'vue';
+
+/** Explicit return surface of useChatMedia(). */
+type UseChatMediaReturn = {
+  failedImageSources: Reactive<Set<string>>;
+  onImageError: (_event: Event, src: string) => void;
+};
+
 /**
  * Create the per-ChatBox image-failure tracker.
  *
@@ -166,7 +174,7 @@ export const messageVideos = (message: MessageItem): string[] => message.videos 
  * The set is shared by every message of the one ChatBox instance (rendered by the
  * attachments child components), matching the previous behavior.
  */
-export function useChatMedia() {
+export function useChatMedia(): UseChatMediaReturn {
   const failedImageSources = reactive(new Set<string>());
 
   /**

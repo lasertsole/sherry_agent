@@ -22,11 +22,22 @@
 import type { MessageItem } from '~/pages/home/type';
 import { CHAT_ROLE } from '~/types/chat-role';
 
+/** Explicit return surface of useChatTurnGroups(). */
+type UseChatTurnGroupsReturn = {
+  filteredMessages: ComputedRef<MessageItem[]>;
+  isConsecutive: (id: number) => boolean;
+  turnGroups: ComputedRef<MessageItem[][]>;
+  turnSpacingClass: (group: MessageItem[]) => boolean;
+  isBackgroundTask: (message: MessageItem) => boolean;
+  regularMessages: (group: MessageItem[]) => MessageItem[];
+  backgroundCarriers: (group: MessageItem[]) => MessageItem[];
+};
+
 /**
  * Create the turn-grouping view model for a message list.
  * @param messages Getter returning the current message list (the component's `props.messages`)
  */
-export function useChatTurnGroups(messages: () => MessageItem[] | undefined) {
+export function useChatTurnGroups(messages: () => MessageItem[] | undefined): UseChatTurnGroupsReturn {
   const filteredMessages = computed<MessageItem[]>(() => {
     return (messages() ?? []).filter((item: MessageItem) => {
       // Hide "AI empty placeholder" messages: right after sending, when the AI has not produced

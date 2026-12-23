@@ -22,6 +22,7 @@
  */
 import { onActivated, nextTick } from 'vue';
 import { useVirtualizer } from '@tanstack/vue-virtual';
+import type { VirtualItem, Virtualizer } from '@tanstack/vue-virtual';
 import type { SessionRecord } from '~/pages/home/type';
 import type { SessionGroup } from './sessionFilter';
 
@@ -112,6 +113,15 @@ export const buildGroupedSessionRows = (
     return [header, ...sessionRows];
   });
 
+/** Explicit return surface of useVirtualRows(). */
+type UseVirtualRowsReturn<T> = {
+  virtualizer: Ref<Virtualizer<HTMLElement, Element>, Virtualizer<HTMLElement, Element>>;
+  virtualRows: ComputedRef<VirtualItem[]>;
+  totalSize: ComputedRef<number>;
+  rowAt: (index: number) => T | undefined;
+  remeasure: () => void;
+};
+
 /**
  * Create a windowed controller over `rows` for the scroll container `scrollRef`.
  *
@@ -131,7 +141,7 @@ export function useVirtualRows<T extends SidebarVirtualRow>(
   scrollRef: Ref<HTMLElement | null | undefined>,
   rows: () => T[],
   estimateSize: (index: number) => number
-) {
+): UseVirtualRowsReturn<T> {
   const virtualizer = useVirtualizer({
     // Getters keep the options reactive: the adapter re-applies them whenever a
     // tracked value changes (count / keys / scroll element).

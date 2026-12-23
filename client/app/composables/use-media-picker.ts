@@ -66,6 +66,15 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
+/** Explicit return surface of useMediaPicker(). */
+type UseMediaPickerReturn = {
+  selected: Ref<{ base64: string; name: string }[], MediaPick[] | { base64: string; name: string }[]>;
+  fileInputRef: Readonly<ShallowRef<HTMLInputElement | null>>;
+  trigger: () => void;
+  onSelected: (event: Event) => Promise<void>;
+  remove: (index: number) => void;
+};
+
 /**
  * Pending-media selection state for one toolbar media kind (image | audio | video).
  *
@@ -79,7 +88,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
  * @returns `selected` (pending list), `fileInputRef` (hidden input), `trigger`
  *          (open the system picker), `onSelected` (input change handler), `remove` (drop one item)
  */
-export function useMediaPicker(kind: MediaPickerKind) {
+export function useMediaPicker(kind: MediaPickerKind): UseMediaPickerReturn {
   const { t } = useI18n();
   const config = PICKER_CONFIG[kind];
   const selected = ref<MediaPick[]>([]);

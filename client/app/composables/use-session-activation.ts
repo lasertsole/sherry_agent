@@ -68,11 +68,18 @@ export interface SessionActivationDeps {
   openFindInConversation: () => void;
 }
 
+/** Explicit return surface of useSessionActivation(). */
+type UseSessionActivationReturn = {
+  isActive: Ref<boolean, boolean>;
+  isHistoryLoading: Ref<boolean, boolean>;
+  handleAbortStreamOnDelete: (deletedSid: unknown) => void;
+};
+
 /**
  * Create the session activation slice for one session page.
  * @param deps
  */
-export function useSessionActivation(deps: SessionActivationDeps) {
+export function useSessionActivation(deps: SessionActivationDeps): UseSessionActivationReturn {
   /**
    * Whether this instance is in 'active' state (false when hidden in the
    * KeepAlive cache). Cached instances keep running their watchers, so this is

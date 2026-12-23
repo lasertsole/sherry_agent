@@ -54,7 +54,20 @@ export function prevImage(): void {
   currentIndex.value = (currentIndex.value - 1 + galleryItems.value.length) % galleryItems.value.length;
 }
 
-export function useImagePreview() {
+/** Explicit return surface of useImagePreview(). */
+type UseImagePreviewReturn = {
+  previewSrc: ComputedRef<string>;
+  galleryItems: Ref<string[], string[]>;
+  currentIndex: Ref<number, number>;
+  isPreviewVisible: Ref<boolean, boolean>;
+  openPreview: (src: string) => void;
+  openGallery: (items: string[], startIndex?: number) => void;
+  closePreview: () => void;
+  nextImage: () => void;
+  prevImage: () => void;
+};
+
+export function useImagePreview(): UseImagePreviewReturn {
   return {
     previewSrc,
     galleryItems,

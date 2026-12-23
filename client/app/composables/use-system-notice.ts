@@ -114,12 +114,24 @@ export function clearSessionNotices(sessionId: string): void {
   systemNotices.value = systemNotices.value.filter(notice => notice.sessionId !== sessionId);
 }
 
+/** Explicit return surface of useSystemNotices(). */
+type UseSystemNoticesReturn = {
+  notices: Ref<
+    { id: number; sessionId: string; title: string; content: string; level: SystemNoticeLevel; source: string }[],
+    | SystemNotice[]
+    | { id: number; sessionId: string; title: string; content: string; level: SystemNoticeLevel; source: string }[]
+  >;
+  push: (frame: SystemNoticeFrame | null | undefined) => SystemNotice | null;
+  dismiss: (id: number) => void;
+  clearSession: (sessionId: string) => void;
+};
+
 /** Test + panel seam. */
 /**
  * Expose the live list and the three mutations for panels and tests.
  * @returns The notice list plus push / dismiss / clearSession.
  */
-export function useSystemNotices() {
+export function useSystemNotices(): UseSystemNoticesReturn {
   return {
     notices: systemNotices,
     push: pushSystemNotice,

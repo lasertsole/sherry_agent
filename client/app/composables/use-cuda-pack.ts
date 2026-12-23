@@ -146,8 +146,29 @@ export async function restartBackendForCudaPack(): Promise<void> {
   }
 }
 
+/** Explicit return surface of useCudaPack(). */
+type UseCudaPackReturn = {
+  cudaSupport: Ref<
+    { supported: boolean; driver_version: string | null; gpu_name: string | null; reason: string | null } | null,
+    | CudaSupport
+    | { supported: boolean; driver_version: string | null; gpu_name: string | null; reason: string | null }
+    | null
+  >;
+  packState: Ref<CudaPackState, CudaPackState>;
+  packInstalled: ComputedRef<boolean>;
+  offerCard: ComputedRef<boolean>;
+  percent: Ref<number, number>;
+  downloadedBytes: Ref<number, number>;
+  totalBytes: Ref<number, number>;
+  error: Ref<string, string>;
+  busy: Ref<boolean, boolean>;
+  startCudaPackDownload: () => Promise<void>;
+  uninstallCudaPack: () => Promise<void>;
+  restartBackendForCudaPack: () => Promise<void>;
+};
+
 /** Bind the reactive state into a component (the card's setup hook). */
-export function useCudaPack() {
+export function useCudaPack(): UseCudaPackReturn {
   onMounted(() => {
     void initCudaPack();
   });

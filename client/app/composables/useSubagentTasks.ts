@@ -17,11 +17,178 @@ import { subagentStatusMeta } from '~/utils/subagent-status';
 import { isRunning } from '~/utils/subagent';
 import type { SubagentRun } from './bridge';
 
+/** Explicit return surface of useSubagentTasks(). */
+type UseSubagentTasksReturn = {
+  taskRuns: Ref<
+    {
+      run_id: string;
+      task_run_id?: string | null | undefined;
+      child_session_key: string;
+      requester_session_key: string;
+      task: string;
+      task_name?: string | null | undefined;
+      label?: string | null | undefined;
+      agent_id?: string | undefined;
+      depth?: number | undefined;
+      role?: string | undefined;
+      control_scope?: string | undefined;
+      generation?: number | undefined;
+      ended_reason?: string | null | undefined;
+      pause_reason?: string | null | undefined;
+      execution: {
+        status: string;
+        started_at: number | null;
+        ended_at: number | null;
+        outcome: { status: string; error: string | null } | null;
+        transcript_target?: string | null | undefined;
+      };
+      completion: { required: boolean; result_text: string | null; captured_at: number | null };
+      delivery: {
+        status: string;
+        payload?: string | null | undefined;
+        attempt_count?: number | undefined;
+        last_error?: string | null | undefined;
+        last_attempt_at?: number | null | undefined;
+        suspended_at?: number | null | undefined;
+        discard_reason?: string | null | undefined;
+        delivered_at?: number | null | undefined;
+      };
+    }[],
+    | SubagentRun[]
+    | {
+        run_id: string;
+        task_run_id?: string | null | undefined;
+        child_session_key: string;
+        requester_session_key: string;
+        task: string;
+        task_name?: string | null | undefined;
+        label?: string | null | undefined;
+        agent_id?: string | undefined;
+        depth?: number | undefined;
+        role?: string | undefined;
+        control_scope?: string | undefined;
+        generation?: number | undefined;
+        ended_reason?: string | null | undefined;
+        pause_reason?: string | null | undefined;
+        execution: {
+          status: string;
+          started_at: number | null;
+          ended_at: number | null;
+          outcome: { status: string; error: string | null } | null;
+          transcript_target?: string | null | undefined;
+        };
+        completion: { required: boolean; result_text: string | null; captured_at: number | null };
+        delivery: {
+          status: string;
+          payload?: string | null | undefined;
+          attempt_count?: number | undefined;
+          last_error?: string | null | undefined;
+          last_attempt_at?: number | null | undefined;
+          suspended_at?: number | null | undefined;
+          discard_reason?: string | null | undefined;
+          delivered_at?: number | null | undefined;
+        };
+      }[]
+  >;
+  allTaskRuns: Ref<
+    {
+      run_id: string;
+      task_run_id?: string | null | undefined;
+      child_session_key: string;
+      requester_session_key: string;
+      task: string;
+      task_name?: string | null | undefined;
+      label?: string | null | undefined;
+      agent_id?: string | undefined;
+      depth?: number | undefined;
+      role?: string | undefined;
+      control_scope?: string | undefined;
+      generation?: number | undefined;
+      ended_reason?: string | null | undefined;
+      pause_reason?: string | null | undefined;
+      execution: {
+        status: string;
+        started_at: number | null;
+        ended_at: number | null;
+        outcome: { status: string; error: string | null } | null;
+        transcript_target?: string | null | undefined;
+      };
+      completion: { required: boolean; result_text: string | null; captured_at: number | null };
+      delivery: {
+        status: string;
+        payload?: string | null | undefined;
+        attempt_count?: number | undefined;
+        last_error?: string | null | undefined;
+        last_attempt_at?: number | null | undefined;
+        suspended_at?: number | null | undefined;
+        discard_reason?: string | null | undefined;
+        delivered_at?: number | null | undefined;
+      };
+    }[],
+    | SubagentRun[]
+    | {
+        run_id: string;
+        task_run_id?: string | null | undefined;
+        child_session_key: string;
+        requester_session_key: string;
+        task: string;
+        task_name?: string | null | undefined;
+        label?: string | null | undefined;
+        agent_id?: string | undefined;
+        depth?: number | undefined;
+        role?: string | undefined;
+        control_scope?: string | undefined;
+        generation?: number | undefined;
+        ended_reason?: string | null | undefined;
+        pause_reason?: string | null | undefined;
+        execution: {
+          status: string;
+          started_at: number | null;
+          ended_at: number | null;
+          outcome: { status: string; error: string | null } | null;
+          transcript_target?: string | null | undefined;
+        };
+        completion: { required: boolean; result_text: string | null; captured_at: number | null };
+        delivery: {
+          status: string;
+          payload?: string | null | undefined;
+          attempt_count?: number | undefined;
+          last_error?: string | null | undefined;
+          last_attempt_at?: number | null | undefined;
+          suspended_at?: number | null | undefined;
+          discard_reason?: string | null | undefined;
+          delivered_at?: number | null | undefined;
+        };
+      }[]
+  >;
+  taskLoading: Ref<boolean, boolean>;
+  lastTasksFetchedAt: Ref<number, number>;
+  subagentWsReady: Ref<boolean, boolean>;
+  lastUpdatedText: ComputedRef<string>;
+  isRunning: (run: SubagentRun) => boolean;
+  badgeClass: (run: SubagentRun) => string;
+  statusLabel: (run: SubagentRun) => string;
+  roleLabel: (run: SubagentRun) => string;
+  runLabel: (run: SubagentRun) => string;
+  parentSessionLabel: (run: SubagentRun) => string;
+  initTasks: (sid?: string) => void;
+  refresh: (sid?: string) => void;
+  loadTaskRuns: (sid?: string) => Promise<void>;
+  refreshFromCache: (sid?: string) => Promise<void>;
+  toSubagentRun: (c: CachedSubagentRun) => SubagentRun;
+  normalizeSessionKey: (key: string | null | undefined) => string | null;
+  loadSubagentValidSessions: () => Promise<void>;
+  validSessionIds: Ref<
+    Set<string> & Omit<Set<string>, keyof Set<any>>,
+    Set<string> | (Set<string> & Omit<Set<string>, keyof Set<any>>)
+  >;
+};
+
 /**
  * Create the background-tasks API. Every consumer gets the same store-backed
  * state; only the i18n-bound label helpers are per-call.
  */
-export function useSubagentTasks() {
+export function useSubagentTasks(): UseSubagentTasksReturn {
   const { t } = useI18n();
   const store = useSubagentStore();
   const { taskRuns, allTaskRuns, taskLoading, lastTasksFetchedAt, subagentWsReady, subagentValidSessionIds } =

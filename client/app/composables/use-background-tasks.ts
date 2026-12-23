@@ -36,12 +36,46 @@ export type KillRefusal = { taskId: string; reason: string };
 // `fetchApi` comes from Nuxt's composable auto-import (a relative sibling
 // import of a composable is lint-restricted).
 
+/** Explicit return surface of useBackgroundTasks(). */
+type UseBackgroundTasksReturn = {
+  tasks: Ref<
+    {
+      taskId: string;
+      command: string;
+      status: string;
+      pid: number | null;
+      exitCode: number | null;
+      reason: string | null;
+    }[],
+    | BackgroundTaskItem[]
+    | {
+        taskId: string;
+        command: string;
+        status: string;
+        pid: number | null;
+        exitCode: number | null;
+        reason: string | null;
+      }[]
+  >;
+  runningCount: ComputedRef<number>;
+  killing: Ref<
+    Set<string> & Omit<Set<string>, keyof Set<any>>,
+    Set<string> | (Set<string> & Omit<Set<string>, keyof Set<any>>)
+  >;
+  killRefusal: Ref<{ taskId: string; reason: string } | null, KillRefusal | { taskId: string; reason: string } | null>;
+  load: () => Promise<void>;
+  kill: (taskId: string) => void;
+  onStarted: (info: TerminalBgTaskInfo) => void;
+  onExit: (info: { taskId: string; status: string; reason: string; exitCode: number | null }) => void;
+  onKillAck: (info: { taskId: string; ok: boolean; reason?: string | null }) => void;
+};
+
 /**
  * The background-command list for one session, wired to that session's socket.
  * @param sessionId The session the strip belongs to ('' while unknown).
  * @param socket The session's agent socket (frames + the kill frame).
  */
-export function useBackgroundTasks(sessionId: () => string, socket: AgentSocket) {
+export function useBackgroundTasks(sessionId: () => string, socket: AgentSocket): UseBackgroundTasksReturn {
   const tasks = ref<BackgroundTaskItem[]>([]);
   /** Set when a kill was refused; the panel shows it once and clears it. */
   const killRefusal = ref<KillRefusal | null>(null);

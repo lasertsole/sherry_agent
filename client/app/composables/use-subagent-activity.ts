@@ -18,11 +18,19 @@ import { steerSubagentRun } from '~/composables/bridge/session';
 import { useSubagentStore } from '~/stores/subagent';
 import { isRunning } from '~/utils/subagent';
 
+/** Explicit return surface of useSubagentActivity(). */
+type UseSubagentActivityReturn = {
+  run: ComputedRef<SubagentRun | null>;
+  childSessionKey: ComputedRef<string | null>;
+  isSteerable: ComputedRef<boolean>;
+  steer: (instructions: string) => Promise<boolean>;
+};
+
 /**
  * Activity state for one run.
  * @param runId The run under watch (null = no tab).
  */
-export function useSubagentActivity(runId: Ref<string | null>) {
+export function useSubagentActivity(runId: Ref<string | null>): UseSubagentActivityReturn {
   const store = useSubagentStore();
 
   /** The run record, from either list (the global one covers ended runs). */

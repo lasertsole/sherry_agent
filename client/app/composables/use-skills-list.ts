@@ -46,8 +46,11 @@ export async function ensureSkillsLoaded(): Promise<void> {
   return inflight;
 }
 
+/** Explicit return surface of useSkillsList(). */
+type UseSkillsListReturn = { skills: ComputedRef<SkillInfo[]>; loading: ComputedRef<boolean> };
+
 /** Reactive skill list for the picker. */
-export function useSkillsList() {
+export function useSkillsList(): UseSkillsListReturn {
   return {
     skills: computed(() => cache.value ?? []),
     loading: computed(() => loading.value)

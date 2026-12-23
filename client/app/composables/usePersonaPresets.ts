@@ -135,12 +135,90 @@ const remove = async (id: number): Promise<boolean> => {
   }
 };
 
+/** Explicit return surface of usePersonaPresets(). */
+type UsePersonaPresetsReturn = {
+  presets: Ref<
+    {
+      id?: number | undefined;
+      name: string;
+      content: Record<string, string>;
+      character?: { userName: string; userAvatar: string; aiName: string; aiAvatar: string } | undefined;
+      agent?:
+        | {
+            subagent_models?: Record<string, SessionModelProfile | null> | undefined;
+            skills?: string[] | null | undefined;
+          }
+        | undefined;
+      main_model?:
+        | {
+            id: string;
+            label: string;
+            provider?: string | undefined;
+            model: string;
+            base_url?: string | undefined;
+            api_key?: string | undefined;
+            context_window?: string | undefined;
+            max_output_tokens?: string | undefined;
+          }
+        | null
+        | undefined;
+      createdAt: number;
+      updatedAt: number;
+    }[],
+    | PersonaPreset[]
+    | {
+        id?: number | undefined;
+        name: string;
+        content: Record<string, string>;
+        character?: { userName: string; userAvatar: string; aiName: string; aiAvatar: string } | undefined;
+        agent?:
+          | {
+              subagent_models?: Record<string, SessionModelProfile | null> | undefined;
+              skills?: string[] | null | undefined;
+            }
+          | undefined;
+        main_model?:
+          | {
+              id: string;
+              label: string;
+              provider?: string | undefined;
+              model: string;
+              base_url?: string | undefined;
+              api_key?: string | undefined;
+              context_window?: string | undefined;
+              max_output_tokens?: string | undefined;
+            }
+          | null
+          | undefined;
+        createdAt: number;
+        updatedAt: number;
+      }[]
+  >;
+  loading: Ref<boolean, boolean>;
+  refresh: () => Promise<void>;
+  create: (
+    name: string,
+    content: Record<string, string>,
+    character?: PresetCharacter,
+    agent?: AgentConfig,
+    mainModel?: SessionModelProfile | null
+  ) => Promise<PersonaPresetCreateResult>;
+  update: (
+    id: number,
+    content: Record<string, string>,
+    character?: PresetCharacter,
+    agent?: AgentConfig,
+    mainModel?: SessionModelProfile | null
+  ) => Promise<boolean>;
+  remove: (id: number) => Promise<boolean>;
+};
+
 /**
  * Shared composable for the AI persona preset feature (module-level singleton, same
  * true-singleton pattern as the Pinia stores in `stores/`): every call returns references to the same
  * shared refs, plus the module-level actions.
  */
-export function usePersonaPresets() {
+export function usePersonaPresets(): UsePersonaPresetsReturn {
   // Auto-refresh once on first use (fire-and-forget: refresh never rejects).
   if (!presetsLoaded.value) {
     presetsLoaded.value = true;

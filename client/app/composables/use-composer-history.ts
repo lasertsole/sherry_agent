@@ -26,11 +26,20 @@ export interface ComposerHistoryOptions {
   writeDraft: (text: string) => void;
 }
 
+/** Explicit return surface of useComposerHistory(). */
+type UseComposerHistoryReturn = {
+  handleKeyArrowUp: () => void;
+  handleKeyArrowDown: () => void;
+  handleKeyEscape: () => void;
+  recordQuestion: (text: string) => void;
+  clearHistory: () => void;
+};
+
 /**
  * Create the composer's question-history browser.
  * @param options
  */
-export function useComposerHistory(options: ComposerHistoryOptions) {
+export function useComposerHistory(options: ComposerHistoryOptions): UseComposerHistoryReturn {
   /**
    * In-memory history cache of user questions already sent in this session
    * (following the composer instance/session lifecycle, isolated per session by

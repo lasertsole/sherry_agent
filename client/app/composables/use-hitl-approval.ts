@@ -59,11 +59,29 @@ export interface HitlApprovalDeps {
   chunks: HitlChunkSurface;
 }
 
+/** Explicit return surface of useHitlApproval(). */
+type UseHitlApprovalReturn = {
+  hitlRequest: Ref<
+    { tool_name: string; tool_args: Record<string, unknown>; description: string; allowed_decisions: string[] } | null,
+    | HitlRequestData
+    | { tool_name: string; tool_args: Record<string, unknown>; description: string; allowed_decisions: string[] }
+    | null
+  >;
+  handleHitlRequest: (data: HitlRequestData) => void;
+  handleHitlDecision: (decision: HitlDecision, message?: string) => void;
+  restorePendingHitl: (sid: string) => Promise<void>;
+  isResumeTurn: (turnNum: number | null) => boolean;
+  onTurnFinished: (turnNum: number) => void;
+  onTurnError: () => void;
+  abortResume: () => void;
+  clearRequest: () => void;
+};
+
 /**
  * Create the HITL approval slice for one session page.
  * @param deps
  */
-export function useHitlApproval(deps: HitlApprovalDeps) {
+export function useHitlApproval(deps: HitlApprovalDeps): UseHitlApprovalReturn {
   const {
     chatMessages,
     sessionId,

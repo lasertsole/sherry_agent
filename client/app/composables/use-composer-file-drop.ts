@@ -20,11 +20,19 @@ export interface ComposerFileDropOptions {
   insert: (payload: FileMentionPayload) => void;
 }
 
+/** Explicit return surface of useComposerFileDrop(). */
+type UseComposerFileDropReturn = {
+  isDragOver: Ref<boolean, boolean>;
+  onDragOver: (event: DragEvent) => void;
+  onDragLeave: () => void;
+  onDrop: (event: DragEvent) => void;
+};
+
 /**
  * Create the composer drop-zone state.
  * @param options
  */
-export function useComposerFileDrop(options: ComposerFileDropOptions) {
+export function useComposerFileDrop(options: ComposerFileDropOptions): UseComposerFileDropReturn {
   /** True while a workspace file is dragged over the composer (highlight hint). */
   const isDragOver = ref(false);
 

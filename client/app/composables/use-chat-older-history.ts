@@ -37,11 +37,20 @@ export interface OlderHistoryOptions {
   prepend: (rows: MessageItem[]) => void;
 }
 
+/** Explicit return surface of useChatOlderHistory(). */
+type UseChatOlderHistoryReturn = {
+  loadingOlder: Ref<boolean, boolean>;
+  exhausted: Ref<boolean, boolean>;
+  oldestTurn: ComputedRef<number>;
+  loadOlder: () => Promise<void>;
+  resetExhausted: () => void;
+};
+
 /**
  * Create the scroll-up history controller.
  * @param options
  */
-export function useChatOlderHistory(options: OlderHistoryOptions) {
+export function useChatOlderHistory(options: OlderHistoryOptions): UseChatOlderHistoryReturn {
   /** A page request is in flight (drives the top loading indicator). */
   const loadingOlder = ref(false);
   /** The session start has been reached — no further requests. */

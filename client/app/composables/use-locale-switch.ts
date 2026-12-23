@@ -20,6 +20,13 @@ export const LOCALE_OPTIONS: ReadonlyArray<{ code: LocaleCode; name: string }> =
  */
 export const LOCALE_PREF_COOKIE = 'i18n_redirected';
 
+/** Explicit return surface of useLocaleSwitch(). */
+type UseLocaleSwitchReturn = {
+  current: ComputedRef<LocaleCode>;
+  switchTo: (code: LocaleCode) => Promise<void>;
+  options: readonly { code: LocaleCode; name: string }[];
+};
+
 /**
  * The one way to change the interface language.
  *
@@ -29,7 +36,7 @@ export const LOCALE_PREF_COOKIE = 'i18n_redirected';
  * boot. Calling `setLocale` alone switches the current session and forgets the
  * choice on reload.
  */
-export function useLocaleSwitch() {
+export function useLocaleSwitch(): UseLocaleSwitchReturn {
   const { locale, setLocale } = useI18n();
 
   /** The active locale code. */

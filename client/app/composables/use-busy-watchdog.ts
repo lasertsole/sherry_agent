@@ -23,7 +23,10 @@ const WATCHDOG_GRACE_MS = 4_000;
 /** A tick this much later than the interval means the page was not running. */
 const WATCHDOG_STALLED_FACTOR = 2.5;
 
-export function useBusyWatchdog({ isSending, mySid, onIdle }: BusyWatchdogDeps) {
+/** Explicit return surface of useBusyWatchdog(). */
+type UseBusyWatchdogReturn = { start: () => void; stop: () => void; reconcileNow: (reason: string) => void };
+
+export function useBusyWatchdog({ isSending, mySid, onIdle }: BusyWatchdogDeps): UseBusyWatchdogReturn {
   let watchdogTimer: ReturnType<typeof setInterval> | null = null;
   let extraProbeTimer: ReturnType<typeof setTimeout> | null = null;
   let busySince = 0;
