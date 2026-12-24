@@ -11,6 +11,8 @@ from tests.agent.middlewares._typing import as_any, as_runtime
 
 import importlib.util
 import sys
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -1213,3 +1215,51 @@ def test_alternating_patch_file_cycle_cannot_bypass_ping_pong():
     assert any("ping-pong loop" in str(r.content) for r in results)
     assert any(r.status == "error" for r in results)
     assert results[-1].status == "error"
+
+
+def test_precheck_holds_state_lock_around_shared_state(monkeypatch):
+    """B29: precheck must acquire _state_lock, not mutate shared state unlocked."""
+    mw = make_mw()
+    sess = "sess-precheck-lock"
+    acquired = []
+    real_lock = mw._state_lock
+
+    def _spy_lock(sid):
+        acquired.append(sid)
+        return real_lock(sid)
+
+    monkeypatch.setattr(mw, "_state_lock", _spy_lock)
+    assert mw._wrap_tool_call_precheck(_mkreq(sess, "T", {"a": 1}, "c1")) is None
+    assert acquired == [sess]
+
+
+def test_concurrent_prechecks_do_not_drop_turn_counter(monkeypatch):
+    """B29: parallel tool calls share one state; precheck must serialize the RMW."""
+    mw = make_mw()
+    sess = "sess-precheck-race"
+    gs = mw._get_state(sess)
+    mw._save_state(sess, gs)  # parallel calls share this one state object
+    n = 24
+    barrier = threading.Barrier(n)
+    _orig_tick = mw._tick_turn_tool_call
+
+    def _slow_tick(state, tool_name, args_digest):
+        # Widen the read-modify-write window so an unlocked precheck loses counts.
+        before = state.turn_tool_calls
+        time.sleep(0.002)
+        state.turn_tool_calls = before + 1
+        state.signature_last_call[mod.signature(tool_name, args_digest)] = state.turn_tool_calls
+
+    monkeypatch.setattr(mw, "_tick_turn_tool_call", _slow_tick)
+
+    def _worker(idx):
+        barrier.wait()
+        mw._wrap_tool_call_precheck(_mkreq(sess, "T", {"a": idx}, f"c{idx}"))
+
+    threads = [threading.Thread(target=_worker, args=(i,)) for i in range(n)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert gs.turn_tool_calls == n

@@ -1179,9 +1179,22 @@ class ToolGuardrails(AgentMiddleware):
 
         Returns a blocking ToolMessage if the tool is halted/blocked, or None to proceed.
         """
-        tool_name: str = request.tool_call.get("name", "unknown")
-
         session_id = self._get_session_id(request.state)
+        # Parallel tool calls in a step share one state object and hit this
+        # pre-check without the post-check's lock (B29). Serialize the whole
+        # read-modify-write here so concurrent calls cannot drop or double-count
+        # turn_tool_calls / blocked_tool_repeats / halt_decision. The guarded
+        # section is pure Python (no awaits inside).
+        with self._state_lock(session_id):
+            return self._wrap_tool_call_precheck_locked(request, session_id)
+
+    def _wrap_tool_call_precheck_locked(
+        self,
+        request: ToolCallRequest,
+        session_id: str,
+    ) -> ToolMessage | None:
+        """Locked body of :meth:`_wrap_tool_call_precheck`; caller holds _state_lock."""
+        tool_name: str = request.tool_call.get("name", "unknown")
         gs = self._get_state(session_id)
         args_digest = args_hash(request.tool_call.get("args", {}) or {})
         self._tick_turn_tool_call(gs, tool_name, args_digest)
