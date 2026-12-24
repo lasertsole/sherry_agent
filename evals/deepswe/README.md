@@ -140,11 +140,17 @@ The agent runs for real, so the harness states its rules and then verifies them:
   every `gate` trajectory event with attempts/passed/failed and reasons +
   completion-judge verdicts from the registry), and `experience` (skills
   available/loaded/produced + outcome; PTC compile/prefill events; LDW replay
-  events with `disabled`/`below_min_replays`/`ok`/`degraded` status). Gate and
-  experience events are emitted by the product through
-  `record_gate_event`/`record_experience_event` and captured even outside a turn
-  scope by the eval event ledger. `limits` names what could not be observed
-  (PTC disabled, LDW threshold not reached, no ledger).
+  events with `disabled`/`below_min_replays`/`ok`/`degraded` status), and
+  `join_handoff` (Phase-1 join handoff observations: per join step
+  `upstream_chars`/`upstream_tokens`, `deps_with_results`/`deps_missing_results`,
+  whether the handoff was applied, the mapped child session's pre-edit
+  exploration calls, and the child's first-turn input/cache-hit/cache-miss/
+  output tokens; zero/empty when no join was dispatched). Gate, experience, and
+  join-handoff events are emitted by the product through
+  `record_gate_event`/`record_experience_event`/`record_trajectory_event` and
+  captured even outside a turn scope by the eval event ledger. `limits` names
+  what could not be observed (PTC disabled, LDW threshold not reached, no
+  ledger).
 - Prompt-cache health is a standing per-task metric (`cache_health`). It reads
   the sandbox MesMemory store and separates *dilution* (a large appended block
   lowered `cache_read/input` while the cached prefix stayed intact) from
