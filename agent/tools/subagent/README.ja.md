@@ -267,7 +267,7 @@ Registry はシステム全体の状態ハブであり、すべての子エー�
   - 配信が DELIVERED / DISCARDED / NOT_REQUIRED 到達 → 即時クリーンアップ
   - アクティブな子孫が存在 → 遅延（`defer_descendants`、5 秒 → 10 秒でリトライ）
   - FAILED/SUSPENDED がリトライ上限超過 → `give_up_max_retries`。ハード期限超過 → `give_up_hard_expiry`
-- セッション削除は EventBus 経由：`InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
+- セッション削除はまず子セッションのセッション単位 MesMemory 行（`messages`/FTS、`persisted_message_ids`、埋め込み、leaf、圧縮チェックポイント、ロック、epoch、イベント）を削除し、その後 EventBus シグナルを発行します：`InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
 - 添付クリーンアップは `safe_remove_attachments_dir()` を使用し、シンボリックリンク経由のディレクトリトラバーサルを防护
 - `SettleWakeBatch`（registry/settle_wake.py）はすべての子孫が settle した時点で yield 一時停止中の親を起こします。状態は `settle_wake_state` テーブルに永続化され、クラッシュ復旧に対応します
 

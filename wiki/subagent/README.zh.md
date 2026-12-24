@@ -236,7 +236,7 @@ curated 直达路径），其 `constraints` 规则要求优先写 HARD 约束，
 |--------|------------------|------|
 | TaskFlow 引擎 | 步骤派发、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、流程门禁 dag_completeness / unresolved_steps / evidence_reconciliation（+ 只读轻 fork evidence_reconciliation Phase 2） | [长期任务](../long-running-tasks/README.zh.md) |
 | 失控循环防护 | 完成门禁、判官预算、drain 与 announce 重试行为 | [失控循环防护](../loop-prevention/README.zh.md) |
-| 上下文引擎 | 只有完成载体写入 MesMemory；子对话仅存在 checkpoint | [Context Engine README](../../context_engine/README.zh.md) |
+| 上下文引擎 | 子对话通过 `MessagePersistenceMiddleware` 持久化到 MesMemory（删除子会话时会移除其会话级行），完成载体同样写入 | [Context Engine README](../../context_engine/README.zh.md) |
 | 运行时车道 | `SUBAGENT` 车道限制并发的子运行；超限 spawn 以 `PENDING` 排队 | [失控循环防护](../loop-prevention/README.zh.md) |
 | 记忆存储 | 非空 drain 会重载共享 SQLite 记忆存储（`load_from_store()`，失败开放）；没有回写步骤 | [子代理系统 README](../../agent/tools/subagent/README.zh.md) |
 

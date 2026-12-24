@@ -383,9 +383,9 @@ for r in results:
 ---
 
 #### `delete_messages_by_session(session_id: str) -> int`
-删除某会话的全部消息。FTS5 索引由触发器自动清理。
+删除某会话的全部会话级 MesMemory 行：messages（FTS5 索引由触发器自动清理）、`persisted_message_ids`、`message_embeddings`、`session_leafs`、`compaction_checkpoints`、`compression_locks`、`context_epoch` 与 `events`。
 
-**返回：** `int` — 删除的行数
+**返回：** `int` — 删除的消息行数
 
 ---
 

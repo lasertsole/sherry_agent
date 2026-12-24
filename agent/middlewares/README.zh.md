@@ -174,6 +174,7 @@ middleware = [
     # 无效工具调用抢救：这里同样是最内层 wrap（子代理唯一调用解析失败时，
     # 过去会以一段旁白结束本次调用）；ainvoke 意味着重发不剥离 callbacks。
     InvalidToolCallRepairMiddleware(),
+    MessagePersistenceMiddleware(),
     TerminalGate(code_intel_available=True),
 ]
 # 子图以同样方式包装：
@@ -187,7 +188,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - 没有 `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`PlanContinuationEnforcer`、`WorkspaceNoticeMiddleware`。
 - `LLMRetryMiddleware` 也运行在子链中（无 fallback chain）：可分类的传输/提供方异常会重试，而不是直接杀掉整个子 run 并丢失结果。
 - `StructuredOutputInjectMiddleware` 只在子链最外层（位置 0）注册：每次子模型调用都保持合并后的步骤 schema + handoff/result `response_format`（见其参考章节）。
-- 没有 `MessagePersistenceMiddleware`：子会话不属于客户端可见的 MesMemory 历史 —— 其对话只存在于检查点，仅父会话可见的完成载体以 `origin='subagent_completion'` 落库。
+- 子链同样注册 `MessagePersistenceMiddleware`（注册在 `TerminalGate` 之前，绑定位置 16，与主链相对顺序一致）：子会话对话会像主链一样落库到 MesMemory。清理删除子会话时，`delete_subagent_session_for_cleanup` 会一并删除该会话的 MesMemory 行（消息、FTS 条目、水位、嵌入、leaf、压缩检查点、锁、epoch 与事件）。
 - 子会话也注册 `ContextEvictionMiddleware`，配置与主链**完全相同**：超过 20 000 字符的工具结果写入子会话自己的 `SESSIONS_DIR/<session_id>/evicted/`，`read_file` 结果同样切片。人类消息驱逐只匹配 `origin="user"`：子代理初始任务消息带该标记（仍受大小阈值限制），续跑/纠偏消息不带。
 - `OutputRepetitionGuard` 在这里作为真正的中间件运行。
 - `MaxTokensBoostMiddleware` 走非流式路径：子会话通过
@@ -481,7 +482,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 **模块：** `agent/middlewares/message_persistence/core.py` · **类：** `MessagePersistenceMiddleware(AgentMiddleware)`
 **钩子：** `after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-在主 Agent 中**紧跟 `HumanInTheLoop` 注册**；由于 `after_model` 节点按注册逆序串联，它是 `model` 之后**第一个执行**的钩子——AI 消息先落库，HITL 之后才会剥离被拒工具调用或抛 `GraphInterrupt`，任何其它钩子的异常也无法跳过落库。在工具调用包装链（列表第一个为最外层）中它位于**最内层**，因此能看到真实的工具结果，而 HITL 的短路会绕过它。（worker 流水线不注册它。）
+在主 Agent 中**紧跟 `HumanInTheLoop` 注册**；由于 `after_model` 节点按注册逆序串联，它是 `model` 之后**第一个执行**的钩子——AI 消息先落库，HITL 之后才会剥离被拒工具调用或抛 `GraphInterrupt`，任何其它钩子的异常也无法跳过落库。在工具调用包装链（列表第一个为最外层）中它位于 HITL / ContextEviction 内侧、`TerminalGate` 外侧，因此能看到真实的工具结果，而 HITL 的短路会绕过它。（主链与子链都会注册它：子链绑定位于位置 16、`TerminalGate` 之前；删除子会话时会清理其持久化行。）
 
 **延迟——各类消息何时进入 `messages` 表：**
 

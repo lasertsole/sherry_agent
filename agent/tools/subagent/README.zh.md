@@ -265,7 +265,7 @@ Registry 是整个系统的状态中枢，管理所有子 Agent 运行记录的�
   - 交付已到 DELIVERED / DISCARDED / NOT_REQUIRED → 立即清理
   - 存在活跃后代 → 延迟（`defer_descendants`，5 秒 → 10 秒重试）
   - FAILED/SUSPENDED 超出重试上限 → `give_up_max_retries`；超过硬过期 → `give_up_hard_expiry`
-- 会话删除经 EventBus：`InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
+- 会话删除先删除该子会话的会话级 MesMemory 行（`messages`/FTS、`persisted_message_ids`、嵌入、leaf、压缩检查点、锁、epoch 与事件），然后发布 EventBus 信号：`InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
 - 附件清理使用 `safe_remove_attachments_dir()`，带符号链接穿越防护
 - `SettleWakeBatch`（registry/settle_wake.py）在所有后代都 settle 后唤醒 yield 暂停的父 Agent；其状态持久化到 `settle_wake_state` 表以支持崩溃恢复
 

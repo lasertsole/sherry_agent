@@ -244,7 +244,7 @@ curated 直行パスへ置換）を追加し、`constraints` のルールは HAR
 |--------------|----------------------|------|
 | TaskFlow エンジン | ステップディスパッチ、`judge_criteria`、`expected_evidence_chain`、`allowed_paths`、`aggregate_deps`、フローゲート dag_completeness / unresolved_steps / evidence_reconciliation（+ 読み取り専用ライトフォーク evidence_reconciliation Phase 2） | [長期タスク](../long-running-tasks/README.ja.md) |
 | 暴走ループ防止 | 完了ゲート、判定器予算、drain と announce の再試行挙動 | [暴走ループ防止](../loop-prevention/README.ja.md) |
-| コンテキストエンジン | MesMemory に永続化されるのは完了キャリアのみ；子のトランスクリプトは checkpoint のみ | [Context Engine README](../../context_engine/README.ja.md) |
+| コンテキストエンジン | 子のトランスクリプトは `MessagePersistenceMiddleware` により MesMemory へ永続化される（子セッション削除時にセッション単位行は削除される）。完了キャリアも同様 | [Context Engine README](../../context_engine/README.ja.md) |
 | ランタイムレーン | `SUBAGENT` レーンが同時子実行を制限；超過 spawn は `PENDING` で待機 | [暴走ループ防止](../loop-prevention/README.ja.md) |
 | メモリストア | 非空 drain は共有 SQLite メモリストアを再読み込み（`load_from_store()`、フェイルオープン）。書き戻しはありません | [サブエージェントシステム README](../../agent/tools/subagent/README.ja.md) |
 

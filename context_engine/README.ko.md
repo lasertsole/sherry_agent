@@ -383,9 +383,9 @@ LangChain 메시지 배치를 새 턴 하나로 영속화합니다.
 ---
 
 #### `delete_messages_by_session(session_id: str) -> int`
-세션의 모든 메시지를 삭제합니다. FTS5 인덱스는 트리거가 자동으로 정리합니다.
+세션의 모든 세션 범위 MesMemory 행을 삭제합니다: messages(FTS5 인덱스는 트리거가 자동 정리), `persisted_message_ids`, `message_embeddings`, `session_leafs`, `compaction_checkpoints`, `compression_locks`, `context_epoch`, `events`.
 
-**반환:** `int` — 삭제된 행 수
+**반환:** `int` — 삭제된 메시지 행 수
 
 ---
 

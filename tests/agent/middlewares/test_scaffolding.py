@@ -335,7 +335,6 @@ class TestRoleAgnosticDesign:
     def test_main_only_middleware_not_in_subagent_required(self):
         expected_main_only = {
             "HumanInTheLoop",
-            "MessagePersistenceMiddleware",
             "LLMRetryMiddleware",
             # Required for the main agent only: a child's transcript has no
             # working-directory notice to inject and no media intake of its own.

@@ -175,6 +175,7 @@ middleware = [
     # 실패하면 예전에는 나레이션으로 이 호출이 끝났음). ainvoke이므로
     # 재전송은 callbacks를 제거하지 않습니다.
     InvalidToolCallRepairMiddleware(),
+    MessagePersistenceMiddleware(),
     TerminalGate(code_intel_available=True),
 ]
 # 자식 그래프도 같은 방식으로 래핑:
@@ -188,7 +189,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - `system_prompt_injection`(`@dynamic_prompt`), `MultimodalProcessor`, `HumanInTheLoop`, `PathGuard`, `TaskIntentMiddleware`, `WorkspaceNoticeMiddleware`, `PlanContinuationEnforcer` 없음.
 - `LLMRetryMiddleware`는 자식 체인에도 실행됩니다(폴백 체인 없음). 분류 가능한 전송/공급자 예외는 자식 run 전체를 중단하고 결과를 잃는 대신 재시도됩니다.
 - `StructuredOutputInjectMiddleware`는 자식 체인 전용(위치 0, 최외곽 wrap)입니다: 자식의 매 모델 호출에서 병합된 스텝 schema + handoff/result `response_format`을 유지합니다(해당 레퍼런스 절 참조).
-- `MessagePersistenceMiddleware` 없음: 자식 세션은 클라이언트에 보이는 MesMemory 이력의 일부가 아닙니다 — 트랜스크립트는 체크포인트에만 남고, 부모에게 보이는 완료 캐리어만 `origin='subagent_completion'`으로 영속화됩니다.
+- `MessagePersistenceMiddleware`는 자식 체인에도 등록됩니다(`TerminalGate` 앞, 바인딩 위치 16으로 메인 체인의 상대 순서와 동일): 자식 트랜스크립트도 메인 체인처럼 MesMemory에 영속화됩니다. 자식 세션을 삭제하는 정리 작업에서 `delete_subagent_session_for_cleanup`은 해당 세션의 MesMemory 행(메시지, FTS 엔트리, 워터마크, 임베딩, leaf, 압축 체크포인트, 락, epoch, 이벤트)을 함께 삭제합니다.
 - 자식 체인도 `ContextEvictionMiddleware`를 메인 체인과 **같은 설정**으로 등록합니다: 20 000자를 넘는 도구 결과는 자식 자신의 `SESSIONS_DIR/<session_id>/evicted/`에 기록되고 `read_file` 결과도 슬라이스됩니다. 인간 메시지 축출은 `origin="user"`만 일치합니다: 자식의 초기 작업 메시지는 이 표식을 가지며(크기 임계값 적용), 연속/드리프트 메시지는 갖지 않습니다.
 - `OutputRepetitionGuard`는 여기서 실제 미들웨어로 동작.
 - `MaxTokensBoostMiddleware`는 비스트리밍 경로를 탑니다. 자식은
@@ -483,7 +484,7 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 **모듈:** `agent/middlewares/message_persistence/core.py` · **클래스:** `MessagePersistenceMiddleware(AgentMiddleware)`
 **후크:** `after_model` / `aafter_model`, `wrap_tool_call` / `awrap_tool_call`
 
-메인 에이전트에서 **`HumanInTheLoop` 바로 뒤에** 등록됩니다. `after_model` 노드는 등록 역순으로 연결되므로, 이것이 `model` 이후 **가장 먼저 실행되는** 후크입니다 — AI 메시지는 HITL이 거부된 도구 호출을 벗겨내거나 `GraphInterrupt`를 일으키기 전에 영속화되며, 다른 후크의 예외도 이 플러시를 건너뛸 수 없습니다. 도구 호출 랩 체인(리스트 첫 번째가 최외곽)에서는 **최내곽**에 위치해 실제 도구 결과를 보며, HITL의 단락은 이를 우회합니다. (워커 파이프라인에는 등록되지 않습니다.)
+메인 에이전트에서 **`HumanInTheLoop` 바로 뒤에** 등록됩니다. `after_model` 노드는 등록 역순으로 연결되므로, 이것이 `model` 이후 **가장 먼저 실행되는** 후크입니다 — AI 메시지는 HITL이 거부된 도구 호출을 벗겨내거나 `GraphInterrupt`를 일으키기 전에 영속화되며, 다른 후크의 예외도 이 플러시를 건너뛸 수 없습니다. 도구 호출 랩 체인(리스트 첫 번째가 최외곽)에서는 HITL / ContextEviction 안쪽이자 `TerminalGate` 바깥에 위치해 실제 도구 결과를 보며, HITL의 단락은 이를 우회합니다. (메인과 자식 두 체인 모두 등록합니다: 자식 바인딩은 위치 16, `TerminalGate` 앞이며, 자식 세션을 삭제하면 영속화된 행도 정리됩니다.)
 
 **지연 — 메시지 종류별 `messages` 테이블 도달 시점:**
 

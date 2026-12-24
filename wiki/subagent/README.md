@@ -243,7 +243,7 @@ A parsed negative verdict always blocks: fail-open covers model errors, unparsea
 |-----------|---------------------------|---------|
 | TaskFlow engine | step dispatch, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, finish gates dag_completeness / unresolved_steps / evidence_reconciliation (+ read-only light-fork evidence_reconciliation Phase 2) | [Long-Running Tasks](../long-running-tasks/README.md) |
 | Loop prevention | completion gates, judge budgets, drain and announce retry behavior | [Loop Prevention](../loop-prevention/README.md) |
-| Context engine | only the completion carrier is persisted to MesMemory; child transcripts stay checkpoint-only | [Context Engine README](../../context_engine/README.md) |
+| Context engine | child transcripts are persisted to MesMemory through `MessagePersistenceMiddleware` (their session-scoped rows are removed when the child session is deleted), alongside the completion carrier | [Context Engine README](../../context_engine/README.md) |
 | Runtime lanes | the `SUBAGENT` lane bounds concurrent child runs; over-limit spawns queue as `PENDING` | [Loop Prevention](../loop-prevention/README.md) |
 | Memory store | a non-empty drain reloads the shared SQLite memory store (`load_from_store()`, fail-open); there is no save-back | [Subagent System README](../../agent/tools/subagent/README.md) |
 

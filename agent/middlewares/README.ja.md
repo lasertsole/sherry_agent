@@ -175,6 +175,7 @@ middleware = [
     # JSON 解析に失敗すると、以前はナレーションでこの呼び出しが終わっていた）。
     # ainvoke のため再送で callbacks は外れません。
     InvalidToolCallRepairMiddleware(),
+    MessagePersistenceMiddleware(),
     TerminalGate(code_intel_available=True),
 ]
 # 子グラフも同様にラップ：
@@ -188,7 +189,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - `system_prompt_injection`（`@dynamic_prompt`）、`MultimodalProcessor`、`HumanInTheLoop`、`PathGuard`、`TaskIntentMiddleware`、`WorkspaceNoticeMiddleware`、`PlanContinuationEnforcer` はなし。
 - `LLMRetryMiddleware` は子チェーンでも動作します（フォールバックチェーンなし）：分類可能な通信・プロバイダ例外は、子 run 全体を中断して結果を失う代わりにリトライされます。
 - `StructuredOutputInjectMiddleware` は子チェーンのみ（位置 0、最外層 wrap）：子の各モデル呼び出しで、マージ済みステップ schema ＋ handoff/result `response_format` を維持します（参照セクションを参照）。
-- `MessagePersistenceMiddleware` なし：子セッションはクライアント可視の MesMemory 履歴には含まれません —— トランスクリプトはチェックポイントにのみ存在し、親から見える完了キャリアだけが `origin='subagent_completion'` で永続化されます。
+- `MessagePersistenceMiddleware` は子チェーンにも登録されます（`TerminalGate` の前、バインディング位置 16 で、メインチェーンの相対順序と一致）：子トランスクリプトもメインチェーンと同様に MesMemory へ永続化されます。子セッションを削除するクリーンアップでは、`delete_subagent_session_for_cleanup` がそのセッションの MesMemory 行（メッセージ、FTS エントリ、ウォーターマーク、埋め込み、leaf、圧縮チェックポイント、ロック、epoch、イベント）をまとめて削除します。
 - 子エージェントチェーンも `ContextEvictionMiddleware` をメインチェーンと**同じ設定**で登録します：20 000 文字を超えるツール結果は子自身の `SESSIONS_DIR/<session_id>/evicted/` に書き込まれ、`read_file` 結果もスライスされます。人間メッセージ退避は `origin="user"` のみに一致します：子の初期タスクメッセージはその印を持ち（サイズしきい値の対象）、継続/ドリフト補正メッセージは持ちません。
 - `OutputRepetitionGuard` はここでは本物のミドルウェアとして動作。
 - `MaxTokensBoostMiddleware` は非ストリーミング経路を取ります。子は
@@ -483,7 +484,7 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 **モジュール：** `agent/middlewares/message_persistence/core.py` · **クラス：** `MessagePersistenceMiddleware(AgentMiddleware)`
 **フック：** `after_model` / `aafter_model`、`wrap_tool_call` / `awrap_tool_call`
 
-メインエージェントでは **`HumanInTheLoop` の直後**に登録されます。`after_model` ノードは登録逆順に連結されるため、これは `model` の後に**最初に実行される**フックです — AI メッセージは、HITL が拒否されたツール呼び出しを剥がしたり `GraphInterrupt` を起こす前に永続化され、他のフックの例外もこのフラッシュを飛ばせません。ツール呼び出しラップチェーン（リスト先頭が最外層）では**最内層**に位置し、実際のツール結果を見られます（HITL の短絡はこれを迂回します）。（ワーカーパイプラインには登録されません。）
+メインエージェントでは **`HumanInTheLoop` の直後**に登録されます。`after_model` ノードは登録逆順に連結されるため、これは `model` の後に**最初に実行される**フックです — AI メッセージは、HITL が拒否されたツール呼び出しを剥がしたり `GraphInterrupt` を起こす前に永続化され、他のフックの例外もこのフラッシュを飛ばせません。ツール呼び出しラップチェーン（リスト先頭が最外層）では HITL / ContextEviction の内側かつ `TerminalGate` の外側に位置し、実際のツール結果を見られます（HITL の短絡はこれを迂回します）。（メインと子の両チェーンに登録されます：子バインディングは位置 16、`TerminalGate` の前で、子セッション削除時には永続化された行が削除されます。）
 
 **レイテンシ — メッセージ種別ごとの `messages` テーブル到達時点：**
 

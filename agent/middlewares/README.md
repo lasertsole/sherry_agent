@@ -166,6 +166,7 @@ middleware = [
     ToolCallNormalize(),
     HeartbeatStaleness(),
     InvalidToolCallRepairMiddleware(),
+    MessagePersistenceMiddleware(),
     TerminalGate(code_intel_available=True),
 ]
 # the child graph is wrapped the same way:
@@ -180,7 +181,7 @@ Differences vs the main agent:
 - No `system_prompt_injection` (`@dynamic_prompt`), no `MultimodalProcessor`, no `HumanInTheLoop`, no `PathGuard`, no `TaskIntentMiddleware`, no `PlanContinuationEnforcer`, no `WorkspaceNoticeMiddleware`.
 - `LLMRetryMiddleware` runs in the child chain too (no fallback chain): classified transport/provider exceptions retry instead of aborting the whole child run and losing its result.
 - `StructuredOutputInjectMiddleware` runs first (outermost) in the child chain only: it keeps the merged step-schema + handoff/result `response_format` on every child model call (see its reference section).
-- No `MessagePersistenceMiddleware`: child sessions are not part of the client-visible MesMemory history — their transcript stays checkpoint-only, and only the parent-visible completion carrier is persisted (with `origin='subagent_completion'`).
+- `MessagePersistenceMiddleware` runs in the child chain too, registered before `TerminalGate` (binding 16, matching the main chain's relative order): child transcripts are persisted to MesMemory like the main chain. When cleanup deletes a child session, `delete_subagent_session_for_cleanup` removes that session's MesMemory rows (messages, FTS entries, watermark, embeddings, leaf, compaction checkpoints, locks, epochs and events).
 - `ContextEvictionMiddleware` runs in the child chain too, with the SAME configuration as the main chain: tool results over 20 000 chars are written to the child's own `SESSIONS_DIR/<session_id>/evicted/` and `read_file` results are sliced. Human-message eviction matches only `origin="user"`: the initial child task message carries it (subject to the size threshold), continuation/drift messages do not.
 - `OutputRepetitionGuard` runs as a real middleware here.
 - `MaxTokensBoostMiddleware` takes its non-streaming path: children run via
@@ -475,7 +476,7 @@ Tool-approval decisions are also persisted through `ToolApprovalStore` (`approva
 **Module:** `agent/middlewares/message_persistence/core.py` · **Class:** `MessagePersistenceMiddleware(AgentMiddleware)`
 **Hooks:** `after_model` / `aafter_model`, `wrap_tool_call` / `awrap_tool_call`
 
-Registered in the main agent **right after `HumanInTheLoop`**; because `after_model` nodes chain in reverse registration order, it is the FIRST hook to execute after `model` — the AI message is persisted before HITL strips denied tool calls or raises `GraphInterrupt`, and no other hook exception can skip the flush. In the tool-call wrap chain (first registered = outermost) it sits **innermost**, so it sees the real tool result while HITL short-circuits bypass it. (The worker pipeline does not register it.)
+Registered in the main agent **right after `HumanInTheLoop`**; because `after_model` nodes chain in reverse registration order, it is the FIRST hook to execute after `model` — the AI message is persisted before HITL strips denied tool calls or raises `GraphInterrupt`, and no other hook exception can skip the flush. In the tool-call wrap chain (first registered = outermost) it sits inside HITL/ContextEviction and just outside `TerminalGate`, so it sees the real tool result while HITL short-circuits bypass it. (Both chains register it: the child binding sits at position 16, before `TerminalGate`, and deleting a child session removes its persisted rows.)
 
 **Latency — when each message type reaches the `messages` table:**
 

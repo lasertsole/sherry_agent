@@ -552,13 +552,18 @@ SAFETY_SPECS: tuple[MiddlewareSpec, ...] = (
 # Persistence and compression: message persistence, LLM retry, output safety,
 # summarization and invalid-tool-call repair.
 PERSISTENCE_SPECS: tuple[MiddlewareSpec, ...] = (
-    # Registered directly after HITL so its after_model node runs FIRST —
-    # LangChain chains after_model nodes in reverse registration order.
+    # Registered directly after HITL / after HeartbeatStaleness on the child
+    # chain so its after_model node runs FIRST — LangChain chains after_model
+    # nodes in reverse registration order. BOTH chains persist so a subagent
+    # transcript is searchable/recoverable from MesMemory, not checkpoint-only;
+    # the cleanup path deletes the persisted rows when the child session is
+    # removed.
     MiddlewareSpec(
         name="MessagePersistenceMiddleware",
         cls=MessagePersistenceMiddleware,
         main=ProfileBinding(25, lambda _ctx: MessagePersistenceMiddleware()),
-        required_in=frozenset({MAIN}),
+        child=ProfileBinding(16, lambda _ctx: MessagePersistenceMiddleware()),
+        required_in=_BOTH,
     ),
     # Between HITL and Summarization: INNER relative to MaxTokensBoost and
     # OUTER relative to Summarization.
@@ -608,7 +613,7 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
     # cp/mv, rm, ...) are refused with patch_file/write_file guidance. When
     # ripgrep cannot be resolved the grep gate degrades to pass-through; file
     # writes stay blocked. Children and main get the same block contract.
-    # Position 14 is the child chain's innermost slot and 32 the main chain's;
+    # Position 17 is the child chain's innermost slot and 32 the main chain's;
     # this class implements only wrap_tool_call, so
     # InvalidToolCallRepairMiddleware remains the innermost wrap_model_call layer.
     MiddlewareSpec(
@@ -619,7 +624,7 @@ SUBAGENT_ADVISORY_SPECS: tuple[MiddlewareSpec, ...] = (
             lambda _ctx: TerminalGate(include_code_intel=False),
         ),
         child=ProfileBinding(
-            16,
+            17,
             lambda ctx: TerminalGate(code_intel_available=ctx.code_intel_available),
         ),
     ),

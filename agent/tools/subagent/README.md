@@ -277,7 +277,7 @@ The Registry is the state hub of the entire system, managing the lifecycle of al
   - delivery reached DELIVERED / DISCARDED / NOT_REQUIRED → cleanup now
   - active descendants exist → defer (`defer_descendants`, retried 5 s → 10 s)
   - FAILED/SUSPENDED beyond max retries → `give_up_max_retries`; past hard expiry → `give_up_hard_expiry`
-- Session deletion goes through EventBus: `InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
+- Session deletion first removes the child session's session-scoped MesMemory rows (`messages`/FTS, `persisted_message_ids`, embeddings, leaf, compaction checkpoints, lock, epoch and events), then publishes the EventBus signal: `InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
 - Attachment cleanup uses `safe_remove_attachments_dir()` with symlink traversal protection
 - `SettleWakeBatch` (registry/settle_wake.py) wakes yield-paused parents once ALL descendants have settled; its state is persisted to the `settle_wake_state` SQLite table for crash recovery
 

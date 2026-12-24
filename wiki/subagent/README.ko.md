@@ -243,7 +243,7 @@ curated 직행 경로로 교체)를 추가하고, `constraints` 규칙은 HARD �
 |-------------|-------------------|------|
 | TaskFlow 엔진 | 단계 디스패치, `judge_criteria`, `expected_evidence_chain`, `allowed_paths`, `aggregate_deps`, 흐름 게이트 dag_completeness / unresolved_steps / evidence_reconciliation(+ 읽기 전용 라이트 포크 evidence_reconciliation Phase 2) | [장기 실행 작업](../long-running-tasks/README.ko.md) |
 | 런어웨이 루프 방지 | 완료 게이트, 판정기 예산, drain과 announce 재시도 동작 | [런어웨이 루프 방지](../loop-prevention/README.ko.md) |
-| 컨텍스트 엔진 | MesMemory에 영속되는 것은 완료 캐리어뿐; 자식 트랜스크립트는 checkpoint에만 존재 | [Context Engine README](../../context_engine/README.ko.md) |
+| 컨텍스트 엔진 | 자식 트랜스크립트는 `MessagePersistenceMiddleware`를 통해 MesMemory에 영속화된다(자식 세션 삭제 시 세션 범위 행이 제거된다). 완료 캐리어도 함께 저장된다 | [Context Engine README](../../context_engine/README.ko.md) |
 | 런타임 레인 | `SUBAGENT` 레인이 동시 자식 실행을 제한; 초과 spawn은 `PENDING`으로 대기 | [런어웨이 루프 방지](../loop-prevention/README.ko.md) |
 | 메모리 저장소 | 비어 있지 않은 drain은 공유 SQLite 메모리 저장소를 다시 로드(`load_from_store()`, 페일오픈)합니다. 쓰기 되돌림은 없습니다 | [서브에이전트 시스템 README](../../agent/tools/subagent/README.ko.md) |
 

@@ -268,7 +268,7 @@ Registry는 시스템 전체의 상태 허브로, 모든 자식 에이전트 런
   - 전달이 DELIVERED / DISCARDED / NOT_REQUIRED에 도달 → 즉시 정리
   - 활성 자손 존재 → 연기 (`defer_descendants`, 5초 → 10초 재시도)
   - FAILED/SUSPENDED가 재시도 한도 초과 → `give_up_max_retries`. 하드 만료 초과 → `give_up_hard_expiry`
-- 세션 삭제는 EventBus 경유: `InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
+- 세션 삭제는 먼저 자식 세션의 세션 범위 MesMemory 행(`messages`/FTS, `persisted_message_ids`, 임베딩, leaf, 압축 체크포인트, 락, epoch, 이벤트)을 삭제한 뒤 EventBus 신호를 게시합니다: `InboundMessage(sender_id="subagent_cleanup", content="__session_delete__", metadata.injected_event="session_delete", delete_transcript=True)`
 - 첨부 정리는 `safe_remove_attachments_dir()`를 사용하며, 심볼릭 링크 경유의 디렉터리 트래버설을 방어합니다
 - `SettleWakeBatch` (registry/settle_wake.py)는 모든 자손이 settle된 시점에 yield로 일시 중단된 부모를 깨웁니다. 상태는 `settle_wake_state` 테이블에 영속화되어 크래시 복구를 지원합니다
 

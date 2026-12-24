@@ -390,9 +390,9 @@ Maximum `turn_num` of a session; `0` when the session has no messages. Defined i
 ---
 
 #### `delete_messages_by_session(session_id: str) -> int`
-Delete all messages of a session. FTS5 indexes are cleaned up automatically by triggers.
+Delete every session-scoped MesMemory row for a session: messages (FTS5 indexes are cleaned up automatically by triggers), `persisted_message_ids`, `message_embeddings`, `session_leafs`, `compaction_checkpoints`, `compression_locks`, `context_epoch`, and `events`.
 
-**Returns:** `int` — Number of rows deleted
+**Returns:** `int` — Number of message rows deleted
 
 ---
 

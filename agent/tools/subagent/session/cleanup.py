@@ -1,8 +1,11 @@
 """Cleanup logic for sub-agent sessions.
 
-Deletes child session state via EventBus, preserving the injected event and
-transcript-deletion flags.
+Deletes the persisted MesMemory content of a child session (messages, FTS,
+watermark and derived session rows) and publishes the legacy EventBus delete
+signal for any external consumer.
 """
+
+import asyncio
 
 from loguru import logger
 from ..events import InboundMessage, get_event_bus
@@ -11,11 +14,25 @@ from ..events import InboundMessage, get_event_bus
 async def delete_subagent_session_for_cleanup(
     child_session_key: str,
 ) -> None:
-    """Best-effort cleanup of a child sub-agent session via EventBus.
+    """Best-effort cleanup of a child sub-agent session's persisted content.
 
-    Sends a delete signal as an InboundMessage to the child session,
-    matching the pattern used by delivery.py and send.py.
+    MessagePersistenceMiddleware persists subagent transcripts into MesMemory,
+    so cleanup must remove those rows when the child session is deleted. The
+    EventBus delete signal is still published for compatibility with existing
+    consumers.
     """
+    try:
+        from context_engine import delete_messages_by_session
+
+        deleted = await asyncio.to_thread(delete_messages_by_session, child_session_key)
+        logger.debug(
+            "Deleted {} persisted message row(s) for subagent session {}",
+            deleted,
+            child_session_key,
+        )
+    except Exception as e:
+        logger.warning("Persisted content cleanup failed for {}: {}", child_session_key, e)
+
     try:
         msg = InboundMessage(
             channel="system",

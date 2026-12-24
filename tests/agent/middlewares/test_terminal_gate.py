@@ -332,7 +332,10 @@ def test_child_chain_includes_gate_last() -> None:
     names = [type(mw).__name__ for mw in _child_chain()]
 
     assert names[-1] == "TerminalGate"
-    assert names[-2] == "InvalidToolCallRepairMiddleware"
+    assert names[-2] == "MessagePersistenceMiddleware"
+    assert names.index("InvalidToolCallRepairMiddleware") < names.index(
+        "MessagePersistenceMiddleware"
+    )
     assert "ExecutionAdvisorGate" not in names
 
 

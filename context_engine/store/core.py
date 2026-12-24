@@ -1022,25 +1022,34 @@ def delete_messages_from_turn(session_id: str, from_turn_num: int) -> int:
 
 
 def delete_messages_by_session(session_id: str) -> int:
-    """Delete all messages belonging to a session from the SQLite store.
+    """Delete every session-scoped MesMemory row for *session_id*.
 
-    The FTS5 triggers on the ``messages`` table (see ``store/db.py``) purge the
-    matching rows from both FTS indexes automatically, so no FTS cleanup is
-    needed here.
+    Removes the message rows (the FTS5 triggers on ``messages`` purge both FTS
+    indexes automatically) plus all derived session-scoped state: the
+    ``persisted_message_ids`` watermark, message embeddings, the session leaf,
+    compaction checkpoints, compression locks, context epochs and events. A
+    deleted subagent or user session must not leave dangling persistence
+    metadata behind, and a reused session id must start clean.
 
     Args:
-        session_id: The session whose message rows should be removed.
+        session_id: The session whose rows should be removed.
 
     Returns:
-        The number of rows deleted.
+        The number of message rows deleted.
     """
-    with _shared_db():
-        cur = _shared_db().execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
-        # The watermark belongs to the session's messages: drop it with them so
-        # a reused session id starts with no stale tombstones.
-        _shared_db().execute(
-            "DELETE FROM persisted_message_ids WHERE session_id = ?", (session_id,)
-        )
+    db = _shared_db()
+    with db:
+        for table in (
+            "message_embeddings",
+            "session_leafs",
+            "compaction_checkpoints",
+            "compression_locks",
+            "context_epoch",
+            "events",
+            "persisted_message_ids",
+        ):
+            db.execute(f"DELETE FROM {table} WHERE session_id = ?", (session_id,))
+        cur = db.execute("DELETE FROM messages WHERE session_id = ?", (session_id,))
     return cur.rowcount
 
 

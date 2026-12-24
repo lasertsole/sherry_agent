@@ -383,9 +383,9 @@ LangChain メッセージのバッチを新しい 1 ターンとして永続化�
 ---
 
 #### `delete_messages_by_session(session_id: str) -> int`
-セッションの全メッセージを削除します。FTS5 インデックスはトリガーにより自動的にクリーンアップされます。
+セッションのすべてのセッション単位 MesMemory 行を削除します：messages（FTS5 インデックスはトリガーにより自動クリーンアップ）、`persisted_message_ids`、`message_embeddings`、`session_leafs`、`compaction_checkpoints`、`compression_locks`、`context_epoch`、`events`。
 
-**戻り値：** `int` — 削除された行数
+**戻り値：** `int` — 削除されたメッセージ行数
 
 ---
 
