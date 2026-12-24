@@ -205,6 +205,12 @@ async def purge_session_data(session_id: str) -> None:
     # no other pruning path; a long-lived server would retain one entry per
     # session ever used. Fail-open per module.
     try:
+        from agent.middlewares.thinking_control.core import (
+            clear_session_state as clear_thinking_control_state,
+        )
+        from agent.middlewares.todo_continuation.core import (
+            clear_session_state as clear_todo_continuation_state,
+        )
         from agent.middlewares.tool_guardrails.core import (
             clear_session_state as clear_guardrail_locks,
         )
@@ -216,6 +222,8 @@ async def purge_session_data(session_id: str) -> None:
         clear_guardrail_locks(session_id)
         clear_session_locks(session_id)
         clear_shadow_git_state(session_id)
+        clear_thinking_control_state(session_id)
+        clear_todo_continuation_state(session_id)
     except Exception as e:
         logger.warning(f"Failed to clear module-level session state for {session_id}: {e}")
 

@@ -270,6 +270,17 @@ first and note it in the verify evidence.
 #: plan that already received the reminder. A changed plan gets a new reminder.
 _reminded_plans: dict[str, str] = {}
 
+
+def clear_session_state(session_id: str) -> bool:
+    """Drop one session's reminder throttle fingerprint (B31).
+
+    ``_reminded_plans`` is keyed by session_id and had no pruning path, so a
+    long-lived server retained an entry per session it ever reminded. Called
+    on session purge.
+    """
+    return _reminded_plans.pop(session_id, None) is not None
+
+
 #: Statuses that still need someone to act — the union of the todo vocabulary
 #: (``pending``/``in_progress``) and the TaskFlow step vocabulary
 #: (``ready``/``blocked``/``dispatched``); the gate reads the plan, which uses both.

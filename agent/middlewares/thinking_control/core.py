@@ -100,6 +100,17 @@ _applied_model_configs: dict[str, dict[str, Any]] = {}
 _last_applied: dict[str, tuple[str | None, str, str]] = {}
 
 
+def clear_session_state(session_id: str) -> bool:
+    """Drop one session's cached model descriptors and switch history (B30).
+
+    Both dicts are keyed by session_id and had no pruning path, so a long-lived
+    server retained an entry per session it ever served. Called on session purge.
+    """
+    removed = _applied_model_configs.pop(session_id, None) is not None
+    removed |= _last_applied.pop(session_id, None) is not None
+    return removed
+
+
 class _ThinkingStrategy(Protocol):
     """One thinking choice → the ``build_main_llm*`` keyword arguments."""
 

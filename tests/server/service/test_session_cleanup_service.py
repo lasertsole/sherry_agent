@@ -367,3 +367,24 @@ async def test_purge_closes_browser_pages_for_the_session(
     await dao.purge_session("sess-browser")
 
     assert closed == ["sess-browser"]
+
+
+@pytest.mark.asyncio
+async def test_clear_session_drops_thinking_control_and_todo_continuation_caches(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """B30/B31: purge_session must prune both module-level session caches."""
+    import agent.middlewares.thinking_control.core as thinking_control
+    import agent.middlewares.todo_continuation.core as todo_continuation
+    from server.service.session import cleanup as dao
+
+    _isolate_dao(monkeypatch, tmp_path)
+    thinking_control._applied_model_configs["sess-b30"] = {"model": "m"}
+    thinking_control._last_applied["sess-b30"] = ("on", "fp", "fp")
+    todo_continuation._reminded_plans["sess-b30"] = "fp"
+
+    await dao.purge_session("sess-b30")
+
+    assert "sess-b30" not in thinking_control._applied_model_configs
+    assert "sess-b30" not in thinking_control._last_applied
+    assert "sess-b30" not in todo_continuation._reminded_plans

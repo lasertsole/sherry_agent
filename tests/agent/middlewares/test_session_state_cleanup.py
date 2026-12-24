@@ -14,6 +14,8 @@ import threading
 
 import pytest
 
+import agent.middlewares.thinking_control.core as thinking_control
+import agent.middlewares.todo_continuation.core as todo_continuation
 import agent.middlewares.tool_guardrails.core as guardrails
 import agent.middlewares.tool_resource_lock as resource_lock
 import agent.tools.pub_base.shadow_git as shadow_git
@@ -64,3 +66,29 @@ def test_shadow_git_bookkeeping_is_dropped():
     # Another session's entries are untouched.
     assert ("other", "root-key") in shadow_git._dedup
     assert ("root-key", "other") in shadow_git._floors
+
+
+def test_thinking_control_caches_are_dropped():
+    """B30: _applied_model_configs and _last_applied had no pruning path."""
+    thinking_control._applied_model_configs[SESSION] = {"model": "m"}
+    thinking_control._last_applied[SESSION] = ("on", "fp", "fp")
+    thinking_control._applied_model_configs["other"] = {"model": "keep"}
+    thinking_control._last_applied["other"] = ("off", "fp", "fp")
+
+    assert thinking_control.clear_session_state(SESSION) is True
+    assert SESSION not in thinking_control._applied_model_configs
+    assert SESSION not in thinking_control._last_applied
+    assert "other" in thinking_control._applied_model_configs
+    assert "other" in thinking_control._last_applied
+    assert thinking_control.clear_session_state(SESSION) is False
+
+
+def test_todo_continuation_reminded_plans_is_dropped():
+    """B31: _reminded_plans had no pruning path."""
+    todo_continuation._reminded_plans[SESSION] = "fp-1"
+    todo_continuation._reminded_plans["other"] = "fp-2"
+
+    assert todo_continuation.clear_session_state(SESSION) is True
+    assert SESSION not in todo_continuation._reminded_plans
+    assert todo_continuation._reminded_plans["other"] == "fp-2"
+    assert todo_continuation.clear_session_state(SESSION) is False
