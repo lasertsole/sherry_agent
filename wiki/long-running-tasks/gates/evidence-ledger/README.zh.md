@@ -53,7 +53,7 @@ terminal / python_repl 跑了一条命令
 | 范围 | 仓库级（所有会话共享） |
 | 可变性 | 行只 INSERT、不 UPDATE；保留期会删除旧行（age TTL / 每会话上限 / 全局上限） |
 | 会话隔离 | 在带索引的 `session_id` 上 `WHERE session_id = ?`；行携带 SESSION key（主会话 id，或子代理的 `agent:{agent}:subagent:{uuid}`） |
-| flow 盖章 | `evidence_events.flow_id`（由 `idx_evidence_flow` 索引）。TaskFlow step 子会话在 spawn 时盖章；finish 调用期间临时给 creator 盖章并在结束时恢复；stale/broken/unmark 行继承目标 session 的活跃 flow。`NULL` = 非 TaskFlow 范围 |
+| flow 盖章 | `evidence_events.flow_id`（由 `idx_evidence_flow` 索引）。TaskFlow step 子会话在 spawn 时盖章；creator 会话在 flow 创建/恢复/更新时盖章，finish 调用期间再临时盖章（结束后恢复原值），让 creator 自己的验证行也属于该 flow；stale/broken/unmark 行继承目标 session 的活跃 flow。`NULL` = 非 TaskFlow 范围 |
 | 文件编辑记忆 | 同库的 `verification_state(session_id, changed_paths_json, last_edit_at)`；每会话上限，随 session/孤儿清理删除 |
 | 多 key 读取 | `read_for_keys(keys)` 走一次带索引的 `IN` 查询，并保留每个 key 的插入顺序；`read_for_flow(flow_id)` 走 flow 索引读取一个 flow 的全部行（陈旧性仍只在单个会话的行序列内推导） |
 | 并发 | WAL 允许读写重叠；写入通过 `busy_timeout` 重试 |
@@ -218,7 +218,7 @@ def derive_evidence_state(records, index):
 
 ### 层级 3：per-flow（taskflow(action="finish") evidence_reconciliation）
 
-TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该 flow 的行。step 子会话在 spawn 时盖章，finish 调用期间给 creator 盖章（结束后恢复），stale / broken / unmark 事件按目标 session 的活跃 flow 自动盖章。这条路径没有会话 key 兜底；未盖章行不属于该 flow。没有盖章行的 flow 没有证据，放行：
+TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该 flow 的行。step 子会话在 spawn 时盖章，creator 会话在 flow 活跃期间盖章（finish 调用期间再临时盖章），stale / broken / unmark 事件按目标 session 的活跃 flow 自动盖章。flow 状态保存的 creator key 是 `agent:main:session:<id>`，而证据行使用裸 session id；finish 门会归一化这个 key。这条路径没有会话 key 兜底；未盖章行不属于该 flow。没有盖章行的 flow 没有证据，放行：
 
 | 条件 | 结果 |
 |------|------|

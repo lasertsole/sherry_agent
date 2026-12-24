@@ -46,6 +46,24 @@ def requester_session_key(session_id: str) -> str:
     return f"agent:main:session:{session_id}"
 
 
+def stamp_creator_flow_context(session_id: str, flow_id: str) -> None:
+    """Stamp the creator session with its active flow id.
+
+    Evidence rows are keyed by the raw tool session id, so without this stamp a
+    creator's own verification rows stay flow-less and invisible to the
+    flow-scoped finish gate. A session can own only one active flow; best-effort
+    because the stamp is a lookup hint, never flow state.
+    """
+    if not session_id or not flow_id:
+        return
+    try:
+        from runtime import StateKey, state_register_mem
+
+        state_register_mem.set_state(str(session_id), StateKey.FLOW_ID, str(flow_id))
+    except Exception as exc:  # noqa: BLE001 - evidence stamping is best-effort
+        logger.warning("TaskFlow: creator flow stamp failed (fail-open): {}", exc)
+
+
 def result_hash(
     child_session_key: str,
     result: str,

@@ -53,7 +53,7 @@ terminal / python_repl がコマンドを実行
 | 範囲 | リポジトリ全体（全セッションで共有） |
 | 可変性 | 行は INSERT のみで UPDATE されない。保持期間が古い行を削除する（age TTL / セッション上限 / 全体上限） |
 | セッション分離 | インデックス付き `session_id` に対する `WHERE session_id = ?`。行は SESSION key（メインセッション id、または子の `agent:{agent}:subagent:{uuid}`）を持つ |
-| flow スタンプ | `evidence_events.flow_id`（`idx_evidence_flow` で索引）。TaskFlow ステップの子は spawn 時にスタンプし、finish 呼び出し中は creator に一時スタンプして復元する。stale/broken/unmark 行は対象セッションのアクティブ flow を継承する。`NULL` = TaskFlow 範囲外 |
+| flow スタンプ | `evidence_events.flow_id`（`idx_evidence_flow` で索引）。TaskFlow ステップの子は spawn 時にスタンプし、creator セッションは flow の作成/再開/更新時にスタンプされ、finish 呼び出し中にも一時スタンプ（終了時に元の値へ復元）されるため、creator 自身の検証行もその flow に属する。stale/broken/unmark 行は対象セッションのアクティブ flow を継承する。`NULL` = TaskFlow 範囲外 |
 | ファイル編集メモリ | 同じ DB の `verification_state(session_id, changed_paths_json, last_edit_at)`。セッションごとに上限、session/孤児クリーンアップで削除 |
 | 複数キー読み取り | `read_for_keys(keys)` は 1 回のインデックス付き `IN` クエリで取得し、各キーの挿入順を保つ。`read_for_flow(flow_id)` は flow 索引で 1 フローの行を読む（古さは 1 セッションの行順序内で導出） |
 | 並行性 | WAL により読み書きが重なり、書き込みは `busy_timeout` で再試行 |
@@ -218,7 +218,7 @@ def derive_evidence_state(records, index):
 
 ### レベル 3: フローごと（taskflow(action="finish") evidence_reconciliation）
 
-TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、finish 呼び出し中は creator がスタンプされ（終了時に復元）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、evidence_reconciliation はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
+TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だけでそのフローの行を読みます。ステップの子は spawn 時にスタンプされ、creator セッションはフローがアクティブな間スタンプされ（finish 呼び出し中はさらに一時スタンプ）、stale / broken / unmark イベントは対象セッションの flow コンテキストから自動スタンプされます。フロー状態の creator key は `agent:main:session:<id>` ですが証跡行は裸の session id を使うため、finish ゲートが key を正規化します。flow スコープの読み取りが空のとき（再起動でインメモリの flow スタンプが消えた場合など）、evidence_reconciliation はフロー自身のセッション（ステップ子 + creator）にフォールバックし、セッション全体には広げません。それらの行も空のときだけ通過します:
 
 | 条件 | 結果 |
 |------|------|

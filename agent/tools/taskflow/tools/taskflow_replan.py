@@ -43,6 +43,7 @@ from ._shared import (
     new_step,
     not_found_error,
     refresh_step_chains,
+    stamp_creator_flow_context,
     step_status,
     steps_summary,
     terminal_error,
@@ -243,6 +244,7 @@ async def _taskflow_replan_async(
         return not_found_error(flow_id)
     if is_terminal(flow["status"]):
         return terminal_error(flow_id, flow["status"])
+    stamp_creator_flow_context(session_id, flow_id)
 
     state = dict(flow["state"] or {})
     replan_count = int(state.get("replan_count") or 0)

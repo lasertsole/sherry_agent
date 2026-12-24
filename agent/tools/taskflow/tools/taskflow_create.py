@@ -15,6 +15,7 @@ from ._shared import (
     default_state,
     is_terminal,
     requester_session_key,
+    stamp_creator_flow_context,
     stamp_flow_checkpoint,
 )
 from agent.tools.pub_base import SessionId
@@ -141,6 +142,7 @@ async def taskflow_create(
                 f"(status={existing['status']}); pass a different flow_id, or create "
                 f"the successor with resumed_from='{flow_id}'."
             )
+        stamp_creator_flow_context(session_id, flow_id)
         return (
             f"TaskFlow already exists (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
@@ -167,6 +169,7 @@ async def taskflow_create(
             "outlive its root. Retry the create."
         )
 
+    stamp_creator_flow_context(session_id, flow_id)
     lineage_text = ""
     if resumed_from is not None:
         marked = await store_sqlite.mark_flow_superseded(

@@ -54,7 +54,7 @@ terminal / python_repl runs a command
 | Scope | Repo-wide (shared across all sessions) |
 | Mutability | Rows are INSERTed and never UPDATEd; retention deletes old rows (age TTL / per-session cap / global cap) |
 | Session isolation | `WHERE session_id = ?` on the indexed column; rows carry a SESSION key (the main session's id, or a child's `agent:{agent}:subagent:{uuid}`) |
-| Flow stamp | `evidence_events.flow_id` (indexed by `idx_evidence_flow`). A TaskFlow step child stamps it at spawn; the finish call temporarily stamps the creator and restores it, and stale/broken/unmark rows inherit the target session's active flow. `NULL` = not TaskFlow-scoped |
+| Flow stamp | `evidence_events.flow_id` (indexed by `idx_evidence_flow`). A TaskFlow step child stamps it at spawn; the creator session is stamped when the flow is created/resumed/updated, and the finish call temporarily stamps it again (restoring the previous value), so the creator's own verification rows belong to the flow; stale/broken/unmark rows inherit the target session's active flow. `NULL` = not TaskFlow-scoped |
 | File-edit memory | `verification_state(session_id, changed_paths_json, last_edit_at)` in the same DB; capped per session, deleted with the session/orphan sweep |
 | Multi-key reads | `read_for_keys(keys)` runs one indexed `IN` query and preserves each key's insertion order; `read_for_flow(flow_id)` reads one flow's rows by the flow index (staleness is still derived within one session's sequence) |
 | Concurrency | WAL lets readers and writers overlap; a writer retries through `busy_timeout` |
@@ -219,7 +219,7 @@ The retired step judge no longer reads the evidence ledger. CompletionJudge is n
 
 ### Level 3: Per-flow (taskflow(action="finish") evidence_reconciliation)
 
-Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow's rows by `flow_id`. Step children are stamped at spawn, the creator is stamped for the duration of the finish call (and restored), and stale / broken / unmark events are auto-stamped from the target session's flow context. When the flow-scoped read is empty (e.g. after a restart cleared the in-memory flow stamp), evidence_reconciliation falls back to the flow's own sessions — its step children plus the creator, never the whole session. Only when those rows are also empty does the gate pass:
+Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow's rows by `flow_id`. Step children are stamped at spawn, the creator session is stamped while the flow is active (and temporarily re-stamped during the finish call), and stale / broken / unmark events are auto-stamped from the target session's flow context. The flow state stores the creator as `agent:main:session:<id>` while evidence rows use the bare session id; the finish gate normalizes the key. When the flow-scoped read is empty (e.g. after a restart cleared the in-memory flow stamp), evidence_reconciliation falls back to the flow's own sessions — its step children plus the creator, never the whole session. Only when those rows are also empty does the gate pass:
 
 | Condition | Result |
 |-----------|--------|

@@ -39,6 +39,7 @@ from ._shared import (
     new_step,
     refresh_step_chains,
     requester_session_key,
+    stamp_creator_flow_context,
     stamp_flow_checkpoint,
     step_status,
 )
@@ -276,6 +277,7 @@ async def taskflow_plan(
                 "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
                 "the empty flow and plan again."
             )
+        stamp_creator_flow_context(session_id, flow_id)
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
@@ -407,6 +409,7 @@ async def taskflow_plan(
                 "with taskflow(action='update_steps', flow_id=..., steps=[...]), or cancel "
                 "the empty flow and plan again."
             )
+        stamp_creator_flow_context(session_id, flow_id)
         return (
             f"TaskFlow already planned (idempotent): flow_id={flow_id}, "
             f"revision={existing['expected_revision']}, status={existing['status']}; "
@@ -426,6 +429,8 @@ async def taskflow_plan(
             f"bound ({type(exc).__name__}: {exc}); the flow was failed so it cannot "
             "outlive its root. Retry the plan."
         )
+
+    stamp_creator_flow_context(session_id, flow_id)
 
     # Auto-dispatch the initial ready set: the sibling branches with no
     # dependencies start together instead of waiting for the model to name each

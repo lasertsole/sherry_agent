@@ -46,6 +46,7 @@ from ._shared import (
     requester_session_key,
     result_hash,
     spawn_failure_record,
+    stamp_creator_flow_context,
     step_status,
     terminal_error,
     update_flow_with_conflict_retry,
@@ -301,6 +302,7 @@ async def taskflow_resume(
         return not_found_error(flow_id)
     if is_terminal(flow["status"]):
         return terminal_error(flow_id, flow["status"])
+    stamp_creator_flow_context(session_id, flow_id)
 
     revision = (
         int(expected_revision) if expected_revision is not None else flow["expected_revision"]

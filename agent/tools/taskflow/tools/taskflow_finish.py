@@ -309,6 +309,10 @@ async def _evidence_reconciliation_gate(
     and keeps the flow open. Only a genuinely empty ledger passes.
     """
     creator_key = str((flow.get("state") or {}).get("creator_session_key") or "")
+    if creator_key:
+        from agent.tools.subagent.registry.session_keys import normalize_session_key
+
+        creator_key = normalize_session_key(creator_key) or creator_key
     flow_id = str(flow.get("flow_id") or "")
     keys = [str(step.get("child_session_key") or "") for step in steps]
     keys.append(creator_key)

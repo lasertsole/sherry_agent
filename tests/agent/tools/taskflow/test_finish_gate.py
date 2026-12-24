@@ -50,7 +50,7 @@ def _keep_the_regression_gate_out_of_evidence_tests(monkeypatch: pytest.MonkeyPa
     monkeypatch.setitem(EVIDENCE_REGRESSION_GATE, "enabled", False)
 
 
-async def _seed_flow(steps: list[dict]) -> None:
+async def _seed_flow(steps: list[dict], *, creator_session_key: str = SESSION) -> None:
     for step in steps:
         child = str(step.get("child_session_key") or "")
         if child:
@@ -61,7 +61,7 @@ async def _seed_flow(steps: list[dict]) -> None:
             "description": "finish gate probe",
             "steps": steps,
             "results": [],
-            "creator_session_key": SESSION,
+            "creator_session_key": creator_session_key,
         },
         session_id=SESSION,
     )
@@ -209,6 +209,68 @@ async def test_finish_accepts_a_passed_command_that_mentions_fail(
     out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
 
     assert "TaskFlow finished" in out
+
+
+@pytest.mark.asyncio
+async def test_finish_accepts_creator_fresh_pass_under_canonical_creator_key(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    """Production stores creator_session_key as ``agent:main:session:<id>`` while evidence uses the bare id."""
+    from agent.tools.taskflow.tools._shared import requester_session_key
+
+    await _seed_flow(
+        [_step("s1", "done", child_session_key=CHILD_A)],
+        creator_session_key=requester_session_key(SESSION),
+    )
+    try:
+        state_register_mem.set_state(SESSION, StateKey.FLOW_ID, FLOW)
+        ledger.for_session(CHILD_A).append(kind="test", command="pytest old.py", status="passed")
+        ledger.for_session(CHILD_A).mark_stale_for_path("old.py")
+        ledger.for_session(SESSION).append(kind="test", command="pnpm test", status="passed")
+
+        out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+        assert "TaskFlow finished" in out
+    finally:
+        state_register_mem.delete_state(SESSION, StateKey.FLOW_ID)
+
+
+@pytest.mark.asyncio
+async def test_finish_fallback_reads_creator_rows_under_canonical_creator_key(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    from agent.tools.taskflow.tools._shared import requester_session_key
+
+    await _seed_flow(
+        [_step("s1", "done", child_session_key=CHILD_A)],
+        creator_session_key=requester_session_key(SESSION),
+    )
+    state_register_mem.clear_session(CHILD_A)
+    ledger.for_session(SESSION).append(kind="test", command="pytest creator.py", status="failed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "failing verification evidence" in out
+    assert "pytest creator.py" in out
+
+
+@pytest.mark.asyncio
+async def test_taskflow_create_stamps_the_creator_flow_context(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    from agent.tools.taskflow.tools.taskflow_create import taskflow_create
+
+    flow_id = "flow-creator-stamp"
+    try:
+        out = await tool_coroutine(taskflow_create)(
+            session_id=SESSION,
+            flow_id=flow_id,
+            description="creator stamp probe",
+        )
+        assert "Error" not in out, out
+        assert state_register_mem.get_state(SESSION, StateKey.FLOW_ID) == flow_id
+    finally:
+        state_register_mem.delete_state(SESSION, StateKey.FLOW_ID)
 
 
 @pytest.mark.asyncio

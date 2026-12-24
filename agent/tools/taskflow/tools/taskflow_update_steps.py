@@ -47,6 +47,7 @@ from ._shared import (
     manual_dispatch_checkpoint_hint,
     not_found_error,
     refresh_step_chains,
+    stamp_creator_flow_context,
     step_status,
     terminal_error,
     validate_steps_list,
@@ -258,6 +259,7 @@ async def taskflow_update_steps(
         return not_found_error(flow_id)
     if is_terminal(flow["status"]):
         return terminal_error(flow_id, flow["status"])
+    stamp_creator_flow_context(session_id, flow_id)
 
     state = dict(flow["state"])
     existing = list(state.get("steps") or [])
