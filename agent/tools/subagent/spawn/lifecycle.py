@@ -1035,7 +1035,7 @@ def _resolve_child_strategy(
     model_profile: dict[str, str] | None,
     model_tier: str | None,
     output_schema: dict | None,
-) -> tuple[tuple[str, ...], int, Any, bool]:
+) -> tuple[tuple[str, str], int, Any, bool]:
     """Resolve the child's model capability level, strategy and chain forcing."""
     from .. import model_caps
 
@@ -1172,7 +1172,7 @@ async def _run_completion_goal_loop(
     result_text: str | None,
     seams: ExecutionSeams,
     goal_max_turns: int,
-    identity: tuple[str, ...],
+    identity: tuple[str, str],
     strategy_level: int,
     forced_chain_level: bool,
     output_schema: dict | None,
