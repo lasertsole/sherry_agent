@@ -66,18 +66,18 @@ def _completion_gate_violated(session_key: str) -> bool:
     "not violated" so the drain never becomes a hard block.
     """
     try:
-        from agent.tools.taskflow.evidence_collector import collect_evidence_summary
+        from agent.tools.taskflow.evidence_collector import collect_evidence_state
 
-        evidence = collect_evidence_summary(session_key=session_key)
+        state = collect_evidence_state(session_key=session_key)
     except Exception:  # noqa: BLE001 - optional probe; never block the turn
         logger.exception("completion drain: evidence lookup failed; skipping gate")
         return False
-    if not evidence:
+    if state is None:
         return True
     # A stale or re-verified-broken row is not a pass: the gate must read the
     # same signals the finish gates do, or a child whose work was invalidated by
     # a later write would drain without the parent ever being told.
-    return "FAIL" in evidence or "[broken]" in evidence or "[stale]" in evidence
+    return state.is_blocking()
 
 
 def _is_internal_completion(msg: Any) -> bool:
@@ -139,7 +139,7 @@ async def _drained_flows_have_passing_evidence(session_id: str, items: list[Any]
     if not flow_ids:
         return False
     try:
-        from agent.tools.taskflow.evidence_collector import collect_evidence_summary
+        from agent.tools.taskflow.evidence_collector import collect_evidence_state
         from agent.tools.taskflow.registry import store_sqlite as taskflow_store
     except Exception:
         logger.exception("completion drain: flow evidence imports failed; keeping gate")
@@ -163,13 +163,11 @@ async def _drained_flows_have_passing_evidence(session_id: str, items: list[Any]
         ):
             return False
         try:
-            evidence = collect_evidence_summary(flow_id=flow_id)
+            state = collect_evidence_state(flow_id=flow_id)
         except Exception:
             logger.exception("completion drain: flow evidence lookup failed for {}", flow_id)
             return False
-        if not evidence:
-            return False
-        if "FAIL" in evidence or "[broken]" in evidence or "[stale]" in evidence:
+        if state is None or state.is_blocking():
             return False
     return True
 

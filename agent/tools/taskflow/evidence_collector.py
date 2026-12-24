@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -119,6 +120,96 @@ def read_flow_evidence(flow_id: str, sessions: Iterable[str] | None = None) -> l
     return list(dict.fromkeys(paths))[:limit]
 
 
+@dataclass(frozen=True)
+class EvidenceState:
+    """Structured classification of the rows behind ``collect_evidence_summary``.
+
+    Gates read this instead of searching rendered command text, so a command
+    that literally mentions ``FAIL`` or ``[stale]`` can never masquerade as a
+    failed/stale verification row.
+    """
+
+    rows: int = 0
+    has_failure: bool = False
+    has_broken: bool = False
+    has_stale: bool = False
+    has_fresh_pass: bool = False
+
+    def is_blocking(self) -> bool:
+        """True when the rows should block completion.
+
+        A failed or re-verified-broken row always blocks. A stale row blocks
+        only when the flow has no current passing verification to supersede
+        the historical invalidation; once fresh verification exists, old stale
+        rows are advisory history, not a reason to deadlock the finish loop.
+        """
+        if self.has_failure or self.has_broken:
+            return True
+        return self.has_stale and not self.has_fresh_pass
+
+
+def _read_evidence_groups(
+    session_key: str | None = None,
+    session_keys: Iterable[str] | None = None,
+    flow_id: str | None = None,
+) -> tuple[list[str], dict[str, list[dict]]]:
+    """Read and group evidence rows for the summary and state views."""
+    keys = [key for key in [session_key, *(session_keys or [])] if str(key or "").strip()]
+    ordered = list(dict.fromkeys(str(key) for key in keys))
+    flow_id = str(flow_id or "").strip()
+    if not ordered and not flow_id:
+        return [], {}
+
+    grouped = EvidenceLedger.read_for_keys(ordered)
+    if flow_id:
+        by_flow = EvidenceLedger.read_for_flow(flow_id)
+        grouped = {}
+        for row in by_flow:
+            grouped.setdefault(str(row.get("session_id") or ""), []).append(row)
+        ordered = list(dict.fromkeys(str(row.get("session_id") or "") for row in by_flow))
+    return ordered, grouped
+
+
+def collect_evidence_state(
+    session_key: str | None = None,
+    session_keys: Iterable[str] | None = None,
+    flow_id: str | None = None,
+) -> EvidenceState | None:
+    """Return structured status flags for the same rows the summary renders."""
+    ordered, grouped = _read_evidence_groups(session_key, session_keys, flow_id)
+    if not ordered:
+        return None
+
+    rows = 0
+    has_failure = False
+    has_broken = False
+    has_stale = False
+    has_fresh_pass = False
+    for key in ordered:
+        records = grouped.get(key) or []
+        for index, row in enumerate(records):
+            if row.get("event"):
+                continue
+            rows += 1
+            status = str(row.get("status") or "unknown")
+            if status == "failed":
+                has_failure = True
+            broken, stale = derive_evidence_state(records, index)
+            has_broken = has_broken or broken
+            has_stale = has_stale or stale
+            if status == "passed" and not broken and not stale:
+                has_fresh_pass = True
+    if rows == 0:
+        return None
+    return EvidenceState(
+        rows=rows,
+        has_failure=has_failure,
+        has_broken=has_broken,
+        has_stale=has_stale,
+        has_fresh_pass=has_fresh_pass,
+    )
+
+
 def collect_evidence_summary(
     session_key: str | None = None,
     session_keys: Iterable[str] | None = None,
@@ -131,19 +222,9 @@ def collect_evidence_summary(
     sessions. Rows are grouped per session in one pass so staleness derivation
     remains scoped to the same session.
     """
-    keys = [key for key in [session_key, *(session_keys or [])] if str(key or "").strip()]
-    ordered = list(dict.fromkeys(str(key) for key in keys))
-    flow_id = str(flow_id or "").strip()
-    if not ordered and not flow_id:
+    ordered, grouped = _read_evidence_groups(session_key, session_keys, flow_id)
+    if not ordered:
         return None
-
-    grouped = EvidenceLedger.read_for_keys(ordered)
-    if flow_id:
-        by_flow = EvidenceLedger.read_for_flow(flow_id)
-        grouped = {}
-        for row in by_flow:
-            grouped.setdefault(str(row.get("session_id") or ""), []).append(row)
-        ordered = list(dict.fromkeys(str(row.get("session_id") or "") for row in by_flow))
 
     lines: list[str] = []
     for key in ordered:

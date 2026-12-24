@@ -195,6 +195,57 @@ async def test_finish_rejected_when_evidence_stale(isolated_db: Path, ledger: Ev
 
 
 @pytest.mark.asyncio
+async def test_finish_accepts_a_passed_command_that_mentions_fail(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    """Command text is data, not evidence status: a literal ``FAIL`` in a grep pattern must not reject."""
+    await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
+    ledger.for_session(CHILD_A).append(
+        kind="test",
+        command="pytest -q | rg -n 'Test Files|Tests |FAIL'",
+        status="passed",
+    )
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "TaskFlow finished" in out
+
+
+@pytest.mark.asyncio
+async def test_finish_accepts_stale_rows_once_a_fresh_pass_exists(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    """Historical stale rows from an earlier step are advisory once the flow has fresh verification."""
+    await _seed_flow(
+        [
+            _step("s1", "done", child_session_key=CHILD_A),
+            _step("s2", "done", child_session_key=CHILD_B),
+        ]
+    )
+    ledger.for_session(CHILD_A).append(kind="test", command="pytest old.py", status="passed")
+    ledger.for_session(CHILD_A).mark_stale_for_path("old.py")
+    ledger.for_session(CHILD_B).append(kind="test", command="pytest fresh.py", status="passed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "TaskFlow finished" in out
+
+
+@pytest.mark.asyncio
+async def test_finish_still_rejects_a_failed_row_beside_a_fresh_pass(
+    isolated_db: Path, ledger: EvidenceLedger
+):
+    await _seed_flow([_step("s1", "done", child_session_key=CHILD_A)])
+    ledger.for_session(CHILD_A).append(kind="test", command="pytest bad.py", status="failed")
+    ledger.for_session(CHILD_A).append(kind="lint", command="ruff check .", status="passed")
+
+    out = await tool_coroutine(_finish_tool())(session_id=SESSION, flow_id=FLOW)
+
+    assert "failing verification evidence" in out
+    assert "pytest bad.py" in out
+
+
+@pytest.mark.asyncio
 async def test_finish_rejected_when_a_sibling_write_invalidated_a_steps_evidence(
     isolated_db: Path,
     ledger: EvidenceLedger,

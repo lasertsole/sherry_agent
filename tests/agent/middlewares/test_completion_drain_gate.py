@@ -143,7 +143,7 @@ def test_fail_open_when_evidence_lookup_raises(
     def boom(**_kwargs):
         raise RuntimeError("ledger unavailable")
 
-    monkeypatch.setattr(evidence_collector, "collect_evidence_summary", boom)
+    monkeypatch.setattr(evidence_collector, "collect_evidence_state", boom)
 
     result = asyncio.run(
         _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
@@ -184,3 +184,36 @@ def test_a_stale_row_is_not_a_pass(patched_drain: dict, ledger: EvidenceLedger):
     assert result is not None
     assert len(result["messages"]) == 2
     assert result["messages"][1].text == _VERIFICATION_GATE_MESSAGE
+
+
+def test_passing_command_mentioning_fail_is_not_a_gate_violation(
+    patched_drain: dict, ledger: EvidenceLedger
+):
+    patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
+    ledger.for_session(SID).append(
+        kind="test",
+        command="pytest -q | rg -n 'FAIL'",
+        status="passed",
+    )
+
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
+
+    assert result is not None
+    assert len(result["messages"]) == 1
+
+
+def test_fresh_pass_supersedes_an_older_stale_row(patched_drain: dict, ledger: EvidenceLedger):
+    patched_drain["items"] = [SimpleNamespace(message=_carrier("report ready"))]
+    session = ledger.for_session(SID)
+    session.append(kind="test", command="pytest old.py", status="passed")
+    session.mark_stale_for_path("old.py")
+    session.append(kind="test", command="pytest fresh.py", status="passed")
+
+    result = asyncio.run(
+        _middleware().abefore_model(as_state({"session_id": SID}), as_runtime(None))
+    )
+
+    assert result is not None
+    assert len(result["messages"]) == 1

@@ -13,6 +13,7 @@ from agent.tools.taskflow.evidence_collector import (
     _extract_branch_keywords,
     _normalize_success_steps,
     _verify_failed_branches,
+    collect_evidence_state,
     collect_evidence_summary,
     extract_file_claims,
     extract_source_claims,
@@ -47,6 +48,62 @@ def test_summarizes_pass_and_fail(ledger_path):
     assert summary is not None
     assert "[pass] test: `pytest -q`" in summary
     assert "[FAIL] lint: `ruff check .`" in summary
+
+
+def test_state_ignores_command_text_that_looks_like_a_failure(ledger_path):
+    EvidenceLedger.for_session("s1").append(
+        kind="test",
+        command="pytest -q | rg -n 'Test Files|FAIL'",
+        status="passed",
+    )
+
+    state = collect_evidence_state(session_key="s1")
+
+    assert state is not None
+    assert state.has_failure is False
+    assert state.has_stale is False
+    assert state.has_broken is False
+    assert state.has_fresh_pass is True
+    assert not state.is_blocking()
+
+
+def test_state_treats_stale_rows_as_superseded_by_fresh_pass(ledger_path):
+    ledger = EvidenceLedger.for_session("s1")
+    ledger.append(kind="test", command="pytest old.py", status="passed")
+    ledger.mark_stale_for_path("old.py")
+    ledger.append(kind="fresh", command="pytest fresh.py", status="passed")
+
+    state = collect_evidence_state(session_key="s1")
+
+    assert state is not None
+    assert state.has_stale is True
+    assert state.has_fresh_pass is True
+    assert not state.is_blocking()
+
+
+def test_state_keeps_stale_rows_blocking_without_a_fresh_pass(ledger_path):
+    ledger = EvidenceLedger.for_session("s1")
+    ledger.append(kind="test", command="pytest old.py", status="passed")
+    ledger.mark_stale_for_path("old.py")
+
+    state = collect_evidence_state(session_key="s1")
+
+    assert state is not None
+    assert state.has_stale is True
+    assert state.has_fresh_pass is False
+    assert state.is_blocking()
+
+
+def test_state_keeps_failed_rows_blocking_even_next_to_a_fresh_pass(ledger_path):
+    ledger = EvidenceLedger.for_session("s1")
+    ledger.append(kind="test", command="pytest bad.py", status="failed")
+    ledger.append(kind="lint", command="ruff check .", status="passed")
+
+    state = collect_evidence_state(session_key="s1")
+
+    assert state is not None
+    assert state.has_failure is True
+    assert state.is_blocking()
 
 
 def test_stale_derived_from_later_event(ledger_path):

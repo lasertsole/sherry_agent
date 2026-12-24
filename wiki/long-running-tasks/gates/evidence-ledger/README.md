@@ -201,7 +201,7 @@ Per-line format: `  [{icon}] {kind}: \`{command}\`{stale_tag}`
 | Command | The exact command string, wrapped in backticks |
 | Status tag | `" [broken]"` when broken, else `" [stale]"` when stale |
 
-This string is what the gates and judges parse — they search for the literal substrings `"FAIL"`, `"[broken]"`, `"[stale]"`, and `"[pass]"`.
+Judge prompts and `_first_turn_self_evident` consume this rendered summary, but the completion gates do not substring-search it: `taskflow_finish` and `SubagentCompletionDrainMiddleware` call `collect_evidence_state()` over the same structured rows, so a command that literally contains `FAIL` or `[stale]` can never be mistaken for a failed/stale row. A failed or broken row always blocks; stale rows block only when the flow has no fresh passing row to supersede them.
 
 ---
 
@@ -215,7 +215,7 @@ The retired step judge no longer reads the evidence ledger. CompletionJudge is n
 
 - **Completion judge skip:** On the first goal-loop turn, `_first_turn_self_evident(result_text, evidence_summary)` checks: non-empty result + at least one `[pass]` + no `FAIL` + no `[stale]` + no `[broken]` → the judge call is **skipped entirely**, saving an auxiliary LLM call.
 - **Completion judge prompt:** If not skipped, `judge_completion()` receives the evidence summary in its prompt.
-- **Drain gate:** `SubagentCompletionDrainMiddleware` (parent-side `before_model`) checks evidence when draining subagent-completion messages. No evidence or `FAIL` → injects a `[GATE] Completion blocked: verification evidence missing or failing` blocking message.
+- **Drain gate:** `SubagentCompletionDrainMiddleware` (parent-side `before_model`) checks structured evidence when draining subagent-completion messages. No evidence, a failed/broken row, or stale rows with no fresh passing row → injects a `[GATE] Completion blocked: verification evidence missing or failing` blocking message.
 
 ### Level 3: Per-flow (taskflow(action="finish") evidence_reconciliation)
 
@@ -223,9 +223,10 @@ Before a taskflow can transition to DONE, evidence_reconciliation reads ONE flow
 
 | Condition | Result |
 |-----------|--------|
-| Summary contains `"FAIL"` | Rejected: "failing verification evidence" |
-| Summary contains `"[broken]"` | Rejected: "confirmed regression (a re-verified command now fails)" |
-| Summary contains `"[stale]"` | Rejected: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| Structured evidence has a failed row | Rejected: "failing verification evidence" |
+| Structured evidence has a broken row | Rejected: "confirmed regression (a re-verified command now fails)" |
+| Structured evidence has stale rows and no fresh passing row | Rejected: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| Stale rows coexist with a fresh passing row | Passed (historical stale rows are superseded) |
 | No evidence (empty, readable ledger) | Passed |
 | Collector / ledger unreadable | Rejected: "the verification evidence ledger is unavailable" — recorded as `evidence_unavailable` |
 | Otherwise | Passed |

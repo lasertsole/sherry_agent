@@ -200,7 +200,7 @@ def derive_evidence_state(records, index):
 | Command | 原始命令字符串，用反引号包裹 |
 | 状态标记 | `derive_evidence_state()` 返回 broken 时追加 `" [broken]"`；否则 stale 时追加 `" [stale]"` |
 
-这个字符串就是门控和判断器解析的对象——它们搜索字面子串 `"FAIL"`、`"[broken]"`、`"[stale]"` 和 `"[pass]"`。
+判断器 prompt 和 `_first_turn_self_evident` 消费这个渲染后的摘要，但完成门控不再对它做子串搜索：`taskflow_finish` 与 `SubagentCompletionDrainMiddleware` 调用 `collect_evidence_state()` 读取同一批结构化行，因此命令文本里字面出现的 `FAIL` 或 `[stale]` 永远不会被误判为失败/过期行。失败或 broken 行始终阻断；stale 行只在该 flow 没有新鲜通过行可覆盖时才阻断。
 
 ---
 
@@ -214,7 +214,7 @@ def derive_evidence_state(records, index):
 
 - **Completion judge 跳过：** goal-loop 第一 turn 时，`_first_turn_self_evident(result_text, evidence_summary)` 检查：result 非空 + 至少一个 `[pass]` + 无 `FAIL` + 无 `[stale]` + 无 `[broken]` → **跳过 judge 调用**，省一次辅助 LLM 调用。
 - **Completion judge prompt：** 未跳过时，`judge_completion()` 在 prompt 里收到 evidence 摘要。
-- **Drain gate：** `SubagentCompletionDrainMiddleware`（父 agent 侧 `before_model`）在排空子代理完成消息时检查 evidence。无 evidence 或有 `FAIL` → 注入 `[GATE] Completion blocked: verification evidence missing or failing` 阻塞消息。
+- **Drain gate：** `SubagentCompletionDrainMiddleware`（父 agent 侧 `before_model`）在排空子代理完成消息时检查结构化 evidence。无 evidence、存在失败/broken 行，或存在 stale 行且没有新鲜通过行 → 注入 `[GATE] Completion blocked: verification evidence missing or failing` 阻塞消息。
 
 ### 层级 3：per-flow（taskflow(action="finish") evidence_reconciliation）
 
@@ -222,9 +222,10 @@ TaskFlow 关流为 DONE 前，evidence_reconciliation 只按 `flow_id` 读取该
 
 | 条件 | 结果 |
 |------|------|
-| 摘要包含 `"FAIL"` | 拒绝："failing verification evidence" |
-| 摘要包含 `"[broken]"` | 拒绝："confirmed regression (a re-verified command now fails)" |
-| 摘要包含 `"[stale]"` | 拒绝："stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| 结构化 evidence 存在失败行 | 拒绝："failing verification evidence" |
+| 结构化 evidence 存在 broken 行 | 拒绝："confirmed regression (a re-verified command now fails)" |
+| 结构化 evidence 存在 stale 行且没有新鲜通过行 | 拒绝："stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| stale 行与新鲜通过行并存 | 通过（历史 stale 行被新鲜验证覆盖） |
 | 无 evidence（账本为空且可读） | 通过 |
 | collector / 账本不可读 | 拒绝："验证证据账本不可用"——记录为 `evidence_unavailable` |
 | 其他 | 通过 |

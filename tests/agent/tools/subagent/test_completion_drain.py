@@ -195,9 +195,11 @@ def test_completed_flow_evidence_suppresses_gate_and_hints_finish(isolated_queue
     monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
     monkeypatch.setattr(
         evidence_collector,
-        "collect_evidence_summary",
+        "collect_evidence_state",
         lambda **kwargs: (
-            "  [pass] test: `pytest -q`" if kwargs.get("flow_id") == "flow-done" else None
+            evidence_collector.EvidenceState(rows=1, has_fresh_pass=True)
+            if kwargs.get("flow_id") == "flow-done"
+            else None
         ),
     )
     asyncio.run(
@@ -235,8 +237,8 @@ def test_completed_flow_without_passing_evidence_keeps_gate(isolated_queue, monk
     monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
     monkeypatch.setattr(
         evidence_collector,
-        "collect_evidence_summary",
-        lambda **kwargs: "  [FAIL] test: `pytest -q` [stale]",
+        "collect_evidence_state",
+        lambda **kwargs: evidence_collector.EvidenceState(rows=1, has_stale=True),
     )
     asyncio.run(
         sq.enqueue_steering(
@@ -279,8 +281,8 @@ def test_incomplete_flow_keeps_gate_even_with_evidence(isolated_queue, monkeypat
     monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
     monkeypatch.setattr(
         evidence_collector,
-        "collect_evidence_summary",
-        lambda **kwargs: "  [pass] test: `pytest -q`",
+        "collect_evidence_state",
+        lambda **kwargs: evidence_collector.EvidenceState(rows=1, has_fresh_pass=True),
     )
     asyncio.run(
         sq.enqueue_steering(

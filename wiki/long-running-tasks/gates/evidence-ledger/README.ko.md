@@ -200,7 +200,7 @@ def derive_evidence_state(records, index):
 | Command | 실행 명령 문자열, 백틱으로 감싸짐 |
 | 상태 태그 | `derive_evidence_state()`가 broken이면 `" [broken]"`, 아니고 stale이면 `" [stale]"` |
 
-이 문자열을 게이트와 판정자가 파싱합니다 — 리터럴 부분문자열 `"FAIL"`, `"[broken]"`, `"[stale]"`, `"[pass]"`를 검색합니다.
+판정자 프롬프트와 `_first_turn_self_evident`는 이 렌더링된 요약을 소비하지만, 완료 게이트는 부분문자열 검색을 하지 않습니다: `taskflow_finish`와 `SubagentCompletionDrainMiddleware`가 동일한 구조화 행에 `collect_evidence_state()`를 호출하므로 명령 문자열에 리터럴 `FAIL`이나 `[stale]`이 있어도 실패/오래된 행으로 오인되지 않습니다. 실패 행과 broken 행은 항상 차단하고, stale 행은 플로에 이를 대체할 새로운 통과 행이 없을 때만 차단합니다.
 
 ---
 
@@ -214,7 +214,7 @@ def derive_evidence_state(records, index):
 
 - **Completion judge 스킵:** goal-loop의 첫 턴에서, `_first_turn_self_evident(result_text, evidence_summary)`가 확인: result가 비어있지 않음 + 적어도 하나의 `[pass]` + `FAIL` 없음 + `[stale]` 없음 + `[broken]` 없음 → **judge 호출을 스킵**, auxiliary LLM 호출 1회 절약.
 - **Completion judge 프롬프트:** 스킵되지 않으면, `judge_completion()`이 프롬프트에서 에비던스 요약을 받습니다.
-- **Drain gate:** `SubagentCompletionDrainMiddleware`(부모 측 `before_model`)가 서브에이전트 완료 메시지를 드레인할 때 에비던스를 확인. 에비던스 없음 또는 `FAIL` → `[GATE] Completion blocked: verification evidence missing or failing` 차단 메시지를 주입.
+- **Drain gate:** `SubagentCompletionDrainMiddleware`(부모 측 `before_model`)가 서브에이전트 완료 메시지를 드레인할 때 구조화 에비던스를 확인. 에비던스 없음, 실패/broken 행, 또는 새로운 통과 행이 없는 stale 행 → `[GATE] Completion blocked: verification evidence missing or failing` 차단 메시지를 주입.
 
 ### 레벨 3: 플로별(taskflow(action="finish") evidence_reconciliation)
 
@@ -222,9 +222,10 @@ TaskFlow가 DONE으로 전환되기 전, evidence_reconciliation는 `flow_id`만
 
 | 조건 | 결과 |
 |------|------|
-| 요약에 `"FAIL"` 포함 | 거부: "failing verification evidence" |
-| 요약에 `"[broken]"` 포함 | 거부: "confirmed regression (a re-verified command now fails)" |
-| 요약에 `"[stale]"` 포함 | 거부: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| 구조화 에비던스에 실패 행 있음 | 거부: "failing verification evidence" |
+| 구조화 에비던스에 broken 행 있음 | 거부: "confirmed regression (a re-verified command now fails)" |
+| 구조화 에비던스에 stale 행이 있고 새로운 통과 행이 없음 | 거부: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| stale 행과 새로운 통과 행이 함께 있음 | 통과(역사적 stale 행은 대체됨) |
 | 에비던스 없음(비어 있고 읽을 수 있는 원장) | 통과 |
 | collector / 원장을 읽을 수 없음 | 거부: "검증 에비던스 원장을 사용할 수 없음" — `evidence_unavailable`로 기록 |
 | 그 외 | 통과 |

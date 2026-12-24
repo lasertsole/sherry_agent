@@ -338,9 +338,13 @@ async def _evidence_reconciliation_gate(
         except Exception as exc:  # noqa: BLE001 - the replay is an optional probe
             logger.warning("Regression gate skipped (fail-open): {}", exc)
         try:
-            from ..evidence_collector import collect_evidence_summary
+            from ..evidence_collector import (
+                collect_evidence_state,
+                collect_evidence_summary,
+            )
 
             evidence = collect_evidence_summary(flow_id=flow_id)
+            evidence_state = collect_evidence_state(flow_id=flow_id)
             if not evidence:
                 # A restart clears the in-memory flow stamps (``StateKey.FLOW_ID``
                 # has no persisted twin), so every row of a still-open flow reads
@@ -349,6 +353,7 @@ async def _evidence_reconciliation_gate(
                 # the creator) is the only way to see evidence that still exists;
                 # it never widens to the whole session beyond those keys.
                 evidence = collect_evidence_summary(session_keys=keys)
+                evidence_state = collect_evidence_state(session_keys=keys)
             evidence_rows = EvidenceLedger.read_for_flow(flow_id)
             if not evidence_rows:
                 grouped = EvidenceLedger.read_for_keys(keys)
@@ -420,13 +425,13 @@ async def _evidence_reconciliation_gate(
             )
         )
 
-    if not evidence:
+    if not evidence or evidence_state is None:
         return _EvidenceReconciliationOutcome()
-    if "FAIL" in evidence:
+    if evidence_state.has_failure:
         return _EvidenceReconciliationOutcome(
             error=f"Error: Finish gate rejected: failing verification evidence:\n{evidence}"
         )
-    if "[broken]" in evidence:
+    if evidence_state.has_broken:
         return _EvidenceReconciliationOutcome(
             error=(
                 "Error: Finish gate rejected: confirmed regression (a re-verified "
@@ -434,7 +439,7 @@ async def _evidence_reconciliation_gate(
                 "that broke it, then re-run verification."
             )
         )
-    if "[stale]" in evidence:
+    if evidence_state.has_stale and not evidence_state.has_fresh_pass:
         return _EvidenceReconciliationOutcome(
             error=(
                 "Error: Finish gate rejected: stale evidence (code changed since last "
@@ -453,6 +458,10 @@ async def _evidence_reconciliation_gate(
     ]
     if evidence:
         phase1_lines.append(f"- Ledger summary:\n{evidence}")
+    if evidence_state.has_stale and evidence_state.has_fresh_pass:
+        phase1_lines.append(
+            "- Note: historical stale rows are superseded by the flow's fresh passing verification."
+        )
     for contradiction in contradictions[:3]:
         phase1_lines.append(f"  - contradiction: {contradiction}")
     for claim in unverified[:3]:

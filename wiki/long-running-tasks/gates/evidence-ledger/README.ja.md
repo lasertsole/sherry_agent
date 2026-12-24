@@ -200,7 +200,7 @@ def derive_evidence_state(records, index):
 | Command | 実行コマンド文字列、バッククォートで囲む |
 | ステータスタグ | `derive_evidence_state()` が broken なら `" [broken]"`、そうでなく stale なら `" [stale]"` |
 
-この文字列をゲートとジャッジが解析します — リテラル部分文字列 `"FAIL"`、`"[broken]"`、`"[stale]"`、`"[pass]"` を検索します。
+ジャッジのプロンプトと `_first_turn_self_evident` はこのレンダリング済みサマリーを消費しますが、完了ゲートは部分文字列検索をしません：`taskflow_finish` と `SubagentCompletionDrainMiddleware` は同じ構造化行に対して `collect_evidence_state()` を呼ぶため、コマンド文字列にリテラルで `FAIL` や `[stale]` が含まれていても失敗/古い行と誤認されません。失敗行と broken 行は常にブロックし、stale 行はフローに新しい合格行がなく、それを上書きできないときだけブロックします。
 
 ---
 
@@ -214,7 +214,7 @@ def derive_evidence_state(records, index):
 
 - **Completion judge スキップ:** goal-loop の最初のターンで、`_first_turn_self_evident(result_text, evidence_summary)` がチェック: result が非空 + 少なくとも1つの `[pass]` + `FAIL` なし + `[stale]` なし + `[broken]` なし → **judge 呼び出しをスキップ**、auxiliary LLM 呼び出しを1回節約。
 - **Completion judge プロンプト:** スキップされない場合、`judge_completion()` がプロンプト内でエビデンスサマリーを受け取ります。
-- **Drain gate:** `SubagentCompletionDrainMiddleware`（親側 `before_model`）がサブエージェント完了メッセージのドレイン時にエビデンスをチェック。エビデンスなしまたは `FAIL` → `[GATE] Completion blocked: verification evidence missing or failing` ブロッキングメッセージを注入。
+- **Drain gate:** `SubagentCompletionDrainMiddleware`（親側 `before_model`）がサブエージェント完了メッセージのドレイン時に構造化エビデンスをチェック。エビデンスなし、失敗/broken 行、または新しい合格行のない stale 行 → `[GATE] Completion blocked: verification evidence missing or failing` ブロッキングメッセージを注入。
 
 ### レベル 3: フローごと（taskflow(action="finish") evidence_reconciliation）
 
@@ -222,9 +222,10 @@ TaskFlow が DONE に遷移する前、evidence_reconciliation は `flow_id` だ
 
 | 条件 | 結果 |
 |------|------|
-| サマリーに `"FAIL"` が含まれる | 拒否: "failing verification evidence" |
-| サマリーに `"[broken]"` が含まれる | 拒否: "confirmed regression (a re-verified command now fails)" |
-| サマリーに `"[stale]"` が含まれる | 拒否: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| 構造化エビデンスに失敗行がある | 拒否: "failing verification evidence" |
+| 構造化エビデンスに broken 行がある | 拒否: "confirmed regression (a re-verified command now fails)" |
+| 構造化エビデンスに stale 行があり、新しい合格行がない | 拒否: "stale evidence (code changed since last verification), re-run verification commands before finishing" |
+| stale 行と新しい合格行が共存する | 通過（歴史的な stale 行は上書き済み） |
 | エビデンスなし（空で読める台帳） | 通過 |
 | collector / 台帳が読めない | 拒否：「検証エビデンス台帳を利用できない」— `evidence_unavailable` として記録 |
 | それ以外 | 通過 |
