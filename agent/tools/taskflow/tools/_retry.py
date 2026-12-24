@@ -383,6 +383,9 @@ def plan_settled_retries(
     steps: list[dict],
     results: list[dict],
     settled_pairs: list[tuple[str, str]],
+    *,
+    flow_id: str = "",
+    session_id: str = "",
 ) -> list[dict]:
     """Decide the retry action for each settled dispatched step.
 
@@ -428,7 +431,12 @@ def plan_settled_retries(
                     "retry_count": count + 1,
                     "policy": policy,
                     "task": build_task_with_bindings(
-                        build_task_with_dep_results(step, steps, results), step, steps, results
+                        build_task_with_dep_results(
+                            step, steps, results, flow_id=flow_id, session_id=session_id
+                        ),
+                        step,
+                        steps,
+                        results,
                     ),
                 }
             )

@@ -338,7 +338,9 @@ async def try_failure_redispatch(
             ) = await spawn_step_replacement(
                 with_judge_feedback(
                     build_task_with_bindings(
-                        build_task_with_dep_results(step, steps, results),
+                        build_task_with_dep_results(
+                            step, steps, results, flow_id=flow_id, session_id=session_id
+                        ),
                         step,
                         steps,
                         results,
@@ -389,7 +391,9 @@ async def _spawn_verdict_replacement(
     return await spawn_step_replacement(
         with_judge_feedback(
             build_task_with_bindings(
-                build_task_with_dep_results(step, steps, results),
+                build_task_with_dep_results(
+                    step, steps, results, flow_id=flow_id, session_id=session_id
+                ),
                 step,
                 steps,
                 results,

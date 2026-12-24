@@ -164,7 +164,10 @@ async def _approve_and_redispatch(
         return f"Error: step {target_id}'s dependencies are not satisfied yet"
 
     task_text = build_task_with_bindings(
-        build_task_with_dep_results(target, steps, results), target, steps, results
+        build_task_with_dep_results(target, steps, results, flow_id=flow_id, session_id=session_id),
+        target,
+        steps,
+        results,
     )
     spawn_kwargs = step_spawn_kwargs({**target, "approval_context": approval}, flow_id=flow_id)
     retry_count = step_retry_count(target) + 1
@@ -572,7 +575,12 @@ async def _auto_dispatch_ready_locked(
         feedback = str(step.get("judge_feedback") or "").strip()
         task_text = with_judge_feedback(
             build_task_with_bindings(
-                build_task_with_dep_results(step, steps, results), step, steps, results
+                build_task_with_dep_results(
+                    step, steps, results, flow_id=flow_id, session_id=session_id
+                ),
+                step,
+                steps,
+                results,
             ),
             feedback,
         )

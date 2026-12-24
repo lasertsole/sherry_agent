@@ -383,7 +383,13 @@ async def _retry_settled_steps(
     state = flow.get("state") or {}
     steps = list(state.get("steps") or [])
     results = list(state.get("results") or [])
-    actions = plan_settled_retries(steps, results, [(sid, key) for sid, key, _ in report])
+    actions = plan_settled_retries(
+        steps,
+        results,
+        [(sid, key) for sid, key, _ in report],
+        flow_id=flow_id,
+        session_id=session_id,
+    )
     if not actions:
         return ""
 

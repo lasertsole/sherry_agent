@@ -187,6 +187,132 @@ def _experience(
     }
 
 
+def _join_child_session_key(flow_id: str, step_id: str) -> str:
+    """Resolve a join step's dispatched child key from TaskFlow state (best-effort)."""
+    if not flow_id or not step_id:
+        return ""
+    try:
+        from agent.tools.taskflow.registry import store_sqlite
+
+        flow = store_sqlite.get_flow_by_id_sync(flow_id)
+        if not isinstance(flow, dict):
+            return ""
+        for step in list(((flow.get("state") or {}).get("steps")) or []):
+            if isinstance(step, dict) and str(step.get("step_id") or "") == step_id:
+                return str(step.get("child_session_key") or "")
+    except Exception:  # noqa: BLE001 - diagnostics never fails
+        return ""
+    return ""
+
+
+def _first_model_usage_payload(event_ledger: Any, session_id: str) -> dict[str, Any]:
+    """First-call token/cache event for one child session, when recorded."""
+    if event_ledger is None or not session_id:
+        return {}
+    try:
+        events = event_ledger.snapshot(session_id)
+    except Exception:  # noqa: BLE001 - observability only
+        return {}
+    for event in events:
+        if str(event.get("kind") or "") == "first_model_usage":
+            payload = event.get("payload") or {}
+            if isinstance(payload, dict):
+                return dict(payload)
+    return {}
+
+
+def _join_handoff_diagnostics(
+    all_events: list[dict[str, Any]],
+    *,
+    event_ledger: Any,
+    exploration_result: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Phase-1 join handoff observations: sizes, upstream delivery, first-turn cost."""
+    raw_events = [event for event in all_events if str(event.get("kind") or "") == "join_handoff"]
+    if not raw_events:
+        return {
+            "events": 0,
+            "join_steps": 0,
+            "handoff_applied": 0,
+            "upstream_results_received": 0,
+            "upstream_chars_total": 0,
+            "upstream_tokens_total": 0,
+            "deps_with_results_total": 0,
+            "deps_missing_results_total": 0,
+            "records": [],
+        }
+
+    by_step: dict[tuple[str, str], tuple[float, int, dict[str, Any]]] = {}
+    for index, event in enumerate(raw_events):
+        payload = event.get("payload") or {}
+        if not isinstance(payload, dict):
+            continue
+        flow_id = str(payload.get("flow_id") or "")
+        step_id = str(payload.get("step_id") or "")
+        key = (flow_id, step_id)
+        ts = float(event.get("ts") or 0.0)
+        prior = by_step.get(key)
+        attempts = (prior[1] if prior else 0) + 1
+        if prior is None or ts >= prior[0]:
+            by_step[key] = (ts, attempts, payload)
+        else:
+            by_step[key] = (prior[0], attempts, prior[2])
+
+    sub_exploration = {
+        str(item.get("session_id") or ""): item
+        for item in ((exploration_result or {}).get("subagents") or [])
+        if isinstance(item, dict) and item.get("session_id")
+    }
+
+    records: list[dict[str, Any]] = []
+    for (flow_id, step_id), (_ts, attempts, payload) in by_step.items():
+        child_key = _join_child_session_key(flow_id, step_id)
+        exploration = sub_exploration.get(child_key) or {}
+        first_edit = exploration.get("first_edit")
+        first_edit = first_edit if isinstance(first_edit, dict) else {}
+        first_usage = _first_model_usage_payload(event_ledger, child_key)
+        applied = bool(payload.get("handoff_applied"))
+        deps_with_results = int(payload.get("deps_with_results") or 0)
+        upstream_chars = int(payload.get("upstream_chars") or 0)
+        records.append(
+            {
+                "flow_id": flow_id,
+                "step_id": step_id,
+                "child_session_key": child_key,
+                "attempts": attempts,
+                "auto_join": bool(payload.get("auto_join")),
+                "handoff_applied": applied,
+                "upstream_results_received": bool(applied and deps_with_results > 0),
+                "deps_count": int(payload.get("deps_count") or 0),
+                "deps_with_results": deps_with_results,
+                "deps_missing_results": int(payload.get("deps_missing_results") or 0),
+                "upstream_chars": upstream_chars,
+                "upstream_tokens": int(payload.get("upstream_tokens") or 0),
+                "task_chars": int(payload.get("task_chars") or 0),
+                "task_tokens": int(payload.get("task_tokens") or 0),
+                "pre_edit_exploration_calls": first_edit.get("exploration_before"),
+                "pre_edit_calls": first_edit.get("calls_before"),
+                "first_turn_input_tokens": first_usage.get("input_tokens"),
+                "first_turn_output_tokens": first_usage.get("output_tokens"),
+                "first_turn_cache_read_tokens": first_usage.get("cache_read_tokens"),
+                "first_turn_cache_write_tokens": first_usage.get("cache_write_tokens"),
+                "first_turn_cache_miss_tokens": first_usage.get("cache_miss_tokens"),
+            }
+        )
+
+    return {
+        "events": len(raw_events),
+        "join_steps": len(records),
+        "handoff_applied": sum(1 for row in records if row["handoff_applied"]),
+        "upstream_results_received": sum(1 for row in records if row["upstream_results_received"]),
+        "upstream_chars_total": sum(row["upstream_chars"] for row in records),
+        "upstream_tokens_total": sum(row["upstream_tokens"] for row in records),
+        "deps_with_results_total": sum(row["deps_with_results"] for row in records),
+        "deps_missing_results_total": sum(row["deps_missing_results"] for row in records),
+        "records": records,
+    }
+
+
 def _limits(
     *, cache: dict[str, Any], tools_available: bool, experience: dict[str, Any]
 ) -> list[str]:
@@ -294,6 +420,11 @@ def analyze(
         skills_before=list(skills_before or []),
         skills_after=list(skills_after or []),
     )
+    join_handoff = _join_handoff_diagnostics(
+        all_events,
+        event_ledger=event_ledger,
+        exploration_result=exploration_result,
+    )
     tools_available = bool(main_calls or sub_calls)
     return {
         "available": tools_available or bool(all_events),
@@ -306,6 +437,7 @@ def analyze(
         "search": search,
         "gates": gates,
         "experience": experience,
+        "join_handoff": join_handoff,
         "limits": _limits(
             cache=dict(cache_health or {}),
             tools_available=tools_available,

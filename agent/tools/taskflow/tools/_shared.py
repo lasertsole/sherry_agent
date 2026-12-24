@@ -429,7 +429,56 @@ def deps_satisfied(step: dict, steps: list[dict]) -> bool:
     return True
 
 
-def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dict]) -> str:
+def _record_join_handoff(
+    step: dict,
+    depends_on: list,
+    *,
+    flow_id: str,
+    session_id: str,
+    auto_join: bool,
+    handoff_applied: bool,
+    upstream_chars: int = 0,
+    upstream_tokens: int = 0,
+    deps_with_results: int = 0,
+    deps_missing_results: int = 0,
+    task_chars: int = 0,
+    task_tokens: int = 0,
+) -> None:
+    """Emit one Phase-1 join-handoff observation (fail-open)."""
+    if not session_id:
+        return
+    try:
+        from agent.trajectory_events import record_trajectory_event
+
+        record_trajectory_event(
+            str(session_id),
+            "join_handoff",
+            {
+                "flow_id": str(flow_id or ""),
+                "step_id": str(step.get("step_id") or ""),
+                "deps_count": len(depends_on),
+                "auto_join": bool(auto_join),
+                "handoff_applied": bool(handoff_applied),
+                "upstream_chars": int(upstream_chars),
+                "upstream_tokens": int(upstream_tokens),
+                "deps_with_results": int(deps_with_results),
+                "deps_missing_results": int(deps_missing_results),
+                "task_chars": int(task_chars),
+                "task_tokens": int(task_tokens),
+            },
+        )
+    except Exception:  # noqa: BLE001 - observability only
+        logger.debug("join handoff diagnostics event failed", exc_info=True)
+
+
+def build_task_with_dep_results(
+    step: dict,
+    steps: list[dict],
+    results: list[dict],
+    *,
+    flow_id: str = "",
+    session_id: str = "",
+) -> str:
     """Base task text for a dispatch: bound skills, then the task, then deps.
 
     The base text is the step's own task with its BOUND SKILLS prepended
@@ -462,6 +511,19 @@ def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dic
         explicit is None and is_join and bool(TASKFLOW_INFRA.get("join_handoff_enabled", False))
     )
     if not (explicit or auto_join):
+        if is_join:
+            from pub.func.estimate_tokens import estimate_text_tokens
+
+            _record_join_handoff(
+                step,
+                list(depends_on),
+                flow_id=flow_id,
+                session_id=session_id,
+                auto_join=auto_join,
+                handoff_applied=False,
+                task_chars=len(task),
+                task_tokens=estimate_text_tokens(task),
+            )
         return task
     by_id = {s.get("step_id"): s for s in steps if isinstance(s, dict)}
     results_by_key = {
@@ -470,15 +532,36 @@ def build_task_with_dep_results(step: dict, steps: list[dict], results: list[dic
         if isinstance(record, dict)
     }
     sections: list[tuple[str, str]] = []
+    deps_with_results = 0
     for dep_id in depends_on:
         dep = by_id.get(dep_id)
         child_key = str((dep or {}).get("child_session_key") or "")
         record = results_by_key.get(child_key) if child_key else None
+        if record is not None:
+            deps_with_results += 1
         result_text = (
             str(record.get("result") or "") if record is not None else "no result recorded"
         )
         sections.append((str(dep_id), result_text))
-    return f"{task}\n\n## Upstream Results\n" + "\n\n".join(_aggregate_sections(sections))
+    upstream_block = "## Upstream Results\n" + "\n\n".join(_aggregate_sections(sections))
+    if is_join:
+        from pub.func.estimate_tokens import estimate_text_tokens
+
+        _record_join_handoff(
+            step,
+            list(depends_on),
+            flow_id=flow_id,
+            session_id=session_id,
+            auto_join=auto_join,
+            handoff_applied=True,
+            upstream_chars=len(upstream_block),
+            upstream_tokens=estimate_text_tokens(upstream_block),
+            deps_with_results=deps_with_results,
+            deps_missing_results=len(depends_on) - deps_with_results,
+            task_chars=len(task),
+            task_tokens=estimate_text_tokens(task),
+        )
+    return f"{task}\n\n{upstream_block}"
 
 
 #: A dependency whose allocation cannot show at least this many characters is

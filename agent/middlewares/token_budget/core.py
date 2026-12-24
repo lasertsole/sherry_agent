@@ -386,6 +386,43 @@ def _accumulate_trace(
         _write_state(session_id, key, current + delta)
 
 
+def _first_model_usage_payload(
+    session_id: str,
+    input_tokens: int,
+    output_tokens: int,
+    ai_msg: AIMessage,
+    usage: dict,
+) -> dict[str, int] | None:
+    """First-call token/cache breakdown for join-child diagnostics (or None)."""
+    try:
+        prior_input = int(_read_state(session_id, StateKey.TOKEN_BUDGET_INPUT_USED, 0) or 0)
+    except (TypeError, ValueError):
+        prior_input = 0
+    if prior_input > 0:
+        return None
+    cache_read, cache_write, _ = _cache_tokens(ai_msg, usage)
+    # Mirrors runtime_trace._usd_split: input_tokens already contains cached tokens.
+    miss = max(0, input_tokens - cache_read - cache_write)
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read,
+        "cache_write_tokens": cache_write,
+        "cache_miss_tokens": miss,
+    }
+
+
+def _record_first_model_usage(session_id: str, payload: dict[str, int] | None) -> None:
+    if not payload:
+        return
+    try:
+        from agent.trajectory_events import record_trajectory_event
+
+        record_trajectory_event(str(session_id), "first_model_usage", dict(payload))
+    except Exception:  # noqa: BLE001 - observability only
+        logger.debug("first_model_usage event failed", exc_info=True)
+
+
 def _notify(session_id: str, event: str, content: dict[str, Any]) -> None:
     """Best-effort WS push; a missing loop/socket is a no-op."""
     try:
@@ -516,11 +553,15 @@ class TokenBudget(BeforeAgentHooksMixin, AgentMiddleware):
         if total <= 0:
             return
         cost_delta = _cost_delta(ai_msg, usage, input_tokens, output_tokens)
+        first_usage: dict[str, int] | None = None
 
         with _BUDGET_LOCK:
             used = int(_read_state(session_id, StateKey.TOKEN_BUDGET_USED, 0) or 0) + total
             cost = float(_read_state(session_id, StateKey.TOKEN_BUDGET_COST, 0.0) or 0.0)
             cost += cost_delta
+            first_usage = _first_model_usage_payload(
+                session_id, input_tokens, output_tokens, ai_msg, usage
+            )
             _accumulate_trace(session_id, input_tokens, output_tokens, ai_msg, usage)
             turn_used = (
                 int(_read_state(session_id, StateKey.TOKEN_BUDGET_TURN_USED, 0) or 0) + total
@@ -637,6 +678,8 @@ class TokenBudget(BeforeAgentHooksMixin, AgentMiddleware):
                                 "threshold": MODEL_PRICING["budget_warn_threshold"],
                             },
                         )
+
+        _record_first_model_usage(session_id, first_usage)
 
     @override
     def wrap_model_call(
@@ -784,6 +827,8 @@ class ChildTokenBudget(AgentMiddleware):
         if total <= 0:
             return
         cost_delta = _cost_delta(ai_msg, usage, input_tokens, output_tokens)
+        child_session_id = _session_id(state)
+        first_usage: dict[str, int] | None = None
 
         with _BUDGET_LOCK:
             used = int(_read_state(parent, StateKey.TOKEN_BUDGET_USED, 0) or 0) + total
@@ -792,7 +837,10 @@ class ChildTokenBudget(AgentMiddleware):
             _write_state(parent, StateKey.TOKEN_BUDGET_COST, round(cost, 6))
             # Trace breakdown stays on the CHILD session so evals can attribute
             # tokens to this agent; budget rollup above still goes to the parent.
-            _accumulate_trace(_session_id(state), input_tokens, output_tokens, ai_msg, usage)
+            first_usage = _first_model_usage_payload(
+                child_session_id, input_tokens, output_tokens, ai_msg, usage
+            )
+            _accumulate_trace(child_session_id, input_tokens, output_tokens, ai_msg, usage)
             same_turn = ChildTokenBudget._same_turn(parent, turn_id)
             if same_turn:
                 turn_used = (
@@ -900,6 +948,8 @@ class ChildTokenBudget(AgentMiddleware):
                                 "threshold": MODEL_PRICING["budget_warn_threshold"],
                             },
                         )
+
+        _record_first_model_usage(child_session_id, first_usage)
 
     @override
     def wrap_model_call(

@@ -203,7 +203,12 @@ async def taskflow_run_task(
     expected_chain, allowed_paths = evidence_chain_from_step(candidate)
     child_session_key = await _dispatch.dispatch_child(
         task=build_task_with_bindings(
-            build_task_with_dep_results(candidate, steps, results), candidate, steps, results
+            build_task_with_dep_results(
+                candidate, steps, results, flow_id=flow_id, session_id=session_id
+            ),
+            candidate,
+            steps,
+            results,
         ),
         requester_session_key=requester_key,
         label=label,

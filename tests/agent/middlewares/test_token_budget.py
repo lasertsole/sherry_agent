@@ -802,3 +802,36 @@ async def test_child_trace_keys_stay_on_child_not_parent(registers, events):
     assert mem.get_state(CHILD, StateKey.TOKEN_BUDGET_INPUT_USED) == 200
     assert mem.get_state(CHILD, StateKey.TOKEN_BUDGET_OUTPUT_USED) == 100
     assert mem.get_state(SESSION, StateKey.TOKEN_BUDGET_INPUT_USED) is None
+
+
+@pytest.mark.asyncio
+async def test_first_model_usage_event_fires_once_with_cache_split(registers, events, monkeypatch):
+    import agent.trajectory_events as trajectory_events
+
+    captured: list[tuple[str, str, dict]] = []
+    monkeypatch.setattr(
+        trajectory_events,
+        "record_trajectory_event",
+        lambda sid, kind, payload: captured.append((sid, kind, payload)),
+    )
+
+    async def handler(_request):
+        return _ai(
+            input_tokens=1000,
+            output_tokens=20,
+            usage_extra={"input_token_details": {"cache_read": 600, "cache_creation": 100}},
+        )
+
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
+    await TokenBudget().awrap_model_call(_request(), as_any(handler))
+
+    first = [item for item in captured if item[1] == "first_model_usage"]
+    assert len(first) == 1
+    assert first[0][0] == SESSION
+    assert first[0][2] == {
+        "input_tokens": 1000,
+        "output_tokens": 20,
+        "cache_read_tokens": 600,
+        "cache_write_tokens": 100,
+        "cache_miss_tokens": 300,
+    }

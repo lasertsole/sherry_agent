@@ -221,3 +221,65 @@ def test_join_auto_handoff_respects_disable_flag(monkeypatch):
     text = build_task_with_dep_results(_join(["step-1", "step-2"]), steps, results)
 
     assert text == "Integrate the branches."
+
+
+def test_join_auto_handoff_records_diagnostics_event(monkeypatch):
+    import agent.trajectory_events as trajectory_events
+
+    captured: list[tuple[str, str, dict]] = []
+    monkeypatch.setattr(
+        trajectory_events,
+        "record_trajectory_event",
+        lambda sid, kind, payload: captured.append((sid, kind, payload)),
+    )
+    steps = [_dep_step("step-1", child="child-1"), _dep_step("step-2", child="child-2")]
+    results = [_record("child-1", "ONE"), _record("child-2", "TWO")]
+
+    build_task_with_dep_results(
+        _join(["step-1", "step-2"]),
+        steps,
+        results,
+        flow_id="flow-1",
+        session_id="sess-1",
+    )
+
+    assert len(captured) == 1
+    sid, kind, payload = captured[0]
+    assert sid == "sess-1"
+    assert kind == "join_handoff"
+    assert payload["flow_id"] == "flow-1"
+    assert payload["step_id"] == "join"
+    assert payload["deps_count"] == 2
+    assert payload["auto_join"] is True
+    assert payload["handoff_applied"] is True
+    assert payload["upstream_chars"] > 0
+    assert payload["upstream_tokens"] > 0
+    assert payload["deps_with_results"] == 2
+    assert payload["deps_missing_results"] == 0
+
+
+def test_join_opt_out_records_zero_handoff_diagnostics(monkeypatch):
+    import agent.trajectory_events as trajectory_events
+
+    captured: list[tuple[str, str, dict]] = []
+    monkeypatch.setattr(
+        trajectory_events,
+        "record_trajectory_event",
+        lambda sid, kind, payload: captured.append((sid, kind, payload)),
+    )
+    steps = [_dep_step("step-1", child="child-1"), _dep_step("step-2", child="child-2")]
+    results = [_record("child-1", "ONE"), _record("child-2", "TWO")]
+
+    build_task_with_dep_results(
+        _join(["step-1", "step-2"], aggregate_deps=False),
+        steps,
+        results,
+        flow_id="flow-1",
+        session_id="sess-1",
+    )
+
+    assert len(captured) == 1
+    payload = captured[0][2]
+    assert payload["handoff_applied"] is False
+    assert payload["upstream_chars"] == 0
+    assert payload["deps_with_results"] == 0

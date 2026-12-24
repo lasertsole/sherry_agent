@@ -175,3 +175,95 @@ def test_blocked_terminal_calls_do_not_count_as_grep_segments(monkeypatch, ledge
     assert block["search"]["pipe_grep_segments"] == 0
     assert block["search"]["grep_blocks"] == 1
     assert block["search"]["rg_share"] == 1.0
+
+
+def test_analyze_reports_join_handoff_and_child_metrics(monkeypatch, ledgers) -> None:
+    tools, events = ledgers
+    events.record(
+        "main",
+        "join_handoff",
+        {
+            "flow_id": "flow-1",
+            "step_id": "join",
+            "deps_count": 2,
+            "auto_join": True,
+            "handoff_applied": True,
+            "upstream_chars": 240,
+            "upstream_tokens": 80,
+            "deps_with_results": 2,
+            "deps_missing_results": 0,
+            "task_chars": 400,
+            "task_tokens": 120,
+        },
+    )
+    events.record(
+        "child-join",
+        "first_model_usage",
+        {
+            "input_tokens": 1000,
+            "output_tokens": 20,
+            "cache_read_tokens": 600,
+            "cache_write_tokens": 100,
+            "cache_miss_tokens": 300,
+        },
+    )
+    tools.record("child-join", "read_file", {"file_path": "a.py"}, {}, False, 1.0)
+    monkeypatch.setattr(diagnostics, "current_tools", lambda: tools)
+    monkeypatch.setattr(diagnostics, "current_events", lambda: events)
+    monkeypatch.setattr(diagnostics, "_descendant_records", lambda _sid: [])
+    monkeypatch.setattr(
+        diagnostics,
+        "_join_child_session_key",
+        lambda flow_id, step_id: "child-join" if (flow_id, step_id) == ("flow-1", "join") else "",
+    )
+
+    block = diagnostics.analyze(
+        "main",
+        cache_health={"available": True},
+        exploration_result={
+            "main": {"calls": 1, "exploration": 0},
+            "subagents": [
+                {
+                    "session_id": "child-join",
+                    "calls": 5,
+                    "first_edit": {"exploration_before": 3, "calls_before": 4},
+                }
+            ],
+            "aggregate": {"calls": 6, "exploration": 3},
+        },
+        extraction=None,
+        orchestration_gate=None,
+    )
+
+    join = block["join_handoff"]
+    assert join["events"] == 1
+    assert join["join_steps"] == 1
+    assert join["handoff_applied"] == 1
+    assert join["upstream_results_received"] == 1
+    assert join["upstream_chars_total"] == 240
+    assert join["upstream_tokens_total"] == 80
+    record = join["records"][0]
+    assert record["child_session_key"] == "child-join"
+    assert record["pre_edit_exploration_calls"] == 3
+    assert record["pre_edit_calls"] == 4
+    assert record["first_turn_input_tokens"] == 1000
+    assert record["first_turn_cache_read_tokens"] == 600
+    assert record["first_turn_cache_miss_tokens"] == 300
+
+
+def test_analyze_join_handoff_is_empty_without_join_events(monkeypatch, ledgers) -> None:
+    tools, events = ledgers
+    monkeypatch.setattr(diagnostics, "current_tools", lambda: tools)
+    monkeypatch.setattr(diagnostics, "current_events", lambda: events)
+    monkeypatch.setattr(diagnostics, "_descendant_records", lambda _sid: [])
+
+    block = diagnostics.analyze(
+        "main",
+        cache_health={"available": True},
+        exploration_result=None,
+        extraction=None,
+        orchestration_gate=None,
+    )
+
+    assert block["join_handoff"]["events"] == 0
+    assert block["join_handoff"]["records"] == []

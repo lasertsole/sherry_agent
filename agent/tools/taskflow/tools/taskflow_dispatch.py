@@ -269,7 +269,12 @@ async def _taskflow_dispatch_locked(
         feedback = str(step.get("judge_feedback") or "").strip()
         task_text = with_judge_feedback(
             build_task_with_bindings(
-                build_task_with_dep_results(step, steps, results), step, steps, results
+                build_task_with_dep_results(
+                    step, steps, results, flow_id=flow_id, session_id=session_id
+                ),
+                step,
+                steps,
+                results,
             ),
             feedback,
         )
