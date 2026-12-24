@@ -74,39 +74,8 @@ async def purge_session(session_id: str) -> None:
     await purge_session_data(session_id)
 
 
-async def purge_session_data(session_id: str) -> None:
-    """Purge one session's own stores (no descendant traversal).
-
-    Shared by the main-session purge and by each child's cascade purge. The
-    caller owns continuity saving and any sub-agent tree work.
-
-    Deletes, in order:
-      1. The session's rows from the context engine SQLite store
-         (``mes_memory.db`` messages table).
-      2. The session's todo rows (``todos.db``), task-flow rows
-         (``taskflow_registry.db``) and their pending-injection records
-         (``pending_injections``) — best-effort: an auxiliary-store failure
-         is logged and never blocks the rest of the purge. Pre-isolation
-         task-flow rows (``session_id = ''``) are never matched.
-      3. The session's records from the sqlite checkpointer
-         (``src/checkpoints/sqlite.db`` — checkpoints + writes).
-      4. The session's folder under the ``sessions`` directory.
-      5. The session's private plan-knowledge directories (session-scoped
-         knowledge is keyed by plan identity, not by session; plans shared
-         with another session through boulder ``session_ids`` are retained).
-      6. The in-memory session state via ``clear_all_register_sessions``.
-      7. The session's variables from the ``state_register_db`` SQLite store,
-         then its read licenses (in-memory and the ``read_licenses`` rows in
-         the shared registry DB).
-
-    Raises:
-        ValueError: If ``session_id`` is not a single safe path segment
-            (the purge reaches ``shutil.rmtree``, so a traversal
-            id must never get past this boundary).
-    """
-    if not is_safe_session_id(session_id):
-        raise ValueError(f"invalid session_id: {session_id!r}")
-
+async def _purge_session_db_stores(session_id: str) -> None:
+    """Fail-open deletes across checkpointer, mes_memory, input queue, planning and guard stores."""
     # (0) sqlite checkpointer — checkpoints + writes for this thread. FIRST on
     # purpose: the purge spans several independent stores and cannot be atomic, so
     # the surviving half decides whether a retry can finish the job. A leftover
@@ -164,6 +133,9 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # noqa: BLE001 - a guard-store failure must not keep the session
         logger.warning(f"Failed to clear high-risk guard rows for session_id={session_id}: {e}")
 
+
+async def _purge_session_runtime_resources(session_id: str) -> None:
+    """Fail-open teardown of in-memory flags, background tasks, browser pages and module state."""
     # (3) In-memory HITL flag — a deleted session must not leave a pending flag
     # that keeps its (now nonexistent) thread "busy" for the drain loop.
     try:
@@ -236,6 +208,9 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # noqa: BLE001 - fail-open like every other step
         logger.warning(f"Failed to clear read licenses for session_id={session_id}: {e}")
 
+
+async def _purge_session_disk_and_registers(session_id: str) -> None:
+    """Remove the session folder, plan knowledge, register sessions and trajectory ledger."""
     # (4) Session folder under the sessions directory.
     path = Path(_session_folder(session_id))
     if path.exists() and path.is_dir():
@@ -287,6 +262,9 @@ async def purge_session_data(session_id: str) -> None:
     except Exception as e:  # noqa: BLE001 - a metrics failure must not keep the session
         logger.warning(f"Failed to purge trajectory events for session_id={session_id}: {e}")
 
+
+async def _purge_session_auxiliary_stores(session_id: str) -> None:
+    """Fail-open deletes across evidence, read licenses, side-chat link, fork cache and notes."""
     # (7) Evidence ledger rows — one indexed DELETE per session (best-effort).
     try:
         from config.features import EVIDENCE_LEDGER
@@ -336,6 +314,48 @@ async def purge_session_data(session_id: str) -> None:
             logger.debug(f"Deleted plan notes dir for session_id={session_id}")
     except Exception as e:  # noqa: BLE001 - cleanup must never break the purge
         logger.warning(f"Failed to delete plan notes for session_id={session_id}: {e}")
+
+
+async def purge_session_data(session_id: str) -> None:
+    """Purge one session's own stores (no descendant traversal).
+
+    Shared by the main-session purge and by each child's cascade purge. The
+    caller owns continuity saving and any sub-agent tree work.
+
+    Deletes, in order:
+      1. The session's rows from the context engine SQLite store
+         (``mes_memory.db`` messages table).
+      2. The session's todo rows (``todos.db``), task-flow rows
+         (``taskflow_registry.db``) and their pending-injection records
+         (``pending_injections``) — best-effort: an auxiliary-store failure
+         is logged and never blocks the rest of the purge. Pre-isolation
+         task-flow rows (``session_id = ''``) are never matched.
+      3. The session's records from the sqlite checkpointer
+         (``src/checkpoints/sqlite.db`` — checkpoints + writes).
+      4. The session's folder under the ``sessions`` directory.
+      5. The session's private plan-knowledge directories (session-scoped
+         knowledge is keyed by plan identity, not by session; plans shared
+         with another session through boulder ``session_ids`` are retained).
+      6. The in-memory session state via ``clear_all_register_sessions``.
+      7. The session's variables from the ``state_register_db`` SQLite store,
+         then its read licenses (in-memory and the ``read_licenses`` rows in
+         the shared registry DB).
+
+    Raises:
+        ValueError: If ``session_id`` is not a single safe path segment
+            (the purge reaches ``shutil.rmtree``, so a traversal
+            id must never get past this boundary).
+    """
+    if not is_safe_session_id(session_id):
+        raise ValueError(f"invalid session_id: {session_id!r}")
+
+    await _purge_session_db_stores(session_id)
+
+    await _purge_session_runtime_resources(session_id)
+
+    await _purge_session_disk_and_registers(session_id)
+
+    await _purge_session_auxiliary_stores(session_id)
 
 
 async def purge_subagent_subtree_for_session(

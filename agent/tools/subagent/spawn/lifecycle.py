@@ -1030,6 +1030,317 @@ def _first_turn_self_evident(result_text: str | None, verification: dict | None)
     return bool(check_1)
 
 
+def _resolve_child_strategy(
+    run: SubagentRunRecord,
+    model_profile: dict[str, str] | None,
+    model_tier: str | None,
+    output_schema: dict | None,
+) -> tuple[tuple[str, ...], int, Any, bool]:
+    """Resolve the child's model capability level, strategy and chain forcing."""
+    from .. import model_caps
+
+    identity = _child_model_identity(model_profile, run.functional_role, model_tier, run.role)
+    # A model that already degraded starts at its learned level, so a later
+    # subagent never pays for the same rejected request again. The level is
+    # resolved for EVERY spawn, schema or not: the label's STRUCTURED aspect
+    # only matters to schema-bound children, but its THINKING aspect applies
+    # to all of them — deepseek-flash's reasoning mode rejects a multi-turn
+    # conversation once the first turn's reasoning_content must be passed
+    # back, and a plain (no output_schema) child has no structured request
+    # for the ladder to ride on, so without this it simply dies mid-run.
+    strategy_level = model_caps.get_level(*identity)
+    forced_chain_level = bool(run.chain_id and output_schema is not None and strategy_level < 1)
+    if forced_chain_level:
+        # Chained schema steps use json_object mode (level 1) so history never
+        # carries a previous step's random structured-output tool_call name.
+        strategy_level = 1
+    strategy = model_caps.strategy_for(strategy_level)
+    if strategy_level:
+        logger.info(
+            "Subagent model caps: {} starts at level {} ({})",
+            "/".join(identity),
+            strategy_level,
+            strategy.label,
+        )
+
+    return identity, strategy_level, strategy, forced_chain_level
+
+
+async def _prepare_child_initial_context(
+    run: SubagentRunRecord,
+    user_message: str,
+    seams: ExecutionSeams,
+    tools: list | None,
+    effective_deny: Any,
+    output_schema: dict | None,
+) -> tuple[dict | None, str, Any]:
+    """Run PTC prefill, store acceptance, bind context; return (ptc_result, user_message, agent_config)."""
+    # System-level PTC replay runs before any child agent is built. A hit
+    # completes the step with zero LLM tokens; a miss falls through to React
+    # with the completed prefix in its initial message.
+    ptc_result, ptc_progress = await seams.try_ptc_prefill(
+        run, tools, effective_deny, output_schema
+    )
+    if ptc_progress:
+        user_message = f"{user_message}\n\n{ptc_progress}"
+
+    # Persist the task's acceptance clauses before the first invoke so the
+    # completion judge (and any drift correction) can compare later turns
+    # against the original task, not against a compacted paraphrase.
+    _store_acceptance(run.child_session_key, user_message)
+
+    # Bind the child's session context BEFORE building the agent: the tool
+    # assembly reads StateKey.REQUESTER_SESSION_KEY to inherit the root
+    # session's full-access sandbox choice. Binding after the build (the old
+    # order) left that key unset at stamp time, so every child command was
+    # refused on hosts with no OS sandbox backend.
+    agent_config = seams.bind_child_run_context(run)
+
+    return ptc_result, user_message, agent_config
+
+
+async def _collect_fork_context(run: SubagentRunRecord) -> list:
+    """Copy fork checkpoint messages and private plan notes for a branch child."""
+    inherited_messages: list = []
+    if run.fork_from_session_key:
+        try:
+            from agent.tools.taskflow.tools._fork_snapshot import (
+                get_branch_fork_messages,
+            )
+
+            inherited_messages = await get_branch_fork_messages(run.fork_from_session_key)
+        except Exception:
+            logger.debug("fork checkpoint copy skipped for run {}", run.run_id, exc_info=True)
+        # Each branch child gets an independent copy of the parent's
+        # private plan notes; sibling branches never share later edits.
+        try:
+            import shutil
+
+            from agent.tools.plan_notes.path import plan_notes_dir
+
+            parent_notes = plan_notes_dir(run.fork_from_session_key)
+            child_notes = plan_notes_dir(run.child_session_key)
+            if parent_notes.is_dir() and not child_notes.exists():
+                shutil.copytree(parent_notes, child_notes)
+                logger.debug("Forked notes dir: {} → {}", parent_notes, child_notes)
+        except Exception:  # noqa: BLE001 - fail-open: fork without notes
+            logger.debug("Fork notes copy skipped for run {}", run.run_id, exc_info=True)
+
+    return inherited_messages
+
+
+def _assemble_child_messages(
+    run: SubagentRunRecord, user_message: str, inherited_messages: list
+) -> list:
+    """Build the child's initial message list with role-switch and task anchors."""
+    from langchain_core.messages import HumanMessage
+
+    # The role-switch message is a control signal: internal and
+    # filtered out of compression summaries; run_mode also lets the
+    # serializer collapse cross-mode tool noise.
+    # origin=user makes the task summarize as `[User]` (2000 chars)
+    # instead of `[System notice]` (500 chars) when history is compacted;
+    # subagent_task marks it as the task anchor that compression
+    # re-injects after summarizing away earlier history.
+    messages = [
+        *inherited_messages,
+        HumanMessage(
+            content=f"[Mode: {run.functional_role.value.upper()}]",
+            metadata={
+                "origin": "internal",
+                "internal": True,
+                "provenance": "role_switch",
+                "run_mode": run.functional_role.value,
+            },
+        ),
+        HumanMessage(
+            content=user_message,
+            metadata={
+                "origin": "user",
+                "subagent_task": True,
+            },
+        ),
+    ]
+
+    return messages
+
+
+async def _run_completion_goal_loop(
+    run: SubagentRunRecord,
+    user_message: str,
+    agent_result: Any,
+    result_text: str | None,
+    seams: ExecutionSeams,
+    goal_max_turns: int,
+    identity: tuple[str, ...],
+    strategy_level: int,
+    forced_chain_level: bool,
+    output_schema: dict | None,
+    outcome: RunOutcome,
+    invoke: Any,
+) -> tuple[str | None, RunOutcome, Any]:
+    """Confirm the accepted strategy level and run the completion-judge goal loop."""
+    from .. import model_caps
+
+    judge_result: Any = None
+    # The model accepted this rung: if get_level had decayed it, commit the
+    # lower level now (a spawn at the persisted level is a no-op, so steady
+    # use cannot pin a degradation forever).
+    if output_schema is not None and not forced_chain_level:
+        model_caps.confirm_level(*identity, strategy_level)
+
+    # Extract the last substantive assistant text as the result text.
+    # The last message in the returned state is frequently an AIMessage with
+    # empty content (only tool_calls) or a ToolMessage — both carry tool output,
+    # not the final answer. Walk backwards to the last assistant message that
+    # contains real text, flattening multimodal content-block lists.
+    result_text = _extract_result_text(agent_result, strip_handoff=False)
+
+    # Goal loop: the completion judge reviews every turn; CONTINUE injects its
+    # continuation prompt as the next human turn until DONE or the budget is
+    # spent. Fail-open (judge errors => DONE) so it cannot trap the subagent.
+    # The master switch is read HERE, at the funnel every execution path
+    # passes through (spawn, steer, direct calls): disabled ends the loop
+    # whatever budget the caller resolved.
+    from config.features import COMPLETION_JUDGE as _CJ
+
+    if not _CJ.get("enabled", True):
+        if goal_max_turns > 1:
+            logger.debug(
+                "CompletionJudge disabled: run {} executes without a goal loop", run.run_id
+            )
+        goal_max_turns = 1
+    if goal_max_turns > 1:
+        result_text, budget_outcome, judge_result = await seams.run_goal_loop(
+            run, user_message, result_text, invoke, goal_max_turns
+        )
+        if budget_outcome is not None:
+            outcome = budget_outcome
+
+    return result_text, outcome, judge_result
+
+
+def _extract_and_validate_result(
+    run: SubagentRunRecord,
+    result_text: str | None,
+    output_schema: dict | None,
+    strategy: Any,
+    outcome: RunOutcome,
+) -> tuple[str | None, dict | None, RunOutcome]:
+    """Extract handoff JSON and validate structured output from the child answer."""
+    # Extract the layer's handoff from the raw answer (JSON handoff
+    # sub-object or legacy fenced block), then strip it from stored
+    # result_text so TaskFlow resume validates pure business JSON.
+    handoff = _extract_handoff_json(result_text)
+    if result_text:
+        from ..handoff_schema import (
+            extract_handoff_from_parsed,
+            inject_handoff_and_result_into_schema,
+        )
+        from ..structured_output import parse_structured_output
+
+        merged_schema = inject_handoff_and_result_into_schema(output_schema)
+        stripped_text = _strip_handoff_from_text(result_text)
+        looks_json = isinstance(stripped_text, str) and stripped_text.lstrip().startswith("{")
+        parsed: Any = None
+        schema_error: str | None = None
+        if output_schema is not None or looks_json:
+            parsed, schema_error = parse_structured_output(result_text, merged_schema)
+            if schema_error is not None and output_schema is not None:
+                # Backward compatibility: accept a legacy business-only JSON
+                # that predates the injected handoff.
+                legacy_parsed, legacy_error = parse_structured_output(result_text, output_schema)
+                if legacy_error is None and isinstance(legacy_parsed, dict):
+                    parsed = legacy_parsed
+                    schema_error = None
+        if isinstance(parsed, dict):
+            schema_handoff = extract_handoff_from_parsed(parsed)
+            if schema_handoff:
+                handoff = _normalise_handoff(schema_handoff)
+            if isinstance(output_schema, dict):
+                # Keep the stored result valid against the ORIGINAL step
+                # schema (often additionalProperties:false): drop the
+                # injected result wrapper fields the step did not declare.
+                own_props = output_schema.get("properties")
+                own_props = own_props if isinstance(own_props, dict) else {}
+                for injected_field in ("status", "summary", "details", "errors", "next_steps"):
+                    if injected_field not in own_props:
+                        parsed.pop(injected_field, None)
+            result_text = json.dumps(parsed, ensure_ascii=False, default=str)
+        elif schema_error is not None:
+            if output_schema is not None:
+                if strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
+                    outcome = RunOutcome(
+                        status=RunOutcomeStatus.ERROR,
+                        error=(
+                            f"Structured output validation failed: {schema_error}; "
+                            f"got {result_text[:160]!r}"
+                        ),
+                    )
+                else:
+                    logger.warning(
+                        "Structured output validation failed for run {}: {}",
+                        run.run_id,
+                        schema_error,
+                    )
+            else:
+                logger.warning(
+                    "Structured output validation failed for run {}: {}",
+                    run.run_id,
+                    schema_error,
+                )
+
+    return result_text, handoff, outcome
+
+
+async def _classify_child_failure(
+    run: SubagentRunRecord,
+    e: BaseException,
+    timeout_seconds: float,
+    child_agent: Any,
+) -> tuple[RunOutcome, dict | None]:
+    """Map timeout / cancellation / error to (outcome, handoff), settling provider client."""
+    outcome: RunOutcome
+    handoff: dict | None = None
+    if isinstance(e, TimeoutError):
+        # shield keeps the client reset from being cancelled mid-teardown when
+        # a timeout and an external cancel race; both paths share the fail-open
+        # helper so a reset failure never changes the run outcome.
+        await asyncio.shield(reset_child_provider_client(child_agent))
+        outcome = RunOutcome(
+            status=RunOutcomeStatus.TIMEOUT, error=f"Subagent timed out after {timeout_seconds}s"
+        )
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="timeout",
+                interrupted=True,
+            )
+    elif isinstance(e, asyncio.CancelledError):
+        await asyncio.shield(reset_child_provider_client(child_agent))
+        outcome = RunOutcome(status=RunOutcomeStatus.KILLED, error="Subagent was killed")
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason="killed",
+                interrupted=True,
+            )
+    else:
+        logger.opt(exception=e).warning(
+            "Subagent run {} crashed with {}: {}", run.run_id, type(e).__name__, e
+        )
+        outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error=str(e))
+        if handoff is None:
+            handoff = build_fallback_handoff(
+                task=run.task,
+                writable_dirs=run.writable_dirs,
+                reason=f"error: {str(e)[:160]}",
+            )
+    return outcome, handoff
+
+
 async def _execute_subagent_scoped(
     run: SubagentRunRecord,
     system_prompt: str,
@@ -1070,8 +1381,6 @@ async def _execute_subagent_scoped(
         output_schema: Optional JSON Schema for structured output validation.
         goal_max_turns: Goal-loop turn budget including the first turn.
     """
-    from langchain_core.messages import HumanMessage
-
     seams = seams or default_seams()
     effective_deny = _effective_child_deny(run)
     _store_step_output_schema(run.child_session_key, output_schema)
@@ -1089,60 +1398,22 @@ async def _execute_subagent_scoped(
 
     from .. import model_caps
 
-    identity = _child_model_identity(model_profile, run.functional_role, model_tier, run.role)
-    # A model that already degraded starts at its learned level, so a later
-    # subagent never pays for the same rejected request again. The level is
-    # resolved for EVERY spawn, schema or not: the label's STRUCTURED aspect
-    # only matters to schema-bound children, but its THINKING aspect applies
-    # to all of them — deepseek-flash's reasoning mode rejects a multi-turn
-    # conversation once the first turn's reasoning_content must be passed
-    # back, and a plain (no output_schema) child has no structured request
-    # for the ladder to ride on, so without this it simply dies mid-run.
-    strategy_level = model_caps.get_level(*identity)
-    forced_chain_level = bool(run.chain_id and output_schema is not None and strategy_level < 1)
-    if forced_chain_level:
-        # Chained schema steps use json_object mode (level 1) so history never
-        # carries a previous step's random structured-output tool_call name.
-        strategy_level = 1
-    strategy = model_caps.strategy_for(strategy_level)
-    if strategy_level:
-        logger.info(
-            "Subagent model caps: {} starts at level {} ({})",
-            "/".join(identity),
-            strategy_level,
-            strategy.label,
-        )
-
+    identity, strategy_level, strategy, forced_chain_level = _resolve_child_strategy(
+        run, model_profile, model_tier, output_schema
+    )
     # ONE wall-clock budget for the whole run, retries included: degrading a
     # strategy must not multiply the advertised run timeout.
     budget = _RunWallClock(timeout_seconds)
 
     try:
-        # System-level PTC replay runs before any child agent is built. A hit
-        # completes the step with zero LLM tokens; a miss falls through to React
-        # with the completed prefix in its initial message.
-        ptc_result, ptc_progress = await seams.try_ptc_prefill(
-            run, tools, effective_deny, output_schema
+        ptc_result, user_message, agent_config = await _prepare_child_initial_context(
+            run, user_message, seams, tools, effective_deny, output_schema
         )
         if ptc_result is not None:
             result_text = ptc_result["output"]
             handoff = None
             outcome = RunOutcome(status=RunOutcomeStatus.OK)
             return
-        if ptc_progress:
-            user_message = f"{user_message}\n\n{ptc_progress}"
-
-        # Persist the task's acceptance clauses before the first invoke so the
-        # completion judge (and any drift correction) can compare later turns
-        # against the original task, not against a compacted paraphrase.
-        _store_acceptance(run.child_session_key, user_message)
-
-        # Bind the child's session context BEFORE building the agent: the tool
-        # assembly reads StateKey.REQUESTER_SESSION_KEY to inherit the root
-        # session's full-access sandbox choice. Binding after the build (the old
-        # order) left that key unset at stamp time, so every child command was
-        # refused on hosts with no OS sandbox backend.
-        agent_config = seams.bind_child_run_context(run)
 
         while True:
             # Build the child LangGraph agent with scoped tools
@@ -1173,58 +1444,8 @@ async def _execute_subagent_scoped(
                     logger.debug(
                         "clearing structured_response skipped for run {}", run.run_id, exc_info=True
                     )
-            inherited_messages: list = []
-            if run.fork_from_session_key:
-                try:
-                    from agent.tools.taskflow.tools._fork_snapshot import (
-                        get_branch_fork_messages,
-                    )
-
-                    inherited_messages = await get_branch_fork_messages(run.fork_from_session_key)
-                except Exception:
-                    logger.debug(
-                        "fork checkpoint copy skipped for run {}", run.run_id, exc_info=True
-                    )
-                # Each branch child gets an independent copy of the parent's
-                # private plan notes; sibling branches never share later edits.
-                try:
-                    import shutil
-
-                    from agent.tools.plan_notes.path import plan_notes_dir
-
-                    parent_notes = plan_notes_dir(run.fork_from_session_key)
-                    child_notes = plan_notes_dir(run.child_session_key)
-                    if parent_notes.is_dir() and not child_notes.exists():
-                        shutil.copytree(parent_notes, child_notes)
-                        logger.debug("Forked notes dir: {} → {}", parent_notes, child_notes)
-                except Exception:  # noqa: BLE001 - fail-open: fork without notes
-                    logger.debug("Fork notes copy skipped for run {}", run.run_id, exc_info=True)
-            # The role-switch message is a control signal: internal and
-            # filtered out of compression summaries; run_mode also lets the
-            # serializer collapse cross-mode tool noise.
-            # origin=user makes the task summarize as `[User]` (2000 chars)
-            # instead of `[System notice]` (500 chars) when history is compacted;
-            # subagent_task marks it as the task anchor that compression
-            # re-injects after summarizing away earlier history.
-            messages = [
-                *inherited_messages,
-                HumanMessage(
-                    content=f"[Mode: {run.functional_role.value.upper()}]",
-                    metadata={
-                        "origin": "internal",
-                        "internal": True,
-                        "provenance": "role_switch",
-                        "run_mode": run.functional_role.value,
-                    },
-                ),
-                HumanMessage(
-                    content=user_message,
-                    metadata={
-                        "origin": "user",
-                        "subagent_task": True,
-                    },
-                ),
-            ]
+            inherited_messages = await _collect_fork_context(run)
+            messages = _assemble_child_messages(run, user_message, inherited_messages)
 
             # Invoke the child agent under the wall-clock timeout (0 disables it).
             # ``_invoke`` is reused by goal-loop continuation turns: the same
@@ -1266,142 +1487,27 @@ async def _execute_subagent_scoped(
                 raise
             break
 
-        # The model accepted this rung: if get_level had decayed it, commit the
-        # lower level now (a spawn at the persisted level is a no-op, so steady
-        # use cannot pin a degradation forever).
-        if output_schema is not None and not forced_chain_level:
-            model_caps.confirm_level(*identity, strategy_level)
-
-        # Extract the last substantive assistant text as the result text.
-        # The last message in the returned state is frequently an AIMessage with
-        # empty content (only tool_calls) or a ToolMessage — both carry tool output,
-        # not the final answer. Walk backwards to the last assistant message that
-        # contains real text, flattening multimodal content-block lists.
-        result_text = _extract_result_text(agent_result, strip_handoff=False)
-
-        # Goal loop: the completion judge reviews every turn; CONTINUE injects its
-        # continuation prompt as the next human turn until DONE or the budget is
-        # spent. Fail-open (judge errors => DONE) so it cannot trap the subagent.
-        # The master switch is read HERE, at the funnel every execution path
-        # passes through (spawn, steer, direct calls): disabled ends the loop
-        # whatever budget the caller resolved.
-        from config.features import COMPLETION_JUDGE as _CJ
-
-        if not _CJ.get("enabled", True):
-            if goal_max_turns > 1:
-                logger.debug(
-                    "CompletionJudge disabled: run {} executes without a goal loop", run.run_id
-                )
-            goal_max_turns = 1
-        if goal_max_turns > 1:
-            result_text, budget_outcome, judge_result = await seams.run_goal_loop(
-                run, user_message, result_text, _invoke, goal_max_turns
-            )
-            if budget_outcome is not None:
-                outcome = budget_outcome
-
-        # Extract the layer's handoff from the raw answer (JSON handoff
-        # sub-object or legacy fenced block), then strip it from stored
-        # result_text so TaskFlow resume validates pure business JSON.
-        handoff = _extract_handoff_json(result_text)
-        if result_text:
-            from ..handoff_schema import (
-                extract_handoff_from_parsed,
-                inject_handoff_and_result_into_schema,
-            )
-            from ..structured_output import parse_structured_output
-
-            merged_schema = inject_handoff_and_result_into_schema(output_schema)
-            stripped_text = _strip_handoff_from_text(result_text)
-            looks_json = isinstance(stripped_text, str) and stripped_text.lstrip().startswith("{")
-            parsed: Any = None
-            schema_error: str | None = None
-            if output_schema is not None or looks_json:
-                parsed, schema_error = parse_structured_output(result_text, merged_schema)
-                if schema_error is not None and output_schema is not None:
-                    # Backward compatibility: accept a legacy business-only JSON
-                    # that predates the injected handoff.
-                    legacy_parsed, legacy_error = parse_structured_output(
-                        result_text, output_schema
-                    )
-                    if legacy_error is None and isinstance(legacy_parsed, dict):
-                        parsed = legacy_parsed
-                        schema_error = None
-            if isinstance(parsed, dict):
-                schema_handoff = extract_handoff_from_parsed(parsed)
-                if schema_handoff:
-                    handoff = _normalise_handoff(schema_handoff)
-                if isinstance(output_schema, dict):
-                    # Keep the stored result valid against the ORIGINAL step
-                    # schema (often additionalProperties:false): drop the
-                    # injected result wrapper fields the step did not declare.
-                    own_props = output_schema.get("properties")
-                    own_props = own_props if isinstance(own_props, dict) else {}
-                    for injected_field in ("status", "summary", "details", "errors", "next_steps"):
-                        if injected_field not in own_props:
-                            parsed.pop(injected_field, None)
-                result_text = json.dumps(parsed, ensure_ascii=False, default=str)
-            elif schema_error is not None:
-                if output_schema is not None:
-                    if strategy.local_validation_fatal and outcome.status is RunOutcomeStatus.OK:
-                        outcome = RunOutcome(
-                            status=RunOutcomeStatus.ERROR,
-                            error=(
-                                f"Structured output validation failed: {schema_error}; "
-                                f"got {result_text[:160]!r}"
-                            ),
-                        )
-                    else:
-                        logger.warning(
-                            "Structured output validation failed for run {}: {}",
-                            run.run_id,
-                            schema_error,
-                        )
-                else:
-                    logger.warning(
-                        "Structured output validation failed for run {}: {}",
-                        run.run_id,
-                        schema_error,
-                    )
-
-    # --- Exception handling: map failures to RunOutcome statuses ---
-    except TimeoutError:
-        # shield keeps the client reset from being cancelled mid-teardown when
-        # a timeout and an external cancel race; both paths share the fail-open
-        # helper so a reset failure never changes the run outcome.
-        await asyncio.shield(reset_child_provider_client(child_agent))
-        outcome = RunOutcome(
-            status=RunOutcomeStatus.TIMEOUT, error=f"Subagent timed out after {timeout_seconds}s"
+        result_text, outcome, judge_result = await _run_completion_goal_loop(
+            run,
+            user_message,
+            agent_result,
+            result_text,
+            seams,
+            goal_max_turns,
+            identity,
+            strategy_level,
+            forced_chain_level,
+            output_schema,
+            outcome,
+            _invoke,
         )
-        if handoff is None:
-            handoff = build_fallback_handoff(
-                task=run.task,
-                writable_dirs=run.writable_dirs,
-                reason="timeout",
-                interrupted=True,
-            )
-    except asyncio.CancelledError:
-        await asyncio.shield(reset_child_provider_client(child_agent))
-        outcome = RunOutcome(status=RunOutcomeStatus.KILLED, error="Subagent was killed")
-        if handoff is None:
-            handoff = build_fallback_handoff(
-                task=run.task,
-                writable_dirs=run.writable_dirs,
-                reason="killed",
-                interrupted=True,
-            )
-    except Exception as e:
-        logger.opt(exception=e).warning(
-            "Subagent run {} crashed with {}: {}", run.run_id, type(e).__name__, e
+        result_text, handoff, outcome = _extract_and_validate_result(
+            run, result_text, output_schema, strategy, outcome
         )
-        outcome = RunOutcome(status=RunOutcomeStatus.ERROR, error=str(e))
-        if handoff is None:
-            handoff = build_fallback_handoff(
-                task=run.task,
-                writable_dirs=run.writable_dirs,
-                reason=f"error: {str(e)[:160]}",
-            )
-
+    except BaseException as e:
+        if not isinstance(e, asyncio.CancelledError | Exception):
+            raise
+        outcome, handoff = await _classify_child_failure(run, e, timeout_seconds, child_agent)
     # --- Lifecycle cleanup (always runs, even on cancellation) ---
     finally:
         # A run that ended non-OK without emitting a parseable JSON handoff gets

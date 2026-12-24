@@ -206,8 +206,11 @@ async def _start_loop_watchdog() -> None:
         logger.exception("loop-liveness watchdog failed to start; continuing without it")
 
 
-def main() -> None:
-    """Boot and serve (the packaged desktop entry calls this too)."""
+def _record_boot_and_gate() -> bool:
+    """Provider registry, crash-loop gate, MAX_TOKEN gate, budget warn.
+
+    Returns ``True`` when the crash-loop breaker tripped (HTTP-only mode).
+    """
     # Provider registry injection: config.schema must not import models, so the
     # registry (self-registering on import) is pulled in explicitly here as a
     # boot guarantee. Idempotent — import of models.providers already registers.
@@ -294,7 +297,11 @@ def main() -> None:
             raise SystemExit(1) from e
 
     _warn_on_low_iteration_budgets()
+    return tripped
 
+
+def _init_agent_core_and_hooks() -> None:
+    """Wire skills hooks, run legacy DB migration, init agent core."""
     # Explicit agent-core initialization: skills snapshot + memory store +
     # main tools. Moved out of agent.core import time so tests/tooling can
     # import agent.core without disk I/O. Must run
@@ -335,6 +342,9 @@ def main() -> None:
 
     init_agent_core()
 
+
+def _init_background_services(tripped: bool) -> None:
+    """Start curator/cron background threads unless crash-loop tripped."""
     if not tripped:
         # run curator to maintain auto-skills — starts the curator background
         # thread (moved out of context_engine.curator import time)
@@ -347,6 +357,13 @@ def main() -> None:
         from skills.builtin.core.cron.scripts import init as init_cron
 
         init_cron()
+
+
+def _init_trigger_and_runtime_hooks():
+    """Register routes and wire runtime hooks; return the Robyn ``app``."""
+    import atexit
+
+    from runtime import hooks
 
     # Register all HTTP/WS/channel/subagent routes and handlers explicitly
     # (moved out of server.trigger import time)
@@ -373,8 +390,6 @@ def main() -> None:
     # AFTER init_trigger() so the trigger modules finished importing (the WS
     # task table exists and turn_runner's own provider push already ran).
     # Idempotent: registration is last-writer-wins.
-    from runtime import hooks
-
     from server.service.lifecycle import auto_turn as auto_turn_service
     from server.trigger.ws import messages as ws_messages
 
@@ -397,7 +412,11 @@ def main() -> None:
 
     hooks.register(hooks.BROWSER_MANAGER, get_browser_manager)
     atexit.register(shutdown_browser_blocking)
+    return app
 
+
+def _run_boot_recovery_sweeps() -> None:
+    """Run fail-open boot housekeeping, recovery and lane lifecycle gate."""
     # Checkpoint housekeeping: the ONE global keep-latest prune runs here, at
     # boot — it used to run inside built_agent(), i.e. every turn, which made
     # the shared checkpoint DB take a competing writer per turn (SQLITE_BUSY
@@ -467,6 +486,9 @@ def main() -> None:
 
     install_lane_lifecycle()
 
+
+def _prime_auth_and_session_state() -> None:
+    """Seed auth storage / janitor and prime in-memory session caches."""
     # Login protection: create/seed its storage before serving, then start the
     # janitor that prunes expired token revocations. `SHERRY_AUTH_ENABLED` only
     # seeds a FRESH row — the runtime switch belongs to the account menu.
@@ -502,6 +524,9 @@ def main() -> None:
     prime_team_ids_into_mem()
     prime_tenant_ids_into_mem()
 
+
+def _configure_static_and_start(app) -> None:
+    """Pin single worker, mount static dirs, register startup/shutdown, serve."""
     # Pin robyn to a single worker process. `--fast` sets processes=(cpu*2)+1,
     # spawning a process pool; every in-memory registry (relation_register,
     # state registers, input queues, subagent registry) lives per-process, so
@@ -559,6 +584,17 @@ def main() -> None:
 
     assert_port_available(API_HOST, API_PORT)
     app.start(host=API_HOST, port=API_PORT, _check_port=False)
+
+
+def main() -> None:
+    """Boot and serve (the packaged desktop entry calls this too)."""
+    tripped = _record_boot_and_gate()
+    _init_agent_core_and_hooks()
+    _init_background_services(tripped)
+    app = _init_trigger_and_runtime_hooks()
+    _run_boot_recovery_sweeps()
+    _prime_auth_and_session_state()
+    _configure_static_and_start(app)
 
 
 if __name__ == "__main__":
