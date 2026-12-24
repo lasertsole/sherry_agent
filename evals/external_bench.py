@@ -814,6 +814,34 @@ def _container_python_binary(bridge: Any) -> str | None:
     return None
 
 
+def _record_bridge_evidence(command: str, result: str, session_id: str, run_manager: Any) -> None:
+    """Mirror the host tools' verification-evidence accounting for the container bridge.
+
+    The bridge replaces ``terminal``/``python_repl`` and bypasses their normal
+    evidence hooks; without this, completion/finish gates see only stale rows
+    and force a redundant parent verification round.
+    """
+    try:
+        sid = str(session_id or "").strip()
+        if not sid:
+            from agent.tools.pub_base.path_utils import _extract_session_id
+
+            sid = str(_extract_session_id(run_manager) or "").strip()
+        if not sid:
+            return
+        from agent.tools.pub_base.evidence_recorder import record_verification_evidence
+
+        record_verification_evidence(command, result, sid)
+        try:
+            from agent.tools.terminal import _record_shell_writes
+
+            _record_shell_writes(sid)
+        except Exception:
+            return
+    except Exception:
+        return
+
+
 def install_terminal_bridge(bridge: DockerBridge) -> None:
     """Replace the main agent's ``terminal`` tool with the container bridge."""
     from langchain_core.tools import BaseTool
@@ -855,8 +883,11 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
             timeout: int | None = None,
             **kwargs: Any,
         ) -> str:
-            del run_manager, sandbox, session_id, kwargs
-            return self.bridge.exec(self._command(commands), timeout=self._timeout(timeout))
+            del sandbox, kwargs
+            command = self._command(commands)
+            result = self.bridge.exec(command, timeout=self._timeout(timeout))
+            _record_bridge_evidence(command, result, session_id, run_manager)
+            return result
 
         async def _arun(
             self,
@@ -867,8 +898,11 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
             timeout: int | None = None,
             **kwargs: Any,
         ) -> str:
-            del run_manager, sandbox, session_id, kwargs
-            return await self.bridge.aexec(self._command(commands), timeout=self._timeout(timeout))
+            del sandbox, kwargs
+            command = self._command(commands)
+            result = await self.bridge.aexec(command, timeout=self._timeout(timeout))
+            _record_bridge_evidence(command, result, session_id, run_manager)
+            return result
 
     class DockerPythonReplTool(BaseTool):
         """``python_repl`` whose code runs in the task container.
@@ -902,8 +936,10 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
             session_id: str = "",
             **kwargs: Any,
         ) -> str:
-            del run_manager, sandbox, session_id, kwargs
-            return self.bridge.exec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+            del sandbox, kwargs
+            result = self.bridge.exec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+            _record_bridge_evidence(query, result, session_id, run_manager)
+            return result
 
         async def _arun(
             self,
@@ -913,8 +949,10 @@ def install_terminal_bridge(bridge: DockerBridge) -> None:
             session_id: str = "",
             **kwargs: Any,
         ) -> str:
-            del run_manager, sandbox, session_id, kwargs
-            return await self.bridge.aexec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+            del sandbox, kwargs
+            result = await self.bridge.aexec(self._command(query), timeout=PYTHON_REPL_TIMEOUT)
+            _record_bridge_evidence(query, result, session_id, run_manager)
+            return result
 
     global _BRIDGE_HOLDER
     _BRIDGE_HOLDER["bridge"] = bridge

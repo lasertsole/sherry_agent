@@ -185,6 +185,50 @@ def test_bridge_adds_a_container_python_repl(monkeypatch: pytest.MonkeyPatch):
         core._tools = original
 
 
+def test_bridge_records_verification_evidence(monkeypatch: pytest.MonkeyPatch):
+    """The bridge must mirror product evidence accounting for terminal/repl calls."""
+    import agent.core as core
+    from agent.tools.terminal import SafeShellTool
+
+    calls: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        external_bench,
+        "_record_bridge_evidence",
+        lambda command, result, session_id, run_manager: calls.append(
+            (command, result, session_id)
+        ),
+    )
+    original = core._tools
+    core._tools = [SafeShellTool()]
+    try:
+        external_bench.install_terminal_bridge(cast("Any", _PythonCapableBridge()))
+        tools = {tool.name: tool for tool in core.get_agent_tools()}
+        tools["terminal"]._run(["pytest -q"], run_manager=None, session_id="sess-eval")
+        tools["python_repl"]._run("print(1)", run_manager=None, session_id="sess-eval")
+    finally:
+        core._tools = original
+
+    assert calls[0][0] == "pytest -q"
+    assert calls[0][1].startswith("exec:")
+    assert calls[0][2] == "sess-eval"
+    assert calls[1][0] == "print(1)"
+    assert calls[1][1].startswith("exec:python3 -c")
+    assert calls[1][2] == "sess-eval"
+
+
+def test_record_bridge_evidence_forwards_to_recorder(monkeypatch: pytest.MonkeyPatch):
+    captured: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        "agent.tools.pub_base.evidence_recorder.record_verification_evidence",
+        lambda command, result, session_id: captured.append((command, result, session_id)),
+    )
+    monkeypatch.setattr("agent.tools.terminal._record_shell_writes", lambda _session_id: None)
+
+    external_bench._record_bridge_evidence("pytest -q", "1 passed", "sess-eval", None)
+
+    assert captured == [("pytest -q", "1 passed", "sess-eval")]
+
+
 def test_bridge_removes_python_repl_when_the_container_has_none(monkeypatch: pytest.MonkeyPatch):
     """No interpreter in the image: the host tool must not survive the swap."""
     import agent.core as core

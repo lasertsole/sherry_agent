@@ -179,3 +179,124 @@ def test_resume_drains_persisted_injection(tmp_path, monkeypatch):
         )
         is None
     )
+
+
+def test_completed_flow_evidence_suppresses_gate_and_hints_finish(isolated_queue, monkeypatch):
+    """A completed TaskFlow with passing child evidence must not force a parent re-check."""
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.taskflow import evidence_collector
+
+    monkeypatch.setattr(drain_mod, "_completion_gate_violated", lambda _key: True)
+
+    async def _fake_get_flow(flow_id: str, session_id: str):
+        assert flow_id == "flow-done"
+        return {"status": "running", "state": {"steps": [{"step_id": "step-1", "status": "done"}]}}
+
+    monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
+    monkeypatch.setattr(
+        evidence_collector,
+        "collect_evidence_summary",
+        lambda **kwargs: (
+            "  [pass] test: `pytest -q`" if kwargs.get("flow_id") == "flow-done" else None
+        ),
+    )
+    asyncio.run(
+        sq.enqueue_steering(
+            SID_DRAIN,
+            _completion_human("flow done", run_id="run-flow-done"),
+            flow_id="flow-done",
+        )
+    )
+
+    mw = SubagentCompletionDrainMiddleware()
+    result = asyncio.run(
+        mw.abefore_model(
+            cast(AgentState[Any], {"session_id": SID_DRAIN}), cast(Runtime[None], None)
+        )
+    )
+
+    assert result is not None
+    texts = [m.text for m in result["messages"]]
+    assert any("flow done" in text for text in texts)
+    assert not any(_VERIFICATION_GATE_MESSAGE in text for text in texts)
+    assert any("taskflow(action='finish')" in text for text in texts)
+
+
+def test_completed_flow_without_passing_evidence_keeps_gate(isolated_queue, monkeypatch):
+    """Missing/stale flow evidence must keep the parent verification gate."""
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.taskflow import evidence_collector
+
+    monkeypatch.setattr(drain_mod, "_completion_gate_violated", lambda _key: True)
+
+    async def _fake_get_flow(flow_id: str, session_id: str):
+        return {"status": "running", "state": {"steps": [{"step_id": "step-1", "status": "done"}]}}
+
+    monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
+    monkeypatch.setattr(
+        evidence_collector,
+        "collect_evidence_summary",
+        lambda **kwargs: "  [FAIL] test: `pytest -q` [stale]",
+    )
+    asyncio.run(
+        sq.enqueue_steering(
+            SID_DRAIN,
+            _completion_human("flow failed evidence", run_id="run-flow-stale"),
+            flow_id="flow-stale",
+        )
+    )
+
+    mw = SubagentCompletionDrainMiddleware()
+    result = asyncio.run(
+        mw.abefore_model(
+            cast(AgentState[Any], {"session_id": SID_DRAIN}), cast(Runtime[None], None)
+        )
+    )
+
+    assert result is not None
+    texts = [m.text for m in result["messages"]]
+    assert any(_VERIFICATION_GATE_MESSAGE in text for text in texts)
+
+
+def test_incomplete_flow_keeps_gate_even_with_evidence(isolated_queue, monkeypatch):
+    """A partially-done flow must not suppress the parent gate."""
+    from agent.tools.taskflow.registry import store_sqlite as taskflow_store
+    from agent.tools.taskflow import evidence_collector
+
+    monkeypatch.setattr(drain_mod, "_completion_gate_violated", lambda _key: True)
+
+    async def _fake_get_flow(flow_id: str, session_id: str):
+        return {
+            "status": "running",
+            "state": {
+                "steps": [
+                    {"step_id": "step-1", "status": "done"},
+                    {"step_id": "step-2", "status": "dispatched"},
+                ]
+            },
+        }
+
+    monkeypatch.setattr(taskflow_store, "get_flow", _fake_get_flow)
+    monkeypatch.setattr(
+        evidence_collector,
+        "collect_evidence_summary",
+        lambda **kwargs: "  [pass] test: `pytest -q`",
+    )
+    asyncio.run(
+        sq.enqueue_steering(
+            SID_DRAIN,
+            _completion_human("partial flow", run_id="run-flow-partial"),
+            flow_id="flow-partial",
+        )
+    )
+
+    mw = SubagentCompletionDrainMiddleware()
+    result = asyncio.run(
+        mw.abefore_model(
+            cast(AgentState[Any], {"session_id": SID_DRAIN}), cast(Runtime[None], None)
+        )
+    )
+
+    assert result is not None
+    texts = [m.text for m in result["messages"]]
+    assert any(_VERIFICATION_GATE_MESSAGE in text for text in texts)

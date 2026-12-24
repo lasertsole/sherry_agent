@@ -383,7 +383,7 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - **完成合并**（`SUBAGENT_INFRA["completion_coalesce_enabled"]`，默认开启）：同一 TaskFlow 中仍有其他步骤处于 `DISPATCHED` 时，`delivery.py` 跳过 EventBus/auto-turn，只把完成结果放进该队列；最后一个完成时才唤醒父回合，其 `before_model` drain 会在一次模型调用中注入所有排队载体。
 - **手动审查检查点**：当被排出的完成记录所属 TaskFlow 现在存在 `auto: false` 的 READY step 时，中间件会在载体/门控之后追加 `Manual dispatch checkpoint` 提示（fail-open，查询失败时不追加），让父代理知道应审查前序结果并显式派发这些 step。
 - Fail-open：`session_id` 缺失/为空、队列为空或任何异常都会被吞掉（记日志 + 无操作）——drain 绝不会破坏父回合，队列保留以供重试。
-- **程序化门控（恒启用）**：每个被排出的批次都会对照会话的验证证据检查（`agent/tools/taskflow/evidence_collector.py`）；会话没有通过证据时，会在载体之后追加一条强制校验消息——载体本身原样注入。查询失败开放：证据收集器不可用时绝不阻塞该回合。
+- **程序化门控（flow-aware）**：每个被排出的批次都会对照验证证据检查（`agent/tools/taskflow/evidence_collector.py`）；当所有被排出的完成记录都属于一个全部 step 已完成的 TaskFlow 时，按 `flow_id` 记录在子会话中的 flow 级通过证据即可满足门控，否则仍回退到父会话证据检查。若流程所有 step 已完成但尚未关闭，还会追加一条 `[TaskFlow] ... call taskflow(action='finish')` 提示。证据缺失、失败或失效时，仍在载体之后追加强制校验消息——载体本身原样注入。查询失败开放：证据收集器不可用时绝不阻塞该回合。
 - 注入的载体在它被注入的那次模型调用的 `after_model` 边界，以 `origin='subagent_completion'` 写入 MesMemory（`MessagePersistenceMiddleware`）；在该边界之前它只存在于检查点中，messages 表内不可见。
 
 ### TaskIntentMiddleware
