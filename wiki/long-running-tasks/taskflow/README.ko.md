@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다. 계획된 step은 `auto: false`(기본 `true`)를 가질 수 있습니다: plan/resume/replan/update_steps는 자동 dispatch하지 않으며, 메인 에이전트가 상류 결과를 검토하고 `taskflow(action="dispatch", step_ids=[...])`를 명시적으로 호출할 때까지 `READY` 상태로 남고 `wait_all`과 완료 drain 힌트가 `Manual dispatch checkpoint`로 표시합니다.
+TaskFlow 플래너에게 의존성 순서의 단계 목록을 요청하고, 안정 id `plan-<sha256(session_id + goal)[:10]>`로 플로우를 생성해 todo 루트를 바인딩한 뒤 **모든 초기 ready 단계를 자동 dispatch**합니다(의존성 없는 형제). 수동 `taskflow(action="dispatch")`와 같은 배치 경로를 사용합니다. `depends_on`이 충족되지 않은 단계는 `blocked`로 남습니다. 개별 spawn 실패는 fail-open이며 해당 단계는 `ready`로 남습니다. 반환되는 plan은 dispatch 이후 상태와 자동 dispatch된 id를 보여줍니다. 계획된 step은 `auto: false`(기본 `true`)를 가질 수 있습니다: plan/resume/replan/update_steps는 자동 dispatch하지 않으며, 메인 에이전트가 상류 결과를 검토하고 `taskflow(action="dispatch", step_ids=[...])`를 명시적으로 호출할 때까지 `READY` 상태로 남고 `wait_all`과 완료 drain 힌트가 `Manual dispatch checkpoint`로 표시합니다. 플로우 생성 전에 플래너 prompt는 전체 원본 작업의 하드 제약(래퍼 꼬리 포함)을 받고, 파싱 후 전이적 `depends_on`을 약분한 뒤 그 제약, 독립 분기 간 겹치는 쓰기 경로, 단일 파일 과분할을 검증합니다 — 위반 시 한 번 수정 재시도 후에도 위반이면 플로우를 만들지 않고 실패합니다. dispatch되는 자식 작업에는 `## Hard constraints (authoritative)` 블록이 주입됩니다.
 
 
 

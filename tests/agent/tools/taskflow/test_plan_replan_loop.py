@@ -693,3 +693,187 @@ async def test_replan_preserves_auto_false_manual_checkpoint(
     step = next(s for s in flow["state"]["steps"] if s["step_id"] == "step-2")
     assert step_status(step) == StepStatus.READY
     assert step["auto"] is False
+
+
+class _SequenceLLM:
+    """Scripted async planner returning one content string per invocation."""
+
+    def __init__(self, answers: list[str]) -> None:
+        self.answers = list(answers)
+        self.prompts: list[list] = []
+
+    async def ainvoke(self, messages, config=None, **kwargs):
+        self.prompts.append(messages)
+        return SimpleNamespace(content=self.answers.pop(0))
+
+
+def _install_sequence(monkeypatch, answers: list[str]) -> _SequenceLLM:
+    llm = _SequenceLLM(answers)
+    monkeypatch.setattr("models.build_taskflow_llm", lambda **_kw: llm)
+    return llm
+
+
+@pytest.mark.asyncio
+async def test_plan_prompt_carries_hard_constraints(monkeypatch, isolated_db):
+    source = (
+        "Implement parser support.\n\n---\n"
+        "- Do not modify test files and do not run `git commit`.\n"
+    )
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._source_task.read_current_user_task",
+        lambda _session_id: source,
+    )
+    llm = _install_sequence(
+        monkeypatch,
+        [json.dumps([{"step_id": "step-1", "task": "Implement parser", "depends_on": []}])],
+    )
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-hard-prompt", session_id=_SESSION
+    )
+
+    assert "TaskFlow planned" in out, out
+    user_prompt = str(llm.prompts[0][1]["content"])
+    assert "Original user request" in user_prompt
+    assert "Implement parser support." in user_prompt
+    assert "Hard constraints (authoritative" in user_prompt
+    assert "Do not modify test files" in user_prompt
+    flow = await store_sqlite.get_flow("flow-hard-prompt", _SESSION)
+    assert flow is not None and flow["state"]["source_task"] == source
+
+
+@pytest.mark.asyncio
+async def test_plan_validation_retries_once_and_accepts_corrected_plan(
+    monkeypatch, isolated_db, _isolated_child_dispatch
+):
+    source = "Implement parser support.\n---\n- Do not run `git commit`.\n"
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._source_task.read_current_user_task",
+        lambda _session_id: source,
+    )
+    llm = _install_sequence(
+        monkeypatch,
+        [
+            json.dumps([{"step_id": "step-1", "task": "Run git commit", "depends_on": []}]),
+            json.dumps([{"step_id": "step-1", "task": "Implement parser", "depends_on": []}]),
+        ],
+    )
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-retry-good", session_id=_SESSION
+    )
+
+    assert "TaskFlow planned" in out, out
+    assert len(llm.prompts) == 2
+    assert (
+        "retry" in str(llm.prompts[1][1]["content"]).lower()
+        or "rejected" in str(llm.prompts[1][1]["content"]).lower()
+    )
+    flow = await store_sqlite.get_flow("flow-retry-good", _SESSION)
+    assert flow is not None
+    assert flow["state"]["steps"][0]["task"] == "Implement parser"
+    assert len(_isolated_child_dispatch) == 1
+
+
+@pytest.mark.asyncio
+async def test_plan_validation_fails_closed_after_retry(
+    monkeypatch, isolated_db, _isolated_child_dispatch
+):
+    source = "Implement parser support.\n---\n- Do not run `git commit`.\n"
+    monkeypatch.setattr(
+        "agent.tools.taskflow.tools._source_task.read_current_user_task",
+        lambda _session_id: source,
+    )
+    llm = _install_sequence(
+        monkeypatch,
+        [
+            json.dumps([{"step_id": "step-1", "task": "Run git commit", "depends_on": []}]),
+            json.dumps([{"step_id": "step-1", "task": "Run git commit again", "depends_on": []}]),
+        ],
+    )
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-retry-bad", session_id=_SESSION
+    )
+
+    assert out.startswith("Error: planner output violates task constraints"), out
+    assert len(llm.prompts) == 2
+    assert await store_sqlite.get_flow("flow-retry-bad", _SESSION) is None
+    assert _isolated_child_dispatch == []
+
+
+@pytest.mark.asyncio
+async def test_plan_reduces_transitive_dependencies_before_chain_assignment(
+    monkeypatch, isolated_db, _isolated_child_dispatch
+):
+    _install_sequence(
+        monkeypatch,
+        [
+            json.dumps(
+                [
+                    {"step_id": "step-1", "task": "Implement part one", "depends_on": []},
+                    {
+                        "step_id": "step-2",
+                        "task": "Implement part two",
+                        "depends_on": ["step-1"],
+                    },
+                    {
+                        "step_id": "step-3",
+                        "task": "Implement part three",
+                        "depends_on": ["step-1", "step-2"],
+                    },
+                ]
+            )
+        ],
+    )
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-reduce", session_id=_SESSION
+    )
+
+    assert "TaskFlow planned" in out, out
+    flow = await store_sqlite.get_flow("flow-reduce", _SESSION)
+    assert flow is not None
+    steps = flow["state"]["steps"]
+    assert steps[2]["depends_on"] == ["step-2"]
+    assert steps[0]["chain_id"] == steps[1]["chain_id"] == steps[2]["chain_id"]
+    assert [step["chain_position"] for step in steps] == ["head", "intermediate", "tail"]
+    assert len(_isolated_child_dispatch) == 1
+
+
+@pytest.mark.asyncio
+async def test_replan_carries_hard_constraints_and_retries_validation(
+    monkeypatch, isolated_db, _isolated_child_dispatch
+):
+    source = "Implement parser support.\n---\n- Do not run `git commit`.\n"
+    await store_sqlite.create_flow(
+        "flow-replan-guard",
+        {
+            "description": "implement parser",
+            "steps": [new_step("step-1", "Implement parser", status=StepStatus.READY)],
+            "results": [],
+            "source_task": source,
+        },
+        session_id=_SESSION,
+    )
+    llm = _install_sequence(
+        monkeypatch,
+        [
+            json.dumps([{"step_id": "step-1", "task": "Run git commit", "depends_on": []}]),
+            json.dumps([{"step_id": "step-1", "task": "Implement parser", "depends_on": []}]),
+        ],
+    )
+
+    out = await tool_coroutine(replan_mod.taskflow_replan)(
+        flow_id="flow-replan-guard",
+        reason="fix",
+        auto_dispatch=False,
+        session_id=_SESSION,
+    )
+
+    assert out.startswith("TaskFlow replanned"), out
+    assert len(llm.prompts) == 2
+    assert "Hard constraints (authoritative" in str(llm.prompts[0][1]["content"])
+    flow = await store_sqlite.get_flow("flow-replan-guard", _SESSION)
+    assert flow is not None
+    assert flow["state"]["steps"][0]["task"] == "Implement parser"

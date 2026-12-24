@@ -29,6 +29,11 @@ from agent.tools.pub_base import SessionId
 
 from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
+from ._plan_guard import (
+    format_plan_violations as format_plan_violations,
+    reduce_transitive_deps as reduce_transitive_deps,
+    validate_plan_against_constraints as validate_plan_against_constraints,
+)
 from ._shared import (
     clear_pause,
     deps_satisfied,
@@ -116,12 +121,18 @@ def _build_replan_prompt(flow: dict, reason: str, blocked_step_id: str | None) -
     steps = list(state.get("steps") or [])
     lines: list[str] = [f"Goal: {state.get('description') or flow.get('description') or '(none)'}"]
     if state.get("source_task"):
-        from ._source_task import source_task_core
+        from ._source_task import format_hard_constraints, split_source_task
 
+        source_core, hard_constraints = split_source_task(str(state["source_task"]))
         lines.append(
-            "\nOriginal user request (authoritative — cover every requirement):\n"
-            f"{source_task_core(str(state['source_task']))}"
+            f"\nOriginal user request (authoritative — cover every requirement):\n{source_core}"
         )
+        rendered_constraints = format_hard_constraints(hard_constraints)
+        if rendered_constraints:
+            lines.append(
+                "\nHard constraints (authoritative — override conflicting task text):\n"
+                f"{rendered_constraints}"
+            )
     done = [s for s in steps if step_status(s) == StepStatus.DONE]
     others = [s for s in steps if step_status(s) != StepStatus.DONE]
     lines.append("\nDONE steps (fixed; keep their meaning):")
@@ -245,70 +256,93 @@ async def _taskflow_replan_async(
     if not steps:
         return f"Error: flow_id '{flow_id}' has no steps to replan"
 
-    prompt = _build_replan_prompt(flow, reason, blocked_step_id)
-    # lazy re-export resolved through models/__init__.__getattr__
-    from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
-
-    try:
-        llm = build_taskflow_llm(temperature=0)
-        response = await llm.ainvoke(
-            [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {"role": "user", "content": prompt},
-            ]
-        )
-        raw = response.content if hasattr(response, "content") else str(response)
-        planned = _parse_steps(str(raw))
-    except Exception as exc:  # noqa: BLE001 - the tool boundary reports it as text
-        logger.warning("taskflow_replan: planner failed for flow {}: {}", flow_id, exc)
-        return f"Error: replan planning failed ({type(exc).__name__}: {exc})"
-
     kept = [s for s in steps if keep_done and step_status(s) == StepStatus.DONE]
     # The step set a dispatched child is still working on must survive: replacing
     # it would orphan the running child (a safety rule the update path enforces).
     in_flight = [s for s in steps if step_status(s) == StepStatus.DISPATCHED]
     kept_ids = {str(s.get("step_id")) for s in [*kept, *in_flight]}
 
-    new_steps: list[dict] = []
-    for entry in planned:
-        step_id = str(entry.get("step_id")).strip()
-        if step_id in kept_ids:
-            continue
-        deps = [str(dep) for dep in (entry.get("depends_on") or []) if str(dep).strip()]
-        unknown = [
-            dep
-            for dep in deps
-            if dep not in kept_ids and dep not in {str(e.get("step_id")).strip() for e in planned}
-        ]
-        if unknown:
-            return f"Error: replanned step '{step_id}' depends on unknown step(s): {unknown}"
-        raw_chain = entry.get("expected_evidence_chain")
-        chain = (
-            [node for node in raw_chain if isinstance(node, dict)]
-            if isinstance(raw_chain, list)
-            else None
-        )
-        raw_allowed = entry.get("allowed_paths")
-        allowed_paths = (
-            [path.strip() for path in raw_allowed if isinstance(path, str) and path.strip()]
-            if isinstance(raw_allowed, list)
-            else None
-        )
-        step = new_step(
-            step_id,
-            str(entry.get("task")).strip(),
-            depends_on=deps,
-            status=StepStatus.BLOCKED if deps else StepStatus.READY,
-            response_schema=entry.get("response_schema"),
-            judge_criteria=entry.get("judge_criteria"),
-            expected_evidence_chain=chain or None,
-            allowed_paths=allowed_paths or None,
-            auto=(entry.get("auto") if isinstance(entry.get("auto"), bool) else None),
-        )
-        new_steps.append(step)
+    from ._source_task import split_source_task
 
-    if not new_steps:
-        return f"Error: replan produced no new steps for flow_id '{flow_id}'"
+    _, hard_constraints = split_source_task(str(state.get("source_task") or ""))
+    prompt = _build_replan_prompt(flow, reason, blocked_step_id)
+    # lazy re-export resolved through models/__init__.__getattr__
+    from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
+
+    new_steps: list[dict] = []
+    try:
+        llm = build_taskflow_llm(temperature=0)
+        for attempt in range(2):
+            response = await llm.ainvoke(
+                [
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ]
+            )
+            raw = response.content if hasattr(response, "content") else str(response)
+            planned = _parse_steps(str(raw))
+            planned_ids = {str(entry.get("step_id")).strip() for entry in planned}
+            candidate: list[dict] = []
+            for entry in planned:
+                step_id = str(entry.get("step_id")).strip()
+                if step_id in kept_ids:
+                    continue
+                deps = [str(dep) for dep in (entry.get("depends_on") or []) if str(dep).strip()]
+                unknown = [dep for dep in deps if dep not in kept_ids and dep not in planned_ids]
+                if unknown:
+                    return (
+                        f"Error: replanned step '{step_id}' depends on unknown step(s): {unknown}"
+                    )
+                raw_chain = entry.get("expected_evidence_chain")
+                chain = (
+                    [node for node in raw_chain if isinstance(node, dict)]
+                    if isinstance(raw_chain, list)
+                    else None
+                )
+                raw_allowed = entry.get("allowed_paths")
+                allowed_paths = (
+                    [path.strip() for path in raw_allowed if isinstance(path, str) and path.strip()]
+                    if isinstance(raw_allowed, list)
+                    else None
+                )
+                candidate.append(
+                    new_step(
+                        step_id,
+                        str(entry.get("task")).strip(),
+                        depends_on=deps,
+                        status=StepStatus.BLOCKED if deps else StepStatus.READY,
+                        response_schema=entry.get("response_schema"),
+                        judge_criteria=entry.get("judge_criteria"),
+                        expected_evidence_chain=chain or None,
+                        allowed_paths=allowed_paths or None,
+                        auto=(entry.get("auto") if isinstance(entry.get("auto"), bool) else None),
+                    )
+                )
+            if not candidate:
+                return f"Error: replan produced no new steps for flow_id '{flow_id}'"
+            reduce_transitive_deps(
+                [*kept, *in_flight, *candidate],
+                target_ids={str(step.get("step_id")) for step in candidate},
+            )
+            violations = validate_plan_against_constraints(candidate, hard_constraints)
+            if not violations:
+                new_steps = candidate
+                break
+            if attempt == 0:
+                logger.info(
+                    "taskflow_replan: planned steps violated constraints for {}: {}; retrying once",
+                    flow_id,
+                    "; ".join(violations),
+                )
+                prompt = f"{prompt}\n\n" + format_plan_violations(
+                    violations,
+                    header="Your previous plan was rejected for these reason(s):",
+                )
+                continue
+            return "Error: planner output violates task constraints: " + "; ".join(violations)
+    except Exception as exc:  # noqa: BLE001 - the tool boundary reports it as text
+        logger.warning("taskflow_replan: planner failed for flow {}: {}", flow_id, exc)
+        return f"Error: replan planning failed ({type(exc).__name__}: {exc})"
 
     rejected = [s for s in steps if step_status(s) not in (StepStatus.DONE, StepStatus.DISPATCHED)]
     changed_ids = {

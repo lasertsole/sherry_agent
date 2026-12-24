@@ -24,6 +24,11 @@ from config.features import TASKFLOW_INFRA
 from ..config import StepStatus
 from ..registry import store_sqlite
 from ..registry.store_sqlite import FlowExistsError
+from ._plan_guard import (
+    format_plan_violations as format_plan_violations,
+    reduce_transitive_deps as reduce_transitive_deps,
+    validate_plan_against_constraints as validate_plan_against_constraints,
+)
 from ._shared import (
     bind_flow_todo,
     compensate_flow_without_todo,
@@ -122,13 +127,23 @@ fence: the JSON array only.
 
 
 def _build_prompt(
-    goal: str, context: str | None, max_steps: int, source_task: str | None = None
+    goal: str,
+    context: str | None,
+    max_steps: int,
+    source_task: str | None = None,
+    hard_constraints: list[str] | None = None,
 ) -> str:
     lines = [f"Goal: {goal}"]
     if source_task:
         lines.append(
             "\nOriginal user request (authoritative — cover every requirement in the plan):\n"
             f"{source_task}"
+        )
+    constraints = [str(item).strip() for item in (hard_constraints or []) if str(item).strip()]
+    if constraints:
+        lines.append(
+            "\nHard constraints (authoritative — override conflicting task text):\n"
+            + "\n".join(f"- {item}" for item in constraints)
         )
     if context:
         lines.append(f"\nContext:\n{context}")
@@ -285,28 +300,49 @@ async def taskflow_plan(
             "flows before planning a new one."
         )
 
-    from ._source_task import read_current_user_task, source_task_core
+    from ._source_task import read_current_user_task, split_source_task
 
     source_task = read_current_user_task(session_id)
+    source_core, hard_constraints = split_source_task(source_task)
 
     # lazy re-export resolved through models/__init__.__getattr__
     from models import build_taskflow_llm  # pyright: ignore[reportAttributeAccessIssue]
 
+    prompt = _build_prompt(
+        goal,
+        context,
+        limit,
+        source_task=source_core,
+        hard_constraints=hard_constraints,
+    )
     try:
         llm = build_taskflow_llm(temperature=0)
-        response = await llm.ainvoke(
-            [
-                {"role": "system", "content": _SYSTEM_PROMPT},
-                {
-                    "role": "user",
-                    "content": _build_prompt(
-                        goal, context, limit, source_task=source_task_core(source_task)
-                    ),
-                },
-            ]
-        )
-        raw = response.content if hasattr(response, "content") else str(response)
-        plan = _parse_plan(str(raw))[:limit]
+        plan: list[dict] = []
+        for attempt in range(2):
+            response = await llm.ainvoke(
+                [
+                    {"role": "system", "content": _SYSTEM_PROMPT},
+                    {"role": "user", "content": prompt},
+                ]
+            )
+            raw = response.content if hasattr(response, "content") else str(response)
+            plan = _parse_plan(str(raw))[:limit]
+            reduce_transitive_deps(plan)
+            violations = validate_plan_against_constraints(plan, hard_constraints)
+            if not violations:
+                break
+            if attempt == 0:
+                logger.info(
+                    "taskflow_plan: planner output violated constraints for '{}': {}; retrying once",
+                    goal[:60],
+                    "; ".join(violations),
+                )
+                prompt = f"{prompt}\n\n" + format_plan_violations(
+                    violations,
+                    header="Your previous plan was rejected for these reason(s):",
+                )
+                continue
+            return "Error: planner output violates task constraints: " + "; ".join(violations)
     except Exception as exc:  # noqa: BLE001 - the tool boundary reports it as text
         logger.warning("taskflow_plan: planner failed for '{}': {}", goal[:60], exc)
         return f"Error: plan generation failed ({type(exc).__name__}: {exc})"

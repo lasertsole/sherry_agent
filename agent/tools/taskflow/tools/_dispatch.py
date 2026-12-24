@@ -109,18 +109,26 @@ async def dispatch_child(
     # named requirements; the source task's clauses are authoritative.
     source_clauses: list[str] = []
     if source_task:
-        from ._source_task import source_task_clauses, source_task_core
+        from ._source_task import format_hard_constraints, source_task_clauses, split_source_task
 
-        source_core = source_task_core(source_task)
+        source_core, hard_constraints = split_source_task(source_task)
         source_clauses = source_task_clauses(source_task)
-        if source_core and task and source_core not in task:
-            task = (
-                f"{task.rstrip()}\n\n## Original User Requirements (authoritative)\n{source_core}"
-                "\n\nIf the step task narrows these requirements (for example to only the "
-                "listed examples), the original requirements above are authoritative: "
-                "preserve the general syntax/type/behavior scope and reuse existing "
-                "repository grammar/type/AST constructs rather than inventing a narrower form."
-            )
+        if task:
+            additions: list[str] = []
+            if source_core and source_core not in task:
+                additions.append(
+                    f"## Original User Requirements (authoritative)\n{source_core}"
+                    "\n\nIf the step task narrows these requirements (for example to only the "
+                    "listed examples), the original requirements above are authoritative: "
+                    "preserve the general syntax/type/behavior scope and reuse existing "
+                    "repository grammar/type/AST constructs rather than inventing a narrower form."
+                )
+            missing_constraints = [item for item in hard_constraints if item and item not in task]
+            rendered_constraints = format_hard_constraints(missing_constraints)
+            if rendered_constraints:
+                additions.append("## Hard constraints (authoritative)\n" + rendered_constraints)
+            if additions:
+                task = f"{task.rstrip()}\n\n" + "\n\n".join(additions)
 
     # Child tasks get a numbered PASS/FAIL acceptance checklist extracted from
     # the original requirements and the step's own normative sentences, so the

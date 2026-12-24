@@ -442,6 +442,44 @@ async def test_real_dispatch_carries_the_flow_source_task_and_clauses(
     assert "If the step task narrows these requirements" in task
 
 
+@pytest.mark.asyncio
+async def test_real_dispatch_carries_hard_constraints_block(
+    isolated_db: Path, monkeypatch, real_child_dispatch
+):
+    from types import SimpleNamespace
+
+    source = (
+        "Implement aliases helper.\n\n---\n"
+        "- Do not modify test files and do not run `git commit`.\n"
+    )
+    await store_sqlite.create_flow(
+        "flow-hard-dispatch",
+        {"description": "aliases", "steps": [], "results": [], "source_task": source},
+        session_id=_SESSION,
+    )
+    captured: dict = {}
+
+    async def _fake_spawn(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(status="accepted", child_session_key="agent:main:subagent:x")
+
+    monkeypatch.setattr("agent.tools.subagent.spawn_subagent_direct", _fake_spawn)
+
+    key = await real_child_dispatch(
+        task="Implement aliases helper",
+        requester_session_key="agent:main:session:sess-1",
+        flow_id="flow-hard-dispatch",
+        step_id="step-1",
+    )
+
+    assert key == "agent:main:subagent:x"
+    task = captured["task"]
+    assert "## Original User Requirements (authoritative)" in task
+    assert "## Hard constraints (authoritative)" in task
+    assert "Do not modify test files" in task
+    assert "do not run `git commit`" in task
+
+
 def test_read_current_user_task_uses_latest_user_message(monkeypatch):
     from agent.tools.taskflow.tools import _source_task
     from context_engine.store import core as store_core

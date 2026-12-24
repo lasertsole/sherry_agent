@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。返される plan は dispatch 後の状態と自動 dispatch された id を示します。計画された step は `auto: false`（既定 `true`）を持てます：plan/resume/replan/update_steps は自動 dispatch せず、メインエージェントが上流結果を確認して `taskflow(action="dispatch", step_ids=[...])` を明示的に呼ぶまで `READY` のまま残り、`wait_all` と完了 drain のヒントが `Manual dispatch checkpoint` として明示します。
+TaskFlow プランナーに依存順のステップ一覧を生成させ、安定 id `plan-<sha256(session_id + goal)[:10]>` でフローを作成して todo ルートを束縛し、**初期 ready ステップをすべて自動 dispatch** します（依存のない兄弟）。手動 `taskflow(action="dispatch")` と同じバッチ経路を使います。`depends_on` が未充足のステップは `blocked` のままです。個々の spawn 失敗は fail-open で、そのステップは `ready` のまま残ります。返される plan は dispatch 後の状態と自動 dispatch された id を示します。計画された step は `auto: false`（既定 `true`）を持てます：plan/resume/replan/update_steps は自動 dispatch せず、メインエージェントが上流結果を確認して `taskflow(action="dispatch", step_ids=[...])` を明示的に呼ぶまで `READY` のまま残り、`wait_all` と完了 drain のヒントが `Manual dispatch checkpoint` として明示します。フロー作成前に、プランナー prompt は完全な元タスクのハード制約（ラッパー末尾を含む）を受け取り、解析後に推移的 `depends_on` を約簡し、その制約・独立分岐間で重複する書き込みパス・単一ファイルの過剰分割を検証します——違反時は 1 回修正リトライし、なお違反ならフローを作成せず失敗します。dispatch される子タスクには `## Hard constraints (authoritative)` ブロックが注入されます。
 
 
 

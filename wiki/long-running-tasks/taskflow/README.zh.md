@@ -327,7 +327,7 @@ async def taskflow(action="create", flow_id: str, description: str = "", initial
 
 ### taskflow(action="plan")
 
-请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。返回的 plan 显示派发后的状态，并列出被自动派发的 id。规划出的 step 可带 `auto: false`（默认 `true`）：plan/resume/replan/update_steps 永不自动派发它，使其保持 `READY`；`wait_all` 与完成 drain 提示会把它标为 `Manual dispatch checkpoint`，直到主代理审查前序结果后显式调用 `taskflow(action="dispatch", step_ids=[...])`。
+请求 TaskFlow planner 生成依赖有序的步骤列表，用稳定的 `plan-<sha256(session_id + goal)[:10]>` id 创建流、绑定 todo 根，然后**自动派发所有初始 ready 步骤**（无依赖的兄弟）——复用与手动 `taskflow(action="dispatch")` 相同的批量派发路径。`depends_on` 未满足的步骤保持 `blocked`；单个 spawn 失败是 fail-open，该步骤留 `ready`。返回的 plan 显示派发后的状态，并列出被自动派发的 id。规划出的 step 可带 `auto: false`（默认 `true`）：plan/resume/replan/update_steps 永不自动派发它，使其保持 `READY`；`wait_all` 与完成 drain 提示会把它标为 `Manual dispatch checkpoint`，直到主代理审查前序结果后显式调用 `taskflow(action="dispatch", step_ids=[...])`。创建 flow 前，planner prompt 会收到完整原始任务的硬约束（含 wrapper 尾部）；解析后会约简传递 `depends_on`，并按这些硬约束、独立分支间重叠写路径和单文件过度拆分做校验——违规时纠偏重试一次，仍违规则失败且不创建 flow。派发到子任务时会注入 `## Hard constraints (authoritative)` 块。
 
 
 
