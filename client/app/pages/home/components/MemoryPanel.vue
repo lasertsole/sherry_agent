@@ -389,6 +389,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { logUtil } from '~/utils/log';
@@ -523,7 +524,7 @@ async function load(reset = true) {
     total.value = page.total;
     stats.value = await readMemoryStats();
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
     logUtil.e('[MemoryPanel] Failed to load entries:', e);
   } finally {
     loading.value = false;
@@ -561,7 +562,7 @@ async function saveEdit(entry: MemoryEntry) {
     await load();
     emits('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   } finally {
     busy.value = false;
   }
@@ -576,7 +577,7 @@ async function handleArchive(entry: MemoryEntry) {
     await load();
     emits('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   } finally {
     busy.value = false;
   }
@@ -590,7 +591,7 @@ async function handleRestore(entry: MemoryEntry) {
     await load();
     emits('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   } finally {
     busy.value = false;
   }
@@ -611,7 +612,7 @@ async function handleAdd() {
     await load();
     emits('saved');
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   } finally {
     busy.value = false;
   }
@@ -658,7 +659,7 @@ async function loadSettings(): Promise<void> {
     if (!settings) return;
     applySettings(settings);
   } catch (e) {
-    settingsError.value = e instanceof Error ? e.message : String(e);
+    settingsError.value = describeError(e);
     logUtil.e('[MemoryPanel] Failed to load memory settings:', e);
   }
 }
@@ -676,7 +677,7 @@ async function handleSaveSettings(): Promise<void> {
     await load();
     emits('saved');
   } catch (e) {
-    settingsError.value = e instanceof Error ? e.message : String(e);
+    settingsError.value = describeError(e);
   } finally {
     savingSettings.value = false;
   }
@@ -715,7 +716,7 @@ async function handleConsolidate(): Promise<void> {
     await load();
     emits('saved');
   } catch (e) {
-    settingsError.value = e instanceof Error ? e.message : String(e);
+    settingsError.value = describeError(e);
   } finally {
     consolidating.value = false;
   }

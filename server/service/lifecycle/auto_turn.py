@@ -42,8 +42,7 @@ from loguru import logger
 
 from server.utils.ws_helpers import send_ws_json
 from server.service.stream.driver import StreamDriver
-from server.service.stream.trajectory import turn_scope, turn_start_event
-from runtime.session.team_scope import team_log_scope
+from server.service.stream.trajectory import run_turn
 from agent.tools.subagent.announce.steering_queue import enqueue_steering
 from agent.tools.subagent.registry.session_keys import normalize_session_key
 from agent.tools.subagent.registry.session_state import (
@@ -378,8 +377,7 @@ async def _drive_turn(bare: str, injection: HumanMessage) -> None:
 
     turn_id = uuid.uuid4().hex
     async with lane_slot(LaneType.MAIN):
-        with turn_scope(turn_id, bare), team_log_scope(bare):
-            turn_start_event(bare, source="auto", message_ids=[])
+        with run_turn(bare, turn_id=turn_id, source="auto"):
             await _AutoTurnStreamDriver(bare, websocket, turn_id=turn_id).drive(
                 async_generate(bare, message, is_stream=True, origin=inj_meta)
             )

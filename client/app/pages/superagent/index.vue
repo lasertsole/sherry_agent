@@ -234,6 +234,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import SubagentTrajectory from '../home/components/SubagentTrajectory.vue';
 // New composable; Nuxt's generated auto-import types only refresh on `nuxt prepare`.
@@ -339,7 +340,7 @@ const poll = async () => {
     state.value = (await request('/state')) as PanelState;
     error.value = '';
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   }
 };
 

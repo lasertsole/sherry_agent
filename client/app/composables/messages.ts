@@ -1,4 +1,5 @@
 import type { MultiModalMessage } from '@/types/message';
+import { describeError } from '@/utils/describe-error';
 import type { Response } from '@/types/response';
 import type { SessionRecord } from '@/pages/home/type';
 import type {
@@ -451,7 +452,7 @@ export function postAgentStream(
     })
     .catch(err => {
       // A user-initiated abort (abort/stop) is not a business error and does not trigger onError
-      const message = err instanceof Error ? err.message : String(err);
+      const message = describeError(err);
       if (message === 'aborted') {
         controller.abort();
         return;

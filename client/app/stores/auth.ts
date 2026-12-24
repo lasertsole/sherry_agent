@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { describeError } from '@/utils/describe-error';
 import { logUtil } from '~/utils/log';
 import type { AuthUser, TenantInfo } from '~/composables/bridge/auth';
 // The store needs a stable module specifier so tests can vi.mock the bridge;
@@ -124,7 +125,7 @@ export const useAuthStore = defineStore('auth', () => {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? 'login_failed';
-      const message = e instanceof Error ? e.message : String(e);
+      const message = describeError(e);
       _setError(code, message);
       return false;
     } finally {
@@ -188,7 +189,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (reload && typeof window !== 'undefined') window.location.reload();
       return true;
     } catch (e) {
-      _setError('tenant_switch_failed', e instanceof Error ? e.message : String(e));
+      _setError('tenant_switch_failed', describeError(e));
       return false;
     } finally {
       busy.value = false;
@@ -209,7 +210,7 @@ export const useAuthStore = defineStore('auth', () => {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? 'setup_failed';
-      _setError(code, e instanceof Error ? e.message : String(e));
+      _setError(code, describeError(e));
       return false;
     } finally {
       busy.value = false;
@@ -230,7 +231,7 @@ export const useAuthStore = defineStore('auth', () => {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? 'update_failed';
-      _setError(code, e instanceof Error ? e.message : String(e));
+      _setError(code, describeError(e));
       return false;
     } finally {
       busy.value = false;
@@ -251,7 +252,7 @@ export const useAuthStore = defineStore('auth', () => {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? 'enable_failed';
-      _setError(code, e instanceof Error ? e.message : String(e));
+      _setError(code, describeError(e));
       return false;
     } finally {
       busy.value = false;
@@ -273,7 +274,7 @@ export const useAuthStore = defineStore('auth', () => {
       return true;
     } catch (e) {
       const code = (e as { code?: string }).code ?? 'disable_failed';
-      _setError(code, e instanceof Error ? e.message : String(e));
+      _setError(code, describeError(e));
       return false;
     } finally {
       busy.value = false;

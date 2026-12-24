@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia';
+import { describeError } from '@/utils/describe-error';
 import type { ProjectDirectoryState } from '~/composables/bridge/session';
 // The store needs a stable module specifier so tests can vi.mock the bridge;
 // the unimport injection is compile-time and leaves bare symbols unmockable.
@@ -97,7 +98,7 @@ export const useProjectDirectoryStore = defineStore('projectDirectory', () => {
       }
       _write(sessionId, {
         ...previous,
-        error: e instanceof Error ? e.message : String(e)
+        error: describeError(e)
       });
     }
   }

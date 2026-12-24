@@ -63,6 +63,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import type { ExpertSnapshot } from '@/composables/bridge/session';
 import { emptyExpertConfig } from '@/stores/transports/expert-transport';
@@ -106,7 +107,7 @@ watch(
       description.value = snapshot.value?.description || '';
       role.value = snapshot.value?.functional_role || 'executor';
     } catch (err) {
-      error.value = err instanceof Error ? err.message : String(err);
+      error.value = describeError(err);
     }
   },
   { immediate: true }
@@ -128,7 +129,7 @@ async function submit(): Promise<void> {
     });
     emit('created', name.value.trim());
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = describeError(err);
   } finally {
     saving.value = false;
   }

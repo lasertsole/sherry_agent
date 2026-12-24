@@ -13,7 +13,7 @@ from runtime import relation_register
 from server.queue.user_input_queue import UserInputQueueStatus
 from server.service import async_generate_multi
 from server.service.stream import input_queue as iqs
-from server.service.stream.trajectory import turn_scope, turn_start_event
+from server.service.stream.trajectory import run_turn
 from pub.types.message import MultiModalMessage
 from channels import BaseChannel, channel_manager
 from pub.types.bus import InboundMessage, OutboundMessage
@@ -195,12 +195,12 @@ class _ChannelTurnExecutor(iqs.BatchTurnExecutor):
         # projector's completion path). Cleanup in execute_batch's finally stays
         # outside this scope, matching the WS path's teardown semantics.
         turn_id = uuid.uuid4().hex
-        with turn_scope(turn_id, session_id):
-            turn_start_event(
-                session_id,
-                source="channel",
-                message_ids=[str(item.message_id) for item in batch if item.message_id],
-            )
+        with run_turn(
+            session_id,
+            turn_id=turn_id,
+            source="channel",
+            message_ids=[str(item.message_id) for item in batch if item.message_id],
+        ):
             user_inputs: list[MultiModalMessage] = [
                 MultiModalMessage(text=item.message) for item in batch
             ]

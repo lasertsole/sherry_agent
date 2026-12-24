@@ -18,7 +18,7 @@ import asyncio
 import contextlib
 import json
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -47,6 +47,7 @@ __all__ = [
     "next_turn_seq",
     "project_frame",
     "record_event",
+    "run_turn",
     "turn_scope",
     "turn_start_event",
     "turn_end_event",
@@ -451,6 +452,35 @@ def reset_trajectory_store() -> None:
 def turn_start_event(session_id: str, *, source: str, message_ids: list[str]) -> None:
     """Record a ``turn_start`` event for the turn the current scope names."""
     record_event(session_id, "turn_start", {"source": source, "message_ids": message_ids})
+
+
+@contextlib.contextmanager
+def run_turn(
+    session_id: str,
+    *,
+    turn_id: str,
+    source: str,
+    message_ids: list[str] | None = None,
+    start_event: Callable[..., None] | None = None,
+) -> Iterator[None]:
+    """Open the shared per-turn log + trajectory scope and emit ``turn_start``.
+
+    All turn entry paths (queue, auto, channel, direct WS) go through this one
+    context manager instead of re-implementing ``turn_scope`` +
+    ``team_log_scope`` + ``turn_start_event``. Binding the team log scope here
+    also closes the channel path's former omission (audit B14): every turn now
+    carries the cross-session team filter regardless of its entry route.
+
+    ``start_event`` defaults to :func:`turn_start_event` but is injectable so a
+    caller can keep its own monkeypatch seam (the WS path's tests patch
+    ``ws_messages.turn_start_event``).
+    """
+    from runtime.session.team_scope import team_log_scope
+
+    emit = start_event or turn_start_event
+    with turn_scope(turn_id, session_id), team_log_scope(session_id):
+        emit(session_id, source=source, message_ids=message_ids or [])
+        yield
 
 
 def turn_end_event(session_id: str, *, total_ms: float, ttfb_ms: float | None) -> None:

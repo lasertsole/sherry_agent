@@ -609,71 +609,105 @@ class CodeIndexer:
             return
 
         snippet_lines = self._config["code_intel_source_snippet_lines"]
-        id_by_index: list[int] = []
         canonical = canonical_language(language)
-        for symbol in symbols:
-            snippet = _snippet(lines, symbol, snippet_lines)
-            cursor = conn.execute(
+        # Batch-insert all symbols for this file in one executemany round-trip
+        # instead of one INSERT per symbol. ``_drop_many`` just removed this
+        # file's old rows, so reading back its ids in PK order gives the same
+        # positional map that ``lastrowid`` produced before (executemany does
+        # not expose per-row lastrowid).
+        if symbols:
+            conn.executemany(
                 "INSERT INTO symbols(name, kind, file_path, line_start, line_end, parent_id, "
                 "language, source_snippet, doc_string) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?)",
-                (
-                    symbol.name,
-                    symbol.kind,
-                    rel,
-                    symbol.line_start,
-                    symbol.line_end,
-                    canonical,
-                    snippet,
-                    symbol.doc_string,
-                ),
+                [
+                    (
+                        symbol.name,
+                        symbol.kind,
+                        rel,
+                        symbol.line_start,
+                        symbol.line_end,
+                        canonical,
+                        _snippet(lines, symbol, snippet_lines),
+                        symbol.doc_string,
+                    )
+                    for symbol in symbols
+                ],
             )
-            id_by_index.append(int(cursor.lastrowid or 0))
-
-        for index, symbol in enumerate(symbols):
-            if symbol.parent_index is not None and 0 <= symbol.parent_index < len(id_by_index):
-                conn.execute(
-                    "UPDATE symbols SET parent_id = ? WHERE id = ?",
-                    (id_by_index[symbol.parent_index], id_by_index[index]),
+            id_by_index = [
+                int(row[0])
+                for row in conn.execute(
+                    "SELECT id FROM symbols WHERE file_path = ? ORDER BY id", (rel,)
                 )
+            ]
+        else:
+            id_by_index = []
 
-        for call in calls:
-            if 0 <= call.caller_index < len(id_by_index):
-                conn.execute(
-                    "INSERT INTO call_edges(caller_id, callee_id, callee_name, file_path, line, "
-                    "resolved) VALUES (?, NULL, ?, ?, ?, 0)",
-                    (id_by_index[call.caller_index], call.callee_name, rel, call.line),
-                )
+        parent_updates = [
+            (id_by_index[symbol.parent_index], id_by_index[index])
+            for index, symbol in enumerate(symbols)
+            if symbol.parent_index is not None and 0 <= symbol.parent_index < len(id_by_index)
+        ]
+        if parent_updates:
+            conn.executemany("UPDATE symbols SET parent_id = ? WHERE id = ?", parent_updates)
+
+        call_rows = [
+            (id_by_index[call.caller_index], call.callee_name, rel, call.line)
+            for call in calls
+            if 0 <= call.caller_index < len(id_by_index)
+        ]
+        if call_rows:
+            conn.executemany(
+                "INSERT INTO call_edges(caller_id, callee_id, callee_name, file_path, line, "
+                "resolved) VALUES (?, NULL, ?, ?, ?, 0)",
+                call_rows,
+            )
 
         # Module-scope imports have importer_index=-1 → id 0 (see the schema).
-        for imp in imports:
-            importer_id = (
-                id_by_index[imp.importer_index] if 0 <= imp.importer_index < len(id_by_index) else 0
+        import_rows = [
+            (
+                id_by_index[imp.importer_index]
+                if 0 <= imp.importer_index < len(id_by_index)
+                else 0,
+                imp.imported_name,
+                rel,
+                imp.line,
             )
-            conn.execute(
+            for imp in imports
+        ]
+        if import_rows:
+            conn.executemany(
                 "INSERT INTO import_edges(importer_id, imported_name, imported_id, file_path, "
                 "line, resolved) VALUES (?, ?, NULL, ?, ?, 0)",
-                (importer_id, imp.imported_name, rel, imp.line),
+                import_rows,
             )
-        for inherit in inherits:
-            if 0 <= inherit.child_index < len(id_by_index):
-                conn.execute(
-                    "INSERT INTO inherit_edges(child_id, parent_name, parent_id, inherit_type, "
-                    "file_path, line, resolved) VALUES (?, ?, NULL, ?, ?, ?, 0)",
-                    (
-                        id_by_index[inherit.child_index],
-                        inherit.parent_name,
-                        inherit.inherit_type,
-                        rel,
-                        inherit.line,
-                    ),
-                )
-        for mixin in mixins:
-            if 0 <= mixin.host_index < len(id_by_index):
-                conn.execute(
-                    "INSERT INTO mixin_edges(host_id, mixin_name, mixin_id, file_path, line, "
-                    "resolved) VALUES (?, ?, NULL, ?, ?, 0)",
-                    (id_by_index[mixin.host_index], mixin.mixin_name, rel, mixin.line),
-                )
+        inherit_rows = [
+            (
+                id_by_index[inherit.child_index],
+                inherit.parent_name,
+                inherit.inherit_type,
+                rel,
+                inherit.line,
+            )
+            for inherit in inherits
+            if 0 <= inherit.child_index < len(id_by_index)
+        ]
+        if inherit_rows:
+            conn.executemany(
+                "INSERT INTO inherit_edges(child_id, parent_name, parent_id, inherit_type, "
+                "file_path, line, resolved) VALUES (?, ?, NULL, ?, ?, ?, 0)",
+                inherit_rows,
+            )
+        mixin_rows = [
+            (id_by_index[mixin.host_index], mixin.mixin_name, rel, mixin.line)
+            for mixin in mixins
+            if 0 <= mixin.host_index < len(id_by_index)
+        ]
+        if mixin_rows:
+            conn.executemany(
+                "INSERT INTO mixin_edges(host_id, mixin_name, mixin_id, file_path, line, "
+                "resolved) VALUES (?, ?, NULL, ?, ?, 0)",
+                mixin_rows,
+            )
 
         self._write_meta(conn, rel, mtime, size, language, len(symbols), None)
         result.indexed_files += 1
@@ -698,11 +732,18 @@ class CodeIndexer:
     @staticmethod
     def _drop_many(conn: sqlite3.Connection, rel_paths: list[str]) -> None:
         """Delete a set of files' symbols + caller edges and detach inbound resolved edges."""
+        # One batched SELECT for all files instead of one query per file (N+1);
+        # chunk to stay under SQLite's bound-parameter limit.
+        ids_by_rel: dict[str, list[int]] = {rel: [] for rel in rel_paths}
+        for start in range(0, len(rel_paths), 400):
+            chunk = rel_paths[start : start + 400]
+            placeholders = ",".join("?" * len(chunk))
+            for sid, rel in conn.execute(
+                f"SELECT id, file_path FROM symbols WHERE file_path IN ({placeholders})", chunk
+            ):
+                ids_by_rel[rel].append(int(sid))
         for rel in rel_paths:
-            old_ids = [
-                int(row[0])
-                for row in conn.execute("SELECT id FROM symbols WHERE file_path = ?", (rel,))
-            ]
+            old_ids = ids_by_rel[rel]
             if old_ids:
                 placeholders = ",".join("?" * len(old_ids))
                 conn.execute(f"DELETE FROM call_edges WHERE caller_id IN ({placeholders})", old_ids)

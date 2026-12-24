@@ -53,6 +53,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { useExpertRegistryStore } from '@/stores/expert-registry';
 import { ensureSessionCharacter } from '../session-character';
@@ -106,7 +107,7 @@ async function submit(): Promise<void> {
     visible.value = false;
     await router.push(localePath(`/home/${sessionId}`));
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = describeError(err);
   } finally {
     creating.value = false;
   }

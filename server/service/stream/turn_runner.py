@@ -53,7 +53,7 @@ from server.service.stream.input_queue import (
 )
 from server.service.session.settings import promote_pending_settings
 from server.service.stream.diag import public_error_text
-from server.service.stream.trajectory import turn_start_event, turn_scope
+from server.service.stream.trajectory import run_turn
 from runtime.session.ws_push import broadcast_to_session
 from server.utils.ws_helpers import send_ws_json
 from pub.types.message import MultiModalMessage
@@ -702,14 +702,12 @@ class WsTurnExecutor(BatchTurnExecutor):
         # The child task below is created INSIDE the scope and inherits both.
         # Team scope is mem-only and fail-open (warmed at boot), so it adds a
         # cross-session filter dimension without any turn-path I/O.
-        from runtime.session.team_scope import team_log_scope
-
-        with turn_scope(turn_info.get("turn_id", ""), session_id), team_log_scope(session_id):
-            turn_start_event(
-                session_id,
-                source="queue",
-                message_ids=[str(mid) for mid in turn_info.get("message_ids") or []],
-            )
+        with run_turn(
+            session_id,
+            turn_id=turn_info.get("turn_id", ""),
+            source="queue",
+            message_ids=[str(mid) for mid in turn_info.get("message_ids") or []],
+        ):
             logger.info(
                 "TurnRunner: turn execution started (route={}, rows={})",
                 self.__class__.__name__,

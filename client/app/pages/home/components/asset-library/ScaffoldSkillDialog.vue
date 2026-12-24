@@ -64,6 +64,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { useExpertRegistryStore } from '@/stores/expert-registry';
 
@@ -97,7 +98,7 @@ async function submit(): Promise<void> {
     name.value = '';
     visible.value = false;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = describeError(err);
   } finally {
     creating.value = false;
   }

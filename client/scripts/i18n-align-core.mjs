@@ -10,18 +10,21 @@
  *      interpolation placeholders and root namespaces;
  *   2. central values are in the right language (en: no CJK; ja/ko: no
  *      Simplified-only characters);
- *   3. every SFC `<i18n lang="json">` block declares all four languages with
- *      identical key structure and right-language values;
+ *   3. every SFC `<i18n lang="json">` block — and every component message
+ *      module under app/i18n/locales/components/ imported by an SFC — declares
+ *      all four languages with identical key structure and right-language values;
  *   4. every static t()/tm()/safeT()/$t() key in an SFC resolves against the
- *      central locales or that file's inline blocks.
+ *      central locales, that file's inline blocks, or its imported component
+ *      message module.
  */
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 export const LOCALES = ['en', 'zh', 'ja', 'ko'];
 const REFERENCE_LOCALE = 'zh';
 
 const I18N_BLOCK_RE = /<i18n[^>]*lang="json"[^>]*>\s*([\s\S]*?)\s*<\/i18n>/g;
+const COMPONENT_MESSAGE_RE = /import\s+\w+\s+from\s+['"](?:@|~)\/i18n\/locales\/components\/([^'"]+\.json)['"]/g;
 // Keep in sync with the old i18nBlocks.test.ts: the lookbehind rejects
 // method-name false positives (emit('send'), split('-'), ...), and only quoted
 // literal keys are checked (dynamic keys stay out of scope).
@@ -138,6 +141,38 @@ function list(values, limit = 20) {
   return `${values.slice(0, limit).join(', ')}${values.length > limit ? ' …' : ''}`;
 }
 
+/** Check a four-language message dictionary (inline SFC block or external module). */
+function checkMessageDict(dict, label, root, inlineKeys, issues) {
+  const missingLocales = LOCALES.filter(lang => !(lang in dict));
+  if (missingLocales.length) issues.push(`${label}: missing locales ${missingLocales.join(', ')}`);
+
+  const reference = flattenKeys(dict[REFERENCE_LOCALE] ?? {});
+  for (const lang of LOCALES) {
+    const keys = flattenKeys(dict[lang] ?? {});
+    for (const key of keys) inlineKeys.add(key);
+    if (lang === REFERENCE_LOCALE) continue;
+    const missing = [...reference].filter(key => !keys.has(key));
+    const extra = [...keys].filter(key => !reference.has(key));
+    if (missing.length || extra.length) {
+      issues.push(`${label} ${lang}: key parity mismatch (missing ${missing.length}, extra ${extra.length})`);
+    }
+  }
+
+  for (const lang of LOCALES) {
+    for (const leaf of flattenLeaves(dict[lang] ?? {})) {
+      if (lang === 'en') {
+        const runs = cjkRunsIn(leaf.value);
+        if (runs.length) issues.push(`${label} en ${leaf.path}: CJK in English value: ${runs.join(' ')}`);
+      } else if (lang === 'ja' || lang === 'ko') {
+        const offenders = simplifiedOnlyIn(leaf.value, root);
+        if (offenders.length) {
+          issues.push(`${label} ${lang} ${leaf.path}: Simplified-only characters: ${offenders.join('')}`);
+        }
+      }
+    }
+  }
+}
+
 /**
  * Run the unified i18n gate.
  * @param root Client package root (defaults to process.cwd()).
@@ -201,7 +236,19 @@ export function inspectI18nAlignment({ root = process.cwd() } = {}) {
     }
   }
 
-  // 3. SFC blocks: four languages, key parity and right-language values.
+  // 3. SFC blocks and external component message modules: four languages,
+  // key parity and right-language values.
+  const componentDir = path.join(root, 'app/i18n/locales/components');
+  const componentModules = existsSync(componentDir)
+    ? readdirSync(componentDir)
+        .filter(name => name.endsWith('.json'))
+        .sort()
+    : [];
+  const componentDicts = new Map(componentModules.map(name => [name, readJson(path.join(componentDir, name))]));
+  for (const [name, dict] of componentDicts) {
+    checkMessageDict(dict, `app/i18n/locales/components/${name}`, root, new Set(), issues);
+  }
+
   const vueFiles = walkVueFiles(path.join(root, 'app'));
   let staticReferences = 0;
   for (const file of vueFiles) {
@@ -211,36 +258,20 @@ export function inspectI18nAlignment({ root = process.cwd() } = {}) {
     const inlineKeys = new Set();
 
     blocks.forEach((block, index) => {
-      const label = `${rel} block #${index + 1}`;
-      const missingLocales = LOCALES.filter(lang => !(lang in block));
-      if (missingLocales.length) issues.push(`${label}: missing locales ${missingLocales.join(', ')}`);
-
-      const reference = flattenKeys(block[REFERENCE_LOCALE] ?? {});
-      for (const lang of LOCALES) {
-        const keys = flattenKeys(block[lang] ?? {});
-        for (const key of keys) inlineKeys.add(key);
-        if (lang === REFERENCE_LOCALE) continue;
-        const missing = [...reference].filter(key => !keys.has(key));
-        const extra = [...keys].filter(key => !reference.has(key));
-        if (missing.length || extra.length) {
-          issues.push(`${label} ${lang}: key parity mismatch (missing ${missing.length}, extra ${extra.length})`);
-        }
-      }
-
-      for (const lang of LOCALES) {
-        for (const leaf of flattenLeaves(block[lang] ?? {})) {
-          if (lang === 'en') {
-            const runs = cjkRunsIn(leaf.value);
-            if (runs.length) issues.push(`${label} en ${leaf.path}: CJK in English value: ${runs.join(' ')}`);
-          } else if (lang === 'ja' || lang === 'ko') {
-            const offenders = simplifiedOnlyIn(leaf.value, root);
-            if (offenders.length) {
-              issues.push(`${label} ${lang} ${leaf.path}: Simplified-only characters: ${offenders.join('')}`);
-            }
-          }
-        }
-      }
+      checkMessageDict(block, `${rel} block #${index + 1}`, root, inlineKeys, issues);
     });
+
+    for (const match of source.matchAll(COMPONENT_MESSAGE_RE)) {
+      const name = match[1];
+      if (!componentDicts.has(name)) {
+        issues.push(`${rel}: imported component message module not found: ${name}`);
+        continue;
+      }
+      const dict = componentDicts.get(name);
+      for (const lang of LOCALES) {
+        for (const key of flattenKeys(dict[lang] ?? {})) inlineKeys.add(key);
+      }
+    }
 
     // 4. static key resolution: union of the old t()/tm() test and the
     // safeT()/$t() additions, now always enforced.
@@ -256,6 +287,7 @@ export function inspectI18nAlignment({ root = process.cwd() } = {}) {
     stats: {
       locales: LOCALES.length,
       centralKeys: referenceKeys.size,
+      componentModules: componentModules.length,
       sfcFiles: vueFiles.length,
       staticReferences
     }

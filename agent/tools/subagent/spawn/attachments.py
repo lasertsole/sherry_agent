@@ -73,7 +73,7 @@ def decode_attachment_content(raw: str, encoding: str = "utf8") -> bytes:
         try:
             decoded = base64.b64decode(stripped, validate=True)
         except Exception as e:
-            raise AttachmentError(f"Invalid base64 content: {e}")
+            raise AttachmentError(f"Invalid base64 content: {e}") from e
         return decoded
     return raw.encode("utf-8")
 

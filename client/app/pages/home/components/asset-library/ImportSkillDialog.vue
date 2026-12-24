@@ -76,6 +76,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import type { AssetSkillInfo } from '@/composables/bridge/asset-library';
 import { useExpertRegistryStore } from '@/stores/expert-registry';
@@ -122,7 +123,7 @@ async function submit(): Promise<void> {
     selected.value = [];
     visible.value = false;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : String(err);
+    error.value = describeError(err);
   } finally {
     importing.value = false;
   }

@@ -7,6 +7,7 @@
  * NAVIGATING to the child stays with the page (it owns the router/locale path).
  */
 import { ref } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import type { Ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { logUtil } from '~/utils/log';
@@ -76,7 +77,7 @@ export function useSessionBranch(deps: SessionBranchDeps): UseSessionBranchRetur
       return childSid;
     } catch (e) {
       logUtil.e('[Branch] Failed to create the branch:', e);
-      toastError(t('errors.forkFailed'), e instanceof Error ? e.message : String(e));
+      toastError(t('errors.forkFailed'), describeError(e));
       return null;
     }
   }

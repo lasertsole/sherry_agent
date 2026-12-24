@@ -63,6 +63,7 @@
 
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { logUtil } from '~/utils/log';
 import { classifyFileFormat } from '~/utils/file-format';
@@ -170,7 +171,7 @@ async function load(): Promise<void> {
       store.put(sid, path, file.content, file.size);
     }
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
     logUtil.w('[FileViewerPanel] load failed:', error.value);
   } finally {
     loading.value = false;

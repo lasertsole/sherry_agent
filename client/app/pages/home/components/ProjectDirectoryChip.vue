@@ -85,6 +85,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 // Siblings under pages/home/components are NOT auto-imported (only app/components
 // is), so every component usage needs an explicit import.
@@ -141,7 +142,7 @@ const choose = async (): Promise<void> => {
     if (!picked) return;
     await store.select(props.sessionId, picked);
   } catch (e) {
-    store.fail(props.sessionId, e instanceof Error ? e.message : String(e));
+    store.fail(props.sessionId, describeError(e));
   }
 };
 

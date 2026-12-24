@@ -67,6 +67,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import type { ProjectTreeEntry } from '~/composables/bridge';
 import type { FileTreeMenuItem, FileTreeMenuNode } from '~/composables/use-file-tree-menu';
@@ -131,7 +132,7 @@ async function reload(): Promise<void> {
     truncated.value = level.truncated;
     total.value = level.total;
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
     nodes.value = [];
   } finally {
     loading.value = false;
@@ -156,7 +157,7 @@ async function toggleNode(node: TreeNode): Promise<void> {
     node.children = toNodes(node.path, level.entries);
     node.loaded = true;
   } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e);
+    error.value = describeError(e);
   } finally {
     const next = new Set(loadingPaths.value);
     next.delete(node.path);
@@ -215,7 +216,7 @@ async function openInBuiltInBrowser(node: TreeNode): Promise<void> {
     const url = URL.createObjectURL(new Blob([file.content], { type: 'text/html' }));
     rightSidebar.openTab('browser', { instance: `file#${Date.now()}`, url });
   } catch (e) {
-    toastError(t('projectFiles.openInBrowserFailed'), e instanceof Error ? e.message : String(e));
+    toastError(t('projectFiles.openInBrowserFailed'), describeError(e));
   }
 }
 

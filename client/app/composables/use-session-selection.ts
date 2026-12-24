@@ -7,6 +7,7 @@
  * page decides where the tab opens.
  */
 import { ref } from 'vue';
+import { describeError } from '@/utils/describe-error';
 import { useI18n } from 'vue-i18n';
 import { CHAT_ROLE } from '~/types/chat-role';
 import type { SelectionPayload } from '~/composables/use-chat-selection';
@@ -94,7 +95,7 @@ export function useSessionSelection(deps: SessionSelectionDeps): UseSessionSelec
       });
     } catch (e) {
       logUtil.e('[SideChat] Failed to create the side session:', e);
-      toastError(t('chat.selection.sideChatFailed'), e instanceof Error ? e.message : String(e));
+      toastError(t('chat.selection.sideChatFailed'), describeError(e));
     } finally {
       creatingSideChat.value = false;
     }

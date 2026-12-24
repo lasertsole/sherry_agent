@@ -7,11 +7,13 @@
  * `vi.mock` can intercept the specifier.
  *
  * Keys resolve against the real `zh` locale messages, with a component-local
- * overlay on top: the `vitest-sfc-i18n-blocks` plugin (vitest.config.ts)
- * attaches SFC `<i18n lang="json">` block messages to the compiled component
- * (`__i18n`), mirroring vue-i18n's local scope with global fallback. Unknown
- * keys fall back to the key itself (missing-key behavior). A tiny `{name}`
- * interpolator covers parameterized keys (e.g. `chatBox.modelMeta`).
+ * overlay on top from two sources: the `vitest-sfc-i18n-blocks` plugin
+ * (vitest.config.ts) attaches SFC `<i18n lang="json">` block messages to the
+ * compiled component (`__i18n`), and `useI18n({ messages })` passes an external
+ * component message module (`app/i18n/locales/components/*.json`). Both mirror
+ * vue-i18n's local scope with global fallback. Unknown keys fall back to the key
+ * itself (missing-key behavior). A tiny `{name}` interpolator covers
+ * parameterized keys (e.g. `chatBox.modelMeta`).
  */
 import { getCurrentInstance, reactive } from 'vue';
 import enMessages from '@/i18n/locales/en.json';
@@ -83,18 +85,24 @@ function localOverlay(blocks: unknown[] | undefined): Dict {
   return overlay;
 }
 
-export function useI18n() {
+interface UseI18nOptions {
+  /** Explicit local messages, e.g. `useI18n({ useScope: 'local', messages })`. */
+  messages?: unknown;
+}
+
+export function useI18n(options?: UseI18nOptions) {
   // The blocks are captured once (the instance is gone inside event handlers),
   // but the LOCALE is read per call: real vue-i18n re-renders on a locale switch,
   // and a block-resident key must follow it — resolving the overlay once at setup
   // left every inline-block label frozen in the setup-time language.
   const blocks = (getCurrentInstance()?.type as I18nBlockHost | undefined)?.__i18n;
+  const explicitMessages = options?.messages ? [options.messages] : [];
   return {
     t: (key: string, params?: Record<string, unknown>) => {
       // Central keys resolve in the CURRENT locale (falling back to zh), so a
       // locale-switching test observes the same text the app would render.
       const central = CENTRAL_MESSAGES[currentLocale.value] ?? zhMessages;
-      const overlay = localOverlay(blocks);
+      const overlay = localOverlay([...(blocks ?? []), ...explicitMessages]);
       let text = lookupTree(overlay, key) ?? lookupTree(central, key) ?? lookupTree(zhMessages, key) ?? key;
       if (params) {
         for (const [name, value] of Object.entries(params)) {

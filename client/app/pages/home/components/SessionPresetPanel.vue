@@ -60,7 +60,7 @@
                 "
                 :data-test="`session-preset-models-scope-${scope}`"
                 @click="modelScope = scope">
-                {{ t(`config.agent.models.scope_${scope}`) }}
+                {{ modelLabels[scope] }}
               </button>
             </div>
             <template v-if="modelScope === 'main'">
@@ -218,7 +218,7 @@
                 "
                 :data-test="`session-preset-skills-scope-${scope}`"
                 @click="skillsScope = scope">
-                {{ t(`config.agent.skills.scope_${scope}`) }}
+                {{ skillLabels[scope] }}
               </button>
             </div>
             <div
@@ -271,6 +271,7 @@ import { ENV_MODEL_ID } from '~/stores/session-model';
 import { logUtil } from '~/utils/log';
 
 const { t, locale } = useI18n();
+const { modelLabels, skillLabels } = useScopeLabels();
 const route = useRoute();
 const agentStore = useAgentConfigStore();
 
@@ -291,8 +292,6 @@ const { presets } = usePersonaPresets();
 
 const llmProfiles = useLlmProfilesStore();
 
-/** The two Agent models sub-tabs (mirroring the editor). */
-const AGENT_MODEL_SCOPES = ['main', 'subagent'] as const;
 const modelScope = ref<(typeof AGENT_MODEL_SCOPES)[number]>('main');
 
 /** The session's main-model control (its own store: the toolbar picker's key). */
@@ -338,8 +337,6 @@ const sessionEnabledSkills = computed<string[]>(() => {
   return configured ?? agentStore.catalog.skills.map(skill => skill.name);
 });
 
-/** The two Skills sub-tabs, mirroring the editor. */
-const AGENT_SKILL_SCOPES = ['builtin', 'thirdparty'] as const;
 const skillsScope = ref<(typeof AGENT_SKILL_SCOPES)[number]>('builtin');
 
 /** The skills of the active sub-tab. */
