@@ -36,4 +36,5 @@ async def test_start_loop_watchdog_is_fail_open(monkeypatch):
         _broken,
     )
 
-    await server_main._start_loop_watchdog()
+    result = await server_main._start_loop_watchdog()
+    assert result is None
