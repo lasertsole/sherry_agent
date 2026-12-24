@@ -118,3 +118,65 @@ class TestCleanup:
         )
         should, reason = resolve_deferred_cleanup_decision(run)
         assert should
+
+
+@pytest.mark.asyncio
+async def test_cleanup_uses_latest_delivery_after_announce(monkeypatch):
+    """The cleanup decision must not inspect the pre-announce run snapshot."""
+    import agent.tools.subagent.registry.lifecycle as lifecycle
+    import agent.tools.subagent.registry.queries as queries
+    from agent.tools.subagent.types.registry import (
+        CompletionState,
+        ExecutionState,
+        ExecutionStatus,
+    )
+
+    stale = SubagentRunRecord(
+        run_id="run-stale-delivery",
+        child_session_key="child-stale",
+        requester_session_key="agent:main:session:parent",
+        task="t",
+        cleanup="delete",
+        execution=ExecutionState(status=ExecutionStatus.TERMINAL),
+        completion=CompletionState(required=True, result_text="done"),
+        delivery=CompletionDeliveryState(status=DeliveryStatus.PENDING),
+    )
+    delivered = stale.model_copy(
+        update={
+            "delivery": CompletionDeliveryState(
+                status=DeliveryStatus.DELIVERED,
+                delivered_at=1.0,
+                announced_at=1.0,
+            )
+        }
+    )
+    calls: dict[str, object] = {}
+
+    async def _fake_announce(run):
+        calls["announce"] = run.run_id
+
+    async def _fake_finalize(run, reason):
+        calls["finalize"] = (run.run_id, run.delivery.status, reason)
+
+    class _SettleBatch:
+        def register_run_for_settle(self, *_args, **_kwargs):
+            pass
+
+        async def complete_batch(self, *_args, **_kwargs):
+            return False
+
+        def retire_after_settle(self, *_args, **_kwargs):
+            pass
+
+    monkeypatch.setattr(lifecycle, "run_subagent_announce_flow", _fake_announce)
+    monkeypatch.setattr(
+        lifecycle, "get_run", lambda rid: delivered if rid == stale.run_id else None
+    )
+    monkeypatch.setattr(lifecycle, "_finalize_cleanup", _fake_finalize)
+    monkeypatch.setattr(lifecycle, "get_settle_wake_batch", lambda: _SettleBatch())
+    monkeypatch.setattr(queries, "count_active_descendant_runs", lambda _key: 0)
+
+    await lifecycle._start_announce_cleanup_flow(stale)
+
+    assert calls["announce"] == stale.run_id
+    assert calls["finalize"] == (stale.run_id, DeliveryStatus.DELIVERED, "delivered")

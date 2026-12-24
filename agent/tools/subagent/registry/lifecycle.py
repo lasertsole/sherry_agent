@@ -278,6 +278,14 @@ async def _start_announce_cleanup_flow(run: SubagentRunRecord) -> None:
         except Exception as e:
             logger.exception("Failure notification failed for run {}: {}", run.run_id, e)
 
+    # Announce/delivery writes a fresh registry record (delivery status,
+    # timestamps). The ``run`` argument predates that write; without re-reading,
+    # the cleanup decision below sees a stale PENDING delivery and defers a
+    # finished tail run forever instead of deleting its chain sessions.
+    latest = get_run(run.run_id)
+    if latest is not None:
+        run = latest
+
     settle_batch = get_settle_wake_batch()
     settle_batch.register_run_for_settle(run.run_id, run.requester_session_key)
 
