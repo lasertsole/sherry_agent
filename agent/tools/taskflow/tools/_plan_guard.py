@@ -23,21 +23,31 @@ _TEST_PATH_RE = re.compile(
     r"(?i)(?:^|[\s/`'\"(])(?:tests?/|__tests__/|specs?/)|"
     r"\.(?:test|spec)\.[a-z0-9]+|(?:^|/)test_[^/\s]+\.py|[^/\s]+_test\.py"
 )
+_CLAUSE_SPLIT_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
 _COMMIT_TASK_RE = re.compile(
     r"(?i)\bgit\s+(?:commit|push)\b|"
-    r"\b(?:commit|push)\b[^.\n]{0,30}\b(?:changes|work|code|all|branch|remote)\b|"
-    r"(?:提交|推送)(?:代码|修改|更改|变更|改动|分支)?"
+    r"\b(?:commit|push)\b[^.\n]{0,30}\b(?:changes|work|code|all|everything|branch|remote|origin)\b|"
+    r"(?:提交|推送)(?:代码|修改|更改|变更|改动|分支|全部)?"
 )
+# A negation cue that governs a commit/push action in the same clause.  Do not
+# match a bare ``git commit`` here: a clause saying "do not run `git commit`"
+# must be recognized as a prohibition, while "Run `git commit`" is a request.
 _COMMIT_BAN_RE = re.compile(
-    r"(?i)(?:git\s+(?:commit|push)|"
-    r"(?:do\s+not|don'?t|never|must\s+not|should\s+not)\s+(?:run\s+|execute\s+)?(?:git\s+)?(?:commit|push)|"
-    r"(?:不要|不得|不能|禁止|请勿).{0,10}(?:提交|推送|commit|push))"
+    r"(?i)(?:"
+    r"(?:do\s+not|don'?t|never|must\s+not|should\s+not|without|avoid|no)\b"
+    r"[^.;\n]{0,60}\b(?:git\s+)?(?:commit\w*|push\w*)\b|"
+    r"\bno\s+(?:git\s+)?(?:commit\w*|push\w*)\b|"
+    r"\buncommitted\b|"
+    r"(?:不要|不得|不能|禁止|请勿|不)(?:要|得|能)?[^。；\n]{0,20}(?:提交|推送|commit|push)"
+    r")"
 )
 _TEST_BAN_RE = re.compile(
-    r"(?i)(?:(?:do\s+not|don'?t|never|must\s+not|should\s+not)\s+"
-    r"(?:modify|change|edit|touch|write|add|create|update).{0,40}\btests?\b|"
-    r"without\s+modifying.{0,50}\btests?\b|"
-    r"(?:不要|不得|不能|禁止|请勿|不)(?:要|得|能)?(?:修改|改动|编辑|触碰|新增|添加|编写|写).{0,12}测试)"
+    r"(?i)(?:"
+    r"(?:do\s+not|don'?t|never|must\s+not|should\s+not|without|avoid|no)\b"
+    r"[^.;\n]{0,40}\btests?\b|"
+    r"\bno\s+test\w*\b|"
+    r"(?:不要|不得|不能|禁止|请勿|不)(?:要|得|能)?[^。；\n]{0,20}测试"
+    r")"
 )
 _ONLY_FILE_CONSTRAINT_RE = re.compile(
     r"(?i)\bonly\s+(?:modify|edit|change|touch|update)\s+[`'\"]?([^\s,;`'\"]+)"
@@ -185,18 +195,28 @@ def _descendants(steps: list[dict]) -> dict[str, set[str]]:
     return descendants
 
 
+def _clauses(task: str) -> list[str]:
+    return [part.strip() for part in _CLAUSE_SPLIT_RE.split(task or "") if part.strip()]
+
+
 def _task_writes_tests(task: str) -> bool:
-    if "TestAgent_" in task:
-        return True
-    if _WRITE_VERB_RE.search(task) and _TEST_WORD_RE.search(task):
-        return True
-    if _TEST_PATH_RE.search(task) and _WRITE_VERB_RE.search(task):
-        return True
+    for clause in _clauses(task):
+        if _TEST_BAN_RE.search(clause):
+            continue
+        if "TestAgent_" in clause:
+            return True
+        if _WRITE_VERB_RE.search(clause) and _TEST_WORD_RE.search(clause):
+            return True
+        if _TEST_PATH_RE.search(clause) and _WRITE_VERB_RE.search(clause):
+            return True
     return False
 
 
 def _task_requests_commit(task: str) -> bool:
-    return bool(_COMMIT_TASK_RE.search(task))
+    for clause in _clauses(task):
+        if _COMMIT_TASK_RE.search(clause) and not _COMMIT_BAN_RE.search(clause):
+            return True
+    return False
 
 
 def _is_verification_step(step: dict) -> bool:

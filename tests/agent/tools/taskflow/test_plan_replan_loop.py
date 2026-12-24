@@ -776,6 +776,44 @@ async def test_plan_validation_retries_once_and_accepts_corrected_plan(
 
 
 @pytest.mark.asyncio
+async def test_plan_retries_once_when_planner_returns_no_json(
+    monkeypatch, isolated_db, _isolated_child_dispatch
+):
+    llm = _install_sequence(
+        monkeypatch,
+        [
+            "I cannot produce a plan right now.",
+            json.dumps([{"step_id": "step-1", "task": "Implement parser", "depends_on": []}]),
+        ],
+    )
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-parse-retry", session_id=_SESSION
+    )
+
+    assert "TaskFlow planned" in out, out
+    assert len(llm.prompts) == 2
+    assert "not a valid JSON array" in str(llm.prompts[1][1]["content"])
+    flow = await store_sqlite.get_flow("flow-parse-retry", _SESSION)
+    assert flow is not None
+    assert flow["state"]["steps"][0]["task"] == "Implement parser"
+    assert len(_isolated_child_dispatch) == 1
+
+
+@pytest.mark.asyncio
+async def test_plan_parse_failure_still_fails_closed_after_retry(monkeypatch, isolated_db):
+    llm = _install_sequence(monkeypatch, ["not json", "still not json"])
+
+    out = await tool_coroutine(plan_mod.taskflow_plan)(
+        goal="implement parser", flow_id="flow-parse-bad", session_id=_SESSION
+    )
+
+    assert out.startswith("Error: plan generation failed"), out
+    assert len(llm.prompts) == 2
+    assert await store_sqlite.get_flow("flow-parse-bad", _SESSION) is None
+
+
+@pytest.mark.asyncio
 async def test_plan_validation_fails_closed_after_retry(
     monkeypatch, isolated_db, _isolated_child_dispatch
 ):

@@ -87,6 +87,33 @@ def test_validate_rejects_commit_and_test_writes_under_hard_constraints():
     assert any("test_parser.py" in item for item in violations)
 
 
+def test_validate_allows_plans_restating_negative_constraints():
+    constraints = ["Do not modify test files and do not run `git commit`."]
+    steps = [
+        _step(
+            "setup",
+            task="Create a new branch. Do not run `git commit`.",
+            allowed_paths=["src/parser.py"],
+        ),
+        _step(
+            "implement",
+            task="Implement the parser. Do not modify test files.",
+            deps=["setup"],
+            allowed_paths=["src/parser.py"],
+        ),
+        _step(
+            "verify",
+            task=(
+                "Run final verification without modifying any test files and without "
+                "running `git commit`. Leave changes uncommitted."
+            ),
+            deps=["implement"],
+        ),
+    ]
+
+    assert validate_plan_against_constraints(steps, constraints) == []
+
+
 def test_validate_rejects_overlapping_paths_on_independent_branches():
     steps = [
         _step("a", allowed_paths=["src/shared.py"]),

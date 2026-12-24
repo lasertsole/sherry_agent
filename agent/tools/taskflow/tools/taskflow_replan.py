@@ -280,7 +280,22 @@ async def _taskflow_replan_async(
                 ]
             )
             raw = response.content if hasattr(response, "content") else str(response)
-            planned = _parse_steps(str(raw))
+            try:
+                planned = _parse_steps(str(raw))
+            except ValueError as exc:
+                if attempt == 0:
+                    logger.info(
+                        "taskflow_replan: planner output was not parseable for {}: {}; retrying once",
+                        flow_id,
+                        exc,
+                    )
+                    prompt = (
+                        f"{prompt}\n\nYour previous response was not a valid JSON array "
+                        f"({exc}). Return ONLY the corrected JSON array of steps, with no "
+                        "prose or markdown fence."
+                    )
+                    continue
+                raise
             planned_ids = {str(entry.get("step_id")).strip() for entry in planned}
             candidate: list[dict] = []
             for entry in planned:

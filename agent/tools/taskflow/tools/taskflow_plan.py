@@ -326,7 +326,22 @@ async def taskflow_plan(
                 ]
             )
             raw = response.content if hasattr(response, "content") else str(response)
-            plan = _parse_plan(str(raw))[:limit]
+            try:
+                plan = _parse_plan(str(raw))[:limit]
+            except ValueError as exc:
+                if attempt == 0:
+                    logger.info(
+                        "taskflow_plan: planner output was not parseable for '{}': {}; retrying once",
+                        goal[:60],
+                        exc,
+                    )
+                    prompt = (
+                        f"{prompt}\n\nYour previous response was not a valid JSON array "
+                        f"({exc}). Return ONLY the corrected JSON array of steps, with no "
+                        "prose or markdown fence."
+                    )
+                    continue
+                raise
             reduce_transitive_deps(plan)
             violations = validate_plan_against_constraints(plan, hard_constraints)
             if not violations:
