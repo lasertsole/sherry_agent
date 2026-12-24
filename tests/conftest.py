@@ -33,6 +33,14 @@ from unittest.mock import patch
 
 logger = logging.getLogger(__name__)
 
+# Keep ``server.trigger.*`` test modules importable on hosts without a ``robyn``
+# wheel (some Windows installs): a minimal, explicitly-marked stub lets pure
+# policy/verdict tests run while pipeline tests skip per-test via
+# ``robyn_test_client``. No-op when a real ``robyn`` is installed.
+from tests.support.robyn_client import install_robyn_stub_if_missing  # noqa: E402
+
+install_robyn_stub_if_missing()
+
 
 @pytest.fixture(autouse=True)
 def _disable_pip_skill_discovery(monkeypatch):

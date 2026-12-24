@@ -7,18 +7,14 @@ from pathlib import Path
 
 import pytest
 
-try:
-    from robyn.testing import TestClient as _TestClient
-except ModuleNotFoundError:  # pragma: no cover - Windows/CI installs without the test helper
-    pytest.skip("robyn.testing is unavailable", allow_module_level=True)
-
 import server.service.config.lsp as service
 import server.trigger.http.lsp_config  # noqa: F401  (route registration)
 from server.trigger.core import app
+from tests.support.robyn_client import robyn_test_client
 
 pytestmark = [pytest.mark.unit, pytest.mark.timeout(60)]
 
-client = _TestClient(app)
+client = robyn_test_client(app)
 _SESSION = "lsp-config-route"
 _JSON = {"Content-Type": "application/json"}
 

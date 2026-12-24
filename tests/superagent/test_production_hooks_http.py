@@ -4,20 +4,17 @@ from __future__ import annotations
 
 import pytest
 
-pytest.importorskip("robyn.testing", reason="robyn.testing is unavailable")
-
-from robyn.testing import TestClient as _TestClient  # noqa: E402
-
-from agent.tools.subagent.registry import clear as clear_registry  # noqa: E402
-from agent.tools.subagent.spawn import core as spawn_core  # noqa: E402
-from server.service import superagent_hooks  # noqa: E402
-from server.trigger.auth import TOKEN_HEADER, gateway_token  # noqa: E402
-from server.trigger.core import app  # noqa: E402
-from server.trigger.http import superagent as loopback  # noqa: E402
-from superagent.app.sessions import MAIN_SESSION_KEY  # noqa: E402
+from agent.tools.subagent.registry import clear as clear_registry
+from agent.tools.subagent.spawn import core as spawn_core
+from server.service import superagent_hooks
+from server.trigger.auth import TOKEN_HEADER, gateway_token
+from server.trigger.core import app
+from server.trigger.http import superagent as loopback
+from superagent.app.sessions import MAIN_SESSION_KEY
+from tests.support.robyn_client import robyn_test_client
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
-client = _TestClient(app)
+client = robyn_test_client(app)
 
 
 @pytest.fixture(autouse=True)

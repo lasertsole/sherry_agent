@@ -4,19 +4,14 @@ from __future__ import annotations
 
 import pytest
 
-# Aliased: a bare TestClient name makes pytest try to collect the class.
-try:
-    from robyn.testing import TestClient as _TestClient
-except ModuleNotFoundError:  # pragma: no cover - Windows/CI installs without the test helper
-    pytest.skip("robyn.testing is unavailable", allow_module_level=True)
-
 from server.trigger.auth import TOKEN_HEADER, gateway_token
 from server.trigger.core import app
 from server.trigger.http import superagent as loopback
 from superagent.app.sessions import MAIN_SESSION_KEY, Sessions
+from tests.support.robyn_client import robyn_test_client
 
 pytestmark = [pytest.mark.integration, pytest.mark.timeout(60)]
-client = _TestClient(app)
+client = robyn_test_client(app)
 
 
 @pytest.fixture(autouse=True)
