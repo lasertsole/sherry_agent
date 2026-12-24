@@ -9,38 +9,30 @@ result text classifies as a failure allowed by ``retry_on``, the step is
 re-dispatched instead of marked done - the failure result is still recorded.
 """
 
+from __future__ import annotations
+
 import asyncio
-import json
 import time
-from typing import Any
 
 from langchain_core.tools import tool
 from loguru import logger
 
 from config.features import COMPLETION_JUDGE, TASKFLOW_INFRA
 from agent.tools.subagent.registry.queries import get_run_for_step
-from agent.tools.subagent.spawn.completion_judge import CompletionVerdict
-from agent.tools.subagent.structured_output import (
-    parse_structured_output,
-    validate_structured_output,
-)
-from ..config import StepOutcome, StepStatus, TaskFlowStatus
+from ..config import StepStatus, TaskFlowStatus
 from ..registry import store_sqlite
 from ..self_eval import judge_step_self_eval
-from ..step_state import set_step_status
+from agent.tools.pub_base import SessionId
+from . import _resume_persistence as rp
+from ._resume_persistence import ResumeDecision
+from . import _resume_verdict as rv
 from ._retry import (
     apply_redispatch,
-    normalize_policy,
-    requester_key_for_retry,
-    should_retry_failure,
     spawn_replacement,
-    spawn_step_replacement,
     step_retry_count,
     step_spawn_kwargs,
-    wait_before_retry,
     with_judge_feedback,
 )
-from agent.tools.pub_base import SessionId
 from ._shared import (
     apply_chain_updates,
     apply_dispatched_steps,
@@ -49,18 +41,13 @@ from ._shared import (
     build_task_with_dep_results,
     deps_satisfied,
     is_auto_dispatch_step,
-    is_structurally_deadlocked,
     is_terminal,
-    manual_dispatch_checkpoint_hint,
-    PAUSE_STRUCTURAL_DEADLOCK,
     not_found_error,
     requester_session_key,
     result_hash,
     spawn_failure_record,
     step_status,
-    steps_summary,
     terminal_error,
-    unlock_dependents,
     update_flow_with_conflict_retry,
 )
 
@@ -240,7 +227,7 @@ async def taskflow_resume(
     flow to running when it was waiting. Resuming with the SAME
     child_session_key and result again is a no-op (already resumed), so
     duplicate deliveries never inject twice. Pass expected_revision to fail
-    fast on concurrent writers. Pass
+    fast on concurrent writerv. Pass
     token_usage={"input_tokens": N, "output_tokens": M, "model_name": "..."} to
     accumulate the child's token spend and estimated cost onto the flow.
 
@@ -295,31 +282,15 @@ async def taskflow_resume(
     be resumed at all: wait for it, do not speak for it. ``force_result`` is an
     INTERNAL escape (never exposed in the tool schema) for tests/maintenance.
     """
+    declared_outcome, approval, error = rv.parse_approval_and_outcome(
+        approval_context, step_outcome
+    )
+    if error:
+        return error
     flow_id = (flow_id or "").strip()
     child_session_key = (child_session_key or "").strip()
     step_id = (step_id or "").strip()
     result = result or ""
-    declared_outcome = (step_outcome or "").strip().lower() or None
-    approval: dict | None = None
-    if isinstance(approval_context, dict):
-        keyword = str(approval_context.get("keyword") or "").strip()
-        if not keyword:
-            return "Error: approval_context requires a non-empty keyword"
-        approval = {
-            "keyword": keyword,
-            "tool": str(approval_context.get("tool") or "").strip(),
-            "args_hash": str(approval_context.get("args_hash") or "").strip(),
-        }
-    if declared_outcome == "approved":
-        if approval is None:
-            return "Error: step_outcome='approved' requires approval_context {keyword, tool}"
-    elif declared_outcome is not None and declared_outcome not in {
-        member.value for member in StepOutcome
-    }:
-        allowed = ", ".join(member.value for member in StepOutcome)
-        return f"Error: step_outcome must be one of: {allowed}, approved"
-    if approval is not None and declared_outcome != "approved":
-        return "Error: approval_context requires step_outcome='approved'"
     if not flow_id:
         return "Error: flow_id is required"
     if approval is None and not child_session_key and not result:
@@ -356,95 +327,19 @@ async def taskflow_resume(
     # ── Result source (2026-11-24) ─────────────────────────────────────────
     # Omitting `result` means "use the child's own result". The parent only
     # ever sees the DELIVERY CARRIER (capped at ~4k chars), so requiring it to
-    # retype a long report invites a short summary in place of the real thing;
-    # a DeepSWE run lost a 24k research report exactly that way and the judge
-    # then (correctly) rejected the 452-char summary. The stored completion is
-    # the source of truth; `force_result` is the explicit opt-out.
-    child_run = None
-    if child_session_key:
-        try:
-            child_run = get_run_for_step(
-                flow_id=flow_id,
-                step_id=step_id or None,
-                child_session_key=child_session_key,
-            )
-        except Exception:  # noqa: BLE001 - registry unavailable: keep the old path
-            child_run = None
-    # A schema-bound step is a STRUCTURED-CONTRACT step: the caller passes the
-    # validated JSON (often a short one), and Tier 1 parses `result` against the
-    # schema. Defaulting that to the child's prose answer would break the
-    # contract, so the stored-text default and the summary guard apply to
-    # PROSE steps only; schema steps keep the pre-change behaviour exactly.
-    if step_id:
-        schema_step = next(
-            (
-                step
-                for step in state_steps
-                if isinstance(step, dict) and str(step.get("step_id") or "") == step_id
-            ),
-            None,
-        )
-    else:
-        schema_step = next(
-            (
-                step
-                for step in state_steps
-                if isinstance(step, dict) and step.get("child_session_key") == child_session_key
-            ),
-            None,
-        )
-    schema_bound = isinstance((schema_step or {}).get("response_schema"), dict)
-    stored_result = ""
-    child_outcome = ""
-    child_status = None
-    if child_run is not None:
-        stored_result = str(getattr(child_run.completion, "result_text", "") or "")
-        outcome = getattr(child_run.execution, "outcome", None)
-        child_outcome = str(getattr(outcome, "status", "") or "")
-        child_status = child_run.execution.status
-    if child_run is not None and not force_result:
-        from agent.tools.subagent.types.registry import ExecutionStatus
-
-        if child_status != ExecutionStatus.TERMINAL:
-            started = getattr(child_run.execution, "started_at", None)
-            elapsed = f"{max(0.0, time.monotonic() - started):.0f}s" if started else "unknown"
-            return (
-                f"Error: child {child_session_key} is still {child_status} (elapsed {elapsed}); "
-                "its result is not final. Call taskflow(action='wait_all') to wait for the "
-                "whole flow to stop (or resume after it settles), or pass force_result=true "
-                "to override deliberately."
-            )
-    supplied_result = bool(result.strip())
-    if (
-        child_run is not None
-        and stored_result.strip()
-        and structured_result is None
-        and not force_result
-        and not schema_bound
-    ):
-        if not supplied_result:
-            result = stored_result
-        elif (
-            declared_outcome in (None, "success", "partial")
-            and len(stored_result) >= 2 * len(result)
-            and len(stored_result) >= 2000
-        ):
-            return (
-                f"Error: the supplied result is {len(result)} chars but the child already stored "
-                f"{len(stored_result)} chars (completion.result_text). Omit `result` to inject the "
-                "child's own result, or pass force_result=true to submit a deliberate summary."
-            )
-    result_source = ""
-    if structured_result is None:
-        if child_run is not None and stored_result.strip() and not supplied_result:
-            result_source = "child_completion"
-        elif supplied_result:
-            result_source = "caller"
-    source_text = ""
-    if result_source:
-        source_text = f"\n  result_source={result_source} ({len(result)} chars)"
-        if child_outcome:
-            source_text += f", child_outcome={child_outcome}"
+    # retype a long report invites a short summary in place of the real thing.
+    result, source_text, error = rv.resolve_result_source(
+        flow_id=flow_id,
+        child_session_key=child_session_key,
+        step_id=step_id,
+        result=result,
+        declared_outcome=declared_outcome,
+        state_steps=state_steps,
+        structured_result=structured_result,
+        force_result=force_result,
+    )
+    if error:
+        return error
 
     result_hash_value = result_hash(
         child_session_key,
@@ -466,400 +361,79 @@ async def taskflow_resume(
     # blocked dependents. The auto-dispatch wave (below) then starts the
     # unlocked downstream AND any sibling that was already ready.
     steps = list(state.get("steps") or [])
-    if step_id:
-        # An explicit step_id used to be IGNORED (the lookup only matched the
-        # child key), so resuming an undispatched step recorded an orphan
-        # result with step_id=None while the step stayed ready — a silent
-        # no-op. Resolve by id and refuse the meaningless cases.
-        by_id = next((s for s in steps if str(s.get("step_id") or "") == step_id), None)
-        if by_id is None:
-            return f"Error: step_id '{step_id}' does not exist in flow '{flow_id}'"
-        bound_child = str(by_id.get("child_session_key") or "")
-        if child_session_key and bound_child != child_session_key:
-            return (
-                f"Error: step '{step_id}' is dispatched to child "
-                f"'{bound_child or '<none>'}', not '{child_session_key}'"
-            )
-        if explicit_step_id and StepStatus(str(by_id.get("status") or "")) in (
-            StepStatus.READY,
-            StepStatus.BLOCKED,
-        ):
-            return (
-                f"Error: step '{step_id}' has not been dispatched "
-                f"(status={by_id.get('status')}); dispatch it first, then resume with the "
-                "child_session_key it returns"
-            )
-        step = by_id
-    else:
-        matching = [s for s in steps if s.get("child_session_key") == child_session_key]
-        step = matching[-1] if matching else None
-    resolved_step_id = step.get("step_id") if step is not None else None
-    step_id = str(resolved_step_id) if resolved_step_id is not None else None
+    step, step_id, error = rv.resolve_step_for_resume(
+        flow_id=flow_id,
+        steps=steps,
+        step_id=step_id,
+        child_session_key=child_session_key,
+        explicit_step_id=explicit_step_id,
+        result_hash_value=result_hash_value,
+        declared_outcome=declared_outcome,
+        supplied_result=bool(result.strip()),
+        structured_result=structured_result,
+        force_result=force_result,
+    )
+    if error:
+        return error
     pre_status = str(step.get("status") or "") if step is not None else ""
-    if step is not None and (
-        pre_status == StepStatus.CANCELLED.value
-        or (
-            pre_status == StepStatus.DONE.value
-            and not supplied_result
-            and structured_result is None
-        )
-    ):
-        # Closed/terminal step: a late empty delivery must not append another
-        # result record or re-run a judge over already-closed work. An
-        # explicit, different caller-supplied result keeps the legacy behavior.
-        return (
-            f"TaskFlow resume skipped (step already {pre_status}): flow_id={flow_id}, "
-            f"step_id={step_id}, result_hash={result_hash_value}"
-        )
-    if (
-        step is not None
-        and pre_status == StepStatus.FAILED.value
-        and declared_outcome == StepOutcome.FAILURE.value
-        and not supplied_result
-        and not force_result
-    ):
-        return (
-            f"TaskFlow resume skipped (step already failed): flow_id={flow_id}, "
-            f"step_id={step_id}, result_hash={result_hash_value}"
-        )
 
-    result_record = {
-        "child_session_key": child_session_key,
-        "result": result,
-        "result_hash": result_hash_value,
-        "injected_at": time.time(),
-    }
-    results.append(result_record)
-    state["results"] = results
+    decision = await rp.decide_resume_outcome(
+        step=step,
+        steps=steps,
+        results=results,
+        state=state,
+        result=result,
+        structured_result=structured_result,
+        declared_outcome=declared_outcome,
+        validation_criteria=validation_criteria,
+        pre_status=pre_status,
+        flow_id=flow_id,
+        session_id=session_id,
+        step_id=step_id,
+        result_hash_value=result_hash_value,
+        child_session_key=child_session_key,
+        self_eval_min_score=_self_eval_min_score,
+        self_eval_max_retries=_self_eval_max_retries,
+        judge_step_self_eval=judge_step_self_eval,
+        verify_step=_verification_for_step,
+    )
 
-    # ── Tier 1: structural gate (expectation -> actual pairing) ──────────────
-    # Nothing here calls a model: a schema-less step skips it entirely, keeping
-    # pre-closure flows byte-identical.
-    schema = step.get("response_schema") if step is not None else None
-    parsed_result: Any = structured_result
-    schema_validated: bool | None = None
-    schema_error: str | None = None
-    # An explicitly failed/blocked/skipped child did not promise a structured
-    # result; never turn its empty/prose output into a schema contradiction.
-    # Only success/partial (and undeclared) outcomes go through Tier 1.
-    if schema is not None and declared_outcome in (None, "success", "partial"):
-        if parsed_result is None:
-            parsed_result, schema_error = parse_structured_output(result, schema)
-            if schema_error and schema_error.startswith("Output is not valid JSON:"):
-                # Preserve the pre-parser feedback wording ("result is not JSON")
-                # that retry prompts and older callers look for.
-                schema_error = "result is not JSON:" + schema_error.split(":", 1)[1]
-        else:
-            schema_ok, schema_error = validate_structured_output(
-                json.dumps(parsed_result, ensure_ascii=False, default=str), schema
-            )
-            if not schema_ok:
-                parsed_result = None
-        if parsed_result is not None and schema_error is None:
-            schema_validated = True
-            result_record["structured_result"] = parsed_result
-        else:
-            schema_validated = False
-            schema_error = schema_error or "no structured result to validate"
-    result_record["step_id"] = step_id
-    result_record["schema_validated"] = schema_validated
-    if declared_outcome is not None:
-        result_record["step_outcome"] = declared_outcome
+    return await _commit_and_report(
+        flow=flow,
+        flow_id=flow_id,
+        revision=revision,
+        session_id=session_id,
+        step=step,
+        step_id=step_id,
+        decision=decision,
+        result_hash_value=result_hash_value,
+        declared_outcome=declared_outcome,
+        results=results,
+        source_text=source_text,
+        auto_dispatch=auto_dispatch,
+        child_session_key=child_session_key,
+        token_usage=token_usage,
+    )
 
-    retry_text = ""
-    redispatched_key: str | None = None
-    retry_count_after: int | None = None
-    retry_chain_updates: dict[str, str] = {}
-    retry_retired_keys: list[str] = []
-    if step is not None:
-        policy = normalize_policy(step)
-        if policy is not None and should_retry_failure(
-            step, result, schema_validated=schema_validated
-        ):
-            requester_key = requester_key_for_retry(state, session_id)
-            await wait_before_retry(policy)
-            # Tier 1 short-circuits BEFORE the judge, so ``judge_feedback`` is
-            # empty on a schema failure — the replacement would be re-spawned
-            # with the bare task and would have to guess what was wrong. Hand it
-            # the validator's own message (field path + expected/got), which is
-            # exactly the correction it needs.
-            if schema_validated is False and schema_error:
-                feedback = (
-                    f"Your previous output failed schema validation: {schema_error}. "
-                    "Ensure your output is valid JSON matching the required response_schema."
-                )
-            else:
-                feedback = str(step.get("judge_feedback") or "")
-            try:
-                (
-                    redispatched_key,
-                    retry_chain_updates,
-                    retry_retired_keys,
-                ) = await spawn_step_replacement(
-                    with_judge_feedback(
-                        build_task_with_bindings(
-                            build_task_with_dep_results(step, steps, results),
-                            step,
-                            steps,
-                            results,
-                        ),
-                        feedback,
-                    ),
-                    requester_key,
-                    step,
-                    flow_id=flow_id,
-                    state=state,
-                    # Timeout/crash/exception replacements start a fresh
-                    # session; judge/schema failures continue the same one.
-                    same_session=declared_outcome != StepOutcome.FAILURE.value,
-                )
-            except Exception as exc:
-                retry_text = (
-                    f"\n  retry: re-dispatch failed for step_id={step_id} "
-                    f"({type(exc).__name__}: {exc}); step left done with the failure result"
-                )
-            else:
-                retry_count_after = step_retry_count(step) + 1
-                apply_redispatch(step, redispatched_key, retry_count_after)
-                retry_text = (
-                    f"\n  retry: re-dispatched step_id={step_id}, "
-                    f"child_session_key={redispatched_key}, "
-                    f"retry_count={retry_count_after}/{policy['max_retries']}, "
-                    f"retry_delay_seconds={policy['retry_delay_seconds']}"
-                )
 
-    validation_text = ""
-    judge_text = ""
-    outcome_text = ""
-    if step is not None and redispatched_key is None:
-        criteria = (validation_criteria or "").strip()
-        if criteria:
-            step["validation_criteria"] = criteria
-        stored_criteria = str(step.get("validation_criteria") or "").strip()
-        # Tier 2 criteria: judge_criteria wins over the legacy field.
-        judge_criteria_text = str(step.get("judge_criteria") or "").strip()
-        if judge_criteria_text:
-            validation_text = f"\n  judge_criteria: {judge_criteria_text}"
-        elif stored_criteria:
-            validation_text = f"\n  validation_criteria: {stored_criteria}"
-
-        if schema_validated is False:
-            # Tier 1 failed with no retry left: the expectation was not met.
-            # No judge call — the structure is already known to be wrong. A
-            # repeated failed resume keeps the first fail_reason.
-            if pre_status == StepStatus.FAILED.value:
-                outcome_text = f"\n  outcome: failed (still; schema invalid: {schema_error})"
-            else:
-                set_step_status(
-                    step,
-                    StepStatus.FAILED,
-                    fail_reason=f"response_schema not satisfied: {schema_error}",
-                )
-                outcome_text = f"\n  outcome: failed (schema, no retry left: {schema_error})"
-        elif declared_outcome == StepOutcome.FAILURE.value:
-            # The caller reported a definitive failure: it outranks the gates.
-            if pre_status == StepStatus.FAILED.value:
-                outcome_text = "\n  outcome: failed (still; existing fail_reason preserved)"
-            else:
-                set_step_status(
-                    step,
-                    StepStatus.FAILED,
-                    fail_reason=f"step_outcome=failure: {(result or '')[:200]}",
-                )
-                outcome_text = "\n  outcome: failed (declared by the caller)"
-        elif declared_outcome == StepOutcome.BLOCKED.value:
-            # The run did work but completion was never proven (budget/time
-            # exhausted). Keep the partial result readable and the dependents
-            # blocked; the agent can retry, replan, or cancel the flow.
-            set_step_status(
-                step,
-                StepStatus.BLOCKED,
-                block_reason=f"step_outcome=blocked: {(result or '')[:200]}",
-            )
-            outcome_text = "\n  outcome: blocked (declared by the caller)"
-        elif declared_outcome == StepOutcome.SKIPPED.value:
-            set_step_status(step, StepStatus.SKIPPED, skip_reason="step_outcome=skipped")
-            outcome_text = "\n  outcome: skipped (declared by the caller)"
-        elif step.get("self_evaluate") and (judge_criteria_text or stored_criteria):
-            # Opt-in scored self-evaluation (WorkMode stage 3). This branch is
-            # isolated from the default three-value judge below so the existing
-            # verdict contract is untouched for every other step.
-            min_score = _self_eval_min_score(step)
-            max_retries = _self_eval_max_retries(step)
-            self_eval = await judge_step_self_eval(
-                step_task=str(step.get("task") or ""),
-                criteria=judge_criteria_text or stored_criteria,
-                result_text=result,
-                verification=await _verification_for_step(step),
-                structured_result=parsed_result if schema_validated else None,
-            )
-            step["self_eval_score"] = self_eval.score
-            if self_eval.score is None:
-                # An outage is never a passing score — treat like judge UNKNOWN.
-                if str(COMPLETION_JUDGE.get("on_judge_error", "block")).lower() == "pass":
-                    set_step_status(step, StepStatus.DONE)
-                    judge_text = (
-                        f"\n  judge: PASS (fail-open, self-eval unavailable): {self_eval.reason}"
-                    )
-                else:
-                    set_step_status(
-                        step,
-                        StepStatus.BLOCKED,
-                        block_reason=f"self-eval unavailable (unverified): {self_eval.reason}",
-                    )
-                    judge_text = f"\n  judge: BLOCKED (self-eval outage): {self_eval.reason}"
-            elif self_eval.score >= min_score:
-                set_step_status(step, StepStatus.DONE)
-                judge_text = f"\n  judge: self-eval PASS score={self_eval.score}/{min_score}"
-            elif step_retry_count(step) < max_retries:
-                requester_key = requester_key_for_retry(state, session_id)
-                feedback = (
-                    f"Self-eval score {self_eval.score}/10 (need {min_score}): "
-                    f"{self_eval.reason} {self_eval.feedback}".strip()
-                )
-                try:
-                    (
-                        redispatched_key,
-                        retry_chain_updates,
-                        retry_retired_keys,
-                    ) = await spawn_step_replacement(
-                        with_judge_feedback(
-                            build_task_with_bindings(
-                                build_task_with_dep_results(step, steps, results),
-                                step,
-                                steps,
-                                results,
-                            ),
-                            feedback,
-                        ),
-                        requester_key,
-                        step,
-                        flow_id=flow_id,
-                        state=state,
-                        same_session=True,
-                    )
-                except Exception as exc:  # tool boundary: block instead of raising
-                    set_step_status(
-                        step,
-                        StepStatus.BLOCKED,
-                        block_reason=f"self-eval RETRY re-dispatch failed: {exc}",
-                    )
-                    judge_text = f"\n  judge: self-eval re-dispatch failed: {exc}"
-                else:
-                    retry_count_after = step_retry_count(step) + 1
-                    apply_redispatch(step, redispatched_key, retry_count_after)
-                    step["judge_feedback"] = feedback
-                    judge_text = (
-                        f"\n  judge: self-eval RETRY score={self_eval.score}/{min_score} "
-                        f"({retry_count_after}/{max_retries})"
-                    )
-            else:
-                # Retry budget exhausted: FORCE a pass with an audit marker so
-                # a self-critical model cannot deadlock the flow forever.
-                step["self_eval_forced_pass"] = True
-                set_step_status(step, StepStatus.DONE)
-                judge_text = (
-                    f"\n  judge: self-eval FORCED PASS score={self_eval.score}/{min_score} "
-                    f"after {step_retry_count(step)} retries (max_retries={max_retries})"
-                )
-        elif judge_criteria_text or stored_criteria:
-            # StepJudge is gone: the child CompletionJudge already ran at spawn
-            # completion. Resume only consumes its persisted verdict/feedback.
-            child_key = str(step.get("child_session_key") or "")
-            run = get_run_for_step(
-                flow_id=flow_id,
-                step_id=str(step.get("step_id") or "") or None,
-                child_session_key=child_key,
-            )
-            completion = run.completion if run is not None else None
-            raw_verdict = str(getattr(completion, "judge_verdict", None) or "").strip().lower()
-            judge_reason = str(getattr(completion, "judge_feedback", None) or "").strip()
-            judge_text = ""
-            feedback = judge_reason or "CompletionJudge reported a verified handoff contradiction"
-            if raw_verdict == CompletionVerdict.FAILED.value:
-                feedback = (
-                    judge_reason or "CompletionJudge reported a verified handoff contradiction"
-                )
-                if step_retry_count(step) < COMPLETION_JUDGE["max_retries"]:
-                    requester_key = requester_key_for_retry(state, session_id)
-                    try:
-                        (
-                            redispatched_key,
-                            retry_chain_updates,
-                            retry_retired_keys,
-                        ) = await spawn_step_replacement(
-                            with_judge_feedback(
-                                build_task_with_bindings(
-                                    build_task_with_dep_results(step, steps, results),
-                                    step,
-                                    steps,
-                                    results,
-                                ),
-                                feedback,
-                            ),
-                            requester_key,
-                            step,
-                            flow_id=flow_id,
-                            state=state,
-                            same_session=True,
-                            prior_handoff=getattr(completion, "handoff", None)
-                            if completion is not None
-                            else None,
-                        )
-                    except Exception as exc:  # tool boundary: block instead of raising
-                        set_step_status(
-                            step,
-                            StepStatus.BLOCKED,
-                            block_reason=f"CompletionJudge FAILED re-dispatch failed: {exc}",
-                        )
-                        judge_text = (
-                            f"\n  judge: FAILED re-dispatch failed ({type(exc).__name__}: {exc})"
-                        )
-                    else:
-                        retry_count_after = step_retry_count(step) + 1
-                        apply_redispatch(step, redispatched_key, retry_count_after)
-                        step["judge_feedback"] = feedback
-                        judge_text = (
-                            f"\n  judge: FAILED RETRY ({retry_count_after}/"
-                            f"{COMPLETION_JUDGE['max_retries']}), "
-                            f"child_session_key={redispatched_key}: {feedback}"
-                        )
-                else:
-                    set_step_status(
-                        step,
-                        StepStatus.BLOCKED,
-                        block_reason=(
-                            f"CompletionJudge FAILED retry budget exhausted (retry_count="
-                            f"{step_retry_count(step)}, max_retries={COMPLETION_JUDGE['max_retries']}): "
-                            f"{feedback}"
-                        ),
-                    )
-                    judge_text = f"\n  judge: BLOCKED retry budget exhausted: {feedback}"
-            elif raw_verdict == CompletionVerdict.DONE.value:
-                set_step_status(step, StepStatus.DONE)
-                judge_text = f"\n  judge: PASS {judge_reason}"
-            else:
-                # CONTINUE/DRIFTED should have been settled in the goal loop; a
-                # missing verdict means the judge never ran. Treat it as an
-                # outage, never as a free PASS.
-                if str(COMPLETION_JUDGE.get("on_judge_error", "block")).lower() == "pass":
-                    logger.warning(
-                        "TaskFlow step {}: CompletionJudge unavailable, failing open by config",
-                        step_id,
-                    )
-                    set_step_status(step, StepStatus.DONE)
-                    judge_text = f"\n  judge: PASS (fail-open, judge unavailable): {judge_reason}"
-                else:
-                    set_step_status(
-                        step,
-                        StepStatus.BLOCKED,
-                        block_reason=f"CompletionJudge unavailable (unverified): {judge_reason}",
-                    )
-                    judge_text = f"\n  judge: BLOCKED (unverified, judge outage): {judge_reason}"
-        else:
-            set_step_status(step, StepStatus.DONE)
-    newly_ready: list[str] = []
-
+async def _commit_and_report(
+    *,
+    flow: dict,
+    flow_id: str,
+    revision: int,
+    session_id: SessionId,
+    step: dict | None,
+    step_id: str | None,
+    decision: ResumeDecision,
+    result_hash_value: str,
+    declared_outcome: str | None,
+    results: list[dict],
+    source_text: str,
+    auto_dispatch: bool,
+    child_session_key: str,
+    token_usage: dict | None,
+) -> str:
+    """Persist the decided outcome, auto-dispatch the wave, and render the response."""
     # Resuming a waiting flow returns it to running; a running flow stays running.
     new_status = (
         TaskFlowStatus.RUNNING.value if flow["status"] == TaskFlowStatus.WAITING.value else None
@@ -868,187 +442,59 @@ async def taskflow_resume(
     # Aggregate the child's token spend when the caller reports it. The
     # idempotency guard above already returned for a duplicate delivery, so a
     # redelivered result never double-counts.
-    total_tokens: int | None = None
-    total_cost: float | None = None
-    if token_usage:
-        from config.features import MODEL_PRICING
+    total_tokens, total_cost = rp.compute_token_totals(flow, token_usage)
 
-        input_tokens = int(token_usage.get("input_tokens") or 0)
-        output_tokens = int(token_usage.get("output_tokens") or 0)
-        pricing_table = MODEL_PRICING["model_pricing_per_m_tokens"]
-        model_name = str(token_usage.get("model_name") or "")
-        pricing = pricing_table.get(model_name, pricing_table["_default"])
-
-        total_tokens = int(flow.get("total_tokens") or 0) + input_tokens + output_tokens
-        cost_delta = (
-            input_tokens * pricing["input"] / 1_000_000
-            + output_tokens * pricing["output"] / 1_000_000
-        )
-        total_cost = round(float(flow.get("total_cost") or 0.0) + cost_delta, 6)
-
-    if redispatched_key is not None:
-        replacement_key = redispatched_key
-        replacement_count = retry_count_after or 0
-
-        def build_state(fresh_flow: dict, _attempt: int) -> dict:
-            fresh_state = dict(fresh_flow["state"])
-            fresh_results = list(fresh_state.get("results") or [])
-            if not any(
-                isinstance(r, dict) and r.get("result_hash") == result_hash_value
-                for r in fresh_results
-            ):
-                fresh_results.append(result_record)
-            fresh_steps = list(fresh_state.get("steps") or [])
-            target = next((s for s in fresh_steps if s.get("step_id") == step_id), None)
-            if target is not None:
-                apply_redispatch(target, replacement_key, replacement_count)
-                if step is not None and step.get("judge_feedback"):
-                    target["judge_feedback"] = step["judge_feedback"]
-            fresh_state["results"] = fresh_results
-            fresh_state["steps"] = fresh_steps
-            apply_chain_updates(fresh_state, retry_chain_updates, retry_retired_keys)
-            # This resume is progress: give the finish loop fresh budgets.
-            fresh_state["finish_nudge_count"] = 0
-            fresh_state["consecutive_failures"] = 0
-            return fresh_state
-
-        updated, error = await update_flow_with_conflict_retry(
-            flow_id,
-            revision,
-            flow,
-            build_state,
-            child_keys=[replacement_key],
-            session_id=session_id,
-            update_kwargs={
-                "wait": None,
-                "status": new_status,
-                "total_tokens": total_tokens,
-                "total_cost": total_cost,
-            },
-        )
-        if updated is None:
-            assert error is not None
-            return error
-    else:
-        # The verdict above was decided against the FIRST read, but the write
-        # must survive a concurrent writer: a parallel step of the same flow
-        # finishing at the same moment rewrites the step list, and a plain
-        # ``update_flow`` would lose this result to the conflict. The callback
-        # re-applies the ALREADY-DECIDED outcome (never re-running the judge or
-        # the retry spawn) onto whatever the fresh state holds, then re-derives
-        # the unlock set from it — the ids the persisted state actually carries.
-        decided_fields = (
-            {
-                key: step[key]
-                for key in (
-                    "status",
-                    "fail_reason",
-                    "block_reason",
-                    "skip_reason",
-                    "validation_criteria",
-                )
-                if key in step
-            }
-            if step is not None
-            else {}
-        )
-        unlocked_from_persisted: dict[str, list[str]] = {}
-
-        def build_state(fresh_flow: dict, _attempt: int) -> dict:
-            fresh_state = dict(fresh_flow["state"])
-            fresh_steps = list(fresh_state.get("steps") or [])
-            fresh_results = list(fresh_state.get("results") or [])
-            if step_id is not None:
-                target = next((s for s in fresh_steps if s.get("step_id") == step_id), None)
-                if target is not None:
-                    target.update(decided_fields)
-            if not any(
-                isinstance(r, dict) and r.get("result_hash") == result_hash_value
-                for r in fresh_results
-            ):
-                fresh_results.append(result_record)
-            unlocked_from_persisted["ids"] = unlock_dependents(fresh_steps)
-            fresh_state["steps"] = fresh_steps
-            fresh_state["results"] = fresh_results
-            # A resume is progress: reset the nudge and real-failure budgets.
-            # The protocol streak only clears when a step actually reached done.
-            fresh_state["finish_nudge_count"] = 0
-            fresh_state["consecutive_failures"] = 0
-            if decided_fields.get("status") == StepStatus.DONE.value:
-                fresh_state["protocol_violation_streak"] = 0
-            # Structural deadlock: no ready and no dispatched step remains but
-            # work is unfinished. Pause so the stall reminder can surface the
-            # decision instead of waiting for the time-based liveness sweep.
-            if not fresh_state.get("pause_reason") and is_structurally_deadlocked(fresh_steps):
-                fresh_state["pause_reason"] = PAUSE_STRUCTURAL_DEADLOCK
-                fresh_state["paused_at"] = time.time()
-            return fresh_state
-
-        updated, error = await update_flow_with_conflict_retry(
-            flow_id,
-            revision,
-            flow,
-            build_state,
-            child_keys=[child_session_key] if child_session_key else [],
-            session_id=session_id,
-            update_kwargs={
-                "wait": None,
-                "status": new_status,
-                "total_tokens": total_tokens,
-                "total_cost": total_cost,
-            },
-        )
-        if updated is None:
-            assert error is not None
-            return error
-        newly_ready = unlocked_from_persisted.get("ids", newly_ready)
+    updated, newly_ready, error = await rp.persist_resume_state(
+        flow=flow,
+        flow_id=flow_id,
+        revision=revision,
+        session_id=session_id,
+        step=step,
+        step_id=step_id,
+        result_record=decision.result_record,
+        result_hash_value=result_hash_value,
+        declared_outcome=declared_outcome,
+        redispatched_key=decision.redispatched_key,
+        retry_count_after=decision.retry_count_after,
+        retry_chain_updates=decision.retry_chain_updates,
+        retry_retired_keys=decision.retry_retired_keys,
+        new_status=new_status,
+        total_tokens=total_tokens,
+        total_cost=total_cost,
+        child_session_key=child_session_key,
+    )
+    if updated is None:
+        return error or "Error: taskflow resume state write failed"
 
     # Auto-dispatch the wave this resume unlocked, plus every sibling that was
     # already ready but never dispatched. A resume is the flow's natural wave
     # boundary: without the full scan the loop can follow one branch and leave a
     # parallel branch parked until finish's ``dag_completeness`` gate. Fail-open: a step that
     # cannot spawn stays ready and is named in the answer for a manual retry.
-    dispatched_now: list[str] = []
-    dispatch_failures: list[str] = []
-    if auto_dispatch and not is_terminal(updated["status"]):
-        fresh_steps = list((updated["state"] or {}).get("steps") or [])
-        all_ready = [
-            str(step["step_id"])
-            for step in fresh_steps
-            if step.get("step_id") is not None
-            and step_status(step) == StepStatus.READY
-            and is_auto_dispatch_step(step)
-            and not step.get("child_session_key")
-            and deps_satisfied(step, fresh_steps)
-        ]
-        to_dispatch = list(dict.fromkeys([*newly_ready, *all_ready]))
-        if to_dispatch:
-            dispatched_now, dispatch_failures = await _auto_dispatch_ready(
-                flow_id, to_dispatch, session_id
-            )
-            updated = await store_sqlite.get_flow(flow_id, session_id) or updated
-    counts = steps_summary(list((updated["state"] or {}).get("steps") or []))
-
-    counts_text = ",".join(f"{status}={counts[status]}" for status in _STATUS_ORDER)
-    unlocked_text = ",".join(newly_ready)
-    dispatched_text = ",".join(dispatched_now)
-    failure_text = "; ".join(dispatch_failures)
-    checkpoint_hint = manual_dispatch_checkpoint_hint(
-        list((updated.get("state") or {}).get("steps") or [])
+    updated, dispatched_now, dispatch_failures = await rp.auto_dispatch_wave(
+        updated=updated,
+        flow_id=flow_id,
+        newly_ready=newly_ready,
+        auto_dispatch=auto_dispatch,
+        session_id=session_id,
+        dispatch_ready=_auto_dispatch_ready,
     )
-    return (
-        f"TaskFlow resumed: flow_id={flow_id}, revision={updated['expected_revision']}, "
-        f"results={len(results)}, status={updated['status']}, step_id={step_id}, "
-        f"unlocked=[{unlocked_text}], step_statuses={counts_text}"
-        f"{validation_text}"
-        f"{retry_text}"
-        f"{judge_text}"
-        f"{source_text}"
-        f"{outcome_text}"
-        f"{_schema_text(schema_validated, schema_error)}"
-        f"\n  auto_dispatched=[{dispatched_text}]"
-        + (f"\n  auto_dispatch_failed={failure_text}" if failure_text else "")
-        + (f"\n  {checkpoint_hint}" if checkpoint_hint else "")
+    return rp.format_resume_response(
+        flow_id=flow_id,
+        updated=updated,
+        results=results,
+        step_id=step_id,
+        newly_ready=newly_ready,
+        status_order=_STATUS_ORDER,
+        validation_text=decision.validation_text,
+        retry_text=decision.retry_text,
+        judge_text=decision.judge_text,
+        source_text=source_text,
+        outcome_text=decision.outcome_text,
+        schema_validated=decision.schema_validated,
+        schema_error=decision.schema_error,
+        dispatched_now=dispatched_now,
+        dispatch_failures=dispatch_failures,
     )
 
 
@@ -1229,10 +675,4 @@ async def _auto_dispatch_ready_locked(
     return dispatched, failures
 
 
-def _schema_text(schema_validated: bool | None, schema_error: str | None) -> str:
-    """One response line for the Tier 1 verdict (nothing when no schema ran)."""
-    if schema_validated is None:
-        return ""
-    if schema_validated:
-        return "\n  schema: validated"
-    return f"\n  schema: invalid ({schema_error})"
+_schema_text = rp._schema_text
