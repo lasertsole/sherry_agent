@@ -42,6 +42,28 @@ def _make_task(root: Path, task_id: str = "demo-task", base: str = "abc123") -> 
     return task
 
 
+def test_task_instruction_normalizes_conflicting_commit_boilerplate():
+    from types import SimpleNamespace
+
+    from evals.deepswe import suite
+
+    task = SimpleNamespace(
+        instruction=(
+            "Fix the demo bug.\n\n"
+            "IMPORTANT: Please work on this in a new branch from main and "
+            "commit everything when you are done.\n"
+        )
+    )
+
+    cleaned = suite._task_instruction(task)
+
+    assert "Fix the demo bug." in cleaned
+    assert "new branch from main" not in cleaned
+    assert "commit everything" not in cleaned
+    assert "uncommitted" in cleaned
+    assert not any("commit everything" in item for item in suite._acceptance_checklist(cleaned))
+
+
 def test_parse_and_validate_task(tmp_path: Path):
     _make_task(tmp_path)
 

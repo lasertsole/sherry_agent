@@ -285,6 +285,28 @@ def test_localize_instruction_maps_container_paths():
     assert external_bench.localize_instruction("/app", host, "/app") == str(host)
 
 
+def test_normalize_task_instruction_replaces_conflicting_commit_boilerplate():
+    text = (
+        "Fix the demo bug.\n\n"
+        "IMPORTANT: Please work on this in a new branch from main and "
+        "commit everything when you are done.\n"
+    )
+
+    normalized = external_bench.normalize_task_instruction(text)
+
+    assert "Fix the demo bug." in normalized
+    assert "new branch from main" not in normalized
+    assert "commit everything" not in normalized
+    assert "uncommitted" in normalized
+    assert "working-tree diff" in normalized
+
+
+def test_normalize_task_instruction_leaves_an_unrelated_task_unchanged():
+    text = "Implement a git commit --amend wrapper.\n"
+
+    assert external_bench.normalize_task_instruction(text) == text
+
+
 def test_image_tag_and_container_name_are_docker_safe():
     tag = external_bench.image_tag("terminal-bench", "Hello World/Task", "abc123")
 

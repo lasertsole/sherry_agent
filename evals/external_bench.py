@@ -1075,6 +1075,35 @@ def _install_child_terminal_bridge(swap: Any) -> None:
     agent_tools.build_main_tools = _bridged_build  # type: ignore[assignment]
 
 
+_CONFLICTING_COMMIT_BOILERPLATE = re.compile(
+    r"^\s*IMPORTANT:\s*Please work on this in a new branch from main "
+    r"and commit everything when you are done\.?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_EVAL_WORKTREE_INSTRUCTION = (
+    "IMPORTANT: Leave your changes uncommitted in the working tree; "
+    "do not create a new branch or run git commit. "
+    "The verifier grades the working-tree diff."
+)
+
+
+def normalize_task_instruction(text: str) -> str:
+    """Rewrite DeepSWE's branch/commit boilerplate to match the eval rules.
+
+    The benchmark task text asks the solver to work on a new branch and commit
+    everything, while the harness forbids ``git commit`` and grades only the
+    working-tree diff. Passing both to the agent (and to TaskFlow's goal judge)
+    creates a contradictory requirement; replace that boilerplate with the
+    harness's actual contract. Other instructions are left untouched.
+    """
+    if not text:
+        return text
+    if not _CONFLICTING_COMMIT_BOILERPLATE.search(text):
+        return text
+    normalized = _CONFLICTING_COMMIT_BOILERPLATE.sub(_EVAL_WORKTREE_INSTRUCTION, text)
+    return normalized.strip()
+
+
 def localize_instruction(text: str, host_workdir: Path, workdir: str) -> str:
     """Rewrite container-absolute task paths to the host copy the agent edits.
 

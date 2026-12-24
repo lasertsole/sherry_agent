@@ -193,6 +193,9 @@ def _build_prompt(task: str, repo: Path, base_commit: str) -> str:
     if not instruction_file.is_file():
         instruction_file = local_root() / "tasks-py-node" / task / "instruction.md"
     instruction = instruction_file.read_text(encoding="utf-8")
+    from evals.external_bench import normalize_task_instruction
+
+    instruction = normalize_task_instruction(instruction)
     instruction = instruction.replace("/app", str(repo))
     return f"""{instruction}
 

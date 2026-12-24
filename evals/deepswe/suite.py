@@ -463,6 +463,11 @@ def _work_root(results_dir: Path) -> Path:
     return base / results_dir.name
 
 
+def _task_instruction(task: Any) -> str:
+    """Task text after harness-compatible normalization (see external_bench)."""
+    return external_bench.normalize_task_instruction(str(task.instruction))
+
+
 def _acceptance_checklist(instruction: str, *, limit: int = 8) -> list[str]:
     """Backward-compatible local alias for the shared checklist extractor."""
     return acceptance_checklist(instruction, limit=limit)
@@ -1175,12 +1180,13 @@ async def _run_task(
 
             set_session_experience_extraction(session_id, enabled=True)
 
-        checklist_items = _acceptance_checklist(task.instruction)
+        task_instruction = _task_instruction(task)
+        checklist_items = _acceptance_checklist(task_instruction)
         external_bench.set_reviewer_checklist(checklist_items)
         checklist = _checklist_block(checklist_items)
         result["acceptance_checklist"] = checklist_items
         prompt = _PROMPT.format(
-            instruction=external_bench.localize_instruction(task.instruction, host_workdir, "/app"),
+            instruction=external_bench.localize_instruction(task_instruction, host_workdir, "/app"),
             repo=task.repo,
             base=task.base_commit[:12],
             project_dir=host_workdir,
@@ -1411,7 +1417,7 @@ async def _run_task(
             experience = diag.get("experience") or {}
             if reuse_judge.applicable(experience):
                 diag["reuse"] = await reuse_judge.judge_reuse(
-                    task=str(task.instruction),
+                    task=_task_instruction(task),
                     checklist=list(result.get("acceptance_checklist") or []),
                     experience=experience,
                     outcome={
@@ -1520,7 +1526,7 @@ async def _run_skill_eval(
         except OSError:
             patch = ""
     context = se.render_accuracy_context(
-        instruction=str(task.instruction),
+        instruction=_task_instruction(task),
         checklist=list(baseline.get("acceptance_checklist") or []),
         baseline=baseline,
         patch=patch,

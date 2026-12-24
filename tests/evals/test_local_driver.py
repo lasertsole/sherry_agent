@@ -337,3 +337,24 @@ def test_run_worker_passes_the_policy_override(
     assert isinstance(env, dict)
     assert env["SHERRY_LOCAL_EVAL_SANDBOX_POLICY"] == "off"
     assert env["SHERRY_CODE_INTEL_DB"] == str(code_intel_db)
+
+
+def test_build_prompt_removes_conflicting_commit_instruction(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    tasks = tmp_path / "tasks"
+    monkeypatch.setattr(local_driver, "tasks_dir", lambda: tasks)
+    _write(
+        tasks / "task" / "instruction.md",
+        "Fix the demo bug.\n\n"
+        "IMPORTANT: Please work on this in a new branch from main and "
+        "commit everything when you are done.\n",
+    )
+
+    prompt = local_driver._build_prompt("task", tmp_path / "repo", "abcdef123456")
+
+    assert "Fix the demo bug." in prompt
+    assert "new branch from main" not in prompt
+    assert "commit everything" not in prompt
+    assert "uncommitted" in prompt
+    assert "working-tree diff" in prompt
