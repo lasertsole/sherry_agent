@@ -193,6 +193,7 @@ class TrajectoryStore:
             Path(db_path) if db_path is not None else Path(SESSIONS_DIR) / "trajectory.db"
         )
         self._lock = asyncio.Lock()
+        self._ensure_lock = asyncio.Lock()
         self._ready = False
         #: ``session_id -> monotonic`` of the last prune; see ``_prune_if_due``.
         self._last_prune: dict[str, float] = {}
@@ -205,16 +206,22 @@ class TrajectoryStore:
     async def _ensure(self) -> None:
         if self._ready:
             return
-        self._db_path.parent.mkdir(parents=True, exist_ok=True)
+        # Serialize first-open schema creation: two concurrent connections
+        # running CREATE TABLE IF NOT EXISTS can race with "database schema has
+        # changed", and the fail-open append/read would silently drop the row.
+        async with self._ensure_lock:
+            if self._ready:
+                return
+            self._db_path.parent.mkdir(parents=True, exist_ok=True)
 
-        async with _connect(self._db_path) as db:
-            # WAL lives in the database header (set once); busy_timeout does NOT
-            # (per connection, defaults to 0) — _connect sets it on every open.
-            await db.execute("PRAGMA journal_mode = WAL")
-            for ddl in self._ddls():
-                await db.execute(ddl)
-            await db.commit()
-        self._ready = True
+            async with _connect(self._db_path) as db:
+                # WAL lives in the database header (set once); busy_timeout does NOT
+                # (per connection, defaults to 0) — _connect sets it on every open.
+                await db.execute("PRAGMA journal_mode = WAL")
+                for ddl in self._ddls():
+                    await db.execute(ddl)
+                await db.commit()
+            self._ready = True
 
     # -- writes -----------------------------------------------------------
 
