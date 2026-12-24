@@ -93,8 +93,12 @@ async def test_child_trajectory_event_lands_on_child_turn_even_without_parent_sc
     async def fake_scoped(run_arg, **kwargs):
         seen_turn["id"] = current_turn_id.get()
         record_experience_event(run.child_session_key, "ptc", "prefill", True)
-        # record_event schedules the append on the running loop; yield to it.
-        await asyncio.sleep(0.05)
+        # record_event schedules the append on the running loop; wait until the
+        # background write is visible instead of racing a fixed sleep.
+        for _ in range(200):
+            if await store.read(run.child_session_key):
+                break
+            await asyncio.sleep(0.025)
 
     monkeypatch.setattr(lc, "_execute_subagent_scoped", fake_scoped)
 
