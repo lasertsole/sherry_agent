@@ -32,10 +32,12 @@ on a dedicated background event loop, keeping the main agent loop
 unblocked.
 """
 
+import asyncio
 from loguru import logger
 from typing import Any, override
 from collections.abc import Callable, Awaitable
 from langchain_core.messages import AIMessage, ToolMessage
+from langgraph.errors import GraphInterrupt
 from langgraph.prebuilt.tool_node import ToolCallRequest
 from langgraph.types import Command
 from langchain.agents.middleware import AgentMiddleware, AgentState
@@ -67,6 +69,32 @@ class HeartbeatTimeoutError(RuntimeError):
     """Raised when heartbeat staleness threshold is exceeded (graceful termination)."""
 
     pass
+
+
+def _consume_abandoned_tool_task(task: "asyncio.Task[Any]") -> None:
+    """Consume/log a background tool task after a timeout or outer cancellation.
+
+    A timed-out tool is deliberately left running (abandon mode), and an
+    externally cancelled tool task is cancelled by the wrapper. Either way no
+    caller awaits the task any more, so its exception must be retrieved here to
+    avoid asyncio's "Task exception was never retrieved" warning.
+    """
+    if task.cancelled():
+        return
+    try:
+        exc = task.exception()
+    except asyncio.CancelledError:
+        return
+    if exc is None:
+        return
+    if isinstance(exc, GraphInterrupt):
+        logger.debug("HeartbeatStaleness: abandoned tool task paused/interrupted")
+        return
+    logger.warning(
+        "HeartbeatStaleness: abandoned tool task failed ({}): {}",
+        type(exc).__name__,
+        exc,
+    )
 
 
 class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddleware):
@@ -317,6 +345,14 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
         state_register_mem.set_state(session_id, _STATE_KEY_TOOL, None)
         state_register_mem.set_state(session_id, _STATE_KEY_SKIP, False)
 
+    @staticmethod
+    def _reset_after_tool_timeout(session_id: str) -> None:
+        """Clear turn state after a tool hard-timeout (agent must continue)."""
+        state_register_mem.set_state(session_id, _STATE_KEY_TOOL, None)
+        state_register_mem.set_state(session_id, _STATE_KEY_SKIP, False)
+        state_register_mem.set_state(session_id, _STATE_KEY_KILLED, False)
+        state_register_mem.set_state(session_id, _STATE_KEY_STALE, 0)
+
     @override
     def wrap_tool_call(
         self,
@@ -341,6 +377,63 @@ class HeartbeatStaleness(BeforeAgentHooksMixin, AfterAgentHooksMixin, AgentMiddl
         terminal = self._wrap_tool_call_impl(request)
         if terminal is not None:
             return terminal
-        result = await handler(request)
-        self._after_tool_call_impl(request)
-        return result
+
+        session_id = self._sid(request.state)
+        tool_name = str(request.tool_call.get("name", "unknown"))
+        tool = getattr(request, "tool", None)
+        metadata = getattr(tool, "metadata", None)
+        is_skip = self._is_skip_heartbeat(metadata, request.tool_call) or bool(
+            state_register_mem.get_state(session_id, _STATE_KEY_SKIP, False)
+        )
+        if is_skip:
+            # skip_heartbeat tools trust their own timeout (wait_all dynamic
+            # deadline / sessions_yield depth ladder / question suspension).
+            result = await handler(request)
+            self._after_tool_call_impl(request)
+            return result
+
+        timeout = float(self.stale_cycles_in_tool) * float(self.heartbeat_interval_minutes) * 60.0
+        try:
+            task = asyncio.ensure_future(handler(request))
+        except BaseException:
+            state_register_mem.set_state(session_id, _STATE_KEY_TOOL, None)
+            raise
+        try:
+            done, _ = await asyncio.wait({task}, timeout=timeout)
+        except asyncio.CancelledError:
+            # Outer cancellation (user stop, subagent timeout/kill, shutdown)
+            # must still cancel the tool; only the timeout path abandons it.
+            if not task.done():
+                task.cancel()
+            task.add_done_callback(_consume_abandoned_tool_task)
+            raise
+
+        if task in done:
+            try:
+                result = task.result()
+            except BaseException:
+                state_register_mem.set_state(session_id, _STATE_KEY_TOOL, None)
+                raise
+            self._after_tool_call_impl(request)
+            return result
+
+        logger.warning(
+            "[HeartbeatStaleness] tool [{}] timed out after {}s — returning error, "
+            "agent continues (task abandoned in background)",
+            tool_name,
+            timeout,
+        )
+        # A heartbeat tick may have set KILLED at roughly the same time; clear
+        # it so the agent can process this error ToolMessage and continue.
+        self._reset_after_tool_timeout(session_id)
+        task.add_done_callback(_consume_abandoned_tool_task)
+        return ToolMessage(
+            content=(
+                f"Tool timed out after {int(timeout)} seconds. The operation may still "
+                "be running in the background. Try a different approach or simplify "
+                "the command."
+            ),
+            tool_call_id=str(request.tool_call.get("id", "")),
+            name=tool_name,
+            status="error",
+        )

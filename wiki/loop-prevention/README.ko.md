@@ -11,7 +11,7 @@
 1. **성능을 낮추되, 절대 크래시하지 않는다.** 보호 기능은 프로세스를 죽이지 않습니다: 백그라운드 서비스는 *정지*하고, 턴은 *우아하게 끝나며*, 부팅 게이트는 프로세스를 HTTP 전용 모드로 *축소*합니다.
 2. **항상 탈출구를 남긴다.** 모든 브레이커에는 문서화된 수동 리셋(REST 엔드포인트, 상태 파일 삭제, 프로세스 재시작)이 있습니다.
 
-**사실상의 기준(source of truth):** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/execution_advisor/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
+**사실상의 기준(source of truth):** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/execution_advisor/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/heartbeat_staleness/loop_watchdog.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
 
 ## 🎯 개요와 위협 모델
 
@@ -22,7 +22,7 @@
 | **무한 턴** | 모델 호출이 끝나지 않음 | `IterationBudget` (메인 210 / executor 150 / 기타 워커 120, 모델 호출만 — 도구 결과는 무료) |
 | **잘림 재시도 나선** | `max_tokens`로 잘린 도구 호출이 쓰레기 인수로 실행 → 오류 → 모델이 재발행하며 반복을 태움 | `MaxTokensBoostMiddleware`: 미들웨어 내 유한 재호출(3회 재시도, 부스트 상한, 예산 +0) |
 | **오버플로 재시도 나선** | 과대한 컨텍스트가 거부됨 → 압축 실행 → 압축된 컨텍스트도 여전히 오버플로 → 프로바이더가 다시 오류 | `Summarization`: LLM 없는 오버플로 테일 클립을 먼저, 그다음 기존 라우트, 마지막으로 강제 복구 |
-| **멈춘 턴** | 수 분간 진행 없음 (도구 행, 끼인 루프) | `HeartbeatStaleness` 와치독 → `HeartbeatTimeoutError` |
+| **멈춘 턴** | 수 분간 진행 없음 (도구 행, 끼인 루프) | `HeartbeatStaleness` 도구 하드 타임아웃 → 오류 ToolMessage + stale kill → `HeartbeatTimeoutError`; loop-liveness watchdog → `os._exit(75)` |
 | **백그라운드 서비스 루프** | 하트비트 / 스위퍼 / cron 틱이 영원히 실패 | `PeriodicBackoff` (소진 = 서비스 정지) / cron 강등 → 자동 비활성 |
 | **완료 통지 유실 또는 중복** | 서브에이전트는 끝났는데 부모가 통지를 못 받거나 두 번 받음 | 완료 drain (1회만 주입) + announce 재시도 사다리 + 멱등 키 |
 | **크래시-재부팅 루프** | 프로세스가 부팅 중 크래시하고, 슈퍼바이저가 같은 크래시로 재시작 | `CrashLoopBreaker` → HTTP 전용 모드 |
@@ -133,6 +133,10 @@
 ### 턴 수준: `HeartbeatStaleness`, 멈춘 턴 와치독
 
 턴당 1분 타이머(`timer_call_register`)를 등록해 `heartbeat_iter` / `heartbeat_tool` 카운터를 마지막 관측값과 비교합니다. 진행이 있으면 스테일 카운터가 리셋됩니다; 유휴 에이전트에서 **7** 사이클(약 7분), 도구 실행 중에는 **20** 사이클(약 20분) 동안 진행이 없으면 killed 플래그가 설정되고, 다음 에이전트 루프 진입 시 `HeartbeatTimeoutError`를 던져 턴을 우아하게 끝냅니다. 메인과 워커 에이전트 모두에 등록되며, 턴 단위 상태는 `before_agent`에서 리셋되고 타이머는 `after_agent`에서 해제됩니다.
+
+**도구 수준 하드 타임아웃.** `awrap_tool_call`은 `skip_heartbeat`가 아닌 도구에 `stale_cycles_in_tool × heartbeat_interval_minutes` 타임아웃을 적용합니다. 만료되면 로그를 남기고 도구 작업을 포기(취소하지 않음)하며 `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`을 지우고 오류 `ToolMessage`를 반환해 에이전트가 다른 방법을 시도할 수 있게 합니다. `skip_heartbeat` 도구는 이 타임아웃을 우회합니다. 외부 취소(사용자 stop, 서브에이전트 타임아웃/kill, 종료)는 여전히 도구 작업을 취소합니다.
+
+**프로세스 수준 loop-liveness watchdog.** `agent/middlewares/heartbeat_staleness/loop_watchdog.py`는 Robyn startup handler(`server/__main__.py`)에서 시작됩니다: 데몬 스레드가 30초마다 `call_soon_threadsafe`로 메인 이벤트 루프를 프로브하고, 3회 연속 응답이 없으면 종료 코드 75로 하드 종료해 fleet/데스크톱 supervisor가 프로세스를 재시작하게 합니다(독립 개발 프로세스는 그대로 종료됨). async 도구 타임아웃과 하트비트 타이머 자체가 돌 수 없는 루프 정체를 잡습니다.
 
 ### 턴 수준: 사용자 중단, 하위 에이전트 전파, 프로세스 트리
 

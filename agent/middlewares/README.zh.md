@@ -437,6 +437,8 @@ child_agent = RepetitionGuardWrapper(child_graph, phantom_stream_guard=True)
 - 定时器回调将 `(heartbeat_iter, heartbeat_tool)` 与 `_last_heartbeat_iter` / `_last_heartbeat_tool` 比较：有进展则清零过期计数，无进展则加一。空闲状态下累计 `stale_cycles_idle = 7` 次无进展，或卡在同一工具内累计 `stale_cycles_in_tool = 20` 次，则置 `heartbeat_killed = True`——下一次模型 / 工具调用将抛出 `HeartbeatTimeoutError` 而不是继续执行。
 - `after_agent` 停止定时器。
 - 状态键：`heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`，以及 `_last_heartbeat_iter` / `_last_heartbeat_tool`。
+- **工具级硬超时：** `awrap_tool_call` 对非 `skip_heartbeat` 工具设置 `stale_cycles_in_tool × heartbeat_interval_minutes` 超时。超时后放弃（不取消）工具任务，清除 `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`，返回错误 `ToolMessage` 让 Agent 继续；`skip_heartbeat` 工具绕过该超时，外部取消仍会取消工具任务。
+- **进程级循环看门狗：** `loop_watchdog.py` 运行一个守护线程（由 `server/__main__.py` startup handler 启动），每 30 秒探测主事件循环，连续 3 次未响应则用 `os._exit(75)` 硬退出，让 supervisor 重启进程。
 
 ### HumanInTheLoop
 
@@ -1030,7 +1032,8 @@ agent/middlewares/
 │   └── core.py                  # system_prompt_injection + _get_and_reload_system_prompt
 ├── heartbeat_staleness/         # HeartbeatStaleness
 │   ├── __init__.py              # 导出 HeartbeatStaleness
-│   └── core.py                  # HeartbeatStaleness
+│   ├── core.py                  # HeartbeatStaleness
+│   └── loop_watchdog.py         # 进程级 loop-liveness 看门狗
 ├── humanInTheLoop/              # HumanInTheLoop + HITLConfig（有自己的 README）
 │   ├── __init__.py              # 导出 HumanInTheLoop、HITLConfig
 │   ├── types.py                 # 枚举 + 配置数据类（_STATE_PREFIX = "hitl"）

@@ -439,6 +439,8 @@ main과 child 두 체인 모두에서 히스토리 미디어를 `history_media_b
 - 타이머 콜백은 `(heartbeat_iter, heartbeat_tool)`을 `_last_heartbeat_iter` / `_last_heartbeat_tool`과 비교합니다. 진행이 있으면 스테일 카운터를 리셋, 없으면 증가. 아이들 상태에서 `stale_cycles_idle = 7`회, 또는 하나의 도구 안에 갇혀 `stale_cycles_in_tool = 20`회에 도달하면 `heartbeat_killed = True`가 되어, 다음 모델 / 도구 호출은 계속 진행하는 대신 `HeartbeatTimeoutError`를 발생시킵니다.
 - `after_agent`는 타이머를 중지합니다.
 - 상태 키: `heartbeat_iter`, `heartbeat_tool`, `heartbeat_stale`, `heartbeat_killed`, `heartbeat_skip`, 그리고 `_last_heartbeat_iter` / `_last_heartbeat_tool`.
+- **도구 하드 타임아웃:** `awrap_tool_call`은 `skip_heartbeat`가 아닌 도구에 `stale_cycles_in_tool × heartbeat_interval_minutes` 타임아웃을 적용합니다. 만료 시 도구 작업을 포기(취소하지 않음)하고 `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`을 지우며 오류 `ToolMessage`를 반환해 에이전트가 계속 진행하게 합니다. `skip_heartbeat` 도구는 우회하며 외부 취소는 여전히 작업을 취소합니다.
+- **프로세스 루프 와치독:** `loop_watchdog.py`는 데몬 스레드(`server/__main__.py` startup handler가 시작)로 30초마다 메인 이벤트 루프를 프로브하고 3회 연속 실패 시 `os._exit(75)`로 하드 종료해 supervisor가 프로세스를 재시작하게 합니다.
 
 ### HumanInTheLoop
 
@@ -1047,7 +1049,8 @@ agent/middlewares/
 │   └── core.py                  # system_prompt_injection + _get_and_reload_system_prompt
 ├── heartbeat_staleness/         # HeartbeatStaleness
 │   ├── __init__.py              # HeartbeatStaleness 익스포트
-│   └── core.py                  # HeartbeatStaleness
+│   ├── core.py                  # HeartbeatStaleness
+│   └── loop_watchdog.py         # 프로세스 loop-liveness 와치독
 ├── humanInTheLoop/              # HumanInTheLoop + HITLConfig (자체 README 보유)
 │   ├── __init__.py              # HumanInTheLoop, HITLConfig 익스포트
 │   ├── types.py                 # 열거형 + 설정 데이터클래스 (_STATE_PREFIX = "hitl")

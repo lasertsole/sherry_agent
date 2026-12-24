@@ -11,7 +11,7 @@ Two design rules run through every guard below:
 1. **Degrade, never crash.** Protection never takes the process down: background services *stop*, turns *end gracefully*, and the boot gate *narrows the footprint* to HTTP-only mode.
 2. **Always leave a hatch.** Every breaker has a documented manual reset (REST endpoint, state-file delete, or process restart).
 
-**Source of truth:** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/execution_advisor/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
+**Source of truth:** `agent/middlewares/tool_guardrails/core.py`, `agent/middlewares/iteration_budget/core.py`, `agent/middlewares/execution_advisor/core.py`, `agent/middlewares/max_tokens_boost/core.py`, `agent/middlewares/output_repetition_guard/core.py`, `agent/wrapper/repetition_guard.py`, `agent/middlewares/heartbeat_staleness/core.py`, `agent/middlewares/heartbeat_staleness/loop_watchdog.py`, `agent/middlewares/subagent_completion_drain/core.py`, `agent/tools/subagent/announce/delivery.py`, `agent/tools/subagent/announce/idempotency.py`, `models/LLMs/provider_repetition_penalty.py`, `config/models_settings.py`, `runtime/process/periodic_backoff.py`, `runtime/process/crash_loop_breaker.py`, `skills/builtin/core/cron/scripts/base.py`, `skills/builtin/core/heartbeat/scripts/base.py`, `agent/tools/subagent/registry/sweeper.py`, `server/__main__.py`, `server/trigger/http/cron.py`, `server/trigger/__init__.py`, `server/trigger/channels/core.py`, `pub/func/message/overflow_clip.py`.
 
 ## 🎯 Overview & Threat Model
 
@@ -22,7 +22,7 @@ Two design rules run through every guard below:
 | **Unbounded turn** | Model calls never stop | `IterationBudget` (210 main / 150 executor / 120 other workers; model calls only — tool results are free) |
 | **Truncation retry spiral** | A `max_tokens`-truncated tool call executes as garbage → error → the model re-issues it, burning iterations | `MaxTokensBoostMiddleware`: bounded in-middleware re-call (3 retries, capped boost, +0 budget) |
 | **Overflow retry spiral** | An oversized context is rejected → compression fires → the compacted context still overflows → the provider errors again | `Summarization`: no-LLM overflow tail clip first, then the existing overflow route, then forced recovery |
-| **Stuck turn** | No progress for minutes (hung tool, wedged loop) | `HeartbeatStaleness` watchdog → `HeartbeatTimeoutError` |
+| **Stuck turn** | No progress for minutes (hung tool, wedged loop) | `HeartbeatStaleness` tool hard-timeout → error ToolMessage + stale kill → `HeartbeatTimeoutError`; loop-liveness watchdog → `os._exit(75)` |
 | **Background service loop** | Heartbeat / sweeper / cron tick failing forever | `PeriodicBackoff` (exhaustion = service stops) / cron degrade → auto-disable |
 | **Lost or duplicated completion** | Subagent finished, but the parent never hears about it, or hears twice | Completion drain (inject-once) + announce retry ladder + idempotency keys |
 | **Crash-reboot loop** | Process crashes at boot, supervisor restarts into the same crash | `CrashLoopBreaker` → HTTP-only mode |
@@ -136,6 +136,10 @@ The clip never removes, reorders, or injects a message: it replaces content thro
 ### Turn level: `HeartbeatStaleness`, stuck-turn watchdog
 
 Registers a 1-minute timer per turn (`timer_call_register`) that compares `heartbeat_iter` / `heartbeat_tool` counters against the last observation. Any progress resets the stale counter; no progress for **7** cycles (~7 min) on an idle agent or **20** cycles (~20 min) while inside a tool sets a killed flag, and the next agent-loop entry raises `HeartbeatTimeoutError`, ending the turn gracefully. Registered on both main and worker agents; per-turn state resets in `before_agent`, the timer is unregistered in `after_agent`.
+
+**Tool-level hard timeout.** `awrap_tool_call` runs non-`skip_heartbeat` tools under a `stale_cycles_in_tool × heartbeat_interval_minutes` timeout. On expiry it logs, abandons the tool task (does not cancel it), clears `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`, and returns an error `ToolMessage` so the agent can try another approach; `skip_heartbeat` tools bypass this timeout. Outer cancellation (user stop, subagent timeout/kill, shutdown) still cancels the tool task.
+
+**Process-level loop-liveness watchdog.** `agent/middlewares/heartbeat_staleness/loop_watchdog.py` is started from Robyn's startup handler (`server/__main__.py`): a daemon thread probes the main event loop every 30 s via `call_soon_threadsafe`; 3 consecutive misses hard-exit with code 75 so a fleet/desktop supervisor can restart the process (a standalone dev process simply exits). This catches a frozen loop where the async tool timeout and heartbeat timer cannot run at all.
 
 ### Turn level: user cancellation, child fan-out & process trees
 

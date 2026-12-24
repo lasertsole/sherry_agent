@@ -439,6 +439,8 @@ main と child の両チェーンで、履歴メディアを `history_media_budg
 - タイマーのコールバックは `(heartbeat_iter, heartbeat_tool)` を `_last_heartbeat_iter` / `_last_heartbeat_tool` と比較します。進捗があればスタイルカウンターをリセット、なければインクリメント。アイドル中に `stale_cycles_idle = 7` 回、または同一ツール内に停滞して `stale_cycles_in_tool = 20` 回に達すると `heartbeat_killed = True` となり、次のモデル / ツール呼び出しは続行の代わりに `HeartbeatTimeoutError` を送出します。
 - `after_agent` はタイマーを停止します。
 - 状態キー：`heartbeat_iter`、`heartbeat_tool`、`heartbeat_stale`、`heartbeat_killed`、`heartbeat_skip`、および `_last_heartbeat_iter` / `_last_heartbeat_tool`。
+- **ツールハードタイムアウト：** `awrap_tool_call` は `skip_heartbeat` でないツールに `stale_cycles_in_tool × heartbeat_interval_minutes` のタイムアウトをかけます。期限切れ時はツールタスクを放棄（キャンセルしない）し、`heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale` をクリアし、エラー `ToolMessage` を返してエージェントを継続させます。`skip_heartbeat` ツールはバイパスし、外部キャンセルは引き続きタスクをキャンセルします。
+- **プロセスループウォッチドッグ：** `loop_watchdog.py` はデーモンスレッド（`server/__main__.py` の startup handler が起動）でメインイベントループを 30 秒ごとにプローブし、3 回連続失敗で `os._exit(75)` によりハード終了して supervisor に再起動させます。
 
 ### HumanInTheLoop
 
@@ -1052,7 +1054,8 @@ agent/middlewares/
 │   └── core.py                  # system_prompt_injection + _get_and_reload_system_prompt
 ├── heartbeat_staleness/         # HeartbeatStaleness
 │   ├── __init__.py              # HeartbeatStaleness をエクスポート
-│   └── core.py                  # HeartbeatStaleness
+│   ├── core.py                  # HeartbeatStaleness
+│   └── loop_watchdog.py         # プロセス loop-liveness ウォッチドッグ
 ├── humanInTheLoop/              # HumanInTheLoop + HITLConfig（独自の README を持つ）
 │   ├── __init__.py              # HumanInTheLoop、HITLConfig をエクスポート
 │   ├── types.py                 # 列挙型 + 設定データクラス（_STATE_PREFIX = "hitl"）

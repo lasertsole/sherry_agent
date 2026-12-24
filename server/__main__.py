@@ -196,6 +196,16 @@ def _warn_on_low_iteration_budgets() -> None:
             )
 
 
+async def _start_loop_watchdog() -> None:
+    """Start the loop-liveness watchdog on Robyn's event loop."""
+    from agent.middlewares.heartbeat_staleness.loop_watchdog import start_loop_liveness_watchdog
+
+    try:
+        start_loop_liveness_watchdog(asyncio.get_running_loop())
+    except Exception:
+        logger.exception("loop-liveness watchdog failed to start; continuing without it")
+
+
 def main() -> None:
     """Boot and serve (the packaged desktop entry calls this too)."""
     # Provider registry injection: config.schema must not import models, so the
@@ -540,6 +550,7 @@ def main() -> None:
             logger.exception("effects worker failed to start; continuing without it")
 
     app.startup_handler(_start_effects_worker)
+    app.startup_handler(_start_loop_watchdog)
 
     # BEFORE app.start: Robyn's own handlers are registered after a blocking
     # in-process server call, so with processes=1 they never run (see the

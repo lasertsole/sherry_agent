@@ -11,7 +11,7 @@
 1. **劣化はするが、クラッシュはしない。** 保護機能がプロセスを落とすことはありません: バックグラウンドサービスは*停止*し、ターンは*安全に終了し*、起動ゲートはプロセスを HTTP 専用モードへ*縮小*します。
 2. **必ずハッチを残す。** すべてのブレーカーには文書化された手動リセット(REST エンドポイント、状態ファイルの削除、プロセスの再起動)があります。
 
-**一次情報:** `agent/middlewares/tool_guardrails/core.py`、`agent/middlewares/iteration_budget/core.py`、`agent/middlewares/execution_advisor/core.py`、`agent/middlewares/max_tokens_boost/core.py`、`agent/middlewares/output_repetition_guard/core.py`、`agent/wrapper/repetition_guard.py`、`agent/middlewares/heartbeat_staleness/core.py`、`agent/middlewares/subagent_completion_drain/core.py`、`agent/tools/subagent/announce/delivery.py`、`agent/tools/subagent/announce/idempotency.py`、`models/LLMs/provider_repetition_penalty.py`、`config/models_settings.py`、`runtime/process/periodic_backoff.py`、`runtime/process/crash_loop_breaker.py`、`skills/builtin/core/cron/scripts/base.py`、`skills/builtin/core/heartbeat/scripts/base.py`、`agent/tools/subagent/registry/sweeper.py`、`server/__main__.py`、`server/trigger/http/cron.py`、`server/trigger/__init__.py`、`server/trigger/channels/core.py`、`pub/func/message/overflow_clip.py`。
+**一次情報:** `agent/middlewares/tool_guardrails/core.py`、`agent/middlewares/iteration_budget/core.py`、`agent/middlewares/execution_advisor/core.py`、`agent/middlewares/max_tokens_boost/core.py`、`agent/middlewares/output_repetition_guard/core.py`、`agent/wrapper/repetition_guard.py`、`agent/middlewares/heartbeat_staleness/core.py`、`agent/middlewares/heartbeat_staleness/loop_watchdog.py`、`agent/middlewares/subagent_completion_drain/core.py`、`agent/tools/subagent/announce/delivery.py`、`agent/tools/subagent/announce/idempotency.py`、`models/LLMs/provider_repetition_penalty.py`、`config/models_settings.py`、`runtime/process/periodic_backoff.py`、`runtime/process/crash_loop_breaker.py`、`skills/builtin/core/cron/scripts/base.py`、`skills/builtin/core/heartbeat/scripts/base.py`、`agent/tools/subagent/registry/sweeper.py`、`server/__main__.py`、`server/trigger/http/cron.py`、`server/trigger/__init__.py`、`server/trigger/channels/core.py`、`pub/func/message/overflow_clip.py`。
 
 ## 🎯 概要と脅威モデル
 
@@ -22,7 +22,7 @@
 | **無限ターン** | モデル呼び出しが止まらない | `IterationBudget` (メイン 210 / executor 150 / その他ワーカー 120、モデル呼び出しのみ — ツール結果は無料) |
 | **切断リトライスパイラル** | `max_tokens` で切断されたツール呼び出しがゴミ引数のまま実行 → エラー → モデルが再発行し、反復回数を無駄に焼く | `MaxTokensBoostMiddleware`: ミドルウェア内の有界再呼び出し(3 リトライ、ブースト上限、予算 +0) |
 | **オーバーフロー再試行スパイラル** | 過大なコンテキストが拒否される → 圧縮が走る → 圧縮後のコンテキストもまだオーバーフローする → プロバイダが再びエラーを返す | `Summarization`: LLM なしのオーバーフロー・テールクリップを最初に、次に既存ルート、最後に強制リカバリ |
-| **スタックしたターン** | 数分間まったく進まない (ハングしたツール、挟まったループ) | `HeartbeatStaleness` ウォッチドッグ → `HeartbeatTimeoutError` |
+| **スタックしたターン** | 数分間まったく進まない (ハングしたツール、挟まったループ) | `HeartbeatStaleness` のツールハードタイムアウト → エラー ToolMessage + stale kill → `HeartbeatTimeoutError`; loop-liveness watchdog → `os._exit(75)` |
 | **バックグラウンドサービスループ** | ハートビート / スイーパー / cron ティックが永遠に失敗 | `PeriodicBackoff` (枯渇 = サービス停止) / cron 降格 → 自動無効化 |
 | **完了通知の消失または重複** | サブエージェントは終わったのに親が通知を受け取れない、または二度受け取る | 完了ドレイン (1 回だけ注入) + announce 再試行ラダー + 冪等キー |
 | **クラッシュ再起動ループ** | プロセスが起動時にクラッシュし、スーパーバイザが同じクラッシュへ再起動 | `CrashLoopBreaker` → HTTP 専用モード |
@@ -133,7 +133,11 @@
 
 ### ターンレベル: `HeartbeatStaleness`、スタックしたターンのウォッチドッグ
 
-ターンごとに 1 分タイマー(`timer_call_register`)を登録し、`heartbeat_iter` / `heartbeat_tool` カウンタを前回の観測値と比較します。進行があれば stale カウンタはリセットされます。アイドル状態のエージェントで **7** サイクル(約 7 分)、ツール実行中は **20** サイクル(約 20 分)進行がないと killed フラグが立ち、次のエージェントループ突入時に `HeartbeatTimeoutError` を投げてターンを安全に終わらせます。メインとワーカーの両エージェントに登録され、ターン単位状態は `before_agent` でリセット、タイマーは `after_agent` で解除されます。
+ターンごとに 1 分タイマー(`timer_call_register`)を登録し、`heartbeat_iter` / `heartbeat_tool` カウンタを前回の観測値と比較します。進行があれば stale カウンタはリセットされます。アイドル状態のエージェントで **7** サイクル(約 7 分)、ツール実行中は **20** サイクル(約 20 分)進行がないと killed フラグが立ち、次のエージェントループ突入時に `HeartbeatTimeoutError` を投げてターンを終了します。メインとワーカーの両エージェントに登録され、ターン単位状態は `before_agent` でリセット、タイマーは `after_agent` で解除されます。
+
+**ツールレベルのハードタイムアウト。** `awrap_tool_call` は `skip_heartbeat` でないツールに `stale_cycles_in_tool × heartbeat_interval_minutes` のタイムアウトを適用します。期限切れではログを残し、ツールタスクを放棄（キャンセルしない）し、`heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale` をクリアし、エラー `ToolMessage` を返してエージェントが別の方法を試せるようにします。`skip_heartbeat` ツールはこのタイムアウトをバイパスします。外部キャンセル（ユーザー stop、サブエージェントのタイムアウト/kill、シャットダウン）は引き続きツールタスクをキャンセルします。
+
+**プロセスレベルの loop-liveness watchdog。** `agent/middlewares/heartbeat_staleness/loop_watchdog.py` は Robyn の startup handler（`server/__main__.py`）から起動されます：デーモンスレッドが 30 秒ごとに `call_soon_threadsafe` でメインイベントループをプローブし、3 回連続で応答がなければ終了コード 75 でハード終了し、fleet/デスクトップの supervisor にプロセスを再起動させます（独立した開発プロセスはそのまま終了します）。async のツールタイムアウトもハートビートタイマーも動けない loop 凍結を捕捉します。
 
 ### ターンレベル: ユーザー中断、子エージェントへの伝播、プロセスツリー
 

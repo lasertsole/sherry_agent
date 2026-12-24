@@ -11,7 +11,7 @@
 1. **只降级，绝不崩溃。** 防护永远不会拖垮进程：后台服务*停止*，回合*优雅结束*，启动门控把进程*收缩*到纯 HTTP 模式。
 2. **永远留一个逃生口。** 每个熔断器都有成文的手动重置方式（REST 端点、删除状态文件、或重启进程）。
 
-**事实来源：** `agent/middlewares/tool_guardrails/core.py`、`agent/middlewares/iteration_budget/core.py`、`agent/middlewares/execution_advisor/core.py`、`agent/middlewares/max_tokens_boost/core.py`、`agent/middlewares/output_repetition_guard/core.py`、`agent/wrapper/repetition_guard.py`、`agent/middlewares/heartbeat_staleness/core.py`、`agent/middlewares/subagent_completion_drain/core.py`、`agent/tools/subagent/announce/delivery.py`、`agent/tools/subagent/announce/idempotency.py`、`models/LLMs/provider_repetition_penalty.py`、`config/models_settings.py`、`runtime/process/periodic_backoff.py`、`runtime/process/crash_loop_breaker.py`、`skills/builtin/core/cron/scripts/base.py`、`skills/builtin/core/heartbeat/scripts/base.py`、`agent/tools/subagent/registry/sweeper.py`、`server/__main__.py`、`server/trigger/http/cron.py`、`server/trigger/__init__.py`、`server/trigger/channels/core.py`、`pub/func/message/overflow_clip.py`。
+**事实来源：** `agent/middlewares/tool_guardrails/core.py`、`agent/middlewares/iteration_budget/core.py`、`agent/middlewares/execution_advisor/core.py`、`agent/middlewares/max_tokens_boost/core.py`、`agent/middlewares/output_repetition_guard/core.py`、`agent/wrapper/repetition_guard.py`、`agent/middlewares/heartbeat_staleness/core.py`、`agent/middlewares/heartbeat_staleness/loop_watchdog.py`、`agent/middlewares/subagent_completion_drain/core.py`、`agent/tools/subagent/announce/delivery.py`、`agent/tools/subagent/announce/idempotency.py`、`models/LLMs/provider_repetition_penalty.py`、`config/models_settings.py`、`runtime/process/periodic_backoff.py`、`runtime/process/crash_loop_breaker.py`、`skills/builtin/core/cron/scripts/base.py`、`skills/builtin/core/heartbeat/scripts/base.py`、`agent/tools/subagent/registry/sweeper.py`、`server/__main__.py`、`server/trigger/http/cron.py`、`server/trigger/__init__.py`、`server/trigger/channels/core.py`、`pub/func/message/overflow_clip.py`。
 
 ## 🎯 总览与威胁模型
 
@@ -22,7 +22,7 @@
 | **无界回合** | 模型调用永不停止 | `IterationBudget`（主 Agent 210 次 / 执行者 150 次 / 其他 worker 120 次；只计模型调用，工具结果免费） |
 | **截断重试螺旋** | 被 `max_tokens` 截断的工具调用以垃圾参数执行 → 报错 → 模型重发，白白烧迭代 | `MaxTokensBoostMiddleware`：middleware 内有界重呼（3 次重试、提升封顶、预算 +0） |
 | **溢出重试螺旋** | 超长上下文被拒绝 → 压缩触发 → 压缩后的上下文仍然溢出 → 提供商再次报错 | `Summarization`：先做不调 LLM 的溢出尾部裁剪，再走既有溢出路由，最后强制恢复 |
-| **卡死回合** | 连续数分钟毫无进展（工具挂起、循环楔死） | `HeartbeatStaleness` 看门狗 → `HeartbeatTimeoutError` |
+| **卡死回合** | 连续数分钟毫无进展（工具挂起、循环楔死） | `HeartbeatStaleness` 工具级硬超时 → 错误 ToolMessage + 心跳过期 kill → `HeartbeatTimeoutError`；loop-liveness watchdog → `os._exit(75)` |
 | **后台服务循环** | 心跳 / 清扫器 / cron tick 永远失败 | `PeriodicBackoff`（耗尽 = 服务停止）/ cron 退化 → 自动停用 |
 | **完成通知丢失或重复** | 子 Agent 已完成，但父 Agent 永远收不到通知，或者收到两次 | 完成通知 drain（只注入一次）+ announce 重试阶梯 + 幂等键 |
 | **崩溃重启循环** | 进程启动即崩溃，守护进程重启后又崩进同一个坑 | `CrashLoopBreaker` → 纯 HTTP 模式 |
@@ -130,6 +130,10 @@
 ### 回合级：`HeartbeatStaleness`，卡死回合看门狗
 
 每回合注册一个 1 分钟定时器（`timer_call_register`），比较 `heartbeat_iter` / `heartbeat_tool` 计数器与上次观测值。任何进展都会重置陈旧计数；空闲 Agent 连续 **7** 个周期（约 7 分钟）无进展，或处于工具内部时连续 **20** 个周期（约 20 分钟）无进展，就设置 killed 标志，下一次进入 agent 循环时抛出 `HeartbeatTimeoutError`，让回合优雅结束。主 Agent 与 worker Agent 都有注册；每回合状态在 `before_agent` 重置，定时器在 `after_agent` 注销。
+
+**工具级硬超时。** `awrap_tool_call` 对非 `skip_heartbeat` 工具施加 `stale_cycles_in_tool × heartbeat_interval_minutes` 超时；超时后记录日志、放弃（不取消）工具任务、清理 `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`，并返回错误 `ToolMessage` 让 Agent 换方法继续；`skip_heartbeat` 工具绕过该超时。外部取消（用户 stop、子代理超时/kill、进程关闭）仍会取消工具任务。
+
+**进程级 loop-liveness watchdog。** `agent/middlewares/heartbeat_staleness/loop_watchdog.py` 由 Robyn startup handler（`server/__main__.py`）启动：守护线程每 30 秒通过 `call_soon_threadsafe` 探测主事件循环，连续 3 次未响应则以退出码 75 硬退出，让 fleet/桌面 supervisor 重启进程（独立 dev 进程则直接退出）。这覆盖了 async 工具超时与心跳定时器本身都无法运行的 loop 冻结场景。
 
 ### 回合级：用户中断、子代理传播与进程树
 

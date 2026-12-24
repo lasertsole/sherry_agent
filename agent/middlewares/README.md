@@ -431,6 +431,8 @@ Watchdog for stuck turns. Registered in **both** the main agent and the worker a
 - The timer callback compares `(heartbeat_iter, heartbeat_tool)` against `_last_heartbeat_iter` / `_last_heartbeat_tool`. Progress resets the stale counter; no progress increments it. After `stale_cycles_idle = 7` checks while idle, or `stale_cycles_in_tool = 20` checks while stuck inside one tool, `heartbeat_killed = True` — the next model / tool call raises `HeartbeatTimeoutError` instead of proceeding.
 - `after_agent` stops the timer.
 - State keys: `heartbeat_iter`, `heartbeat_tool`, `heartbeat_stale`, `heartbeat_killed`, `heartbeat_skip`, plus `_last_heartbeat_iter` / `_last_heartbeat_tool`.
+- **Tool hard timeout:** `awrap_tool_call` wraps non-`skip_heartbeat` tools with a `stale_cycles_in_tool × heartbeat_interval_minutes` timeout. On expiry it abandons (does not cancel) the tool task, clears `heartbeat_tool` / `heartbeat_skip` / `heartbeat_killed` / `heartbeat_stale`, and returns an error `ToolMessage` so the agent continues; `skip_heartbeat` tools bypass it, and outer cancellation still cancels the tool task.
+- **Process loop watchdog:** `loop_watchdog.py` runs a daemon thread (started by `server/__main__.py` startup handler) that probes the main event loop every 30 s and hard-exits with `os._exit(75)` after 3 consecutive misses so a supervisor can restart the process.
 
 ### HumanInTheLoop
 
@@ -1047,7 +1049,8 @@ agent/middlewares/
 │   └── core.py                  # system_prompt_injection + _get_and_reload_system_prompt
 ├── heartbeat_staleness/         # HeartbeatStaleness
 │   ├── __init__.py              # exports HeartbeatStaleness
-│   └── core.py                  # HeartbeatStaleness
+│   ├── core.py                  # HeartbeatStaleness
+│   └── loop_watchdog.py         # process loop-liveness watchdog
 ├── humanInTheLoop/              # HumanInTheLoop + HITLConfig (has its own README)
 │   ├── __init__.py              # exports HumanInTheLoop, HITLConfig
 │   ├── types.py                 # enums + config dataclass (_STATE_PREFIX = "hitl")
