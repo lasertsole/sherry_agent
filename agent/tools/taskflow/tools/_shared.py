@@ -1296,7 +1296,7 @@ def validate_steps_list(steps: list) -> str | None:
         deps = step.get("depends_on") or []
         if len(deps) > MAX_STEP_INDEGREE:
             return (
-                f"Error: {INDEGREE_TOO_WIDE} (入度过宽): step '{step_id}' has "
+                f"Error: {INDEGREE_TOO_WIDE} (in-degree too wide): step '{step_id}' has "
                 f"{len(deps)} dependencies (max {MAX_STEP_INDEGREE}). Merge or "
                 "reorder steps to reduce fan-in."
             )
@@ -1304,7 +1304,7 @@ def validate_steps_list(steps: list) -> str | None:
     chain_depth = _max_chain_depth(steps)
     if chain_depth > MAX_DEPENDENCY_CHAIN_DEPTH:
         return (
-            f"Error: {DEPTH_TOO_DEEP} (深度过深): dependency chain depth "
+            f"Error: {DEPTH_TOO_DEEP} (depth too deep): dependency chain depth "
             f"{chain_depth} exceeds max {MAX_DEPENDENCY_CHAIN_DEPTH}. Parallelize "
             "steps (widen the DAG instead of deepening it)."
         )

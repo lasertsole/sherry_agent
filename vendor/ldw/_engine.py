@@ -432,7 +432,7 @@ async def run_workflow(
             # nothing reclaims it on its own — the engine owns teardown. stop() is
             # idempotent, so stopping an already-reclaimed (TTL) sandbox is a no-op.
             # Reasoning leaves never lease, so this leaves the active count at zero
-            # after a run, satisfying the "stop() 被调用清理" lifecycle contract.
+            # after a run, satisfying the "stop() called for cleanup" lifecycle contract.
             if sandbox_manager is not None:
                 for leaf_id in leased_execution_leaf_ids:
                     await sandbox_manager.stop(leaf_id)

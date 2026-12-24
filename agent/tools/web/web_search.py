@@ -383,7 +383,7 @@ def _build_unavailable_web_search_tool() -> BaseTool:
         """Search the web for information. Currently unavailable due to missing API key or configuration."""
         return (
             "Web search is currently unavailable: neither TAVILY_API_KEY nor SEARXNG_URL is "
-            "configured. Configure one in the 模型联网 panel (or the .env file) and retry, or "
+            "configured. Configure one in the Model Network panel (or the .env file) and retry, or "
             "answer without web search."
         )
 

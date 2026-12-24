@@ -683,7 +683,7 @@ async def test_fan_in_guard_raises_a_classified_tool_exception(isolated_db: Path
         await _update(steps)
 
     assert "INDEGREE_TOO_WIDE" in str(exc.value)
-    assert "入度过宽" in str(exc.value)
+    assert "in-degree too wide" in str(exc.value)
 
 
 @pytest.mark.asyncio
@@ -697,4 +697,4 @@ async def test_chain_depth_guard_raises_a_classified_tool_exception(isolated_db:
         await _update(steps)
 
     assert "DEPTH_TOO_DEEP" in str(exc.value)
-    assert "深度过深" in str(exc.value)
+    assert "depth too deep" in str(exc.value)

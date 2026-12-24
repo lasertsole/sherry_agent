@@ -82,9 +82,9 @@ class SubagentToolRoleGate(AgentMiddleware):
             )
             return ToolMessage(
                 content=(
-                    f"当前模式: {role.upper()}。工具 '{name}' 在此模式不可用。\n"
-                    f"此工具适配角色: {', '.join(allowed_list)}\n"
-                    "如需使用此工具，请求父 agent 切换到 EXECUTOR 模式。"
+                    f"Current mode: {role.upper()}. Tool '{name}' is not available in this mode.\n"
+                    f"Tool roles: {', '.join(allowed_list)}\n"
+                    "Request the parent agent to switch to EXECUTOR mode to use this tool."
                 ),
                 tool_call_id=request.tool_call.get("id", ""),
                 name=name,
@@ -99,8 +99,8 @@ class SubagentToolRoleGate(AgentMiddleware):
             if blocked:
                 return ToolMessage(
                     content=(
-                        f"当前模式: EXPLORE(只读)。工具 '{name}' 的写模式在此模式不可用。"
-                        "请使用预览参数（lsp_rename: dry_run=True；lsp_format: write=False）。"
+                        f"Current mode: EXPLORE (read-only). Tool '{name}' write mode is not available. "
+                        "Use preview parameters (lsp_rename: dry_run=True; lsp_format: write=False)."
                     ),
                     tool_call_id=request.tool_call.get("id", ""),
                     name=name,

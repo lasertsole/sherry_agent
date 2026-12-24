@@ -21,7 +21,7 @@ SAMPLE_ENV = """SANDBOX_POLICY = required
 MAIN_LLM_PROVIDER = "openai"
 MAIN_LLM_API_KEY = "sk-live"
 
-# Legacy search-backend keys that moved to .network (owned by the 模型联网 panel):
+# Legacy search-backend keys that moved to .network (owned by the Model Network panel):
 TAVILY_API_KEY = "tvly-secret"
 SEARXNG_URL = "http://localhost:8888"
 

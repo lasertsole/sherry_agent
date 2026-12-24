@@ -260,7 +260,7 @@ def _build_project_dir_block(session_id: str) -> str:
             # for it, so say so loudly — a silent fallback is how an agent ends
             # up working inside the sherry repository.
             lines.append(
-                "**未绑定项目目录 (no project directory bound)**: this session has no explicit "
+                "**No project directory bound**: this session has no explicit "
                 f"project directory, so the process default (`{source}`) is in effect. "
                 "Treat that root as read-only context unless the user asks otherwise, and "
                 "mention it when you are about to write files there."

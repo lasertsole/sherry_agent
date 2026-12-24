@@ -329,7 +329,7 @@ def test_prompt_block_warns_when_unbound(monkeypatch):
 
     block = _build_project_dir_block(SESSION)
 
-    assert "未绑定项目目录" in block
+    assert "No project directory bound" in block
     assert "default" in block
 
 

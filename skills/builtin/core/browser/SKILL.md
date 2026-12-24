@@ -1,6 +1,6 @@
 ---
 name: browser
-description: Drive the session's real browser (the 工具箱·浏览器 panel) — open pages, read them as text, click and type, screenshot when layout matters. Use it for any task that needs a LIVE web page instead of web(search) snippets.
+description: Drive the session's real browser (the Browser Toolbox panel) — open pages, read them as text, click and type, screenshot when layout matters. Use it for any task that needs a LIVE web page instead of web(search) snippets.
 when_to_use: "When a task needs a live page: inspecting rendered UI, logging in, clicking or typing, or verifying an app."
 when_not_to_use: "When web(search) snippets or web(fetch) text already answer it; not for unattended scraping at scale."
 scope: main_only
@@ -9,7 +9,7 @@ scope: main_only
 # Browser
 
 The session's browser is a real Chromium page, shown in the right sidebar's
-工具箱·浏览器 panel. **The user sees the same page and can take over at any
+Browser Toolbox panel. **The user sees the same page and can take over at any
 moment** — your clicks and theirs land on the same tab. Treat it like a pair
 programming session: act in small, verifiable steps.
 

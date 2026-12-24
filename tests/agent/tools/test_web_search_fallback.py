@@ -303,7 +303,7 @@ def test_neither_backend_answers_with_the_configuration_hint(
     result = asyncio.run(tool.ainvoke({"query": "hello"}))
 
     assert "neither TAVILY_API_KEY nor SEARXNG_URL" in result
-    assert "模型联网" in result
+    assert "Model Network panel" in result
 
 
 # ── one tool name across every branch ────────────────────────────────────────

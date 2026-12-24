@@ -50,7 +50,7 @@ def test_explore_blocks_executor_only_tool():
 
     assert isinstance(out, ToolMessage)
     assert out.status == "error"
-    assert "当前模式: EXPLORE" in out.content
+    assert "Current mode: EXPLORE" in out.content
     assert "write_file" in out.content
     assert "executor" in out.content
 
@@ -95,7 +95,7 @@ def test_explore_blocks_lsp_write_mode_only(tool_name, args, blocked):
 
     assert (out.status == "error") is blocked
     if blocked:
-        assert "EXPLORE(只读)" in out.content
+        assert "EXPLORE (read-only)" in out.content
 
 
 def test_role_switch_changes_gate_behavior():

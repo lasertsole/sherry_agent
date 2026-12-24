@@ -509,4 +509,4 @@ async def test_merged_tool_renders_dag_tool_exception_as_readable_text():
 
     assert "ToolException" in out
     assert "DEPTH_TOO_DEEP" in out
-    assert "深度过深" in out
+    assert "depth too deep" in out

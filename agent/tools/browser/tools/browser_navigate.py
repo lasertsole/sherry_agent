@@ -33,7 +33,7 @@ class BrowserNavigateTool(BrowserTool):
         "use) and wait for it to load. Returns the final URL, title and whether "
         "the load finished. Read the page with browser_snapshot afterwards — "
         "snapshot refs die on navigation. The browser is a real page a person "
-        "can watch and take over in the 工具箱·浏览器 panel. Public http(s) URLs "
+        "can watch and take over in the Browser Toolbox panel. Public http(s) URLs "
         "only; local/private targets need SHERRY_BROWSER_ALLOW_LOCAL=1."
     )
     args_schema: ArgsSchema | None = NavigateInput
